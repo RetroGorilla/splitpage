@@ -335,7 +335,7 @@ const closeConfirmedTabViews = new WeakSet<Electron.WebContentsView>();
 
 const {
   isQuitConfirmed, isClosing, isSessionEnding, sessionWritesAreFrozen, closeConfirmedWindows,
-  attachWindowClose, requestCloseTab, quitToInstall, registerQuitHandlers
+  attachWindowClose, requestCloseTab, quitToInstall, registerQuitHandlers, onSecondInstance
 } = createCloseQuit({
   app, dialog, testMode: TEST_MODE, tabs, windowsById, liveWindows, tabHasFile, tabIsUnsaved, draftsHasDraft,
   requestDraftFlush, draftFlushBudgetMs: DRAFT_FLUSH_BUDGET_MS, draftStore: () => draftStore, draftsList,
@@ -1234,7 +1234,7 @@ function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof
   windowsById.set(windowId, rec);
   if (lastFocusedWindowId === null) lastFocusedWindowId = windowId;
 
-  if (rec.maximized && saved && !TEST_MODE) win.maximize();
+  if (rec.maximized && !TEST_MODE) win.maximize();
 
   win.once("ready-to-show", () => { if (!TEST_MODE) win.show(); });
 
@@ -1756,7 +1756,7 @@ function routeOpenPath(absPath: unknown, opts?: OpenPathOptions): OpenPathResult
   const w = windowRecordFor(o.fromWindowId);
   if (!w) return null;
   const asked = tabs.get(o.fromTabId) || tabs.get(w.activeTabId);
-  const target = asked && asked.source.kind !== "shared" && asked.pristine && asked.ready ? asked : null;
+  const target = asked && asked.source.kind === "blank" && asked.pristine && asked.ready ? asked : null;
   const saving = savePicks.savingTab(resolved, target?.id);
   if (saving) {
     noticeFileBeingSaved(w, path.basename(resolved), saving.tabId !== null && saving.tabId === o.fromTabId);
@@ -2580,7 +2580,7 @@ const { registerTestModeIpc } = createTestModeIpc({
 
 const { registerPrintIpc } = createPrintIpc({ pdfPrinter: createPdfPrinter({ app, session, WebContentsView }) });
 
-app.on("second-instance", (_event, argv, cwd) => {
+onSecondInstance((_event, argv, cwd) => {
   const args = app.isPackaged ? argv.slice(1) : argv.slice(2);
   const { files, refused } = launchFilesFrom(args, cwd);
   for (const f of files) routeHandedPath(f);
