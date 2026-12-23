@@ -31,7 +31,7 @@ test("a name shows when a person arrives, fades after the pause and returns on a
   h.moved([peer(1, 5)]);
   assert.equal(h.shown(1), true);
   h.tick(FLAG_SHOWN_MS);
-  h.typed(1);
+  h.wake(1);
   assert.equal(h.shown(1), true);
   h.tick(FLAG_SHOWN_MS);
   assert.deepEqual(h.changes, [1, 1, 1, 1, 1, 1]);
@@ -40,7 +40,7 @@ test("a name shows when a person arrives, fades after the pause and returns on a
 test("steady typing keeps a name up on one timer, and nothing runs once every name has faded", t => {
   const h = flags(t);
   h.moved([peer(1, 4), peer(2, 4)]);
-  for (let i = 0; i < 25; i++) { h.tick(100); h.typed(1); }
+  for (let i = 0; i < 25; i++) { h.tick(100); h.wake(1); }
   assert.equal(h.timers(), 1);
   h.tick(500);
   assert.deepEqual([h.shown(1), h.shown(2)], [true, false], "each person fades alone");
@@ -56,7 +56,7 @@ test("a person who leaves or loses the caret is forgotten, and clearing stops th
   h.moved([peer(1, 4), peer(2, 4)]);
   h.moved([{ ...peer(1, 4), caret: null }]);
   assert.deepEqual([h.shown(1), h.shown(2)], [false, false]);
-  h.typed(2);
+  h.wake(2);
   assert.equal(h.shown(2), false);
   h.moved([peer(1, 4)]);
   assert.equal(h.shown(1), true, "coming back shows the name again");

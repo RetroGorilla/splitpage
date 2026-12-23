@@ -216,12 +216,13 @@ export function mountPresenceCarets(ports: PresenceCaretsPorts): () => void {
     carets.get(clientId)?.toggleAttribute("data-quiet", !flags.shown(clientId));
   }
 
+  function nearPointer({ caret }: ShownMark): boolean {
+    return !!pointer && Math.abs(pointer.x - caret.x) <= HOVER_REACH &&
+      pointer.y >= caret.y - HOVER_REACH && pointer.y <= caret.y + caret.height + HOVER_REACH;
+  }
+
   function syncHover(): void {
-    for (const { clientId, caret } of placed) {
-      const near = !!pointer && Math.abs(pointer.x - caret.x) <= HOVER_REACH &&
-        pointer.y >= caret.y - HOVER_REACH && pointer.y <= caret.y + caret.height + HOVER_REACH;
-      carets.get(clientId)?.toggleAttribute("data-hover", near);
-    }
+    for (const mark of placed) carets.get(mark.clientId)?.toggleAttribute("data-hover", nearPointer(mark));
   }
 
   function clear(): void {
@@ -239,7 +240,7 @@ export function mountPresenceCarets(ports: PresenceCaretsPorts): () => void {
       const keys = before?.cell === at && before.text === text ? before.keys : domKeys(cell);
       const reading = { cell: at, text, keys, head: Math.min(head, keys.length) };
       readings.set(clientId, reading);
-      if (before && typedAtCaret(before, reading, local)) flags.typed(clientId);
+      if (before && typedAtCaret(before, reading, local)) flags.wake(clientId);
     }
   }
 
@@ -341,10 +342,13 @@ export function mountPresenceCarets(ports: PresenceCaretsPorts): () => void {
     window.addEventListener("scroll", schedule, { signal, capture: true, passive: true });
     window.addEventListener("resize", schedule, { signal, passive: true });
     document.addEventListener("focusin", schedule, { signal });
+    document.addEventListener("selectionchange", () => { if (placed.length) schedule(); }, { signal });
     for (const kind of ["pointermove", "pointerdown"] as const) {
       document.addEventListener(kind, event => {
         pointer = { x: event.clientX, y: event.clientY };
         if (placed.length) syncHover();
+        // why: a lifted finger leaves the page, which ends the hover before the name can be read
+        if (kind === "pointerdown") for (const mark of placed) if (nearPointer(mark)) flags.wake(mark.clientId);
       }, { signal, capture: true, passive: true });
     }
     document.documentElement.addEventListener("pointerleave", () => { pointer = null; syncHover(); }, { signal });

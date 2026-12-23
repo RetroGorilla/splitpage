@@ -332,10 +332,22 @@ test("a name fades without a redraw, returns when the person types or the pointe
   assert.equal(mark.hasAttribute("data-hover"), true);
   point("pointermove", 170, 60);
   assert.equal(mark.hasAttribute("data-hover"), false);
+  const lift = () => {
+    point("pointerup", 140, 60);
+    h.document.documentElement.dispatchEvent(new h.window.Event("pointerleave"));
+  };
   point("pointerdown", 140, 60);
-  assert.equal(mark.hasAttribute("data-hover"), true, "a tap works where nothing hovers");
-  h.document.documentElement.dispatchEvent(new h.window.Event("pointerleave"));
+  assert.equal(mark.hasAttribute("data-hover"), true);
+  lift();
   assert.equal(mark.hasAttribute("data-hover"), false);
+  assert.equal(mark.hasAttribute("data-quiet"), false, "a tap shows the name after the finger lifts");
+  t.mock.timers.tick(2999);
+  assert.equal(mark.hasAttribute("data-quiet"), false);
+  t.mock.timers.tick(1);
+  assert.equal(mark.hasAttribute("data-quiet"), true, "and then the name fades");
+  point("pointerdown", 300, 60);
+  lift();
+  assert.equal(mark.hasAttribute("data-quiet"), true, "a tap elsewhere shows nothing");
   assert.equal(h.frames.length, 0);
 });
 
@@ -402,7 +414,7 @@ test("a name goes below its caret only when above would cover the line I am typi
 
   const h = harness(t);
   h.window.Range.prototype.getClientRects = function (this: Range) {
-    const top = this.startContainer.parentElement?.dataset.field === "visualText" ? 74 : 50;
+    const top = this.startContainer.parentElement?.dataset.field === "visualText" ? 74 : this.startOffset < 6 ? 50 : 26;
     return [{ left: 100, top, width: 0, height: 20, right: 100, bottom: top + 20, x: 100, y: top }] as unknown as DOMRectList;
   };
   t.after(mountPresenceCarets(h.ports));
@@ -412,5 +424,24 @@ test("a name goes below its caret only when above would cover the line I am typi
   h.document.getSelection()?.collapse(mine.firstChild, 2);
   h.receive([peer({ side: "visualText" })]);
   h.flush();
-  assert.equal(h.layer()?.querySelector(".presence-caret")?.hasAttribute("data-below"), true);
+  const mark = h.layer()?.querySelector(".presence-caret");
+  assert.equal(mark?.hasAttribute("data-below"), true);
+
+  const moveTo = (offset: number) => {
+    h.document.getSelection()?.collapse(mine.firstChild, offset);
+    h.document.dispatchEvent(new h.window.Event("selectionchange"));
+  };
+  h.flush();
+  moveTo(8);
+  moveTo(9);
+  assert.equal(h.flush(), 1, "caret moves in one frame draw once");
+  assert.equal(mark?.hasAttribute("data-below"), false, "my caret left the line the name would cover");
+  moveTo(2);
+  h.flush();
+  assert.equal(mark?.hasAttribute("data-below"), true, "and came back to it");
+
+  h.receive([peer({ caret: null })]);
+  h.flush();
+  moveTo(3);
+  assert.equal(h.frames.length, 0, "with nobody's mark on screen my caret moves draw nothing");
 });

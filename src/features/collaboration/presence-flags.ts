@@ -66,7 +66,7 @@ export function createPresenceFlags(changed: (clientId: number) => void) {
       }
       for (const id of flags.keys()) if (!here.has(id)) flags.delete(id);
     },
-    typed(id: number): void {
+    wake(id: number): void {
       const flag = flags.get(id);
       if (flag) show(id, flag);
     },
