@@ -11,7 +11,7 @@ import { capturedPicture, capturedRowPicture, exportAssetsNow } from "./export-a
 import { rowImageDataUrl } from "../storage/02c-blobs.ts";
 import { rowImage, rowImageKey } from "../../core/document/media.ts";
 import { videoLinkText } from "../storage/02d-gallery.ts";
-import { isOtherFileLink, morePictureRefs, rowVideoLinks, videoLinkLabel } from "../../core/document/gallery.ts";
+import { morePictureRefs, rowVideoLinks } from "../../core/document/gallery.ts";
 import {
   breakdownGroups,
   brollSummaryText,
@@ -26,6 +26,8 @@ import { base64Encode } from "../../core/document/media.ts";
 import { pad2 } from "../../core/production/timing.ts";
 import { sendableAssetPath } from "../../core/production/asset-path.ts";
 import { escapeCommonMark, toCommonMark, toMarkdown, toPlainText } from "../../core/text/projections.ts";
+import { MEDIA_END_MARK, takeRowMedia, videoLineMarkdown } from "./markdown-media.ts";
+import { escapeMarkdownName } from "../../core/text/markdown-name.ts";
 import { MD_BEAT_MEDIA_RE, signStackedMarkdown, signTableMarkdown } from "./stacked-markdown.ts";
 
 type Row = Frozen<DocumentRow>;
@@ -284,7 +286,7 @@ export function toMarkdownDoc(doc: ExportDocument, opts?: MarkdownOptions | null
   const nums = doc.commentNumbers;
   const lines: string[] = [];
   let metaAt = -1;
-  lines.push("# " + (mdLine(facts.title) || "Untitled Script"));
+  lines.push("# " + (escapeMarkdownName(mdLine(facts.title)) || "Untitled Script"));
   lines.push("");
   if (!doc.beats.length) {
     lines.push("_No beats yet._");
@@ -296,7 +298,7 @@ export function toMarkdownDoc(doc: ExportDocument, opts?: MarkdownOptions | null
   }
   (limit ? doc.beats.slice(0, limit) : doc.beats).forEach(function (row, i) {
     const heading = headings.get(i);
-    if (heading) lines.push("## " + markdownSectionName(heading.name) + " · " + heading.total, "");
+    if (heading) lines.push("## " + escapeMarkdownName(heading.name) + " · " + heading.total, "");
     const f = beats[i];
     if (!f) throw new Error("Missing scene facts");
     lines.push("### Beat " + f.number + " · " + f.start);
@@ -314,11 +316,7 @@ export function toMarkdownDoc(doc: ExportDocument, opts?: MarkdownOptions | null
     });
     const vlinks = rowVideoLinks(row);
     vlinks.forEach(function (l) {
-      const line = l.href
-        ? "▶ [" + videoLinkLabel(l).replace(/([[\]()])/g, "\\$1") + "](" + l.href.replace(/[()\s]/g, encodeURIComponent) + ")"
-        : "▶ " + (l.name || "").replace(/([\\`*_[\]<>])/g, "\\$1") + (isOtherFileLink(l) ? " _(file)_" : " _(video file)_");
-      // why: the reader's media pattern stops at any character "." does not match, so the line holds none.
-      lines.push(line.replace(/(?!.)\s/g, " "));
+      lines.push(videoLineMarkdown(l));
     });
     if (vlinks.length) lines.push("");
     const vlines = mdCellMarkdown(row.visualText, nums, services).split("\n");
@@ -347,10 +345,6 @@ export function toMarkdownDoc(doc: ExportDocument, opts?: MarkdownOptions | null
   return metaAt < 0 ? lines.join("\n") : signStackedMarkdown(lines, metaAt);
 }
 
-function markdownSectionName(name: string): string {
-  return name.replace(/[\r\n]+/g, " ").replace(/([\\`*_[\]<>#|])/g, "\\$1");
-}
-
 function mdRichTableCell(md: string): string {
   return String(md || "").replace(/\|/g, "\\|").replace(/\r\n|\r|\n/g, "<br>");
 }
@@ -359,12 +353,30 @@ function mdExportTableCell(html: unknown, services: ExportServices): string {
   return mdRichTableCell(toCommonMark(escapeCommonMark(services.cellOf(html)), { keepEdgeSpaces: true }));
 }
 
+function dataUrlOf(pic: { mime: string; bytes: Uint8Array }): string {
+  return "data:" + pic.mime + ";base64," + base64Encode(pic.bytes);
+}
+
+function mdExportVisualCell(row: Row, number: string, assets: ExportAssets | null, services: ExportServices): string {
+  const image = assets ? capturedRowDataUrl(assets, row) : rowImageDataUrl(row);
+  const media = image ? ["![visual for beat " + number + "](" + image + ")"] : [];
+  morePictureRefs(row).forEach(function (ref, k) {
+    const pic = assets && capturedPicture(assets, ref);
+    if (pic) media.push("![visual " + (k + 2) + " for beat " + number + "](" + dataUrlOf(pic) + ")");
+  });
+  rowVideoLinks(row).forEach(function (l) { media.push(mdRichTableCell(videoLineMarkdown(l))); });
+  const text = mdExportTableCell(row.visualText, services);
+  // why: typed words the reader would take for a media line are kept apart from the media by an empty comment.
+  const marked = takeRowMedia(text).visualText === text ? text : MEDIA_END_MARK + text;
+  return media.concat(marked || []).join("<br>");
+}
+
 function capturedRowDataUrl(assets: ExportAssets, row: Row): string | null {
   const img = rowImage(row);
   if (!img) return null;
   if (img.dataUrl) return img.dataUrl;
   const pic = capturedPicture(assets, img.ref);
-  return pic ? "data:" + pic.mime + ";base64," + base64Encode(pic.bytes) : null;
+  return pic ? dataUrlOf(pic) : null;
 }
 
 export function mdBeatCellSource(row: Row, i: number, model?: boolean, assets?: ExportAssets | null, services: ExportServices = exportServices(), number?: string) {
@@ -394,7 +406,7 @@ export function toMarkdownTableDoc(doc: ExportDocument, opts?: MarkdownOptions |
   const assets = (opts && opts.assets) || null;
   const lines: string[] = [];
   let metaAt = -1;
-  lines.push(markdownTitleLine(s.title));
+  lines.push(markdownTitleLine(exporting ? escapeMarkdownName(s.title) : s.title));
   lines.push("");
   if (exporting && s.rows.length) {
     metaAt = lines.length;
@@ -408,14 +420,12 @@ export function toMarkdownTableDoc(doc: ExportDocument, opts?: MarkdownOptions |
     const headings = new Map(scriptSceneFacts(doc, beats).map(group => [group.start, group]));
     (limit ? s.rows.slice(0, limit) : s.rows).forEach(function (row, i) {
       const heading = headings.get(i);
-      if (heading) lines.push("", "## " + markdownSectionName(heading.name) + " · " + heading.total, "");
+      if (heading) lines.push("", "## " + escapeMarkdownName(heading.name) + " · " + heading.total, "");
       if (i === 0 || heading) lines.push("| # | Start | Status | Visual | Audio | Read |", "| --- | --- | --- | --- | --- | --- |");
       const f = beats[i];
       if (!f) throw new Error("Missing scene facts");
-      const image = assets ? capturedRowDataUrl(assets, row) : rowImageDataUrl(row);
-      const visual = mdExportTableCell(row.visualText, services);
       lines.push("| " + [f.number, f.start, f.status.label].join(" | ") + " | " +
-                 (image ? "![visual for beat " + f.number + "](" + image + ")" + (visual ? "<br>" + visual : "") : visual) + " | " +
+                 mdExportVisualCell(row, f.number, assets, services) + " | " +
                  mdExportTableCell(row.audioText, services) + " | " + mdReadCell(f) + " |");
     });
   } else {

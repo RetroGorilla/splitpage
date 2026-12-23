@@ -6,6 +6,7 @@ type DialogFormat = ReturnType<FileMenuExportMount["exportFormatList"]>[number];
 type PreviewGridRow = { cells: string[]; cls?: string | undefined };
 
 import { exportToggleOptions, toggleOffered } from "../../application/export/registry.ts";
+import { commentsOutsideArchive } from "../../core/document/archive.ts";
 import { rowImage } from "../../core/document/media.ts";
 import { tagCategory } from "../../core/production/looks.ts";
 import { escapeHtml, graphemeSafePrefix } from "../../core/document/text-policy.ts";
@@ -25,7 +26,9 @@ function exportBrollBeats(doc: ExportDocument) { return (ports as FileMenuExport
 function breakdownRows(doc: ExportDocument) { return (ports as FileMenuExportPorts).preview.breakdown(doc); }
 function beatFacts(doc: ExportDocument) { return (ports as FileMenuExportPorts).preview.beats(doc); }
 function narrationRows(doc: ExportDocument, opts: Parameters<FileMenuExportPorts["preview"]["narration"]>[1]) { return (ports as FileMenuExportPorts).preview.narration(doc, opts); }
-function runExportAction(action: string) { return (ports as FileMenuExportPorts).exportAction(action); }
+function runExportAction(action: string, leftOutSaid?: boolean) {
+  return (ports as FileMenuExportPorts).exportAction(action, leftOutSaid);
+}
 
 const exportFormats = {
   cards: function () { return (ports as FileMenuExportPorts).exports.cards(); },
@@ -422,11 +425,16 @@ function listed(parts: string[]) {
   return parts.length < 2 ? parts.join("") : parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1];
 }
 
+function printedComments() {
+  const doc = currentDocument() as DocumentView;
+  return commentsOutsideArchive(doc, doc.comments || []);
+}
+
 function tailSummary(doc: ExportDocument) {
   const parts = [];
   if (breakdownRows(doc).length) parts.push("breakdown");
   if (exportBrollBeats(doc).length) parts.push("b-roll shot list");
-  const comments = (currentDocument() as DocumentView).comments || [];
+  const comments = printedComments();
   if (comments.length) parts.push(comments.some(function (c) { return !c.resolved; }) ? "numbered comments" : "comments");
   return parts.length ? listed(parts) + " at the end" : "";
 }
@@ -466,7 +474,7 @@ function exportSummary(action: string | null | undefined) {
   if (f.format.group === "whole") {
     if (action === "export-csv") {
       bits.push(plural(rows.length, "beat") + (rows.length ? ", with start and read times, tags and b-roll" : ""));
-      if (((currentDocument() as DocumentView).comments || []).length) bits.push("comments below");
+      if (printedComments().length) bits.push("comments below");
     } else if (action === "export-xlsx") {
       bits.push(plural(rows.length, "beat") + (rows.length ? ", with start and read times, tags and b-roll" : ""));
       const more = xlsxSheetNames(doc).slice(1).map(function (s) { return s.toLowerCase(); });
@@ -620,8 +628,9 @@ function exportChosen() {
     picturesLoading.then(function () { if (exportDialogOpen()) exportChosen(); }, function () { });
     return;
   }
+  const said = pictureCount(exportFormats.byAction(action), captureExportDocument()).missing > 0;
   closeExportDialog();
-  runExportAction(action);
+  runExportAction(action, said);
 }
 
 function exportAgain() {

@@ -6,6 +6,22 @@ export function archivedBeats(doc: { readonly [key: string]: unknown }): Documen
     !!row && typeof row === "object" && typeof row.id === "string") : [];
 }
 
+interface PlacedComment { readonly id?: unknown; readonly anchorId?: unknown; readonly rowId?: unknown; readonly field?: unknown }
+
+export function commentsOutsideArchive<T extends PlacedComment>(
+  doc: { readonly [key: string]: unknown }, comments: readonly T[]): T[] {
+  const archive = archivedBeats(doc);
+  if (!archive.length) return comments.slice();
+  const ids = new Set<unknown>(archive.map(row => row.id));
+  const live = Array.isArray(doc.rows) ? doc.rows as DocumentRow[] : [];
+  const holds = (rows: readonly DocumentRow[], mark: string) => rows.some(row =>
+    [row.visualText, row.audioText].some(cell => typeof cell === "string" && cell.includes(mark)));
+  return comments.filter(comment => {
+    const mark = 'data-cmt="' + String(comment.anchorId ?? comment.id) + '"';
+    return comment.field === "title" || holds(live, mark) || !ids.has(comment.rowId) && !holds(archive, mark);
+  });
+}
+
 export function projectArchive(doc: { rows: { id: string }[]; [key: string]: unknown }, ids: ReadonlySet<string>): void {
   delete doc.archivedBeats;
   if (!ids.size) return;

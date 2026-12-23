@@ -1,4 +1,8 @@
+import type { RowMedia } from "./markdown-media.ts";
+import { takeRowMedia } from "./markdown-media.ts";
+
 export interface MarkdownTableRow {
+  readonly media?: readonly RowMedia[];
   readonly visualText: string;
   readonly audioText: string;
   readonly statusText: string;
@@ -92,8 +96,10 @@ export function parseMarkdownTable(text: unknown, opts?: { readonly keepEmpty?: 
     if (MD_OWN_TABLE_HEADERS.includes(layout) && row.map(c => c.toLowerCase()).join("|") === layout) continue;
     const v = row[visualIdx] || "", a = row[audioIdx] || "";
     if (!v && !a && !keepEmpty && !(exported && /^(?:[A-Z]+\.)?\d+$/.test(row[0] ?? ""))) continue;
+    const taken = exported ? takeRowMedia(v) : null;
     out.push({
-      visualText: v,
+      ...(taken?.media.length ? { media: taken.media } : {}),
+      visualText: taken ? taken.visualText : v,
       audioText: a,
       statusText: statusIdx === -1 ? "" : (row[statusIdx] || "")
     });
