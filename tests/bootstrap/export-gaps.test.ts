@@ -61,7 +61,7 @@ function awkward(): Doc {
       comment("deleted", "r9", "DELETEDNOTE", "removed words")
     ]
   });
-  archiveAt(doc as never, 2);
+  archiveAt(doc, 2);
   return doc;
 }
 
@@ -87,9 +87,9 @@ async function onEveryEditor(t: TestContext, doc: () => Doc, run: (editor: strin
 
 const build = (kind: string, opts?: Record<string, unknown>) => localFileMenuControls().buildFileData(kind, "x", opts);
 
-async function textOf(data: string | Uint8Array): Promise<string> {
+async function textOf(data: unknown): Promise<string> {
   if (typeof data === "string") return data;
-  const zip = await zipRead(data.slice().buffer);
+  const zip = await zipRead((data as Uint8Array).slice().buffer);
   const parts = await Promise.all(zip.names.filter((name: string) => name.endsWith(".xml")).sort()
     .map(async (name: string) => Buffer.from(await zip.get(name) as Uint8Array).toString("utf8")));
   return parts.join("\n");
@@ -111,7 +111,7 @@ test("comments that belong only to an archived beat stay out of every export tha
     const printed: Record<string, string> = {};
     for (const kind of ["md", "md-table", "csv", "xlsx", "txt", "docx"]) printed[kind] = await textOf((await build(kind)).data);
     const doc = captureExportDocument();
-    const page = exportFormats.byId("pdf")?.printPage?.({ doc, assets: exportAssetsNow(doc), options: {} } as never);
+    const page = exportFormats.byId("pdf")?.printPage?.({ doc, assets: exportAssetsNow(doc), options: {} });
     printed["pdf"] = String(page);
     for (const [kind, text] of Object.entries(printed)) {
       assert.doesNotMatch(text, /SECRETNOTE|SECRETTOO|ARCHIVEDWORDS/, kind);
