@@ -4,6 +4,7 @@ import type { BuiltLocalFile } from "../../application/save/import-saving-ports.
 import type { CapabilityPort } from "../../application/session/ports.ts";
 import type { DocumentEntryAdmission, DocumentOpeningActivity } from "../../application/transitions/ports.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
+import { mountConflictKeys } from "./conflict-keys.ts";
 
 export type ResumeHandle = Partial<Pick<LocalFileHandle, "name" | "requestPermission">>;
 
@@ -96,12 +97,12 @@ export function mountConflicts(mount: { window: Window; ports: ConflictsPorts })
   life.listen(element("merge-review-close"), "click", ports.cancelMergeReview);
   life.listen(element("merge-review-cancel"), "click", ports.cancelMergeReview);
   life.listen(element("merge-review-confirm"), "click", ports.confirmFileMerge);
-  life.listen(window, "keydown", function (e) {
-    if (e.key === "Escape" && !element("merge-review-modal").hidden) {
-      e.preventDefault();
-      ports.cancelMergeReview();
-    }
+  const keys = mountConflictKeys(window as Window & typeof globalThis, {
+    cancel: (review) => { if (review) ports.cancelMergeReview(); else ports.closeFileConflict(); },
+    capture: ports.capture
   });
+  life.release(keys.dispose);
+  life.listen(window, "keydown", keys.keydown);
 
   life.listen(element("file-conflict-copy"), "click", function () {
     const can = ports.capability.saveDestinations();

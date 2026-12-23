@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
-import { adoptReplacement, currentDocument, sharedRecoverySession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { adoptReplacement, currentDocument, onRefresh, sharedRecoverySession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { sidePanels } from "../bootstrap/wiring/ports/panels.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
@@ -387,18 +387,27 @@ test("a prop typed before entry is added once if B-roll is hidden before its fir
   copies(doc => shot(doc).props.map(prop => prop.name), ["Old standalone prop"]);
 });
 
-test("a prop left half typed in a B-roll panel closed before entry stays out of the shared script", async t => {
+test("a prop left half typed in a B-roll panel closed before entry stays in its box and out of the shared script", { timeout: 10000 }, async t => {
   adopt();
   openShot();
   blur(type(shotBox("prop"), "Old standalone prop"));
   openTags();
+  let stop;
+  const refreshed = new Promise(done => { stop = onRefresh(jobs => { if (sharedSession() && jobs.has("broll")) done(); }); });
+  t.after(stop);
   await start();
   t.after(() => { if (sharedSession()) assert.deepEqual(hook.leave(), { ok: true }); });
+  await refreshed;
+  const unwritten = () => {
+    assert.equal(need(shotBox("prop")).value, "Old standalone prop");
+    assert.deepEqual(strip("#broll-panel"), []);
+    assert.deepEqual(window.__brollTest.drafts(), []);
+    copies(doc => shot(doc).props, []);
+  };
   openShot();
-  assert.equal(need(shotBox("prop")).value, "");
-  assert.deepEqual(strip("#broll-panel"), []);
-  assert.deepEqual(window.__brollTest.drafts(), []);
-  copies(doc => shot(doc).props, []);
+  unwritten();
+  runBrollRefresh();
+  unwritten();
 });
 
 test("By scene keeps separate person drafts for two occurrences of the same tag", async t => {

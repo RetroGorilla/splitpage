@@ -484,7 +484,7 @@ function mountWriterFindEvents() {
   }
   function escape(event: KeyboardEvent) {
     if (event.key !== "Escape" || event.isComposing) return;
-    if (document.activeElement?.closest("#writer-doc")) return;
+    if (document.activeElement?.closest("#writer-doc") || document.querySelector(".modal-backdrop:not([hidden])")) return;
     event.preventDefault();
     event.stopImmediatePropagation();
     if (document.activeElement?.closest(".wr-flow-visual-text")) closeFindBar();

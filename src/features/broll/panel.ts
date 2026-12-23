@@ -746,7 +746,7 @@ function keepingFocus(container: HTMLElement, draw: () => void) {
     const held = field && ownValue ? typed().draft(FIELD_BOX[field], active.getAttribute("data-id") as string) : null;
     const saved = !field || !ownValue || !shared && held !== active.value && submitField(active) === "saved";
     kept = { key: focusKey(active), typed: typedBox, ownValue: ownValue, saved: saved, value: active.value, from: typedFrom(active),
-             start: typedBox ? active.selectionStart : 0, end: typedBox ? active.selectionEnd : 0 };
+             start: typedBox ? active.selectionStart : 0, end: typedBox ? active.selectionEnd : 0, direction: typedBox ? active.selectionDirection : null };
   }
   const unsaved = !drawnFor ? [] : Array.from(container.querySelectorAll<PanelInput>('input[type="text"], textarea'))
     .filter(el => el !== active && !(activeKey && draftKeyOf(el) === activeKey) && typedSinceDrawn(el) && !recordField(el))
@@ -776,7 +776,7 @@ function keepingFocus(container: HTMLElement, draw: () => void) {
   else if (kept.ownValue) keepTypedFrom(again, kept.from);
   if (kept.typed) {
     const spot = (at: number | null): number | null => at === null ? null : sameSpot(kept.value, again.value, at);
-    try { again.setSelectionRange(spot(kept.start), spot(kept.end)); } catch (e) { }
+    try { again.setSelectionRange(spot(kept.start), spot(kept.end), kept.direction ?? undefined); } catch (e) { }
   }
   again.focus({ preventScroll: true });
 }

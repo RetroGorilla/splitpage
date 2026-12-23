@@ -86,6 +86,7 @@ interface FieldFocus {
   readonly value: string;
   readonly start: number | null;
   readonly end: number | null;
+  readonly direction: HTMLInputElement["selectionDirection"];
 }
 
 function fieldKey(field: Element): string | null {
@@ -101,7 +102,7 @@ export function keepFieldFocus(root: HTMLElement, rebuild: () => void): void {
   if (active && root.contains(active) && active.matches("input, textarea")) {
     const field = active as HTMLInputElement | HTMLTextAreaElement;
     const key = fieldKey(field);
-    if (key) held = { key, value: field.value, start: field.selectionStart, end: field.selectionEnd };
+    if (key) held = { key, value: field.value, start: field.selectionStart, end: field.selectionEnd, direction: field.selectionDirection };
   }
   rebuild();
   if (!held) return;
@@ -109,7 +110,7 @@ export function keepFieldFocus(root: HTMLElement, rebuild: () => void): void {
   if (!found) return;
   found.focus({ preventScroll: true });
   if (held.start === null || held.end === null) return;
-  found.setSelectionRange(sameSpot(held.value, found.value, held.start), sameSpot(held.value, found.value, held.end));
+  found.setSelectionRange(sameSpot(held.value, found.value, held.start), sameSpot(held.value, found.value, held.end), held.direction ?? undefined);
 }
 
 export function dataTransferFiles(data: DataTransfer | null | undefined): File[] {

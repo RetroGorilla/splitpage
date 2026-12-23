@@ -62,7 +62,10 @@ function scrollForCaret(scroller: Element, delta: number): void {
   // why: an instant scroll is done before the typed list is placed and is reported as one scroll event,
   // which scrolledToCaret can tell from a scroll the person makes
   scroller.scrollBy({ top: delta, behavior: "instant" });
-  if (scroller.scrollTop === before) return;
+  if (scroller.scrollTop !== before) claimAppScroll(scroller);
+}
+
+export function claimAppScroll(scroller: Element): void {
   forgetCaretScroll();
   // why: scroll events are dispatched before animation frame callbacks, so an unclaimed record ends with its frame
   const frame = window.requestAnimationFrame(() => { if (caretScroll?.frame === frame) caretScroll = null; });
