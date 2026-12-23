@@ -94,7 +94,7 @@ function stop(child) {
 function serverHarness(root, port, scenario) {
   const file = join(work, `server-${scenario}-${port}.ps1`);
   const lines = [
-    importParts(join(SKILL, "driver.ps1"), ["Get-FreePort", "Stop-ServerAttempt", "Get-ServerFailure", "Start-ServerOnce", "Start-Server"], ["$ServerAttempts", "$script:ServerPs"]),
+    importParts(join(SKILL, "driver.ps1"), ["Get-FreePort", "Stop-ServerAttempt", "Get-ServerFailure", "Start-ServerOnce", "Start-Server"], ["$ServerAttempts", "$script:ServerPs", "$script:ServerState"]),
     "$script:Logs = @()",
     "function Log($m) { $script:Logs += [string]$m }",
     `$Root = '${root.replace(/'/g, "''")}'`,
@@ -111,13 +111,28 @@ if (-not $thrown -and ${scenario === "fake-probe" ? "$false" : "$true"}) {
   try { $body = (Invoke-WebRequest "http://localhost:$Port/index.html" -UseBasicParsing -TimeoutSec 5).Content } catch { $body = 'ERROR ' + $_.Exception.Message }
 }
 $loopbackBody = $null
+$headStatus = $null
+$headLength = $null
+$headDeployment = $null
+$headMissingStatus = $null
 if (-not $thrown -and ${scenario === "clean" ? "$true" : "$false"}) {
   try { $loopbackBody = (Invoke-WebRequest "http://127.0.0.1:$Port/index.html" -UseBasicParsing -TimeoutSec 5).Content } catch { $loopbackBody = 'ERROR ' + $_.Exception.Message }
+  try {
+    $h = Invoke-WebRequest "http://127.0.0.1:$Port/index.html" -Method Head -UseBasicParsing -TimeoutSec 5
+    $headStatus = [int]$h.StatusCode
+    $headLength = [string]$h.Headers['Content-Length']
+    $headDeployment = $h.Headers['Splitpage-Deployment']
+  } catch { $headStatus = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { 'ERROR ' + $_.Exception.Message } }
+  try {
+    $m = Invoke-WebRequest "http://127.0.0.1:$Port/api/deployment" -Method Head -UseBasicParsing -TimeoutSec 5
+    $headMissingStatus = [int]$m.StatusCode
+  } catch { $headMissingStatus = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { 'ERROR ' + $_.Exception.Message } }
 }
 $running = $false
 if ($script:ServerPs) { $running = ($script:ServerPs.InvocationStateInfo.State -eq 'Running') }
-Emit @{ first = $first; port = $Port; body = $body; loopbackBody = $loopbackBody; message = $(if ($thrown) { $thrown.Message } else { $null }); notStarted = $(if ($thrown) { [bool]$thrown.Data['notStarted'] } else { $false }); logs = @($script:Logs); running = $running }
-[Environment]::Exit(0)
+Emit @{ first = $first; port = $Port; body = $body; loopbackBody = $loopbackBody; headStatus = $headStatus; headLength = $headLength; headDeployment = $headDeployment; headMissingStatus = $headMissingStatus; message = $(if ($thrown) { $thrown.Message } else { $null }); notStarted = $(if ($thrown) { [bool]$thrown.Data['notStarted'] } else { $false }); logs = @($script:Logs); running = $running }
+Stop-ServerAttempt
+exit 0
 `);
   writeFileSync(file, lines.join("\n"));
   return file;
@@ -137,6 +152,8 @@ async function serverChecks() {
   eq("a free port comes up on that port on the first attempt", [alone?.port, alone?.logs?.length, alone?.body], [free, 1, "ours"]);
   check("it logs the server being up", /server up on http:\/\/localhost:\d+\//.test(alone?.logs?.[0] ?? ""), JSON.stringify(alone));
   eq("the same server answers on the numeric loopback address", alone?.loopbackBody, "ours");
+  eq("HEAD /index.html returns 200 with Content-Length and no deployment header", [alone?.headStatus, alone?.headLength, alone?.headDeployment], [200, "4", null]);
+  eq("HEAD /api/deployment returns 404", alone?.headMissingStatus, 404);
 
   const held = await freePort();
   const foreign = await foreignListener(held);
