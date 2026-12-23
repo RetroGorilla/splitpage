@@ -3,8 +3,9 @@ import type { ReplayRunner, Undo, UndoDirection, UndoHooks, UndoPorts } from "..
 import type { SharedUndoActions, SharedUndoOutcome } from "../../application/editing/undo/shared-undo.ts";
 import { sharedUndoNotice } from "../../application/editing/undo/shared-undo-notice.ts";
 import type { StampPorts, UndoPort } from "../../application/session/ports.ts";
+import type { UndoHold } from "../../application/editing/undo-control.ts";
 import { COVERS_THE_SCRIPT, inFront } from "../../application/screen.ts";
-import { takeGalleryStep } from "../../features/gallery/overlay.ts";
+import { galleryAllowsStep } from "../../features/gallery/overlay.ts";
 import { fromHtml } from "../richtext.ts";
 import { screen } from "./ports/screen.ts";
 import { heldDocument, liveSession, projectedSession } from "./session-owner.ts";
@@ -33,6 +34,7 @@ export interface SharedUndoRoute {
   readonly breakGroup: () => void;
   readonly replay?: (direction: UndoDirection) => void;
   readonly latest?: () => unknown;
+  readonly hold?: () => UndoHold;
 }
 
 const routes: { route: SharedUndoRoute }[] = [];
@@ -62,7 +64,20 @@ export function stepSharedUndo(route: SharedUndoRoute, direction: UndoDirection,
 
 export function historyAllowed(direction: UndoDirection): boolean {
   const cover = inFront(COVERS_THE_SCRIPT, screen());
-  return cover === undefined || cover === "dialog" && takeGalleryStep(direction);
+  return cover === undefined || cover === "dialog" && galleryAllowsStep(direction);
+}
+
+const HOLDS_EVERYTHING: UndoHold = Object.freeze({ allows: () => false, release: () => {} });
+
+export function holdHistory(): UndoHold {
+  const route = sharedUndoRoute();
+  if (route) return route.hold?.() ?? HOLDS_EVERYTHING;
+  const owner = undoOwner(), at = owner.mark(), redo = owner.nextRedo()?.n;
+  return Object.freeze({
+    allows: (direction: UndoDirection) => direction === "undo"
+      ? (owner.last()?.n ?? 0) > at : (owner.nextRedo()?.n ?? redo) !== redo,
+    release: () => {}
+  });
 }
 
 export function replaySharedIfAllowed(direction: UndoDirection): void {
