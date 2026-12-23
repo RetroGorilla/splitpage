@@ -338,6 +338,11 @@ export function autoSaveArmed(): boolean {
     || now.coordinator.waitingHere();
 }
 
+// why: words typed while a first Save is written armed no autosave, because the script had no file yet
+export function autoSaveNewer(): void {
+  if (!live().autosave.pending()) scheduleAutoSave();
+}
+
 export function saveBeforeLeaving(): void {
   const now = started;
   if (!now || !unsavedEdits() || now.conflicts.current() || !now.capability.saveDestinations().allowed) return;

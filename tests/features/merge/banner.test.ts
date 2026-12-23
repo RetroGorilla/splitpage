@@ -186,12 +186,14 @@ test("each refused restore says why; no backup forces the next attempt at the sa
   assert.equal(at(m.held, 1).request.force, true, "forced after no-backup");
   await twice("corrupt");
   assert.equal(at(m.held, 2).request.force, false, "once only");
+  await twice("unreadable");
   await twice("changed");
   await twice("busy");
   assert.deepEqual(m.said, [
     "Could not keep a backup of your current version. Undo the merge again to discard your edits anyway.",
     "The snapshot from before the merge is no longer in the history.",
     "The snapshot from before the merge could not be read, so nothing was undone.",
+    "The snapshot from before the merge could not be read right now, so nothing was undone. Try again in a moment.",
     "A different document was opened while undoing, so nothing was undone."
   ]);
 

@@ -13,7 +13,7 @@ import { brollRename } from "../../../core/production/broll-rename.ts";
 import { planNativeBrollRename } from "./broll-rename-text.ts";
 import { NATIVE_BROLL_GAP, nativeCellView, nativeItemLength, nativeStoredOffset, nativeTextAllowed } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem } from "./inline.ts";
-import { NATIVE_BROLL_SOURCE, nativeBrollMarkerAt, writeNativeBrollMarker } from "./broll-claims.ts";
+import { NATIVE_BROLL_SOURCE, nativeBrollMarkerAt, nativeBrollSource, writeNativeBrollMarker } from "./broll-claims.ts";
 import { compareNativeRankedIds, isValidNativeRank, nativeRankBetween } from "./rank.ts";
 import { copyArgument, copyRecordValue, nativeRecordId, RECORD_UNCHANGED, RECORD_WRITTEN, refuseRecord } from "./record-values.ts";
 import type { NativeRecordOutcome } from "./record-values.ts";
@@ -331,7 +331,7 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
       if (!markerSource) {
         const point = Y.createRelativePositionFromTypeIndex(text, until - 1).item;
         if (!point) continue;
-        markerSource = `${point.client.toString(36)}-${point.clock.toString(36)}`;
+        markerSource = nativeBrollSource(point);
       }
       if (requested && existing && existing !== requested.id) return refuseRecord("anchor");
       const id = existing || requested?.id || (solo ? "bs" + mintNativeTagId(script.doc, ordinal).slice(2).replace("-", "")

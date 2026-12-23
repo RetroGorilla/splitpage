@@ -5,6 +5,7 @@ import type { RowStatusId } from "../../core/document/timing.ts";
 import { formatTimestampAbsolute } from "../../../shared/clock.ts";
 import { isSha256Hex, normalizeImageRef } from "../../../shared/blob-policy.ts";
 import { exportServices } from "../../application/export/services.ts";
+import { commentsOutsideArchive } from "../../core/document/archive.ts";
 import { compareCommentPositions } from "../../core/document/comments.ts";
 import { normalizeTagName, tagPlaceWords } from "../../core/document/tags.ts";
 import { isPlaceCategory, placeRows, shownTagName } from "../../core/production/places.ts";
@@ -289,7 +290,8 @@ export function commentEntries(doc: ExportDocument, opts?: CommentOptions | null
   const pieces = !!(opts && opts.pieces);
   const clockMode = opts?.clockMode;
   const rowIndexOf = capturedRowIndex(doc);
-  const list = (doc.comments || []).slice();
+  // why: the saved project's Markdown is a record of the file, which keeps what an archived beat holds.
+  const list = opts?.project ? (doc.comments || []).slice() : commentsOutsideArchive(doc.document, doc.comments || []);
   list.sort(function (a, b) {
     return compareCommentPositions({ rowId: text(a.rowId), field: text(a.field), createdAt: a.createdAt },
       { rowId: text(b.rowId), field: text(b.field), createdAt: b.createdAt }, rowIndexOf);

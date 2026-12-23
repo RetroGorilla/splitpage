@@ -521,6 +521,30 @@ for (const { name, box, open = () => {} } of footageBoxes) {
   });
 }
 
+for (const { name, box } of [
+  { name: "the table", box: '.broll-sheet-notes-input[data-id="b1"]' },
+  { name: "the details pane", box: ".broll-insp-prop-input" }
+]) {
+  test(`words Production keeps for a removed shot, typed in ${name}, are cleared when another script is joined`, { timeout: 10000 }, async t => {
+    const bytes = await scriptBytes(otherScript);
+    const kept = () => { openWorkspace("production", "broll"); return strip("#workspace"); };
+    t.after(closeWorkspace);
+    await enter(t);
+    openWorkspace("production", "broll");
+    openWorkspaceInspector("b1");
+    type(sheetBox(box), "First script words");
+    assert.equal(hook.nativePeer.registry({ kind: "remove", collection: "shots", ids: ["b1"] }).kind, "written");
+    await new Promise(resolve => { setTimeout(resolve, 40); });
+    assert.deepEqual(kept(), ["First script words"]);
+    closeWorkspace();
+    assert.deepEqual(hook.leave(), { ok: true });
+    assert.deepEqual(kept(), ["First script words"]);
+    closeWorkspace();
+    await join(t, bytes);
+    assert.deepEqual(kept(), []);
+  });
+}
+
 test("By scene keeps separate person drafts for two occurrences of the same tag", async t => {
   const markup = name => `<span class="tag-anchor" data-tag-cat="prop" data-tag-name="${name}" contenteditable="false">${name}</span>`;
   await enter(t, { rows: [

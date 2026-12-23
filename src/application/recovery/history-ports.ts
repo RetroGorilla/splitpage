@@ -66,8 +66,8 @@ export interface HistoryOwner {
   readonly onHistoryChange: (listener: () => void) => () => void;
   readonly captureSnapshot: (label: string | undefined, src: unknown, opts?: { allowSeedSkip?: boolean }) => { id: string; docId: string; done: Promise<HistoryWriteResult> } | null;
   readonly protectHistorySnapshot: (query: { id?: string; docId?: string | null; older?: boolean }) => () => void;
-  readonly listDocHistory: (docId?: string | null) => Promise<{ entries: HistorySnapshotMeta[]; older: HistorySnapshotMeta[]; olderExpiresAt: number | null; damaged?: number; olderDamaged?: number; backend: string | null; persistent: boolean; usage: unknown; notice: string | null }>;
-  readonly getHistorySnapshot: (query: { id?: string; docId?: string | null; older?: boolean }) => Promise<HistorySnapshotReply | null>;
+  readonly listDocHistory: (docId?: string | null) => Promise<{ entries: HistorySnapshotMeta[]; older: HistorySnapshotMeta[]; olderExpiresAt: number | null; damaged?: number; olderDamaged?: number; unreadable?: true; backend: string | null; persistent: boolean; usage: unknown; notice: string | null }>;
+  readonly getHistorySnapshot: (query: { id?: string; docId?: string | null; older?: boolean }) => Promise<HistorySnapshotReply | "unreadable" | null>;
   readonly historyDocumentChanged: () => void;
   readonly copyHistory: (from: string, to: string) => Promise<{ ok: boolean; copied: number; code?: string }>;
   readonly exportHistoryAll: (options?: { allowOmissions?: boolean }) => Promise<HistoryBundleData>;
@@ -140,15 +140,16 @@ export interface HistoryResolvedBackend {
   name: string;
   persistent: boolean;
   readonly put: (docId: string, meta: HistorySnapshotMeta, stateJson: string, options?: { imported?: boolean }) => Promise<HistoryWriteResult>;
-  readonly list: (docId: string | null, options?: { strict?: boolean }) => Promise<{
+  readonly list: (docId: string | null) => Promise<{
     entries: HistorySnapshotMeta[];
     older: HistorySnapshotMeta[];
     olderExpiresAt: number | null;
     damaged?: number;
     olderDamaged?: number;
+    unreadable?: true;
     usage?: unknown;
-  } | null>;
-  readonly get: (bucket: string, id: string, options?: { strict?: boolean }) => Promise<HistorySnapshotReply | null>;
+  }>;
+  readonly get: (bucket: string, id: string) => Promise<HistorySnapshotReply | null>;
   readonly touch: (docId: string, title: string) => Promise<unknown>;
   readonly copy: (from: string, to: string) => Promise<{ ok: boolean; copied: number; code?: string | undefined }>;
   readonly rawDocIds: () => Promise<string[] | null>;
