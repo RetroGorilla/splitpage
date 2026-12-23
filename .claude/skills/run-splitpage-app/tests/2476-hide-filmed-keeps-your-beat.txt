@@ -54,6 +54,11 @@ press note
 expect !!row('b')
 click #comment-post
 wait F.state().comments.length===1
+# posting gives the caret back to the beat, so it stays until you leave
+wait document.activeElement===row('b')?.querySelector('.audio-cell .cell-editable')
+sleep 2000
+expect !!row('b')
+eval document.activeElement.blur();true
 wait !row('b')
 expect strip()==='3 filmed beats hidden'
 key ctrl+alt KeyH
