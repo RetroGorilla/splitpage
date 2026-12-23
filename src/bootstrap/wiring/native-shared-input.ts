@@ -60,8 +60,8 @@ import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.
 import type { NativeEditorRecords } from "./native-shared-records.ts";
 import { pasteSharedPictureCaption, readSharedCellPaste, readSharedWriterPaste, separatePastedPlaces, sharedPastedRecords, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
 import { guardUnload } from "../startup/page-lifetime.ts";
-import { graphemeRange, inputRange, readCellSelection, stepWord, titleInputRange, titleLine, titleSelection, touchesProtectedText } from "./native-input-range.ts";
-import { barVisualCell, narrationAt, narrationSurfaceOf, shownNarrationSurface, splitNarration, visualTextSurface, writerNarration, writerSelectionCells } from "./native-narration-surfaces.ts";
+import { graphemeRange, inputRange, readCellContent, readCellSelection, stepWord, titleInputRange, titleLine, titleSelection, touchesProtectedText } from "./native-input-range.ts";
+import { barVisualCell, cellForCaret, narrationAt, narrationSurfaceOf, shownNarrationSurface, splitNarration, visualTextSurface, writerNarration, writerSelectionCells } from "./native-narration-surfaces.ts";
 import { currentRowsRender } from "./render.ts";
 import { joinDirection } from "./native-join-edge.ts";
 import { endingHeaderPress, holdsSceneMove, pressSceneHeaderEdge } from "./scene-headers.ts";
@@ -966,7 +966,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       draft = null;
       if (buffered.endsGroup) native.endTypingGroup();
       if (result.kind === "unchanged") {
-        restore(buffered);
+        if (moveCaret || readCellContent(buffered.cell) !== buffered.html) restore(buffered);
         const place = moveCaret && buffered.moved && buffered.range ? native.narrationPlace(buffered.range.from) : null;
         if (place) placement = { buffered, caret: place.offset };
       }
@@ -3542,8 +3542,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         if (flow && range) flow.place(range);
         return;
       }
-      let cell = visualTextSurface.cell(beat);
-      if (!cell) {
+      let cell = cellForCaret(visualTextSurface, beat);
+      if (!cell || cell.closest("[hidden]")) {
         writerControls()?.writerFlowControl()?.openVisual(beat);
         cell = visualTextSurface.cell(beat);
       }
@@ -3559,7 +3559,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     }
     const head = rowPoint(selection.head), anchor = selection.anchor === selection.head ? head : rowPoint(selection.anchor);
     if (!head) return;
-    const surface = shownNarrationSurface(), cell = surface.cell(head.row);
+    const surface = shownNarrationSurface(), cell = cellForCaret(surface, head.row);
     if (surface === writerNarration && anchor && anchor.row !== head.row) {
       writerControls()?.writerFlowControl()?.place({ anchor: beatPos(anchor.row, anchor.offset), head: beatPos(head.row, head.offset) }, true);
       noteHeadingSelection();

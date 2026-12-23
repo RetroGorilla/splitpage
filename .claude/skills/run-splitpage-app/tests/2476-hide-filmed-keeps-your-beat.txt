@@ -1,0 +1,65 @@
+# With Hide filmed on, a beat stays open while you are in it and collapses a
+# moment after you leave it (#2476). Suite 48 covers the rest.
+
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.Q=s=>document.querySelector(s);window.audio=i=>F.state().rows[i].audioText.replace(/\u200b/g,'');window.row=id=>Q('#rows > .row[data-id="'+id+'"]');window.strip=()=>Array.from(document.querySelectorAll('.hidden-shot-label')).map(e=>e.textContent).join('|');F.openFile(new File([JSON.stringify({schema:2,title:'Filmed',paragraphsDecided:true,rows:[{id:'a',audioText:'one',visualText:'',status:'shot'},{id:'b',audioText:'two words',visualText:'',status:'ready'},{id:'c',audioText:'three',visualText:'',status:'todo'}]})],'filmed.splitpage'));true
+wait F.state().title==='Filmed'
+eval Q('#hide-shot-toggle').getAttribute('aria-checked')==='true'||Q('#hide-shot-toggle').click();true
+wait strip()==='1 filmed beat hidden'
+click #rows .row[data-id="b"] .status-btn
+wait F.state().rows[1].status==='shot'
+caret #rows .row[data-id="b"] .audio-cell .cell-editable
+press  typed
+sleep 2000
+press  later
+wait audio(1)==='two words typed later'&&!!row('b')&&strip()==='1 filmed beat hidden'
+expect Q('#progress-text').textContent==='2/3 filmed'
+
+# leaving starts the wait; the beat is still there right after
+eval row('c').querySelector('.audio-cell .cell-editable').focus();window.stayed=!!row('b');true
+expect stayed
+caret #rows .row[data-id="c"] .audio-cell .cell-editable
+wait !row('b')
+expect strip()==='2 filmed beats hidden'
+press !
+wait audio(2)==='three!'
+
+# your own click on the status, with nothing typed after it, collapses as before
+click #rows .row[data-id="c"] .status-btn
+click #rows .row[data-id="c"] .status-btn
+wait F.state().rows[2].status==='shot'
+wait !row('c')
+expect strip()==='3 filmed beats hidden'
+
+# turning it on with the caret in a filmed beat keeps that beat
+key ctrl+alt KeyH
+caret #rows .row[data-id="b"] .audio-cell .cell-editable
+key ctrl+alt KeyH
+expect !!row('b')&&!row('a')&&!row('c')
+press  again
+wait audio(1)==='two words typed later again'
+
+# Find opened from the beat, and its comment box, keep it too
+key ctrl KeyF
+sleep 2000
+key Escape
+press  found
+wait audio(1)==='two words typed later again found'
+eval var c=Q('#rows .row[data-id="b"] .audio-cell .cell-editable'),t=document.createTreeWalker(c,4).nextNode();getSelection().setBaseAndExtent(t,0,t,3);true
+click #rows .row[data-id="b"] .audio-cell [data-cmd="comment"]
+wait document.activeElement.id==='comment-body-editable'
+sleep 2000
+press note
+expect !!row('b')
+click #comment-post
+wait F.state().comments.length===1
+# posting gives the caret back to the beat, so it stays until you leave
+wait document.activeElement===row('b')?.querySelector('.audio-cell .cell-editable')
+sleep 2000
+expect !!row('b')
+eval document.activeElement.blur();true
+wait !row('b')
+expect strip()==='3 filmed beats hidden'
+key ctrl+alt KeyH
+quit

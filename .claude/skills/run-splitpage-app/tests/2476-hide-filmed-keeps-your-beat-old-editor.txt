@@ -1,0 +1,28 @@
+# The old editor's half of 2476-hide-filmed-keeps-your-beat: a beat stays open
+# while you are in it and collapses a moment after you leave it (#2476).
+
+open /index.html?solo-format4=0
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.Q=s=>document.querySelector(s);window.audio=i=>F.state().rows[i].audioText.replace(/\u200b/g,'');window.row=id=>Q('#rows > .row[data-id="'+id+'"]');window.strip=()=>Array.from(document.querySelectorAll('.hidden-shot-label')).map(e=>e.textContent).join('|');F.openFile(new File([JSON.stringify({schema:2,title:'Old filmed',paragraphsDecided:true,rows:[{id:'a',audioText:'one',visualText:'',status:'shot'},{id:'b',audioText:'two words',visualText:'',status:'ready'},{id:'c',audioText:'three',visualText:'',status:'todo'}]})],'filmed.splitpage'));true
+wait F.state().title==='Old filmed'
+eval Q('#hide-shot-toggle').getAttribute('aria-checked')==='true'||Q('#hide-shot-toggle').click();true
+wait strip()==='1 filmed beat hidden'
+click #rows .row[data-id="b"] .status-btn
+wait F.state().rows[1].status==='shot'
+caret #rows .row[data-id="b"] .audio-cell .cell-editable
+press  typed
+sleep 2000
+press  later
+wait audio(1)==='two words typed later'&&!!row('b')&&strip()==='1 filmed beat hidden'
+expect Q('#progress-text').textContent==='2/3 filmed'
+
+# leaving starts the wait; the beat is still there right after
+eval row('c').querySelector('.audio-cell .cell-editable').focus();window.stayed=!!row('b');true
+expect stayed
+caret #rows .row[data-id="c"] .audio-cell .cell-editable
+wait !row('b')
+expect strip()==='2 filmed beats hidden'
+press !
+wait audio(2)==='three!'
+key ctrl+alt KeyH
+quit

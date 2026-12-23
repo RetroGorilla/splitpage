@@ -56,6 +56,7 @@ export interface RowsRenderPorts {
   readonly personColors: PersonColorLookup;
   readonly preferences: () => Pick<Preferences, "clock">;
   readonly view: () => Pick<ViewFlags, "writerOpen">;
+  readonly readingPlace: { readonly paintMovedPage: () => void };
   readonly notices: NoticePort;
   readonly actions: Pick<ActionRegistry, "invoke">;
   readonly deletes: () => Pick<DeleteConfirm, "armedId" | "disarm">;
