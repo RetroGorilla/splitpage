@@ -1,8 +1,8 @@
 import type {
   SharedHistoryComparison, SharedHistoryPanelPort, SharedHistoryPreview, SharedHistorySource, SharedHistoryVersion, UnconfirmedSharedRestore
 } from "./ports.ts";
-import type { SharedHistoryCellDiff, SharedHistoryRichPart, SharedHistoryTextPart } from "../../application/collaboration/history-changes.ts";
 import { wordsLeftNotice } from "../../application/editing/open-boxes.ts";
+import type { SharedHistoryCellDiff, SharedHistoryDiff, SharedHistoryOtherChange, SharedHistoryRichPart, SharedHistoryTextPart } from "../../application/collaboration/history-changes.ts";
 import type { NoticePort } from "../../application/effects/ports.ts";
 import type { TagName } from "../../core/document/tags.ts";
 import { escapeHtml, storedImageMarkup } from "../../core/document/text-policy.ts";
@@ -14,6 +14,23 @@ import { SHARED_RESTORE_SAYS } from "./panel-words.ts";
 import { renderSharedHistoryGroups } from "./shared-groups.ts";
 
 const OFFLINE = "You are offline. Connect to see shared versions.";
+
+const OTHER_CHANGES: Readonly<Record<SharedHistoryOtherChange, string>> = {
+  production: "Production items", shots: "B-roll shots", people: "people", statuses: "beat statuses", lengths: "beat lengths",
+  paragraphs: "paragraph breaks", pictures: "pictures and videos", comments: "comments", packaging: "Packaging",
+  target: "the target length", speed: "the reading speed", version: "the version number", archive: "archived beats"
+};
+
+function compareSummary(diff: SharedHistoryDiff, previous: string, editors: string): string {
+  if (!diff.hasChanges) return "No changes since " + previous + ".";
+  const names = (diff.otherChanges ?? []).map(kind => OTHER_CHANGES[kind]), last = names.at(-1);
+  const since = "Changes since " + previous + " · " + editors;
+  if (!last) return since;
+  const list = names.length > 1 ? names.slice(0, -1).join(", ") + " and " + last : last;
+  return diff.title.changed || diff.entries.some(entry => entry.status !== "unchanged")
+    ? since + " · Also changed: " + list
+    : "The words are the same as in " + previous + ", but " + list + " changed · " + editors;
+}
 
 function renderTextParts(parts: readonly SharedHistoryTextPart[]): string {
   const html = (text: string) => escapeHtml(text).replaceAll("\n", "<br>");
@@ -412,8 +429,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
       const previousLabel = previous.name
         ? previous.name + " (" + formatTime(new Date(previous.at)) + ")" : formatTime(new Date(previous.at));
       const editors = version.names.length ? "Edited by " + version.names.join(" · ") : "Editors unnamed";
-      const summary = activeDiff.hasChanges
-        ? "Changes since " + previousLabel + " · " + editors : "No changes since " + previousLabel + ".";
+      const summary = compareSummary(activeDiff, previousLabel, editors);
       compareMeta = '<p class="history-older-meta shared-history-compare-meta" role="status">' + escapeHtml(summary) + "</p>";
     }
     const diffBeatIds = activeDiff

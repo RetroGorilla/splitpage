@@ -5,6 +5,7 @@ import { setImmediate as settle } from "node:timers/promises";
 import { createSharedHistoryPanel } from "../../../src/features/history/shared-panel.ts";
 import type { SharedHistoryPreview, SharedHistorySource, SharedHistoryVersion } from "../../../src/features/history/ports.ts";
 import { wordsLeftNotice } from "../../../src/application/editing/open-boxes.ts";
+import type { SharedHistoryOtherChange } from "../../../src/application/collaboration/history-changes.ts";
 import { fakeNotices } from "../fakes.ts";
 
 const version: SharedHistoryVersion = { id: "old", at: 1, names: ["Ada"], kind: "legacy", name: null };
@@ -331,6 +332,34 @@ test("Show changes reports no changes and recovers when comparison fails or is s
   await settle();
   assert.equal(list.querySelector(".shared-history-preview"), null);
   assert.ok(list.querySelector('[data-shared-version="2"]'));
+});
+
+test("Show changes names the other parts of the script that changed", async t => {
+  const cuts: SharedHistoryVersion[] = [
+    { id: "2", sequence: 2, at: 2000, names: ["Ada"], kind: "store", name: null },
+    { id: "1", sequence: 1, at: 1000, names: [], kind: "store", name: "Draft" }
+  ];
+  const before = "Draft (" + new Date(1000).toISOString() + ")";
+  for (const [otherChanges, renamed, expected] of [
+    [["production"], false, "The words are the same as in " + before + ", but Production items changed · Edited by Ada"],
+    [["production", "shots"], false, "The words are the same as in " + before + ", but Production items and B-roll shots changed · Edited by Ada"],
+    [["statuses", "target", "comments"], false,
+      "The words are the same as in " + before + ", but beat statuses, the target length and comments changed · Edited by Ada"],
+    [["packaging"], true, "Changes since " + before + " · Edited by Ada · Also changed: Packaging"],
+    [[], true, "Changes since " + before + " · Edited by Ada"]
+  ] satisfies [SharedHistoryOtherChange[], boolean, string][]) {
+    const { panel, list, click } = setup({
+      list: async () => listed(...cuts),
+      compare: async () => ({ ...emptyDiff, diff: { ...emptyDiff.diff, hasChanges: true, otherChanges, title: { changed: renamed, text: "Old version" } } })
+    });
+    t.after(panel.dispose);
+    await panel.render();
+    click('[data-shared-version="2"]');
+    await settle();
+    click('[data-shared-history="changes"]');
+    await settle();
+    assert.equal(list.querySelector(".shared-history-compare-meta")?.textContent, expected);
+  }
 });
 
 test("Save a copy survives comparison toggles, blocks double delivery across comparison re-renders, and cancels on leave", async t => {

@@ -347,6 +347,8 @@ test("a conflict card takes its id, time and author from the ports, in today's k
   const visual = conflictComment({ rowId: "r1", field: "visualText", mine: "<em>v</em>", theirs: "" }, ports);
   assert.deepEqual([visual.body, visual.conflictField, visual.emptyValue], ["<em>v</em>", "Visual", false]);
   assert.deepEqual(ids.minted, ["c-fake-1", "c-fake-2", "c-fake-3", "c-fake-4"]);
+  const name = conflictComment({ rowId: "r2", field: "imageRef", mine: pic("1"), theirs: pic("1"), name: "Wide" }, ports);
+  assert.deepEqual([name.field, name.imageValue, name.conflictField, name.titleValue], ["visualImage", pic("1"), "Picture name “Wide”", "Wide"]);
 });
 
 test("rows: with no base, a set length comes from the side that has one, and theirs wins when both do", () => {

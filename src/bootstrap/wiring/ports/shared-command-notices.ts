@@ -4,6 +4,7 @@ import type { SharedCommandGuard } from "../../../application/session/document-e
 import type { CommandOutcome } from "../../../application/session/document-session.ts";
 import { VIEWER_READ_ONLY } from "../../../application/collaboration/state.ts";
 import { SHARED_SESSION_DISABLED } from "../../../application/session/ports.ts";
+import { NAMED_PICTURE_GONE } from "../../../application/commands/comments.ts";
 import { REWRITE_CELL_CHANGED } from "../../../application/commands/document-edit.ts";
 import { GALLERY_JOIN_REFUSALS } from "../../../core/document/gallery.ts";
 import { FLOW_REFUSALS } from "../../../core/flow/flow.ts";
@@ -14,7 +15,7 @@ export const NATIVE_SPLIT_TYPING = "native-split-typing";
 
 const PLAIN_REFUSALS: ReadonlySet<string> = new Set([
   ...Object.values(GALLERY_JOIN_REFUSALS), ...Object.values(FLOW_REFUSALS), ...Object.values(TAG_RENAME_REFUSALS),
-  SHARED_SESSION_DISABLED.moves, VIEWER_READ_ONLY
+  SHARED_SESSION_DISABLED.moves, VIEWER_READ_ONLY, NAMED_PICTURE_GONE
 ]);
 
 export function sharedCommandRefusalNotice(

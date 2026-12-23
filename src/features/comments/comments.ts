@@ -43,7 +43,7 @@ import {
   addCommentCommand,
   addReplyCommand,
   deleteCommentCommand,
-  restoreConflictCommand,
+  NAMED_PICTURE_GONE, restoreConflictCommand,
   setCommentAssigneeCommand,
   toggleResolveCommand,
   unwrapCommentAnchorCommand
@@ -1265,7 +1265,7 @@ export function restoreConflictValue(commentId: string | null) {
   if (ri === -1) { (ports as CommentsRuntimePorts).notices.show("That beat no longer exists.", "warn"); return; }
 
   const value: ConflictValue = c.field === "visualImage"
-    ? { kind: "image", imageRef: c.emptyValue ? null : (normalizeImageRef(c.imageValue) || null) }
+    ? { kind: "image", imageRef: c.emptyValue ? null : (normalizeImageRef(c.imageValue) || null), name: c.titleValue }
     : { kind: "text", html: c.emptyValue ? "" : (ports as CommentsRuntimePorts).text.sanitizeHtml(c.body) };
   const done = "Restored your version of " + (c.conflictField || "the field");
   if (native) {
@@ -1274,8 +1274,8 @@ export function restoreConflictValue(commentId: string | null) {
     return;
   }
   (ports as CommentsRuntimePorts).history.keep("Before using your version of " + (c.conflictField || "a field"));
-  (ports as CommentsRuntimePorts).edits.edit(restoreConflictCommand(commentId as string, value, (ports as CommentsRuntimePorts).edits.stamps));
-  (ports as CommentsRuntimePorts).notices.show(done, "ok");
+  if ((ports as CommentsRuntimePorts).edits.edit(restoreConflictCommand(commentId as string, value, (ports as CommentsRuntimePorts).edits.stamps))) (ports as CommentsRuntimePorts).notices.show(done, "ok");
+  else if (value.kind === "image" && value.name !== undefined) (ports as CommentsRuntimePorts).notices.show(NAMED_PICTURE_GONE, "warn");
 }
 
 export function captureReplyDrafts() {

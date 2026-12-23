@@ -55,6 +55,7 @@ import {
   takenBrollIds
 } from "../../application/commands/clipboard.ts";
 import { safeHref } from "../../core/document/text-policy.ts";
+import { normalizeVideoLink } from "../../core/document/gallery.ts";
 
 export { attachToGallery };
 
@@ -93,7 +94,7 @@ export function videoLink(href: unknown) {
   if (!safe || !/^https?:\/\//i.test(safe)) return null;
   try {
     const u = new URL(safe);
-    return VIDEO_HOSTS.test(u.hostname) || VIDEO_FILE_PATH.test(u.pathname) ? safe : null;
+    return (VIDEO_HOSTS.test(u.hostname) || VIDEO_FILE_PATH.test(u.pathname)) && normalizeVideoLink({ href: safe }) ? safe : null;
   } catch (e) { return null; }
 }
 
@@ -169,6 +170,11 @@ function collectClipboardMedia(body: Element, opts: ClipboardOptions) {
     let href = card ? safeHref(el.getAttribute("href") || "") : videoLink(el.getAttribute("href"));
     if (href && !/^https?:/i.test(href)) href = null;
     if (!href && !card) return;
+    if (card && href && !normalizeVideoLink({ href: href })) {
+      el.removeAttribute("class");
+      if (!(el.textContent || "").trim()) el.textContent = href;
+      return;
+    }
     media++;
     if (href) addAttachment(attach, { kind: "video", href: href });
     const words = (el.textContent || "").trim();
@@ -176,10 +182,19 @@ function collectClipboardMedia(body: Element, opts: ClipboardOptions) {
   });
   Array.prototype.forEach.call(body.querySelectorAll("video"), function (el: HTMLVideoElement) {
     if (!el.parentNode) return;
-    media++;
     const source = el.querySelector("source[src]");
     const href = safeHref(el.getAttribute("src") || (source ? source.getAttribute("src") : "") || "");
-    if (href && /^https?:/i.test(href)) addAttachment(attach, { kind: "video", href: href });
+    if (href && /^https?:/i.test(href)) {
+      if (!normalizeVideoLink({ href: href })) {
+        const link = el.ownerDocument.createElement("a");
+        link.setAttribute("href", href);
+        link.textContent = href;
+        el.parentNode.replaceChild(link, el);
+        return;
+      }
+      addAttachment(attach, { kind: "video", href: href });
+    }
+    media++;
     el.parentNode.removeChild(el);
   });
   Array.prototype.forEach.call(body.querySelectorAll("picture"), function (el: HTMLPictureElement) {
