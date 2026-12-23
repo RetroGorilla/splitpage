@@ -216,9 +216,10 @@ function revealFindMatch(navigate = true) {
     const updating = writerFindUpdating;
     writerFindUpdating = true;
     let range: Range | null;
-    try { range = match && (navigate || match.kind === "narration") ? writerFind.reveal(match, navigate) : null; }
-    finally { writerFindUpdating = updating; }
-    if (active && document.getElementById("findbar")?.contains(active)) active.focus({ preventScroll: true });
+    try {
+      range = match && (navigate || match.kind === "narration") ? writerFind.reveal(match, navigate) : null;
+      if (active?.closest("#findbar")) active.focus({ preventScroll: true });
+    } finally { writerFindUpdating = updating; }
     if (highlightsSupported()) {
       if (range) CSS.highlights.set(FIND_HL, new Highlight(range));
       else CSS.highlights.delete(FIND_HL);
@@ -475,7 +476,8 @@ function mountWriterFindEvents() {
     queued = true;
     queueMicrotask(flush);
   });
-  function focused() {
+  function focused(event: FocusEvent) {
+    if (event.relatedTarget && !writerFindUpdating) writerFind?.hold(event.relatedTarget as Element);
     if (!writerRevealOwed || writerFindUpdating) return;
     writerRevealOwed = false;
     revealFindMatch();
@@ -666,7 +668,7 @@ export function openFindBar() {
   const bar = document.getElementById("findbar") as HTMLElement;
   const present = (ports as FindRuntimePorts).present.isOpen();
   writerFind = present ? null : (ports as FindRuntimePorts).writer?.() ?? null;
-  const writerFrom = writerFind?.selection() ?? null;
+  const writerFrom = writerFind?.hold(document.activeElement) ?? null;
   // why: the top bar is its own stacking context below the Writer and Present layers, so the bar floats from theirs
   const layer = present ? document.body : writerFind ? document.getElementById("writer") : null;
   if (layer && bar.parentNode !== layer) {
@@ -765,7 +767,9 @@ function splitIndexInRows(rows: readonly DocumentRow[], rowIdx: number, field: s
 }
 
 export function closeFindBar() {
-  returnHeldFocus(document, (ports as FindRuntimePorts).selection, shutFindBar());
+  const writer = writerFind, back = shutFindBar();
+  if (writer) writer[back ? "leave" : "drop"]();
+  else returnHeldFocus(document, (ports as FindRuntimePorts).selection, back);
 }
 
 function shutFindBar(): HeldFocus | null {
@@ -786,14 +790,13 @@ function shutFindBar(): HeldFocus | null {
   stopViewChange = null;
   if (present) (ports as FindRuntimePorts).present.setSearching(false);
   (ports as FindRuntimePorts).flags.setFindOpen(false);
-  (document.getElementById("findbar") as HTMLElement).hidden = true;
-  document.getElementById("findbar")?.classList.remove("is-present");
+  bar.hidden = true;
+  bar.classList.remove("is-present", "is-writer");
   presentRanges = [];
   writerMatches = [];
   writerFind = null;
   restoreFindBar?.();
   restoreFindBar = null;
-  document.getElementById("findbar")?.classList.remove("is-writer");
   paintFindVisuals();
   findMatches = [];
   splitMatchHtml = null;
@@ -801,8 +804,7 @@ function shutFindBar(): HeldFocus | null {
   findIndex = -1;
   findInTags = 0;
   closeBulkTag();
-  if (highlightsSupported()) CSS.highlights.delete(FIND_HL);
-  if (highlightsSupported()) CSS.highlights.delete(PRESENT_HL);
+  if (highlightsSupported()) for (const name of [FIND_HL, PRESENT_HL]) CSS.highlights.delete(name);
   if (present && (ports as FindRuntimePorts).present.isOpen()) document.getElementById("pp-play")?.focus({ preventScroll: true });
   return present ? null : back;
 }
@@ -810,8 +812,7 @@ function shutFindBar(): HeldFocus | null {
 function leaveFindAtMatch() {
   if (findingInPresent()) { closeFindBar(); return; }
   if (writerFind) {
-    const writer = writerFind;
-    const match = writerMatches[findIndex];
+    const writer = writerFind, match = writerMatches[findIndex];
     shutFindBar();
     writer.leave(match);
     return;
@@ -857,8 +858,7 @@ export function startFind(given: FindPorts): FindControls {
         splitFindDirty = false;
         findIndex = -1;
         findInTags = 0;
-        if (highlightsSupported()) CSS.highlights.delete(FIND_HL);
-        if (highlightsSupported()) CSS.highlights.delete(PRESENT_HL);
+        if (highlightsSupported()) for (const name of [FIND_HL, PRESENT_HL]) CSS.highlights.delete(name);
         presentRanges = [];
       }
       bulkTagCat = null;

@@ -177,7 +177,7 @@ test("Find resolves a pending heading before capturing its starting position", (
     assert.ok(beat.firstChild);
     window.getSelection()?.setBaseAndExtent(beat.firstChild, 4, beat.firstChild, 4);
     h.root.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: "# Bravo" }));
-    const at = h.writer.find.selection();
+    const at = h.writer.find.hold(null);
     assert.equal(h.doc.rows.some(row => row.id === "b"), false);
     assert.equal(scenesInOrder(h.doc)?.[0]?.name, "Bravo");
     assert.equal(at?.head.kind, "heading");
@@ -195,7 +195,7 @@ test("Find resolves an emptied heading before capturing its starting position", 
     heading.textContent = "";
     window.getSelection()?.setBaseAndExtent(heading, 0, heading, 0);
     h.root.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
-    const at = h.writer.find.selection();
+    const at = h.writer.find.hold(null);
     assert.equal(scenesInOrder(h.doc), undefined);
     assert.equal(at?.head.kind, "beat");
     assert.equal(h.doc.rows[1]?.audioText, "Bravo");

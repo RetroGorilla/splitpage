@@ -128,8 +128,8 @@
 
     {"file":"src/features/workspace/shell.ts","function":"createWorkspaceShell","lines":395},
 
-    {"file":"src/features/writer/flow-surface.ts","lines":1476},
-    {"file":"src/features/writer/flow-surface.ts","function":"createSurface","lines":1351},
+    {"file":"src/features/writer/flow-surface.ts","lines":1448},
+    {"file":"src/features/writer/flow-surface.ts","function":"createSurface","lines":1323},
 
     {"file":"src/features/writer/flow-visual-box.ts","function":"createFlowVisualBox","lines":326},
 

@@ -137,3 +137,84 @@ test("shot hiding: a listener can unsubscribe, and dispose stops every timer and
   assert.deepEqual(w.seen, ["stop 1"]);
   assert.deepEqual(shape(w.hiding, ROWS), ["a@0", "[b,c]", "d@3", "e@4"]);
 });
+
+test("shot hiding: a filmed row in use stays open through repaints and its grace, and closes a grace after it is left", () => {
+  const w = world(ROWS, true);
+  w.hiding.use("c");
+  assert.deepEqual(shape(w.hiding, ROWS), ["a@0", "[b]", "c@2", "d@3", "[e]"]);
+  assert.equal(w.timers.size, 0);
+  w.hiding.use(null);
+  assert.deepEqual([...w.timers.values()].map((t) => t.ms), [SHOT_HIDE_GRACE_MS]);
+  assert.deepEqual(shape(w.hiding, ROWS), ["a@0", "[b]", "c@2", "d@3", "[e]"]);
+  w.hiding.use("c");
+  w.timers.get(1)?.run();
+  assert.deepEqual(w.seen, []);
+  assert.deepEqual(shape(w.hiding, ROWS), ["a@0", "[b]", "c@2", "d@3", "[e]"]);
+  w.hiding.use("d");
+  w.timers.get(2)?.run();
+  assert.deepEqual(w.seen, ["hiding"]);
+  assert.deepEqual(shape(w.hiding, ROWS), ["a@0", "[b,c]", "d@3", "[e]"]);
+});
+
+test("shot hiding: a row marked shot while in use closes after it is left even when nothing repainted in between", () => {
+  const w = world(ROWS, true);
+  w.hiding.use("a");
+  w.rows = [{ id: "a", status: "shot" }, ...ROWS.slice(1)];
+  w.hiding.use(null);
+  assert.equal(w.timers.size, 1);
+  assert.deepEqual(shape(w.hiding, w.rows).slice(0, 1), ["a@0"]);
+  w.timers.get(1)?.run();
+  assert.deepEqual(shape(w.hiding, w.rows).slice(0, 1), ["[a,b,c]"]);
+});
+
+test("shot hiding: leaving a row opened by hand, or one that is not shot, starts no grace; turning hiding on keeps the row in use", () => {
+  const w = world(ROWS, true);
+  w.hiding.expand(["b"]);
+  w.hiding.use("b");
+  w.hiding.use("a");
+  w.hiding.use(null);
+  assert.equal(w.timers.size, 0);
+  assert.deepEqual(shape(w.hiding, ROWS).slice(0, 3), ["a@0", "b@1", "[c]"]);
+  w.hiding.set(false);
+  w.hiding.use("b");
+  w.hiding.set(true);
+  assert.deepEqual(shape(w.hiding, ROWS), ["a@0", "b@1", "[c]", "d@3", "[e]"]);
+  w.hiding.use(null);
+  assert.equal(w.timers.size, 1);
+});
+
+test("shot hiding: when the row in use is gone the row that takes the caret is held open, and a caret put in a hidden row opens it", () => {
+  const w = world(ROWS, true);
+  w.hiding.use("c");
+  w.hiding.useAfterRemoval(() => { throw new Error("c is still there"); });
+  w.rows = ROWS.filter((row) => row.id !== "c");
+  w.hiding.useAfterRemoval(() => "b");
+  assert.equal(w.hiding.inUse(), "b");
+  assert.deepEqual(shape(w.hiding, w.rows), ["a@0", "b@1", "d@2", "[e]"]);
+  assert.deepEqual(w.seen, []);
+  w.hiding.openForCaret("e");
+  assert.deepEqual(w.seen, ["hiding"]);
+  assert.equal(w.hiding.inUse(), "e");
+  assert.deepEqual(shape(w.hiding, w.rows), ["a@0", "b@1", "d@2", "e@3"]);
+  w.hiding.openForCaret("a");
+  assert.equal(w.hiding.inUse(), "e", "a row that is shown needs nothing");
+});
+
+test("shot hiding: a row removed while it was held open is hidden when it comes back, and one opened by hand stays open", () => {
+  const w = world(ROWS, true);
+  w.hiding.use("c");
+  assert.deepEqual(shape(w.hiding, ROWS), ["a@0", "[b]", "c@2", "d@3", "[e]"]);
+  w.rows = ROWS.filter((row) => row.id !== "c");
+  w.hiding.useAfterRemoval(() => "d");
+  w.hiding.use("a");
+  w.rows = ROWS;
+  assert.deepEqual(shape(w.hiding, ROWS), ["a@0", "[b,c]", "d@3", "[e]"]);
+  w.hiding.openForCaret("c");
+  assert.deepEqual(shape(w.hiding, ROWS), ["a@0", "[b]", "c@2", "d@3", "[e]"]);
+  w.hiding.expand(["e"]);
+  w.hiding.use("e");
+  w.rows = ROWS.filter((row) => row.id !== "e");
+  w.hiding.useAfterRemoval(() => null);
+  w.rows = ROWS;
+  assert.deepEqual(shape(w.hiding, ROWS).slice(-1), ["e@4"]);
+});
