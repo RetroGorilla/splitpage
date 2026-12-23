@@ -127,6 +127,18 @@ test("focus and selection are remembered: the focused scene and each selection c
   dispose();
 });
 
+test("a box outside the script, such as the comment box, does not take over the current beat", () => {
+  const s = surfaces();
+  const h = harness();
+  s.draft.setAttribute("data-id", "comment-draft");
+  s.draft.setAttribute("data-field", "body");
+  const dispose = mountEditorFocus({ rows: s.rows, doc: doc, ports: h.ports });
+  focusin(s.gridCell);
+  focusin(s.draft);
+  assert.deepEqual(h.calls, ["row:r1"]);
+  dispose();
+});
+
 test("dispose and remount leave exactly one handler per row: four bindings, all removed, one call per event", () => {
   const s = surfaces();
   const tally = counted([s.rows, s.writer, doc]);
