@@ -122,3 +122,22 @@ test("an autosave refused because the file changed shows no conflict dialog", as
     saves.confirmSavedNow();
   }
 });
+
+test("an export of a script open from a file suggests another name than that file's", async () => {
+  loadTestDocument(migrateRows({ title: "Open", docId: "d" + "7".repeat(32), rows: [{ id: "r1", visualText: "", audioText: "One.", status: "todo" }] }));
+  flushEdits();
+  const { localFileMenuControls } = await import("../bootstrap/wiring/local-files.ts");
+  const controls = localFileMenuControls();
+  const asked = [];
+  setHome("file", { handle: { name: "Open.md" }, format: "md" });
+  try {
+    assert.equal(controls.exportFileName("md", "open"), "open (export).md");
+    assert.equal(controls.exportFileName("splitpage", "open"), "open.splitpage");
+    await onDesktop({
+      saveFileDialog: (options) => { asked.push(options.suggestedName); return Promise.resolve(null); }
+    }, () => controls.exportAs("md"));
+    assert.deepEqual(asked, ["open (export).md"]);
+  } finally {
+    setHome("none");
+  }
+});
