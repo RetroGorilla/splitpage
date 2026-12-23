@@ -14,7 +14,7 @@ import { inlineStateImages } from "../adapters/storage/02c-blobs.ts";
 import { createHistoryBackends } from "../adapters/storage/history-backends.ts";
 import { createHistoryOwner } from "../application/recovery/history.ts";
 import { createHistoryStore, projectHistoryBucket } from "../../shared/history-store.ts";
-import { createHistoryBackendProbe } from "../adapters/storage/history-backend-testing.ts";
+import { createHistoryBackendProbe, createIdbHistoryTestBackend } from "../adapters/storage/history-backend-testing.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { refsIn } from "../../shared/blob-policy.ts";
 import { image } from "./golden-helpers.mjs";
@@ -109,6 +109,33 @@ test("a version saved with working picture storage names its picture, and a relo
 });
 
 const otherId = "d" + "2".repeat(32);
+const thirdId = "d" + "3".repeat(32);
+
+function refusingBodiesPast(limit, backend) {
+  const full = () => Promise.reject(Object.assign(new Error("full"), { code: "enospc" }));
+  return {
+    ...backend,
+    exclusive: (job, options) => backend.exclusive((tx) => job({ ...tx, put: (sha, text) => text.length > limit ? full() : tx.put(sha, text) }), options)
+  };
+}
+
+function padded(size) {
+  const bytes = new Uint8Array(size);
+  bytes.set(image("png", 14, 9).bytes);
+  return { bytes, sha256: crypto.createHash("sha256").update(bytes).digest("hex"), record: { sha256: crypto.createHash("sha256").update(bytes).digest("hex"), width: 14, height: 9, mime: "image/png" } };
+}
+
+function fiveVersions(picture) {
+  const file = exportedFile(picture);
+  file.docs[0].snapshots = [1, 2, 3, 4, 5].map((n) => {
+    const version = exportedFile(picture).docs[0].snapshots[0];
+    version.meta.id = "imported0" + n;
+    version.meta.atMs = 500 + n;
+    version.stateJson = JSON.stringify({ docId, title: "Pilot", rows: [{ id: "r1", audioText: "Take " + n, imageRef: picture.record }] });
+    return version;
+  });
+  return file;
+}
 
 function exportedFile(picture) {
   const version = (id, atMs) => ({
@@ -174,13 +201,13 @@ test("versions imported into a history held in memory keep naming their pictures
 test("an import that pushes other versions past the history limit says how many it removed", async (t) => {
   browserStorage(t);
   const probe = createHistoryBackendProbe();
-  const page = openPage(t, { picturesOpen: false, probe });
+  const page = openPage(t, { probe });
   await page.storage.controls.forceBackend("idb");
   for (const text of ["First", "Second"]) {
     const kept = page.owner.captureSnapshot(text, { docId: otherId, title: "Other", rows: [{ id: "r1", audioText: text + "x".repeat(400) }] });
     assert.equal((await kept.done).stored, true);
   }
-  page.storage.controls.setCapOverride(1200);
+  page.storage.controls.setCapOverride(1100);
   const file = exportedFile(image("png", 14, 9));
   file.older = [];
   const result = await page.owner.importHistoryBundle(file);
@@ -189,21 +216,27 @@ test("an import that pushes other versions past the history limit says how many 
   assert.equal(result.evicted, 1);
 });
 
-test("versions imported into the desktop's history files hold a picture its store refused", async (t) => {
+async function desktopHistory(t, { limit = Infinity } = {}) {
   const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "splitpage-history-import-"));
   t.after(() => fsp.rm(dir, { recursive: true, force: true }));
   const store = createHistoryStore({
-    backend: createHistoryFsBackend({ dir, fs, fsp, path, crypto, projectHistoryBucket }),
+    backend: refusingBodiesPast(limit, createHistoryFsBackend({ dir, fs, fsp, path, crypto, projectHistoryBucket })),
     now: () => 1000, hashText: (body) => crypto.createHash("sha256").update(body).digest("hex")
   });
   const bridge = {
-    historyList: (id) => store.list(id), historyTouch: (id, title) => store.touch(id, title),
+    historyList: async (id) => ({ ...await store.list(id), usage: await store.usage() }),
+    historyTouch: (id, title) => store.touch(id, title),
     historyGet: (query, id) => store.get(query.older ? "_older" : query.docId, id),
     historyPut: async (id, meta, stateJson, options) => {
       const r = await store.put(id, meta, stateJson, options);
       return r.stored ? { ok: true, duplicate: !!r.duplicate } : { ok: false, code: r.code };
     }
   };
+  return { store, bridge };
+}
+
+test("versions imported into the desktop's history files hold a picture its store refused", async (t) => {
+  const { store, bridge } = await desktopHistory(t);
   const page = openPage(t, { bridge });
   page.pictures.setBackend({ name: "desktop", persistent: true, get: async () => null, missing: async (shas) => shas, put: () => Promise.reject(new Error("disk")) });
   const picture = image("png", 14, 9);
@@ -229,4 +262,71 @@ test("an import that finds storage full says so and deletes nothing", async (t) 
   const result = await page.owner.importHistoryBundle(file);
   assert.deepEqual([result.added, result.failed, result.code, result.evicted], [0, 1, "quota", undefined]);
   assert.equal((await page.owner.listDocHistory(otherId)).entries.length, 2);
+});
+
+for (const kind of ["browser", "desktop"]) test(`on a nearly full ${kind} disk every version is imported without its picture`, async (t) => {
+  browserStorage(t);
+  const picture = padded(3000);
+  const limit = 1500;
+  let page;
+  if (kind === "desktop") {
+    page = openPage(t, { bridge: (await desktopHistory(t, { limit })).bridge });
+    page.pictures.setBackend({ name: "desktop", persistent: true, get: async () => null, missing: async (shas) => shas, put: () => Promise.reject(new Error("disk")) });
+  } else {
+    const probe = createHistoryBackendProbe();
+    probe.idb = (options) => refusingBodiesPast(limit, createIdbHistoryTestBackend(options));
+    page = openPage(t, { picturesOpen: false, probe });
+    await page.storage.controls.forceBackend("idb");
+  }
+  const result = await page.owner.importHistoryBundle(fiveVersions(picture));
+  assert.deepEqual([result.added, result.older, result.failed, result.code, result.evicted], [5, 1, 0, undefined, undefined]);
+  assert.deepEqual(result.blobs.failed, [picture.sha256]);
+  for (const where of [{ docId, id: "imported03" }, { older: true, id: "older001" }]) {
+    const row = JSON.parse((await page.owner.getHistorySnapshot(where)).stateJson).rows[0];
+    assert.equal(row.imageRef.sha256, picture.sha256);
+    assert.equal(row.visualImage, undefined);
+  }
+});
+
+test("near the history limit, pictures go inside only while they fit and no version is removed", async (t) => {
+  browserStorage(t);
+  const probe = createHistoryBackendProbe();
+  const page = openPage(t, { picturesOpen: false, probe });
+  await page.storage.controls.forceBackend("idb");
+  for (const id of [otherId, thirdId]) for (const n of [1, 2, 3]) {
+    const kept = page.owner.captureSnapshot("Own " + n, { docId: id, title: "Own", rows: [{ id: "r1", audioText: id + n + "x".repeat(20000) }] });
+    assert.equal((await kept.done).stored, true);
+  }
+  page.storage.controls.setCapOverride(300000);
+  const picture = padded(60000);
+  const result = await page.owner.importHistoryBundle(fiveVersions(picture));
+  assert.deepEqual([result.added, result.older, result.failed, result.evicted], [5, 1, 0, undefined]);
+  assert.equal((await page.owner.listDocHistory(otherId)).entries.length, 3);
+  assert.equal((await page.owner.listDocHistory(thirdId)).entries.length, 3);
+  const held = [];
+  for (const n of [1, 2, 3, 4, 5]) {
+    const row = JSON.parse((await page.owner.getHistorySnapshot({ docId, id: "imported0" + n })).stateJson).rows[0];
+    held.push(!!row.visualImage);
+  }
+  assert.deepEqual(held, [true, true, false, false, false]);
+  assert.deepEqual(result.blobs.failed, [picture.sha256]);
+});
+
+test("a picture the store takes on the second try is not reported as lost", async (t) => {
+  browserStorage(t);
+  const page = openPage(t);
+  let puts = 0;
+  page.pictures.setBackend({ name: "idb", persistent: true, get: async () => null, missing: async (shas) => shas, put: async () => { if (!puts++) throw new Error("once"); } });
+  const result = await page.owner.importHistoryBundle(exportedFile(image("png", 14, 9)));
+  assert.equal(puts, 2);
+  assert.deepEqual([result.blobs.failed, result.blobs.stored], [[], 1]);
+});
+
+test("the desktop import counts versions removed by a put that still failed", async (t) => {
+  const { bridge } = await desktopHistory(t);
+  const page = openPage(t, { bridge: { ...bridge, historyPut: async () => ({ ok: false, code: "quota", evicted: 2 }) } });
+  const file = exportedFile(image("png", 14, 9));
+  file.older = [];
+  const result = await page.owner.importHistoryBundle(file);
+  assert.deepEqual([result.added, result.code, result.evicted], [0, "quota", 2]);
 });

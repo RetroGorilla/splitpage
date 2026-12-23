@@ -600,8 +600,8 @@ async function importHistoryBundle(bundle: unknown) {
     const docs = (Array.isArray((bundle as { docs?: unknown }).docs) ? (bundle as { docs?: unknown }).docs : []) as { docId?: unknown; title?: unknown; snapshots?: unknown }[];
     let stopped = false;
 
-    const imported = pictures.importing();
-    if ((bundle as { blobs?: unknown }).blobs) result.blobs = await imported.bring((bundle as { blobs?: unknown }).blobs, docs, (bundle as { older?: unknown }).older);
+    const imported = pictures.importing(docs, (bundle as { older?: unknown }).older);
+    if ((bundle as { blobs?: unknown }).blobs) result.blobs = await imported.bring((bundle as { blobs?: unknown }).blobs);
 
     for (let d = 0; d < docs.length; d++) {
       const doc = docs[d];
@@ -654,9 +654,7 @@ async function importHistoryBundle(bundle: unknown) {
               function next(): Promise<null> | null {
                 if (progress.done >= batch.length) return null;
                 const e = batch[progress.done] as HistorySnapshotRead;
-                return imported.keep(backend, e).then(function (stateJson) {
-                  return backend.put(id, e.meta, stateJson, { imported: true });
-                }).then(function (r) {
+                return imported.put(backend, id, e).then(function (r) {
                   r = r || { stored: false, code: "io" };
                   progress.evicted += r.evicted || 0;
                   if (!r.stored && historyImportIsQuota(r.code)) { progress.quota = true; return null; }
@@ -707,11 +705,7 @@ async function importHistoryBundle(bundle: unknown) {
         result.failed += olderEntries.length;
       } else {
         let r = await enqueueHistory(function () {
-          return resolveHistoryBackend().then(function (backend) {
-            return Promise.all(olderEntries.map(function (e) {
-              return imported.keep(backend, e).then(function (stateJson) { return { meta: e.meta, stateJson: stateJson }; });
-            })).then(function (kept) { return backend.importOlder(kept); });
-          });
+          return resolveHistoryBackend().then(function (backend) { return imported.importOlder(backend, olderEntries); });
         }, function () { return { ok: false, added: 0, code: "io" }; });
         r = r || { ok: false, added: 0, code: "io" };
         const added = Math.max(0, Math.min(olderEntries.length, Number(r.added) || 0));

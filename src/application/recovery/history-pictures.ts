@@ -1,5 +1,6 @@
 import type { HistoryOwnerPorts, HistoryImportResult, HistoryResolvedBackend, HistorySnapshotRead } from "./history-ports.ts";
 import { sha256Bytes } from "../../core/document/ids.ts";
+import { historyUtf8Length } from "../../../shared/history-policy.ts";
 import { imageDims, isSha256Hex, refsIn, sniffImageMime } from "../../../shared/blob-policy.ts";
 
 type HistoryPicturePorts = Pick<HistoryOwnerPorts, "pictures" | "inlinePictures" | "decodeBase64" | "logger" | "yield">;
@@ -18,9 +19,10 @@ export function createHistoryPictures(ports: HistoryPicturePorts) {
 
   function keep(backend: HistoryResolvedBackend, entry: { stateJson: string; refs?: string[] }) {
     const refs = entry.refs || [];
-    if (!refs.length) return Promise.resolve();
+    if (!refs.length) return Promise.resolve([] as string[]);
     return persist(refs).then(function (failed) {
       if (failed.length && backend.persistent) entry.stateJson = ports.inlinePictures(entry.stateJson, failed);
+      return failed;
     });
   }
 
@@ -88,20 +90,87 @@ export function createHistoryPictures(ports: HistoryPicturePorts) {
     return out;
   }
 
-  function importing() {
-    const onlyNamed = new Set<string>();
-    return {
-      bring: bring,
-      keep: function (backend: HistoryResolvedBackend, version: HistorySnapshotRead) {
-        const held = { stateJson: version.stateJson, refs: historyRefsInJson(version.stateJson) };
-        return keep(backend, held).then(function () {
-          if (backend.persistent) historyRefsInJson(held.stateJson).forEach(function (sha) { onlyNamed.add(sha); });
-          return held.stateJson;
+  function textsOf(docs: unknown, older: unknown) {
+    return (Array.isArray(docs) ? docs : []).flatMap(function (d) { return d && Array.isArray(d.snapshots) ? d.snapshots as unknown[] : []; })
+      .concat(Array.isArray(older) ? older as unknown[] : [])
+      .map(function (s) { return (s as { stateJson?: unknown } | null)?.stateJson; });
+  }
+
+  function bytes(text: unknown) { return typeof text === "string" ? historyUtf8Length(text) : 0; }
+
+  function noSpace(code: unknown) { return code === "quota" || code === "enospc" || code === "too-large"; }
+
+  function importing(docs: unknown, older: unknown) {
+    const onlyNamed = new Set<string>(), taken = new Set<string>();
+    let reserved = textsOf(docs, older).reduce<number>(function (sum, text) { return sum + bytes(text); }, 0);
+    let full = false;
+
+    function fits(backend: HistoryResolvedBackend, size: number) {
+      return backend.list(null).then(function (listed) {
+        const usage = listed.usage as { totalBytes: number; capBytes: number } | null | undefined;
+        return !full && !!usage && usage.totalBytes + size + reserved <= usage.capBytes;
+      }, function () { return false; });
+    }
+
+    function prepare(backend: HistoryResolvedBackend, version: HistorySnapshotRead) {
+      reserved -= bytes(version.stateJson);
+      const refs = historyRefsInJson(version.stateJson);
+      const held = { stateJson: version.stateJson, refs: refs };
+      return keep(backend, held).then(function (failed) {
+        refs.forEach(function (sha) { if (failed.indexOf(sha) === -1) taken.add(sha); });
+        const plain = { stateJson: version.stateJson, inside: false, failed: failed };
+        if (held.stateJson === version.stateJson) return plain;
+        return fits(backend, bytes(held.stateJson)).then(function (room) {
+          return room ? { stateJson: held.stateJson, inside: true, failed: failed } : plain;
         });
+      });
+    }
+
+    function named(backend: HistoryResolvedBackend, written: { stateJson: string; failed: string[] }) {
+      if (!backend.persistent || !written.failed.length) return;
+      historyRefsInJson(written.stateJson).forEach(function (sha) { if (written.failed.indexOf(sha) !== -1) onlyNamed.add(sha); });
+    }
+
+    return {
+      bring: function (blobs: unknown) { return bring(blobs, docs, older); },
+      put: function (backend: HistoryResolvedBackend, docId: string, version: HistorySnapshotRead) {
+        return prepare(backend, version).then(function (ready) {
+          function write(stateJson: string, spare: boolean) {
+            return backend.put(docId, version.meta, stateJson, spare ? { imported: true, spare: true } : { imported: true }).then(function (r) {
+              if (r && r.stored) named(backend, { stateJson: stateJson, failed: ready.failed });
+              return r;
+            });
+          }
+          if (!ready.inside) return write(version.stateJson, false);
+          return write(ready.stateJson, true).then(function (r) {
+            if (!r || r.stored || !noSpace(r.code)) return r;
+            full = true;
+            return write(version.stateJson, false);
+          });
+        });
+      },
+      importOlder: async function (backend: HistoryResolvedBackend, versions: HistorySnapshotRead[]) {
+        const ready: Awaited<ReturnType<typeof prepare>>[] = [];
+        for (const version of versions) {
+          const next = await prepare(backend, version);
+          // why: Older goes in as one batch, so what it has accepted is not in the usage yet
+          reserved += bytes(next.stateJson);
+          ready.push(next);
+        }
+        let result = await backend.importOlder(versions.map(function (v, i) { return { meta: v.meta, stateJson: (ready[i] as typeof ready[number]).stateJson }; }));
+        let written = ready.map(function (r) { return { stateJson: r.stateJson, failed: r.failed }; });
+        if (!result.ok && noSpace(result.code) && ready.some(function (r) { return r.inside; })) {
+          const before = result.added;
+          result = await backend.importOlder(versions);
+          result = { ...result, added: before + result.added };
+          written = ready.map(function (r, i) { return { stateJson: (versions[i] as HistorySnapshotRead).stateJson, failed: r.failed }; });
+        }
+        if (result.ok) written.forEach(function (w) { named(backend, w); });
+        return result;
       },
       // why: a picture the store did not take is lost only where a version that outlasts the page still just names it
       report: function (blobs: HistoryImportResult["blobs"]) {
-        const lost = blobs.failed.filter(function (sha) { return onlyNamed.has(sha); });
+        const lost = blobs.failed.filter(function (sha) { return onlyNamed.has(sha) && !taken.has(sha); });
         blobs.stored += blobs.failed.length - lost.length;
         blobs.failed = lost;
       }

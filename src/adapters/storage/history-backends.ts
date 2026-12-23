@@ -133,7 +133,7 @@ function historyStoreAdapter(store: HistoryStore): HistoryBackendAdapter & { sto
     store: store,
     put: function (docId, meta, stateJson, options) {
       return Promise.resolve(probe?.write()).then(function () {
-        return options?.imported ? store.put(docId, meta, stateJson, { imported: true }) : store.put(docId, meta, stateJson);
+        return options?.imported ? store.put(docId, meta, stateJson, options) : store.put(docId, meta, stateJson);
       });
     },
     list: function (docId) {
@@ -270,12 +270,12 @@ const desktopHistoryBackend: HistoryBackendAdapter = {
     }
     return historyDesktopCall(function () {
       return desktopPort().historyPut(docId, clean, stateJson, options?.imported
-        ? { protect: historyProtectedList(), imported: true }
+        ? { protect: historyProtectedList(), imported: true, ...(options.spare ? { spare: true } : {}) }
         : { protect: historyProtectedList() });
     }, { stored: false, code: "timeout" }, { stored: false, code: "invalid" }).then(function (r) {
       if (!r || typeof r !== "object") return { stored: false, code: "io" };
       if (r.stored === false) return r;
-      if (!r.ok) return { stored: false, code: typeof r.code === "string" ? r.code : "io" };
+      if (!r.ok) return { stored: false, code: typeof r.code === "string" ? r.code : "io", ...(r.evicted ? { evicted: Number(r.evicted) || 0 } : {}) };
       const out: { stored: boolean; evicted: number; overCap: boolean; duplicate?: boolean } = { stored: true, evicted: Number(r.evicted) || 0, overCap: !!r.overCap };
       if (r.duplicate) out.duplicate = true;
       return out;
