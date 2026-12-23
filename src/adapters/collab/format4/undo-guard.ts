@@ -1,3 +1,5 @@
+import { takeStep } from "../native/undo-commands.ts";
+import type { NativeUndoStop } from "../native/undo-commands.ts";
 import { copyBounds, localCopyOffset } from "./runtime.ts";
 import type { Format4Text, Format4Doc, trackFormat4Changes } from "./runtime.ts";
 import type { NativeDeltaItem } from "../native/inline.ts";
@@ -38,31 +40,20 @@ export function validCopy(s: HistoryOwner, slices: CopyGuard["undo"]) {
     return at !== null && fingerprint(text, at, at + length) === content;
   });
 }
-export function takeHistory(s: HistoryOwner, action: "undo" | "redo") {
+export function takeHistory(s: HistoryOwner, action: "undo" | "redo", stop?: NativeUndoStop) {
   const u = s.undoManager,
     key = action === "undo" ? "undoStack" : "redoStack",
     stack = u[key],
     other = action === "undo" ? u.redoStack : u.undoStack;
   u.stopCapturing();
   while (stack.length) {
-    const top = stack.pop();
-    if (!top) break;
-    const guard = top.meta.get("copy") as CopyGuard | undefined;
+    const next = stack.at(-1);
+    if (!next || stop?.(next)) break;
+    stack.pop();
+    const guard = next.meta.get("copy") as CopyGuard | undefined;
     if (guard && !validCopy(s, guard[action])) return { kind: "skipped", reason: "peer-modified" } as const;
     // why: Yjs skips empty items internally, which could otherwise execute an unchecked copy underneath.
-    u[key] = [top];
-    const restore = () => {
-      u[key] = stack;
-    };
-    s.doc.on("beforeObserverCalls", restore);
-    let item;
-    try {
-      item = u[action]();
-    } finally {
-      s.doc.off("beforeObserverCalls", restore);
-      restore();
-      u.stopCapturing();
-    }
+    const item = takeStep(s.doc, u, action, next) as typeof next | null;
     if (!item) continue;
     if (guard) other.at(-1)?.meta.set("copy", guard);
     return item;

@@ -103,6 +103,7 @@ const RETIRED_REGISTRATIONS = [
 
 const RESOURCE_ROWS = {
   nativeRecords: ["window click/C", "window paste/C", "window drop/C"],
+  followTypedCaret: ["window beforeinput/C", "window keydown/C", "window paste/C", "window cut/C", "window compositionend/C"],
   nativeInput: [
     "document visibilitychange/B", "window beforeunload/B", "window pagehide/B",
     "window beforeinput/C", "window input/C", "window compositionstart/C", "window compositionupdate/C",
@@ -240,4 +241,19 @@ test("every delegated click route and the tag anchor route are taken once, in th
   assert.equal(firstRoutes.mousedown.length, 1);
   assert.deepEqual(firstRoutes, { click: [...ROOT_CLICK_ORDER], mousedown: [...ROOT_MOUSEDOWN_ORDER] });
   assert.deepEqual(rootRoutesTaken(), firstRoutes);
+});
+
+test("switching scripts and leaving a shared script keep one set of listeners", async () => {
+  const { adoptReplacement } = await import("../bootstrap/wiring/session-owner.ts");
+  const { migrateRows } = await import("../bootstrap/document-ports.ts");
+  const captured = () => Object.fromEntries([...snapshot()].filter(([key]) => /^window (beforeinput|keydown|paste|cut|compositionend)\/C$/.test(key)));
+  const before = captured();
+  adoptReplacement(migrateRows({ schema: 2, title: "Another", rows: [{ id: "r1", audioText: "Hello" }] }));
+  await startupReady();
+  assert.deepEqual(captured(), before);
+  assert.deepEqual(await window.__sharedTest.enter(), { ok: true });
+  assert.deepEqual(captured(), before);
+  assert.equal(window.__sharedTest.leave().ok, true);
+  await startupReady();
+  assert.deepEqual(captured(), before);
 });

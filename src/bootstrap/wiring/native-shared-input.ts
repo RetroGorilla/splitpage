@@ -28,7 +28,7 @@ import { cappedText } from "../../core/document/text-policy.ts";
 import { brollSeedOf } from "../../application/production/broll-records.ts";
 import { newBrollShot } from "../../core/document/broll.ts";
 import { brollAnchoring } from "./ports/preferences.ts";
-import { text as portText } from "./ports/text.ts";
+import { text as portText, text as textServices } from "./ports/text.ts";
 import type { DocumentShot, DocumentTag } from "../../core/document/validated.ts";
 import type { ProductionIndexOwner } from "../../core/production/index.ts";
 import { registryEntryOf } from "../../core/production/records.ts";
@@ -60,7 +60,7 @@ import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.
 import type { NativeEditorRecords } from "./native-shared-records.ts";
 import { pasteSharedPictureCaption, readSharedCellPaste, readSharedWriterPaste, separatePastedPlaces, sharedPastedRecords, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
 import { guardUnload } from "../startup/page-lifetime.ts";
-import { graphemeRange, inputRange, readCellSelection, stepWord, titleInputRange, titleSelection, touchesProtectedText } from "./native-input-range.ts";
+import { graphemeRange, inputRange, readCellSelection, stepWord, titleInputRange, titleLine, titleSelection, touchesProtectedText } from "./native-input-range.ts";
 import { barVisualCell, narrationAt, narrationSurfaceOf, shownNarrationSurface, splitNarration, visualTextSurface, writerNarration, writerSelectionCells } from "./native-narration-surfaces.ts";
 import { currentRowsRender } from "./render.ts";
 import { joinDirection } from "./native-join-edge.ts";
@@ -71,15 +71,15 @@ import { awaitsNativeCaret } from "./native-switch-caret.ts";
 import { documentReader } from "./ports/document.ts";
 import { productionOwner } from "./ports/production.ts";
 import { currentPlainTags } from "./plain-tags.ts";
-import { text as textServices } from "./ports/text.ts";
 import { notices } from "./ports/effects.ts";
 import { NATIVE_REMOVED_TYPING, NATIVE_SPLIT_TYPING } from "./ports/shared-command-notices.ts";
-import { keepCaretInView, readScriptMedia } from "./editor.ts";
+import { readScriptMedia } from "./editor.ts";
+import { keepCaretInView } from "./follow-typed-caret.ts";
 import { thumbnailsAfterPaste } from "./gallery.ts";
 import { offerGalleryUndo } from "../../features/gallery/overlay.ts";
 import { titleCommand } from "../../application/commands/title.ts";
 import { editAllowed, sessionStamps, sharedSession } from "./session-owner.ts";
-import { sharedUndoRoute } from "./undo.ts";
+import { historyAllowed, replaySharedIfAllowed, sharedUndoRoute } from "./undo.ts";
 import { repaintWriterAfterPublish, stepWriterHistory, writerControls, writerFlowPorts } from "./writer.ts";
 import { currentWhoList } from "./who-list.ts";
 import { writerEditPlan } from "./native-writer-edit.ts";
@@ -221,6 +221,7 @@ function preview(cell: Element, { from, to }: CellRange, text: string): void {
   const selection = document.getSelection();
   selection?.removeAllRanges();
   selection?.addRange(range);
+  keepCaretInView(cell);
 }
 
 function editingKey(key: KeyboardEvent): boolean {
@@ -536,7 +537,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         if (!stopped) refuseCommand(PENDING);
         return;
       }
-      sharedUndoRoute()?.replay?.(undoing);
+      replaySharedIfAllowed(undoing);
     };
 
     const onBeforeInput = (event: Event): void => {
@@ -548,7 +549,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
           if (!stopped) refuseCommand(PENDING);
           return;
         }
-        sharedUndoRoute()?.replay?.(change.inputType === "historyUndo" ? "undo" : "redo");
+        replaySharedIfAllowed(change.inputType === "historyUndo" ? "undo" : "redo");
         return;
       }
       if (!editAllowed() || !isEmpty() && !composing && !input.value) {
@@ -1991,7 +1992,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     visualListCaret = null;
     const cell = visualTextSurface.cell(beat);
     if (cell && cell === document.activeElement && !typedTag.isOpen() && !currentWhoList()?.isOpen(cell)) {
-      if (input && !sharedSession()) keepCaretInView(cell);
       if (input && maybeAutoTagShortcut(input, cell)) return;
       updateTagGhost(cell, previous && { ...previous, cellEl: cell });
       const caret = tagGhost?.cellEl === cell && readCellSelection(cell);
@@ -3141,7 +3141,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       if (undoing && (visual?.closest("#writer") || titleInput)) {
         event.preventDefault();
         event.stopImmediatePropagation();
-        if (!stepWriterHistory(undoing)) sharedUndoRoute()?.replay?.(undoing);
+        if (historyAllowed(undoing) && !stepWriterHistory(undoing)) sharedUndoRoute()?.replay?.(undoing);
         return;
       }
       if (undoing && cell?.matches(UNDO_SURFACES)) { typedTag.cancel(); return; }
@@ -3243,7 +3243,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         event.preventDefault();
         event.stopImmediatePropagation();
         const direction = inputType === "historyUndo" ? "undo" : "redo";
-        if (!stepWriterHistory(direction)) sharedUndoRoute()?.replay?.(direction);
+        if (historyAllowed(direction) && !stepWriterHistory(direction)) sharedUndoRoute()?.replay?.(direction);
       }
       return;
     }
@@ -3277,11 +3277,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         }
       }
       if (titleInput) {
+        if (line) return;
         if (event.type === "paste") {
-          const data = (event as ClipboardEvent).clipboardData;
-          const text = data?.getData("text/plain") ?? "";
-          if (text && !/[\r\n]/.test(text) && cleanText(text) === text) {
-            transferTitle(titleInput, text);
+          const raw = (event as ClipboardEvent).clipboardData?.getData("text/plain") ?? "", text = titleLine(raw);
+          if (raw && cleanText(text) === text) {
+            if (text) transferTitle(titleInput, text);
             return;
           }
         }

@@ -5,6 +5,7 @@ import { escapeHtml } from "../../core/document/text-policy.ts";
 import { cleanAuthorName } from "../../core/document/people.ts";
 import { formatClock } from "../../../shared/clock.ts";
 import { applyTagIcons, applyTheme } from "./appearance.ts";
+import { handleDialogKey } from "../common/dialog-focus.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 import { microphoneChoices } from "../../application/microphones.ts";
 import type { MicrophoneList } from "../../application/microphones.ts";
@@ -184,7 +185,7 @@ function ensureModal() {
   m.id = SETTINGS_ID;
   m.hidden = true;
   m.innerHTML =
-    '<div class="modal-panel settings-panel" role="dialog" aria-modal="true" aria-labelledby="settings-title">' +
+    '<div class="modal-panel settings-panel" tabindex="-1" role="dialog" aria-modal="true" aria-labelledby="settings-title">' +
       '<div class="modal-header">' +
         '<h2 id="settings-title">Settings</h2>' +
         '<button type="button" class="modal-close" data-settings-action="close" aria-label="Close"><svg aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button>' +
@@ -387,15 +388,7 @@ function wireModal(m: HTMLElement) {
       return;
     }
     if ((e as KeyboardEvent).key === "Escape") { e.preventDefault(); e.stopPropagation(); closeSettings(); return; }
-    if ((e as KeyboardEvent).key !== "Tab") return;
-    const focusables = Array.prototype.filter.call(
-      m.querySelectorAll('button, [href], input, select, textarea, [tabindex]:not([tabindex="-1"])'),
-      function (el) { return !el.disabled && el.offsetParent !== null && !(el.type === "radio" && !el.checked); }
-    );
-    if (!focusables.length) return;
-    const first = focusables[0], last = focusables[focusables.length - 1];
-    if ((e as KeyboardEvent).shiftKey && document.activeElement === first) { e.preventDefault(); last.focus(); }
-    else if (!(e as KeyboardEvent).shiftKey && document.activeElement === last) { e.preventDefault(); first.focus(); }
+    if ((e as KeyboardEvent).key === "Tab") handleDialogKey(e as KeyboardEvent, m.querySelector<HTMLElement>(".modal-panel") as HTMLElement, closeSettings);
   });
   listen(m, "click", function (e) {
     if (e.target === m) { closeSettings(); return; }

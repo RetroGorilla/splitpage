@@ -15,7 +15,7 @@ import { owned } from "../../features/routing/owned.ts";
 import { videoHostLabel } from "../../adapters/formats/video-host.ts";
 import { galleryBadgeHtml, gallerySlotPictureHtml } from "../../features/rows/render.ts";
 import { videoFiles } from "./video-files.ts";
-import { undoOwner } from "./undo.ts";
+import { holdHistory, undoOwner } from "./undo.ts";
 import { cellEditing, pickPictureFor } from "./editor-owners.ts";
 import { preferences } from "./preferences-owner.ts";
 import { desktopVideo } from "./desktop-video.ts";
@@ -68,7 +68,7 @@ export function mountGalleryOverlayFeature(): GalleryOverlayMount {
       notices: portNotices,
       ownership: portOwnership,
       cells: { editGallery: (...a) => cellEditing().editGallery(...a) },
-      undo: portUndo,
+      undo: { ...portUndo, hold: holdHistory },
       actions: portActions,
       changes: portChanges,
       pickPicture: pickPictureFor,

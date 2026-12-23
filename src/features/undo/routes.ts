@@ -8,6 +8,7 @@ export interface UndoRouteHooks {
 export interface UndoRoutePorts {
   readonly replay: (dir: UndoDirection) => void;
   readonly writerStep: (dir: UndoDirection) => boolean;
+  readonly allowed: (dir: UndoDirection) => boolean;
   readonly stale: () => boolean;
   readonly scriptCell: (el: Element) => boolean;
   readonly latest: () => unknown;
@@ -62,7 +63,7 @@ export function mountUndoRoutes(mount: UndoRoutesMount): UndoRoutes {
   }
 
   function step(dir: UndoDirection): void {
-    if (!open || ports.stale()) return;
+    if (!open || ports.stale() || !ports.allowed(dir)) return;
     if (ports.writerStep(dir)) return;
     ports.replay(dir);
   }
