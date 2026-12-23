@@ -301,6 +301,37 @@ for (const [name, open, box] of [["a new name", '[data-act="rename"]', "broll-in
   });
 }
 
+for (const [name, box, value] of [
+  ["note", ".broll-insp-notes", NOTE], ["new name", ".broll-insp-rename-input", "Harbour"], ["prop", ".broll-insp-prop-input", "Harbour"],
+  ["location", ".broll-insp-location", "Dock"], ["owner", ".broll-insp-owner", ""]
+]) {
+  test(`the shot's details: taking the pane away with its ${name} box in use draws the workspace once`, async t => {
+    const told = await openScript(t, details), id = named("Boat").id;
+    await details.open(id);
+    if (name === "new name") await press('.broll-insp [data-act="rename"]');
+    const field = one(box), pane = one("#workspace .sheet-insp"), picks = field.tagName === "SELECT";
+    if (picks) { field.focus(); field.add(new window.Option("Dock", "Dock")); field.value = value; }
+    else type(field, value);
+    const list = one("#workspace .broll-sheet").parentElement, draws = [];
+    let removing = 0, nested = 0;
+    pane.remove = () => {
+      if (removing++) nested++;
+      const drawn = list.firstElementChild;
+      field.dispatchEvent(new window.Event("change", { bubbles: true }));
+      field.dispatchEvent(new window.FocusEvent("focusout", { bubbles: true }));
+      draws.push(list.firstElementChild === drawn);
+      window.Element.prototype.remove.call(pane);
+      removing--;
+    };
+    t.after(() => { delete pane.remove; });
+    assert.equal(peer.delete("r1", 0, 12, "visualText").kind, "written");
+    await refreshed();
+    assert.equal(pane.isConnected, false);
+    assert.deepEqual([nested, draws], [0, [true]]);
+    assert.deepEqual([told().length, unsaved()], picks ? [0, []] : [1, [value]]);
+  });
+}
+
 test("the B-roll table: the selected shots stay selected when the co-writer finishes their lines", async t => {
   await openScript(t, table, BOAT + "\n" + CAR);
   const id = named("Boat").id;

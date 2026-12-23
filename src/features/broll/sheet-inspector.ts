@@ -544,6 +544,8 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   }
 
   function unsaved(live: ReadonlySet<string>): readonly TypedDraft[] {
+    // why: taking a removed shot's pane away makes its focused box fire change, which would draw again inside this draw
+    if (drawn && !live.has(rootId(drawn))) release();
     for (const id of [...liveNotes.keys()]) if (!live.has(id)) liveNotes.delete(id);
     return wordsOfRemovedShots(drafts, live);
   }
