@@ -43,6 +43,7 @@ export interface BeatClipPorts {
   readonly migrate: (doc: object, onGalleryOverflow: ReportGalleryOverflow, stagePictures?: (save: () => void) => void) => ValidatedDocument;
   readonly tagsInRows: (rows: readonly unknown[]) => readonly BeatTag[];
   readonly recordPastedBroll: (doc: ValidatedDocument | null, rowId: string, cell: readonly Run[], ids: readonly string[]) => void;
+  readonly sharedScript: () => boolean;
 }
 
 export interface BeatSelectPorts {

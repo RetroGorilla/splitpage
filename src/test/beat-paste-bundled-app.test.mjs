@@ -41,7 +41,33 @@ testOnBothEditors("a bundled file does not follow its beat into another script, 
   const pasted = pasteAfterFirst(clip);
 
   assert.deepEqual(pasted.map(item => [item.name, item.location]), [["Harbour.mp4", undefined]]);
-  assert.match(said.join("\n"), /Harbour\.mp4.*did not come/);
+  assert.match(said.join("\n"), /Harbour\.mp4.*did not come.*drop the file onto its beat/);
+});
+
+testOnBothEditors("a copy saved under a new identity keeps the bundled file the open script also links", async t => {
+  const said = [];
+  t.mock.method(notices, "showAction", message => said.push(message));
+  openSoloDocument(script("Source", [link]));
+  const clip = copied();
+  openSoloDocument(script("Source", [link]));
+
+  const pasted = pasteAfterFirst(clip);
+
+  assert.deepEqual(pasted.map(item => item.location), [link.location]);
+  assert.doesNotMatch(said.join("\n"), /did not come/);
+});
+
+testOnBothEditors("a same-named bundled file of another size does not let the location through", async t => {
+  const said = [];
+  t.mock.method(notices, "showAction", message => said.push(message));
+  openSoloDocument(script("Source", [link]));
+  const clip = copied();
+  openSoloDocument(script("Other", [{ ...link, size: 4 }]));
+
+  const pasted = pasteAfterFirst(clip);
+
+  assert.deepEqual(pasted.map(item => item.location), [undefined]);
+  assert.match(said.join("\n"), /did not come.*drop the file onto its beat/);
 });
 
 testOnBothEditors("a beat copied inside its own script keeps its bundled file", async t => {
@@ -73,5 +99,6 @@ test("pasting another script's beat into a shared script leaves the bundled file
   for (let turn = 0; turn < 200 && !theirs().length; turn++) await new Promise(resolve => setTimeout(resolve, 5));
   const links = theirs();
   assert.deepEqual(links.map(item => [item.name, item.location]), [["Harbour.mp4", undefined]]);
-  assert.match(said.join("\n"), /Harbour\.mp4.*did not come/);
+  assert.match(said.join("\n"), /Harbour\.mp4.*did not come with the beats, only its name\./);
+  assert.doesNotMatch(said.join("\n"), /drop/);
 });

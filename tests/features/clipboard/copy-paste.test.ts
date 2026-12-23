@@ -539,7 +539,8 @@ test("scene clipboard: a pasted payload's pictures go through the picture port a
     text: { cellOf: () => [], fromHtml: () => [], inertBody: (html) => { const body = document.createElement("body"); body.innerHTML = String(html); return body; } },
     migrate: (doc) => { migrated.push(doc); return migrateRows(doc, fakeMigration().ports); },
     tagsInRows: () => [],
-    recordPastedBroll: () => {}
+    recordPastedBroll: () => {},
+    sharedScript: () => false
   };
   const owner = mountBeatClip(ports);
   const sha = "0".repeat(63) + "1";
