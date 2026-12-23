@@ -479,6 +479,49 @@ test("close check: a tab moved out during the copy's wait is let go and not clos
   assert.equal(r.tabs.get("b").keepDraftOnClose, true);
 });
 
+test("close check: a tab moved out whose copy was not kept is not asked about (#509)", async () => {
+  const r = await closeCheck({
+    tabs: [tab("a", { gone: true, keepFails: true }), tab("b")], answers: ["discard", "cancel"],
+    duringKeep: ({ order }) => { order.splice(order.indexOf("a"), 1); }
+  });
+  assert.deepEqual([r.answer, r.questions, r.tabIds], ["discard", [["a"]], ["b"]]);
+  assert.equal(r.tabs.get("a").keepDraftOnClose, false);
+});
+
+test("a confirmed window close goes through when a tab moved out and its copy then ran out of time (#509)", async () => {
+  const fileTab = (id, absPath) => ({ id, windowId: "window", source: { kind: "file", absPath }, view: {} });
+  const tabs = new Map([["a", fileTab("a", path.join(dir, "moved-away.splitpage"))], ["b", fileTab("b", file)]]);
+  const win = new EventEmitter();
+  let destroyed = false;
+  win.isDestroyed = () => destroyed;
+  win.close = () => {
+    let prevented = false;
+    win.emit("close", { preventDefault() { prevented = true; } });
+    if (!prevented) destroyed = true;
+  };
+  const record = { id: "window", tabIds: ["a", "b"], win };
+  const asked = Promise.withResolvers();
+  const copy = Promise.withResolvers();
+  const answers = ["confirm", "cancel"];
+  let questions = 0;
+  createCloseQuit({
+    tabs, windowsById: new Map([["window", record]]), liveWindows: () => [record],
+    tabHasFile: (value) => !!value, tabIsUnsaved: () => false, draftsHasDraft: () => false, bundleCopies: () => undefined,
+    requestDraftFlush: () => { asked.resolve(); return copy.promise; },
+    consumeTestDialogAnswer: () => { questions++; return answers.shift(); },
+    draftsDiscardForUserDecision() { assert.fail("nothing left in the window is unsaved"); },
+    draftsDiscardClean(id) { assert.equal(id, "b"); }
+  }).attachWindowClose(win, record);
+  win.close();
+  await asked.promise;
+  record.tabIds = ["b"];
+  tabs.get("a").windowId = "other";
+  copy.resolve({ ok: false, code: "EBUSY" });
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual([questions, destroyed], [1, true]);
+  assert.equal(tabs.get("a").keepDraftOnClose, false);
+});
+
 const editDuringFirstKeep = (id) => ({ tabs, round }) => { if (round === 1) tabs.get(id).dirty = true; };
 
 test("close check: a tab that was clean at its question and is edited during the copy's wait is asked again, and Stay keeps it (#532)", async () => {
