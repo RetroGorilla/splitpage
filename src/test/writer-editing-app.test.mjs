@@ -48,7 +48,7 @@ async function open(t, mode, rows) {
     setSoloFormat4Enabled(null);
   });
   writerControls().openWriter();
-  return () => warnings.mock.calls.filter(call => call.arguments[1] === "warn").map(call => call.arguments[0]);
+  return () => warnings.mock.calls.filter(call => call.arguments[1] !== "ok").map(call => call.arguments[0]);
 }
 
 function select(anchor, head = anchor) {
@@ -194,7 +194,7 @@ function barClick(command) {
 }
 
 for (const [command, stored] of [["bold", "Red <strong>mug</strong>"], ["highlight", /Red <mark[^>]*>mug<\/mark>/],
-  ["strikeThrough", "Red <s>mug</s>"], ["italic", "Red <em>mug</em>"], ["underline", "Red <u>mug</u>"]]) {
+  ["strikeThrough", "Red <s>mug</s>"], ["italic", "Red <em>mug</em>"], ["underline", "Red <u>mug</u>"], ["direction", "Red mug"]]) {
   both("the format bar's " + command + " acts on the words selected in the Visual box", async (t, mode) => {
     const warnings = await openVisualWord(t, mode);
     barClick(command);
@@ -225,6 +225,14 @@ both("the format bar's Comment anchors to the words selected in the Visual box",
   await settle();
   assert.deepEqual(warnings(), []);
   assert.equal(document.getElementById("comment-modal").hidden, false, "the comment box opened");
+  const body = document.getElementById("comment-body-editable");
+  const name = document.getElementById("comment-name");
+  if (name && !name.readOnly) name.value = "Ann";
+  body.textContent = "note";
+  body.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText" }));
+  document.getElementById("comment-post").click();
+  await settle();
+  assert.deepEqual(currentDocument().comments.map(c => [c.field, c.quotedText]), [["visualText", "mug"]]);
   assert.match(currentDocument().rows[0].visualText, /Red <span class="cmt-anchor"[^>]*>mug<\/span>/);
   assert.equal(currentDocument().rows[0].audioText, "Hello there");
 });
