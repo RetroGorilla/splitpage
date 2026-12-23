@@ -3,7 +3,7 @@ export interface Watched {
   readonly top: (item: Element) => number | null;
 }
 
-export function scrollBackBy(scroller: { scrollBy(x: number, y: number): void }, drift: number): void {
+export function scrollBackBy(scroller: { readonly scrollBy: (x: number, y: number) => void }, drift: number): void {
   if (Math.abs(drift) >= 0.5) scroller.scrollBy(0, drift);
 }
 
