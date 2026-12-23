@@ -1,4 +1,4 @@
-export function mountStrayDropGuard(target: Window): void {
+export function mountStrayDropGuard(target: Window & typeof globalThis): void {
   function refuse(event: DragEvent): void {
     const data = event.dataTransfer;
     if (event.defaultPrevented || !data || !Array.from(data.types).includes("Files")) return;
