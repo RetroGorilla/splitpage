@@ -60,7 +60,7 @@ import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.
 import type { NativeEditorRecords } from "./native-shared-records.ts";
 import { pasteSharedPictureCaption, readSharedCellPaste, readSharedWriterPaste, separatePastedPlaces, sharedPastedRecords, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
 import { guardUnload } from "../startup/page-lifetime.ts";
-import { graphemeRange, inputRange, readCellSelection, stepWord, titleInputRange, titleSelection, touchesProtectedText } from "./native-input-range.ts";
+import { graphemeRange, inputRange, readCellSelection, stepWord, titleInputRange, titleLine, titleSelection, touchesProtectedText } from "./native-input-range.ts";
 import { barVisualCell, narrationAt, narrationSurfaceOf, shownNarrationSurface, splitNarration, visualTextSurface, writerNarration, writerSelectionCells } from "./native-narration-surfaces.ts";
 import { currentRowsRender } from "./render.ts";
 import { focusMemory, paintGuard, rowDrag } from "./editor-owners.ts";
@@ -3295,11 +3295,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         }
       }
       if (titleInput) {
+        if (line) return;
         if (event.type === "paste") {
-          const data = (event as ClipboardEvent).clipboardData;
-          const text = data?.getData("text/plain") ?? "";
-          if (text && !/[\r\n]/.test(text) && cleanText(text) === text) {
-            transferTitle(titleInput, text);
+          const raw = (event as ClipboardEvent).clipboardData?.getData("text/plain") ?? "", text = titleLine(raw);
+          if (raw && cleanText(text) === text) {
+            if (text) transferTitle(titleInput, text);
             return;
           }
         }

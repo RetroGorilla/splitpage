@@ -7,6 +7,10 @@ export function titleSelection(input: HTMLInputElement): CellRange | null {
     ? { from: input.selectionStart, to: input.selectionEnd } : null;
 }
 
+export function titleLine(text: string): string {
+  return text.replace(/^[\r\n]+|[\r\n]+$/g, "").replace(/[\r\n]+/g, " ");
+}
+
 export function readCellSelection(cell: Element): CellRange | null {
   return cell instanceof HTMLInputElement ? titleSelection(cell) : cellSelection(cell);
 }
