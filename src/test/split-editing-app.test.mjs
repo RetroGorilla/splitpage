@@ -179,6 +179,7 @@ async function drag(t, source, target, at, keys = {}, during = () => {}) {
   await during();
   const under = splitCell(targetId, targetField), before = document.caretRangeFromPoint;
   document.caretRangeFromPoint = () => {
+    if (typeof at === "function") return at(under);
     const held = document.getSelection().getRangeAt(0).cloneRange();
     setCellSelection(under, at, at);
     const point = document.getSelection().getRangeAt(0).cloneRange();
@@ -354,4 +355,106 @@ test("a cell ending in one break keeps exactly that through .splitpage and .md p
     assert.equal(back.rows[0].audioText, "One<br>");
     assert.equal(back.rows[0].visualText, "Shot<br>");
   }
+});
+
+function caretAtEnd(box) {
+  box.focus();
+  const range = document.createRange();
+  range.selectNodeContents(box);
+  range.collapse(false);
+  document.getSelection().removeAllRanges();
+  document.getSelection().addRange(range);
+}
+
+function typeIntoBox(box, words) {
+  const range = document.getSelection().getRangeAt(0);
+  const node = document.createTextNode(words);
+  range.insertNode(node);
+  range.setStartAfter(node);
+  range.collapse(true);
+  document.getSelection().removeAllRanges();
+  document.getSelection().addRange(range);
+  box.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: words }));
+}
+
+function enterThenType(box) {
+  box.textContent = "Line";
+  caretAtEnd(box);
+  press("Enter");
+  assert.equal(box.innerHTML, "Line<br><br>");
+  typeIntoBox(box, "two");
+  assert.equal(box.innerHTML.replace(/<br>$/, ""), "Line<br>two");
+}
+
+for (const mode of MODES) test(`${mode}: Enter at the end of a comment and of a reply starts a new line`, async t => {
+  const told = await open(t, mode, "audioText", ["One two three"]);
+  caretIn("r1", "audioText", 4, 7);
+  splitCell("r1", "audioText").closest(".field-wrap").querySelector('.mini-toolbar button[data-cmd="comment"]').click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  enterThenType(commentBox());
+  document.getElementById("comment-post").click();
+  await settle();
+  assert.equal(currentDocument().comments[0].body.replace(/<br>$/, ""), "Line<br>two");
+  document.getElementById("btn-comments").click();
+  document.querySelector('[data-action="toggle-reply"]').click();
+  enterThenType(document.querySelector(".reply-composer .cell-editable"));
+  document.querySelector('[data-action="reply-post"]').click();
+  await settle();
+  assert.equal(currentDocument().comments[0].replies[0].body.replace(/<br>$/, ""), "Line<br>two");
+  document.getElementById("btn-comments").click();
+  assert.deepEqual(told, []);
+});
+
+function insideTag(cell, offset) {
+  const range = document.createRange();
+  range.setStart(cell.querySelector(".tag-anchor").firstChild, offset);
+  range.collapse(true);
+  return range;
+}
+
+const mug = '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="mug" contenteditable="false">mug</span>';
+
+for (const mode of MODES) for (const [how, keys] of [["moved", {}], ["copied", { ctrlKey: true }]]) {
+  for (const [at, expected] of [[1, "Use the Lift " + mug], [2, "Use the " + mug + "Lift "]]) {
+    test(`${mode} Split: words ${how} onto a tag at ${at} land beside it and leave it whole`, async t => {
+      const told = await open(t, mode, "audioText", ["Lift ", "Use the " + mug]);
+      await drag(t, ["r1", "audioText", 0, 5], ["r2", "audioText"], under => insideTag(under, at), keys);
+      await settle();
+      assert.equal(currentDocument().rows[1].audioText.replace("&nbsp;", " "), expected);
+      assert.deepEqual(told, []);
+    });
+  }
+}
+
+test("shared Writer: a co-writer's typing adds no nodes to a beat whose closing break is bold", async t => {
+  await open(t, "shared", "audioText", ["<strong>One<br></strong>", "Two"]);
+  openWriter(t, "r2", 3);
+  await settle();
+  const count = () => {
+    const walker = document.createTreeWalker(root().querySelector('.wr-beat[data-id="r1"]'), window.NodeFilter.SHOW_TEXT);
+    let nodes = 0;
+    while (walker.nextNode()) nodes++;
+    return nodes;
+  };
+  const before = count();
+  for (let i = 0; i < 4; i++) {
+    assert.equal(shared.nativePeer.type("r2", 0, "x", "audioText").kind, "written");
+    await settle();
+  }
+  assert.equal(count(), before);
+});
+
+test("the drag listeners leave with the editor they belong to, over scripts and shared sessions", async t => {
+  const live = { dragstart: new Set(), dragend: new Set() };
+  const add = window.addEventListener.bind(window), remove = window.removeEventListener.bind(window);
+  t.mock.method(window, "addEventListener", (type, listener, options) => { live[type]?.add(listener); add(type, listener, options); });
+  t.mock.method(window, "removeEventListener", (type, listener, options) => { live[type]?.delete(listener); remove(type, listener, options); });
+  for (let round = 0; round < 3; round++) {
+    openSolo(t, { schema: 5, title: "Round " + round, rows: [{ id: "r1", status: "todo", audioText: "One" }] }, { format4: true });
+    await settle();
+    assert.deepEqual(await shared.enter(), { ok: true });
+    assert.deepEqual(shared.leave(), { ok: true });
+    await settle();
+  }
+  assert.ok(live.dragstart.size <= 1 && live.dragend.size <= 1, live.dragstart.size + " dragstart, " + live.dragend.size + " dragend");
 });

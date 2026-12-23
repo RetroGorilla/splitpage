@@ -66,6 +66,7 @@ export const CONFIGURATION = Object.freeze({
   "src/bootstrap/wiring/production-tags.ts": { functions: ["mountProductionTagsFeature", "wireTagProduction"] },
   "src/bootstrap/wiring/plain-tags.ts": { functions: ["mountPlainTagsFeature"] },
   "src/bootstrap/wiring/merge-review.ts": { functions: ["mountMergeReviewFeature"] },
+  "src/bootstrap/wiring/native-text-drag.ts": { functions: ["startTextDrag"] },
   "src/bootstrap/wiring/file-menu-export.ts": { functions: ["mountFileMenuExportFeature"] },
   "src/bootstrap/wiring/file-menu-controls.ts": { functions: ["onFileMenuRefresh", "startNewScript"] },
   "src/bootstrap/wiring/file-saving.ts": { functions: ["mountFileSavingFeature", "wireFileSaving"] },

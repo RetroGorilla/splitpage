@@ -47,7 +47,7 @@ export function htmlWithoutSpots(cell: Element): string {
 export function isCaretSpot(container: Node, text: Text): boolean {
   if (text.data !== CARET_SPOT) return false;
   const before = leafBeside(container, text, "previousSibling"), after = leafBeside(container, text, "nextSibling");
-  return isLocked(after) ? !before || before.nodeName === "BR" : !after && isLocked(before);
+  return isLocked(after) ? !before || before.nodeName === "BR" : !after && (isLocked(before) || before?.nodeName === "BR");
 }
 
 function endsInBreak(container: Node): boolean {

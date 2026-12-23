@@ -36,7 +36,7 @@ import { cueShortcut } from "../../core/text/cues.ts";
 import { autoLinkBefore, endsWithTypedUrl } from "../../core/text/links.ts";
 import { directionRangeAt, directionShortcut, directionToggleRange, toggleDirection } from "../../core/text/directions.ts";
 import {
-  breakLine,
+  breakLine, breakDraftLine,
   clamp,
   insertText,
   insideDirection,
@@ -1365,7 +1365,7 @@ export function cellFormatState(cellEl: Element): Record<string, boolean> | null
 export function insertLineBreak(cellEl: Element): Element {
   return throughModel(cellEl, function (cell, sel) {
     if (!sel) return null;
-    const b = breakLine(cell, sel.from, sel.to);
+    const b = (ports.draft.isScript(cellEl) ? breakLine : breakDraftLine)(cell, sel.from, sel.to);
     return { cell: b.cell, sel: { from: b.pos, to: b.pos } };
   }) || cellEl;
 }

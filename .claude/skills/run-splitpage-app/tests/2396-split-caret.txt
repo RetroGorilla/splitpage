@@ -9,7 +9,7 @@ open
 viewport 1280 800
 wait document.querySelectorAll('#rows .row').length > 0
 eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.cell=(id,f)=>document.querySelector('#rows .cell-editable[data-id="'+id+'"][data-field="'+f+'"]');window.row=id=>F.state().rows.find(r=>r.id===id);window.lineOf=()=>{const r=getSelection().getRangeAt(0).getClientRects()[0];return r?Math.round(r.top):null};window.textRect=(el,word)=>{const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode()){const at=n.nodeValue.indexOf(word);if(at<0)continue;const r=document.createRange();r.setStart(n,at);r.setEnd(n,at+word.length);return r.getBoundingClientRect()}};true
-eval F.openFile(new File([JSON.stringify({schema:2,title:'Split caret',rows:[{id:'r1',audioText:'One',visualText:'Shot'},{id:'r2',audioText:'Two words here',visualText:'Old<br><br>'}],comments:[]})],'split-caret.splitpage'))
+eval F.openFile(new File([JSON.stringify({schema:2,title:'Split caret',rows:[{id:'r1',audioText:'One',visualText:'Shot'},{id:'r2',audioText:'Two words here',visualText:'Old<br><br>'},{id:'r3',audioText:'Use the <span class="tag-anchor" data-tag-cat="prop" data-tag-name="mug" contenteditable="false">mug</span> ',visualText:''}],comments:[]})],'split-caret.splitpage'))
 wait F.state().title==='Split caret' && cell('r2','visualText')
 
 # --- solo: one Enter, one stored break, a new line with the caret on it
@@ -92,6 +92,32 @@ wait !document.getElementById('comment-modal').hidden
 key - Escape
 wait document.getElementById('comment-modal').hidden
 expect document.activeElement===cell('r1','visualText') && String(getSelection())==='Shot'
+
+# Enter at the end of the comment box shows a new line and keeps it
+eval (()=>{const el=cell('r2','visualText');el.focus();getSelection().setBaseAndExtent(el.firstChild,0,el.firstChild,3);document.dispatchEvent(new Event('selectionchange'));return true})()
+click #rows .row[data-id="r2"] .visual-cell .mini-toolbar button[data-cmd="comment"]
+wait !document.getElementById('comment-modal').hidden
+click #comment-body-editable
+type Line
+key - Enter
+type two
+expect textRect(document.getElementById('comment-body-editable'),'two').top > textRect(document.getElementById('comment-body-editable'),'Line').top + 8
+expect document.getElementById('comment-body-editable').innerHTML.startsWith('Line<br>two')
+click #comment-post
+wait F.state().comments.length===1
+expect F.state().comments[0].body.replace(/<br>$/,'')==='Line<br>two'
+
+# words dropped on the middle of a tag land beside it
+eval (()=>{const el=cell('r2','audioText');el.focus();const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode()){const at=n.nodeValue.indexOf('here');if(at>=0){getSelection().setBaseAndExtent(n,at,n,at+4);break}}return JSON.stringify([el.innerHTML,String(getSelection())])})()
+mouse down (()=>{const r=textRect(cell('r2','audioText'),'here');return {x:r.left+r.width/2,y:r.top+r.height/2}})()
+mouse move (()=>{const r=textRect(cell('r2','audioText'),'here');return {x:r.left+r.width/2+12,y:r.top+r.height/2}})()
+mouse move (()=>{const r=textRect(cell('r3','audioText'),'mug');return {x:r.left+r.width*0.4,y:r.top+r.height/2}})()
+mouse move (()=>{const r=textRect(cell('r3','audioText'),'mug');return {x:r.left+r.width*0.4+1,y:r.top+r.height/2}})()
+mouse move (()=>{const r=textRect(cell('r3','audioText'),'mug');return {x:r.left+r.width*0.4,y:r.top+r.height/2}})()
+mouse up (()=>{const r=textRect(cell('r3','audioText'),'mug');return {x:r.left+r.width*0.4,y:r.top+r.height/2}})()
+sleep 500
+eval row('r3').audioText
+expect row('r3').audioText.includes('>mug</span>') && row('r3').audioText.includes('here<span') && row('r2').audioText.trim()==='Two'
 
 # --- one closing break through Present
 caret #rows .cell-editable[data-id="r1"][data-field="audioText"]

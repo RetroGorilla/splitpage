@@ -301,6 +301,13 @@ export function breakLine(cell: CellInput, from: number, to: number): { cell: Ru
   return { cell: insertText(rest, from, "\n", typingMarks(rest, from)), pos: from + 1 };
 }
 
+// why: a comment box paints no caret spot, so only a second break shows a new last line
+export function breakDraftLine(cell: CellInput, from: number, to: number): { cell: Run[]; pos: number } {
+  const made = breakLine(cell, from, to);
+  if (made.pos < cellLength(made.cell)) return made;
+  return { cell: insertText(made.cell, made.pos, "\n", typingMarks(made.cell, made.pos)), pos: made.pos };
+}
+
 function editComment(cell: CellInput, from: number, to: number, id: string, add: boolean): Run[] {
   const chars = explode(cell);
   const r = clampRange(cell, from, to);
