@@ -119,7 +119,8 @@ const join = (script, invitation, connect = () => () => {}) => window.__sharedTe
   deployment: "saving-leftovers", script, invitation: { token: randomBytes(32).toString("base64url"), ...invitation }, connect
 });
 
-for (const format4 of [false, true]) {  const beat = (name, run) => { test((format4 ? "Format 4: " : "legacy: ") + name, { timeout: 30000 }, run); };
+for (const format4 of [false, true]) {
+  const beat = (name, run) => { test((format4 ? "Format 4: " : "legacy: ") + name, { timeout: 30000 }, run); };
 
   beat("a new script saved over a file still being written lands after that write", async (t) => {
     const { pilot, save } = await savingInPlace(t, format4);
