@@ -9,7 +9,6 @@ import { migrateRows } from "../bootstrap/document-ports.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { collaborationState } from "../bootstrap/wiring/collaboration-owner.ts";
 import { openLongDemo, startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
-import { historyOwner } from "../bootstrap/wiring/history.ts";
 import { documentLocation } from "../bootstrap/wiring/location-owner.ts";
 import { requestSave, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { currentDocument, noteAbsorbedDirty, sharedSession } from "../bootstrap/wiring/session-owner.ts";
@@ -393,32 +392,94 @@ for (const format4 of [false, true]) {
     });
   }
 
+  const offered = () => toasts().filter((toast) => /was never saved to a file/.test(toast.textContent));
+  const warned = () => toasts().filter((toast) => toast.classList.contains("warn")).map((toast) => toast.textContent);
+  const leftCopy = async (t, confirmed = false) => {
+    setAutoSaveEnabled(false);
+    openSolo(t, source("Standby", "Standby."), { format4 });
+    sharedState ??= await stateOfASharedScript();
+    t.after(async () => { if (sharedSession()) await window.__sharedTest.leave(); });
+    await join();
+    typeShared("Typed. ");
+    if (confirmed) relaySays(true);
+    assert.equal((await window.__sharedTest.leave()).ok, true);
+    await turns();
+    document.getElementById("toast-host").textContent = "";
+    return firstWords();
+  };
+
   for (const [way, leave] of Object.entries({ ...LEAVE_IMPORT, "the long demo": WAYS["the long demo"] })) {
-    beat("with storage working, " + way + " gives no warning about edits the relay never confirmed, which are in Version history", async (t) => {
-      setAutoSaveEnabled(false);
-      openSolo(t, source("Standby", "Standby."), { format4 });
-      sharedState ??= await stateOfASharedScript();
-      t.after(async () => { if (sharedSession()) await window.__sharedTest.leave(); });
-      await join();
-      typeShared("Typed. ");
-      assert.equal((await window.__sharedTest.leave()).ok, true);
-      await turns();
-      const { docId } = currentDocument();
-      document.getElementById("toast-host").textContent = "";
+    const carries = way === "New script" || way === "the long demo";
+    beat("with storage working, " + way + " offers edits the relay never confirmed once" + (carries ? ", at the next replacement" : ""), async (t) => {
+      const words = await leftCopy(t);
       await leave();
       await turns();
-      const warned = () => toasts().filter((toast) => toast.classList.contains("warn")).map((toast) => toast.textContent);
-      assert.deepEqual(warned(), []);
-      const kept = [];
-      for (const { id } of (await historyOwner().listDocHistory(docId)).entries) kept.push((await historyOwner().getHistorySnapshot({ docId, id })).stateJson);
-      assert.ok(kept.some((json) => json.includes("Typed. ")), "the words are stored");
+      if (carries) {
+        assert.deepEqual(warned(), [], "the next script carries the words in its own history");
+        await openFile(fileOf("next.splitpage", "Next", "Next words.").handle);
+        await turns();
+      }
+      assert.equal(offered().length, 1, warned().join(" | "));
+      assert.match(offered()[0].textContent, /Its text is kept as a script of its own/);
+      assert.equal(asksBeforeClosing(), unsavedChanges(), "the words are stored");
       if (sharedSession()) await window.__sharedTest.leave();
-      assert.equal(startNewScript(), true);
+      await press(OPEN);
+      assert.equal(firstWords(), words);
+      assert.equal(offered().length, 0);
+    });
+
+    beat("with storage working, " + way + " offers nothing when the relay confirmed the edits", async (t) => {
+      await leftCopy(t, true);
+      await leave();
       await turns();
-      assert.deepEqual(warned(), [], "nor at the next replacement");
-      assert.equal(asksBeforeClosing(), unsavedChanges());
+      if (sharedSession()) await window.__sharedTest.leave();
+      await openFile(fileOf("next.splitpage", "Next", "Next words.").handle);
+      await turns();
+      assert.deepEqual(warned(), []);
     });
   }
+
+  for (const [way, leave] of Object.entries(LEAVE_IMPORT)) {
+    beat("the offer made by " + way + " with storage full stays, and opens the words, once a version can be stored again", async (t) => {
+      const words = await leftCopy(t);
+      storageFull(t);
+      await leave();
+      await turns();
+      assert.deepEqual([offered().length, notKept().length, asksBeforeClosing()], [1, 1, true]);
+      if (sharedSession()) await window.__sharedTest.leave();
+      window.__historyTest.injectFault(null);
+      await keepSnapshot("Room again").done;
+      await turns();
+      assert.deepEqual([offered().length, notKept().length, asksBeforeClosing()], [1, 0, unsavedChanges()], warned().join(" | "));
+      await press(OPEN);
+      assert.equal(firstWords(), words);
+    });
+  }
+
+  beat("a copy left from a shared script that was saved to a file is not offered", async (t) => {
+    await leftCopy(t);
+    const saved = createHeldFileHandle({ name: "left.splitpage", text: "", lastModified: 1000 });
+    window.showSaveFilePicker = async () => saved.handle;
+    t.after(() => { delete window.showSaveFilePicker; });
+    assert.equal((await requestSave({ kind: "save" })).kind, "saved");
+    await WAYS["another file"]();
+    await turns();
+    assert.deepEqual(warned(), []);
+    assert.equal(asksBeforeClosing(), false);
+  });
+
+  beat("the test session, whose peer has every edit, leaves a copy that is not offered", async (t) => {
+    setAutoSaveEnabled(false);
+    openSolo(t, source("Standby", "Standby."), { format4 });
+    assert.deepEqual(await window.__sharedTest.enter(), { ok: true });
+    typeShared("Typed. ");
+    assert.equal(window.__sharedTest.leave().ok, true);
+    await turns();
+    document.getElementById("toast-host").textContent = "";
+    await WAYS["another file"]();
+    await turns();
+    assert.deepEqual(warned(), []);
+  });
 
   beat("edits an earlier session could not send count in the copy left after opening the shared script again", async (t) => {
     setAutoSaveEnabled(false);

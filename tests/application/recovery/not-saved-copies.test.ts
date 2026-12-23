@@ -47,8 +47,8 @@ function openWindow(shared: SharedStorage = sharedStorage(), history: SharedHist
   const opened: { doc: ValidatedDocument; keep: string; notice: string }[] = [];
   const reported: unknown[] = [];
   const me = Symbol("window");
-  const state: { open: () => boolean; openId: string | null; neverSaved: boolean; unsaved: boolean; base: ValidatedDocument | null; onlyHere: boolean; changes: number; epoch: number; file: LeftFile | null } = {
-    open: () => true, openId: null, neverSaved: true, unsaved: true, base: null, onlyHere: false, changes: 1, epoch: 1, file: null
+  const state: { open: () => boolean; openId: string | null; neverSaved: boolean; unsaved: boolean; base: ValidatedDocument | null; changes: number; epoch: number; file: LeftFile | null } = {
+    open: () => true, openId: null, neverSaved: true, unsaved: true, base: null, changes: 1, epoch: 1, file: null
   };
   const ports: NotSavedCopiesPorts = {
     history: {
@@ -76,7 +76,7 @@ function openWindow(shared: SharedStorage = sharedStorage(), history: SharedHist
     },
     storage: () => shared.storage,
     notices,
-    script: { openId: () => state.openId, neverSaved: () => state.neverSaved, unsaved: () => state.unsaved, base: () => state.base, onlyHere: () => state.onlyHere, changes: () => state.changes, epoch: () => state.epoch, file: () => state.file },
+    script: { openId: () => state.openId, neverSaved: () => state.neverSaved, unsaved: () => state.unsaved, base: () => state.base, changes: () => state.changes, epoch: () => state.epoch, file: () => state.file },
     claims: {
       take: (key) => {
         if (!claimed) return Promise.resolve(true);
@@ -1013,19 +1013,6 @@ test("a never-saved script still as it came is not called unsaved when nothing c
     else void w.copies.leaving(doc, { ticket: w.keep("Before", doc), carried: null, ...(way === "replaced" ? {} : { sameId: true }) });
     await settle();
     assert.deepEqual([w.live().length, w.copies.unstored()], [offers, offers === 1], way + " over " + String(base));
-  }
-});
-
-test("an unchanged copy whose words are nowhere else is stored without a word, and offered only when it could not be stored", async () => {
-  for (const stored of [true, false]) for (const way of ["replaced", "replaced without a version of its own", "joined over"]) {
-    const w = openWindow();
-    w.history.state.result = stored ? { stored: true } : { stored: false, code: "quota" };
-    w.state.onlyHere = true;
-    const doc = w.state.base = script("Alpha words.");
-    if (way === "joined over") w.copies.joining(doc, false)(SHARED);
-    else void w.copies.leaving(doc, way === "replaced" ? { ticket: w.keep("Before", doc), carried: null } : alone);
-    await settle();
-    assert.deepEqual([w.live().length, w.copies.unstored(), w.history.versions.size, recordsIn(w.shared).length], stored ? [0, false, 1, 0] : [1, true, 0, 0], way);
   }
 });
 
