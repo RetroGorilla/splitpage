@@ -119,10 +119,11 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
 
   async function readStored(record: NotSavedRecord): Promise<NotSavedText> {
     const stored = await ports.history.getHistorySnapshot({ docId: record.docId, id: record.versionId });
+    if (stored === "unreadable") return "unavailable";
     let doc: ValidatedDocument | null = null;
     try { doc = stored ? draftMigrate(stored.stateJson, ports.migrate) : null; } catch (error) { ports.report(error); }
     if (doc) return doc;
-    // why: a failed read also answers null, and dropping the record of a text still stored would put it out of reach,
+    // why: dropping the record of a text still stored would put it out of reach,
     // so only a working history that no longer lists the version can say it is gone
     const listed = await ports.history.listDocHistory(record.docId);
     if (!listed.persistent || !listed.usage) return "unavailable";

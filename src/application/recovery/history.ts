@@ -18,6 +18,7 @@ import { normalizeDocId } from "../../../shared/doc-id-policy.ts";
 import { HISTORY_OLDER_KEY, HISTORY_PER_DOC, HISTORY_SNAP_ID_RE, historyClip, historyUtf8Length, sanitizeHistoryMeta } from "../../../shared/history-policy.ts";
 import { imageDims, isSha256Hex, refsIn, sniffImageMime } from "../../../shared/blob-policy.ts";
 import { checksumText } from "../../../shared/text.ts";
+import { historyReadIsTemporary } from "./history-read-errors.ts";
 
 function startHistory(ports: HistoryOwnerPorts, instrumentation?: HistoryInstrumentation) {
   let active = true;
@@ -41,6 +42,7 @@ let historyChain: Promise<void>;
 
 
 const HISTORY_PENDING_PER_DOC = 10;
+const HISTORY_RETRY_AFTER_READ_MS = 30000;
 const HISTORY_MIGRATION_LOOPS = 3;
 
 function historyNoop() {}
@@ -112,6 +114,7 @@ let historyLocal: Record<string, HistoryPendingSnapshot> = {};
 let historyWarnedDocs: Record<string, boolean> = {};
 let historyLastAtMs = 0;
 let historyRetryQueued = false;
+let historyRetryAfterReadAt = -Infinity;
 
 function historyLocalKey(docId: string, id: string) { return docId + "/" + id; }
 
@@ -259,6 +262,14 @@ function retryPendingSnapshots() {
   }, function () { historyRetryQueued = false; return null; });
 }
 
+// why: a retry that fails repaints the panel, which reads again, so reads start one only now and then
+function retryAfterRead() {
+  if (historyRefused() || !historyLocalEntries(null, "pending").length) return;
+  if (ports.now() - historyRetryAfterReadAt < HISTORY_RETRY_AFTER_READ_MS) return;
+  historyRetryAfterReadAt = ports.now();
+  retryPendingSnapshots();
+}
+
 function historyLocalMetas(docId: string, lists: HistoryPendingSnapshot[], seen: Record<string, boolean>) {
   const out: HistorySnapshotMeta[] = [];
   lists.forEach(function (e) {
@@ -277,13 +288,14 @@ function listDocHistory(docId?: string | null) {
   docId = normalizeDocId(docId);
   const localBefore = docId ? historyLocalEntries(docId) : [];
   return resolveHistoryBackend().then(function (backend) {
-    return backend.list(docId || null).then(null, function (): Awaited<ReturnType<HistoryResolvedBackend["list"]>> {
-      return { entries: [], older: [], olderExpiresAt: null, usage: null };
+    return backend.list(docId || null).then(null, function (e): Awaited<ReturnType<HistoryResolvedBackend["list"]>> {
+      if (ports.logger) ports.logger.error(e);
+      return { entries: [], older: [], olderExpiresAt: null, usage: null, unreadable: true };
     }).then(function (listed) {
-      listed = listed || { entries: [], older: [], olderExpiresAt: null, usage: null };
+      if (!listed.unreadable) retryAfterRead();
       const seen: Record<string, boolean> = {};
       let entries: HistorySnapshotMeta[] = [];
-      (listed.entries || []).forEach(function (m) {
+      listed.entries.forEach(function (m) {
         seen[m.id] = true;
         m.status = "stored";
         entries.push(m);
@@ -294,10 +306,11 @@ function listDocHistory(docId?: string | null) {
       const notice = n ? n.text : null;
       return {
         entries: entries,
-        older: ((listed as NonNullable<typeof listed>).older || []).map(function (m) { m.status = "stored"; return m; }),
+        older: listed.older.map(function (m) { m.status = "stored"; return m; }),
         olderExpiresAt: listed.olderExpiresAt == null ? null : listed.olderExpiresAt,
         ...(listed.damaged ? { damaged: listed.damaged } : {}),
         ...(listed.olderDamaged ? { olderDamaged: listed.olderDamaged } : {}),
+        ...(listed.unreadable ? { unreadable: true as const } : {}),
         backend: backend.name,
         persistent: !!backend.persistent,
         usage: listed.usage || null,
@@ -306,7 +319,7 @@ function listDocHistory(docId?: string | null) {
     });
   }).then(null, function (e) {
     if (ports.logger) ports.logger.error(e);
-    return { entries: [], older: [], olderExpiresAt: null, backend: storage.backendName(), persistent: false, usage: null, notice: null };
+    return { entries: [], older: [], olderExpiresAt: null, unreadable: true as const, backend: storage.backendName(), persistent: false, usage: null, notice: null };
   });
 }
 
@@ -325,7 +338,10 @@ function getHistorySnapshot(q?: HistoryAddress) {
   }
   return resolveHistoryBackend().then(function (backend) {
     return backend.get(bucket as string, id);
-  }).then(function (r) { return r || null; }, function () { return null; });
+  }).then(function (r) { retryAfterRead(); return r || null; }, function (e) {
+    if (ports.logger) ports.logger.error(e);
+    return "unreadable" as const;
+  });
 }
 
 function historyTouchDocument(docId: string | null, title: string) {
@@ -391,20 +407,6 @@ function historyExportError(code: string, message: string) {
   return e;
 }
 
-function historyReadIsTemporary(error: unknown) {
-  const failure = (error && typeof error === "object" ? error : { message: error }) as { code?: unknown; name?: unknown; message?: unknown; cause?: unknown };
-  const cause = (failure.cause && typeof failure.cause === "object" ? failure.cause : { message: failure.cause }) as typeof failure;
-  const permanent = /(?:^|[\s:(])(?:EACCES|EPERM|ENOENT|ENOTDIR|EISDIR|EROFS|ENOSPC|EDQUOT|EINVAL|ENAMETOOLONG|ELOOP)(?=$|[\s:),.;])/i;
-  if ([failure.code, failure.name, failure.message, cause.code, cause.name, cause.message].some(function (value) {
-    return typeof value === "string" && permanent.test(value);
-  })) return false;
-  return [failure.code, failure.name, cause.code, cause.name].some(function (value) {
-    return typeof value === "string" && /^(?:timeout|ETIMEDOUT|ESOCKETTIMEDOUT|EAGAIN|EWOULDBLOCK|EBUSY|EINTR|ECONNRESET|ECONNABORTED|ENETDOWN|ENETUNREACH|EHOSTUNREACH|AbortError|TimeoutError|NetworkError)$/i.test(value);
-  }) || [failure.message, cause.message].some(function (value) {
-    return typeof value === "string" && (/(?:^|[\s:(])(?:ETIMEDOUT|ESOCKETTIMEDOUT|EAGAIN|EWOULDBLOCK|EBUSY|EINTR|ECONNRESET|ECONNABORTED|ENETDOWN|ENETUNREACH|EHOSTUNREACH|AbortError|TimeoutError|NetworkError)(?=$|[\s:),.;])/i.test(value) || /(?:^|:\s*)(?:Error:\s*)?History request timed out\.$/i.test(value));
-  });
-}
-
 function historyFlattenForExport(docs: HistoryExportDoc[], olderMetas: HistorySnapshotMeta[]) {
   const flat: { docId: string | null; id: string; atMs: number; sizeBytes: number }[] = [];
   docs.forEach(function (d) {
@@ -438,7 +440,7 @@ async function historyAssembleExport(backend: HistoryResolvedBackend, docs: Hist
       if (reserved > 0 && reserved + f.sizeBytes > historyExportCap()) { skipped.push(f); return; }
       reserved += f.sizeBytes;
       reads.push(Promise.resolve().then(function () {
-        return backend.get(f.docId ?? HISTORY_OLDER_KEY, f.id, { strict: true });
+        return backend.get(f.docId ?? HISTORY_OLDER_KEY, f.id);
       }).then(function (read) {
         if (!read) { omittedSnapshots++; return; }
         total += f.sizeBytes;
@@ -693,10 +695,8 @@ async function importHistoryBundle(bundle: unknown) {
 
       const existing = await enqueueHistory(function (id) {
         return function () {
-          return resolveHistoryBackend().then(function (backend) { return backend.list(id, { strict: true }); })
-            .then(function (listed) {
-              return (listed && typeof listed === "object" && Array.isArray(listed.entries)) ? listed.entries : null;
-            });
+          return resolveHistoryBackend().then(function (backend) { return backend.list(id); })
+            .then(function (listed) { return listed.entries; });
         };
       }(docId), function () { return null; });
       if (existing == null) {
@@ -880,14 +880,14 @@ function runHistoryMigration() {
         result.migrated += (r as { added?: number }).added || 0;
         return backend.list(null).then(function (listed) {
           const have: Record<string, boolean> = {};
-          ((listed as NonNullable<typeof listed>).older || []).forEach(function (m) { have[m.id] = true; });
+          listed.older.forEach(function (m) { have[m.id] = true; });
           const confirmed = (entries as HistorySnapshotRead[]).every(function (e) { return have[e.meta.id]; });
           if (!confirmed) return result;
           if (historyLegacyRaw() !== raw) return loop();
           if (legacySnapshots().remove()) result.removedKey = true;
           historyChanged();
           return result;
-        });
+        }, function () { return result; });
       });
     }
     return expirySweep.then(loop);

@@ -271,9 +271,9 @@ function createHistoryFsBackend(opts?: HistoryFsOptions | null) {
 
   function open() {
     if (!openPromise) {
-      openPromise = doOpen().then(() => ({ readOnly, loadedFrom }), (err) => {
+      openPromise = doOpen().then(() => { openError = null; return { readOnly, loadedFrom }; }, (err) => {
         openError = err;
-        if (!dead) state = "failed";
+        if (!dead) { state = "failed"; openPromise = null; }
         throw err;
       });
       openPromise.catch(noop);

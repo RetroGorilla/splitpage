@@ -98,6 +98,40 @@ test("damaged history is visible beside intact versions and never reads as no hi
   f.owner.dispose();
 });
 
+test("history that could not be read says so, keeps what this window holds, and never reads as no history", async () => {
+  const f = setup();
+  Object.assign(f.listing, { unreadable: true, backend: "desktop", usage: null });
+  f.owner.openHistoryPanel();
+  await f.owner.renderHistory();
+  const text = () => document.getElementById("history-list")?.textContent ?? "";
+  assert.match(text(), /could not be read right now.*open it again/);
+  assert.equal(document.querySelectorAll(".history-card").length, 1);
+  f.listing.entries = [];
+  await f.owner.renderHistory();
+  assert.match(text(), /could not be read right now/);
+  assert.doesNotMatch(text(), /No snapshots/);
+  Object.assign(f.listing, { backend: "memory" });
+  await f.owner.renderHistory();
+  assert.match(text(), /could not be read right now.*Reopen Splitpage/);
+  f.owner.dispose();
+});
+
+test("a version that could not be read is told apart from one that is gone", async () => {
+  const f = setup();
+  f.owner.openHistoryPanel();
+  await f.owner.renderHistory();
+  const press = () => f.owner.restoreSnapshotFromCard(document.querySelector('[data-action="restore-snapshot"]'));
+  f.answer("unreadable");
+  await press();
+  f.answer("missing");
+  await press();
+  assert.deepEqual(f.notices.shown.map((item) => [item.message, item.kind]), [
+    ["That version could not be read right now, so nothing was restored. Try again in a moment.", "warn"],
+    ["That version is no longer in the history.", "warn"]
+  ]);
+  f.owner.dispose();
+});
+
 test("a restore result that arrives after disposal cannot arm or notify from the old panel", async () => {
   const f = setup();
   f.owner.openHistoryPanel();
