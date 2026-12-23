@@ -161,6 +161,7 @@ interface Draft {
   text: string;
   units: number;
   previewCaret: number;
+  readonly landing?: number;
 }
 
 const titleTextSurface: NativeTextSurface = Object.freeze({
@@ -646,7 +647,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         : deletion ? target.commands.deleteTitleInRun.withSelection(before, range, deletion.direction, deletion.at, places)
         : !text ? target.commands.deleteTitle.withSelection(before, range, places)
         : target.commands.replaceTitle.withSelection(before, range, text, places);
-      if (step.result.kind === "written") step.recordAfter(typing ? undefined : buffered.after);
+      const landed = buffered.landing === undefined ? null : target.commands.anchorText(range.target, buffered.landing);
+      if (step.result.kind === "written") step.recordAfter(typing ? undefined : landed?.kind === "anchored" ? landed.range : buffered.after);
       return step.result;
     }
     const attribution = editAttribution();
@@ -660,7 +662,9 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       : deletion ? target.commands.deleteTextInRun.withSelection(before, range, deletion.direction, deletion.at, attribution, places)
       : !text ? target.commands.deleteText.withSelection(before, range, attribution, places)
       : target.commands.replaceText.withSelection(before, range, [{ text, marks }], attribution, places);
-    if (step.result.kind === "written") {
+    if (step.result.kind === "written" && buffered.landing !== undefined) {
+      step.recordAfter(target.anchorProjectedCaret(buffered.beat, field === "visualText", buffered.landing) ?? buffered.after);
+    } else if (step.result.kind === "written") {
       const point = visualCaret === undefined ? null : target.visualPoint(range.target.beat, visualCaret);
       const visible = point && target.visualCaret(point.row, point.offset);
       const at = visible && target.commands.anchorText({ beat: visible.beat, cell: "visual" }, visible.offset);
@@ -819,7 +823,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         if (typedUrl && result.caret) linkTypedUrl(buffered.beat, buffered.field === "visualText", result.caret);
         const caret = cuePoint ?? result.caret;
         const visual = visualCaret !== null && buffered.range && native.visualPoint(buffered.range.target.beat, visualCaret);
-        if (moveCaret && caret) placement = { buffered, caret: visual ? visual.offset : caret };
+        if (moveCaret && caret) placement = { buffered, caret: !buffered.moved && buffered.landing !== undefined ? buffered.landing : visual ? visual.offset : caret };
         if (selection && result.selection) selection.inserted = result.selection;
       }
       const tagging = buffered.field === "visualText" && (currentPlainTags()?.isOpen(buffered.cell)
@@ -2235,7 +2239,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       else writerControls()?.restoreWriterPaint();
       return;
     }
-    const change = composedChange(composition.word, composition.heading, text);
+    const change = composedChange(composition.word, composition.heading, text), typed = change ? change.caret - change.at.from : text.length;
     if (change && isUnchanged(change)) { publish(); return; }
     if (change) text = change.text;
     const name = storedSceneName(native.document(), composition.id);
@@ -2254,7 +2258,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         const step = native.commands.renameHeading.withSelection(composition.before, range, text);
         if (step.result.kind === "refused") refuseCommand(step.result.reason);
         else {
-          landing = live.anchor.offset + text.length;
+          landing = live.anchor.offset + typed;
           const after = native.commands.anchorText(composition.range.target, landing);
           if (step.result.kind === "written" && after.kind === "anchored") step.recordAfter(after.range);
         }
@@ -2263,7 +2267,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     publish();
     writerControls()?.restoreWriterPaint();
     if (landing !== undefined && name !== null) {
-      const anchor = headingPos(composition.id, landing), head = !text && live ? headingPos(composition.id, live.head.offset) : anchor;
+      const anchor = headingPos(composition.id, landing), head = !text && !change && live ? headingPos(composition.id, live.head.offset) : anchor;
       writerControls()?.writerFlowControl()?.place({ anchor, head });
     }
   }
@@ -2774,12 +2778,13 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const original = composingInside ?? buffered;
     const from = original.selection.from + committed.length;
     const to = committed ? from : original.selection.to;
-    const completed = completeComposition(buffered, committed);
+    const change = composedChange(original.word, buffered.cell, committed);
+    const completed = change ? completeWord(buffered, original, change) : completeComposition(buffered, committed);
     if (!completed || !paste || stopped || document.activeElement?.id !== "writer-doc") return;
     const current = writerNarration.cell(buffered.beat);
     const range = writerControls()?.writerFlowControl()?.selection();
     if (!current || !range || ![range.anchor, range.head].every(point => point.kind === "beat" && point.rowId === buffered.beat)
-      || Math.min(range.anchor.offset, range.head.offset) !== from || Math.max(range.anchor.offset, range.head.offset) !== to) {
+      || !change && (Math.min(range.anchor.offset, range.head.offset) !== from || Math.max(range.anchor.offset, range.head.offset) !== to)) {
       session.refuse(STALE);
       return;
     }
@@ -2790,8 +2795,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const cell = buffered.cell;
     const nested = composingInside;
     const original = nested ?? buffered;
-    const change = composedChange(original.word, cell, committed);
-    if (change) return completeWord(buffered, original, change);
     const text = buffered.field === "title"
       ? titleInsertion(original.html, original.selection.from, original.selection.to, committed)
       : committed;
@@ -2848,7 +2851,9 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       return false;
     }
     const at = settled.selection, atCaret = !nested && at.from === at.to && at.from === buffered.selection.from;
-    const next = { ...begin(settled.cell, at, true, text), composing: false, ...(atCaret && { marks: buffered.marks }) };
+    const landing = composedLanding(change, live, text.length, buffered);
+    const next = { ...begin(settled.cell, at, true, text), composing: false, ...(atCaret && { marks: buffered.marks }), landing,
+      previewCaret: at.from + change.caret - change.at.from };
     if (nested) {
       const anchored = anchor(next);
       if (typeof anchored === "string") { session.refuse(anchored); return false; }
@@ -2857,13 +2862,23 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       const range = liveRange(field, beat, live.from, live.to);
       if (!range && before) {
         dropComposition(buffered);
-        return commitRowSplice(buffered, live, before, text ? [{ text, marks: next.marks }] : [], live.from + text.length);
+        return commitRowSplice(buffered, live, before, text ? [{ text, marks: next.marks }] : [], landing);
       }
       buffered.compositionCaret?.dispose();
       draft = { ...next, range, before, after: liveRange(field, beat, live.to, live.to), paint };
     }
     preview(settled.cell, at, text);
+    if (settled.cell instanceof HTMLInputElement) settled.cell.setSelectionRange(next.previewCaret, next.previewCaret);
+    else setCellSelection(settled.cell, next.previewCaret, next.previewCaret);
     return finishComposition(draft);
+  }
+
+  function composedLanding({ at, caret, elsewhere }: ComposedChange, live: CellRange, typed: number, { beat, field, paint }: Draft): number {
+    // why: outside the word a co-writer may have typed between it and the caret, so the painted place is followed there
+    const point = elsewhere === null ? null : paint?.point(elsewhere, elsewhere ? -1 : 0);
+    const offset = point && (field === "title" ? native.titleOffset({ from: point }, -1) : native.narrationOffset(beat, { from: point }, -1));
+    if (offset == null) return live.from + caret - at.from;
+    return offset >= live.to ? offset + typed - (live.to - live.from) : offset;
   }
 
   function liveRange(field: Draft["field"], beat: string, from: number, to: number): NativeTextRange | null {

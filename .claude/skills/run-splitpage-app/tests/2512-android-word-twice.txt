@@ -33,6 +33,15 @@ ime set then
 ime commit then
 wait L('r2') === 'then them end'
 
+# A correction with the same ending leaves the caret after the word, so the next word goes there.
+eval take(C('r2'),'end',0,3)
+ime set bend
+ime commit bend
+wait L('r2') === 'then them bend'
+press s ok
+wait L('r2') === 'then them bends ok'
+expect shown(C('r2')) === 'then them bends ok'
+
 # Split visual
 eval take(C('r1','visualText'),'hello',0,5,true) && leave()
 sleep 150
@@ -54,8 +63,7 @@ ime commit bang
 key space
 ime set ok
 ime commit ok
-sleep 150
-expect shown(C('r2','visualText')) === 'sfx: bang ok'
+wait shown(C('r2','visualText')) === 'sfx: bang ok'
 
 # The title
 eval take(document.getElementById('doc-title'),'hello',0,5,true) && leave()

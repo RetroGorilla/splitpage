@@ -69,6 +69,26 @@ function takeWord(cell, word, { nth = 0, caret = word.length } = {}) {
   };
 }
 
+// why: a word is typed where the page shows the caret, so a caret left in the wrong place spoils the text
+function typeOn(text) {
+  const active = document.activeElement, input = active instanceof window.HTMLInputElement, selection = document.getSelection();
+  const range = input ? null : selection.getRangeAt(0).cloneRange();
+  const near = range && (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement);
+  const target = input ? active : near.closest(".wr-beat, .wr-heading, .cell-editable");
+  const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: text });
+  Object.defineProperty(event, "getTargetRanges", { value: () => range ? [range] : [] });
+  if (!target.dispatchEvent(event)) return;
+  if (input) active.setRangeText(text, active.selectionStart, active.selectionEnd, "end");
+  else {
+    const node = document.createTextNode(text);
+    range.insertNode(node);
+    selection.collapse(node, text.length);
+  }
+  fire(target, "InputEvent", "input", { inputType: "insertText", data: text });
+}
+
+const caretIn = cell => cell instanceof window.HTMLInputElement ? cell.selectionStart : cellSelection(cell)?.from;
+
 async function settle() {
   await wait(5);
   settleBeforeCapture();
@@ -121,6 +141,23 @@ for (const shared of [false, true]) for (const [name, surface] of Object.entries
       assert.equal(plain(surface.read()), before.replace("hello", next));
       assert.equal(undo().ok, true);
       assert.equal(plain(surface.read()), before);
+    });
+  }
+
+  for (const [word, next, back] of [["recieve", "receive", 0], ["recieve", "receive", 3], ["bang", "clang", 0], ["hellos", "hello", 0], ["cat", "cut", 3]]) {
+    test(`${where}: "${word}" corrected to "${next}" keeps a caret ${back} from its end, and typing goes on there`, async t => {
+      const doc = source(`I ${word} it`);
+      await open(t, shared, { ...doc, title: `I ${word} it`, sections: [{ ...doc.sections[0], name: `I ${word} it` }] });
+      const cell = focus(surface), taken = takeWord(cell, word).change(next), at = 2 + next.length - back;
+      if (cell instanceof window.HTMLInputElement) cell.setSelectionRange(at, at);
+      else setCellSelection(cell, at, at);
+      await taken.end();
+      assert.equal(plain(surface.read()), `I ${next} it`);
+      assert.equal(caretIn(surface.cell()), at);
+      typeOn("X");
+      await settle();
+      const cut = next.length - back;
+      assert.equal(plain(surface.read()), `I ${next.slice(0, cut)}X${next.slice(cut)} it`);
     });
   }
 
@@ -228,6 +265,44 @@ test("a word that starts in bold and ends outside it keeps the bold where it was
   await settle();
   assert.equal(textOf(), "Say <strong>hel</strong>los today");
 });
+
+test("a tap elsewhere that ends a changed word keeps its caret beside a co-writer's edit", async t => {
+  await open(t, true, source());
+  const cell = focus(SURFACES["Split narration"]), word = takeWord(cell, "hello").change("yellow");
+  hook.nativePeer.type("r1", 0, "Now ");
+  setCellSelection(cell, 1, 1);
+  await word.end();
+  assert.equal(textOf(), "Now Say yellow today");
+  assert.deepEqual(cellSelection(splitCell()), { from: 5, to: 5 });
+});
+
+test("Redo puts the caret back after a corrected word", async t => {
+  openSolo(t, source("I recieve it"));
+  const cell = focus(SURFACES["Split narration"]);
+  await takeWord(cell, "recieve").change("receive").end();
+  assert.equal(undo().ok, true);
+  assert.equal(sharedUndoRoute().actions.redo().ok, true);
+  assert.equal(textOf(), "I receive it");
+  sharedUndoRoute().replay("undo");
+  sharedUndoRoute().replay("redo");
+  assert.deepEqual(cellSelection(splitCell()), { from: 9, to: 9 });
+});
+
+for (const [next, expected] of [["hello", "Say helloPASTE today"], ["hellos", "Say hellosPASTE today"], ["jello", "Say jelloPASTE today"]]) {
+  test(`Writer: text pasted while "hello" is composed into "${next}" lands after the word`, async t => {
+    openSolo(t, source());
+    const said = t.mock.method(notices, "show", () => {});
+    const cell = focus(SURFACES["Writer narration"]), word = takeWord(cell, "hello");
+    if (next !== "hello") word.change(next);
+    const paste = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: { files: [], types: ["text/plain"], getData: type => type === "text/plain" ? "PASTE" : "" } });
+    cell.dispatchEvent(paste);
+    assert.equal(paste.defaultPrevented, true);
+    await word.end();
+    assert.equal(plain(textOf()), expected);
+    assert.equal(said.mock.callCount(), 0);
+  });
+}
 
 for (const [what, at, letters, expected] of [
   ["before the word", 0, "Now ", "Now Say hellos today"], ["after the word", 15, " only", "Say hellos today only"]
@@ -347,8 +422,13 @@ test("typing on after a tag keyword keeps the letters in order and the tag open"
   await compose("bang");
   assert.equal(cellSelection(cell()).from, "sfx: bang".length);
   assert.ok(cell().querySelector(".plain-tag-keyword"));
+  const shown = () => plain(cell().innerHTML).replace(/\u200b/g, "");
+  await takeWord(cell(), "bang").change("clang").end();
+  assert.equal(shown(), "sfx: clang");
+  assert.equal(cellSelection(cell()).from, "sfx: clang".length);
+  assert.ok(cell().querySelector(".plain-tag-keyword"));
   await key(" ");
   await compose("ok");
   await settle();
-  assert.equal(plain(cell().innerHTML).replace(/\u200b/g, ""), "sfx: bang ok");
+  assert.equal(shown(), "sfx: clang ok");
 });
