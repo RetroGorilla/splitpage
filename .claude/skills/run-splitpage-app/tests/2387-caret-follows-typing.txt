@@ -1,0 +1,133 @@
+# The page follows the caret when typing takes it past the bottom of the window (#2387),
+# in Split and in the Writer, solo and shared, and only when the person here types.
+
+open
+wait document.querySelector('#rows .row')
+viewport 1100 620
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=s=>document.querySelector(s);F.openFile(new File([JSON.stringify({schema:5,title:'Follow',paragraphsDecided:true,rows:Array.from({length:14},(_,i)=>({id:'r'+i,audioText:'Line '+i,visualText:''}))})],'follow.splitpage'));true
+wait F.state().title==='Follow'
+eval window.painted=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))));window.box=()=>{const r=getSelection().getRangeAt(0),b=r.getBoundingClientRect();return b.height?b:(r.startContainer.nodeType===1?r.startContainer:r.startContainer.parentElement).getBoundingClientRect()};window.pane=()=>{let n=getSelection().focusNode;n=n.nodeType===1?n:n.parentElement;while(n&&n!==document.body&&!(/(auto|scroll)/.test(getComputedStyle(n).overflowY)&&n.scrollHeight>n.clientHeight))n=n.parentElement;return n&&n!==document.body?n:document.scrollingElement};window.roof=()=>pane()===document.scrollingElement?Q('.topbar').getBoundingClientRect().bottom:pane().getBoundingClientRect().top;window.floor=()=>pane()===document.scrollingElement?innerHeight-(Q('.phone-bar')?.getBoundingClientRect().height??0):Math.min(innerHeight,pane().getBoundingClientRect().bottom);window.seen=()=>box().bottom<=floor()&&box().top>=roof();window.low=()=>{pane().scrollBy({top:box().bottom-floor()+36,behavior:'instant'});return painted()};true
+eval window.long=' wrapping words'.repeat(14);true
+eval window.edge=()=>{pane().scrollBy({top:box().bottom-floor()+4,behavior:'instant'});return painted()};true
+
+# --- Split, solo --------------------------------------------------------------
+caret #rows .row[data-id="r13"] .audio-cell .cell-editable
+eval low()
+press  one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty twentyone twentytwo twentythree
+eval painted()
+expect seen()
+# a new empty last line at the bottom edge
+eval edge()
+key shift Enter
+eval painted()
+expect seen()
+key shift Enter
+press after the break
+eval painted()
+expect seen()
+
+# a caret already in view leaves the page alone
+eval scrollBy({top:box().top-innerHeight/2,behavior:'instant'});painted()
+eval window.at=scrollY;painted()
+press  x
+eval painted()
+expect scrollY===at
+
+# scrolled away without typing stays away
+eval scrollTo({top:0,behavior:'instant'});painted()
+sleep 800
+expect scrollY===0
+
+# typing under the top bar brings the line out from under it
+eval scrollBy({top:box().top-10,behavior:'instant'});painted()
+press y
+eval painted()
+expect seen()
+
+# --- a narrow window, over the bar at the bottom ------------------------------
+viewport 500 700
+eval low()
+press  narrow one two three four five six seven eight nine ten eleven twelve thirteen fourteen
+eval painted()
+expect seen()
+viewport 1100 620
+
+# --- the Writer, solo ---------------------------------------------------------
+eval scrollTo({top:0,behavior:'instant'});true
+click #btn-write
+wait window.__writerFlowTest.on()
+caret #writer-doc .wr-beat[data-id="r13"]
+eval low()
+press  one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty twentyone twentytwo twentythree twentyfour twentyfive twentysix twentyseven twentyeight
+eval painted()
+expect seen()
+expect Q('#writer-doc').textContent.includes('twentyeight')
+# a new empty last line at the bottom edge
+eval edge()
+key shift Enter
+eval painted()
+expect seen()
+eval low()
+key Enter
+press a new beat at the bottom
+eval painted()
+expect seen()
+expect Q('#writer-doc').textContent.includes('a new beat at the bottom')
+
+# a line wrapping in the middle of a long paragraph, with more of the paragraph below it
+eval window.mid=()=>{const p=Q('#writer-doc').querySelector('[data-id="r13"]')||getSelection().focusNode.parentElement;const w=document.createTreeWalker(p,4),t=w.nextNode();getSelection().collapse(t,4);return low()};true
+eval mid()
+press  alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon
+eval painted()
+expect seen()
+expect Q('#writer-doc').textContent.includes('upsilon')
+
+click #btn-split
+eval F.openFile(new File([JSON.stringify({schema:5,title:'Lists',paragraphsDecided:true,productionTags:[{id:'t1',cat:'prop',name:'Camera',owner:'',notes:'',status:'needed'}],people:[{id:'p1',name:'Alex'}],rows:Array.from({length:14},(_,i)=>({id:'r'+i,audioText:'Line '+i,visualText:'Shot '+i}))})],'lists.splitpage'));true
+wait F.state().title==='Lists'
+# --- an open list stays at the caret when the page follows --------------------
+eval window.C=()=>getSelection().getRangeAt(0).getClientRects()[0];window.near=s=>{const l=Q(s).getBoundingClientRect(),c=C();return Math.abs(l.top-c.bottom-4)<3||Math.abs(l.bottom-c.top+4)<3};window.sink=()=>{scrollBy({top:box().bottom-innerHeight+10,behavior:'instant'});return painted()};true
+eval window.probe=s=>{window.atCaret=null;addEventListener('keyup',()=>requestAnimationFrame(()=>window.atCaret=!!Q(s)&&near(s)),{once:true})};true
+caret #rows .row[data-id="r13"] .audio-cell .cell-editable
+eval scrollBy({top:box().top-innerHeight/2,behavior:'instant'});painted()
+press  [Ca
+wait Q('#tag-ghost.is-visible')
+eval sink()
+eval probe('#tag-ghost.is-visible')
+press m
+wait window.atCaret!==null
+expect atCaret && seen()
+shot 2387-tag-list-at-bottom
+key Escape
+caret #rows .row[data-id="r12"] .visual-cell .cell-editable
+eval scrollBy({top:box().top-innerHeight/2,behavior:'instant'});painted()
+press  [Ca
+wait Q('#tag-ghost.is-visible')
+eval sink()
+eval probe('#tag-ghost.is-visible')
+press m
+wait window.atCaret!==null
+expect atCaret && seen()
+key Escape
+caret #rows .row[data-id="r11"] .visual-cell .cell-editable
+eval scrollBy({top:box().top-innerHeight/2,behavior:'instant'});painted()
+press  @A
+wait Q('#who-list:not([hidden])')
+eval sink()
+eval probe('#who-list:not([hidden])')
+press l
+wait window.atCaret!==null
+expect atCaret && seen()
+key Escape
+
+# --- emptying the first scene heading in the Writer -----------------------------
+eval scrollTo({top:0,behavior:'instant'});F.openFile(new File([JSON.stringify({schema:5,title:'Heading',paragraphsDecided:true,sections:[{id:'s1',name:'Opening',firstSceneId:'r0'}],rows:Array.from({length:40},(_,i)=>({id:'r'+i,paragraphStart:true,audioText:'Line '+i,visualText:''}))})],'heading.splitpage'));true
+wait F.state().title==='Heading'
+click #btn-write
+wait window.__writerFlowTest.on() && Q('#writer-doc .wr-heading')
+eval window.h=()=>Q('#writer-doc .wr-heading');Q('#writer-doc').focus();getSelection().selectAllChildren(h());pane().scrollTo({top:0,behavior:'instant'});window.start=pane().scrollTop;painted()
+key Backspace
+eval painted()
+expect h().textContent==='' && pane().scrollTop===start && h().getBoundingClientRect().top>=roof()
+shot 2387-emptied-heading
+quit

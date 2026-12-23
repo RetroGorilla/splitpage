@@ -6,6 +6,8 @@ import { localFileLabel, LOCAL_FILE_BROWSER_GUIDANCE, sharedMediaLink, slotPoste
 import { formatVideoLength } from "../../../shared/text.ts";
 import { embeddableVideo } from "../../../shared/video-embed.ts";
 
+import type { UndoHold } from "../../application/editing/undo-control.ts";
+import { handleDialogKey } from "../common/dialog-focus.ts";
 import { createGalleryZoom } from "./overlay-zoom.ts";
 import type { GalleryZoom } from "./overlay-zoom.ts";
 import type { GalleryOverlayMount, GalleryOverlayPorts } from "./ports.ts";
@@ -43,6 +45,7 @@ let ports: GalleryOverlayPorts | null = null;
 let view: GalleryView | null = null;
 let returnFocus: HTMLElement | SVGElement | null = null;
 let dragFrom: string | null = null;
+let hold: UndoHold | null = null;
 
 let zoom: GalleryZoom | null = null;
 
@@ -74,9 +77,17 @@ export function openGalleryOverlay(rowId: string | null, slot?: number, videosOn
   if (shown.indexOf((view as GalleryView).sel) === -1) (view as GalleryView).sel = shown.length ? shown[0] as number : 0;
   (document.getElementById("gallery-body") as HTMLElement).innerHTML = "";
   modal().hidden = false;
+  hold?.release();
+  hold = (ports as OverlayPortUse).undo.hold();
   paint();
   const picked = modal().querySelector<HTMLElement>(".scene-gallery-grid-tile.is-selected");
   if (picked) picked.focus({ preventScroll: true });
+}
+
+// why: under the gallery the script is covered, so Undo may only take back what was changed since it opened
+export function galleryAllowsStep(direction: "undo" | "redo"): boolean {
+  if (!view || document.querySelectorAll(".modal-backdrop:not([hidden])").length !== 1) return false;
+  return hold?.allows(direction) === true;
 }
 
 export function closeGalleryOverlay() {
@@ -84,6 +95,8 @@ export function closeGalleryOverlay() {
   zoom?.close(true);
   const rowId = (view as GalleryView).rowId;
   view = null;
+  hold?.release();
+  hold = null;
   modal().hidden = true;
   (document.getElementById("gallery-body") as HTMLElement).innerHTML = "";
   const back = returnFocus && returnFocus.isConnected && returnFocus !== document.body ? returnFocus
@@ -575,6 +588,7 @@ function onKeydown(e: KeyboardEvent) {
   if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeGalleryOverlay(); return; }
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   if ((e.target as Element) && (e.target as Element).classList && (e.target as Element).classList.contains("scene-gallery-player")) return;
+  if (e.key === "Tab") { handleDialogKey(e, modal().querySelector<HTMLElement>(".modal-panel") as HTMLElement, closeGalleryOverlay); return; }
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {
     e.preventDefault();
     const by = e.key === "ArrowRight" ? 1 : -1;
@@ -635,11 +649,14 @@ export function startGalleryOverlay(given: GalleryOverlayPorts): GalleryOverlayM
   returnFocus = null;
   dragFrom = null;
   zoom = null;
+  hold = null;
   const offs: (() => void)[] = [];
   let disposed = false;
   const owner = { dispose: function () {
     if (disposed) return;
     disposed = true;
+    hold?.release();
+    hold = null;
     while (offs.length) (offs.pop() as () => void)();
     ports = null;
   } };

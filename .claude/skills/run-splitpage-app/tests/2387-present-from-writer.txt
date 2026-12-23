@@ -1,0 +1,16 @@
+open
+wait !!window.__splitpageFormats
+jsclick #btn-write
+wait !document.getElementById('writer').hidden
+wait !!document.querySelector('#writer-doc [contenteditable], #writer-doc[contenteditable]')
+click #writer-doc
+type Typed in the Writer
+jsclick #btn-flow-present
+wait !document.getElementById('prompter').hidden
+expect document.getElementById('writer').hidden
+expect document.getElementById('toast-host').textContent.indexOf('writer') === -1
+expect document.getElementById('prompter').textContent.includes('Typed in the Writer')
+jsclick #pp-close
+wait document.getElementById('prompter').hidden
+expect document.getElementById('rows').textContent.includes('Typed in the Writer')
+shot 2387-present-closed

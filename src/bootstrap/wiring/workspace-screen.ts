@@ -11,6 +11,7 @@ export interface WorkspaceScreenPorts {
   readonly scopeChanged: () => void;
   readonly views: (kind: WorkspaceKind) => readonly WorkspaceView[];
   readonly closeFind: () => void;
+  readonly keepScriptPlace: () => () => void;
   readonly panels: Pick<SidePanels, "closeAll">;
   readonly writer: { readonly isOpen: () => boolean; readonly close: () => void };
   readonly exportCsv: (kind: WorkspaceKind, viewId: string) => void;
@@ -95,6 +96,7 @@ export function createWorkspaceScreen(ports: WorkspaceScreenPorts): WorkspaceScr
   let shown = false;
   let disposed = false;
   let choice: ScopeChoice | null = null;
+  let returnToScript: (() => void) | null = null;
 
   function scope(): WorkspaceScope | null {
     return choice ? resolveWorkspaceScope(ports.document, choice) : null;
@@ -143,6 +145,7 @@ export function createWorkspaceScreen(ports: WorkspaceScreenPorts): WorkspaceScr
 
   const stopReplaced = ports.document.onReplaced(() => {
     dropScope();
+    returnToScript = null;
     if (shown) shell.resetDocumentState();
   });
 
@@ -163,16 +166,20 @@ export function createWorkspaceScreen(ports: WorkspaceScreenPorts): WorkspaceScr
   function close(): void {
     if (disposed) return;
     hide();
+    const back = returnToScript;
+    returnToScript = null;
     if (workspace.stored() !== "split") workspace.set("split");
+    back?.();
   }
 
   function open(kind: WorkspaceKind, viewId?: string): void {
     if (disposed) return;
     ports.closeFind();
     if (ports.writer.isOpen()) ports.writer.close();
+    const opening = !shown;
+    if (opening) returnToScript = ports.keepScriptPlace();
     ports.panels.closeAll();
     if (viewId) workspace.setView(kind, viewId);
-    const opening = !shown;
     shown = true;
     body.classList.add("ws-sheet");
     host.hidden = false;

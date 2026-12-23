@@ -18,7 +18,7 @@ wait audio().querySelector('.audio-cue')?.textContent==='SFX: click'
 expect S.read().peer.rows[0].audioText === S.read().app.rows[0].audioText
 key Enter
 press Next line
-wait audio().textContent.endsWith('Next line')
+wait audio().textContent.replace(/\u200b/g,'').endsWith('Next line')
 expect audio().querySelector('.audio-cue').textContent === 'SFX: click'
 
 click #btn-write

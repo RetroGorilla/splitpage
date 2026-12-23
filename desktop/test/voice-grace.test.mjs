@@ -44,6 +44,18 @@ const scenarios = {
   ],
   quietInGrace: [
     ["Problem", 1000, "too-quiet"], ["Problem", 4000, "too-quiet"], ["Problem", 6000, "too-quiet"]
+  ],
+  noWords: [
+    ["Level", 1000, 20], ["Silent", 9999], ["Silent", 10000], ["Silent", 10250], ["Level", 11000, 20], ["Heard", 12000], ["Silent", 30000]
+  ],
+  strayGuess: [
+    ["Level", 1000, 20], ["Heard", 3000, 1], ["Silent", 9999], ["Silent", 10000], ["Heard", 11000, 1], ["Silent", 11250], ["Heard", 12000, 3], ["Silent", 30000]
+  ],
+  wordsInTime: [
+    ["Heard", 2000], ["Silent", 20000]
+  ],
+  noSignalFirst: [
+    ["Problem", 0, "no-signal"], ["Tick", 5000], ["Silent", 10000]
   ]
 };
 
@@ -82,8 +94,9 @@ fs.writeFileSync(psFile, [
   "    $r = switch ($s[0]) {",
   "      'Problem' { $g.Problem([long]$s[1], [string]$s[2]) }",
   "      'Level'   { $g.Level([long]$s[1], [int]$s[2]) }",
-  "      'Heard'   { $g.Heard([long]$s[1]) }",
+  "      'Heard'   { $g.Heard([long]$s[1], $(if ($s.Count -gt 2) { [int]$s[2] } else { 5 })) }",
   "      'Tick'    { $g.Tick([long]$s[1]) }",
+  "      'Silent'  { $g.Silent([long]$s[1]) }",
   "    }",
   "    if ($null -eq $r) { '-' } else { $r }",
   "  }",
@@ -171,6 +184,19 @@ test("words in between start the too-quiet wait again", () => {
 
 test("too-quiet is never shown within the first five seconds", () => {
   assert.deepEqual(got.quietInGrace, ["-", "-", "too-quiet"]);
+});
+
+test("ten seconds with a level but no words says no-words once, and words clear it", () => {
+  assert.deepEqual(got.noWords, ["-", "-", "no-words", "-", "-", "clear", "-"]);
+});
+
+test("a stray one-word guess neither holds no-words back nor clears it", () => {
+  assert.deepEqual(got.strayGuess, ["-", "-", "-", "no-words", "-", "-", "clear", "-"]);
+});
+
+test("no-words stays quiet once words were heard, or while another warning is up", () => {
+  assert.deepEqual(got.wordsInTime, ["-", "-"]);
+  assert.deepEqual(got.noSignalFirst, ["-", "no-signal", "-"]);
 });
 
 test("the helper passes clear through to the page", () => {

@@ -1,0 +1,47 @@
+# Coming back to Split from a sheet returns to the beat you left, also when the script
+# above it changed meanwhile, in a script of one's own and in a shared one.
+open
+viewport 1440 900
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=s=>document.querySelector(s);window.row=id=>Q('#rows > .row[data-id="'+id+'"]');window.topOf=id=>Math.round(row(id).getBoundingClientRect().top);F.openFile(new File([JSON.stringify({schema:2,title:'Long',paragraphsDecided:true,rows:Array.from({length:60},(_,i)=>({id:'r'+i,audioText:'Beat number '+i+' says something',visualText:'Shot '+i,status:'todo'})),people:[],productionTags:[],comments:[]})],'long.splitpage'));true
+wait F.state().title==='Long' && !!row('r40')
+eval row('r30').scrollIntoView();window.scrollBy(0,-160);true
+sleep 200
+eval window.left=topOf('r30');window.at=window.scrollY;at
+expect window.at > 1000
+jsclick #btn-production
+wait !Q('#workspace').hidden
+jsclick #btn-split
+wait Q('#workspace').hidden
+sleep 300
+expect Math.abs(topOf('r30')-window.left)<=2
+jsclick #btn-post
+wait !Q('#workspace').hidden
+jsclick #btn-packaging
+wait Q('#workspace').dataset.kind==='packaging' || !Q('#workspace').hidden
+jsclick #btn-split
+wait Q('#workspace').hidden
+sleep 300
+expect Math.abs(topOf('r30')-window.left)<=2
+eval S.enter()
+wait S.read().peer!==null && !!row('r40')
+eval row('r30').scrollIntoView();window.scrollBy(0,-160);true
+sleep 200
+eval window.left=topOf('r30');true
+jsclick #btn-production
+wait !Q('#workspace').hidden
+eval S.nativePeer.type('r2',0,'A long line from a co-writer that wraps over and over in this narrow column of the script. '.repeat(8),'audioText').kind
+wait S.read().app.rows[2].audioText.startsWith('A long line')
+jsclick #btn-split
+wait Q('#workspace').hidden
+sleep 300
+expect Math.abs(topOf('r30')-window.left)<=2
+shot 2387-back-in-split
+# a jump to a beat from a sheet still wins over the kept place
+jsclick #btn-production
+wait !Q('#workspace').hidden
+eval window.__desktopTest.setBackend(window.__desktopTest.makeFakeBackend());window.__desktopTest.initDesktop();true
+eval window.__desktopTest.runMenuCommand('find')
+wait Q('#workspace').hidden && !!Q('#find-input')
+sleep 300
+expect Math.abs(topOf('r30')-window.left)<=2

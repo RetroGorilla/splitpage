@@ -28,7 +28,7 @@ press  intro
 sleep 1500
 eval names()
 expect names() == slow piano intro/needed
-expect document.getElementById('production-badge').textContent == 1
+expect document.getElementById('production-badge').hidden && document.getElementById('post-badge').textContent == 1
 
 # --- "Have it", then a one-letter fix: the same item, still "Have it" --------
 eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
@@ -48,7 +48,7 @@ sleep 1500
 eval names()
 expect names() == slow piano intros/have
 expect document.querySelectorAll('#production-list .tag-entity.is-orphaned').length === 0
-expect document.getElementById('production-badge').textContent == 1
+expect document.getElementById('production-badge').hidden && document.getElementById('post-badge').textContent == 1
 
 # --- undone: the item goes back to the old words, still "Have it" -----------
 caret #rows .row:nth-of-type(2) .audio-cell .cell-editable

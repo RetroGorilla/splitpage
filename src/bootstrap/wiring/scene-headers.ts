@@ -15,12 +15,17 @@ import { openBoxes } from "./save-owners.ts";
 import { breakUndoGroup } from "./undo.ts";
 
 interface SceneHeadersMount {
-  readonly confirmMove: (rowId: string, dir: -1 | 1) => boolean;
+  readonly confirmMove: (rowId: string, dir: -1 | 1, repeat?: boolean) => boolean;
+  readonly removedBy: (rowId: string, dir: -1 | 1) => DocumentScene | undefined;
   readonly confirmBeatsMove: (rowIds: readonly string[], dir: -1 | 1) => boolean;
+  readonly pressEdge: (id: string, dir: -1 | 1, word: boolean) => void;
+  readonly cancelPress: () => void;
   readonly dispose: () => void;
 }
 
 let mounted: SceneHeadersMount | null = null;
+let headerPresses = 0;
+const BARE_MODIFIERS: readonly string[] = Object.freeze(["Alt", "Shift", "Control", "Meta"]);
 
 export function mountSceneHeaders(): SceneHeadersMount {
   const controls = mountSceneControls(window, {
@@ -59,19 +64,30 @@ export function mountSceneHeaders(): SceneHeadersMount {
     if (!scene) { boundary.cancel(); return false; }
     return !boundary.press(scene.id, dir < 0 ? "Alt+ArrowUp" : "Alt+ArrowDown");
   }
-  function confirmMove(rowId: string, dir: -1 | 1): boolean {
+  function removedBy(rowId: string, dir: -1 | 1): DocumentScene | undefined {
     const doc = documentReader.current();
-    return holdsRemoval(doc && edits.allowed() ? soleBeatSceneMovedBy(doc, rowId, dir) : undefined, dir);
+    return doc && edits.allowed() ? soleBeatSceneMovedBy(doc, rowId, dir) : undefined;
+  }
+  function confirmMove(rowId: string, dir: -1 | 1, repeat = false): boolean {
+    const scene = removedBy(rowId, dir);
+    return !!scene && repeat || holdsRemoval(scene, dir);
   }
   function confirmBeatsMove(rowIds: readonly string[], dir: -1 | 1): boolean {
     const doc = documentReader.current();
     const shift = doc && edits.allowed() ? shiftBeatsTarget(doc.rows, rowIds, dir) : null;
     return holdsRemoval(doc && shift ? scenesEmptiedBy(doc, new Set(shift.ordered))[0] : undefined, dir);
   }
+  function pressEdge(id: string, dir: -1 | 1, word: boolean): void {
+    if (word) boundary.cancel();
+    else input?.press(id, dir < 0 ? "Backspace" : "Delete");
+  }
   const stopBoxes = openBoxes.add(controls.boxes);
   const headers: SceneHeadersMount = {
     confirmMove,
+    removedBy,
     confirmBeatsMove,
+    pressEdge,
+    cancelPress: boundary.cancel,
     dispose() {
       if (mounted === headers) mounted = null;
       stopBoxes(); offChange(); offReplaced(); input?.dispose(); boundary.dispose(); controls.dispose();
@@ -79,6 +95,30 @@ export function mountSceneHeaders(): SceneHeadersMount {
   };
   mounted = headers;
   return headers;
+}
+
+export function pressSceneHeaderEdge(id: string, dir: -1 | 1, word: boolean): void {
+  headerPresses++;
+  mounted?.pressEdge(id, dir, word);
+}
+
+// why: a key the editor stops never reaches the boundary's own listener, so a pending press is dropped here
+export function endingHeaderPress(listener: (event: Event) => void): (event: Event) => void {
+  return function intercept(event) {
+    const before = headerPresses, alreadyStopped = event.cancelBubble;
+    listener(event);
+    if (event.type !== "keydown" || alreadyStopped || !event.cancelBubble || headerPresses !== before) return;
+    const { key, repeat } = event as KeyboardEvent;
+    if (!repeat && !BARE_MODIFIERS.includes(key)) mounted?.cancelPress();
+  };
+}
+
+export function holdsSceneMove(source: Element, rowId: string, dir: -1 | 1, repeat: boolean, settle: () => unknown): boolean {
+  // why: the Writer has no header warning, and typing still waiting would publish after the press and drop it
+  if (!source.closest("#rows") || !mounted?.removedBy(rowId, dir)) return false;
+  if (settle()) return true;
+  headerPresses++;
+  return mounted.confirmMove(rowId, dir, repeat);
 }
 
 export function confirmBeatsMove(rowIds: readonly string[], dir: -1 | 1): boolean {

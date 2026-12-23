@@ -1,0 +1,50 @@
+# why: the two presses depend on the browser's own focus and keys, so the keys are real.
+
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.P=S.nativePeer;F.openFile(new File([JSON.stringify({schema:2,title:'Shared move',paragraphsDecided:true,rows:[{id:'r1',audioText:'One',visualText:'Wide'},{id:'r2',audioText:'Two',visualText:'Close'},{id:'r3',audioText:'Three',visualText:'Tall'},{id:'r4',audioText:'Four',visualText:'Low'}],sections:[{id:'SA',name:'Alpha',firstSceneId:'r1'},{id:'SB',name:'Bravo',firstSceneId:'r3'},{id:'SC',name:'Charlie',firstSceneId:'r4'}],comments:[]})],'shared-move.splitpage'));true
+wait F.state().title === 'Shared move'
+eval S.enter()
+wait S.read().peer !== null
+eval window.doc=()=>S.read().app;window.ids=()=>doc().rows.map(r=>r.id).join();window.scenes=()=>(doc().sections||[]).map(s=>s.name+':'+s.firstSceneId).join();window.all='r1,r2,r3,r4';window.three='Alpha:r1,Bravo:r3,Charlie:r4';window.at=id=>{const c=document.querySelector('#rows .cell-editable[data-id="'+id+'"][data-field="audioText"]');c.focus();getSelection().setBaseAndExtent(c.firstChild,0,c.firstChild,0);return true};window.hint=()=>document.querySelector('#rows [data-section-id="SB"] .section-hint').textContent;window.HELD='Press again to remove the scene header';window.item=a=>{const row=document.querySelector('#rows .row[data-id="r3"]');if(row.querySelector('.row-menu').hidden)row.querySelector('.row-more').click();row.querySelector('[data-action="'+a+'"]').click();return true};true
+wait !!document.querySelector('#rows [data-section-id="SB"]')
+
+eval at('r3')
+key alt ArrowDown
+expect hint() === HELD && ids() === all && scenes() === three
+key alt ArrowDown
+wait ids() === 'r1,r2,r4,r3'
+expect scenes() === 'Alpha:r1,Charlie:r4'
+key ctrl KeyZ
+wait ids() === all && scenes() === three
+
+eval at('r3')
+key alt ArrowUp
+expect hint() === HELD && ids() === all
+key ctrl KeyB
+expect hint() === ''
+key alt ArrowUp
+expect hint() === HELD && ids() === all
+eval P.type('r1',0,'Peer ').kind
+wait doc().rows[0].audioText === 'Peer One'
+eval at('r3')
+key alt ArrowUp
+expect hint() === HELD && ids() === all && scenes() === three
+key alt ArrowUp
+wait ids() === 'r1,r3,r2,r4'
+expect scenes() === 'Alpha:r1,Charlie:r4'
+key ctrl KeyZ
+wait ids() === all && scenes() === three
+
+eval item('move-down')
+expect hint() === HELD && ids() === all
+eval item('move-down')
+wait ids() === 'r1,r2,r4,r3'
+key ctrl KeyZ
+wait ids() === all && scenes() === three
+
+eval at('r2')
+key alt ArrowDown
+wait ids() === 'r1,r3,r2,r4'
+expect scenes() === three
+shot shared-move-warning

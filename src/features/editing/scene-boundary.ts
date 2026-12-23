@@ -1,5 +1,5 @@
 import type { DocumentReader } from "../../application/session/document-reader.ts";
-import type { SceneBoundaryRemoval } from "../../application/editing/scene-boundary.ts";
+import type { SceneBoundaryKey, SceneBoundaryRemoval } from "../../application/editing/scene-boundary.ts";
 import { soleBeatSceneMovedBy } from "../../core/document/scenes.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 
@@ -11,7 +11,10 @@ export interface SceneBoundaryPorts {
   readonly allowed: () => boolean;
 }
 
-export function mountSceneBoundary(window: Window, ports: SceneBoundaryPorts): { dispose: () => void } {
+export function mountSceneBoundary(window: Window, ports: SceneBoundaryPorts): {
+  press: (id: string, key: SceneBoundaryKey) => boolean;
+  dispose: () => void;
+} {
   const doc = window.document;
   const life = createViewLifetime(window);
   let caret: { node: Node | null; offset: number; end: Node | null; endOffset: number } | null = null;
@@ -19,6 +22,10 @@ export function mountSceneBoundary(window: Window, ports: SceneBoundaryPorts): {
   function sameCaret(selection: Selection | null): boolean {
     return !!caret && !!selection && selection.anchorNode === caret.node && selection.anchorOffset === caret.offset &&
       selection.focusNode === caret.end && selection.focusOffset === caret.endOffset;
+  }
+  function press(id: string, key: SceneBoundaryKey, selection = window.getSelection()): boolean {
+    caret = selection && { node: selection.anchorNode, offset: selection.anchorOffset, end: selection.focusNode, endOffset: selection.focusOffset };
+    return ports.boundary.press(id, key);
   }
   life.listen(doc, "keydown", event => {
     const selection = window.getSelection();
@@ -30,10 +37,9 @@ export function mountSceneBoundary(window: Window, ports: SceneBoundaryPorts): {
       const state = ports.document.current();
       const scene = state && soleBeatSceneMovedBy(state, scriptCell.getAttribute("data-id") ?? "", key === "ArrowUp" ? -1 : 1);
       if (scene && selection) {
-        caret = { node: selection.anchorNode, offset: selection.anchorOffset, end: selection.focusNode, endOffset: selection.focusOffset };
         const chord = event.shiftKey ? (key === "ArrowUp" ? "Alt+Shift+ArrowUp" : "Alt+Shift+ArrowDown") :
           (key === "ArrowUp" ? "Alt+ArrowUp" : "Alt+ArrowDown");
-        if (!event.repeat && ports.boundary.press(scene.id, chord)) return;
+        if (!event.repeat && press(scene.id, chord, selection)) return;
         event.preventDefault(); event.stopImmediatePropagation();
         return;
       }
@@ -49,5 +55,5 @@ export function mountSceneBoundary(window: Window, ports: SceneBoundaryPorts): {
     }, true);
   }
   life.listen(doc, "selectionchange", () => { if (caret && !sameCaret(window.getSelection())) cancel(); });
-  return { dispose() { life.dispose(); cancel(); } };
+  return { press, dispose() { life.dispose(); cancel(); } };
 }

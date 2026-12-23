@@ -419,10 +419,10 @@ test("a glue between joined cells carries only the link, comments and direction 
   assert.deepEqual(joinCells([T("a")], [], ""), [T("a")]);
 });
 
-test("breakLine: one break inside a line, a pair at the end, shared links and comments go on", () => {
+test("breakLine: one break inside a line or at the end, shared links and comments go on", () => {
   assert.deepEqual(breakLine([T("ab")], 1, 1), { cell: [T("a\nb")], pos: 2 });
-  assert.deepEqual(breakLine([T("ab")], 2, 2), { cell: [T("ab\n\n")], pos: 3 });
-  assert.deepEqual(breakLine([T("a"), B("bs1")], 2, 2), { cell: [T("a"), B("bs1"), T("\n\n")], pos: 3 });
+  assert.deepEqual(breakLine([T("ab")], 2, 2), { cell: [T("ab\n")], pos: 3 });
+  assert.deepEqual(breakLine([T("a"), B("bs1")], 2, 2), { cell: [T("a"), B("bs1"), T("\n")], pos: 3 });
   const linked = [T("ab", { href: "https://e.x/", cmt: ["c1"] })];
   assert.deepEqual(breakLine(linked, 1, 1).cell, [T("a\nb", { href: "https://e.x/", cmt: ["c1"] })]);
   assert.deepEqual(breakLine([T("a" + GRIN + "b")], 3, 1), { cell: [T("a\nb")], pos: 2 });
