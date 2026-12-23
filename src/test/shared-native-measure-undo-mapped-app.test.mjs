@@ -770,7 +770,7 @@ for (const blank of ["", "<br>"]) test(`Split: a shared shot name moves inline $
   cell("r2").focus();
   await new Promise(setImmediate);
   assert.deepEqual(hook.read().app.brollShots.map(shot => [shot.id, shot.name]), [[id, "Desk"]]);
-  const split = `<span class="broll-key" data-broll-id="${id}" contenteditable="false">B-roll:</span> <br>${blank}Desk<br>`;
+  const split = `<span class="broll-key" data-broll-id="${id}" contenteditable="false">B-roll:</span> <br>${blank}Desk`;
   written(hook.nativePeer.step("undo"));
   await new Promise(setImmediate);
   assert.equal(hook.read().app.rows[0].visualText, split);
@@ -786,7 +786,7 @@ for (const blank of ["", "<br>"]) test(`Split: a shared shot name moves inline $
   assert.equal(stored.brollShots[0].notes, "Wide angle");
   hook.nativePeer.seedReader();
   const reloaded = openCopy(t, hook.snapshot()).document();
-  const expected = `<span class="broll-key" data-broll-id="${id}" contenteditable="false">B-roll:</span> Desk<br>${blank}`;
+  const expected = `<span class="broll-key" data-broll-id="${id}" contenteditable="false">B-roll:</span> Desk${blank ? "<br>" : ""}`;
   assert.deepEqual({
     editor: visual().innerHTML.replace(/\u200b/g, ""),
     joined: hook.nativePeer.readLateReader().rows[0].visualText,

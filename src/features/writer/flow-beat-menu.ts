@@ -53,9 +53,19 @@ export function createFlowBeatMenu(root: HTMLElement, actions: FlowBeatMenuActio
 
   function keepSelection(event: Event): void { event.preventDefault(); }
 
+  // why: a co-writer's repaint keeps the menu where the pointer is, as long as its beat is still there
+  function repainted(): void {
+    if (menu.hidden) return;
+    if (!rowId || !root.querySelector('.wr-beat[data-id="' + CSS.escape(rowId) + '"]')) { hide(); return; }
+    const can = actions.canJoin(rowId);
+    back.disabled = !can.back;
+    next.disabled = !can.next;
+  }
+
   // why: Escape would otherwise close the whole writer behind the menu
   function escape(event: KeyboardEvent): void {
-    if (menu.hidden || event.key !== "Escape") return;
+    if (menu.hidden) return;
+    if (event.key !== "Escape") { outside(event); return; }
     event.preventDefault();
     event.stopPropagation();
     hide();
@@ -93,6 +103,7 @@ export function createFlowBeatMenu(root: HTMLElement, actions: FlowBeatMenuActio
       return true;
     },
     hide,
+    repainted,
     dispose(): void {
       menu.removeEventListener("mousedown", keepSelection);
       doc.removeEventListener("mousedown", outside, true);

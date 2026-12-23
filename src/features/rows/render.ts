@@ -7,7 +7,7 @@ import type { ViewFlagChange } from "../../application/preferences/view-flags.ts
 import type { Slot, VideoLink } from "../../core/document/gallery.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
 import { isOtherFileLink, rowSlots, videoLinkKey } from "../../core/document/gallery.ts";
-import { linkInputHref, showLinkPopover } from "../common/link-popover.ts";
+import { linkInputHref, replaceKeepingLinkBox, showLinkPopover } from "../common/link-popover.ts";
 import { closeOnDemand } from "../common/on-demand.ts";
 import { editableCellHtml } from "../common/editable-cell.ts";
 import { showStored } from "../common/open-boxes.ts";
@@ -36,7 +36,7 @@ import { cueShortcut } from "../../core/text/cues.ts";
 import { autoLinkBefore, endsWithTypedUrl } from "../../core/text/links.ts";
 import { directionRangeAt, directionShortcut, directionToggleRange, toggleDirection } from "../../core/text/directions.ts";
 import {
-  breakLine,
+  breakLine, breakDraftLine,
   clamp,
   insertText,
   insideDirection,
@@ -511,7 +511,7 @@ function commitRowPatch(rowEl: SignedRow, patch: RowPatch): boolean {
     const active = document.activeElement;
     const action = active && active !== part.el && part.el.contains(active) &&
       active.getAttribute && active.getAttribute("data-action");
-    (part.el.parentNode as ParentNode & Node).replaceChild(part.fresh, part.el);
+    replaceKeepingLinkBox(part.el, part.fresh);
     if (part.key === "visualText" || part.key === "audioText") {
       state.cellsPainted++;
     } else if (action && !ports.view().writerOpen()) {
@@ -1365,7 +1365,7 @@ export function cellFormatState(cellEl: Element): Record<string, boolean> | null
 export function insertLineBreak(cellEl: Element): Element {
   return throughModel(cellEl, function (cell, sel) {
     if (!sel) return null;
-    const b = breakLine(cell, sel.from, sel.to);
+    const b = (ports.draft.isScript(cellEl) ? breakLine : breakDraftLine)(cell, sel.from, sel.to);
     return { cell: b.cell, sel: { from: b.pos, to: b.pos } };
   }) || cellEl;
 }

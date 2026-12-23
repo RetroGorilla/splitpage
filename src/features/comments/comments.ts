@@ -63,6 +63,7 @@ import { EDITOR_NAME_MAX } from "../../core/document/fields.ts";
 import { codePointPrefix, escapeHtml } from "../../core/document/text-policy.ts";
 import { cleanAuthorName } from "../../core/document/people.ts";
 import { getSavedAuthorName, saveAuthorName } from "../../application/comment-author.ts";
+import { closeFieldPopovers, giveSplitCaretBack, keepSplitCaret } from "./composer-caret.ts";
 
 let ports: CommentStatePorts | null = null;
 const commentDisposers: (() => void)[] = [];
@@ -681,15 +682,8 @@ function updateCommentsCount() {
   else badge.hidden = true;
 }
 
-function closeFieldPopovers(root: ParentNode | null) {
-  (root || document).querySelectorAll<HTMLElement>(".link-popover, .video-popover").forEach(function (el) {
-    el.hidden = true;
-    const input = el.querySelector("input");
-    if (input) input.value = "";
-  });
-}
-
 export function openCommentComposer(ctx: Readonly<Record<string, unknown>>) {
+  if ((document.getElementById("comment-modal") as HTMLElement).hidden) keepSplitCaret();
   sameCommentLife();
   composerVersion++;
   pendingComment = ctx as PendingCommentContext;
@@ -726,6 +720,7 @@ export function closeCommentComposer(cancelled?: boolean) {
   closeFieldPopovers((document.getElementById("comment-modal") as HTMLElement));
   (document.getElementById("comment-body-editable") as HTMLElement).innerHTML = "";
   (ports as CommentsRuntimePorts).clearDraftUndo((document.getElementById("comment-body-editable") as HTMLElement));
+  giveSplitCaretBack();
 }
 
 export function commentComposerHasContent(): boolean {
@@ -790,6 +785,7 @@ function commentSave(pending: PendingCommentContext, author: string): TypedSave 
       pendingComment = null;
       bodyEl.innerHTML = "";
       (ports as CommentsRuntimePorts).clearDraftUndo(bodyEl);
+      giveSplitCaretBack();
     }
     sendNow();
     return "saved";

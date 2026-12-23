@@ -1,4 +1,5 @@
 import { domKeys, domToPos, readSelection } from "../common/cell-dom.ts";
+import { protectedTagAt } from "../common/dom.ts";
 import type { UndoControl } from "../../application/editing/undo-control.ts";
 import { beginInsertion } from "../common/insertion.ts";
 import type { InsertionSession, PendingInsertion } from "../common/insertion.ts";
@@ -35,12 +36,27 @@ export interface RowsEditor {
 
 type Realm = Window & typeof globalThis;
 
+// why: words dropped inside a tag, a name or a B-roll label would cut it in two
+function leaveHeldWords(cell: Element, point: Range): void {
+  const node = point.startContainer;
+  const el = node.nodeType === 1 ? node as Element : node.parentElement;
+  const held = protectedTagAt(el) ?? el?.closest(".who-anchor, .broll-key");
+  if (!held || !cell.contains(held)) return;
+  const before = cell.ownerDocument.createRange();
+  before.setStart(held, 0);
+  before.setEnd(node, point.startOffset);
+  if (before.toString().length * 2 < (held.textContent ?? "").length) point.setStartBefore(held);
+  else point.setStartAfter(held);
+  point.collapse(true);
+}
+
 export function placeDropCaret(cell: Element, event: DragEvent): boolean {
   try {
     const doc = cell.ownerDocument;
     const point = doc.caretRangeFromPoint?.(event.clientX, event.clientY);
     const selection = doc.getSelection();
     if (!point || !cell.contains(point.startContainer) || !selection) return false;
+    leaveHeldWords(cell, point);
     selection.removeAllRanges();
     selection.addRange(point);
     return true;
