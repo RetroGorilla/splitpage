@@ -152,7 +152,8 @@ export function planNativePastedComments(script: NativeEditingScript, { copies, 
   const clean = (value: Record<string, unknown>) => nativeWellFormed(value.author) && plainName(value.author) === value.author
     && keptBody(value.body, ports.sanitize);
   for (const { id, replies, ...fields } of copies) {
-    if (!nativeRecordId(id) || ids.has(id) || roots.comments.has(id) || reader.commentAnchor(id)
+    const stored = roots.comments.get(id), revived = stored instanceof Y.Map && stored.get("removed") === true;
+    if (!nativeRecordId(id) || ids.has(id) || !revived && roots.comments.has(id) || reader.commentAnchor(id)
       || fields.anchorId !== id || fields.kind !== "anchor" || !fields.rowId || !created.has(fields.rowId)
       || fields.field !== "audioText" && fields.field !== "visualText" && fields.field !== "visualImage"
       || !clean(fields) || !threadList(replies)) return null;
@@ -164,8 +165,11 @@ export function planNativePastedComments(script: NativeEditingScript, { copies, 
     for (const { id: reply, ...content } of replies) {
       if (!nativeRecordId(reply) || seen.has(reply) || !clean(content)) return null;
       const key = replyKey(id, reply);
-      if (roots.replies.has(key)) return null;
+      const kept = roots.replies.get(key);
       seen.add(reply);
+      // why: cutting a thread removes only its comment record, so its replies are still stored
+      if (revived && kept instanceof Y.Map && kept.get("commentId") === id) continue;
+      if (kept) return null;
       position = nativeRankBetween(position, null);
       writes.push(prepareThreadRecord(roots.replies, key, content, position, id));
     }

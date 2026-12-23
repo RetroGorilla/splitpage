@@ -293,14 +293,14 @@ export function toggleMark(cell: CellInput, from: number, to: number, name: Mark
   return setMark(cell, from, to, name, !markThroughout(cell, from, to, name));
 }
 
-export function breakLine(cell: CellInput, from: number, to: number): { cell: Run[]; pos: number } {
+export function breakLine(cell: CellInput, from: number, to: number, filler = true): { cell: Run[]; pos: number } {
   const r = clampRange(cell, from, to);
   from = r.from;
   to = r.to;
   const rest = deleteRange(cell, from, to);
   const chars = explode(rest);
   const marks = typingMarks(rest, from);
-  const text = from === chars.length ? "\n\n" : "\n";
+  const text = filler && from === chars.length ? "\n\n" : "\n";
   return { cell: insertText(rest, from, text, marks), pos: from + 1 };
 }
 
