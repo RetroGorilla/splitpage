@@ -535,7 +535,7 @@ export function openEditingSession<S extends NativeEditingScript>(
     closeBroll: bind(closeNativeBroll, adding),
     createComment: bind((script, comment: NativeNewComment) => createNativeComment(script, comment, body), adding),
     createReply: bind((script, comment: string, reply: NativeNewReply) => createNativeReply(script, comment, reply, body), adding),
-    setCommentBody: bind((script, target: NativeCommentTarget, html: string) => setNativeCommentBody(script, target, currentActor(options.actor), html, body), adding),
+    setCommentBody: bind((script, target: NativeCommentTarget, html: string, own?: string) => setNativeCommentBody(script, target, own ?? currentActor(options.actor), html, body), adding),
     resolveComment: bind(resolveNativeComment, adding),
     reopenComment: bind(reopenNativeComment, adding),
     setCommentAssignee: bind(setNativeCommentAssignee, adding),

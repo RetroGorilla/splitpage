@@ -34,10 +34,10 @@
 
     {"file":"src/adapters/collab/native/reader.ts","lines":1846},
 
-    {"file":"src/adapters/collab/native/registry-commands.ts","lines":1217},
+    {"file":"src/adapters/collab/native/registry-commands.ts","lines":1209},
 
-    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay","lines":564},
-    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay > attach","lines":424},
+    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay","lines":544},
+    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay > attach","lines":404},
 
     {"file":"src/adapters/collab/native/text-commands.ts","lines":1216},
 
@@ -67,8 +67,6 @@
     {"file":"src/bootstrap/wiring/native-shared-input.ts","lines":3862},
     {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput","lines":3582},
     {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput > intercept","lines":478},
-
-    {"file":"src/bootstrap/wiring/native-shared-records.ts","function":"createNativeEditorRecords","lines":323},
 
     {"file":"src/bootstrap/wiring/retained-shared-script.ts","lines":1113},
     {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript","lines":808},
