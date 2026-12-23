@@ -1,0 +1,69 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats; window.W=window.__writerFlowTest; F.openFile(new File([JSON.stringify({schema:2,title:'Writer editing',paragraphsDecided:true,rows:[{id:'a',audioText:'One',visualText:'Red mug'},{id:'b',audioText:'Two'},{id:'c',audioText:'Three',paragraphStart:true}],comments:[]})],'editing.splitpage'))
+wait F.state().title === 'Writer editing'
+click #btn-write
+wait W.on()
+eval W.place({anchor:{kind:'beat',rowId:'a',offset:1},head:{kind:'beat',rowId:'a',offset:1}}); document.querySelector('#wr-visual').click()
+expect !document.querySelector('.wr-flow-visual-box').hidden
+expect getComputedStyle(document.querySelector('.writer-bar .wr-fmt[data-cmd="direction"]')).visibility === 'hidden'
+eval const c=document.querySelector('.wr-flow-visual-text'); getSelection().setBaseAndExtent(c.firstChild,4,c.firstChild,7)
+click .writer-bar .wr-fmt[data-cmd="bold"]
+wait F.state().rows[0].visualText === 'Red <strong>mug</strong>'
+expect !document.querySelector('.wr-flow-visual-box').hidden && document.activeElement.classList.contains('wr-flow-visual-text')
+expect F.state().rows[0].audioText === 'One'
+click .writer-bar .wr-fmt[data-cmd="tag"]
+wait !!document.querySelector('.tag-field')
+expect !document.querySelector('.wr-flow-visual-box').hidden
+key - Escape
+eval document.querySelector('.wr-flow-visual-close').click()
+expect getComputedStyle(document.querySelector('.writer-bar .wr-fmt[data-cmd="direction"]')).visibility === 'visible'
+eval W.place({anchor:{kind:'beat',rowId:'a',offset:3},head:{kind:'beat',rowId:'a',offset:3}})
+key shift Enter
+type ab
+wait F.state().rows[0].audioText === 'One<br>ab'
+key - Backspace
+key - Backspace
+wait F.state().rows[0].audioText === 'One<br>'
+expect document.querySelector('.wr-beat[data-id="a"]').getClientRects().length === 2
+type cd
+wait F.state().rows[0].audioText === 'One<br>cd'
+key - Backspace
+key - Backspace
+key - Backspace
+wait F.state().rows[0].audioText === 'One'
+expect F.state().rows.length === 3
+key shift Enter
+eval window.__undoTest?.flush()
+expect F.state().rows[0].audioText === 'One<br>'
+shot 2396-writer-trailing-break
+eval document.querySelector('#wr-close')?.click()
+key - Escape
+wait !W.on()
+shot 2396-split-trailing-break
+eval const s=document.querySelector('#rows .cell-editable[data-id="a"][data-field="audioText"]'); s.focus(); getSelection().selectAllChildren(s); getSelection().collapseToEnd()
+type zz
+eval window.__undoTest?.flush()
+wait F.state().rows[0].audioText.startsWith('One<br>zz')
+click #btn-write
+wait W.on()
+eval W.place({anchor:{kind:'beat',rowId:'c',offset:5},head:{kind:'beat',rowId:'c',offset:5}})
+key - Enter
+key shift Enter
+key - Backspace
+key - Backspace
+wait F.state().rows.length === 3
+expect F.state().rows[2].audioText === 'Three'
+eval W.place({anchor:{kind:'beat',rowId:'c',offset:0},head:{kind:'beat',rowId:'c',offset:5}})
+click .writer-bar .wr-fmt[data-cmd="comment"]
+wait !document.querySelector('#comment-modal').hidden
+key - Escape
+expect document.querySelector('#comment-modal').hidden && W.on()
+eval W.place({anchor:{kind:'beat',rowId:'b',offset:0},head:{kind:'beat',rowId:'c',offset:5}})
+key ctrl KeyX
+wait F.state().rows.length < 3
+key ctrl KeyV
+wait F.state().rows.some(r => r.audioText === 'Three')
+type Q
+wait F.state().rows.some(r => r.audioText === 'ThreeQ')
+expect F.state().rows.some(r => r.audioText.startsWith('Two'))

@@ -44,7 +44,11 @@ async function open(t, mode, rows) {
   const warnings = t.mock.method(notices, "show", () => {});
   t.after(() => {
     writerControls().closeWriter();
-    if (sharedSession()) { window.__sharedTest.leave(); forceLeaveSharedSession(); }
+    if (sharedSession()) {
+      const { app, peer } = window.__sharedTest.read();
+      window.__sharedTest.leave(); forceLeaveSharedSession();
+      assert.deepEqual(app, peer);
+    }
     setSoloFormat4Enabled(null);
   });
   writerControls().openWriter();
@@ -123,7 +127,11 @@ both("a cut beat with a comment can be pasted back with its thread, twice", asyn
   const show = t.mock.method(notices, "show", () => {});
   t.after(() => {
     writerControls().closeWriter();
-    if (sharedSession()) { window.__sharedTest.leave(); forceLeaveSharedSession(); }
+    if (sharedSession()) {
+      const { app, peer } = window.__sharedTest.read();
+      window.__sharedTest.leave(); forceLeaveSharedSession();
+      assert.deepEqual(app, peer);
+    }
     setSoloFormat4Enabled(null);
   });
   writerControls().openWriter();
