@@ -63,6 +63,8 @@ import { guardUnload } from "../startup/page-lifetime.ts";
 import { graphemeRange, inputRange, readCellSelection, stepWord, titleInputRange, titleLine, titleSelection, touchesProtectedText } from "./native-input-range.ts";
 import { barVisualCell, narrationAt, narrationSurfaceOf, shownNarrationSurface, splitNarration, visualTextSurface, writerNarration, writerSelectionCells } from "./native-narration-surfaces.ts";
 import { currentRowsRender } from "./render.ts";
+import { joinDirection } from "./native-join-edge.ts";
+import { endingHeaderPress, pressSceneHeaderEdge } from "./scene-headers.ts";
 import { focusMemory, paintGuard, rowDrag } from "./editor-owners.ts";
 import type { NativeTextSurface } from "./native-narration-surfaces.ts";
 import { awaitsNativeCaret } from "./native-switch-caret.ts";
@@ -2171,22 +2173,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     }
   }
 
-  function joinDirection(event: Event, cell: Element, words = false): -1 | 1 | null {
-    const key = event.type === "keydown" ? event as KeyboardEvent : null;
-    const input = event.type === "beforeinput" ? event as InputEvent : null;
-    if (key && (!words && (key.ctrlKey || key.metaKey) || key.altKey || key.shiftKey)) return null;
-    if (input && (!input.cancelable || input.isComposing)) return null;
-    const intent = key?.key ?? input?.inputType;
-    const direction = intent === "Backspace" || intent === "deleteContentBackward" || words && intent === "deleteWordBackward" ? -1
-      : intent === "Delete" || intent === "deleteContentForward" || words && intent === "deleteWordForward" ? 1 : null;
-    if (!direction) return null;
-    const selected = cellSelection(cell);
-    if (!selected || selected.from !== selected.to) return null;
-    const boundary = direction === -1 ? 0 : cellLength(scriptCellOf(cell.innerHTML));
-    return selected.from === boundary ? direction : null;
-  }
-
-  function join(cell: Element, direction: -1 | 1, word: boolean): void {
+  function join(cell: Element, direction: -1 | 1, word: boolean, repeat: boolean): void {
     const caret = structureCaret(cell);
     if (!caret) return;
     const doc = native.document();
@@ -2194,14 +2181,15 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const lower = doc.rows[at + (direction === 1 ? 1 : 0)];
     const upper = doc.rows[at + (direction === -1 ? -1 : 0)];
     const scene = lower && sceneBeforeBeat(doc, lower.id);
-    if (scene && caret.surface === writerNarration) {
+    if (scene) {
       const own = direction === -1 ? lower : upper;
       if (!own || caret.offset !== (direction === -1 ? 0 : cellLength(scriptCellOf(own.audioText)))) { session.refuse(STALE); return; }
+      if (caret.surface !== writerNarration) { if (!repeat) pressSceneHeaderEdge(scene.id, direction, word); return; }
       const point = headingPos(scene.id, direction === -1 ? scene.name.length : 0);
       writerControls()?.writerFlowControl()?.place({ anchor: point, head: point });
       return;
     }
-    if (!upper || !lower || scene) { session.refuse(UNSUPPORTED); return; }
+    if (!upper || !lower) return;
     const a = scriptCellOf(upper.audioText), b = scriptCellOf(lower.audioText);
     const length = cellLength(a);
     if (caret.offset !== (direction === -1 ? 0 : length)) { session.refuse(STALE); return; }
@@ -3358,7 +3346,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         if (range && writerRangeGesture(event, range, narration, !!splitting, !!line)) return;
       }
       if (narration && joining) {
-        join(narration, joining, !!modified || inputType === "deleteWordBackward" || inputType === "deleteWordForward");
+        join(narration, joining, !!modified || inputType === "deleteWordBackward" || inputType === "deleteWordForward", !!key?.repeat);
         return;
       }
       if (heading && (splitting || line || event.type === "cut" || event.type === "paste")) {
@@ -3716,6 +3704,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   }
 
   const pageHide = (): void => { finish(); };
+  const listener = endingHeaderPress(intercept);
   const visibility = (): void => { if (document.visibilityState === "hidden") pageHide(); };
   const rows = document.getElementById("rows");
   let stopUnload: (() => void) | undefined;
@@ -3757,7 +3746,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       () => { window.removeEventListener("pagehide", pageHide); },
       textDrag.dispose,
       () => { document.removeEventListener("visibilitychange", visibility); },
-      ...EVENTS.map(type => () => { window.removeEventListener(type, intercept, true); }),
+      ...EVENTS.map(type => () => { window.removeEventListener(type, listener, true); }),
       () => { rows?.removeAttribute("data-native-shared-input"); }
     ];
     for (const step of steps) run(step);
@@ -3767,7 +3756,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     stopUnload = guardUnload(window, () => !!finish());
     window.addEventListener("pagehide", pageHide);
     document.addEventListener("visibilitychange", visibility);
-    for (const type of EVENTS) window.addEventListener(type, intercept, true);
+    for (const type of EVENTS) window.addEventListener(type, listener, true);
     rows?.setAttribute("data-native-shared-input", "");
   } catch (error) {
     dispose();
