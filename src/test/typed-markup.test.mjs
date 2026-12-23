@@ -25,7 +25,8 @@ function script(words, schema) {
     rows: [{ id: "r1", audioText: "One two", visualText: "", updatedBy: words }],
     sections: [{ id: "H1", name: words, firstSceneId: "r1" }],
     people: [{ id: "p1", name: words }],
-    productionTags: [{ id: "t1", cat: "prop", name: words, notes: words, path: words, owner: "p1", status: "needed" }],
+    productionTags: [{ id: "t1", cat: "prop", name: words, notes: words, path: words, owner: "p1", status: "needed",
+      unmergedEdits: [{ field: "notes", value: words }] }],
     brollShots: [{ id: "b1", name: words, origin: "list", desc: words, notes: words, audioRef: words, location: words, owner: "p1", props: [{ id: "t1", name: words }] }],
     packaging: { thumbnails: [{ id: "K1", imageRef: REF, name: words, note: words }], titles: [{ id: "T1", text: words }], pairs: [] },
     comments: [{ id: "c1", rowId: "r1", field: "audioText", anchorId: "c1", kind: "anchor", quotedText: words, author: words, assignee: words, body: "Look",
@@ -35,7 +36,7 @@ function script(words, schema) {
 
 function values(doc) {
   const [tag] = doc.productionTags, [shot] = doc.brollShots, [thumb] = doc.packaging.thumbnails, [comment] = doc.comments;
-  return { updatedBy: doc.rows[0].updatedBy, scene: doc.sections[0].name, person: doc.people[0].name, item: tag.name, tagNotes: tag.notes, path: tag.path,
+  return { updatedBy: doc.rows[0].updatedBy, scene: doc.sections[0].name, person: doc.people[0].name, item: tag.name, tagNotes: tag.notes, path: tag.path, unmerged: tag.unmergedEdits[0].value,
     shot: shot.name, desc: shot.desc, notes: shot.notes, against: shot.audioRef, location: shot.location, prop: shot.props[0].name,
     picture: thumb.name, pictureNote: thumb.note, title: doc.packaging.titles[0].text, quoted: comment.quotedText, author: comment.author,
     assignee: comment.assignee, resolvedBy: comment.resolvedBy, replyAuthor: comment.replies[0].author };
@@ -78,6 +79,7 @@ test("markup typed in a plain box is words in every export", async () => {
     const holder = new window.DOMParser().parseFromString(reader.render(text), "text/html");
     assert.equal(holder.querySelectorAll("img, [onerror]").length, 0, kind);
     assert.ok(holder.body.textContent.includes(ATTACK), kind);
+    assert.ok(holder.body.textContent.includes(ATTACK + " · Notes"), kind + ": the unmerged edit's heading");
   }
   const word = await zipRead(buildDocx(doc, assets).buffer);
   const parts = word.names.filter(name => /(document|comments)\.xml$/.test(name));

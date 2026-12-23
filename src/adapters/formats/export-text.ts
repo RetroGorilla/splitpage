@@ -52,7 +52,8 @@ function mdTableText(value: string): string {
 
 function appendMarkdownTail(lines: string[], doc: ExportDocument, opts: MarkdownOptions | null | undefined, services: ExportServices): void {
   if (opts && opts.export) { appendExportTail(lines, doc, services); return; }
-  // why: Saved Markdown's human half is frozen, including its historical row labels.
+  // why: Saved Markdown's human half is frozen, including its historical row labels. Only mdWords departs from it,
+  // so that typed HTML is not live there: docs/architecture/invariants.md#inv-59--the-md-projects-human-half-is-frozen
   const breakdown = breakdownRows(doc, true);
   if (breakdown.length) {
     lines.push("## Production breakdown");
@@ -71,7 +72,7 @@ function appendMarkdownTail(lines: string[], doc: ExportDocument, opts: Markdown
     lines.push("## Comments");
     lines.push("");
     comments.forEach(function (c) {
-      lines.push("**" + c.location + "**" +
+      lines.push("**" + mdWords(c.location) + "**" +
                  (c.resolved ? " _(resolved" + (c.resolvedBy ? " by " + mdWords(c.resolvedBy) : "") + ")_" : "") +
                  (c.assignee ? " _(assigned to " + mdWords(c.assignee) + ")_" : "") +
                  " — " + mdWords(c.author) + (c.when ? " · " + c.when : ""));
@@ -215,7 +216,7 @@ function appendExportTail(lines: string[], doc: ExportDocument, services: Export
     lines.push("## Comments");
     lines.push("");
     comments.forEach(function (c) {
-      lines.push("**" + (c.number ? c.number + " · " : "") + c.where + "**" +
+      lines.push("**" + (c.number ? c.number + " · " : "") + mdWords(c.where) + "**" +
                  (c.resolved ? " _(resolved" + (c.resolvedBy ? " by " + mdWords(c.resolvedBy) : "") + ")_" : "") +
                  (c.assignee ? " _(assigned to " + mdWords(c.assignee) + ")_" : "") +
                  " — " + mdWords(c.author) + (c.when ? " · " + c.when : ""));

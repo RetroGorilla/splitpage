@@ -74,7 +74,7 @@ export function thumbnailNote(v: unknown): string {
 
 function thumbnailName(v: unknown): string {
   if (typeof v !== "string") return "";
-  return settledNames([typedText(v).replace(/[\u0000-\u001F]+/g, " ")], THUMBNAIL_NAME_MAX, String)[0] as string;
+  return settledNames([typedText(v).replace(/[\r\n\t]+/g, " ")], THUMBNAIL_NAME_MAX, String)[0] as string;
 }
 
 export function titleText(v: unknown): string {
