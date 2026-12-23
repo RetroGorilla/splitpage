@@ -13,12 +13,12 @@ type HistoryImportCounts = { -readonly [K in keyof HistoryImportResult]: History
 type HistoryCallable = (...args: never[]) => unknown;
 type HistoryOwnerApi = Omit<HistoryOwner, "startHistory">;
 
-import { sha256Bytes } from "../../core/document/ids.ts";
 import { normalizeDocId } from "../../../shared/doc-id-policy.ts";
 import { HISTORY_OLDER_KEY, HISTORY_PER_DOC, HISTORY_SNAP_ID_RE, historyClip, historyUtf8Length, sanitizeHistoryMeta } from "../../../shared/history-policy.ts";
-import { imageDims, isSha256Hex, refsIn, sniffImageMime } from "../../../shared/blob-policy.ts";
+import { refsIn } from "../../../shared/blob-policy.ts";
 import { checksumText } from "../../../shared/text.ts";
 import { historyReadIsTemporary } from "./history-read-errors.ts";
+import { createHistoryPictures, historyRefsInJson } from "./history-pictures.ts";
 
 function startHistory(ports: HistoryOwnerPorts, instrumentation?: HistoryInstrumentation) {
   let active = true;
@@ -31,9 +31,9 @@ function startHistory(ports: HistoryOwnerPorts, instrumentation?: HistoryInstrum
   const seedCheckPasses = ports.seed.passes;
   const historyRefused = function () { return !ports.capability.history().allowed; };
   const showToast = function (...args: Parameters<HistoryOwnerPorts["effects"]["show"]>) { if (active) ports.effects.show(...args); };
-  const { intern, persist, recordFor, ensureBytes } = ports.pictures;
+  const { recordFor, ensureBytes } = ports.pictures;
   const dataUrlForSync = ports.pictures.dataUrlFor;
-  const inlineStateJson = ports.inlinePictures;
+  const pictures = createHistoryPictures(ports);
   const mintDocId = ports.ids.docId;
   const makeId = ports.ids.id;
   const storage = ports.storage({ now: historyNow, holds: historyProtectedList, desktop: ports.desktop.history, runningOnDesktop: ports.desktop.running });
@@ -163,17 +163,9 @@ function historyMarkPending(entry: HistoryPendingSnapshot) {
   }
 }
 
-function historyPersistRefs(backend: HistoryResolvedBackend, entry: HistoryPendingSnapshot) {
-  const refs = entry.refs || [];
-  if (!refs.length) return Promise.resolve();
-  return persist(refs).then(function (failed) {
-    if (failed.length && backend.persistent) entry.stateJson = inlineStateJson(entry.stateJson, failed);
-  });
-}
-
 function historyStoreEntry(backend: HistoryResolvedBackend, entry: HistoryPendingSnapshot) {
   entry.status = "writing";
-  return historyPersistRefs(backend, entry).then(function () {
+  return pictures.keep(backend, entry).then(function () {
     return backend.put(entry.docId, entry.meta, entry.stateJson);
   }).then(function (r) {
     r = r || { stored: false, code: "io" };
@@ -517,13 +509,6 @@ function exportHistoryAll(options?: { allowOmissions?: boolean }) {
   });
 }
 
-const HISTORY_BLOB_HINT_RE = /imageRef|imageValue|data-blob/;
-
-function historyRefsInJson(stateJson: unknown): string[] {
-  if (typeof stateJson !== "string" || !HISTORY_BLOB_HINT_RE.test(stateJson)) return [];
-  try { return refsIn(JSON.parse(stateJson)) as string[]; } catch (e) { return []; }
-}
-
 function historyBlobCost(sha: string, entry: HistoryImageData) {
   return sha.length + entry.mime.length + (entry as { b64: string }).b64.length + 40;
 }
@@ -580,72 +565,6 @@ async function historyExportAttachBlobs(out: HistoryExportBundle, readFailed: (e
 }
 
 const HISTORY_IMPORT_BATCH = 25;
-const HISTORY_IMPORT_BLOB_MAX_BYTES = 16 * 1024 * 1024;
-const HISTORY_BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
-
-function historyDecodeBase64(b64: unknown) {
-  if (typeof b64 !== "string" || !HISTORY_BASE64_RE.test(b64)) return null;
-  let bin;
-  try { bin = ports.decodeBase64(b64); } catch (e) { return null; }
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
-
-function historyImportRefs(docs: unknown, older: unknown) {
-  const refs: Record<string, boolean> = {};
-  function scan(list: unknown) {
-    (Array.isArray(list) ? list : []).forEach(function (s) {
-      if (!s || typeof s !== "object") return;
-      historyRefsInJson(s.stateJson).forEach(function (sha) { refs[sha] = true; });
-    });
-  }
-  (Array.isArray(docs) ? docs : []).forEach(function (d) {
-    if (d && typeof d === "object") scan(d.snapshots);
-  });
-  scan(older);
-  return refs;
-}
-
-function historyVerifyBlob(sha: string, entry: unknown) {
-  if (!isSha256Hex(sha)) return { reason: "not-a-sha" };
-  if (!entry || typeof entry !== "object" || typeof (entry as { b64?: unknown }).b64 !== "string") return { reason: "malformed" };
-  if ((entry as { b64: string }).b64.length > Math.ceil(HISTORY_IMPORT_BLOB_MAX_BYTES / 3) * 4) return { reason: "too-large" };
-  const bytes = historyDecodeBase64((entry as { b64: string }).b64);
-  if (!bytes || !bytes.length) return { reason: "bad-base64" };
-  if (bytes.length > HISTORY_IMPORT_BLOB_MAX_BYTES) return { reason: "too-large" };
-  if (!sniffImageMime(bytes) || !imageDims(bytes)) return { reason: "not-an-image" };
-  if (sha256Bytes(bytes) !== sha) return { reason: "hash-mismatch" };
-  return { bytes: bytes };
-}
-
-async function historyImportBlobs(blobs: unknown, refs: Record<string, boolean>) {
-  const out: HistoryImportResult["blobs"] = { stored: 0, refused: [], failed: [], ignored: 0 };
-  if (!blobs || typeof blobs !== "object" || Array.isArray(blobs)) return out;
-  const keys = Object.keys(blobs);
-  const ready: string[] = [];
-  for (let i = 0; i < keys.length; i++) {
-    const key = keys[i] as string;
-    if (isSha256Hex(key) && !Object.prototype.hasOwnProperty.call(refs, key)) { out.ignored++; continue; }
-    const v = historyVerifyBlob(key, (blobs as Record<string, unknown>)[key]);
-    if (!v.bytes) {
-      out.refused.push(String(key).slice(0, 64));
-      if (ports.logger) ports.logger.warn("Import app data: image " + String(key).slice(0, 64) + " refused (" + v.reason + ")");
-      continue;
-    }
-    const rec = intern(v.bytes);
-    if (!rec || rec.sha256 !== key) { out.refused.push(key); continue; }
-    ready.push(key);
-    await historyImportYield();
-  }
-  if (ready.length) {
-    out.failed = await persist(ready);
-    out.stored = ready.length - out.failed.length;
-    if (out.failed.length && ports.logger) ports.logger.warn("Import app data: the image store did not take", out.failed);
-  }
-  return out;
-}
-
 function historyImportYield() {
   return ports.yield();
 }
@@ -681,7 +600,8 @@ async function importHistoryBundle(bundle: unknown) {
     const docs = (Array.isArray((bundle as { docs?: unknown }).docs) ? (bundle as { docs?: unknown }).docs : []) as { docId?: unknown; title?: unknown; snapshots?: unknown }[];
     let stopped = false;
 
-    if ((bundle as { blobs?: unknown }).blobs) result.blobs = await historyImportBlobs((bundle as { blobs?: unknown }).blobs, historyImportRefs(docs, (bundle as { older?: unknown }).older));
+    const imported = pictures.importing();
+    if ((bundle as { blobs?: unknown }).blobs) result.blobs = await imported.bring((bundle as { blobs?: unknown }).blobs, docs, (bundle as { older?: unknown }).older);
 
     for (let d = 0; d < docs.length; d++) {
       const doc = docs[d];
@@ -727,15 +647,18 @@ async function importHistoryBundle(bundle: unknown) {
       for (let start = 0; start < keep.length && !stopped; start += HISTORY_IMPORT_BATCH) {
         if (start > 0) await historyImportYield();
         const batch = keep.slice(start, start + HISTORY_IMPORT_BATCH);
-        const progress = { done: 0, added: 0, skipped: 0, failed: 0, quota: false };
+        const progress = { done: 0, added: 0, skipped: 0, failed: 0, evicted: 0, quota: false };
         await enqueueHistory(function (id, batch, progress) {
           return function () {
             return resolveHistoryBackend().then(function (backend) {
               function next(): Promise<null> | null {
                 if (progress.done >= batch.length) return null;
                 const e = batch[progress.done] as HistorySnapshotRead;
-                return Promise.resolve(backend.put(id, e.meta, e.stateJson, { imported: true })).then(function (r) {
+                return imported.keep(backend, e).then(function (stateJson) {
+                  return backend.put(id, e.meta, stateJson, { imported: true });
+                }).then(function (r) {
                   r = r || { stored: false, code: "io" };
+                  progress.evicted += r.evicted || 0;
                   if (!r.stored && historyImportIsQuota(r.code)) { progress.quota = true; return null; }
                   progress.done++;
                   if (r.stored && r.duplicate) progress.skipped++;
@@ -751,6 +674,7 @@ async function importHistoryBundle(bundle: unknown) {
           return null;
         });
         docAdded += progress.added;
+        if (progress.evicted) result.evicted = (result.evicted || 0) + progress.evicted;
         result.added += progress.added;
         result.skipped += progress.skipped;
         result.failed += progress.failed;
@@ -783,7 +707,11 @@ async function importHistoryBundle(bundle: unknown) {
         result.failed += olderEntries.length;
       } else {
         let r = await enqueueHistory(function () {
-          return resolveHistoryBackend().then(function (backend) { return backend.importOlder(olderEntries); });
+          return resolveHistoryBackend().then(function (backend) {
+            return Promise.all(olderEntries.map(function (e) {
+              return imported.keep(backend, e).then(function (stateJson) { return { meta: e.meta, stateJson: stateJson }; });
+            })).then(function (kept) { return backend.importOlder(kept); });
+          });
         }, function () { return { ok: false, added: 0, code: "io" }; });
         r = r || { ok: false, added: 0, code: "io" };
         const added = Math.max(0, Math.min(olderEntries.length, Number(r.added) || 0));
@@ -796,6 +724,7 @@ async function importHistoryBundle(bundle: unknown) {
         }
       }
     }
+    imported.report(result.blobs);
   } catch (e) {
     if (ports.logger) ports.logger.error(e);
     if (!result.code) result.code = "io";

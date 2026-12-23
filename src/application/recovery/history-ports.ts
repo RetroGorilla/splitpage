@@ -17,6 +17,7 @@ export interface HistoryWriteResult {
   readonly stored: boolean;
   readonly code?: string;
   readonly duplicate?: boolean;
+  readonly evicted?: number;
 }
 
 export interface HistorySnapshotRead {
@@ -43,6 +44,7 @@ export interface HistoryImportResult {
   readonly failed: number;
   readonly older: number;
   readonly capped: number;
+  readonly evicted?: number;
   readonly code?: string;
   readonly blobs: { stored: number; refused: string[]; failed: string[]; ignored: number };
 }
