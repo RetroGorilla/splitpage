@@ -59,6 +59,7 @@ for (const [reason, notice] of [
   ["script-deleted", "This shared script was deleted."],
   ["access-removed", "Your relay account has no access to this script. Paste an invitation link to join."],
   ["script-unknown", "This shared script is no longer available."],
+  ["quota", "This device is out of storage space — free some space and try again."],
   ["pictures-stalled", "Could not join with your relay account. Paste an invitation link to join."],
   ["opening-pending", "Could not join with your relay account. Paste an invitation link to join."]
 ] as const) {
@@ -95,4 +96,16 @@ test("an account preview waits for a name before joining when the writer has non
   assert.equal(joins, 0);
   assert.equal(part("#join-script-identity").hidden, false);
   assert.equal(submitButton().textContent, "Join script");
+});
+
+test("a pasted link join on a full device says that storage is full and can be tried again", async t => {
+  mount(t, async invite => invite.kind === "account" ? { kind: "failed", reason: "not-member" } : preview(async () => "quota"));
+  await settle();
+  linkInput().value = "link";
+  submitButton().click();
+  await settle();
+  submitButton().click();
+  await settle();
+  assert.equal(part("#join-script-status").textContent, "This device is out of storage space — free some space and try again.");
+  assert.equal(submitButton().disabled, false);
 });

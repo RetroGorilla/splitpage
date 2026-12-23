@@ -103,6 +103,18 @@ export function nativeLocalStoreFailure(error: unknown): NativeLocalStoreFailure
   }
 }
 
+export function nativeStorageFailure(error: unknown, otherwise: string): string {
+  return nativeLocalStoreFailure(error).reason === "quota" ? "quota" : otherwise;
+}
+
+// why: a failed save keeps its write queued, so trying it again tells whether storage is what stopped the entry
+export async function nativeStorageRefusal(reason: string | null,
+  replica: { readonly flush: () => Promise<NativeLocalStoreReceipt> } | undefined, otherwise: string): Promise<string | null> {
+  if (reason !== otherwise) return reason;
+  const receipt = await replica?.flush();
+  return receipt?.kind === "failed" && receipt.reason === "quota" ? receipt.reason : reason;
+}
+
 function replicaState(entries: readonly NativeReplicaEntry[]): Uint8Array {
   const doc = new Y.Doc({ gc: false });
   try {

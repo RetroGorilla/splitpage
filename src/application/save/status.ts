@@ -1,4 +1,4 @@
-import { accessRemovedMessage, PASSWORD_RECOVERY_UNREACHABLE } from "../collaboration/state.ts";
+import { ACCESS_CHANGED_REOPEN, accessRemovedMessage, PASSWORD_RECOVERY_UNREACHABLE } from "../collaboration/state.ts";
 import type { CollaborationSnapshot } from "../collaboration/state.ts";
 
 export type AutoSaveTarget = "file" | null;
@@ -163,12 +163,24 @@ export function sharedSaveStatus(snapshot: CollaborationSnapshot, boxOpen = fals
       bannerMessage: PASSWORD_RECOVERY_UNREACHABLE
     });
   }
+  if (snapshot.relay.unsent) {
+    return Object.freeze({
+      label: "Not sent · local work kept",
+      state: "warn",
+      actionable: false,
+      title: "Some words were not sent and are only on this device. " + (snapshot.relay.reopenRequired
+        ? ACCESS_CHANGED_REOPEN : "Viewer access cannot send them. Use Save a copy… to keep them in a separate script."),
+      banner: null,
+      bannerMessage: ""
+    });
+  }
   if (!snapshot.relay.connected) {
     return Object.freeze({
       label: "Offline · saved on this device",
       state: "warn",
       actionable: false,
-      title: "The relay cannot be reached. Editing continues on this device and catches up on reconnect.",
+      title: snapshot.relay.reopenRequired ? ACCESS_CHANGED_REOPEN
+        : "The relay cannot be reached. Editing continues on this device and catches up on reconnect.",
       banner: null,
       bannerMessage: ""
     });
