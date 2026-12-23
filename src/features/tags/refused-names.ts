@@ -19,7 +19,7 @@ export interface RefusedNames {
 
 const BOX = "item-name", NAME_MAX = 80;
 
-export function createRefusedNames(ports: Pick<TagSheetPorts, "mergedTagId" | "removedInspector" | "writers">,
+export function createRefusedNames(ports: Pick<TagSheetPorts, "mergedTagId" | "removedInspector" | "mergedName" | "writers">,
   entries: () => readonly PresentedProductionEntry[]): RefusedNames {
   const itemOf = (record: string): PresentedProductionEntry | null => {
     const id = ports.mergedTagId?.(record) ?? record;
@@ -44,7 +44,10 @@ export function createRefusedNames(ports: Pick<TagSheetPorts, "mergedTagId" | "r
 
   function write(item: Item, text: string, written: (key: string) => void): void {
     const named = (key: string) => entries().find(entry => entry.key === key) ?? null;
+    for (const draft of heldFor(item)) if (draft.text !== text) ports.mergedName?.(draft.text);
     drop(item);
+    // why: an earlier deletion that was undone must not keep the next one quiet
+    drafts.drop(BOX, item.id || item.key);
     const next = ports.writers.rename(item.key, text, false) ?? item.key;
     const stored = (): boolean => next === item.key ? sameName(named(item.key)?.name ?? "", text) : !!named(next);
     if (!stored()) drafts.submit(BOX, item.id || item.key, text, () => "kept");

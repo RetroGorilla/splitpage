@@ -2342,6 +2342,51 @@ for (const engine of ENGINES) for (const place of HELD_PLACES) {
   });
 }
 
+for (const engine of ENGINES) test(`an item with a refused name that is deleted, put back, refused again and deleted again gives its name both times, in ${engine.name}`, async t => {
+  await open(t, engine, heldNames());
+  const offered = t.mock.method(notices, "showAction", () => {}), copied = t.mock.method(clipboard, "copyText", async () => true);
+  const [place] = HELD_PLACES, [thing, other] = ITEMS;
+  for (const typed of ["Lens", "LENS"]) {
+    await leaveRefused(place, { ...thing, typed });
+    place.show(other);
+    offered.mock.resetCalls();
+    copied.mock.resetCalls();
+    place.remove(thing);
+    await redrawn();
+    assert.equal(tagOf(currentDocument(), thing.id), undefined, "the item is gone");
+    assert.equal(writeOpenBoxes(), true);
+    const told = offered.mock.calls.filter(call => /item is gone/.test(call.arguments[0]));
+    assert.equal(told.length, 1, typed);
+    told[0].arguments[3]();
+    assert.deepEqual(copied.mock.calls.map(call => call.arguments[0]), [typed]);
+    notifiedUndo.undo();
+    await redrawn();
+    assert.equal(tagOf(currentDocument(), thing.id)?.name, thing.name, "Undo puts it back");
+  }
+});
+
+test("when a co-writer makes two items with refused names one, Save keeps the first name in the box and offers the other to copy", async t => {
+  const made = heldNames();
+  made.productionTags.push({ id: "t_a", cat: "prop", name: "Alpha", owner: "", notes: "One", status: "have" },
+    { id: "t_b", cat: "prop", name: "Beta", owner: "", notes: "Two", status: "have" });
+  const opened = await open(t, SHARED, made);
+  const offered = t.mock.method(notices, "showAction", () => {}), copied = t.mock.method(clipboard, "copyText", async () => true);
+  const [place] = HELD_PLACES;
+  await leaveRefused(place, { key: "prop alpha", typed: "Mug" });
+  await leaveRefused(place, { key: "prop beta", typed: "Mugshot" });
+  place.show(ITEMS[0]);
+  peerSet("tags", "t_a", { name: "Beta" });
+  await redrawn();
+  assert.equal(currentDocument().productionTags.filter(tag => tag.name === "Alpha" || tag.name === "Beta").length, 1, "the two are one item");
+  offered.mock.resetCalls();
+  for (let i = 0; i < 2; i++) await saveNow(opened);
+  const told = offered.mock.calls.filter(call => /Two items became one/.test(call.arguments[0]));
+  assert.equal(told.length, 1, "one notice, also after a second Save");
+  told[0].arguments[3]();
+  place.show({ key: "prop beta" });
+  assert.deepEqual([need(place.box()).value, ...copied.mock.calls.map(call => call.arguments[0])].sort(), ["Mug", "Mugshot"], "neither name is lost");
+});
+
 for (const c of FIELDS.filter(field => !field.live)) {
   test(`${c.name} shows a co-writer's words once the letters typed over the old ones are taken back`, async t => {
     const opened = await open(t, SHARED);

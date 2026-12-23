@@ -74,6 +74,10 @@ export function mountWorkspaceFeature(): WorkspaceScreen {
           () => { void clipboard.copyText(words); }, true);
         else notices.show("The item is gone.", "warn");
       },
+      mergedName: name => {
+        notices.showAction("Two items became one. One of the new names was not saved.", "warn", "Copy name",
+          () => { void clipboard.copyText(name); }, true);
+      },
       document: fileDocumentReader,
       sessions: { switching: () => sessionEntryRefusal() === SHARED_SWITCHING },
       production,
