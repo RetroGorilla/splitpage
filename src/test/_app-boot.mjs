@@ -21,6 +21,12 @@ for (const [set, clear] of [["setTimeout", "clearTimeout"], ["setInterval", "cle
   window[set] = globalThis[set];
   window[clear] = realClear;
 }
+if (!window.requestAnimationFrame) {
+  const later = globalThis.setTimeout;
+  window.requestAnimationFrame = run => later(() => run(performance.now()), 0);
+  window.cancelAnimationFrame = id => clearTimeout(id);
+}
+if (!window.Element.prototype.scrollBy) window.Element.prototype.scrollBy = () => {};
 const channels = new Set();
 const NodeChannel = globalThis.BroadcastChannel;
 class TrackedChannel extends NodeChannel {

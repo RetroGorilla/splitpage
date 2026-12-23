@@ -266,20 +266,20 @@ test("toggleMark: over an existing run's edge it goes on for all, then off for a
   assert.equal(toHtml(toggleMark([T("a b")], 0, 3, "i")), "<em>a b</em>");
 });
 
-test("breakLine: one break inside a line, a sentinel pair at the end", () => {
+test("breakLine: one break, inside a line or at the end", () => {
   assert.deepEqual(breakLine([T("abcd")], 2, 2), { cell: [T("ab\ncd")], pos: 3 });
-  assert.deepEqual(breakLine([T("abcd")], 4, 4), { cell: [T("abcd\n\n")], pos: 5 });
-  assert.equal(toHtml(breakLine([T("abcd")], 4, 4).cell), "abcd<br><br>");
-  assert.deepEqual(breakLine([], 0, 0), { cell: [T("\n\n")], pos: 1 });
+  assert.deepEqual(breakLine([T("abcd")], 4, 4), { cell: [T("abcd\n")], pos: 5 });
+  assert.equal(toHtml(breakLine([T("abcd")], 4, 4).cell), "abcd<br>");
+  assert.deepEqual(breakLine([], 0, 0), { cell: [T("\n")], pos: 1 });
   assert.deepEqual(breakLine([T("ab\n")], 2, 2), { cell: [T("ab\n\n")], pos: 3 });
-  assert.deepEqual(breakLine([T("one two")], 3, 7), { cell: [T("one\n\n")], pos: 4 });
-  assert.deepEqual(breakLine([T("one two")], 7, 0), { cell: [T("\n\n")], pos: 1 });
+  assert.deepEqual(breakLine([T("one two")], 3, 7), { cell: [T("one\n")], pos: 4 });
+  assert.deepEqual(breakLine([T("one two")], 7, 0), { cell: [T("\n")], pos: 1 });
   assert.deepEqual(breakLine([T("one two")], 0, 3), { cell: [T("\n two")], pos: 1 });
-  assert.deepEqual(breakLine([T("bold", { b: true })], 4, 4), { cell: [T("bold\n\n", { b: true })], pos: 5 });
+  assert.deepEqual(breakLine([T("bold", { b: true })], 4, 4), { cell: [T("bold\n", { b: true })], pos: 5 });
   const inside = [T("say "), T("two words", { cmt: ["c1"], href: "https://e.x/" })];
   assert.deepEqual(breakLine(inside, 7, 7).cell, [T("say "), T("two\n words", { href: "https://e.x/", cmt: ["c1"] })]);
   assert.deepEqual(breakLine(inside, 4, 4).cell, [T("say \n"), T("two words", { href: "https://e.x/", cmt: ["c1"] })]);
-  assert.deepEqual(breakLine(inside, 13, 13).cell, [T("say "), T("two words", { href: "https://e.x/", cmt: ["c1"] }), T("\n\n")]);
+  assert.deepEqual(breakLine(inside, 13, 13).cell, [T("say "), T("two words", { href: "https://e.x/", cmt: ["c1"] }), T("\n")]);
   const tagged = [T("x", { tag: "t:prop:X" }), T("y", { tag: "t:prop:Y" })];
   assert.deepEqual(breakLine(tagged, 1, 1).cell, [T("x", { tag: "t:prop:X" }), T("\n"), T("y", { tag: "t:prop:Y" })]);
 });

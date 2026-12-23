@@ -655,6 +655,8 @@ export function startGalleryOverlay(given: GalleryOverlayPorts): GalleryOverlayM
   const owner = { dispose: function () {
     if (disposed) return;
     disposed = true;
+    hold?.release();
+    hold = null;
     while (offs.length) (offs.pop() as () => void)();
     ports = null;
   } };

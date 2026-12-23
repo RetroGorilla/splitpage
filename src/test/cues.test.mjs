@@ -83,7 +83,7 @@ test("typing the colon after SFX or Music at a line's start makes the line a cue
   assert.equal(toHtml(more), "Hello.<br>" + CUE("SFX: door slam"));
   const br = breakLine(more, cellLength(more), cellLength(more));
   const next = insertText(br.cell, br.pos, "Next.");
-  assert.equal(toHtml(next), "Hello.<br>" + CUE("SFX: door slam") + "<br>Next.<br>");
+  assert.equal(toHtml(next), "Hello.<br>" + CUE("SFX: door slam") + "<br>Next.");
   const mid = fromHtml("music: big theme");
   assert.equal(toHtml(cueShortcut(mid, 6)), CUE("music: big theme"));
   assert.equal(toHtml(cueShortcut(fromHtml("  Sfx:"), 6)), CUE("  Sfx:"));

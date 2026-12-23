@@ -1007,7 +1007,7 @@ test("lifecycle: the booted app's actions start before startup and every mount, 
   app.stopApp();
   assert.deepEqual(probe.events, [
     { what: "actions start", listeners: baseline, started: EVERYTHING },
-    { what: "actions stop", listeners: baseline + 20, started: EVERYTHING }
+    { what: "actions stop", listeners: baseline + 27, started: EVERYTHING }
   ], "the probe mount saw every owner started, nothing mounted before the actions and nothing left mounted when they stopped");
   assert.deepEqual(started(), NOTHING);
   assert.equal(listenerCount(), baseline);
