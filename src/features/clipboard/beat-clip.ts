@@ -56,7 +56,7 @@ import { SCHEMA_VERSION } from "../../core/document/fields.ts";
 import { cappedLongText } from "../../core/document/text-policy.ts";
 import { isBlankBeat } from "../../application/commands/rows.ts";
 import { scenesInOrder } from "../../core/document/scenes.ts";
-import type { GalleryOverflow } from "../../core/document/gallery.ts";
+import type { GalleryOverflow, VideoLink } from "../../core/document/gallery.ts";
 
 export const BEATS_MIME = "application/x-splitpage-scenes";
 export const BEATS_ATTR = "data-splitpage-scenes";
@@ -469,8 +469,13 @@ export function insertBeats(clip: BeatClip, opts: BeatInsertOptions) {
     const tag = foreign ? clip.productionTags.find(function (t) { return t && registryKey(t.cat, t.name) === key; }) : null;
     return tag ? { owner: ownerFor(tag.owner), notes: tag.notes ?? "", path: tag.path ?? "" } : null;
   });
+  const leftFiles = new Set<string>(), shared = (ports as BeatClipPorts).sharedScript();
+  // why: Save As gives a script a new id, and its own files must keep working. Shared inserts strip every location
+  const linkedHere = new Set(shared ? [] : [...(state as ValidatedDocument).rows, ...archivedBeats(state as ValidatedDocument)]
+    .flatMap(bundledLinks).map(bundledKey));
   const rows = clip.rows.map(function (r) {
     const row = clone(r);
+    if (foreign) leaveBundledFiles(row, linkedHere, leftFiles);
     row.id = rowMap[r.id] as string;
     ["visualText", "audioText"].forEach(function (f) {
       const read = (ports as BeatClipPorts).text.fromHtml(row[f] || "").map(function (run) {
@@ -573,8 +578,39 @@ export function insertBeats(clip: BeatClip, opts: BeatInsertOptions) {
     galleryOverflow: clip.galleryOverflow.map(overflow => ({ ...overflow, rowId: rowMap[overflow.rowId] as string })),
     comments: added.length,
     broll: { kept: kept, minted: minted },
-    untagged: pastedTagRemovalNotice(untagged)
+    untagged: pastedTagRemovalNotice(untagged),
+    leftFiles: leftFilesNotice([...leftFiles], shared)
   };
+}
+
+// why: a bundled file is found by name beside the script that holds it, where another file can carry that name
+function bundledLinks(row: object): VideoLink[] {
+  const gallery = row as { imageLinks?: VideoLink[]; moreImages?: ({ links?: VideoLink[] } | null)[] };
+  const links = [gallery.imageLinks, ...(gallery.moreImages ?? []).map(item => item?.links)].flatMap(list => list ?? []);
+  return links.filter(link => link.location?.kind === "bundled");
+}
+
+function bundledKey(link: VideoLink): string | null {
+  return link.location?.kind === "bundled" && link.size !== undefined ? JSON.stringify([link.location.name, link.size]) : null;
+}
+
+function leaveBundledFiles(row: object, linkedHere: ReadonlySet<string | null>, left: Set<string>): void {
+  for (const link of bundledLinks(row)) {
+    const key = bundledKey(link);
+    if (link.location?.kind !== "bundled" || key !== null && linkedHere.has(key)) continue;
+    left.add(link.name || link.location.name);
+    Reflect.set(link, "name", link.name || link.location.name);
+    Reflect.deleteProperty(link, "location");
+  }
+}
+
+function leftFilesNotice(names: readonly string[], shared: boolean): string | null {
+  if (!names.length) return null;
+  const one = names.length === 1;
+  const said = one ? "“" + names[0] + "” did not come with the beats, only its name"
+    : names.length + " files did not come with the beats, only their names";
+  // why: a shared script refuses a dropped file, so there is nothing to advise there
+  return said + (shared ? "." : " — drop " + (one ? "the file onto its beat" : "each onto its beat") + " to open it.");
 }
 
 export function startBeatClip(given: BeatClipPorts) {

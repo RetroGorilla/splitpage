@@ -36,7 +36,7 @@ function clipboardRuntime() {
   const clip = startBeatClip({ ids: { id: prefix => prefix + ++next }, pictures: { dataUrlFor: () => null,
     internDataUrl: () => null, queuePersist: () => {} }, text: { cellOf: runtime.cells,
     fromHtml: html => runtime.rich.decode(html, { media: true }), inertBody: runtime.rich.inertBody },
-  migrate: runtime.load, tagsInRows: () => [], recordPastedBroll: () => {} });
+  migrate: runtime.load, tagsInRows: () => [], recordPastedBroll: () => {}, sharedScript: () => false });
   return { ...runtime, close: clip.dispose };
 }
 
