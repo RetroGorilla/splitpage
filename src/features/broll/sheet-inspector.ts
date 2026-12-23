@@ -368,7 +368,14 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     return onScreen(drawnBox(draft)) || drafts.refused(draft.box, draft.record);
   }
 
+  function emptiedName(): HTMLInputElement | null {
+    const box = drawn?.querySelector<HTMLInputElement>("." + RENAME_BOX);
+    return box && onScreen(box) && box.defaultValue && !box.value.trim() ? box : null;
+  }
+
   function writeNames(): void {
+    const emptied = emptiedName();
+    if (drawn && emptied) saveOpenName(drawn, emptied);
     for (const draft of drafts.held()) {
       if (!nameWaits(draft)) continue;
       const { box, record, text } = draft, root = drawnFor(record), input = drawnBox(draft);
@@ -385,7 +392,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   const waits = (draft: TypedDraft): boolean => draft.box === NOTES_BOX || nameWaits(draft);
 
   const boxes: OpenBoxGroup = {
-    open: () => drafts.held().some(waits),
+    open: () => emptiedName() !== null || drafts.held().some(waits),
     names: () => drafts.held().filter(waits).map(({ box, record }) => boxName("the " + UNSAVED_WHAT[box] + " for",
       writers.entry(record)?.name || "Untitled shot", "the B-roll side panel")),
     commit: () => { writeNotes(false); writeNames(); },

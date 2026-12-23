@@ -88,7 +88,7 @@ export function createTypedDrafts(boxes: readonly string[], gone: (draft: TypedD
       try { return settle({ box, record, text }, save(text, quiet)); }
       finally { submitting.delete(key); changed(box, record, textOf(box, record)); }
     },
-    draft: (box, record) => { weighNames(); return textOf(box, record); },
+    draft: (box, record) => { if (box === names?.box) weighNames(); return textOf(box, record); },
     drop: end,
     revise: (box, record, text, drawn) => {
       const key = keyOf(box, record), before = textOf(box, record);
@@ -103,7 +103,7 @@ export function createTypedDrafts(boxes: readonly string[], gone: (draft: TypedD
       return [...orphaned.values(), ...[...held.values()].filter(draft => !rendered(draft))];
     },
     held: () => { weighNames(); return [...held.values()].map(plain); },
-    refused: (box, record) => { weighNames(); return refused.has(keyOf(box, record)); },
+    refused: (box, record) => { if (box === names?.box) weighNames(); return refused.has(keyOf(box, record)); },
     orphans: () => [...orphaned.values()],
     // why: words the script already has are no longer the writer's own, and a later Save would put them over newer ones
     letGo: stored => { for (const draft of [...held.values()]) if (stored(draft)) end(draft.box, draft.record); },
