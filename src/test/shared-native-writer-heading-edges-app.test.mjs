@@ -287,15 +287,21 @@ for (const { name, html, notice } of HEADING_REFUSALS) {
     }));
 }
 
+const EMPTY_BATCH_SOURCE = { ...typingSource("Alpha one"), sections: [{ id: "s1", name: "Two", firstSceneId: "r2" }] };
+const BEAT_TO_HEADER = [beatPos("r1", 4), headingPos("s1", 2)];
+const HEADER_TO_BEAT = BEAT_TO_HEADER.toReversed();
+
 for (const [name, anchor, head = anchor] of [
   ["a caret in another beat", beatPos("r2", 2)],
   ["a caret further along the beat", beatPos("r1", 4)],
   ["a backward selection in the beat", beatPos("r1", 4), beatPos("r1", 1)],
   ["a selection across beats", beatPos("r1", 1), beatPos("r2", 2)],
-  ["a caret in a scene header", headingPos("s1", 2)]
+  ["a caret in a scene header", headingPos("s1", 2)],
+  ["a selection from a beat to a scene header", ...BEAT_TO_HEADER],
+  ["a selection from a scene header to a beat", ...HEADER_TO_BEAT]
 ]) {
   test("Writer: a typing batch that ends with nothing typed keeps " + name, t =>
-    soloAndShared(t, { ...typingSource("Alpha one"), sections: [{ id: "s1", name: "Two", firstSceneId: "r2" }] }, t => {
+    soloAndShared(t, EMPTY_BATCH_SOURCE, t => {
       typeAndTakeBack(t, "X");
       select(anchor, head);
       assert.deepEqual(flow().selection(), { anchor, head });
@@ -303,6 +309,36 @@ for (const [name, anchor, head = anchor] of [
       assert.deepEqual(flow().selection(), { anchor, head });
     }, ({ after, notices }) => {
       assert.equal(after.rows[0].audioText, "Alpha one");
+      assert.deepEqual(notices, []);
+    }));
+}
+
+for (const [name, selected] of [["beat to header", BEAT_TO_HEADER], ["header to beat", HEADER_TO_BEAT]]) {
+  test("Writer: Delete after an empty typing batch removes only what was selected, " + name, t => {
+    const expected = standalone(EMPTY_BATCH_SOURCE, () => { select(...selected); press("Delete", "deleteContentForward"); });
+    assert.match(expected.after.rows[0].audioText, /^Alph/);
+    assert.notDeepEqual(expected.after, expected.before);
+    return soloAndShared(t, EMPTY_BATCH_SOURCE, t => {
+      typeAndTakeBack(t, "X");
+      select(...selected);
+      typingBatchEnds(t);
+      press("Delete", "deleteContentForward");
+    }, ({ after, notices }) => {
+      assert.deepEqual(after, expected.after);
+      assert.deepEqual(notices, expected.notices);
+    });
+  });
+}
+
+for (const [name, html] of [["an empty beat", ""], ["bold words", "<strong>Alpha</strong> one"], ["a line break", "<br>Alpha"]]) {
+  test("Writer: an empty typing batch in " + name + " leaves the caret in the next beat", t =>
+    soloAndShared(t, typingSource(html), t => {
+      typeAndTakeBack(t, "X");
+      select(beatPos("r2", 2));
+      typingBatchEnds(t);
+      assert.deepEqual(caret(), ["beat", "r2", 2, 2]);
+    }, ({ after, notices }) => {
+      assert.equal(after.rows[0].audioText, migrateRows(typingSource(html)).rows[0].audioText);
       assert.deepEqual(notices, []);
     }));
 }
