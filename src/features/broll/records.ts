@@ -42,7 +42,8 @@ export function brollStatus(id: unknown): BrollStatusLook | null {
 
 export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount {
   ports.anchoring.reset();
-  type PendingShot = NonNullable<ReturnType<BrollRecordsMount["pendingShot"]>>;
+  type PendingShot = NonNullable<ReturnType<BrollRecordsMount["pendingShot"]>> & { readonly source: string | undefined };
+  type RowLine = { readonly source: string | undefined; readonly name: string };
   let pending = new Map<string, PendingShot>(), byId = new Map<string, PendingShot>();
   const clearPending = () => { pending.clear(); byId.clear(); };
   const stopPending = ports.document.onReplaced(clearPending);
@@ -53,16 +54,43 @@ export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount 
     return i === -1 || !doc ? null : doc.rows[i] ?? null;
   }
 
+  function rowLines(rowId: string): RowLine[] {
+    const html = brollRow(rowId)?.visualText, sources = ports.shared.native?.()?.brollLineSources(rowId, html) ?? [];
+    return ports.text.productionReaders.brollInField(html).map(({ name }, ordinal) => ({ name, source: sources[ordinal] }));
+  }
+
+  function keptShot(rowId: string, ordinal: number, name: string, lines: readonly RowLine[]): PendingShot | undefined {
+    const source = lines[ordinal]?.source, shots = [...pending.values()];
+    const nameNow = (of: string | undefined) => lines.find(line => line.source === of)?.name;
+    const followed = source && shots.find(shot => shot.source === source);
+    if (followed) {
+      if (followed.name === name) return followed;
+      // why: when a name went to or came from another line, the label alone cannot say which shot was meant
+      const left = lines.some(line => line.source && line.source !== source && line.name === followed.name
+        && shots.find(shot => shot.source === line.source)?.name !== line.name);
+      const came = shots.some(shot => shot !== followed && shot.rowId === followed.rowId && shot.name === name && nameNow(shot.source) !== name);
+      return left || came ? undefined : followed;
+    }
+    const here = pending.get(brollLineKey(rowId, ordinal));
+    if (here?.name !== name) return undefined;
+    if (!source || !here.source) return here;
+    const twin = shots.some(shot => shot !== here && shot.rowId === rowId && shot.name === name);
+    return twin || nameNow(here.source) !== undefined ? undefined : here;
+  }
+
   function brollEntries(): BrollEntry[] {
     const doc = ports.document.current();
     if (!doc) return [];
     const native = ports.shared.native?.();
-    const current = new Map<string, PendingShot>(), currentIds = new Map<string, PendingShot>();
+    const current = new Map<string, PendingShot>(), currentIds = new Map<string, PendingShot>(), rows = new Map<string, RowLine[]>();
     const entries = readBrollEntries(doc, ports.text.productionReaders, ports.ids, ports.text.htmlToPlainText, ports.document.numbering(),
       native?.showBrollLine, native ? (rowId, ordinal, name) => {
-        const key = brollLineKey(rowId, ordinal), have = pending.get(key);
-        const line = have?.name === name ? have : { id: ports.ids.id("bs"), rowId, ordinal, name };
-        current.set(key, line);
+        const lines = rows.get(rowId) ?? rowLines(rowId);
+        rows.set(rowId, lines);
+        const have = keptShot(rowId, ordinal, name, lines);
+        const id = have && !currentIds.has(have.id) ? have.id : ports.ids.id("bs");
+        const line = { id, rowId, ordinal, name, source: lines[ordinal]?.source ?? have?.source };
+        current.set(brollLineKey(rowId, ordinal), line);
         currentIds.set(line.id, line);
         return line.id;
       } : undefined);
