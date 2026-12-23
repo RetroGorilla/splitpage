@@ -483,8 +483,8 @@
         "src/test/panel-drafts-standalone-app.test.mjs"
       ],
       "file": "src/features/broll/panel.ts",
-      "find": "  const shared = sharedRegistryLife(), same = shared !== null && drawnThisLife();",
-      "replace": "  const shared = sharedRegistryLife(), same = drawnThisLife();"
+      "find": "  const shared = sharedRegistryLife() !== null;\n  if (!shared) {",
+      "replace": "  const shared = true;\n  if (!shared) {"
     },
     {
       "label": "a tag draft's key leaves out its scene, so two occurrences of one tag share a box",
@@ -519,8 +519,17 @@
         "src/test/shared-native-record-drafts-app.test.mjs"
       ],
       "file": "src/features/broll/panel.ts",
-      "find": "  return typedLife !== null && typedLife.ports === ports && typedLife.shared === sharedRegistryLife() &&\n    typedLife.epoch === (ports as PanelPortUse).lifetime.epoch();",
-      "replace": "  return typedLife !== null;"
+      "find": "  for (const box of panelBoxes()) { box.value = box.defaultValue; box.removeAttribute(\"data-unsaved\"); }\n",
+      "replace": ""
+    },
+    {
+      "label": "a joined script keeps the words typed for the script before it",
+      "tests": [
+        "src/test/shared-native-record-drafts-app.test.mjs"
+      ],
+      "file": "src/bootstrap/wiring/shared-entry.ts",
+      "find": "announceOtherScript();\n",
+      "replace": "void 0;\n"
     },
     {
       "label": "a refused b-roll write is remembered past its session",
