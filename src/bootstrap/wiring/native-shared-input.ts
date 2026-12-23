@@ -2916,7 +2916,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (event.type === "click" && target?.closest("#wr-visual") && !sharedSession()) leaveHeadingLine(true, undefined, true);
     if (event.type === "paste" && draft?.composing && draft.surface === writerNarration && target?.closest("#writer-doc")) {
       const data = (event as ClipboardEvent).clipboardData;
-      if (data && !hasFlowClipboardData(data) && !data.files.length && !data.getData("text/html") && data.getData("text/plain")) {
+      if (data && !hasFlowClipboardData(data) && !data.files?.length && !data.getData("text/html") && data.getData("text/plain")) {
         event.preventDefault();
         event.stopImmediatePropagation();
         draft.queuedPaste = (draft.queuedPaste ?? "") + data.getData("text/plain");
