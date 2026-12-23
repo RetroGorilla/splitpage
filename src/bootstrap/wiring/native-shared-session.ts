@@ -1,5 +1,6 @@
 import { whileWriterShown, writerControls } from "./writer.ts";
 import { followTypedCaret } from "./follow-typed-caret.ts";
+import { holdReadingPlaces } from "./keep-reading-place.ts";
 import type { Format4StandaloneWrites } from "../../adapters/collab/format4/live-session.ts";
 import { openFormat4LiveSession } from "../../adapters/collab/format4/live-session.ts";
 import { openNativeSession } from "../../adapters/collab/native/session.ts";
@@ -134,6 +135,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
     }
     const revision = native.revision();
     const fromPeer = native.peerRevision() > published;
+    const restorePlaces = fromPeer ? holdReadingPlaces() : null;
     const restoreTags = fromPeer ? input?.beforePeerTagPaint() : null;
     const snapshot = readPaint();
     const row = buffered ? snapshot.rows.find(candidate => candidate.id === buffered.beat) : undefined;
@@ -174,6 +176,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
     }
     restoreTags?.(snapshot);
     input?.settleEmptiedHeadings();
+    restorePlaces?.();
     const nextAlternatives = native.shotAlternatives();
     if (nextAlternatives !== shotAlternatives) {
       shotAlternatives = nextAlternatives;

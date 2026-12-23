@@ -54,6 +54,18 @@ function isTextField(el: Element | null): el is TextBox {
   return !!el && (el.tagName === "TEXTAREA" || el.tagName === "INPUT");
 }
 
+function unmergedHtml(doc: Parameters<typeof personById>[0], item: PresentedProductionEntry): string {
+  const current: Record<string, string> = { notes: item.notes, owner: item.owner, path: item.path ?? "", status: item.status };
+  return (item.unmergedEdits ?? []).filter(({ field, value }) => current[field] !== value).map(({ field, value }) => {
+    const label = field === "notes" ? "Notes" : field === "owner" ? "Owner" : field === "path" ? "File path / link" : "Status";
+    const text = field === "owner" ? personById(doc, value)?.name ?? value : field === "status" ? tagStatus(value)?.label ?? value : value;
+    return '<div class="notice-box is-warn" role="group" aria-label="Unmerged edit"><div><strong>Unmerged edit</strong> · ' +
+      escapeHtml(label) + ': “' + escapeHtml(text) + '”</div><div class="notice-acts">' +
+      '<button type="button" class="btn-outline is-small" data-act="theirs" data-field="' + escapeHtml(field) + '" data-value="' +
+      escapeHtml(value) + '">Use this</button></div></div>';
+  }).join("");
+}
+
 export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavigation, entries = () => sheetEntries(ports),
   namedInScript: (item: PresentedProductionEntry) => boolean = () => false): TagSheetInspector {
   const uid = "tag-insp-" + ++nextInspectorId;
@@ -63,6 +75,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
   let armed: string | null = null;
   let shownBeat: string | null = null;
   let drawing = false;
+  let submitting = false;
   let drawn = "";
 
   function find(key: string): PresentedProductionEntry | null {
@@ -71,19 +84,6 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
 
   function currentKey(): string {
     return root?.dataset["key"] ?? "";
-  }
-
-  function unmergedHtml(item: PresentedProductionEntry): string {
-    const doc = ports.document.current();
-    const current: Record<string, string> = { notes: item.notes, owner: item.owner, path: item.path ?? "", status: item.status };
-    return (item.unmergedEdits ?? []).filter(({ field, value }) => current[field] !== value).map(({ field, value }) => {
-      const label = field === "notes" ? "Notes" : field === "owner" ? "Owner" : field === "path" ? "File path / link" : "Status";
-      const text = field === "owner" ? personById(doc, value)?.name ?? value : field === "status" ? tagStatus(value)?.label ?? value : value;
-      return '<div class="notice-box is-warn" role="group" aria-label="Unmerged edit"><div><strong>Unmerged edit</strong> · ' +
-        escapeHtml(label) + ': “' + escapeHtml(text) + '”</div><div class="notice-acts">' +
-        '<button type="button" class="btn-outline is-small" data-act="theirs" data-field="' + escapeHtml(field) + '" data-value="' +
-        escapeHtml(value) + '">Use this</button></div></div>';
-    }).join("");
   }
 
   function beatIds(item: PresentedProductionEntry): string[] {
@@ -137,7 +137,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
             '<button type="button" class="tag-quiet-btn" data-act="rename-cancel">Cancel</button></form>'
           : '<h3 class="insp-title">' + escapeHtml(item.name) + '</h3>') +
       '</div>' +
-      unmergedHtml(item) +
+      unmergedHtml(doc, item) +
       beatHtml(item) +
       '<div class="fld"><span class="fld-lbl" id="' + uid + '-status">Status</span><div class="st-seg" role="group" aria-labelledby="' + uid + '-status">' +
         TAG_STATUSES.map(s => '<button type="button" data-act="status" data-status="' + escapeHtml(s.id) + '" aria-pressed="' +
@@ -372,7 +372,10 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     event.preventDefault();
     const key = currentKey();
     const value = form.querySelector<HTMLInputElement>('[data-field="rename"]')?.value ?? "";
-    const next = ports.writers.rename(key, value);
+    // why: a merge takes this item away while it is being renamed, which is what was asked and loses nothing
+    submitting = true;
+    let next: string | null;
+    try { next = ports.writers.rename(key, value); } finally { submitting = false; }
     renaming = null;
     if (next && next !== key) {
       nav.reopen(next);
@@ -480,7 +483,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
         .map(box => box.value).filter(value => value.trim()).join("\n");
       // why: detaching the inspector can blur its fields after another item has taken this key
       reset();
-      ports.removedInspector?.(words);
+      if (!submitting) ports.removedInspector?.(words);
     },
     boxes,
     dispose: () => { stopReplaced(); reset(); }

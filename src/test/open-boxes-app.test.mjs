@@ -1929,8 +1929,11 @@ for (const engine of ENGINES) for (const c of TWINS) for (const merges of [false
       assert.equal(need(c.box).value, c.typed);
     }
     if (!merges) type(c.rest);
+    const offered = t.mock.method(notices, "showAction", () => {});
+    opened.show.mock.resetCalls();
     pressEnter(c.box);
     await settle();
+    assert.deepEqual([...offered.mock.calls, ...opened.show.mock.calls].map(call => call.arguments[0]).filter(words => /item is gone/.test(words)), []);
     assert.deepEqual(items(), merges ? [c.typed] : [c.typed, c.typed + c.rest]);
     assert.equal(openBoxes.open(), false);
   });
