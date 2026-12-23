@@ -53,8 +53,6 @@ export interface Transitions<D> {
   readonly copyId: () => string;
 }
 
-const NOT_KEPT = Promise.resolve(false);
-
 export function createTransitions<D>(ports: TransitionPorts<D>): Transitions<D> {
   function enter(from: Incoming, onGalleryOverflow?: ReportGalleryOverflow): ValidatedDocument {
     return "document" in from ? from.document : ports.entry(from.raw, onGalleryOverflow);
@@ -62,7 +60,7 @@ export function createTransitions<D>(ports: TransitionPorts<D>): Transitions<D> 
 
   function leave(arrival: CarryingArrival<D>, next: ValidatedDocument, reload = false, anotherFile = false): Promise<boolean> {
     const live = ports.live.current();
-    if (!live) return NOT_KEPT;
+    if (!live) return Promise.resolve(false);
     const label = live.rows.length ? arrival.keep : undefined;
     const ticket = label === undefined ? null : ports.history.keep(label) || null;
     // why: a script with no file has an id nothing opens again, so its text must also be in the next script's history
@@ -71,7 +69,7 @@ export function createTransitions<D>(ports: TransitionPorts<D>): Transitions<D> 
       : null;
     const sameId = live.docId === next.docId;
     return ports.leaving?.(live, { ticket, carried, ...(reload ? { reloaded: true } : {}), ...(sameId ? { sameId } : {}),
-      ...(anotherFile ? { anotherFile } : {}) }) ?? NOT_KEPT;
+      ...(anotherFile ? { anotherFile } : {}) }) ?? Promise.resolve(false);
   }
 
   function arrive(doc: ValidatedDocument, forkedFrom: string | null, kept: Promise<boolean>, reload?: boolean): Arrived {
@@ -102,7 +100,7 @@ export function createTransitions<D>(ports: TransitionPorts<D>): Transitions<D> 
     const doc = enter(restoration.from);
     const live = ports.live.current();
     if (live) doc.docId = live.docId;
-    return arrive(doc, null, NOT_KEPT);
+    return arrive(doc, null, Promise.resolve(false));
   }
 
   function recover(recovery: Recovery<D>): Arrived {

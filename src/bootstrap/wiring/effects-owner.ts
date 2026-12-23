@@ -27,8 +27,15 @@ export function effectsStarted(): boolean {
   return started !== null;
 }
 
+const NO_NOTICE: Notice = Object.freeze({ isConnected: false, dismiss: () => {}, removeEventListener: () => {} });
+
 export function showToast(message: string, kind?: NoticeKind, sticky?: boolean): Notice {
   return running().notices.show(message, kind, sticky);
+}
+
+// why: these notices wait for Version history to answer, and the app may have stopped in the meantime
+export function showLateToast(message: string, kind?: NoticeKind, sticky?: boolean): Notice {
+  return stopped && !started ? NO_NOTICE : showToast(message, kind, sticky);
 }
 
 const saveAdvice = new Set<Notice>();

@@ -1,7 +1,10 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { NOT_SAVED_COPY_PREFIX, createNotSavedCopies } from "../../../src/application/recovery/not-saved-copies.ts";
-import type { LeftFile, NotSavedCopiesPorts, NotSavedCopyStorage } from "../../../src/application/recovery/not-saved-copies.ts";
+import { createNotSavedCopies } from "../../../src/application/recovery/not-saved-copies.ts";
+import type { NotSavedCopiesPorts } from "../../../src/application/recovery/not-saved-copies.ts";
+import { NOT_SAVED_COPY_PREFIX } from "../../../src/application/recovery/not-saved-records.ts";
+import type { NotSavedCopyStorage } from "../../../src/application/recovery/not-saved-records.ts";
+import type { LeftFile } from "../../../src/application/recovery/unstored-words.ts";
 import type { HistorySnapshotMeta, HistoryWriteResult } from "../../../src/application/recovery/history-ports.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
@@ -33,7 +36,7 @@ type SharedStorage = ReturnType<typeof sharedStorage>;
 
 function sharedHistory() {
   const versions = new Map<string, { label: string; json: string }>();
-  const state = { made: 0, result: { stored: true } as HistoryWriteResult, persistent: true, listed: true, readable: true, damaged: 0, hold: null as Promise<void> | null, fail: null as Error | null };
+  const state = { made: 0, result: { stored: true } as HistoryWriteResult, persistent: true, listed: true, readable: true, gone: false, damaged: 0, hold: null as Promise<void> | null, fail: null as Error | null };
   return { versions, state };
 }
 
@@ -64,7 +67,7 @@ function openWindow(shared: SharedStorage = sharedStorage(), history: SharedHist
         const found = history.state.readable ? history.versions.get(String(query.docId) + "/" + String(query.id)) : undefined;
         return Promise.resolve(found ? { stateJson: found.json } as Awaited<ReturnType<NotSavedCopiesPorts["history"]["getHistorySnapshot"]>> : null);
       },
-      listDocHistory: (docId) => Promise.resolve({
+      listDocHistory: (docId) => history.state.gone ? Promise.reject(new Error("The version history is not started yet")) : Promise.resolve({
         entries: [...history.versions.keys()].filter((key) => key.startsWith(String(docId) + "/"))
           .map((key) => ({ id: key.slice(key.indexOf("/") + 1), status: "stored" }) as HistorySnapshotMeta),
         damaged: history.state.damaged, older: [], olderExpiresAt: null, backend: "idb", persistent: history.state.persistent,
@@ -130,6 +133,22 @@ test("a refused text is stored under its own script's id, recorded, and offered 
     "The previous script was not saved to pilot.md because that file is open now. Its text is kept as a script of its own.",
     "warn", OPEN, "Discard", true
   ]]);
+});
+
+test("a text left just before the app stops is not reported as a fault when Version history has stopped too", async () => {
+  for (const stops of [false, true]) {
+    const history = sharedHistory();
+    const write = heldWrite();
+    history.state.hold = write.held;
+    const w = openWindow(sharedStorage(), history);
+    const kept = w.copies.leaving(script("Left text."), { ticket: w.keep("Before", script("Left text.")), carried: null });
+    history.state.gone = true;
+    if (stops) w.close();
+    write.release();
+    assert.equal(await kept, false);
+    await settle();
+    assert.equal(w.reported.length > 0, !stops);
+  }
 });
 
 test("the record waits for the stored version", async () => {

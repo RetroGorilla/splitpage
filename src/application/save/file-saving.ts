@@ -23,7 +23,7 @@ import type { SaveDestination } from "./destinations.ts";
 import { FILE_CHANGED, previousNotSaved } from "./file-conflict.ts";
 import { saveFailureReason } from "./save-failure.ts";
 import type { LandedWrite, SaveCompletion } from "./save-completion.ts";
-import type { NotSavedReason } from "../recovery/not-saved-copies.ts";
+import type { NotSavedReason } from "../recovery/not-saved-offer.ts";
 import type { BundleSaveWindow, FileSaveDialogs, FileSaveHandle, FileSavePorts, FileSaveRequest, FileSaveTarget, FileSavingMount, FileSavingPorts } from "./file-saving-ports.ts";
 import type { AutoSaveTarget } from "./status.ts";
 

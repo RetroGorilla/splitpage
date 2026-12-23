@@ -10,7 +10,7 @@ import { autoSavePolicy, canQueueSave, openBoxes, saveDoc, savesStarted, toggleA
 import { documentReader } from "./ports/document.ts";
 import { collaboration } from "./ports/collaboration.ts";
 import { recents } from "./ports/desktop.ts";
-import { notices } from "./ports/effects.ts";
+import { lateNotices, notices } from "./ports/effects.ts";
 import { capabilities } from "./ports/capabilities.ts";
 import { ids } from "./ports/identity.ts";
 import { place } from "./ports/location.ts";
@@ -48,7 +48,7 @@ export function mountFileMenuDropdownFeature(): FileMenuDropdownMount {
       recentHandle: (entry) => makeDesktopHandle(entry),
       opening,
       transitions,
-      notices,
+      notices: lateNotices,
       saves,
       openBoxes,
       saving: confirmation,

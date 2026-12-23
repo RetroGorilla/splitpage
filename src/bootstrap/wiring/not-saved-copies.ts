@@ -1,5 +1,7 @@
-import { NOT_SAVED_COPY_PREFIX, createNotSavedCopies } from "../../application/recovery/not-saved-copies.ts";
-import type { LeftFile, NotSavedCopies, NotSavedCopiesPorts } from "../../application/recovery/not-saved-copies.ts";
+import { createNotSavedCopies } from "../../application/recovery/not-saved-copies.ts";
+import type { NotSavedCopies, NotSavedCopiesPorts } from "../../application/recovery/not-saved-copies.ts";
+import { NOT_SAVED_COPY_PREFIX } from "../../application/recovery/not-saved-records.ts";
+import type { LeftFile } from "../../application/recovery/unstored-words.ts";
 import type { LocalFileReference } from "../../application/files/local-file-access.ts";
 import { parseProjectFileState } from "../../adapters/formats/project-file.ts";
 import { startupReady } from "../../application/startup-signal.ts";
