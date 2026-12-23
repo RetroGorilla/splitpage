@@ -116,6 +116,17 @@ sleep 300
 expect window.__rootPadding() === 508
 
 # =============================================================================
+# a touch resize the system interrupts ends there: the next swipe elsewhere
+# does not go on resizing the panel
+# =============================================================================
+eval (function(){window.__touch=function(target,type,x){var e=new Event(type,{bubbles:true,cancelable:true});Object.defineProperty(e,'touches',{value:x===undefined?[]:[{clientX:x,clientY:220}]});target.dispatchEvent(e);return true;};return true;})()
+eval window.__touch(document.getElementById('history-panel-resize-handle'), 'touchstart', 500) && window.__touch(document, 'touchmove', 470) && window.__touch(document, 'touchcancel')
+expect !document.body.classList.contains('is-panel-resizing')
+expect window.__panelWidth('history-panel') === 518
+eval window.__touch(document.body, 'touchmove', 200) && window.__touch(document.body, 'touchend')
+expect window.__panelWidth('history-panel') === 518
+
+# =============================================================================
 # persistence across reload — kept minimal and at the very end. Narrow Gear
 # a little first (still comfortably inside the clamp), then reload and check
 # Gear, Production and Comments all come back the width they were left at —

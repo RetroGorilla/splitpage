@@ -59,6 +59,7 @@ export interface BeatSelectPorts {
   readonly production: { readonly scheduleRefresh: () => void };
   readonly stampRow: (row: object) => void;
   readonly writerOpen: () => boolean;
+  readonly appScrolled: (scrolled: EventTarget | null) => boolean;
   readonly startNewScript: () => boolean;
   readonly nonce: () => string;
   readonly screen: () => ScreenState;

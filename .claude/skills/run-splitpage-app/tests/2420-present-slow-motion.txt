@@ -9,4 +9,9 @@ eval window.moves = (function motion() { const el = id => document.getElementByI
 expect window.moves[0] === true
 expect window.moves[1] === true
 expect !document.getElementById('prompter-content').style.translate
+# a gap between frames as long as time away (the app in the background, a computer asleep) moves nothing
+eval window.away = (function away() { const el = id => document.getElementById(id); const word = document.querySelector("#prompter-content .w"); const play = el("pp-play"); const saved = window.requestAnimationFrame; let frame; try { el("prompter-scroll").scrollTop = 0; window.requestAnimationFrame = cb => { frame = cb; return 987654; }; play.click(); const top = () => word.getBoundingClientRect().top; frame(0); frame(500); const before = top(); frame(45500); const after = top(); const playing = play.classList.contains("is-active"); frame(46000); return [Math.abs(after - before) < 1, playing, top() < after]; } finally { window.requestAnimationFrame = saved; if (play.classList.contains("is-active")) play.click(); el("prompter-scroll").scrollTop = 0; } })()
+expect window.away[0] === true
+expect window.away[1] === true
+expect window.away[2] === true
 jsclick #pp-close

@@ -24,6 +24,7 @@ import { cellEditing, paintGuard, rowDrag } from "./editor-owners.ts";
 import { confirmBeatsMove } from "./scene-headers.ts";
 import { viewFlags } from "./preferences-owner.ts";
 import { imageRefOf } from "../richtext.ts";
+import { scrolledToCaret } from "./follow-typed-caret.ts";
 
 const copyPaste = owned<CopyPasteMount>();
 
@@ -69,6 +70,7 @@ export function mountCopyPasteFeature(): CopyPasteMount {
       production: { scheduleRefresh: scheduleProductionRefresh },
       stampRow,
       writerOpen: () => viewFlags().writerOpen(),
+      appScrolled: scrolledToCaret,
       startNewScript,
       nonce,
       screen: portScreen,

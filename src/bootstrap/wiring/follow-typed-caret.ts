@@ -70,18 +70,20 @@ function scrollForCaret(scroller: Element, delta: number): void {
   if (scroller.scrollTop !== before) claimAppScroll(scroller);
 }
 
-export function claimAppScroll(scroller: Element): void {
+export function claimAppScroll(scroller: Element, untilScrolled = false): void {
   forgetCaretScroll();
-  // why: scroll events are dispatched before animation frame callbacks, so an unclaimed record ends with its frame
-  const frame = window.requestAnimationFrame(() => { if (caretScroll?.frame === frame) caretScroll = null; });
+  // why: a typing scroll's event comes before the next frame's callbacks, but a repaint's can come frames later
+  const frame = untilScrolled ? 0 : window.requestAnimationFrame(() => { if (caretScroll?.frame === frame) caretScroll = null; });
   caretScroll = { scroller, top: scroller.scrollTop, left: scroller.scrollLeft, frame };
 }
 
 export function scrolledToCaret(scrolled: EventTarget | null): boolean {
   const kept = caretScroll;
   if (!kept || scrolled !== (kept.scroller === pageScroller() ? document : kept.scroller)) return false;
-  forgetCaretScroll();
-  return kept.scroller.scrollTop === kept.top && kept.scroller.scrollLeft === kept.left;
+  const still = kept.scroller.scrollTop === kept.top && kept.scroller.scrollLeft === kept.left;
+  // why: more than one list asks about the same scroll event, so only a moved page ends the record early
+  if (!still) forgetCaretScroll();
+  return still;
 }
 
 export function followTypedCaret(win: Window): () => void {
