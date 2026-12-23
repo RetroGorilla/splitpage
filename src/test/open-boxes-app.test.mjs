@@ -1942,7 +1942,6 @@ for (const engine of ENGINES) for (const c of TWINS) for (const merges of [false
 for (const c of FIELDS.filter(field => !field.live)) {
   test(`${c.name} shows a co-writer's words once the letters typed over the old ones are taken back`, async t => {
     const opened = await open(t, SHARED);
-    Object.assign(opened.timing, { idle: 30, max: 5000 });
     await c.show();
     const start = need(c.box).value;
     put(need(c.box), 2);
@@ -1954,6 +1953,8 @@ for (const c of FIELDS.filter(field => !field.live)) {
     typed.setRangeText("", 2, 3, "end");
     typed.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertCompositionText", isComposing: true }));
     assert.equal(need(c.box).value, start, "a word still being composed is left alone");
+    // why: a pause that ends before this point stores the letters, which a slow machine would reach
+    Object.assign(opened.timing, { idle: 30, max: 5000 });
     typed.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
     assert.equal(need(c.box).value, "New " + start);
     assert.equal(need(c.box).selectionStart, 6, "between the same two letters");
