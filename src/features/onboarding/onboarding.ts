@@ -80,14 +80,14 @@ function onboardFinishAndTour() {
 }
 
 function folderCopyHtml() {
-  return '<p class="modal-hint">This copy of Splitpage runs wherever its folder is — ' +
-    "copy it anywhere and it still works. Splitpage cannot register itself in the " +
-    "Start Menu: nothing in this copy installs anything, so there is nothing to " +
-    "uninstall either — delete the folder and it is gone.</p>" +
+  return '<p class="modal-hint">If you downloaded Splitpage as a folder, it runs ' +
+    "wherever that folder is — copy it anywhere and it still works. Nothing in that " +
+    "copy installs itself or registers in the Start Menu, so deleting the folder " +
+    "removes it. To update it, unzip a newer release over the folder. If you are " +
+    "using Splitpage at a web address, it runs in your browser and updates there.</p>" +
     '<p class="modal-hint">If you want a Start Menu entry, a taskbar icon and updates ' +
     "that install themselves, that is the <strong>desktop app</strong> — a separate " +
-    "download from the releases page. To update this copy, unzip a newer release over " +
-    "its folder.</p>";
+    "download from the releases page.</p>";
 }
 
 function desktopInstallHtml() {

@@ -1,0 +1,21 @@
+open
+viewport 1280 860
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ window.F = window.__splitpageFormats; var doc = { schema: 2, title: 'Writer resolved', rows: [{ id: 'r1', visualText: 'Host on camera.', audioText: '<span class="cmt-anchor" data-cmt="c1">Open comment words</span> and <span class="cmt-anchor" data-cmt="c2">resolved comment words</span>.', status: 'todo' }], sections: [], productionTags: [], brollShots: [], comments: [{ id: 'c1', rowId: 'r1', field: 'audioText', anchorId: 'c1', quotedText: 'Open comment words', author: 'Priya', body: 'Still open', resolved: false, createdAt: '2026-08-20T15:04:00.000Z', replies: [] }, { id: 'c2', rowId: 'r1', field: 'audioText', anchorId: 'c2', quotedText: 'resolved comment words', author: 'Priya', body: 'Already done', resolved: true, createdAt: '2026-08-20T15:05:00.000Z', replies: [] }] }; F.openFile(new File([JSON.stringify(doc)], 'writer-resolved.splitpage')); return true; })()
+wait F.state().title === 'Writer resolved' && document.querySelector('#rows .cmt-anchor[data-cmt="c2"].resolved')
+click #btn-write
+wait !document.getElementById('writer').hidden && document.querySelectorAll('#writer-doc .cmt-anchor').length === 2
+expect document.querySelector('#writer-doc .cmt-anchor[data-cmt="c1"]').classList.contains('resolved') === false
+expect document.querySelector('#writer-doc .cmt-anchor[data-cmt="c2"]').classList.contains('resolved') === true
+expect (function(){ var c1 = getComputedStyle(document.querySelector('#writer-doc .cmt-anchor[data-cmt="c1"]')).textDecorationColor; var c2 = getComputedStyle(document.querySelector('#writer-doc .cmt-anchor[data-cmt="c2"]')).textDecorationColor; return c1 !== c2; })()
+jsclick #btn-comments
+wait document.querySelector('.comment-card[data-id="c1"] [data-action="toggle-resolve"]')
+click .comment-card[data-id="c1"] [data-action="toggle-resolve"]
+wait document.querySelector('#writer-doc .cmt-anchor[data-cmt="c1"].resolved')
+expect document.querySelector('#writer-doc .cmt-anchor[data-cmt="c1"]').classList.contains('resolved') === true
+click #comments-filter-seg [data-filter="resolved"]
+wait document.querySelector('.comment-card[data-id="c1"] [data-action="toggle-resolve"]')
+click .comment-card[data-id="c1"] [data-action="toggle-resolve"]
+wait !document.querySelector('#writer-doc .cmt-anchor[data-cmt="c1"].resolved')
+expect document.querySelector('#writer-doc .cmt-anchor[data-cmt="c1"]').classList.contains('resolved') === false
+quit

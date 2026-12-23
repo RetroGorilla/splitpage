@@ -543,12 +543,12 @@
   border-radius: 2px;
 }
 .cell-editable u { text-underline-offset: 2px; }
-.cell-editable .stage-dir, .prompter-line .stage-dir {
+.cell-editable .stage-dir, .prompter-line .stage-dir, .shared-history-beats .stage-dir {
   color: var(--text-faint);
   font-style: italic;
 }
-.cell-editable .stage-dir::before, .prompter-line .stage-dir::before { content: "("; }
-.cell-editable .stage-dir::after, .prompter-line .stage-dir::after { content: ")"; }
+.cell-editable .stage-dir::before, .prompter-line .stage-dir::before, .shared-history-beats .stage-dir::before { content: "("; }
+.cell-editable .stage-dir::after, .prompter-line .stage-dir::after, .shared-history-beats .stage-dir::after { content: ")"; }
 .cell-editable .audio-cue {
   color: var(--tag-sound);
   font-size: 0.82em;

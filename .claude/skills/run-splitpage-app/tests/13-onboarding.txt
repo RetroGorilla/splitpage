@@ -34,8 +34,9 @@ expect document.querySelector('#onboarding-modal [data-onboard-action="back"]').
 jsclick #onboarding-modal [data-onboard-action="next"]
 sleep 300
 expect document.querySelector('.onboard-step[data-onboard-step="2"]').hidden == false
-# the harness is not the desktop app, so step 2 is the folder copy's instructions
-wait document.getElementById('onboard-install-body').textContent.indexOf('cannot register') !== -1
+# the harness is not the desktop app, so step 2 covers both a downloaded folder and a web address
+wait document.getElementById('onboard-install-body').textContent.indexOf('If you downloaded Splitpage as a folder') !== -1
+expect document.getElementById('onboard-install-body').textContent.indexOf('using Splitpage at a web address') !== -1
 
 jsclick #onboarding-modal [data-onboard-action="back"]
 sleep 200
