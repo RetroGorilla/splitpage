@@ -35,10 +35,12 @@ export function planNativeSavedRecords<Beat extends SavedCells & { readonly reco
     const record = roots[collection].get(id);
     return record instanceof Y.Map && record.get("removed") === true ? record : null;
   }
-  const lastRanks: Partial<Record<Collection, string | null>> = {};
+  const lastRanks = new Map<Collection, string>();
   function nextRank(collection: Collection): string {
-    const last = lastRanks[collection] ?? slots(roots[collection], true)?.at(-1)?.rank ?? null;
-    return lastRanks[collection] = nativeRankBetween(last, null);
+    const last = lastRanks.get(collection) ?? slots(roots[collection], true)?.at(-1)?.rank ?? null;
+    const rank = nativeRankBetween(last, null);
+    lastRanks.set(collection, rank);
+    return rank;
   }
   function restore(record: Y.Map<unknown>, fields: Readonly<Record<string, unknown>>): void {
     if (!planFields(writes, record, fields)) throw new Error("Damaged shared record");
