@@ -3647,6 +3647,8 @@ async function caseShareScript(target, fixturesDir) {
     await evalPage(cdp, "document.querySelector('#leave-script-modal [data-leave-script]').click()");
     await poll(cdp, "!document.getElementById('shared-pill')");
     await pollNode(() => !fs.existsSync(replica));
+    // why: forget deletes the replica file before catalogue.forgot clears desktop-state.json (#2371)
+    await pollNode(() => !JSON.parse(fs.readFileSync(path.join(app.userDataDir, "desktop-state.json"), "utf8")).sharedFileCopies?.length, 5000).catch(() => {});
     record(tag + ": owner Leave confirms the script stays shared and removes local credentials",
       leaveText.includes("stay shared") && leaveText.includes("give up its owner controls"));
     record(tag + ": Leave returns to the checked file with the ordinary document identity",
