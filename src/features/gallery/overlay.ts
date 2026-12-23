@@ -6,6 +6,7 @@ import { localFileLabel, LOCAL_FILE_BROWSER_GUIDANCE, sharedMediaLink, slotPoste
 import { formatVideoLength } from "../../../shared/text.ts";
 import { embeddableVideo } from "../../../shared/video-embed.ts";
 
+import { handleDialogKey } from "../common/dialog-focus.ts";
 import { createGalleryZoom } from "./overlay-zoom.ts";
 import type { GalleryZoom } from "./overlay-zoom.ts";
 import type { GalleryOverlayMount, GalleryOverlayPorts } from "./ports.ts";
@@ -43,6 +44,8 @@ let ports: GalleryOverlayPorts | null = null;
 let view: GalleryView | null = null;
 let returnFocus: HTMLElement | SVGElement | null = null;
 let dragFrom: string | null = null;
+let floor: unknown = null;
+let takenBack = 0;
 
 let zoom: GalleryZoom | null = null;
 
@@ -74,9 +77,19 @@ export function openGalleryOverlay(rowId: string | null, slot?: number, videosOn
   if (shown.indexOf((view as GalleryView).sel) === -1) (view as GalleryView).sel = shown.length ? shown[0] as number : 0;
   (document.getElementById("gallery-body") as HTMLElement).innerHTML = "";
   modal().hidden = false;
+  floor = (ports as OverlayPortUse).undo.last();
+  takenBack = 0;
   paint();
   const picked = modal().querySelector<HTMLElement>(".scene-gallery-grid-tile.is-selected");
   if (picked) picked.focus({ preventScroll: true });
+}
+
+// why: under the gallery the script is covered, so Undo may only take back what was changed since it opened
+export function takeGalleryStep(direction: "undo" | "redo"): boolean {
+  if (!view || document.querySelectorAll(".modal-backdrop:not([hidden])").length !== 1) return false;
+  if (direction === "undo" ? (ports as OverlayPortUse).undo.last() === floor : takenBack === 0) return false;
+  takenBack += direction === "undo" ? 1 : -1;
+  return true;
 }
 
 export function closeGalleryOverlay() {
@@ -573,6 +586,7 @@ function onKeydown(e: KeyboardEvent) {
     return;
   }
   if (e.key === "Escape") { e.preventDefault(); e.stopPropagation(); closeGalleryOverlay(); return; }
+  if (e.key === "Tab") { handleDialogKey(e, modal().querySelector<HTMLElement>(".modal-panel") as HTMLElement, closeGalleryOverlay); return; }
   if (e.altKey || e.ctrlKey || e.metaKey) return;
   if ((e.target as Element) && (e.target as Element).classList && (e.target as Element).classList.contains("scene-gallery-player")) return;
   if (e.key === "ArrowLeft" || e.key === "ArrowRight") {

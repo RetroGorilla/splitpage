@@ -39,7 +39,7 @@ function counted(target: EventTarget) {
 }
 
 function harness(p: ReturnType<typeof page>) {
-  const state = { stale: false, writer: false, latest: null as unknown, installs: 0, releases: 0 };
+  const state = { covered: false, stale: false, writer: false, latest: null as unknown, installs: 0, releases: 0 };
   const replays: UndoDirection[] = [];
   const warnings: string[] = [];
   const hooks: UndoRouteHooks[] = [];
@@ -50,6 +50,7 @@ function harness(p: ReturnType<typeof page>) {
     ports: {
       replay: (dir) => { replays.push(dir); },
       writerStep: () => state.writer,
+      allowed: () => !state.covered,
       stale: () => state.stale,
       scriptCell: (el) => el.classList.contains("script"),
       latest: () => state.latest,
@@ -338,5 +339,24 @@ test("the window fallback leaves the Writer and IME composition alone, also whil
   tile.focus();
   assert.equal(composing(tile, "z", { isComposing: true }).defaultPrevented, false);
   assert.deepEqual(h.replays, []);
+  routes.dispose();
+});
+
+test("a covered script takes no step from the keys or the browser, and a text box keeps its own", () => {
+  const p = page();
+  const h = harness(p);
+  const routes = h.mount();
+  h.state.covered = true;
+  const key = keydown(p, p.byId("outside"), "z", { ctrlKey: true });
+  const input = beforeinput(p, p.byId("rows-script"), "historyUndo");
+  routes.step("redo");
+  assert.deepEqual(h.replays, []);
+  assert.equal(key.defaultPrevented, true);
+  assert.equal(input.defaultPrevented, true);
+  p.byId("field").focus();
+  assert.equal(keydown(p, p.byId("field"), "z", { ctrlKey: true }).defaultPrevented, false);
+  h.state.covered = false;
+  routes.step("undo");
+  assert.deepEqual(h.replays, ["undo"]);
   routes.dispose();
 });

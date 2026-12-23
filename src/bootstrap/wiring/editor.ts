@@ -148,7 +148,7 @@ import {
 } from "../../features/comments/comments.ts";
 import { showActionToast, showToast } from "./effects-owner.ts";
 import { viewFlags } from "./preferences-owner.ts";
-import { breakUndoGroup, configureUndo, sharedUndoRoute, undoOwner } from "./undo.ts";
+import { breakUndoGroup, configureUndo, historyAllowed, sharedUndoRoute, undoOwner } from "./undo.ts";
 import { nativeEditorActive, nativeEditorRecords } from "./shared-session.ts";
 import { connectWriter, stepWriterHistory } from "./writer.ts";
 import { mountSceneHeaders } from "./scene-headers.ts";
@@ -434,7 +434,7 @@ const undoRoutePorts: { -readonly [K in keyof UndoRoutePorts]: UndoRoutePorts[K]
     if (dir === "redo") undoOwner().redo(); else undoOwner().undo();
   },
   writerStep: skipWriterUndo,
-  stale: screenIsStale,
+  stale: screenIsStale, allowed: historyAllowed,
   scriptCell: isScriptCell,
   latest: () => sharedSession() ? undoOwner().last() : notifiedUndo.last(),
   warn: function (message) { showToast(message, "warn"); },

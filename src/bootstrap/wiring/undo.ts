@@ -3,7 +3,10 @@ import type { ReplayRunner, Undo, UndoDirection, UndoHooks, UndoPorts } from "..
 import type { SharedUndoActions, SharedUndoOutcome } from "../../application/editing/undo/shared-undo.ts";
 import { sharedUndoNotice } from "../../application/editing/undo/shared-undo-notice.ts";
 import type { StampPorts, UndoPort } from "../../application/session/ports.ts";
+import { COVERS_THE_SCRIPT, inFront } from "../../application/screen.ts";
+import { takeGalleryStep } from "../../features/gallery/overlay.ts";
 import { fromHtml } from "../richtext.ts";
+import { screen } from "./ports/screen.ts";
 import { heldDocument, liveSession, projectedSession } from "./session-owner.ts";
 import { timingMarks } from "../../../shared/timing-marks.ts";
 
@@ -55,6 +58,11 @@ export function stepSharedUndo(route: SharedUndoRoute, direction: UndoDirection,
     if (notice) warn(notice);
     return outcome;
   } finally { if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:input-command:end"); }
+}
+
+export function historyAllowed(direction: UndoDirection): boolean {
+  const cover = inFront(COVERS_THE_SCRIPT, screen());
+  return cover === undefined || cover === "dialog" && takeGalleryStep(direction);
 }
 
 export function breakUndoGroup(): void {
