@@ -168,7 +168,88 @@ for (const mode of MODES) for (const view of ["Split", "Writer"]) for (const [ke
   });
 }
 
-const commentBox =() => document.getElementById("comment-body-editable");
+async function drag(t, source, target, at, keys = {}, during = () => {}) {
+  const [sourceId, sourceField, from, to] = source, [targetId, targetField] = target;
+  const cell = caretIn(sourceId, sourceField, from, to);
+  cell.dispatchEvent(new window.Event("dragstart", { bubbles: true, cancelable: true }));
+  await during();
+  const under = splitCell(targetId, targetField), before = document.caretRangeFromPoint;
+  document.caretRangeFromPoint = () => {
+    const held = document.getSelection().getRangeAt(0).cloneRange();
+    setCellSelection(under, at, at);
+    const point = document.getSelection().getRangeAt(0).cloneRange();
+    document.getSelection().removeAllRanges();
+    document.getSelection().addRange(held);
+    return point;
+  };
+  t.after(() => { document.caretRangeFromPoint = before; });
+  const event = new window.Event("drop", { bubbles: true, cancelable: true });
+  const tinted = '<span style="background-color: color(srgb 0.09 0.086 0.075 / 0.05);">two </span>';
+  Object.defineProperties(event, { dataTransfer: { value: { files: [], types: ["text/plain", "text/html"],
+    getData: type => type === "text/html" ? tinted : "two " } }, ctrlKey: { value: !!keys.ctrlKey }, altKey: { value: false } });
+  under.dispatchEvent(event);
+  assert.equal(event.defaultPrevented, true);
+  cell.dispatchEvent(new window.Event("dragend", { bubbles: true }));
+}
+
+for (const mode of MODES) for (const field of FIELDS) for (const [name, at, expected, landed] of [
+  ["before a later word", 14, "One three two four", { from: 10, to: 14 }],
+  ["before an earlier word", 0, "two One three four", { from: 0, to: 4 }]
+]) test(`${mode} Split ${field}: dragging words ${name} moves them, and one Undo puts them back`, async t => {
+  const told = await open(t, mode, field, ["One two three four"]);
+  await drag(t, ["r1", field, 4, 8], ["r1", field], at);
+  await settle();
+  assert.deepEqual(texts(field), [expected]);
+  assert.deepEqual(cellSelection(splitCell("r1", field)), landed);
+  assert.equal(sharedUndoRoute().actions.undo().ok, true);
+  await settle();
+  assert.deepEqual(texts(field), ["One two three four"]);
+  assert.deepEqual(told, []);
+});
+
+for (const mode of MODES) test(`${mode} Split: Ctrl+drag copies the words without the row's tint`, async t => {
+  await open(t, mode, "audioText", ["One two three four"]);
+  await drag(t, ["r1", "audioText", 4, 8], ["r1", "audioText"], 14, { ctrlKey: true });
+  await settle();
+  assert.deepEqual(texts("audioText"), ["One two three two four"]);
+});
+
+for (const mode of MODES) for (const target of FIELDS) test(`${mode} Split: a drag to another beat's ${target} keeps the tag and the comment`, async t => {
+  const tag = '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="mug" contenteditable="false">mug</span>';
+  const told = await open(t, mode, "audioText", ["Lift the " + tag + " now", "Then "]);
+  caretIn("r1", "audioText", 0, 4);
+  splitCell("r1", "audioText").closest(".field-wrap").querySelector('.mini-toolbar button[data-cmd="comment"]').click();
+  await new Promise(resolve => setTimeout(resolve, 0));
+  commentBox().textContent = "Check";
+  document.getElementById("comment-post").click();
+  await settle();
+  await drag(t, ["r1", "audioText", 0, 12], ["r2", target], target === "audioText" ? 5 : 0);
+  await settle();
+  const rows = currentDocument().rows;
+  assert.equal(rows[0].audioText, " now");
+  assert.match(rows[1][target], /data-tag-name="mug"/);
+  assert.match(rows[1][target], /data-cmt=/);
+  assert.equal(currentDocument().comments[0].rowId, "r2");
+  assert.equal(sharedUndoRoute().actions.undo().ok, true);
+  await settle();
+  assert.match(currentDocument().rows[0].audioText, /data-cmt=.*data-tag-name="mug"/);
+  assert.equal(currentDocument().rows[1].audioText, "Then ");
+  assert.equal(currentDocument().comments[0].rowId, "r1");
+  assert.deepEqual(told, []);
+});
+
+test("shared Split: a co-writer's letters typed while words are dragged stay, and the words still move", async t => {
+  const told = await open(t, "shared", "audioText", ["One two three four"]);
+  await drag(t, ["r1", "audioText", 4, 8], ["r1", "audioText"], 15, {}, async () => {
+    assert.equal(shared.nativePeer.type("r1", 0, "X", "audioText").kind, "written");
+    await settle();
+  });
+  await settle();
+  assert.deepEqual(texts("audioText"), ["XOne three two four"]);
+  assert.deepEqual(told, []);
+});
+
+const commentBox = () => document.getElementById("comment-body-editable");
 const posted = {
   Post: () => { commentBox().textContent = "Nice"; document.getElementById("comment-post").click(); },
   Cancel: () => document.getElementById("comment-cancel").click(),

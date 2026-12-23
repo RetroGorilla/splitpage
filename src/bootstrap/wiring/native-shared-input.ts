@@ -43,7 +43,7 @@ import { openLinkPopover } from "../../features/common/link-popover.ts";
 import { caretOutOfLinkEnd } from "../../features/common/caret.ts";
 import { cellSelection, setCellSelection } from "../../features/common/cell-selection.ts";
 import { ensureCaretSpots, htmlWithoutSpots, passCaretSpot } from "../../features/common/dom.ts";
-import { placeDropCaret } from "../../features/rows/editor.ts";
+import { clipboardText, startTextDrag, textTransfer } from "./native-text-drag.ts";
 import { cueShortcutHint, DIRECTION_HINT, invalidateRowPaint, linkShortcutHint, marksForTyping, noteFieldPainted, renderRow, togglePendingMark, updateToolbarState } from "../../features/rows/render.ts";
 import { plainTagPhrase } from "../../features/tags/plain-tag-text.ts";
 import { repaintTagFieldTrigger, showTagFieldOpen, TAG_REFUSAL_NOTICE, tagPickMemory } from "../../features/tags/plain-tags.ts";
@@ -221,16 +221,6 @@ function preview(cell: Element, { from, to }: CellRange, text: string): void {
   selection?.addRange(range);
 }
 
-function textTransfer(data: DataTransfer | null): data is DataTransfer {
-  return !!data && !data.files?.length && !data.types.includes("application/x-splitpage-scenes") &&
-    (data.types.includes("text/plain") || data.types.includes("text/html"));
-}
-
-function clipboardText(data: DataTransfer | null): string {
-  if (!textTransfer(data)) return "";
-  return data.getData("text/plain").replace(/\r\n?/g, "\n");
-}
-
 function editingKey(key: KeyboardEvent): boolean {
   const mod = key.ctrlKey || key.metaKey;
   return key.key === "Enter" || mod && /^[biuyz]$/i.test(key.key)
@@ -275,6 +265,9 @@ export function sameNativeInsertPlacement(shown: SceneDocument | null, live: Sce
 export function mountNativeSharedInput({ native, session, preparePictures, editAttribution, now = Date.now, report, paintIsCurrent = () => false,
   paintedJoinSeams = () => null, publish = () => {} }: NativeInputPorts) {
   let cutNonce: string | null = null;
+  const textDrag = startTextDrag({ native, editAttribution, publish: () => publish(), refuse: refuseCommand,
+    admission: admissionRefusal, composing: () => !!draft?.composing, ready: () => !finish() && !stopped && paintIsCurrent(),
+    paste: (cell, text, html) => { inlineText(cell, { kind: "paste", text, html, drop: true }); } });
   let draft: Draft | null = null, stopped: string | null = null, uncertain = false;
   let insertMenuSelection: ReturnType<typeof captureInsertMenuSelection> | null = null;
   let lastWriterEnterRefusal: string | null = null;
@@ -3405,15 +3398,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       }
       const drop = event.type === "drop" && !!editableText?.closest("#rows");
       if (editableText && (event.type === "paste" || drop)) {
-        if (drop) {
-          const drag = event as DragEvent;
-          const refusal = admissionRefusal();
-          if (refusal) { refuseCommand(refusal); return; }
-          if (draft?.composing || !textTransfer(drag.dataTransfer) || !placeDropCaret(editableText, drag)) {
-            session.refuse(UNSUPPORTED);
-            return;
-          }
-        }
+        if (drop && textDrag.takes(editableText, event as DragEvent)) return;
         const data = drop ? (event as DragEvent).dataTransfer : (event as ClipboardEvent).clipboardData;
         let target = editableText;
         if (!drop && target.closest("#rows") && data?.files?.length && !data.types.includes("application/x-splitpage-scenes")) {
@@ -3770,6 +3755,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       () => { stopSize(); },
       () => { stopUnload?.(); },
       () => { window.removeEventListener("pagehide", pageHide); },
+      textDrag.dispose,
       () => { document.removeEventListener("visibilitychange", visibility); },
       ...EVENTS.map(type => () => { window.removeEventListener(type, intercept, true); }),
       () => { rows?.removeAttribute("data-native-shared-input"); }
