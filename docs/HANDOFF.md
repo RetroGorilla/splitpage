@@ -1455,7 +1455,7 @@ recovery tool, if ever wanted, finds it by `docs/`/`older/` with no
 `migratedFrom` in `index.json`, or by v1 stores surviving in v3.
 
 **Decided and changed (issue #7):** opening a `.docx`/`.md`/`.txt`/`.csv`
-starts a **new document** — `loadFileIntoEditor` (`src/application/transitions/local-files.ts`)
+starts a **new document** — `loadFileIntoEditor` (`src/application/transitions/file-import.ts`)
 now builds a fresh state through `migrateRows()`, so the document gets a new
 `docId` and empty `productionTags`, `people`, `brollShots` and `comments`,
 and, since #982, it has no save destination. It used to replace only `state.rows` and the title and keep the rest, which meant an

@@ -165,3 +165,17 @@ test("Deleting across beats removes the whole beats between and keeps the outer 
   assert.deepEqual(ids(edit), ["a", "c"]);
   assert.deepEqual(words(edit), ["Al", "rlie"]);
 });
+
+test("Backspace removes a beat holding only line breaks, unless a comment is anchored in it", () => {
+  const ports: FlowPorts = {
+    ...makePorts(),
+    cells: html => (!html ? [] : html.startsWith("note:") ? [{ text: html.slice(5), marks: { cmt: ["c1"] } }] : [{ text: html, marks: {} }])
+  };
+  for (const breaks of ["\n", "\n\n"]) {
+    const removed = edited(backspaceAt(script([beat("a", "One"), beat("b", breaks)]), beatPos("b", 0), ports, { tick: "delete" }));
+    assert.deepEqual(ids(removed), ["a"]);
+    const kept = edited(backspaceAt(script([beat("a", "One"), beat("b", "note:" + breaks)]), beatPos("b", 0), ports, { tick: "delete" }));
+    assert.deepEqual(ids(kept), ["a", "b"]);
+    assert.equal(kept.rows[1]?.audioText, "note:" + breaks);
+  }
+});

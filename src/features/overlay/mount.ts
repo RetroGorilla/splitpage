@@ -89,7 +89,7 @@ export function mountOverlay(mount: { window: Window; ports: OverlayPorts }): Ov
           ports.renderProduction();
           return;
         }
-        if (doc.getElementById("comment-modal")?.hidden === false) { ports.closeCommentComposer(true); return; }
+        if (doc.getElementById("comment-modal")?.hidden === false) { e.preventDefault(); ports.closeCommentComposer(true); return; }
         const panel = openSidePanel();
         const find = ports.findOpen();
         if ((!panel && !find) || !escapeClosesSidePanel({

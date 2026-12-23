@@ -24,6 +24,7 @@ export interface NewArrival<D> extends CarryingArrival<D> {
 export interface Opening<D> extends Arrival<D> {
   readonly writtenOut?: boolean | undefined;
   readonly reload?: boolean;
+  readonly replacedFile?: boolean;
   readonly onGalleryOverflow?: ReportGalleryOverflow;
 }
 
@@ -65,7 +66,7 @@ export function createTransitions<D>(ports: TransitionPorts<D>): Transitions<D> 
     const carried = ticket && arrival.carry
       ? { docId: next.docId, ticket: ports.history.keep(label as string, Object.assign({}, live, { docId: next.docId })) }
       : null;
-    if (!reload && live.docId !== next.docId) ports.leaving?.(live, { ticket, carried });
+    if (live.docId !== next.docId) ports.leaving?.(live, { ticket, carried, ...(reload ? { reloaded: true } : {}) });
     return !!ticket;
   }
 
@@ -83,7 +84,7 @@ export function createTransitions<D>(ports: TransitionPorts<D>): Transitions<D> 
 
   function open(opening: Opening<D>): Arrived {
     const doc = enter(opening.from, opening.onGalleryOverflow);
-    const kept = leave(opening, doc, opening.reload);
+    const kept = leave(opening, doc, opening.reload || opening.replacedFile);
     return settle(opening, doc, opening.writtenOut, arrive(doc, null, kept, opening.reload));
   }
 

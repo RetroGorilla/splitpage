@@ -218,7 +218,7 @@ test("a snapshot the history port does not store reports kept false, and the tra
   assert.equal(w.live()?.title, "From disk");
 });
 
-test("open, startNew and recover each tell once which script they replace, before it is replaced; restore, a reload, the same script and an empty start tell nothing", () => {
+test("open, startNew and recover each tell once which script they replace, before it is replaced; restore, a reload of the same id, the same script and an empty start tell nothing", () => {
   const next = (digit: string) => ({ from: { document: scriptWith("Next", idOf(digit)) }, reason: "next" });
   for (const go of [
     (w: World) => w.transitions.open(next("2")),
@@ -231,13 +231,16 @@ test("open, startNew and recover each tell once which script they replace, befor
   }
   for (const go of [
     (w: World) => w.transitions.restore(next("2")),
-    (w: World) => w.transitions.open({ ...next("2"), reload: true }),
+    (w: World) => w.transitions.open({ ...next("1"), reload: true }),
     (w: World) => w.transitions.open(next("1"))
   ]) {
     const w = opened(false);
     go(w);
     assert.deepEqual(w.left, []);
   }
+  const changed = opened(false);
+  changed.transitions.open({ ...next("2"), reload: true });
+  assert.deepEqual(changed.left, [{ ticket: null, carried: null, reloaded: true }]);
   const first = world();
   first.transitions.open(next("2"));
   assert.deepEqual(first.left, []);

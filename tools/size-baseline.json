@@ -60,7 +60,7 @@
     {"file":"src/application/recovery/history.ts","lines":966},
     {"file":"src/application/recovery/history.ts","function":"startHistory","lines":911},
 
-    {"file":"src/application/transitions/local-files.ts","function":"startLocalFiles","lines":422},
+    {"file":"src/application/transitions/local-files.ts","function":"startLocalFiles","lines":324},
 
     {"file":"src/bootstrap/wiring/editor.ts","lines":1009},
 

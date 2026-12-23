@@ -6,6 +6,7 @@ import { openSolo, splitCell, textOf, typeAt } from "./_solo-format4.mjs";
 import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
+import { documentIdentityOwner } from "../bootstrap/wiring/document-identity.ts";
 import { startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
 import { historyOwner } from "../bootstrap/wiring/history.ts";
 import { localFilesOwner } from "../bootstrap/wiring/local-files.ts";
@@ -82,6 +83,128 @@ async function landed(pilot, save, reopening) {
 
 for (const format4 of [false, true]) {
   const beat = (name, run) => { test((format4 ? "Format 4: " : "legacy: ") + name, { timeout: 20000 }, run); };
+
+  beat("a late autosave failure names the previous file and leaves the new file autosaving", async (t) => {
+    openSolo(t, source("Standby", "Standby."), { format4 });
+    const pilot = fileOf("pilot.splitpage", "Pilot", "One.");
+    await open(pilot.handle);
+    setAutoSaveEnabled(true);
+    typeAt(splitCell(), 0, "Typed. ");
+    pilot.holdOp("close");
+    const save = requestSave({ kind: "autosave" });
+    await pilot.arrivedAt("close");
+    pilot.failNext("close", new Error("Not enough space."));
+    const other = fileOf("other.splitpage", "Other", "Two.");
+    await open(other.handle);
+    typeAt(splitCell(), 0, "More. ");
+    assert.equal((await landed(pilot, save)).kind, "failed");
+    assert.equal(autoSavePolicy().halted(), "");
+    assert.ok(said(/previous script.*pilot\.splitpage.*Not enough space\.(?!\.)/i));
+    autoSavePolicy().dueNow();
+    await turns();
+    assert.equal(JSON.parse(other.text()).rows[0].audioText, "More. Two.");
+  });
+
+  beat("beforeunload warns until the previous file finishes writing", async (t) => {
+    const { pilot, save } = await saving(t, format4);
+    const asks = () => !window.dispatchEvent(new window.Event("beforeunload", { cancelable: true }));
+    startNewScript();
+    assert.equal(unsavedChanges(), false);
+    assert.ok(asks());
+    await landed(pilot, save);
+    assert.equal(asks(), false);
+  });
+
+  for (const replace of [false, true]) beat("Ctrl+S during a write saves later words" + (replace ? " even across New script" : ""), async (t) => {
+    const { pilot, save } = await saving(t, format4);
+    typeAt(splitCell(), 0, "Later. ");
+    document.activeElement.dispatchEvent(new window.KeyboardEvent("keydown", { key: "s", code: "KeyS", ctrlKey: true, bubbles: true, cancelable: true }));
+    if (replace) {
+      startNewScript();
+      typeAt(splitCell(currentDocument().rows[0].id), 0, "New words.");
+      settleBeforeCapture();
+      assert.equal(unsavedChanges(), true, "setup: the new words are unsaved");
+    }
+    await landed(pilot, save);
+    assert.equal(JSON.parse(pilot.text()).rows[0].audioText, "Later. " + SAVED);
+    assert.equal(unsavedChanges(), replace);
+    if (replace) assert.equal(textOf(currentDocument().rows[0].id), "New words.");
+  });
+
+  beat("File > Open flushes a due autosave to the file being left only", async (t) => {
+    openSolo(t, source("Standby", "Standby."), { format4 });
+    const pilot = fileOf("pilot.splitpage", "Pilot", "One.");
+    await open(pilot.handle);
+    setAutoSaveEnabled(true);
+    typeAt(splitCell(), 0, "Last. ");
+    const next = fileOf("next.splitpage", "Next", "Two.");
+    await open(next.handle);
+    await turns();
+    assert.equal(JSON.parse(pilot.text()).rows[0].audioText, "Last. One.");
+    assert.deepEqual([pilot.commits.length, next.commits.length, textOf(), unsavedChanges()], [1, 0, "Two.", false]);
+  });
+
+  for (const changed of [false, true]) beat("New script during a write flushes the pending autosave" + (changed ? " unless another writer changed the file" : ""), async (t) => {
+    const { pilot, save } = await saving(t, format4);
+    setAutoSaveEnabled(true);
+    typeAt(splitCell(), 0, "Last. ");
+    if (changed) {
+      const write = pilot.handle.createWritable;
+      pilot.handle.createWritable = async () => {
+        const stream = await write();
+        return { ...stream, write: async body => {
+          await stream.write(body);
+          pilot.overwriteKeepingStamp("Changed by someone else.");
+        } };
+      };
+    }
+    startNewScript();
+    const outcome = await landed(pilot, save);
+    if (changed) {
+      assert.equal(outcome.kind, "refused");
+      assert.equal(pilot.text(), "Changed by someone else.");
+      assert.ok(said(/last changes to pilot\.splitpage were not saved/));
+      await window.__historyTest.idle();
+      await turns();
+      assert.ok(said(/not saved to pilot\.splitpage.*Open as a new script/));
+    } else {
+      assert.equal(outcome.kind, "obsolete");
+      assert.equal(JSON.parse(pilot.text()).rows[0].audioText, "Last. " + SAVED);
+      assert.equal(pilot.commits.length, 2);
+    }
+    assert.deepEqual([currentDocument().title, currentHome().kind, unsavedChanges()], ["Untitled Script", "none", false]);
+  });
+
+  for (const merge of [true, false]) for (const save of [true, false]) {
+    beat((merge ? "merge" : "copy") + " advice ends on " + (save ? "save" : "replacement"), async (t) => {
+      const advice = merge ? /Nothing has been saved yet/ : /This file is a copy of/;
+      if (merge) {
+        await changedOutside(t, format4);
+        await requestSave({ kind: "save" });
+        await turns();
+        document.getElementById("file-conflict-merge").click();
+        await turns();
+        document.getElementById("merge-review-confirm").click();
+        await turns();
+      } else {
+        openSolo(t, source("Standby", "Standby."), { format4 });
+        await open(fileOf("copy.splitpage", "Copy", "One.").handle);
+        document.getElementById("toast-host").textContent = "";
+        assert.ok(documentIdentityOwner().reassignDocId(freshId(), { fromId: currentDocument().docId, otherTitle: "Original" }));
+      }
+      assert.ok(said(advice), "setup: the advice is visible");
+      if (save) {
+        const handle = currentHome().handle;
+        const writable = handle.createWritable;
+        handle.createWritable = async () => { throw new Error("No space."); };
+        assert.equal((await requestSave({ kind: "save" })).kind, "failed");
+        assert.ok(said(advice), "failed writes leave the advice visible");
+        handle.createWritable = writable;
+        assert.equal((await requestSave({ kind: "save" })).kind, "saved");
+      } else startNewScript();
+      assert.equal(said(advice), false);
+    });
+  }
 
   beat("a reopen that waited opens what the save wrote when nothing was typed meanwhile", async (t) => {
     const { pilot, save, epoch } = await saving(t, format4);

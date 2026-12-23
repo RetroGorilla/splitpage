@@ -629,7 +629,7 @@ export function backspaceAt(doc: FlowDoc, pos: FlowPos, ports: FlowPorts, option
   const prev = doc.rows[index - 1];
   if (!prev) return null;
   const prevLength = cellLength(ports.cells(prev.audioText));
-  if (isBlank(row, ports)) return removeRow(doc, index, beatPos(prev.id, prevLength), ports);
+  if (isBlank(row, ports) || !ports.hasVisual(row) && /^\n\n?$/.test(projection(ports.cells(row.audioText))) && !commentIds(ports.cells(row.audioText)).length) return removeRow(doc, index, beatPos(prev.id, prevLength), ports);
   if (row.paragraphStart) {
     const rows = doc.rows.slice();
     rows[index] = withoutFlag(row);
@@ -1307,5 +1307,5 @@ export function pasteFlowRange(doc: FlowDoc, range: FlowRange, clip: FlowClipboa
   sections.sort((a, b) => (positions.get(a.firstSceneId) ?? 0) - (positions.get(b.firstSceneId) ?? 0));
   return { ...inserted, rows, sections: sections.length ? sections : undefined,
     removedComments: cleared?.removedComments ?? [], notice: cleared?.notice,
-    selection: clip.rows.length ? inserted.selection : caretAt(beatPos(last.id, 0)) };
+    selection: caretAt(clip.rows.length ? inserted.selection.head : beatPos(last.id, 0)) };
 }

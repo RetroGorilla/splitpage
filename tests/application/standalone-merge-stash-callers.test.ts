@@ -100,7 +100,7 @@ const RELOAD = {
   "application/session/document-session.ts#StandaloneDocumentSession.absorbReload": { "bootstrap/wiring/session-owner.ts": 2 },
   "application/transitions/local-files-ports.ts#LocalFilesOwner.reloadProjectFromDisk": { "bootstrap/wiring/views.ts": 1 },
   "application/transitions/local-files-ports.ts#LocalFilesOwner.reloadFileFromDisk": { "bootstrap/wiring/views.ts": 1 },
-  "application/transitions/local-files-ports.ts#LocalFilesOwnerPorts.session.noteReload": { "application/transitions/local-files.ts": 2 },
+  "application/transitions/local-files-ports.ts#LocalFilesOwnerPorts.session.noteReload": { "application/transitions/file-import.ts": 2 },
   "features/file-menu/mount.ts#ConflictsPorts.reloadProjectFromDisk": { "features/file-menu/mount.ts": 1 },
   "features/file-menu/mount.ts#ConflictsPorts.reloadFileFromDisk": { "features/file-menu/mount.ts": 1 }
 };

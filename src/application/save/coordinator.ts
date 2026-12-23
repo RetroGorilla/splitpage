@@ -33,7 +33,7 @@ export interface SaveJob<R> {
   readonly alive: () => boolean;
   readonly moved: () => void;
   readonly writesTo: (identity: unknown) => void;
-  readonly writesInPlace: (identity: unknown) => void;
+  readonly writesInPlace: (identity: unknown, leaving?: (waiting: readonly R[], automatic: boolean) => void) => void;
   readonly landed: (steps: SaveLanding) => void;
 }
 
@@ -64,6 +64,8 @@ export interface Confirmed<B> {
 }
 
 export interface InPlaceWrite {
+  readonly generation: number;
+  readonly leaving: (automatic: boolean) => void;
   readonly identity: unknown;
   readonly settled: Promise<SaveOutcome>;
 }
@@ -264,8 +266,14 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
         const key = ports.destination.keyOf(identity);
         if (!answers(queue, key) && !claimed(queue, key)) queue.also.push(key);
       },
-      writesInPlace: function (identity: unknown) {
-        if (!stopped && !ended) queue.inPlace = Object.freeze({ identity: identity, settled: current.done });
+      writesInPlace: function (identity: unknown, leaving?: (waiting: readonly R[], automatic: boolean) => void) {
+        if (!stopped && !ended) queue.inPlace = Object.freeze({
+          identity, generation, settled: current.done,
+          leaving: (automatic: boolean) => {
+            if (ended || stopped || !ports.ownership.stillOwns(operation)) return;
+            leaving?.(queue.entries.filter(entry => entry.epoch === epoch).map(entry => entry.request), automatic);
+          }
+        });
       },
       landed: function (steps: SaveLanding) { decide(steps); }
     });

@@ -163,7 +163,7 @@ test("overlay: Escape clears visible production selection before composer or pan
     assert.equal(h.fire(h.win, "keydown", "Escape").defaultPrevented, true);
     assert.deepEqual(h.calls, ["clear-selection", "render"]);
     h.calls.length = 0; h.el("production-panel").hidden = true; h.el("comments-panel").hidden = false;
-    assert.equal(h.fire(h.win, "keydown", "Escape").defaultPrevented, false);
+    assert.equal(h.fire(h.win, "keydown", "Escape").defaultPrevented, true);
     assert.deepEqual(h.calls, ["composer:true"]);
     h.calls.length = 0; h.el("comment-modal").hidden = true;
     h.fire(h.win, "keydown", "Escape");
@@ -240,14 +240,17 @@ test("overlay: Writer Escape dismisses the ghost before closing and preserves in
   h.win.addEventListener("keydown", () => { h.calls.push("after"); });
   try {
     h.state.writer = true; h.state.ghost = true; h.el("comment-modal").hidden = false;
+    assert.equal(h.fire(h.win, "keydown", "Escape").defaultPrevented, true);
+    assert.deepEqual(h.calls, ["before", "composer:true", "between", "after"]);
+    h.calls.length = 0; h.el("comment-modal").hidden = true;
     assert.equal(h.fire(h.win, "keydown", "Escape").defaultPrevented, false);
-    assert.deepEqual(h.calls, ["before", "composer:true", "between", "ghost", "after"]);
+    assert.deepEqual(h.calls, ["before", "between", "ghost", "after"]);
     h.calls.length = 0;
     h.fire(h.win, "keydown", "Escape");
-    assert.deepEqual(h.calls, ["before", "composer:true", "between", "writer", "after"]);
+    assert.deepEqual(h.calls, ["before", "between", "writer", "after"]);
     h.calls.length = 0; h.state.writer = false;
     h.fire(h.win, "keydown", "Escape");
-    assert.deepEqual(h.calls, ["before", "composer:true", "between", "after"]);
+    assert.deepEqual(h.calls, ["before", "between", "after"]);
     h.calls.length = 0; h.state.writer = true;
     h.fire(h.win, "keydown", "Enter");
     assert.deepEqual(h.calls, ["before", "between", "after"]);

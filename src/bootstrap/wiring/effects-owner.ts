@@ -17,6 +17,7 @@ export function startEffects(ports: PageEffectPorts): () => void {
   stopped = false;
   return function () {
     if (started !== ports) return;
+    dismissSaveAdvice();
     started = null;
     stopped = true;
   };
@@ -28,6 +29,19 @@ export function effectsStarted(): boolean {
 
 export function showToast(message: string, kind?: NoticeKind, sticky?: boolean): Notice {
   return running().notices.show(message, kind, sticky);
+}
+
+const saveAdvice = new Set<Notice>();
+
+export function showSaveAdvice(message: string, kind?: NoticeKind, sticky?: boolean): Notice {
+  const notice = showToast(message, kind, sticky);
+  if (sticky) saveAdvice.add(notice);
+  return notice;
+}
+
+export function dismissSaveAdvice(): void {
+  for (const notice of saveAdvice) notice.dismiss();
+  saveAdvice.clear();
 }
 
 export function showAdvisory(message: string): void {

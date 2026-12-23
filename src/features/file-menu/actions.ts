@@ -26,12 +26,13 @@ export function fileMenuActions(current: () => FileMenuControls | null, ports: F
       bindKeys: pageOwnsKeys,
       claimKeys: true,
       words: "store keep write disk",
-      availability: () => {
+      availability: source => {
         const can = ports.capability.saveDestinations();
         if (!can.allowed && !ports.openBoxes.open()) return { enabled: false, reason: can.reason };
         return current() ? firstRefusal(
           availableUnless(ON_THE_SCRIPT, ports.screen()),
-          ports.saves.busy() ? { enabled: false, reason: "" } : { enabled: true }) : UNMOUNTED;
+          ports.saves.busy() && !(source === "shortcut" && ports.canQueueSave())
+            ? { enabled: false, reason: "" } : { enabled: true }) : UNMOUNTED;
       },
       run: () => {
         const can = ports.capability.saveDestinations();

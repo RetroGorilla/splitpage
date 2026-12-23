@@ -495,7 +495,7 @@ bothEditors("L1a", "a refresh the old document asked for does not run once the d
   assert.equal(jobs.includes("m4-old-document"), false, "the old document's refresh did not run after the replacement: " + jobs.join(","));
 });
 
-bothEditors("L1b", "an autosave or draft the old document armed writes nothing for itself once the document was replaced", async (t) => {
+bothEditors("L1b", "New script flushes the old file's armed autosave without drafting its text for the replacement", async (t) => {
   const clock = mockClock(t);
   setAutoSaveEnabled(true);
   useDocument(script("Not this one"));
@@ -506,12 +506,13 @@ bothEditors("L1b", "an autosave or draft the old document armed writes nothing f
     const handle = makeDesktopHandle(picked);
     await openDocument({ kind: "file", file: await handle.getFile(), handle: handle, options: { skipSnapshot: true, silent: true } });
     held.calls.length = 0;
-    const fileBefore = new TextDecoder().decode((await fake.readFile(picked.id)).bytes);
+    const fileBefore = JSON.parse(new TextDecoder().decode((await fake.readFile(picked.id)).bytes));
     replaceNarration("Typed in the old document.", 0);
     assert.ok(autoSavePolicy().pending(), "an autosave is armed for the old document");
     startNewScript();
     await settleSaves(clock);
-    assert.equal(new TextDecoder().decode((await fake.readFile(picked.id)).bytes), fileBefore, "the old document's file holds what it held after the replacement");
+    const after = JSON.parse(new TextDecoder().decode((await fake.readFile(picked.id)).bytes));
+    assert.deepEqual([after.docId, after.rows[0].audioText], [fileBefore.docId, "Typed in the old document."]);
     const drafted = held.calls.filter((c) => c.op === "writeDraft").map((c) => c.args[0].stateJson);
     assert.equal(drafted.filter((json) => json.includes("Typed in the old document.")).length, 0, "no draft of the old document's text was written for the replacement");
     assert.equal(currentDocument().title, "Untitled Script");

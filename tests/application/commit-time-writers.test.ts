@@ -233,7 +233,7 @@ const FIELDS: readonly Site[] = [
   ["application/recovery/draft-restore.ts#sameDocContent", "docId 1, lastEditedAt 1, lastEditedBy 1, rev 1", "no-document"],
   ["application/recovery/drafts.ts#startDrafts", "docId 1", "document-id"],
   ["application/recovery/identity-replacement.ts#prepareIdentityReplacement", "anchorId 1", "local-merge"],
-  ["application/save/file-saving.ts#writeCaptured", "lastEditedAt 1, lastEditedBy 1, rev 1", "save-stamp"],
+  ["application/save/file-saving.ts#writeCaptured", "lastEditedAt 2, lastEditedBy 2, rev 2", "save-stamp"],
   ["application/save/save-completion.ts#createSaveCompletion", "lastEditedAt 1, lastEditedBy 1, rev 1", "save-stamp"],
   ["application/save/session-effects.ts#createSessionEffects", "personColors 1", "person-colour"],
   ["application/session/document-session.ts#anchorPoint", "field 1, rowId 1", "rollback"],
