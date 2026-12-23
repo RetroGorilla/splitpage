@@ -426,7 +426,12 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
   };
   button("stop").onclick = () => {
     if (button("stop").disabled || !ports.confirm("This will end sharing for everyone. Your work will stay on this device. Stop sharing?")) return;
-    void run(() => ports.manage("stop"), "Could not stop sharing. Check the relay connection and try again.");
+    void run(async () => {
+      await ports.manage("stop");
+      if (ports.collaboration.snapshot().active) return;
+      close();
+      ports.stopped();
+    }, "Could not stop sharing. Check the relay connection and try again.");
   };
   const unsubscribe = ports.collaboration.onChange(sync);
   function syncOnlinePeople(beatsChanged = false): void {
