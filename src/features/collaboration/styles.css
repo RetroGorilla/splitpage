@@ -8,13 +8,20 @@
     /* why: the share button and people can need more than half the bar, and the tabs must move aside, not be covered */
     .topbar-row:has(.shared-trigger) { grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr); }
   }
-  @media (min-width: 761px) and (max-width: 1499px) {
+  @media (min-width: 761px) and (max-width: 1359px) {
     .topbar-row:has(.shared-trigger) :is(.flow-seg .btn.flow-step, .btn.sidekick-toggle) { padding: 0 var(--space-8); }
     .topbar-row:has(.shared-trigger) :is(.flow-seg, .sidekick-toggle) .btn-label {
       position: absolute; width: 1px; height: 1px; overflow: hidden;
       clip-path: inset(50%); white-space: nowrap;
     }
     .topbar-row:has(.shared-trigger) .flow-seg .flow-step-text .btn-icon { display: block; }
+  }
+  @media (min-width: 761px) and (max-width: 1499px) {
+    /* why: the step names are worth more than this one, and the switch keeps it for screen readers and its tooltip */
+    .topbar-row:has(.shared-trigger) .hide-shot-label {
+      position: absolute; width: 1px; height: 1px; overflow: hidden;
+      clip-path: inset(50%); white-space: nowrap;
+    }
   }
   .shared-avatar-jump {
     display: grid; place-items: center; width: 24px; height: 28px; padding: 0;
