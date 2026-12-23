@@ -3,7 +3,11 @@ import type { ReplayRunner, Undo, UndoDirection, UndoHooks, UndoPorts } from "..
 import type { SharedUndoActions, SharedUndoOutcome } from "../../application/editing/undo/shared-undo.ts";
 import { sharedUndoNotice } from "../../application/editing/undo/shared-undo-notice.ts";
 import type { StampPorts, UndoPort } from "../../application/session/ports.ts";
+import type { UndoHold } from "../../application/editing/undo-control.ts";
+import { COVERS_THE_SCRIPT, inFront } from "../../application/screen.ts";
+import { galleryAllowsStep } from "../../features/gallery/overlay.ts";
 import { fromHtml } from "../richtext.ts";
+import { screen } from "./ports/screen.ts";
 import { heldDocument, liveSession, projectedSession } from "./session-owner.ts";
 import { timingMarks } from "../../../shared/timing-marks.ts";
 
@@ -30,16 +34,20 @@ export interface SharedUndoRoute {
   readonly breakGroup: () => void;
   readonly replay?: (direction: UndoDirection) => void;
   readonly latest?: () => unknown;
+  readonly hold?: () => UndoHold;
 }
 
 const routes: { route: SharedUndoRoute }[] = [];
+const routeChanges = new Set<() => void>();
 
 export function routeSharedUndo(route: SharedUndoRoute): () => void {
   const entry = { route };
   routes.push(entry);
+  routeChanges.forEach(changed => { changed(); });
   return function () {
     const at = routes.indexOf(entry);
     if (at !== -1) routes.splice(at, 1);
+    if (at !== -1) routeChanges.forEach(changed => { changed(); });
   };
 }
 
@@ -55,6 +63,55 @@ export function stepSharedUndo(route: SharedUndoRoute, direction: UndoDirection,
     if (notice) warn(notice);
     return outcome;
   } finally { if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:input-command:end"); }
+}
+
+export function historyAllowed(direction: UndoDirection): boolean {
+  const cover = inFront(COVERS_THE_SCRIPT, screen());
+  return cover === undefined || cover === "dialog" && galleryAllowsStep(direction);
+}
+
+const HOLDS_EVERYTHING: UndoHold = Object.freeze({ allows: () => false, release: () => {} });
+
+function holdCurrentHistory(): UndoHold {
+  const route = sharedUndoRoute();
+  if (route) return route.hold?.() ?? HOLDS_EVERYTHING;
+  const owner = undoOwner(), at = owner.mark(), redo = owner.nextRedo()?.n, redone = new Set<number>();
+  return Object.freeze({
+    allows(direction: UndoDirection) {
+      if (direction === "undo") {
+        const last = owner.last()?.n;
+        return last !== undefined && (last > at || redone.has(last));
+      }
+      const next = owner.nextRedo()?.n;
+      if (next === undefined || next === redo) return false;
+      redone.add(next);
+      return true;
+    },
+    release: () => {}
+  });
+}
+
+export function holdHistory(): UndoHold {
+  let hold = holdCurrentHistory(), open = true;
+  // why: the route changes in the middle of a session switch, so the new history is read once the switch has run
+  const changed = () => queueMicrotask(() => {
+    if (!open) return;
+    hold.release();
+    hold = holdCurrentHistory();
+  });
+  routeChanges.add(changed);
+  return Object.freeze({
+    allows: (direction: UndoDirection) => hold.allows(direction),
+    release() {
+      open = false;
+      routeChanges.delete(changed);
+      hold.release();
+    }
+  });
+}
+
+export function replaySharedIfAllowed(direction: UndoDirection): void {
+  if (historyAllowed(direction)) sharedUndoRoute()?.replay?.(direction);
 }
 
 export function breakUndoGroup(): void {

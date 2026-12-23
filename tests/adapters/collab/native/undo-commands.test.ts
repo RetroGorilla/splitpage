@@ -145,6 +145,29 @@ test("a press whose only step a peer spent changes nothing and says so; an empty
   } finally { history.destroy(); a.doc.destroy(); b.doc.destroy(); }
 });
 
+test("a held history takes no step that was there, not even past a step a peer spent", () => {
+  const { a, b, net } = fixture(), history = openNativeUndo(a);
+  try {
+    assert.equal(typeNativeText(a, caret(a, "A", 0), "x", {}).kind, "written");
+    const hold = history.hold();
+    assert.equal(hold.allows("undo"), false);
+    assert.equal(typeNativeText(a, caret(a, "B", 0), "y", {}).kind, "written");
+    assert.equal(hold.allows("undo"), true);
+    net.settle();
+    const range = anchorNativeText(b, { beat: "B", cell: "narration" }, 0, 1);
+    assert.equal(range.kind, "anchored");
+    assert.equal(deleteNativeText(b, range.range).kind, "written");
+    net.settle();
+    assert.deepEqual(history.undo(), { kind: "unchanged", spent: true });
+    assert.deepEqual(rowsOf(a), ["A: xa", "B: b"]);
+    assert.equal(hold.allows("undo"), false);
+    assert.equal(history.undo().kind, "written");
+    assert.deepEqual(rowsOf(a), ["A: a", "B: b"]);
+    assert.equal(hold.allows("redo"), true);
+    hold.release();
+  } finally { history.destroy(); a.doc.destroy(); b.doc.destroy(); }
+});
+
 test("E14: a press on a cut row changes its stored visual while the outline stays the same", () => {
   const { a, b, net } = fixture(), history = openNativeUndo(a);
   try {

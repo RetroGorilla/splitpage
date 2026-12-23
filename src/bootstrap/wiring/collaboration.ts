@@ -263,6 +263,7 @@ function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "regist
       if (!openLeave() && !((await sharedEntry()?.leave())?.ok ?? false)) throw new Error("Could not leave the shared script.");
     },
     open: () => { registry.invoke(SHARING_COMMAND.id, "button"); },
+    stopped: () => { notices.show("Sharing stopped."); },
     confirm: message => window.confirm(message)
   });
   const unregisterSharing = registry.register(sharingDetailsAction({ screen, visible: hasSharingDetails, open: popover.open }));

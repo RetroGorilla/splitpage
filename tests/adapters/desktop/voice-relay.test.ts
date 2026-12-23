@@ -111,6 +111,54 @@ test("the desktop's fallback line reaches the teleprompter as a fallback, and th
   } finally { relay.restore(); }
 });
 
+test("a relayed listener that exits before listening is an error, unless it already said why or had started", () => {
+  const relay = withRelay(() => json({ microphones: [] }));
+  try {
+    const errors = (events: object[]) => {
+      const rec = createRelayRecognition("") as ReturnType<typeof createRelayRecognition> & { onerror: ((e: unknown) => void) | null };
+      const heard: unknown[] = [];
+      rec.onerror = (e) => { heard.push(e); };
+      rec.start();
+      for (const event of events) FakeSource.made.at(-1)?.emit(event);
+      return heard;
+    };
+    const exited = { type: "end", reason: "exited" };
+    assert.deepEqual(errors([exited]), [{ error: "helper-failed" }]);
+    assert.deepEqual(errors([{ type: "error", code: "no-recognizer" }, exited]), [{ error: "no-recognizer" }]);
+    assert.deepEqual(errors([{ type: "start" }, exited]), []);
+  } finally { relay.restore(); }
+});
+
+test("a relayed listener that never starts listening is given up on, and one that started is not", (t) => {
+  const relay = withRelay(() => json({ microphones: [] }));
+  try {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const listen = () => {
+      const rec = createRelayRecognition("") as ReturnType<typeof createRelayRecognition> & Record<"onerror" | "onend", ((e: unknown) => void) | null>;
+      const heard: unknown[] = [];
+      rec.onerror = (e) => { heard.push(e); };
+      rec.onend = () => { heard.push("end"); };
+      rec.start();
+      return { rec, heard, source: FakeSource.made.at(-1) as FakeSource };
+    };
+    const stuck = listen();
+    stuck.source.emit({ type: "device", session: 1, name: "Desk" });
+    t.mock.timers.tick(29_999);
+    assert.deepEqual(stuck.heard, []);
+    t.mock.timers.tick(1);
+    assert.deepEqual(stuck.heard, [{ error: "helper-failed" }, "end"]);
+    assert.equal(stuck.source.closed, true, "closing the stream stops the desktop's listener");
+    stuck.rec.start();
+    assert.equal(FakeSource.made.length, 2, "it can be started again");
+    stuck.rec.stop();
+    const working = listen();
+    working.source.emit({ type: "start", session: 2 });
+    t.mock.timers.tick(60_000);
+    assert.deepEqual(working.heard, []);
+    working.rec.stop();
+  } finally { relay.restore(); }
+});
+
 test("without a relay the browser keeps its own microphones", () => {
   assert.equal(hasVoiceRelay(), false);
   const devices = createMicrophoneDevices({ desktop: () => false });

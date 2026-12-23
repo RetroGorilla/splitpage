@@ -26,7 +26,7 @@ import { mountEditorToolbar } from "../../features/editing/toolbar.ts";
 import type { EditorToolbarPorts } from "../../features/editing/toolbar.ts";
 import { mountCaretToolbar } from "../../features/editing/caret-toolbar.ts";
 import type { CaretToolbarPorts } from "../../features/editing/caret-toolbar.ts";
-import { caretScrollAmount } from "../../features/editing/caret-scroll.ts";
+import { chromeBottom, forgetCaretScroll, keepCaretInView } from "./follow-typed-caret.ts";
 import { mountClipboardRoutes } from "../../features/clipboard/routes.ts";
 import { mountMediaRoutes } from "../../features/media/routes.ts";
 import type { MediaRoutePorts } from "../../features/media/routes.ts";
@@ -148,7 +148,7 @@ import {
 } from "../../features/comments/comments.ts";
 import { showActionToast, showToast } from "./effects-owner.ts";
 import { viewFlags } from "./preferences-owner.ts";
-import { breakUndoGroup, configureUndo, sharedUndoRoute, undoOwner } from "./undo.ts";
+import { breakUndoGroup, configureUndo, historyAllowed, sharedUndoRoute, undoOwner } from "./undo.ts";
 import { nativeEditorActive, nativeEditorRecords } from "./shared-session.ts";
 import { connectWriter, stepWriterHistory } from "./writer.ts";
 import { mountSceneHeaders } from "./scene-headers.ts";
@@ -252,74 +252,6 @@ export function onRootMouseDown(e: MouseEvent): void {
   if (anchor) jumpToComment(anchor.getAttribute("data-cmt"));
 
   rootMouseDowns.handle(e);
-}
-
-function nearestScrollAncestor(el: Element): Element {
-  let node = el.parentElement;
-  while (node && node !== document.body) {
-    const cs = getComputedStyle(node);
-    if (/(auto|scroll)/.test(cs.overflowY) && node.scrollHeight > node.clientHeight) return node;
-    node = node.parentElement;
-  }
-  return document.scrollingElement || document.documentElement;
-}
-
-function pageScroller(): Element {
-  return document.scrollingElement || document.documentElement;
-}
-
-function chromeBottom(): number {
-  return document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0;
-}
-
-let caretScroll: { readonly scroller: Element; readonly top: number; readonly left: number; readonly frame: number } | null = null;
-
-function forgetCaretScroll(): void {
-  const kept = caretScroll;
-  caretScroll = null;
-  if (kept) window.cancelAnimationFrame(kept.frame);
-}
-
-export function keepCaretInView(cellEl: Element): void {
-  const sel = window.getSelection();
-  if (!sel || !sel.rangeCount) return;
-  const caret = sel.getRangeAt(0).getBoundingClientRect();
-  if (cellEl.classList.contains("wr-flow-visual-text")) {
-    const box = cellEl.getBoundingClientRect();
-    if (caret.height && caret.bottom > box.bottom) scrollForCaret(cellEl, Math.ceil(caret.bottom - box.bottom));
-    else if (caret.height && caret.top < box.top) scrollForCaret(cellEl, Math.floor(caret.top - box.top));
-    return;
-  }
-  let cellBox: DOMRect | null = null;
-  let chrome: number | null = null;
-  const cell = (): DOMRect => cellBox ??= cellEl.getBoundingClientRect();
-  const underChrome = caretScrollAmount(caret, cell, window.innerHeight, () => chrome ??= chromeBottom());
-  const plain = chrome === null ? underChrome : caretScrollAmount(caret, cell, window.innerHeight, () => 0);
-  if (!underChrome && !plain) return;
-  const scroller = nearestScrollAncestor(cellEl);
-  // why: the top bar sits over the page's top edge; an inner scroller keeps the window's own margins, as before
-  const delta = scroller === pageScroller() ? underChrome : plain;
-  if (!delta) return;
-  scrollForCaret(scroller, delta);
-}
-
-function scrollForCaret(scroller: Element, delta: number): void {
-  const before = scroller.scrollTop;
-  // why: an instant scroll is done before the typed list is placed and is reported as one scroll event,
-  // which scrolledToCaret can tell from a scroll the person makes
-  scroller.scrollBy({ top: delta, behavior: "instant" });
-  if (scroller.scrollTop === before) return;
-  forgetCaretScroll();
-  // why: scroll events are dispatched before animation frame callbacks, so an unclaimed record ends with its frame
-  const frame = window.requestAnimationFrame(() => { if (caretScroll?.frame === frame) caretScroll = null; });
-  caretScroll = { scroller, top: scroller.scrollTop, left: scroller.scrollLeft, frame };
-}
-
-export function scrolledToCaret(scrolled: EventTarget | null): boolean {
-  const kept = caretScroll;
-  if (!kept || scrolled !== (kept.scroller === pageScroller() ? document : kept.scroller)) return false;
-  forgetCaretScroll();
-  return kept.scroller.scrollTop === kept.top && kept.scroller.scrollLeft === kept.left;
 }
 
 function onDraftUndoKey(e: KeyboardEvent, box: Element): boolean {
@@ -434,7 +366,7 @@ const undoRoutePorts: { -readonly [K in keyof UndoRoutePorts]: UndoRoutePorts[K]
     if (dir === "redo") undoOwner().redo(); else undoOwner().undo();
   },
   writerStep: skipWriterUndo,
-  stale: screenIsStale,
+  stale: screenIsStale, allowed: historyAllowed,
   scriptCell: isScriptCell,
   latest: () => sharedSession() ? undoOwner().last() : notifiedUndo.last(),
   warn: function (message) { showToast(message, "warn"); },

@@ -27,7 +27,7 @@ function setup(desktop = false, sharedMedia = standaloneMedia, links: unknown[] 
     notices: fakeNotices().notices,
     ownership: fakeOwnership().ownership,
     cells: { editGallery: (rowId, label) => { edits.push(rowId + ": " + label); return { changed: true, held: false }; } },
-    undo: { breakCoalescing: () => {}, last: () => null, undo: () => {} },
+    undo: { hold: () => ({ allows: () => false, release: () => {} }), breakCoalescing: () => {}, last: () => null, undo: () => {} },
     actions: fakeActions().actions,
     changes: changes.changes,
     pickPicture: (rowId) => { picked.push(rowId); },
@@ -101,7 +101,7 @@ function retrySetup(fetchThumbnail: (href: string) => Promise<ImageRef | null>, 
     notices: notes.notices,
     ownership: fakeOwnership().ownership,
     cells: { editGallery: (rowId, _label, edit) => { const row = doc.rows.find((r) => r.id === rowId); return { changed: !!row && !!edit(row), held: false }; } },
-    undo: { breakCoalescing: () => {}, last: () => null, undo: () => {} },
+    undo: { hold: () => ({ allows: () => false, release: () => {} }), breakCoalescing: () => {}, last: () => null, undo: () => {} },
     actions: fakeActions().actions,
     changes: fakePreferenceChanges().changes,
     pickPicture: () => {},
@@ -214,7 +214,7 @@ function heldSetup(row: Record<string, unknown>) {
     notices: notes.notices,
     ownership: fakeOwnership().ownership,
     cells: { editGallery: (rowId, label) => { edits.push(rowId + ": " + label); return { changed: false, held: true }; } },
-    undo: { breakCoalescing: () => {}, last: () => null, undo: () => {} },
+    undo: { hold: () => ({ allows: () => false, release: () => {} }), breakCoalescing: () => {}, last: () => null, undo: () => {} },
     actions: fakeActions().actions,
     changes: fakePreferenceChanges().changes,
     pickPicture: () => {},
@@ -316,7 +316,7 @@ function mixedSetup() {
       if (changed) edits.push(label);
       return { changed, held: false };
     } },
-    undo: { breakCoalescing: () => {}, last: () => null, undo: () => {} },
+    undo: { hold: () => ({ allows: () => false, release: () => {} }), breakCoalescing: () => {}, last: () => null, undo: () => {} },
     actions: fakeActions().actions,
     changes: fakePreferenceChanges().changes,
     pickPicture: () => {},
@@ -432,7 +432,7 @@ function undoableSetup(videosOnly = false) {
       announceGalleryEdit(label, before);
       return { changed, held: false };
     } },
-    undo: { breakCoalescing: () => {}, last: () => entries[entries.length - 1] ?? null, undo: () => {
+    undo: { hold: () => ({ allows: () => false, release: () => {} }), breakCoalescing: () => {}, last: () => entries[entries.length - 1] ?? null, undo: () => {
       const entry = entries.pop();
       if (!entry) return;
       for (const key of Object.keys(row)) Reflect.deleteProperty(row, key);
@@ -522,7 +522,7 @@ function annotatedSetup(refreshOnEdit = false) {
       if (changed && refreshOnEdit) refreshGalleryOverlay();
       return { changed, held: false };
     } },
-    undo: { breakCoalescing: () => {}, last: () => null, undo: () => {} },
+    undo: { hold: () => ({ allows: () => false, release: () => {} }), breakCoalescing: () => {}, last: () => null, undo: () => {} },
     actions: fakeActions().actions,
     changes: fakePreferenceChanges().changes,
     pickPicture: () => {},

@@ -27,6 +27,9 @@ import type * as RestoreNotice from "./restore-notice.ts";
 import type * as PrompterShare from "./prompter-share.ts";
 import type * as CloseQuit from "./close-quit.ts";
 import type * as SessionRestore from "./session-restore.ts";
+import type * as UnreachableTabs from "./unreachable-tabs.ts";
+import type * as RefusedFiles from "./refused-files.ts";
+import type * as MenuCommands from "./menu-commands.ts";
 import type * as VoiceComposition from "./voice-composition.ts";
 import type * as ChromiumBrowsers from "./chromium-browsers.ts";
 import type * as BlobStore from "./blob-store.ts";
@@ -108,6 +111,9 @@ const { createTabSuspension }: { createTabSuspension: typeof TabSuspension.creat
 const { createRestoreNotice }: { createRestoreNotice: typeof RestoreNotice.createRestoreNotice } = require("./restore-notice.ts");
 const { isShareableName, MAX_SCRIPT_BYTES }: { isShareableName: typeof PrompterShare.isShareableName; MAX_SCRIPT_BYTES: typeof PrompterShare.MAX_SCRIPT_BYTES } = require("./prompter-share.ts");
 const { createCloseQuit }: { createCloseQuit: typeof CloseQuit.createCloseQuit } = require("./close-quit.ts");
+const { createUnreachableTabs }: { createUnreachableTabs: typeof UnreachableTabs.createUnreachableTabs } = require("./unreachable-tabs.ts");
+const { createRefusedFilesNotice }: { createRefusedFilesNotice: typeof RefusedFiles.createRefusedFilesNotice } = require("./refused-files.ts");
+const { createMenuCommands }: { createMenuCommands: typeof MenuCommands.createMenuCommands } = require("./menu-commands.ts");
 const { createSessionRestore }: { createSessionRestore: typeof SessionRestore.createSessionRestore } = require("./session-restore.ts");
 const { createVoiceComposition }: { createVoiceComposition: typeof VoiceComposition.createVoiceComposition } = require("./voice-composition.ts");
 const { findChromiumBrowsers, launchChromiumBrowser, chromiumBrowserName }: { findChromiumBrowsers: typeof ChromiumBrowsers.findChromiumBrowsers; launchChromiumBrowser: typeof ChromiumBrowsers.launchChromiumBrowser; chromiumBrowserName: typeof ChromiumBrowsers.chromiumBrowserName } = require("./chromium-browsers.ts");
@@ -329,7 +335,7 @@ const closeConfirmedTabViews = new WeakSet<Electron.WebContentsView>();
 
 const {
   isQuitConfirmed, isClosing, isSessionEnding, sessionWritesAreFrozen, closeConfirmedWindows,
-  attachWindowClose, requestCloseTab, quitToInstall, registerQuitHandlers
+  attachWindowClose, requestCloseTab, quitToInstall, registerQuitHandlers, onSecondInstance
 } = createCloseQuit({
   app, dialog, testMode: TEST_MODE, tabs, windowsById, liveWindows, tabHasFile, tabIsUnsaved, draftsHasDraft,
   requestDraftFlush, draftFlushBudgetMs: DRAFT_FLUSH_BUDGET_MS, draftStore: () => draftStore, draftsList,
@@ -528,10 +534,16 @@ const fileCopies = COLLAB_UI ? (() => {
 const shareSources = new WeakMap<Electron.WebContents, { id: string; record: SharedFileRecord; complete: boolean }>();
 const sharedRecoveryAttempts = new WeakMap<DesktopMainTab, object>();
 
+const unreachableTabs = createUnreachableTabs({
+  WebContentsView, tabs, windowsById, fileKeys, tabOnFile, noteRecent: noteRecentDocumentAndPersist, restoreNotice, layoutWindow,
+  activateTab, createTab, destroyTabView, unindexTabSource, persistShellState, hasDraft: (id) => !!draftStore?.hasDraft(id),
+  openView: (tab, w) => attachTabView(tab, w, createTabView())
+});
+
 const { hadPriorSession, isRestoringSession, restoreSessionAtLaunch, registerActivate } = createSessionRestore({
   app, BrowserWindow, desktopState, draftStore: () => draftStore, draftsList, tabs, windowsById, pathToTabId,
-  claimRoutingKey, fileKeys, createTabWindow, createTab, activateTab, liveWindows, firstWindowRecord, payloadForSource,
-  routeLaunchFile, argvFilesToOpen, restoreNotice, persistShellState,
+  claimRoutingKey, unreachableTabs, createTabWindow, createTab, activateTab, liveWindows, firstWindowRecord, payloadForSource,
+  routeLaunchFile, argvFilesToOpen, persistShellState,
   restoreShared: COLLAB_UI,
   canRestoreShared: source => COLLAB_UI && !!retainedSharedScript(source)
 });
@@ -1221,7 +1233,7 @@ function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof
   windowsById.set(windowId, rec);
   if (lastFocusedWindowId === null) lastFocusedWindowId = windowId;
 
-  if (rec.maximized && saved && !TEST_MODE) win.maximize();
+  if (rec.maximized && !TEST_MODE) win.maximize();
 
   win.once("ready-to-show", () => { if (!TEST_MODE) win.show(); });
 
@@ -1301,6 +1313,7 @@ function forgetTab(tabId: string | undefined) {
       w.activeTabId = w.tabIds.length ? w.tabIds[Math.max(0, Math.min(i, w.tabIds.length - 1))] as string : null;
     }
   }
+  unreachableTabs.drop(tabId);
   restoreNotice.retarget(tabId, w);
 }
 
@@ -1369,7 +1382,7 @@ function createTab(windowId: string, opts?: Partial<Pick<DesktopMainTab, "source
   if (view) {
     attachTabView(tab, w, view);
     activateTab(tabId);
-  } else if (source.kind === "file") recents.note(source.absPath, tab.title);
+  }
   persistShellState();
   return tab;
 }
@@ -1550,6 +1563,7 @@ function layoutWindow(windowId: string) {
     const tab = tabs.get(tabId);
     if (!tab) continue;
     const active = tabId === w.activeTabId;
+    if (unreachableTabs.cover(tab, w, active, { x: 0, y: TITLEBAR_H, width: size.width, height })) continue;
     // why: every way a tab becomes the shown one lays its window out, so a deferred tab always gets its page here
     if (active && !tab.view) attachTabView(tab, w, createTabView());
     if (!tab.view || tab.view.webContents.isDestroyed()) continue;
@@ -1557,6 +1571,7 @@ function layoutWindow(windowId: string) {
     if (active) {
       void suspension.wake(contents);
       tab.view.setBounds({ x: 0, y: TITLEBAR_H, width: size.width, height });
+      restoreNotice.shown(tab);
     }
     tab.view.setVisible(active);
     if (!active) scheduleTabSuspension(tab);
@@ -1729,7 +1744,7 @@ function routeOpenPath(absPath: unknown, opts?: OpenPathOptions): OpenPathResult
   } catch { return null; }
   fileKeys.reached(resolved);
 
-  const existing = tabOnFile(resolved);
+  const existing = unreachableTabs.open(tabOnFile(resolved));
   if (existing) {
     activateTab(existing.id);
     focusWindow(existing.windowId);
@@ -1739,7 +1754,7 @@ function routeOpenPath(absPath: unknown, opts?: OpenPathOptions): OpenPathResult
   const w = windowRecordFor(o.fromWindowId);
   if (!w) return null;
   const asked = tabs.get(o.fromTabId) || tabs.get(w.activeTabId);
-  const target = asked && asked.source.kind !== "shared" && asked.pristine && asked.ready ? asked : null;
+  const target = asked && asked.source.kind === "blank" && asked.pristine && asked.ready ? asked : null;
   const saving = savePicks.savingTab(resolved, target?.id);
   if (saving) {
     noticeFileBeingSaved(w, path.basename(resolved), saving.tabId !== null && saving.tabId === o.fromTabId);
@@ -1868,7 +1883,7 @@ function flushPendingPayload(tab: DesktopMainTab, opts?: { force: boolean }) {
   }
 }
 
-function routeLaunchFile(absPath: string) {
+function routeLaunchFile(absPath: string, w = firstWindowRecord()) {
   const copy = fileCopies?.forPath(absPath);
   if (copy) { void routeFileCopy(copy); return; }
   if (fileCopies?.reserved(absPath)) return;
@@ -1879,15 +1894,14 @@ function routeLaunchFile(absPath: string) {
   } catch { return; }
   fileKeys.reached(resolved);
 
-  const existing = tabOnFile(resolved);
+  const existing = unreachableTabs.open(tabOnFile(resolved));
   if (existing) {
     activateTab(existing.id);
     return;
   }
 
-  const w = firstWindowRecord();
   const target = w ? tabs.get(w.activeTabId) : null;
-  if (target && target.source.kind === "blank" && !target.pendingPayload && !draftsHasDraft(target.id)) {
+  if (target && target.source.kind === "blank" && target.pristine && !target.pendingPayload && !draftsHasDraft(target.id)) {
     target.source = { kind: "file", absPath: resolved };
     target.launchIntent = { type: "open-file" };
     target.pendingPayload = { kind: "open-file", absPath: resolved };
@@ -1900,29 +1914,11 @@ function routeLaunchFile(absPath: string) {
   routeOpenPath(resolved, { fromWindowId: w ? w.id : null });
 }
 
-function activeTabContents() {
-  const w = windowRecordFor(lastFocusedWindowId);
-  if (!w) return null;
-  const view = tabs.get(w.activeTabId)?.view;
-  if (!view || view.webContents.isDestroyed()) return null;
-  return view.webContents;
-}
-
-function sendMenuCommand(command: string) {
-  const contents = activeTabContents();
-  if (!contents) return;
-  void suspension.exclude(contents);
-  contents.send("splitpage:menu-command", command);
-}
-
-// why: the undo and redo roles run Chromium's own command, which does nothing while its stack is empty, and script
-// edits are never on that stack. The same keys reach every undo route the page has, including text boxes.
-function pressMenuShortcut(keyCode: string) {
-  const contents = activeTabContents();
-  if (!contents) return;
-  contents.sendInputEvent({ type: "keyDown", keyCode, modifiers: ["control"] });
-  contents.sendInputEvent({ type: "keyUp", keyCode, modifiers: ["control"] });
-}
+const { send: sendMenuCommand, deliver: deliverMenuCommand, pressShortcut: pressMenuShortcut } = createMenuCommands({
+  shownTab: () => tabs.get(windowRecordFor(lastFocusedWindowId)?.activeTabId),
+  openBlankTab: (windowId) => createTab(windowId, { source: { kind: "blank" }, launchIntent: { type: "blank" } }),
+  keepAwake: (contents) => { void suspension.exclude(contents); }
+});
 
 function focusedWindowRecord() {
   const focused = BrowserWindow.getFocusedWindow();
@@ -2291,10 +2287,12 @@ function retainedSharedScript(identity: SharedScriptIdentity) {
 }
 
 function finishLaunchRestore(): void {
-  launchRestored = true;
-  for (const absPath of queuedOpenPaths.splice(0)) routeLaunchFile(absPath);
-  noticeRefusedFiles(queuedRefusedFiles.splice(0));
-  for (const handoff of queuedHandoffs.splice(0)) routeDesktopHandoff(handoff);
+  unreachableTabs.afterCheck(() => {
+    launchRestored = true;
+    for (const absPath of queuedOpenPaths.splice(0)) routeLaunchFile(absPath, windowRecordFor(lastFocusedWindowId));
+    noticeRefusedFiles(queuedRefusedFiles.splice(0));
+    for (const handoff of queuedHandoffs.splice(0)) routeDesktopHandoff(handoff);
+  });
 }
 
 function routeHandedPath(absPath: string): void {
@@ -2305,36 +2303,10 @@ function routeHandedPath(absPath: string): void {
   routeOpenPath(absPath, { fromWindowId: lastFocusedWindowId });
 }
 
-const REFUSED_FILE_REASONS: Record<FileService.RefusedLaunchFile["reason"], string> = {
-  missing: "isn't there any more — it may have been moved or deleted",
-  unsupported: "isn't a file type Splitpage opens"
-};
-
-function noticeRefusedFiles(refused: FileService.RefusedLaunchFile[]): void {
-  if (!refused.length) return;
-  if (!launchRestored) {
-    queuedRefusedFiles.push(...refused);
-    return;
-  }
-  const [only] = refused;
-  const options: Electron.MessageBoxOptions = {
-    type: "warning", title: "Splitpage", buttons: ["OK"], noLink: true,
-    message: "Could not open " + (refused.length === 1 && only ? only.name : refused.length + " files") + ".",
-    detail: refused.map(({ name, reason }) => name + " " + REFUSED_FILE_REASONS[reason] + ".").join("\n")
-  };
-  const w = windowRecordFor(lastFocusedWindowId);
-  if (!w || w.win.isDestroyed()) {
-    dialog.showMessageBox(options).catch(() => {});
-    return;
-  }
-  const win = w.win;
-  const open = (): void => {
-    if (!win.isDestroyed()) dialog.showMessageBox(win, options).catch(() => {});
-  };
-  // why: a box modal to a window that is not shown yet appears alone and disables that window while it loads
-  if (TEST_MODE || win.isVisible()) open();
-  else win.once("show", open);
-}
+const noticeRefusedFiles = createRefusedFilesNotice({
+  dialog, testMode: TEST_MODE, restored: () => launchRestored, queued: queuedRefusedFiles,
+  parentWindow: () => windowRecordFor(lastFocusedWindowId)?.win
+});
 
 function routeDesktopHandoff(handoff: SharedScriptIdentity | SharedBeatTarget): void {
   if (!launchRestored) {
@@ -2572,7 +2544,7 @@ const { registerTabStripIpc, routeSharedRecent } = createTabStripIpc({
 const { registerDocumentIpc } = createDocumentIpc({
   documentStateChanged: scheduleTabSuspension,
   tabOf, tabs, pathToTabId, tabOnFile, fileKeys, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
-  pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, restoreNotice,
+  pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, deliverMenuCommand, restoreNotice,
   routeOpenPath, draftStore: () => draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader,
   draftsPreviousSession: () => draftsPreviousSession, pendingDraftFlushes, nativeReplicaForDevice, routeSharedRecent,
   ...(sharedMediaForDevice && { sharedMediaForDevice }),
@@ -2598,7 +2570,7 @@ const { registerTestModeIpc } = createTestModeIpc({
 
 const { registerPrintIpc } = createPrintIpc({ pdfPrinter: createPdfPrinter({ app, session, WebContentsView }) });
 
-app.on("second-instance", (_event, argv, cwd) => {
+onSecondInstance((_event, argv, cwd) => {
   const args = app.isPackaged ? argv.slice(1) : argv.slice(2);
   const { files, refused } = launchFilesFrom(args, cwd);
   for (const f of files) routeHandedPath(f);

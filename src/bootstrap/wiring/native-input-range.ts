@@ -7,6 +7,10 @@ export function titleSelection(input: HTMLInputElement): CellRange | null {
     ? { from: input.selectionStart, to: input.selectionEnd } : null;
 }
 
+export function titleLine(text: string): string {
+  return text.replace(/^[\r\n]+|[\r\n]+$/g, "").replace(/[\r\n]+/g, " ");
+}
+
 export function readCellSelection(cell: Element): CellRange | null {
   return cell instanceof HTMLInputElement ? titleSelection(cell) : cellSelection(cell);
 }
@@ -111,7 +115,8 @@ export function inputRange(input: InputEvent, cell: Element): CellRange | null {
   const range = input.getTargetRanges?.()[0];
   if (!range) return input.inputType.startsWith("delete") && selection.from === selection.to ? null : selection;
   const from = domToPos(cell, range.startContainer, range.startOffset), to = domToPos(cell, range.endContainer, range.endOffset);
-  const closing = cell.lastChild?.nodeName === "BR" ? domToPos(cell, cell, cell.childNodes.length - 1) : null;
+  const last = cell.lastChild?.textContent === "\u200b" ? cell.lastChild.previousSibling : cell.lastChild;
+  const closing = last?.nodeName === "BR" ? domToPos(cell, cell, Array.prototype.indexOf.call(cell.childNodes, last)) : null;
   // why: a caret left past a closing break shows before it, where the browser's own range says the key lands
   if (closing !== null && selection.from === closing + 1 && selection.to === selection.from && from !== null && to === closing) return { from, to };
   if (selection.from === selection.to) {

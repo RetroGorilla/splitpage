@@ -47,6 +47,7 @@ if ($DocumentGuard) { Log 'document guard on: every page opened here gets docume
 # Own HttpListener rather than start.ps1: start.ps1 also does Start-Process on
 # the URL, which pops a real Edge window on the user's desktop.
 $script:ServerPs = $null
+$script:ServerState = $null
 $ServerAttempts = 3
 
 function Get-FreePort {
@@ -55,8 +56,14 @@ function Get-FreePort {
 }
 
 function Stop-ServerAttempt {
+  if ($script:ServerState -and $script:ServerState.listener) {
+    try { $script:ServerState.listener.Stop() } catch {}
+    try { $script:ServerState.listener.Close() } catch {}
+  }
+  $script:ServerState = $null
   if (-not $script:ServerPs) { return }
   try { $null = $script:ServerPs.BeginStop($null, $null) } catch {}
+  try { $script:ServerPs.Dispose() } catch {}
   $script:ServerPs = $null
 }
 
@@ -79,34 +86,41 @@ function Start-ServerOnce {
       '.css' = 'text/css; charset=utf-8'
     }
     $l = New-Object System.Net.HttpListener
+    $ready.listener = $l
     $l.Prefixes.Add("http://localhost:$port/")
     $l.Start()
     # why: suites open invitation links on 127.0.0.1, and http.sys answers 400 for a host with no prefix;
     # added after Start so a localhost conflict is still the first failure reported
     try { $l.Prefixes.Add("http://127.0.0.1:$port/") } catch { $l.Close(); throw }
     $ready.up = $true
-    while ($l.IsListening) {
-      $ctx = $l.GetContext()
-      $res = $ctx.Response
-      try {
-        $p = $ctx.Request.Url.AbsolutePath
-        if ($p -eq '/') { $p = '/index.html' }
-        $f = [System.IO.Path]::GetFullPath((Join-Path $root $p.TrimStart('/')))
-        if (-not $f.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) {
-          $res.StatusCode = 403
-        } elseif (-not (Test-Path $f -PathType Leaf)) {
-          $res.StatusCode = 404
-        } else {
-          $ext = [System.IO.Path]::GetExtension($f).ToLower()
-          $res.ContentType = if ($mime.ContainsKey($ext)) { $mime[$ext] } else { 'application/octet-stream' }
-          $b = [System.IO.File]::ReadAllBytes($f)
-          $res.ContentLength64 = $b.Length
-          $res.OutputStream.Write($b, 0, $b.Length)
-        }
-      } catch { $res.StatusCode = 500 } finally { $res.OutputStream.Close() }
-    }
+    try {
+      while ($l.IsListening) {
+        try { $ctx = $l.GetContext() } catch { break }
+        $res = $ctx.Response
+        try {
+          $p = $ctx.Request.Url.AbsolutePath
+          if ($p -eq '/') { $p = '/index.html' }
+          $f = [System.IO.Path]::GetFullPath((Join-Path $root $p.TrimStart('/')))
+          if (-not $f.StartsWith($root, [StringComparison]::OrdinalIgnoreCase)) {
+            $res.StatusCode = 403
+          } elseif (-not (Test-Path $f -PathType Leaf)) {
+            $res.StatusCode = 404
+          } else {
+            $ext = [System.IO.Path]::GetExtension($f).ToLower()
+            $res.ContentType = if ($mime.ContainsKey($ext)) { $mime[$ext] } else { 'application/octet-stream' }
+            $b = [System.IO.File]::ReadAllBytes($f)
+            $res.ContentLength64 = $b.Length
+            # why: HttpListener throws on writing a body to HEAD, turning /index.html into 500 (#2407)
+            if ($ctx.Request.HttpMethod -ne 'HEAD') {
+              $res.OutputStream.Write($b, 0, $b.Length)
+            }
+          }
+        } catch { $res.StatusCode = 500 } finally { try { $res.OutputStream.Close() } catch {} }
+      }
+    } finally { try { $l.Close() } catch {} }
   }
-  $ready = [hashtable]::Synchronized(@{ up = $false })
+  $ready = [hashtable]::Synchronized(@{ up = $false; listener = $null })
+  $script:ServerState = $ready
   $script:ServerPs = [PowerShell]::Create()
   $null = $script:ServerPs.AddScript($sb).AddArgument($Root).AddArgument($Port).AddArgument($ready)
   $null = $script:ServerPs.BeginInvoke()
@@ -802,6 +816,7 @@ try {
     Start-Sleep -Milliseconds 300
     Remove-Item -Recurse -Force $script:UserDataDir -ErrorAction SilentlyContinue
   }
+  Stop-ServerAttempt
   Log "done (exit $exit)"
 }
 exit $exit

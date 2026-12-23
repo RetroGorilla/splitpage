@@ -324,7 +324,7 @@ for (const result of ["delayed", "failed", "cancelled"] as const) {
           assert.deepEqual(await joining, { ok: false, reason: "opening-pending" });
           assert.deepEqual(await store.open(name, STORE_OPTIONS), { kind: "failed", reason: "locked" });
         }
-      } else assert.deepEqual(await joining, { ok: false, reason: "enter-failed" });
+      } else assert.deepEqual(await joining, { ok: false, reason: "quota" });
     } finally {
       release.resolve(undefined);
       gate.mock.restore();

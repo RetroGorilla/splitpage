@@ -5,3 +5,8 @@ export interface UndoControl {
   readonly redo: () => unknown;
   readonly last: () => unknown;
 }
+
+export interface UndoHold {
+  readonly allows: (direction: "undo" | "redo") => boolean;
+  readonly release: () => void;
+}
