@@ -394,7 +394,8 @@ export function setAutoSaveEnabled(on: boolean): void {
 
 export function followAutoSavePreference(change: PreferenceChange): void {
   if (!started || preferences().nameOf(change.key) !== "autosave") return;
-  if (started.autosave.follow(autosaveStored(change.value)) && started.autosave.enabled() && unsavedEdits()) scheduleAutoSave();
+  // why: a timer here would start with every other tab's, and two tabs on one file would write it at the same instant
+  started.autosave.follow(autosaveStored(change.value));
 }
 
 export function toggleAutoSave(): void {

@@ -29,9 +29,15 @@ wait said() === 'Unsaved changes'
 expect BF.autosave.pending() === false
 expect disk() == One.
 
-# --- on again in the first tab: the words already unsaved are written -------------
+# --- on again in the first tab: the second writes with its next edit, not before ---
 eval document.getElementById('settings-autosave').click();true
+wait menu() === 'true'
+expect BF.autosave.pending() === false
+expect said() == Unsaved changes
+expect disk() == One.
+expect putCaret()
+type next edit 
 wait said() === 'Saved'
-expect disk().then(t => t.indexOf('kept here') !== -1)
+expect disk().then(t => t.indexOf('kept here') !== -1 && t.indexOf('next edit') !== -1)
 expect menu() == true
 expect BF.autosave.enabled() === true

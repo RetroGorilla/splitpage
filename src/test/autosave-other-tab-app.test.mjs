@@ -86,7 +86,7 @@ for (const format4 of [false, true]) {
     assert.equal(status(), "Unsaved changes");
   });
 
-  beat("autosave turned on in another tab writes the words already unsaved here, once", async (t) => {
+  beat("autosave turned on in another tab writes the words already unsaved here only with the next edit, once", async (t) => {
     const file = opened(t, format4);
     otherTab("0");
     type("Kept. ");
@@ -95,7 +95,10 @@ for (const format4 of [false, true]) {
     otherTab("1");
     assert.deepEqual(shown(), everywhere(true));
     await wait(20000);
-    assert.deepEqual([written(file), file.commits.length, unsavedChanges()], ["Kept. One.", 1, false]);
+    assert.deepEqual([file.commits.length, unsavedChanges(), status()], [0, true, "Unsaved changes"]);
+    type("Next. ");
+    await wait(20000);
+    assert.deepEqual([written(file), file.commits.length, unsavedChanges()], ["Next. Kept. One.", 1, false]);
     assert.equal(status(), "Saved");
   });
 
