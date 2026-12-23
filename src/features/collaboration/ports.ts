@@ -102,6 +102,7 @@ export interface SharedPopoverPorts {
   readonly copy: (link: Promise<string>) => Promise<void>;
   readonly leave: () => Promise<void>;
   readonly open: () => void;
+  readonly stopped: () => void;
   readonly confirm: (message: string) => boolean;
 }
 

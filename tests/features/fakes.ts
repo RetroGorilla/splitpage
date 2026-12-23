@@ -132,6 +132,7 @@ export function fakeSharedPopover(overrides: Partial<SharedPopoverPorts> = {}) {
     copy: async () => {},
     leave: async () => {},
     open: () => {},
+    stopped: () => {},
     confirm: () => true,
     ...overrides
   };

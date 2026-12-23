@@ -29,6 +29,15 @@ export const PRODUCTION_SHEET_COLUMNS: readonly TableColumnDef[] = Object.freeze
 
 type DocumentRowView = DocumentView["rows"][number];
 
+function prepSceneHead(scene: { readonly letter: string; readonly name?: string | null }, key: string,
+  beats: readonly DocumentRowView[], listed: readonly DocumentRowView[], expanded: boolean): string {
+  const filmed = beats.filter(row => row.status === "shot").length;
+  return '<h3 class="prep-scene-head"><span>' + escapeHtml("Scene " + scene.letter + (scene.name ? " · " + scene.name : "")) + '</span>' +
+    '<span class="prep-scene-sum">' + filmed + ' of ' + beats.length + ' filmed</span>' +
+    (listed.some(row => row.status === "shot") ? '<button type="button" class="tag-quiet-btn" data-fold="' + escapeHtml(key) +
+      '" aria-pressed="' + expanded + '">' + (expanded ? "Hide filmed" : "Show filmed") + '</button>' : "") + '</h3>';
+}
+
 export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSet {
   let lastCtx: TagSheetRenderContext | null = null;
   const lifetimes: ReturnType<typeof createViewLifetime>[] = [];
@@ -299,16 +308,12 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
       const numbering = ports.document.numbering();
       const byRow = rowsByIndex(visible(ctx, onSetItems()));
       const scenes = doc ? numbering.scenes.flatMap(scene => {
-        const rows = doc.rows.slice(scene.start, scene.end).filter(row => byRow.has(row.id) && (!ctx.scope || ctx.scope.rowIds.has(row.id)));
+        const beats = doc.rows.slice(scene.start, scene.end).filter(row => !ctx.scope || ctx.scope.rowIds.has(row.id));
+        const rows = beats.filter(row => byRow.has(row.id));
         if (!rows.length) return [];
         const key = scene.id ?? "scene:" + scene.letter;
-        const filmed = rows.filter(row => row.status === "shot").length;
         const shown = showFilmed.has(key) ? rows : rows.filter(row => row.status !== "shot");
-        return ['<section class="prep-scene" data-scene="' + escapeHtml(key) + '">' +
-          '<h3 class="prep-scene-head"><span>' + escapeHtml("Scene " + scene.letter + (scene.name ? " · " + scene.name : "")) + '</span>' +
-          '<span class="prep-scene-sum">' + filmed + ' of ' + rows.length + ' filmed</span>' +
-          (filmed ? '<button type="button" class="tag-quiet-btn" data-fold="' + escapeHtml(key) + '" aria-pressed="' + showFilmed.has(key) + '">' +
-            (showFilmed.has(key) ? "Hide filmed" : "Show filmed") + '</button>' : "") + '</h3>' +
+        return ['<section class="prep-scene" data-scene="' + escapeHtml(key) + '">' + prepSceneHead(scene, key, beats, rows, showFilmed.has(key)) +
           shown.map(row => beatHtml(row, byRow.get(row.id) ?? [], ctx)).join("") + '</section>'];
       }) : [];
       root.innerHTML = scenes.length ? scenes.join("") : '<div class="sec-empty">' + escapeHtml(emptyText(ctx, "prep", "Nothing to prep yet.")) + '</div>';

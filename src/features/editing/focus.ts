@@ -55,7 +55,7 @@ export function mountEditorFocus(mount: EditorFocusMount): () => void {
 
   function onDocFocusIn(e: Event): void {
     const cellEl = isElement(e.target) ? e.target.closest(".cell-editable") : null;
-    const rowId = cellEl ? cellEl.getAttribute("data-id") : null;
+    const rowId = cellEl && ports.isScriptCell(cellEl) ? cellEl.getAttribute("data-id") : null;
     if (rowId) ports.focusedRow(rowId);
   }
 

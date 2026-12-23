@@ -69,25 +69,25 @@ type NativeEditorMode ="shared" | "standalone";
 
 export function openNativeStandaloneEditor(ports: SharedSwitchPorts, source: ValidatedDocument, failedClose: () => boolean) {
   const actor = ports.editor(), at = new Date(ports.now()).toISOString();
-  const options = { actor, sanitize: sanitizeHtml, noticeJournal: true as const };
+  const options = { actor: () => ports.editor(), sanitize: sanitizeHtml, noticeJournal: true as const };
   let writes: Format4StandaloneWrites | undefined;
   const native = openFormat4LiveSession({
     kind: "document", document: source, conversion: { cells: scriptCellOf, creation: source.docId, at, by: actor }
   }, options, value => { writes = value; });
   try {
-    return bindNativeEditor(ports, native, failedClose, actor, "standalone", writes);
+    return bindNativeEditor(ports, native, failedClose, "standalone", writes);
   } catch (error) { native.close(); throw error; }
 }
 
 export function openNativeEditor(ports: SharedSwitchPorts, source: ValidatedDocument, failedClose: () => boolean, stored?: Uint8Array) {
   const actor = ports.editor(), at = new Date(ports.now()).toISOString();
-  const options = { actor, sanitize: sanitizeHtml, noticeJournal: true as const };
+  const options = { actor: () => ports.editor(), sanitize: sanitizeHtml, noticeJournal: true as const };
   const native = stored ? openNativeSession({ kind: "stored-script", state: stored }, options) : openFormat4LiveSession({
     kind: "document", document: source, conversion: { cells: scriptCellOf, creation: source.docId, at, by: actor }
   }, options);
   try {
     if (stored && !native.isStoredScript()) throw new Error("The stored state does not hold a well-formed native script");
-    return bindNativeEditor(ports, native, failedClose, actor, "shared");
+    return bindNativeEditor(ports, native, failedClose);
   } catch (error) { native.close(); throw error; }
 }
 
@@ -100,16 +100,16 @@ function isShownCellChange(previous: DocumentShape | null, snapshot: DocumentSha
     && (field === buffered.field || field === "updatedAt" || field === "updatedBy"));
 }
 
-export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<typeof openNativeSession>, failedClose: () => boolean, actor = ports.editor(),
+export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<typeof openNativeSession>, failedClose: () => boolean,
   mode: NativeEditorMode = "shared", writes?: Format4StandaloneWrites) {
-  const options = { actor, sanitize: sanitizeHtml };
+  const currentEditor = () => ports.editor();
+  const options = { actor: currentEditor, sanitize: sanitizeHtml };
   const publication = nativePublication();
-  const currentEditor = mode === "standalone" ? () => ports.editor() : () => actor;
   const editAttribution = () => ({ at: new Date(ports.now()).toISOString(), by: currentEditor() });
   let input: ReturnType<typeof mountNativeSharedInput> | null = null, terminal: Uint8Array | null = null;
   let commandSession: Parameters<SharedEditorBackend["bind"]>[0] | null = null;
   let stopRecords: (() => void) | null = null;
-  const records = createNativeEditorRecords(native, () => commandSession, actor, ports.now, ports.report,
+  const records = createNativeEditorRecords(native, () => commandSession, currentEditor(), ports.now, ports.report,
     () => input?.finish(undefined, false, true) ?? null, writes ? (...args) => {
       const result = writes.restoreImage(...args);
       if (result.kind === "written") publish(undefined, true);

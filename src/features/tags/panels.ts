@@ -11,6 +11,7 @@ import type { ProductionPlace } from "../../core/production/places.ts";
 import type { Command, DeepReadonly, DocumentView } from "../../application/session/document-session.ts";
 import type { PresentedProductionEntry } from "../../core/production/index.ts";
 import type { TagCategoryLook } from "../../core/production/looks.ts";
+import { paintCountBadge, productionCount } from "./tab-badges.ts";
 
 type PanelTagStatus = (typeof TAG_STATUSES)[number];
 type PanelRowStatus = (typeof ROW_STATUSES)[number];
@@ -115,26 +116,12 @@ export function openGearPanel() {
   renderProduction();
 }
 
-function updateGearBadge(n: number) {
-  const badge = document.getElementById("gear-badge");
-  if (!badge) return;
-  if (n > 0) { badge.hidden = false; badge.textContent = n > 99 ? "99+" : String(n); }
-  else badge.hidden = true;
-}
-
 export function updateGearCount() {
-  updateGearBadge((ports as TagPanelPorts).document.current() ? gearEntries().length : 0);
-}
-
-function updateProductionBadge(n: number) {
-  const badge = document.getElementById("production-badge");
-  if (!badge) return;
-  if (n > 0) { badge.hidden = false; badge.textContent = n > 99 ? "99+" : String(n); }
-  else badge.hidden = true;
+  paintCountBadge("gear-badge", (ports as TagPanelPorts).document.current() ? gearEntries().length : 0);
 }
 
 export function updateProductionCount() {
-  updateProductionBadge((ports as TagPanelPorts).document.current() ? productionEntries().length : 0);
+  paintCountBadge("production-badge", (ports as TagPanelPorts).document.current() ? productionCount(productionEntries()) : 0);
 }
 
 export function productionPanelsOpen() {
@@ -155,7 +142,7 @@ export function renderGearList() {
   if (!panel || panel.hidden || !(ports as TagPanelPorts).document.current()) return;
   const listEl = document.getElementById("gear-list") as HTMLElement;
   const entries = gearEntries();
-  updateGearBadge(entries.length);
+  paintCountBadge("gear-badge", entries.length);
   updateGearHeadCount(entries.length);
 
   document.querySelectorAll("#gear-modes [data-group]").forEach(function (b) {
@@ -1044,7 +1031,7 @@ function renderProductionPanel() {
   if ((ports as TagPanelPorts).selection.selectedKeys().length) (ports as TagPanelPorts).selection.prune(entries);
   renderProductionList(entries);
   renderBulkBar(entries);
-  updateProductionBadge(entries.length);
+  paintCountBadge("production-badge", productionCount(entries));
 }
 
 function renderProductionList(entries?: readonly PresentedProductionEntry[]) {

@@ -1,0 +1,21 @@
+# The number on Production counts what Production's Items tab lists (Post's items
+# are Post's), and a scene on Prep counts all its beats, with items or without.
+open
+viewport 1440 900
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=s=>document.querySelector(s);const tag=(cat,name,text)=>'<span class="tag-anchor" data-tag-cat="'+cat+'" data-tag-name="'+name+'" contenteditable="false">'+text+'</span>';window.badge=()=>Q('#production-badge').textContent;window.items=()=>Q('#workspace .sheet-tab[data-view-id="items"]').textContent;window.scene=()=>Q('#workspace .prep-scene-sum').textContent;F.openFile(new File([JSON.stringify({schema:2,title:'Counts',paragraphsDecided:true,rows:[{id:'r1',visualText:'A '+tag('prop','Mug','mug')+' and '+tag('vfx','Lower third','lower third')+' '+tag('sound','Gulls','gulls'),audioText:'One',status:'todo'},{id:'r2',visualText:'Door',audioText:'Two',status:'shot'},{id:'r3',visualText:'A '+tag('location','Harbour','harbour'),audioText:'Three',status:'todo'}],people:[],productionTags:[],comments:[]})],'counts.splitpage'));true
+wait F.state().title==='Counts'
+wait badge()==='2'
+jsclick #btn-production
+wait Q('#workspace .sheet-tab[data-view-id="items"]')
+expect items()==='Items2'
+click #workspace .sheet-tab[data-view-id="prep"]
+wait Q('#workspace .prep-scene-sum')
+expect scene()==='1 of 3 filmed' && !Q('#workspace [data-fold]')
+shot 2387-production-counts
+jsclick #btn-split
+eval S.enter()
+wait S.read().peer!==null && badge()==='2'
+jsclick #btn-production
+wait Q('#workspace .prep-scene-sum')
+expect scene()==='1 of 3 filmed'
