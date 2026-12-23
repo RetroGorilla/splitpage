@@ -96,6 +96,18 @@ function assertUntouchedAttribution(before: DocumentShape, after: DocumentShape,
   }
 }
 
+test("a fold into an edit declares no new attribution for a paragraph flag", () => {
+  const h = opened(), undo = undoFor(h);
+  assert.equal(undo.foldIntoEdit(null, () => false, draft => {
+    const row = draft.rows[0];
+    if (!row) return false;
+    row.paragraphStart = true;
+    return true;
+  }), true);
+  assert.deepEqual(h.published.at(-1)?.changes.cells, [{ rowId: "a", field: "paragraphStart" }]);
+  h.session.dispose();
+});
+
 test("paragraph-only command changes preserve attribution forward, on undo and on redo", () => {
   for (const [command, rowId] of [
     [moveBeatCommand("b", "a", false), "a"], [swapBeatsCommand("b", -1), "a"],

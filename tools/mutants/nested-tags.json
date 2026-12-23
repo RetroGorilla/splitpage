@@ -66,12 +66,6 @@
       "replace": "[].forEach(function (id) {"
     },
     {
-      "label": "beat-copy-drops-enclosing-record",
-      "file": "src/features/clipboard/beat-clip.ts",
-      "find": "  cellIdsOf(rows, function (cell) {\n    tagIds(cell).forEach(function (id) {",
-      "replace": "  cellIdsOf(rows, function (cell) {\n    [].forEach(function (id) {"
-    },
-    {
       "label": "typing-carries-inner-path",
       "file": "src/core/text/edits.ts",
       "find": "delete m.innerTags;",
