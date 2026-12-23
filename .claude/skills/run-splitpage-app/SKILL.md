@@ -707,7 +707,10 @@ the app.
   open-transition (e.g. `.comments-panel`'s 0.18s transform), which could
   briefly measure zero size the same way. A panel that is still sliding in
   has a size and passes that hit test, so `click` also waits, for at most
-  1.5 seconds, until the target keeps the same box for three frames.
+  1.5 seconds, until the target keeps the same box for three frames and no
+  animation that can move it is running. The second part matters where a
+  transition starts after a delay, such as the beats closing up when Hide
+  filmed is turned on: the page stands still first and moves a moment later.
 - **A CSS fade-out reads its starting value until a frame after it starts, and
   that frame can be late.** A transition keeps its before-change value until
   the document timeline passes the frame it began in. An opacity or transform

@@ -460,11 +460,15 @@ async function measureForClick(e, sel) {
   if (!inView) el.scrollIntoView({block:'center'});
   const frame = () => new Promise(done => { requestAnimationFrame(done); setTimeout(done, 100); });
   const until = performance.now() + 1500;
+  const moves = /width|height|margin|padding|top|right|bottom|left|inset|transform|translate|scale|gap|grid|flex/i;
+  const moving = () => document.getAnimations().some(a => { const t = a.effect && a.effect.getComputedTiming();
+    return a.playState === 'running' && t && t.endTime - a.currentTime < 1500
+      && a.effect.getKeyframes().some(k => Object.keys(k).some(name => moves.test(name))); });
   let r = el.getBoundingClientRect();
   for (let same = 0; same < 3 && performance.now() < until;) {
     await frame();
     const now = el.getBoundingClientRect();
-    same = now.left === r.left && now.top === r.top && now.width === r.width && now.height === r.height ? same + 1 : 0;
+    same = now.left === r.left && now.top === r.top && now.width === r.width && now.height === r.height && !moving() ? same + 1 : 0;
     r = now;
   }
   const x = r.left + r.width / 2, y = r.top + r.height / 2;
