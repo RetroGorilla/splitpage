@@ -1,9 +1,8 @@
 export function mountScriptPlace(window: Window) {
   const document = window.document;
-  const performance = window.performance;
   const requestAnimationFrame = (run: FrameRequestCallback) => window.requestAnimationFrame(run);
   let disposed = false;
-  let placeHold: { el: Element; y: number; frac: number; until: number; frames: number } | null = null;
+  let placeHold: { el: Element; y: number; frac: number; frames: number } | null = null;
   let placeFrame = 0;
 
   function scriptTopY() {
@@ -37,10 +36,10 @@ export function mountScriptPlace(window: Window) {
   }
 
   function holdScriptPlace() {
-    if (placeHold) { placeHold.until = performance.now() + 1000; return; }
+    if (placeHold) { placeHold.frames = 0; return; }
     const place = readPlace();
     if (!place) return;
-    placeHold = { ...place, until: performance.now() + 1000, frames: 0 };
+    placeHold = { ...place, frames: 0 };
     if (!placeFrame) placeFrame = requestAnimationFrame(stepScriptPlace);
   }
 
@@ -69,7 +68,7 @@ export function mountScriptPlace(window: Window) {
     const row = document.querySelector(".topbar-row");
     const moving = (root && root.getAnimations().length) || (row && row.getAnimations().length);
     if (moving) h.frames = Math.min(h.frames, 1);
-    if ((h.frames > 3 && !moving) || performance.now() > h.until) { placeHold = null; return; }
+    if (h.frames > 3 && !moving) { placeHold = null; return; }
     placeFrame = requestAnimationFrame(stepScriptPlace);
   }
 
