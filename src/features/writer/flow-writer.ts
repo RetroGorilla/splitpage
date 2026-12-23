@@ -2,14 +2,14 @@ import type { TextInsertion } from "../../application/session/ports.ts";
 import { standaloneFlowCommand } from "../../application/commands/flow.ts";
 import type { UndoDirection } from "../../application/editing/undo/undo.ts";
 import type { Command, CommandOutcome, DocumentStructureIntent } from "../../application/session/document-session.ts";
-import { beatPos, caretAt, comparePos, isCollapsed, logicalText, orderedRange, withinOneBeat } from "../../core/flow/flow.ts";
+import { beatPos, caretAt, isCollapsed, logicalText, orderedRange, withinOneBeat } from "../../core/flow/flow.ts";
 import { setVisualForRange } from "../../core/flow/visual.ts";
 import type { FlowDoc, FlowOutcome, FlowRange, FlowRow, FlowSelectionPair } from "../../core/flow/flow.ts";
 import { addComment, breakLine, deleteRange, insertCell, insertOnOwnLines } from "../../core/text/edits.ts";
 import type { MarkName, Run } from "../../core/text/runs.ts";
 import { createSurface } from "./flow-surface.ts";
 import type { FlowWriter, FlowWriterPorts, SharedReplay } from "./ports.ts";
-import { flowMatchStart, searchFlow, visualMatchHighlight } from "./flow-find.ts";
+import { firstMatchFrom, searchFlow, visualMatchHighlight } from "./flow-find.ts";
 import { replaceFlowMatches } from "../../core/flow/find-replace.ts";
 import { rowSlots } from "../../core/document/gallery.ts";
 import { escapeHtml, safeImageSrc } from "../../core/document/text-policy.ts";
@@ -18,6 +18,7 @@ import { autoLinkCell } from "../../core/text/links.ts";
 import { cellLength } from "../../core/text/runs.ts";
 import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
 import { createFlowVisualBox } from "./flow-visual-box.ts";
+import { createFindReturn } from "./find-return.ts";
 import { ensureCaretSpots } from "../common/dom.ts";
 import { clipboardContent, clipboardEndsInBlock, clipboardInlineSpaces, layoutClipboardBlocks } from "../common/clipboard-blocks.ts";
 import { tidyClipboardHtml } from "../common/clipboard-html.ts";
@@ -197,6 +198,9 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
     }
   });
 
+  const home = createFindReturn({ epoch, doc: ports.doc, cellOf: row => ports.flow.cells(row.audioText), finish: surface.finish,
+    place: range => { surface.place(range, true); }, fallback: surface.focusBack, visual: () => visual });
+
   function rowOf(rowId: string): FlowRow | undefined {
     return ports.doc().rows.find(row => row.id === rowId);
   }
@@ -331,29 +335,25 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
       },
       leave: match => {
         if (!isCurrent()) return;
-        if (match?.kind === "visual") {
+        if (!match) { home.goBack(); return; }
+        home.drop();
+        if (match.kind === "visual") {
           writer.openVisual(match.rowId, visualMatchHighlight(ports.doc(), match, ports.flow));
           visual?.close(false);
           caret(match.rowId, 0);
         }
-        else if (match) surface.place(match.range, true);
-        else surface.focusBack();
+        else surface.place(match.range, true);
       },
-      selection: () => isCurrent() ? surface.finish() : null,
+      hold: from => isCurrent() ? home.hold(from) : null,
       pickedText: () => {
         const range = surface.selection();
         return range && !isCollapsed(range) ? logicalText(ports.doc(), range, ports.flow) : "";
       },
-      firstFrom: (matches, range) => {
-        if (!range) return 0;
-        const from = orderedRange(ports.doc(), range).from;
-        const index = matches.findIndex(match => comparePos(ports.doc(), flowMatchStart(match), from) >= 0);
-        return index < 0 ? 0 : index;
-      }
+      firstFrom: (matches, range) => firstMatchFrom(ports.doc(), matches, range)
     },
     isCurrent,
     finish: () => { visual?.close(false); return isCurrent() ? surface.finish() : null; },
-    repaint: restore => { if (isCurrent()) { surface.repaint(restore); visual?.refresh(restore); } },
+    repaint: restore => { if (isCurrent()) { surface.repaint(restore); visual?.refresh(restore); home.follow(); } },
     canKeepShownBeat: (rowId, el, row) => isCurrent() && surface.canKeepShownBeat(rowId, el, row),
     markShownBeat: (rowId, el, row) => { if (isCurrent()) surface.markShownBeat(rowId, el, row); },
     placeVisualAside: () => { if (isCurrent()) visual?.refresh(); },
@@ -386,6 +386,7 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
       visual = null;
     },
     dispose: () => {
+      home.drop();
       ports.closeFind?.();
       observer.disconnect();
       visual?.dispose();

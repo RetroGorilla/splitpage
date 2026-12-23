@@ -1,7 +1,7 @@
 import "../../../src/test/_dom.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createHideShot, hiddenShotStripHtml, mountHideShotSwitch } from "../../../src/features/rows/hide-shot.ts";
+import { createHideShot, followBeatInUse, hiddenShotStripHtml, mountHideShotSwitch } from "../../../src/features/rows/hide-shot.ts";
 import type { ShotGroup, ShotRow } from "../../../src/application/shot-hiding.ts";
 import { fakeNotices } from "../fakes.ts";
 
@@ -67,4 +67,36 @@ test("hide shot: a strip's ids expand through the owner, and groups render as st
   controls.set(true);
   const html = controls.renderGroups([{ id: "r1", status: "shot" }, { id: "r2", status: "todo" }], (row, index) => "[" + row.id + "@" + index + "]");
   assert.equal(html, hiddenShotStripHtml(["r1"]) + "[r2@1]");
+});
+
+test("beat in use: the caret, a box in the beat and a comment box or tag list opened from it count; the status button and other places do not", () => {
+  document.body.innerHTML = '<div id="rows"><div class="row" data-id="r1"><button class="status-btn"></button><button class="row-more"></button>' +
+    '<input class="row-read-input"></div></div><div id="comment-modal"><input></div><div class="tag-field"><input></div><input id="doc-title">';
+  const used: (string | null)[] = [];
+  const now = () => used[used.length - 1];
+  const focus = (selector: string) => { (document.querySelector(selector) as HTMLElement).focus(); };
+  const stop = followBeatInUse(document, (rowId) => { used.push(rowId); });
+  for (const box of ["#comment-modal input", ".tag-field input"]) {
+    focus(".row-read-input");
+    assert.equal(now(), "r1");
+    focus(box);
+    assert.equal(now(), "r1", box);
+    focus("#doc-title");
+    assert.equal(now(), null);
+    focus(box);
+    assert.equal(now(), null, "opened from the title");
+  }
+  focus(".row-more");
+  assert.equal(now(), "r1");
+  document.querySelector(".row-more")?.dispatchEvent(new window.FocusEvent("focusout", { bubbles: true }));
+  assert.equal(now(), "r1", "the window lost focus, the page did not");
+  focus(".status-btn");
+  assert.equal(now(), null);
+  focus(".row-more");
+  (document.activeElement as HTMLElement).blur();
+  assert.equal(now(), null);
+  const before = used.length;
+  stop();
+  focus(".row-more");
+  assert.equal(used.length, before);
 });

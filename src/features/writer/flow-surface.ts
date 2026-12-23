@@ -11,7 +11,6 @@ import type { FlowDoc, FlowEdit, FlowOutcome, FlowPorts, FlowPos, FlowRange, Flo
 import { typingMarks } from "../../core/text/edits.ts";
 import { storesSameText, toHtml } from "../../core/text/html.ts";
 import { cellLength, cleanText, projection } from "../../core/text/runs.ts";
-import { editorKeys, resolveSelection, takeSnapshot } from "../../core/text/selection.ts";
 import { deriveDocumentNumbering } from "../../core/document/numbering.ts";
 import { hasSetLength } from "../../core/document/timing.ts";
 import { formatDuration } from "../../core/production/timing.ts";
@@ -19,6 +18,7 @@ import type { MarkName, Marks, Run } from "../../core/text/runs.ts";
 import { domKeys, domToPos, posToDom } from "../common/cell-dom.ts";
 import { ensureCaretSpots, isCaretSpot, protectedTagAt } from "../common/dom.ts";
 import { createFlowBeatMenu } from "./flow-beat-menu.ts";
+import { flowDocKeys, mapFlowRange } from "./flow-range-map.ts";
 import type { EditorSelection } from "../../application/editing/selection.ts";
 import type { CommonDocumentSession, DocumentStructureIntent } from "../../application/session/document-session.ts";
 
@@ -445,41 +445,13 @@ export function createSurface(ports: SurfacePorts): Surface {
   // why: the app paints from outside on undo, reloads and merges; a beat whose text changed gets a new DOM, so the
   // selection is carried across by model position. Composing text must never be repainted, so that waits.
   function remapForRepaint(range: FlowRange): FlowRange | null {
-    const key = (pos: FlowPos) => pos.kind === "beat" ? "beat:" + pos.rowId : "heading:" + pos.sceneId;
     const shown = new Map(Array.from(root.querySelectorAll<HTMLElement>(".wr-beat, .wr-heading"), el =>
       [el.classList.contains("wr-beat") ? "beat:" + el.dataset.id : "heading:" + el.dataset.scene, el]));
-    const doc = ports.doc();
-    const current = new Map(flowOf(doc).flatMap(block => block.kind === "heading"
-      ? [["heading:" + block.scene.id, block.scene.name.split("")]] as [string, readonly string[]][]
-      : block.beats.map(row => ["beat:" + row.id, editorKeys(cellOf(row))] as [string, readonly string[]])));
-    const world = { epoch, order: [...current.keys()], keys: (id: string) => current.get(id) ?? null };
-    const order = [...shown.keys()];
-    const shownKeys = (pos: FlowPos): readonly string[] | null => {
-      const el = shown.get(key(pos));
-      return el ? pos.kind === "beat" ? domKeys(el) : (el.textContent ?? "").split("") : null;
+    const keys = (id: string): readonly string[] | null => {
+      const el = shown.get(id);
+      return el ? el.classList.contains("wr-beat") ? domKeys(el) : (el.textContent ?? "").split("") : null;
     };
-    const resolve = (pos: FlowPos, inside: -1 | 0 | 1): FlowPos | null => {
-      const id = key(pos), keys = shownKeys(pos);
-      if (!keys) return null;
-      if (inside === -1 && !pos.offset) return current.has(id) ? pos : null;
-      const snapshot = takeSnapshot({ epoch, rowId: id, field: "audioText", anchor: pos.offset, head: pos.offset + inside,
-        affinity: pos.offset > 0 ? "backward" : "forward" }, keys, order);
-      const mapped = resolveSelection(snapshot, world);
-      if (!mapped || snapshot.selection.anchor !== snapshot.selection.head && mapped.anchor === mapped.head) return null;
-      return mapped.rowId.startsWith("beat:") ? beatPos(mapped.rowId.slice(5), mapped.anchor) : headingPos(mapped.rowId.slice(8), mapped.anchor);
-    };
-    if (!isCollapsed(range)) {
-      const backward = (order.indexOf(key(range.anchor)) - order.indexOf(key(range.head)) || range.anchor.offset - range.head.offset) > 0;
-      const anchor = resolve(range.anchor, backward ? -1 : 1), head = resolve(range.head, backward ? 1 : -1);
-      if (anchor && head) return { anchor, head };
-      if (rangeFits(range) && [range.anchor, range.head].every(pos => {
-        const keys = shownKeys(pos);
-        return !keys || keys.length === current.get(key(pos))?.length;
-      })) return range;
-    }
-    // why: an end whose own letter is gone marks no words any more, and guessing would let the next key hit others
-    const caret = resolve(range.head, 0);
-    return caret && caretAt(caret);
+    return mapFlowRange(range, { order: [...shown.keys()], keys }, flowDocKeys(ports.doc(), cellOf), epoch);
   }
 
   function repaint(restore = false): void {

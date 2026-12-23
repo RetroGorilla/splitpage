@@ -31,6 +31,7 @@ export interface ShotHiding {
   readonly set: (on: boolean) => boolean;
   readonly hidden: (row: ShotRow) => boolean;
   readonly groups: <R extends ShotRow>(rows: readonly R[]) => ShotGroup<R>[];
+  readonly use: (rowId: string | null) => void;
   readonly armGrace: (rowId: string) => void;
   readonly clearGrace: (rowId: string) => void;
   readonly reveal: (rowId: string) => void;
@@ -41,6 +42,8 @@ export interface ShotHiding {
 
 export function createShotHiding(ports: ShotHidingPorts): ShotHiding {
   let expanded = new Set<string>();
+  let used: string | null = null;
+  const kept = new Set<string>();
   const timers = new Map<string, unknown>();
   const listeners: (() => void)[] = [];
 
@@ -62,6 +65,18 @@ export function createShotHiding(ports: ShotHidingPorts): ShotHiding {
     timers.delete(rowId);
   }
 
+  function armGrace(rowId: string): void {
+    expanded.add(rowId);
+    kept.delete(rowId);
+    stopTimer(rowId);
+    timers.set(rowId, ports.timers.start(function () {
+      timers.delete(rowId);
+      if (rowId === used) { kept.add(rowId); return; }
+      expanded.delete(rowId);
+      announce();
+    }, SHOT_HIDE_GRACE_MS));
+  }
+
   return Object.freeze({
     on: on,
     set: function (next: boolean): boolean {
@@ -69,6 +84,7 @@ export function createShotHiding(ports: ShotHidingPorts): ShotHiding {
       if (want === on()) return false;
       ports.flags.setHideShot(want);
       if (want) expanded = new Set<string>();
+      kept.clear();
       ports.remember(want);
       announce();
       return true;
@@ -76,6 +92,11 @@ export function createShotHiding(ports: ShotHidingPorts): ShotHiding {
     hidden: hidden,
     groups: function <R extends ShotRow>(rows: readonly R[]): ShotGroup<R>[] {
       const items: ShotGroup<R>[] = [];
+      const open = rows.find(function (row) { return row.id === used; });
+      if (open && hidden(open)) {
+        expanded.add(open.id);
+        kept.add(open.id);
+      }
       let i = 0;
       while (i < rows.length) {
         const row = rows[i] as R;
@@ -92,15 +113,15 @@ export function createShotHiding(ports: ShotHidingPorts): ShotHiding {
       }
       return items;
     },
-    armGrace: function (rowId: string): void {
-      expanded.add(rowId);
-      stopTimer(rowId);
-      timers.set(rowId, ports.timers.start(function () {
-        timers.delete(rowId);
-        expanded.delete(rowId);
-        announce();
-      }, SHOT_HIDE_GRACE_MS));
+    use: function (rowId: string | null): void {
+      const left = used;
+      if (rowId === left) return;
+      used = rowId;
+      if (left === null || !on()) return;
+      const row = ports.rows()?.find(function (held) { return held.id === left; });
+      if (row && (kept.has(left) || hidden(row))) armGrace(left);
     },
+    armGrace: armGrace,
     clearGrace: stopTimer,
     reveal: function (rowId: string): void {
       const rows = ports.rows();
@@ -128,6 +149,8 @@ export function createShotHiding(ports: ShotHidingPorts): ShotHiding {
     dispose: function (): void {
       Array.from(timers.keys()).forEach(stopTimer);
       expanded = new Set<string>();
+      kept.clear();
+      used = null;
       listeners.length = 0;
     }
   });

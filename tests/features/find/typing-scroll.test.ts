@@ -71,7 +71,7 @@ test("Writer: typing in the script with Find open marks the match without scroll
   const find = finder({
     visuals: () => false, setVisuals: () => {}, search: () => ({ matches: [{ kind: "narration", range }], inTags: 0 }),
     reveal: (_match, scroll) => { scrolls.push(scroll); return null; },
-    replace: () => false, leave: () => {}, selection: () => null, pickedText: () => "", firstFrom: () => 0
+    replace: () => false, leave: () => {}, hold: () => null, pickedText: () => "", firstFrom: () => 0
   });
   try {
     assert.deepEqual(scrolls, [true]);

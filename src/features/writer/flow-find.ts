@@ -1,11 +1,18 @@
-import { beatPos, comparePos, findInFlow } from "../../core/flow/flow.ts";
-import type { FlowDoc, FlowPorts, FlowPos } from "../../core/flow/flow.ts";
+import { beatPos, comparePos, findInFlow, orderedRange } from "../../core/flow/flow.ts";
+import type { FlowDoc, FlowPorts, FlowPos, FlowRange } from "../../core/flow/flow.ts";
 import { countInTags, findInCell } from "../../core/text/search.ts";
 import { sliceCell } from "../../core/text/edits.ts";
 import type { WriterSearchMatch, WriterSearchResults } from "../common/writer-find.ts";
 
-export function flowMatchStart(match: WriterSearchMatch): FlowPos {
+function flowMatchStart(match: WriterSearchMatch): FlowPos {
   return match.kind === "visual" ? beatPos(match.rowId, 0) : match.range.anchor;
+}
+
+export function firstMatchFrom(doc: FlowDoc, matches: readonly WriterSearchMatch[], range: FlowRange | null): number {
+  if (!range) return 0;
+  const from = orderedRange(doc, range).from;
+  const index = matches.findIndex(match => comparePos(doc, flowMatchStart(match), from) >= 0);
+  return index < 0 ? 0 : index;
 }
 
 export function visualMatchHighlight(doc: FlowDoc, match: WriterSearchMatch & { readonly kind: "visual" }, ports: FlowPorts) {
