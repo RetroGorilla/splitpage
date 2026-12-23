@@ -241,6 +241,16 @@ for (const [name, { fields, label, read, value, was, image }] of Object.entries(
   });
 }
 
+for (const format4 of [true, false]) test((format4 ? "Format 4" : "legacy") + " refuses a name card whose picture is gone and keeps the card", async t => {
+  openSolo(t, conflict({ field: "visualImage", conflictField: "Picture name “Mine”", imageValue: ref("d"), titleValue: "Mine" }), { format4 });
+  const show = t.mock.method(notices, "show", () => {}), before = items(currentDocument());
+  restoreConflictValue("c1");
+  await tick();
+  assert.equal(items(currentDocument()), before);
+  assert.deepEqual(currentDocument().comments.map(comment => comment.id), ["c1"]);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments.slice(0, 2)), [["That picture is no longer in this beat, so its name was not changed.", "warn"]]);
+});
+
 test("every solo export captures typing still in the cell and matches the live script", async t => {
   openSolo(t, { title: "Export me", rows: [{ id: "r1", audioText: "Hello", visualText: "Wide" }, { id: "r2", audioText: "Bye", visualText: "Close" }] });
   typeAt(splitCell(), 5, " typed words");

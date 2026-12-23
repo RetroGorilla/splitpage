@@ -5,6 +5,7 @@ import {
   removeGallerySlot, replaceGalleryPicture, rowSlots, setRowSlots, setVideoThumbnail, videoLinkKey
 } from "../../../src/core/document/gallery.ts";
 import type { GalleryRow, Slot, VideoLink } from "../../../src/core/document/gallery.ts";
+import { restoredGallerySlots } from "../../../src/core/merge/gallery.ts";
 import { mergeRows } from "../../../src/core/merge/rows.ts";
 import type { MergeConflict, MergeRow } from "../../../src/core/merge/rows.ts";
 import { textMergeContext } from "../../../src/core/merge/text-field.ts";
@@ -285,6 +286,55 @@ test("without a shared earlier copy both galleries stay whole", () => {
   });
 });
 
+test("an item one copy chose as the cover stays the cover when the other copy deleted it", () => {
+  for (const at of [1, 2]) bothWays(STRIP(), edited(STRIP(), toCover(at)), edited(STRIP(), row => removeGallerySlot(row, at)), ({ row, conflicts }) => {
+    const [first, ...rest] = [at, ...[0, 1, 2].filter(i => i !== at)].map(i => shown(STRIP())[i]);
+    assert.deepEqual([shown(row), conflicts], [[first, ...rest], []]);
+  });
+});
+
+test("an item that was only moved, or moved up when the old cover was deleted, stays deleted", () => {
+  const without = (at: number) => edited(STRIP(), row => removeGallerySlot(row, at));
+  bothWays(STRIP(), edited(STRIP(), row => moveGallerySlot(row, 2, 1)), without(2), ({ row, conflicts }) => {
+    assert.deepEqual([shown(row), conflicts], [[item(A), item(B, video("take"))], []]);
+  });
+  bothWays(STRIP(), without(0), without(1), ({ row }) => { assert.deepEqual(shown(row), [item(C)]); });
+});
+
+test("a chosen cover beats a picture that only moved up when the other copy deleted the old cover", () => {
+  bothWays(STRIP(), edited(STRIP(), toCover(2)), edited(STRIP(), row => removeGallerySlot(row, 0)), ({ row }) => {
+    assert.deepEqual(shown(row), [item(C), item(B, video("take"))]);
+  });
+});
+
+test("a cover that carries another picture's link does not replace the old cover the other copy edited", () => {
+  const base = gallery({ ref: A, name: "n1", links: [url("l1")] }, { ref: B, links: [url("l2")] });
+  const mine = gallery({ ref: D, name: "rep4", links: [url("l2")] });
+  const theirs = gallery({ ref: A, name: "n1", links: [url("l1"), url("a7")] });
+  bothWays(base, mine, theirs, ({ row }) => {
+    const old = rowSlots(row).find(slot => slot.ref?.sha256 === A.sha256);
+    assert.deepEqual([old?.name, old?.links.map(link => link.href)], ["n1", [url("l1").href, url("a7").href]]);
+    assert.ok(rowSlots(row).some(slot => slot.ref?.sha256 === D.sha256));
+  });
+});
+
+test("using my version of a name finds a picture drawn on since, prefers it to a video's thumbnail, and refuses a picture that is gone", () => {
+  const names = (row: Row, ref: typeof A) => restoredGallerySlots(row, ref, "Mine")?.map(slot => slot.name);
+  const drawn = edited(STRIP(), row => annotateGallerySlot(row, 2, E, C, [PEN]));
+  assert.deepEqual(names(drawn, C), ["a.png", "", "Mine"]);
+  assert.deepEqual(names(gallery({ ref: D }, { ref: A, links: [video("take")] }, { ref: A }), A), ["", "", "Mine"]);
+  assert.deepEqual(names(gallery({ ref: D }, { ref: A, links: [video("take")] }), A), ["", "Mine"]);
+  assert.equal(names(STRIP(), E), undefined);
+});
+
+test("using my version of a cover never moves a video that only shares the picture", () => {
+  const restored = (row: Row) => { const out = copy(row); setRowSlots(out, restoredGallerySlots(row, A) ?? []); return shown(out); };
+  const take = item(A, video("take"));
+  assert.deepEqual(restored(gallery({ ref: D }, { ref: A, links: [video("take")] }, { ref: A })), [item(A), item(D), take]);
+  assert.deepEqual(restored(gallery({ ref: D }, { ref: A, links: [video("take")] })), [item(A), item(D), take]);
+  assert.deepEqual(restored(gallery({ ref: A, links: [video("take")] }, { ref: D })), [item(A), take, item(D)]);
+});
+
 function seeded(seed: number): (below: number) => number {
   let state = (seed * 2654435761) >>> 0 || 1;
   return below => {
@@ -294,6 +344,24 @@ function seeded(seed: number): (below: number) => number {
 }
 
 function slotKey(slot: Slot): string { return galleryItemKey({ imageRef: slot.ref, links: slot.links }); }
+
+function isSameItem(a: Slot | undefined, b: Slot | undefined): boolean {
+  if (!a || !b) return false;
+  const isVideo = (slot: Slot) => slot.links.some(link => link.poster), drawnOn = (slot: Slot) => slot.annotation?.imageRef.sha256 ?? slot.ref?.sha256;
+  return slotKey(a) === slotKey(b) || (!isVideo(a) && !isVideo(b) && !!drawnOn(a) && drawnOn(a) === drawnOn(b));
+}
+
+function chosenCoverOf(from: Row | null, side: Row): Slot | null {
+  const before = from ? rowSlots(from) : [], after = rowSlots(side), first = after[0];
+  if (!first || isSameItem(first, before[0]) || !before.slice(1).some(slot => isSameItem(slot, first))) return null;
+  return after.some(slot => isSameItem(slot, before[0])) ? first : null;
+}
+
+function replacementOf(from: Row | null, other: Row, chosen: Slot): Slot | undefined {
+  const before = from ? rowSlots(from) : [], after = rowSlots(other), at = before.findIndex(slot => isSameItem(slot, chosen));
+  if (after.some(slot => isSameItem(slot, chosen))) return undefined;
+  return after[at]?.links.some(link => before[at]?.links.some(old => videoLinkKey(old) === videoLinkKey(link))) ? after[at] : undefined;
+}
 
 interface Facts { pictures: Set<string>; links: Set<string>; names: Set<string>; marks: Set<string> }
 
@@ -311,6 +379,27 @@ function factsOf(row: Row | null, conflicts: readonly MergeConflict[] = []): Fac
     else if (ref) facts.pictures.add(ref.sha256);
   }
   return facts;
+}
+
+function checkChosenCovers(where: string, from: Row | null, copies: readonly [Row, Row], way: number, { row, conflicts }: ReturnType<typeof merge>): number {
+  const slots = rowSlots(row);
+  let checked = 0;
+  const mine = copies[way] as Row, theirs = copies[1 - way] as Row;
+  for (const side of [mine, theirs]) {
+    const chosen = chosenCoverOf(from, side);
+    if (!chosen) continue;
+    const cards = conflicts.filter(one => one.name === undefined).map(one => (one.mine as { sha256: string } | null)?.sha256);
+    const replacement = replacementOf(from, side === mine ? theirs : mine, chosen);
+    const held = [chosen, ...slots.filter(slot => isSameItem(slot, chosen) || isSameItem(slot, replacement))].some(slot => cards.includes(slot.ref?.sha256));
+    const first = isSameItem(slots[0], chosen) || (!!chosen.ref && slots[0]?.ref?.sha256 === chosen.ref.sha256)
+      || isSameItem(slots[0], replacement);
+    // why: a card holds only a picture, so a video without one that loses the cover has to be in the gallery
+    const listed = !chosen.ref && slots.some(slot => isSameItem(slot, chosen));
+    assert.ok(first || (side === mine && (held || listed)), where + ": a chosen cover is neither the cover nor on a card"
+      + JSON.stringify({ from: from && shown(from), copies: copies.map(shown), way, row: shown(row), conflicts }));
+    checked++;
+  }
+  return checked;
 }
 
 function randomEdit(pick: (below: number) => number, row: Row, tag: string): void {
@@ -346,7 +435,7 @@ test("seeded galleries: nothing either copy has, and the other did not delete, g
     if (!from) seen.noBase++;
     if (copies.some(row => JSON.stringify(row.imageRef) !== JSON.stringify(base.imageRef))) seen.covers++;
     const results = [merge(from, copies[0], copies[1]), merge(from, copies[1], copies[0])];
-    for (const { row, conflicts } of results) {
+    results.forEach(({ row, conflicts }, way) => {
       if (conflicts.length) seen.conflicts++;
       const kept = factsOf(row, conflicts);
       const drawnOver = new Set(rowSlots(row).flatMap(slot => slot.annotation ? [slot.annotation.imageRef.sha256] : []));
@@ -373,14 +462,15 @@ test("seeded galleries: nothing either copy has, and the other did not delete, g
         }
         for (const link of root.links) {
           const holders = rowSlots(side).filter(slot => slot.links.some(one => videoLinkKey(one) === link));
-          if (other.links.has(link) || !holders.length || !holders.every(slot => rootSlots.some(one => JSON.stringify(one) === JSON.stringify(slot)))) continue;
+          if (other.links.has(link) || !holders.length || holders.some(slot => isSameItem(slot, chosenCoverOf(from, side) ?? undefined)) || !holders.every(slot => rootSlots.some(one => JSON.stringify(one) === JSON.stringify(slot)))) continue;
           assert.ok(!kept.links.has(link), "seed " + seed + ": " + link + " came back" + JSON.stringify({ from: from && shown(from), copies: copies.map(shown), row: shown(row) }));
           seen.gone++;
         }
       });
       assert.deepEqual(foldGallerySlots(slots).map(slot => [slot.ref, slot.name, slot.links]), slots.map(slot => [slot.ref, slot.name, slot.links]),
         "seed " + seed + ": reopening the merged gallery changes nothing");
-    }
+      checkChosenCovers("seed " + seed, from, copies, way, { row, conflicts });
+    });
     const [one, two] = results.map(result => factsOf(result.row, result.conflicts)) as [Facts, Facts];
     for (const kind of ["pictures", "links", "marks", "names"] as const) {
       assert.deepEqual([...one[kind]].sort(), [...two[kind]].sort(), "seed " + seed + ": swapping the copies changes the " + kind + JSON.stringify({ from: from && shown(from), copies: copies.map(shown), results: results.map(result => [shown(result.row), result.conflicts]) }));
@@ -395,6 +485,29 @@ test("seeded galleries: nothing either copy has, and the other did not delete, g
     }
   }
   for (const [what, count] of Object.entries(seen)) assert.ok(count > 200, what + " covered only " + count + " times");
+});
+
+test("seeded galleries: a cover either copy chose is the cover, or is on a card when the other copy's cover wins", () => {
+  let checked = 0, deleted = 0;
+  for (let seed = 1; seed <= 2500; seed++) {
+    const pick = seeded(seed), base = STRIP();
+    for (let i = pick(4); i > 0; i--) randomEdit(pick, base, "base " + i);
+    const copies = ["left", "right"].map((side, i) => {
+      const row = copy(base);
+      for (let edits = pick(3); edits > 0; edits--) randomEdit(pick, row, side + " " + edits);
+      const count = rowSlots(row).length;
+      if (count > 1 && (i === 0 || pick(2))) moveGallerySlot(row, 1 + pick(count - 1), 0);
+      return row;
+    }) as [Row, Row];
+    const chosen = chosenCoverOf(base, copies[0]);
+    if (chosen && pick(3) === 0) {
+      const at = rowSlots(copies[1]).findIndex(slot => isSameItem(slot, chosen));
+      if (at >= 0 && removeGallerySlot(copies[1], at)) deleted++;
+    }
+    checked += checkChosenCovers("seed " + seed, base, copies, 0, merge(base, copies[0], copies[1]));
+    checked += checkChosenCovers("seed " + seed, base, copies, 1, merge(base, copies[1], copies[0]));
+  }
+  assert.ok(checked > 2000 && deleted > 200, checked + " chosen covers, " + deleted + " of them deleted in the other copy");
 });
 
 test("a merge of equal or unchanged galleries changes nothing", () => {

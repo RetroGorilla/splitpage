@@ -959,8 +959,8 @@ merges as content. The gallery fields merge as one list of items
 its poster link, a picture by its sha or the picture it was drawn on, and a
 links-only cover by the links its replacement carries, so an edit follows its
 item between the cover and the strip. Both sides' additions are kept (#135), and
-an item deleted on one side stays when the other edited it. Two different covers,
-or two names for one picture, keep theirs and put mine on a "Visual image" card;
+an item deleted on one side stays when the other edited it or chose it as the
+cover. Two different covers, or two names for one picture, keep theirs and put mine on a "Visual image" card;
 a losing cover with a name or drawing also stays in the gallery. A link
 both sides keep takes the `location` the side that changed it gave, and a
 side without one never removes it, #259); `rows[].status` and

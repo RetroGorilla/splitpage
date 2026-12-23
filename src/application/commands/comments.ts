@@ -32,6 +32,7 @@ export type ConflictValue =
   | { readonly kind: "text"; readonly html: string };
 
 export const ASSIGNEE_MAX = 80;
+export const NAMED_PICTURE_GONE = "That picture is no longer in this beat, so its name was not changed.";
 
 function commentsChange(): ChangeSet {
   return changeSet({ docFields: ["comments"], saveNow: true });
@@ -173,7 +174,7 @@ export function restoreConflictCommand(commentId: string, value: ConflictValue, 
   return {
     name: "restore-conflict-value",
     needs: "edit",
-    plan: function (doc): Plan | null {
+    plan: function (doc): Plan | CommandRefusal | null {
       const at = commentAt(doc, commentId);
       const c = doc.comments[at];
       if (!c) return null;
@@ -191,7 +192,8 @@ export function restoreConflictCommand(commentId: string, value: ConflictValue, 
       const field = String(c["field"]);
       if (!doc.rows.some(function (r) { return r.id === rowId; })) return null;
       const slots = value.kind === "image" ? restoredGallerySlots(doc.rows.find(function (r) { return r.id === rowId; }) as GalleryRow, value.imageRef, value.name) : null;
-      const fields: string[] = value.kind !== "image" ? [field] : slots ? ["visualImage", ...MERGED_GALLERY_FIELDS] : ["visualImage", "imageRef"];
+      if (value.kind === "image" && !slots) return { refused: NAMED_PICTURE_GONE };
+      const fields: string[] = slots ? ["visualImage", ...MERGED_GALLERY_FIELDS] : [field];
       return {
         changes: changeSet({
           cells: fields.concat(["updatedAt", "updatedBy"]).map(function (f) { return { rowId: rowId, field: f }; }),
@@ -203,10 +205,7 @@ export function restoreConflictCommand(commentId: string, value: ConflictValue, 
           if (!row) throw new Error("scene " + rowId + " left the document before its value was restored");
           if (slots) {
             setRowSlots(row as GalleryRow, slots);
-          } else if (value.kind === "image") {
-            Reflect.deleteProperty(row, "visualImage");
-            row["imageRef"] = copied(value.imageRef);
-          } else {
+          } else if (value.kind === "text") {
             row[field] = value.html;
           }
           row["updatedAt"] = stamps.clock.nowIso();

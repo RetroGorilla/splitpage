@@ -9,6 +9,7 @@ import { rowSlots, pathVideoLinks, videoLinkKey } from "../../../core/document/g
 import type { BundledPathLink, Slot } from "../../../core/document/gallery.ts";
 import type { DocumentRow, ValidatedDocument } from "../../../core/document/validated.ts";
 import { restoredGallerySlots } from "../../../core/merge/gallery.ts";
+import { NAMED_PICTURE_GONE } from "../../../application/commands/comments.ts";
 import { enterSharedDocument } from "../../../core/migrate.ts";
 import type { Run } from "../../../core/text/runs.ts";
 import type { Plan, Replay, Stamp, CommandOutcome } from "../../../application/session/document-session.ts";
@@ -443,7 +444,8 @@ function standaloneWrites(script: LiveScript) {
       const row = comment && current.rows.find(item => item.id === comment.rowId);
       const record = roots.comments.get(id), encoded = encodeNativeEditStamp(stamp);
       if (!row || !record || !encoded) return refused("missing");
-      const slots = restoredGallerySlots({ ...row, visualImage: undefined }, imageRef, name) ?? rowSlots({ ...row, visualImage: undefined, imageRef });
+      const slots = restoredGallerySlots(row, imageRef, name);
+      if (!slots) return refused(NAMED_PICTURE_GONE);
       structure(engine, () => {
         replaceGallery(engine, row.id, slots);
         writeNativeEditStamp(script, row.id, encoded);

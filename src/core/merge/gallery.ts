@@ -87,7 +87,7 @@ const CHANGED_ITEM: readonly SameItem[] = [
 ];
 
 const REPLACED_ITEM: readonly SameItem[] = [
-  (base, side, baseAt, sideAt) => baseAt === sideAt && !isVideo(base) && !isVideo(side) && (baseAt === 0 || carried(base, side) > 0)
+  (base, side, baseAt, sideAt) => baseAt === sideAt && !isVideo(base) && !isVideo(side) && (carried(base, side) > 0 || (baseAt === 0 && !linksOf(side).length))
 ];
 
 function repeatsVideo(items: readonly GalleryItem[]): boolean {
@@ -195,6 +195,12 @@ function keptAfterDeletion(base: GalleryItem, edited: GalleryItem): GalleryItem 
   return edited;
 }
 
+function chosenCover(groups: readonly Group[], base: GalleryItem | undefined, side: "mine" | "theirs", first: GalleryItem | undefined): Group | undefined {
+  // why: an item that moved up because the old cover was deleted was not chosen
+  if (!first || !groups.some(group => group.base && group.base === base && group[side])) return undefined;
+  return groups.find(group => group[side] === first && group.base !== base);
+}
+
 function mergedOrder(groups: readonly Group[], sides: Record<keyof Group, readonly GalleryItem[]>, kept: ReadonlySet<Group>): Group[] {
   const inOrder = (side: keyof Group) => sides[side].map(item => groups.find(group => group[side] === item) as Group);
   const base = inOrder("base"), mine = inOrder("mine"), theirs = inOrder("theirs");
@@ -210,7 +216,7 @@ function mergedOrder(groups: readonly Group[], sides: Record<keyof Group, readon
     }
     after = order.indexOf(group) + 1;
   }
-  const chosen = [theirs[0], mine[0]].find(group => group && group !== base[0] && kept.has(group) && !onlyLinks(group.theirs ?? group.mine));
+  const chosen = [chosenCover(groups, sides.base[0], "theirs", sides.theirs[0]), chosenCover(groups, sides.base[0], "mine", sides.mine[0]), theirs[0], mine[0]].find(group => group && group !== base[0] && kept.has(group) && !onlyLinks(group.theirs ?? group.mine));
   if (chosen) order.unshift(...order.splice(order.indexOf(chosen), 1));
   const links = order[0];
   // why: links without a picture can only be the cover, so beside another copy's cover they join that cover
@@ -269,7 +275,8 @@ export function mergeGallery(base: GallerySide | null | undefined, mine: Gallery
     }
     const only = group.mine ?? group.theirs;
     if (!only) continue;
-    const kept = group.base ? keptAfterDeletion(group.base, only) : only;
+    const chosen = group === chosenCover(groups, b.items[0], group.mine ? "mine" : "theirs", (group.mine ? m : t).items[0]);
+    const kept = group.base && !chosen ? keptAfterDeletion(group.base, only) : only;
     if (!kept || (!kept.imageRef && !kept.links)) continue;
     results.set(group, [kept]);
     if (group.base === b.items[0] && group.base && !m.items.length) sameCover = true;
@@ -287,11 +294,16 @@ export function mergeGallery(base: GallerySide | null | undefined, mine: Gallery
   return { ...storedGallery(items, mergeLinks(b.files, m.files, t.files), theirs), conflicts };
 }
 
-export function restoredGallerySlots(row: GalleryRow, imageRef: unknown, name?: string): Slot[] | null {
-  const slots = rowSlots(row), sha = pictureSha({ imageRef });
-  const at = sha ? slots.findIndex(slot => slot.ref?.sha256 === sha) : -1;
-  const slot = slots[at];
-  if (name !== undefined) return slot ? slots.map(one => one === slot ? { ...one, name } : one) : slots;
-  if (!slot || fixedGalleryCover(slots[0])) return null;
-  return [slot, ...slots.filter(one => one !== slot)];
+export function restoredGallerySlots(source: GalleryRow, imageRef: unknown, name?: string): Slot[] | null {
+  const row = { ...source, visualImage: undefined }, slots = rowSlots(row), sha = pictureSha({ imageRef });
+  const holds = (slot: Slot) => !!sha && slot.ref?.sha256 === sha;
+  const still = (slot: Slot) => !posterLink(slot.links);
+  if (name !== undefined) {
+    const drawn = (slot: Slot) => !!sha && slot.annotation?.imageRef.sha256 === sha;
+    const named = slots.find(slot => still(slot) && holds(slot)) ?? slots.find(slot => still(slot) && drawn(slot)) ?? slots.find(holds) ?? slots.find(drawn);
+    return named ? slots.map(slot => slot === named ? { ...slot, name } : slot) : null;
+  }
+  if (!slots.some(holds) || fixedGalleryCover(slots[0])) return rowSlots({ ...row, imageRef });
+  const cover = slots.find(slot => still(slot) && holds(slot));
+  return cover ? [cover, ...slots.filter(slot => slot !== cover)] : [...rowSlots({ imageRef }), ...slots];
 }
