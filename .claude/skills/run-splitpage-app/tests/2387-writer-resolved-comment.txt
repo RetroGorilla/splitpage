@@ -13,6 +13,8 @@ wait document.querySelector('.comment-card[data-id="c1"] [data-action="toggle-re
 click .comment-card[data-id="c1"] [data-action="toggle-resolve"]
 wait document.querySelector('#writer-doc .cmt-anchor[data-cmt="c1"].resolved')
 expect document.querySelector('#writer-doc .cmt-anchor[data-cmt="c1"]').classList.contains('resolved') === true
+click #comments-filter-seg [data-filter="resolved"]
+wait document.querySelector('.comment-card[data-id="c1"] [data-action="toggle-resolve"]')
 click .comment-card[data-id="c1"] [data-action="toggle-resolve"]
 wait !document.querySelector('#writer-doc .cmt-anchor[data-cmt="c1"].resolved')
 expect document.querySelector('#writer-doc .cmt-anchor[data-cmt="c1"]').classList.contains('resolved') === false
