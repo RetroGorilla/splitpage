@@ -14,6 +14,8 @@ export interface FileConflicts {
   readonly stop: () => void;
 }
 
+export const FILE_CHANGED = "The file changed on disk since it was opened";
+
 export function previousNotSaved(fileName: string): string {
   return "The previous script was not saved to " + fileName + ", because that file changed on disk.";
 }

@@ -110,7 +110,7 @@ test("a save change repaints, then keeps the identity and the draft in step, the
     listeners.save("change");
     assert.deepEqual(log, []);
     listeners.save("running");
-    assert.deepEqual(log, ["syncIdentity", "noteDraftChange", "target"]);
+    assert.deepEqual(log, ["syncIdentity", "target"], "a save that starts leaves the stored draft current");
     assert.equal(byId("btn-save").textContent, SAVING_LABEL);
     assert.equal((byId("btn-save") as HTMLButtonElement).disabled, true);
     assert.equal(byId("save-status").textContent, "Saving…");
@@ -118,6 +118,10 @@ test("a save change repaints, then keeps the identity and the draft in step, the
     listeners.save("halt");
     listeners.save("enabled");
     assert.deepEqual(log, ["target", "target"]);
+    log.length = 0;
+    save.state.busy = false;
+    listeners.save("running");
+    assert.deepEqual([...log].sort(), ["noteDraftChange", "syncIdentity", "target"], "a save that finishes updates the draft");
   } finally {
     mount.dispose();
   }
