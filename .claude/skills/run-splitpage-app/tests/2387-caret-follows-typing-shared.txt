@@ -1,0 +1,41 @@
+# The same caret follow in a shared script (#2387), where a co-writer typing never moves the page.
+
+open
+wait document.querySelector('#rows .row')
+viewport 1100 620
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=s=>document.querySelector(s);F.openFile(new File([JSON.stringify({schema:5,title:'Follow shared',paragraphsDecided:true,rows:Array.from({length:14},(_,i)=>({id:'r'+i,audioText:'Line '+i,visualText:''}))})],'shared.splitpage'));true
+wait F.state().title==='Follow shared'
+eval window.painted=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))));window.box=()=>{const r=getSelection().getRangeAt(0),b=r.getBoundingClientRect();return b.height?b:(r.startContainer.nodeType===1?r.startContainer:r.startContainer.parentElement).getBoundingClientRect()};window.pane=()=>{let n=getSelection().focusNode;n=n.nodeType===1?n:n.parentElement;while(n&&n!==document.body&&!(/(auto|scroll)/.test(getComputedStyle(n).overflowY)&&n.scrollHeight>n.clientHeight))n=n.parentElement;return n&&n!==document.body?n:document.scrollingElement};window.roof=()=>pane()===document.scrollingElement?Q('.topbar').getBoundingClientRect().bottom:pane().getBoundingClientRect().top;window.floor=()=>pane()===document.scrollingElement?innerHeight:Math.min(innerHeight,pane().getBoundingClientRect().bottom);window.seen=()=>box().bottom<=floor()&&box().top>=roof();window.low=()=>{pane().scrollBy({top:box().bottom-floor()+36,behavior:'instant'});return painted()};true
+eval S.enter()
+wait S.read().peer!==null
+caret #rows .row[data-id="r13"] .audio-cell .cell-editable
+eval low()
+press  one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty twentyone twentytwo twentythree
+eval painted()
+expect seen()
+
+# a co-writer typing never moves the page, at my beat or elsewhere
+eval scrollTo({top:0,behavior:'instant'});painted()
+eval S.nativePeer.type('r13',0,'A co-writer adds a long run of words here, long enough to wrap onto more lines. ','audioText')
+wait S.read().app.rows[13].audioText.includes('co-writer')
+eval S.nativePeer.type('r2',0,'Elsewhere ','audioText')
+wait S.read().app.rows[2].audioText.startsWith('Elsewhere')
+eval painted()
+expect scrollY===0
+
+click #btn-write
+wait window.__writerFlowTest.on()
+caret #writer-doc
+eval low()
+press  one two three four five six seven eight nine ten eleven twelve thirteen fourteen fifteen sixteen seventeen eighteen nineteen twenty twentyone twentytwo twentythree twentyfour twentyfive twentysix twentyseven twentyeight
+eval painted()
+expect seen()
+
+# a line wrapping in the middle of a long paragraph, with more of the paragraph below it
+eval window.mid=()=>{const p=Q('#writer-doc').querySelector('[data-id="r13"]')||getSelection().focusNode.parentElement;const w=document.createTreeWalker(p,4),t=w.nextNode();getSelection().collapse(t,4);return low()};true
+eval mid()
+press  alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon
+eval painted()
+expect seen()
+quit
