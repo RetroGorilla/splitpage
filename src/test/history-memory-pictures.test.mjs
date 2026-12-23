@@ -42,9 +42,9 @@ function openPage(t, { picturesOpen = true } = {}) {
   return { owner, pictures, close };
 }
 
-function browserStorage(t) {
+function browserStorage(t, value = new IDBFactory()) {
   const previous = Object.getOwnPropertyDescriptor(window, "indexedDB");
-  Object.defineProperty(window, "indexedDB", { configurable: true, value: new IDBFactory() });
+  Object.defineProperty(window, "indexedDB", { configurable: true, value });
   t.after(() => { if (previous) Object.defineProperty(window, "indexedDB", previous); else Reflect.deleteProperty(window, "indexedDB"); });
 }
 
@@ -67,6 +67,29 @@ test("a version saved while the picture storage would not open keeps its picture
   const { row, picture } = await versionAfterReload(t, { picturesOpen: false });
   assert.equal(row.visualImage, "data:image/png;base64," + Buffer.from(picture.bytes).toString("base64"));
   assert.equal(migrateRows({ docId, title: "Pilot", rows: [row] }).rows[0].imageRef.sha256, picture.sha256, "opening it finds the same picture");
+});
+
+test("with no browser storage at all, picture-heavy versions all stay listed and the first one opens", async (t) => {
+  browserStorage(t, null);
+  const page = openPage(t);
+  const small = image("png", 14, 9).bytes;
+  const bytes = new Uint8Array(10 * 1024 * 1024);
+  bytes.set(small);
+  const imageRef = page.pictures.intern(bytes);
+  const ids = [];
+  for (let n = 1; n <= 8; n++) {
+    const kept = page.owner.captureSnapshot("Version " + n, { docId, title: "Pilot", rows: [{ id: "r1", audioText: "Take " + n, imageRef }] });
+    assert.equal((await kept.done).stored, true);
+    ids.push(kept.id);
+  }
+  const listed = await page.owner.listDocHistory(docId);
+  assert.equal(listed.persistent, false);
+  assert.deepEqual(listed.entries.map((entry) => entry.id).reverse(), ids);
+  const state = JSON.parse((await page.owner.getHistorySnapshot({ docId, id: ids[0] })).stateJson);
+  assert.equal(state.rows[0].audioText, "Take 1");
+  assert.equal(state.rows[0].imageRef.sha256, imageRef.sha256);
+  assert.deepEqual(await page.pictures.ensureBytes(refsIn(state)), []);
+  assert.deepEqual(page.pictures.bytesFor(imageRef.sha256), bytes);
 });
 
 test("a version saved with working picture storage names its picture, and a reload reads it", async (t) => {
