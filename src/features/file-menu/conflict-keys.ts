@@ -67,12 +67,15 @@ export function mountConflictKeys(window: Window & typeof globalThis, ports: Con
   const element = (id: string): HTMLElement | null => document.getElementById(id);
   const open = (): Dialog | undefined => DIALOGS.find(dialog => element(dialog.id)?.hidden === false);
   let shown: Dialog | undefined, spot: Spot | null = null, lastTyped = 0;
+  let waiting: MutationObserver | null = null;
+  const stopWaiting = (): void => { waiting?.disconnect(); waiting = null; };
 
   function sync(): void {
     const next = open();
-    waiting.disconnect();
+    stopWaiting();
     // why: what is drawn above keeps the keyboard, and the dialog takes it once that is gone
     if (next && covered(document, element(next.id) as HTMLElement)) {
+      waiting = new window.MutationObserver(sync);
       waiting.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "open"] });
       return;
     }
@@ -89,7 +92,6 @@ export function mountConflictKeys(window: Window & typeof globalThis, ports: Con
   }
 
   const observer = new window.MutationObserver(sync);
-  const waiting = new window.MutationObserver(sync);
   for (const dialog of DIALOGS) {
     const modal = element(dialog.id);
     if (modal) observer.observe(modal, { attributes: true, attributeFilter: ["hidden"] });
@@ -118,5 +120,5 @@ export function mountConflictKeys(window: Window & typeof globalThis, ports: Con
     }
   }
 
-  return { keydown, dispose: () => { observer.disconnect(); waiting.disconnect(); } };
+  return { keydown, dispose: () => { observer.disconnect(); stopWaiting(); } };
 }
