@@ -22,6 +22,7 @@ import { createTagFieldMemory, openTagField } from "./tag-field.ts";
 import { storedSelection } from "../common/stored-selection.ts";
 import type { TagFieldHandle, TagFieldMemory } from "./tag-field.ts";
 import type { ProductionIndexOwner } from "../../core/production/index.ts";
+import { editableHost } from "./occurrence-dom.ts";
 import { createTagOccurrenceEditor } from "./occurrence-editor.ts";
 import { editOccurrenceClipboard, openOccurrenceDraft } from "./occurrence-draft.ts";
 import type { CellRange } from "../../application/editing/cell-editing.ts";
@@ -132,10 +133,6 @@ export function showTagFieldOpen(cellEl: Element, range: Range | null, open = !!
     if (range) CSS.highlights.set(TAGGING_HL, new Highlight(range));
     else CSS.highlights.delete(TAGGING_HL);
   } catch (e) { }
-}
-
-function editableHost(cellEl: HTMLElement): HTMLElement {
-  return cellEl.getAttribute("contenteditable") === "true" ? cellEl : cellEl.closest<HTMLElement>('[contenteditable="true"]') ?? cellEl;
 }
 
 function currentFieldCell(cell: HTMLElement): HTMLElement {
@@ -1000,7 +997,7 @@ export function startPlainTags(given: PlainTagPorts): PlainTagMount {
         },
         shared: given.nativeChange ?? given.shared,
         draft: (cell, tag) => openOccurrenceDraft(given, cell, tag),
-        clipboard: (cell, data, cut) => editOccurrenceClipboard(given, cell, data, cut),
+        clipboard: (cell, data, kind) => { editOccurrenceClipboard(given, cell, data, kind); },
         composed: given.occurrence.composed
       });
       occurrence = editor;
@@ -1030,6 +1027,8 @@ export function startPlainTags(given: PlainTagPorts): PlainTagMount {
     },
     finishOccurrenceDraft: () => { occurrence?.finishDraft(); },
     draftingOccurrence: cell => occurrence?.drafting(cell) ?? false,
+    heldBeat: () => occurrence?.heldBeat() ?? null,
+    whilePainting: paint => occurrence?.whilePainting(paint) ?? false,
     composingOccurrence: () => occurrence?.composing() ?? false,
     noteInput: notePlainTagInput,
     cancel: cancelPlainTag,

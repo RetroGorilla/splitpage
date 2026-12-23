@@ -1,11 +1,71 @@
 import type { CellRange } from "../../application/editing/cell-editing.ts";
 import { isRuledTagCategory } from "../../core/document/tags.ts";
 import { domToPos } from "../common/cell-dom.ts";
-import { setCellSelection } from "../common/cell-selection.ts";
+import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
 import { ensureCaretSpots } from "../common/dom.ts";
 import { ZWSP, ZWSP_RE } from "./plain-tag-text.ts";
 
-export const OCCURRENCE_CELLS = "#rows .cell-editable, .wr-flow-visual-text";
+const AUDIO_BEAT = "#writer-doc .wr-beat";
+export const OCCURRENCE_CELLS = "#rows .cell-editable, .wr-flow-visual-text, " + AUDIO_BEAT;
+
+export function isAudioBeat(cell: Element): boolean {
+  return cell.classList.contains("wr-beat");
+}
+
+// why: the Writer's Audio text is one editor around all its beats, so the browser reports the focus and every key there
+export function editableHost(cell: HTMLElement): HTMLElement {
+  if (isAudioBeat(cell)) return document.getElementById("writer-doc") ?? cell;
+  return cell.getAttribute("contenteditable") === "true" ? cell : cell.closest<HTMLElement>('[contenteditable="true"]') ?? cell;
+}
+
+export function fillOccurrenceCell(cell: HTMLElement, html: string | HTMLElement): void {
+  const beat = isAudioBeat(cell), first = cell.firstChild;
+  // why: a run-on beat starts with a zero-width space that keeps its first word apart from the beat before
+  const lead = beat && first?.nodeType === 3 && (first as Text).data.startsWith(ZWSP);
+  if (typeof html === "string") cell.innerHTML = html;
+  else cell.replaceChildren(...html.childNodes);
+  if (lead) cell.prepend(document.createTextNode(ZWSP));
+  ensureCaretSpots(cell, beat);
+}
+
+function beatOccurrence(beat: HTMLElement, pressed: HTMLElement | null): HTMLElement | null {
+  const shown = cellSelection(beat);
+  if (!shown || shown.from === shown.to) return null;
+  const tag = [...beat.querySelectorAll<HTMLElement>(".tag-anchor")].find(candidate =>
+    domToPos(beat, candidate, 0) === shown.from && domToPos(beat, candidate, candidate.childNodes.length) === shown.to);
+  return tag && pressed && tag.contains(pressed) ? pressed : tag ?? null;
+}
+
+export function selectedOccurrence(pressed: HTMLElement | null): HTMLElement | null {
+  const selection = window.getSelection();
+  if (!selection?.rangeCount) return null;
+  const range = selection.getRangeAt(0);
+  const node = range.startContainer;
+  const element = node.nodeType === 1 ? node as Element : node.parentElement;
+  const beat = element?.closest<HTMLElement>(AUDIO_BEAT);
+  // why: text is selected freely across beats there, so only a selection of exactly one tag offers to edit it
+  const child = beat ? null : node.childNodes[range.startOffset];
+  const tag = beat ? range.collapsed ? null : beatOccurrence(beat, pressed)
+    : child?.nodeType === 1 && (child as HTMLElement).matches(".tag-anchor") ? child as HTMLElement : element?.closest<HTMLElement>(".tag-anchor");
+  return tag && occurrenceCellOf(tag) ? tag : null;
+}
+
+export function selectOccurrence(tag: HTMLElement, inside: boolean): void {
+  const range = document.createRange();
+  if (inside) range.selectNodeContents(tag);
+  else range.selectNode(tag);
+  window.getSelection()?.removeAllRanges();
+  window.getSelection()?.addRange(range);
+}
+
+export function occurrenceInHtml(cell: HTMLElement, latest: string, previous: HTMLElement, at: CellRange): { holder: HTMLElement; tag: HTMLElement } | null {
+  const holder = cell.ownerDocument.createElement("div");
+  holder.innerHTML = latest;
+  const tag = Array.from(holder.querySelectorAll<HTMLElement>(".tag-anchor")).find(candidate =>
+    candidate.dataset.tagCat === previous.dataset.tagCat && candidate.dataset.tagName === previous.dataset.tagName &&
+    domToPos(holder, candidate, 0) === at.from && domToPos(holder, candidate, candidate.childNodes.length) === at.to);
+  return tag ? { holder, tag } : null;
+}
 
 export function caretInsideTag(tag: HTMLElement): void {
   const range = document.createRange();
@@ -30,14 +90,30 @@ export function tidyTagDraft(tag: HTMLElement): void {
 
 export function occurrenceCellOf(tag: Element): HTMLElement | null {
   const cell = tag.closest<HTMLElement>(OCCURRENCE_CELLS);
-  return cell?.getAttribute("contenteditable") === "true" ? cell : null;
+  return cell && editableHost(cell).getAttribute("contenteditable") === "true" ? cell : null;
 }
 
 export function freshOccurrenceCell(previous: HTMLElement): HTMLElement | null {
   if (previous.isConnected) return previous;
   return [...document.querySelectorAll<HTMLElement>(OCCURRENCE_CELLS)]
-    .find(cell => cell.dataset.id === previous.dataset.id && cell.dataset.field === previous.dataset.field &&
+    .find(cell => cell.dataset.id === previous.dataset.id && cell.dataset.field === previous.dataset.field && isAudioBeat(cell) === isAudioBeat(previous) &&
       cell.classList.contains("wr-flow-visual-text") === previous.classList.contains("wr-flow-visual-text")) ?? null;
+}
+
+export function positionAfterTag(cell: HTMLElement, index: number, previous: HTMLElement): number | null {
+  const tag = cell.querySelectorAll<HTMLElement>(".tag-anchor")[index];
+  return tag && tag.dataset.tagCat === previous.dataset.tagCat ? domToPos(cell, tag, tag.childNodes.length) : null;
+}
+
+export function createOccurrenceButton(): HTMLButtonElement {
+  const button = document.createElement("button");
+  button.type = "button";
+  button.id = "tag-edit-action";
+  button.className = "tag-suggest tag-edit-action";
+  button.textContent = "Edit tag";
+  button.hidden = true;
+  document.body.append(button);
+  return button;
 }
 
 export function placeOccurrenceButton(button: HTMLButtonElement, tag: HTMLElement, editing: boolean): void {
@@ -71,8 +147,7 @@ export function syncSettledLiveTag(
   if (!next || next.dataset.tagCat !== tag.dataset.tagCat || next.dataset.tagName !== tag.dataset.tagName) return null;
   const nextFrom = domToPos(holder, next, 0);
   if (nextFrom === null) return null;
-  cell.replaceChildren(...holder.childNodes);
-  ensureCaretSpots(cell);
+  fillOccurrenceCell(cell, holder);
   next.setAttribute("data-tag-editing", "");
   next.setAttribute("contenteditable", "true");
   if (caret && next.textContent !== ZWSP) setCellSelection(next, caret.from, caret.to);
@@ -94,8 +169,7 @@ export function reopenEmptyTag(cell: HTMLElement, previous: HTMLElement, emptied
     candidate.getAttribute("data-tag-cat") === cat && candidate.getAttribute("data-tag-name") === name &&
     domToPos(holder, candidate, 0) === at && !(candidate.textContent ?? "").trim());
   if (!tag) return null;
-  cell.replaceChildren(...holder.childNodes);
-  ensureCaretSpots(cell);
+  fillOccurrenceCell(cell, holder);
   tag.setAttribute("data-tag-editing", "");
   tag.setAttribute("contenteditable", "true");
   holdEmptyTag(tag);

@@ -1,0 +1,125 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.W=window.__writerFlowTest;window.Q=s=>document.querySelector(s);window.tag=(cat,name)=>'<span class="tag-anchor" data-tag-cat="'+cat+'" data-tag-name="'+name+'" contenteditable="false">'+name+'</span>';window.html=t=>t.replace(/\//g,'<br>').replace(/\[([^\]]+)\]/g,(m,n)=>tag('prop',n)).replace(/~([^~]+)~/g,(m,n)=>tag('vfx',n));window.plain=h=>{const d=document.createElement('div');d.innerHTML=h;d.querySelectorAll('br').forEach(n=>n.replaceWith('/'));d.querySelectorAll('.tag-anchor').forEach(n=>{const s=n.dataset.tagCat==='prop'?['[',']']:['~','~'];n.replaceWith(s[0]+(n.hasAttribute('data-tag-editing')?'=':'')+n.textContent+s[1])});return d.textContent.replace(/\u00a0/g,' ').replace(/\u200b/g,'')};window.words=()=>F.state().rows.map(r=>plain(r.audioText||'')).join('¶');true
+eval window.H=()=>Q('#writer-doc');window.look=()=>{const s=getSelection(),h=H();if(!s.rangeCount||!h.contains(s.anchorNode)||!h.contains(s.focusNode))return 'the caret is outside';if(!h.contains(document.activeElement))return 'the focus is outside';const c=h.cloneNode(true),r=s.getRangeAt(0),twin=n=>{const p=[];for(;n!==h;n=n.parentNode)p.unshift([...n.parentNode.childNodes].indexOf(n));return p.reduce((x,i)=>x.childNodes[i],c)},a=twin(r.startContainer),b=twin(r.endContainer),m=document.createRange();m.setStart(b,r.endOffset);m.insertNode(document.createTextNode(s.isCollapsed?'|':'>'));if(!s.isCollapsed){m.setStart(a,r.startOffset);m.insertNode(document.createTextNode('<'))}[...c.querySelectorAll('.wr-beat')].slice(1).forEach(x=>x.prepend('¶'));return plain(c.innerHTML)};true
+eval window.load=(name,...texts)=>{if(W.on())Q('#wr-close').click();return F.openFile(new File([JSON.stringify({schema:5,title:name,paragraphsDecided:true,rows:texts.map((t,i)=>({id:'r'+(i+1),audioText:html(t.replace('^','')),visualText:'See '+html('[glow]'),paragraphStart:!i||t[0]==='^'}))})],name+'.splitpage')).then(()=>true)};window.B=()=>Q('#tag-edit-action');window.good=()=>W.check().join();true
+eval window.at=(id,i,dx=0)=>{const n=Q('#writer-doc .wr-beat[data-id="'+id+'"]'),r=(i<0?n:n.querySelectorAll('.tag-anchor')[i]).getBoundingClientRect();return {x:(i<0?r.left+30:r.left+r.width/2)+dx,y:r.top+r.height/2}};window.edit=()=>!B().hidden&&B().textContent==='Edit tag';true
+eval load('Case 1','One [glow]','[lamp] two ~haze~~smoke~','^Last line','^[solo]')
+wait F.state().title==='Case 1'
+click #btn-write
+wait W.on()
+mouse click at('r1',0)
+wait look()==='One <[glow]>¶[lamp] two ~haze~~smoke~¶Last line¶[solo]'
+wait edit()
+click #tag-edit-action
+wait look()==='One [=<glow>]¶[lamp] two ~haze~~smoke~¶Last line¶[solo]'
+expect B().textContent==='Done'
+press cup
+wait look()==='One [=cup|]¶[lamp] two ~haze~~smoke~¶Last line¶[solo]'
+expect F.state().rows[0].audioText.includes('glow')
+key Home
+wait look()==='One [cup]|¶[lamp] two ~haze~~smoke~¶Last line¶[solo]'
+wait words()==='One [cup]¶[lamp] two ~haze~~smoke~¶Last line¶[solo]'
+expect plain(F.state().rows[0].visualText)==='See [cup]'
+expect B().hidden
+press x
+wait look()==='One [cup]x|¶[lamp] two ~haze~~smoke~¶Last line¶[solo]'
+key ctrl KeyZ
+wait look()==='One [cup]|¶[lamp] two ~haze~~smoke~¶Last line¶[solo]'
+key ctrl KeyZ
+wait look()==='One [glow]|¶[lamp] two ~haze~~smoke~¶Last line¶[solo]'
+key ctrl+shift KeyZ
+wait look()==='One [cup]|¶[lamp] two ~haze~~smoke~¶Last line¶[solo]'
+mouse click at('r2',0)
+wait edit()
+click #tag-edit-action
+wait B().textContent==='Done'
+press mug
+key Backspace
+key Backspace
+key Backspace
+key Backspace
+wait look()==='One [cup]¶[=|] two ~haze~~smoke~¶Last line¶[solo]'
+press jar
+key Delete
+wait look()==='One [cup]¶[=jar|] two ~haze~~smoke~¶Last line¶[solo]'
+key Enter
+wait look()==='One [cup]¶[jar]| two ~haze~~smoke~¶Last line¶[solo]'
+wait words()==='One [cup]¶[jar] two ~haze~~smoke~¶Last line¶[solo]'
+mouse click at('r2',1)
+wait edit()
+click #tag-edit-action
+wait B().textContent==='Done'
+press fog
+key ArrowRight
+wait look()==='One [cup]¶[jar] two ~fog~|~smoke~¶Last line¶[solo]'
+mouse click at('r2',2)
+wait edit()
+click #tag-edit-action
+wait B().textContent==='Done'
+press ash
+key ArrowDown
+wait look()==='One [cup]¶[jar] two ~fog~~ash~|¶Last line¶[solo]'
+expect words()==='One [cup]¶[jar] two ~fog~~ash~¶Last line¶[solo]'
+mouse click at('r2',2)
+wait edit()
+click #tag-edit-action
+wait B().textContent==='Done'
+press soot
+key Escape
+wait B().hidden
+expect W.on()
+mouse click at('r1',0)
+wait edit()
+click #tag-edit-action
+wait B().textContent==='Done'
+press sun
+mouse click at('r3',-1)
+wait words().startsWith('One [sun]¶[jar]')
+wait /¶L\|?a\|?s\|?t\|?/.test(look())&&look().split('¶')[2].includes('|')
+expect B().hidden
+mouse click at('r1',0)
+wait edit()
+click #tag-edit-action
+wait B().textContent==='Done'
+press moon
+key Tab
+wait words().startsWith('One [moon]¶')
+expect !Q('#writer-doc').contains(document.activeElement)
+mouse click at('r1',0)
+wait edit()
+click #tag-edit-action
+wait B().textContent==='Done'
+key ctrl KeyB
+wait Q('[data-tag-editing] strong')?.textContent==='moon'
+key End
+wait B().hidden
+mouse click at('r1',0)
+wait edit()
+click #tag-edit-action
+wait B().textContent==='Done'
+press star
+key alt ArrowDown
+wait words()==='[jar] two ~fog~~'+plain(F.state().rows[0].audioText).split('~')[3]+'~¶One [star]¶Last line¶[solo]'
+expect B().hidden
+mouse click at('r4',0)
+wait edit()
+click #tag-edit-action
+wait B().textContent==='Done'
+key Delete
+key Enter
+wait look().endsWith('¶Last line¶|')
+press ok
+wait look().endsWith('¶Last line¶ok|')
+wait W.check().join()===''
+eval load('Case 2','One [glow] mid','^[lamp] two','^Last line')
+wait F.state().title==='Case 2'
+click #btn-write
+wait W.on()
+mouse down at('r1',0,45)
+mouse move at('r3',-1)
+mouse up at('r3',-1)
+wait look().includes('¶[lamp] two¶')&&look().includes('>')
+expect B().hidden&&!Q('[data-tag-editing]')
+expect words()==='One [glow] mid¶[lamp] two¶Last line'
+quit

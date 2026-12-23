@@ -81,6 +81,7 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
     ...(ports.insertionSession ? { insertionSession: ports.insertionSession } : {}),
     ...(ports.nativeHeadingCandidate ? { nativeHeadingCandidate: ports.nativeHeadingCandidate } : {}),
     ...(ports.beatLink ? { beatLink: ports.beatLink } : {}),
+    ...(ports.tagEdit ? { tagEdit: ports.tagEdit } : {}),
     root,
     lifetime: ports.lifetime,
     heldSelection: ports.heldSelection,

@@ -18,6 +18,8 @@ import type { MarkName, Marks, Run } from "../../core/text/runs.ts";
 import { domKeys, domToPos, posToDom } from "../common/cell-dom.ts";
 import { ensureCaretSpots, isCaretSpot, protectedTagAt } from "../common/dom.ts";
 import { createFlowBeatMenu } from "./flow-beat-menu.ts";
+import { flowDomProblems } from "./flow-dom-check.ts";
+import type { FlowTagEdit } from "./flow-tag-edit.ts";
 import { flowDocKeys, mapFlowRange } from "./flow-range-map.ts";
 import type { EditorSelection } from "../../application/editing/selection.ts";
 import type { CommonDocumentSession, DocumentStructureIntent } from "../../application/session/document-session.ts";
@@ -35,6 +37,7 @@ export interface SurfacePorts {
     readonly paste: (range: FlowRange, data: Pick<DataTransfer, "getData">) => FlowOutcome | undefined;
   };
   readonly insertionSession?: InsertionSession;
+  readonly tagEdit?: FlowTagEdit;
   readonly nativeHeadingCandidate?: (beat: string) => boolean;
   readonly lifetime: Pick<CommonDocumentSession, "epoch">;
   readonly heldSelection: Pick<EditorSelection<object, unknown, unknown>, "rememberFlow" | "resolveFlow" | "forget">;
@@ -247,7 +250,7 @@ export function createSurface(ports: SurfacePorts): Surface {
       parent.insertBefore(node, at);
       return at;
     }
-    const numbering = deriveDocumentNumbering(doc);
+    const numbering = deriveDocumentNumbering(doc), held = ports.tagEdit?.held();
     flowOf(doc).forEach(function (block) {
       if (block.kind === "heading") {
         let el = keptHeads.get(block.scene.id);
@@ -287,14 +290,14 @@ export function createSurface(ports: SurfacePorts): Surface {
           el.setAttribute("data-field", "audioText");
           el.innerHTML = html;
           rendered.set(el, html);
-        } else if (rendered.get(el) !== html) {
+        } else if (el !== held && rendered.get(el) !== html) {
           el.innerHTML = html;
           rendered.set(el, html);
         }
         keptBeats.delete(row.id);
         inner = place(par as Node, el, inner);
         const beat = numbering.beats[row.id];
-        decorate(el, row, beat ? beat.scene.letter + beat.short : "");
+        if (el !== held) decorate(el, row, beat ? beat.scene.letter + beat.short : "");
       });
       while (inner) {
         const next: Node | null = inner.nextSibling;
@@ -439,6 +442,7 @@ export function createSurface(ports: SurfacePorts): Surface {
   }
 
   function place(range: FlowRange, scroll?: boolean): void {
+    ports.tagEdit?.finish();
     applySelection(range, scroll, ports.selectionPlaced);
   }
 
@@ -457,6 +461,7 @@ export function createSurface(ports: SurfacePorts): Surface {
   function repaint(restore = false): void {
     if (restore) rendered = new WeakMap();
     if (composing || syncingComposition) { repaintOwed = true; return; }
+    if (ports.tagEdit?.whilePainting(paint)) return;
     const selected = selection(true);
     const before = selected ? remapForRepaint(selected) : null;
     if (selected && !before) {
@@ -565,7 +570,7 @@ export function createSurface(ports: SurfacePorts): Surface {
   }
 
   function syncBeatEl(el: HTMLElement, typed = false, leaving = false, insertion?: TextInsertion): void {
-    if (ports.editingBlocked()) return;
+    if (ports.editingBlocked() || el === ports.tagEdit?.held()) return;
     const rowId = el.getAttribute("data-id");
     if (!rowId) return;
     const stored = ports.storedHtml(el.innerHTML.replace(ZWSP_ALL, ""));
@@ -633,7 +638,7 @@ export function createSurface(ports: SurfacePorts): Surface {
   function onInput(event: Event): void {
     const take = insertion;
     insertion = undefined;
-    if (painting) return;
+    if (painting || ports.tagEdit?.held()) return;
     if (composing) {
       const target = elementOf(event.target as Node | null)?.closest<HTMLElement>(".wr-beat, .wr-heading")
         ?? elementOf(window.getSelection()?.focusNode ?? null)?.closest<HTMLElement>(".wr-beat, .wr-heading");
@@ -713,7 +718,7 @@ export function createSurface(ports: SurfacePorts): Surface {
 
   function onBeforeInput(event: Event): void {
     insertion = undefined;
-    if (event.defaultPrevented) return;
+    if (event.defaultPrevented || ports.tagEdit?.held()) return;
     const input = event as InputEvent;
     if (composing) return;
     const type = input.inputType;
@@ -967,8 +972,7 @@ export function createSurface(ports: SurfacePorts): Surface {
   }
 
   function onKeydown(event: KeyboardEvent): void {
-    if (event.defaultPrevented) return;
-    if (composing) return;
+    if (event.defaultPrevented || composing || ports.tagEdit?.keydown(event)) return;
     const key = event.key;
     const selected = selection();
     const ctrl = event.ctrlKey || event.metaKey;
@@ -1128,7 +1132,7 @@ export function createSurface(ports: SurfacePorts): Surface {
 
   function onHostBlur(event: Event): void {
     const next = (event as FocusEvent).relatedTarget;
-    if (!next || next === document.body || composing) return;
+    if (!next || next === document.body || composing || ports.tagEdit?.held()) return;
     transitionBeat(null);
     leavePendingHeading(true);
     leaveEmptyHeadings(true);
@@ -1204,12 +1208,14 @@ export function createSurface(ports: SurfacePorts): Surface {
 
   function onSelectionChange(): void {
     if (painting) return;
+    if (ports.tagEdit?.held()) { ports.selectionMoved(null); return; }
     noteSelection();
     leavePendingHeading();
     if (document.activeElement === root) leaveEmptyHeadings();
   }
 
   function onCompositionStart(): void {
+    if (ports.tagEdit?.held()) return;
     insertion = undefined;
     leavePendingHeading();
     composing = true;
@@ -1249,6 +1255,7 @@ export function createSurface(ports: SurfacePorts): Surface {
   }
 
   function finish(): FlowRange | null {
+    ports.tagEdit?.finish();
     const at = selection() ?? heldRange();
     composing = false;
     syncComposition();
@@ -1321,21 +1328,8 @@ export function createSurface(ports: SurfacePorts): Surface {
   }
 
   function domCheck(): string[] {
-    const problems: string[] = [];
-    if (composing) return problems;
-    ports.doc().rows.forEach(function (row) {
-      const el = beatEl(row.id);
-      if (!el) { problems.push("beat " + row.id + " has no element"); return; }
-      const stored = ports.storedHtml(el.innerHTML.replace(ZWSP_ALL, ""));
-      const shown = projection(ports.decode(stored));
-      const held = projection(cellOf(row));
-      if (shown !== held) problems.push("beat " + row.id + " shows " + JSON.stringify(shown) + " but holds " + JSON.stringify(held));
-    });
-    root.querySelectorAll(":scope > .wr-par > :not(.wr-beat)").forEach(() => problems.push("stray element in a paragraph"));
-    root.querySelectorAll(":scope > .wr-par").forEach(par => {
-      par.childNodes.forEach(node => { if (isText(node) && node.data.replace(ZWSP_ALL, "")) problems.push("stray text in a paragraph: " + node.data); });
-    });
-    return problems;
+    return composing ? [] : flowDomProblems(root, ports.doc().rows.map(row => ({ id: row.id, el: beatEl(row.id), held: projection(cellOf(row)) })),
+      html => projection(ports.decode(ports.storedHtml(html))));
   }
 
   const listeners: [EventTarget, string, EventListener][] = [
