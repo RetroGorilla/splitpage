@@ -42,7 +42,7 @@ export interface Recovery<D> extends CarryingArrival<D> {
 export interface Arrived {
   readonly document: ValidatedDocument;
   readonly forkedFrom: string | null;
-  readonly kept: boolean;
+  readonly kept: Promise<boolean>;
 }
 
 export interface Transitions<D> {
@@ -58,9 +58,9 @@ export function createTransitions<D>(ports: TransitionPorts<D>): Transitions<D> 
     return "document" in from ? from.document : ports.entry(from.raw, onGalleryOverflow);
   }
 
-  function leave(arrival: CarryingArrival<D>, next: ValidatedDocument, reload = false, anotherFile = false): boolean {
+  function leave(arrival: CarryingArrival<D>, next: ValidatedDocument, reload = false, anotherFile = false): Promise<boolean> {
     const live = ports.live.current();
-    if (!live) return false;
+    if (!live) return Promise.resolve(false);
     const label = live.rows.length ? arrival.keep : undefined;
     const ticket = label === undefined ? null : ports.history.keep(label) || null;
     // why: a script with no file has an id nothing opens again, so its text must also be in the next script's history
@@ -68,11 +68,11 @@ export function createTransitions<D>(ports: TransitionPorts<D>): Transitions<D> 
       ? { docId: next.docId, ticket: ports.history.keep(label as string, Object.assign({}, live, { docId: next.docId })) }
       : null;
     const sameId = live.docId === next.docId;
-    if (!sameId || anotherFile) ports.leaving?.(live, { ticket, carried, ...(reload ? { reloaded: true } : {}), ...(sameId ? { sameId } : {}) });
-    return !!ticket;
+    return ports.leaving?.(live, { ticket, carried, ...(reload ? { reloaded: true } : {}), ...(sameId ? { sameId } : {}),
+      ...(anotherFile ? { anotherFile } : {}) }) ?? Promise.resolve(false);
   }
 
-  function arrive(doc: ValidatedDocument, forkedFrom: string | null, kept: boolean, reload?: boolean): Arrived {
+  function arrive(doc: ValidatedDocument, forkedFrom: string | null, kept: Promise<boolean>, reload?: boolean): Arrived {
     ports.live.assign(doc, reload);
     return Object.freeze({ document: doc, forkedFrom: forkedFrom, kept: kept });
   }
@@ -100,7 +100,7 @@ export function createTransitions<D>(ports: TransitionPorts<D>): Transitions<D> 
     const doc = enter(restoration.from);
     const live = ports.live.current();
     if (live) doc.docId = live.docId;
-    return arrive(doc, null, false);
+    return arrive(doc, null, Promise.resolve(false));
   }
 
   function recover(recovery: Recovery<D>): Arrived {

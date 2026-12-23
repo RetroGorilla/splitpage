@@ -10,6 +10,8 @@ import { createSessionCapabilities } from "../application/session/capabilities.t
 import { SHARED_ADMISSION_ANNOUNCED } from "../application/session/shared-session.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { sanitizeHtml } from "../bootstrap/richtext.ts";
+import { createNativeEditorFind } from "../bootstrap/wiring/native-shared-find.ts";
+import { beatPos } from "../core/flow/flow.ts";
 import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { appActions } from "../bootstrap/wiring/ports/actions.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
@@ -2363,6 +2365,62 @@ test("Split: a prefix before the displayed Find match leaves both fields usable 
   assert.deepEqual(f.notices(), []);
   land(f, ["Xgreen pot"]);
   assert.equal(text(f.cell()), "Xgreen pot");
+});
+
+const teas = [{ id: "r1", audioText: "tea one" }, { id: "r2", audioText: "tea two" }, { id: "r3", audioText: "tea six" }];
+
+async function findTea(t) {
+  const f = await enter(t, { rows: teas });
+  assert.equal(appActions.invoke("find", "menu").kind, "ran");
+  t.after(() => document.getElementById("find-close").click());
+  const find = document.getElementById("find-input");
+  find.value = "tea";
+  find.dispatchEvent(new window.Event("input", { bubbles: true }));
+  document.getElementById("replace-input").value = "pot";
+  const count = () => document.getElementById("find-count").textContent;
+  return { ...f, count };
+}
+
+test("Split: a captured Find search anchors no match until one is held", async t => {
+  const f = await enter(t, { rows: teas });
+  const anchored = new Set();
+  const native = { ...f.native, projectedCaret: (beat, ...rest) => {
+    anchored.add(beat);
+    return f.native.projectedCaret(beat, ...rest);
+  } };
+  const find = createNativeEditorFind({ native, session: () => null, input: () => null,
+    editAttribution: () => ({}), publish: () => {}, report: assert.fail });
+  const matches = teas.map(row => ({ kind: "narration", range: { anchor: beatPos(row.id, 0), head: beatPos(row.id, 3) } }));
+  const replace = find.capture(matches, "tea", false);
+  assert.deepEqual([...anchored], []);
+  replace.hold(1);
+  assert.deepEqual([...anchored], ["r2"]);
+  assert.equal(replace.indexIn(1, matches), 1);
+  assert.deepEqual([...anchored], ["r2"]);
+});
+
+test("Split: the current Find match follows a co-writer's edit on both sides of it, then Replace takes that one", async t => {
+  const f = await findTea(t);
+  document.getElementById("find-next").click();
+  assert.equal(f.count(), "2 of 3");
+  edit(f.peer, "r2", 0, 0, "tea ");
+  edit(f.peer, "r2", 11, 11, " end");
+  send(f.peer, f.native);
+  await new Promise(resolve => { setTimeout(resolve); });
+  assert.equal(f.count(), "3 of 4");
+  document.getElementById("find-replace").click();
+  agree(f, ["tea one", "tea pot two end", "tea six"]);
+});
+
+test("Split: Replace all after a co-writer's edit replaces the matches counted after it", async t => {
+  const f = await findTea(t);
+  edit(f.peer, "r3", 0, 3, "cup");
+  edit(f.peer, "r2", 0, 0, "X");
+  send(f.peer, f.native);
+  await new Promise(resolve => { setTimeout(resolve); });
+  assert.equal(f.count(), "1 of 2");
+  document.getElementById("find-replace-all").click();
+  agree(f, ["pot one", "Xpot two", "cup six"]);
 });
 
 const settledRows = [

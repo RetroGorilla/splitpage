@@ -1,3 +1,4 @@
+import { beforeOutsideChange } from "../../adapters/collab/native/script.ts";
 import type { openNativeSession } from "../../adapters/collab/native/session.ts";
 import type { NativeEditStamp, NativeReplaceAllRange, NativeTextRange, NativeTextTarget, NativeUndoPoint, NativeUndoSelectionInput } from "../../adapters/collab/native/text-commands.ts";
 import { REWRITE_CELL_CHANGED } from "../../application/commands/document-edit.ts";
@@ -14,6 +15,7 @@ import type { WriterSearchMatch } from "../../features/common/writer-find.ts";
 import { scriptCellOf } from "../richtext.ts";
 import type { mountNativeSharedInput } from "./native-shared-input.ts";
 import { documentReader } from "./ports/document.ts";
+import { flags } from "./ports/preferences.ts";
 import { editAllowed } from "./session-owner.ts";
 
 interface NativeFindPorts {
@@ -37,6 +39,8 @@ type LocatedMatch = {
 };
 type AnchoredMatch = { readonly target: FindTextTarget; readonly text: string; readonly locate: () => LocatedMatch | null };
 type FoundMatch = AnchoredMatch | "unsupported" | null;
+type SeenPiece = (MatchRange & { readonly html: string }) | "unsupported" | null;
+type NativeRows = { readonly doc: ReturnType<NativeFindPorts["native"]["document"]>; readonly rows: ReturnType<typeof rowsById> };
 type MatchSource = {
   text: string;
   cell: ReturnType<typeof scriptCellOf>;
@@ -54,6 +58,10 @@ function matchRange(match: WriterSearchMatch): MatchRange | null {
     ? { target: { beat: anchor.rowId, cell: "narration" }, start: anchor.offset, end: head.offset } : null;
 }
 
+function rowsById(doc: ReturnType<NativeFindPorts["native"]["document"]>) {
+  return new Map(doc.rows.map(row => [row.id, row]));
+}
+
 function cellText(doc: ReturnType<NativeFindPorts["native"]["document"]> | NonNullable<ReturnType<typeof documentReader.current>>,
   rows: ReadonlyMap<string, typeof doc.rows[number]>, { beat, cell }: NativeTextTarget) {
   if (cell === "name") return storedSceneName(doc, beat);
@@ -62,6 +70,8 @@ function cellText(doc: ReturnType<NativeFindPorts["native"]["document"]> | NonNu
 }
 
 export function createNativeEditorFind({ native, session, input, editAttribution, publish, report }: NativeFindPorts): FindNativeAccess {
+  let anchorSeen: (() => void) | null = null;
+  beforeOutsideChange(native.ydoc, () => { if (flags.findOpen()) anchorSeen?.(); });
   return {
     cells: scriptCellOf,
     captureBulkTags(rows, needle, matchCase) {
@@ -90,14 +100,18 @@ export function createNativeEditorFind({ native, session, input, editAttribution
       if (native.isClosingOrClosed()) return () => null;
       const shown = documentReader.current(), current = native.document();
       const shownRows = new Map(shown?.rows.map(row => [row.id, row]));
-      const currentRows = new Map(current.rows.map(row => [row.id, row]));
+      const currentRows = rowsById(current);
+      const see = (hit: MatchRange): SeenPiece => {
+        const html = shown && cellText(shown, shownRows, hit.target);
+        return typeof html === "string" && html === cellText(current, currentRows, hit.target) ? { ...hit, html } : null;
+      };
       const projected = new Map<string, string>();
-      const capturePiece = (hit: MatchRange): FoundMatch => {
-        const { target, start, end } = hit, key = JSON.stringify(target);
+      const capturePiece = (piece: SeenPiece, live: NativeRows): FoundMatch => {
+        if (!piece || piece === "unsupported") return piece;
+        const { target, start, end, html } = piece, key = JSON.stringify(target);
+        if (html !== cellText(live.doc, live.rows, target)) return null;
         let text = projected.get(key);
         if (text === undefined) {
-          const html = shown && cellText(shown, shownRows, target);
-          if (typeof html !== "string" || html !== cellText(current, currentRows, target)) return null;
           text = target.cell === "name" ? html : projection(scriptCellOf(html));
           projected.set(key, text);
         }
@@ -139,9 +153,9 @@ export function createNativeEditorFind({ native, session, input, editAttribution
         return target.cell === "visual" && anchor.reason === "range" ? "unsupported" : null;
       };
       let positions: Map<string, number> | undefined;
-      const found = matches.map((match): FoundMatch[] => {
+      const seen = matches.map((match): SeenPiece[] => {
         const single = matchRange(match);
-        if (single) return [capturePiece(single)];
+        if (single) return [see(single)];
         if (match.kind !== "narration") return ["unsupported"];
         const { anchor, head } = match.range;
         if (anchor.kind !== "beat" || head.kind !== "beat") return ["unsupported"];
@@ -150,16 +164,33 @@ export function createNativeEditorFind({ native, session, input, editAttribution
         if (first === undefined || last === undefined || first >= last) return [null];
         const span = current.rows.slice(first, last + 1);
         if (span.some(row => shownRows.get(row.id)?.audioText !== row.audioText)) return [null];
-        return span.filter(row => row.audioText).map(row => capturePiece({
+        return span.filter(row => row.audioText).map(row => see({
           target: { cell: "narration", beat: row.id },
           start: row.id === anchor.rowId ? anchor.offset : 0,
           end: row.id === head.rowId ? head.offset : projection(scriptCellOf(row.audioText)).length
         }));
       });
+      // why: anchoring every match costs seconds on a long script; it waits for a press or an outside change
+      const found: FoundMatch[][] = [];
+      const liveRows = (): NativeRows => {
+        const doc = native.document();
+        return { doc, rows: rowsById(doc) };
+      };
+      const anchored = (index: number, live: NativeRows) =>
+        found[index] ??= (seen[index] ?? []).map(piece => capturePiece(piece, live));
+      anchorSeen = () => {
+        if (native.isClosingOrClosed()) return;
+        const live = liveRows();
+        seen.forEach((_, i) => anchored(i, live));
+      };
+      function hold(index: number) {
+        if (seen[index] && !found[index] && !native.isClosingOrClosed()) anchored(index, liveRows());
+      }
       function indexIn(index: number, next: readonly WriterSearchMatch[]) {
+        if (native.isClosingOrClosed()) return -1;
         const group = found[index];
         const hit = group?.[0];
-        if (!hit || hit === "unsupported" || native.isClosingOrClosed()) return -1;
+        if (!hit || hit === "unsupported") return -1;
         const position = hit.locate();
         if (!position) return -1;
         if (group && group.length > 1) {
@@ -181,12 +212,13 @@ export function createNativeEditorFind({ native, session, input, editAttribution
         const owner = session(), typing = input();
         if (!owner || !typing || native.isClosingOrClosed()) return null;
         try {
+          const live = liveRows();
+          const hits = index === null ? seen.map((_, i) => anchored(i, live)) : [anchored(index, live)];
           const admission = owner.admit();
           if (admission?.kind === "failed") throw admission.error;
           if (admission) { if (!admission.notified) typing.refuseCommand(admission.reason); return null; }
           if (!editAllowed()) { owner.refuse(UNAVAILABLE); return null; }
           if (typing.beforePress()) return null;
-          const hits = index === null ? found : [found[index] ?? []];
           if (hits.some(group => group.includes("unsupported"))) {
             owner.refuse(UNAVAILABLE);
             return null;
@@ -301,7 +333,7 @@ export function createNativeEditorFind({ native, session, input, editAttribution
           owner.refuse(UNAVAILABLE);
           return null;
         }
-      }, { indexIn });
+      }, { hold, indexIn });
     }
   };
 }

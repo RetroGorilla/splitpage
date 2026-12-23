@@ -37,7 +37,7 @@
     {
       "label": "automatic resume omits its check from project and import parsing",
       "file": "src/application/transitions/local-files.ts",
-      "find": "{ resumed: true }, permitted);",
+      "find": "{ resumed: true }, turn);",
       "replace": "{ resumed: true });"
     },
     {

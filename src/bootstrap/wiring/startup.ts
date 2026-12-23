@@ -26,6 +26,7 @@ import { localFilesOwner } from "./local-files.ts";
 import { seedCheckPasses } from "../../adapters/page/seed-check.ts";
 import { startDesktopShell } from "./desktop.ts";
 import { notifyDesktopDocumentState } from "./desktop-owners.ts";
+import { leftWordsUnstored } from "./not-saved-copies.ts";
 import { presence } from "./ports/desktop-presence.ts";
 import { applyTakenDraft, draftTaker } from "./drafts.ts";
 
@@ -71,7 +72,7 @@ export function startupPorts(): StartupPorts<unknown, ValidatedDocument, Validat
     page: {
       window: window,
       snapshotKey: LEGACY_SNAPSHOTS_KEY,
-      unsaved: function () { return !suppressUnloadWarning && (saves.unsaved() || (!presence.running() && saves.busy())); }
+      unsaved: function () { return !suppressUnloadWarning && (saves.unsaved() || (!presence.running() && (saves.busy() || leftWordsUnstored()))); }
     },
     startDesktop: startDesktopShell
   };

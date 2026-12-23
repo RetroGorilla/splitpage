@@ -29,7 +29,7 @@ wait first()==='Typed before the save.'
 expect F.state().title==='Untitled Script'
 expect !F.writtenOut()
 expect (function(){var e=new Event('beforeunload',{cancelable:true});window.dispatchEvent(e);return e.defaultPrevented})()
-expect said('The script before is in Version history.')
+wait said('The script before is in Version history.')
 eval (async function(){await window.__historyTest.idle();return true})()
 wait records().length===1
 expect JSON.parse(localStorage.getItem(records()[0])).fileName===undefined

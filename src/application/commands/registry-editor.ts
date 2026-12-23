@@ -42,6 +42,7 @@ export interface RegistryEditor {
   readonly addShot: (name: string) => RegistryCreation;
   readonly shotUnmergedEdits: (id: string) => readonly BrollUnmergedEdit[];
   readonly showBrollLine: (id: string) => boolean;
+  readonly brollLineSources: (rowId: string, html: string | null | undefined) => readonly (string | undefined)[];
   readonly renameScriptShot: (entry: Pick<BrollEntry, "id" | "name" | "rowId" | "markerless" | "ordinal">, name: string) => RecordCommandRun;
   readonly setShots: (ids: readonly string[], fields: ShotFields, owner?: OwnerChoice) => RecordCommandRun;
   readonly removeShot: (id: string) => RecordCommandRun;

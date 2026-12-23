@@ -74,7 +74,7 @@ export interface NativeCellView {
   readonly foldedUnits?: readonly number[] | undefined;
 }
 
-const PLAIN_MARKS = ["b", "i", "u", "s", "hl", "dir", "cue"] as const;
+export const PLAIN_MARKS = ["b", "i", "u", "s", "hl", "dir", "cue"] as const;
 const APPLICATION = "\u001f";
 const HIDDEN_CODES = new Map<number, boolean>();
 

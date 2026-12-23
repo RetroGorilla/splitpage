@@ -10,6 +10,13 @@ function shownCells(rootEl: Element, field: string): HTMLElement[] {
   return Array.from(rootEl.querySelectorAll<HTMLElement>('.cell-editable[data-id][data-field="' + field + '"]'));
 }
 
+// why: a co-writer can join the beat with the caret into one behind a strip, so the order names those beats too
+function beatOrder(rootEl: Element, field: string): string[] {
+  return Array.from(rootEl.querySelectorAll('.cell-editable[data-id][data-field="' + field + '"], .hidden-shot-strip')).flatMap(function (el) {
+    return el.getAttribute("data-id") ?? (el.getAttribute("data-ids") ?? "").split(",");
+  });
+}
+
 export function rememberCellSelection(owner: Pick<CellSelectionOwner, "remember" | "forget" | "paintedEpoch">, cellEl: Element | null): ModelSelection | null {
   const rootEl = cellEl && cellEl.isConnected ? cellEl.closest("#rows, #writer-doc") : null;
   if (!cellEl || !rootEl) {
@@ -25,7 +32,7 @@ export function rememberCellSelection(owner: Pick<CellSelectionOwner, "remember"
   }
   return owner.remember({
     epoch: owner.paintedEpoch(rootEl),
-    order: shownCells(rootEl, field).map(function (el) { return el.getAttribute("data-id") as string; }),
+    order: beatOrder(rootEl, field),
     rowId: rowId,
     field: field,
     anchor: points.anchor,

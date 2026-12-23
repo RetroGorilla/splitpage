@@ -114,6 +114,25 @@ test("a lone save hands its writer the captured context, is saved, and confirms 
   assert.deepEqual(w.running, [true, false]);
 });
 
+test("a save waits here only while it is queued for the open script at its current place", async () => {
+  const w = world();
+  assert.equal(w.coordinator.waitingHere(), false);
+  void w.coordinator.request({ kind: "save" });
+  assert.equal(w.coordinator.waitingHere(), false, "a running save is not waiting");
+  void w.coordinator.request({ kind: "auto" });
+  assert.equal(w.coordinator.waitingHere(), true);
+  const here = w.destination;
+  w.destination = place("file-b");
+  assert.equal(w.coordinator.waitingHere(), false, "it waits for another place");
+  w.destination = here;
+  w.epoch++;
+  assert.equal(w.coordinator.waitingHere(), false, "it was asked for by the script before");
+  w.epoch--;
+  nth(w, 0).answer(SAVED);
+  await turns();
+  assert.deepEqual([w.pending.length, w.coordinator.waitingHere()], [2, false], "its turn came");
+});
+
 test("F5/S7: a save asked for while another runs on the same destination waits its turn, and completions apply in order", async () => {
   const w = world();
   w.coordinator.noteChange();

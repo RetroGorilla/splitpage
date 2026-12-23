@@ -7,6 +7,7 @@ import {
   setMenuItemLabel,
   setMenuItemReason,
   showActionToast,
+  showLateToast,
   showToast,
   startEffects
 } from "../../src/bootstrap/wiring/effects-owner.ts";
@@ -31,6 +32,7 @@ function recorder(): { calls: unknown[][]; ports: EffectPorts<Element> } {
 test("before the ports are started, every effect throws instead of doing nothing", () => {
   assert.equal(effectsStarted(), false);
   assert.throws(() => showToast("x"), /not started yet/);
+  assert.throws(() => showLateToast("x"), /not started yet/);
   assert.throws(() => showActionToast("x", "", "Undo", () => {}), /not started yet/);
   assert.throws(() => setMenuItemLabel(null, "x"), /not started yet/);
   assert.throws(() => setMenuItemReason(null, "x"), /not started yet/);
@@ -63,7 +65,8 @@ test("started ports receive each effect's arguments, and the stop function takes
   assert.throws(() => copyShareText("x"), /not started yet/);
   assert.doesNotThrow(() => setMenuItemLabel(null, "late"));
   assert.doesNotThrow(() => setMenuItemReason(null, "late"));
-  assert.equal(calls.length, 5, "a menu update that arrives after the stop is dropped");
+  assert.equal(showLateToast("late").isConnected, false);
+  assert.equal(calls.length, 5, "a menu update or a late notice that arrives after the stop is dropped");
 });
 
 test("a second start is refused until the first is stopped, and an old stop leaves a newer start in place", () => {

@@ -1,5 +1,7 @@
-import { NOT_SAVED_COPY_PREFIX, createNotSavedCopies } from "../../application/recovery/not-saved-copies.ts";
+import { createNotSavedCopies } from "../../application/recovery/not-saved-copies.ts";
 import type { NotSavedCopies, NotSavedCopiesPorts } from "../../application/recovery/not-saved-copies.ts";
+import { NOT_SAVED_COPY_PREFIX } from "../../application/recovery/not-saved-records.ts";
+import type { LeftFile } from "../../application/recovery/unstored-words.ts";
 import type { LocalFileReference } from "../../application/files/local-file-access.ts";
 import { parseProjectFileState } from "../../adapters/formats/project-file.ts";
 import { startupReady } from "../../application/startup-signal.ts";
@@ -9,7 +11,7 @@ import { migrateRows } from "../document-ports.ts";
 import { openUnsavedCopy } from "./drafts.ts";
 import { historyOwner } from "./history.ts";
 import { currentHome, documentLocation } from "./location-owner.ts";
-import { documentReader } from "./ports/document.ts";
+import { documentLifetime, documentReader } from "./ports/document.ts";
 import { notices } from "./ports/effects.ts";
 import { history } from "./ports/transitions.ts";
 import { saveChanges, savesWritingInPlace, unsavedChanges } from "./save-owners.ts";
@@ -36,6 +38,13 @@ function takeClaim(key: string): Promise<boolean> {
 function dropClaim(key: string): void {
   claimed.get(key)?.();
   claimed.delete(key);
+}
+
+function leftFile(): LeftFile | null {
+  const home = currentHome();
+  const name = (home.handle as LocalFileReference | null | undefined)?.name || home.name;
+  if (home.kind === "none" || !name) return null;
+  return { name, written: () => Promise.resolve(savesWritingInPlace().find(write => write.identity === home)?.settled) };
 }
 
 function lostFile(docId: string, reloaded: boolean): Promise<string | null> | null {
@@ -70,10 +79,12 @@ function notSavedCopiesPorts(): NotSavedCopiesPorts {
     script: {
       openId: () => documentReader.current()?.docId ?? null,
       lostFile,
+      file: leftFile,
       neverSaved: () => currentHome().kind !== "file" && !documentLocation().writtenOut(),
       unsaved: unsavedChanges,
       base: mergeBase,
-      changes: saveChanges
+      changes: saveChanges,
+      epoch: documentLifetime.epoch
     },
     claims: { take: takeClaim, drop: dropClaim },
     migrate: (raw) => migrateRows(raw),
@@ -90,23 +101,25 @@ export function mountNotSavedCopiesFeature(): void {
     };
     window.addEventListener("storage", onStorage);
     return () => { window.removeEventListener("storage", onStorage); };
-  }]);
+  }, () => historyOwner().onHistoryChange(owner.historyChanged)]);
   void startupReady()?.then(() => mounted.offerKept()).catch((error: unknown) => { console.error(error); });
 }
 
 export const stopNotSavedCopiesFeature = notSavedCopies.stop;
 
-export const keepNotSavedCopy: NotSavedCopies["keep"] = async (doc, fileName, why) => {
+export const keepNotSavedCopy: NotSavedCopies["keep"] = async (doc, fileName, why, epoch) => {
   const mounted = notSavedCopies.owner();
   if (!mounted) throw new Error("The copies of refused saves are not started yet");
-  await mounted.keep(doc, fileName, why);
+  await mounted.keep(doc, fileName, why, epoch);
 };
 
-export const keepLeavingScript: NotSavedCopies["leaving"] = (outgoing, kept) => { notSavedCopies.owner()?.leaving(outgoing, kept); };
+export const keepLeavingScript: NotSavedCopies["leaving"] = (outgoing, kept) => notSavedCopies.owner()?.leaving(outgoing, kept) ?? Promise.resolve(false);
+
+export function leftWordsUnstored(): boolean { return notSavedCopies.owner()?.unstored() ?? false; }
 
 export function keepBeforeJoining(outgoing: ValidatedDocument, stays: boolean): () => void {
   const joined = notSavedCopies.owner()?.joining(outgoing, stays);
   return () => { joined?.(documentReader.current()); };
 }
 
-export const keptTextSaved: NotSavedCopies["saved"] = (docId, changes) => { notSavedCopies.owner()?.saved(docId, changes); };
+export const keptTextSaved: NotSavedCopies["saved"] = (docId, changes, epoch) => { notSavedCopies.owner()?.saved(docId, changes, epoch); };

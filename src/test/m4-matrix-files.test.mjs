@@ -807,7 +807,7 @@ test("a dirty first Save can finish during a history restore without giving the 
   await restoreDuringPickerWrite("write", "save", true);
 }));
 
-test("a reopened picked file queues its Save behind a close already in progress during history restore", { timeout: 6000 }, beat(async () => {
+test("a picked file reopened after a history restore opens once the close already in progress has landed", { timeout: 6000 }, beat(async () => {
   setHome("none");
   useDocument(script("Untitled", { docId: ID("e") }));
   const ticket = keepSnapshot("A point to go back to", cloneState(currentDocument()));
@@ -816,24 +816,26 @@ test("a reopened picked file queues its Save behind a close already in progress 
   window.showSaveFilePicker = async () => copy.handle;
   copy.holdOp("close");
   const saving = requestSave({ kind: "save" });
-  let newer;
+  let opening, opened = false;
   try {
     await copy.arrivedAt("close");
     await replaceUntitled("a history restore", null, ticket);
     assert.equal(homeModule.currentHome().kind, "none");
-    await openDocument({ kind: "file", file: await copy.handle.getFile(), handle: copy.handle, options: { silent: true } });
-    edit("Typed in the reopened file.");
-    newer = requestSave({ kind: "save" });
-    assert.equal(savesWaiting(), 1, "the reopened file waits for the first close");
+    opening = openDocument({ kind: "file", file: await copy.handle.getFile(), handle: copy.handle, options: { silent: true } }).then((done) => { opened = done; });
+    await turns(40);
+    assert.equal(opened, false, "the opening waits for the first close");
   } finally {
     copy.gates.releaseAll("file.close");
     await saving;
-    await newer;
+    await opening;
   }
   assert.equal((await saving).kind, "obsolete");
-  assert.equal((await newer).kind, "refused", "the reopened file detects the write that landed since it was read");
-  assert.equal(currentDocument().rows[0].audioText, "Typed in the reopened file.");
-  assert.equal(unsavedChanges(), true);
+  assert.equal(opened, true);
+  assert.equal(currentDocument().rows[0].audioText, JSON.parse(copy.text()).rows[0].audioText, "it reads what the first Save wrote");
+  assert.equal(unsavedChanges(), false);
+  edit("Typed in the reopened file.");
+  assert.equal((await requestSave({ kind: "save" })).kind, "saved", "its own Save is not a conflict");
+  assert.equal(JSON.parse(copy.text()).rows[0].audioText, "Typed in the reopened file.");
 }));
 
 async function restoreDuringPickerWrite(stage, kind, dirty = false) {
@@ -956,16 +958,17 @@ async function reopenPickedDuring(stage, after = "stay") {
     if (stage === "picker") await gates.arrived("picker");
     else if (stage === "assets") await gates.arrived("blob.get");
     else await picked.arrivedAt(stage);
-    await openDocument({ kind: "file", file: await reopened.getFile(), handle: reopened, options: { silent: true } });
-    assert.equal(homeModule.currentHome().handle, reopened, "setup: the picked file is open again");
-    edit("Typed in the reopened file.");
-    const again = requestSave({ kind: "save" });
+    const opening = openDocument({ kind: "file", file: await reopened.getFile(), handle: reopened, options: { silent: true } });
     if (stage === "close") {
       await turns(40);
-      assert.equal(picked.commits.length, 0, "the reopened file's Save waits for the close under way");
+      assert.notEqual(homeModule.currentHome().handle, reopened, "the opening waits for the close under way");
       picked.gates.releaseAll("file.close");
     }
-    newer = await again;
+    await opening;
+    assert.equal(homeModule.currentHome().handle, reopened, "setup: the picked file is open again");
+    if (stage === "close") assert.equal(currentDocument().rows[0].audioText, "Text from the replaced script.", "it reads what the first Save wrote");
+    edit("Typed in the reopened file.");
+    newer = await requestSave({ kind: "save" });
     if (after === "new") assert.equal(startNewScript(), true, "setup: a new script replaced the reopened file");
   } finally {
     gates.releaseAll("picker");
@@ -992,17 +995,14 @@ for (const stage of ["picker", "assets", "createWritable", "write"]) {
   }));
 }
 
-test("an untitled script's Save whose close already started lands first, and the reopened file's own Save then reports the change", { timeout: 6000 }, beat(async () => {
+test("an untitled script's Save whose close already started lands first, and the reopened file then saves over it without a conflict", { timeout: 6000 }, beat(async () => {
   const { outcome, newer, picked } = await reopenPickedDuring("close");
-  assert.equal(newer.kind, "refused", "it never shows as saved while the file holds the other script");
-  assert.equal(newer.conflict.fileName, "picked.splitpage");
-  assert.equal(unsavedChanges(), true);
-  assert.equal(outcome.kind, "obsolete", "the close was already under way");
-  assert.equal(JSON.parse(picked.text()).rows[0].audioText, "Text from the replaced script.");
+  assert.deepEqual(outcome, { kind: "saved", acknowledged: true }, "the script was still on screen when the close landed");
+  assert.deepEqual(newer, { kind: "saved", acknowledged: true });
+  assert.equal(picked.commits.length, 2, "both writes reached the file, one after the other");
+  assert.equal(JSON.parse(picked.text()).rows[0].audioText, "Typed in the reopened file.");
   assert.equal(currentDocument().rows[0].audioText, "Typed in the reopened file.");
-  const next = await requestSave({ kind: "save" });
-  assert.equal(next.kind, "refused", "the next Save sees it too");
-  assert.equal(next.conflict.fileName, "picked.splitpage");
+  assert.equal(unsavedChanges(), false);
 }));
 
 async function keptNotSaved(docId) {
@@ -1042,8 +1042,9 @@ for (const stage of ["assets", "write"]) {
     assert.equal(homeModule.currentHome().kind, "none", "it has no file yet");
     assert.equal(documentLocation().writtenOut(), false);
     assert.equal(unsavedChanges(), true, "it is unsaved");
-    assert.match(document.getElementById("toast-host").textContent, /open here as an unsaved copy/);
     await window.__historyTest.idle();
+    await turns(20);
+    assert.match(document.getElementById("toast-host").textContent, /open here as an unsaved copy/);
     const before = (await historyOwner().listDocHistory(open)).entries.find((entry) => entry.label === "Before opening the script not saved to picked.splitpage");
     assert.ok(before, "the script that was open is kept in its own Version history");
     const stored = await historyOwner().getHistorySnapshot({ docId: open, id: before.id });
@@ -1477,7 +1478,12 @@ async function rollbackSteps({ failure, reopen, gates, original, copy, third, co
   if (reopen === "while the write is held") {
     gates.release("second-picker");
     await gates.arrived("older-copy-write");
-    await openEntry(copy);
+    const opening = openEntry(copy);
+    await turns(60);
+    assert.equal(homeModule.currentHome().handle._desktopId, original.id, "the copy is not opened while the older write is under way");
+    gates.releaseAll("older-copy-write");
+    await opening;
+    assert.equal(currentDocument().rows[0].audioText, "Older text from the original.", "it opens with what that write put there");
     edit("Newer text in the copy.");
   } else {
     await openEntry(copy);
@@ -1529,12 +1535,13 @@ for (const failure of ["throw", "cancel"]) {
     }));
   }
 
-  rightToday("F5-saveas-reopened-late-" + failure, "a Save As queued behind one that " + (failure === "throw" ? "failed" : "was cancelled") + " and already writing the copy when it is opened makes the copy's own save wait and then report a conflict", beat(async () => {
+  rightToday("F5-saveas-reopened-late-" + failure, "a Save As queued behind one that " + (failure === "throw" ? "failed" : "was cancelled") + " and already writing the copy when it is opened lands first, and the copy then saves over it without a conflict", beat(async () => {
     const run = await rollbackThenReopen(failure, "while the write is held");
-    assert.equal(run.older.kind, "obsolete", "the late write is reported as finishing after the reopen");
-    assert.deepEqual(run.commits, [{ file: "copy", text: "Older text from the original." }], "the copy's own save did not write beside the late write");
-    assert.equal(unsavedChanges(), true, "the open copy is still unsaved");
-    assert.equal(fileConflicts().current()?.fileName, "copy.splitpage", "and the copy's save reports the file changed on disk");
+    assert.deepEqual(run.older, { kind: "saved", acknowledged: true }, "the original was still on screen when the write landed");
+    assert.deepEqual(run.commits, [{ file: "copy", text: "Older text from the original." }, { file: "copy", text: "Newer text in the copy." }], "one write after the other");
+    assert.equal(run.copyText, "Newer text in the copy.", "the copy ends with the newer text");
+    assert.equal(unsavedChanges(), false, "and the open copy is saved");
+    assert.equal(fileConflicts().current(), null, "with no conflict");
   }));
 }
 

@@ -1,0 +1,79 @@
+# #2477: the Production and Post lists keep the keyboard across a redraw, solo
+# and shared, the zoom keys are the browser's outside Split, and a co-writer's
+# split above an open beat menu leaves focus on that beat's menu button.
+
+open
+viewport 1440 900
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ try { localStorage.removeItem('splitpage-workspace-views'); } catch (e) {} window.F = window.__splitpageFormats; window.S = window.__sharedTest; var tag = function (cat, name) { return '<span class="tag-anchor" data-tag-cat="' + cat + '" data-tag-name="' + name + '" contenteditable="false">' + name + '</span>'; }; var doc = { schema: 2, title: 'Keyboard lists', rows: [{ id: 'r1', visualText: tag('prop', 'Kettle') + ' on the ' + tag('prop', 'Table'), audioText: 'One two three.' }, { id: 'r2', visualText: tag('prop', 'Lamp') + ' ' + tag('vfx', 'Glow'), audioText: 'Four five six.' }] }; F.openFile(new File([JSON.stringify(doc)], 'keyboard-lists.splitpage')); window.q = function (s) { return document.querySelector('#workspace ' + s); }; window.row = function (n) { return q('tr.srow[data-key="prop ' + n + '"]'); }; window.statusOf = function (n) { return row(n).querySelector('[data-status-key]'); }; window.zoomKey = function (key, code) { var ev = new KeyboardEvent('keydown', { key: key, code: code, ctrlKey: true, bubbles: true, cancelable: true }); (document.activeElement || document.body).dispatchEvent(ev); return ev.defaultPrevented; }; window.scale = function () { return getComputedStyle(document.getElementById('root')).getPropertyValue('--script-scale'); }; return true; })()
+wait F.state().title === 'Keyboard lists' && document.querySelector('#rows .row[data-id="r2"]')
+
+# ---- Production > Items, solo ---------------------------------------------
+click #btn-production
+wait q('.sheet-tab[data-view-id="items"]')
+jsclick #workspace .sheet-tab[data-view-id="items"]
+wait row('kettle')
+eval window.before = statusOf('kettle'); before.focus(); window.label = before.textContent; true
+key Enter
+wait statusOf('kettle') !== before && statusOf('kettle').textContent !== label
+expect document.activeElement === statusOf('kettle')
+key Enter
+wait statusOf('kettle').textContent !== label
+expect document.activeElement === statusOf('kettle')
+
+# ---- Select mode: the second Space acts too --------------------------------
+eval Array.from(document.querySelectorAll('#workspace .sheet-bar button')).find(function (b) { return b.textContent === 'Select'; }).click(); row('table').focus(); true
+key Space
+wait row('table').getAttribute('aria-selected') === 'true'
+expect document.activeElement === row('table')
+key Space
+wait row('table').getAttribute('aria-selected') === 'false'
+expect document.activeElement === row('table')
+eval Array.from(document.querySelectorAll('#workspace .sheet-bar button')).find(function (b) { return b.textContent === 'Done'; }).click(); true
+
+# ---- the zoom keys are the browser's here ----------------------------------
+eval window.at = scale(); true
+expect !zoomKey('=', 'Equal') && !zoomKey('-', 'Minus') && !zoomKey('0', 'Digit0') && scale() === at
+jsclick #btn-post
+wait q('tr.srow[data-key="vfx glow"]')
+expect !zoomKey('=', 'Equal') && !zoomKey('0', 'Digit0') && scale() === at
+
+# ---- Post > All post -------------------------------------------------------
+eval window.before = q('tr.srow[data-key="vfx glow"] [data-status-key]'); before.focus(); true
+key Enter
+wait q('tr.srow[data-key="vfx glow"] [data-status-key]') !== before
+expect document.activeElement === q('tr.srow[data-key="vfx glow"] [data-status-key]')
+jsclick #btn-packaging
+wait !q('.sheet-bar') || q('.sheet-bar').hidden
+expect !zoomKey('=', 'Equal') && !zoomKey('-', 'Minus') && scale() === at
+
+# ---- shared: a co-writer's edit redraws the list ----------------------------
+jsclick #btn-split
+wait !document.body.classList.contains('ws-sheet')
+expect zoomKey('=', 'Equal')
+wait scale() !== at
+expect zoomKey('0', 'Digit0')
+eval S.enter()
+wait S.read().peer !== null
+click #btn-production
+wait q('.sheet-tab[data-view-id="items"]')
+jsclick #workspace .sheet-tab[data-view-id="items"]
+wait row('lamp')
+eval window.before = statusOf('lamp'); before.focus(); true
+eval S.nativePeer.type('r2', 0, 'Now ', 'audioText'); true
+wait S.read().app.rows[1].audioText.indexOf('Now ') === 0 && statusOf('lamp') !== before
+expect document.activeElement === statusOf('lamp')
+
+# ---- shared Split: the beat menu a co-writer's split closes ------------------
+jsclick #btn-split
+wait !document.body.classList.contains('ws-sheet')
+click #rows .row[data-id="r2"] .row-more
+wait !document.querySelector('#rows .row[data-id="r2"] .row-menu').hidden
+eval document.querySelector('#rows .row[data-id="r2"] .row-menu-item').focus(); true
+eval S.nativePeer.split('r1', 4); true
+wait document.querySelectorAll('#rows .row').length === 3
+wait document.querySelector('#rows .row[data-id="r2"] .row-menu').hidden
+expect document.activeElement === document.querySelector('#rows .row[data-id="r2"] .row-more')
+eval S.leave()
+wait S.read().peer === null
+quit

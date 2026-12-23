@@ -72,6 +72,7 @@ function world(opened?: { doc: ValidatedDocument; writtenOut: boolean; destinati
     leaving: function (outgoing, kept) {
       assert.equal(outgoing, live, "the script being replaced is still the live one");
       left.push(kept);
+      return Promise.resolve(kept.ticket !== null);
     }
   });
   return {
@@ -124,17 +125,17 @@ test("open migrates raw input once, keeps its id, and sets the destination, base
   assert.equal(w.writtenOut(), true);
 });
 
-test("open tells the leaving port about the same id only when the file is another copy", () => {
+test("open tells the leaving port when the same id comes back, and whether the file is another copy", () => {
   const same = { from: { document: scriptWith("Same", idOf("1")) }, reason: "opened", destination: FILE, writtenOut: true };
   const again = opened(true);
   again.transitions.open(same);
-  assert.deepEqual(again.left, [], "the same file read again leaves no script behind");
+  assert.deepEqual(again.left, [{ ticket: null, carried: null, sameId: true }], "the same file read again still replaces what was typed");
   const copy = opened(true);
   copy.transitions.open({ ...same, anotherFile: true });
-  assert.deepEqual(copy.left.map(function (kept) { return kept.sameId; }), [true]);
+  assert.deepEqual(copy.left.map(function (kept) { return [kept.sameId, kept.anotherFile]; }), [[true, true]]);
   const other = opened(true);
   other.transitions.open({ ...same, from: { document: scriptWith("Other", idOf("3")) }, anotherFile: true });
-  assert.deepEqual(other.left.map(function (kept) { return kept.sameId; }), [undefined]);
+  assert.deepEqual(other.left.map(function (kept) { return [kept.sameId, kept.anotherFile]; }), [[undefined, true]]);
 });
 
 test("open with no written-out flag leaves it as it was (the boot document decides it before it opens)", () => {
@@ -192,46 +193,46 @@ test("INV-36: planning a fork changes neither the id nor the destination, so a c
   assert.deepEqual(w.log, []);
 });
 
-test("a transition with keep snapshots the live document through the history port before it is replaced, and says so", () => {
+test("a transition with keep snapshots the live document through the history port before it is replaced, and says so", async () => {
   const w = opened(true);
   const arrived = w.transitions.open({ from: { document: scriptWith("From disk", idOf("2")) }, reason: "opened", keep: "Before opening From disk", destination: FILE, writtenOut: true });
-  assert.equal(arrived.kept, true);
+  assert.equal(await arrived.kept, true);
   assert.deepEqual(w.log, ["keep:Before opening From disk:Open", "assign:From disk", "destination:file", "baseline:From disk:opened", "writtenOut:true"]);
 });
 
-test("startNew and recover take the same snapshot before the document is replaced", () => {
+test("startNew and recover take the same snapshot before the document is replaced", async () => {
   const fresh = opened(true);
-  assert.equal(fresh.transitions.startNew({ from: { document: scriptWith("New", idOf("2")) }, reason: "new", keep: "Before starting a new script" }).kept, true);
+  assert.equal(await fresh.transitions.startNew({ from: { document: scriptWith("New", idOf("2")) }, reason: "new", keep: "Before starting a new script" }).kept, true);
   assert.deepEqual(fresh.log.slice(0, 2), ["keep:Before starting a new script:Open", "assign:New"]);
   const recovered = opened(true);
   const arrived = recovered.transitions.recover({ from: { document: scriptWith("Recovered", idOf("3")) }, reason: "recovered", keep: "Before recovering", detached: true, baseline: null });
-  assert.equal(arrived.kept, true);
+  assert.equal(await arrived.kept, true);
   assert.deepEqual(recovered.log.slice(0, 2), ["keep:Before recovering:Open", "assign:Recovered"]);
 });
 
-test("no snapshot is taken without keep, with no live document, or with a live document that has no rows; restore never takes one", () => {
+test("no snapshot is taken without keep, with no live document, or with a live document that has no rows; restore never takes one", async () => {
   const plain = opened(true);
-  assert.equal(plain.transitions.open({ from: { document: scriptWith("Plain", idOf("2")) }, reason: "plain" }).kept, false);
+  assert.equal(await plain.transitions.open({ from: { document: scriptWith("Plain", idOf("2")) }, reason: "plain" }).kept, false);
   assert.ok(!plain.log.some((line) => line.startsWith("keep:")), "no keep, no snapshot");
   const empty = world();
-  assert.equal(empty.transitions.open({ from: { document: scriptWith("First", idOf("2")) }, reason: "first", keep: "Before opening First" }).kept, false);
+  assert.equal(await empty.transitions.open({ from: { document: scriptWith("First", idOf("2")) }, reason: "first", keep: "Before opening First" }).kept, false);
   assert.ok(!empty.log.some((line) => line.startsWith("keep:")), "nothing live, nothing to keep");
   const rowless = world({ doc: migrateRows({ ...rawScript("Rowless"), rows: [] }, fakeMigration().ports), writtenOut: true, destination: FILE });
   assert.equal(rowless.live()?.rows.length, 0);
-  assert.equal(rowless.transitions.open({ from: { document: scriptWith("Next", idOf("2")) }, reason: "next", keep: "Before opening Next" }).kept, false);
+  assert.equal(await rowless.transitions.open({ from: { document: scriptWith("Next", idOf("2")) }, reason: "next", keep: "Before opening Next" }).kept, false);
   assert.ok(!rowless.log.some((line) => line.startsWith("keep:")), "a document with no rows is not kept");
   const restored = opened(true);
-  assert.equal(restored.transitions.restore({ from: { document: scriptWith("Older", idOf("2")) } }).kept, false);
+  assert.equal(await restored.transitions.restore({ from: { document: scriptWith("Older", idOf("2")) } }).kept, false);
 });
 
-test("a snapshot the history port does not store reports kept false, and the transition still runs", () => {
+test("a snapshot the history port does not store reports kept false, and the transition still runs", async () => {
   const w = opened(true);
   const arrived = w.transitions.open({ from: { document: scriptWith("From disk", idOf("2")) }, reason: "opened", keep: "not stored" });
-  assert.equal(arrived.kept, false);
+  assert.equal(await arrived.kept, false);
   assert.equal(w.live()?.title, "From disk");
 });
 
-test("open, startNew and recover each tell once which script they replace, before it is replaced; restore, a reload of the same id, the same script and an empty start tell nothing", () => {
+test("open, startNew and recover each tell once which script they replace, before it is replaced; a reload and a reopening say the id is the same; restore and an empty start tell nothing", () => {
   const next = (digit: string) => ({ from: { document: scriptWith("Next", idOf(digit)) }, reason: "next" });
   for (const go of [
     (w: World) => w.transitions.open(next("2")),
@@ -242,14 +243,13 @@ test("open, startNew and recover each tell once which script they replace, befor
     go(w);
     assert.deepEqual(w.left, [{ ticket: null, carried: null }]);
   }
-  for (const go of [
-    (w: World) => w.transitions.restore(next("2")),
-    (w: World) => w.transitions.open({ ...next("1"), reload: true }),
-    (w: World) => w.transitions.open(next("1"))
-  ]) {
+  const restored = opened(false);
+  restored.transitions.restore(next("2"));
+  assert.deepEqual(restored.left, []);
+  for (const [opening, told] of [[{ reload: true }, { reloaded: true, sameId: true }], [{}, { sameId: true }]] as const) {
     const w = opened(false);
-    go(w);
-    assert.deepEqual(w.left, []);
+    w.transitions.open({ ...next("1"), ...opening });
+    assert.deepEqual(w.left, [{ ticket: null, carried: null, ...told }]);
   }
   const changed = opened(false);
   changed.transitions.open({ ...next("2"), reload: true });

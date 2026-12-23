@@ -1,0 +1,16 @@
+# The old editor's half of 2475-writer-find-returns: Ctrl+F then Esc in the
+# Writer gives the caret back to where it was (#2475).
+
+open /index.html?solo-format4=0
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.Q=s=>document.querySelector(s);window.audio=i=>F.state().rows[i].audioText.replace(/\u200b/g,'');window.W=window.__writerFlowTest;window.painted=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))));F.openFile(new File([JSON.stringify({schema:2,title:'Old editor',paragraphsDecided:true,rows:[{id:'a',audioText:'one',visualText:''},{id:'b',audioText:'two',visualText:''},{id:'c',audioText:'three',visualText:''}]})],'old.splitpage'));true
+wait F.state().title==='Old editor'
+click #btn-write
+wait W.on()
+eval W.place({anchor:{kind:'beat',rowId:'c',offset:5},head:{kind:'beat',rowId:'c',offset:5}});painted()
+key ctrl KeyF
+press zzqq
+key Escape
+press !
+wait audio(2)==='three!'&&audio(0)==='one'
+quit
