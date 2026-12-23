@@ -2,7 +2,7 @@
 
 type HistoryStoreError = "quota" | "enospc" | "io" | "read-only";
 
-export interface HistoryRoomResult { readonly evicted: number; readonly refused?: true }
+export interface HistoryRoomResult { readonly evicted: number; readonly refused?: true; readonly short?: boolean }
 export interface HistoryRoomSteps<T> {
   readonly attempt: () => Promise<T>;
   readonly emptyWaiting: () => Promise<number>;
@@ -61,7 +61,7 @@ export function createHistoryRoom() {
     if (stuck) return full(code, 0);
     const room = await steps.makeRoom().catch(function (): HistoryRoomResult { return { evicted: 0 }; });
     if (room.refused) return { ok: false, code: "io", evicted: 0, full: false };
-    if (!room.evicted) { stuck = true; return full(code, 0); }
+    if (!room.evicted) { if (!room.short) stuck = true; return full(code, 0); }
     await steps.emptyWaiting();
     const result = await tryAgain(room.evicted);
     if (!result.ok && result.code !== "io") stuck = true;

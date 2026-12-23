@@ -353,6 +353,35 @@ test("no room, and the versions that may go are too small to make it: nothing is
   backend.failNext("put", "quota", 1);
   assert.deepEqual(await store.put(DOC_B, meta("b02", 2), body("b2", 5000)), { stored: false, code: "quota", evicted: 0, overCap: true });
   assert.deepEqual(await ids(store, DOC_A), ["a02", "a01"]);
+
+  backend.failNext("put", "quota", 1);
+  assert.deepEqual(await store.put(DOC_B, meta("b03", 3), body("b3")), { stored: true, evicted: 1, overCap: false }, "a smaller one still gets its room");
+  assert.deepEqual(await ids(store, DOC_A), ["a02"]);
+});
+
+test("no room for a large import: nothing is deleted, and a smaller version still gets its room", async () => {
+  const { store, backend, clock } = fixture();
+  await twoDocs(store, clock);
+  backend.failNext("put", "quota", 1);
+  assert.deepEqual(await store.put(DOC_B, meta("b09", 9000), body("b9", 5000), { imported: true }), { stored: false, code: "quota", evicted: 0, overCap: true });
+  assert.deepEqual(await ids(store, DOC_A), ["a02", "a01"]);
+
+  backend.failNext("put", "quota", 1);
+  assert.deepEqual(await store.put(DOC_B, meta("b10", 9001), body("b10"), { imported: true }), { stored: true, evicted: 1, overCap: false });
+  assert.deepEqual(await ids(store, DOC_A), ["a02"]);
+});
+
+test("no room to list an import whose text is already stored: a later version still gets its room", async () => {
+  const { store, backend, clock } = fixture();
+  await twoDocs(store, clock);
+  const text = (await store.get(DOC_A, "a02")).stateJson;
+  backend.failNext("commit", "quota", 1);
+  assert.deepEqual(await store.put(DOC_B, meta("b09", 9000), text, { imported: true }), { stored: false, code: "quota", evicted: 0, overCap: true });
+  assert.deepEqual(await ids(store, DOC_A), ["a02", "a01"]);
+
+  backend.failNext("put", "quota", 1);
+  assert.deepEqual(await store.put(DOC_B, meta("b02", 2), body("b2")), { stored: true, evicted: 1, overCap: false });
+  assert.deepEqual(await ids(store, DOC_A), ["a02"]);
 });
 
 test("identical captures are one body, and every capture still gets its own entry", async () => {

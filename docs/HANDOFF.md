@@ -1164,8 +1164,10 @@ an entry whose body another one still needs waits until the last of them is
 reached, and then they go together. When a write finds no room
 (`shared/history-room.ts`), the bodies already waiting go first and the write is
 tried again. Only then are versions evicted, only if they can free the size of
-the new one, and their bodies go before the retry. If that did not help, nothing
-more is evicted until a write lands.
+the new one, and their bodies go before the retry. If the retry is refused too,
+or no version may go at all, nothing more is evicted until a write lands. A
+version too big for what may go is refused alone: a smaller one still gets its
+room.
 
 Damaged entries are opaque: writes preserve their values and body references,
 and exclude them from sorting, counts and sizes. A first write to a malformed

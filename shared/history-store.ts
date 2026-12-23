@@ -370,7 +370,7 @@ function createHistoryStore<B extends SharedHistoryBackend>(opts?: HistoryStoreO
         const plan = planChanges(index, {}, capFor(totalOf(index)), now(), held, []);
         const result = { evicted: plan.evicted, overCap: plan.overCap, totalBefore: plan.totalBefore, totalAfter: plan.totalAfter };
         // why: versions that cannot make enough room would be lost without the new one being stored
-        if (plan.totalBefore - plan.totalAfter < need) return { ...result, evicted: 0, totalAfter: plan.totalBefore };
+        if (plan.totalBefore - plan.totalAfter < need) return { ...result, evicted: 0, short: plan.evicted > 0, totalAfter: plan.totalBefore };
         if (!hasChanges(plan.changes)) return result;
         return commitAndNote(tx, index, plan.changes, plan.dropped, plan.totalAfter).then(function () { return result; });
       });
@@ -395,7 +395,7 @@ function createHistoryStore<B extends SharedHistoryBackend>(opts?: HistoryStoreO
         const plan = planChanges(index, trial, Math.min(cap, totalOf(index)), t, held, []);
         const planned = plan.changes[bucket];
         if (!findEntry(planned, entry.id)) return { evicted: 0, refused: true as const };
-        if (!plan.evicted) return { evicted: 0 };
+        if (!plan.evicted) return { evicted: 0, short: !plan.overCap };
         const changes: HistoryStoreChanges = {};
         Object.keys(plan.changes).forEach(function (b) { if (b !== bucket) changes[b] = plan.changes[b]; });
         if (rec) {
@@ -409,7 +409,7 @@ function createHistoryStore<B extends SharedHistoryBackend>(opts?: HistoryStoreO
         const before = namedShas(index, null);
         const after = namedShas(index, changes);
         const dropped = Object.keys(before).filter(function (s) { return !after[s]; });
-        if (!dropped.length || totalOf(index) - totalOf({ ...index, ...changes }) < (before[sha] ? 0 : size)) return { evicted: 0 };
+        if (!dropped.length || totalOf(index) - totalOf({ ...index, ...changes }) < (before[sha] ? 0 : size)) return { evicted: 0, short: true };
         return commitAndNote(tx, index, changes, dropped).then(function () { return { evicted: plan.evicted }; });
       });
     });
