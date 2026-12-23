@@ -155,11 +155,14 @@
   .shared-history-versions summary { cursor: pointer; padding: var(--space-8) 0; }
   .shared-history-filter { margin: 0 var(--space-20) var(--space-8); }
   .shared-history-filter[aria-pressed="true"] { border-color: var(--text); }
+  .shared-history-versions > .history-card { margin-bottom: var(--space-12); }
+  .shared-history-versions > .history-card:last-child { margin-bottom: 0; }
   .btn-outline.shared-history-version {
     width: 100%; height: auto; min-height: 44px; display: grid; justify-content: stretch;
     gap: var(--space-4); text-align: left; white-space: normal; overflow-wrap: anywhere;
-    margin-bottom: var(--space-8); padding-block: var(--space-8);
+    margin-bottom: var(--space-4); padding-block: var(--space-8);
   }
+  .btn-outline.shared-history-version:last-child { margin-bottom: 0; }
   .shared-history-name { display: flex; flex-wrap: wrap; gap: var(--space-8); align-items: end; }
   .shared-history-name label { display: grid; gap: var(--space-4); width: 100%; }
   .shared-history-name input { width: 100%; }

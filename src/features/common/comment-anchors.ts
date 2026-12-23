@@ -6,7 +6,7 @@ export function syncAnchorResolvedClasses(doc: { readonly comments: DocumentView
   if (!doc) return;
   const resolvedIds = idMap<boolean>();
   doc.comments.forEach(function (c) { if (c.resolved) resolvedIds[c.id] = true; });
-  root.querySelectorAll("#rows .cmt-anchor").forEach(function (el) {
+  root.querySelectorAll("#rows .cmt-anchor, #writer-doc .cmt-anchor").forEach(function (el) {
     const id = el.getAttribute("data-cmt");
     el.classList.toggle("resolved", !!resolvedIds[id as string]);
   });

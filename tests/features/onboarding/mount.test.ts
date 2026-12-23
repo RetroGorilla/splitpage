@@ -50,7 +50,8 @@ test("onboarding mounts with ports, walks its three steps, records completion an
     assert.equal(stepShown(1), true);
     click("next");
     assert.equal(stepShown(2), true);
-    assert.match(win.document.getElementById("onboard-install-body")?.textContent ?? "", /runs wherever its folder is/);
+    assert.match(win.document.getElementById("onboard-install-body")?.textContent ?? "", /If you downloaded Splitpage as a folder/);
+    assert.match(win.document.getElementById("onboard-install-body")?.textContent ?? "", /using Splitpage at a web address/);
     click("next");
     assert.equal(stepShown(3), true);
     assert.equal(win.document.querySelector('[data-onboard-action="next"]')?.textContent, "Finish");
