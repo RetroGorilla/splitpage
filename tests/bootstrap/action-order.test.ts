@@ -21,7 +21,7 @@ test("bootstrap preserves the complete action registration order when export def
     assert.equal(registry.has("join-script"), false);
     assert.equal(registry.has("leave-shared-script"), false);
     assert.deepEqual(registry.list().map((action) => action.id), [
-      "toggle-hide-shot", "toggle-rundown-min", "history", "find",
+      "toggle-hide-shot", "toggle-rundown-min", "toggle-compact-beats", "history", "find",
       "save", "save-as", "open", "export", "command-menu", "close-file-menu",
       "panel-production", "panel-gear", "panel-broll", "panel-comments", "write", "split", "workspace-production", "workspace-post", "workspace-packaging", "panel-beat", "present",
       "settings", "help", "tour", "long-demo", "create-bundle", "setup", "about",

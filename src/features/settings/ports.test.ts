@@ -213,6 +213,22 @@ test("settings ports preserve field edits and focus across local and external pr
   }
 });
 
+test("the Compact beats switch stores the choice and follows a change made elsewhere", () => {
+  const h = setup();
+  try {
+    h.mounted.openSettings();
+    assert.equal(input("settings-compact-beats").checked, false);
+    assert.equal(input("settings-compact-beats").closest("section")?.getAttribute("aria-label"), "Editor");
+    change("settings-compact-beats", true);
+    assert.equal(h.preferences.compactBeats(), true);
+    assert.equal(input("settings-compact-beats").checked, true);
+    h.preferences.setCompactBeats(false);
+    assert.equal(input("settings-compact-beats").checked, false);
+  } finally {
+    h.mounted.dispose();
+  }
+});
+
 test("settings routes controls to their existing owners and disposal permits a fresh mount", () => {
   const h = setup();
   h.mounted.openSettings();

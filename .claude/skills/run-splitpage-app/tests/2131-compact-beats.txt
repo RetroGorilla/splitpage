@@ -1,0 +1,125 @@
+# Compact beats (#2131): the split view's tighter spacing, off and on, in
+# light and dark at 1440 x 900, with the heights the setting promises, and
+# its three switches. src/features/compact-beats/.
+
+open
+viewport 1440 900
+wait document.querySelectorAll('#rows .row').length > 0
+eval localStorage.removeItem('splitpage-compact-beats')
+eval (function(){ window.F = window.__splitpageFormats; window.long = 'Adam walks along the harbour wall at dusk, the crane lights coming on one by one behind him. He stops, looks back at the camera and holds the old brass key up to the light so we can read the number on it.'; window.pic = function(c, w, h){ var k = document.createElement('canvas'); k.width = w || 480; k.height = h || 270; var g = k.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, k.width, k.height); return k.toDataURL('image/png'); }; window.beat = function(id, v, a, x){ return Object.assign({ id: id, visualText: v, audioText: a, status: 'todo' }, x || {}); }; window.pics = function(n, links){ var c = ['#c33', '#36c', '#3a3', '#fa0', '#a3a', '#3aa', '#999'], more = []; for (var i = 1; i < n; i++) more.push({ visualImage: pic(c[i]), name: 'still ' + (i + 1) + '.png', links: (links && links[i]) || undefined }); return { visualImage: pic(c[0]), imageName: 'still 1.png', moreImages: more }; }; window.q = function(id, s){ return document.querySelector('#rows .row[data-id="' + id + '"]' + (s ? ' ' + s : '')); }; window.box = function(el){ return el.getBoundingClientRect(); }; window.high = function(id, s){ return Math.round(box(q(id, s)).height * 10) / 10; }; window.mid = function(el){ var r = box(el); return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }; }; window.compact = function(){ return document.getElementById('root').classList.contains('is-compact-beats'); }; window.flip = function(){ window.__desktopTest.runMenuCommand('toggle-compact-beats'); return compact(); }; window.openDoc = function(title, rows, x){ F.openFile(new File([JSON.stringify(Object.assign({ schema: 2, title: title, rows: rows, comments: [] }, x || {}))], title + '.splitpage')); return true; }; window.ready = function(){ return document.fonts.ready.then(function(){ document.querySelectorAll('#toast-host .toast').forEach(function(t){ t.remove(); }); return true; }); }; return true; })()
+eval openDoc('Compact beats', [beat('one', 'Wide shot of the harbour', 'The harbour never sleeps.'), beat('stamped', 'Close-up on the key', 'It opens one door.', { updatedBy: 'Mira Holt', updatedAt: '2026-12-01T09:05:00.000Z' }), beat('three', long, 'Three cranes, one night shift.', pics(3)), beat('empty', '', ''), beat('filmed', 'Last look', 'Then the lights go out.', { status: 'shot' }), beat('seven', 'Seven stills', 'All taken here.', pics(7))], { sections: [{ id: 's1', name: 'The harbour', firstSceneId: 'one' }] })
+wait F.state().title === 'Compact beats' && !!q('seven')
+eval ready()
+still scrollY
+eval (function(){ window.fonts = function(){ return ['.visual-cell .cell-editable', '.audio-cell .cell-editable', '.row-num', '.row-start', '.status-btn'].map(function(s){ return getComputedStyle(q('one', s)).fontSize; }).join(); }; window.SIZES = fonts(); window.small = function(){ return Array.prototype.filter.call(document.querySelectorAll('#rows :is(.status-btn, .row-more, .row-grip, .image-clip, .row-read, .scene-gallery-tile, .image-thumb-actions button, .section-header button, .section-more summary)'), function(b){ var r = box(b); return r.width < 24 || r.height < 23.9; }).map(function(b){ return b.className + ' ' + box(b).width.toFixed(1) + 'x' + box(b).height.toFixed(1); }).join('; '); }; window.inside = function(id, s){ var a = box(q(id, s)), r = box(q(id)); return a.top >= r.top && a.bottom <= r.bottom; }; window.apart = function(){ return ['one', 'filmed'].filter(function(id){ var num = document.createRange(); num.selectNodeContents(q(id, '.row-num')); var word = box(q(id, '.status-word')), more = box(q(id, '.row-more')), start = box(q(id, '.row-start')); return !(word.top >= mid(q(id, '.row-num')).y && word.height > 0 && word.right <= more.left && box(q(id, '.status-btn')).right <= more.left + 0.5 && start.right <= box(q(id, '.visual-cell')).left); }).join(); }; return true; })()
+expect q('filmed', '.status-word').textContent === 'Filmed'
+expect SIZES.indexOf('15px,18px') === 0
+
+eval document.documentElement.setAttribute('data-theme', 'light')
+mouse hover ({ x: 5, y: 5 })
+still high('one')
+expect !compact() && high('one') === 99
+expect high('stamped') > 115
+expect high('three') > 275 && high('three') < 287
+expect high('three', '.scene-gallery') === 162
+shot 2131-off-light
+expect flip() === true
+still high('one')
+expect high('one') === 61 && high('stamped') === 61 && high('empty') === 61
+expect high('three') > 160 && high('three') < 175
+expect high('three', '.scene-gallery') === 68 && high('seven', '.scene-gallery') === 68
+expect fonts() === SIZES
+expect small() === ''
+expect apart() === ''
+shot 2131-on-light
+mouse hover mid(q('one', '.audio-cell'))
+wait getComputedStyle(q('one', '.image-clip')).opacity === '1'
+still high('one')
+expect high('one') === 61 && inside('one', '.image-clip')
+mouse hover mid(q('stamped', '.audio-cell'))
+wait getComputedStyle(q('stamped', '.row-meta')).opacity === '1'
+expect high('stamped') === 61 && inside('stamped', '.row-meta') && box(q('stamped', '.row-meta')).top >= box(q('stamped', '.row-read')).bottom - 1
+expect flip() === false
+
+eval document.documentElement.setAttribute('data-theme', 'dark')
+mouse hover ({ x: 5, y: 5 })
+still high('one')
+expect !compact() && high('one') === 99
+expect high('stamped') > 115
+expect high('three') > 275 && high('three') < 287
+expect high('three', '.scene-gallery') === 162
+shot 2131-off-dark
+expect flip() === true
+still high('one')
+expect high('one') === 61 && high('stamped') === 61 && high('empty') === 61
+expect high('three') > 160 && high('three') < 175
+expect high('three', '.scene-gallery') === 68 && high('seven', '.scene-gallery') === 68
+expect fonts() === SIZES
+expect small() === ''
+expect apart() === ''
+shot 2131-on-dark
+mouse hover mid(q('one', '.audio-cell'))
+wait getComputedStyle(q('one', '.image-clip')).opacity === '1'
+still high('one')
+expect high('one') === 61 && inside('one', '.image-clip')
+mouse hover mid(q('stamped', '.audio-cell'))
+wait getComputedStyle(q('stamped', '.row-meta')).opacity === '1'
+expect high('stamped') === 61 && inside('stamped', '.row-meta') && box(q('stamped', '.row-meta')).top >= box(q('stamped', '.row-read')).bottom - 1
+expect flip() === false
+eval document.documentElement.setAttribute('data-theme', 'light')
+
+# the columns take what the gutter gives up
+eval window.WIDE = box(q('one', '.visual-cell')).width + box(q('one', '.audio-cell')).width
+expect flip() === true
+still high('one')
+expect Math.round(box(q('one', '.visual-cell')).width + box(q('one', '.audio-cell')).width - WIDE) === 76
+
+# zoom still scales the text, and hiding filmed beats leaves a small strip
+eval window.__desktopTest.runMenuCommand('script-zoom-in')
+still high('one')
+expect Math.abs(parseFloat(getComputedStyle(q('one', '.audio-cell .cell-editable')).fontSize) - 19.8) < 0.01 && high('one') > 61 && high('one') < 70
+eval window.__desktopTest.runMenuCommand('script-zoom-reset')
+still high('one')
+expect high('one') === 61
+eval window.__desktopTest.runMenuCommand('toggle-hide-shot')
+wait !!document.querySelector('.hidden-shot-strip')
+expect Math.round(box(document.querySelector('.hidden-shot-strip')).height) >= 24 && box(document.querySelector('.hidden-shot-strip')).height < 30
+eval window.__desktopTest.runMenuCommand('toggle-hide-shot')
+
+# a narrow window keeps the phone layout as it is
+viewport 700 900
+still high('three')
+eval window.PHONE = high('three') + '/' + high('one') + '/' + high('three', '.scene-gallery')
+expect flip() === false
+still high('three')
+expect high('three') + '/' + high('one') + '/' + high('three', '.scene-gallery') === PHONE
+viewport 1440 900
+
+# Settings > Editor
+eval window.__settingsTest.open()
+expect document.getElementById('settings-compact-beats').checked === false
+expect document.getElementById('settings-compact-beats').closest('section').getAttribute('aria-label') === 'Editor'
+click #settings-modal label[for="settings-compact-beats"]
+wait compact() && document.getElementById('settings-compact-beats').checked
+expect localStorage.getItem('splitpage-compact-beats') === '1'
+
+# another tab
+eval (function(){ localStorage.removeItem('splitpage-compact-beats'); window.dispatchEvent(new StorageEvent('storage', { key: 'splitpage-compact-beats', oldValue: '1', newValue: null })); return true; })()
+wait !compact() && !document.getElementById('settings-compact-beats').checked
+eval window.__settingsTest.close()
+
+# the command menu
+key ctrl KeyK
+wait !document.getElementById('cmdk').hidden
+type compact beats
+wait document.querySelector('#cmdk-list .cmdk-item') && document.querySelector('#cmdk-list .cmdk-item').getAttribute('data-cmd') === 'toggle-compact-beats'
+expect document.querySelector('#cmdk-list .cmdk-item .cmdk-state').textContent === 'Off'
+key Enter
+wait compact()
+
+# never in the script, and kept after a reload
+expect JSON.stringify(F.state()).toLowerCase().indexOf('compact-beats') === -1
+goto /index.html
+wait document.querySelectorAll('#rows .row').length > 0
+expect document.getElementById('root').classList.contains('is-compact-beats')
+eval localStorage.removeItem('splitpage-compact-beats')

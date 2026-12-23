@@ -1,0 +1,8 @@
+{
+  "loadOnly": [
+    "src/features/compact-beats/compact-beats.ts",
+    "src/bootstrap/wiring/compact-beats.ts",
+    "src/features/compact-beats/actions.ts"
+  ],
+  "expectedLoads": 3
+}

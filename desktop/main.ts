@@ -30,6 +30,7 @@ import type * as SessionRestore from "./session-restore.ts";
 import type * as UnreachableTabs from "./unreachable-tabs.ts";
 import type * as RefusedFiles from "./refused-files.ts";
 import type * as MenuCommands from "./menu-commands.ts";
+import type * as ViewMenu from "./view-menu.ts";
 import type * as VoiceComposition from "./voice-composition.ts";
 import type * as ChromiumBrowsers from "./chromium-browsers.ts";
 import type * as BlobStore from "./blob-store.ts";
@@ -114,6 +115,7 @@ const { createCloseQuit }: { createCloseQuit: typeof CloseQuit.createCloseQuit }
 const { createUnreachableTabs }: { createUnreachableTabs: typeof UnreachableTabs.createUnreachableTabs } = require("./unreachable-tabs.ts");
 const { createRefusedFilesNotice }: { createRefusedFilesNotice: typeof RefusedFiles.createRefusedFilesNotice } = require("./refused-files.ts");
 const { createMenuCommands }: { createMenuCommands: typeof MenuCommands.createMenuCommands } = require("./menu-commands.ts");
+const { viewMenuTemplate }: { viewMenuTemplate: typeof ViewMenu.viewMenuTemplate } = require("./view-menu.ts");
 const { createSessionRestore }: { createSessionRestore: typeof SessionRestore.createSessionRestore } = require("./session-restore.ts");
 const { createVoiceComposition }: { createVoiceComposition: typeof VoiceComposition.createVoiceComposition } = require("./voice-composition.ts");
 const { findChromiumBrowsers, launchChromiumBrowser, chromiumBrowserName }: { findChromiumBrowsers: typeof ChromiumBrowsers.findChromiumBrowsers; launchChromiumBrowser: typeof ChromiumBrowsers.launchChromiumBrowser; chromiumBrowserName: typeof ChromiumBrowsers.chromiumBrowserName } = require("./chromium-browsers.ts");
@@ -2019,35 +2021,7 @@ function buildMenu() {
     ]
   };
 
-  const viewMenu: Electron.MenuItemConstructorOptions = {
-    label: "View",
-    submenu: [
-      { label: "Production", accelerator: "CmdOrCtrl+Alt+P", click: () => sendMenuCommand("toggle-production") },
-      { label: "Gear", click: () => sendMenuCommand("toggle-gear") },
-      { label: "Comments", accelerator: "CmdOrCtrl+Alt+C", click: () => sendMenuCommand("toggle-comments") },
-      { label: "Write", click: () => sendMenuCommand("write") },
-      { label: "Present", click: () => sendMenuCommand("present") },
-      {
-        label: "Present in browser…",
-        accelerator: "CmdOrCtrl+Shift+P",
-        click: () => sendMenuCommand("prompter-open-in-browser")
-      },
-      { type: "separator" },
-      { label: "Hide filmed beats", accelerator: "CmdOrCtrl+Alt+H", click: () => sendMenuCommand("toggle-hide-shot") },
-      { label: "Minimise rundown", click: () => sendMenuCommand("toggle-rundown-min") },
-      { type: "separator" },
-      ...(app.isPackaged ? [] : [
-        { role: "reload" as const },
-        { role: "toggleDevTools" as const },
-        { type: "separator" as const }
-      ]),
-      { label: "Actual Size", accelerator: "CmdOrCtrl+0", registerAccelerator: false, click: () => sendMenuCommand("script-zoom-reset") },
-      { label: "Zoom In", accelerator: "CmdOrCtrl+Plus", registerAccelerator: false, click: () => sendMenuCommand("script-zoom-in") },
-      { label: "Zoom Out", accelerator: "CmdOrCtrl+-", registerAccelerator: false, click: () => sendMenuCommand("script-zoom-out") },
-      { type: "separator" },
-      { role: "togglefullscreen" }
-    ]
-  };
+  const viewMenu = viewMenuTemplate({ send: sendMenuCommand, packaged: app.isPackaged });
 
   const tabMenu: Electron.MenuItemConstructorOptions = {
     label: "Tab",

@@ -1,0 +1,56 @@
+# Compact beats (#2131): switching keeps the beat being read where it is on the
+# screen, and with the caret in a beat keeps the caret, its line and its place.
+
+open
+viewport 1440 900
+wait document.querySelectorAll('#rows .row').length > 0
+eval localStorage.removeItem('splitpage-compact-beats')
+eval (function(){ window.F = window.__splitpageFormats; window.long = 'Adam walks along the harbour wall at dusk, the crane lights coming on one by one behind him. He stops, looks back at the camera and holds the old brass key up to the light so we can read the number on it.'; window.pic = function(c, w, h){ var k = document.createElement('canvas'); k.width = w || 480; k.height = h || 270; var g = k.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, k.width, k.height); return k.toDataURL('image/png'); }; window.beat = function(id, v, a, x){ return Object.assign({ id: id, visualText: v, audioText: a, status: 'todo' }, x || {}); }; window.pics = function(n, links){ var c = ['#c33', '#36c', '#3a3', '#fa0', '#a3a', '#3aa', '#999'], more = []; for (var i = 1; i < n; i++) more.push({ visualImage: pic(c[i]), name: 'still ' + (i + 1) + '.png', links: (links && links[i]) || undefined }); return { visualImage: pic(c[0]), imageName: 'still 1.png', moreImages: more }; }; window.q = function(id, s){ return document.querySelector('#rows .row[data-id="' + id + '"]' + (s ? ' ' + s : '')); }; window.box = function(el){ return el.getBoundingClientRect(); }; window.high = function(id, s){ return Math.round(box(q(id, s)).height * 10) / 10; }; window.mid = function(el){ var r = box(el); return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }; }; window.compact = function(){ return document.getElementById('root').classList.contains('is-compact-beats'); }; window.flip = function(){ window.__desktopTest.runMenuCommand('toggle-compact-beats'); return compact(); }; window.openDoc = function(title, rows, x){ F.openFile(new File([JSON.stringify(Object.assign({ schema: 2, title: title, rows: rows, comments: [] }, x || {}))], title + '.splitpage')); return true; }; window.ready = function(){ return document.fonts.ready.then(function(){ document.querySelectorAll('#toast-host .toast').forEach(function(t){ t.remove(); }); return true; }); }; return true; })()
+eval openDoc('Compact place', Array.from({ length: 40 }, function(_, i){ return beat('b' + i, i % 3 ? 'Beat ' + i : long, i % 4 ? 'Line ' + i : long, i % 5 ? {} : pics(3)); }))
+wait F.state().title === 'Compact place' && !!q('b39')
+eval ready()
+still scrollY
+eval (function(){ window.topOf = function(id){ return Math.round(box(q(id)).top); }; window.barEnd = function(){ return box(document.querySelector('.topbar')).bottom; }; window.reading = function(){ return Array.prototype.filter.call(document.querySelectorAll('#rows > .row'), function(r){ return box(r).top >= barEnd(); })[0].getAttribute('data-id'); }; window.caretY = function(){ var r = document.createRange(), s = getSelection(); r.setStart(s.focusNode, s.focusOffset); return box(r).top; }; return true; })()
+
+# reading: the first beat under the top bar stays
+eval window.scrollTo(0, 0); window.scrollBy(0, box(q('b17')).top - barEnd() - 40)
+still scrollY
+eval window.scrollBy(0, box(q('b17')).top - barEnd() - 40)
+still scrollY
+eval window.AT = reading(); window.TOP = topOf(AT)
+expect AT === 'b17'
+expect flip() === true
+still scrollY
+expect Math.abs(topOf('b17') - TOP) <= 2
+expect flip() === false
+still scrollY
+expect Math.abs(topOf('b17') - TOP) <= 2
+
+# writing: the caret's line stays, far below the top of the screen
+eval window.scrollBy(0, box(q('b22')).top - 620)
+still scrollY
+caret #rows .row[data-id="b22"] .audio-cell .cell-editable
+key ArrowLeft
+key ArrowLeft
+still scrollY
+eval window.Y = caretY(); window.OFFSET = getSelection().focusOffset
+expect flip() === true
+still scrollY
+expect Math.abs(caretY() - Y) <= 3
+expect document.activeElement === q('b22', '.audio-cell .cell-editable') && getSelection().focusOffset === OFFSET
+type X
+wait q('b22', '.audio-cell .cell-editable').textContent === 'Line X22'
+expect flip() === false
+still scrollY
+expect Math.abs(caretY() - Y) <= 3 && document.activeElement === q('b22', '.audio-cell .cell-editable')
+
+# from the command menu, the caret comes back to the same line first
+key ctrl KeyK
+wait !document.getElementById('cmdk').hidden
+type compact beats
+wait document.querySelector('#cmdk-list .cmdk-item') && document.querySelector('#cmdk-list .cmdk-item').getAttribute('data-cmd') === 'toggle-compact-beats'
+key Enter
+wait compact()
+still scrollY
+expect Math.abs(caretY() - Y) <= 3 && document.activeElement === q('b22', '.audio-cell .cell-editable')
+eval localStorage.removeItem('splitpage-compact-beats')
