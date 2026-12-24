@@ -1446,11 +1446,14 @@ test("reopening brings back closed files one at a time, newest first, and skips 
   const reopen = tabMenuOf(w)("Reopen Closed Tab");
   assert.equal(reopen.accelerator, "CmdOrCtrl+Shift+T");
   reopen.click();
+  await wait(50);
   assert.deepEqual(openFiles(w, rec).filter(Boolean), ["second.md"]);
   reopen.click();
+  await wait(50);
   assert.deepEqual(openFiles(w, rec).filter(Boolean), ["second.md", "present.md"]);
   const count = rec.tabIds.length;
   reopen.click();
+  await wait(50);
   assert.equal(rec.tabIds.length, count);
   assert.equal(w.notices.length, 0);
 });
@@ -1472,6 +1475,7 @@ test("reopening goes to a file that is open again, and says so when the file has
   const reopen = tabMenuOf(w)("Reopen Closed Tab");
   const count = rec.tabIds.length;
   reopen.click();
+  await wait(50);
   assert.equal(rec.activeTabId, again.id);
   assert.equal(rec.tabIds.length, count);
   w.main.finishLaunchRestore();
@@ -1481,6 +1485,250 @@ test("reopening goes to a file that is open again, and says so when the file has
   assert.equal(rec.tabIds.length, count);
   assert.equal(w.notices.at(-1).options.message, "Could not open lost.md.");
   assert.match(w.notices.at(-1).options.detail, /moved or deleted/);
+});
+
+const slowDrive = (ms, run) => withStat(async (_target, stat) => { await wait(ms); return stat(); }, run);
+
+function closedEarlier(w, name) {
+  const file = path.join(w.userData, name);
+  fs.writeFileSync(file, "# earlier\n");
+  return file;
+}
+
+test("reopening while a close still waits for its drive keeps that tab, and an earlier closed one comes next", async (w) => {
+  const rec = w.window();
+  w.tab(rec, "T1");
+  const old = w.tab(rec, "O", { file: closedEarlier(w, "old.md") });
+  w.main.requestCloseTab(old.id);
+  await wait(50);
+  const closing = w.tab(rec, "F", { file: w.existing });
+  const reopen = tabMenuOf(w)("Reopen Closed Tab");
+  await slowDrive(300, async () => {
+    w.main.requestCloseTab(closing.id);
+    w.main.activateTab(rec.tabIds[0]);
+    await wait(50);
+    reopen.click();
+    assert.equal(rec.activeTabId, closing.id);
+    await wait(500);
+    assert.equal(w.main.tabs.get(closing.id), closing, "its close was called off");
+    assert.deepEqual(openFiles(w, rec).filter(Boolean), ["present.md"]);
+  });
+  reopen.click();
+  await wait(50);
+  assert.deepEqual(openFiles(w, rec).filter(Boolean), ["present.md", "old.md"]);
+});
+
+for (const others of [true, false]) {
+  test(`a tab reopened while Close others still checks is left out of the question${others ? "" : ", and with no other unsaved tab nothing is asked"}`, async (w) => {
+    const rec = w.window();
+    const kept = w.tab(rec, "K");
+    const a = w.tab(rec, "A", { file: closedEarlier(w, "a.md"), dirty: others });
+    const b = w.tab(rec, "B", { file: closedEarlier(w, "b.md"), dirty: true });
+    w.answers.push("discard");
+    await slowDrive(300, async () => {
+      closeOthersOf(w, kept);
+      await wait(50);
+      tabMenuOf(w)("Reopen Closed Tab").click();
+      await wait(700);
+    });
+    assert.deepEqual(w.dialogs.map(({ options }) => options.message), others ? ["You have unsaved changes"] : []);
+    assert.equal(w.entries.some((line) => /^draft discard \[.*T?B/.test(line)), false);
+    assert.equal(w.main.tabs.has(a.id), false);
+    assert.equal(w.main.tabs.get(b.id), b);
+    assert.equal(b.dirty, true);
+  });
+}
+
+test("tabs come back in the order their closes were asked for, however long each drive took", async (w) => {
+  const rec = w.window();
+  w.tab(rec, "T1");
+  const slow = w.tab(rec, "S", { file: w.existing });
+  const quick = w.tab(rec, "Q", { file: closedEarlier(w, "quick.md") });
+  await withStat((target, stat) => target === w.existing ? wait(200).then(stat) : stat(), async () => {
+    w.main.requestCloseTab(slow.id);
+    w.main.requestCloseTab(quick.id);
+    await wait(400);
+  });
+  assert.equal(rec.tabIds.length, 1);
+  tabMenuOf(w)("Reopen Closed Tab").click();
+  await wait(50);
+  assert.deepEqual(openFiles(w, rec).filter(Boolean), ["quick.md"]);
+});
+
+test("a close that is cancelled leaves nothing to reopen", async (w) => {
+  const rec = w.window();
+  w.tab(rec, "T1");
+  const tab = w.tab(rec, "F", { file: w.existing, dirty: true });
+  w.answers.push("cancel");
+  w.main.requestCloseTab(tab.id);
+  await wait(50);
+  assert.equal(w.dialogs.length, 1);
+  w.main.activateTab(rec.tabIds[0]);
+  tabMenuOf(w)("Reopen Closed Tab").click();
+  await wait(50);
+  assert.equal(rec.activeTabId, rec.tabIds[0]);
+  assert.equal(rec.tabIds.length, 2);
+});
+
+test("reopening while the only tab of a window still closes keeps the window", async (w) => {
+  const rec = w.window();
+  const tab = w.tab(rec, "F", { file: w.existing });
+  w.tab(w.window(), "T1");
+  await slowDrive(300, async () => {
+    w.main.requestCloseTab(tab.id);
+    await wait(50);
+    tabMenuOf(w)("Reopen Closed Tab").click();
+    await wait(500);
+  });
+  assert.equal(rec.win.destroyed, false);
+  assert.equal(w.main.tabs.get(tab.id), tab);
+  w.main.requestCloseTab(tab.id);
+  await w.until("closed W1");
+});
+
+test("a closed file whose drive is away is reopened without blocking, named as unreachable, and opens once the drive is back", async (w) => {
+  const rec = w.window();
+  w.tab(rec, "T1");
+  const tab = w.tab(rec, "F", { file: w.existing });
+  w.main.finishLaunchRestore();
+  w.main.requestCloseTab(tab.id);
+  await wait(50);
+  const reopen = tabMenuOf(w)("Reopen Closed Tab");
+  const statSync = fs.statSync;
+  const blocking = [];
+  const drive = Promise.withResolvers();
+  fs.statSync = (target, ...args) => { blocking.push(String(target)); return statSync(target, ...args); };
+  try {
+    await withStat((_target, stat) => drive.promise.then(stat), async () => {
+      reopen.click();
+      await wait(2200);
+      drive.resolve();
+      await wait(50);
+    });
+  } finally { fs.statSync = statSync; }
+  assert.deepEqual(blocking.filter((target) => target === w.existing), []);
+  assert.deepEqual(w.notices.map(({ options }) => [options.message, options.detail]), [["Could not open present.md.",
+    "present.md cannot be reached — the drive or network it is on may be offline."]]);
+  assert.equal(rec.tabIds.length, 1);
+  reopen.click();
+  await wait(50);
+  assert.deepEqual(openFiles(w, rec).filter(Boolean), ["present.md"]);
+});
+
+test("a recent file whose drive does not answer is refused after two seconds, and nothing is opened", async (w) => {
+  const rec = w.window();
+  const asking = w.tab(rec, "T1");
+  asking.ready = true;
+  const drive = Promise.withResolvers();
+  await withStat((_target, stat) => drive.promise.then(stat), async () => {
+    const started = Date.now();
+    await assert.rejects(w.send(asking, "route-open", { kind: "file", fileId: w.main.fileIds.register(w.existing) }), /not readable/);
+    assert.ok(Date.now() - started >= 1900);
+    drive.resolve();
+    await wait(50);
+  });
+  assert.deepEqual(asking.source, { kind: "blank" });
+  assert.equal(w.main.tabs.size, 1);
+});
+
+for (const file of [true, false]) {
+  test(`reopening a crashed ${file ? "file" : "untitled"} tab that kept a draft brings the draft back`, async (w) => {
+    const rec = w.window();
+    w.tab(rec, "T1");
+    const tab = w.tab(rec, "F", { ...(file && { file: w.existing }), dirty: true });
+    w.kept.add(tab.id);
+    for (let i = 0; i < 3; i++) tab.view.webContents.emit("render-process-gone", {}, { reason: "crashed" });
+    assert.equal(tab.crashedNotReloaded, true);
+    w.main.requestCloseTab(tab.id);
+    await wait(50);
+    assert.equal(w.main.tabs.has(tab.id), false);
+    w.start();
+    tabMenuOf(w)("Reopen Closed Tab").click();
+    await wait(50);
+    const back = w.main.tabs.get(tab.id);
+    assert.equal(back?.launchIntent.type, "restore-draft");
+    assert.deepEqual(back.source, file ? { kind: "file", absPath: w.existing } : { kind: "blank" });
+    assert.equal(rec.activeTabId, tab.id);
+    assert.ok(w.entries.includes("draft hold F"), "nothing written may replace the draft before it is restored");
+  });
+}
+
+for (const draftKept of [true, false]) {
+  test(`a crashed tab's draft ${draftKept ? "is still reached" : "that is gone by then leads to the open file"} after its file was opened and closed again`, async (w) => {
+    const rec = w.window();
+    w.tab(rec, "T1");
+    const first = w.tab(rec, "F", { file: w.existing, dirty: true });
+    w.kept.add(first.id);
+    for (let i = 0; i < 3; i++) first.view.webContents.emit("render-process-gone", {}, { reason: "crashed" });
+    w.main.requestCloseTab(first.id);
+    await wait(50);
+    const second = w.tab(rec, "F again", { file: w.existing });
+    w.main.requestCloseTab(second.id);
+    await wait(50);
+    if (!draftKept) w.kept.delete(first.id);
+    const reopen = tabMenuOf(w)("Reopen Closed Tab");
+    reopen.click();
+    await wait(50);
+    assert.deepEqual(openFiles(w, rec).filter(Boolean), ["present.md"]);
+    const count = rec.tabIds.length;
+    reopen.click();
+    await wait(50);
+    assert.equal(w.main.tabs.get(first.id)?.launchIntent.type, draftKept ? "restore-draft" : undefined);
+    assert.equal(rec.tabIds.length, draftKept ? count + 1 : count, "the file does not get a second tab");
+    assert.equal(w.notices.length, 0);
+  });
+}
+
+test("the closed list keeps its limit when every entry has a draft", async (w) => {
+  const rec = w.window();
+  w.tab(rec, "T1");
+  const ids = [];
+  for (let i = 0; i < 27; i++) {
+    const tab = w.tab(rec, "D" + i, { file: w.existing });
+    w.kept.add(tab.id);
+    ids.push(tab.id);
+    w.main.tabCommands.remember(tab);
+  }
+  for (const id of ids) w.main.tabs.delete(id);
+  const reopen = tabMenuOf(w)("Reopen Closed Tab");
+  for (let i = 0; i < 27; i++) reopen.click();
+  await wait(50);
+  assert.deepEqual(ids.filter((id) => w.main.tabs.has(id)), ids.slice(2));
+});
+
+for (const how of ["crashed", "unreachable"]) {
+  test(`a tab without a page that is ${how} shows the window it is moved to at once`, async (w) => {
+    let tab;
+    if (how === "crashed") {
+      tab = w.tab(w.window(), "F", { file: w.existing });
+      for (let i = 0; i < 3; i++) tab.view.webContents.emit("render-process-gone", {}, { reason: "crashed" });
+    } else {
+      const r = savedSession(w, [{ tabs: [1, 2], active: 1 }], 2);
+      await withStat(offline, async () => { w.main.restoreSessionAtLaunch(); await wait(100); });
+      tab = r.tab(1);
+      assert.equal(tab.view, null);
+    }
+    w.main.finishLaunchRestore();
+    const to = w.window();
+    let shown = 0;
+    to.win.show = () => { shown++; };
+    w.main.moveTabToWindow(tab.id, to.id, 0);
+    to.win.emit("ready-to-show");
+    await wait(100);
+    assert.equal(shown, 1);
+  });
+}
+
+test("a second start during launch does not hurry a window opened after it", async (w) => {
+  w.app.emit("second-instance", {}, ["electron", "app"], w.userData);
+  const launched = w.window(), shown = [];
+  launched.win.show = () => shown.push("launched");
+  w.main.finishLaunchRestore();
+  const later = w.window();
+  later.win.show = later.win.showInactive = () => shown.push("later");
+  launched.win.emit("ready-to-show");
+  later.win.emit("ready-to-show");
+  assert.deepEqual(shown, ["launched"]);
 });
 
 for (const answer of ["cancel", "discard"]) {

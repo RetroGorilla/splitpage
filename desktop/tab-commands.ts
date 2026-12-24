@@ -4,13 +4,13 @@ import type * as Electron from "electron";
 import type { DesktopMainTab, DesktopMainWindow } from "./main-types.d.ts";
 import type { SharedScriptIdentity } from "../shared/shared-script.ts";
 import type { RefusedLaunchFile } from "./file-service.ts";
-import type * as NodeFs from "node:fs";
+import type * as UnreachableTabs from "./unreachable-tabs.ts";
 import type * as NodePath from "node:path";
 
-const fs: typeof NodeFs = require("node:fs");
 const path: typeof NodePath = require("node:path");
+const { lookInTime }: { lookInTime: typeof UnreachableTabs.lookInTime } = require("./unreachable-tabs.ts");
 
-type ClosedTab = { kind: "file"; absPath: string } | ({ kind: "shared" } & SharedScriptIdentity);
+type ClosedTab = { tabId: string } & ({ kind: "file"; absPath: string } | { kind: "blank" } | ({ kind: "shared" } & SharedScriptIdentity));
 
 const CLOSED_TABS_KEPT = 25;
 
@@ -28,56 +28,97 @@ interface TabCommandsDependencies {
   openFile: (absPath: string, windowId: string) => unknown;
   sharedKept: (identity: SharedScriptIdentity) => boolean;
   openShared: (identity: SharedScriptIdentity) => void;
+  hasDraft: (tabId: string) => boolean;
+  openDraft: (tabId: string, source: DesktopMainTab["source"], windowId: string) => void;
   noticeRefusedFiles: (refused: RefusedLaunchFile[]) => void;
   popup: (template: Electron.MenuItemConstructorOptions[], window: Electron.BrowserWindow | undefined) => void;
 }
 
-function closedTabOf(tab: DesktopMainTab): ClosedTab | null {
-  const source = tab.source;
-  if (source.kind === "shared") return { kind: "shared", deployment: source.deployment, script: source.script };
-  if (source.kind === "file" && typeof source.absPath === "string" && source.absPath) return { kind: "file", absPath: source.absPath };
+function closedTabOf({ id: tabId, source }: DesktopMainTab): ClosedTab | null {
+  if (source.kind === "shared") return { tabId, kind: "shared", deployment: source.deployment, script: source.script };
+  if (source.kind === "file" && typeof source.absPath === "string" && source.absPath) return { tabId, kind: "file", absPath: source.absPath };
   return null;
 }
 
 function sameClosedTab(a: ClosedTab, b: ClosedTab): boolean {
+  if (a.kind === "blank") return a.tabId === b.tabId;
   if (a.kind === "file") return b.kind === "file" && a.absPath === b.absPath;
   return b.kind === "shared" && a.deployment === b.deployment && a.script === b.script;
-}
-
-function isFile(absPath: string): boolean {
-  try { return fs.statSync(absPath).isFile(); } catch { return false; }
 }
 
 function createTabCommands(deps: TabCommandsDependencies) {
   const closed: ClosedTab[] = [];
 
-  function remember(tab: DesktopMainTab): void {
-    const entry = closedTabOf(tab);
-    if (!entry) return;
-    const at = closed.findIndex(other => sameClosedTab(entry, other));
+  function drop(gone: (entry: ClosedTab) => boolean): void {
+    const at = closed.findIndex(gone);
     if (at !== -1) closed.splice(at, 1);
+  }
+
+  // why: an earlier tab of the same file may hold a draft that only its own entry leads to
+  function push(entry: ClosedTab): void {
+    drop(other => sameClosedTab(entry, other) && !deps.hasDraft(other.tabId));
     closed.push(entry);
     if (closed.length > CLOSED_TABS_KEPT) closed.shift();
   }
 
-  function reopenFile(absPath: string): void {
-    if (isFile(absPath)) {
+  // why: a tab is noted when its close is asked for and again when it goes, and keeps the place of the first
+  function remember(tab: DesktopMainTab): void {
+    const entry = closedTabOf(tab) ?? (deps.hasDraft(tab.id) ? { tabId: tab.id, kind: "blank" as const } : null);
+    if (entry && closed.some(other => other.tabId === tab.id && sameClosedTab(entry, other))) return;
+    drop(other => other.tabId === tab.id);
+    if (entry) push(entry);
+  }
+
+  function closeAsked(tabIds: readonly string[]): void {
+    for (const id of tabIds) {
+      const tab = deps.tabs.get(id);
+      if (tab) remember(tab);
+    }
+  }
+
+  function closeCancelled(tabIds: readonly string[]): void {
+    for (const id of tabIds) if (deps.tabs.get(id)) drop(entry => entry.tabId === id);
+  }
+
+  function show(tab: DesktopMainTab): void {
+    deps.activateTab(tab.id);
+    deps.focusWindow(tab.windowId);
+  }
+
+  function cancelClose(tab: DesktopMainTab): void {
+    tab.closeKeepingDraft = false;
+    const window = deps.windowsById.get(tab.windowId);
+    if (window) window.closeKeepingDrafts = false;
+    show(tab);
+  }
+
+  function reopenDraft(entry: ClosedTab): void {
+    const window = deps.focusedWindow() ?? deps.createTabWindow();
+    const source = entry.kind === "file" && !deps.tabOnFile(entry.absPath) ? { kind: entry.kind, absPath: entry.absPath } : { kind: "blank" as const };
+    deps.openDraft(entry.tabId, source, window.id);
+  }
+
+  async function reopenFile(entry: Extract<ClosedTab, { kind: "file" }>): Promise<void> {
+    const { absPath } = entry;
+    const found = await lookInTime(absPath);
+    if (found === "ok") {
       const window = deps.focusedWindow() ?? deps.createTabWindow();
       void deps.openFile(absPath, window.id);
       return;
     }
     const open = deps.tabOnFile(absPath);
-    if (!open) {
-      deps.noticeRefusedFiles([{ name: path.basename(absPath), reason: "missing" }]);
-      return;
-    }
-    deps.activateTab(open.id);
-    deps.focusWindow(open.windowId);
+    if (open) return show(open);
+    if (found === "unreachable") push(entry);
+    deps.noticeRefusedFiles([{ name: path.basename(absPath), reason: found === "unreachable" ? found : "missing" }]);
   }
 
   function reopen(): void {
     for (let entry = closed.pop(); entry; entry = closed.pop()) {
-      if (entry.kind === "file") return reopenFile(entry.absPath);
+      const closing = deps.tabs.get(entry.tabId);
+      if (closing) return cancelClose(closing);
+      if (entry.kind !== "shared" && deps.hasDraft(entry.tabId)) return reopenDraft(entry);
+      if (entry.kind === "blank") continue;
+      if (entry.kind === "file") return void reopenFile(entry);
       const identity = { deployment: entry.deployment, script: entry.script };
       if (deps.sharedKept(identity)) return deps.openShared(identity);
     }
@@ -132,7 +173,7 @@ function createTabCommands(deps: TabCommandsDependencies) {
     ], window.win);
   }
 
-  return { remember, reopen, goTo, menu, showTabMenu };
+  return { remember, closeAsked, closeCancelled, reopen, goTo, menu, showTabMenu };
 }
 
 export type { createTabCommands };
