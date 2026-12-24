@@ -74,7 +74,7 @@ function timeAgo(at?: number | null, now?: number) {
 }
 
 function savedWord(at?: number | null) {
-  if ((ports as FileMenuDropdownPorts).saves.busy()) return { text: "Saving…" };
+  if ((ports as FileMenuDropdownPorts).saves.busyHere()) return { text: "Saving…" };
   if ((ports as FileMenuDropdownPorts).saves.unsaved()) return { text: "Unsaved changes", unsaved: true };
   const now = Date.now();
   const when = at ? savedWhenText(at, now, (ports as FileMenuDropdownPorts).preferences.clock()) : "";

@@ -630,6 +630,7 @@ export function fakeSaveState(initial: { unsaved?: boolean; busy?: boolean } = {
   const saves: SaveState = {
     unsaved: () => state.unsaved,
     busy: () => state.busy,
+    busyHere: () => state.busy,
     onChange: (listener) => {
       listeners.add(listener);
       return () => { listeners.delete(listener); };

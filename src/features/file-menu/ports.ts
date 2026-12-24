@@ -132,7 +132,7 @@ export interface FileMenuDropdownPorts {
   readonly opening: DocumentOpening;
   readonly transitions: Pick<Transitions<DocumentDestination>, "startNew">;
   readonly notices: Pick<NoticePort, "show">;
-  readonly saves: Pick<SaveState, "busy" | "unsaved">;
+  readonly saves: Pick<SaveState, "busyHere" | "unsaved">;
   readonly openBoxes: Pick<OpenBoxes, "open">;
   readonly saving: SaveConfirmation;
   readonly preferences: Pick<Preferences, "defaultWpm" | "clock">;
@@ -155,7 +155,7 @@ export interface FileMenuActionPorts {
   readonly canCreateBundle: () => boolean;
   readonly screen: () => ScreenState;
   readonly desktop: () => boolean;
-  readonly saves: Pick<SaveState, "busy">;
+  readonly saves: Pick<SaveState, "busy" | "busyHere">;
   readonly canQueueSave: () => boolean;
   readonly save: (options?: { saveAs?: boolean }) => Promise<void>;
   readonly openBoxes: Pick<OpenBoxes, "open" | "commit">;
