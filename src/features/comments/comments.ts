@@ -7,7 +7,7 @@ import type { Command, DocumentView } from "../../application/session/document-s
 import type { OperationContext } from "../../application/session/operation.ts";
 import type { SessionChange } from "../../application/session/change-set.ts";
 import type { CommentFilter } from "../../application/preferences/preferences.ts";
-import type { ConflictValue } from "../../application/commands/comments.ts";
+import { conflictBlocked, conflictValueOf } from "./conflict-value.ts";
 import type { CellRewrite, RewritePlanner } from "../../application/commands/document-edit.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
 import { createTypedDrafts, heldWrite, typedOrphansHtml } from "../common/typed-drafts.ts";
@@ -35,6 +35,7 @@ type PendingCommentContext = { id: string; rowId: string; field: string; quotedT
 type ReplyDraft = { body?: string; name?: string };
 type CommentMenuEvent = KeyboardEvent & { readonly target: HTMLElement };
 
+import { RECORD_CONFLICT_FIELD, conflictRecordPlace } from "../../core/document/record-conflict.ts";
 import { codePointPrefix, escapeHtml, typedText, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
 import { editableCellHtml } from "../common/editable-cell.ts";
 import { formatTimestampAbsolute } from "../../../shared/clock.ts";
@@ -1216,7 +1217,7 @@ function conflictCardHtml(c: CommentRenderRecord) {
     '<div class="comment-card is-conflict' + (c.resolved ? ' is-resolved' : '') + '" data-id="' + c.id + '">' +
       '<div class="comment-card-head">' +
         '<div class="conflict-flag">' + CONFLICT_ICON_SVG + 'Unmerged edit · ' + escapeHtml(c.conflictField || "Field") + '</div>' +
-        '<div class="comment-card-where"><span class="comment-loc">' + commentLocationHtml(c.rowId, c.field) + '</span></div>' +
+        '<div class="comment-card-where"><span class="comment-loc">' + (c.field === RECORD_CONFLICT_FIELD ? conflictRecordPlace(c) : commentLocationHtml(c.rowId, c.field)) + '</span></div>' +
         '<div class="conflict-note">Someone else changed this at the same time. Their version is live; yours is below.</div>' +
         commentResolvedNoteHtml(c) +
       '</div>' +
@@ -1243,7 +1244,7 @@ export function restoreConflictValue(commentId: string | null) {
   const c = doc.comments[ci] as CommentRenderRecord;
   const native = nativeComments();
   if (c.field === "title") {
-    const title: ConflictValue = { kind: "title", title: c.emptyValue ? "" : (c.titleValue || "") };
+    const title = conflictValueOf(c, (ports as CommentsRuntimePorts).text.sanitizeHtml);
     if (native) {
       if (native.restoresImages) (ports as CommentsRuntimePorts).history.keep("Before using your version of the title");
       native.restore(commentId as string, title, "Restored your version of the title");
@@ -1254,12 +1255,10 @@ export function restoreConflictValue(commentId: string | null) {
     (ports as CommentsRuntimePorts).notices.show("Restored your version of the title", "ok");
     return;
   }
-  const ri = (ports as CommentsRuntimePorts).document.read(function (doc) { return rowIndexOf(doc, c.rowId); });
-  if (ri === -1) { (ports as CommentsRuntimePorts).notices.show("That beat no longer exists.", "warn"); return; }
+  const blocked = conflictBlocked(doc, c, (ports as CommentsRuntimePorts).text.productionReaders, () => (ports as CommentsRuntimePorts).document.read(d => rowIndexOf(d, c.rowId)) === -1);
+  if (blocked) { (ports as CommentsRuntimePorts).notices.show(blocked, "warn"); return; }
 
-  const value: ConflictValue = c.field === "visualImage"
-    ? { kind: "image", imageRef: c.emptyValue ? null : (normalizeImageRef(c.imageValue) || null), name: c.titleValue }
-    : { kind: "text", html: c.emptyValue ? "" : (ports as CommentsRuntimePorts).text.sanitizeHtml(c.body) };
+  const value = conflictValueOf(c, (ports as CommentsRuntimePorts).text.sanitizeHtml);
   const done = "Restored your version of " + (c.conflictField || "the field");
   if (native) {
     if (native.restoresImages) (ports as CommentsRuntimePorts).history.keep("Before using your version of " + (c.conflictField || "a field"));

@@ -163,7 +163,8 @@
       border-bottom-color: var(--surface-2);
       transition: transform 340ms var(--ease-enter), opacity 240ms var(--ease-standard), border-color var(--dur-enter) var(--ease-standard);
     }
-    body.pp-nav .topbar-row > :not(.flow-seg) {
+    /* why: a rule that ends in :not() alone has the browser recheck every element when body's class changes */
+    body.pp-nav .topbar-row > :is(.topbar-left, .toolbar) {
       visibility: hidden;
       opacity: 0;
       pointer-events: none;

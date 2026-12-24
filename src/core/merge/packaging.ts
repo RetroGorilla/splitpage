@@ -1,6 +1,8 @@
 import { normalizePackaging } from "../document/packaging.ts";
 import type { Packaging, PackagingLayer, PackagingPair, PackagingThumbnail } from "../document/packaging.ts";
 
+import type { KeepLostEdit } from "./lists.ts";
+
 type Keyed = { id: string };
 
 function same(a: unknown, b: unknown): boolean {
@@ -13,6 +15,10 @@ function own<T>(map: Readonly<Record<string, T>> | undefined, key: string): T | 
 
 function changedSide<T>(base: T | undefined, mine: T, theirs: T, hasBase: boolean): T {
   return hasBase && same(theirs, base) ? mine : theirs;
+}
+
+function lostText(base: string | undefined, mine: string, theirs: string): boolean {
+  return mine !== theirs && (base === undefined ? !!mine : mine !== base && theirs !== base);
 }
 
 function mergeById<T extends Keyed>(base: readonly T[] | null, mine: readonly T[], theirs: readonly T[],
@@ -63,7 +69,7 @@ function keysOf(...maps: (Readonly<Record<string, unknown>> | undefined)[]): str
   return Array.from(keys);
 }
 
-function mergeThumbnail(b: PackagingThumbnail | undefined, m: PackagingThumbnail, t: PackagingThumbnail): PackagingThumbnail {
+function mergeThumbnail(b: PackagingThumbnail | undefined, m: PackagingThumbnail, t: PackagingThumbnail, keepLost?: KeepLostEdit): PackagingThumbnail {
   const hasBase = !!b;
   const out: PackagingThumbnail = {
     id: t.id,
@@ -72,6 +78,9 @@ function mergeThumbnail(b: PackagingThumbnail | undefined, m: PackagingThumbnail
     note: changedSide(b?.note, m.note, t.note, hasBase),
     layers: {}
   };
+  for (const field of ["name", "note"] as const) {
+    if (lostText(b?.[field], m[field], t[field])) keepLost?.({ list: "thumbnails", id: t.id, field }, m[field], t[field], t.name);
+  }
   if (changedSide(b?.favourite, m.favourite, t.favourite, hasBase)) out.favourite = true;
   keysOf(t.layers, m.layers, b?.layers).forEach(function (key) {
     const layer = mergeLayer(own(b?.layers, key), own(m.layers, key), own(t.layers, key), hasBase);
@@ -86,14 +95,15 @@ function mergeThumbnail(b: PackagingThumbnail | undefined, m: PackagingThumbnail
   return out;
 }
 
-export function mergePackaging(base: unknown, mine: unknown, theirs: unknown): Packaging | undefined {
+export function mergePackaging(base: unknown, mine: unknown, theirs: unknown, keepLost?: KeepLostEdit): Packaging | undefined {
   const empty: Packaging = { thumbnails: [], titles: [], pairs: [] };
   const b = base === undefined ? null : normalizePackaging(base) ?? empty;
   const m = normalizePackaging(mine) ?? empty, t = normalizePackaging(theirs) ?? empty;
   const hasBase = b !== null;
   return normalizePackaging({
-    thumbnails: mergeById(b && b.thumbnails, m.thumbnails, t.thumbnails, mergeThumbnail),
+    thumbnails: mergeById(b && b.thumbnails, m.thumbnails, t.thumbnails, function (bt, mt, tt) { return mergeThumbnail(bt, mt, tt, keepLost); }),
     titles: mergeById(b && b.titles, m.titles, t.titles, function (bt, mt, tt) {
+      if (lostText(bt?.text, mt.text, tt.text)) keepLost?.({ list: "titles", id: tt.id, field: "text" }, mt.text, tt.text, tt.text);
       return { id: tt.id, text: changedSide(bt?.text, mt.text, tt.text, hasBase && !!bt) };
     }),
     pairs: mergeById(b && b.pairs, m.pairs, t.pairs, function (bp, mp, tp) {

@@ -1155,7 +1155,7 @@ export function typeNativeTagField(script: NativeEditingScript, change: NativeTa
   });
 }
 
-export function changeNativeRegistry(script: NativeEditingScript, change: NativeRegistryChange, beforeWrite?: () => void): Result {
+export function changeNativeRegistry(script: NativeEditingScript, change: NativeRegistryChange, beforeWrite?: () => void, alongside: readonly Write[] = []): Result {
   const unavailable = nativeWriteAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
   return withNativeCommand(script, () => {
@@ -1177,7 +1177,7 @@ export function changeNativeRegistry(script: NativeEditingScript, change: Native
     if (!plan.writes.length) return entries.length && plan.result.kind === "unchanged" ? RECORD_WRITTEN : plan.result;
     return script.doc.transact(() => {
       if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
-      runWrites(plan.writes);
+      runWrites([...plan.writes, ...alongside]);
       return plan.result;
     }, script.origin);
   });
