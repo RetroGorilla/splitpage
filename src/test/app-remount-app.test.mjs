@@ -103,6 +103,7 @@ const RETIRED_REGISTRATIONS = [
 
 const RESOURCE_ROWS = {
   nativeRecords: ["window click/C", "window paste/C", "window drop/C"],
+  noteLimit: ["document beforeinput/C"],
   followTypedCaret: ["window beforeinput/C", "window keydown/C", "window paste/C", "window cut/C", "window compositionend/C"],
   nativeInput: [
     "document visibilitychange/B", "window beforeunload/B", "window pagehide/B",
