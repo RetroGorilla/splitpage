@@ -57,10 +57,18 @@ export function brandChecker(program, repo) {
     return found;
   }
 
+  function remembered(deepNever) {
+    const known = new Map();
+    return (type) => {
+      if (!known.has(type)) known.set(type, carries(type, 0, new Set(), deepNever));
+      return known.get(type);
+    };
+  }
+
   return {
     checker,
-    carriesBrand: (type) => carries(type, 0, new Set(), false),
-    suppliesBrand: (type) => carries(type, 0, new Set(), true)
+    carriesBrand: remembered(false),
+    suppliesBrand: remembered(true)
   };
 }
 
