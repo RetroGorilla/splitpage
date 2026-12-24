@@ -246,8 +246,10 @@ test("Hide filmed from another tab keeps the active beat, link draft and drag", 
 
   publish(false);
   const box = row.querySelector(".audio-cell .link-popover");
+  window.getSelection().selectAllChildren(cell);
   cell.closest(".field-wrap").querySelector('[data-cmd="link"]').click();
   const input = box.querySelector("input");
+  assert.equal(box.hidden, false);
   input.value = "https://example.test/draft";
   input.focus();
   publish(true);
