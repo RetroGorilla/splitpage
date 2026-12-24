@@ -1,5 +1,5 @@
 # Small screens: notices as wide as the phone allows, with no word broken; the Import
-# dialog's choices inside it; Edit tag gone while a panel covers the script; the Find
+# dialog's choices inside it; Edit tag clear of the panel that covers the script; the Find
 # bar on one line on a phone held sideways; and columns resized with a finger on a tablet.
 
 open
@@ -55,16 +55,31 @@ caret #rows .row .visual-cell .cell-editable
 press Show the [kettle] boiling now.
 wait !!Q('#rows .tag-anchor')
 eval document.activeElement.blur();true
-eval window.shown=()=>Q('#tag-edit-action').checkVisibility({visibilityProperty:true});true
+eval window.shown=()=>Q('#tag-edit-action').checkVisibility({visibilityProperty:true});window.clear=()=>{const b=box('#tag-edit-action');return ![...document.querySelectorAll('#production-panel :is(button,summary,select,input,textarea,a,h2),.phone-tab')].some(e=>{const c=e.getBoundingClientRect();return e.checkVisibility({visibilityProperty:true})&&c.left<b.right&&c.right>b.left&&c.top<b.bottom&&c.bottom>b.top})};window.pressable=()=>{const m=mid('#tag-edit-action');return shown()&&document.elementFromPoint(m.x,m.y)?.id==='tag-edit-action'};window.editing=()=>Q('#rows .tag-anchor')?.getAttribute('contenteditable')==='true';true
 still scrollY
 touch start mid('#rows .tag-anchor')
 touch end
 wait !Q('#production-panel').hidden
 still
-expect !Q('#tag-edit-action').hidden && !shown()
+expect pressable() && clear()
 shot 2531-tag-panel-360
-click #production-close
-wait Q('#production-panel').hidden
+viewport 390 844 mobile
+still
+expect pressable() && clear()
+viewport 320 640 mobile
+still
+expect pressable() && clear()
+shot 2531-tag-panel-320
+viewport 360 740 mobile
+still
+# pressing it closes the panel and opens the tag's words
+click #tag-edit-action
+wait Q('#production-panel').hidden && editing()
+still
+expect Q('#tag-edit-action').textContent==='Done' && pressable()
+click #tag-edit-action
+wait !editing()
+eval document.activeElement.blur();true
 eval S.enter()
 wait S.read().peer!==null && !!Q('#rows .tag-anchor')
 still scrollY
@@ -72,9 +87,15 @@ touch start mid('#rows .tag-anchor')
 touch end
 wait !Q('#production-panel').hidden
 still
-expect !shown()
-click #production-close
-wait Q('#production-panel').hidden
+expect pressable() && clear()
+click #tag-edit-action
+wait Q('#production-panel').hidden && editing()
+still
+press sel
+click #tag-edit-action
+wait !editing()
+wait S.read().peer.rows[0].visualText.includes('sel')
+expect JSON.stringify(S.read().app.rows)===JSON.stringify(S.read().peer.rows)
 expect S.leave().ok
 
 # --- the Find bar, 844 x 390 --------------------------------------------------------
@@ -92,12 +113,13 @@ wait Q('#findbar').hidden
 
 # --- column widths by finger on a tablet --------------------------------------------
 viewport 768 1024 mobile
-# there the panel is beside the script, so Edit tag stays
+# there the panel is beside the script, and Edit tag stays under its tag
 still scrollY
 touch start mid('#rows .tag-anchor')
 touch end
 wait !Q('#production-panel').hidden && shown()
 still
+expect Math.abs(box('#tag-edit-action').top-box('#rows .tag-anchor').bottom-6)<=2
 click #production-close
 wait Q('#production-panel').hidden
 click #btn-production
