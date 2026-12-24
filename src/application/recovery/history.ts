@@ -1,5 +1,5 @@
 import type { HistoryInstrumentation, HistoryPendingSnapshot } from "./history-instrumentation.ts";
-import type { HistoryOwner, HistoryOwnerPorts, HistorySnapshotMeta, HistorySnapshotRead, HistorySnapshotReply, HistoryWriteResult, HistoryResolvedBackend, HistoryImportResult } from "./history-ports.ts";
+import type { HistoryOwner, HistoryOwnerPorts, HistorySnapshotMeta, HistorySnapshotRead, HistoryWriteResult, HistoryResolvedBackend, HistoryImportResult } from "./history-ports.ts";
 
 
 type HistoryAddress = { id?: string; docId?: string | null; older?: boolean };
