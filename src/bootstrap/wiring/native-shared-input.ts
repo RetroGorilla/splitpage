@@ -45,6 +45,7 @@ import { cellSelection, setCellSelection } from "../../features/common/cell-sele
 import { ensureCaretSpots, htmlWithoutSpots, passCaretSpot } from "../../features/common/dom.ts";
 import { clipboardText, startTextDrag, textTransfer } from "./native-text-drag.ts";
 import { cueShortcutHint, DIRECTION_HINT, invalidateRowPaint, linkShortcutHint, marksForTyping, noteFieldPainted, renderRow, togglePendingMark, updateToolbarState } from "../../features/rows/render.ts";
+import { BEAT_DRAG_MIME } from "../../features/rows/routes.ts";
 import { plainTagPhrase } from "../../features/tags/plain-tag-text.ts";
 import { repaintTagFieldTrigger, showTagFieldOpen, TAG_REFUSAL_NOTICE, tagPickMemory } from "../../features/tags/plain-tags.ts";
 import { hideTagGhost, maybeAutoTagShortcut, scheduleUntaggedScan, tagEveryMention, tagGhost, tagGhostKeys, tagOneOccurrence, updateTagGhost } from "../../features/tags/production-tags.ts";
@@ -2960,7 +2961,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       }
     }
     if (event.type === "drop" && target?.closest("#rows .row")) {
-      if (rowDrag().dragging()) return;
+      if (rowDrag().dragging() || (event as DragEvent).dataTransfer?.types.includes(BEAT_DRAG_MIME)) return;
       const files = (event as DragEvent).dataTransfer?.files;
       if (!sharedSession() && files?.length && Array.from(files).some(file => !file.type.startsWith("image/"))
         && target.closest(".visual-cell, .audio-cell .cell-editable") && !stopped && !draft?.composing) return;
