@@ -75,9 +75,10 @@ applies wins:
 | **Saving on this device…** | A local write or a picture check is pending |
 | **Offline · saved on this device** | The password recovery check can be retried |
 | **Not sent · local work kept** | A read-only connection, such as a Viewer's, holds changes the relay does not have. They stay on this device; **Save a copy…** keeps them in a separate script |
-| **Offline · saved on this device** | The relay is not connected |
+| **Offline · saved on this device** | The relay is not connected, or access changed and the script has to be reopened |
 | **Saved on this device · syncing** | The first sync or a change is still on its way |
 | **Saved on this device · uploading pictures** | Pictures are uploading |
+| **Saved on this device · picture not shared** | The relay refused a picture the script still uses |
 | **Saved on this device · syncing** | Pictures are downloading |
 | **Saved to server** or **Saved on this device** | Nothing is pending; the first needs the receipt described above |
 

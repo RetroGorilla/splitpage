@@ -5,8 +5,8 @@ What changed for a person using Splitpage, newest first. The format follows
 
 ## Unreleased
 
-This release closes many ways to lose words while saving, leaving a shared
-script, using version history or typing on a phone. Phones and tablets are much
+This release closes many ways to lose words while saving, merging, leaving a
+shared script, using version history or typing on a phone. Phones and tablets are much
 easier to work on, Present can jump to any beat, and **Compact beats** fits more
 of the script on screen.
 
@@ -19,6 +19,9 @@ of the script on screen.
   remembers your choice on this device.
 - **Edit tag** now works in the Writer's Audio text, in your own and shared
   scripts.
+- **F11** enters and leaves full screen in the desktop app.
+- In a shared script, Alt+Up and Alt+Down now move beats from a Visual box in
+  Split too.
 
 ### Changed
 - Text pasted into **Write** from Google Docs, Word or a web page keeps its bold,
@@ -32,6 +35,9 @@ of the script on screen.
 - Present scrolls smoothly at low speeds and keeps the same pace from beat to
   beat. Each speed step is 0.1×.
 - Splitpage tells you when a script opens in the older editor.
+- Messages say "beats" rather than "rows", and Viewers no longer see
+  **+ Add beat**.
+- The merge review strikes out only words the merge will remove.
 - Splitpage also opens shorter invitation links, which a later relay update will
   create.
 
@@ -63,6 +69,24 @@ of the script on screen.
   autosaved too, and autosave goes on after joining a shared script fails.
 - Turning autosave on or off now applies to every open tab at once.
 - An export can no longer replace the script open in the same tab.
+- Narration typed while a version is being restored or a script resumed, or
+  while the desktop app reads a draft at startup, is no longer lost.
+- A slow Word import no longer replaces a script you opened after it, and opening
+  the script that is already open keeps what you type meanwhile.
+- A half-written comment or reply is kept when a changed file is merged in, the
+  file is reloaded, an earlier version is restored or the script is shared.
+- Saving now includes the name you are typing in **Edit tag**, and closing asks
+  first.
+- A `B-roll:` line you are still in when its script is closed or replaced stays
+  linked to its shot.
+- Splitpage now tells you when the browser blocks a save, when **Save a copy…**
+  is waiting for an earlier save and when a shared script could not be saved on
+  this device.
+- A save that waits for another tab to finish with a file of the same name stays
+  unsaved and is tried again, and a first Save asks again if the chosen file
+  changes before it finishes.
+- Open Version history lists update when another tab stores a version.
+- **Export app data…** includes versions that could not be stored.
 - Version history no longer deletes older versions for nothing: copies of a
   script do not use up the limit again, and on a full disk a version is removed
   only if that makes room for the new one.
@@ -77,6 +101,17 @@ of the script on screen.
   **Save** writes back to it (desktop, Chrome and Edge). **Save a copy…** starts
   in the script's folder and suggests its name and file type. The desktop app
   says when a script file cannot be read.
+
+**Merging changed copies**
+- Merging a changed Markdown file whose table gained or lost beats asks which
+  beats to use, instead of leaving out what was written outside Splitpage.
+- Merging keeps edits to comments and replies, a renamed or re-described B-roll
+  shot, a comment you unassigned and a reshoot flag you cleared.
+- When both copies changed the same scene heading, tag name, B-roll shot or
+  packaging field, the other wording is kept as an **Unmerged edit** instead of
+  being dropped, and a new heading survives when the other copy deleted or moved
+  its beat.
+- A title with words in angle brackets survives being edited outside Splitpage.
 
 **Shared scripts**
 - Your typing no longer stops until you reload, or lands at the end of the beat,
@@ -98,10 +133,44 @@ of the script on screen.
 - Redo no longer leaves two labels and two shots on a B-roll line that a
   co-writer had already turned into a shot.
 - Holding a key such as Backspace no longer disconnects you briefly.
+- A co-writer's save is no longer replaced without a word by the box you are
+  typing in: notes are merged, and one-line boxes say what yours replaced. Two
+  notes written for the same thumbnail are both kept.
+- A word you are composing with an input method or phone keyboard is no longer
+  lost, and typing no longer stops, when a co-writer deletes that beat.
+- Words composed with characters a script does not store, such as the zero-width
+  space on a Khmer keyboard, are kept and no longer stop typing.
+- A picture the server refuses is now reported. Removing pictures from a full
+  script makes room for new ones on an updated server, and the waiting pictures are
+  then shared.
+- Backspace at the start of a scene heading in the Writer keeps the scene's name
+  as a beat instead of deleting it, and Delete at its end moves on to the first
+  beat.
+- You can write a note on an item that came with pasted text and rename it, also
+  after two people renamed an item at the same moment.
+- Renaming a B-roll shot whose line a co-writer just changed works on the next
+  try.
+- Present and the rundown show a co-writer's new scene names at once, the time
+  left follows their reading speed and beat lengths, **Follow My Voice** stops
+  when no narration is left, and open thumbnail markup stays current.
+- Dragging a beat no longer fails, or lands one place off, while a co-writer
+  types.
+- With several shared scripts open in tabs, each tab reopens its own after a
+  reload, and pasting an invite link into a tab that already used it opens it
+  again.
 - Viewer links show the right read-only message and turn off the Comment
   controls.
 
 **Writing and Split**
+- **Replace** and **Replace all** now change text after a B-roll label, and
+  **Replace all** keeps going past matches it cannot change and says how many it
+  left.
+- Pasting spreadsheet cells and other words that come with a picture of
+  themselves into the Writer pastes the words.
+- Typing or pasting the same text over a selection in the title or a scene
+  heading no longer lets the next letter overwrite it.
+- **Edit tag** stays beside its tag when a panel opens, the window changes size or
+  the page moves.
 - Undo and Redo no longer lose text, waste presses or do nothing after B-roll
   lines and shots, and notes and file paths in Production and Post undo word by
   word. Undo no longer changes the script behind Present or a dialog.
@@ -138,6 +207,16 @@ of the script on screen.
   has loaded.
 
 **Production, galleries and imports**
+- Item notes stop at 2,000 characters and say so, instead of losing the end.
+  Undo works on Scene prep notices and in an item's notes and file path.
+- When one of several dropped or pasted pictures cannot be read or stored, the
+  others are still added.
+- The picture window and its buttons stay put while a co-writer types.
+- Restoring an archived beat puts it back in its scene after the scene has moved,
+  and a comment keeps its whole quote when its words span beats.
+- Import keeps Audio beside merged Word cells, keeps an opening row that begins
+  with words like "Camera" or "Audio", reads bold or italic Markdown column
+  headings and reads files with old Mac line endings.
 - Removing a thumbnail or title offers **Undo**. Long video links are no longer
   lost, a file dropped outside a drop area no longer leaves the page, and a beat
   pasted into another script no longer points at that folder's same-named file.
@@ -159,6 +238,9 @@ of the script on screen.
 - Exports leave out comments on archived beats. Two-column Markdown, CSV and
   Excel carry video links and file names, two-column Markdown keeps every gallery
   picture, and Word and Markdown warn when pictures are missing.
+- Opening an export again keeps italic "Visual —" dialogue in Audio, spoken
+  double parentheses in new Word files, parentheses inside CSV stage directions
+  and transparent pictures in Word.
 - Word and Excel files open when a script holds unusual characters, tall pictures
   stay on the page, Markdown comments keep their text, long titles leave the PDF
   page number in place, and Excel says when it cuts a long cell.
@@ -173,6 +255,23 @@ of the script on screen.
 - Follow My Voice says what is wrong when it cannot start, hears nothing from the
   chosen microphone or cannot find your words in the script.
 - A new notice always comes into view.
+- Switching views keeps the keyboard, Esc closes scene renaming at once, and the
+  "changed on disk" message leaves open menus and drafts as they were.
+- The tour opens in the script view, skips steps with nothing to point at, and its
+  buttons are no longer covered.
+- Command menu export entries follow changes made while it is open.
+- Hide filmed beats, the rundown size, Writer text size and the Present switches
+  now apply in other open tabs.
+- Document shortcuts no longer act behind **Archived beats**, and Viewers are told
+  why they cannot restore from it.
+- The reading speed box closes when another script opens, and a file with a
+  damaged beat edit time opens.
+- Present: **Play** while **Follow My Voice** is starting cancels the start, and
+  **Hide filmed** takes effect at once.
+- Present's buttons no longer move when the microphone list fills in.
+- In the browser, two videos with the same name and size no longer play each
+  other's clip, and a video added in the desktop app plays after you drop it on
+  its beat again.
 - The teleprompter no longer jumps ahead when you come back to the app.
 
 **Phones and tablets**
@@ -189,6 +288,10 @@ of the script on screen.
   interrupted panel resize ends.
 
 **Desktop app**
+- Full screen no longer shows the tab strip over the script.
+- The window no longer grows at every start on a scaled display, a window left
+  mostly off screen comes back within reach, and a tab that keeps crashing says so
+  and offers **Reload**.
 - Scripts on a drive that is away no longer hold up the start or lose their tabs.
 - Several files opened at once each get a tab, a maximised window stays maximised
   after a restart, a failed save says why in plain words, and opening Splitpage
@@ -207,6 +310,16 @@ of the script on screen.
 - Menus, dialogs and the Production inspector fade out when they close, and
   reduced motion also stops smooth scrolling.
 - Resolved comments look resolved in the Writer.
+- The formatting toolbar and your name in the top bar are no longer covered or
+  cut off.
+- Changing the theme no longer fades the text out for a moment, and the rundown
+  stays lined up and moves smoothly.
+- B-roll shot numbers, monospace text, Production arrows and labels and the empty
+  Production, Post and sharing screens are tidier.
+
+### For relay operators
+- Update the relay to get the new picture limit, which counts only the pictures a
+  script uses, and live updates of shared version history.
 
 ## 0.9.1 — 2026-12-22
 

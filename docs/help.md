@@ -1,6 +1,6 @@
 # Splitpage User Guide
 
-Each row — a beat — puts what the viewer sees on the left (**Visual**) and
+Each beat puts what the viewer sees on the left (**Visual**) and
 hears on the right (**Audio**). Switch views in the top bar: **Split** (two
 columns), **Write** (flowing narration), **Production** (on-set breakdown),
 **Post** (VFX and sound), **Beat** (current-beat side panel), and **Present**
@@ -48,8 +48,8 @@ its second B-roll shot). Beats before the first header belong to Scene A.
   it; **⋯** opens **Add Scene Header** or deletes the beat.
 - *Archive a beat:* open the beat menu and choose **Archive**. In a shared
   script, everyone sees the same archive. Open **File > This document >
-  Archived beats** and choose **Restore** to return a beat to its original
-  position when possible. **Delete** stays separate.
+  Archived beats** and choose **Restore** to return a beat to its scene, when
+  that scene is still there (this needs edit access). **Delete** stays separate.
 - *Scenes:* click a header to rename, drag its grip to move the scene, or click
   its arrow to fold beats for this session (saves and exports are unaffected).
   <kbd>Backspace</kbd> or <kbd>Delete</kbd> at a header boundary asks twice and
@@ -71,7 +71,8 @@ its second B-roll shot). Beats before the first header belong to Scene A.
   setting is yours alone: it isn't saved in the script.
 - *Find & replace* (<kbd>Ctrl</kbd>+<kbd>F</kbd>): skips tagged words (rename
   tags in **Production** or **Post**). **Tag all as…** tags every untagged
-  whole-word match in **Visual**.
+  whole-word match in **Visual**. You can replace the text after a B-roll label;
+  **Replace all** is one undo step and says how many matches it had to leave.
 
 | Audio syntax | Teleprompter & read time | Tracked |
 | --- | --- | --- |
@@ -108,6 +109,9 @@ local videos and files differ on desktop vs browser (see
 In the gallery, click **Annotate** (Pen, Highlighter, Text, Eraser) → **Done**.
 Marks appear in the script, exports and teleprompter without altering the
 original (**Edit annotations** / **Remove annotations**).
+
+In the browser a dropped video plays until the page is closed. If the gallery
+asks for the file again, drop it on that beat.
 
 ## Tagging and breakdown
 
@@ -208,7 +212,9 @@ paste them into another such field in the same tab, the comment moves with
 the first paste. Pasting again copies just the formatted words.
 Manage threads in **Beat ▸ Comments** (or **Comments** on phones): jump to
 beats, reply, **Resolve**, **Assign**, or filter Open, Resolved or All. Panel
-sort order never changes export order.
+sort order never changes export order. A comment can span several beats, and its
+card quotes the marked words in script order. Comments on archived beats stay in
+the list.
 
 ## Presenting
 
@@ -242,6 +248,11 @@ Turning it off in one tab stops autosave in all of them; when you turn it on
 again, the other tabs save with their next edit. If two browser tabs have the
 same file open and both save, the second tells you the file changed and lets you
 choose what to keep.
+
+If a save does not finish, use **Export** to keep a copy.
+
+Display switches such as **Hide filmed**, **Mirror** and **Beat mode**, and the
+Writer's text size, apply to every open tab.
 
 **File ▸ Open…** reopens `.md` and `.splitpage` projects in full; opening
 `.docx`, `.txt`, `.csv` or plain Markdown starts an unsaved script without
@@ -311,7 +322,14 @@ Collaboration uses a self-hosted relay — see the
   unconfirmed). Wrap-symbol tags work in both columns. You can also use prefix +
   <kbd>Tab</kbd> or **Tag**, which opens the same tag field in **Visual**. **Edit tag** changes a
   Cast, Prop, Gear or Location mention for everyone, as in your own scripts. Pictures sync; local videos and
-  files stay per device.
+  files stay per device. A script can share up to 200 MB of pictures at a time;
+  if it is full, remove some and the waiting ones are shared (older relays
+  and older shared scripts still count removed pictures).
+- *Typing together:* if a co-writer saves a note while you are typing in it, both
+  are kept; a one-line box says what yours replaced. If a co-writer deletes the
+  beat you are typing in, narration you typed or composed stays in the script
+  beside where it was. Text composed in its Visual is discarded, and a notice
+  tells you.
 - *Seeing others:* another person's name shows beside their cursor while they
   type or move, then fades; point at the cursor to see it again. If they click
   outside the script, their cursor turns dotted and stays for up to 30 seconds.
