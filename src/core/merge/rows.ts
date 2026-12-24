@@ -140,7 +140,14 @@ function pictureNames(row: unknown): string {
 
 export function rowUnchanged(b: Readonly<Record<string, unknown>>, row: Readonly<Record<string, unknown>>, side: "mine" | "theirs", text: TextMergeContext,
   docs: { readonly original: BeatLinks; readonly kept: BeatLinks; readonly other: BeatLinks }): boolean {
-  if (pictureNames(b) !== pictureNames(row) || losesTypedScene(docs.original, docs.kept, docs.other, b.id)) return false;
+  const { original, kept, other } = docs, otherSide = side === "mine" ? "theirs" : "mine";
+  return beatUnchanged(b, row, side, text, { original, kept }) && !losesTypedScene(original, kept, other, b.id, (before, item, doc) =>
+    beatUnchanged({ ...before }, { ...item }, doc === kept ? side : otherSide, text, { original, kept: doc }));
+}
+
+function beatUnchanged(b: Readonly<Record<string, unknown>>, row: Readonly<Record<string, unknown>>, side: "mine" | "theirs", text: TextMergeContext,
+  docs: { readonly original: BeatLinks; readonly kept: BeatLinks }): boolean {
+  if (pictureNames(b) !== pictureNames(row)) return false;
   if (rowContentEqual(b, row)) return true;
   const compared = { ...row };
   for (const field of ROW_FIELDS) {

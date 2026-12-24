@@ -277,7 +277,8 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
         .filter(edit => !prior.some(base => base.field === edit.field && base.value === edit.value));
     } else if (!b && theirKeys[k]) candidates = [...filledIn(existing, live), ...filledIn(t, live)];
     const lostName = theirKeys[k] ? otherNameEdit(b, existing.name, t.name) : null, metName = otherNameEdit(b, t.name, existing.name);
-    if (b && existing.name === b.name && t.name !== b.name) existing.name = t.name;
+    const [wasName, theirName, mineName] = [b?.name, existing.name, t.name].map(normalizeTagName);
+    if (b && t.name !== b.name && (existing.name === b.name || (theirName === wasName && mineName !== wasName))) existing.name = t.name;
     else if (lostName && metName && holdsEdit(t.unmergedEdits, metName) && !holdsEdit(b?.unmergedEdits, metName)) existing.name = t.name;
     else if (lostName) noteConflicts.set(existing, [...(noteConflicts.get(existing) ?? []), lostName]);
     if (b && existing.cat === b.cat && t.cat !== b.cat) existing.cat = t.cat as string;

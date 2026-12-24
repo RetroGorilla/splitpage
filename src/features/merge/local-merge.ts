@@ -5,7 +5,7 @@ import { GALLERY_FIELDS, ROW_FIELDS } from "../../core/document/fields.ts";
 import { normalizeDocId } from "../../../shared/doc-id-policy.ts";
 import { rowStatus, tagCategory, tagStatus } from "../../core/production/looks.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
-import { archivedBeats } from "../../core/document/archive.ts";
+import { archivedBeats, expandArchived } from "../../core/document/archive.ts";
 import { rowImage, rowImageKey } from "../../core/document/media.ts";
 import { idMap } from "../../core/document/id-map.ts";
 import { safeImageSrc } from "../../core/document/text-policy.ts";
@@ -479,8 +479,10 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
     return c.kind === "conflict" && c.field === "visualImage" && c["titleValue"] === undefined && !oldCards.has(c.id);
   }).map(function (c) { return c.rowId; }));
   const textCtx = textMergeContext(b, mine, theirs);
+  const expanded = function (d: unknown) { return d ? expandArchived(d as Parameters<typeof expandArchived>[0]) : {}; };
+  const original = expanded(b), left = expanded(mine), right = expanded(theirs);
   const unchanged: RowUnchanged = (bb, row, side) => rowUnchanged(bb, row, side, textCtx,
-    { original: b ?? {}, kept: side === "mine" ? mine ?? {} : theirs, other: side === "mine" ? theirs : mine ?? {} });
+    { original, kept: side === "mine" ? left : right, other: side === "mine" ? right : left });
   const order: string[] = [], seen = idMap<boolean>();
   theirs.rows.forEach(function (r) { order.push(r.id); seen[r.id] = true; });
   (mine as MergeReviewDocument).rows.forEach(function (r) { if (!seen[r.id]) { order.push(r.id); seen[r.id] = true; } });

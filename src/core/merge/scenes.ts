@@ -1,4 +1,4 @@
-import { newScene, normalizeScenes, sceneGroups } from "../document/scenes.ts";
+import { OPENING_SCENE_NAME, newScene, normalizeScenes, sceneGroups } from "../document/scenes.ts";
 import type { DocumentScene, SceneDocument } from "../document/scenes.ts";
 
 export interface SceneNameCards {
@@ -12,6 +12,11 @@ function scenesById(doc: SceneDocument | null | undefined): Map<string, Document
   return new Map((normalizeScenes(doc?.sections) ?? []).map(scene => [scene.id, scene]));
 }
 
+// why: moving a scene to the top makes a heading with this name by itself, so a new one is nobody's words
+function typedName(name: string, before?: DocumentScene): boolean {
+  return before ? name !== before.name : name !== OPENING_SCENE_NAME;
+}
+
 function identities(base: SceneDocument | null | undefined, mine: SceneDocument, theirs: SceneDocument, cards: SceneNameCards): Map<string, string> {
   const b = scenesById(base), m = scenesById(mine), t = scenesById(theirs);
   const merged = new Map<string, string>();
@@ -20,9 +25,9 @@ function identities(base: SceneDocument | null | undefined, mine: SceneDocument,
     if (!ms && bs && ts?.name === bs.name) continue;
     if (!ts && bs && ms?.name === bs.name) continue;
     let name = (ts ?? ms)?.name;
-    if (ms && ts && ms.name !== ts.name && ms.name !== bs?.name) {
+    if (ms && ts && ms.name !== ts.name && typedName(ms.name, bs)) {
       // why: a copy whose card already holds the other name has met this conflict, so merging again must not turn it round
-      if (ts.name === bs?.name || cards.holds(id, ts.name)) name = ms.name;
+      if (!typedName(ts.name, bs) || cards.holds(id, ts.name)) name = ms.name;
       else cards.lose(id, ms.name, ts.name, bs?.name);
     }
     if (name) merged.set(id, name);
@@ -38,20 +43,24 @@ function sharingNewHeadings(base: SceneDocument | null | undefined, mine: SceneD
       (scene.firstSceneId === firstSceneId || cards.holds(scene.id, name) || cards.holds(id, scene.name) ||
         (scene.name === name && (cards.holds(scene.id) || cards.holds(id)))));
     if (!other) continue;
-    const own = cards.holds(id) === cards.holds(other.id) ? name === other.name && id < other.id : cards.holds(id);
+    const noCard = name === other.name || !typedName(name) || !typedName(other.name);
+    const own = cards.holds(id) === cards.holds(other.id) ? noCard && id < other.id : cards.holds(id);
     ids.set(own ? other.id : id, own ? id : other.id);
   }
   return [mine, theirs].map((doc, i) => ids.size
     ? { ...doc, sections: [...(i ? t : m).values()].map(scene => ({ ...scene, id: ids.get(scene.id) ?? scene.id })) } : doc);
 }
 
-export function losesTypedScene(base: Partial<SceneDocument>, kept: Partial<SceneDocument>, other: Partial<SceneDocument>, firstBeatId: unknown): boolean {
+export function losesTypedScene(base: Partial<SceneDocument>, kept: Partial<SceneDocument>, other: Partial<SceneDocument>, firstBeatId: unknown,
+  unchanged: (before: { readonly id: string }, row: { readonly id: string }, doc: Partial<SceneDocument>) => boolean): boolean {
   const scene = normalizeScenes(kept.sections)?.find(item => item.firstSceneId === firstBeatId);
-  if (!scene || scenesById(base as SceneDocument).get(scene.id)?.name === scene.name) return false;
-  return [[kept, other], [other, kept]].every(([{ rows = [], sections } = {}, against]) => {
-    const group = sceneGroups({ rows, sections }).find(item => item.scene.id === scene.id);
-    return rows.slice(group?.start, group?.end ?? 0).every(row =>
-      base.rows?.some(item => item.id === row.id) && !against?.rows?.some(item => item.id === row.id));
+  if (!scene || !typedName(scene.name, scenesById(base as SceneDocument).get(scene.id))) return false;
+  return ([[kept, other], [other, kept]] as const).every(([doc, against]) => {
+    const rows = doc.rows ?? [], group = sceneGroups({ rows, sections: doc.sections }).find(item => item.scene.id === scene.id);
+    return rows.slice(group?.start, group?.end ?? 0).every(row => {
+      const before = base.rows?.find(item => item.id === row.id);
+      return before && !against.rows?.some(item => item.id === row.id) && unchanged(before, row, doc);
+    });
   });
 }
 
@@ -61,7 +70,7 @@ function keepTypedScenes(placed: readonly PlacedBeat[], names: ReadonlyMap<strin
   sides: readonly SceneDocument[], cards: SceneNameCards): void {
   const before = scenesById(base), populated = new Set(placed.map(item => item.id));
   for (const [id, name] of names) {
-    if (populated.has(id) || before.get(id)?.name === name) continue;
+    if (populated.has(id) || !typedName(name, before.get(id))) continue;
     const typedIn = sides.filter(doc => scenesById(doc).get(id)?.name === name);
     const own = [...typedIn, ...sides].map(side => {
       let inside = false;
@@ -75,7 +84,7 @@ function keepTypedScenes(placed: readonly PlacedBeat[], names: ReadonlyMap<strin
     const group = placed.filter(item => item.id === from), taken = group.filter(item => own.includes(item));
     if (from && taken.length === group.length) {
       const live = names.get(from) ?? "";
-      if (!cards.holds(id, live)) {
+      if ((before.has(from) || typedName(live)) && !cards.holds(id, live)) {
         cards.lose(from, name, live);
         continue;
       }

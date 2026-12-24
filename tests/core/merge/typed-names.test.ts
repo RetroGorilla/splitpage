@@ -1,5 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { archivedBeats, projectArchive } from "../../../src/core/document/archive.ts";
 import { mergeStates } from "../../../src/core/merge-states.ts";
 import type { MergeDoc } from "../../../src/core/merge/states.ts";
 import { fakeMigration, migratedThenSet } from "../migrate-ports.ts";
@@ -7,7 +8,7 @@ import { EDITOR, FIXED_ISO, fakeDecoder } from "./fakes.ts";
 
 interface Scene { id: string; name: string; firstSceneId: string }
 interface Tag { id: string; cat: string; name: string; notes?: string; unmergedEdits?: { field: string; value: string }[] }
-interface Script { beats: string[]; scenes: Scene[]; tags: Tag[]; hidden?: string[] }
+interface Script { beats: string[]; scenes: Scene[]; tags: Tag[]; hidden?: string[]; reworded?: Record<string, string> }
 type Side = Script | MergeDoc;
 type Change = (script: Script) => void;
 
@@ -16,12 +17,10 @@ const isScript = (side: Side): side is Script => "beats" in side;
 
 function documentOf(side: Side) {
   if (!isScript(side)) return migratedThenSet(copy(side));
-  const row = (id: string) => ({ id, audioText: "Words " + id, visualText: "" });
-  const shown = side.beats.filter(id => !side.hidden?.includes(id));
-  const archivedBeats = side.beats.flatMap((id, at) => side.hidden?.includes(id)
-    ? [{ row: row(id), after: side.beats.slice(0, at).reverse().find(other => shown.includes(other)) ?? null }] : []);
-  return migratedThenSet({ title: "T", docId: "names", rows: shown.map(row), sections: side.scenes, productionTags: side.tags,
-    comments: [], people: [], brollShots: [], ...(archivedBeats.length && { archivedBeats }) });
+  const row = (id: string) => ({ id, audioText: side.reworded?.[id] ?? "Words " + id, visualText: "" });
+  const doc = { title: "T", docId: "names", rows: side.beats.map(row), sections: copy(side.scenes), productionTags: side.tags, comments: [], people: [], brollShots: [] };
+  projectArchive(doc, new Set(side.hidden));
+  return migratedThenSet(doc);
 }
 
 function merge(base: Side | null, mine: Side, theirs: Side): MergeDoc {
@@ -122,6 +121,45 @@ test("typed names: headings over archived beats keep both names", () => {
   rename("s2", "Porch")(theirs);
   const merged = settles(base, mine, theirs, "archived");
   assert.deepEqual([layout(merged), cards(merged)], [["Kitchen@a", "Porch@c"], ["Porch · Scene name = Garden"]]);
+  assert.deepEqual([merged.rows.map(row => row.id), archivedBeats(merged).map(row => row.id)], [["a", "b", "c"], ["d"]]);
+
+  const all = settles(BASE, mine, { ...copy(BASE), hidden: ["c", "d"] }, "the other copy archived the scene");
+  assert.deepEqual([all.rows.map(row => row.id), archivedBeats(all).map(row => row.id)], [["a", "b"], ["c", "d"]]);
+  assert.ok(JSON.stringify(archivedBeats(all)).includes("Garden"), "the archived scene keeps the new name");
+});
+
+const reword = (id: string): Change => script => { script.reworded = { ...script.reworded, [id]: "New words" }; };
+
+test("typed names: a deleted beat stays deleted when a reworded beat already keeps its scene", () => {
+  for (const [one, other, rows] of [
+    [changed(rename("s2", "Garden"), reword("d")), changed(cut("c", "d")), ["a", "b", "d"]],
+    [changed(rename("s2", "Garden"), cut("d")), changed(cut("c"), reword("d")), ["a", "b", "d"]]
+  ] as const) for (const [mine, theirs] of [[one, other], [other, one]] as const) {
+    const merged = settles(BASE, mine, theirs, "reworded");
+    assert.deepEqual([merged.rows.map(row => row.id), layout(merged), cards(merged)], [rows, ["Kitchen@a", "Garden@d"], []]);
+  }
+});
+
+test("typed names: the Opening heading that moving a scene makes brings nothing back and makes no card", () => {
+  const base: Script = { ...copy(BASE), scenes: [{ id: "s2", name: "Attic", firstSceneId: "c" }] };
+  const moved: Script = { ...copy(base), beats: ["c", "d", "a", "b"], scenes: [...copy(base.scenes), { id: "n1", name: "Opening", firstSceneId: "a" }] };
+  const deleted: Script = { ...copy(base), beats: ["c", "d"] };
+  const typed: Script = { ...copy(moved), scenes: [...copy(base.scenes), { id: "n2", name: "Garden", firstSceneId: "a" }] };
+  for (const [mine, theirs] of [[moved, deleted], [deleted, moved]] as const) {
+    const merged = settles(base, mine, theirs, "opening");
+    assert.deepEqual([merged.rows.map(row => row.id), layout(merged), cards(merged)], [["c", "d"], ["Attic@c"], []]);
+  }
+  for (const [mine, theirs] of [[moved, typed], [typed, moved]] as const) {
+    const merged = settles(base, mine, theirs, "opening beside a typed name");
+    assert.deepEqual([layout(merged), cards(merged)], [["Attic@c", "Garden@a"], []]);
+  }
+  const plain: Script = { ...copy(BASE), scenes: [], beats: ["a", "b"] };
+  const above: Script = { ...copy(plain), scenes: [{ id: "n1", name: "Opening", firstSceneId: "a" }] };
+  const turned: Script = { ...copy(plain), beats: ["b", "a"], scenes: [{ id: "n2", name: "Garden", firstSceneId: "b" }] };
+  for (const [mine, theirs] of [[above, turned], [turned, above]] as const) {
+    const merged = settles(plain, mine, theirs, "opening over a typed name");
+    assert.deepEqual([scenes(merged).map(scene => scene.name), cards(merged)], [["Garden"], []]);
+  }
 });
 
 const OTHER = (name: string) => ({ field: "notes", value: "Other name: " + name });
@@ -143,7 +181,7 @@ test("typed names: a tag's notes edited on both sides stay beside its other name
 
 test("typed names: a tag renamed once, alike or only in case or spaces gets no note", () => {
   for (const [mine, theirs, live] of [["Teapot", "Kettle", "Teapot"], ["Kettle", "Teapot", "Teapot"], ["Teapot", "Teapot", "Teapot"],
-    ["teapot", "Teapot", "Teapot"], ["Tea  pot", "Tea pot", "Tea pot"], ["kettle", "Teapot", "Teapot"]] as const) {
+    ["teapot", "Teapot", "Teapot"], ["Tea  pot", "Tea pot", "Tea pot"], ["kettle", "Teapot", "Teapot"], ["Teapot", "kettle", "Teapot"], ["Teapot", "Kettle ", "Teapot"], ["kettle", "KETTLE", "KETTLE"]] as const) {
     const merged = merge(BASE, changed(retag(mine)), changed(retag(theirs)));
     assert.deepEqual(tags(merged).map(tag => [tag.name.replace(/\s+/g, " "), tag.unmergedEdits]), [[live, undefined]], mine + " / " + theirs);
   }

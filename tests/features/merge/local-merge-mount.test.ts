@@ -5,6 +5,7 @@ import { startLocalMerge } from "../../../src/features/merge/local-merge.ts";
 import type { MergeReviewPorts } from "../../../src/features/merge/ports.ts";
 import type { Home } from "../../../src/application/location/document-location.ts";
 import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
+import { projectArchive } from "../../../src/core/document/archive.ts";
 import type { DocumentScene } from "../../../src/core/document/scenes.ts";
 import { jsonCopy, migratedThenSet } from "../../core/migrate-ports.ts";
 import { textMergeContext } from "../../../src/core/merge/text-field.ts";
@@ -1094,6 +1095,18 @@ test("merge review says a scene name both sides changed is kept as a comment, an
     assert.deepEqual(shown.entries("Beat B.1").map((e) => e.outcome), [kept]);
     assert.deepEqual(shown.entries("Scenes").map((e) => e.outcome), [kept]);
   }
+});
+
+test("merge review says every beat of a renamed scene the other copy archived follows the archive", { timeout: 10000 }, async () => {
+  const at = (name: string, hidden: string[] = []) => {
+    const d = { ...copy(doc([row("a", "One"), row("b", "Two"), row("c", "Three")])), sections: [{ id: "s1", name: "Kitchen", firstSceneId: "a" }, { id: "s2", name, firstSceneId: "b" }] };
+    projectArchive(d as unknown as Parameters<typeof projectArchive>[0], new Set(hidden));
+    return validated(d as Doc);
+  };
+  const base = at("Attic"), mine = at("Garden"), theirs = at("Attic", ["b", "c"]);
+  assert.deepEqual((realMerge(base, copy(mine), copy(theirs)).merged as unknown as Doc).rows.map((r) => r.id), ["a"]);
+  const shown = await reviewed(base, mine, theirs);
+  assert.deepEqual(["Beat B.1", "Beat B.2"].map((head) => shown.entries(head).map((e) => e.outcome)), [["theirs"], ["theirs"]]);
 });
 
 test("merge review names a shot field and a packaging field both sides changed, and says yours is kept as a comment", { timeout: 10000 }, async () => {
