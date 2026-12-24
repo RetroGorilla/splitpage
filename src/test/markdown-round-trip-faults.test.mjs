@@ -94,18 +94,27 @@ test("an edited export does not show the writer's escapes", () => {
   }
 });
 
+test('an edited export shows no backslash after a formatted "!" before a link', () => {
+  const link = '<a href="https://example.com/x" target="_blank" rel="noopener">here</a>';
+  const cells = [["a", "go!"], ...["strong", "em", "s", "u"].map(tag => ["b", "<" + tag + ">Watch!</" + tag + ">" + link])];
+  for (const [name, write] of Object.entries(exports)) {
+    const md = write(documentOf(cells)).replace("go!", "go on!");
+    assert.deepEqual(imported(md), [["a", "go on!"], ...cells.slice(1)], name);
+  }
+});
+
 test("an edited export keeps a Visual cell's blank lines", () => {
   const md = exports.stacked(documentOf([["a<br><br><br>go!", "x"]])).replace("go!", "go on!");
   assert.equal(imported(md)[0][0], "a<br><br><br>go on!");
 });
 
-test("table-like lines export without stalling", () => {
+test("table-like and link-like lines export without stalling", () => {
   const write = (line) => {
-    const started = performance.now();
-    exports.stacked(documentOf([["", "Scene | Lens<br>" + line]]));
+    const doc = documentOf([["", "Scene | Lens<br>" + line]]), started = performance.now();
+    exports.stacked(doc);
     return performance.now() - started;
   };
-  for (const line of ["| - |" + "      |".repeat(200) + " wide |", "| -" + " ".repeat(40000) + "x"]) assert.ok(write(line) < 500, line.slice(0, 20));
+  for (const line of ["[<br><br>".repeat(8000), "| - |" + "      |".repeat(200) + " wide |", "| -" + " ".repeat(40000) + "x"]) assert.ok(write(line) < 500, line.slice(0, 20));
 });
 
 test('a link whose words hold "]:" stays a link', () => {

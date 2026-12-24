@@ -15,6 +15,13 @@ function blockStart(rest: string, afterBlank: boolean, underBlank: boolean, onwa
   return rest;
 }
 
+// why: a link definition's label cannot cross a blank line, and reading on past it makes a long cell slow.
+function paragraphFrom(lines: readonly string[], at: number): string {
+  let end = at + 1;
+  while (end < lines.length && (lines[end] as string).trim()) end++;
+  return lines.slice(at, end).join("\n");
+}
+
 // why: a viewer would turn a typed line into a list, quote, heading, rule, table or code block and hide its characters.
 export function escapeMarkdownBlocks(md: string, visual: boolean): string {
   const lines = md.split("\n");
@@ -25,7 +32,7 @@ export function escapeMarkdownBlocks(md: string, visual: boolean): string {
     const afterBlank = !at || !(lines[at - 1] as string).trim();
     if (columns(indent) >= 4) return afterBlank ? INDENT_CODE[indent.charAt(0)] + line.slice(1) : line;
     // why: the writer ends a Visual's blank line with "\", so a viewer reads it as text above this line.
-    return indent + blockStart(rest, afterBlank, visual || !afterBlank, () => lines.slice(at).join("\n").slice(indent.length));
+    return indent + blockStart(rest, afterBlank, visual || !afterBlank, () => paragraphFrom(lines, at).slice(indent.length));
   }).join("\n");
 }
 
@@ -36,6 +43,6 @@ export function unescapeMarkdownBlocks(cell: string): string {
   return cell.replace(/^([ \t]*)\\(?=[->+=|:]|\[(?:\\.|[^\]\\])*\]:)/gm, "$1").replace(/^([ \t]*\d{1,9})\\(?=[.)])/gm, "$1")
     .replace(/^&#032;/gm, " ").replace(/^&#009;/gm, "\t")
     // why: a typed "\\" pair is matched whole, so neither half is taken for an escape of what follows.
-    .replace(/(\\\\)|\\(?=(`)|&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});|!\[)/g,
+    .replace(/(\\\\)|\\(?=(`)|&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});|!(?:[*~]|<\/?(?:u|mark)>)*\[)/g,
       (found, pair: string | undefined, tick: string | undefined) => pair ?? (tick && !ticks ? found : ""));
 }
