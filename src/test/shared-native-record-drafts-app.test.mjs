@@ -403,7 +403,7 @@ test("a prop left half typed in a B-roll panel closed before entry stays in its 
   const unwritten = () => {
     assert.equal(need(shotBox("prop")).value, "Old standalone prop");
     assert.deepEqual(strip("#broll-panel"), []);
-    assert.deepEqual(window.__brollTest.drafts(), []);
+    assert.deepEqual(window.__brollTest.drafts(), [{ box: "broll-prop-input", record: "b1", text: "Old standalone prop" }]);
     copies(doc => shot(doc).props, []);
   };
   openShot();

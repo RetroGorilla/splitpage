@@ -225,7 +225,7 @@ function fillGearQuickAdd(startOver = false) {
   }
   // why: the box keeps the list its writer started from, so Update list can tell their changes from everybody else's
   if (box.value !== box.defaultValue && (!startOver || focused)) return;
-  const draft = sharedRegistryLife() ? typed().draft("gear-quickadd-input", "") : null;
+  const draft = typed().draft("gear-quickadd-input", "");
   if (draft !== null) { box.value = draft; box.setAttribute("data-unsaved", "true"); return; }
   if (focused && box.value === list) return;
   const shift = focused ? gearLineShift(box, list) : null, { selectionStart, selectionEnd, selectionDirection } = box;
@@ -451,7 +451,7 @@ function tagEntityDetailHtml(item: PresentedProductionEntry, renaming: boolean, 
       (gear ? ' aria-label="Add a person to the crew list">' + iconHtml("i-plus") + 'Person' : '>Add person') +
     '</button>';
   const personRow = ((ports as TagPanelPorts).view.tagAddingPersonKey() === item.key ||
-    !!sharedRegistryLife() && typed().draft("tag-person-input", item.id ?? "") !== null)
+    !!item.id && typed().draft("tag-person-input", item.id ?? "") !== null)
     ? '<div class="tag-person-row">' +
         '<input type="text" class="tag-person-input ev-field" data-registry-id="' + escapeHtml(item.id || '') + '" data-key="' + k +
           '" placeholder="Their name" maxlength="60" aria-label="The new person’s name">' +
@@ -810,14 +810,13 @@ function reviseTagBox(el: TypedBox): void {
 }
 
 function onTypedInput(event: Event): void {
-  if (!sharedRegistryLife() && !typed().held().length || !typedLife) return;
+  if (!typedLife) return;
   const box = event.target as TypedBox;
   if (!box.matches?.(TYPED_BOXES.join(", ")) || box.classList.contains("tag-notes-input")) return;
   reviseTagBox(box);
 }
 
 function dismissTypedBox(event: Event): void {
-  if (!sharedRegistryLife() && !typed().held().length) return;
   const target = event.target as HTMLElement;
   if (!target?.closest) return;
   const cancel = target.closest('[data-action="tag-person-cancel"], [data-action="tag-rename-cancel"], [data-action="bulk-person-cancel"]');
@@ -920,7 +919,9 @@ function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (
   }
   // why: a box nobody typed in says nothing about the words held for its item, so a redraw never lets go of them
   if (shared) for (const el of boxes) if (el.classList.contains("tag-notes-input") && unsavedTyping(el)) reviseTagBox(el);
-  if (shared) { typed().follow(shownRecord); typed().letGo(alreadyStored); renamingFollows(); }
+  typed().follow(shownRecord);
+  typed().letGo(alreadyStored);
+  if (shared) renamingFollows();
   const kept = boxes.flatMap(el => {
     const root = el.closest<HTMLElement>(roots.join(", ")), focused = el === active, unsaved = unsavedTyping(el);
     return root && (focused || unsaved) ? [{ spot: typedSpot(root, el), focused, unsaved, value: el.value, from: typedFrom(el),

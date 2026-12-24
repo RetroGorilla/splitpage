@@ -139,6 +139,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
   let drawing = false;
   let submitting = false;
   const refused = createRefusedNames(ports, entries);
+  const unsent = new Map<string, { readonly over: string; readonly text: string }>();
   let shown = "";
   let drawn = "";
 
@@ -331,7 +332,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
         root.querySelector<HTMLInputElement>('[data-field="rename"]')?.select();
         root.querySelector<HTMLInputElement>('[data-field="rename"]')?.focus();
         return;
-      case "rename-cancel": refused.drop(find(key)); renaming = null; draw(); return;
+      case "rename-cancel": giveUp(find(key)); renaming = null; draw(); return;
       case "remove": remove(key); return;
       default: return;
     }
@@ -376,7 +377,19 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     const field = box.getAttribute("data-field");
     if (field === "notes") { ports.writers.setNotes(key, box.value); syncNoteCells(root, key, box.value); }
     else if (field === "path") { ports.writers.setPath(key, box.value); syncPath(root, key, box.value); }
-    else if (field === "rename") refused.revise(find(key), box.value, box.defaultValue);
+    else if (field === "rename") reviseName(find(key), box);
+  }
+
+  function reviseName(item: PresentedProductionEntry | null, box: TextBox): void {
+    refused.revise(item, box.value, box.defaultValue);
+    if (!item) return;
+    if (box.value === box.defaultValue) unsent.delete(item.id || item.key);
+    else unsent.set(item.id || item.key, { over: box.defaultValue, text: box.value });
+  }
+
+  function giveUp(item: PresentedProductionEntry | null): void {
+    refused.drop(item);
+    if (item) unsent.delete(item.id || item.key);
   }
 
   function onFocusOut(event: Event): void {
@@ -409,7 +422,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     const key = currentKey();
     const value = form.querySelector<HTMLInputElement>('[data-field="rename"]')?.value ?? "";
     // why: a merge takes this item away while it is being renamed, which is what was asked and loses nothing
-    refused.drop(find(key));
+    giveUp(find(key));
     submitting = true;
     let next: string | null;
     try { next = ports.writers.rename(key, value); } finally { submitting = false; }
@@ -431,7 +444,8 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     refused.writeAll(box ? currentKey() : null);
     if (!box || !item) return;
     const held = holdBox(box);
-    if (!held.text.trim()) { box.value = box.defaultValue; refused.drop(item); return; }
+    if (!held.text.trim()) { box.value = box.defaultValue; giveUp(item); return; }
+    unsent.delete(item.id || item.key);
     refused.write(item, held.text, next => {
       if (!panel || root !== panel) return;
       renaming = next;
@@ -451,7 +465,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     if (event.key !== "Escape" || (event.target as Element).getAttribute("data-field") !== "rename") return;
     event.preventDefault();
     event.stopPropagation();
-    refused.drop(find(currentKey()));
+    giveUp(find(currentKey()));
     renaming = null;
     draw();
     root?.querySelector<HTMLElement>('[data-act="rename"]')?.focus();
@@ -475,6 +489,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
   function forget(): void {
     reset();
     refused.clear();
+    unsent.clear();
   }
 
   const stopReplaced = ports.document.onReplaced(forget);
@@ -483,7 +498,9 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     release();
     const win = host.ownerDocument.defaultView;
     if (!win) return;
-    const left = refused.text(find(key));
+    const item = find(key), waiting = item && unsent.get(item.id || item.key);
+    // why: words typed over a name the item no longer has would undo that change if saved
+    const left = refused.text(item) ?? (waiting && waiting.over === item.name ? waiting.text : null);
     if (renaming !== key || left !== null) renaming = left === null ? null : key;
     if (armed !== key) armed = null;
     shownBeat = null;
@@ -535,7 +552,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
       reset();
       if (!submitting && (words || !told)) ports.removedInspector?.(words);
     },
-    closed: () => { refused.drop(find(currentKey())); },
+    closed: () => { giveUp(find(currentKey())); },
     boxes,
     dispose: () => { stopReplaced(); forget(); }
   });
