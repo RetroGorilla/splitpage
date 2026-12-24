@@ -39,16 +39,17 @@ function setup() {
   const viewFlags = fakeTourFlags();
   const panels = fakeSidePanels();
   const view = fakeScreen();
+  const shownScript = { count: 0 };
   const given: HelpPorts = {
     document: reader.document, notices: notices.notices,
-    preferences: preferences.preferences, viewFlags, sidePanels: panels.sidePanels
+    preferences: preferences.preferences, viewFlags, sidePanels: panels.sidePanels, showScript: () => { shownScript.count++; }
   };
   const holder: { current: ReturnType<typeof help.startHelp> | null } = { current: null };
   const unregister = registerAll(registry, helpActions(() => holder.current, { screen: view.screen, desktop: () => false }));
   const mount = () => { holder.current = help.startHelp(given); return holder.current; };
   const loaded = () => { reader.replace(migrateRows({ rows: [] }, fakeMigration().ports)); };
   const dispose = () => { holder.current?.dispose(); holder.current = null; unregister(); };
-  return { registry, runner, reader, notices, preferences, viewFlags, panels, view, mount, loaded, dispose };
+  return { registry, runner, reader, notices, preferences, viewFlags, panels, view, shownScript, mount, loaded, dispose };
 }
 
 test("help actions refuse before mount and over dialogs, and the tour reads its document and notice ports", () => {
@@ -175,5 +176,26 @@ test("starting the tour takes the New Tab page down, since the tour points at th
     assert.equal(h.registry.invoke("tour", "command-menu").kind, "ran");
     assert.equal(h.viewFlags.tourOpen(), true);
     assert.deepEqual(h.panels.closedPanels, ["newtab-page"]);
+  } finally { h.dispose(); }
+});
+
+test("the tour goes to the script first and leaves out steps with nothing to point at", () => {
+  const h = setup();
+  try {
+    h.loaded();
+    h.mount();
+    (win.document.getElementById("rows") as HTMLElement).innerHTML = "";
+    const comments = win.document.getElementById("btn-comments") as HTMLElement;
+    comments.hidden = true;
+    assert.equal(h.registry.invoke("tour", "command-menu").kind, "ran");
+    assert.equal(h.shownScript.count, 1);
+    const step = () => win.document.getElementById("tour-step")?.textContent;
+    const title = () => win.document.getElementById("tour-title")?.textContent;
+    assert.deepEqual([step(), title()], ["Step 1 of 2", "Save"]);
+    click("tour-next");
+    assert.deepEqual([step(), title()], ["Step 2 of 2", "Present"]);
+    click("tour-next");
+    assert.equal(h.viewFlags.tourOpen(), false);
+    assert.equal(h.preferences.finished(), 1);
   } finally { h.dispose(); }
 });

@@ -1255,7 +1255,10 @@ export function createSurface(ports: SurfacePorts): Surface {
   }
 
   function finish(): FlowRange | null {
+    const tagging = !!ports.tagEdit?.openBeat();
     ports.tagEdit?.finish();
+    // why: the caret the edit left is announced only later, when Find may have the focus and ask for the place again
+    if (tagging) noteSelection();
     const at = selection() ?? heldRange();
     composing = false;
     syncComposition();

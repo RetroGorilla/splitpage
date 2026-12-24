@@ -15,8 +15,9 @@ function setup() {
   const edits = fakeEdits();
   const notices = fakeNotices();
   const doc = migrateRows({ title: "Test", wordsPerMinute: 120, targetSeconds: 60, rows: [] }, fakeMigration().ports);
+  const reader = fakeDocument(doc);
   const ports: DocumentChromePorts = {
-    document: fakeDocument(doc).document,
+    document: reader.document,
     preferences: {
       commentAuthor: () => name, myColor: () => colour,
       setCommentAuthor: (value) => { name = value; }, setMyColor: (value) => { colour = value || ""; },
@@ -26,7 +27,7 @@ function setup() {
     edits: edits.edits, notices: notices.notices, documentSetting: () => null
   };
   const owner: DocumentChromeControl = startDocumentChrome(ports);
-  return { owner, edits, notices, name: () => name, colour: () => colour };
+  return { owner, edits, notices, reader, name: () => name, colour: () => colour };
 }
 
 test("the identity chip, name and colour controls read and change their named ports", () => {
@@ -92,4 +93,18 @@ test("a reading speed outside 60 to 400 keeps the popover open, says so and runs
   assert.deepEqual(f.edits.ran.map((command) => command.name), ["set-words-per-minute"]);
   assert.equal(document.getElementById("wpm-editor"), null);
   f.owner.dispose();
+});
+
+test("another script opening closes the reading speed box without writing into it", () => {
+  const f = setup();
+  f.owner.promptForWpm();
+  const input = document.getElementById("wpm-input") as HTMLInputElement;
+  input.value = "300";
+  f.reader.replace(migrateRows({ title: "Other", docId: "d" + "2".repeat(32), rows: [] }, fakeMigration().ports));
+  assert.equal(document.getElementById("wpm-editor"), null);
+  assert.equal(document.getElementById("runtime-chip")?.getAttribute("aria-expanded"), "false");
+  input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  assert.deepEqual(f.edits.ran, []);
+  f.owner.dispose();
+  f.reader.replace(null);
 });
