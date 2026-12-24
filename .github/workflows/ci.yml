@@ -100,7 +100,6 @@ jobs:
       - name: Install tooling
         run: npm ci && npm ci --prefix desktop && npm ci --prefix collab-server
 
-
       - name: Desktop browser scripts are generated from their checked sources
         run: node tools/build-preload.mjs && node tools/check-preload.mjs
 

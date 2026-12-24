@@ -86,11 +86,15 @@ undo, export and Writer flows, not the full nightly suite set.
 The shard allocator sorts discovered files by the measured milliseconds in
 `tools/test-weights.json`, heaviest first, and puts each on the currently
 lightest shard. Ties use file path and shard number. Missing files use a one
-second estimate; stale table entries are ignored. It estimates each `node --test`
-group separately as the larger of its longest file and half its total weight,
-as a heuristic for concurrent files. Desktop and tool
-scripts contribute their full duration because they run sequentially. Groups
-still execute in their normal order, with each group's selected files together.
+second estimate; stale table entries are ignored. A shard runs the files of every
+`node --test` group in one pool, three at a time on CI's four cores, so the
+estimate for them is the larger of the longest file and a third of their total.
+Desktop and tool scripts run after the pool, one at a time, and count in full.
+An unsharded run keeps one `node --test` run per group.
+
+No shard can finish before its longest file. `open-boxes-app` took four minutes
+in one process, so `open-boxes-app-second-half.test.mjs` runs the cases
+after the line `part = 1`; `--only src/test/open-boxes-app` selects both.
 
 To refresh weights, run CI on a GitHub-hosted runner with all shards enabled,
 then run `gh run view <run-id> --log | node tools/update-test-weights.mjs > test-weights.new.json`
@@ -437,6 +441,8 @@ core function.
 
 ## Test discovery
 
+Before removing a test, check [the tests that caught a real mistake](good-tests.md).
+
 `tools/run-tests.mjs` finds tests by path, prints every file it found, runs
 them, and prints how many ran in each group.
 
@@ -478,9 +484,8 @@ full gate. A filter that matches nothing exits 2. It is for local feedback
 only. The pull request, push to `main` and nightly root matrices cover the full set.
 
 `--shard <index/total>` balances files using the recorded timing weights
-described above. PR CI uses eight shards. The ten nightly shards use
-`--shard 1/10` through
-`--shard 10/10`. Both matrices cover all 887 discovered root tests after the legacy shared-adapter removal (#1746–#1750, down from 1,132). Full discovery, area coverage,
+described above. PR CI and the nightly run both use `--shard 1/10` through
+`--shard 10/10`, and each covers every discovered root test. Full discovery, area coverage,
 orphan, overlap, required-group and golden-update guards still run in each
 shard. A group can have no files assigned to one shard, but a shard with no
 assigned files at all fails. Invalid shard coordinates and combining `--shard`
@@ -817,9 +822,9 @@ to `main` or a `hotfix/` branch. Its jobs call the scripts above and nothing els
 | --- | --- |
 | `changes` | `tools/ci-changes.mjs`: does the diff touch anything but prose? On a push to `main`, `tools/ci-tested-tree.mjs`: did another run already pass this exact tree? ([ci.md](ci.md)) |
 | `checks` | Node from `.nvmrc`: lint, typecheck, check:deps, check:comments and check:size for non-prose changes requiring a fresh run; for app-affecting changes, also build, check the `sw.js` stamp, run browser suites 01 and 52, then 21 suites covering save, typing, undo, export, writer position and typing work (the list and the reason for each are in [ci.md](ci.md); about 75 s), and upload the built app |
-| `tests` | Eight root shards, `--shard 1/8` through `8/8`, on code-changing PRs and hotfix pushes. Every push to `main` runs them unless the merged PR already passed them on the exact pushed tree. |
+| `tests` | Ten root shards, `--shard 1/10` through `10/10`, on code-changing PRs and hotfix pushes. Every push to `main` runs them unless the merged PR already passed them on the exact pushed tree. |
 | `gate` | Checks expected job results and each required matrix leg before uploading the passed-tree marker. See [CI configuration](ci.md#githubworkflowsciyml). |
-| `desktop-smoke` | Electron dev-target smoke on `ubuntu-24.04` under Xvfb, on pull requests and pushes to `main` when `tools/ci-changes.mjs` reports `desktop=true`; about 5.5 min, in parallel with the other jobs |
+| `desktop-smoke` | Electron dev-target smoke on `ubuntu-24.04` under Xvfb, on pull requests and pushes to `main` when `tools/ci-changes.mjs` reports `desktop=true`; three shards, `smoke.mjs --shard 1/3` through `3/3`, in parallel with the other jobs |
 
 The persistence suite costs little: on its first hosted run (PR #270,
 `ubuntu-latest`, 30 September 2026) `265-browser-drafts.txt` passed 80 of 80
