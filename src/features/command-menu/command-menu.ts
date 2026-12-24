@@ -10,7 +10,8 @@ import { escapeHtml } from "../../core/document/text-policy.ts";
 import { addListener } from "../common/listeners.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 
-let ports: CommandMenuPorts = null as unknown as CommandMenuPorts;
+type HeldPorts = Omit<CommandMenuPorts, "document">;
+let ports: HeldPorts = null as unknown as HeldPorts;
 const listeners: (() => void)[] = [];
 
 type Entry = ReturnType<typeof actionEntry>;
@@ -145,6 +146,7 @@ export function commandResults(query: unknown) {
 }
 
 let shown: Result[] = [];
+let drawn = "";
 let active = -1;
 let returnFocus: HeldFocus | null = null;
 
@@ -179,13 +181,14 @@ function labelHtml(label: string, terms: string[]) {
   return out + escapeHtml(label.slice(pos));
 }
 
-function renderList() {
+function renderList(keep?: string) {
   const list = el("cmdk-list");
   const input = el("cmdk-input");
   const results = commandResults(input.value);
   const terms = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   shown = [];
   if (!results.length) {
+    drawn = "";
     list.innerHTML = '<div class="cmdk-empty">No command matches “' + escapeHtml(input.value.trim()) + '”.</div>';
     setActive(-1);
     return;
@@ -208,9 +211,12 @@ function renderList() {
     });
     html += '</div>';
   });
-  list.innerHTML = html;
+  // why: redrawing the same rows under the pointer loses the click and scrolls back to the active row
+  if (keep !== undefined && html === drawn) return;
+  list.innerHTML = drawn = html;
+  const kept = keep === undefined ? -1 : shown.findIndex(it => it.cmd.id === keep && !it.view.disabled);
   const first = shown.findIndex(function (it) { return !it.view.disabled; });
-  setActive(first === -1 ? 0 : first);
+  setActive(kept >= 0 ? kept : Math.max(0, first));
 }
 
 function setActive(i: number) {
@@ -278,8 +284,18 @@ export function startCommandMenu(given: CommandMenuPorts) {
   const modal = el("cmdk");
   const input = el("cmdk-input");
   const list = el("cmdk-list");
+  let disposed = false, refreshQueued = false;
   if (modal && input && list) {
-    listeners.push(addListener(input, "input", renderList));
+    const refresh = () => {
+      if (refreshQueued || !commandMenuOpen()) return;
+      refreshQueued = true;
+      queueMicrotask(() => {
+        refreshQueued = false;
+        if (!disposed && commandMenuOpen()) renderList(shown[active]?.cmd.id);
+      });
+    };
+    listeners.push(given.document.onChange(refresh), given.document.onReplaced(refresh));
+    listeners.push(addListener(input, "input", () => renderList()));
     listeners.push(addListener(input, "keydown", function (e) {
       if (e.isComposing) return;
       if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
@@ -325,7 +341,6 @@ export function startCommandMenu(given: CommandMenuPorts) {
     },
     recent: recentIds
   }), (withdraw) => { withdrawHook = withdraw; });
-  let disposed = false;
   return {
     openCommandMenu: openCommandMenu,
     closeCommandMenu: closeCommandMenu,
@@ -339,7 +354,7 @@ export function startCommandMenu(given: CommandMenuPorts) {
       shown = [];
       active = -1;
       returnFocus = null;
-      ports = null as unknown as CommandMenuPorts;
+      ports = null as unknown as HeldPorts;
     }
   };
 }
