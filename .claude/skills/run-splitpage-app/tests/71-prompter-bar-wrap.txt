@@ -93,7 +93,36 @@ jsclick #pp-flip
 jsclick #pp-scroll-mode
 sleep 300
 
+# --- every button on one row with a microphone to choose, in scene mode -----
+# The list of microphones is there only where the machine has some, so it is
+# shown here by hand: it is what pushed Hide controls onto a second row.
+eval (function(){ var m = document.getElementById('pp-mic'); m.hidden = false; m.innerHTML = '<option>System default microphone</option>'; return true; })()
+jsclick #pp-scene-mode
+sleep 300
+viewport 1280 864
+sleep 500
+expect __pb.rows() == 1
+expect __pb.misses() == ok
+viewport 1240 864
+sleep 500
+expect __pb.rows() == 1
+viewport 1180 864
+sleep 500
+expect __pb.rows() == 1
+viewport 1100 864
+sleep 500
+expect __pb.rows() == 1
+expect __pb.misses() == ok
+viewport 1024 864
+sleep 500
+expect __pb.rows() == 1
+expect __pb.misses() == ok
+expect __pb.fits() == ok
+jsclick #pp-scroll-mode
+sleep 300
+
 # --- 761x700: shorter, and narrow enough that the compact bar wraps ---------
+# The microphone list stays shown: without it the tightest bar fits here.
 viewport 761 700
 sleep 500
 expect __pb.rows() > 1

@@ -145,6 +145,28 @@ test("disposal removes listeners, clears tour state, and permits a fresh mount",
   }
 });
 
+test("the tour never leaves a shown tagging card inert", () => {
+  const h = setup();
+  try {
+    h.loaded();
+    h.mount();
+    const card = win.document.getElementById("tagging-help") as HTMLElement;
+    const state = () => [card.hidden, card.inert];
+    card.inert = true;
+    h.registry.invoke("tour", "menu");
+    const seen = [state()];
+    for (let i = 0; i < 4; i++) { click("tour-next"); seen.push(state()); }
+    assert.ok(seen.some(([hidden]) => !hidden), "a step shows the card");
+    for (const [hidden, inert] of seen) assert.equal(inert, hidden);
+    click("tour-skip");
+    assert.deepEqual(state(), [true, true]);
+    card.hidden = card.inert = false;
+    h.registry.invoke("tour", "menu");
+    click("tour-skip");
+    assert.deepEqual(state(), [false, false]);
+  } finally { h.dispose(); }
+});
+
 test("starting the tour takes the New Tab page down, since the tour points at the script beneath it", () => {
   const h = setup();
   try {

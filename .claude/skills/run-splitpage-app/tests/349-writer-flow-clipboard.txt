@@ -30,5 +30,5 @@ key ctrl KeyZ
 eval W.place({anchor:bp('a',5),head:bp('b',0)});window.gap=new DataTransfer();clip('copy',gap)
 expect gap.getData('text/plain') === ' '
 eval W.place({anchor:bp('d',3),head:bp('d',3)});window.external=new DataTransfer();external.setData('text/html','<p onclick="alert(1)"><b>First</b><script>bad()</script></p><p>Second</p>');external.setData('text/plain','First\n\nSecond');clip('paste',external)
-expect F.state().rows.slice(3).map(function(r){return r.audioText}).join('|') === 'TarFirst|Secondget'
+expect F.state().rows.slice(3).map(function(r){return r.audioText}).join('|') === 'Tar<strong>First</strong>|Secondget'
 expect F.state().rows[4].paragraphStart === true && !document.querySelector('#writer-doc script') && !document.querySelector('#writer-doc [onclick]') && W.check().length === 0

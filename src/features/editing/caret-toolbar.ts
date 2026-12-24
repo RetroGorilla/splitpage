@@ -24,6 +24,7 @@ export type ToolbarSignal<C> =
 
 export interface CaretToolbarPorts {
   readonly chromeBottom: () => number;
+  readonly scriptRight: () => number;
   readonly narrow: () => boolean;
   readonly typedListOpen: () => boolean;
   readonly comment: CapabilityPort["comment"];
@@ -77,6 +78,7 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
   const ports = mount.ports;
   let typing: string | null = null;
   let hidden: Element | null = null;
+  let pending: Element | null = null;
   let frame = 0;
   let watched: Element | null = null;
   const resize = win.ResizeObserver ? new win.ResizeObserver(onViewChange) : null;
@@ -141,6 +143,7 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
     frame = 0;
     keyFrame = false;
     keyPlaced = null;
+    pend(null);
     if (typing !== null) return false;
     const cell = scriptCell(doc.activeElement);
     const bar = cell && toolbarOf(cell);
@@ -160,7 +163,7 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
     const anchor = caretAnchor(range, cell);
     const origin = wrap.getBoundingClientRect();
     const spot = toolbarSpot(anchor, bar.offsetWidth, bar.offsetHeight,
-      { left: 0, top: ports.chromeBottom(), right: doc.documentElement.clientWidth, bottom: win.innerHeight });
+      { left: 0, top: ports.chromeBottom(), right: ports.scriptRight(), bottom: win.innerHeight });
     bar.style.setProperty("--caret-x", Math.round(spot.left - origin.left) + "px");
     bar.style.setProperty("--caret-y", Math.round(spot.top - origin.top) + "px");
     bar.toggleAttribute("data-caret-below", spot.below);
@@ -174,9 +177,26 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
     schedule();
   }
 
+  function pend(bar: Element | null): void {
+    if (bar === pending) return;
+    pending?.removeAttribute("data-caret-pending");
+    bar?.setAttribute("data-caret-pending", "");
+    pending = bar;
+  }
+
   function onFocusIn(e: Event): void {
     const cell = scriptCell(e.target);
-    if (cell) fillToolbar(cell);
+    if (!cell) return;
+    fillToolbar(cell);
+    const from = (e as FocusEvent).relatedTarget;
+    if (ports.narrow() || from instanceof win.Node && cell.parentElement?.contains(from)) return;
+    const bar = toolbarOf(cell);
+    if (typing === keyOf(cell)) { hide(bar); return; }
+    typing = null;
+    hide(null);
+    // why: selectionchange can come after the next frame, which would paint the toolbar away from the caret
+    pend(bar);
+    schedule();
   }
 
   function onBeforeInput(e: Event): void {
@@ -226,6 +246,9 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
     [rows, "keydown", onKeyDown, undefined],
     [rows, "mousedown", onMouseDown, undefined],
     [doc, "selectionchange", onSelectionChange, undefined],
+    // why: a side panel dragged wider keeps the caret in its cell and reports nothing but the release
+    [doc, "mouseup", onViewChange, undefined],
+    [doc, "touchend", onViewChange, undefined],
     [win, "scroll", onViewChange, { capture: true, passive: true }],
     [win, "resize", onViewChange, undefined]
   ];
@@ -241,6 +264,7 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
     if (frame && typeof win.cancelAnimationFrame === "function") win.cancelAnimationFrame(frame);
     frame = 0;
     hide(null);
+    pend(null);
     typing = null;
   };
 }

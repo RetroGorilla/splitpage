@@ -93,7 +93,10 @@ function captureExportDocument(opts?: ExportCaptureOptions | null): ExportDocume
 function buildSplitpageFile(doc: ExportDocument): string { return mountedPorts().formats.buildSplitpage(doc); }
 function buildMarkdownProject(doc: ExportDocument): string { return mountedPorts().formats.buildMarkdown(doc); }
 function fileImagesMissing(doc: ExportDocument): readonly string[] { return mountedPorts().formats.imagesMissing(doc); }
-function saveDialogs(slug: string): FileSaveDialogs { return mountedPorts().files.dialogs(slug); }
+function saveDialogs(suggestedName: string, beside?: unknown): FileSaveDialogs { return mountedPorts().files.dialogs(suggestedName, beside); }
+function copyName(name: string): string {
+  return name.replace(/\.[^.]*$/, "") + " copy" + (fileKindFromName(name) === "splitpage" ? ".splitpage" : ".md");
+}
 function pickTarget(dialogs: FileSaveDialogs): Promise<FileSaveTarget | { readonly kind: "cancelled" }> { return mountedPorts().files.pick(dialogs); }
 function existingTarget(handle: FileSaveHandle): FileSaveTarget { return mountedPorts().files.existing(handle); }
 function checkFileConflict(handle: FileSaveHandle, lastModified: number | null | undefined): ReturnType<FileSavingPorts["files"]["checkConflict"]> { return mountedPorts().files.checkConflict(handle, lastModified); }
@@ -307,7 +310,8 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
   const seqAtSave = saveChanges(), epochAtSave = documentEpoch();
   const slug = slugify(published.title);
   const reusing = saveAs ? null : writableHome();
-  let kind = saveAs ? "md" : ((fileHome()?.format as string | null | undefined) || "md");
+  const copied = opts.saveAs && homeAtSave.kind === "file" && homeAtSave.name ? copyName(homeAtSave.name as string) : null;
+  let kind = saveAs ? (fileKindFromName(copied) === "splitpage" ? "splitpage" : "md") : ((fileHome()?.format as string | null | undefined) || "md");
   let wrote = false;
   const departure: { last: LastEdits | null } = { last: null };
   if (reusing) job.writesInPlace(reusing, { take: (waiting, automatic) => {
@@ -325,7 +329,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
   try {
     // why: this tab may open another script while the save runs, and its file must stay closed to other tabs until then
     if (reusing) mountedPorts().files.hold(reusing.handle as FileSaveHandle);
-    const target = reusing ? existingTarget(reusing.handle as FileSaveHandle) : await pickTarget(saveDialogs(slug));
+    const target = reusing ? existingTarget(reusing.handle as FileSaveHandle) : await pickTarget(saveDialogs(copied ?? slug + ".md", copied ? homeAtSave.handle : null));
     if (target.kind === "cancelled") return CANCELLED;
     if (target.kind === "handle" && target.picked) {
       kind = fileKindFromName(target.handle.name) === "splitpage" ? "splitpage" : "md";
@@ -365,7 +369,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     if (picking && !stillSaving()) return CANCELLED;
     const imagesLeftOut = fileImagesMissing(captured).length;
 
-    const filename = slug + (kind === "splitpage" ? ".splitpage" : ".md");
+    const filename = copied ?? slug + (kind === "splitpage" ? ".splitpage" : ".md");
     let body: string;
     try {
       body = kind === "splitpage" ? buildSplitpageFile(captured) : buildMarkdownProject(captured);

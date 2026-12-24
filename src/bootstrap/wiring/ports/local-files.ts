@@ -98,6 +98,7 @@ export function localFilesOwnerPorts(menu: () => LocalFileMenuControls): LocalFi
     desktop: {
       running: presence.running,
       openFileDialog: () => requireDesktop().openFileDialog(),
+      openDroppedScript: (file) => requireDesktop().openDroppedScript(file),
       routeOpen: (request) => requireDesktop().routeOpen(request),
       openFailed: recents.openFailed
     },

@@ -169,6 +169,7 @@ const APP_LIFETIME_LISTENERS = [
   "document:securitypolicyviolation",
   "document:selectionchange",
   "document:splitpage:pref",
+  "document:touchend",
   "document:undo-owner-cleared",
   "document:visibilitychange",
   "window:beforeinput",
