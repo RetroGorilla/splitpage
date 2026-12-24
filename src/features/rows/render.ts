@@ -1,6 +1,6 @@
 import type { RowsRenderPorts } from "./render-ports.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
-import type { ChangeSet, SessionChange } from "../../application/session/change-set.ts";
+import { NO_CHANGES, type ChangeSet, type SessionChange } from "../../application/session/change-set.ts";
 import type { CellRange } from "../../application/editing/cell-editing.ts";
 import type { ViewFlagChange } from "../../application/preferences/view-flags.ts";
 import type { Slot, VideoLink } from "../../core/document/gallery.ts";
@@ -121,8 +121,8 @@ interface ScreenListeners {
   readonly session: (change: ScreenChange) => void;
   readonly stamped: (changes: ChangeSet) => void;
   readonly refresh: (jobs: ReadonlySet<string>) => void;
-  readonly hiding: () => void;
-  readonly preference: (name: string) => void;
+  readonly hiding: (elsewhere?: boolean) => void;
+  readonly preference: (name: string, elsewhere?: boolean) => void;
   readonly location: () => void;
   readonly flag: (change: ViewFlagChange) => void;
 }
@@ -948,11 +948,11 @@ export function screenListeners(): ScreenListeners {
     refresh: function (jobs: ReadonlySet<string>) {
       if (state.screen.drawn && jobs.has("production")) paintRowTimes();
     },
-    hiding: function () {
-      if (state.screen.drawn) render();
+    hiding: function (elsewhere) {
+      if (state.screen.drawn) paintScreen(elsewhere ? NO_CHANGES : null);
     },
-    preference: function (name: string) {
-      if (state.screen.drawn && SHOWN_PREFERENCES[name]) render();
+    preference: function (name, elsewhere) {
+      if (state.screen.drawn && SHOWN_PREFERENCES[name]) paintScreen(elsewhere ? NO_CHANGES : null);
     },
     location: function () {
       if (state.screen.drawn && ports.edits.allowed() !== state.screen.edit) render();

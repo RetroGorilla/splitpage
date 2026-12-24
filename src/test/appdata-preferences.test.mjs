@@ -11,6 +11,8 @@ import { applyTagIcons, applyTheme } from "../features/settings/appearance.ts";
 import { openBrollPanel } from "../features/broll/panel.ts";
 import { openCommentsPanel } from "../features/comments/comments.ts";
 import { openProductionPanel, openGearPanel } from "../features/tags/panels.ts";
+import { loadTestDocument } from "./_document.mjs";
+import { writerControls } from "../bootstrap/wiring/writer.ts";
 
 await bootApp();
 const nodeCustomEvent = globalThis.CustomEvent;
@@ -294,5 +296,50 @@ test("app data: a setting already chosen on this device is not changed by an imp
     assert.equal(document.getElementById("prompter-scroll").classList.contains("mirror"), false);
   } finally {
     resetVisibleSettings();
+  }
+});
+
+test("another tab updates Hide filmed, the rundown and the three Present switches", () => {
+  const prompter = prompterControls();
+  const changed = ["hide-shot", "rundown-min", "prompter-mirror", "prompter-flip", "prompter-scene-mode"];
+  const values = () => [
+    viewFlags().hideShot(),
+    document.getElementById("rundown").classList.contains("is-min"),
+    prompter.mirror(),
+    prompter.flip(),
+    prompter.beatMode()
+  ];
+  const publish = (value) => {
+    for (const name of changed) {
+      const key = "splitpage-" + name;
+      localStorage.setItem(key, value);
+      window.dispatchEvent(new window.StorageEvent("storage", { key, newValue: value, storageArea: localStorage }));
+    }
+  };
+  try {
+    publish("1");
+    assert.deepEqual(values(), Array(5).fill(true));
+  } finally {
+    publish("0");
+  }
+  assert.deepEqual(values(), Array(5).fill(false));
+});
+
+test("Writer applies text size from another tab while it is open", (t) => {
+  const scroll = window.Element.prototype.scrollIntoView;
+  window.Element.prototype.scrollIntoView = () => {};
+  t.after(() => { window.Element.prototype.scrollIntoView = scroll; });
+  loadTestDocument({ schema: 2, title: "Writer size", rows: [{ id: "r1", audioText: "Read this" }] });
+  const writer = document.getElementById("writer");
+  writerControls().openWriter();
+  assert.equal(writer.hidden, false);
+  try {
+    const key = "splitpage-writer-size";
+    localStorage.setItem(key, "26");
+    window.dispatchEvent(new window.StorageEvent("storage", { key, newValue: "26", storageArea: localStorage }));
+    assert.equal(writer.style.getPropertyValue("--wr-font"), "26px");
+  } finally {
+    preferences().setWriterSize(22);
+    writerControls().closeWriter();
   }
 });

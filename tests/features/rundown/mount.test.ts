@@ -14,6 +14,7 @@ import { fakeMigration } from "../../core/migrate-ports.ts";
 function setup(initial: DocumentView | null = null) {
   document.body.innerHTML = '<div id="rows"><div class="row" data-id="r1"><div class="audio-cell"><div class="cell-editable" tabindex="0"></div></div></div></div><div id="rundown"><div class="rundown-track"><div class="rundown-blocks"></div><div class="rundown-ruler"></div></div></div>';
   const stored: boolean[] = [];
+  let minimized = false;
   const drag: string[] = [];
   const changes = fakePreferenceChanges();
   const actions = fakeActions();
@@ -28,10 +29,10 @@ function setup(initial: DocumentView | null = null) {
     rowDrag: { dragging: () => null, end: () => { drag.push("end"); } },
     cells: { moveRow: (rowId, targetId, after) => { drag.push(`move ${rowId} ${targetId} ${String(after)}`); } },
     actions: actions.actions,
-    minimized: { rundownMin: () => false, setRundownMin: (on) => { stored.push(on); } },
+    minimized: { rundownMin: () => minimized, setRundownMin: (on) => { minimized = on; stored.push(on); } },
     changes: changes.changes
   };
-  return { stored, drag, changes, actions, source, owner: mountRundown(ports) };
+  return { stored, drag, changes, actions, source, store: (on: boolean) => { minimized = on; }, owner: mountRundown(ports) };
 }
 
 test("rundown: the toggle runs its action and minimising stores through the preference port", () => {
@@ -50,15 +51,19 @@ test("rundown: the toggle runs its action and minimising stores through the pref
   owner.dispose();
 });
 
-test("rundown: a rundownMin change in this window follows without storing; other names and other windows are ignored", () => {
-  const { stored, changes, owner } = setup();
+test("rundown: rundownMin changes in either window follow without storing, and other names are ignored", () => {
+  const { stored, changes, owner, store } = setup();
+  store(true);
   changes.emit({ name: "rundownMin", value: "1", elsewhere: false });
   assert.equal(isRundownMinimized(), true);
   changes.emit({ name: "clock", value: "0", elsewhere: false });
-  changes.emit({ name: "rundownMin", value: "0", elsewhere: true });
   assert.equal(isRundownMinimized(), true);
-  changes.emit({ name: "rundownMin", value: "0", elsewhere: false });
+  store(false);
+  changes.emit({ name: "rundownMin", value: "0", elsewhere: true });
   assert.equal(isRundownMinimized(), false);
+  store(true);
+  changes.emit({ name: "rundownMin", value: "1", elsewhere: false });
+  assert.equal(isRundownMinimized(), true);
   assert.deepEqual(stored, []);
   owner.dispose();
 });

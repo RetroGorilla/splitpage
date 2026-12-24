@@ -16,7 +16,7 @@ const { beatLengthCommand } = await import("../application/commands/beat-length.
 const { registerTagCommand } = await import("../application/commands/production-records.ts");
 const { wordsPerMinuteCommand } = await import("../application/commands/document-settings.ts");
 const { addBeatCommand } = await import("../application/commands/rows.ts");
-const { cellEditing, paintGuard } = await import("../bootstrap/wiring/editor-owners.ts");
+const { cellEditing, paintGuard, rowDrag } = await import("../bootstrap/wiring/editor-owners.ts");
 const { preferences, viewFlags } = await import("../bootstrap/wiring/preferences-owner.ts");
 const { documentLocation } = await import("../bootstrap/wiring/location-owner.ts");
 const { setHideShotBeats } = await import("../bootstrap/wiring/hide-shot.ts");
@@ -224,6 +224,48 @@ test("a clock changed in another tab repaints the screen through the preferences
   localStorage.setItem("splitpage-clock", clock);
   window.dispatchEvent(new window.StorageEvent("storage", { key: "splitpage-clock", newValue: clock }));
   assert.equal(counts().render, 2);
+});
+
+test("Hide filmed from another tab keeps the active beat, link draft and drag", (t) => {
+  open();
+  const publish = (on) => {
+    const key = "splitpage-hide-shot";
+    const newValue = on ? "1" : "0";
+    localStorage.setItem(key, newValue);
+    window.dispatchEvent(new window.StorageEvent("storage", { key, newValue }));
+  };
+  t.after(() => { publish(false); });
+  const cell = cellOf("r2", "audioText");
+  const row = rowEl("r2");
+  cell.focus();
+  window.getSelection().collapse(lastText(cell), 3);
+  publish(true);
+  assert.equal(document.activeElement, cell);
+  assert.equal(window.getSelection().anchorOffset, 3);
+  assert.equal(rowEl("r2"), row);
+
+  publish(false);
+  const box = row.querySelector(".audio-cell .link-popover");
+  cell.closest(".field-wrap").querySelector('[data-cmd="link"]').click();
+  const input = box.querySelector("input");
+  input.value = "https://example.test/draft";
+  input.focus();
+  publish(true);
+  assert.equal(document.activeElement, input);
+  assert.equal(input.value, "https://example.test/draft");
+
+  publish(false);
+  box.hidden = true;
+  cellOf("r1", "audioText").focus();
+  rowDrag().start("r2");
+  try {
+    publish(true);
+    assert.equal(rowEl("r2"), row);
+    assert.equal(rowDrag().dragging(), "r2");
+  } finally {
+    rowDrag().end();
+  }
+  assert.equal(rowEl("r2"), null);
 });
 
 test("a stamp that rewrites a scene's text repaints the screen once; a save stamp paints nothing", () => {

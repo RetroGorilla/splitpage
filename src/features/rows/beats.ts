@@ -235,7 +235,16 @@ export function startBeatRows(next: BeatPorts): Beats {
     });
     box.append(title);
     const entries = archivedBeats(doc);
+    const access = next.capability.edit();
+    const reasonId = "beat-archive-edit-reason";
     if (!entries.length) box.append("No archived beats in this script.");
+    if (entries.length && !access.allowed) {
+      const reason = document.createElement("p");
+      reason.id = reasonId;
+      reason.className = "modal-hint";
+      reason.textContent = access.reason;
+      box.append(reason);
+    }
     for (const row of entries) {
       const item = document.createElement("p"), text = document.createElement("span"), restore = document.createElement("button");
       const label = [row.audioText, row.visualText].map(html => toPlainText(next.text.cellOf(html || "")).trim()).filter(Boolean).join(" / ");
@@ -243,8 +252,16 @@ export function startBeatRows(next: BeatPorts): Beats {
       restore.type = "button";
       restore.className = "btn btn-outline";
       restore.textContent = "Restore";
+      restore.disabled = !access.allowed;
+      if (!access.allowed) restore.setAttribute("aria-describedby", reasonId);
       restore.addEventListener("click", () => {
         if (next.document.current()?.docId !== doc.docId) { box.close(); return; }
+        const currentAccess = next.capability.edit();
+        if (!currentAccess.allowed) {
+          restore.disabled = true;
+          next.notices.show(currentAccess.reason, "warn");
+          return;
+        }
         if (runRowCommand(archiveBeatCommand(row.id, true))) box.close();
         else next.notices.show("Could not restore this beat. Reopen Archived beats to refresh the list.", "warn");
       });
