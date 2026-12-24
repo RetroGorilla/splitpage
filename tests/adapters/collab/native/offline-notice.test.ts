@@ -332,7 +332,7 @@ test("a heading rename adds its name and no beat to the journal", () => {
   try {
     assert.equal(copy.commands.renameHeading(noticeRange(copy, "H", "name", 0, 3), "Scene").kind, "written");
     assert.deepEqual(copy.pendingEdits?.data(), { through: 1, entries: [],
-      words: [{ id: JSON.stringify(["headings", "H", "name"]), first: 1, last: 1, before: "mno", after: "Scene", beat: "E" }] });
+      words: [{ id: JSON.stringify(["headings", "H", "name"]), first: 1, last: 1, before: "mno", after: "Scene", beat: "E", next: "I" }] });
   } finally { copy.close(); }
 });
 

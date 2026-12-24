@@ -24,6 +24,13 @@ export interface NativeWordEdit {
   readonly after: string | null;
   readonly sent?: string | null;
   readonly beat?: string;
+  readonly next?: string | null;
+}
+
+interface ShownHeading {
+  readonly name: string;
+  readonly beat: string;
+  next: string | null;
 }
 
 interface WordScript {
@@ -55,7 +62,8 @@ export function isNativeWordEdit(value: unknown): value is NativeWordEdit {
   const count = (step: unknown) => typeof step === "number" && Number.isSafeInteger(step) && step >= 0;
   return recordBag(value) && typeof value.id === "string" && wordsPlace(value.id) !== null
     && count(value.first) && count(value.last) && words(value.before) && words(value.after)
-    && (value.sent === undefined || words(value.sent)) && (value.beat === undefined || typeof value.beat === "string");
+    && (value.sent === undefined || words(value.sent)) && (value.beat === undefined || typeof value.beat === "string")
+    && (value.next === undefined || words(value.next));
 }
 
 export function nativeWordsOf({ id, after }: NativeWordEdit): OfflineWords | null {
@@ -72,12 +80,17 @@ function storedOutline(reader: WordScript["reader"]): ReturnType<NativeScriptRea
 }
 
 // why: a heading with no beat below it is in the outline but in no scene, so the script does not show its name
-function shownHeadings(reader: WordScript["reader"]): ReadonlyMap<string, { readonly name: string; readonly beat: string }> {
-  const outline = storedOutline(reader);
-  return new Map(outline.flatMap((entry, at) => {
+function shownHeadings(reader: WordScript["reader"]): ReadonlyMap<string, ShownHeading> {
+  const outline = storedOutline(reader), shown = new Map<string, ShownHeading>();
+  let above: ShownHeading | undefined;
+  for (const [at, entry] of outline.entries()) {
+    if (entry.kind !== "heading") continue;
+    if (above) above.next = entry.id;
     const below = outline[at + 1];
-    return entry.kind === "heading" && below?.kind === "row" ? [[entry.id, { name: entry.name, beat: below.id }] as const] : [];
-  }));
+    above = below?.kind === "row" ? { name: entry.name, beat: below.id, next: null } : undefined;
+    if (above) shown.set(entry.id, above);
+  }
+  return shown;
 }
 
 function liveRecord(root: Y.Map<Y.Map<unknown>>, key: unknown): Y.Map<unknown> | null {
@@ -94,7 +107,7 @@ function recordWords(roots: WordScript["roots"], root: WordRoot, key: string, fi
 
 export function openNativeWordEdits({ roots, reader }: WordScript, saved: readonly NativeWordEdit[] = []) {
   const edits = new Map(saved.map(edit => [edit.id, edit]));
-  const shown = new Map<string, string>(), headings = new Map<string, string>();
+  const shown = new Map<string, string>(), headings = new Set<string>();
   const touched = Object.fromEntries(WORD_ROOTS.map(root => [root, new Set(roots[root].keys())])) as Record<WordRoot, Set<string>>;
   for (const root of WORD_ROOTS) {
     roots[root].observeDeep(events => {
@@ -122,10 +135,9 @@ export function openNativeWordEdits({ roots, reader }: WordScript, saved: readon
     }
     if (!layout) return;
     const current = shownHeadings(reader);
-    for (const id of new Set([...headings.keys(), ...current.keys()])) {
-      const heading = current.get(id);
-      show(wordsId(HEADINGS, id, "name"), heading?.name ?? null);
-      if (heading) headings.set(id, heading.beat); else headings.delete(id);
+    for (const id of new Set([...headings, ...current.keys()])) {
+      show(wordsId(HEADINGS, id, "name"), current.get(id)?.name ?? null);
+      if (current.has(id)) headings.add(id); else headings.delete(id);
     }
   }
   refresh(true, () => {});
@@ -134,20 +146,16 @@ export function openNativeWordEdits({ roots, reader }: WordScript, saved: readon
     return root === HEADINGS ? shownHeadings(reader).get(key)?.name ?? null : recordWords(roots, root, key, field);
   }
 
-  // why: a new heading on the same beat hides this one with nothing removed, but a heading that already stood
-  // on another beat does so only once this scene is empty
-  function removed({ root, key }: WordPlace, beat: string | undefined): boolean {
+  // why: a new heading on the same beat hides this one with nothing removed, but the heading that stood below
+  // this scene reaches that beat only once the scene is empty
+  function removed({ root, key }: WordPlace, { beat, next }: NativeWordEdit): boolean {
     if (root !== HEADINGS) return true;
     const outline = storedOutline(reader), at = outline.findIndex(entry => entry.kind === "heading" && entry.id === key);
     if (at < 0) return true;
     if (beat === undefined) return false;
-    let next = at + 1;
-    for (; outline[next]?.kind === "heading"; next++) {
-      const old = headings.get(outline[next]?.id ?? "");
-      if (old !== undefined && old !== beat) return true;
-    }
-    for (; outline[next]?.kind === "row"; next++) if (outline[next]?.id === beat) return false;
-    return true;
+    let below = at + 1;
+    for (; outline[below]?.kind === "heading"; below++) if (outline[below]?.id === next) return true;
+    return outline[below]?.id !== beat;
   }
 
   // why: copies that met with the same item or shot added twice store two records and show one
@@ -165,9 +173,10 @@ export function openNativeWordEdits({ roots, reader }: WordScript, saved: readon
     },
     lost(): readonly NativeWordEdit[] {
       const listed = new Set<string>();
-      return [...edits.values()].filter(({ id, before, after, beat }) => {
+      return [...edits.values()].filter(edit => {
+        const { id, before, after } = edit;
         const place = wordsPlace(id);
-        if (!after || after === before || !place || read(place) !== null || !removed(place, beat) || held(place, after)) return false;
+        if (!after || after === before || !place || read(place) !== null || !removed(place, edit) || held(place, after)) return false;
         const row = JSON.stringify([place.root, place.field, after]);
         return !listed.has(row) && !!listed.add(row);
       });
@@ -183,8 +192,8 @@ export function openNativeWordEdits({ roots, reader }: WordScript, saved: readon
       if (!layout || step === null) return edited;
       const current = shownHeadings(reader);
       for (const [id, edit] of edits) {
-        const place = wordsPlace(id), beat = place?.root === HEADINGS ? current.get(place.key)?.beat : undefined;
-        if (typeof beat === "string" && beat !== edit.beat) edits.set(id, { ...edit, beat });
+        const place = wordsPlace(id), heading = place?.root === HEADINGS ? current.get(place.key) : undefined;
+        if (heading && (heading.beat !== edit.beat || heading.next !== edit.next)) edits.set(id, { ...edit, beat: heading.beat, next: heading.next });
       }
       return edited;
     },

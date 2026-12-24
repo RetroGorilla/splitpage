@@ -269,10 +269,13 @@ const archive = (session: Session, ids: readonly string[], on = true) => {
     written(on ? session.commands.setField(target, true) : session.commands.clearField(target));
   }
 };
+const newScene = (session: Session) => written(session.commands.createHeading(anchor(session, 0, 0, "C"), "X", "New scene"));
 const EMPTIED: readonly (readonly [string, (ben: Session) => void, ((ann: Session) => void)?])[] = [
   ["moved to the end", ben => { move(ben, ["B", "C"], null); }],
   ["moved before A", ben => { move(ben, ["B", "C"], "A"); }],
   ["moved to the top of the next scene", ben => { move(ben, ["B", "C"], "D"); }],
+  ["one moved under a new heading's beat", ben => { newScene(ben); move(ben, ["B"], "D"); }],
+  ["one moved to the end past a new heading", ben => { newScene(ben); move(ben, ["B"], null); }],
   ["one moved, then one deleted", ben => { move(ben, ["B"], null); cut(ben, "C"); }],
   ["one deleted, then one moved", ben => { cut(ben, "C"); move(ben, ["B"], null); }],
   ["one moved, the other deleted by Ann", ben => { move(ben, ["B"], null); }, ann => { cut(ann, "C"); }]
@@ -287,8 +290,10 @@ for (const format of FORMATS) for (const [how, byBen, byAnn] of EMPTIED) test(`$
     const current = restart ? reopen(t, ann, 33) : ann;
     byBen(ben);
     meet(current, ben);
-    assert.ok(!names(current).includes("Ann's words"));
-    assert.deepEqual(current.offlineNotice("returning").flatMap(clash => clash.words ?? []), [row(HEADING, "Ann's words")]);
+    for (const copy of [current, reopen(t, current, 44)]) {
+      assert.ok(!names(copy).includes("Ann's words"));
+      assert.deepEqual(copy.offlineNotice("returning").flatMap(clash => clash.words ?? []), [row(HEADING, "Ann's words")]);
+    }
   }
 });
 
