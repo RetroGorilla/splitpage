@@ -34,7 +34,7 @@ type PendingCommentContext = { id: string; rowId: string; field: string; quotedT
 type ReplyDraft = { body?: string; name?: string };
 type CommentMenuEvent = KeyboardEvent & { readonly target: HTMLElement };
 
-import { typedText, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
+import { codePointPrefix, escapeHtml, typedText, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
 import { editableCellHtml } from "../common/editable-cell.ts";
 import { formatTimestampAbsolute } from "../../../shared/clock.ts";
 
@@ -60,7 +60,7 @@ import {
 import { idMap } from "../../core/document/id-map.ts";
 import { normalizeTagName } from "../../core/document/tags.ts";
 import { EDITOR_NAME_MAX } from "../../core/document/fields.ts";
-import { codePointPrefix, escapeHtml } from "../../core/document/text-policy.ts";
+import { jumpBehavior, setShown } from "../common/motion.ts";
 import { cleanAuthorName } from "../../core/document/people.ts";
 import { getSavedAuthorName, saveAuthorName } from "../../application/comment-author.ts";
 import { closeFieldPopovers, giveSplitCaretBack, keepSplitCaret } from "./composer-caret.ts";
@@ -110,7 +110,7 @@ export function showTaggingHelp() {
     } catch (e) {}
     taggingHelpReturn = { el: active, range: range };
   }
-  card.hidden = false;
+  setShown(card, true);
   (ports as CommentsRuntimePorts).preferences.taggingHelpShown();
   card.focus({ preventScroll: true });
   updateTaggingHelpCover();
@@ -120,7 +120,7 @@ function hideTaggingHelp() {
   const card = document.getElementById("tagging-help");
   if (!card || card.hidden) return;
   const hadFocus = card.contains(document.activeElement);
-  card.hidden = true;
+  setShown(card, false);
   card.classList.remove("is-covering");
   (ports as CommentsRuntimePorts).preferences.taggingHelpDismissed();
   const back = taggingHelpReturn;
@@ -909,7 +909,7 @@ export function jumpToAnchor(cmtId: string | null) {
     (ports as CommentsRuntimePorts).notices.show("That text is no longer in the script.", "warn");
     return;
   }
-  el.scrollIntoView({ behavior: "smooth", block: "center" });
+  el.scrollIntoView({ behavior: jumpBehavior(window), block: "center" });
   el.classList.remove("flash");
   void el.offsetWidth;
   el.classList.add("flash");
@@ -934,7 +934,7 @@ export function jumpToComment(cmtId: string | null) {
     if (document.getElementById("comments-panel") !== panel) return;
     const card = document.querySelector<HTMLElement>('.comment-card[data-id="' + safeId(cmtId, "c") + '"]');
     if (!card) return;
-    card.scrollIntoView({ behavior: "smooth", block: "center" });
+    card.scrollIntoView({ behavior: jumpBehavior(window), block: "center" });
     card.classList.remove("flash");
     void card.offsetWidth;
     card.classList.add("flash");

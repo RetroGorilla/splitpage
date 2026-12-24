@@ -25,10 +25,12 @@
     position: absolute;
     right: 20px;
     top: calc(var(--row-pad) + 28px * var(--script-scale));
+    height: auto;
     margin: 0;
+    line-height: 1.3;
   }
 
-  .is-compact-beats .section-header, .is-compact-beats #rows > .section-rename { margin-top: calc(12 * var(--u)); }
+  .is-compact-beats .section-header,.is-compact-beats #rows > .section-rename { margin-top: calc(12 * var(--u)); }
   .is-compact-beats .section-header { padding-block: calc(4 * var(--u)); }
   .is-compact-beats #rows > .section-rename input { margin-block: calc(4 * var(--u)); }
   .is-compact-beats :is(.section-grip, .section-fold, .section-more summary) { min-width: 24px; min-height: 24px; }

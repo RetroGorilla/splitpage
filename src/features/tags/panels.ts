@@ -37,6 +37,7 @@ import { nextTagStatus, normalizeTagName, tagKey, tagPlaceName } from "../../cor
 import { formatDuration, rowSeconds } from "../../core/production/timing.ts";
 import { ROW_STATUSES, rowStatus, TAG_CATEGORIES, TAG_STATUSES, groupTagsByCategory, tagStatus } from "../../core/production/looks.ts";
 import { cssAttr } from "../common/dom.ts";
+import { jumpBehavior } from "../common/motion.ts";
 import { idMap } from "../../core/document/id-map.ts";
 import { PATH_MAX, cappedLongText, cappedText, escapeHtml, typedText, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
 import type { TagCategoryId } from "../../core/document/tags.ts";
@@ -1326,7 +1327,7 @@ export function jumpToTag(rowId: string | null, key: string | null) {
   ((ports as TagPanelPorts).shotHiding.reveal as PanelNullableCall<TagPanelPorts["shotHiding"]["reveal"], "0">)(rowId);
   const row = document.querySelector('#rows .row[data-id="' + safeId(rowId, "r") + '"]');
   if (!row) { (ports as TagPanelPorts).notices.show("That beat is no longer here.", "warn"); return; }
-  row.scrollIntoView({ behavior: "smooth", block: "center" });
+  row.scrollIntoView({ behavior: jumpBehavior(window), block: "center" });
   const item = findTagByKey(key);
   if (!item) return;
   Array.prototype.forEach.call(row.querySelectorAll(".tag-anchor"), function (el: HTMLElement) {

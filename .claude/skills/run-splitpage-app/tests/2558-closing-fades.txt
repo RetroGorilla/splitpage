@@ -1,0 +1,104 @@
+# What closes fades out as Export and Settings do, at the size it had: the
+# picture dialog, the command menu, the File menu (a sheet on a phone), the
+# tagging card, Archived beats and the Production inspector. From the first
+# moment each is closed for keys, focus and clicks, and it can open again
+# during the fade.
+#
+# __shut reads the layer in the same task as the close, so nothing here waits
+# on frame timing: `drawn` means it is still laid out with a fade running.
+# Reduced motion: the driver cannot set the media feature, so the CSS half is
+# read off the shipped rules and the jumps run with a stubbed matchMedia.
+#
+# Every `eval` is one physical line (the driver splits on newlines).
+
+open
+viewport 1440 900
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ window.F = window.__splitpageFormats; window.q = s => document.querySelector(s); window.size = el => { const b = el.getBoundingClientRect(); return Math.round(b.width) + 'x' + Math.round(el.offsetHeight); }; window.faded = el => Promise.allSettled(el.getAnimations().map(a => a.finished)).then(() => new Promise(r => setTimeout(r, 30))); window.still = el => faded(el); window.__shut = (layer, box, close) => { const was = box.offsetWidth + 'x' + box.offsetHeight; const b = box.getBoundingClientRect(); const x = b.left + b.width / 2, y = b.top + Math.min(b.height / 2, 60); close(); const top = document.elementFromPoint(x, y); return { hidden: layer.hidden, inert: layer.inert, drawn: getComputedStyle(layer).display !== 'none' && layer.getAnimations().length > 0, same: box.offsetWidth + 'x' + box.offsetHeight === was, through: !layer.contains(top), away: !layer.contains(document.activeElement) }; }; return true; })()
+eval (function(){ const c = document.createElement('canvas'); c.width = 320; c.height = 200; const g = c.getContext('2d'); g.fillStyle = '#c33'; g.fillRect(0, 0, 320, 200); const rows = []; for (let i = 1; i <= 30; i++) rows.push({ id: 'r' + i, visualText: 'Shot ' + i + (i % 9 === 0 ? ' needle' : '') + (i === 2 ? ' <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Kettle" contenteditable="false">kettle</span>' : ''), audioText: 'Line ' + i + '. Every morning the town wakes to the same sound.', status: 'todo' }); rows[0].visualImage = c.toDataURL('image/png'); rows[0].imageName = 'wide.png'; F.openFile(new File([JSON.stringify({ schema: 2, title: 'Closing', rows, archivedBeats: [{ id: 'a1', audioText: 'Stored words', visualText: '', status: 'todo' }], productionTags: [{ cat: 'prop', name: 'Kettle', status: 'needed' }], comments: [] })], 'closing.splitpage')); return true; })()
+wait F.state().title === 'Closing' && document.querySelectorAll('#rows .row').length === 30
+wait !!q('#rows .row[data-id="r1"] .scene-gallery-tile')
+
+# --- the picture dialog keeps its picture and its size --------------------------
+eval q('#rows .row[data-id="r1"] .scene-gallery-tile').click(); still(q('#gallery-modal'))
+eval window.s = __shut(q('#gallery-modal'), q('#gallery-modal .modal-panel'), () => q('#gallery-close').click()); JSON.stringify(s)
+expect s.hidden && s.inert && s.drawn && s.same && s.through && s.away
+expect q('#gallery-body').childElementCount > 0
+eval faded(q('#gallery-modal'))
+expect getComputedStyle(q('#gallery-modal')).display == none
+expect q('#gallery-body').childElementCount == 0
+eval q('#rows .row[data-id="r1"] .scene-gallery-tile').click(); q('#gallery-close').click(); q('#rows .row[data-id="r1"] .scene-gallery-tile').click(); still(q('#gallery-modal'))
+expect !q('#gallery-modal').hidden && !q('#gallery-modal').inert && q('#gallery-body').childElementCount > 0
+eval q('#gallery-close').click(); faded(q('#gallery-modal'))
+
+# --- the command menu, by Escape and by a click outside -------------------------
+eval q('#btn-command').click(); still(q('#cmdk'))
+eval window.s = __shut(q('#cmdk'), q('#cmdk .cmdk-panel'), () => q('#cmdk-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true }))); JSON.stringify(s)
+expect s.hidden && s.inert && s.drawn && s.same && s.through && s.away
+expect q('#cmdk-list').childElementCount > 0
+eval faded(q('#cmdk'))
+expect getComputedStyle(q('#cmdk')).display == none
+expect q('#cmdk-list').childElementCount == 0
+eval q('#btn-command').click(); still(q('#cmdk'))
+eval (function(){ const at = document.elementFromPoint(20, 450); for (const type of ['pointerdown', 'mousedown', 'pointerup', 'mouseup', 'click']) at.dispatchEvent(new MouseEvent(type, { bubbles: true, cancelable: true, clientX: 20, clientY: 450 })); return at.id; })()
+expect q('#cmdk').hidden && q('#cmdk').inert
+eval q('#btn-command').click(); still(q('#cmdk'))
+expect !q('#cmdk').hidden && !q('#cmdk').inert && q('#cmdk-list').childElementCount > 0 && document.activeElement === q('#cmdk-input')
+eval q('#cmdk-close') ? q('#cmdk-close').click() : q('#cmdk-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true, cancelable: true })); faded(q('#cmdk'))
+
+# --- the File menu, with a submenu open -----------------------------------------
+eval q('#btn-file').click(); still(q('#file-menu'))
+eval q('#file-menu .mi-parent').click(); new Promise(r => setTimeout(r, 100))
+eval window.s = __shut(q('#file-menu'), q('#file-menu'), () => q('#btn-file').click()); JSON.stringify(s)
+expect s.hidden && s.inert && s.drawn && s.same && s.through && s.away
+eval faded(q('#file-menu'))
+expect getComputedStyle(q('#file-menu')).display == none
+expect [...document.querySelectorAll('#file-menu .menu-sub')].every(sub => sub.hidden)
+
+# --- the tagging card -----------------------------------------------------------
+eval q('#file-menu [data-file-action="tagging-help"]').click(); still(q('#tagging-help'))
+expect document.activeElement === q('#tagging-help')
+eval window.s = __shut(q('#tagging-help'), q('#tagging-help'), () => q('#tagging-help-dismiss').click()); JSON.stringify(s)
+expect s.hidden && s.inert && s.drawn && s.same && s.through && s.away
+eval faded(q('#tagging-help'))
+expect getComputedStyle(q('#tagging-help')).display == none
+
+# --- Archived beats fades both ways and is taken out ----------------------------
+eval q('[data-file-action="archived-beats"]').click(); window.box = q('.beat-archive'); window.arriving = getComputedStyle(box).opacity + ' ' + box.getAnimations().length; arriving
+expect parseFloat(arriving) < 1 && !arriving.endsWith(' 0')
+eval still(box)
+expect getComputedStyle(box).opacity == 1
+eval window.s = __shut(box, box, () => [...box.children].pop().click()); JSON.stringify(s)
+expect !box.open && s.drawn && s.same && s.through && s.away
+eval faded(box)
+expect !q('.beat-archive')
+
+# --- the Production inspector ---------------------------------------------------
+jsclick #btn-production
+wait !!q('#workspace .sheet-tab[data-view-id="overview"]')
+eval q('#workspace .sheet-tab[data-view-id="overview"]').click(); true
+wait !!q('#workspace [data-ov-open="prop kettle"]')
+eval q('#workspace [data-ov-open="prop kettle"]').click(); still(q('#workspace .sheet-insp'))
+eval (function(){ const live = q('#workspace .sheet-insp'); const r = live.getBoundingClientRect(); q('#workspace [aria-label="Close inspector"]').click(); const left = q('#workspace .sheet-insp-leaving'); const l = left && left.getBoundingClientRect(); window.s = { gone: !q('#workspace .sheet-insp'), inert: !!left && left.inert, fading: !!left && left.getAnimations().length > 0, place: !!l && [r.left - l.left, r.top - l.top, r.width - l.width, r.height - l.height].every(d => Math.abs(d) < 1), through: !!left && !left.contains(document.elementFromPoint(r.left + r.width / 2, r.top + 40)) }; return JSON.stringify(s); })()
+expect s.gone && s.inert && s.fading && s.place && s.through
+wait !q('#workspace .sheet-insp-leaving')
+
+# --- the File menu as a phone sheet ---------------------------------------------
+eval q('#btn-production').click(); true
+viewport 390 844
+sleep 300
+eval window.__desktopTest.runMenuCommand('file-menu'); true
+eval q('#file-menu').hidden ? q('#btn-file').click() : 0; still(q('#file-menu'))
+expect !q('#file-menu').hidden
+eval window.s = __shut(q('#file-menu'), q('#file-menu'), () => q('#btn-file').click()); JSON.stringify(s)
+expect s.hidden && s.inert && s.drawn && s.same && s.away
+viewport 1440 900
+
+# --- reduced motion: no fade, and jumps are immediate ---------------------------
+eval window.reduced = [...document.styleSheets].filter(sheet => !sheet.href).flatMap(sheet => [...sheet.cssRules]).flatMap(function all(rule) { return rule.media && /reduced-motion/.test(rule.media.mediaText) ? [...rule.cssRules].map(r => r.cssText) : rule.cssRules ? [...rule.cssRules].flatMap(all) : []; }); reduced.length
+expect ['.cmdk-backdrop[hidden]', '.menu[hidden]', '.tagging-help[hidden]', '.beat-archive', '.beat-archive::backdrop'].every(name => reduced.some(text => text.split('{')[0].split(',').some(s => s.trim() === name) && /transition: *none/.test(text)))
+expect reduced.some(text => text.startsWith('.sheet .sheet-insp-leaving') && /animation: *(auto ease 0s 1 normal none running )?none/.test(text))
+eval window.jumps = []; window.realScroll = window.scrollTo; window.scrollTo = o => { jumps.push(o.behavior); }; window.realMedia = window.matchMedia; window.__desktopTest.runMenuCommand('find'); q('#find-input').value = 'needle'; q('#find-input').dispatchEvent(new Event('input', { bubbles: true })); new Promise(r => setTimeout(r, 400))
+eval jumps.length = 0; q('#find-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); window.matchMedia = m => /reduced-motion/.test(m) ? { matches: true, media: m, addEventListener() {}, removeEventListener() {} } : realMedia.call(window, m); q('#find-input').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })); window.matchMedia = realMedia; window.scrollTo = realScroll; jumps.join()
+expect jumps.join() == smooth,instant
+quit

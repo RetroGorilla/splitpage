@@ -95,8 +95,9 @@ function afterEdit(doc: FlowDoc, result: FlowEdit): FlowDoc {
   return { rows: result.rows, sections: result.sections, comments: doc.comments.filter(comment => !removed.has(comment.id)) };
 }
 
-function pastedRuns(text: string, at: FlowPos): Run[] {
-  const runs = text ? [{ text, marks: {} }] : [];
+function pastedRuns(pasted: string | readonly Run[], at: FlowPos): readonly Run[] {
+  if (typeof pasted !== "string") return pasted;
+  const runs = pasted ? [{ text: pasted, marks: {} }] : [];
   return at.kind === "beat" ? autoLinkCell(runs) : runs;
 }
 
@@ -220,7 +221,7 @@ export function steppedReplaceRange(doc: FlowDoc, range: FlowRange, insert: read
   });
 }
 
-export function steppedPasteText(doc: FlowDoc, range: FlowRange, paragraphs: readonly string[], ports: FlowPorts): FlowOutcome {
+export function steppedPasteText(doc: FlowDoc, range: FlowRange, paragraphs: readonly (string | readonly Run[])[], ports: FlowPorts): FlowOutcome {
   if (ports.operations) return describeFlow(doc, ports, traced => steppedPasteText(doc, range, paragraphs, traced));
   const first = paragraphs[0] ?? "";
   let result = steppedReplaceRange(doc, range, pastedRuns(first, orderedRange(doc, range).from), ports);

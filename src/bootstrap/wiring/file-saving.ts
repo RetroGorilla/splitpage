@@ -62,7 +62,7 @@ function fileSavingPorts(deferred: FileSavingDeferredPorts): FileSavingPorts {
       imagesMissing: (doc) => fileImagesMissing(doc)
     },
     files: {
-      dialogs: (slug) => saveDialogs(slug),
+      dialogs: (suggestedName, beside) => saveDialogs(suggestedName, beside as object | null | undefined),
       pick: (dialogs) => pickTarget(dialogs as SaveDialogs<FileHandle>),
       existing: (handle) => existingTarget(handle as FileHandle),
       checkConflict: (handle, lastModified) => checkFileConflict(handle as FileHandle, lastModified),

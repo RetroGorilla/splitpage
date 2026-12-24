@@ -10,10 +10,12 @@ import { createFlowLoadRuntime } from "./load.ts";
 import { steppedPasteText, steppedReplaceRange } from "./stepped-paste.ts";
 
 const rt = createFlowLoadRuntime();
-const PASTES: readonly (readonly string[])[] = [
+const PASTES: readonly (readonly (string | readonly Run[])[])[] = [
   ["One"], ["", "Two"], ["One", ""], ["", "", ""], ["One", "", "Three"], ["One", "Two", "Three", "Four"], [" lead", "trail ", " "],
   ["See https://example.com/a", "www.example.com", "and https://example.com/b."], ["A😀", "\u200bB", "x\ny"], ["<b>&amp;", "# Title", "**bold**"],
-  ["n".repeat(201), "after"], []
+  ["n".repeat(201), "after"], [],
+  [[{ text: "The ", marks: {} }, { text: "harbour", marks: { b: true } }], [{ text: "the tides", marks: { href: "https://example.com/tides" } }], [{ text: "Rope", marks: { tag: "t:props:Rope" } }, { text: " in", marks: {} }]],
+  [[{ text: "Bold", marks: { b: true } }], "Plain", [], [{ text: "Last", marks: { i: true, href: "https://example.com/" } }]]
 ];
 const PIECES: readonly (readonly Run[])[] = [[], [{ text: "X", marks: {} }], [{ text: "marked", marks: { b: true, cmt: ["quote"] } }], [{ text: "n".repeat(201), marks: {} }]];
 
@@ -58,7 +60,7 @@ test("a paste or replacement gives the result of the paragraph by paragraph edit
     }
   }
   function compare(seed: string, doc: FlowDoc, range: FlowRange, index: number): void {
-    const paragraphs = PASTES[index % PASTES.length] as readonly string[], piece = PIECES[index % PIECES.length] as readonly Run[];
+    const paragraphs = PASTES[index % PASTES.length] ?? [], piece = PIECES[index % PIECES.length] as readonly Run[];
     const before = structuredClone(doc);
     same(seed + " paste " + index, doc, range, given => pasteText(doc, range, paragraphs, given), given => steppedPasteText(doc, range, paragraphs, given));
     for (const whole of [false, true]) same(seed + " replace " + index, doc, range,

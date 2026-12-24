@@ -775,7 +775,9 @@ it away. It is FLIP and *not* the View Transitions API for one reason:
 `startViewTransition()` runs its callback asynchronously, and roughly 120
 assertions across `tests/` read the DOM immediately after a click with
 nothing in between. `withRowMotion(rowsEl, paint)` calls `paint` exactly
-once, synchronously, and defers only the pixels.
+once, synchronously, and defers only the pixels. When a whole block of beats
+comes or goes in one place, as when a scene is folded, nothing glides: the rows
+below would cross the block's place and draw over its beats.
 
 Two traps it already works around:
 

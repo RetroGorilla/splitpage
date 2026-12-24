@@ -40,7 +40,7 @@ import { cellLength, commentIds, normalizeCell } from "../../core/text/runs.ts";
 import { sliceCell } from "../../core/text/edits.ts";
 import type { PasteLines } from "../../core/text/edits.ts";
 import { clipboardContent, clipboardEndsInBlock, clipboardInlineSpaces, layoutClipboardBlocks } from "../common/clipboard-blocks.ts";
-import { tidyClipboardHtml } from "../common/clipboard-html.ts";
+import { emojiPicturesToText, tidyClipboardHtml } from "../common/clipboard-html.ts";
 import { inheritOpenedTags } from "../common/clipboard-tags.ts";
 import { pastedTagRemovalNotice, pastedTagWords } from "../../core/production/tag-rename.ts";
 import type { PastedTagRemoval } from "../../core/production/tag-rename.ts";
@@ -133,6 +133,7 @@ export function videoLinksInText(text: unknown) {
 function prepareHtml(html: string, plain: unknown, opts?: ClipboardOptions) {
   opts = opts || {};
   const body = (ports as CellClipboardPorts).text.inertBody(html);
+  emojiPicturesToText(body);
   if (opts.extractMedia === false) body.querySelectorAll("img, .video-embed-card").forEach(element => element.remove());
   const attachments = opts.extractMedia === false ? { media: 0, lost: 0, attach: [] } : collectClipboardMedia(body, opts);
   const wordComments = tidyClipboardHtml(body);
