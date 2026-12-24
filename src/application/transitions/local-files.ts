@@ -193,8 +193,11 @@ function openLocalFile(): Promise<void> {
   return ports.opening.track(chooseLocalFile);
 }
 
-async function openDesktopEntry(entry: Parameters<typeof makeDesktopHandle>[0] & { readonly id: string }) {
-  const r = await desktopPort().routeOpen({ kind: "file", fileId: entry.id });
+async function openDesktopEntry(entry: Parameters<typeof makeDesktopHandle>[0] & { readonly id: string; readonly name: string }) {
+  const unreadable = function () { if (active) showToast("Could not read " + entry.name + ".", "error"); };
+  let r;
+  try { r = await desktopPort().routeOpen({ kind: "file", fileId: entry.id }); }
+  catch (e) { unreadable(); return; }
   if (!active || !r || r.where !== "this-tab") return;
   const desktopHandle = makeDesktopHandle(entry);
   const turn = await afterWritesTo(desktopHandle);
@@ -202,7 +205,7 @@ async function openDesktopEntry(entry: Parameters<typeof makeDesktopHandle>[0] &
   if (!turn) { desktopPort().openFailed(); return; }
   let desktopFile;
   try { desktopFile = await ports.files.read(desktopHandle); }
-  catch (e) { desktopPort().openFailed(); throw e; }
+  catch (e) { desktopPort().openFailed(); unreadable(); return; }
   if (!active) return;
   let opened = false;
   try { opened = await openProjectFile(desktopFile, desktopHandle, null, turn); }

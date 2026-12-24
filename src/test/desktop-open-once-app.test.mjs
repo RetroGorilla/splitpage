@@ -80,6 +80,25 @@ test("a script dropped on the new-tab page opens through its path, and Save writ
   assert.equal(fileHome()?.handle?._desktopId, id);
 });
 
+for (const [digit, fails] of [["3", "readFile"], ["2", "routeOpen"]]) for (const way of ["dropped", "chosen in the Open dialog"]) {
+  test("a script " + way + " whose " + fails + " rejects says it could not be read", async () => {
+    const { fake, id } = await blankDesktopTab(digit);
+    const entry = { id, name: "scene.splitpage" };
+    fake.openDroppedScript = () => Promise.resolve(entry);
+    fake.openFileDialog = () => Promise.resolve(entry);
+    fake[fails] = () => Promise.reject(new Error("EBUSY: resource busy or locked"));
+    const errors = () => Array.from(document.querySelectorAll("#toast-host .toast.error")).map((el) => el.textContent);
+    if (way === "dropped") {
+      const drop = new window.Event("drop", { bubbles: true, cancelable: true });
+      Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"], files: [new window.File(["x"], entry.name)], items: [] } });
+      document.getElementById("newtab-page").dispatchEvent(drop);
+      await until(() => errors().length > 0);
+    } else await localFilesOwner().openLocalFile();
+    assert.deepEqual(errors(), ["Could not read scene.splitpage."]);
+    assert.notEqual(currentDocument().title, "Scene");
+  });
+}
+
 test("a blank tab answered this tab opens the chosen file itself, once", async () => {
   const { fake, id, docId } = await blankDesktopTab("6");
   fake.openFileDialog = () => Promise.resolve({ id, name: "scene.splitpage" });
