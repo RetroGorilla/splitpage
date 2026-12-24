@@ -4,7 +4,7 @@
     width: 100%; min-height: 40px;
     box-sizing: border-box;
     padding: 9px var(--space-12);
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--text-faint);
     border-radius: var(--radius-sm);
     background: var(--bg);
     color: var(--text-faint);
@@ -12,15 +12,15 @@
     text-align: left;
     cursor: text;
   }
-  .comment-reply-open:hover { border-color: var(--text-faint); }
+  .comment-reply-open:hover { border-color: var(--text-dim); }
   .comment-reply-open:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 
   .reply-composer .field-wrap, .comment-modal-field {
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--text-faint);
     border-radius: var(--radius-sm);
     background: var(--bg);
   }
-  .reply-composer .field-wrap:focus-within, .comment-modal-field:focus-within { border-color: var(--text-faint); }
+  .reply-composer .field-wrap:focus-within, .comment-modal-field:focus-within { border-color: var(--focus-ring); }
   .reply-composer .field-wrap:has(.cell-editable:focus-visible),
   .comment-modal-field:has(.cell-editable:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   .comment-body-editor.cell-editable {

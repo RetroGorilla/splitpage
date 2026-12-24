@@ -321,6 +321,32 @@
   padding: 9px 18px;
 }
 .btn-accent:hover { filter: brightness(1.06); }
+.btn.btn-danger { background: var(--danger-soft); border-color: var(--danger); color: var(--danger); font-weight: 600; }
+.btn.btn-danger:hover:not(:disabled) { filter: brightness(1.06); }
+/* why: no specificity, so each place keeps its own size; --select-height matches the control beside it */
+:where(select.ui-select) {
+  -webkit-appearance: none; appearance: none;
+  box-sizing: border-box;
+  height: var(--select-height, 32px);
+  max-width: 100%;
+  padding: 0 28px 0 var(--space-10);
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background-color: var(--surface-2);
+  background-image:
+    linear-gradient(to top right, transparent calc(50% - 0.8px), var(--text-dim) calc(50% - 0.8px) calc(50% + 0.8px), transparent calc(50% + 0.8px)),
+    linear-gradient(to bottom right, transparent calc(50% - 0.8px), var(--text-dim) calc(50% - 0.8px) calc(50% + 0.8px), transparent calc(50% + 0.8px));
+  background-position: right 16px center, right 11px center;
+  background-size: 5px 5px;
+  background-repeat: no-repeat;
+  color: var(--text);
+  font: 500 13px var(--font-body);
+  text-overflow: ellipsis;
+  cursor: pointer;
+}
+:where(select.ui-select:disabled) { opacity: 0.5; cursor: default; }
+:where(select.ui-select:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+:where(select.ui-select) option { background: var(--surface); color: var(--text); }
 .btn-ghost { border-color: transparent; background: transparent; }
 .col-lamp { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .status-btn {
@@ -493,7 +519,7 @@
   font-family: var(--font-body);
   font-size: 13px;
   padding: 7px 9px;
-  border: 1px solid var(--border);
+  border: 1px solid var(--text-faint);
   border-radius: 6px;
   background: var(--surface);
   color: var(--text);
@@ -1734,7 +1760,7 @@ button.stat-chip:hover { color: var(--text); border-color: var(--text-dim); }
   transition: transform var(--dur-fast) var(--ease-standard), background var(--dur-fast) var(--ease-standard);
 }
 .hide-shot-switch[aria-checked="true"] { color: var(--text); }
-.hide-shot-switch[aria-checked="true"] .hide-shot-track { background: var(--visual); }
+.hide-shot-switch[aria-checked="true"] .hide-shot-track { background: var(--text); }
 .hide-shot-switch[aria-checked="true"] .hide-shot-thumb { transform: translateX(10px); background: var(--bg); }
 .hide-shot-switch:hover { color: var(--text); }
 .hide-shot-switch:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; border-radius: var(--radius-sm); }
@@ -2517,7 +2543,7 @@ body:has(> .writer:not([hidden])) .tagging-help { z-index: 147; }
   padding: 8px;
   color: var(--text);
   background: var(--bg);
-  border: 1px solid var(--border);
+  border: 1px solid var(--text-faint);
   border-radius: 6px;
   font: inherit;
   font-size: 13px;
