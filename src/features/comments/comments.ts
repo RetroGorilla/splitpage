@@ -7,7 +7,7 @@ import type { Command, DocumentView } from "../../application/session/document-s
 import type { OperationContext } from "../../application/session/operation.ts";
 import type { SessionChange } from "../../application/session/change-set.ts";
 import type { CommentFilter } from "../../application/preferences/preferences.ts";
-import { conflictPlaceGone, conflictValueOf } from "./conflict-value.ts";
+import { conflictBlocked, conflictValueOf } from "./conflict-value.ts";
 import type { CellRewrite, RewritePlanner } from "../../application/commands/document-edit.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
 import { createTypedDrafts, heldWrite, typedOrphansHtml } from "../common/typed-drafts.ts";
@@ -1262,8 +1262,8 @@ export function restoreConflictValue(commentId: string | null) {
     (ports as CommentsRuntimePorts).notices.show("Restored your version of the title", "ok");
     return;
   }
-  const gone = conflictPlaceGone(doc, c, () => (ports as CommentsRuntimePorts).document.read(d => rowIndexOf(d, c.rowId)) === -1);
-  if (gone) { (ports as CommentsRuntimePorts).notices.show(gone, "warn"); return; }
+  const blocked = conflictBlocked(doc, c, (ports as CommentsRuntimePorts).text.productionReaders, () => (ports as CommentsRuntimePorts).document.read(d => rowIndexOf(d, c.rowId)) === -1);
+  if (blocked) { (ports as CommentsRuntimePorts).notices.show(blocked, "warn"); return; }
 
   const value = conflictValueOf(c, (ports as CommentsRuntimePorts).text.sanitizeHtml);
   const done = "Restored your version of " + (c.conflictField || "the field");

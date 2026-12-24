@@ -79,11 +79,6 @@ test("a shot note I cleared while they changed it is an Unmerged edit marked as 
   assert.deepEqual(merged.comments?.map((card) => card["emptyValue"]), [true]);
 });
 
-test("a script shot's own words make no second card, since the beat that holds them makes one", () => {
-  const at = (name: string) => ({ brollShots: [newBrollShot("b1", { name, desc: name })] });
-  assert.deepEqual(merge(at("Old"), at("Mine"), at("Theirs")).conflicts, []);
-});
-
 test("shots that repeat one id make no cards, whatever their notes say (#519)", () => {
   const twins = { brollShots: [newBrollShot("b1", { notes: "One" }), newBrollShot("b1", { notes: "Two" })] };
   assert.deepEqual(merge(twins, twins, twins).conflicts, []);

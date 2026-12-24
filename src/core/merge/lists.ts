@@ -346,15 +346,13 @@ function onlyChangeWins<T>(base: T, mine: T, theirs: T): T {
 }
 
 function mergeShotText(existing: BrollShotEntry, base: BrollShotEntry | undefined, mine: BrollShotEntry, keepLost: KeepLostEdit | null): void {
-  // why: a script shot is named by the words in its beat, which merge and keep a lost edit there
-  const inScript = existing.origin !== "list" && mine.origin !== "list";
   for (const field of CONFLICT_SHOT_FIELDS) {
     const m = String(mine[field] || ""), t = String(existing[field] || ""), ownWords = field === "name" || field === "desc";
     if (m === t) continue;
     const b = base ? String(base[field] || "") : null;
     if (m === b) continue;
     if (t === b || (!t && (base || !ownWords))) existing[field] = m;
-    else if (t && (base || m) && !(ownWords && inScript)) keepLost?.({ list: "brollShots", id: existing.id as string, field }, m, t, existing.name);
+    else if (t && (base || m)) keepLost?.({ list: "brollShots", id: existing.id as string, field }, m, t, existing.name);
   }
 }
 

@@ -281,6 +281,20 @@ for (const format4 of [true, false]) test((format4 ? "Format 4" : "legacy") + " 
   assert.deepEqual(commentEntries(captureExportDocument()).map(({ location, body }) => [location, body]), [["B-roll · City · Note", "Mine"]]);
 });
 
+for (const format4 of [true, false]) for (const [field, label] of [["name", "Name"], ["desc", "Description"]]) {
+  test((format4 ? "Format 4" : "legacy") + " keeps the " + label + " card of a shot that a beat holds and says where to change it", async t => {
+    const script = conflict(recordCard("brollShots", "b1", field, "City · " + label));
+    script.rows[0].visualText = '<span class="broll-key" data-broll-id="b1" contenteditable="false">B-roll:</span> City<br>Wide';
+    openSolo(t, script, { format4 });
+    const show = t.mock.method(notices, "show", () => {}), before = copy(currentDocument().brollShots);
+    restoreConflictValue("c1");
+    await tick();
+    assert.deepEqual(currentDocument().comments.map(comment => comment.id), ["c1"]);
+    assert.deepEqual(copy(currentDocument().brollShots), before);
+    assert.deepEqual(show.mock.calls.map(call => call.arguments.slice(0, 2)), [["A beat holds that shot, so change its name or description there.", "warn"]]);
+  });
+}
+
 test("every solo export captures typing still in the cell and matches the live script", async t => {
   openSolo(t, { title: "Export me", rows: [{ id: "r1", audioText: "Hello", visualText: "Wide" }, { id: "r2", audioText: "Bye", visualText: "Close" }] });
   typeAt(splitCell(), 5, " typed words");

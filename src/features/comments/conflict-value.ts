@@ -1,4 +1,7 @@
 import type { ConflictValue } from "../../application/commands/comments.ts";
+import { shotsNamedInRows } from "../../core/production/broll.ts";
+import type { BrollState } from "../../core/production/broll.ts";
+import type { ProductionReaders } from "../../core/production/ports.ts";
 import { conflictRecordOf, conflictRecordValue } from "../../core/document/record-conflict.ts";
 import { normalizeImageRef } from "../../../shared/blob-policy.ts";
 
@@ -21,8 +24,13 @@ export function conflictValueOf(card: ConflictCard, sanitizeHtml: (html: string)
   return { kind: "text", html: card.emptyValue ? "" : sanitizeHtml(card.body) };
 }
 
-export function conflictPlaceGone(doc: { readonly brollShots?: unknown; readonly packaging?: unknown }, card: ConflictCard, beatGone: () => boolean): string | null {
+export function conflictBlocked(doc: Pick<BrollState, "rows" | "brollShots"> & { readonly packaging?: unknown }, card: ConflictCard,
+  readers: ProductionReaders, beatGone: () => boolean): string | null {
   const record = conflictRecordOf({ ...card });
-  if (record) return conflictRecordValue(doc, record) === null ? "That " + RECORD_NAMES[record.list] + " no longer exists." : null;
+  if (record) {
+    if (conflictRecordValue(doc, record) === null) return "That " + RECORD_NAMES[record.list] + " no longer exists.";
+    const inBeat = record.list === "brollShots" && (record.field === "name" || record.field === "desc") && shotsNamedInRows(doc, readers).has(record.id);
+    return inBeat ? "A beat holds that shot, so change its name or description there." : null;
+  }
   return card.field !== "title" && beatGone() ? "That beat no longer exists." : null;
 }

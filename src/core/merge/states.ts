@@ -31,6 +31,7 @@ export interface MergePorts {
   ids: IdSource;
   clock: Clock;
   editor: () => string;
+  shotsInBeats: (side: MergeDoc) => ReadonlySet<string>;
   fields?: readonly StateField[] | undefined;
 }
 
@@ -141,11 +142,14 @@ export function mergeStateFields(baseSide: ValidatedDocument | null | undefined,
   const comments = mergeComments(base, mine, theirs);
   const title = mergeTitle(base, mine, theirs, conflicts);
 
+  let mineInBeats: ReadonlySet<string> | null = null;
   const run: FieldRun = {
     base: base, mine: mine, theirs: theirs, out: {},
     tagField: tagField, tags: mergedTags, peopleField: peopleField, people: mergedPeople, survives: survives,
     rows: projected.rows, archive: projected.archivedBeats, sections: projected.sections, comments: comments, title: title,
     keepLost: function (record, m, t, name) {
+      // why: a shot with a line here took its name and description from that beat, which merges them and keeps a lost edit
+      if ((record.field === "name" || record.field === "desc") && record.list === "brollShots" && (mineInBeats ??= ports.shotsInBeats(left)).has(record.id)) return;
       conflicts.push({ rowId: null, field: RECORD_CONFLICT_FIELD, mine: m, theirs: t, name: String(name || ""), record });
     }
   };
