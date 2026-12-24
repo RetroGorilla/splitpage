@@ -429,10 +429,12 @@ function newRowEl(row: Row): SignedRow {
 
 function resetRowShell(rowEl: Element, cls: string): void {
   if (rowEl.classList.contains("is-setting-length") && rowEl.querySelector(".row-read-input")) cls += " is-setting-length";
+  // why: a co-writer's typing repaints the table while a beat is being dragged, and only the drag may end itself
+  for (const held of ["is-dragging", "drop-before", "drop-after"]) if (rowEl.classList.contains(held)) cls += " " + held;
   if (rowEl.className !== cls) rowEl.className = cls;
   for (let i = rowEl.attributes.length - 1; i >= 0; i--) {
     const name = (rowEl.attributes[i] as Attr).name;
-    if (name !== "class" && name !== "data-id") rowEl.removeAttribute(name);
+    if (name !== "class" && name !== "data-id" && name !== "draggable") rowEl.removeAttribute(name);
   }
   const vc = childWithClass(rowEl, "visual-cell");
   if (vc && vc.className !== "cell visual-cell") vc.className = "cell visual-cell";
