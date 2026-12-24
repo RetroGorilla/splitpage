@@ -1,6 +1,6 @@
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { safeHref } from "../../core/document/text-policy.ts";
-import { isOtherFileLink, locatedVideoKey, normalizeVideoLink, rowSlots, videoLinkKey } from "../../core/document/gallery.ts";
+import { isOtherFileLink, locatedVideoKey, normalizeVideoLink, rowSlots, slotOriginal, videoLinkKey } from "../../core/document/gallery.ts";
 import { createBrowserClips } from "./browser-clips.ts";
 import type { BundleProgressListener, DesktopBundleCopy, DesktopBundleMove, DesktopVideoResult } from "../../application/media/desktop-video.ts";
 import type { BrowserClipScope } from "../../application/media/video-files.ts";
@@ -47,7 +47,15 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
   }
 
   function recordClip(file: unknown, link: VideoLink, scope: BrowserClipScope): void {
-    if (!disposed) browserClips.add(file as File, normalizeVideoLink(link) || link, ports.document.current()?.docId, scope);
+    if (disposed) return;
+    const l = normalizeVideoLink(link) || link;
+    const key = videoLinkKey(l);
+    const row = ports.document.current()?.rows.find((r) => r.id === scope.rowId);
+    const slot = l.location ? undefined : rowSlots(row).find((s) => s.links.some((x) => x.poster && videoLinkKey(x) === key));
+    // why: a file dropped where its name and size are already linked leaves that link's first frame and length as they were
+    const kept = slot?.links.find((x) => videoLinkKey(x) === key)?.duration ?? l.duration;
+    browserClips.add(file as File, kept ? { ...l, duration: kept } : l,
+      { rowId: scope.rowId, posterSha: slotOriginal(slot)?.sha256 ?? scope.posterSha });
   }
 
   function bundleVideoFile(link: VideoLink, job: string, onProgress: BundleProgressListener): Promise<DesktopBundleCopy> {
@@ -112,7 +120,7 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
   }
 
   function browserClip(link: VideoLink, scope: BrowserClipScope): File | null {
-    return disposed || link.href ? null : browserClips.find(link, ports.document.current()?.docId, scope);
+    return disposed || link.href ? null : browserClips.find(link, scope);
   }
 
   function hasSessionVideo(link: VideoLink | null | undefined, scope?: BrowserClipScope): boolean {

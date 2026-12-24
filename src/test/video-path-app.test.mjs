@@ -86,7 +86,7 @@ function clip(name, size) {
 }
 
 testOnBothEditors("equal names and sizes on two beats keep their own browser playback sources", async t => {
-  const first = new window.File(["red!"], "same-size.webm", { type: "video/webm", lastModified: 100 });
+  const first = new window.File(["red!"], "same size on " + t.name + ".webm", { type: "video/webm", lastModified: 100 });
   const second = new window.File(["blue"], first.name, { type: first.type, lastModified: 200 });
   const oldLink = { name: first.name, size: first.size, poster: true };
   const doc = script([...script().rows, { id: "r3", audioText: "Old link.", imageLinks: [oldLink] }]);

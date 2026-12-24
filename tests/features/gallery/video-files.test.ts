@@ -351,8 +351,8 @@ function clips(t: TestContext) {
   const link = { name: "take.mp4", size: 4, poster: true };
   const file = (words: string) => new File([words], link.name, { lastModified: 100 });
   const drop = (blob: File, rowId: string, posterSha?: string) => h.owner.record(blob, link, { rowId, posterSha });
-  const plays = (rowId: string, posterSha?: string) => {
-    const url = h.owner.url(link, { rowId, posterSha });
+  const plays = (rowId: string, posterSha?: string, duration?: number) => {
+    const url = h.owner.url(duration ? { ...link, duration } : link, { rowId, posterSha });
     return url ? files.get(url) : null;
   };
   return { h, link, file, drop, plays };
@@ -391,7 +391,7 @@ test("browser clips that nothing saved tells apart stay on their own beats", (t)
   c.drop(blue, "r2", "black");
   assert.equal(c.plays("r1", "black"), red);
   assert.equal(c.plays("r2", "black"), blue);
-  assert.equal(c.plays("r9", "black"), null);
+  assert.equal(c.plays("r9", "black"), blue, "moved to another beat: the latest with that first frame");
   c.h.owner.dispose();
   const bare = clips(t);
   const green = bare.file("red!"), grey = new File(["blue"], bare.link.name, { lastModified: 200 });
@@ -401,6 +401,43 @@ test("browser clips that nothing saved tells apart stay on their own beats", (t)
   assert.equal(bare.plays("r2"), grey);
   assert.equal(bare.plays("r9"), null, "without a first frame, only the beat each was dropped on");
   bare.h.owner.dispose();
+});
+
+test("one file dropped on two beats plays its latest drop on both, as its first may have moved on disk", (t) => {
+  const c = clips(t);
+  const downloads = c.file("red!"), project = c.file("red!");
+  c.drop(downloads, "r2", "a");
+  c.drop(project, "r3", "a");
+  assert.equal(c.plays("r2", "a"), project);
+  assert.equal(c.plays("r3", "a"), project);
+  c.h.owner.dispose();
+});
+
+test("a changed file dropped again on its beat replaces the earlier one under the first frame the link keeps", (t) => {
+  const c = clips(t);
+  const old = c.file("red!"), changed = new File(["blue"], c.link.name, { lastModified: 200 });
+  const other = new File(["grey"], c.link.name, { lastModified: 300 });
+  c.drop(other, "r2", "c");
+  const kept = "a".repeat(64);
+  const imageRef = { sha256: kept, mime: "image/jpeg", bytes: 1, width: 1, height: 1 };
+  c.drop(old, "r1", kept);
+  c.h.document.edit(migrateRows({ rows: [{ id: "r1", imageRef, imageLinks: [{ ...c.link, duration: 3 }] }] }, fakeMigration().ports));
+  c.h.owner.record(changed, { ...c.link, duration: 7 }, { rowId: "r1", posterSha: "b" });
+  assert.equal(c.plays("r1", kept, 3), changed);
+  assert.equal(c.plays("r2", "c"), other);
+  c.h.owner.dispose();
+});
+
+test("clips stay on their beats when Save As gives the script a new id", (t) => {
+  const c = clips(t);
+  const red = c.file("red!"), blue = new File(["blue"], c.link.name, { lastModified: 200 });
+  c.h.document.edit({ ...c.h.doc, docId: "before" });
+  c.drop(red, "r1");
+  c.drop(blue, "r2");
+  c.h.document.edit({ ...c.h.doc, docId: "after" });
+  assert.equal(c.plays("r1"), red);
+  assert.equal(c.plays("r2"), blue);
+  c.h.owner.dispose();
 });
 
 test("the only file of a name and size plays wherever its pathless link is", (t) => {

@@ -5,7 +5,6 @@ import type { VideoLink } from "../../core/document/gallery.ts";
 interface BrowserClip {
   readonly file: File;
   readonly key: string;
-  readonly docId: string | undefined;
   readonly scope: BrowserClipScope;
   readonly path: string | undefined;
   readonly duration: number | undefined;
@@ -21,25 +20,29 @@ function oneFile(clips: readonly BrowserClip[]): boolean {
   return clips.every(a => clips.every(b => sameFile(a, b)));
 }
 
+function newest(clips: readonly BrowserClip[]): File | null {
+  return clips.at(-1)?.file ?? null;
+}
+
 export function createBrowserClips() {
   let clips: BrowserClip[] = [];
   return {
-    add(file: File, link: VideoLink, docId: string | undefined, scope: BrowserClipScope): void {
+    add(file: File, link: VideoLink, scope: BrowserClipScope): void {
       const path = link.location?.kind === "path" ? link.location.path : undefined;
-      const added = { file, key: videoLinkKey(link), docId, scope, path, duration: link.duration };
-      clips = clips.filter(c => c.key !== added.key || c.docId !== docId || c.scope.rowId !== scope.rowId || !sameFile(c, added));
+      const added = { file, key: videoLinkKey(link), scope, path, duration: link.duration };
+      clips = clips.filter(c => c.key !== added.key || c.scope.rowId !== scope.rowId || !sameFile(c, added));
       clips.push(added);
     },
-    // why: which file is meant is asked only when different files share the name and size
-    find(link: VideoLink, docId: string | undefined, scope: BrowserClipScope): File | null {
+    find(link: VideoLink, scope: BrowserClipScope): File | null {
       const key = videoLinkKey(link);
       const named = clips.filter(c => c.key === key);
-      const own = (c: BrowserClip) => c.docId === docId && c.scope.rowId === scope.rowId;
+      // why: the browser cannot read an earlier drop once its file has moved, so one file plays from its latest drop
+      if (oneFile(named)) return newest(named);
       const framed = named.filter(c => scope.posterSha && c.scope.posterSha === scope.posterSha &&
         (!c.duration || !link.duration || c.duration === link.duration));
-      const fits = oneFile(named) || !framed.length ? named : framed;
-      const best = fits.filter(own).pop() ?? (oneFile(fits) ? fits.at(-1) : undefined);
-      return best?.file ?? null;
+      if (framed.length && oneFile(framed)) return newest(framed);
+      const own = (from: readonly BrowserClip[]) => newest(from.filter(c => c.scope.rowId === scope.rowId));
+      return framed.length ? own(framed) ?? newest(framed) : own(named);
     },
     forget(path: string): void { clips = clips.filter(c => c.path !== path); },
     clear(): void { clips = []; }
