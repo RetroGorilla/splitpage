@@ -48,7 +48,7 @@ function switcher() {
     const { backend, native } = openNativeEditor(ports, doc, failed);
     opened.native = native;
     return { ...backend, bind: session => { log.push("enter"); backend.bind(session); },
-      settle: explicit => { log.push("binding-settle"); return held ?? backend.settle(explicit); },
+      settle: () => { log.push("binding-settle"); return held ?? backend.settle(); },
       unbind: () => { log.push("leave"); backend.unbind(); } };
   });
   return { enter, opened, log, errors, hold: (reason: string | null) => { held = reason; } };

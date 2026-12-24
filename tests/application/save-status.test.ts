@@ -1,8 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SAVE_DIRTY_LABEL, SAVE_LABEL, SAVING_LABEL, saveButtonView, saveStatus } from "../../src/application/save/status.ts";
+import { SAVE_DIRTY_LABEL, SAVE_LABEL, SAVING_LABEL, saveButtonView, saveStatus, sharedSaveStatus } from "../../src/application/save/status.ts";
 import type { SaveStatusInput } from "../../src/application/save/status.ts";
 import { autoSaveMay, autoSaveWhere } from "../../src/application/save/autosave.ts";
+import { IDLE_COLLABORATION_SNAPSHOT } from "../../src/application/collaboration/state.ts";
 
 const IDLE: SaveStatusInput = Object.freeze({
   busy: false, dirty: false, halted: "", autoSaveOn: true, target: "file", where: "a.md",
@@ -43,4 +44,15 @@ test("INV-51 when: only while on, never while halted, never without a target", (
   assert.equal(autoSaveMay({ on: false, halted: "", target: "file" }), false);
   assert.equal(autoSaveMay({ on: true, halted: "Autosave is paused", target: "file" }), false);
   assert.equal(autoSaveMay({ on: true, halted: "", target: null }), false);
+});
+
+test("a refused picture is said while another is still downloading, but not while one is still uploading", () => {
+  const label = (uploading: number, downloading: number) => sharedSaveStatus({
+    ...IDLE_COLLABORATION_SNAPSHOT,
+    active: true,
+    relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false },
+    pictures: { checking: 0, uploading, downloading, refused: "full" }
+  }).label;
+  assert.equal(label(0, 1), "Saved on this device · picture not shared");
+  assert.equal(label(1, 1), "Saved on this device · uploading pictures");
 });
