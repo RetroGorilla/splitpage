@@ -54,8 +54,9 @@ function createTabCommands(deps: TabCommandsDependencies) {
     if (at !== -1) closed.splice(at, 1);
   }
 
+  // why: an earlier tab of the same file may hold a draft that only its own entry leads to
   function push(entry: ClosedTab): void {
-    drop(other => sameClosedTab(entry, other));
+    drop(other => sameClosedTab(entry, other) && !deps.hasDraft(other.tabId));
     closed.push(entry);
     if (closed.length > CLOSED_TABS_KEPT) closed.shift();
   }

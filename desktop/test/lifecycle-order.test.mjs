@@ -1518,6 +1518,27 @@ test("reopening while a close still waits for its drive keeps that tab, and an e
   assert.deepEqual(openFiles(w, rec).filter(Boolean), ["present.md", "old.md"]);
 });
 
+for (const others of [true, false]) {
+  test(`a tab reopened while Close others still checks is left out of the question${others ? "" : ", and with no other unsaved tab nothing is asked"}`, async (w) => {
+    const rec = w.window();
+    const kept = w.tab(rec, "K");
+    const a = w.tab(rec, "A", { file: closedEarlier(w, "a.md"), dirty: others });
+    const b = w.tab(rec, "B", { file: closedEarlier(w, "b.md"), dirty: true });
+    w.answers.push("discard");
+    await slowDrive(300, async () => {
+      closeOthersOf(w, kept);
+      await wait(50);
+      tabMenuOf(w)("Reopen Closed Tab").click();
+      await wait(700);
+    });
+    assert.deepEqual(w.dialogs.map(({ options }) => options.message), others ? ["You have unsaved changes"] : []);
+    assert.equal(w.entries.some((line) => /^draft discard \[.*T?B/.test(line)), false);
+    assert.equal(w.main.tabs.has(a.id), false);
+    assert.equal(w.main.tabs.get(b.id), b);
+    assert.equal(b.dirty, true);
+  });
+}
+
 test("tabs come back in the order their closes were asked for, however long each drive took", async (w) => {
   const rec = w.window();
   w.tab(rec, "T1");
@@ -1631,6 +1652,49 @@ for (const file of [true, false]) {
     assert.ok(w.entries.includes("draft hold F"), "nothing written may replace the draft before it is restored");
   });
 }
+
+for (const draftKept of [true, false]) {
+  test(`a crashed tab's draft ${draftKept ? "is still reached" : "that is gone by then leads to the open file"} after its file was opened and closed again`, async (w) => {
+    const rec = w.window();
+    w.tab(rec, "T1");
+    const first = w.tab(rec, "F", { file: w.existing, dirty: true });
+    w.kept.add(first.id);
+    for (let i = 0; i < 3; i++) first.view.webContents.emit("render-process-gone", {}, { reason: "crashed" });
+    w.main.requestCloseTab(first.id);
+    await wait(50);
+    const second = w.tab(rec, "F again", { file: w.existing });
+    w.main.requestCloseTab(second.id);
+    await wait(50);
+    if (!draftKept) w.kept.delete(first.id);
+    const reopen = tabMenuOf(w)("Reopen Closed Tab");
+    reopen.click();
+    await wait(50);
+    assert.deepEqual(openFiles(w, rec).filter(Boolean), ["present.md"]);
+    const count = rec.tabIds.length;
+    reopen.click();
+    await wait(50);
+    assert.equal(w.main.tabs.get(first.id)?.launchIntent.type, draftKept ? "restore-draft" : undefined);
+    assert.equal(rec.tabIds.length, draftKept ? count + 1 : count, "the file does not get a second tab");
+    assert.equal(w.notices.length, 0);
+  });
+}
+
+test("the closed list keeps its limit when every entry has a draft", async (w) => {
+  const rec = w.window();
+  w.tab(rec, "T1");
+  const ids = [];
+  for (let i = 0; i < 27; i++) {
+    const tab = w.tab(rec, "D" + i, { file: w.existing });
+    w.kept.add(tab.id);
+    ids.push(tab.id);
+    w.main.tabCommands.remember(tab);
+  }
+  for (const id of ids) w.main.tabs.delete(id);
+  const reopen = tabMenuOf(w)("Reopen Closed Tab");
+  for (let i = 0; i < 27; i++) reopen.click();
+  await wait(50);
+  assert.deepEqual(ids.filter((id) => w.main.tabs.has(id)), ids.slice(2));
+});
 
 for (const how of ["crashed", "unreachable"]) {
   test(`a tab without a page that is ${how} shows the window it is moved to at once`, async (w) => {
