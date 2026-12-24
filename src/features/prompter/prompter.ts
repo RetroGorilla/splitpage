@@ -764,7 +764,7 @@ function rebuildForBeatChange(): void {
   const readingWord = Math.min(Math.floor(readingPosition(scroller)), state.promptWords.length - 1);
   const reading = wordPlace(readingWord);
   const readingShift = reading ? (state.promptWords[readingWord] as PromptWord).el.offsetTop - scroller.scrollTop : 0;
-  const spoken = ports.state.voiceFollowing() ? wordPlace(state.wordCursor) : null;
+  const spoken = ports.state.voiceFollowing() || state.voiceStarting ? wordPlace(state.wordCursor) : null;
   const beatRows = state.promptBeatIndex === -1 ? null : state.beatRowIds.slice(state.promptBeatIndex);
   const findPlace = state.promptBeatFind ? wordPlace(state.promptBeatFind.word) : null;
   const cued = state.cuedWord === readingWord;

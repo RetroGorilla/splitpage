@@ -2553,3 +2553,50 @@ for (const timing of ["reading speed", "beat length"] as const) {
     } finally { runtime.closePrompter(); runtime.dispose(); }
   });
 }
+
+for (const change of ["Hide filmed beats", "a new reading speed"] as const) {
+  test("Follow My Voice keeps the reading place when " + change + " rebuilds Present during the start", async (t) => {
+    const { h, ports } = desktopMicrophoneHarness("");
+    const prefix = Array.from({ length: 100 }, (_, i) => "word" + i).join(" ");
+    const make = (wordsPerMinute: number) => migrateRows({ wordsPerMinute, rows: [
+      { id: "x", audioText: "Filmed already.", status: "shot" },
+      { id: "a", audioText: prefix + " the first line the reader says out loud." }
+    ] }, fakeMigration().ports);
+    h.reader.replace(make(120));
+    const words = () => Array.from(document.querySelectorAll<HTMLElement>("#prompter-content .w"));
+    t.mock.getter(win.HTMLElement.prototype, "offsetTop", function (this: HTMLElement) {
+      return 200 + Math.floor(words().indexOf(this) / 5) * 100;
+    });
+    const heard = new Set<(change: PreferenceNotice) => void>();
+    const hidden = { on: false };
+    let hear: SessionListener | null = null;
+    const runtime = startPrompter({ ...ports, viewFlags: { hideShot: () => hidden.on },
+      changes: { onChange: (listener) => { heard.add(listener); return () => { heard.delete(listener); }; } },
+      document: { ...ports.document, onChange: (listener) => { hear = listener; return () => { hear = null; }; } } });
+    const frame = t.mock.method(globalThis, "requestAnimationFrame", () => 1);
+    try {
+      runtime.openPrompter();
+      const scroller = document.getElementById("prompter-scroll") as HTMLElement;
+      Object.defineProperty(scroller, "clientHeight", { value: 400 });
+      scroller.scrollTo = () => {};
+      scroller.scrollTop = 2000;
+      await runtime.startVoiceFollow();
+      if (change === "Hide filmed beats") {
+        hidden.on = true;
+        for (const listener of heard) listener({ name: "hideShot", value: "1", elsewhere: false });
+      } else {
+        h.reader.replace(make(60));
+        const listener = hear as SessionListener | null;
+        assert.ok(listener);
+        listener({ kind: "remote", epoch: 0, generation: 0, changes: { ...NO_CHANGES, docFields: ["wordsPerMinute"] } });
+        const rebuild = frame.mock.calls.at(-1)?.arguments[0];
+        assert.ok(rebuild);
+        rebuild(0);
+      }
+      const listener = lastDesktopListener();
+      listener.onstart?.();
+      listener.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: "the first line the reader says" } }] });
+      assert.equal(document.querySelector("#prompter-content .current-word")?.textContent, "says");
+    } finally { runtime.closePrompter(); runtime.dispose(); }
+  });
+}
