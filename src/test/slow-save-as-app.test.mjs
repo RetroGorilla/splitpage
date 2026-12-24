@@ -134,6 +134,30 @@ testOnBothEditors("a Save As that fails after its script was left says so", asyn
   assert.equal(told().filter((text) => /^Could not save to copy\.splitpage — .+\. Look for your last changes in Version history\.$/.test(text)).length, 1);
 });
 
+for (const kind of ["saveAs", "save"]) testOnBothEditors("a " + (kind === "saveAs" ? "Save As" : "first Save") + " whose added write of the last words fails after its script was left says so", async (t) => {
+  await begin(t);
+  if (kind === "saveAs") await open(createHeldFileHandle({ name: "original.splitpage", text: bytes(script("Pilot")) }));
+  else openSoloDocument(script("Untitled Script"));
+  document.getElementById("toast-host").replaceChildren();
+  const docId = currentDocument().docId;
+  edit("Before.");
+  const copy = heldCopy(t, "copy.splitpage", "close");
+  const save = requestSave({ kind });
+  await copy.arrivedAt("close");
+  edit("Typed during it.");
+  assert.equal(startNewScript(), true);
+  copy.holdOp("close");
+  copy.releaseOp("close");
+  await copy.arrivedAt("close");
+  assert.equal(copy.commits.length, 1, "setup: the first write landed");
+  copy.failNext("close", new Error("No space."));
+  assert.equal((await landed(copy, save)).kind, "failed");
+  assert.deepEqual([copy.commits.length, words(copy)], [1, "Before."]);
+  assert.equal(told().filter((text) => text === "Could not save to copy.splitpage — No space. Look for your last changes in Version history.").length, 1);
+  assert.equal(told().some((text) => text.startsWith("Could not save —")), false);
+  assert.ok(await historyHolds(docId, "Typed during it."));
+});
+
 for (const waiting of [false, true]) testOnBothEditors("with autosave off, words typed during a Save As " + (waiting ? "reach the new file when a Save already waits behind it" : "stay in Version history"), async (t) => {
   const { original, copy, save, docId } = await savingAs(t, { autosave: false });
   if (waiting) void requestSave({ kind: "save" });

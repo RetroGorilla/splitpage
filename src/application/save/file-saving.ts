@@ -291,6 +291,10 @@ function changedOnDisk(check: Extract<FileSaveCheck, { readonly ok: false }>, ho
   return CONFLICTED;
 }
 
+function leftCopyFailed(name: string, why: string): string {
+  return "Could not save to " + name + " — " + why + (/[.!?]$/.test(why) ? "" : ".") + " Look for your last changes in Version history.";
+}
+
 async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, saveAs: boolean, picking: boolean, auto: boolean, bundles: BundleSaveWindow | null, can: Capability, canAuto: Capability | null): Promise<WriterResult> {
   if (!can.allowed) return { kind: "refused", reason: can.reason };
   if (canAuto && !canAuto.allowed) return { kind: "refused", reason: canAuto.reason };
@@ -371,7 +375,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
   const stopped = (failure?: string): WriterResult => {
     if (picked && job.alive() && !job.sameDocument() && !refusedThere) {
       const name = picked.handle.name;
-      showToast(failure ? "Could not save to " + name + " — " + failure + " Look for your last changes in Version history." : replacedBeforeSaved(name), failure ? "error" : "warn");
+      showToast(failure ? leftCopyFailed(name, failure) : replacedBeforeSaved(name), failure ? "error" : "warn");
     }
     return CANCELLED;
   };
@@ -523,9 +527,10 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     const name = picked?.handle.name ?? (reusing?.handle as FileSaveHandle | undefined)?.name ?? "the file";
     const why = err && (err as Error).message ? saveFailureReason((err as Error).message, name) : "please try again";
     if ((picking && !wrote && !stillSaving()) || isAbort(err)) {
-      written = stopped(why + (/[.!?]$/.test(why) ? "" : "."));
+      written = stopped(why);
     } else {
       if (!wrote && displaced()) refusedThere = { failed: why };
+      else if (wrote && picked && departure.last && !job.sameDocument()) showToast(leftCopyFailed(name, why), "error");
       else {
         const previous = reusing && currentHome() !== homeAtSave;
         const message = previous ? "Could not save the previous script to " + (reusing.handle as FileSaveHandle).name : "Could not save";
