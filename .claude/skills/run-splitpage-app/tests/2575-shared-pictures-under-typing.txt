@@ -46,11 +46,12 @@ expect toasts().includes('both notes were kept') && document.querySelector('#wor
 shot shared-pictures-both-notes
 eval (async()=>{const input=document.querySelector('#workspace .pk-file'),data=new DataTransfer();data.items.add(await png('other.png','#639'));input.files=data.files;input.dispatchEvent(new Event('change',{bubbles:true}));return true})()
 wait S.read().peer.packaging.thumbnails.length===2
+viewport 540 560
 jsclick #workspace .pk-tile:first-child [data-act="markup"]
 wait !document.querySelector('.pk-markup [data-aact=done]').disabled
 expect document.querySelector('#pk-markup-title').textContent==='Mark up thumbnail A' && document.querySelector('.pk-markup-others-list').hidden
 jsclick .pk-markup [data-tool="highlight"]
-eval note.focus();const r=document.querySelector('.pk-markup .annotate-frame').getBoundingClientRect();window.inkFrom={x:r.left+r.width*0.2,y:r.top+r.height*0.2};window.inkMid={x:r.left+r.width*0.4,y:r.top+r.height*0.4};window.inkTo={x:r.left+r.width*0.7,y:r.top+r.height*0.7};true
+eval note.focus();window.inkRect=()=>document.querySelector('.pk-markup .annotate-frame').getBoundingClientRect();window.beforeStroke=inkRect();const r=beforeStroke;window.inkFrom={x:r.left+r.width*0.2,y:r.top+r.height*0.2};window.inkMid={x:inkFrom.x,y:r.top+r.height*0.4};window.inkTo={x:inkFrom.x,y:r.top+r.height*0.7};true
 mouse down inkFrom
 mouse move inkMid
 eval S.nativePeer.packaging({kind:'moveThumbnail',id,to:1}).kind
@@ -58,10 +59,12 @@ wait S.read().app.packaging.thumbnails[1].id===id
 expect document.querySelector('#pk-markup-title').textContent==='Mark up thumbnail B'
 eval S.nativePeer.packaging({kind:'layerMarks',id,person:'Co-writer',marks:[{kind:'pen',color:'#e5383b',width:0.04,points:[0.1,0.1,0.7,0.7]}]}).kind
 wait Object.values(S.read().app.packaging.thumbnails[1].layers)[0]?.by==='Co-writer'
-expect !document.querySelector('.pk-markup-others-list').hidden && document.querySelector('.pk-markup-others-list').textContent==='Also showing marks by Co-writer.'
+expect document.querySelector('.pk-markup-others-list').hidden && JSON.stringify(inkRect())===JSON.stringify(beforeStroke)
 expect document.activeElement===note && document.querySelector('.pk-markup [data-tool="highlight"]').getAttribute('aria-pressed')==='true'
 mouse move inkTo
 mouse up inkTo
+wait !document.querySelector('.pk-markup-others-list').hidden && document.querySelector('.pk-markup-others-list').textContent==='Also showing marks by Co-writer.'
+wait inkRect().height < beforeStroke.height
 jsclick .pk-markup [data-aact="done"]
-wait Object.values(S.read().peer.packaging.thumbnails[1].layers).some(layer=>layer.by!=='Co-writer'&&layer.marks.length===1&&layer.marks[0].kind==='highlight'&&layer.marks[0].points[0]<0.25&&layer.marks[0].points.at(-2)>0.65)
+wait Object.values(S.read().peer.packaging.thumbnails[1].layers).some(layer=>layer.by!=='Co-writer'&&layer.marks.length===1&&layer.marks[0].kind==='highlight'&&layer.marks[0].points.at(-1)>0.65&&layer.marks[0].points.filter((_,i)=>i%2===0).every(x=>Math.abs(x-0.2)<0.01))
 eval S.leave()

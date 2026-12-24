@@ -44,7 +44,8 @@ async function openWithPeer(t, raw) {
 test("open Present and the rundown follow a co-writer's scene headers", async t => {
   const track = document.querySelector(".rundown-track");
   const width = Object.getOwnPropertyDescriptor(track, "clientWidth");
-  Object.defineProperty(track, "clientWidth", { configurable: true, value: 1200 });
+  let layouts = 0;
+  Object.defineProperty(track, "clientWidth", { configurable: true, get: () => { layouts++; return 1200; } });
   t.after(() => {
     if (width) Object.defineProperty(track, "clientWidth", width);
     else delete track.clientWidth;
@@ -75,9 +76,14 @@ test("open Present and the rundown follow a co-writer's scene headers", async t 
     assert.equal(prompterState.isPlaying(), playing);
   }
 
-  const name = peer.commands.anchorText({ beat: "H1", cell: "name" }, 0, 4);
-  assert.equal(name.kind, "anchored");
-  await follow(peer.commands.renameHeading(name.range, "Boathouse"), "A Boathouse", ["A Boathouse"], false);
+  for (const [before, after] of [["Pier", "Piers"], ["Piers", "Boathouse"]]) {
+    const name = peer.commands.anchorText({ beat: "H1", cell: "name" }, 0, before.length);
+    assert.equal(name.kind, "anchored");
+    const previous = layouts;
+    await follow(peer.commands.renameHeading(name.range, after), "A " + after, ["A " + after], false);
+    await frame();
+    assert.equal(layouts - previous, 1);
+  }
   setPrompterPlaying(true);
   await follow(peer.commands.moveBlocks([{ kind: "heading", id: "H1" }], { kind: "beat", id: "r2" }), "A", ["A", "B Boathouse"], true);
   await follow(peer.commands.removeHeading("H1"), "A", ["A"], true);
@@ -127,12 +133,19 @@ test("Follow My Voice stops when the last live narration disappears and can star
   await stopped(2);
   assert.equal(editNarration(local, 0, line).kind, "written");
   await until(() => document.querySelector("#prompter-content .w"));
-  await follow(3, false);
+  await follow(3);
+  assert.equal(editNarration(local, line.length, "'").kind, "written");
+  await until(() => document.querySelector("#prompter-content .w")?.textContent === "'");
+  assert.equal(prompterState.voiceFollowing(), false);
+  assert.equal(voice._voiceCalls.stop, 3);
+  assert.equal(editNarration(local, 1, line).kind, "written");
+  await until(() => document.querySelector("#prompter-content .w")?.textContent === "Keep");
+  await follow(4, false);
   assert.equal(local.commands.setField({ kind: "editor-beat", id: "r2", field: "beatArchived" }, true).kind, "written");
-  await stopped(3);
+  await stopped(4);
   voice._voiceEmit({ type: "start", lang: "en-US" });
   closePrompter();
-  assert.equal(voice._voiceCalls.stop, 3);
+  assert.equal(voice._voiceCalls.stop, 4);
 });
 
 function open() {

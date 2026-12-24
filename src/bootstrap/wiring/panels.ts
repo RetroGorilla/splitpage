@@ -84,9 +84,8 @@ export function mountPanelListenersFeature(): void {
     onSessionChange(statsFollowChange),
     onSessionChange(refreshAnnotator),
     onSessionChange(({ changes }) => {
-      const { cells, docFields } = changes;
-      if (docFields.includes("sections")) renderRundown();
       if (!nativeEditorActive()) return;
+      const { cells, docFields } = changes;
       const people = docFields.includes("people"), tags = docFields.includes("productionTags"), shots = docFields.includes("brollShots");
       if ((people || shots) && !tags) {
         updateTagBadges();

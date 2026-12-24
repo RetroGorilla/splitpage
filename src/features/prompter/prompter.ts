@@ -169,7 +169,8 @@ export let prompterMirror: boolean;
 export let prompterFlip: boolean;
 
 function normalizeWord(w: unknown): string {
-  return String(w || "").toLowerCase().replace(/[^a-z0-9']/g, "");
+  const word = String(w || "").toLowerCase().replace(/[^a-z0-9']/g, "");
+  return /[a-z0-9]/.test(word) ? word : "";
 }
 
 export function prompterBeatHtml(cell: CellInput): BeatView {

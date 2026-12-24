@@ -63,6 +63,9 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     onPaint: function (state) { doneButton.disabled = !state.ready || state.saving; }
   });
   let ed: MarkupSession | null = null;
+  const pointers = new Set<number>();
+  const pointerEnds = ["pointerup", "pointercancel", "lostpointercapture"] as const;
+  let authorsPending = false;
 
   function thumbnail(id: string): PackagingThumbnail | null {
     return ctx.packaging()?.thumbnails.find(function (t) { return t.id === id; }) ?? null;
@@ -97,6 +100,8 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     const back = ed.returnFocus;
     if (ed.armTimer) clearTimeout(ed.armTimer);
     ed = null;
+    pointers.clear();
+    authorsPending = false;
     ink.close();
     modal.hidden = true;
     disarm();
@@ -134,10 +139,37 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     const heading = "Mark up thumbnail " + letter;
     if (title.textContent !== heading) title.textContent = heading;
     img.alt = thumb.name || "Thumbnail " + letter;
+    showAuthors(thumb, person);
+  }
+
+  function showAuthors(thumb: PackagingThumbnail, person: string): void {
     const names = others(thumb, layerKey(person)).names;
     const byline = names.length ? "Also showing marks by " + names.join(", ") + "." : "";
-    if (othersLine.textContent !== byline) othersLine.textContent = byline;
+    authorsPending = othersLine.textContent !== byline || othersLine.hidden !== !names.length;
+    // why: the byline takes height from the drawing area on narrow screens
+    if (pointers.size || !authorsPending) return;
+    othersLine.textContent = byline;
     othersLine.hidden = !names.length;
+    authorsPending = false;
+  }
+
+  function trackPointer(event: PointerEvent): void {
+    if (ed) pointers.add(event.pointerId);
+  }
+
+  function flushAuthors(): void {
+    if (!ed || pointers.size || !authorsPending) return;
+    const thumb = thumbnail(ed.id);
+    if (thumb) showAuthors(thumb, ed.person);
+  }
+
+  function releasePointer(event: PointerEvent): void {
+    if (pointers.delete(event.pointerId)) flushAuthors();
+  }
+
+  function releaseAllPointers(): void {
+    pointers.clear();
+    flushAuthors();
   }
 
   function open(id: string): void {
@@ -266,6 +298,9 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
   if (observer) observer.observe(stage);
   else window.addEventListener("resize", layout);
   modal.addEventListener("click", onClick);
+  modal.addEventListener("pointerdown", trackPointer);
+  for (const event of pointerEnds) window.addEventListener(event, releasePointer);
+  window.addEventListener("blur", releaseAllPointers);
   window.addEventListener("keydown", onKeyDown, true);
 
   return {
@@ -292,6 +327,9 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     dispose: function () {
       close();
       modal.removeEventListener("click", onClick);
+      modal.removeEventListener("pointerdown", trackPointer);
+      for (const event of pointerEnds) window.removeEventListener(event, releasePointer);
+      window.removeEventListener("blur", releaseAllPointers);
       window.removeEventListener("keydown", onKeyDown, true);
       if (observer) observer.disconnect();
       else window.removeEventListener("resize", layout);
