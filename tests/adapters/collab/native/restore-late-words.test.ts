@@ -14,6 +14,9 @@ import { openFormat4LiveSession } from "../../../../src/adapters/collab/format4/
 import { openFormat4Relay } from "../../../../src/adapters/collab/format4/relay.ts";
 import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
 import { sharedHistoryHttp } from "../../../../src/adapters/collab/native/version-http.ts";
+import { writerEditPlan } from "../../../../src/bootstrap/wiring/native-writer-edit.ts";
+import { beatPos, caretAt, pasteText } from "../../../../src/core/flow/flow.ts";
+import { createFlowLoadRuntime } from "../../../core/flow/load.ts";
 import { cells } from "./helpers.ts";
 import { BODY_PORTS } from "./record-harness.ts";
 import { RelayBridge, RelaySignals } from "./relay-harness.ts";
@@ -85,10 +88,28 @@ async function room(t: TestContext) {
       },
       saved: () => until(() => relay.status().serverSaved),
       text: (beat: string) => session.document().rows.find(row => row.id === beat)?.audioText,
-      type(beat: string, words: string) {
-        const anchor = session.commands.anchorText({ beat, cell: "narration" }, 0, 0);
+      type(beat: string, words: string, cell: "narration" | "visual" = "narration") {
+        const anchor = session.commands.anchorText({ beat, cell }, 0, 0);
         assert.equal(anchor.kind, "anchored");
         assert.equal(session.commands.typeText(anchor.range, words, {}).kind, "written");
+      },
+      split(beat: string, at: number) {
+        const anchor = session.commands.anchorText({ beat, cell: "narration" }, at, at);
+        assert.equal(anchor.kind, "anchored");
+        const split = session.commands.splitRow(anchor.range);
+        assert.equal(split.kind, "written");
+        return (split as { created: string }).created;
+      },
+      paste(beat: string, at: number, paragraphs: string[]) {
+        let made = 0;
+        const before = { rows: session.document().rows, comments: [] }, range = caretAt(beatPos(beat, at));
+        const ports = { ...createFlowLoadRuntime().ports, operations: { id: "Paste", by: "Ann" }, newId: () => "Paste" + ++made };
+        const result = pasteText(before, range, paragraphs.map(text => [{ text, marks: {} }]), ports);
+        assert.ok(result && "rows" in result);
+        const plan = writerEditPlan(before, result, range, ports);
+        assert.ok(plan);
+        assert.equal(session.commands.writerEdit(plan, { by: "Ann", at: "2026-12-24T00:00:00.000Z" }).kind, "written");
+        return plan.create.map(row => row.id);
       },
       status(beat: string, value: string) {
         assert.equal(session.commands.setField({ kind: "beat", id: beat, field: "status" }, value).kind, "written");
@@ -103,8 +124,9 @@ async function room(t: TestContext) {
 
   const ben = await writer(owner.token);
   const ann = await writer(guest.token);
-  // why: the higher client ID wins a field both set, so the offline writer's value is the one left out
-  ann.session.ydoc.clientID = 1;
+  // why: the higher client ID wins a field both set, so the offline writer's value is the one left out.
+  // Lower IDs than 1024 are reserved, and the next update would replace one at random.
+  ann.session.ydoc.clientID = 1024;
   ben.session.ydoc.clientID = 2 ** 31;
   const database = openWriter(kit.directory);
   const viewing = scriptAccess(database).issue(scriptId, "viewer", "viewer");
@@ -282,11 +304,7 @@ test("words typed into the split half of a removed beat are offered", { timeout:
   let half = "";
   await restore(() => {
     ann.hold();
-    const end = ann.session.commands.anchorText({ beat: newer, cell: "narration" }, 7, 7);
-    assert.equal(end.kind, "anchored");
-    const split = ann.session.commands.splitRow(end.range);
-    assert.equal(split.kind, "written");
-    half = (split as { created: string }).created;
+    half = ann.split(newer, 7);
     ann.type(half, "late ");
   });
   assert.deepEqual(ann.cards(), [["restore", "late ", false]]);
@@ -295,4 +313,31 @@ test("words typed into the split half of a removed beat are offered", { timeout:
   assert.equal(ann.text(newer), undefined);
   assert.equal(ann.text(half), "");
   assert.deepEqual([ben.cards(), viewer.cards()], [[], []]);
+  const card = ann.app.snapshot().offlineClashes[0];
+  assert.ok(card);
+  assert.equal(ann.app.restoreOfflineClash(card, beat => ann.session.commands.putBack(beat).kind === "written"), true);
+  assert.equal(ann.session.document().rows.filter(row => row.audioText === "late ").length, 1);
+});
+
+test("every paragraph pasted into a removed beat is offered", { timeout: 60_000 }, async t => {
+  const { ben, ann, viewer, newBeat, restore, finish } = await room(t);
+  const newer = await newBeat("B");
+  let pasted: string[] = [];
+  await restore(() => { ann.hold(); pasted = ann.paste(newer, 7, ["one", "two", "three"]); });
+  assert.equal(pasted.length, 2);
+  const words = new Map(ann.app.snapshot().offlineClashes.map(card => [card.mine?.id, card.mine?.narration.map(run => run.text).join("")]));
+  assert.deepEqual(words, new Map([[newer, "theirs one"], [pasted[0], "two"], [pasted[1], "three"]]));
+  assert.equal(ann.cards().length, 3);
+  await finish();
+  assert.deepEqual([ben.cards(), viewer.cards()], [[], []]);
+});
+
+test("older words in a split half are not offered when only its visual was typed", { timeout: 60_000 }, async t => {
+  const { ann, newBeat, restore, finish } = await room(t);
+  const newer = await newBeat("B");
+  let half = "";
+  await restore(() => { ann.hold(); half = ann.split(newer, 3); ann.type(half, "wide ", "visual"); });
+  await finish();
+  assert.equal(ann.session.document().rows.find(row => row.id === half)?.visualText, "wide ");
+  assert.deepEqual(ann.cards(), []);
 });

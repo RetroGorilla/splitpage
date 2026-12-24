@@ -90,14 +90,21 @@ export function compareNativeOfflineNotice(edits: readonly NativePendingEdit[], 
   return Object.freeze(result.concat([...displaced.values()].map(({ clash }) => clash)));
 }
 
-// why: a restore also takes back older words, so only added words in a removed beat or an emptied split half count
+// why: a pasted paragraph has no earlier reading, so all its words are new
+function readFromBlank(entry: NativePendingEdit): NativePendingEdit {
+  const { periods, ...rest } = entry;
+  return entry.before || !entry.after ? entry
+    : { ...rest, before: { ...entry.after, narration: [], visual: [] }, peer: entry.peer || periods?.peer === true };
+}
+
+// why: a restore also takes back older words, so only added words in a removed or emptied beat count
 export function compareNativeRestoreNotice(edits: readonly NativePendingEdit[],
   reader: Parameters<typeof compareNativeOfflineNotice>[1]): readonly NativeOfflineClash[] {
-  const added = edits.filter(entry => {
+  const added = edits.map(readFromBlank).filter(entry => {
     const { narration, visual } = currentNoticeEffects(entry.before, entry.after, entry.periods);
     return !entry.heading && [narration, visual].some(cell => cell?.text.some(([, change]) => change.delta > 0));
   });
   return Object.freeze(compareNativeOfflineNotice(added, reader)
-    .filter(clash => clash.mine && (!clash.merged || clash.kinds.includes("split-text") && !clash.merged.narration.length))
+    .filter(clash => clash.mine && (!clash.merged || clash.kinds.includes("narration") && !clash.merged.narration.length))
     .map(clash => Object.freeze({ ...clash, restore: true as const })));
 }

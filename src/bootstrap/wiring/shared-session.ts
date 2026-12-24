@@ -111,7 +111,7 @@ export interface SharedEditorBackend {
   readonly nativeFind?: FindNativeAccess;
   readonly offlineReview?: {
     readonly readBeat: (id: string) => OfflineBeatReading | null;
-    readonly putBack: (beat: OfflineSavedBeat, fill?: boolean) => boolean;
+    readonly putBack: (beat: OfflineSavedBeat) => boolean;
   };
   readonly paintIsCurrent?: () => boolean;
   readonly publishHeld?: () => void;

@@ -308,17 +308,12 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
     nativeFind: createNativeEditorFind({ native, session: () => commandSession, input: () => input, editAttribution, publish, report: ports.report }),
     offlineReview: {
       readBeat: id => native.isClosingOrClosed() ? null : native.readBeat(id),
-      putBack: (beat, fill) => {
+      putBack: beat => {
         if (!commandSession || !input) return false;
         try {
           const admission = commandSession.admit();
           if (admission?.kind === "failed") throw admission.error;
           if (admission || !editAllowed() || input.beforePress()) return false;
-          // why: the emptied half of a split is still there, so its words go into it rather than into a second beat
-          if (fill && native.readBeat(beat.id)?.narration.length === 0) {
-            const at = native.commands.anchorText({ beat: beat.id, cell: "narration" }, 0);
-            return at.kind === "anchored" && native.commands.replaceText(at.range, beat.narration).kind === "written";
-          }
           return native.commands.putBack(beat).kind === "written";
         } catch (error) {
           ports.report(error);
