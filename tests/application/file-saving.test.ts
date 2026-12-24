@@ -239,7 +239,7 @@ test("a save reaching serialization late cannot replace the newer save's live pi
     return [];
   } });
   Object.assign(h.ports.formats, { buildMarkdown: (captured: ExportDocument, live?: readonly string[]) => {
-    const picture = captured.document.rows[0]?.imageRef?.sha256;
+    const picture = (captured.document.rows[0]?.imageRef as { sha256?: string } | null | undefined)?.sha256;
     prepared.push({ picture, live });
     return picture ?? "# Pilot";
   } });
