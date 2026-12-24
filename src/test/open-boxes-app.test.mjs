@@ -1053,6 +1053,63 @@ test("the Inspector follows a co-writer's rename, merge and Undo while its name 
   }
 });
 
+const ROPE = '#production-list .tag-notes-input[data-key="prop rope"]', ROPE_ITEM = '#workspace .tag-insp [data-field="notes"]';
+const ropeOf = () => currentDocument().productionTags.find(tag => tag?.name === "Rope");
+async function pasteRope() {
+  showFlowStep("split");
+  const cell = need('#rows .cell-editable[data-id="r1"][data-field="audioText"]');
+  cell.focus();
+  window.getSelection().collapse(cell.firstChild, 3);
+  const event = new window.Event("paste", { bubbles: true, cancelable: true });
+  const data = { "text/html": label("prop", "Rope"), "text/plain": "Rope" };
+  Object.defineProperty(event, "clipboardData", { value: { types: Object.keys(data), files: [], items: [], getData: type => data[type] ?? "" } });
+  cell.dispatchEvent(event);
+  await settle();
+  cell.blur();
+  await settle();
+  assert.ok(ropeOf(), "the pasted item is listed");
+}
+
+for (const engine of ENGINES) for (const [where, selector, show] of [
+  ["the Production panel", ROPE, () => { production("prop rope"); }],
+  ["the item side panel", ROPE_ITEM, () => { openWorkspace("production", "items"); openWorkspaceInspector("prop rope"); }]
+]) {
+  test(`a note on a pasted item is kept whole in ${where} and the item can then be renamed, in ${engine.name}`, async t => {
+    await open(t, engine);
+    const gone = t.mock.method(notices, "showAction", () => {});
+    await pasteRope();
+    show();
+    put(need(selector));
+    for (const letter of "ten metres") {
+      type(letter);
+      await redrawn();
+      assert.equal(document.activeElement, need(selector), "the box keeps the cursor");
+    }
+    elsewhere.focus();
+    await redrawn();
+    assert.equal(ropeOf().notes, "ten metres");
+    assert.equal(need(selector).value, "ten metres");
+    assert.equal(gone.mock.callCount(), 0);
+    assert.equal(document.querySelector(".typed-unsaved"), null);
+  });
+
+  test(`a pasted item renames in ${where} before anything else is written on it, in ${engine.name}`, async t => {
+    const { show: said } = await open(t, engine);
+    await pasteRope();
+    show();
+    const rename = where === "the Production panel" ? '#production-list .tag-rename-input[data-key="prop rope"]' : '#workspace .tag-insp [data-field="rename"]';
+    click(where === "the Production panel" ? '#production-list [data-action="tag-rename"][data-key="prop rope"]' : '#workspace .tag-insp [data-act="rename"]');
+    put(need(rename));
+    type(" long");
+    pressEnter(rename);
+    await redrawn();
+    assert.equal(ropeOf(), undefined);
+    assert.ok(names(currentDocument().productionTags).includes("Rope long"));
+    assert.match(currentDocument().rows[0].audioText, /data-tag-name="Rope long"[^>]*>Rope long</);
+    assert.equal(said.mock.calls.some(call => call.arguments[1] === "warn"), false, JSON.stringify(said.mock.calls.map(call => call.arguments)));
+  });
+}
+
 test("a shared Inspector follows its own rename and opens a newly added B-roll shot", async t => {
   await open(t, SHARED);
   const root = "#workspace .tag-insp";

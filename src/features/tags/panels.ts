@@ -745,8 +745,10 @@ function typed(): TypedDrafts {
   return drafts as TypedDrafts;
 }
 
+const shownRecord = (record: string): string => (ports as TagPanelPorts).shared.native?.()?.canonicalTagId(record) ?? record;
+
 function tagByRecord(record: string): PresentedProductionEntry | undefined {
-  const id = (ports as TagPanelPorts).shared.native?.()?.canonicalTagId(record) ?? record;
+  const id = shownRecord(record);
   return productionEntries().find(item => item.id === id || item.key === record);
 }
 
@@ -770,7 +772,7 @@ function goneTagDraft(draft: TypedDraft): void {
 
 function draftSelector(box: string, record: string): string {
   if (box === "tag-rename-input" && tagByRecord(record)?.key === record) return "." + box + '[data-key="' + cssAttr(record) + '"]';
-  return record ? "." + box + '[data-registry-id="' + cssAttr(record) + '"]' : "#" + box;
+  return record ? "." + box + '[data-registry-id="' + cssAttr(shownRecord(record)) + '"]' : "#" + box;
 }
 
 function draftBoxes(roots: readonly string[], draft: TypedDraft, includeHidden = false): TypedBox[] {
@@ -792,7 +794,7 @@ function showTagOrphans(rootIds: readonly string[]): void {
 }
 
 type TypedBox = HTMLInputElement | HTMLTextAreaElement;
-type TypedSpot = { readonly root: HTMLElement; readonly selector: string; readonly fallback?: string };
+type TypedSpot = { readonly root: HTMLElement; readonly selector: string; readonly fallback?: () => string };
 
 const TYPED_BOXES = [".tag-notes-input", ".tag-person-input", ".tag-rename-input", "#bulk-person-input", "#gear-quickadd-input"];
 
@@ -829,13 +831,13 @@ function typedSpot(root: HTMLElement, el: TypedBox): TypedSpot {
   const prefix = scene === null ? "" : '[data-scene-group="' + cssAttr(scene) + '"] ';
   const record = el.getAttribute("data-registry-id"), cls = el.classList[0];
   return { root, selector: prefix + typedBoxKey(el), ...(record && cls && (ports as TagPanelPorts).shared.native?.() ? {
-    fallback: prefix + "." + cssAttr(cls) + '[data-registry-id="' + cssAttr(record) + '"]'
+    fallback: () => prefix + "." + cssAttr(cls) + '[data-registry-id="' + cssAttr(shownRecord(record)) + '"]'
   } : {}) };
 }
 
 function typedBoxAt(spot: TypedSpot): TypedBox | null {
   if (!spot.root.isConnected) return null;
-  return spot.root.querySelector<TypedBox>(spot.selector) ?? (spot.fallback ? spot.root.querySelector<TypedBox>(spot.fallback) : null);
+  return spot.root.querySelector<TypedBox>(spot.selector) ?? (spot.fallback ? spot.root.querySelector<TypedBox>(spot.fallback()) : null);
 }
 
 function typedBoxKey(el: TypedBox): string {
@@ -1084,7 +1086,7 @@ function renderProductionList(entries?: readonly PresentedProductionEntry[]) {
       prep: focused.getAttribute("data-prep"), id: focused.getAttribute("data-id"),
       key: focused.getAttribute("data-key"), row: focused.getAttribute("data-row"),
       className: focused.className, text: focusedText?.value ?? null, value: focusedText && (!native || unsavedTyping(focusedText)) ? focusedText.value : null,
-      record: matchRecord ? focused.getAttribute("data-registry-id") : null,
+      record: matchRecord ? shownRecord(focused.getAttribute("data-registry-id") ?? "") : null,
       context: focused.closest(".prep-resource")?.getAttribute("data-prep-context") ?? null,
       start: focusedText?.selectionStart ?? null, end: focusedText?.selectionEnd ?? null,
       direction: focusedText?.selectionDirection ?? null

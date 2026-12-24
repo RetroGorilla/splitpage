@@ -8,6 +8,7 @@ import { splitNativeVisual } from "../../../../src/adapters/collab/native/insert
 import { nativeJoinOf, writeNativeSeparator } from "../../../../src/adapters/collab/native/join-separators.ts";
 import { moveNativeBlocks } from "../../../../src/adapters/collab/native/move-commands.ts";
 import { changeNativeRegistry } from "../../../../src/adapters/collab/native/registry-commands.ts";
+import { nativeMergedTagId } from "../../../../src/adapters/collab/native/tag-identity.ts";
 import type { NativeRegistryChange } from "../../../../src/adapters/collab/native/registry-commands.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { joinNativeRow, splitNativeRow } from "../../../../src/adapters/collab/native/structure-commands.ts";
@@ -741,4 +742,111 @@ test("an intervening tag cannot reveal a shorter spelling of the same applicatio
       ]);
     } finally { undo.destroy(); }
   }, undefined, nestedCaseSource(), true);
+});
+
+const NO_RECORD = [
+  ["never had a record", (seed: NativeScript) => { seed.roots.tags.delete("t_rope"); seed.roots.tagKeys.delete("t_rope"); }],
+  ["had its record removed", (seed: NativeScript) => { seed.roots.tags.get("t_rope")?.set("removed", true); }]
+] as const;
+const shownId = (script: NativeScript, name: string) => {
+  const id = script.reader.document().productionTags.find(tag => tag?.name === name)?.id;
+  assert.ok(id, name);
+  return id;
+};
+
+for (const [why, prepare] of NO_RECORD) {
+  test("an item that " + why + " and stands only in the text renames like any other, with Undo and Redo", TIMEOUT, () => {
+    registryCopies((left, right, settle) => {
+      const undo = openNativeUndo(left), id = shownId(left, "Rope");
+      try {
+        const result = rename(left, id, "Blue cord");
+        written(result);
+        assert.deepEqual("renamed" in result && result.renamed, { updated: 3, steps: [] });
+        settle();
+        for (const copy of [left, right]) {
+          assert.deepEqual([words(copy, "R1"), words(copy, "R1", false), words(copy, "R2")],
+            ["Bring Blue cord here", "Hold Blue cord tight", "Blue cord and case"]);
+          assert.ok(names(copy).includes("prop:Blue cord") && !names(copy).includes("prop:Rope"));
+          assert.equal(nativeMergedTagId(copy, id), shownId(copy, "Blue cord"));
+        }
+        assert.equal(undo.undo().kind, "written");
+        settle();
+        assert.equal(words(right, "R1"), "Bring the rope here");
+        assert.ok(names(right).includes("prop:Rope") && !names(right).includes("prop:Blue cord"));
+        assert.equal(undo.redo().kind, "written");
+        settle();
+        assert.equal(words(right, "R1"), "Bring Blue cord here");
+        written(rename(right, shownId(right, "Blue cord"), "Line"));
+        settle();
+        assert.equal(words(left, "R1"), "Bring Line here");
+      } finally { undo.destroy(); }
+    }, prepare, scriptSource(ROPE_ROWS), true);
+  });
+
+  test("an item that " + why + " and stands only in the text merges into another item", TIMEOUT, () => {
+    registryCopies((left, right, settle) => {
+      written(rename(left, shownId(left, "Rope"), "Case"));
+      settle();
+      assert.equal(words(right, "R1"), "Bring Case here");
+      assert.ok(!names(right).includes("prop:Rope"));
+    }, prepare, scriptSource(ROPE_ROWS));
+  });
+
+  test("the first note on an item that " + why + " keeps the item under the id it was shown with", TIMEOUT, () => {
+    registryCopies((left, right, settle) => {
+      const id = shownId(left, "Rope");
+      for (const [copy, fields] of [[left, { notes: "ten metres" }], [right, { status: "have" }]] as const) {
+        assert.equal(changeNativeRegistry(copy, { kind: "updateTags", tags: [{ cat: "prop", name: "Rope" }], fields }).kind, "written");
+        assert.equal(copy.reader.tagGroup(id)?.[0], shownId(copy, "Rope"));
+      }
+      settle();
+      for (const copy of [left, right]) {
+        const rope = copy.reader.document().productionTags.filter(tag => tag?.name === "Rope");
+        assert.deepEqual(rope.map(tag => [tag?.notes, tag?.status]), [["ten metres", "have"]]);
+        assert.equal(copy.reader.tagGroup(id)?.[0], rope[0]?.id);
+        assert.equal(nativeMergedTagId(copy, id), rope[0]?.id);
+      }
+    }, prepare, scriptSource(ROPE_ROWS));
+  });
+
+  test("deleting an item that " + why + " with its labels clears the labels", TIMEOUT, () => {
+    registryCopies((left, right, settle) => {
+      const result = changeNativeRegistry(left, { kind: "untag", tags: [{ cat: "prop", name: "Rope" }], ids: [shownId(left, "Rope")] });
+      assert.equal(result.kind, "written", JSON.stringify(result));
+      settle();
+      assert.equal(words(right, "R1"), "Bring the rope here");
+      assert.ok(!names(right).includes("prop:Rope"));
+    }, prepare, scriptSource(ROPE_ROWS));
+  });
+}
+
+test("a mention of the old name that arrives after a rename is its own item and renames alone", TIMEOUT, () => {
+  registryCopies((left, right, settle) => {
+    written(rename(left, shownId(left, "Rope"), "Blue cord"));
+    assert.equal(edit(right, { beat: "R3", cell: "visual" }, 0, 0, cellOf(right, "R2")).kind, "written");
+    settle();
+    const late = shownId(right, "Rope"), cord = shownId(right, "Blue cord");
+    assert.equal(nativeMergedTagId(right, late), late);
+    assert.equal(right.reader.tagGroup(late), undefined);
+    written(rename(right, late, "Line"));
+    settle();
+    assert.equal(words(left, "R1"), "Bring Blue cord here");
+    assert.equal(words(left, "R3"), "Line and case");
+    assert.equal(shownId(left, "Blue cord"), cord);
+  }, NO_RECORD[0][1], scriptSource([...ROPE_ROWS, { id: "R3", audioText: "Later", visualText: "" }]));
+});
+
+test("after two people rename one item at once, both resulting tags can be renamed", TIMEOUT, () => {
+  registryCopies((left, right, settle) => {
+    written(rename(left, "t_rope", "Cup"));
+    written(rename(right, "t_rope", "Mug"));
+    settle();
+    written(rename(left, shownId(left, "Cup"), "Glass"));
+    settle();
+    written(rename(right, shownId(right, "Mug"), "Jug"));
+    settle();
+    assert.ok(["Glass", "Jug"].every(name => names(left).includes("prop:" + name)));
+    assert.ok(["Cup", "Mug"].every(name => !names(left).includes("prop:" + name)));
+    assert.match(words(left, "R1"), /^Bring (GlassJug|JugGlass) here$/);
+  }, undefined, scriptSource(ROPE_ROWS));
 });

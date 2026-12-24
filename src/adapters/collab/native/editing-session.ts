@@ -27,7 +27,8 @@ import { moveNativeBlocks, moveNativeHeading } from "./move-commands.ts";
 import { changeNativePackaging } from "./packaging.ts";
 import { clearNativeField, setNativeField } from "./record-commands.ts";
 import { setNativeMeta } from "./meta-commands.ts";
-import { changeNativeRegistry, closeNativeBroll, nativeMergedTagId, typeNativeTagField } from "./registry-commands.ts";
+import { changeNativeRegistry, closeNativeBroll, typeNativeTagField } from "./registry-commands.ts";
+import { nativeTagIdentity } from "./tag-identity.ts";
 import type { NativeRegistryChange, NativeTagFieldTyping, NativeTypedTagField } from "./registry-commands.ts";
 import { beforeNativeWrite, nativeBrollLines, openNativeScript, withNativeCommand } from "./script.ts";
 import type { NativeScript, NativeEditingScript } from "./script.ts";
@@ -570,8 +571,7 @@ export function openEditingSession<S extends NativeEditingScript>(
     get size(): NativeSessionSize { return reportedSize; },
     sizeLimits: sizeOptions.limits,
     document: (joinedNarration?: Parameters<typeof script.reader.document>[0]) => script.reader.document(joinedNarration),
-    tagGroup: (id: string) => script.reader.tagGroup(id),
-    mergedTagId: (id: string) => nativeMergedTagId(script, id),
+    ...nativeTagIdentity(script),
     ...nativeBrollLines(script),
     shotAlternatives: () => script.reader.shotAlternatives(),
     pictureReferences: () => script.reader.pictureReferences(),

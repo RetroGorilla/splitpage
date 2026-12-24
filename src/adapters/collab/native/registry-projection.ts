@@ -83,7 +83,10 @@ function foldTags(tags: DocumentShape["productionTags"], roots: Pick<NativeRoots
     const merged = folded.get(tag.id);
     return merged ? [merged] : [];
   }) : tags;
-  const retired = [...roots.tagKeys].filter(([id]) => !roots.tags.has(id));
+  const retired = [...roots.tagKeys].filter(([id, key]) => {
+    const record = roots.tags.get(id), heir = record?.get("removed") === true ? record.get("mergedInto") : undefined;
+    return !roots.tags.has(id) || typeof heir === "string" && roots.tagKeys.get(heir) === key;
+  });
   if (retired.length) {
     const livingByKey = new Map<string, readonly string[]>();
     for (const tag of tags) {
@@ -295,5 +298,8 @@ export function projectNativeRegistries(document: DocumentShape, roots: Pick<Nat
   }
   if (hidden.size) document.brollShots = document.brollShots.filter(shot => !hidden.has(shot.id));
   document.productionTags = derived.length ? [...published, ...derived] : published;
-  return { groups, shotAlternatives: alternatives };
+  // why: a tag that stands only in the text again is its own item, not the one its earlier id came to mean
+  const own = new Set(derived.map(tag => tag.id));
+  const current = derived.some(tag => groups.has(tag.id ?? "")) ? new Map([...groups].filter(([id]) => !own.has(id))) : groups;
+  return { groups: current, shotAlternatives: alternatives };
 }

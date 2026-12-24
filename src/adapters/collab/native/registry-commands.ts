@@ -15,6 +15,8 @@ import { NATIVE_BROLL_GAP, nativeCellView, nativeItemLength, nativeStoredOffset,
 import type { NativeCellView, NativeDeltaItem } from "./inline.ts";
 import { NATIVE_BROLL_SOURCE, nativeBrollMarkerAt, nativeBrollSource, writeNativeBrollMarker } from "./broll-claims.ts";
 import { compareNativeRankedIds, isValidNativeRank, nativeRankBetween } from "./rank.ts";
+import { writeAtomicNativeTagEntry, writeNativeTagEntries } from "./tag-entry-undo.ts";
+import { followShownTag, recordlessTag } from "./tag-identity.ts";
 import { copyArgument, copyRecordValue, nativeRecordId, RECORD_UNCHANGED, RECORD_WRITTEN, refuseRecord } from "./record-values.ts";
 import type { NativeRecordOutcome } from "./record-values.ts";
 import { nativeRegistryProduction, nativeShotLinePlan, nativeTagNamesInRows } from "./registry-projection.ts";
@@ -30,7 +32,7 @@ import type { TagRenameOccurrence } from "../../../application/commands/tag-rewr
 import { NATIVE_SHOT_PROPS, OBSOLETE_SHOT_PROPS, newNativeShotProps } from "./shot-props.ts";
 import { encodeNativeEditStamp, nativeWriteAvailability, writeNativeEditStamp } from "./text-commands.ts";
 import type { NativeEditStamp } from "./text-commands.ts";
-import { decodeNativeValue, encodeNativeValue, mintNativeId, mintNativeTagId, nativeClock, nativeFieldKey, recordBag, sameNativeValue } from "./values.ts";
+import { decodeNativeValue, encodeNativeValue, mintNativeId, mintNativeTagId, nativeFieldKey, recordBag, sameNativeValue } from "./values.ts";
 import { NATIVE_TAG_COPIED, NATIVE_TAG_FIELDS, nativeTagAlternativesKey, nativeTagCounter, nativeTagCounterKey, nativeTagFields, storedNativeTagAlternatives } from "./tag-fields.ts";
 
 type Collection = "people" | "tags" | "shots";
@@ -54,11 +56,8 @@ export interface NativeTagRenameRefusal {
 }
 type RegistryPlan = Result | { readonly writes: readonly Write[]; readonly result: Result };
 
-const TAG_ENTRY_ORIGIN = Symbol();
 // why: the stored name only repeats the script's line, so an undo step of its own would change nothing a person sees
 const SHOT_NAME_ORIGIN = Symbol();
-const atomicTagRanks = new WeakSet<RecordMap>();
-const atomicTagEntries = new WeakMap<Y.Doc, Map<number, Set<number>>>();
 
 export type NativeRegistryChange =
   | { readonly kind: "create"; readonly collection: Collection; readonly fields: Fields; readonly ownerName?: string }
@@ -115,20 +114,6 @@ function target(root: Root, id: string, removed = false): RecordMap | Refused {
   return map;
 }
 
-export function nativeMergedTagId(script: NativeEditingScript, id: string): string | null {
-  const seen = new Set<string>();
-  while (!seen.has(id)) {
-    seen.add(id);
-    const record = script.roots.tags.get(id);
-    if (!(record instanceof Y.Map)) return null;
-    if (record.get("removed") !== true) return script.reader.tagGroup(id)?.[0] ?? id;
-    const next = record.get("mergedInto");
-    if (!nativeRecordId(next)) return null;
-    id = next;
-  }
-  return null;
-}
-
 export function slots(root: Root, keepRemoved: boolean): Slot[] | null {
   const entries: Slot[] = [];
   for (const [id, map] of root) {
@@ -157,30 +142,6 @@ function planWrites(writes: readonly Write[], created?: string): RegistryPlan {
 
 function runWrites(writes: readonly Write[]): void {
   for (const write of writes) write();
-}
-
-export function writeNativeTagEntries<T>(script: NativeEditingScript, write: () => T): T {
-  // why: list entries and their fields must survive Undo of the command that introduced them
-  return script.doc.transact(write, TAG_ENTRY_ORIGIN);
-}
-
-export function nativeTagEntryUndoFilter(doc: Y.Doc): (item: Y.Item) => boolean {
-  return ({ id, parent, parentSub }) => !(parentSub === "rank" && parent instanceof Y.Map && atomicTagRanks.has(parent))
-    && !atomicTagEntries.get(doc)?.get(id.client)?.has(id.clock);
-}
-
-export function writeAtomicNativeTagEntry(script: NativeEditingScript, write: () => RecordMap | undefined): void {
-  const doc = script.doc, client = doc.clientID, start = nativeClock(doc);
-  const entry = write();
-  // why: Undo of a later move recreates the rank with a new clock, but the original tag step must still retain it.
-  if (entry) atomicTagRanks.add(entry);
-  const end = nativeClock(doc);
-  let clients = atomicTagEntries.get(doc);
-  if (!clients) { clients = new Map(); atomicTagEntries.set(doc, clients); }
-  let clocks = clients.get(client);
-  if (!clocks) { clocks = new Set(); clients.set(client, clocks); }
-  // why: Undo removes only the label applications, so a peer can keep editing the new Production entry
-  for (let clock = start; clock < end; clock++) clocks.add(clock);
 }
 
 // why: one place's own item has no use without its words, so Undo takes both; any other new entry stays for peers
@@ -400,7 +361,7 @@ export function appendTag(script: NativeEditingScript, writes: Write[], id: stri
     delete rest.path;
     append(writes, script.roots.tags, id, rest, rank);
   } else append(writes, script.roots.tags, id, fields, rank);
-  writes.push(() => { script.roots.tagKeys.set(id, registryKey(String(fields.cat), fields.name)); });
+  writes.push(followShownTag(script, id, String(fields.cat), fields.name));
 }
 
 function tagAppender(script: NativeEditingScript, writes: Write[], last: string | null, first = 0): (fields: Fields) => string | Refused {
@@ -413,6 +374,12 @@ function tagAppender(script: NativeEditingScript, writes: Write[], last: string 
     appendTag(script, writes, id, fields, rank);
     return id;
   };
+}
+
+function createMentioned(script: NativeEditingScript, { cat, name }: DocumentTag, entries: Write[]): string | Refused {
+  const order = slots(script.roots.tags, true);
+  if (!order) return refuseRecord("stored");
+  return tagAppender(script, entries, order.at(-1)?.rank ?? null, entries.length)({ ...defaults("tags"), cat, name });
 }
 
 function planCreatedTagFields(writes: Write[], root: Root, id: string, fields: Fields): void {
@@ -624,9 +591,9 @@ function planRuledRename(script: NativeEditingScript, id: string, fields: Fields
   occurrence: TagRenameOccurrence | null, attribution: unknown): Refused | NativeTagRenameRefusal | { readonly merged: boolean; readonly renamed: NativeTagRenameDone } | null {
   if (!Object.hasOwn(fields, "name")) return null;
   const group = script.reader.tagGroup(id) ?? [id], canonical = group[0] ?? id;
-  const map = target(script.roots.tags, canonical);
-  if (!(map instanceof Y.Map)) return map;
-  const cat = stored(map, "cat"), name = stored(map, "name", "");
+  const mentioned = recordlessTag(script, document, canonical), map = mentioned ? null : target(script.roots.tags, canonical);
+  if (map && !(map instanceof Y.Map)) return map;
+  const cat = map ? stored(map, "cat") : mentioned?.cat, name = map ? stored(map, "name", "") : mentioned?.name;
   if (!isRuledTagCategory(cat) || typeof name !== "string" || fields.name === name) return occurrence ? refuseRecord("value") : null;
   const into = namedTag(document, cat, fields.name), merged = !!into && into.id !== canonical;
   if (merged && (Object.keys(fields).length > 1 || occurrence)) return refuseRecord("value");
@@ -644,7 +611,7 @@ function planRuledRename(script: NativeEditingScript, id: string, fields: Fields
     }
   }
   if (merged && into) {
-    for (const member of group) {
+    for (const member of mentioned ? [] : group) {
       const record = target(script.roots.tags, member);
       if (!(record instanceof Y.Map)) return record;
       writes.push(() => { record.set("mergedInto", into.id); record.set("removed", true); });
@@ -772,6 +739,14 @@ function set(script: NativeEditingScript, collection: Collection, ids: readonly 
       if (rename && "kind" in rename) return rename;
       if (rename) renamed = rename.renamed;
       if (rename?.merged) continue;
+      const mentioned = recordlessTag(script, document, id);
+      if (mentioned) {
+        if (Object.hasOwn(owned, "name") && !rename) return refuseRecord("value");
+        const created = createMentioned(script, mentioned, entries);
+        if (typeof created !== "string") return created;
+        planCreatedTagFields(writes, script.roots.tags, created, { ...owned, ...(cycle ? { status: nextTagStatus(mentioned.status ?? "needed") } : {}) });
+        continue;
+      }
       const refusal = planTagFields(script, id, owned, cycle, document, writes);
       if (refusal) return refusal;
     }
@@ -938,6 +913,7 @@ function removeOrRestore(script: NativeEditingScript, collection: Collection, id
     map instanceof Y.Map && map.get("removed") !== true ? [normalizeTagName(stored(map, "name"))] : [])) : null;
   const targets = restore ? ids : collection === "tags" ? tagTargets(script, ids) : collection === "shots" ? shotTargets(script, ids) : ids;
   for (const id of targets) {
+    if (collection === "tags" && !restore && recordlessTag(script, script.reader.document(), id)) continue;
     const map = target(script.roots[collection], id, restore);
     if (!(map instanceof Y.Map)) return map;
     if (names) {

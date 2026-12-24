@@ -1403,6 +1403,14 @@ If older Undo history removed a creating record, its ID still resolves to a live
 can be renamed while the old reference continues to resolve through the recorded key. Explicit removal keeps the
 record tombstoned.
 
+A label can stand in the script without a list entry: a pasted one, or one a co-writer added under the old name while
+the entry was renamed. The app lists such an item under an ID made from its category and name. Its first edit, a rename
+included, creates the entry, and `tagKeys` maps the shown ID to it, so an open card or a waiting draft stays on the item.
+The entry stays after Undo, like any other. An item that shares its original name with a renamed entry is an item of its
+own and does not join that entry.
+[Shared rename tests](../../tests/adapters/collab/native/tag-rename-shared.test.ts) and the
+[open box tests](../../src/test/open-boxes-app.test.mjs) cover both.
+
 Removal marks every observed member of the folded tag in one undoable transaction. An unseen concurrent addition
 survives and the tag can appear again with that record's fields. Labelled tag removal and surviving-label healing
 keep their existing rules. [Registry races](../../tests/adapters/collab/native/registry-races.test.ts) cover both
