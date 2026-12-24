@@ -7,7 +7,7 @@ import { parseProjectFileState } from "../../adapters/formats/project-file.ts";
 import { startupReady } from "../../application/startup-signal.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import { owned } from "../../features/routing/owned.ts";
-import { migrateRows } from "../document-ports.ts";
+import { migrateScript } from "../document-ports.ts";
 import { openUnsavedCopy } from "./drafts.ts";
 import { historyOwner } from "./history.ts";
 import { currentHome, documentLocation } from "./location-owner.ts";
@@ -87,7 +87,7 @@ function notSavedCopiesPorts(): NotSavedCopiesPorts {
       epoch: documentLifetime.epoch
     },
     claims: { take: takeClaim, drop: dropClaim },
-    migrate: (raw) => migrateRows(raw),
+    migrate: (raw) => migrateScript(raw),
     open: openUnsavedCopy,
     now: () => Date.now(),
     report: (error) => { console.error(error); }

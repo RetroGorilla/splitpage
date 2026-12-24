@@ -7,7 +7,7 @@ import { PATH_MAX, cappedLongText, cappedName, cappedText, typedText } from "../
 import type { DocumentShape, DocumentShot, DocumentTag } from "../../../core/document/validated.ts";
 import { mergedTagDetails, PERSON_NAME_MAX } from "../../../core/production/records.ts";
 import type { TagRenameBlock, TagRenameStep } from "../../../core/production/tag-rename.ts";
-import { brollFullName, brollInCell, brollLineKey, brollMarkerLines, brollNameJoins, brollPropsRenamed, brollSeedLocation, brollSeedRef, inlineBrollNames } from "../../../core/production/broll.ts";
+import { brollFullName, brollInCell, brollLineKey, brollMarkerLines, brollNameJoins, brollPropsRenamed, brollSeedLocation, brollSeedRef, inlineBrollNames, planBrollAnchorsInState } from "../../../core/production/broll.ts";
 import type { BrollNameJoin } from "../../../core/production/broll.ts";
 import { brollRename } from "../../../core/production/broll-rename.ts";
 import { planNativeBrollRename } from "./broll-rename-text.ts";
@@ -28,7 +28,6 @@ import { prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { TagPlaceRef } from "../../../application/commands/registry-editor.ts";
 import type { TagRenameOccurrence } from "../../../application/commands/tag-rewrites.ts";
 import { NATIVE_SHOT_PROPS, OBSOLETE_SHOT_PROPS, newNativeShotProps } from "./shot-props.ts";
-import { nativeUnmarkedShots } from "./unmarked-shots.ts";
 import { encodeNativeEditStamp, nativeWriteAvailability, writeNativeEditStamp } from "./text-commands.ts";
 import type { NativeEditStamp } from "./text-commands.ts";
 import { decodeNativeValue, encodeNativeValue, mintNativeId, mintNativeTagId, nativeClock, nativeFieldKey, recordBag, sameNativeValue } from "./values.ts";
@@ -287,7 +286,8 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
     if (!order) return refuseRecord("stored");
     let rank = order.at(-1)?.rank ?? null;
     const writes: Write[] = [], splices: Write[] = [], names: Write[] = [], named: string[] = [];
-    const anchors = nativeUnmarkedShots(script.reader);
+    const anchors = solo
+      ? planBrollAnchorsInState(script.reader.document(), readers, { id: () => "", docId: () => "" }) : null;
     const writer = mintNativeId(script.doc, "");
     for (const [ordinal, { line, marker }] of lines.entries()) {
       if (requested && ordinal !== requested.ordinal) continue;
@@ -296,11 +296,9 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
       const breakRange = join && visualRange(script, beat, nativeStoredOffset(view, join.from),
         nativeStoredOffset(view, join.blankEnd > join.from + 1 ? join.after : join.to));
       if (join && !breakRange) return refuseRecord("anchor");
-      const matched = anchors[brollLineKey(beat, ordinal)], held = matched ? root.get(matched) : undefined;
-      // why: a list shot of the same name may have been added on another copy, so only a script shot is taken unasked
-      const existing = solo || requested || held && stored(held, "origin") === "script" ? matched : undefined;
+      const existing = anchors?.[brollLineKey(beat, ordinal)];
       if (marker.key) {
-        if (solo && existing && existing !== marker.id) {
+        if (existing && existing !== marker.id) {
           const first = nativeStoredOffset(view, marker.key.pos);
           const range = visualRange(script, beat, first, first + 1);
           if (!range) return refuseRecord("anchor");
@@ -347,8 +345,8 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
         rank = nativeRankBetween(rank, null);
         appendShot(writes, root, id, { ...defaults("shots"), origin: "script", name: shot?.name ?? "", desc: shot?.desc ?? "",
           audioRef: brollSeedRef(row, plainTextOf), location: brollSeedLocation(row, readers) }, rank);
+        writes.push(() => { root.get(id)?.set(NATIVE_BROLL_SOURCE, markerSource); });
       }
-      if (!existing || !solo) writes.push(() => { root.get(id)?.set(NATIVE_BROLL_SOURCE, markerSource); });
       splices.push(() => {
         if (join && breakRange) deleteNativeBrollBreak(breakRange.text, items, view, join, breakRange.base);
         if (match[0] === match[0].trimEnd()) text.insert(until, " ", { [NATIVE_BROLL_GAP]: id });
@@ -1066,7 +1064,9 @@ function renameScriptShot(script: NativeEditingScript, id: string, rowId: string
     if (!key || matches.length !== 1) return refuseRecord("anchor");
   } else {
     if (key || matches.length) return refuseRecord("anchor");
-    if (nativeUnmarkedShots(script.reader)[brollLineKey(rowId, unkeyed)] !== id) return refuseRecord("anchor");
+    const { readers } = nativeRegistryProduction(script.reader.rows());
+    const plan = planBrollAnchorsInState(script.reader.document(), readers, { id: () => "", docId: () => "" });
+    if (plan[brollLineKey(rowId, unkeyed)] !== id) return refuseRecord("anchor");
   }
   const current = brollFullName(line);
   if (current !== previous) return refuseRecord("anchor");

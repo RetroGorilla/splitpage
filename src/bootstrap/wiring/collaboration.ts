@@ -10,7 +10,7 @@ import { mountPasswordDialog } from "../../features/collaboration/password-dialo
 import { collaboration } from "./ports/collaboration.ts";
 import { mountShareDialog } from "../../features/collaboration/mount.ts";
 import { scriptCellOf } from "../richtext.ts";
-import { migrateRows } from "../document-ports.ts";
+import { migrateScript } from "../document-ports.ts";
 import { documentReader } from "./ports/document.ts";
 import { notices } from "./ports/effects.ts";
 import { fileDelivery } from "./ports/files.ts";
@@ -142,7 +142,7 @@ function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "regist
         },
         snapshot(source) {
           const docId = mintDocId();
-          return documentToFormat4(migrateRows({ ...cloneState(source), docId }), scriptCellOf);
+          return documentToFormat4(migrateScript({ ...cloneState(source), docId }), scriptCellOf);
         },
         async hash(bytes) {
           const hash = new Uint8Array(await crypto.subtle.digest("SHA-256", Uint8Array.from(bytes)));

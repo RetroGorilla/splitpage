@@ -1,12 +1,9 @@
-# A B-roll line saved while the cursor is still in it has no marker. After the
-# script is opened again, a note and a Filmed mark on its shot stay with the line
-# when it is reworded, with real keys: in a shared script, then in one's own.
 open
 wait document.querySelector('#rows .row')
 eval window.setup=function(){window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=s=>document.querySelector(s);window.doc=()=>F.state();window.load=()=>F.openFile(new File([JSON.stringify({schema:2,title:'Saved early',paragraphsDecided:true,rows:[{id:'r1',audioText:'One',visualText:'B-roll: Boats at sea',status:'todo'},{id:'r2',audioText:'Two',visualText:'',status:'todo'}],productionTags:[],comments:[],brollShots:[{id:'bs1',name:'Boats at sea',origin:'script',status:'unshot',notes:''}]})],'early.splitpage'));window.line=()=>doc().rows[0].visualText.replace(/<[^>]*>/g,'');window.shots=()=>doc().brollShots.map(s=>[s.id,s.status,s.notes].join('/')).join(' ; ');window.panel=()=>Q('#broll-panel').innerText;window.lost=()=>/No longer in the script/i.test(panel());};true
 eval sessionStorage.setItem('setup',setup.toString());setup();load();true
 wait F.state().title==='Saved early'
-expect line()==='B-roll: Boats at sea'&&!/broll-key/.test(doc().rows[0].visualText)
+expect line()==='B-roll: Boats at sea'&&/broll-key/.test(doc().rows[0].visualText)
 eval S.enter()
 wait S.read().peer!==null
 eval window.doc=()=>S.read().app;window.same=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);true

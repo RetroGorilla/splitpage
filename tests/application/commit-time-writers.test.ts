@@ -342,10 +342,11 @@ const FROM_TEXT = ["tag-from-text", "cue-retitle", "shot-from-line", "shot-name-
 
 const ENGINES: readonly Site[] = [
   ["adapters/collab/format4/live-session.ts#syncVisualOwners", "applyOwnerSync 1, planOwnerSync 1", "owner-from-name", "person-from-name"],
+  ["adapters/collab/native/registry-commands.ts#closeNativeBroll", "planBrollAnchorsInState 1", "broll-key"],
+  ["adapters/collab/native/registry-commands.ts#renameScriptShot", "planBrollAnchorsInState 1", "broll-key"],
   ["adapters/collab/native/registry-projection.ts#nativeShotLinePlan", "planBrollRecordsInState 1", "shot-from-line", "shot-name-from-line"],
   ["adapters/collab/native/registry-projection.ts#projectNativeRegistries", "applyBrollRecords 1", "shot-from-line", "shot-name-from-line"],
   ["adapters/collab/native/saved-records.ts#heldShotIds", "planBrollAnchorsInState 1", "broll-key"],
-  ["adapters/collab/native/unmarked-shots.ts#nativeUnmarkedShots", "planBrollAnchorsInState 1", "broll-key"],
   ["adapters/production/broll-anchors.ts#anchorBrollInGivenRows", "planBrollAnchorsInState 1", "broll-key"],
   ["adapters/production/broll-anchors.ts#anchorBrollInRows", "anchorBrollInGivenRows 1", "broll-key"],
   ["application/commands/broll-records.ts#addShotCommand", "addBrollRecord 1", "record-stated"],
@@ -365,6 +366,7 @@ const ENGINES: readonly Site[] = [
   ["bootstrap/wiring/ports/imports.ts#importFormats", "anchorBrollInRows 1", "file-entry"],
   ["bootstrap/wiring/ports/production.ts#production", "ProductionIndexOwner.recordsPlan 1, ProductionIndexOwner.recordsPlan (provided) 1", "tag-from-text", "cue-retitle"],
   ["bootstrap/wiring/session-owner.ts#createSession", "ReconcilePort.anchors (provided) 1, ReconcilePort.records (provided) 1, syncCommentAnchors 1", "anchor-repair", ...FROM_TEXT],
+  ["core/migrate.ts#markSavedShotLines", "planBrollAnchorsInState 1", "broll-key"],
   ["core/migrate.ts#migrateRows", "applyBrollRecords 1, planBrollRecords 1, syncCommentAnchors 1", "file-entry"],
   ["core/production/broll.ts#planBrollAnchors", "planBrollAnchorsInState 1", "broll-key"],
   ["core/production/broll.ts#planBrollRecords", "planBrollRecordsInState 1", "shot-from-line", "shot-name-from-line"],

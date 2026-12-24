@@ -11,7 +11,7 @@ import { makeDesktopHandle } from "../../adapters/desktop/desktop-handle.ts";
 import { parseProjectFileState } from "../../adapters/formats/project-file.ts";
 import { inlineStateJson, internDataUrl, persist } from "../../adapters/storage/02c-blobs.ts";
 import { owned } from "../../features/routing/owned.ts";
-import { migrateRows } from "../document-ports.ts";
+import { migrateScript } from "../document-ports.ts";
 import { cellOf } from "../richtext.ts";
 import { documentIdentity } from "./ports/document-identity-controls.ts";
 import { notifyDesktopDocumentState } from "./desktop-owners.ts";
@@ -50,7 +50,7 @@ function draftsPorts(): DraftsPorts {
     markWrittenOut: (on) => { documentLocation().markWrittenOut(on); },
     saves: { unsaved: () => unsavedEdits(), editSeq: () => saveChanges() },
     notices: lateNotices,
-    entry: { migrate: (raw) => migrateRows(raw), cell: cellOf },
+    entry: { migrate: (raw) => migrateScript(raw), cell: cellOf },
     identity: { copyHistory: (fromId, toId) => { documentIdentity.copyDocHistorySafe(fromId, toId); }, sync: () => { documentIdentity.syncDocIdentity(); } },
     history: portHistory,
     transitions: portTransitions,

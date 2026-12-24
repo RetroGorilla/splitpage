@@ -34,7 +34,7 @@ import {
 } from "./document/text-policy.ts";
 import { normalizeBeatLength, rowStatusId } from "./document/timing.ts";
 import { scenesInOrder, writeScenes } from "./document/scenes.ts";
-import { applyBrollRecords, brollCutRenames, brollInStoredField, brollNameJoins, inlineBrollNames, planBrollRecords } from "./production/broll.ts";
+import { anchorBrollCell, applyBrollRecords, brollAnchorTodo, brollCutRenames, brollInStoredField, brollNameJoins, inlineBrollNames, planBrollAnchorsInState, planBrollRecords } from "./production/broll.ts";
 import type { BrollShot, LineShotIds } from "./production/broll.ts";
 import type { FieldHtml, ProductionReaders, ProductionRow } from "./production/ports.ts";
 import { TAG_FIELDS, collectTagsFromRows, cueCutRenames, missingRegistryTags, plainTagNames, retagMarks } from "./production/tags.ts";
@@ -60,6 +60,7 @@ export interface MigratePorts {
   brollLines?: LineShotIds | undefined;
   onGalleryOverflow?: ReportGalleryOverflow | undefined;
   readingSpeed?: number | undefined;
+  markShotLines?: boolean | undefined;
 }
 
 export interface DocumentOrigin {
@@ -197,6 +198,17 @@ function shotRenamesFor(shots: readonly Bag[], rows: readonly ProductionRow[], r
     }
   });
   return wanted;
+}
+
+// why: a shot known only by its line's words loses its details when the line is reworded
+function markSavedShotLines(s: ValidatedDocument, readers: ProductionReaders, saved: ReadonlySet<string>): void {
+  if (!saved.size) return;
+  const plan = planBrollAnchorsInState(s, readers, { id: () => "", docId: () => "" });
+  for (const row of s.rows) {
+    const cell = readers.cellOf(row.visualText);
+    const todo = brollAnchorTodo(cell, row.id, plan).filter(({ found, id }) => !found.marker.key && saved.has(id));
+    if (todo.length) row.visualText = toHtml(anchorBrollCell(cell, todo).cell);
+  }
 }
 
 function readPackaging(p: Bag, images: ImageSource, mint: (prefix: string) => string): void {
@@ -435,6 +447,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
     const joins = brollNameJoins(cell, knownShot);
     if (joins.size) row.visualText = toHtml(inlineBrollNames(cell, joins));
   }
+  const savedShots = new Set((s.brollShots as BrollShot[]).filter(shot => shot.origin === "script").map(shot => shot.id));
   const shotIds: IdSource = { docId: ids.docId, id: loadIds.id };
   const savedReaders = scriptShotNames.size ? { ...readers, brollInField: (html: FieldHtml) =>
     brollInStoredField(html, readers, storedName) } : readers;
@@ -442,6 +455,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
     const words = toPlainText(readers.cellOf(html || ""));
     return markupInText ? plainText(words) : words;
   }, null, ports.brollLines, ports.brollLines ? function () { return loadIds.id("bs"); } : undefined));
+  if (ports.markShotLines) markSavedShotLines(s as ValidatedDocument, readers, savedShots);
 
   if (isObject(s.packaging)) readPackaging(s.packaging, ports.images, loadIds.id);
 

@@ -2,8 +2,16 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import { menuItem } from "./_row-menu.mjs";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
-import { migrateRows } from "../bootstrap/document-ports.ts";
-import { adoptReplacement, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { migrateRows, migrateScript } from "../bootstrap/document-ports.ts";
+import { migrateDocument } from "../bootstrap/startup/document-entry.ts";
+import { openDocument } from "../bootstrap/wiring/transition-owners.ts";
+import { autoSavePolicy, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { mergeStates } from "../bootstrap/wiring/document-merge.ts";
+import { sessionMergePorts } from "../bootstrap/wiring/session-merge.ts";
+import { sameDocContent } from "../application/recovery/draft-restore.ts";
+import { mergeIncoming } from "../application/session/merge-incoming.ts";
+import { testOnBothEditors } from "./_m4-solo.mjs";
+import { adoptReplacement, currentDocument, projectedSession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { closeWorkspace } from "../bootstrap/wiring/ports/workspace.ts";
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
 import { activeBackend, nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
@@ -117,85 +125,86 @@ async function pressUntil(step, done) {
   assert.fail("still not there after 20 presses: " + JSON.stringify(script()));
 }
 
-for (const [name, words, act] of [
-  ["leaves the line", "drone", () => hook.nativePeer.closeBroll("r1")],
-  ["rewords the line", "drone shot", () => hook.nativePeer.type("r1", UNMARKED.length, " shot", "visualText")],
-  ["rewords the line and leaves it", "drone shot", () => { hook.nativePeer.type("r1", UNMARKED.length, " shot", "visualText"); return hook.nativePeer.closeBroll("r1"); }],
-  ["notes the same shot", "drone", () => hook.nativePeer.registry({ kind: "set", collection: "shots", ids: ["bs1"], fields: { location: "Pier" } })]
-]) {
-  test(`shared: noting a shot whose line has no marker while a co-writer ${name} leaves the same script on both copies`, async t => {
-    await reopened(t, true);
-    hook.nativePeer.hold();
-    assert.equal(act().kind, "written");
-    assert.notEqual(nativeEditorRecords().registry.setShots(["bs1"], { notes: "Dawn", status: "shot" }).kind, "refused");
-    hook.nativePeer.deliver();
-    await settled();
-    copiesAgree(true);
-    assert.deepEqual(listed().map(shot => shot.slice(1)), [["r1", words, "shot", "Dawn"]]);
-  });
+const UNMARKED = "B-roll: drone";
+const saved = (visualText = UNMARKED, narration = "Other") => ({ schema: 2, docId: "d" + "4".repeat(32), title: "Saved early", paragraphsDecided: true, rows: [
+  { id: "r1", audioText: "Pour the coffee", visualText }, { id: "r2", audioText: narration, visualText: "Wide" }
+], productionTags: [], comments: [], people: [], brollShots: [{ id: "bs1", name: "drone", status: "unshot", notes: "", origin: "script" }] });
+const listed = () => currentBrollRecords().brollEntries().map(({ id, rowId, name, status, notes }) => [id, rowId, name, status, notes]);
+
+async function openSaved() {
+  writerControls().closeWriter();
+  const file = new window.File([JSON.stringify(saved())], "early.splitpage");
+  file.text ??= async () => JSON.stringify(saved());
+  await openDocument({ kind: "file", file, handle: null, options: { silent: true } });
+  assert.equal(currentDocument().title, "Saved early");
 }
 
-const UNMARKED = "B-roll: drone";
+testOnBothEditors("a line saved before it got its marker keeps its shot's note and Filmed mark when it is reworded", async t => {
+  await openSaved();
+  await tickAndNote(t, "Dawn");
+  const cell = cellOf("visualText");
+  if (projectedSession()) type(cell, cell.textContent.length, " shot");
+  else {
+    cell.focus();
+    cell.append(" shot");
+    cell.dispatchEvent(new window.InputEvent("input", { bubbles: true }));
+  }
+  await click(cellOf("audioText"));
+  assert.deepEqual(listed(), [["bs1", "r1", "drone shot", "shot", "Dawn"]]);
+  assert.equal(currentDocument().brollShots.length, 1);
+});
 
-async function reopened(t, shared, visualText = UNMARKED, shots = [{ id: "bs1", name: "drone", status: "unshot", notes: "", origin: "script" }]) {
-  writerControls().closeWriter();
-  adoptReplacement(migrateRows({ schema: 2, title: "Saved early", paragraphsDecided: true, rows: [
-    { id: "r1", audioText: "Pour the coffee", visualText }, { id: "r2", audioText: "Other", visualText: "Wide" }
-  ], brollShots: shots }));
-  if (!shared) return;
+testOnBothEditors("opening such a file leaves nothing to save and nothing to undo", async () => {
+  await openSaved();
+  await settled();
+  const opened = JSON.stringify(currentDocument());
+  assert.match(opened, /data-broll-id=\\"bs1\\"/);
+  assert.equal(unsavedChanges(), false);
+  assert.equal(autoSavePolicy().pending(), false);
+  await undo();
+  assert.equal(JSON.stringify(currentDocument()), opened);
+  assert.equal(unsavedChanges(), false);
+});
+
+test("a script shared from such a file keeps the shot's note when the line is reworded", async t => {
+  await openSaved();
   assert.deepEqual(await hook.enter(), { ok: true });
   t.after(() => { if (sharedSession()) assert.deepEqual(hook.leave(), { ok: true }); });
-}
+  await tickAndNote(t, "Dawn");
+  type(cellOf("visualText"), cellOf("visualText").textContent.length, " shot");
+  await click(cellOf("audioText"));
+  assert.deepEqual(listed(), [["bs1", "r1", "drone shot", "shot", "Dawn"]]);
+  assert.deepEqual(hook.read().peer, hook.read().app);
+});
 
-const details = () => currentDocument().brollShots.map(({ id, name, status, notes }) => [id, name, status, notes]);
-const listed = () => currentBrollRecords().brollEntries().map(({ id, rowId, name, status, notes }) => [id, rowId, name, status, notes]);
-const copiesAgree = shared => { if (shared) assert.deepEqual(hook.read().peer, hook.read().app); };
+const markers = doc => doc.rows.map(row => [...row.visualText.matchAll(/data-broll-id="([^"]+)"/g)].map(match => match[1]));
 
-for (const shared of [false, true]) {
-  const mode = shared ? "shared" : "own script";
+test("a script's plain B-roll lines take the marker of the saved script shot their words find, and no other", () => {
+  const raw = { ...saved(), rows: [
+    { id: "r0", audioText: "", visualText: KEYED }, { id: "r1", audioText: "", visualText: "B-roll: drone" },
+    { id: "r2", audioText: "", visualText: "Wide<br>B-roll: <b>the</b> pour" }, { id: "r3", audioText: "", visualText: "B-roll: The Pour<br>B-roll: crowd<br>B-roll: new" }
+  ], brollShots: [...saved().brollShots, { id: "bs2", name: "The Pour", origin: "script", notes: "Slow" }, { id: "bs3", name: "crowd", origin: "list" }] };
+  const out = migrateScript(structuredClone(raw)), entered = migrateRows(structuredClone(raw));
+  assert.deepEqual(markers(out), [["bs1"], [], ["bs2"], []]);
+  assert.deepEqual(markers(entered), [["bs1"], [], [], []]);
+  assert.deepEqual(out.rows.map(row => plain(row.visualText)), entered.rows.map(row => plain(row.visualText)));
+  assert.deepEqual(out.brollShots, entered.brollShots, "the shots are the ones it had");
+  assert.deepEqual(migrateScript(structuredClone(raw)), out, "the same file always gives the same script");
+  assert.deepEqual(migrateRows(structuredClone(out)), out, "entering it again changes nothing");
+});
+test("a line being typed when the file was saved is not a difference from that file", () => {
+  const typed = migrateRows(saved()), onDisk = migrateDocument(saved(), { kind: "file" });
+  assert.notEqual(typed.rows[0].visualText, onDisk.rows[0].visualText);
+  assert.ok(sameDocContent(typed, onDisk, migrateScript));
 
-  test(`${mode}: a line saved before it got its marker keeps its shot's note and Filmed mark when it is reworded`, async t => {
-    await reopened(t, shared);
-    assert.doesNotMatch(currentDocument().rows[0].visualText, /broll-key/);
-    await tickAndNote(t, "Dawn");
-    assert.deepEqual(details(), [["bs1", "drone", "shot", "Dawn"]]);
-    const cell = cellOf("visualText");
-    type(cell, cell.textContent.length, " shot");
-    await click(cellOf("audioText"));
-    assert.equal(details().length, 1);
-    assert.deepEqual(listed(), [["bs1", "r1", "drone shot", "shot", "Dawn"]]);
-    copiesAgree(shared);
-  });
-
-  test(`${mode}: only the noted line of two saved without a marker is claimed`, async t => {
-    await reopened(t, shared, "B-roll: drone<br>B-roll: boat", [
-      { id: "bs1", name: "drone", status: "unshot", notes: "", origin: "script" }, { id: "bs2", name: "boat", status: "unshot", notes: "", origin: "script" }]);
-    assert.notEqual(nativeEditorRecords().registry.setShots(["bs2"], { notes: "Low" }).kind, "refused");
-    await settled();
-    assert.deepEqual([...currentDocument().rows[0].visualText.matchAll(/data-broll-id="([^"]+)"/g)].map(match => match[1]), ["bs2"]);
-    assert.deepEqual(details(), [["bs1", "drone", "unshot", ""], ["bs2", "boat", "unshot", "Low"]]);
-    copiesAgree(shared);
-  });
-
-  test(`${mode}: looking into a line saved without a marker keeps its shot`, async t => {
-    await reopened(t, shared, UNMARKED, [{ id: "bs1", name: "drone", status: "shot", notes: "Dawn", origin: "script" }]);
-    await click(cellOf("visualText"));
-    await click(cellOf("audioText"));
-    assert.deepEqual(listed(), [["bs1", "r1", "drone", "shot", "Dawn"]]);
-    copiesAgree(shared);
-  });
-
-  test(`${mode}: Undo takes back a note on a line saved without a marker, and Redo brings it back`, async t => {
-    await reopened(t, shared);
-    await tickAndNote(t, "Dawn");
-    await click(cellOf("audioText"));
-    await pressUntil(undo, () => details()[0][3] === "" && details()[0][2] === "unshot");
-    assert.deepEqual(listed(), [["bs1", "r1", "drone", "unshot", ""]]);
-    await pressUntil(redo, () => details()[0][3] === "Dawn" && details()[0][2] === "shot");
-    assert.deepEqual(listed(), [["bs1", "r1", "drone", "shot", "Dawn"]]);
-    copiesAgree(shared);
-  });
-}
+  const session = sessionMergePorts(), mine = migrateRows(saved(UNMARKED + " shot"));
+  mine.brollShots = [{ ...typed.brollShots[0], name: "drone shot", notes: "Dawn" }];
+  const { merged } = mergeIncoming({ base: typed, mine, theirs: migrateDocument(saved(UNMARKED, "Changed on disk"), { kind: "file" }) },
+    session.isDocument, { entry: session.entry, merge: mergeStates });
+  assert.deepEqual(merged.rows.map(row => [plain(row.visualText), row.audioText]), [["B-roll: drone shot", "Pour the coffee"], ["Wide", "Changed on disk"]]);
+  assert.deepEqual(merged.brollShots.map(shot => [shot.id, shot.name, shot.notes]), [["bs1", "drone shot", "Dawn"]]);
+  assert.deepEqual(merged.comments, []);
+});
 for (const shared of [false, true]) {
   const mode = shared ? "shared" : "own script";
 

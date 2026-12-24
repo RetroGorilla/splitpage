@@ -13,7 +13,7 @@ import { notices } from "../wiring/ports/effects.ts";
 
 export function migrateDocument(raw: unknown, origin?: DocumentOrigin | null, onGalleryOverflow?: ReportGalleryOverflow) {
   return withDocumentPorts(STATE_FIELDS, function (ports) {
-    return migrateDocumentWith(raw, origin, onGalleryOverflow ? { ...ports, onGalleryOverflow } : ports);
+    return migrateDocumentWith(raw, origin, { ...ports, onGalleryOverflow, markShotLines: true });
   });
 }
 

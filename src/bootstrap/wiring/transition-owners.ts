@@ -7,7 +7,7 @@ import type { DocumentSource, DocumentSources } from "../../application/transiti
 import { createTransitions } from "../../application/transitions/transitions.ts";
 import type { Transitions } from "../../application/transitions/transitions.ts";
 import type { DestinationPort, DocumentDestination, DocumentOpeningActivity, HistoryPort, IdentityPort, LeavingPort, LiveDocumentPort } from "../../application/transitions/ports.ts";
-import { migrateRows } from "../document-ports.ts";
+import { migrateScript } from "../document-ports.ts";
 import { currentHome } from "./location-owner.ts";
 import { previousNotSaved } from "../../application/save/file-conflict.ts";
 import { notices } from "./ports/effects.ts";
@@ -76,7 +76,7 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     }
   });
   const original = createTransitions<DocumentDestination>({
-    entry: (raw, onGalleryOverflow) => migrateRows(raw, undefined, onGalleryOverflow),
+    entry: (raw, onGalleryOverflow) => migrateScript(raw, undefined, onGalleryOverflow),
     live: ports.live,
     destination: ports.destination,
     identity: ports.identity,
