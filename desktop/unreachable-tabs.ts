@@ -31,6 +31,10 @@ interface UnreachableDependencies extends NoticePageDependencies {
   activateTab: (tabId: string) => void;
   createTab: (windowId: string, opts: { source: { kind: "blank" }; launchIntent: { type: "blank" } }) => unknown;
   destroyTabView: (tabId: string) => void;
+  letGoOfPage: (tab: DesktopMainTab) => void;
+  payloadForSource: (source: DesktopMainTab["source"]) => DesktopMainTab["pendingPayload"];
+  contentShown: (tab: DesktopMainTab) => void;
+  pushShellState: (windowId: string) => void;
 }
 
 interface Held {
@@ -82,13 +86,28 @@ const lookInTime = (absPath: string): Promise<Look> => withinLimit(look(absPath)
 
 function createUnreachableTabs({
   WebContentsView, background, tabs, windowsById, fileKeys, tabOnFile, unindexTabSource, hasDraft, persistShellState, noteRecent,
-  restoreNotice, openView, layoutWindow, activateTab, createTab, destroyTabView
+  restoreNotice, openView, layoutWindow, activateTab, createTab, destroyTabView, letGoOfPage, payloadForSource, contentShown, pushShellState
 }: UnreachableDependencies) {
   const held = new Map<string, Held>();
   let checking: Promise<void> | null = null;
 
   function hold(tabId: string, eager: boolean): void {
     held.set(tabId, { tabId, eager, unreachable: false, looking: null, page: null });
+  }
+
+  // why: a held tab has no page, so its page goes, and Try again makes a new one that is handed the file again
+  function holdUnreachable(tab: DesktopMainTab): void {
+    letGoOfPage(tab);
+    tab.launchIntent = { type: "open-file" };
+    tab.pendingPayload = payloadForSource(tab.source);
+    held.set(tab.id, { tabId: tab.id, eager: false, unreachable: true, looking: null, page: null });
+    const w = windowsById.get(tab.windowId);
+    if (!w) return;
+    if (w.activeTabId === tab.id && w.win.isFocused()) activateTab(tab.id);
+    else layoutWindow(w.id);
+    contentShown(tab);
+    pushShellState(w.id);
+    persistShellState();
   }
 
   function fileOf(entry: Held): string | null {
@@ -261,7 +280,7 @@ function createUnreachableTabs({
 
   const page = (tabId: string) => held.get(tabId)?.page?.view;
 
-  return { hold, check, afterCheck, cover, open, drop, page };
+  return { hold, holdUnreachable, check, afterCheck, cover, open, drop, page };
 }
 
 export type { createUnreachableTabs, driveAnswers, driveAnswersInTime, lookInTime };

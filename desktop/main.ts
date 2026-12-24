@@ -115,8 +115,9 @@ const { createTabRegistry }: { createTabRegistry: typeof TabRegistry.createTabRe
 const { createTabSuspension }: { createTabSuspension: typeof TabSuspension.createTabSuspension } = require("./tab-suspension.ts");
 const { createRestoreNotice }: { createRestoreNotice: typeof RestoreNotice.createRestoreNotice } = require("./restore-notice.ts");
 const { createCloseQuit }: { createCloseQuit: typeof CloseQuit.createCloseQuit } = require("./close-quit.ts");
-const { createUnreachableTabs, driveAnswersInTime }: {
+const { createUnreachableTabs, driveAnswersInTime, lookInTime }: {
   createUnreachableTabs: typeof UnreachableTabs.createUnreachableTabs; driveAnswersInTime: typeof UnreachableTabs.driveAnswersInTime;
+  lookInTime: typeof UnreachableTabs.lookInTime;
 } = require("./unreachable-tabs.ts");
 const { createCrashedTabs }: { createCrashedTabs: typeof CrashedTabs.createCrashedTabs } = require("./crashed-tabs.ts");
 const { createPageFullScreen }: { createPageFullScreen: typeof PageFullScreen.createPageFullScreen } = require("./page-full-screen.ts");
@@ -389,7 +390,8 @@ const tabCommands = createTabCommands({
   noticeRefusedFiles: refused => noticeRefusedFiles(refused), hasDraft: draftsHasDraft, openDraft: reopenWithDraft
 });
 
-function reopenWithDraft(tabId: string, source: DesktopMainTab["source"], windowId: string) {
+function reopenWithDraft(tabId: string, source: DesktopMainTab["source"], from: string) {
+  const windowId = windowForOpening(from)?.id ?? from;
   createTab(windowId, { tabId, source, launchIntent: { type: "restore-draft" }, pendingPayload: payloadForSource(source) });
   try { draftStore?.hold(tabId); } catch { }
   focusWindow(windowId);
@@ -587,7 +589,7 @@ const unreachableTabs = createUnreachableTabs({
   WebContentsView, background: backgroundColorForTheme, tabs, windowsById, fileKeys, tabOnFile,
   noteRecent: noteRecentDocumentAndPersist, restoreNotice, layoutWindow,
   activateTab, createTab, destroyTabView, unindexTabSource, persistShellState, hasDraft: (id) => !!draftStore?.hasDraft(id),
-  openView: (tab, w) => attachTabView(tab, w, createTabView())
+  openView: (tab, w) => attachTabView(tab, w, createTabView()), letGoOfPage, payloadForSource, contentShown, pushShellState
 });
 
 const crashedTabs = createCrashedTabs({
@@ -1294,6 +1296,15 @@ function windowRecordFor(windowId: string | null | undefined) {
   return windowsById.get(windowId) || (lastFocusedWindowId ? windowsById.get(lastFocusedWindowId) : null) || firstWindowRecord();
 }
 
+// why: a window that is closing would take the file with it, so another one gets it, or the close is called off
+function windowForOpening(windowId: string | null | undefined) {
+  const w = windowRecordFor(windowId);
+  if (!w?.closeKeepingDrafts) return w;
+  const open = [...windowsById.values()].find((other) => !other.closeKeepingDrafts && !other.win.isDestroyed());
+  if (!open) w.closeKeepingDrafts = false;
+  return open ?? w;
+}
+
 function forgetTab(tabId: string | undefined) {
   const tab = tabs.get(tabId);
   if (!tab) return;
@@ -1483,12 +1494,14 @@ function wireTabView(tab: DesktopMainTab, view: Electron.WebContentsView) {
     tab.openedLocalFile = false;
     tab.ready = false;
     tab.sharedAttached = false;
+    // why: the last page's word that it held a script would let a reloaded tab lose its file when the drive is away
+    if (!draftsHasDraft(tabId)) Object.assign(tab, { pristine: true, dirty: false });
     if (draftStore) { try { draftStore.resetSeq(tabId); } catch { } }
   });
 
   contents.on("destroyed", () => {
     suspension.cancel(contents);
-    if (!tabs.has(tabId)) return;
+    if (tabs.get(tabId)?.view !== view) return;
     const w = windowsById.get(tab.windowId);
     forgetTab(tabId);
     if (w && !w.win.isDestroyed()) {
@@ -1674,9 +1687,16 @@ function deliverOpenFile(tab: DesktopMainTab, absPath: unknown) {
     tab.fileId = id;
     contents.send("splitpage:open-file", entry, requestId);
     noteRecentDocumentAndPersist(absPath, tab.title || "");
-  }, () => {
+  }, async () => {
     if (!current()) return;
-    if (tab.source.kind === "file" && pathKey(tab.source.absPath) === pathKey(absPath)) {
+    const found = await lookInTime(absPath as string);
+    if (!current()) return;
+    const holdsFile = tab.source.kind === "file" && pathKey(tab.source.absPath) === pathKey(absPath);
+    if (holdsFile && found !== "missing" && tab.pristine && !tab.dirty) {
+      unreachableTabs.holdUnreachable(tab);
+      return;
+    }
+    if (holdsFile) {
       unindexTabSource(tab);
       tab.source = { kind: "blank" };
       indexTabSource(tab);
@@ -1685,6 +1705,19 @@ function deliverOpenFile(tab: DesktopMainTab, absPath: unknown) {
     }
     contents.send("splitpage:open-file-failed", { name: path.basename(String(absPath)), requestId });
   }).catch(() => { });
+}
+
+function letGoOfPage(tab: DesktopMainTab) {
+  const view = tab.view;
+  if (!view) return;
+  webContentsIdToTabId.delete(view.webContents.id);
+  historyHolds.delete(view.webContents.id);
+  bundleJobs.forgetTab(tab.id);
+  savePicks.forgetTab(tab.id);
+  Object.assign(tab, { view: null, webContentsId: null, ready: false });
+  delete tab.openRequestId;
+  try { windowsById.get(tab.windowId)?.win.contentView.removeChildView(view); } catch { }
+  closeTabPage(view);
 }
 
 type OpenPathResult = (NonNullable<DesktopIpcResult<"splitpage:route-open">> & { tabId: string }) | null;
@@ -1711,13 +1744,13 @@ async function routeFileCopy(record: SharedFileRecord, options?: OpenPathOptions
   if (fileCopies.forPath(record.absPath)?.docId !== record.docId) return { where: "cancelled", tabId: options?.fromTabId ?? w.activeTabId ?? "" };
   const opened = sharedTab(sharedScriptKey(record));
   if (opened) {
-    activateTab(opened.id);
-    focusWindow(opened.windowId);
+    tabCommands.cancelClose(opened);
     return { where: opened.id === options?.fromTabId ? "already-open" : "other-tab", tabId: opened.id };
   }
   const { deployment, script } = record;
-  const created = createTab(w.id, { source: { kind: "shared", deployment, script }, launchIntent: { type: "open-shared" } });
-  if (created) focusWindow(w.id);
+  const target = windowForOpening(w.id) ?? w;
+  const created = createTab(target.id, { source: { kind: "shared", deployment, script }, launchIntent: { type: "open-shared" } });
+  if (created) focusWindow(target.id);
   return created ? { where: "new-tab", tabId: created.id } : null;
 }
 
@@ -1743,15 +1776,15 @@ function routeOpenPath(absPath: unknown, opts?: OpenPathOptions): OpenPathResult
 
   const existing = unreachableTabs.open(tabOnFile(resolved));
   if (existing) {
-    activateTab(existing.id);
-    focusWindow(existing.windowId);
+    tabCommands.cancelClose(existing);
     return { where: existing.id === o.fromTabId ? "this-tab" : "other-tab", tabId: existing.id };
   }
 
-  const w = windowRecordFor(o.fromWindowId);
+  const w = windowForOpening(o.fromWindowId);
   if (!w) return null;
-  const asked = tabs.get(o.fromTabId) || tabs.get(w.activeTabId);
-  const target = asked && asked.source.kind === "blank" && asked.pristine && asked.ready ? asked : null;
+  const from = tabs.get(o.fromTabId);
+  const asked = from?.windowId === w.id ? from : tabs.get(w.activeTabId);
+  const target = asked && !asked.closeKeepingDraft && asked.source.kind === "blank" && asked.pristine && asked.ready ? asked : null;
   const saving = savePicks.savingTab(resolved, target?.id);
   if (saving) {
     noticeFileBeingSaved(w, path.basename(resolved), saving.tabId !== null && saving.tabId === o.fromTabId);
@@ -1903,13 +1936,12 @@ function routeLaunchFile(absPath: string, w = firstWindowRecord()) {
 
   const existing = unreachableTabs.open(tabOnFile(resolved));
   if (existing) {
-    activateTab(existing.id);
-    focusWindow(existing.windowId);
+    tabCommands.cancelClose(existing);
     return;
   }
 
   const target = w ? tabs.get(w.activeTabId) : null;
-  if (target && target.source.kind === "blank" && target.pristine && !target.pendingPayload && !draftsHasDraft(target.id)) {
+  if (target && !target.closeKeepingDraft && target.source.kind === "blank" && target.pristine && !target.pendingPayload && !draftsHasDraft(target.id)) {
     target.source = { kind: "file", absPath: resolved };
     target.launchIntent = { type: "open-file" };
     target.pendingPayload = { kind: "open-file", absPath: resolved };
@@ -2245,7 +2277,7 @@ function retainedSharedScript(identity: SharedScriptIdentity) {
 function finishLaunchRestore(): void {
   unreachableTabs.afterCheck(() => {
     launchRestored = true;
-    for (const absPath of queuedOpenPaths.splice(0)) routeLaunchFile(absPath, windowRecordFor(lastFocusedWindowId));
+    for (const absPath of queuedOpenPaths.splice(0)) routeLaunchFile(absPath, windowForOpening(lastFocusedWindowId));
     noticeRefusedFiles(queuedRefusedFiles.splice(0));
     for (const handoff of queuedHandoffs.splice(0)) routeDesktopHandoff(handoff);
     windowReveal.hurry(false);
@@ -2285,12 +2317,12 @@ function routeDesktopHandoff(handoff: SharedScriptIdentity | SharedBeatTarget): 
     noteBeat(open);
     return;
   }
-  const w = windowRecordFor(lastFocusedWindowId) ?? createTabWindow({});
+  const w = windowForOpening(lastFocusedWindowId) ?? createTabWindow({});
   if (entry) {
     noteBeat(createTab(w.id, { source: { kind: "shared", deployment, script }, launchIntent: { type: "open-shared" } }));
   } else {
     const active = tabs.get(w.activeTabId);
-    const tab = active?.source.kind === "blank" && !active.shared && active.pristine && !active.crashedNotReloaded && !pendingJoins.has(active)
+    const tab = active?.source.kind === "blank" && !active.closeKeepingDraft && !active.shared && active.pristine && !active.crashedNotReloaded && !pendingJoins.has(active)
       ? active : createTab(w.id);
     if (tab) {
       pendingJoins.set(tab, identity);
@@ -2341,8 +2373,7 @@ function detachSharedTab(tab: DesktopMainTab): void {
 function focusSharedTab(name: string, except?: DesktopMainTab, leaseOwner?: number): boolean {
   const tab = sharedTab(name) ?? (leaseOwner === undefined ? undefined : tabs.get(webContentsIdToTabId.get(leaseOwner)));
   if (!tab || tab === except) return false;
-  activateTab(tab.id);
-  focusWindow(tab.windowId);
+  tabCommands.cancelClose(tab);
   return true;
 }
 
