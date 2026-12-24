@@ -1,0 +1,14 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.visual=()=>document.querySelector('#rows .cell-editable[data-id="r1"][data-field="visualText"]');F.openFile(new File([JSON.stringify({schema:2,title:'Saved pending shot',paragraphsDecided:true,brollShots:[{id:'bs1',name:'drone',origin:'script',notes:'Dawn',status:'shot'}],rows:[{id:'r1',audioText:'Hello',visualText:'B-roll: drone'},{id:'r2',audioText:'Next',visualText:'Wide'}]})],'pending.splitpage'))
+wait F.state().title === 'Saved pending shot'
+expect F.state().rows[0].visualText === 'B-roll: drone'
+eval (()=>{const el=visual();el.focus();getSelection().setBaseAndExtent(el.firstChild,8,el.firstChild,13);const data=new DataTransfer();data.setData('text/plain','pier');return !el.dispatchEvent(new ClipboardEvent('paste',{clipboardData:data,bubbles:true,cancelable:true}));})()
+wait F.state().rows[0].visualText.includes('data-broll-id="bs1"') && visual().textContent.endsWith('pier')
+press x
+wait visual().textContent.endsWith('pierx') && F.state().brollShots.length === 1
+key ctrl KeyZ
+wait visual().textContent.endsWith('pier')
+key ctrl KeyZ
+wait F.state().rows[0].visualText === 'B-roll: drone'
+expect F.state().brollShots[0].notes === 'Dawn'

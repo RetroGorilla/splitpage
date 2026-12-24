@@ -13,7 +13,7 @@ import { brollRename } from "../../../core/production/broll-rename.ts";
 import { planNativeBrollRename } from "./broll-rename-text.ts";
 import { NATIVE_BROLL_GAP, nativeCellView, nativeItemLength, nativeStoredOffset, nativeTextAllowed } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem } from "./inline.ts";
-import { NATIVE_BROLL_SOURCE, nativeBrollMarkerAt, nativeBrollSource, writeNativeBrollMarker } from "./broll-claims.ts";
+import { NATIVE_BROLL_EDIT, NATIVE_BROLL_SOURCE, nativeBrollMarkerAt, nativeBrollSource, writeNativeBrollMarker } from "./broll-claims.ts";
 import { compareNativeRankedIds, isValidNativeRank, nativeRankBetween } from "./rank.ts";
 import { writeAtomicNativeTagEntry, writeNativeTagEntries } from "./tag-entry-undo.ts";
 import { followShownTag, recordlessTag } from "./tag-identity.ts";
@@ -247,8 +247,8 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
     if (!order) return refuseRecord("stored");
     let rank = order.at(-1)?.rank ?? null;
     const writes: Write[] = [], splices: Write[] = [], names: Write[] = [], named: string[] = [];
-    const anchors = solo
-      ? planBrollAnchorsInState(script.reader.document(), readers, { id: () => "", docId: () => "" }) : null;
+    const anchors = solo || !requested && items.some(({ insert }) => typeof insert !== "string" && insert[NATIVE_BROLL_EDIT] === true)
+      ? planBrollAnchorsInState(script.reader.document(), readers) : null;
     const writer = mintNativeId(script.doc, "");
     for (const [ordinal, { line, marker }] of lines.entries()) {
       if (requested && ordinal !== requested.ordinal) continue;
@@ -257,7 +257,7 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
       const breakRange = join && visualRange(script, beat, nativeStoredOffset(view, join.from),
         nativeStoredOffset(view, join.blankEnd > join.from + 1 ? join.after : join.to));
       if (join && !breakRange) return refuseRecord("anchor");
-      const existing = anchors?.[brollLineKey(beat, ordinal)];
+      const matched = anchors?.[brollLineKey(beat, ordinal)], existing = matched && (solo || root.has(matched)) ? matched : undefined;
       if (marker.key) {
         if (existing && existing !== marker.id) {
           const first = nativeStoredOffset(view, marker.key.pos);

@@ -13,6 +13,7 @@ import { mountNotSavedCopiesFeature, stopNotSavedCopiesFeature } from "../bootst
 import { documentEntry } from "../bootstrap/wiring/ports/document-entry.ts";
 import { requestSave, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { currentDocument, projectedSession } from "../bootstrap/wiring/session-owner.ts";
+import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
 import { keepSnapshot, openDocument } from "../bootstrap/wiring/transition-owners.ts";
 
 window.Element.prototype.scrollBy = () => {};
@@ -82,11 +83,14 @@ async function versionText(docId, label) {
   return JSON.parse((await historyOwner().getHistorySnapshot({ docId, id: entry.id })).stateJson);
 }
 
-function begin(t, format4, title = "Untitled Script") {
+function begin(t, format4, title = "Untitled Script", visual = {}) {
   const docId = freshId();
   for (const key of records()) localStorage.removeItem(key);
   document.getElementById("toast-host").textContent = "";
-  openSolo(t, source(title, "Refused.", docId), { format4 });
+  const raw = source(title, "Refused.", docId);
+  if (visual.text) raw.rows[0].visualText = visual.text;
+  if (visual.shots) raw.brollShots = visual.shots;
+  openSolo(t, raw, { format4 });
   documentLocation().markWrittenOut(false);
   t.after(() => { delete window.showSaveFilePicker; });
   assert.equal(projectedSession(), format4);
@@ -138,8 +142,11 @@ for (const format4 of [false, true]) {
   });
 
   beat("a dismissed notice stays away until the next start, and still opens the text then", async (t) => {
-    begin(t, format4);
+    const visual = "B-roll: drone";
+    const id = begin(t, format4, "Untitled Script", { text: visual,
+      shots: [{ id: "bs1", name: "drone", origin: "script", notes: "Dawn", status: "shot" }] });
     await refuse();
+    assert.equal((await versionText(id, KEPT)).rows[0].visualText, visual);
     await dismiss();
     assert.deepEqual([offers().length, records().length], [0, 1]);
     startNewScript();
@@ -151,8 +158,13 @@ for (const format4 of [false, true]) {
     assert.ok(said(/“Typed\. Refused\.” was not saved to picked\.splitpage and is still kept as a script of its own\./));
     await press(OPEN);
     assert.equal(textOf(), "Typed. Refused.");
+    assert.equal(textOf("r1", "visualText"), visual);
     assert.equal(currentDocument().title, "Untitled Script");
     assert.equal(records().length, 0);
+    typeAt(splitCell("r1", "visualText"), visual.length, " at dawn");
+    settleBeforeCapture();
+    assert.match(textOf("r1", "visualText"), /data-broll-id="bs1"/);
+    assert.deepEqual(currentDocument().brollShots.map(({ id, notes, status }) => [id, notes, status]), [["bs1", "Dawn", "shot"]]);
   });
 
   beat("Discard forgets the offer and leaves the version stored", async (t) => {

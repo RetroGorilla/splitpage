@@ -2010,8 +2010,9 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       return;
     }
     const nativeStart = native.resolveTextSelection(range ?? before)?.anchor.offset ?? offset;
+    const visual = before.target.cell === "visual";
     const step = native.commands.replaceText.withSelection(backward ?? range ?? before, range ?? before,
-      insert, editAttribution());
+      insert, editAttribution(), visual ? [null, landing - offset] : undefined);
     if (step.result.kind === "recovery") { refuseCommand(step.result.reason); return; }
     if (step.result.kind === "unchanged") return;
     if (arm) cutNonce = arm.nonce;
@@ -2021,8 +2022,9 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       headingCandidates.delete(beat);
       if (pendingHeading === beat) pendingHeading = null;
     }
-    const visual = before.target.cell === "visual";
-    const point = visual ? { beat: before.target.beat, offset: nativeStart + landing - offset } : native.narrationCaret(beat, landing);
+    const landed = step.result.selection?.[1];
+    const shown = landed && native.resolveTextSelection({ target: before.target, from: landed, to: landed });
+    const point = visual ? { beat: before.target.beat, offset: shown?.anchor.offset ?? nativeStart + landing - offset } : native.narrationCaret(beat, landing);
     const after = point && native.commands.anchorText({ ...before.target, beat: point.beat }, point.offset);
     if (visual && point) landing = native.visualPoint(point.beat, point.offset)?.offset ?? landing;
     if (after?.kind === "anchored") step.recordAfter(after.range);

@@ -6,8 +6,11 @@ import { restoreDesktop, useDesktopForTest } from "../adapters/desktop/desktop-p
 import { makeFakeDesktopBackend } from "../adapters/desktop/fake-desktop.ts";
 import { appActions } from "../bootstrap/wiring/ports/actions.ts";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
+import { soloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
+import { unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { openBrollPanel } from "../features/broll/panel.ts";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { testOnBothEditors } from "./_m4-solo.mjs";
 import { openSolo, splitCell, typeAt } from "./_solo-format4.mjs";
 
 globalThis.SPLITPAGE_COLLAB_UI = true;
@@ -26,10 +29,11 @@ async function until(check) {
   assert.fail("Timed out waiting for " + check);
 }
 
-async function share(t, typeWords) {
-  openSolo(t, { title: "Solo", rows: [
+async function share(t, typeWords, options = {}) {
+  const { source = { title: "Solo", rows: [
     { id: "r1", audioText: "Hello", visualText: "Look" }, { id: "r2", audioText: "There", visualText: "" }
-  ] });
+  ] }, format4 = true } = options;
+  openSolo(t, source, { format4 });
   const uploads = [];
   useDesktopForTest({
     ...makeFakeDesktopBackend(), isDesktop: true,
@@ -71,4 +75,15 @@ test("sharing a solo Format 4 script uploads its latest text and leaves the open
   const { before, sent } = await share(t, () => { typeAt(splitCell("r1"), 5, " again"); });
   assert.deepEqual(sent.rows.map(row => [row.audioText, row.visualText]), [["Hello again", "Look"], ["There", ""]]);
   assert.equal(JSON.stringify(currentDocument()), before);
+});
+
+testOnBothEditors("Sharing a saved unmarked B-roll line uploads the existing words and shot", async t => {
+  const visualText = "B-roll: drone";
+  const source = { title: "Solo", rows: [{ id: "r1", audioText: "Hello", visualText }],
+    brollShots: [{ id: "bs1", name: "drone", origin: "script", notes: "Dawn", status: "shot" }] };
+  const { before, sent } = await share(t, () => assert.equal(unsavedChanges(), false), { source, format4: soloFormat4Enabled() });
+  assert.equal(sent.rows[0].visualText, visualText);
+  assert.deepEqual(sent.brollShots.map(({ id, notes, status }) => [id, notes, status]), [["bs1", "Dawn", "shot"]]);
+  assert.equal(JSON.stringify(currentDocument()), before);
+  assert.equal(unsavedChanges(), false);
 });

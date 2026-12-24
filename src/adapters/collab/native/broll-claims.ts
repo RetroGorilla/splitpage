@@ -5,6 +5,7 @@ import { decodeNativeValue, nativeClock, nativeFieldKey } from "./values.ts";
 import type { NativeRoots } from "./roots.ts";
 
 export const NATIVE_BROLL_SOURCE = "brollSource";
+export const NATIVE_BROLL_EDIT = "brollEdit";
 const NATIVE_BROLL_MARKER = "brollMarker";
 
 export function nativeBrollMarkerAt(items: readonly NativeDeltaItem[], index: number): string | undefined {

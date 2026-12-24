@@ -1,7 +1,11 @@
 import type { TextInsertion } from "../session/ports.ts";
+import { noFreeze } from "../../core/document/freeze.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
+import { brollLabelForEdit, brollLineKey, planBrollAnchorsInState } from "../../core/production/broll.ts";
+import { createProductionReaders } from "../../core/production/readers.ts";
+import { deleteRange, insertBrollKey } from "../../core/text/edits.ts";
 import { storesSameText, toHtml } from "../../core/text/html.ts";
-import { holdsMedia } from "../../core/text/runs.ts";
+import { holdsMedia, projection } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
 import { cellRuns, cellTextCommand } from "../commands/cell-text.ts";
 import type { CellRecords } from "../commands/cell-text.ts";
@@ -99,6 +103,26 @@ function took(outcome: CommandOutcome): boolean {
 
 export function createCellEditing<E, Html = never>(ports: CellEditingPorts<E, Html>): CellEditing<E, Html> {
   const page = ports.page;
+  const readers = createProductionReaders(ports.text.cells, noFreeze);
+
+  function markEditedShot(rowId: string, field: string, before: unknown, runs: readonly Run[]) {
+    if (field !== "visualText" || typeof before !== "string" || !/[bB]/.test(before)) return null;
+    const doc = ports.document();
+    if (!doc?.brollShots.length) return null;
+    const was = ports.decode.withMedia(before), old = projection(was), next = projection(runs);
+    if (old === next) return null;
+    let at = 0;
+    while (at < old.length && old[at] === next[at]) at++;
+    const target = brollLabelForEdit(was, old, at);
+    const id = target && planBrollAnchorsInState(doc, readers)[brollLineKey(rowId, target.ordinal)];
+    if (!target || !id) return null;
+    const { from, to, label, marks } = target;
+    const shift = (pos: number) => pos <= from ? pos : Math.max(from + 1, pos - (to - from - 1));
+    return {
+      runs: insertBrollKey(deleteRange(runs, from, to), from, id, label, marks),
+      selection: (sel: CellRange | null | undefined) => sel && { from: shift(sel.from), to: shift(sel.to) }
+    };
+  }
 
   function sync(cell: E, insertion?: TextInsertion): void {
     ports.shown(function () { syncShown(cell, false, insertion); });
@@ -120,7 +144,12 @@ export function createCellEditing<E, Html = never>(ports: CellEditingPorts<E, Ht
     const runs = ports.decode.withMedia(page.html(cell));
     // why: leaving a cell with nothing typed stores nothing, even if its markup is not yet the model's form
     if (!leaving || !isTextField(field) || !storesSameText(ports.document()?.rows[idx]?.[field], runs, ports.decode.withMedia)) {
-      took(ports.wholeFieldText.commit(rowId, field, runs, insertion));
+      const marked = markEditedShot(rowId, field, ports.document()?.rows[idx]?.[field], runs);
+      const selection = marked && !leaving && page.selection(cell);
+      if (took(ports.wholeFieldText.commit(rowId, field, marked?.runs ?? runs, marked ? undefined : insertion)) && marked) {
+        page.write(cell, toHtml(marked.runs));
+        if (selection) page.focus(cell, marked.selection(selection));
+      }
     }
     const doc = ports.document();
     if (doc) ports.painted(cell, field, doc.rows[idx] as ShownRow);
@@ -167,13 +196,14 @@ export function createCellEditing<E, Html = never>(ports: CellEditingPorts<E, Ht
     const out = change(ports.decode.text(opened.html), opened.sel);
     if (!out || !out.cell) return null;
     ports.undo.breakCoalescing();
-    const next = toHtml(out.cell);
+    const marked = markEditedShot(opened.rowId, opened.field, opened.html, out.cell);
+    const runs = marked?.runs ?? out.cell, next = toHtml(runs);
     if (next !== opened.html) {
-      const outcome = run(cellTextCommand(opened.rowId, opened.field, cellRuns(out.cell), ports.text, out.records));
+      const outcome = run(cellTextCommand(opened.rowId, opened.field, cellRuns(runs), ports.text, out.records));
       if (outcome.kind === "failed") throw outcome.error;
       if (outcome.kind === "rejected") return null;
     }
-    return close(cell, next, out.sel);
+    return close(cell, next, marked ? marked.selection(out.sel) : out.sel);
   }
 
   function editGallery(rowId: string, message: string, change: GalleryEdit): RecordCommandRun {

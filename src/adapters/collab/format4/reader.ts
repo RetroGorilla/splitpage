@@ -1,5 +1,5 @@
 import * as Y from "yjs";
-import { nativeBrollClaims, projectNativeBrollCell, readNativeBrollLayout } from "../native/broll-claims.ts";
+import { NATIVE_BROLL_EDIT, nativeBrollClaims, projectNativeBrollCell, readNativeBrollLayout } from "../native/broll-claims.ts";
 import { foldGallerySlots } from "../../../core/document/gallery.ts";
 import { beatKey } from "./order.ts";
 import { hideRemovedNativeCommentMarks, nativeRunsOf, removedNativeCommentAnchors } from "../native/inline.ts";
@@ -9,18 +9,22 @@ import type { Format4Session } from "./session.ts";
 
 export type Format4Field = "narration" | "visual";
 export const get = (s: Format4Session, id: string, key: string) => s.roots.fields.get(id + "/" + key);
+const editMarker = ({ insert }: NativeDeltaItem) => typeof insert !== "string" && insert[NATIVE_BROLL_EDIT] === true;
 export function visible(s: Format4Session, key: string, includeArchived = false) {
   if (!s.order.winner.has(key)) return false;
   const id = key.slice(2);
   if (key.startsWith("h:")) return s.roots.headings.has(id) && !get(s, key, "removed");
   const v = s.roots.visuals.get(id);
   if (!v || (!includeArchived && get(s, key, "archived"))) return false;
-  return !get(s, key, "removed") || v.length > 0 || size(s.spans.get(id)) > 0 || s.gallery(id).length > 0;
+  return !get(s, key, "removed") || size(s.spans.get(id)) > 0 || s.gallery(id).length > 0 ||
+    (v.toDelta() as NativeDeltaItem[]).some(item => !editMarker(item));
 }
 export function runs(s: Format4Session, id: string, field: Format4Field = "narration",
   claims?: ReturnType<typeof nativeBrollClaims>, multiBroll?: (id: string) => void): NativeDeltaItem[] {
   if (field === "narration") return delta(s.spans.get(id));
-  const items = (s.roots.visuals.get(id)?.toDelta() ?? []) as NativeDeltaItem[];
+  let items = (s.roots.visuals.get(id)?.toDelta() ?? []) as NativeDeltaItem[];
+  // why: concurrent removal keeps newly typed words, while the deleted label's replacement must vanish with it
+  if (get(s, beatKey(id), "removed")) items = items.map(item => editMarker(item) ? { ...item, folded: true } : item);
   const layout = readNativeBrollLayout(items);
   if (layout.embeds.length < 2) return items;
   multiBroll?.(id);

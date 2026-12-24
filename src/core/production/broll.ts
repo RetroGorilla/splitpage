@@ -19,7 +19,7 @@ import { cappedLongText, cappedName, typedText, unitCutName } from "../document/
 import type { ValidatedDocument } from "../document/validated.ts";
 import { TAG_STATUS_IDS, normalizeTagName, tagStatusId } from "../document/tags.ts";
 import { addComment, deleteRange, insertBrollKey, insertText, replaceWithBrollKey, sliceCell } from "../text/edits.ts";
-import { commentIds, projection, tagNameOf, tagStack } from "../text/runs.ts";
+import { cleanMarks, commentIds, projection, tagNameOf, tagStack } from "../text/runs.ts";
 import type { BrollRun, Marks, Run } from "../text/runs.ts";
 import type { BrollItem, FieldHtml, FieldText, ProductionReaders, ProductionRow } from "./ports.ts";
 import { TAG_FIELDS, registryEntry } from "./tags.ts";
@@ -665,7 +665,7 @@ export function planBrollAnchors(state: ValidatedDocument, readers: ProductionRe
   return planBrollAnchorsInState(state, readers, ids);
 }
 
-export function planBrollAnchorsInState(state: Pick<BrollState, "rows" | "brollShots">, readers: ProductionReaders, ids: IdSource): BrollAnchorPlan {
+export function planBrollAnchorsInState(state: Pick<BrollState, "rows" | "brollShots">, readers: ProductionReaders, ids?: IdSource): BrollAnchorPlan {
   const shots = state.brollShots;
   const claimed: Record<string, boolean> = Object.create(null);
   const byId = shotIndexById(shots);
@@ -676,9 +676,22 @@ export function planBrollAnchorsInState(state: Pick<BrollState, "rows" | "brollS
     const at = brollMatchRecord(found, claimed, byId, held, shots);
     const rec = at === -1 ? null : shots[at] as BrollShot;
     if (rec) claimed[rec.id] = true;
-    if (!found.id) plan[brollLineKey(found.rowId, found.ordinal)] = rec ? rec.id : ids.id("bs");
+    if (!found.id) plan[brollLineKey(found.rowId, found.ordinal)] = rec ? rec.id : ids?.id("bs") ?? "";
   });
   return plan;
+}
+
+export function brollLabelForEdit(cell: readonly Run[], text: string, at: number) {
+  const start = at ? text.lastIndexOf("\n", at - 1) + 1 : 0;
+  if (brollMarkerOffset(text.slice(start, at)) < 0) return null;
+  const lines = brollMarkerLines(cell);
+  const ordinal = lines.findIndex(({ line }) => line.start >= start && line.start <= at && line.end >= at);
+  const found = lines[ordinal];
+  if (!found || found.marker.key) return null;
+  const { start: labelAt } = found.line, typed = BROLL_MARKER_RE.exec(text.slice(labelAt, at))?.[0].trimEnd();
+  if (!typed) return null;
+  const to = labelAt + typed.length, label = typed.trimStart(), from = to - label.length, runs = sliceCell(cell, from, to);
+  return { ordinal, from, to, label, marks: cleanMarks({ ...runs[0]?.marks, cmt: commentIds(runs) }, true) };
 }
 
 export function brollAnchorTodo(cell: readonly Run[], rowId: string, plan: BrollAnchorPlan): BrollAnchorTodo[] {

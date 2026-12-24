@@ -5,6 +5,7 @@ import { firstReplacementMarks, replacementInsert, sliceCell } from "../../../co
 import { CUE_LINE_RE, cellLength, isCueRun, OBJ, projection } from "../../../core/text/runs.ts";
 import type { Marks, Run } from "../../../core/text/runs.ts";
 import { copyNativeCompoundInput } from "./compound-input.ts";
+import { planNativeBrollEdit } from "./broll-edit.ts";
 import { readReplaceAllRanges } from "./replace-all-input.ts";
 import type { NativeReplaceAllRange } from "./replace-all-input.ts";
 import { nativeCellView, nativeLeftAt, nativeShownSpan, nativeStoredOffset, nativeTextAllowed, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
@@ -916,6 +917,7 @@ export function replaceNativeText(script: NativeEditingScript, range: NativeText
     beforeWrite?.(checked.target, live);
     const keepCues = checked.target.cell === "narration" && "strandCells" in script ? script.keepCueItems([checked.target.beat]) : undefined;
     const view = nativeCellView(live.items);
+    const markShot = checked.target.cell === "visual" && !stray && planNativeBrollEdit(script, checked.target.beat, live, view);
     const dormant = points?.[2] && points[1] !== null && !stray && checked.target.cell === "narration"
       ? dormantCuePieces(script, checked.target.beat, live, prepared, points[1]) : null;
     // why: a restored cue needs its own undo step even if the invalid line still held its old mark
@@ -938,11 +940,13 @@ export function replaceNativeText(script: NativeEditingScript, range: NativeText
       afterWrite({ anchor, head: anchor });
     }
     if (stray) return { kind: "written", stray: true };
-    if (!points) return WRITTEN;
+    if (!points) { if (markShot) markShot(); return WRITTEN; }
     const caret = Y.createRelativePositionFromTypeIndex(live.text, end, -1);
     const at = (offset: number | null, assoc: 0 | -1) => offset === null ? null
       : Y.createRelativePositionFromTypeIndex(live.text, live.from + Math.max(0, Math.min(added, offset)), assoc);
-    return { kind: "written", caret, selection: [at(points[0], 0), at(points[1], -1)] };
+    const selection = [at(points[0], 0), at(points[1], -1)] as const;
+    if (markShot) markShot();
+    return { kind: "written", caret, selection };
   }, reason => refuse(reason, runs), ({ prepared }) => adds ?? prepared?.length !== 0);
   if (result.kind === "written" && visualBeat && "strandCells" in script) script.updateShotNamesAfterReplace?.([visualBeat]);
   return result;
