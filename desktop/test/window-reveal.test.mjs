@@ -43,8 +43,9 @@ function page() {
 
 function fixture(t, throttle = true) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  desk = { shows: [], taken: [], focused: null, top: null };
-  const reveal = createWindowReveal({ focused: () => desk.focused, hidden: false, throttle });
+  desk = { shows: [], taken: [], behind: [], focused: null, top: null };
+  const made = createWindowReveal({ focused: () => desk.focused, hidden: false, throttle });
+  const reveal = { ...made, hold: (win, maximize) => made.hold(win, maximize, () => desk.behind.push(win.id)) };
   return { reveal, shows: desk.shows, reasons: () => reveal.shown().map((entry) => entry.reason) };
 }
 
@@ -64,6 +65,25 @@ test("a window that turns up later leaves the focus and the front with the first
       assert.equal(desk.focused, quick);
       assert.equal(desk.top, quick);
       assert.deepEqual(desk.taken, maximize ? [slow.id, quick.id] : []);
+      assert.deepEqual(desk.behind, [slow.id]);
+    });
+  }
+});
+
+test("the window the person asked for takes the focus and the front, whichever is drawn first", async (t) => {
+  for (const askedFirst of [false, true]) {
+    await t.test(askedFirst ? "it is drawn first" : "another is drawn first", (t) => {
+      const { reveal } = fixture(t);
+      const other = window_(), asked = window_();
+      reveal.hold(other, false);
+      reveal.hold(asked, false);
+      assert.equal(reveal.prefer(asked), true);
+      for (const win of askedFirst ? [asked, other] : [other, asked]) reveal.now(win, "content");
+      assert.equal(desk.focused, asked);
+      assert.equal(desk.top, asked);
+      assert.deepEqual(desk.taken.filter((id) => id === other.id), []);
+      assert.deepEqual(desk.behind, [other.id]);
+      assert.equal(reveal.prefer(asked), false);
     });
   }
 });

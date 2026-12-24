@@ -1216,7 +1216,8 @@ function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof
   windowsById.set(windowId, rec);
   if (lastFocusedWindowId === null) lastFocusedWindowId = windowId;
 
-  windowReveal.hold(win, rec.maximized);
+  const setBehind = (behind: boolean) => { rec.behind = behind; pushShellState(windowId); };
+  windowReveal.hold(win, rec.maximized, () => setBehind(true));
   win.webContents.on("did-fail-load", () => windowReveal.now(win, "failed"));
 
   win.loadURL("splitpage://tabstrip/index.html");
@@ -1234,13 +1235,9 @@ function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof
   win.on("focus", () => {
     lastFocusedWindowId = windowId;
     rec.lastFocusedAt = Date.now();
-    rec.behind = false;
-    pushShellState(windowId);
+    setBehind(false);
   });
-  win.on("blur", () => {
-    rec.behind = true;
-    pushShellState(windowId);
-  });
+  win.on("blur", () => setBehind(true));
 
   win.on("resize", () => { layoutWindow(windowId); scheduleBoundsSave(windowId); });
   win.on("move", () => scheduleBoundsSave(windowId));
@@ -1861,7 +1858,7 @@ function focusWindow(windowId: string | null | undefined) {
   if (!w || w.win.isDestroyed()) return;
   lastFocusedWindowId = windowId as string;
   // why: a window still waiting for its page is shown, and takes focus, only once
-  if (TEST_MODE || windowReveal.waiting(w.win)) return;
+  if (windowReveal.prefer(w.win) || TEST_MODE) return;
   if (w.win.isMinimized()) w.win.restore();
   w.win.show();
   w.win.focus();
@@ -2625,8 +2622,9 @@ app.whenReady().then(async () => {
   restoreSessionAtLaunch(draftInit);
   finishLaunchRestore();
 
-  registerActivate();
+  // why: first, so the window that listener opens when there is none still waits for its page
   app.on("activate", () => windowReveal.all("asked"));
+  registerActivate();
 });
 
 app.on("before-quit", saveFinalPlaces);

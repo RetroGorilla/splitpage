@@ -15,6 +15,7 @@ interface Held {
   painted: boolean;
   timer: ReturnType<typeof setTimeout> | undefined;
   awake: Set<WebContents>;
+  leftBehind: () => void;
 }
 
 function createWindowReveal({ focused, hidden, throttle }: {
@@ -35,9 +36,11 @@ function createWindowReveal({ focused, hidden, throttle }: {
   }
 
   // why: a window that turns up after another of its launch must not take the keys from the person typing in that one
-  function show(win: BrowserWindow, { maximize, quiet }: Held): void {
+  function show(win: BrowserWindow, { maximize, quiet, leftBehind }: Held): void {
     if (hidden) return;
     const front = quiet ? focused() : null;
+    // why: a window that was never in front gets no blur to say it is not
+    if (quiet) leftBehind();
     if (maximize) win.maximize();
     if (!quiet) {
       win.show();
@@ -60,8 +63,15 @@ function createWindowReveal({ focused, hidden, throttle }: {
     }
   }
 
-  function hold(win: BrowserWindow, maximize: boolean): void {
-    const entry: Held = { maximize, quiet: false, shellReady: false, painted: false, timer: undefined, awake: new Set() };
+  // why: the person asked for this one, so it takes the focus even when another of its launch is drawn first
+  function prefer(win: BrowserWindow): boolean {
+    if (!held.has(win)) return false;
+    for (const [other, entry] of held) entry.quiet = other !== win;
+    return true;
+  }
+
+  function hold(win: BrowserWindow, maximize: boolean, leftBehind: () => void): void {
+    const entry: Held = { maximize, quiet: false, shellReady: false, painted: false, timer: undefined, awake: new Set(), leftBehind };
     held.set(win, entry);
     win.once("closed", () => { forget(win); });
     win.once("ready-to-show", () => {
@@ -115,7 +125,7 @@ function createWindowReveal({ focused, hidden, throttle }: {
     hurried = true;
   }
 
-  return { hold, warm, contentReady, now, all, hurry, waiting: (win: BrowserWindow) => held.has(win), shown: () => shown.slice() };
+  return { hold, prefer, warm, contentReady, now, all, hurry, waiting: (win: BrowserWindow) => held.has(win), shown: () => shown.slice() };
 }
 
 export type { createWindowReveal };
