@@ -48,7 +48,7 @@ test("the export dialog counts all the pictures each format includes", { timeout
     assert.match(exportSummary(action), /\b3 pictures included\b/);
   }
   assert.match(exportSummary("export-md"), /\b3 pictures in a zip\b/);
-  assert.match(exportSummary("export-md-table"), /\b1 picture included\b/);
+  assert.match(exportSummary("export-md-table"), /\b3 pictures included\b/);
 });
 
 test("the export dialog names the Markdown ZIP when a video precedes the beat's only picture", { timeout: 5000 }, async () => {
@@ -66,5 +66,5 @@ test("the export dialog names the Markdown ZIP when a video precedes the beat's 
   assert.equal(archive.names.filter((name) => name.startsWith("images/")).length, 1);
   assert.equal(exportFileNameFor("export-md"), made.filename);
   assert.match(exportSummary("export-md"), /\b1 picture in a zip\b/);
-  assert.doesNotMatch(exportSummary("export-md-table"), /\bpictures? included\b/);
+  assert.match(exportSummary("export-md-table"), /\b1 picture included\b/);
 });

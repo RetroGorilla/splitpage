@@ -29,6 +29,7 @@ import { useNativeWriterClientId } from "../native/client-id.ts";
 import { renameNativeHeading } from "../native/heading-commands.ts";
 import { galleryContentAdded } from "../native/record-commands.ts";
 import { followNativeShotNames } from "../native/registry-commands.ts";
+import { planNativeSavedRecords } from "../native/saved-records.ts";
 import { nativeBusy, nativeCallbackGuard } from "../native/script.ts";
 import type { StrandEditingScript } from "../native/script.ts";
 import { followCommentCopies } from "./comment-copies.ts";
@@ -80,13 +81,13 @@ function split(script: LiveScript, range: NativeTextRange, remove: boolean) {
 }
 
 function add(script: LiveScript, index: number, content: Omit<NativeWriterEdit["create"][number], "id">,
-  stamp?: NativeEditStamp, transfer?: string) {
+  stamp?: NativeEditStamp, transfer?: string, before?: readonly (() => void)[]) {
   const created = mintNativeId(script.doc, "r");
   const order: NativeWriterEdit["order"] = script.reader.rankedOrder().map(({ id, kind }) => ({ id, kind }));
   order.splice(index, 0, { kind: "beat", id: created });
   const result = writeFlow(script.engine, script, { order, create: [{ ...content, id: created }],
     paragraphs: transfer ? [{ id: transfer, start: false }] : [], stamped: [created],
-    splices: [], marks: [], removeBeats: [], removeHeadings: [], removeComments: [] }, stamp);
+    splices: [], marks: [], removeBeats: [], removeHeadings: [], removeComments: [] }, stamp, undefined, before);
   return result.kind === "written" ? { kind: "written", created } as const : refused("text");
 }
 
@@ -115,7 +116,11 @@ const edits: SessionEdits<LiveScript> = {
     const after = order.findIndex(entry => entry.kind === "row" && entry.id === left);
     const before = order.findIndex(entry => entry.kind === "row" && entry.id === right);
     const heading = order.findIndex(entry => entry.kind === "heading" && entry.id === scene);
-    return add(script, after >= 0 ? after + 1 : before >= 0 ? before : heading + 1, saved);
+    const writes: (() => void)[] = [];
+    let beat;
+    try { beat = planNativeSavedRecords(script, saved, writes); } catch { return refused("stored"); }
+    const { narration, visual, fields } = beat;
+    return add(script, after >= 0 ? after + 1 : before >= 0 ? before : heading + 1, { narration, visual, fields }, undefined, undefined, writes);
   },
   splitNativeVisual(script, id, expected, shownFrom, shownTo, stamp) {
     const denied = available(script);

@@ -14,7 +14,6 @@ const { createHash, randomUUID }: typeof NodeCrypto = require("node:crypto");
 const ID = /^[A-Za-z0-9_-]{1,64}(?![\s\S])/;
 const HASH = /^[a-f0-9]{64}(?![\s\S])/;
 const REPLICA = /^[A-Za-z0-9_-]{1,64}\/[A-Za-z0-9_-]{1,64}(?![\s\S])/;
-const TOKEN = /^[A-Za-z0-9_-]{43}(?![\s\S])/;
 
 type PendingShare = { creationId: string; contentHash: string; relay: string; replica?: string };
 type ShareJournal = { pending: PendingShare[]; abandon: Record<string, string[]> };
@@ -23,22 +22,22 @@ function sha256(value: string | Uint8Array): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
-function decodeCreation(data: unknown, address: string, deployment: string | null): ShareScriptCreation {
+function decodeCreation(data: unknown, address: string, deployment: string | null,
+  isScriptToken: typeof LinkPassword.isScriptToken): ShareScriptCreation {
   if (!data || typeof data !== "object" || !deployment || !ID.test(deployment)) return { kind: "failed" };
   const { scriptId, owner, guest, passwordRequired } = data as {
     scriptId?: string; owner?: { token?: string }; guest?: { token?: string }; passwordRequired?: unknown
   };
   if (typeof scriptId !== "string" || !ID.test(scriptId)) return { kind: "failed" };
   if (owner === undefined && guest === undefined) return { kind: "already-used" };
-  if (typeof owner?.token !== "string" || !TOKEN.test(owner.token) ||
-      typeof guest?.token !== "string" || !TOKEN.test(guest.token)) return { kind: "failed" };
+  if (!isScriptToken(owner?.token) || !isScriptToken(guest?.token)) return { kind: "failed" };
   return { kind: "created", address, deployment, scriptId, owner: owner.token, guest: guest.token,
     ...(passwordRequired === true && { passwordRequired }) };
 }
 
-async function invitationToken(response: Response): Promise<string> {
+async function invitationToken(response: Response, isScriptToken: typeof LinkPassword.isScriptToken): Promise<string> {
   const data = await response.json() as { token?: unknown } | null;
-  if (typeof data?.token !== "string" || !TOKEN.test(data.token)) throw new Error("Invalid relay invitation.");
+  if (!isScriptToken(data?.token)) throw new Error("Invalid relay invitation.");
   return data.token;
 }
 
@@ -164,7 +163,7 @@ function createRelayOwner(userData: string, keyStore: {
         body: JSON.stringify({ role: "owner", label: "Splitpage desktop" })
       });
       if (result.kind !== "response" || result.response.status !== 201) throw new Error("Could not issue owner invitation.");
-      return { ...membership, role: "owner" as const, token: await invitationToken(result.response) };
+      return { ...membership, role: "owner" as const, token: await invitationToken(result.response, passwordPolicy.isScriptToken) };
     }
     if (membership.role !== "owner") throw new Error("Owner membership required.");
     if (operation === "set-password" || operation === "remove-password") {
@@ -183,7 +182,7 @@ function createRelayOwner(userData: string, keyStore: {
     if (operation === "reset") {
       const response = await send("POST", "/reset", membership.token);
       if (!response.ok) throw new Error("Could not reset guest invitation.");
-      return { ...membership, guestLinkToken: await invitationToken(response) };
+      return { ...membership, guestLinkToken: await invitationToken(response, passwordPolicy.isScriptToken) };
     }
     if (operation === "stop") {
       if ((await send("DELETE", "", membership.token)).status !== 204) throw new Error("Could not delete shared script.");
@@ -347,7 +346,8 @@ function createShareCreations(userData: string, owner: ReturnType<typeof createR
         return { kind: response.status === 413 ? "too-large" : "failed" };
       }
       let created: ShareScriptCreation;
-      try { created = decodeCreation(await response.json(), address, response.headers.get("Splitpage-Deployment")); }
+      try { created = decodeCreation(await response.json(), address, response.headers.get("Splitpage-Deployment"),
+        owner.passwordPolicy.isScriptToken); }
       catch { return { kind: "unreachable" }; }
       if (created.kind === "created") {
         if (!!created.passwordRequired !== (password !== undefined)) {

@@ -63,10 +63,12 @@ async function restoreSnapshot(id: string, opts?: SnapshotRestoreRequest): Promi
     if (moved()) return "changed";
     if (historyRefused()) return "refused";
     if (!snap) return "missing";
+    if (snap === "unreadable") return "unreadable";
     let parsed: unknown = null;
     try { parsed = JSON.parse(snap.stateJson as string); } catch (e) { parsed = null; }
     if (!parsed || typeof parsed !== "object" || !Array.isArray((parsed as { rows?: unknown }).rows)) return "corrupt";
 
+    if (!ports.writeOpenBoxes()) return "open-box";
     let stored = false;
     for (let attempt = 0; attempt < RESTORE_BACKUP_ATTEMPTS; attempt++) {
       const stateAtCapture = currentDocument();
@@ -76,6 +78,7 @@ async function restoreSnapshot(id: string, opts?: SnapshotRestoreRequest): Promi
       const result = await ticket.done;
       if (moved()) return "changed";
       if (historyRefused()) return "refused";
+      if (!ports.writeOpenBoxes()) return "open-box";
       stored = !!(result && result.stored);
       if (currentDocument() === stateAtCapture && saveChanges() === seqAtCapture) break;
       stored = false;

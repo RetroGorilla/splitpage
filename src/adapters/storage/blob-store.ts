@@ -263,7 +263,9 @@ export function createBlobStore(host: BlobStoreHost): BlobStore {
     const list = uniqueStrings(shas);
     if (!list.length) return Promise.resolve([]);
     return resolveBackend().then(function (b) {
-      return Promise.all(list.map(function (sha) { return persistBlob(b, sha); }));
+      return Promise.all(list.map(function (sha) { return persistBlob(b, sha); }))
+        // why: memory goes with the page, so a record kept longer must carry these pictures itself
+        .then(function (ok) { return unavailableFallbacks.has(b) ? ok.map(function () { return false; }) : ok; });
     }).then(function (ok) {
       return list.filter(function (_sha, i) { return !ok[i]; });
     }, function () { return list.slice(); });

@@ -29,6 +29,11 @@ export function createToasts(window: Window): NoticePort & { showAdvisory: (mess
     back?.focus({ preventScroll: true });
   }
 
+  // why: the end also moves when a font loads or the window shrinks, so only a list scrolled back up is left alone
+  function following(host: HTMLElement): boolean {
+    return host.scrollTop >= placedAt || host.scrollTop + host.clientHeight >= host.scrollHeight - 1;
+  }
+
   function add(message: string, kind: NoticeKind | undefined, sticky: boolean | undefined,
     actions: readonly NoticeChoice[] = [], onDismiss?: () => void, atStart = false): Toast {
     const host = document.getElementById("toast-host") as HTMLElement;
@@ -48,7 +53,10 @@ export function createToasts(window: Window): NoticePort & { showAdvisory: (mess
       el.classList.add("is-leaving");
       window.setTimeout(() => {
         const ownedFocus = el.contains(document.activeElement);
+        const followed = following(host);
         el.remove();
+        // why: a shorter list pulls the scroll back, which must not read as someone scrolling up
+        if (followed) placedAt = host.scrollTop;
         announcement.remove();
         if (ownedFocus) restoreFocus(origin);
       }, LEAVE_MS);
@@ -78,15 +86,14 @@ export function createToasts(window: Window): NoticePort & { showAdvisory: (mess
     el.refresh = () => {
       if (leaving) return;
       const focused = el.contains(document.activeElement) ? document.activeElement as HTMLElement : null;
-      // why: the end also moves when a font loads or the window shrinks, so only a list scrolled back up is left alone
-      const following = host.scrollTop >= placedAt || host.scrollTop + host.clientHeight >= host.scrollHeight - 1;
+      const followed = following(host);
       if (atStart) {
         if (host.firstElementChild !== el) host.prepend(el);
       } else if (host.lastElementChild !== el) {
         host.appendChild(el);
         focused?.focus({ preventScroll: true });
       }
-      if (following) {
+      if (followed) {
         host.scrollTop = host.scrollHeight;
         placedAt = host.scrollTop;
       }

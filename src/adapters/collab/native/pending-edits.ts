@@ -1,5 +1,7 @@
+import type { SavedBeatRecords } from "../../../application/collaboration/offline-clashes.ts";
 import { cleanMarks, orderedMarks, sameMarks } from "../../../core/text/runs.ts";
 import type { Marks } from "../../../core/text/runs.ts";
+import { nativeSavedRecords } from "./beat-records.ts";
 import { addNoticeEffects,currentNoticeEffects, noticeEffects } from "./notice-effects.ts";
 import type { NativeNoticePeriods } from "./notice-effects.ts";
 import type { NativeReadBeat, NativeScriptReader } from "./reader.ts";
@@ -13,6 +15,7 @@ export interface NativeBeatPlacement {
 }
 
 export interface NativeSavedBeat extends NativeReadBeat {
+  readonly records?: SavedBeatRecords;
   readonly placement: NativeBeatPlacement;
 }
 
@@ -143,8 +146,9 @@ function isEncodedPlacement(value: unknown, orderCount: number): boolean {
     && value.order < orderCount;
 }
 
-export function encodeNativePendingEdits(data: NativePendingEditsData, lastRestore = 0): Uint8Array {
-  return textEncoder.encode(JSON.stringify({ version: NATIVE_PENDING_EDITS_SCHEMA_VERSION, data, ...(lastRestore > 0 && { lastRestore }) }));
+export function encodeNativePendingEdits(data: NativePendingEditsData, lastRestore = 0, unconfirmed?: boolean): Uint8Array {
+  return textEncoder.encode(JSON.stringify({ version: NATIVE_PENDING_EDITS_SCHEMA_VERSION, data, ...(lastRestore > 0 && { lastRestore }),
+    ...(unconfirmed !== undefined && { unconfirmed }) }));
 }
 
 export function decodeNativePendingEdits(bytes: Uint8Array): NativePendingEditsData {
@@ -162,9 +166,10 @@ export function readNativeReplicaJournal(bytes: Uint8Array) {
   if (parsed.version !== NATIVE_PENDING_EDITS_SCHEMA_VERSION) {
     throw new DOMException(`Unsupported pending edits journal version: ${parsed.version}`, "VersionError");
   }
-  const { data, lastRestore } = parsed;
+  const { data, lastRestore, unconfirmed } = parsed;
   return {
     lastRestore: isNonNegativeInt(lastRestore) ? lastRestore : 0,
+    unconfirmed: typeof unconfirmed === "boolean" ? unconfirmed : undefined,
     decodeEdits: () => decodeNativePendingEditsData(data)
   };
 }
@@ -241,13 +246,15 @@ export function nativeBeatPlacements(reader: NoticeReader) {
   return { placements, headings };
 }
 
-export function nativeHistoryOutline(reader: NoticeReader) {
-  const { placements } = nativeBeatPlacements(reader);
+export function nativeHistoryOutline(reader: NoticeReader & Pick<NativeScriptReader, "document">) {
+  const { placements } = nativeBeatPlacements(reader), recordsOf = nativeSavedRecords(reader.document());
   return reader.outline().flatMap<{ heading: string } | { beat: NativeSavedBeat }>(entry => {
     if (entry.kind === "heading") return [{ heading: entry.name }];
     return (reader.row(entry.id)?.members ?? []).flatMap(id => {
       const beat = reader.historyBeat(id), placement = placements.get(id);
-      return beat && placement ? [{ beat: { ...beat, placement } }] : [];
+      if (!beat || !placement) return [];
+      const records = recordsOf(beat);
+      return [{ beat: { ...beat, placement, ...(records && { records }) } }];
     });
   });
 }

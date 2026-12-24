@@ -16,21 +16,21 @@
     {"file":"desktop/drafts.ts","lines":857},
     {"file":"desktop/drafts.ts","function":"createDraftStore","lines":728},
 
-    {"file":"desktop/history-fs-backend.ts","function":"createHistoryFsBackend","lines":349},
+    {"file":"desktop/history-fs-backend.ts","function":"createHistoryFsBackend","lines":345},
 
     {"file":"desktop/main.ts","lines":2682},
 
     {"file":"desktop/prompter-share.ts","function":"createPrompterShare","lines":350},
 
-    {"file":"shared/history-store.ts","lines":903},
-    {"file":"shared/history-store.ts","function":"createHistoryStore","lines":478},
+    {"file":"shared/history-store.ts","lines":894},
+    {"file":"shared/history-store.ts","function":"createHistoryStore","lines":473},
 
     {"file":"src/adapters/collab/format4/live-reader.ts","function":"liveReader","lines":387},
 
     {"file":"src/adapters/collab/native/editing-session.ts","lines":821},
     {"file":"src/adapters/collab/native/editing-session.ts","function":"openEditingSession","lines":686},
 
-    {"file":"src/adapters/collab/native/local-store.ts","function":"attachNativeLocalStore","lines":346},
+    {"file":"src/adapters/collab/native/local-store.ts","function":"attachNativeLocalStore","lines":339},
 
     {"file":"src/adapters/collab/native/reader.ts","lines":1846},
 

@@ -116,6 +116,8 @@ export function mountBrollPanelStateFeature(): BrollPanelState {
       rows: portRows,
       records: {
         brollEntries: () => broll.owner()?.brollEntries() ?? [],
+        brollNameFits: entry => broll.owner()?.brollNameFits(entry) ?? true,
+        settledId: id => broll.owner()?.settledId(id) ?? id,
         renameBrollInScript: (entry, name, quiet) => broll.owner()?.renameBrollInScript(entry, name, quiet) ?? NOTHING_RAN,
         updateBrollBadge: () => broll.owner()?.updateBrollBadge()
       }

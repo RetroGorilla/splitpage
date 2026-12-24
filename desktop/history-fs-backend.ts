@@ -5,6 +5,7 @@ import type * as NodePath from "node:path";
 import type * as NodeCrypto from "node:crypto";
 import type { SharedHistoryIndex, SharedHistoryTransaction, projectHistoryBucket as ProjectHistoryBucket } from "../shared/history-store.ts";
 import type { createBlobStore as CreateBlobStore, isSha256 as IsSha256 } from "./blob-store.ts";
+import type { createHistoryWaitingList as CreateHistoryWaitingList } from "./history-waiting-list.ts";
 
 type HistoryFsFields = Record<string, unknown>;
 type HistoryFsDocument = { formatVersion: number; buckets: SharedHistoryIndex; trash: string[]; migratedFrom?: number };
@@ -22,6 +23,7 @@ const { createBlobStore, isSha256 }: {
   createBlobStore: typeof CreateBlobStore;
   isSha256: typeof IsSha256;
 } = require("./blob-store.ts");
+const { createHistoryWaitingList }: { createHistoryWaitingList: typeof CreateHistoryWaitingList } = require("./history-waiting-list.ts");
 
 const FORMAT_VERSION = 2;
 const INDEX_FILE = "index.json";
@@ -99,11 +101,11 @@ function createHistoryFsBackend(opts?: HistoryFsOptions | null) {
   let openError: unknown = null;
   let loadedFrom: string | null = null;
   let doc = emptyDoc();
-  let gone = new Set<string>();
-  const orphans = new Set<string>();
   let chain = Promise.resolve();
   let dead = false;
   const counts = { exclusive: 0, commit: 0, put: 0, unlinked: 0 };
+
+  const list = createHistoryWaitingList({ bodies, beforeUnlink: (s) => hook("beforeUnlink", s), onUnlinked: () => { counts.unlinked++; } });
 
   async function hook(name: string, ...args: string[]) {
     if (!hooks || typeof hooks[name] !== "function") return;
@@ -271,9 +273,9 @@ function createHistoryFsBackend(opts?: HistoryFsOptions | null) {
 
   function open() {
     if (!openPromise) {
-      openPromise = doOpen().then(() => ({ readOnly, loadedFrom }), (err) => {
+      openPromise = doOpen().then(() => { openError = null; return { readOnly, loadedFrom }; }, (err) => {
         openError = err;
-        if (!dead) state = "failed";
+        if (!dead) { state = "failed"; openPromise = null; }
         throw err;
       });
       openPromise.catch(noop);
@@ -325,7 +327,7 @@ function createHistoryFsBackend(opts?: HistoryFsOptions | null) {
         const r = await bodies.put(sha, Buffer.from(text, "utf8"));
         if (!r.ok) throw codedError(bodyErrorCode(r.code), `history: body write failed (${r.code})`);
         putShas.push(sha);
-        gone.delete(sha);
+        list.written(sha);
         await hook("afterBodyPut", sha);
       },
 
@@ -340,18 +342,8 @@ function createHistoryFsBackend(opts?: HistoryFsOptions | null) {
           else Reflect.deleteProperty(buckets, b);
         }
         const named = namedShas(buckets);
-        const eligible = doc.trash.filter((s) => !named.has(s) && !gone.has(s));
-        const trash: string[] = [];
-        const seen = new Set<string>();
-        const add = (s: unknown) => {
-          if (!isSha256(s) || seen.has(s) || named.has(s) || gone.has(s)) return;
-          seen.add(s);
-          trash.push(s);
-        };
-        (Array.isArray(dropped) ? dropped : []).forEach(add);
-        putShas.forEach((s) => { if (!named.has(s)) add(s); });
-        doc.trash.forEach(add);
-        orphans.forEach(add);
+        const eligible = list.waiting(doc.trash, named);
+        const trash = list.next(doc.trash, dropped, putShas, named);
         const next: HistoryFsDocument = { formatVersion: FORMAT_VERSION, buckets, trash };
         if (doc.migratedFrom != null) next.migratedFrom = doc.migratedFrom;
 
@@ -359,14 +351,22 @@ function createHistoryFsBackend(opts?: HistoryFsOptions | null) {
         await writeGeneration(next);
         committed = true;
         doc = next;
-        gone = new Set();
-        orphans.clear();
+        list.settled();
+        await list.unlink(eligible);
+      },
 
-        for (const s of eligible) {
-          await hook("beforeUnlink", s);
-          await bodies.delete(s);
-          if (!(await bodies.has(s))) { gone.add(s); counts.unlinked++; }
-        }
+      reclaim: async () => {
+        check("reclaim", true);
+        const named = namedShas(doc.buckets);
+        const freed = await list.unlink(list.inNoIndex(doc.trash, named));
+        const trash = list.waiting(doc.trash, named);
+        if (!trash.length) return freed;
+        const next: HistoryFsDocument = { ...doc, trash };
+        // why: this makes the current index the previous one too, so no index a crash can fall back to names them
+        try { await writeGeneration(next); } catch (err) { if (dead || !freed) throw err; return freed; }
+        doc = next;
+        list.listed();
+        return freed + await list.unlink(trash);
       }
     };
 
@@ -375,8 +375,7 @@ function createHistoryFsBackend(opts?: HistoryFsOptions | null) {
       finish() {
         active = false;
         if (committed || dead) return;
-        const named = namedShas(doc.buckets);
-        for (const s of putShas) if (!named.has(s)) orphans.add(s);
+        list.left(putShas, namedShas(doc.buckets));
       }
     };
   }
@@ -410,8 +409,7 @@ function createHistoryFsBackend(opts?: HistoryFsOptions | null) {
     inspect: () => ({
       state, readOnly, loadedFrom,
       index: JSON.parse(JSON.stringify(doc)),
-      gone: [...gone],
-      orphans: [...orphans]
+      ...list.inspect()
     }),
     bodies,
     paths: { dir, index: indexPath, prev: prevPath, format: formatPath, bodies: path.join(dir, BODIES_DIR) }

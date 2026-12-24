@@ -4,7 +4,7 @@ import { applyUpdate, Doc, encodeStateAsUpdate } from "yjs";
 import { readPermissionsChange } from "../shared/collaboration-ownership.ts";
 import { isSharingChange } from "../shared/collaboration-sharing.ts";
 import { isSha256Hex } from "../shared/blob-policy.ts";
-import { LINK_PASSWORD_MAX, PASSWORD_SHARE_TYPE, validLinkPassword } from "../shared/link-password.ts";
+import { isScriptToken, LINK_PASSWORD_MAX, PASSWORD_SHARE_TYPE, validLinkPassword } from "../shared/link-password.ts";
 import { HostedScriptLimit, hostingCreator } from "./access.ts";
 import type { InvitationRole, IssuedInvitation, scriptAccess } from "./access.ts";
 import type { relayAccounts } from "./accounts.ts";
@@ -118,7 +118,7 @@ async function readJsonBody(request: IncomingMessage): Promise<unknown> {
 function linkTokenOf(payload: unknown): string {
   const token = payload && typeof payload === "object" && !Array.isArray(payload) && Object.keys(payload).length === 1
     ? (payload as Record<string, unknown>).token : undefined;
-  if (typeof token !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(token)) throw new RequestError(400);
+  if (!isScriptToken(token)) throw new RequestError(400);
   return token;
 }
 

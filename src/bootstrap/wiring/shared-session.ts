@@ -93,6 +93,7 @@ export interface SharedEditorBackend {
   readonly isComposing?: () => boolean;
   readonly beforeDocumentSwitch?: () => string | null;
   readonly beforeExplicitLeave?: () => void;
+  readonly unconfirmedEdits?: () => boolean;
   readonly captureSelection?: (entering: boolean) => { readonly dispose: () => void; readonly restore: () => void } | null;
   readonly abandon?: () => void;
   readonly drop?: () => void;
@@ -127,6 +128,7 @@ export interface SharedEditorBackend {
 type OpenBackend = (hydration: ValidatedDocument, failedClose: () => boolean, attempt: (step: () => void) => boolean) => SharedEditorBackend;
 
 let running: Running | null = null;
+const unconfirmedCopies = new WeakSet<ValidatedDocument>();
 const installedBackends: { backend: SharedEditorBackend }[] = [];
 
 export function installNativeBackend(backend: SharedEditorBackend): () => void {
@@ -136,6 +138,11 @@ export function installNativeBackend(backend: SharedEditorBackend): () => void {
     const index = installedBackends.indexOf(entry);
     if (index !== -1) installedBackends.splice(index, 1);
   };
+}
+
+export function confirmedMergeBase(): ValidatedDocument | null {
+  const base = mergeBase();
+  return base && unconfirmedCopies.has(base) ? null : base;
 }
 
 export function activeBackend(): SharedEditorBackend | null {
@@ -428,13 +435,17 @@ function leaveAvailableSession(ports: SharedSwitchPorts, preserveSelection: bool
   // why: the restart may still settle typing into the session; from here to the landing nothing more is accepted
   holds.session = now.session.hold(SHARED_SWITCHING);
   holds.commands = holdSessionCommands(SHARED_SWITCHING);
-  let landed: ValidatedDocument;
+  let landed: ValidatedDocument, unconfirmed = false;
   try {
     resumeIngress = now.backend.stopIngress?.();
     // why: the copy is taken after the bindings settled on restart, and admission stays closed until it has landed
     const current = now.backend.landing();
     landed = ports.migrate({ ...(current ? copyOf(current) : now.kept), docId: fileDocId ?? ports.docId() });
-    if (explicitLeave) now.backend.beforeExplicitLeave?.();
+    if (explicitLeave) {
+      // why: leaving erases the copy on this device, so edits the relay never confirmed are then only in this script
+      unconfirmed = now.backend.unconfirmedEdits?.() ?? false;
+      now.backend.beforeExplicitLeave?.();
+    }
   } catch (error) { return keep(error); }
   now.backend.live(false);
   let swap: OwnerSwap;
@@ -467,7 +478,11 @@ function leaveAvailableSession(ports: SharedSwitchPorts, preserveSelection: bool
     if (landedDocument && sessionStarted() && !sharedSession() && documentReader.current() === landedDocument) faults.attempt(selection.restore);
   }
   // why: a copy landed by choice is still in the shared script, and one a failure landed may be the only one there is
-  if ((explicitLeave || documentSwitch) && !recovered) faults.attempt(() => { holdMergeBase(cloneState(landed)); });
+  if ((explicitLeave || documentSwitch) && !recovered) faults.attempt(() => {
+    holdMergeBase(cloneState(landed));
+    const base = mergeBase();
+    if (base && unconfirmed && fileDocId === undefined) unconfirmedCopies.add(base);
+  });
   const left = ports.left;
   if (left) faults.attempt(() => { left(true); });
   faults.report(ports);

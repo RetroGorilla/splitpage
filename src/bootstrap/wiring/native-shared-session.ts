@@ -28,6 +28,8 @@ import { nativeUndoRoute } from "./native-shared-undo.ts";
 import { createNativePresenceCarets } from "./native-presence-carets.ts";
 import { paintGuard } from "./editor-owners.ts";
 import { notices } from "./ports/effects.ts";
+import { trackUnconfirmedEdits } from "./unconfirmed-edits.ts";
+import type { UnconfirmedEdits } from "./unconfirmed-edits.ts";
 import { viewFlags } from "./preferences-owner.ts";
 import { currentRowsRender } from "./render.ts";
 import { editAllowed, pendingAttribution, requestRefresh } from "./session-owner.ts";
@@ -110,6 +112,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
   let input: ReturnType<typeof mountNativeSharedInput> | null = null, terminal: Uint8Array | null = null;
   let commandSession: Parameters<SharedEditorBackend["bind"]>[0] | null = null;
   let stopRecords: (() => void) | null = null;
+  let unconfirmed: UnconfirmedEdits | null = null;
   const records = createNativeEditorRecords(native, () => commandSession, currentEditor(), ports.now, ports.report,
     () => input?.finish(undefined, false, true) ?? null, writes ? (...args) => {
       const result = writes.restoreImage(...args);
@@ -365,7 +368,9 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       : captureNativeSwitchSelection(native, entering, () => !native.isClosingOrClosed() && published === native.revision()),
     abandon: () => { input?.abandonComposition(); },
     drop: () => { writerControls()?.writerFlowControl()?.discardVisual?.(); },
+    unconfirmedEdits: () => unconfirmed?.any() ?? false,
     start: () => {
+      if (mode === "shared") unconfirmed ??= trackUnconfirmedEdits(native);
       initial = enterSharedDocument(readPaint());
       shotAlternatives = native.shotAlternatives();
       published = native.revision();
@@ -381,7 +386,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
     isClosingOrClosed: native.isClosingOrClosed,
     landing,
     live: () => {},
-    dispose: attempt => { attempt(stop); attempt(native.close); }
+    dispose: attempt => { attempt(() => { unconfirmed?.dispose(); }); attempt(stop); attempt(native.close); }
   };
   return { backend, native };
 }

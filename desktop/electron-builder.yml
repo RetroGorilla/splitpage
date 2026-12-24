@@ -32,6 +32,7 @@ files:
   - close-quit.ts
   - refused-files.ts
   - menu-commands.ts
+  - view-menu.ts
   - unreachable-tabs.ts
   - session-restore.ts
   - close-keep.ts
@@ -42,6 +43,7 @@ files:
   - voice-helper.ts
   - chromium-browsers.ts
   - history-fs-backend.ts
+  - history-waiting-list.ts
   - desktop-state.ts
   - update-release.ts
   - file-service.ts

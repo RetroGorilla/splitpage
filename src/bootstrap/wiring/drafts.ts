@@ -4,6 +4,8 @@ import { startDrafts as mountDrafts } from "../../application/recovery/drafts.ts
 import type { DraftsMount, DraftsPorts } from "../../application/recovery/drafts-ports.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import { documentEntry } from "./ports/document-entry.ts";
+import { openBoxNames, writeOpenBoxes } from "./ports/open-boxes.ts";
+import { wordsLeftNotice } from "../../application/editing/open-boxes.ts";
 import { desktopPort } from "../../adapters/desktop/desktop-port.ts";
 import { makeDesktopHandle } from "../../adapters/desktop/desktop-handle.ts";
 import { parseProjectFileState } from "../../adapters/formats/project-file.ts";
@@ -19,7 +21,8 @@ import { resetProductionPanelState } from "./production-editing-owners.ts";
 import { applyStashedWork, captureRestore, desktopDrafts, draftResume, stillRestoring } from "./recovery-owners.ts";
 import type { LegacyDraftPorts } from "./recovery-owners.ts";
 import { saveChanges, unsavedEdits } from "./save-owners.ts";
-import { mergeBase, noteAbsorbedDirty } from "./session-owner.ts";
+import { noteAbsorbedDirty } from "./session-owner.ts";
+import { confirmedMergeBase } from "./shared-session.ts";
 import { documentOpenings, openDocument } from "./transition-owners.ts";
 import { documentReader as portDocument } from "./ports/document.ts";
 import { lateNotices } from "./ports/effects.ts";
@@ -42,7 +45,7 @@ function draftsPorts(): DraftsPorts {
     report: (error) => { if (window.console && window.console.error) window.console.error(error); },
     document: portDocument,
     settleInput: settleBeforeCapture,
-    session: { mergeBase: () => mergeBase(), noteAbsorbedDirty: (reason) => { noteAbsorbedDirty(reason as Parameters<typeof noteAbsorbedDirty>[0]); } },
+    session: { mergeBase: confirmedMergeBase, noteAbsorbedDirty: (reason) => { noteAbsorbedDirty(reason as Parameters<typeof noteAbsorbedDirty>[0]); } },
     place: portPlace,
     markWrittenOut: (on) => { documentLocation().markWrittenOut(on); },
     saves: { unsaved: () => unsavedEdits(), editSeq: () => saveChanges() },
@@ -52,6 +55,8 @@ function draftsPorts(): DraftsPorts {
     history: portHistory,
     transitions: portTransitions,
     documents: { open: (opening) => openDocument(opening as Parameters<typeof openDocument>[0]) },
+    writeOpenBoxes,
+    openBoxNames,
     resetProductionPanel: () => { resetProductionPanelState(); },
     pictures: { persist: (refs) => persist(refs), inline: (json, failed) => inlineStateJson(json, failed) as string },
     files: {
@@ -145,7 +150,12 @@ export function applyTakenDraft(taken: unknown): Promise<string> {
 
 export function openUnsavedCopy(doc: ValidatedDocument, keep: string, notice: string): boolean {
   const mounted = drafts.owner();
-  if (!mounted || documentEntry.before()) return false;
+  if (!mounted) return false;
+  if (!writeOpenBoxes()) {
+    lateNotices.show(wordsLeftNotice(openBoxNames()), "warn");
+    return false;
+  }
+  if (documentEntry.before()) return false;
   mounted.openUnsavedCopy(doc, keep, notice);
   return true;
 }

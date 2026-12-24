@@ -75,6 +75,7 @@ export interface TagSheetOverviewLinks {
 export interface TagSheetPorts {
   readonly mergedTagId?: (id: string) => string | null;
   readonly removedInspector?: (words: string) => void;
+  readonly mergedName?: (name: string) => void;
   readonly document: Pick<DocumentReader, "current" | "numbering" | "onReplaced">;
   readonly sessions: { readonly switching: () => boolean };
   readonly production: Pick<ProductionIndexOwner, "entries">;
@@ -200,6 +201,8 @@ export interface PlainTagControl {
   readonly finishEditing: (cell?: Element, cancel?: boolean) => boolean;
   readonly finishOccurrenceDraft: () => void;
   readonly draftingOccurrence: (cell: Element) => boolean;
+  readonly heldBeat: () => HTMLElement | null;
+  readonly whilePainting: (paint: () => void) => boolean;
   readonly composingOccurrence: () => boolean;
   readonly noteInput: (cellEl: Element) => void;
   readonly cancel: () => void;

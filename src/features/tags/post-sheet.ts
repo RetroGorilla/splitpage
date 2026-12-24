@@ -108,7 +108,7 @@ export function createPostSheetViews(given: TagSheetPorts): TagSheetViewSet {
       const name = value(form, "name").trim();
       return !name || !ports.writers.addItem(value(form, "cat") === "sound" ? "sound" : "vfx", name, value(form, "path")).held;
     };
-    boxes.push(addFormBoxes(() => draft?.form, add));
+    boxes.push(addFormBoxes("the new item in Post", () => draft?.form, add));
     const pool = (): PresentedProductionEntry[] => postItems().filter(spec.keep);
     const isAssets = spec.id === "assets";
     let shown: ReadonlySet<string> | null = null;
@@ -168,6 +168,7 @@ export function createPostSheetViews(given: TagSheetPorts): TagSheetViewSet {
       inspectorRecord: inspector.record,
       inspectorKey: inspector.keyFor,
       inspectorRemoved: inspector.removed,
+      inspectorClosed: inspector.closed,
       canKeepInspector: (key, scope) => postItems().some(item =>
         item.key === key && (isAssets || spec.keep(item) && mentionsInScope(scope, item))),
       inspectItem: inspector.inspectItem,

@@ -4,6 +4,8 @@ import { test } from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
 import { createSharedHistoryPanel } from "../../../src/features/history/shared-panel.ts";
 import type { SharedHistoryPreview, SharedHistorySource, SharedHistoryVersion } from "../../../src/features/history/ports.ts";
+import { wordsLeftNotice } from "../../../src/application/editing/open-boxes.ts";
+import type { SharedHistoryOtherChange } from "../../../src/application/collaboration/history-changes.ts";
 import { fakeNotices } from "../fakes.ts";
 
 const version: SharedHistoryVersion = { id: "old", at: 1, names: ["Ada"], kind: "legacy", name: null };
@@ -38,11 +40,14 @@ function setup(fields: Partial<SharedHistorySource> = {}) {
   let current = source;
   let before: number | null = null;
   let changed: (() => void) | undefined;
+  let boxesSent = async () => true;
   function noteRestore(sequence: number | null) {
     before = sequence;
     changed?.();
   }
   const panel = createSharedHistoryPanel({
+    sendOpenBoxes: () => boxesSent(),
+    openBoxNames: () => ["the length of beat 1"],
     active: () => true, current: () => current, onChange: listener => { changed = listener; return () => { changed = undefined; }; },
     restoredSequence: () => before, dismissRestore: () => noteRestore(null)
   }, time => time.toISOString(), noticeFake.notices.show, async () => {}, () => "Ada", sequence => { void panel.render(sequence); });
@@ -54,6 +59,7 @@ function setup(fields: Partial<SharedHistorySource> = {}) {
     return button;
   };
   return {
+    sendBoxesWith: (send: typeof boxesSent) => { boxesSent = send; },
     panel, list, click, noteRestore, notices: noticeFake.shown,
     replace: (fields: Partial<SharedHistorySource>) => { current = { ...source, ...fields }; }
   };
@@ -326,6 +332,34 @@ test("Show changes reports no changes and recovers when comparison fails or is s
   await settle();
   assert.equal(list.querySelector(".shared-history-preview"), null);
   assert.ok(list.querySelector('[data-shared-version="2"]'));
+});
+
+test("Show changes names the other parts of the script that changed", async t => {
+  const cuts: SharedHistoryVersion[] = [
+    { id: "2", sequence: 2, at: 2000, names: ["Ada"], kind: "store", name: null },
+    { id: "1", sequence: 1, at: 1000, names: [], kind: "store", name: "Draft" }
+  ];
+  const before = "Draft (" + new Date(1000).toISOString() + ")";
+  for (const [otherChanges, renamed, expected] of [
+    [["production"], false, "The words are the same as in " + before + ", but Production items changed · Edited by Ada"],
+    [["production", "shots"], false, "The words are the same as in " + before + ", but Production items and B-roll shots changed · Edited by Ada"],
+    [["statuses", "target", "comments"], false,
+      "The words are the same as in " + before + ", but beat statuses, the target length and comments changed · Edited by Ada"],
+    [["packaging"], true, "Changes since " + before + " · Edited by Ada · Also changed: Packaging"],
+    [[], true, "Changes since " + before + " · Edited by Ada"]
+  ] satisfies [SharedHistoryOtherChange[], boolean, string][]) {
+    const { panel, list, click } = setup({
+      list: async () => listed(...cuts),
+      compare: async () => ({ ...emptyDiff, diff: { ...emptyDiff.diff, hasChanges: true, otherChanges, title: { changed: renamed, text: "Old version" } } })
+    });
+    t.after(panel.dispose);
+    await panel.render();
+    click('[data-shared-version="2"]');
+    await settle();
+    click('[data-shared-history="changes"]');
+    await settle();
+    assert.equal(list.querySelector(".shared-history-compare-meta")?.textContent, expected);
+  }
 });
 
 test("Save a copy survives comparison toggles, blocks double delivery across comparison re-renders, and cancels on leave", async t => {
@@ -902,6 +936,7 @@ test("only confirmation dispatches once, acknowledges the selected cut and repor
     assert.ok(confirm);
     confirm.click();
     confirm.click();
+    await settle();
     assert.deepEqual(requests, [[1, "Ada"]]);
     response.resolve(outcome);
     await settle();
@@ -910,6 +945,36 @@ test("only confirmation dispatches once, acknowledges the selected cut and repor
     assert.equal(document.getElementById("shared-restore-banner")?.hidden, true);
     panel.dispose();
   }
+});
+
+test("a restore for everyone waits until the words in open boxes are sent, and stops when they cannot be written", async t => {
+  let restores = 0;
+  const { panel, click, notices, sendBoxesWith } = setup({
+    list: async () => ({ cuts: [restoreCut], canName: true, canRestore: true, restoreSupported: true }),
+    restore: async () => { restores++; return "restored"; }
+  });
+  t.after(panel.dispose);
+  await panel.render();
+  click('[data-shared-version="1"]');
+  await settle();
+  const confirm = () => {
+    click('[data-shared-history="restore"]');
+    document.querySelector<HTMLButtonElement>("[data-restore-confirm]")?.click();
+  };
+  sendBoxesWith(async () => false);
+  confirm();
+  await settle();
+  assert.equal(restores, 0);
+  assert.equal(document.querySelector("[data-restore-confirm]"), null);
+  assert.equal(notices.at(-1)?.message, wordsLeftNotice(["the length of beat 1"]));
+  let sent: (answer: boolean) => void = () => {};
+  sendBoxesWith(() => new Promise<boolean>(resolve => { sent = resolve; }));
+  confirm();
+  await settle();
+  assert.equal(restores, 0);
+  sent(true);
+  await settle();
+  assert.equal(restores, 1);
 });
 
 for (const scenario of ["unchanged", "unrelated", "same display name", "no account identity", "matching"] as const) {

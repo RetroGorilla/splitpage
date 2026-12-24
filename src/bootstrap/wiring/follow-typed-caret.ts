@@ -1,3 +1,4 @@
+import { visibleView } from "../../features/common/visible-view.ts";
 import { caretScrollAmount } from "../../features/editing/caret-scroll.ts";
 
 const SCRIPT_TEXT = "#rows .cell-editable, .wr-heading, .wr-beat, #writer-doc, .wr-flow-visual-text";
@@ -21,8 +22,10 @@ export function chromeBottom(): number {
   return document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0;
 }
 
-function chromeBelow(): number {
-  return document.querySelector(".phone-bar")?.getBoundingClientRect().height ?? 0;
+function chromeBelow(viewBottom: number): number {
+  const bar = document.querySelector(".phone-bar")?.getBoundingClientRect();
+  if (!bar) return 0;
+  return viewBottom < window.innerHeight ? Math.max(0, Math.min(bar.height, viewBottom - bar.top)) : bar.height;
 }
 
 let caretScroll: { readonly scroller: Element; readonly top: number; readonly left: number; readonly frame: number } | null = null;
@@ -46,9 +49,11 @@ export function keepCaretInView(cellEl: Element): void {
   let cellBox: DOMRect | null = null;
   let chrome: number | null = null;
   const cell = (): DOMRect => cellBox ??= cellEl.getBoundingClientRect();
-  const below = chromeBelow();
-  const underChrome = caretScrollAmount(caret, cell, window.innerHeight - below, () => chrome ??= chromeBottom());
-  const plain = chrome === null && !below ? underChrome : caretScrollAmount(caret, cell, window.innerHeight, () => 0);
+  const view = visibleView(window);
+  const height = view.bottom - view.top;
+  const below = chromeBelow(view.bottom);
+  const underChrome = caretScrollAmount(caret, cell, height - below, () => chrome ??= chromeBottom(), view.top);
+  const plain = chrome === null && !below ? underChrome : caretScrollAmount(caret, cell, height, () => 0, view.top);
   if (!underChrome && !plain) return;
   const scroller = nearestScrollAncestor(cellEl);
   // why: the top bar sits over the page's top edge; an inner scroller keeps the window's own margins, as before
@@ -99,8 +104,22 @@ export function followTypedCaret(win: Window): () => void {
     }
   }
 
+  // why: only a view that shrinks can newly cover the caret; one that grows leaves a scrolled-away page alone
+  // why: height times scale stays put while a person pinches, and only a keyboard or a toolbar changes it
+  const full = (): number => win.visualViewport ? win.visualViewport.height * win.visualViewport.scale : win.innerHeight;
+  let seen = full();
+  function resized(): void {
+    const height = full();
+    const shrunk = height < seen - 1;
+    seen = height;
+    if (!shrunk || height >= win.innerHeight - 1 || frame) return;
+    if (win.document.activeElement?.closest(SCRIPT_TEXT)) frame = win.requestAnimationFrame(follow);
+  }
+
   for (const type of TYPING) win.addEventListener(type, typed, true);
+  win.visualViewport?.addEventListener("resize", resized);
   return () => {
+    win.visualViewport?.removeEventListener("resize", resized);
     for (const type of TYPING) win.removeEventListener(type, typed, true);
     if (frame) win.cancelAnimationFrame(frame);
   };

@@ -333,6 +333,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     pendingInspection = null;
     if (!lifetime.active() || inspection === null) return;
     const restoreFocus = inspector.contains(document.activeElement);
+    view?.inspectorClosed?.();
     inspection = null;
     render();
     if (restoreFocus) list.focus({ preventScroll: true });

@@ -210,6 +210,7 @@ started over one of them.
 | `split`, `workspace-production`, `workspace-post` | still loading, every overlay but the writer (they close the writer first) |
 | `panel-beat` | still loading, then every overlay but the writer |
 | `toggle-hide-shot` | still loading, a dialog, the New Tab page |
+| `toggle-compact-beats` | still loading, a dialog, the New Tab page |
 | `toggle-rundown-min`, `set-target` | still loading, the New Tab page (the rundown's own button: nothing) |
 | `about`, `settings`, `setup`, `tagging-help` | a dialog, the tour (`OPENS_A_DIALOG`) |
 | `paste`, `create-bundle` | still loading, a dialog, the tour, the New Tab page |
@@ -390,6 +391,7 @@ open when a command runs from the keyboard or a menu.
 | --- | --- | --- |
 | `toggle-hide-shot` | The header's Hide filmed beats switch, command menu, `mod+alt+h` (Shift held too, as before) | `mountHideShotSwitch` in `src/features/rows/hide-shot.ts`, `18d-command-menu.js` menu mirror, a `21-events.js` keydown listener |
 | `toggle-rundown-min` | The rundown's own Minimise rundown / Show rundown button, command menu, desktop menu | `05f-rundown.js` click listener, `18d-command-menu.js` |
+| `toggle-compact-beats` | Command menu, desktop View menu; Settings has its own switch | New in #2131 |
 | `history` | File menu, command menu | `18-local-files.js`, `18d-command-menu.js` |
 | `find` | File menu, command menu, `mod+f` (Shift or Alt held too, as before) | `18-local-files.js`, `18d-command-menu.js`, a `21-events.js` keydown listener |
 | `export` | File menu, command menu, `mod+e` | `18-local-files.js`, `18d-command-menu.js`, an `18c-export-dialog.js` keydown listener |

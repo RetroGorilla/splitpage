@@ -1,13 +1,12 @@
-import { validLinkPassword } from "../../../../shared/link-password.ts";
+import { isScriptToken, validLinkPassword } from "../../../../shared/link-password.ts";
 import type { NativeMembershipRecord } from "../../../../shared/native-replica.d.ts";
 import type { BrowserOwnerSharing } from "./browser-local-store.ts";
 
 const ID = /^[A-Za-z0-9_-]{1,64}(?![\s\S])/;
-const TOKEN = /^[A-Za-z0-9_-]{43}(?![\s\S])/;
 
 async function guestToken(response: Response): Promise<string> {
   const data = await response.json() as { token?: unknown } | null;
-  if (typeof data?.token !== "string" || !TOKEN.test(data.token)) throw new Error("Invalid relay invitation.");
+  if (!isScriptToken(data?.token)) throw new Error("Invalid relay invitation.");
   return data.token;
 }
 

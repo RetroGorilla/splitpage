@@ -33,8 +33,6 @@ async function openScript(shared, rows) {
 
 const places = {
   "the B-roll panel": {
-    tells: true,
-    keeps: true,
     async open(id) {
       openBrollPanel();
       runBrollRefresh();
@@ -46,7 +44,6 @@ const places = {
     close: () => closeBrollPage()
   },
   "the B-roll table": {
-    tells: true,
     async open() {
       document.querySelector("#btn-production").click();
       await delay(20);
@@ -150,8 +147,8 @@ for (const [where, place] of Object.entries(places)) {
       await act();
       await refreshed();
       assert.equal(place.box(id), null);
-      if (place.tells) assert.equal(told().length, 1);
-      if (place.keeps) assert.equal(document.querySelector("#broll-panel .typed-unsaved-text")?.value, NOTE);
+      assert.equal(told().length, 1);
+      assert.deepEqual([...document.querySelectorAll("#broll-panel .typed-unsaved-text, #workspace .typed-unsaved-text")].map(box => box.value), [NOTE]);
       assert.deepEqual(currentBrollRecords().brollEntries().filter(shot => shot.notes), []);
     });
   }

@@ -1,7 +1,8 @@
 import * as Y from "yjs";
 import type { NativeMembershipRecord, NativeReplicaEntry } from "../../../../shared/native-replica.d.ts";
-import { encodeNativePendingEdits, readNativeReplicaJournal } from "./pending-edits.ts";
+import { readNativeReplicaJournal } from "./pending-edits.ts";
 import type { NativePendingEditsData } from "./pending-edits.ts";
+import { createReplicaJournal } from "./replica-journal.ts";
 import { returningNativeCopyToFormat4 } from "../format4/upgrade.ts";
 import { nativeCallbackGuard } from "./script.ts";
 import { openNativeSession } from "./session.ts";
@@ -9,13 +10,14 @@ import type { NativeSessionOptions } from "./editing-session.ts";
 
 const CHECKPOINT_EVERY = 512;
 const MAX_TAIL = 4 * CHECKPOINT_EVERY;
-const MAX_REPLICA_JOURNAL_BYTES = 16_000_000;
 type Session = ReturnType<typeof openNativeSession>;
 type StoreReopen = (failed: Session) => Promise<Session>;
 interface StoreSession {
   readonly reopen: StoreReopen;
   readonly restoreBaseline: () => number | undefined;
   readonly rememberRestore: (sequence: number) => void;
+  readonly unconfirmed: () => boolean | undefined;
+  readonly noteConfirmed: () => void;
 }
 let storeSessions: WeakMap<Session, StoreSession> | null = null;
 
@@ -82,6 +84,7 @@ export interface NativeReplicaConnection {
   readonly write: (entry: NativeReplicaEntry) => Promise<void>;
   readonly readJournal?: () => Promise<Uint8Array | null>;
   readonly writeJournal?: (bytes: Uint8Array) => Promise<void>;
+  readonly journalAfterEntry?: boolean;
   readonly release: () => Promise<void>;
   readonly persistent: () => Promise<boolean>;
   readonly onStop?: (stop: (reason: "closed" | "version") => void) => void;
@@ -129,14 +132,9 @@ function replicaState(entries: readonly NativeReplicaEntry[]): Uint8Array {
 }
 
 type PendingWrite =
+  | { readonly kind: "mark" }
   | { readonly kind: "entry"; readonly generation: number; readonly checkpoint: boolean; readonly bytes: Uint8Array; journal?: Uint8Array; journalDirty?: boolean }
   | { readonly kind: "journal"; readonly lastRestore?: number; journalDirty?: boolean };
-
-interface JournalPoint {
-  readonly edits: Session["pendingEdits"];
-  readonly revision: number | undefined;
-  readonly lastRestore: number;
-}
 
 interface RecoveryState {
   readonly state: Uint8Array;
@@ -144,7 +142,7 @@ interface RecoveryState {
 }
 
 export async function attachNativeLocalStore(
-  { read, write, readJournal, writeJournal, release, persistent, onStop, membership, forget }: NativeReplicaConnection, options: NativeSessionOptions
+  { read, write, readJournal, writeJournal, journalAfterEntry, release, persistent, onStop, membership, forget }: NativeReplicaConnection, options: NativeSessionOptions
 ): Promise<NativeLocalStoreOpen> {
   let stopped: NativeLocalStoreFailure | undefined;
   let disconnect: (() => void) | undefined;
@@ -160,7 +158,7 @@ export async function attachNativeLocalStore(
   const retained = entries.length > 0;
 
   let initialJournal: NativeSessionOptions["noticeJournal"] = options.noticeJournal;
-  let storedRestore = 0;
+  const replicaJournal = createReplicaJournal(() => session.pendingEdits, queueJournal);
   let journalCorrupt = false;
   if (options.noticeJournal) {
     const rawJournal = await readJournal?.().catch(error => {
@@ -172,7 +170,7 @@ export async function attachNativeLocalStore(
       try {
         const journal = readNativeReplicaJournal(rawJournal);
         // why: a bad pending edit does not invalidate a receipt for replica bytes already saved.
-        storedRestore = journal.lastRestore;
+        replicaJournal.load(journal);
         initialJournal = journal.decodeEdits();
       } catch (error) {
         if (error instanceof DOMException && error.name === "VersionError") throw error;
@@ -191,7 +189,7 @@ export async function attachNativeLocalStore(
   }
   const listeners = new Set<(receipt: NativeLocalStoreReceipt) => void>();
   const closed = deferred<NativeLocalStoreClose>();
-  let rememberedRestore = retained ? storedRestore : undefined;
+  let rememberedRestore = retained ? replicaJournal.storedRestore() : undefined;
   let discard: ReturnType<typeof deferred<boolean>> | undefined;
   let released = false;
   let drained = deferred<NativeLocalStoreClose>();
@@ -200,7 +198,6 @@ export async function attachNativeLocalStore(
   const pending: PendingWrite[] = [];
   let inFlight: PendingWrite | undefined;
   let lastJournalRevision = session.pendingEdits?.revision() ?? 0;
-  let storedJournal: JournalPoint | undefined;
   const generation = entries.at(-1)?.generation ?? 0;
   let committed = generation, next = generation;
   let checkpoint = entries[0]?.checkpoint ? entries[0].generation : 0;
@@ -255,30 +252,10 @@ export async function attachNativeLocalStore(
     return result;
   }
 
-  function encodeBoundedJournal(lastRestore = storedRestore): Uint8Array | undefined {
-    const edits = session.pendingEdits;
-    if (!edits) return undefined;
-    const bytes = encodeNativePendingEdits(edits.data(), lastRestore);
-    if (bytes.byteLength > MAX_REPLICA_JOURNAL_BYTES) {
-      return encodeNativePendingEdits({ through: edits.through(), entries: [] }, lastRestore);
-    }
-    return bytes;
-  }
-
-  function journalPoint(lastRestore = storedRestore): JournalPoint {
-    const edits = session.pendingEdits;
-    return { edits, revision: edits?.revision(), lastRestore };
-  }
-
-  // why: each journal write holds every pending edit so far, so a queued write for the same revision repeats it
-  function journalIsStored(point: JournalPoint): boolean {
-    return storedJournal?.edits === point.edits && storedJournal.revision === point.revision
-      && storedJournal.lastRestore === point.lastRestore;
-  }
-
   async function drain(): Promise<NativeLocalStoreReceipt> {
     while (!stopped) {
       if (!pending.length && recovery) {
+        if (recovery.journal) queueMark();
         pending.push({
           kind: "entry", generation: ++next, bytes: recovery.state, checkpoint: true,
           ...(recovery.journal && { journal: recovery.journal })
@@ -287,22 +264,24 @@ export async function attachNativeLocalStore(
       }
       const item = pending[0];
       if (!item) break;
+      if (item.kind === "mark") {
+        if (readJournal && writeJournal) await replicaJournal.markStored(readJournal, writeJournal);
+        pending.shift();
+        continue;
+      }
       if (item.kind === "journal") {
         if (!writeJournal) { pending.shift(); continue; }
-        const lastRestore = item.lastRestore ?? storedRestore;
-        const point = journalPoint(lastRestore);
-        const bytes = item.journalDirty && !journalIsStored(point) ? encodeBoundedJournal(lastRestore) : undefined;
-        if (!bytes) { pending.shift(); publish({ kind: "stored", generation: committed }); continue; }
+        const captured = item.journalDirty ? replicaJournal.capture(item.lastRestore) : undefined;
+        if (!captured) { pending.shift(); publish({ kind: "stored", generation: committed }); continue; }
         inFlight = item;
-        try { await writeJournal(bytes); }
+        try { await writeJournal(captured.bytes); }
         catch (error) {
           inFlight = undefined;
           return failedWrite({ ...nativeLocalStoreFailure(error), generation: committed, committed });
         }
         inFlight = undefined;
         pending.shift();
-        storedRestore = lastRestore;
-        storedJournal = point;
+        captured.landed();
         publish({ kind: "stored", generation: committed });
         continue;
       }
@@ -311,8 +290,8 @@ export async function attachNativeLocalStore(
         if (failed) return failedWrite({ ...failed, generation: item.generation });
         if (stopped) break;
       }
-      const point = journalPoint();
-      const journal = item.journal ?? (item.journalDirty && !journalIsStored(point) ? encodeBoundedJournal() : undefined);
+      const captured = !item.journal && item.journalDirty ? replicaJournal.capture() : undefined;
+      const journal = item.journal ?? captured?.bytes;
       inFlight = item;
       try {
         await write({
@@ -327,7 +306,7 @@ export async function attachNativeLocalStore(
       pending.shift();
       committed = item.generation;
       if (item.checkpoint) checkpoint = committed;
-      if (journal) storedJournal = item.journal ? undefined : point;
+      if (item.journal) replicaJournal.forgetStored(); else captured?.landed();
       publish({ kind: "stored", generation: committed });
     }
     active = undefined;
@@ -340,8 +319,12 @@ export async function attachNativeLocalStore(
     return active;
   }
 
-  function saveUpdate(bytes: Uint8Array): void {
-    let journalDirty = false;
+  // why: a crash between an entry and its journal must not leave a new change marked as confirmed
+  function queueMark(): void { if (journalAfterEntry) pending.push({ kind: "mark" }); }
+
+  function saveUpdate(bytes: Uint8Array, local = false): void {
+    let journalDirty = local && replicaJournal.noteLocalEdit();
+    if (journalDirty) queueMark();
     const edits = session.pendingEdits;
     if (edits && !session.inCommand()) {
       const rev = edits.revision();
@@ -372,14 +355,19 @@ export async function attachNativeLocalStore(
   function rememberRestore(sequence: number): void {
     if (rememberedRestore !== undefined && sequence <= rememberedRestore) return;
     rememberedRestore = sequence;
-    if (sequence === 0 || !writeJournal || !session.pendingEdits) return;
     // why: a receipt must be stored after the replica writes that include its restore.
-    pending.push({ kind: "journal", journalDirty: true, lastRestore: sequence });
+    if (sequence !== 0) queueJournal(sequence);
+  }
+
+  function queueJournal(lastRestore?: number): void {
+    if (stopped || !writeJournal || !session.pendingEdits) return;
+    pending.push({ kind: "journal", journalDirty: true, ...(lastRestore !== undefined && { lastRestore }) });
     void flush();
   }
 
   async function finish(state: Uint8Array, savedJournal?: NativePendingEditsData): Promise<void> {
     const inProgress = active, finished = drained;
+    replicaJournal.flushConfirmed();
     let result = await flush();
     if (inProgress && result.kind === "failed") result = await flush();
     cancelTimer();
@@ -422,12 +410,14 @@ export async function attachNativeLocalStore(
     (storeSessions ??= new WeakMap()).set(session, {
       reopen,
       restoreBaseline: () => rememberedRestore,
-      rememberRestore
+      rememberRestore,
+      unconfirmed: replicaJournal.unconfirmed,
+      noteConfirmed: replicaJournal.noteConfirmed
     });
     lastJournalRevision = journalCorrupt ? -1 : (session.pendingEdits?.revision() ?? 0);
     journalCorrupt = false;
     const doc = session.ydoc, guardSharedCallback = nativeCallbackGuard(doc);
-    const updated = (bytes: Uint8Array) => guardSharedCallback(() => saveUpdate(bytes));
+    const updated = (bytes: Uint8Array, _origin: unknown, _doc: Y.Doc, { local }: Y.Transaction) => guardSharedCallback(() => saveUpdate(bytes, local));
     const stopJournal = session.pendingEdits?.subscribe(saveJournal);
     doc.on("update", updated);
     const stopSession = session.subscribe(change => {
@@ -438,8 +428,8 @@ export async function attachNativeLocalStore(
       stopJournal?.();
       recovering = !stopped && change.reason === "failed";
       if (recovering) {
-        const journal = savedJournal ? encodeNativePendingEdits(savedJournal, rememberedRestore) : undefined;
-        recovery = { state, ...(journal && journal.byteLength <= MAX_REPLICA_JOURNAL_BYTES && { journal }) };
+        const journal = savedJournal && replicaJournal.recovery(savedJournal, rememberedRestore);
+        recovery = { state, ...(journal && { journal }) };
       }
       void finish(state, savedJournal);
     });
@@ -468,6 +458,7 @@ export async function attachNativeLocalStore(
     session = copy;
     bind();
     if (retained) {
+      replicaJournal.noteReplaced();
       // why: the converted state has independent Yjs identities and must replace the old update chain atomically
       pending.push({ kind: "entry", generation: ++next, bytes: state.slice(), checkpoint: true, journalDirty: true });
       void flush();

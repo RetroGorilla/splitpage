@@ -21,6 +21,7 @@ function freshDir() {
 
 const DOC_A = "d" + "a".repeat(32);
 const DOC_B = "d" + "b".repeat(32);
+const DOC_C = "d" + "c".repeat(32);
 const sha = (text) => crypto.createHash("sha256").update(text, "utf8").digest("hex");
 const meta = (id, atMs, over = {}) => ({ id, atMs, label: "L " + id, title: "T", ...over });
 const body = (tag, pad = 0) => JSON.stringify({ rows: [], tag, pad: "x".repeat(pad) });
@@ -159,7 +160,7 @@ test("store: put-if-absent by id, and identical captures share one body file", a
   await store.put(DOC_B, meta("s03", 3), body("same"));
   assert.deepEqual(await ids(store, DOC_A), ["s02", "s01"]);
   assert.equal((await backend.bodies.list()).length, 1);
-  assert.equal((await store.usage()).totalBytes, 3 * historyUtf8Length(body("same")));
+  assert.equal((await store.usage()).totalBytes, historyUtf8Length(body("same")));
 });
 
 test("store: trim to 50 — a trimmed body is on disk until the NEXT generation is durable", async () => {
@@ -202,10 +203,12 @@ test("store: copy is index-only; a shared body stays until its last entry goes",
   assert.deepEqual(walk(backend.paths.bodies), files, "no body written");
   assert.deepEqual(await ids(store, DOC_B), ["s02", "s01"]);
   assert.equal((await store.get(DOC_B, "s01")).stateJson, body("one"));
-  await store.evict(historyUtf8Length(body("one")) * 3);
-  assert.deepEqual(await ids(store, DOC_A), ["s02"]);
+  assert.equal((await store.evict((await store.usage()).totalBytes)).evicted, 0, "the copies use no room");
+  for (let i = 1; i <= 49; i++) await store.put(DOC_A, meta("n" + String(i).padStart(2, "0"), 100 + i), body("n" + i));
+  assert.equal((await ids(store, DOC_A)).at(-1), "s02", "A's own trim to 50 drops s01");
   await store.touch(DOC_A, "t");
   assert.ok(hasBody(backend, body("one")), "B still names it");
+  assert.equal((await store.get(DOC_B, "s01")).stateJson, body("one"));
   await store.evict(0);
   await store.touch(DOC_A, "t");
   assert.ok(!hasBody(backend, body("one")), "last entry gone, then one more generation: unlinked");
@@ -262,6 +265,119 @@ test("store: a full disk on the body answers 'enospc', the index is untouched", 
   assert.equal(fs.readFileSync(path.join(dir, "index.json"), "utf8"), before);
   assert.ok(!hasBody(backend, body("two")));
   f.clear();
+});
+
+function bodiesOnDisk(dir) {
+  return walk(path.join(dir, "bodies")).filter((p) => /[0-9a-f]{64}$/.test(p)).length;
+}
+
+function fullAt(f, dir, files) {
+  f.fault("open", (p) => p.includes(path.join("bodies", "sha256")) && p.includes(".tmp-") && bodiesOnDisk(dir) >= files, "ENOSPC", Infinity);
+}
+
+async function twoScripts(store, clock) {
+  for (let i = 1; i <= 5; i++) { clock.t += 10; await store.put(DOC_A, meta("a0" + i, i), body("a" + i, 500)); }
+  for (let i = 1; i <= 5; i++) { clock.t += 10; await store.put(DOC_B, meta("b0" + i, i), body("b" + i, 500)); }
+}
+
+test("full disk: the files already waiting to go make the room, and no version is deleted", async () => {
+  const dir = freshDir(), f = faultyFsp();
+  const { store, backend, clock } = launch(dir, { backend: { fsp: f.fsp } });
+  await twoScripts(store, clock);
+  await store.put(DOC_C, meta("c01", 1), body("c1", 500));
+  await commit(backend, [], { [DOC_C]: null }, [sha(body("c1", 500))]);
+  fullAt(f, dir, 11);
+  assert.deepEqual(await store.put(DOC_B, meta("b06", 6), body("b6", 500)), { stored: true, evicted: 0, overCap: false });
+  assert.equal((await ids(store, DOC_A)).length, 5);
+  assert.equal((await ids(store, DOC_B)).length, 6);
+});
+
+test("full disk: a deleted version's file is gone before the retry, on every start", async () => {
+  const dir = freshDir(), f = faultyFsp();
+  const first = launch(dir, { backend: { fsp: f.fsp } });
+  await twoScripts(first.store, first.clock);
+  fullAt(f, dir, 10);
+  for (let start = 1; start <= 3; start++) {
+    const { store, clock } = launch(dir, { backend: { fsp: f.fsp }, clock: { t: first.clock.t + start * 1000 } });
+    const r = await store.put(DOC_B, meta("n0" + start, 10 + start), body("n" + start, 500));
+    assert.deepEqual([r.stored, r.evicted], [true, 1], "start " + start);
+    assert.equal(bodiesOnDisk(dir), 10);
+    assert.equal((await ids(store, DOC_A)).length, 5 - start);
+    assert.equal((await ids(store, DOC_B)).length, 5 + start, "one version deleted for one stored: " + clock.t);
+  }
+});
+
+test("full disk: once deleting has not helped, no more versions are deleted", async () => {
+  const dir = freshDir(), f = faultyFsp();
+  const { store, clock } = launch(dir, { backend: { fsp: f.fsp } });
+  await twoScripts(store, clock);
+  fullAt(f, dir, 0);
+  const evicted = [];
+  for (let i = 1; i <= 4; i++) evicted.push((await store.put(DOC_B, meta("n0" + i, 10 + i), body("n" + i, 500))).evicted);
+  assert.deepEqual(evicted, [1, 0, 0, 0]);
+  assert.equal((await ids(store, DOC_A)).length, 4);
+  assert.equal((await ids(store, DOC_B)).length, 5);
+});
+
+test("full disk: a text whose index would not fit gives its own room back", async () => {
+  const dir = freshDir(), f = faultyFsp();
+  const { store, clock } = launch(dir, { backend: { fsp: f.fsp } });
+  await twoScripts(store, clock);
+  f.fault("open", (p) => p.endsWith("-index.json") && bodiesOnDisk(dir) >= 11, "ENOSPC", Infinity);
+  const r = await store.put(DOC_B, meta("b06", 6), body("b6", 500));
+  assert.deepEqual([r.stored, r.evicted], [true, 1]);
+  assert.equal(bodiesOnDisk(dir), 10);
+});
+
+test("reclaim: a crash before a waiting file goes leaves two indexes that do not name it, and a crash earlier keeps the file", async () => {
+  for (const at of ["beforeUnlink", "afterIndexTmp", "afterIndexRotate"]) {
+    const dir = freshDir();
+    const a = launch(dir);
+    await commit(a.backend, ["X", "Y"], { [DOC_A]: rec(entry("s01", 1, "X"), entry("s02", 2, "Y")) });
+    await commit(a.backend, [], { [DOC_A]: rec(entry("s02", 2, "Y")) }, [sha("X")]);
+    const k = launch(dir, { backend: { testHooks: { [at]: killer(at) } } });
+    await assert.rejects(k.backend.exclusive((tx) => tx.reclaim()), /killed/, at);
+    assert.ok(hasBody(k.backend, "X"), at);
+    if (at === "beforeUnlink") {
+      for (const file of ["index.json", "index.prev.json"]) {
+        assert.ok(!JSON.stringify(readJson(path.join(dir, file)).buckets).includes(sha("X")), file);
+      }
+    }
+    const b = launch(dir);
+    assert.deepEqual(await ids(b.store, DOC_A), ["s02"], at);
+    assert.equal((await b.store.usage()).totalBytes, 1, "a file waiting to go is not counted: " + at);
+    assert.equal(await b.backend.exclusive((tx) => tx.reclaim()), 1, at);
+    assert.ok(!hasBody(b.backend, "X") && hasBody(b.backend, "Y"), at);
+    fs.writeFileSync(path.join(dir, "index.json"), "{");
+    const c = launch(dir);
+    assert.equal((await c.store.get(DOC_A, "s02")).stateJson, "Y", "the fallback index has every file it names: " + at);
+  }
+});
+
+test("reclaim: when the index cannot be written, a file the previous index names stays", async () => {
+  const dir = freshDir(), f = faultyFsp();
+  const { backend } = launch(dir, { backend: { fsp: f.fsp } });
+  await commit(backend, ["X", "Y"], { [DOC_A]: rec(entry("s01", 1, "X"), entry("s02", 2, "Y")) });
+  await commit(backend, [], { [DOC_A]: rec(entry("s02", 2, "Y")) }, [sha("X")]);
+  f.fault("open", (p) => p.endsWith("-index.json"), "ENOSPC", Infinity);
+  await assert.rejects(backend.exclusive((tx) => tx.reclaim()), (e) => e.code === "ENOSPC");
+  assert.ok(hasBody(backend, "X"));
+});
+
+test("a store the old count had over its limit opens under it, with every version and the index unchanged", async () => {
+  const dir = freshDir();
+  const cap = 6 * historyUtf8Length(body("a1", 500));
+  const a = launch(dir);
+  for (let i = 1; i <= 5; i++) { a.clock.t += 10; await a.store.put(DOC_A, meta("a0" + i, i), body("a" + i, 500)); }
+  await a.store.copy(DOC_A, DOC_B);
+  await a.store.copy(DOC_B, DOC_C);
+  const before = fs.readFileSync(path.join(dir, "index.json"), "utf8");
+  const b = launch(dir, { store: { capBytes: cap } });
+  const usage = await b.store.usage();
+  assert.deepEqual([usage.totalBytes, usage.overCap], [5 * historyUtf8Length(body("a1", 500)), false]);
+  assert.equal((await b.store.evict()).evicted, 0);
+  assert.equal(fs.readFileSync(path.join(dir, "index.json"), "utf8"), before);
+  for (const doc of [DOC_A, DOC_B, DOC_C]) assert.equal((await ids(b.store, doc)).length, 5);
 });
 
 async function fillBucket(store) {
@@ -392,6 +508,31 @@ test("both generations torn → both moved to *.corrupt-<ts>, history starts emp
   assert.ok(fs.existsSync(path.join(dir, "index.prev.json.corrupt-88000")));
   assert.equal(await b.store.put(DOC_B, meta("s09", 9), body("nine")).then((r) => r.stored), true);
   assert.deepEqual(await ids(launch(dir, { clock }).store, DOC_B), ["s09"]);
+});
+
+test("open: a failed open is forgotten; requests that arrive together share one attempt, and the next one works", async () => {
+  const dir = freshDir();
+  await launch(dir).store.put(DOC_A, meta("s01", 1), body("one"));
+  const f = faultyFsp();
+  let reads = 0;
+  f.fault("readFile", (p) => {
+    if (p !== path.join(dir, "index.json")) return false;
+    reads++;
+    return true;
+  }, "EBUSY", 2);
+  const { store, backend } = launch(dir, { backend: { fsp: f.fsp } });
+  const together = await Promise.allSettled([backend.open(), backend.open()]);
+  assert.deepEqual(together.map((r) => r.status), ["rejected", "rejected"]);
+  assert.equal(reads, 1, "one attempt for both");
+  assert.equal(backend.state, "failed");
+  assert.equal(backend.openError.code, "EBUSY");
+  await assert.rejects(store.list(DOC_A));
+  assert.equal(reads, 2, "a request makes one attempt, not a loop of them");
+  assert.deepEqual(await ids(store, DOC_A), ["s01"]);
+  assert.equal(backend.state, "ready");
+  assert.equal(backend.openError, null);
+  assert.equal((await store.put(DOC_A, meta("s02", 2), body("two"))).stored, true);
+  assert.deepEqual(await ids(launch(dir).store, DOC_A), ["s02", "s01"]);
 });
 
 test("a kill between a body and its index: the prior generation is readable, no error, and the next put works", async () => {

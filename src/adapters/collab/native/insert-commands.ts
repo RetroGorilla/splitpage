@@ -19,7 +19,7 @@ import { encodeNativeEditStamp, nativeAvailability, nativeFlowPieces, nativeSepa
 import type { NativeEditStamp, NativeLivePiece, NativeRefusal, NativeSeparatorEdits } from "./text-commands.ts";
 import { decodeNativeValue, mintNativeId, nativeWellFormed, recordBag } from "./values.ts";
 
-export type NativePutBackBeat = Pick<NativeSavedBeat, "id" | "placement" | "narration" | "visual" | "fields">;
+export type NativePutBackBeat = Pick<NativeSavedBeat, "id" | "placement" | "narration" | "visual" | "fields" | "records">;
 
 export type NativePutBackOutcome =
   | { readonly kind: "written"; readonly created: string }

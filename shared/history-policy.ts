@@ -13,9 +13,10 @@ type HistoryPolicyWritableKeys<T> = {
 }[keyof T];
 type HistoryPolicyWritableStamp<T extends HistoryPolicyStamp> =
   "atMs" extends HistoryPolicyWritableKeys<T> ? number extends T["atMs"] ? unknown : never : never;
-type HistoryEvictionSnapshot = { id: string; atMs: number; size: number };
+type HistoryEvictionSnapshot = { id: string; atMs: number; text: HistoryEvictionText };
+type HistoryEvictionText = { size: number; listings: number; pinned: boolean; reached: { entry: HistoryEvictionEntry; snap: HistoryEvictionSnapshot }[] };
 type HistoryEvictionEntry = { docId: string; lastOpenedAt: number; expiresAt: number; snaps: HistoryEvictionSnapshot[] };
-type HistoryEvictionOptions = { perDoc?: unknown; olderKey?: unknown; protect?: unknown };
+type HistoryEvictionOptions = { perDoc?: unknown; olderKey?: unknown; protect?: unknown; pinned?: Readonly<Record<string, true | undefined>> };
 
 const HISTORY_PER_DOC = 50;
 const HISTORY_OLDER_KEY = "_older";
@@ -90,50 +91,70 @@ function planHistoryEviction(docs: unknown, capBytes: unknown, nowMs: unknown, o
     if (typeof v === "string" && v) { const p = Date.parse(v); return isFinite(p) ? p : 0; }
     return 0;
   }
+  const pinned = opts.pinned || {};
+  const texts = new Map<string, HistoryEvictionText>();
+  function textOf(docId: string, s: HistoryPolicyFields) {
+    const sha = typeof s.sha === "string" ? s.sha : "";
+    const key = sha || docId + "\n" + (s.id as string);
+    let text = texts.get(key);
+    if (!text) {
+      text = { size: 0, listings: 0, pinned: !!sha && !!pinned[sha], reached: [] };
+      texts.set(key, text);
+    }
+    const size = Number(s.sizeBytes);
+    if (isFinite(size) && size > text.size) text.size = size;
+    text.listings++;
+    return text;
+  }
   const list: HistoryEvictionEntry[] = [];
-  let older: HistoryEvictionEntry | null = null, total = 0;
+  let older: HistoryEvictionEntry | null = null;
   const deletes: { docId: string; id: string }[] = [];
   (Array.isArray(docs) ? docs as unknown[] : []).forEach(function (d) {
     if (!d || typeof (d as HistoryPolicyFields).docId !== "string") return;
     const snaps: HistoryEvictionSnapshot[] = [];
     (Array.isArray((d as HistoryPolicyFields).snapshots) ? (d as HistoryPolicyFields).snapshots as unknown[] : []).forEach(function (s) {
       if (!s || typeof (s as HistoryPolicyFields).id !== "string") return;
-      const size = Number((s as HistoryPolicyFields).sizeBytes);
-      snaps.push({ id: (s as HistoryPolicyFields).id as string, atMs: toMs((s as HistoryPolicyFields).atMs), size: isFinite(size) && size > 0 ? size : 0 });
+      snaps.push({
+        id: (s as HistoryPolicyFields).id as string, atMs: toMs((s as HistoryPolicyFields).atMs),
+        text: textOf((d as HistoryPolicyFields).docId as string, s as HistoryPolicyFields)
+      });
     });
     snaps.sort(function (a, b) { return (a.atMs - b.atMs) || (a.id < b.id ? -1 : a.id > b.id ? 1 : 0); });
-    snaps.forEach(function (s) { total += s.size; });
     const entry = { docId: (d as HistoryPolicyFields).docId as string, lastOpenedAt: toMs((d as HistoryPolicyFields).lastOpenedAt), expiresAt: toMs((d as HistoryPolicyFields).expiresAt), snaps: snaps };
     if ((d as HistoryPolicyFields).docId === olderKey) older = entry; else list.push(entry);
   });
+  let total = 0;
+  texts.forEach(function (text) { total += text.size; });
   const totalBefore = total;
-  function dropOldest(entry: HistoryEvictionEntry, keepNewest: boolean) {
-    const end = keepNewest ? entry.snaps.length - 1 : entry.snaps.length;
-    for (let j = 0; j < end; j++) {
-      const s = entry.snaps[j] as HistoryEvictionSnapshot;
-      if (protect[entry.docId + "\n" + s.id]) continue;
-      entry.snaps.splice(j, 1);
-      total -= s.size;
-      deletes.push({ docId: entry.docId, id: s.id });
-      return true;
+  function drop(entry: HistoryEvictionEntry, snap: HistoryEvictionSnapshot) {
+    entry.snaps.splice(entry.snaps.indexOf(snap), 1);
+    if (--snap.text.listings === 0) total -= snap.text.size;
+    deletes.push({ docId: entry.docId, id: snap.id });
+  }
+  function droppable(entry: HistoryEvictionEntry, keepNewest: boolean) {
+    return entry.snaps.slice(0, keepNewest ? -1 : undefined).filter(function (s) { return !protect[entry.docId + "\n" + s.id]; });
+  }
+  function makeRoom(entry: HistoryEvictionEntry, keepNewest: boolean) {
+    for (const snap of droppable(entry, keepNewest)) {
+      if (total <= cap) return;
+      const text = snap.text;
+      text.reached.push({ entry: entry, snap: snap });
+      // why: a text listed elsewhere frees no room yet, so its listings go together, once the last one is reached
+      if (text.pinned || !text.size || text.reached.length < text.listings) continue;
+      text.reached.forEach(function (r) { drop(r.entry, r.snap); });
     }
-    return false;
   }
   if (older && historyOlderExpired(older, now)) {
-    while (dropOldest(older, false)) { /* condition does the work */ }
+    droppable(older, false).forEach(function (s) { drop(older as HistoryEvictionEntry, s); });
   }
   list.forEach(function (e) {
-    while (e.snaps.length > perDoc && dropOldest(e, true)) { /* condition does the work */ }
+    if (e.snaps.length > perDoc) droppable(e, true).slice(0, e.snaps.length - perDoc).forEach(function (s) { drop(e, s); });
   });
-  if (older) {
-    while (total > cap && dropOldest(older, false)) { /* condition does the work */ }
-  }
+  if (older) makeRoom(older, false);
   list.sort(function (a, b) {
     return (a.lastOpenedAt - b.lastOpenedAt) || (a.docId < b.docId ? -1 : a.docId > b.docId ? 1 : 0);
   });
-  for (let i = 0; i < list.length && total > cap; i++) {
-    while (total > cap && dropOldest(list[i] as HistoryEvictionEntry, true)) { /* condition does the work */ }
-  }
+  list.forEach(function (e) { makeRoom(e, true); });
   return { deletes: deletes, totalBefore: totalBefore, totalAfter: total, overCap: total > cap };
 }
 

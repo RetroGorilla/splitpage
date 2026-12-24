@@ -246,7 +246,9 @@ for (const kind of ["memory", "idb", "filesystem"]) {
     assert.deepEqual((await store.rawIndex())._older.snapshots, [damaged]);
     assert.equal((await store.importOlder([{ meta: { id: "imported", atMs: 2000 }, stateJson: text }])).ok, true);
     await store.evict(0);
-    assert.deepEqual((await store.rawIndex())._older.snapshots, [damaged]);
+    const kept = (await store.rawIndex())._older.snapshots;
+    assert.deepEqual(kept.filter((entry) => entry.id !== "imported"), [damaged]);
+    assert.equal(kept.length, 2, "deleting the import would free nothing while the damaged entry names its text");
     assert.equal(await hasBody(sha), true);
     assert.equal((await store.list(null)).olderDamaged, 1);
   });

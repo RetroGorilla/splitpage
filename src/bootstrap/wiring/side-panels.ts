@@ -17,6 +17,10 @@ export function releaseScriptPlace(): void {
   scriptPlace.owner()?.releaseScriptPlace();
 }
 
+export const holdScriptPlace: ReturnType<typeof mountScriptPlace>["holdScriptPlace"] = (line) => {
+  scriptPlace.owner()?.holdScriptPlace(line);
+};
+
 export function keepScriptPlace(): () => void {
   return scriptPlace.owner()?.keepScriptPlace() ?? (() => {});
 }

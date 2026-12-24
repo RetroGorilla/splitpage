@@ -228,6 +228,22 @@ for (const move of MOVES) {
   });
 }
 
+test("Writer: Edit tag is offered to a writer, not to a viewer", async t => {
+  t.mock.method(window.Element.prototype, "getClientRects", () => [new window.DOMRect(0, 0, 4, 10)]);
+  const tagged = { schema: 2, title: "Tagged", paragraphsDecided: true, productionTags: [{ id: "t1", cat: "prop", name: "cup" }],
+    rows: [{ id: "r1", audioText: 'One <span class="tag-anchor" data-tag-cat="prop" data-tag-name="cup">cup</span> two', visualText: "" }] };
+  for (const edit of [true, false]) await t.test(edit ? "writer" : "viewer", async t => {
+    const f = await enter(t, tagged, { edit });
+    assert.equal(root().getAttribute("contenteditable"), String(edit));
+    select(beatPos("r1", 4), beatPos("r1", 7));
+    const button = document.getElementById("tag-edit-action");
+    assert.equal(button.hidden, !edit);
+    button.click();
+    assert.equal(!!root().querySelector("[data-tag-editing]"), edit);
+    land(f);
+  });
+});
+
 const HEADING_REFUSALS = [
   { name: "a name that is too long", html: "x".repeat(201), notice: "A scene name can be up to 200 characters, so this stays as narration." },
   { name: "a link", html: 'See <a href="https://example.com/">this</a>', notice: "A scene header can't hold mentions, links or B-roll." },

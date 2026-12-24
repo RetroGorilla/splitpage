@@ -1,5 +1,7 @@
 import type { MergeUndoRecord } from "../../application/session/apply-merge.ts";
 import type { CapabilityPort } from "../../application/session/ports.ts";
+import type { OpenBoxNames } from "../../application/editing/open-boxes.ts";
+import { wordsLeftNotice } from "../../application/editing/open-boxes.ts";
 
 export interface MergeReportStats {
   readonly rowsFromMe?: number;
@@ -13,7 +15,7 @@ export interface MergeReport {
   readonly conflicts: readonly { readonly rowId: string }[];
 }
 
-export type RestoreAnswer = "restored" | "busy" | "missing" | "corrupt" | "changed" | "no-backup" | "refused";
+export type RestoreAnswer = "restored" | "busy" | "missing" | "corrupt" | "changed" | "no-backup" | "open-box" | "refused" | "unreadable";
 
 export interface RestoreRequest {
   readonly force: boolean;
@@ -28,6 +30,7 @@ export interface MergeBannerPorts {
   readonly sameDocument: (docId: string | null | undefined) => boolean;
   readonly restore: (id: string, request: RestoreRequest) => PromiseLike<RestoreAnswer>;
   readonly warn: (message: string) => void;
+  readonly openBoxNames: OpenBoxNames;
   readonly openComments: () => void;
   readonly rowElement: (rowId: string) => Element | null;
   readonly logError: (e: unknown) => void;
@@ -54,6 +57,7 @@ const UNDO_LABEL = "Undo merge";
 
 const RESTORE_SAYS: Readonly<Record<string, string>> = {
   "missing": "The snapshot from before the merge is no longer in the history.",
+  "unreadable": "The snapshot from before the merge could not be read right now, so nothing was undone. Try again in a moment.",
   "corrupt": "The snapshot from before the merge could not be read, so nothing was undone.",
   "changed": "A different document was opened while undoing, so nothing was undone."
 };
@@ -147,6 +151,8 @@ export function mountMergeBanner(mount: MergeBannerMount): MergeBanner {
         } else if (r === "refused") {
           const can = ports.entryCapability.history();
           if (!can.allowed) ports.warn(can.reason);
+        } else if (r === "open-box") {
+          ports.warn(wordsLeftNotice(ports.openBoxNames()));
         } else if (RESTORE_SAYS[r]) {
           ports.warn(RESTORE_SAYS[r]);
         }

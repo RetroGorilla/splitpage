@@ -5,8 +5,11 @@ import { normalizeDocId } from "../../../shared/doc-id-policy.ts";
 import { escapeHtml, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
 import { driveFormatSize } from "../../../shared/text.ts";
 import { formatClock } from "../../../shared/clock.ts";
+import { wordsLeftNotice } from "../../application/editing/open-boxes.ts";
 import { formatTimestamp } from "../common/comment-time.ts";
+import { HISTORY_SUBTITLES, HISTORY_SUBTITLE_DEFAULT, RESTORE_STOPPED } from "./panel-words.ts";
 import { createSharedHistoryPanel } from "./shared-panel.ts";
+import { historyDamageHtml, unreadableListHtml } from "./unreadable.ts";
 
 declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
 
@@ -75,16 +78,14 @@ function restoreSnapshotFromCard(btn: Element | null): ReturnType<HistoryPanelCo
       restoreArmedKey = key;
       applyRestoreArm();
       restoreArmTimer = setTimeout(disarmRestore, RESTORE_ARM_MS);
-    } else if (r === "missing") {
-      showToast("That version is no longer in the history.", "warn");
-      renderHistory();
-    } else if (r === "corrupt") {
-      showToast("That version could not be read, so nothing was restored.", "warn");
-    } else if (r === "changed") {
-      showToast("A different document was opened while restoring, so nothing was restored.", "warn");
     } else if (r === "refused") {
       const can = ports.capability.history();
       if (!can.allowed) showToast(can.reason, "warn");
+    } else if (r === "open-box") {
+      showToast(wordsLeftNotice(ports.openBoxNames()), "warn");
+    } else if (RESTORE_STOPPED[r]) {
+      showToast(RESTORE_STOPPED[r], "warn");
+      if (r === "missing") void renderHistory();
     }
     return r;
   }, function (e) {
@@ -95,6 +96,8 @@ function restoreSnapshotFromCard(btn: Element | null): ReturnType<HistoryPanelCo
 
 function openHistoryPanel(beforeSequence?: number) {
   const trigger = document.activeElement;
+  // why: this panel takes the place of the panels those boxes are in. Looking replaces nothing, so it opens in any case
+  ports.writeOpenBoxes();
   sidePanels().open("history-panel");
   if (ports.shared?.active()) shared?.focusOnOpen(trigger, closeHistoryPanel);
   void renderHistory(beforeSequence);
@@ -107,13 +110,6 @@ function closeHistoryPanel() {
 
 let historyRenderToken = 0;
 let historyShownDocId: string | null = null;
-
-const HISTORY_SUBTITLES: Record<string, string> = {
-  idb: "Snapshots of this document, kept in this browser before anything that could overwrite your work.",
-  desktop: "Snapshots of this document, kept on this computer before anything that could overwrite your work.",
-  memory: "Snapshots of this document, kept only until this page closes — this browser isn't letting Splitpage store them."
-};
-const HISTORY_SUBTITLE_DEFAULT = "Snapshots of this document, kept before anything that could overwrite your work.";
 
 const HISTORY_MONTHS = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
 const HISTORY_RESTORE_HINT = "Replaces what's on screen, which is saved here first.";
@@ -167,12 +163,6 @@ function historySavedText(when: Date) {
 
 function historyBeatsHtml(n: number) {
   return historyFig(String(n)) + " beat" + (n === 1 ? "" : "s");
-}
-
-function historyDamageHtml(count: number | undefined) {
-  if (!count) return "";
-  return '<p class="history-empty history-notice">' + count + ' damaged snapshot' + (count === 1 ? '' : 's') +
-    ' could not be listed. Stored history has been kept.</p>';
 }
 
 function historySizeText(bytes: unknown) {
@@ -348,7 +338,7 @@ async function renderHistory(beforeSequence?: number): Promise<void> {
 
   const entries = Array.isArray(data.entries) ? data.entries : [];
   const notice = typeof data.notice === "string" ? data.notice : "";
-  const damage = historyDamageHtml(data.damaged);
+  const damage = data.unreadable ? unreadableListHtml(data.backend) : historyDamageHtml(data.damaged);
   if (damage) {
     listEl.innerHTML = damage + historyDaysHtml(entries);
   } else if (!entries.length && notice) {

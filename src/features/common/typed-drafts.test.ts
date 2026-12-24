@@ -73,6 +73,21 @@ test("drafts whose words the script already has end, and the others stay held", 
   assert.equal(drafts.refused("notes", "T1"), false);
 });
 
+test("a draft follows its record to a new id, stays refused, and never replaces or loses words typed there", () => {
+  const drafts = createTypedDrafts(["notes"], () => {});
+  const follow = () => { drafts.follow(id => id === "T1" ? "T2" : id); };
+  drafts.submit("notes", "T1", "Wide", () => "kept");
+  follow();
+  assert.deepEqual(drafts.held(), [{ box: "notes", record: "T2", text: "Wide" }]);
+  assert.equal(drafts.refused("notes", "T2"), true);
+  drafts.revise("notes", "T1", "Wide", "");
+  follow();
+  assert.deepEqual([drafts.held().length, drafts.orphans()], [1, []]);
+  drafts.revise("notes", "T1", "Close", "");
+  follow();
+  assert.deepEqual([drafts.draft("notes", "T2"), drafts.orphans()], ["Wide", [{ box: "notes", record: "T1", text: "Close" }]]);
+});
+
 test("a removed draft announces once, escapes strip text, and clears with its lifetime", () => {
   const notices: string[] = [];
   const drafts = createTypedDrafts(["notes"], draft => { notices.push(draft.record); });
@@ -84,4 +99,22 @@ test("a removed draft announces once, escapes strip text, and clears with its li
   assert.doesNotMatch(typedOrphansHtml(hidden, () => "notes"), /<script>/);
   drafts.clear();
   assert.deepEqual([drafts.held(), drafts.orphans()], [[], []]);
+});
+
+for (const [how, text, stored, told] of [
+  ["emptied", "  ", "Mug", []], ["typed back to the stored name", "Mug ", "Mug", []], ["of a removed record", "Zed", null, ["Zed"]],
+  ["emptied and of a removed record", "", null, []]
+] as const) test("a refused name " + how + " no longer counts", () => {
+  const gone: string[] = [];
+  let name: string | null = "Mug";
+  const drafts = createTypedDrafts(["name", "notes"], draft => { gone.push(draft.text); }, undefined, { box: "name", max: 80, stored: id => id === "T1" ? name : "Pan" });
+  drafts.submit("name", "T1", "Zed", () => "kept");
+  drafts.submit("name", "T2", "Zed", () => "kept");
+  drafts.submit("notes", "T1", "", () => "kept");
+  assert.equal(drafts.held().length, 3);
+  drafts.revise("name", "T1", text, "Mug");
+  name = stored;
+  assert.equal(drafts.refused("name", "T1"), false);
+  assert.deepEqual(drafts.held().map(({ box, record }) => box + " " + record).sort(), ["name T2", "notes T1"], "the other words still wait");
+  assert.deepEqual([gone, drafts.orphans().map(draft => draft.text)], [told, told]);
 });

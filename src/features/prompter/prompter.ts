@@ -1226,7 +1226,7 @@ function onSpeechTranscript(): void {
 
   const now = performance.now();
   const inFlow = state.voiceAdvancedAt !== null && now - state.voiceAdvancedAt < VOICE_FLOW_MS;
-  const next = voiceJump({ recent, script: state.speakNorms, cursor: state.speakCursor, inFlow });
+  const next = voiceJump({ recent, script: state.speakNorms, cursor: state.speakCursor, inFlow, guess: state.interimTranscript !== "" });
 
   state.voiceMissed = next === -1 ? state.voiceMissed + 1 : 0;
   if (next !== -1 && next !== state.speakCursor) {

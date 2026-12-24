@@ -6,6 +6,7 @@ import { brollSortedForList } from "../../core/production/broll.ts";
 import { TAG_CATEGORIES, rowStatus } from "../../core/production/looks.ts";
 import { formatDuration, rowSeconds as rowSecondsIn, targetClock } from "../../core/production/timing.ts";
 import { tagPrintColor } from "./print-colors.ts";
+import { graphemeSafePrefix } from "../../core/document/text-policy.ts";
 import { shotRecordForFile } from "../../core/production/broll-view.ts";
 import { sendableAssetPath } from "../../core/production/asset-path.ts";
 import { breakdownRows, commentEntries, beatFacts } from "./export-projections.ts";
@@ -238,4 +239,19 @@ export function brollSummaryText(groups: readonly BrollBeat[]): string {
     g.items.forEach(function (r) { all++; if (r.shot) shot++; if (r.flagged) flagged++; });
   });
   return shot + " of " + all + " filmed" + (flagged ? " · " + flagged + " flagged" : "");
+}
+
+const FOOTER_TITLE_MAX = 90;
+// why: a footer is one line beside the page number, so wide characters and capitals count for more than one.
+const FOOTER_WIDE = /[\u1100-\u115F\u2E80-\uA4CF\uAC00-\uD7A3\uF900-\uFAFF\uFE30-\uFE4F\uFF00-\uFF60MW@%]|\p{Extended_Pictographic}/u;
+
+export function footerTitle(title: string, suffix = ""): string {
+  const room = FOOTER_TITLE_MAX - suffix.length;
+  let used = 0, fits = 0;
+  for (const char of title) {
+    used += FOOTER_WIDE.test(char) ? 2 : /\p{Lu}/u.test(char) ? 1.4 : 1;
+    if (used > room) return graphemeSafePrefix(title, fits).replace(/\s+$/, "") + "…" + suffix;
+    if (used <= room - 1) fits += char.length;
+  }
+  return title + suffix;
 }

@@ -1,4 +1,8 @@
+import type { RowMedia } from "./markdown-media.ts";
+import { MEDIA_LINES_META_RE, takeRowMedia } from "./markdown-media.ts";
+
 export interface MarkdownTableRow {
+  readonly media?: readonly RowMedia[];
   readonly visualText: string;
   readonly audioText: string;
   readonly statusText: string;
@@ -87,13 +91,16 @@ export function parseMarkdownTable(text: unknown, opts?: { readonly keepEmpty?: 
   const out: MarkdownTableRow[] = [];
   const layout = header.join("|");
   const exported = layout === MD_EXPORT_TABLE_HEADER;
+  const listsMedia = exported && lines.slice(0, lines.findIndex(l => l.includes("|"))).some(l => MEDIA_LINES_META_RE.test(l));
   for (let i = startIdx; i < rows.length; i++) {
     const row = rows[i] ?? [];
     if (MD_OWN_TABLE_HEADERS.includes(layout) && row.map(c => c.toLowerCase()).join("|") === layout) continue;
     const v = row[visualIdx] || "", a = row[audioIdx] || "";
     if (!v && !a && !keepEmpty && !(exported && /^(?:[A-Z]+\.)?\d+$/.test(row[0] ?? ""))) continue;
+    const taken = listsMedia ? takeRowMedia(v) : null;
     out.push({
-      visualText: v,
+      ...(taken?.media.length ? { media: taken.media } : {}),
+      visualText: taken ? taken.visualText : v,
       audioText: a,
       statusText: statusIdx === -1 ? "" : (row[statusIdx] || "")
     });

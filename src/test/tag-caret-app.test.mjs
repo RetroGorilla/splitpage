@@ -153,9 +153,20 @@ for (const mode of MODES) for (const surface of SURFACES) {
   }
 }
 
+function pressTag(surface, tag) {
+  const pressed = new window.MouseEvent("mousedown", { bubbles: true, cancelable: true, detail: 1 });
+  // why: the browser puts the caret where the mouse goes down, and the Writer selects the tag when it comes up
+  if (tag.dispatchEvent(pressed) && surface === "Writer") {
+    hostOf(surface).focus();
+    document.getSelection().collapse(tag.firstChild, 1);
+  }
+  tag.dispatchEvent(new window.MouseEvent("mouseup", { bubbles: true, detail: 1 }));
+  document.dispatchEvent(new window.Event("selectionchange"));
+}
+
 function editTag(surface, index, words) {
   const tag = cellOf(surface).querySelectorAll(".tag-anchor")[index];
-  tag.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+  pressTag(surface, tag);
   document.getElementById("tag-edit-action").click();
   assert.equal(tag.getAttribute("contenteditable"), "true", "Edit tag is open");
   for (let end = 1; end <= words.length; end++) {
@@ -174,7 +185,7 @@ const finishEdit = {
 };
 const shownText = surface => cellOf(surface).textContent.replaceAll("\u200b", "");
 
-for (const mode of MODES) for (const surface of SURFACES.filter(name => name !== "Writer")) for (const cat of ["prop", "vfx", "sound"]) {
+for (const mode of MODES) for (const surface of SURFACES) for (const cat of ["prop", "vfx", "sound"]) {
   const key = cat === "vfx" || cat === "sound" && mode === "older engine" ? "Done" : "Enter";
   test(`${mode}, ${surface}: after Edit tag on a ${cat} tag and ${key} the caret is right after the new words`, async t => {
     await open(t, mode, surface, `One ${span(cat, "glow")} two`);
@@ -198,7 +209,7 @@ for (const mode of MODES) for (const surface of SURFACES.filter(name => name !==
   });
 }
 
-for (const mode of MODES) for (const surface of SURFACES.filter(name => name !== "Writer")) {
+for (const mode of MODES) for (const surface of SURFACES) {
   test(`${mode}, ${surface}: Edit tag that renames an earlier mention in the same cell too leaves the caret after the edited one`, async t => {
     await open(t, mode, surface, `${span("prop", "glow")} and ${span("prop", "glow")} two`);
     editTag(surface, 1, "cup");
@@ -287,7 +298,6 @@ for (const mode of MODES) for (const surface of SURFACES) {
 }
 
 const nested = `One <span class="tag-anchor" data-tag-cat="vfx" data-tag-name="big">big ${span("vfx", "lamp")} go</span> two`;
-const EDITED = SURFACES.filter(name => name !== "Writer");
 const openTag = surface => cellOf(surface).querySelector("[data-tag-editing]");
 const inTag = () => document.getSelection().anchorNode;
 
@@ -296,7 +306,7 @@ async function peerTypes(surface, text = "Now ", offset = 0) {
   await settled();
 }
 
-for (const surface of EDITED) for (const cat of ["prop", "vfx"]) {
+for (const surface of SURFACES) for (const cat of ["prop", "vfx"]) {
   test(`shared, ${surface}: an emptied ${cat} tag takes letters after a co-writer typed`, async t => {
     await open(t, "shared", surface, `One ${span(cat, "glow")} two`);
     editTag(surface, 0, "");
@@ -310,7 +320,7 @@ for (const surface of EDITED) for (const cat of ["prop", "vfx"]) {
   });
 }
 
-for (const surface of EDITED) {
+for (const surface of SURFACES) {
   test(`shared, ${surface}: Edit tag inside another tag keeps taking letters after a co-writer typed`, async t => {
     await open(t, "shared", surface, nested);
     editTag(surface, 1, "cu");
@@ -318,7 +328,7 @@ for (const surface of EDITED) {
     setCellSelection(openTag(surface), 2);
     await peerTypes(surface);
     assert.equal(openTag(surface)?.textContent, "cu");
-    assert.ok(cellOf(surface).contains(document.activeElement), "the focus stays in the cell");
+    assert.ok(hostOf(surface).contains(document.activeElement), "the focus stays in the cell");
     assert.deepEqual(cellSelection(openTag(surface)), { from: 2, to: 2 });
     openTag(surface).focus();
     finishEdit.Enter(surface);
@@ -328,11 +338,11 @@ for (const surface of EDITED) {
   });
 }
 
-for (const mode of ["solo", "shared"]) for (const surface of EDITED) {
+for (const mode of ["solo", "shared"]) for (const surface of SURFACES) {
   test(`${mode}, ${surface}: after Edit tag on a tag inside another tag the caret is after the outer tag`, async t => {
     await open(t, mode, surface, nested);
     const tag = cellOf(surface).querySelectorAll(".tag-anchor")[1];
-    tag.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    pressTag(surface, tag);
     document.getElementById("tag-edit-action").click();
     for (const words of ["c", "cu", "cup"]) {
       const now = openTag(surface);
@@ -341,7 +351,7 @@ for (const mode of ["solo", "shared"]) for (const surface of EDITED) {
       now.textContent = words;
       setCellSelection(now, words.length);
       now.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: words.at(-1) }));
-      assert.ok(cellOf(surface).contains(document.activeElement), "the focus stays in the cell after " + words);
+      assert.ok(hostOf(surface).contains(document.activeElement), "the focus stays in the cell after " + words);
       assert.deepEqual(cellSelection(openTag(surface)), { from: words.length, to: words.length });
     }
     finishEdit.Enter(surface);
@@ -462,7 +472,7 @@ for (const surface of SURFACES) {
   });
 }
 
-for (const surface of EDITED) {
+for (const surface of SURFACES) {
   test(`shared, ${surface}: a character being composed in Edit tag is finished before a co-writer's text comes in`, async t => {
     await open(t, "shared", surface, `One ${span("prop", "glow")} two`);
     editTag(surface, 0, "cu");
@@ -505,7 +515,7 @@ for (const surface of EDITED) {
   });
 }
 
-for (const mode of ["solo", "shared"]) for (const surface of EDITED) {
+for (const mode of ["solo", "shared"]) for (const surface of SURFACES) {
   test(`${mode}, ${surface}: undoing the removal of a tag leaves the caret after it`, async t => {
     await open(t, mode, surface, `One ${span("prop", "glow")} two`);
     editTag(surface, 0, "");

@@ -15,6 +15,7 @@ import { documentReader } from "./document.ts";
 import { text } from "./text.ts";
 import { ids, clock } from "./identity.ts";
 import { resetProductionPanel } from "./production.ts";
+import { writeOpenBoxes } from "./open-boxes.ts";
 import { entryCapabilities } from "./capabilities.ts";
 
 export function sessionMergeOwnerPorts(onRestored: SessionMergeOwnerPorts["onRestored"]): SessionMergeOwnerPorts {
@@ -38,6 +39,7 @@ export function sessionMergeOwnerPorts(onRestored: SessionMergeOwnerPorts["onRes
       protectHistorySnapshot: (...args) => historyOwner().protectHistorySnapshot(...args)
     },
     identity: { adoptRestoredState, noteMergedDocId: (previous) => { documentIdentityOwner().noteMergedDocId(previous); } },
+    writeOpenBoxes,
     recovery: { capture: captureRestore, stillOwns: stillRestoring },
     saving: { changes: saveChanges, confirmBaseline },
     autoSave: { dueNow: () => { autoSavePolicy().dueNow(); } },

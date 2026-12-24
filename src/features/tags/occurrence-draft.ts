@@ -5,6 +5,7 @@ import { deleteRange, insertCell, sliceCell } from "../../core/text/edits.ts";
 import { toHtml } from "../../core/text/html.ts";
 import { namedTagId, normalizeCell, projection, withTagStack } from "../../core/text/runs.ts";
 import { domToPos } from "../common/cell-dom.ts";
+import { isAudioBeat } from "./occurrence-dom.ts";
 import { ZWSP_RE } from "./plain-tag-text.ts";
 import { inheritOpenedTags } from "../common/clipboard-tags.ts";
 import { clipboardContent, clipboardEndsInBlock, layoutClipboardBlocks } from "../common/clipboard-blocks.ts";
@@ -26,16 +27,16 @@ function editedHtml(tag: HTMLElement, cell: HTMLElement): string {
   return element === fragment ? tag.innerHTML : (element as HTMLElement).outerHTML;
 }
 
-export function editOccurrenceClipboard(ports: PlainTagPorts, cell: HTMLElement, data: DataTransfer, cut: boolean): void {
+export function editOccurrenceClipboard(ports: PlainTagPorts, cell: HTMLElement, data: DataTransfer, kind: "copy" | "cut" | "paste"): void {
   ports.cells.edit(cell, (runs, sel) => {
     if (!sel) return null;
     const rest = deleteRange(runs, sel.from, sel.to);
-    if (cut) {
+    if (kind !== "paste") {
       if (sel.from === sel.to) return null;
       const copied = normalizeCell(sliceCell(runs, sel.from, sel.to), { hasComment: () => false });
       data.setData("text/html", toHtml(copied));
       data.setData("text/plain", projection(copied));
-      return { cell: rest, sel: { from: sel.from, to: sel.from } };
+      return kind === "cut" ? { cell: rest, sel: { from: sel.from, to: sel.from } } : null;
     }
     const holder = ports.text.inertBody(data.getData("text/html"));
     const wordComments = tidyClipboardHtml(holder);
@@ -112,7 +113,7 @@ export function openOccurrenceDraft(ports: PlainTagPorts, cell: HTMLElement, tag
       }
       return;
     }
-    const runs = ports.text.fromHtml(ports.text.storedHtmlFromDom(html), { media: true });
+    const runs = ports.text.fromHtml(ports.text.storedHtmlFromDom(html.replace(ZWSP_RE, "")), { media: true });
     const outcome = commit(rowId, field, runs);
     if (outcome.kind === "failed") throw outcome.error;
     if (outcome.kind === "applied" || outcome.kind === "committed") {
@@ -122,7 +123,8 @@ export function openOccurrenceDraft(ports: PlainTagPorts, cell: HTMLElement, tag
   };
 
   return {
-    live: !ports.shared?.() && !isRuledTagCategory(cat),
+    // why: the older engine cannot store one tag by itself, so the Writer stores the whole edit there when it ends
+    live: !ports.shared?.() && !isRuledTagCategory(cat) && (!isAudioBeat(cell) || !!ports.nativeChange?.()),
     onChange: session.subscribe,
     storedHtml: () => ports.document.current()?.rows.find(row => row.id === rowId)?.[field],
     changedHtml(): string | null | undefined {

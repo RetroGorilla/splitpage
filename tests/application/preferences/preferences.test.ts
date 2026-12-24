@@ -347,6 +347,7 @@ test("the settings carried by Export app data keep their names, keys, order and 
     ["rundownMin", "splitpage-rundown-min"],
     ["videoThumbs", "splitpage-video-thumbs"],
     ["tagIcons", "splitpage-tag-icons"],
+    ["compactBeats", "splitpage-compact-beats"],
     ["scriptScale", "splitpage-script-scale"],
     ["tableColumnLayouts", TABLE_COLUMN_LAYOUTS_KEY],
     ["workspaceViews", "splitpage-workspace-views"]
@@ -377,6 +378,26 @@ test("rundown and zoom still export and import their stored forms silently, excl
   assert.deepEqual(target.announced, []);
   source.prefs.clearScriptScale();
   assert.equal(source.prefs.appDataExport(settingsAppData())["scriptScale"], null);
+});
+
+test("compact beats are off until switched on, announce each change and travel with the app data", () => {
+  const { prefs, storage, announced } = setup();
+  assert.equal(prefs.nameOf("splitpage-compact-beats"), "compactBeats");
+  assert.equal(prefs.compactBeats(), false);
+  prefs.setCompactBeats(true);
+  assert.equal(prefs.compactBeats(), true);
+  assert.equal(prefs.appDataExport(settingsAppData())["compactBeats"], "1");
+  const target = setup();
+  assert.deepEqual(target.prefs.appDataImport({ compactBeats: "1" }, settingsAppData()), ["compactBeats"]);
+  assert.equal(target.prefs.compactBeats(), true);
+  assert.deepEqual(setup().prefs.appDataImport({ compactBeats: "yes" }, settingsAppData()), []);
+  prefs.setCompactBeats(false);
+  assert.equal(prefs.compactBeats(), false);
+  assert.equal(storage.getItem("splitpage-compact-beats"), null);
+  assert.deepEqual(announced, [
+    { key: "splitpage-compact-beats", value: "1" },
+    { key: "splitpage-compact-beats", value: null }
+  ]);
 });
 
 test("desktop notice and zoom writes still announce when storage is unavailable", () => {
@@ -599,7 +620,7 @@ test("comments writes still announce when storage is unavailable", () => {
 
 test("app data owns comments sort validation, announces imports and preserves the export bytes", () => {
   const { prefs, storage, announced } = setup();
-  assert.equal(JSON.stringify(prefs.appDataExport(settingsAppData())), '{"onboarding":null,"tourDone":null,"commentAuthor":null,"writerSize":null,"taggingHelpDismissed":null,"autosave":null,"commentsSort":null,"panelGrouping":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"prompterColor":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"scriptScale":null,"tableColumnLayouts":null,"workspaceViews":null}');
+  assert.equal(JSON.stringify(prefs.appDataExport(settingsAppData())), '{"onboarding":null,"tourDone":null,"commentAuthor":null,"writerSize":null,"taggingHelpDismissed":null,"autosave":null,"commentsSort":null,"panelGrouping":null,"theme":null,"clock":null,"personColor":null,"defaultWpm":null,"hideShot":null,"prompterMirror":null,"prompterFlip":null,"prompterSceneMode":null,"prompterColor":null,"rundownMin":null,"videoThumbs":null,"tagIcons":null,"compactBeats":null,"scriptScale":null,"tableColumnLayouts":null,"workspaceViews":null}');
   for (const commentsSort of ["unknown", "Recent", "", 1, null]) {
     assert.deepEqual(prefs.appDataImport({ commentsSort }, []), []);
   }

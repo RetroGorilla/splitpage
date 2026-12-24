@@ -7,6 +7,7 @@ import type { SnapshotRestoreRequest, SnapshotRestoreResult } from "../../../src
 import type { HistoryOwner } from "../../../src/application/recovery/history-ports.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
+import { wordsLeftNotice } from "../../../src/application/editing/open-boxes.ts";
 import { fakeDocument, fakeNotices, noSharedHistory } from "../fakes.ts";
 
 type Listing = Awaited<ReturnType<HistoryOwner["listDocHistory"]>>;
@@ -25,7 +26,10 @@ function setup() {
     usage: { totalBytes: 1024, capBytes: 10240, docCount: 1 }
   };
   let load = () => Promise.resolve(listing);
+  let boxesWritten = true, boxWrites = 0;
   const ports: HistoryPanelPorts = {
+    writeOpenBoxes: () => { boxWrites++; return boxesWritten; },
+    openBoxNames: () => ["the length of beat 1"],
     capability: { history: () => shared ? { allowed: false, reason: "Earlier versions cannot replace a shared session." } : { allowed: true } },
     history: { listDocHistory: () => load() }, document: reader.document,
     merge: { restoreMergeSnapshot: async (id, request) => { requests.push({ id, request }); return answer; } },
@@ -37,7 +41,7 @@ function setup() {
     personColors: { personColor: () => "#123456" }, ids: migration.ids, shared: noSharedHistory
   };
   const owner: HistoryPanelControl = startHistoryPanel(ports);
-  return { owner, reader, notices, requests, listing, answer: (value: SnapshotRestoreResult) => { answer = value; }, share: () => { shared = true; }, load: (value: typeof load) => { load = value; } };
+  return { boxes: (written: boolean) => { boxesWritten = written; }, boxWrites: () => boxWrites, owner, reader, notices, requests, listing, answer: (value: SnapshotRestoreResult) => { answer = value; }, share: () => { shared = true; }, load: (value: typeof load) => { load = value; } };
 }
 
 test("the history panel renders owner records and only forces a restore after its backup refusal", async () => {
@@ -98,6 +102,40 @@ test("damaged history is visible beside intact versions and never reads as no hi
   f.owner.dispose();
 });
 
+test("history that could not be read says so, keeps what this window holds, and never reads as no history", async () => {
+  const f = setup();
+  Object.assign(f.listing, { unreadable: true, backend: "desktop", usage: null });
+  f.owner.openHistoryPanel();
+  await f.owner.renderHistory();
+  const text = () => document.getElementById("history-list")?.textContent ?? "";
+  assert.match(text(), /could not be read right now.*open it again/);
+  assert.equal(document.querySelectorAll(".history-card").length, 1);
+  f.listing.entries = [];
+  await f.owner.renderHistory();
+  assert.match(text(), /could not be read right now/);
+  assert.doesNotMatch(text(), /No snapshots/);
+  Object.assign(f.listing, { backend: "memory" });
+  await f.owner.renderHistory();
+  assert.match(text(), /could not be read right now.*Reopen Splitpage/);
+  f.owner.dispose();
+});
+
+test("a version that could not be read is told apart from one that is gone", async () => {
+  const f = setup();
+  f.owner.openHistoryPanel();
+  await f.owner.renderHistory();
+  const press = () => f.owner.restoreSnapshotFromCard(document.querySelector('[data-action="restore-snapshot"]'));
+  f.answer("unreadable");
+  await press();
+  f.answer("missing");
+  await press();
+  assert.deepEqual(f.notices.shown.map((item) => [item.message, item.kind]), [
+    ["That version could not be read right now, so nothing was restored. Try again in a moment.", "warn"],
+    ["That version is no longer in the history.", "warn"]
+  ]);
+  f.owner.dispose();
+});
+
 test("a restore result that arrives after disposal cannot arm or notify from the old panel", async () => {
   const f = setup();
   f.owner.openHistoryPanel();
@@ -120,5 +158,27 @@ test("a restore the shared session refuses shows the reason once and arms nothin
   assert.equal(await f.owner.restoreSnapshotFromCard(button), "refused");
   assert.equal(button.classList.contains("armed"), false);
   assert.deepEqual(f.notices.shown.map((item) => [item.message, item.kind]), [["Earlier versions cannot replace a shared session.", "warn"]]);
+  f.owner.dispose();
+});
+
+test("a restore stopped by words that cannot be written says so and arms nothing", async () => {
+  const f = setup();
+  f.owner.openHistoryPanel();
+  await f.owner.renderHistory();
+  const button = document.querySelector('[data-action="restore-snapshot"]') as HTMLButtonElement;
+  f.answer("open-box");
+  assert.equal(await f.owner.restoreSnapshotFromCard(button), "open-box");
+  assert.equal(button.classList.contains("armed"), false);
+  assert.deepEqual(f.notices.shown.map((item) => [item.message, item.kind]), [[wordsLeftNotice(["the length of beat 1"]), "warn"]]);
+  f.owner.dispose();
+});
+
+test("the history panel tries to write the open boxes and opens in any case", async () => {
+  const f = setup();
+  f.boxes(false);
+  f.owner.openHistoryPanel();
+  assert.equal(f.boxWrites(), 1);
+  await f.owner.renderHistory();
+  assert.equal(document.getElementById("history-panel")?.hidden, false);
   f.owner.dispose();
 });

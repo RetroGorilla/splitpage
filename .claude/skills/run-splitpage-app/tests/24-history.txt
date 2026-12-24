@@ -344,7 +344,7 @@ expect window.__pdExpiredDrain[1] === 1
 # snapshot. Each legacy body is padded well past this document's own size, so
 # one capture's eviction (cap = total − snapshot size) removes exactly one.
 # =============================================================================
-eval (async function(){ await H.resetForTest(); window.__qsId = await openFixture(did('f0'), 'Quota Stuck'); var pad = new Array(JSON.stringify(F.state()).length * 4 + 2000).join('x'); var legacy = [1, 2, 3].map(function(n){ return {id:'qsleg' + n, at:new Date(n * 1000).toISOString(), label:'Stuck legacy ' + n, by:'X', state:{rows:[{id:'r1', audioText: pad}], title:'Stuck Legacy'}}; }); localStorage.setItem('splitpage-snapshots', JSON.stringify(legacy)); await H.migrate(); window.__qsOlder0 = await H.docRecord('older'); return window.__qsOlder0 && window.__qsOlder0.count; })()
+eval (async function(){ await H.resetForTest(); window.__qsId = await openFixture(did('f0'), 'Quota Stuck'); var pad = new Array(JSON.stringify(F.state()).length * 4 + 2000).join('x'); var legacy = [1, 2, 3].map(function(n){ return {id:'qsleg' + n, at:new Date(n * 1000).toISOString(), label:'Stuck legacy ' + n, by:'X', state:{rows:[{id:'r1', audioText: pad}], title:'Stuck Legacy ' + n}}; }); localStorage.setItem('splitpage-snapshots', JSON.stringify(legacy)); await H.migrate(); window.__qsOlder0 = await H.docRecord('older'); return window.__qsOlder0 && window.__qsOlder0.count; })()
 expect window.__qsOlder0.count === 3
 eval (function(){H.injectFault('quota-always'); return true;})()
 eval (async function(){ await pushForeign('qs-1.txt'); await H.idle(); window.__qsOlder1 = (await H.listRaw('older')).map(function(m){ return m.id; }).join(','); return window.__qsOlder1; })()

@@ -1,7 +1,8 @@
 import type {
   SharedHistoryComparison, SharedHistoryPanelPort, SharedHistoryPreview, SharedHistorySource, SharedHistoryVersion, UnconfirmedSharedRestore
 } from "./ports.ts";
-import type { SharedHistoryCellDiff, SharedHistoryRichPart, SharedHistoryTextPart } from "../../application/collaboration/history-changes.ts";
+import { wordsLeftNotice } from "../../application/editing/open-boxes.ts";
+import type { SharedHistoryCellDiff, SharedHistoryDiff, SharedHistoryOtherChange, SharedHistoryRichPart, SharedHistoryTextPart } from "../../application/collaboration/history-changes.ts";
 import type { NoticePort } from "../../application/effects/ports.ts";
 import type { TagName } from "../../core/document/tags.ts";
 import { escapeHtml, storedImageMarkup } from "../../core/document/text-policy.ts";
@@ -9,9 +10,27 @@ import { normalizeImageRef } from "../../../shared/blob-policy.ts";
 import { toHtml } from "../../core/text/html.ts";
 import { defaultTagOf, OBJ } from "../../core/text/runs.ts";
 import { handleDialogKey, restoreDialogFocus } from "../common/dialog-focus.ts";
+import { SHARED_RESTORE_SAYS } from "./panel-words.ts";
 import { renderSharedHistoryGroups } from "./shared-groups.ts";
 
 const OFFLINE = "You are offline. Connect to see shared versions.";
+
+const OTHER_CHANGES: Readonly<Record<SharedHistoryOtherChange, string>> = {
+  production: "Production items", shots: "B-roll shots", people: "people", statuses: "beat statuses", lengths: "beat lengths",
+  paragraphs: "paragraph breaks", pictures: "pictures and videos", comments: "comments", packaging: "Packaging",
+  target: "the target length", speed: "the reading speed", version: "the version number", archive: "archived beats"
+};
+
+function compareSummary(diff: SharedHistoryDiff, previous: string, editors: string): string {
+  if (!diff.hasChanges) return "No changes since " + previous + ".";
+  const names = (diff.otherChanges ?? []).map(kind => OTHER_CHANGES[kind]), last = names.at(-1);
+  const since = "Changes since " + previous + " · " + editors;
+  if (!last) return since;
+  const list = names.length > 1 ? names.slice(0, -1).join(", ") + " and " + last : last;
+  return diff.title.changed || diff.entries.some(entry => entry.status !== "unchanged")
+    ? since + " · Also changed: " + list
+    : "The words are the same as in " + previous + ", but " + list + " changed · " + editors;
+}
 
 function renderTextParts(parts: readonly SharedHistoryTextPart[]): string {
   const html = (text: string) => escapeHtml(text).replaceAll("\n", "<br>");
@@ -410,8 +429,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
       const previousLabel = previous.name
         ? previous.name + " (" + formatTime(new Date(previous.at)) + ")" : formatTime(new Date(previous.at));
       const editors = version.names.length ? "Edited by " + version.names.join(" · ") : "Editors unnamed";
-      const summary = activeDiff.hasChanges
-        ? "Changes since " + previousLabel + " · " + editors : "No changes since " + previousLabel + ".";
+      const summary = compareSummary(activeDiff, previousLabel, editors);
       compareMeta = '<p class="history-older-meta shared-history-compare-meta" role="status">' + escapeHtml(summary) + "</p>";
     }
     const diffBeatIds = activeDiff
@@ -578,6 +596,11 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
       cancel.focus();
       const active = AbortSignal.any([signal, operation.signal]);
       try {
+        // why: the relay takes the Before restore copy, so words still in a box have to reach it first
+        if (!await ports.sendOpenBoxes(active)) {
+          if (current(active)) notice(wordsLeftNotice(ports.openBoxNames()), "warn");
+          return;
+        }
         const result = await from.restore(sequence, editorName(), active);
         if (typeof result === "object") {
           uncertain.set(from, result);
@@ -587,21 +610,8 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
             notice("Could not confirm whether the version was restored. Check Version history before trying again.", "warn");
           }
         } else if (current(active)) {
-          if (result === "restored") {
-            notice("Restored the shared script for everyone.", "ok");
-            void loadList(version.id);
-          } else if (result === "noop") {
-            notice("The shared script already matches this version.", "ok");
-          } else if (result === "too-large") {
-            notice("This restore is too large to send to the relay. You can still put back individual beats.", "warn");
-          } else if (result === "restore-limit") {
-            notice("This shared script has reached its restore limit. You can still save the version as a separate copy.", "warn");
-          } else if (result === "forbidden") {
-            notice("You don’t have permission to restore for everyone.", "warn");
-            void loadList(version.id);
-          } else {
-            notice("Someone is still typing. Ask them to pause and try again.", "warn");
-          }
+          notice(...SHARED_RESTORE_SAYS[result]);
+          if (result === "restored" || result === "forbidden") void loadList(version.id);
         }
       } catch {
         if (current(active)) notice("Could not restore this version. Check your connection and try again.", "warn");

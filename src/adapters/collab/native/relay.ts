@@ -75,7 +75,7 @@ type RelaySession = Omit<Session, "commands">;
 export function openEditingRelay<S extends RelaySession>(session: S, { url, name, token, readOnly = false, sessionOptions, onEvent, reopen, onPresence,
   pictureEvidence, saveJoinRecovery, now = () => performance.now() }: NativeRelayOptions<S>,
   restore: (source: { kind: "state"; state: Uint8Array }, options: NativeSessionOptions) => S,
-  replica?: Pick<NonNullable<ReturnType<typeof nativeStoreSession>>, "restoreBaseline" | "rememberRestore">
+  replica?: Pick<NonNullable<ReturnType<typeof nativeStoreSession>>, "restoreBaseline" | "rememberRestore" | "noteConfirmed">
 ) {
   if (session.isClosingOrClosed()) throw new Error("Cannot open a relay for a closing or closed session.");
   function checkJoinSupport(copy: S) {
@@ -164,11 +164,16 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
       !unsent && pendingSends.length === 0 && status.connected && status.firstSyncDone &&
       !publicationStopped && !closing && !target.isClosingOrClosed();
 
+    let relayHasContent = false;
+    const picturesCovered = () => pictureEvidence
+      ? pictureEvidence.confirmed(target)
+      : target.pictureReferences().required.length === 0;
     refreshPictures = () => {
       const covered = readyForBarrier() && attached.socketOpen() && confirmedGeneration === sentGeneration;
-      setServerSaved(covered && (pictureEvidence
-        ? pictureEvidence.confirmed(target)
-        : target.pictureReferences().required.length === 0));
+      setServerSaved(covered && picturesCovered());
+      // why: the relay compares a viewer's references, not files, and only a later download proves those.
+      // A viewer's pictures held only locally stay unconfirmed, which can offer too much but loses nothing.
+      if (relayHasContent && picturesCovered()) replica?.noteConfirmed();
     };
 
     const barrier = createDurabilityBarrier({
@@ -262,6 +267,7 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
         unsent = false;
         sentGeneration = 0;
         confirmedGeneration = -1;
+        relayHasContent = false;
         barrier.reset();
         // why: transport loss and permanent refusals must publish with their connection state in one transition.
         if (status.serverSaved) status = Object.freeze({ ...status, serverSaved: false });
@@ -325,6 +331,8 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
       },
       onPeerUpdate: barrier.retryAfterPeerSync,
       onReadOnlyComparison(unsent: boolean) {
+        relayHasContent = !unsent;
+        refreshPictures();
         if (unsent !== !!status.unsent) updateStatus({ unsent });
       }
     };

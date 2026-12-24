@@ -20,6 +20,7 @@ import { hideTagGhost, maybeAutoTagShortcut, scheduleIdleRefresh, tagGhost, tagG
 import { cellRuns, cellTextCommand } from "../../application/commands/cell-text.ts";
 import { deleteBeatCommand, swapBeatsCommand } from "../../application/commands/rows.ts";
 import { createFlowWriter } from "../../features/writer/flow-writer.ts";
+import { createFlowTagEdit } from "../../features/writer/flow-tag-edit.ts";
 import { caretAfterStep, replayPlacement } from "../../features/undo/caret.ts";
 import { exposeTestHook } from "../../features/common/test-hooks.ts";
 import { randomIds } from "../../adapters/identity/ids.ts";
@@ -90,6 +91,13 @@ export const writerFlowPorts: FlowPorts = {
   hasVisual: row => !!projection(flowCell(row.visualText)) || !!gallerySize(row)
 };
 
+const tagEdit = createFlowTagEdit({
+  openBeat: () => currentPlainTags()?.heldBeat() ?? null,
+  whilePainting: paint => currentPlainTags()?.whilePainting(paint) ?? false,
+  finish: (beat, cancel) => { currentPlainTags()?.finishEditing(beat, cancel); },
+  format: (beat, command) => { currentRowsRender()?.toggleCellFormat(beat, command); }
+});
+
 const writer = owned<ReturnType<typeof startWriter>>();
 const connections = new Set<(control: ReturnType<typeof startWriter> | null) => void>();
 
@@ -141,6 +149,7 @@ export function mountWriterRuntimeFeature() {
             } : {}),
             selectionPlaced: () => stopNativeCaretWait("writer"),
             beatLink: beatLinks,
+            tagEdit,
             openFind: () => { actions.invoke("find", "shortcut"); },
             closeFind: () => { actions.invoke("find", "button", "close"); },
             pictures,

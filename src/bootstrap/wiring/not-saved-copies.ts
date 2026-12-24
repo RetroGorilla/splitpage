@@ -15,7 +15,7 @@ import { documentLifetime, documentReader } from "./ports/document.ts";
 import { notices } from "./ports/effects.ts";
 import { history } from "./ports/transitions.ts";
 import { saveChanges, savesWritingInPlace, unsavedChanges } from "./save-owners.ts";
-import { mergeBase } from "./session-owner.ts";
+import { confirmedMergeBase } from "./shared-session.ts";
 
 const notSavedCopies = owned<NotSavedCopies>();
 const claimed = new Map<string, () => void>();
@@ -82,7 +82,7 @@ function notSavedCopiesPorts(): NotSavedCopiesPorts {
       file: leftFile,
       neverSaved: () => currentHome().kind !== "file" && !documentLocation().writtenOut(),
       unsaved: unsavedChanges,
-      base: mergeBase,
+      base: confirmedMergeBase,
       changes: saveChanges,
       epoch: documentLifetime.epoch
     },

@@ -67,6 +67,7 @@ export function createDesktopNativeLocalStore(invoke: NativeReplicaInvoke,
               if (reply.kind === "failed" && reply.reason === "closed") throw new DOMException("Native replica lease was closed", "InvalidStateError");
               throw new Error("Native replica journal write failed");
             },
+            journalAfterEntry: true,
             async forget() {
               await staged;
               const reply = await invoke(["forget", name, lease]);

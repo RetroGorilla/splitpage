@@ -256,7 +256,7 @@ test("a merge whose cascade would rename the item it keeps is refused with a not
 
 test("in a shared script a rename still goes to the shared registry only, which refuses a tag in use as before", () => {
   const asked: [string | null, string][] = [];
-  const native = { renameTag: (id: string | null, name: string) => { asked.push([id, name]); return RECORD_REFUSED; } } as unknown as RegistryEditor;
+  const native = { canonicalTagId: (id: string) => id, renameTag: (id: string | null, name: string) => { asked.push([id, name]); return RECORD_REFUSED; } } as unknown as RegistryEditor;
   const h = renameFixture([[tagged("prop", "Hat", "the hat")]], [{ cat: "prop", name: "Hat" }], native);
   try {
     saveTagRename(h.keyOf("prop", "Hat"), "Blue hat");

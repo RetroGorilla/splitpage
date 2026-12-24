@@ -1,0 +1,83 @@
+# Compact beats (#2131): the pictures of a beat in one row, used by mouse and
+# keyboard: opening one, the "+N" tile, reordering, the cover, a caption, the
+# hover controls, one picture alone, and the row beside an open side panel.
+
+open
+viewport 1440 900
+wait document.querySelectorAll('#rows .row').length > 0
+eval localStorage.removeItem('splitpage-compact-beats')
+eval (function(){ window.F = window.__splitpageFormats; window.long = 'Adam walks along the harbour wall at dusk, the crane lights coming on one by one behind him. He stops, looks back at the camera and holds the old brass key up to the light so we can read the number on it.'; window.pic = function(c, w, h){ var k = document.createElement('canvas'); k.width = w || 480; k.height = h || 270; var g = k.getContext('2d'); g.fillStyle = c; g.fillRect(0, 0, k.width, k.height); return k.toDataURL('image/png'); }; window.beat = function(id, v, a, x){ return Object.assign({ id: id, visualText: v, audioText: a, status: 'todo' }, x || {}); }; window.pics = function(n, links){ var c = ['#c33', '#36c', '#3a3', '#fa0', '#a3a', '#3aa', '#999'], more = []; for (var i = 1; i < n; i++) more.push({ visualImage: pic(c[i]), name: 'still ' + (i + 1) + '.png', links: (links && links[i]) || undefined }); return { visualImage: pic(c[0]), imageName: 'still 1.png', moreImages: more }; }; window.q = function(id, s){ return document.querySelector('#rows .row[data-id="' + id + '"]' + (s ? ' ' + s : '')); }; window.box = function(el){ return el.getBoundingClientRect(); }; window.high = function(id, s){ return Math.round(box(q(id, s)).height * 10) / 10; }; window.mid = function(el){ var r = box(el); return { x: (r.left + r.right) / 2, y: (r.top + r.bottom) / 2 }; }; window.compact = function(){ return document.getElementById('root').classList.contains('is-compact-beats'); }; window.flip = function(){ window.__desktopTest.runMenuCommand('toggle-compact-beats'); return compact(); }; window.openDoc = function(title, rows, x){ F.openFile(new File([JSON.stringify(Object.assign({ schema: 2, title: title, rows: rows, comments: [] }, x || {}))], title + '.splitpage')); return true; }; window.ready = function(){ return document.fonts.ready.then(function(){ document.querySelectorAll('#toast-host .toast').forEach(function(t){ t.remove(); }); return true; }); }; return true; })()
+eval openDoc('Compact gallery', [beat('one', 'One still', 'One picture.', pics(1)), beat('two', 'Two stills', 'Before and after.', pics(2)), beat('seven', 'Seven stills', 'All taken here.', pics(7, { 2: [{ href: 'https://youtu.be/dQw4w9WgXcQ' }] })), beat('tall', 'A tall still', 'One tall picture.', { visualImage: pic('#c33', 90, 900), imageName: 'tall.png' }), beat('text', 'No picture', 'Only words.')])
+wait F.state().title === 'Compact gallery' && !!q('text')
+eval ready()
+still scrollY
+expect flip() === true
+eval (function(){ window.tiles = function(id){ return Array.prototype.slice.call(q(id).querySelectorAll('.scene-gallery-tile')); }; window.oneRow = function(id){ var t = tiles(id).map(box), v = box(q(id, '.visual-cell')); return t.every(function(r, i){ return r.top === t[0].top && Math.round(r.height) === 68 && r.width >= 24 && r.right <= v.right + 0.5 && (!i || r.left >= t[i - 1].right); }); }; window.dialog = function(){ return document.querySelector('.scene-gallery-panel'); }; window.shown = function(){ var d = dialog(); return !!d && d.getClientRects().length > 0; }; window.names = function(id){ var r = F.state().rows.filter(function(x){ return x.id === id; })[0]; return [r.imageName].concat((r.moreImages || []).map(function(m){ return m.name; })).join(); }; return true; })()
+wait tiles('seven').every(function(t){ var i = t.querySelector('img'); return i && i.complete && i.naturalWidth > 0; })
+expect tiles('two').length === 2 && oneRow('two')
+expect tiles('seven').length === 4 && oneRow('seven')
+expect tiles('seven')[3].textContent === '+4'
+expect box(q('seven', '.scene-gallery-caption')).top >= box(q('seven', '.scene-gallery')).bottom
+expect high('seven', '.scene-gallery-link-remove') >= 24 && box(q('seven', '.scene-gallery-link-remove')).width >= 24
+expect box(tiles('one')[0]).height <= 98 && box(tiles('tall')[0]).height <= 98 && box(tiles('tall')[0]).width >= 24
+
+# a press on a tile opens that picture, and "+4" reaches the rest
+mouse click mid(tiles('seven')[1])
+wait shown() && /2\s*\/\s*7/.test(dialog().textContent)
+key Escape
+wait !shown()
+mouse click mid(tiles('seven')[3])
+wait shown() && document.querySelectorAll('.scene-gallery-grid-tile:not(.is-add)').length === 7
+key Escape
+wait !shown()
+
+# the keyboard: Tab walks the row in order, Enter opens
+eval tiles('seven')[0].focus()
+key Tab
+expect document.activeElement === tiles('seven')[1]
+key Tab
+key Tab
+expect document.activeElement === tiles('seven')[3]
+key Enter
+wait shown()
+key Escape
+wait !shown()
+
+# reordering in the dialog, seen in the row; making another picture the cover
+eval window.BEFORE = names('two')
+mouse click mid(tiles('two')[0])
+wait shown()
+key shift ArrowRight
+wait names('two') !== BEFORE
+key Escape
+wait !shown()
+expect names('two') === 'still 2.png,still 1.png' && tiles('two')[0].getAttribute('aria-label') === 'Picture 1 of 2: still 2.png' && oneRow('two')
+mouse click mid(tiles('two')[1])
+wait shown()
+eval Array.prototype.filter.call(dialog().querySelectorAll('button'), function(b){ return b.textContent.trim() === 'Make cover'; })[0].click()
+wait names('two') === BEFORE
+key Escape
+wait !shown()
+
+# hover controls: Add stays off the middle of the tile it lies on, and one picture has all three
+mouse hover mid(tiles('seven')[0])
+wait getComputedStyle(q('seven', '.image-thumb-actions')).opacity === '1'
+expect box(q('seven', '.image-thumb-actions')).bottom <= mid(tiles('seven')[3]).y
+mouse hover mid(tiles('one')[0])
+wait getComputedStyle(q('one', '.image-thumb-actions')).opacity === '1'
+expect Array.prototype.every.call(q('one').querySelectorAll('.image-thumb-actions button'), function(b){ var p = mid(b); return box(b).height >= 24 && document.elementFromPoint(p.x, p.y) === b; })
+mouse hover mid(tiles('tall')[0])
+wait getComputedStyle(q('tall', '.image-thumb-actions')).opacity === '1'
+expect Array.prototype.every.call(q('tall').querySelectorAll('.image-thumb-actions button'), function(b){ var p = mid(b); return document.elementFromPoint(p.x, p.y) === b; })
+
+# a file dragged onto the row marks the Visual column as the place it will land
+expect (function(){ var d = new DataTransfer(); d.items.add(new File(['x'], 'notes.pdf', { type: 'application/pdf' })); var t = tiles('two')[1], p = mid(t), e = new DragEvent('dragover', { bubbles: true, cancelable: true, dataTransfer: d, clientX: p.x, clientY: p.y }); t.dispatchEvent(e); return e.defaultPrevented && q('two', '.visual-cell').classList.contains('drag-over'); })()
+eval q('two', '.visual-cell').classList.remove('drag-over')
+
+# the row shrinks beside an open side panel instead of wrapping or spilling
+eval window.__desktopTest.runMenuCommand('toggle-comments')
+wait document.body.classList.contains('panel-open')
+still box(q('seven', '.visual-cell')).width
+expect oneRow('seven') && oneRow('two')
+shot 2131-gallery-panel
+eval localStorage.removeItem('splitpage-compact-beats')

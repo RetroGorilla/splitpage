@@ -7,6 +7,7 @@ import type { RecordCommandRun } from "../../application/commands/shared-records
 import type { Command } from "../../application/session/document-session.ts";
 import { compressImageFile } from "../../features/common/image-compress.ts";
 import { totalSeconds } from "../../core/production/timing.ts";
+import { offerGalleryUndo } from "../../features/gallery/overlay.ts";
 import { packagingStepActions } from "../../features/packaging/actions.ts";
 import { startPackaging } from "../../features/packaging/mount.ts";
 import type { PackagingMount, PackagingPorts, PackagingWriters } from "../../features/packaging/ports.ts";
@@ -14,7 +15,7 @@ import { owned } from "../../features/routing/owned.ts";
 import { collaborationState } from "./collaboration-owner.ts";
 import { showFlowStep } from "./flow.ts";
 import { documentReader } from "./ports/document.ts";
-import { edits } from "./ports/editing.ts";
+import { edits, notifiedUndo } from "./ports/editing.ts";
 import { clipboard, notices } from "./ports/effects.ts";
 import { ids } from "./ports/identity.ts";
 import { pictures } from "./ports/pictures.ts";
@@ -42,9 +43,19 @@ function write(shared: (records: SharedPackaging) => RecordCommandRun, standalon
   return records ? shared(records).changed : run(standalone());
 }
 
+function removing(message: string, remove: () => boolean): boolean {
+  notifiedUndo.breakCoalescing();
+  if (!remove()) return false;
+  notifiedUndo.flush();
+  notifiedUndo.breakCoalescing();
+  offerGalleryUndo(message, notifiedUndo.last());
+  return true;
+}
+
 const packagingWriters: PackagingWriters = {
   addThumbnail: (picture, name) => write((p) => p.addThumbnail(picture, name), () => addThumbnailCommand({ imageRef: picture, name }, ids)),
-  removeThumbnail: (id) => write((p) => p.removeThumbnail(id), () => removeThumbnailCommand(id)),
+  removeThumbnail: (id) => removing("Thumbnail removed",
+    () => write((p) => p.removeThumbnail(id), () => removeThumbnailCommand(id))),
   moveThumbnail: (id, to) => write((p) => p.moveThumbnail(id, to), () => moveThumbnailCommand(id, to)),
   renameThumbnail: (id, name) => write((p) => p.renameThumbnail(id, name), () => renameThumbnailCommand(id, name)),
   setThumbnailNote: (id, note) => write((p) => p.setThumbnailNote(id, note), () => setThumbnailNoteCommand(id, note)),
@@ -57,7 +68,7 @@ const packagingWriters: PackagingWriters = {
   },
   addTitle: (value) => write((p) => p.addTitle(value).run, () => addTitleCommand(value, ids)),
   editTitle: (id, value) => write((p) => p.editTitle(id, value), () => editTitleCommand(id, value)),
-  removeTitle: (id) => write((p) => p.removeTitle(id), () => removeTitleCommand(id)),
+  removeTitle: (id) => removing("Title removed", () => write((p) => p.removeTitle(id), () => removeTitleCommand(id))),
   moveTitle: (id, to) => write((p) => p.moveTitle(id, to), () => moveTitleCommand(id, to)),
   addPair: (thumb, title) => write((p) => p.addPair(thumb, title).run, () => addPairCommand(thumb, title, ids)),
   removePair: (id) => write((p) => p.removePair(id), () => removePairCommand(id)),

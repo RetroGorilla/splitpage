@@ -44,6 +44,11 @@ const documentPictures = (doc: ExportDocument) => refsIn(doc.document);
 const sharePictures = (doc: ExportDocument) => scriptRefsIn(doc.document);
 const primaryPictures = (doc: ExportDocument) => doc.beats.flatMap(row => rowImage(row)?.ref?.sha256 ?? []);
 const galleryPictures = (doc: ExportDocument) => [...primaryPictures(doc), ...doc.beats.flatMap(row => morePictureRefs(row).map(ref => ref.sha256))];
+function leftOut(refs: readonly string[], assets: ExportAssets) {
+  const missing = new Set(assets.missing);
+  return { imagesLeftOut: [...new Set(refs)].filter(sha => missing.has(sha)).length };
+}
+
 function scriptPictures(doc: ExportDocument) {
   const comments = exportComments(doc, { pieces: true }, exportServices());
   const pieces = comments.flatMap(comment => [comment, ...comment.replies]).flatMap(body => body.pieces ?? []);
@@ -64,6 +69,12 @@ function suffixed(suffix: string): (base: string) => string {
 
 function product(data: string | Uint8Array): ExportProduct {
   return { data: data };
+}
+
+function workbook(build: (onCut: () => void) => Uint8Array): ExportProduct {
+  let cellsCut = 0;
+  const data = build(() => { cellsCut += 1; });
+  return cellsCut ? { data, diagnostics: { imagesLeftOut: 0, cellsCut } } : { data };
 }
 
 function packingLabel(catId: string): string {
@@ -140,31 +151,33 @@ const EXPORTERS: readonly BuiltInExporter[] = [
     words: "pdf print", fileName: suffixed(".pdf"),
     printPage: (ctx) => buildScriptWithListsPrintPage({ doc: ctx.doc, assets: ctx.assets, services: exportServices() }) },
   { id: "docx", action: "export-docx", card: "docx", name: "Word", menuLabel: "Word (.docx)", pictureRefs: scriptPictures,
-    words: "word docx document google docs", writeback: true, fileName: suffixed(".docx"),
-    build: (ctx) => product(buildDocx(ctx.doc, ctx.assets)) },
+    words: "word docx document google docs", writeback: true, fileName: suffixed(".docx"), leftOutInDialog: true,
+    build: (ctx) => ({ data: buildDocx(ctx.doc, ctx.assets), diagnostics: leftOut(scriptPictures(ctx.doc), ctx.assets) }) },
   { id: "md", action: "export-md", card: "md", choice: { value: "stacked", label: "Stacked" }, pictureRefs: galleryPictures,
     name: "Markdown", menuLabel: "Markdown (.md)", words: "markdown md text stacked",
-    writeback: true, bundlesPictures: true,
+    writeback: true, bundlesPictures: true, leftOutInDialog: true,
     fileName: (base, opts) => opts && opts.imageBundle ? base + " (with images).zip" : base + ".md",
     build: (ctx, base) => {
+      const diagnostics = leftOut(galleryPictures(ctx.doc), ctx.assets);
       if (ctx.options.allowImageBundle) {
         const images = markdownExportImages(ctx.doc, ctx.assets);
         if (images.length) {
           const entries: { name: string; data: Uint8Array }[] = [{ name: base + ".md", data: strBytes(toMarkdownDoc(ctx.doc, { assets: ctx.assets }, exportServices())) }];
           images.forEach((img: { path: string; bytes: Uint8Array }) => { entries.push({ name: img.path, data: img.bytes }); });
-          return { data: zipWrite(entries, exportDay(ctx.doc)), imageBundle: true };
+          return { data: zipWrite(entries, exportDay(ctx.doc)), imageBundle: true, diagnostics };
         }
       }
-      return product(toMarkdownDoc(ctx.doc, { assets: ctx.assets }, exportServices()));
+      return { data: toMarkdownDoc(ctx.doc, { assets: ctx.assets }, exportServices()), diagnostics };
     } },
-  { id: "md-table", action: "export-md-table", card: "md", choice: { value: "table", label: "Two columns" }, pictureRefs: primaryPictures,
-    name: "Markdown, two columns", menuLabel: "Markdown, two columns (.md)",
+  { id: "md-table", action: "export-md-table", card: "md", choice: { value: "table", label: "Two columns" }, pictureRefs: galleryPictures,
+    name: "Markdown, two columns", menuLabel: "Markdown, two columns (.md)", leftOutInDialog: true,
     words: "markdown md table two columns side by side", fileName: suffixed(" - two column.md"),
-    build: (ctx) => product(toMarkdownTableDoc(ctx.doc, { export: true, assets: ctx.assets }, exportServices())) },
+    build: (ctx) => ({ data: toMarkdownTableDoc(ctx.doc, { export: true, assets: ctx.assets }, exportServices()),
+      diagnostics: leftOut(galleryPictures(ctx.doc), ctx.assets) }) },
   { id: "xlsx", action: "export-xlsx", card: "csv", choice: { value: "xlsx", label: "Excel (.xlsx)" },
     name: "Excel", menuLabel: "Spreadsheet (.xlsx)",
     words: "excel xlsx spreadsheet workbook sheets numbers table", fileName: suffixed(".xlsx"),
-    build: (ctx) => product(buildScriptXlsx(ctx.doc, exportServices())) },
+    build: (ctx) => workbook(onCut => buildScriptXlsx(ctx.doc, exportServices(), onCut)) },
   { id: "csv", action: "export-csv", card: "csv", choice: { value: "csv", label: "CSV (.csv)" },
     name: "CSV", menuLabel: "Spreadsheet (.csv)", words: "spreadsheet csv excel sheets table",
     writeback: true, fileName: suffixed(".csv"),
@@ -178,7 +191,7 @@ const EXPORTERS: readonly BuiltInExporter[] = [
           title: (ctx.doc.title || "Untitled Script") + " — SplitShare",
           description: exportMetaLine(exportFacts(ctx.doc, exportServices()))
         }, ctx.assets),
-        diagnostics: { imagesLeftOut: sharePictures(ctx.doc).filter(sha => ctx.assets.missing.includes(sha)).length }
+        diagnostics: leftOut(sharePictures(ctx.doc), ctx.assets)
       };
     } },
   { id: "splitpage", action: "export-splitpage", card: "splitpage", name: "Splitpage script", menuLabel: "Splitpage script (.splitpage)", pictureRefs: documentPictures,
@@ -206,7 +219,7 @@ const EXPORTERS: readonly BuiltInExporter[] = [
     menuLabel: "Breakdown (.xlsx)",
     words: "breakdown excel xlsx spreadsheet workbook tags props locations cast list",
     fileName: suffixed(" - breakdown.xlsx"),
-    build: (ctx) => product(buildBreakdownXlsx(ctx.doc, exportServices())) },
+    build: (ctx) => workbook(onCut => buildBreakdownXlsx(ctx.doc, exportServices(), onCut)) },
   { id: "breakdown", action: "export-breakdown", card: "breakdown",
     choice: { value: "csv", label: "CSV (.csv)" }, name: "Breakdown (.csv)", menuLabel: "Breakdown (.csv)",
     words: "breakdown csv tags props locations cast list", fileName: suffixed(" - breakdown.csv"),
@@ -235,7 +248,7 @@ const EXPORTERS: readonly BuiltInExporter[] = [
     words: "b-roll broll shot list shots excel xlsx spreadsheet workbook sheets",
     reason: brollReason, refusal: "There is no b-roll to export yet — start a Visual line with B-roll:",
     fileName: suffixed(" - b-roll shot list.xlsx"),
-    build: (ctx) => product(buildBrollXlsx(ctx.doc, exportServices())) },
+    build: (ctx) => workbook(onCut => buildBrollXlsx(ctx.doc, exportServices(), onCut)) },
   { id: "b-roll csv", action: "export-broll-csv", card: "broll", choice: { value: "csv", label: "CSV (.csv)" },
     name: "B-roll shot list (.csv)", menuLabel: "B-roll shot list (.csv)",
     words: "b-roll broll shot list shots spreadsheet csv excel sheets",

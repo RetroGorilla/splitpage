@@ -14,12 +14,13 @@
 # window.__nav (defined once below):
 #   rows()    distinct control rows in the bar
 #   hits(id)  true when the element at the button's centre is that button
+#   still()   true when no transition or animation is running any more
 
 open
 viewport 1600 900
 goto /index.html
 sleep 800
-eval window.__nav = (function () { function r(el) { return el.getBoundingClientRect(); } function controls() { return Array.prototype.filter.call(document.querySelector('.prompter-bar').querySelectorAll('button, input, select'), function (el) { return !el.hidden && el.getClientRects().length > 0; }); } return { rows: function () { var tops = {}; controls().forEach(function (el) { var b = r(el); tops[Math.round((b.top + b.height / 2) / 12)] = 1; }); return Object.keys(tops).length; }, hits: function (id) { var el = document.getElementById(id), b = r(el), hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!hit && (hit === el || el.contains(hit)); } }; })(), true
+eval window.__nav = (function () { function r(el) { return el.getBoundingClientRect(); } function controls() { return Array.prototype.filter.call(document.querySelector('.prompter-bar').querySelectorAll('button, input, select'), function (el) { return !el.hidden && el.getClientRects().length > 0; }); } return { rows: function () { var tops = {}; controls().forEach(function (el) { var b = r(el); tops[Math.round((b.top + b.height / 2) / 12)] = 1; }); return Object.keys(tops).length; }, hits: function (id) { var el = document.getElementById(id), b = r(el), hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !!hit && (hit === el || el.contains(hit)); }, still: function () { return !document.getAnimations().some(function (a) { return a.playState === 'running' && a.effect.getTiming().iterations !== Infinity; }); } }; })(), true
 expect typeof window.__nav.rows === 'function'
 
 # --- the nav stays, with Present current --------------------------------------
@@ -27,6 +28,7 @@ jsclick #btn-flow-present
 wait !document.getElementById('prompter').hidden
 expect (function () { var b = document.querySelector('.topbar-left').getBoundingClientRect(), hit = document.elementFromPoint(b.left + b.width / 2, b.top + b.height / 2); return !hit || !hit.closest('.topbar-left'); })()
 sleep 500
+wait __nav.still()
 expect document.body.classList.contains('pp-nav')
 expect document.getElementById('btn-flow-present').getAttribute('aria-current') == step
 expect document.getElementById('btn-split').getAttribute('aria-pressed') == false
@@ -40,62 +42,79 @@ expect document.querySelector('.prompter-top').getBoundingClientRect().top >= do
 expect __nav.rows() == 1
 jsclick #pp-scene-mode
 sleep 400
+wait __nav.still()
 expect !document.getElementById('pp-scene-next').hidden
 expect __nav.rows() == 1
 expect __nav.hits('pp-scene-next')
 expect __nav.hits('pp-hide-controls')
 jsclick #pp-scroll-mode
 sleep 400
+wait __nav.still()
 expect document.getElementById('pp-scene-next').hidden
 expect document.getElementById('pp-scroll-mode').getAttribute('aria-pressed') == true
 viewport 1520 900
 sleep 500
+wait __nav.still()
 expect __nav.rows() == 1
 expect __nav.hits('pp-hide-controls')
 jsclick #pp-scene-mode
 sleep 400
+wait __nav.still()
 expect __nav.rows() == 1
 expect __nav.hits('pp-scene-next')
 jsclick #pp-scroll-mode
 sleep 400
+wait __nav.still()
 viewport 1920 1000
 sleep 500
+wait __nav.still()
 expect __nav.rows() == 1
 expect !document.getElementById('prompter').classList.contains('pp-bar-compact')
 viewport 1720 900
 sleep 500
+wait __nav.still()
 jsclick #pp-scene-mode
 sleep 400
+wait __nav.still()
 expect __nav.rows() == 1
 jsclick #pp-scroll-mode
 sleep 400
+wait __nav.still()
 viewport 1830 900
 sleep 500
+wait __nav.still()
 jsclick #pp-scene-mode
 sleep 400
+wait __nav.still()
 expect __nav.rows() == 1
 expect __nav.hits('pp-hide-controls')
 jsclick #pp-scroll-mode
 sleep 400
+wait __nav.still()
 viewport 1600 900
 sleep 500
+wait __nav.still()
 
 # --- reading steps the nav aside, the top edge and a pause bring it back ------
 jsclick #pp-play
 sleep 600
+wait __nav.still()
 expect document.body.classList.contains('pp-reading')
 expect getComputedStyle(document.querySelector('.topbar-row')).opacity == 0
 expect !__nav.hits('btn-split')
 eval window.dispatchEvent(new PointerEvent('pointermove', { clientY: 4, bubbles: true })), true
 sleep 500
+wait __nav.still()
 expect document.body.classList.contains('pp-nav-peek')
 expect __nav.hits('btn-split')
 eval window.dispatchEvent(new PointerEvent('pointermove', { clientY: 400, bubbles: true })), true
 sleep 500
+wait __nav.still()
 expect !document.body.classList.contains('pp-nav-peek')
 expect getComputedStyle(document.querySelector('.topbar-row')).opacity == 0
 jsclick #pp-play
 sleep 500
+wait __nav.still()
 expect !document.body.classList.contains('pp-reading')
 expect __nav.hits('btn-split')
 eval window.__readAt = document.getElementById('prompter-scroll').scrollTop
@@ -109,14 +128,17 @@ expect document.getElementById('prompter-scroll').scrollTop === __readAt
 click #btn-production
 wait document.getElementById('prompter').hidden
 sleep 400
+wait __nav.still()
 expect !document.body.classList.contains('pp-nav')
 expect document.getElementById('btn-production').getAttribute('aria-pressed') == true
 expect !document.getElementById('btn-flow-present').hasAttribute('aria-current')
 click #btn-split
 sleep 400
+wait __nav.still()
 jsclick #btn-flow-present
 wait !document.getElementById('prompter').hidden
 sleep 500
+wait __nav.still()
 click #btn-split
 wait document.getElementById('prompter').hidden
 expect document.getElementById('btn-split').getAttribute('aria-pressed') == true
@@ -163,6 +185,7 @@ wait !document.body.classList.contains('pp-leaving')
 jsclick #btn-flow-present
 wait !document.getElementById('prompter').hidden
 sleep 500
+wait __nav.still()
 key Escape
 wait document.getElementById('prompter').hidden
 expect !document.body.classList.contains('pp-nav')

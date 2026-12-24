@@ -36,6 +36,7 @@ export interface ExportChoice {
 export interface ExportDiagnostics {
   readonly imagesLeftOut: number;
   readonly unshownCharacters?: number;
+  readonly cellsCut?: number;
 }
 
 export interface ExportProduct {
@@ -66,6 +67,7 @@ export interface ExporterDecl<Request = unknown, Doc = unknown> {
   readonly words?: string;
   readonly reason?: (doc: Doc) => string;
   readonly refusal?: string;
+  readonly leftOutInDialog?: boolean;
 }
 
 export type Exporter<Request = unknown, Doc = unknown> = Readonly<ExporterDecl<Request, Doc>>;

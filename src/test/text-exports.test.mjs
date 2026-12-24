@@ -16,6 +16,8 @@ import { LONG_DEMO } from "../starters/index.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { exportFacts } from "../adapters/formats/export-kit.ts";
 import { loadTestDocument } from "./_document.mjs";
+import { rowVideoLinks } from "../core/document/gallery.ts";
+import { videoLinkText } from "../adapters/storage/02d-gallery.ts";
 
 initTags();
 
@@ -86,8 +88,10 @@ test("the new sheet reopens as exactly its scenes: no totals, no comments", () =
   const back = csvToRows(buildCsv(liveDoc()));
   assert.equal(back.length, 30);
   back.forEach((r, i) => {
-    assert.equal(r.visualText, escapeHtml(toPlainText(cellOf(s.rows[i].visualText))).replace(/\n/g, "<br>"), "scene " + (i + 1));
-    assert.equal(r.audioText, escapeHtml(toPlainText(cellOf(s.rows[i].audioText))).replace(/\n/g, "<br>"), "scene " + (i + 1));
+    const visual = [toPlainText(cellOf(s.rows[i].visualText)), ...rowVideoLinks(s.rows[i]).map(l => "▶ " + videoLinkText(l))];
+    assert.equal(r.visualText, escapeHtml(visual.filter(Boolean).join("\n")).replace(/\n/g, "<br>"), "scene " + (i + 1));
+    const audio = escapeHtml(toPlainText(cellOf(s.rows[i].audioText), { directions: "doubled" })).replace(/\n/g, "<br>");
+    assert.equal(r.audioText, audio.replace(/\(\(([^()]*)\)\)/g, '<span class="stage-dir">$1</span>'), "scene " + (i + 1));
   });
 });
 

@@ -1,3 +1,4 @@
+import { revealInside, topFitting, visibleView } from "../common/visible-view.ts";
 import { TAG_CATEGORIES, tagCategory } from "../../core/production/looks.ts";
 import { codePointPrefix, escapeHtml } from "../../core/document/text-policy.ts";
 import { normalizeTagName, registryKey } from "../../core/document/tags.ts";
@@ -110,6 +111,14 @@ function categoryRowHtml(index: number, on: boolean, cat: TagCategoryId, typed: 
     tagCategoryMarkHtml(cat) + "</span></li>";
 }
 
+function markChosen(input: HTMLInputElement, part: HTMLElement, selector: string, id: string): void {
+  const chosen = part.querySelector<HTMLElement>(selector);
+  if (!chosen) { input.removeAttribute("aria-activedescendant"); return; }
+  chosen.id = id;
+  input.setAttribute("aria-activedescendant", id);
+  revealInside(part, chosen);
+}
+
 export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFieldRequest): TagFieldHandle | null {
   const win = doc.defaultView;
   if (!win) return null;
@@ -215,6 +224,7 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
     const start = rows.findIndex(row => row.kind === "new" && row.cat === startCat);
     state.hi = !q ? -1 : exact !== -1 ? exact : start;
     render();
+    if (win && visibleView(win).bottom < win.innerHeight) place();
   }
 
   function rowHtml(row: FieldRow, index: number): string {
@@ -242,11 +252,7 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
       state.ghost = false;
       keysEl.innerHTML = ["<kbd>↑</kbd><kbd>↓</kbd> category", "<kbd>Enter</kbd> change", "<kbd>Esc</kbd> cancel"].map(key => "<span>" + key + "</span>").join("");
       input.setAttribute("aria-controls", catsEl.id);
-      const onKind = catsEl.querySelector<HTMLElement>(".tag-field-kind.is-on");
-      if (onKind) {
-        onKind.id = "tag-field-kind-" + state.catAt;
-        input.setAttribute("aria-activedescendant", onKind.id);
-      } else input.removeAttribute("aria-activedescendant");
+      markChosen(input, catsEl, ".tag-field-kind.is-on", "tag-field-kind-" + state.catAt);
       return;
     }
     input.setAttribute("aria-controls", list.id);
@@ -261,12 +267,7 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
     ghostEl.innerHTML = ghost;
     state.ghost = !!ghost;
     keysEl.innerHTML = keyLine(row).map(key => "<span>" + key + "</span>").join("");
-    const onRow = list.querySelector<HTMLElement>(".is-on");
-    if (onRow) {
-      input.setAttribute("aria-activedescendant", "tag-field-row-" + state.hi);
-      onRow.id = "tag-field-row-" + state.hi;
-      onRow.scrollIntoView?.({ block: "nearest" });
-    } else input.removeAttribute("aria-activedescendant");
+    markChosen(input, list, ".is-on", "tag-field-row-" + state.hi);
   }
 
   function keyLine(row: FieldRow | undefined): string[] {
@@ -281,12 +282,11 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
   function place(): void {
     const rect = request.anchor();
     if (!rect || !win) return;
-    const width = root.offsetWidth, height = root.offsetHeight;
+    const width = root.offsetWidth;
     const left = Math.max(16, Math.min(rect.left - 10, win.innerWidth - width - 16));
-    let top = rect.bottom + 8;
-    if (top + height > win.innerHeight - 8 && rect.top - height - 8 > 8) top = rect.top - height - 8;
+    const top = topFitting(win, root, rect, 8);
     root.style.left = Math.max(0, left) + "px";
-    root.style.top = Math.max(8, top) + "px";
+    root.style.top = top + "px";
     root.toggleAttribute("data-above", top < rect.top);
   }
 
@@ -401,8 +401,8 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
   };
   life.listen(doc, "pointerdown", outside, true);
   life.listen(doc, "mousedown", outside, true);
-  life.listen(win, "resize", place);
-  life.listen(doc, "scroll", place, { capture: true, passive: true });
+  life.listen(win.visualViewport ?? win, "resize", place);
+  life.listen(doc, "scroll", event => { if (!root.contains(event.target as Node)) place(); }, { capture: true, passive: true });
 
   function rowKey(row: FieldRow | undefined): string | null {
     if (!row) return null;

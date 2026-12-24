@@ -1,10 +1,10 @@
 import { joinHttp, readJoinDeployment } from "./join-http.ts";
+import { isScriptToken } from "./link-password.ts";
 import type { RelayAccountDevice, RelayAccountIdentity, RelayAccountOperation, RelayAccountReply } from "./relay-account-contract.d.ts";
 import type { TransferOffer, TransferOfferStatus, TransferParty, TransferRefusal } from "./collaboration-ownership.ts";
 
 const ID = /^[A-Za-z0-9_-]{1,64}(?![\s\S])/;
 const SCRIPT_ID = /^[A-Za-z0-9_-]{1,128}(?![\s\S])/;
-const SCRIPT_TOKEN = /^[A-Za-z0-9_-]{43}(?![\s\S])/;
 const DEVICE_TOKEN = /^ad_[A-Za-z0-9_-]{43}(?![\s\S])/;
 const ENROLMENT = /^ae_[A-Za-z0-9_-]{43}(?![\s\S])/;
 
@@ -68,7 +68,7 @@ function validOperation(value: unknown): value is RelayAccountOperation {
     op === "hosting" || op === "transfer-offers") return value.length === 1;
   if ((op === "membership" || op === "exchange" || op === "claim") && scriptIdValid(first)) {
     return (op !== "claim" && value.length === 2) ||
-      (op !== "membership" && value.length === 3 && typeof second === "string" && SCRIPT_TOKEN.test(second));
+      (op !== "membership" && value.length === 3 && isScriptToken(second));
   }
   if (op === "accept-transfer" || op === "decline-transfer") return value.length === 3 &&
     typeof first === "string" && ID.test(first) && typeof second === "string" && ID.test(second);
@@ -201,7 +201,7 @@ export function createRelayAccountClient(storage: RelayAccountStorage, options: 
       return { kind: "enrolment", code, expiresAt };
     }
     if (op === "membership" && (level === "owner" || level === "editor" || level === "viewer")) return { kind: "member", level };
-    if (typeof token === "string" && SCRIPT_TOKEN.test(token) && typeof id === "string" && ID.test(id)) {
+    if (isScriptToken(token) && typeof id === "string" && ID.test(id)) {
       if ((op === "exchange" && (level === "owner" || level === "editor" || level === "viewer")) ||
         (op === "claim" && level === "owner")) return { kind: "credential", id, token, level };
       if (op === "accept-transfer" && level === "owner" && scriptIdValid(scriptId)) return { kind: "transfer-accepted", scriptId, token };

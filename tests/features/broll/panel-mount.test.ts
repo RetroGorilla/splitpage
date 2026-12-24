@@ -51,7 +51,7 @@ function fixture() {
     undo: { breakCoalescing: () => { calls.push("break"); } },
     actions: { invoke: (id) => { calls.push(id); return { kind: "ran", id }; } },
     notices: fakeNotices().notices,
-    records: { brollEntries: () => [], renameBrollInScript: () => ({ changed: false, held: false }), updateBrollBadge: () => {} },
+    records: { brollEntries: () => [], brollNameFits: () => true, settledId: id => id, renameBrollInScript: () => ({ changed: false, held: false }), updateBrollBadge: () => {} },
     rows: { focusField: (id, field) => { calls.push(id + ":" + field); } }
   };
   return { ports, calls, view };
@@ -232,6 +232,8 @@ test("renaming a multi-prop shot from its second group form saves the edited nam
     preferences: { panelGrouping: () => "prop", setPanelGrouping: () => {} },
     records: {
       brollEntries: () => [shot],
+      brollNameFits: () => true,
+      settledId: id => id,
       renameBrollInScript: (entry, name) => { renamed.push([entry.id, name]); return { changed: true, held: false }; },
       updateBrollBadge: () => {}
     }
@@ -280,6 +282,8 @@ test("clearing a rename draft in the second prop group is not resurrected by the
     preferences: { panelGrouping: () => "prop", setPanelGrouping: () => {} },
     records: {
       brollEntries: () => [shot],
+      brollNameFits: () => true,
+      settledId: id => id,
       renameBrollInScript: () => ({ changed: false, held: true }),
       updateBrollBadge: () => {}
     }
@@ -343,6 +347,8 @@ test("shift-clicking across a duplicate shot in its second prop group selects on
     preferences: { panelGrouping: () => "prop", setPanelGrouping: () => {} },
     records: {
       brollEntries: () => entries,
+      brollNameFits: () => true,
+      settledId: id => id,
       renameBrollInScript: () => ({ changed: false, held: false }),
       updateBrollBadge: () => {}
     }

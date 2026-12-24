@@ -524,8 +524,11 @@ tabs**.
   (every bucket in one index, two durable generations; a torn current
   falls back to prev and is kept as `.corrupt-<ts>`), `bodies/` (a
   `createBlobStore` folder of its own, content-addressed, refcounted by
-  the index; a dropped body is unlinked only after the next generation is
-  durable). Body before index; no fsck — a missing body drops its entries
+  the index; a dropped body waits in the index's `trash` and is unlinked only
+  after the next generation is durable, because `index.prev.json` still names
+  it. On a full disk `tx.reclaim()` writes that next generation at once, with
+  the same versions, and then unlinks what waits: neither index names it any
+  more). Body before index; no fsck — a missing body drops its entries
   on read. Ids validated in renderer and main (#38); the renderer names
   only `(docId, snapshot id)`. Per-tab holds (`historyHolds`, dropped in
   `forgetTab`) join every eviction. **Channels** (six since #83 step 4,
@@ -1158,7 +1161,8 @@ store, one DocRecord `{bucket, title, lastOpenedAt, migratedAt?,
 expiresAt?, snapshots:[meta + sha]}` per bucket, and a `bodies` store,
 `{sha, stateJson}`, one row per distinct content, shared by every entry
 naming it), or over the shared memory backend when IndexedDB will not open
-(for the rest of that page); on the desktop in main, over its folder
+(for the rest of that page; the panel then says that earlier versions could not
+be read); on the desktop in main, over its folder
 backend (§3.13), with `src/adapters/storage/history-backends.ts`'s `desktopHistoryBackend` a
 thin IPC client. Totals are computed from the index (no stored counters);
 a body goes only in the commit that stops naming it, and is written before
@@ -1167,7 +1171,16 @@ synthetic "Older" document, expiring 90 days after that migration
 (`HISTORY_OLDER_TTL_MS`; an expiry ≤ 0 is "not stamped", never "expired").
 Eviction order: expired Older, trim every doc to 50, Older oldest-first,
 then docs by `lastOpenedAt` ascending — a doc's newest snapshot is never
-evicted.
+evicted. The total counts a body once, however many entries name it (Save As
+copies entries, not bodies), so the cap only deletes entries that free a body:
+an entry whose body another one still needs waits until the last of them is
+reached, and then they go together. When a write finds no room
+(`shared/history-room.ts`), the bodies already waiting go first and the write is
+tried again. Only then are versions evicted, only if they can free the size of
+the new one, and their bodies go before the retry. If the retry is refused too,
+or no version may go at all, nothing more is evicted until a write lands. A
+version too big for what may go is refused alone: a smaller one still gets its
+room.
 
 Damaged entries are opaque: writes preserve their values and body references,
 and exclude them from sorting, counts and sizes. A first write to a malformed
@@ -1338,11 +1351,13 @@ shared ports, actions and tests; [AGENTS.md](../AGENTS.md) has the layer rules.
 | `desktop/voice-helper.ts` | Follow My Voice's listener process (#8): runs `desktop/voice/listen.ps1` with Windows' `powershell.exe`, rebuilds each JSON line it prints, one session at a time (#45–#47) |
 | `desktop/drafts.ts` | crash-safe draft store, plain CommonJS, no Electron dependency (§3.13, #40–#41) |
 | `shared/history-store.ts` | THE version-history store (#83), synchronous ESM run by the browser (03a, over 03c's IndexedDB or the memory backend) and desktop main (over `desktop/history-fs-backend.ts`): put-if-absent, the stamp, the trim to 50, the cap, the quota retry, Older, holds, which bodies may go; also `createMemoryHistoryBackend` |
+| `shared/history-room.ts` | the room history uses (`textsSize`: each text once) and what a write that finds no room does next (`createHistoryRoom`): empty the waiting list, retry, evict once, retry |
 | `shared/history-policy.ts` | the history rules both stores share: `sanitizeHistoryMeta`, `planHistoryEviction`, `historyStampAfter`, the Older key/TTL and its one expiry predicate, `historyUtf8Length` |
 | `shared/blob-policy.ts` | synchronous ESM shared by the page, `desktop/main.ts` and the unit tests (#82): `normalizeImageRef` (the record gate), `refsIn(state)` (every sha a state names), `sniffImageMime`/`imageDims` (PNG/JPEG/GIF/WebP by magic, never SVG) |
 | `shared/video-embed.ts` | synchronous ESM shared by the page, `desktop/main.ts` and the unit tests (#141, #168): which links are a YouTube or Vimeo video (`parseVideoLink`), the player's address (`playerUrl`; `PLAYER_ORIGINS` is build.mjs's `frame-src`), the desktop IPC's `videoRef`/`parseVideoRef`, and `fetchVideoThumbnail` over a fetch it is handed — fixed hosts, no redirects/cookies/referrer, JPEG/PNG/WebP ≤ 1 MiB. Staged into the desktop build by `stage.mjs` |
 | `desktop/blob-store.ts` | content-addressed blob folder (`<userData>/blobs`, images since #82), plain CommonJS, no Electron dependency; also the IPC door's image rule (§3.13) |
 | `desktop/history-fs-backend.ts` | version history on disk (#83, §3.13): `<userData>/history` index in two durable generations + content-addressed bodies, the backend `shared/history-store.ts` runs over in main; plain CommonJS, no Electron dependency; a raw v1 `docs/`/`older/` is left dormant (#100) |
+| `desktop/history-waiting-list.ts` | which dropped bodies of `history-fs-backend.ts` still wait to be unlinked, and unlinking them (§3.13) |
 | `desktop/electron-arch.mjs` | pure architecture selection and the `fetch-electron` entry point; passes the selected architecture to Electron's installer (§2) |
 | `desktop/electron-arch.test.mjs` | pure architecture and override tests, including Windows ARM64 under x64 Node emulation |
 | `desktop/electron-builder.yml` | packaging config, x64 + ARM64 Windows |

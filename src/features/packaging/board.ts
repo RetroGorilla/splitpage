@@ -3,7 +3,7 @@ import type { PackagingThumbnail } from "../../core/document/packaging.ts";
 import type { Mark } from "../../core/document/gallery.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { drawMarks } from "../common/mark-editor.ts";
-import { openBoxGroup, showStored, touched } from "../common/open-boxes.ts";
+import { boxName, openBoxGroup, showStored, touched } from "../common/open-boxes.ts";
 import type { TextBox } from "../common/open-boxes.ts";
 import { carriesFiles, dataTransferFiles, element, icon, iconButton, keepFieldFocus, letterFor, reconcile, targetIndex } from "./parts.ts";
 import type { PackagingContext } from "./parts.ts";
@@ -36,6 +36,12 @@ function coverBox(width: number, height: number, natural: number, naturalHeight:
   const scale = Math.max(width / natural, height / naturalHeight);
   const w = natural * scale, h = naturalHeight * scale;
   return { x: (width - w) / 2, y: (height - h) / 2, w, h };
+}
+
+function label(el: Element | null, text: string): void {
+  if (!el) return;
+  el.setAttribute("aria-label", text);
+  if (el.hasAttribute("title")) el.setAttribute("title", text);
 }
 
 export function createPackagingBoard(ctx: PackagingContext): PackagingBoard {
@@ -130,12 +136,6 @@ export function createPackagingBoard(ctx: PackagingContext): PackagingBoard {
     return article;
   }
 
-  function label(el: Element | null, text: string): void {
-    if (!el) return;
-    el.setAttribute("aria-label", text);
-    if (el.hasAttribute("title")) el.setAttribute("title", text);
-  }
-
   function fillTile(article: HTMLElement, thumb: PackagingThumbnail, index: number, kept: number, selected: boolean): void {
     const letter = letterFor(index);
     article.classList.toggle("is-selected", selected);
@@ -224,9 +224,14 @@ export function createPackagingBoard(ctx: PackagingContext): PackagingBoard {
     if (value === (named ? thumb.name : thumb.note) || (named ? renameThumbnail : setThumbnailNote)(thumb.id, value)) field.defaultValue = value;
   }
 
+  function fieldName(what: string, box: TextBox): string {
+    const thumb = thumbOf(box), at = ctx.packaging()?.thumbnails.findIndex(other => other.id === thumb?.id) ?? -1;
+    return boxName("the " + what + " of thumbnail" + (at < 0 ? "" : " " + letterFor(at)), thumb?.name, "Packaging");
+  }
+
   const boxes = openBoxGroup<TextBox>(
-    { boxes: () => grid.querySelectorAll<TextBox>(".pk-tile-name"), commit: commitField },
-    { boxes: () => grid.querySelectorAll<TextBox>(".pk-tile-note"), notes: true, commit: commitField }
+    { boxes: () => grid.querySelectorAll<TextBox>(".pk-tile-name"), name: box => fieldName("name", box), commit: commitField },
+    { boxes: () => grid.querySelectorAll<TextBox>(".pk-tile-note"), name: box => fieldName("notes", box), notes: true, commit: commitField }
   );
 
   function onLeave(event: Event): void {

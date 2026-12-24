@@ -1,3 +1,4 @@
+import type { OpenBoxNames, WriteOpenBoxes } from "../editing/open-boxes.ts";
 import type { NoticePort } from "../effects/ports.ts";
 import type { OpenedProjectState } from "../formats/project-file-services.ts";
 import type { DocumentPlace } from "../location/document-place.ts";
@@ -78,6 +79,8 @@ export interface DraftsPorts {
   readonly history: HistoryPort;
   readonly transitions: Pick<Transitions<DocumentDestination>, "recover" | "restore">;
   readonly documents: { readonly open: (opening: DraftOpening) => Promise<unknown> };
+  readonly writeOpenBoxes: WriteOpenBoxes;
+  readonly openBoxNames: OpenBoxNames;
   readonly resetProductionPanel: () => void;
   readonly pictures: {
     readonly persist: (refs: readonly string[]) => Promise<string[]>;
