@@ -1,10 +1,31 @@
 # Splitpage User Guide
 
-Each row — a beat — puts what the viewer sees on the left (**Visual**) and
+Each beat puts what the viewer sees on the left (**Visual**) and
 hears on the right (**Audio**). Switch views in the top bar: **Split** (two
 columns), **Write** (flowing narration), **Production** (on-set breakdown),
 **Post** (VFX and sound), **Beat** (current-beat side panel), and **Present**
 (teleprompter).
+
+## What's new in 0.9.2
+
+- **Your words are safer** when you save, merge changed copies, switch or share
+  scripts, and restore an earlier version.
+- **Compact beats** (**Settings > Editor**) fits more of the script in Split.
+- The rundown starts as a thin line. **Settings > Appearance > Full rundown
+  strip** brings back the full strip.
+- The formatting toolbar no longer covers the line you are typing on in Split.
+- Text pasted into **Write** keeps its bold, links and list markers.
+- In **Present**, click a timed block to jump to its beat, and choose the text
+  colour next to **Size**.
+- **Phones and tablets** are much easier to work on, and Android no longer
+  writes a word twice.
+- **Desktop:** <kbd>Ctrl</kbd>+<kbd>1</kbd>–<kbd>9</kbd> go to a tab,
+  <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> reopens a closed one, and a drive
+  that is away no longer loses its tabs.
+
+Everyone who shares a script or a script file should update: an older version
+can remove words in angle brackets, such as `<dim>`, from names, notes and
+Packaging titles (narration keeps them) when it edits them or saves the file.
 
 ## Quick start
 
@@ -39,8 +60,8 @@ a stage direction, and `SFX:` tracks a sound cue in **Post**.
 ### Beats and scenes
 
 Scenes group beats under a header and auto-letter (A, B, C… AA, AB), restarting
-beat numbers at 1 (`B8` — `B.8` in exports — is beat 8 of Scene B; `B.8.2` is
-its second B-roll shot). Beats before the first header belong to Scene A.
+beat numbers at 1 (`B.8` is beat 8 of Scene B; `B.8.2` is its second B-roll
+shot). Beats before the first header belong to Scene A.
 
 - *Edit beats:* <kbd>Ctrl</kbd>+<kbd>Enter</kbd> adds a beat;
   <kbd>Alt</kbd>+<kbd>Enter</kbd> splits at the caret;
@@ -48,8 +69,8 @@ its second B-roll shot). Beats before the first header belong to Scene A.
   it; **⋯** opens **Add Scene Header** or deletes the beat.
 - *Archive a beat:* open the beat menu and choose **Archive**. In a shared
   script, everyone sees the same archive. Open **File > This document >
-  Archived beats** and choose **Restore** to return a beat to its original
-  position when possible. **Delete** stays separate.
+  Archived beats** and choose **Restore** to return a beat to its scene, when
+  that scene is still there (this needs edit access). **Delete** stays separate.
 - *Scenes:* click a header to rename, drag its grip to move the scene, or click
   its arrow to fold beats for this session (saves and exports are unaffected).
   <kbd>Backspace</kbd> or <kbd>Delete</kbd> at a header boundary asks twice and
@@ -64,9 +85,15 @@ its second B-roll shot). Beats before the first header belong to Scene A.
   files keep their own. Click the script length to change speed or
   set a **Target length**; click any beat's time to override (`1:30`, `45s` —
   turns amber if spoken words run longer).
+- *Compact beats* (**File ▸ Settings ▸ Editor**, the command menu or the desktop
+  **View** menu) makes each beat shorter in **Split**, so more of the script fits
+  on a wide screen. Text keeps its size; use Script zoom to change that. A beat
+  with several pictures shows them in one row, and **+N** opens the rest. The
+  setting is yours alone: it isn't saved in the script.
 - *Find & replace* (<kbd>Ctrl</kbd>+<kbd>F</kbd>): skips tagged words (rename
   tags in **Production** or **Post**). **Tag all as…** tags every untagged
-  whole-word match in **Visual**.
+  whole-word match in **Visual**. You can replace the text after a B-roll label;
+  **Replace all** is one undo step and says how many matches it had to leave.
 
 | Audio syntax | Teleprompter & read time | Tracked |
 | --- | --- | --- |
@@ -85,6 +112,10 @@ beat, <kbd>Enter</kbd> again starts a paragraph,
   pictures in **Split**.
 - Start a paragraph with `# ` for a scene header; use `**bold**`, `*italic*`
   or `~~strike~~` for formatting.
+- Text pasted into **Write** or **Split** from another program keeps its
+  formatting, links and list markers. In **Write**, each pasted paragraph becomes
+  its own beat. To paste only the words, press
+  <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>V</kbd>.
 
 ## Media and annotations
 
@@ -99,6 +130,9 @@ local videos and files differ on desktop vs browser (see
 In the gallery, click **Annotate** (Pen, Highlighter, Text, Eraser) → **Done**.
 Marks appear in the script, exports and teleprompter without altering the
 original (**Edit annotations** / **Remove annotations**).
+
+In the browser a dropped video plays until the page is closed. If the gallery
+asks for the file again, drop it on that beat.
 
 ## Tagging and breakdown
 
@@ -119,7 +153,7 @@ Three ways to tag (cheat sheet: **File ▸ Help ▸ Tagging reference**):
 2. *Prefix and* <kbd>Tab</kbd> — in **Visual**, including shared scripts (tap
    the hint on phones). <kbd>Tab</kbd> also completes existing names and tags
    dotted-underlined mentions.
-3. *Tag field* (**Tag** on the formatting toolbar, which sits above the cursor
+3. *Tag field* (**Tag** on the formatting toolbar, which sits above the text box
    and hides while you type, or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>)
    — select words, or put the cursor in a word, and a field opens under them.
    One list shows similar items, then a **New** row per category;
@@ -134,9 +168,9 @@ Three ways to tag (cheat sheet: **File ▸ Help ▸ Tagging reference**):
   script reads `blue mug`; the field shows this before you press
   <kbd>Enter</kbd>. Renaming an item rewrites every mention. Music/SFX and VFX
   keep your words.
-- *Editing a tag:* click it → **Edit tag** to change its words. For Cast, Prop,
-  Gear and Location that renames the item. A tag can't go inside or around
-  another tag.
+- *Editing a tag:* click it → **Edit tag** to change its words, in **Split** and
+  in **Write**. For Cast, Prop, Gear and Location that renames the item. A tag
+  can't go inside or around another tag.
 - *Owners:* type `@` in **Visual** to assign the production tags in that
   sentence (including tags on a `B-roll:` line) to a person. It does not assign
   the B-roll shot itself.
@@ -161,9 +195,12 @@ script** until removed. Both **Production** and **Post** toolbars include
 
 - *Filmed status:* click a beat's left-gutter lamp to cycle To do → Ready →
   Filmed; **Hide filmed** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>H</kbd>)
-  collapses filmed beats.
-- *Rundown:* proportional beat bar below the top bar — click to jump, drag a
-  beat onto it to reorder, or minimise at the right edge.
+  collapses filmed beats. The beat you are working in stays open until you leave
+  it.
+- *Rundown:* a thin line below the top bar shows the script's progress and
+  length. Click it (**Show rundown**) for the full strip: click a beat to jump,
+  or drag a beat onto it to reorder. **File ▸ Settings ▸ Appearance ▸ Full rundown
+  strip** is the same choice.
 - *Beat side panel* (**Beat**): keeps the current beat's items, B-roll, post
   assets and comments beside **Split** or **Write**.
 - *Post-production* (**Post**): tracks VFX and sound across **All post**,
@@ -198,16 +235,21 @@ paste them into another such field in the same tab, the comment moves with
 the first paste. Pasting again copies just the formatted words.
 Manage threads in **Beat ▸ Comments** (or **Comments** on phones): jump to
 beats, reply, **Resolve**, **Assign**, or filter Open, Resolved or All. Panel
-sort order never changes export order.
+sort order never changes export order. A comment can span several beats, and its
+card quotes the marked words in script order. Comments on archived beats stay in
+the list.
 
 ## Presenting
 
-Click **Present** for the teleprompter (**Size** scales text; **Beat mode**
-pauses per beat; see [Keyboard shortcuts](#keyboard-shortcuts) for controls).
-Turn on **Follow My Voice** to scroll as you read aloud and pick an input under
-**Microphone** where supported. On desktop, click the arrow beside **Present**
-→ **Present in browser…** (save first) for a read-only browser prompter while
-the desktop app listens.
+Click **Present** for the teleprompter (**Size** scales text, and the list
+beside it sets the text colour; click a timed block in the timeline to jump to
+that beat; **Beat mode** pauses per beat; see [Keyboard
+shortcuts](#keyboard-shortcuts) for controls). Turn on **Follow My Voice** to
+scroll as you read aloud, starting from the line you are reading, and pick an
+input under **Microphone** where supported. It tells you if it can't find your
+words near that line. On desktop, click the arrow beside **Present** →
+**Present in browser…** (save first; not for shared scripts) for a read-only
+browser prompter while the desktop app listens.
 
 **Hide controls** (or <kbd>H</kbd>) gives the script the whole screen; the
 button in the corner, <kbd>H</kbd> or <kbd>Esc</kbd> brings them back. The
@@ -223,6 +265,17 @@ block intact) or **Splitpage** (`.splitpage`, data only). Saving an untitled
 script sets its title from the filename (a trailing `v3` becomes a version
 tag). Toggle Autosave in **File ▸ Autosave**; **Save a copy…** writes a new
 project file.
+
+The Autosave setting is the same for every Splitpage tab in this browser or app.
+Turning it off in one tab stops autosave in all of them; when you turn it on
+again, the other tabs save with their next edit. If two browser tabs have the
+same file open and both save, the second tells you the file changed and lets you
+choose what to keep.
+
+If a save does not finish, use **Export** to keep a copy.
+
+Display switches such as **Hide filmed**, **Mirror** and **Beat mode**, and the
+Writer's text size, apply to every open tab.
 
 **File ▸ Open…** reopens `.md` and `.splitpage` projects in full; opening
 `.docx`, `.txt`, `.csv` or plain Markdown starts an unsaved script without
@@ -254,14 +307,17 @@ last export (including **Production** and **Post** CSVs).
 | --- | --- | --- |
 | PDF | `.pdf` | Full script, colours, comments, breakdown, B-roll (bookmarks on desktop; print dialog in browser) |
 | Word | `.docx` | Full script, pictures, Post paths and B-roll notes. Re-import restores attachments and skips empty beats. |
-| Markdown | `.md`, `.zip` | Stacked (`.zip` with images) or Two columns (re-importable via **Paste a script…**) |
-| Spreadsheet | `.xlsx`, `.csv` | Beat rows, times, tags, B-roll, open comments (`.csv` reopens in Splitpage) |
+| Markdown | `.md`, `.zip` | Stacked (`.zip` with images) or Two columns (pictures in the one file; video links and file names in the Visual column; re-importable via **Paste a script…**) |
+| Spreadsheet | `.xlsx`, `.csv` | Beat rows, times, tags, B-roll, open comments, video links and file names (`.csv` reopens in Splitpage) |
 | SplitShare | `.html` | Script and full Splitpage app in one offline file; edits stay inside it |
 | Splitpage | `.splitpage`, `.zip` | Project copy; desktop `.zip` bundles `<script name> files` (run **Create bundle…** first for files stored outside it) |
 | Narration | `.docx`, `.txt` | Audio only, no sound cues, optional stage directions (Word puts beat numbers in margin) |
 | Breakdown | `.xlsx`, `.csv` | Tagged items, status, beats, owner, notes |
 | Packing list | `.pdf` | Printable Gear or Props sign-off checklist |
 | B-roll list | `.pdf`, `.xlsx`, `.csv` | Shots, beat, props, reshoot flags, note lines (PDF keeps current grouping) |
+
+PDF, Word, Markdown, spreadsheets and plain text leave out comments that are only
+on archived beats. **Splitpage** and **SplitShare** copies keep them.
 
 PDF, Word, Markdown and plain text show Post links and relative paths in full.
 For absolute file paths, they show only the file name.
@@ -289,7 +345,19 @@ Collaboration uses a self-hosted relay — see the
   unconfirmed). Wrap-symbol tags work in both columns. You can also use prefix +
   <kbd>Tab</kbd> or **Tag**, which opens the same tag field in **Visual**. **Edit tag** changes a
   Cast, Prop, Gear or Location mention for everyone, as in your own scripts. Pictures sync; local videos and
-  files stay per device.
+  files stay per device. A script can share up to 200 MB of pictures at a time;
+  if it is full, remove some and the waiting ones are shared (older relays
+  and older shared scripts still count removed pictures).
+- *Typing together:* if a co-writer saves a note while you are typing in it,
+  both versions are kept. In a one-line box such as a name or title, yours is
+  saved and a notice says what it replaced. If a co-writer deletes the beat you
+  are typing in, the narration you are typing stays in the script beside where
+  the beat was. What you typed in its Visual goes with the beat; a word your
+  keyboard had not finished there is discarded, and a notice tells you.
+- *Seeing others:* another person's name shows beside their cursor while they
+  type or move, then fades; point at the cursor to see it again. If they click
+  outside the script, their cursor turns dotted and stays for up to 30 seconds.
+  Select a person at the top to jump to them.
 - *Access & ownership* (**Shared** or **File ▸ Sharing & people…**): set **Join
   policy** (Link, Approval, Members only), manage Editor/Viewer Account IDs,
   approve devices, reset link or password, **Claim ownership**, or **Offer
@@ -297,7 +365,9 @@ Collaboration uses a self-hosted relay — see the
   must reopen). Editors can **Copy link** too while online; Viewers can't.
 - *Offline edits:* offline changes sync on reconnect; overlaps open **Review
   changes** (**Put it back** restores your beat as a new beat). The same review
-  opens up if a restore removes a beat while your words are still on their way.
+  opens up if a restore removes a beat, or a heading, comment, Production item,
+  B-roll shot, thumbnail, title or person, while your words are still on their
+  way. Only a beat can be put back; other words can be copied.
 - *Shared history* (**File ▸ Version history…**): browse relay versions,
   **Show changes** diffs, named versions (**Editors can name versions**), and
   **Restore for everyone** (owner, or account Editors if enabled — saves a
@@ -329,6 +399,8 @@ Standard file, find, zoom and desktop tab shortcuts apply
 | <kbd>P</kbd> / <kbd>H</kbd> / <kbd>T</kbd> / <kbd>E</kbd> | **Annotate**: pen, highlighter, text, eraser |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> / <kbd>F1</kbd> | **Present in browser…** / User guide (desktop) |
 | <kbd>F11</kbd> | Enter or leave full screen (desktop) |
+| <kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>8</kbd> / <kbd>Ctrl</kbd>+<kbd>9</kbd> | Go to that tab / the last tab (desktop) |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> | Reopen the last closed tab (desktop) |
 
 ### Desktop vs browser
 
@@ -346,9 +418,16 @@ Standard file, find, zoom and desktop tab shortcuts apply
   rights; SmartScreen: **More info ▸ Run anyway**). Also adds `.splitpage`
   association, **Create bundle…**, `.zip` with files, **Browse…** in **Post**,
   **Present in browser…**, crash recovery and in-app updates.
+- *Desktop tabs:* with many tabs open, turn the mouse wheel over the tab strip to
+  scroll it. With a tab focused, the arrow keys, <kbd>Home</kbd> and
+  <kbd>End</kbd> move between tabs, <kbd>Enter</kbd> opens one and
+  <kbd>Delete</kbd> closes it. Right-click a tab for **Close** and **Close
+  others**.
 - *Phones:* vertical beats; **File** and **Present** at top; **Script**,
   **Write**, **Production**, **Gear**, **B-roll** and **Comments** at the
-  bottom. Tap tag hints; long-press items to multi-select.
+  bottom. In **Write**, tap **Script** to go back. Tap tag hints; long-press
+  items to multi-select. When you turn your phone, the beat you are editing stays
+  on screen; if you had scrolled away from it, the beat at the top stays instead.
 - *App data:* **File ▸ Settings ▸ Data** (**Export app data…** / **Import app
   data…**) transfers local history, settings and column layouts; scripts stay
   in their own files.
@@ -365,7 +444,8 @@ Standard file, find, zoom and desktop tab shortcuts apply
 - **Follow My Voice hears nothing (Windows desktop)** — In Windows Settings,
   check **System ▸ Sound**, **Privacy & security ▸ Microphone** (allow desktop
   apps) and **Time & language ▸ Speech** (installed recogniser); make sure no
-  other tab is listening.
+  other tab is listening. If the status names a microphone you aren't speaking
+  into, pick another under **Microphone**.
 - **Browser PDF will not download** — Allow pop-ups and pick **Save as PDF** in
   the print dialog.
 - **“Image unavailable” or video will not open** — Desktop: **File ▸ Create

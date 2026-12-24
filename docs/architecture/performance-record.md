@@ -754,6 +754,36 @@ Recorded 2026-12-21 on the Windows PC with Node 24.22.1 by `node tools/perf-ab.m
 
 Every case is inside its limit. The undo rows went both ways between rounds: the head was faster in 2 of 5 on the short script and 3 of 5 on the long one. The only case with the head slower in all 5 rounds was typing spaces in an open tag in Split on the short script, 11.6 to 13.1 ms. An earlier run of the same command, stopped in round 5, saved 4 full rounds, and there the head was faster in 3 of the 4 (12.8 to 11.9 ms), so this is read as noise.
 
+## Changes since 0.9.1, 00321312 to 66c717087
+
+Recorded 2026-12-24 on Windows by `node tools/perf-ab.mjs v0.9.1 66c7170871bf8ba52d79732fc4dbe4211d6082a5 --only short,long,large,mixed,shared --rounds 5`. Base `v0.9.1` is `00321312`; head `66c7170871` is main during the work toward the next release.
+
+### Input latency since 0.9.1, median of 5 runs, p50 (ms)
+
+| Case | Base | Head |
+| --- | --- | --- |
+| short typing | 2.3 | 2.3 |
+| long typing | 2.6 | 2.9 |
+| large typing | 4.3 | 4.8 |
+| mixed sustained typing | 4.0 | 3.7 |
+| shared Split typing | 10.1 | 8.6 |
+| shared Writer typing | 10.3 | 9.9 |
+| large new scene | 68.6 | 58.9 |
+| long new scene | 20.6 | 22.2 |
+| long undo the delete | 39.1 | 38.6 |
+| large undo the delete | 184.4 | 235.2 |
+| mixed undo the delete | 133.8 | 109.5 |
+| mixed open Writer | 43.9 | 43.2 |
+| mixed return to Split | 50.4 | 49.7 |
+
+On the large undo row the head was slower in 4 of 5 rounds, with a wide spread on both sides, and the result is not settled. In round order the base runs were 171.6, 173.1, 249.6, 184.4 and 197.3 ms, and the head runs 171.8, 255.8, 180.8, 235.2 and 271.0 ms.
+
+### Opening a file and heap after load
+
+Opening a file was slower at the head: large 90.7 to 165.5 ms and mixed 53.6 to 78.5 ms. The slowdown was real, and #2648 removed it. On a second computer large took 220 ms on 0.9.1, 375 ms at `66c717087` and 213 ms with #2648, and mixed took 134 ms on 0.9.1 and 133 ms with #2648.
+
+Heap after load grew from 21.69 to 22.53 MiB on large and from 16.97 to 17.72 MiB on mixed. The cause has not been found.
+
 ## Comparing two commits
 
 Run `node tools/perf-ab.mjs <base> [head] --only short,long --rounds 3` with dependencies installed. Head defaults to the committed `HEAD`; uncommitted changes are excluded. `--only` accepts the recorder's fixtures (`short,long,images` by default; `large` and `mixed` when named). Odd rounds run base then head and even rounds head then base, one browser at a time. Records made before 2026-12-19 ran base first in every round. Run nothing else on the machine during a comparison. The wrapper creates two detached worktrees under the system temporary directory, links this checkout's installed `node_modules`, builds each with `node build.mjs --test` (or a plain build when the old build script lacks `--test`, reported in the output), and copies the selected head's tools and browser driver helpers into the base tree before measuring. Both builds therefore use the head's recorder and helpers. A standalone `node tools/perf-record.mjs` also builds the test variant before measuring, with the same fallback for older build scripts. Use compatible installed dependencies for the two commits; no install or network access is performed.
