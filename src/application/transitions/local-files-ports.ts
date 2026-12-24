@@ -25,7 +25,7 @@ export interface LocalFileOpening {
   readonly read?: () => Promise<LocalFileData | null>;
   readonly handle?: LocalFileReference | null;
   readonly parsed?: OpenedProjectState;
-  readonly options?: { readonly skipSnapshot?: boolean; readonly silent?: boolean; readonly resumed?: boolean; readonly reload?: boolean } | null;
+  readonly options?: { readonly skipSnapshot?: boolean; readonly silent?: boolean; readonly resumed?: boolean; readonly reload?: boolean; readonly automatic?: boolean } | null;
 }
 
 export interface LocalFileImports {

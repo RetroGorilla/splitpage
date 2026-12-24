@@ -123,6 +123,32 @@ test("rule 74: automatic resume while shared reads no stored handle and shows no
   finally { stop(); }
 });
 
+test("automatic resume does not displace a project whose pictures are being checked", async (t) => {
+  const h = harness();
+  const storedRead = deferred<undefined>(), storedBytes = deferred<typeof h.file>();
+  const checking = deferred<undefined>(), finishChecking = deferred<undefined>();
+  const chosen = { ...h.file, name: "chosen.splitpage" };
+  t.after(h.owner.startLocalFiles({ ...h.ports,
+    files: { ...h.ports.files, read: () => { storedRead.resolve(undefined); return storedBytes.promise; } },
+    imports: { ...h.ports.imports, parseProjectFileState: async (file, _handle, _reading, afterRead) => {
+      const turn = await afterRead?.();
+      if (file === chosen) { checking.resolve(undefined); await finishChecking.promise; }
+      return turn && !turn.signal.aborted ? { state: h.doc, kind: "splitpage", docIdEmbedded: true } : { error: "cancelled" };
+    } }
+  }));
+  const resumed = h.owner.tryResumeLastProject();
+  await storedRead.promise;
+  const opened = h.owner.projectFileSource().open({ kind: "file", file: chosen });
+  await checking.promise;
+  storedBytes.resolve(h.file);
+  try {
+    await resumed;
+    assert.equal(h.location.home().kind, "none");
+  } finally { finishChecking.resolve(undefined); }
+  assert.equal(await opened, true);
+  assert.equal(h.location.fileHome()?.name, chosen.name);
+});
+
 for (const stage of ["load", "permission", "read", "project", "import"] as const) {
   test(`rule 74: automatic resume becoming shared during ${stage} never adopts or changes history`, async () => {
     const h = harness(); let permitted = true;

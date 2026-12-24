@@ -40,6 +40,7 @@ export interface NotSavedCopiesPorts {
   readonly open: (doc: ValidatedDocument, keep: string, notice: string) => boolean;
   readonly now: () => number;
   readonly report: (error: unknown) => void;
+  readonly unstoredChanged?: () => void;
 }
 
 export interface NotSavedCopies {
@@ -76,7 +77,8 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
   const left = new Map<string, LeftText>();
   const dealtWith = new Set<string>();
   const kept = createNotSavedRecords(ports);
-  const words = createUnstoredWords({ active: function () { return active; }, offer, record: kept.of, storedLater,
+  const changed = () => { if (active) ports.unstoredChanged?.(); };
+  const words = createUnstoredWords({ active: function () { return active; }, offer, record: kept.of, storedLater, changed,
     sameWords: function (a, b) { return sameWriting(a, b, ports.migrate); }, report: ports.report });
   let joiningText: LeftText | null = null;
   let joiningWords: UnstoredWords | null = null;
@@ -91,6 +93,7 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
     left.delete(docId);
     // why: a Save of this text may still be running, and must not offer it again when it fails
     dealtWith.add(docId);
+    changed();
   }
 
   async function storedVersion(given: unknown): Promise<UndoPointTicket | null> {
@@ -211,6 +214,7 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
       if (!version || !active || left.get(docId) !== text || text.record) continue;
       text.record = kept.of(version, text.refusal?.fileName);
       if (!text.record) continue;
+      changed();
       text.notice?.dismiss();
       if (!text.quiet) offerLeft(docId, text);
     }
@@ -224,12 +228,13 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
       if (text.settled) offerLeft(docId, text);
     }
     // why: a refused Save of this departure must not take over the offer of an earlier one
-    if (left.get(outgoingId)?.settled) left.delete(outgoingId);
+    if (left.get(outgoingId)?.settled) { left.delete(outgoingId); changed(); }
     dealtWith.delete(outgoingId);
   }
 
   function leave(text: LeftText, version: Promise<UndoPointTicket | null>, carried: Promise<boolean>): void {
     left.set(text.doc.docId, text);
+    changed();
     settleLeft(text.doc.docId, text, version, carried).catch(ports.report);
   }
 
@@ -241,6 +246,7 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
     if (text.carried && text.carrierSaved) { drop(docId, text); return; }
     text.record = version && kept.of(version, text.refusal?.fileName);
     text.settled = true;
+    changed();
     if (text.record) for (const older of kept.list()) {
       if (older.docId === docId && older.versionId !== text.record.versionId) dismiss(recordKey(older));
     }

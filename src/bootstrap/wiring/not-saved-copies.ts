@@ -8,6 +8,7 @@ import { startupReady } from "../../application/startup-signal.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import { owned } from "../../features/routing/owned.ts";
 import { migrateRows } from "../document-ports.ts";
+import { refreshDesktopDocumentState } from "./desktop-owners.ts";
 import { openUnsavedCopy } from "./drafts.ts";
 import { historyOwner } from "./history.ts";
 import { currentHome, documentLocation } from "./location-owner.ts";
@@ -90,6 +91,7 @@ function notSavedCopiesPorts(): NotSavedCopiesPorts {
     migrate: (raw) => migrateRows(raw),
     open: openUnsavedCopy,
     now: () => Date.now(),
+    unstoredChanged: refreshDesktopDocumentState,
     report: (error) => { console.error(error); }
   };
 }

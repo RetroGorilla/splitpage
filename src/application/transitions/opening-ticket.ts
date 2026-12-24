@@ -8,24 +8,31 @@ interface OpeningCancellation {
 
 export function createOpeningTickets(operations: Operations, edits: () => number, settle: () => void, cancellation: () => OpeningCancellation) {
   let latest: OpeningCancellation | null = null;
+  let userRead = 0;
+  let latestIsUser = false;
 
   function invalidate(): void {
     latest?.abort();
     latest = null;
+    latestIsUser = false;
   }
 
-  function bytesRead(): OpeningTicket {
+  function bytesRead(kind?: "automatic"): OpeningTicket {
     invalidate();
     latest = cancellation();
+    latestIsUser = kind !== "automatic";
+    if (latestIsUser) userRead++;
     return { signal: latest.signal };
   }
 
-  function protect(): OpeningProtection {
+  function protect(kind?: "automatic"): OpeningProtection {
     settle();
     const context = operations.capture();
     const changes = edits();
+    const beforeUserRead = latestIsUser ? null : userRead;
     return () => {
       if (!operations.stillOwns(context)) return "superseded";
+      if (kind === "automatic" && beforeUserRead !== userRead) return "superseded";
       settle();
       return changes !== edits() ? "edited" : null;
     };

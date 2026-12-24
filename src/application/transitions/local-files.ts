@@ -47,7 +47,7 @@ async function openProjectFile(input: LocalFileData | null | undefined | (() => 
   if (!active || ports.entry.before()) return false;
   opts = opts || {};
   const protection = opts.reload ? ports.opening.protect() : null;
-  const { current: readingNow, parse } = createProjectRead(ports, { active: () => active, reading });
+  const { current: readingNow, parse } = createProjectRead(ports, { active: () => active, reading }, opts.automatic);
   const permitted = () => readingNow() && asked.permitted() && (!protection || reloadUnchanged(protection));
   let file = typeof input === "function" ? undefined : input;
   let parsed: Awaited<ReturnType<typeof parse>>["parsed"], again = false;
@@ -137,20 +137,22 @@ function tryResumeLastProject(): Promise<void> {
 }
 
 async function resumeLastProject() {
+  const protect = ports.opening.protect("automatic");
+  const permitted = () => ports.lastFile.permitted() && protect() !== "superseded";
   const handle = await ports.lastFile.load();
-  if (!active || !ports.lastFile.permitted() || !handle) return;
+  if (!active || !permitted() || !handle) return;
   let perm;
   try {
     perm = await ports.files.permission(handle, { mode: "readwrite" });
-    if (!active || !ports.lastFile.permitted()) return;
+    if (!active || !permitted()) return;
   } catch (e) {
     return;
   }
   if (perm === "granted") {
     try {
-      await readResume(handle, ports.lastFile.permitted);
+      await readResume(handle, permitted, true);
     } catch (e) {
-      if (active && ports.lastFile.permitted()) ports.notices.show("Could not reopen " + (handle.name || "your last project") + ".", "warn");
+      if (active && permitted()) ports.notices.show("Could not reopen " + (handle.name || "your last project") + ".", "warn");
     }
   } else if (perm === "prompt") {
     ports.resumeNeeded(handle);
@@ -162,7 +164,7 @@ function resumeFromHandle(handle: LocalFileReference | null | undefined, permitt
   return ports.opening.track(() => readResume(handle, permitted));
 }
 
-async function readResume(handle: LocalFileReference | null | undefined, permitted: () => boolean) {
+async function readResume(handle: LocalFileReference | null | undefined, permitted: () => boolean, automatic = false) {
   let readFailed = false;
   const read = async () => {
     try { return await ports.files.read(handle); }
@@ -175,7 +177,7 @@ async function readResume(handle: LocalFileReference | null | undefined, permitt
       throw error;
     }
   };
-  try { await openProjectFile(read, handle, { resumed: true }, { permitted, notSaved: null }); }
+  try { await openProjectFile(read, handle, { resumed: true, automatic }, { permitted, notSaved: null }); }
   catch (error) { if (readFailed) throw error; }
 }
 

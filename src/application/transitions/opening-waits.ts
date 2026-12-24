@@ -42,8 +42,8 @@ export function createReadNotices(busy: LocalFilesOwnerPorts["notices"]["busy"])
   };
 }
 
-export function createProjectRead({ opening, imports }: Pick<LocalFilesOwnerPorts, "opening" | "imports">, { active, reading }: OpeningWaitsHost) {
-  const admission = projectReadAdmission(opening.bytesRead);
+export function createProjectRead({ opening, imports }: Pick<LocalFilesOwnerPorts, "opening" | "imports">, { active, reading }: OpeningWaitsHost, automatic?: boolean) {
+  const admission = projectReadAdmission(() => opening.bytesRead(automatic ? "automatic" : undefined));
   const current = () => active() && admission.current();
   async function parse(file: LocalFileData | null | undefined, handle: LocalFileReference | null | undefined,
     writtenSinceRead: () => Promise<boolean> | null, permitted: () => boolean) {

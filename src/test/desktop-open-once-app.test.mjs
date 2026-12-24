@@ -14,13 +14,21 @@ const { localFilesOwner } = await import("../bootstrap/wiring/local-files.ts");
 const { historyOwner } = await import("../bootstrap/wiring/history.ts");
 const { currentDocument } = await import("../bootstrap/wiring/session-owner.ts");
 const { fileHome } = await import("../bootstrap/wiring/location-owner.ts");
-const { requestSave } = await import("../bootstrap/wiring/save-owners.ts");
-const { documentOpenings, openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
+const { requestSave, setAutoSaveEnabled } = await import("../bootstrap/wiring/save-owners.ts");
+const { documentOpenings, keepSnapshot, openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
+const { leftWordsUnstored } = await import("../bootstrap/wiring/not-saved-copies.ts");
 const { toggleFileMenu, toggleSubmenu } = await import("../bootstrap/wiring/file-menu-controls.ts");
+const { startupPorts } = await import("../bootstrap/wiring/startup.ts");
+const { takeDesktopDraft } = await import("../bootstrap/startup/desktop-draft.ts");
 
 after(() => { restoreDesktop(); closeApp(); });
 
 const opened = () => Array.from(document.querySelectorAll("#toast-host .toast")).map((el) => el.textContent).filter((text) => /^Opened /.test(text));
+const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z7cAAAAASUVORK5CYII=";
+
+function scriptText(title, id, visualImage = PNG) {
+  return JSON.stringify({ schema: 2, docId: "d" + id.repeat(32), title, rows: [{ id: "r1", audioText: title, visualImage }] });
+}
 
 async function blankDesktopTab(digit) {
   const fake = makeFakeDesktopBackend({ history: true });
@@ -146,7 +154,6 @@ for (const recent of [false, true]) testOnBothEditors((recent ? "Recent" : "Desk
 
 for (const route of ["Recent", "Start page Recent", "Drop", "Focus another tab"]) testOnBothEditors(`${route} and Open follow the order in which their bytes are read`, async t => {
   const { fake, id } = await blankDesktopTab("a");
-  const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z7cAAAAASUVORK5CYII=";
   const read = fake.readFile.bind(fake);
   const digest = crypto.subtle.digest.bind(crypto.subtle);
   const entry = { id, name: "scene.splitpage" };
@@ -185,7 +192,7 @@ for (const route of ["Recent", "Start page Recent", "Drop", "Focus another tab"]
     else await startRecent();
     await until(() => readHeld);
   }
-  const file = new File([JSON.stringify({ schema: 2, title: "From Open", rows: [{ id: "r1", audioText: "From Open", visualImage: png }] })], "from-open.splitpage");
+  const file = new File([scriptText("From Open", "b")], "from-open.splitpage");
   const opened = openDocument({ kind: "file", file });
   await until(() => digestHeld);
   if (focusOnly) {
@@ -198,4 +205,91 @@ for (const route of ["Recent", "Start page Recent", "Drop", "Focus another tab"]
   releaseDigest.resolve();
   assert.equal(await opened, focusOnly);
   assert.equal(currentDocument().title, focusOnly ? "From Open" : "Scene");
+});
+
+testOnBothEditors("Close Tab and Quit see outgoing words while their history write is queued", async t => {
+  const { fake } = await blankDesktopTab("b");
+  setAutoSaveEnabled(false);
+  const id = fake._addFile("chosen.splitpage", scriptText("Chosen", "c"));
+  fake.openFileDialog = async () => ({ id, name: "chosen.splitpage" });
+  await window.__historyTest.idle();
+  const previous = currentDocument().docId;
+  const digest = crypto.subtle.digest.bind(crypto.subtle);
+  const historyPut = fake.historyPut.bind(fake);
+  const picture = Promise.withResolvers(), releasePicture = Promise.withResolvers();
+  const history = Promise.withResolvers(), releaseHistory = Promise.withResolvers();
+  t.mock.method(crypto.subtle, "digest", async (algorithm, bytes) => {
+    if (bytes.byteLength === 68) { picture.resolve(); await releasePicture.promise; }
+    return digest(algorithm, bytes);
+  });
+  t.mock.method(fake, "historyPut", async (...args) => {
+    if (args[1]?.label === "Earlier write") { history.resolve(); await releaseHistory.promise; }
+    return historyPut(...args);
+  });
+  const opening = localFilesOwner().openLocalFile();
+  try {
+    await picture.promise;
+    replaceNarration("Words typed while the picture was checked");
+    keepSnapshot("Earlier write", currentDocument());
+    await history.promise;
+    releasePicture.resolve();
+    await opening;
+    assert.equal(currentDocument().title, "Chosen");
+    assert.equal(leftWordsUnstored(), true);
+    assert.equal(fake._lastDocState.dirty, true, "the desktop must still ask before closing");
+    releaseHistory.resolve();
+    await until(() => !leftWordsUnstored() && !fake._lastDocState.dirty);
+    const { entries } = await historyOwner().listDocHistory(previous);
+    assert.ok(entries.some(entry => entry.label === "Before opening chosen.splitpage" && entry.status === "stored"));
+  } finally {
+    releasePicture.resolve();
+    releaseHistory.resolve();
+    await opening;
+    await window.__historyTest.idle();
+  }
+});
+
+testOnBothEditors("a startup draft whose file arrives after a drop stays available for the next launch", async t => {
+  const { fake } = await blankDesktopTab("d");
+  const disk = scriptText("Draft", "d");
+  const file = { id: fake._addFile("draft.splitpage", disk), name: "draft.splitpage" };
+  const state = JSON.parse(disk);
+  state.rows[0].audioText = "Words from the draft";
+  fake._setDraft({ header: { origin: { kind: "file", fileName: file.name }, docIdWrittenOut: true }, file, baseJson: disk, stateJson: JSON.stringify(state) });
+  const readFile = fake.readFile.bind(fake);
+  const digest = crypto.subtle.digest.bind(crypto.subtle);
+  const diskRead = Promise.withResolvers(), releaseDisk = Promise.withResolvers();
+  const picked = Promise.withResolvers(), releasePicked = Promise.withResolvers();
+  let outcome;
+  t.mock.method(fake, "draftRestoreDone", result => { outcome = result; });
+  t.mock.method(fake, "readFile", async id => {
+    const answer = await readFile(id);
+    if (id === file.id) { diskRead.resolve(); await releaseDisk.promise; }
+    return answer;
+  });
+  t.mock.method(crypto.subtle, "digest", async (algorithm, bytes) => {
+    if (bytes.byteLength === 69) { picked.resolve(); await releasePicked.promise; }
+    return digest(algorithm, bytes);
+  });
+  fake.openDroppedScript = async () => null;
+  const booting = takeDesktopDraft({ ...startupPorts().draft, taker: () => fake.takeDraft() }).resume(() => true);
+  try {
+    await diskRead.promise;
+    const picture = "data:image/png;base64," + Buffer.concat([Buffer.from(PNG.split(",")[1], "base64"), Buffer.from([9])]).toString("base64");
+    const drop = new window.Event("drop", { bubbles: true, cancelable: true });
+    Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"], files: [new File([scriptText("Dropped", "e", picture)], "dropped.splitpage")], items: [] } });
+    window.__newTab.open();
+    document.getElementById("newtab-page").dispatchEvent(drop);
+    await picked.promise;
+    releaseDisk.resolve();
+    await booting;
+    releasePicked.resolve();
+    await until(() => !documentOpenings.openingPending());
+    assert.equal(outcome, "kept");
+    assert.equal(currentDocument().title, "Dropped");
+  } finally {
+    releaseDisk.resolve();
+    releasePicked.resolve();
+    await booting;
+  }
 });

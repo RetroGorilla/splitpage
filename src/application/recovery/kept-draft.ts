@@ -33,7 +33,7 @@ export function createKeptDraft(live: () => Pick<DraftsPorts, "notices" | "write
   }
 
   function read(protect: OpeningProtection) {
-    const admission = projectReadAdmission(live().recovery.bytesRead);
+    const admission = projectReadAdmission(() => live().recovery.bytesRead("automatic"));
     const permitted = () => protect() === null && live().entryCapability.drafts().allowed;
     return {
       afterRead: () => admission.admit(permitted),

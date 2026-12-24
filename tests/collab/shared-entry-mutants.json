@@ -19,13 +19,13 @@
     {
       "label": "automatic resume asks permission after becoming shared",
       "file": "src/application/transitions/local-files.ts",
-      "find": "if (!active || !ports.lastFile.permitted() || !handle) return;",
+      "find": "if (!active || !permitted() || !handle) return;",
       "replace": "if (!active || !handle) return;"
     },
     {
       "label": "automatic resume reads a file after permission became shared",
       "file": "src/application/transitions/local-files.ts",
-      "find": "    if (!active || !ports.lastFile.permitted()) return;",
+      "find": "    if (!active || !permitted()) return;",
       "replace": "    if (!active) return;"
     },
     {
@@ -37,8 +37,8 @@
     {
       "label": "automatic resume omits its check from project and import parsing",
       "file": "src/application/transitions/local-files.ts",
-      "find": "{ resumed: true }, { permitted, notSaved: null });",
-      "replace": "{ resumed: true });"
+      "find": "{ resumed: true, automatic }, { permitted, notSaved: null });",
+      "replace": "{ resumed: true, automatic });"
     },
     {
       "label": "merge snapshot restore asks history before refusing shared mode",

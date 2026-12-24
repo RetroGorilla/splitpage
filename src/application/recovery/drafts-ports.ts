@@ -4,7 +4,7 @@ import type { AfterProjectRead, OpenedProjectState } from "../formats/project-fi
 import type { DocumentPlace } from "../location/document-place.ts";
 import type { DocumentReader } from "../session/document-reader.ts";
 import type { StandaloneDocumentSession } from "../session/document-session.ts";
-import type { DocumentDestination, HistoryPort, OpeningProtection, OpeningTicket } from "../transitions/ports.ts";
+import type { DocumentDestination, DocumentOpeningActivity, HistoryPort, OpeningProtection } from "../transitions/ports.ts";
 import type { Transitions } from "../transitions/transitions.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import type { MergedStates } from "../../core/merge-states.ts";
@@ -56,7 +56,7 @@ export interface DraftRecovery {
   readonly draftResume: () => DraftResume;
   readonly desktopDrafts: () => DesktopDraftStore;
   readonly protectOpening: () => OpeningProtection;
-  readonly bytesRead: () => OpeningTicket;
+  readonly bytesRead: DocumentOpeningActivity["bytesRead"];
   readonly applyStashedWork: ApplyStashedWork<ValidatedDocument, MergedStates>;
 }
 

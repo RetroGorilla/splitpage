@@ -194,8 +194,8 @@ export function captureDocumentOpeningLifetime(): { readonly signal: AbortSignal
 
 export const documentOpenings: DocumentOpeningActivity = {
   openingPending: () => started !== null && started.openings.size > 0,
-  bytesRead: () => running().tickets.bytesRead(),
-  protect: () => running().tickets.protect(),
+  bytesRead: kind => running().tickets.bytesRead(kind),
+  protect: kind => running().tickets.protect(kind),
   track: work => {
     const mine = running();
     let resolveOpening = (): void => {};
