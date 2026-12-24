@@ -12,8 +12,8 @@
   .tag-anchor .tag-anchor { background: var(--tag-tint); }
   .tag-anchor[data-tag-editing] { cursor: text; outline: 1px dashed var(--tag-color); outline-offset: 2px; }
   .tag-suggest.tag-edit-action { z-index: 149; min-width: 80px; justify-content: center; }
-  body:has(.mini-toolbar[data-tags-open="true"]) .tag-edit-action:not([hidden]) { z-index: 0; }
   .tag-edit-action[data-tag-away] { visibility: hidden; pointer-events: none; }
+  .tag-edit-action[data-tags-over]:not([hidden]) { z-index: 0; }
   @media (max-width: 760px) {
     /* why: a tap on a tag opens this panel over the script; beside the tag the button would lie on the panel's controls, */
     /* and the top of the panel is free between its title or view picker and its buttons */

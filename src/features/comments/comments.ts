@@ -11,6 +11,7 @@ import { conflictBlocked, conflictValueOf } from "./conflict-value.ts";
 import type { CellRewrite, RewritePlanner } from "../../application/commands/document-edit.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
 import { createTypedDrafts, heldWrite, typedOrphansHtml } from "../common/typed-drafts.ts";
+import { bodyDraftExists, bodyDraftKey } from "./body-draft-record.ts";
 import type { TypedDraft, TypedDrafts, TypedSave } from "../common/typed-drafts.ts";
 
 type CommentRenderReply = NonNullable<DocumentView["comments"][number]["replies"]>[number] & {
@@ -531,15 +532,6 @@ function plainOf(html: string): string {
   return holder.content.textContent ?? "";
 }
 
-function bodyDraftKey(id: string, reply?: string): string {
-  return JSON.stringify([id, reply]);
-}
-
-function bodyDraftExists(record: string, comments: DocumentView["comments"]): boolean {
-  return comments.some(comment => bodyDraftKey(comment.id) === record ||
-    comment.replies?.some(reply => bodyDraftKey(comment.id, reply.id) === record));
-}
-
 function unsavedCommentLabel(draft: TypedDraft): string {
   if (draft.box === "comment-body-editor") {
     const comments = ports?.document.current()?.comments ?? [];
@@ -858,6 +850,7 @@ export function toggleReplyComposer(id: string | null) {
   expandedReplyIds[id as string] = !expandedReplyIds[id as string];
   if (!expandedReplyIds[id as string]) {
     Reflect.deleteProperty(replyDrafts, id as string);
+    drafts?.drop("reply-composer", id as string);
   }
   renderComments();
   if (expandedReplyIds[id as string]) {
@@ -993,7 +986,7 @@ function bodyControls(id: string, reply: string | undefined, author: string): st
   const editing = bodyEdit;
   if (editing && editing.id === id && editing.reply === reply) {
     const draft = typed().draft("comment-body-editor", editing.record);
-    return '<div class="comment-body-editor" role="textbox" aria-label="Edit body" contenteditable="true" data-record="' +
+    return '<div class="comment-body-editor cell-editable" role="textbox" aria-label="Edit body" contenteditable="true" data-record="' +
       escapeHtml(editing.record) + '"' + (draft === null ? "" : " data-unsaved") + '>' + (draft ?? editing.original) + '</div>' +
       '<button type="button" class="btn-outline" data-action="save-comment-body">Save edit</button> ' +
       '<button type="button" class="btn-outline" data-action="cancel-comment-body">Cancel</button>';

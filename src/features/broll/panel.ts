@@ -461,7 +461,7 @@ function cardHtml(e: PanelShot, starts: Record<string, number>) {
       : '');
 
   const cuts = editingRefFor === e.id
-    ? '<textarea class="broll-ref-input ev-field" data-id="' + id + '" rows="3" aria-label="Cuts against" ' +
+    ? '<textarea class="broll-ref-input ev-field" data-id="' + id + '" rows="3" maxlength="2000" aria-label="Cuts against" ' +
         'placeholder="The line of audio this cuts against">\n' + escapeHtml(e.audioRef) + '</textarea>'
     : '<div class="broll-cuts">' +
         (e.audioRef
@@ -507,7 +507,7 @@ function cardHtml(e: PanelShot, starts: Record<string, number>) {
         field("Assigned", assigned) +
         field("Props", propsEditHtml(e)) +
         field("Cuts against", cuts) +
-        field("Note", '<textarea class="broll-notes-input ev-field" data-id="' + id + '" rows="1" aria-label="Note" ' +
+        field("Note", '<textarea class="broll-notes-input ev-field" data-id="' + id + '" rows="1" maxlength="2000" aria-label="Note" ' +
           'placeholder="Add a note…">\n' + escapeHtml(e.notes) + '</textarea>') +
         (ports?.shared.native?.()?.shotUnmergedEdits(e.id) ?? []).map(({ field: key, value }) =>
           field("Unmerged edit · " + BROLL_EDIT_FIELDS[key], escapeHtml(value).replace(/\n/g, '<br>'))).join("") +

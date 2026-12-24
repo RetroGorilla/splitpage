@@ -125,8 +125,10 @@ export function createGates() {
     arrived: async function (name, count) {
       const c = channel(name);
       const want = count === undefined ? 1 : count;
+      const started = process.hrtime();
       for (let turn = 0; c.parked.length < want; turn++) {
-        if (turn > 2000) throw new Error("nothing reached the " + name + " gate");
+        // why: a busy machine can spend 2,000 turns before a write that is on its way arrives
+        if (turn > 2000 && process.hrtime(started)[0] >= 2) throw new Error("nothing reached the " + name + " gate");
         await new Promise(function (resolve) { setImmediate(resolve); });
       }
     },

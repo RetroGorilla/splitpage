@@ -4,6 +4,7 @@ import { escapeHtml } from "../../core/document/text-policy.ts";
 import { fillCellToolbar } from "../common/editable-cell.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { tagCategoryMarkHtml } from "./category-mark.ts";
+import { setTagsOpen } from "./open-mark.ts";
 
 export function showToolbarTagPicker(cell: HTMLElement, choose: (cat: string) => void, cancel: (restore: boolean) => void): (() => void) | null {
   fillCellToolbar(cell);
@@ -49,7 +50,7 @@ export function showToolbarTagPicker(cell: HTMLElement, choose: (cat: string) =>
     panel.style.top = Math.max(view.top + 8, Math.min(rect.bottom + 4, view.bottom - panel.offsetHeight - 8)) + "px";
   }
   panel.getBoundingClientRect();
-  toolbar.setAttribute("data-tags-open", "true");
+  setTagsOpen(toolbar, true);
   life.listen(panel, "pointerdown", event => { event.preventDefault(); });
   life.listen(panel, "click", event => {
     const button = event.target.closest<HTMLButtonElement>(".tag-toolbar-choice");
@@ -93,7 +94,7 @@ export function showToolbarTagPicker(cell: HTMLElement, choose: (cat: string) =>
   buttons[0]?.focus({ preventScroll: true });
   return () => {
     life.dispose();
-    toolbar.setAttribute("data-tags-open", "false");
+    setTagsOpen(toolbar, false);
     trigger.setAttribute("aria-expanded", "false");
     panel.inert = true;
     panel.setAttribute("aria-hidden", "true");

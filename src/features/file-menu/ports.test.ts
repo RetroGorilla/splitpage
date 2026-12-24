@@ -6,7 +6,7 @@ import type { DocumentReader } from "../../application/session/document-reader.t
 import { buildExportDocument } from "../../core/document/export-document.ts";
 import { migrateRows } from "../../core/migrate.ts";
 import { fakeMigration } from "../../../tests/core/migrate-ports.ts";
-import { fakeNotices } from "../../../tests/features/fakes.ts";
+import { fakeDocument, fakeNotices } from "../../../tests/features/fakes.ts";
 import { startExportDialog as mountExportDialog } from "./export-dialog.ts";
 import type { FileMenuExportPorts } from "./ports.ts";
 
@@ -36,7 +36,7 @@ function harness() {
     settle: [] as (() => void)[]
   };
   const ports: FileMenuExportPorts = {
-    document: { current: () => current },
+    document: { ...fakeDocument().document, current: () => current },
     text: { cellOf: () => [] },
     notices: notices.notices,
     menuItems: {

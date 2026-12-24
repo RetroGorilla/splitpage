@@ -1,0 +1,45 @@
+open
+wait window.__splitpageFormats && document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.B=window.__blobsTest;window.row=()=>F.state().rows[0];window.button=action=>document.querySelector('#rows .row [data-action="image-'+action+'"]');true
+eval window.pic=color=>{const c=document.createElement('canvas');c.width=20;c.height=15;const g=c.getContext('2d');g.fillStyle=color;g.fillRect(0,0,20,15);return c.toDataURL();};true
+eval window.pictureData=url=>{const data=new DataTransfer();const bytes=Uint8Array.from(atob(url.split(',')[1]),c=>c.charCodeAt(0));data.items.add(new File([bytes],'picture.png',{type:'image/png'}));return data;};true
+eval window.put=url=>{const input=document.getElementById('file-input');input.files=pictureData(url).files;input.dispatchEvent(new Event('change',{bubbles:true}));};true
+eval window.drop=url=>document.querySelector('#rows .row .visual-media').dispatchEvent(new DragEvent('drop',{dataTransfer:pictureData(url),bubbles:true,cancelable:true}));true
+eval window.disk=JSON.stringify({schema:2,paragraphsDecided:true,title:'Picture cache',rows:[{id:'beat',audioText:'Before adding'}]});window.mtime=1000;window.fail=false;true
+eval window.handle={name:'cache.splitpage',getFile:async()=>new File([disk],handle.name,{lastModified:mtime}),createWritable:async()=>{let pending;return {write:async value=>{if(fail)throw new DOMException('Disk full','QuotaExceededError');pending=value;},close:async()=>{disk=pending;mtime++;}}}};handle.getFile().then(file=>F.openFile(file,handle))
+eval drop(pic('green'))
+wait !!row().imageRef
+eval window.first=row().imageRef.sha256
+eval F.save()
+expect B.cachedDataUrlChars() > 0
+expect JSON.parse(disk).rows[0].visualImage === B.dataUrlForSync(first)
+expect disk === F.buildSplitpage()
+eval button('replace').click();put(pic('gold'));true
+wait row().imageRef?.sha256 !== first
+expect B.cachedDataUrlChars() > 0
+eval window.second=row().imageRef.sha256;window.before=disk;fail=true;F.save()
+expect disk === before
+eval fail=false;F.save()
+expect JSON.parse(disk).rows[0].visualImage === B.dataUrlForSync(second)
+expect disk === F.buildSplitpage()
+wait B.cachedDataUrlChars() > 0
+eval button('remove').click();true
+wait !row().imageRef
+expect JSON.parse(F.buildSplitpage()).rows[0].visualImage === null
+expect B.cachedDataUrlChars() > 0
+eval F.save()
+expect B.cachedDataUrlChars() === 0
+expect JSON.parse(disk).rows[0].visualImage === null
+expect disk === F.buildSplitpage()
+eval drop(pic('blue'))
+wait !!row().imageRef
+eval F.save()
+expect B.cachedDataUrlChars() > 0
+eval window.tab=document.createElement('iframe');tab.src='/index.html';document.body.appendChild(tab);true
+wait tab.contentWindow.__splitpageFormats && tab.contentDocument.querySelector('#rows .row')
+expect tab.contentWindow.__blobsTest.cachedDataUrlChars() === 0
+eval tab.contentWindow.__splitpageFormats.openFile(new tab.contentWindow.File([disk], 'other.splitpage'))
+expect B.cachedDataUrlChars() > 0
+eval F.openFile(new File([JSON.stringify({schema:2,title:'Closed previous script',rows:[{id:'empty',audioText:'None'}]})],'empty.splitpage'))
+expect B.cachedDataUrlChars() === 0
+expect B.has(first) && B.has(second)

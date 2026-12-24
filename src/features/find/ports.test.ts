@@ -83,7 +83,7 @@ test("find uses owner ports to reveal matches", () => {
     captureBulkTags: () => Object.assign(() => assert.fail("replace ran bulk tagging"), { hits: 0 }),
     capture: (matches, needle, matchCase) => (index, text) => {
       writes.push([matches, needle, matchCase, index, text]);
-      return 1;
+      return { changed: 1, left: 0, reason: "" };
     }
   });
   findQueryChanged();
