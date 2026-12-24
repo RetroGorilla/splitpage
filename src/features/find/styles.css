@@ -20,6 +20,9 @@
   }
   #find-input { flex: 1 1 180px; }
   #replace-input { flex: 1 1 180px; }
+  @media (min-width: 761px) and (max-width: 999px) {
+    #find-input, #replace-input { flex-basis: 120px; }
+  }
   .findbar input[type="text"]:focus { outline: none; border-color: var(--visual); }
   .findbar button {
     font-family: var(--font-body); font-size: 12.5px;

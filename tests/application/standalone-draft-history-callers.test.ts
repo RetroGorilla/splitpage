@@ -41,10 +41,10 @@ const HISTORY = {
   "application/recovery/history-ports.ts#HistoryOwner.startHistoryMigration": {
     "adapters/storage/history-owner-testing.ts": 1, "application/recovery/history.ts": 1, "bootstrap/wiring/startup.ts": 1
   },
-  "application/recovery/history-ports.ts#HistoryResolvedBackend.put": { "application/recovery/history.ts": 2 },
+  "application/recovery/history-ports.ts#HistoryResolvedBackend.put": { "application/recovery/history-pictures.ts": 1, "application/recovery/history.ts": 1 },
   "application/recovery/history-ports.ts#HistoryResolvedBackend.copy": { "application/recovery/history.ts": 1 },
   "application/recovery/history-ports.ts#HistoryResolvedBackend.touch": { "application/recovery/history.ts": 2 },
-  "application/recovery/history-ports.ts#HistoryResolvedBackend.importOlder": { "application/recovery/history.ts": 2 },
+  "application/recovery/history-ports.ts#HistoryResolvedBackend.importOlder": { "application/recovery/history-pictures.ts": 2, "application/recovery/history.ts": 1 },
   "application/recovery/history-ports.ts#HistoryDesktopPort.historyPut": { "adapters/desktop/fake-desktop.ts": 1, "adapters/storage/history-backends.ts": 3 },
   "application/recovery/history-ports.ts#HistoryDesktopPort.historyCopy": { "adapters/desktop/fake-desktop.ts": 1, "adapters/storage/history-backends.ts": 1 },
   "application/recovery/history-ports.ts#HistoryDesktopPort.historyTouch": { "adapters/desktop/fake-desktop.ts": 1, "adapters/storage/history-backends.ts": 1 },

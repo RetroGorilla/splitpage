@@ -128,7 +128,7 @@ const CALLS: Partial<Record<DesktopMember, Call>> = {
   discardDraft: { args: [4], direction: "invoke", channel: "splitpage:draft-discard", wire: [{ seq: 4 }] },
   takeDraft: { args: [], direction: "invoke", channel: "splitpage:draft-take" },
   draftRestoreDone: { args: ["restored"], direction: "send", channel: "splitpage:draft-restore-done", wire: [{ outcome: "restored" }] },
-  historyPut: { args: ["d1", { at: 1 }, "{}", { protect: ["s1"], older: true }], direction: "invoke", channel: "splitpage:history-put", wire: ["d1", { at: 1 }, "{}", { protect: ["s1"], older: true }] },
+  historyPut: { args: ["d1", { at: 1 }, "{}", { protect: ["s1"], older: true, imported: true, spare: true }], direction: "invoke", channel: "splitpage:history-put", wire: ["d1", { at: 1 }, "{}", { protect: ["s1"], older: true, imported: true, spare: true }] },
   historyList: { args: ["d1"], direction: "invoke", channel: "splitpage:history-list" },
   historyGet: { args: [{ docId: "d1" }, "s1"], direction: "invoke", channel: "splitpage:history-get" },
   historyCopy: { args: ["d1", "d2"], direction: "invoke", channel: "splitpage:history-copy" },

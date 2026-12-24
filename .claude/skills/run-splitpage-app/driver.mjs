@@ -607,6 +607,17 @@ async function mouseEvent(rest) {
   out1(`mouse ${m[1]} at ${x},${y}`);
 }
 
+async function touchEvent(rest) {
+  const m = /^\s*(start|move|end)(?:\s+(.+))?$/.exec(rest);
+  if (!m || (m[1] !== "end" && !m[2])) throw new Error("touch needs: start|move <js giving {x,y}> | end");
+  const type = { start: "touchStart", move: "touchMove", end: "touchEnd" }[m[1]];
+  const pt = m[1] === "end" ? null : await js(m[2]);
+  if (m[1] !== "end" && !pt) throw new Error(`touch ${m[1]}: no point from ${m[2]}`);
+  const touchPoints = pt ? [{ x: Math.trunc(pt.x), y: Math.trunc(pt.y) }] : [];
+  await send("Input.dispatchTouchEvent", { type, touchPoints });
+  out1(`touch ${m[1]}${pt ? ` at ${touchPoints[0].x},${touchPoints[0].y}` : ""}`);
+}
+
 let tracing = null;
 
 async function traceCommand(rest) {
@@ -708,6 +719,7 @@ async function invokeLine(line) {
       break;
     case "click": await clickEl(rest); break;
     case "mouse": await mouseEvent(rest); break;
+    case "touch": await touchEvent(rest); break;
     case "jsclick": {
       const e = resolveSel(rest);
       const ok = await js(`(()=>{const el=${e}; if(!el) return false; el.click(); return true;})()`);

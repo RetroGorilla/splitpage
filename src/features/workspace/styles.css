@@ -193,7 +193,7 @@
 .sheet .stbl th.dragging { opacity: 0.45; cursor: grabbing; }
 .sheet .stbl th.drop-before { box-shadow: inset 2px 0 var(--visual); background: var(--visual-soft); }
 .sheet .stbl th.drop-after { box-shadow: inset -2px 0 var(--visual); background: var(--visual-soft); }
-.sheet .col-resizer { position: absolute; inset: 0 0 0 auto; width: 9px; cursor: col-resize; }
+.sheet .col-resizer { position: absolute; inset: 0 0 0 auto; width: 9px; cursor: col-resize; touch-action: none; }
 
 .sheet .col-resizer::after {
   content: "";

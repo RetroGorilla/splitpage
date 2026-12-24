@@ -638,6 +638,21 @@ function Mouse-Event([string]$Rest) {
   Out1 "mouse $what at $x,$y"
 }
 
+function Touch-Event([string]$Rest) {
+  if ($Rest -notmatch '^\s*(?:(start|move)\s+(.+)|(end)\s*)$') { throw 'touch needs: start|move <js giving {x,y}> | end' }
+  $what = if ($Matches[3]) { 'end' } else { $Matches[1] }
+  $points = @()
+  if ($what -ne 'end') {
+    $expr = $Matches[2]
+    $pt = Invoke-Js $expr
+    if (-not $pt) { throw "touch ${what}: no point from $expr" }
+    $points = @(@{ x = [int][math]::Truncate($pt.x); y = [int][math]::Truncate($pt.y) })
+  }
+  $type = @{ start = 'touchStart'; move = 'touchMove'; end = 'touchEnd' }[$what]
+  $null = Send-Cdp 'Input.dispatchTouchEvent' @{ type = $type; touchPoints = $points }
+  Out1 "touch $what"
+}
+
 function Press-Key([string]$Name, [string]$Mods = '') {
   if (-not $KeyMap.ContainsKey($Name)) { throw "unknown key '$Name' (have: $($KeyMap.Keys -join ', '))" }
   $k = $KeyMap[$Name]
@@ -708,6 +723,7 @@ function Invoke-Line([string]$line) {
     'waitsel' { Wait-For "document.querySelector('$rest')" 20000 | Out-Null; Out1 "ok: $rest" }
     'click'   { Click-El $rest }
     'mouse'   { Mouse-Event $rest }
+    'touch'   { Touch-Event $rest }
     'jsclick' { $e = Resolve-Sel $rest
                 $ok = Invoke-Js "(()=>{const el=$e; if(!el) return false; el.click(); return true;})()"
                 if (-not $ok) { throw "no element for: $rest" }; Out1 "jsclicked $rest" }

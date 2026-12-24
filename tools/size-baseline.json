@@ -57,8 +57,8 @@
 
     {"file":"src/application/recovery/drafts.ts","function":"startDrafts","lines":627},
 
-    {"file":"src/application/recovery/history.ts","lines":966},
-    {"file":"src/application/recovery/history.ts","function":"startHistory","lines":911},
+    {"file":"src/application/recovery/history.ts","lines":882},
+    {"file":"src/application/recovery/history.ts","function":"startHistory","lines":827},
 
     {"file":"src/bootstrap/wiring/editor.ts","lines":1009},
 

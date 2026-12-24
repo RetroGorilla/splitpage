@@ -22,12 +22,16 @@ function setup() {
   };
 }
 
-test("script place: registers the same three routes once per mount and removes them on dispose", () => {
+test("script place: registers the same routes once per mount and removes them on dispose", () => {
   const h = setup();
   h.assertRemount(() => [h.mount()], [
     ["window", "wheel", "B", true],
     ["window", "touchmove", "B", true],
-    ["window", "keydown", "C"]
+    ["window", "keydown", "C"],
+    ["window", "resize"],
+    ["document", "scroll", "C", true],
+    ["document", "selectionchange"],
+    ["document", "focusin"]
   ]);
   h.window.close();
 });

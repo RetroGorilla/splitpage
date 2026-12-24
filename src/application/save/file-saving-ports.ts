@@ -42,7 +42,7 @@ export interface FileSaveTargets {
   readonly pick: (dialogs: FileSaveDialogs) => Promise<FileSaveTarget | { readonly kind: "cancelled" }>;
   readonly existing: (handle: FileSaveHandle) => FileSaveTarget;
   readonly checkConflict: (handle: FileSaveHandle, lastModified: number | null | undefined) => Promise<FileSaveCheck>;
-  readonly write: (handle: FileSaveHandle, body: string, stillSaving?: () => boolean, settle?: () => Promise<void>, closing?: () => void) => Promise<{ readonly lastModified: number | null } | null>;
+  readonly write: (handle: FileSaveHandle, body: string, stillSaving?: () => boolean, settle?: () => Promise<void>, closing?: () => void, unchanged?: () => Promise<boolean>) => Promise<{ readonly lastModified: number | null } | null>;
   readonly holds: (handle: FileSaveHandle, body: string, lastModified: number | null) => Promise<boolean>;
   readonly same: (a: FileSaveHandle, b: FileSaveHandle) => Promise<boolean>;
   readonly fingerprint: (handle: FileSaveHandle) => Promise<string>;

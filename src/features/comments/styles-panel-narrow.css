@@ -1,6 +1,6 @@
 @media (max-width: 760px) {
       .comments-panel {
-        overflow-x: hidden;
+        overflow-x: clip;
         left: 0;
         width: auto;
         bottom: calc(72px + env(safe-area-inset-bottom));

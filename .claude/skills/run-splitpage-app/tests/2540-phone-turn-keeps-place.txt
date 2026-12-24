@@ -1,0 +1,302 @@
+# Turning a phone keeps your place: the beat with the caret, or else the beat at the top of the view,
+# in Split and in Write, over the 760 px layout change in both directions.
+open
+viewport 390 844 mobile
+wait document.querySelector('#rows .row')
+expect matchMedia('(pointer: coarse)').matches
+eval window.F=window.__splitpageFormats;window.Q=s=>document.querySelector(s);window.O=n=>F.openFile(new File([JSON.stringify({schema:5,title:'Turn'+n,paragraphsDecided:true,rows:Array.from({length:n},(_,i)=>({id:'b'+i,visualText:'Shot number '+(i+1)+' of the kitchen from the left side',audioText:('This is what I say in beat '+(i+1)+', and it runs for a line or two so it looks real. ').repeat(1+i%3)}))})],'turn'+n+'.splitpage'));O(60);true
+wait Q('#rows .row[data-id="b59"]') && F.state().title==='Turn60'
+eval window.painted=()=>new Promise(d=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(()=>d(true)))));window.room=()=>{const w=!Q('#writer').hidden,s=Q('#writer-scroll').getBoundingClientRect(),p=w?{}:Q(".phone-bar").getBoundingClientRect(),v=visualViewport;return [Math.max(0,w?s.top:Q('.topbar').getBoundingClientRect().bottom),Math.min(v.offsetTop+v.height,p.height?p.top:9999,w?s.bottom:9999)]};window.on=()=>{const [a,b]=room();return [...document.querySelectorAll(Q('#writer').hidden?'#rows > .row':'#writer-doc .wr-beat')].filter(e=>{const r=e.getBoundingClientRect();return r.height&&r.bottom>a+2&&r.top<b-2}).map(e=>e.getAttribute('data-id'))};window.box=()=>{const s=getSelection(),r=document.createRange();r.setStart(s.focusNode,s.focusOffset);return r.getBoundingClientRect()};window.caretOn=()=>{const [a,b]=room(),r=box();return r.height>0&&r.top>=a&&r.bottom<=b};window.say=()=>JSON.stringify({w:innerWidth,on:on().join(),room:room().map(Math.round),y:Math.round(scrollY),wy:Math.round(Q('#writer-scroll').scrollTop),caret:getSelection().focusNode?Math.round(box().top):null});window.put=(sel,at)=>{const e=Q(sel),t=document.createTreeWalker(e,4).nextNode();e.closest('[contenteditable=true]').focus();getSelection().collapse(t,12);const s=Q('#writer').hidden?window:Q('#writer-scroll');s.scrollBy({top:box().top-at,behavior:'instant'});return painted()};true
+
+# ===== Split, the caret in beat 30 =====
+eval put('#rows .row[data-id="b29"] .audio-cell .cell-editable',500)
+still scrollY
+eval say()
+expect caretOn()
+viewport 844 390 mobile
+wait innerWidth===844
+still scrollY
+eval say()
+shot 2540-split-land
+expect on().includes('b29') && caretOn()
+viewport 390 844 mobile
+wait innerWidth===390
+still scrollY
+eval say()
+shot 2540-split-back
+expect on().includes('b29') && caretOn()
+
+# ===== nothing focused =====
+eval document.activeElement.blur();getSelection().removeAllRanges();painted()
+eval window.first=on()[1];say()
+viewport 844 390 mobile
+wait innerWidth===844
+still scrollY
+eval say()
+expect on().includes(first)
+viewport 390 844 mobile
+wait innerWidth===390
+still scrollY
+eval say()
+expect on().includes(first)
+
+# ===== Write =====
+click #phone-bar [data-for=btn-write]
+wait !Q('#writer').hidden && Q('#writer-doc .wr-beat[data-id="b59"]')
+eval put('#writer-doc .wr-beat[data-id="b29"]',500)
+still Q('#writer-scroll').scrollTop
+eval say()
+expect caretOn()
+viewport 844 390 mobile
+wait innerWidth===844
+still Q('#writer-scroll').scrollTop
+eval say()
+shot 2540-write-land
+expect on().includes('b29') && caretOn()
+viewport 390 844 mobile
+wait innerWidth===390
+still Q('#writer-scroll').scrollTop
+eval say()
+shot 2540-write-back
+expect on().includes('b29') && caretOn()
+
+# ===== the on-screen keyboard, stood in for by the visual viewport's height =====
+eval Object.defineProperty(visualViewport,'height',{configurable:true,get:()=>innerWidth>innerHeight?210:508});put('#writer-doc .wr-beat[data-id="b20"]',430)
+still Q('#writer-scroll').scrollTop
+expect caretOn()
+viewport 844 390 mobile
+wait innerWidth===844
+still Q('#writer-scroll').scrollTop
+eval say()
+expect on().includes('b20') && caretOn()
+viewport 390 844 mobile
+wait innerWidth===390
+still Q('#writer-scroll').scrollTop
+eval say()
+expect on().includes('b20') && caretOn()
+key Escape
+wait Q('#writer').hidden
+eval put('#rows .row[data-id="b40"] .audio-cell .cell-editable',430)
+still scrollY
+expect caretOn()
+viewport 844 390 mobile
+wait innerWidth===844
+still scrollY
+eval say()
+expect on().includes('b40') && caretOn()
+viewport 390 844 mobile
+wait innerWidth===390
+still scrollY
+eval say()
+expect on().includes('b40') && caretOn()
+eval delete visualViewport.height;painted()
+
+# ===== only the height changes: the page stays where the finger put it =====
+eval put('#rows .row[data-id="b40"] .audio-cell .cell-editable',700)
+still scrollY
+eval window.y=scrollY;true
+viewport 390 760 mobile
+wait innerHeight===760
+still scrollY
+expect Math.abs(scrollY-y)<2
+viewport 390 844 mobile
+wait innerHeight===844
+still scrollY
+expect Math.abs(scrollY-y)<2
+
+# ===== scrolled away from the caret: what is on screen stays, not the caret =====
+eval scrollBy({top:-4000,behavior:'instant'});painted()
+still scrollY
+eval window.first=on()[1];say()
+expect !on().includes('b40') && document.activeElement.matches('.cell-editable')
+viewport 844 390 mobile
+wait innerWidth===844
+still scrollY
+eval say()
+expect on().includes(first) && !on().includes('b40')
+viewport 390 844 mobile
+wait innerWidth===390
+still scrollY
+eval say()
+expect on().includes(first) && !on().includes('b40')
+
+# ===== an open tag field, and an open link box, keep their beat and their text =====
+eval window.mark=async id=>{await put('#rows .row[data-id="'+id+'"] .audio-cell .cell-editable',400);const n=getSelection().focusNode;getSelection().setBaseAndExtent(n,0,n,4);return painted()};mark('b33')
+jsclick #rows .row[data-id="b33"] .audio-cell .tb-tag
+wait Q('.tag-field .tag-field-input')
+still scrollY
+type brass
+viewport 844 390 mobile
+wait innerWidth===844
+still scrollY
+eval say()
+expect on().includes('b33') && Q('.tag-field .tag-field-input').value==='brass'
+expect (r=>r.top>=0&&r.bottom<=innerHeight)(Q('.tag-field .tag-field-input').getBoundingClientRect())
+shot 2540-tag-field-land
+viewport 390 844 mobile
+wait innerWidth===390
+still scrollY
+eval say()
+expect on().includes('b33') && Q('.tag-field .tag-field-input').value==='brass'
+key Escape
+wait !Q('.tag-field')
+eval mark('b36')
+jsclick #rows .row[data-id="b36"] .audio-cell .mini-toolbar [data-cmd=link]
+wait Q('#rows .row[data-id="b36"] .link-popover:not([hidden]) input')
+still scrollY
+type https://exa
+viewport 844 390 mobile
+wait innerWidth===844
+still scrollY
+eval say()
+expect on().includes('b36') && Q('#rows .row[data-id="b36"] .link-popover:not([hidden]) input').value==='https://exa'
+expect (r=>r.top>=room()[0]&&r.bottom<=innerHeight)(document.activeElement.getBoundingClientRect()) && document.activeElement.closest('.link-popover')
+shot 2540-link-box-land
+viewport 390 844 mobile
+wait innerWidth===390
+still scrollY
+eval say()
+expect on().includes('b36') && document.activeElement.closest('.link-popover')
+key Escape
+
+# ===== find, open on a match =====
+jsclick [data-file-action=find]
+wait !Q('#findbar').hidden
+focus #find-input
+type beat 45
+wait CSS.highlights.get('splitpage-find-match')
+still scrollY
+expect on().includes('b44')
+viewport 844 390 mobile
+wait innerWidth===844
+still scrollY
+eval say()
+expect on().includes('b44')
+viewport 390 844 mobile
+wait innerWidth===390
+still scrollY
+eval say()
+expect on().includes('b44')
+key Escape
+wait Q('#findbar').hidden
+
+# ===== folded scenes and hidden filmed beats above =====
+eval F.openFile(new File([JSON.stringify({schema:5,title:'Folded',paragraphsDecided:true,sections:[{id:'s1',name:'One',firstSceneId:'b0'},{id:'s2',name:'Two',firstSceneId:'b20'}],rows:Array.from({length:200},(_,i)=>({id:'b'+i,status:i%5===1?'shot':'todo',visualText:'Shot number '+i,audioText:('What I say in beat '+i+', and it runs for a line or two. ').repeat(1+i%3)}))})],'folded.splitpage'));true
+wait F.state().title==='Folded' && Q('#rows .row[data-id="b199"]')
+jsclick #hide-shot-toggle
+wait Q('#rows .hidden-shot-strip')
+eval put('#rows .row[data-id="b120"] .audio-cell .cell-editable',400)
+still scrollY
+eval Q('#rows .section-fold').click();painted()
+wait !Q('#rows .row[data-id="b0"]')
+eval put('#rows .row[data-id="b120"] .audio-cell .cell-editable',400)
+still scrollY
+expect caretOn()
+viewport 844 390 mobile
+wait innerWidth===844
+still scrollY
+eval say()
+expect on().includes('b120') && caretOn()
+viewport 390 844 mobile
+wait innerWidth===390
+still scrollY
+eval say()
+expect on().includes('b120') && caretOn()
+
+# ===== a caret with no rectangle of its own, after a tag and on a blank line, in beats taller than the screen =====
+eval window.long='This is what I say here, and it runs for a line or two so it looks real. '.repeat(16);F.openFile(new File([JSON.stringify({schema:5,title:'Tall',paragraphsDecided:true,rows:Array.from({length:60},(_,i)=>({id:'b'+i,visualText:'v',audioText:i===29?long+'<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Camera" contenteditable="false">Camera</span> '+long:i===34?long+'<br><br>'+long:'Beat '+i}))})],'tall.splitpage'));true
+wait F.state().title==='Tall' && Q('#rows .row[data-id="b59"]')
+still scrollY
+eval window.bare=(sel,child)=>{const e=Q(sel);window.lineAt=[sel,child];e.closest('[contenteditable=true]').focus();getSelection().collapse(e,2);(Q('#writer').hidden?window:Q('#writer-scroll')).scrollBy({top:line().top-500,behavior:'instant'});return painted()};window.line=()=>Q(lineAt[0]).childNodes[lineAt[1]].getBoundingClientRect();window.lineOn=()=>{const [a,b]=room(),r=line();return r.height>0&&r.top>=a&&r.bottom<=b};true
+eval bare('#rows .row[data-id="b29"] .audio-cell .cell-editable',1)
+still scrollY
+expect getSelection().focusNode.nodeType===1 && box().height===0 && lineOn()
+viewport 844 390 mobile
+wait innerWidth===844
+still scrollY
+eval say()+' line '+Math.round(line().top)
+expect lineOn()
+viewport 390 844 mobile
+wait innerWidth===390
+still scrollY
+eval say()+' line '+Math.round(line().top)
+expect lineOn()
+eval bare('#rows .row[data-id="b34"] .audio-cell .cell-editable',2)
+still scrollY
+expect getSelection().focusNode.nodeType===1 && box().height===0 && lineOn()
+viewport 844 390 mobile
+wait innerWidth===844
+still scrollY
+eval say()+' line '+Math.round(line().top)
+expect lineOn()
+viewport 390 844 mobile
+wait innerWidth===390
+still scrollY
+eval say()+' line '+Math.round(line().top)
+expect lineOn()
+click #phone-bar [data-for=btn-write]
+wait !Q('#writer').hidden && Q('#writer-doc .wr-beat[data-id="b59"]')
+eval bare('#writer-doc .wr-beat[data-id="b29"]',1)
+still Q('#writer-scroll').scrollTop
+expect getSelection().focusNode.nodeType===1 && box().height===0 && lineOn()
+viewport 844 390 mobile
+wait innerWidth===844
+still Q('#writer-scroll').scrollTop
+eval say()+' line '+Math.round(line().top)
+expect lineOn()
+viewport 390 844 mobile
+wait innerWidth===390
+still Q('#writer-scroll').scrollTop
+eval say()+' line '+Math.round(line().top)
+expect lineOn()
+eval bare('#writer-doc .wr-beat[data-id="b34"]',2)
+still Q('#writer-scroll').scrollTop
+expect getSelection().focusNode.nodeType===1 && box().height===0 && lineOn()
+viewport 844 390 mobile
+wait innerWidth===844
+still Q('#writer-scroll').scrollTop
+eval say()+' line '+Math.round(line().top)
+expect lineOn()
+viewport 390 844 mobile
+wait innerWidth===390
+still Q('#writer-scroll').scrollTop
+eval say()+' line '+Math.round(line().top)
+expect lineOn()
+key Escape
+wait Q('#writer').hidden
+
+# ===== a shared script =====
+eval O(60);true
+wait F.state().title==='Turn60' && Q('#rows .row[data-id="b59"]')
+eval window.S=window.__sharedTest;S.enter()
+wait S.read().peer!==null
+still scrollY
+eval put('#rows .row[data-id="b29"] .audio-cell .cell-editable',500)
+still scrollY
+expect caretOn()
+viewport 844 390 mobile
+wait innerWidth===844
+still scrollY
+eval say()
+expect on().includes('b29') && caretOn()
+viewport 390 844 mobile
+wait innerWidth===390
+still scrollY
+eval say()
+expect on().includes('b29') && caretOn()
+click #phone-bar [data-for=btn-write]
+wait !Q('#writer').hidden && Q('#writer-doc .wr-beat[data-id="b59"]')
+eval put('#writer-doc .wr-beat[data-id="b29"]',500)
+still Q('#writer-scroll').scrollTop
+viewport 844 390 mobile
+wait innerWidth===844
+still Q('#writer-scroll').scrollTop
+eval say()
+expect on().includes('b29') && caretOn()
+viewport 390 844 mobile
+wait innerWidth===390
+still Q('#writer-scroll').scrollTop
+eval say()
+expect on().includes('b29') && caretOn()
+eval S.leave()
+quit
