@@ -206,6 +206,7 @@ function markSavedShotLines(s: ValidatedDocument, readers: ProductionReaders, sa
   if (!saved.size) return;
   const plan = planBrollAnchorsInState(s, readers, { id: () => "", docId: () => "" });
   for (const row of s.rows) {
+    if (!row.visualText) continue;
     const cell = readers.cellOf(row.visualText);
     const todo = brollAnchorTodo(cell, row.id, plan).filter(({ found, id }) => !found.marker.key && saved.has(id));
     if (todo.length) row.visualText = toHtml(anchorBrollCell(cell, todo).cell);
