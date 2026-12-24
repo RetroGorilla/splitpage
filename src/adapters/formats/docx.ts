@@ -32,7 +32,7 @@ import { strBytes } from "./bytes.ts";
 import { audioDirectionsHtml, LITERAL_CLOSE_PAREN_HTML, LITERAL_OPEN_PAREN_HTML, noDirectionsHtml } from "./audio-import.ts";
 import { xmlEscape } from "./xml.ts";
 import { beatPictureSize, jpegSize, safeAspect } from "./docx-picture-size.ts";
-import { mapTableColumns } from "./docx-table-columns.ts";
+import { mapTableColumns, scriptCells } from "./docx-table-columns.ts";
 import type { DocxTableCell } from "./docx-table-columns.ts";
 import { zipRead, zipWrite } from "./zip.ts";
 import type { ZipEntry } from "./zip.ts";
@@ -1188,7 +1188,6 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
       for (let t = 0; t < trs.length; t++) {
         const tcs = contentChildren(required(trs[t]), ["tc"]);
         const rowLinks: VideoLink[] = [];
-        let column = 0;
         cellEls.push(tcs);
         cellLinks.push(rowLinks);
         tableRows.push(tcs.map(function (tc) {
@@ -1199,9 +1198,7 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
           const props = directChildren(tc, "tcPr")[0];
           const span = props && directChildren(props, "gridSpan")[0];
           const width = Number(span?.getAttributeNS(W_NS, "val"));
-          const start = column;
-          column += Number.isSafeInteger(width) && width > 0 ? width : 1;
-          return { html, text, directText, column: start, endColumn: column };
+          return { html, text, directText, span: Number.isSafeInteger(width) && width > 0 ? width : 1 };
         }));
       }
       const firstRow = trs[0];
@@ -1212,13 +1209,12 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
 
       for (let i = mapping.hasHeader && !keepFirstRow ? 1 : 0; i < tableRows.length; i++) {
         const cells = required(tableRows[i]);
-        const visual = cells.find(cell => mapping.vi >= cell.column && mapping.vi < cell.endColumn);
-        const audio = cells.find(cell => mapping.ai >= cell.column && mapping.ai < cell.endColumn);
-        // why: a whole-row section label starts outside both script columns in Splitpage exports.
+        const { visual, audio } = scriptCells(mapping, cells);
+        const joined = (from: readonly DocxTableCell[]) => from.filter(cell => cell.html).map(cell => cell.html).join("<br>");
         const v = i === 0 && mapping.hasHeader && keepFirstRow && mapping.vi !== -1
-          ? cells.filter(cell => cell !== audio && cell.html).map(cell => cell.html).join("<br>")
-          : visual !== audio || visual?.column === mapping.vi ? visual?.html || "" : "";
-        const a = visual !== audio || audio?.column === mapping.ai ? audio?.html || "" : "";
+          ? joined(cells.filter(cell => !audio.includes(cell)))
+          : joined(visual);
+        const a = joined(audio);
         const targets: string[] = [];
         for (let c = 0; c < required(cellEls[i]).length; c++) {
           allEmbedIds(required(required(cellEls[i])[c])).forEach(function (id) {

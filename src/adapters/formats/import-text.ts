@@ -26,8 +26,9 @@ const VISUAL_LABEL_RE = /^\s*(visual|video|scene|shot|b-?roll|image|screen)\s*:\
 const AUDIO_LABEL_RE = /^\s*(audio|vo|voiceover|voice-over|narration|dialogue|script)\s*:\s*(.*)$/i;
 
 export function detectTwoColumnFormat(text: string) {
-  if (parseStackedMarkdownExport(text, false)) return "stacked";
-  const norm = markdownExportScript(String(text || "").replace(/\r\n?/g, "\n"));
+  const source = String(text || "").replace(/\r\n?/g, "\n");
+  if (parseStackedMarkdownExport(source, false)) return "stacked";
+  const norm = markdownExportScript(source);
   if (spreadsheetColumn(norm)) return null;
   const lines = norm.split("\n");
   const nonBlank = lines.filter(function (l) { return l.trim() !== ""; });

@@ -153,6 +153,27 @@ test("Word maps a merged visual and notes cell by its span in each column order"
   }
 });
 
+const spanned = (text, width) => cell('<w:tcPr><w:gridSpan w:val="' + width + '"/></w:tcPr>' + para(text));
+
+test("Word keeps both cells when a border dragged in one row gives rows different spans", async () => {
+  const data = row(spanned("Wide shot", 1), spanned("Welcome back.", 2));
+  const dragged = row(spanned("Close up", 2), spanned("Second line.", 1));
+  const expected = [["Wide shot", "Welcome back."], ["Close up", "Second line."]];
+  assert.deepEqual(words(await rowsOf(table(data, dragged))), expected);
+  assert.deepEqual(words(await rowsOf(table(dragged, data))), [...expected].reverse());
+  for (const head of [row("Visual", "Audio"), row(spanned("Visual", 2), spanned("Audio", 1))]) {
+    assert.deepEqual(words(await rowsOf(table(head, data, dragged))), expected);
+  }
+});
+
+test("Word keeps both halves of a split cell with the column they were split from", async () => {
+  const normal = row(spanned("Wide shot", 2), "Welcome back.");
+  const split = row("Close up", "Insert", "Second line.");
+  const expected = [["Wide shot", "Welcome back."], ["Close up<br>Insert", "Second line."]];
+  assert.deepEqual(words(await rowsOf(table(row(spanned("Visual", 2), "Audio"), normal, split))), expected);
+  assert.deepEqual(words(await rowsOf(table(normal, split, normal))), [...expected, expected[0]]);
+});
+
 test("Word keeps opening beats that start with column words", async () => {
   for (const first of [
     ["Camera stays on the sign.", "Audio matters more than you think."],
@@ -160,6 +181,16 @@ test("Word keeps opening beats that start with column words", async () => {
     ["Camera: hold here", "Audio: wait for the cue"]
   ]) {
     assert.deepEqual(words(await rowsOf(table(row(...first), row("Wide shot", "Welcome back.")))), [first, ["Wide shot", "Welcome back."]]);
+  }
+});
+
+test("Word still reads a header that names its column twice, with the columns swapped", async () => {
+  for (const [audio, visual] of [
+    ["Audio Voiceover", "Video Visuals"], ["Audio Voice Over", "Visual Graphics"], ["Audio VO", "Visual and graphics"],
+    ["Audio Dialogue", "Visuals on screen"], ["Audio SFX", "Video B-roll"], ["Audio: what we hear", "Visual: what we see"],
+    ["Audio Transcript", "Shot #"], ["Audio Copy", "Screen capture"]
+  ]) {
+    assert.deepEqual(words(await rowsOf(table(row(audio, visual), row("Welcome back.", "Wide shot")))), [["Wide shot", "Welcome back."]], audio + ", " + visual);
   }
 });
 
