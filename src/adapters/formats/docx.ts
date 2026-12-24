@@ -32,6 +32,8 @@ import { strBytes } from "./bytes.ts";
 import { audioDirectionsHtml, LITERAL_CLOSE_PAREN_HTML, LITERAL_OPEN_PAREN_HTML, noDirectionsHtml } from "./audio-import.ts";
 import { xmlEscape } from "./xml.ts";
 import { beatPictureSize, jpegSize, safeAspect } from "./docx-picture-size.ts";
+import { mapTableColumns, scriptCells } from "./docx-table-columns.ts";
+import type { DocxTableCell } from "./docx-table-columns.ts";
 import { zipRead, zipWrite } from "./zip.ts";
 import type { ZipEntry } from "./zip.ts";
 import { makeId } from "../identity/ids.ts";
@@ -1072,57 +1074,6 @@ function allEmbedIds(el: Element): string[] {
   }).filter((id): id is string => !!id);
 }
 
-const VISUAL_HEAD = /^(?:video|visual|picture|image|shots?|action|camera|b-?roll|screen|graphics?)\b/;
-const AUDIO_HEAD = /^(?:audio|voice|vo|narration|narrator|dialogue|dialog|script|lines?|copy|speech)\b/;
-const VOICEOVER_HEAD = /^voiceovers?$/;
-
-interface TableHeading {
-  readonly index: number;
-  readonly qualified: boolean;
-  readonly endsWithPeriod: boolean;
-}
-
-function firstHeaderPart(cell: string): string {
-  for (const match of cell.matchAll(/\([^()]*\)|([/–&,]|\s+-|-\s+)/g)) {
-    if (match[1]) return cell.slice(0, match.index).trimEnd();
-  }
-  return cell;
-}
-
-function expandedHeaderColumn(head: readonly string[], label: RegExp, extra?: RegExp): TableHeading | null {
-  for (const [index, cell] of head.entries()) {
-    const first = firstHeaderPart(cell).replace(/\([^()]*\)(?=\s*[:.*]?\s*$)/, "").trimEnd();
-    const name = first.replace(/[:.*]$/, "").trimEnd().replace(/\s+\d+$/, "");
-    const words = name.split(/\s+/);
-    if (words.length > 3 || /[.!?]/.test(name)) continue;
-    const keyword = words[0] ?? "";
-    const plural = keyword.endsWith("s") && label.test(keyword.slice(0, -1));
-    if (plural || extra?.test(keyword)) {
-      return { index, qualified: words.length > 1, endsWithPeriod: first.endsWith(".") };
-    }
-  }
-  return null;
-}
-
-// why: with no second heading to confirm it, only a bare column word is a heading; a longer cell may be a line.
-function oneColumnHeading(cell: string): "visual" | "audio" | null {
-  const word = cell.replace(/\([^()]*\)/g, "").replace(/[\s:*]+$/, "").replace(/^voice[ -]over$/, "voiceover").replace(/s$/, "");
-  if (VISUAL_HEAD.exec(word)?.[0] === word) return "visual";
-  return VOICEOVER_HEAD.test(word) || AUDIO_HEAD.exec(word)?.[0] === word ? "audio" : null;
-}
-
-const BREAKDOWN_HEADERS = [
-  ["category", "item", "status", "assigned to", "mentions", "scenes", "notes"],
-  ["category", "item", "status", "assigned to", "mentions", "beats", "notes"],
-  ["item", "status", "scenes", "assigned to", "notes"],
-  ["item", "status", "beats", "assigned to", "notes"]
-];
-function isBreakdownHeader(head: readonly string[]): boolean {
-  return BREAKDOWN_HEADERS.some(function (words) {
-    return words.length === head.length && words.every(function (w, i) { return head[i] === w; });
-  });
-}
-
 const EXPORT_TABLE_STYLE = EXPORT_TABLE_STYLE_ID.toLowerCase();
 const EXPORT_SECTION_HEADINGS = ["Production breakdown", "B-roll shot list", "Comments"];
 
@@ -1145,48 +1096,6 @@ function exportTailStart(blocks: readonly Element[]): number {
         EXPORT_SECTION_HEADINGS.indexOf((n.textContent || "").trim()) !== -1) return i;
   }
   return blocks.length;
-}
-
-interface DocxTableCell {
-  html: string;
-  text: string;
-  directText: string;
-}
-
-function mapTableColumns(rows: readonly (readonly DocxTableCell[])[], pictureInFirstRow: boolean): { vi: number; ai: number; hasHeader: boolean } | null {
-  const head = (rows[0] || []).map(cell => cell.directText.toLowerCase().trim());
-  if (isBreakdownHeader(head)) return null;
-  const knownVi = head.findIndex(cell => VISUAL_HEAD.test(cell));
-  const knownAi = head.findIndex(cell => AUDIO_HEAD.test(cell));
-  const visual = knownVi === -1 ? expandedHeaderColumn(head, VISUAL_HEAD) : null;
-  const audio = knownAi === -1 ? expandedHeaderColumn(head, AUDIO_HEAD, VOICEOVER_HEAD) : null;
-  const vi = visual?.index ?? knownVi;
-  const ai = audio?.index ?? knownAi;
-  if (vi !== -1 && ai !== -1 && vi !== ai) {
-    const possibleProse = visual?.qualified && audio?.qualified && (visual.endsWithPeriod || audio.endsWithPeriod);
-    if (!possibleProse || head.includes("#")) return { vi, ai, hasHeader: true };
-  }
-
-  const used = new Set<number>(), withText = new Set<number>();
-  for (const row of rows) {
-    row.forEach(function (cell, column) {
-      if (cell.directText.trim()) used.add(column);
-      if (cell.text.trim()) withText.add(column);
-    });
-  }
-  // why: nested content can fill a missing script column without changing the outer table's established columns.
-  for (const column of [...withText].sort((a, b) => a - b)) {
-    if (used.size >= 2) break;
-    used.add(column);
-  }
-  const [first, second] = [...used].sort((a, b) => a - b);
-  if (second === undefined) {
-    const only = first ?? -1;
-    // why: beside a picture, a column word such as "Camera" is that picture's caption.
-    const heading = rows.length > 1 && !pictureInFirstRow ? oneColumnHeading(head[only] ?? "") : null;
-    return { vi: heading === "visual" ? only : -1, ai: heading === "visual" ? -1 : only, hasHeader: !!heading };
-  }
-  return { vi: required(first), ai: second, hasHeader: false };
 }
 
 export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer> }): Promise<{ title: string | null; rows: ImportedRow[]; looseText: string }> {
@@ -1286,7 +1195,10 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
           readCell(tc, rowLinks, parts, directParts);
           const html = parts.join("<br>"), text = exportServices().htmlToPlainText(html);
           const directText = parts.length === directParts.length ? text : exportServices().htmlToPlainText(directParts.join("<br>"));
-          return { html, text, directText };
+          const props = directChildren(tc, "tcPr")[0];
+          const span = props && directChildren(props, "gridSpan")[0];
+          const width = Number(span?.getAttributeNS(W_NS, "val"));
+          return { html, text, directText, span: Number.isSafeInteger(width) && width > 0 ? width : 1 };
         }));
       }
       const firstRow = trs[0];
@@ -1297,10 +1209,13 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
 
       for (let i = mapping.hasHeader && !keepFirstRow ? 1 : 0; i < tableRows.length; i++) {
         const cells = required(tableRows[i]);
+        // why: the one merged cell in a row of our own export is a scene line, not a beat.
+        const { visual, audio } = scriptCells(mapping, ownExport && cells.length === 1 ? [] : cells);
+        const joined = (from: readonly DocxTableCell[]) => from.filter(cell => cell.html).map(cell => cell.html).join("<br>");
         const v = i === 0 && mapping.hasHeader && keepFirstRow && mapping.vi !== -1
-          ? cells.filter((cell, column) => column !== mapping.ai && cell.html).map(cell => cell.html).join("<br>")
-          : cells[mapping.vi]?.html || "";
-        const a = cells[mapping.ai]?.html || "";
+          ? joined(cells.filter(cell => !audio.includes(cell)))
+          : joined(visual);
+        const a = joined(audio);
         const targets: string[] = [];
         for (let c = 0; c < required(cellEls[i]).length; c++) {
           allEmbedIds(required(required(cellEls[i])[c])).forEach(function (id) {

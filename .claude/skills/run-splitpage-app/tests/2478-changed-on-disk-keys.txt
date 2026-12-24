@@ -68,7 +68,7 @@ key ctrl KeyS
 wait open_() && !$('file-conflict-merge').hidden
 jsclick #file-conflict-merge
 wait review()
-wait focused() === 'merge-review-cancel'
+wait focused() === 'merge-review-close'
 key Enter
 press  
 expect review()
@@ -221,7 +221,7 @@ eval $('writer-doc').focus();true
 key ctrl KeyS
 wait open_() && !$('file-conflict-merge').hidden
 jsclick #file-conflict-merge
-wait review() && focused() === 'merge-review-cancel'
+wait review() && focused() === 'merge-review-close'
 key Escape
 wait !review() && open_()
 expect !$('findbar').hidden

@@ -2,6 +2,20 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { detectTwoColumnFormat, parseImportRows } from "./import-text.ts";
 
+test("bare CR and mixed line endings preserve TXT beat boundaries", () => {
+  assert.deepEqual(parseImportRows("First paragraph.\r\rSecond paragraph.", "paragraph"), [
+    { visualText: "", audioText: "First paragraph." }, { visualText: "", audioText: "Second paragraph." }
+  ]);
+  for (const [mode, text] of [
+    ["paragraph", "First\rline\r\n\nSecond"],
+    ["line", "First\rSecond\r\nThird\nFourth"],
+    ["sentence", "First.\rSecond!\r\nThird?\nFourth."],
+    ["twocolumn", "Visual: Park\rAudio: Hello\r\nVisual: Bridge\nAudio: Goodbye"]
+  ] as const) {
+    assert.deepEqual(parseImportRows(text, mode), parseImportRows(text.replace(/\r\n?/g, "\n"), mode));
+  }
+});
+
 for (const [mode, text, expected] of [
   ["paragraph", " First\r\nline \n\n Second ", [{ visualText: "", audioText: "First\nline" }, { visualText: "", audioText: "Second" }]],
   ["line", " First\r\n\n Second ", [{ visualText: "", audioText: "First" }, { visualText: "", audioText: "Second" }]],

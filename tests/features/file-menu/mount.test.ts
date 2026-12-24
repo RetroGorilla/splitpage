@@ -61,7 +61,8 @@ const expected: readonly Registration[] = [
   ],
   [
     "window",
-    "keydown"
+    "keydown",
+    "C"
   ],
   [
     "file-conflict-copy",
@@ -78,6 +79,10 @@ const expected: readonly Registration[] = [
   [
     "btn-save",
     "focus"
+  ],
+  [
+    "file-menu",
+    "splitpage:file-conflict-choice"
   ],
   [
     "btn-file",

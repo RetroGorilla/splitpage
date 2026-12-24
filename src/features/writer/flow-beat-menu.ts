@@ -1,4 +1,6 @@
 import { posToDom } from "../common/cell-dom.ts";
+import { visibleView } from "../common/visible-view.ts";
+import { fileConflictTarget, onFileConflictChoice } from "../common/dialog-focus.ts";
 
 export interface FlowBeatMenuActions {
   readonly canJoin: (rowId: string) => { readonly back: boolean; readonly next: boolean };
@@ -50,6 +52,7 @@ export function createFlowBeatMenu(root: HTMLElement, actions: FlowBeatMenuActio
   }
 
   function outside(event: Event): void {
+    if (fileConflictTarget(event.target)) return;
     if (!(event.target instanceof Node) || !menu.contains(event.target)) hide();
   }
 
@@ -66,7 +69,7 @@ export function createFlowBeatMenu(root: HTMLElement, actions: FlowBeatMenuActio
 
   // why: Escape would otherwise close the whole writer behind the menu
   function escape(event: KeyboardEvent): void {
-    if (menu.hidden) return;
+    if (menu.hidden || fileConflictTarget(event.target)) return;
     if (event.key !== "Escape") { outside(event); return; }
     event.preventDefault();
     event.stopPropagation();
@@ -74,9 +77,12 @@ export function createFlowBeatMenu(root: HTMLElement, actions: FlowBeatMenuActio
   }
 
   function placeAt(rect: DOMRect): void {
+    const view = visibleView(window);
+    menu.style.maxHeight = (view.bottom - view.top) + "px";
     menu.style.left = Math.max(0, Math.min(rect.left, window.innerWidth - menu.offsetWidth)) + "px";
-    const below = rect.bottom + menu.offsetHeight <= window.innerHeight;
-    menu.style.top = Math.max(0, below ? rect.bottom : rect.top - menu.offsetHeight) + "px";
+    const height = menu.offsetHeight;
+    const beside = rect.bottom + height <= view.bottom ? rect.bottom : rect.top - height;
+    menu.style.top = Math.max(view.top, Math.min(beside, view.bottom - height)) + "px";
   }
 
   let keptTop: number | null = null;
@@ -84,6 +90,10 @@ export function createFlowBeatMenu(root: HTMLElement, actions: FlowBeatMenuActio
   // why: the Writer's own scroll putting the reader's place back is not the person scrolling away from the menu
   function placeKept(): void {
     keptTop = root.parentElement?.scrollTop ?? null;
+    fit();
+  }
+
+  function fit(): void {
     if (menu.hidden || !rowId) return;
     const rect = root.querySelector('.wr-beat[data-id="' + CSS.escape(rowId) + '"]')?.getClientRects()[0];
     if (rect) placeAt(rect);
@@ -100,6 +110,8 @@ export function createFlowBeatMenu(root: HTMLElement, actions: FlowBeatMenuActio
   doc.addEventListener("keydown", escape, true);
   root.parentElement?.addEventListener("scroll", scrolled);
   root.parentElement?.addEventListener(PLACE_KEPT, placeKept);
+  window.visualViewport?.addEventListener("resize", fit);
+  const stopConflictChoice = onFileConflictChoice(menu, hide);
 
   return {
     openAtTick(event: MouseEvent): boolean {
@@ -128,11 +140,13 @@ export function createFlowBeatMenu(root: HTMLElement, actions: FlowBeatMenuActio
     hide,
     repainted,
     dispose(): void {
+      stopConflictChoice();
       menu.removeEventListener("mousedown", keepSelection);
       doc.removeEventListener("mousedown", outside, true);
       doc.removeEventListener("keydown", escape, true);
       root.parentElement?.removeEventListener("scroll", scrolled);
       root.parentElement?.removeEventListener(PLACE_KEPT, placeKept);
+      window.visualViewport?.removeEventListener("resize", fit);
       menu.remove();
     }
   };

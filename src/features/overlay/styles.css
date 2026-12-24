@@ -7,6 +7,7 @@
     display: flex;
     flex-direction: column;
     min-width: 184px;
+    overflow-y: auto;
     padding: var(--space-4);
     background: var(--surface-2);
     border: 1px solid var(--border-strong);
@@ -15,6 +16,7 @@
   }
   .row-menu.opens-up { top: auto; bottom: calc(100% + 4px); }
   .gutter-btn.row-menu-item {
+    flex-shrink: 0;
     display: flex;
     align-items: center;
     gap: var(--space-10);
