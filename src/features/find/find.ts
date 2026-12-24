@@ -21,7 +21,9 @@ type FindMatch = { rowId: string; field: "visualText" | "audioText"; nth: number
 import { domRangeFor } from "../common/find-dom.ts";
 import { mountFind } from "./mount.ts";
 import { normalizeTagName, registryTagHooks } from "../../core/document/tags.ts";
+import { noFreeze } from "../../core/document/freeze.ts";
 import { markRewordedShots } from "../../core/production/broll.ts";
+import { createProductionReaders } from "../../core/production/readers.ts";
 import { isBlankTagName } from "../../core/production/tags.ts";
 import { TAG_CATEGORIES, tagCategory } from "../../core/production/looks.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
@@ -309,10 +311,10 @@ function advanceSplitAfterReplace(match: FindMatch, replacement: string) {
 }
 
 function applySplitReplacement(name: "replace-match" | "replace-all", plan: RewritePlanner) {
-  const { edits, undo, text } = ports as FindRuntimePorts;
+  const { edits, undo, text } = ports as FindRuntimePorts, readers = createProductionReaders(text.cellOf, noFreeze);
   undo.breakCoalescing();
   const marking: RewritePlanner = doc => plan(doc).map(rewrite => {
-    const marked = rewrite.field === "visualText" && markRewordedShots(doc, text.productionReaders, rewrite.rowId, cellReader()(rewrite.html));
+    const marked = rewrite.field === "visualText" && markRewordedShots(doc, readers, rewrite.rowId, cellReader()(rewrite.html));
     return marked ? { ...rewrite, html: toHtml(marked, registryTagHooks(doc.productionTags)) } : rewrite;
   });
   const changed = edits.edit(rewriteCellsCommand(name, marking, edits.stamps, { needs: "edit", stamped: true }));

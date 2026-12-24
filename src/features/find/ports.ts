@@ -36,7 +36,7 @@ export interface FindPorts {
   readonly document: Pick<DocumentReader, "current" | "read" | "onChange" | "onRefresh">;
   readonly requestRefresh: (job: string) => void;
   readonly edits: Pick<DocumentEdits, "edit" | "stamps">;
-  readonly text: Pick<TextServices<HTMLElement>, "cellOf" | "scriptCellOf" | "productionReaders">;
+  readonly text: Pick<TextServices<HTMLElement>, "cellOf" | "scriptCellOf">;
   readonly shotHiding: () => Pick<ShotHiding, "reveal">;
   readonly undo: Pick<UndoControl, "breakCoalescing">;
   readonly notices: Pick<NoticePort, "show">;
