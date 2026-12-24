@@ -322,7 +322,6 @@
 }
 .btn-accent:hover { filter: brightness(1.06); }
 .btn-ghost { border-color: transparent; background: transparent; }
-.col-lamp { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .status-btn {
   display: inline-flex;
   align-items: center;

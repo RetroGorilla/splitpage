@@ -396,7 +396,7 @@
   .broll-page-group-count.is-done { color: var(--ok); font-weight: 600; }
   .broll-page-group .broll-avatar { width: 20px; height: 20px; font-size: 9.5px; }
   .broll-page-row td {
-    height: 46px; padding: 0 var(--space-10); vertical-align: middle;
+    height: 44px; padding: var(--space-4) var(--space-10); vertical-align: middle;
     border-bottom: 1px solid color-mix(in srgb, var(--border) 60%, transparent);
     overflow: hidden; text-overflow: ellipsis; white-space: nowrap;
   }

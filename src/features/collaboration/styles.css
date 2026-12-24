@@ -2,6 +2,7 @@
   .offline-review-beat { margin: 0; font: inherit; }
   .offline-review-cell { margin-bottom: var(--space-8); min-height: 1.5em; }
   .offline-review-restore { margin-top: var(--space-8); }
+  .shared-trigger { height: 32px; padding-block: 0; }
   .shared-trigger > .tally-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; }
   .shared-avatars:not([hidden]) { display: inline-flex; align-items: center; gap: 2px; }
   @media (min-width: 1000px) {
@@ -147,6 +148,7 @@
       padding-bottom: calc(var(--space-14) + env(safe-area-inset-bottom));
     }
     .sharing-details .btn, .collaboration-dialog .btn { min-height: 44px; }
+    .sharing-details .modal-close { width: 44px; height: 44px; }
     .collaboration-dialog .modal-panel, #offline-review .modal-panel {
       max-height: calc(100dvh - 20px);
       overscroll-behavior: contain;

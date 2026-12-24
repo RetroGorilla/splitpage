@@ -198,10 +198,11 @@
 .pk-thumbs-section { padding-top: var(--space-24); border-top: 1px solid var(--border); }
 .pk-title-add { display: flex; gap: var(--space-8); margin-bottom: var(--space-10); max-width: 760px; }
 .pk-title-input {
-  flex: 1; min-width: 0; height: 34px; padding: 0 var(--space-10);
+  flex: 1; min-width: 0; height: 36px; padding: 0 var(--space-10);
   border: 1px solid var(--border); border-radius: var(--radius-sm);
   background: var(--surface); color: var(--text); font: 14px var(--font-body);
 }
+.pk-title-add .btn { height: 36px; padding-block: 0; }
 .pk-title-input:focus { outline: none; border-color: var(--focus-ring); background: var(--surface); }
 .pk-title-list, .pk-pairs { display: flex; flex-direction: column; gap: var(--space-4); margin: 0; padding: 0; list-style: none; }
 .pk-title-list { gap: var(--space-6); max-width: 760px; }
