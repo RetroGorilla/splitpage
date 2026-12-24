@@ -30,7 +30,7 @@ export interface CollaborationRelayState {
   readonly reopenRequired?: boolean | undefined;
 }
 
-export type PictureRefusal = "full" | "too-large" | "rejected";
+export type PictureRefusal = "in-use-full" | "full" | "too-large" | "rejected";
 
 export interface CollaborationPictureCounts {
   readonly checking: number;
@@ -127,9 +127,11 @@ export function localWriteErrorMessage(reason: string): string {
 }
 
 export function refusedPictureMessage(reason: PictureRefusal): string {
-  const why = reason === "full" ? "This script’s shared pictures are full."
+  const full = reason === "full" || reason === "in-use-full";
+  const why = full ? "This script’s shared pictures are full."
     : reason === "too-large" ? "A picture is too large to share." : "The relay refused a picture.";
-  return why + " " + (reason === "full" ? "A picture" : "It") + " is only on this device, so co-writers can’t see it.";
+  return why + " " + (full ? "A picture" : "It") + " is only on this device, so co-writers can’t see it." +
+    (reason === "in-use-full" ? " Remove other pictures to make room and it will be shared." : "");
 }
 
 export function accessRemovedMessage(reason: CollaborationPermanentRefusal): string {

@@ -16,7 +16,7 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
   const authorized = AbortSignal.any([signal, access.signal]);
   const pending = new Map<string, PendingPicture>();
   const relayConfirmed = new Set<string>();
-  const refusedUploads = createRefusedUploads(uploadRefused);
+  const refusedUploads = createRefusedUploads(uploadRefused, () => { track(current, refusedUploads.used()); }, authorized);
   const rejected = new Set<string>();
   const unstored = new Set<string>();
   const countListeners = new Set<(counts: CollaborationPictureCounts) => void>();
@@ -182,7 +182,7 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
     }
     if (generation !== reconnectGeneration) return;
     if (outcome === "stored") relayConfirmed.add(sha);
-    if (outcome !== "retry") refusedUploads.record(sha, outcome);
+    if (outcome !== "retry") refusedUploads.record(sha, outcome, local.byteLength);
   }
 
   function schedule() {
