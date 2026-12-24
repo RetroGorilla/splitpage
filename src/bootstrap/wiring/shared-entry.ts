@@ -14,6 +14,7 @@ import type { FileConflict } from "../../application/save/file-conflict.ts";
 import { sharedCommandRefusalNotice } from "./ports/shared-command-notices.ts";
 import { notices } from "./ports/effects.ts";
 import { keepBeforeJoining } from "./not-saved-copies.ts";
+import { forgetCommentDrafts, withholdComments } from "../../features/comments/comments.ts";
 import { openingStatus } from "./ports/transitions.ts";
 import { getEditorName } from "./preferences-owner.ts";
 import { draftResume, flushDraftNow, noteDraftChange } from "./recovery-owners.ts";
@@ -114,6 +115,7 @@ function startSharedEntry(onLeft: () => void) {
     if (sharedSession()) return { ok: false, reason: SHARED_ALREADY };
     switching = true;
     detachRefused = null;
+    const comments: { release?: () => void } = {};
     try {
       let ready = false;
       startupReady()?.then(() => { ready = true; }, report);
@@ -136,13 +138,16 @@ function startSharedEntry(onLeft: () => void) {
           const notSavedTo = !handoff && unsavedEdits() ? fileConflicts().current()?.fileName : undefined;
           const outgoingMark = scriptMark(outgoing);
           tellReplaced = () => {
-            if (!handoff && scriptMark(documentReader.current()) !== outgoingMark) announceOtherScript();
+            if (!handoff && scriptMark(documentReader.current()) !== outgoingMark) {
+              forgetCommentDrafts();
+              announceOtherScript();
+            }
             if (notSavedTo) notices.show(previousNotSaved(notSavedTo), "warn");
             offerKept();
           };
           // why: preparing can take long and be refused, so the last words are taken only here, right before the swap;
           // a script you share yourself has its own writer for the file
-          if (!handoff) saveBeforeLeaving();
+          if (!handoff) { saveBeforeLeaving(); comments.release = withholdComments(); }
         },
         detach: () => {
           const draft = draftSource.detachSource();
@@ -186,7 +191,7 @@ function startSharedEntry(onLeft: () => void) {
         return { ok: false, reason: `draft-${reason}` };
       }
       return result;
-    } finally { switching = false; tellReplaced = null; }
+    } finally { switching = false; tellReplaced = null; comments.release?.(); }
   };
   const leave = (): SharedSwitchOutcome | Promise<SharedSwitchOutcome> => {
     if (!live) return { ok: false, reason: APP_STOPPED };
