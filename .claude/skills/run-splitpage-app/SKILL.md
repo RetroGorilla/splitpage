@@ -605,6 +605,7 @@ buffered pipeline long after the driver has exited, which looks like a hang.
 | `eval <js>` | run and print; no assertion |
 | `click <sel>` | real CDP mouse click at the element's centre |
 | `mouse [ctrl\|shift\|meta] down\|move\|up\|right\|hover\|click <js>` | one real CDP mouse event (`click`: a press and a release) at the point `<js>` returns, with the modifier held on `down`, `move`, `up` and `click` (`{x, y}`, viewport pixels — write a literal as `({x: 1, y: 2})`): `move` holds the left button, so down / move / up is a real drag — a native text selection included; `right` is a right-click; `hover` moves the pointer with no button held (266: a closed header label opening). Measure after the header has settled (`sleep` after a scroll: it condenses a frame later) |
+| `touch start\|move <js>` / `touch end` | one real CDP touch event with one finger, at the point `<js>` returns (as for `mouse`); start / move / end is a real swipe, which scrolls or not as `touch-action` says. Needs `viewport … mobile` |
 | `jsclick <sel>` | `el.click()` — use when the element is off-screen or overlapped |
 | `caret <sel> [start]` | focus a contenteditable **and place the caret** |
 | `press <text>` | per-character key events |
