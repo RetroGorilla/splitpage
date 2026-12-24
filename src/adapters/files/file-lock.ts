@@ -14,7 +14,8 @@ function browserLocks(): FileLocks | undefined {
 }
 
 // why: the desktop's main process already keeps one file to one tab, and its handles say so with holdSave
-export function lockFile(handle: { readonly name: string }, locks: FileLocks | undefined = browserLocks(), waitMs = LOCK_WAIT_MS): Promise<ReleaseFile | "busy" | null> {
+export function lockFile(handle: { readonly name: string }, locks: FileLocks | undefined = browserLocks(), waitMs = LOCK_WAIT_MS,
+  keepWaiting?: () => boolean): Promise<ReleaseFile | "busy" | null> {
   if (!locks || "holdSave" in handle) return Promise.resolve(null);
   return new Promise((resolve) => {
     const waiting = new AbortController();
@@ -25,10 +26,13 @@ export function lockFile(handle: { readonly name: string }, locks: FileLocks | u
       clearTimeout(timer);
       resolve(release);
     };
-    const timer = setTimeout(() => {
+    const waited = (): void => {
+      // why: the request stays queued while the caller keeps waiting, so it does not lose its turn
+      if (keepWaiting?.()) { timer = setTimeout(waited, waitMs); return; }
       answer("busy");
       waiting.abort();
-    }, waitMs);
+    };
+    let timer = setTimeout(waited, waitMs);
     const held = (): Promise<void> | undefined => answered ? undefined : new Promise<void>((release) => { answer(release); });
     try {
       locks.request(fileLockName(handle.name), { signal: waiting.signal }, held).catch(() => { answer(null); });

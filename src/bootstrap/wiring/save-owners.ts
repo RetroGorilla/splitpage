@@ -366,7 +366,8 @@ export function queueAutoSave(): void {
   const now = live();
   if (!now.autosave.may(autoSaveTarget())) return;
   now.autosave.clear();
-  if (now.coordinator.running() && !autoSavesWriting.size) { scheduleAutoSave(); return; }
+  // why: a left script's save blocks only its own file, so it does not hold back the script on screen
+  if (!now.coordinator.startsNow() && !autoSavesWriting.size) { scheduleAutoSave(); return; }
   const place = now.place();
   now.due.place = place;
   void Promise.resolve().then(() => {

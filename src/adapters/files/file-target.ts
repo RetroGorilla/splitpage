@@ -74,13 +74,13 @@ async function settled(writable: FileWritable, settle: (() => Promise<void>) | u
 }
 
 export async function writeToHandle(handle: FileHandle, body: unknown, stillSaving?: () => boolean, settle?: () => Promise<void>, closing?: () => void,
-  unchanged?: () => Promise<boolean>): Promise<Written | "busy" | null> {
+  unchanged?: () => Promise<boolean>, keepWaiting?: () => boolean): Promise<Written | "busy" | null> {
   // why: this can show the browser's permission prompt, so no lock may be held yet
   const writable = await handle.createWritable();
   await settled(writable, settle);
   if (stillSaving?.() === false) return abandonWrite(writable);
   await writable.write(body);
-  const release = await lockFile(handle);
+  const release = await lockFile(handle, undefined, undefined, keepWaiting);
   try {
     await settled(writable, settle);
     if (stillSaving?.() === false) return await abandonWrite(writable);

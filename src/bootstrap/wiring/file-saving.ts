@@ -73,7 +73,7 @@ function fileSavingPorts(deferred: FileSavingDeferredPorts): FileSavingPorts {
       pick: (dialogs) => pickTarget(dialogs as SaveDialogs<FileHandle>),
       existing: (handle) => existingTarget(handle as FileHandle),
       checkConflict: (handle, lastModified, size) => checkFileConflict(handle as FileHandle, lastModified, size),
-      write: (handle, body, stillSaving, settle, closing, unchanged) => writeToHandle(handle as FileHandle, body, stillSaving, settle, closing, unchanged),
+      write: (handle, body, stillSaving, settle, closing, unchanged, keepWaiting) => writeToHandle(handle as FileHandle, body, stillSaving, settle, closing, unchanged, keepWaiting),
       holds: (handle, body, lastModified) => holdsWrite(handle as FileHandle, body, lastModified),
       same: (a, b) => sameFile(a, b),
       fingerprint: fileFingerprint,

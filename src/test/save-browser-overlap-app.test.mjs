@@ -371,3 +371,75 @@ testOnBothEditors("loading the newer file does not report the replaced script as
   await until(() => currentDocument().rows[0].audioText === "Theirs." && !fileConflicts().current());
   assert.doesNotMatch(toasts().textContent, /was not saved/);
 });
+
+async function leaveWithAWriteHeld(t) {
+  const doc = script("Base.");
+  const file = heldFile(t, "two-writes.splitpage", doc);
+  open(doc, file);
+  replaceNarration("First words.");
+  toasts().textContent = "";
+  setAutoSaveEnabled(true);
+  t.after(() => setAutoSaveEnabled(false));
+  file.holdOp("close", 1);
+  const saving = requestSave({ kind: "autosave" });
+  await file.arrivedAt("close");
+  replaceNarration("Last words.");
+  const next = lockFile(file.handle, navigator.locks, 600000);
+  t.after(async () => { const release = await next; if (typeof release === "function") release(); });
+  const other = script("Next script.");
+  await openDocument({ kind: "file", file: new File([bytes(other)], "second.splitpage"), handle: null, options: { skipSnapshot: true, silent: true } });
+  file.releaseOp("close");
+  const release = await next;
+  assert.equal(typeof release, "function");
+  assert.equal(textOnDisk(file), "First words.");
+  return { file, release, saving };
+}
+
+testOnBothEditors("the last words of a left script are written once another holder lets go of its file", async t => {
+  const { file, release } = await leaveWithAWriteHeld(t);
+  await new Promise(resolve => setTimeout(resolve, 6000));
+  assert.equal(textOnDisk(file), "First words.");
+  release();
+  await until(() => textOnDisk(file) === "Last words.");
+  await until(() => !savesWriting().length);
+  assert.doesNotMatch(toasts().textContent, /were not saved|was not saved/);
+});
+
+testOnBothEditors("the last words of a left script name the other tab when its file stays held", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { file, saving } = await leaveWithAWriteHeld(t);
+  await until(() => /was not saved/.test(toasts().textContent), () => t.mock.timers.tick(100));
+  assert.match(toasts().textContent, /The previous script was not saved to two-writes\.splitpage, because another tab is still saving a file with that name\./);
+  assert.doesNotMatch(toasts().textContent, /could not be verified/);
+  assert.equal((await saving).kind, "refused");
+  assert.equal(textOnDisk(file), "First words.");
+});
+
+testOnBothEditors("a waiting manual save of a left script does not hold back autosave of the script on screen", async t => {
+  const doc = script("Base.");
+  const file = heldFile(t, "left-manual.splitpage", doc);
+  open(doc, file);
+  replaceNarration("Left words.");
+  const release = await lockFile(file.handle);
+  assert.equal(typeof release, "function");
+  t.after(release);
+  const leaving = requestSave({ kind: "save" });
+  const other = script("Base.");
+  const next = heldFile(t, "on-screen.splitpage", other);
+  await openDocument({ kind: "file", file: await next.handle.getFile(), handle: next.handle, options: { skipSnapshot: true, silent: true } });
+  setAutoSaveEnabled(true);
+  const policy = autoSavePolicy();
+  const idle = policy.timing.idle;
+  policy.timing.idle = 10;
+  policy.clear();
+  t.after(() => { policy.timing.idle = idle; setAutoSaveEnabled(false); });
+  replaceNarration("On screen.");
+  const started = process.hrtime.bigint();
+  await until(() => textOnDisk(next) === "On screen.");
+  assert.ok(process.hrtime.bigint() - started < 2_000_000_000n, "autosave waited for the other script's save");
+  assert.equal(textOnDisk(file), "Base.");
+  release();
+  await leaving;
+  assert.equal(textOnDisk(file), "Left words.");
+  assert.equal(textOnDisk(next), "On screen.");
+});
