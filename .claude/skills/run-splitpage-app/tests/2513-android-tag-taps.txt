@@ -56,14 +56,26 @@ wait plain(L('r2')) === 'hello work'
 expect /<(b|strong)>k<\/(b|strong)>$/.test(L('r2'))
 
 # Writer: the caret is already in another beat when the keyboard ends the word. The word is kept and the caret stays.
+# The page can hold an invisible character before the word, so its place is looked up.
 click #btn-write
 wait !document.getElementById('writer').hidden && document.querySelector('#writer-doc .wr-beat[data-id="r3"]')
-eval window.W=function(id){return document.querySelector('#writer-doc .wr-beat[data-id="'+id+'"]')};window.say=function(t,d){document.getElementById('writer-doc').dispatchEvent(new CompositionEvent('composition'+t,{bubbles:true,cancelable:t==='start',data:d}));return true};window.letters=function(){return document.createTreeWalker(W('r2'),NodeFilter.SHOW_TEXT).nextNode()};true
-eval document.getElementById('writer-doc').focus();getSelection().collapse(letters(),5);say('start','')&&say('update','hello')
-eval letters().replaceData(0,5,'yellow');say('update','yellow');getSelection().collapse(W('r3'),0);true
+eval window.W=function(id){return document.querySelector('#writer-doc .wr-beat[data-id="'+id+'"]')};window.say=function(t,d){document.getElementById('writer-doc').dispatchEvent(new CompositionEvent('composition'+t,{bubbles:true,cancelable:t==='start',data:d}));return true};window.letters=function(){return document.createTreeWalker(W('r2'),NodeFilter.SHOW_TEXT).nextNode()};window.at=function(w){return letters().data.indexOf(w)};true
+eval document.getElementById('writer-doc').focus();getSelection().collapse(letters(),at('hello')+5);say('start','')&&say('update','hello')
+eval letters().replaceData(at('hello'),5,'yellow');say('update','yellow');getSelection().collapse(W('r3'),0);true
 eval say('end','yellow')
 wait plain(L('r2')) === 'yellow work'
 expect W('r3').contains(getSelection().anchorNode)
 press ok
 wait L('r3') === 'ok'
 expect plain(L('r2')) === 'yellow work' && !warned()
+
+# The same with the browser's own composition and a real click on the other beat
+eval window.spot=function(){var g=document.createRange();g.selectNodeContents(W('r3'));var b=g.getBoundingClientRect();return {x:Math.round(b.left+4),y:Math.round(b.top+b.height/2)}};getSelection().setBaseAndExtent(letters(),at('yellow'),letters(),at('yellow')+6);true
+ime set green
+expect plain(W('r2').innerHTML) === 'green work' && plain(L('r2')) === 'yellow work'
+mouse click spot()
+wait W('r3').contains(getSelection().anchorNode)
+press ya
+wait plain(L('r2')) === 'green work'
+wait L('r3').length === 4 && L('r3').includes('ya')
+expect plain(W('r2').innerHTML) === 'green work' && W('r3').contains(getSelection().anchorNode) && !warned()

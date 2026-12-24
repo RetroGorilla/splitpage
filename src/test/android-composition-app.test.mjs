@@ -501,6 +501,34 @@ for (const shared of [false, true]) for (const [what, compose, stored] of [
   });
 }
 
+for (const shared of [false, true]) {
+  test(`${shared ? "shared" : "solo"} Writer: a word behind an invisible character is stored when each step reaches the page on its own`, async t => {
+    await open(t, shared, source("hello wor<strong>k</strong>"));
+    const said = t.mock.method(notices, "show", () => {});
+    const cell = focus(SURFACES["Writer narration"]), { node } = wordIn(cell, "hello", 0);
+    if (!node.data.startsWith("\u200b")) node.insertData(0, "\u200b");
+    const passed = async () => {
+      document.dispatchEvent(new window.Event("selectionchange"));
+      await wait(20);
+    };
+    const word = takeWord(cell, "hello");
+    await passed();
+    word.change("yellow");
+    await passed();
+    setCellSelection(beatCell("r2"), 2, 2);
+    await passed();
+    await word.end();
+    await passed();
+    assert.equal(textOf(), "yellow wor<strong>k</strong>");
+    assert.equal(plain(beatCell("r1").innerHTML).replace(/\u200b/g, ""), "yellow work");
+    assert.equal(caretIn(beatCell("r2")), 2);
+    typeOn("X");
+    await settle();
+    assert.equal(textOf("r2"), "ThXere");
+    assert.equal(said.mock.callCount(), 0);
+  });
+}
+
 for (const shared of [false, true]) for (const [what, select] of [
   ["a scene heading", () => {
     const heading = SURFACES["a scene heading"].cell();
