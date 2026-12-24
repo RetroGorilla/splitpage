@@ -235,16 +235,16 @@ function sweepBrowsers(dir) {
     "for ($i = 0; $i -lt 3; $i++) {",
     "  $p = @(Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" -ErrorAction Stop |",
     "    Where-Object { $_.CommandLine -and $_.CommandLine.Contains($d) })",
-    "  if ($p.Count -eq 0) { break }",
+    "  if ($p.Count -eq 0) { . $env:SPLITPAGE_EDGE_NAMES; Remove-EdgeProfileName $d; break }",
     "  $p | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }",
     "  Start-Sleep -Milliseconds 300",
     "}",
   ].join("\n");
   try {
     const enc = Buffer.from(ps, "utf16le").toString("base64");
-    execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-EncodedCommand", enc], {
+    execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", enc], {
       stdio: "ignore", timeout: 30000,
-      env: { ...process.env, SPLITPAGE_SWEEP_DIR: path.basename(dir) },
+      env: { ...process.env, SPLITPAGE_SWEEP_DIR: path.basename(dir), SPLITPAGE_EDGE_NAMES: path.join(HERE, "edge-names.ps1") },
     });
   } catch (e) {
     log(`browser sweep failed: ${e.message}`);

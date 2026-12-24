@@ -611,7 +611,59 @@ function runnerChecks() {
   check("and prints no digest path", !/digest\.txt/.test(aborted.stdout ?? ""), aborted.stdout);
 }
 
+function edgeNameHarness() {
+  const file = join(work, "edge-names.ps1");
+  const temp = join(work, "edge-names-temp");
+  mkdirSync(temp, { recursive: true });
+  writeFileSync(file, [
+    importParts(join(SKILL, "driver.ps1"), ["Start-Edge"], []),
+    importParts(join(SKILL, "run-tests.ps1"), ["Clear-SplitpageEdge"], []),
+    `. '${join(SKILL, "edge-names.ps1").replace(/'/g, "''")}'`,
+    "foreach ($leaf in @('splitpage-edge-a1b2c3d4s07-11223344', 'splitpage-edge-zz-55667788', 'splitpage-edge-q-0a1b')) { Emit @{ name = (Get-EdgeProfileName $leaf) } }",
+    "Add-Type -Namespace T -Name Atom -MemberDefinition @'",
+    "[DllImport(\"kernel32.dll\", CharSet=CharSet.Unicode)] public static extern ushort GlobalAddAtomW(string name);",
+    "[DllImport(\"kernel32.dll\", CharSet=CharSet.Unicode)] public static extern ushort GlobalFindAtomW(string name);",
+    "'@",
+    "function Has($leaf) { [bool][T.Atom]::GlobalFindAtomW((Get-EdgeProfileName $leaf)) }",
+    "function Add($leaf) { [bool][T.Atom]::GlobalAddAtomW((Get-EdgeProfileName $leaf)) }",
+    "function Log($m) { $script:Line = \"[driver] $m\" }",
+    "function Find-Edge { 'msedge.exe' }",
+    "function Start-Process { [pscustomobject]@{ Id = 0 } }",
+    "function Get-CimInstance {}",
+    `$env:TEMP = '${temp.replace(/'/g, "''")}'`,
+    "$tag = [guid]::NewGuid().ToString('N').Substring(0, 8) + 's01'",
+    "$RunId = $tag; $CdpPort = 1; $Headed = $false",
+    // why: Windows refuses a few percent of names outright, so a refused one is swapped for another
+    "do { $script:EdgeProc = $null; Start-Edge; $own = Split-Path -Leaf $script:UserDataDir } until (Add $own)",
+    "$null = Add $own",
+    "do { $other = 'splitpage-edge-' + $tag.Replace('s01', 's02') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8) } until (Add $other)",
+    "$log = Join-Path $env:TEMP 'lane.err.txt'",
+    "Set-Content $log @($script:Line, ('[driver] edge profile=' + $other)) -Encoding ascii",
+    "Clear-SplitpageEdge $tag $log",
+    "Emit @{ own = (Has $own); other = (Has $other) }",
+    "Remove-EdgeProfileName $other",
+    "Emit @{ other = (Has $other) }",
+    "[Environment]::Exit(0)"
+  ].join("\n"));
+  return file;
+}
+
+function edgeNameChecks() {
+  console.log("\nthe names test browsers leave in Windows' atom table:\n");
+  const run = powershell(edgeNameHarness());
+  const r = run.records;
+  eq("a profile folder gives the name Edge registers for it", r.slice(0, 3).map((x) => x.name), [
+    "MSEdge.splitpageedgea111223344.Default",
+    "MSEdge.splitpageedgezz55667788.Default",
+    "MSEdge.splitpageedgeq0a1b.Default"
+  ]);
+  check("a lane's clean-up removes the name of the browser its driver logged, however often it was registered, and no other",
+    r[3]?.own === false && r[3]?.other === true, run.out + run.err);
+  eq("a name is removed by its profile folder", r[4]?.other, false);
+}
+
 try {
+  edgeNameChecks();
   await serverChecks();
   driverStateChecks();
   imeChecks();
