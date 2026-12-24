@@ -56,8 +56,16 @@ function setup({ touch = true, beats = 60 } = {}) {
   h.el("writer-doc").tabIndex = 0;
   fill(h.el("writer-doc"), "wr-beat", () => scroll.writer);
   window.Range.prototype.getBoundingClientRect = function (this: Range) {
-    const beat = this.startContainer.parentElement?.closest("[data-id]");
+    const beat = this.startContainer.nodeType === 3 ? this.startContainer.parentElement?.closest("[data-id]") : null;
     return beat ? box(beat.getBoundingClientRect().top + 10, 20) : box(0, 0);
+  };
+
+  // why: this DOM lays nothing out, so a measured child says how far down its beat its line is
+  window.Range.prototype.getClientRects = function (this: Range) {
+    const child = this.startContainer.childNodes[this.startOffset];
+    const down = child instanceof window.Element ? child.getAttribute("data-down") : null;
+    const beat = child?.parentElement?.closest("[data-id]");
+    return (down && beat ? [box(beat.getBoundingClientRect().top + Number(down) * screen.beat, 20)] : []) as unknown as DOMRectList;
   };
 
   const beatTop = (list: string, i: number) => document.querySelector("#" + list + ' [data-id="b' + i + '"]')?.getBoundingClientRect().top ?? NaN;
@@ -115,6 +123,36 @@ test("phone turn: Write keeps the caret's beat in its own scroller", () => {
   assert.equal(h.beatTop("writer-doc", 30) + 10, 338);
   h.end();
 });
+
+for (const list of ["rows", "writer-doc"] as const) {
+  for (const [where, html] of [
+    ["right after a tag", 'words<span class="tag-anchor" data-down="0.6">Camera</span>words'],
+    ["on a blank line", 'words<br data-down="0.5"><br data-down="0.6">words']
+  ] as const) {
+    test("phone turn: a caret " + where + " in a beat taller than the screen stays on screen, " + list, () => {
+      const h = setup();
+      const scroller = list === "rows" ? "page" : "writer";
+      h.el("writer").hidden = list === "rows";
+      h.turn({ ...PORTRAIT, beat: 3000 });
+      const cell = h.document.querySelector<HTMLElement>("#" + list + ' [data-id="b30"] .cell-editable');
+      assert.ok(cell);
+      cell.innerHTML = html;
+      h.scrollTo(scroller, 30 * 3000 + 1800 - 400);
+      (list === "rows" ? cell : h.el("writer-doc")).focus();
+      h.window.getSelection()?.collapse(cell, 2);
+      h.fire(h.document, "selectionchange");
+      h.settle();
+      assert.equal(h.beatTop(list, 30) + 1800, 500);
+      h.turn({ ...LANDSCAPE, beat: 1200 });
+      h.settle();
+      assert.equal(h.beatTop(list, 30) + 720, 390 - 32 - 20);
+      h.turn({ ...PORTRAIT, beat: 3000 });
+      h.settle();
+      assert.equal(h.beatTop(list, 30) + 1800, 338);
+      h.end();
+    });
+  }
+}
 
 test("phone turn: the caret lands above the on-screen keyboard", () => {
   const h = setup();

@@ -203,6 +203,68 @@ still scrollY
 eval say()
 expect on().includes('b120') && caretOn()
 
+# ===== a caret with no rectangle of its own, after a tag and on a blank line, in beats taller than the screen =====
+eval window.long='This is what I say here, and it runs for a line or two so it looks real. '.repeat(16);F.openFile(new File([JSON.stringify({schema:5,title:'Tall',paragraphsDecided:true,rows:Array.from({length:60},(_,i)=>({id:'b'+i,visualText:'v',audioText:i===29?long+'<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Camera" contenteditable="false">Camera</span> '+long:i===34?long+'<br><br>'+long:'Beat '+i}))})],'tall.splitpage'));true
+wait F.state().title==='Tall' && Q('#rows .row[data-id="b59"]')
+still scrollY
+eval window.bare=(sel,child)=>{const e=Q(sel);window.lineAt=[sel,child];e.closest('[contenteditable=true]').focus();getSelection().collapse(e,2);(Q('#writer').hidden?window:Q('#writer-scroll')).scrollBy({top:line().top-500,behavior:'instant'});return painted()};window.line=()=>Q(lineAt[0]).childNodes[lineAt[1]].getBoundingClientRect();window.lineOn=()=>{const [a,b]=room(),r=line();return r.height>0&&r.top>=a&&r.bottom<=b};true
+eval bare('#rows .row[data-id="b29"] .audio-cell .cell-editable',1)
+still scrollY
+expect getSelection().focusNode.nodeType===1 && box().height===0 && lineOn()
+viewport 844 390 mobile
+wait innerWidth===844
+still scrollY
+eval say()+' line '+Math.round(line().top)
+expect lineOn()
+viewport 390 844 mobile
+wait innerWidth===390
+still scrollY
+eval say()+' line '+Math.round(line().top)
+expect lineOn()
+eval bare('#rows .row[data-id="b34"] .audio-cell .cell-editable',2)
+still scrollY
+expect getSelection().focusNode.nodeType===1 && box().height===0 && lineOn()
+viewport 844 390 mobile
+wait innerWidth===844
+still scrollY
+eval say()+' line '+Math.round(line().top)
+expect lineOn()
+viewport 390 844 mobile
+wait innerWidth===390
+still scrollY
+eval say()+' line '+Math.round(line().top)
+expect lineOn()
+click #phone-bar [data-for=btn-write]
+wait !Q('#writer').hidden && Q('#writer-doc .wr-beat[data-id="b59"]')
+eval bare('#writer-doc .wr-beat[data-id="b29"]',1)
+still Q('#writer-scroll').scrollTop
+expect getSelection().focusNode.nodeType===1 && box().height===0 && lineOn()
+viewport 844 390 mobile
+wait innerWidth===844
+still Q('#writer-scroll').scrollTop
+eval say()+' line '+Math.round(line().top)
+expect lineOn()
+viewport 390 844 mobile
+wait innerWidth===390
+still Q('#writer-scroll').scrollTop
+eval say()+' line '+Math.round(line().top)
+expect lineOn()
+eval bare('#writer-doc .wr-beat[data-id="b34"]',2)
+still Q('#writer-scroll').scrollTop
+expect getSelection().focusNode.nodeType===1 && box().height===0 && lineOn()
+viewport 844 390 mobile
+wait innerWidth===844
+still Q('#writer-scroll').scrollTop
+eval say()+' line '+Math.round(line().top)
+expect lineOn()
+viewport 390 844 mobile
+wait innerWidth===390
+still Q('#writer-scroll').scrollTop
+eval say()+' line '+Math.round(line().top)
+expect lineOn()
+key Escape
+wait Q('#writer').hidden
+
 # ===== a shared script =====
 eval O(60);true
 wait F.state().title==='Turn60' && Q('#rows .row[data-id="b59"]')
