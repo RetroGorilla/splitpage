@@ -9,6 +9,9 @@ open
 viewport 375 812 mobile
 goto /index.html
 wait document.querySelectorAll('#rows .row').length > 0
+# the thin line is what a phone starts with too
+expect document.getElementById('rundown').classList.contains('is-min') && localStorage.getItem('splitpage-rundown-min') === null
+jsclick #rundown .rundown-toggle
 wait document.querySelectorAll('#rundown .rd-block').length === document.querySelectorAll('#rows .row').length
 
 expect matchMedia('(hover: none)').matches

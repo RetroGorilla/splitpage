@@ -23,6 +23,8 @@ open
 viewport 1400 900
 goto /index.html
 wait document.querySelectorAll('#rows .row').length > 0
+# the full strip, brought back from the thin line it starts as
+jsclick #rundown .rundown-toggle
 eval (function(){ window.F = window.__splitpageFormats; window.RT = window.__rundownTest; var w = function(n){ var a = []; for (var i = 0; i < n; i++) a.push('word' + (i % 7)); return a.join(' '); }; var rows = []; for (var i = 0; i < 80; i++) { var n = i === 40 ? 0 : (i % 9 === 4 ? 4 : 10 + (i * 7) % 28); rows.push({ id: 'r' + i, visualText: (i % 5 === 0 ? 'B-roll: shot ' + i + '<br>B-roll: another ' + i : 'Visual ' + i), audioText: (i === 40 ? '' : 'Scene ' + i + ' opens ' + w(n)), status: i % 4 === 0 ? 'shot' : i % 4 === 1 ? 'ready' : 'todo' }); } F.openFile(new File([JSON.stringify({ schema: 2, title: 'Lens suite', rows: rows })], 'lens-suite.splitpage')); return true; })()
 wait F.state().title === 'Lens suite' && document.querySelectorAll('#rundown .rd-block').length === 80
 sleep 300

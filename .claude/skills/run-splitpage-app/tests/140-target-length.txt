@@ -16,6 +16,8 @@
 
 open
 wait document.querySelectorAll('#rows .row').length > 0
+# the full strip, brought back from the thin line it starts as
+jsclick #rundown .rundown-toggle
 eval (function(){ window.F = window.__splitpageFormats; var doc = {"schema": 2, "title": "Target check", "wordsPerMinute": 150, "rows": [{"id": "r1", "visualText": "Wide on the harbour", "audioText": "Every morning the town wakes to the same sound.", "status": "todo", "lengthSeconds": 60}, {"id": "r2", "visualText": "Close on the nets", "audioText": "Mara has mended nets on this quay for thirty years.", "status": "ready", "lengthSeconds": 35}], "comments": []}; F.openFile(new File([JSON.stringify(doc)], 'target.splitpage')); return true; })()
 wait F.state().title === 'Target check' && document.querySelectorAll('#rows .row').length === 2
 sleep 400

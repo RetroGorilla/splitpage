@@ -12,6 +12,7 @@ window.Element.prototype.scrollIntoView = function () {};
 
 await bootApp();
 after(closeApp);
+document.querySelector("#rundown .rundown-toggle").click();
 
 test("paint-driven Writer and rundown updates survive render replacement and stop/remount without duplicates", () => {
   documentTransitions().open({ from: { raw: {

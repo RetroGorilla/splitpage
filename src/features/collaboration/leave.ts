@@ -17,7 +17,7 @@ export function mountLeaveDialog(ports: LeaveDialogPorts) {
         <button type="button" class="btn" data-dialog-cancel>Cancel</button>
         <div class="modal-footer-actions">
           <button type="button" class="btn" data-save-copy>Save a copy first…</button>
-          <button type="button" class="btn btn-accent" data-leave-script>Leave shared script</button>
+          <button type="button" class="btn btn-danger" data-leave-script>Leave shared script</button>
         </div>
       </div>
     </section>`);

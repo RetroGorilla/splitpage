@@ -88,11 +88,9 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
   const inspector = element("aside", "sheet-insp");
   inspector.setAttribute("aria-label", "Inspector");
   const inspectorHeader = element("div", "sheet-insp-header");
-  const title = element("h2");
-  title.textContent = "Inspector";
-  const close = button("×");
-  close.setAttribute("aria-label", "Close inspector");
-  inspectorHeader.append(title, close);
+  inspectorHeader.innerHTML = '<h2>Inspector</h2><button type="button" class="modal-close" aria-label="Close inspector">' +
+    '<svg aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button>';
+  const close = inspectorHeader.querySelector("button") as HTMLButtonElement;
   const inspectorBody = element("div", "sheet-insp-body");
   inspector.append(inspectorHeader, inspectorBody);
   const bulk = element("div", "bulk-bar");

@@ -12,7 +12,7 @@ eval window.__settingsTest.open()
 wait window.__settingsTest.isOpen()
 click #settings-modal input[name="settings-theme"][value="dark"]
 click #settings-modal input[name="settings-clock"][value="24"]
-click #settings-modal label[for="settings-rundown-min"]
+click #settings-modal label[for="settings-rundown-full"]
 click #settings-modal label[for="settings-hide-shot"]
 click #settings-modal label[for="settings-prompter-flip"]
 eval window.__set('settings-script-scale', 130)
@@ -39,7 +39,8 @@ eval window.__settingsTest.open()
 wait window.__settingsTest.isOpen()
 expect document.querySelector('#settings-modal input[name="settings-theme"]:checked').value === 'dark'
 expect document.querySelector('#settings-modal input[name="settings-clock"]:checked').value === '24'
-expect document.getElementById('settings-rundown-min').checked === true
+expect document.getElementById('settings-rundown-full').checked === true
+expect !document.getElementById('rundown').classList.contains('is-min')
 expect document.getElementById('settings-hide-shot').checked === true
 expect document.getElementById('settings-prompter-flip').checked === true
 expect document.getElementById('settings-prompter-mirror').checked === false

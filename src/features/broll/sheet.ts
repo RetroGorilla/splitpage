@@ -320,7 +320,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
   function addHtml(): string {
     return adding
       ? '<form class="broll-sheet-add-form">' +
-          '<input type="text" class="broll-sheet-add-input" maxlength="200" placeholder="What to film" aria-label="New B-roll shot" value="' +
+          '<input type="text" class="broll-sheet-add-input ev-field" maxlength="200" placeholder="What to film" aria-label="New B-roll shot" value="' +
             escapeHtml(addDraft) + '">' +
           '<button type="submit" class="btn-outline is-small">Add</button>' +
           '<button type="button" class="btn-outline is-small broll-sheet-add-cancel">Cancel</button>' +
