@@ -15,7 +15,7 @@ import { createProductionReaders } from "../../src/core/production/readers.ts";
 import { jsdomParser } from "../adapters/richtext/jsdom.mjs";
 import { EDITOR, fixedClock } from "../core/merge/fakes.ts";
 import { countingIds, jsonCopy } from "../core/migrate-ports.ts";
-import { TABLE_304, chance, judge, pick, rawDocument, rawObject, seeded, table304Document } from "./raw-inputs.ts";
+import { TABLE_304, chance, documentProblems, judge, pick, rawDocument, rawObject, seeded, table304Document } from "./raw-inputs.ts";
 import type { Json, Random } from "./raw-inputs.ts";
 import { harness, runConfined } from "./session-fakes.ts";
 
@@ -238,6 +238,23 @@ test("seeded raw inputs through adoption, disk updates, merges, recoveries, relo
   assert.equal(tally.steps, SEEDS * STEPS);
   KINDS.forEach(function (k) { assert.ok((tally.kinds[k] || 0) > SEEDS / 2, "every entry point is exercised: " + k); });
   assert.ok((tally.typed.refused || 0) > 0, "a value that is no document reaches an entry: " + JSON.stringify(tally.typed));
+});
+
+test("an unconvertible record field does not stop a damaged conflict card from opening", () => {
+  const card = { id: "card", kind: "conflict", field: "record", body: "Keep these words",
+    conflictRecord: { list: "comments", id: "c1", field: { toString: 0 } } };
+  const doc = migrate({ ...table304Document("Bad card"), comments: [card] });
+  assert.equal(doc.comments[0]?.field, "audioText");
+  assert.equal(doc.comments[0]?.body, "Keep these words");
+  assert.deepEqual(judge(doc, migrate).problems, []);
+});
+
+test("the document oracle rejects an array as a stored record field", () => {
+  const card = { id: "card", kind: "conflict", field: "record", body: "Keep these words",
+    conflictRecord: { list: "comments", id: "c1", field: "body" } };
+  const doc = migrate({ ...table304Document("Bad field"), comments: [card] });
+  const invalid = { ...doc, comments: [{ ...doc.comments[0], conflictRecord: { ...card.conflictRecord, field: ["body"] } }] };
+  assert.ok(documentProblems(invalid).includes("comments[0].field"));
 });
 
 function spoiledPair(spoil: (d: { [key: string]: Json }) => void): { mine: Json; theirs: Json } {

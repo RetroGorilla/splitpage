@@ -16,7 +16,7 @@ import { sendOpenBoxes } from "./shared-open-boxes.ts";
 import { openBoxNames, writeOpenBoxes } from "./ports/open-boxes.ts";
 import { collaborationState } from "./collaboration-owner.ts";
 import { collaboration } from "./ports/collaboration.ts";
-import { retainedSharedHistory } from "./shared-history.ts";
+import { onSharedVersionStored, retainedSharedHistory } from "./shared-history.ts";
 
 declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
 
@@ -40,6 +40,7 @@ export function mountHistoryPanelFeature(merge: Pick<SessionMergeOwner, "restore
         ? {
           sendOpenBoxes, openBoxNames,
           active: () => collaboration.snapshot().active, current: retainedSharedHistory, onChange: collaboration.onChange,
+          onVersionStored: onSharedVersionStored,
           restoredSequence: () => collaboration.snapshot().restoredSequence,
           dismissRestore: () => collaborationState().dismissRestore()
         }

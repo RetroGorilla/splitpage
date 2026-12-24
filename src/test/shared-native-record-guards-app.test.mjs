@@ -19,6 +19,7 @@ import { cellSelection, setCellSelection } from "../features/common/cell-selecti
 import { openCommentsPanel, restoreConflictValue } from "../features/comments/comments.ts";
 import { blobStore, createMemoryBackend, setBackend } from "../adapters/storage/02c-blobs.ts";
 import { createHeldFetch, createHeldImageDecode } from "./_m4-matrix.mjs";
+import { openSolo } from "./_solo-format4.mjs";
 import { galleryFullText, MAX_MORE, moveGallerySlot, rowSlots } from "../core/document/gallery.ts";
 import { closeAnnotator, openAnnotator } from "../features/gallery/annotate.ts";
 import { closeGalleryOverlay, openGalleryOverlay } from "../features/gallery/overlay.ts";
@@ -1304,6 +1305,35 @@ function decodeAllButDamaged(t) {
 
 const messages = (show, action) => [...show.mock.calls, ...action.mock.calls].map(call => call.arguments[0]);
 
+for (const shared of [false, true]) {
+  test(`a ${shared ? "shared" : "solo"} drop warns when its stored picture is already on the beat`, async t => {
+    const known = pictures.internDataUrl(png);
+    const rows = [{ id: "r1", audioText: "Hello", visualText: "Look", imageRef: known }];
+    const show = shared ? await enter(t, [], rows) : t.mock.method(notices, "show", () => {});
+    if (!shared) openSolo(t, { title: "Solo pictures", rows }, { format4: true });
+    decodeAllButDamaged(t);
+    pictures.persist.mock.mockImplementation(async shas => shas.filter(sha => sha !== known.sha256));
+    const action = t.mock.method(notices, "showAction", () => {});
+    transfer("drop", visual(), [good("one.png"), good("two.png")]);
+    await until(() => messages(show, action).length > 0);
+    assert.deepEqual(messages(show, action), ["Could not store the picture, so it was not added."]);
+    assert.deepEqual(rowSlots(currentDocument().rows[0]).map(slot => slot.ref.sha256), [known.sha256]);
+  });
+
+  for (const type of ["drop", "paste"]) test(`a ${shared ? "shared" : "solo"} ${type} adds the picture whose bytes fit in storage`, async t => {
+    const show = shared ? await enter(t) : t.mock.method(notices, "show", () => {});
+    if (!shared) openSolo(t, { title: "Solo pictures", rows: [{ id: "r1", audioText: "Hello", visualText: "Look" }] }, { format4: true });
+    decodeAllButDamaged(t);
+    pictures.persist.mock.mockImplementation(async shas => shas.slice(1));
+    const action = t.mock.method(notices, "showAction", () => {});
+    transfer(type, visual(), [good("one.png"), good("two.png")]);
+    await until(() => messages(show, action).length > 0);
+    assert.deepEqual(rowSlots(currentDocument().rows[0]).map(slot => slot.name), ["one.png"]);
+    if (shared) assert.deepEqual(rowSlots(hook.read().peer.rows[0]).map(slot => slot.name), ["one.png"]);
+    assert.match(messages(show, action).join(" "), /Could not store the picture, so it was not added/);
+  });
+}
+
 for (const type of ["drop", "paste"]) test(`a ${type} adds the pictures that can be read as one step and names the one that cannot`, async t => {
   const show = await enter(t);
   decodeAllButDamaged(t);
@@ -1316,13 +1346,46 @@ for (const type of ["drop", "paste"]) test(`a ${type} adds the pictures that can
   await until(() => rowSlots(hook.read().app.rows[0]).length === 0);
 });
 
-test("a drop with no picture that can be read shows only the error", async t => {
+test("a picture-only HTML paste keeps the references whose bytes can be stored", async t => {
+  const show = await enter(t);
+  const action = t.mock.method(notices, "showAction", () => {});
+  const another = "data:image/gif;base64," + Buffer.concat([Buffer.from(originalPicture.split(",")[1], "base64"), Buffer.of(0)]).toString("base64");
+  const refs = [png, originalPicture, another].map(url => pictures.internDataUrl(url));
+  assert.equal(new Set(refs.map(ref => ref.sha256)).size, 3);
+  t.mock.method(pictures, "persist", async shas => shas.slice(1, 2));
+  t.mock.method(pictures, "isDurable", () => true);
+  const target = cell("visualText");
+  target.focus();
+  setCellSelection(target, 4, 4);
+  const html = refs.map(ref => '<img data-blob="' + ref.sha256 + '">').join("");
+  const event = new window.Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: {
+    files: [], types: ["text/html"], getData: type => type === "text/html" ? html : ""
+  } });
+  target.dispatchEvent(event);
+  await until(() => messages(show, action).length > 0);
+  assert.deepEqual(messages(show, action), ["2 pictures added to beat A.1. Could not store the picture, so it was not added."]);
+  assert.deepEqual(rowSlots(hook.read().peer.rows[0]).map(slot => slot.ref.sha256), [refs[0].sha256, refs[2].sha256]);
+});
+
+test("an entirely refused picture batch names unreadable and unstored files", async t => {
+  const show = await enter(t);
+  decodeAllButDamaged(t);
+  pictures.persist.mock.mockImplementation(async shas => shas);
+  transfer("drop", visual(), [good("one.png"), damaged("bad.png"), good("two.png")]);
+  await until(() => show.mock.callCount() > 0);
+  const message = show.mock.calls.at(-1).arguments[0];
+  for (const name of ["one.png", "bad.png", "two.png"]) assert.ok(message.includes(name));
+  assert.equal(rowSlots(hook.read().app.rows[0]).length, 0);
+});
+
+test("a drop with no picture that can be read names them in one error", async t => {
   const show = await enter(t);
   decodeAllButDamaged(t);
   const action = t.mock.method(notices, "showAction", () => {});
   const before = hook.read();
   await nativeEditorRecords().addPictures("r1", [damaged("bad.png"), damaged("worse.png")]);
-  assert.deepEqual(messages(show, action), ["Could not use that image."]);
+  assert.deepEqual(messages(show, action), ["Could not use these pictures: “bad.png”, “worse.png”."]);
   assert.deepEqual(hook.read(), before);
 });
 

@@ -92,6 +92,19 @@ test("a browser can export before refreshing an outdated shared script", t => {
   assert.match(h.el("collab-access-text").textContent ?? "", /deleted or is no longer available/);
 });
 
+test("a late relay update keeps the guidance to reopen the shared script", t => {
+  const h = setup();
+  t.after(h.cleanup);
+  h.collab.enter();
+  h.collab.requireReopen();
+  const reopen = "Your access changed. Reopen this script to use it.";
+  assert.equal(h.el("btn-save").title, reopen);
+  h.collab.setRelay({ connected: false, firstSyncDone: false, pendingChangeCount: 0, serverSaved: false });
+  assert.equal(h.el("btn-save").title, reopen);
+  h.collab.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: true });
+  assert.equal(h.el("btn-save").title, reopen);
+});
+
 test("desktop keeps the app update guidance without Refresh", t => {
   const h = setup(true);
   t.after(h.cleanup);

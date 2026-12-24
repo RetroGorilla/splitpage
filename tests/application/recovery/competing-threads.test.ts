@@ -21,7 +21,7 @@ function thread(doc: ValidatedDocument) {
 }
 
 function mergedTexts(base: ValidatedDocument | null, mine: ValidatedDocument, disk: ValidatedDocument): string[] {
-  return mergeComments(base, mine, disk).flatMap(c => [String(c.body), ...(c.replies || []).map(r => String(r.body))]).sort();
+  return mergeComments(base, mine, disk, "prepared-draft").flatMap(c => [String(c.body), ...(c.replies || []).map(r => String(r.body))]).sort();
 }
 
 test("a thread whose edits the merge already combines is left as it is", () => {
@@ -64,7 +64,7 @@ test("a merged result fed back as the disk side adds nothing more", () => {
   const got = keepCompetingThreadText(base, mine, disk);
   assert.deepEqual(mergedTexts(base, got, disk), ["Disk note", "Disk reply", "Draft note", "Draft reply"]);
   const saved = structuredClone(disk);
-  saved.comments = mergeComments(base, got, disk) as typeof saved.comments;
+  saved.comments = mergeComments(base, got, disk, "prepared-draft") as typeof saved.comments;
   assert.equal(keepCompetingThreadText(base, mine, saved), mine);
 });
 

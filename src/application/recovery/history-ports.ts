@@ -124,6 +124,10 @@ export interface HistoryOwnerPorts {
   readonly yield: () => Promise<void>;
   readonly desktop: HistoryDesktopAccess;
   readonly storage: (options: HistoryBackendOptions) => HistoryStorage;
+  readonly changesElsewhere?: {
+    readonly publish: (docId: string) => void;
+    readonly subscribe: (listener: (docId: string) => void) => () => void;
+  };
 }
 
 export interface HistoryStorage {

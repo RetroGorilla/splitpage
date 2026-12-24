@@ -103,7 +103,7 @@ export async function pasteSharedPictureCaption(
   const video = !ports.isShared() && files.length > 0 && files.every(file => file.type.startsWith("video/"));
   const prepared = video
     ? { refs: undefined, videoFiles: await ports.readVideoFiles(files, html) }
-    : await ports.preparePictures(files, html);
+    : await ports.preparePictures(files, html, !hasPastedCaption(html, text));
   if (!prepared) return;
   if (!ports.isActive() || ports.native.isClosingOrClosed()) {
     if (!files.length && prepared.refs?.length === 0 && !hasPastedCaption(html, text)) return;
