@@ -115,7 +115,7 @@ export const MIXED = `(function () {
       if (!folded) expected.push([r.id, String.fromCharCode(64 + scene) + number, plain(r.visualText), plain(r.audioText)]);
     });
     var actual = shown().map(function (el) {
-      return [el.getAttribute('data-id'), el.querySelector('.row-num').textContent,
+      return [el.getAttribute('data-id'), el.querySelector('.row-num').textContent.replace('.', ''),
         plain(el.querySelector('.visual-cell .cell-editable').innerHTML), plain(el.querySelector('.audio-cell .cell-editable').innerHTML)];
     });
     need(JSON.stringify(actual) === JSON.stringify(expected), what + ': the screen does not match the document');
