@@ -12,6 +12,7 @@ import { startBeatMedia as mountBeatMedia } from "../../../src/features/rows/bea
 import { startBeatRows as mountBeats } from "../../../src/features/rows/beats.ts";
 import { cellOf, storedHtmlFromDom } from "../../../src/bootstrap/richtext.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
+import { fakeFade } from "../fake-fade.ts";
 import { fakeDocument, fakeEdits, fakeNotices, fakeOwnership, fakePictures } from "../fakes.ts";
 
 window.Element.prototype.scrollIntoView = function () {};
@@ -171,6 +172,34 @@ for (const moving of [null, "r1"]) {
     }
   });
 }
+
+test("scenes: a closed Archived beats box stays inert until its fade ends, and can be opened again meanwhile", async (t) => {
+  const proto = window.HTMLDialogElement.prototype;
+  const { showModal, close } = proto;
+  t.after(() => { Object.assign(proto, { showModal, close }); });
+  proto.showModal = function () { this.open = true; };
+  proto.close = function () { this.open = false; this.dispatchEvent(new window.Event("close")); };
+  const { owner } = setup();
+  const boxes = () => [...document.querySelectorAll<HTMLDialogElement>(".beat-archive")];
+  owner.showArchive();
+  const first = boxes()[0];
+  assert.ok(first);
+  const fade = fakeFade(first);
+  first.close();
+  assert.deepEqual(boxes(), [first]);
+  assert.equal(first.inert, true);
+  owner.showArchive();
+  const second = boxes()[0];
+  assert.ok(second && second !== first);
+  assert.equal(boxes().length, 1);
+  await fade.end();
+  assert.deepEqual(boxes(), [second]);
+  const last = fakeFade(second);
+  second.close();
+  await last.end();
+  assert.deepEqual(boxes(), []);
+  owner.dispose();
+});
 
 test("scene media: a gallery change goes through the gallery edit, and a paste place restores the caret only when the cell did not change", () => {
   document.body.innerHTML = '<div class="cell-editable">Words</div>';
