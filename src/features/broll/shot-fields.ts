@@ -83,7 +83,13 @@ export function submitShotName(to: ShotSubmit, input: HTMLInputElement | HTMLTex
   const missed = !!now?.rowId && target?.id === to.id && target.name !== now.name;
   const stored = !to.shared || missed ? null : now?.name ?? "";
   const told = replacing(input, stored, to.notices, cappedText(text, BROLL_NAME_MAX) || stored || "");
-  const wrote = to.drafts.submit(to.box, to.id, text, to.save, to.quiet, typedFrom(input));
+  const unlined = to.shared && !!now && !now.rowId && !!target?.rowId && target.id === to.id;
+  const wrote = to.drafts.submit(to.box, to.id, text, unlined ? () => {
+    if (!to.quiet) to.notices.show("This shot is no longer in the script, so its name was not changed.", "warn");
+    return "kept";
+  } : to.save, to.quiet, typedFrom(input));
   if (wrote === "saved") told();
+  // why: the refusal asks for another try, so the next one renames the shot as it stands and names what it replaces
+  else if (to.shared && missed && now && target) Object.assign(target, now);
   return wrote;
 }
