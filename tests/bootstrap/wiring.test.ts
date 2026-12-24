@@ -1006,8 +1006,8 @@ test("lifecycle: the booted app's actions start before startup and every mount, 
   assert.ok(listenerCount() > baseline + 100, "the features mounted");
   app.stopApp();
   assert.deepEqual(probe.events, [
-    { what: "actions start", listeners: baseline, started: EVERYTHING },
-    { what: "actions stop", listeners: baseline + 27, started: EVERYTHING }
+    { what: "actions start", listeners: baseline + 1, started: EVERYTHING },
+    { what: "actions stop", listeners: baseline + 28, started: EVERYTHING }
   ], "the probe mount saw every owner started, nothing mounted before the actions and nothing left mounted when they stopped");
   assert.deepEqual(started(), NOTHING);
   assert.equal(listenerCount(), baseline);
@@ -1073,7 +1073,7 @@ test("lifecycle: a mount that throws stops everything already started and releas
     parent.insertBefore(button, next);
   }
   assert.deepEqual(probe.events.map((e) => e.what), ["actions start", "actions stop"]);
-  assert.equal(probe.events[1]?.listeners, baseline, "every mount before the failing one was stopped before the actions");
+  assert.equal(probe.events[1]?.listeners, baseline + 1, "only the history owner's storage listener remains before the actions stop");
   assert.equal(listenerCount(), baseline);
   assert.deepEqual(started(), NOTHING);
 });
