@@ -11,6 +11,7 @@ import { createActionRegistry, registerAll } from "../../../src/application/acti
 import type { DocumentView } from "../../../src/application/session/document-session.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
+import { fakeFade } from "../fake-fade.ts";
 import { fakeCapabilities, fakeCollaboration, fakeNotices, fakeOpenBoxes, fakeScreen } from "../fakes.ts";
 
 const win = jsdomWindow() as unknown as Window & typeof globalThis;
@@ -109,6 +110,24 @@ test("closing the File menu gives its button the keyboard without scrolling the 
     mounted.toggleFileMenu(false, { returnFocus: true });
     assert.deepEqual(seen, [{ preventScroll: true }, { preventScroll: true }]);
     assert.equal(win.document.activeElement, btn);
+  } finally { mounted.dispose(); }
+});
+
+test("a closing File menu is inert at once and folds its open submenu after the fade", async () => {
+  page();
+  const mounted = startFileMenu(harness().ports);
+  try {
+    const menu = win.document.getElementById("file-menu") as HTMLElement;
+    const sub = win.document.getElementById("menu-sub-recent") as HTMLElement;
+    mounted.toggleFileMenu(true);
+    sub.hidden = false;
+    const fade = fakeFade(menu);
+    mounted.toggleFileMenu(false);
+    assert.deepEqual([menu.hidden, menu.inert, sub.hidden], [true, true, false]);
+    await fade.end();
+    assert.equal(sub.hidden, true);
+    mounted.toggleFileMenu(true);
+    assert.deepEqual([menu.hidden, menu.inert], [false, false]);
   } finally { mounted.dispose(); }
 });
 

@@ -6,6 +6,7 @@ import { createEditorSelection } from "../../../src/application/editing/selectio
 import { startCommandMenu } from "../../../src/features/command-menu/command-menu.ts";
 import { commandMenuActions } from "../../../src/features/command-menu/actions.ts";
 import type { CommandMenuPorts } from "../../../src/features/command-menu/ports.ts";
+import { fakeFade } from "../fake-fade.ts";
 
 function setup() {
   document.body.innerHTML = '<button id="outside">Outside</button><button id="btn-command">Commands</button>' +
@@ -73,6 +74,30 @@ test("command menu mounts with fake ports, lists live availability, runs command
     unregister();
     mounted.dispose();
   }
+});
+
+test("the command menu keeps its list until its fade ends, takes no keys meanwhile and can open again", async () => {
+  const h = setup();
+  const mounted = startCommandMenu(h.ports);
+  try {
+    el("outside").focus();
+    mounted.openCommandMenu();
+    const first = fakeFade(el("cmdk"));
+    key("Escape");
+    assert.deepEqual([el("cmdk").hidden, el("cmdk").inert, mounted.commandMenuOpen()], [true, true, false]);
+    assert.equal(document.activeElement, el("outside"));
+    assert.notEqual(el("cmdk-list").innerHTML, "");
+    key("Enter");
+    assert.deepEqual(h.calls.filter(call => call === "zebra"), []);
+    mounted.openCommandMenu();
+    await first.end();
+    assert.deepEqual([el("cmdk").hidden, el("cmdk").inert], [false, false]);
+    assert.notEqual(el("cmdk-list").innerHTML, "");
+    const second = fakeFade(el("cmdk"));
+    key("Escape");
+    await second.end();
+    assert.equal(el("cmdk-list").innerHTML, "");
+  } finally { mounted.dispose(); }
 });
 
 test("dispose removes all command-menu listeners and test hook; remount installs exactly one set", () => {

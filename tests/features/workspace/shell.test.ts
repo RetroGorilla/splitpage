@@ -4,6 +4,7 @@ import type { WorkspaceScope } from "../../../src/features/common/workspace-scop
 import type { WorkspaceKind, WorkspaceRenderContext, WorkspaceShellPorts, WorkspaceView } from "../../../src/features/workspace/ports.ts";
 import { createWorkspaceShell } from "../../../src/features/workspace/shell.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
+import { fakeFade } from "../fake-fade.ts";
 import { fakeAnimations } from "../fakes.ts";
 
 function fixture(t: TestContext) {
@@ -619,6 +620,48 @@ test("the inspector glides in when it opens from closed, and not while it stays 
   shell.openInspector("row-1");
   assert.equal(inspectorRuns().length, 2);
 });
+test("a closed inspector is gone at once and leaves a picture that nothing can find or use until its fade ends", async (t) => {
+  const f = fixture(t);
+  const proto = f.window.Element.prototype;
+  const fades: ReturnType<typeof fakeFade>[] = [];
+  let fading = true;
+  Object.defineProperty(proto, "getAnimations", { configurable: true, value: function (this: Element) {
+    if (!fading || !this.classList.contains("sheet-insp-leaving")) return [];
+    fades.push(fakeFade(this));
+    return this.getAnimations();
+  } });
+  f.items.inspectItem = (body) => {
+    body.innerHTML = '<textarea id="note" name="note" data-id="r1" data-key="k" data-field="notes"></textarea><select><option>A</option><option>B</option></select>';
+    (body.querySelector("select") as HTMLSelectElement).selectedIndex = 1;
+  };
+  const shell = f.mount();
+  const split = f.find(".sheet-split");
+  const picture = () => split.querySelector<HTMLElement>(".sheet-insp-leaving");
+  shell.openInspector("row-1");
+  shell.closeInspector();
+  assert.equal(split.querySelector(".sheet-insp"), null);
+  const left = picture();
+  assert.ok(left);
+  assert.deepEqual([left.inert, left.getAttribute("aria-hidden")], [true, "true"]);
+  assert.equal(left.querySelector('[id="note"], [name], [data-id], [data-key]'), null);
+  assert.equal(left.querySelector("select")?.selectedIndex, 1);
+  await fades[0]?.end();
+  assert.equal(picture(), null);
+  shell.openInspector("row-1");
+  shell.closeInspector();
+  assert.ok(picture());
+  shell.openInspector("row-1");
+  assert.equal(picture(), null, "opening again drops the picture");
+  assert.ok(split.querySelector(".sheet-insp"));
+  f.button("Shoot").click();
+  assert.equal(picture(), null, "a tab switch takes the inspector straight out");
+  fading = false;
+  f.find('[role="tab"][data-view-id="items"]').click();
+  shell.openInspector("row-1");
+  shell.closeInspector();
+  assert.equal(picture(), null, "with no fade running nothing stays behind");
+});
+
 test("a beat filter shows as a badge beside Clear, reaches every view, and Clear drops it", (t) => {
   const f = fixture(t);
   let scope: WorkspaceScope | null = { kind: "beat", id: "r6", label: "Beat A.6", rowIds: new Set(["r6"]) };

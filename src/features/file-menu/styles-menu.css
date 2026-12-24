@@ -35,8 +35,15 @@
   @starting-style {
     .menu:not([hidden]) { opacity: 0; transform: translateY(-3px); }
   }
+  .menu[hidden] {
+    opacity: 0;
+    transform: translateY(-3px);
+    transition: opacity var(--dur-exit) var(--ease-exit),
+                transform var(--dur-exit) var(--ease-exit),
+                display var(--dur-exit) allow-discrete;
+  }
   @media (prefers-reduced-motion: reduce) {
-    .menu { transition: none; }
+    .menu, .menu[hidden] { transition: none; }
   }
   .menu:focus { outline: none; }
   .menu-head { display: none; }

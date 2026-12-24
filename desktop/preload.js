@@ -73,6 +73,15 @@ if (location.origin === "splitpage://app") {
     openFileDialog() {
       return invoke("splitpage:open-file-dialog").then(reviveFileEntry);
     },
+    openDroppedScript(file) {
+      let filePath;
+      try {
+        filePath = webUtils.getPathForFile(file) || "";
+      } catch {
+        filePath = "";
+      }
+      return filePath ? invoke("splitpage:dropped-script", filePath).catch(() => null) : Promise.resolve(null);
+    },
     saveFileDialog(options) {
       return invoke("splitpage:save-file-dialog", options || {});
     },
