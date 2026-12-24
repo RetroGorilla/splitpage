@@ -482,7 +482,7 @@ for (const where of ["list", "side panel"]) {
   test(`a keyed shot joined into the beat before and given new words, renamed in the ${where}: the second Enter names them`, async t => {
     const { selector, said, shown } = await refusedRename(t, where, true, () => {
       joined();
-      assert.equal(hook.nativePeer.type("r1", cellWords("r1").length - "B-roll:".length + 2, " at night", "visualText").kind, "written");
+      assert.equal(hook.nativePeer.type("r1", hook.read().peer.rows[0].visualText.replace(/<[^>]*>/g, "").length - "B-roll:".length + 2, " at night", "visualText").kind, "written");
     });
     enterRename(find(selector));
     await settle();
