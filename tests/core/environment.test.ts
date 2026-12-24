@@ -82,6 +82,7 @@ const modules: Record<string, Record<string, unknown>> = {
   "production/tag-word.ts": await import("../../src/core/production/tag-word.ts"),
   "production/tags.ts": await import("../../src/core/production/tags.ts"),
   "production/timing.ts": await import("../../src/core/production/timing.ts"),
+  "repeated-ids.ts": await import("../../src/core/repeated-ids.ts"),
   "text/anchors.ts": await import("../../src/core/text/anchors.ts"),
   "text/cues.ts": await import("../../src/core/text/cues.ts"),
   "text/directions.ts": await import("../../src/core/text/directions.ts"),

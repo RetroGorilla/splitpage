@@ -9,12 +9,11 @@ type Item = { id: string };
 type Cells = (html: string) => readonly Run[];
 type Likeness<T> = readonly ((item: T) => string)[];
 
-const sameAtAll = () => "";
 const NAMED: Likeness<Item & { name?: string | undefined }> = [
-  item => canonicalSourceJson({ ...item, id: "" }), item => normalizeTagName(item.name ?? ""), sameAtAll
+  item => canonicalSourceJson({ ...item, id: "" }), item => normalizeTagName(item.name ?? "")
 ];
 const WRITTEN: Likeness<DocumentComment | DocumentReply> = [
-  item => canonicalSourceJson([item.author, item.createdAt, item.body]), item => canonicalSourceJson([item.author, item.createdAt]), sameAtAll
+  item => canonicalSourceJson([item.author, item.createdAt, item.body]), item => canonicalSourceJson([item.author, item.createdAt])
 ];
 
 function distinct(items: readonly Item[]): boolean {
@@ -40,17 +39,27 @@ function separate<T extends Item>(items: T[], taken: Set<string>, known: readonl
     else single.add(id);
   }
   const given = new Map<T, string>(), used = new Set<string>();
-  for (const like of alike) {
-    for (const item of items) {
+  function pair(among: readonly T[], suits: (item: T) => (other: T) => boolean): void {
+    for (const item of among) {
       if (given.has(item) || !repeated.has(item.id)) continue;
-      const wanted = like(item);
-      const match = known.find(other => !used.has(other.id) && !single.has(other.id) && suffixedFrom(other.id, item.id) && like(other) === wanted);
+      const fits = suits(item);
+      const match = known.find(other => !used.has(other.id) && !single.has(other.id) && suffixedFrom(other.id, item.id) && fits(other));
       if (!match) continue;
       given.set(item, match.id);
       used.add(match.id);
     }
   }
-  for (const item of preferred ? [...items.filter(preferred), ...items] : items) {
+  for (const like of alike) {
+    pair(items, item => {
+      const wanted = like(item);
+      return other => like(other) === wanted;
+    });
+  }
+  const first = preferred ? items.filter(preferred) : [];
+  pair(first, item => other => other.id === item.id);
+  // why: the line names the bare id, so in pairing by position the record on the line waits until the others have one.
+  pair([...items.filter(item => !first.includes(item)), ...first], () => () => true);
+  for (const item of [...first, ...items]) {
     if (given.has(item) || used.has(item.id)) continue;
     given.set(item, item.id);
     used.add(item.id);

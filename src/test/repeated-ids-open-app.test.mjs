@@ -19,6 +19,7 @@ const { setCellSelection } = await import("../features/common/cell-selection.ts"
 const { settleBeforeCapture } = await import("../bootstrap/wiring/settle-document-input.ts");
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { scriptCellOf } = await import("../bootstrap/richtext.ts");
+const { applyMerge } = await import("../bootstrap/wiring/document-merge.ts");
 
 const damaged = JSON.stringify({ schema: 3, docId: "d" + "5".repeat(32), title: "Repeats", rows: [{ id: "r1", audioText: "one", visualText: "" }],
   people: [{ id: "a", name: "Ann" }, { id: "a", name: "Bob" }],
@@ -173,5 +174,21 @@ for (const [what, change, expected] of [
     assert.match(merged.review, /edited outside/);
     assert.deepEqual(words(currentDocument()), expected);
     assert.deepEqual(words(await merged.saved()), expected);
+  });
+}
+
+for (const [edited, note, expected] of [
+  ["deleted", "a2", ["s Palms b", "s-1 Steam a2"]],
+  ["renamed", "b2", ["s Palms b2"]]
+]) {
+  test(`a merge after one shot of a pair was deleted and the line's shot renamed keeps an outside edit to the ${edited} one`, () => {
+    const script = content => ({ schema: 3, docId: "d" + "8".repeat(32), title: "Pair", ...content });
+    const theirs = twoShots();
+    theirs.brollShots[edited === "deleted" ? 0 : 1].notes = note;
+    const mine = { rows: [{ id: "r1", audioText: "one", visualText: KEYED.replace("Hands", "Palms") }],
+      brollShots: [{ id: "s", name: "Palms", notes: "b", origin: "list" }] };
+    const merged = applyMerge({ base: script(twoShots()), mine: script(mine), theirs: script(theirs), mergeOnly: true }).state;
+    assert.deepEqual(merged.brollShots.map(shot => [shot.id, shot.name, shot.notes].join(" ")).sort(), expected);
+    assert.deepEqual(merged.comments, []);
   });
 }
