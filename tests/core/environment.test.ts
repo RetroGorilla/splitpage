@@ -66,6 +66,7 @@ const modules: Record<string, Record<string, unknown>> = {
   "production/asset-path.ts": await import("../../src/core/production/asset-path.ts"),
   "production/broll-rename.ts": await import("../../src/core/production/broll-rename.ts"),
   "production/broll-view.ts": await import("../../src/core/production/broll-view.ts"),
+  "production/broll-visual.ts": await import("../../src/core/production/broll-visual.ts"),
   "production/broll.ts": await import("../../src/core/production/broll.ts"),
   "production/index.ts": await import("../../src/core/production/index.ts"),
   "production/looks.ts": await import("../../src/core/production/looks.ts"),

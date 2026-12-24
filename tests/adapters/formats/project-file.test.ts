@@ -58,7 +58,9 @@ test("parseProjectFileState: a .splitpage file goes through the services' docume
   assert.equal(parsed.kind, "splitpage");
   assert.equal(parsed.docIdEmbedded, false);
   assert.equal(parsed.state.title, "T");
-  assert.deepEqual(calls.origins, [{ kind: "file" }]);
+  const markShotLines = calls.origins[0]?.markShotLines;
+  assert.equal(typeof markShotLines, "function");
+  assert.deepEqual(calls.origins, [{ kind: "file", markShotLines }]);
   assert.deepEqual(await parseProjectFileState(file("b.splitpage", "{\"rows\":7}"), null, services), { error: "not-splitpage" });
 });
 
