@@ -109,7 +109,33 @@
         "updatedBy": "Base Writer"
       }
     ],
-    "comments": [],
+    "comments": [
+      {
+        "id": "<minted-comment-id-1>",
+        "rowId": null,
+        "field": "record",
+        "anchorId": null,
+        "quotedText": "",
+        "author": "Merge Editor",
+        "body": "Mine",
+        "resolved": false,
+        "createdAt": "2030-01-02T03:04:05.678Z",
+        "updatedAt": "2030-01-02T03:04:05.678Z",
+        "kind": "conflict",
+        "conflictField": "Theirs · Scene name",
+        "emptyValue": false,
+        "titleValue": "Mine",
+        "conflictRecord": {
+          "list": "sections",
+          "id": "s1",
+          "field": "name"
+        },
+        "replies": [],
+        "resolvedBy": null,
+        "resolvedAt": null,
+        "assignee": ""
+      }
+    ],
     "people": [],
     "productionTags": [],
     "brollShots": [],
@@ -126,7 +152,21 @@
     ],
     "schema": 3
   },
-  "conflicts": [],
+  "conflicts": [
+    {
+      "rowId": null,
+      "field": "record",
+      "mine": "Mine",
+      "theirs": "Theirs",
+      "base": "Base",
+      "name": "Theirs",
+      "record": {
+        "list": "sections",
+        "id": "s1",
+        "field": "name"
+      }
+    }
+  ],
   "stats": {
     "rowsFromThem": 0,
     "rowsFromMe": 0,

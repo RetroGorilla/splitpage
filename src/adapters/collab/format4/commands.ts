@@ -4,6 +4,7 @@ import { createFormat4Text } from "./runtime.ts";
 import type { Format4Text } from "./runtime.ts";
 import { foldGallerySlots, galleryJoinRefusal } from "../../../core/document/gallery.ts";
 import type { Slot } from "../../../core/document/gallery.ts";
+import { OPENING_SCENE_NAME } from "../../../core/document/scenes.ts";
 import type { NativeDeltaItem } from "../native/inline.ts";
 import { ROW_STATUS_IDS } from "../../../core/document/timing.ts";
 import { nativeBlockOf, nativeItemLength, nativeJoinedKeys, nativeTextAllowed, nativeUnitCounts } from "../native/inline.ts";
@@ -414,7 +415,7 @@ export function moveBlocks(s: Format4Session, blocks: readonly Block[], target: 
   }
   if (ids.every((id, i) => rows[end - ids.length + i] === id)) return false;
   const { index, preceding } = insertion(s, rows, end, moving);
-  if (openingId !== undefined && !allocateHeading(s, openingId, "Opening", index)) return false;
+  if (openingId !== undefined && !allocateHeading(s, openingId, OPENING_SCENE_NAME, index)) return false;
   const moved = ids.map(id => orderEntry(id, (winner.get(id)?.count ?? 0) + 1, crypto.randomUUID()));
   const kept = rows.filter(id => !moving.has(id)), at = rows.slice(0, end).filter(id => !moving.has(id)).length;
   const still = headingsWithBeats([...kept.slice(0, at), ...ids, ...kept.slice(at)]);

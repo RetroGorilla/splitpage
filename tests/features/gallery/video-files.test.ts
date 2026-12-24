@@ -466,3 +466,61 @@ test("the only file of a name and size plays wherever its pathless link is", (t)
   assert.equal(c.plays("r9", "c"), red, "moved after its thumbnail was replaced");
   c.h.owner.dispose();
 });
+
+function stored(t: TestContext, desktop: boolean) {
+  const h = setup({ desktop: { ...NO_BUNDLES, grant: () => null, opens: () => desktop, open: async () => null, openPath: async () => null } });
+  const files = new Map<string, Blob>();
+  t.mock.method(URL, "createObjectURL", (blob: Blob) => {
+    const name = "blob:" + files.size;
+    files.set(name, blob);
+    return name;
+  });
+  t.mock.method(URL, "revokeObjectURL", () => {});
+  const plain = { name: "take.mp4", size: 4, poster: true };
+  const here = { ...plain, location: { kind: "path" as const, path: "C:\\A\\take.mp4" } };
+  const there = { ...plain, location: { kind: "path" as const, path: "C:\\B\\take.mp4" } };
+  const beside = { ...plain, location: { kind: "bundled" as const, name: "take.mp4" } };
+  h.document.edit(migrateRows({ rows: [{ id: "r1", imageLinks: [here] }, { id: "r2", imageLinks: [there] },
+    { id: "r3", imageLinks: [beside] }, { id: "r4", imageLinks: [plain] }] }, fakeMigration().ports));
+  const file = (words: string) => new File([words], plain.name, { lastModified: 100 });
+  const drop = (blob: File, rowId: string) => h.owner.record(blob, plain, { rowId });
+  const plays = (link: typeof here | typeof beside | typeof plain, rowId: string) => {
+    const scope = { rowId };
+    const url = h.owner.url(link, scope);
+    assert.equal(h.owner.has(link, scope), !!url);
+    return url ? files.get(url) : null;
+  };
+  return { h, plain, here, there, beside, file, drop, plays };
+}
+
+test("in the browser, a file dropped again on a beat plays for the link there that names where it is", (t) => {
+  const c = stored(t, false);
+  const red = c.file("red!"), blue = c.file("blue"), grey = c.file("grey");
+  c.drop(red, "r1");
+  assert.equal(c.plays(c.here, "r1"), red);
+  assert.equal(c.plays(c.here, "r9"), red, "the same place on a moved or duplicated beat");
+  assert.equal(c.plays(c.there, "r2"), null, "a namesake in another folder");
+  assert.equal(c.plays(c.beside, "r3"), null);
+  c.drop(blue, "r2");
+  c.drop(grey, "r3");
+  assert.equal(c.plays(c.here, "r1"), red);
+  assert.equal(c.plays(c.there, "r2"), blue);
+  assert.equal(c.plays(c.beside, "r3"), grey, "a copy beside the script");
+  c.h.owner.dispose();
+});
+
+test("in the browser, a drop for a link with no location never plays for one that names where its file is", (t) => {
+  const c = stored(t, false);
+  const red = c.file("red!");
+  c.drop(red, "r4");
+  assert.equal(c.plays(c.plain, "r4"), red);
+  assert.equal(c.plays(c.here, "r1"), null);
+  c.h.owner.dispose();
+});
+
+test("in the desktop app, a drop without a path does not play for a link that names where its file is", (t) => {
+  const c = stored(t, true);
+  c.drop(c.file("red!"), "r1");
+  assert.equal(c.plays(c.here, "r1"), null);
+  c.h.owner.dispose();
+});

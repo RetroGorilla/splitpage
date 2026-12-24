@@ -3,6 +3,7 @@ import type { DocumentComment } from "../../../core/document/validated.ts";
 import { cappedText, plainName, typedText, textOf } from "../../../core/document/text-policy.ts";
 import { conflictRecordOf } from "../../../core/document/record-conflict.ts";
 import type { ConflictRecord } from "../../../core/document/record-conflict.ts";
+import { renameNativeHeading } from "./heading-commands.ts";
 import { changeNativePackaging } from "./packaging.ts";
 import { changeNativeRegistry } from "./registry-commands.ts";
 import { isValidNativeRank, nativeRankBetween } from "./rank.ts";
@@ -334,6 +335,11 @@ function restoreRecord(script: NativeEditingScript, record: Exclude<ConflictReco
   const { id } = record;
   if (record.list === "brollShots") {
     return changeNativeRegistry(script, { kind: "set", collection: "shots", ids: [id], fields: { [record.field]: text } }, undefined, [resolve]);
+  }
+  if (record.list === "sections") {
+    const anchored = anchorNativeCell(script, { beat: id, cell: "name" });
+    const written = anchored.kind === "refused" ? anchored : renameNativeHeading(script, anchored.range, text, resolve);
+    return written.kind === "refused" ? refuseRecord(written.reason === "rank" ? "value" : written.reason) : written;
   }
   return changeNativePackaging(script, record.list === "titles" ? { kind: "editTitle", id, text }
     : record.field === "name" ? { kind: "renameThumbnail", id, name: text } : { kind: "thumbnailNote", id, note: text }, [resolve]);

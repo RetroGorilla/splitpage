@@ -53,8 +53,11 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
     const row = ports.document.current()?.rows.find((r) => r.id === scope.rowId);
     const slot = l.location ? undefined : rowSlots(row).find((s) => s.links.some((x) => x.poster && videoLinkKey(x) === key));
     // why: a file dropped where its name and size are already linked leaves that link's first frame and length as they were
-    const kept = slot?.links.find((x) => videoLinkKey(x) === key)?.duration ?? l.duration;
-    browserClips.add(file as File, kept ? { ...l, duration: kept } : l,
+    const had = slot?.links.find((x) => videoLinkKey(x) === key);
+    const kept = had?.duration ?? l.duration;
+    // why: the browser has no path for a drop, so it counts for the place the link it lands on already names
+    const location = l.location ?? (ports.desktop.opens() ? undefined : had?.location);
+    browserClips.add(file as File, { ...l, ...(kept ? { duration: kept } : {}), ...(location ? { location } : {}) },
       { rowId: scope.rowId, posterSha: slotOriginal(slot)?.sha256 ?? scope.posterSha }, scope.posterSha);
   }
 
@@ -123,13 +126,18 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
     return disposed || link.href ? null : browserClips.find(link, scope);
   }
 
+  // why: in the desktop app the same name in another folder is another file, so only the browser asks the drops
+  function playsFromDrops(link: VideoLink): boolean {
+    return !link.location || !ports.desktop.opens();
+  }
+
   function hasSessionVideo(link: VideoLink | null | undefined, scope?: BrowserClipScope): boolean {
-    if (link && scope && !link.location) return !!browserClip(link, scope);
+    if (link && scope && playsFromDrops(link)) return !!browserClip(link, scope);
     return !!(!disposed && link && !link.href && sessionVideoFiles[locatedVideoKey(link)]);
   }
 
   function sessionVideoUrl(link: VideoLink, scope?: BrowserClipScope): string | null {
-    if (scope && !link.location) {
+    if (scope && playsFromDrops(link)) {
       const clip = browserClip(link, scope);
       if (!clip) return null;
       let url = clipUrls.get(clip);

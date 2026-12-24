@@ -17,6 +17,8 @@ export interface SceneGroup {
   readonly end: number;
 }
 
+export const OPENING_SCENE_NAME = "Opening";
+
 export function sceneFirstBeatId(scene: DocumentScene): string { return scene.firstSceneId; }
 
 export function withSceneFirstBeat(scene: DocumentScene, firstBeatId: string): DocumentScene {
