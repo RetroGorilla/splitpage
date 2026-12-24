@@ -371,7 +371,7 @@ test("a journal saved without words still opens, and one with an unreadable word
   for (const damaged of [{ ...words, id: "tags" }, { ...words, id: JSON.stringify(["unknown", "x", "name"]) }, { ...words, after: 1 as unknown as string }, { ...words, last: -1 }]) {
     const kept = decodeNativePendingEdits(encodeNativePendingEdits({ ...data, words: [damaged, words] }));
     assert.deepEqual(kept, data);
-    const { words: _, ...beats } = data;
+    const beats = Object.fromEntries(Object.entries(data).filter(([key]) => key !== "words"));
     assert.deepEqual(decodeNativePendingEdits(encodeNativePendingEdits({ ...data, words: [damaged] })), beats);
     const reopened = open(old.encodeState(), 34, kept);
     assert.deepEqual(told(reopened), ["D", row(ITEM_NOTES, "Ann's words")]);
