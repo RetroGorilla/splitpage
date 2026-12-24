@@ -113,12 +113,15 @@ export function createNativeEditorMedia({ native, session, run, refuse }: Native
         const missing = new Set(await pictures.persist(shas));
         const stored = refs.filter(({ ref }) => !missing.has(ref.sha256) && pictures.isDurable(ref.sha256));
         if (stored.length !== refs.length) {
-          if (!allowPartialStorage || !stored.length) {
-            notices.show(PICTURE_NOT_STORED, "warn");
-            return;
-          }
           const count = refs.length - stored.length;
           const notStored = count === 1 ? PICTURE_NOT_STORED : "Could not store " + count + " of the pictures, so they were not added.";
+          if (!allowPartialStorage || !stored.length) {
+            const names = files.map(file => file.name).filter(Boolean);
+            const message = names.length > 1 ? "Could not add these pictures: " + names.map(name => "“" + name + "”").join(", ") + "."
+              : [notStored, unreadable].filter(Boolean).join(" ");
+            notices.show(message, "warn");
+            return;
+          }
           unreadable = unreadable ? unreadable + " " + notStored : notStored;
           return { refs: stored, shas: stored.map(({ ref }) => ref.sha256), unreadable };
         }

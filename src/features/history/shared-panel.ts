@@ -11,7 +11,8 @@ import { toHtml } from "../../core/text/html.ts";
 import { defaultTagOf, OBJ } from "../../core/text/runs.ts";
 import { handleDialogKey, restoreDialogFocus } from "../common/dialog-focus.ts";
 import { SHARED_RESTORE_SAYS } from "./panel-words.ts";
-import { renderSharedHistoryGroups } from "./shared-groups.ts";
+import { renderSharedHistoryGroups, sharedHistoryCard } from "./shared-groups.ts";
+import { createSharedListRefresh } from "./shared-list-refresh.ts";
 
 const OFFLINE = "You are offline. Connect to see shared versions.";
 
@@ -185,6 +186,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
   }
 
   function reset() {
+    background.reset();
     request?.abort();
     request = undefined;
     closeConfirmation?.();
@@ -217,13 +219,22 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
       void renderHistory();
     }
   });
-  const stopVersions = ports.onVersionStored?.(() => {
-    if (!visible() || !online || versionId || listElement()?.querySelector(".shared-history-name")) return;
-    const focused = document.activeElement?.getAttribute("data-shared-version") ?? undefined;
-    void loadList(focused);
+  const background = createSharedListRefresh(() => source, () => {
+    const list = listElement();
+    return !visible() || !online || versionId !== undefined || !!list?.contains(document.activeElement) ||
+      !!list?.querySelector("details[open], .shared-history-name");
+  }, (listed, signal) => {
+    if (!current(signal)) return;
+    const scroller = listElement()?.closest<HTMLElement>(".history-scroll");
+    const scroll = scroller?.scrollTop ?? 0;
+    acceptList(listed);
+    if (versions.length) showList(); else message("No shared versions yet.");
+    if (scroller) scroller.scrollTop = scroll;
   });
+  const stopVersions = ports.onVersionStored?.(() => { void background.refresh(); });
 
   function begin() {
+    background.cancel();
     request?.abort();
     request = new AbortController();
     return request.signal;
@@ -251,24 +262,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     const cuts = versions.filter(version => !version.beforeRestore?.prominent && (!namedOnly || version.name));
     const time = (version: SharedHistoryVersion) => escapeHtml(formatTime(new Date(version.at)));
     const bySequence = new Map(versions.map(version => [version.sequence, version]));
-    function card(version: SharedHistoryVersion) {
-      const id = escapeHtml(version.id);
-      const who = escapeHtml(version.names.join(" · ") || "Editors unnamed");
-      const kind = version.kind === "reconnect" ? "Synced after reconnect" : version.kind === "legacy" ? "Older version" : "";
-      const marker = version.beforeRestore;
-      const target = marker && bySequence.get(marker.targetSequence);
-      const targetLabel = marker?.targetName ? "“" + marker.targetName + "”"
-        : target ? "the version from " + formatTime(new Date(target.at)) : "an earlier version";
-      return '<li class="history-card"><button type="button" class="btn-outline shared-history-version" data-shared-version="' +
-        id + '">' + (marker ? '<strong>Before restore</strong><span>' + escapeHtml(
-          marker.restoredBy + " restored " + targetLabel
-        ) + '</span>' : "") + (version.name ? '<strong>' + escapeHtml(version.name) + '</strong>' : "") +
-        '<time datetime="' + new Date(version.at).toISOString() + '">' + time(version) + '</time><span>' + who + '</span>' +
-        (version.namedBy ? '<span>Named by ' + escapeHtml(version.namedBy) + '</span>' : "") +
-        (kind ? '<span>' + kind + '</span>' : "") + '</button>' +
-        (canName && version.sequence !== undefined ? '<button type="button" class="btn-outline is-small" data-shared-history="name" data-cut="' +
-          id + '">' + (version.name ? "Rename version" : "Name version") + '</button>' : "") + '</li>';
-    }
+    const card = (version: SharedHistoryVersion) => sharedHistoryCard(version, bySequence, time, formatTime, canName);
     const resultStatus = checkStatus
       ? '<p class="history-older-meta" role="status" data-restore-check-status tabindex="-1">' + escapeHtml(checkStatus) + '</p>'
       : "";
@@ -304,6 +298,10 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     await loadList(beforeSequence === undefined ? undefined : String(beforeSequence), beforeSequence !== undefined);
   }
 
+  function acceptList(listed: Awaited<ReturnType<SharedHistorySource["list"]>>) {
+    ({ cuts: versions, canName, canRestore, restoreSupported } = listed);
+  }
+
   async function loadList(returnTo?: string, openBefore = false, checkRestore = false) {
     const from = source;
     if (!from) return;
@@ -312,13 +310,11 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     clearPreview();
     message("Loading versions…");
     const signal = begin();
+    background.start(signal);
     try {
       const listed = await from.list(signal);
       if (!current(signal)) return;
-      versions = listed.cuts;
-      canName = listed.canName;
-      canRestore = listed.canRestore;
-      restoreSupported = listed.restoreSupported;
+      acceptList(listed);
       const unconfirmed = checkRestore ? uncertain.get(from) : undefined;
       if (unconfirmed) {
         uncertain.delete(from);
@@ -347,6 +343,8 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
       showList(returnTo);
     } catch {
       if (isCurrentRequest(signal)) message(source?.online() ? "Could not load versions. Check your connection and reopen Version history." : OFFLINE);
+    } finally {
+      background.finish(signal);
     }
   }
 

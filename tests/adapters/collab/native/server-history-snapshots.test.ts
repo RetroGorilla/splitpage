@@ -207,6 +207,22 @@ test("a failed SQLite commit exposes neither the new head nor its snapshot", { t
   assert.deepEqual(db.prepare("SELECT sequence FROM history_snapshots ORDER BY sequence").all().map(row => row.sequence), [1, 2]);
 });
 
+test("a failed version notification leaves the edit stored without reporting a storage failure", async t => {
+  const kit = serverHarness(t);
+  kit.seed();
+  const run = kit.launch({ SPLITPAGE_TEST_FAIL_HISTORY_NOTIFICATION: "1" });
+  const copy = kit.copy(await run.port());
+  await kit.until(() => copy.text() === "word" || undefined);
+  appendText(copy.session, " saved", 4);
+  await kit.until(() => run.messages.includes("history-notification-thrown") || undefined);
+  const status = await (await run.owner("status")).json() as RelayStatusSnapshot;
+  assert.equal(status.lastStorageFailure, null);
+  await kit.until(() => run.errors().includes("Could not send a version history notification.") || undefined);
+  assert.equal(storedText(kit.directory), "word saved");
+  using db = new DatabaseSync(join(kit.directory, DB_NAME), { readOnly: true });
+  assert.deepEqual(db.prepare("SELECT sequence FROM history_snapshots ORDER BY sequence").all().map(row => row.sequence), [1, 2]);
+});
+
 test("an unreadable latest snapshot leaves the next live head and cut durable", async t => {
   const kit = serverHarness(t);
   kit.seed();

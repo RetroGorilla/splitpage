@@ -1332,6 +1332,39 @@ for (const type of ["drop", "paste"]) test(`a ${type} adds the pictures that can
   await until(() => rowSlots(hook.read().app.rows[0]).length === 0);
 });
 
+test("a picture-only HTML paste keeps the references whose bytes can be stored", async t => {
+  const show = await enter(t);
+  const action = t.mock.method(notices, "showAction", () => {});
+  const another = "data:image/gif;base64," + Buffer.concat([Buffer.from(originalPicture.split(",")[1], "base64"), Buffer.of(0)]).toString("base64");
+  const refs = [png, originalPicture, another].map(url => pictures.internDataUrl(url));
+  assert.equal(new Set(refs.map(ref => ref.sha256)).size, 3);
+  t.mock.method(pictures, "persist", async shas => shas.slice(1, 2));
+  t.mock.method(pictures, "isDurable", () => true);
+  const target = cell("visualText");
+  target.focus();
+  setCellSelection(target, 4, 4);
+  const html = refs.map(ref => '<img data-blob="' + ref.sha256 + '">').join("");
+  const event = new window.Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: {
+    files: [], types: ["text/html"], getData: type => type === "text/html" ? html : ""
+  } });
+  target.dispatchEvent(event);
+  await until(() => messages(show, action).length > 0);
+  assert.deepEqual(messages(show, action), ["2 pictures added to beat A.1. Could not store the picture, so it was not added."]);
+  assert.deepEqual(rowSlots(hook.read().peer.rows[0]).map(slot => slot.ref.sha256), [refs[0].sha256, refs[2].sha256]);
+});
+
+test("an entirely refused picture batch names unreadable and unstored files", async t => {
+  const show = await enter(t);
+  decodeAllButDamaged(t);
+  pictures.persist.mock.mockImplementation(async shas => shas);
+  transfer("drop", visual(), [good("one.png"), damaged("bad.png"), good("two.png")]);
+  await until(() => show.mock.callCount() > 0);
+  const message = show.mock.calls.at(-1).arguments[0];
+  for (const name of ["one.png", "bad.png", "two.png"]) assert.ok(message.includes(name));
+  assert.equal(rowSlots(hook.read().app.rows[0]).length, 0);
+});
+
 test("a drop with no picture that can be read shows only the error", async t => {
   const show = await enter(t);
   decodeAllButDamaged(t);

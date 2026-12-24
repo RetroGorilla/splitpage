@@ -70,6 +70,31 @@ test("the history panel renders owner records and only forces a restore after it
   assert.throws(() => f.owner.openHistoryPanel(), /not started/);
 });
 
+test("a solo history redraw keeps focus on the same version's Restore control", async t => {
+  const f = setup();
+  t.after(f.owner.dispose);
+  f.owner.openHistoryPanel();
+  await f.owner.renderHistory();
+  const button = document.querySelector<HTMLButtonElement>('[data-action="restore-snapshot"]');
+  assert.ok(button);
+  const details = button.closest("details");
+  assert.ok(details);
+  details.open = true;
+  details.dispatchEvent(new window.Event("toggle"));
+  button.focus();
+  const first = f.listing.entries[0];
+  assert.ok(first);
+  f.load(async () => ({ ...f.listing, entries: [{ ...first, id: "s2", label: "New version" }, first] }));
+  await f.owner.renderHistory();
+  assert.equal(document.activeElement?.getAttribute("data-action"), "restore-snapshot");
+  assert.equal(document.activeElement?.getAttribute("data-id"), "s1");
+  assert.match(document.getElementById("history-list")?.textContent ?? "", /New version/);
+  f.load(async () => ({ ...f.listing, entries: [{ ...first, id: "s2", label: "New version" }] }));
+  await f.owner.renderHistory();
+  assert.equal(document.activeElement?.getAttribute("data-action"), "restore-snapshot");
+  assert.equal(document.activeElement?.getAttribute("data-id"), "s2");
+});
+
 test("a history listing that finishes after disposal cannot repaint a new mount", async () => {
   const f = setup();
   let resolve!: (value: Listing) => void;

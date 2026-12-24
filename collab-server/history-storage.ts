@@ -135,8 +135,8 @@ export function historyStorage(db: DatabaseSync, journal: ReturnType<typeof upda
     },
     store(
       script: string, document: Doc, state: Uint8Array, editors: ReadonlySet<string> | undefined, reconnect: boolean,
-      appliedThrough: number, quarantine?: Parameters<typeof journal.settle>[3], pendingHead?: Uint8Array, onVersionStored?: () => void
-    ): void {
+      appliedThrough: number, quarantine?: Parameters<typeof journal.settle>[3], pendingHead?: Uint8Array
+    ): boolean {
       const current = snapshot(document);
       if (!quarantine) state = encodeJournalHead(document, current, pendingHead, state);
       const last = latest.get(script);
@@ -159,7 +159,7 @@ export function historyStorage(db: DatabaseSync, journal: ReturnType<typeof upda
       const needsVerification = appliedThrough > 0 && journal.quarantined(script);
       const saved = !encoded ? loadHead(script) : null;
       const unchanged = !encoded && saved !== null && Buffer.compare(saved, state) === 0;
-      if (unchanged && appliedThrough === 0) return;
+      if (unchanged && appliedThrough === 0) return false;
       db.exec("BEGIN IMMEDIATE");
       let stored: boolean;
       try {
@@ -182,7 +182,14 @@ export function historyStorage(db: DatabaseSync, journal: ReturnType<typeof upda
         if (db.isTransaction) db.exec("ROLLBACK");
         throw error;
       }
-      if (stored && encoded) onVersionStored?.();
+      return stored && encoded !== null;
     }
   };
+}
+
+export function storeAndNotifyHistory(store: () => boolean, storageFailed: (error: unknown) => never, notify: () => void): void {
+  let stored: boolean;
+  try { stored = store(); } catch (error) { return storageFailed(error); }
+  if (!stored) return;
+  try { notify(); } catch { process.stderr.write("Could not send a version history notification.\n"); }
 }

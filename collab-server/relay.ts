@@ -16,7 +16,7 @@ import { relayAccounts } from "./accounts.ts";
 import { backupRelay } from "./backup.ts";
 import { RelayError, relayConfig } from "./config.ts";
 import { relayDiagnostics } from "./diagnostics.ts";
-import { historyStorage } from "./history-storage.ts";
+import { historyStorage, storeAndNotifyHistory } from "./history-storage.ts";
 import type { RestoreActor } from "./history-storage.ts";
 import { historyRequests } from "./history-http.ts";
 import {
@@ -188,15 +188,13 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
       }
     },
     async store({ document, documentName, state }) {
-      try {
-        diagnostics.timeStore(() => history.store(documentName, document, state,
+      storeAndNotifyHistory(() => diagnostics.timeStore(() => history.store(documentName, document, state,
           editingNames.get(document), reconnecting.has(document), appliedThrough.get(document) ?? 0,
-          undefined, pendingHeads.get(document), () => document.broadcastStateless(HISTORY_VERSION_STORED)));
-      } catch (error) {
+          undefined, pendingHeads.get(document))), error => {
         lastStorageFailure = { at: new Date().toISOString(), reason: "document-store-failed" };
         if (shutdown) failShutdown("Relay shutdown failed. The last edits were not stored.");
         throw error;
-      }
+      }, () => document.broadcastStateless(HISTORY_VERSION_STORED));
       editingNames.delete(document);
       reconnecting.delete(document);
     }
