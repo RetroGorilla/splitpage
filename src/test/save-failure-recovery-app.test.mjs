@@ -342,6 +342,64 @@ test("Save a copy that waits only a moment, or does not wait at all, says nothin
   assert.deepEqual(waitingCopyNotices(), []);
 }));
 
+test("a second Save a copy pressed after the notice is told again that it is waiting", beat(async (t, clock) => {
+  const copy = createHeldFileHandle({ name: "second.splitpage" });
+  const stuck = await copyBehindAStuckSave(async () => copy.handle);
+  clock.tick(5000);
+  assert.equal(waitingCopyNotices().length, 1);
+  clearToasts();
+  const again = saveDoc({ saveAs: true });
+  clock.tick(5000);
+  assert.equal(waitingCopyNotices().length, 1, toasts().join(" | "));
+  await stuck.release();
+  await again;
+}));
+
+async function openStuck(name, id) {
+  const target = createHeldFileHandle({
+    name: name + ".splitpage", text: buildSplitpageFile(exportDocumentOf(script(name, { docId: ID(id) }))), lastModified: 1000
+  });
+  await openFrom(target.handle);
+  clearToasts();
+  edit("Typed in " + name + ".");
+  target.holdOp("write", 1);
+  const saved = saveDoc();
+  await target.arrivedAt("write", 1);
+  return async () => { target.releaseOp("write"); await saved; };
+}
+
+test("a copy left waiting in one script says nothing over the next, whose own waiting copy is told", beat(async (t, clock) => {
+  const copy = createHeldFileHandle({ name: "moved.splitpage" });
+  const first = await copyBehindAStuckSave(async () => copy.handle);
+  clock.tick(1000);
+  const releaseSecond = await openStuck("Second", "7");
+  clock.tick(10000);
+  assert.deepEqual(waitingCopyNotices(), []);
+  const release = await openStuck("Third", "8");
+  const copied = saveDoc({ saveAs: true });
+  clock.tick(5000);
+  assert.equal(waitingCopyNotices().length, 1, toasts().join(" | "));
+  await release();
+  await copied;
+  await releaseSecond();
+  await first.release();
+}));
+
+test("a copy asked for in another script while one is still counting down gets its own notice", beat(async (t, clock) => {
+  const copy = createHeldFileHandle({ name: "countdown.splitpage" });
+  const first = await copyBehindAStuckSave(async () => copy.handle);
+  clock.tick(1000);
+  const release = await openStuck("Other", "9");
+  const copied = saveDoc({ saveAs: true });
+  clock.tick(4999);
+  assert.deepEqual(waitingCopyNotices(), []);
+  clock.tick(1);
+  assert.equal(waitingCopyNotices().length, 1, toasts().join(" | "));
+  await release();
+  await copied;
+  await first.release();
+}));
+
 test("a waiting copy whose picker the browser then refuses says to try again", beat(async () => {
   const stuck = await copyBehindAStuckSave(async () => {
     throw new DOMException("Must be handling a user gesture to show a file picker.", "SecurityError");

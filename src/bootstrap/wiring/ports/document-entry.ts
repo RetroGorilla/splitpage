@@ -5,7 +5,7 @@ import { desktopPort } from "../../../adapters/desktop/desktop-port.ts";
 import { notices } from "./effects.ts";
 import { entryCapabilities } from "./capabilities.ts";
 import { writeOpenBoxes } from "./open-boxes.ts";
-import { collaborationState, showSharedRecovery } from "../collaboration-owner.ts";
+import { sharedTextWriteError, showSharedRecovery } from "../collaboration-owner.ts";
 
 declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
 
@@ -25,7 +25,7 @@ export const documentEntry: DocumentEntryAdmission = { before: () => {
     }
     return null;
   }
-  const failed = result.reason === "shared-copy-unsaved" ? collaborationState().snapshot().localWriteError : null;
+  const failed = result.reason === "shared-copy-unsaved" ? sharedTextWriteError() : null;
   notices.show(failed ? "Your last words could not be saved on this device. " + failed.message
     : result.reason === "shared-copy-unsaved" ? "Your last words are still being saved on this device. Try again in a moment."
     : "This is not available in a shared session yet.", "warn");

@@ -25,7 +25,7 @@ import { ACCESS_CHANGED_REOPEN, canReenterLinkPassword, isPermanentCollaboration
 import type { CollaborationLocalWriteError } from "../../application/collaboration/state.ts";
 import { sanitizeHtml } from "../richtext.ts";
 import { guardUnload, waitDuringLifetime } from "../startup/page-lifetime.ts";
-import { collaborationState, setSharedRetryLocalWrite } from "./collaboration-owner.ts";
+import { collaborationState, setSharedRetryLocalWrite, setSharedTextWriteError } from "./collaboration-owner.ts";
 import { notifyDesktopDocumentState, trackSharedDesktopUnsaved } from "./desktop-owners.ts";
 import { notices } from "./ports/effects.ts";
 import { browserSharedCatalogue } from "./ports/shared-scripts.ts";
@@ -494,6 +494,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
       let fileCopy: ReturnType<typeof openSharedFileCopy> | undefined;
       const syncLocalError = () => {
         if (!sessionCurrent()) return;
+        setSharedTextWriteError(docWriteError);
         collaborationState().setLocalWriteError(docWriteError ?? pictureWriteError);
       };
       let liveRelay: ReturnType<typeof openNativeRelay> | undefined;
@@ -996,7 +997,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
             if (!sessionCurrent() || replica.session.isClosingOrClosed()) return;
             docWriteError = null;
             pictureWriteError = null;
-            collaborationState().setLocalWriteError(null);
+            syncLocalError();
             if (replica.hasUnstoredChanges()) {
               collaborationState().setLocalPending(true);
               try {

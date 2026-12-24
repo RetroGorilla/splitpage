@@ -64,7 +64,8 @@ interface Started {
   readonly place: () => unknown;
   readonly due: { place: unknown };
   readonly timers: Pick<TimerPort, "start" | "stop">;
-  readonly copies: { begun: number; hush: (() => void) | null };
+  readonly copies: { begun: number; waiting: { readonly epoch: number; readonly hush: () => void } | null };
+  readonly epoch: () => number;
 }
 
 let started: Started | null = null;
@@ -157,7 +158,7 @@ function writeThrough(mine: Started, job: LegacySaveJob): Promise<WriterResult> 
   }
   if (job.request.kind === "saveAs") {
     mine.copies.begun++;
-    mine.copies.hush?.();
+    mine.copies.waiting?.hush();
   }
   const place = mine.place();
   const destination = mine.destinations.taking(job.request, place);
@@ -193,7 +194,8 @@ export function startSaves(ports: LegacySavePorts, timers: Pick<TimerPort, "star
     due: { place: null },
     place: ports.destination,
     timers,
-    copies: { begun: 0, hush: null }
+    copies: { begun: 0, waiting: null },
+    epoch: () => ports.ownership.capture().epoch
   });
   started = mine;
   const stopChanges = mine.coordinator.onChange(announce);
@@ -201,7 +203,7 @@ export function startSaves(ports: LegacySavePorts, timers: Pick<TimerPort, "star
     stopChanges();
     if (started === mine) started = null;
     openBoxes.rest();
-    mine.copies.hush?.();
+    mine.copies.waiting?.hush();
     mine.autosave.stop();
     mine.coordinator.stop();
     mine.conflicts.stop();
@@ -439,14 +441,20 @@ const COPY_WAITING_MS = 5000;
 const COPY_WAITING = "The last save has not finished, so this copy is waiting for it. Export still works if you need a copy now.";
 
 function sayIfKeptWaiting(mine: Started, saved: Promise<unknown>): void {
-  if (mine.copies.hush) return;
-  const timer = mine.timers.start(() => { showToast(COPY_WAITING, "warn"); }, COPY_WAITING_MS);
+  const epoch = mine.epoch();
+  if (mine.copies.waiting?.epoch === epoch) return;
+  mine.copies.waiting?.hush();
   const hush = (): void => {
-    if (mine.copies.hush !== hush) return;
-    mine.copies.hush = null;
+    if (mine.copies.waiting?.hush !== hush) return;
+    mine.copies.waiting = null;
     mine.timers.stop(timer);
   };
-  mine.copies.hush = hush;
+  const timer = mine.timers.start(() => {
+    hush();
+    // why: a copy asked for in a script since replaced is dropped, and Export would give the script on screen
+    if (mine.epoch() === epoch) showToast(COPY_WAITING, "warn");
+  }, COPY_WAITING_MS);
+  mine.copies.waiting = { epoch, hush };
   void saved.then(hush, hush);
 }
 

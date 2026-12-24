@@ -21,6 +21,7 @@ import { localWriteErrorMessage, MERGE_TOO_LARGE_MESSAGE } from "../../../../src
 import { sharedSaveStatus } from "../../../../src/application/save/status.ts";
 import { openSettings } from "../../../../src/application/settings-actions.ts";
 import { addGalleryPicture } from "../../../../src/core/document/gallery.ts";
+import { setCellSelection } from "../../../../src/features/common/cell-selection.ts";
 import { collaborationState } from "../../../../src/bootstrap/wiring/collaboration-owner.ts";
 import { toggleFileMenu } from "../../../../src/bootstrap/wiring/file-menu-controls.ts";
 import { localFileMenuControls } from "../../../../src/bootstrap/wiring/local-files.ts";
@@ -660,6 +661,18 @@ test("picture persist failure shows Could not save on this device, opens banner,
 
   await waitUntil(() => el("btn-save").textContent === "Could not save on this device", t.signal);
   assert.equal(el("save-error-banner").hidden, false);
+
+  const said: string[] = [];
+  t.mock.method(notices, "show", (message: string) => { said.push(message); });
+  const narration = document.querySelector<HTMLElement>('#rows .cell-editable[data-field="audioText"]');
+  assert.ok(narration);
+  narration.focus();
+  setCellSelection(narration, 0);
+  narration.dispatchEvent(new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: "Unstored " }));
+  assert.match(narration.textContent ?? "", /^Unstored /);
+  assert.deepEqual(documentEntry.before(), { refused: "shared-copy-unsaved" });
+  assert.equal(said.at(-1), "Your last words are still being saved on this device. Try again in a moment.",
+    "only the picture failed, so the words are not said to be lost");
 
   failBlobPersist = false;
   putFinish.resolve(new Response(null, { status: 201 }));

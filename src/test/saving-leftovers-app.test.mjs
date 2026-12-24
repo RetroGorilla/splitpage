@@ -322,13 +322,13 @@ for (const format4 of [false, true]) {
     assert.equal((await requestSave({ kind: "save" })).kind, "saved", "the next Save finds its own file");
   });
 
-  for (const how of ["fails", "is cancelled"]) beat("a first save that " + how + " lets the new script's save of that file go on", async (t) => {
+  for (const how of ["fails", "is blocked by the browser"]) beat("a first save that " + how + " lets the new script's save of that file go on", async (t) => {
     const { file, save } = await firstSaving(t, format4);
     const second = replacedInto(file.twin(), "Brand new.");
     await turns();
     file.failNext("close", how === "fails" ? new Error("No space.") : new DOMException("Stopped.", "AbortError"));
     file.releaseOp("close");
-    assert.equal((await save).kind, how === "fails" ? "failed" : "cancelled");
+    assert.equal((await save).kind, "failed");
     assert.equal((await second).kind, "saved");
     await turns();
     assert.deepEqual([written(file), file.commits.length, unsavedChanges()], ["Brand new.", 1, false]);

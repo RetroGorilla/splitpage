@@ -32,7 +32,6 @@ function saveBackItemState(): ImportSaveItem {
 
 const WRITTEN_BACK: WriterResult = Object.freeze({ kind: "saved" });
 const WRITEBACK_FAILED: WriterResult = Object.freeze({ kind: "failed" });
-const WRITEBACK_CANCELLED: WriterResult = Object.freeze({ kind: "cancelled" });
 const FILE_CHANGED = "The file changed on disk since it was opened";
 const NOTHING_IMPORTED: WriterResult = Object.freeze({ kind: "refused", reason: "The document has no imported file to write back to" });
 const IMPORT_REPLACED: WriterResult = Object.freeze({ kind: "refused", reason: "The imported file this write back was asked for is no longer open" });
@@ -107,7 +106,6 @@ async function writeBackToFile(job: SaveJob<ImportSaveRequest>): Promise<WriterR
       return WRITTEN_BACK;
     } catch (err) {
       if (!stillWritingBack(job, imported)) { await discardWritable(writable); return IMPORT_REPLACED; }
-      if (err && (err as Error).name === "AbortError") return WRITEBACK_CANCELLED;
       amendHome(imported, { inPlace: false });
     }
   }
