@@ -16,6 +16,7 @@ function setup() {
   localStorage.clear();
   const actions = createActionRegistry();
   const calls: string[] = [];
+  const doc = fakeDocument();
   let listing = false;
   let fileOpen = true;
   actions.register({ id: "close-file-menu", label: "Close", group: "File", availability: () => ({ enabled: true, visible: false }), run: () => { calls.push("close-file"); fileOpen = false; } });
@@ -24,7 +25,7 @@ function setup() {
   const ports: CommandMenuPorts = {
     actions,
     exports: { exporters: () => [] },
-    document: fakeDocument().document,
+    document: doc.document,
     selection: createEditorSelection<Element, Range, Element>({ epoch: () => 1, order: () => [], keys: () => [] }),
     screen: {
       launcherShown: () => !el("cmdk").hidden,
@@ -36,7 +37,7 @@ function setup() {
     fileMenuOpen: () => fileOpen,
     refreshFileMenu: () => { calls.push("refresh"); }
   };
-  return { ports, calls, actions };
+  return { ports, calls, actions, doc };
 }
 
 function el(id: string): HTMLElement {
@@ -76,6 +77,32 @@ test("command menu mounts with fake ports, lists live availability, runs command
     unregister();
     mounted.dispose();
   }
+});
+
+test("a document change leaves the open menu's rows in place unless one of them changed", async (t) => {
+  const h = setup();
+  let locked = false;
+  h.actions.register({ id: "test-lock", label: "Lock", group: "View", availability: () => ({ enabled: !locked, reason: locked ? "Locked" : "" }), run: () => {} });
+  const mounted = startCommandMenu(h.ports);
+  try {
+    mounted.openCommandMenu();
+    const row = (id: string) => document.querySelector<HTMLElement>('[data-cmd="' + id + '"]') as HTMLElement;
+    const zebra = row("test-zebra"), lock = row("test-lock");
+    lock.dispatchEvent(new window.MouseEvent("mousemove", { bubbles: true }));
+    const scrolled = t.mock.method(window.HTMLElement.prototype, "scrollIntoView", () => {});
+    h.doc.replace(null);
+    await Promise.resolve();
+    assert.equal(row("test-zebra"), zebra);
+    assert.equal(row("test-lock"), lock);
+    assert.equal(scrolled.mock.callCount(), 0);
+    assert.equal(el("cmdk-list").querySelector(".is-active"), lock);
+    locked = true;
+    h.doc.replace(null);
+    await Promise.resolve();
+    assert.equal(row("test-lock").getAttribute("aria-disabled"), "true");
+    row("test-zebra").click();
+    assert.deepEqual(h.calls.filter(call => call === "zebra"), ["zebra"]);
+  } finally { mounted.dispose(); }
 });
 
 test("the command menu keeps its list until its fade ends, takes no keys meanwhile and can open again", async () => {

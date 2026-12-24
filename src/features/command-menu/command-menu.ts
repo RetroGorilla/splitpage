@@ -145,6 +145,7 @@ export function commandResults(query: unknown) {
 }
 
 let shown: Result[] = [];
+let drawn = "";
 let active = -1;
 let returnFocus: HeldFocus | null = null;
 
@@ -186,6 +187,7 @@ function renderList(keep?: string) {
   const terms = input.value.trim().toLowerCase().split(/\s+/).filter(Boolean);
   shown = [];
   if (!results.length) {
+    drawn = "";
     list.innerHTML = '<div class="cmdk-empty">No command matches “' + escapeHtml(input.value.trim()) + '”.</div>';
     setActive(-1);
     return;
@@ -208,7 +210,9 @@ function renderList(keep?: string) {
     });
     html += '</div>';
   });
-  list.innerHTML = html;
+  // why: redrawing the same rows under the pointer loses the click and scrolls back to the active row
+  if (keep !== undefined && html === drawn) return;
+  list.innerHTML = drawn = html;
   const kept = keep === undefined ? -1 : shown.findIndex(it => it.cmd.id === keep && !it.view.disabled);
   const first = shown.findIndex(function (it) { return !it.view.disabled; });
   setActive(kept >= 0 ? kept : Math.max(0, first));
