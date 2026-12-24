@@ -563,7 +563,7 @@ test("#2447: the last words are taken when the script is left and dropped when i
   w.coordinator.noteChange();
   const done = w.coordinator.request({ kind: "save" });
   nth(w, 0).job.writesInPlace(Object.freeze({ handle: "file-a" }), {
-    take: function (_waiting, automatic) { log.push("take:" + String(automatic)); },
+    take: function (_waiting, automatic) { log.push("take:" + String(automatic)); return "answered"; },
     drop: function () { log.push("drop"); }
   });
   const write = w.coordinator.writingInPlace()[0];
@@ -588,4 +588,28 @@ test("F2: a writer that says it writes in place after its save already failed is
   await turns();
   job.writesInPlace(Object.freeze({ handle: "file-a" }));
   assert.deepEqual(w.coordinator.writingInPlace(), []);
+});
+
+test("a picked save takes the last words, or gives way and frees the file its script has", async () => {
+  for (const answer of ["answered", "gives way"] as const) {
+    const w = world();
+    const log: string[] = [];
+    w.coordinator.noteChange();
+    const copying = w.coordinator.request({ kind: "saveAs" });
+    nth(w, 0).job.writesTo(place("file-b"), {
+      take: function (waiting, automatic) { log.push(waiting.length + ":" + String(automatic)); return answer; },
+      drop: function () { log.push("drop"); }
+    });
+    assert.equal(w.coordinator.leave(true), answer === "answered");
+    w.coordinator.stayed();
+    assert.deepEqual(log, ["0:true", "drop"]);
+    const own = w.coordinator.request({ kind: "save" });
+    assert.equal(w.pending.length, answer === "answered" ? 1 : 2, "the script's own file is free only once the copy gives way");
+    nth(w, 0).answer(answer === "answered" ? SAVED : { kind: "cancelled" });
+    await copying;
+    await turns();
+    nth(w, 1).answer(SAVED);
+    await own;
+    assert.equal(w.coordinator.leave(true), false, "a settled save takes nothing");
+  }
 });

@@ -34,7 +34,7 @@ export interface SaveJob<R> {
   readonly sameDocument: () => boolean;
   readonly alive: () => boolean;
   readonly moved: () => void;
-  readonly writesTo: (identity: unknown) => void;
+  readonly writesTo: (identity: unknown, last?: LastWords<R>) => void;
   readonly writesInPlace: (identity: unknown, last?: LastWords<R>) => void;
   readonly landed: (steps: SaveLanding) => void;
 }
@@ -50,6 +50,7 @@ export interface SaveWriterPort<R> {
 
 export interface SaveReportPort<R> {
   readonly obsolete: (request: R, here: boolean) => void;
+  readonly neverRun?: (request: R) => void;
 }
 
 export interface SaveCoordinatorPorts<R> {
@@ -76,14 +77,17 @@ export interface PickedWrite {
   readonly ofLiveScript: () => boolean;
 }
 
-export interface InPlaceWrite extends ActiveWrite {
-  readonly generation: number;
-  readonly leaving: (automatic: boolean) => void;
+interface LeavableWrite {
+  readonly leaving: (automatic: boolean) => boolean;
   readonly stayed: () => void;
 }
 
+export interface InPlaceWrite extends ActiveWrite, LeavableWrite {
+  readonly generation: number;
+}
+
 export interface LastWords<R> {
-  readonly take: (waiting: readonly R[], automatic: boolean) => void;
+  readonly take: (waiting: readonly R[], automatic: boolean) => "answered" | "gives way";
   readonly drop: () => void;
 }
 
@@ -96,6 +100,8 @@ export interface SaveCoordinator<R, B> {
   readonly writing: () => readonly ActiveWrite[];
   readonly onWritten: (listener: (write: ActiveWrite) => void) => () => void;
   readonly writingInPlace: () => readonly InPlaceWrite[];
+  readonly leave: (automatic: boolean) => boolean;
+  readonly stayed: () => void;
   readonly startsNow: () => boolean;
   readonly waiting: () => number;
   readonly waitingHere: () => boolean;
@@ -124,6 +130,7 @@ interface Queue<R> {
   active: boolean;
   writing: ActiveWrite | null;
   inPlace: InPlaceWrite | null;
+  leavable: LeavableWrite | null;
   running: (() => boolean) | null;
 }
 
@@ -183,7 +190,7 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
       if (!yields(q, key)) return q;
       q.key = q.also.shift() as DestinationKey;
     }
-    const made: Queue<R> = { key: key, also: [], entries: [], active: false, writing: null, inPlace: null, running: null };
+    const made: Queue<R> = { key: key, also: [], entries: [], active: false, writing: null, inPlace: null, leavable: null, running: null };
     queues.push(made);
     return made;
   }
@@ -227,6 +234,7 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
     const epoch = ports.ownership.capture().epoch;
     while (entry && entry.epoch !== epoch) {
       ports.report.obsolete(entry.request, false);
+      ports.report.neverRun?.(entry.request);
       entry.settle({ kind: "obsolete", here: false });
       entry = queue.entries.shift();
     }
@@ -257,6 +265,24 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
       if (steps) steps.current();
       return true;
     };
+    const leavable = (last?: LastWords<R>): LeavableWrite => {
+      const here = () => {
+        const now = ports.ownership.capture();
+        // why: a history restore starts a new epoch, but this is still the script and the file this save is for
+        return !ended && !stopped && now.docId === operation.docId && now.destination === operation.destination ? now : null;
+      };
+      return queue.leavable = {
+        leaving: automatic => {
+          const now = here();
+          if (!now) return false;
+          if (last?.take(queue.entries.filter(entry => entry.epoch === now.epoch).map(entry => entry.request), automatic) !== "gives way") return true;
+          // why: a save that gives way must not hold back the last words from the file the script has
+          queue.key = queue.also.shift() ?? queue.key;
+          return false;
+        },
+        stayed: () => { if (here()) last?.drop(); }
+      };
+    };
     const job: SaveJob<R> = Object.freeze({
       request: current.request,
       generation: generation,
@@ -269,24 +295,18 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
         operation = ports.ownership.capture();
         follow(queue);
       },
-      writesTo: function (identity: unknown) {
+      writesTo: function (identity: unknown, last?: LastWords<R>) {
         if (stopped) return;
         writing = identity;
-        if (!ended) queue.writing = Object.freeze({ identity, settled: current.done });
+        if (!ended) {
+          queue.writing = Object.freeze({ identity, settled: current.done });
+          leavable(last);
+        }
         const key = ports.destination.keyOf(identity);
         if (!answers(queue, key) && !claimed(queue, key)) queue.also.push(key);
       },
       writesInPlace: function (identity: unknown, last?: LastWords<R>) {
-        if (!stopped && !ended) queue.writing = queue.inPlace = Object.freeze({
-          identity, generation, settled: current.done,
-          leaving: (automatic: boolean) => {
-            const now = ports.ownership.capture();
-            // why: a history restore starts a new epoch, but this is still the script and the file this save is for
-            if (ended || stopped || now.docId !== operation.docId || now.destination !== operation.destination) return;
-            last?.take(queue.entries.filter(entry => entry.epoch === now.epoch).map(entry => entry.request), automatic);
-          },
-          stayed: () => { if (!ended) last?.drop(); }
-        });
+        if (!stopped && !ended) queue.writing = queue.inPlace = Object.freeze({ identity, generation, settled: current.done, ...leavable(last) });
       },
       landed: function (steps: SaveLanding) { decide(steps); }
     });
@@ -303,7 +323,7 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
         const write = queue.writing;
         ended = true;
         queue.active = false;
-        queue.writing = queue.inPlace = null;
+        queue.writing = queue.inPlace = queue.leavable = null;
         queue.running = null;
         if (queue.also.splice(0).length && !stopped) follow(queue);
         const told = activeCount;
@@ -389,6 +409,8 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
     writingInPlace: function () {
       return queues.flatMap(function (q) { return q.active && q.inPlace ? [q.inPlace] : []; });
     },
+    leave: function (automatic: boolean) { return queues.some(function (q) { return q.leavable?.leaving(automatic) === true; }); },
+    stayed: function () { queues.forEach(function (q) { q.leavable?.stayed(); }); },
     startsNow: function () {
       const key = keyNow();
       return !queues.some(function (q) { return q.active && (q.running?.() === true || (answers(q, key) && !yields(q, key))); });

@@ -14,7 +14,7 @@ import type {
   WriterResult
 } from "../../application/save/coordinator.ts";
 import { createSaveDestinations } from "../../application/save/destinations.ts";
-import { FILE_CHANGED, createFileConflicts, previousNotSaved } from "../../application/save/file-conflict.ts";
+import { COPY_NEVER_BEGUN, FILE_CHANGED, createFileConflicts, previousNotSaved } from "../../application/save/file-conflict.ts";
 import type { FileConflicts } from "../../application/save/file-conflict.ts";
 import type { SaveDestination, SaveDestinations } from "../../application/save/destinations.ts";
 import type { SaveChange } from "../../application/save/save-state.ts";
@@ -176,7 +176,10 @@ export function startSaves(ports: LegacySavePorts, timers: Pick<TimerPort, "star
       ownership: ports.ownership,
       destination: { current: ports.destination, keyOf: ports.keyOf },
       writer: { write: function (job) { return writeThrough(mine, job); } },
-      report: { obsolete: ports.obsolete },
+      report: {
+        obsolete: ports.obsolete,
+        neverRun: request => { if (request.kind === "saveAs") showToast(COPY_NEVER_BEGUN, "warn"); }
+      },
       join: joinSaves
     }),
     autosave: createAutoSavePolicy({
@@ -369,14 +372,14 @@ export function autoSaveNewer(): void {
 export function saveBeforeLeaving(): void {
   const now = started;
   if (!now || !unsavedEdits() || now.conflicts.current() || !now.capability.saveDestinations().allowed) return;
-  const automatic = now.autosave.may(autoSaveTarget());
+  const target = autoSaveTarget();
   const due = now.autosave.pending() || now.due.place === now.place();
-  const writing = currentWrite();
-  if (writing) writing.leaving(automatic);
-  else if (automatic && due) void requestSave(AUTOSAVE_REQUEST);
+  // why: a script whose first Save is being written has no file yet, but autosave would write to that one
+  if (now.coordinator.leave(now.autosave.may(target ?? "file"))) return;
+  if (now.autosave.may(target) && due) void requestSave(AUTOSAVE_REQUEST);
 }
 
-export function stayedAfterAll(): void { currentWrite()?.stayed(); }
+export function stayedAfterAll(): void { started?.coordinator.stayed(); }
 
 export function queueAutoSave(): void {
   const now = live();

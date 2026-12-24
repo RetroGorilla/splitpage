@@ -252,6 +252,20 @@ test("autosave quietly schedules another attempt when a tab holds the file lock"
   assert.equal(unsavedChanges(), false);
 });
 
+testOnBothEditors("a Save of a saved script that finds the file locked leaves it saved", async t => {
+  const doc = script("Base.");
+  const file = heldFile(t, "saved-busy.splitpage", doc);
+  open(doc, file);
+  const release = await lockFile(file.handle);
+  assert.equal(typeof release, "function");
+  try {
+    assert.equal((await requestSave({ kind: "save" })).kind, "refused");
+    assert.equal(unsavedChanges(), false);
+  } finally {
+    release();
+  }
+});
+
 testOnBothEditors("manual Save retries automatically when a different file has the same name", async t => {
   const doc = script("Base.");
   const file = heldFile(t, "same-name.splitpage", doc);

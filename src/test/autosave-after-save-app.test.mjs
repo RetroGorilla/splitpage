@@ -196,8 +196,8 @@ for (const format4 of [false, true]) {
     await saving;
     assert.equal(autoSavePolicy().pending(), false);
     await wait(20000);
-    assert.deepEqual([file.commits.length, currentHome().kind], [1, "none"]);
-    assert.equal(written(file), "First. One.");
+    assert.deepEqual([file.commits.length, currentHome().kind], [2, "none"]);
+    assert.equal(written(file), "Newer. First. One.", "the file gets its own last words and nothing of the new script");
   });
 
   beat("with autosave off the newer words wait for Save, and switching it on writes them", async (t) => {

@@ -11,7 +11,7 @@ import { dismissSaveAdvice, warnImagesLeftOut } from "./effects-owner.ts";
 import { captureExportDocument } from "./export-capture.ts";
 import { amendHome, currentHome, documentLocation, fileHome, setHome } from "./location-owner.ts";
 import { getEditorName, onPreferenceChange, preferences } from "./preferences-owner.ts";
-import { autoSaveNewer, autoSavePolicy, confirmSavedNow, flushAutoSave, followAutoSavePreference, haltAutoSave, resumeAutoSave, saveChanges, savesWriting, unsavedEdits } from "./save-owners.ts";
+import { autoSaveNewer, autoSavePolicy, confirmSavedNow, flushAutoSave, followAutoSavePreference, haltAutoSave, markUnsaved, resumeAutoSave, saveChanges, savesWriting, unsavedEdits } from "./save-owners.ts";
 import { activeBackend } from "./shared-session.ts";
 import { onDocumentReplaced, runDocumentEdit } from "./session-owner.ts";
 import { keepNotSavedCopy, keptTextSaved } from "./not-saved-copies.ts";
@@ -85,6 +85,7 @@ function fileSavingPorts(deferred: FileSavingDeferredPorts): FileSavingPorts {
     saves: {
       policy: () => autoSavePolicy(),
       confirmSavedNow: () => { confirmSavedNow(); },
+      markUnsaved: () => { if (!unsavedEdits()) markUnsaved(); },
       autoSaveNewer: () => { autoSaveNewer(); },
       halt: (reason) => { haltAutoSave(reason); },
       resume: () => { resumeAutoSave(); },

@@ -105,7 +105,7 @@ function harness(t: TestContext, mode: "assets" | "picker" | "bundle" | "failure
       }, holds: async () => true, same: async (a, b) => a === b, fingerprint: async () => "1:0", hold: () => {}, release: () => {}, isAbort: () => false
     },
     delivery: { deliver: async () => { throw new Error("unexpected download"); } },
-    saves: { policy: autoSavePolicy, confirmSavedNow: () => { touch("confirm clean"); confirmSavedNow(); }, autoSaveNewer: () => { touch("autosave newer"); }, changes: saveChanges, unsaved: () => true, writing: () => [],
+    saves: { policy: autoSavePolicy, confirmSavedNow: () => { touch("confirm clean"); confirmSavedNow(); }, markUnsaved: () => { touch("mark unsaved"); }, autoSaveNewer: () => { touch("autosave newer"); }, changes: saveChanges, unsaved: () => true, writing: () => [],
       halt: () => { touch("halt"); }, resume: () => { touch("resume"); } },
     notices: { ...notices.notices, imagesLeftOut: () => {}, downloaded: () => {} },
     preferences: { editorName: () => "Editor", autosave: () => true }, page: { getElementById: () => null },
@@ -164,7 +164,9 @@ for (const mode of ["standalone", "shared"] as const) {
     assert.deepEqual(h.remembered, []);
     assert.deepEqual(h.effects, []);
     assert.equal(h.location.home(), home);
-    assert.deepEqual(h.notices.shown, []);
+    assert.deepEqual(h.notices.shown.map(({ message, kind, label, action }) => [message, kind, label, action]), [[
+      "Nothing was saved to copy.splitpage, because another script or version was opened before the file was written.", "warn", undefined, undefined
+    ]]);
     assert.equal(h.clock.armed(), 0);
   });
 
@@ -180,7 +182,9 @@ for (const mode of ["standalone", "shared"] as const) {
     assert.deepEqual(h.writes, [["copy.splitpage", "Captured standalone text."]]);
     assert.deepEqual(h.remembered, []);
     assert.deepEqual(h.effects, []);
-    assert.deepEqual(h.notices.shown, []);
+    assert.deepEqual(h.notices.shown.map(({ message, kind, label, action }) => [message, kind, label, action]), [[
+      "Could not save to copy.splitpage — write failed. Look for your last changes in Version history.", "error", undefined, undefined
+    ]]);
     assert.equal(h.clock.armed(), 0);
   });
 

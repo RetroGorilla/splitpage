@@ -34,7 +34,7 @@ export interface SaveCompletionPorts<B = ValidatedDocument, P extends B = B> {
   readonly document: Pick<FileSavingPorts["document"], "stamp">;
   readonly location: Pick<DocumentLocation<B>, "markWrittenOut" | "amendHome">;
   readonly deferred: FileSavingDeferredPorts<P>;
-  readonly saves: Pick<FileSavingPorts["saves"], "changes" | "confirmSavedNow" | "autoSaveNewer">;
+  readonly saves: Pick<FileSavingPorts["saves"], "changes" | "confirmSavedNow" | "markUnsaved" | "autoSaveNewer">;
 }
 
 export interface SaveCompletion<B = ValidatedDocument, P extends B = B> {
@@ -74,7 +74,11 @@ export function createSaveCompletion<B, P extends B = B>(ports: SaveCompletionPo
     }
     const savedChanges = write.seqAtSave + (write.naming ? 1 : 0) + (relinked === "applied" ? 1 : 0);
     if (named && relinked !== "refused" && ports.saves.changes() === savedChanges) ports.saves.confirmSavedNow();
-    else if (ports.saves.changes() > write.seqAtSave) ports.saves.autoSaveNewer();
+    else if (ports.saves.changes() > write.seqAtSave) {
+      // why: another file's save can have marked these words saved, but the file the script has now lacks them
+      ports.saves.markUnsaved();
+      ports.saves.autoSaveNewer();
+    }
   }
 
   return Object.freeze({ confirmWrite, recordLanding, adoptSavedCopyDocId });
