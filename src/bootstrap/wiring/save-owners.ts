@@ -361,6 +361,8 @@ export function autoSaveArmed(): boolean {
 
 // why: words typed while a first Save is written armed no autosave, because the script had no file yet
 export function autoSaveNewer(): void {
+  // why: another file's save can have marked the script clean, but the file it has now does not hold these words
+  if (!unsavedEdits()) markUnsaved();
   if (!live().autosave.pending()) scheduleAutoSave();
 }
 

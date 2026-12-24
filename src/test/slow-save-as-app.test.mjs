@@ -6,11 +6,13 @@ import { createHeldFileHandle } from "./_m4-matrix.mjs";
 import { openSoloDocument, replaceNarration as edit, testOnBothEditors } from "./_m4-solo.mjs";
 import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
+import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
+import { sharedEntry } from "../bootstrap/wiring/shared-entry.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
 import { historyOwner } from "../bootstrap/wiring/history.ts";
 import { currentHome, documentLocation, setHome } from "../bootstrap/wiring/location-owner.ts";
-import { autoSavePolicy, confirmSavedNow, requestSave, savesWriting, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { autoSavePolicy, confirmSavedNow, requestSave, savesWriting, canQueueSave, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { documentTransitions, openDocument } from "../bootstrap/wiring/transition-owners.ts";
 
@@ -63,7 +65,7 @@ async function begin(t, autosave = true) {
   setAutoSaveEnabled(autosave);
 }
 
-async function savingAs(t, { stage = "close", autosave = true } = {}) {
+async function savingAs(t, { stage = "close", autosave = true, typed = true } = {}) {
   await begin(t, autosave);
   const original = createHeldFileHandle({ name: "original.splitpage", text: bytes(script("Pilot")) });
   await open(original);
@@ -73,7 +75,7 @@ async function savingAs(t, { stage = "close", autosave = true } = {}) {
   const copy = heldCopy(t, "copy.splitpage", stage);
   const save = requestSave({ kind: "saveAs" });
   await copy.arrivedAt(stage);
-  edit("Typed during Save As.");
+  if (typed) edit("Typed during Save As.");
   return { original, copy, save, docId };
 }
 
@@ -131,13 +133,92 @@ testOnBothEditors("a Save As that fails after its script was left says so", asyn
   assert.equal(told().filter((text) => /^Could not save to copy\.splitpage — /.test(text)).length, 1);
 });
 
-for (const pressed of [false, true]) testOnBothEditors("with autosave off, words typed during a Save As " + (pressed ? "reach the new file when Ctrl+S was pressed" : "stay in Version history"), async (t) => {
+for (const waiting of [false, true]) testOnBothEditors("with autosave off, words typed during a Save As " + (waiting ? "reach the new file when a Save already waits behind it" : "stay in Version history"), async (t) => {
   const { original, copy, save, docId } = await savingAs(t, { autosave: false });
-  if (pressed) void requestSave({ kind: "save" });
+  if (waiting) void requestSave({ kind: "save" });
   assert.equal(startNewScript(), true);
   await landed(copy, save);
-  assert.deepEqual([words(copy), words(original)], [pressed ? "Typed during Save As." : "Before.", "One."]);
+  assert.deepEqual([words(copy), words(original)], [waiting ? "Typed during Save As." : "Before.", "One."]);
   assert.ok(await historyHolds(docId, "Typed during Save As."));
+});
+
+testOnBothEditors("Ctrl+S during a slow Save, with Save a copy already waiting, puts a Save behind that copy", async (t) => {
+  await begin(t, false);
+  const original = createHeldFileHandle({ name: "original.splitpage", text: bytes(script("Pilot")) });
+  await open(original);
+  edit("Before.");
+  original.holdOp("close");
+  t.after(() => { original.gates.releaseAll("file.close"); });
+  const first = requestSave({ kind: "save" });
+  await original.arrivedAt("close");
+  const copy = heldCopy(t, "copy.splitpage", "close");
+  const save = requestSave({ kind: "saveAs" });
+  edit("Typed while waiting.");
+  assert.equal(canQueueSave(), true, "setup: Ctrl+S is on during a save in place");
+  void requestSave({ kind: "save" });
+  original.gates.releaseAll("file.close");
+  await first;
+  await copy.arrivedAt("close");
+  edit("Typed during Save As.");
+  assert.equal(startNewScript(), true);
+  await landed(copy, save);
+  assert.deepEqual([words(copy), words(original)], ["Typed during Save As.", "Before."]);
+});
+
+const failingEntry = (before) => sharedEntry().enter(undefined, undefined, undefined, (ports) => (doc, failed) => {
+  const { backend } = openNativeEditor(ports, doc, failed);
+  return { ...backend, finishEntry: async () => { await before(); throw new Error("The shared script did not start."); } };
+});
+
+for (const autosave of [true, false]) for (const when of ["during", "after"]) testOnBothEditors("a join that fails during a Save As leaves the words in the new file or unsaved, autosave " + (autosave ? "on" : "off") + ", the original landing " + when + " it", async (t) => {
+  const { original, copy, save } = await savingAs(t, { stage: "write", autosave });
+  original.holdOp("close");
+  t.after(() => { original.gates.releaseAll("file.close"); });
+  const land = async () => { original.gates.releaseAll("file.close"); await turns(); };
+  const joined = await failingEntry(async () => {
+    if (autosave) await original.arrivedAt("close");
+    if (when === "during") await land();
+  });
+  assert.equal(joined.ok, false);
+  if (when === "after") await land();
+  await landed(copy, save, "write");
+  assert.equal(currentHome().handle, copy.handle);
+  assert.equal(words(original), autosave ? "Typed during Save As." : "One.");
+  assert.equal(words(copy), "Before.");
+  assert.equal(unsavedChanges(), true, "the new file does not hold the last words yet");
+  assert.equal(autoSavePolicy().pending(), autosave);
+  if (autosave) await new Promise((resolve) => { setTimeout(resolve, 2500); });
+  else assert.equal((await requestSave({ kind: "save" })).kind, "saved");
+  await turns();
+  assert.deepEqual([words(copy), copy.commits.length, unsavedChanges(), original.commits.length], ["Typed during Save As.", 2, false, autosave ? 1 : 0]);
+});
+
+for (const typed of [true, false]) testOnBothEditors("a Save As that fails after its script was left gives " + (typed ? "the last words" : "the captured words") + " to the script's own file", async (t) => {
+  const { original, copy, save, docId } = await savingAs(t, { typed });
+  copy.failNext("close", new Error("No space."));
+  assert.equal(startNewScript(), true);
+  await landed(copy, save);
+  assert.deepEqual([copy.commits.length, original.commits.length, words(original)], [0, 1, typed ? "Typed during Save As." : "Before."]);
+  assert.equal(JSON.parse(original.text()).docId, docId, "the file keeps its own id");
+  assert.equal(currentHome().kind, "none");
+});
+
+testOnBothEditors("a failed Save As does not touch the script's own file when autosave is off, it changed on disk, or it is open again", async (t) => {
+  for (const reason of ["off", "changed", "open"]) {
+    const { original, copy, save } = await savingAs(t, { autosave: reason !== "off" });
+    copy.failNext("close", new Error("No space."));
+    assert.equal(startNewScript(), true);
+    if (reason === "changed") {
+      const outside = await original.handle.createWritable();
+      await outside.write(bytes(script("Someone else")));
+      await outside.close();
+    }
+    if (reason === "open") await open(original);
+    const commits = original.commits.length;
+    await landed(copy, save);
+    assert.deepEqual([original.commits.length, words(original)], [commits, "One."], reason);
+    assert.equal(told().some((text) => text.includes("The previous script was not saved to original.splitpage, because that file changed on disk.")), reason === "changed", reason);
+  }
 });
 
 testOnBothEditors("words typed during a Save As reach the new file when a shared script is joined", async (t) => {
