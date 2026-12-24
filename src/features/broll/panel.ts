@@ -665,7 +665,8 @@ function draftKeyOf(box: PanelInput): string | null {
 function reviseBox(box: PanelInput): void {
   const kind = box.id === "broll-bulk-input" ? box.id : BROLL_BOXES.find(name => box.id === name || box.classList.contains(name));
   if (!kind) return;
-  typed().revise(kind, kind === "broll-bulk-input" ? box.getAttribute("data-kind") ?? "location" : box.getAttribute("data-id") ?? "", box.value, box.defaultValue);
+  typed().revise(kind, kind === "broll-bulk-input" ? box.getAttribute("data-kind") ?? "location" : box.getAttribute("data-id") ?? "",
+    box.value.trim() || box.defaultValue.trim() ? box.value : box.defaultValue, box.defaultValue);
   if (kind === "broll-rename-input" && box.value === box.defaultValue) renameFollows(box.value);
   box.toggleAttribute("data-unsaved", box.value !== box.defaultValue);
 }

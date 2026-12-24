@@ -805,7 +805,7 @@ function reviseTagBox(el: TypedBox): void {
   if (!box) return;
   const key = el.getAttribute("data-key") ?? "", record = box === "tag-rename-input" && typed().draft(box, key) !== null ? key : shownRecord(tagBoxRecord(el));
   if (box === "tag-notes-input" && !tagByRecord(record) && typed().draft(box, findTagByKey(key)?.id ?? "") === el.value) return;
-  typed().revise(box, record, el.value, el.defaultValue);
+  typed().revise(box, record, el.value.trim() || el.defaultValue.trim() ? el.value : el.defaultValue, el.defaultValue);
   el.toggleAttribute("data-unsaved", el.value !== el.defaultValue);
 }
 

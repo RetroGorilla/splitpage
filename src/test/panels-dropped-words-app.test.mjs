@@ -5,7 +5,7 @@ import { openSolo } from "./_solo-format4.mjs";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { closeWorkspace, openWorkspace } from "../bootstrap/wiring/ports/workspace.ts";
-import { openProductionPanel } from "../features/tags/panels.ts";
+import { openProductionPanel, toggleCardSelection } from "../features/tags/panels.ts";
 import { openBoxNames } from "../bootstrap/wiring/ports/open-boxes.ts";
 
 window.Element.prototype.scrollBy = () => {};
@@ -338,4 +338,43 @@ test("Gear panel: undoing a rename leaves a held new name with its own item and 
   assert.equal(inDocument("Zebrafish"), false);
   const boxes = [...document.querySelectorAll("#gear-panel .tag-rename-input")].filter(box => box.value === "Zebrafish");
   assert.deepEqual(boxes.map(box => box.closest(".tag-entity").getAttribute("data-key")), ["gear dolly"]);
+});
+
+test("Production panel: a bulk person of only spaces leaves no strip of unsaved text", t => {
+  addGear(t, "Crane");
+  openProductionPanel();
+  t.after(() => find("#production-close").click());
+  find('#production-modes [data-group="cat"]').click();
+  toggleCardSelection(find('#production-panel [data-action="tag-expand"]').getAttribute("data-key"));
+  find('#production-panel [data-action="bulk-person-new"]').click();
+  type("#bulk-person-input", "   ");
+  find('#production-panel [data-action="bulk-person-save"]').click();
+  assert.equal(find(".typed-unsaved"), null);
+});
+
+test("B-roll panel: a space in the prop box leaves no strip of unsaved text", t => {
+  openCard(t);
+  leave(type(prop, " "));
+  find(card).click();
+  assert.equal(find(".typed-unsaved"), null);
+});
+
+test("Production sheet: a new name does not come back after its item is deleted and the deletion undone", t => {
+  addGear(t, "Jib");
+  find("#btn-gear").click();
+  t.after(closeWorkspace);
+  openWorkspace("production", "items");
+  const row = () => [...document.querySelectorAll("#workspace tr.srow")].find(tr => tr.textContent.includes("Jib"));
+  row().click();
+  find('#workspace [data-act="rename"]').click();
+  type("#workspace .sheet-rename-input", "Zebrafish");
+  find('#workspace [data-act="remove"]').click();
+  find('#workspace [data-act="remove"]').click();
+  assert.equal(row(), undefined);
+  document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "z", ctrlKey: true, bubbles: true, cancelable: true }));
+  openWorkspace("production", "people");
+  openWorkspace("production", "items");
+  row().click();
+  assert.equal(find("#workspace .sheet-rename-input"), null);
+  assert.equal(inDocument("Zebrafish"), false);
 });

@@ -5,7 +5,7 @@ import { personById } from "../../core/production/records.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
 import { createRefusedNames } from "./refused-names.ts";
-import { boxName, holdBox, onScreen, returnBox, sameWords, touched } from "../common/open-boxes.ts";
+import { boxName, holdBox, onScreen, returnBox, sameWords, touched, keepTypedFrom, typedFrom } from "../common/open-boxes.ts";
 import type { TextBox } from "../common/open-boxes.ts";
 import { tagStatusLampHtml } from "../common/tag-status.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
@@ -139,7 +139,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
   let drawing = false;
   let submitting = false;
   const refused = createRefusedNames(ports, entries);
-  const unsent = new Map<string, { readonly over: string; readonly text: string }>();
+  const unsent = new Map<string, { readonly over: string; readonly from: string; readonly text: string }>();
   let shown = "";
   let drawn = "";
 
@@ -348,6 +348,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     armed = null;
     const item = find(key);
     if (!item) return;
+    giveUp(item);
     // why: the writer's own delete is what takes the item away, so it is not reported as gone
     submitting = true;
     try {
@@ -384,7 +385,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     refused.revise(item, box.value, box.defaultValue);
     if (!item) return;
     if (box.value === box.defaultValue) unsent.delete(item.id || item.key);
-    else unsent.set(item.id || item.key, { over: box.defaultValue, text: box.value });
+    else unsent.set(item.id || item.key, { over: box.defaultValue, from: typedFrom(box), text: box.value });
   }
 
   function giveUp(item: PresentedProductionEntry | null): void {
@@ -519,6 +520,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     draw();
     const box = left === null ? null : fieldBox("rename");
     if (box && left !== null) box.value = left;
+    if (box && waiting && left === waiting.text) keepTypedFrom(box, waiting.from);
   }
 
   function refresh(host: HTMLElement, key: string): void {
