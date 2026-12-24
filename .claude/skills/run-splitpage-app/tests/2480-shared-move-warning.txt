@@ -59,6 +59,18 @@ expect document.activeElement === visualCell() && getSelection().focusOffset ===
 key ctrl KeyZ
 wait ids() === all && scenes() === three
 
+eval window.soleVisual=()=>document.querySelector('#rows .cell-editable[data-id="r3"][data-field="visualText"]');soleVisual().focus();getSelection().collapse(soleVisual().firstChild,0);true
+key alt ArrowDown
+expect hint() === HELD && ids() === all && scenes() === three
+eval getSelection().collapse(soleVisual().firstChild,1);true
+key alt ArrowDown
+expect hint() === HELD && ids() === all && scenes() === three
+key alt ArrowDown
+wait ids() === 'r1,r2,r4,r3'
+expect scenes() === 'Alpha:r1,Charlie:r4'
+key ctrl KeyZ
+wait ids() === all && scenes() === three
+
 jsclick #btn-write
 wait document.activeElement.id === 'writer-doc'
 eval window.writerBeat=()=>document.querySelector('#writer-doc .wr-beat[data-id="r3"]');getSelection().collapse(writerBeat().firstChild,1);true
