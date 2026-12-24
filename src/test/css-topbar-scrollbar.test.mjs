@@ -53,3 +53,10 @@ test("the top bar's height and the open panel's width reach only their readers, 
     }
   }
 });
+
+test("the mark that the panels sit beside the script stays on the page's root box, so opening one restyles no script row", () => {
+  assert.deepEqual(declared("@property --side-panels-beside-script", "inherits"), ["false"]);
+  assert.deepEqual(declared("@property --side-panels-beside-script", "initial-value"), ["0"]);
+  assert.deepEqual(declared("body.panel-open #root", "--side-panels-beside-script", "@media (min-width: 1100px)"), ["1"]);
+  assert.deepEqual(rules.filter(rule => rule.declarations.some(d => d.value.includes("--side-panels-beside-script"))), []);
+});

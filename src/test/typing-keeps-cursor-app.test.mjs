@@ -394,7 +394,7 @@ for (const engine of ENGINES.filter(engine => !engine.shared)) {
         await type(letter);
         assert.equal(autoSavePolicy().pending(), true, "waiting after " + letter);
       }
-      assert.notEqual(box(), first, "the box was drawn again meanwhile");
+      assert.equal(box() === first, show === sidePanel, "a card is drawn again meanwhile, and the item pane keeps its box");
       assert.equal(file.commits.length, before);
       box().blur();
       for (let i = 0; i < 200 && file.commits.length === before; i++) await settle();

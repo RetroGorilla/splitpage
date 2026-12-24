@@ -17,6 +17,7 @@ import { isRuledTagCategory, isTagPlaceName } from "../../core/document/tags.ts"
 import { isPlaceCategory } from "../../core/production/places.ts";
 import type { TagCategoryId } from "../../core/document/tags.ts";
 import type { PlainTagMount, PlainTagPorts, TagCaretRefusal } from "./ports.ts";
+import { setTagsOpen } from "./open-mark.ts";
 import { showToolbarTagPicker } from "./toolbar-picker.ts";
 import { createTagFieldMemory, openTagField } from "./tag-field.ts";
 import { storedSelection } from "../common/stored-selection.ts";
@@ -126,7 +127,7 @@ export function showTagFieldOpen(cellEl: Element, range: Range | null, open = !!
   if (open) fillCellToolbar(cellEl);
   const toolbar = fieldToolbar(cellEl);
   cellEl.closest(".field-wrap")?.classList.toggle("is-tagging", open);
-  toolbar?.setAttribute("data-tags-open", String(open));
+  if (toolbar) setTagsOpen(toolbar, open);
   toolbar?.querySelector(".tb-tag")?.setAttribute("aria-expanded", String(open));
   if (!highlightApiOk()) return;
   try {
