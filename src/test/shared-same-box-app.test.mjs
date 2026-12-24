@@ -599,3 +599,39 @@ for (const [first, from, second, to] of TWO_BOXES) {
     bothBoxesShow("Mine two");
   });
 }
+
+const pressEscape = box => { box.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true })); };
+const RETURNED = [
+  ...TWO_BOXES.map(([first, from, second, to]) => [first, from, "a letter typed in " + second, () => { type(to, "x"); }]),
+  ["the side card", CARD, "Escape in the sheet", () => { find(CELL).focus(); pressEscape(find(CELL)); }]
+];
+
+for (const [first, from, how, act] of RETURNED) {
+  test(`the words of a refused note in ${first} stay in the strip after its shot is deleted, returns and gets ${how}`, async t => {
+    await enter(t, inspector);
+    const release = sharedRecoverySession().hold("test-hold");
+    t.after(release);
+    type(from, "Mine");
+    finish(find(from));
+    await settle();
+    const strip = () => [...document.querySelectorAll("#workspace .typed-unsaved-text")].map(box => box.value);
+    assert.equal(hook.nativePeer.registry({ kind: "remove", collection: "shots", ids: ["bs1"] }).kind, "written");
+    await settle();
+    assert.deepEqual(strip(), ["Mine"]);
+    assert.equal(hook.nativePeer.undoPeer().kind, "written");
+    await settle();
+    release();
+    if (!find(CARD)) { openWorkspaceInspector("bs1"); await settle(); }
+    bothBoxesShow("");
+    assert.deepEqual(strip(), ["Mine"]);
+    act();
+    await settle();
+    sheet();
+    ctrlS();
+    await settle();
+    assert.deepEqual(strip(), ["Mine"]);
+    click('#workspace [data-action="typed-unsaved-dismiss"]');
+    await settle();
+    assert.deepEqual(strip(), []);
+  });
+}

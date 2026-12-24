@@ -599,7 +599,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     note: {
       draft: id => drafts.draft(NOTES_BOX, id),
       from: id => drafts.from(NOTES_BOX, id),
-      drop: id => drafts.drop(NOTES_BOX, id)
+      drop: id => drafts.revise(NOTES_BOX, id, "", "")
     },
     letGoOfStored,
     follow,
