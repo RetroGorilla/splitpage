@@ -100,7 +100,7 @@
 
     {"file":"src/features/prompter/prompter.ts","lines":1732},
 
-    {"file":"src/features/rows/render.ts","lines":1441},
+    {"file":"src/features/rows/render.ts","lines":1440},
 
     {"file":"src/features/rows/scene-controls.ts","function":"mountSceneControls","lines":391},
 
