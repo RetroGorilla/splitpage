@@ -146,6 +146,7 @@
   background: transparent;
   color: var(--text);
   font-family: var(--font-display);
+  font-variant-ligatures: none;
   font-size: 12px;
   line-height: 14px;
   font-weight: 500;
@@ -208,7 +209,7 @@
 }
 #rundown {
   --rundown-toggle-w: 96px;
-  padding-right: calc(var(--rundown-toggle-w) + var(--space-20) + var(--space-8));
+  padding-right: calc(var(--rundown-toggle-w) + var(--space-16));
 }
 #rundown.is-min {
   --rundown-toggle-w: 132px;
@@ -218,7 +219,7 @@
 .rundown-toggle {
   position: absolute;
   top: 0;
-  right: var(--space-20);
+  right: var(--space-8);
   bottom: 0;
   z-index: 1;
   display: flex;
@@ -266,11 +267,16 @@
   left: 0;
   right: 0;
   width: auto;
-  padding-right: var(--space-20);
+  padding-right: var(--space-8);
 }
 #rundown.is-min .rundown-toggle-label { width: auto; white-space: nowrap; }
 #rundown.is-min .rundown-toggle-face { padding: var(--space-2) var(--space-8); }
 #rundown.is-min .rundown-toggle svg { transform: none; }
+@media (min-width: 761px) {
+  #rundown { padding-right: calc(var(--rundown-toggle-w) + var(--space-20) + var(--space-8)); }
+  .rundown-toggle { right: var(--space-20); }
+  #rundown.is-min .rundown-toggle { padding-right: var(--space-20); }
+}
 @media (any-pointer: coarse) {
   #rundown.is-min { padding-top: 12px; padding-bottom: 12px; }
   #rundown.is-min .rundown-toggle-face { padding: var(--space-6) var(--space-10); }
@@ -306,17 +312,16 @@
   position: absolute;
   top: 0;
   bottom: 0;
-  z-index: 2;
   width: 0;
   border-left: 1px dashed var(--text);
 }
-.rd-block :is(.rd-num, .rd-len, .rd-stat, .rd-snip).is-crossed { visibility: hidden; }
 .rd-target-delta {
   display: none;
   padding: 0 5px;
   border-radius: 3px;
   background: var(--surface);
   font-family: var(--font-display);
+  font-variant-ligatures: none;
   font-size: 11px;
   line-height: 16px;
   font-weight: 450;

@@ -38,7 +38,7 @@
     border-radius: 5px 5px 5px 2px;
     background: var(--audio);
     color: var(--accent-contrast);
-    font-family: var(--font-display); font-weight: 500; font-size: 11px; line-height: 1;
+    font-family: var(--font-display); font-variant-ligatures: none; font-weight: 500; font-size: 11px; line-height: 1;
     font-variant-numeric: tabular-nums;
   }
   .comment-loc {
@@ -47,7 +47,7 @@
     text-align: left;
   }
   .comment-loc.jump-link:hover { color: var(--text); }
-  .comment-loc-num { font-family: var(--font-display); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .comment-loc-num { font-family: var(--font-display); font-variant-ligatures: none; font-weight: 500; font-variant-numeric: tabular-nums; }
   .comment-quote {
     margin-top: var(--space-8);
     font-family: var(--font-script); font-style: italic; font-size: 15px; line-height: 22px; font-weight: 400;

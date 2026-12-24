@@ -206,7 +206,7 @@
     position: absolute; width: 1px; height: 1px; overflow: hidden;
     clip-path: inset(50%); white-space: nowrap;
   }
-  .tag-figure { font-family: var(--font-display); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .tag-figure { font-family: var(--font-display); font-variant-ligatures: none; font-weight: 500; font-variant-numeric: tabular-nums; }
 
   .tag-col-labels {
     display: grid; grid-template-columns: var(--tag-cols); column-gap: var(--space-8); align-items: center;
@@ -225,7 +225,7 @@
   }
   .tag-group-label, .tag-person-name, .shoot-name { min-width: 0; overflow-wrap: anywhere; }
   .tag-group-count {
-    font-family: var(--font-display); font-size: 12.5px; font-weight: 500;
+    font-family: var(--font-display); font-variant-ligatures: none; font-size: 12.5px; font-weight: 500;
     font-variant-numeric: tabular-nums; color: var(--text-faint);
   }
 
@@ -255,7 +255,7 @@
   .tag-status-pill:hover { background: var(--hover); color: var(--text); }
   .tag-scenes {
     min-width: 0; padding: var(--space-8) 0;
-    font-family: var(--font-display); font-size: 12.5px; line-height: 16px; font-weight: 500;
+    font-family: var(--font-display); font-variant-ligatures: none; font-size: 12.5px; line-height: 16px; font-weight: 500;
     font-variant-numeric: tabular-nums; color: var(--text-faint);
   }
   .tag-scene.jump-link { gap: 3px; color: var(--text-dim); white-space: nowrap; }
@@ -344,7 +344,7 @@
     align-items: center;
     box-sizing: border-box;
     height: 20px;
-    font-family: var(--font-display);
+    font-family: var(--font-display); font-variant-ligatures: none;
     font-size: 11.5px;
     line-height: 18px;
     font-weight: 500;

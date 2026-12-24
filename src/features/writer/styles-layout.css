@@ -27,7 +27,7 @@
     color: var(--text-dim);
     white-space: nowrap;
   }
-  .writer-stats b { color: var(--text); font-family: var(--font-display); font-weight: 500; }
+  .writer-stats b { color: var(--text); font-family: var(--font-display); font-variant-ligatures: none; font-weight: 500; }
   .writer-collab-status {
     display: inline-flex; align-items: center; gap: 6px;
     flex: 0 1 auto; min-width: 0; max-width: 280px;

@@ -149,9 +149,7 @@ export function renderProductionOutline(
                 escapeHtml(status.label) +
                 "</option>",
             ).join("") +
-            "</select>" +
-            SELECT_CHEVRON_ICON +
-            "</span>" +
+            "</select>" + SELECT_CHEVRON_ICON + "</span>" +
             '<span class="prep-owner" data-initial="' +
             escapeHtml(owner?.name.slice(0, 1).toUpperCase() ?? "+") +
             '"><select class="tag-owner-select" data-key="' +
@@ -171,9 +169,7 @@ export function renderProductionOutline(
                   "</option>",
               )
               .join("") +
-            "</select>" +
-            SELECT_CHEVRON_ICON +
-            "</span></div>" +
+            "</select>" + SELECT_CHEVRON_ICON + "</span></div>" +
             (open
               ? '<div class="prep-resource-detail">' +
                 detail(item, "prep-detail-" + encodeURIComponent(context)) +

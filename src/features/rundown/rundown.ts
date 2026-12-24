@@ -14,6 +14,7 @@ import type { IndexRef } from "./lens-index.ts";
 import type { RundownPorts } from "./ports.ts";
 import { animateRundownClick } from "./click-scroll.ts";
 import { holdDistantRows } from "./resize-rows.ts";
+import { rundownTicks } from "./ticks.ts";
 
 type TimerHandle = ReturnType<typeof setTimeout>;
 type BeatRow = DocumentView["rows"][number];
@@ -53,8 +54,6 @@ type RestLayout = {
 };
 type LayoutView = Pick<RestLayout, "pxPerSecond" | "spanSeconds" | "totalSeconds" | "width" | "x">;
 type PaintListener = (layout: LayoutView) => void;
-type Tick = { seconds: number; x: number; major: boolean; label: string };
-type TickStep = readonly [number, number];
 type LengthPlace = { width: number; left: number | null; fit: number; pinned: boolean };
 type LensOpts = { readonly minWidth?: number; readonly reach?: number };
 type KeepLabels = { number: boolean; length: boolean };
@@ -238,62 +237,6 @@ export function rundownRestLayout(
       return b.seconds > 0 ? (X[lo] as number) + (s - b.start) / b.seconds * ((X[lo + 1] as number) - (X[lo] as number)) : X[lo + 1] as number;
     }
   };
-}
-
-const TICK_STEPS: readonly TickStep[] = [
-  [5, 15], [10, 30], [15, 60], [30, 120], [60, 300], [120, 600], [300, 1800], [600, 3600],
-  [1800, 7200], [3600, 21600], [10800, 43200], [21600, 86400]
-];
-const LABEL_MIN_GAP_PX = 56;
-const TICK_MIN_GAP_PX = 6;
-const LABEL_ROOM_PX = 34;
-
-function tickStepFits(step: TickStep, pxPerSecond: number): boolean {
-  return step[1] * pxPerSecond >= LABEL_MIN_GAP_PX && step[0] * pxPerSecond >= TICK_MIN_GAP_PX;
-}
-
-function tickStep(pxPerSecond: number): TickStep {
-  for (const step of TICK_STEPS) if (tickStepFits(step, pxPerSecond)) return step;
-  let step = TICK_STEPS[TICK_STEPS.length - 1] as TickStep;
-  while (!tickStepFits(step, pxPerSecond)) step = [step[0] * 2, step[1] * 2];
-  return step;
-}
-
-function nextTickStep(step: TickStep): TickStep {
-  const i = TICK_STEPS.indexOf(step);
-  if (i >= 0 && i + 1 < TICK_STEPS.length) return TICK_STEPS[i + 1] as TickStep;
-  return [step[0] * 2, step[1] * 2];
-}
-
-function majorLabelsFit(
-  step: TickStep,
-  spanSeconds: number,
-  pxPerSecond: number,
-  widthPx: number,
-  timeX?: TimeMap | null
-): boolean {
-  let prev = -Infinity;
-  for (let s = 0; s <= spanSeconds; s += step[1]) {
-    const x = typeof timeX === "function" ? tenth(timeX(s)) : Math.round(s * pxPerSecond);
-    if (x + LABEL_ROOM_PX > widthPx) break;
-    if (x - prev < LABEL_MIN_GAP_PX) return false;
-    prev = x;
-  }
-  return true;
-}
-
-export function rundownTicks(spanSeconds: number, pxPerSecond: number, widthPx: number, timeX?: TimeMap | null): Tick[] {
-  if (!(pxPerSecond > 0)) return [];
-  let step = tickStep(pxPerSecond);
-  while (!majorLabelsFit(step, spanSeconds, pxPerSecond, widthPx, timeX)) step = nextTickStep(step);
-  const out: Tick[] = [];
-  for (let s = 0; s <= spanSeconds; s += step[0]) {
-    const x = typeof timeX === "function" ? tenth(timeX(s)) : Math.round(s * pxPerSecond);
-    const major = s % step[1] === 0;
-    const label = major && x + LABEL_ROOM_PX <= widthPx ? formatDuration(s) : "";
-    out.push({ seconds: s, x: x, major: major, label: label });
-  }
-  return out;
 }
 
 export const LENGTH_GAP_PX = 6;

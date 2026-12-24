@@ -11,6 +11,7 @@
     background: var(--surface);
     color: var(--text);
     font-family: var(--font-display);
+    font-variant-ligatures: none;
     font-size: 12px;
     line-height: 14px;
     font-weight: 500;

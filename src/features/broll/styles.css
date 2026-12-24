@@ -6,7 +6,7 @@
     margin-right: var(--space-6);
     border: 1px solid var(--broll);
     border-radius: 3px;
-    font-family: var(--font-display); font-size: 11px; line-height: 16px; font-weight: 500;
+    font-family: var(--font-display); font-variant-ligatures: none; font-size: 11px; line-height: 16px; font-weight: 500;
     color: var(--broll);
     vertical-align: 2px;
     cursor: pointer;
@@ -45,7 +45,7 @@
   .broll-summary { display: flex; align-items: center; gap: var(--space-12); min-width: 0; }
   .broll-summary:empty { display: none; }
   .broll-summary-line { font-size: 13px; line-height: 16px; color: var(--text-faint); }
-  .broll-summary-n { font-family: var(--font-display); font-weight: 500; font-variant-numeric: tabular-nums; }
+  .broll-summary-n { font-family: var(--font-display); font-variant-ligatures: none; font-weight: 500; font-variant-numeric: tabular-nums; }
   .broll-bar { display: flex; gap: var(--seg-gap, 2px); flex: none; width: 56px; height: 4px; }
   .broll-bar-seg { flex: 1 1 0; min-width: 0; border-radius: 2px; background: var(--border); }
   .broll-bar-seg.is-shot { background: var(--broll); }
@@ -90,7 +90,7 @@
     padding: var(--space-6) var(--space-10); cursor: pointer;
   }
   .broll-chip:not(.panel-tab):hover { color: var(--text); border-color: var(--text-faint); }
-  .broll-chip:not(.panel-tab) .broll-chip-n { font-family: var(--font-display); font-size: 11px; font-weight: 500; color: var(--text-faint); }
+  .broll-chip:not(.panel-tab) .broll-chip-n { font-family: var(--font-display); font-variant-ligatures: none; font-size: 11px; font-weight: 500; color: var(--text-faint); }
   .broll-chip.is-active:not(.panel-tab) { background: var(--text); border-color: var(--text); color: var(--surface); }
   .broll-chip.is-active:not(.panel-tab) .broll-chip-n { color: inherit; opacity: 0.7; }
 
@@ -112,7 +112,7 @@
   .broll-list { padding: var(--space-8) 0 var(--space-12); }
   .broll-group + .broll-group { margin-top: var(--space-8); }
   .broll-empty { text-align: center; color: var(--text-faint); font-size: 14px; line-height: 20px; padding: 32px var(--space-24); }
-  .broll-empty code { font-family: var(--font-display); font-size: 12.5px; font-weight: 500; }
+  .broll-empty code { font-family: var(--font-display); font-variant-ligatures: none; font-size: 12.5px; font-weight: 500; }
   .broll-group-head {
     display: flex; align-items: center; gap: var(--space-8);
     min-height: 32px; margin: 0; padding: 0 var(--space-20);
@@ -122,7 +122,7 @@
   .broll-group-title { display: inline-flex; align-items: center; gap: var(--space-6); min-width: 0; overflow-wrap: anywhere; }
   .broll-group-title .broll-si { width: 13px; height: 13px; }
   .broll-group-time, .broll-group-count {
-    flex: none; font-family: var(--font-display); font-weight: 500; color: var(--text-faint);
+    flex: none; font-family: var(--font-display); font-variant-ligatures: none; font-weight: 500; color: var(--text-faint);
     font-variant-numeric: tabular-nums; white-space: nowrap;
   }
   .broll-group-count { margin-left: auto; }
@@ -230,7 +230,7 @@
   .broll-status-lamp.is-shot { background: var(--broll); border-color: var(--broll); color: var(--broll-on-ok); }
   .broll-status-lamp .broll-si { width: 8px; height: 8px; stroke-width: 4; }
   .broll-scene-link {
-    font-family: var(--font-display); font-size: 14px; line-height: 20px; font-weight: 500; color: var(--text);
+    font-family: var(--font-display); font-variant-ligatures: none; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--text);
     font-variant-numeric: tabular-nums; white-space: nowrap;
   }
   .broll-scene-link:hover { text-underline-offset: 3px; }
@@ -392,7 +392,7 @@
   .broll-page-group-in { display: flex; align-items: center; gap: 7px; min-width: 0; }
   .broll-page-group-name { font-size: 14px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .broll-page-group-scene { font-family: var(--font-body); font-size: 14px; font-weight: 600; color: var(--text); }
-  .broll-page-group-count { margin-left: var(--space-6); font-family: var(--font-display); font-size: 12px; font-weight: 500; color: var(--text-faint); }
+  .broll-page-group-count { margin-left: var(--space-6); font-family: var(--font-display); font-variant-ligatures: none; font-size: 12px; font-weight: 500; color: var(--text-faint); }
   .broll-page-group-count.is-done { color: var(--ok); font-weight: 600; }
   .broll-page-group .broll-avatar { width: 20px; height: 20px; font-size: 9.5px; }
   .broll-page-row td {
@@ -409,7 +409,7 @@
   .broll-page-row.is-shot .broll-row-name { color: var(--text-dim); }
   .broll-page-c-shot .broll-state-ico { display: inline-flex; vertical-align: -2px; margin-left: var(--space-6); }
   .broll-page-scene {
-    font-family: var(--font-display); font-size: 13px; font-weight: 500; color: var(--visual);
+    font-family: var(--font-display); font-variant-ligatures: none; font-size: 13px; font-weight: 500; color: var(--visual);
     background: none; border: 0; padding: var(--space-4) var(--space-6); margin-left: -6px; border-radius: 4px; cursor: pointer;
   }
   .broll-page-scene:hover { text-decoration: underline; background: var(--visual-soft); }

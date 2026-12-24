@@ -18,9 +18,9 @@ import {
   rundownRestLayout,
   rundownLensIndex,
   rundownScale,
-  rundownSpan,
-  rundownTicks
+  rundownSpan
 } from "../features/rundown/rundown.ts";
+import { rundownTicks } from "../features/rundown/ticks.ts";
 import { targetOverlayParts } from "../features/rundown/target.ts";
 import { formatDuration } from "../core/production/timing.ts";
 

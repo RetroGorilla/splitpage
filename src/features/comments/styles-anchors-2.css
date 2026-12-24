@@ -25,6 +25,7 @@
     border-radius: 4px 4px 4px 1px;
     color: var(--audio);
     font-family: var(--font-display);
+    font-variant-ligatures: none;
     font-size: 10px;
     line-height: 1;
     font-weight: 500;

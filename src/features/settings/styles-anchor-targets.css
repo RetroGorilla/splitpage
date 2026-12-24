@@ -73,7 +73,7 @@
     font-size: 12px;
     cursor: pointer;
   }
-  .target-preset { font-family: var(--font-display); font-variant-numeric: tabular-nums; }
+  .target-preset { font-family: var(--font-display); font-variant-ligatures: none; font-variant-numeric: tabular-nums; }
   .target-clear { align-self: flex-start; font-family: var(--font-body); color: var(--text-dim); }
   .target-preset:hover:not(:disabled), .target-clear:hover:not(:disabled) { background: var(--hover); }
   .target-preset[aria-pressed="true"] {
