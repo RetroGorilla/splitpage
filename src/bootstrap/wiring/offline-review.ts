@@ -9,8 +9,9 @@ import { writerControls } from "./writer.ts";
 
 export function mountOfflineReviewFeature(window: Window): { readonly dispose: () => void } {
   const dismiss = () => { collaborationState().dismissOfflineClashes(); };
+  const answer = () => { collaborationState().dismissOfflineClashes(true); };
   const review = createOfflineReview(window, {
-    collaboration: { ...collaboration, dismissOfflineClashes: dismiss },
+    collaboration: { ...collaboration, dismissOfflineClashes: answer },
     document: documentReader,
     readBeat: id => nativeOfflineReview()?.readBeat(id) ?? null,
     revealBeat: id => {

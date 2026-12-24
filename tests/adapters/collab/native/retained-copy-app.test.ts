@@ -28,6 +28,7 @@ import { sharedUndoRoute } from "../../../../src/bootstrap/wiring/undo.ts";
 import { openDocument } from "../../../../src/bootstrap/wiring/transition-owners.ts";
 import { screen } from "../../../../src/bootstrap/wiring/ports/screen.ts";
 import { cycleRowStatus } from "../../../../src/bootstrap/wiring/beat-status.ts";
+import { setCellSelection } from "../../../../src/features/common/cell-selection.ts";
 import { NAME, ORIGIN, serverHarness } from "./server-harness.ts";
 import { RelayBridge, RelaySignals } from "./relay-harness.ts";
 import { sharedHistoryHttp } from "../../../../src/adapters/collab/native/version-http.ts";
@@ -1105,6 +1106,65 @@ test("ordinary online edits leave no offline notice after the retained relay rec
     assert.deepEqual(collaborationSnapshot().offlineClashes, []);
     assert.equal(document.getElementById("collab-offline-banner")?.hidden, true);
   } finally {
+    if (collaborationSnapshot().active) {
+      while (collaborationSnapshot().localPending) await delay(10, undefined, { signal: t.signal });
+      assert.deepEqual(await hook().leave(), ok);
+    }
+  }
+});
+
+test("words typed while a restore removes their beat reach the offline review without a reconnect", { timeout: 20_000 }, async t => {
+  const kit = serverHarness(t);
+  kit.seed();
+  const port = await kit.launch().port();
+  const owner = kit.invitation().token;
+  const peer = kit.copy(port, undefined, NAME, owner);
+  const http = sharedHistoryHttp("http://127.0.0.1:" + port, NAME, owner);
+  const until = async (ready: () => boolean | Promise<boolean>) => {
+    while (!await ready()) await delay(10, undefined, { signal: t.signal });
+  };
+  await until(() => peer.relay.status().firstSyncDone);
+  const first = peer.session.document().rows[0];
+  assert.ok(first);
+  typeAt(peer.session, 0, "version ", first.id);
+  await until(async () => (await http.list(t.signal)).cuts.length > 0);
+  const cut = (await http.list(t.signal)).cuts[0];
+  assert.ok(cut && cut.kind !== "legacy");
+  const version = cut.sequence;
+  const added = peer.session.commands.insertAdjacentBeat(first.id, "below");
+  assert.equal(added.kind, "written");
+  const newer = (added as { created: string }).created;
+  const bridge = new RelayBridge("ws://127.0.0.1:" + port, new RelaySignals(t.signal), ORIGIN);
+  t.after(() => bridge.close());
+  let held: (() => void)[] | undefined;
+  bridge.configure = link => { link.upload = (_, forward) => { if (held) held.push(forward); else forward(); }; };
+  try {
+    assert.deepEqual(await hook().enterRetained({ deployment: "restore-review", script: NAME, relayUrl: await bridge.listen(),
+      invitation: { token: kit.invitation().token } }), ok);
+    const cell = () => document.querySelector<HTMLElement>('#rows .cell-editable[data-id="' + newer + '"][data-field="audioText"]');
+    await until(() => !!cell() && collaborationSnapshot().relay.firstSyncDone && peer.relay.status().serverSaved);
+    const proposal = prepareNativeHistoryRestore(await peer.relay.readHistoryBase(t.signal),
+      new Uint8Array(await http.read(version, t.signal) as Uint8Array));
+    held = [];
+    const target = cell();
+    assert.ok(target);
+    target.focus();
+    setCellSelection(target, 0);
+    target.dispatchEvent(new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: "late words" }));
+    await until(() => !!held?.length);
+    assert.equal(await http.restore(version, proposal, "Owner", t.signal), "restored");
+    await until(() => collaborationSnapshot().restoredSequence !== null);
+    assert.deepEqual(collaborationSnapshot().offlineClashes.map(clash => [clash.mine?.id, clash.mine?.narration.map(run => run.text).join("")]),
+      [[newer, "late words"]]);
+    assert.equal(document.getElementById("collab-offline-banner")?.hidden, false);
+    assert.equal(document.getElementById("collab-offline-title")?.textContent, "A restore removed words you typed");
+    const release = held;
+    held = undefined;
+    release.forEach(forward => forward());
+    await until(() => collaborationSnapshot().relay.pendingChangeCount === 0);
+    assert.equal(collaborationSnapshot().offlineClashes.length, 1);
+  } finally {
+    held = undefined;
     if (collaborationSnapshot().active) {
       while (collaborationSnapshot().localPending) await delay(10, undefined, { signal: t.signal });
       assert.deepEqual(await hook().leave(), ok);

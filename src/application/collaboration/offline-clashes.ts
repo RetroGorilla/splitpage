@@ -30,6 +30,7 @@ export interface OfflineClash {
   readonly id: string;
   readonly mine: OfflineSavedBeat | null;
   readonly near?: string;
+  readonly restore?: true;
 }
 
 export interface OfflineClashEntry extends OfflineClash {

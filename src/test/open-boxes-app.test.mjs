@@ -1246,10 +1246,10 @@ test("reopening Production after a peer gives a pasted item its first record sho
   await redrawn();
   release();
   production("prop rope");
-  assert.equal(need(ROPE).value, "Bring rigging");
+  assert.equal(need(ROPE).value, "Bring rigging\n\nFirst peer note");
   assert.equal(find("#production-list .typed-unsaved-text"), null);
   await saveNow(opened);
-  assert.equal(ropeOf().notes, "Bring rigging");
+  assert.equal(ropeOf().notes, "Bring rigging\n\nFirst peer note");
 });
 
 for (const engine of ENGINES) for (const [where, selector, show] of [
