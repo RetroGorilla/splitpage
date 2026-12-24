@@ -129,6 +129,17 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     closeUnsaved("The shared script was restored to an earlier version");
   }
 
+  function showLabels(thumb: PackagingThumbnail, index: number, person: string): void {
+    const letter = letterFor(index);
+    const heading = "Mark up thumbnail " + letter;
+    if (title.textContent !== heading) title.textContent = heading;
+    img.alt = thumb.name || "Thumbnail " + letter;
+    const names = others(thumb, layerKey(person)).names;
+    const byline = names.length ? "Also showing marks by " + names.join(", ") + "." : "";
+    if (othersLine.textContent !== byline) othersLine.textContent = byline;
+    othersLine.hidden = !names.length;
+  }
+
   function open(id: string): void {
     const packaging = ctx.packaging();
     const index = packaging ? packaging.thumbnails.findIndex(function (t) { return t.id === id; }) : -1;
@@ -138,14 +149,10 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     const mine = thumb.layers[layerKey(person)];
     ed = { id, owner: ports.ownership.capture(), restoredAt: ports.collaboration.snapshot().restoredSequence, person, armed: false, armTimer: null, returnFocus: document.activeElement };
     ink.open(mine ? mine.marks : []);
-    title.textContent = "Mark up thumbnail " + letterFor(index);
+    showLabels(thumb, index, person);
     note.defaultValue = note.value = thumb.note;
     forgetNote(note);
     startTyping(note);
-    const names = others(thumb, layerKey(person)).names;
-    othersLine.textContent = names.length ? "Also showing marks by " + names.join(", ") + "." : "";
-    othersLine.hidden = !names.length;
-    img.alt = thumb.name || "Thumbnail " + letterFor(index);
     img.removeAttribute("src");
     frame.style.visibility = "hidden";
     modal.hidden = false;
@@ -271,8 +278,12 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     },
     check: function () {
       if (!ed) return;
-      const thumb = thumbnail(ed.id);
+      const { id, person } = ed;
+      const thumbnails = ctx.packaging()?.thumbnails ?? [];
+      const index = thumbnails.findIndex(t => t.id === id);
+      const thumb = thumbnails[index];
       if (!thumb) { lost(); return; }
+      showLabels(thumb, index, person);
       showStored(note, thumb.note);
       paintOthers();
     },
