@@ -101,7 +101,8 @@ function textMergeContext(base: Parameters<SessionMergeOwner["textMergeContext"]
   return coreTextMergeContext(fromHtml, base, mine, theirs, mergedTags);
 }
 
-function mergeStates(base: ValidatedDocument | null, mine: ValidatedDocument, theirs: ValidatedDocument) {
+function mergeStates(base: ValidatedDocument | null, mine: ValidatedDocument, theirs: ValidatedDocument,
+  commentMerge?: Parameters<SessionMergePorts["states"]>[3]) {
   return withDocumentPorts(STATE_FIELDS, function (migrate) {
     return mergeStatesWith(base, mine, theirs, {
       decode: fromHtml,
@@ -109,6 +110,7 @@ function mergeStates(base: ValidatedDocument | null, mine: ValidatedDocument, th
       clock: systemClock,
       editor: getEditorName,
       fields: STATE_FIELDS,
+      commentMerge,
       migrate: migrate
     });
   });

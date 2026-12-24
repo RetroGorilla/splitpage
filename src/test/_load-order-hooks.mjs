@@ -21,6 +21,7 @@ export const CONFIGURATION = Object.freeze({
   "src/bootstrap/wiring/recovery-owners.ts": { functions: ["startRecovery"] },
   "src/bootstrap/wiring/session-merge.ts": { functions: ["mountSessionMergeOwner"] },
   "src/bootstrap/wiring/history-panel.ts": { functions: ["mountHistoryPanelFeature"] },
+  "src/bootstrap/wiring/shared-history.ts": { functions: ["onSharedVersionStored"] },
   "src/bootstrap/wiring/title-chrome.ts": { functions: ["mountTitleChromeFeature"] },
   "src/bootstrap/wiring/ports/session-merge.ts": { functions: ["sessionMergeOwnerPorts"] },
   "src/bootstrap/wiring/document-merge.ts": { functions: ["startMerge", "installMergeBanner"] },

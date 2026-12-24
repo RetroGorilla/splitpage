@@ -193,6 +193,16 @@ try {
       throw new RangeError(`Unexpected end of array (${rule.detail})`);
     },
     async onLoadDocument({ document }) {
+      if (process.env.SPLITPAGE_TEST_FAIL_HISTORY_NOTIFICATION) {
+        const broadcast = document.broadcastStateless.bind(document);
+        document.broadcastStateless = (payload, filter) => {
+          if (payload === "history-version:stored") {
+            process.send?.("history-notification-thrown");
+            throw new Error("injected history notification failure");
+          }
+          broadcast(payload, filter);
+        };
+      }
       document.on("beforeTransaction", ({ origin }) => {
         if (failRestoreApply && origin?.source === "local" && origin.skipStoreHooks) {
           throw new Error("injected restore apply failure");

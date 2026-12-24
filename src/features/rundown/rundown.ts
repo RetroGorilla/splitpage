@@ -1423,6 +1423,7 @@ export function startRundown(given: RundownPorts): RundownOwner {
     endDragOver();
   });
   listen(document, "dragend", endDragOver);
+  if (ports.rowDrag.onEnd) offs.push(ports.rowDrag.onEnd(endDragOver));
   listen(document, "drop", function (e) {
     if (e.target && (e.target as Element).closest && (e.target as Element).closest("#rundown")) return;
     endDragOver();

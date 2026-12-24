@@ -174,7 +174,7 @@ export function sharedSaveStatus(snapshot: CollaborationSnapshot, boxOpen = fals
       bannerMessage: ""
     });
   }
-  if (!snapshot.relay.connected) {
+  if (!snapshot.relay.connected || snapshot.relay.reopenRequired) {
     return Object.freeze({
       label: "Offline · saved on this device",
       state: "warn",

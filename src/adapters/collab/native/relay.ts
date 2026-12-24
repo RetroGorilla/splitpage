@@ -17,7 +17,7 @@ import { createDurabilityBarrier } from "./durability-barrier.ts";
 import type { PresencePeer, PresenceProfile } from "../../../application/collaboration/presence.ts";
 import { COLLABORATION_SCHEMA, joinGeneration } from "../../../../shared/collaboration-schema.ts";
 import { COLLABORATION_ROLES_QUERY } from "../../../../shared/collaboration-roles.ts";
-import { HISTORY_RESTORE_DOWNLOAD, HISTORY_RESTORE_QUERY, readHistoryRestoreSignal } from "../../../../shared/collaboration-restore.ts";
+import { HISTORY_RESTORE_DOWNLOAD, HISTORY_RESTORE_QUERY, HISTORY_VERSION_STORED, readHistoryRestoreSignal } from "../../../../shared/collaboration-restore.ts";
 import { RELAY_HEARTBEAT_MS } from "../../../../shared/collaboration-transfer.ts";
 import { DURABILITY_BARRIER, DURABLE_ACK, DURABLE_ACKS, STORAGE_UNAVAILABLE } from "../../../../shared/collaboration-durability.ts";
 
@@ -51,6 +51,7 @@ export interface NativeRelayOptions<S = Session> {
   readonly sessionOptions: NativeSessionOptions;
   readonly saveJoinRecovery?: (file: string) => Promise<boolean>;
   readonly onEvent: (event: NativeRelayEvent<S>) => void;
+  readonly onVersionStored?: () => void;
   readonly reopen?: (failed: S) => Promise<S>;
   readonly now?: () => number;
   readonly onPresence?: (peers: readonly PresencePeer[]) => void;
@@ -72,7 +73,7 @@ export function openNativeRelay(session: Session, options: NativeRelayOptions) {
 
 type RelaySession = Omit<Session, "commands">;
 
-export function openEditingRelay<S extends RelaySession>(session: S, { url, name, token, readOnly = false, sessionOptions, onEvent, reopen, onPresence,
+export function openEditingRelay<S extends RelaySession>(session: S, { url, name, token, readOnly = false, sessionOptions, onEvent, onVersionStored, reopen, onPresence,
   pictureEvidence, saveJoinRecovery, now = () => performance.now() }: NativeRelayOptions<S>,
   restore: (source: { kind: "state"; state: Uint8Array }, options: NativeSessionOptions) => S,
   replica?: Pick<NonNullable<ReturnType<typeof nativeStoreSession>>, "restoreBaseline" | "rememberRestore" | "noteConfirmed">
@@ -255,6 +256,7 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
         seenRestore = beforeSequence;
         replica?.rememberRestore(beforeSequence);
         emit({ kind: "restored", beforeSequence });
+        onVersionStored?.();
       });
     }
     const confirmations = {
@@ -444,6 +446,10 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
       },
       onStateless({ payload }) {
         if (publicationStopped) return;
+        if (payload === HISTORY_VERSION_STORED) {
+          onVersionStored?.();
+          return;
+        }
         if (payload === DURABLE_ACKS) {
           durableAcks = !readOnly;
           barrier.request();

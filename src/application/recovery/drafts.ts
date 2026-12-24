@@ -507,6 +507,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     const diskCopy = cloneState(disk);
     const merged = await applyStashedWork(prepared.disk, { base: prepared.base, mine: prepared.mine }, {
       recovery: true,
+      commentMerge: "prepared-draft",
       undoPointKept: undoPoint,
       newBase: diskCopy,
       historyFrom: mine.docId,

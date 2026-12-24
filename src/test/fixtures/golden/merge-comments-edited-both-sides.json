@@ -400,7 +400,7 @@
         "anchorId": "c3",
         "quotedText": "c3",
         "author": "Sam",
-        "body": "Mine body",
+        "body": "Their body",
         "resolved": false,
         "resolvedBy": null,
         "resolvedAt": null,
@@ -426,6 +426,31 @@
         "createdAt": "2026-02-02T09:00:00.000Z",
         "updatedAt": "2026-02-04T09:00:00.000Z",
         "replies": []
+      },
+      {
+        "id": "<minted-comment-id-1>",
+        "rowId": null,
+        "field": "record",
+        "anchorId": null,
+        "quotedText": "",
+        "author": "Sam",
+        "body": "Mine body",
+        "resolved": false,
+        "createdAt": "2030-01-02T03:04:05.678Z",
+        "updatedAt": "2030-01-02T03:04:05.678Z",
+        "kind": "conflict",
+        "conflictField": "Comment by Sam",
+        "emptyValue": false,
+        "conflictRecord": {
+          "list": "comments",
+          "id": "c3",
+          "field": "body",
+          "beatId": "r1"
+        },
+        "replies": [],
+        "resolvedBy": null,
+        "resolvedAt": null,
+        "assignee": ""
       }
     ],
     "people": [],
@@ -437,7 +462,22 @@
     "lastEditedAt": "2026-02-01T09:00:00.000Z",
     "schema": 3
   },
-  "conflicts": [],
+  "conflicts": [
+    {
+      "rowId": "r1",
+      "field": "record",
+      "mine": "Mine body",
+      "theirs": "Their body",
+      "record": {
+        "list": "comments",
+        "id": "c3",
+        "field": "body"
+      },
+      "base": "Look at c3",
+      "name": "Sam",
+      "author": "Sam"
+    }
+  ],
   "stats": {
     "rowsFromThem": 0,
     "rowsFromMe": 0,

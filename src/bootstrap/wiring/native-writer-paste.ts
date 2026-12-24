@@ -20,7 +20,7 @@ interface WriterPastePorts {
   readonly plainText: (data: DataTransfer) => string;
   readonly applyFlow: (range: FlowRange, operation: (doc: FlowDoc, ports: FlowPorts, shown: DocumentView) => FlowOutcome,
     beforeWrite?: (doc: DocumentView) => void, pictures?: Pictures) => boolean | undefined;
-  readonly addPictures: (range: FlowRange, at: Extract<FlowPos, { kind: "beat" }>, pictures: Pictures) => void;
+  readonly addPictures: (range: FlowRange, at: Extract<FlowPos, { kind: "beat" }>, pictures: Pictures, unreadable: string) => void;
   readonly cut: { readonly nonce: () => string | null; readonly spend: () => void };
   readonly waiting: () => boolean;
   readonly beforePress: () => void;
@@ -55,13 +55,13 @@ export function createWriterPaste(ports: WriterPastePorts) {
     if (!preparePictures) { refuse(UNSUPPORTED); return; }
     if (ports.settle()) { refuseStale(); return; }
     const place = () => JSON.stringify([native.revision(), document.activeElement?.id, writerControls()?.writerFlowControl()?.selection()]);
-    const before = place(), prepared = await preparePictures([], html);
+    const before = place(), words = hasPastedWords(html, plain), prepared = await preparePictures([], html, !words);
     if (!prepared) return;
     if (!ports.active() || native.isClosingOrClosed()) { notices.show(PICTURE_NOT_ADDED_AFTER_SWITCH, "warn"); return; }
     if (place() !== before) { refuse(STALE); return; }
-    if (hasPastedWords(html, plain)) { pasteHtml(range, plain, html, prepared.refs); return; }
+    if (words) { pasteHtml(range, plain, html, prepared.refs); return; }
     const { from } = orderedRange(native.document() as unknown as FlowDoc, range);
-    if (prepared.refs.length && from.kind === "beat") ports.addPictures(range, from, prepared.refs);
+    if (prepared.refs.length && from.kind === "beat") ports.addPictures(range, from, prepared.refs, prepared.unreadable);
   }
 
   function paste(data: DataTransfer | null, range: FlowRange, spansBlocks: boolean): boolean {
