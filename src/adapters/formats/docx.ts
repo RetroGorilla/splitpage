@@ -1209,7 +1209,8 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
 
       for (let i = mapping.hasHeader && !keepFirstRow ? 1 : 0; i < tableRows.length; i++) {
         const cells = required(tableRows[i]);
-        const { visual, audio } = scriptCells(mapping, cells);
+        // why: the one merged cell in a row of our own export is a scene line, not a beat.
+        const { visual, audio } = scriptCells(mapping, ownExport && cells.length === 1 ? [] : cells);
         const joined = (from: readonly DocxTableCell[]) => from.filter(cell => cell.html).map(cell => cell.html).join("<br>");
         const v = i === 0 && mapping.hasHeader && keepFirstRow && mapping.vi !== -1
           ? joined(cells.filter(cell => !audio.includes(cell)))

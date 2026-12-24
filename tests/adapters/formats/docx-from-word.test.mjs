@@ -177,6 +177,14 @@ test("Word keeps Audio in its column when a merged cell has a slightly dragged b
   assert.deepEqual(words(await rowsOf(table(row(spanned("Audio", 2), "Visual", "Notes"), audioFirst, mergedAudioFirst))), expected);
 });
 
+test("Word keeps a label merged across the whole row, also when another column comes first", async () => {
+  const label = row(spanned("Act one", 3));
+  assert.deepEqual(words(await rowsOf(table(row("Scene", "Visual", "Audio"), label, row("1", "Wide shot", "Welcome back.")))),
+    [["Act one", ""], ["Wide shot", "Welcome back."]]);
+  assert.deepEqual(words(await rowsOf(table(row("Time", "Audio", "Visual"), label, row("0:05", "Welcome back.", "Wide shot")))),
+    [["", "Act one"], ["Wide shot", "Welcome back."]]);
+});
+
 test("Word keeps both halves of a split cell with the column they were split from", async () => {
   const normal = row(spanned("Wide shot", 2), "Welcome back.");
   const split = row("Close up", "Insert", "Second line.");
@@ -210,7 +218,7 @@ const HEADER_LABELS = {
   visual: ["Visual", "Visuals", "Visual descriptions", "Visual details", "Visual reference", "Visual effects", "Visual notes",
     "Visual Aids", "Visual Graphics", "Visual (what we see)", "Visual: what we see", "Visual - on screen", "Visual / B-roll",
     "Visual and graphics", "Visual elements", "Visuals on screen", "Video", "Video Visuals", "Video footage", "Video B-roll",
-    "Shot", "Shot #", "Shot size", "Shot list", "Shot type", "Shot description", "Camera", "Camera setup", "Camera angle",
+    "Shot", "Shot #", "Shot no.", "Shot size", "Shot list", "Shot type", "Shot description", "Camera", "Camera setup", "Camera angle",
     "Camera movement", "Picture", "Image/Video", "B-roll footage", "Screen text", "Screen capture", "Screen Action",
     "Action description", "Graphics on screen"],
   audio: ["Audio", "Audio: narration", "Audio: what we hear", "Audio instructions", "Audio + Music", "Audio [VO]", "Audio (VO)",

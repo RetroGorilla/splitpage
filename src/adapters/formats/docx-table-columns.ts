@@ -25,7 +25,7 @@ function expandedHeaderColumn(head: readonly string[], label: RegExp, extra?: Re
 
 // why: skipping a row loses its words, so only a short cell that is no sentence counts as a label.
 function readsAsLabel(cell: string): boolean {
-  const plain = cell.replace(/\([^()]*\)|\[[^\]]*\]/g, " ").replace(/\b(?:\p{L}\.){2,}/gu, "x").trim();
+  const plain = cell.replace(/\([^()]*\)|\[[^\]]*\]/g, " ").replace(/\b(?:(?:\p{L}\.){2,}|nos?\.)/gu, "x").trim();
   const short = plain.split(/\s+/).filter(word => /[\p{L}\p{N}]/u.test(word)).length <= 4;
   const sentence = /[.!?\u2026]["'\u201d\u2019]*(?:\s|$)/.test(plain);
   if (short && !sentence) return true;
@@ -90,10 +90,10 @@ export interface TableMapping {
 
 export function scriptCells(mapping: TableMapping, cells: readonly DocxTableCell[]): { visual: DocxTableCell[]; audio: DocxTableCell[] } {
   const columns = columnsOfCells(mapping.reference, cells);
-  // why: a cell across both script columns, such as a section label, belongs only to the one it starts in.
+  // why: a cell across both script columns, such as a section label, belongs only to the first of the two.
   const inColumn = (index: number, other: number) => cells.filter(function (_, i) {
     const covered = columns[i] ?? [];
-    return covered.includes(index) && (!covered.includes(other) || covered[0] === index);
+    return covered.includes(index) && (!covered.includes(other) || index < other);
   });
   return { visual: inColumn(mapping.vi, mapping.ai), audio: inColumn(mapping.ai, mapping.vi) };
 }
