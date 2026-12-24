@@ -8,7 +8,7 @@ import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
 import { followInPage, removedShotText, SHOT_TEXT_KEPT, wordsOfRemovedShots } from "./follow-shots.ts";
 import { renderSheetBulkBar } from "./sheet-bulk-bar.ts";
-import { createPausedNotes, holdBox, onScreen, returnBox } from "../common/open-boxes.ts";
+import { boxName, createPausedNotes, holdBox, onScreen, returnBox } from "../common/open-boxes.ts";
 import { bindTableColumns } from "../common/table-columns.ts";
 import type { TableColumnController } from "../common/table-columns.ts";
 import type { BrollSheetPorts } from "./ports.ts";
@@ -90,6 +90,12 @@ function plural(n: number, one: string, many: string): string {
 
 function isTag<K extends keyof HTMLElementTagNameMap>(el: Element, tag: K): el is HTMLElementTagNameMap[K] {
   return el.tagName.toLowerCase() === tag;
+}
+
+function emptyHtml(all: readonly BrollEntry[], scope: WorkspaceScope | null | undefined): string {
+  const text = scope && all.length ? scopeEmptyText(scope, "shots")
+    : all.length ? "No shots match this search." : "No B-roll shots yet. Write B-roll: in the script, or add one below.";
+  return '<p class="broll-sheet-empty broll-muted">' + escapeHtml(text) + '</p>';
 }
 
 export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
@@ -317,12 +323,6 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       : '<button type="button" class="broll-sheet-add">+ Add B-roll shot</button>';
   }
 
-  function emptyHtml(all: readonly BrollEntry[], scope: WorkspaceScope | null | undefined): string {
-    const text = scope && all.length ? scopeEmptyText(scope, "shots")
-      : all.length ? "No shots match this search." : "No B-roll shots yet. Write B-roll: in the script, or add one below.";
-    return '<p class="broll-sheet-empty broll-muted">' + escapeHtml(text) + '</p>';
-  }
-
   function inScope(e: BrollEntry, scope: WorkspaceScope | null | undefined): boolean {
     return inWorkspaceScope(scope, [e.rowId]);
   }
@@ -366,6 +366,12 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
 
   const boxes: OpenBoxGroup = {
     open: () => newShotWaits() || drafts.held().some(draft => draft.box === NOTES_BOX) || inspector.boxes.open(),
+    names: () => [
+      ...newShotWaits() ? [boxName("the new shot", "", "the B-roll sheet")] : [],
+      ...drafts.held().filter(draft => draft.box === NOTES_BOX)
+        .map(draft => boxName("the note for", writers.entry(draft.record)?.name || "Untitled shot", "the B-roll sheet")),
+      ...inspector.boxes.names()
+    ],
     commit: () => {
       followShots();
       writeNotes(false);

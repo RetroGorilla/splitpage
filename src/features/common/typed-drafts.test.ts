@@ -100,3 +100,21 @@ test("a removed draft announces once, escapes strip text, and clears with its li
   drafts.clear();
   assert.deepEqual([drafts.held(), drafts.orphans()], [[], []]);
 });
+
+for (const [how, text, stored, told] of [
+  ["emptied", "  ", "Mug", []], ["typed back to the stored name", "Mug ", "Mug", []], ["of a removed record", "Zed", null, ["Zed"]],
+  ["emptied and of a removed record", "", null, []]
+] as const) test("a refused name " + how + " no longer counts", () => {
+  const gone: string[] = [];
+  let name: string | null = "Mug";
+  const drafts = createTypedDrafts(["name", "notes"], draft => { gone.push(draft.text); }, undefined, { box: "name", max: 80, stored: id => id === "T1" ? name : "Pan" });
+  drafts.submit("name", "T1", "Zed", () => "kept");
+  drafts.submit("name", "T2", "Zed", () => "kept");
+  drafts.submit("notes", "T1", "", () => "kept");
+  assert.equal(drafts.held().length, 3);
+  drafts.revise("name", "T1", text, "Mug");
+  name = stored;
+  assert.equal(drafts.refused("name", "T1"), false);
+  assert.deepEqual(drafts.held().map(({ box, record }) => box + " " + record).sort(), ["name T2", "notes T1"], "the other words still wait");
+  assert.deepEqual([gone, drafts.orphans().map(draft => draft.text)], [told, told]);
+});

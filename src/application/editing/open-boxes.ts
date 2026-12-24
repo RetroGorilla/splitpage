@@ -1,8 +1,23 @@
 import type { AutoSaveTiming } from "../save/autosave.ts";
 import type { TimerPort } from "../session/ports.ts";
 
+export type WriteOpenBoxes = () => boolean;
+
+export type OpenBoxNames = () => readonly string[];
+
+const NAMED_AT_MOST = 3;
+
+export function wordsLeftNotice(names: readonly string[], next = "try again"): string {
+  const shown = names.slice(0, NAMED_AT_MOST), more = names.length - shown.length;
+  const left = names.length
+    ? "could not be written into the script: " + shown.join("; ") + (more ? "; and " + more + " more" : "")
+    : "are still in a box and could not be written into the script";
+  return "Some words you typed " + left + ". Finish or clear " + (names.length > 1 ? "those boxes" : "that box") + ", then " + next + ".";
+}
+
 export interface OpenBoxGroup {
   readonly open: () => boolean;
+  readonly names: OpenBoxNames;
   readonly commit: () => void;
   readonly pause?: () => void;
 }
@@ -18,6 +33,7 @@ export interface OpenBoxesPorts {
 export interface OpenBoxes {
   readonly add: (group: OpenBoxGroup) => () => void;
   readonly open: () => boolean;
+  readonly names: OpenBoxNames;
   readonly shown: () => boolean;
   readonly typed: () => void;
   readonly check: () => void;
@@ -74,6 +90,7 @@ export function createOpenBoxes(ports: OpenBoxesPorts): OpenBoxes {
       return () => { groups.delete(group); };
     },
     open,
+    names: () => [...new Set([...groups].flatMap(group => group.open() ? group.names() : []))],
     shown: () => told,
     typed: () => {
       check();

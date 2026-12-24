@@ -64,6 +64,14 @@ export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount 
       .map(({ id, name }, ordinal) => ({ id, name, source: id ? native?.brollShotSource(id) : sources[ordinal] }));
   }
 
+  function brollNameFits(entry: BrollEntry, quiet = false): boolean {
+    const row = entry.name ? brollRow(entry.rowId) : null;
+    const line = row && brollMarkerLines(ports.scriptCellOf(row.visualText))[entry.ordinal];
+    if (!line || Array.from(brollFullName(line)).length <= BROLL_NAME_MAX) return true;
+    if (!quiet) ports.notices.show("The shot name is longer than the panel can show. Edit it in the script.", "warn");
+    return false;
+  }
+
   function brollEntries(): BrollEntry[] {
     const doc = ports.document.current();
     if (!doc) return [];
@@ -167,15 +175,9 @@ export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount 
       scheduleBrollRefresh();
       return n + joins.size;
     },
+    brollNameFits,
     renameBrollInScript: function (entry, newName, quiet = false) {
-      if (entry.name) {
-        const row = brollRow(entry.rowId);
-        const line = row && brollMarkerLines(ports.scriptCellOf(row.visualText))[entry.ordinal];
-        if (line && Array.from(brollFullName(line)).length > BROLL_NAME_MAX) {
-          if (!quiet) ports.notices.show("The shot name is longer than the panel can show. Edit it in the script.", "warn");
-          return RECORD_REFUSED;
-        }
-      }
+      if (!brollNameFits(entry, quiet)) return RECORD_REFUSED;
       const native = ports.shared.native?.();
       if (native) return native.renameScriptShot(entry, newName);
       const planned = ports.document.read(function (doc) { return doc ? brollRenamed(doc, entry, newName) : []; });

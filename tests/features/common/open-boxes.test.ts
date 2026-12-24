@@ -170,9 +170,9 @@ test("open boxes: a group writes notes before a pause ends, names only when aske
   const log: string[] = [];
   const write = (made: HTMLTextAreaElement, paused: boolean): void => { log.push(made.value + (paused ? " paused" : "")); made.defaultValue = made.value; };
   const group = openBoxGroup<HTMLTextAreaElement>(
-    { boxes: () => notes, notes: true, commit: write },
-    { boxes: () => refused, commit: made => { log.push(made.value + " refused"); } },
-    { boxes: () => names, commit: write }
+    { boxes: () => notes, name: made => made.value, notes: true, commit: write },
+    { boxes: () => refused, name: made => made.value, commit: made => { log.push(made.value + " refused"); } },
+    { boxes: () => names, name: made => made.value, commit: write }
   );
   assert.equal(group.open(), true);
   group.pause?.();
@@ -180,6 +180,7 @@ test("open boxes: a group writes notes before a pause ends, names only when aske
   group.commit();
   assert.deepEqual(log, ["Bob refused", "Cyd refused", "Anne"]);
   assert.equal(group.open(), true, "refused words still count");
+  assert.deepEqual(group.names(), ["Bob", "Cyd"]);
 });
 
 test("open boxes: an add form counts by its name, and is emptied once its item is added", () => {
@@ -189,7 +190,7 @@ test("open boxes: an add form counts by its name, and is emptied once its item i
   const [name, path] = form.querySelectorAll("input") as unknown as [HTMLInputElement, HTMLInputElement];
   let allowed = false;
   const added: string[] = [];
-  const group = addFormBoxes(() => form, () => { if (allowed) added.push(name.value); return allowed; });
+  const group = addFormBoxes("the new item in Packing", () => form, () => { if (allowed) added.push(name.value); return allowed; });
   path.value = "a/b";
   assert.equal(group.open(), false);
   name.value = "Lamp";
@@ -203,5 +204,5 @@ test("open boxes: an add form counts by its name, and is emptied once its item i
   doc.body.replaceChildren(form);
   group.commit();
   assert.deepEqual([added, name.value, path.value, group.open()], [["Lamp"], "", "", false]);
-  assert.equal(addFormBoxes(() => null, () => true).open(), false);
+  assert.equal(addFormBoxes("the new item in Packing", () => null, () => true).open(), false);
 });

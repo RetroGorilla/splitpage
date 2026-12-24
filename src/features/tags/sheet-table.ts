@@ -38,6 +38,7 @@ export interface TagSheetView {
   readonly inspectorRecord?: (key: string) => string | null;
   readonly inspectorKey?: (record: string) => string | null;
   readonly inspectorRemoved?: () => void;
+  readonly inspectorClosed?: () => void;
   readonly hasItem?: (id: string, scope?: WorkspaceScope | null) => boolean;
   readonly canKeepInspector?: (id: string, scope?: WorkspaceScope | null) => boolean;
   readonly inspectItem?: (host: HTMLElement, id: string) => void;
