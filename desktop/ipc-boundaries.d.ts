@@ -18,7 +18,7 @@ import type { DesktopIpcWrappers } from "./ipc-setup.ts";
 import type { createVoiceComposition } from "./voice-composition.ts";
 import type { createPdfPrinter } from "./print-pdf.ts";
 import type { createBlobStore } from "./blob-store.ts";
-import type { FileKeys, createFileRegistry, filesLanding } from "./file-service.ts";
+import type { FileKeys, RefusedLaunchFile, createFileRegistry, filesLanding } from "./file-service.ts";
 import type { createSavePicks } from "./save-picks.ts";
 import type { createRecents } from "./recents.ts";
 import type { createDocClaims } from "./doc-claims.ts";
@@ -96,6 +96,8 @@ export interface DesktopDocumentIpcDependencies extends Pick<DesktopMainCommon, 
   deliverMenuCommand: (tab: DesktopMainTab) => void;
   restoreNotice: Pick<ReturnType<typeof createRestoreNotice>, "isFor" | "deliver">;
   routeOpenPath: (path: unknown, options: { fromWindowId: string; fromTabId: string }) => DesktopIpcResult<"splitpage:route-open"> | null | Promise<DesktopIpcResult<"splitpage:route-open"> | null>;
+  isFileCopy: (absPath: string) => boolean;
+  noticeRefusedFiles: (refused: RefusedLaunchFile[]) => void;
   draftFiniteNumber: (value: unknown) => number | null;
   draftBodyTooLarge: (text: string) => boolean;
   buildDraftHeader: (tab: DesktopMainTab, payload: Record<string, unknown>) => Parameters<ReturnType<typeof createDraftStore>["write"]>[1];

@@ -83,7 +83,7 @@ test("shared document merge refuses planning, applying and reporting before docu
   const calls: unknown[][] = [];
   const unused = recorder(calls);
   const ports: DocumentMergePorts<unknown> = {
-    capability: SHARED, entryCapability: SHARED, states: unused("states"), entry: unused("entry"), isDocument: unused("validate"), snapshot: unused("snapshot"),
+    capability: SHARED, entryCapability: SHARED, states: unused("states"), entry: unused("entry"), isDocument: unused("validate"), cells: unused("cells"), snapshot: unused("snapshot"),
     current: unused("current"), adopt: unused("adopt"), documentId: unused("id"), noteHistoryFrom: unused("history"), armUndo: unused("undo"),
     setBase: unused("base"), capture: unused("capture"), stillOwns: unused("owns"),
     view: { banner: unused("banner"), absorbed: unused("absorbed"), autoSave: unused("autosave"), toast: unused("toast") }

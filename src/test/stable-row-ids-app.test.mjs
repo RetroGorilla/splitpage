@@ -628,3 +628,24 @@ test("#1132: replies added on both sides still join one thread", async () => {
   assert.deepEqual(threads(doc), [["Note", ["Disk added", "Draft added", "Original reply"]]]);
   assert.deepEqual(doc.comments[0].replies.map(r => r.id), ["reply", "disk-reply", "mine-reply"]);
 });
+
+for (const [name, outside, expected] of [
+  ["both sides edited the second", disk => { disk.comments[1].body = "second, edited outside"; },
+    [["c", ["first"]], ["c-1", ["second, edited outside", "second, unsaved"]]]],
+  ["only the draft edited the second", disk => { disk.title = "Renamed outside"; },
+    [["c", ["first"]], ["c-1", ["second, unsaved"]]]]
+]) {
+  test(`a draft recovered over a file with two comments on one id keeps each text on its own thread when ${name}`, async () => {
+    const disk = { ...raw(), rows: [{ id: "r1", audioText: "one" }], comments: [
+      { id: "c", rowId: "r1", body: "first" }, { id: "c", rowId: "r1", body: "second" }
+    ] };
+    const base = migrateRows(structuredClone(disk)), mine = structuredClone(base);
+    mine.comments[1].id = "c-1";
+    mine.comments[1].body = "second, unsaved";
+    outside(disk);
+    const { outcome, doc } = await recover(disk, base, mine);
+    assert.equal(outcome, "merged");
+    const held = doc.comments.filter(c => c.kind !== "conflict").map(c => [c.id, [c.body, ...c.replies.map(r => r.body)].sort()]).sort();
+    assert.deepEqual(held, expected);
+  });
+}

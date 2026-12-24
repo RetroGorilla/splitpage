@@ -5,13 +5,14 @@ import path from "node:path";
 import vm from "node:vm";
 import { createRequire, stripTypeScriptTypes } from "node:module";
 import { fileURLToPath } from "node:url";
+import { desktopHandoffScheme } from "../../shared/shared-script.ts";
 import { createDesktopDocumentState } from "../../src/application/desktop/document-state.ts";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const desktop = path.join(here, "..");
 const MAIN = stripTypeScriptTypes(fs.readFileSync(path.join(desktop, "main.ts"), "utf8"));
-const EXPOSED = ["createTabWindow", "createTab", "tabs", "windowsById", "pendingDraftFlushes", "initDraftStore", "persistShellState", "requestCloseTab", "registerActivate", "desktopState", "fileCopies", "relaySetup", "routeOpenPath", "flushPendingPayload", "registerDocumentIpc", "finishLaunchRestore", "fileIds", "restoreSessionAtLaunch", "activateTab", "moveTabToWindow", "shellStateForWindow", "cycleTab", "savePicks", "buildMenu", "unreachableTabs", "tabCommands"];
+const EXPOSED = ["createTabWindow", "createTab", "tabs", "windowsById", "pendingDraftFlushes", "initDraftStore", "persistShellState", "requestCloseTab", "registerActivate", "desktopState", "fileCopies", "relaySetup", "routeOpenPath", "flushPendingPayload", "registerDocumentIpc", "finishLaunchRestore", "fileIds", "restoreSessionAtLaunch", "activateTab", "moveTabToWindow", "shellStateForWindow", "cycleTab", "savePicks", "buildMenu", "unreachableTabs", "tabCommands", "quitToInstall"];
 const { fileFingerprint } = require(path.join(desktop, "file-service.ts"));
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -1627,21 +1628,103 @@ test("a closed file whose drive is away is reopened without blocking, named as u
   assert.deepEqual(openFiles(w, rec).filter(Boolean), ["present.md"]);
 });
 
-test("a recent file whose drive does not answer is refused after two seconds, and nothing is opened", async (w) => {
+test("a recent file whose drive does not answer in two seconds is named as unreachable, and opens once it does", async (w) => {
   const rec = w.window();
   const asking = w.tab(rec, "T1");
   asking.ready = true;
+  w.main.finishLaunchRestore();
+  const ask = () => w.send(asking, "route-open", { kind: "file", fileId: w.main.fileIds.register(w.existing) });
   const drive = Promise.withResolvers();
   await withStat((_target, stat) => drive.promise.then(stat), async () => {
     const started = Date.now();
-    await assert.rejects(w.send(asking, "route-open", { kind: "file", fileId: w.main.fileIds.register(w.existing) }), /not readable/);
-    assert.ok(Date.now() - started >= 1900);
+    const answer = await ask().catch(String);
     drive.resolve();
     await wait(50);
+    assert.deepEqual(answer, { where: "cancelled" });
+    assert.ok(Date.now() - started >= 1900);
+    assert.deepEqual(w.notices.map(({ options }) => [options.message, options.detail]), [["Could not open present.md.",
+      "present.md cannot be reached — the drive or network it is on may be offline."]]);
   });
   assert.deepEqual(asking.source, { kind: "blank" });
   assert.equal(w.main.tabs.size, 1);
+  assert.deepEqual(await ask(), { where: "this-tab" });
+  assert.equal(w.notices.length, 1);
 });
+
+for (const again of ["later", "at once"]) {
+  test(`a file handed over while a quit still checks its tabs calls the quit off and opens, and quitting ${again} still quits`, async (w) => {
+    const other = closedEarlier(w, "other.md");
+    const rec = w.window();
+    const tab = w.tab(rec, "F", { file: w.existing });
+    w.main.finishLaunchRestore();
+    await slowDrive(300, async () => {
+      w.app.quit();
+      await wait(50);
+      w.app.emit("second-instance", {}, ["electron", "app", other], w.userData);
+      if (again === "later") await wait(700);
+      assert.equal(rec.win.destroyed, false);
+      assert.equal(w.main.tabs.get(tab.id), tab);
+      const [opened] = fileTabsFor(w, other);
+      assert.equal(rec.activeTabId, opened.id);
+      w.send(opened, "renderer-ready");
+      assert.equal((await sentTo(w, opened, "splitpage:open-file")).name, "other.md");
+      w.start();
+      w.app.quit();
+      await w.until("quit done");
+    });
+    assert.equal(rec.win.destroyed, true);
+    assert.equal(w.entries.filter((line) => line === "quit done").length, 1);
+  });
+}
+
+test("a shared script link followed while a quit still checks its tabs calls the quit off", async (w) => {
+  const rec = w.window();
+  w.tab(rec, "F", { file: w.existing });
+  w.main.finishLaunchRestore();
+  await slowDrive(300, async () => {
+    w.app.quit();
+    await wait(50);
+    w.app.emit("second-instance", {}, ["electron", "app", `${desktopHandoffScheme(false, "Splitpage")}://open?deployment=relay&script=script`], w.userData);
+    await wait(700);
+  });
+  assert.equal(rec.win.destroyed, false);
+  assert.equal(rec.tabIds.length, 2);
+}, true);
+
+test("a file handed over while Restart to update still checks the tabs is in the session for the next start", async (w) => {
+  const other = closedEarlier(w, "other.md");
+  const rec = w.window();
+  w.tab(rec, "F", { file: w.existing });
+  w.main.finishLaunchRestore();
+  await slowDrive(300, async () => {
+    void w.main.quitToInstall(() => {});
+    await wait(50);
+    w.app.emit("second-instance", {}, ["electron", "app", other], w.userData);
+    await w.until("quit done");
+  });
+  assert.deepEqual(readState(w).windows[0].tabs.map((t) => t.source.absPath), [w.existing, other]);
+});
+
+for (const what of ["a second start without a file", "the end of the Windows session"]) {
+  test(`${what} does not call off a quit that still checks its tabs`, async (w) => {
+    const rec = w.window();
+    w.tab(rec, "F", { file: w.existing });
+    w.main.finishLaunchRestore();
+    await slowDrive(300, async () => {
+      w.app.quit();
+      await wait(50);
+      const ending = what !== "a second start without a file";
+      if (ending) rec.win.emit("session-end");
+      w.app.emit("second-instance", {}, ["electron", "app", ...(ending ? [closedEarlier(w, "other.md")] : [])], w.userData);
+      if (!ending) await w.until("quit done");
+      else {
+        await wait(700);
+        w.app.quit();
+        assert.ok(w.entries.includes("quit done"), "nothing holds the app any more");
+      }
+    });
+  });
+}
 
 for (const file of [true, false]) {
   test(`reopening a crashed ${file ? "file" : "untitled"} tab that kept a draft brings the draft back`, async (w) => {
