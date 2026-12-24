@@ -1,4 +1,5 @@
 import { cappedText } from "../../core/document/text-policy.ts";
+import { archivedBeats, expandArchived, projectArchive } from "../../core/document/archive.ts";
 import { newScene, sceneFirstBeatId, sceneGroups, scenesInOrder, writeScenes } from "../../core/document/scenes.ts";
 import type { DocumentScene } from "../../core/document/scenes.ts";
 import { changeSet } from "../session/change-set.ts";
@@ -74,26 +75,37 @@ export function moveSceneCommand(id: string, targetId: string, after: boolean, o
           !/^[A-Za-z0-9_-]+$/.test(opening.id) || groups.some(group => group.scene.id === opening.id))) return null;
       const target = opening ? { start: 0, end: groups[0]?.start ?? 0 } : groups.find(group => group.scene.id === targetId);
       if (!moving || !target || moving === target) return null;
-      const movedIds = doc.rows.slice(moving.start, moving.end).map(row => row.id);
+      const archived = new Set(archivedBeats(doc).map(row => row.id));
+      const full = expandArchived(doc), fullGroups = sceneGroups(full);
+      const source = fullGroups.find(group => group.scene.id === id) ?? moving;
+      const dest = opening ? { start: 0, end: fullGroups[0]?.start ?? 0 } :
+        fullGroups.find(group => group.scene.id === targetId) ?? target;
+      const movedIds = full.rows.slice(source.start, source.end).map(row => row.id);
       const movingSet = new Set(movedIds);
-      const remaining = doc.rows.filter(row => !movingSet.has(row.id)).map(row => row.id);
-      const anchor = doc.rows[after ? target.end - 1 : target.start]?.id;
+      const remaining = full.rows.filter(row => !movingSet.has(row.id)).map(row => row.id);
+      const anchor = full.rows[after ? dest.end - 1 : dest.start]?.id;
       if (!anchor) return null;
       const at = remaining.indexOf(anchor) + (after ? 1 : 0);
       remaining.splice(at, 0, ...movedIds);
-      if (remaining.every((rowId, i) => rowId === doc.rows[i]?.id)) return null;
+      if (remaining.filter(rowId => !archived.has(rowId)).every((rowId, i) => rowId === doc.rows[i]?.id)) return null;
       return {
-        changes: changeSet({ rowsMoved: true, docFields: ["sections"], derive: CELL_TEXT_DERIVES, saveNow: true }),
+        changes: changeSet({ rowsMoved: true, docFields: archived.size ? ["sections", "archivedBeats"] : ["sections"],
+          derive: CELL_TEXT_DERIVES, saveNow: true }),
         apply(live) {
-          const byId = new Map(live.rows.map(row => [row.id, row]));
-          live.rows.splice(0, live.rows.length, ...remaining.map(rowId => {
+          const expanded = expandArchived(live);
+          const byId = new Map(expanded.rows.map(row => [row.id, row]));
+          const rows = remaining.map(rowId => {
             const row = byId.get(rowId);
             if (!row) throw new Error("scene left the section before it was moved");
             return row;
-          }));
-          const sections = scenesInOrder(live) ?? [];
-          if (opening) sections.push(newScene(opening.id, "Opening", opening.beat));
-          writeScenes(live, scenesInOrder({ rows: live.rows, sections }));
+          });
+          const sections = scenesInOrder(expanded) ?? [];
+          if (opening && expanded.rows[0]) sections.push(newScene(opening.id, "Opening", expanded.rows[0].id));
+          const reordered = { rows, sections: scenesInOrder({ rows, sections }), archivedBeats: live.archivedBeats };
+          projectArchive(reordered, archived);
+          live.rows.splice(0, live.rows.length, ...reordered.rows);
+          if (archived.size) live.archivedBeats = reordered.archivedBeats;
+          writeScenes(live, reordered.sections);
         }
       };
     }
