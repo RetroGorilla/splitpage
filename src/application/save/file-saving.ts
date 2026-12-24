@@ -235,7 +235,8 @@ interface LeftWrite {
   readonly home: Home | null;
   readonly docId: string;
   readonly kind: string;
-  readonly unchanged: () => Promise<boolean>;
+  readonly body: string;
+  readonly stamp: number | null;
 }
 
 function withFileTitle(captured: ExportDocument, naming: FileTitleChange): ExportDocument {
@@ -258,14 +259,14 @@ function asInCopy(last: ExportDocument, naming: FileTitleChange | null, links: r
   return links?.length ? withPathLinks(named, links) : named;
 }
 
-async function finishLeavingWrite(job: SaveJob<FileSaveRequest>, { handle, home, docId, kind, unchanged: check }: LeftWrite,
+async function finishLeavingWrite(job: SaveJob<FileSaveRequest>, { handle, home, docId, kind, body: first, stamp }: LeftWrite,
   last: LastEdits, keepWaiting: () => boolean): Promise<boolean | "busy"> {
   const captured = last.capture;
   await ensureBytes(refsIn(captured.document));
   const body = kind === "splitpage" ? buildSplitpageFile(captured) : buildMarkdownProject(captured);
   let unchanged = false;
   // why: the first close can return a stamp read from someone else's write. Check the bytes again before committing.
-  const verify = async () => { unchanged = await check(); };
+  const verify = async () => { unchanged = await holdsWrite(handle, first, stamp); };
   const written = await writeToHandle(handle, body, () => unchanged && job.alive(), verify, undefined, undefined, keepWaiting);
   if (written === "busy") return "busy";
   if (!written) return false;
@@ -275,21 +276,6 @@ async function finishLeavingWrite(job: SaveJob<FileSaveRequest>, { handle, home,
   mountedPorts().copies.saved(docId, last.changes, last.epoch);
   warnImagesLeftOut(fileImagesMissing(captured).length, handle.name);
   return true;
-}
-
-async function writeToOwnFile(job: SaveJob<FileSaveRequest>, home: Home, docId: string, last: LastEdits, keepWaiting: () => boolean): Promise<void> {
-  const handle = home.handle as FileSaveHandle, open = writableHome();
-  job.writesInPlace(home);
-  if (open && await sameFile(handle, open.handle as FileSaveHandle)) return;
-  try {
-    const written = await finishLeavingWrite(job, {
-      handle, home, docId, kind: String(home.format),
-      unchanged: async () => (await checkFileConflict(handle, home.lastModified as number | null | undefined)).ok
-    }, last, keepWaiting);
-    if (written !== true && job.alive()) showToast(written === "busy" ? previousStillSaving(handle.name) : previousNotSaved(handle.name), "warn");
-  } catch (error) {
-    showToast("Could not save to " + handle.name + " — " + saveFailureReason((error as Error).message, handle.name), "error");
-  }
 }
 
 function changedOnDisk(check: Extract<FileSaveCheck, { readonly ok: false }>, home: Home, auto: boolean): WriterResult {
@@ -363,23 +349,14 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
   const copied = opts.saveAs && homeAtSave.kind === "file" && homeAtSave.name ? copyName(homeAtSave.name as string) : null;
   let kind = saveAs ? (fileKindFromName(copied) === "splitpage" ? "splitpage" : "md") : ((fileHome()?.format as string | null | undefined) || "md");
   let wrote = false;
-  const ownHome = saveAs ? writableHome() : null;
-  const departure: { last: LastEdits | null; own: LastEdits | null } = { last: null, own: null };
+  const departure: { last: LastEdits | null } = { last: null };
   let extraWaits = 0;
   // why: nothing else tries the words of a script that has left the screen, so its writes wait longer for the file
-  const keepWaiting = () => (!!reusing || !!destination?.closing || !!departure.own) && job.alive() && !job.sameDocument() && extraWaits++ < LEFT_EXTRA_WAITS;
+  const keepWaiting = () => (!!reusing || !!destination?.closing) && job.alive() && !job.sameDocument() && extraWaits++ < LEFT_EXTRA_WAITS;
   const lastWords: LastWords<FileSaveRequest> = { take: (waiting, automatic) => {
     departure.last = null;
     // why: a copy that is not closing yet stops when its script is left, so the words still belong to the script's own file
     if (!reusing && (!job.sameDocument() || !(destination?.closing || preserveCapture))) return "gives way";
-    if (ownHome && automatic) {
-      // why: if the copy then fails, autosave still owes these words to the file the script had
-      departure.own = {
-        capture: captureExportDocument({ stamp: { rev: published.rev + 1, lastEditedBy: getEditorName(), lastEditedAt: nowIso() } }),
-        changes: saveChanges(), epoch: documentEpoch()
-      };
-      mountedPorts().files.hold(ownHome.handle as FileSaveHandle);
-    }
     if (seqAtSave === saveChanges() || (!automatic && !waiting.some(request => request.kind === "save"))) return "answered";
     departure.last = {
       capture: captureExportDocument({
@@ -389,12 +366,12 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       changes: saveChanges(), epoch: documentEpoch()
     };
     return "answered";
-  }, drop: () => { departure.last = departure.own = null; } };
+  }, drop: () => { departure.last = null; } };
   if (reusing) job.writesInPlace(reusing, lastWords);
   const stopped = (failure?: string): WriterResult => {
     if (picked && job.alive() && !job.sameDocument() && !refusedThere) {
       const name = picked.handle.name;
-      showToast(failure ? "Could not save to " + name + " — " + failure : replacedBeforeSaved(name), failure ? "error" : "warn");
+      showToast(failure ? "Could not save to " + name + " — " + failure + " Look for your last changes in Version history." : replacedBeforeSaved(name), failure ? "error" : "warn");
     }
     return CANCELLED;
   };
@@ -513,8 +490,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       if (departure.last && !job.owns()) {
         const last = { ...departure.last, capture: asInCopy(departure.last.capture, naming, links) };
         const finished = (tied || !!placed) && await finishLeavingWrite(job, {
-          handle, home: tied ? homeAtSave : null, docId: docIdAtSave, kind,
-          unchanged: () => holdsWrite(handle, body, landedOn.lastModified)
+          handle, home: tied ? homeAtSave : null, docId: docIdAtSave, kind, body, stamp: landedOn.lastModified
         }, last, keepWaiting);
         if (finished !== true) {
           showToast(finished === "busy" ? previousStillSaving(handle.name)
@@ -522,7 +498,6 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
           return CONFLICTED;
         }
       }
-      departure.own = null;
       const previousScript = (preserveCapture || !!departure.last) && !job.sameDocument();
       if (!auto) {
         const message = previousScript ? "Saved the previous script to " : (saveAs ? "Saved a new copy: " : "Saved to ");
@@ -560,8 +535,6 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       written = { kind: "failed", error: err };
     }
   } finally {
-    if (ownHome && departure.own && job.alive()) await writeToOwnFile(job, ownHome, docIdAtSave, departure.own, keepWaiting);
-    if (ownHome) ports?.files.release(ownHome.handle as FileSaveHandle);
     if (picked) ports?.files.release(picked.handle);
     else if (reusing) ports?.files.release(reusing.handle as FileSaveHandle);
     if (refusedThere && !wrote) {

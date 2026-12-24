@@ -65,7 +65,7 @@ async function begin(t, autosave = true) {
   setAutoSaveEnabled(autosave);
 }
 
-async function savingAs(t, { stage = "close", autosave = true, typed = true } = {}) {
+async function savingAs(t, { stage = "close", autosave = true } = {}) {
   await begin(t, autosave);
   const original = createHeldFileHandle({ name: "original.splitpage", text: bytes(script("Pilot")) });
   await open(original);
@@ -75,7 +75,7 @@ async function savingAs(t, { stage = "close", autosave = true, typed = true } = 
   const copy = heldCopy(t, "copy.splitpage", stage);
   const save = requestSave({ kind: "saveAs" });
   await copy.arrivedAt(stage);
-  if (typed) edit("Typed during Save As.");
+  edit("Typed during Save As.");
   return { original, copy, save, docId };
 }
 
@@ -125,12 +125,13 @@ testOnBothEditors("a Save As that stops because its script was left says so, and
 });
 
 testOnBothEditors("a Save As that fails after its script was left says so", async (t) => {
-  const { copy, save } = await savingAs(t);
+  const { original, copy, save, docId } = await savingAs(t);
   copy.failNext("close", new Error("No space."));
   assert.equal(startNewScript(), true);
   await landed(copy, save);
-  assert.equal(copy.commits.length, 0);
-  assert.equal(told().filter((text) => /^Could not save to copy\.splitpage — /.test(text)).length, 1);
+  assert.deepEqual([copy.commits.length, original.commits.length], [0, 0]);
+  assert.ok(await historyHolds(docId, "Typed during Save As."));
+  assert.equal(told().filter((text) => /^Could not save to copy\.splitpage — .+\. Look for your last changes in Version history\.$/.test(text)).length, 1);
 });
 
 for (const waiting of [false, true]) testOnBothEditors("with autosave off, words typed during a Save As " + (waiting ? "reach the new file when a Save already waits behind it" : "stay in Version history"), async (t) => {
@@ -193,34 +194,6 @@ for (const autosave of [true, false]) for (const when of ["during", "after"]) te
   assert.deepEqual([words(copy), copy.commits.length, unsavedChanges(), original.commits.length], ["Typed during Save As.", 2, false, autosave ? 1 : 0]);
 });
 
-for (const typed of [true, false]) testOnBothEditors("a Save As that fails after its script was left gives " + (typed ? "the last words" : "the captured words") + " to the script's own file", async (t) => {
-  const { original, copy, save, docId } = await savingAs(t, { typed });
-  copy.failNext("close", new Error("No space."));
-  assert.equal(startNewScript(), true);
-  await landed(copy, save);
-  assert.deepEqual([copy.commits.length, original.commits.length, words(original)], [0, 1, typed ? "Typed during Save As." : "Before."]);
-  assert.equal(JSON.parse(original.text()).docId, docId, "the file keeps its own id");
-  assert.equal(currentHome().kind, "none");
-});
-
-testOnBothEditors("a failed Save As does not touch the script's own file when autosave is off, it changed on disk, or it is open again", async (t) => {
-  for (const reason of ["off", "changed", "open"]) {
-    const { original, copy, save } = await savingAs(t, { autosave: reason !== "off" });
-    copy.failNext("close", new Error("No space."));
-    assert.equal(startNewScript(), true);
-    if (reason === "changed") {
-      const outside = await original.handle.createWritable();
-      await outside.write(bytes(script("Someone else")));
-      await outside.close();
-    }
-    if (reason === "open") await open(original);
-    const commits = original.commits.length;
-    await landed(copy, save);
-    assert.deepEqual([original.commits.length, words(original)], [commits, "One."], reason);
-    assert.equal(told().some((text) => text.includes("The previous script was not saved to original.splitpage, because that file changed on disk.")), reason === "changed", reason);
-  }
-});
-
 testOnBothEditors("words typed during a Save As reach the new file when a shared script is joined", async (t) => {
   await begin(t);
   openSoloDocument(script("Standby"));
@@ -275,7 +248,7 @@ testOnBothEditors("a Save As that fails after a version of its script was restor
   assert.equal(currentDocument().docId, docId, "setup: the script itself is still the one on screen");
   await landed(copy, save);
   assert.equal(copy.commits.length, 0);
-  assert.equal(told().filter((text) => /^Could not save to copy\.splitpage — /.test(text)).length, 1);
+  assert.equal(told().filter((text) => /^Could not save to copy\.splitpage — .+\. Look for your last changes in Version history\.$/.test(text)).length, 1);
   assert.equal(told().some((text) => text.includes("previous script")), false);
 });
 

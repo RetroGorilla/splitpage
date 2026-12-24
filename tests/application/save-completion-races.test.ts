@@ -220,6 +220,7 @@ function world(): World {
     saves: {
       policy: () => ({ enabled: () => false }),
       confirmSavedNow: () => { w.confirms.push("confirmSavedNow"); live().confirmClean(); },
+      markUnsaved: () => {},
       autoSaveNewer: () => {},
       halt: () => {},
       resume: () => {},

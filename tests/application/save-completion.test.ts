@@ -47,6 +47,7 @@ function harness(changes = 4, editsDuringNaming = 0, throwDuringNaming = false) 
     saves: {
       changes: () => changes,
       confirmSavedNow: () => { log.push("confirmSavedNow"); },
+      markUnsaved: () => { log.push("markUnsaved"); },
       autoSaveNewer: () => { log.push("autoSaveNewer"); }
     }
   };
@@ -135,7 +136,7 @@ test("an edit made during the save leaves the document unconfirmed and hands it 
   const h = harness(5);
   h.completion.confirmWrite({ captured: captured(), published: { rev: 3 }, forkDocId: null, docIdAtSave: OLD_ID, seqAtSave: 4, landed: null });
   assert.equal(h.log.includes("confirmSavedNow"), false);
-  assert.deepEqual(h.log.slice(-2), ["syncIdentity", "autoSaveNewer"]);
+  assert.deepEqual(h.log.slice(-2), ["markUnsaved", "autoSaveNewer"]);
 });
 
 test("a forked copy copies the history and takes the new id when the save still owns the document", () => {

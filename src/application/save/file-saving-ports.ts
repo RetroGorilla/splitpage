@@ -87,6 +87,7 @@ export interface FileSavingPorts {
   readonly saves: {
     readonly policy: () => Pick<AutoSavePolicy, "enabled">;
     readonly confirmSavedNow: () => void;
+    readonly markUnsaved: () => void;
     readonly autoSaveNewer: () => void;
     readonly halt: (reason: string) => void;
     readonly resume: () => void;
