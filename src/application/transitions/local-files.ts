@@ -108,7 +108,7 @@ async function openProjectFile(input: LocalFileData | null | undefined | (() => 
     return false;
   }
   const notSaved = ports.saves.unsaved() ? asked.notSaved : null;
-  const opened = parsed ? adoptProjectState(parsed, file, handle, opts) : await loadFileIntoEditor(file, handle, undefined, { current: readingNow, admit, permitted }, reload);
+  const opened = parsed ? adoptProjectState(parsed, file, handle, opts) : await loadFileIntoEditor(file, handle, opts.resumed ? { resumed: true } : undefined, { current: readingNow, admit, permitted }, reload);
   if (opened && active && notSaved) ports.notices.show(notSaved, "warn");
   return opened;
 }
@@ -117,6 +117,7 @@ function adoptProjectState(project: OpenedProjectState, file: LocalFileData | nu
   if (!active) return false;
   if (ports.entry.before()) return false;
   opts = opts || {};
+  if ((opts.resumed || opts.reload) && ports.settleInput() === false) return false;
   ports.panels.close("newtab-page");
 
   const { state: newState, kind } = project;
@@ -175,8 +176,8 @@ async function resumeLastProject() {
   }
 }
 
-function resumeFromHandle(handle: LocalFileReference | null | undefined, permitted: () => boolean = () => true): Promise<void> {
-  if (!active || !permitted() || ports.entry.before()) return Promise.resolve();
+function resumeFromHandle(handle: LocalFileReference | null | undefined, permitted: () => boolean = () => true): Promise<boolean> {
+  if (!active || !permitted() || ports.entry.before()) return Promise.resolve(false);
   return ports.opening.track(() => readResume(handle, permitted));
 }
 
@@ -193,8 +194,11 @@ async function readResume(handle: LocalFileReference | null | undefined, permitt
       throw error;
     }
   };
-  try { await openProjectFile(read, handle, { resumed: true, automatic }, { permitted, notSaved: null }); }
-  catch (error) { if (readFailed) throw error; }
+  try { return await openProjectFile(read, handle, { resumed: true, automatic }, { permitted, notSaved: null }); }
+  catch (error) {
+    if (readFailed) throw error;
+    return false;
+  }
 }
 
 function openLocalFile(): Promise<void> {
@@ -275,16 +279,16 @@ async function chooseLocalFile() {
 
 async function reloadFileFromDisk() {
   if (!reloadPermitted()) return;
-  ports.conflicts.close();
+  const conflict = ports.conflicts.current();
+  const permitted = () => active && ports.conflicts.current() === conflict && reloadPermitted();
   const imported = ports.location.importHome();
   if (!imported || !imported.handle) return;
   const protection = ports.opening.protect();
   try {
-    ports.history.keep("Before reloading " + imported.name + " from disk");
     const importedFile = await ports.files.read(imported.handle);
-    if (!active) return;
-    if (!reloadPermitted()) return;
-    await loadFileIntoEditor(importedFile, imported.handle, { reload: true }, { ...createProjectRead(ports, { active: () => active, reading }), permitted: () => reloadPermitted() && reloadUnchanged(protection) });
+    if (!permitted()) return;
+    const opened = await loadFileIntoEditor(importedFile, imported.handle, { reload: true }, { ...createProjectRead(ports, { active: () => active, reading }), permitted: () => permitted() && reloadUnchanged(protection) });
+    if (opened && active && conflict && ports.conflicts.current() === conflict) ports.conflicts.close();
   } catch (e) {
     if (active) ports.notices.show("Could not re-read that file.", "error");
   }
@@ -292,11 +296,13 @@ async function reloadFileFromDisk() {
 
 async function reloadProjectFromDisk() {
   if (!reloadPermitted()) return;
-  ports.conflicts.close();
+  const conflict = ports.conflicts.current();
+  const permitted = () => active && ports.conflicts.current() === conflict && reloadPermitted();
   const file = ports.location.fileHome();
   if (!file || !file.handle) return;
   try {
-    await openProjectFile(() => ports.files.read(file.handle), file.handle, { reload: true }, { permitted: reloadPermitted, notSaved: null });
+    const opened = await openProjectFile(() => ports.files.read(file.handle), file.handle, { reload: true }, { permitted, notSaved: null });
+    if (opened && active && conflict && ports.conflicts.current() === conflict) ports.conflicts.close();
   } catch (e) {
     if (active) ports.notices.show("Could not re-read that file.", "error");
   }

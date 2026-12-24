@@ -7,7 +7,7 @@ import { projectReadAdmission } from "../transitions/opening-ticket.ts";
 
 const LATER = "start Splitpage again to restore the changes from the last session. They have been kept";
 
-export function createKeptDraft(live: () => Pick<DraftsPorts, "notices" | "writeOpenBoxes" | "openBoxNames" | "entryCapability" | "recovery">) {
+export function createKeptDraft(live: () => Pick<DraftsPorts, "notices" | "writeOpenBoxes" | "openBoxNames" | "entryCapability" | "recovery" | "settleInput">) {
   function afterEdit(says = EDITED_WHILE_RESTORING_NOTICE): DraftRestoreOutcome {
     live().notices.show(says, "warn", true);
     return "kept-after-edit";
@@ -29,7 +29,7 @@ export function createKeptDraft(live: () => Pick<DraftsPorts, "notices" | "write
     if (held) return held;
     const changed = protect();
     if (changed === "superseded") return forNextLaunch();
-    return changed === "edited" ? afterEdit() : null;
+    return live().settleInput?.() || changed === "edited" ? afterEdit() : null;
   }
 
   function read(protect: OpeningProtection) {
