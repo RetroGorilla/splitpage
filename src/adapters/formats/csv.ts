@@ -164,7 +164,7 @@ function parseCsv(text: string): string[][] {
   let field = "", inQuotes = false;
   const src = text.split("").filter(function (ch) {
     const code = ch.charCodeAt(0);
-    return code > 31 || code === 9 || code === 10 || code === 13;
+    return code > 31 || code === 9 || code === 10;
   }).join("");
   for (let i = 0; i < src.length; i++) {
     const ch = src.charAt(i);
@@ -177,7 +177,6 @@ function parseCsv(text: string): string[][] {
     }
     if (ch === '"') { inQuotes = true; continue; }
     if (ch === ",") { row.push(field); field = ""; continue; }
-    if (ch === "\r") continue;
     if (ch === "\n") { row.push(field); rows.push(row); row = []; field = ""; continue; }
     field += ch;
   }
@@ -216,8 +215,8 @@ function inferCsvColumn(table: readonly (readonly string[])[], head: readonly st
 }
 
 export function csvToRows(text: unknown): ImportedRow[] {
-  const source = String(text || "").replace(/^\uFEFF/, "");
-  const table = parseCsv(source), headLine = source.split(/\r?\n/, 1)[0];
+  const source = String(text || "").replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+  const table = parseCsv(source), headLine = source.split("\n", 1)[0];
   // why: Excel drops the header's quotes when it saves; a cell with a bare prefix shows an older, unescaped export.
   const guarded = headLine === CSV_GUARDED_HEAD ||
     headLine === CSV_HEAD.join(",") && !table.some(row => row.some(cell => /^[=+@-]/.test(cell)));

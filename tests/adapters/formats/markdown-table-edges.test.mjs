@@ -4,6 +4,17 @@ import { columnIndicesFromHeader, markdownExportScript, parseMarkdownTable } fro
 
 const cells = (rows) => rows.map((r) => [r.visualText, r.audioText]);
 
+test("inline formatting in Markdown column headings keeps reordered and visual-only beats", () => {
+  const body = "\n|---|---|---|\n| Tripod | Welcome to the park. | Establish the park |\n| | | Bridge |";
+  const expected = [["Establish the park", "Welcome to the park."], ["Bridge", ""]];
+  for (const [audio, visual] of [
+    ["Audio", "Visual"], ["**Audio**", "**Visual**"], ["_Audio_", "`Visual`"],
+    ["[Audio](https://example.com)", "<em>Visual</em>"], ["**Audio:**", "*Visual:*"]
+  ]) {
+    assert.deepEqual(cells(parseMarkdownTable(`| Notes | ${audio} | ${visual} |` + body)), expected);
+  }
+});
+
 test("each visual heading is found, in the singular, the plural and any case", () => {
   for (const word of ["visual", "video", "scene", "shot", "b-roll", "broll", "image", "screen"]) {
     for (const head of [word, word + "s", word.toUpperCase(), " " + word + " "]) {
