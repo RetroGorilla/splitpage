@@ -1,11 +1,7 @@
+import { besideCaret } from "../common/caret-line.ts";
+import type { CaretAnchor } from "../common/caret-line.ts";
 import { fillCellToolbar } from "../common/editable-cell.ts";
 import type { CapabilityPort } from "../../application/session/ports.ts";
-
-export interface CaretAnchor {
-  readonly left: number;
-  readonly top: number;
-  readonly bottom: number;
-}
 
 export interface ToolbarRoom {
   readonly left: number;
@@ -63,23 +59,6 @@ export function typingAfter<C>(typing: C | null, signal: ToolbarSignal<C>): C | 
     case "key": return NAVIGATION.test(signal.key) ? null : typing;
     case "selection": return typing !== null && signal.collapsed && signal.cell === typing ? typing : null;
   }
-}
-
-function besideCaret(range: Range): CaretAnchor | null {
-  const node = range.startContainer;
-  const at = range.startOffset;
-  const probe = range.cloneRange();
-  if (node.nodeType === 3) {
-    if (!(node as Text).data.length) return null;
-    if (at > 0) probe.setStart(node, at - 1); else probe.setEnd(node, 1);
-  } else {
-    const next = node.childNodes[at > 0 ? at - 1 : 0];
-    if (!next) return null;
-    probe.selectNode(next);
-  }
-  const lines = Array.from(probe.getClientRects()).filter(rect => rect.height > 0);
-  const box = at > 0 ? lines[lines.length - 1] : lines[0];
-  return box ? { left: at > 0 ? box.right : box.left, top: box.top, bottom: box.bottom } : null;
 }
 
 function caretAnchor(range: Range, cell: Element): CaretAnchor {

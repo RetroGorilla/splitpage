@@ -629,3 +629,11 @@ test("mounted app data actions retain loading refusal, import visibility and inv
   for (const id of ids) assert.equal(registry.invoke(id, "button").kind, "unavailable");
   assert.deepEqual(calls, ["export", "import"]);
 });
+
+test("an import that removed older versions says how many", async () => {
+  const original = setup();
+  const mounted = mountAppData({ ...original.ports, history: { ...original.ports.history, importBundle: () => Promise.resolve({ docs: 1, added: 1, older: 0, skipped: 0, failed: 0, evicted: 2, blobs: { stored: 0, refused: [], failed: [] } }) } } satisfies AppDataPorts);
+  await probe().importText(emptyBundle);
+  assert.deepEqual(original.shown.at(-1), ["2 older versions were removed from Version history to make room for the import.", "warn"]);
+  mounted.dispose();
+});

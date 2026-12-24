@@ -254,6 +254,7 @@ if (location.origin === "splitpage://app") {
       const wire: DesktopIpcArgs<"splitpage:history-put">[3] = { protect: Array.isArray(o.protect) ? o.protect : [] };
       if (o.older === true) wire.older = true;
       if (o.imported === true) wire.imported = true;
+      if (o.spare === true) wire.spare = true;
       return invoke("splitpage:history-put", docId, meta, stateJson, wire);
     },
 

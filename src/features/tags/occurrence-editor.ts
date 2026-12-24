@@ -272,6 +272,10 @@ export function createTagOccurrenceEditor(ports: {
       if (next instanceof Element && !draftHolds(next) &&
         !next.closest("#tag-edit-action, .mini-toolbar, .tag-field, #tag-open-hint, #tag-ghost")) finish();
     }, true);
+    active.listen(window, "keydown", event => {
+      // why: Done can be the next stop for the focus, and there the edit would stay open with its words not stored
+      if (event.key === "Tab" && !event.isComposing && !event.ctrlKey && !event.altKey && !event.metaKey && draftHolds(event.target)) finish();
+    }, true);
     active.listen(window, "compositionstart", event => {
       if (draftHolds(event.target)) composing = true;
     }, true);

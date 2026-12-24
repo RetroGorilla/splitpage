@@ -185,6 +185,27 @@ const finishEdit = {
 };
 const shownText = surface => cellOf(surface).textContent.replaceAll("\u200b", "");
 
+for (const mode of MODES) for (const surface of SURFACES) for (const shiftKey of [false, true]) {
+  test(`${mode}, ${surface}: ${shiftKey ? "Shift+Tab" : "Tab"} stores an Edit tag before the focus moves, so it cannot stop at Done with the words unstored`, async t => {
+    await open(t, mode, surface, `One ${span("prop", "glow")} two`);
+    editTag(surface, 0, "cup");
+    const send = init => {
+      const event = new window.KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true, ...init });
+      hostOf(surface).dispatchEvent(event);
+      return event;
+    };
+    send({ ctrlKey: true });
+    send({ isComposing: true });
+    assert.ok(cellOf(surface).querySelector("[data-tag-editing]"), "another tab or an input method's Tab leaves the edit open");
+    assert.equal(send({ shiftKey }).defaultPrevented, false, "the browser still moves the focus");
+    assert.equal(cellOf(surface).querySelector("[data-tag-editing]"), null);
+    assert.equal(document.getElementById("tag-edit-action").hidden, true, "Done is no stop for the focus");
+    await settled();
+    assert.equal(stored(surface), "One {prop:cup|cup} two");
+    caretAt(surface, 7, "after Tab");
+  });
+}
+
 for (const mode of MODES) for (const surface of SURFACES) for (const cat of ["prop", "vfx", "sound"]) {
   const key = cat === "vfx" || cat === "sound" && mode === "older engine" ? "Done" : "Enter";
   test(`${mode}, ${surface}: after Edit tag on a ${cat} tag and ${key} the caret is right after the new words`, async t => {

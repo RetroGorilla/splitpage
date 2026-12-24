@@ -85,6 +85,7 @@ interface AppDataHistoryImport {
   readonly skipped: number;
   readonly failed: number;
   readonly code?: string;
+  readonly evicted?: number;
   readonly blobs: {
     readonly stored: number;
     readonly refused: readonly unknown[];
