@@ -76,7 +76,8 @@ expect opened('B-roll: Close upx')&&caret(visual(),17)
 expect document.querySelector('#toast-host .toast.warn')===null
 eval window.projection=S.read().app;window.left=S.leave();true
 expect left.ok&&S.read().peer===null&&F.state().docId!==projection.docId&&F.state().docId!==originalId
-expect json({...F.state(),docId:projection.docId,brollShots:projection.brollShots})===json(projection)
+expect F.state().brollShots.length===1&&F.state().brollShots[0].name==='Close upx'&&F.state().rows[0].visualText==='<span class="broll-key" data-broll-id="'+F.state().brollShots[0].id+'" contenteditable="false">B-roll:</span> Close upx'
+expect json({...F.state(),docId:projection.docId,brollShots:projection.brollShots,rows:F.state().rows.map((r,i)=>i?r:{...r,visualText:projection.rows[0].visualText})})===json(projection)
 eval openTrace()
 wait F.state().title==="Native Writer Visual exits"&&F.state().rows[0].visualText===""&&F.state().rows[0].audioText==="Pour the coffee"
 eval if(!W.on())document.getElementById("btn-write").click();true
