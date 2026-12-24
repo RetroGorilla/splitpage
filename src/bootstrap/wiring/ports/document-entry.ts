@@ -1,6 +1,7 @@
 import type { DocumentEntryAdmission } from "../../../application/transitions/ports.ts";
 import { sharedSession } from "../session-owner.ts";
 import { leaveRunningSharedSession } from "../shared-session.ts";
+import { finishShotLine } from "../finish-shot-line.ts";
 import { desktopPort } from "../../../adapters/desktop/desktop-port.ts";
 import { notices } from "./effects.ts";
 import { entryCapabilities } from "./capabilities.ts";
@@ -11,6 +12,8 @@ declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
 export const documentEntry: DocumentEntryAdmission = { before: () => {
   const permission = entryCapabilities.documentEntry();
   if (permission.allowed) writeOpenBoxes();
+  // why: a shared script would refuse to close until this device has stored the change
+  if (permission.allowed && !sharedSession()) finishShotLine(true);
   if (permission.allowed && !sharedSession()) return null;
   const result = permission.allowed ? leaveRunningSharedSession(false) : { ok: false, reason: permission.reason } as const;
   if (result.ok) {

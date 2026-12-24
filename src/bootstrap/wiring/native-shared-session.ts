@@ -16,7 +16,8 @@ import { htmlWithoutSpots } from "../../features/common/dom.ts";
 import { paintRowTimes } from "../../features/rows/render.ts";
 import { scheduleUntaggedScan } from "../../features/tags/production-tags.ts";
 import { keepNativeFieldPaint, mountNativeSharedInput } from "./native-shared-input.ts";
-import { captureNativeSwitchSelection } from "./native-narration-surfaces.ts";
+import { captureNativeSwitchSelection, visualTextSurface } from "./native-narration-surfaces.ts";
+import { brollAnchoring } from "./ports/preferences.ts";
 import { createNativeEditorRecords } from "./native-shared-records.ts";
 import { currentBrollRecords } from "./broll.ts";
 import { createNativeEditorFind } from "./native-shared-find.ts";
@@ -323,6 +324,12 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
     paintIsCurrent,
     publishHeld,
     hasWriterPreview: beat => input?.hasWriterPreview(beat) ?? false,
+    finishShotLine: cell => {
+      const beat = visualTextSurface.cellAt(cell) === cell ? cell.getAttribute("data-id") : null;
+      if (!beat || !input || !commandSession || input.finish() || commandSession.admit() || !editAllowed()) return;
+      if (mode === "standalone" && brollAnchoring.declined(beat)) return;
+      if (input.keyShotLine(beat)) publish();
+    },
     tagVisual: cell => input?.tagVisual(cell) ?? false,
     changeTag: (cell, change) => input?.changeTag(cell, change) ?? "refused",
     completeBeatTag: (cell, pick) => input?.completeBeatTag(cell, pick) ?? false,
