@@ -146,7 +146,7 @@ test("restoring a version brings back a removed picture that made room for anoth
     await delay(20, undefined, { signal: t.signal });
     cuts = (await f.history.list(t.signal)).cuts;
   }
-  const first = Math.min(...cuts.map(cut => Number(cut.sequence)));
+  const first = Math.min(...cuts.map(cut => "sequence" in cut ? cut.sequence : Infinity));
   const proposal = prepareNativeHistoryRestore(s.encodeState(), await f.history.read(first, t.signal));
   assert.ok(proposal.update);
   assert.equal(await f.history.restore(first, proposal, "Ann", t.signal), "restored");
