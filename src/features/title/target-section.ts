@@ -3,7 +3,9 @@ import { formatDuration } from "../../core/production/timing.ts";
 import { targetLengthCommand, targetLengthSetting } from "../../application/commands/document-settings.ts";
 import type { DocumentChromePorts } from "./ports.ts";
 
-type TargetSectionPorts = Pick<DocumentChromePorts, "document" | "edits" | "notices" | "documentSetting">;
+type TargetSectionPorts = Pick<DocumentChromePorts, "edits" | "notices" | "documentSetting"> & {
+  readonly document: Pick<DocumentChromePorts["document"], "current">;
+};
 
 export const TARGET_PRESETS = [30, 60, 120, 180, 300, 600];
 

@@ -67,7 +67,7 @@ test("the relay serves the shell and the gated app replaces the invite history e
   const bundleStart = script.indexOf("(()=>");
   assert.ok(bundleStart > 0);
   page.window.eval(script.slice(0, bundleStart));
-  assert.ok(page.window.location.href === origin + path);
+  assert.ok(page.window.location.href === origin + "/");
   assert.equal(page.window.history.length, 1);
   assert.equal(page.window.history.state, null);
   assert.equal(build(false).includes('url.searchParams.has("join")'), true);

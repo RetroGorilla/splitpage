@@ -67,7 +67,7 @@ export interface SaveStatusMount {
 }
 
 export interface DocumentChromePorts {
-  readonly document: Pick<DocumentReader, "current">;
+  readonly document: Pick<DocumentReader, "current" | "onReplaced">;
   readonly preferences: Pick<Preferences, "commentAuthor" | "myColor" | "nameOf" | "setCommentAuthor" | "setMyColor">;
   readonly personColors: PersonColorLookup;
   readonly edits: Pick<DocumentEdits, "edit" | "run">;

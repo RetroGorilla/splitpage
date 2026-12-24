@@ -758,7 +758,7 @@ for (const variant of ["accepted", "phone", "refused", "deleted", "pictures", "r
   }) : null;
   const target = origin + "/?join=" + script;
   await writeFile(join(fixture, "invite.html"), `<!doctype html><title>Invitation fixture</title><a id="invite" href="${target}#${token}">Open invitation</a>`);
-  const exactUrl = `location.href===${JSON.stringify(target)}`;
+  const exactUrl = `location.href===${JSON.stringify(origin + "/")}`;
   const seeded = 'window.__sharedTest?.read().app?.rows[0]?.audioText===' + JSON.stringify(variant === "phone" ? "word updated" : "word");
   const suite = join(kit.directory, "join.txt");
   const pictureUrl = index => origin + "/api/scripts/" + script + "/pictures/" + pictures[index].ref.sha256;
@@ -1010,7 +1010,7 @@ test("a browser joins a passworded relay, re-enters after a live change and a re
     "wait " + connected, "expect !document.querySelector('#link-password-modal') && " + banner + ".hidden"
   ];
   const commands = [
-    "open /invite.html", "click #invite", "wait location.href===" + JSON.stringify(target),
+    "open /invite.html", "click #invite", "wait location.href===" + JSON.stringify(origin + "/"),
     "wait document.querySelector('#join-script-password-label')?.hidden===false",
     "expect document.activeElement.id==='join-script-password'",
     fill("#join-script-password", "wrong password"), joinSubmit,
