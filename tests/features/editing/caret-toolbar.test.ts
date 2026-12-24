@@ -16,8 +16,8 @@ test("caret toolbar: with no room under the top bar it goes below the words", ()
   assert.deepEqual(toolbarSpot({ left: 300, top: 112, bottom: 132 }, 200, 36, ROOM), { left: 294, top: 68, below: false }, "exactly enough room stays above");
 });
 
-test("caret toolbar: with room neither above nor below it stays above", () => {
-  assert.deepEqual(toolbarSpot({ left: 300, top: 90, bottom: 780 }, 200, 36, ROOM), { left: 294, top: 46, below: false });
+test("caret toolbar: with room neither above nor below it stays in the visible script area", () => {
+  assert.deepEqual(toolbarSpot({ left: 300, top: 90, bottom: 780 }, 200, 36, ROOM), { left: 294, top: 68, below: false });
 });
 
 test("caret toolbar: it is clamped inside the window on the left and the right", () => {
@@ -183,11 +183,15 @@ test("caret toolbar mount: a cell redrawn under the typing keeps its new toolbar
 test("caret toolbar mount: scrolls and resizes within a frame place once", () => {
   const p = page();
   p.caret("cell1", 5);
+  const bar = p.byId("bar1");
+  assert.equal(bar.style.getPropertyValue("--caret-max-height"), "724px");
   p.win.dispatchEvent(new p.win.Event("scroll"));
   p.win.dispatchEvent(new p.win.Event("scroll"));
+  Object.defineProperty(p.win, "innerHeight", { configurable: true, value: 430 });
   p.win.dispatchEvent(new p.win.Event("resize"));
   assert.equal(p.frames.length, 1);
   assert.ok(p.runFrames() > 0);
+  assert.equal(bar.style.getPropertyValue("--caret-max-height"), "354px");
   p.dispose();
 });
 

@@ -1,4 +1,5 @@
 import { createViewLifetime } from "../common/view-lifetime.ts";
+import { fileConflictTarget } from "../common/dialog-focus.ts";
 import { escapeClosesSidePanel, inFront } from "../../application/screen.ts";
 import type { ScreenState } from "../../application/screen.ts";
 import { SIDE_PANEL_IDS } from "../../application/preferences/panel-widths.ts";
@@ -72,7 +73,7 @@ export function mountOverlay(mount: { window: Window; ports: OverlayPorts }): Ov
     return !!box && panel.contains(box) && (box.textContent ?? "").trim() !== "";
   }
   listen(doc, "mousedown", function (e) {
-    if (!e.target?.closest?.(".row-menu-wrap")) ports.closeRowMenus();
+    if (!e.target?.closest?.(".row-menu-wrap") && !fileConflictTarget(e.target)) ports.closeRowMenus();
   }, true);
   return {
     mountToolbar: () => stage("toolbar", () => {

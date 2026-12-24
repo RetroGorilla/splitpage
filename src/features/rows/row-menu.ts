@@ -1,5 +1,6 @@
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { closeOnDemand } from "../common/on-demand.ts";
+import { visibleView } from "../common/visible-view.ts";
 import { armDeleteButton } from "./delete-button.ts";
 
 type BeatArmed = (rowId: string) => boolean;
@@ -57,14 +58,36 @@ export function toggleRowMenu(btn: Element, focusFirst?: boolean, armed?: BeatAr
   const row = btn.closest(".row");
   if (row) row.classList.toggle("has-menu-open", opening as boolean);
   if (!opening) return;
-  menu.classList.remove("opens-up");
-  const r = menu.getBoundingClientRect();
-  const phoneBar = document.getElementById("phone-bar");
-  const floor = window.innerHeight - 8 - (phoneBar ? phoneBar.offsetHeight : 0);
-  if (r.bottom > floor && r.top - r.height - (btn as HTMLElement).offsetHeight > 8) menu.classList.add("opens-up");
+  placeRowMenu(menu, btn);
   if (focusFirst) {
     const first = menu.querySelector<HTMLElement>(".row-menu-item");
     if (first) first.focus();
+  }
+}
+
+export function fitOpenRowMenu(rows: Element): void {
+  const menu = rows.querySelector<HTMLElement>(".row-menu:not([hidden])");
+  const btn = menu?.parentElement?.querySelector(".row-more");
+  if (menu && btn) placeRowMenu(menu, btn);
+}
+
+function placeRowMenu(menu: HTMLElement, btn: Element): void {
+  menu.classList.remove("opens-up");
+  menu.style.maxHeight = "";
+  menu.style.translate = "";
+  const view = visibleView(window);
+  const keyboard = view.bottom < window.innerHeight;
+  const top = view.top + 8;
+  const phoneBar = document.getElementById("phone-bar");
+  const floor = view.bottom - 8 - (keyboard ? 0 : phoneBar?.offsetHeight ?? 0);
+  if (keyboard) menu.style.maxHeight = Math.max(0, floor - top) + "px";
+  const r = menu.getBoundingClientRect();
+  const above = r.top - r.height - (btn as HTMLElement).offsetHeight;
+  if (r.bottom > floor && above > top) menu.classList.add("opens-up");
+  if (keyboard) {
+    const box = menu.getBoundingClientRect();
+    const fitted = Math.max(top, Math.min(box.top, floor - box.height));
+    menu.style.translate = "0 " + (fitted - box.top) + "px";
   }
 }
 

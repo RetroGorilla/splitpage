@@ -1,21 +1,24 @@
 import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
-import { handleDialogKey, restoreDialogFocus } from "../common/dialog-focus.ts";
+import { dismissForFileConflict, handleDialogKey, restoreDialogFocus } from "../common/dialog-focus.ts";
 import type { CellRange } from "../../application/editing/cell-editing.ts";
 
 const PAUSE_BEFORE_PRESS_MS = 500;
 const CELL = ".cell-editable[data-id][data-field]";
+const INTERRUPTED_OVERLAY = "[data-conflict-dismissal]:not(#rows), .row-menu, [popover]";
 
 const DIALOGS = [
-  { id: "merge-review-modal", cancel: "merge-review-cancel" },
-  { id: "file-conflict-modal", cancel: "file-conflict-cancel" }
+  { id: "merge-review-modal", focus: "merge-review-close" },
+  { id: "file-conflict-modal", focus: "file-conflict-cancel" }
 ] as const;
 
 type Dialog = typeof DIALOGS[number];
 
-const DRAWN_ABOVE = ".cmdk-backdrop:not([hidden]), .tour-overlay:not([hidden]), #file-menu:not([hidden]), dialog[open]";
+const DRAWN_ABOVE = ".tour-overlay:not([hidden]), dialog[open]";
+const ABOVE_REVIEW = ".cmdk-backdrop:not([hidden]), #file-menu:not([hidden])";
 
 function covered(document: Document, modal: HTMLElement): boolean {
-  return !!document.querySelector(DRAWN_ABOVE) || Array.from(document.querySelectorAll(".modal-backdrop:not([hidden])"))
+  return !!document.querySelector(modal.id === "file-conflict-modal" ? DRAWN_ABOVE : DRAWN_ABOVE + ", " + ABOVE_REVIEW)
+    || Array.from(document.querySelectorAll(".modal-backdrop:not([hidden])"))
     .some(other => !!(modal.compareDocumentPosition(other) & modal.DOCUMENT_POSITION_FOLLOWING));
 }
 
@@ -36,7 +39,9 @@ function held(window: Window, owns: () => boolean): Spot {
   const at = anchor && (anchor.nodeType === 1 ? anchor as Element : anchor.parentElement);
   const selected = at?.closest<HTMLElement>(CELL);
   let host = document.activeElement === document.body ? null : document.activeElement as HTMLElement | null;
-  if (selected && !host?.matches("input, textarea, [contenteditable]")) host = selected.closest<HTMLElement>('[contenteditable="true"]') ?? host;
+  if (selected && !host?.matches("input, textarea, [contenteditable]") && !host?.closest(INTERRUPTED_OVERLAY)) {
+    host = selected.closest<HTMLElement>('[contenteditable="true"]') ?? host;
+  }
   const root = selected && host?.contains(selected) ? selected.closest("#rows, #writer-doc") : null;
   return { host, owns, cell: root && selected ? {
     root, id: selected.getAttribute("data-id") as string, field: selected.getAttribute("data-field") as string,
@@ -61,30 +66,57 @@ function giveBack(window: Window, spot: Spot): void {
 
 export function mountConflictKeys(window: Window & typeof globalThis, ports: ConflictKeysPorts): {
   keydown: (event: KeyboardEvent) => void;
+  choose: () => void;
   dispose: () => void;
 } {
   const document = window.document;
   const element = (id: string): HTMLElement | null => document.getElementById(id);
   const open = (): Dialog | undefined => DIALOGS.find(dialog => element(dialog.id)?.hidden === false);
   let shown: Dialog | undefined, spot: Spot | null = null, lastTyped = 0;
+  let lowerConflict: (() => void) | null = null;
   let waiting: MutationObserver | null = null;
   const stopWaiting = (): void => { waiting?.disconnect(); waiting = null; };
+
+  function raiseConflict(modal: HTMLElement): void {
+    if (!modal.showPopover) return;
+    const parent = modal.parentNode, next = modal.nextSibling;
+    const popover = Array.from(document.querySelectorAll<HTMLElement>(":popover-open")).at(-1);
+    const wasInert = modal.inert;
+    // why: a pointer inside the conflict also stays inside the open popover's light-dismiss boundary
+    popover?.append(modal);
+    if (popover) modal.inert = false;
+    modal.setAttribute("popover", "manual");
+    modal.showPopover();
+    lowerConflict = () => {
+      modal.hidePopover();
+      modal.removeAttribute("popover");
+      if (popover) {
+        modal.inert = wasInert && popover.matches(":popover-open");
+        parent?.insertBefore(modal, next);
+      }
+    };
+  }
 
   function sync(): void {
     const next = open();
     stopWaiting();
+    if (next === shown) return;
+    lowerConflict?.();
+    lowerConflict = null;
     // why: what is drawn above keeps the keyboard, and the dialog takes it once that is gone
     if (next && covered(document, element(next.id) as HTMLElement)) {
       waiting = new window.MutationObserver(sync);
       waiting.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "open"] });
       return;
     }
-    if (next === shown) return;
     if (!shown) spot = held(window, ports.capture());
     shown = next;
     if (next) {
+      if (next.id === "file-conflict-modal") {
+        raiseConflict(element(next.id) as HTMLElement);
+      }
       lastTyped = window.performance.now();
-      element(next.cancel)?.focus({ preventScroll: true });
+      element(next.focus)?.focus({ preventScroll: true });
     } else if (spot) {
       giveBack(window, spot);
       spot = null;
@@ -99,14 +131,16 @@ export function mountConflictKeys(window: Window & typeof globalThis, ports: Con
 
   function keydown(event: KeyboardEvent): void {
     const dialog = open();
-    if (!dialog) return;
+    if (!dialog || event.isComposing) return;
     const modal = element(dialog.id) as HTMLElement;
-    if (covered(document, modal)) return;
-    const layer = (document.activeElement as Element | null)?.closest(".modal-backdrop");
+    if (!lowerConflict && covered(document, modal)) return;
+    const active = document.activeElement;
+    const layer = active?.closest(".modal-backdrop, dialog[open]");
     if (layer && layer !== modal) return;
+    if (active?.matches("select") && ["Escape", "Enter", " "].includes(event.key)) return;
     if (event.key === "Escape") {
-      if (event.isComposing) return;
       event.preventDefault();
+      event.stopImmediatePropagation();
       // why: a held Escape would leave the review and then cancel the dialog under it as well
       if (event.repeat) return;
       ports.cancel(dialog.id === "merge-review-modal");
@@ -120,5 +154,12 @@ export function mountConflictKeys(window: Window & typeof globalThis, ports: Con
     }
   }
 
-  return { keydown, dispose: () => { observer.disconnect(); stopWaiting(); } };
+  function choose(): void {
+    if (spot?.host?.closest(INTERRUPTED_OVERLAY)) spot = null;
+    lowerConflict?.();
+    lowerConflict = null;
+    dismissForFileConflict(window);
+  }
+
+  return { keydown, choose, dispose: () => { observer.disconnect(); stopWaiting(); lowerConflict?.(); } };
 }

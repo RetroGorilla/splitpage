@@ -196,7 +196,7 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
       if (naming?.line !== made || event.isComposing) return;
       if (event.key === "Escape") {
         event.preventDefault(); event.stopPropagation();
-        cancelName(true);
+        cancelName();
       }
     });
     const heading = parent.matches(".section-header") ? parent.querySelector('[role="heading"]') : null;

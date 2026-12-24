@@ -4,6 +4,7 @@ import { hasSetLength } from "../../core/document/timing.ts";
 import { formatDuration } from "../../core/production/timing.ts";
 import { mapThroughCell } from "../../core/text/selection.ts";
 import { domKeys, placeSelection, posToDom, readSelection } from "../common/cell-dom.ts";
+import { onFileConflictChoice } from "../common/dialog-focus.ts";
 import { ensureCaretSpots } from "../common/dom.ts";
 import { placeFlowVisualBox } from "./flow-visual-place.ts";
 
@@ -329,7 +330,7 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
   function onClose(): void { close(); }
   function outside(event: Event): void {
     const element = event.target as Node;
-    if ((element as Element).closest?.("#tag-edit-action, .tag-field, #tag-open-hint, #tag-ghost, .who-option, #find-replace, #find-replace-all, .writer-bar .wr-fmt, .writer-bar .link-popover")) return;
+    if ((element as Element).closest?.("#file-conflict-modal, #tag-edit-action, .tag-field, #tag-open-hint, #tag-ghost, .who-option, #find-replace, #find-replace-all, .writer-bar .wr-fmt, .writer-bar .link-popover")) return;
     if (!box.hidden && !box.contains(element) && !button.contains(element) && !note.contains(element)) close(false);
   }
   const listeners: [EventTarget, string, EventListener][] = [
@@ -342,12 +343,14 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
   ];
   if (parent) listeners.push([parent, "scroll", refreshOnEvent]);
   listeners.forEach(([element, event, handler]) => element.addEventListener(event, handler));
+  const stopConflictChoice = onFileConflictChoice(box, () => { close(false); });
   return {
     element: box,
     open,
     refresh,
     close,
     dispose(discard = false): void {
+      stopConflictChoice();
       if (!discard) close(false);
       listeners.forEach(([element, event, handler]) => element.removeEventListener(event, handler));
       button.remove(); note.remove(); box.remove();

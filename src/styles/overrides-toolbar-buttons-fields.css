@@ -4,14 +4,18 @@
     left: -4px;
     bottom: calc(100% + 8px);
     z-index: 25;
-    height: 36px;
+    min-height: min(36px, var(--caret-max-height));
+    max-height: var(--caret-max-height);
+    flex-wrap: wrap;
     margin: 0;
     padding: 0 1px;
     width: max-content;
     --caret-x: -4px;
     --caret-y: 0px;
+    --caret-max-height: 100vh;
   }
   #rows .mini-toolbar[data-caret-placed] { left: var(--caret-x); top: var(--caret-y); bottom: auto; }
+  #rows .mini-toolbar[data-caret-scroll]:not([data-tags-open="true"]) { overflow-y: auto; }
   #rows .mini-toolbar[data-typing]:not([data-tags-open="true"]) { visibility: hidden; }
   /* why: pressing a button can bring focus back to the field, and a toolbar hidden by visibility loses that click */
   #rows .mini-toolbar[data-caret-pending]:not([data-tags-open="true"]) { opacity: 0; }

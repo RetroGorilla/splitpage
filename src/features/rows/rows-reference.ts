@@ -54,6 +54,9 @@ const TRANSIENTS: Record<string, ((root: Element, context: ReferenceContext) => 
       el.removeAttribute("data-caret-placed");
       el.style.removeProperty("--caret-x");
       el.style.removeProperty("--caret-y");
+      el.removeAttribute("data-caret-scroll");
+      el.style.removeProperty("max-width");
+      el.style.removeProperty("--caret-max-height");
       if (!el.getAttribute("style")) el.removeAttribute("style");
     });
   },
