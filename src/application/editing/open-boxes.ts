@@ -19,6 +19,7 @@ export interface OpenBoxGroup {
   readonly open: () => boolean;
   readonly names: OpenBoxNames;
   readonly commit: () => void;
+  readonly pending?: () => boolean;
   readonly pause?: () => void;
 }
 
@@ -100,7 +101,7 @@ export function createOpenBoxes(ports: OpenBoxesPorts): OpenBoxes {
       if (max === null) max = ports.timers.start(pause, ports.timing().max);
     },
     check,
-    commit: () => { each(group => { if (group.open()) group.commit(); }); },
+    commit: () => { each(group => { if ((group.pending ?? group.open)()) group.commit(); }); },
     rest
   });
 }
