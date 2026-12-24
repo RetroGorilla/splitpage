@@ -1,12 +1,9 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { importedFileText } from "../files/local-files.ts";
 import { detectTwoColumnFormat, parseImportRows } from "./import-text.ts";
 
-test("bare CR and mixed line endings preserve TXT beat boundaries", async () => {
-  const fromFile = async (text: string, mode: string) =>
-    parseImportRows(await importedFileText(new File([text], "script.txt")), mode);
-  assert.deepEqual(await fromFile("First paragraph.\r\rSecond paragraph.", "paragraph"), [
+test("bare CR and mixed line endings preserve TXT beat boundaries", () => {
+  assert.deepEqual(parseImportRows("First paragraph.\r\rSecond paragraph.", "paragraph"), [
     { visualText: "", audioText: "First paragraph." }, { visualText: "", audioText: "Second paragraph." }
   ]);
   for (const [mode, text] of [
@@ -15,7 +12,7 @@ test("bare CR and mixed line endings preserve TXT beat boundaries", async () => 
     ["sentence", "First.\rSecond!\r\nThird?\nFourth."],
     ["twocolumn", "Visual: Park\rAudio: Hello\r\nVisual: Bridge\nAudio: Goodbye"]
   ] as const) {
-    assert.deepEqual(await fromFile(text, mode), parseImportRows(text.replace(/\r\n?/g, "\n"), mode));
+    assert.deepEqual(parseImportRows(text, mode), parseImportRows(text.replace(/\r\n?/g, "\n"), mode));
   }
 });
 

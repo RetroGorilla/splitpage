@@ -1,9 +1,8 @@
-import { fileKindFromName } from "../../../shared/file-names.ts";
 import type { LocalFileAccess, LocalFileData, LocalFileHandle } from "../../application/files/local-file-access.ts";
 import { makeDesktopHandle } from "../desktop/desktop-handle.ts";
 import { checkFileConflict } from "./file-target.ts";
 
-async function decodeImportedText(file: Pick<LocalFileData, "text" | "arrayBuffer">): Promise<string> {
+export async function importedFileText(file: Pick<LocalFileData, "text" | "arrayBuffer">): Promise<string> {
   const text = await file.text();
   const damaged = text.split("\uFFFD").length - 1;
   // why: a UTF-8 file with one damaged byte keeps its other quotes and accents; the code page would garble them all.
@@ -15,12 +14,6 @@ async function decodeImportedText(file: Pick<LocalFileData, "text" | "arrayBuffe
     // why: Excel's "CSV (Comma delimited)" and older Windows programs save text in this code page, not in UTF-8.
     return new TextDecoder("windows-1252").decode(bytes);
   }
-}
-
-export async function importedFileText(file: Pick<LocalFileData, "name" | "text" | "arrayBuffer">): Promise<string> {
-  const text = await decodeImportedText(file);
-  const kind = fileKindFromName(file.name);
-  return kind === "csv" || kind === "txt" ? text.replace(/\r\n?/g, "\n") : text;
 }
 
 export function localFileAccess(window: Window & { readonly showOpenFilePicker?: NonNullable<LocalFileAccess["openPicker"]> }): LocalFileAccess {

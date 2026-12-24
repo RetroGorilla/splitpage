@@ -2,13 +2,11 @@ import "../../../src/test/_dom.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { csvToRows } from "../../../src/adapters/formats/csv.ts";
-import { importedFileText } from "../../../src/adapters/files/local-files.ts";
 
 const rows = (text) => csvToRows(text).map((r) => [r.visualText, r.audioText]);
 
-test("CSV records can end in bare CR, including in a mixed file with quoted line breaks", async () => {
-  const fromFile = async text => rows(await importedFileText(new File([text], "script.csv")));
-  assert.deepEqual(await fromFile("Visual,Audio\rWide shot,First line\rClose-up,Second line\r"), [
+test("CSV records can end in bare CR, including in a mixed file with quoted line breaks", () => {
+  assert.deepEqual(rows("Visual,Audio\rWide shot,First line\rClose-up,Second line\r"), [
     ["Wide shot", "First line"], ["Close-up", "Second line"]
   ]);
   const expected = [["Wide", "First, &quot;quoted&quot;<br>next"], ["Bridge", ""], ["", "Final"]];
@@ -16,9 +14,20 @@ test("CSV records can end in bare CR, including in a mixed file with quoted line
   for (const recordEnd of endings) {
     for (const cellEnd of endings) {
       const input = `Notes,Audio,Visual${recordEnd}Tripod,"First, ""quoted""${cellEnd}next",Wide\r\n,,Bridge\n,Final,`;
-      assert.deepEqual(await fromFile(input), expected, JSON.stringify(input));
+      assert.deepEqual(rows(input), expected, JSON.stringify(input));
     }
   }
+});
+
+test("CSV discards empty records between CR and CRLF", () => {
+  assert.deepEqual(rows("Visual,Audio\r\r\nWide,First\r\r\nClose,Second\r\r\n"), [
+    ["Wide", "First"], ["Close", "Second"]
+  ]);
+});
+
+test("a guarded Splitpage CSV header still unquotes guarded cells with CR line endings", () => {
+  const head = 'Beat,Start,Status,Read,Read set by hand,"Visual",Audio,Tags,B-roll,Open comments';
+  assert.deepEqual(rows(head + "\rA.1,,,,,'- Wide,'@Sam speaks,,,\r"), [["- Wide", "@Sam speaks"]]);
 });
 
 test("legacy Scene and current Beat exports both stop before their comments appendix", () => {
@@ -77,11 +86,11 @@ test("a byte order mark at the start is dropped and one in the middle is kept", 
 test("control characters are dropped, tabs and line breaks stay", () => {
   assert.deepEqual(rows("a\u0000b\u0008c\u001Fd,e"), [["abcd", "e"]]);
   assert.deepEqual(rows("a\tb,c"), [["a\tb", "c"]]);
-  assert.deepEqual(rows('"a\r\nb",c'), [["a\r<br>b", "c"]]);
+  assert.deepEqual(rows('"a\r\nb",c'), [["a<br>b", "c"]]);
 });
 
-test("a carriage return outside quotes is dropped, wherever it is", () => {
-  assert.deepEqual(rows("a\rb,c"), [["ab", "c"]]);
+test("a carriage return outside quotes ends the record", () => {
+  assert.deepEqual(rows("a\rb,c"), [["a", ""], ["b", "c"]]);
 });
 
 test("Windows line endings read the same as Unix ones", () => {
