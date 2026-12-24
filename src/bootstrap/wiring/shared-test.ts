@@ -24,7 +24,7 @@ function sharedTestBytes(state: string | Uint8Array | ArrayBuffer): Uint8Array {
 function switchSolo(enter: boolean, force = false): SoloFormat4Outcome {
   if (sharedSession()) return { ok: false, reason: "shared" };
   if (projectedSession() === enter) return { ok: false, reason: enter ? "already-solo-format4" : "not-solo-format4" };
-  const holding = settleDocumentInput(!enter);
+  const holding = settleDocumentInput();
   if (holding && !force) return { ok: false, reason: holding };
   const current = documentReader.read(doc => doc ? migrateRows(JSON.parse(JSON.stringify(doc))) : null);
   if (!current) return { ok: false, reason: "no-document" };
@@ -103,6 +103,7 @@ function mountHook(invitationStatus: () => { readonly connected: boolean; readon
       freshSnapshot: (...args: Parameters<ReturnType<typeof createNativeTestPeer>["freshSnapshot"]>) =>
         nativePeer?.freshSnapshot(...args) ?? null,
       moveBeat: (...args: Parameters<NonNullable<typeof nativePeer>["moveBeat"]>) => nativePeer?.moveBeat(...args),
+      renameHeading: (id: string, name: string, length: number) => nativePeer?.renameHeading(id, name, length),
       removeComment: (id: string) => nativePeer?.removeComment(id),
       resolveComment: (id: string) => nativePeer?.resolveComment(id),
       reopenComment: (id: string) => nativePeer?.reopenComment(id),

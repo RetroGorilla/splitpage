@@ -1,9 +1,10 @@
-import type { InertElement, OpenedProjectState, ProjectFileServices } from "../../application/formats/project-file-services.ts";
+import type { AfterProjectRead, InertElement, OpenedProjectState, ProjectFileServices, ProjectReadAdmission } from "../../application/formats/project-file-services.ts";
 import { projectFileServices } from "../../application/formats/project-file-services.ts";
 import type { ExportAssets } from "../../application/export/assets.ts";
 import type { GalleryOverflow, ReportGalleryOverflow } from "../../core/document/gallery.ts";
 import type { ExportDocument } from "../../core/document/export-document.ts";
 import type { DocumentRow, DocumentTag, ValidatedDocument } from "../../core/document/validated.ts";
+import type { PreparedImageLookup } from "../../core/document/media.ts";
 import { cloneState } from "../../core/document/clone.ts";
 import { normalizeDocumentTitle } from "../../core/document/file-title.ts";
 import { docIdEmbeddedIn } from "../../core/document/ids.ts";
@@ -16,14 +17,15 @@ import { exportServices } from "../../application/export/services.ts";
 import { legacyMdToHtml, safeImageSrc } from "../../core/document/text-policy.ts";
 import { isDocumentObject } from "../../core/migrate.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
-import { internDataUrl, missingInlineImages, queuePersist, rowImageDataUrl } from "../storage/02c-blobs.ts";
+import { missingInlineImages, queuePersist, rowImageDataUrl } from "../storage/02c-blobs.ts";
 import { inlineExportImages } from "./export-assets.ts";
-import { audioDirectionsHtml } from "./docx.ts";
+import { audioDirectionsHtml } from "./audio-import.ts";
 import { markdownTitleLine, mdBeatCellSource, toMarkdownTableDoc } from "./export-text.ts";
 import { MD_IMAGE_PREFIX_RE } from "./markdown-image.ts";
 import { MD_DATA_NOTE, parseMarkdownTable } from "./markdown-table.ts";
 import type { MarkdownTableRow } from "./markdown-table.ts";
 import { parseSplitpageFile } from "./splitpage-file.ts";
+import { internProjectPicture, prepareProjectPictures } from "./project-pictures.ts";
 
 export interface MarkdownProject {
   readonly state: ValidatedDocument;
@@ -35,12 +37,15 @@ export interface MarkdownProject {
 type ProjectFileKind = "splitpage" | "html" | "md";
 
 type ParsedProjectFile =
-  | (OpenedProjectState & { readonly kind: ProjectFileKind; readonly docIdEmbedded: boolean })
+  | (OpenedProjectState & { readonly kind: ProjectFileKind; readonly docIdEmbedded: boolean; readonly rowsDiffer?: true })
   | { readonly error: "unreadable" }
-  | { readonly error: "not-splitpage" };
+  | { readonly error: "not-splitpage" }
+  | { readonly error: "cancelled" };
 
 interface ProjectFileOptions {
   readonly noAsk?: boolean | undefined;
+  readonly reading?: (() => boolean) | undefined;
+  readonly afterRead?: AfterProjectRead | undefined;
 }
 
 interface ReadableFile {
@@ -124,21 +129,29 @@ function findMarkdownDataBlock(text: unknown): { readonly json: string; readonly
   };
 }
 
-export function parseMarkdownProject(text: unknown, services: ProjectFileServices = projectFileServices(),
-  onGalleryOverflow?: ReportGalleryOverflow): MarkdownProject | null {
+function readMarkdownContents(text: unknown) {
   const block = findMarkdownDataBlock(text);
   if (!block) return null;
   let parsed: unknown;
   try { parsed = parseSplitpageFile(block.json); } catch { return null; }
-
   const beatScene = block.before.split(/^##\s/m)[0] ?? "";
-  const docIdEmbedded = docIdEmbeddedIn(parsed);
+  return { raw: parsed, table: parseMarkdownTable(beatScene, { keepEmpty: true }), title: markdownHeadingTitle(block.before) };
+}
+
+function migrateMarkdownContents(contents: NonNullable<ReturnType<typeof readMarkdownContents>>, services: ProjectFileServices,
+  onGalleryOverflow?: ReportGalleryOverflow, pictures?: PreparedImageLookup): MarkdownProject {
+  const { raw, table, title } = contents;
+  const docIdEmbedded = docIdEmbeddedIn(raw);
   return {
-    state: services.migrateDocument(docIdEmbedded ? parsed : JSON.parse(canonicalSourceJson(parsed)), { kind: "file" }, onGalleryOverflow),
-    docIdEmbedded: docIdEmbedded,
-    table: parseMarkdownTable(beatScene, { keepEmpty: true }),
-    title: markdownHeadingTitle(block.before)
+    state: services.migrateDocument(docIdEmbedded ? raw : JSON.parse(canonicalSourceJson(raw)), { kind: "file" }, onGalleryOverflow, pictures),
+    docIdEmbedded, table, title
   };
+}
+
+export function parseMarkdownProject(text: unknown, services: ProjectFileServices = projectFileServices(),
+  onGalleryOverflow?: ReportGalleryOverflow): MarkdownProject | null {
+  const contents = readMarkdownContents(text);
+  return contents ? migrateMarkdownContents(contents, services, onGalleryOverflow) : null;
 }
 
 function markdownHeadingTitle(text: string): string | null {
@@ -191,10 +204,10 @@ function markdownAudioCellToHtml(s: ValidatedDocument, md: unknown, was: string,
   return audioDirectionsHtml(markdownCellToHtml(s, md, was, services));
 }
 
-function applyMarkdownVisualCell(s: ValidatedDocument, row: DocumentRow, md: unknown, services: ProjectFileServices): void {
+function applyMarkdownVisualCell(s: ValidatedDocument, row: DocumentRow, md: unknown, services: ProjectFileServices, pictures?: PreparedImageLookup): void {
   let text = String(md == null ? "" : md);
   const m = MD_IMAGE_PREFIX_RE.exec(text);
-  const rec = m ? internDataUrl(safeImageSrc(m[1]) || "") : null;
+  const rec = m ? internProjectPicture(safeImageSrc(m[1]) || "", pictures) : null;
   if (rec) queuePersist([rec.sha256]);
   const ref = row["imageRef"] as { readonly sha256?: unknown } | null | undefined;
   const uncarried = !m && ref && !rowImageDataUrl(row);
@@ -222,9 +235,10 @@ interface TableRowComparison {
   imageLoaded: boolean;
   imageSha: string | null;
   readonly visualAfterImage: string;
+  readonly pictures: PreparedImageLookup | undefined;
 }
 
-function tableRowComparison(cells: MarkdownTableRow): TableRowComparison {
+function tableRowComparison(cells: MarkdownTableRow, pictures?: PreparedImageLookup): TableRowComparison {
   const visual = String(cells.visualText == null ? "" : cells.visualText).trim();
   const audio = String(cells.audioText == null ? "" : cells.audioText).trim();
   const imageMatch = MD_IMAGE_PREFIX_RE.exec(visual);
@@ -234,7 +248,8 @@ function tableRowComparison(cells: MarkdownTableRow): TableRowComparison {
     imageMatch: imageMatch,
     imageLoaded: false,
     imageSha: null,
-    visualAfterImage: imageMatch ? visual.slice(imageMatch[0].length).trim() : ""
+    visualAfterImage: imageMatch ? visual.slice(imageMatch[0].length).trim() : "",
+    pictures
   };
 }
 
@@ -242,7 +257,7 @@ function tableRowImageSha(entry: TableRowComparison): string | null {
   if (!entry.imageMatch) return null;
   if (!entry.imageLoaded) {
     entry.imageLoaded = true;
-    const rec = internDataUrl(safeImageSrc(entry.imageMatch[1]) || "");
+    const rec = internProjectPicture(safeImageSrc(entry.imageMatch[1]) || "", entry.pictures);
     entry.imageSha = rec ? rec.sha256 : null;
   }
   return entry.imageSha;
@@ -351,12 +366,13 @@ function matchMarkdownTableRows(
   return matchedOld;
 }
 
-function rowsFromMarkdownTable(s: ValidatedDocument, table: readonly MarkdownTableRow[], services: ProjectFileServices): DocumentRow[] {
+function rowsFromMarkdownTable(s: ValidatedDocument, table: readonly MarkdownTableRow[], services: ProjectFileServices,
+  pictures?: PreparedImageLookup): DocumentRow[] {
   if (!table.length) return [];
   const oldEntries: OldRowComparison[] = s.rows.map(function (row, index) {
     return { row: row, index: index, was: mdBeatCellSource(row, index), model: null };
   });
-  const tableEntries: TableRowComparison[] = table.map(tableRowComparison);
+  const tableEntries = table.map(cells => tableRowComparison(cells, pictures));
   const matchedOld = matchMarkdownTableRows(oldEntries, tableEntries), edited: EditedCell[] = [];
   const left = s.rows.flatMap((row, index) => matchedOld.includes(index) ? [] : [row.visualText ?? "", row.audioText ?? ""]);
   const rows = table.map(function (cells, i) {
@@ -366,7 +382,7 @@ function rowsFromMarkdownTable(s: ValidatedDocument, table: readonly MarkdownTab
     const edits: CellEdits = oldEntry ? comparedCellEdits(oldEntry, tableEntries[i] as TableRowComparison) : { visual: true, audio: true };
     if (edits.visual) {
       edited.push({ row, field: "visualText", was: row.visualText ?? "" });
-      applyMarkdownVisualCell(s, row, cells.visualText, services);
+      applyMarkdownVisualCell(s, row, cells.visualText, services, pictures);
     }
     if (edits.audio) {
       edited.push({ row, field: "audioText", was: row.audioText ?? "" });
@@ -378,15 +394,21 @@ function rowsFromMarkdownTable(s: ValidatedDocument, table: readonly MarkdownTab
   return rows;
 }
 
-export async function applyMarkdownProject(proj: MarkdownProject, opts?: ProjectFileOptions | null, services: ProjectFileServices = projectFileServices()): Promise<ValidatedDocument> {
+export async function applyMarkdownProject(proj: MarkdownProject, opts?: ProjectFileOptions | null,
+  services: ProjectFileServices = projectFileServices(), pictures?: PreparedImageLookup, admission?: ProjectReadAdmission): Promise<ValidatedDocument | null> {
   const s = proj.state;
-  if (proj.title && proj.title !== markdownHeadingTitle(markdownTitleLine(s.title))) s.title = normalizeDocumentTitle(proj.title, s.titleOrigin);
+  if (proj.title && proj.title !== markdownHeadingTitle(markdownTitleLine(s.title))) {
+    // why: a heading is plain text someone wrote, and under any other origin its words in angle brackets are cut out
+    if (/<[^>]*>/.test(proj.title)) s.titleOrigin = "user";
+    s.title = normalizeDocumentTitle(proj.title, s.titleOrigin);
+  }
 
   if (proj.table.length === s.rows.length) {
-    s.rows = rowsFromMarkdownTable(s, proj.table, services);
+    s.rows = rowsFromMarkdownTable(s, proj.table, services, pictures);
   } else if (!(opts && opts.noAsk)) {
-    const choice = await services.askMarkdownRows(s.rows.length, proj.table.length);
-    if (choice === "table") s.rows = rowsFromMarkdownTable(s, proj.table, services);
+    const choice = await services.askMarkdownRows(s.rows.length, proj.table.length, admission);
+    if (choice === "cancelled") return null;
+    if (choice === "table") s.rows = rowsFromMarkdownTable(s, proj.table, services, pictures);
   }
   return services.migrateRows(s);
 }
@@ -471,46 +493,57 @@ export async function parseProjectFileState(file: ReadableFile, opts?: ProjectFi
   } catch {
     return { error: "unreadable" };
   }
+  if (opts?.reading?.() === false) return null;
+
+  let raw: unknown;
+  let contents: ReturnType<typeof readMarkdownContents> = null;
+  if (kind === "splitpage") {
+    try { raw = parseSplitpageFile(text); }
+    catch { return { error: "not-splitpage" }; }
+  } else if (kind === "html") {
+    raw = stateDataFromRawText(text);
+    if (!raw) {
+      const dataEl = services.inertBody(text).ownerDocument.getElementById("state-data");
+      try { raw = JSON.parse((dataEl as InertElement).textContent as string); }
+      catch { return { error: "not-splitpage" }; }
+    }
+    if (!isDocumentObject(raw)) return { error: "not-splitpage" };
+  } else {
+    try { contents = readMarkdownContents(text); } catch { return null; }
+    if (!contents) return null;
+    raw = contents.raw;
+  }
+
+  const admission = opts?.afterRead ? await opts.afterRead() : undefined;
+  if (admission === null) return { error: "cancelled" };
+  const reading = () => !admission?.signal.aborted && opts?.reading?.() !== false;
+  if (!reading()) return null;
+  const embedded = docIdEmbeddedIn(raw);
 
   const galleryOverflow: GalleryOverflow[] = [];
   const reportOverflow: ReportGalleryOverflow = overflow => { galleryOverflow.push(overflow); };
-  function opened(state: ValidatedDocument, kind: ProjectFileKind, docIdEmbedded: boolean): ParsedProjectFile {
+  function opened(state: ValidatedDocument, kind: ProjectFileKind, docIdEmbedded: boolean): Extract<ParsedProjectFile, OpenedProjectState> {
     return galleryOverflow.length ? { state, kind, docIdEmbedded, galleryOverflow } : { state, kind, docIdEmbedded };
   }
 
-  if (kind === "splitpage") {
-    let native: unknown;
-    try {
-      native = parseSplitpageFile(text);
-    } catch {
-      return { error: "not-splitpage" };
-    }
-    const nativeEmbedded = docIdEmbeddedIn(native);
-    return opened(services.migrateDocument(native, { kind: "file" }, reportOverflow), "splitpage", nativeEmbedded);
-  }
+  if (kind === "html") return opened(services.migrateDocument(raw, { kind: "file" }, reportOverflow), kind, embedded);
 
-  if (kind === "html") {
-    let legacy: unknown = stateDataFromRawText(text);
-    if (!legacy) {
-      const dataEl = services.inertBody(text).ownerDocument.getElementById("state-data");
-      try {
-        legacy = JSON.parse((dataEl as InertElement).textContent as string);
-      } catch {
-        return { error: "not-splitpage" };
-      }
-    }
-    if (!isDocumentObject(legacy)) return { error: "not-splitpage" };
-    const legacyEmbedded = docIdEmbeddedIn(legacy);
-    return opened(services.migrateDocument(legacy, { kind: "file" }, reportOverflow), "html", legacyEmbedded);
-  }
-
-  let project: MarkdownProject | null;
+  const tablePictures = contents?.table.flatMap(row => MD_IMAGE_PREFIX_RE.exec(row.visualText.trim())?.[1] ?? []) ?? [];
+  const pictures = await prepareProjectPictures(raw, tablePictures, reading);
   try {
-    project = parseMarkdownProject(text, services, reportOverflow);
-  } catch {
-    project = null;
-  }
-  if (!project) return null;
-  const reconciled = await applyMarkdownProject(project, opts, services);
-  return opened(reconciled, "md", project.docIdEmbedded);
+    if (!reading()) return null;
+    if (!contents) return opened(services.migrateDocument(raw, { kind: "file" }, reportOverflow, url => pictures.get(url)), kind, embedded);
+    let project: MarkdownProject;
+    try { project = migrateMarkdownContents(contents, services, reportOverflow, url => pictures.get(url)); }
+    catch { return null; }
+    const rowsDiffer = project.table.length !== project.state.rows.length;
+    if (rowsDiffer) {
+      const tableUrls = new Set(tablePictures);
+      for (const url of pictures.keys()) if (!tableUrls.has(url)) pictures.delete(url);
+    }
+    const reconciled = await applyMarkdownProject(project, opts, services, url => pictures.get(url), admission);
+    if (!reconciled) return { error: "cancelled" };
+    const parsed = opened(reconciled, "md", project.docIdEmbedded);
+    return rowsDiffer ? { ...parsed, rowsDiffer: true } : parsed;
+  } finally { pictures.clear(); }
 }

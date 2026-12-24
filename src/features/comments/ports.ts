@@ -25,7 +25,7 @@ export interface CommentStatePorts {
   readonly preferences: Pick<Preferences, "clock" | "commentAuthor" | "rememberCommentAuthor" | "commentsSort" | "setCommentsSort" | "commentFilter" | "setCommentFilter" | "taggingHelpShown" | "taggingHelpDismissed">;
   readonly changes: PreferenceChanges;
   readonly sidePanels: Pick<SidePanels, "open" | "close">;
-  readonly text: Pick<TextServices<HTMLElement>, "inertBody" | "sanitizeHtml">;
+  readonly text: Pick<TextServices<HTMLElement>, "inertBody" | "productionReaders" | "sanitizeHtml">;
   readonly ids: Pick<IdSource, "id">;
   readonly clock: Clock;
   readonly saves: Pick<SaveState, "dueNow">;
@@ -37,5 +37,9 @@ export interface CommentStatePorts {
   readonly shots: Pick<ShotHiding, "reveal">;
   readonly pictures: Pick<PictureStore, "imgHtml">;
   readonly clearDraftUndo: (box: HTMLElement) => void;
+  readonly anchors: {
+    readonly words: (rowId: string, field: string) => string | null;
+    readonly put: (id: string, rowId: string, field: string, from: number, to: number) => boolean;
+  };
   readonly nativeComments?: () => Pick<CommentRecordWriter, "standalone" | "restoresImages" | "author" | "owns" | "add" | "cancel" | "reply" | "body" | "resolve" | "assign" | "restore" | "remove"> | null;
 }

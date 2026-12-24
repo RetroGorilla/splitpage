@@ -1,8 +1,9 @@
-import type { LocalFileReference } from "../files/local-file-access.ts";
+import type { LocalFileData, LocalFileReference } from "../files/local-file-access.ts";
 import type { SaveOutcome } from "../save/coordinator.ts";
 import { FILE_CHANGED, previousNotSaved } from "../save/file-conflict.ts";
 import type { FileWriteInFlight } from "../save/save-state.ts";
 import type { LocalFilesOwnerPorts } from "./local-files-ports.ts";
+import { projectReadAdmission } from "./opening-ticket.ts";
 
 export interface OpeningAsk {
   readonly permitted: () => boolean;
@@ -24,6 +25,52 @@ const WRITE_WAIT_MS = 15000;
 
 export const OPENING_ASKED: OpeningAsk = Object.freeze({ permitted: function () { return true; }, notSaved: null });
 
+export function createReadNotices(busy: LocalFilesOwnerPorts["notices"]["busy"]) {
+  const reads = new Set<() => void>();
+  return {
+    begin: function (label: string): () => void {
+      const token = busy.begin(label);
+      const finish = function () {
+        if (reads.delete(finish)) busy.end(token);
+      };
+      reads.add(finish);
+      return finish;
+    },
+    end: function () {
+      reads.forEach(finish => finish());
+    }
+  };
+}
+
+export function createProjectRead({ opening, imports }: Pick<LocalFilesOwnerPorts, "opening" | "imports">, { active, reading }: OpeningWaitsHost, automatic?: boolean) {
+  const admission = projectReadAdmission(() => opening.bytesRead(automatic ? "automatic" : undefined));
+  const current = () => active() && admission.current();
+  function admit(permitted: () => boolean, finish: () => void) {
+    const ready = admission.admit(permitted);
+    if (!ready) return null;
+    ready.signal.addEventListener("abort", finish, { once: true });
+    return { ready, release: () => { ready.signal.removeEventListener("abort", finish); finish(); } };
+  }
+  async function parse(file: LocalFileData | null | undefined, handle: LocalFileReference | null | undefined,
+    writtenSinceRead: () => Promise<boolean> | null, permitted: () => boolean) {
+    const finish = reading("Reading script…");
+    let again = false;
+    let release = finish;
+    try {
+      const parsed = await imports.parseProjectFileState(file, handle, current, async () => {
+        const written = writtenSinceRead();
+        if (written) again = await written;
+        const admitted = again ? null : admit(permitted, finish);
+        if (!admitted) return null;
+        release = admitted.release;
+        return admitted.ready;
+      });
+      return { parsed, again };
+    } finally { release(); }
+  }
+  return { current, parse, admit };
+}
+
 export function createOpeningWaits(ports: OpeningWaitsPorts, { active, reading }: OpeningWaitsHost) {
   const pending = new Set<() => void>();
   const waitedFor = new WeakMap<object, FileWriteInFlight["settled"]>();
@@ -41,7 +88,7 @@ export function createOpeningWaits(ports: OpeningWaitsPorts, { active, reading }
     const landed = function () { if (ports.session.epoch() === epoch && !ports.saves.unsaved()) changes = ports.saves.changes(); };
     const untouched = function () {
       if (ports.session.epoch() === epoch) {
-        ports.settleInput();
+        if (ports.settleInput() === false) return false;
         if (ports.saves.changes() === changes) return true;
       } else if (openedBesides(handle)) return false;
       if (!told) showToast(name + " was not opened again — the script on screen changed while it was being saved.", "warn");
@@ -109,5 +156,16 @@ export function createOpeningWaits(ports: OpeningWaitsPorts, { active, reading }
     }
     return { waited: true, notSaved, permitted: function () { return permitted() && untouched(); } };
   }
-  return { afterWritesTo, writtenSince, end: function () { pending.forEach(function (giveUp) { giveUp(); }); } };
+  function watchRead(handle: LocalFileReference | null | undefined) {
+    if (!handle) return { written: () => null, end: () => {} };
+    const before = [...ports.writes.inFlight()];
+    const unwatch = ports.writes.onWritten(write => { before.push(write); });
+    const end = function () { pending.delete(end); unwatch(); before.length = 0; };
+    pending.add(end);
+    return {
+      written: () => before.length || ports.writes.inFlight().length ? writtenSince(handle, before) : null,
+      end
+    };
+  }
+  return { afterWritesTo, watchRead, end: function () { pending.forEach(function (giveUp) { giveUp(); }); } };
 }

@@ -5,20 +5,24 @@ import type { IncomingMessage, ServerResponse } from "node:http";
 import { join } from "node:path";
 import type { DatabaseSync } from "node:sqlite";
 import { pipeline } from "node:stream/promises";
+import type { Doc } from "yjs";
 import { imageDims, isSha256Hex, sniffImageMime } from "../shared/blob-policy.ts";
+import { PICTURES_IN_USE_FULL } from "../shared/collaboration-transfer.ts";
 import type { scriptAccess } from "./access.ts";
 import { BackupLockBusy, claimBackupLock, openBackupLock } from "./backup.ts";
 import { RETRY_AFTER_SECONDS } from "./limits.ts";
 import { orphanPicturePaths, removePictureFiles } from "./picture-cleanup.ts";
 import { RequestError } from "./request-body.ts";
+import { scriptPictures } from "./used-pictures.ts";
 
 const PICTURE_BYTES = 16 * 1024 * 1024;
 const SCRIPT_BYTES = 200 * 1024 * 1024;
+const STORED_SCRIPT_BYTES = 1024 * 1024 * 1024;
 const UPLOAD_SLOTS = 4;
 const UPLOAD_TIMEOUT_MS = 60_000;
 
-function respond(response: ServerResponse, status: number): void {
-  if (!response.destroyed) response.writeHead(status).end();
+function respond(response: ServerResponse, status: number, body?: string): void {
+  if (!response.destroyed) response.writeHead(status).end(body);
 }
 
 function sweepOrphanPictures(directory: string, pictures: string, isReferenced: (sha: string) => boolean): void {
@@ -36,12 +40,15 @@ export function pictureApi(
   directory: string,
   access: ReturnType<typeof scriptAccess>,
   origins: ReadonlySet<string>,
-  maxUploads = UPLOAD_SLOTS
+  maxUploads = UPLOAD_SLOTS,
+  openDocument: (script: string) => Doc | undefined = () => undefined
 ) {
   const pictures = join(directory, "pictures");
   mkdirSync(pictures, { recursive: true, mode: 0o700 });
   const find = db.prepare("SELECT bytes, mime FROM script_pictures WHERE script = ? AND sha = ?");
   const total = db.prepare("SELECT coalesce(sum(bytes), 0) AS bytes FROM script_pictures WHERE script = ?");
+  const sizes = db.prepare("SELECT sha, bytes FROM script_pictures WHERE script = ?");
+  const usedPictures = scriptPictures(db, openDocument);
   const referenced = db.prepare("SELECT 1 FROM script_pictures WHERE sha = ? LIMIT 1");
   const record = db.prepare("INSERT INTO script_pictures VALUES (?, ?, ?, ?)");
   sweepOrphanPictures(directory, pictures, sha => referenced.get(sha) !== undefined);
@@ -60,6 +67,17 @@ export function pictureApi(
       slot.needsCleanup = true;
     }
     return !slot.needsCleanup;
+  }
+
+  function overLimit(script: string, bytes: number): "in-use" | "stored" | null {
+    const stored = Number(total.get(script)?.bytes) + bytes;
+    // why: pictures in use never exceed what is stored, so most uploads need no look at the script
+    if (stored <= SCRIPT_BYTES) return null;
+    const used = stored > STORED_SCRIPT_BYTES ? null : usedPictures(script);
+    if (!used) return "stored";
+    let inUse = bytes;
+    for (const row of sizes.iterate(script)) if (used.has(String(row.sha))) inUse += Number(row.bytes);
+    return inUse > SCRIPT_BYTES ? "in-use" : null;
   }
 
   async function upload(request: IncomingMessage, response: ServerResponse, script: string, sha: string, invitation: string) {
@@ -100,7 +118,8 @@ export function pictureApi(
       if (!mime || mime !== request.headers["content-type"] || !imageDims(data)) return respond(response, 415);
       if (access.refusal(invitation, "pictures:upload", script)) return respond(response, 403);
       const existing = find.get(script, sha);
-      if (!existing && Number(total.get(script)?.bytes) + bytes > SCRIPT_BYTES) return respond(response, 413);
+      const over = existing ? null : overLimit(script, bytes);
+      if (over) return respond(response, 413, over === "in-use" ? PICTURES_IN_USE_FULL : undefined);
       const destination = join(pictures, sha);
       const alreadyReferenced = existing || referenced.get(sha);
       const needsFile = !statSync(destination, { throwIfNoEntry: false });

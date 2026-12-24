@@ -35,7 +35,7 @@ expect document.querySelectorAll('#rows .row').length == 4
 # anchored by the import itself, not by a later pass: no blur, no waiting
 expect document.querySelectorAll('#rows .broll-key').length == 2
 expect Array.prototype.slice.call(document.querySelectorAll('.toast')).pop().textContent.indexOf('2 B-roll lines found and tracked') !== -1
-expect Array.prototype.slice.call(document.querySelectorAll('.toast')).pop().textContent.indexOf('Imported 2 rows') !== -1
+expect Array.prototype.slice.call(document.querySelectorAll('.toast')).pop().textContent.indexOf('Imported 2 beats') !== -1
 
 # --- the answer is remembered ---------------------------------------------
 jsclick #btn-file

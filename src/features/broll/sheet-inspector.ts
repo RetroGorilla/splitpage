@@ -11,6 +11,7 @@ import { knownLocations, knownProps } from "./sheet-choices.ts";
 import { boxName, holdBox, onScreen, returnBox, sameName, showStored, whenStored } from "../common/open-boxes.ts";
 import { createTypedDrafts, heldWrite, isHeld } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
+import { draftBox, restoreDraft, shotSubmit, submitShotDraft, submitShotField, submitShotName } from "./shot-fields.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import type { BrollSheetPorts } from "./ports.ts";
 import type { BrollShotWriters } from "./sheet-writers.ts";
@@ -163,7 +164,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       case "notes": {
         const shown = shownNote(e);
         return '<label class="broll-insp-label" for="broll-insp-notes-' + id + '">Notes</label>' +
-          '<textarea class="broll-insp-notes" id="broll-insp-notes-' + id + '" data-id="' + id + '" rows="4" ' +
+          '<textarea class="broll-insp-notes" id="broll-insp-notes-' + id + '" data-id="' + id + '" rows="4" maxlength="2000" ' +
             'placeholder="Notes for the shooter and producer">\n' + escapeHtml(e.notes) + '</textarea>' +
           '<div class="broll-insp-links"' + (noteLinks(shown).length ? '' : ' hidden') + '>' + linksHtml(shown) + '</div>';
       }
@@ -186,12 +187,12 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     const notes = el.querySelector<HTMLTextAreaElement>(".broll-insp-notes");
     const shown = shownNote(e);
     if (notes && shown !== e.notes) {
-      notes.value = shown;
+      restoreDraft(notes, shown, drafts.from(NOTES_BOX, e.id));
       notes.setAttribute("data-unsaved", "true");
     }
     for (const box of [RENAME_BOX, PROP_BOX]) {
       const input = el.querySelector<HTMLInputElement>("." + box), draft = drafts.draft(box, e.id);
-      if (input && draft !== null) input.value = draft;
+      if (input && draft !== null) restoreDraft(input, draft, drafts.from(box, e.id));
     }
     return el;
   }
@@ -226,12 +227,12 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       dropLiveNote(id, box.defaultValue);
       return null;
     }
-    const wrote = drafts.submit("broll-insp-notes", id, box.value, notesSave(id), quiet);
-    if (isHeld(wrote)) { box.setAttribute("data-unsaved", "true"); return wrote; }
+    const wrote = submitShotField(shotSubmit(drafts, ports, "broll-insp-notes", id, notesSave(id), quiet), "notes", box, writers.entry(id)?.notes ?? null);
+    if (isHeld(wrote)) { box.setAttribute("data-unsaved", "true"); liveNotes.set(id, box.value); syncNoteCells(id, box.value); return wrote; }
     liveNotes.delete(id);
     box.defaultValue = box.value;
     box.removeAttribute("data-unsaved");
-    if (wrote === "gone") syncNoteCells(id, "");
+    syncNoteCells(id, wrote === "gone" ? "" : box.value);
     return wrote;
   }
 
@@ -307,7 +308,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
 
   function submitRename(root: HTMLElement, input: HTMLInputElement): void {
     const id = rootId(root);
-    const wrote = drafts.submit("broll-insp-rename-input", id, input.value, renameSave(id));
+    const wrote = submitShotName(shotSubmit(drafts, ports, "broll-insp-rename-input", id, renameSave(id)), input, input.value, writers.entry(id), renameTarget);
     if (isHeld(wrote)) { input.setAttribute("data-unsaved", "true"); return; }
     renameTarget = null;
     renameDrafts.delete(id);
@@ -320,7 +321,8 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   function saveOpenName(root: HTMLElement, input: HTMLInputElement): void {
     const id = rootId(root), held = holdBox(input), name = cappedText(held.text, BROLL_NAME_MAX);
     if (!name) { input.value = input.defaultValue; drafts.drop(RENAME_BOX, id); return; }
-    if (isHeld(drafts.submit("broll-insp-rename-input", id, held.text, renameSave(id)))) { input.setAttribute("data-unsaved", "true"); return; }
+    const to = shotSubmit(drafts, ports, "broll-insp-rename-input", id, renameSave(id));
+    if (isHeld(submitShotName(to, input, held.text, writers.entry(id), renameTarget))) { input.setAttribute("data-unsaved", "true"); return; }
     whenStored(() => sameName(writers.entry(id)?.name ?? "", name), stored => {
       const e = writers.entry(id);
       if (!stored || !e || drawn !== root) return;
@@ -350,7 +352,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     for (const { box, record, text } of drafts.held()) {
       if (box !== NOTES_BOX) continue;
       const area = drawnFor(record)?.querySelector<HTMLTextAreaElement>("." + NOTES_BOX);
-      const wrote = area ? commitNotes(area, quiet) : drafts.submit("broll-insp-notes", record, text, notesSave(record), quiet);
+      const wrote = area ? commitNotes(area, quiet) : submitShotDraft(shotSubmit(drafts, ports, "broll-insp-notes", record, notesSave(record), quiet), "notes", text, writers.entry(record)?.notes ?? null);
       if (!area && !isHeld(wrote)) liveNotes.delete(record);
     }
   }
@@ -383,7 +385,8 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       if (box === PROP_BOX) { drafts.submit("broll-insp-prop-input", record, text, propSave(record)); continue; }
       const target = renameTarget;
       renameTarget = renameDrafts.get(record) ?? null;
-      const wrote = drafts.submit("broll-insp-rename-input", record, text, renameSave(record));
+      const wrote = submitShotName(shotSubmit(drafts, ports, "broll-insp-rename-input", record, renameSave(record)),
+        draftBox(drafts, RENAME_BOX, record, text, writers.entry(record)?.name ?? ""), text, writers.entry(record), renameTarget);
       renameTarget = target;
       if (!isHeld(wrote)) renameDrafts.delete(record);
     }

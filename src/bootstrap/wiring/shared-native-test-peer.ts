@@ -159,6 +159,10 @@ export function createNativeTestPeer(app: ReturnType<typeof openNativeSession>, 
       const at = peer.commands.anchorText({ beat: "", cell: "title" }, from, to);
       return at.kind === "anchored" ? forward(peer.commands.replaceTitle(at.range, text)) : at;
     },
+    renameHeading: (id: string, name: string, length: number) => {
+      const at = peer.commands.anchorText({ beat: id, cell: "name" }, 0, length);
+      return at.kind === "anchored" ? forward(peer.commands.renameHeading(at.range, name)) : at;
+    },
     moveBeat: (id: string, drop: NativeMoveBlock | null) => forward(peer.commands.moveBlocks([{ kind: "beat", id }], drop)),
     removeComment: (id: string) => forward(peer.commands.removeComment({ comment: id })),
     resolveComment: (id: string) => forward(peer.commands.resolveComment({ comment: id }, { by: "Peer", at: "2026-12-23T10:00:00.000Z" })),

@@ -13,7 +13,7 @@ import { startBeatRows as mountBeats } from "../../../src/features/rows/beats.ts
 import { cellOf, storedHtmlFromDom } from "../../../src/bootstrap/richtext.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 import { fakeFade } from "../fake-fade.ts";
-import { fakeDocument, fakeEdits, fakeNotices, fakeOwnership, fakePictures } from "../fakes.ts";
+import { fakeCapabilities, fakeDocument, fakeEdits, fakeNotices, fakeOwnership, fakePictures } from "../fakes.ts";
 
 window.Element.prototype.scrollIntoView = function () {};
 
@@ -24,12 +24,12 @@ function rowHtml(id: string): string {
     '<button class="gutter-btn danger"><span class="row-menu-label">Delete</span></button></div>';
 }
 
-function setup(moving: string | null = null) {
+function setup(moving: string | null = null, archive?: { edit: boolean }) {
   document.body.innerHTML = '<div id="rows">' + rowHtml("r1") + rowHtml("r2") + "</div>";
   const doc = migrateRows({ title: "Scenes", rows: [
     { id: "r1", visualText: "Picture", audioText: "Words", status: "todo" },
     { id: "r2", visualText: "", audioText: "", status: "todo" }
-  ] }, fakeMigration().ports);
+  ], ...(archive && { archivedBeats: [{ id: "cut", audioText: "Archived words" }] }) }, fakeMigration().ports);
   const edits = fakeEdits({ kind: "applied", generation: 1, changes: changeSet({}) });
   const notices = fakeNotices();
   const calls: string[] = [];
@@ -37,7 +37,9 @@ function setup(moving: string | null = null) {
   const armed = new Map<DeleteArea, string>();
   let minted = 0;
   const reader = fakeDocument(doc).document;
+  const capability = fakeCapabilities({ edit: () => archive?.edit === false ? { allowed: false, reason: "Read-only script" } : { allowed: true } });
   const ports: BeatPorts = {
+    capability,
     settleBeforeDelete: () => true,
     document: {
       ...reader,
@@ -141,8 +143,9 @@ test("scenes: moving a scene swaps it with its neighbour, and drop markers clear
   assert.ok(row);
   owner.setDropMarkerForRow(row, 0);
   assert.equal(row.classList.contains("drop-before") || row.classList.contains("drop-after"), true);
+  document.querySelector("#rows")?.insertAdjacentHTML("afterbegin", '<header class="section-header section-drop-before"></header>');
   owner.clearDropMarkers();
-  assert.equal(document.querySelectorAll(".drop-before, .drop-after").length, 0);
+  assert.equal(document.querySelectorAll(".drop-before, .drop-after, .section-drop-before").length, 0);
   owner.dispose();
 });
 
@@ -211,6 +214,7 @@ test("scene media: a gallery change goes through the gallery edit, and a paste p
     notices: notices.notices,
     ownership: fakeOwnership().ownership,
     pictures: fakePictures().pictures,
+    compressPicture: async () => { throw new Error("Unexpected picture"); },
     cells: { editGallery: (rowId, message) => { edited.push(rowId + ": " + message); return { changed: true, held: false }; } },
     text: { storedHtmlFromDom },
     selection: { of: () => ({ from: 1, to: 3 }), set: (_cell, from, to) => { placed.push([from, to]); } }
@@ -239,6 +243,7 @@ test("scene media: taking an attached file's link off is undone as a file link, 
     notices: fakeNotices().notices,
     ownership: fakeOwnership().ownership,
     pictures: fakePictures().pictures,
+    compressPicture: async () => { throw new Error("Unexpected picture"); },
     cells: { editGallery: (rowId, message) => { edited.push(rowId + ": " + message); return { changed: true, held: false }; } },
     text: { storedHtmlFromDom },
     selection: { of: () => ({ from: 1, to: 3 }), set: () => {} }
@@ -248,4 +253,22 @@ test("scene media: taking an attached file's link off is undone as a file link, 
   owner.removeLink("r1", 0, "f:take.mov:3");
   assert.deepEqual(edited, ["r1: File link removed", "r1: Video link removed"]);
   owner.dispose();
+});
+
+test("Archived beats explains why Restore is disabled when edit access is denied", (t) => {
+  const proto = window.HTMLDialogElement.prototype;
+  const { showModal } = proto;
+  proto.showModal = function () { this.open = true; };
+  const { owner, edits, notices } = setup(null, { edit: false });
+  t.after(() => { owner.dispose(); proto.showModal = showModal; });
+  owner.showArchive();
+  const box = document.querySelector(".beat-archive");
+  const restore = box?.querySelector<HTMLButtonElement>("p button");
+  assert.ok(restore);
+  assert.match(box?.textContent ?? "", /Archived words/);
+  assert.equal(restore.disabled, true);
+  assert.match(box?.textContent ?? "", /Read-only script/);
+  restore.click();
+  assert.deepEqual(edits.ran, []);
+  assert.deepEqual(notices.shown, []);
 });

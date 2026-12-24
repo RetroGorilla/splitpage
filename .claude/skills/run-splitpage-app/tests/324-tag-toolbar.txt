@@ -100,6 +100,51 @@ eval finish()
 expect Array.from(tp().querySelectorAll('button')).every(hit)
 key Escape
 expect tt(19).getAttribute('aria-expanded') === 'false'
+# --- beside an open side panel the toolbar stops at the panel's edge ----------
+eval (function(){var s=JSON.parse(F.buildSplitpage());s.title='Toolbar by a panel';s.rows.forEach(function(r){r.audioText='Keep the desk clear and the cables tied. '.repeat(6).trim();});F.openFile(new File([JSON.stringify(s)],'beside.splitpage'));return true;})()
+wait F.state().title === 'Toolbar by a panel'
+eval window.ac=function(){return document.querySelectorAll('#rows .audio-cell .cell-editable')[1];}; window.farRight=function(){var c=ac(),t=c.firstChild,r=document.createRange(),best=0,far=-1;for(var i=0;i<=t.length;i++){r.setStart(t,i);r.collapse(true);var x=r.getBoundingClientRect().left;if(x>far){far=x;best=i;}}c.scrollIntoView({block:'center'});c.focus({preventScroll:true});getSelection().collapse(t,best);return true;}; window.gap=function(){var b=ac().closest('.field-wrap').querySelector('.mini-toolbar').getBoundingClientRect(),p=document.querySelector('.comments-panel:not([hidden])').getBoundingClientRect();return Math.round(p.left-b.right);}; window.frames=function(){return new Promise(function(res){requestAnimationFrame(function(){requestAnimationFrame(res);});});}; true
+viewport 1280 800
+eval window.__desktopTest.runMenuCommand('panel-beat'); true
+wait !document.getElementById('beat-panel').hidden && !document.getAnimations().some(function(a){return a.playState==='running';})
+eval farRight()
+eval frames()
+expect gap() >= 0
+viewport 1440 800
+eval frames()
+eval farRight()
+eval frames()
+expect gap() >= 0
+eval window.__desktopTest.runMenuCommand('panel-production'); true
+wait !document.getElementById('production-panel').hidden && !document.getAnimations().some(function(a){return a.playState==='running';})
+viewport 1024 800
+eval farRight()
+eval frames()
+expect gap() >= 0
+eval window.__desktopTest.runMenuCommand('panel-comments'); true
+wait !document.getElementById('comments-panel').hidden && !document.getAnimations().some(function(a){return a.playState==='running';})
+eval farRight()
+eval frames()
+expect gap() >= 0
+# dragging the panel wider moves the toolbar out of its way
+eval window.__edge = function(){return document.getElementById('comments-panel').getBoundingClientRect().left;}; window.__hold = function(){var r=document.getElementById('comments-panel-resize-handle').getBoundingClientRect();window.__grip={x:Math.round(r.left+r.width/2),y:Math.round(r.top+r.height/2)};window.__was=__edge();return __grip;}; __hold()
+mouse down ({x: __grip.x, y: __grip.y})
+mouse move ({x: __grip.x + 30, y: __grip.y})
+mouse move ({x: __grip.x + 60, y: __grip.y})
+mouse up ({x: __grip.x + 60, y: __grip.y})
+expect __edge() > __was + 20
+eval farRight()
+eval frames()
+eval __hold()
+mouse down ({x: __grip.x, y: __grip.y})
+mouse move ({x: __grip.x - 30, y: __grip.y})
+mouse move ({x: __grip.x - 60, y: __grip.y})
+mouse up ({x: __grip.x - 60, y: __grip.y})
+eval frames()
+expect __edge() < __was - 20 && document.activeElement === ac()
+expect gap() >= 0
+eval window.__desktopTest.runMenuCommand('panel-comments'); true
+wait document.getElementById('comments-panel').hidden
 viewport 390 844
 caret #rows .row:nth-of-type(1) .visual-cell .cell-editable
 wait !document.querySelector('.topbar').classList.contains('is-condensing')

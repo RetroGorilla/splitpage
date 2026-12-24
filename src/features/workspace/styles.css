@@ -233,8 +233,8 @@
 .sheet .stbl tr.srow.active td { background: var(--visual-soft); }
 .sheet .stbl tr.srow.is-reshoot:not(.active) td { background: var(--danger-soft); }
 .sheet .stbl .td-note { color: var(--text-faint); font-size: 12.5px; white-space: nowrap; }
-.sheet .stbl .td-path { color: var(--text-dim); font: 400 11.5px var(--font-display); white-space: nowrap; }
-.sheet .stbl .td-refs { color: var(--text-faint); font: 400 12px var(--font-display); white-space: nowrap; }
+.sheet .stbl .td-path { color: var(--text-dim); font: 400 11.5px var(--font-display); font-variant-ligatures: none; white-space: nowrap; }
+.sheet .stbl .td-refs { color: var(--text-faint); font: 400 12px var(--font-display); font-variant-ligatures: none; white-space: nowrap; }
 .sheet .stbl .td-wrap { white-space: normal; overflow-wrap: anywhere; }
 
 .sheet .path-link {
@@ -249,6 +249,7 @@
   background: transparent;
   color: var(--text-dim);
   font: 400 11.5px/1.3 var(--font-display);
+  font-variant-ligatures: none;
   cursor: pointer;
 }
 
@@ -276,7 +277,7 @@
 
 .sheet .bulk-bar strong { font-variant-numeric: tabular-nums; }
 
-body.ws-sheet #root:has(> #workspace) { display: flex; flex-direction: column; height: 100dvh; padding: 0; transition: none; }
+body.ws-sheet #root:has(> #workspace) { display: flex; flex-direction: column; height: 100dvh; overflow-y: clip; padding: 0; transition: none; }
 body.ws-sheet #root > .topbar { flex: none; margin-inline: 0; }
 body.ws-sheet .topbar-row, body.ws-leaving :is(#root, .topbar-row) { transition: none; }
 body.ws-sheet #root > :is(.col-head, #rows, .add-row-bar) { display: none; }

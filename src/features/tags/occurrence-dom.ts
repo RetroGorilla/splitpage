@@ -3,6 +3,7 @@ import { isRuledTagCategory } from "../../core/document/tags.ts";
 import { domToPos } from "../common/cell-dom.ts";
 import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
 import { ensureCaretSpots } from "../common/dom.ts";
+import { markEditButton } from "./open-mark.ts";
 import { ZWSP, ZWSP_RE } from "./plain-tag-text.ts";
 
 const AUDIO_BEAT = "#writer-doc .wr-beat";
@@ -122,7 +123,13 @@ export function placeOccurrenceButton(button: HTMLButtonElement, tag: HTMLElemen
   const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) + "px";
   const top = Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - height - 8)) + "px";
   const label = editing ? "Done" : "Edit tag";
+  const roof = Math.max(document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0,
+    tag.closest(".writer-scroll")?.getBoundingClientRect().top ?? 0);
+  const away = rect.bottom < roof || rect.top > window.innerHeight;
+  if (button.hasAttribute("data-tag-away") !== away) button.toggleAttribute("data-tag-away", away);
   if (button.textContent !== label) button.textContent = label;
+  // why: a cell painted again drops its open toolbar without closing it
+  if (button.hasAttribute("data-tags-over")) markEditButton(button.ownerDocument);
   if (button.hidden) button.hidden = false;
   if (!button.classList.contains("is-visible")) button.classList.add("is-visible");
   if (button.style.left !== left) button.style.left = left;

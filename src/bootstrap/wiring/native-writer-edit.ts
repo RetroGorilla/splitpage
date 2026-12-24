@@ -1,7 +1,7 @@
 import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.ts";
 import { readFlowBaseReference } from "../../core/collab/base-reference.ts";
 import { addGalleryPicture } from "../../core/document/gallery.ts";
-import { sceneFirstBeatId, scenesInOrder } from "../../core/document/scenes.ts";
+import { sceneFirstBeatId, scenesInOrder, storedSceneName } from "../../core/document/scenes.ts";
 import { orderedRange } from "../../core/flow/flow.ts";
 import type { FlowDoc, FlowEdit, FlowPorts, FlowPos, FlowRange } from "../../core/flow/flow.ts";
 import { explode, sliceCell } from "../../core/text/edits.ts";
@@ -25,7 +25,9 @@ export function writerEditPlan(before: FlowDoc, result: FlowEdit, range: FlowRan
   // why: moving a suffix out of a heading's text cell would copy characters a peer may have concurrently deleted
   if (!result.ops || !solo && result.ops.some(op => op.kind === "split" && op.target.field === "heading")) return null;
   const original = new Map(before.rows.map(row => [row.id, row])), surviving = new Map(result.rows.map(row => [row.id, row]));
-  const scenes = new Map((scenesInOrder(before) ?? []).map(scene => [scene.id, scene])), nextScenes = result.sections ?? [];
+  // why: scenesInOrder trims names, while the edit and its offsets count the characters as stored
+  const scenes = new Map((scenesInOrder(before) ?? []).map(scene => [scene.id, storedSceneName(before, scene.id) ?? scene.name]));
+  const nextScenes = result.sections ?? [];
   const plan: NativeWriterEdit = { splices: [], marks: [], removeBeats: [], removeHeadings: [], removeComments: [...result.removedComments],
     create: [], order: [], paragraphs: [], stamped: [] };
   const headed = new Map(nextScenes.map(scene => [sceneFirstBeatId(scene), scene]));
@@ -139,9 +141,9 @@ export function writerEditPlan(before: FlowDoc, result: FlowEdit, range: FlowRan
     plan.stamped.push(row.id);
   }
   for (const scene of nextScenes) {
-    const old = scenes.get(scene.id), parent = headingParents.get(scene.id);
-    if (!old) plan.create.push({ id: scene.id, name: scene.name, ...(parent ? { parent } : {}), narration: [], visual: [], fields: {} });
-    else if (old.name !== scene.name) splice(scene.id, true, [{ text: old.name, marks: {} }], [{ runs: [{ text: scene.name, marks: {} }] }]);
+    const name = scenes.get(scene.id), parent = headingParents.get(scene.id);
+    if (name === undefined) plan.create.push({ id: scene.id, name: scene.name, ...(parent ? { parent } : {}), narration: [], visual: [], fields: {} });
+    else if (name !== scene.name) splice(scene.id, true, [{ text: name, marks: {} }], [{ runs: [{ text: scene.name, marks: {} }] }]);
     scenes.delete(scene.id);
   }
   plan.removeHeadings.push(...scenes.keys());

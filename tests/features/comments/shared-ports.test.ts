@@ -8,7 +8,9 @@ import { createSessionCapabilities } from "../../../src/application/session/capa
 import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
 import { armDeleteComment, closeCommentComposer, openCommentComposer, postComment, postReply, restoreConflictValue, setCommentAssignee, startComments,
   toggleResolve } from "../../../src/features/comments/comments.ts";
+import { noFreeze } from "../../../src/core/document/freeze.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
+import { createProductionReaders } from "../../../src/core/production/readers.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 
 const AT = "2026-11-13T10:00:00.000Z";
@@ -40,7 +42,7 @@ function fixture() {
     },
     changes: { onChange: () => () => {} },
     sidePanels: { open: () => {}, close: () => {} },
-    text: { inertBody: (html) => { const body = document.createElement("div"); body.innerHTML = String(html); return body; }, sanitizeHtml: (html) => String(html) },
+    text: { inertBody: (html) => { const body = document.createElement("div"); body.innerHTML = String(html); return body; }, sanitizeHtml: (html) => String(html), productionReaders: createProductionReaders(() => [], noFreeze) },
     ids: { id: (prefix) => prefix + "_new" },
     clock,
     saves: { dueNow: () => {} },
@@ -52,6 +54,7 @@ function fixture() {
     shots: { reveal: () => {} },
     pictures: { imgHtml: () => "" },
     clearDraftUndo: () => {},
+    anchors: { words: () => null, put: () => false },
   };
   return { ports, commands };
 }

@@ -4,7 +4,7 @@
 open
 viewport 1366 800
 wait document.querySelectorAll('#rows .row').length > 0
-eval window.__body=null;window.__written=0;window.__t=Date.now()-100000;window.__h={name:'keys.splitpage',_mtime:window.__t,createWritable:async()=>{window.__written++;return {write:async b=>{window.__body=typeof b==='string'?b:await new Blob([b]).text()},close:async()=>{}}},getFile:async()=>new File([window.__body],'keys.splitpage',{lastModified:window.__h._mtime})};true
+eval window.__body=null;window.__written=0;window.__t=Date.now()-100000;window.__h={name:'keys.splitpage',_mtime:window.__t,createWritable:async()=>{let staged;return {write:async b=>{staged=typeof b==='string'?b:await new Blob([b]).text()},close:async()=>{window.__body=staged;window.__written++}}},getFile:async()=>new File([window.__body],'keys.splitpage',{lastModified:window.__h._mtime})};true
 eval window.load=()=>{window.F=window.__splitpageFormats;window.__body=JSON.stringify({schema:2,title:'Disk keys',paragraphsDecided:true,rows:[{id:'r1',audioText:'Hello',visualText:'Look'},{id:'r2',audioText:'World',visualText:'Wide'}],comments:[]});window.__h._mtime=window.__t;return F.openFile(new File([window.__body],'keys.splitpage',{lastModified:window.__t}),window.__h)};load();true
 wait window.F.state().title === 'Disk keys' && window.F.docFile().kind !== null
 eval window.$=id=>document.getElementById(id);window.C=(f)=>document.querySelector('#rows .cell-editable[data-id="r1"][data-field="'+(f||'audioText')+'"]');window.T=(f)=>C(f).textContent.replace(/\u200b/g,'').replace(/\u00a0/g,' ');window.at=(offset)=>{const c=C();c.focus();const r=document.createRange();r.setStart(c.firstChild,offset);r.collapse(true);const s=getSelection();s.removeAllRanges();s.addRange(r);return true};true
@@ -68,7 +68,7 @@ key ctrl KeyS
 wait open_() && !$('file-conflict-merge').hidden
 jsclick #file-conflict-merge
 wait review()
-wait focused() === 'merge-review-cancel'
+wait focused() === 'merge-review-close'
 key Enter
 press  
 expect review()
@@ -221,7 +221,7 @@ eval $('writer-doc').focus();true
 key ctrl KeyS
 wait open_() && !$('file-conflict-merge').hidden
 jsclick #file-conflict-merge
-wait review() && focused() === 'merge-review-cancel'
+wait review() && focused() === 'merge-review-close'
 key Escape
 wait !review() && open_()
 expect !$('findbar').hidden

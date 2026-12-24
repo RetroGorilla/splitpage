@@ -32,6 +32,7 @@ import {
   typedText,
   withoutLoneSurrogates
 } from "./document/text-policy.ts";
+import { conflictRecordOf } from "./document/record-conflict.ts";
 import { normalizeBeatLength, rowStatusId } from "./document/timing.ts";
 import { scenesInOrder, writeScenes } from "./document/scenes.ts";
 import { applyBrollRecords, brollCutRenames, brollInStoredField, brollNameJoins, inlineBrollNames, planBrollRecords } from "./production/broll.ts";
@@ -45,6 +46,8 @@ import type { DecodeOptions } from "./text/ports.ts";
 import type { Run } from "./text/runs.ts";
 
 type MigrateDecoder = (html: string, opts: DecodeOptions) => readonly Run[];
+
+export type LoadOverflow = GalleryOverflow & { readonly cutNote?: { readonly line: "note" | "cuts"; readonly of: string } };
 
 export interface MigratePorts {
   images: ImageSource;
@@ -294,7 +297,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
     });
   }
   (s.comments as Bag[]).forEach(function (c) {
-    if (c.field === "title") {
+    if (c.field === "title" || conflictRecordOf(c)) {
       c.rowId = null;
       c.anchorId = null;
     } else {
@@ -361,8 +364,14 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
     return tagKey((tags[at] as Bag).cat as string, name);
   }, cueWanted);
   retagRenamedSounds(s.rows as Bag[], soundRenames(tags, tagNames, cueWanted), ports.readers);
+  function reportCutNote(line: "note" | "cuts", of: unknown, value: unknown): void {
+    if ([...typedText(value)].length <= 2000) return;
+    const cut: LoadOverflow = { rowId: "", kept: 0, dropped: 0, cutNote: { line, of: typedText(of) } };
+    reportGalleryOverflow?.(cut);
+  }
   tags.forEach(function (t, at) {
     t.name = tagNames[at];
+    reportCutNote("note", t.name, t.notes);
     t.status = tagStatusId(t.status) || TAG_STATUS_IDS[0];
     t.owner = typeof t.owner === "string" && knownPeople[t.owner] ? t.owner : "";
     t.notes = cappedLongText(typedText(t.notes), 2000);
@@ -391,6 +400,8 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
   const shotNames = settledNames(shots.map(textOfName), 200, nameKey, shotRenamesFor(shots, s.rows as ProductionRow[], ports.readers));
   shots.forEach(function (b, at) {
     b.name = shotNames[at];
+    reportCutNote("note", b.name, b.notes);
+    reportCutNote("cuts", b.name, b.audioRef);
     b.desc = cappedLongText(typedText(b.desc), BROLL_TEXT_MAX);
     b.status = brollStatusId(b.status) || BROLL_STATUS_IDS[0];
     b.reshoot = b.reshoot === true;

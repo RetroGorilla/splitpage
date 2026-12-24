@@ -50,6 +50,7 @@ export interface SharedPicturePastePorts {
     videoFiles?: NativeWriterEdit["pastedVideoFiles"];
     revision?: number;
     videoLinks?: boolean;
+    unreadable?: string | undefined;
   }) => void;
 }
 
@@ -82,6 +83,11 @@ export function hasPastedWords(html: string, plain: string): boolean {
   return cellLength(cellFromClipboard(html, plain, { extractMedia: false }).cell) > 0;
 }
 
+export function hasWordsBesidePictures(data: DataTransfer): boolean {
+  return Array.from(data.files).every(file => file.type.startsWith("image/")) &&
+    hasPastedCaption(data.getData("text/html"), data.getData("text/plain"));
+}
+
 export async function pasteSharedPictureCaption(
   cell: Element, files: readonly File[], text: string, html: string, ports: SharedPicturePastePorts
 ): Promise<void> {
@@ -97,7 +103,7 @@ export async function pasteSharedPictureCaption(
   const video = !ports.isShared() && files.length > 0 && files.every(file => file.type.startsWith("video/"));
   const prepared = video
     ? { refs: undefined, videoFiles: await ports.readVideoFiles(files, html) }
-    : await ports.preparePictures(files, html);
+    : await ports.preparePictures(files, html, !hasPastedCaption(html, text));
   if (!prepared) return;
   if (!ports.isActive() || ports.native.isClosingOrClosed()) {
     if (!files.length && prepared.refs?.length === 0 && !hasPastedCaption(html, text)) return;
@@ -112,7 +118,8 @@ export async function pasteSharedPictureCaption(
   }
   ports.inline(target, {
     kind: "paste", text, html, pictures: prepared.refs,
-    videoFiles: "videoFiles" in prepared ? prepared.videoFiles : undefined, revision, videoLinks: true
+    videoFiles: "videoFiles" in prepared ? prepared.videoFiles : undefined, revision, videoLinks: true,
+    unreadable: "unreadable" in prepared ? prepared.unreadable : undefined
   });
 }
 

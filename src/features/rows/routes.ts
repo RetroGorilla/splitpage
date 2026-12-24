@@ -1,6 +1,8 @@
 import { safeHref } from "../../core/document/text-policy.ts";
 import { linkOpenedBy } from "../common/link-press.ts";
 import { jumpBehavior } from "../common/motion.ts";
+import { closeRowMenus, fitOpenRowMenu } from "./row-menu.ts";
+import { onFileConflictChoice } from "../common/dialog-focus.ts";
 
 export interface RowRoutePorts {
   readonly mac: boolean;
@@ -38,6 +40,8 @@ export interface RowRoutes {
   readonly addClick: (e: MouseEvent) => boolean;
   readonly beatClick: (e: MouseEvent) => boolean;
   readonly menuClick: (e: MouseEvent) => boolean;
+  readonly press: (e: MouseEvent) => void;
+  readonly painted: () => void;
   readonly linkMouseDown: (e: MouseEvent) => boolean;
   readonly linkClick: (e: MouseEvent) => boolean;
   readonly dragOver: (e: DragEvent) => boolean;
@@ -47,10 +51,15 @@ export interface RowRoutes {
 
 type Realm = Window & typeof globalThis;
 
+export const BEAT_DRAG_MIME = "application/x-splitpage-beat";
+
 export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
   const ports = mount.ports;
   const realm = mount.window as Realm;
   const doc = realm.document;
+  const fit = () => { fitOpenRowMenu(mount.rows); };
+  realm.visualViewport?.addEventListener("resize", fit);
+  const stopConflictChoice = onFileConflictChoice(mount.rows, () => { closeRowMenus(); });
   let open = true;
 
   function closest(e: Event, selector: string): Element | null {
@@ -97,7 +106,8 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
     try {
       if (data) {
         data.effectAllowed = "move";
-        data.setData("text/plain", rowId);
+        // why: plain text would be typed into a cell when the drag ends just before the release
+        data.setData(BEAT_DRAG_MIME, rowId);
       }
     } catch {
       return;
@@ -168,6 +178,17 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
       if (del) { ports.armDelete(del, idOf(del)); return true; }
       return false;
     },
+    press(e: MouseEvent): void {
+      if (!open) return;
+      // why: a release over a frame or outside the window is never heard, so the next press ends what is left
+      if (ports.dragging() || mount.rows.querySelector(".row[draggable]")) onDragEnd();
+      closest(e, '[data-action="drag-grip"]')?.closest(".row")?.setAttribute("draggable", "true");
+    },
+    painted(): void {
+      const moving = open ? ports.dragging() : null;
+      // why: once the beat in hand has left the page, its dragend reaches nobody
+      if (moving && !rowIn(moving)?.classList.contains("is-dragging")) onDragEnd();
+    },
     linkMouseDown(e: MouseEvent): boolean {
       if (!open || !linkUnder(e)) return false;
       e.preventDefault();
@@ -218,6 +239,8 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
     dispose(): void {
       if (!open) return;
       open = false;
+      stopConflictChoice();
+      realm.visualViewport?.removeEventListener("resize", fit);
       mount.rows.removeEventListener("dragstart", onDragStart);
       mount.rows.removeEventListener("dragend", onDragEnd);
       doc.removeEventListener("mouseup", onMouseUp);

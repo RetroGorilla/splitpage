@@ -586,7 +586,7 @@
   },
   {
     "fn": "brollShots",
-    "case": "unflagged on my side never clears their flag",
+    "case": "unflagged on my side alone clears the flag",
     "base": [
       {
         "id": "b1",
@@ -638,7 +638,7 @@
         "name": "Shot b1",
         "desc": "",
         "status": "unshot",
-        "reshoot": true,
+        "reshoot": false,
         "notes": "",
         "owner": "",
         "audioRef": "",
@@ -716,7 +716,7 @@
   },
   {
     "fn": "brollShots",
-    "case": "name, description and origin follow their side",
+    "case": "name, description and origin follow the only side that changed them",
     "base": [
       {
         "id": "b1",
@@ -765,8 +765,8 @@
     "out": [
       {
         "id": "b1",
-        "name": "Gulls",
-        "desc": "base",
+        "name": "Gulls at dawn",
+        "desc": "mine",
         "status": "unshot",
         "reshoot": false,
         "notes": "",
@@ -774,7 +774,7 @@
         "audioRef": "",
         "location": "",
         "props": [],
-        "origin": "script"
+        "origin": "list"
       }
     ],
     "inputsUntouched": true
@@ -2873,7 +2873,13 @@
         "owner": "",
         "notes": "",
         "status": "needed",
-        "id": "t_c"
+        "id": "t_c",
+        "unmergedEdits": [
+          {
+            "field": "notes",
+            "value": "Other name: Gamma mine"
+          }
+        ]
       }
     ],
     "inputsUntouched": true

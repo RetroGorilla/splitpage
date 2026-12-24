@@ -648,6 +648,19 @@ export function brollLineKey(rowId: string, ordinal: number): string {
   return rowId + "\u0000" + ordinal;
 }
 
+export function shotsNamedInRows(state: Pick<BrollState, "rows" | "brollShots">, readers: ProductionReaders): ReadonlySet<string> {
+  const shots = state.brollShots, byId = shotIndexById(shots), live = collectBrollFromRows(state.rows, readers);
+  const held = brollHeldIds(live), claimed: Record<string, boolean> = Object.create(null);
+  const named = new Set<string>();
+  live.forEach(function (found) {
+    const rec = shots[brollMatchRecord(found, claimed, byId, held, shots)];
+    if (!rec) return;
+    claimed[rec.id] = true;
+    if (found.name) named.add(rec.id);
+  });
+  return named;
+}
+
 export function planBrollAnchors(state: ValidatedDocument, readers: ProductionReaders, ids: IdSource): BrollAnchorPlan {
   return planBrollAnchorsInState(state, readers, ids);
 }

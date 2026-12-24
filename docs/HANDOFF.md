@@ -1000,7 +1000,27 @@ picked by one copy, only the one the merge uses is kept. A value the merged
 tag holds is never also an unmerged edit of it (#2361). A shot's `notes`,
 `audioRef` and `location` take a one-sided edit only when the shot ID occurs
 once in the base and each copy. In other cases, filled beats empty and the
-incoming value wins when both values are filled (#1899).
+incoming value wins when both values are filled (#1899). Under the same
+condition its `name`, `desc`, `origin` and `reshoot` take the side that changed
+them, clearing included; `status` still only moves forward. When both copies
+changed one of its texts, or a packaging title, thumbnail name or thumbnail
+note, theirs is live and mine is an "Unmerged edit" comment, as for a beat's
+text. That card has `field: "record"`, no `rowId`, the lost words in
+`titleValue` and the place in `conflictRecord` (`{ list, id, field }`,
+`src/core/document/record-conflict.ts`). Shots that repeat an ID make no cards.
+A shot's name and description make none when a beat of my copy holds its line,
+whatever its `origin`: they came from that beat, which merges them. "Use my
+version" of a name or description is refused while a beat holds the shot. A scene heading named
+differently in both copies makes the same card (`list: "sections"`, `field: "name"`), and so do two new
+headings that both copies put on one beat. A copy that already holds such a card, one the base lacks, has met
+that conflict: merging it again changes nothing. A heading one copy added or renamed is not dropped with its
+beats: when the other copy deleted every beat of its scene and none of them was changed, its first beat comes
+back (a changed beat stays anyway and holds the heading), and when the other copy moved them away the heading takes them back, or becomes a card on the scene it would empty
+(`src/core/merge/scenes.ts`). A new heading named "Opening" (`OPENING_SCENE_NAME`) counts as not typed, because
+moving a scene to the top makes it. A tag renamed differently in both copies keeps their name and carries mine
+as the notes alternative "Other name: …", because older versions drop an unmerged edit of a field they do
+not know. Names that differ only in case or spaces make none. A comment's `assignee` takes the side that changed it, clearing
+included; when both changed it, or with no base, a set person stays.
 
 **A beat's length** (#179) is `rowSeconds(row)` (`src/core/production/timing.ts`):
 `rows[].lengthSeconds` when it is set, which replaces the estimate outright,

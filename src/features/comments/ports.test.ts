@@ -4,7 +4,9 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { CommentStatePorts } from "./ports.ts";
 import { startComments, captureCommentComposer, openCommentComposer, postComment, postReply, toggleReplyComposer, renderComments, armDeleteComment, closeCommentComposer } from "./comments.ts";
+import { noFreeze } from "../../core/document/freeze.ts";
 import { migrateRows } from "../../core/migrate.ts";
+import { createProductionReaders } from "../../core/production/readers.ts";
 import { fakeMigration } from "../../../tests/core/migrate-ports.ts";
 
 test("tagging help listeners stop on disposal and install once on remount", () => {
@@ -58,7 +60,8 @@ function fixture() {
     sidePanels: { open: () => {}, close: () => {} },
     text: {
       inertBody: (html) => { const body = document.createElement("div"); body.innerHTML = String(html); return body; },
-      sanitizeHtml: (html) => String(html)
+      sanitizeHtml: (html) => String(html),
+      productionReaders: createProductionReaders(() => [], noFreeze)
     },
     ids: { id: (prefix) => prefix + "_new" },
     clock,
@@ -74,6 +77,7 @@ function fixture() {
     shots: { reveal: () => {} },
     pictures: { imgHtml: () => "" },
     clearDraftUndo: () => {},
+    anchors: { words: () => null, put: () => false },
   };
   return { ports, calls };
 }

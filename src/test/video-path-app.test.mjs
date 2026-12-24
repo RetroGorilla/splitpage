@@ -23,6 +23,7 @@ const { exportServices } = await import("../application/export/services.ts");
 const { buildPackingListPrintPage, buildScriptWithListsPrintPage, buildShotListPrintPage } = await import("../adapters/formats/list-print.ts");
 const { rowSlots, videoLinkKey } = await import("../core/document/gallery.ts");
 const { openGalleryOverlay, closeGalleryOverlay } = await import("../features/gallery/overlay.ts");
+const { testOnBothEditors } = await import("./_m4-solo.mjs");
 
 const MARKER = "PathMarker259";
 const CLIP = "C:\\" + MARKER + "\\Clips\\take one.mp4";
@@ -83,6 +84,57 @@ function dropVideo(rowId, file, paths, token) {
 function clip(name, size) {
   return new window.File([new Uint8Array(size)], name, { type: "video/mp4" });
 }
+
+testOnBothEditors("equal names and sizes on two beats keep their own browser playback sources", async t => {
+  const first = new window.File(["red!"], "same size on " + t.name + ".webm", { type: "video/webm", lastModified: 100 });
+  const second = new window.File(["blue"], first.name, { type: first.type, lastModified: 200 });
+  const oldLink = { name: first.name, size: first.size, poster: true };
+  const doc = script([...script().rows, { id: "r3", audioText: "Old link.", imageLinks: [oldLink] }]);
+  await open({ ...doc, title: "Same-name clips on " + t.name });
+  const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
+  let playing = false;
+  function player(rowId) {
+    openGalleryOverlay(rowId, 0);
+    try {
+      const play = document.querySelector('#gallery-body [data-gact="play"]');
+      assert.ok(play, "the attached clip can play");
+      playing = true;
+      play.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+      return document.querySelector("#gallery-body video")?.getAttribute("src");
+    } finally {
+      playing = false;
+      closeGalleryOverlay();
+    }
+  }
+  try {
+    URL.createObjectURL = file => {
+      if (!playing) throw new Error("The fixture has no decodable frame");
+      return file === first ? "blob:first" : file === second ? "blob:second" : "blob:unexpected";
+    };
+    URL.revokeObjectURL = () => {};
+    dropVideo("r1", first, null);
+    await until(() => links("r1").length === 1, "the first video link");
+    assert.equal(player("r1"), "blob:first");
+    dropVideo("r2", second, null);
+    await until(() => links("r2").length === 1, "the second video link");
+    assert.equal(player("r1"), "blob:first");
+    assert.equal(player("r2"), "blob:second");
+    await reopenSaved();
+    assert.deepEqual(links("r3"), [oldLink]);
+    openGalleryOverlay("r3", 0);
+    assert.equal(document.querySelector('#gallery-body [data-gact="play"]'), null, "a saved name-only link does not borrow another beat's file");
+    closeGalleryOverlay();
+    assert.equal(player("r1"), "blob:first");
+    assert.equal(player("r2"), "blob:second");
+    dropVideo("r3", first, null);
+    await until(() => videoFiles.has(oldLink, { rowId: "r3" }), "the reattached file's grant");
+    assert.equal(player("r3"), "blob:first", "dropping the file again makes the saved clip playable");
+  } finally {
+    closeGalleryOverlay();
+    URL.createObjectURL = create;
+    URL.revokeObjectURL = revoke;
+  }
+});
 
 async function openOnDesktop(rowId, link) {
   const asked = [];
@@ -261,4 +313,87 @@ test("no export names where a video file is, and the saved formats keep it", asy
   assert.ok(buildSplitpageFile(doc).includes(MARKER), "a .splitpage save keeps the path");
   assert.ok(buildMarkdownProject(doc).includes(MARKER), "a .md project's data block keeps the path");
   assert.equal(links("r1").filter((l) => l.location).length, 2, "exporting left the live document's paths alone");
+});
+
+function playerSource(rowId) {
+  const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
+  URL.createObjectURL = () => "blob:clip";
+  URL.revokeObjectURL = () => {};
+  openGalleryOverlay(rowId, 0);
+  try {
+    document.querySelector('#gallery-body [data-gact="play"]')?.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    return document.querySelector("#gallery-body video")?.getAttribute("src") ?? null;
+  } finally {
+    closeGalleryOverlay();
+    URL.createObjectURL = create;
+    URL.revokeObjectURL = revoke;
+  }
+}
+
+const pathless = (id, name) => ({ id, audioText: id, imageLinks: [{ name, size: 9, poster: true }] });
+
+test("a video dropped from a network share plays in the gallery", async () => {
+  await open(script());
+  dropVideo("r1", clip("share take.mp4", 9), { "share take.mp4": "\\\\NAS\\footage\\share take.mp4" });
+  await until(() => links("r1").length === 1, "the dropped video's link");
+  assert.equal(links("r1")[0].location, undefined, "setup: a share path is not kept");
+  assert.equal(playerSource("r1"), "blob:clip");
+});
+
+test("a pathless link still plays a file dropped with a path after Undo takes the path off", async () => {
+  await open(script([pathless("r1", "undone take.mp4")]));
+  dropVideo("r1", clip("undone take.mp4", 9), { "undone take.mp4": MOVED });
+  await until(() => links("r1")[0].location, "the recorded path");
+  flush();
+  soloUndo.undo();
+  assert.equal(links("r1")[0].location, undefined);
+  assert.equal(playerSource("r1"), "blob:clip");
+});
+
+test("a second beat with the same pathless clip plays the file dropped with a path on the first", async () => {
+  await open(script([pathless("r1", "twice take.mp4"), pathless("r2", "twice take.mp4")]));
+  dropVideo("r1", clip("twice take.mp4", 9), { "twice take.mp4": MOVED });
+  await until(() => links("r1")[0].location, "the recorded path");
+  assert.equal(playerSource("r2"), "blob:clip");
+});
+
+function playsHere(rowId, file) {
+  const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
+  let source, note;
+  URL.createObjectURL = (f) => f === file ? "blob:dropped" : "blob:another";
+  URL.revokeObjectURL = () => {};
+  openGalleryOverlay(rowId, 0);
+  try {
+    note = document.querySelector("#gallery-body .scene-gallery-note p")?.textContent ?? null;
+    document.querySelector('#gallery-body [data-gact="play"]')?.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    source = document.querySelector("#gallery-body video")?.getAttribute("src") ?? null;
+  } finally {
+    closeGalleryOverlay();
+    URL.createObjectURL = create;
+    URL.revokeObjectURL = revoke;
+  }
+  return { source, note };
+}
+
+testOnBothEditors("in the browser a video saved with a path plays after it is dropped on its beat again", async (t) => {
+  const file = clip("stored " + t.name + ".mp4", 9);
+  const link = { name: file.name, size: 9, location: at(CLIP), poster: true };
+  const namesake = { ...link, location: at(MOVED) };
+  await open({ ...script([
+    { id: "r1", visualText: "Wide", audioText: "One.", status: "todo", imageLinks: [link] },
+    { id: "r2", visualText: "Close", audioText: "Two.", status: "todo", imageLinks: [namesake] }
+  ]), title: "Stored path on " + t.name });
+  assert.match(playsHere("r1", file).note ?? "", /Drop the file on this beat again/);
+  dropVideo("r1", file, null);
+  await until(() => videoFiles.has(link, { rowId: "r1" }), "the dropped file");
+  await settle();
+  assert.deepEqual(playsHere("r1", file), { source: "blob:dropped", note: null });
+  assert.deepEqual(links("r1"), [link], "one link, still naming its path");
+  assert.equal(rowSlots(row("r1")).length, 1);
+  assert.equal(playsHere("r2", file).source, null, "a namesake saved from another folder stays unplayable");
+  await reopenSaved();
+  assert.deepEqual(links("r1"), [link]);
+  assert.deepEqual(await openOnDesktop("r1", link), [CLIP], "the desktop app still opens it from disk");
 });

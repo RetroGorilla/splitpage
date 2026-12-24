@@ -1,5 +1,6 @@
 import type { DocumentView } from "../../application/session/document-session.ts";
 import { documentReader } from "./ports/document.ts";
+import { finishShotLine } from "./finish-shot-line.ts";
 import { settleBeforeHandoff } from "./settle-document-input.ts";
 import { mintDocId } from "../../adapters/identity/ids.ts";
 import { startupReady } from "../../application/startup-signal.ts";
@@ -14,6 +15,7 @@ import type { FileConflict } from "../../application/save/file-conflict.ts";
 import { sharedCommandRefusalNotice } from "./ports/shared-command-notices.ts";
 import { notices } from "./ports/effects.ts";
 import { keepBeforeJoining } from "./not-saved-copies.ts";
+import { forgetCommentDrafts, withholdComments } from "../../features/comments/comments.ts";
 import { openingStatus } from "./ports/transitions.ts";
 import { getEditorName } from "./preferences-owner.ts";
 import { draftResume, flushDraftNow, noteDraftChange } from "./recovery-owners.ts";
@@ -22,6 +24,8 @@ import { autoSaveArmed, autoSavePolicy, confirmSavedNow, fileConflicts, haltAuto
 import { currentHome, documentLocation, setHome } from "./location-owner.ts";
 import { enterRetainedSharedScript, leaveRetainedSharedScript, retainedSharedScriptActive } from "./retained-shared-script.ts";
 import type { RetainedSharedScript } from "./retained-shared-script.ts";
+import { forgetTabSharedScript, keepTabSharedScript } from "./ports/shared-scripts.ts";
+import { sharedScriptKey } from "../../../shared/shared-script.ts";
 
 const DRAFT_NOT_KEPT = "draft-not-kept";
 const DRAFT_NOT_KEPT_NOTICE = "The shared session did not start: your recovery copy could not be saved.";
@@ -97,6 +101,8 @@ function startSharedEntry(onLeft: () => void) {
   const left = (landed: boolean): void => {
     const kept = detached, tell = tellReplaced;
     detached = tellReplaced = null;
+    // why: closing the app lands a copy too, and a reload has to find the tab's script again
+    if (live && landed && !tell) forgetTabSharedScript();
     // why: the landed copy has a new docId and was never saved, so it is unsaved (rules 75 and 76)
     const marks = landed ? [() => { noteSaveChange(); }, () => { noteDraftChange(); }, () => { tell?.(); }] : [];
     // why: a session that closed before the detach leaves its copy where the replaced script was saved
@@ -110,6 +116,7 @@ function startSharedEntry(onLeft: () => void) {
     if (sharedSession()) return { ok: false, reason: SHARED_ALREADY };
     switching = true;
     detachRefused = null;
+    const comments: { release?: () => void } = {};
     try {
       let ready = false;
       startupReady()?.then(() => { ready = true; }, report);
@@ -123,7 +130,7 @@ function startSharedEntry(onLeft: () => void) {
       const entering: SharedSwitchPorts = {
         refusal, commandRefused: sharedCommandRefusalNotice(notices),
         ...(handoff && { ownsEntry: handoff.owns }),
-        settle: () => { openBoxes.commit(); settleBeforeHandoff(); },
+        settle: () => { openBoxes.commit(); finishShotLine(true); settleBeforeHandoff(); },
         prepare: () => keepDraftBeforeEntry(refusal),
         keepOutgoing: outgoing => {
           armed = autoSaveArmed();
@@ -132,13 +139,16 @@ function startSharedEntry(onLeft: () => void) {
           const notSavedTo = !handoff && unsavedEdits() ? fileConflicts().current()?.fileName : undefined;
           const outgoingMark = scriptMark(outgoing);
           tellReplaced = () => {
-            if (!handoff && scriptMark(documentReader.current()) !== outgoingMark) announceOtherScript();
+            if (!handoff && scriptMark(documentReader.current()) !== outgoingMark) {
+              forgetCommentDrafts();
+              announceOtherScript();
+            }
             if (notSavedTo) notices.show(previousNotSaved(notSavedTo), "warn");
             offerKept();
           };
           // why: preparing can take long and be refused, so the last words are taken only here, right before the swap;
           // a script you share yourself has its own writer for the file
-          if (!handoff) saveBeforeLeaving();
+          if (!handoff) { saveBeforeLeaving(); comments.release = withholdComments(); }
         },
         detach: () => {
           const draft = draftSource.detachSource();
@@ -164,6 +174,7 @@ function startSharedEntry(onLeft: () => void) {
       const result = retained ? await enterRetainedSharedScript(entering, retained, signal)
         : open ? await enterSharedSession(entering, open(entering)) : { ok: false as const, reason: APP_STOPPED };
       if (result.ok && sharedSession()) {
+        if (retained) keepTabSharedScript(sharedScriptKey(retained));
         const tell = tellReplaced;
         tellReplaced = null;
         try { tell?.(); } catch (error) { report(error); }
@@ -181,19 +192,21 @@ function startSharedEntry(onLeft: () => void) {
         return { ok: false, reason: `draft-${reason}` };
       }
       return result;
-    } finally { switching = false; tellReplaced = null; }
+    } finally { switching = false; tellReplaced = null; comments.release?.(); }
   };
   const leave = (): SharedSwitchOutcome | Promise<SharedSwitchOutcome> => {
     if (!live) return { ok: false, reason: APP_STOPPED };
     if (switching) return { ok: false, reason: SHARED_SWITCHING };
     if (!sharedSession()) return { ok: false, reason: SHARED_NOT_RUNNING };
     openBoxes.commit();
+    finishShotLine(false);
     switching = true;
     if (retainedSharedScriptActive()) return leaveRetainedSharedScript().finally(() => { switching = false; });
     try { return leaveRunningSharedSession(); } finally { switching = false; }
   };
   return {
     enter, leave,
+    switching: () => switching,
     close() {
       live = false;
       try { forceLeaveSharedSession(); }

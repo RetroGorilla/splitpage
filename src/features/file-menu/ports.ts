@@ -51,7 +51,7 @@ interface ExportPreviewPort {
 }
 
 export interface FileMenuExportPorts {
-  readonly document: Pick<DocumentReader, "current">;
+  readonly document: Pick<DocumentReader, "current" | "onChange" | "onReplaced">;
   readonly text: Pick<TextServices, "cellOf">;
   readonly notices: Pick<NoticePort, "show">;
   readonly menuItems: MenuItemPort<Element>;
@@ -123,7 +123,7 @@ export interface FileMenuDropdownMount extends FileMenuControls {
 
 export interface FileMenuDropdownPorts {
   readonly entry: DocumentEntryAdmission;
-  readonly openingActivity: Pick<DocumentOpeningActivity, "track">;
+  readonly openingActivity: Pick<DocumentOpeningActivity, "track" | "protect">;
   readonly document: Pick<DocumentReader, "current">;
   readonly place: Pick<DocumentPlace, "home" | "writtenOut">;
   readonly desktop: () => boolean;
@@ -137,6 +137,7 @@ export interface FileMenuDropdownPorts {
   readonly saving: SaveConfirmation;
   readonly preferences: Pick<Preferences, "defaultWpm" | "clock">;
   readonly panels: Pick<SidePanels, "close">;
+  readonly finishShotLine: () => void;
   readonly resetProductionPanel: () => void;
   readonly ids: Pick<IdSource, "id">;
   readonly prepareDocument: (raw: unknown) => ValidatedDocument;

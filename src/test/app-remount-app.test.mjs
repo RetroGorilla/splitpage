@@ -98,11 +98,13 @@ const RETIRED_REGISTRATIONS = [
   "#writer-doc focusin/B", "#writer-doc focusout/B", "#writer-doc input/B", "#writer-doc keydown/B",
   "#writer-doc keydown/C",
   "#tag-modal click/B", "#tag-modal click/B", "#tag-close click/B", "#tag-cancel click/B", "#tag-apply click/B",
-  "#tag-name keydown/B", "window keydown/B"
+  "#tag-name keydown/B", "window keydown/B",
+  "window keydown/B"
 ];
 
 const RESOURCE_ROWS = {
   nativeRecords: ["window click/C", "window paste/C", "window drop/C"],
+  noteLimit: ["document beforeinput/C"],
   followTypedCaret: ["window beforeinput/C", "window keydown/C", "window paste/C", "window cut/C", "window compositionend/C"],
   nativeInput: [
     "document visibilitychange/B", "window beforeunload/B", "window pagehide/B",
@@ -114,11 +116,14 @@ const RESOURCE_ROWS = {
   appearance: ["window storage/B"],
   preferenceWatch: ["document splitpage:pref/B", "window storage/B"],
   notSavedCopies: ["window storage/B"],
+  historyChangesElsewhere: ["window storage/B"],
   openBoxes: [
     "window beforeinput/C", "window input/C", "window input/B", "window compositionstart/B", "window compositionend/B",
     "window focusout/C", "window keydown/C", "window click/C", "window submit/C", "window pagehide/C"
   ],
   shortcuts: ["window keydown/B"],
+  fileConflictKeys: ["window keydown/C"],
+  fileConflictChoices: ["#file-menu splitpage:file-conflict-choice/B", "#rows splitpage:file-conflict-choice/B"],
   topbar: [
     "#btn-split click/B", "#btn-flow-present click/B", "#btn-post click/B", "#btn-packaging click/B",
     "#btn-gear pointerenter/B", "#btn-gear focus/B", "#btn-gear pointerleave/B",
@@ -128,7 +133,7 @@ const RESOURCE_ROWS = {
   ],
   cellReach: ["#rows mousedown/B"],
   insertionCaret: ["#rows beforeinput/B"],
-  caretToolbar: ["window beforeinput/C", "#rows focusin/C", "#rows keydown/B", "#rows mousedown/B", "document selectionchange/B", "window scroll/C", "window resize/B"],
+  caretToolbar: ["window beforeinput/C", "#rows focusin/C", "#rows keydown/B", "#rows mousedown/B", "document selectionchange/B", "document mouseup/B", "document touchend/B", "window scroll/C", "window resize/B"],
   titleUndo: [
     "#doc-title keydown/B", "#writer-title keydown/B", "#doc-title beforeinput/B", "#writer-title beforeinput/B",
     "#doc-title blur/B", "#writer-title blur/B"
@@ -144,6 +149,7 @@ const RESOURCE_ROWS = {
   phoneBar: ["#phone-bar click/B"],
   commentBackdropFocus: ["#comment-modal mousedown/B"],
   commentListPress: ["#comments-list pointerdown/C", "window pointerup/C", "window pointercancel/C", "window blur/B"],
+  rowsReferenceTestHook: ["document click/C", "document toggle/C"],
   sharedTestHook: ["document compositionstart/C", "document compositionend/C"],
   presentChoices: ["#btn-present-more click/B", "#btn-present-more keydown/B", "#present-menu-browser click/B", "#present-menu keydown/B", "#present-split focusout/B"],  writerZoom: ["#writer wheel/B"],
   sharedBanners: [

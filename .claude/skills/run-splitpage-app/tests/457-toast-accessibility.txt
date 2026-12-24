@@ -5,10 +5,14 @@ expect document.getElementById('toast-status').getAttribute('role') === 'status'
 expect document.getElementById('toast-alert').getAttribute('role') === 'alert'
 caret #rows .row:first-of-type .audio-cell .cell-editable
 eval window.__editorOrigin=document.activeElement;window.__editorTextLength=__editorOrigin.textContent.length
+eval (function(){window.__fsLog=[];var root=document.documentElement,ask=root.requestFullscreen;root.requestFullscreen=function(){__fsLog.push('asked');return ask.apply(root,arguments).then(function(){__fsLog.push('granted');},function(e){__fsLog.push(e.name+': '+e.message);throw e;});};window.__barReady=function(){var p=document.getElementById('prompter'),m=document.getElementById('pp-mic');return (m.hidden||m.options.length>0)&&p.getAnimations({subtree:true}).every(function(a){return a.playState!=='running';});};return true;})()
 jsclick #btn-present
 wait !document.getElementById('prompter').hidden
+# why: the microphone list fills late on a busy machine and moves the Full screen button as it does
+wait __barReady()
 click #pp-fullscreen
 wait document.fullscreenElement !== null
+eval 'fullscreen requests: ' + __fsLog.join(', ')
 sleep 300
 eval window.__titleBefore=document.getElementById('doc-title').value;document.getElementById('doc-title').focus()
 expect document.getElementById('prompter').contains(document.activeElement)
@@ -76,8 +80,10 @@ wait document.getElementById('prompter').getAnimations().every(function(a){retur
 shot sweep-ui-present-close-focus
 jsclick #btn-present
 wait !document.getElementById('prompter').hidden
+wait __barReady()
 click #pp-fullscreen
 wait document.fullscreenElement === document.documentElement
+eval 'fullscreen requests: ' + __fsLog.join(', ')
 click body[data-flow-step="write"] #btn-write, body[data-flow-step="split"] #btn-split, body[data-flow-step="production"] #btn-production, body[data-flow-step="post"] #btn-post, body[data-flow-step="packaging"] #btn-packaging
 wait document.fullscreenElement === null
 wait document.getElementById('prompter').hidden

@@ -7,6 +7,7 @@ import type { NoticePort } from "../../application/effects/ports.ts";
 import type { PictureStore } from "../../application/media/picture-store.ts";
 import type { Operations } from "../../application/session/operation.ts";
 import type { DocumentEdits } from "../../application/session/document-edits.ts";
+import type { CapabilityPort } from "../../application/session/ports.ts";
 import type { DocumentReader } from "../../application/session/document-reader.ts";
 import type { TextServices } from "../../application/text/services.ts";
 import type { IdSource } from "../../core/document/ports.ts";
@@ -28,6 +29,7 @@ interface CellSelectionPort {
 }
 
 export interface BeatPorts {
+  readonly capability: Pick<CapabilityPort, "edit">;
   readonly settleBeforeDelete: () => boolean;
   readonly document: Pick<DocumentReader, "current" | "read">;
   readonly edits: Pick<DocumentEdits, "run" | "stamps" | "text">;
@@ -71,6 +73,7 @@ export interface BeatMediaPorts {
   readonly notices: Pick<NoticePort, "show">;
   readonly ownership: Operations;
   readonly pictures: Pick<PictureStore, "internDataUrl" | "persist">;
+  readonly compressPicture: (file: File) => Promise<string>;
   readonly cells: Pick<CellEditing<Element>, "editGallery">;
   readonly text: Pick<TextServices<HTMLElement>, "storedHtmlFromDom">;
   readonly selection: CellSelectionPort;

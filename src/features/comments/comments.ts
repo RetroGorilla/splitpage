@@ -1,4 +1,5 @@
 import { numberHtml } from "../common/number-html.ts";
+import { commentAnchorQuotes } from "./anchor-quotes.ts";
 import { groupItemsByScene } from "../../core/document/scene-items.ts";
 import type { IdSource } from "../../core/document/ports.ts";
 import type { DocumentComment } from "../../core/document/validated.ts";
@@ -7,10 +8,11 @@ import type { Command, DocumentView } from "../../application/session/document-s
 import type { OperationContext } from "../../application/session/operation.ts";
 import type { SessionChange } from "../../application/session/change-set.ts";
 import type { CommentFilter } from "../../application/preferences/preferences.ts";
-import type { ConflictValue } from "../../application/commands/comments.ts";
+import { commentBeat, conflictBlocked, conflictValueOf } from "./conflict-value.ts";
 import type { CellRewrite, RewritePlanner } from "../../application/commands/document-edit.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
 import { createTypedDrafts, heldWrite, typedOrphansHtml } from "../common/typed-drafts.ts";
+import { bodyDraftExists, bodyDraftKey } from "./body-draft-record.ts";
 import type { TypedDraft, TypedDrafts, TypedSave } from "../common/typed-drafts.ts";
 
 type CommentRenderReply = NonNullable<DocumentView["comments"][number]["replies"]>[number] & {
@@ -34,6 +36,7 @@ type PendingCommentContext = { id: string; rowId: string; field: string; quotedT
 type ReplyDraft = { body?: string; name?: string };
 type CommentMenuEvent = KeyboardEvent & { readonly target: HTMLElement };
 
+import { RECORD_CONFLICT_FIELD, conflictRecordPlace } from "../../core/document/record-conflict.ts";
 import { codePointPrefix, escapeHtml, typedText, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
 import { editableCellHtml } from "../common/editable-cell.ts";
 import { formatTimestampAbsolute } from "../../../shared/clock.ts";
@@ -64,11 +67,13 @@ import { jumpBehavior, setShown } from "../common/motion.ts";
 import { cleanAuthorName } from "../../core/document/people.ts";
 import { getSavedAuthorName, saveAuthorName } from "../../application/comment-author.ts";
 import { closeFieldPopovers, giveSplitCaretBack, keepSplitCaret } from "./composer-caret.ts";
+import { createPickedWords } from "./picked-words.ts";
 
 let ports: CommentStatePorts | null = null;
 const commentDisposers: (() => void)[] = [];
 let pointer: number | null = null;
 let paintHeld = false;
+let withheld = false;
 let heldPaintTimer = 0;
 
 export function startCommentListPress(event: PointerEvent): void {
@@ -261,24 +266,14 @@ export function resetCommentBindings() {
   heldPaintTimer = 0;
   pointer = null;
   paintHeld = false;
-  drafts?.clear();
-  draftLife = null;
-  bodyEdit = null;
   bindingsVersion++;
-  composerVersion++;
   commentTimers.forEach(function (timer) { clearTimeout(timer); });
   commentTimers.clear();
   (ports as CommentsRuntimePorts).deletion.disarm("comment");
   closeCommentMenu(false);
-  pendingComment = null;
-  expandedReplyIds = idMap<boolean>();
-  replyDrafts = idMap<ReplyDraft>();
-  (document.getElementById("comment-modal") as HTMLElement).hidden = true;
+  forgetCommentDrafts();
   (ports as CommentsRuntimePorts).sidePanels.close("comments-panel");
   closeFieldPopovers((document.getElementById("comment-modal") as HTMLElement));
-  const body = (document.getElementById("comment-body-editable") as HTMLElement);
-  body.innerHTML = "";
-  (ports as CommentsRuntimePorts).clearDraftUndo(body);
 }
 
 let expandedReplyIds = idMap<boolean>();
@@ -308,8 +303,7 @@ export function limitAuthorNameField(field: HTMLElement) {
 export function setCommentSortMode(mode: string) {
   const chosen = (ports as CommentsRuntimePorts).sort.choose(mode);
   (ports as CommentsRuntimePorts).preferences.setCommentsSort(chosen);
-  captureReplyDrafts();
-  renderComments();
+  repaintComments();
 }
 
 const COMMENT_FILTER_MODES: Record<string, boolean> = { open: true, resolved: true, all: true };
@@ -317,14 +311,12 @@ const COMMENT_FILTER_MODES: Record<string, boolean> = { open: true, resolved: tr
 export function setCommentFilterMode(mode: string | null) {
   (commentFilter as CommentFilter).mode = COMMENT_FILTER_MODES[mode as string] ? mode as string : "open";
   (ports as CommentsRuntimePorts).preferences.setCommentFilter(commentFilter as CommentFilter);
-  captureReplyDrafts();
-  renderComments();
+  repaintComments();
 }
 export function setCommentAssigneeFilter(value: string | null) {
   (commentFilter as CommentFilter).assignee = value || "";
   (ports as CommentsRuntimePorts).preferences.setCommentFilter(commentFilter as CommentFilter);
-  captureReplyDrafts();
-  renderComments();
+  repaintComments();
 }
 function commentMatchesAssigneeFilter(c: CommentRenderRecord, assignee: string) {
   return matchesAssignee(c, assignee, function () { return getSavedAuthorName((ports as CommentsRuntimePorts).preferences); });
@@ -447,11 +439,11 @@ function formatRelativeTime(iso: string | null | undefined) {
   } catch (e) { return ""; }
 }
 
-function commentLocationHtml(rowId: string, field: string) {
+function commentLocationHtml(rowId: string, field: string, archived = false) {
   if (field === "title") return "Document title";
   const idx = (ports as CommentsRuntimePorts).document.read(function (doc) { return rowIndexOf(doc, rowId); });
-  const fieldLabel = field === "audioText" ? "Audio" : "Visual";
-  if (idx === -1) return "Deleted beat · " + fieldLabel;
+  const fieldLabel = field === "audioText" ? "Audio" : field === RECORD_CONFLICT_FIELD ? "Comments" : "Visual";
+  if (idx === -1) return (archived ? "Archived beat · " : "Deleted beat · ") + fieldLabel;
   return 'Beat <span class="comment-loc-num">' + numberHtml((ports as CommentsRuntimePorts).document.numbering().beats[rowId]?.full ?? "") + '</span> · ' + fieldLabel;
 }
 
@@ -485,25 +477,6 @@ function commentPositionCompare(a: CommentRenderRecord, b: CommentRenderRecord) 
   return compareCommentPositions(a, b, function (id) { return (ports as CommentsRuntimePorts).document.read(function (doc) { return rowIndexOf(doc, id); }); });
 }
 
-function anchorTextFromState(cmtId: string) {
-  const doc = (ports as CommentsRuntimePorts).document.current();
-  if (!doc) return null;
-  const cIdx = findCommentIndex(cmtId);
-  if (cIdx === -1) return null;
-  const c = doc.comments[cIdx] as CommentRenderRecord;
-  const row = doc.rows[(ports as CommentsRuntimePorts).document.read(function (doc) { return rowIndexOf(doc, c.rowId); })];
-  if (!row) return null;
-  const body = (ports as CommentsRuntimePorts).text.inertBody(row[c.field] || "");
-  const span = body.querySelector('.cmt-anchor[data-cmt="' + cssAttr(cmtId) + '"]');
-  return span ? span.textContent : null;
-}
-
-function anchorLiveText(cmtId: string) {
-  const el = document.querySelector<HTMLElement>('#rows .cmt-anchor[data-cmt="' + safeId(cmtId, "c") + '"]');
-  if (el) return el.textContent;
-  return anchorTextFromState(cmtId);
-}
-
 function editComment(command: Command): RecordCommandRun {
   return { changed: (ports as CommentsRuntimePorts).edits.edit(command), held: false };
 }
@@ -511,14 +484,37 @@ function editComment(command: Command): RecordCommandRun {
 const COMMENT_BOXES = ["comment-body-editable", "reply-composer", "comment-body-editor"];
 
 let drafts: TypedDrafts | null = null;
-let draftLife: { readonly shared: object; readonly epoch: number } | null = null;
-let listEpoch: number | null = null;
+let pickedWords: ReturnType<typeof createPickedWords> | null = null;
 let commentRows: Record<string, string | null> = {};
 let bodyEdit: { id: string; reply: string | undefined; record: string; original: string } | null = null;
 
 function nativeComments() { return ports?.nativeComments?.() ?? null; }
 
 function commentLife() { return nativeComments(); }
+
+function paintQuote(): void {
+  if (!pendingComment || !pickedWords) return;
+  (document.getElementById("comment-modal-quote") as HTMLElement).innerHTML = pickedWords.quoteHtml(pendingComment);
+}
+
+export function forgetCommentDrafts(): void {
+  if (!ports) return;
+  drafts?.clear();
+  commentRows = {};
+  bodyEdit = null;
+  pendingComment = null;
+  pickedWords?.forget();
+  composerVersion++;
+  expandedReplyIds = idMap<boolean>();
+  replyDrafts = idMap<ReplyDraft>();
+  // why: the Writer watches this attribute and takes the caret back on any write, even one that changes nothing
+  const modal = document.getElementById("comment-modal") as HTMLElement;
+  if (!modal.hidden) modal.hidden = true;
+  const body = document.getElementById("comment-body-editable") as HTMLElement;
+  body.innerHTML = "";
+  ports.clearDraftUndo(body);
+  document.getElementById("comments-list")?.replaceChildren();
+}
 
 function typed(): TypedDrafts {
   return drafts as TypedDrafts;
@@ -528,15 +524,6 @@ function plainOf(html: string): string {
   const holder = document.createElement("template");
   holder.innerHTML = html;
   return holder.content.textContent ?? "";
-}
-
-function bodyDraftKey(id: string, reply?: string): string {
-  return JSON.stringify([id, reply]);
-}
-
-function bodyDraftExists(record: string, comments: DocumentView["comments"]): boolean {
-  return comments.some(comment => bodyDraftKey(comment.id) === record ||
-    comment.replies?.some(reply => bodyDraftKey(comment.id, reply.id) === record));
 }
 
 function unsavedCommentLabel(draft: TypedDraft): string {
@@ -553,30 +540,7 @@ function unsavedCommentLabel(draft: TypedDraft): string {
 }
 
 function goneComment(draft: TypedDraft): void {
-  if (!commentLife()) return;
   (ports as CommentsRuntimePorts).notices.show(unsavedCommentLabel(draft) + ". The text is kept at the top of the comments list.", "warn");
-}
-
-function sameCommentLife(): boolean {
-  const shared = commentLife();
-  const epoch = shared ? (ports as CommentsRuntimePorts).ownership.capture().epoch : 0;
-  const same = shared !== null && shared === draftLife?.shared && epoch === draftLife.epoch;
-  if (!same) {
-    typed().clear();
-    commentRows = {};
-    if (draftLife) {
-      replyDrafts = idMap<ReplyDraft>();
-      expandedReplyIds = idMap<boolean>();
-      if (pendingComment) {
-        pendingComment = null;
-        (document.getElementById("comment-body-editable") as HTMLElement).innerHTML = "";
-        (document.getElementById("comment-modal") as HTMLElement).hidden = true;
-      }
-      bodyEdit = null;
-    }
-  }
-  draftLife = shared ? { shared, epoch } : null;
-  return same;
 }
 
 function reviseBodyDraft(box: HTMLElement | null): void {
@@ -612,9 +576,16 @@ export function dismissUnsavedComment(box: string | null, record: string | null)
   renderComments();
 }
 
+function bodyEditorDrawn(record: string, items: readonly CommentRenderRecord[]): boolean {
+  if (bodyEdit?.record !== record || !bodyDraftExists(record, items)) return false;
+  const { id, reply } = bodyEdit, comment = items.find(item => item.id === id);
+  const entry = reply === undefined ? comment : comment?.replies?.find(item => item.id === reply);
+  return !!nativeComments()?.owns(String(entry?.author));
+}
+
 function unsavedCommentsHtml(items: readonly CommentRenderRecord[], comments: readonly CommentRenderRecord[]): string {
   const hidden = typed().hidden(draft => {
-    if (draft.box === "comment-body-editor") return bodyEdit?.record === draft.record && bodyDraftExists(draft.record, items);
+    if (draft.box === "comment-body-editor") return !!commentLife() && bodyEditorDrawn(draft.record, items);
     return draft.box === "reply-composer"
       ? !!expandedReplyIds[draft.record] && items.some(comment => comment.id === draft.record) && !document.getElementById("comments-panel")?.hidden
       : pendingComment?.id === draft.record && !document.getElementById("comment-modal")?.hidden;
@@ -631,7 +602,6 @@ function onTypedComment(event: Event): void {
     reviseBodyDraft(event.target);
     return;
   }
-  if (!commentLife() || !sameCommentLife()) return;
   const box = (event.target as HTMLElement)?.closest?.<HTMLElement>("#comment-body-editable, .reply-composer .cell-editable");
   if (!box) return;
   const reply = box.closest(".reply-composer"), record = reply?.getAttribute("data-for") ?? pendingComment?.id;
@@ -671,6 +641,8 @@ const COUNTED_KINDS: Record<string, boolean> = { adopt: true, disk: true, recove
 
 export function commentsChanged(change: SessionChange) {
   if (COUNTED_KINDS[change.kind] || change.changes.whole || change.changes.docFields.indexOf("comments") !== -1) updateCommentsCount();
+  // why: Undo and co-writers change people without a full paint, and only the filter may be rebuilt under typing
+  if (change.changes.docFields.indexOf("people") !== -1 && !document.getElementById("comments-panel")?.hidden) renderCommentFilterBar();
 }
 
 function updateCommentsCount() {
@@ -684,14 +656,13 @@ function updateCommentsCount() {
 
 export function openCommentComposer(ctx: Readonly<Record<string, unknown>>) {
   if ((document.getElementById("comment-modal") as HTMLElement).hidden) keepSplitCaret();
-  sameCommentLife();
   composerVersion++;
   pendingComment = ctx as PendingCommentContext;
+  pickedWords?.pick(pendingComment);
   commentRows[pendingComment.id] = pendingComment.field === "title" ? "" : pendingComment.rowId;
   (ports as CommentsRuntimePorts).selection.dropLink();
   closeFieldPopovers((document.getElementById("comment-modal") as HTMLElement));
-  (document.getElementById("comment-modal-quote") as HTMLElement).innerHTML =
-    '“<span class="comment-quote-words">' + escapeHtml(ctx.quotedText) + '</span>”';
+  paintQuote();
   const nameInput = (document.getElementById("comment-name") as HTMLInputElement);
   const native = nativeComments();
   nameInput.readOnly = !!native && !native.standalone;
@@ -742,7 +713,6 @@ export function postComment() {
     return;
   }
   const pending = pendingComment;
-  sameCommentLife();
   const wrote = typed().submit("comment-body-editable", pending.id, bodyHtml, commentSave(pending, author));
   if (wrote === "gone") {
     const native = nativeComments();
@@ -771,6 +741,10 @@ function commentSave(pending: PendingCommentContext, author: string): TypedSave 
       kind: "anchor",
       replies: []
     };
+    if (pendingComment?.id === pending.id && !pickedWords?.stillThere(pending)) {
+      commentRows[pending.id] = null;
+      return "gone";
+    }
     const native = nativeComments()?.add(comment);
     if (native?.anchorGone) {
       commentRows[pending.id] = null;
@@ -857,6 +831,7 @@ export function toggleReplyComposer(id: string | null) {
   expandedReplyIds[id as string] = !expandedReplyIds[id as string];
   if (!expandedReplyIds[id as string]) {
     Reflect.deleteProperty(replyDrafts, id as string);
+    drafts?.drop("reply-composer", id as string);
   }
   renderComments();
   if (expandedReplyIds[id as string]) {
@@ -880,7 +855,6 @@ export function postReply(id: string | null) {
     return;
   }
   replyDrafts[id as string] = { body: bodyEl.innerHTML, name: nameInput.value };
-  sameCommentLife();
   const wrote = typed().submit("reply-composer", id as string, bodyHtml, replySave(id as string, author));
   if (wrote === "saved" && commentLife()) renderComments();
 }
@@ -903,7 +877,11 @@ export function jumpToAnchor(cmtId: string | null) {
   const doc = (ports as CommentsRuntimePorts).document.current();
   if (!doc) return;
   const cIdx = findCommentIndex(cmtId);
-  if (cIdx !== -1) (ports as CommentsRuntimePorts).shots.reveal((doc.comments[cIdx] as CommentRenderRecord).rowId);
+  if (cIdx !== -1) {
+    const c = doc.comments[cIdx] as CommentRenderRecord;
+    const { place } = commentAnchorQuotes(doc, (ports as CommentsRuntimePorts).text.inertBody);
+    (ports as CommentsRuntimePorts).shots.reveal(place(c.anchorId || c.id, c.rowId).rowId);
+  }
   const el = document.querySelector<HTMLElement>('#rows .cmt-anchor[data-cmt="' + safeId(cmtId, "c") + '"]');
   if (!el) {
     (ports as CommentsRuntimePorts).notices.show("That text is no longer in the script.", "warn");
@@ -992,7 +970,7 @@ function bodyControls(id: string, reply: string | undefined, author: string): st
   const editing = bodyEdit;
   if (editing && editing.id === id && editing.reply === reply) {
     const draft = typed().draft("comment-body-editor", editing.record);
-    return '<div class="comment-body-editor" role="textbox" aria-label="Edit body" contenteditable="true" data-record="' +
+    return '<div class="comment-body-editor cell-editable" role="textbox" aria-label="Edit body" contenteditable="true" data-record="' +
       escapeHtml(editing.record) + '"' + (draft === null ? "" : " data-unsaved") + '>' + (draft ?? editing.original) + '</div>' +
       '<button type="button" class="btn-outline" data-action="save-comment-body">Save edit</button> ' +
       '<button type="button" class="btn-outline" data-action="cancel-comment-body">Cancel</button>';
@@ -1152,23 +1130,23 @@ function commentResolvedNoteHtml(c: CommentRenderRecord) {
     (c.resolvedAt ? ' · ' + escapeHtml(formatRelativeTime(c.resolvedAt)) : '') + '</div>';
 }
 
-function commentCardHtml(c: CommentRenderRecord, num: number) {
+function commentCardHtml(c: CommentRenderRecord, num: number, liveText: string, place: { rowId: string; archived: boolean }) {
   if (c.kind === "conflict") return conflictCardHtml(c);
-  const liveText = anchorLiveText(c.id);
-  const orphaned = liveText === null || liveText.length === 0;
-  const changed = !orphaned && liveText !== c.quotedText;
+  const orphaned = !liveText;
+  const jumpable = !orphaned && !place.archived;
+  const changed = !!liveText && liveText !== c.quotedText;
   const entries = commentEntryHtml(c.author, c.createdAt, c.body, false, bodyControls(c.id, undefined, c.author)) +
     c.replies.map(function (r) { return commentEntryHtml(r.author, r.createdAt, r.body, true, bodyControls(c.id, r.id, r.author)); }).join("");
   return (
-    '<div class="comment-card' + (c.resolved ? ' is-resolved' : '') + (orphaned ? '' : ' is-jumpable') +
-      '" data-id="' + c.id + '"' + (orphaned ? '' : ' title="Click to jump to this text in the script"') + '>' +
+    '<div class="comment-card' + (c.resolved ? ' is-resolved' : '') + (jumpable ? ' is-jumpable' : '') +
+      '" data-id="' + c.id + '"' + (jumpable ? ' title="Click to jump to this text in the script"' : '') + '>' +
       '<div class="comment-card-head">' +
         '<div class="comment-card-where">' +
           (num ? '<span class="comment-num" role="img" aria-label="Thread ' + num + '">' + num + '</span>' : '') +
-          (orphaned
-            ? '<span class="comment-loc">' + commentLocationHtml(c.rowId, c.field) + '</span>'
+          (!jumpable
+            ? '<span class="comment-loc">' + commentLocationHtml(place.rowId, c.field, place.archived) + '</span>'
             : '<button type="button" class="jump-link comment-loc" title="Go to these words in the script"><span>' +
-                commentLocationHtml(c.rowId, c.field) + '</span><svg aria-hidden="true"><use href="#i-arrow-right"/></svg></button>') +
+                commentLocationHtml(place.rowId, c.field) + '</span><svg aria-hidden="true"><use href="#i-arrow-right"/></svg></button>') +
         '</div>' +
         (orphaned ?
           '<div class="comment-quote orphaned">' +
@@ -1219,11 +1197,13 @@ const CONFLICT_ICON_SVG =
   '</svg>';
 
 function conflictCardHtml(c: CommentRenderRecord) {
+  const beat = commentBeat(c, (ports as CommentsRuntimePorts).document.current()?.comments);
+  const location = c.field === RECORD_CONFLICT_FIELD && !beat ? conflictRecordPlace(c) : commentLocationHtml(beat || "", c.field);
   return (
     '<div class="comment-card is-conflict' + (c.resolved ? ' is-resolved' : '') + '" data-id="' + c.id + '">' +
       '<div class="comment-card-head">' +
         '<div class="conflict-flag">' + CONFLICT_ICON_SVG + 'Unmerged edit · ' + escapeHtml(c.conflictField || "Field") + '</div>' +
-        '<div class="comment-card-where"><span class="comment-loc">' + commentLocationHtml(c.rowId, c.field) + '</span></div>' +
+        '<div class="comment-card-where"><span class="comment-loc">' + location + '</span></div>' +
         '<div class="conflict-note">Someone else changed this at the same time. Their version is live; yours is below.</div>' +
         commentResolvedNoteHtml(c) +
       '</div>' +
@@ -1250,7 +1230,7 @@ export function restoreConflictValue(commentId: string | null) {
   const c = doc.comments[ci] as CommentRenderRecord;
   const native = nativeComments();
   if (c.field === "title") {
-    const title: ConflictValue = { kind: "title", title: c.emptyValue ? "" : (c.titleValue || "") };
+    const title = conflictValueOf(c, (ports as CommentsRuntimePorts).text.sanitizeHtml);
     if (native) {
       if (native.restoresImages) (ports as CommentsRuntimePorts).history.keep("Before using your version of the title");
       native.restore(commentId as string, title, "Restored your version of the title");
@@ -1261,12 +1241,10 @@ export function restoreConflictValue(commentId: string | null) {
     (ports as CommentsRuntimePorts).notices.show("Restored your version of the title", "ok");
     return;
   }
-  const ri = (ports as CommentsRuntimePorts).document.read(function (doc) { return rowIndexOf(doc, c.rowId); });
-  if (ri === -1) { (ports as CommentsRuntimePorts).notices.show("That beat no longer exists.", "warn"); return; }
+  const blocked = conflictBlocked(doc, c, (ports as CommentsRuntimePorts).text.productionReaders, () => (ports as CommentsRuntimePorts).document.read(d => rowIndexOf(d, c.rowId)) === -1);
+  if (blocked) { (ports as CommentsRuntimePorts).notices.show(blocked, "warn"); return; }
 
-  const value: ConflictValue = c.field === "visualImage"
-    ? { kind: "image", imageRef: c.emptyValue ? null : (normalizeImageRef(c.imageValue) || null), name: c.titleValue }
-    : { kind: "text", html: c.emptyValue ? "" : (ports as CommentsRuntimePorts).text.sanitizeHtml(c.body) };
+  const value = conflictValueOf(c, (ports as CommentsRuntimePorts).text.sanitizeHtml);
   const done = "Restored your version of " + (c.conflictField || "the field");
   if (native) {
     if (native.restoresImages) (ports as CommentsRuntimePorts).history.keep("Before using your version of " + (c.conflictField || "a field"));
@@ -1317,12 +1295,32 @@ function keepTypingBox(listEl: HTMLElement): (() => void) | null {
   };
 }
 
+// why: opening the panel draws the list, so a closed one is emptied, unless unsaved text may need its warning
+export function repaintComments() {
+  captureReplyDrafts();
+  if (withheld) return;
+  if (!document.getElementById("comments-panel")?.hidden || bodyEdit || drafts?.held().length) { renderComments(); return; }
+  paintQuote();
+  document.getElementById("comments-list")?.replaceChildren();
+}
+
+// why: a join paints the other script before it is known to stand, and a draft must not be called removed meanwhile
+export function withholdComments(): () => void {
+  withheld = true;
+  return () => { withheld = false; if (ports) renderComments(); };
+}
+
 export function renderComments() {
+  if (withheld) return;
   if (pointer !== null) { paintHeld = true; return; }
   paintHeld = false;
-  if (drafts && sameCommentLife()) { reviseCommentDrafts(); captureReplyDrafts(); }
+  if (drafts) {
+    reviseCommentDrafts();
+    if (commentLife()) captureReplyDrafts();
+  }
   const doc = (ports as CommentsRuntimePorts).document.current() as CommentsReadDocument | null;
   if (!doc) return;
+  paintQuote();
   if (bodyEdit && !bodyDraftExists(bodyEdit.record, doc.comments)) bodyEdit = null;
   const listEl = (document.getElementById("comments-list") as HTMLElement);
   if (!listEl) return;
@@ -1339,16 +1337,15 @@ export function renderComments() {
   }
   const a = document.activeElement;
   const focusInMenu = !!(a && a.closest && a.closest("#comments-list .comment-menu"));
-  const epoch = (ports as CommentsRuntimePorts).ownership.capture().epoch;
-  const putBack = epoch === listEpoch ? keepTypingBox(listEl) : null;
-  listEpoch = epoch;
+  const putBack = keepTypingBox(listEl);
   const nums = commentThreadNumbers();
+  const { quotes, place } = commentAnchorQuotes(doc, (ports as CommentsRuntimePorts).text.inertBody);
   const card = function (c: CommentRenderRecord) {
-    return commentCardHtml(c, c.resolved ? 0 : nums[c.id] || 0);
+    return commentCardHtml(c, c.resolved ? 0 : nums[c.id] || 0, quotes.get(c.anchorId || c.id)?.join("") ?? "", place(c.anchorId || c.id, c.rowId));
   };
   if ((ports as CommentsRuntimePorts).sort.current() === "by-scene") {
     const current = (ports as CommentsRuntimePorts).document.current();
-    const result = groupItemsByScene(current ?? { rows: [] }, items, c => c.field === "title" ? null : c.rowId);
+    const result = groupItemsByScene(current ?? { rows: [] }, items, c => commentBeat(c, current?.comments));
     listEl.innerHTML = unsaved + result.groups.map(({ scene, items: grouped }) =>
       '<section><h3 class="comments-scene-heading">' + escapeHtml("Scene " + scene.letter + (scene.name ? " · " + scene.name : "")) + '</h3>' + grouped.map(card).join("") + '</section>'
     ).join("") + (result.unassigned.length ? '<section><h3 class="comments-scene-heading">No scene</h3>' + result.unassigned.map(card).join("") + '</section>' : '') + COMMENTS_HINT_HTML;
@@ -1383,7 +1380,7 @@ export function startComments(nextPorts: CommentStatePorts) {
 
   commentFilter = (ports as CommentsRuntimePorts).preferences.commentFilter();
   drafts = createTypedDrafts(COMMENT_BOXES, goneComment);
-  draftLife = null;
+  pickedWords = createPickedWords(nextPorts);
 
   listen(document, "mousedown", onCommentMenuMouseDown, true);
   listen(document, "keydown", onCommentMenuKeydown, true);
@@ -1401,7 +1398,7 @@ export function startComments(nextPorts: CommentStatePorts) {
     resetCommentBindings();
     commentFilter = undefined;
     drafts = null;
-    draftLife = null;
+    pickedWords = null;
     ports = null;
   } };
 }

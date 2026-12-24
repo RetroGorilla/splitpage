@@ -132,7 +132,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
       const label = document.createTextNode(item.label);
       const count = item.count?.();
       tab.replaceChildren(label);
-      if (count !== undefined) {
+      if (count) {
         const badge = element("span", "sheet-tab-count");
         badge.textContent = String(count);
         tab.append(badge);
@@ -283,7 +283,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     const top = sameView ? list.scrollTop : 0;
     const left = sameView ? list.scrollLeft : 0;
     const tableLeft = sameView ? (list.querySelector(".stbl-wrap")?.scrollLeft ?? 0) : 0;
-    const returnFocus = sameView ? holdListFocus([list, bulk], list) : null;
+    const returnFocus = view ? holdListFocus([list, bulk], list, sameView) : null;
     const redrawn = sameView ? view : undefined;
     // why: removing a focused box fires change and focusout while it still counts as attached
     redrawn?.beforeRedraw?.();

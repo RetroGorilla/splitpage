@@ -570,6 +570,54 @@ function cmt(extra) {
   }, extra || {});
 }
 
+test("a conflicting title comment with a reserved id produces one reloadable card without a beat", () => {
+  const side = (body) => commentDoc([cmt({ id: "__proto__", field: "title", rowId: null, anchorId: null, body })]);
+  const mine = side(""), theirs = side("Disk note");
+  const first = mergeStates(null, mine, theirs).merged;
+  const second = mergeStates(null, mine, theirs).merged;
+  const cards = first.comments.filter(c => c.kind === "conflict");
+  assert.equal(cards.length, 1);
+  assert.deepEqual([cards[0].field, cards[0].rowId, cards[0].emptyValue, cards[0].conflictRecord],
+    ["record", null, true, { list: "comments", id: "__proto__", field: "body" }]);
+  assert.deepEqual(migrateRows(JSON.parse(JSON.stringify(first))).comments, first.comments);
+  const twins = mergeStates(null, first, second).merged;
+  assert.deepEqual(twins.comments.filter(c => c.kind === "conflict").map(c => c.id), [cards[0].id]);
+});
+
+test("a dismissed comment conflict stays closed while a conflict with new disk words gets a card", () => {
+  const thread = (body) => commentDoc([cmt({ body })]);
+  const first = mergeStates(thread("Before"), thread("My note"), thread("Disk note")).merged;
+  const dismissed = first.comments.find(c => c.kind === "conflict");
+  dismissed.resolved = true;
+  const base = migrateRows(JSON.parse(JSON.stringify(first)));
+  const side = (body) => migrateRows({ ...base, comments: base.comments.map(c => c.id === "c1" ? { ...c, body } : { ...c }) });
+  const result = mergeStates(base, side("My note"), side("New disk note")).merged;
+  assert.equal(result.comments.find(c => c.id === "c1").body, "New disk note");
+  const cards = result.comments.filter(c => c.kind === "conflict");
+  assert.deepEqual(cards.map(c => [c.body, c.resolved]), [["My note", true], ["My note", false]]);
+  assert.equal(new Set(cards.map(c => c.id)).size, 2);
+});
+
+for (const kind of ["comment", "reply"]) {
+  test(`a dismissed ${kind} conflict with the same edits gets a new card when the common wording changes`, () => {
+    const words = (body) => kind === "comment" ? { body } : { replies: [{ id: "rp1", body }] };
+    const thread = (body) => commentDoc([cmt(words(body))]);
+    const first = mergeStates(thread("First common wording"), thread("Local wording"), thread("Disk first")).merged;
+    const dismissed = first.comments.find(c => c.kind === "conflict");
+    dismissed.resolved = true;
+    const side = (doc, body) => migrateRows({ ...doc, comments: doc.comments.map(c => c.id === "c1" ? { ...c, ...words(body) } : { ...c }) });
+    const base = side(first, "Second common wording");
+    const again = mergeStates(base, side(base, "Local wording"), side(base, "Disk first")).merged;
+    const cards = (doc) => doc.comments.filter(c => c.kind === "conflict");
+    assert.deepEqual(cards(again).map(c => [c.body, c.resolved]), [["Local wording", true], ["Local wording", false]]);
+    assert.equal(new Set(cards(again).map(c => c.id)).size, 2);
+    assert.equal(cards(again).some(c => JSON.stringify(c).includes("Second common wording")), false);
+    for (const [mine, theirs] of [[side(base, "Local wording"), again], [again, side(base, "Disk first")]]) {
+      assert.deepEqual(cards(mergeStates(base, mine, theirs).merged).map(c => c.id), cards(again).map(c => c.id));
+    }
+  });
+}
+
 test("resolved is forward progress, whichever side is newer", () => {
   const base = commentDoc([cmt()]);
   const mine = commentDoc([cmt({ resolved: true, resolvedBy: "Sam", resolvedAt: "2026-01-02T00:00:00.000Z" })]);
@@ -1274,4 +1322,50 @@ test("b-roll props: the other fields of a shot still merge the way they did", ()
   assert.equal(out.status, "shot");
   assert.equal(out.notes, "wide and tight");
   assert.deepEqual(out.props.map((p) => p.name), ["Kettle"]);
+});
+
+const shotLine = (words, key = "b1") => (key ? '<span class="broll-key" data-broll-id="' + key + '" contenteditable="false">B-roll:</span> ' : "B-roll: ") + words;
+function shotSide({ name = "City at night", desc = "", line = null, origin = "list" }) {
+  return migrateRows({ schema: 5, title: "M", rows: [{ id: "r1", visualText: line ?? "", audioText: "a" }],
+    brollShots: [{ id: "b1", name, desc, origin }] });
+}
+const lined = (name, desc = "", origin = "list") => shotSide({ name, desc, origin, line: shotLine(name + (desc && "<br>" + desc)) });
+const cards = r => r.merged.comments.map(c => c.conflictField);
+
+for (const origin of ["list", "script"]) for (const [what, mine, theirs, live, field] of [
+  ["the name's first word here and its last there", ["Harbour at night"], ["City at dawn"], ["Harbour at dawn", ""], []],
+  ["two of the name's words here and one there", ["Old harbour at night"], ["City at dawn"], ["Old harbour at dawn", ""], []],
+  ["the same word of the name", ["Harbour at night"], ["Town at night"], ["Town at night", ""], ["Visual"]],
+  ["the description's first word here and its last there", ["City at night", "Slow pan"], ["City at night", "Wide tilt"], ["City at night", "Slow tilt"], []],
+  ["the same word of the description", ["City at night", "Slow pan"], ["City at night", "Quick pan"], ["City at night", "Quick pan"], ["Visual"]]
+]) test("a " + origin + " shot that a beat holds: changing " + what + " is merged in the beat alone", () => {
+  const described = !!mine[1];
+  const r = mergeStates(lined("City at night", described ? "Wide pan" : "", origin), lined(mine[0], mine[1], origin), lined(theirs[0], theirs[1], origin));
+  const [shot, ...more] = r.merged.brollShots;
+  assert.deepEqual([shot.id, shot.name, shot.desc, more.length], ["b1", ...live, 0]);
+  assert.deepEqual(cards(r), field);
+});
+
+test("a shot renamed in the B-roll list here while their copy gave it a beat keeps my name as an Unmerged edit", () => {
+  const r = mergeStates(shotSide({}), shotSide({ name: "Harbour at night" }), lined("City at dawn"));
+  assert.deepEqual(r.merged.brollShots.map(shot => shot.name), ["City at dawn"]);
+  assert.deepEqual(r.merged.comments.map(c => [c.conflictField, c.titleValue]), [["City at dawn · Name", "Harbour at night"]]);
+});
+
+test("a script shot whose line is gone from both copies keeps my name and description as Unmerged edits", () => {
+  const gone = (name, desc) => shotSide({ name, desc, origin: "script" });
+  const r = mergeStates(gone("City", "Wide"), gone("Harbour", "Slow"), gone("Town", "Quick"));
+  assert.deepEqual(r.merged.comments.map(c => [c.conflictField, c.titleValue]), [["Town · Name", "Harbour"], ["Town · Description", "Slow"]]);
+});
+
+test("a line with no key holds the shot of its name, so its description makes no second card", () => {
+  const side = desc => migrateRows({ schema: 5, title: "M", rows: [{ id: "r1", visualText: shotLine("City<br>" + desc, ""), audioText: "a" }],
+    brollShots: [{ id: "b1", name: "City", desc, origin: "script" }] });
+  assert.deepEqual(cards(mergeStates(side("Wide pan"), side("Slow pan"), side("Wide tilt"))), []);
+});
+
+test("a shot renamed in its beat here keeps those words when their copy took the line out and renamed it in the list", () => {
+  const r = mergeStates(lined("City at night"), lined("Harbour at night"), shotSide({ name: "City at dawn" }));
+  const kept = JSON.stringify([r.merged.rows, r.merged.comments]);
+  assert.match(kept, /Harbour/);
 });

@@ -1,4 +1,25 @@
 import type { SharedHistoryVersion } from "./ports.ts";
+import { escapeHtml } from "../../core/document/text-policy.ts";
+
+export function sharedHistoryCard(version: SharedHistoryVersion, bySequence: ReadonlyMap<number | undefined, SharedHistoryVersion>,
+  time: (version: SharedHistoryVersion) => string, formatTime: (time: Date) => string, canName: boolean): string {
+  const id = escapeHtml(version.id);
+  const who = escapeHtml(version.names.join(" · ") || "Editors unnamed");
+  const kind = version.kind === "reconnect" ? "Synced after reconnect" : version.kind === "legacy" ? "Older version" : "";
+  const marker = version.beforeRestore;
+  const target = marker && bySequence.get(marker.targetSequence);
+  const targetLabel = marker?.targetName ? "“" + marker.targetName + "”"
+    : target ? "the version from " + formatTime(new Date(target.at)) : "an earlier version";
+  return '<li class="history-card"><button type="button" class="btn-outline shared-history-version" data-shared-version="' +
+    id + '">' + (marker ? '<strong>Before restore</strong><span>' + escapeHtml(
+      marker.restoredBy + " restored " + targetLabel
+    ) + '</span>' : "") + (version.name ? '<strong>' + escapeHtml(version.name) + '</strong>' : "") +
+    '<time datetime="' + new Date(version.at).toISOString() + '">' + time(version) + '</time><span>' + who + '</span>' +
+    (version.namedBy ? '<span>Named by ' + escapeHtml(version.namedBy) + '</span>' : "") +
+    (kind ? '<span>' + kind + '</span>' : "") + '</button>' +
+    (canName && version.sequence !== undefined ? '<button type="button" class="btn-outline is-small" data-shared-history="name" data-cut="' +
+      id + '">' + (version.name ? "Rename version" : "Name version") + '</button>' : "") + '</li>';
+}
 
 function groups(versions: readonly SharedHistoryVersion[], same: (a: SharedHistoryVersion, b: SharedHistoryVersion) => boolean) {
   const groups: [SharedHistoryVersion, ...SharedHistoryVersion[]][] = [];
@@ -25,7 +46,7 @@ export function renderSharedHistoryGroups(versions: readonly SharedHistoryVersio
   card: (version: SharedHistoryVersion) => string, time: (version: SharedHistoryVersion) => string): string {
   function list(items: string): string { return '<ol class="history-day-list shared-history-versions">' + items + '</ol>'; }
   function expandableGroup(label: string, items: string, open = false): string {
-    return '<li><details' + (open ? ' open' : '') + '><summary>' + label + '</summary>' + list(items) + '</details></li>';
+    return '<li><details' + (open ? ' open data-default-open' : '') + '><summary>' + label + '</summary>' + list(items) + '</details></li>';
   }
   const today = day(Date.now());
   const thisWeek = week(today);

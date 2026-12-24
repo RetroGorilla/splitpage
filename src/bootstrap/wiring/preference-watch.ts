@@ -10,7 +10,7 @@ export function mountPreferenceWatchFeature(): void {
     if (detail && typeof detail.key === "string") notePreferenceChange({ key: detail.key, value: detail.value ?? null });
   }
   function stored(e: StorageEvent): void {
-    if (e.key !== null) notePreferenceChange({ key: e.key, value: e.newValue });
+    if (e.key !== null) notePreferenceChange({ key: e.key, value: e.newValue }, true);
   }
   document.addEventListener(PREF_EVENT, announced);
   window.addEventListener("storage", stored);

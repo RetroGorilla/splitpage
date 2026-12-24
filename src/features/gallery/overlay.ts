@@ -1,4 +1,4 @@
-import { annotateGallerySlot, fixedGalleryCover, galleryAtAddLimit, galleryItemKey, galleryLimitNotice, locatedVideoKey, moveGallerySlot, removeGallerySlot, rowSlots, setVideoThumbnail, videoLinkKey, videoLinkLabel } from "../../core/document/gallery.ts";
+import { annotateGallerySlot, fixedGalleryCover, galleryAtAddLimit, galleryItemKey, galleryLimitNotice, locatedVideoKey, moveGallerySlot, removeGallerySlot, rowSlots, setVideoThumbnail, slotOriginal, videoLinkKey, videoLinkLabel } from "../../core/document/gallery.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { cssAttr } from "../common/dom.ts";
@@ -47,6 +47,12 @@ let view: GalleryView | null = null;
 let returnFocus: HTMLElement | SVGElement | null = null;
 let dragFrom: string | null = null;
 let hold: UndoHold | null = null;
+// why: a co-writer's letter redraws the window, and replacing an unchanged button loses the press on it
+let painted = "";
+let paintedSummary = "";
+const fileStatuses = new WeakMap<Element, string>();
+const newestStatus = new WeakMap<Element, number>();
+let statusRequest = 0;
 
 let zoom: GalleryZoom | null = null;
 
@@ -76,7 +82,7 @@ export function openGalleryOverlay(rowId: string | null, slot?: number, videosOn
   const slots = rowSlots(got.row);
   const shown = shownSlots(slots);
   if (shown.indexOf((view as GalleryView).sel) === -1) (view as GalleryView).sel = shown.length ? shown[0] as number : 0;
-  (document.getElementById("gallery-body") as HTMLElement).innerHTML = "";
+  (document.getElementById("gallery-body") as HTMLElement).innerHTML = painted = paintedSummary = "";
   setShown(modal(), true);
   hold?.release();
   hold = (ports as OverlayPortUse).undo.hold();
@@ -98,6 +104,7 @@ export function closeGalleryOverlay() {
   view = null;
   hold?.release();
   hold = null;
+  painted = "";
   const layer = modal();
   const body = document.getElementById("gallery-body") as HTMLElement;
   body.querySelectorAll("video").forEach(video => { video.pause(); video.remove(); });
@@ -158,9 +165,10 @@ function paint(followSelection = false) {
   const summary = [];
   if (pictures) summary.push(plural(pictures, "picture"));
   if (videos) summary.push(plural(videos, "video"));
-  (document.getElementById("gallery-summary") as HTMLElement).innerHTML = escapeHtml(summary.join(" · ")) +
+  const summaryHtml = escapeHtml(summary.join(" · ")) +
     ((view as GalleryView).videos ? ' — videos only <button type="button" class="scene-gallery-show-all" data-gact="all">Show all</button>' : '') +
     (limitNotice ? '<span class="scene-gallery-limit">' + escapeHtml(limitNotice) + '</span>' : '');
+  if (summaryHtml !== paintedSummary) (document.getElementById("gallery-summary") as HTMLElement).innerHTML = paintedSummary = summaryHtml;
 
   const sel = (view as GalleryView).sel;
   const slot = slots[sel] as Slot;
@@ -170,8 +178,8 @@ function paint(followSelection = false) {
   const pos = shown.indexOf(sel);
   const length = poster ? formatVideoLength(poster.duration) : "";
   const openLink = poster || slot.links[0] || null;
-  const play = playState(poster);
-  const playKey = play && play.can ? locatedVideoKey(poster) : null;
+  const play = playState(poster, slot);
+  const playKey = play && play.can ? playingKey(poster, slot) : null;
   if ((view as GalleryView).playing && (view as GalleryView).playing !== playKey) (view as GalleryView).playing = null;
   const playing = !!(playKey && (view as GalleryView).playing === playKey);
   const stillKind = poster && poster.href ? "thumbnail" : "first frame";
@@ -183,7 +191,7 @@ function paint(followSelection = false) {
       : slot.name ? ": " + slot.name : "");
   let inner;
   if (playing) {
-    inner = playerHtml(poster as VideoLink, play as GalleryPlay);
+    inner = playerHtml(poster as VideoLink, play as GalleryPlay, slot);
   } else {
     inner = (ports as OverlayPortUse).render.slotPictureHtml(slot) +
       (poster && !still && !(play && (play.note || play.can)) ? '<svg class="scene-gallery-preview-none" aria-hidden="true"><use href="#i-camera"/></svg>' : '') +
@@ -264,10 +272,12 @@ function paint(followSelection = false) {
       '<svg aria-hidden="true"><use href="#i-plus"/></svg></button></li>';
   }
   grid += '</ol>';
+  const rest = '<div class="scene-gallery-preview-caption">' + caption + '</div>' + actions + grid;
+  if (preview + rest === painted) { checkSharedFiles(slot.links); return; }
+  painted = preview + rest;
   const before = modal().querySelector<HTMLElement>(".scene-gallery-grid");
   const scrolled = before ? before.scrollTop : 0;
   const body = document.getElementById("gallery-body");
-  const rest = '<div class="scene-gallery-preview-caption">' + caption + '</div>' + actions + grid;
   const livePic = playing ? (body as HTMLElement).querySelector<HTMLElement>(".scene-gallery-preview-pic.is-playing") : null;
   const livePreview = livePic && livePic.getAttribute("data-play") === playKey ? livePic.parentNode as HTMLElement | null : null;
   if (livePreview && livePreview.parentNode === body) {
@@ -303,17 +313,22 @@ function checkSharedFiles(links: readonly VideoLink[]): void {
   const files = links.filter(sharedFile).map(sharedMediaLink).filter(file => file !== null);
   if (!files.length) return;
   const statuses = modal().querySelectorAll<HTMLElement>("[data-media-status]");
+  const asked = ++statusRequest;
+  statuses.forEach(status => { newestStatus.set(status, asked); });
   function show(available?: readonly boolean[]): void {
     statuses.forEach((status, index) => {
       const file = files[index];
-      if (!status.isConnected || !file) return;
+      if (!status.isConnected || !file || newestStatus.get(status) !== asked) return;
       const found = available?.[index];
       const label = found === undefined ? "Could not check this device " : found ? "" : "Not on this device ";
-      status.innerHTML = label +
+      const html = label +
         '<button type="button" class="btn-outline" data-gact="media-' + (found ? "open" : "locate") + '" data-key="' +
         escapeHtml(videoLinkKey(file)) + '">' + (found ? "Open file" : "Locate…") + '</button>' +
         (found ? ' <button type="button" class="btn-outline" data-gact="media-locate" data-key="' +
           escapeHtml(videoLinkKey(file)) + '">Relink…</button>' : '');
+      if (fileStatuses.get(status) === html) return;
+      fileStatuses.set(status, html);
+      status.innerHTML = html;
     });
   }
   void request("status", files).then(result => show(result.outcome === "ok" ? result.available : undefined), () => show());
@@ -360,7 +375,16 @@ function openButtonHtml(l: VideoLink) {
     '" title="' + escapeHtml(title) + '">' + OPEN_ICON + (l.href ? "Open link" : "Open file") + '</button>';
 }
 
-function playState(poster: VideoLink | null | undefined): GalleryPlay | null {
+function clipScope(slot: Slot) {
+  return { rowId: (view as GalleryView).rowId, posterSha: slotOriginal(slot)?.sha256 };
+}
+
+function playingKey(poster: VideoLink | null | undefined, slot: Slot) {
+  return poster && !poster.href && !poster.location
+    ? JSON.stringify([locatedVideoKey(poster), slotOriginal(slot)?.sha256]) : locatedVideoKey(poster);
+}
+
+function playState(poster: VideoLink | null | undefined, slot: Slot): GalleryPlay | null {
   if (!poster) return null;
   const key = videoLinkKey(poster);
   if (poster.href) {
@@ -370,7 +394,7 @@ function playState(poster: VideoLink | null | undefined): GalleryPlay | null {
     return why ? { note: why } : { can: true, embed: v };
   }
   if (sharedFile(poster)) return null;
-  if ((ports as OverlayPortUse).sessionVideos.has(poster)) return { can: true, file: true };
+  if ((ports as OverlayPortUse).sessionVideos.has(poster, clipScope(slot))) return { can: true, file: true };
   return { note: "Only this video’s name is kept, so it can’t play here. Drop the file on this beat again to play it." };
 }
 
@@ -386,9 +410,9 @@ function playButtonHtml(poster: VideoLink, play: GalleryPlay) {
     '" title="' + escapeHtml(title) + '"><span aria-hidden="true"></span></button>';
 }
 
-function playerHtml(poster: VideoLink, play: GalleryPlay) {
+function playerHtml(poster: VideoLink, play: GalleryPlay, slot: Slot) {
   if (play.file) {
-    const url = (ports as OverlayPortUse).sessionVideos.url(poster);
+    const url = (ports as OverlayPortUse).sessionVideos.url(poster, clipScope(slot));
     return url ? '<video class="scene-gallery-player" src="' + escapeHtml(url) + '" controls autoplay playsinline></video>'
       : noteHtml(poster, "This video couldn’t be read here.");
   }
@@ -408,10 +432,11 @@ function noteHtml(poster: VideoLink, text: string) {
 
 function startPlaying() {
   const slot = rowSlots((rowOf((view as GalleryView).rowId) as { row: unknown; index: number; }).row)[(view as GalleryView).sel];
-  const poster = slot && slotPoster(slot as Slot);
-  const play = playState(poster);
+  if (!slot) return;
+  const poster = slotPoster(slot);
+  const play = playState(poster, slot);
   if (!play || !play.can) return;
-  (view as GalleryView).playing = locatedVideoKey(poster);
+  (view as GalleryView).playing = playingKey(poster, slot);
   paint();
   const player = modal().querySelector<HTMLElement>(".scene-gallery-player");
   if (player) { try { player.focus({ preventScroll: true }); } catch (e) { } }
@@ -655,6 +680,7 @@ export function startGalleryOverlay(given: GalleryOverlayPorts): GalleryOverlayM
   dragFrom = null;
   zoom = null;
   hold = null;
+  painted = paintedSummary = "";
   const offs: (() => void)[] = [];
   let disposed = false;
   const owner = { dispose: function () {

@@ -2,6 +2,7 @@ import { settleBeforeCapture } from "./settle-document-input.ts";
 import { presence } from "./ports/desktop-presence.ts";
 import { startDrafts as mountDrafts } from "../../application/recovery/drafts.ts";
 import type { DraftsMount, DraftsPorts } from "../../application/recovery/drafts-ports.ts";
+import type { OpeningProtection } from "../../application/transitions/ports.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import { documentEntry } from "./ports/document-entry.ts";
 import { openBoxNames, writeOpenBoxes } from "./ports/open-boxes.ts";
@@ -18,7 +19,7 @@ import { notifyDesktopDocumentState } from "./desktop-owners.ts";
 import { documentLocation } from "./location-owner.ts";
 import { applyMerge } from "./document-merge.ts";
 import { resetProductionPanelState } from "./production-editing-owners.ts";
-import { applyStashedWork, captureRestore, desktopDrafts, draftResume, stillRestoring } from "./recovery-owners.ts";
+import { applyStashedWork, desktopDrafts, draftResume } from "./recovery-owners.ts";
 import type { LegacyDraftPorts } from "./recovery-owners.ts";
 import { saveChanges, unsavedEdits } from "./save-owners.ts";
 import { noteAbsorbedDirty } from "./session-owner.ts";
@@ -61,13 +62,13 @@ function draftsPorts(): DraftsPorts {
     pictures: { persist: (refs) => persist(refs), inline: (json, failed) => inlineStateJson(json, failed) as string },
     files: {
       handle: (entry) => makeDesktopHandle(entry as Parameters<typeof makeDesktopHandle>[0]),
-      parse: (file) => parseProjectFileState(file as Parameters<typeof parseProjectFileState>[0])
+      parse: (file, afterRead) => parseProjectFileState(file as Parameters<typeof parseProjectFileState>[0], { afterRead })
     },
     recovery: {
       draftResume: draftResume,
       desktopDrafts: desktopDrafts,
-      captureRestore: captureRestore,
-      stillRestoring: stillRestoring,
+      protectOpening: documentOpenings.protect,
+      bytesRead: documentOpenings.bytesRead,
       applyStashedWork: applyStashedWork
     },
     documentState: { notify: () => { notifyDesktopDocumentState(); } }
@@ -143,9 +144,9 @@ export function draftTaker(): ReturnType<DraftsMount["taker"]> {
   return mounted ? mounted.taker() : null;
 }
 
-export function applyTakenDraft(taken: unknown): Promise<string> {
+export function applyTakenDraft(taken: unknown, protection?: OpeningProtection): Promise<string> {
   const mounted = drafts.owner();
-  return mounted ? documentOpenings.track(() => mounted.applyTaken(taken)) : Promise.resolve("failed");
+  return mounted ? documentOpenings.track(() => mounted.applyTaken(taken, protection)) : Promise.resolve("failed");
 }
 
 export function openUnsavedCopy(doc: ValidatedDocument, keep: string, notice: string): boolean {

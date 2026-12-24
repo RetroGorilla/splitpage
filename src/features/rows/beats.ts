@@ -94,11 +94,18 @@ function focusField(rowId: string | null, field: string | null, offset?: number)
   cell.scrollIntoView({ behavior: jumpBehavior(window), block: "center" });
 }
 
+declare const SPLITPAGE_TEST_HOOKS: boolean | undefined;
+let referenceDrop: { node: Element; mark: string } | null = null;
+
+export function beatDropForReference() { return referenceDrop; }
+
 function clearDropMarkers() {
+  if (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) referenceDrop = null;
   document.querySelectorAll("#rows .row").forEach(function (r) {
     r.classList.remove("drop-before", "drop-after", "is-dragging");
     r.removeAttribute("draggable");
   });
+  document.querySelectorAll("#rows .section-drop-before").forEach(function (header) { header.classList.remove("section-drop-before"); });
   document.querySelectorAll("#rows .visual-cell.drag-over").forEach(function (c) {
     c.classList.remove("drag-over");
   });
@@ -108,6 +115,9 @@ function clearDropMarkers() {
 function setDropMarkerForRow(row: Element, clientY: number) {
   const box = row.getBoundingClientRect();
   const after = (clientY - box.top) > box.height / 2;
+  if (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) {
+    referenceDrop = { node: row, mark: after ? "drop-after" : "drop-before" };
+  }
   document.querySelectorAll("#rows .row").forEach(function (r) {
     if (r !== row) r.classList.remove("drop-before", "drop-after");
   });
@@ -234,7 +244,16 @@ export function startBeatRows(next: BeatPorts): Beats {
     });
     box.append(title);
     const entries = archivedBeats(doc);
+    const access = next.capability.edit();
+    const reasonId = "beat-archive-edit-reason";
     if (!entries.length) box.append("No archived beats in this script.");
+    if (entries.length && !access.allowed) {
+      const reason = document.createElement("p");
+      reason.id = reasonId;
+      reason.className = "modal-hint";
+      reason.textContent = access.reason;
+      box.append(reason);
+    }
     for (const row of entries) {
       const item = document.createElement("p"), text = document.createElement("span"), restore = document.createElement("button");
       const label = [row.audioText, row.visualText].map(html => toPlainText(next.text.cellOf(html || "")).trim()).filter(Boolean).join(" / ");
@@ -242,8 +261,16 @@ export function startBeatRows(next: BeatPorts): Beats {
       restore.type = "button";
       restore.className = "btn btn-outline";
       restore.textContent = "Restore";
+      restore.disabled = !access.allowed;
+      if (!access.allowed) restore.setAttribute("aria-describedby", reasonId);
       restore.addEventListener("click", () => {
         if (next.document.current()?.docId !== doc.docId) { box.close(); return; }
+        const currentAccess = next.capability.edit();
+        if (!currentAccess.allowed) {
+          restore.disabled = true;
+          next.notices.show(currentAccess.reason, "warn");
+          return;
+        }
         if (runRowCommand(archiveBeatCommand(row.id, true))) box.close();
         else next.notices.show("Could not restore this beat. Reopen Archived beats to refresh the list.", "warn");
       });

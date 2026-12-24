@@ -41,11 +41,11 @@ export interface FileSaveTargets {
   readonly dialogs: (suggestedName: string, beside?: unknown) => FileSaveDialogs;
   readonly pick: (dialogs: FileSaveDialogs) => Promise<FileSaveTarget | { readonly kind: "cancelled" }>;
   readonly existing: (handle: FileSaveHandle) => FileSaveTarget;
-  readonly checkConflict: (handle: FileSaveHandle, lastModified: number | null | undefined) => Promise<FileSaveCheck>;
-  readonly write: (handle: FileSaveHandle, body: string, stillSaving?: () => boolean, settle?: () => Promise<void>, closing?: () => void, unchanged?: () => Promise<boolean>) => Promise<{ readonly lastModified: number | null } | null>;
+  readonly checkConflict: (handle: FileSaveHandle, lastModified: number | null | undefined, size?: number) => Promise<FileSaveCheck>;
+  readonly write: (handle: FileSaveHandle, body: string, stillSaving?: () => boolean, settle?: () => Promise<void>, closing?: () => void, unchanged?: () => Promise<boolean>, keepWaiting?: () => boolean) => Promise<{ readonly lastModified: number | null } | "busy" | null>;
   readonly holds: (handle: FileSaveHandle, body: string, lastModified: number | null) => Promise<boolean>;
   readonly same: (a: FileSaveHandle, b: FileSaveHandle) => Promise<boolean>;
-  readonly fingerprint: (handle: FileSaveHandle) => Promise<string>;
+  readonly fingerprint: (handle: FileSaveHandle, matching?: string) => Promise<string>;
   readonly hold: (handle: FileSaveHandle) => void;
   readonly release: (handle: FileSaveHandle) => void;
   readonly isAbort: (error: unknown) => boolean;
@@ -78,8 +78,8 @@ export interface FileSavingPorts {
   readonly pictures: Pick<PictureStore, "ensureBytes">;
   readonly exports: Pick<ExportKit, "captureExportDocument">;
   readonly formats: {
-    readonly buildSplitpage: (doc: ExportDocument) => string;
-    readonly buildMarkdown: (doc: ExportDocument) => string;
+    readonly buildSplitpage: (doc: ExportDocument, livePictures?: readonly string[]) => string;
+    readonly buildMarkdown: (doc: ExportDocument, livePictures?: readonly string[]) => string;
     readonly imagesMissing: (doc: ExportDocument) => readonly string[];
   };
   readonly files: FileSaveTargets;

@@ -49,7 +49,7 @@ export function projectArchive(doc: { rows: { id: string }[]; [key: string]: unk
   writeScenes(doc, sections);
 }
 
-export function expandArchived<T extends DocumentShape>(doc: T): T {
+export function expandArchived<T extends { readonly rows: readonly DocumentRow[]; readonly [key: string]: unknown }>(doc: T): T {
   const archive = archivedBeats(doc);
   if (!archive.length) return doc;
   const live = new Map(doc.rows.map((row, index) => [row.id, index]));
@@ -82,7 +82,7 @@ export function expandArchived<T extends DocumentShape>(doc: T): T {
     if (liveRow) rows.push(liveRow);
   }
   const copy = { ...doc, rows };
-  delete copy.archivedBeats;
+  Reflect.deleteProperty(copy, "archivedBeats");
   writeScenes(copy, scenesInOrder({ rows, sections: [...headings.values()] }));
   return copy;
 }

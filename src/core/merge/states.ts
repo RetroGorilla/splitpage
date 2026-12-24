@@ -4,14 +4,16 @@ import type { StateField, StrategyId } from "../document/fields.ts";
 import { mergedDocId } from "../document/ids.ts";
 import { mergePersonColors } from "../document/person-colors.ts";
 import type { Clock, IdSource } from "../document/ports.ts";
+import { RECORD_CONFLICT_FIELD, conflictRecordOf } from "../document/record-conflict.ts";
 import { LIST_MERGERS, personIdRemap, personSurvives, repointOwners } from "./lists.ts";
-import type { ListMerger, PersonEntry, PersonList, PersonSurvives, TagEntry, TagList } from "./lists.ts";
+import type { KeepLostEdit, ListMerger, PersonEntry, PersonList, PersonSurvives, TagEntry, TagList } from "./lists.ts";
 import { conflictComment, mergeComments, mergeRows } from "./rows.ts";
 import type { MergeComment, MergeConflict, MergeRow, MergeStats, RowSide } from "./rows.ts";
 import { mergeChangedSideWins, mergeMaxPlusOne, mergeTargetLength, mergeTheirsWins, mergeTitle } from "./scalars.ts";
 import { mergePackaging } from "./packaging.ts";
 import { listShapedSide, repairArchiveIds } from "./shape.ts";
 import { mergeSceneLayout } from "./scenes.ts";
+import type { SceneNameCards } from "./scenes.ts";
 import type { DocumentScene } from "../document/scenes.ts";
 import { textMergeContext } from "./text-field.ts";
 import type { MergeDecoder } from "./text-field.ts";
@@ -30,7 +32,9 @@ export interface MergePorts {
   ids: IdSource;
   clock: Clock;
   editor: () => string;
+  shotsInBeats: (side: MergeDoc) => ReadonlySet<string>;
   fields?: readonly StateField[] | undefined;
+  commentMerge?: Parameters<typeof mergeComments>[3];
 }
 
 export interface StateMerge {
@@ -54,6 +58,7 @@ interface FieldRun {
   sections: DocumentScene[] | undefined;
   comments: MergeComment[];
   title: unknown;
+  keepLost: KeepLostEdit;
 }
 
 type FieldStrategy = (f: StateField, run: FieldRun) => void;
@@ -71,7 +76,7 @@ const STRATEGY_TABLE: Record<StrategyId, FieldStrategy> = {
   "list-union-with-base": function (f, run) {
     if (f === run.tagField) run.out[f.key] = run.tags;
     else if (f === run.peopleField && run.people) run.out[f.key] = run.people;
-    else run.out[f.key] = listMerger(f)(run.base && run.base[f.key], run.mine[f.key], run.theirs[f.key], run.survives);
+    else run.out[f.key] = listMerger(f)(run.base && run.base[f.key], run.mine[f.key], run.theirs[f.key], run.survives, run.keepLost);
   },
   "changed-side-wins": function (f, run) { run.out[f.key] = mergeChangedSideWins(f, run.base, run.mine, run.theirs); },
   "optional-changed-side-wins": function (f, run) {
@@ -96,7 +101,7 @@ const STRATEGY_TABLE: Record<StrategyId, FieldStrategy> = {
     if (run.mine[f.key] === true || run.theirs[f.key] === true) run.out[f.key] = true;
   },
   "packaging": function (f, run) {
-    const merged = mergePackaging(run.base ? run.base[f.key] ?? {} : undefined, run.mine[f.key], run.theirs[f.key]);
+    const merged = mergePackaging(run.base ? run.base[f.key] ?? {} : undefined, run.mine[f.key], run.theirs[f.key], run.keepLost);
     if (merged) run.out[f.key] = merged;
   },
   "constant": function (f, run) { run.out[f.key] = SCHEMA_VERSION; }
@@ -107,6 +112,22 @@ const STRATEGIES: Readonly<Record<StrategyId, FieldStrategy>> = Object.freeze(ST
 function strategyFor(f: StateField): FieldStrategy {
   if (!Object.prototype.hasOwnProperty.call(STRATEGIES, f.merge)) throw new Error("no merge strategy for state field " + f.key);
   return STRATEGIES[f.merge];
+}
+
+function sceneNameCards(base: MergeDoc | null | undefined, mine: MergeDoc, theirs: MergeDoc, conflicts: MergeConflict[]): SceneNameCards {
+  const old = new Set(base?.comments?.map(card => card.id));
+  const held = [mine, theirs].flatMap(doc => doc.comments ?? []).flatMap(card => {
+    const record = old.has(card.id) ? null : conflictRecordOf(card);
+    return record?.list === "sections" ? [{ id: record.id, name: card["titleValue"] }] : [];
+  });
+  return {
+    holds: (id, name) => held.some(card => card.id === id && (name === undefined || card.name === name)),
+    lose: (id, lost, live, was) => {
+      if (held.some(card => card.name === lost)) return;
+      conflicts.push({ rowId: null, field: RECORD_CONFLICT_FIELD, mine: lost, theirs: live, ...(was !== undefined && { base: was }), name: live,
+        record: { list: "sections", id, field: "name" } });
+    }
+  };
 }
 
 export function mergeStateFields(baseSide: ValidatedDocument | null | undefined, mineSide: ValidatedDocument, theirSide: ValidatedDocument, ports: MergePorts): StateMerge {
@@ -126,7 +147,8 @@ export function mergeStateFields(baseSide: ValidatedDocument | null | undefined,
   const original = base && expandArchived(base), left = expandArchived(mine), right = expandArchived(theirs);
   const textCtx = textMergeContext(ports.decode, original, left, right, mergedTags as TagEntry[]);
   const layout = mergeSceneLayout(original, left, right,
-    mergeRows(original, left, right, { text: textCtx, conflicts: conflicts, stats: stats, clock: ports.clock, editor: ports.editor }));
+    mergeRows(original, left, right, { text: textCtx, conflicts: conflicts, stats: stats, clock: ports.clock, editor: ports.editor }),
+    sceneNameCards(base, mine, theirs, conflicts));
   const mineHidden = new Set(archivedBeats(mine).map(row => row.id));
   const theirHidden = new Set(archivedBeats(theirs).map(row => row.id));
   const hidden = new Set([...mineHidden, ...theirHidden]);
@@ -136,16 +158,25 @@ export function mergeStateFields(baseSide: ValidatedDocument | null | undefined,
   }
   const projected = { rows: layout.rows, sections: layout.sections, archivedBeats: undefined as unknown };
   if (hidden.size) projectArchive(projected, hidden);
-  const comments = mergeComments(base, mine, theirs);
+  const comments = mergeComments(base, mine, theirs, ports.commentMerge, conflicts);
   const title = mergeTitle(base, mine, theirs, conflicts);
-  conflicts.forEach(function (c) { comments.push(conflictComment(c, ports)); });
 
+  let mineInBeats: ReadonlySet<string> | null = null;
   const run: FieldRun = {
     base: base, mine: mine, theirs: theirs, out: {},
     tagField: tagField, tags: mergedTags, peopleField: peopleField, people: mergedPeople, survives: survives,
-    rows: projected.rows, archive: projected.archivedBeats, sections: projected.sections, comments: comments, title: title
+    rows: projected.rows, archive: projected.archivedBeats, sections: projected.sections, comments: comments, title: title,
+    keepLost: function (record, m, t, name) {
+      // why: a shot with a line here took its name and description from that beat, which merges them and keeps a lost edit
+      if ((record.field === "name" || record.field === "desc") && record.list === "brollShots" && (mineInBeats ??= ports.shotsInBeats(left)).has(record.id)) return;
+      conflicts.push({ rowId: null, field: RECORD_CONFLICT_FIELD, mine: m, theirs: t, name: String(name || ""), record });
+    }
   };
   fields.forEach(function (f) { strategyFor(f)(f, run); });
+  conflicts.forEach(function (c) {
+    const card = conflictComment(c, ports);
+    if ((c.record?.list !== "comments" && c.record?.list !== "sections") || !comments.some(existing => existing.id === card.id)) comments.push(card);
+  });
   repointOwners([run.out.productionTags, run.out.brollShots], personIdRemap(sidePeople, run.out.people as PersonList));
   return { merged: run.out, conflicts: conflicts, stats: stats };
 }

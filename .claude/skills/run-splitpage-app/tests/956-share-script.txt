@@ -41,6 +41,8 @@ wait document.querySelector('[data-ownership-decision=accept]:not(:disabled)')
 expect document.querySelector('[data-ownership-entry=incoming]').textContent.includes('Script ID other-script')
 expect document.querySelector('[data-ownership-entry=incoming]').textContent.includes('From Sam (sender) to Suite host (suite-account)')
 expect document.querySelector('[data-sharing-members]').hidden && document.querySelector('[data-restore-permission]').hidden
+expect getComputedStyle(document.querySelector('#shared-popover summary')).display === 'none' && getComputedStyle(document.querySelector('#shared-popover fieldset')).borderTopStyle === 'none'
+expect (()=>{const a=document.querySelector('[data-ownership-decision=accept]').getBoundingClientRect(),d=document.querySelector('[data-ownership-decision=decline]').getBoundingClientRect();return d.left-a.right>=8||d.top-a.bottom>=8})()
 click [data-ownership-decision=decline]
 wait document.querySelector('[data-ownership-entry=incoming]').textContent.includes('This offer was declined.')
 expect !document.querySelector('[data-ownership-decision=accept]')

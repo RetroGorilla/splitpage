@@ -1,0 +1,53 @@
+open /index.html?solo-format4=1
+viewport 1440 950
+wait window.__sharedTest && window.__splitpageFormats
+eval window.F=__splitpageFormats;window.S=__sharedTest;window.q=s=>document.querySelector(s);window.list=()=>{q('#btn-file').click();q('[data-file-action="archived-beats"]').click()};window.picks=[];window.showSaveFilePicker=()=>{picks.push('save');return Promise.reject(new DOMException('cancelled','AbortError'))};F.openFile(new File([JSON.stringify({schema:2,title:'Archive shortcuts',rows:[{id:'r1',audioText:'Read this'},{id:'r2',audioText:'Archive this'}]})],'archive.splitpage'))
+wait F.state().title==='Archive shortcuts'
+key ctrl KeyK
+wait !q('#cmdk').hidden
+jsclick #cmdk-list [data-cmd="archived-beats"]
+wait q('.beat-archive[open]')
+expect q('.beat-archive[open]').textContent.includes('No archived beats')
+key ctrl KeyK
+expect q('#cmdk').hidden
+key ctrl KeyS
+expect picks.length===0
+expect document.activeElement.closest('.beat-archive')!==null
+key Escape
+wait !q('.beat-archive[open]')
+eval if(!q('#cmdk').hidden)q('#cmdk-close').click();true
+key ctrl KeyK
+wait !q('#cmdk').hidden
+key Escape
+wait q('#cmdk').hidden
+key ctrl KeyS
+wait picks.length===1
+eval q('#rows .row[data-id="r2"] .row-more').click();q('[data-action="archive-row"][data-id="r2"]').click();true
+wait F.state().archivedBeats?.length===1
+eval list();true
+wait q('.beat-archive[open] p button')
+expect !q('.beat-archive[open] p button').disabled
+click .beat-archive[open] p button
+wait (F.state().archivedBeats?.length??0)===0
+eval q('#rows .row[data-id="r2"] .row-more').click();q('[data-action="archive-row"][data-id="r2"]').click();true
+wait F.state().archivedBeats?.length===1
+eval (async()=>{const said=[],log=console.error;console.error=(...args)=>{said.push(args.map(a=>String(a?.stack??a)).join(' '));log(...args)};const why=r=>r.ok?'ok':r.reason;try{const entered=why(await S.enter());const state=S.snapshot();const left=why(await S.leave());const viewer=why(await S.enterRetained({deployment:'archive-viewer',script:'fixture',relayUrl:'ws://127.0.0.1:'+location.port,invitation:{token:'fixture',state,readOnly:true}}));window.switches=[entered,left,viewer].join()}finally{console.error=log}return [switches,...said].join(' | ')})()
+expect switches === 'ok,ok,ok'
+wait q('#rows .cell-editable[data-field="audioText"]').getAttribute('contenteditable')==='false'
+eval list();true
+wait q('.beat-archive[open] p span')
+expect q('.beat-archive[open] p span').textContent.includes('Archive this')
+expect q('.beat-archive[open] p button').disabled
+expect q('.beat-archive[open]').textContent.includes('read-only access')
+expect S.read().app.archivedBeats.length===1
+key Escape
+wait !q('.beat-archive[open]')
+viewport 390 844
+jsclick #shared-pill
+wait q('#shared-popover').matches(':popover-open') && q('#shared-popover').getAttribute('aria-modal')==='true'
+key ctrl KeyK
+expect q('#cmdk').hidden && q('#shared-popover').matches(':popover-open')
+key Escape
+wait !q('#shared-popover').matches(':popover-open')
+key ctrl KeyK
+wait !q('#cmdk').hidden

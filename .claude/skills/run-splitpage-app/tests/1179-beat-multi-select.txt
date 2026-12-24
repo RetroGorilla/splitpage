@@ -136,6 +136,8 @@ expect T.ids().length === 0
 eval out()
 key ctrl KeyZ
 wait F.state().rows[0].status === 'todo'
+eval window.checkRowsAgainstReference = function (cell) { var differences = window.__renderTest.compareRows(cell); if (differences.length) throw new Error(JSON.stringify(differences)); return true; };
+expect checkRowsAgainstReference()
 eval out()
 
 mouse ctrl click pt(cell('r4', 'audioText').querySelector('.cmt-anchor'))
@@ -180,6 +182,7 @@ key Delete
 wait ids() === 'r5,r6'
 key ctrl KeyZ
 wait ids() === 'r1,r2,r3,r4,r5,r6,r7'
+expect checkRowsAgainstReference()
 expect !row('r5')
 eval T.select('r4', 'r7')
 expect T.ids().join() === 'r4,r7'
@@ -195,6 +198,7 @@ wait F.state().rows.length === 0
 wait document.querySelector('#rows .empty-state')
 key ctrl KeyZ
 wait ids() === 'r1,r2,r3,r4,r5,r6,r7'
+expect checkRowsAgainstReference()
 eval out()
 sleep 300
 

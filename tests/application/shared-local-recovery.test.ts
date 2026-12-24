@@ -104,13 +104,13 @@ test("shared reload refuses the project and import routes before conflict, desti
   const unused = recorder(calls);
   const notices = fakeNotices();
   const ports: LocalFilesOwnerPorts = {
-    opening: { track: work => work() },
+    opening: { track: work => work(), bytesRead: unused("bytes read"), protect: unused("opening protection") },
     entry: { before: () => null },
     capability: SHARED, document: { current: unused("current") }, session: { epoch: unused("epoch"), noteAbsorbedDirty: unused("dirty"), noteReload: unused("reload") },
-    transitions: { open: unused("open") }, history: { keep: unused("snapshot") }, saving: { confirmSavedNow: unused("confirm") }, saves: { unsaved: unused("unsaved"), changes: unused("changes") }, writes: { inFlight: unused("writes") }, timers: { start: unused("timer"), stop: unused("timer") }, settleInput: unused("settleInput"),
-    conflicts: { close: unused("close") }, location: { amendHome: unused("amend home"), setHome: unused("set home"), fileHome: unused("file home"), importHome: unused("import home") },
+    transitions: { open: unused("open") }, history: { keep: unused("snapshot") }, saving: { confirmSavedNow: unused("confirm") }, saves: { unsaved: unused("unsaved"), changes: unused("changes") }, writes: { inFlight: unused("writes"), onWritten: unused("watch writes") }, timers: { start: unused("timer"), stop: unused("timer") }, settleInput: unused("settleInput"),
+    conflicts: { current: unused("current conflict"), close: unused("close") }, location: { amendHome: unused("amend home"), setHome: unused("set home"), fileHome: unused("file home"), importHome: unused("import home") }, isOpen: unused("open file"),
     lastFile: { permitted: () => true, load: unused("last file"), remember: unused("remember"), forget: unused("forget") }, syncIdentity: unused("identity"), stamps: { stampRow: unused("stamp") },
-    notices: { ...notices.notices, busy: { begin: unused("busy"), end: unused("end busy") } }, resetProductionPanel: unused("reset"), panels: { close: unused("panel") }, undo: { flush: unused("flush") },
+    notices: { ...notices.notices, busy: { begin: unused("busy"), end: unused("end busy") } }, resetProductionPanel: unused("reset"), panels: { close: unused("panel") },
     imports: { parseProjectFileState: unused("parse"), docxToRows: unused("docx"), csvToRows: unused("csv"), detectTwoColumnFormat: unused("detect"), parseImportRows: unused("rows"), normalizeImportedRows: unused("normalize") },
     text: { sanitizeHtml: unused("sanitize") }, preferences: { defaultWpm: unused("reading speed") }, resumeNeeded: unused("resume"), desktop: { running: unused("desktop"), openFileDialog: unused("dialog"), openDroppedScript: unused("drop"),routeOpen: unused("route"), openFailed: unused("open failed") },
     files: { read: unused("read"), text: unused("read text"), permission: unused("permission"), openPicker: null, desktopHandle: unused("handle"), checkConflict: unused("conflict"), createWritable: unused("writer") },

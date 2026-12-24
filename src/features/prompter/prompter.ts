@@ -1,6 +1,7 @@
 import { endsSentence } from "../../core/text/sentences.ts";
 import { flowOf } from "../../core/flow/flow.ts";
 import { numberHtml } from "../common/number-html.ts";
+import { sizePrompterBar } from "./bar-fit.ts";
 import { VOICE_FLOW_MS, voiceJump } from "./voice-match.ts";
 import { VOICE_NOT_MATCHING, isClearableVoiceWarning, voiceLostPlace, voiceWarningText } from "./voice-warnings.ts";
 import { estimatedSeconds, formatTimecode, rowSeconds } from "../../core/production/timing.ts";
@@ -92,7 +93,6 @@ interface PrompterState {
   readingAnchor: ReadingAnchor | null;
   prompterWakeLock: WakeLockSentinel | null;
   beatRowIds: string[];
-  beatScenes: string[];
   beatWordStart: number[];
   beatWordEnd: number[];
   promptBeatIndex: number;
@@ -139,7 +139,6 @@ function freshState(): PrompterState {
     readingAnchor: null,
     prompterWakeLock: null,
     beatRowIds: [],
-    beatScenes: [],
     beatWordStart: [],
     beatWordEnd: [],
     promptBeatIndex: -1,
@@ -161,8 +160,6 @@ let wakeLockGen = 0;
 let prompterLeaveSeq = 0;
 let searching = false;
 const viewListeners = new Set<() => void>();
-const PHONE_BAR_QUERY = "(max-width: 760px)";
-const SHORT_WINDOW_QUERY = "(max-height: 820px)";
 let prompterReturnFocus: HTMLElement | null = null;
 let controlsHidden = false;
 let controlsHiddenByVoice = false;
@@ -249,23 +246,19 @@ export function buildPrompterContent(): void {
     state.speakable.push(i);
     state.speakNorms.push(w.norm);
   });
+  if ((ports.state.voiceFollowing() || state.voiceStarting) &&
+      !state.promptWords.some(word => /[\p{L}\p{N}]/u.test(word.el.textContent ?? ""))) stopVoiceFollow();
   state.wordCursor = -1;
   state.speakCursor = -1;
   state.readingAnchor = null;
 
   state.beatRowIds = [];
-  state.beatScenes = [];
-  const sceneNames = new Map<string, string>();
-  for (const group of ports.document.numbering().scenes) {
-    for (let i = group.start; i < group.end; i++) sceneNames.set((doc.rows[i] as { id: string }).id, group.letter + (group.name ? " " + group.name : ""));
-  }
   state.beatWordStart = [];
   state.beatWordEnd = [];
   let cursor = 0;
   beatEntries.forEach(function (e) {
     const n = e.view ? e.view.words : 0;
     state.beatRowIds.push(e.id);
-    state.beatScenes.push(sceneNames.get(e.id) ?? "");
     state.beatWordStart.push(cursor);
     cursor += n;
     state.beatWordEnd.push(cursor);
@@ -413,12 +406,14 @@ export function updatePrompterStatus(): void {
   }
 
   const posEl = document.getElementById("pp-scene-pos");
-  const number = ports.document.numbering().beats[state.beatRowIds[beat] ?? ""]?.full ?? "";
+  const numbered = ports.document.numbering().beats[state.beatRowIds[beat] ?? ""];
+  const number = numbered?.full ?? "";
   if (posEl && posEl.textContent !== number) posEl.innerHTML = numberHtml(number);
   setText(document.getElementById("pp-scene-pos-sr"), beat === -1 ? "" : "Beat " + number + ", " + state.beatRowIds.length + " beats");
   setText(document.getElementById("pp-scene-start"), beat === -1 ? "" : formatTimecode(state.beatStartSec[beat] as number));
   const sceneEl = document.getElementById("pp-section");
-  const sceneName = beat === -1 ? "" : state.beatScenes[beat] ?? "";
+  const scene = numbered?.scene;
+  const sceneName = scene ? scene.letter + (scene.name ? " " + scene.name : "") : "";
   if (sceneEl) { setText(sceneEl, sceneName); sceneEl.hidden = !sceneName; sceneEl.title = sceneName; }
   const read = Math.round(elapsed);
   const total = Math.round(state.promptTotalSec);
@@ -570,25 +565,7 @@ function updatePrompterLayout(): void {
 
 function fitPrompterBar(): boolean {
   if (!ports.state.isOpen()) return false;
-  const el = document.getElementById("prompter") as HTMLElement;
-  const was = el.classList.contains("pp-bar-compact");
-  el.classList.toggle("pp-bar-compact", barNeedsCompact(el));
-  return was !== el.classList.contains("pp-bar-compact");
-}
-
-function barNeedsCompact(el: HTMLElement): boolean {
-  const bar = el.querySelector<HTMLElement>(".prompter-bar");
-  if (!bar || typeof window.matchMedia !== "function" || window.matchMedia(PHONE_BAR_QUERY).matches) return false;
-  if (window.matchMedia(SHORT_WINDOW_QUERY).matches) return true;
-  if (controlsHidden) return el.classList.contains("pp-bar-compact");
-  el.classList.remove("pp-bar-compact");
-  el.classList.add("pp-bar-measure");
-  const contentRight = bar.getBoundingClientRect().right - (parseFloat(getComputedStyle(bar).paddingRight) || 0);
-  const overflows = bar.scrollWidth > bar.clientWidth + 1 || Array.prototype.some.call(bar.children, function (child: Element) {
-    return child.getBoundingClientRect().right > contentRight + 1;
-  });
-  el.classList.remove("pp-bar-measure");
-  return overflows;
+  return sizePrompterBar(document.getElementById("prompter") as HTMLElement, controlsHidden);
 }
 
 function refitPrompterBar(): void {
@@ -764,7 +741,7 @@ function rebuildForBeatChange(): void {
   const readingWord = Math.min(Math.floor(readingPosition(scroller)), state.promptWords.length - 1);
   const reading = wordPlace(readingWord);
   const readingShift = reading ? (state.promptWords[readingWord] as PromptWord).el.offsetTop - scroller.scrollTop : 0;
-  const spoken = ports.state.voiceFollowing() ? wordPlace(state.wordCursor) : null;
+  const spoken = ports.state.voiceFollowing() || state.voiceStarting ? wordPlace(state.wordCursor) : null;
   const beatRows = state.promptBeatIndex === -1 ? null : state.beatRowIds.slice(state.promptBeatIndex);
   const findPlace = state.promptBeatFind ? wordPlace(state.promptBeatFind.word) : null;
   const cued = state.cuedWord === readingWord;
@@ -802,7 +779,11 @@ function cancelBeatRebuild(): void {
 function hearBeatChange(change: ChangeSet): void {
   if (change.whole || change.rowsMoved || change.rowsInserted.length > 0 || change.rowsRemoved.length > 0) {
     rebuildForBeatChange();
-  } else if (beatRebuildFrame === null && change.cells.some((cell) => cell.field === "audioText" || (cell.field === "status" && filtersShot()))) {
+    return;
+  }
+  if (change.docFields.includes("sections")) updatePrompterStatus();
+  if (beatRebuildFrame === null && (change.docFields.includes("wordsPerMinute") || change.cells.some((cell) =>
+      cell.field === "audioText" || cell.field === "lengthSeconds" || (cell.field === "status" && filtersShot())))) {
     beatRebuildFrame = requestAnimationFrame(() => {
       beatRebuildFrame = null;
       rebuildForBeatChange();
@@ -821,12 +802,22 @@ function advanceBeatAfterAutoPause(): void {
 
 export function setPrompterBeatMode(on: boolean): void {
   on = !!on;
-  if (on === state.promptBeatMode) return;
-  state.promptBeatMode = on;
+  if (on === ports.preferences.prompterFlag("prompterSceneMode") && on === state.promptBeatMode) return;
+  applyBeatMode(on, false);
   ports.preferences.setPrompterFlag("prompterSceneMode", on);
+}
+
+function applyBeatMode(on: boolean, keepPlace: boolean): void {
+  state.promptBeatMode = on;
   updatePrompterBeatModeUI();
-  if (on) cueBeatForCurrentPosition();
-  else { state.promptBeatIndex = -1; state.promptBeatEnd = null; state.promptBeatFind = null; }
+  if (!on) { state.promptBeatIndex = -1; state.promptBeatEnd = null; state.promptBeatFind = null; }
+  else if (!keepPlace) cueBeatForCurrentPosition();
+  else if (ports.state.isOpen() && state.promptWords.length) {
+    const scroller = document.getElementById("prompter-scroll") as HTMLElement;
+    state.promptBeatIndex = beatAtWord(readingPosition(scroller));
+    state.promptBeatEnd = measureBeatEnd(scroller);
+    updateBeatReadout();
+  }
 }
 
 function lockPageScrollWhenArrived(el: HTMLElement): void {
@@ -849,6 +840,7 @@ function clearLeavingWhenGone(el: HTMLElement, seq: number): void {
 export function openPrompter(): void {
   if (!ports.state.isOpen()) prompterReturnFocus = document.activeElement as HTMLElement | null;
   ports.panels.closeAll();
+  readPrompterSwitches();
   buildPrompterContent();
   const el = document.getElementById("prompter") as HTMLElement;
   prompterLeaveSeq++;
@@ -867,7 +859,6 @@ export function openPrompter(): void {
   applyPrompterDefaultSize();
   applyPrompterSize();
   applyPrompterOrientation();
-  fitPrompterBar();
   updatePrompterBeatModeUI();
   if (state.promptBeatMode) cueBeatForCurrentPosition();
   updateVoiceAvailability();
@@ -914,7 +905,7 @@ export function closePrompter(): void {
 
 export function setPrompterPlaying(on: boolean): void {
   if (on && (searching || ports.state.isPlaying())) return;
-  if (on && ports.state.voiceFollowing()) stopVoiceFollow();
+  if (on && (ports.state.voiceFollowing() || state.voiceStarting)) stopVoiceFollow();
   ports.state.setPlaying(on);
   const btn = document.getElementById("pp-play") as HTMLElement;
   const icon = btn.querySelector("use");
@@ -1089,7 +1080,20 @@ function hearMicrophones(): void {
   const owner = ports;
   const stopPreferences = ports.changes.onChange(function (change) {
     if (ports !== owner) return;
-    if (change.name === "prompterColor" && change.elsewhere) applyTextColor(ports.preferences.prompterColor());
+    const name = change.name;
+    if (name === "prompterMirror" || name === "prompterFlip") {
+      const mirror = ports.preferences.prompterFlag("prompterMirror");
+      const flip = ports.preferences.prompterFlag("prompterFlip");
+      if (mirror !== prompterMirror || flip !== prompterFlip) {
+        prompterMirror = mirror;
+        prompterFlip = flip;
+        applyPrompterOrientation();
+      }
+    } else if (name === "prompterSceneMode") {
+      const on = ports.preferences.prompterFlag(name);
+      if (on !== state.promptBeatMode) applyBeatMode(on, true);
+    } else if (name === "hideShot") rebuildForBeatChange();
+    else if (name === "prompterColor" && change.elsewhere) applyTextColor(ports.preferences.prompterColor());
     if (change.name !== "microphone") return;
     refreshMicrophoneChoices();
     const running = ports.state.voiceFollowing() || state.voiceStarting;
@@ -1479,7 +1483,7 @@ export async function startVoiceFollow(): Promise<void> {
 }
 
 export function stopVoiceFollow(): void {
-  const wasActive = ports.state.voiceFollowing();
+  const wasActive = ports.state.voiceFollowing() || state.voiceStarting;
   voiceSession++;
   ports.state.setVoiceFollowing(false);
   state.voiceStarting = false;
@@ -1600,6 +1604,12 @@ export function wireTagEntityContainer(id: string, rootClick: (event: MouseEvent
   return ports.installTagEntityContainer(id, rootClick);
 }
 
+function readPrompterSwitches(): void {
+  prompterMirror = ports.preferences.prompterFlag("prompterMirror");
+  prompterFlip = ports.preferences.prompterFlag("prompterFlip");
+  state.promptBeatMode = ports.preferences.prompterFlag("prompterSceneMode");
+}
+
 export function startPrompter(nextPorts: PrompterFeaturePorts): PrompterRuntime {
   let dismissSearch: (() => void) | null = null;
   function disposeRuntime() {
@@ -1609,11 +1619,7 @@ export function startPrompter(nextPorts: PrompterFeaturePorts): PrompterRuntime 
   }
   cancelBeatRebuild();
   ports = nextPorts;
-  prompterMirror = ports.preferences.prompterFlag("prompterMirror");
-
-  prompterFlip = ports.preferences.prompterFlag("prompterFlip");
-
-  state.promptBeatMode = ports.preferences.prompterFlag("prompterSceneMode");
+  readPrompterSwitches();
 
   let withdrawHook: (() => void) | null = null;
   exposeTestHook("__prompterTest", (): PrompterTestHooks => ({
@@ -1700,9 +1706,9 @@ export function startPrompter(nextPorts: PrompterFeaturePorts): PrompterRuntime 
     isOpen: function () { return ports.state.isOpen(); },
     skipShot: function () { return ports.state.skipsShot(); },
     setSkipShot: function (value) { ports.state.setSkipShot(value); },
-    mirror: function () { return prompterMirror; },
-    flip: function () { return prompterFlip; },
-    beatMode: function () { return !!state.promptBeatMode; },
+    mirror: function () { return ports.state.isOpen() ? prompterMirror : ports.preferences.prompterFlag("prompterMirror"); },
+    flip: function () { return ports.state.isOpen() ? prompterFlip : ports.preferences.prompterFlag("prompterFlip"); },
+    beatMode: function () { return ports.state.isOpen() ? !!state.promptBeatMode : ports.preferences.prompterFlag("prompterSceneMode"); },
     controlsHidden: function () { return controlsHidden; },
     dispose: function () {
       stopDocumentChanges();

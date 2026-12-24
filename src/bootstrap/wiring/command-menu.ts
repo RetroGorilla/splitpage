@@ -4,6 +4,7 @@ import { startCommandMenu as mountCommandMenu } from "../../features/command-men
 import type { CommandMenuMount, CommandMenuPorts } from "../../features/command-menu/ports.ts";
 import { owned } from "../../features/routing/owned.ts";
 import { actions } from "./ports/actions.ts";
+import { documentReader } from "./ports/document.ts";
 import { selection } from "./ports/editing.ts";
 import { exports } from "./ports/files.ts";
 import { askingFromLauncher, launcherShown, screen } from "./ports/screen.ts";
@@ -16,7 +17,7 @@ const commandMenu = owned<CommandMenuMount>();
 export function mountCommandMenuFeature(): CommandMenuMount {
   return commandMenu.replace(() => {
     const ports: CommandMenuPorts = {
-      actions, selection, exports,
+      actions, selection, exports, document: documentReader,
       screen: { askingFromLauncher, launcherShown },
       exportActionName, exportActionReason, runExportAction: (...args: Parameters<ReturnType<typeof localFileMenuControls>["runExportAction"]>) => localFileMenuControls().runExportAction(...args), fileMenuOpen, refreshFileMenu
     };

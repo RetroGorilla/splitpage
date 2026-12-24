@@ -3,6 +3,8 @@ import { after, mock, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
 import { openSolo, splitCell, typeAt } from "./_solo-format4.mjs";
+import { restoreDesktop, useDesktopForTest } from "../adapters/desktop/desktop-port.ts";
+import { makeFakeDesktopBackend } from "../adapters/desktop/fake-desktop.ts";
 import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
@@ -10,14 +12,16 @@ import { startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
 import { currentHome, setHome } from "../bootstrap/wiring/location-owner.ts";
 import { autoSavePolicy, fileConflicts, requestSave, resumeAutoSave, saveBusy, saveDoc, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
+import { appActions } from "../bootstrap/wiring/ports/actions.ts";
 
+globalThis.SPLITPAGE_COLLAB_UI = true;
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
 window.Range.prototype.getClientRects = () => [];
 localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 await bootApp();
 mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_700_000_000_000 });
-after(() => { mock.timers.reset(); return closeApp(); });
+after(() => { delete globalThis.SPLITPAGE_COLLAB_UI; mock.timers.reset(); return closeApp(); });
 
 let ids = 0;
 const freshId = () => "d" + (++ids).toString(16).padStart(32, "a");
@@ -243,5 +247,38 @@ for (const format4 of [false, true]) {
     await wait(20000);
     assert.equal(file.commits.length, before);
     assert.deepEqual(await window.__sharedTest.leave(), { ok: true });
+  });
+
+  beat("trying to share during a first Save still autosaves the newer words", async t => {
+    const { file, saving } = await firstSaveTypedInto(t, format4);
+    let released = false;
+    t.after(() => { if (!released) file.releaseOp("write"); });
+    let creates = 0;
+    useDesktopForTest({
+      ...makeFakeDesktopBackend(), isDesktop: true,
+      relayOwner: { status: async () => ({ address: "https://relay.example" }) },
+      shareScript: {
+        create: async () => { creates++; return { kind: "unreachable" }; },
+        abandon: async () => true, complete: async () => true
+      }
+    });
+    t.after(restoreDesktop);
+    assert.equal(appActions.invoke("share-script", "menu").kind, "ran");
+    const dialog = document.getElementById("share-script-modal");
+    const start = dialog.querySelector("[data-share=start]");
+    await turns();
+    assert.equal(start.hidden, false);
+    start.click();
+    await turns();
+    assert.equal(creates, 0);
+    assert.equal(autoSavePolicy().halted(), "");
+    dialog.querySelector("[data-share=close]").click();
+    restoreDesktop();
+    file.releaseOp("write");
+    released = true;
+    assert.equal((await saving).kind, "saved");
+    assert.equal(written(file), "First. One.");
+    await wait(2500);
+    assert.deepEqual([written(file), file.commits.length, unsavedChanges()], ["Newer. First. One.", 2, false]);
   });
 }

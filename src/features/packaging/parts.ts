@@ -1,5 +1,8 @@
-import type { Packaging } from "../../core/document/packaging.ts";
+import { THUMBNAIL_NOTE_MAX } from "../../core/document/packaging.ts";
+import type { Packaging, PackagingThumbnail } from "../../core/document/packaging.ts";
 import { sameSpot } from "../common/open-boxes.ts";
+import type { TextBox } from "../common/open-boxes.ts";
+import { noteToSave, replacing } from "../common/same-box.ts";
 import type { PackagingPorts } from "./ports.ts";
 
 export type PackagingDrag = { readonly kind: "thumb" | "title"; readonly id: string };
@@ -42,6 +45,18 @@ export function iconButton(document: Document, act: string, iconId: string, labe
   button.title = label;
   button.append(icon(document, iconId));
   return button;
+}
+
+export function writeTileField(field: TextBox, thumb: PackagingThumbnail, ports: Pick<PackagingPorts, "writers" | "notices" | "collaboration">): void {
+  const named = field.matches(".pk-tile-name"), { renameThumbnail, setThumbnailNote } = ports.writers;
+  const note = named ? null : noteToSave(field as HTMLTextAreaElement, thumb.note, THUMBNAIL_NOTE_MAX, ports.notices);
+  const told = named ? replacing(field, ports.collaboration.snapshot().active ? thumb.name : null, ports.notices) : null;
+  if (!named && !note) return;
+  const value = note ? note.text : field.value;
+  if (value !== (named ? thumb.name : thumb.note) && !(named ? renameThumbnail : setThumbnailNote)(thumb.id, value)) return;
+  field.defaultValue = value;
+  note?.wrote();
+  told?.();
 }
 
 export function letterFor(index: number): string {

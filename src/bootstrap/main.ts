@@ -6,6 +6,7 @@ import { startGalleryStore } from "../adapters/storage/02d-gallery.ts";
 import { mountPageEntry } from "./startup/page-entry.ts";
 import { mountDocumentIdentityOwner } from "./wiring/document-identity.ts";
 import { mountSessionMergeOwner } from "./wiring/session-merge.ts";
+import { settleBeforeCapture } from "./wiring/settle-document-input.ts";
 import { mountHistoryOwner } from "./wiring/history.ts";
 import { mountScreenStateOwner } from "./wiring/screen-state.ts";
 import { mountBeatStatusFeature } from "./wiring/beat-status.ts";
@@ -83,7 +84,7 @@ function mountAndStart(wiring: ReturnType<typeof wireLegacyApp>): void {
   mountDocumentIdentityOwner();
   mountBlobStore();
   startGalleryStore();
-  const sessionMerge = mountSessionMergeOwner();
+  const sessionMerge = mountSessionMergeOwner(settleBeforeCapture);
   mountHistoryOwner();
   mountScriptPlaceFeature();
   mountRowsRenderFeature();

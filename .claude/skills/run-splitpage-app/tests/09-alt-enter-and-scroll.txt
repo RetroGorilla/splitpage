@@ -28,11 +28,14 @@ expect document.querySelectorAll('#rows .row').length == 2
 expect document.querySelectorAll('#rows .row')[0].querySelector('.audio-cell .cell-editable').textContent.indexOf('Today I want') > 0
 expect document.activeElement.getAttribute('data-field') == audioText
 expect document.activeElement.closest('.row') === document.querySelectorAll('#rows .row')[0]
+eval window.checkRowsAgainstReference = function (cell) { var differences = window.__renderTest.compareRows(cell); if (differences.length) throw new Error(JSON.stringify(differences)); return true; };
+expect checkRowsAgainstReference()
 # redo the same split so the sections below see the state they expect
 eval (function(){var c=document.querySelector('#rows .row .audio-cell .cell-editable');var t=c.firstChild;var i=t.nodeValue.indexOf('Today');var r=document.createRange();r.setStart(t,i);r.collapse(true);var s=getSelection();c.focus();s.removeAllRanges();s.addRange(r);return i;})()
 key alt Enter
 sleep 500
 expect document.querySelectorAll('#rows .row').length == 3
+expect checkRowsAgainstReference()
 
 # --- Alt+Enter on the VISUAL column: the audio column stays put -------------
 eval (function(){var c=document.querySelectorAll('#rows .row')[1].querySelector('.visual-cell .cell-editable');c.focus();var r=document.createRange();r.selectNodeContents(c);r.collapse(false);var s=getSelection();s.removeAllRanges();s.addRange(r);return true;})()
@@ -45,6 +48,7 @@ expect document.querySelectorAll('#rows .row').length == 4
 expect document.activeElement.getAttribute('data-field') == visualText
 expect document.querySelectorAll('#rows .row')[1].querySelector('.audio-cell .cell-editable').textContent.indexOf('Today I want') === 0
 expect document.querySelectorAll('#rows .row')[2].querySelector('.audio-cell .cell-editable').textContent.length === 0
+expect checkRowsAgainstReference()
 
 # --- a comment's row pointer follows an Alt+Enter split too -----------------
 # The writer's plain Enter already has to move a comment anchor with the text
@@ -57,6 +61,7 @@ expect document.querySelectorAll('#rows .row')[2].querySelector('.audio-cell .ce
 eval (function(){var a=document.querySelector('#rows .cmt-anchor[data-cmt="c1"]');var cell=a.closest('.cell-editable');var r=document.createRange();r.setStartBefore(a);r.collapse(true);var s=getSelection();cell.focus();s.removeAllRanges();s.addRange(r);return a.textContent;})()
 key alt Enter
 sleep 500
+expect checkRowsAgainstReference()
 # where the anchored text actually ended up...
 eval (function(){var a=document.querySelector('#rows .cmt-anchor[data-cmt="c1"]');var rows=Array.from(document.querySelectorAll('#rows .row'));window.__anchorRow = rows.indexOf(a.closest('.row'));return window.__anchorRow;})()
 # ...and what the comments panel says about it. These must agree.

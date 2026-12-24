@@ -1,11 +1,10 @@
 import type { OpenBoxNames, WriteOpenBoxes } from "../editing/open-boxes.ts";
 import type { NoticePort } from "../effects/ports.ts";
-import type { OpenedProjectState } from "../formats/project-file-services.ts";
+import type { AfterProjectRead, OpenedProjectState } from "../formats/project-file-services.ts";
 import type { DocumentPlace } from "../location/document-place.ts";
 import type { DocumentReader } from "../session/document-reader.ts";
 import type { StandaloneDocumentSession } from "../session/document-session.ts";
-import type { OperationContext } from "../session/operation.ts";
-import type { DocumentDestination, HistoryPort } from "../transitions/ports.ts";
+import type { DocumentDestination, DocumentOpeningActivity, HistoryPort, OpeningProtection } from "../transitions/ports.ts";
 import type { Transitions } from "../transitions/transitions.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import type { MergedStates } from "../../core/merge-states.ts";
@@ -42,7 +41,8 @@ export interface DraftFileHandle {
 export type DraftParsedFile =
   | (OpenedProjectState & { readonly docIdEmbedded: boolean; readonly error?: undefined })
   | { readonly error: "unreadable" }
-  | { readonly error: "not-splitpage" };
+  | { readonly error: "not-splitpage" }
+  | { readonly error: "cancelled" };
 
 export type DraftOpening = {
   readonly kind: "file";
@@ -55,8 +55,8 @@ export type DraftOpening = {
 export interface DraftRecovery {
   readonly draftResume: () => DraftResume;
   readonly desktopDrafts: () => DesktopDraftStore;
-  readonly captureRestore: () => OperationContext;
-  readonly stillRestoring: (ctx: OperationContext) => boolean;
+  readonly protectOpening: () => OpeningProtection;
+  readonly bytesRead: DocumentOpeningActivity["bytesRead"];
   readonly applyStashedWork: ApplyStashedWork<ValidatedDocument, MergedStates>;
 }
 
@@ -67,7 +67,7 @@ export interface DraftsPorts {
   readonly clock: { readonly now: () => number };
   readonly timers: CaptureTimers;
   readonly report: (error: unknown) => void;
-  readonly settleInput?: () => void;
+  readonly settleInput?: () => string | null;
   readonly document: Pick<DocumentReader, "current">;
   readonly session: { readonly mergeBase: () => unknown; readonly noteAbsorbedDirty: StandaloneDocumentSession["settle"] };
   readonly place: Pick<DocumentPlace, "fileHome" | "importHome" | "writtenOut">;
@@ -88,7 +88,7 @@ export interface DraftsPorts {
   };
   readonly files: {
     readonly handle: (entry: unknown) => DraftFileHandle;
-    readonly parse: (file: unknown) => Promise<DraftParsedFile | null>;
+    readonly parse: (file: unknown, afterRead: AfterProjectRead) => Promise<DraftParsedFile | null>;
   };
   readonly recovery: DraftRecovery;
   readonly documentState: { readonly notify: () => void };
@@ -98,7 +98,7 @@ export interface DraftsMount {
   readonly flush: (opts?: { readonly keep?: boolean } | null) => Promise<DraftFlush>;
   readonly noteChange: () => void;
   readonly taker: DesktopDraftStore["taker"];
-  readonly applyTaken: (taken: unknown) => Promise<string>;
+  readonly applyTaken: (taken: unknown, protection?: OpeningProtection) => Promise<string>;
   readonly openUnsavedCopy: (doc: ValidatedDocument, keepLabel: string, notice: string) => void;
   readonly detachRefusal: () => DraftDetachRefusal | null;
   readonly detachSource: () => DraftDetach;

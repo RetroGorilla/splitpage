@@ -9,7 +9,7 @@ await bootApp();
 after(closeApp);
 
 const { exportFormats } = await import("../bootstrap/wiring/export-registry.ts");
-const { commandResults } = await import("../features/command-menu/command-menu.ts");
+const { commandResults, openCommandMenu, closeCommandMenu } = await import("../features/command-menu/command-menu.ts");
 const { localFileMenuControls } = await import("../bootstrap/wiring/local-files.ts");
 const {
   closeExportDialog, exportAgain, exportAgainItemState, exportActionReason, exportFileNameFor, exportSummary, lastExportAction,
@@ -157,6 +157,32 @@ test("an exporter's own availability reason greys it out everywhere", async () =
     dropCard();
   }
   assert.equal(files.files.length, 0);
+});
+
+test("command menu reuses the export snapshot while its query changes", t => {
+  const scrollIntoView = window.Element.prototype.scrollIntoView;
+  window.Element.prototype.scrollIntoView = () => {};
+  const captures = [];
+  const demo = demoExporter({ reason: doc => { captures.push(doc); return ""; } });
+  const dropCard = exportFormats.defineCard(CARD);
+  const drop = exportFormats.register(demo.decl);
+  t.after(() => {
+    closeCommandMenu(false);
+    window.Element.prototype.scrollIntoView = scrollIntoView;
+    drop();
+    dropCard();
+  });
+  assert.equal(openCommandMenu(), true);
+  const input = document.getElementById("cmdk-input");
+  const onOpen = captures.at(-1);
+  assert.ok(onOpen);
+  for (const query of ["z", "zebra"]) {
+    input.value = query;
+    input.dispatchEvent(new window.Event("input"));
+    assert.equal(document.querySelector('#cmdk-list [data-cmd="export-demo-sheet"]').getAttribute("aria-disabled"), null);
+  }
+  assert.ok(captures.length >= 3);
+  assert.ok(captures.every(doc => doc === onOpen));
 });
 
 test("the file name comes from the exporter that built the bytes, even if its registration changes mid-build", async () => {

@@ -160,7 +160,8 @@ test("the ports are the only source of time, ids and the editor's name", () => {
   mergeStateFields(base, mine, theirs, {
     decode: decode, ids: ids,
     clock: { nowIso: function () { clockReads++; return FIXED_ISO; } },
-    editor: function () { editorReads++; return EDITOR; }
+    editor: function () { editorReads++; return EDITOR; },
+    shotsInBeats: function () { throw new Error("no shot was lost"); }
   });
   assert.deepEqual([clockReads, editorReads, ids.minted.length], [1, 1, 0], "one stamped row, no conflict cards");
   assert.deepEqual(calls, [toHtml(ONE_M), toHtml(ONE_T), toHtml(ONE)], "only the cell both sides changed is read");

@@ -1,5 +1,6 @@
 import { owned } from "../../features/routing/owned.ts";
 import { documentReader as portDocument } from "./ports/document.ts";
+import { capabilities } from "./ports/capabilities.ts";
 import { edits as portEdits, undoControl as portUndo } from "./ports/editing.ts";
 import { notices as portNotices } from "./ports/effects.ts";
 import { text as portText } from "./ports/text.ts";
@@ -13,6 +14,7 @@ import type { PastePlace, BeatMedia, BeatMediaPorts, BeatPorts, Beats } from "..
 import { startBeatMedia as mountBeatMedia } from "../../features/rows/beat-media.ts";
 import { startBeatRows as mountBeats } from "../../features/rows/beats.ts";
 import { randomIds } from "../../adapters/identity/ids.ts";
+import { compressBeatPicture } from "../../adapters/images/image-compress.ts";
 import { cellEditing, rowDrag } from "./editor-owners.ts";
 import { deleteConfirmation } from "./production-editing-owners.ts";
 
@@ -22,6 +24,7 @@ const media = owned<BeatMedia>();
 export function mountBeatsFeature(): Beats {
   return beats.replace(function () {
     const ports: BeatPorts = {
+      capability: capabilities,
       settleBeforeDelete: () => !!sharedSession() || !activeBackend()?.flushForCapture?.(),
       document: portDocument,
       edits: portEdits,
@@ -52,6 +55,7 @@ export function mountBeatMediaFeature(): BeatMedia {
       notices: portNotices,
       ownership: portOwnership,
       pictures: portPictures,
+      compressPicture: compressBeatPicture,
       cells: { editGallery: (rowId, message, edit) => cellEditing().editGallery(rowId, message, edit) },
       text: portText,
       selection: { of: cellSelection, set: setCellSelection }

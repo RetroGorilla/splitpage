@@ -1,5 +1,9 @@
 import { owned } from "../../features/routing/owned.ts";
 import { startRowsRender } from "../../features/rows/render.ts";
+import { beatDropForReference } from "../../features/rows/beats.ts";
+import { sceneUiForReference } from "../../features/rows/scene-controls.ts";
+import { readTimeEditing } from "../../features/rows/read-time.ts";
+import { editedTagForReference } from "../../features/tags/plain-tags.ts";
 import type { RowsRenderPorts } from "../../features/rows/render-ports.ts";
 import { rememberCellSelection } from "../../features/common/cell-selection.ts";
 import type { ShotHiding } from "../../application/shot-hiding.ts";
@@ -14,10 +18,12 @@ import { personColors } from "./ports/person-colors.ts";
 import { renderDeletes, renderProduction, tagPanelState } from "./ports/production.ts";
 import { ids } from "./ports/identity.ts";
 import { shotHiding } from "./shot-hiding.ts";
-import { sceneView } from "./editor-owners.ts";
+import { rowDrag, sceneView } from "./editor-owners.ts";
 import { claimAppScroll } from "./follow-typed-caret.ts";
 import { tagGhost, updateTagGhost } from "../../features/tags/production-tags.ts";
 import { sharedMediaCaption } from "./ports/shared-media.ts";
+
+declare const SPLITPAGE_TEST_HOOKS: boolean | undefined;
 
 const render = owned<ReturnType<typeof startRowsRender>>();
 
@@ -51,6 +57,13 @@ export function mountRowsRenderFeature() {
       preferences: renderPreferences, view: tagView, readingPlace, notices, actions,
       deletes: renderDeletes, peer: peerProjection, tagPanel: tagPanelState, ids, production: renderProduction
     };
+    if (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) {
+      return startRowsRender(ports, () => ({
+        draggedBeats: rowDrag().draggingIds(), lengthBeat: readTimeEditing(), tagDraft: editedTagForReference(),
+        linkCell: renderEditing.selection().heldLink()?.cell ?? null,
+        beatDrop: beatDropForReference(), scene: sceneUiForReference()
+      }));
+    }
     return startRowsRender(ports);
   }, control => [
     () => sceneView().subscribe(control.render),

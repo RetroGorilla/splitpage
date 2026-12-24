@@ -1,9 +1,9 @@
 type ParsedImportTextRow = ReturnType<typeof parseAlternatingLines>[number];
 import { MD_DATA_NOTE, MD_EXPORT_TAIL_RE, columnIndicesFromHeader, isStackedSectionHeading, markdownExportScript, parseMarkdownTable } from "./markdown-table.ts";
-import { MD_BEAT_MEDIA_RE, signedAsStackedCommonMark, signedAsTableCommonMark } from "./stacked-markdown.ts";
+import { MD_BEAT_MEDIA_RE, MD_VISUAL_LEAD_RE, signedAsStackedCommonMark, signedAsTableCommonMark } from "./stacked-markdown.ts";
 
 function splitImportText(text: string, mode: string) {
-  const normalized = String(text || "").replace(/\r\n/g, "\n");
+  const normalized = String(text || "");
   if (mode === "paragraph") {
     const cells = spreadsheetColumn(normalized);
     if (cells) return cells;
@@ -26,8 +26,9 @@ const VISUAL_LABEL_RE = /^\s*(visual|video|scene|shot|b-?roll|image|screen)\s*:\
 const AUDIO_LABEL_RE = /^\s*(audio|vo|voiceover|voice-over|narration|dialogue|script)\s*:\s*(.*)$/i;
 
 export function detectTwoColumnFormat(text: string) {
-  if (parseStackedMarkdownExport(text, false)) return "stacked";
-  const norm = markdownExportScript(String(text || "")).replace(/\r\n/g, "\n");
+  const source = String(text || "").replace(/\r\n?/g, "\n");
+  if (parseStackedMarkdownExport(source, false)) return "stacked";
+  const norm = markdownExportScript(source);
   if (spreadsheetColumn(norm)) return null;
   const lines = norm.split("\n");
   const nonBlank = lines.filter(function (l) { return l.trim() !== ""; });
@@ -52,7 +53,6 @@ const MD_BEAT_HEADING_RE = /^###\s+(?:Scene|Beat)\s+(?:[A-Z]+\.)?\d+(\s+·\s+\d+
 const MD_BEAT_META_RE = /^_\d+ (?:scenes?|beats?) · (est\. )?\S+ running time( · .*)?_$/;
 const MD_BEAT_FACTS_RE = /^\*\*[^*]+\*\* · Read \d+(:\d\d)+(, set by hand)?$/;
 const MD_MARKER_RE = /<sup>\d+<\/sup>/g;
-const MD_VISUAL_LEAD_RE = /^\*Visual —\*\s?/;
 
 function writtenTailAt(lines: readonly string[], at: number): boolean {
   return lines[at - 2] === "---" && lines[at - 1] === "" && lines[at + 1] === "" && (lines[at] as string).trim() === lines[at];
@@ -242,7 +242,7 @@ function withoutDataBlock(text: string): string {
 }
 
 export function parseImportRows(text: string, mode: string) {
-  text = withoutDataBlock(text);
+  text = withoutDataBlock(text.replace(/\r\n?/g, "\n"));
   if (mode === "twocolumn") return parseTwoColumnText(text);
   return splitImportText(text, mode).map(function (c) { return { visualText: "", audioText: c }; });
 }

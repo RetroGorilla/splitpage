@@ -76,6 +76,9 @@ click #btn-split
 wait !W.on() && !!cell('r2','audioText')
 
 # --- dragging words moves them
+# why: the rows still slide into place after the switch to Split, and a drag that starts then misses the word
+eval window.steady=(id,word)=>{const r=textRect(cell(id,'audioText'),word),now=r.left+','+r.top,same=now===window.steadyAt;window.steadyAt=now;return same&&document.getElementById('rows').getAnimations({subtree:true}).every(a=>a.playState!=='running')};true
+wait steady('r2','words')
 eval (()=>{const el=cell('r2','audioText');el.focus();const w=el.firstChild;getSelection().setBaseAndExtent(w,4,w,10);return true})()
 mouse down (()=>{const r=textRect(cell('r2','audioText'),'words');return {x:r.left+r.width/2,y:r.top+r.height/2}})()
 mouse move (()=>{const r=textRect(cell('r2','audioText'),'words');return {x:r.left+r.width/2+12,y:r.top+r.height/2}})()
@@ -84,6 +87,8 @@ mouse up (()=>{const r=textRect(cell('r1','audioText'),'Oney');return {x:r.right
 sleep 500
 eval JSON.stringify([row('r1').audioText,row('r2').audioText])
 expect row('r1').audioText==='Oneywords ' && row('r2').audioText==='Two here'
+eval window.checkRowsAgainstReference = function (cell) { var differences = window.__renderTest.compareRows(cell); if (differences.length) throw new Error(JSON.stringify(differences)); return true; };
+expect checkRowsAgainstReference()
 
 # --- the comment box gives the caret back
 eval (()=>{const el=cell('r1','visualText');el.focus();getSelection().setBaseAndExtent(el.firstChild,0,el.firstChild,4);document.dispatchEvent(new Event('selectionchange'));return true})()
@@ -108,6 +113,7 @@ wait F.state().comments.length===1
 expect F.state().comments[0].body.replace(/<br>$/,'')==='Line<br>two'
 
 # words dropped on the middle of a tag land beside it
+wait steady('r2','here')
 eval (()=>{const el=cell('r2','audioText');el.focus();const w=document.createTreeWalker(el,NodeFilter.SHOW_TEXT);let n;while(n=w.nextNode()){const at=n.nodeValue.indexOf('here');if(at>=0){getSelection().setBaseAndExtent(n,at,n,at+4);break}}return JSON.stringify([el.innerHTML,String(getSelection())])})()
 mouse down (()=>{const r=textRect(cell('r2','audioText'),'here');return {x:r.left+r.width/2,y:r.top+r.height/2}})()
 mouse move (()=>{const r=textRect(cell('r2','audioText'),'here');return {x:r.left+r.width/2+12,y:r.top+r.height/2}})()

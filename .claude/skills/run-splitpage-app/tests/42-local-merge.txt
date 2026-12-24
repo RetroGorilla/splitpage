@@ -17,7 +17,7 @@ eval (function(){window.F=window.__splitpageFormats;return typeof F.save === 'fu
 expect true
 
 # --- a project file, opened through a handle whose mtime we can move ------
-eval (function(){window.__md = F.buildMarkdown();window.__t0 = Date.now() - 100000;window.__written = 0;window.__fakeHandle = {name:'merge.md',_mtime: window.__t0,_body: window.__md,createWritable: async function(){window.__written++;return {write: async function(b){window.__fakeHandle._body = b;}, close: async function(){window.__fakeHandle._mtime = Date.now();}};},getFile: async function(){return new File([window.__fakeHandle._body],'merge.md',{type:'text/markdown', lastModified: window.__fakeHandle._mtime});}};return true;})()
+eval (function(){var s = F.clone(F.state());s.comments.push({id:'c-merge-note',rowId:s.rows[0].id,field:'audioText',anchorId:'c-merge-note',author:'Ann',body:'First note',resolved:false,createdAt:'2026-01-01T00:00:00.000Z',replies:[]});window.__md = F.buildMarkdown(s);window.__t0 = Date.now() - 100000;window.__written = 0;window.__fakeHandle = {name:'merge.md',_mtime: window.__t0,_body: window.__md,createWritable: async function(){window.__written++;var staged = '';return {write: async function(b){staged = b;}, close: async function(){window.__fakeHandle._body = staged;window.__fakeHandle._mtime = Date.now();}};},getFile: async function(){return new File([window.__fakeHandle._body],'merge.md',{type:'text/markdown', lastModified: window.__fakeHandle._mtime});}};return true;})()
 eval (function(){var f = new File([window.__md],'merge.md',{type:'text/markdown', lastModified: window.__t0});return F.openFile(f, window.__fakeHandle);})()
 wait F.docFile().kind === 'md'
 
@@ -25,12 +25,24 @@ wait F.docFile().kind === 'md'
 expect F.hasDiskBase() === true
 
 # --- somebody else edits scene 2 in the file; we edit scene 1 here --------
-eval (function(){var t = F.clone(F.state());t.rows[1].audioText = 'THEIRSCENETWO';window.__fakeHandle._body = F.buildMarkdown(t);window.__fakeHandle._mtime = window.__t0 + 200000;return true;})()
+eval (function(){var t = F.clone(F.state());t.rows[1].audioText = 'THEIRSCENETWO';Object.assign(t.comments.find(c => c.id === 'c-merge-note'),{resolved:true,resolvedBy:'Bo',resolvedAt:'2026-01-02T00:00:00.000Z',updatedAt:'2026-01-02T00:00:00.000Z'});window.__fakeHandle._body = F.buildMarkdown(t);window.__fakeHandle._mtime = window.__t0 + 200000;return true;})()
+eval document.querySelector('#identity-chip').click();document.querySelector('#identity-input').value='Ann';document.querySelector('#identity-save').click();true
+jsclick #btn-comments
+jsclick #comments-filter-seg [data-filter="all"]
+wait document.querySelector('.comment-card[data-id="c-merge-note"] [data-action="edit-comment-body"]')
+jsclick .comment-card[data-id="c-merge-note"] [data-action="edit-comment-body"]
+eval (function(){var box=document.querySelector('.comment-body-editor');box.textContent='Reworded note';box.dispatchEvent(new InputEvent('input',{bubbles:true}));return true;})()
+jsclick [data-action="save-comment-body"]
+wait F.state().comments.some(c => c.id === 'c-merge-note' && c.body === 'Reworded note' && !c.resolved)
+jsclick #btn-comments
 caret #rows .row .audio-cell .cell-editable
 type MINESCENEONE
 eval document.activeElement.blur()
 wait document.querySelector('#rows .row .audio-cell .cell-editable').textContent.indexOf('MINESCENEONE') !== -1
 
+jsclick #btn-command
+wait document.activeElement.id === 'cmdk-input'
+type Packaging
 eval (function(){F.save();return true;})()
 wait !document.getElementById('file-conflict-modal').hidden
 expect window.__written === 0
@@ -41,6 +53,8 @@ wait !document.getElementById('file-conflict-merge').hidden
 click #file-conflict-merge
 wait !document.getElementById('merge-review-modal').hidden
 expect document.getElementById('file-conflict-modal').hidden
+expect document.getElementById('cmdk').hidden
+expect document.activeElement.id === 'merge-review-close'
 
 # both sides are on screen, in the same entry list, before anything happens
 expect document.querySelectorAll('#merge-review-list .merge-entry').length >= 2
@@ -49,6 +63,8 @@ expect document.getElementById('merge-review-list').textContent.indexOf('THEIRSC
 # changed spans are highlighted inside the field, not just the field flagged
 expect document.querySelectorAll('#merge-review-list .diff-add').length > 0
 expect document.querySelectorAll('#merge-review-list .diff-del').length > 0
+# the marks follow the merge: the words typed here and the words from disk both stay, so neither is struck
+expect !Array.prototype.some.call(document.querySelectorAll('#merge-review-list .diff-del'), function(x){ return /MINESCENEONE|THEIRSCENETWO/.test(x.textContent); })
 # a real three-way merge: two disjoint edits, so neither is a conflict
 expect document.querySelectorAll('#merge-review-list .merge-entry[data-outcome="conflict"]').length === 0
 # nothing written, and nothing applied to the open document yet
@@ -64,13 +80,22 @@ expect document.querySelector('#rows .row:nth-of-type(2) .audio-cell .cell-edita
 expect F.docFile().lastModified === window.__t0
 
 # --- confirming merges both sides in, and still writes nothing ------------
+click #file-conflict-cancel
+wait document.getElementById('file-conflict-modal').hidden
+jsclick #btn-file
+wait !document.getElementById('file-menu').hidden
+eval F.save();true
+wait !document.getElementById('file-conflict-modal').hidden && !document.getElementById('file-conflict-merge').hidden
 click #file-conflict-merge
 wait !document.getElementById('merge-review-modal').hidden
+expect document.getElementById('file-menu').hidden
+expect document.activeElement.id === 'merge-review-close'
 click #merge-review-confirm
 wait document.getElementById('merge-review-modal').hidden
 expect document.getElementById('file-conflict-modal').hidden
 wait document.querySelector('#rows .row:nth-of-type(2) .audio-cell .cell-editable').textContent.indexOf('THEIRSCENETWO') !== -1
 expect document.querySelector('#rows .row .audio-cell .cell-editable').textContent.indexOf('MINESCENEONE') !== -1
+expect F.state().comments.some(c => c.id === 'c-merge-note' && c.body === 'Reworded note' && c.resolved && c.resolvedBy === 'Bo')
 expect window.__written === 0
 # reported through the existing merge banner, and nothing overlapped
 expect document.getElementById('merge-banner').hidden == false
@@ -130,7 +155,7 @@ wait document.getElementById('file-conflict-modal').hidden
 # here it becomes C. The review lists the picture, both sides drawn from
 # their refs; the merge keeps theirs live and mine as a card holding the
 # record (imageValue), and "Use my version" puts my picture back.
-eval (function(){ Array.prototype.forEach.call(document.querySelectorAll('#toast-host .toast'), function(t){ t.remove(); }); window.B = window.__blobsTest; window.px = function(col){ var c = document.createElement('canvas'); c.width = 40; c.height = 30; var g = c.getContext('2d'); g.fillStyle = col; g.fillRect(0, 0, 40, 30); return c.toDataURL('image/png'); }; window.PA = B.internDataUrl(px('#a00')); window.PB = B.internDataUrl(px('#0a0')); window.PC = B.internDataUrl(px('#00a')); var s = F.clone(F.state()); s.rows[0].imageRef = PA; window.__pb = { name: 'pics.md', _mtime: Date.now() - 50000, _body: F.buildMarkdown(s), createWritable: async function(){ return { write: async function(d){ window.__pb._body = typeof d === 'string' ? d : await new Blob([d]).text(); }, close: async function(){} }; }, getFile: async function(){ return new File([window.__pb._body], 'pics.md', { type: 'text/markdown', lastModified: window.__pb._mtime }); } }; return !!(PA && PB && PC); })()
+eval (function(){ Array.prototype.forEach.call(document.querySelectorAll('#toast-host .toast'), function(t){ t.remove(); }); window.B = window.__blobsTest; window.px = function(col){ var c = document.createElement('canvas'); c.width = 40; c.height = 30; var g = c.getContext('2d'); g.fillStyle = col; g.fillRect(0, 0, 40, 30); return c.toDataURL('image/png'); }; window.PA = B.internDataUrl(px('#a00')); window.PB = B.internDataUrl(px('#0a0')); window.PC = B.internDataUrl(px('#00a')); var s = F.clone(F.state()); s.rows[0].imageRef = PA; window.__pb = { name: 'pics.md', _mtime: Date.now() - 50000, _body: F.buildMarkdown(s), createWritable: async function(){ var staged = ''; return { write: async function(d){ staged = typeof d === 'string' ? d : await new Blob([d]).text(); }, close: async function(){ window.__pb._body = staged; } }; }, getFile: async function(){ return new File([window.__pb._body], 'pics.md', { type: 'text/markdown', lastModified: window.__pb._mtime }); } }; return !!(PA && PB && PC); })()
 eval (function(){ return F.openFile(new File([__pb._body], 'pics.md', { type: 'text/markdown', lastModified: __pb._mtime }), __pb).then(function(){ return true; }); })()
 wait F.docFile().name === 'pics.md'
 expect F.state().rows[0].imageRef.sha256 === PA.sha256 && F.hasDiskBase() === true
@@ -167,7 +192,7 @@ eval (function(){ var p = document.getElementById('comments-close') || document.
 # on disk and another changed here, in the SAME cell, is not a conflict any
 # more. The pane says so ("merged") before anything happens, and the merge
 # does what it said — both words, no card.
-eval (function(){ var s = F.clone(F.state()); s.rows[0].audioText = 'alpha beta gamma delta'; window.__pw = { name: 'words.md', _mtime: Date.now() - 50000, _body: F.buildMarkdown(s), createWritable: async function(){ return { write: async function(d){ window.__pw._body = typeof d === 'string' ? d : await new Blob([d]).text(); }, close: async function(){} }; }, getFile: async function(){ return new File([window.__pw._body], 'words.md', { type: 'text/markdown', lastModified: window.__pw._mtime }); } }; return true; })()
+eval (function(){ var s = F.clone(F.state()); s.rows[0].audioText = 'alpha beta gamma delta'; window.__pw = { name: 'words.md', _mtime: Date.now() - 50000, _body: F.buildMarkdown(s), createWritable: async function(){ var staged = ''; return { write: async function(d){ staged = typeof d === 'string' ? d : await new Blob([d]).text(); }, close: async function(){ window.__pw._body = staged; } }; }, getFile: async function(){ return new File([window.__pw._body], 'words.md', { type: 'text/markdown', lastModified: window.__pw._mtime }); } }; return true; })()
 eval (function(){ return F.openFile(new File([__pw._body], 'words.md', { type: 'text/markdown', lastModified: __pw._mtime }), __pw).then(function(){ return true; }); })()
 wait F.docFile().name === 'words.md'
 expect F.state().rows[0].audioText === 'alpha beta gamma delta' && F.hasDiskBase() === true
@@ -192,7 +217,7 @@ eval (function(){ document.getElementById('merge-banner').hidden = true; Array.p
 # pane lists it as one (and says it is the link), the merge keeps the file's
 # link with every other change combined, and my whole cell goes on a card.
 # It used to be listed as "combined" and my link was simply gone.
-eval (function(){ var s = F.clone(F.state()); s.rows[0].audioText = 'read the docs today'; window.__pl = { name: 'links.md', _mtime: Date.now() - 50000, _body: F.buildMarkdown(s), createWritable: async function(){ return { write: async function(d){ window.__pl._body = typeof d === 'string' ? d : await new Blob([d]).text(); }, close: async function(){} }; }, getFile: async function(){ return new File([window.__pl._body], 'links.md', { type: 'text/markdown', lastModified: window.__pl._mtime }); } }; return true; })()
+eval (function(){ var s = F.clone(F.state()); s.rows[0].audioText = 'read the docs today'; window.__pl = { name: 'links.md', _mtime: Date.now() - 50000, _body: F.buildMarkdown(s), createWritable: async function(){ var staged = ''; return { write: async function(d){ staged = typeof d === 'string' ? d : await new Blob([d]).text(); }, close: async function(){ window.__pl._body = staged; } }; }, getFile: async function(){ return new File([window.__pl._body], 'links.md', { type: 'text/markdown', lastModified: window.__pl._mtime }); } }; return true; })()
 eval (function(){ return F.openFile(new File([__pl._body], 'links.md', { type: 'text/markdown', lastModified: __pl._mtime }), __pl).then(function(){ return true; }); })()
 wait F.docFile().name === 'links.md'
 expect F.state().rows[0].audioText === 'read the docs today' && F.hasDiskBase() === true
@@ -253,7 +278,7 @@ expect !window.splitpageDesktop
 # --- ids that are Object.prototype names (#278): a scene named constructor
 #     that only this side still holds, and a crew member named constructor
 #     only the file has, are both listed under their own names ------------
-eval (function(){ var doc = { schema: 2, title: 'Reserved ids', people: [{ id: 'p1', name: 'Sam' }], rows: [ { id: 'r1', visualText: '', audioText: 'one', status: 'todo' }, { id: 'constructor', visualText: '', audioText: 'two', status: 'todo' } ], comments: [] }; window.__idsBody = JSON.stringify(doc); window.__idsT0 = Date.now() - 100000; window.__idsWritten = 0; window.__idsHandle = { name: 'ids.splitpage', _mtime: window.__idsT0, _body: window.__idsBody, createWritable: async function(){ window.__idsWritten++; return { write: async function(b){ window.__idsHandle._body = b; }, close: async function(){ window.__idsHandle._mtime = Date.now(); } }; }, getFile: async function(){ return new File([window.__idsHandle._body], 'ids.splitpage', { type: 'application/json', lastModified: window.__idsHandle._mtime }); } }; return F.openFile(new File([window.__idsBody], 'ids.splitpage', { type: 'application/json', lastModified: window.__idsT0 }), window.__idsHandle); })()
+eval (function(){ var doc = { schema: 2, title: 'Reserved ids', people: [{ id: 'p1', name: 'Sam' }], rows: [ { id: 'r1', visualText: '', audioText: 'one', status: 'todo' }, { id: 'constructor', visualText: '', audioText: 'two', status: 'todo' } ], comments: [] }; window.__idsBody = JSON.stringify(doc); window.__idsT0 = Date.now() - 100000; window.__idsWritten = 0; window.__idsHandle = { name: 'ids.splitpage', _mtime: window.__idsT0, _body: window.__idsBody, createWritable: async function(){ window.__idsWritten++; var staged = ''; return { write: async function(b){ staged = b; }, close: async function(){ window.__idsHandle._body = staged; window.__idsHandle._mtime = Date.now(); } }; }, getFile: async function(){ return new File([window.__idsHandle._body], 'ids.splitpage', { type: 'application/json', lastModified: window.__idsHandle._mtime }); } }; return F.openFile(new File([window.__idsBody], 'ids.splitpage', { type: 'application/json', lastModified: window.__idsT0 }), window.__idsHandle); })()
 wait F.state().title === 'Reserved ids' && document.querySelectorAll('#rows .row').length === 2
 eval (function(){ var t = JSON.parse(window.__idsBody); t.rows.splice(1, 1); t.people.push({ id: 'p2', name: 'constructor' }); window.__idsHandle._body = JSON.stringify(t); window.__idsHandle._mtime = window.__idsT0 + 200000; return true; })()
 caret #rows .row[data-id="constructor"] .audio-cell .cell-editable
@@ -272,5 +297,56 @@ expect document.getElementById('merge-review-list').textContent.indexOf('Crew: O
 click #merge-review-cancel
 wait document.getElementById('merge-review-modal').hidden
 expect window.__idsWritten === window.__idsBefore
+
+eval (async function(){var d=JSON.parse(window.__idsBody);d.title='Thread conflict';d.comments=[{id:'thread-conflict',rowId:'r1',field:'audioText',author:'Ann',body:'Original note',replies:[{id:'reply-conflict',author:'Ann',body:'Original reply'}]}];window.__idsHandle._body=JSON.stringify(d);window.__idsHandle._mtime=Date.now()-100000;return F.openFile(await window.__idsHandle.getFile(),window.__idsHandle);})()
+wait F.state().title === 'Thread conflict'
+eval (function(){var d=JSON.parse(window.__idsHandle._body);d.comments[0].body='Disk note';d.comments[0].replies[0].body='Disk reply';window.__idsHandle._body=JSON.stringify(d);window.__idsHandle._mtime+=200000;if(document.getElementById('comments-panel').hidden)document.querySelector('#btn-comments').click();return true;})()
+wait document.querySelector('.comment-card[data-id="thread-conflict"] [data-action="edit-comment-body"]:not([data-reply])')
+eval window.editThreadWords=function(text){var box=document.querySelector('.comment-body-editor');box.textContent=text;box.dispatchEvent(new InputEvent('input',{bubbles:true}));return true;};true
+jsclick .comment-card[data-id="thread-conflict"] [data-action="edit-comment-body"]:not([data-reply])
+eval editThreadWords('My note')
+jsclick [data-action="save-comment-body"]
+jsclick .comment-card[data-id="thread-conflict"] [data-action="edit-comment-body"][data-reply]
+eval editThreadWords('My reply')
+jsclick [data-action="save-comment-body"]
+wait F.state().comments.find(c=>c.id==='thread-conflict').replies[0].body==='My reply'
+eval F.save();true
+wait !document.getElementById('file-conflict-modal').hidden
+wait !document.getElementById('file-conflict-merge').hidden
+click #file-conflict-merge
+wait !document.getElementById('merge-review-modal').hidden
+click #merge-review-confirm
+wait F.state().comments.filter(c=>c.conflictRecord?.list==='comments').length===2
+expect !document.getElementById('merge-banner').hidden && !document.getElementById('merge-undo').hidden
+expect F.state().comments.find(c=>c.id==='thread-conflict').body==='Disk note'
+expect F.state().comments.find(c=>c.id==='thread-conflict').replies[0].body==='Disk reply'
+eval window.threadCard=function(reply){var c=F.state().comments.find(c=>c.conflictRecord?.list==='comments' && !!c.conflictRecord.replyId===reply);return c && document.querySelector('.comment-card[data-id="'+c.id+'"]');};true
+wait threadCard(false) && threadCard(true)
+expect threadCard(false).textContent.includes('Unmerged edit') && threadCard(false).textContent.includes('Comment by Ann') && threadCard(false).textContent.includes('Beat')
+eval threadCard(false).querySelector('[data-action="restore-conflict"]').click();true
+wait F.state().comments.find(c=>c.id==='thread-conflict').body==='My note'
+eval threadCard(true).querySelector('[data-action="toggle-resolve"]').click();true
+wait F.state().comments.some(c=>c.conflictRecord?.replyId==='reply-conflict' && c.resolved)
+expect F.state().comments.find(c=>c.id==='thread-conflict').replies[0].body==='Disk reply'
+eval threadCard(true).querySelector('[data-action="toggle-resolve"]').click();true
+wait F.state().comments.some(c=>c.conflictRecord?.replyId==='reply-conflict' && !c.resolved)
+eval window.__threadWritten=window.__idsWritten;F.save();true
+wait window.__idsWritten>window.__threadWritten
+eval (async function(){var f=await window.__idsHandle.getFile();var d=JSON.parse(await f.text());d.rows.push({id:'r-moved',audioText:'Destination'});d.sections=[{id:'s-moved',name:'Destination',firstSceneId:'r-moved'}];d.comments.find(c=>c.id==='thread-conflict').rowId='r-moved';sessionStorage.setItem('thread-conflict-file',JSON.stringify(d));return true;})()
+open
+wait typeof window.__splitpageFormats?.openFile === 'function'
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;F.openFile(new File([sessionStorage.getItem('thread-conflict-file')],'thread-conflict.splitpage'))
+wait F.state().comments.some(c=>c.conflictRecord?.replyId==='reply-conflict' && !c.resolved)
+eval S.enter().then(outcome=>{window.__threadShare=outcome;return outcome;})
+expect window.__threadShare.ok
+eval window.threadCard=function(){var c=S.read().app.comments.find(c=>c.conflictRecord?.replyId==='reply-conflict');return c && document.querySelector('.comment-card[data-id="'+c.id+'"]');};if(document.getElementById('comments-panel').hidden)document.querySelector('#btn-comments').click();true
+wait S.read().peer?.comments.some(c=>c.conflictRecord?.replyId==='reply-conflict') && threadCard()
+expect threadCard(true).textContent.includes('Reply by Ann') && threadCard(true).textContent.includes('My reply')
+eval var sort=document.getElementById('comments-sort');sort.value='by-scene';sort.dispatchEvent(new Event('change',{bubbles:true}));true
+expect threadCard().querySelector('.comment-loc').textContent.includes('B.1')
+expect threadCard().closest('section').querySelector('.comments-scene-heading').textContent.includes('Destination')
+eval threadCard(true).querySelector('[data-action="restore-conflict"]').click();true
+wait S.read().peer?.comments.find(c=>c.id==='thread-conflict')?.replies[0]?.body==='My reply'
+expect !S.read().peer.comments.some(c=>c.conflictRecord?.list==='comments')
 
 quit

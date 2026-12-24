@@ -8,7 +8,7 @@ import type { openNativeSession } from "../../adapters/collab/native/session.ts"
 import { cellSelection, setCellSelection } from "../../features/common/cell-selection.ts";
 import { placeDropCaret } from "../../features/rows/editor.ts";
 import { scriptCellOf } from "../richtext.ts";
-import { writeSharedTextCopy } from "./native-shared-clipboard.ts";
+import { hasWordsBesidePictures, writeSharedTextCopy } from "./native-shared-clipboard.ts";
 import { narrationSurfaceOf, visualTextSurface } from "./native-narration-surfaces.ts";
 import { documentReader } from "./ports/document.ts";
 
@@ -17,13 +17,14 @@ interface Shown { readonly beat: string; readonly visual: boolean; readonly html
 const SPLIT_CELL = "#rows .cell-editable[data-id][data-field]";
 const STALE = "native-selection-stale", UNSUPPORTED = "native-input-unavailable";
 
-export function textTransfer(data: DataTransfer | null): data is DataTransfer {
-  return !!data && !data.files?.length && !data.types.includes("application/x-splitpage-scenes") &&
+export function textTransfer(data: DataTransfer | null, pasted = false): data is DataTransfer {
+  // why: a spreadsheet copies a picture of its cells beside their words, and pasting wants the words
+  return !!data && (!data.files?.length || pasted && hasWordsBesidePictures(data)) && !data.types.includes("application/x-splitpage-scenes") &&
     (data.types.includes("text/plain") || data.types.includes("text/html"));
 }
 
-export function clipboardText(data: DataTransfer | null): string {
-  if (!textTransfer(data)) return "";
+export function clipboardText(data: DataTransfer | null, pasted = false): string {
+  if (!textTransfer(data, pasted)) return "";
   return data.getData("text/plain").replace(/\r\n?/g, "\n");
 }
 
@@ -82,13 +83,13 @@ export function startTextDrag(ports: TextDragPorts) {
     setCellSelection(cell, from, to);
   }
 
-  function move(runs: readonly Run[], from: number, to: number, source: Shown, target: Shown, at: number): void {
+  function move(runs: readonly Run[], from: number, to: number, backward: boolean, source: Shown, target: Shown, at: number): void {
     const same = source.beat === target.beat && source.visual === target.visual;
     if (same && at >= from && at <= to) { place(source.beat, source.visual, from, to); return; }
     if (holdsMedia(runs) || !target.visual && runs.some(run => run.atom === "broll")) { ports.refuse(UNSUPPORTED); return; }
     // why: the words are the same ones, so their tags, comments and labels go with them
     const moved = target.visual && !source.visual ? flattenCues(flattenDirections(runs)) : runs;
-    const before = caret(source.beat, source.visual, from, to);
+    const before = caret(source.beat, source.visual, backward ? to : from, backward ? from : to);
     if (!before) { ports.refuse(STALE); return; }
     const step = ports.native.commands.writerEdit.withSelection(before, {
       splices: [
@@ -116,11 +117,13 @@ export function startTextDrag(ports: TextDragPorts) {
       ports.refuse(STALE);
       return true;
     }
+    const picked = document.getSelection(), start = picked?.rangeCount ? picked.getRangeAt(0) : null;
+    const backward = picked?.focusNode === start?.startContainer && picked?.focusOffset === start?.startOffset;
     if (!placeDropCaret(cell, event)) { ports.refuse(UNSUPPORTED); return true; }
     const at = cellSelection(cell)?.from;
     if (at === undefined) { ports.refuse(STALE); return true; }
     const runs = sliceCell(scriptCellOf(source.html), range.from, range.to);
-    if (!event.ctrlKey && !event.altKey) move(runs, range.from, range.to, source, target, at);
+    if (!event.ctrlKey && !event.altKey) move(runs, range.from, range.to, backward, source, target, at);
     else {
       const data = memoryTransfer();
       if (!writeSharedTextCopy(data, runs)) ports.refuse(UNSUPPORTED);

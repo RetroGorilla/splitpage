@@ -67,7 +67,7 @@ function harness() {
   const starter = { id: "sample", name: "Sample", desc: "A starter", state: { title: "Starter", rows: [{ id: "s", audioText: "Hello" }] } };
   const ports: NewTabPorts = {
     entry: { before: () => null },
-    openingActivity: { track: work => work() },
+    openingActivity: { track: work => work(), protect: () => () => null },
     screen: view.screen,
     document: { current: () => null },
     place: { home: () => state.home },
@@ -80,7 +80,12 @@ function harness() {
     draftResume: { restorePending: () => state.pending },
     startup: { ready: () => null },
     transitions: { startNew: (arrival) => { arrivals.push(arrival); calls.push(["startNew", arrival]); assert.ok("document" in arrival.from); return { document: arrival.from.document, forkedFrom: null, kept: Promise.resolve(false) }; } },
-    opening: { open: async (opening) => { calls.push(["openDocument", opening]); return true; } },
+    opening: { open: async (opening) => {
+      const file = opening.read ? await opening.read() : opening.file;
+      if (!file) return false;
+      calls.push(["openDocument", { kind: opening.kind, file, handle: opening.handle }]);
+      return true;
+    } },
     text: { productionReaders: { wordCount: () => 1 } },
     notices: notices.notices,
     actions: actions.actions,
@@ -245,7 +250,7 @@ for (const refused of [false, true]) test("C8 New tab Recent " + (refused ? "ref
   let release!: (value: { where: "this-tab" }) => void, pending: Promise<unknown> | null = null, tracked = 0;
   const route = new Promise<{ where: "this-tab" }>(resolve => { release = resolve; });
   const mounted = startNewTab({ ...h.ports, entry: { before: () => { h.calls.push(["entry"]); return refused ? { refused: "buffer-composition" } : null; } },
-    openingActivity: { track: work => { tracked++; const result = work(); pending = Promise.resolve(result); return result; } },
+    openingActivity: { ...h.ports.openingActivity, track: work => { tracked++; const result = work(); pending = Promise.resolve(result); return result; } },
     recents: { ...h.ports.recents, routeOpen: () => { h.calls.push(["routeOpen"]); return route; },
       read: async id => { h.calls.push(["readFile"]); return { id, name: "Recent.splitpage" } as MalformedDesktopReply<RecentFileData>; } } });
   try {
@@ -284,7 +289,7 @@ for (const outcome of ["refused", "unreadable", "opened"]) {
       recents: { ...h.ports.recents,
         routeOpen: async () => { h.calls.push(["routeOpen"]); return { where: "this-tab" }; },
         read: async (id) => { h.calls.push(["readFile"]); return { id, name: "Recent.splitpage" } as MalformedDesktopReply<RecentFileData>; } },
-      opening: { open: async (opening) => { h.calls.push(["openDocument", opening]); return outcome === "opened"; } },
+      opening: { open: async (opening) => (await h.ports.opening.open(opening)) === true && outcome === "opened" },
       recentHandle: (entry) => { h.calls.push(["makeDesktopHandle", entry]);
         return { getFile: () => outcome === "unreadable" ? Promise.reject(new Error("EBUSY")) : Promise.resolve(new win.File(["file"], entry.name)) }; } });
     const failures: unknown[] = [];

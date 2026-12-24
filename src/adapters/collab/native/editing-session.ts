@@ -27,14 +27,15 @@ import { moveNativeBlocks, moveNativeHeading } from "./move-commands.ts";
 import { changeNativePackaging } from "./packaging.ts";
 import { clearNativeField, setNativeField } from "./record-commands.ts";
 import { setNativeMeta } from "./meta-commands.ts";
-import { changeNativeRegistry, closeNativeBroll, nativeMergedTagId, typeNativeTagField } from "./registry-commands.ts";
+import { changeNativeRegistry, closeNativeBroll, typeNativeTagField } from "./registry-commands.ts";
+import { nativeTagIdentity } from "./tag-identity.ts";
 import type { NativeRegistryChange, NativeTagFieldTyping, NativeTypedTagField } from "./registry-commands.ts";
 import { beforeNativeWrite, nativeBrollLines, openNativeScript, withNativeCommand } from "./script.ts";
 import type { NativeScript, NativeEditingScript } from "./script.ts";
 import { createNativeSizeTracker, resolveNativeSizeOptions } from "./size.ts";
 import type { NativeSessionSize, NativeSizeOptions } from "./size.ts";
 import { deleteAndSplitNativeRow, finalizeNativeHeading, joinNativeRow, removeNativeRows, splitNativeRow, unjoinNativeRow } from "./structure-commands.ts";
-import { anchorNativeProjectedCaret, anchorNativeText, captureNativeCommentRanges, captureNativeCompositionCaret, captureNativeJoinedRange, captureNativeTextIdentity, deleteNativeText, editNativeTitle, replaceAllNativeText, replaceNativeText, resolveNativeTextPoint, resolveNativeUndoSelection, snapshotNativeUndoAnchor, typeNativeText } from "./text-commands.ts";
+import { anchorNativeProjectedCaret, anchorNativeText, captureNativeCommentRanges, captureNativeJoinedRange, captureNativeTextIdentity, deleteNativeText, editNativeTitle, replaceAllNativeText, replaceNativeText, resolveNativeTextPoint, resolveNativeUndoSelection, snapshotNativeUndoAnchor, typeNativeText } from "./text-commands.ts";
 import type { NativeEditStamp, NativeLiveRange, NativeTextPlacement, NativeTextRange, NativeTextTarget, NativeUndoSelectionInput } from "./text-commands.ts";
 import { openNativeUndo } from "./undo-commands.ts";
 import type { NativeUndoOutcome, openEditingUndo } from "./undo-commands.ts";
@@ -148,7 +149,6 @@ export function openEditingSession<S extends NativeEditingScript>(
   const commandUpdates: Uint8Array[] = [];
   const journalListeners = new Set<() => void>();
   const commandSettledListeners = new Set<() => void>();
-  let caretObservers: Set<(transaction: Y.Transaction) => void> | undefined;
   const body = { sanitize };
   let active = false, runningCommand = false, scheduled = false, publishing = false, changed = false, holds = 0;
   let closing: CloseReason | null = null, revision = 0, peerRevision = 0;
@@ -187,8 +187,6 @@ export function openEditingSession<S extends NativeEditingScript>(
   }
 
   function updated(update: Uint8Array, transaction: Y.Transaction): void {
-    // why: successive peer updates can remove and restore a caret before publication's microtask
-    caretObservers?.forEach(observe => script.guardSharedCallback(() => observe(transaction)));
     if (!transaction.local) {
       useNativeWriterClientId(doc);
       peerRevision = revision + 1;
@@ -248,8 +246,6 @@ export function openEditingSession<S extends NativeEditingScript>(
     const state = Y.encodeStateAsUpdate(doc);
     restoreUndoReset = undefined;
     doc.off("update", publishUpdate);
-    caretObservers?.clear();
-    caretObservers = undefined;
     undo.destroy();
     script.close();
     try { doc.destroy(); } catch {
@@ -488,8 +484,8 @@ export function openEditingSession<S extends NativeEditingScript>(
       anchorNativeText(script, target, from, to, purpose), script, false, "none").run,
     typeText: bind((script: S, range: NativeTextRange, text: string, marks: Marks, stamp?: NativeEditStamp, placement?: NativeTextPlacement) =>
       typeNativeText(script, range, text, marks, stamp, target => beforeTyping(target, text), undo.typingRecorder, placement), writing, false),
-    replaceText: bind((script: S, range: NativeTextRange, runs: readonly Run[], stamp?: NativeEditStamp, placement?: NativeTextPlacement) =>
-      replaceNativeText(script, range, runs, stamp, undefined, undefined, undefined, placement), writing),
+    replaceText: bind((script: S, range: NativeTextRange, runs: readonly Run[], stamp?: NativeEditStamp, placement?: NativeTextPlacement, find?: boolean) =>
+      replaceNativeText(script, range, runs, stamp, undefined, undefined, undefined, placement, false, find), writing),
     writerEdit: bindCompound((script, edit: NativeWriterEdit, stamp: NativeEditStamp) => edits.applyNativeWriterEdit(script, edit, stamp, body)),
     replaceAll: bindCompound(replaceAllNativeText),
     deleteText: bind(deleteNativeText, writing),
@@ -531,7 +527,7 @@ export function openEditingSession<S extends NativeEditingScript>(
     changeRegistry: bind((script: S, change: NativeRegistryChange) => changeNativeRegistry(script, change), writing),
     typeTagField: bind((script: S, change: NativeTagFieldTyping, at: number) =>
       typeNativeTagField(script, change, typed => beforeTagField(typed, at)), writing, false),
-    changePackaging: bind(changeNativePackaging, writing),
+    changePackaging: bind((script: S, change: Parameters<typeof changeNativePackaging>[1]) => changeNativePackaging(script, change), writing),
     closeBroll: bind(closeNativeBroll, adding),
     createComment: bind((script, comment: NativeNewComment) => createNativeComment(script, comment, body), adding),
     createReply: bind((script, comment: string, reply: NativeNewReply) => createNativeReply(script, comment, reply, body), adding),
@@ -570,8 +566,7 @@ export function openEditingSession<S extends NativeEditingScript>(
     get size(): NativeSessionSize { return reportedSize; },
     sizeLimits: sizeOptions.limits,
     document: (joinedNarration?: Parameters<typeof script.reader.document>[0]) => script.reader.document(joinedNarration),
-    tagGroup: (id: string) => script.reader.tagGroup(id),
-    mergedTagId: (id: string) => nativeMergedTagId(script, id),
+    ...nativeTagIdentity(script),
     ...nativeBrollLines(script),
     shotAlternatives: () => script.reader.shotAlternatives(),
     pictureReferences: () => script.reader.pictureReferences(),
@@ -606,14 +601,6 @@ export function openEditingSession<S extends NativeEditingScript>(
       } };
     },
     anchorProjectedCaret: (row: string, visual: boolean, offset: number) => refusal() ? null : anchorNativeProjectedCaret(script, row, visual, offset)?.range ?? null,
-    captureCompositionCaret: (range: NativeTextRange) => refusal() ? null : captureNativeCompositionCaret(script, range, observe => {
-      const observers = caretObservers ??= new Set();
-      observers.add(observe);
-      return () => {
-        observers.delete(observe);
-        if (observers === caretObservers && !observers.size) caretObservers = undefined;
-      };
-    }),
     resolveTextSelection: (range: NativeTextRange) => { const anchor = snapshotNativeUndoAnchor(script, range); return anchor && resolveNativeUndoSelection(script, anchor); },
     narrationCaret: (row: string, offset: number, right?: boolean) => script.reader.narrationCaret(row, offset, right),
     visualCaret: (row: string, offset: number, right?: boolean) => script.reader.visualCaret(row, offset, right),

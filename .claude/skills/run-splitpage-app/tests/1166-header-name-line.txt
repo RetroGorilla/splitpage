@@ -102,10 +102,9 @@ click #rows [data-section-id="s1"] .section-fold
 wait document.querySelectorAll('#rows .row').length === 2
 eval (function(){var b=document.querySelector(H+' .section-name');b.focus();b.click();window.line=document.querySelector('.section-rename');return true;})()
 expect line.getAnimations().length === 0 && line.getBoundingClientRect().height > 0
-eval line.querySelector('input').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));window.shrink=line.getAnimations()[0];shrink.pause();shrink.currentTime=0;window.keyframes=shrink.effect.getKeyframes();true
-expect shrink.effect.getTiming().duration === 150 && parseFloat(keyframes[0].height) > 0 && keyframes[1].height === '0px' && keyframes[1].opacity === '0'
-eval shrink.finish();true
-wait !line.isConnected
+eval line.querySelector('input').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));true
+expect !line.isConnected && line.getAnimations().length === 0
+expect F.state().sections[0].name === 'Before folding'
 expect document.activeElement === document.querySelector(H+' .section-name')
 eval window.media=window.matchMedia;window.matchMedia=function(q){return q==='(prefers-reduced-motion: reduce)'?{matches:true}:media.call(window,q);};document.querySelector(H+' .section-name').focus();document.querySelector(H+' .section-name').click();window.line=document.querySelector('.section-rename');true
 expect line.getAnimations().length === 0

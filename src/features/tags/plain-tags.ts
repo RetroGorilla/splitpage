@@ -10,24 +10,25 @@ import { registryEntryOf } from "../../core/production/records.ts";
 import { isBlankTagName, tagOccurrences } from "../../core/production/tags.ts";
 import { tagChangeOutcome, tagPickOutcome } from "../../core/production/tag-field.ts";
 import { changeTaggedSpan, endAfterTaggingAll, nameRunAround, tagChangeBlock, taggedSpanAt, taggedSpanCovering, tagWordAtCaret } from "../../core/production/tag-word.ts";
-import type { TagChangeBlock, TaggedSpan } from "../../core/production/tag-word.ts";
+import type { TaggedSpan } from "../../core/production/tag-word.ts";
 import { cappedText } from "../../core/document/text-policy.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
 import { isRuledTagCategory, isTagPlaceName } from "../../core/document/tags.ts";
 import { isPlaceCategory } from "../../core/production/places.ts";
 import type { TagCategoryId } from "../../core/document/tags.ts";
 import type { PlainTagMount, PlainTagPorts, TagCaretRefusal } from "./ports.ts";
+import { setTagsOpen } from "./open-mark.ts";
 import { showToolbarTagPicker } from "./toolbar-picker.ts";
 import { createTagFieldMemory, openTagField } from "./tag-field.ts";
 import { storedSelection } from "../common/stored-selection.ts";
 import type { TagFieldHandle, TagFieldMemory } from "./tag-field.ts";
 import type { ProductionIndexOwner } from "../../core/production/index.ts";
 import { editableHost } from "./occurrence-dom.ts";
-import { createTagOccurrenceEditor } from "./occurrence-editor.ts";
+import { createTagOccurrenceEditor, occurrenceBoxes } from "./occurrence-editor.ts";
 import { editOccurrenceClipboard, openOccurrenceDraft } from "./occurrence-draft.ts";
 import type { CellRange } from "../../application/editing/cell-editing.ts";
 import { hintEl, hintPlaceAt, writeHint } from "./plain-tag-hint.ts";
-import { applyPlainTag, existingPlainTagEnd, matchPlainTagKeyword, PLAIN_TAG_KEYWORDS, plainTagKeywordAtCaret, plainTagPhrase, ZWSP, ZWSP_RE } from "./plain-tag-text.ts";
+import { applyPlainTag, blockText, existingPlainTagEnd, matchPlainTagKeyword, PLAIN_TAG_KEYWORDS, plainTagKeywordAtCaret, plainTagPhrase, ZWSP, ZWSP_RE } from "./plain-tag-text.ts";
 import { createTagDraft } from "./tag-draft.ts";
 
 interface PlainTagState {
@@ -59,6 +60,10 @@ type OpenPlainTag = NonNullable<ReturnType<typeof draft.current>>;
 const keywordText = () => tagPorts().text;
 let occurrence: ReturnType<typeof createTagOccurrenceEditor> | null = null;
 const HL_PREFIX = "splitpage-open-tag-";
+
+export function editedTagForReference(): Element | null {
+  return occurrence?.current()?.tag ?? null;
+}
 
 function tagPorts(): PlainTagPorts {
   if (!ports) throw new TypeError("Plain tags are not mounted");
@@ -126,7 +131,7 @@ export function showTagFieldOpen(cellEl: Element, range: Range | null, open = !!
   if (open) fillCellToolbar(cellEl);
   const toolbar = fieldToolbar(cellEl);
   cellEl.closest(".field-wrap")?.classList.toggle("is-tagging", open);
-  toolbar?.setAttribute("data-tags-open", String(open));
+  if (toolbar) setTagsOpen(toolbar, open);
   toolbar?.querySelector(".tb-tag")?.setAttribute("aria-expanded", String(open));
   if (!highlightApiOk()) return;
   try {
@@ -344,17 +349,6 @@ function tagRange(cellEl: HTMLElement, from: number, to: number): Range {
   range.setStart(start.node, start.offset);
   range.setEnd(end.node, end.offset);
   return range;
-}
-
-function blockText(block: TagChangeBlock): string {
-  if (!("id" in block)) {
-    if (block.reason === "media") return "would split the tag at the picture or video";
-    return block.reason === "stale" ? "no longer matches the script" : "would make the words differ from the item's name";
-  }
-  const label = tagCategory(tagNameOf(block.id)?.cat)?.label ?? "";
-  if (block.reason === "same-item") return "would put it inside the same " + label + " item";
-  if (block.reason === "joins") return "would join the " + label + " tag next to it";
-  return "would change the " + label + (block.reason === "around" ? " around it" : " inside it");
 }
 
 function changeTarget(cat: TagCategoryId, name: string, words: string, current: { cat: string; name: string }): { id: string; shown: string; outcome: ReturnType<typeof tagChangeOutcome> } {
@@ -980,6 +974,7 @@ export function startPlainTags(given: PlainTagPorts): PlainTagMount {
   tagFieldMemory = createTagFieldMemory();
   let disposed = false;
   return {
+    boxes: occurrenceBoxes(() => occurrence),
     mountEditing: () => {
       occurrence?.dispose();
       const editor = createTagOccurrenceEditor({

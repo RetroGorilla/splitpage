@@ -52,7 +52,7 @@ import { selectedBeatIds } from "./clipboard.ts";
 import { storesSameText } from "../../core/text/html.ts";
 import { RECORD_REFUSED } from "../../application/commands/shared-records.ts";
 import { attachToGallery } from "../../application/commands/clipboard.ts";
-import { liveDocumentPort, liveSession, runCommand, sessionTextPorts, sharedSession } from "./session-owner.ts";
+import { liveDocumentPort, liveSession, runCommand, saveDocumentLifetime, sessionTextPorts, sharedSession } from "./session-owner.ts";
 import { fromHtml } from "../richtext.ts";
 import { cycleRowStatus } from "./beat-status.ts";
 import { expandHiddenShotStrip } from "./hide-shot.ts";
@@ -76,6 +76,7 @@ import {
   maybeDirectionShortcut,
   maybeLinkShortcut,
   noteFieldPainted,
+  onPainted,
   paintingScreen as renderPaintingScreen,
   screenIsStale,
   syncPageTitle,
@@ -117,7 +118,7 @@ import {
 import { closeRowMenus, rowMenuKeydown, toggleRowMenu } from "../../features/rows/row-menu.ts";
 import { deleteConfirmation } from "./production-editing-owners.ts";
 import { videoFirstFrame } from "../../features/rows/beat-media.ts";
-import { compressImageFile } from "../../features/common/image-compress.ts";
+import { compressImageFile } from "../../adapters/images/image-compress.ts";
 import { videoFiles } from "./video-files.ts";
 import { desktopVideo } from "./desktop-video.ts";
 import { externalLinks } from "./ports/desktop.ts";
@@ -240,14 +241,10 @@ function refocusRowMenu(rowId: string): void {
 
 export function onRootMouseDown(e: MouseEvent): void {
   hideTagGhost();
-  const links = rowRoutes.owner();
-  if (links && links.linkMouseDown(e)) return;
+  const routes = rowRoutes.owner();
+  routes?.press(e);
+  if (routes?.linkMouseDown(e)) return;
   const target = e.target as Element;
-  const grip = target.closest('[data-action="drag-grip"]');
-  if (grip) {
-    const gripRow = grip.closest(".row");
-    if (gripRow) gripRow.setAttribute("draggable", "true");
-  }
   if (target.closest(".mini-toolbar button")) e.preventDefault();
   const anchor = target.closest(".cmt-anchor");
   if (anchor) jumpToComment(anchor.getAttribute("data-cmt"));
@@ -287,6 +284,11 @@ const editorToolbarPorts: EditorToolbarPorts = {
 const caretToolbarPorts: CaretToolbarPorts = {
   comment: capabilities.comment,
   chromeBottom: chromeBottom,
+  scriptRight: function () {
+    // why: offsetWidth, not the panel's left edge, which is off the window while the panel slides in
+    const panel = document.querySelector<HTMLElement>(".comments-panel:not([hidden])");
+    return document.documentElement.clientWidth - (panel?.offsetWidth ?? 0);
+  },
   narrow: function () { return typeof window.matchMedia === "function" && window.matchMedia("(max-width: 760px)").matches; },
   typedListOpen: function () { return !!tagGhost; }
 };
@@ -490,6 +492,17 @@ const rowRoutePorts: RowRoutePorts = {
   gone: function () { showToast("That beat is no longer here.", "warn"); }
 };
 
+function watchBeatDrag(routes: ReturnType<typeof mountRowRoutes>): () => void {
+  let shown: object | null = null;
+  return onPainted(function (kind) {
+    if (kind !== "rows") return;
+    const script = saveDocumentLifetime(), same = script === shown;
+    shown = script;
+    // why: another script can hold a beat with the same id, and a grip pressed in the last one must not move it
+    if (same) routes.painted(); else rowDrag().end();
+  });
+}
+
 export function mountRowsFeature(): ReturnType<typeof mountRowRoutes> {
   return rowRoutes.replace(function () {
     const routes = mountRowRoutes({ window: window, rows: document.getElementById("rows") as Element, ports: rowRoutePorts });
@@ -502,7 +515,8 @@ export function mountRowsFeature(): ReturnType<typeof mountRowRoutes> {
       function () { return routeRootClick("rows-add", function (e) { return owner.addClick(e); }); },
       function () { return routeRootClick("rows-scene", function (e) { return owner.beatClick(e); }); },
       function () { return routeRootClick("rows-menu", function (e) { return owner.menuClick(e); }); },
-      function () { return rowDrag().onEnd(clearDropMarkers); }
+      function () { return rowDrag().onEnd(clearDropMarkers); },
+      function () { return watchBeatDrag(owner); }
     ];
   });
 }
@@ -749,8 +763,14 @@ export const stopFocusFeature = editorFocus.stop;
 
 const clipboardRoutes = owned<ReturnType<typeof mountClipboardRoutes>>();
 
-export function readScriptMedia(files: FileList | readonly File[], html: string) {
-  return readClipboardFiles(files, compressImageFile, { frame: videoFirstFrame, grant: videoFiles.grant, path: desktopVideo.pathOf }, html);
+export function readScriptMedia(files: FileList | readonly File[], html: string, rowId: string) {
+  const owner = captureOperation();
+  return readClipboardFiles(files, compressImageFile, {
+    frame: videoFirstFrame, grant: videoFiles.grant, path: desktopVideo.pathOf,
+    record(file, link, posterSha) {
+      videoFiles.record(file, link, { rowId: stillOwns(owner) ? rowId : "", posterSha });
+    }
+  }, html);
 }
 
 const clipboardRoutePorts = {

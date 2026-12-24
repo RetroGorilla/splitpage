@@ -5,6 +5,7 @@ import type { FileHandle, SaveDialogs } from "../../adapters/files/file-target.t
 import { rememberLastFileHandle } from "../../adapters/files/last-file.ts";
 import { saveDialogs } from "../../adapters/files/save-dialogs.ts";
 import { buildMarkdownProject, buildSplitpageFile, fileImagesMissing } from "../../adapters/formats/project-file.ts";
+import { blobStore } from "../../adapters/storage/02c-blobs.ts";
 import { owned } from "../../features/routing/owned.ts";
 import { dismissSaveAdvice, warnImagesLeftOut } from "./effects-owner.ts";
 import { captureExportDocument } from "./export-capture.ts";
@@ -57,19 +58,25 @@ function fileSavingPorts(deferred: FileSavingDeferredPorts): FileSavingPorts {
     pictures,
     exports: { captureExportDocument },
     formats: {
-      buildSplitpage: (doc) => buildSplitpageFile(doc),
-      buildMarkdown: (doc) => buildMarkdownProject(doc),
+      buildSplitpage: (doc, livePictures) => {
+        if (livePictures) blobStore.retainDataUrls(livePictures);
+        return buildSplitpageFile(doc);
+      },
+      buildMarkdown: (doc, livePictures) => {
+        if (livePictures) blobStore.retainDataUrls(livePictures);
+        return buildMarkdownProject(doc);
+      },
       imagesMissing: (doc) => fileImagesMissing(doc)
     },
     files: {
       dialogs: (suggestedName, beside) => saveDialogs(suggestedName, beside as object | null | undefined),
       pick: (dialogs) => pickTarget(dialogs as SaveDialogs<FileHandle>),
       existing: (handle) => existingTarget(handle as FileHandle),
-      checkConflict: (handle, lastModified) => checkFileConflict(handle as FileHandle, lastModified),
-      write: (handle, body, stillSaving, settle, closing, unchanged) => writeToHandle(handle as FileHandle, body, stillSaving, settle, closing, unchanged),
+      checkConflict: (handle, lastModified, size) => checkFileConflict(handle as FileHandle, lastModified, size),
+      write: (handle, body, stillSaving, settle, closing, unchanged, keepWaiting) => writeToHandle(handle as FileHandle, body, stillSaving, settle, closing, unchanged, keepWaiting),
       holds: (handle, body, lastModified) => holdsWrite(handle as FileHandle, body, lastModified),
       same: (a, b) => sameFile(a, b),
-      fingerprint: (handle) => fileFingerprint(handle),
+      fingerprint: fileFingerprint,
       hold: (handle) => holdSave(handle),
       release: (handle) => releasePick(handle),
       isAbort
@@ -107,7 +114,10 @@ const pageListeners = owned<{ readonly dispose: () => void }>();
 
 export function mountFileSavingFeature(): void {
   pageListeners.replace(() => {
-    const stopAdvice = onDocumentReplaced(dismissSaveAdvice);
+    const stopAdvice = onDocumentReplaced(() => {
+      blobStore.retainDataUrls([]);
+      dismissSaveAdvice();
+    });
     const stopFollowing = onPreferenceChange(followAutoSavePreference);
     const blur = function (): void { flushAutoSave(); };
     const visibility = function (): void {
@@ -118,6 +128,7 @@ export function mountFileSavingFeature(): void {
     return {
       dispose: () => {
         stopAdvice();
+        blobStore.retainDataUrls([]);
         stopFollowing();
         window.removeEventListener("blur", blur);
         document.removeEventListener("visibilitychange", visibility);

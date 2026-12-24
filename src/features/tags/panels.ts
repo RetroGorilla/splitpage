@@ -1,8 +1,8 @@
 import { numberHtml } from "../common/number-html.ts";
 import { groupItemsByScene } from "../../core/document/scene-items.ts";
-import { prepContext, prepSceneKey, renderProductionOutline } from "./outline.ts";
-import { cascadeNotice, renameBlockedNotice } from "./rename-notices.ts";
-import { TAG_DRAFT_BOXES, TAG_UNSAVED_WHAT, tagBoxKind, tagBoxName, tagBoxRecord } from "./typed-words.ts";
+import { prepContext, prepSceneKey, renamedNotes, renderProductionOutline } from "./outline.ts";
+import { cascadeNotice, renameBlockedNotice, replacingTagName } from "./rename-notices.ts";
+import { createTagDraftRecords, TAG_DRAFT_BOXES, TAG_UNSAVED_WHAT, tagBoxKind, tagBoxName, tagBoxRecord } from "./typed-words.ts";
 import type { Person } from "../../core/production/records.ts";
 import type { TagPanelPorts } from "./ports.ts";
 import type { RemoveTagPorts, RenameTagPorts } from "../../application/commands/production-actions.ts";
@@ -46,7 +46,7 @@ import { addPersonCommand, deletePersonCommand, deleteTagsCommand, gearQuickAddC
 import { NOTHING_RAN, RECORD_REFUSED, recordCommandRun } from "../../application/commands/shared-records.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
-import { followHidden, holdBox, onScreen, returnBox, sameName, sameSpot, touched, whenStored } from "../common/open-boxes.ts";
+import { followHidden, holdBox, keepTypedFrom, onScreen, returnBox, sameName, sameSpot, touched, typedFrom, whenStored } from "../common/open-boxes.ts";
 import { createTypedDrafts, heldWrite, isHeld, typedOrphansHtml } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedDrafts, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
 import { PERSON_NAME_MAX, mergedTagNotes, personById as personIn, personNamed, registryEntryOf } from "../../core/production/records.ts";
@@ -499,7 +499,7 @@ function tagEntityDetailHtml(item: PresentedProductionEntry, renaming: boolean, 
       '<dd class="tag-owner-dd">' + ownerField + addPerson + (gear ? '' : more) + personRow + '</dd>' +
       '<dt><label for="' + notesId + '">Notes &amp; links</label></dt>' +
       '<dd class="tag-notes-dd">' +
-        '<textarea class="tag-notes-input ev-field" data-registry-id="' + escapeHtml(item.id || '') + '" id="' + notesId + '" data-key="' + k + '" rows="2" ' +
+        '<textarea class="tag-notes-input ev-field" data-registry-id="' + escapeHtml(item.id || '') + '" id="' + notesId + '" data-key="' + k + '" rows="2" maxlength="2000" ' +
           'placeholder="Reference link, file path, spec, where it’s coming from…">\n' + escapeHtml(item.notes) + '</textarea>' +
       '</dd>' + unmergedTagEditsHtml(item) +
     '</dl>';
@@ -510,7 +510,7 @@ function tagEntityDetailHtml(item: PresentedProductionEntry, renaming: boolean, 
       '<button type="button" class="btn-outline is-small" data-action="tag-rename-save" data-key="' + k + '">Save</button>' +
       '<button type="button" class="tag-quiet-btn" data-action="tag-rename-cancel">Cancel</button></div>' : '') +
     '<label for="' + notesId + '">Notes &amp; links</label>' +
-    '<textarea class="tag-notes-input ev-field" data-registry-id="' + escapeHtml(item.id || '') + '" id="' + notesId + '" data-key="' + k + '" rows="2" placeholder="Reference link, spec, where it is coming from">\n' + escapeHtml(item.notes) + '</textarea>' +
+    '<textarea class="tag-notes-input ev-field" data-registry-id="' + escapeHtml(item.id || '') + '" id="' + notesId + '" data-key="' + k + '" rows="2" maxlength="2000" placeholder="Reference link, spec, where it is coming from">\n' + escapeHtml(item.notes) + '</textarea>' +
     '<div class="prep-notes-tools">' + addPerson + more + '</div>' + personRow +
     '<dl class="prep-untagged">' + untaggedMentionsHtml(item) + unmergedTagEditsHtml(item) + '</dl></div>';
   if (!gear) return dl;
@@ -729,8 +729,10 @@ export function renderProduction() {
     followArmedTag();
   };
   drawingTags++;
-  try { keepingTyped(sharedRegistryLife(), ["production-list", "production-bulk", "gear-list", "gear-panel"], draw); }
-  finally { drawingTags--; }
+  try {
+    withTagDraftRecords(productionEntries(), () =>
+      keepingTyped(sharedRegistryLife(), ["production-list", "production-bulk", "gear-list", "gear-panel"], draw));
+  } finally { drawingTags--; }
 }
 
 let drawingTags = 0;
@@ -745,8 +747,10 @@ function typed(): TypedDrafts {
   return drafts as TypedDrafts;
 }
 
+const { draw: withTagDraftRecords, shown: shownRecord } = createTagDraftRecords(record => ports?.shared.native?.()?.canonicalTagId(record));
+
 function tagByRecord(record: string): PresentedProductionEntry | undefined {
-  const id = (ports as TagPanelPorts).shared.native?.()?.canonicalTagId(record) ?? record;
+  const id = shownRecord(record);
   return productionEntries().find(item => item.id === id || item.key === record);
 }
 
@@ -770,7 +774,7 @@ function goneTagDraft(draft: TypedDraft): void {
 
 function draftSelector(box: string, record: string): string {
   if (box === "tag-rename-input" && tagByRecord(record)?.key === record) return "." + box + '[data-key="' + cssAttr(record) + '"]';
-  return record ? "." + box + '[data-registry-id="' + cssAttr(record) + '"]' : "#" + box;
+  return record ? "." + box + '[data-registry-id="' + cssAttr(shownRecord(record)) + '"]' : "#" + box;
 }
 
 function draftBoxes(roots: readonly string[], draft: TypedDraft, includeHidden = false): TypedBox[] {
@@ -792,14 +796,15 @@ function showTagOrphans(rootIds: readonly string[]): void {
 }
 
 type TypedBox = HTMLInputElement | HTMLTextAreaElement;
-type TypedSpot = { readonly root: HTMLElement; readonly selector: string; readonly fallback?: string };
+type TypedSpot = { readonly root: HTMLElement; readonly selector: string; readonly fallback?: () => string };
 
 const TYPED_BOXES = [".tag-notes-input", ".tag-person-input", ".tag-rename-input", "#bulk-person-input", "#gear-quickadd-input"];
 
 function reviseTagBox(el: TypedBox): void {
   const box = tagBoxKind(el);
   if (!box) return;
-  const key = el.getAttribute("data-key") ?? "", record = box === "tag-rename-input" && typed().draft(box, key) !== null ? key : tagBoxRecord(el);
+  const key = el.getAttribute("data-key") ?? "", record = box === "tag-rename-input" && typed().draft(box, key) !== null ? key : shownRecord(tagBoxRecord(el));
+  if (box === "tag-notes-input" && !tagByRecord(record) && typed().draft(box, findTagByKey(key)?.id ?? "") === el.value) return;
   typed().revise(box, record, el.value, el.defaultValue);
   el.toggleAttribute("data-unsaved", el.value !== el.defaultValue);
 }
@@ -829,13 +834,13 @@ function typedSpot(root: HTMLElement, el: TypedBox): TypedSpot {
   const prefix = scene === null ? "" : '[data-scene-group="' + cssAttr(scene) + '"] ';
   const record = el.getAttribute("data-registry-id"), cls = el.classList[0];
   return { root, selector: prefix + typedBoxKey(el), ...(record && cls && (ports as TagPanelPorts).shared.native?.() ? {
-    fallback: prefix + "." + cssAttr(cls) + '[data-registry-id="' + cssAttr(record) + '"]'
+    fallback: () => prefix + "." + cssAttr(cls) + '[data-registry-id="' + cssAttr(shownRecord(record)) + '"]'
   } : {}) };
 }
 
 function typedBoxAt(spot: TypedSpot): TypedBox | null {
   if (!spot.root.isConnected) return null;
-  return spot.root.querySelector<TypedBox>(spot.selector) ?? (spot.fallback ? spot.root.querySelector<TypedBox>(spot.fallback) : null);
+  return spot.root.querySelector<TypedBox>(spot.selector) ?? (spot.fallback ? spot.root.querySelector<TypedBox>(spot.fallback()) : null);
 }
 
 function typedBoxKey(el: TypedBox): string {
@@ -890,6 +895,7 @@ function renamingFollows(): void {
   const view = (ports as TagPanelPorts).view, key = view.tagRenamingKey();
   if (!key) { renameItem = null; return; }
   const item = renameItem?.key === key ? tagByRecord(renameItem.id) : findTagByKey(key);
+  if (renameItem?.key === key && !item) view.setTagRenaming(null);
   renameItem = item?.id ? { key: item.key, id: item.id } : null;
   if (item && item.key !== key) view.setTagRenaming(item.key);
 }
@@ -914,10 +920,10 @@ function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (
   }
   // why: a box nobody typed in says nothing about the words held for its item, so a redraw never lets go of them
   if (shared) for (const el of boxes) if (el.classList.contains("tag-notes-input") && unsavedTyping(el)) reviseTagBox(el);
-  if (shared) { typed().letGo(alreadyStored); renamingFollows(); }
+  if (shared) { typed().follow(shownRecord); typed().letGo(alreadyStored); renamingFollows(); }
   const kept = boxes.flatMap(el => {
     const root = el.closest<HTMLElement>(roots.join(", ")), focused = el === active, unsaved = unsavedTyping(el);
-    return root && (focused || unsaved) ? [{ spot: typedSpot(root, el), focused, unsaved, value: el.value,
+    return root && (focused || unsaved) ? [{ spot: typedSpot(root, el), focused, unsaved, value: el.value, from: typedFrom(el),
       start: el.selectionStart, end: el.selectionEnd, direction: el.selectionDirection }] : [];
   });
   const restoreMenu = shared ? rememberTagMenu(active) : null;
@@ -935,6 +941,7 @@ function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (
   for (const { again, ...box } of drawn) {
     if (!again) continue;
     if (box.unsaved) again.value = box.value;
+    if (box.unsaved) keepTypedFrom(again, box.from);
     if (box.unsaved && shared) again.toggleAttribute("data-unsaved", again.value !== again.defaultValue);
     const lost = !document.activeElement || document.activeElement === document.body;
     if (!box.focused || again.disabled || !lost) continue;
@@ -1084,7 +1091,7 @@ function renderProductionList(entries?: readonly PresentedProductionEntry[]) {
       prep: focused.getAttribute("data-prep"), id: focused.getAttribute("data-id"),
       key: focused.getAttribute("data-key"), row: focused.getAttribute("data-row"),
       className: focused.className, text: focusedText?.value ?? null, value: focusedText && (!native || unsavedTyping(focusedText)) ? focusedText.value : null,
-      record: matchRecord ? focused.getAttribute("data-registry-id") : null,
+      record: matchRecord ? shownRecord(focused.getAttribute("data-registry-id") ?? "") : null,
       context: focused.closest(".prep-resource")?.getAttribute("data-prep-context") ?? null,
       start: focusedText?.selectionStart ?? null, end: focusedText?.selectionEnd ?? null,
       direction: focusedText?.selectionDirection ?? null
@@ -1186,15 +1193,17 @@ function isPrepTextField(el: Element): el is HTMLInputElement | HTMLTextAreaElem
   return el.tagName === "TEXTAREA" || el.tagName === "INPUT" && (el as HTMLInputElement).type !== "checkbox";
 }
 
-function prepNotice(message: string): void {
+function prepStep(message: string, run: () => { readonly held: boolean } | undefined): void {
   const p = ports as TagPanelPorts;
-  if (sharedRegistryLife()) { p.notices.show(message, "ok"); return; }
-  const epoch = p.lifetime.epoch();
-  const last = p.undo.last();
+  p.undo.breakCoalescing();
+  const before = p.undo.last();
+  if (run()?.held) return;
+  const epoch = p.lifetime.epoch(), last = p.undo.last();
+  if (sharedRegistryLife() || last === before) { p.notices.show(message, "ok"); return; }
   p.notices.showAction(message, "ok", "Undo", () => {
-    if (ports !== p || p.lifetime.epoch() !== epoch || p.undo.last() !== last) return;
-    p.undo.undo();
-    renderProduction();
+    if (ports !== p || p.lifetime.epoch() !== epoch) return;
+    if (p.undo.last() !== last) p.notices.show("Something else has changed since — Ctrl+Z undoes one step at a time.", "warn");
+    else { p.undo.undo(); renderProduction(); }
   });
 }
 
@@ -1218,7 +1227,7 @@ export function clickProductionOutline(e: MouseEvent): boolean {
     case "select": p.selection.toggle(id); break;
     case "jump": p.beats.reveal(id); return true;
     case "shot": p.footage.open(id); return true;
-    case "ready": if (!statusSet(id, "have").held) prepNotice("Marked as Have it"); return true;
+    case "ready": prepStep("Marked as Have it", () => statusSet(id, "have")); return true;
     default: return false;
   }
   renderProduction();
@@ -1227,12 +1236,10 @@ export function clickProductionOutline(e: MouseEvent): boolean {
 
 export function changeProductionOutline(target: HTMLElement): void {
   if (target.tagName === "SELECT" && target.classList.contains("prep-status-select")) {
-    if (!statusSet(target.dataset["key"] ?? null, (target as HTMLSelectElement).value).held) prepNotice("Requirement status updated");
+    prepStep("Requirement status updated", () => statusSet(target.dataset["key"] ?? null, (target as HTMLSelectElement).value));
   } else if (target.tagName === "INPUT" && target.classList.contains("prep-film-input")) {
-    (ports as TagPanelPorts).undo.breakCoalescing();
-    (ports as TagPanelPorts).beats.setFilmed(target.dataset["row"] ?? "", (target as HTMLInputElement).checked);
-    renderProduction();
-    prepNotice((target as HTMLInputElement).checked ? "Beat marked as Filmed" : "Beat marked as To do");
+    const beats = (ports as TagPanelPorts).beats, row = target.dataset["row"] ?? "", filmed = (target as HTMLInputElement).checked;
+    prepStep(filmed ? "Beat marked as Filmed" : "Beat marked as To do", () => { beats.setFilmed(row, filmed); renderProduction(); });
   }
 }
 
@@ -1786,11 +1793,6 @@ export function armPersonDelete(btn: Element, personId: string | null) {
   (ports as TagPanelPorts).deletion.arm("tag", "person:" + personId, unarmTagLook, function () { showArmedTag(btn); });
 }
 
-function renamedNotes(context: string, key: string | null, nextKey: string | null): string | null {
-  const [container, open] = JSON.parse(context) as [string, string];
-  return nextKey !== null && open === key ? prepContext(container, nextKey) : null;
-}
-
 function nameTaken(item: PresentedProductionEntry | null | undefined, renamed: string): boolean {
   const other = item ? findTagByKey(tagKey(item.cat.id, cappedText(renamed, 80))) : null;
   if (!other || other.key === item?.key) return false;
@@ -1806,9 +1808,11 @@ export function saveTagRename(key: string | null, renamed: string, merge = true)
     typed().submit("tag-rename-input", renameRecord(named), renamed, () => "kept");
     return key;
   }
+  const told = replacingTagName(sharedRegistryLife() && named ? shownName(named) : null, renamed, (ports as TagPanelPorts).notices);
   typed().submit("tag-rename-input", renameRecord(named), renamed, (text, quiet) => {
     const done = renameOnce(key, text, quiet);
     result = done.key;
+    if (done.wrote === "saved") told();
     return done.wrote;
   });
   return result;

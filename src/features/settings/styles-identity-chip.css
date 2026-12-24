@@ -1,2 +1,6 @@
   .toolbar > .identity-chip { flex: 0 1 auto; min-width: 0; height: 32px; margin: 0; padding: 0 var(--space-10); }
   .toolbar #identity-name { min-width: 0; max-width: 16ch; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  @media (min-width: 761px) {
+    .toolbar > .identity-chip.is-dot { position: relative; flex: none; justify-content: center; width: 32px; padding: 0; }
+    .toolbar > .identity-chip.is-dot #identity-name { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); }
+  }

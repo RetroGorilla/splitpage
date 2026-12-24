@@ -1,0 +1,71 @@
+# A shared script with a co-writer: several pictures dropped with one unreadable among them, the picture window
+# and the full-size picture while the co-writer types, and a thumbnail note the co-writer saves under the markup window.
+open
+viewport 1440 900
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;F.openFile(new File([JSON.stringify({schema:2,title:'Shared pictures',paragraphsDecided:true,rows:[{id:'a',audioText:'Hello',visualText:'Look'},{id:'b',audioText:'Bravo',visualText:'Two'}]})],'shared-pictures.splitpage'))
+wait F.state().title==='Shared pictures'
+eval S.enter()
+wait S.read().peer!==null
+eval window.png=(name,color)=>new Promise(done=>{const c=document.createElement('canvas');c.width=2400;c.height=1600;const g=c.getContext('2d');g.fillStyle=color;g.fillRect(0,0,2400,1600);c.toBlob(blob=>done(new File([blob],name,{type:'image/png'})))});window.act=name=>document.querySelector('#gallery-modal [data-gact="'+name+'"]');window.toasts=()=>Array.from(document.querySelectorAll('#toast-host .toast:not(.is-leaving)'),t=>t.textContent).join('|');true
+eval (async()=>{const data=new DataTransfer();for(const file of [await png('one.png','#c33'),new File(['damaged'],'bad.png',{type:'image/png'}),await png('two.png','#36c')])data.items.add(file);document.querySelector('#rows .row[data-id="a"] .visual-cell').dispatchEvent(new DragEvent('drop',{bubbles:true,cancelable:true,dataTransfer:data}));return true})()
+wait S.read().peer.rows[0].moreImages?.length===1
+wait toasts().includes('Pictures added to beat') && toasts().includes('bad.png')
+jsclick #rows .row[data-id="a"] [data-action="gallery-open"]
+wait !document.getElementById('gallery-modal').hidden && !!act('next') && !!act('cover')
+eval window.next=act('next');window.cover=act('cover');window.remove=act('remove');next.focus();S.nativePeer.type('b',0,'x');true
+wait S.read().app.rows[1].audioText==='xBravo'
+expect act('next')===next && act('cover')===cover && act('remove')===remove && document.activeElement===next
+shot shared-pictures-window
+viewport 900 560
+jsclick #gallery-modal .scene-gallery-preview-pic
+wait !document.getElementById('gallery-zoom').hidden && document.querySelector('#gallery-zoom img').naturalWidth>0
+jsclick #gallery-zoom img
+wait document.getElementById('gallery-zoom-stage').classList.contains('can-zoom-out')
+eval window.big=document.querySelector('#gallery-zoom img');window.at=big.style.transform;S.nativePeer.type('b',0,'y');true
+wait S.read().app.rows[1].audioText==='yxBravo'
+expect document.querySelector('#gallery-zoom img')===big && big.style.transform===at && document.getElementById('gallery-zoom-stage').classList.contains('can-zoom-out')
+shot shared-pictures-full-size
+jsclick #gallery-zoom-close
+viewport 1440 900
+jsclick #gallery-close
+click #btn-packaging
+wait !!document.querySelector('#workspace .pk-board')
+eval (async()=>{const input=document.querySelector('#workspace .pk-file'),data=new DataTransfer();data.items.add(await png('thumb.png','#393'));input.files=data.files;input.dispatchEvent(new Event('change',{bubbles:true}));return true})()
+wait S.read().peer.packaging?.thumbnails.length===1
+jsclick #workspace .pk-tile [data-act="markup"]
+wait !!document.querySelector('.pk-markup:not([hidden])') && document.querySelector('.pk-markup .annotate-img').naturalWidth>0
+eval window.note=document.querySelector('.pk-markup-note');window.id=S.read().app.packaging.thumbnails[0].id;note.focus();true
+type Mine
+eval S.nativePeer.packaging({kind:'thumbnailNote',id,note:'Theirs'});true
+wait S.read().app.packaging.thumbnails[0].note==='Theirs'
+expect note.value==='Mine'
+jsclick .pk-markup [data-aact="done"]
+wait S.read().peer.packaging.thumbnails[0].note==='Mine\n\nTheirs'
+expect toasts().includes('both notes were kept') && document.querySelector('#workspace .pk-tile-note').value==='Mine\n\nTheirs'
+shot shared-pictures-both-notes
+eval (async()=>{const input=document.querySelector('#workspace .pk-file'),data=new DataTransfer();data.items.add(await png('other.png','#639'));input.files=data.files;input.dispatchEvent(new Event('change',{bubbles:true}));return true})()
+wait S.read().peer.packaging.thumbnails.length===2
+viewport 540 560
+jsclick #workspace .pk-tile:first-child [data-act="markup"]
+wait !document.querySelector('.pk-markup [data-aact=done]').disabled
+expect document.querySelector('#pk-markup-title').textContent==='Mark up thumbnail A' && document.querySelector('.pk-markup-others-list').hidden
+jsclick .pk-markup [data-tool="highlight"]
+eval note.focus();window.inkRect=()=>document.querySelector('.pk-markup .annotate-frame').getBoundingClientRect();window.beforeStroke=inkRect();const r=beforeStroke;window.inkFrom={x:r.left+r.width*0.2,y:r.top+r.height*0.2};window.inkMid={x:inkFrom.x,y:r.top+r.height*0.4};window.inkTo={x:inkFrom.x,y:r.top+r.height*0.7};true
+mouse down inkFrom
+mouse move inkMid
+eval S.nativePeer.packaging({kind:'moveThumbnail',id,to:1}).kind
+wait S.read().app.packaging.thumbnails[1].id===id
+expect document.querySelector('#pk-markup-title').textContent==='Mark up thumbnail A'
+eval S.nativePeer.packaging({kind:'layerMarks',id,person:'Co-writer',marks:[{kind:'pen',color:'#e5383b',width:0.04,points:[0.1,0.1,0.7,0.7]}]}).kind
+wait Object.values(S.read().app.packaging.thumbnails[1].layers)[0]?.by==='Co-writer'
+expect document.querySelector('.pk-markup-others-list').hidden && JSON.stringify(inkRect())===JSON.stringify(beforeStroke)
+expect document.activeElement===note && document.querySelector('.pk-markup [data-tool="highlight"]').getAttribute('aria-pressed')==='true'
+mouse move inkTo
+mouse up inkTo
+wait document.querySelector('#pk-markup-title').textContent==='Mark up thumbnail B'
+wait !document.querySelector('.pk-markup-others-list').hidden && document.querySelector('.pk-markup-others-list').textContent==='Also showing marks by Co-writer.'
+wait inkRect().height < beforeStroke.height
+jsclick .pk-markup [data-aact="done"]
+wait Object.values(S.read().peer.packaging.thumbnails[1].layers).some(layer=>layer.by!=='Co-writer'&&layer.marks.length===1&&layer.marks[0].kind==='highlight'&&layer.marks[0].points.at(-1)>0.65&&layer.marks[0].points.filter((_,i)=>i%2===0).every(x=>Math.abs(x-0.2)<0.01))
+eval S.leave()

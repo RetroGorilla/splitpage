@@ -1,4 +1,4 @@
-import { ACCESS_CHANGED_REOPEN, accessRemovedMessage, PASSWORD_RECOVERY_UNREACHABLE } from "../collaboration/state.ts";
+import { ACCESS_CHANGED_REOPEN, accessRemovedMessage, PASSWORD_RECOVERY_UNREACHABLE, refusedPictureMessage } from "../collaboration/state.ts";
 import type { CollaborationSnapshot } from "../collaboration/state.ts";
 
 export type AutoSaveTarget = "file" | null;
@@ -174,7 +174,7 @@ export function sharedSaveStatus(snapshot: CollaborationSnapshot, boxOpen = fals
       bannerMessage: ""
     });
   }
-  if (!snapshot.relay.connected) {
+  if (!snapshot.relay.connected || snapshot.relay.reopenRequired) {
     return Object.freeze({
       label: "Offline · saved on this device",
       state: "warn",
@@ -201,6 +201,16 @@ export function sharedSaveStatus(snapshot: CollaborationSnapshot, boxOpen = fals
       state: "pending",
       actionable: false,
       title: "Written on this device. Pictures are still uploading.",
+      banner: null,
+      bannerMessage: ""
+    });
+  }
+  if (snapshot.pictures.refused) {
+    return Object.freeze({
+      label: "Saved on this device · picture not shared",
+      state: "warn",
+      actionable: false,
+      title: "Written on this device. " + refusedPictureMessage(snapshot.pictures.refused),
       banner: null,
       bannerMessage: ""
     });

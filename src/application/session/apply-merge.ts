@@ -19,6 +19,7 @@ export interface ApplyMergeOptions<T = unknown, B = unknown> {
   readonly unchanged?: boolean;
   readonly mergeOnly?: boolean;
   readonly recovery?: boolean;
+  readonly commentMerge?: MergeInput["commentMerge"];
   readonly undoPoint?: unknown;
   readonly undoPointKept?: UndoPointTicket | null;
   readonly keepLabel?: string | null;
@@ -98,7 +99,10 @@ export function applyIncomingMerge<Ctx, D, T, B>(opts: ApplyMergeOptions<T, B>, 
     if (opts.undoPointKept !== undefined) snap = opts.undoPointKept;
     else if (opts.undoPoint) snap = ports.snapshot(UNDO_LABELS[opts.source ?? ""], opts.undoPoint);
     if (opts.keepLabel) ports.snapshot(opts.keepLabel, opts.mine);
-    result = ports.merge({ base: opts.base, mine: opts.mine, theirs: opts.theirs });
+    result = ports.merge({
+      base: opts.base, mine: opts.mine, theirs: opts.theirs,
+      ...(opts.commentMerge && { commentMerge: opts.commentMerge })
+    });
   }
   let next: D | T | ValidatedDocument | null = result ? result.merged : opts.theirs;
 

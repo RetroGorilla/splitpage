@@ -25,7 +25,7 @@ import { ACCESS_CHANGED_REOPEN, canReenterLinkPassword, isPermanentCollaboration
 import type { CollaborationLocalWriteError } from "../../application/collaboration/state.ts";
 import { sanitizeHtml } from "../richtext.ts";
 import { guardUnload, waitDuringLifetime } from "../startup/page-lifetime.ts";
-import { collaborationState, setSharedRetryLocalWrite } from "./collaboration-owner.ts";
+import { collaborationState, setSharedRetryLocalWrite, setSharedTextWriteError } from "./collaboration-owner.ts";
 import { notifyDesktopDocumentState, trackSharedDesktopUnsaved } from "./desktop-owners.ts";
 import { notices } from "./ports/effects.ts";
 import { browserSharedCatalogue } from "./ports/shared-scripts.ts";
@@ -39,7 +39,7 @@ import type { NativeMembershipRecord } from "../../../shared/native-replica.d.ts
 import { keepLandedFile, openSharedFileCopy } from "./shared-file-copy.ts";
 import type { FileCopyWritten } from "../../application/collaboration/file-copy.ts";
 import type { BeatLinkSession, SharingOperation } from "../../features/collaboration/ports.ts";
-import { activateSharedHistory, createSharedHistory } from "./shared-history.ts";
+import { activateSharedHistory, createSharedHistory, noteSharedVersionStored } from "./shared-history.ts";
 import { relayHttpOrigin } from "./relay-address.ts";
 import { desktopHandoffHref, sharedBeatHref } from "../../../shared/shared-script.ts";
 import { setSharedMediaIdentity } from "./ports/shared-media.ts";
@@ -494,6 +494,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
       let fileCopy: ReturnType<typeof openSharedFileCopy> | undefined;
       const syncLocalError = () => {
         if (!sessionCurrent()) return;
+        setSharedTextWriteError(docWriteError);
         collaborationState().setLocalWriteError(docWriteError ?? pictureWriteError);
       };
       let liveRelay: ReturnType<typeof openNativeRelay> | undefined;
@@ -619,6 +620,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
               });
             },
             pictureEvidence: { reconnect: pictureBinding.reconnect, confirmed: pictureBinding.confirmedOnRelay },
+            onVersionStored: () => { if (sessionCurrent()) noteSharedVersionStored(); },
             ...(typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && {
               onPresence: peers => { if (sessionCurrent()) presence?.receive(peers); }
             }),
@@ -724,7 +726,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
       const leave = async () => {
         if (!startFileCopy) return finishRetainedLeave(replica);
         if (sessionEntryRefusal()) return { ok: false, reason: "shared-switching" } as const;
-        const refused = backend.settle(true);
+        const refused = backend.settle();
         if (refused) return { ok: false, reason: refused } as const;
         const unhold = editorSession?.hold("file-copy");
         const release = holdSessionCommands("file-copy");
@@ -885,7 +887,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
             }
             const stopSharing = operation === "stop";
             if (stopSharing && !collaborationState().snapshot().relay.connected) throw new Error("The relay is offline.");
-            if (stopSharing && backend.settle(true)) throw new Error("Finish editing before stopping sharing.");
+            if (stopSharing && backend.settle()) throw new Error("Finish editing before stopping sharing.");
             managing = true;
             let finishManagement!: () => void;
             managementFinished = new Promise<void>(resolve => { finishManagement = resolve; });
@@ -988,16 +990,14 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           backend.start();
           if (entry.created) freshRevision = editorSession?.readAt((_document, revision) => revision);
           if (entry.relayUrl) setSharingControls(controls);
-          if (history) stopHistory = activateSharedHistory({ ...history,
-            get putBack() { return readOnly() ? undefined : history.putBack; }
-          });
+          if (history) stopHistory = activateSharedHistory(history, readOnly);
           stopUnload = guardUnload(window, pending);
           leaveWithFile = leave;
           setSharedRetryLocalWrite(async () => {
             if (!sessionCurrent() || replica.session.isClosingOrClosed()) return;
             docWriteError = null;
             pictureWriteError = null;
-            collaborationState().setLocalWriteError(null);
+            syncLocalError();
             if (replica.hasUnstoredChanges()) {
               collaborationState().setLocalPending(true);
               try {
@@ -1013,7 +1013,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
           });
           if (desktop) stopDesktop = trackSharedDesktopUnsaved(replica.hasUnstoredChanges, async mode => {
             try {
-              const refusal = backend.settle(false);
+              const refusal = backend.settle();
               const saved = !replica.hasUnstoredChanges() || (await replica.flush()).kind === "stored";
               const fileCopyProblem = !refusal && saved && mode ? await (await ensureFileCopy())?.flushOnClose(mode) : null;
               return { ok: !refusal && saved && !replica.hasUnstoredChanges(), ...(fileCopyProblem && { fileCopyProblem }) };

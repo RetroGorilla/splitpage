@@ -6,14 +6,16 @@ import { migrateRows } from "../../../src/core/migrate.ts";
 import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
 import { productionReaders } from "../../../src/bootstrap/document-ports.ts";
 import { cellOf } from "../../../src/bootstrap/richtext.ts";
-import { STRETCH_SETTLE_MS, renderRundown, rundownLayout, rundownTicks, startRundown } from "../../../src/features/rundown/rundown.ts";
+import { STRETCH_SETTLE_MS, renderRundown, rundownLayout, startRundown } from "../../../src/features/rundown/rundown.ts";
+import { rundownTicks } from "../../../src/features/rundown/ticks.ts";
+import { createRowDrag } from "../../../src/application/editing/row-drag.ts";
 import type { RundownPorts } from "../../../src/features/rundown/ports.ts";
 import { fakeActions, fakeDocument, fakePreferenceChanges } from "../fakes.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 
 Object.assign(globalThis, { requestAnimationFrame: () => 1, cancelAnimationFrame: () => {} });
 
-function setup(t: TestContext, doc: ValidatedDocument) {
+function setup(t: TestContext, doc: ValidatedDocument, rowDrag: RundownPorts["rowDrag"] = { dragging: () => null, end: () => {} }) {
   document.body.innerHTML = '<div id="rundown"><div class="rundown-sections"></div><div class="rundown-ruler"></div>' +
     '<div class="rundown-track"><div class="rundown-blocks"></div><div class="rundown-playhead"></div></div></div>';
   let width = 333;
@@ -22,7 +24,7 @@ function setup(t: TestContext, doc: ValidatedDocument) {
   const ports: RundownPorts = {
     document: source.document,
     text: { cellOf, productionReaders, cacheSeal: ((value: unknown) => value) as RundownPorts["text"]["cacheSeal"] },
-    rowDrag: { dragging: () => null, end: () => {} },
+    rowDrag,
     cells: { moveRow: () => {} },
     actions: fakeActions().actions,
     minimized: { rundownMin: () => false, setRundownMin: () => {} },
@@ -228,6 +230,34 @@ test("rundown drag: closing the timeline mid-drag leaves nothing behind", (t) =>
   assert.ok(resizing());
   owner.dispose();
   assert.ok(!resizing());
+});
+
+test("rundown drag: a beat drag that ends while over the strip takes its marker and the lens away", (t) => {
+  const frames: FrameRequestCallback[] = [];
+  t.mock.method(globalThis, "requestAnimationFrame", (callback: FrameRequestCallback) => { frames.push(callback); return 1; });
+  const settle = () => { for (let i = 1; frames.length && i < 300; i++) frames.shift()?.(i * 16); };
+  const rowDrag = createRowDrag();
+  const { owner } = setup(t, shortScript(), rowDrag);
+  const strip = document.getElementById("rundown");
+  const over = () => {
+    const event = new window.MouseEvent("dragover", { bubbles: true, cancelable: true, clientX: 333 });
+    document.querySelector(".rundown-track")?.dispatchEvent(event);
+    settle();
+    return event.defaultPrevented;
+  };
+  const shown = () => [document.querySelector<HTMLElement>(".rundown-drop")?.hidden === false, !!strip?.classList.contains("is-lensed")];
+  rowDrag.start("s0");
+  assert.equal(over(), true);
+  assert.deepEqual(shown(), [true, true]);
+  rowDrag.end();
+  settle();
+  assert.deepEqual(shown(), [false, false]);
+  assert.equal(over(), false);
+  owner.dispose();
+  strip?.classList.add("is-lensed");
+  rowDrag.end();
+  settle();
+  assert.deepEqual(shown(), [false, true], "a disposed rundown hears no more drags");
 });
 
 test("rundown drag: an edit, or an open lens, during the drag places every block in pixels", (t) => {

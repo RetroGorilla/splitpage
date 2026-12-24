@@ -15,7 +15,7 @@ import type { CapabilityPort } from "../../application/session/ports.ts";
 import type { NoticePort } from "../../application/effects/ports.ts";
 import type { OpenBoxNames, WriteOpenBoxes } from "../../application/editing/open-boxes.ts";
 
-type MergeParsedFile = Pick<Extract<DraftParsedFile, { state: ValidatedDocument }>, "state" | "error"> & Partial<Pick<Extract<DraftParsedFile, { state: ValidatedDocument }>, "docIdEmbedded">> | Exclude<DraftParsedFile, { state: ValidatedDocument }>;
+type MergeParsedFile = Pick<Extract<DraftParsedFile, { state: ValidatedDocument }>, "state" | "error"> & Partial<Pick<Extract<DraftParsedFile, { state: ValidatedDocument }>, "docIdEmbedded">> & { readonly rowsDiffer?: true } | Exclude<DraftParsedFile, { state: ValidatedDocument }>;
 
 export interface MergeFileOptions {
   readonly noAsk: boolean;

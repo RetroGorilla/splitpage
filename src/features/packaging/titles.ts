@@ -3,6 +3,7 @@ import type { PackagingTitle } from "../../core/document/packaging.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { boxName, openBoxGroup, showStored, touched } from "../common/open-boxes.ts";
 import type { TextBox } from "../common/open-boxes.ts";
+import { replacing } from "../common/same-box.ts";
 import { element, icon, iconButton, keepFieldFocus, reconcile, targetIndex } from "./parts.ts";
 import type { PackagingContext } from "./parts.ts";
 
@@ -126,7 +127,12 @@ export function createPackagingTitles(ctx: PackagingContext): PackagingTitles {
       if (row) charsOf(row, stored.text);
       return;
     }
-    if (text === stored.text || ctx.ports.writers.editTitle(id, text)) field.defaultValue = field.value;
+    if (text !== stored.text) {
+      const told = replacing(field, ctx.ports.collaboration.snapshot().active ? stored.text : null, ctx.ports.notices, text);
+      if (!ctx.ports.writers.editTitle(id, text)) return;
+      told();
+    }
+    field.defaultValue = field.value;
   }
 
   const boxes = openBoxGroup<TextBox>(

@@ -645,3 +645,122 @@ test("Shift+Left and Shift+Right do nothing when the selected picture is removed
     owner.dispose();
   }
 });
+
+function pictureSetup(sharedMedia = standaloneMedia, links: unknown[] = []) {
+  document.body.innerHTML = MODAL;
+  const big: ImageRef[] = ["1", "2"].map((c) => ({ sha256: c.repeat(64), mime: "image/png", width: 3000, height: 2000 }));
+  const pictures = links.length ? { imageLinks: links } : { imageRef: big[0], moreImages: [{ imageRef: big[1] }] };
+  const doc = migrateRows({ title: "Gallery", rows: [{ id: "r1", visualText: "", audioText: "", ...pictures }] },
+  fakeMigration(Object.fromEntries(big.map((p) => [p.sha256, p]))).ports);
+  const ports: GalleryOverlayPorts = {
+    document: fakeDocument(doc).document,
+    notices: fakeNotices().notices,
+    ownership: fakeOwnership().ownership,
+    cells: { editGallery: () => ({ changed: true, held: false }) },
+    undo: { hold: () => ({ allows: () => false, release: () => {} }), breakCoalescing: () => {}, last: () => null, undo: () => {} },
+    actions: fakeActions().actions,
+    changes: fakePreferenceChanges().changes,
+    pickPicture: () => {},
+    render: { slotPictureHtml: (slot) => slot.ref ? '<img data-sha="' + slot.ref.sha256 + '">' : "", badgeHtml: () => "" },
+    video: { embedRefusal: () => "", playerSrc: () => null, thumbnailsAllowed: () => false, canFetchThumbnail: () => false, fetchThumbnail: () => Promise.resolve(null), hostLabel: () => "Link" },
+    sessionVideos: { has: () => false, url: () => null },
+    sharedMedia,
+    desktop: () => false
+  };
+  return { owner: mountOverlay(ports), row: doc.rows[0] as unknown as Record<string, unknown> };
+}
+
+const buttonFor = (act: string) => document.querySelector<HTMLButtonElement>('#gallery-modal [data-gact="' + act + '"]');
+
+test("a redraw with nothing new keeps the picture window's buttons and their focus", () => {
+  const { owner } = pictureSetup();
+  openGalleryOverlay("r1", 1);
+  const before = ["next", "cover", "remove", "all"].map(buttonFor);
+  before[1]?.focus();
+  refreshGalleryOverlay();
+  assert.deepEqual(["next", "cover", "remove", "all"].map(buttonFor), before);
+  assert.equal(document.activeElement, before[1]);
+  closeGalleryOverlay();
+  openGalleryOverlay("r1", 1);
+  assert.ok(buttonFor("next"), "a reopened window is drawn again");
+  closeGalleryOverlay();
+  owner.dispose();
+});
+
+test("a redraw with nothing new still checks a shared file again, and keeps its buttons while the answer is the same", async () => {
+  let available = false, asked = 0;
+  const media: GalleryOverlayPorts["sharedMedia"] = {
+    active: () => true,
+    request: () => (() => { asked++; return Promise.resolve({ outcome: "ok", available: [available] }); }) as unknown as ReturnType<GalleryOverlayPorts["sharedMedia"]["request"]>
+  };
+  const { owner } = pictureSetup(media, [{ name: "take.mp4", size: 4 }]);
+  openGalleryOverlay("r1", 0);
+  await Promise.resolve();
+  await Promise.resolve();
+  const locate = buttonFor("media-locate");
+  assert.ok(locate);
+  refreshGalleryOverlay();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.equal(asked, 2);
+  assert.equal(buttonFor("media-locate"), locate);
+  available = true;
+  refreshGalleryOverlay();
+  await Promise.resolve();
+  await Promise.resolve();
+  assert.ok(buttonFor("media-open"));
+  closeGalleryOverlay();
+  owner.dispose();
+});
+
+test("an older shared-file check that answers last does not replace the newer controls", async () => {
+  const answers: ((available: boolean) => void)[] = [];
+  const media: GalleryOverlayPorts["sharedMedia"] = {
+    active: () => true,
+    request: () => (() => new Promise((done) => { answers.push((found) => done({ outcome: "ok", available: [found] })); })) as unknown as ReturnType<GalleryOverlayPorts["sharedMedia"]["request"]>
+  };
+  const { owner } = pictureSetup(media, [{ name: "take.mp4", size: 4 }]);
+  openGalleryOverlay("r1", 0);
+  refreshGalleryOverlay();
+  assert.equal(answers.length, 2);
+  answers[1]?.(true);
+  await settle();
+  answers[0]?.(false);
+  await settle();
+  assert.ok(buttonFor("media-open"));
+  closeGalleryOverlay();
+  owner.dispose();
+});
+
+test("a redraw keeps a full-size picture at full size and lets a drag go on", () => {
+  const { owner, row } = pictureSetup();
+  openGalleryOverlay("r1", 1);
+  document.querySelector<HTMLElement>(".scene-gallery-preview-pic")?.click();
+  const stage = document.getElementById("gallery-zoom-stage") as HTMLElement;
+  const img = stage.querySelector("img") as HTMLImageElement;
+  img.dispatchEvent(new window.Event("load"));
+  img.dispatchEvent(new window.MouseEvent("click", { bubbles: true, clientX: 500, clientY: 300 }));
+  assert.ok(stage.classList.contains("can-zoom-out"));
+  const full = img.style.transform;
+  refreshGalleryOverlay();
+  assert.equal(stage.querySelector("img"), img);
+  assert.equal(img.style.transform, full);
+  assert.ok(stage.classList.contains("can-zoom-out"));
+  const pointer = (type: string, x: number) => {
+    const event = new window.MouseEvent(type, { bubbles: true, cancelable: true, button: 0, clientX: x, clientY: x });
+    Object.defineProperty(event, "pointerId", { value: 3 });
+    img.dispatchEvent(event);
+  };
+  pointer("pointerdown", 300);
+  refreshGalleryOverlay();
+  pointer("pointermove", 340);
+  assert.ok(stage.classList.contains("is-dragging"));
+  assert.notEqual(img.style.transform, full);
+  pointer("pointerup", 340);
+  removeGallerySlot(row, 1);
+  refreshGalleryOverlay();
+  assert.equal(stage.querySelector("img")?.getAttribute("data-sha"), "1".repeat(64), "another picture is painted fresh");
+  assert.ok(stage.classList.contains("can-zoom-in"));
+  closeGalleryOverlay();
+  owner.dispose();
+});

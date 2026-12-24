@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import type { DocumentView } from "../../../src/application/session/document-session.ts";
+import { createRowDrag } from "../../../src/application/editing/row-drag.ts";
 import { createActionRegistry, registerAll } from "../../../src/application/actions.ts";
 import { rundownMinimizeActions, rundownBeatActions } from "../../../src/features/rundown/actions.ts";
 import type { RundownControls } from "../../../src/features/rundown/actions.ts";
@@ -14,7 +15,9 @@ import { fakeMigration } from "../../core/migrate-ports.ts";
 function setup(initial: DocumentView | null = null) {
   document.body.innerHTML = '<div id="rows"><div class="row" data-id="r1"><div class="audio-cell"><div class="cell-editable" tabindex="0"></div></div></div></div><div id="rundown"><div class="rundown-track"><div class="rundown-blocks"></div><div class="rundown-ruler"></div></div></div>';
   const stored: boolean[] = [];
+  let minimized = false;
   const drag: string[] = [];
+  const rowDrag = createRowDrag();
   const changes = fakePreferenceChanges();
   const actions = fakeActions();
   const source = fakeDocument(initial);
@@ -25,13 +28,13 @@ function setup(initial: DocumentView | null = null) {
       productionReaders: {} as RundownPorts["text"]["productionReaders"],
       cacheSeal: ((value: unknown) => value) as RundownPorts["text"]["cacheSeal"]
     },
-    rowDrag: { dragging: () => null, end: () => { drag.push("end"); } },
+    rowDrag: { ...rowDrag, end: () => { drag.push("end"); rowDrag.end(); } },
     cells: { moveRow: (rowId, targetId, after) => { drag.push(`move ${rowId} ${targetId} ${String(after)}`); } },
     actions: actions.actions,
-    minimized: { rundownMin: () => false, setRundownMin: (on) => { stored.push(on); } },
+    minimized: { rundownMin: () => minimized, setRundownMin: (on) => { minimized = on; stored.push(on); } },
     changes: changes.changes
   };
-  return { stored, drag, changes, actions, source, owner: mountRundown(ports) };
+  return { stored, drag, rowDrag, changes, actions, source, store: (on: boolean) => { minimized = on; }, owner: mountRundown(ports) };
 }
 
 test("rundown: the toggle runs its action and minimising stores through the preference port", () => {
@@ -50,15 +53,19 @@ test("rundown: the toggle runs its action and minimising stores through the pref
   owner.dispose();
 });
 
-test("rundown: a rundownMin change in this window follows without storing; other names and other windows are ignored", () => {
-  const { stored, changes, owner } = setup();
+test("rundown: rundownMin changes in either window follow without storing, and other names are ignored", () => {
+  const { stored, changes, owner, store } = setup();
+  store(true);
   changes.emit({ name: "rundownMin", value: "1", elsewhere: false });
   assert.equal(isRundownMinimized(), true);
   changes.emit({ name: "clock", value: "0", elsewhere: false });
-  changes.emit({ name: "rundownMin", value: "0", elsewhere: true });
   assert.equal(isRundownMinimized(), true);
-  changes.emit({ name: "rundownMin", value: "0", elsewhere: false });
+  store(false);
+  changes.emit({ name: "rundownMin", value: "0", elsewhere: true });
   assert.equal(isRundownMinimized(), false);
+  store(true);
+  changes.emit({ name: "rundownMin", value: "1", elsewhere: false });
+  assert.equal(isRundownMinimized(), true);
   assert.deepEqual(stored, []);
   owner.dispose();
 });
@@ -74,6 +81,19 @@ test("rundown: going to a scene reveals it through the reveal-row action and foc
   assert.deepEqual(actions.calls, [{ id: "reveal-row", source: "button", input: "r1" }]);
   assert.equal(document.activeElement, cell);
   owner.dispose();
+});
+
+test("rundown: a remote minimisation waits for the beat drag to end", (t) => {
+  const { stored, changes, owner, rowDrag, store } = setup();
+  t.after(() => owner.dispose());
+  rowDrag.start("r1");
+  store(true);
+  changes.emit({ name: "rundownMin", value: "1", elsewhere: true });
+  assert.equal(isRundownMinimized(), false);
+  assert.equal(rowDrag.dragging(), "r1");
+  rowDrag.end();
+  assert.equal(isRundownMinimized(), true);
+  assert.deepEqual(stored, []);
 });
 
 test("rundown: keyboard activation keeps the existing jump and focuses the beat", () => {
@@ -206,4 +226,34 @@ test("rundown actions: refused while the rundown is not mounted, and run on the 
   assert.equal(registry.invoke("go-to-scene", "button", "r1").kind, "ran");
   assert.equal(registry.view("go-to-scene")?.visible, false);
   assert.deepEqual(ran, ["toggle", "go r1"]);
+});
+
+test("rundown: minimising glides the script to its new place", (t) => {
+  const { owner } = setup();
+  const strip = document.getElementById("rundown") as HTMLElement;
+  const rows = document.getElementById("rows") as HTMLElement;
+  const topbar = document.createElement("div");
+  topbar.className = "topbar";
+  document.body.prepend(topbar);
+  topbar.append(strip);
+  const box = rows.getBoundingClientRect();
+  rows.getBoundingClientRect = () => ({ ...box, left: 0, top: strip.classList.contains("is-min") ? 199 : 257, width: 300, height: 80 });
+  const hidden = Object.getOwnPropertyDescriptor(document, "hidden");
+  Object.defineProperty(document, "hidden", { configurable: true, value: false });
+  const animate = Object.getOwnPropertyDescriptor(Element.prototype, "animate");
+  const moves: unknown[] = [];
+  Object.defineProperty(Element.prototype, "animate", { configurable: true, value(this: Element, frames: Keyframe[]) {
+    if (this === rows) moves.push(frames[0]?.transform);
+    return { id: "", cancel() {} };
+  } });
+  t.after(() => {
+    owner.dispose();
+    if (hidden) Object.defineProperty(document, "hidden", hidden); else Reflect.deleteProperty(document, "hidden");
+    if (animate) Object.defineProperty(Element.prototype, "animate", animate); else Reflect.deleteProperty(Element.prototype, "animate");
+  });
+  const wasMinimized = isRundownMinimized();
+  toggleRundownMinimized();
+  toggleRundownMinimized();
+  const down = "translate(0px, 58px) scale(1)", up = "translate(0px, -58px) scale(1)";
+  assert.deepEqual(moves, wasMinimized ? [up, down] : [down, up]);
 });

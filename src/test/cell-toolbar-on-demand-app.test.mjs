@@ -14,6 +14,7 @@ const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { deleteBeatCommand } = await import("../application/commands/rows.ts");
 const { setCellSelection } = await import("../features/common/cell-selection.ts");
 const { showTagFieldOpen } = await import("../features/tags/plain-tags.ts");
+const { placeOccurrenceButton } = await import("../features/tags/occurrence-dom.ts");
 const { showToolbarTagPicker } = await import("../features/tags/toolbar-picker.ts");
 
 const IDS = ["a", "b", "c"];
@@ -110,5 +111,25 @@ for (const [mode, open] of Object.entries(MODES)) {
     cell("b", "audioText").focus();
     assert.equal(document.querySelectorAll("#rows .tag-toolbar-picker").length, 0);
     assert.deepEqual(filled(), [bar("b", "audioText")]);
+  });
+
+  test(mode + ": the Edit tag button lies under an open Tag list, and comes back when the list closes or its cell is painted again", async t => {
+    await open(t);
+    const button = document.getElementById("tag-edit-action");
+    const under = () => button.hasAttribute("data-tags-over");
+    const close = showToolbarTagPicker(cell("a", "visualText"), () => {}, () => {});
+    assert.equal(under(), true);
+    close();
+    assert.equal(under(), false);
+    showTagFieldOpen(cell("a", "visualText"), null, true);
+    assert.equal(under(), true);
+    showTagFieldOpen(cell("a", "visualText"), null, false);
+    assert.equal(under(), false);
+    const tag = document.createElement("span");
+    showTagFieldOpen(cell("a", "visualText"), null, true);
+    bar("a", "visualText").remove();
+    placeOccurrenceButton(button, tag, false);
+    button.hidden = true;
+    assert.equal(under(), false);
   });
 }

@@ -1,4 +1,5 @@
 import { escapeHtml } from "../../core/document/text-policy.ts";
+import { fileConflictTarget } from "../common/dialog-focus.ts";
 import { WPM_MAX, WPM_MIN, wordsPerMinuteCommand, wordsPerMinuteSetting } from "../../application/commands/document-settings.ts";
 import { DEFAULT_WPM } from "../../core/document/timing.ts";
 import { getSavedAuthorName } from "../../application/comment-author.ts";
@@ -59,6 +60,13 @@ function closeAnchorPopover(opts?: { keepFocus?: boolean }) {
   }
 }
 
+const scriptId = (): string | undefined => (currentDocument() as Partial<Pick<DocumentShape, "docId">> | null)?.docId;
+let boxScriptId: string | undefined;
+const stopReplaced = ports.document.onReplaced(function () {
+  const now = scriptId();
+  if (anchorPopover?.el.id === "wpm-editor" && now !== undefined && now !== boxScriptId) closeAnchorPopover({ keepFocus: true });
+});
+
 function placeAnchorPopover(el: HTMLElement, host: HTMLElement | null) {
   const margin = 8, gap = 6;
   const r = (host as HTMLElement).getBoundingClientRect();
@@ -91,6 +99,7 @@ function openAnchorPopover(host: HTMLElement | null, id: string, label: string, 
     host: host,
     place: function () { placeAnchorPopover(el, host); },
     onOutside: function (e: PointerEvent) {
+      if (fileConflictTarget(e.target)) return;
       if (el.contains(e.target as Node | null) || (host as HTMLElement).contains(e.target as Node | null)) return;
       closeAnchorPopover({ keepFocus: true });
     },
@@ -180,6 +189,7 @@ function openClockPopover(focusOn: string) {
     '</div>' +
     targetSectionHtml(targetSection));
   if (!wrap) return;
+  boxScriptId = scriptId();
   wireTargetSection(targetSection, wrap, closeAnchorPopover);
   const targetInput = document.getElementById("target-input") as HTMLInputElement | null;
   const input = document.getElementById("wpm-input") as HTMLInputElement;
@@ -216,6 +226,6 @@ function openClockPopover(focusOn: string) {
     updateIdentityChip: guarded(updateIdentityChip), identityChipListeners: guarded(identityChipListeners),
     personSwatchesHtml: guarded(personSwatchesHtml), promptForName: guarded(promptForName),
     promptForWpm: guarded(promptForWpm), promptForTarget: guarded(promptForTarget),
-    dispose: function () { if (!active) return; active = false; closeAnchorPopover({ keepFocus: true }); }
+    dispose: function () { if (!active) return; active = false; stopReplaced(); closeAnchorPopover({ keepFocus: true }); }
   };
 }

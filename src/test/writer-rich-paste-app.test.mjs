@@ -153,10 +153,11 @@ const modes = {
   }
 };
 
-function paste(target, plain, html, extra = {}) {
+function paste(target, plain, html, extra = {}, files = []) {
   const data = { ...(plain ? { "text/plain": plain } : {}), ...(html ? { "text/html": html } : {}), ...extra };
   const event = new window.Event("paste", { bubbles: true, cancelable: true });
-  Object.defineProperty(event, "clipboardData", { value: { files: [], items: [], types: Object.keys(data), getData: type => data[type] ?? "" } });
+  const types = [...Object.keys(data), ...files.length ? ["Files"] : []];
+  Object.defineProperty(event, "clipboardData", { value: { files, items: [], types, getData: type => data[type] ?? "" } });
   target.dispatchEvent(event);
   assert.equal(event.defaultPrevented, true);
 }
@@ -416,6 +417,29 @@ for (const [name, mode] of Object.entries(modes)) {
     });
   }
 
+  test(`${name}: a picture-only HTML paste keeps the pictures that fit in storage and warns`, async t => {
+    const show = t.mock.method(notices, "show", () => {});
+    const action = t.mock.method(notices, "showAction", () => {});
+    await openWriter(t);
+    const bytes = Buffer.from(PNG.split(",")[1], "base64");
+    const refs = [0, 1, 2].map(byte => pictures.internDataUrl("data:image/png;base64," +
+      Buffer.concat([bytes, Buffer.of(byte)]).toString("base64")));
+    t.mock.method(pictures, "persist", async shas => shas.filter(sha => sha === refs[1].sha256));
+    t.mock.method(pictures, "isDurable", () => true);
+    const anchor = point("r1", 1), head = point("r1", 3);
+    select(anchor, head);
+    paste(root(), "", refs.map(ref => '<img data-blob="' + ref.sha256 + '">').join(""));
+    await settled();
+    await settled();
+    assert.deepEqual(rowSlots(mode.doc().rows[0]).map(slot => slot.ref.sha256), [refs[0].sha256, refs[2].sha256]);
+    assert.deepEqual([...show.mock.calls, ...action.mock.calls].map(call => call.arguments[0]), [
+      "2 pictures added to beat A.1. Could not store the picture, so it was not added."
+    ]);
+    assert.deepEqual(beats(), ["abcdef", "ghijkl", "Last"]);
+    assert.deepEqual(flow().selection(), { anchor, head });
+    mode.synced();
+  });
+
   test(`${name}: words pasted with a web picture arrive and the picture is reported, as in Split`, async t => {
     const show = t.mock.method(notices, "show", () => {});
     await openWriter(t);
@@ -485,6 +509,71 @@ for (const [name, mode] of Object.entries(modes)) {
     assert.equal(beats()[0], `abcdef See ${link("clip", video)}`);
     assert.equal(rowSlots(mode.doc().rows[0]).length, 0);
     mode.synced();
+  });
+
+  const cellsPicture = [{ name: "image.png", type: "image/png" }];
+  const sheet = body => `<html xmlns:x="urn:schemas-microsoft-com:office:excel"><head><meta name=ProgId content=Excel.Sheet>` +
+    `<style><!--table {mso-displayed-decimal-separator:".";}--></style></head><body><table><!--StartFragment-->${body}<!--EndFragment--></table></body></html>`;
+
+  for (const [label, plain, html, expected] of [
+    ["one line with formatting", "Tide table", "<p><b>Tide</b> table</p>", ["abcdef<strong>Tide</strong> table"]],
+    ["paragraphs with formatting", "Tide\nTable", "<p><b>Tide</b></p><p>Table</p>", ["abcdef<strong>Tide</strong>", "Table"]],
+    ["spreadsheet cells", "Tide\r\nTable\r\n", sheet("<tr><td><b>Tide</b></td></tr><tr><td>Table</td></tr>"), null],
+    ["plain text alone", "Tide table", "", ["abcdefTide table"]]
+  ]) test(`${name}: words copied with a picture of them are pasted, ${label}`, async t => {
+    const show = t.mock.method(notices, "show", () => {});
+    await openWriter(t);
+    select(point("r1", 6));
+    paste(root(), plain, html);
+    await settled();
+    const fileless = beats();
+    if (expected) assert.deepEqual(fileless, [...expected, "ghijkl", "Last"]);
+    assert.match(fileless.join("|"), /Tide/);
+    history();
+    await settled();
+    assert.deepEqual(beats(), ["abcdef", "ghijkl", "Last"]);
+    select(point("r1", 6));
+    paste(root(), plain, html, {}, cellsPicture);
+    await settled();
+    assert.deepEqual(beats(), fileless);
+    assert.deepEqual(mode.doc().rows.map(row => rowSlots(row).length), fileless.map(() => 0));
+    assert.equal(show.mock.callCount(), 0);
+    mode.synced();
+  });
+
+  test(`${name}: words copied with a picture of them replace a selection across beats`, async t => {
+    await openWriter(t);
+    select(point("r1", 3), point("r2", 3));
+    paste(root(), "Tide", "<b>Tide</b>", {}, cellsPicture);
+    await settled();
+    assert.deepEqual(beats(), ["abc<strong>Tide</strong>", "jkl", "Last"]);
+    mode.synced();
+  });
+
+  test(`${name}: words copied with a picture of them are pasted in the Writer's Visual box`, async t => {
+    await openWriter(t);
+    flow().openVisual("r1");
+    const cell = document.querySelector(".wr-flow-visual-text");
+    cell.focus();
+    setCellSelection(cell, 4);
+    paste(cell, " tide", " <b>tide</b>", {}, cellsPicture);
+    await settled();
+    assert.equal(mode.doc().rows[0].visualText, "Wide <strong>tide</strong>");
+    mode.synced();
+  });
+
+  for (const [label, plain, html, files] of [
+    ["a picture copied from a web page", "", '<html><body><!--StartFragment--><img src="https://example.com/a.png" alt="Harbour"/><!--EndFragment--></body></html>', cellsPicture],
+    ["words beside a file that is not a picture", "Tide", "<b>Tide</b>", [...cellsPicture, { name: "a.pdf", type: "application/pdf" }]]
+  ]) test(`${name}: ${label} puts no words in the Writer`, async t => {
+    await openWriter(t);
+    for (const [anchor, head] of [[point("r1", 6)], [point("r1", 3), point("r2", 3)]]) {
+      select(anchor, head);
+      paste(root(), plain, html, {}, files);
+      await settled();
+      assert.deepEqual(beats(), ["abcdef", "ghijkl", "Last"]);
+      mode.synced();
+    }
   });
 }
 

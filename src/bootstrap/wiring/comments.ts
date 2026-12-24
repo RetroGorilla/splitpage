@@ -11,6 +11,10 @@ import { deletion as portDeletion } from "./ports/production.ts";
 import { pictures as portPictures } from "./ports/pictures.ts";
 import { screen as portScreen } from "./ports/screen.ts";
 import { startComments as mountCommentState } from "../../features/comments/comments.ts";
+import { projection } from "../../core/text/runs.ts";
+import { scriptCellOf } from "../richtext.ts";
+import { forgetCommentDrafts, renderComments } from "../../features/comments/comments.ts";
+import { onDocumentReplaced, onSessionChange, saveDocumentLifetime } from "./session-owner.ts";
 import type { CommentStatePorts } from "../../features/comments/ports.ts";
 
 import { keepSnapshot } from "./transition-owners.ts";
@@ -36,7 +40,7 @@ import {
   pasteIntoDraft
 } from "../../features/editing/draft-edit.ts";
 import { isDraftBox } from "../../features/editing/cell-page.ts";
-import { compressImageFile } from "../../features/common/image-compress.ts";
+import { compressImageFile } from "../../adapters/images/image-compress.ts";
 import {
   AUTHOR_NAME_FIELDS,
   armDeleteComment,
@@ -145,6 +149,25 @@ export const stopCommentsFeature = comments.stop;
 
 const state = owned<ReturnType<typeof mountCommentState>>();
 
+// why: a merge, sharing or leaving keeps the script on screen; an opening that brings another id does not
+function followScript(): () => void {
+  let id: string | undefined, lifetime: object | null = null;
+  const note = (): void => { id = portDocument.current()?.docId; lifetime = saveDocumentLifetime(); };
+  const stops = [
+    // why: a new session is announced before it is filled, so its first adopt is what brings the id
+    onSessionChange(change => { if (change.kind !== "adopt" || id === undefined) note(); }),
+    onDocumentReplaced(note, "session"),
+    onDocumentReplaced(() => {
+      if (saveDocumentLifetime() !== lifetime && portDocument.current()?.docId !== id) {
+        forgetCommentDrafts();
+        renderComments();
+      }
+      note();
+    }, "document")
+  ];
+  return () => { stops.forEach(stop => stop()); };
+}
+
 export function mountCommentsLogicFeature(): ReturnType<typeof mountCommentState> {
   return state.replace(() => {
     const ports: CommentStatePorts = {
@@ -167,9 +190,21 @@ export function mountCommentsLogicFeature(): ReturnType<typeof mountCommentState
       shots: shotHiding,
       pictures: portPictures,
       clearDraftUndo: resetDraftHistory,
+      anchors: {
+        words: (rowId, field) => {
+          const row = portDocument.current()?.rows.find(item => item.id === rowId);
+          return row && (field === "audioText" || field === "visualText") ? projection(scriptCellOf(row[field])) : null;
+        },
+        put: (id, rowId, field, from, to) => {
+          const row = portDocument.current()?.rows.find(item => item.id === rowId);
+          if (!row || field !== "audioText" && field !== "visualText") return false;
+          return nativeEditorRecords()?.anchor(id, rowId, field, from, to, row[field] ?? "") ?? false;
+        }
+      },
       nativeComments: () => nativeEditorRecords()?.comments ?? null
     };
-    return mountCommentState(ports);
+    const owner = mountCommentState(ports), unfollow = followScript();
+    return { dispose: () => { unfollow(); owner.dispose(); } };
   });
 }
 

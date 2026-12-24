@@ -4,9 +4,11 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import { openSolo, splitCell, standaloneCapabilities, textOf, typeAt } from "./_solo-format4.mjs";
 import { buildCsv, csvToRows } from "../adapters/formats/csv.ts";
 import { buildDocx, docxToRows } from "../adapters/formats/docx.ts";
+import { commentEntries } from "../adapters/formats/export-projections.ts";
 import { htmlToPlainScript, toMarkdownDoc, toMarkdownTableDoc } from "../adapters/formats/export-text.ts";
 import { standaloneHtmlFor } from "../adapters/page/standalone-html.ts";
 import { importRowsCommand } from "../application/commands/import-rows.ts";
+import { newBrollShot } from "../core/document/broll.ts";
 import { rowSlots } from "../core/document/gallery.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { captureExportDocument } from "../bootstrap/wiring/export-capture.ts";
@@ -19,7 +21,7 @@ import { currentDocument, liveSession, projectedSession, runCommand, sessionStam
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
 import { nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 import { sharedUndoRoute, undoOwner } from "../bootstrap/wiring/undo.ts";
-import { openCommentsPanel, restoreConflictValue } from "../features/comments/comments.ts";
+import { armDeleteComment, openCommentsPanel, restoreConflictValue } from "../features/comments/comments.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -169,7 +171,12 @@ for (const name of ["A < B", "Harbour <wide>"]) {
 }
 const conflict = fields => ({ schema: 5, title: "Theirs", docId: "doc-" + crypto.randomUUID(),
   rows: [{ id: "r1", audioText: "Hello", visualText: "Wide", imageRef: ref("a"), imageName: "Theirs", moreImages: [{ imageRef: ref("b"), name: "Second" }] }],
+  sections: [{ id: "s1", name: "Porch", firstSceneId: "r1" }],
+  brollShots: [newBrollShot("b1", { name: "City", origin: "list", notes: "Theirs" })],
+  packaging: { thumbnails: [{ id: "k1", imageRef: ref("a"), name: "Hero", note: "Theirs", layers: {} }], titles: [{ id: "t1", text: "Theirs" }], pairs: [] },
   comments: [{ id: "c1", kind: "conflict", rowId: "r1", author: "Ada", body: "", createdAt: "2026-01-01T00:00:00Z", ...fields }] });
+const recordCard = (list, id, field, conflictField) => ({ field: "record", rowId: null, conflictField, titleValue: "Mine", body: "Mine",
+  conflictRecord: { list, id, field } });
 
 const cover = doc => rowSlots(doc.rows[0])[0]?.ref.sha256 ?? null;
 const items = doc => rowSlots(doc.rows[0]).map(slot => slot.ref.sha256[0] + slot.name).join(" ");
@@ -186,7 +193,21 @@ const CONFLICTS = {
   "picture name": { fields: { field: "visualImage", conflictField: "Picture name “Mine”", imageValue: ref("b"), titleValue: "Mine" },
     label: "Before using your version of Picture name “Mine”", read: items, value: "aTheirs bMine", was: "aTheirs bSecond", image: true },
   "cleared picture": { fields: { field: "visualImage", conflictField: "Picture", emptyValue: true }, label: "Before using your version of Picture",
-    read: cover, value: ref("b").sha256, was: ref("a").sha256, image: true }
+    read: cover, value: ref("b").sha256, was: ref("a").sha256, image: true },
+  "B-roll note": { fields: recordCard("brollShots", "b1", "notes", "City · Note"), label: "Before using your version of City · Note",
+    read: doc => doc.brollShots[0].notes, value: "Mine", was: "Theirs" },
+  "cleared B-roll note": { fields: { ...recordCard("brollShots", "b1", "notes", "City · Note"), titleValue: "", body: "", emptyValue: true },
+    label: "Before using your version of City · Note", read: doc => doc.brollShots[0].notes, value: "", was: "Theirs" },
+  "B-roll name": { fields: recordCard("brollShots", "b1", "name", "City · Name"), label: "Before using your version of City · Name",
+    read: doc => doc.brollShots[0].name, value: "Mine", was: "City" },
+  "packaging title": { fields: recordCard("titles", "t1", "text", "Packaging title"), label: "Before using your version of Packaging title",
+    read: doc => doc.packaging.titles[0].text, value: "Mine", was: "Theirs" },
+  "thumbnail note": { fields: recordCard("thumbnails", "k1", "note", "Hero · Note"), label: "Before using your version of Hero · Note",
+    read: doc => doc.packaging.thumbnails[0].note, value: "Mine", was: "Theirs" },
+  "thumbnail name": { fields: recordCard("thumbnails", "k1", "name", "Hero · Name"), label: "Before using your version of Hero · Name",
+    read: doc => doc.packaging.thumbnails[0].name, value: "Mine", was: "Hero" },
+  "scene name": { fields: recordCard("sections", "s1", "name", "Porch · Scene name"), label: "Before using your version of Porch · Scene name",
+    read: doc => doc.sections[0].name, value: "Mine", was: "Porch" }
 };
 
 const gallery = () => rowSlots(currentDocument().rows[0]).map(slot => slot.ref.sha256);
@@ -250,6 +271,50 @@ for (const format4 of [true, false]) test((format4 ? "Format 4" : "legacy") + " 
   assert.deepEqual(currentDocument().comments.map(comment => comment.id), ["c1"]);
   assert.deepEqual(show.mock.calls.map(call => call.arguments.slice(0, 2)), [["That picture is no longer in this beat, so its name was not changed.", "warn"]]);
 });
+
+for (const format4 of [true, false]) test((format4 ? "Format 4" : "legacy") + " keeps the card of a shot that is gone, names it B-roll and exports its words", async t => {
+  openSolo(t, conflict(recordCard("brollShots", "gone", "notes", "City · Note")), { format4 });
+  const show = t.mock.method(notices, "show", () => {});
+  openCommentsPanel();
+  assert.equal(document.querySelector("#comments-list .comment-loc").textContent, "B-roll");
+  restoreConflictValue("c1");
+  await tick();
+  assert.deepEqual(currentDocument().comments.map(comment => comment.id), ["c1"]);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments.slice(0, 2)), [["That shot no longer exists.", "warn"]]);
+  assert.deepEqual(commentEntries(captureExportDocument()).map(({ location, body }) => [location, body]), [["B-roll · City · Note", "Mine"]]);
+});
+
+for (const format4 of [true, false]) test((format4 ? "Format 4" : "legacy") + " keeps the card of a scene that is gone, names its place and can dismiss it", async t => {
+  openSolo(t, conflict(recordCard("sections", "gone", "name", "Porch · Scene name")), { format4 });
+  const show = t.mock.method(notices, "show", () => {});
+  openCommentsPanel();
+  assert.equal(document.querySelector("#comments-list .comment-loc").textContent, "Scenes");
+  restoreConflictValue("c1");
+  await tick();
+  assert.deepEqual(currentDocument().comments.map(comment => comment.id), ["c1"]);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments.slice(0, 2)), [["That scene no longer exists.", "warn"]]);
+  assert.deepEqual(commentEntries(captureExportDocument()).map(({ location, body }) => [location, body]), [["Scenes · Porch · Scene name", "Mine"]]);
+  const remove = () => document.querySelector('#comments-list .comment-card[data-id="c1"] [data-action="delete-comment"]');
+  armDeleteComment(remove(), "c1");
+  armDeleteComment(remove(), "c1");
+  assert.deepEqual([currentDocument().comments.length, currentDocument().sections[0].name], [0, "Porch"]);
+  assert.equal(undo().ok, true);
+  assert.deepEqual(currentDocument().comments.map(comment => comment.id), ["c1"]);
+});
+
+for (const format4 of [true, false]) for (const [field, label] of [["name", "Name"], ["desc", "Description"]]) {
+  test((format4 ? "Format 4" : "legacy") + " keeps the " + label + " card of a shot that a beat holds and says where to change it", async t => {
+    const script = conflict(recordCard("brollShots", "b1", field, "City · " + label));
+    script.rows[0].visualText = '<span class="broll-key" data-broll-id="b1" contenteditable="false">B-roll:</span> City<br>Wide';
+    openSolo(t, script, { format4 });
+    const show = t.mock.method(notices, "show", () => {}), before = copy(currentDocument().brollShots);
+    restoreConflictValue("c1");
+    await tick();
+    assert.deepEqual(currentDocument().comments.map(comment => comment.id), ["c1"]);
+    assert.deepEqual(copy(currentDocument().brollShots), before);
+    assert.deepEqual(show.mock.calls.map(call => call.arguments.slice(0, 2)), [["A beat holds that shot, so change its name or description there.", "warn"]]);
+  });
+}
 
 test("every solo export captures typing still in the cell and matches the live script", async t => {
   openSolo(t, { title: "Export me", rows: [{ id: "r1", audioText: "Hello", visualText: "Wide" }, { id: "r2", audioText: "Bye", visualText: "Close" }] });

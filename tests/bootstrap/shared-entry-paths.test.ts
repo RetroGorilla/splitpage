@@ -48,7 +48,7 @@ function switcher() {
     const { backend, native } = openNativeEditor(ports, doc, failed);
     opened.native = native;
     return { ...backend, bind: session => { log.push("enter"); backend.bind(session); },
-      settle: explicit => { log.push("binding-settle"); return held ?? backend.settle(explicit); },
+      settle: () => { log.push("binding-settle"); return held ?? backend.settle(); },
       unbind: () => { log.push("leave"); backend.unbind(); } };
   });
   return { enter, opened, log, errors, hold: (reason: string | null) => { held = reason; } };
@@ -112,6 +112,21 @@ for (const imported of [false, true]) test("C8 shared entry refuses during async
   } finally { input.read.resolve(imported ? "Imported words" : JSON.stringify(TARGET)); await opening.catch(() => {}); close(); }
 });
 
+for (const withHandle of [false, true]) test("a file of the shared script that is opened from it is not taken for the script on screen" + (withHandle ? ", with a handle" : ""), async () => {
+  const page = await share(), docId = currentDocument()?.docId, input = heldFile("Local copy.splitpage");
+  const handle = withHandle ? { name: "Local copy.splitpage", getFile: async () => input.file } : null;
+  const text = JSON.stringify({ ...TARGET, docId });
+  const opening = openDocument({ kind: "file", file: input.file, handle });
+  try {
+    await atRead(input.ready.promise, opening);
+    assert.equal(page.native.ydoc.isDestroyed, true);
+    documentTransitions().restore({ from: { raw: { ...structuredClone(SOURCE), docId, title: "Changed meanwhile" } } });
+    input.read.resolve(text);
+    assert.equal(await opening, true);
+    assert.equal(currentDocument()?.title, "Opened target");
+  } finally { input.read.resolve(text); await opening.catch(() => {}); close(); }
+});
+
 test("C8 a failed opening and a cancelled picker release their captured opening tokens", async () => {
   reset(); const before = currentDocument(), input = heldFile("Unreadable.splitpage");
   const opening = openDocument({ kind: "file", file: input.file, handle: null });
@@ -153,7 +168,7 @@ test("C8 desktop open-with keeps entry pending from file read through standalone
   reset(); const s = switcher(), read = deferred<File>(), ready = deferred<undefined>();
   let completion: Promise<unknown> | null = null, settled = 0;
   let incoming: ((entry: DesktopOpenedFile) => void) | null = null;
-  const ports: DesktopPorts = { entry: documentEntry, opening: { track: work => {
+  const ports: DesktopPorts = { entry: documentEntry, opening: { protect: documentOpenings.protect, track: work => {
     const result = documentOpenings.track(work); completion = Promise.resolve(result); return result;
   } }, running: () => true,
     shell: () => ({ onOpenFile: callback => { incoming = callback; }, onRestoreNotice: () => {}, onReassignDocId: () => {}, onMenuCommand: () => {},

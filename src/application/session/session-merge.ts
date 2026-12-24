@@ -69,6 +69,7 @@ async function restoreSnapshot(id: string, opts?: SnapshotRestoreRequest): Promi
     if (!parsed || typeof parsed !== "object" || !Array.isArray((parsed as { rows?: unknown }).rows)) return "corrupt";
 
     if (!ports.writeOpenBoxes()) return "open-box";
+    if (ports.settleInput()) return "editing";
     let stored = false;
     for (let attempt = 0; attempt < RESTORE_BACKUP_ATTEMPTS; attempt++) {
       const stateAtCapture = currentDocument();
@@ -79,8 +80,10 @@ async function restoreSnapshot(id: string, opts?: SnapshotRestoreRequest): Promi
       if (moved()) return "changed";
       if (historyRefused()) return "refused";
       if (!ports.writeOpenBoxes()) return "open-box";
+      if (ports.settleInput()) return "editing";
       stored = !!(result && result.stored);
       if (currentDocument() === stateAtCapture && saveChanges() === seqAtCapture) break;
+      if (opts.force && attempt + 1 === RESTORE_BACKUP_ATTEMPTS) return "editing";
       stored = false;
     }
     if (!stored && !opts.force) return "no-backup";
@@ -101,7 +104,8 @@ function textMergeContext(base: Parameters<SessionMergeOwner["textMergeContext"]
   return coreTextMergeContext(fromHtml, base, mine, theirs, mergedTags);
 }
 
-function mergeStates(base: ValidatedDocument | null, mine: ValidatedDocument, theirs: ValidatedDocument) {
+function mergeStates(base: ValidatedDocument | null, mine: ValidatedDocument, theirs: ValidatedDocument,
+  commentMerge?: Parameters<SessionMergePorts["states"]>[3]) {
   return withDocumentPorts(STATE_FIELDS, function (migrate) {
     return mergeStatesWith(base, mine, theirs, {
       decode: fromHtml,
@@ -109,6 +113,7 @@ function mergeStates(base: ValidatedDocument | null, mine: ValidatedDocument, th
       clock: systemClock,
       editor: getEditorName,
       fields: STATE_FIELDS,
+      commentMerge,
       migrate: migrate
     });
   });

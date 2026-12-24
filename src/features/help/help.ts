@@ -95,7 +95,7 @@ function injectTaggingHelpGuideLink() {
 
 
 interface HelpTourStep {
-  selector: string;
+  selectors: readonly string[];
   title: string;
   body: string;
   slug: string;
@@ -104,32 +104,32 @@ interface HelpTourStep {
 
 const TOUR_STEPS: HelpTourStep[] = [
   {
-    selector: "#rows .row:first-of-type",
+    selectors: ["#rows .row"],
     title: "Two columns",
     body: "The left column is what the viewer sees. The right is what gets said out loud.",
     slug: "help-write-a-script"
   },
   {
-    selector: ".visual-cell .cell-editable",
+    selectors: [".visual-cell .cell-editable"],
     title: "Tag shortcuts",
     body: "Type [prop], {location}, ^cast^, ~vfx~, |sfx| or <gear> in a visual note and the closing character makes the tag.",
     slug: "help-tagging-and-breakdown",
     showTaggingHelp: true
   },
   {
-    selector: "#btn-comments",
+    selectors: ["#btn-sidekick", "#btn-comments"],
     title: "Leave a comment",
     body: "Select some text in the script, then Comment — it stays anchored to that exact phrase.",
     slug: "help-comment-and-review"
   },
   {
-    selector: "#btn-save",
+    selectors: ["#btn-save"],
     title: "Save",
     body: "Save writes a Markdown file by default — readable anywhere a document opens.",
     slug: "help-saving-your-script"
   },
   {
-    selector: "#btn-command",
+    selectors: ["#btn-command"],
     title: "Present",
     body: "Search runs any command. Present opens the teleprompter, with Follow My Voice to scroll it as you read aloud.",
     slug: "help-presenting"
@@ -137,6 +137,7 @@ const TOUR_STEPS: HelpTourStep[] = [
 ];
 
 let tourStepIndex = -1;
+let tourSteps: HelpTourStep[] = TOUR_STEPS;
 let tourResizeHandler: EventListener | null = null;
 let tourTaggingHelpWasHidden: boolean | "until-found" = true;
 let tourSuspendedAt = -1;
@@ -149,22 +150,29 @@ function markTourDone() {
   (ports as HelpPortUse).preferences.tourFinished();
 }
 
-function tourTarget(step: typeof TOUR_STEPS[number]) {
-  const el = document.querySelector(step.selector);
-  if (el && el.id && !el.getClientRects().length) {
-    const tab = document.querySelector('#phone-bar [data-for="' + el.id + '"]');
+function shown(el: Element): boolean {
+  return !el.closest("[hidden]") && (!el.checkVisibility || el.checkVisibility());
+}
+
+function tourTarget(step: HelpTourStep): Element | null {
+  for (const selector of step.selectors) {
+    const el = document.querySelector(selector);
+    if (!el) continue;
+    if (shown(el)) return el;
+    const tab = el.id ? document.querySelector('#phone-bar [data-for="' + el.id + '"]') : null;
     if (tab && tab.getClientRects().length) return tab;
   }
-  return el;
+  return null;
 }
 
 function positionTourStep() {
   if (tourStepIndex < 0) return;
-  const step = TOUR_STEPS[tourStepIndex] as HelpTourStep;
+  const step = tourSteps[tourStepIndex] as HelpTourStep;
   const target = tourTarget(step);
   const cutout = document.getElementById("tour-cutout");
   const card = document.getElementById("tour-card");
-  if (!target || !cutout || !card) { (endTour as (value: boolean) => void)(false); return; }
+  if (!cutout || !card) return;
+  if (!target) { cutout.style.width = cutout.style.height = "0px"; return; }
 
   const r = target.getBoundingClientRect();
   const pad = 6;
@@ -173,7 +181,8 @@ function positionTourStep() {
   cutout.style.width = (r.width + pad * 2) + "px";
   cutout.style.height = (r.height + pad * 2) + "px";
 
-  const vw = window.innerWidth, vh = window.innerHeight;
+  let vw = window.innerWidth;
+  const vh = window.innerHeight;
   if (vw <= 480) {
     card.style.left = "";
     card.style.top = "";
@@ -182,6 +191,12 @@ function positionTourStep() {
 
   const cardW = card.offsetWidth || 300;
   const cardH = card.offsetHeight || 180;
+  const reference = document.getElementById("tagging-help");
+  const box = reference && !reference.hidden ? reference.getBoundingClientRect() : null;
+  let sheetTop = 0;
+  if (box && box.left >= cardW + 32) {
+    if (r.right + 16 + cardW <= box.left || r.left - 16 - cardW >= 0 || r.bottom + 16 + cardH <= vh) vw = box.left;
+  } else if (box) sheetTop = box.top;
   let left, top;
   if (r.right + 16 + cardW <= vw) {
     left = r.right + 16;
@@ -196,13 +211,16 @@ function positionTourStep() {
     left = Math.max(16, Math.min(r.left, vw - cardW - 16));
     top = Math.max(16, r.top - cardH - 16);
   }
+  if (sheetTop) top = Math.max(8, Math.min(top, sheetTop - cardH - 16));
   card.style.left = left + "px";
   card.style.top = top + "px";
+  document.getElementById("tour-overlay")?.classList.toggle("is-over-reference",
+    !!box && left < box.right && left + cardW > box.left && top < box.bottom && top + cardH > box.top);
 }
 
 function renderTourStep() {
-  const step = TOUR_STEPS[tourStepIndex] as HelpTourStep;
-  (document.getElementById("tour-step") as HTMLElement).textContent = "Step " + (tourStepIndex + 1) + " of " + TOUR_STEPS.length;
+  const step = tourSteps[tourStepIndex] as HelpTourStep;
+  (document.getElementById("tour-step") as HTMLElement).textContent = "Step " + (tourStepIndex + 1) + " of " + tourSteps.length;
   (document.getElementById("tour-title") as HTMLElement).textContent = step.title;
   (document.getElementById("tour-body") as HTMLElement).textContent = step.body;
 
@@ -215,7 +233,7 @@ function renderTourStep() {
 
   (document.getElementById("tour-back") as HTMLButtonElement).disabled = tourStepIndex === 0;
   (document.getElementById("tour-next") as HTMLElement).textContent =
-    tourStepIndex === TOUR_STEPS.length - 1 ? "Finish" : "Next";
+    tourStepIndex === tourSteps.length - 1 ? "Finish" : "Next";
 
   const taggingHelp = document.getElementById("tagging-help");
   if (taggingHelp) setShown(taggingHelp, !!step.showTaggingHelp);
@@ -234,11 +252,14 @@ function startTour() {
   if (!overlay) return;
   (ports as HelpPortUse).sidePanels.closeAll();
   (ports as HelpPortUse).sidePanels.close("newtab-page");
+  (ports as HelpPortUse).showScript();
   tourSuspendedAt = -1;
   closeHelp();
   const taggingHelp = document.getElementById("tagging-help");
   tourTaggingHelpWasHidden = taggingHelp ? taggingHelp.hidden : true;
 
+  tourSteps = TOUR_STEPS.filter(function (step) { return tourTarget(step); });
+  if (!tourSteps.length) return;
   tourStepIndex = 0;
   (ports as HelpPortUse).viewFlags.setTourOpen(true);
   overlay.hidden = false;
@@ -263,7 +284,7 @@ function endTour() {
 }
 
 function tourNext() {
-  if (tourStepIndex < TOUR_STEPS.length - 1) { tourStepIndex++; (ports as HelpPortUse).viewFlags.setTourOpen(true); renderTourStep(); }
+  if (tourStepIndex < tourSteps.length - 1) { tourStepIndex++; (ports as HelpPortUse).viewFlags.setTourOpen(true); renderTourStep(); }
   else endTour();
 }
 

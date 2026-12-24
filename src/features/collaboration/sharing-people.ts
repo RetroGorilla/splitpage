@@ -14,7 +14,7 @@ export function mountSharingPeople(host: HTMLElement, { people: request, ownersh
   naming: HTMLButtonElement) {
   host.hidden = true;
   host.innerHTML = `
-    <details><summary>Sharing &amp; people</summary>
+    <details><summary class="mi"><span class="mi-text">Sharing &amp; people</span><svg class="mi-chevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg></summary>
       <fieldset>
         <button type="button" class="btn" data-refresh>Refresh</button>
         <div data-version-naming></div>

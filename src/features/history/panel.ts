@@ -9,6 +9,7 @@ import { wordsLeftNotice } from "../../application/editing/open-boxes.ts";
 import { formatTimestamp } from "../common/comment-time.ts";
 import { HISTORY_SUBTITLES, HISTORY_SUBTITLE_DEFAULT, RESTORE_STOPPED } from "./panel-words.ts";
 import { createSharedHistoryPanel } from "./shared-panel.ts";
+import { retainHistoryCardFocus } from "./card-focus.ts";
 import { historyDamageHtml, unreadableListHtml } from "./unreadable.ts";
 
 declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
@@ -333,6 +334,7 @@ async function renderHistory(beforeSequence?: number): Promise<void> {
   }
   data = data || {};
 
+  const restoreFocus = retainHistoryCardFocus(panel);
   const subtitle = document.getElementById("history-subtitle");
   if (subtitle) subtitle.textContent = HISTORY_SUBTITLES[data.backend as string] || HISTORY_SUBTITLE_DEFAULT;
 
@@ -344,7 +346,7 @@ async function renderHistory(beforeSequence?: number): Promise<void> {
   } else if (!entries.length && notice) {
     listEl.innerHTML = '<p class="history-empty history-notice">' + escapeHtml(notice) + '</p>';
   } else if (!entries.length) {
-    listEl.innerHTML = '<p class="history-empty">No snapshots of this document yet. Splitpage saves one automatically before anything that could overwrite your work — opening a document, replacing rows, or merging someone else\'s changes.</p>';
+    listEl.innerHTML = '<p class="history-empty">No snapshots of this document yet. Splitpage saves one automatically before anything that could overwrite your work — opening a document, replacing beats, or merging someone else\'s changes.</p>';
   } else {
     listEl.innerHTML = historyDaysHtml(entries);
   }
@@ -369,6 +371,7 @@ async function renderHistory(beforeSequence?: number): Promise<void> {
     usageEl.innerHTML = usageHtml;
     usageEl.hidden = !usageHtml;
   }
+  restoreFocus?.();
 }
 
 function toastLastEditor(loaded: Parameters<HistoryPanelControl["toastLastEditor"]>[0]) {

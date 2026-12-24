@@ -38,7 +38,7 @@ function harness(start: { running?: boolean; intent?: string; doc?: boolean } = 
     flush?: (request: { readonly keep: boolean }) => unknown;
   } = {};
   const log: string[] = [];
-  const opened: DesktopOpening[] = [];
+  const opened: (Pick<DesktopOpening, "kind" | "handle"> & { file: Awaited<ReturnType<DesktopOpening["read"]>> })[] = [];
   const state = { running: start.running ?? true, doc: start.doc ?? true, unsaved: false, menuTaken: false, reassigned: true, onDisk: true, shared: false };
   const shell = {
     launchIntent: { type: start.intent ?? "blank" },
@@ -56,7 +56,7 @@ function harness(start: { running?: boolean; intent?: string; doc?: boolean } = 
   const flushDraft = (request: { readonly keep: boolean }) => { log.push("flush:" + request.keep); return "flushed"; };
   const ports: DesktopPorts = {
     entry: { before: () => null },
-    opening: { track: work => work() },
+    opening: { track: work => work(), protect: () => () => null },
     running: () => state.running,
     shell: () => (state.running ? shell : null),
     canOpenPrompterInBrowser: () => state.running,
@@ -68,7 +68,12 @@ function harness(start: { running?: boolean; intent?: string; doc?: boolean } = 
       fileHome: () => (state.onDisk ? { kind: "file", handle: { _desktopId: "file-1" }, format: "md" } : null)
     },
     notices: notices.notices,
-    documents: { open: (opening) => { opened.push(opening); return Promise.resolve(true); } },
+    documents: { open: async (opening) => {
+      const file = await opening.read();
+      if (!file) return false;
+      opened.push({ kind: opening.kind, handle: opening.handle, file });
+      return true;
+    } },
     saves: { unsaved: () => state.unsaved, save: () => { log.push("save"); state.unsaved = false; return Promise.resolve(); } },
     startup: { ready: () => null },
     flushDraft: flushDraft,
@@ -115,6 +120,28 @@ test("an opened file goes through the document sources and settles the handed do
     assert.deepEqual(h.log, ["settled"]);
   } finally {
     mounted.dispose();
+  }
+});
+
+test("words are protected from the moment the shell starts reading the file, unless something is still being typed in", async () => {
+  page();
+  for (const blocked of [false, true]) {
+    const h = harness();
+    const taken: string[] = [], passed: unknown[] = [];
+    let refusing = blocked;
+    const mounted = mount({ ...h.ports,
+      entry: { before: () => refusing ? { refused: "buffer-composition" } : null },
+      opening: { ...h.ports.opening, protect: () => { const name = "protection " + (taken.length + 1); taken.push(name); return Object.assign(() => null, { label: name }); } },
+      documents: { open: async (opening) => { passed.push((opening.protection as unknown as { label: string }).label); return true; } } });
+    try {
+      mounted.initDesktop();
+      h.handlers.openFileStarted?.(1);
+      assert.equal(taken.length, blocked ? 0 : 1);
+      refusing = false;
+      (h.handlers.openFile as unknown as (entry: DesktopOpenedFile, requestId: number) => void)({ id: "f1", name: "Pilot.md" }, 1);
+      await settled();
+      assert.deepEqual([taken, passed], [["protection 1"], ["protection 1"]]);
+    } finally { mounted.dispose(); }
   }
 });
 

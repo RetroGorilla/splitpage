@@ -2,7 +2,9 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { trackGlobalListeners } from "./_global-listener-inventory.mjs";
-import { adoptReplacement, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { adoptReplacement, currentDocument, liveSession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { archiveBeatCommand } from "../application/commands/rows.ts";
+import { moveSceneCommand } from "../application/commands/scenes.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { sanitizeHtml } from "../bootstrap/richtext.ts";
 import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
@@ -29,10 +31,10 @@ const replica = source => openNativeSession({ kind: "state", state: source.encod
 const deliver = (target, source) => assert.equal(applyNativePeerUpdate(target, source.encodeState()), true);
 const shape = doc => ({ rows: doc.rows.map(row => [row.id, row.audioText, row.visualText]), sections: doc.sections ?? [] });
 
-async function shared(t) {
+async function shared(t, source = fixture(4, THREE)) {
   const entry = entrySwitchFixture();
   const ports = { ...entry.ports, commandRefused: sharedCommandRefusalNotice(notices) };
-  adoptReplacement(migrateRows(fixture(4, THREE)));
+  adoptReplacement(migrateRows(source));
   const baseline = listeners();
   let native;
   assert.deepEqual(await enterSharedSession(ports, (doc, failed) => {
@@ -94,4 +96,18 @@ test("shared: a peer moving a beat into the scene someone empties keeps every be
   assert.deepEqual(merged.rows.map(row => row[0]).sort(), ["r1", "r2", "r3", "r4"]);
   assert.deepEqual(merged.rows.map(row => row[1]).sort(), before.rows.map(row => row[1]).sort());
   assert.deepEqual(merged.sections.map(scene => scene.id).includes("SB"), false);
+});
+
+test("shared: a peer restores a moved scene's archived opening beat", async t => {
+  const { peer, agree } = await shared(t, fixture(5, [
+    { id: "hall", name: "Hall", firstSceneId: "r2" },
+    { id: "yard", name: "Yard", firstSceneId: "r5" }
+  ]));
+  assert.equal(liveSession().run(archiveBeatCommand("r2")).kind, "applied");
+  assert.equal(liveSession().run(moveSceneCommand("hall", "yard", true)).kind, "applied");
+  assert.deepEqual((await agree()).rows.map(row => row[0]), ["r1", "r5", "r3", "r4"]);
+  assert.equal(peer.commands.clearField({ kind: "editor-beat", id: "r2", field: "beatArchived" }).kind, "written");
+  const restored = await agree();
+  assert.deepEqual(restored.rows.map(row => row[0]), ["r1", "r5", "r2", "r3", "r4"]);
+  assert.equal(restored.sections.find(scene => scene.id === "hall")?.firstSceneId, "r2");
 });

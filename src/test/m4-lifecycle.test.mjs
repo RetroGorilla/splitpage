@@ -145,6 +145,7 @@ const APP_LIFETIME_SUBSCRIPTIONS_TO_THE_SESSION = [];
 const APP_LIFETIME_LISTENERS = [
   "document:beforecopy",
   "document:beforecut",
+  "document:beforeinput",
   "document:click",
   "document:compositionend",
   "document:compositionstart",
@@ -169,6 +170,8 @@ const APP_LIFETIME_LISTENERS = [
   "document:securitypolicyviolation",
   "document:selectionchange",
   "document:splitpage:pref",
+  "document:toggle",
+  "document:touchend",
   "document:undo-owner-cleared",
   "document:visibilitychange",
   "window:beforeinput",

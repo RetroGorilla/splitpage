@@ -60,7 +60,7 @@ test("import dialog mounts without the app and replaces through one command afte
     h.el("import-replace").checked = true;
     h.controls.confirmImport();
     assert.deepEqual(h.doc.rows.map((row) => row.audioText), ["First", "Second"]);
-    assert.deepEqual(h.calls.slice(0, 2), ["Before replacing rows on import", "import-replace-rows"]);
+    assert.deepEqual(h.calls.slice(0, 2), ["Before replacing beats on import", "import-replace-rows"]);
     assert.equal(h.el("import-modal").hidden, true);
     assert.equal(h.doc.rows[0].updatedBy, "Adam");
   } finally { h.controls.dispose(); h.realm.close(); }

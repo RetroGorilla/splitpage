@@ -1,23 +1,17 @@
 import type { RowsRenderPorts } from "./render-ports.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
-import type { ChangeSet, SessionChange } from "../../application/session/change-set.ts";
+import { NO_CHANGES, type ChangeSet, type SessionChange } from "../../application/session/change-set.ts";
 import type { CellRange } from "../../application/editing/cell-editing.ts";
-import type { ShotRowEntry, ShotStrip } from "../../application/shot-hiding.ts";
 import type { ViewFlagChange } from "../../application/preferences/view-flags.ts";
 import type { Slot, VideoLink } from "../../core/document/gallery.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
 import { isOtherFileLink, rowSlots, videoLinkKey } from "../../core/document/gallery.ts";
-import { linkInputHref, replaceKeepingLinkBox, showLinkPopover } from "../common/link-popover.ts";
+import { linkInputHref, showLinkPopover } from "../common/link-popover.ts";
 import { closeOnDemand } from "../common/on-demand.ts";
-import { holdPartFocus, keepMenuOpen } from "./part-focus.ts";
 import { editableCellHtml } from "../common/editable-cell.ts";
-import { showStored } from "../common/open-boxes.ts";
 import { armDeleteButton, disarmDeleteButton } from "./delete-button.ts";
-import { hasSetLength } from "../../core/document/timing.ts";
-import type { LengthHolder } from "../../core/document/timing.ts";
 import { hiddenShotStripHtml } from "./hide-shot.ts";
 import { sceneHeaderHtml, sceneRowEntries } from "./scene-rows.ts";
-import { sceneGroups } from "../../core/document/scenes.ts";
 import { videoLinkLabel } from "../../core/document/gallery.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { ensureCaretSpots } from "../common/dom.ts";
@@ -26,12 +20,16 @@ import { writerCaretBeat, writerFocusTarget } from "../common/writer-focus.ts";
 import { safeHref } from "../../core/document/text-policy.ts";
 import { cssAttr } from "../common/dom.ts";
 import { localFileLabel, LOCAL_FILE_BROWSER_GUIDANCE, slotPoster } from "../common/gallery.ts";
-import { rowMotionKey, withRowMotion } from "./row-motion.ts";
+import { withRowMotion } from "./row-motion.ts";
+import { paintTimes } from "./row-times.ts";
+import { createRowsReconciler } from "./reconcile-rows.ts";
+import { compareRowsReference, type RowsReferenceDifference, type RowsReferenceInteractions } from "./rows-reference.ts";
+import { copyRenderWork, createRenderWork, sessionPaintReason } from "./render-work.ts";
+import { structuralRowsToInspect } from "./structural-rows.ts";
 import { gutterParts as buildGutter, replaceRowMeta, rowGutterHtml } from "./row-gutter.ts";
+import { childWithClass, createRowPatcher, PATCHED_PARTS, ROW_SIG, type RowParts, type SignedRow } from "./row-patch.ts";
 import type { GutterParts } from "./row-gutter.ts";
-import { idMap } from "../../core/document/id-map.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
-import { estimatedSeconds, formatDuration, formatTimecode, rowSeconds } from "../../core/production/timing.ts";
 import { cueShortcut } from "../../core/text/cues.ts";
 import { autoLinkBefore, endsWithTypedUrl } from "../../core/text/links.ts";
 import { directionRangeAt, directionShortcut, directionToggleRange, toggleDirection } from "../../core/text/directions.ts";
@@ -52,42 +50,14 @@ import { cellSelection, placeEditorSelection, rememberCellSelection } from "../c
 import { holdPeerPlace } from "./peer-place.ts";
 import { formatVideoLength } from "../../../shared/text.ts";
 
+declare const SPLITPAGE_TEST_HOOKS: boolean | undefined;
+
 type Ports = RowsRenderPorts;
 type Row = DocumentView["rows"][number];
 type TextField = "visualText" | "audioText";
-type PatchedPart = "gutter" | TextField | "media";
 type FormatMark = "b" | "i" | "u" | "s" | "hl";
 type DraftMedia = ReturnType<Ports["draft"]["model"]>["media"];
 type ModelEdit = (cell: Run[], sel: CellRange | null, media?: DraftMedia) => { cell: Run[]; sel?: CellRange } | null;
-
-interface RowParts {
-  readonly cls: string;
-  readonly gutter: GutterParts;
-  readonly media: string;
-  visualText: string;
-  audioText: string;
-}
-
-interface SignedRow extends Element {
-  __splitpageRowSig?: RowParts;
-  __splitpageSceneSig?: string;
-}
-
-interface RowPatch {
-  readonly peer: boolean;
-  readonly p: RowParts;
-  readonly renumber: (() => void) | null;
-  readonly parts: { readonly key: PatchedPart; readonly el: Element; readonly fresh: Element }[];
-}
-
-interface RowsStep {
-  readonly node: Element;
-  readonly patch?: RowPatch;
-  readonly scene?: { readonly fresh: SignedRow; readonly name: string };
-  readonly added?: true;
-}
-
-type RowsPlan = { readonly empty: true } | { readonly empty?: undefined; readonly steps: RowsStep[]; readonly drop: Element[] };
 
 interface RenderFocus {
   cell: HTMLElement | null;
@@ -109,7 +79,7 @@ interface RedrawToast extends HTMLElement {
 
 type PendingMarks = { cell: Element; pos: number; marks: Partial<Record<FormatMark, boolean>> };
 
-type ScreenChange = Pick<SessionChange, "kind" | "changes">;
+type ScreenChange = SessionChange;
 
 type PaintKind = "row" | "rows" | "screen" | "tags";
 
@@ -125,6 +95,8 @@ interface RenderTest {
   rowMediaHtml: typeof rowMediaHtml;
   render: () => void;
   counts: () => RenderCounts | null;
+  work: () => ReturnType<typeof createRenderWork>;
+  compareRows: (composingCell?: Element | null) => RowsReferenceDifference[];
   reset: () => void;
 }
 
@@ -132,8 +104,8 @@ interface ScreenListeners {
   readonly session: (change: ScreenChange) => void;
   readonly stamped: (changes: ChangeSet) => void;
   readonly refresh: (jobs: ReadonlySet<string>) => void;
-  readonly hiding: () => void;
-  readonly preference: (name: string) => void;
+  readonly hiding: (elsewhere?: boolean) => void;
+  readonly preference: (name: string, elsewhere?: boolean) => void;
   readonly location: () => void;
   readonly flag: (change: ViewFlagChange) => void;
 }
@@ -154,6 +126,7 @@ interface RenderState {
 
 let ports: Ports;
 let state = freshState();
+let testWork: ReturnType<typeof createRenderWork> | null = null;
 
 function freshState(): RenderState {
   return {
@@ -177,19 +150,21 @@ const FIELD_PLACEHOLDERS: Record<TextField, string> = {
   audioText: "Write what gets said…"
 };
 
-function rowFieldHtml(row: Row, field: TextField): string {
+function rowFieldHtml(row: Row, field: TextField, editable = state.screen.edit): string {
   return editableCellHtml({
     rowId: row.id,
     field: field,
     value: row[field],
-    readOnly: !state.screen.edit,
+    readOnly: !editable,
     placeholder: FIELD_PLACEHOLDERS[field],
     toolbar: field === "audioText" ? "scriptAudio" : "script"
   });
 }
 
+const personColour = (row: Row) => ports.personColors.personColor(String(row.updatedBy ?? ""));
+
 function gutterParts(row: Row): GutterParts {
-  return buildGutter(row, ports.document.numbering().beats[row.id], ports.personColors.personColor(String(row.updatedBy ?? "")), ports.preferences().clock());
+  return buildGutter(row, ports.document.numbering().beats[row.id], personColour(row), ports.preferences().clock());
 }
 
 function paintRowStamps(ids: readonly (string | null)[]): void {
@@ -200,64 +175,17 @@ function paintRowStamps(ids: readonly (string | null)[]): void {
     const rowEl: SignedRow | null = rowsEl.querySelector(':scope > .row[data-id="' + cssAttr(id) + '"]');
     const sig = rowEl?.[ROW_SIG];
     if (!row || !rowEl || !sig) return;
-    const meta = gutterParts(row).meta;
+    const { meta, colour, stampExpires } = gutterParts(row);
     if (sig.gutter.meta === meta) return;
     replaceRowMeta(childWithClass(rowEl, "gutter"), meta);
-    rowEl[ROW_SIG] = { ...sig, gutter: { ...sig.gutter, meta } };
+    rowEl[ROW_SIG] = { ...sig, gutter: { ...sig.gutter, meta, colour, stampExpires } };
   });
 }
 
 export function paintRowTimes() {
   const rowsEl = document.getElementById("rows");
   const doc = ports.document.current();
-  if (!rowsEl || !doc) return;
-  const byId = idMap<Element>();
-  for (let c = rowsEl.firstElementChild; c; c = c.nextElementSibling) {
-    if (c.classList.contains("row")) byId[c.getAttribute("data-id") as string] = c;
-  }
-  const seconds = doc.rows.map(row => rowSeconds(row, doc, ports.text.productionReaders));
-  let t = 0;
-  doc.rows.forEach(function (row, i) {
-    const secs = seconds[i] as number;
-    const el = byId[row.id];
-    if (el) {
-      setTextIfChanged(el.querySelector(".row-start"), formatTimecode(t));
-      paintReadTime(el.querySelector<HTMLElement>(".row-read"), row, secs, doc);
-    }
-    t += secs;
-  });
-  if (Array.isArray(doc.sections) && doc.sections.length) {
-    const totals = new Map<string | null, string>();
-    for (const group of sceneGroups(doc)) {
-      let total = 0;
-      for (let i = group.start; i < group.end; i++) total += seconds[i] as number;
-      totals.set(group.scene.id, formatDuration(total));
-    }
-    document.querySelectorAll("[data-section-total]").forEach(function (el) {
-      const total = totals.get(el.getAttribute("data-section-total"));
-      if (total !== undefined) setTextIfChanged(el, total);
-    });
-  }
-}
-
-function paintReadTime(btn: HTMLElement | null, row: Row, secs: number, doc: DocumentView): void {
-  if (!btn) return;
-  const set = hasSetLength(row as LengthHolder);
-  const est = set ? estimatedSeconds(row, doc, ports.text.productionReaders) : secs;
-  const over = set && Math.round(est) > Math.round(secs);
-  setTextIfChanged(btn, set || secs >= 0.5 ? formatDuration(secs) : "");
-  btn.classList.toggle("is-set", set);
-  btn.classList.toggle("is-over", over);
-  const title = set
-    ? "Set by hand · estimate " + formatDuration(est) +
-      (over ? " — the Audio now reads longer than this" : "") +
-      ". Click to change; clear it to use the estimate"
-    : "Estimated read time — click to set this beat’s length";
-  if (btn.title !== title) btn.title = title;
-}
-
-function setTextIfChanged(el: Element | null, text: string): void {
-  if (el && el.textContent !== text) el.textContent = text;
+  if (rowsEl && doc) paintTimes(rowsEl, doc, ports.text.productionReaders, document);
 }
 
 const GALLERY_CELL_MAX = 4;
@@ -374,13 +302,14 @@ function rowMediaHtml(row: Row): string {
     row.id + '">' + imageBlock + '</div>';
 }
 
-function rowParts(row: Row): RowParts {
+function rowParts(row: Row, editable?: boolean): RowParts {
   return {
+    row,
     cls: "row" + (row.status === "shot" ? " is-shot" : ""),
     gutter: gutterParts(row),
     media: rowMediaHtml(row),
-    visualText: rowFieldHtml(row, "visualText"),
-    audioText: rowFieldHtml(row, "audioText")
+    visualText: rowFieldHtml(row, "visualText", editable),
+    audioText: rowFieldHtml(row, "audioText", editable)
   };
 }
 
@@ -395,24 +324,6 @@ function rowHtmlFromParts(row: Row, p: RowParts): string {
   );
 }
 
-const ROW_SIG = "__splitpageRowSig";
-const PATCHED_PARTS: readonly PatchedPart[] = ["gutter", "media", "visualText", "audioText"];
-
-function childWithClass(el: Element | null, cls: string): Element | null {
-  if (!el) return null;
-  for (let c = el.firstElementChild; c; c = c.nextElementSibling) {
-    if (c.classList.contains(cls)) return c;
-  }
-  return null;
-}
-
-function rowPartEl(rowEl: Element, part: PatchedPart): Element | null {
-  if (part === "gutter") return childWithClass(rowEl, "gutter");
-  if (part === "media") return childWithClass(childWithClass(rowEl, "visual-cell"), "visual-media");
-  if (part === "visualText") return childWithClass(childWithClass(rowEl, "visual-cell"), "field-wrap");
-  return childWithClass(childWithClass(rowEl, "audio-cell"), "field-wrap");
-}
-
 function nodeFromHtml(html: string): Element {
   if (!state.partTemplate) state.partTemplate = document.createElement("template");
   state.partTemplate.innerHTML = html;
@@ -421,80 +332,14 @@ function nodeFromHtml(html: string): Element {
 
 function newRowEl(row: Row): SignedRow {
   const p = rowParts(row);
+  if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && testWork) {
+    testWork.beatsBuilt++;
+    testWork.beatPartsBuilt += PATCHED_PARTS.length;
+  }
   const el: SignedRow = nodeFromHtml(rowHtmlFromParts(row, p));
   el[ROW_SIG] = p;
   el.querySelectorAll(".cell-editable").forEach(cell => { ensureCaretSpots(cell); });
   return el;
-}
-
-function resetRowShell(rowEl: Element, cls: string): void {
-  if (rowEl.classList.contains("is-setting-length") && rowEl.querySelector(".row-read-input")) cls += " is-setting-length";
-  if (rowEl.className !== cls) rowEl.className = cls;
-  for (let i = rowEl.attributes.length - 1; i >= 0; i--) {
-    const name = (rowEl.attributes[i] as Attr).name;
-    if (name !== "class" && name !== "data-id") rowEl.removeAttribute(name);
-  }
-  const vc = childWithClass(rowEl, "visual-cell");
-  if (vc && vc.className !== "cell visual-cell") vc.className = "cell visual-cell";
-  const ac = childWithClass(rowEl, "audio-cell");
-  if (ac && ac.className !== "cell audio-cell") ac.className = "cell audio-cell";
-}
-
-function planRowPatch(rowEl: SignedRow, row: Row, peer: boolean): RowPatch | null {
-  const sig = rowEl[ROW_SIG];
-  if (!sig) return null;
-  const p = rowParts(row);
-  let renumber: RowPatch["renumber"] = null;
-  const parts: RowPatch["parts"][number][] = [];
-  for (let i = 0; i < PATCHED_PARTS.length; i++) {
-    const k = PATCHED_PARTS[i] as PatchedPart;
-    if (k === "gutter" && sig.gutter.st === p.gutter.st && sig.gutter.meta === p.gutter.meta) {
-      if (sig.gutter.num === p.gutter.num && sig.gutter.short === p.gutter.short) continue;
-      const gutter = childWithClass(rowEl, "gutter");
-      const label = gutter?.querySelector(".row-num");
-      const status = gutter?.querySelector(".status-btn");
-      const more = gutter?.querySelector(".row-more");
-      const menu = gutter?.querySelector(".row-menu");
-      // why: your own command closes an open menu by replacing the gutter, but a co-writer's edit leaves it open
-      if (label && status && more && menu && (peer || menu.hasAttribute("hidden"))) {
-        const { short, num, st } = p.gutter;
-        renumber = () => {
-          setTextIfChanged(label, short);
-          status.setAttribute("aria-label", "Beat " + num + " status: " + st.label + ". Change status");
-          more.setAttribute("aria-label", "Beat " + num + " actions");
-          menu.setAttribute("aria-label", "Beat " + num);
-        };
-        continue;
-      }
-    }
-    if (sig[k] === p[k]) continue;
-    const old = rowPartEl(rowEl, k);
-    if (!old) return null;
-    const fresh = nodeFromHtml(k === "gutter" ? rowGutterHtml(row, p.gutter) : p[k]);
-    if (k === "visualText" || k === "audioText") ensureCaretSpots(fresh.querySelector(".cell-editable"));
-    parts.push({ key: k, el: old, fresh: fresh });
-  }
-  return { p, parts, renumber, peer };
-}
-
-function commitRowPatch(rowEl: SignedRow, patch: RowPatch): boolean {
-  resetRowShell(rowEl, patch.p.cls);
-  patch.renumber?.();
-  patch.parts.forEach(function (part) {
-    const returnFocus = holdPartFocus(part.el);
-    if (patch.peer) keepMenuOpen(part.el, part.fresh);
-    replaceKeepingLinkBox(part.el, part.fresh);
-    if (part.key === "visualText" || part.key === "audioText") {
-      state.cellsPainted++;
-    } else if (!ports.view().writerOpen()) {
-      returnFocus?.(part.fresh);
-    }
-  });
-  if (rowEl.querySelector(".row-menu:not([hidden])")) rowEl.classList.add("has-menu-open");
-  rowEl[ROW_SIG] = patch.p;
-  const touched = !!patch.renumber || patch.parts.length > 0;
-  if (touched) state.rowsPainted++;
-  return touched;
 }
 
 export function renderRow(rowId: string | null): boolean {
@@ -510,13 +355,13 @@ function paintOneRow(rowId: string | null, peer: ChangeSet | null): boolean {
   const rowEl = rowsEl.querySelector(':scope > .row[data-id="' + cssAttr(rowId) + '"]');
   if (!rowEl) return false;
   const shown = doc.rows[idx] as Row;
-  const patch = planRowPatch(rowEl, shown, peer !== null);
+  const patch = rowPatcher.planRowPatch(rowEl, shown, peer !== null);
   const whole = patch ? null : newRowEl(shown);
   const active = document.activeElement;
   const heldCell = active && active.classList && active.classList.contains("cell-editable") && rowEl.contains(active) &&
     rememberCellSelection(ports.editing.selection(), active) ? active : null;
   let touched = true;
-  if (patch) touched = commitRowPatch(rowEl, patch);
+  if (patch) touched = rowPatcher.commitRowPatch(rowEl, patch);
   else {
     rowsEl.replaceChild(whole as SignedRow, rowEl);
     state.rowsPainted++;
@@ -550,151 +395,28 @@ export function paintedFromRow(cellEl: Element, field: string, row: Row): boolea
   return !!rowEl && !!sig && rowEl.getAttribute("data-id") === row.id && sig[field as TextField] === rowFieldHtml(row, field as TextField);
 }
 
-function markLongestIncreasing(positions: readonly number[], from: number, to: number, lo: number, hi: number, keep: boolean[]): void {
-  const tails: number[] = [], tailAt: number[] = [], prev: Record<number, number> = {};
-  for (let i = from; i < to; i++) {
-    const p = positions[i] as number;
-    if (p < 0 || p <= lo || p >= hi) continue;
-    let a = 0, b = tails.length;
-    while (a < b) {
-      const m = (a + b) >> 1;
-      if ((tails[m] as number) < p) a = m + 1; else b = m;
-    }
-    prev[i] = a > 0 ? tailAt[a - 1] as number : -1;
-    tails[a] = p;
-    tailAt[a] = i;
-  }
-  let k = tails.length ? tailAt[tails.length - 1] as number : -1;
-  while (k !== -1) { keep[k] = true; k = prev[k] as number; }
-}
+const rowPatcher = createRowPatcher({
+  rowParts, nodeFromHtml, personColour, writerOpen: () => ports.view().writerOpen(),
+  rowPainted: () => { state.rowsPainted++; }, cellPainted: () => { state.cellsPainted++; },
+  ...(typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS ? { noteInspection: () => {
+    if (testWork) { testWork.beatsInspected++; testWork.beatPartsBuilt += PATCHED_PARTS.length; }
+  } } : {}),
+});
 
-const EMPTY_ROWS_HTML =
-  '<div class="empty-state">' +
-    '<div>No rows yet. Each row pairs what is on screen with what gets said.</div>' +
-    '<button class="btn btn-accent" type="button" data-action="add-row">+ Add your first row</button>' +
-  '</div>';
-
-function planRows(rowsEl: Element, doc: DocumentView, peer: boolean): RowsPlan {
-  if (!doc.rows.length) return { empty: true };
-  const existing = new Map<string, SignedRow>();
-  const naming = new Map<string, Element>();
-  const drop: Element[] = [];
-  Array.prototype.slice.call(rowsEl.children).forEach(function (el: SignedRow) {
-    const key: string | null = rowMotionKey(el);
-    const reusable = key && !existing.has(key) && (el[ROW_SIG] || key.indexOf("strip:") === 0 || key.indexOf("section:") === 0);
-    const beat = el.classList.contains("section-rename") ? el.nextElementSibling : null;
-    if (reusable) existing.set(key as string, el);
-    else if (beat && beat.classList.contains("row")) naming.set(beat.getAttribute("data-id") as string, el);
-    else drop.push(el);
-  });
-
-  function planBeat(item: ShotRowEntry<Row> | ShotStrip): RowsStep {
-    const strip = (item as Partial<ShotStrip>).strip;
-    const entry = item as ShotRowEntry<Row>;
-    const key = strip ? "strip:" + strip.join(",") : "row:" + entry.row.id;
-    const el = existing.get(key);
-    if (el) {
-      existing.delete(key);
-      if (strip) return { node: el };
-      const patch = planRowPatch(el, entry.row, peer);
-      if (patch) return { node: el, patch: patch };
-      drop.push(el);
-    }
-    if (strip) return { node: nodeFromHtml(hiddenShotStripHtml(strip)) };
-    return { node: newRowEl(entry.row), added: true };
-  }
-  const steps: RowsStep[] = [];
-  sceneRowEntries(doc, ports.hiding(), { folded: id => ports.scenes().folded(id) }, ports.document.numbering()).forEach(function (item) {
-    if (!("scene" in item)) {
-      const named = "row" in item ? naming.get(item.row.id) : undefined;
-      if (named) {
-        naming.delete((item as ShotRowEntry<Row>).row.id);
-        steps.push({ node: named });
-      }
-      steps.push(planBeat(item));
-      return;
-    }
-    const key = "section:" + item.scene.id;
-    const html = sceneHeaderHtml(item, !ports.edits.allowed());
-    const old = existing.get(key);
-    existing.delete(key);
-    if (old?.__splitpageSceneSig === html) { steps.push({ node: old }); return; }
-    const node = nodeFromHtml(html) as SignedRow;
-    node.__splitpageSceneSig = html;
-    if (old?.querySelector(".section-rename:not([inert])")) {
-      steps.push({ node: old, scene: { fresh: node, name: item.scene.name } });
-      return;
-    }
-    if (old) drop.push(old);
-    steps.push({ node });
-  });
-  existing.forEach(function (el) { drop.push(el); });
-  naming.forEach(function (el) { drop.push(el); });
-  return { steps: steps, drop: drop };
-}
-
-function patchSceneHeader(node: SignedRow, fresh: SignedRow, name: string): void {
-  const form = node.querySelector<HTMLFormElement>(".section-rename");
-  const heading = form?.parentElement;
-  const nextHeading = fresh.querySelector('[role="heading"]');
-  if (!form || !heading || !nextHeading) return;
-  for (const child of [...heading.childNodes]) if (child !== form) child.remove();
-  form.before(...nextHeading.childNodes);
-  for (const child of [...node.children]) if (child !== heading) child.remove();
-  const after: Element[] = [];
-  for (const child of [...fresh.children]) {
-    if (child === nextHeading) break;
-    heading.before(child);
-  }
-  for (let child = nextHeading.nextElementSibling; child; child = child.nextElementSibling) after.push(child);
-  heading.after(...after);
-  const input = form.querySelector("input");
-  if (input) showStored(input, name);
-  node.__splitpageSceneSig = fresh.__splitpageSceneSig as string;
-}
-
-function commitRows(rowsEl: Element, plan: RowsPlan, pinned: Element | null | undefined): void {
-  if (plan.empty) {
-    rowsEl.innerHTML = EMPTY_ROWS_HTML;
-    return;
-  }
-  plan.drop.forEach(function (el) { if (el.parentNode === rowsEl) rowsEl.removeChild(el); });
-  const nodes = plan.steps.map(function (step) {
-    if (step.patch) commitRowPatch(step.node as SignedRow, step.patch);
-    if (step.scene) patchSceneHeader(step.node, step.scene.fresh, step.scene.name);
-    if (step.added) {
-      state.rowsPainted++;
-      state.cellsPainted += 2;
-    }
-    return step.node;
-  });
-
-  const at = new Map<Element, number>();
-  for (let c = 0; c < rowsEl.children.length; c++) at.set(rowsEl.children[c] as Element, c);
-  const positions = nodes.map(function (n) { return at.has(n) ? at.get(n) as number : -1; });
-  const keep: boolean[] = [];
-  const pin = pinned ? nodes.indexOf(pinned) : -1;
-  const pinAt = pin !== -1 ? positions[pin] as number : -1;
-  if (pin !== -1 && pinAt >= 0) {
-    markLongestIncreasing(positions, 0, pin, -1, pinAt, keep);
-    keep[pin] = true;
-    markLongestIncreasing(positions, pin + 1, nodes.length, pinAt, Infinity, keep);
-  } else {
-    markLongestIncreasing(positions, 0, nodes.length, -1, Infinity, keep);
-  }
-  let next: Element | null = null;
-  for (let i = nodes.length - 1; i >= 0; i--) {
-    const node = nodes[i] as Element;
-    if (!keep[i]) rowsEl.insertBefore(node, next);
-    next = node;
-  }
-
-  let inOrder = rowsEl.children.length === nodes.length;
-  for (let j = 0; inOrder && j < nodes.length; j++) inOrder = rowsEl.children[j] === nodes[j];
-  if (!inOrder) nodes.forEach(function (n) { rowsEl.appendChild(n); });
-
-  rowsEl.querySelectorAll(".cell-editable").forEach(cell => { ensureCaretSpots(cell); });
-}
+const rowsReconciler = createRowsReconciler({
+  hasRowSignature: (el: SignedRow) => !!el[ROW_SIG],
+  ...rowPatcher,
+  newRowEl,
+  nodeFromHtml,
+  sceneHeaderHtml: (item) => sceneHeaderHtml(item, !ports.edits.allowed()),
+  hiddenShotStripHtml,
+  countNewRow: () => {
+    state.rowsPainted++;
+    state.cellsPainted += 2;
+  },
+  ensureCaretSpots,
+  ...(typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS ? { noteOrderChange: () => { if (testWork) testWork.orderChanges++; } } : {}),
+});
 
 function captureRenderFocus(rowsEl: Element | null): RenderFocus | null {
   const active = document.activeElement;
@@ -787,11 +509,12 @@ export function render(): void {
   paintScreen(null);
 }
 
-function paintScreen(peer: ChangeSet | null): void {
+function paintScreen(peer: ChangeSet | null, reason?: string, change?: ScreenChange): void {
+  const candidate = ports.editing.paint().painting() ? undefined : change;
   try {
     ports.editing.paint().whilePainting(function () {
       try {
-        paintAll(peer);
+        paintAll(peer, reason, candidate);
       } catch (e) {
         state.paintBroke = true;
         throw e;
@@ -834,14 +557,29 @@ export function paintingScreen(): boolean {
   return ports.editing.paint().painting();
 }
 
-function paintAll(peer: ChangeSet | null): void {
+function readRowEntries(doc: DocumentView) {
+  return sceneRowEntries(doc, ports.hiding(), { folded: id => ports.scenes().folded(id) }, ports.document.numbering());
+}
+
+function paintAll(peer: ChangeSet | null, reason?: string, change?: ScreenChange): void {
   ports.undo.track();
   const doc = ports.document.current();
   if (!doc) return;
   state.renderCalls++;
   const rowsEl = document.getElementById("rows") as HTMLElement;
-  state.screen.edit = ports.edits.allowed();
-  const plan = planRows(rowsEl, doc, peer !== null);
+  const editable = ports.edits.allowed();
+  const changedRows = change && state.screen.drawn && !state.screenStale &&
+    editable === state.screen.edit && !ports.view().writerOpen() &&
+    ports.editing.selection().paintedEpoch(rowsEl) === change.epoch ? structuralRowsToInspect(change, doc) : null;
+  state.screen.edit = editable;
+  const entries = () => readRowEntries(doc);
+  const selective = changedRows && rowsReconciler.planStructuralRows(rowsEl, !!doc.rows.length, peer !== null, entries,
+    { changedRows, numbers: ports.document.numbering().beats });
+  const plan = selective || rowsReconciler.planRows(rowsEl, !!doc.rows.length, peer !== null, entries);
+  if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && testWork && !selective) {
+    const key = changedRows ? "structural fallback" : reason ?? "explicit";
+    testWork.fullPaints[key] = (testWork.fullPaints[key] ?? 0) + 1;
+  }
   const title = doc.title || "";
   state.heldTitle = title;
 
@@ -851,8 +589,9 @@ function paintAll(peer: ChangeSet | null): void {
   if (focus && focus.cell) rememberCellSelection(ports.editing.selection(), focus.cell);
   const naming = document.activeElement?.closest(".section-rename");
   const pinnedName = naming?.closest(".section-header") ?? naming;
+  const pinned = focus?.rowEl ?? pinnedName ?? (selective ? document.activeElement?.closest(".section-header, .hidden-shot-strip") : null);
   const paint = (): void => {
-    commitRows(rowsEl, plan, focus?.rowEl ?? pinnedName);
+    rowsReconciler.commitRows(rowsEl, plan, pinned, state.screen.edit);
     announcePainted("rows");
   };
   const keepPlace = peer && holdPeerPlace(focus?.cell ?? pinnedName, ports.view().writerOpen(), ports.readingPlace);
@@ -865,6 +604,8 @@ function paintAll(peer: ChangeSet | null): void {
 
   const titleInput = document.getElementById("doc-title") as HTMLInputElement;
   titleInput.readOnly = !state.screen.edit;
+  const addBar = document.querySelector<HTMLElement>(".add-row-bar");
+  if (addBar) addBar.hidden = !state.screen.edit;
   if (document.activeElement !== titleInput || titleInput.readOnly) titleInput.value = title;
   const version = typeof doc.titleVersion === "string" ? doc.titleVersion : "";
   ["doc-version"].forEach(function (id) {
@@ -972,9 +713,9 @@ export function screenIsStale(): boolean {
   return state.screenStale;
 }
 
-function absorbRender(failed: string): boolean {
+function absorbRender(failed: string, reason?: string): boolean {
   try {
-    render();
+    paintScreen(null, reason);
     releaseStaleScreen();
     if (state.redrawToast && state.redrawToast.isConnected) state.redrawToast.dismiss();
     return true;
@@ -991,7 +732,7 @@ export function renderAbsorbed(): boolean {
 
 export function renderFirstDraw(): boolean {
   state.screen.drawn = true;
-  return absorbRender(FIRST_DRAW_FAILED);
+  return absorbRender(FIRST_DRAW_FAILED, typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS ? "first draw" : undefined);
 }
 
 const ABSORBED: Readonly<Record<string, true>> = { adopt: true, disk: true, recovery: true, reload: true };
@@ -1018,7 +759,7 @@ function rowsTouched(cells: ChangeSet["cells"], skip: Readonly<Record<string, tr
 function paintRows(ids: readonly (string | null)[], peer: ChangeSet | null): void {
   let all = true;
   ids.forEach(function (id) { if (!ports.editing.paint().whilePainting(function () { return paintOneRow(id, peer); })) all = false; });
-  if (!all) render();
+  if (!all) paintScreen(null, typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS ? "missing row" : undefined);
 }
 
 function paintsWhole(change: ScreenChange): boolean {
@@ -1041,7 +782,10 @@ function paintSessionChange(change: ScreenChange): void {
   const before = state.heldTitle;
   state.heldTitle = ports.document.current()?.title || "";
   // why: entering or leaving a shared session adopts the same script again; only a new title replaces the box
-  if (ABSORBED[change.kind]) { if (absorbRender(REDRAW_FAILED) && state.heldTitle !== before) showTitle(); return; }
+  if (ABSORBED[change.kind]) {
+    if (absorbRender(REDRAW_FAILED, typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS ? change.kind : undefined) && state.heldTitle !== before) showTitle();
+    return;
+  }
   if (state.screenStale || state.paintBroke) return;
   const c = change.changes;
   // why: a shared script publishes the user's own commands and undo as remote too;
@@ -1059,12 +803,18 @@ function paintSessionChange(change: ScreenChange): void {
     return;
   }
   for (const check of paintChecks.slice()) check();
-  if (change.kind === "replay") { ports.editing.undo().whileApplying(render); return; }
+  if (change.kind === "replay") {
+    ports.editing.undo().whileApplying(() => paintScreen(null, (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) ? "replay" : undefined, change));
+    return;
+  }
   if (!peer && (c.docFields.includes("productionTags") || c.docFields.includes("people")) && ports.deletes().armedId("tag") !== null) {
     ports.deletes().disarm("tag");
     paintProductionViews();
   }
-  if (paintsWhole(change)) { paintScreen(peer); return; }
+  if (paintsWhole(change)) {
+    paintScreen(peer, typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS ? sessionPaintReason(change.kind, c, peer !== null) : undefined, change);
+    return;
+  }
   const rows = rowsTouched(c.cells, null);
   if (rows.length) paintRows(rows, peer);
   if (c.docFields.indexOf("productionTags") !== -1) paintProductionViews();
@@ -1080,22 +830,25 @@ export function screenListeners(): ScreenListeners {
     session: paintSessionChange,
     stamped: function (changes: ChangeSet) {
       if (!state.screen.drawn || state.screenStale || state.paintBroke) return;
-      if (changes.docFields.indexOf("comments") !== -1 || changes.cells.some(function (cell) { return TEXT_FIELDS[cell.field as string]; })) render();
+      if (changes.docFields.indexOf("comments") !== -1 || changes.cells.some(function (cell) { return TEXT_FIELDS[cell.field as string]; }))
+        paintScreen(null, (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) ? "stamp" : undefined);
     },
     refresh: function (jobs: ReadonlySet<string>) {
       if (state.screen.drawn && jobs.has("production")) paintRowTimes();
     },
-    hiding: function () {
-      if (state.screen.drawn) render();
+    hiding: function (elsewhere) {
+      if (state.screen.drawn) paintScreen(elsewhere ? NO_CHANGES : null, (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) ? "hiding" : undefined);
     },
-    preference: function (name: string) {
-      if (state.screen.drawn && SHOWN_PREFERENCES[name]) render();
+    preference: function (name, elsewhere) {
+      if (state.screen.drawn && SHOWN_PREFERENCES[name]) paintScreen(elsewhere ? NO_CHANGES : null, (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) ? name : undefined);
     },
     location: function () {
-      if (state.screen.drawn && ports.edits.allowed() !== state.screen.edit) render();
+      if (state.screen.drawn && ports.edits.allowed() !== state.screen.edit)
+        paintScreen(null, (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) ? "editability" : undefined);
     },
     flag: function (change: ViewFlagChange) {
-      if (state.screen.drawn && change.flag === "writerOpen" && !change.value) absorbRender(REDRAW_FAILED);
+      if (state.screen.drawn && change.flag === "writerOpen" && !change.value)
+        absorbRender(REDRAW_FAILED, typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS ? "writer return" : undefined);
     }
   };
 }
@@ -1505,29 +1258,46 @@ export function cancelVideo(wrap: Element | null): void {
   (wrap.querySelector(".video-popover") as HTMLElement).hidden = true;
 }
 
-export function startRowsRender(given: Ports) {
+export function startRowsRender(given: Ports, referenceInteractions?: () => RowsReferenceInteractions) {
   ports = given;
   let disposed = false;
   const mine = {};
   activeRender = mine;
   let withdrawHook: (() => void) | null = null;
-  exposeTestHook("__renderTest", (): RenderTest => ({
-    rowMediaHtml,
-    render: function () { if (!disposed) render(); },
-    counts: function () {
-      if (disposed) return null;
-      const p = ports.production.stats();
-      return { render: state.renderCalls, rowsPainted: state.rowsPainted, cellsPainted: state.cellsPainted,
-               productionDerived: p.derived, idleFlushes: p.flushes };
-    },
-    reset: function () {
-      if (disposed) return;
-      state.renderCalls = 0;
-      state.rowsPainted = 0;
-      state.cellsPainted = 0;
-      ports.production.resetStats();
-    }
-  }), (withdraw) => { withdrawHook = withdraw; });
+  if (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) exposeTestHook("__renderTest", (): RenderTest => {
+    testWork = createRenderWork();
+    return {
+      rowMediaHtml,
+      render: function () { if (!disposed) render(); },
+      counts: function () {
+        if (disposed) return null;
+        const p = ports.production.stats();
+        return { render: state.renderCalls, rowsPainted: state.rowsPainted, cellsPainted: state.cellsPainted,
+                 productionDerived: p.derived, idleFlushes: p.flushes };
+      },
+      work: () => copyRenderWork(testWork),
+      compareRows: (composingCell = null) => {
+        const doc = ports.document.current();
+        const root = document.getElementById("rows");
+        if (disposed || !doc || !root) throw new Error("There is no mounted rows table to compare");
+        const editable = ports.edits.allowed();
+        return compareRowsReference(root, {
+          doc, editable,
+          readEntries: () => readRowEntries(doc),
+          rowHtml: row => rowHtmlFromParts(row, rowParts(row, editable)),
+          paintTimes: detached => paintTimes(detached, doc, ports.text.productionReaders, detached)
+        }, composingCell, referenceInteractions?.());
+      },
+      reset: function () {
+        if (disposed) return;
+        state.renderCalls = 0;
+        state.rowsPainted = 0;
+        state.cellsPainted = 0;
+        testWork = createRenderWork();
+        ports.production.resetStats();
+      }
+    };
+  }, (withdraw) => { withdrawHook = withdraw; });
   STALE_EVENTS.forEach(function (type) { window.addEventListener(type, refuseOnStaleScreen, true); });
   return {
     paintRowTimes: paintRowTimes,
@@ -1569,6 +1339,7 @@ export function startRowsRender(given: Ports) {
       STALE_EVENTS.forEach(function (type) { window.removeEventListener(type, refuseOnStaleScreen, true); });
       if (state.redrawToast) state.redrawToast.dismiss();
       state = freshState();
+      if (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) testWork = null;
       document.body.classList.remove("is-stale-screen");
       markStaleParts(false);
       if (withdrawHook) withdrawHook();

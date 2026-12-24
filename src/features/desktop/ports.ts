@@ -7,12 +7,13 @@ import type { SaveState } from "../../application/save/save-state.ts";
 import type { DocumentReader } from "../../application/session/document-reader.ts";
 import type { StartupSignal } from "../../application/startup-signal.ts";
 import type { ScreenState } from "../../application/screen.ts";
-import type { DocumentEntryAdmission, DocumentOpeningActivity } from "../../application/transitions/ports.ts";
+import type { DocumentEntryAdmission, DocumentOpeningActivity, OpeningProtection } from "../../application/transitions/ports.ts";
 
 export type DesktopOpening = {
   readonly kind: "file";
-  readonly file: LocalFileData;
+  readonly read: () => Promise<LocalFileData | null>;
   readonly handle: unknown;
+  readonly protection: OpeningProtection;
 };
 
 type DesktopFileSource = Pick<LocalFileHandle, "getFile">;
@@ -26,7 +27,7 @@ export interface DesktopMount extends DesktopHandOff {
 
 export interface DesktopPorts {
   readonly entry: DocumentEntryAdmission;
-  readonly opening: Pick<DocumentOpeningActivity, "track">;
+  readonly opening: Pick<DocumentOpeningActivity, "track" | "protect">;
   readonly running: () => boolean;
   readonly shell: () => DesktopShell | null;
   readonly canOpenPrompterInBrowser: () => boolean;

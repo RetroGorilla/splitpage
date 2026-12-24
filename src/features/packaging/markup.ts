@@ -1,14 +1,19 @@
-import { layerKey, layerShown } from "../../core/document/packaging.ts";
+import { THUMBNAIL_NOTE_MAX, layerKey, layerShown } from "../../core/document/packaging.ts";
 import type { PackagingThumbnail } from "../../core/document/packaging.ts";
 import type { Mark } from "../../core/document/gallery.ts";
 import { createMarkEditor, drawMarks } from "../common/mark-editor.ts";
 import type { MarkEditor, MarkToolMemory } from "../common/mark-editor.ts";
-import { element, letterFor } from "./parts.ts";
+import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
+import { boxName, showStored, startTyping, touched } from "../common/open-boxes.ts";
+import { markupWindow } from "./markup-window.ts";
+import { forgetNote, noteToSave, unwrittenNote } from "../common/same-box.ts";
+import { letterFor } from "./parts.ts";
 import type { PackagingContext } from "./parts.ts";
 
 export interface PackagingMarkup {
   readonly open: (id: string) => void;
   readonly isOpen: () => boolean;
+  readonly unwritten: () => string | null;
   readonly check: () => void;
   readonly replaced: () => void;
   readonly checkRestore: () => void;
@@ -20,47 +25,12 @@ interface MarkupSession {
   readonly owner: ReturnType<PackagingContext["ports"]["ownership"]["capture"]>;
   readonly restoredAt: number | null;
   readonly person: string;
-  readonly note: string;
   armed: boolean;
   armTimer: ReturnType<typeof setTimeout> | null;
   readonly returnFocus: Element | null;
 }
 
 const ARM_MS = 2800;
-
-const TOOLS: readonly [string, string, string, string][] = [
-  ["pen", "i-pen", "Pen", "P"],
-  ["highlight", "i-highlight", "Highlighter", "H"],
-  ["text", "i-text", "Text", "T"],
-  ["eraser", "i-eraser", "Eraser", "E"]
-];
-
-function svgUse(document: Document, id: string): SVGSVGElement {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("aria-hidden", "true");
-  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-  use.setAttribute("href", "#" + id);
-  svg.append(use);
-  return svg;
-}
-
-function toolButton(document: Document, act: string, label: string, extra: Record<string, string>, content: Node | string): HTMLButtonElement {
-  const button = element(document, "button", "annotate-btn");
-  button.type = "button";
-  button.dataset.aact = act;
-  Object.keys(extra).forEach(function (key) { button.setAttribute(key, extra[key] as string); });
-  button.setAttribute("aria-label", label);
-  button.title = label;
-  button.append(content);
-  return button;
-}
-
-function group(document: Document, label: string, className = "annotate-group"): HTMLElement {
-  const g = element(document, "div", className);
-  g.setAttribute("role", "group");
-  g.setAttribute("aria-label", label);
-  return g;
-}
 
 function others(thumb: PackagingThumbnail, mine: string): { readonly names: string[]; readonly marks: Mark[] } {
   const names: string[] = [], marks: Mark[] = [];
@@ -73,85 +43,30 @@ function others(thumb: PackagingThumbnail, mine: string): { readonly names: stri
   return { names, marks };
 }
 
+export function markupBoxes(markup: () => PackagingMarkup | null): OpenBoxGroup {
+  const names = (): string[] => {
+    const name = markup()?.unwritten();
+    return name ? [name] : [];
+  };
+  return { open: () => names().length > 0, names, commit: () => {} };
+}
+
 export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
   const document = ctx.document;
   const window = ctx.ports.window;
   const ports = ctx.ports;
   const memory: MarkToolMemory = { tool: "pen", color: {}, size: { pen: 1, highlight: 1, text: 1 } };
 
-  const modal = element(document, "div", "modal-backdrop annotate-overlay pk-markup");
-  modal.hidden = true;
-  const panel = element(document, "div", "modal-panel annotate-panel pk-markup-panel");
-  panel.setAttribute("role", "dialog");
-  panel.setAttribute("aria-modal", "true");
-  const bar = element(document, "div", "annotate-bar");
-  const title = element(document, "h2", "annotate-title", "Mark up thumbnail");
-  title.id = "pk-markup-title";
-  panel.setAttribute("aria-labelledby", title.id);
-  const tools = element(document, "div", "annotate-tools");
-  const toolGroup = group(document, "Tool");
-  TOOLS.forEach(function ([tool, iconId, label, key]) {
-    const b = toolButton(document, "tool", label, { "data-tool": tool, "aria-pressed": tool === "pen" ? "true" : "false", "aria-keyshortcuts": key }, svgUse(document, iconId));
-    b.title = label + " (" + key + ")";
-    toolGroup.append(b);
-  });
-  const swatches = group(document, "Colour", "annotate-group annotate-swatches");
-  const sizes = group(document, "Size");
-  ["Small", "Medium", "Large"].forEach(function (label, i) {
-    const b = toolButton(document, "size", label, { "data-size": String(i), "aria-pressed": i === 1 ? "true" : "false" }, label.charAt(0));
-    b.classList.add("annotate-size");
-    sizes.append(b);
-  });
-  const history = group(document, "History");
-  history.append(
-    toolButton(document, "undo", "Undo", {}, svgUse(document, "i-undo")),
-    toolButton(document, "redo", "Redo", {}, svgUse(document, "i-redo")),
-    toolButton(document, "clear", "Take every mark of yours away", {}, "Clear all"));
-  history.lastElementChild?.classList.add("annotate-clear");
-  tools.append(toolGroup, swatches, sizes, history);
-  const end = element(document, "div", "annotate-end");
-  const cancelButton = element(document, "button", "btn", "Cancel");
-  cancelButton.type = "button";
-  cancelButton.dataset.aact = "cancel";
-  const doneButton = element(document, "button", "btn btn-accent", "Done");
-  doneButton.type = "button";
-  doneButton.dataset.aact = "done";
-  end.append(cancelButton, doneButton);
-  bar.append(title, tools, end);
-  const body = element(document, "div", "pk-markup-body");
-  const stage = element(document, "div", "annotate-stage");
-  const frame = element(document, "div", "annotate-frame");
-  frame.dataset.tool = "pen";
-  const img = element(document, "img", "annotate-img");
-  img.alt = "";
-  img.draggable = false;
-  const under = element(document, "canvas", "annotate-canvas pk-markup-others");
-  under.setAttribute("aria-hidden", "true");
-  const canvas = element(document, "canvas", "annotate-canvas");
-  frame.append(img, under, canvas);
-  const status = element(document, "p", "annotate-status");
-  status.setAttribute("role", "status");
-  stage.append(frame, status);
-  const side = element(document, "div", "pk-markup-side");
-  const noteLabel = element(document, "label", "pk-markup-label", "Notes");
-  const note = element(document, "textarea", "pk-markup-note");
-  note.id = "pk-markup-note";
-  note.maxLength = 2000;
-  note.rows = 6;
-  note.placeholder = "What should change in this thumbnail?";
-  noteLabel.htmlFor = note.id;
-  const othersLine = element(document, "p", "pk-markup-others-list");
-  side.append(noteLabel, note, othersLine);
-  body.append(stage, side);
-  panel.append(bar, body);
-  modal.append(panel);
-  document.body.append(modal);
+  const { modal, title, swatches, cancelButton, doneButton, stage, frame, img, under, canvas, status, note, othersLine } = markupWindow(document);
 
   const ink: MarkEditor = createMarkEditor({ toolbar: modal, swatches, stage, frame, canvas, img, status }, {
     memory,
     onPaint: function (state) { doneButton.disabled = !state.ready || state.saving; }
   });
   let ed: MarkupSession | null = null;
+  const pointers = new Set<number>();
+  const pointerEnds = ["pointerup", "pointercancel", "lostpointercapture"] as const;
+  let labelsPending = false;
 
   function thumbnail(id: string): PackagingThumbnail | null {
     return ctx.packaging()?.thumbnails.find(function (t) { return t.id === id; }) ?? null;
@@ -186,6 +101,8 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     const back = ed.returnFocus;
     if (ed.armTimer) clearTimeout(ed.armTimer);
     ed = null;
+    pointers.clear();
+    labelsPending = false;
     ink.close();
     modal.hidden = true;
     disarm();
@@ -194,15 +111,18 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     if (back instanceof window.HTMLElement && back.isConnected && back !== document.body) back.focus({ preventScroll: true });
   }
 
-  function lost(): void {
+  function closeUnsaved(why: string): void {
+    const what = touched(note) ? "your marks and your note" : "your marks";
     close();
-    ports.notices.show("This thumbnail was removed while you were marking it up, so your marks weren’t saved.", "warn");
+    ports.notices.show(why + " while you were marking it up, so " + what + " weren’t saved.", "warn");
+  }
+
+  function lost(): void {
+    closeUnsaved("This thumbnail was removed");
   }
 
   function replaced(): void {
-    if (!ed) return;
-    close();
-    ports.notices.show("The script was replaced while you were marking it up, so your marks weren’t saved.", "warn");
+    if (ed) closeUnsaved("The script was replaced");
   }
 
   function restoredSince(session: MarkupSession): boolean {
@@ -212,8 +132,46 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
 
   function checkRestore(): void {
     if (!ed || !restoredSince(ed)) return;
-    close();
-    ports.notices.show("The shared script was restored to an earlier version while you were marking it up, so your marks weren’t saved.", "warn");
+    closeUnsaved("The shared script was restored to an earlier version");
+  }
+
+  function showLabels(thumb: PackagingThumbnail, index: number, person: string): void {
+    // why: the title and byline can take height from the drawing area
+    labelsPending = pointers.size > 0;
+    if (labelsPending) return;
+    const letter = letterFor(index);
+    const heading = "Mark up thumbnail " + letter;
+    if (title.textContent !== heading) title.textContent = heading;
+    img.alt = thumb.name || "Thumbnail " + letter;
+    const names = others(thumb, layerKey(person)).names;
+    const byline = names.length ? "Also showing marks by " + names.join(", ") + "." : "";
+    if (othersLine.textContent !== byline) othersLine.textContent = byline;
+    othersLine.hidden = !names.length;
+  }
+
+  function check(): void {
+    if (!ed) return;
+    const { id, person } = ed;
+    const thumbnails = ctx.packaging()?.thumbnails ?? [];
+    const index = thumbnails.findIndex(t => t.id === id);
+    const thumb = thumbnails[index];
+    if (!thumb) { lost(); return; }
+    showLabels(thumb, index, person);
+    showStored(note, thumb.note);
+    paintOthers();
+  }
+
+  function trackPointer(event: PointerEvent): void {
+    if (ed) pointers.add(event.pointerId);
+  }
+
+  function releasePointer(event: PointerEvent): void {
+    if (pointers.delete(event.pointerId) && !pointers.size && labelsPending) check();
+  }
+
+  function releaseAllPointers(): void {
+    pointers.clear();
+    if (labelsPending) check();
   }
 
   function open(id: string): void {
@@ -223,14 +181,12 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     if (ed || !thumb) return;
     const person = ports.person();
     const mine = thumb.layers[layerKey(person)];
-    ed = { id, owner: ports.ownership.capture(), restoredAt: ports.collaboration.snapshot().restoredSequence, person, note: thumb.note, armed: false, armTimer: null, returnFocus: document.activeElement };
+    ed = { id, owner: ports.ownership.capture(), restoredAt: ports.collaboration.snapshot().restoredSequence, person, armed: false, armTimer: null, returnFocus: document.activeElement };
     ink.open(mine ? mine.marks : []);
-    title.textContent = "Mark up thumbnail " + letterFor(index);
-    note.value = thumb.note;
-    const names = others(thumb, layerKey(person)).names;
-    othersLine.textContent = names.length ? "Also showing marks by " + names.join(", ") + "." : "";
-    othersLine.hidden = !names.length;
-    img.alt = thumb.name || "Thumbnail " + letterFor(index);
+    showLabels(thumb, index, person);
+    note.defaultValue = note.value = thumb.note;
+    forgetNote(note);
+    startTyping(note);
     img.removeAttribute("src");
     frame.style.visibility = "hidden";
     modal.hidden = false;
@@ -269,8 +225,8 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
   function cancel(fromKey: boolean): void {
     if (!ed) return;
     ink.commitText();
-    const touched = ink.changed() || note.value !== ed.note;
-    if (!touched || ed.armed) { close(); return; }
+    const edited = ink.changed() || touched(note);
+    if (!edited || ed.armed) { close(); return; }
     ed.armed = true;
     cancelButton.textContent = "Discard changes?";
     cancelButton.classList.add("armed");
@@ -291,10 +247,15 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     const session = ed;
     if (!ports.ownership.stillOwns(session.owner)) { replaced(); return; }
     if (restoredSince(session)) { checkRestore(); return; }
-    if (!thumbnail(session.id)) { lost(); return; }
+    const thumb = thumbnail(session.id);
+    if (!thumb) { lost(); return; }
     const marks = ink.changed() ? ink.marks() : null;
-    const text = note.value !== session.note ? note.value : null;
+    const typed = touched(note);
+    const saved = typed ? noteToSave(note, thumb.note, THUMBNAIL_NOTE_MAX, ports.notices) : null;
+    if (typed && !saved) return;
+    const text = saved && saved.text !== thumb.note ? saved.text : null;
     if ((marks || text !== null) && !ports.writers.saveMarkup(session.id, session.person, marks, text)) return;
+    saved?.wrote();
     close();
   }
 
@@ -339,21 +300,28 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
   if (observer) observer.observe(stage);
   else window.addEventListener("resize", layout);
   modal.addEventListener("click", onClick);
+  modal.addEventListener("pointerdown", trackPointer);
+  for (const event of pointerEnds) window.addEventListener(event, releasePointer);
+  window.addEventListener("blur", releaseAllPointers);
   window.addEventListener("keydown", onKeyDown, true);
 
   return {
     open,
     isOpen: function () { return !!ed; },
-    check: function () {
-      if (!ed) return;
-      if (!thumbnail(ed.id)) { lost(); return; }
-      paintOthers();
+    unwritten: function () {
+      if (!ed || !unwrittenNote(note)) return null;
+      const id = ed.id, at = ctx.packaging()?.thumbnails.findIndex(function (t) { return t.id === id; }) ?? -1;
+      return boxName("the notes on thumbnail " + (at < 0 ? "you were marking up" : letterFor(at)), "", "Packaging");
     },
+    check,
     replaced,
     checkRestore,
     dispose: function () {
       close();
       modal.removeEventListener("click", onClick);
+      modal.removeEventListener("pointerdown", trackPointer);
+      for (const event of pointerEnds) window.removeEventListener(event, releasePointer);
+      window.removeEventListener("blur", releaseAllPointers);
       window.removeEventListener("keydown", onKeyDown, true);
       if (observer) observer.disconnect();
       else window.removeEventListener("resize", layout);

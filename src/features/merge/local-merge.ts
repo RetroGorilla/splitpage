@@ -5,6 +5,7 @@ import { GALLERY_FIELDS, ROW_FIELDS } from "../../core/document/fields.ts";
 import { normalizeDocId } from "../../../shared/doc-id-policy.ts";
 import { rowStatus, tagCategory, tagStatus } from "../../core/production/looks.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
+import { archivedBeats, expandArchived } from "../../core/document/archive.ts";
 import { rowImage, rowImageKey } from "../../core/document/media.ts";
 import { idMap } from "../../core/document/id-map.ts";
 import { safeImageSrc } from "../../core/document/text-policy.ts";
@@ -16,20 +17,25 @@ import { hasSetLength, normalizeWordsPerMinute, targetLengthOf } from "../../cor
 import { normalizeScenes } from "../../core/document/scenes.ts";
 import type { DocumentScene } from "../../core/document/scenes.ts";
 import { canonicalSourceJson } from "../../core/document/load-ids.ts";
+import { normalizePackaging } from "../../core/document/packaging.ts";
+import type { PackagingThumbnail, PackagingTitle } from "../../core/document/packaging.ts";
+import { conflictRecordOf } from "../../core/document/record-conflict.ts";
 import { formatDuration } from "../../core/production/timing.ts";
 import { mergeTargetLength } from "../../core/merge/scalars.ts";
 import type { GallerySide } from "../../core/document/gallery.ts";
+import type { FileConflict } from "../../application/save/file-conflict.ts";
 import type { MergeReviewControl, MergeReviewPorts } from "./ports.ts";
 import type { Home } from "../../application/location/document-location.ts";
 import type { DocumentComment, DocumentShape, DocumentRow, DocumentShot, DocumentTag, ValidatedDocument } from "../../core/document/validated.ts";
 import type { Frozen } from "../../core/document/freeze.ts";
 
-type MergeReviewDocument = Frozen<Pick<DocumentShape, "docId" | "title" | "rows" | "productionTags" | "brollShots" | "people" | "comments" | "targetSeconds">> & { readonly sections?: unknown; readonly wordsPerMinute?: unknown };
-type MergeCandidate = { theirs: ValidatedDocument; base: ReturnType<typeof fileMergeBase>; home: Home | null; fileName: string; lastModified: number | null };
+type MergeReviewDocument = Frozen<Pick<DocumentShape, "docId" | "title" | "rows" | "productionTags" | "brollShots" | "people" | "comments" | "targetSeconds">> & { readonly sections?: unknown; readonly packaging?: unknown; readonly wordsPerMinute?: unknown };
+type MergeCandidate = { theirs: ValidatedDocument; base: ReturnType<typeof fileMergeBase>; home: Home | null; fileName: string; lastModified: number | null; file: NonNullable<FileConflict["current"]>; rowsDiffer: boolean };
 import {
   mergeDiffPairHtml,
   mergeFieldOutcome,
   mergeGalleryMoves,
+  mergeGalleryPairHtml,
   mergeGallerySummary,
   mergeItemSummary,
   mergeListEntries,
@@ -91,13 +97,17 @@ function resetMergeOffer() {
   if (btn) btn.hidden = true;
 }
 
-async function offerFileMerge(currentFile: Parameters<MergeReviewControl["offer"]>[0], home: Parameters<MergeReviewControl["offer"]>[1]) {
+function offerFileMerge(currentFile: Parameters<MergeReviewControl["offer"]>[0], home: Parameters<MergeReviewControl["offer"]>[1]) {
+  return readMergeFile(currentFile, home, true);
+}
+
+async function readMergeFile(currentFile: Parameters<MergeReviewControl["offer"]>[0], home: Parameters<MergeReviewControl["offer"]>[1], noAsk: boolean) {
   resetMergeOffer();
   const token = mergeProbeToken;
   if (!currentFile || !mergeAllowed() || !currentDocument()) return;
   let parsed;
   try {
-    parsed = await parseProjectFileState(currentFile, { noAsk: true });
+    parsed = await parseProjectFileState(currentFile, { noAsk });
   } catch (e) {
     parsed = null;
   }
@@ -116,7 +126,9 @@ async function offerFileMerge(currentFile: Parameters<MergeReviewControl["offer"
     base: base,
     home: home || null,
     fileName: currentFile.name || "",
-    lastModified: currentFile.lastModified || null
+    lastModified: currentFile.lastModified || null,
+    file: currentFile,
+    rowsDiffer: !!parsed.rowsDiffer
   };
   const btn = document.getElementById("file-conflict-merge");
   if (btn) btn.hidden = false;
@@ -129,8 +141,11 @@ const MERGE_OUTCOME_TEXT = {
   conflictMarks: "Linked or tagged differently on both sides — the file's link or tag goes live with the rest combined, yours is kept as a comment",
   merged: "Changed on both sides — both sets of changes are combined",
   status: "Whichever got further wins",
-  both: "Both sides are kept"
+  both: "Both sides are kept",
+  mergedCards: "Changed on both sides — the file's version goes live where both changed the same thing, with yours kept as a comment, and the rest is combined"
 };
+
+const ARCHIVED_NOTE = "Archived — the beat stays in the archive with the merged text.";
 
 const MERGE_MOVE_TEXT = {
   theirs: "Same video in a different folder — the file's location is kept",
@@ -187,40 +202,65 @@ function scenesOf(doc: { readonly sections?: unknown }): DocumentScene[] {
   return normalizeScenes(doc.sections) ?? [];
 }
 
-function sceneSummary(doc: MergeReviewDocument, scene: DocumentScene) {
+function sceneStart(doc: MergeReviewDocument, scene: DocumentScene) {
   const first = doc.rows.find(function (r) { return r.id === scene.firstSceneId; });
   const words = htmlToPlainText((first && (first.audioText || first.visualText)) || "").split(/\s+/).filter(Boolean);
-  const start = words.length
+  return words.length
     ? "starts at “" + words.slice(0, SCENE_WORDS).join(" ") + (words.length > SCENE_WORDS ? "…" : "") + "”"
     : "starts at an empty beat";
-  return mergeItemSummary([scene.name, start]);
+}
+
+function sceneSummary(doc: MergeReviewDocument, scene: DocumentScene) {
+  return mergeItemSummary([scene.name, sceneStart(doc, scene)]);
+}
+
+// why: the start text is cut short, so comparing its words would strike words that stay
+function sceneSideHtml(doc: MergeReviewDocument, scene: DocumentScene | undefined, nameHtml: string) {
+  if (!scene) return '<em class="diff-empty">(empty)</em>';
+  return mergeItemSummary([scene.name && nameHtml, escapeHtml(sceneStart(doc, scene))]);
 }
 
 function sceneEntries(mine: MergeReviewDocument, theirs: MergeReviewDocument, merged: MergeReviewDocument) {
   const ms = new Map(scenesOf(mine).map(function (s) { return [s.id, s] as const; }));
   const ts = new Map(scenesOf(theirs).map(function (s) { return [s.id, s] as const; }));
   const gs = new Map(scenesOf(merged).map(function (s) { return [s.id, s] as const; }));
+  const old = new Set([...theirs.comments, ...mine.comments].map(function (c) { return c.id; }));
+  const lost = new Set(merged.comments.filter(function (c) { return !old.has(c.id) && conflictRecordOf(c)?.list === "sections"; }).map(function (c) { return c["titleValue"]; }));
   const entries: MergeReviewEntry[] = [];
   new Set([...ts.keys(), ...ms.keys()]).forEach(function (id) {
     const m = ms.get(id), t = ts.get(id), g = gs.get(id);
     if (m && t && m.name === t.name && m.firstSceneId === t.firstSceneId) return;
     const placed = function (s: DocumentScene | undefined) { return s ? { name: s.name, first: s.firstSceneId } : null; };
-    const outcome: MergedSide = m && t
+    const outcome: MergedSide | "conflict" = m && lost.has(m.name) && g?.name !== m.name ? "conflict" : m && t
       ? mergedSide(placed(g), placed(m), placed(t))
       : m ? (g ? "mine" : "theirs") : (g ? "theirs" : "mine");
-    const pair = mergeDiffPairHtml(m ? sceneSummary(mine, m) : "", t ? sceneSummary(theirs, t) : "");
+    const pair = mergeDiffPairHtml(m?.name ?? "", t?.name ?? "", g?.name ?? "");
     entries.push({
       label: "Scene: " + (g || t || m as DocumentScene).name,
       outcome,
       text: outcome === "merged" && g ? MERGE_OUTCOME_TEXT.merged + ": " + sceneSummary(merged, g) : undefined,
-      mineHtml: pair.mine,
-      theirsHtml: pair.theirs
+      mineHtml: sceneSideHtml(mine, m, pair.mine),
+      theirsHtml: sceneSideHtml(theirs, t, pair.theirs)
     });
   });
   return entries;
 }
 
-type ReviewedList = "productionTags" | "people" | "brollShots" | "comments";
+type PackagingList = "titles" | "thumbnails";
+type ReviewedList = "productionTags" | "people" | "brollShots" | "comments" | PackagingList;
+const PACKAGING_LISTS: readonly PackagingList[] = ["titles", "thumbnails"];
+
+function reviewedItems(doc: MergeReviewDocument, key: ReviewedList): readonly unknown[] {
+  return key === "titles" || key === "thumbnails" ? normalizePackaging(doc.packaging)?.[key] ?? [] : doc[key];
+}
+
+function newCardRecords(mine: MergeReviewDocument, theirs: MergeReviewDocument, merged: MergeReviewDocument, key: ReviewedList): ReadonlySet<string> {
+  const old = new Set([...theirs.comments, ...mine.comments].map(function (c) { return c.id; }));
+  return new Set(merged.comments.flatMap(function (c) {
+    const record = old.has(c.id) ? null : conflictRecordOf(c);
+    return record?.list === key ? [record.id] : [];
+  }));
+}
 
 interface ListReview {
   readonly key: ReviewedList;
@@ -233,7 +273,12 @@ interface ListReview {
 function listReview<T>(key: ReviewedList, group: string, label: string,
   keyOf: (it: T) => string, nameOf: (it: T) => string, summaryOf: (it: T) => string,
   foldOf?: (mine: MergeReviewDocument, theirs: MergeReviewDocument, merged: MergeReviewDocument) => ReviewFold<T>): ListReview {
-  const items = function (doc: MergeReviewDocument) { return doc[key] as unknown as readonly (T | null | undefined)[]; };
+  const items = function (doc: MergeReviewDocument) { return reviewedItems(doc, key) as readonly (T | null | undefined)[]; };
+  const indexed = function (doc: MergeReviewDocument) {
+    const out = new Map<string, T>();
+    items(doc).forEach(function (it) { if (it) out.set(keyOf(it), it); });
+    return out;
+  };
   const summaries = function (doc: MergeReviewDocument) {
     const out = new Map<string, string>();
     items(doc).forEach(function (it) { if (it) out.set(keyOf(it), summaryOf(it)); });
@@ -242,7 +287,16 @@ function listReview<T>(key: ReviewedList, group: string, label: string,
   return {
     key, group,
     entries: function (mine, theirs, merged) {
-      return mergeListEntries(label, items(mine), items(theirs), items(merged), keyOf, nameOf, summaryOf, foldOf?.(mine, theirs, merged));
+      const folded = foldOf?.(mine, theirs, merged);
+      if (folded) return mergeListEntries(label, items(mine), items(theirs), items(merged), keyOf, nameOf, summaryOf, folded);
+      const m = indexed(mine), t = indexed(theirs), g = indexed(merged), cards = newCardRecords(mine, theirs, merged, key);
+      return [...new Set([...t.keys(), ...m.keys()])].flatMap(function (k): MergeReviewEntry[] {
+        const entries: MergeReviewEntry[] = mergeListEntries(label, [m.get(k)], [t.get(k)], [g.get(k)], keyOf, nameOf, summaryOf);
+        if (!cards.has(k)) return entries;
+        return entries.map(function (e) {
+          return e.outcome === "theirs" ? { ...e, outcome: "conflict" } : { ...e, text: MERGE_OUTCOME_TEXT.mergedCards };
+        });
+      });
     },
     shown: function (mine, theirs) {
       const m = summaries(mine), t = summaries(theirs);
@@ -286,7 +340,13 @@ const REVIEWED_LISTS: readonly ListReview[] = [
     function (c) {
       return mergeItemSummary([htmlToPlainText(c.body || ""), c.resolved ? "Resolved" : "", c.assignee,
         (c.replies || []).map(function (r) { return htmlToPlainText(r.body || ""); }).filter(Boolean).join(", ")]);
-    })
+    }),
+  listReview<PackagingTitle>("titles", "Packaging titles", "Title",
+    function (t) { return t.id; }, function (t) { return t.text; }, function (t) { return t.text; }),
+  listReview<PackagingThumbnail>("thumbnails", "Packaging thumbnails", "Thumbnail",
+    function (t) { return t.id; },
+    function (t) { return t.name || "Unnamed"; },
+    function (t) { return mergeItemSummary([t.name || "Unnamed", t.note, t.favourite ? "Favourite" : ""]); })
 ];
 
 interface ShownChanges {
@@ -327,6 +387,19 @@ function unlistedItems(list: ListReview, mineList: unknown, otherList: unknown, 
   });
 }
 
+function unlistedPackaging(mine: MergeReviewDocument, other: MergeReviewDocument, shown: ShownChanges, out: Set<string>) {
+  const ids = function (doc: MergeReviewDocument, key: PackagingList) { return (reviewedItems(doc, key) as { id: string }[]).map(function (it) { return it.id; }); };
+  let moved = false;
+  PACKAGING_LISTS.forEach(function (key) {
+    const list = REVIEWED_LISTS.find(function (l) { return l.key === key; }) as ListReview;
+    unlistedItems(list, reviewedItems(mine, key), reviewedItems(other, key), shown.items.get(key) ?? new Set(), out);
+    const m = ids(mine, key), g = ids(other, key);
+    if (m.filter(function (id) { return g.includes(id); }).join() !== g.filter(function (id) { return m.includes(id); }).join()) moved = true;
+  });
+  const pairs = function (doc: MergeReviewDocument) { return normalizePackaging(doc.packaging)?.pairs ?? []; };
+  if (moved || !sameValue(pairs(mine), pairs(other))) out.add("field\npackaging");
+}
+
 function unlistedChanges(mine: MergeReviewDocument, other: MergeReviewDocument, shown: ShownChanges): ReadonlySet<string> {
   const m = mine as unknown as LooseRecord, g = other as unknown as LooseRecord;
   const out = new Set<string>();
@@ -334,6 +407,7 @@ function unlistedChanges(mine: MergeReviewDocument, other: MergeReviewDocument, 
     if (NOT_REVIEWED.has(key) || sameValue(m[key], g[key])) return;
     const list = REVIEWED_LISTS.find(function (l) { return l.key === key; });
     if (key === "rows") unlistedBeats(mine.rows as readonly LooseRecord[], other.rows as readonly LooseRecord[], shown, out);
+    else if (key === "packaging") unlistedPackaging(mine, other, shown, out);
     else if (list) unlistedItems(list, m[key], g[key], shown.items.get(list.key) ?? new Set(), out);
     else if (!shown.fields.has(key)) out.add("field\n" + key);
   });
@@ -361,10 +435,11 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
   const mineTitle = (mine as MergeReviewDocument).title || "", theirTitle = theirs.title || "";
   if (mineTitle !== theirTitle) {
     shownFields.add("title");
-    const titlePair = mergeDiffPairHtml(mineTitle, theirTitle);
+    const titleOutcome = mergeFieldOutcome(b ? ((b as MergeReviewDocument).title || "") : null, mineTitle, theirTitle);
+    const titlePair = mergeDiffPairHtml(mineTitle, theirTitle, merged.title || "", titleOutcome === "conflict");
     groups.push({ label: "Title", entries: [{
       label: "Script title",
-      outcome: mergeFieldOutcome(b ? ((b as MergeReviewDocument).title || "") : null, mineTitle, theirTitle),
+      outcome: titleOutcome,
       mineHtml: titlePair.mine,
       theirsHtml: titlePair.theirs
     }] });
@@ -373,7 +448,7 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
   const mineTarget = targetLengthOf(mine), theirTarget = targetLengthOf(theirs);
   if (mineTarget !== theirTarget) {
     shownFields.add("targetSeconds");
-    const targetPair = mergeDiffPairHtml(lengthText(mineTarget), lengthText(theirTarget));
+    const targetPair = mergeDiffPairHtml(lengthText(mineTarget), lengthText(theirTarget), lengthText(targetLengthOf(merged)));
     groups.push({ label: "Target length", entries: [{
       label: "Target length",
       outcome: mergeTargetLength(b, mine as MergeReviewDocument, theirs) === mineTarget ? "mine" : "theirs",
@@ -385,7 +460,8 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
   const mineWpm = normalizeWordsPerMinute((mine as MergeReviewDocument).wordsPerMinute), theirWpm = normalizeWordsPerMinute(theirs.wordsPerMinute);
   if (mineWpm !== theirWpm) {
     shownFields.add("wordsPerMinute");
-    const wpmPair = mergeDiffPairHtml(mineWpm + " words a minute", theirWpm + " words a minute");
+    const wpmPair = mergeDiffPairHtml(mineWpm + " words a minute", theirWpm + " words a minute",
+      normalizeWordsPerMinute(merged.wordsPerMinute) + " words a minute");
     groups.push({ label: "Reading speed", entries: [{
       label: "Reading speed",
       outcome: mergedSide(normalizeWordsPerMinute(merged.wordsPerMinute), mineWpm, theirWpm),
@@ -395,13 +471,18 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
   }
 
   const baseRows = byId(b && (b as MergeReviewDocument).rows), mineRows = byId((mine as MergeReviewDocument).rows), theirRows = byId(theirs.rows);
-  const mergedRows = byId(merged.rows);
+  const archived = archivedBeats(merged as unknown as LooseRecord);
+  const mergedRows = byId([...merged.rows, ...archived]);
+  const archivedIds = new Set(archived.map(function (r) { return r.id; }));
   const oldCards = new Set([...theirs.comments, ...(mine as MergeReviewDocument).comments].map(function (c) { return c.id; }));
   const coverCards = new Set(merged.comments.filter(function (c) {
     return c.kind === "conflict" && c.field === "visualImage" && c["titleValue"] === undefined && !oldCards.has(c.id);
   }).map(function (c) { return c.rowId; }));
   const textCtx = textMergeContext(b, mine, theirs);
-  const unchanged: RowUnchanged = (bb, row, side) => rowUnchanged(bb, row, side, textCtx, { original: b ?? {}, kept: side === "mine" ? mine ?? {} : theirs });
+  const expanded = function (d: unknown) { return d ? expandArchived(d as Parameters<typeof expandArchived>[0]) : {}; };
+  const original = expanded(b), left = expanded(mine), right = expanded(theirs);
+  const unchanged: RowUnchanged = (bb, row, side) => rowUnchanged(bb, row, side, textCtx,
+    { original, kept: side === "mine" ? left : right, other: side === "mine" ? right : left });
   const order: string[] = [], seen = idMap<boolean>();
   theirs.rows.forEach(function (r) { order.push(r.id); seen[r.id] = true; });
   (mine as MergeReviewDocument).rows.forEach(function (r) { if (!seen[r.id]) { order.push(r.id); seen[r.id] = true; } });
@@ -418,7 +499,7 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
         if (rowFieldKey(m, f) === rowFieldKey(t, f)) return;
         const moves = m && t ? mergeGalleryMoves(f, bb, m, t, mergedRows[id]) : null;
         const gm = mergeGallerySummary(m, f, moves?.keys), gt = mergeGallerySummary(t, f, moves?.keys);
-        const gPair = mergeDiffPairHtml(gm, gt);
+        const gPair = mergeGalleryPairHtml(gm, gt, mergeGallerySummary(mergedRows[id], f, moves?.keys));
         const moved = moves && moves.only && moves.kept ? moves : null;
         const combined = f === "moreImages" && m && t && mergeGalleryThumbnailRemovals(bb as GallerySide | null, m as GallerySide, t as GallerySide);
         entries.push({
@@ -448,7 +529,7 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
       if (outcome === "same" || outcome === null) return;
       const mv = mergeFieldText(m, f), tv = mergeFieldText(t, f);
       if (mv === tv && outcome !== "conflict" && !(rowOutcome && f === "audioText")) return;
-      const pair = mergeDiffPairHtml(mv, tv);
+      const pair = mergeDiffPairHtml(mv, tv, mergeFieldText(mergedRows[id] || null, f), outcome === "conflict");
       entries.push({
         label: f === "audioText" ? "Audio" : "Visual",
         outcome: outcome,
@@ -460,17 +541,17 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
     const ml = setLengthOf(m), tl = setLengthOf(t);
     if (ml !== tl) {
       const useMine = bb ? tl === setLengthOf(bb) : tl === null;
-      const lengthPair = mergeDiffPairHtml(lengthText(ml), lengthText(tl));
+      const lengthPair = mergeDiffPairHtml(lengthText(ml), lengthText(tl), lengthText(setLengthOf(mergedRows[id] || null)));
       entries.push({ label: "Beat length", outcome: rowOutcome ?? (useMine ? "mine" : "theirs"), mineHtml: lengthPair.mine, theirsHtml: lengthPair.theirs });
     }
     if (m && t && m.status !== t.status) {
-      const statusPair = mergeDiffPairHtml(mergeStatusLabel(m.status), mergeStatusLabel(t.status));
+      const statusPair = mergeDiffPairHtml(mergeStatusLabel(m.status), mergeStatusLabel(t.status), mergeStatusLabel(mergedRows[id]?.status));
       entries.push({ label: "Status", outcome: "status", mineHtml: statusPair.mine, theirsHtml: statusPair.theirs });
     }
     const mp = m?.paragraphStart === true, tp = t?.paragraphStart === true;
     if (mp !== tp) {
       shownFields.add("paragraphsDecided");
-      const paragraphPair = mergeDiffPairHtml(paragraphText(m), paragraphText(t));
+      const paragraphPair = mergeDiffPairHtml(paragraphText(m), paragraphText(t), paragraphText(mergedRows[id] || null));
       entries.push({ label: "Paragraph", outcome: rowOutcome ?? mergedSide(mergedRows[id]?.paragraphStart === true, mp, tp),
         mineHtml: paragraphPair.mine, theirsHtml: paragraphPair.theirs });
     }
@@ -479,7 +560,8 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
     const here = mineNumbers.beats[id]?.full, disk = theirNumbers.beats[id]?.full;
     const label = here && disk && here !== disk
       ? "Beat " + here + " (Open here) / " + disk + " (On disk)" : "Beat " + (here ?? disk ?? "");
-    groups.push({ label, note: mergeRowFate(bb, m, t, unchanged), entries: entries });
+    const note = archivedIds.has(id) && !(m && t) ? ARCHIVED_NOTE : mergeRowFate(bb, m, t, unchanged);
+    groups.push({ label, note, entries: entries });
   });
 
   const scenes = sceneEntries(mine as MergeReviewDocument, theirs, merged);
@@ -549,15 +631,16 @@ async function openMergeReview() {
   const handle = cand.home && cand.home.handle;
   const now = handle ? await readAgain(handle) : null;
   if (token !== mergeProbeToken || !ports) return;
-  if (now && (now.lastModified || null) !== cand.lastModified) {
-    const again = offerFileMerge(now, cand.home ?? undefined);
+  const changed = !!now && (now.lastModified || null) !== cand.lastModified;
+  if (changed || cand.rowsDiffer) {
+    const again = readMergeFile(changed ? now : cand.file, cand.home ?? undefined, false);
     const probe = mergeProbeToken;
     await again;
     if (probe !== mergeProbeToken || !ports) return;
     if (!mergeCandidate) {
       if (mergePermitted()) {
         ports.notices.show((cand.fileName || "The file on disk") +
-          " changed on disk again and can no longer be merged into what you have open.", "warn");
+          (changed ? " changed on disk again and can no longer be merged into what you have open." : " could not be read, so it was not merged."), "warn");
       }
       return;
     }

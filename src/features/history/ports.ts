@@ -66,6 +66,7 @@ export interface SharedHistoryPanelPort {
   readonly restoredSequence?: () => number | null;
   readonly dismissRestore?: () => void;
   readonly onChange: (listener: () => void) => () => void;
+  readonly onVersionStored?: (listener: () => void) => () => void;
 }
 
 export interface HistoryPanelPorts {

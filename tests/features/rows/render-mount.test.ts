@@ -71,7 +71,7 @@ test("paragraph bookkeeping inside an already painted edit queues no additional 
     let paints = 0;
     const off = mounted.onPainted(() => { paints++; });
     first.paint.whileShown(() => {
-      listeners.session({ kind: "edit", changes: changeSet({ rowsRemoved: ["previous"],
+      listeners.session({ kind: "edit", epoch: 0, generation: 1, changes: changeSet({ rowsRemoved: ["previous"],
         cells: [{ rowId: "r1", field: "paragraphStart" }] }) });
     });
     assert.equal(paints, 0);
@@ -142,7 +142,7 @@ test("render mounts without drawing and a disposed queued paint cannot reach the
   let replacement = mounted;
   paints = 0;
   first.paint.whileShown(() => {
-    listeners.session({ kind: "amend", changes: changeSet({ cells: [{ rowId: "r1", field: "status" }] }) });
+    listeners.session({ kind: "amend", epoch: 0, generation: 1, changes: changeSet({ cells: [{ rowId: "r1", field: "status" }] }) });
     mounted.dispose();
     replacement = startRowsRender(second.ports);
   });
@@ -257,21 +257,21 @@ test("a co-writer's full repaint keeps a beat's Delete confirmation while its ar
     h.arm();
     h.doc.replace(twoBeats([{ id: "r1", audioText: "One!" }, { id: "r2", audioText: "Two" }]));
     h.held.peer = true;
-    h.listeners.session({ kind: "remote", changes: typed });
+    h.listeners.session({ kind: "remote", epoch: 0, generation: 1, changes: typed });
     assert.equal(h.held.armed, "r2");
     assert.equal(h.button()?.classList.contains("armed"), true);
     h.held.peer = false;
-    h.listeners.session({ kind: "remote", changes: typed });
+    h.listeners.session({ kind: "remote", epoch: 0, generation: 1, changes: typed });
     assert.equal(h.held.armed, null, "the user's own change, published as remote in a shared script, disarms");
     assert.equal(h.looks(), 0);
     h.arm();
-    h.listeners.session({ kind: "edit", changes: typed });
+    h.listeners.session({ kind: "edit", epoch: 0, generation: 1, changes: typed });
     assert.equal(h.held.armed, null, "a local edit's full repaint still disarms");
     assert.equal(h.looks(), 0);
     h.arm();
     h.held.peer = true;
     h.doc.replace(twoBeats([{ id: "r1", audioText: "One!" }, { id: "r3", audioText: "Two" }]));
-    h.listeners.session({ kind: "remote", changes: changeSet({ rowsRemoved: ["r2"], rowsInserted: ["r3"] }) });
+    h.listeners.session({ kind: "remote", epoch: 0, generation: 1, changes: changeSet({ rowsRemoved: ["r2"], rowsInserted: ["r3"] }) });
     assert.equal(h.held.armed, null, "the armed beat is gone");
   } finally { h.mounted.dispose(); }
 });
@@ -282,7 +282,7 @@ test("a co-writer's change to the armed beat's text disarms it, with no look lef
     h.arm();
     h.held.peer = true;
     h.doc.replace(twoBeats([{ id: "r1", audioText: "One" }, { id: "r2", audioText: "Two!" }]));
-    h.listeners.session({ kind: "remote", changes: changeSet({ cells: [{ rowId: "r2", field: "audioText" }] }) });
+    h.listeners.session({ kind: "remote", epoch: 0, generation: 1, changes: changeSet({ cells: [{ rowId: "r2", field: "audioText" }] }) });
     assert.equal(h.held.armed, null);
     assert.equal(h.looks(), 0);
   } finally { h.mounted.dispose(); }
@@ -297,14 +297,14 @@ test("a status repaint of the armed beat puts the look back for a co-writer's ch
     const before = h.button();
     h.held.peer = true;
     h.doc.replace(withStatus("shot"));
-    h.listeners.session({ kind: "remote", changes: status });
+    h.listeners.session({ kind: "remote", epoch: 0, generation: 1, changes: status });
     assert.notEqual(h.button(), before, "the gutter was replaced");
     assert.equal(h.held.armed, "r2");
     assert.equal(h.button()?.classList.contains("armed"), true);
     assert.equal(h.button()?.textContent, "Click again to delete");
     h.held.peer = false;
     h.doc.replace(withStatus("ready"));
-    h.listeners.session({ kind: "remote", changes: status });
+    h.listeners.session({ kind: "remote", epoch: 0, generation: 1, changes: status });
     assert.equal(h.held.armed, null);
     assert.equal(h.looks(), 0);
   } finally { h.mounted.dispose(); }
@@ -319,7 +319,7 @@ test("a co-writer's split above an open beat menu leaves it open on its beat wit
     assert.equal(document.activeElement, item);
     h.held.peer = true;
     h.doc.replace(twoBeats([{ id: "r1", audioText: "O" }, { id: "r3", audioText: "ne" }, { id: "r2", audioText: "Two" }]));
-    h.listeners.session({ kind: "remote", changes: changeSet({ rowsInserted: ["r3"], cells: [{ rowId: "r1", field: "audioText" }] }) });
+    h.listeners.session({ kind: "remote", epoch: 0, generation: 1, changes: changeSet({ rowsInserted: ["r3"], cells: [{ rowId: "r1", field: "audioText" }] }) });
     const row = document.querySelector('#rows .row[data-id="r2"]');
     assert.ok(row?.querySelector(".row-menu:not([hidden])"));
     assert.equal(row?.querySelector(".row-more")?.getAttribute("aria-expanded"), "true");
@@ -335,7 +335,7 @@ test("a co-writer's removal of the beat under an open menu leaves focus on the n
     document.querySelector<HTMLElement>('#rows .row[data-id="r2"] [data-action="delete-row"]')?.focus();
     h.held.peer = true;
     h.doc.replace(twoBeats([{ id: "r1", audioText: "One" }, { id: "r3", audioText: "Three" }]));
-    h.listeners.session({ kind: "remote", changes: changeSet({ rowsRemoved: ["r2"], rowsInserted: ["r3"] }) });
+    h.listeners.session({ kind: "remote", epoch: 0, generation: 1, changes: changeSet({ rowsRemoved: ["r2"], rowsInserted: ["r3"] }) });
     assert.equal(document.querySelector("#rows .row-menu:not([hidden])"), null);
     assert.equal(document.activeElement, document.querySelector('#rows .row[data-id="r1"] .row-more'));
   } finally { h.mounted.dispose(); }
@@ -355,4 +355,23 @@ test("a legacy embedded picture draws in the gallery tile, not the empty Attach 
     assert.equal(tile.innerHTML.indexOf('<img src="' + legacy + '" alt="">'), 0);
     assert.equal(document.querySelector('#rows .row[data-id="r1"] .image-clip'), null);
   } finally { mounted.dispose(); }
+});
+
+test("a repaint during a beat drag keeps the drag and its drop marker", () => {
+  const h = armedRows();
+  try {
+    const dragged = document.querySelector<HTMLElement>('#rows .row[data-id="r1"]');
+    const target = document.querySelector<HTMLElement>('#rows .row[data-id="r2"]');
+    assert.ok(dragged && target);
+    dragged.setAttribute("draggable", "true");
+    dragged.classList.add("is-dragging");
+    target.classList.add("drop-after");
+    target.classList.add("just-merged");
+    h.mounted.render();
+    assert.equal(dragged.isConnected && target.isConnected, true);
+    assert.equal(dragged.getAttribute("draggable"), "true");
+    assert.ok(dragged.classList.contains("is-dragging"));
+    assert.ok(target.classList.contains("drop-after"));
+    assert.equal(target.classList.contains("just-merged"), false);
+  } finally { h.mounted.dispose(); }
 });

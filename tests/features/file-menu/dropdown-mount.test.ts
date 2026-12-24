@@ -49,7 +49,7 @@ function harness() {
   const notices = fakeNotices();
   const ports: FileMenuDropdownPorts = {
     entry: { before: () => null },
-    openingActivity: { track: work => work() },
+    openingActivity: { track: work => work(), protect: () => () => null },
     document: { current: () => state.document },
     place: { home: () => state.home, writtenOut: () => state.writtenOut },
     desktop: () => state.desktop,
@@ -61,7 +61,12 @@ function harness() {
       openFailed: () => { calls.push(["openFailed"]); }
     },
     recentHandle: (entry) => { calls.push(["makeDesktopHandle", entry]); return { getFile: async () => new win.File(["file"], (entry as NonNullable<typeof entry>).name) }; },
-    opening: { open: async (opening) => { calls.push(["openDocument", opening]); return true; } },
+    opening: { open: async (opening) => {
+      const file = opening.read ? await opening.read() : opening.file;
+      if (!file) return false;
+      calls.push(["openDocument", { ...opening, file }]);
+      return true;
+    } },
     transitions: { startNew: (arrival) => { calls.push(["startNew", arrival]); assert.ok("document" in arrival.from); return { document: arrival.from.document, forkedFrom: null, kept: Promise.resolve(state.kept) }; } },
     notices: notices.notices,
     saves: { busy: () => state.busy, unsaved: () => state.unsaved },
@@ -69,6 +74,7 @@ function harness() {
     saving: { confirmSavedNow: () => { calls.push(["confirmSavedNow"]); } },
     preferences: { defaultWpm: () => 180, clock: () => "24" },
     panels: { close: (id) => { calls.push(["sidePanels.close", id]); } },
+    finishShotLine: () => {},
     resetProductionPanel: () => { calls.push(["resetProductionPanelState"]); },
     ids: { id: (prefix) => { calls.push(["makeId", prefix]); return "r-new"; } },
     prepareDocument: (raw) => { const snapshot: unknown = JSON.parse(JSON.stringify(raw)); calls.push(["migrateRows", snapshot]); return migrateRows(raw, fakeMigration().ports); },
@@ -289,7 +295,7 @@ for (const refused of [false, true]) test("C8 File menu Recent " + (refused ? "r
   let release!: (value: { where: "this-tab" }) => void, pending: Promise<unknown> | null = null, tracked = 0;
   const route = new Promise<{ where: "this-tab" }>(resolve => { release = resolve; });
   const mounted = startFileMenu({ ...h.ports, entry: { before: () => { h.calls.push(["entry"]); return refused ? { refused: "buffer-composition" } : null; } },
-    openingActivity: { track: work => { tracked++; const result = work(); pending = Promise.resolve(result); return result; } },
+    openingActivity: { ...h.ports.openingActivity, track: work => { tracked++; const result = work(); pending = Promise.resolve(result); return result; } },
     recents: { ...h.ports.recents, routeOpen: () => { h.calls.push(["routeOpen"]); return route; } } });
   try {
     mounted.toggleFileMenu(true); mounted.toggleSubmenu("recent", true); await settled(); h.calls.length = 0;

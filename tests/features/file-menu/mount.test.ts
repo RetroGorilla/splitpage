@@ -61,7 +61,8 @@ const expected: readonly Registration[] = [
   ],
   [
     "window",
-    "keydown"
+    "keydown",
+    "C"
   ],
   [
     "file-conflict-copy",
@@ -78,6 +79,10 @@ const expected: readonly Registration[] = [
   [
     "btn-save",
     "focus"
+  ],
+  [
+    "file-menu",
+    "splitpage:file-conflict-choice"
   ],
   [
     "btn-file",
@@ -115,7 +120,7 @@ export function setup() {
     entry: { before: () => null },
     opening: { track: work => work() },
     hideResumeBanner: h.log("hideResumeBanner"),
-    resumeFromHandle: async () => undefined,
+    resumeFromHandle: async () => false,
     showToast: h.log("showToast"),
     saveDoc: h.log("saveDoc"),
     exportAs: h.log("exportAs"),
@@ -180,7 +185,7 @@ for (const work of ["resume", "copy"]) {
         ? () => mountSaveRecovery({ window: h.window, ports: {
           ...h.p0,
           pendingHandle: () => handle,
-          resumeFromHandle: async () => { h.log("resume")(); }
+          resumeFromHandle: async () => { h.log("resume")(); return true; }
         } })
         : () => mountConflicts({ window: h.window, ports: {
           ...h.p1, importHome: () => ({ name: "Script.md", format: "md" }),
@@ -246,6 +251,7 @@ test("file-menu: captured project context survives closing and routes force, rel
   h.fire(h.el("file-conflict-overwrite"), "click");
   context = { kind: "project" };
   h.fire(h.el("file-conflict-copy"), "click");
+  context = { kind: "import" };
   h.fire(h.el("file-conflict-reload"), "click");
   h.fire(h.el("file-conflict-overwrite"), "click");
   assert.deepEqual(h.calls, [

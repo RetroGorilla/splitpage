@@ -78,7 +78,7 @@ const READ_ONLY_CALLERS = {
   "features/desktop/ports.ts:DesktopPorts.document": caller<DesktopPorts["document"]>()("current"),
   "features/editing/composition.ts:CompositionPorts": caller<CompositionPorts<unknown>>()("epoch", "cellOf", "mark", "dropEmptySince"),
   "features/editing/scene-boundary.ts:SceneBoundaryPorts.document": caller<SceneBoundaryPorts["document"]>()("current"),
-  "features/file-menu/ports.ts:FileMenuExportPorts.document": caller<FileMenuExportPorts["document"]>()("current"),
+  "features/file-menu/ports.ts:FileMenuExportPorts.document": caller<FileMenuExportPorts["document"]>()("current", "onChange", "onReplaced"),
   "features/file-menu/ports.ts:FileMenuDropdownPorts.document": caller<FileMenuDropdownPorts["document"]>()("current"),
   "features/file-menu/local-files-ports.ts:LocalFileMenuPorts.document": caller<LocalFileMenuPorts["document"]>()("current"),
   "features/find/ports.ts:FindPorts.document": caller<FindPorts["document"]>()("current", "read", "onChange", "onRefresh"),
@@ -107,7 +107,7 @@ const READ_ONLY_CALLERS = {
   "features/tags/ports.ts:TagPanelPorts.document": caller<TagPanelPorts["document"]>()("current", "read", "numbering"),
   "features/tags/ports.ts:TagPanelPorts.lifetime": caller<TagPanelPorts["lifetime"]>()("epoch"),
   "features/tags/ports.ts:ProductionTagPorts.document": caller<ProductionTagPorts["document"]>()("current", "read", "numbering"),
-  "features/title/ports.ts:DocumentChromePorts.document": caller<DocumentChromePorts["document"]>()("current"),
+  "features/title/ports.ts:DocumentChromePorts.document": caller<DocumentChromePorts["document"]>()("current", "onReplaced"),
   "features/writer/ports.ts:WriterFeaturePorts.document": caller<WriterFeaturePorts["document"]>()("current", "read", "numbering"),
   "features/writer/ports.ts:FlowWriterPorts.lifetime": caller<FlowWriterPorts["lifetime"]>()("epoch"),
   "features/writer/flow-surface.ts:SurfacePorts.lifetime": caller<SurfacePorts["lifetime"]>()("epoch")
