@@ -59,6 +59,7 @@ const CHANNELS = [
   { name: "splitpage:ipc-table-sync", direction: "sendSync", argsSchema: NONE, allowedOrigins: BOTH, refusal: null },
 
   { name: "splitpage:open-file-dialog", direction: "invoke", argsSchema: NONE, allowedOrigins: APP },
+  { name: "splitpage:dropped-script", direction: "invoke", argsSchema: ["string"], allowedOrigins: APP },
   { name: "splitpage:save-file-dialog", direction: "invoke", argsSchema: ["object"], allowedOrigins: APP },
   { name: "splitpage:hold-save-file", direction: "send", argsSchema: ["string"], allowedOrigins: APP },
   { name: "splitpage:release-save-pick", direction: "send", argsSchema: ["string"], allowedOrigins: APP },

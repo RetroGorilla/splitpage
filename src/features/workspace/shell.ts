@@ -1,6 +1,7 @@
-import { cancelGlide, glideIn } from "../common/glide.ts";
+import { glideIn } from "../common/glide.ts";
 import type { GlideMotion } from "../common/glide.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
+import { dropLeavingInspector, takeOutInspector } from "./leaving-inspector.ts";
 import { holdListFocus } from "./list-focus.ts";
 import type { WorkspaceKind, WorkspaceShellHandle, WorkspaceShellPorts, WorkspaceView } from "./ports.ts";
 
@@ -157,10 +158,9 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     render();
   }
 
-  function renderInspector(continues: boolean): void {
+  function renderInspector(continues: boolean, sameView: boolean): void {
     if (inspection === null || !view?.inspectItem) {
-      cancelGlide(inspector, INSPECTOR_GLIDE_ID);
-      inspector.remove();
+      takeOutInspector(inspector, INSPECTOR_GLIDE_ID, sameView);
       inspectorBody.replaceChildren();
       renderedInspection = null;
       return;
@@ -177,6 +177,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     }
 
     if (inspector.parentNode !== split) {
+      dropLeavingInspector(split);
       split.append(inspector);
       glideIn(ownerWindow, inspector, INSPECTOR_GLIDE);
     }
@@ -255,7 +256,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     if (kind) tabs.setAttribute("aria-label", TAB_LABELS[kind]);
     if (owned && sameView && list.childElementCount > 0) {
       activeBar.hidden = true;
-      renderInspector(continues);
+      renderInspector(continues, sameView);
       bulk.remove();
       return;
     }
@@ -294,7 +295,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
     }
 
     if (tabShift !== null) glideIn(ownerWindow, list, tabGlide(tabShift));
-    renderInspector(continues);
+    renderInspector(continues, sameView);
 
     bulk.replaceChildren();
     if (exitSelect && view?.renderBulkBar) {

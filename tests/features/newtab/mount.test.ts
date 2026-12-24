@@ -92,6 +92,7 @@ function harness() {
     syncIdentity: () => { calls.push(["syncDocIdentity"]); },
     importText: (options) => { pasted = options; },
     openFile: async () => { calls.push(["openLocalFile"]); },
+    openDroppedFile: async () => false,
     desktopDownload: { offered: () => false, url: () => "https://example.test" },
     starters: [starter], findStarter: (id) => id === "sample" ? starter : null,
     recentHandle: (entry) => { calls.push(["makeDesktopHandle", entry]); return { getFile: async () => new win.File(["file"], entry.name) }; }
@@ -173,6 +174,51 @@ test("paste scans its migrated document before adoption and dropped files keep t
     win.document.getElementById("newtab-page")?.dispatchEvent(drop);
     assert.deepEqual(h.calls.at(-1), ["openDocument", { kind: "file", file, handle: null }]);
   } finally { mounted.dispose(); }
+});
+
+function dropOn(data: { readonly files: File[]; readonly items?: readonly unknown[] }) {
+  const drop = new win.Event("drop", { bubbles: true, cancelable: true });
+  Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"], ...data } });
+  win.document.getElementById("newtab-page")?.dispatchEvent(drop);
+}
+
+test("a dropped file on the desktop is opened by its path, and only a file with no path is opened as bytes", async () => {
+  for (const hasPath of [true, false]) {
+    page();
+    const h = harness();
+    h.state.desktop = true;
+    const file = new win.File(["Document"], "Doc.splitpage");
+    const handled: File[] = [];
+    const mounted = startNewTab({ ...h.ports, openDroppedFile: async (dropped) => { handled.push(dropped); return hasPath; } });
+    try {
+      await settled(); h.calls.length = 0;
+      dropOn({ files: [file], items: [{ kind: "file", getAsFileSystemHandle: () => { throw new Error("the desktop opens by path"); } }] });
+      await settled();
+      assert.deepEqual(handled, [file]);
+      assert.deepEqual(h.calls, hasPath ? [] : [["openDocument", { kind: "file", file, handle: null }]]);
+    } finally { mounted.dispose(); }
+  }
+});
+
+test("a dropped file in a browser that gives its handle is opened with it", async () => {
+  const handle = { kind: "file", name: "Doc.splitpage" };
+  for (const [found, expected] of [
+    [async () => handle, handle], [async () => null, null],
+    [async () => ({ kind: "directory" }), null], [async () => { throw new Error("refused"); }, null]
+  ] as const) {
+    page();
+    const h = harness();
+    const file = new win.File(["Document"], "Doc.splitpage");
+    let asked = false;
+    const mounted = startNewTab(h.ports);
+    try {
+      await settled(); h.calls.length = 0;
+      dropOn({ files: [file], items: [{ kind: "string" }, { kind: "file", getAsFileSystemHandle: () => { asked = true; return found(); } }] });
+      assert.equal(asked, true, "asked during the drop event");
+      await settled();
+      assert.deepEqual(h.calls, [["openDocument", { kind: "file", file, handle: expected }]]);
+    } finally { mounted.dispose(); }
+  }
 });
 
 test("a script pasted as a new document is timed at the reading speed set for new scripts", async () => {
