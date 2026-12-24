@@ -64,7 +64,7 @@ click [data-share="start"]
 wait document.getElementById('share-script-status').textContent === 'Script shared. Pictures upload in the background.'
 click [data-share="close"]
 wait document.getElementById('btn-save')?.hasAttribute('data-shared')
-eval window.second=null;const b=document.createElement('button');b.id='open-second';b.textContent='second';b.style.cssText='position:fixed;left:0;top:0;z-index:99999';b.onclick=()=>{window.second=window.open('/index.html','_blank')};document.body.append(b);true
+eval window.second=null;const b=document.createElement('button');b.id='open-second';b.textContent='second';b.style.cssText='position:fixed;left:0;top:0;z-index:99999';b.onclick=()=>{window.second=window.open('/index.html','second-tab')};document.body.append(b);true
 click #open-second
 wait second && second.document.readyState === 'complete' && second.__splitpageFormats && second.document.querySelectorAll('#rows .row').length > 0
 eval stubRelay(second,'second-script')
@@ -82,6 +82,14 @@ eval window.oldPage=true;location.reload();true
 wait !window.oldPage && document.getElementById('btn-save')?.hasAttribute('data-shared')
 wait document.querySelector('#rows').textContent.includes('Alpha one.')
 expect !document.querySelector('#rows').textContent.includes('Beta two.')
+expect ![...document.querySelectorAll('#toast-host .toast')].some(e => e.textContent.includes('already open in another tab'))
+
+# a tab with no script of its own passes over the latest one while another tab holds it
+eval window.second=window.open('','second-tab');second.oldPage=true;second.location.reload();true
+wait !window.second.oldPage && window.second.document.getElementById('btn-save')?.hasAttribute('data-shared')
+eval sessionStorage.clear();window.oldPage=true;location.reload();true
+wait !window.oldPage && document.getElementById('btn-save')?.hasAttribute('data-shared')
+wait document.querySelector('#rows').textContent.includes('Alpha one.')
 expect ![...document.querySelectorAll('#toast-host .toast')].some(e => e.textContent.includes('already open in another tab'))
 
 quit

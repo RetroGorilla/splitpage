@@ -38,7 +38,9 @@ export function chooseScriptToReopen(entries: readonly SharedScriptCatalogueEntr
 
 export async function browserScriptToReopen(): Promise<SharedScriptCatalogueEntry | undefined> {
   const entries = await browserScriptsOnThisDevice();
-  return chooseScriptToReopen(entries, tabScript(), await heldBrowserReplicas());
+  const remembered = tabScript();
+  const known = entries.some(item => sharedScriptKey(item) === remembered);
+  return chooseScriptToReopen(entries, remembered, known ? new Set<string>() : await heldBrowserReplicas());
 }
 
 let open: ((entry: SharedScriptCatalogueEntry) => Promise<void>) | undefined;
