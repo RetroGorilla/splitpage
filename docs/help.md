@@ -39,8 +39,8 @@ a stage direction, and `SFX:` tracks a sound cue in **Post**.
 ### Beats and scenes
 
 Scenes group beats under a header and auto-letter (A, B, C… AA, AB), restarting
-beat numbers at 1 (`B8` — `B.8` in exports — is beat 8 of Scene B; `B.8.2` is
-its second B-roll shot). Beats before the first header belong to Scene A.
+beat numbers at 1 (`B.8` is beat 8 of Scene B; `B.8.2` is its second B-roll
+shot). Beats before the first header belong to Scene A.
 
 - *Edit beats:* <kbd>Ctrl</kbd>+<kbd>Enter</kbd> adds a beat;
   <kbd>Alt</kbd>+<kbd>Enter</kbd> splits at the caret;
@@ -132,7 +132,7 @@ Three ways to tag (cheat sheet: **File ▸ Help ▸ Tagging reference**):
 2. *Prefix and* <kbd>Tab</kbd> — in **Visual**, including shared scripts (tap
    the hint on phones). <kbd>Tab</kbd> also completes existing names and tags
    dotted-underlined mentions.
-3. *Tag field* (**Tag** on the formatting toolbar, which sits above the cursor
+3. *Tag field* (**Tag** on the formatting toolbar, which sits above the text box
    and hides while you type, or <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>L</kbd>)
    — select words, or put the cursor in a word, and a field opens under them.
    One list shows similar items, then a **New** row per category;
@@ -176,8 +176,10 @@ script** until removed. Both **Production** and **Post** toolbars include
   Filmed; **Hide filmed** (<kbd>Ctrl</kbd>+<kbd>Alt</kbd>+<kbd>H</kbd>)
   collapses filmed beats. The beat you are working in stays open until you leave
   it.
-- *Rundown:* proportional beat bar below the top bar — click to jump, drag a
-  beat onto it to reorder, or minimise at the right edge.
+- *Rundown:* a thin line below the top bar shows the script's progress and
+  length. Click it (**Show rundown**) for the full strip: click a beat to jump,
+  or drag a beat onto it to reorder. **File ▸ Settings ▸ Appearance ▸ Full rundown
+  strip** is the same choice.
 - *Beat side panel* (**Beat**): keeps the current beat's items, B-roll, post
   assets and comments beside **Split** or **Write**.
 - *Post-production* (**Post**): tracks VFX and sound across **All post**,
@@ -345,7 +347,8 @@ Collaboration uses a self-hosted relay — see the
 - *Shared history* (**File ▸ Version history…**): browse relay versions,
   **Show changes** diffs, named versions (**Editors can name versions**), and
   **Restore for everyone** (owner, or account Editors if enabled — saves a
-  **Before restore** backup and clears Undo for everyone).
+  **Before restore** backup and clears Undo for everyone). If a restore removes
+  words you had just typed, you are offered them to **Put it back**.
 - *Exit:* **Save a copy…** makes an independent local copy; **Leave** removes
   this device only; **Stop sharing** (owner, online) ends sharing for everyone
   while keeping your local work.
@@ -373,6 +376,8 @@ Standard file, find, zoom and desktop tab shortcuts apply
 | <kbd>P</kbd> / <kbd>H</kbd> / <kbd>T</kbd> / <kbd>E</kbd> | **Annotate**: pen, highlighter, text, eraser |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> / <kbd>F1</kbd> | **Present in browser…** / User guide (desktop) |
 | <kbd>F11</kbd> | Enter or leave full screen (desktop) |
+| <kbd>Ctrl</kbd>+<kbd>1</kbd> to <kbd>8</kbd> / <kbd>Ctrl</kbd>+<kbd>9</kbd> | Go to that tab / the last tab (desktop) |
+| <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> | Reopen the last closed tab (desktop) |
 
 ### Desktop vs browser
 
@@ -393,7 +398,8 @@ Standard file, find, zoom and desktop tab shortcuts apply
 - *Desktop tabs:* with many tabs open, turn the mouse wheel over the tab strip to
   scroll it. With a tab focused, the arrow keys, <kbd>Home</kbd> and
   <kbd>End</kbd> move between tabs, <kbd>Enter</kbd> opens one and
-  <kbd>Delete</kbd> closes it.
+  <kbd>Delete</kbd> closes it. Right-click a tab for **Close** and **Close
+  others**.
 - *Phones:* vertical beats; **File** and **Present** at top; **Script**,
   **Write**, **Production**, **Gear**, **B-roll** and **Comments** at the
   bottom. In **Write**, tap **Script** to go back. Tap tag hints; long-press

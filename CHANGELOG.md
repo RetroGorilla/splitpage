@@ -8,7 +8,8 @@ What changed for a person using Splitpage, newest first. The format follows
 This release closes many ways to lose words while saving, merging, leaving a
 shared script, using version history or typing on a phone. Phones and tablets are much
 easier to work on, Present can jump to any beat, and **Compact beats** fits more
-of the script on screen.
+of the script on screen. The screen is tidier too: the rundown starts as a thin
+line, and the formatting toolbar no longer covers your words.
 
 ### Added
 - **Compact beats**, a switch in **Settings > Editor**, the command menu and the
@@ -19,11 +20,40 @@ of the script on screen.
   remembers your choice on this device.
 - **Edit tag** now works in the Writer's Audio text, in your own and shared
   scripts.
+- **Settings > Appearance > Full rundown strip** brings back the full strip.
+- Desktop: Ctrl+1 to Ctrl+9 go to a tab, Ctrl+Shift+T reopens a closed tab, a
+  right-click on a tab offers **Close** and **Close others**, and a right-click on
+  empty space in a script opens a menu.
 - **F11** enters and leaves full screen in the desktop app.
 - In a shared script, Alt+Up and Alt+Down now move beats from a Visual box in
   Split too.
 
 ### Changed
+
+**Look and layout**
+- The rundown starts as a thin line under the top bar; click it for the full
+  strip. A choice you made before is kept.
+- In **Split**, the formatting toolbar sits above the text box instead of over
+  your words.
+- Beat numbers are written one way, `A.1`, everywhere.
+- **Visual** and **Audio** column headers are coloured and underlined.
+- Buttons that discard work or cut someone off are red, switches are dark or light
+  instead of blue or amber, text boxes are easier to see and drop-down lists
+  match the rest of the app.
+- Sliders, Gear statuses, sheet rows, buttons and close buttons line up, and Gear
+  item names no longer break mid-word on a phone.
+- On the B-roll list, long **Cuts against** text folds to three lines with
+  **Show all**.
+- In a shared script, the step names in the top bar stay for as long as they fit.
+- Folding a scene and switching **Compact beats** slide the beats to their new
+  places.
+- Resolving a comment, reordering thumbnails and hiding the Present controls move
+  smoothly, and the line you are reading in Present no longer shifts.
+- Desktop: the window opens with the script already in it, the tab strip dims
+  when the window is not active and uses the app's font, and the relay setup
+  window looks like the rest of the app.
+
+**Writing, shared scripts and Present**
 - Text pasted into **Write** from Google Docs, Word or a web page keeps its bold,
   links and list markers, as it does in **Split**. Pasting as plain text still
   pastes plain words.
@@ -87,6 +117,8 @@ of the script on screen.
   changes before it finishes.
 - Open Version history lists update when another tab stores a version.
 - **Export app data…** includes versions that could not be stored.
+- A damaged script file with repeated or unreadable internal numbering keeps its
+  scene headings, people, shots, comments, titles and thumbnails.
 - Version history no longer deletes older versions for nothing: copies of a
   script do not use up the limit again, and on a full disk a version is removed
   only if that makes room for the new one.
@@ -123,6 +155,10 @@ of the script on screen.
 - A co-writer's edits no longer move the Writer or the Comments list away from
   what you are reading, close tag suggestions, beat menus, the link box or a
   B-roll note, or interrupt scene names, comment drafts and the Inspector.
+- When a version is restored while your last words are on their way, you are
+  offered the words it removed, to copy or put back.
+- Words held after a refused change no longer replace what a co-writer saved in an
+  item's notes, file path or name without saying so.
 - **Show changes** in version history names changes outside the words, such as
   Production items, B-roll shots and comments, and **Put this beat back** also
   restores the details of a deleted shot or item.
@@ -235,6 +271,9 @@ of the script on screen.
   spreadsheet cells together.
 
 **Exports**
+- A Markdown export shows what you typed: lines that start with a dash, a number
+  or `>` no longer turn into lists or quotes. Importing it again keeps blank lines
+  and leaves sound cues upright.
 - Exports leave out comments on archived beats. Two-column Markdown, CSV and
   Excel carry video links and file names, two-column Markdown keeps every gallery
   picture, and Word and Markdown warn when pictures are missing.
@@ -306,7 +345,7 @@ of the script on screen.
 
 **Looks**
 - Split no longer jumps or draws beats over each other when you edit a beat, fold
-  a scene or rename it.
+  a scene or rename one.
 - Menus, dialogs and the Production inspector fade out when they close, and
   reduced motion also stops smooth scrolling.
 - Resolved comments look resolved in the Writer.
