@@ -11,7 +11,7 @@ input {
   border-color: var(--text-faint);
 }
 button { min-height: 34px; padding: 0 var(--space-12); cursor: pointer; }
-button:hover:enabled { background: var(--hover); }
+button:hover:enabled { background: var(--hover); border-color: var(--text-faint); }
 button:disabled { opacity: 0.55; cursor: default; }
 #save { border-color: var(--accent); background: var(--accent); color: var(--accent-contrast); }
 #save:hover:enabled { background: var(--accent); filter: brightness(1.08); }
