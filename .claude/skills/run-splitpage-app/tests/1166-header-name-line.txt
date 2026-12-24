@@ -70,7 +70,10 @@ wait !document.querySelector('.section-rename')
 expect document.activeElement === document.querySelector('#rows .row[data-id="r2"] .row-more')
 expect JSON.stringify(F.state()) === beforeCreate && U.sizes().undo === steps
 click #rows .row[data-id="r2"] .row-more
-click #rows .row[data-id="r2"] [data-action="add-section"]
+eval (function(){document.querySelector('#rows .row[data-id="r2"] [data-action="add-section"]').click();var a=document.querySelector('.section-rename').getAnimations()[0];a.pause();a.currentTime=0;window.grow=a;window.keyframes=a.effect.getKeyframes();return true;})()
+expect grow.effect.getTiming().duration === 150 && keyframes[0].height === '0px' && keyframes[0].opacity === '0'
+expect parseFloat(keyframes[1].height) > 0 && keyframes[1].opacity === '1'
+eval grow.finish();true
 click #doc-title
 wait !document.querySelector('.section-rename')
 expect JSON.stringify(F.state()) === beforeCreate && U.sizes().undo === steps
@@ -97,11 +100,8 @@ wait F.state().sections[0].name === 'Before folding'
 expect document.querySelector('#rows [data-section-id="s1"] .section-fold').getAttribute('aria-expanded') === 'false'
 click #rows [data-section-id="s1"] .section-fold
 wait document.querySelectorAll('#rows .row').length === 2
-eval (function(){var b=document.querySelector(H+' .section-name');b.focus();b.click();var line=document.querySelector('.section-rename');var a=line.getAnimations()[0];a.pause();a.currentTime=0;window.grow=a;window.line=line;window.keyframes=a.effect.getKeyframes();return true;})()
-expect grow.effect.getTiming().duration === 150 && keyframes[0].height === '0px' && keyframes[0].opacity === '0'
-expect parseFloat(keyframes[1].height) > 0 && keyframes[1].opacity === '1'
-eval grow.finish();true
-wait line.getAnimations().length === 0
+eval (function(){var b=document.querySelector(H+' .section-name');b.focus();b.click();window.line=document.querySelector('.section-rename');return true;})()
+expect line.getAnimations().length === 0 && line.getBoundingClientRect().height > 0
 eval line.querySelector('input').dispatchEvent(new KeyboardEvent('keydown',{key:'Escape',bubbles:true,cancelable:true}));window.shrink=line.getAnimations()[0];shrink.pause();shrink.currentTime=0;window.keyframes=shrink.effect.getKeyframes();true
 expect shrink.effect.getTiming().duration === 150 && parseFloat(keyframes[0].height) > 0 && keyframes[1].height === '0px' && keyframes[1].opacity === '0'
 eval shrink.finish();true

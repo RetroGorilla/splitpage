@@ -17,6 +17,7 @@ import type { PrompterRecognition } from "../../application/prompter-services.ts
 import { microphoneChoices } from "../../application/microphones.ts";
 import type { MicrophoneChoice } from "../../application/microphones.ts";
 import type { PrompterFeaturePorts, PrompterRuntime, PrompterSeek } from "./ports.ts";
+import { jumpBehavior } from "../common/motion.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 
 type PrompterSpeechResult = { readonly isFinal: boolean; readonly 0: { readonly transcript: string } };
@@ -1224,7 +1225,7 @@ function scrollWordIntoView(idx: number): void {
   const w = state.promptWords[idx];
   if (!w) return;
   const scroller = document.getElementById("prompter-scroll") as HTMLElement;
-  scroller.scrollTo({ top: Math.max(0, w.el.offsetTop - scroller.clientHeight / 2), behavior: "smooth" });
+  scroller.scrollTo({ top: Math.max(0, w.el.offsetTop - scroller.clientHeight / 2), behavior: jumpBehavior(window) });
 }
 
 function nothingHeardShown(): boolean {

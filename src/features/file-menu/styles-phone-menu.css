@@ -16,6 +16,7 @@
       @starting-style {
         .menu-wrap .menu:not([hidden]) { opacity: 0; transform: translateY(16px); }
       }
+      .menu-wrap .menu[hidden] { transform: translateY(16px); }
       .menu-backdrop { display: block; }
       .menu-head {
         display: flex;

@@ -1,5 +1,6 @@
 import type { HelpPorts, HelpMount } from "./ports.ts";
 import { addListener } from "../common/listeners.ts";
+import { setShown } from "../common/motion.ts";
 
 interface HelpPortUse extends Omit<HelpPorts, "document"> {
   readonly document: {
@@ -226,7 +227,7 @@ function renderTourStep() {
     tourStepIndex === TOUR_STEPS.length - 1 ? "Finish" : "Next";
 
   const taggingHelp = document.getElementById("tagging-help");
-  if (taggingHelp) taggingHelp.hidden = !step.showTaggingHelp;
+  if (taggingHelp) setShown(taggingHelp, !!step.showTaggingHelp);
 
   const target = tourTarget(step);
   if (target && target.scrollIntoView) target.scrollIntoView({ block: "center" });
@@ -264,7 +265,7 @@ function endTour() {
   const overlay = document.getElementById("tour-overlay");
   if (overlay) overlay.hidden = true;
   const taggingHelp = document.getElementById("tagging-help");
-  if (taggingHelp) taggingHelp.hidden = tourTaggingHelpWasHidden;
+  if (taggingHelp) setShown(taggingHelp, !tourTaggingHelpWasHidden);
   tourStepIndex = -1;
   (ports as HelpPortUse).viewFlags.setTourOpen(false);
   markTourDone();
@@ -347,7 +348,7 @@ export function startHelp(given: HelpPorts): HelpMount {
       const modal = document.getElementById("help-modal");
       if (modal) modal.hidden = true;
       const taggingHelp = document.getElementById("tagging-help");
-      if (taggingHelp && tourStepIndex >= 0) taggingHelp.hidden = tourTaggingHelpWasHidden;
+      if (taggingHelp && tourStepIndex >= 0) setShown(taggingHelp, !tourTaggingHelpWasHidden);
       if (!guideExisted) {
         const guide = document.getElementById("tagging-help-fullguide");
         if (guide) guide.remove();

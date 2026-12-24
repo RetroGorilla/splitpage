@@ -1,8 +1,8 @@
 import { randomHexBytes, randomIds } from "../../adapters/identity/ids.ts";
 import { freshBrollIds, takenBrollIds } from "../../application/commands/clipboard.ts";
 import type { DocumentShape } from "../../core/document/validated.ts";
-import { beatPos } from "../../core/flow/flow.ts";
-import type { FlowEdit, FlowPorts, FlowRange } from "../../core/flow/flow.ts";
+import { beatPos, orderedRange, pasteText, withinOneBeat } from "../../core/flow/flow.ts";
+import type { FlowDoc, FlowEdit, FlowOutcome, FlowPorts, FlowPos, FlowRange } from "../../core/flow/flow.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import { copyFlowClipboard, pasteFlowClipboard } from "../../features/clipboard/flow-clip.ts";
 import { migrateRows } from "../document-ports.ts";
@@ -13,16 +13,18 @@ import type { PastedTagRemoval } from "../../core/production/tag-rename.ts";
 import { flattenCues } from "../../core/text/cues.ts";
 import { flattenDirections } from "../../core/text/directions.ts";
 import { insertOnOwnLines, sliceCell } from "../../core/text/edits.ts";
-import { cellLength, commentIds, holdsMedia, tagIds, tagNameOf } from "../../core/text/runs.ts";
+import { cellLength, cleanText, commentIds, holdsMedia, projection, tagIds, tagNameOf, tagStack, withTagStack } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
 import { cellFromClipboard, clipboardOfCell, readCellPaste } from "../../features/clipboard/cell-clipboard.ts";
 import { readSelection } from "../../features/common/cell-dom.ts";
+import { emojiPicturesToText } from "../../features/common/clipboard-html.ts";
 import { inheritOpenedTags } from "../../features/common/clipboard-tags.ts";
 import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.ts";
 import type { NativeEditorRecords } from "./native-shared-records.ts";
 import { inertBody, scriptCellOf } from "../richtext.ts";
+import { lacksWords, pastedParagraphs } from "./pasted-paragraphs.ts";
 
-const PICTURE_NOT_ADDED_AFTER_SWITCH = "The picture finished loading after the script changed, so it was not added.";
+export const PICTURE_NOT_ADDED_AFTER_SWITCH = "The picture finished loading after the script changed, so it was not added.";
 const PICTURE_PASTE_UNSUPPORTED = "native-input-unavailable";
 const PICTURE_PASTE_STALE = "native-selection-stale";
 
@@ -51,6 +53,20 @@ export interface SharedPicturePastePorts {
   }) => void;
 }
 
+export function htmlWithEmojiText(html: string): string {
+  if (!/<img\b/i.test(html)) return html;
+  const body = inertBody(html);
+  emojiPicturesToText(body);
+  return body.innerHTML;
+}
+
+function losesPlainWords(html: string, plain: string, cell: readonly Run[]): boolean {
+  const words = projection(cell);
+  if (!lacksWords(words, plain)) return false;
+  const body = inertBody(html), alts = Array.from(body.querySelectorAll("img[alt]"), image => image.getAttribute("alt"));
+  return lacksWords([words, body.textContent, ...alts].join("\n"), plain);
+}
+
 function htmlWithoutImages(html: string): string {
   const body = inertBody(html);
   body.querySelectorAll("img").forEach(image => image.remove());
@@ -60,6 +76,10 @@ function htmlWithoutImages(html: string): string {
 function hasPastedCaption(html: string, plain: string): boolean {
   const parsed = cellFromClipboard(html ? htmlWithoutImages(html) : "", plain, { extractMedia: true, cleanLinks: true });
   return cellLength(parsed.cell) > 0 || parsed.attach.length > 0;
+}
+
+export function hasPastedWords(html: string, plain: string): boolean {
+  return cellLength(cellFromClipboard(html, plain, { extractMedia: false }).cell) > 0;
 }
 
 export async function pasteSharedPictureCaption(
@@ -158,16 +178,24 @@ export function separatePastedPlaces(doc: DocumentShape, rest: readonly Run[], f
   return places.tags().length ? { runs, tags: places.tags() } : null;
 }
 
-export function readSharedCellPaste(html: string, plain: string, cell: Element, from: number, to: number, rest: readonly Run[],
+function withoutNestedTags(cell: readonly Run[]): readonly Run[] {
+  return cell.map(run => run.atom || tagStack(run.marks).length < 2 ? run
+    : { ...run, marks: withTagStack(run.marks, tagStack(run.marks).slice(0, 1)) });
+}
+
+export function readSharedCellPaste(html: string, plain: string, cell: Element | null, from: number, to: number, rest: readonly Run[],
   field: "visualText" | "audioText", beat: string, live: () => DocumentShape, nonce: string | null,
-  options: { pictures: boolean; videoLinks: boolean; drop: boolean }) {
-  const writerVisual = field === "visualText" && !!cell.closest("#writer");
+  options: { pictures: boolean; videoLinks: boolean; drop: boolean; writer: boolean }) {
+  const writerVisual = field === "visualText" && !!cell?.closest("#writer");
   if (!writerVisual && options.pictures && /<img\b/i.test(html)) {
     html = htmlWithoutImages(html);
   }
-  const pasted = readCellPaste(html, plain, nonce, () => ({ rowId: beat, field, rest }), {
-    extractMedia: !writerVisual, cleanLinks: !writerVisual && !options.drop
+  const target = () => ({ rowId: beat, field, rest });
+  let pasted = readCellPaste(html, plain, nonce, target, {
+    extractMedia: !writerVisual && !options.writer, cleanLinks: !writerVisual && !options.drop
   });
+  // why: words that only the plain text holds must reach the script, even without their formatting
+  if (options.writer && losesPlainWords(html, plain, pasted.cell)) pasted = readCellPaste("", plain, null, target, { extractMedia: false, cleanLinks: false });
   const videos = pasted.attach.flatMap(item => item.kind === "video" ? [item.href] : []);
   if (pasted.media || pasted.attach.length) {
     if (!options.videoLinks || !videos.length || videos.length !== pasted.attach.length || pasted.lost
@@ -175,9 +203,10 @@ export function readSharedCellPaste(html: string, plain: string, cell: Element, 
   }
   if (!cellLength(pasted.cell)) return videos.length || options.pictures ? { runs: [], end: from, fromCut: false, videos, brought: undefined, untagged: null } : null;
   const taken: PastedTagRemoval[] = [];
-  const named = pasted.cell.some(run => run.marks.tag) ? pastedTagWords(pasted.cell, live().productionTags, taken) : pasted.cell;
+  const words = options.writer ? withoutNestedTags(pasted.cell) : pasted.cell;
+  const named = words.some(run => run.marks.tag) ? pastedTagWords(words, live().productionTags, taken) : words;
   const untagged = pastedTagRemovalNotice(taken);
-  let runs = inheritOpenedTags(cell, { from, to }, named);
+  let runs = cell ? inheritOpenedTags(cell, { from, to }, named) : named;
   const brought = runs === named ? mentionedTagKeys([named]) : undefined;
   if (runs.some(run => run.atom === "broll")) {
     const taken = takenBrollIds(live(), beat, field, rest, pasted.fromCut, scriptCellOf);
@@ -190,4 +219,26 @@ export function readSharedCellPaste(html: string, plain: string, cell: Element, 
     return { runs: sliceCell(placed.cell, from, from + added), end: placed.end, fromCut: pasted.fromCut, videos, brought, untagged };
   }
   return { runs, end: from + cellLength(runs), fromCut: pasted.fromCut, videos, brought, untagged };
+}
+
+export function pasteWriterText(shown: DocumentView, range: FlowRange, clip: { readonly html: string; readonly plain: string }, cell: Element | null,
+  ports: FlowPorts, nonce: string | null, moved: () => void): FlowOutcome {
+  const live = shown as unknown as DocumentShape, doc = live as FlowDoc, { from, to } = orderedRange(doc, range);
+  const cellAt = (pos: FlowPos) => pos.kind === "beat" ? scriptCellOf(shown.rows.find(row => row.id === pos.rowId)?.audioText) : [];
+  const beat = from.kind === "beat" ? from.rowId : "", at = from.kind === "beat" ? from.offset : 0;
+  const inside = withinOneBeat(range), rest = [...sliceCell(cellAt(from), 0, at), ...inside ? sliceCell(cellAt(to), to.offset) : []];
+  const got = readSharedCellPaste(clip.html, clip.plain, cell, at, inside ? to.offset : at, rest, "audioText", beat,
+    () => live, nonce, { pictures: false, videoLinks: false, drop: false, writer: true });
+  if (!got) return { refused: PICTURE_PASTE_UNSUPPORTED };
+  const placed = got.fromCut ? null : separatePastedPlaces(live, rest, at, got.runs, got.brought);
+  const paragraphs = pastedParagraphs(placed?.runs ?? got.runs, clip.plain.split(/\n+/).map(cleanText));
+  const pasted = pasteText(doc, range, paragraphs.map((piece, index) => index === 0 && from.kind === "heading" ? piece.text : piece.runs), ports);
+  if (!pasted || !("rows" in pasted)) return pasted;
+  if (got.fromCut) moved();
+  const { head } = pasted.selection, notice = [pasted.notice, got.untagged].filter(Boolean).join(" ");
+  const ownLine = head.kind === "beat" && got.end < at + cellLength(got.runs) &&
+    projection(ports.cells(pasted.rows.find(row => row.id === head.rowId)?.audioText))[head.offset - 1] === "\n";
+  const caret = ownLine ? beatPos(head.rowId, head.offset - 1) : head;
+  return { ...pasted, selection: { anchor: caret, head: caret }, ...(notice ? { notice } : {}), ...(got.untagged ? { noticeTone: "warn" as const } : {}),
+    ...(placed ? { clipboard: { comments: live.comments, people: live.people, productionTags: [...live.productionTags, ...placed.tags], brollShots: live.brollShots } } : {}) };
 }

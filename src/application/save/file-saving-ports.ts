@@ -38,7 +38,7 @@ export type FileSaveTarget =
   | { readonly kind: "download" };
 
 export interface FileSaveTargets {
-  readonly dialogs: (slug: string) => FileSaveDialogs;
+  readonly dialogs: (suggestedName: string, beside?: unknown) => FileSaveDialogs;
   readonly pick: (dialogs: FileSaveDialogs) => Promise<FileSaveTarget | { readonly kind: "cancelled" }>;
   readonly existing: (handle: FileSaveHandle) => FileSaveTarget;
   readonly checkConflict: (handle: FileSaveHandle, lastModified: number | null | undefined) => Promise<FileSaveCheck>;

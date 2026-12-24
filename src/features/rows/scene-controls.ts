@@ -157,7 +157,7 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
     const heading = parent.matches(".section-header") ? parent.querySelector('[role="heading"]') : null;
     if (heading) heading.append(made); else parent.before(made);
     naming = { sceneId, beatId, line: made, input, save, returnTo, settle };
-    animateName(made, false);
+    if (!value) animateName(made, false);
     input.focus({ preventScroll: stay });
     if (!stay) input.select();
   }

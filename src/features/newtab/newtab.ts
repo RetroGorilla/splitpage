@@ -153,14 +153,30 @@ function setDropHover(on: boolean) {
   if (zone) zone.classList.toggle("is-over", !!on);
 }
 
-function newTabOpenDropped(file: File | undefined) {
+type DroppedItem = DataTransferItem & { readonly getAsFileSystemHandle?: () => Promise<{ readonly kind: string } | null> };
+
+// why: the browser empties the dropped items once the drop event returns, so this must be asked during it
+function droppedHandle(data: DataTransfer) {
+  const item: DroppedItem | undefined = Array.from(data.items ?? []).find(function (i) { return i.kind === "file"; });
+  return item?.getAsFileSystemHandle?.().then(function (found) { return found?.kind === "file" ? found : null; },
+    function () { return null; });
+}
+
+function newTabOpenDropped(data: DataTransfer) {
+  const file = data.files && data.files[0];
   if (!file) return Promise.resolve(false);
   if (!(fileKindFromName(file.name) as unknown)) {
     ports.notices.show("Splitpage opens .md, .splitpage, .docx, .txt and .csv files — " +
       file.name + " isn't one of them.", "warn");
     return Promise.resolve(false);
   }
-  return ports.opening.open({ kind: "file", file: file, handle: null });
+  const mounted = activeMount;
+  const open = function (handle: unknown) {
+    return activeMount === mounted ? ports.opening.open({ kind: "file", file: file, handle: handle }) : false;
+  };
+  if (ports.desktop()) return ports.openDroppedFile(file).then(function (opened) { return opened || open(null); });
+  const held = droppedHandle(data);
+  return held ? held.then(open) : open(null);
 }
 
 function starterBeatSeconds(state: StarterState) {
@@ -430,7 +446,7 @@ export function startNewTab(given: NewTabPorts): NewTabMount {
       if (!isFileDrag(e)) return;
       e.preventDefault();
       setDropHover(false);
-      newTabOpenDropped((e.dataTransfer as DataTransfer).files && (e.dataTransfer as DataTransfer).files[0]);
+      newTabOpenDropped(e.dataTransfer as DataTransfer);
     }));
   })();
 
