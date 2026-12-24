@@ -403,7 +403,7 @@ test("a prop left half typed in a B-roll panel closed before entry stays in its 
   const unwritten = () => {
     assert.equal(need(shotBox("prop")).value, "Old standalone prop");
     assert.deepEqual(strip("#broll-panel"), []);
-    assert.deepEqual(window.__brollTest.drafts(), []);
+    assert.deepEqual(window.__brollTest.drafts(), [{ box: "broll-prop-input", record: "b1", text: "Old standalone prop" }]);
     copies(doc => shot(doc).props, []);
   };
   openShot();
@@ -545,7 +545,7 @@ for (const { name, box } of [
   });
 }
 
-test("By scene keeps separate person drafts for two occurrences of the same tag", async t => {
+test("By scene shows the newest person draft in both occurrences of the same tag", async t => {
   const markup = name => `<span class="tag-anchor" data-tag-cat="prop" data-tag-name="${name}" contenteditable="false">${name}</span>`;
   await enter(t, { rows: [
     { id: "r1", audioText: "One", visualText: markup("Mug") },
@@ -562,7 +562,7 @@ test("By scene keeps separate person drafts for two occurrences of the same tag"
     type(box, name);
   }
   await peerRegistry({ kind: "set", collection: "tags", ids: [tag(currentDocument(), "Lamp").id], fields: { status: "have" } });
-  assert.deepEqual(scenes.map(scene => need(tagBox("person", "prop mug", scene)).value), ["First person", "Second person"]);
+  assert.deepEqual(scenes.map(scene => need(tagBox("person", "prop mug", scene)).value), ["Second person", "Second person"]);
   copies(doc => doc.people, []);
 });
 
@@ -1055,4 +1055,24 @@ test("a shot keyed before sharing offers no Delete from list, and a stale click 
   copies(record, kept);
   assert.equal(line(), before);
   assert.deepEqual(show.mock.calls, []);
+});
+test("a new name in the Production sheet keeps the name it was typed over through a tab switch", async t => {
+  const show = await enter(t);
+  t.after(closeWorkspace);
+  const id = tag(currentDocument()).id;
+  const row = () => [...document.querySelectorAll("#workspace tr.srow")].find(tr => /Mug|Cup/.test(tr.textContent));
+  openWorkspace("production", "items");
+  row().click();
+  click('#workspace [data-act="rename"]');
+  type("#workspace .sheet-rename-input", "Zebr");
+  await peerRegistry({ kind: "set", collection: "tags", ids: [id], fields: { name: "Cup" } });
+  type("#workspace .sheet-rename-input", "Zebra");
+  openWorkspace("production", "people");
+  openWorkspace("production", "items");
+  if (!find("#workspace .tag-insp")) row().click();
+  assert.equal(need("#workspace .sheet-rename-input").value, "Zebra");
+  need('#workspace form[data-form="rename"] [type="submit"]').click();
+  assert.deepEqual(warnings(show), ["This changed while you were typing. “Cup” was replaced by yours."]);
+  await update();
+  copies(doc => doc.productionTags.find(entry => entry?.id === id).name, "Zebra");
 });

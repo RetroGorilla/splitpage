@@ -498,14 +498,11 @@ export function adoptProjectedStandalone(build: (ports: SharedOwnerPorts) => Pro
   return adoptProjected("standalone", build, capability, options);
 }
 
-function adoptProjected(kind: Owner["kind"], build: (ports: SharedOwnerPorts) => SharedDocumentSession, capability: CapabilityPort,
-  options?: { reload?: boolean; replacementKind?: ReplacementKind; absorb?: boolean }): OwnerSwap {
-  const now = running();
-  if (now.ended) throw new Error("The document session has ended");
-  if (now.current.kind === "shared") throw new Error("The document session is shared already");
-  const previous = now.current, previousCapability = now.capability, previousLifetime = now.documentLifetime, old = previous.session;
-  const nextCapability = captureSessionCapabilities(capability);
-  const entered = new WeakMap<object, ValidatedDocument>();
+// why: closures made in one function keep all its variables, so the new session is built without the previous one
+function buildProjected(now: Started, kind: Owner["kind"], build: (ports: SharedOwnerPorts) => SharedDocumentSession,
+  given: { readonly capability: CapabilityPort; readonly after: SessionCounters; readonly entered: WeakMap<object, ValidatedDocument>;
+    readonly deferred: boolean; readonly replacementKind: ReplacementKind | undefined }): SharedDocumentSession {
+  const { entered, replacementKind } = given;
   const effects = kind === "standalone" ? standaloneEffects(now.ports)
     : { dirty: () => {}, draft: () => {}, save: () => {}, refresh: refreshed(now.ports) };
   const made = build({
@@ -517,8 +514,8 @@ function adoptProjected(kind: Owner["kind"], build: (ports: SharedOwnerPorts) =>
         return doc;
       } finally { if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:document-entry:end"); }
     },
-    capability: nextCapability,
-    after: { epoch: old.epoch(), generation: old.generation() },
+    capability: given.capability,
+    after: given.after,
     effects,
     refresh: effects.refresh,
     prepareCommand: now.ports.prepareCommand
@@ -527,17 +524,34 @@ function adoptProjected(kind: Owner["kind"], build: (ports: SharedOwnerPorts) =>
     made.dispose();
     throw new Error("A shared owner is adopted before it is hydrated, so the app hears its first document");
   }
-  let hydrating = kind === "standalone" && options?.replacementKind === "document";
+  let hydrating = given.deferred;
   made.subscribe(({ kind: changeKind, changes }) => {
     now.numbering.changed(changes);
     if (hydrating) {
       hydrating = false;
-      announceReplaced(options?.replacementKind ?? "session");
+      announceReplaced(replacementKind ?? "session");
     }
     // why: the presence publisher must see the old selection before view listeners restore focus.
     if (kind === "shared" && changes.rowsRemoved.length && changeKind === "remote" && made.isPeerProjection()) {
       for (const listener of beatRemovalListeners) listener(changes.rowsRemoved);
     }
+  });
+  return made;
+}
+
+function adoptProjected(kind: Owner["kind"], build: (ports: SharedOwnerPorts) => SharedDocumentSession, capability: CapabilityPort,
+  options?: { reload?: boolean; replacementKind?: ReplacementKind; absorb?: boolean }): OwnerSwap {
+  const now = running();
+  if (now.ended) throw new Error("The document session has ended");
+  if (now.current.kind === "shared") throw new Error("The document session is shared already");
+  const previous = now.current, previousCapability = now.capability, previousLifetime = now.documentLifetime, old = previous.session;
+  const nextCapability = captureSessionCapabilities(capability);
+  const entered = new WeakMap<object, ValidatedDocument>();
+  const hydrating = kind === "standalone" && options?.replacementKind === "document";
+  const made = buildProjected(now, kind, build, {
+    capability: nextCapability,
+    after: { epoch: old.epoch(), generation: old.generation() },
+    entered, deferred: hydrating, replacementKind: options?.replacementKind
   });
   changeListeners.forEach(function (entry) { made.subscribe(hearing(entry)); });
   if (options?.absorb) carryListeners(old, made);

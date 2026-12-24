@@ -392,7 +392,7 @@ test("typing replaces a selection and keeps the caret after the replacement", as
   assert.deepEqual(cellSelection(cell("audioText")), { from: 2, to: 2 });
 });
 
-test("native narration input cannot change part of a production tag, or compose over one", async t => {
+test("native narration input cannot change part of a production tag", async t => {
   const tagged = 'A <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Mug" contenteditable="false">Mug</span> B';
   const show = await enter(t, [{ id: "r1", audioText: tagged }]);
   const target = cell("audioText"), before = text();
@@ -404,13 +404,34 @@ test("native narration input cannot change part of a production tag, or compose 
   document.getSelection().removeAllRanges();
   document.getSelection().addRange(part);
   assert.equal(beforeInput(target, "deleteContentBackward", null), true);
-  setCellSelection(target, 1, 6);
-  assert.equal(compose(target, "start", ""), true);
   await flushed();
   assert.equal(target.textContent, "A Mug B");
   assert.equal(text(), before);
   assert.equal(hook.read().peer.rows[0].audioText, before);
-  assert.equal(show.mock.callCount(), 2);
+  assert.equal(show.mock.callCount(), 1);
+});
+
+test("composing over a whole production tag replaces it on both copies and keeps its Production entry", async t => {
+  const tagged = 'A <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Mug" contenteditable="false">Mug</span> B';
+  const show = await enter(t, [{ id: "r1", audioText: tagged }]);
+  const target = cell("audioText"), items = hook.read().app.productionTags.length;
+  target.focus();
+  setCellSelection(target, 1, 6);
+  assert.equal(compose(target, "start", ""), false);
+  compose(target, "update", "x");
+  beforeInput(target, "insertCompositionText", "x", { isComposing: true });
+  const range = document.getSelection().getRangeAt(0), node = document.createTextNode("x");
+  range.deleteContents();
+  range.insertNode(node);
+  document.getSelection().collapse(node, 1);
+  target.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertCompositionText", isComposing: true, data: "x" }));
+  compose(target, "end", "x");
+  await flushed();
+  assert.equal(text(), "AxB");
+  assert.deepEqual(hook.read().app, hook.read().peer);
+  assert.equal(hook.read().app.productionTags.length, items);
+  assert.equal(show.mock.callCount(), 0);
+  assert.deepEqual(hook.leave(), { ok: true });
 });
 
 test("typing over a whole production tag replaces it on both copies and keeps its Production entry", async t => {

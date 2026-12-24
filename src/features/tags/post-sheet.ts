@@ -110,7 +110,10 @@ export function createPostSheetViews(given: TagSheetPorts): TagSheetViewSet {
     clearDrafts.push(() => { draft = null; });
     const add = (form: HTMLFormElement): boolean => {
       const name = value(form, "name").trim();
-      return !name || !ports.writers.addItem(value(form, "cat") === "sound" ? "sound" : "vfx", name, value(form, "path")).held;
+      if (name) return !ports.writers.addItem(value(form, "cat") === "sound" ? "sound" : "vfx", name, value(form, "path")).held;
+      if (!value(form, "path").trim()) return true;
+      form.querySelector<HTMLInputElement>('[name="name"]')?.focus();
+      return false;
     };
     boxes.push(addFormBoxes("the new item in Post", () => draft?.form, add));
     const pool = (): PresentedProductionEntry[] => postItems().filter(spec.keep);

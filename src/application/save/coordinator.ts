@@ -1,4 +1,5 @@
 import type { OperationContext, Operations } from "../session/operation.ts";
+import { createConfirmedRecords } from "./confirmed-records.ts";
 import type { FileConflict } from "./file-conflict.ts";
 
 export interface DestinationKey {
@@ -126,11 +127,6 @@ interface Queue<R> {
   running: (() => boolean) | null;
 }
 
-interface Held<B> {
-  generation: number;
-  baseline: B | null;
-}
-
 export const NEVER_CONFIRMED = 0;
 
 function sameKey(a: DestinationKey, b: DestinationKey): boolean {
@@ -148,7 +144,7 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
   const listeners = new Set<(change: SaveStatusChange) => void>();
   const writtenListeners = new Set<(write: ActiveWrite) => void>();
   const queues: Queue<R>[] = [];
-  const held = new Map<unknown, Map<string, Held<B>>>();
+  const records = createConfirmedRecords<B>(NEVER_CONFIRMED);
   let changes = 0;
   let cleanAt = 0;
   let activeCount = 0;
@@ -165,21 +161,6 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
 
   function keyFor(identity: unknown): DestinationKey {
     return identity === undefined ? keyNow() : ports.destination.keyOf(identity);
-  }
-
-  function recordOf(key: DestinationKey, create: boolean): Held<B> | null {
-    let byName = held.get(key.owner);
-    if (!byName) {
-      if (!create) return null;
-      byName = new Map();
-      held.set(key.owner, byName);
-    }
-    let found = byName.get(key.name);
-    if (!found && create) {
-      found = { generation: NEVER_CONFIRMED, baseline: null };
-      byName.set(key.name, found);
-    }
-    return found || null;
   }
 
   function answers(queue: Queue<R>, key: DestinationKey): boolean {
@@ -221,8 +202,8 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
   }
 
   function acknowledge(key: DestinationKey, generation: number): void {
-    const record = recordOf(key, true);
-    if (record && generation > record.generation) record.generation = generation;
+    const record = records.ensure(key);
+    if (generation > record.generation) record.generation = generation;
   }
 
   function judge(entry: Entry<R>, result: WriterResult, operation: OperationContext, decide: (steps: SaveLanding | null) => boolean): SaveOutcome {
@@ -384,13 +365,14 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
   }
 
   function confirmBaseline(baseline: B | null): B | null {
-    const record = recordOf(keyNow(), true);
-    if (record) record.baseline = baseline;
+    const key = keyNow();
+    records.ensure(key).baseline = baseline;
+    records.releaseLeft(key, left => queues.some(q => answers(q, left)));
     return baseline;
   }
 
   function confirmed(identity?: unknown): Confirmed<B> {
-    const record = recordOf(keyFor(identity), false);
+    const record = records.find(keyFor(identity));
     return Object.freeze({
       generation: record ? record.generation : NEVER_CONFIRMED,
       baseline: record ? record.baseline : null

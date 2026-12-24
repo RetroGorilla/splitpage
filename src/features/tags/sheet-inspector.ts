@@ -5,6 +5,7 @@ import { personById } from "../../core/production/records.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
 import { createRefusedNames } from "./refused-names.ts";
+import { createUnsentNames } from "./unsent-names.ts";
 import { boxName, holdBox, onScreen, returnBox, sameWords, touched, keepTypedFrom, typedFrom } from "../common/open-boxes.ts";
 import type { TextBox } from "../common/open-boxes.ts";
 import { tagStatusLampHtml } from "../common/tag-status.ts";
@@ -139,6 +140,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
   let drawing = false;
   let submitting = false;
   const refused = createRefusedNames(ports, entries);
+  const unsent = createUnsentNames();
   let shown = "";
   let drawn = "";
 
@@ -331,7 +333,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
         root.querySelector<HTMLInputElement>('[data-field="rename"]')?.select();
         root.querySelector<HTMLInputElement>('[data-field="rename"]')?.focus();
         return;
-      case "rename-cancel": refused.drop(find(key)); renaming = null; draw(); return;
+      case "rename-cancel": giveUp(find(key)); renaming = null; draw(); return;
       case "remove": remove(key); return;
       default: return;
     }
@@ -347,6 +349,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     armed = null;
     const item = find(key);
     if (!item) return;
+    giveUp(item);
     // why: the writer's own delete is what takes the item away, so it is not reported as gone
     submitting = true;
     try {
@@ -376,7 +379,16 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     const field = box.getAttribute("data-field");
     if (field === "notes") { ports.writers.setNotes(key, box.value, false, box as HTMLTextAreaElement); syncNoteCells(root, key, box.value); }
     else if (field === "path") { ports.writers.setPath(key, box.value, false, box as HTMLInputElement); syncPath(root, key, box.value); }
-    else if (field === "rename") refused.revise(find(key), box.value, box.defaultValue);
+    else if (field === "rename") {
+      const item = find(key);
+      refused.revise(item, box.value, box.defaultValue);
+      unsent.revise(item, box);
+    }
+  }
+
+  function giveUp(item: PresentedProductionEntry | null): void {
+    refused.drop(item);
+    unsent.drop(item);
   }
 
   function onFocusOut(event: Event): void {
@@ -411,7 +423,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     const value = box?.value ?? "";
     const since = box ? typedFrom(box) : refused.from(find(key));
     // why: a merge takes this item away while it is being renamed, which is what was asked and loses nothing
-    refused.drop(find(key));
+    giveUp(find(key));
     submitting = true;
     let next: string | null;
     try { next = ports.writers.rename(key, value, true, since); } finally { submitting = false; }
@@ -433,7 +445,8 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     refused.writeAll(box ? currentKey() : null);
     if (!box || !item) return;
     const held = holdBox(box);
-    if (!held.text.trim()) { box.value = box.defaultValue; refused.drop(item); return; }
+    if (!held.text.trim()) { box.value = box.defaultValue; giveUp(item); return; }
+    unsent.drop(item);
     refused.write(item, held.text, next => {
       if (!panel || root !== panel) return;
       renaming = next;
@@ -453,7 +466,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     if (event.key !== "Escape" || (event.target as Element).getAttribute("data-field") !== "rename") return;
     event.preventDefault();
     event.stopPropagation();
-    refused.drop(find(currentKey()));
+    giveUp(find(currentKey()));
     renaming = null;
     draw();
     root?.querySelector<HTMLElement>('[data-act="rename"]')?.focus();
@@ -477,6 +490,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
   function forget(): void {
     reset();
     refused.clear();
+    unsent.clear();
   }
 
   const stopReplaced = ports.document.onReplaced(forget);
@@ -485,7 +499,8 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     release();
     const win = host.ownerDocument.defaultView;
     if (!win) return;
-    const left = refused.text(find(key));
+    const item = find(key), waiting = unsent.waiting(item);
+    const left = refused.text(item) ?? waiting?.text ?? null;
     if (renaming !== key || left !== null) renaming = left === null ? null : key;
     if (armed !== key) armed = null;
     shownBeat = null;
@@ -505,7 +520,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     const box = left === null ? null : fieldBox("rename");
     if (box && left !== null) {
       box.value = left;
-      keepTypedFrom(box, refused.from(find(key)) ?? box.defaultValue);
+      keepTypedFrom(box, refused.from(item) ?? waiting?.from ?? box.defaultValue);
     }
   }
 
@@ -540,7 +555,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
       reset();
       if (!submitting && (words || !told)) ports.removedInspector?.(words);
     },
-    closed: () => { refused.drop(find(currentKey())); },
+    closed: () => { giveUp(find(currentKey())); },
     boxes,
     dispose: () => { stopReplaced(); forget(); }
   });

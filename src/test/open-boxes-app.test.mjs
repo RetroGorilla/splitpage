@@ -1611,7 +1611,7 @@ for (const how of ["opening Gear", "closing the panel"]) for (const at of [0, 1]
     put(mugBoxes(".tag-person-input")[at]);
     type("Zed");
     await away(how, byScene);
-    assert.deepEqual(cards(".tag-person-input"), at ? ["", "Zed*"] : ["Zed*", ""]);
+    assert.deepEqual(cards(".tag-person-input"), ["Zed*", "Zed*"]);
     assert.equal(unsavedChanges(), true);
     await saveNow(opened);
     assert.deepEqual(names(currentDocument().people), ["Ann", "Zed"]);
@@ -1628,7 +1628,7 @@ for (const how of ["opening Gear", "closing the panel"]) for (const at of [0, 1]
     put(mugBoxes(".tag-rename-input")[at]);
     type("s");
     await away(how, byScene);
-    assert.deepEqual(cards(".tag-rename-input"), at ? ["Mug", "Mugs*"] : ["Mugs*", "Mug"]);
+    assert.deepEqual(cards(".tag-rename-input"), ["Mugs*", "Mugs*"]);
     assert.equal(unsavedChanges(), true);
     await saveNow(opened);
     assert.equal(tagOf(currentDocument(), "t_mug").name, "Mugs");
@@ -1636,7 +1636,7 @@ for (const how of ["opening Gear", "closing the panel"]) for (const at of [0, 1]
   });
 }
 
-test("a shared script keeps the different words in both cards of an item that By scene shows twice", async t => {
+test("a shared script shows the newest words in both cards of an item that By scene shows twice", async t => {
   await open(t, SHARED, twice());
   byScene();
   tagPanelState.setTagRenaming("prop mug");
@@ -1647,7 +1647,7 @@ test("a shared script keeps the different words in both cards of an item that By
   put(mugBoxes(".tag-rename-input")[1]);
   type("ZZ");
   await away("opening Gear", byScene);
-  assert.deepEqual(cards(".tag-rename-input"), ["Muges*", "MugZZ*"]);
+  assert.deepEqual(cards(".tag-rename-input"), ["MugesZZ*", "MugesZZ*"]);
 });
 
 for (const at of [0, 1]) {
@@ -1666,7 +1666,7 @@ for (const at of [0, 1]) {
     type(" kit");
     byScene(key);
     await nextTurn();
-    assert.deepEqual(cards(rename, key), at ? ["Lens", "Lenses kit*"] : ["Lenses kit*", "Lens"]);
+    assert.deepEqual(cards(rename, key), ["Lenses kit*", "Lenses kit*"]);
     await saveNow(opened);
     assert.equal(lensName(), "Lenses kit");
     assert.equal(unsavedChanges(), false);
