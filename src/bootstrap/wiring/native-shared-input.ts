@@ -2161,7 +2161,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   const writerPaste = createWriterPaste({
     native, preparePictures, plainText: clipboardText, applyFlow: applyWriterFlow, admissionRefusal, beforePress, paintIsCurrent, report,
     cut: { nonce: () => cutNonce, spend: () => { cutNonce = null; } },
-    waiting: () => stopped || !!draft?.composing, settle: () => finish(undefined, false), active: () => active,
+    waiting: () => !!stopped || !!draft?.composing, settle: () => finish(undefined, false), active: () => active,
     refuse: refuseCommand, refuseStale: () => { session.refuse(STALE); },
     addPictures(range, at, pictures) {
       const start = writerSelection(range);
