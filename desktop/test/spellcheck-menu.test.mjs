@@ -49,7 +49,7 @@ function menu(fields = {}) {
   };
   const template = pageMenuTemplate(contents, {
     misspelledWord: "", dictionarySuggestions: [], selectionText: "", linkURL: "", mediaType: "none",
-    isEditable: true, editFlags: {}, ...fields
+    isEditable: true, formControlType: "input-text", editFlags: {}, ...fields
   });
   return { calls, template, labels: template.map(item => item.label ?? "-"), click: label => template.find(item => item.label === label).click() };
 }
@@ -88,8 +88,16 @@ test("empty space that can't take text has Paste greyed out", () => {
   assert.equal(menu({ isEditable: false }).template[0].enabled, false);
 });
 
+test("a script cell with nothing selected offers the same menu, with Paste on", () => {
+  const made = menu({ formControlType: "none", editFlags: { canPaste: true } });
+  assert.deepEqual(made.labels, ["Paste", "Find…", "Command menu…", "-", "Select all"]);
+  assert.equal(made.template[0].enabled, true);
+});
+
 test("text boxes, selected text, links and pictures keep the menus they had", () => {
-  for (const fields of [{ isEditable: true }, { isEditable: false, selectionText: "gulls" },
+  for (const fields of [{ isEditable: true }, { formControlType: "text-area" },
+    { formControlType: "none", selectionText: "gulls" }, { formControlType: "none", linkURL: "https://example.org/" },
+    { isEditable: false, selectionText: "gulls" },
     { isEditable: false, linkURL: "https://example.org/" }, { isEditable: false, mediaType: "image" }]) {
     assert.deepEqual(menu({ ...fields, editFlags: { canCopy: true } }).labels, ["Copy"]);
   }

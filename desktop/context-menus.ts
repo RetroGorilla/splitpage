@@ -12,7 +12,9 @@ type PageMenuContents = Pick<Electron.WebContents, "cut" | "copy" | "paste" | "s
 };
 
 function emptySpace(params: Electron.ContextMenuParams): boolean {
-  return !params.isEditable && !params.misspelledWord && !params.selectionText && !params.linkURL && params.mediaType === "none";
+  // why: a script cell is editable but is not a form control, and its blank part is empty space too
+  const textBox = params.isEditable && params.formControlType !== "none";
+  return !textBox && !params.misspelledWord && !params.selectionText && !params.linkURL && params.mediaType === "none";
 }
 
 function emptySpaceTemplate(contents: PageMenuContents, flags: Partial<Electron.EditFlags>): Electron.MenuItemConstructorOptions[] {

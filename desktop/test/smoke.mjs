@@ -2123,6 +2123,27 @@ async function caseEmptySpaceMenu(target, fixturesDir) {
     await shell(cdp, "clickContextMenuItem", { label: "Command menu…" });
     record(tag + ": Command menu opens the command menu",
       await poll(cdp, "!document.getElementById('cmdk').hidden", 5000).then(() => true, () => false));
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
+    await poll(cdp, "document.getElementById('cmdk').hidden", 5000);
+
+    const cell = "document.querySelector('#rows .cell-editable[data-field=\"audioText\"]')";
+    await typeOver(cdp, cell, "x");
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyDown", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+    await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Backspace", code: "Backspace", windowsVirtualKeyCode: 8 });
+    await poll(cdp, cell + ".textContent.trim() === ''", 5000);
+    const inCell = await evalPage(cdp,
+      "(function(){var r=" + cell + ".getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2};})()");
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await cdp.send("Input.dispatchMouseEvent", { type, x: inCell.x, y: inCell.y, button: "right", clickCount: 1 });
+    }
+    const cellMenu = await pollNode(async () => {
+      const items = await shell(cdp, "contextMenu", {});
+      return items[0] && items[0].enabled ? items : null;
+    }, 10000).catch(() => shell(cdp, "contextMenu", {}));
+    record(tag + ": an emptied cell offers Paste, Find, Command menu and Select all with Paste on",
+      cellMenu.map((item) => item.label).join("|") === "Paste|Find…|Command menu…|separator|Select all" && cellMenu[0].enabled === true,
+      JSON.stringify(cellMenu));
   } finally {
     if (app) { await teardown(app, tag); rmrf(app.userDataDir); }
   }
