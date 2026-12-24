@@ -1,13 +1,15 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
+import type { TestContext } from "node:test";
 import { setImmediate as nextTurn, setTimeout as delay } from "node:timers/promises";
 import "../../../../src/test/_project-file-services-started.mjs";
 import * as Y from "yjs";
 import { refsIn } from "../../../../shared/blob-policy.ts";
+import { PICTURES_IN_USE_FULL } from "../../../../shared/collaboration-transfer.ts";
 import { changeNativePackaging } from "../../../../src/adapters/collab/native/packaging.ts";
 import { sharedPictureHttp } from "../../../../src/adapters/collab/native/picture-http.ts";
 import { startSharedPictures } from "../../../../src/adapters/collab/native/shared-pictures.ts";
-import { IDLE_COLLABORATION_SNAPSHOT } from "../../../../src/application/collaboration/state.ts";
+import { IDLE_COLLABORATION_SNAPSHOT, refusedPictureMessage } from "../../../../src/application/collaboration/state.ts";
 import { sharedSaveStatus } from "../../../../src/application/save/status.ts";
 import { createBlobStore, createMemoryBlobBackend } from "../../../../src/adapters/storage/blob-store.ts";
 import { buildSplitpageFile, fileImagesMissing } from "../../../../src/adapters/formats/project-file.ts";
@@ -246,6 +248,98 @@ test("a refused upload is reported while the script uses the picture, until an u
   worker.reconnect();
   await reaches(undefined);
   assert.equal(worker.confirmedOnRelay([pictureHash]), true);
+});
+
+function sized(size: number): Uint8Array {
+  const bytes = new Uint8Array(png.length + size);
+  bytes.set(png);
+  return bytes;
+}
+
+async function fullScript(t: TestContext) {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"], now: 0 });
+  const store = localStore(), used = "e".repeat(64), other = "d".repeat(64), names = new Map<string, string>();
+  const refs = ["large", "small"].map((name, i) => {
+    const bytes = sized(i ? 1 : 1000), sha = imageRecordOf(bytes)?.sha256;
+    assert.ok(sha);
+    store.intern(bytes);
+    names.set(sha, name);
+    return sha;
+  });
+  await store.persist(refs);
+  const relay = { reply: () => new Response(PICTURES_IN_USE_FULL, { status: 413 }), calls: [] as string[] };
+  const http = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", async (url, init) => {
+    if (init?.method !== "PUT") return new Response(null, { status: 404 });
+    relay.calls.push(names.get(String(url).split("/").at(-1) ?? "") ?? "");
+    return relay.reply();
+  });
+  const worker = startSharedPictures(http, store, () => {});
+  t.after(worker.stop);
+  async function pass(ms: number) {
+    for (let at = 0; at <= ms; at += 100) {
+      t.mock.timers.tick(at ? 100 : 0);
+      for (let turn = 0; turn < 4; turn++) await nextTurn();
+    }
+  }
+  const uploads = () => relay.calls.splice(0);
+  worker.track([...refs, used, other]);
+  await pass(1000);
+  assert.deepEqual(uploads(), ["large", "small"]);
+  await pass(120_000);
+  assert.deepEqual(uploads(), []);
+  return { worker, relay, refs, other, pass, uploads };
+}
+
+test("pictures refused by a full script are shared once pictures are removed, the smallest first", async t => {
+  const { worker, relay, refs, other, pass, uploads } = await fullScript(t);
+  assert.equal(worker.counts().refused, "in-use-full");
+  assert.match(refusedPictureMessage("in-use-full"), /Remove other pictures to make room/);
+  relay.reply = () => new Response(null, { status: 201 });
+  worker.track([...refs, other]);
+  await pass(1000);
+  assert.deepEqual(uploads(), ["small", "large"]);
+  assert.equal(worker.confirmedOnRelay(refs), true);
+  assert.equal(worker.counts().refused, undefined);
+});
+
+test("a script that stays full after a removal is asked three times and then left alone", async t => {
+  const { worker, refs, other, pass, uploads } = await fullScript(t);
+  worker.track([...refs, other]);
+  await pass(120_000);
+  assert.deepEqual(uploads(), ["small", "small", "small"]);
+  worker.track(refs.slice(1).concat(other));
+  await pass(120_000);
+  assert.deepEqual(uploads(), []);
+  assert.equal(worker.counts().refused, "in-use-full");
+});
+
+test("a removal made offline is followed by another try when the reconnected relay has not heard of it yet", async t => {
+  const { worker, relay, refs, other, pass, uploads } = await fullScript(t);
+  const refuse = relay.reply;
+  relay.reply = () => { throw new TypeError("offline"); };
+  worker.track([...refs, other]);
+  await pass(1000);
+  relay.reply = refuse;
+  worker.reconnect();
+  await pass(200);
+  uploads();
+  relay.reply = () => new Response(null, { status: 201 });
+  await pass(6000);
+  assert.deepEqual(uploads().toSorted(), ["large", "small"]);
+  assert.equal(worker.confirmedOnRelay(refs), true);
+});
+
+test("a relay that does not say removing pictures helps is not asked again after a removal", async t => {
+  const { worker, relay, refs, other, pass, uploads } = await fullScript(t);
+  relay.reply = () => new Response(null, { status: 413 });
+  worker.reconnect();
+  await pass(1000);
+  assert.equal(uploads().length, 2);
+  assert.equal(worker.counts().refused, "full");
+  assert.doesNotMatch(refusedPictureMessage("full"), /Remove/);
+  worker.track([...refs, other]);
+  await pass(120_000);
+  assert.deepEqual(uploads(), []);
 });
 
 test("a picture over the size limit is refused without a request", async () => {
