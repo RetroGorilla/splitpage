@@ -21,6 +21,7 @@ export interface ComposedChange {
   readonly text: string;
   readonly live: CellRange | null;
   readonly caret: number;
+  readonly selection: CellRange | null;
   readonly elsewhere: number | null;
   readonly paste: number;
   readonly lost: boolean;
@@ -78,7 +79,8 @@ export function composedChange(word: ComposedWord | null | undefined, cell: Elem
   const change = changedPart(word.shown.slice(span.from, span.to), text);
   const at = { from: span.from + change.from, to: span.from + change.to }, start = word.live?.()?.from;
   const end = span.from + text.length, selection = readCellSelection(cell);
-  const caret = !selection ? end : cell instanceof HTMLInputElement ? spaced(cell.value.slice(0, selection.to)).length : selection.to;
+  const shownAt = (offset: number) => cell instanceof HTMLInputElement ? spaced(cell.value.slice(0, offset)).length : offset;
+  const caret = selection ? shownAt(selection.to) : end;
   const elsewhere = caret < span.from ? caret : caret > end ? caret - text.length + span.to - span.from : null;
   const paste = elsewhere === null && selection?.from === selection?.to ? caret : end;
   // why: the page still shows the characters a script does not store, so places after them move back
@@ -86,7 +88,7 @@ export function composedChange(word: ComposedWord | null | undefined, cell: Elem
     const typed = change.text.slice(0, Math.max(0, offset - at.from));
     return offset - typed.length + cleanText(typed).length;
   };
-  return { at, text: cleanText(change.text), caret: stored(caret), elsewhere, paste: stored(paste), lost: start === undefined && word.overtaken(), live: start === undefined ? null : { from: start + at.from - word.from, to: start + at.to - word.from } };
+  return { at, text: cleanText(change.text), caret: stored(caret), selection: selection && { from: stored(shownAt(selection.from)), to: stored(caret) }, elsewhere, paste: stored(paste), lost: start === undefined && word.overtaken(), live: start === undefined ? null : { from: start + at.from - word.from, to: start + at.to - word.from } };
 }
 
 export function isUnchanged({ at, text }: ComposedChange): boolean {

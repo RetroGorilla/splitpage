@@ -2216,7 +2216,15 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       return;
     }
     const change = composedChange(composition.word, composition.heading, text);
-    if (change && isUnchanged(change)) { publish(); return; }
+    if (change && isUnchanged(change)) {
+      publish();
+      if (composition.heading.textContent === storedSceneName(native.document(), composition.id)) return;
+      const flow = writerControls()?.writerFlowControl(), { selection } = change;
+      const kept = selection ? { anchor: headingPos(composition.id, selection.from), head: headingPos(composition.id, selection.to) } : flow?.selection();
+      writerControls()?.restoreWriterPaint();
+      if (kept) flow?.place(kept);
+      return;
+    }
     text = change ? change.text : cleanText(text);
     const typed = change ? change.caret - change.at.from : text.length;
     const name = storedSceneName(native.document(), composition.id);
@@ -2834,7 +2842,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     composingInside = null;
     buffered.composing = false;
     if (isUnchanged(change)) {
-      const at = readCellSelection(cell);
+      const at = change.selection;
       if (readCellContent(cell) !== start.html) {
         if (at) restore({ cell, selection: at, html: start.html });
         else if (!title) besideCaret(cell, () => { cell.innerHTML = start.html; });

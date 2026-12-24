@@ -24,6 +24,8 @@ const wait = ms => new Promise(resolve => { setTimeout(resolve, ms); });
 const source = { schema: 2, title: "Say hello", paragraphsDecided: true, rows: [
   { id: "r1", audioText: "Say hello", visualText: "Say hello" }, { id: "r2", audioText: "There", visualText: "", paragraphStart: true }
 ], sections: [{ id: "s1", name: "Say hello", firstSceneId: "r2" }] };
+const longer = { ...source, title: "Say hello more", rows: [{ ...source.rows[0], audioText: "Say hello more", visualText: "Say hello more" }, source.rows[1]],
+  sections: [{ ...source.sections[0], name: "Say hello more" }] };
 const SURFACES = {
   "Split narration": { cell: () => splitCell("r1", "audioText"), read: () => textOf("r1", "audioText") },
   "Split Visual": { cell: () => splitCell("r1", "visualText"), read: () => textOf("r1", "visualText") },
@@ -93,6 +95,11 @@ function typeOn(surface, text) {
   assert.equal(cell.dispatchEvent(event), false);
 }
 
+// why: the app keeps empty caret spots of its own around the text, but none may stand inside it
+const painted = surface => {
+  const cell = surface.cell();
+  return cell instanceof window.HTMLInputElement ? cell.value : cell.textContent.replace(/^\u200b+|\u200b+$/g, "");
+};
 const undo = () => { assert.equal(sharedUndoRoute().actions.undo().ok, true); };
 const HIDDEN = [["a zero-width space", "\u200b"], ["a control character", "\u0007"], ["an object placeholder", "\ufffc"], ["half an emoji", "\ud83d"]];
 
@@ -152,6 +159,36 @@ for (const shared of [false, true]) for (const [name, surface] of Object.entries
     assert.deepEqual(said(), []);
   });
 
+  for (const [what, hidden] of HIDDEN) {
+    test(`${where}: a word taken back that gains only ${what} stays as it was, and typing goes on after it`, async t => {
+      const said = await open(t, shared, longer);
+      compose(place(surface, 9), "hello" + hidden, "hello")();
+      assert.equal(await settle(), null);
+      assert.equal(surface.read(), "Say hello more");
+      assert.equal(painted(surface), "Say hello more");
+      assert.deepEqual(readCellSelection(surface.cell()), { from: 9, to: 9 });
+      typeOn(surface, "!");
+      assert.equal(await settle(), null);
+      assert.equal(surface.read(), "Say hello! more");
+      assert.equal(painted(surface), "Say hello! more");
+      assert.deepEqual(readCellSelection(surface.cell()), { from: 10, to: 10 });
+      undo();
+      assert.equal(surface.read(), "Say hello more");
+      assert.deepEqual(said(), []);
+    });
+  }
+
+  test(`${where}: words selected as a taken back word gains only a control character stay selected`, async t => {
+    await open(t, shared, longer);
+    const cell = place(surface, 9), end = compose(cell, "hello\u0007", "hello");
+    if (cell instanceof window.HTMLInputElement) cell.setSelectionRange(4, 15);
+    else setCellSelection(cell, 4, 15);
+    end();
+    assert.equal(await settle(), null);
+    assert.equal(painted(surface), "Say hello more");
+    assert.deepEqual(readCellSelection(surface.cell()), { from: 4, to: 14 });
+  });
+
   test(`${where}: joiners that shape letters stay in a composed word`, async t => {
     await open(t, shared);
     compose(place(surface, 4), "ze\u200cbra\u200d")();
@@ -198,5 +235,19 @@ test("a line break inside a word composed in the title becomes a space", async t
   compose(place(surface, 4), "ze\nbra")();
   assert.equal(await settle(), null);
   assert.equal(surface.read(), "Say ze brahello");
+  assert.deepEqual(said(), []);
+});
+
+for (const shared of [false, true]) test(`${shared ? "shared" : "solo"} scene heading: a tap in a beat that ends a taken back word keeps its caret there`, async t => {
+  const said = await open(t, shared, longer), surface = SURFACES["a scene heading"], beat = SURFACES["Writer narration"];
+  const end = compose(place(surface, 9), "hello\u0007", "hello");
+  setCellSelection(beat.cell(), 3, 3);
+  end();
+  assert.equal(await settle(), null);
+  assert.equal(painted(surface), "Say hello more");
+  assert.deepEqual(readCellSelection(beat.cell()), { from: 3, to: 3 });
+  typeOn(beat, "!");
+  assert.equal(await settle(), null);
+  assert.equal(beat.read(), "Say! hello more");
   assert.deepEqual(said(), []);
 });
