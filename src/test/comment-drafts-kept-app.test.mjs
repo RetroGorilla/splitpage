@@ -12,6 +12,11 @@ import { restoreMergeSnapshot } from "../bootstrap/wiring/session-merge.ts";
 import { currentDocument, projectedSession } from "../bootstrap/wiring/session-owner.ts";
 import { nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 import { documentTransitions } from "../bootstrap/wiring/transition-owners.ts";
+import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
+import { preferences } from "../bootstrap/wiring/preferences-owner.ts";
+import { sharedEntry } from "../bootstrap/wiring/shared-entry.ts";
+import { saveAuthorName } from "../application/comment-author.ts";
+import { closeWriter, openWriter } from "../features/writer/writer.ts";
 import { cloneState } from "../core/document/clone.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 import { openCommentComposer, openCommentsPanel, postComment, renderComments } from "../features/comments/comments.ts";
@@ -282,3 +287,87 @@ for (const [name, change] of Object.entries({
     assert.ok(shown().includes("The text is kept at the top of the comments list."));
   });
 }
+
+const clearToasts = () => { document.getElementById("toast-host").textContent = ""; };
+const theirs = () => migrateRows({ title: "Their script", rows: [{ id: "t1", audioText: "Theirs" }] });
+const joinTheirs = finish => sharedEntry().enter(undefined, undefined, undefined, ports => (doc, failed) => {
+  const { backend } = openNativeEditor(ports, theirs(), failed);
+  return { ...backend, unconfirmedEdits: () => false, ...(finish && { finishEntry: finish }) };
+});
+
+for (const what of ["a reply", "an edit of a posted comment"]) {
+  test(`joining another script drops ${what} without calling the comment removed`, async t => {
+    const id = await open();
+    await typeIn(what, id);
+    clearToasts();
+    assert.deepEqual(await joinTheirs(), { ok: true });
+    t.after(() => sharedEntry().leave());
+    await settle();
+    assert.ok(!shown().includes("was not saved"), shown());
+    assert.ok(!shown().includes("Half a thought"));
+  });
+
+  test(`a refused join keeps ${what} in its box`, async () => {
+    const id = await open();
+    await typeIn(what, id);
+    clearToasts();
+    await joinTheirs(async () => { throw new Error("The shared script did not start."); }).catch(() => {});
+    await settle();
+    assert.equal(document.querySelector(boxSelector[what])?.textContent, "Half a thought");
+    assert.ok(!shown().includes("was not saved"), shown());
+  });
+}
+
+testOnBothEditors("opening another script does not call a half-written reply's comment removed", async () => {
+  const id = await open();
+  await typeIn("a reply", id);
+  clearToasts();
+  await open();
+  assert.ok(!shown().includes("was not saved"), shown());
+});
+
+for (const what of Object.keys(BOXES)) {
+  test(`${what} typed after sharing and leaving stays through a restore and a reload`, async t => {
+    const id = await open();
+    await share(t);
+    assert.equal(window.__sharedTest.leave().ok, true);
+    await settle();
+    renderComments();
+    await typeIn(what, id);
+    await restoreVersion(version => { version.rows[1].audioText = "Two, earlier"; });
+    assert.equal(document.querySelector(boxSelector[what])?.textContent, "Half a thought");
+    await REPLACEMENTS["the file is reloaded"]();
+    assert.equal(document.querySelector(boxSelector[what])?.textContent, "Half a thought");
+  });
+}
+
+for (const [name, swap] of [["a merge", () => merged(otherBeat)], ["sharing", share]]) {
+  test(`a new comment on a repeated word in the Writer lands on the same one after ${name}`, async t => {
+    await open([{ id: "r1", audioText: "two and two" }, { id: "r2", audioText: "Two" }]);
+    openWriter();
+    t.after(() => closeWriter());
+    const beat = document.querySelector('#writer-doc .wr-beat[data-id="r1"]');
+    beat.focus();
+    setCellSelection(beat, 8, 11);
+    const id = "writer" + opened;
+    assert.equal(nativeEditorRecords().anchor(id, "r1", "audioText", 8, 11, currentDocument().rows[0].audioText), true);
+    openCommentComposer({ id, rowId: "r1", field: "audioText", quotedText: "two" });
+    type(document.getElementById("comment-body-editable"), "The second one");
+    await swap(t);
+    assert.ok(!document.getElementById("comment-modal-quote").textContent.includes("No longer in script"));
+    postComment();
+    await settle();
+    assert.match(currentDocument().rows[0].audioText, /^two and <span[^>]*>two<\/span>$/);
+  });
+}
+
+test("an edit of your own comment stays in sight after you change your name and merge", async () => {
+  const id = await open();
+  await typeIn("an edit of a posted comment", id);
+  const before = preferences().commentAuthor();
+  saveAuthorName(preferences(), "Someone else");
+  try {
+    await merged(otherBeat);
+    assert.deepEqual(kept(), ["Half a thought"]);
+  } finally { preferences().rememberCommentAuthor(before); }
+});

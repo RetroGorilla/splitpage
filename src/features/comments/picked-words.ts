@@ -12,7 +12,7 @@ function startsOf(words: string, quote: string): number[] {
 
 function selectedStart(): number | null {
   const node = window.getSelection()?.anchorNode;
-  const cell = (node instanceof Element ? node : node?.parentElement)?.closest(".cell-editable[data-id][data-field]");
+  const cell = (node instanceof Element ? node : node?.parentElement)?.closest(".cell-editable[data-id][data-field], .wr-beat[data-id]");
   return cell ? cellSelection(cell)?.from ?? null : null;
 }
 
