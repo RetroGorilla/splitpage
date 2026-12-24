@@ -58,6 +58,7 @@ export interface MergeConflict {
   field: string;
   mine: unknown;
   theirs: unknown;
+  base?: unknown;
   name?: string;
   record?: ConflictRecord;
   author?: string;
@@ -209,7 +210,7 @@ function mergeBody(
   const author = typeof mine.author === "string" && mine.author ? mine.author : undefined;
   conflicts?.push({
     rowId: typeof thread.rowId === "string" ? thread.rowId : null, field: RECORD_CONFLICT_FIELD,
-    mine: mine.body, theirs: theirs.body, record, ...(author && { name: author, author })
+    mine: mine.body, theirs: theirs.body, record, ...(base && { base: base.body || "" }), ...(author && { name: author, author })
   });
   return theirs.body;
 }
@@ -411,7 +412,7 @@ export function conflictComment(c: MergeConflict, ports: CardPorts): MergeCommen
     : plain ? escapeHtml(c.mine || "").replace(/\n/g, "<br>")
     : (c.mine || "");
   return {
-    id: thread ? "cthread" + sha256Hex(JSON.stringify([record.id, record.replyId, c.mine || "", c.theirs || ""])).slice(0, 24) : ports.ids.id("c"),
+    id: thread ? "cthread" + sha256Hex(JSON.stringify([record.id, record.replyId, c.mine || "", c.theirs || "", c.base])).slice(0, 24) : ports.ids.id("c"),
     // why: Older readers treat unknown record cards as audio edits, so only the record carries the beat.
     rowId: thread ? null : c.rowId,
     field: image ? "visualImage" : c.field,
