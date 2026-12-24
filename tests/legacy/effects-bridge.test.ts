@@ -46,13 +46,15 @@ test("started ports receive each effect's arguments, and the stop function takes
     assert.equal(effectsStarted(), true);
     showToast("Saved", "ok", true);
     const onAction = (): void => {};
-    showActionToast("Gone", "warn", "Undo", onAction);
+    const also = { label: "Discard", run: (): void => {} };
+    const onUserDismiss = (): void => {};
+    showActionToast("Gone", "warn", "Undo", onAction, true, also, onUserDismiss);
     setMenuItemLabel(null, "Open");
     setMenuItemReason(null, "Busy");
     assert.equal(await copyShareText("link"), true);
     assert.deepEqual(calls, [
       ["show", "Saved", "ok", true],
-      ["showAction", "Gone", "warn", "Undo", onAction, undefined, undefined],
+      ["showAction", "Gone", "warn", "Undo", onAction, true, also, onUserDismiss],
       ["setLabel", null, "Open"],
       ["setReason", null, "Busy"],
       ["copyText", "link"]
