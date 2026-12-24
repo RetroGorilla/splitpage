@@ -35,7 +35,7 @@ export function createBrowserClips() {
     find(link: VideoLink, scope: BrowserClipScope): File | null {
       const key = videoLinkKey(link);
       const named = clips.filter(c => c.key === key);
-      // why: a link naming where its file is takes only a drop made for that place, so a namesake elsewhere stays out
+      // why: only drops counted for this location; a path names one place, a bundled name also matches in other scripts
       if (link.location) {
         const place = locatedVideoKey(link);
         return newest(named.filter(c => c.location && locatedVideoKey({ ...link, location: c.location }) === place));

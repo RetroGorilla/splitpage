@@ -360,7 +360,7 @@ test("a second beat with the same pathless clip plays the file dropped with a pa
 
 function playsHere(rowId, file) {
   const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
-  let source = null, note = null;
+  let source, note;
   URL.createObjectURL = (f) => f === file ? "blob:dropped" : "blob:another";
   URL.revokeObjectURL = () => {};
   openGalleryOverlay(rowId, 0);
