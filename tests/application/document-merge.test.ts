@@ -32,6 +32,7 @@ function world(): World {
         return { merged: doc("merged"), conflicts: [], stats: { rowsFromThem: 1, rowsFromMe: 0, rowsAddedByMe: 0, rowsAddedByThem: 0 } };
       },
       entry: (raw) => migrateRows(raw),
+      cells: () => [],
       isDocument: (raw) => !!raw && typeof raw === "object",
       snapshot: () => null,
       current: () => w.held,

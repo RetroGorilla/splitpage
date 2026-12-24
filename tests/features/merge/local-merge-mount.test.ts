@@ -103,6 +103,7 @@ function setup(opts: Setup) {
     },
     text: { htmlToPlainText: (html) => { calls.plain.push(html); return String(html ?? ""); } },
     entry: {
+      cell: () => [],
       migrate: (raw) => {
         const out = validated(raw as Doc);
         calls.migrated.push(raw);

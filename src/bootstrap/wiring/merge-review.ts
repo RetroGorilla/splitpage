@@ -9,6 +9,7 @@ import { migrateRows } from "../document-ports.ts";
 import { applyStashedWork } from "./recovery-owners.ts";
 import { mergeStates } from "./document-merge.ts";
 import { mergeBase } from "./session-owner.ts";
+import { cellOf } from "../richtext.ts";
 import { documentReader as portDocument } from "./ports/document.ts";
 import { homes as portHomes, place as portPlace } from "./ports/location.ts";
 import { pictures as portPictures } from "./ports/pictures.ts";
@@ -34,7 +35,7 @@ function mergeReviewPorts(): MergeReviewPorts {
     conflicts: portFileConflicts,
     pictures: portPictures,
     text: portText,
-    entry: { migrate: (raw) => migrateRows(raw) },
+    entry: { migrate: (raw) => migrateRows(raw), cell: cellOf },
     files: {
       parse: (file, opts) => parseProjectFileState(file as Parameters<typeof parseProjectFileState>[0], opts),
       read: localFileAccess(window).read
@@ -43,7 +44,7 @@ function mergeReviewPorts(): MergeReviewPorts {
     merge: {
       preview: (input) => {
         const session = sessionMergePorts();
-        return mergeIncoming(input, session.isDocument, { entry: session.entry, merge: mergeStates });
+        return mergeIncoming(input, session.isDocument, { entry: session.entry, cells: session.cells, merge: mergeStates });
       }
     },
     textMergeContext: (base, mine, theirs) => textMergeContext(base, mine, theirs)

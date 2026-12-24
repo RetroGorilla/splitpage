@@ -3,6 +3,7 @@ import { keepCompetingThreadText } from "./competing-threads.ts";
 import { prepareIdentityReplacement } from "./identity-replacement.ts";
 import { createCaptureSchedule } from "./capture-schedule.ts";
 import { cloneState } from "../../core/document/clone.ts";
+import { separateMergeSides } from "../../core/repeated-ids.ts";
 import type { DocumentView } from "../session/document-session.ts";
 import type { OpeningProtection } from "../transitions/ports.ts";
 import type { Notice, NoticeKind } from "../effects/ports.ts";
@@ -490,8 +491,9 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
       return "applied";
     }
 
-    const replaced = prepareIdentityReplacement(base, mine, disk, live().entry.cell);
-    const prepared = { ...replaced, mine: keepCompetingThreadText(base, replaced.mine, replaced.disk) };
+    const sides = separateMergeSides(base, mine, disk, live().entry.cell);
+    const replaced = prepareIdentityReplacement(sides.base, sides.mine, sides.theirs, live().entry.cell);
+    const prepared = { ...replaced, mine: keepCompetingThreadText(sides.base, replaced.mine, replaced.disk) };
     const undoPoint = keepSnapshot(UNDO_LABELS["stash"] as string, cloneState(prepared.disk));
     keepSnapshot("Your unsaved changes, recovered", prepared.mine);
     // why: the file opens only once its undo point is stored, so nothing can be typed into it before the merge lands

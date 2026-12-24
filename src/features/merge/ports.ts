@@ -8,6 +8,7 @@ import type { FileConflict, FileConflicts } from "../../application/save/file-co
 import type { DocumentReader } from "../../application/session/document-reader.ts";
 import type { TextServices } from "../../application/text/services.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
+import type { CellDecoder } from "../../core/text/ports.ts";
 import type { MergedStates } from "../../core/merge-states.ts";
 import type { TextMergeContext, textMergeContext } from "../../core/merge/text-field.ts";
 import type { DraftParsedFile } from "../../application/recovery/drafts-ports.ts";
@@ -34,7 +35,7 @@ export interface MergeReviewPorts {
   readonly conflicts: Pick<FileConflicts, "close">;
   readonly pictures: Pick<PictureStore, "imgHtml">;
   readonly text: Pick<TextServices, "htmlToPlainText">;
-  readonly entry: { readonly migrate: (raw: unknown) => ValidatedDocument };
+  readonly entry: { readonly migrate: (raw: unknown) => ValidatedDocument; readonly cell: CellDecoder };
   readonly files: Pick<LocalFileAccess, "read"> & { readonly parse: (file: unknown, opts: MergeFileOptions) => Promise<MergeParsedFile | null> };
   readonly recovery: { readonly applyStashedWork: ApplyStashedWork<ValidatedDocument, MergedStates> };
   readonly merge: { readonly preview: (input: MergeInput) => MergedStates };

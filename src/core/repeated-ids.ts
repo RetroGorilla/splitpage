@@ -1,41 +1,108 @@
 import { archivedBeats } from "./document/archive.ts";
+import { canonicalSourceJson } from "./document/load-ids.ts";
 import { normalizeTagName } from "./document/tags.ts";
-import type { DocumentShape, DocumentShot } from "./document/validated.ts";
+import type { DocumentComment, DocumentReply, DocumentShape, DocumentShot } from "./document/validated.ts";
 import { brollInCell } from "./production/broll.ts";
 import type { Run } from "./text/runs.ts";
 
 type Item = { id: string };
+type Cells = (html: string) => readonly Run[];
+type Likeness<T> = readonly ((item: T) => string)[];
 
-function separate<T extends Item>(items: T[], taken: Set<string>, preferred?: (item: T) => boolean): T[] {
-  if (new Set(items.map(item => item.id)).size === items.length) return items;
-  const keepers = new Map<string, T>();
+const sameAtAll = () => "";
+const NAMED: Likeness<Item & { name?: string | undefined }> = [
+  item => canonicalSourceJson({ ...item, id: "" }), item => normalizeTagName(item.name ?? ""), sameAtAll
+];
+const WRITTEN: Likeness<DocumentComment | DocumentReply> = [
+  item => canonicalSourceJson([item.author, item.createdAt, item.body]), item => canonicalSourceJson([item.author, item.createdAt]), sameAtAll
+];
+
+function distinct(items: readonly Item[]): boolean {
+  return new Set(items.map(item => item.id)).size === items.length;
+}
+
+function repeats(doc: DocumentShape): boolean {
+  return !distinct(doc.people) || !distinct(doc.brollShots) || !distinct(doc.comments) ||
+    doc.comments.some(comment => !distinct(comment.replies ?? []));
+}
+
+function suffixedFrom(id: string, first: string): boolean {
+  return id === first || id.startsWith(first + "-") && /^\d+$/.test(id.slice(first.length + 1));
+}
+
+function separate<T extends Item>(items: T[], taken: Set<string>, known: readonly T[], alike: Likeness<T>,
+  preferred?: (item: T) => boolean): T[] {
+  if (distinct(items)) return items;
+  const single = new Set<string>(), repeated = new Set<string>();
+  for (const { id } of items) {
+    if (repeated.has(id)) continue;
+    if (single.delete(id)) repeated.add(id);
+    else single.add(id);
+  }
+  const given = new Map<T, string>(), used = new Set<string>();
+  for (const like of alike) {
+    for (const item of items) {
+      if (given.has(item) || !repeated.has(item.id)) continue;
+      const wanted = like(item);
+      const match = known.find(other => !used.has(other.id) && !single.has(other.id) && suffixedFrom(other.id, item.id) && like(other) === wanted);
+      if (!match) continue;
+      given.set(item, match.id);
+      used.add(match.id);
+    }
+  }
   for (const item of preferred ? [...items.filter(preferred), ...items] : items) {
-    if (!keepers.has(item.id)) keepers.set(item.id, item);
+    if (given.has(item) || used.has(item.id)) continue;
+    given.set(item, item.id);
+    used.add(item.id);
   }
   return items.map(item => {
-    if (keepers.get(item.id) === item) return item;
-    let suffix = 1;
-    while (taken.has(item.id + "-" + suffix)) suffix++;
-    taken.add(item.id + "-" + suffix);
-    return { ...item, id: item.id + "-" + suffix };
+    let id = given.get(item);
+    if (id === undefined) {
+      let suffix = 1;
+      while (taken.has(item.id + "-" + suffix)) suffix++;
+      id = item.id + "-" + suffix;
+      taken.add(id);
+    }
+    return id === item.id ? item : { ...item, id };
   });
 }
 
-// why: Format 4 keys records by id, so only its own copy renames repeats; merges read the file's ids.
-export function separateRepeatedIds(source: DocumentShape, cells: (html: string) => readonly Run[]): DocumentShape {
-  const replies = source.comments.flatMap(comment => comment.replies ?? []);
-  const taken = new Set([...source.people, ...source.brollShots, ...source.comments, ...replies].map(item => item.id));
+function recordIds(doc: DocumentShape): string[] {
+  const replies = doc.comments.flatMap(comment => comment.replies ?? []);
+  return [...doc.people, ...doc.brollShots, ...doc.comments, ...replies].map(item => item.id);
+}
+
+// why: Format 4 and the merges key records by id, so a repeat gets its own id and follows a copy that has one already.
+export function separateRepeatedIds<D extends DocumentShape>(source: D, cells: Cells, known: readonly DocumentShape[] = []): D {
+  if (!repeats(source)) return source;
+  const taken = new Set([source, ...known].flatMap(recordIds));
   let lines: ReturnType<typeof brollInCell> | undefined;
   const onItsLine = (shot: DocumentShot): boolean => {
     lines ??= [...source.rows, ...archivedBeats(source)].flatMap(row => brollInCell(cells(row.visualText ?? "")));
     const name = normalizeTagName(shot.name ?? "");
     return lines.some(line => line.id === shot.id && normalizeTagName(line.name) === name);
   };
+  const comments = known.flatMap(doc => doc.comments);
   return {
     ...source,
-    people: separate(source.people, taken),
-    brollShots: separate(source.brollShots, taken, onItsLine),
-    comments: separate(source.comments, taken).map(comment => comment.replies
-      ? { ...comment, replies: separate(comment.replies, taken) } : comment)
+    people: separate(source.people, taken, known.flatMap(doc => doc.people), NAMED),
+    brollShots: separate(source.brollShots, taken, known.flatMap(doc => doc.brollShots), NAMED, onItsLine),
+    comments: separate(source.comments, taken, comments, WRITTEN).map(comment => comment.replies
+      ? { ...comment, replies: separate(comment.replies, taken,
+        comments.filter(other => other.id === comment.id).flatMap(other => other.replies ?? []), WRITTEN) }
+      : comment)
   };
+}
+
+export function separateMergeSides<B extends DocumentShape | null, D extends DocumentShape>(base: B, mine: D, theirs: D,
+  cells: Cells): { base: B; mine: D; theirs: D } {
+  const known: DocumentShape[] = [mine, base, theirs].flatMap(side => side && !repeats(side) ? [side] : []);
+  function apart<S extends DocumentShape>(side: S): S {
+    if (!repeats(side)) return side;
+    const separated = separateRepeatedIds(side, cells, known);
+    known.push(separated);
+    return separated;
+  }
+  const open = apart(mine);
+  return { base: base && apart(base), mine: open, theirs: apart(theirs) };
 }
