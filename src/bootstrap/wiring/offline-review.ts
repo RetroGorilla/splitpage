@@ -14,7 +14,7 @@ export function mountOfflineReviewFeature(window: Window): { readonly dispose: (
     collaboration: { ...collaboration, dismissOfflineClashes: dismiss },
     document: documentReader,
     readBeat: id => nativeOfflineReview()?.readBeat(id) ?? null,
-    readWords: id => nativeOfflineReview()?.readWords(id) ?? null,
+    readWords: (id, text) => nativeOfflineReview()?.readWords(id, text) ?? null,
     sanitize: sanitizeHtml,
     revealBeat: id => {
       actions.invoke("reveal-row", "button", id);

@@ -1,6 +1,5 @@
 import * as Y from "yjs";
 import type { OfflineWords } from "../../../application/collaboration/offline-clashes.ts";
-import { archivedBeats } from "../../../core/document/archive.ts";
 import type { NativeScriptReader } from "./reader.ts";
 import type { NativeRoots } from "./roots.ts";
 import { decodeNativeValue, nativeFieldKey, recordBag } from "./values.ts";
@@ -29,7 +28,7 @@ export interface NativeWordEdit {
 
 interface WordScript {
   readonly roots: Pick<NativeRoots, WordRoot>;
-  readonly reader: Pick<NativeScriptReader, "document" | "outline">;
+  readonly reader: Pick<NativeScriptReader, "outline">;
 }
 
 interface WordPlace {
@@ -68,12 +67,12 @@ export function nativeWordsOf({ id, after }: NativeWordEdit): OfflineWords | nul
 }
 
 // why: a heading with no beat below it is in the outline but in no scene, so the script does not show its name
-function shownHeadings(reader: WordScript["reader"]): ReadonlyMap<string, { readonly name: string; readonly beat: unknown }> {
-  const document = reader.document();
-  const shown = [...Array.isArray(document.sections) ? document.sections as unknown[] : [],
-    ...archivedBeats(document).map(beat => recordBag(beat.archivePosition) ? beat.archivePosition.heading : null)];
-  return new Map(shown.flatMap(heading => recordBag(heading) && typeof heading.id === "string" && typeof heading.name === "string"
-    ? [[heading.id, { name: heading.name, beat: heading.firstSceneId }] as const] : []));
+function shownHeadings(reader: WordScript["reader"]): ReadonlyMap<string, { readonly name: string; readonly beat: string }> {
+  const outline = reader.outline();
+  return new Map(outline.flatMap((entry, at) => {
+    const below = outline[at + 1];
+    return entry.kind === "heading" && below?.kind === "row" ? [[entry.id, { name: entry.name, beat: below.id }] as const] : [];
+  }));
 }
 
 function liveRecord(root: Y.Map<Y.Map<unknown>>, key: unknown): Y.Map<unknown> | null {
@@ -132,21 +131,31 @@ export function openNativeWordEdits({ roots, reader }: WordScript, saved: readon
   // why: two headings on one beat hide one of them with nothing removed, so its scene must have lost its first beat
   function removed({ root, key }: WordPlace, beat: string | undefined): boolean {
     if (root !== HEADINGS || !reader.outline().some(entry => entry.kind === "heading" && entry.id === key)) return true;
-    const document = reader.document();
-    return beat !== undefined && ![...document.rows, ...archivedBeats(document)].some(row => row.id === beat);
+    return beat !== undefined && !reader.outline().some(entry => entry.kind === "row" && entry.id === beat);
+  }
+
+  // why: copies that met with the same item or shot added twice store two records and show one
+  function held({ root, field }: WordPlace, text: string): boolean {
+    return root === HEADINGS ? [...shownHeadings(reader).values()].some(({ name }) => name === text)
+      : [...roots[root].keys()].some(key => recordWords(roots, root, key, field) === text);
   }
 
   return Object.freeze({
     list: (): readonly NativeWordEdit[] => [...edits.values()],
     size: () => edits.size,
-    read(id: string): string | null {
+    read(id: string, text: string): string | null {
       const place = wordsPlace(id);
-      return place && read(place);
+      return place && (held(place, text) ? text : read(place));
     },
-    lost: (): readonly NativeWordEdit[] => [...edits.values()].filter(({ id, before, after, beat }) => {
-      const place = wordsPlace(id);
-      return after !== before && place && read(place) === null && removed(place, beat);
-    }),
+    lost(): readonly NativeWordEdit[] {
+      const listed = new Set<string>();
+      return [...edits.values()].filter(({ id, before, after, beat }) => {
+        const place = wordsPlace(id);
+        if (!after || after === before || !place || read(place) !== null || !removed(place, beat) || held(place, after)) return false;
+        const row = JSON.stringify([place.root, place.field, after]);
+        return !listed.has(row) && !!listed.add(row);
+      });
+    },
     sync(layout: boolean, step: number | null): boolean {
       let edited = false;
       refresh(layout, (id, before, after) => {

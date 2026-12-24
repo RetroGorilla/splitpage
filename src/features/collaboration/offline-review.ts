@@ -42,9 +42,8 @@ export function createOfflineReview(window: Window, ports: OfflineReviewPorts): 
     if (!listed.some(entry => entry.words)) return listed;
     return listed.filter(entry => {
       if (!entry.words) return true;
-      const live = ports.readWords(entry.id);
-      if (live === entry.words.text) returned.add(entry);
-      return live === null || !returned.has(entry);
+      if (ports.readWords(entry.id, entry.words.text) === entry.words.text) returned.add(entry);
+      return !returned.has(entry);
     });
   }
 
@@ -112,7 +111,7 @@ export function createOfflineReview(window: Window, ports: OfflineReviewPorts): 
     const numbers = ports.document.numbering();
     for (const { entry, heading, live, jump } of cards) {
       if (entry.words) {
-        const text = ports.readWords(entry.id);
+        const text = ports.readWords(entry.id, entry.words.text);
         heading.textContent = (text === null ? "Removed " : "Changed ") + RECORD_NAMES[entry.words.record];
         paintWords(live, entry.words, text);
         jump.hidden = true;

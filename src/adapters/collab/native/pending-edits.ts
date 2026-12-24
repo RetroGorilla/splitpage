@@ -202,16 +202,16 @@ function decodeNativePendingEditsData(data: unknown): NativePendingEditsData {
       throw new TypeError("Invalid pending edits journal");
     }
   }
-  if (data.words !== undefined && (!Array.isArray(data.words) || !data.words.every(isNativeWordEdit))) {
-    throw new TypeError("Invalid pending edits journal");
-  }
   if (data.checkpoint !== undefined && (!isRecord(data.checkpoint) || !isNonNegativeInt(data.checkpoint.through)
     || !Array.isArray(data.checkpoint.beats)
     || data.checkpoint.beats.some(pair => !Array.isArray(pair) || pair.length !== 2
       || typeof pair[0] !== "string" || (pair[1] !== null && !isReadBeat(pair[1]))))) {
     throw new TypeError("Invalid pending edits journal");
   }
-  return data as unknown as NativePendingEditsData;
+  const { words, ...rest } = data;
+  // why: a later version may record fields this one does not know, and the other saved edits must still load
+  const known = Array.isArray(words) ? words.filter(isNativeWordEdit) : [];
+  return { ...rest, ...known.length && { words: known } } as unknown as NativePendingEditsData;
 }
 
 interface NativeJournalCommand {
@@ -267,7 +267,7 @@ export function nativeHistoryOutline(reader: NoticeReader & Pick<NativeScriptRea
 
 interface NoticeScript {
   readonly roots: Parameters<typeof openNativeWordEdits>[0]["roots"];
-  readonly reader: NoticeReader & Pick<NativeScriptReader, "document">;
+  readonly reader: NoticeReader;
 }
 
 export function openNativePendingEdits(script: NoticeScript, saved?: NativePendingEditsData, onChange?: () => void) {

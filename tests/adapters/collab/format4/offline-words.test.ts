@@ -10,7 +10,8 @@ import type { NativeSessionOptions } from "../../../../src/adapters/collab/nativ
 import { decodeNativePendingEdits, encodeNativePendingEdits } from "../../../../src/adapters/collab/native/pending-edits.ts";
 import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
-import { cells } from "../native/helpers.ts";
+import { encodeNativeValue, nativeFieldKey } from "../../../../src/adapters/collab/native/values.ts";
+import { cells, convertedScript } from "../native/helpers.ts";
 import { fixture } from "../native/local-store-fixture.ts";
 import { AT, BODY_PORTS } from "../native/record-harness.ts";
 import { openRelayFixture } from "../native/relay-harness.ts";
@@ -20,11 +21,15 @@ import type { RestoreTestSession as Session } from "../native/restore-harness.ts
 after(() => { dom.window.close(); });
 
 const OPTIONS = { actor: "Ann", sanitize: (html: unknown) => BODY_PORTS.sanitize(String(html)) };
-const START = documentToFormat4(migrateRows({
+const SCRIPT = migrateRows({
   schema: 5, title: "Script", docId: "offline-words",
   rows: [{ id: "A", audioText: "alpha" }, { id: "B", audioText: "bravo" }, { id: "C", audioText: "charlie" }, { id: "D", audioText: "delta" }],
   sections: [{ id: "H0", name: "Opening", firstSceneId: "A" }]
-}), cells);
+});
+const START = documentToFormat4(SCRIPT, cells);
+const STARTS = { "Format 4": START, "Format 1": Y.encodeStateAsUpdate(convertedScript(SCRIPT, 7).doc) };
+type Format = keyof typeof STARTS;
+const FORMATS = Object.keys(STARTS) as Format[];
 
 const only = <T>(list: readonly T[] | null | undefined): T => {
   const [item] = list ?? [];
@@ -113,8 +118,8 @@ function open(state: Uint8Array, client: number, noticeJournal: NonNullable<Nati
   return session;
 }
 
-function people(t: TestContext) {
-  const ben = open(START, 11), version = Y.encodeSnapshotV2(Y.snapshot(ben.ydoc));
+function people(t: TestContext, format: Format = "Format 4") {
+  const ben = open(STARTS[format], 11), version = Y.encodeSnapshotV2(Y.snapshot(ben.ydoc));
   addRecords(ben);
   const ann = open(ben.encodeState(), 22);
   t.after(ben.close);
@@ -144,8 +149,8 @@ function meet(ann: Session, ben: Session): void {
 const told = (session: Session) => session.offlineNotice("returning").map(clash => clash.words ?? clash.id);
 const row = ({ words: [name, field] }: Loss, text: string) => ({ record: name, field, text });
 
-for (const loss of LOSSES) test(`${loss.name}: words lost to a deletion are in the notice, in the same tab and after a restart`, t => {
-  const { ann, ben } = people(t);
+for (const format of FORMATS) for (const loss of LOSSES) test(`${format}, ${loss.name}: words lost to a deletion are in the notice, in the same tab and after a restart`, t => {
+  const { ann, ben } = people(t, format);
   loss.write(ann, "Ann's words");
   const restarted = reopen(t, ann, 33);
   loss.remove(ben);
@@ -161,8 +166,8 @@ for (const loss of LOSSES) test(`${loss.name}: words lost to a deletion are in t
   assert.deepEqual(told(reopen(t, restarted, 44)), [row(loss, "Ann's words")]);
 });
 
-for (const loss of LOSSES) test(`${loss.name}: a version restored from before the record existed leaves the words in the notice`, t => {
-  const { ann, ben, version } = people(t);
+for (const format of FORMATS) for (const loss of LOSSES) test(`${format}, ${loss.name}: a version restored from before the record existed leaves the words in the notice`, t => {
+  const { ann, ben, version } = people(t, format);
   loss.write(ann, "Ann's words");
   const { update } = prepareNativeHistoryRestore(ben.encodeState(), version);
   assert.ok(update);
@@ -173,15 +178,15 @@ for (const loss of LOSSES) test(`${loss.name}: a version restored from before th
   assert.deepEqual(told(ann), shown ? [] : [row(loss, "Ann's words")]);
 });
 
-for (const loss of LOSSES) test(`${loss.name}: no row when nothing was removed, Ann removed it, Ben undid it or the server had it`, t => {
+for (const format of FORMATS) for (const loss of LOSSES) test(`${format}, ${loss.name}: no row when nothing was removed, Ann removed it, Ben undid it or the server had it`, t => {
   {
-    const { ann, ben } = people(t);
+    const { ann, ben } = people(t, format);
     loss.write(ann, "Ann's words");
     meet(ann, ben);
     assert.deepEqual(told(ann), []);
   }
   {
-    const { ann, ben } = people(t);
+    const { ann, ben } = people(t, format);
     loss.write(ann, "Ann's words");
     loss.remove(ann);
     const restarted = reopen(t, ann, 33);
@@ -191,20 +196,20 @@ for (const loss of LOSSES) test(`${loss.name}: no row when nothing was removed, 
     assert.deepEqual(restarted.offlineNotice("returning").filter(clash => clash.words), []);
   }
   {
-    const { ann, ben } = people(t);
+    const { ann, ben } = people(t, format);
     loss.write(ann, "Ann's words");
     loss.remove(ben);
     meet(ann, ben);
     const [lost] = ann.offlineNotice("returning");
     assert.ok(lost);
-    assert.equal(ann.pendingEdits?.readWords(lost.id), null);
+    assert.equal(ann.pendingEdits?.readWords(lost.id, "Ann's words"), null);
     written(ben.commands.undo());
     meet(ann, ben);
     assert.deepEqual(told(ann), []);
-    assert.equal(ann.pendingEdits?.readWords(lost.id), "Ann's words");
+    assert.equal(ann.pendingEdits?.readWords(lost.id, "Ann's words"), "Ann's words");
   }
   {
-    const { ann, ben } = people(t);
+    const { ann, ben } = people(t, format);
     loss.write(ann, "Ann's words");
     const { pendingEdits } = ann;
     assert.ok(pendingEdits);
@@ -213,6 +218,66 @@ for (const loss of LOSSES) test(`${loss.name}: no row when nothing was removed, 
     meet(ann, ben);
     loss.remove(ben);
     meet(ann, ben);
+    assert.deepEqual(told(ann), []);
+  }
+});
+
+for (const format of FORMATS) test(`${format}: a heading Ben renamed is not Ann's edit when she removes another beat`, t => {
+  for (const restart of [false, true]) {
+    const { ann, ben } = people(t, format);
+    rename(ben, "Ben's name");
+    meet(ann, ben);
+    const current = restart ? reopen(t, ann, 33) : ann;
+    written(current.commands.removeRows(["D"]));
+    removeHeading(ben);
+    meet(current, ben);
+    assert.deepEqual(current.offlineNotice("returning").filter(clash => clash.words?.text !== "Last scene" && clash.words), []);
+  }
+});
+
+const DOUBLES = [
+  { name: "item", add: (session: Session) => { written(session.commands.changeRegistry({ kind: "create", collection: "tags", fields: { name: "Mug", cat: "prop" } })); },
+    find: (session: Session) => session.document().productionTags.find(tag => tag?.name === "Mug"), collection: "tags" },
+  { name: "shot", add: (session: Session) => { written(session.commands.closeBroll("A")); },
+    find: (session: Session) => session.document().brollShots.find(entry => entry.name === "Mug"), collection: "shots" }
+] as const;
+
+for (const format of FORMATS) for (const { name, add, find, collection } of DOUBLES) test(`${format}: one ${name} stored as two records is one row, and none while a record holds the words`, t => {
+  const id = (session: Session) => { const found = find(session)?.id; assert.ok(found); return found; };
+  function twice() {
+    const { ann, ben } = people(t, format);
+    if (name === "shot") {
+      written(ben.commands.typeText(anchor(ben, 0, 0, "A", "visual"), "B-roll: Mug", {}));
+      meet(ann, ben);
+    }
+    add(ann);
+    add(ben);
+    const copies = [ann, ben].map((session, at) => {
+      const copy = open(session.encodeState(), 50 + at);
+      t.after(copy.close);
+      return copy;
+    });
+    meet(ann, ben);
+    assert.equal([...ann.ydoc.getMap<Y.Map<unknown>>(collection).values()].filter(entry => entry.get(nativeFieldKey("name")) === encodeNativeValue("Mug")).length, 2);
+    ann.pendingEdits?.clearThrough(ann.pendingEdits.confirmationPoint());
+    set(ann, collection, id(ann), { notes: "Ann's words" });
+    return { ann, ben, copies };
+  }
+  {
+    const { ann, ben } = twice();
+    drop(ben, collection, id(ben));
+    meet(ann, ben);
+    assert.equal(find(ann), undefined);
+    assert.deepEqual(told(ann), [{ record: name, field: "notes", text: "Ann's words" }]);
+  }
+  for (const holder of [0, 1]) {
+    const { ann, copies } = twice(), copy = copies[holder];
+    assert.ok(copy);
+    drop(copy, collection, id(copy));
+    meet(ann, copy);
+    const lives = JSON.stringify(ann.document()).includes("Ann's words");
+    assert.equal(find(ann)?.notes, lives ? "Ann's words" : undefined);
+    assert.equal(lives, true);
     assert.deepEqual(told(ann), []);
   }
 });
@@ -290,7 +355,7 @@ test("typing in a beat adds no words, and the beat rows are the same beside them
   assert.deepEqual(notice.map(clash => clash.mine?.narration.map(run => run.text).join("") ?? clash.words?.text), ["delta typed", "Ann's words"]);
 });
 
-test("a journal saved without words still opens, and one with damaged words is refused", t => {
+test("a journal saved without words still opens, and one with an unreadable word entry keeps the rest", t => {
   const { ann, ben } = people(t);
   written(ann.commands.typeText(anchor(ann, 5, 5, "D"), " typed", {}));
   const bytes = encodeNativePendingEdits(journalOf(ann));
@@ -300,11 +365,17 @@ test("a journal saved without words still opens, and one with damaged words is r
   ITEM_NOTES.write(old, "Ann's words");
   written(ben.commands.removeRows(["D"]));
   removeItem(ben);
-  const data = journalOf(old), words = only(data.words);
   meet(old, ben);
+  const data = journalOf(old), words = only(data.words);
   assert.deepEqual(told(old), ["D", row(ITEM_NOTES, "Ann's words")]);
   for (const damaged of [{ ...words, id: "tags" }, { ...words, id: JSON.stringify(["unknown", "x", "name"]) }, { ...words, after: 1 as unknown as string }, { ...words, last: -1 }]) {
-    assert.throws(() => decodeNativePendingEdits(encodeNativePendingEdits({ ...data, words: [damaged] })), /Invalid pending edits journal/);
+    const kept = decodeNativePendingEdits(encodeNativePendingEdits({ ...data, words: [damaged, words] }));
+    assert.deepEqual(kept, data);
+    const { words: _, ...beats } = data;
+    assert.deepEqual(decodeNativePendingEdits(encodeNativePendingEdits({ ...data, words: [damaged] })), beats);
+    const reopened = open(old.encodeState(), 34, kept);
+    assert.deepEqual(told(reopened), ["D", row(ITEM_NOTES, "Ann's words")]);
+    reopened.close();
   }
 });
 
