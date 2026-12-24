@@ -2,6 +2,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { shareSourceFiles } from "../../tools/ts-fixtures.mjs";
 
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const SOURCE = "src";
@@ -106,6 +107,7 @@ export function untypedStandaloneAccesses(probe?: string): Record<string, string
     skipLibCheck: true
   };
   const host = ts.createCompilerHost(options);
+  shareSourceFiles(host, options);
   const probePath = join(folder, "session-caller-probe.mjs");
   const read = host.readFile;
   if (probe !== undefined) {
@@ -207,6 +209,7 @@ export function typedStandaloneInventory(probes?: Readonly<Record<string, string
     allowImportingTsExtensions: true
   };
   const host = ts.createCompilerHost(options);
+  shareSourceFiles(host, options);
   const read = host.readFile;
   const exists = host.fileExists;
   host.readFile = path => overrides.get(canonical(path)) ?? read(path);
