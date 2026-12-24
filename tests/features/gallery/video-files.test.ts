@@ -1,5 +1,5 @@
 import "../../../src/test/_dom.mjs";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import type { DesktopVideoResult } from "../../../src/application/media/desktop-video.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
@@ -339,7 +339,7 @@ test("a move that kept the original keeps its token and the preview for the copy
   h.owner.dispose();
 });
 
-function clips(t: import("node:test").TestContext) {
+function clips(t: TestContext) {
   const h = setup();
   const files = new Map<string, Blob>();
   t.mock.method(URL, "createObjectURL", (blob: Blob) => {
