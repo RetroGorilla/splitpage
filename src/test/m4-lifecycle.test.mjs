@@ -145,6 +145,7 @@ const APP_LIFETIME_SUBSCRIPTIONS_TO_THE_SESSION = [];
 const APP_LIFETIME_LISTENERS = [
   "document:beforecopy",
   "document:beforecut",
+  "document:beforeinput",
   "document:click",
   "document:compositionend",
   "document:compositionstart",
