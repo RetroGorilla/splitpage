@@ -9,7 +9,7 @@ import type { SharedDocumentSession } from "../../application/session/shared-ses
 import { addGalleryPicture, galleryFullText, replaceGalleryPicture, rowSlots } from "../../core/document/gallery.ts";
 import type { ImageRef } from "../../core/document/ports.ts";
 import type { DocumentRow } from "../../core/document/validated.ts";
-import { compressImageFile } from "../../features/common/image-compress.ts";
+import { compressBeatPicture } from "../../adapters/images/image-compress.ts";
 import { offerGalleryUndo } from "../../features/gallery/overlay.ts";
 import { imageRefOf, inertBody } from "../richtext.ts";
 import { documentReader } from "./ports/document.ts";
@@ -78,7 +78,7 @@ export function createNativeEditorMedia({ native, session, run, refuse }: Native
   async function preparePictures(files: readonly File[], html = "") {
     try {
       const read = await Promise.all(files.map(async file => {
-        const url = await compressImageFile(file, 1000, 0.78).catch(() => null);
+        const url = await compressBeatPicture(file).catch(() => null);
         const ref = url ? pictures.internDataUrl(url) : null;
         return { ref, name: file.name };
       }));

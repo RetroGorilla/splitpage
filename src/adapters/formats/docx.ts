@@ -7,7 +7,8 @@ import type { DocumentRow } from "../../core/document/validated.ts";
 import type { PlainTextOptions } from "../../core/text/projections.ts";
 import type { ExportRun } from "./export-kit.ts";
 import type { BreakdownRow, CommentBody, BeatFacts } from "./export-projections.ts";
-import { internDataUrl, queuePersist } from "../storage/02c-blobs.ts";
+import { intern, internDataUrl, queuePersist } from "../storage/02c-blobs.ts";
+import { BEAT_PICTURE_MAX_DIM, compressBeatPicture } from "../images/image-compress.ts";
 import { rowImage } from "../../core/document/media.ts";
 import { isOtherFileLink, morePictureRefs, rowVideoLinks } from "../../core/document/gallery.ts";
 import { imageDims, sniffImageMime } from "../../../shared/blob-policy.ts";
@@ -1357,16 +1358,26 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
   });
   flush();
 
-  async function pictureAt(target: string): Promise<ImageRef | null> {
+  async function readPicture(target: string): Promise<ImageRef | null> {
     try {
       const path = target.indexOf("/") === 0 ? target.slice(1) : "word/" + target;
       const imgBytes = await zip.get(path);
       if (!imgBytes) return null;
-      const raw = bytesToDataUrl(imgBytes, mimeForPath(path));
-      const rec = internDataUrl(await toJpegDataUrl(raw));
+      const mime = sniffImageMime(imgBytes);
+      if (!mime) return null;
+      const dims = imageDims(imgBytes);
+      // why: keeping an already-sized JPEG avoids cumulative loss on each reopen.
+      const rec = mime === "image/jpeg" && dims && Math.max(dims.width, dims.height) <= BEAT_PICTURE_MAX_DIM
+        ? intern(imgBytes)
+        : internDataUrl(await compressBeatPicture(new Blob([imgBytes as Uint8Array<ArrayBuffer>], { type: mime })));
       if (rec) queuePersist([rec.sha256]);
       return rec;
     } catch (e) { return null; }
+  }
+  const pictures = new Map<string, ImageRef | null>();
+  async function pictureAt(target: string): Promise<ImageRef | null> {
+    if (!pictures.has(target)) pictures.set(target, await readPicture(target));
+    return pictures.get(target) ?? null;
   }
   for (const row of rows) {
     const pendingTarget = row._pendingImage;
@@ -1383,20 +1394,20 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
     }
     (pendingLinks || []).forEach(function (l) { more.push({ links: [isOtherFileLink(l) ? l : { ...l, poster: true }] }); });
     if (more.length) row.moreImages = more;
-    row.audioText = audioDirectionsHtml(row.audioText, { markedOnly: marksEveryCue });
+    row.audioText = audioDirectionsHtml(row.audioText, ownExport ? "ignore" : "simple", { markedOnly: marksEveryCue });
     row.visualText = noDirectionsHtml(row.visualText);
   }
 
   return { title: title, rows: rows, looseText: "" };
 }
 
-export function audioDirectionsHtml(html: string, word?: { markedOnly: boolean }): string {
+export function audioDirectionsHtml(html: string, typed?: Parameters<typeof importDirections>[1], word?: { markedOnly: boolean }): string {
   if (!html) return html;
-  const dirs = html.indexOf("((") !== -1 || html.indexOf("stage-dir") !== -1;
+  const dirs = (typed !== "ignore" && html.includes("((")) || html.includes("stage-dir");
   const cues = /(sfx|music)[ \t\u00a0]*:/i.test(plainText(html)) || (!!word && html.indexOf("audio-cue") !== -1);
   if (!dirs && !cues) return html;
   let c = exportServices().fromHtml(html);
-  if (dirs) c = importDirections(c);
+  if (dirs) c = importDirections(c, typed);
   if (cues) c = word ? importCues(c, true, wordCueLines(html, word.markedOnly)) : importCues(c);
   return toHtml(c);
 }
@@ -1422,47 +1433,6 @@ function noDirectionsHtml(html: string): string {
   if (!html || (html.indexOf("stage-dir") === -1 && html.indexOf("audio-cue") === -1)) return html;
   const c = exportServices().fromHtml(html);
   return toHtml(flattenCues(setMark(c, 0, cellLength(c), "dir", false)));
-}
-
-function toJpegDataUrl(dataUrl: string | null): Promise<string | null> {
-  return new Promise<string | null>(function (resolve) {
-    if (!dataUrl) { resolve(null); return; }
-    if (dataUrl.indexOf("data:image/jpeg") === 0) { resolve(dataUrl); return; }
-    const img = new Image();
-    img.onload = function () {
-      try {
-        const scale = Math.min(1, 1000 / Math.max(img.width, img.height));
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.max(1, Math.round(img.width * scale));
-        canvas.height = Math.max(1, Math.round(img.height * scale));
-        const ctx = canvas.getContext("2d");
-        if (!ctx) { resolve(null); return; }
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL("image/jpeg", 0.82));
-      } catch (e) { resolve(null); }
-    };
-    img.onerror = function () { resolve(null); };
-    img.src = dataUrl;
-  });
-}
-
-function mimeForPath(path: string): string {
-  const ext = (/\.([a-z0-9]+)$/i.exec(path)?.[1] || "").toLowerCase();
-  if (ext === "png") return "image/png";
-  if (ext === "gif") return "image/gif";
-  if (ext === "webp") return "image/webp";
-  return "image/jpeg";
-}
-
-function bytesToDataUrl(bytes: Uint8Array, mime: string): string {
-  let bin = "";
-  const CHUNK = 0x8000;
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    bin += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
-  }
-  return "data:" + mime + ";base64," + btoa(bin);
 }
 
 function stylesXml(): string {

@@ -28,7 +28,7 @@ import { sendableAssetPath } from "../../core/production/asset-path.ts";
 import { escapeCommonMark, toCommonMark, toMarkdown, toPlainText } from "../../core/text/projections.ts";
 import { MEDIA_END_MARK, MEDIA_LINES_MARK, takeRowMedia, videoLineMarkdown } from "./markdown-media.ts";
 import { escapeMarkdownName } from "../../core/text/markdown-name.ts";
-import { MD_BEAT_MEDIA_RE, signStackedMarkdown, signTableMarkdown } from "./stacked-markdown.ts";
+import { MD_BEAT_MEDIA_RE, MD_VISUAL_LEAD_RE, signStackedMarkdown, signTableMarkdown } from "./stacked-markdown.ts";
 
 type Row = Frozen<DocumentRow>;
 interface MarkdownOptions {
@@ -342,7 +342,9 @@ export function toMarkdownDoc(doc: ExportDocument, opts?: MarkdownOptions | null
     // why: the reader ends the Visual at a line that trims to nothing and skips media-like lines before it,
     // so neither is left to it.
     const vmd = vlines.map((l, i) => (i && !l.trim() ? (l && vlines[i + 1] ? l.slice(0, -2) : l) + "\\" : l)).join("\n");
-    const amd = mdCellMarkdown(row.audioText, nums, services);
+    // why: HTML emphasis renders the same line without looking like the reader's Visual label.
+    const amd = mdCellMarkdown(row.audioText, nums, services).replace(MD_VISUAL_LEAD_RE, match =>
+      match.replace("*Visual —*", "<em>Visual —</em>"));
     if (vmd) {
       lines.push("*Visual —* " + vmd);
       lines.push("");

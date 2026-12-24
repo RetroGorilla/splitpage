@@ -1,4 +1,9 @@
 const ALPHA_CAPABLE_TYPE = /^image\/(png|gif|webp)$/;
+export const BEAT_PICTURE_MAX_DIM = 1000;
+
+export function compressBeatPicture(file: Blob): Promise<string> {
+  return compressImageFile(file, BEAT_PICTURE_MAX_DIM, 0.78);
+}
 
 export function compressImageFile(file: Blob | null | undefined, maxDim: number, quality: number): Promise<string> {
   return new Promise<string>(function (resolve, reject) {

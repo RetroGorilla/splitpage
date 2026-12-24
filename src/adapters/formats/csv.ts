@@ -219,8 +219,8 @@ export function csvToRows(text: unknown): ImportedRow[] {
   const source = String(text || "").replace(/^\uFEFF/, "");
   const table = parseCsv(source), headLine = source.split(/\r?\n/, 1)[0];
   // why: Excel drops the header's quotes when it saves; a cell with a bare prefix shows an older, unescaped export.
-  const guarded = headLine === CSV_GUARDED_HEAD ||
-    headLine === CSV_HEAD.join(",") && !table.some(row => row.some(cell => /^[=+@-]/.test(cell)));
+  const exportedHeader = headLine === CSV_GUARDED_HEAD || headLine === CSV_HEAD.join(",");
+  const guarded = headLine === CSV_GUARDED_HEAD || exportedHeader && !table.some(row => row.some(cell => /^[=+@-]/.test(cell)));
   const first = table[0];
   if (!first) return [];
   let vi: number, ai: number, start = 0;
@@ -265,7 +265,7 @@ export function csvToRows(text: unknown): ImportedRow[] {
       id: makeId(),
       visualText: escapeHtml(v).replace(/\n/g, "<br>"),
       imageRef: null,
-      audioText: audioDirectionsHtml(escapeHtml(a).replace(/\n/g, "<br>"))
+      audioText: audioDirectionsHtml(escapeHtml(a).replace(/\n/g, "<br>"), exportedHeader ? "balanced" : "simple")
     });
   }
   return out;

@@ -132,6 +132,16 @@ test("CSV import keeps numbered empty beats and recognizes scene-qualified index
   assert.deepEqual(values("Z.7,Wide,Hello\nAA.1,Close,Goodbye"), [["Wide", "Hello"], ["Close", "Goodbye"]]);
 });
 
+test("CSV exports keep balanced parentheses within a stage direction", () => {
+  const directions = ["look (up)", "(turn (slowly))", "hold ()", "((nod))"];
+  const audioTexts = directions.map(text => 'Wait <span class="stage-dir">' + text + '</span> now.');
+  loadTestDocument(migrateRows({ schema: 2, rows: audioTexts.map((audioText, i) => ({ id: "r" + i, audioText })) }));
+  const csv = buildCsv(liveDoc());
+  assert.deepEqual(sheet(csv).slice(1, 5).map(row => row[6]), directions.map(text => "Wait ((" + text + ")) now."));
+  assert.deepEqual(csvToRows(csv).map(row => row.audioText), audioTexts);
+  assert.equal(csvToRows("Visual,Audio\nWide,Wait ((look (up))) now.")[0].audioText, "Wait ((look (up))) now.");
+});
+
 test("CSV import preserves leading apostrophes in external and older Splitpage sheets", () => {
   for (const csv of ["Visual,Audio\n'- Wide,'=2+3", HEAD.join(",") + "\r\n1,,Ready,,,'- Wide,'=2+3,,,\r\n2,,Ready,,,Close,- Bye,,,"]) {
     const [first] = csvToRows(csv);

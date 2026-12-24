@@ -67,6 +67,14 @@ const ROUND_TRIP = [
 ];
 const ROUND_TRIP_CUES = [["boom"], ["boom"], ["door slam"], ["slam"], [""], [], ["door slam"], ["theme"]];
 
+test("Word exports keep literal double parentheses spoken and real directions marked", async () => {
+  const audio = "Read ((every word)) aloud. " + DIR("look (up)") + " Keep ((speaking)).";
+  const [row] = await reopened(exported(scriptOf([["", audio]])));
+  assert.equal(row.audioText, audio);
+  assert.equal(spokenText(fromHtml(row.audioText)), "Read ((every word)) aloud. Keep ((speaking)).");
+  assert.equal(audioDirectionsHtml("Read ((quietly)) aloud."), "Read " + DIR("quietly") + " aloud.");
+});
+
 test("a Splitpage .docx reopens every cue as the cue it was, and a line that opens with a direction as spoken words", async () => {
   const s = scriptOf(ROUND_TRIP);
   assert.deepEqual(s.rows.map((r) => cueNames(r.audioText)), ROUND_TRIP_CUES);

@@ -14,6 +14,7 @@ import { toMarkdownTableDoc } from "../../src/adapters/formats/export-text.ts";
 import { detectTwoColumnFormat, parseImportRows } from "../../src/adapters/formats/import-text.ts";
 import { normalizeImportedRows } from "../../src/adapters/formats/import-rows.ts";
 import { buildCsv, csvToRows } from "../../src/adapters/formats/csv.ts";
+import { docxToRows } from "../../src/adapters/formats/docx.ts";
 import { zipRead } from "../../src/adapters/formats/zip.ts";
 import { intern } from "../../src/adapters/storage/02c-blobs.ts";
 import { archiveAt } from "../../src/core/document/archive.ts";
@@ -249,9 +250,7 @@ test("seeded two-column media and CSV directions survive a round trip", () => {
     const table = imported(toMarkdownTableDoc(doc, { export: true, assets: exportAssetsNow(doc) }));
     assert.deepEqual(table.map(media), doc.beats.map(media), "run " + run);
     const back = csvToRows(buildCsv(doc));
-    // why: the reader takes no bracket inside doubled brackets, so such a direction is still written as words.
-    const expected = sanitizeHtml(String(doc.beats[0]?.audioText))
-      .replaceAll('<span class="stage-dir">look (left) now</span>', "(look (left) now)");
+    const expected = sanitizeHtml(String(doc.beats[0]?.audioText));
     assert.equal(back[0]?.audioText, expected, "run " + run);
   }
 });
@@ -269,6 +268,29 @@ test("CSV and Excel list video links and file names, and CSV writes directions t
     assert.equal(rows[1].Visual, "▶ https://example.com/only-link");
   });
   assert.match(String(csvToRows("Visual,Audio\nv,(softly) hi")[0]?.audioText), /^\(softly\) hi$/);
+});
+
+test("solo and shared script exports reopen with the intended Visual, Audio and directions", async t => {
+  const visualLabel = "<em>Visual —</em> the title is on the wall.";
+  const literal = "Read ((every word)) aloud.";
+  const direction = 'Wait <span class="stage-dir">look (up)</span> now.';
+  const source = () => migrateRows({ schema: 5, title: "Directions", rows: [
+    { id: "r1", audioText: visualLabel },
+    { id: "r2", audioText: literal },
+    { id: "r3", audioText: direction }
+  ] });
+  const cells = (rows: readonly { visualText: unknown; audioText: unknown }[]) =>
+    rows.map(row => [row.visualText, row.audioText]);
+  await onEveryEditor(t, source, async () => {
+    const markdown = await build("md", { asExport: true });
+    assert.deepEqual(cells(imported(String(markdown.data))), cells(source().rows));
+    const csv = await build("csv", { asExport: true });
+    assert.equal(csvToRows(String(csv.data))[2]?.audioText, direction);
+    const { data } = await build("docx", { asExport: true });
+    assert.ok(data instanceof Uint8Array);
+    const back = await docxToRows({ arrayBuffer: async () => Uint8Array.from(data).buffer });
+    assert.deepEqual(cells(back.rows), cells(source().rows));
+  });
 });
 
 test("a formula-like Visual cell with a video link stays guarded", () => {

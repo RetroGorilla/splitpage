@@ -121,6 +121,10 @@ const handMade = (body, more) => read(zipWrite([
 const rowsOf = async (body) => (await handMade(body)).rows;
 const words = (rows) => rows.map((r) => [r.v, r.a]);
 
+test("a hand-authored Word file still imports typed double parentheses as a direction", async () => {
+  assert.deepEqual(await rowsOf(para("Wait ((quietly)) here.")), [beat("", "Wait " + DIR("quietly") + " here.")]);
+});
+
 test("Word headings keep their pictures, including the document title and a picture-only heading", async () => {
   const heading = (text, ...ids) => para(text, '<w:pPr><w:pStyle w:val="Heading1"/></w:pPr>')
     .replace(/<\/w:p>$/, ids.map(picture).join("") + "</w:p>");
