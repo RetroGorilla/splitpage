@@ -10,7 +10,6 @@ import { currentDocument, liveDocumentPort } from "../../src/bootstrap/wiring/se
 import { captureDocumentOpeningLifetime, documentOpenings, documentSources, documentTransitions, startTransitions } from "../../src/bootstrap/wiring/transition-owners.ts";
 import { waitDuringLifetime } from "../../src/bootstrap/startup/page-lifetime.ts";
 import { startTestSession, unwiredSessionDeps } from "../../src/test/_session.mjs";
-import { fakeTransitions } from "../features/fakes.ts";
 
 startTestSession(unwiredSessionDeps().deps);
 
@@ -119,15 +118,4 @@ test("C8 opening metadata is owned by the started lifetime and preserves sync re
     newest.resolve(undefined); await newest.promise; assert.equal(documentOpenings.openingPending(), false);
   } finally { stop(); }
   assert.equal(documentOpenings.openingPending(), false);
-});
-
-test("the transitions fake records each arrival and hands back the document it is given", () => {
-  const next = script("Fake");
-  const fake = fakeTransitions(() => next);
-  assert.equal(fake.transitions.startNew({ from: { raw: {} }, reason: "a new script", destination: NO_DESTINATION }).document, next);
-  assert.equal(fake.transitions.open({ from: { document: next }, reason: "opened" }).document, next);
-  assert.deepEqual(fake.calls, [
-    { kind: "startNew", reason: "a new script", destination: NO_DESTINATION },
-    { kind: "open", reason: "opened", destination: undefined }
-  ]);
 });

@@ -1369,7 +1369,6 @@ test("disposing the runtime invalidates pending startup and desktop voice discov
   const startup = new Promise<void>(resolve => { finishStartup = resolve; });
   let finishVoice: () => void = () => {};
   const voice = new Promise<void>(resolve => { finishVoice = resolve; });
-  const serverReads = 0;
   let recognitions = 0;
   let desktop = false;
   const runtime = startPrompter({
@@ -1386,7 +1385,6 @@ test("disposing the runtime invalidates pending startup and desktop voice discov
     finishVoice();
     await starting;
     await new Promise(resolve => setImmediate(resolve));
-    assert.equal(serverReads, 0);
     assert.equal(recognitions, 0);
     assert.equal(h.state.open, false);
   } finally {

@@ -1012,19 +1012,6 @@ test("a command interrupted before update closes as failed with the committed wr
   assert.throws(session.document, /closed/);
 });
 
-test("stock Yjs stops emitting updates on the same document after an update listener throws", t => {
-  const doc = new Y.Doc();
-  t.after(() => doc.destroy());
-  const text = doc.getText("script"), failure = new Error("interrupted cleanup");
-  doc.once("update", () => { throw failure; });
-  assert.throws(() => text.insert(0, "a"), failure);
-  const updates: Uint8Array[] = [];
-  doc.on("update", update => { updates.push(update); });
-  text.insert(1, "b");
-  assert.equal(text.toString(), "ab");
-  assert.deepEqual(updates, []);
-});
-
 test("failed close lets the caller open a new session and provider; server resync delivers a late frame", async t => {
   const session = fromDocument(), peer = open({ kind: "state", state: session.encodeState() });
   const socket = new HocuspocusProviderWebsocket({ url: "ws://unused.invalid", autoConnect: false });

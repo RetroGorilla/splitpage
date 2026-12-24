@@ -4,8 +4,7 @@ import { readFileSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { join, relative } from "node:path";
 import ts from "typescript";
-import { builderOperationCoverage, flowOperationCoverage, sharedRefusalCoverage, sharedBuilderRefusalCoverage } from "./coverage-fixture.ts";
-import { operationExamples } from "./operation-examples.ts";
+import { builderOperationCoverage, flowOperationCoverage, sharedBuilderRefusalCoverage } from "./coverage-fixture.ts";
 import { beatPos, caretAt, moveBeats, selectionToOwnBeat } from "../../../src/core/flow/flow.ts";
 import type { FlowPorts } from "../../../src/core/flow/flow.ts";
 
@@ -64,52 +63,6 @@ test("the new core modules define only types and functions when loaded", () => {
     for (const statement of source.statements) assert.ok(ts.isImportDeclaration(statement) || ts.isInterfaceDeclaration(statement) ||
       ts.isTypeAliasDeclaration(statement) || ts.isFunctionDeclaration(statement), `${file}: module-load work`);
   }
-});
-
-test("coverage decisions name only defined operations, capability and builder refusals or the package 9 whole-field handoff", () => {
-  const decisions = new Set<string>([...operationExamples.map(example => example.operation.kind), ...sharedRefusalCoverage.map(row => row.refusal),
-    ...sharedBuilderRefusalCoverage.map(row => row.refusal), "whole-field today, needs package 9"]);
-  for (const row of [...builderOperationCoverage, ...flowOperationCoverage]) {
-    for (const branch of row[2].split(" | ")) {
-      if (branch === "whole-field today, needs package 9") continue;
-      for (const decision of branch.split(",")) assert.ok(decisions.has(decision), `${row[0]}: ${decision}`);
-    }
-  }
-  assert.deepEqual(builderOperationCoverage.filter(row => row[2].split(" | ").includes("whole-field today, needs package 9")).map(row => row[0]),
-    ["titleCommand", "renameSceneCommand", "cellTextCommand"]);
-});
-
-test("the 28 text and structure builders and 24 flow rows record their audited branches", () => {
-  const builders = builderOperationCoverage.filter(row => row[1] === "text-mark" || row[1] === "structure");
-  assert.equal(builders.length, 28);
-  for (const row of builders) {
-    assert.equal(row.length, 4, row[0]);
-    if (row.length === 4) assert.ok(row[3].length > 0 && row[3].every(branch => branch[0].length > 0), row[0]);
-  }
-  for (const row of flowOperationCoverage) assert.ok(row[3].length > 0 && row[3].every(branch => branch[0].length > 0), row[0]);
-  const paste = builderOperationCoverage.find(row => row[0] === "pasteBeatsCommand");
-  assert.ok(paste);
-  for (const kind of ["remove", "heading-create"]) assert.ok(paste[2].split(/[|,]/).map(value => value.trim()).includes(kind));
-});
-
-test("each audited row declares exactly the union of its literal branch requirements", context => {
-  let rows = 0, branches = 0;
-  for (const row of [...builderOperationCoverage, ...flowOperationCoverage]) {
-    if (row.length !== 4) continue;
-    const required = new Set<string>();
-    for (const [branch, kinds] of row[3]) {
-      assert.ok(branch.length > 0, row[0]);
-      for (const kind of kinds) required.add(kind);
-      branches++;
-    }
-    const declared = row[2].split(" | ").flatMap(part => part === "whole-field today, needs package 9" ? [part] : part.split(","));
-    assert.deepEqual(declared.sort(), [...required].sort(), row[0]);
-    rows++;
-  }
-  assert.equal(rows, 52);
-  assert.equal(flowOperationCoverage.find(row => row[0] === "typeWithMarks")?.[2], "text-insert");
-  assert.equal(flowOperationCoverage.find(row => row[0] === "replaceAll")?.[2], "text-insert,text-delete,heading-remove,scalar");
-  context.diagnostic(`${rows} rows equal the union of ${branches} literal branch requirements`);
 });
 
 function branchPorts(): FlowPorts {

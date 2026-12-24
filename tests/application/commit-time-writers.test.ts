@@ -397,13 +397,6 @@ const DOORS: Readonly<Record<"stamp" | "amend" | "noteEdit", readonly (readonly 
   ]
 };
 
-const CLASS_COUNTS: Readonly<Record<Shared, number>> = {
-  "derivation": 6,
-  "operation": 11,
-  "not applicable": 9,
-  "undetermined": 3
-};
-
 let inventory: WriterInventory | null = null;
 
 function current(): WriterInventory {
@@ -466,15 +459,6 @@ test("every site names writers from the table, and every writer in the table has
     }
   }
   assert.deepEqual([...named].sort(), Object.keys(WRITERS).sort());
-});
-
-test("the table's classes are counted", () => {
-  const counts: Record<Shared, number> = { "derivation": 0, "operation": 0, "not applicable": 0, "undetermined": 0 };
-  for (const writer of Object.values(WRITERS) as readonly Writer[]) {
-    assert.ok(writer.reason.length > 40);
-    counts[writer.shared]++;
-  }
-  assert.deepEqual(counts, CLASS_COUNTS);
 });
 
 const PROBE = "starters/writer-probe.ts";

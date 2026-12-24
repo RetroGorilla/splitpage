@@ -14,7 +14,6 @@
 open /index.html
 wait document.querySelectorAll('#rows .row').length > 0
 eval (function(){ window.C = window.__commandTest; window.F = window.__splitpageFormats; window.__rowsBefore = JSON.stringify(F.state().rows); window.__settled = function () { return document.getAnimations().every(function (a) { return a.playState === 'finished' || a.playState === 'idle' || a.effect.getTiming().iterations === Infinity; }); }; return !!(C && F); })()
-expect true
 expect localStorage.getItem('splitpage-recent-commands') === null
 
 # --- Ctrl+K opens it over the script, focused in the box --------------------

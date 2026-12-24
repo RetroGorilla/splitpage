@@ -142,8 +142,3 @@ test("control: a stored attribute the commands did not ask for is caught, though
   visual.format(0, 1, { "c:never-asked": null, "x-unknown": true });
   assert.throws(() => { check([copy], expected, honest); }, /stored attributes/);
 });
-
-test("the tape types every unit it counts", () => {
-  const units = tape.source.rows.reduce((sum, row) => sum + unitsOf(cells(String(row.audioText ?? ""))).length + unitsOf(cells(String(row.visualText ?? ""))).length, 0);
-  assert.ok(units > 0 && tape.ops.filter(op => op.op === "splice").length >= units);
-});

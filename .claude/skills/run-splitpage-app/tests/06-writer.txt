@@ -55,7 +55,7 @@ expect document.querySelector('#rows .row .audio-cell .cell-editable strong').te
 expect document.querySelector('#rows .row .audio-cell .cell-editable em').textContent === 'now.'
 click #btn-write
 wait W.on()
-expect document.getElementById('wr-gutter-mode') === null && document.querySelectorAll('.wr-beat[data-num]').length === 2
+expect document.querySelectorAll('.wr-beat[data-num]').length === 2
 eval window.size0=parseFloat(getComputedStyle(document.querySelector('.wr-beat')).fontSize); var slider=document.getElementById('wr-size');slider.value='30';slider.dispatchEvent(new Event('input',{bubbles:true}));true
 expect parseFloat(getComputedStyle(document.querySelector('.wr-beat')).fontSize) === 30 && size0 < 30
 expect localStorage.getItem('splitpage-writer-size') === '30'

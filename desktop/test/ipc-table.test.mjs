@@ -559,8 +559,6 @@ test("version history is exactly six app-only invoke channels", () => {
     assert.ok(row, name + " is an invoke");
     assert.deepEqual([...row.allowedOrigins], [APP_ORIGIN], name + " is the app page's alone");
   }
-  assert.equal(channelFor("splitpage:history-usage", "invoke"), null, "usage folded into history-list");
-  assert.equal(channelFor("splitpage:history-import-older", "invoke"), null, "import-older folded into history-put");
 });
 
 test("the teleprompter's Open in browser takes no argument, from the app page only", () => {

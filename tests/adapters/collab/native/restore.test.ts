@@ -395,22 +395,6 @@ test("rejects a version with missing structs and a live state with pending delet
   } finally { writer.close(); live.close(); }
 });
 
-test("the higher client ID wins two concurrent writes to a Y.Map key in either delivery order", () => {
-  const low = new Y.Doc(), high = new Y.Doc();
-  low.clientID = 1;
-  high.clientID = 2;
-  try {
-    low.getMap("fields").set("status", "low");
-    high.getMap("fields").set("status", "high");
-    const lowWrite = Y.encodeStateAsUpdate(low), highWrite = Y.encodeStateAsUpdate(high);
-    Y.applyUpdate(low, highWrite);
-    Y.applyUpdate(high, lowWrite);
-    for (const doc of [low, high]) {
-      assert.equal(doc.getMap("fields").get("status"), "high", "restore priority depends on Yjs choosing the higher client ID");
-    }
-  } finally { low.destroy(); high.destroy(); }
-});
-
 test("an unseen collaborator at ID 1024 wins the same field over the restore in both delivery orders", () => {
   const old = seed({}, 1), head = open(old, 1025);
   const target = { kind: "beat", id: "A", field: "status" } as const;

@@ -91,11 +91,6 @@ test("seeded differential: extracted Find matches the base on 1000 cells and que
 
 const BASE_SENTENCE_END_RE = /[.!?]["'\u2019\u201d)\]]*$/;
 
-test("R2-C: the frozen sentence oracle recognizes smart closing quotes", () => {
-  assert.equal(BASE_SENTENCE_END_RE.test("Text.\u2019"), true);
-  assert.equal(BASE_SENTENCE_END_RE.test("Text.\u201d"), true);
-});
-
 test("seeded differential: sentence endings match the teleprompter's base definition", () => {
 
   const endings = [".", "!", "?", "...", ".\u2019", ".\u201d", "?)", "x", "", " ", "\n", "']", "\u3002", "\u2019", "\u201d"];

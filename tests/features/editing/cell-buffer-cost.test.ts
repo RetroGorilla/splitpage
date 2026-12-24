@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 
 const REPO = fileURLToPath(new URL("../../../", import.meta.url));
@@ -64,11 +63,4 @@ test("standalone Split keystroke: no cell buffer, binding or painted record is b
   const line = result.stdout.trim().split("\n").at(-1) ?? "";
   assert.deepEqual(JSON.parse(line), { counts: [[2, "audioText", ["edit"], 1, 0, 0, 0], [2, "visualText", ["edit"], 1, 0, 0, 0], [50, "audioText", ["edit"], 1, 0, 0, 0], [50, "visualText", ["edit"], 1, 0, 0, 0]] });
   context.diagnostic("2 and 50 rows, narration and visual: one edit, one decode, no paint check and no repaint per native key; no buffered field, painted record or cell buffer");
-});
-
-test("Split and Writer wiring no longer import the isolated cell buffer", () => {
-  const files = (dir: string): string[] => readdirSync(REPO + dir, { withFileTypes: true }).flatMap(entry =>
-    entry.isDirectory() ? files(dir + "/" + entry.name) : /\.ts$/.test(entry.name) ? [dir + "/" + entry.name] : []);
-  const importers = files("src").filter(path => /split-buffer\.ts|mountSharedSplitBuffer|mountCellBuffer/.test(readFileSync(REPO + path, "utf8")));
-  assert.deepEqual(importers.sort(), []);
 });

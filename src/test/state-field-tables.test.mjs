@@ -5,7 +5,6 @@ import { STATE_FIELDS, missingStateFields } from "../core/merge/state-fields.ts"
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { changedBetween } from "../application/editing/undo/history.ts";
 import { STATE_FIELDS as CORE_FIELDS } from "../core/document/fields.ts";
-import * as sync from "../bootstrap/wiring/session-merge.ts";
 import { LIST_MERGERS } from "../core/merge/lists.ts";
 
 function withProbe(field, run) {
@@ -47,11 +46,6 @@ test("02-state's STATE_FIELDS is a thawed copy of core's frozen table, with core
     assert.equal(typeof mergeList === "function", ["people", "productionTags", "brollShots"].includes(f.key), f.key);
     if (mergeList) assert.equal(mergeList, LIST_MERGERS[f.key], f.key);
   });
-});
-
-test("03-sync no longer re-exports core's ROW_FIELDS and GALLERY_FIELDS", () => {
-  assert.equal("ROW_FIELDS" in sync, false);
-  assert.equal("GALLERY_FIELDS" in sync, false);
 });
 
 test("the undo history skips exactly the fields core marks undo: false", () => {

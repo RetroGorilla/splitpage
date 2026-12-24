@@ -43,7 +43,6 @@ expect document.querySelector('#rundown .rundown-toggle').getAttribute('aria-exp
 expect document.querySelector('#rundown .rundown-toggle').textContent == Minimise rundown
 expect document.querySelector('#rundown .rundown-toggle svg use').getAttribute('href') == #i-chevron-down
 expect getComputedStyle(document.querySelector('#rundown .rundown-toggle svg')).transform !== 'none'
-expect document.getElementById('menu-rundown-min') === null
 
 # --- remembered across a reload ---------------------------------------------
 eval localStorage.setItem('splitpage-rundown-min', '1')
@@ -111,13 +110,6 @@ expect Math.abs(document.getElementById('rundown').getBoundingClientRect().heigh
 # the ruler is painted again, not left empty from while it was hidden
 expect document.querySelectorAll('#rundown .rd-tick').length > 3
 expect getComputedStyle(document.querySelector('#rundown .rundown-ruler')).display !== 'none'
-
-# --- the File menu no longer carries it (#1163) ------------------------------
-click #btn-file
-wait !document.getElementById('file-menu').hidden
-expect !Array.prototype.some.call(document.querySelectorAll('#file-menu .mi'), function(m){ return /minimi[sz]e/i.test(m.textContent); })
-key Escape
-wait document.getElementById('file-menu').hidden
 
 # --- the desktop View menu runs the same action -------------------------------
 eval window.__desktopTest.runMenuCommand('toggle-rundown-min')

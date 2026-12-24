@@ -20,7 +20,6 @@ open /index.html
 eval (async function(){ window.P = (await import('/tests/adapters/print/capture-browser-print.js')).captureBrowserPrint(); return true; })()
 wait document.querySelectorAll('#rows .row').length > 0
 eval (function(){window.__files=[];var r=URL.createObjectURL.bind(URL);URL.createObjectURL=function(b){window.__files.push({blob:b,name:null});return r(b);};var c=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.download){var f=window.__files[window.__files.length-1];if(f&&!f.name)f.name=this.download;return;}return c.apply(this,arguments);};window.D=window.__desktopTest;window.X=window.__exportTest;window.__lastFile=function(){return window.__files[window.__files.length-1];};return !!(D&&X);})()
-expect true
 expect localStorage.getItem('splitpage-last-export') === null
 
 # --- File ▸ Export… opens it, on PDF the first time ---------------------------
