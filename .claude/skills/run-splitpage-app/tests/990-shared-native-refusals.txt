@@ -118,19 +118,31 @@ expect FI.value === 'cup' && RI.value === 'pot' && document.activeElement === RI
 eval clear();true
 wait noToast()
 expect document.getElementById('find-count').textContent === '1 of 1'
-eval window.keyed=function(){var v=Q('r2','visualText'),k=v&&v.querySelector('.broll-key');return same()&&v.textContent.replace(/^\u200b/,'')==='B-roll: a cup'&&v.querySelectorAll('.broll-key').length===1&&k?.dataset.brollId==='S1'&&k?.getAttribute('contenteditable')==='false'&&k?.textContent==='B-roll:'&&[S.read().app,S.read().peer].every(function(d){return d.rows[2].visualText===KEY+' a cup'&&d.brollShots.length===1&&d.brollShots.some(function(s){return s.id==='S1'&&s.name==='a cup'})})};window.before=snap();true
+eval window.keyed=function(text){var v=Q('r2','visualText'),k=v&&v.querySelector('.broll-key');return same()&&v.textContent.replace(/^\u200b/,'')==='B-roll: '+text&&v.querySelectorAll('.broll-key').length===1&&k?.dataset.brollId==='S1'&&k?.getAttribute('contenteditable')==='false'&&k?.textContent==='B-roll:'&&A('r2','visualText')===KEY+' '+text&&S.read().app.brollShots.length===1&&S.read().app.brollShots[0].id==='S1'};true
 jsclick #find-replace
-expect one(NOT) && snap() === window.before && keyed()
+wait keyed('a pot')
+expect noToast() && document.getElementById('find-count').textContent === 'No matches'
 expect document.activeElement === RI && !RI.disabled
 press s
-expect RI.value === 'pots' && snap() === window.before
+expect RI.value === 'pots' && keyed('a pot')
+key Escape
+key ctrl KeyZ
+wait keyed('a cup')
+key ctrl KeyF
+eval FI.value='cup';FI.dispatchEvent(new Event('input',{bubbles:true}));RI.value='pots';RI.focus();true
 eval clear();true
 wait noToast()
 jsclick #find-replace-all
-expect one(NOT) && snap() === window.before && keyed() && document.getElementById('find-count').textContent === '1 of 1'
+wait keyed('a pots')
+expect document.querySelector('#toast-host .toast.ok')?.textContent === 'Replaced 1 match' && document.getElementById('find-count').textContent === 'No matches'
 expect document.activeElement === RI && !RI.disabled
 key Backspace
-expect RI.value === 'pot'
+expect RI.value === 'pot' && keyed('a pots')
+key Escape
+key ctrl KeyZ
+wait keyed('a cup') && S.read().app.brollShots[0].name === 'a cup'
+key ctrl KeyF
+eval RI.value='pot';true
 eval FI.focus();FI.select();true
 press two
 expect FI.value === 'two' && document.getElementById('find-count').textContent === '1 of 1'

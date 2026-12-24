@@ -127,7 +127,7 @@ function written(result: { kind: string }): void {
   assert.equal(result.kind, "written");
 }
 
-test("editing beside a folded B-roll label keeps the other creator's embed for undo", t => {
+for (const batch of [false, true]) test(`${batch ? "Replace all" : "Deleting"} beside a folded B-roll label keeps the other creator's embed for undo`, t => {
   const seed = fromDocument();
   t.after(seed.close);
   type(seed, 0, "B-roll: Desk", visual);
@@ -144,7 +144,8 @@ test("editing beside a folded B-roll label keeps the other creator's embed for u
   Y.applyUpdate(left.ydoc, right.encodeState(), "peer");
   Y.applyUpdate(right.ydoc, left.encodeState(), "peer");
   assert.equal(left.document().brollShots[0]?.id, first);
-  written(right.commands.deleteText(anchor(right, 1, 2, visual)));
+  written(batch ? right.commands.replaceAll([{ row: "A", cell: "visual", start: 1, end: 2 }], "")
+    : right.commands.deleteText(anchor(right, 1, 2, visual)));
   Y.applyUpdate(left.ydoc, right.encodeState(), "peer");
   written(left.commands.undo());
   Y.applyUpdate(right.ydoc, left.encodeState(), "peer");

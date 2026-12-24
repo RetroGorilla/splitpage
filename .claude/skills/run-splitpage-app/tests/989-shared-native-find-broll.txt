@@ -29,6 +29,8 @@ eval RI.focus();true
 key Backspace
 expect RI.value === 'pot' && bothKeyed('a pots pot','another pots')
 key Escape
+wait document.getElementById('findbar').hidden
+eval visual().focus();true
 key ctrl KeyZ
 wait bothKeyed('a cup pot','another cup')
 key ctrl KeyZ

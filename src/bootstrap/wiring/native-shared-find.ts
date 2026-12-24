@@ -1,6 +1,7 @@
 import { beforeOutsideChange } from "../../adapters/collab/native/script.ts";
 import type { openNativeSession } from "../../adapters/collab/native/session.ts";
-import type { NativeEditStamp, NativeReplaceAllRange, NativeTextRange, NativeTextTarget, NativeUndoPoint, NativeUndoSelectionInput } from "../../adapters/collab/native/text-commands.ts";
+import type { NativeEditStamp, NativeTextRange, NativeTextTarget, NativeUndoPoint, NativeUndoSelectionInput } from "../../adapters/collab/native/text-commands.ts";
+import type { NativeReplaceAllRange } from "../../adapters/collab/native/replace-all-input.ts";
 import { REWRITE_CELL_CHANGED } from "../../application/commands/document-edit.ts";
 import type { ReportPort } from "../../application/session/ports.ts";
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
@@ -218,20 +219,20 @@ export function createNativeEditorFind({ native, session, input, editAttribution
         const owner = session(), typing = input();
         if (!owner || !typing || native.isClosingOrClosed()) return null;
         try {
+          // why: admission can finish an open tag before Find can recover the offsets it showed
+          let anchoredHits: FoundMatch[][] | null = null;
+          if (index !== null) anchoredHits = [anchored(index, liveRows())];
+          else if (typing.buffered() || typing.emptied() || document.querySelector("[data-tag-editing]")) {
+            const live = liveRows();
+            anchoredHits = seen.map((_, i) => anchored(i, live));
+          }
           const admission = owner.admit();
           if (admission?.kind === "failed") throw admission.error;
           if (admission) { if (!admission.notified) typing.refuseCommand(admission.reason); return null; }
           if (!editAllowed()) { owner.refuse(UNAVAILABLE); return null; }
-          // why: only a press that can flush an edit needs to anchor untouched matches before flushing
-          let held: FoundMatch[][] | null = null;
-          if (index !== null) held = [anchored(index, liveRows())];
-          else if (typing.buffered() || typing.emptied()) {
-            const live = liveRows();
-            held = seen.map((_, i) => anchored(i, live));
-          }
           if (typing.beforePress()) return null;
           const current = liveRows();
-          const hits = held ?? seen.map((group, i) => found[i] ?? group.map(piece => capturePiece(piece, current, true)));
+          const hits = anchoredHits ?? seen.map((group, i) => found[i] ?? group.map(piece => capturePiece(piece, current, true)));
           if (index !== null && hits[0]?.includes("unsupported")) {
             owner.refuse(UNAVAILABLE);
             return null;
@@ -317,7 +318,7 @@ export function createNativeEditorFind({ native, session, input, editAttribution
           } else {
             const insert = replacementInsert(source.cell, start, end, text);
             length = insert.length;
-            step = native.commands.replaceText.withSelection(range, range, insert.runs, editAttribution());
+            step = native.commands.replaceText.withSelection(range, range, insert.runs, editAttribution(), undefined, true);
           }
           if (step.result.kind === "refused" || step.result.kind === "recovery") { typing.refuseCommand(step.result.reason); return null; }
           if (step.result.kind === "unchanged") return { changed: 0, left, reason };
