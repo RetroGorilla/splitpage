@@ -142,7 +142,7 @@
     width: 100%; min-height: 36px; padding: 7px var(--space-10);
     font: 14px/20px var(--font-body); border-radius: var(--radius-sm);
   }
-  .tag-field-input { position: relative; z-index: 1; border: 1px solid var(--border-strong); background: transparent; color: var(--text); }
+  .tag-field-input { position: relative; z-index: 1; border: 1px solid var(--text-faint); background: transparent; color: var(--text); }
   .tag-field-input:focus { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-color: var(--text-faint); }
   .tag-field-ghost { position: absolute; inset: 0; border: 1px solid transparent; color: transparent; white-space: pre; overflow: hidden; pointer-events: none; }
   .tag-field-ghost span { color: var(--text-faint); }
@@ -587,9 +587,9 @@
   }
   .tag-entity.is-gear .tag-row-dot { margin-top: 13px; }
   .tag-entity.is-gear .tag-entity-head { flex: 1; }
-  .tag-entity.is-gear .tag-status-pill { flex: none; margin-left: 0; font-size: 12.5px; color: var(--text-faint); }
+  .tag-entity.is-gear .tag-status-pill { flex: none; width: 96px; margin-left: 0; font-size: 12.5px; color: var(--text-faint); }
   .tag-entity.is-gear .tag-status-pill:hover { color: var(--text); }
-  .tag-entity.is-gear .tag-scenes { flex: 0 1 auto; max-width: 48%; text-align: right; }
+  .tag-entity.is-gear .tag-scenes { flex: 0 0 min(170px, 38%); text-align: right; }
   .tag-entity.is-gear .tag-scene.jump-link { color: var(--text-faint); }
   .tag-entity.is-gear .tag-scene.jump-link:hover { color: var(--text); }
   .tag-entity.is-gear.is-expanded { padding-bottom: var(--space-12); }
@@ -607,6 +607,16 @@
     .tag-entity:not(.is-gear) .tag-status-pill { grid-area: status; }
     .tag-entity:not(.is-gear) .tag-scenes { grid-area: scenes; }
     .tag-entity:not(.is-gear) .tag-owner { grid-area: owner; }
+    .tag-entity.is-gear .tag-entity-row {
+      display: grid; grid-template-columns: auto auto minmax(0, 1fr);
+      grid-template-areas: "dot name name" ". status scenes";
+      align-items: center;
+    }
+    .tag-entity.is-gear .tag-row-dot { grid-area: dot; align-self: start; }
+    .tag-entity.is-gear .tag-entity-head { grid-area: name; }
+    #gear-panel .tag-entity.is-gear .tag-entity-row .tag-entity-head { padding-bottom: var(--space-2); }
+    .tag-entity.is-gear .tag-status-pill { grid-area: status; margin-left: -6px; }
+    .tag-entity.is-gear .tag-scenes { grid-area: scenes; }
   }
   @container (max-width: 359px) {
     #production-panel .panel-tabs { gap: var(--space-14); }
@@ -668,6 +678,7 @@
   .tag-sheet .inline-add-trigger:hover { background: var(--hover); color: var(--text); }
   .tag-sheet .add-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 640px; }
   .tag-sheet .add-form input[name="name"] { flex: 1 1 200px; }
+  .tag-sheet .add-form .ui-select { --select-height: 30px; }
   .tag-sheet .prep-scene, .tag-sheet .shoot-loc { margin-bottom: 18px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
   .tag-sheet :is(.prep-scene-head, .shoot-loc-head) {
     display: flex; align-items: center; gap: 10px; margin: 0; padding: 9px 12px;

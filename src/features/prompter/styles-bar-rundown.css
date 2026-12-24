@@ -215,16 +215,16 @@
     height: 40px;
     width: 14em;
     box-sizing: border-box;
-    padding: 0 var(--space-8);
+    padding: 0 28px 0 var(--space-8);
     border: 1px solid var(--border);
     border-radius: var(--radius-md);
-    background: transparent;
+    background-color: transparent;
     color: var(--text);
     font: inherit;
     text-overflow: ellipsis;
     cursor: pointer;
   }
-  .prompter-bar .pp-select:hover { background: var(--hover); }
+  .prompter-bar .pp-select:hover { background-color: var(--hover); }
   .prompter-bar .pp-select[hidden] { display: none; }
   .prompter-bar .pp-select option { background: var(--surface); color: var(--text); }
   .prompter-bar .pp-mode {

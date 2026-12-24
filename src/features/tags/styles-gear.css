@@ -13,7 +13,7 @@
     width: 100%;
     font-family: var(--font-body); font-size: 13px; line-height: 1.5;
     padding: var(--space-8) 9px;
-    border: 1px solid var(--border); border-radius: var(--radius-sm);
+    border: 1px solid var(--text-faint); border-radius: var(--radius-sm);
     background: var(--bg); color: var(--text);
     resize: vertical;
   }
@@ -41,13 +41,13 @@
   }
   #gear-panel .gear-quickadd textarea {
     display: block; height: 76px; margin: 0; padding: var(--space-8) var(--space-12);
-    border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    border: 1px solid var(--text-faint); border-radius: var(--radius-sm);
     background: var(--bg); color: var(--text);
     font-size: 14px; line-height: 20px;
     resize: none;
   }
   #gear-panel .gear-quickadd textarea::placeholder { color: var(--text-faint); opacity: 1; }
-  #gear-panel .gear-quickadd textarea:hover, #gear-panel .gear-quickadd textarea:focus { border-color: var(--text-faint); }
+  #gear-panel .gear-quickadd textarea:hover, #gear-panel .gear-quickadd textarea:focus { border-color: var(--text-dim); }
   #gear-panel .gear-quickadd textarea:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
   #gear-panel .gear-quickadd-row { align-items: flex-start; gap: var(--space-16); margin: 0; }
   #gear-panel .gear-quickadd-hint { flex: 1; min-width: 0; padding-top: var(--space-8); font-size: 12.5px; line-height: 16px; }
