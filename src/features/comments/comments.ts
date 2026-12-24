@@ -35,7 +35,7 @@ type PendingCommentContext = { id: string; rowId: string; field: string; quotedT
 type ReplyDraft = { body?: string; name?: string };
 type CommentMenuEvent = KeyboardEvent & { readonly target: HTMLElement };
 
-import { RECORD_CONFLICT_FIELD, conflictRecordPlace } from "../../core/document/record-conflict.ts";
+import { RECORD_CONFLICT_FIELD, conflictRecordOf, conflictRecordPlace } from "../../core/document/record-conflict.ts";
 import { codePointPrefix, escapeHtml, typedText, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
 import { editableCellHtml } from "../common/editable-cell.ts";
 import { formatTimestampAbsolute } from "../../../shared/clock.ts";
@@ -452,7 +452,7 @@ function formatRelativeTime(iso: string | null | undefined) {
 function commentLocationHtml(rowId: string, field: string) {
   if (field === "title") return "Document title";
   const idx = (ports as CommentsRuntimePorts).document.read(function (doc) { return rowIndexOf(doc, rowId); });
-  const fieldLabel = field === "audioText" ? "Audio" : "Visual";
+  const fieldLabel = field === "audioText" ? "Audio" : field === RECORD_CONFLICT_FIELD ? "Comments" : "Visual";
   if (idx === -1) return "Deleted beat · " + fieldLabel;
   return 'Beat <span class="comment-loc-num">' + numberHtml((ports as CommentsRuntimePorts).document.numbering().beats[rowId]?.full ?? "") + '</span> · ' + fieldLabel;
 }
@@ -1213,11 +1213,14 @@ const CONFLICT_ICON_SVG =
   '</svg>';
 
 function conflictCardHtml(c: CommentRenderRecord) {
+  const record = conflictRecordOf(c);
+  const location = record?.list === "comments" && record.beatId ? commentLocationHtml(record.beatId, c.field)
+    : c.field === RECORD_CONFLICT_FIELD ? conflictRecordPlace(c) : commentLocationHtml(c.rowId, c.field);
   return (
     '<div class="comment-card is-conflict' + (c.resolved ? ' is-resolved' : '') + '" data-id="' + c.id + '">' +
       '<div class="comment-card-head">' +
         '<div class="conflict-flag">' + CONFLICT_ICON_SVG + 'Unmerged edit · ' + escapeHtml(c.conflictField || "Field") + '</div>' +
-        '<div class="comment-card-where"><span class="comment-loc">' + (c.field === RECORD_CONFLICT_FIELD ? conflictRecordPlace(c) : commentLocationHtml(c.rowId, c.field)) + '</span></div>' +
+        '<div class="comment-card-where"><span class="comment-loc">' + location + '</span></div>' +
         '<div class="conflict-note">Someone else changed this at the same time. Their version is live; yours is below.</div>' +
         commentResolvedNoteHtml(c) +
       '</div>' +
@@ -1340,7 +1343,10 @@ export function renderComments() {
   };
   if ((ports as CommentsRuntimePorts).sort.current() === "by-scene") {
     const current = (ports as CommentsRuntimePorts).document.current();
-    const result = groupItemsByScene(current ?? { rows: [] }, items, c => c.field === "title" ? null : c.rowId);
+    const result = groupItemsByScene(current ?? { rows: [] }, items, c => {
+      const record = conflictRecordOf(c);
+      return record?.list === "comments" ? record.beatId ?? null : c.field === "title" ? null : c.rowId;
+    });
     listEl.innerHTML = unsaved + result.groups.map(({ scene, items: grouped }) =>
       '<section><h3 class="comments-scene-heading">' + escapeHtml("Scene " + scene.letter + (scene.name ? " · " + scene.name : "")) + '</h3>' + grouped.map(card).join("") + '</section>'
     ).join("") + (result.unassigned.length ? '<section><h3 class="comments-scene-heading">No scene</h3>' + result.unassigned.map(card).join("") + '</section>' : '') + COMMENTS_HINT_HTML;

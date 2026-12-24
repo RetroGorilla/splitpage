@@ -316,7 +316,7 @@ test("comments: a competing resolution wins over reopening with its own metadata
   assert.deepEqual([result.resolved, result.resolvedBy, result.resolvedAt], [true, "Bo", at(2)]);
 });
 
-test("comments: competing bodies survive as attributed replies with stable ids", () => {
+test("comments: competing bodies keep the disk text live and the local text in cards across replays", () => {
   const before = { replies: [reply("r1", at(1))] };
   const mine = {
     body: "<b>Local note</b>", author: "Ada", updatedAt: at(2),
@@ -326,15 +326,32 @@ test("comments: competing bodies survive as attributed replies with stable ids",
     body: "Disk note", author: "Bo", updatedAt: at(3),
     replies: [{ ...reply("r1", at(1)), body: "Disk reply", author: "Dee" }]
   };
-  const result = mergedThread(before, mine, theirs);
-  assert.equal(result.body, "Disk note");
-  assert.deepEqual(result.replies?.map(({ body, author, createdAt }) => [body, author, createdAt]), [
-    ["Disk reply", "Dee", at(1)], ["<i>Local reply</i>", "Cy", at(1)], ["<b>Local note</b>", "Ada", at(2)]
-  ]);
-  assert.equal(result.replies?.[0]?.extra, "mine", "a separate reply field edit also survives");
-  assert.equal(new Set(result.replies?.map(r => r.id)).size, 3);
-  assert.deepEqual(mergedThread(before, mine, result), result);
-  assert.deepEqual(mergedThread(before, mine, { ...theirs, body: mine.body, replies: mine.replies }).replies, mine.replies);
+  const side = (fields: Partial<MergeComment>) => ({ rows: [], comments: [cm("c1", fields)] });
+  for (const base of [side(before), null, { rows: [], comments: [] }]) {
+    const conflicts: MergeConflict[] = [];
+    const merged = mergeComments(base, side(mine), side(theirs), undefined, conflicts);
+    assert.equal(merged[0]?.body, "Disk note");
+    assert.deepEqual(merged[0]?.replies?.map(reply => reply.body), ["Disk reply"]);
+    const ports = { ids: countingIds(), clock: fixedClock, editor: () => EDITOR };
+    const cards = jsonCopy(conflicts.map(conflict => conflictComment(conflict, ports)));
+    assert.deepEqual(cards.map(c => [c.rowId, c.conflictField, c.author, c.body]), [
+      [null, "Comment by Ada", "Ada", "<b>Local note</b>"], [null, "Reply by Cy", "Cy", "<i>Local reply</i>"]
+    ]);
+    assert.deepEqual(cards.map(c => c.conflictRecord), [
+      { list: "comments", id: "c1", field: "body", beatId: "r1" }, { list: "comments", id: "c1", field: "body", replyId: "r1", beatId: "r1" }
+    ]);
+    const result = { rows: [], comments: [...merged, ...cards] };
+    for (const original of [side(mine), side(theirs)]) {
+      for (const [m, t] of [[original, result], [result, original]] as const) {
+        conflicts.length = 0;
+        const replay = mergeComments(base, m, t, undefined, conflicts);
+        assert.deepEqual(conflicts, []);
+        assert.equal(replay.find(c => c.id === "c1")?.body, "Disk note");
+        assert.equal(replay.find(c => c.id === "c1")?.replies?.[0]?.body, "Disk reply");
+        assert.deepEqual(replay.filter(c => c.kind === "conflict"), cards);
+      }
+    }
+  }
 });
 
 test("comments: a thread missing from the base uses the same rules as a merge without a base", () => {
@@ -366,14 +383,14 @@ test("comments: the newer copy wins, resolution and assignee are kept, replies a
     cm("c1", { resolved: true, resolvedBy: "Bo", resolvedAt: at(7) }));
 });
 
-test("comments: on an updatedAt tie my copy is kept, while on a resolvedAt tie theirs names the resolver", () => {
+test("comments: disk words win a body conflict regardless of timestamps, while on a resolvedAt tie theirs names the resolver", () => {
   const side = (body: string, by: string, extra?: Partial<MergeComment>) => ({ rows: [], comments: [
     cm("c1", Object.assign({ body: body, updatedAt: at(5), resolved: true, resolvedBy: by, resolvedAt: at(5) }, extra || {}))
   ] });
   const out = mergeComments(null, side("Mine", "Sam"), side("Theirs", "Bo"))[0] as MergeComment;
-  assert.deepEqual([out.body, out.resolvedBy], ["Mine", "Bo"]);
+  assert.deepEqual([out.body, out.resolvedBy], ["Theirs", "Bo"]);
   const created = mergeComments(null, side("Mine", "Sam", { updatedAt: null }), side("Theirs", "Bo", { updatedAt: null }))[0] as MergeComment;
-  assert.equal(created.body, "Mine", "the tie falls back to createdAt, and still keeps mine");
+  assert.equal(created.body, "Theirs");
 });
 
 test("comments: the replies of a comment both sides hold are copies, not the input objects (#303)", () => {

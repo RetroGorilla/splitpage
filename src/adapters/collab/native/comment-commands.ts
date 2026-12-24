@@ -330,7 +330,7 @@ function storedField(record: Y.Map<unknown>, field: string): unknown {
   return decodeNativeValue(record.get(nativeFieldKey(field)))?.value;
 }
 
-function restoreRecord(script: NativeEditingScript, record: ConflictRecord, text: string, resolve: () => void): NativeRecordOutcome {
+function restoreRecord(script: NativeEditingScript, record: Exclude<ConflictRecord, { list: "comments" }>, text: string, resolve: () => void): NativeRecordOutcome {
   const { id } = record;
   if (record.list === "brollShots") {
     return changeNativeRegistry(script, { kind: "set", collection: "shots", ids: [id], fields: { [record.field]: text } }, undefined, [resolve]);
@@ -357,6 +357,18 @@ export function restoreNativeConflict(script: NativeEditingScript, comment: stri
   if ("text" in input) {
     const record = conflictRecordOf({ kind: "conflict", field, conflictRecord: storedField(found, "conflictRecord") });
     if (!record || typeof input.text !== "string") return refuseRecord("value");
+    if (record.list === "comments") {
+      const text = input.text;
+      return transactRecord(script, () => copyArgument(() => text), body => {
+        const target = findRecord(script, record.replyId === undefined ? { comment: record.id } : { comment: record.id, reply: record.replyId });
+        if (!target || target === found || storedField(target, "kind") === "conflict") return refuseRecord("missing");
+        if (!nativeWellFormed(body) || body !== (storedField(found, "body") ?? "")) return refuseRecord("value");
+        const written = writeRecordFields(target, { [BODY]: body });
+        if (written.kind === "refused") return written;
+        resolve();
+        return RECORD_WRITTEN;
+      });
+    }
     const written = restoreRecord(script, record, input.text, resolve);
     return written.kind === "unchanged" ? removeNativeComment(script, { comment: input.comment }) : written;
   }

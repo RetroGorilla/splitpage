@@ -285,4 +285,52 @@ click #merge-review-cancel
 wait document.getElementById('merge-review-modal').hidden
 expect window.__idsWritten === window.__idsBefore
 
+eval (async function(){var d=JSON.parse(window.__idsBody);d.title='Thread conflict';d.comments=[{id:'thread-conflict',rowId:'r1',field:'audioText',author:'Ann',body:'Original note',replies:[{id:'reply-conflict',author:'Ann',body:'Original reply'}]}];window.__idsHandle._body=JSON.stringify(d);window.__idsHandle._mtime=Date.now()-100000;return F.openFile(await window.__idsHandle.getFile(),window.__idsHandle);})()
+wait F.state().title === 'Thread conflict'
+eval (function(){var d=JSON.parse(window.__idsHandle._body);d.comments[0].body='Disk note';d.comments[0].replies[0].body='Disk reply';window.__idsHandle._body=JSON.stringify(d);window.__idsHandle._mtime+=200000;if(!document.querySelector('.comment-card[data-id="thread-conflict"]'))document.querySelector('#btn-comments').click();return true;})()
+wait document.querySelector('.comment-card[data-id="thread-conflict"] [data-action="edit-comment-body"]:not([data-reply])')
+eval window.editThreadWords=function(text){var box=document.querySelector('.comment-body-editor');box.textContent=text;box.dispatchEvent(new InputEvent('input',{bubbles:true}));return true;};true
+jsclick .comment-card[data-id="thread-conflict"] [data-action="edit-comment-body"]:not([data-reply])
+eval editThreadWords('My note')
+jsclick [data-action="save-comment-body"]
+jsclick .comment-card[data-id="thread-conflict"] [data-action="edit-comment-body"][data-reply]
+eval editThreadWords('My reply')
+jsclick [data-action="save-comment-body"]
+wait F.state().comments.find(c=>c.id==='thread-conflict').replies[0].body==='My reply'
+eval F.save();true
+wait !document.getElementById('file-conflict-modal').hidden
+wait !document.getElementById('file-conflict-merge').hidden
+click #file-conflict-merge
+wait !document.getElementById('merge-review-modal').hidden
+click #merge-review-confirm
+wait F.state().comments.filter(c=>c.conflictRecord?.list==='comments').length===2
+expect !document.getElementById('merge-banner').hidden && !document.getElementById('merge-undo').hidden
+expect F.state().comments.find(c=>c.id==='thread-conflict').body==='Disk note'
+expect F.state().comments.find(c=>c.id==='thread-conflict').replies[0].body==='Disk reply'
+eval window.threadCard=function(reply){var c=F.state().comments.find(c=>c.conflictRecord?.list==='comments' && !!c.conflictRecord.replyId===reply);return c && document.querySelector('.comment-card[data-id="'+c.id+'"]');};true
+wait threadCard(false) && threadCard(true)
+expect threadCard(false).textContent.includes('Unmerged edit') && threadCard(false).textContent.includes('Comment by Ann') && threadCard(false).textContent.includes('Beat')
+eval threadCard(false).querySelector('[data-action="restore-conflict"]').click();true
+wait F.state().comments.find(c=>c.id==='thread-conflict').body==='My note'
+eval threadCard(true).querySelector('[data-action="toggle-resolve"]').click();true
+wait F.state().comments.some(c=>c.conflictRecord?.replyId==='reply-conflict' && c.resolved)
+expect F.state().comments.find(c=>c.id==='thread-conflict').replies[0].body==='Disk reply'
+eval threadCard(true).querySelector('[data-action="toggle-resolve"]').click();true
+wait F.state().comments.some(c=>c.conflictRecord?.replyId==='reply-conflict' && !c.resolved)
+eval window.__threadWritten=window.__idsWritten;F.save();true
+wait window.__idsWritten>window.__threadWritten
+eval (async function(){var f=await window.__idsHandle.getFile();sessionStorage.setItem('thread-conflict-file',await f.text());return true;})()
+open
+wait typeof window.__splitpageFormats?.openFile === 'function'
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;F.openFile(new File([sessionStorage.getItem('thread-conflict-file')],'thread-conflict.splitpage'))
+wait F.state().comments.some(c=>c.conflictRecord?.replyId==='reply-conflict' && !c.resolved)
+eval S.enter().then(outcome=>{window.__threadShare=outcome;return outcome;})
+expect window.__threadShare.ok
+eval window.threadCard=function(){var c=F.state().comments.find(c=>c.conflictRecord?.replyId==='reply-conflict');return c && document.querySelector('.comment-card[data-id="'+c.id+'"]');};if(!threadCard())document.querySelector('#btn-comments').click();true
+wait S.read().peer?.comments.some(c=>c.conflictRecord?.replyId==='reply-conflict') && threadCard()
+expect threadCard(true).textContent.includes('Reply by Ann') && threadCard(true).textContent.includes('My reply')
+eval threadCard(true).querySelector('[data-action="restore-conflict"]').click();true
+wait S.read().peer?.comments.find(c=>c.id==='thread-conflict')?.replies[0]?.body==='My reply'
+expect !S.read().peer.comments.some(c=>c.conflictRecord?.list==='comments')
+
 quit
