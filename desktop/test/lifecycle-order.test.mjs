@@ -801,6 +801,25 @@ test("a file named at launch goes to the restored tab that holds it through a fo
   return [named];
 });
 
+test("the window that holds a file named at launch takes the focus, whichever window is drawn first", async (w) => {
+  const { rec } = savedSession(w, [{ tabs: [1], active: 1 }, { tabs: [2], active: 2 }], 2);
+  w.main.restoreSessionAtLaunch();
+  w.main.finishLaunchRestore();
+  await wait(100);
+  const shown = [];
+  for (const [name, { win }] of [["other", rec(0)], ["asked for", rec(1)]]) {
+    win.show = () => shown.push(name + " in front");
+    win.showInactive = () => shown.push(name + " behind");
+  }
+  for (const { win } of [rec(0), rec(1)]) win.webContents.emit("did-fail-load");
+  assert.deepEqual(shown, ["other behind", "asked for in front"]);
+  assert.deepEqual([rec(0), rec(1)].map(({ id }) => !!w.main.shellStateForWindow(id).behind), [true, false]);
+}, false, (w) => {
+  const named = path.join(w.userData, "restore-2.md");
+  fs.writeFileSync(named, "# restore 2\n");
+  return [named];
+});
+
 test("a second start before the restored files have answered goes to the tab that holds its file through a folder link", async (w) => {
   savedSession(w, [{ tabs: [1, 2], active: 2 }], 2, path.dirname(linkTo(w)));
   await withStat(async (_target, stat) => { await wait(50); return stat(); }, async () => {

@@ -1894,6 +1894,7 @@ function routeLaunchFile(absPath: string, w = firstWindowRecord()) {
   const existing = unreachableTabs.open(tabOnFile(resolved));
   if (existing) {
     activateTab(existing.id);
+    focusWindow(existing.windowId);
     return;
   }
 
@@ -1905,6 +1906,7 @@ function routeLaunchFile(absPath: string, w = firstWindowRecord()) {
     indexTabSource(target);
     if (target.ready) flushPendingPayload(target);
     activateTab(target.id);
+    focusWindow(target.windowId);
     return;
   }
 

@@ -63,11 +63,10 @@ function createWindowReveal({ focused, hidden, throttle }: {
     }
   }
 
-  // why: the person asked for this one, so it takes the focus even when another of its launch is drawn first
+  // why: the person asked for this one, so no other that still waits takes the focus from it, whichever is drawn first
   function prefer(win: BrowserWindow): boolean {
-    if (!held.has(win)) return false;
     for (const [other, entry] of held) entry.quiet = other !== win;
-    return true;
+    return held.has(win);
   }
 
   function hold(win: BrowserWindow, maximize: boolean, leftBehind: () => void): void {

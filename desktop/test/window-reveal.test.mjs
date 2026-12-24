@@ -88,6 +88,20 @@ test("the window the person asked for takes the focus and the front, whichever i
   }
 });
 
+test("the last window asked for keeps the focus, also when it was on screen already", (t) => {
+  const { reveal } = fixture(t);
+  const open = window_(), waiting = window_();
+  reveal.hold(open, false);
+  reveal.hold(waiting, false);
+  reveal.prefer(waiting);
+  reveal.now(open, "content");
+  assert.equal(reveal.prefer(open), false);
+  open.focus();
+  reveal.now(waiting, "content");
+  assert.equal(desk.focused, open);
+  assert.equal(desk.top, open);
+});
+
 test("a later window of a launch takes nothing from another app, and a window opened afterwards is focused", (t) => {
   const { reveal } = fixture(t);
   const first = window_(), second = window_();
