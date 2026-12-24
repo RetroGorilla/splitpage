@@ -1233,7 +1233,7 @@ export function clickProductionOutline(e: MouseEvent): boolean {
     case "earlier": state.showEarlier(id); break;
     case "ready-fold": state.toggleReady(id); break;
     case "notes": state.toggleNotes(id); p.view.setTagRenaming(null); p.view.setTagAddingPerson(null); break;
-    case "selection": state.toggleSelecting(); clearTagSelection(); break;
+    case "selection": state.toggleSelecting(); p.selection.clear(); break;
     case "select": p.selection.toggle(id); giveUpBulkPerson(true); break;
     case "jump": p.beats.reveal(id); return true;
     case "shot": p.footage.open(id); return true;

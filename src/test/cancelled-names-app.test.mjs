@@ -226,6 +226,116 @@ for (const [kind, box, begin, clear, again] of [
   });
 }
 
+const bulkBox = () => {
+  if (!find("#bulk-person-input")) click('#production-panel [data-action="bulk-person-new"]');
+  return need("#bulk-person-input");
+};
+const group = name => click(`#production-modes [data-group="${name}"]`);
+
+async function removeByCoWriter(collection, ids) {
+  assert.equal(hook.nativePeer.registry({ kind: "remove", collection, ids }).kind, "written");
+  await turn();
+  await turn();
+}
+
+for (const view of ["scene", "by-scene", "shoot"]) {
+  for (const [engine, refused] of [["solo", false], ["shared", false], ["shared", true]]) {
+    test(`${engine}: the ${view} view keeps a ${refused ? "refused" : "typed"} bulk person`, async t => {
+      await open(t, engine);
+      const release = refused ? hold(t) : () => {};
+      bulkPerson();
+      if (refused) press(need("#bulk-person-input"), "Enter");
+      group(view);
+      release();
+      group("cat");
+      toggleCardSelection("prop lamp");
+      assert.equal(bulkBox().value, "Kim");
+      click('#production-panel [data-action="bulk-clear"]');
+    });
+  }
+}
+
+function selectItems(t) {
+  group("prep");
+  click('#production-panel [data-prep="selection"]');
+  t.after(() => {
+    openProductionPanel();
+    group("prep");
+    click('#production-panel [data-prep="selection"]');
+    group("cat");
+  });
+  toggleCardSelection("prop lamp");
+  assert.equal(bulkBox().value, "Kim");
+  click('#production-panel [data-action="bulk-clear"]');
+}
+
+test("shared: Select items keeps a bulk person a refused Enter left", async t => {
+  await open(t, "shared");
+  const release = hold(t);
+  bulkPerson();
+  press(need("#bulk-person-input"), "Enter");
+  toggleCardSelection("prop mug");
+  release();
+  selectItems(t);
+});
+
+test("shared: a co-writer's removal of the selected item keeps its bulk person for Select items", async t => {
+  await open(t, "shared");
+  bulkPerson();
+  await removeByCoWriter("tags", [currentDocument().productionTags.find(item => item?.name === "Mug").id]);
+  assert.deepEqual(openBoxNames().length, 1);
+  selectItems(t);
+});
+
+test("shared: a co-writer's removal of the selected shot keeps its bulk location", async t => {
+  await open(t, "shared");
+  bulkLocation();
+  await removeByCoWriter("shots", ["b1"]);
+  select("b2");
+  newLocation();
+  assert.equal(need("#broll-bulk-input").value, "Kim");
+  click('#broll-panel [data-action="broll-bulk-clear"]');
+});
+
+for (const [kind, box, begin, off, again] of [
+  ["person", "#bulk-person-input", bulkPerson, clears[2][1], () => { toggleCardSelection("prop lamp"); bulkBox(); }],
+  ["location", "#broll-bulk-input", bulkLocation, shotClears[2][1], () => { select("b2"); newLocation(); }]
+]) {
+  test(`shared: toggling off keeps a bulk ${kind} a refused Enter left`, async t => {
+    await open(t, "shared");
+    const release = hold(t);
+    begin();
+    press(need(box), "Enter");
+    off();
+    release();
+    again();
+    assert.equal(need(box).value, "Kim");
+    if (kind === "person") click('#production-panel [data-action="bulk-clear"]');
+    else click('#broll-panel [data-action="broll-bulk-clear"]');
+  });
+}
+
+for (const [view, start, box, submit] of [
+  ["people", '#workspace [data-add="start"]', "#workspace .sheet-person-name", '#workspace [data-add-form] [type="submit"]'],
+  ["overview", '#workspace [data-ov-crew="start"]', "#workspace [data-ov-crew-form] .sheet-person-name",
+    '#workspace [data-ov-crew-form] [type="submit"]']
+]) {
+  test(`shared: Add on an emptied box in the ${view} crew form gives up the refused name`, async t => {
+    await open(t, "shared");
+    openWorkspace("production", view);
+    const before = content();
+    const release = hold(t);
+    click(start);
+    type(box, "Wrong Name");
+    click(submit);
+    release();
+    type(box, "");
+    click(submit);
+    await nothingWaits(before);
+    assert.deepEqual(crew(), []);
+  });
+}
+
 for (const [view, start, box, submit, cancel] of [
   ["people", '#workspace [data-add="start"]', "#workspace .sheet-person-name", '#workspace [data-add-form] [type="submit"]', '#workspace [data-add="cancel"]'],
   ["overview", '#workspace [data-ov-crew="start"]', "#workspace [data-ov-crew-form] .sheet-person-name",

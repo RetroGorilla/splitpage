@@ -232,8 +232,9 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
       '<input type="text" class="sheet-person-name ev-field" name="name" data-add-first maxlength="60" placeholder="Crew member name…" aria-label="Crew member name">'),
     add: form => {
       const name = field(form, "name").trim();
-      if (!name) return true;
-      return !ports.writers.addPerson(name).held;
+      if (name) return !ports.writers.addPerson(name).held;
+      ports.writers.dropNewPerson();
+      return true;
     }
   });
 

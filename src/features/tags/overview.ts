@@ -210,7 +210,8 @@ export function createOverviewView(ports: OverviewPorts, hooks: OverviewViewHook
         event.preventDefault();
         const field = submitted.elements.namedItem("name") as HTMLInputElement | null;
         const name = field?.value.trim() ?? "";
-        if (name && ports.writers.addPerson(name).held) return;
+        if (!name) ports.writers.dropNewPerson();
+        else if (ports.writers.addPerson(name).held) return;
         const stay = view.empty;
         adding = false;
         kept = null;

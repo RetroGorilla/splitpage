@@ -47,7 +47,7 @@ function harness() {
     setRenaming: log("renaming"), renaming: () => null, setAddingPerson: (v) => { state.adding = v; log("adding")(v); },
     setTagOwner: log("owner"), setTagNotes: log("notes"), queueAutoSave: log("autosave"), sessionShared: () => false, drawing: () => state.drawing,
     acceptTagGhost: log("ghost"), acceptUntaggedMention: log("suggest"),
-    armBulkDelete: log("arm-bulk"), clearProductionSelection: log("clear"),
+    armBulkDelete: log("arm-bulk"), clearProductionSelection: log("clear"), leaveProductionSelection: log("clear"),
     disarmBulkDelete: log("disarm-bulk"), hideTagGhost: log("hide-ghost"), hideTagGhostForScroll: (scrolled) => { calls.push("scroll-ghost:" + (scrolled as Element).id); },
     hideUntaggedPrompt: log("hide-suggest"),
     hideUntaggedPromptForScroll: (scrolled) => { calls.push("scroll-suggest:" + (scrolled as Element).id); },
