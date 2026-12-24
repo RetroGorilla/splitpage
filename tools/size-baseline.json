@@ -55,7 +55,7 @@
 
     {"file":"src/application/editing/undo/undo.ts","function":"createUndo","lines":320},
 
-    {"file":"src/application/recovery/drafts.ts","function":"startDrafts","lines":627},
+    {"file":"src/application/recovery/drafts.ts","function":"startDrafts","lines":618},
 
     {"file":"src/application/recovery/history.ts","lines":882},
     {"file":"src/application/recovery/history.ts","function":"startHistory","lines":827},
@@ -70,7 +70,7 @@
     {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript","lines":808},
     {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript > outcome > (callback of enterSharedSession)","lines":573},
 
-    {"file":"src/core/document/gallery.ts","lines":1150},
+    {"file":"src/core/document/gallery.ts","lines":1147},
 
     {"file":"src/core/flow/flow.ts","lines":1311},
 

@@ -80,7 +80,12 @@ function harness() {
     draftResume: { restorePending: () => state.pending },
     startup: { ready: () => null },
     transitions: { startNew: (arrival) => { arrivals.push(arrival); calls.push(["startNew", arrival]); assert.ok("document" in arrival.from); return { document: arrival.from.document, forkedFrom: null, kept: Promise.resolve(false) }; } },
-    opening: { open: async (opening) => { calls.push(["openDocument", opening]); return true; } },
+    opening: { open: async (opening) => {
+      const file = opening.read ? await opening.read() : opening.file;
+      if (!file) return false;
+      calls.push(["openDocument", { kind: opening.kind, file, handle: opening.handle }]);
+      return true;
+    } },
     text: { productionReaders: { wordCount: () => 1 } },
     notices: notices.notices,
     actions: actions.actions,
@@ -284,7 +289,7 @@ for (const outcome of ["refused", "unreadable", "opened"]) {
       recents: { ...h.ports.recents,
         routeOpen: async () => { h.calls.push(["routeOpen"]); return { where: "this-tab" }; },
         read: async (id) => { h.calls.push(["readFile"]); return { id, name: "Recent.splitpage" } as MalformedDesktopReply<RecentFileData>; } },
-      opening: { open: async (opening) => { h.calls.push(["openDocument", opening]); return outcome === "opened"; } },
+      opening: { open: async (opening) => (await h.ports.opening.open(opening)) === true && outcome === "opened" },
       recentHandle: (entry) => { h.calls.push(["makeDesktopHandle", entry]);
         return { getFile: () => outcome === "unreadable" ? Promise.reject(new Error("EBUSY")) : Promise.resolve(new win.File(["file"], entry.name)) }; } });
     const failures: unknown[] = [];
