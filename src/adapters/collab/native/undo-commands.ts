@@ -1,7 +1,7 @@
 import * as Y from "yjs";
 import type { UndoHold } from "../../../application/editing/undo-control.ts";
 import { nativeBrollUndoFilter } from "./broll-claims.ts";
-import { nativeTagEntryUndoFilter } from "./registry-commands.ts";
+import { nativeTagEntryUndoFilter } from "./tag-entry-undo.ts";
 import { observeNativePress, withNativeCommand } from "./script.ts";
 import type { NativeScript, NativeEditingScript } from "./script.ts";
 import { nativeAvailability, resolveNativeUndoSelection, snapshotNativeUndoAnchor } from "./text-commands.ts";
