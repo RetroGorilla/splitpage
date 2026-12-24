@@ -3,6 +3,12 @@ open
 wait document.querySelectorAll('#rows .row').length > 0
 eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.U=window.__undoTest;window.bp=(id,n)=>({kind:'beat',rowId:id,offset:n});window.clip=(plain,html)=>{const d=new DataTransfer();d.setData('text/plain',plain);if(html)d.setData('text/html',html);return !document.getElementById('writer-doc').dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}))};window.link='<a href="https://example.com/tides" target="_blank" rel="noopener">tides</a>';window.docsLink=link.replace('tides</a>','<u>tides</u></a>');window.docs='<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1"><p dir="ltr"><span style="font-weight:400;white-space:pre-wrap;">The </span><span style="font-weight:700;white-space:pre-wrap;">harbour</span></p><br><p dir="ltr"><span style="font-weight:400;white-space:pre-wrap;">Read </span><a href="https://example.com/tides" style="text-decoration:none;"><span style="color:#1155cc;text-decoration:underline;">tides</span></a></p></b>';window.open2=title=>F.openFile(new File([JSON.stringify({schema:2,title,paragraphsDecided:true,rows:[{id:'a',audioText:'Alpha',visualText:'Wide'},{id:'b',audioText:'Last',paragraphStart:true}]})],'paste.splitpage'));open2('Solo paste')
 wait F.state().title==='Solo paste'
+# A Split cell already takes the words, and keeps the picture of them on the beat.
+eval const cell=document.querySelector('#rows .row[data-id="a"] .audio-cell .cell-editable');cell.focus();const r=document.createRange();r.selectNodeContents(cell);r.collapse(false);getSelection().removeAllRanges();getSelection().addRange(r);const d=new DataTransfer();d.setData('text/plain',' and big');d.setData('text/html',' and <b>big</b>');d.items.add(new File([Uint8Array.from(atob('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg=='),c=>c.charCodeAt(0))],'image.png',{type:'image/png'}));!cell.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}))
+wait F.state().rows[0].audioText==='Alpha and <strong>big</strong>'
+key ctrl KeyZ
+wait F.state().rows[0].audioText==='Alpha'
+
 click #btn-write
 wait W.on()
 
@@ -42,6 +48,23 @@ wait F.state().rows.map(r=>r.audioText).join('|')==='Alpha|\u2022 One|Three'
 key ctrl KeyZ
 wait F.state().rows.map(r=>r.audioText).join('|')==='Alpha|Last'
 
+# Cells copied from a spreadsheet bring a picture of themselves: the words are pasted, one line or several.
+eval window.pic=(plain,html,at)=>{const d=new DataTransfer();if(plain)d.setData('text/plain',plain);d.setData('text/html',html);d.items.add(new File([new Uint8Array([137,80,78,71])],'image.png',{type:'image/png'}));return !(at||document.getElementById('writer-doc')).dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}))}
+eval W.place({anchor:bp('a',5),head:bp('a',5)})
+expect pic('and big','<table><tr><td>and <b>big</b></td></tr></table>')
+wait F.state().rows[0].audioText==='Alpha<br>and <strong>big</strong>'
+key ctrl KeyZ
+wait F.state().rows.map(r=>r.audioText).join('|')==='Alpha|Last'
+eval W.place({anchor:bp('b',0),head:bp('b',4)})
+expect pic('Rope\r\nBoat\r\n','<table><tr><td><b>Rope</b></td></tr><tr><td>Boat</td></tr></table>')
+wait F.state().rows.map(r=>r.audioText).join('|').startsWith('Alpha|<strong>Rope</strong>|Boat')
+key ctrl KeyZ
+wait F.state().rows.map(r=>r.audioText).join('|')==='Alpha|Last'
+# A picture copied from a web page has no words, so nothing is typed into the Writer.
+eval W.place({anchor:bp('b',0),head:bp('b',4)})
+expect pic('','<img src="https://example.com/a.png" alt="Harbour">')
+expect F.state().rows.map(r=>r.audioText).join('|')==='Alpha|Last'
+
 # Paste as plain text stays plain.
 eval W.place({anchor:bp('a',5),head:bp('a',5)})
 expect clip(' big')
@@ -60,4 +83,10 @@ wait S.read().peer.rows.map(r=>r.audioText).join('|')==='AlphaThe <strong>harbou
 expect JSON.stringify(S.read().app)===JSON.stringify(S.read().peer)
 key ctrl KeyZ
 wait S.read().peer.rows.map(r=>r.audioText).join('|')==='Alpha|Last'
+eval W.place({anchor:bp('a',5),head:bp('a',5)})
+expect pic('and big','and <b>big</b>')
+wait S.read().peer.rows[0].audioText==='Alphaand <strong>big</strong>'
+expect JSON.stringify(S.read().app)===JSON.stringify(S.read().peer)
+key ctrl KeyZ
+wait S.read().peer.rows[0].audioText==='Alpha'
 eval S.leave()
