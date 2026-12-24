@@ -16,6 +16,7 @@ import { createViewLifetime } from "../common/view-lifetime.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 
 let ports: FileMenuExportPorts | null = null;
+let availabilitySnapshot: { source: DocumentView; document: ExportDocument } | null = null;
 
 function currentDocument() { return (ports as FileMenuExportPorts).document.current(); }
 function captureExportDocument(options?: Parameters<FileMenuExportPorts["capture"]>[0]) { return (ports as FileMenuExportPorts).capture(options); }
@@ -87,9 +88,12 @@ function exportOptionsFor(action: string | null | undefined) {
 }
 
 function exportActionReason(action: string | null | undefined) {
-  if (!currentDocument()) return "Still loading…";
+  const source = currentDocument();
+  if (!source) return "Still loading…";
   const exporter = exportFormats.byAction(action);
-  return exporter && exporter.reason ? exporter.reason(captureExportDocument()) : "";
+  if (!exporter?.reason) return "";
+  if (availabilitySnapshot?.source !== source) availabilitySnapshot = { source, document: captureExportDocument() };
+  return exporter.reason(availabilitySnapshot.document);
 }
 
 function formatForAction(action: string | null | undefined) {
@@ -681,11 +685,15 @@ function refreshExportDialog() {
 
 export function startExportDialog(given: FileMenuExportPorts): FileMenuExportMount {
   ports = given;
+  availabilitySnapshot = null;
   forgetPictures();
   chosenFormat = null;
   chosenChoice = {};
   returnFocusTo = null;
   const life = createViewLifetime(window);
+  const invalidateAvailability = () => { availabilitySnapshot = null; };
+  life.release(given.document.onChange(invalidateAvailability));
+  life.release(given.document.onReplaced(invalidateAvailability));
   const controls: FileMenuExportMount = {
     captureExportDocument, exportFormatList, exportActionName, isExportAction, lastExportAction, rememberExport,
     exportActionReason, exportSummary, exportFileNameFor, exportDialogOpen, openExportDialog,
@@ -700,6 +708,7 @@ export function startExportDialog(given: FileMenuExportPorts): FileMenuExportMou
       chosenFormat = null;
       chosenChoice = {};
       returnFocusTo = null;
+      invalidateAvailability();
       ports = null;
     }
   };

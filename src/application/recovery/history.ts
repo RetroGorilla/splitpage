@@ -1,13 +1,9 @@
 import type { HistoryInstrumentation, HistoryPendingSnapshot } from "./history-instrumentation.ts";
-import type { HistoryOwner, HistoryOwnerPorts, HistorySnapshotMeta, HistorySnapshotRead, HistorySnapshotReply, HistoryWriteResult, HistoryResolvedBackend, HistoryImportResult } from "./history-ports.ts";
+import type { HistoryOwner, HistoryOwnerPorts, HistorySnapshotMeta, HistorySnapshotRead, HistoryWriteResult, HistoryResolvedBackend, HistoryImportResult } from "./history-ports.ts";
 
 
 type HistoryAddress = { id?: string; docId?: string | null; older?: boolean };
 type HistoryMigrationResult = { migrated: number; removedKey: boolean };
-type HistoryExportSnapshot = { meta: HistorySnapshotReply["meta"]; stateJson: HistorySnapshotReply["stateJson"] };
-type HistoryExportDoc = { docId: string; title: unknown; lastOpenedAt: number; damaged?: number; metas: HistorySnapshotMeta[]; snapshots?: HistoryExportSnapshot[] };
-type HistoryExportBundle = { docs: { docId: string; title: unknown; lastOpenedAt: number; snapshots: HistoryExportSnapshot[] }[]; older: HistoryExportSnapshot[]; truncated: boolean; omittedSnapshots?: number; blobs?: Record<string, HistoryImageData>; missingBlobs?: string[] };
-type HistoryImageData = { mime: string; b64: string };
 type HistoryImportCounts = { -readonly [K in keyof HistoryImportResult]: HistoryImportResult[K] };
 type HistoryCallable = (...args: never[]) => unknown;
 type HistoryOwnerApi = Omit<HistoryOwner, "startHistory">;
@@ -18,6 +14,8 @@ import { refsIn } from "../../../shared/blob-policy.ts";
 import { checksumText } from "../../../shared/text.ts";
 import { historyReadIsTemporary } from "./history-read-errors.ts";
 import { createHistoryPictures, historyImportKept, historyRefsInJson } from "./history-pictures.ts";
+import { historyAddUnstored, historyBlobCost, historyExportError, historyFlattenForExport } from "./history-export.ts";
+import type { HistoryExportBundle, HistoryExportDoc, HistoryExportSnapshot, HistoryImageData } from "./history-export.ts";
 
 function startHistory(ports: HistoryOwnerPorts, instrumentation?: HistoryInstrumentation) {
   let active = true;
@@ -392,26 +390,6 @@ function historyExportCap() {
   return instrumentation ? instrumentation.capacity(HISTORY_EXPORT_CAP_BYTES) : HISTORY_EXPORT_CAP_BYTES;
 }
 
-function historyExportError(code: string, message: string) {
-  const e: Error & { code?: string } = new Error(message);
-  e.code = code;
-  return e;
-}
-
-function historyFlattenForExport(docs: HistoryExportDoc[], olderMetas: HistorySnapshotMeta[]) {
-  const flat: { docId: string | null; id: string; atMs: number; sizeBytes: number }[] = [];
-  docs.forEach(function (d) {
-    (d.metas || []).forEach(function (m) {
-      flat.push({ docId: d.docId, id: m.id, atMs: m.atMs, sizeBytes: Number(m.sizeBytes) || 0 });
-    });
-  });
-  (olderMetas || []).forEach(function (m) {
-    flat.push({ docId: null, id: m.id, atMs: m.atMs, sizeBytes: Number(m.sizeBytes) || 0 });
-  });
-  flat.sort(function (a, b) { return (b.atMs - a.atMs) || (a.id < b.id ? 1 : -1); });
-  return flat;
-}
-
 async function historyAssembleExport(backend: HistoryResolvedBackend, docs: HistoryExportDoc[], olderMetas: HistorySnapshotMeta[], olderDamaged: number, readFailed: (error: unknown) => void) {
   const flat = historyFlattenForExport(docs, olderMetas);
   let total = 0;
@@ -492,7 +470,7 @@ function exportHistoryAll(options?: { allowOmissions?: boolean }) {
           throw historyExportError("no-enumeration",
             "This app's history cannot be listed on this backend (desktop). Export app data from the browser build instead.");
         }
-        return historyBuildExport(backend, ids, readFailed);
+        return historyBuildExport(backend, ids, readFailed).then(out => historyAddUnstored(out, historyLocalEntries()));
       });
     });
   }, function (e) {
@@ -506,10 +484,6 @@ function exportHistoryAll(options?: { allowOmissions?: boolean }) {
     }
     return out;
   });
-}
-
-function historyBlobCost(sha: string, entry: HistoryImageData) {
-  return sha.length + entry.mime.length + (entry as { b64: string }).b64.length + 40;
 }
 
 async function historyExportAttachBlobs(out: HistoryExportBundle, readFailed: (error: unknown) => void) {

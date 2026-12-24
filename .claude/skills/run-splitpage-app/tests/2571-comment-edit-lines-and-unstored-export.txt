@@ -1,0 +1,49 @@
+# A posted comment edited over several lines, a reply that is cancelled, and app data exported while version
+# history storage refuses a version.
+open
+viewport 1440 900
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.H=window.__historyTest;window.A=window.__appDataTest;localStorage.setItem('splitpage-author-name','Ann');F.openFile(new File([JSON.stringify({schema:2,title:'Comment lines',paragraphsDecided:true,rows:[{id:'a',audioText:'Hello',visualText:'Look'}]})],'lines.splitpage'))
+wait F.state().title==='Comment lines'
+eval window.q=selector=>document.querySelector(selector);window.comment=()=>F.state().comments[0];window.editor=()=>q('.comment-body-editor');window.reply=()=>q('.reply-composer .cell-editable');window.end=box=>{box.focus();const r=document.createRange();r.selectNodeContents(box);r.collapse(false);getSelection().removeAllRanges();getSelection().addRange(r);return true};true
+eval (()=>{const c=q('#rows .row[data-id="a"] .audio-cell .cell-editable');c.focus();getSelection().setBaseAndExtent(c.firstChild,0,c.firstChild,5);return true})()
+jsclick #rows .row[data-id="a"] .audio-cell .mini-toolbar [data-cmd="comment"]
+wait !document.getElementById('comment-modal').hidden
+eval (()=>{q("#comment-body-editable").focus();return true})()
+type first note
+jsclick #comment-post
+wait F.state().comments.length===1
+jsclick #btn-comments
+wait !!q('#comments-list [data-action="edit-comment-body"]')
+jsclick #comments-list [data-action="edit-comment-body"]
+wait !!editor()
+expect end(editor())
+key Enter
+type line two
+key shift Enter
+type line three
+eval (()=>{const data=new DataTransfer();data.setData('text/plain','four\nfive');editor().dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:data}));return true})()
+wait editor().innerText.includes('five')
+eval window.seen=editor().innerText.replace(/\n+$/,'');true
+expect seen==='first note\nline two\nline threefour\nfive'
+shot comment-edit-lines
+jsclick #comments-list [data-action="save-comment-body"]
+wait !editor()
+expect q('#comments-list .comment-body').innerText.replace(/\n+$/,'')===seen
+jsclick #comments-list [data-action="toggle-reply"]
+wait !!reply()
+expect end(reply())
+type cancelled words
+jsclick #comments-list [data-action="reply-cancel"]
+wait !reply()
+expect !q('.typed-unsaved')
+jsclick #comments-list [data-action="toggle-reply"]
+wait !!reply()
+expect reply().textContent===''
+eval (async()=>{await H.idle();await H.forceBackend("idb");H.injectFault("quota-always");window.docId=F.docId();return true})()
+jsclick [data-file-action="new"]
+wait F.docId()!==docId
+eval (async()=>{await H.idle();window.bundle=await A.build();window.held=bundle.history.docs.find(d=>d.docId===docId);return true})()
+expect held.snapshots.some(s=>s.stateJson.includes("line two")) && bundle.history.omittedSnapshots===undefined
+eval (async()=>{H.injectFault(null);await H.resetForTest();await A.importText(JSON.stringify(bundle));await H.idle();window.back=await H.listRaw(docId);return true})()
+expect back.length===held.snapshots.length && back.length>0
