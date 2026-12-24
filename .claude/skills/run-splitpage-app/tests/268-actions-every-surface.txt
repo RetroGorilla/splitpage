@@ -69,6 +69,10 @@ sleep 200
 expect localStorage.getItem('splitpage-hide-shot') == 0
 
 # --- Minimise the rundown: its own button, command menu --------------------
+expect !!document.querySelector('.rundown-toggle').closest('.is-min')
+jsclick .rundown-toggle
+sleep 200
+expect localStorage.getItem('splitpage-rundown-min') == 0
 expect !document.querySelector('.rundown-toggle').closest('.is-min')
 jsclick .rundown-toggle
 sleep 200

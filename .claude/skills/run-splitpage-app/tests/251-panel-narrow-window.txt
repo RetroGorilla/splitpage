@@ -23,6 +23,8 @@ open
 viewport 1000 700
 goto /index.html
 wait document.querySelectorAll('#rows .row').length > 0
+# the full strip, brought back from the thin line it starts as
+jsclick #rundown .rundown-toggle
 eval (function(){ var d = document.getElementById('desktop-app-bar-dismiss'); if (d) d.click(); var words = function(k){ var a = []; for (var i = 0; i < k; i++) a.push('word' + (i % 7)); return a.join(' '); }; var rows = []; for (var i = 0; i < 60; i++) rows.push({ id: 'r' + i, visualText: 'B-roll: shot ' + i, audioText: 'Scene ' + i + ' ' + words(8 + (i * 7) % 40), status: i % 3 === 0 ? 'shot' : i % 3 === 1 ? 'ready' : 'todo' }); window.__splitpageFormats.openFile(new File([JSON.stringify({ schema: 2, title: 'The Extraordinarily Long Script Title 40', rows: rows })], 'narrow.splitpage')); return true; })()
 wait document.querySelectorAll('#rundown .rd-block').length === 60
 sleep 400
