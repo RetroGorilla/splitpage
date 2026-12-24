@@ -356,3 +356,22 @@ test("a legacy embedded picture draws in the gallery tile, not the empty Attach 
     assert.equal(document.querySelector('#rows .row[data-id="r1"] .image-clip'), null);
   } finally { mounted.dispose(); }
 });
+
+test("a repaint during a beat drag keeps the drag and its drop marker", () => {
+  const h = armedRows();
+  try {
+    const dragged = document.querySelector<HTMLElement>('#rows .row[data-id="r1"]');
+    const target = document.querySelector<HTMLElement>('#rows .row[data-id="r2"]');
+    assert.ok(dragged && target);
+    dragged.setAttribute("draggable", "true");
+    dragged.classList.add("is-dragging");
+    target.classList.add("drop-after");
+    target.classList.add("just-merged");
+    h.mounted.render();
+    assert.equal(dragged.isConnected && target.isConnected, true);
+    assert.equal(dragged.getAttribute("draggable"), "true");
+    assert.ok(dragged.classList.contains("is-dragging"));
+    assert.ok(target.classList.contains("drop-after"));
+    assert.equal(target.classList.contains("just-merged"), false);
+  } finally { h.mounted.dispose(); }
+});

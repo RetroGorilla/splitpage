@@ -10,36 +10,51 @@ export const CONFLICT_SHOT_FIELDS = ["name", "desc", "notes", "audioRef", "locat
 export type ConflictRecord =
   | { readonly list: "brollShots"; readonly id: string; readonly field: (typeof CONFLICT_SHOT_FIELDS)[number] }
   | { readonly list: "thumbnails"; readonly id: string; readonly field: "name" | "note" }
-  | { readonly list: "titles"; readonly id: string; readonly field: "text" };
+  | { readonly list: "titles"; readonly id: string; readonly field: "text" }
+  | { readonly list: "comments"; readonly id: string; readonly field: "body"; readonly replyId?: string; readonly beatId?: string };
 
 interface RecordHolder {
   readonly brollShots?: unknown;
   readonly packaging?: unknown;
+  readonly comments?: unknown;
 }
 
 const FIELDS: Readonly<Record<ConflictRecord["list"], readonly string[]>> = Object.freeze({
-  brollShots: CONFLICT_SHOT_FIELDS, thumbnails: ["name", "note"], titles: ["text"]
+  brollShots: CONFLICT_SHOT_FIELDS, thumbnails: ["name", "note"], titles: ["text"], comments: ["body"]
 });
 
 export function conflictRecordOf(comment: Readonly<Record<string, unknown>>): ConflictRecord | null {
-  const record = comment["conflictRecord"] as Partial<Record<"list" | "id" | "field", unknown>> | null | undefined;
+  const record = comment["conflictRecord"] as Partial<Record<"list" | "id" | "field" | "replyId" | "beatId", unknown>> | null | undefined;
   if (comment["kind"] !== "conflict" || comment["field"] !== RECORD_CONFLICT_FIELD || !record || typeof record !== "object") return null;
-  const { list, id, field } = record;
-  if (typeof list !== "string" || !Object.hasOwn(FIELDS, list) || !FIELDS[list as ConflictRecord["list"]].includes(String(field))) return null;
-  return cleanId(id) ? { list, id: cleanId(id), field } as ConflictRecord : null;
+  const { list, id, field, replyId, beatId } = record;
+  if (typeof list !== "string" || typeof field !== "string" ||
+    !Object.hasOwn(FIELDS, list) || !FIELDS[list as ConflictRecord["list"]].includes(field)) return null;
+  if (!cleanId(id) || (list === "comments" && replyId !== undefined && !cleanId(replyId))) return null;
+  if (list === "comments") return {
+    list, id: cleanId(id), field: "body", ...(replyId !== undefined && { replyId: cleanId(replyId) }),
+    ...(cleanId(beatId) && { beatId: cleanId(beatId) })
+  };
+  return { list, id: cleanId(id), field } as ConflictRecord;
 }
 
 export function conflictRecordLabel(record: ConflictRecord, name: unknown): string {
+  if (record.list === "comments") return (record.replyId ? "Reply" : "Comment") + (name ? " by " + String(name) : "");
   if (record.list === "titles") return "Packaging title";
   const field = record.list === "brollShots" ? BROLL_EDIT_FIELDS[record.field] : record.field === "name" ? "Name" : "Note";
   return (name ? String(name) : record.list === "brollShots" ? "Unnamed shot" : "Thumbnail") + " · " + field;
 }
 
 export function conflictRecordPlace(comment: Readonly<Record<string, unknown>>): string {
-  return conflictRecordOf(comment)?.list === "brollShots" ? "B-roll" : "Packaging";
+  const record = conflictRecordOf(comment);
+  return record?.list === "comments" ? "Comments" : record?.list === "brollShots" ? "B-roll" : "Packaging";
 }
 
 function heldRecord(doc: RecordHolder, record: ConflictRecord): Record<string, unknown> | undefined {
+  if (record.list === "comments") {
+    const comment = Array.isArray(doc.comments) ? (doc.comments as Record<string, unknown>[]).find(item => item?.id === record.id) : undefined;
+    if (!record.replyId) return comment;
+    return Array.isArray(comment?.replies) ? (comment.replies as Record<string, unknown>[]).find(item => item?.id === record.replyId) : undefined;
+  }
   const list = record.list === "brollShots" ? doc.brollShots : (doc.packaging as Partial<Packaging> | undefined)?.[record.list];
   return Array.isArray(list) ? (list as Record<string, unknown>[]).find(item => item?.id === record.id) : undefined;
 }
@@ -49,10 +64,10 @@ export function conflictRecordValue(doc: RecordHolder, record: ConflictRecord): 
   return held ? String(held[record.field] ?? "") : null;
 }
 
-export function putConflictRecordValue(doc: { brollShots?: unknown; packaging?: unknown }, record: ConflictRecord, value: string): void {
-  if (record.list === "brollShots") {
-    const shot = heldRecord(doc, record);
-    if (shot) shot[record.field] = value;
+export function putConflictRecordValue(doc: { brollShots?: unknown; packaging?: unknown; comments?: unknown }, record: ConflictRecord, value: string): void {
+  if (record.list === "brollShots" || record.list === "comments") {
+    const item = heldRecord(doc, record);
+    if (item) item[record.field] = value;
     return;
   }
   const next = editPackaging(doc.packaging, record.list === "titles" ? editTitle(record.id, value)

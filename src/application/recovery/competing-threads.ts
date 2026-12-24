@@ -4,7 +4,7 @@ import type { DocumentComment, DocumentReply, ValidatedDocument } from "../../co
 import { mergeComments } from "../../core/merge/rows.ts";
 
 function droppedText(base: DocumentComment | undefined, mine: DocumentComment, disk: DocumentComment): DocumentReply[] {
-  const merged = mergeComments(null, { rows: [], comments: [mine] }, { rows: [], comments: [disk] })[0];
+  const merged = mergeComments(null, { rows: [], comments: [mine] }, { rows: [], comments: [disk] }, "prepared-draft")[0];
   const replies = new Map((merged?.replies || []).map(reply => [reply.id, reply.body]));
   const baseReplies = new Map((base?.replies || []).map(reply => [reply.id, reply]));
   const extra: DocumentReply[] = [];
