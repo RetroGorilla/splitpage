@@ -5,6 +5,7 @@ import { personById } from "../../core/production/records.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
 import { createRefusedNames } from "./refused-names.ts";
+import { createUnsentNames } from "./unsent-names.ts";
 import { boxName, holdBox, onScreen, returnBox, sameWords, touched, keepTypedFrom, typedFrom } from "../common/open-boxes.ts";
 import type { TextBox } from "../common/open-boxes.ts";
 import { tagStatusLampHtml } from "../common/tag-status.ts";
@@ -139,7 +140,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
   let drawing = false;
   let submitting = false;
   const refused = createRefusedNames(ports, entries);
-  const unsent = new Map<string, { readonly over: string; readonly from: string; readonly text: string }>();
+  const unsent = createUnsentNames();
   let shown = "";
   let drawn = "";
 
@@ -378,19 +379,16 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     const field = box.getAttribute("data-field");
     if (field === "notes") { ports.writers.setNotes(key, box.value, false, box as HTMLTextAreaElement); syncNoteCells(root, key, box.value); }
     else if (field === "path") { ports.writers.setPath(key, box.value, false, box as HTMLInputElement); syncPath(root, key, box.value); }
-    else if (field === "rename") reviseName(find(key), box);
-  }
-
-  function reviseName(item: PresentedProductionEntry | null, box: TextBox): void {
-    refused.revise(item, box.value, box.defaultValue);
-    if (!item) return;
-    if (box.value === box.defaultValue) unsent.delete(item.id || item.key);
-    else unsent.set(item.id || item.key, { over: box.defaultValue, from: typedFrom(box), text: box.value });
+    else if (field === "rename") {
+      const item = find(key);
+      refused.revise(item, box.value, box.defaultValue);
+      unsent.revise(item, box);
+    }
   }
 
   function giveUp(item: PresentedProductionEntry | null): void {
     refused.drop(item);
-    if (item) unsent.delete(item.id || item.key);
+    unsent.drop(item);
   }
 
   function onFocusOut(event: Event): void {
@@ -448,7 +446,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     if (!box || !item) return;
     const held = holdBox(box);
     if (!held.text.trim()) { box.value = box.defaultValue; giveUp(item); return; }
-    unsent.delete(item.id || item.key);
+    unsent.drop(item);
     refused.write(item, held.text, next => {
       if (!panel || root !== panel) return;
       renaming = next;
@@ -501,9 +499,8 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     release();
     const win = host.ownerDocument.defaultView;
     if (!win) return;
-    const item = find(key), waiting = item && unsent.get(item.id || item.key);
-    // why: words typed over a name the item no longer has would undo that change if saved
-    const left = refused.text(item) ?? (waiting && waiting.over === item.name ? waiting.text : null);
+    const item = find(key), waiting = unsent.waiting(item);
+    const left = refused.text(item) ?? waiting?.text ?? null;
     if (renaming !== key || left !== null) renaming = left === null ? null : key;
     if (armed !== key) armed = null;
     shownBeat = null;
