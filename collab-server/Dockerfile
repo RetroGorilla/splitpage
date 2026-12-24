@@ -9,6 +9,7 @@ COPY docs/help.md docs/help.md
 COPY tools/css-inputs.mjs tools/css-sheets.mjs tools/css-inputs.json tools/main-module.mjs tools/release-hooks.mjs tools/build-preload.mjs tools/
 COPY desktop/preload.ts desktop/relay-setup-preload.ts desktop/
 COPY desktop/relay-setup/index.html desktop/relay-setup/setup.css desktop/relay-setup/
+COPY desktop/tabstrip/chivo-latin.woff2 desktop/tabstrip/chivo-latin-ext.woff2 desktop/tabstrip/
 RUN node build.mjs
 
 FROM node:24.22.1-bookworm-slim
