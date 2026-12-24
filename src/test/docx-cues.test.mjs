@@ -14,7 +14,8 @@ import { spokenText } from "../core/text/projections.ts";
 import { rowSeconds } from "../core/production/timing.ts";
 import { strBytes } from "../adapters/formats/bytes.ts";
 import { zipRead, zipWrite } from "../adapters/formats/zip.ts";
-import { audioDirectionsHtml, buildDocx, docxToRows } from "../adapters/formats/docx.ts";
+import { buildDocx, docxToRows } from "../adapters/formats/docx.ts";
+import { audioDirectionsHtml } from "../adapters/formats/audio-import.ts";
 import { loadTestDocument } from "./_document.mjs";
 
 initTags();
@@ -69,9 +70,12 @@ const ROUND_TRIP_CUES = [["boom"], ["boom"], ["door slam"], ["slam"], [""], [], 
 
 test("Word exports keep literal double parentheses spoken and real directions marked", async () => {
   const audio = "Read ((every word)) aloud. " + DIR("look (up)") + " Keep ((speaking)).";
-  const [row] = await reopened(exported(scriptOf([["", audio]])));
+  const bytes = exported(scriptOf([["", audio]]));
+  const [row] = await reopened(bytes);
   assert.equal(row.audioText, audio);
   assert.equal(spokenText(fromHtml(row.audioText)), "Read ((every word)) aloud. Keep ((speaking)).");
+  const edited = await withDocumentXml(bytes, xml => xml.replace(">Read </w:t>", ">Read ((quietly)) </w:t>"));
+  assert.equal((await reopened(edited))[0].audioText, audio.replace("Read ", "Read " + DIR("quietly") + " "));
   assert.equal(audioDirectionsHtml("Read ((quietly)) aloud."), "Read " + DIR("quietly") + " aloud.");
 });
 

@@ -2,7 +2,7 @@ import type { ExportServices } from "../../application/export/services.ts";
 import type { ExportDocument } from "../../core/document/export-document.ts";
 import type { ImportedRow } from "../../application/formats/import-formats.ts";
 import type { TableCell } from "./export-projections.ts";
-import { audioDirectionsHtml } from "./docx.ts";
+import { audioDirectionsHtml } from "./audio-import.ts";
 import { beatFacts, breakdownRows, breakdownTable, brollTable, commentBodyText } from "./export-projections.ts";
 import { exportBrollBeats, exportComments, exportFacts } from "./export-kit.ts";
 import { makeId } from "../identity/ids.ts";
@@ -219,8 +219,8 @@ export function csvToRows(text: unknown): ImportedRow[] {
   const source = String(text || "").replace(/^\uFEFF/, "");
   const table = parseCsv(source), headLine = source.split(/\r?\n/, 1)[0];
   // why: Excel drops the header's quotes when it saves; a cell with a bare prefix shows an older, unescaped export.
-  const exportedHeader = headLine === CSV_GUARDED_HEAD || headLine === CSV_HEAD.join(",");
-  const guarded = headLine === CSV_GUARDED_HEAD || exportedHeader && !table.some(row => row.some(cell => /^[=+@-]/.test(cell)));
+  const guarded = headLine === CSV_GUARDED_HEAD ||
+    headLine === CSV_HEAD.join(",") && !table.some(row => row.some(cell => /^[=+@-]/.test(cell)));
   const first = table[0];
   if (!first) return [];
   let vi: number, ai: number, start = 0;
@@ -265,7 +265,7 @@ export function csvToRows(text: unknown): ImportedRow[] {
       id: makeId(),
       visualText: escapeHtml(v).replace(/\n/g, "<br>"),
       imageRef: null,
-      audioText: audioDirectionsHtml(escapeHtml(a).replace(/\n/g, "<br>"), exportedHeader ? "balanced" : "simple")
+      audioText: audioDirectionsHtml(escapeHtml(a).replace(/\n/g, "<br>"), "balanced")
     });
   }
   return out;

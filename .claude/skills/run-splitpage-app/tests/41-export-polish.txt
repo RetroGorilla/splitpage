@@ -372,6 +372,7 @@ expect JSON.stringify(F.state().rows.map(function(r){ return { v: __text(r.visua
 # no comment line, heading, author or picture became a row
 expect F.state().rows.every(function(r){ var t = r.visualText + ' ' + r.audioText; return !/RTCOMMENT|RTAFTERPIC|RTREPLY|RTGONE|image unavailable|Comments|Ann|Dee/.test(t); })
 expect F.state().rows.filter(function(r){ return r.imageRef; }).length === 2
+expect F.state().rows[0].imageRef.mime === 'image/jpeg'
 # the one bold word is still bold, not the text "<strong>opening</strong>"
 expect F.state().rows[0].audioText.indexOf('<strong>opening</strong>') !== -1 && F.state().rows[0].audioText.indexOf('&lt;') === -1
 

@@ -71,8 +71,10 @@ export function directionShortcut(cell: CellInput, pos: number): EditedCell | nu
 function applyDirectionShortcut(cell: CellInput, pos: number, balancedOpen?: number): EditedCell | null {
   const at = findDirectionShortcut(cell, pos, balancedOpen);
   if (!at) return null;
-  let next = deleteRange(deleteRange(cell, pos - 2, pos), at.open, at.open + 2);
-  let shift = 2, end = pos - 4;
+  // why: the CSV writer separates the opening delimiter from an opening parenthesis in the direction.
+  const openingSize = balancedOpen !== undefined && projection(cell).startsWith("(( (", at.open) ? 3 : 2;
+  let next = deleteRange(deleteRange(cell, pos - 2, pos), at.open, at.open + openingSize);
+  let shift = openingSize, end = pos - openingSize - 2;
   if (at.spaceAfter) next = insertText(next, end, " ");
   if (at.spaceBefore) {
     next = insertText(next, at.open, " ");
@@ -88,7 +90,10 @@ export function balancedDirectionEnd(text: string, from: number): number {
     switch (text[i]) {
       case "\n":
       case "￼": return -1;
-      case "(": depth++; break;
+      case "(":
+        if (text[i + 1] === "(") return -1;
+        depth++;
+        break;
       case ")":
         if (depth === 0) return i > from && text[i + 1] === ")" && text.slice(from, i).trim() ? i : -1;
         depth--;
@@ -97,7 +102,7 @@ export function balancedDirectionEnd(text: string, from: number): number {
   return -1;
 }
 
-export function importDirections(cell: CellInput, typed: "simple" | "balanced" | "ignore" = "simple"): Run[] {
+export function importDirections(cell: CellInput, typed: "simple" | "balanced" = "simple"): Run[] {
   let out = normalizeCell(cell);
   const chars = explode(out);
   const drop: number[] = [];
@@ -111,13 +116,13 @@ export function importDirections(cell: CellInput, typed: "simple" | "balanced" |
     i = j;
   }
   for (let d = drop.length - 1; d >= 0; d--) out = deleteRange(out, drop[d] as number, (drop[d] as number) + 1);
-  if (typed === "ignore") return out;
   for (let guard = 0; guard < 1000; guard++) {
     const p = projection(out);
     let done = true;
     const re = typed === "balanced" ? /\((?=\()/g : /\(\([^()\n￼]{1,200}\)\)/g;
     let m: RegExpExecArray | null;
     while ((m = re.exec(p)) !== null) {
+      if (typed === "balanced" && p[m.index + 2] === "(") continue;
       const end = typed === "balanced" ? balancedDirectionEnd(p, m.index + 2) : m.index + m[0].length - 2;
       if (end < 0) continue;
       const got = applyDirectionShortcut(out, end + 2, typed === "balanced" ? m.index : undefined);

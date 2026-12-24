@@ -45,7 +45,8 @@ function readsDoubled(runs: readonly Run[], from: number): boolean {
   let end = from;
   while (isDirRun(runs[end])) end++;
   const text = runs.slice(from, end).map(run => run.text).join("");
-  return balancedDirectionEnd(text + "))", 0) === text.length;
+  const padded = text.startsWith("(") ? " " + text : text;
+  return balancedDirectionEnd(padded + "))", 0) === padded.length;
 }
 
 export function toPlainText(cell: CellInput, opts?: PlainTextOptions | null): string {
@@ -58,7 +59,7 @@ export function toPlainText(cell: CellInput, opts?: PlainTextOptions | null): st
       if (omit) { gap = true; return; }
       if (!isDirRun(runs[i - 1])) {
         doubled = opts?.directions === "doubled" && readsDoubled(runs, i);
-        t = (doubled ? "((" : "(") + t;
+        t = (doubled ? (t.startsWith("(") ? "(( " : "((") : "(") + t;
       }
       if (!isDirRun(runs[i + 1])) t += doubled ? "))" : ")";
     }
