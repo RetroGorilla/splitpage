@@ -37,7 +37,7 @@ export interface MarkdownProject {
 type ProjectFileKind = "splitpage" | "html" | "md";
 
 type ParsedProjectFile =
-  | (OpenedProjectState & { readonly kind: ProjectFileKind; readonly docIdEmbedded: boolean })
+  | (OpenedProjectState & { readonly kind: ProjectFileKind; readonly docIdEmbedded: boolean; readonly rowsDiffer?: true })
   | { readonly error: "unreadable" }
   | { readonly error: "not-splitpage" }
   | { readonly error: "cancelled" };
@@ -396,7 +396,11 @@ function rowsFromMarkdownTable(s: ValidatedDocument, table: readonly MarkdownTab
 export async function applyMarkdownProject(proj: MarkdownProject, opts?: ProjectFileOptions | null,
   services: ProjectFileServices = projectFileServices(), pictures?: PreparedImageLookup): Promise<ValidatedDocument | null> {
   const s = proj.state;
-  if (proj.title && proj.title !== markdownHeadingTitle(markdownTitleLine(s.title))) s.title = normalizeDocumentTitle(proj.title, s.titleOrigin);
+  if (proj.title && proj.title !== markdownHeadingTitle(markdownTitleLine(s.title))) {
+    // why: a heading is plain text someone wrote, and under any other origin its words in angle brackets are cut out
+    if (/<[^>]*>/.test(proj.title)) s.titleOrigin = "user";
+    s.title = normalizeDocumentTitle(proj.title, s.titleOrigin);
+  }
 
   if (proj.table.length === s.rows.length) {
     s.rows = rowsFromMarkdownTable(s, proj.table, services, pictures);
@@ -493,7 +497,7 @@ export async function parseProjectFileState(file: ReadableFile, opts?: ProjectFi
 
   const galleryOverflow: GalleryOverflow[] = [];
   const reportOverflow: ReportGalleryOverflow = overflow => { galleryOverflow.push(overflow); };
-  function opened(state: ValidatedDocument, kind: ProjectFileKind, docIdEmbedded: boolean): ParsedProjectFile {
+  function opened(state: ValidatedDocument, kind: ProjectFileKind, docIdEmbedded: boolean): Extract<ParsedProjectFile, OpenedProjectState> {
     return galleryOverflow.length ? { state, kind, docIdEmbedded, galleryOverflow } : { state, kind, docIdEmbedded };
   }
 
@@ -537,11 +541,14 @@ export async function parseProjectFileState(file: ReadableFile, opts?: ProjectFi
     let project: MarkdownProject;
     try { project = migrateMarkdownContents(contents, services, reportOverflow, url => pictures.get(url)); }
     catch { return null; }
-    if (project.table.length !== project.state.rows.length) {
+    const rowsDiffer = project.table.length !== project.state.rows.length;
+    if (rowsDiffer) {
       const tableUrls = new Set(tablePictures);
       for (const url of pictures.keys()) if (!tableUrls.has(url)) pictures.delete(url);
     }
     const reconciled = await applyMarkdownProject(project, opts, services, url => pictures.get(url));
-    return reconciled ? opened(reconciled, "md", project.docIdEmbedded) : { error: "cancelled" };
+    if (!reconciled) return { error: "cancelled" };
+    const parsed = opened(reconciled, "md", project.docIdEmbedded);
+    return rowsDiffer ? { ...parsed, rowsDiffer: true } : parsed;
   } finally { pictures.clear(); }
 }

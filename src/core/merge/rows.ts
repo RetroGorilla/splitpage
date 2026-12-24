@@ -5,6 +5,8 @@ import type { GallerySide } from "../document/gallery.ts";
 import { idMap } from "../document/id-map.ts";
 import { canonicalSourceJson } from "../document/load-ids.ts";
 import type { Clock, IdSource } from "../document/ports.ts";
+import { conflictRecordLabel } from "../document/record-conflict.ts";
+import type { ConflictRecord } from "../document/record-conflict.ts";
 import { escapeHtml, storedImageHtml } from "../document/text-policy.ts";
 import { hasSetLength } from "../document/timing.ts";
 import { MERGED_GALLERY_FIELDS, galleryContentKey, mergeGallery } from "./gallery.ts";
@@ -55,6 +57,7 @@ export interface MergeConflict {
   mine: unknown;
   theirs: unknown;
   name?: string;
+  record?: ConflictRecord;
 }
 
 export interface MergeStats {
@@ -296,7 +299,10 @@ export function mergeComments(base: RowSide | null | undefined, mine: RowSide, t
       } else {
         pick.resolvedBy = null; pick.resolvedAt = null;
       }
-      if (!pick.assignee) pick.assignee = m.assignee || t.assignee || "";
+      const mineAssignee = m.assignee || "", theirAssignee = t.assignee || "";
+      if (b && [mineAssignee, theirAssignee].includes(b.assignee || "")) {
+        pick.assignee = theirAssignee === (b.assignee || "") ? mineAssignee : theirAssignee;
+      } else if (!pick.assignee) pick.assignee = mineAssignee || theirAssignee;
     }
     else if (t && !m) { if (b && commentContentEqual(b, t)) return; pick = jsonCopy(t); }
     else { if (b && commentContentEqual(b, m)) return; pick = jsonCopy(m as MergeComment); }
@@ -313,11 +319,12 @@ export function mergeComments(base: RowSide | null | undefined, mine: RowSide, t
 
 export function conflictComment(c: MergeConflict, ports: CardPorts): MergeComment {
   const image = c.field === "imageRef";
-  const label = c.field === "audioText" ? "Audio" : c.field === "visualText" ? "Visual" :
+  const record = c.record !== undefined, plain = record || c.field === "title";
+  const label = c.record ? conflictRecordLabel(c.record, c.name) : c.field === "audioText" ? "Audio" : c.field === "visualText" ? "Visual" :
     c.field === "title" ? "Title" : c.name === undefined ? "Visual image" : "Picture name “" + c.name + "”";
   const isEmpty = !c.mine;
   const bodyHtml = image ? storedImageHtml(c.mine)
-    : c.field === "title" ? escapeHtml(c.mine || "")
+    : plain ? escapeHtml(c.mine || "").replace(/\n/g, "<br>")
     : (c.mine || "");
   return {
     id: ports.ids.id("c"),
@@ -334,7 +341,8 @@ export function conflictComment(c: MergeConflict, ports: CardPorts): MergeCommen
     kind: "conflict",
     conflictField: label,
     emptyValue: isEmpty,
-    titleValue: c.field === "title" ? (c.mine || "") : c.name,
+    titleValue: plain ? (c.mine || "") : c.name,
+    ...(record && { conflictRecord: c.record }),
     replies: []
   };
 }

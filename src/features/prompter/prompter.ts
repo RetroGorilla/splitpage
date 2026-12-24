@@ -849,7 +849,6 @@ export function openPrompter(): void {
   applyPrompterDefaultSize();
   applyPrompterSize();
   applyPrompterOrientation();
-  fitPrompterBar();
   updatePrompterBeatModeUI();
   if (state.promptBeatMode) cueBeatForCurrentPosition();
   updateVoiceAvailability();

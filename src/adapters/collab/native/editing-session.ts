@@ -488,8 +488,8 @@ export function openEditingSession<S extends NativeEditingScript>(
       anchorNativeText(script, target, from, to, purpose), script, false, "none").run,
     typeText: bind((script: S, range: NativeTextRange, text: string, marks: Marks, stamp?: NativeEditStamp, placement?: NativeTextPlacement) =>
       typeNativeText(script, range, text, marks, stamp, target => beforeTyping(target, text), undo.typingRecorder, placement), writing, false),
-    replaceText: bind((script: S, range: NativeTextRange, runs: readonly Run[], stamp?: NativeEditStamp, placement?: NativeTextPlacement) =>
-      replaceNativeText(script, range, runs, stamp, undefined, undefined, undefined, placement), writing),
+    replaceText: bind((script: S, range: NativeTextRange, runs: readonly Run[], stamp?: NativeEditStamp, placement?: NativeTextPlacement, find?: boolean) =>
+      replaceNativeText(script, range, runs, stamp, undefined, undefined, undefined, placement, false, find), writing),
     writerEdit: bindCompound((script, edit: NativeWriterEdit, stamp: NativeEditStamp) => edits.applyNativeWriterEdit(script, edit, stamp, body)),
     replaceAll: bindCompound(replaceAllNativeText),
     deleteText: bind(deleteNativeText, writing),
@@ -531,7 +531,7 @@ export function openEditingSession<S extends NativeEditingScript>(
     changeRegistry: bind((script: S, change: NativeRegistryChange) => changeNativeRegistry(script, change), writing),
     typeTagField: bind((script: S, change: NativeTagFieldTyping, at: number) =>
       typeNativeTagField(script, change, typed => beforeTagField(typed, at)), writing, false),
-    changePackaging: bind(changeNativePackaging, writing),
+    changePackaging: bind((script: S, change: Parameters<typeof changeNativePackaging>[1]) => changeNativePackaging(script, change), writing),
     closeBroll: bind(closeNativeBroll, adding),
     createComment: bind((script, comment: NativeNewComment) => createNativeComment(script, comment, body), adding),
     createReply: bind((script, comment: string, reply: NativeNewReply) => createNativeReply(script, comment, reply, body), adding),

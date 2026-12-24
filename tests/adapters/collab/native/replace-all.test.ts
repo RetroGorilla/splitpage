@@ -7,7 +7,8 @@ import { projection } from "../../../../src/core/text/runs.ts";
 import { scriptCellOf } from "../../../../src/bootstrap/richtext.ts";
 import { nativeSegmentSpans } from "../../../../src/adapters/collab/native/reader.ts";
 import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
-import type { NativeReplaceAllRange, NativeUndoSelectionInput } from "../../../../src/adapters/collab/native/text-commands.ts";
+import type { NativeUndoSelectionInput } from "../../../../src/adapters/collab/native/text-commands.ts";
+import type { NativeReplaceAllRange } from "../../../../src/adapters/collab/native/replace-all-input.ts";
 import { compoundSeed, settleCompound } from "./compound-harness.ts";
 import { noticeCopy, noticeDeliver, noticeRange } from "./notice-harness.ts";
 

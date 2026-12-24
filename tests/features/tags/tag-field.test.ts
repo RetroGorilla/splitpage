@@ -96,6 +96,18 @@ test("the field says when it opened above the words, so the toolbar can step asi
   assert.equal(view(MUGS, request("mugs", { anchor: box(590) })).handle.element.hasAttribute("data-above"), true);
 });
 
+test("the page carries the mark of a field above the words only while that field is open", options, () => {
+  const box = (top: number) => () => ({ left: 40, top, right: 90, bottom: top + 20, width: 50, height: 20, x: 40, y: top, toJSON: () => ({}) }) as DOMRect;
+  const marked = () => win.document.body.classList.contains("tag-field-above");
+  Object.defineProperty(win, "innerHeight", { configurable: true, value: 600 });
+  view(MUGS, request("mugs", { anchor: box(100) }));
+  assert.equal(marked(), false);
+  const above = view(MUGS, request("mugs", { anchor: box(590) }));
+  assert.equal(marked(), true);
+  above.handle.close(false);
+  assert.equal(marked(), false);
+});
+
 test("the field opens above the words when the on-screen keyboard covers the room below them", options, t => {
   const box = () => ({ left: 40, top: 400, right: 90, bottom: 420, width: 50, height: 20, x: 40, y: 400, toJSON: () => ({}) }) as DOMRect;
   Object.defineProperty(win, "innerHeight", { configurable: true, value: 800 });
