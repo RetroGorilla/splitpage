@@ -80,7 +80,7 @@ export function createNativeHeading(script: NativeScript, at: NativeTextRange, i
   }, refused);
 }
 
-export function renameNativeHeading(script: NativeEditingScript, range: NativeTextRange, name: string): NativeHeadingOutcome {
+export function renameNativeHeading(script: NativeEditingScript, range: NativeTextRange, name: string, beforeWrite?: () => void): NativeHeadingOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refused(unavailable);
   return transactPreparedNativeCommand(script, () => nativeRangeSnapshot(range), checked => {
@@ -89,6 +89,7 @@ export function renameNativeHeading(script: NativeEditingScript, range: NativeTe
     const live = nativeLiveRange(script, checked);
     if (typeof live === "string") return refused(live);
     if (live.text.toString().slice(live.from, live.until) === name) return UNCHANGED;
+    beforeWrite?.();
     if (name.length) live.text.insert(live.from, name, {});
     if (live.until > live.from) live.text.delete(live.from + name.length, live.until - live.from);
     return WRITTEN;

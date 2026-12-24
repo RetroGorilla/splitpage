@@ -18,7 +18,7 @@ import { resetProductionPanel } from "./production.ts";
 import { writeOpenBoxes } from "./open-boxes.ts";
 import { entryCapabilities } from "./capabilities.ts";
 
-export function sessionMergeOwnerPorts(onRestored: SessionMergeOwnerPorts["onRestored"]): SessionMergeOwnerPorts {
+export function sessionMergeOwnerPorts(settleInput: SessionMergeOwnerPorts["settleInput"], onRestored: SessionMergeOwnerPorts["onRestored"]): SessionMergeOwnerPorts {
   return {
     capability: entryCapabilities,
     document: documentReader,
@@ -40,6 +40,7 @@ export function sessionMergeOwnerPorts(onRestored: SessionMergeOwnerPorts["onRes
     },
     identity: { adoptRestoredState, noteMergedDocId: (previous) => { documentIdentityOwner().noteMergedDocId(previous); } },
     writeOpenBoxes,
+    settleInput,
     recovery: { capture: captureRestore, stillOwns: stillRestoring },
     saving: { changes: saveChanges, confirmBaseline },
     autoSave: { dueNow: () => { autoSavePolicy().dueNow(); } },

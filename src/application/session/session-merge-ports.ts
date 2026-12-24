@@ -28,7 +28,7 @@ export interface SnapshotRestoreRequest {
   readonly restoredText?: string | undefined;
 }
 
-export type SnapshotRestoreResult = "busy" | "missing" | "changed" | "corrupt" | "no-backup" | "open-box" | "refused" | "restored" | "unreadable";
+export type SnapshotRestoreResult = "busy" | "missing" | "changed" | "editing" | "corrupt" | "no-backup" | "open-box" | "refused" | "restored" | "unreadable";
 
 export interface SessionMergeSession {
   readonly held: StandaloneDocumentSession["held"];
@@ -54,6 +54,7 @@ export interface SessionMergeOwnerPorts {
   readonly history: Pick<HistoryOwner, "captureSnapshot" | "getHistorySnapshot" | "protectHistorySnapshot">;
   readonly identity: Pick<DocumentIdentityOwner, "noteMergedDocId"> & Pick<IdentityEntry, "adoptRestoredState">;
   readonly writeOpenBoxes: WriteOpenBoxes;
+  readonly settleInput: () => string | null;
   readonly recovery: Operations;
   readonly saving: Pick<SaveCoordinator<unknown, ValidatedDocument>, "changes" | "confirmBaseline">;
   readonly autoSave: Pick<AutoSavePolicy, "dueNow">;

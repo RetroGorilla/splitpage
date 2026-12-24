@@ -18,6 +18,7 @@ import { finishShotLine } from "./finish-shot-line.ts";
 import { documentEntry } from "./ports/document-entry.ts";
 import { entryCapabilities } from "./ports/capabilities.ts";
 import { writeOpenBoxes } from "./ports/open-boxes.ts";
+import { forgetCommentDrafts } from "../../features/comments/comments.ts";
 
 export interface LegacyTransitionPorts {
   readonly live: LiveDocumentPort;
@@ -46,7 +47,7 @@ interface Started {
   readonly operations: Operations;
   readonly sources: LegacyDocumentSources;
   readonly history: HistoryPort;
-  readonly settle: () => void;
+  readonly settle: () => string | null;
   readonly openings: Set<PendingOpening>;
   readonly tickets: ReturnType<typeof createOpeningTickets>;
   readonly openingLifetime: { controller: AbortController | null };
@@ -60,7 +61,7 @@ function running(): Started {
   return started;
 }
 
-export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplacement?: () => void, settle = (): void => {}, leaving?: LeavingPort): () => void {
+export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplacement?: () => void, settle: Started["settle"] = () => null, leaving?: LeavingPort): () => void {
   if (started) throw new Error("The document transitions are already started; stop them first");
   const operations = createOperations({
     session: {
@@ -86,6 +87,9 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     history: ports.history,
     leaving: (outgoing, kept) => {
       if (!kept.reloaded && (!kept.sameId || kept.anotherFile)) unblocking(saveBeforeLeaving);
+      // why: another script, a second file with the same id too, loses these before it is painted;
+      // a reload is the same script even when a file with no id of its own gets a new one
+      if (kept.anotherFile || !kept.sameId && !kept.reloaded) unblocking(forgetCommentDrafts);
       return unblocking(() => leaving?.(outgoing, kept)) ?? Promise.resolve(false);
     }
   });
@@ -119,7 +123,9 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
   const transitions: Transitions<DocumentDestination> = {
     open: arrival => {
       beforeFileReplacement?.();
-      return tellingNotSaved(() => entered(() => original.open(arrival), true));
+      const open = () => entered(() => original.open(arrival), true);
+      // why: a reload replaces the script because the writer asked, so nothing went unnoticed
+      return arrival.reload || arrival.replacedFile ? open() : tellingNotSaved(open);
     },
     startNew: arrival => tellingNotSaved(() => entered(() => original.startNew(arrival), true)),
     recover: recovery => tellingNotSaved(() => entered(() => original.recover(recovery), false)),
@@ -220,7 +226,7 @@ export const documentOpenings: DocumentOpeningActivity = {
   }
 };
 
-export function settleLiveInput(): void { running().settle(); }
+export function settleLiveInput(): string | null { return running().settle(); }
 
 export function keepSnapshot(label: string, doc?: DocumentView | null): unknown {
   if (!doc) {

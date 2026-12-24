@@ -195,7 +195,7 @@ export function restoreConflictCommand(commentId: string, value: ConflictValue, 
         if (!record || conflictRecordValue(doc, record) === null) return null;
         return {
             changes: record.list === "comments" ? commentsChange()
-              : changeSet({ docFields: [record.list === "brollShots" ? "brollShots" : "packaging", "comments"], saveNow: true }),
+              : changeSet({ docFields: [record.list === "brollShots" || record.list === "sections" ? record.list : "packaging", "comments"], saveNow: true }),
           apply: function (live) {
             putConflictRecordValue(live, record, value.text);
             live.comments.splice(commentAt(live, commentId), 1);

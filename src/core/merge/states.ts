@@ -4,7 +4,7 @@ import type { StateField, StrategyId } from "../document/fields.ts";
 import { mergedDocId } from "../document/ids.ts";
 import { mergePersonColors } from "../document/person-colors.ts";
 import type { Clock, IdSource } from "../document/ports.ts";
-import { RECORD_CONFLICT_FIELD } from "../document/record-conflict.ts";
+import { RECORD_CONFLICT_FIELD, conflictRecordOf } from "../document/record-conflict.ts";
 import { LIST_MERGERS, personIdRemap, personSurvives, repointOwners } from "./lists.ts";
 import type { KeepLostEdit, ListMerger, PersonEntry, PersonList, PersonSurvives, TagEntry, TagList } from "./lists.ts";
 import { conflictComment, mergeComments, mergeRows } from "./rows.ts";
@@ -13,6 +13,7 @@ import { mergeChangedSideWins, mergeMaxPlusOne, mergeTargetLength, mergeTheirsWi
 import { mergePackaging } from "./packaging.ts";
 import { listShapedSide, repairArchiveIds } from "./shape.ts";
 import { mergeSceneLayout } from "./scenes.ts";
+import type { SceneNameCards } from "./scenes.ts";
 import type { DocumentScene } from "../document/scenes.ts";
 import { textMergeContext } from "./text-field.ts";
 import type { MergeDecoder } from "./text-field.ts";
@@ -113,6 +114,22 @@ function strategyFor(f: StateField): FieldStrategy {
   return STRATEGIES[f.merge];
 }
 
+function sceneNameCards(base: MergeDoc | null | undefined, mine: MergeDoc, theirs: MergeDoc, conflicts: MergeConflict[]): SceneNameCards {
+  const old = new Set(base?.comments?.map(card => card.id));
+  const held = [mine, theirs].flatMap(doc => doc.comments ?? []).flatMap(card => {
+    const record = old.has(card.id) ? null : conflictRecordOf(card);
+    return record?.list === "sections" ? [{ id: record.id, name: card["titleValue"] }] : [];
+  });
+  return {
+    holds: (id, name) => held.some(card => card.id === id && (name === undefined || card.name === name)),
+    lose: (id, lost, live, was) => {
+      if (held.some(card => card.name === lost)) return;
+      conflicts.push({ rowId: null, field: RECORD_CONFLICT_FIELD, mine: lost, theirs: live, ...(was !== undefined && { base: was }), name: live,
+        record: { list: "sections", id, field: "name" } });
+    }
+  };
+}
+
 export function mergeStateFields(baseSide: ValidatedDocument | null | undefined, mineSide: ValidatedDocument, theirSide: ValidatedDocument, ports: MergePorts): StateMerge {
   const fields = ports.fields || STATE_FIELDS;
   const base = baseSide ? listShapedSide(baseSide, fields) : baseSide;
@@ -130,7 +147,8 @@ export function mergeStateFields(baseSide: ValidatedDocument | null | undefined,
   const original = base && expandArchived(base), left = expandArchived(mine), right = expandArchived(theirs);
   const textCtx = textMergeContext(ports.decode, original, left, right, mergedTags as TagEntry[]);
   const layout = mergeSceneLayout(original, left, right,
-    mergeRows(original, left, right, { text: textCtx, conflicts: conflicts, stats: stats, clock: ports.clock, editor: ports.editor }));
+    mergeRows(original, left, right, { text: textCtx, conflicts: conflicts, stats: stats, clock: ports.clock, editor: ports.editor }),
+    sceneNameCards(base, mine, theirs, conflicts));
   const mineHidden = new Set(archivedBeats(mine).map(row => row.id));
   const theirHidden = new Set(archivedBeats(theirs).map(row => row.id));
   const hidden = new Set([...mineHidden, ...theirHidden]);
@@ -157,7 +175,7 @@ export function mergeStateFields(baseSide: ValidatedDocument | null | undefined,
   fields.forEach(function (f) { strategyFor(f)(f, run); });
   conflicts.forEach(function (c) {
     const card = conflictComment(c, ports);
-    if (c.record?.list !== "comments" || !comments.some(existing => existing.id === card.id)) comments.push(card);
+    if ((c.record?.list !== "comments" && c.record?.list !== "sections") || !comments.some(existing => existing.id === card.id)) comments.push(card);
   });
   repointOwners([run.out.productionTags, run.out.brollShots], personIdRemap(sidePeople, run.out.people as PersonList));
   return { merged: run.out, conflicts: conflicts, stats: stats };

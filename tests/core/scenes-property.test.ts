@@ -94,18 +94,21 @@ test("sections: seeded section operations against scene edits preserve identitie
       }
     }
     const original = documentOf(base), edited = documentOf(sceneSide), other = documentOf(beatSide);
+    const kept = new Set(beatSide.flatMap(group => group.beats));
+    const returned = sceneSide.filter(group => group.id && base.find(item => item.id === group.id)?.name !== group.name &&
+      !beatSide.some(item => item.id === group.id && item.beats.length) && !group.beats.some(id => kept.has(id))).flatMap(group => group.beats.slice(0, 1));
     mergeLaws(base, sceneSide, beatSide, "seed " + initialSeed + " trial " + trial);
     for (const [mine, theirs] of [[edited, other], [other, edited]]) {
       const migration = fakeMigration();
       const state = migrateRows(mergeStateFields(migrateRows(structuredClone(original), migration.ports),
         migrateRows(structuredClone(mine), migration.ports), migrateRows(structuredClone(theirs), migration.ports), fakePorts(() => [])).merged, migration.ports);
       const label = "seed " + initialSeed + " trial " + trial + " operation " + operation + " reversed " + (mine === other);
-      assert.deepEqual(state.rows.map(row => row.id).sort(), other.rows.map(row => row.id).sort(), label + " scene conservation");
+      assert.deepEqual(state.rows.map(row => row.id).sort(), [...kept, ...returned].sort(), label + " scene conservation");
       const groups = sceneGroups(state);
       assert.equal(new Set(groups.map(group => group.scene.id)).size, groups.length, label + " unique identity");
       assert.ok(groups.every(group => state.rows[group.start]?.id === group.scene.firstSceneId && group.end > group.start), label + " first surviving anchor");
       const first = mine === edited ? sceneSide : beatSide, second = mine === edited ? beatSide : sceneSide;
-      const expected = snapshotProjection(base, first, second, sceneSide, beatSide);
+      const expected = snapshotProjection(base, first, second, sceneSide, [...beatSide, { id: "", name: "", beats: returned }]);
       const wanted = documentOf(expected);
       const detail = label + " " + JSON.stringify({ base, sceneSide, beatSide });
       assert.deepEqual(state.rows.map(row => row.id), wanted.rows.map(row => row.id), detail + " complete order");
@@ -140,6 +143,13 @@ function snapshotProjection(base: GroupFixture[], mine: GroupFixture[], theirs: 
       assigned = localGroup === undefined ? incomingGroup ?? "" : incomingGroup === undefined || incomingGroup === original?.id ? localGroup : incomingGroup;
     }
     assignments.set(beat, assigned);
+  }
+  for (const [id, name] of names) {
+    if ([...assignments.values()].includes(id) || present(base, id)?.name === name) continue;
+    const own = [mine, theirs].find(side => present(side, id)?.name === name)?.find(group => group.id === id)?.beats ?? [];
+    const from = assignments.get(own.find(beat => assignments.has(beat)) ?? "");
+    const taken = own.filter(beat => from !== undefined && assignments.get(beat) === from);
+    if (!from || [...assignments].some(([beat, group]) => group === from && !taken.includes(beat))) for (const beat of taken) assignments.set(beat, id);
   }
   const active = new Set([...assignments.values()].filter(id => names.has(id)));
   const wanted = [{ id: "", name: "", beats: [] as string[] }, ...sceneOrder.filter(group => group.id && active.has(group.id)).map(group => ({ id: group.id, name: names.get(group.id) ?? "", beats: [] as string[] }))];
