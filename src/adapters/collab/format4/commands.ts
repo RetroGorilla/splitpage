@@ -387,7 +387,7 @@ function blockKey(s: Format4Session, block: Block) {
   return block.kind === "beat" ? beatKey(block.id) : headingKey(block.id);
 }
 
-export function moveBlocks(s: Format4Session, blocks: readonly Block[], target: Block | null, openingId?: string) {
+export function moveBlocks(s: Format4Session, blocks: readonly Block[], target: Block | null, openingId?: string, includeArchived = false) {
   const ids = blocks.map(block => blockKey(s, block));
   const before = target === null ? null : blockKey(s, target);
   const { winner } = s.order;
@@ -396,14 +396,14 @@ export function moveBlocks(s: Format4Session, blocks: readonly Block[], target: 
     !ids.length ||
     moving.size !== ids.length ||
     (before !== null && moving.has(before)) ||
-    ids.some((id) => !visible(s, id)) ||
+    ids.some((id) => !visible(s, id, includeArchived)) ||
     (before !== null && !visible(s, before))
   )
     return false;
-  const rows = [...s.order.ids()].filter((id) => visible(s, id));
+  const rows = [...s.order.ids()].filter((id) => visible(s, id, includeArchived));
   const beats = openingId === undefined && ids.every(id => id.startsWith("b:"));
   const filled = beats ? headingsWithBeats(rows) : new Set<string>();
-  let end = before === null ? rows.length : rows.indexOf(before);
+  let end = openingId !== undefined && includeArchived ? 0 : before === null ? rows.length : rows.indexOf(before);
   // why: a heading left with no beats is not shown, so a drop at the next scene or the end lands above it, at the
   // end of the shown scene, rather than inside the hidden one
   for (let i = end - 1; beats && (before === null || before.startsWith("h:")) && i >= 0; i--) {
@@ -421,7 +421,7 @@ export function moveBlocks(s: Format4Session, blocks: readonly Block[], target: 
   return structure(s, () => {
     s.roots.order.insert(index, [...preceding, ...moved]);
     if (openingId !== undefined) set(s, headingKey(openingId), "removed", false);
-    for (const key of ids) if (key.startsWith("b:")) rescue(s, key.slice(2));
+    for (const key of ids) if (key.startsWith("b:") && !get(s, key, "archived")) rescue(s, key.slice(2));
     for (const key of filled) if (!still.has(key)) set(s, key, "removed", true);
   });
 }

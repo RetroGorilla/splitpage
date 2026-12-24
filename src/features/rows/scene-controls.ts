@@ -14,6 +14,8 @@ import { boxName, holdBox, openBoxGroup, returnBox, sameName, showStoredAgain, s
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { closeRowMenus } from "./row-menu.ts";
 
+declare const SPLITPAGE_TEST_HOOKS: boolean | undefined;
+
 export interface SceneControlsPorts {
   readonly document: Pick<DocumentReader, "current" | "numbering">;
   readonly edits: Pick<DocumentEdits, "allowed" | "run">;
@@ -38,6 +40,50 @@ function sceneBoxName(sceneId: string | null, input: HTMLInputElement): string {
   return sceneId === null ? boxName("the name of the new scene", "", "the script") : boxName("the new name for the scene", input.defaultValue, "the script");
 }
 
+function shownSceneHeader(doc: Document, id: string): HTMLElement | null {
+  const selector = '.section-header[data-section-id="' + cssAttr(id) + '"]';
+  return doc.querySelector('#writer:not([hidden]) ' + selector) ?? doc.querySelector(selector);
+}
+
+function showSceneHint(doc: Document, active: Element | null, text: string): void {
+  doc.querySelectorAll<HTMLElement>(".section-hint").forEach(el => {
+    const shown = !!active && el.closest(".section-header") === active;
+    el.hidden = !shown; el.textContent = shown ? text : "";
+  });
+  const live = doc.getElementById("section-hint-live");
+  if (live) live.textContent = active ? text : "";
+}
+
+interface SceneReferenceState {
+  readonly drop: { readonly node: Element; readonly mark: string } | null;
+  readonly hint: Element | null;
+  readonly menus: WeakSet<Element>;
+}
+
+let readSceneReference: (() => SceneReferenceState) | null = null;
+export function sceneUiForReference() { return readSceneReference?.() ?? null; }
+
+function watchSceneUi(life: ReturnType<typeof createViewLifetime>, doc: Document, sceneDrop: () => SceneDropBoundary | null) {
+  const menus = new WeakSet<Element>();
+  let hint: Element | null = null, beatTarget: Element | null = null;
+  const read = () => {
+    const drag = sceneDrop();
+    return { drop: drag ? { node: drag.marker, mark: drag.after ? "section-drop-after" : "section-drop-before" }
+      : beatTarget ? { node: beatTarget, mark: "section-drop-before" } : null, hint, menus };
+  };
+  readSceneReference = read;
+  life.release(() => { if (readSceneReference === read) readSceneReference = null; });
+  life.listen(doc, "toggle", event => {
+    if (!event.target.hasAttribute("open")) menus.delete(event.target);
+  }, true);
+  life.listen(doc, "click", event => {
+    const menu = event.target.closest(".section-more > summary")?.parentElement;
+    if (menu?.matches("details:not([open])")) menus.add(menu);
+    else if (menu) menus.delete(menu);
+  }, true);
+  return { hint: (target: Element | null) => { hint = target; }, beat: (target: Element | null) => { beatTarget = target; } };
+}
+
 export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
   readonly hint: (id: string | null, text: string) => void;
   readonly boxes: OpenBoxGroup;
@@ -60,11 +106,10 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
   } | null = null;
   let pointerAway = false;
   const animations = new Map<HTMLElement, Animation>();
-  function header(id: string): HTMLElement | null {
-    const selector = '.section-header[data-section-id="' + cssAttr(id) + '"]';
-    return doc.querySelector('#writer:not([hidden]) ' + selector) ?? doc.querySelector(selector);
-  }
+  const header = (id: string) => shownSceneHeader(doc, id);
+  const reference = typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS ? watchSceneUi(life, doc, () => sceneDrop) : null;
   function clearDrop(): void {
+    reference?.beat(null);
     doc.querySelectorAll(".section-drop-before,.section-drop-after").forEach(el => el.classList.remove("section-drop-before", "section-drop-after"));
   }
   function finishDrag(): void {
@@ -385,6 +430,7 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
     if (!target || !ports.edits.allowed()) { ports.stopScroll(); return; }
     event.preventDefault(); event.stopImmediatePropagation();
     target.marker.classList.add("section-drop-before");
+    reference?.beat(target.marker);
     ports.scroll(drag.clientX, drag.clientY);
   }, true);
   life.listen(doc, "drop", event => {
@@ -417,12 +463,8 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
   return {
     hint(id, text) {
       const active = id ? header(id) : null;
-      doc.querySelectorAll<HTMLElement>(".section-hint").forEach(el => {
-        const shown = !!active && el.closest(".section-header") === active;
-        el.hidden = !shown; el.textContent = shown ? text : "";
-      });
-      const live = doc.getElementById("section-hint-live");
-      if (live) live.textContent = active ? text : "";
+      reference?.hint(active);
+      showSceneHint(doc, active, text);
     },
     boxes,
     reset,

@@ -1,8 +1,9 @@
 import type { DocumentView } from "../../application/session/document-session.ts";
 import type { ShotRowEntry, ShotStrip } from "../../application/shot-hiding.ts";
+import type { DocumentNumbering } from "../../core/document/numbering.ts";
 import { showStored } from "../common/open-boxes.ts";
 import { rowMotionKey } from "./row-motion.ts";
-import type { SceneDivider, SceneRowEntry } from "./scene-rows.ts";
+import { planSceneLabels, type SceneDivider, type SceneRowEntry } from "./scene-rows.ts";
 
 declare const SPLITPAGE_TEST_HOOKS: boolean | undefined;
 
@@ -16,6 +17,7 @@ interface ReconcilerParts<Patch> {
   readonly hasRowSignature: (node: Element) => boolean;
   readonly planRowPatch: (node: Element, row: Row, peer: boolean) => Patch | null;
   readonly commitRowPatch: (node: Element, patch: Patch) => boolean;
+  readonly planUnchangedBeat?: (node: Element, row: Row, beat: DocumentNumbering["beats"][string] | undefined, peer: boolean, now: number) => (() => void) | null;
   readonly newRowEl: (row: Row) => Element;
   readonly nodeFromHtml: (html: string) => Element;
   readonly sceneHeaderHtml: (item: SceneDivider) => string;
@@ -29,10 +31,17 @@ interface RowsStep<Patch> {
   readonly node: Element;
   readonly patch?: Patch;
   readonly scene?: { readonly fresh: SceneHeaderNode; readonly name: string };
+  readonly update?: () => void;
   readonly added?: true;
 }
 
 type RowsPlan<Patch> = { readonly empty: true } | { readonly empty?: undefined; readonly steps: RowsStep<Patch>[]; readonly drop: Element[] };
+type SelectiveRowsPlan<Patch> = RowsPlan<Patch> & { readonly selective: true };
+
+interface SelectiveRows {
+  readonly changedRows: ReadonlySet<string>;
+  readonly numbers: DocumentNumbering["beats"];
+}
 
 function markLongestIncreasing(positions: readonly number[], from: number, to: number, lo: number, hi: number, keep: boolean[]): void {
   const tails: number[] = [], tailAt: number[] = [], prev: Record<number, number> = {};
@@ -80,68 +89,108 @@ function patchSceneHeader(node: SceneHeaderNode, fresh: SceneHeaderNode, name: s
 }
 
 export function createRowsReconciler<Patch>(parts: ReconcilerParts<Patch>) {
+  const committed = new WeakMap<Element, readonly Element[]>();
+
   function planRows(rowsEl: Element, hasRows: boolean, peer: boolean, readEntries: () => readonly SceneRowEntry<Row>[]): RowsPlan<Patch> {
+    return plan(rowsEl, hasRows, peer, readEntries) as RowsPlan<Patch>;
+  }
+
+  function planStructuralRows(rowsEl: Element, hasRows: boolean, peer: boolean,
+    readEntries: () => readonly SceneRowEntry<Row>[], selective: SelectiveRows): SelectiveRowsPlan<Patch> | null {
+    const before = committed.get(rowsEl);
+    if (!before) return null;
+    const attached = [...rowsEl.children].filter(el => !el.matches(".section-rename"));
+    if (attached.length !== before.length || attached.some((el, i) => before[i] !== el)) return null;
+    const next = plan(rowsEl, hasRows, peer, readEntries, selective);
+    return next ? { ...next, selective: true } : null;
+  }
+
+  function plan(rowsEl: Element, hasRows: boolean, peer: boolean,
+    readEntries: () => readonly SceneRowEntry<Row>[], selective?: SelectiveRows): RowsPlan<Patch> | null {
     if (!hasRows) return { empty: true };
     const existing = new Map<string, SceneHeaderNode>();
     const naming = new Map<string, Element>();
     const drop: Element[] = [];
-    Array.prototype.slice.call(rowsEl.children).forEach(function (el: SceneHeaderNode) {
+    for (const child of rowsEl.children) {
+      const el: SceneHeaderNode = child;
       const key: string | null = rowMotionKey(el);
+      if (selective && key && existing.has(key)) return null;
       const reusable = key && !existing.has(key) && (parts.hasRowSignature(el) || key.indexOf("strip:") === 0 || key.indexOf("section:") === 0);
       const beat = el.classList.contains("section-rename") ? el.nextElementSibling : null;
       if (reusable) existing.set(key as string, el);
       else if (beat && beat.classList.contains("row")) naming.set(beat.getAttribute("data-id") as string, el);
       else drop.push(el);
-    });
+    }
 
-    function planBeat(item: ShotRowEntry<Row> | ShotStrip): RowsStep<Patch> {
+    const now = selective ? Date.now() : 0;
+    const seen = selective ? new Set<string>() : null;
+    function planBeat(item: ShotRowEntry<Row> | ShotStrip): RowsStep<Patch> | null {
       const strip = (item as Partial<ShotStrip>).strip;
       const entry = item as ShotRowEntry<Row>;
       const key = strip ? "strip:" + strip.join(",") : "row:" + entry.row.id;
+      if (seen?.has(key)) return null;
+      seen?.add(key);
       const el = existing.get(key);
       if (el) {
         existing.delete(key);
         if (strip) return { node: el };
+        if (selective && !selective.changedRows.has(entry.row.id)) {
+          const update = parts.planUnchangedBeat?.(el, entry.row, selective.numbers[entry.row.id], peer, now);
+          if (update) return { node: el, update };
+        }
         const patch = parts.planRowPatch(el, entry.row, peer);
         if (patch) return { node: el, patch: patch };
+        if (selective) return null;
         drop.push(el);
       }
       if (strip) return { node: parts.nodeFromHtml(parts.hiddenShotStripHtml(strip)) };
       return { node: parts.newRowEl(entry.row), added: true };
     }
     const steps: RowsStep<Patch>[] = [];
-    readEntries().forEach(function (item) {
+    for (const item of readEntries()) {
       if (!("scene" in item)) {
         const named = "row" in item ? naming.get(item.row.id) : undefined;
         if (named) {
           naming.delete((item as ShotRowEntry<Row>).row.id);
           steps.push({ node: named });
         }
-        steps.push(planBeat(item));
-        return;
+        const step = planBeat(item);
+        if (!step) return null;
+        steps.push(step);
+        continue;
       }
       const key = "section:" + item.scene.id;
+      if (seen?.has(key)) return null;
+      seen?.add(key);
       const html = parts.sceneHeaderHtml(item);
       const old = existing.get(key);
       existing.delete(key);
-      if (old?.__splitpageSceneSig === html) { steps.push({ node: old }); return; }
+      if (old?.__splitpageSceneSig === html) { steps.push({ node: old }); continue; }
       const node = parts.nodeFromHtml(html) as SceneHeaderNode;
       node.__splitpageSceneSig = html;
+      if (old && selective) {
+        const labels = planSceneLabels(old, node, item);
+        if (!labels) return null;
+        steps.push({ node: old, update: () => { labels(); old.__splitpageSceneSig = html; } });
+        continue;
+      }
       if (old?.querySelector(".section-rename:not([inert])")) {
         steps.push({ node: old, scene: { fresh: node, name: item.scene.name } });
-        return;
+        continue;
       }
       if (old) drop.push(old);
       steps.push({ node });
-    });
+    }
     existing.forEach(function (el) { drop.push(el); });
     naming.forEach(function (el) { drop.push(el); });
     return { steps: steps, drop: drop };
   }
 
-  function commitRows(rowsEl: Element, plan: RowsPlan<Patch>, pinned: Element | null | undefined, editable: boolean): void {
+  function commitRows(rowsEl: Element, plan: RowsPlan<Patch> | SelectiveRowsPlan<Patch>, pinned: Element | null | undefined, editable: boolean): void {
+    committed.delete(rowsEl);
     if (plan.empty) {
       rowsEl.innerHTML = emptyRowsHtml(editable);
+      committed.set(rowsEl, [...rowsEl.children]);
       if (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) parts.noteOrderChange?.();
       return;
     }
@@ -153,6 +202,7 @@ export function createRowsReconciler<Patch>(parts: ReconcilerParts<Patch>) {
     const nodes = plan.steps.map(function (step) {
       if (step.patch) parts.commitRowPatch(step.node, step.patch);
       if (step.scene) patchSceneHeader(step.node, step.scene.fresh, step.scene.name);
+      step.update?.();
       if (step.added) parts.countNewRow();
       return step.node;
     });
@@ -187,8 +237,10 @@ export function createRowsReconciler<Patch>(parts: ReconcilerParts<Patch>) {
       if (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) parts.noteOrderChange?.();
     });
 
-    rowsEl.querySelectorAll(".cell-editable").forEach(cell => { parts.ensureCaretSpots(cell); });
+    const spotted = "selective" in plan ? plan.steps.flatMap(step => step.patch ? [step.node] : []) : [rowsEl];
+    for (const el of spotted) el.querySelectorAll(".cell-editable").forEach(cell => { parts.ensureCaretSpots(cell); });
+    committed.set(rowsEl, nodes.filter(el => !el.matches(".section-rename")));
   }
 
-  return { planRows, commitRows };
+  return { planRows, planStructuralRows, commitRows };
 }

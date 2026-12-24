@@ -123,6 +123,8 @@ eval U.flush()
 expect U.sizes().undo === window.__u0 + 1
 sleep 300
 expect __same()
+eval window.checkRowsAgainstReference = function (cell) { var differences = window.__renderTest.compareRows(cell); if (differences.length) throw new Error(JSON.stringify(differences)); return true; };
+expect checkRowsAgainstReference()
 
 # A length set in a later minute repaints the gutter's time, and only that.
 eval (function(){ document.activeElement.blur(); U.flush(); return __clockShift(60000); })()
@@ -192,6 +194,7 @@ jsclick #hide-shot-toggle
 wait document.getElementById('hide-shot-toggle').getAttribute('aria-checked') === 'false'
 sleep 300
 expect __same()
+expect checkRowsAgainstReference()
 expect A.pending() === false
 
 quit
