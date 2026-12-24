@@ -373,7 +373,8 @@ eval window.__yBand = scrollY; true
 mouse click ({x: innerWidth - 5, y: 30})
 sleep 300
 expect scrollY < window.__yBand && scrollY > window.__yBand - 200
-mouse down ({x: innerWidth - 5, y: innerHeight - 12})
+eval window.__thumbY = Math.round(innerHeight - 12 - (window.__yBand - scrollY) * (innerHeight - document.querySelector('.topbar').offsetHeight) / document.documentElement.scrollHeight); true
+mouse down ({x: innerWidth - 5, y: window.__thumbY})
 mouse move ({x: innerWidth - 5, y: 400})
 mouse move ({x: innerWidth - 5, y: 0})
 mouse up ({x: innerWidth - 5, y: 0})
