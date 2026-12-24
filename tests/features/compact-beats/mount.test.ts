@@ -25,10 +25,12 @@ function setup(stored: Record<string, string> = {}, working = true) {
     }
   });
   const held: { line: ScriptLine | null; compact: boolean }[] = [];
+  const slides: [boolean, boolean, number][] = [];
   const root = document.getElementById("root") as HTMLElement;
   const compact = (): boolean => root.classList.contains("is-compact-beats");
-  const ports: CompactBeatsPorts = { preferences, changes: notices.changes, holdPlace: (line) => { held.push({ line, compact: compact() }); } };
-  return { document, storage, notices, ports, held, root, compact };
+  const ports: CompactBeatsPorts = { preferences, changes: notices.changes, holdPlace: (line) => { held.push({ line, compact: compact() }); },
+    slide: (paint) => { const before = compact(); paint(); slides.push([before, compact(), held.length]); } };
+  return { document, storage, notices, ports, held, slides, root, compact };
 }
 
 test("compact beats start off, and the toggle paints, stores and takes back one class", () => {
@@ -57,6 +59,15 @@ test("another window's change is followed from the stored value, and a repeated 
   h.notices.emit({ name: "compactBeats", value: "1", elsewhere: true });
   h.notices.emit({ name: "rundownMin", value: "1", elsewhere: false });
   assert.equal(h.held.length, 1);
+});
+
+test("each switch is painted inside one slide, after the place is held, and a stored setting starts without one", () => {
+  const h = setup({ [KEY]: "1" });
+  const owner = createCompactBeats(h.document, h.ports);
+  assert.deepEqual(h.slides, []);
+  owner.toggle();
+  owner.toggle();
+  assert.deepEqual(h.slides, [[true, false, 1], [false, true, 2]]);
 });
 
 test("the switch still works for this visit when nothing can be stored", () => {

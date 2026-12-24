@@ -265,8 +265,7 @@
   }
   .tag-scene.jump-link { gap: 3px; color: var(--text-dim); white-space: nowrap; }
   .tag-beat-group { display: inline-flex; align-items: baseline; gap: 0.6em; max-width: 100%; margin-inline-end: 0.8em; vertical-align: top; }
-  .tag-beat-links { display: inline-flex; flex-wrap: wrap; gap: 0.55em; min-width: 0; }
-  .tag-beat-letter { flex: none; }
+  .tag-beat-links { display: inline-flex; flex-wrap: wrap; gap: 0.55em var(--space-4); min-width: 0; }
   .shoot-detail .tag-beat-group { display: flex; margin-block: 0.4em; }
   .tag-beat-links .tag-scene { min-width: 1.5em; padding-block: 0.15em; }
   .tag-scene.jump-link:hover { color: var(--text); }
@@ -590,7 +589,7 @@
   .tag-entity.is-gear .tag-entity-head { flex: 1; }
   .tag-entity.is-gear .tag-status-pill { flex: none; width: 96px; margin-left: 0; font-size: 12.5px; color: var(--text-faint); }
   .tag-entity.is-gear .tag-status-pill:hover { color: var(--text); }
-  .tag-entity.is-gear .tag-scenes { flex: 0 0 min(150px, 35%); text-align: right; }
+  .tag-entity.is-gear .tag-scenes { flex: 0 0 min(170px, 38%); text-align: right; }
   .tag-entity.is-gear .tag-scene.jump-link { color: var(--text-faint); }
   .tag-entity.is-gear .tag-scene.jump-link:hover { color: var(--text); }
   .tag-entity.is-gear.is-expanded { padding-bottom: var(--space-12); }

@@ -11,7 +11,7 @@ export function mountScriptPlace(window: Window) {
   const document = window.document;
   const requestAnimationFrame = (run: FrameRequestCallback) => window.requestAnimationFrame(run);
   let disposed = false;
-  let placeHold: { put: () => boolean; done?: () => void; frames: number } | null = null;
+  let placeHold: { put: () => boolean; done?: () => void; frames: number; el?: Element } | null = null;
   let placeFrame = 0;
 
   function scriptTopY() {
@@ -51,6 +51,11 @@ export function mountScriptPlace(window: Window) {
       if (place.el.isConnected) scrollTo(place.el, place.y, place.frac);
       return place.el.isConnected;
     });
+    if (placeHold) placeHold.el = place.el;
+  }
+
+  function putScriptPlace(): Element | null {
+    return placeHold?.put() ? placeHold.el ?? null : null;
   }
 
   function hold(put: () => boolean, done?: () => void) {
@@ -105,7 +110,7 @@ export function mountScriptPlace(window: Window) {
   window.addEventListener("touchmove", letGoOfScriptPlace, { passive: true });
   window.addEventListener("keydown", letGoOfScriptPlace, true);
   const turn = mountPhoneTurn(window, { hold });
-  return { holdScriptPlace, keepScriptPlace, sidePanelOpening,releaseScriptPlace: letGoOfScriptPlace, dispose() {
+  return { holdScriptPlace, putScriptPlace, keepScriptPlace, sidePanelOpening,releaseScriptPlace: letGoOfScriptPlace, dispose() {
     if (disposed) return;
     disposed = true;
     turn.dispose();

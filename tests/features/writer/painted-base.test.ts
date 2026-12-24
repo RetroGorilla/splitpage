@@ -22,7 +22,7 @@ test("Writer headings and beat labels continue past scene Z", { timeout: 5000 },
     writer.repaint();
     const headings = Array.from(root.querySelectorAll(".wr-heading"), el => el.getAttribute("data-letter"));
     const beats = Array.from(root.querySelectorAll(".wr-beat"), el => el.getAttribute("data-num"));
-    assert.deepEqual([beats[0], ...beats.slice(-4)], ["A1", "Z1", "AA1", "AB1", "AB2"]);
+    assert.deepEqual([beats[0], ...beats.slice(-4)], ["A.1", "Z.1", "AA.1", "AB.1", "AB.2"]);
     assert.deepEqual([headings[0], ...headings.slice(-3)], ["A", "Z", "AA", "AB"]);
   } finally { writer.dispose(); }
 });

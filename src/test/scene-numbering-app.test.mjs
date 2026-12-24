@@ -72,7 +72,7 @@ test("#1186: an old document reorders, saves and reopens with identity, statuses
   assert.equal(reopened.comments[0].body, "Plain B.8 stays.");
   const expected = ["A.1", "B.1", "B.2", "C.1"];
   assert.deepEqual(ids.map(id => documentReader.numbering().beats[id].full), expected);
-  assert.deepEqual(Array.from(document.querySelectorAll("#rows .row-num"), el => el.textContent), ["A1", "B1", "B2", "C1"]);
+  assert.deepEqual(Array.from(document.querySelectorAll("#rows .row-num"), el => el.textContent), expected);
   assert.equal(document.querySelector("#rows .row-more").getAttribute("aria-label"), "Beat A.1 actions");
   const track = document.querySelector(".rundown-track");
   Object.defineProperty(track, "clientWidth", { configurable: true, value: 1200 });
@@ -86,9 +86,9 @@ test("#1186: an old document reorders, saves and reopens with identity, statuses
   assert.equal(document.querySelector('#broll-list [data-id="bs_added"] .broll-row-name').textContent, "Added");
   openProductionPanel();
   document.querySelector('#production-modes [data-group="cat"]').click();
-  assert.equal(document.querySelector('.tag-scene[data-row="r3"]').textContent, "1");
+  assert.equal(document.querySelector('.tag-scene[data-row="r3"]').textContent, "C.1");
   writer.openWriter();
-  assert.deepEqual(Array.from(document.querySelectorAll("#writer-doc .wr-beat"), el => el.dataset.num), ["A1", "B1", "B2", "C1"]);
+  assert.deepEqual(Array.from(document.querySelectorAll("#writer-doc .wr-beat"), el => el.dataset.num), expected);
   writer.closeWriter();
   present.openPrompter();
   present.setPrompterBeatMode(true);
@@ -117,7 +117,7 @@ test("Remove scene header acts immediately, retains beats, and undoes the first 
   assert.equal(currentDocument().sections, undefined);
   assert.deepEqual(currentDocument().rows, rows.map((row, at) => at === 0 ? { ...row, paragraphStart: true } : row));
   assert.equal(documentReader.numbering().scenes[0].id, null);
-  assert.deepEqual(Array.from(document.querySelectorAll("#rows .row-num"), el => el.textContent), ["A1", "A2"]);
+  assert.deepEqual(Array.from(document.querySelectorAll("#rows .row-num"), el => el.textContent), ["A.1", "A.2"]);
   soloUndo.flush();
   assert.equal(soloUndo.sizes().undo, count + 1);
   soloUndo.undo();
@@ -133,9 +133,9 @@ test("grouped production beats keep full accessible numbers and filmed links", a
   openProductionPanel();
   document.querySelector('#production-modes [data-group="cat"]').click();
   const groups = () => Array.from(document.querySelectorAll('#production-list .tag-beat-group'));
-  assert.deepEqual(groups().map(g => g.querySelector('.tag-beat-letter').textContent), ["A", "B"]);
+  assert.deepEqual(groups().map(g => g.querySelector('button').textContent), ["A.1", "B.1"]);
   assert.deepEqual(groups().map(g => g.querySelectorAll('button').length), [60, 34]);
-  assert.equal(groups()[0].querySelectorAll('button')[13].textContent, "14");
+  assert.equal(groups()[0].querySelectorAll('button')[13].textContent, "A.14");
   assert.match(groups()[0].querySelectorAll('button')[13].getAttribute('aria-label'), /^Beat A\.14 /);
   document.querySelector('#production-modes [data-group="shoot"]').click();
   const scenes = Array.from(document.querySelectorAll('#production-list .shoot-scene'));
@@ -143,7 +143,7 @@ test("grouped production beats keep full accessible numbers and filmed links", a
   assert.deepEqual(scenes.map(g => g.querySelectorAll('button').length), [60, 34]);
   assert.match(document.querySelector('.shoot-progress').textContent, /1 of 94 filmed/);
   const filmed = document.querySelector('#production-list .shoot-beat[data-row="g13"]');
-  assert.equal(filmed.textContent, "14");
+  assert.equal(filmed.textContent, "A.14");
   assert.ok(filmed.querySelector('.tag-scene-tick'));
   assert.equal(filmed.title, filmed.getAttribute('aria-label'));
   assert.match(filmed.title, /^Beat A\.14 /);
@@ -173,7 +173,7 @@ test("shoot groups keep numbered gaps and do not mark an unrelated current beat"
   openProductionPanel();
   document.querySelector('#production-modes [data-group="shoot"]').click();
   const groups = Array.from(document.querySelectorAll('#production-list .shoot-group'));
-  assert.deepEqual(Array.from(groups[0].querySelectorAll('.shoot-beat'), e => e.textContent), ['1', '3']);
+  assert.deepEqual(Array.from(groups[0].querySelectorAll('.shoot-beat'), e => e.textContent), ['A.1', 'A.3']);
   assert.equal(groups[0].querySelector('.is-current'), null);
   assert.equal(groups[2].querySelector('.shoot-beat.is-current').dataset.row, 'b');
   groups[1].querySelector('.shoot-beat[data-row="c"]').focus();

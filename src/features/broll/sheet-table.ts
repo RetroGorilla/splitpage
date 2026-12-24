@@ -14,9 +14,10 @@ interface SheetTable {
   readonly inspectedId: string | null;
   readonly selection: ReadonlySet<string>;
   readonly ownerName: (entry: BrollEntry) => string;
+  readonly cuts: (entry: BrollEntry, groupKey: string) => string;
 }
 
-function cellHtml(col: string, e: BrollEntry, owner: string): string {
+function cellHtml(col: string, e: BrollEntry, owner: string, cuts: () => string): string {
   if (col === "shot") {
     return '<td class="broll-sheet-c-shot"><span class="broll-sheet-num">' + escapeHtml(shotNumberLabel(e)) + '</span>' +
       (e.reshoot ? '<span class="broll-sheet-flag">Reshoot</span>' : '') + '</td>';
@@ -28,7 +29,7 @@ function cellHtml(col: string, e: BrollEntry, owner: string): string {
   if (col === "location") return '<td class="broll-sheet-c-location">' + escapeHtml(e.location) + '</td>';
   if (col === "props") return '<td class="td-wrap broll-sheet-c-props">' + escapeHtml(e.props.map(p => p.name).join(", ")) + '</td>';
   if (col === "owner") return '<td class="broll-sheet-c-owner">' + escapeHtml(owner) + '</td>';
-  if (col === "cuts") return '<td class="td-wrap broll-sheet-c-cuts">' + escapeHtml(e.audioRef) + '</td>';
+  if (col === "cuts") return '<td class="td-wrap broll-sheet-c-cuts">' + cuts() + '</td>';
   return '<td class="td-note broll-sheet-c-notes"><textarea class="broll-sheet-notes-input" rows="1" data-id="' + escapeHtml(e.id) +
     '" data-note-cell="' + escapeHtml("shot:" + e.id) + '" maxlength="' + BROLL_TEXT_MAX + '" placeholder="Add note…" aria-label="' +
     escapeHtml("Notes for " + (e.name || "Untitled shot")) + '">\n' + escapeHtml(e.notes) + '</textarea></td>';
@@ -51,7 +52,7 @@ function rowHtml(e: BrollEntry, t: SheetTable, groupKey: string): string {
   if (t.inspectedId === e.id) classes.push("active");
   if (t.selectMode && t.selection.has(e.id)) classes.push("is-selected");
   const cells = t.order.map((col, i) => {
-    const html = cellHtml(col, e, t.ownerName(e));
+    const html = cellHtml(col, e, t.ownerName(e), () => t.cuts(e, groupKey));
     return i === 0 ? html.replace(/^<td[^>]*>/, open => open + leadHtml(e, t)) : html;
   });
   return '<tr class="' + classes.join(" ") + '" data-id="' + escapeHtml(e.id) + '" data-group="' + escapeHtml(groupKey) + '">' + cells.join("") + '</tr>';
