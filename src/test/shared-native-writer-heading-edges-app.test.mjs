@@ -2,22 +2,28 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { trackGlobalListeners } from "./_global-listener-inventory.mjs";
+import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { createSessionCapabilities } from "../application/session/capabilities.ts";
 import { VIEWER_READ_ONLY } from "../application/collaboration/state.ts";
-import { beatPos, headingPos } from "../core/flow/flow.ts";
+import { backspaceAt, beatPos, headingPos } from "../core/flow/flow.ts";
 import { cellLength } from "../core/text/runs.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { posToDom } from "../features/common/cell-dom.ts";
+import { BEATS_MIME, buildBeatPayload } from "../features/clipboard/beat-clip.ts";
+import { pasteBeatsAt } from "../features/clipboard/beat-select.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
 import { sanitizeHtml, scriptCellOf } from "../bootstrap/richtext.ts";
 import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
+import { writerEditPlan } from "../bootstrap/wiring/native-writer-edit.ts";
+import { setSoloFormat4Enabled, soloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
 import { adoptReplacement, currentDocument, projectedSession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { enterSharedSession, forceLeaveSharedSession, leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
+import { createFlowLoadRuntime } from "../../tests/core/flow/load.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -311,6 +317,17 @@ async function soloAndShared(t, source, run, check) {
   });
 }
 
+async function onEveryEditor(t, source, run, check) {
+  await t.test("legacy solo", t => {
+    const previous = soloFormat4Enabled();
+    setSoloFormat4Enabled(false);
+    try {
+      check(standalone(source, () => { assert.equal(projectedSession(), false); run(t); }));
+    } finally { setSoloFormat4Enabled(previous); }
+  });
+  await soloAndShared(t, source, run, check);
+}
+
 for (const { name, html, notice } of HEADING_REFUSALS) {
   test("Writer: Enter says why a line stays narration after the caret moves within a typing batch, for " + name, t =>
     soloAndShared(t, typingSource(html), t => {
@@ -381,6 +398,196 @@ for (const [name, html] of [["an empty beat", ""], ["bold words", "<strong>Alpha
     }));
 }
 
+const CONVERT = [["Backspace", () => press("Backspace", "deleteContentBackward")],
+  ["Ctrl+Backspace", () => { if (!keydown("Backspace", { ctrlKey: true })) beforeinput("deleteWordBackward"); }]];
+const undoKey = redo => assert.equal(keydown(redo ? "y" : "z", { ctrlKey: true }), true);
+const words = doc => doc.rows.map(row => [row.audioText, !!row.paragraphStart]);
+
+for (const [key, run] of CONVERT) for (const [where, source, scene, expected] of [
+  ["a scene", SOURCE, "s1", [["Alpha <strong>one</strong>.", false], ["Two", false], ["Beta two.", true], ["Gamma three.", false]]],
+  ["the opening scene", OPENING, "s0", [["Open", false], ["Alpha <strong>one</strong>.", true], ["Beta two.", true], ["Gamma three.", false]]]
+]) {
+  test(`Writer: ${key} at the start of ${where}'s heading turns its words into a beat above, in one undo step`, t =>
+    onEveryEditor(t, source, () => {
+      const before = shape(app());
+      select(headingPos(scene, 0));
+      run();
+      const after = shape(app()), fresh = after.rows.find(row => !before.rows.some(old => old.id === row.id));
+      assert.deepEqual(words(after), expected);
+      assert.deepEqual(after.sections, before.sections.filter(section => section.id !== scene));
+      assert.deepEqual(caret(), ["beat", fresh.id, 0, 0]);
+      undoKey();
+      assert.deepEqual(shape(app()), before);
+      assert.deepEqual(caret(), ["heading", scene, 0, 0]);
+      undoKey(true);
+      assert.deepEqual(shape(app()), after);
+      assert.deepEqual(caret(), ["beat", fresh.id, 0, 0]);
+    }, ({ notices }) => assert.deepEqual(notices, [])));
+}
+
+for (const [key, inputType] of [["Delete", "deleteContentForward"], ["Ctrl+Delete", "deleteWordForward"]]) {
+  test(`Writer: ${key} at the end of a heading moves to the scene's first beat and changes nothing`, t =>
+    soloAndShared(t, SOURCE, () => {
+      const before = shape(app());
+      select(headingPos("s1", 3));
+      assert.equal(keydown("Delete", { ctrlKey: key !== "Delete" }), false);
+      const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType });
+      const range = document.createRange();
+      range.setStart(root().querySelector('.wr-heading[data-scene="s1"]').firstChild, 3);
+      range.setEnd(root().querySelector('.wr-beat[data-id="r2"]').firstChild, 0);
+      Object.defineProperty(event, "getTargetRanges", { value: () => [range] });
+      root().dispatchEvent(event);
+      assert.equal(event.defaultPrevented, true);
+      assert.deepEqual(shape(app()), before);
+      assert.deepEqual(caret(), ["beat", "r2", 0, 0]);
+    }, ({ notices }) => assert.deepEqual(notices, [])));
+}
+
+async function agree(f) {
+  applyNativePeerUpdate(f.native, f.peer.encodeState());
+  applyNativePeerUpdate(f.peer, f.native.encodeState());
+  await Promise.resolve();
+  assert.deepEqual(f.native.document(), app());
+  assert.deepEqual(f.peer.document(), app());
+}
+
+const texts = () => app().rows.map(row => row.audioText);
+const names = () => (app().sections ?? []).map(section => section.name);
+const SOURCE_TEXTS = SOURCE.rows.map(row => row.audioText);
+const CONVERTED = ["Alpha <strong>one</strong>.", "Two", "Beta two.", "Gamma three."];
+
+for (const [change, from, to, text, undone] of [
+  ["adding to the name", 3, 3, " more", ["Two more"]],
+  ["replacing the name", 0, 3, "Night", ["Night"]],
+  ["deleting a letter", 2, 3, "", ["Tw"]]
+]) {
+  test(`Writer: Backspace at a heading's start while a co-writer is ${change} hides the rename, and Undo shows it`, async t => {
+    const f = await enter(t);
+    const range = f.peer.commands.anchorText({ beat: "s1", cell: "name" }, from, to);
+    assert.equal(range.kind, "anchored");
+    assert.equal(f.peer.commands.renameHeading(range.range, text).kind, "written");
+    select(headingPos("s1", 0));
+    press("Backspace", "deleteContentBackward");
+    await agree(f);
+    assert.deepEqual(texts(), CONVERTED);
+    assert.deepEqual(names(), []);
+    undoKey();
+    await agree(f);
+    assert.deepEqual(texts(), SOURCE_TEXTS);
+    assert.deepEqual(names(), undone);
+    assert.deepEqual(f.notices(), []);
+  });
+}
+
+function peerConverts(f) {
+  const { ports } = createFlowLoadRuntime(), doc = f.peer.document(), at = headingPos("s1", 0), range = { anchor: at, head: at };
+  const outcome = backspaceAt(doc, at, { ...ports, newId: () => "peerbeat", operations: { id: "peer", by: "peer" } }, { tick: "delete" });
+  const before = f.peer.commands.anchorText({ beat: "s1", cell: "name" }, 0);
+  assert.equal(before.kind, "anchored");
+  const step = f.peer.commands.writerEdit.withSelection(before.range, writerEditPlan(doc, outcome, range, ports),
+    { by: "Peer", at: "2026-01-01T00:00:00.000Z" });
+  assert.equal(step.result.kind, "written");
+}
+
+const CLIENTS = [["the co-writer's id is higher", 3101, 3102], ["the co-writer's id is lower", 3102, 3101]];
+
+for (const [order, mine, theirs] of CLIENTS) for (const first of ["mine", "theirs"]) {
+  test(`Writer: two people turning one heading into a beat at once get one heading back, ${order}, ${first} undone first`, async t => {
+    const f = await enter(t);
+    f.native.ydoc.clientID = mine;
+    f.peer.ydoc.clientID = theirs;
+    peerConverts(f);
+    select(headingPos("s1", 0));
+    press("Backspace", "deleteContentBackward");
+    await agree(f);
+    assert.deepEqual(texts(), [CONVERTED[0], "Two", "Two", ...CONVERTED.slice(2)]);
+    assert.deepEqual(names(), []);
+    const undo = { mine: () => undoKey(), theirs: () => assert.equal(f.peer.commands.undo().kind, "written") };
+    undo[first]();
+    await agree(f);
+    undo[first === "mine" ? "theirs" : "mine"]();
+    await agree(f);
+    assert.deepEqual(texts(), SOURCE_TEXTS);
+    assert.deepEqual(names(), ["Two"]);
+  });
+}
+
+for (const [order, mine, theirs] of CLIENTS) {
+  test(`Writer: a heading a co-writer renames and removes stays removed when it is turned into a beat at once, ${order}`, async t => {
+    const f = await enter(t);
+    f.native.ydoc.clientID = mine;
+    f.peer.ydoc.clientID = theirs;
+    const range = f.peer.commands.anchorText({ beat: "s1", cell: "name" }, 0, 3);
+    assert.equal(f.peer.commands.renameHeading(range.range, "Night").kind, "written");
+    assert.equal(f.peer.commands.removeHeading("s1").kind, "written");
+    select(headingPos("s1", 0));
+    press("Backspace", "deleteContentBackward");
+    await agree(f);
+    assert.deepEqual(texts(), CONVERTED);
+    assert.deepEqual(names(), []);
+  });
+}
+
+test("Writer: a heading turned into a beat keeps its stored name, so restoring it gives the name back", async t => {
+  const f = await enter(t);
+  select(headingPos("s1", 0));
+  press("Backspace", "deleteContentBackward");
+  assert.equal(f.native.commands.restoreHeading("s1").kind, "written");
+  assert.deepEqual(f.native.document().sections.map(section => section.name), ["Two"]);
+});
+
+const typeSpace = (scene, at) => {
+  select(headingPos(scene, at));
+  if (!beforeinput("insertText", " ")) assert.fail("the space was not handled");
+};
+
+for (const [where, at] of [["before", 0], ["after", 3]]) {
+  test(`Writer: Backspace at the start of a heading with a space ${where} its name takes the whole heading`, t =>
+    soloAndShared(t, SOURCE, () => {
+      typeSpace("s1", at);
+      const before = shape(app());
+      assert.equal(before.sections[0].name, at ? "Two " : " Two");
+      select(headingPos("s1", 0));
+      press("Backspace", "deleteContentBackward");
+      assert.deepEqual(names(), []);
+      assert.deepEqual(texts().map(text => text.replace(/&nbsp;|\u00a0/g, " ").trim()), CONVERTED);
+      undoKey();
+      assert.deepEqual(shape(app()), before);
+    }, ({ notices }) => assert.deepEqual(notices, [])));
+}
+
+test("Writer: turning one heading into a beat leaves another heading's spaces alone", t =>
+  soloAndShared(t, OPENING, () => {
+    typeSpace("s0", 0);
+    select(headingPos("s1", 0));
+    press("Backspace", "deleteContentBackward");
+    assert.deepEqual(names(), [" Open"]);
+  }, ({ after }) => assert.deepEqual(after.sections.map(section => section.name), [" Open"])));
+
+test("Split: pasting a copied beat leaves the spaces of the headings alone", t =>
+  soloAndShared(t, OPENING, () => {
+    typeSpace("s0", 0);
+    writerControls().closeWriter();
+    const count = app().rows.length, copied = buildBeatPayload(app(), ["r3"]);
+    const cell = document.querySelector('#rows .cell-editable[data-id="r3"][data-field="audioText"]');
+    assert.equal(pasteBeatsAt({ getData: type => type === BEATS_MIME ? copied.json : "" }, cell), true);
+    assert.equal(app().rows.length, count + 1);
+    writerControls().openWriter();
+  }, ({ after }) => assert.deepEqual(after.sections.map(section => section.name), [" Open", "Two"])));
+
+for (const inputType of ["deleteContentForward", "deleteWordForward"]) {
+  test(`Writer: ${inputType} in a heading whose whole name was just deleted removes the heading`, t =>
+    soloAndShared(t, SOURCE, () => {
+      select(headingPos("s1", 0), headingPos("s1", 3));
+      beforeinput("deleteContentBackward");
+      assert.deepEqual(names(), ["Two"]);
+      assert.equal(root().querySelector('.wr-heading[data-scene="s1"]').textContent, "");
+      beforeinput(inputType);
+      assert.deepEqual(names(), []);
+      assert.deepEqual(texts(), SOURCE_TEXTS);
+      assert.deepEqual(caret(), ["beat", "r2", 0, 0]);
+    }, ({ notices }) => assert.deepEqual(notices, [])));
+}
 test("Split and the title: a typing batch that ends with nothing typed keeps the caret where it was moved", t =>
   soloAndShared(t, typingSource("Alpha one"), t => {
     writerControls().closeWriter();
