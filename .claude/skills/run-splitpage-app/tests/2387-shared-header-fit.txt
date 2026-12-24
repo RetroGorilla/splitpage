@@ -81,7 +81,7 @@ expect fit() && !named()
 viewport 1280 900
 wait window.innerWidth===1280
 eval frame().then(clear)
-expect fit() && !named()
+expect fit() && named()
 shot 2387-header-1280
 viewport 1300 900
 wait window.innerWidth===1300
@@ -137,7 +137,7 @@ expect fit() && !named() && Q('#btn-post .btn-icon').getBoundingClientRect().wid
 # narrowing the bar pixel by pixel takes the names away once, and every width settles at once
 viewport 1300 900
 wait window.innerWidth===1300
-eval window.sweep=async()=>{const bar=Q('.topbar-row');let was=named(),changes=0,bad=0;for(let w=1290;w>=1050;w-=2){bar.style.width=w+'px';await frame();const now=named();if(now!==was)changes++;if(!room())bad++;await frame();if(named()!==now)bad++;was=now;}bar.style.width='';await frame();return changes+' '+bad+' '+named();};true
+eval window.sweep=async()=>{const bar=Q('.topbar-row');await frame();let was=named(),changes=0,bad=0;for(let w=1290;w>=1050;w-=2){bar.style.width=w+'px';await frame();const now=named();if(now!==was)changes++;if(!room())bad++;await frame();if(named()!==now)bad++;was=now;}bar.style.width='';await frame();return changes+' '+bad+' '+named();};true
 expect sweep() == 1 0 true
 
 # another person arriving is measured too, and the Filmed switch keeps its place when a step hides it
@@ -151,6 +151,13 @@ eval frame().then(clear)
 expect Q('#hide-shot-toggle').getBoundingClientRect().width===0 && named()===inSplit
 click #btn-split
 wait document.body.dataset.flowStep==='split'
+
+# one width gives one answer, whether the window came from wider or from narrower
+eval rename('Maximilian Bergstrom');window.seen=async()=>{const bar=Q('.topbar-row');const at=async w=>{bar.style.width=w+'px';await frame();return w+':'+bar.className+':'+Q('#identity-chip').className;};const widths=[];for(let w=1430;w>=800;w-=10)widths.push(w);const down=[];for(const w of widths)down.push(await at(w));const up=[];for(const w of [...widths].reverse())up.unshift(await at(w));bar.style.width='';await frame();return down.filter((x,i)=>x!==up[i]).length+' '+new Set(down.map(x=>x.includes('is-short-steps'))).size;};true
+viewport 1440 900
+wait window.innerWidth===1440
+expect seen() == 0 2
+eval rename('Maximilianne')
 
 # a keystroke in the script neither measures nor repaints the bar
 viewport 1300 900

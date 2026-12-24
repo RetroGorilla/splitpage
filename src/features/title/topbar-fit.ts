@@ -4,7 +4,6 @@ const TIGHT_BELOW = 1360;
 const FIT_CLASSES = ["is-tight-bar", "is-short-steps"];
 
 function fitChip(window: Window, chip: HTMLElement, name: HTMLElement): void {
-  chip.classList.remove("is-dot");
   const limit = Math.floor(parseFloat(window.getComputedStyle(name).maxWidth) || Infinity);
   chip.classList.toggle("is-dot", name.clientWidth < Math.min(name.scrollWidth, limit, SHORTEST_CUT_NAME));
 }
@@ -40,6 +39,8 @@ export function mountTopbarFit(window: Window): { dispose: () => void } {
   const badges = (): string => Array.from(steps.querySelectorAll<HTMLElement>(".comments-badge"), badge => badge.hidden ? "" : badge.textContent).join("|");
   let shownBadges = badges();
   function fit(): void {
+    // why: the steps are measured beside the full name, or one width could answer two ways
+    (chip as HTMLElement).classList.remove("is-dot");
     fitSteps(window, row as HTMLElement, left as HTMLElement);
     fitChip(window, chip as HTMLElement, name as HTMLElement);
   }
