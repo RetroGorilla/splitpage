@@ -343,7 +343,7 @@ test("the time map is monotonic, meets every block's edges, and is to scale in t
   assert.ok(Math.abs(lay.x(lay.blocks[40].start) - X[41]) < 1e-9);
 });
 
-test("the ruler is placed by the time map, and a label too close to the one before it is left off", () => {
+test("the ruler is placed by the time map and picks one step whose labels all fit", () => {
   const beats = [];
   for (let i = 0; i < 150; i++) beats.push({ seconds: 1 });
   beats.push({ seconds: 600 });
@@ -351,12 +351,17 @@ test("the ruler is placed by the time map, and a label too close to the one befo
   const span = rundownSpan(total, 0);
   const plain = rundownTicks(span, s, width);
   const ticks = rundownTicks(span, s, width, lay.x);
-  assert.equal(ticks.length, plain.length);
   ticks.forEach((t) => assert.equal(t.x, Math.round(lay.x(t.seconds) * 10) / 10));
   const labelled = ticks.filter((t) => t.label);
-  for (let i = 1; i < labelled.length; i++) assert.ok(labelled[i].x - labelled[i - 1].x >= 56, labelled[i].label);
+  const majors = ticks.filter((t) => t.major && t.x + 34 <= width);
+  assert.equal(labelled.length, majors.length);
+  const stepSec = labelled[1].seconds - labelled[0].seconds;
+  for (let i = 1; i < labelled.length; i++) {
+    assert.equal(labelled[i].seconds - labelled[i - 1].seconds, stepSec);
+    assert.ok(labelled[i].x - labelled[i - 1].x >= 56, labelled[i].label);
+  }
   assert.ok(labelled.length >= 3);
-  assert.ok(labelled.length < plain.filter((t) => t.label).length, "some labels were left off");
+  assert.ok(labelled.length < plain.filter((t) => t.label).length, "stepped up so every major label fits");
   labelled.forEach((t) => assert.ok(t.x + 34 <= width));
 });
 

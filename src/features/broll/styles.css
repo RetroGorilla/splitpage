@@ -161,6 +161,7 @@
     overflow-wrap: anywhere;
   }
   .broll-row.is-shot .broll-row-name { color: var(--text-dim); }
+  .broll-row-name .number-dot { margin-inline: 0; }
   .broll-row-meta {
     flex: 0 1 auto; max-width: 50%; min-height: 32px;
     display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: var(--space-2) var(--space-10);
@@ -477,7 +478,7 @@
   .sheet .broll-sheet-group-count { margin-left: 8px; color: var(--text-faint); font-weight: 400; font-size: 12px; }
   .sheet .broll-sheet-lead { display: inline-flex; gap: 6px; margin-right: 8px; vertical-align: middle; }
   .sheet .broll-sheet-lead input { margin: 0; cursor: pointer; }
-  .sheet .broll-sheet-num { font: 500 12.5px var(--font-display); font-variant-numeric: tabular-nums; }
+  .sheet .broll-sheet-num { font: 500 12.5px var(--font-display); font-variant-ligatures: none; font-variant-numeric: tabular-nums; }
   .sheet .broll-sheet-flag { display: block; margin-top: 2px; color: var(--danger); font-size: 11px; font-weight: 600; }
   .sheet .broll-sheet-name { display: block; }
   .sheet .broll-sheet-desc { display: block; color: var(--text-faint); font-size: 12.5px; }
@@ -498,6 +499,9 @@
     border: 1px solid transparent; border-radius: var(--radius-sm); background: transparent;
     color: var(--text); font: 400 12.5px var(--font-body); resize: vertical; cursor: text;
   }
+  @supports (field-sizing: content) {
+    .sheet .stbl .broll-sheet-notes-input { field-sizing: content; overflow: hidden; resize: none; }
+  }
   .sheet .stbl .broll-sheet-notes-input::placeholder { color: var(--text-faint); }
   .sheet .stbl .broll-sheet-notes-input:hover { border-color: var(--border); }
   .sheet .stbl .broll-sheet-notes-input:focus {
@@ -507,7 +511,7 @@
   .sheet .broll-insp { display: flex; flex-direction: column; gap: 14px; padding: 14px 16px 20px; }
   .sheet .broll-insp-part:empty { display: none; }
   .sheet .broll-insp-part-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-  .sheet .broll-insp-num { font: 600 13px var(--font-display); font-variant-numeric: tabular-nums; }
+  .sheet .broll-insp-num { font: 600 13px var(--font-display); font-variant-ligatures: none; font-variant-numeric: tabular-nums; }
   .sheet .broll-insp-num.is-orphan { color: var(--danger); }
   .sheet .broll-insp-jump { border: 0; background: transparent; color: var(--visual); font: 500 12.5px var(--font-body); cursor: pointer; }
   .sheet .broll-insp-jump:hover { text-decoration: underline; text-underline-offset: 3px; }

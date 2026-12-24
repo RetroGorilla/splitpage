@@ -102,6 +102,7 @@
   --shadow: 0 24px 60px -20px rgba(23, 22, 19, 0.3);
 
   --font-display: "Chivo Mono", ui-monospace, "SF Mono", Consolas, monospace;
+  font-variant-ligatures: none;
   --font-body: Chivo, "Helvetica Neue", "Segoe UI", sans-serif;
   --font-script: "Atkinson Hyperlegible Next", "Atkinson Hyperlegible", Verdana, sans-serif;
   color-scheme: light;

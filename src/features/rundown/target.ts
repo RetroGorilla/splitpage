@@ -48,6 +48,27 @@ let lastOverlayShape = "";
 let labelWidth = 0;
 const LABEL_GAP_PX = 4;
 const STYLE_ATTR = / style="[^"]*"/g;
+const CROSSED_CLASS = "is-crossed";
+const BLOCK_LABELS = ".rd-num, .rd-len, .rd-stat, .rd-snip";
+
+function markCrossedLabels(layer: HTMLElement, line: HTMLElement | null) {
+  const blocks = layer.parentElement?.querySelector(".rundown-blocks");
+  if (!blocks) return;
+  for (const el of blocks.querySelectorAll("." + CROSSED_CLASS)) {
+    el.classList.remove(CROSSED_CLASS);
+  }
+  if (!line) return;
+  const lineRect = line.getBoundingClientRect();
+  if (!lineRect.height) return;
+  const left = lineRect.left - 1;
+  const right = lineRect.right + 1;
+  for (const label of blocks.querySelectorAll(BLOCK_LABELS)) {
+    const r = label.getBoundingClientRect();
+    if (r.width > 0 && r.left < right && r.right > left) {
+      label.classList.add(CROSSED_CLASS);
+    }
+  }
+}
 
 export function paintTargetOverlay() {
   const layer = document.getElementById("rundown-overlay");
@@ -71,16 +92,21 @@ export function paintTargetOverlay() {
     label.style.left = parts.lineX + "px";
     if (!labelWidth) labelWidth = label.offsetWidth || 0;
     label.classList.toggle("is-right", parts.lineX < labelWidth + LABEL_GAP_PX);
+    markCrossedLabels(layer, line);
     return;
   }
   layer.innerHTML = html;
   lastOverlayShape = shape;
-  if (!parts) return;
+  if (!parts) {
+    markCrossedLabels(layer, null);
+    return;
+  }
   const built = layer.querySelector<HTMLElement>(".rd-target-label");
   if (built) {
     labelWidth = built.offsetWidth || 0;
     built.classList.toggle("is-right", parts.lineX < labelWidth + LABEL_GAP_PX);
   }
+  markCrossedLabels(layer, layer.querySelector<HTMLElement>(".rd-target-line"));
 }
 
 export function setTargetLength(seconds: number | null | undefined) {

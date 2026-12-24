@@ -208,7 +208,7 @@
 }
 #rundown {
   --rundown-toggle-w: 96px;
-  padding-right: calc(var(--rundown-toggle-w) + var(--space-16));
+  padding-right: calc(var(--rundown-toggle-w) + var(--space-20) + var(--space-8));
 }
 #rundown.is-min {
   --rundown-toggle-w: 132px;
@@ -218,7 +218,7 @@
 .rundown-toggle {
   position: absolute;
   top: 0;
-  right: var(--space-8);
+  right: var(--space-20);
   bottom: 0;
   z-index: 1;
   display: flex;
@@ -266,7 +266,7 @@
   left: 0;
   right: 0;
   width: auto;
-  padding-right: var(--space-8);
+  padding-right: var(--space-20);
 }
 #rundown.is-min .rundown-toggle-label { width: auto; white-space: nowrap; }
 #rundown.is-min .rundown-toggle-face { padding: var(--space-2) var(--space-8); }
@@ -306,9 +306,11 @@
   position: absolute;
   top: 0;
   bottom: 0;
+  z-index: 2;
   width: 0;
   border-left: 1px dashed var(--text);
 }
+.rd-block :is(.rd-num, .rd-len, .rd-stat, .rd-snip).is-crossed { visibility: hidden; }
 .rd-target-delta {
   display: none;
   padding: 0 5px;

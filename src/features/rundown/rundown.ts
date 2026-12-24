@@ -259,16 +259,38 @@ function tickStep(pxPerSecond: number): TickStep {
   return step;
 }
 
+function nextTickStep(step: TickStep): TickStep {
+  const i = TICK_STEPS.indexOf(step);
+  if (i >= 0 && i + 1 < TICK_STEPS.length) return TICK_STEPS[i + 1] as TickStep;
+  return [step[0] * 2, step[1] * 2];
+}
+
+function majorLabelsFit(
+  step: TickStep,
+  spanSeconds: number,
+  pxPerSecond: number,
+  widthPx: number,
+  timeX?: TimeMap | null
+): boolean {
+  let prev = -Infinity;
+  for (let s = 0; s <= spanSeconds; s += step[1]) {
+    const x = typeof timeX === "function" ? tenth(timeX(s)) : Math.round(s * pxPerSecond);
+    if (x + LABEL_ROOM_PX > widthPx) break;
+    if (x - prev < LABEL_MIN_GAP_PX) return false;
+    prev = x;
+  }
+  return true;
+}
+
 export function rundownTicks(spanSeconds: number, pxPerSecond: number, widthPx: number, timeX?: TimeMap | null): Tick[] {
   if (!(pxPerSecond > 0)) return [];
-  const step = tickStep(pxPerSecond);
+  let step = tickStep(pxPerSecond);
+  while (!majorLabelsFit(step, spanSeconds, pxPerSecond, widthPx, timeX)) step = nextTickStep(step);
   const out: Tick[] = [];
-  let lastLabel = -Infinity;
   for (let s = 0; s <= spanSeconds; s += step[0]) {
     const x = typeof timeX === "function" ? tenth(timeX(s)) : Math.round(s * pxPerSecond);
     const major = s % step[1] === 0;
-    const label = major && x + LABEL_ROOM_PX <= widthPx && x - lastLabel >= LABEL_MIN_GAP_PX ? formatDuration(s) : "";
-    if (label) lastLabel = x;
+    const label = major && x + LABEL_ROOM_PX <= widthPx ? formatDuration(s) : "";
     out.push({ seconds: s, x: x, major: major, label: label });
   }
   return out;
