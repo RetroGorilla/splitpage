@@ -16,7 +16,7 @@ export interface NotSavedOffer {
   readonly key: string | null;
   readonly fileName: string | undefined;
   readonly message: string;
-  readonly read: () => Promise<NotSavedText>;
+  readonly read: (enter: (raw: unknown) => ValidatedDocument) => Promise<NotSavedText>;
   readonly shown?: (notice: Notice) => void;
   readonly done?: () => void;
 }

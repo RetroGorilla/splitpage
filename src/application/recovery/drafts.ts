@@ -454,6 +454,10 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     return true;
   }
 
+  function sameDocContent(a: DocumentView | null | undefined, b: DocumentView | null | undefined): boolean {
+    return sameDraftContent(a, b, migrateRows);
+  }
+
   async function restoreFileDraft(t: HeaderedDraft, mine: ValidatedDocument, base: ValidatedDocument | null, origin: TakenOrigin, ctx: OperationContext, enter: () => ValidatedDocument): Promise<DraftRestoreOutcome> {
     const missingName = missingFileName(mine, origin);
 
@@ -477,14 +481,14 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
 
     const opening: DraftOpening = { kind: "file", file: file, handle: handle, parsed: parsed, options: { skipSnapshot: true, silent: true } };
 
-    if (sameDraftContent(mine, disk, migrateRows)) {
+    if (sameDocContent(mine, disk)) {
       void countRestore(openDocument(opening));
       documentLocation().markWrittenOut(!!t.header.docIdWrittenOut);
       showToast(alreadySavedNotice(disk, file.name), "ok");
       return "nothing-unsaved";
     }
 
-    if (sameDraftContent(base, disk, migrateRows)) {
+    if (sameDocContent(base, disk)) {
       void countRestore(openDocument(opening));
       documentTransitions().restore({ from: { document: enter() } });
       documentLocation().markWrittenOut(!!t.header.docIdWrittenOut);
@@ -507,12 +511,11 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     if (saveChanges() !== editsBeforeBackup) return keptDraft.afterEdit();
 
     void countRestore(openDocument(opening));
-    const diskCopy = cloneState(disk);
     const merged = await applyStashedWork(prepared.disk, { base: prepared.base, mine: prepared.mine }, {
       recovery: true,
       commentMerge: "prepared-draft",
       undoPointKept: undoPoint,
-      newBase: diskCopy,
+      newBase: cloneState(disk),
       historyFrom: mine.docId,
       chips: true,
       noAutoSave: true,
@@ -651,7 +654,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
         return applyTakenDraft(taken);
       },
       noteChange: function () { noteDraftChange(); },
-      sameDocContent: (a: DocumentView | null | undefined, b: DocumentView | null | undefined) => sameDraftContent(a, b, migrateRows)
+      sameDocContent: sameDocContent
     },
     dispose: function () {
       if (!ports) return;

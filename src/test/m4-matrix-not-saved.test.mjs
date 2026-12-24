@@ -82,11 +82,16 @@ async function versionText(docId, label) {
   return JSON.parse((await historyOwner().getHistorySnapshot({ docId, id: entry.id })).stateJson);
 }
 
-function begin(t, format4, title = "Untitled Script") {
+function begin(t, format4, title = "Untitled Script", broll = false) {
   const docId = freshId();
   for (const key of records()) localStorage.removeItem(key);
   document.getElementById("toast-host").textContent = "";
-  openSolo(t, source(title, "Refused.", docId), { format4 });
+  const raw = source(title, "Refused.", docId);
+  if (broll) {
+    raw.rows[0].visualText = "B-roll: drone";
+    raw.brollShots = [{ id: "bs1", name: "drone", origin: "script", notes: "Dawn" }];
+  }
+  openSolo(t, raw, { format4 });
   documentLocation().markWrittenOut(false);
   t.after(() => { delete window.showSaveFilePicker; });
   assert.equal(projectedSession(), format4);
@@ -138,8 +143,10 @@ for (const format4 of [false, true]) {
   });
 
   beat("a dismissed notice stays away until the next start, and still opens the text then", async (t) => {
-    begin(t, format4);
+    const keptId = begin(t, format4, "Untitled Script", true);
     await refuse();
+    const saved = await versionText(keptId, KEPT);
+    assert.equal(saved.rows[0].visualText, "B-roll: drone");
     await dismiss();
     assert.deepEqual([offers().length, records().length], [0, 1]);
     startNewScript();
@@ -151,6 +158,8 @@ for (const format4 of [false, true]) {
     assert.ok(said(/“Typed\. Refused\.” was not saved to picked\.splitpage and is still kept as a script of its own\./));
     await press(OPEN);
     assert.equal(textOf(), "Typed. Refused.");
+    assert.match(currentDocument().rows[0].visualText, /data-broll-id="bs1"/);
+    assert.equal(currentDocument().brollShots[0].notes, "Dawn");
     assert.equal(currentDocument().title, "Untitled Script");
     assert.equal(records().length, 0);
   });

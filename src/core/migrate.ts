@@ -202,14 +202,14 @@ function shotRenamesFor(shots: readonly Bag[], rows: readonly ProductionRow[], r
   return wanted;
 }
 
-function markSavedShotLines(s: ValidatedDocument, readers: ProductionReaders, saved: ReadonlyMap<string, string>): void {
+function markSavedShotLines(s: ValidatedDocument, readers: ProductionReaders, saved: ReadonlyMap<string, string | undefined>): void {
   if (!saved.size) return;
   const plan = planBrollAnchorsInState(s, readers, { id: () => "", docId: () => "" });
   for (const row of s.rows) {
     if (!row.visualText) continue;
     const cell = readers.cellOf(row.visualText);
     const todo = brollAnchorTodo(cell, row.id, plan).filter(({ found: { line, marker }, id }) =>
-      !marker.key && saved.has(id) && !line.items.some(item =>
+      !marker.key && !!saved.get(id) && !line.items.some(item =>
         item.pos < line.start + (marker.strip ?? 0) && (item.atom || Object.keys(item.marks).length)));
     if (todo.length) row.visualText = toHtml(anchorBrollCell(cell, todo).cell);
   }

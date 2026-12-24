@@ -36,7 +36,7 @@ export interface NotSavedCopiesPorts {
     readonly take: (key: string) => Promise<boolean>;
     readonly drop: (key: string) => void;
   };
-  readonly migrate: (raw: unknown) => ValidatedDocument;
+  readonly migrate: (raw: unknown, entering?: boolean) => ValidatedDocument;
   readonly open: (doc: ValidatedDocument, keep: string, notice: string) => boolean;
   readonly now: () => number;
   readonly report: (error: unknown) => void;
@@ -117,11 +117,11 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
     try { return ports.history.keep(label, doc); } catch (error) { ports.report(error); return null; }
   }
 
-  async function readStored(record: NotSavedRecord): Promise<NotSavedText> {
+  async function readStored(record: NotSavedRecord, migrate = ports.migrate): Promise<NotSavedText> {
     const stored = await ports.history.getHistorySnapshot({ docId: record.docId, id: record.versionId });
     if (stored === "unreadable") return "unavailable";
     let doc: ValidatedDocument | null = null;
-    try { doc = stored ? draftMigrate(stored.stateJson, ports.migrate) : null; } catch (error) { ports.report(error); }
+    try { doc = stored ? draftMigrate(stored.stateJson, migrate) : null; } catch (error) { ports.report(error); }
     if (doc) return doc;
     // why: dropping the record of a text still stored would put it out of reach,
     // so only a working history that no longer lists the version can say it is gone
@@ -154,7 +154,7 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
       return true;
     };
     if (elsewhere()) return;
-    const doc = await given.read();
+    const doc = await given.read(raw => ports.migrate(raw, true));
     if (!active || elsewhere()) return;
     if (doc === "gone") { dropGone(key, fileName); return; }
     if (doc === "unavailable") {
@@ -181,7 +181,7 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
     if (kept.settledElsewhere(key)) { finish(docId); return; }
     offer({
       key, fileName: refusal?.fileName, message: offerText(refusal ? refused(refusal, doc) : wasNotSaved(doc) + ".", record !== null),
-      read: function () { return Promise.resolve(cloneState(doc)); },
+      read: function (enter) { return Promise.resolve(enter(cloneState(doc))); },
       shown: function (notice) { text.notice = notice; },
       done: function () { if (left.get(docId) === text) finish(docId); }
     });
@@ -340,7 +340,7 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
           key,
           fileName: record.fileName,
           message: wasNotSaved(found, record.fileName) + " and is still kept as a script of its own.",
-          read: function () { return readStored(record); }
+          read: function (enter) { return readStored(record, enter); }
         });
       }
     },

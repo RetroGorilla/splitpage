@@ -51,7 +51,7 @@ export function createUnstoredWords(ports: UnstoredWordsPorts) {
     ports.offer({
       key: record && recordKey(record), fileName: lost ? lost.fileName : file?.name,
       message: offerText(lost?.sentence ?? changesNotSaved(doc, file?.name), record !== null),
-      read: function () { return Promise.resolve(cloneState(doc)); },
+      read: function (enter) { return Promise.resolve(enter(cloneState(doc))); },
       shown: function (notice) { words.notice = notice; },
       done: function () {
         unstored.delete(words);
