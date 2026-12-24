@@ -31,6 +31,7 @@ param(
 )
 
 $ErrorActionPreference = 'Stop'
+. (Join-Path $PSScriptRoot 'edge-names.ps1')
 if ($env:SPLITPAGE_FREEZE_CACHES -eq '1') { $FreezeCaches = [switch]$true }
 if ($env:SPLITPAGE_DOCUMENT_GUARD -eq '1') { $DocumentGuard = [switch]$true }
 if (-not $Root)    { $Root = (Resolve-Path (Join-Path $PSScriptRoot '..\..\..')).Path }
@@ -208,7 +209,7 @@ function Start-Edge {
   )
   if (-not $Headed) { $a = @('--headless=new') + $a }
   $script:EdgeProc = Start-Process -FilePath $exe -ArgumentList $a -PassThru -WindowStyle Hidden
-  Log "edge pid=$($script:EdgeProc.Id) cdp=$CdpPort headless=$(-not $Headed)"
+  Log "edge pid=$($script:EdgeProc.Id) cdp=$CdpPort headless=$(-not $Headed) profile=$(Split-Path -Leaf $script:UserDataDir)"
 }
 
 # ------------------------------------------------------------------------- cdp
@@ -835,10 +836,12 @@ try {
   if ($script:UserDataDir) {
     try {
       $dir = Split-Path -Leaf $script:UserDataDir
-      Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" -ErrorAction Stop |
-        Where-Object { $_.CommandLine -and $_.CommandLine -like "*$dir*" } |
-        ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-    } catch {}
+      $left = @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" -ErrorAction Stop |
+        Where-Object { $_.CommandLine -and $_.CommandLine -like "*$dir*" })
+      $left | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+      if ($left) { Wait-Process -Id $left.ProcessId -Timeout 5 -ErrorAction SilentlyContinue }
+      Remove-EdgeProfileName $dir
+    } catch { Log "edge clean-up failed: $($_.Exception.Message)" }
   }
   if ($script:UserDataDir -and (Test-Path $script:UserDataDir)) {
     Start-Sleep -Milliseconds 300
