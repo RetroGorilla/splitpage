@@ -372,6 +372,7 @@ expect JSON.stringify(F.state().rows.map(function(r){ return { v: __text(r.visua
 # no comment line, heading, author or picture became a row
 expect F.state().rows.every(function(r){ var t = r.visualText + ' ' + r.audioText; return !/RTCOMMENT|RTAFTERPIC|RTREPLY|RTGONE|image unavailable|Comments|Ann|Dee/.test(t); })
 expect F.state().rows.filter(function(r){ return r.imageRef; }).length === 2
+expect F.state().rows[0].imageRef.mime === 'image/jpeg'
 # the one bold word is still bold, not the text "<strong>opening</strong>"
 expect F.state().rows[0].audioText.indexOf('<strong>opening</strong>') !== -1 && F.state().rows[0].audioText.indexOf('&lt;') === -1
 
@@ -425,5 +426,19 @@ eval (async function(){ await F.openFile(new File([window.__blobs[window.__blobs
 wait F.state().title === 'Format round trip'
 expect JSON.stringify(F.state().rows.map(function(r){ return [r.visualText, r.audioText]; })) === __fm1
 expect JSON.stringify(F.state().rows.map(function(r){ return { v: __marks(r.visualText), a: __marks(r.audioText) }; })) === JSON.stringify(__fmBefore)
+
+eval (async function(){ const c = document.createElement('canvas'); c.width = 1200; c.height = 200; c.getContext('2d').fillRect(0,0,120,120); window.__maskFile = await new Promise(resolve => c.toBlob(resolve, 'image/png')); window.__maskAudio = 'Read ((every word)) aloud. <span class="stage-dir">look (up)</span>'; await F.openFile(new File([JSON.stringify({schema:2,title:'Transparent mask',rows:[{id:'mask',audioText:__maskAudio,visualImage:c.toDataURL('image/png')}]})],'mask.splitpage')); window.__nBlobs = window.__blobs.length; return true; })()
+wait F.state().title === 'Transparent mask' && F.state().rows[0].imageRef?.width === 1200
+jsclick #btn-file
+jsclick #file-menu [data-file-action="export-docx"]
+wait window.__blobs.length > window.__nBlobs
+eval (function(){ window.__maskDocx = window.__blobs[window.__blobs.length-1]; const dt = new DataTransfer(); dt.items.add(new File([__maskFile], 'mask.png', {type:'image/png'})); document.querySelector('#rows .row .visual-media').dispatchEvent(new DragEvent('drop', {bubbles:true,cancelable:true,dataTransfer:dt})); return true; })()
+wait F.state().rows[0].moreImages?.[0]?.imageRef?.width === 1000
+eval window.__maskRef = F.state().rows[0].moreImages[0].imageRef; true
+eval (async function(){ await F.openFile(new File([__maskDocx],'mask.docx')); return true; })()
+wait F.state().rows[0].id !== 'mask' && !!F.state().rows[0].imageRef
+expect F.state().rows[0].audioText === __maskAudio
+expect F.state().rows[0].imageRef.mime === 'image/png' && F.state().rows[0].imageRef.width === 1000 && F.state().rows[0].imageRef.height === 167
+expect F.state().rows[0].imageRef.sha256 === __maskRef.sha256
 
 quit

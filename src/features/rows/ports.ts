@@ -71,6 +71,7 @@ export interface BeatMediaPorts {
   readonly notices: Pick<NoticePort, "show">;
   readonly ownership: Operations;
   readonly pictures: Pick<PictureStore, "internDataUrl" | "persist">;
+  readonly compressPicture: (file: File) => Promise<string>;
   readonly cells: Pick<CellEditing<Element>, "editGallery">;
   readonly text: Pick<TextServices<HTMLElement>, "storedHtmlFromDom">;
   readonly selection: CellSelectionPort;

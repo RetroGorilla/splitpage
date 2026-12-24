@@ -7,7 +7,8 @@ import type { DocumentRow } from "../../core/document/validated.ts";
 import type { PlainTextOptions } from "../../core/text/projections.ts";
 import type { ExportRun } from "./export-kit.ts";
 import type { BreakdownRow, CommentBody, BeatFacts } from "./export-projections.ts";
-import { internDataUrl, queuePersist } from "../storage/02c-blobs.ts";
+import { intern, internDataUrl, queuePersist } from "../storage/02c-blobs.ts";
+import { BEAT_PICTURE_MAX_DIM, compressBeatPicture } from "../images/image-compress.ts";
 import { rowImage } from "../../core/document/media.ts";
 import { isOtherFileLink, morePictureRefs, rowVideoLinks } from "../../core/document/gallery.ts";
 import { imageDims, sniffImageMime } from "../../../shared/blob-policy.ts";
@@ -28,21 +29,18 @@ import {
 import { capturedPicture, capturedRowPicture } from "./export-assets.ts";
 import { beatFacts, scriptSceneFacts } from "./export-projections.ts";
 import { strBytes } from "./bytes.ts";
+import { audioDirectionsHtml, LITERAL_CLOSE_PAREN_HTML, LITERAL_OPEN_PAREN_HTML, noDirectionsHtml } from "./audio-import.ts";
 import { xmlEscape } from "./xml.ts";
 import { beatPictureSize, jpegSize, safeAspect } from "./docx-picture-size.ts";
 import { zipRead, zipWrite } from "./zip.ts";
 import type { ZipEntry } from "./zip.ts";
 import { makeId } from "../identity/ids.ts";
 import { exportServices } from "../../application/export/services.ts";
-import { escapeHtml, plainText, safeHref } from "../../core/document/text-policy.ts";
+import { escapeHtml, safeHref } from "../../core/document/text-policy.ts";
 import { DEFAULT_WPM } from "../../core/document/timing.ts";
 import { formatDuration, pad2 } from "../../core/production/timing.ts";
-import { flattenCues, importCues, withoutCues } from "../../core/text/cues.ts";
-import { importDirections } from "../../core/text/directions.ts";
-import { setMark } from "../../core/text/edits.ts";
-import { toHtml } from "../../core/text/html.ts";
+import { withoutCues } from "../../core/text/cues.ts";
 import { OMIT_CLOSES, toDocxRuns, toPlainText } from "../../core/text/projections.ts";
-import { cellLength } from "../../core/text/runs.ts";
 
 type Row = Frozen<DocumentRow>;
 type Margins = Partial<Record<"top" | "left" | "bottom" | "right", number>>;
@@ -67,6 +65,7 @@ interface PicturePart extends Drawing { w: number; h: number }
 interface Media { bytes: Uint8Array; ext: string }
 interface RunOptions {
   annotate?: { nums: Readonly<Record<string, number>>; open: Record<string, boolean> };
+  preserveLiterals?: boolean;
   cues?: string | null | undefined;
   directions?: string | null | undefined;
   pPr?: string;
@@ -121,6 +120,8 @@ function fitColumnWidths(totalWidth: number, minChars: readonly number[], header
 }
 
 const DIRECTION_STYLE = "SplitpageDirection";
+const LITERAL_PAREN_STYLE = "SplitpageLiteralParen";
+const LITERAL_CUE_PAREN_STYLE = "SplitpageLiteralCueParen";
 const DIRECTION_COLOR = "6B6A65";
 
 function omitDirectionRuns(runs: ExportRun[]): ExportRun[] {
@@ -203,6 +204,7 @@ function docxRunsXml(html: unknown, rels: Relationships, opts?: RunOptions): str
     runs = toDocxRuns(cell);
   }
   if (opts.directions === "omit") runs = omitDirectionRuns(runs);
+  const preserveLiterals = opts.preserveLiterals && runs.map(r => r.text).join("").includes("((");
   let out = "<w:p>" + (opts.pPr ? "<w:pPr>" + opts.pPr + "</w:pPr>" : "") + (opts.lead || "");
   runs.forEach(function (r) {
     if (r.text === "\n") { out += "<w:r>" + (r.dir ? rPrXml({ style: DIRECTION_STYLE }) : "") + "<w:br/></w:r>"; return; }
@@ -239,7 +241,9 @@ function docxRunsXml(html: unknown, rels: Relationships, opts?: RunOptions): str
       p.u = "single";
       p.uColor = tag.color;
     }
-    const run = textRunXml(text, p);
+    const literalStyle = r.cue ? LITERAL_CUE_PAREN_STYLE : LITERAL_PAREN_STYLE;
+    const run = preserveLiterals && !r.dir && /[()]/.test(text) ? text.split(/([()])/).filter(Boolean)
+      .map(piece => textRunXml(piece, piece === "(" || piece === ")" ? { ...p, style: literalStyle } : p)).join("") : textRunXml(text, p);
     if (r.href) out += '<w:hyperlink r:id="' + rels.addLink(r.href) + '">' + run + "</w:hyperlink>";
     else out += run;
     if (ann && r.markers) out += markerRunsXml(r.markers);
@@ -486,7 +490,7 @@ export function buildDocx(doc: ExportDocument, assets?: ExportAssets | null): Ui
     });
     visual += docxVideoLinksXml(rowVideoLinks(row), rels);
     visual += docxRunsXml(row.visualText, rels, { annotate: ann, sz: VISUAL_SZ, pPr: '<w:spacing w:after="0"/>' });
-    const audio = docxRunsXml(row.audioText, rels, { annotate: ann, pPr: '<w:spacing w:after="0"/>' });
+    const audio = docxRunsXml(row.audioText, rels, { annotate: ann, preserveLiterals: true, pPr: '<w:spacing w:after="0"/>' });
     rowsXml += "<w:tr>" + (beatLineEstimate(row) <= KEEP_WHOLE_LINES ? "<w:trPr><w:cantSplit/></w:trPr>" : "") +
       beatCellXml(required(beats[idx])) + docxCellXml(visual, COL_VISUAL) + docxCellXml(audio, COL_AUDIO) +
       readCellXml(required(beats[idx])) + "</w:tr>";
@@ -808,7 +812,7 @@ function packDocx(doc: ExportDocument, body: string, links: readonly string[], m
     { name: "docProps/core.xml", data: strBytes(corePropsXml(title, day)) },
     { name: "docProps/app.xml", data: strBytes(APP_PROPS_XML) },
     { name: "word/document.xml", data: strBytes(documentXml) },
-    { name: "word/styles.xml", data: strBytes(stylesXml()) },
+    { name: "word/styles.xml", data: strBytes(stylesXml(documentXml.includes(LITERAL_PAREN_STYLE) || documentXml.includes(LITERAL_CUE_PAREN_STYLE))) },
     { name: "word/settings.xml", data: strBytes(SETTINGS_XML) },
     { name: "word/theme/theme1.xml", data: strBytes(THEME_XML) },
     { name: "word/footer1.xml", data: strBytes(footerXml(title)) },
@@ -872,6 +876,7 @@ export function buildNarrationDocx(doc: ExportDocument, opts?: NarrationOptions 
     }
     const number = doc.numbering.beats[row.id]?.full ?? "";
     body += docxRunsXml(row.audioText, rels, Object.assign({
+      preserveLiterals: true,
       pPr: '<w:pStyle w:val="' + NARRATION_STYLE + '"/><w:ind w:left="0" w:hanging="' + BEAT_NO_HANG + '"/>',
       lead: '<w:r><w:rPr><w:rStyle w:val="' + BEAT_NO_STYLE + '"/><w:color w:val="' + PRINT_COLORS.faint + '"/><w:sz w:val="16"/></w:rPr>' +
         '<w:t xml:space="preserve">' + number + "</w:t><w:tab/></w:r>"
@@ -921,6 +926,7 @@ function docxFlag(props: Element | null | undefined, name: string): boolean {
 
 // why: saving an export in Word gives each of its styles the style's name without spaces as its id.
 const WORD_SAVED_STYLE_IDS: ReadonlyMap<string, string> = new Map([
+  ["Literalparenthesis", LITERAL_PAREN_STYLE], ["Literalcueparenthesis", LITERAL_CUE_PAREN_STYLE],
   ["Documentdetails", META_STYLE], ["Stagedirection", DIRECTION_STYLE], ["Soundcue", CUE_STYLE], ["Soundcuedirection", CUE_DIRECTION_STYLE],
   ["Commentmarker", MARKER_STYLE], ["B-rollkey", BROLL_STYLE], ["Beatnumber", BEAT_NO_STYLE], ["Scenenumber", BEAT_NO_STYLE]
 ]);
@@ -956,7 +962,7 @@ function docxParaToHtml(pEl: Element, linkMap: LinkMap, opts?: ImportOptions): s
   function runToHtml(rEl: Element, href: string | null | undefined): string {
     if (isDroppedRun(rEl)) return "";
     const props = rEl.getElementsByTagNameNS(W_NS, "rPr")[0];
-    let b = false, i = false, u = false, s = false, mark = false, dir = false, cue = false, chip = false;
+    let b = false, i = false, u = false, s = false, mark = false, dir = false, cue = false, chip = false, literal = false;
     if (props) {
       b = docxFlag(props, "b");
       i = docxFlag(props, "i");
@@ -967,6 +973,8 @@ function docxParaToHtml(pEl: Element, linkMap: LinkMap, opts?: ImportOptions): s
       if (rsv === DIRECTION_STYLE.toLowerCase()) { dir = true; i = false; }
       if (rsv === CUE_DIRECTION_STYLE.toLowerCase()) { dir = true; i = false; cue = true; }
       if (rsv === CUE_STYLE.toLowerCase()) cue = true;
+      if (rsv === LITERAL_PAREN_STYLE.toLowerCase()) literal = true;
+      if (rsv === LITERAL_CUE_PAREN_STYLE.toLowerCase()) { literal = true; cue = true; }
       if (rsv === BROLL_STYLE.toLowerCase()) { b = false; chip = true; }
       if (u && own && colouredUnderline(props)) u = false;
     }
@@ -980,6 +988,7 @@ function docxParaToHtml(pEl: Element, linkMap: LinkMap, opts?: ImportOptions): s
       else if (ln === "noBreakHyphen") piece += "-";
     });
     if (chip) piece = piece.replace(CHIP_PAD_ENDS, "");
+    if (literal) piece = piece.replaceAll("(", LITERAL_OPEN_PAREN_HTML).replaceAll(")", LITERAL_CLOSE_PAREN_HTML);
     if (!piece) return "";
     if (mark) piece = "<mark>" + piece + "</mark>";
     if (s) piece = "<s>" + piece + "</s>";
@@ -1377,16 +1386,26 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
   });
   flush();
 
-  async function pictureAt(target: string): Promise<ImageRef | null> {
+  async function readPicture(target: string): Promise<ImageRef | null> {
     try {
       const path = target.indexOf("/") === 0 ? target.slice(1) : "word/" + target;
       const imgBytes = await zip.get(path);
       if (!imgBytes) return null;
-      const raw = bytesToDataUrl(imgBytes, mimeForPath(path));
-      const rec = internDataUrl(await toJpegDataUrl(raw));
+      const mime = sniffImageMime(imgBytes);
+      if (!mime) return null;
+      const dims = imageDims(imgBytes);
+      // why: keeping an already-sized JPEG avoids cumulative loss on each reopen.
+      const rec = mime === "image/jpeg" && dims && Math.max(dims.width, dims.height) <= BEAT_PICTURE_MAX_DIM
+        ? intern(imgBytes)
+        : internDataUrl(await compressBeatPicture(new Blob([imgBytes as Uint8Array<ArrayBuffer>], { type: mime }), true));
       if (rec) queuePersist([rec.sha256]);
       return rec;
     } catch (e) { return null; }
+  }
+  const pictures = new Map<string, ImageRef | null>();
+  async function pictureAt(target: string): Promise<ImageRef | null> {
+    if (!pictures.has(target)) pictures.set(target, await readPicture(target));
+    return pictures.get(target) ?? null;
   }
   for (const row of rows) {
     const pendingTarget = row._pendingImage;
@@ -1403,89 +1422,20 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
     }
     (pendingLinks || []).forEach(function (l) { more.push({ links: [isOtherFileLink(l) ? l : { ...l, poster: true }] }); });
     if (more.length) row.moreImages = more;
-    row.audioText = audioDirectionsHtml(row.audioText, { markedOnly: marksEveryCue });
+    row.audioText = audioDirectionsHtml(row.audioText, "simple", { markedOnly: marksEveryCue });
     row.visualText = noDirectionsHtml(row.visualText);
   }
 
   return { title: title, rows: rows, looseText: "" };
 }
 
-export function audioDirectionsHtml(html: string, word?: { markedOnly: boolean }): string {
-  if (!html) return html;
-  const dirs = html.indexOf("((") !== -1 || html.indexOf("stage-dir") !== -1;
-  const cues = /(sfx|music)[ \t\u00a0]*:/i.test(plainText(html)) || (!!word && html.indexOf("audio-cue") !== -1);
-  if (!dirs && !cues) return html;
-  let c = exportServices().fromHtml(html);
-  if (dirs) c = importDirections(c);
-  if (cues) c = word ? importCues(c, true, wordCueLines(html, word.markedOnly)) : importCues(c);
-  return toHtml(c);
+function stylesXml(literalParens: boolean): string {
+  const literalStyles = '<w:style w:type="character" w:customStyle="1" w:styleId="' + LITERAL_PAREN_STYLE + '"><w:name w:val="Literal parenthesis"/></w:style>' +
+    '<w:style w:type="character" w:customStyle="1" w:styleId="' + LITERAL_CUE_PAREN_STYLE + '"><w:name w:val="Literal cue parenthesis"/><w:basedOn w:val="' + CUE_STYLE + '"/></w:style>';
+  return literalParens ? baseStylesXml().replace("</w:styles>", literalStyles + "</w:styles>") : baseStylesXml();
 }
 
-function wordCueLines(html: string, markedOnly: boolean): (boolean | undefined)[] {
-  const unmarked = markedOnly ? false : undefined;
-  const lines: (boolean | undefined)[] = [unmarked];
-  const root = exportServices().inertBody(html);
-  if (!(root instanceof Element)) throw new Error("Export inertBody must return an element");
-  (function walk(node: Node, cue: boolean): void {
-    node.childNodes.forEach(function (child) {
-      if (child.nodeType === 3) { if (cue && child.nodeValue) lines[lines.length - 1] = true; return; }
-      if (child.nodeType !== 1) return;
-      const el = child as Element;
-      if (el.tagName === "BR") { lines.push(unmarked); return; }
-      walk(el, cue || el.classList.contains("audio-cue"));
-    });
-  })(root, false);
-  return lines;
-}
-
-function noDirectionsHtml(html: string): string {
-  if (!html || (html.indexOf("stage-dir") === -1 && html.indexOf("audio-cue") === -1)) return html;
-  const c = exportServices().fromHtml(html);
-  return toHtml(flattenCues(setMark(c, 0, cellLength(c), "dir", false)));
-}
-
-function toJpegDataUrl(dataUrl: string | null): Promise<string | null> {
-  return new Promise<string | null>(function (resolve) {
-    if (!dataUrl) { resolve(null); return; }
-    if (dataUrl.indexOf("data:image/jpeg") === 0) { resolve(dataUrl); return; }
-    const img = new Image();
-    img.onload = function () {
-      try {
-        const scale = Math.min(1, 1000 / Math.max(img.width, img.height));
-        const canvas = document.createElement("canvas");
-        canvas.width = Math.max(1, Math.round(img.width * scale));
-        canvas.height = Math.max(1, Math.round(img.height * scale));
-        const ctx = canvas.getContext("2d");
-        if (!ctx) { resolve(null); return; }
-        ctx.fillStyle = "#ffffff";
-        ctx.fillRect(0, 0, canvas.width, canvas.height);
-        ctx.drawImage(img, 0, 0, canvas.width, canvas.height);
-        resolve(canvas.toDataURL("image/jpeg", 0.82));
-      } catch (e) { resolve(null); }
-    };
-    img.onerror = function () { resolve(null); };
-    img.src = dataUrl;
-  });
-}
-
-function mimeForPath(path: string): string {
-  const ext = (/\.([a-z0-9]+)$/i.exec(path)?.[1] || "").toLowerCase();
-  if (ext === "png") return "image/png";
-  if (ext === "gif") return "image/gif";
-  if (ext === "webp") return "image/webp";
-  return "image/jpeg";
-}
-
-function bytesToDataUrl(bytes: Uint8Array, mime: string): string {
-  let bin = "";
-  const CHUNK = 0x8000;
-  for (let i = 0; i < bytes.length; i += CHUNK) {
-    bin += String.fromCharCode(...bytes.subarray(i, i + CHUNK));
-  }
-  return "data:" + mime + ";base64," + btoa(bin);
-}
-
-function stylesXml(): string {
+function baseStylesXml(): string {
   if (STYLES_XML !== undefined) return STYLES_XML;
   const C = PRINT_COLORS;
   const font = function (which: string) {

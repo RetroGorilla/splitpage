@@ -71,6 +71,13 @@ async function repacked(bytes, edit) {
   return zipWrite(entries);
 }
 
+test("an Audio direction typed into a Splitpage script in Word still becomes a stage direction", async () => {
+  const fixture = readFileSync(new URL("./fixtures/splitpage-saved-in-word.docx", import.meta.url));
+  const edited = await repacked(fixture, xml => xml.replace("Typed in Word.", "Read ((quietly)) aloud."));
+  const { rows } = await read(edited);
+  assert.deepEqual(rows[2], beat("Close on the needle.", "Read " + DIR("quietly") + " aloud."));
+});
+
 test("every style the exports write is still known by the id Word gives it when it saves", async () => {
   const cmt = (id, inner) => `<span class="cmt-anchor" data-cmt="${id}">${inner}</span>`;
   loadTestDocument(migrateRows({
@@ -78,7 +85,8 @@ test("every style the exports write is still known by the id Word gives it when 
     rows: [{ id: "r0", status: "todo",
       visualText: '<span class="broll-key" data-broll-id="bs_1" contenteditable="false">B-roll:</span> dust, ' +
         '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Lamp" contenteditable="false">Lamp</span>',
-      audioText: cmt("c0", "Hello") + " " + DIR("beat") + " there.<br>" + CUE("SFX: " + DIR("door") + " slam") + "<br>SFX: spoken" }],
+      audioText: cmt("c0", "Hello") + " " + DIR("beat") + " there.<br>" + CUE("SFX: " + DIR("door") + " slam ((now))") +
+        "<br>SFX: spoken ((words))" }],
     comments: [{ id: "c0", rowId: "r0", field: "audioText", author: "Jo", createdAt: "2026-09-20T10:00:00Z", quotedText: "Hello", body: "Note.", replies: [] }]
   }));
   const narration = buildNarrationDocx(liveDoc(), { directions: true });
@@ -95,7 +103,9 @@ test("every style the exports write is still known by the id Word gives it when 
       return attr + '="' + ids.get(id) + '"';
     }));
     assert.ok(renamed > 10, "the styles were renamed");
-    assert.deepEqual(await read(saved), await read(bytes));
+    const reopened = await read(saved);
+    assert.match(reopened.rows[0].a, /SFX: spoken \(\(words\)\)/);
+    assert.deepEqual(reopened, await read(bytes));
   }
 });
 
@@ -120,6 +130,10 @@ const handMade = (body, more) => read(zipWrite([
 ]));
 const rowsOf = async (body) => (await handMade(body)).rows;
 const words = (rows) => rows.map((r) => [r.v, r.a]);
+
+test("a hand-authored Word file still imports typed double parentheses as a direction", async () => {
+  assert.deepEqual(await rowsOf(para("Wait ((quietly)) here.")), [beat("", "Wait " + DIR("quietly") + " here.")]);
+});
 
 test("Word maps a merged visual and notes cell by its span in each column order", async () => {
   const merged = cell('<w:tcPr><w:gridSpan w:val="2"/></w:tcPr>' + table(row("Follow the trail")) + para(""));

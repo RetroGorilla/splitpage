@@ -121,6 +121,7 @@ export function stackedAudioCell(md: string, brTags = false): Run[] {
 }
 
 export const MD_BEAT_MEDIA_RE = /^(!\[visual [^\]]*\]\(images\/[^)]*\)|▶ .*)$/;
+export const MD_VISUAL_LEAD_RE = /^\*Visual —\*\s?/;
 
 interface SignatureKind { readonly tag: string; readonly signed: RegExp; readonly hashed: (lines: readonly string[]) => readonly string[] }
 

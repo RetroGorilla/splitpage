@@ -46,7 +46,7 @@
 
     {"file":"src/adapters/collab/native/writer-edit.ts","function":"planFlow","lines":459},
 
-    {"file":"src/adapters/formats/docx.ts","lines":1545},
+    {"file":"src/adapters/formats/docx.ts","lines":1473},
 
     {"file":"src/adapters/storage/history-backends.ts","function":"createHistoryBackends","lines":414},
 
