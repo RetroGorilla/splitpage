@@ -125,6 +125,49 @@ test("row routes: a mouseup with no scene dragging clears stale markers", () => 
   routes.dispose();
 });
 
+test("row routes: a press on a grip arms that beat alone, and any press ends a drag whose release was never heard", () => {
+  const p = page();
+  const h = harness(p);
+  const routes = h.mount();
+  const press = (target: Element) => {
+    target.addEventListener("mousedown", (ev) => { routes.press(ev as MouseEvent); }, { once: true });
+    fire(p.win, target, "mousedown");
+  };
+  const armed = () => [...p.doc.querySelectorAll(".row[draggable]")].map((row) => row.getAttribute("data-id"));
+  p.byId("grip-r1").setAttribute("data-action", "drag-grip");
+  press(p.byId("status-r1"));
+  assert.deepEqual([armed(), h.calls], [[], []], "nothing held, nothing to clear");
+  press(p.byId("grip-r1"));
+  assert.deepEqual([armed(), h.calls], [["r1"], []]);
+  press(p.byId("status-r2"));
+  assert.deepEqual(h.calls, ["drag:null", "clear"], "the grip let go unheard");
+  h.calls.length = 0;
+  h.state.dragging = "r2";
+  press(p.byId("status-r3"));
+  assert.deepEqual([h.state.dragging, h.calls], [null, ["drag:null", "clear"]]);
+  routes.dispose();
+  h.calls.length = 0;
+  p.row("r1").removeAttribute("draggable");
+  press(p.byId("grip-r1"));
+  assert.deepEqual([armed(), h.calls], [[], []], "a disposed owner arms nothing");
+});
+
+test("row routes: a repaint keeps a drag whose beat is still in hand and ends one whose beat has gone", () => {
+  const p = page();
+  const h = harness(p);
+  const routes = h.mount();
+  routes.painted();
+  assert.deepEqual(h.calls, []);
+  p.row("r1").setAttribute("draggable", "true");
+  fire(p.win, p.byId("grip-r1"), "dragstart");
+  routes.painted();
+  assert.deepEqual([h.state.dragging, h.calls], ["r1", ["drag:r1"]]);
+  p.row("r1").remove();
+  routes.painted();
+  assert.deepEqual([h.state.dragging, h.calls], [null, ["drag:r1", "drag:null", "clear"]]);
+  routes.dispose();
+});
+
 test("row routes: the shared dragover and drop take the scene-move route only while a scene drags", () => {
   const p = page();
   const h = harness(p);

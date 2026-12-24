@@ -38,6 +38,8 @@ export interface RowRoutes {
   readonly addClick: (e: MouseEvent) => boolean;
   readonly beatClick: (e: MouseEvent) => boolean;
   readonly menuClick: (e: MouseEvent) => boolean;
+  readonly press: (e: MouseEvent) => void;
+  readonly painted: () => void;
   readonly linkMouseDown: (e: MouseEvent) => boolean;
   readonly linkClick: (e: MouseEvent) => boolean;
   readonly dragOver: (e: DragEvent) => boolean;
@@ -167,6 +169,17 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
       const del = closest(e, '[data-action="delete-row"]');
       if (del) { ports.armDelete(del, idOf(del)); return true; }
       return false;
+    },
+    press(e: MouseEvent): void {
+      if (!open) return;
+      // why: a release over a frame or outside the window is never heard, so the next press ends what is left
+      if (ports.dragging() || mount.rows.querySelector(".row[draggable]")) onDragEnd();
+      closest(e, '[data-action="drag-grip"]')?.closest(".row")?.setAttribute("draggable", "true");
+    },
+    painted(): void {
+      const moving = open ? ports.dragging() : null;
+      // why: once the beat in hand has left the page, its dragend reaches nobody
+      if (moving && !rowIn(moving)?.classList.contains("is-dragging")) onDragEnd();
     },
     linkMouseDown(e: MouseEvent): boolean {
       if (!open || !linkUnder(e)) return false;

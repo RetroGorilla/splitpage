@@ -1,5 +1,5 @@
 open
-viewport 1200 720
+viewport 1200 1000
 wait document.querySelectorAll('#rows .row').length > 0
 eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.ready=async test=>{const end=Date.now()+6000;while(!test()){if(Date.now()>end)throw Error('timed out');await new Promise(r=>setTimeout(r,20))}};window.row=id=>document.querySelector('#rows .row[data-id="'+id+'"]');window.order=()=>S.read().app.rows.map(r=>r.id).join();window.agree=()=>!S.read().peer||JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.marks=()=>[...document.querySelectorAll('#rows .drop-before,#rows .drop-after')].map(e=>e.dataset.id+(e.classList.contains('drop-after')?' after':' before')).join();window.starts=[];window.addEventListener('dragstart',e=>starts.push(e.isTrusted),true);window.load=async shared=>{if(S.read().peer)S.leave();await ready(()=>!S.read().peer);const old=F.state();await F.openFile(new File([JSON.stringify({schema:2,title:'Beat drag',paragraphsDecided:true,rows:['r1','r2','r3','r4','r5'].map(id=>({id,audioText:'Words of '+id,status:'todo'}))})],'drag.splitpage'));await ready(()=>F.state()!==old&&F.state().title==='Beat drag');if(shared){S.enter();await ready(()=>!!S.read().peer)}window.scrollTo(0,0);await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));await Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{})));starts=[];window.sel='';return true};window.at=(id,part)=>{const b=row(id).querySelector(part==='grip'?'[data-action="drag-grip"]':'.audio-cell').getBoundingClientRect();return {x:b.left+b.width/2,y:part==='low'?b.bottom-3:part==='high'?b.top+3:b.top+b.height/2}};window.peer=(id,text)=>{S.nativePeer.type(id,0,text);return true};true
 
@@ -30,7 +30,9 @@ mouse move at('r4','low')
 expect marks()==='r4 after'
 eval S.nativePeer.removeBeat('r2');true
 expect order()==='r1,r3,r4,r5'
-mouse up at('r4','low')
+expect marks()===''
+mouse move at('r3','low')
+mouse up ({x:600,y:20})
 expect order()==='r1,r3,r4,r5'
 expect marks()==='' && !document.querySelector('#rows .is-dragging,#rows .row[draggable]')
 eval window.over=new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer:new DataTransfer(),clientX:at('r3','low').x,clientY:at('r3','low').y});row('r3').querySelector('.audio-cell').dispatchEvent(over);true
@@ -52,3 +54,18 @@ mouse down at('r4','grip')
 eval window.__renderTest.render();true
 mouse up at('r4','grip')
 expect !document.querySelector('#rows .row[draggable]')
+
+mouse down at('r2','grip')
+eval load(false)
+mouse move ({x:at('r2','grip').x,y:at('r2','grip').y+12})
+mouse move at('r3','low')
+mouse move at('r3','low')
+mouse up at('r3','low')
+expect starts.length===0 && marks()===''
+expect order()==='r1,r2,r3,r4,r5'
+
+eval row('r2').querySelector('[data-action="drag-grip"]').dispatchEvent(new MouseEvent('mousedown',{bubbles:true,cancelable:true}));window.__renderTest.render();true
+expect row('r2').getAttribute('draggable')==='true'
+mouse down at('r2','low')
+expect !document.querySelector('#rows .row[draggable]')
+mouse up at('r2','low')
