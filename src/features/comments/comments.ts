@@ -7,7 +7,7 @@ import type { Command, DocumentView } from "../../application/session/document-s
 import type { OperationContext } from "../../application/session/operation.ts";
 import type { SessionChange } from "../../application/session/change-set.ts";
 import type { CommentFilter } from "../../application/preferences/preferences.ts";
-import { conflictBlocked, conflictValueOf } from "./conflict-value.ts";
+import { commentBeat, conflictBlocked, conflictValueOf } from "./conflict-value.ts";
 import type { CellRewrite, RewritePlanner } from "../../application/commands/document-edit.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
 import { createTypedDrafts, heldWrite, typedOrphansHtml } from "../common/typed-drafts.ts";
@@ -35,7 +35,7 @@ type PendingCommentContext = { id: string; rowId: string; field: string; quotedT
 type ReplyDraft = { body?: string; name?: string };
 type CommentMenuEvent = KeyboardEvent & { readonly target: HTMLElement };
 
-import { RECORD_CONFLICT_FIELD, conflictRecordOf, conflictRecordPlace } from "../../core/document/record-conflict.ts";
+import { RECORD_CONFLICT_FIELD, conflictRecordPlace } from "../../core/document/record-conflict.ts";
 import { codePointPrefix, escapeHtml, typedText, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
 import { editableCellHtml } from "../common/editable-cell.ts";
 import { formatTimestampAbsolute } from "../../../shared/clock.ts";
@@ -1212,15 +1212,8 @@ const CONFLICT_ICON_SVG =
     '<path d="M10.3 4.3L2.8 17.5a2 2 0 0 0 1.7 3h15a2 2 0 0 0 1.7-3L13.7 4.3a2 2 0 0 0-3.4 0z"/><path d="M12 9.5v4M12 17h.01"/>' +
   '</svg>';
 
-function commentBeat(c: CommentRenderRecord) {
-  const record = conflictRecordOf(c);
-  if (record?.list !== "comments") return c.field === "title" ? null : c.rowId;
-  const target = (ports as CommentsRuntimePorts).document.current()?.comments.find(item => item.id === record.id);
-  return target ? target.rowId : record.beatId;
-}
-
 function conflictCardHtml(c: CommentRenderRecord) {
-  const beat = commentBeat(c);
+  const beat = commentBeat(c, (ports as CommentsRuntimePorts).document.current()?.comments);
   const location = c.field === RECORD_CONFLICT_FIELD && !beat ? conflictRecordPlace(c) : commentLocationHtml(beat || "", c.field);
   return (
     '<div class="comment-card is-conflict' + (c.resolved ? ' is-resolved' : '') + '" data-id="' + c.id + '">' +
@@ -1349,7 +1342,7 @@ export function renderComments() {
   };
   if ((ports as CommentsRuntimePorts).sort.current() === "by-scene") {
     const current = (ports as CommentsRuntimePorts).document.current();
-    const result = groupItemsByScene(current ?? { rows: [] }, items, commentBeat);
+    const result = groupItemsByScene(current ?? { rows: [] }, items, c => commentBeat(c, current?.comments));
     listEl.innerHTML = unsaved + result.groups.map(({ scene, items: grouped }) =>
       '<section><h3 class="comments-scene-heading">' + escapeHtml("Scene " + scene.letter + (scene.name ? " · " + scene.name : "")) + '</h3>' + grouped.map(card).join("") + '</section>'
     ).join("") + (result.unassigned.length ? '<section><h3 class="comments-scene-heading">No scene</h3>' + result.unassigned.map(card).join("") + '</section>' : '') + COMMENTS_HINT_HTML;

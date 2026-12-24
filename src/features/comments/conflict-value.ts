@@ -2,6 +2,7 @@ import type { ConflictValue } from "../../application/commands/comments.ts";
 import { shotsNamedInRows } from "../../core/production/broll.ts";
 import type { BrollState } from "../../core/production/broll.ts";
 import type { ProductionReaders } from "../../core/production/ports.ts";
+import type { DocumentComment } from "../../core/document/validated.ts";
 import { conflictRecordOf, conflictRecordValue } from "../../core/document/record-conflict.ts";
 import { normalizeImageRef } from "../../../shared/blob-policy.ts";
 
@@ -14,6 +15,13 @@ interface ConflictCard {
 }
 
 const RECORD_NAMES = { brollShots: "shot", titles: "title", thumbnails: "thumbnail", comments: "comment" } as const;
+
+export function commentBeat(card: { readonly field: string; readonly rowId: string }, comments?: readonly Pick<DocumentComment, "id" | "rowId">[]) {
+  const record = conflictRecordOf({ ...card });
+  if (record?.list !== "comments") return card.field === "title" ? null : card.rowId;
+  const target = comments?.find(item => item.id === record.id);
+  return target ? target.rowId : record.beatId;
+}
 
 export function conflictValueOf(card: ConflictCard, sanitizeHtml: (html: string) => string): ConflictValue {
   if (card.field === "title") return { kind: "title", title: card.emptyValue ? "" : (card.titleValue || "") };
