@@ -39,3 +39,25 @@ export function handleDialogKey(event: KeyboardEvent, panel: HTMLElement, close:
     ((event.shiftKey ? last : first) ?? panel).focus();
   }
 }
+
+export function fileConflictTarget(target: EventTarget | null): boolean {
+  return !!(target as Element | null)?.closest?.("#file-conflict-modal");
+}
+
+const CONFLICT_CHOICE = "splitpage:file-conflict-choice";
+
+export function onFileConflictChoice(root: Element, dismiss: () => void): () => void {
+  root.setAttribute("data-conflict-dismissal", "");
+  root.addEventListener(CONFLICT_CHOICE, dismiss);
+  return () => {
+    root.removeEventListener(CONFLICT_CHOICE, dismiss);
+    root.removeAttribute("data-conflict-dismissal");
+  };
+}
+
+export function dismissForFileConflict(window: Window & typeof globalThis): void {
+  for (const root of window.document.querySelectorAll("[data-conflict-dismissal]")) {
+    root.dispatchEvent(new window.Event(CONFLICT_CHOICE));
+  }
+  for (const popover of window.document.querySelectorAll<HTMLElement>("[popover]")) popover.hidePopover?.();
+}

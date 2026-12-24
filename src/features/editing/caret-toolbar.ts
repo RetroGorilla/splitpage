@@ -50,7 +50,7 @@ export function toolbarSpot(anchor: CaretAnchor, width: number, height: number, 
   if (above >= room.top + EDGE) return { left, top: above, below: false };
   const below = anchor.bottom + GAP;
   if (below + height <= room.bottom - EDGE) return { left, top: below, below: true };
-  return { left, top: above, below: false };
+  return { left, top: room.top + EDGE, below: false };
 }
 
 export function typingAfter<C>(typing: C | null, signal: ToolbarSignal<C>): C | null {
@@ -150,7 +150,7 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
     const wrap = cell?.parentElement;
     if (!cell || !bar || !wrap || bar.getAttribute("data-tags-open") === "true") return false;
     if (resize && watched !== wrap) {
-      resize.disconnect();
+      if (watched) resize.unobserve(watched);
       resize.observe(wrap);
       watched = wrap;
     }
@@ -162,8 +162,11 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
     if (!range || !cell.contains(range.startContainer)) return false;
     const anchor = caretAnchor(range, cell);
     const origin = wrap.getBoundingClientRect();
-    const spot = toolbarSpot(anchor, bar.offsetWidth, bar.offsetHeight,
-      { left: 0, top: ports.chromeBottom(), right: ports.scriptRight(), bottom: win.innerHeight });
+    const room = { left: 0, top: ports.chromeBottom(), right: ports.scriptRight(), bottom: win.innerHeight };
+    bar.style.maxWidth = Math.max(0, room.right - 2 * EDGE) + "px";
+    bar.style.setProperty("--caret-max-height", Math.max(0, room.bottom - room.top - 2 * EDGE) + "px");
+    bar.toggleAttribute("data-caret-scroll", bar.scrollHeight > bar.clientHeight);
+    const spot = toolbarSpot(anchor, bar.offsetWidth, bar.offsetHeight, room);
     bar.style.setProperty("--caret-x", Math.round(spot.left - origin.left) + "px");
     bar.style.setProperty("--caret-y", Math.round(spot.top - origin.top) + "px");
     bar.toggleAttribute("data-caret-below", spot.below);
@@ -253,6 +256,7 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
     [win, "resize", onViewChange, undefined]
   ];
   bindings.forEach(([target, type, fn, options]) => { target.addEventListener(type, fn, options); });
+  if (resize) doc.querySelectorAll(".comments-panel").forEach(panel => resize.observe(panel));
   doc.fonts?.addEventListener("loadingdone", onViewChange);
   let open = true;
   return () => {

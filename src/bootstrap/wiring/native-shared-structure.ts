@@ -16,6 +16,7 @@ import type { FlowDoc, FlowPos, FlowRange } from "../../core/flow/flow.ts";
 import { cellLength, projection } from "../../core/text/runs.ts";
 import { scriptCellOf } from "../richtext.ts";
 import { documentReader } from "./ports/document.ts";
+import { sceneView } from "./editor-owners.ts";
 import { notices } from "./ports/effects.ts";
 import { editAllowed, sessionStamps } from "./session-owner.ts";
 import { sameNativeInsertPlacement } from "./native-shared-input.ts";
@@ -171,6 +172,7 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
       if (pending) return { kind: "rejected", reason: pending, notified: true };
       const before = native.document();
       const current = moving ? null : typing.currentCaret();
+      const visualMove = intent.kind === "swap-beats" ? typing.visualSelection(intent.id) : null;
       let after: NativeUndoSelectionInput | null = (movedSelection?.kind === "ready" ? movedSelection.range : current?.range) ?? null;
       let landing: string | undefined;
       let seam: { readonly beat: string; readonly offset: number } | null = null, notice: string | undefined;
@@ -308,7 +310,7 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
           if (intent.kind === "move-beat" && (shown.previous !== live.previous
             || shown.drop?.kind !== live.drop?.kind || shown.drop?.id !== live.drop?.id)) return owner.refuse(UNAVAILABLE);
           if (!shown.target || beatsAlreadyBefore(before, [intent.id], live.drop)) return { kind: "noop" };
-          after ??= anchor(intent.id, 0);
+          after ??= visualMove ?? anchor(intent.id, 0);
           typing.keyWaitingBroll();
           step = native.commands.moveBlocks.withSelection(after, [{ kind: "beat", id: intent.id }], live.drop);
           break;
@@ -376,6 +378,14 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
         typing.show({ anchor: point, head: point });
       } else if (!inserting && !pasting && movedSelection?.kind === "ready") {
         typing.show(movedSelection.selection);
+      } else if (visualMove && intent.kind === "swap-beats") {
+        const anchor = native.resolveTextSelection(visualMove.anchor)?.anchor;
+        const head = native.resolveTextSelection(visualMove.head)?.head;
+        if (anchor && head) {
+          const doc = documentReader.current();
+          if (doc) sceneView().reveal(doc, intent.id);
+          typing.show({ anchor, head });
+        }
       }
       return { kind: "applied", generation: owner.generation(), changes };
     } catch (error) {

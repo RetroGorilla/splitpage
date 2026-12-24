@@ -15,7 +15,7 @@ import { openBoxes } from "./save-owners.ts";
 import { breakUndoGroup } from "./undo.ts";
 
 interface SceneHeadersMount {
-  readonly confirmMove: (rowId: string, dir: -1 | 1, repeat?: boolean) => boolean;
+  readonly confirmMove: (rowId: string, dir: -1 | 1, repeat?: boolean, keyboard?: boolean) => boolean;
   readonly removedBy: (rowId: string, dir: -1 | 1) => DocumentScene | undefined;
   readonly confirmBeatsMove: (rowIds: readonly string[], dir: -1 | 1) => boolean;
   readonly pressEdge: (id: string, dir: -1 | 1, word: boolean) => void;
@@ -38,7 +38,11 @@ export function mountSceneHeaders(): SceneHeadersMount {
       start: (run, ms) => window.setTimeout(run, ms),
       stop: timer => window.clearTimeout(timer as number)
     },
-    hint: controls.hint,
+    hint: (id, text) => {
+      controls.hint(id, text);
+      document.querySelector("#writer-doc [data-move-hint]")?.removeAttribute("data-move-hint");
+      if (id) document.querySelector('#writer-doc .wr-heading[data-scene="' + CSS.escape(id) + '"]')?.setAttribute("data-move-hint", text);
+    },
     remove: (id, key) => {
       if (key.startsWith("Alt+")) { breakUndoGroup(); return; }
       const doc = documentReader.current();
@@ -68,8 +72,9 @@ export function mountSceneHeaders(): SceneHeadersMount {
     const doc = documentReader.current();
     return doc && edits.allowed() ? soleBeatSceneMovedBy(doc, rowId, dir) : undefined;
   }
-  function confirmMove(rowId: string, dir: -1 | 1, repeat = false): boolean {
+  function confirmMove(rowId: string, dir: -1 | 1, repeat = false, keyboard = false): boolean {
     const scene = removedBy(rowId, dir);
+    if (scene && keyboard && input) return repeat || !input.press(scene.id, dir < 0 ? "Alt+ArrowUp" : "Alt+ArrowDown");
     return !!scene && repeat || holdsRemoval(scene, dir);
   }
   function confirmBeatsMove(rowIds: readonly string[], dir: -1 | 1): boolean {
@@ -114,11 +119,11 @@ export function endingHeaderPress(listener: (event: Event) => void): (event: Eve
 }
 
 export function holdsSceneMove(source: Element, rowId: string, dir: -1 | 1, repeat: boolean, settle: () => unknown): boolean {
-  // why: the Writer has no header warning, and typing still waiting would publish after the press and drop it
-  if (!source.closest("#rows") || !mounted?.removedBy(rowId, dir)) return false;
+  // why: typing still waiting would publish after the press and drop the warning
+  if (!source.closest("#rows, #writer-doc") || !mounted?.removedBy(rowId, dir)) return false;
   if (settle()) return true;
   headerPresses++;
-  return mounted.confirmMove(rowId, dir, repeat);
+  return mounted.confirmMove(rowId, dir, repeat, true);
 }
 
 export function confirmBeatsMove(rowIds: readonly string[], dir: -1 | 1): boolean {
