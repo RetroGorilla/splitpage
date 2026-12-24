@@ -113,7 +113,10 @@ function harness(setup: Setup = {}) {
       imagesMissing: () => []
     },
     files: {
-      dialogs: (slug) => { log.push("dialogs:" + slug); return { desktop: null, browser: null }; },
+      dialogs: (suggestedName, beside) => {
+        log.push("dialogs:" + suggestedName + (beside ? " beside " + (beside as FileSaveHandle).name : ""));
+        return { desktop: null, browser: null };
+      },
       pick: () => { log.push("pick"); return Promise.resolve(setup.pick ?? { kind: "download" }); },
       existing: (handle) => { log.push("existing:" + handle.name); return { kind: "handle", handle, picked: false }; },
       checkConflict: (handle, lastModified) => { log.push("checkConflict:" + handle.name + ":" + String(lastModified)); return Promise.resolve(setup.check ?? { ok: true }); },
@@ -453,6 +456,26 @@ test("a forced save skips the disk check", async () => {
   assert.ok(!h.log.some((line) => line.startsWith("checkConflict:")));
 });
 
+test("Save a copy suggests a name and type from the open file, and a first Save suggests them from the title", async () => {
+  const named = (name: string, format: string) => ({ kind: "file", handle: fileHandle(name), format, name, lastModified: 50 }) as unknown as Home;
+  const unheld = { kind: "file", handle: null, format: "splitpage", name: "Demo.splitpage" } as unknown as Home;
+  for (const [kind, home, asked, delivered] of [
+    ["saveAs", named("01 Demo.splitpage", "splitpage"), "dialogs:01 Demo copy.splitpage beside 01 Demo.splitpage", "deliver:01 Demo copy.splitpage"],
+    ["saveAs", named("Old.html", "html"), "dialogs:Old copy.md beside Old.html", "deliver:Old copy.md"],
+    ["saveAs", unheld, "dialogs:Demo copy.splitpage", "deliver:Demo copy.splitpage"],
+    ["saveAs", undefined, "dialogs:pilot-script.md", "deliver:pilot-script.md"],
+    ["save", undefined, "dialogs:pilot-script.md", "deliver:pilot-script.md"],
+    ["save", named("Old.html", "html"), "dialogs:pilot-script.md", "deliver:pilot-script.md"]
+  ] as const) {
+    const h = harness(home ? { home, writtenOut: true } : {});
+    try {
+      assert.equal((await write(h, kind)).kind, "saved", asked);
+      assert.deepEqual(h.log.filter((line) => line.startsWith("dialogs:")), [asked]);
+      assert.equal(h.log.find((line) => line.startsWith("deliver:"))?.split(":").slice(0, 2).join(":"), delivered);
+    } finally { h.mounted.dispose(); }
+  }
+});
+
 test("Save As of a written-out script forks its id, retargets to the picked file and remembers it", async () => {
   const picked = fileHandle("copy.splitpage");
   const h = harness({ home: FILE_HOME, writtenOut: true, pick: { kind: "handle", handle: picked, picked: true } });
@@ -462,7 +485,7 @@ test("Save As of a written-out script forks its id, retargets to the picked file
     "resume",
     "mintDocId",
     "capture:" + NEW_ID + ":3:Adam",
-    "dialogs:pilot-script",
+    "dialogs:pilot copy.md beside pilot.md",
     "pick",
     "ensureBytes:0",
     "build:splitpage",

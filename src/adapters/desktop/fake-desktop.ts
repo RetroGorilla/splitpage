@@ -123,6 +123,7 @@ export function makeFakeDesktopBackend(opts?: FakeOptions) {
     hasDraftToRestore: false,
 
     openFileDialog: function () { return Promise.resolve(null); },
+    openDroppedScript: function () { return Promise.resolve(null); },
     saveFileDialog: function (opts?: Partial<Parameters<DesktopPort["saveFileDialog"]>[0]> | null) {
       if (this._cancelNextSave) { this._cancelNextSave = false; return Promise.resolve(null); }
       const id = newId();
