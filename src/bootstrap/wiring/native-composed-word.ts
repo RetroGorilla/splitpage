@@ -4,7 +4,7 @@ import { domKeys, domToPos, posToDom } from "../../features/common/cell-dom.ts";
 import { readCellSelection } from "./native-input-range.ts";
 import { followNativeWords } from "./native-tag-follow.ts";
 
-type WordSession = Parameters<typeof followNativeWords>[0] & { revision(): number };
+type WordSession = Parameters<typeof followNativeWords>[0] & { readonly revision: () => number };
 type FollowedText = { readonly row: string; readonly field: "audioText" | "visualText" } | { readonly target: NativeTextRange["target"] };
 
 export interface ComposedWord {
