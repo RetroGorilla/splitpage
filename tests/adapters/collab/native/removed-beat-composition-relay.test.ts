@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, before, test } from "node:test";
 import type { TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
+import type { DocumentShape } from "../../../../src/core/document/validated.ts";
 import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
 import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/shared-session.ts";
 import { openFormat4LiveSession } from "../../../../src/adapters/collab/format4/live-session.ts";
@@ -28,7 +29,7 @@ const hook = () => (window as unknown as { __sharedTest: {
   enterRetained: (entry: RetainedSharedScript) => Promise<SharedSwitchOutcome>;
   leave: () => SharedSwitchOutcome | Promise<SharedSwitchOutcome>;
 } }).__sharedTest;
-const words = (doc: { rows: readonly { audioText?: string | undefined }[] } | null | undefined) => (doc?.rows ?? []).map(row => row.audioText ?? "");
+const words = (doc: Pick<DocumentShape, "rows"> | null | undefined) => (doc?.rows ?? []).map(row => row.audioText ?? "");
 
 before(async () => {
   window.Element.prototype.scrollBy = () => {};
