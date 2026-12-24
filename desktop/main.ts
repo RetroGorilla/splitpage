@@ -96,6 +96,8 @@ const {
   session, nativeTheme, screen, safeStorage
 }: NativeMainElectron = require("electron");
 const path: DesktopNativePath = require("node:path");
+// why: a write to a stalled drive holds a file thread until it ends, and four of them would hold back every crash draft
+process.env.UV_THREADPOOL_SIZE ||= "32";
 const fs: DesktopNativeFs = require("node:fs");
 const fsp: DesktopNativeFsPromises = require("node:fs/promises");
 const crypto: typeof NodeCrypto = require("node:crypto");

@@ -364,14 +364,14 @@ export function autoSaveNewer(): void {
 export function saveBeforeLeaving(): void {
   const now = started;
   if (!now || !unsavedEdits() || now.conflicts.current() || !now.capability.saveDestinations().allowed) return;
-  const automatic = now.autosave.may(autoSaveTarget());
+  const target = autoSaveTarget();
   const due = now.autosave.pending() || now.due.place === now.place();
-  const writing = currentWrite();
-  if (writing) writing.leaving(automatic);
-  else if (automatic && due) void requestSave(AUTOSAVE_REQUEST);
+  // why: a script whose first Save is being written has no file yet, but autosave would write to that one
+  if (now.coordinator.leave(now.autosave.may(target ?? "file"))) return;
+  if (now.autosave.may(target) && due) void requestSave(AUTOSAVE_REQUEST);
 }
 
-export function stayedAfterAll(): void { currentWrite()?.stayed(); }
+export function stayedAfterAll(): void { started?.coordinator.stayed(); }
 
 export function queueAutoSave(): void {
   const now = live();

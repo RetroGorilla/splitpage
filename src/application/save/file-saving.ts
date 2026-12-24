@@ -19,9 +19,9 @@ import type { DocumentView } from "../session/document-session.ts";
 import type { Capability } from "../session/ports.ts";
 import type { Operations } from "../session/operation.ts";
 import type { AutoSaveChange } from "./autosave.ts";
-import type { DestinationKey, PickedWrite, SaveJob, SaveLanding, WriterResult } from "./coordinator.ts";
+import type { DestinationKey, LastWords, PickedWrite, SaveJob, SaveLanding, WriterResult } from "./coordinator.ts";
 import type { SaveDestination } from "./destinations.ts";
-import { FILE_CHANGED, previousNotSaved, previousStillSaving } from "./file-conflict.ts";
+import { FILE_CHANGED, previousNotSaved, previousStillSaving, replacedBeforeSaved } from "./file-conflict.ts";
 import { saveFailureReason } from "./save-failure.ts";
 import type { LandedWrite, SaveCompletion } from "./save-completion.ts";
 import type { NotSavedReason } from "../recovery/not-saved-offer.ts";
@@ -230,9 +230,38 @@ interface LastEdits {
   readonly epoch: number;
 }
 
-async function finishLeavingWrite(job: SaveJob<FileSaveRequest>, home: Home, kind: string,
-  first: string, stamp: number | null, last: LastEdits, keepWaiting: () => boolean): Promise<boolean | "busy"> {
-  const captured = last.capture, handle = home.handle as FileSaveHandle;
+interface LeftWrite {
+  readonly handle: FileSaveHandle;
+  readonly home: Home | null;
+  readonly docId: string;
+  readonly kind: string;
+  readonly body: string;
+  readonly stamp: number | null;
+}
+
+function withFileTitle(captured: ExportDocument, naming: FileTitleChange): ExportDocument {
+  const named = Object.assign({}, captured.document, {
+    title: naming.title, titleOrigin: naming.titleOrigin, titleVersion: naming.titleVersion
+  });
+  if (!naming.titleVersion) Reflect.deleteProperty(named, "titleVersion");
+  return deepFreeze({ ...captured, document: named, title: naming.title });
+}
+
+function withPathLinks(captured: ExportDocument, links: readonly BundledPathLink[]): ExportDocument {
+  const linked = cloneState(captured.document);
+  pathVideoLinks(linked.rows, links);
+  return deepFreeze({ ...captured, document: linked });
+}
+
+// why: the last words were taken before the copy landed, so they get the title and links the copy was written with
+function asInCopy(last: ExportDocument, naming: FileTitleChange | null, links: readonly BundledPathLink[] | null): ExportDocument {
+  const named = naming && last.document.title === naming.before.title ? withFileTitle(last, naming) : last;
+  return links?.length ? withPathLinks(named, links) : named;
+}
+
+async function finishLeavingWrite(job: SaveJob<FileSaveRequest>, { handle, home, docId, kind, body: first, stamp }: LeftWrite,
+  last: LastEdits, keepWaiting: () => boolean): Promise<boolean | "busy"> {
+  const captured = last.capture;
   await ensureBytes(refsIn(captured.document));
   const body = kind === "splitpage" ? buildSplitpageFile(captured) : buildMarkdownProject(captured);
   let unchanged = false;
@@ -241,10 +270,10 @@ async function finishLeavingWrite(job: SaveJob<FileSaveRequest>, home: Home, kin
   const written = await writeToHandle(handle, body, () => unchanged && job.alive(), verify, undefined, undefined, keepWaiting);
   if (written === "busy") return "busy";
   if (!written) return false;
-  if (await holdsWrite(handle, body, written.lastModified)) {
+  if (home && await holdsWrite(handle, body, written.lastModified)) {
     recordLateLanding({ home, lastModified: written.lastModified }, cloneState(captured.document));
   }
-  mountedPorts().copies.saved(captured.document.docId, last.changes, last.epoch);
+  mountedPorts().copies.saved(docId, last.changes, last.epoch);
   warnImagesLeftOut(fileImagesMissing(captured).length, handle.name);
   return true;
 }
@@ -323,17 +352,29 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
   const departure: { last: LastEdits | null } = { last: null };
   let extraWaits = 0;
   // why: nothing else tries the words of a script that has left the screen, so its writes wait longer for the file
-  const keepWaiting = () => !!reusing && job.alive() && !job.sameDocument() && extraWaits++ < LEFT_EXTRA_WAITS;
-  if (reusing) job.writesInPlace(reusing, { take: (waiting, automatic) => {
+  const keepWaiting = () => (!!reusing || !!destination?.closing) && job.alive() && !job.sameDocument() && extraWaits++ < LEFT_EXTRA_WAITS;
+  const lastWords: LastWords<FileSaveRequest> = { take: (waiting, automatic) => {
     departure.last = null;
-    if (seqAtSave === saveChanges() || (!automatic && !waiting.some(request => request.kind === "save"))) return;
+    // why: a copy that is not closing yet stops when its script is left, so the words still belong to the script's own file
+    if (!reusing && (!job.sameDocument() || !(destination?.closing || preserveCapture))) return "gives way";
+    if (seqAtSave === saveChanges() || (!automatic && !waiting.some(request => request.kind === "save"))) return "answered";
     departure.last = {
       capture: captureExportDocument({
+        docId: forkDocId,
         stamp: { rev: published.rev + 1, lastEditedBy: getEditorName(), lastEditedAt: nowIso() }
       }),
       changes: saveChanges(), epoch: documentEpoch()
     };
-  }, drop: () => { departure.last = null; } });
+    return "answered";
+  }, drop: () => { departure.last = null; } };
+  if (reusing) job.writesInPlace(reusing, lastWords);
+  const stopped = (failure?: string): WriterResult => {
+    if (picked && job.alive() && !job.sameDocument() && !refusedThere) {
+      const name = picked.handle.name;
+      showToast(failure ? "Could not save the previous script to " + name + " — " + failure : replacedBeforeSaved(name), failure ? "error" : "warn");
+    }
+    return CANCELLED;
+  };
 
   let written: WriterResult;
   try {
@@ -346,22 +387,18 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       kind = fileKindFromName(target.handle.name) === "splitpage" ? "splitpage" : "md";
       picked = { handle: target.handle, format: kind };
       destination = { kind: "file", handle: target.handle, closing: false, ofLiveScript: job.sameDocument };
-      job.writesTo(destination);
+      job.writesTo(destination, lastWords);
       // why: the picked baseline must include the save this tab is already writing to that file
       await earlierWritesTo(target.handle, destination);
       if (!job.alive()) return CANCELLED;
       if (browserTarget || preserveCapture) fingerprintAtPick = await readFingerprint(target.handle);
       await settle();
     }
-    if (picking && !stillSaving()) return CANCELLED;
+    if (picking && !stillSaving()) return stopped();
     if (target.kind === "handle" && target.picked) {
       naming = fileTitleChange(captured.document, target.handle.name, firstSave);
       if (naming) {
-        const named = Object.assign({}, captured.document, {
-          title: naming.title, titleOrigin: naming.titleOrigin, titleVersion: naming.titleVersion
-        });
-        if (!naming.titleVersion) Reflect.deleteProperty(named, "titleVersion");
-        captured = deepFreeze({ ...captured, document: named, title: naming.title });
+        captured = withFileTitle(captured, naming);
         published = cloneState(captured.document);
       }
     }
@@ -380,7 +417,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     const pictureRefs = refsIn(published);
     await ensureBytes(pictureRefs);
     await settle();
-    if (picking && !stillSaving()) return CANCELLED;
+    if (picking && !stillSaving()) return stopped();
     const imagesLeftOut = fileImagesMissing(captured).length;
 
     const filename = copied ?? slug + (kind === "splitpage" ? ".splitpage" : ".md");
@@ -399,11 +436,9 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       const handle = target.handle;
       const links = bundles && job.sameDocument() ? await bundles.ask(handle, body, job.sameDocument) : [];
       await settle();
-      if ((!links && job.sameDocument()) || (picking && !stillSaving())) return CANCELLED;
+      if ((!links && job.sameDocument()) || (picking && !stillSaving())) return stopped();
       if (links?.length) {
-        const linked = cloneState(captured.document);
-        pathVideoLinks(linked.rows, links);
-        captured = deepFreeze({ ...captured, document: linked });
+        captured = withPathLinks(captured, links);
         published = cloneState(captured.document);
         body = kind === "splitpage" ? buildSplitpageFile(captured) : buildMarkdownProject(captured);
       }
@@ -434,7 +469,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       }
       if (!landedOn) {
         if (late.check && !late.check.ok) return changedOnDisk(late.check, homeAtSave, auto);
-        if (!pickedChanged || !job.alive()) return CANCELLED;
+        if (!pickedChanged || !job.alive()) return stopped();
         if (displaced()) refusedThere = "changed";
         else if (job.sameDocument()) return { kind: "refused", reason: FILE_CHANGED, conflict: { fileName: handle.name, current: null, kind: "picked" } };
         else showToast(previousNotSaved(handle.name), "warn");
@@ -453,7 +488,10 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       }, naming, links?.length ? links : null, retargeted, tied ? { home: homeAtSave, lastModified: landedOn.lastModified } : null, placed ? function () { writtenTo = publishHome(job, placed); } : null));
       if (placed && writtenTo && currentHome() === writtenTo && currentSavePermitted()) rememberLastFileHandle(handle);
       if (departure.last && !job.owns()) {
-        const finished = tied && await finishLeavingWrite(job, homeAtSave, kind, body, landedOn.lastModified, departure.last, keepWaiting);
+        const last = { ...departure.last, capture: asInCopy(departure.last.capture, naming, links) };
+        const finished = (tied || !!placed) && await finishLeavingWrite(job, {
+          handle, home: tied ? homeAtSave : null, docId: docIdAtSave, kind, body, stamp: landedOn.lastModified
+        }, last, keepWaiting);
         if (finished !== true) {
           showToast(finished === "busy" ? previousStillSaving(handle.name)
             : "The last changes to " + handle.name + " were not saved because the earlier write could not be verified.", "warn");
@@ -482,11 +520,11 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     }
   } catch (err) {
     if (picking && !wrote) await settle();
+    const name = picked?.handle.name ?? (reusing?.handle as FileSaveHandle | undefined)?.name ?? "the file";
+    const why = err && (err as Error).message ? saveFailureReason((err as Error).message, name) : "please try again";
     if ((picking && !wrote && !stillSaving()) || isAbort(err)) {
-      written = CANCELLED;
+      written = stopped(why + (/[.!?]$/.test(why) ? "" : "."));
     } else {
-      const name = picked?.handle.name ?? (reusing?.handle as FileSaveHandle | undefined)?.name ?? "the file";
-      const why = err && (err as Error).message ? saveFailureReason((err as Error).message, name) : "please try again";
       if (!wrote && displaced()) refusedThere = { failed: why };
       else {
         const previous = reusing && currentHome() !== homeAtSave;

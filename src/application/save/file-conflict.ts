@@ -24,6 +24,10 @@ export function previousStillSaving(fileName: string): string {
   return "The previous script was not saved to " + fileName + ", because another tab is still saving a file with that name.";
 }
 
+export function replacedBeforeSaved(fileName: string): string {
+  return "Nothing was saved to " + fileName + ", because another script or version was opened before the file was written.";
+}
+
 export function createFileConflicts(): FileConflicts {
   const listeners = new Set<() => void>();
   let open: FileConflict | null = null;
