@@ -81,6 +81,10 @@ const expected: readonly Registration[] = [
     "focus"
   ],
   [
+    "file-menu",
+    "splitpage:file-conflict-choice"
+  ],
+  [
     "btn-file",
     "click"
   ],

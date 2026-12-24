@@ -8,7 +8,7 @@ import type { HeldFocus } from "../common/held-focus.ts";
 import { setShown, whenFaded } from "../common/motion.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { addListener } from "../common/listeners.ts";
-import { fileConflictTarget } from "../common/dialog-focus.ts";
+import { fileConflictTarget, onFileConflictChoice } from "../common/dialog-focus.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 
 type HeldPorts = Omit<CommandMenuPorts, "document">;
@@ -287,6 +287,7 @@ export function startCommandMenu(given: CommandMenuPorts) {
   const list = el("cmdk-list");
   let disposed = false, refreshQueued = false;
   if (modal && input && list) {
+    listeners.push(onFileConflictChoice(modal, () => { closeCommandMenu(false); }));
     const refresh = () => {
       if (refreshQueued || !commandMenuOpen()) return;
       refreshQueued = true;

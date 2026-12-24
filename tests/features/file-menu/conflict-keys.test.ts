@@ -60,7 +60,7 @@ test("conflict keys: each dialog takes the focus to Cancel, and closing gives it
   assert.equal(h.focused(), "file-conflict-cancel");
   h.el("file-conflict-modal").hidden = true;
   await h.show("merge-review-modal");
-  assert.equal(h.focused(), "merge-review-cancel");
+  assert.equal(h.focused(), "merge-review-close");
   h.el("merge-review-modal").hidden = true;
   await h.show("file-conflict-modal");
   assert.equal(h.focused(), "file-conflict-cancel");

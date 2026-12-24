@@ -4,6 +4,7 @@ import { hasSetLength } from "../../core/document/timing.ts";
 import { formatDuration } from "../../core/production/timing.ts";
 import { mapThroughCell } from "../../core/text/selection.ts";
 import { domKeys, placeSelection, posToDom, readSelection } from "../common/cell-dom.ts";
+import { onFileConflictChoice } from "../common/dialog-focus.ts";
 import { ensureCaretSpots } from "../common/dom.ts";
 import { placeFlowVisualBox } from "./flow-visual-place.ts";
 
@@ -342,12 +343,14 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
   ];
   if (parent) listeners.push([parent, "scroll", refreshOnEvent]);
   listeners.forEach(([element, event, handler]) => element.addEventListener(event, handler));
+  const stopConflictChoice = onFileConflictChoice(box, () => { close(false); });
   return {
     element: box,
     open,
     refresh,
     close,
     dispose(discard = false): void {
+      stopConflictChoice();
       if (!discard) close(false);
       listeners.forEach(([element, event, handler]) => element.removeEventListener(event, handler));
       button.remove(); note.remove(); box.remove();

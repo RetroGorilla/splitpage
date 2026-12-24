@@ -1,5 +1,5 @@
 import { escapeHtml } from "../../core/document/text-policy.ts";
-import { fileConflictTarget } from "../common/dialog-focus.ts";
+import { fileConflictTarget, onFileConflictChoice } from "../common/dialog-focus.ts";
 import { WPM_MAX, WPM_MIN, wordsPerMinuteCommand, wordsPerMinuteSetting } from "../../application/commands/document-settings.ts";
 import { DEFAULT_WPM } from "../../core/document/timing.ts";
 import { getSavedAuthorName } from "../../application/comment-author.ts";
@@ -9,7 +9,7 @@ import { targetSectionHtml, wireTargetSection } from "./target-section.ts";
 import type { DocumentChromePorts, DocumentChromeControl } from "./ports.ts";
 import type { DocumentShape } from "../../core/document/validated.ts";
 
-type AnchorPopover = { el: HTMLElement; host: HTMLElement | null; place: () => void; onOutside: (e: PointerEvent) => void; onKey: (e: KeyboardEvent) => void };
+type AnchorPopover = { el: HTMLElement; host: HTMLElement | null; place: () => void; onOutside: (e: PointerEvent) => void; onKey: (e: KeyboardEvent) => void; stopConflictChoice: () => void };
 
 export function startDocumentChrome(ports: DocumentChromePorts) {
   let active = true;
@@ -49,6 +49,7 @@ function closeAnchorPopover(opts?: { keepFocus?: boolean }) {
   const p = anchorPopover;
   if (!p) return;
   anchorPopover = null;
+  p.stopConflictChoice();
   document.removeEventListener("pointerdown", p.onOutside, true);
   document.removeEventListener("keydown", p.onKey, true);
   window.removeEventListener("resize", p.place);
@@ -97,6 +98,7 @@ function openAnchorPopover(host: HTMLElement | null, id: string, label: string, 
   const p = {
     el: el,
     host: host,
+    stopConflictChoice: onFileConflictChoice(el, () => { closeAnchorPopover({ keepFocus: true }); }),
     place: function () { placeAnchorPopover(el, host); },
     onOutside: function (e: PointerEvent) {
       if (fileConflictTarget(e.target)) return;

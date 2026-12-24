@@ -50,7 +50,7 @@ export function toolbarSpot(anchor: CaretAnchor, width: number, height: number, 
   if (above >= room.top + EDGE) return { left, top: above, below: false };
   const below = anchor.bottom + GAP;
   if (below + height <= room.bottom - EDGE) return { left, top: below, below: true };
-  return { left, top: above, below: false };
+  return { left, top: room.top + EDGE, below: false };
 }
 
 export function typingAfter<C>(typing: C | null, signal: ToolbarSignal<C>): C | null {
@@ -164,6 +164,8 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
     const origin = wrap.getBoundingClientRect();
     const room = { left: 0, top: ports.chromeBottom(), right: ports.scriptRight(), bottom: win.innerHeight };
     bar.style.maxWidth = Math.max(0, room.right - 2 * EDGE) + "px";
+    bar.style.setProperty("--caret-max-height", Math.max(0, room.bottom - room.top - 2 * EDGE) + "px");
+    bar.toggleAttribute("data-caret-scroll", bar.scrollHeight > bar.clientHeight);
     const spot = toolbarSpot(anchor, bar.offsetWidth, bar.offsetHeight, room);
     bar.style.setProperty("--caret-x", Math.round(spot.left - origin.left) + "px");
     bar.style.setProperty("--caret-y", Math.round(spot.top - origin.top) + "px");

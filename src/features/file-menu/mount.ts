@@ -5,7 +5,7 @@ import type { CapabilityPort } from "../../application/session/ports.ts";
 import type { DocumentEntryAdmission, DocumentOpeningActivity } from "../../application/transitions/ports.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { mountConflictKeys } from "./conflict-keys.ts";
-import { fileConflictTarget } from "../common/dialog-focus.ts";
+import { fileConflictTarget, onFileConflictChoice } from "../common/dialog-focus.ts";
 
 export type ResumeHandle = Partial<Pick<LocalFileHandle, "name" | "requestPermission">>;
 
@@ -84,6 +84,7 @@ export function mountConflicts(mount: { window: Window; ports: ConflictsPorts })
   life.listen(element("file-conflict-close"), "click", ports.closeFileConflict);
   life.listen(element("file-conflict-cancel"), "click", ports.closeFileConflict);
   life.listen(element("file-conflict-reload"), "click", function () {
+    keys.choose();
     if (ports.conflict()?.kind === "project") ports.reloadProjectFromDisk();
     else ports.reloadFileFromDisk();
   });
@@ -91,10 +92,14 @@ export function mountConflicts(mount: { window: Window; ports: ConflictsPorts })
     const can = ports.capability.saveDestinations();
     if (!can.allowed) { ports.notices.show(can.reason, "warn"); return; }
     const ctx = ports.conflict();
+    keys.choose();
     ports.closeFileConflict();
     if (ctx && ctx.kind === "project") ports.saveDoc({ force: true });
   });
-  life.listen(element("file-conflict-merge"), "click", ports.openMergeReview);
+  life.listen(element("file-conflict-merge"), "click", function () {
+    keys.choose();
+    ports.openMergeReview();
+  });
   life.listen(element("merge-review-close"), "click", ports.cancelMergeReview);
   life.listen(element("merge-review-cancel"), "click", ports.cancelMergeReview);
   life.listen(element("merge-review-confirm"), "click", ports.confirmFileMerge);
@@ -109,6 +114,7 @@ export function mountConflicts(mount: { window: Window; ports: ConflictsPorts })
     const can = ports.capability.saveDestinations();
     if (!can.allowed) { ports.notices.show(can.reason, "warn"); return; }
     const ctx = ports.conflict();
+    keys.choose();
     ports.closeFileConflict();
     if (ctx && ctx.kind === "project") { ports.saveDoc({ saveAs: true }); return; }
     const imported = ports.importHome();
@@ -153,6 +159,8 @@ export function mountFileMenu(mount: { window: Window; ports: FileMenuPorts }): 
   const document = window.document;
   const life = createViewLifetime(window);
   const element = (id: string): HTMLInputElement => document.getElementById(id) as HTMLInputElement;
+  const menu = document.getElementById("file-menu");
+  if (menu) life.release(onFileConflictChoice(menu, () => { if (!menu.hidden) ports.toggleFileMenu(false); }));
   life.listen(element("btn-file"), "click", function (e) {
     e.stopPropagation();
     ports.toggleFileMenu(undefined, { focusFirst: e.detail === 0 });

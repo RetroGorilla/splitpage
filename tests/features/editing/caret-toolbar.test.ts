@@ -16,8 +16,8 @@ test("caret toolbar: with no room under the top bar it goes below the words", ()
   assert.deepEqual(toolbarSpot({ left: 300, top: 112, bottom: 132 }, 200, 36, ROOM), { left: 294, top: 68, below: false }, "exactly enough room stays above");
 });
 
-test("caret toolbar: with room neither above nor below it stays above", () => {
-  assert.deepEqual(toolbarSpot({ left: 300, top: 90, bottom: 780 }, 200, 36, ROOM), { left: 294, top: 46, below: false });
+test("caret toolbar: with room neither above nor below it stays in the visible script area", () => {
+  assert.deepEqual(toolbarSpot({ left: 300, top: 90, bottom: 780 }, 200, 36, ROOM), { left: 294, top: 68, below: false });
 });
 
 test("caret toolbar: it is clamped inside the window on the left and the right", () => {

@@ -1,13 +1,14 @@
 import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
-import { handleDialogKey, restoreDialogFocus } from "../common/dialog-focus.ts";
+import { dismissForFileConflict, handleDialogKey, restoreDialogFocus } from "../common/dialog-focus.ts";
 import type { CellRange } from "../../application/editing/cell-editing.ts";
 
 const PAUSE_BEFORE_PRESS_MS = 500;
 const CELL = ".cell-editable[data-id][data-field]";
+const INTERRUPTED_OVERLAY = "[data-conflict-dismissal]:not(#rows), .row-menu, [popover]";
 
 const DIALOGS = [
-  { id: "merge-review-modal", cancel: "merge-review-cancel" },
-  { id: "file-conflict-modal", cancel: "file-conflict-cancel" }
+  { id: "merge-review-modal", focus: "merge-review-close" },
+  { id: "file-conflict-modal", focus: "file-conflict-cancel" }
 ] as const;
 
 type Dialog = typeof DIALOGS[number];
@@ -38,7 +39,9 @@ function held(window: Window, owns: () => boolean): Spot {
   const at = anchor && (anchor.nodeType === 1 ? anchor as Element : anchor.parentElement);
   const selected = at?.closest<HTMLElement>(CELL);
   let host = document.activeElement === document.body ? null : document.activeElement as HTMLElement | null;
-  if (selected && !host?.matches("input, textarea, [contenteditable]")) host = selected.closest<HTMLElement>('[contenteditable="true"]') ?? host;
+  if (selected && !host?.matches("input, textarea, [contenteditable]") && !host?.closest(INTERRUPTED_OVERLAY)) {
+    host = selected.closest<HTMLElement>('[contenteditable="true"]') ?? host;
+  }
   const root = selected && host?.contains(selected) ? selected.closest("#rows, #writer-doc") : null;
   return { host, owns, cell: root && selected ? {
     root, id: selected.getAttribute("data-id") as string, field: selected.getAttribute("data-field") as string,
@@ -63,6 +66,7 @@ function giveBack(window: Window, spot: Spot): void {
 
 export function mountConflictKeys(window: Window & typeof globalThis, ports: ConflictKeysPorts): {
   keydown: (event: KeyboardEvent) => void;
+  choose: () => void;
   dispose: () => void;
 } {
   const document = window.document;
@@ -112,7 +116,7 @@ export function mountConflictKeys(window: Window & typeof globalThis, ports: Con
         raiseConflict(element(next.id) as HTMLElement);
       }
       lastTyped = window.performance.now();
-      element(next.cancel)?.focus({ preventScroll: true });
+      element(next.focus)?.focus({ preventScroll: true });
     } else if (spot) {
       giveBack(window, spot);
       spot = null;
@@ -150,5 +154,12 @@ export function mountConflictKeys(window: Window & typeof globalThis, ports: Con
     }
   }
 
-  return { keydown, dispose: () => { observer.disconnect(); stopWaiting(); lowerConflict?.(); } };
+  function choose(): void {
+    if (spot?.host?.closest(INTERRUPTED_OVERLAY)) spot = null;
+    lowerConflict?.();
+    lowerConflict = null;
+    dismissForFileConflict(window);
+  }
+
+  return { keydown, choose, dispose: () => { observer.disconnect(); stopWaiting(); lowerConflict?.(); } };
 }

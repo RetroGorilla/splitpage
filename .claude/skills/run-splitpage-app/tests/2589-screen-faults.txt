@@ -102,6 +102,15 @@ expect tool().getBoundingClientRect().right<=panel.getBoundingClientRect().left
 expect tool().querySelector('.mini-toolbar-controls').scrollWidth<=tool().querySelector('.mini-toolbar-controls').clientWidth
 expect (buttons=>Math.max(...buttons.map(b=>b.offsetTop))-Math.min(...buttons.map(b=>b.offsetTop))>buttons[0].offsetHeight/2)(Array.from(tool().querySelectorAll('.mini-toolbar-controls button')))
 eval panel.style.width='';frame()
+eval panel.style.width='720px';frame()
+viewport 780 430
+eval frame()
+expect (b=>b.top>=0 && b.bottom<=innerHeight)(tool().getBoundingClientRect())
+viewport 780 360
+eval frame()
+expect tool().scrollHeight>tool().clientHeight && getComputedStyle(tool()).overflowY==='auto'
+viewport 800 900
+eval panel.style.width='';frame()
 jsclick #production-close
 wait Q('#production-panel').hidden
 wait tool()?.style.maxWidth===(document.documentElement.clientWidth-16)+'px'

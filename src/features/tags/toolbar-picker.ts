@@ -1,5 +1,5 @@
 import { visibleView } from "../common/visible-view.ts";
-import { fileConflictTarget } from "../common/dialog-focus.ts";
+import { fileConflictTarget, onFileConflictChoice } from "../common/dialog-focus.ts";
 import { TAG_CATEGORIES } from "../../core/production/looks.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { fillCellToolbar } from "../common/editable-cell.ts";
@@ -30,6 +30,7 @@ export function showToolbarTagPicker(cell: HTMLElement, choose: (cat: string) =>
   }
   const panel = picker;
   const life = createViewLifetime(win, () => cell.isConnected);
+  life.release(onFileConflictChoice(panel, () => { cancel(false); }));
   const buttons = Array.from(panel.querySelectorAll<HTMLButtonElement>(".tag-toolbar-choice"));
   trigger.setAttribute("aria-controls", panel.id);
   trigger.setAttribute("aria-expanded", "true");

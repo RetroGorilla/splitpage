@@ -123,6 +123,7 @@ const RESOURCE_ROWS = {
   ],
   shortcuts: ["window keydown/B"],
   fileConflictKeys: ["window keydown/C"],
+  fileConflictChoices: ["#file-menu splitpage:file-conflict-choice/B", "#rows splitpage:file-conflict-choice/B"],
   topbar: [
     "#btn-split click/B", "#btn-flow-present click/B", "#btn-post click/B", "#btn-packaging click/B",
     "#btn-gear pointerenter/B", "#btn-gear focus/B", "#btn-gear pointerleave/B",

@@ -1,6 +1,6 @@
 import { posToDom } from "../common/cell-dom.ts";
 import { visibleView } from "../common/visible-view.ts";
-import { fileConflictTarget } from "../common/dialog-focus.ts";
+import { fileConflictTarget, onFileConflictChoice } from "../common/dialog-focus.ts";
 
 export interface FlowBeatMenuActions {
   readonly canJoin: (rowId: string) => { readonly back: boolean; readonly next: boolean };
@@ -111,6 +111,7 @@ export function createFlowBeatMenu(root: HTMLElement, actions: FlowBeatMenuActio
   root.parentElement?.addEventListener("scroll", scrolled);
   root.parentElement?.addEventListener(PLACE_KEPT, placeKept);
   window.visualViewport?.addEventListener("resize", fit);
+  const stopConflictChoice = onFileConflictChoice(menu, hide);
 
   return {
     openAtTick(event: MouseEvent): boolean {
@@ -139,6 +140,7 @@ export function createFlowBeatMenu(root: HTMLElement, actions: FlowBeatMenuActio
     hide,
     repainted,
     dispose(): void {
+      stopConflictChoice();
       menu.removeEventListener("mousedown", keepSelection);
       doc.removeEventListener("mousedown", outside, true);
       doc.removeEventListener("keydown", escape, true);

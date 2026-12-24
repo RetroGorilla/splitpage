@@ -1,7 +1,8 @@
 import { safeHref } from "../../core/document/text-policy.ts";
 import { linkOpenedBy } from "../common/link-press.ts";
 import { jumpBehavior } from "../common/motion.ts";
-import { fitOpenRowMenu } from "./row-menu.ts";
+import { closeRowMenus, fitOpenRowMenu } from "./row-menu.ts";
+import { onFileConflictChoice } from "../common/dialog-focus.ts";
 
 export interface RowRoutePorts {
   readonly mac: boolean;
@@ -58,6 +59,7 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
   const doc = realm.document;
   const fit = () => { fitOpenRowMenu(mount.rows); };
   realm.visualViewport?.addEventListener("resize", fit);
+  const stopConflictChoice = onFileConflictChoice(mount.rows, () => { closeRowMenus(); });
   let open = true;
 
   function closest(e: Event, selector: string): Element | null {
@@ -237,6 +239,7 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
     dispose(): void {
       if (!open) return;
       open = false;
+      stopConflictChoice();
       realm.visualViewport?.removeEventListener("resize", fit);
       mount.rows.removeEventListener("dragstart", onDragStart);
       mount.rows.removeEventListener("dragend", onDragEnd);
