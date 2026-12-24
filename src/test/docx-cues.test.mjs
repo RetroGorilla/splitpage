@@ -79,6 +79,20 @@ test("Word exports keep literal double parentheses spoken and real directions ma
   assert.equal(audioDirectionsHtml("Read ((quietly)) aloud."), "Read " + DIR("quietly") + " aloud.");
 });
 
+test("an opening pair typed before a Word literal cannot use the literal's closing pair", async () => {
+  const audio = "Read ((look (up))) aloud.";
+  const bytes = exported(scriptOf([["", audio]]));
+  const edited = await withDocumentXml(bytes, xml => xml.replace(">Read </w:t>", ">Read ((before </w:t>"));
+  const closingStyle = /<w:rPr><w:rStyle w:val="SplitpageLiteralParen"\/><\/w:rPr>(?=<w:t xml:space="preserve">\)<\/w:t>)/g;
+  const xml = textOf((await partsOf(bytes))["word/document.xml"]);
+  assert.equal([...xml.matchAll(closingStyle)].length, 3);
+  const earlierExport = await withDocumentXml(edited, xml => xml.replace(closingStyle, ""));
+  for (const fixture of [edited, earlierExport]) {
+    const [row] = await reopened(fixture);
+    assert.equal(row.audioText, "Read ((before ((look (up))) aloud.");
+  }
+});
+
 test("a Splitpage .docx reopens every cue as the cue it was, and a line that opens with a direction as spoken words", async () => {
   const s = scriptOf(ROUND_TRIP);
   assert.deepEqual(s.rows.map((r) => cueNames(r.audioText)), ROUND_TRIP_CUES);

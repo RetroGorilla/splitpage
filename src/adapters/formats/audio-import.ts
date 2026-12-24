@@ -6,22 +6,24 @@ import { setMark } from "../../core/text/edits.ts";
 import { toHtml } from "../../core/text/html.ts";
 import { cellLength } from "../../core/text/runs.ts";
 
-export const LITERAL_PAREN_HTML = "&#40;";
+export const LITERAL_OPEN_PAREN_HTML = "&#40;";
+export const LITERAL_CLOSE_PAREN_HTML = "&#41;";
 
 export function audioDirectionsHtml(html: string, typed?: Parameters<typeof importDirections>[1], word?: { markedOnly: boolean }): string {
   if (!html) return html;
-  const literals = !!word && html.includes(LITERAL_PAREN_HTML);
+  const literals = !!word && (html.includes(LITERAL_OPEN_PAREN_HTML) || html.includes(LITERAL_CLOSE_PAREN_HTML));
   const dirs = html.includes("((") || html.includes("stage-dir") || literals;
   const cues = /(sfx|music)[ \t\u00a0]*:/i.test(plainText(html)) || (!!word && html.indexOf("audio-cue") !== -1);
   if (!dirs && !cues) return html;
-  // why: the direction reader needs a non-parenthesis for each protected opening delimiter until it has finished.
+  // why: a typed direction cannot borrow or cross a protected parenthesis, even in exports that only marked openings.
   let marker = 0xf0000;
   if (literals) while (html.includes(String.fromCodePoint(marker))) marker++;
   const guard = String.fromCodePoint(marker);
-  let c = exportServices().fromHtml(literals ? html.replaceAll(LITERAL_PAREN_HTML, guard) : html);
-  if (dirs) c = importDirections(c, typed);
+  const guarded = literals ? html.replaceAll(LITERAL_OPEN_PAREN_HTML, guard + "0").replaceAll(LITERAL_CLOSE_PAREN_HTML, guard + "1") : html;
+  let c = exportServices().fromHtml(guarded);
+  if (dirs) c = importDirections(c, typed, literals ? guard : undefined);
   if (cues) c = word ? importCues(c, true, wordCueLines(html, word.markedOnly)) : importCues(c);
-  return literals ? toHtml(c).replaceAll(guard, "(") : toHtml(c);
+  return literals ? toHtml(c).replaceAll(guard + "0", "(").replaceAll(guard + "1", ")") : toHtml(c);
 }
 
 function wordCueLines(html: string, markedOnly: boolean): (boolean | undefined)[] {

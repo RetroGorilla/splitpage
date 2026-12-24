@@ -102,7 +102,7 @@ export function balancedDirectionEnd(text: string, from: number): number {
   return -1;
 }
 
-export function importDirections(cell: CellInput, typed: "simple" | "balanced" = "simple"): Run[] {
+export function importDirections(cell: CellInput, typed: "simple" | "balanced" = "simple", protectedParen?: string): Run[] {
   let out = normalizeCell(cell);
   const chars = explode(out);
   const drop: number[] = [];
@@ -124,7 +124,7 @@ export function importDirections(cell: CellInput, typed: "simple" | "balanced" =
     while ((m = re.exec(p)) !== null) {
       if (typed === "balanced" && p[m.index + 2] === "(") continue;
       const end = typed === "balanced" ? balancedDirectionEnd(p, m.index + 2) : m.index + m[0].length - 2;
-      if (end < 0) continue;
+      if (end < 0 || (protectedParen && p.slice(m.index, end + 2).includes(protectedParen))) continue;
       const got = applyDirectionShortcut(out, end + 2, typed === "balanced" ? m.index : undefined);
       if (got) { out = got.cell; done = false; break; }
     }

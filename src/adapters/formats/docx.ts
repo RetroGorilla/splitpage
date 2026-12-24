@@ -29,7 +29,7 @@ import {
 import { capturedPicture, capturedRowPicture } from "./export-assets.ts";
 import { beatFacts, scriptSceneFacts } from "./export-projections.ts";
 import { strBytes } from "./bytes.ts";
-import { audioDirectionsHtml, LITERAL_PAREN_HTML, noDirectionsHtml } from "./audio-import.ts";
+import { audioDirectionsHtml, LITERAL_CLOSE_PAREN_HTML, LITERAL_OPEN_PAREN_HTML, noDirectionsHtml } from "./audio-import.ts";
 import { xmlEscape } from "./xml.ts";
 import { beatPictureSize, jpegSize, safeAspect } from "./docx-picture-size.ts";
 import { zipRead, zipWrite } from "./zip.ts";
@@ -242,8 +242,8 @@ function docxRunsXml(html: unknown, rels: Relationships, opts?: RunOptions): str
       p.uColor = tag.color;
     }
     const literalStyle = r.cue ? LITERAL_CUE_PAREN_STYLE : LITERAL_PAREN_STYLE;
-    const run = preserveLiterals && !r.dir && text.includes("(") ? text.split(/(\()/).filter(Boolean)
-      .map(piece => textRunXml(piece, piece === "(" ? { ...p, style: literalStyle } : p)).join("") : textRunXml(text, p);
+    const run = preserveLiterals && !r.dir && /[()]/.test(text) ? text.split(/([()])/).filter(Boolean)
+      .map(piece => textRunXml(piece, piece === "(" || piece === ")" ? { ...p, style: literalStyle } : p)).join("") : textRunXml(text, p);
     if (r.href) out += '<w:hyperlink r:id="' + rels.addLink(r.href) + '">' + run + "</w:hyperlink>";
     else out += run;
     if (ann && r.markers) out += markerRunsXml(r.markers);
@@ -988,7 +988,7 @@ function docxParaToHtml(pEl: Element, linkMap: LinkMap, opts?: ImportOptions): s
       else if (ln === "noBreakHyphen") piece += "-";
     });
     if (chip) piece = piece.replace(CHIP_PAD_ENDS, "");
-    if (literal) piece = piece.replaceAll("(", LITERAL_PAREN_HTML);
+    if (literal) piece = piece.replaceAll("(", LITERAL_OPEN_PAREN_HTML).replaceAll(")", LITERAL_CLOSE_PAREN_HTML);
     if (!piece) return "";
     if (mark) piece = "<mark>" + piece + "</mark>";
     if (s) piece = "<s>" + piece + "</s>";
