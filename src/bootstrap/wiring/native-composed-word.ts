@@ -1,6 +1,6 @@
 import type { NativeTextRange } from "../../adapters/collab/native/text-commands.ts";
 import type { CellRange } from "../../application/editing/cell-editing.ts";
-import { domKeys } from "../../features/common/cell-dom.ts";
+import { domKeys, domToPos, posToDom } from "../../features/common/cell-dom.ts";
 import { readCellSelection } from "./native-input-range.ts";
 import { followNativeWords } from "./native-tag-follow.ts";
 
@@ -81,4 +81,30 @@ export function composedChange(word: ComposedWord | null | undefined, cell: Elem
 
 export function isUnchanged({ at, text }: ComposedChange): boolean {
   return !text && at.from === at.to;
+}
+
+function caretBeyond(cell: Element): Selection | null {
+  const selection = document.getSelection(), writer = cell.closest("#writer-doc"), { anchorNode = null, focusNode = null } = selection ?? {};
+  if (!writer || document.activeElement !== writer || !writer.contains(anchorNode) || !writer.contains(focusNode)) return null;
+  return cell.contains(anchorNode) && cell.contains(focusNode) ? null : selection;
+}
+
+export function caretHasLeft(cell: Element): boolean {
+  return !!caretBeyond(cell);
+}
+
+// why: a tap can move the caret to another beat first, and finishing the word must not pull it back
+export function besideCaret(cell: Element, write: () => void): boolean {
+  const selection = caretBeyond(cell);
+  const [anchor, focus] = [[selection?.anchorNode, selection?.anchorOffset], [selection?.focusNode, selection?.focusOffset]] as const;
+  const keep = ([node, offset = 0]: typeof anchor) => {
+    const at = node && cell.contains(node) ? domToPos(cell, node, offset) : null;
+    return () => at !== null ? posToDom(cell, at) : node ? { node, offset } : null;
+  };
+  const from = keep(anchor), to = keep(focus);
+  write();
+  const start = from(), end = to();
+  if (!selection || !start || !end) return true;
+  selection.setBaseAndExtent(start.node, start.offset, end.node, end.offset);
+  return false;
 }

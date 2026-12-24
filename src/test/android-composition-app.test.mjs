@@ -444,6 +444,123 @@ test("a word taken into a composition straight after typing changes in place", a
   assert.equal(textOf(), "Say yellows today");
 });
 
+function typeWord(cell, before, word, selected = 0) {
+  const { node } = wordIn(cell, before, 0), at = before.length;
+  document.getSelection().setBaseAndExtent(node, at, node, at + selected);
+  document.dispatchEvent(new window.Event("selectionchange"));
+  fire(cell, "CompositionEvent", "compositionstart", { cancelable: true, data: "" });
+  node.deleteData(at, selected);
+  for (let i = 1; i <= word.length; i++) {
+    const data = word.slice(0, i);
+    fire(cell, "CompositionEvent", "compositionupdate", { data });
+    node.insertData(at + i - 1, word[i - 1]);
+    document.getSelection().collapse(node, at + i);
+    fire(cell, "InputEvent", "input", { inputType: "insertCompositionText", isComposing: true, data });
+  }
+  return { async end() {
+    fire(document.getElementById("writer-doc"), "CompositionEvent", "compositionend", { data: word });
+    await settle();
+  } };
+}
+
+const beatCell = id => document.querySelector(`#writer-doc .wr-beat[data-id="${id}"]`);
+function tapBeat(id, at) {
+  setCellSelection(beatCell(id), at, at);
+  document.dispatchEvent(new window.Event("selectionchange"));
+}
+
+for (const shared of [false, true]) for (const [what, compose, stored] of [
+  ["a new word", cell => typeWord(cell, "Say ", "oh "), "Say oh hello today"],
+  ["a new word at the end", cell => typeWord(cell, "Say hello today", " ok"), "Say hello today ok"],
+  ["a word that replaces a selected one", cell => typeWord(cell, "Say ", "yellow", 5), "Say yellow today"],
+  ["a selected word composed again", cell => typeWord(cell, "Say ", "hello", 5), "Say hello today"],
+  ["a corrected word", cell => takeWord(cell, "hello").change("yellow"), "Say yellow today"],
+  ["a deleted word", cell => takeWord(cell, "hello").change(""), "Say  today"],
+  ["an unchanged word", cell => takeWord(cell, "hello"), "Say hello today"]
+]) for (const pasted of [false, true]) for (const peer of shared ? [false, true] : [false]) {
+  const name = `${shared ? "shared" : "solo"} Writer: ${what}${pasted ? " and a waiting paste" : ""}`;
+  test(`${name} is stored when the caret is already in another beat${peer ? ", beside a co-writer's typing" : ""}`, async t => {
+    await open(t, shared, source());
+    const said = t.mock.method(notices, "show", () => {});
+    const word = compose(focus(SURFACES["Writer narration"]));
+    if (pasted) assert.equal(paste(beatCell("r1")), true);
+    if (peer) { hook.nativePeer.type("r1", 0, "Now "); hook.nativePeer.type("r2", 0, "And "); }
+    tapBeat("r2", 2);
+    await word.end();
+    const end = { "a new word": 7, "a new word at the end": 18, "a word that replaces a selected one": 10, "a selected word composed again": 9, "a corrected word": 10, "a deleted word": 4, "an unchanged word": 9 }[what];
+    const first = (peer ? "Now " : "") + (pasted ? stored.slice(0, end) + "PASTE" + stored.slice(end) : stored);
+    assert.equal(plain(textOf()), first);
+    assert.equal(textOf("r2"), peer ? "And There" : "There");
+    assert.equal(plain(beatCell("r1").innerHTML), first);
+    assert.equal(caretIn(beatCell("r2")), peer ? 6 : 2);
+    typeOn("X");
+    await settle();
+    assert.equal(textOf("r2"), peer ? "And ThXere" : "ThXere");
+    assert.equal(plain(textOf()), first);
+    assert.equal(said.mock.callCount(), 0);
+  });
+}
+
+for (const shared of [false, true]) for (const [what, select] of [
+  ["a scene heading", () => {
+    const heading = SURFACES["a scene heading"].cell();
+    document.getSelection().collapse(wordIn(heading, "Two", 0).node, 3);
+  }],
+  ["a selection across two beats", () => {
+    const from = wordIn(beatCell("r1"), "Say", 0), to = wordIn(beatCell("r2"), "There", 0);
+    document.getSelection().setBaseAndExtent(from.node, 1, to.node, 3);
+  }]
+]) for (const [word, compose, stored] of [
+  ["a new word", cell => typeWord(cell, "Say ", "oh "), "Say oh hello today"],
+  ["a corrected word", cell => takeWord(cell, "hello").change("yellow"), "Say yellow today"]
+]) {
+  test(`${shared ? "shared" : "solo"} Writer: ${word} is stored when the caret has left for ${what}`, async t => {
+    await open(t, shared, source());
+    const said = t.mock.method(notices, "show", () => {});
+    const composed = compose(focus(SURFACES["Writer narration"]));
+    select();
+    const places = () => {
+      const { anchor, head } = writerControls().writerFlowControl().selection();
+      return [anchor, head];
+    };
+    const before = places();
+    document.dispatchEvent(new window.Event("selectionchange"));
+    await composed.end();
+    assert.equal(plain(textOf()), stored);
+    assert.deepEqual(places(), before);
+    assert.equal(said.mock.callCount(), 0);
+  });
+}
+
+for (const [what, compose, expected] of [
+  ["a corrected word across the seam", cell => takeWord(cell, "hello").change("yacht"), "Say yacht today"],
+  ["a word that replaces a selection across the seam", cell => {
+    const from = wordIn(cell, "hello", 0);
+    document.getSelection().setBaseAndExtent(from.node, from.at, from.node, from.at + 5);
+    fire(cell, "CompositionEvent", "compositionstart", { cancelable: true, data: "" });
+    fire(cell, "CompositionEvent", "compositionupdate", { data: "yacht" });
+    from.node.replaceData(from.at, 5, "yacht");
+    return { async end() { fire(cell, "CompositionEvent", "compositionend", { data: "yacht" }); await settle(); } };
+  }, "Say yacht today"]
+]) {
+  test(`${what} of a joined beat is stored when the caret has left for the next beat`, async t => {
+    openSolo(t, { title: "Standby", rows: [] }, { format4: false });
+    adoptReplacement(migrateRows({ title: "Script", rows: [{ id: "r1", audioText: "Say hel", visualText: "" },
+      { id: "r2", audioText: "lo today", visualText: "" }, { id: "r3", audioText: "There", visualText: "" }] }));
+    assert.deepEqual(await hook.enterFrom(legacyNativeState()), { ok: true });
+    t.after(() => { if (sharedSession() && !hook.leave().ok) forceLeaveSharedSession(); });
+    assert.equal(hook.nativePeer.join("r2", "r1", "").kind, "written");
+    await wait(5);
+    const before = textOf(), word = compose(focus(SURFACES["Writer narration"]));
+    tapBeat("r3", 2);
+    await word.end();
+    assert.equal(plain(textOf()), expected);
+    assert.equal(caretIn(beatCell("r3")), 2);
+    assert.equal(undo().ok, true);
+    assert.equal(textOf(), before);
+  });
+}
+
 test("typing on after a tag keyword keeps the letters in order and the tag open", async t => {
   openSolo(t, source(""));
   const cell = () => splitCell("r1", "visualText");
