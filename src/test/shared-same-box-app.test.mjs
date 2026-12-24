@@ -495,3 +495,107 @@ for (const where of ["list", "side panel"]) {
     assert.deepEqual(said(), ["This changed while you were typing. “Dock at night” was replaced by yours."]);
   });
 }
+
+const CELL = '#workspace .broll-sheet-notes-input[data-id="bs1"]', CARD = "#workspace .broll-insp-notes";
+const noteOf = doc => shotOf(doc).notes;
+const finish = box => { box.dispatchEvent(new window.Event("change", { bubbles: true })); box.blur(); };
+const TWO_BOXES = [["the side card", CARD, "the sheet", CELL], ["the sheet", CELL, "the side card", CARD]];
+const ENDINGS = [
+  ["leaving it", box => { box.focus(); finish(box); }],
+  ["Ctrl+S before leaving it", async box => { box.focus(); ctrlS(); await settle(); finish(document.activeElement); }],
+  ["Ctrl+S from the first box", async (box, first) => { find(first).focus(); ctrlS(); await settle(); finish(document.activeElement); box.focus(); finish(box); }]
+];
+
+function bothBoxesShow(text, unsaved = false) {
+  for (const selector of [CELL, CARD]) {
+    assert.equal(find(selector).value, text, selector);
+    if (unsaved !== null) assert.equal(find(selector).hasAttribute("data-unsaved"), unsaved, selector);
+  }
+}
+
+for (const [first, from, second, to] of TWO_BOXES) {
+  for (const [how, end] of ENDINGS) {
+    test(`a shot note too long in ${first} and shortened in ${second} keeps a co-writer's newest words, finished by ${how}`, async t => {
+      const said = await enter(t, inspector);
+      assert.equal(shot("notes", "Old")().kind, "written");
+      await settle();
+      type(from, "Old\n" + "m".repeat(1500));
+      await settle();
+      assert.equal(shot("notes", "Old\n" + "t".repeat(1500))().kind, "written");
+      await settle();
+      finish(find(from));
+      await settle();
+      stored(noteOf, "Old\n" + "t".repeat(1500));
+      assert.equal(find(to).value, find(from).value);
+      assert.equal(shot("notes", "Old\nTheirs newest words")().kind, "written");
+      await settle();
+      type(to, "Mine short\nTheirs kept");
+      await settle();
+      assert.equal(find(from).value, "Mine short\nTheirs kept");
+      await end(find(to), from);
+      await settle();
+      const { app, peer } = hook.read(), note = noteOf(app);
+      assert.equal(noteOf(peer), note);
+      assert.equal(note.split("Theirs newest words").length, 2, note);
+      assert.equal(note.split("Mine short").length, 2, note);
+      assert.ok(said().includes(KEPT));
+      bothBoxesShow(note);
+      assert.equal(shot("notes", "Later")().kind, "written");
+      await settle();
+      ctrlS();
+      await settle();
+      stored(noteOf, "Later");
+      bothBoxesShow("Later");
+    });
+
+    for (const [typing, more] of [["without typing", ""], ["after typing on", " more"]]) {
+      test(`a shot note refused in ${first} and finished in ${second} ${typing} keeps both writers' words once, by ${how}`, async t => {
+        await enter(t, inspector);
+        assert.equal(shot("notes", "Old")().kind, "written");
+        await settle();
+        const release = sharedRecoverySession().hold("test-hold");
+        t.after(release);
+        type(from, "Old\nMine");
+        await settle();
+        finish(find(from));
+        await settle();
+        stored(noteOf, "Old");
+        assert.equal(shot("notes", "Old t2")().kind, "written");
+        await settle();
+        release();
+        bothBoxesShow("Old\nMine", null);
+        if (more) type(to, "Old\nMine" + more);
+        await end(find(to), from);
+        await settle();
+        stored(noteOf, "Old t2\nMine" + more);
+        bothBoxesShow("Old t2\nMine" + more);
+        assert.equal(shot("notes", "Later")().kind, "written");
+        await settle();
+        ctrlS();
+        await settle();
+        stored(noteOf, "Later");
+        bothBoxesShow("Later");
+      });
+    }
+  }
+}
+
+for (const [first, from, second, to] of TWO_BOXES) {
+  test(`letters typed in ${second} after a refused note in ${first} are the only ones held`, async t => {
+    await enter(t, inspector);
+    const release = sharedRecoverySession().hold("test-hold");
+    t.after(release);
+    type(from, "Mine");
+    finish(find(from));
+    await settle();
+    type(to, "Mine two");
+    finish(find(to));
+    await settle();
+    bothBoxesShow("Mine two", true);
+    release();
+    ctrlS();
+    await settle();
+    stored(noteOf, "Mine two");
+    bothBoxesShow("Mine two");
+  });
+}

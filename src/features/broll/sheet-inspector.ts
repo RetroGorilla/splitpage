@@ -8,18 +8,24 @@ import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
 import { followInPage, followKeys, followTarget, wordsOfRemovedShots } from "./follow-shots.ts";
 import { knownLocations, knownProps } from "./sheet-choices.ts";
-import { boxName, holdBox, onScreen, returnBox, sameName, showStored, whenStored } from "../common/open-boxes.ts";
+import { boxName, holdBox, onScreen, returnBox, sameName, showStored, typedFrom, whenStored } from "../common/open-boxes.ts";
 import { createTypedDrafts, heldWrite, isHeld } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
-import { draftBox, restoreDraft, shotSubmit, submitShotDraft, submitShotField, submitShotName } from "./shot-fields.ts";
+import { draftBox, markUnsaved, mirrorNote, restoreDraft, shotSubmit, submitShotField, submitShotName } from "./shot-fields.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import type { BrollSheetPorts } from "./ports.ts";
 import type { BrollShotWriters } from "./sheet-writers.ts";
 
+export interface ShotNoteDraft {
+  readonly draft: (id: string) => string | null;
+  readonly from: (id: string) => string | null;
+  readonly drop: (id: string) => void;
+}
+
 export interface BrollShotInspectorHooks {
   readonly changed: () => void;
   readonly closeInspector: () => void;
-  readonly sheetNote: (id: string) => string | null;
+  readonly sheetNote: ShotNoteDraft;
   readonly follow: () => void;
   readonly gone: (draft: TypedDraft) => void;
 }
@@ -27,7 +33,7 @@ export interface BrollShotInspectorHooks {
 export interface BrollShotInspector {
   readonly inspectItem: (host: HTMLElement, id: string) => void;
   readonly refresh: (host: HTMLElement, id: string) => void;
-  readonly liveNote: (id: string) => string | null;
+  readonly note: ShotNoteDraft;
   readonly letGoOfStored: () => void;
   readonly follow: (entries: readonly BrollEntry[]) => void;
   readonly unsaved: (live: ReadonlySet<string>) => readonly TypedDraft[];
@@ -67,11 +73,10 @@ function isTag<K extends keyof HTMLElementTagNameMap>(el: Element, tag: K): el i
   return el.tagName.toLowerCase() === tag;
 }
 
-function syncNoteCells(id: string, text: string): void {
+function syncNoteCells(id: string, source: HTMLTextAreaElement, saved: boolean, text = source.value): void {
   for (const cell of document.querySelectorAll<HTMLElement>('[data-note-cell="' + cssAttr("shot:" + id) + '"]')) {
-    if (isTag(cell, "input") || isTag(cell, "textarea")) {
-      if (cell !== document.activeElement && cell.value !== text) cell.value = text;
-    } else {
+    if (isTag(cell, "input") || isTag(cell, "textarea")) mirrorNote(source, [cell], saved);
+    else {
       if (cell.textContent !== text) cell.textContent = text;
       cell.title = text;
     }
@@ -79,7 +84,6 @@ function syncNoteCells(id: string, text: string): void {
 }
 
 export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollShotWriters, hooks: BrollShotInspectorHooks): BrollShotInspector {
-  const liveNotes = new Map<string, string>();
   let renameTarget: BrollEntry | null = null;
   const renameDrafts = new Map<string, BrollEntry>();
   let confirmingId: string | null = null;
@@ -93,7 +97,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   }
 
   function shownNote(e: BrollEntry): string {
-    return liveNotes.get(e.id) ?? drafts.draft(NOTES_BOX, e.id) ?? hooks.sheetNote(e.id) ?? e.notes;
+    return drafts.draft(NOTES_BOX, e.id) ?? hooks.sheetNote.draft(e.id) ?? e.notes;
   }
 
   function linksHtml(text: string): string {
@@ -187,7 +191,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     const notes = el.querySelector<HTMLTextAreaElement>(".broll-insp-notes");
     const shown = shownNote(e);
     if (notes && shown !== e.notes) {
-      restoreDraft(notes, shown, drafts.from(NOTES_BOX, e.id));
+      restoreDraft(notes, shown, drafts.from(NOTES_BOX, e.id) ?? hooks.sheetNote.from(e.id));
       notes.setAttribute("data-unsaved", "true");
     }
     for (const box of [RENAME_BOX, PROP_BOX]) {
@@ -207,9 +211,19 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     return root;
   }
 
-  function dropLiveNote(id: string, stored: string): void {
-    liveNotes.delete(id);
-    syncNoteCells(id, stored);
+  function dropNote(id: string, box: HTMLTextAreaElement): void {
+    drafts.drop(NOTES_BOX, id);
+    box.removeAttribute("data-unsaved");
+    syncNoteCells(id, box, true);
+  }
+
+  function noteWritten(box: HTMLTextAreaElement, id: string, wrote: TypedWrite): TypedWrite {
+    const held = isHeld(wrote);
+    hooks.sheetNote.drop(id);
+    if (!held) box.defaultValue = box.value;
+    markUnsaved(box, held);
+    syncNoteCells(id, box, !held, wrote === "gone" ? "" : box.value);
+    return wrote;
   }
 
   function notesSave(id: string): TypedSave {
@@ -224,16 +238,11 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     const id = box.getAttribute("data-id");
     if (id === null) return null;
     if (box.value === box.defaultValue) {
-      dropLiveNote(id, box.defaultValue);
+      dropNote(id, box);
       return null;
     }
-    const wrote = submitShotField(shotSubmit(drafts, ports, "broll-insp-notes", id, notesSave(id), quiet), "notes", box, writers.entry(id)?.notes ?? null);
-    if (isHeld(wrote)) { box.setAttribute("data-unsaved", "true"); liveNotes.set(id, box.value); syncNoteCells(id, box.value); return wrote; }
-    liveNotes.delete(id);
-    box.defaultValue = box.value;
-    box.removeAttribute("data-unsaved");
-    syncNoteCells(id, wrote === "gone" ? "" : box.value);
-    return wrote;
+    const stored = writers.entry(id)?.notes ?? null;
+    return noteWritten(box, id, submitShotField(shotSubmit(drafts, ports, "broll-insp-notes", id, notesSave(id), quiet), "notes", box, stored));
   }
 
   function renameSave(id: string): TypedSave {
@@ -299,7 +308,6 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       drafts.drop(NOTES_BOX, id);
       drafts.drop(RENAME_BOX, id);
       drafts.drop(PROP_BOX, id);
-      liveNotes.delete(id);
       if (run.changed) ports.notices.show("Removed from the list.", "ok");
       hooks.closeInspector();
       hooks.changed();
@@ -352,8 +360,9 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     for (const { box, record, text } of drafts.held()) {
       if (box !== NOTES_BOX) continue;
       const area = drawnFor(record)?.querySelector<HTMLTextAreaElement>("." + NOTES_BOX);
-      const wrote = area ? commitNotes(area, quiet) : submitShotDraft(shotSubmit(drafts, ports, "broll-insp-notes", record, notesSave(record), quiet), "notes", text, writers.entry(record)?.notes ?? null);
-      if (!area && !isHeld(wrote)) liveNotes.delete(record);
+      if (area) { commitNotes(area, quiet); continue; }
+      const stored = writers.entry(record)?.notes ?? null, over = draftBox(drafts, NOTES_BOX, record, text, stored);
+      noteWritten(over, record, submitShotField(shotSubmit(drafts, ports, "broll-insp-notes", record, notesSave(record), quiet), "notes", over, stored));
     }
   }
 
@@ -452,12 +461,9 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       const target = event.target as HTMLElement;
       const id = rootId(root);
       if (isTag(target, "textarea") && target.classList.contains("broll-insp-notes")) {
-        drafts.revise(NOTES_BOX, id, target.value, target.defaultValue);
-        if (target.value === target.defaultValue) dropLiveNote(id, target.defaultValue);
-        else {
-          liveNotes.set(id, target.value);
-          syncNoteCells(id, target.value);
-        }
+        drafts.revise(NOTES_BOX, id, target.value, target.defaultValue, typedFrom(target));
+        hooks.sheetNote.drop(id);
+        if (target.value === target.defaultValue) dropNote(id, target); else syncNoteCells(id, target, false);
         const links = root.querySelector<HTMLElement>(".broll-insp-links");
         if (links) { links.innerHTML = linksHtml(target.value); links.hidden = !links.childElementCount; }
       } else if (isTag(target, "input") && target.classList.contains("broll-insp-rename-input")) {
@@ -540,18 +546,13 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   }
 
   function letGoOfStored(): void {
-    drafts.letGo(({ box, record, text }) => {
-      if (box === PROP_BOX || !writers.has(record, box === NOTES_BOX ? "notes" : "name", text)) return false;
-      if (box === NOTES_BOX) liveNotes.delete(record);
-      return true;
-    });
+    drafts.letGo(({ box, record, text }) => box !== PROP_BOX && writers.has(record, box === NOTES_BOX ? "notes" : "name", text));
   }
 
   function follow(entries: readonly BrollEntry[]): void {
     const { settledId } = ports.records, target = (was: BrollEntry, id: string) => followTarget(was, id, entries);
     followInPage(drawn, settledId);
     drafts.follow(settledId);
-    followKeys(liveNotes, settledId);
     followKeys(renameDrafts, settledId, target);
     if (renameTarget) renameTarget = target(renameTarget, settledId(renameTarget.id));
     if (confirmingId !== null) confirmingId = settledId(confirmingId);
@@ -560,7 +561,6 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   function unsaved(live: ReadonlySet<string>): readonly TypedDraft[] {
     // why: taking a removed shot's pane away makes its focused box fire change, which would draw again inside this draw
     if (drawn && !live.has(rootId(drawn))) release();
-    for (const id of [...liveNotes.keys()]) if (!live.has(id)) liveNotes.delete(id);
     return wordsOfRemovedShots(drafts, live);
   }
 
@@ -596,7 +596,11 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       if (!life || !root || rootId(root) !== id || !e) { inspect(host, id); return; }
       redraw(root, e);
     },
-    liveNote: id => liveNotes.get(id) ?? null,
+    note: {
+      draft: id => drafts.draft(NOTES_BOX, id),
+      from: id => drafts.from(NOTES_BOX, id),
+      drop: id => drafts.drop(NOTES_BOX, id)
+    },
     letGoOfStored,
     follow,
     unsaved,
@@ -606,7 +610,6 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       release();
       renameTarget = null;
       confirmingId = null;
-      liveNotes.clear();
       renameDrafts.clear();
       drafts.clear();
     }
