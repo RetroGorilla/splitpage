@@ -117,6 +117,85 @@ async function pressUntil(step, done) {
   assert.fail("still not there after 20 presses: " + JSON.stringify(script()));
 }
 
+for (const [name, words, act] of [
+  ["leaves the line", "drone", () => hook.nativePeer.closeBroll("r1")],
+  ["rewords the line", "drone shot", () => hook.nativePeer.type("r1", UNMARKED.length, " shot", "visualText")],
+  ["rewords the line and leaves it", "drone shot", () => { hook.nativePeer.type("r1", UNMARKED.length, " shot", "visualText"); return hook.nativePeer.closeBroll("r1"); }],
+  ["notes the same shot", "drone", () => hook.nativePeer.registry({ kind: "set", collection: "shots", ids: ["bs1"], fields: { location: "Pier" } })]
+]) {
+  test(`shared: noting a shot whose line has no marker while a co-writer ${name} leaves the same script on both copies`, async t => {
+    await reopened(t, true);
+    hook.nativePeer.hold();
+    assert.equal(act().kind, "written");
+    assert.notEqual(nativeEditorRecords().registry.setShots(["bs1"], { notes: "Dawn", status: "shot" }).kind, "refused");
+    hook.nativePeer.deliver();
+    await settled();
+    copiesAgree(true);
+    assert.deepEqual(listed().map(shot => shot.slice(1)), [["r1", words, "shot", "Dawn"]]);
+  });
+}
+
+const UNMARKED = "B-roll: drone";
+
+async function reopened(t, shared, visualText = UNMARKED, shots = [{ id: "bs1", name: "drone", status: "unshot", notes: "", origin: "script" }]) {
+  writerControls().closeWriter();
+  adoptReplacement(migrateRows({ schema: 2, title: "Saved early", paragraphsDecided: true, rows: [
+    { id: "r1", audioText: "Pour the coffee", visualText }, { id: "r2", audioText: "Other", visualText: "Wide" }
+  ], brollShots: shots }));
+  if (!shared) return;
+  assert.deepEqual(await hook.enter(), { ok: true });
+  t.after(() => { if (sharedSession()) assert.deepEqual(hook.leave(), { ok: true }); });
+}
+
+const details = () => currentDocument().brollShots.map(({ id, name, status, notes }) => [id, name, status, notes]);
+const listed = () => currentBrollRecords().brollEntries().map(({ id, rowId, name, status, notes }) => [id, rowId, name, status, notes]);
+const copiesAgree = shared => { if (shared) assert.deepEqual(hook.read().peer, hook.read().app); };
+
+for (const shared of [false, true]) {
+  const mode = shared ? "shared" : "own script";
+
+  test(`${mode}: a line saved before it got its marker keeps its shot's note and Filmed mark when it is reworded`, async t => {
+    await reopened(t, shared);
+    assert.doesNotMatch(currentDocument().rows[0].visualText, /broll-key/);
+    await tickAndNote(t, "Dawn");
+    assert.deepEqual(details(), [["bs1", "drone", "shot", "Dawn"]]);
+    const cell = cellOf("visualText");
+    type(cell, cell.textContent.length, " shot");
+    await click(cellOf("audioText"));
+    assert.equal(details().length, 1);
+    assert.deepEqual(listed(), [["bs1", "r1", "drone shot", "shot", "Dawn"]]);
+    copiesAgree(shared);
+  });
+
+  test(`${mode}: only the noted line of two saved without a marker is claimed`, async t => {
+    await reopened(t, shared, "B-roll: drone<br>B-roll: boat", [
+      { id: "bs1", name: "drone", status: "unshot", notes: "", origin: "script" }, { id: "bs2", name: "boat", status: "unshot", notes: "", origin: "script" }]);
+    assert.notEqual(nativeEditorRecords().registry.setShots(["bs2"], { notes: "Low" }).kind, "refused");
+    await settled();
+    assert.deepEqual([...currentDocument().rows[0].visualText.matchAll(/data-broll-id="([^"]+)"/g)].map(match => match[1]), ["bs2"]);
+    assert.deepEqual(details(), [["bs1", "drone", "unshot", ""], ["bs2", "boat", "unshot", "Low"]]);
+    copiesAgree(shared);
+  });
+
+  test(`${mode}: looking into a line saved without a marker keeps its shot`, async t => {
+    await reopened(t, shared, UNMARKED, [{ id: "bs1", name: "drone", status: "shot", notes: "Dawn", origin: "script" }]);
+    await click(cellOf("visualText"));
+    await click(cellOf("audioText"));
+    assert.deepEqual(listed(), [["bs1", "r1", "drone", "shot", "Dawn"]]);
+    copiesAgree(shared);
+  });
+
+  test(`${mode}: Undo takes back a note on a line saved without a marker, and Redo brings it back`, async t => {
+    await reopened(t, shared);
+    await tickAndNote(t, "Dawn");
+    await click(cellOf("audioText"));
+    await pressUntil(undo, () => details()[0][3] === "" && details()[0][2] === "unshot");
+    assert.deepEqual(listed(), [["bs1", "r1", "drone", "unshot", ""]]);
+    await pressUntil(redo, () => details()[0][3] === "Dawn" && details()[0][2] === "shot");
+    assert.deepEqual(listed(), [["bs1", "r1", "drone", "shot", "Dawn"]]);
+    copiesAgree(shared);
+  });
+}
 for (const shared of [false, true]) {
   const mode = shared ? "shared" : "own script";
 

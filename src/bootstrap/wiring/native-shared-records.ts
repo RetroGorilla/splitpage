@@ -120,6 +120,14 @@ export function createNativeEditorRecords(
     }, undefined, false, settle, saveNow);
   }
 
+  // why: a shot known only by its line's words loses its details when the line is reworded, so mark the line first
+  function writeShot(ids: readonly string[], change: NativeRegistryChange): RecordCommandRun {
+    return writeRegistry(() => {
+      if (broll) for (const line of native.unmarkedShotLines(ids)) broll.key(line);
+      return sendRegistry(change);
+    }, true, ids);
+  }
+
   function sendRegistry(change: NativeRegistryChange): NativeRecordOutcome {
     // why: a note or path is written at every letter, and Undo takes typing back by the word
     const typed = (change.kind === "updateTags" || change.kind === "updatePlaces") && ("notes" in change.fields || "path" in change.fields);
@@ -306,14 +314,14 @@ export function createNativeEditorRecords(
     setShots: (ids, fields, owner) => {
       const ownerName = owner && "name" in owner ? cappedText(owner.name, PERSON_NAME_MAX) : undefined;
       if (ownerName === "") return NOTHING_RAN;
-      return writeRegistry(() => sendRegistry({ kind: "set", collection: "shots", ids,
+      return writeShot(ids, { kind: "set", collection: "shots", ids,
         fields: owner && "id" in owner ? { ...fields, owner: owner.id } : fields,
-          ...(ownerName === undefined ? {} : { ownerName }) }), true, ids);
+          ...(ownerName === undefined ? {} : { ownerName }) });
     },
     removeShot: id => changeRegistry({ kind: "remove", collection: "shots", ids: [id] }),
     addShotProp: (id, raw) => {
       const prop = cappedText(raw, BROLL_PROP_NAME_MAX);
-        return prop ? writeRegistry(() => sendRegistry({ kind: "addProp", id, prop }), true, [id]) : NOTHING_RAN;
+        return prop ? writeShot([id], { kind: "addProp", id, prop }) : NOTHING_RAN;
     },
     removeShotProp: (id, prop) => changeRegistry({ kind: "removeProp", id, prop })
   };

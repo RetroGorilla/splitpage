@@ -7,6 +7,7 @@ import { NativeScriptReader } from "./reader.ts";
 import type { NativeWatch } from "./reader.ts";
 import { declareNativeRoots } from "./roots.ts";
 import type { NativeRoots } from "./roots.ts";
+import { nativeUnmarkedShotLines } from "./unmarked-shots.ts";
 
 interface NativeUnitId { readonly client: number; readonly clock: number }
 
@@ -235,6 +236,7 @@ export function nativeBrollLines({ reader }: Pick<NativeEditingScript, "reader">
   return {
     brollClaimState: (id: string) => reader.brollClaims().get(id)?.state,
     brollClaimSource: (id: string) => reader.brollClaims().get(id)?.source,
+    unmarkedShotLines: (ids: readonly string[]) => nativeUnmarkedShotLines(reader, ids),
     brollMarkerAt(row: string, offset: number): string | undefined {
       const at = reader.visualCaret(row, offset), items = at ? reader.visualItems(at.beat) : [];
       return at ? nativeBrollMarkerAt(items, nativeStoredOffset(nativeCellView(items), at.offset + 1) - 1) : undefined;
