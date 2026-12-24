@@ -6,6 +6,27 @@ columns), **Write** (flowing narration), **Production** (on-set breakdown),
 **Post** (VFX and sound), **Beat** (current-beat side panel), and **Present**
 (teleprompter).
 
+## What's new in 0.9.2
+
+- **Your words are safer** when you save, merge changed copies, switch or share
+  scripts, and restore an earlier version.
+- **Compact beats** (**Settings > Editor**) fits more of the script in Split.
+- The rundown starts as a thin line. **Settings > Appearance > Full rundown
+  strip** brings back the full strip.
+- The formatting toolbar no longer covers the line you are typing on in Split.
+- Text pasted into **Write** keeps its bold, links and list markers.
+- In **Present**, click a timed block to jump to its beat, and choose the text
+  colour next to **Size**.
+- **Phones and tablets** are much easier to work on, and Android no longer
+  writes a word twice.
+- **Desktop:** <kbd>Ctrl</kbd>+<kbd>1</kbd>–<kbd>9</kbd> go to a tab,
+  <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> reopens a closed one, and a drive
+  that is away no longer loses its tabs.
+
+Everyone who shares a script should update: an older version can remove words in
+angle brackets, such as `<dim>`, from Production notes, B-roll shot notes and
+Packaging when it edits them or saves the file.
+
 ## Quick start
 
 1. Click **New script**, or drop a `.docx`, `.md`, `.txt`, `.csv` or

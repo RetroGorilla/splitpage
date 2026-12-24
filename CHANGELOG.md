@@ -3,7 +3,7 @@
 What changed for a person using Splitpage, newest first. The format follows
 [Keep a Changelog](https://keepachangelog.com/); versions are in `VERSION`.
 
-## Unreleased
+## 0.9.2 — 2026-12-24
 
 This release closes many ways to lose words while saving, merging, leaving a
 shared script, using version history or typing on a phone. Phones and tablets are much
@@ -107,6 +107,9 @@ Packaging when it edits them or saves the file.
   loses words you had typed but not yet confirmed, such as a new shot or a
   renamed person. A new script that holds only a list of people is offered again
   after you open another file.
+- Words in angle brackets are no longer removed from notes, names, paths,
+  packaging words and comment details, and a title that holds them survives
+  being edited outside Splitpage.
 - Words you type while a new script is saved for the first time are now
   autosaved too, and autosave goes on after joining a shared script fails.
 - Turning autosave on or off now applies to every open tab at once.
@@ -157,24 +160,29 @@ Packaging when it edits them or saves the file.
   packaging field, the other wording is kept as an **Unmerged edit** instead of
   being dropped, and a new heading survives when the other copy deleted or moved
   its beat.
-- A title with words in angle brackets survives being edited outside Splitpage.
+- Merging two copies keeps picture, video and link changes when one copy changed
+  the beat's cover, and merging tags by renaming no longer says your changes were
+  not saved.
 
 **Shared scripts**
 - Your typing no longer stops until you reload, or lands at the end of the beat,
   when a co-writer splits or joins a beat as you type in it. Your caret and
   selection stay with their own words.
+- When a version is restored while your last words are on their way, you are
+  offered the words it removed: a beat to put back or copy, and words in a
+  heading, comment, item, shot, thumbnail, title or person's name to copy. Those
+  words are listed to copy too if someone deletes them while you are offline.
+- A co-writer's save is no longer replaced without a word by the box you are
+  typing in: notes are merged, and one-line boxes say what yours replaced. Two
+  notes written for the same thumbnail are both kept.
+- Words held after a refused change no longer replace what a co-writer saved in an
+  item's notes, file path or name without saying so.
 - A beat left with an empty Audio after a join can be typed in again.
 - Changing someone from Editor to Viewer no longer locks them out of the script.
   A new Viewer is told when words they typed were not sent.
 - A co-writer's edits no longer move the Writer or the Comments list away from
   what you are reading, close tag suggestions, beat menus, the link box or a
   B-roll note, or interrupt scene names, comment drafts and the Inspector.
-- When a version is restored while your last words are on their way, you are
-  offered the words it removed: a beat to put back or copy, and words in a
-  heading, comment, item, shot, thumbnail, title or person's name to copy. Those
-  words are listed to copy too if someone deletes them while you are offline.
-- Words held after a refused change no longer replace what a co-writer saved in an
-  item's notes, file path or name without saying so.
 - **Show changes** in version history names changes outside the words, such as
   Production items, B-roll shots and comments, and **Put this beat back** also
   restores the details of a deleted shot or item.
@@ -185,9 +193,6 @@ Packaging when it edits them or saves the file.
 - Redo no longer leaves two labels and two shots on a B-roll line that a
   co-writer had already turned into a shot.
 - Holding a key such as Backspace no longer disconnects you briefly.
-- A co-writer's save is no longer replaced without a word by the box you are
-  typing in: notes are merged, and one-line boxes say what yours replaced. Two
-  notes written for the same thumbnail are both kept.
 - When a co-writer deletes the beat where you are composing a word with an input
   method or phone keyboard, typing no longer stops. A word in Audio is kept; in
   Visual, a notice says it was discarded.
@@ -215,6 +220,12 @@ Packaging when it edits them or saves the file.
   controls.
 
 **Writing and Split**
+- Undo and Redo no longer lose text, waste presses or do nothing after B-roll
+  lines and shots, and notes and file paths in Production and Post undo word by
+  word. Undo no longer changes the script behind Present or a dialog.
+- In the Writer, typing after pasting beats no longer replaces them, a cut beat
+  with a comment can be pasted back, and Backspace in a blank beat no longer eats
+  the text above it.
 - **Replace** and **Replace all** now change text after a B-roll label, and
   **Replace all** keeps going past matches it cannot change and says how many it
   left.
@@ -224,17 +235,9 @@ Packaging when it edits them or saves the file.
   heading no longer lets the next letter overwrite it.
 - **Edit tag** stays beside its tag when a panel opens, the window changes size or
   the page moves.
-- Undo and Redo no longer lose text, waste presses or do nothing after B-roll
-  lines and shots, and notes and file paths in Production and Post undo word by
-  word. Undo no longer changes the script behind Present or a dialog.
-- In the Writer, typing after pasting beats no longer replaces them, a cut beat
-  with a comment can be pasted back, and Backspace in a blank beat no longer eats
-  the text above it.
 - Typed words stay where the caret was after closing Find in the Writer, and a
   beat that becomes Filmed no longer collapses while you type in it with **Hide
   filmed beats** on.
-- Words in angle brackets are no longer removed from notes, names, paths,
-  packaging words and comment details.
 - Keys next to a tag or B-roll label work as they do next to plain text, and you
   can keep typing after tagging, editing a tag or undoing either.
 - **Edit tag** keeps your letters when someone else types beside the tag or
@@ -287,9 +290,6 @@ Packaging when it edits them or saves the file.
   links and formatting on the words that did not change.
 - Production, Post and galleries keep the right pictures, labels, locations and
   scene filters when the script changes, and show clearer icons, counts and links.
-- Merging two copies keeps picture, video and link changes when one copy changed
-  the beat's cover, and merging tags by renaming no longer says your changes were
-  not saved.
 - Word import keeps pictures in headings and text in nested tables, CSV import
   honours a single named script column, and **Paste a script** keeps multiline
   spreadsheet cells together.
@@ -394,6 +394,7 @@ Packaging when it edits them or saves the file.
   script uses, and live updates of shared version history. The new limit does not
   apply to older shared scripts, which keep the old count until they are
   upgraded.
+- Storage stays at version 18.
 
 ## 0.9.1 — 2026-12-22
 
