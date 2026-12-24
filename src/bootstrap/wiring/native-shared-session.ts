@@ -79,6 +79,7 @@ export function openNativeStandaloneEditor(ports: SharedSwitchPorts, source: Val
     kind: "document", document: source, conversion: { cells: scriptCellOf, creation: source.docId, at, by: actor }
   }, options, value => { writes = value; });
   try {
+    Reflect.set(globalThis, "__rhNative", native);
     return bindNativeEditor(ports, native, failedClose, "standalone", writes);
   } catch (error) { native.close(); throw error; }
 }
