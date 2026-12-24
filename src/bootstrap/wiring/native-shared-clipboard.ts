@@ -94,6 +94,7 @@ export async function pasteSharedPictureCaption(
     kind: "paste", text, html, pictures: prepared.refs,
     videoFiles: "videoFiles" in prepared ? prepared.videoFiles : undefined, revision, videoLinks: true
   });
+  if ("unreadable" in prepared && prepared.unreadable) ports.warn(prepared.unreadable);
 }
 
 export function sharedPastedRecords(doc: DocumentView, next: NonNullable<FlowEdit["clipboard"]>) {

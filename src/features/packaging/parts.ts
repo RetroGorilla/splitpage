@@ -1,5 +1,7 @@
-import type { Packaging } from "../../core/document/packaging.ts";
-import { sameSpot } from "../common/open-boxes.ts";
+import { THUMBNAIL_NOTE_MAX } from "../../core/document/packaging.ts";
+import type { Packaging, PackagingThumbnail } from "../../core/document/packaging.ts";
+import { keepTypedFrom, sameSpot, sameWords, typedFrom } from "../common/open-boxes.ts";
+import type { TextBox } from "../common/open-boxes.ts";
 import type { PackagingPorts } from "./ports.ts";
 
 export type PackagingDrag = { readonly kind: "thumb" | "title"; readonly id: string };
@@ -42,6 +44,33 @@ export function iconButton(document: Document, act: string, iconId: string, labe
   button.title = label;
   button.append(icon(document, iconId));
   return button;
+}
+
+// why: a co-writer can save a note while words are being typed into this box, and neither may replace the other.
+// null means the two do not fit in one note, and nothing is written until the box is shortened
+export function noteToSave(box: HTMLTextAreaElement, stored: string, notices: PackagingPorts["notices"]): string | null {
+  const mine = box.value;
+  const theirs = !!stored.trim() && !sameWords(stored, typedFrom(box)) && !sameWords(stored, mine);
+  if (theirs) {
+    const start = box.selectionStart, end = box.selectionEnd;
+    box.value = mine.trim() ? mine.trimEnd() + "\n\n" + stored : stored;
+    box.setSelectionRange(start, end);
+  }
+  box.defaultValue = stored;
+  keepTypedFrom(box, stored);
+  if (Array.from(box.value).length > THUMBNAIL_NOTE_MAX) {
+    notices.show("A co-writer’s note and yours are too long together. Shorten the note in the box to save it.", "warn");
+    return null;
+  }
+  if (theirs) notices.show("A co-writer changed this note while you were typing, so both notes were kept.", "warn");
+  return box.value;
+}
+
+export function writeTileField(field: TextBox, thumb: PackagingThumbnail, ports: Pick<PackagingPorts, "writers" | "notices">): void {
+  const named = field.matches(".pk-tile-name"), { renameThumbnail, setThumbnailNote } = ports.writers;
+  const value = named ? field.value : noteToSave(field as HTMLTextAreaElement, thumb.note, ports.notices);
+  if (value === null) return;
+  if (value === (named ? thumb.name : thumb.note) || (named ? renameThumbnail : setThumbnailNote)(thumb.id, value)) field.defaultValue = value;
 }
 
 export function letterFor(index: number): string {

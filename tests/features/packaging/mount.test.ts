@@ -629,3 +629,86 @@ test("a replaced script resets the selection, and dispose removes every listener
   assert.equal(win.document.querySelector(".pk-markup"), null);
   assert.equal(s.host.querySelector(".pk"), null);
 });
+
+async function openMarkup(s: ReturnType<typeof setup>, t: TestContext, id: string): Promise<HTMLTextAreaElement> {
+  s.tile(id).querySelector<HTMLButtonElement>('[data-act="markup"]')?.click();
+  await settle();
+  frame(s, t);
+  return s.q<HTMLTextAreaElement>(".pk-markup-note");
+}
+
+const noteOf = (s: ReturnType<typeof setup>): string | undefined => s.f.packaging()?.thumbnails[0]?.note;
+
+function typeInto(s: ReturnType<typeof setup>, box: HTMLTextAreaElement, text: string): void {
+  box.value = text;
+  s.fire(box, "input");
+}
+
+test("an untouched markup Notes box shows a co-writer's newer note, and Done leaves it alone", async (t) => {
+  const s = setup(t);
+  const note = await openMarkup(s, t, "K1");
+  s.f.ports.writers.setThumbnailNote("K1", "Ben: reshoot it");
+  assert.equal(note.value, "Ben: reshoot it");
+  s.q('.pk-markup [data-aact="done"]').click();
+  assert.equal(noteOf(s), "Ben: reshoot it");
+  assert.equal(s.q(".pk-markup").hidden, true);
+});
+
+test("words typed in the markup Notes box and a co-writer's newer note are both kept", async (t) => {
+  const s = setup(t);
+  const note = await openMarkup(s, t, "K1");
+  s.f.ports.writers.setThumbnailNote("K1", "Ben: reshoot it");
+  typeInto(s, note, "Wide shot, closer");
+  s.f.ports.writers.setThumbnailNote("K1", "Ben: reshoot it at dusk");
+  s.q('.pk-markup [data-aact="done"]').click();
+  assert.equal(noteOf(s), "Wide shot, closer\n\nBen: reshoot it at dusk");
+  assert.match(s.f.notices.shown.at(-1)?.message ?? "", /both notes were kept/);
+});
+
+test("a co-writer's note saved after words were typed in the markup window is kept too", async (t) => {
+  const s = setup(t);
+  const note = await openMarkup(s, t, "K1");
+  typeInto(s, note, "Mine");
+  s.f.ports.writers.setThumbnailNote("K1", "Ben: reshoot it");
+  assert.equal(note.value, "Mine");
+  s.q('.pk-markup [data-aact="done"]').click();
+  assert.equal(noteOf(s), "Mine\n\nBen: reshoot it");
+});
+
+test("two notes too long together are both put in the box, and nothing is written until it is shortened", async (t) => {
+  const s = setup(t);
+  const note = await openMarkup(s, t, "K1");
+  typeInto(s, note, "m".repeat(1500));
+  s.f.ports.writers.setThumbnailNote("K1", "b".repeat(1500));
+  s.q('.pk-markup [data-aact="done"]').click();
+  assert.equal(noteOf(s), "b".repeat(1500));
+  assert.equal(s.q(".pk-markup").hidden, false);
+  assert.equal(note.value, "m".repeat(1500) + "\n\n" + "b".repeat(1500));
+  assert.match(s.f.notices.shown.at(-1)?.message ?? "", /too long/);
+  s.q('.pk-markup [data-aact="done"]').click();
+  assert.equal(noteOf(s), "b".repeat(1500));
+  typeInto(s, note, "shortened");
+  s.q('.pk-markup [data-aact="done"]').click();
+  assert.equal(noteOf(s), "shortened");
+});
+
+test("Cancel in the markup window closes at once when only a co-writer changed the note", async (t) => {
+  const s = setup(t);
+  await openMarkup(s, t, "K1");
+  s.f.ports.writers.setThumbnailNote("K1", "Ben: reshoot it");
+  s.q('.pk-markup [data-aact="cancel"]').click();
+  assert.equal(s.q(".pk-markup").hidden, true);
+});
+
+test("words typed in a tile's note and a co-writer's newer note are both kept", (t) => {
+  const s = setup(t);
+  const note = s.tile("K1").querySelector<HTMLTextAreaElement>(".pk-tile-note")!;
+  note.focus();
+  typeInto(s, note, "Wide shot, closer");
+  s.f.ports.writers.setThumbnailNote("K1", "Ben: reshoot it");
+  s.fire(note, "focusout");
+  assert.equal(noteOf(s), "Wide shot, closer\n\nBen: reshoot it");
+  assert.match(s.f.notices.shown.at(-1)?.message ?? "", /both notes were kept/);
+  s.fire(note, "change");
+  assert.equal(noteOf(s), "Wide shot, closer\n\nBen: reshoot it");
+});

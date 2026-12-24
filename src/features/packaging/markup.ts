@@ -3,7 +3,8 @@ import type { PackagingThumbnail } from "../../core/document/packaging.ts";
 import type { Mark } from "../../core/document/gallery.ts";
 import { createMarkEditor, drawMarks } from "../common/mark-editor.ts";
 import type { MarkEditor, MarkToolMemory } from "../common/mark-editor.ts";
-import { element, letterFor } from "./parts.ts";
+import { showStored, startTyping, touched } from "../common/open-boxes.ts";
+import { element, letterFor, noteToSave } from "./parts.ts";
 import type { PackagingContext } from "./parts.ts";
 
 export interface PackagingMarkup {
@@ -20,7 +21,6 @@ interface MarkupSession {
   readonly owner: ReturnType<PackagingContext["ports"]["ownership"]["capture"]>;
   readonly restoredAt: number | null;
   readonly person: string;
-  readonly note: string;
   armed: boolean;
   armTimer: ReturnType<typeof setTimeout> | null;
   readonly returnFocus: Element | null;
@@ -223,10 +223,11 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     if (ed || !thumb) return;
     const person = ports.person();
     const mine = thumb.layers[layerKey(person)];
-    ed = { id, owner: ports.ownership.capture(), restoredAt: ports.collaboration.snapshot().restoredSequence, person, note: thumb.note, armed: false, armTimer: null, returnFocus: document.activeElement };
+    ed = { id, owner: ports.ownership.capture(), restoredAt: ports.collaboration.snapshot().restoredSequence, person, armed: false, armTimer: null, returnFocus: document.activeElement };
     ink.open(mine ? mine.marks : []);
     title.textContent = "Mark up thumbnail " + letterFor(index);
-    note.value = thumb.note;
+    note.defaultValue = note.value = thumb.note;
+    startTyping(note);
     const names = others(thumb, layerKey(person)).names;
     othersLine.textContent = names.length ? "Also showing marks by " + names.join(", ") + "." : "";
     othersLine.hidden = !names.length;
@@ -269,8 +270,8 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
   function cancel(fromKey: boolean): void {
     if (!ed) return;
     ink.commitText();
-    const touched = ink.changed() || note.value !== ed.note;
-    if (!touched || ed.armed) { close(); return; }
+    const edited = ink.changed() || touched(note);
+    if (!edited || ed.armed) { close(); return; }
     ed.armed = true;
     cancelButton.textContent = "Discard changes?";
     cancelButton.classList.add("armed");
@@ -291,9 +292,12 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     const session = ed;
     if (!ports.ownership.stillOwns(session.owner)) { replaced(); return; }
     if (restoredSince(session)) { checkRestore(); return; }
-    if (!thumbnail(session.id)) { lost(); return; }
+    const thumb = thumbnail(session.id);
+    if (!thumb) { lost(); return; }
     const marks = ink.changed() ? ink.marks() : null;
-    const text = note.value !== session.note ? note.value : null;
+    const typed = touched(note);
+    const text = typed ? noteToSave(note, thumb.note, ports.notices) : null;
+    if (typed && text === null) return;
     if ((marks || text !== null) && !ports.writers.saveMarkup(session.id, session.person, marks, text)) return;
     close();
   }
@@ -346,7 +350,9 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     isOpen: function () { return !!ed; },
     check: function () {
       if (!ed) return;
-      if (!thumbnail(ed.id)) { lost(); return; }
+      const thumb = thumbnail(ed.id);
+      if (!thumb) { lost(); return; }
+      showStored(note, thumb.note);
       paintOthers();
     },
     replaced,

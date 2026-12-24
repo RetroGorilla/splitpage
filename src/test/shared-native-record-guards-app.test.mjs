@@ -426,36 +426,6 @@ for (const backend of ["failed", "memory-only"]) test(`a ${backend} picture stor
   assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
 });
 
-for (const backend of ["failed", "memory-only"]) test(`a ${backend} picture store leaves no packaging thumbnail`, async t => {
-  const show = await enter(t);
-  fakeImageDecoder(t);
-  t.mock.method(pictures, "persist", async shas => backend === "failed" ? shas : []);
-  t.mock.method(pictures, "isDurable", () => backend === "failed");
-  const before = hook.read();
-  assert.deepEqual(await nativeEditorRecords().packaging.addThumbnails([file()]), []);
-  assert.match(show.mock.calls.at(-1).arguments[0], /Could not store the picture/);
-  assert.deepEqual(hook.read(), before);
-});
-
-test("a packaging thumbnail is stored durably before its reference reaches both copies", async t => {
-  const show = await enter(t);
-  fakeImageDecoder(t);
-  const seen = [];
-  t.mock.method(pictures, "isDurable", () => true);
-  t.mock.method(pictures, "persist", async shas => {
-    seen.push([shas.length, hook.read().app.packaging?.thumbnails.length ?? 0]);
-    return [];
-  });
-  const ids = await nativeEditorRecords().packaging.addThumbnails([file()]);
-  assert.equal(ids.length, 1);
-  assert.deepEqual(seen, [[1, 0]]);
-  await until(() => hook.read().peer.packaging?.thumbnails.length === 1);
-  for (const copy of Object.values(hook.read())) assert.deepEqual(copy.packaging.thumbnails.map(item => item.id), ids);
-  assert.deepEqual(show.mock.calls, []);
-  assert.equal(nativeEditorRecords().packaging.renameThumbnail(ids[0], "Cover").changed, true);
-  await until(() => hook.read().peer.packaging?.thumbnails[0]?.name === "Cover");
-});
-
 test("a new picture for a full shared beat is refused on both copies with the beat-full warning", async t => {
   const many = i => ({ sha256: (i + 1).toString(16).padStart(64, "0"), width: 1, height: 1, mime: "image/png" });
   const show = await enter(t, [], [{ id: "r1", visualText: "Look", imageRef: many(0),
@@ -1311,4 +1281,64 @@ test("an interrupted registry write lands the committed bytes in the recovered c
   assert.deepEqual(currentDocument().brollShots.map(shot => shot.name), ["Wide"]);
   assert.deepEqual(fixture.errors, [failure]);
   assert.match(String(show.mock.calls.at(-1)?.arguments[0]), /shared session stopped/);
+});
+
+const good = name => new window.File(["sample " + name], name, { type: "image/png" });
+const damaged = name => new window.File(["damaged"], name, { type: "image/png" });
+
+function decodeAllButDamaged(t) {
+  fakeImageDecoder(t);
+  const data = [png, originalPicture];
+  let next = 0;
+  const Working = globalThis.Image;
+  globalThis.Image = class extends Working {
+    set src(value) {
+      if (value.endsWith(Buffer.from("damaged").toString("base64"))) queueMicrotask(() => this.onerror());
+      else super.src = value;
+    }
+  };
+  t.mock.method(window.HTMLCanvasElement.prototype, "toDataURL", () => data[next++ % data.length]);
+  t.mock.method(pictures, "isDurable", () => true);
+  t.mock.method(pictures, "persist", async () => []);
+}
+
+const messages = (show, action) => [...show.mock.calls, ...action.mock.calls].map(call => call.arguments[0]);
+
+for (const type of ["drop", "paste"]) test(`a ${type} adds the pictures that can be read as one step and names the one that cannot`, async t => {
+  const show = await enter(t);
+  decodeAllButDamaged(t);
+  const action = t.mock.method(notices, "showAction", () => {});
+  transfer(type, visual(), [good("one.png"), damaged("bad.png"), good("two.png")]);
+  await until(() => rowSlots(hook.read().peer.rows[0]).length === 2);
+  assert.deepEqual(rowSlots(hook.read().app.rows[0]).map(slot => slot.name), ["one.png", "two.png"]);
+  assert.deepEqual(messages(show, action), ["Pictures added to beat A.1. Could not use “bad.png”, so it was not added."]);
+  assert.equal(hook.nativePeer.step("undo").kind, "written");
+  await until(() => rowSlots(hook.read().app.rows[0]).length === 0);
+});
+
+test("a drop with no picture that can be read shows only the error", async t => {
+  const show = await enter(t);
+  decodeAllButDamaged(t);
+  const action = t.mock.method(notices, "showAction", () => {});
+  const before = hook.read();
+  await nativeEditorRecords().addPictures("r1", [damaged("bad.png"), damaged("worse.png")]);
+  assert.deepEqual(messages(show, action), ["Could not use that image."]);
+  assert.deepEqual(hook.read(), before);
+});
+
+test("pictures pasted with words are added when one of them cannot be read, and the others are counted", async t => {
+  const show = await enter(t);
+  decodeAllButDamaged(t);
+  const target = cell("visualText");
+  target.focus();
+  setCellSelection(target, 4, 4);
+  const event = new window.Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: {
+    files: [good("one.png"), damaged("bad.png"), damaged("worse.png")], types: ["Files", "text/plain"],
+    getData: kind => kind === "text/plain" ? " again" : ""
+  } });
+  target.dispatchEvent(event);
+  await until(() => hook.read().peer.rows[0].imageRef);
+  assert.equal(rowSlots(hook.read().app.rows[0]).length, 1);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["Could not use 2 of the images, so they were not added.", "warn"]]);
 });

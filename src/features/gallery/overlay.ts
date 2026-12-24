@@ -46,6 +46,10 @@ let view: GalleryView | null = null;
 let returnFocus: HTMLElement | SVGElement | null = null;
 let dragFrom: string | null = null;
 let hold: UndoHold | null = null;
+// why: a co-writer's letter redraws the window, and replacing an unchanged button loses the press on it
+let painted = "";
+let paintedSummary = "";
+const fileStatuses = new WeakMap<Element, string>();
 
 let zoom: GalleryZoom | null = null;
 
@@ -75,7 +79,7 @@ export function openGalleryOverlay(rowId: string | null, slot?: number, videosOn
   const slots = rowSlots(got.row);
   const shown = shownSlots(slots);
   if (shown.indexOf((view as GalleryView).sel) === -1) (view as GalleryView).sel = shown.length ? shown[0] as number : 0;
-  (document.getElementById("gallery-body") as HTMLElement).innerHTML = "";
+  (document.getElementById("gallery-body") as HTMLElement).innerHTML = painted = paintedSummary = "";
   modal().hidden = false;
   hold?.release();
   hold = (ports as OverlayPortUse).undo.hold();
@@ -98,7 +102,7 @@ export function closeGalleryOverlay() {
   hold?.release();
   hold = null;
   modal().hidden = true;
-  (document.getElementById("gallery-body") as HTMLElement).innerHTML = "";
+  (document.getElementById("gallery-body") as HTMLElement).innerHTML = painted = "";
   const back = returnFocus && returnFocus.isConnected && returnFocus !== document.body ? returnFocus
     : document.querySelector<HTMLElement>('#rows .scene-gallery[data-id="' + cssAttr(rowId) + '"] .scene-gallery-tile');
   if (back) back.focus({ preventScroll: true });
@@ -153,9 +157,10 @@ function paint(followSelection = false) {
   const summary = [];
   if (pictures) summary.push(plural(pictures, "picture"));
   if (videos) summary.push(plural(videos, "video"));
-  (document.getElementById("gallery-summary") as HTMLElement).innerHTML = escapeHtml(summary.join(" · ")) +
+  const summaryHtml = escapeHtml(summary.join(" · ")) +
     ((view as GalleryView).videos ? ' — videos only <button type="button" class="scene-gallery-show-all" data-gact="all">Show all</button>' : '') +
     (limitNotice ? '<span class="scene-gallery-limit">' + escapeHtml(limitNotice) + '</span>' : '');
+  if (summaryHtml !== paintedSummary) (document.getElementById("gallery-summary") as HTMLElement).innerHTML = paintedSummary = summaryHtml;
 
   const sel = (view as GalleryView).sel;
   const slot = slots[sel] as Slot;
@@ -259,10 +264,12 @@ function paint(followSelection = false) {
       '<svg aria-hidden="true"><use href="#i-plus"/></svg></button></li>';
   }
   grid += '</ol>';
+  const rest = '<div class="scene-gallery-preview-caption">' + caption + '</div>' + actions + grid;
+  if (preview + rest === painted) { checkSharedFiles(slot.links); return; }
+  painted = preview + rest;
   const before = modal().querySelector<HTMLElement>(".scene-gallery-grid");
   const scrolled = before ? before.scrollTop : 0;
   const body = document.getElementById("gallery-body");
-  const rest = '<div class="scene-gallery-preview-caption">' + caption + '</div>' + actions + grid;
   const livePic = playing ? (body as HTMLElement).querySelector<HTMLElement>(".scene-gallery-preview-pic.is-playing") : null;
   const livePreview = livePic && livePic.getAttribute("data-play") === playKey ? livePic.parentNode as HTMLElement | null : null;
   if (livePreview && livePreview.parentNode === body) {
@@ -304,11 +311,14 @@ function checkSharedFiles(links: readonly VideoLink[]): void {
       if (!status.isConnected || !file) return;
       const found = available?.[index];
       const label = found === undefined ? "Could not check this device " : found ? "" : "Not on this device ";
-      status.innerHTML = label +
+      const html = label +
         '<button type="button" class="btn-outline" data-gact="media-' + (found ? "open" : "locate") + '" data-key="' +
         escapeHtml(videoLinkKey(file)) + '">' + (found ? "Open file" : "Locate…") + '</button>' +
         (found ? ' <button type="button" class="btn-outline" data-gact="media-locate" data-key="' +
           escapeHtml(videoLinkKey(file)) + '">Relink…</button>' : '');
+      if (fileStatuses.get(status) === html) return;
+      fileStatuses.set(status, html);
+      status.innerHTML = html;
     });
   }
   void request("status", files).then(result => show(result.outcome === "ok" ? result.available : undefined), () => show());
@@ -650,6 +660,7 @@ export function startGalleryOverlay(given: GalleryOverlayPorts): GalleryOverlayM
   dragFrom = null;
   zoom = null;
   hold = null;
+  painted = paintedSummary = "";
   const offs: (() => void)[] = [];
   let disposed = false;
   const owner = { dispose: function () {
