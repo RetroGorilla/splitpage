@@ -99,6 +99,18 @@ async function turns(count) {
   for (let turn = 0; turn < (count || 40); turn++) await new Promise((resolve) => setImmediate(resolve));
 }
 
+// why: the script's own redraw reads the picture too, and holding that read starts the test before a file is chosen
+function holdSavesPictureRead(gates) {
+  let chosen = false;
+  attachImage("b");
+  gates.hold("blob.get");
+  setBlobBackend({ ...createMemoryBackend(), get: async () => { if (chosen) await gates.pass("blob.get"); return null; } });
+  return async () => {
+    await turns();
+    chosen = true;
+  };
+}
+
 const abortError = () => new DOMException("The user aborted a request.", "AbortError");
 
 function withHeldDesktop(options) {
@@ -948,15 +960,13 @@ async function reopenPickedDuring(stage, after = "stay") {
   const reopened = picked.twin();
   const gates = createGates();
   gates.hold("picker");
+  const choosing = stage === "assets" ? holdSavesPictureRead(gates) : null;
   window.showSaveFilePicker = async () => {
     if (stage === "picker") await gates.pass("picker");
+    await choosing?.();
     return picked.handle;
   };
-  if (stage === "assets") {
-    attachImage("b");
-    gates.hold("blob.get");
-    setBlobBackend({ ...createMemoryBackend(), get: async () => { await gates.pass("blob.get"); return null; } });
-  } else if (stage !== "picker") picked.holdOp(stage);
+  if (stage !== "assets" && stage !== "picker") picked.holdOp(stage);
   document.getElementById("toast-host").textContent = "";
   const saving = requestSave({ kind: "save" });
   let newer;
@@ -1114,13 +1124,13 @@ async function changedKeepingStampDuring(stage, change) {
   const before = picked.text();
   const outside = before.replace("Existing file", "Outside edit!");
   assert.equal(outside.length, before.length, "setup: the outside edit keeps the size");
-  window.showSaveFilePicker = async () => picked.handle;
   const gates = createGates();
-  if (stage === "assets") {
-    attachImage("b");
-    gates.hold("blob.get");
-    setBlobBackend({ ...createMemoryBackend(), get: async () => { await gates.pass("blob.get"); return null; } });
-  } else picked.holdOp(stage);
+  const choosing = stage === "assets" ? holdSavesPictureRead(gates) : null;
+  window.showSaveFilePicker = async () => {
+    await choosing?.();
+    return picked.handle;
+  };
+  if (!choosing) picked.holdOp(stage);
   document.getElementById("toast-host").textContent = "";
   const saving = requestSave({ kind: "save" });
   try {
@@ -1160,7 +1170,9 @@ async function desktopPickedDuring({ stage, existing, during, failStats = [] }) 
   const fake = window.__desktopTest.makeFakeBackend({ history: true });
   let pickedId = existing ? fake._addFile("picked.splitpage", buildSplitpageFile(exportDocumentOf(script("Existing file", { docId: ID("d") })))) : null;
   const dialog = fake.saveFileDialog;
+  let choosing = null;
   fake.saveFileDialog = async function (opts) {
+    await choosing?.();
     if (pickedId) return { id: pickedId, name: "picked.splitpage" };
     const made = await dialog.call(this, { ...opts, suggestedName: "picked.splitpage" });
     pickedId = made.id;
@@ -1182,11 +1194,8 @@ async function desktopPickedDuring({ stage, existing, during, failStats = [] }) 
   useDocument(script("Untitled", { docId: ID("7") }));
   edit("Text from the replaced script.");
   const gates = createGates();
-  if (stage === "assets") {
-    attachImage("b");
-    gates.hold("blob.get");
-    setBlobBackend({ ...createMemoryBackend(), get: async () => { await gates.pass("blob.get"); return null; } });
-  } else held.holdOp("saveFileDialog");
+  if (stage === "assets") choosing = holdSavesPictureRead(gates);
+  else held.holdOp("saveFileDialog");
   document.getElementById("toast-host").textContent = "";
   const saving = requestSave({ kind: "save" });
   try {

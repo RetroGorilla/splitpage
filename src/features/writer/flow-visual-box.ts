@@ -50,7 +50,7 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
   box.hidden = true;
   box.setAttribute("role", "dialog");
   box.setAttribute("aria-label", "Visual");
-  box.innerHTML = '<div class="wr-flow-visual-heading"><strong>Visual</strong><div class="mini-toolbar"><button type="button" class="tb-tag wr-flow-visual-tag">Tag</button></div><button type="button" class="wr-flow-visual-close" aria-label="Close visual">Close</button></div>' +
+  box.innerHTML = '<div class="wr-flow-visual-heading"><strong>Visual</strong><div class="mini-toolbar"><button type="button" class="tb-tag wr-flow-visual-tag">Tag</button></div><button type="button" class="modal-close wr-flow-visual-close" aria-label="Close visual"><svg aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button></div>' +
     '<div class="wr-flow-visual-text cell-editable" contenteditable="true" role="textbox" aria-label="Visual text" aria-multiline="true" spellcheck="true" data-field="visualText" data-undo-owner="document"></div>' +
     '<div class="wr-flow-visual-pictures"></div><div class="wr-flow-visual-hint">Add pictures in the split view.</div>';
   const cell = box.querySelector<HTMLElement>(".wr-flow-visual-text") as HTMLElement;
