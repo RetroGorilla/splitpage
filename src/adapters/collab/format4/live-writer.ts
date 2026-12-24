@@ -19,7 +19,7 @@ import type { NativeWriterEdit } from "../native/writer-edit.ts";
 import { allocate, beforeBlock } from "./commands.ts";
 import { replaceGallery } from "./live-fields.ts";
 import { beatKey, headingKey, orderEntry } from "./order.ts";
-import { visible } from "./reader.ts";
+import { MOVED_OUT, visible } from "./reader.ts";
 import { createFormat4Text } from "./runtime.ts";
 import type { Format4Text } from "./runtime.ts";
 import type { Format4Session } from "./session.ts";
@@ -142,7 +142,8 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
   }
   for (const id of edit.removeHeadings) {
     if (!script.reader.showsHeading(id)) return null;
-    writes.push(() => roots.fields.set(headingKey(id) + "/removed", true));
+    const moved = edit.splices.some(change => change.name && change.id === id);
+    writes.push(() => roots.fields.set(headingKey(id) + "/removed", moved ? MOVED_OUT : true));
   }
   for (const id of edit.removeComments) writes.push(() => roots.comments.get(id)?.set("removed", true));
   for (const [i, key] of order.entries()) {

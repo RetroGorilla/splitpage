@@ -135,5 +135,9 @@ export function writerEditPlan(before: FlowDoc, result: FlowEdit, range: FlowRan
     scenes.delete(scene.id);
   }
   plan.removeHeadings.push(...scenes.keys());
+  for (const op of result.ops) {
+    const scene = op.kind === "heading-remove" && op.newBeat ? scenes.get(op.heading) : undefined;
+    if (scene) plan.splices.push({ id: scene.id, name: true, from: 0, to: scene.name.length, insert: [] });
+  }
   return plan;
 }
