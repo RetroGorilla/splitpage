@@ -26,7 +26,8 @@ function lineOffset(el: HTMLElement, controlsHidden: boolean): number {
   const now = heightOf(el, ".prompter-top") - heightOf(el, ".prompter-foot");
   const was = kept.get(el);
   if (controlsHidden) {
-    const more = was?.more ?? now;
+    // why: the bar can grow with no refit while it is shown, so only the offset in use then is carried on
+    const more = !was ? now : was.shownAt === null ? was.more : now + was.more - was.shownAt;
     kept.set(el, { more, shownAt: null });
     return more;
   }

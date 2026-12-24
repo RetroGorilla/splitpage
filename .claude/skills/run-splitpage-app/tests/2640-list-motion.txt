@@ -148,6 +148,26 @@ jsclick #pp-voice
 wait !__hidden()
 sleep 300
 expect __same(__a)
+# Beats gives the bar one more row here, after the controls were away once
+viewport 390 844
+sleep 500
+key KeyH
+sleep 300
+key KeyH
+sleep 300
+eval window.__foot = document.querySelector('.prompter-foot').getBoundingClientRect().height, true
+jsclick #pp-scene-mode
+sleep 700
+expect document.querySelector('.prompter-foot').getBoundingClientRect().height > __foot + 20
+eval window.__a = __at(), true
+key KeyH
+sleep 300
+expect __hidden() && __same(__a)
+key KeyH
+sleep 300
+expect !__hidden() && __same(__a)
+jsclick #pp-scroll-mode
+sleep 500
 viewport 1770 844
 sleep 500
 eval window.__a = __at(), true
