@@ -39,7 +39,7 @@ type RowsPlan<Patch> = { readonly empty: true } | { readonly empty?: undefined; 
 type SelectiveRowsPlan<Patch> = RowsPlan<Patch> & { readonly selective: true };
 
 interface SelectiveRows {
-  readonly inspect: ReadonlySet<string>;
+  readonly changedRows: ReadonlySet<string>;
   readonly numbers: DocumentNumbering["beats"];
 }
 
@@ -134,7 +134,7 @@ export function createRowsReconciler<Patch>(parts: ReconcilerParts<Patch>) {
       if (el) {
         existing.delete(key);
         if (strip) return { node: el };
-        if (selective && !selective.inspect.has(entry.row.id)) {
+        if (selective && !selective.changedRows.has(entry.row.id)) {
           const update = parts.planUnchangedBeat?.(el, entry.row, selective.numbers[entry.row.id], peer, now);
           if (update) return { node: el, update };
         }

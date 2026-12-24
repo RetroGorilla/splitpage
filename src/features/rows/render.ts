@@ -568,16 +568,16 @@ function paintAll(peer: ChangeSet | null, reason?: string, change?: ScreenChange
   state.renderCalls++;
   const rowsEl = document.getElementById("rows") as HTMLElement;
   const editable = ports.edits.allowed();
-  const inspect = change && state.screen.drawn && !state.screenStale &&
+  const changedRows = change && state.screen.drawn && !state.screenStale &&
     editable === state.screen.edit && !ports.view().writerOpen() &&
     ports.editing.selection().paintedEpoch(rowsEl) === change.epoch ? structuralRowsToInspect(change, doc) : null;
   state.screen.edit = editable;
   const entries = () => readRowEntries(doc);
-  const selective = inspect && rowsReconciler.planStructuralRows(rowsEl, !!doc.rows.length, peer !== null, entries,
-    { inspect, numbers: ports.document.numbering().beats });
+  const selective = changedRows && rowsReconciler.planStructuralRows(rowsEl, !!doc.rows.length, peer !== null, entries,
+    { changedRows, numbers: ports.document.numbering().beats });
   const plan = selective || rowsReconciler.planRows(rowsEl, !!doc.rows.length, peer !== null, entries);
   if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && testWork && !selective) {
-    const key = inspect ? "structural fallback" : reason ?? "explicit";
+    const key = changedRows ? "structural fallback" : reason ?? "explicit";
     testWork.fullPaints[key] = (testWork.fullPaints[key] ?? 0) + 1;
   }
   const title = doc.title || "";
