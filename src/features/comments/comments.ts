@@ -644,6 +644,8 @@ const COUNTED_KINDS: Record<string, boolean> = { adopt: true, disk: true, recove
 
 export function commentsChanged(change: SessionChange) {
   if (COUNTED_KINDS[change.kind] || change.changes.whole || change.changes.docFields.indexOf("comments") !== -1) updateCommentsCount();
+  // why: Undo and co-writers change people without a full paint, and only the filter may be rebuilt under typing
+  if (change.changes.docFields.indexOf("people") !== -1 && !document.getElementById("comments-panel")?.hidden) renderCommentFilterBar();
 }
 
 function updateCommentsCount() {
