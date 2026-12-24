@@ -15,28 +15,6 @@ function assertStable(out: unknown) {
   assert.equal(JSON.stringify(migrateRows(jsonCopy(out), fakeMigration().ports)), JSON.stringify(out));
 }
 
-for (const [list, items] of [
-  ["people", [{ id: "a", name: "Ann" }, { id: "a", name: "Bob" }, { id: "a-1", name: "Cy" }]],
-  ["comments", [{ id: "a", body: "Ann" }, { id: "a", body: "Bob" }, { id: "a-1", body: "Cy" }]],
-  ["brollShots", [{ id: "a", name: "Ann", origin: "list" }, { id: "a", name: "Bob", origin: "list" }, { id: "a-1", name: "Cy", origin: "list" }]]
-] as const) {
-  test("a repeated id in " + list + " is separated and every record is kept", () => {
-    const out = read({ [list]: items }) as unknown as Record<string, Item[]>;
-    assert.deepEqual(out[list]!.map(x => x.id), ["a", "a-2", "a-1"]);
-    assert.deepEqual(out[list]!.map(x => x.name ?? x.body), ["Ann", "Bob", "Cy"]);
-    assertStable(out);
-  });
-}
-
-test("a reply id repeated in another comment is separated and both replies are kept", () => {
-  const out = read({ comments: [
-    { id: "c1", replies: [{ id: "q", body: "Ann" }] },
-    { id: "c2", replies: [{ id: "q", body: "Bob" }] }
-  ] });
-  assert.deepEqual(out.comments.map(c => (c.replies as Item[]).map(r => [r.id, r.body])), [[["q", "Ann"]], [["q-1", "Bob"]]]);
-  assertStable(out);
-});
-
 test("a repeated packaging id keeps both records", () => {
   const imageRef = { sha256: "a".repeat(64), width: 4, height: 4, mime: "image/png" };
   const out = read({ packaging: {
@@ -59,5 +37,26 @@ for (const [kind, id] of [["a number", 7], ["empty", ""], ["a list", ["s1"]], ["
     assert.equal(new Set(read2.map(s => s.id)).size, 2);
     assert.equal(JSON.stringify(read({ sections })), JSON.stringify(out));
     assertStable(out);
+  });
+}
+
+const imageRef = { sha256: "a".repeat(64), width: 4, height: 4, mime: "image/png" };
+
+test("a thumbnail or title that cannot be read does not take the id from the one that can", () => {
+  const out = read({ packaging: {
+    titles: [{ id: "k", text: "" }, { id: "k", text: "Ann" }],
+    thumbnails: [{ id: "h" }, { id: "h", imageRef, name: "Cy" }],
+    pairs: [{ id: "m", thumb: "h", title: "k", ready: true }]
+  } });
+  const packaging = out.packaging as { titles: Item[]; thumbnails: Item[]; pairs: Item[] };
+  assert.deepEqual(packaging.pairs, [{ id: "m", thumb: "h", title: "k", ready: true }]);
+});
+
+for (const id of [7, "s1"]) {
+  test("a heading repaired from id " + JSON.stringify(id) + " does not push out a sound heading on its beat", () => {
+    const out = read({ sections: [
+      { id: "s1", name: "First", firstSceneId: "r1" }, { id, name: "Broken", firstSceneId: "r2" }, { id: "s2", name: "Sound", firstSceneId: "r2" }
+    ] });
+    assert.deepEqual((out.sections as Item[]).map(s => [s.id, s.name]), [["s1", "First"], ["s2", "Sound"]]);
   });
 }

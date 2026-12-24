@@ -9,6 +9,7 @@ import type { GalleryOverflow, GalleryRow, ReportGalleryOverflow } from "./docum
 import { normalizeDocumentTitle } from "./document/file-title.ts";
 import { deriveDocId, docIdEmbeddedIn } from "./document/ids.ts";
 import { createLoadIds } from "./document/load-ids.ts";
+import { titleText } from "./document/packaging.ts";
 import { mediaComments } from "./document/media.ts";
 import type { CellMedia, MediaComment, MediaField, MediaRow } from "./document/media.ts";
 import type { IdSource, ImageSource } from "./document/ports.ts";
@@ -200,7 +201,7 @@ function shotRenamesFor(shots: readonly Bag[], rows: readonly ProductionRow[], r
   return wanted;
 }
 
-// why: a repeated id stops the Format 4 open or drops a record; rename later ones the same way on every read.
+// why: normalizing drops the later record of a repeated id; rename it the same way on every read.
 function separateIds(items: Bag[], reserved: () => Set<string>): void {
   const own = new Set(items.map(item => cleanId(item.id)));
   const used = new Set<string>();
@@ -219,6 +220,25 @@ function separateIds(items: Bag[], reserved: () => Set<string>): void {
   });
 }
 
+// why: a repaired heading must not take a beat from a heading that was readable before the repair.
+function repairSceneIds(s: Bag, rows: readonly Bag[], mint: (prefix: string) => string): void {
+  const beats = new Set(rows.map(row => row.id));
+  const shown = objectsIn(s.sections).filter(scene => cappedText(scene.name, 200) && beats.has(scene.firstSceneId));
+  const used = new Set<string>(), held = new Set<unknown>();
+  const broken = shown.filter(function (scene) {
+    const id = scene.id;
+    if (typeof id !== "string" || !/^[A-Za-z0-9_-]+$/.test(id) || used.has(id)) return true;
+    used.add(id);
+    held.add(scene.firstSceneId);
+    return false;
+  });
+  broken.filter(scene => !held.has(scene.firstSceneId)).forEach(function (scene) {
+    scene.id = mint("sc");
+    held.add(scene.firstSceneId);
+  });
+  s.sections = shown;
+}
+
 function readPackaging(p: Bag, images: ImageSource, mint: (prefix: string) => string, reserved: () => Set<string>): void {
   objectsIn(p.thumbnails).forEach(function (t) {
     const legacy = safeImageSrc(t.visualImage);
@@ -229,7 +249,8 @@ function readPackaging(p: Bag, images: ImageSource, mint: (prefix: string) => st
   });
   objectsIn(p.titles).forEach(function (t) { if (!cleanId(t.id)) t.id = mint("pt"); });
   objectsIn(p.pairs).forEach(function (t) { if (!cleanId(t.id)) t.id = mint("pp"); });
-  [p.thumbnails, p.titles, p.pairs].forEach(list => separateIds(objectsIn(list), reserved));
+  separateIds(objectsIn(p.thumbnails).filter(t => normalizeImageRef(t.imageRef)), reserved);
+  separateIds(objectsIn(p.titles).filter(t => titleText(t.text)), reserved);
 }
 
 export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedGallery = !!ports.onGalleryOverflow): ValidatedDocument {
@@ -304,7 +325,6 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
 
   if (!Array.isArray(s.comments)) s.comments = [];
   s.comments = (s.comments as unknown[]).filter(isObject);
-  separateIds(s.comments as Bag[], loadIds.reserved);
   (s.comments as Bag[]).forEach(function (c) {
     c.id = cleanId(c.id) || loadIds.id("c");
   });
@@ -317,7 +337,6 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
       (s.comments as unknown[]).push(c);
     });
   }
-  separateIds((s.comments as Bag[]).flatMap(c => objectsIn(c.replies)), loadIds.reserved);
   (s.comments as Bag[]).forEach(function (c) {
     if (c.field === "title" || conflictRecordOf(c)) {
       c.rowId = null;
@@ -364,7 +383,6 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
 
   if (!Array.isArray(s.people)) s.people = [];
   s.people = (s.people as unknown[]).filter(isObject);
-  separateIds(s.people as Bag[], loadIds.reserved);
   (s.people as Bag[]).forEach(function (p) {
     p.id = cleanId(p.id) || loadIds.id("p");
   });
@@ -419,7 +437,6 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
   if (!Array.isArray(s.brollShots)) s.brollShots = [];
   s.brollShots = (s.brollShots as unknown[]).filter(isObject);
   const shots = s.brollShots as Bag[];
-  separateIds(shots, loadIds.reserved);
   shots.forEach(function (b) { b.id = cleanId(b.id) || loadIds.id("bs"); });
   const shotNames = settledNames(shots.map(textOfName), 200, nameKey, shotRenamesFor(shots, s.rows as ProductionRow[], ports.readers));
   shots.forEach(function (b, at) {
@@ -476,11 +493,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
       if (duplicateRowIds.has(firstSceneId)) scene.firstSceneId = firstSceneId;
     });
   }
-  const scenes = objectsIn(s.sections);
-  scenes.forEach(function (scene) {
-    if (typeof scene.id !== "string" || !/^[A-Za-z0-9_-]+$/.test(scene.id)) scene.id = loadIds.id("sc");
-  });
-  separateIds(scenes, loadIds.reserved);
+  if (Array.isArray(s.sections)) repairSceneIds(s, (s.rows as Bag[]).slice(0, liveCount), loadIds.id);
   fields.forEach(function (f) {
     if (!f.normalize || !(f.key in s)) return;
     const value = f.normalize(s[f.key]);
