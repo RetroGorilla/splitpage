@@ -1,6 +1,7 @@
 import { isDirRun } from "./runs.ts";
 import type { CellInput, Run } from "./runs.ts";
 import { withoutCues } from "./cues.ts";
+import { balancedDirectionEnd } from "./directions.ts";
 import { withoutWho } from "./who.ts";
 import { buildTree } from "./tree.ts";
 import type { TreeOptions, TreeParent } from "./tree.ts";
@@ -40,11 +41,12 @@ type DocxFormat = {
 
 export const OMIT_CLOSES = /^[.,;:!?)\]}"'\u2019\u201d]/;
 
-// why: the reader takes doubled brackets only round one short line with no bracket in it, and keeps others as words.
 function readsDoubled(runs: readonly Run[], from: number): boolean {
   let end = from;
   while (isDirRun(runs[end])) end++;
-  return /^[^()\n]{1,200}$/.test(runs.slice(from, end).map(run => run.text).join(""));
+  const text = runs.slice(from, end).map(run => run.text).join("");
+  const padded = text.startsWith("(") ? " " + text : text;
+  return balancedDirectionEnd(padded + "))", 0) === padded.length;
 }
 
 export function toPlainText(cell: CellInput, opts?: PlainTextOptions | null): string {
@@ -57,7 +59,7 @@ export function toPlainText(cell: CellInput, opts?: PlainTextOptions | null): st
       if (omit) { gap = true; return; }
       if (!isDirRun(runs[i - 1])) {
         doubled = opts?.directions === "doubled" && readsDoubled(runs, i);
-        t = (doubled ? "((" : "(") + t;
+        t = (doubled ? (t.startsWith("(") ? "(( " : "((") : "(") + t;
       }
       if (!isDirRun(runs[i + 1])) t += doubled ? "))" : ")";
     }

@@ -33,8 +33,9 @@ import { strBytes } from "../adapters/formats/bytes.ts";
 import { zipRead, zipWrite } from "../adapters/formats/zip.ts";
 import { toMarkdownDoc } from "../adapters/formats/export-text.ts";
 import {
-  audioDirectionsHtml, buildDocx, buildNarrationDocx, buildNarrationText, docxToRows, narrationRows
+  buildDocx, buildNarrationDocx, buildNarrationText, docxToRows, narrationRows
 } from "../adapters/formats/docx.ts";
+import { audioDirectionsHtml } from "../adapters/formats/audio-import.ts";
 import { buildCsv } from "../adapters/formats/csv.ts";
 import { prompterBeatHtml } from "../features/prompter/prompter.ts";
 import { applyMarkdownProject, buildMarkdownProject, buildSplitpageFile, parseMarkdownProject } from "../adapters/formats/project-file.ts";
