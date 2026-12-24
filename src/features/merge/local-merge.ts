@@ -5,6 +5,7 @@ import { GALLERY_FIELDS, ROW_FIELDS } from "../../core/document/fields.ts";
 import { normalizeDocId } from "../../../shared/doc-id-policy.ts";
 import { rowStatus, tagCategory, tagStatus } from "../../core/production/looks.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
+import { archivedBeats } from "../../core/document/archive.ts";
 import { rowImage, rowImageKey } from "../../core/document/media.ts";
 import { idMap } from "../../core/document/id-map.ts";
 import { safeImageSrc } from "../../core/document/text-policy.ts";
@@ -133,6 +134,8 @@ const MERGE_OUTCOME_TEXT = {
   both: "Both sides are kept"
 };
 
+const ARCHIVED_NOTE = "Archived — the beat stays in the archive with the merged text.";
+
 const MERGE_MOVE_TEXT = {
   theirs: "Same video in a different folder — the file's location is kept",
   mine: "Same video in a different folder — your location is kept",
@@ -188,13 +191,22 @@ function scenesOf(doc: { readonly sections?: unknown }): DocumentScene[] {
   return normalizeScenes(doc.sections) ?? [];
 }
 
-function sceneSummary(doc: MergeReviewDocument, scene: DocumentScene) {
+function sceneStart(doc: MergeReviewDocument, scene: DocumentScene) {
   const first = doc.rows.find(function (r) { return r.id === scene.firstSceneId; });
   const words = htmlToPlainText((first && (first.audioText || first.visualText)) || "").split(/\s+/).filter(Boolean);
-  const start = words.length
+  return words.length
     ? "starts at “" + words.slice(0, SCENE_WORDS).join(" ") + (words.length > SCENE_WORDS ? "…" : "") + "”"
     : "starts at an empty beat";
-  return mergeItemSummary([scene.name, start]);
+}
+
+function sceneSummary(doc: MergeReviewDocument, scene: DocumentScene) {
+  return mergeItemSummary([scene.name, sceneStart(doc, scene)]);
+}
+
+// why: the start text is cut short, so comparing its words would strike words that stay
+function sceneSideHtml(doc: MergeReviewDocument, scene: DocumentScene | undefined, nameHtml: string) {
+  if (!scene) return '<em class="diff-empty">(empty)</em>';
+  return mergeItemSummary([scene.name && nameHtml, escapeHtml(sceneStart(doc, scene))]);
 }
 
 function sceneEntries(mine: MergeReviewDocument, theirs: MergeReviewDocument, merged: MergeReviewDocument) {
@@ -209,13 +221,13 @@ function sceneEntries(mine: MergeReviewDocument, theirs: MergeReviewDocument, me
     const outcome: MergedSide = m && t
       ? mergedSide(placed(g), placed(m), placed(t))
       : m ? (g ? "mine" : "theirs") : (g ? "theirs" : "mine");
-    const pair = mergeDiffPairHtml(m ? sceneSummary(mine, m) : "", t ? sceneSummary(theirs, t) : "", g ? sceneSummary(merged, g) : "");
+    const pair = mergeDiffPairHtml(m?.name ?? "", t?.name ?? "", g?.name ?? "");
     entries.push({
       label: "Scene: " + (g || t || m as DocumentScene).name,
       outcome,
       text: outcome === "merged" && g ? MERGE_OUTCOME_TEXT.merged + ": " + sceneSummary(merged, g) : undefined,
-      mineHtml: pair.mine,
-      theirsHtml: pair.theirs
+      mineHtml: sceneSideHtml(mine, m, pair.mine),
+      theirsHtml: sceneSideHtml(theirs, t, pair.theirs)
     });
   });
   return entries;
@@ -398,7 +410,9 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
   }
 
   const baseRows = byId(b && (b as MergeReviewDocument).rows), mineRows = byId((mine as MergeReviewDocument).rows), theirRows = byId(theirs.rows);
-  const mergedRows = byId(merged.rows);
+  const archived = archivedBeats(merged as unknown as LooseRecord);
+  const mergedRows = byId([...merged.rows, ...archived]);
+  const archivedIds = new Set(archived.map(function (r) { return r.id; }));
   const oldCards = new Set([...theirs.comments, ...(mine as MergeReviewDocument).comments].map(function (c) { return c.id; }));
   const coverCards = new Set(merged.comments.filter(function (c) {
     return c.kind === "conflict" && c.field === "visualImage" && c["titleValue"] === undefined && !oldCards.has(c.id);
@@ -482,7 +496,8 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
     const here = mineNumbers.beats[id]?.full, disk = theirNumbers.beats[id]?.full;
     const label = here && disk && here !== disk
       ? "Beat " + here + " (Open here) / " + disk + " (On disk)" : "Beat " + (here ?? disk ?? "");
-    groups.push({ label, note: mergeRowFate(bb, m, t, unchanged), entries: entries });
+    const note = archivedIds.has(id) && !(m && t) ? ARCHIVED_NOTE : mergeRowFate(bb, m, t, unchanged);
+    groups.push({ label, note, entries: entries });
   });
 
   const scenes = sceneEntries(mine as MergeReviewDocument, theirs, merged);

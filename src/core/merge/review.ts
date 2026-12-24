@@ -90,7 +90,8 @@ export function mergeListEntries<T>(
     // why: an item that folded into another of its name shares its outcome, unless one of its values was lost
     const into = mate && sameName?.keeps(it, mate) ? mate : null;
     const mine = into ? foldMate(mineList, it) : m, theirs = into ? foldMate(theirList, it) : t, kept = into || g;
-    const pair = mergeDiffPairHtml(ms, ts, kept ? summaryOf(kept) : "");
+    const held = kept ?? mate;
+    const pair = mergeDiffPairHtml(ms, ts, held ? summaryOf(held) : "");
     entries.push({
       label: label + ": " + nameOf(it),
       outcome: mergedListOutcome(mine ? summaryOf(mine) : null, theirs ? summaryOf(theirs) : null, kept ? summaryOf(kept) : null),
@@ -113,8 +114,15 @@ function reviewTokens(text: string): string[] {
 }
 
 function heldBy(tokens: readonly string[], other: readonly string[]): boolean[] | null {
-  const ops: readonly DiffOp[] | null = mergeDiffOps(tokens, other);
-  return ops && ops.filter(function (o) { return o.op !== "add"; }).map(function (o) { return o.op === "same"; });
+  const least = Math.min(tokens.length, other.length);
+  let head = 0, tail = 0;
+  while (head < least && tokens[head] === other[head]) head++;
+  while (tail < least - head && tokens[tokens.length - 1 - tail] === other[other.length - 1 - tail]) tail++;
+  // why: the shared ends are set aside first, so a small edit in a long beat stays under the comparison limit
+  const ops: readonly DiffOp[] | null = mergeDiffOps(tokens.slice(head, tokens.length - tail), other.slice(head, other.length - tail));
+  return ops && tokens.slice(0, head).map(function () { return true; }).concat(
+    ops.filter(function (o) { return o.op !== "add"; }).map(function (o) { return o.op === "same"; }),
+    tokens.slice(tokens.length - tail).map(function () { return true; }));
 }
 
 function markedHtml(text: string, mark: "add" | LostMark | null): string {
@@ -140,14 +148,18 @@ export function mergeDiffPairHtml(mineText: string, theirText: string, resultTex
   };
 }
 
-const PICTURE_COUNT = /^\d+ pictures?(?: · )?/;
+const PICTURE_COUNT = /^(\d+) pictures?(?: · )?/;
 
-// why: when both sets of pictures are combined, a smaller count on one side loses nothing
+// why: a count the merge result reaches or passes loses nothing, so it is not marked
 export function mergeGalleryPairHtml(mineText: string, theirText: string, resultText: string): DiffPair {
-  const combined = !!resultText && resultText !== mineText && resultText !== theirText;
-  const count = function (s: string) { return combined ? PICTURE_COUNT.exec(s)?.[0] ?? "" : ""; };
-  const mine = count(mineText), theirs = count(theirText);
-  const pair = mergeDiffPairHtml(mineText.slice(mine.length), theirText.slice(theirs.length), resultText.slice(count(resultText).length));
+  const result = PICTURE_COUNT.exec(resultText);
+  const reached = function (s: string) {
+    const held = PICTURE_COUNT.exec(s);
+    return held && result && Number(result[1]) >= Number(held[1]) ? held[0] : "";
+  };
+  const mine = reached(mineText), theirs = reached(theirText);
+  const pair = mergeDiffPairHtml(mineText.slice(mine.length), theirText.slice(theirs.length),
+    mine || theirs ? resultText.slice(result?.[0].length) : resultText);
   const side = function (prefix: string, text: string, html: string) { return prefix ? escapeHtml(prefix) + (text.length > prefix.length ? html : "") : html; };
   return { mine: side(mine, mineText, pair.mine), theirs: side(theirs, theirText, pair.theirs) };
 }

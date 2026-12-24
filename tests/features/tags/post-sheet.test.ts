@@ -38,6 +38,23 @@ test("All post lists only VFX and sound, grouped by category, with the movable p
   set.dispose();
 });
 
+test("an empty post tab says what it lacks, and says there are no post items only when there are none", () => {
+  const h = sheetFixture();
+  const doc = { ...h.doc, rows: [], productionTags: h.doc.productionTags.filter(tag => tag.cat === "sound").map(tag => ({ ...tag, path: "" })) };
+  const set = createPostSheetViews({ ...h.ports, document: { ...h.ports.document, current: () => doc } });
+  const empty = (at: number) => {
+    set.views[at]?.render(h.list, h.ctx);
+    return h.list.querySelector(".sec-empty")?.textContent;
+  };
+  assert.deepEqual([empty(1), empty(3)], ["No VFX or graphics yet.", "No items with a file path or link yet."]);
+  const none = createPostSheetViews({ ...h.ports, document: { ...h.ports.document,
+    current: () => ({ ...h.doc, rows: [], productionTags: [] }) } });
+  none.views[2]?.render(h.list, h.ctx);
+  assert.match(h.list.querySelector(".sec-empty")?.textContent ?? "", /^No post items or assets yet\./);
+  set.dispose();
+  none.dispose();
+});
+
 test("the VFX, sound and assets views filter their rows", () => {
   const h = sheetFixture();
   const { set, byId } = views(h);

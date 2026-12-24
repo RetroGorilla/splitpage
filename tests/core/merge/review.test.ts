@@ -85,8 +85,32 @@ test("picture counts: a count is not struck when both sets of pictures are combi
   assert.deepEqual(mergeGalleryPairHtml("1 picture", "2 pictures", "3 pictures"), { mine: "1 picture", theirs: "2 pictures" });
   assert.deepEqual(mergeGalleryPairHtml("", "2 pictures", "2 pictures"), {
     mine: '<em class="diff-empty">(empty)</em>',
-    theirs: '<span class="diff-add">2</span><span class="diff-add"> </span><span class="diff-add">pictures</span>'
+    theirs: "2 pictures"
   });
+  assert.deepEqual(mergeGalleryPairHtml("1 picture", "2 pictures", "2 pictures"), { mine: "1 picture", theirs: "2 pictures" },
+    "only one side added a picture");
+  assert.deepEqual(mergeGalleryPairHtml("3 pictures", "1 picture", "1 picture"), {
+    mine: '<span class="diff-del">3</span><span class="diff-del"> </span><span class="diff-del">pictures</span>',
+    theirs: "1 picture"
+  }, "a count the result does not reach is still struck");
+});
+
+test("word diff: a small edit in a text past the token cap marks only that word", () => {
+  const words = Array.from({ length: MERGE_DIFF_TOKEN_CAP }, (_, i) => "w" + i).join(" ");
+  const edited = words.replace("w100 ", "new ");
+  assert.deepEqual(mergeDiffPairHtml(words, edited, edited), {
+    mine: words.replace("w100 ", '<span class="diff-del">w100</span> '),
+    theirs: words.replace("w100 ", '<span class="diff-add">new</span> ')
+  });
+});
+
+test("list entries: an item that folds into one of its name strikes only what that one lacks", () => {
+  type Item = { id: string; name: string; notes: string };
+  const summary = (i: Item) => i.name + " · " + i.notes;
+  const [, entry] = mergeListEntries("Item",[{ id: "a", name: "Cup", notes: "Sam red" }], [{ id: "b", name: "Cup", notes: "Sam" }],
+    [{ id: "b", name: "Cup", notes: "Sam" }], (i) => i.id, (i) => i.name, summary,
+    { keyOf: (i: Item) => i.name, keeps: () => false });
+  assert.deepEqual(entry?.mineHtml.match(/diff-del">[^<]*/g), ['diff-del"> ', 'diff-del">red']);
 });
 
 test("word diff: past the token cap each side is marked whole instead", () => {
