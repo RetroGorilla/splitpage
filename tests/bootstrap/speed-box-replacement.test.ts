@@ -51,8 +51,9 @@ test("imported text reloaded keeps the reading speed box", () => {
 });
 
 test("a version restore keeps the reading speed box", async () => {
-  adoptReplacement(script("Saved version"));
-  const ticket = historyOwner().captureSnapshot("Version", currentDocument() as never, { allowSeedSkip: false });
+  const saved = script("Saved version");
+  adoptReplacement(saved);
+  const ticket = historyOwner().captureSnapshot("Version", saved, { allowSeedSkip: false });
   assert.ok(ticket);
   assert.equal((await ticket.done).stored, true);
   typeSpeed();
