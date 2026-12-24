@@ -24,15 +24,21 @@ export function followShownTag(script: NativeEditingScript, id: string, cat: str
   };
 }
 
+function mergedEntry({ tags, tagKeys }: NativeEditingScript["roots"], id: string): string | undefined {
+  const key = tagKeys.get(id);
+  return key && [...tagKeys].flatMap(([entry, of]) => of === key && nativeRecordId(tags.get(entry)?.get("mergedInto")) ? [entry] : []).sort()[0];
+}
+
 export function nativeMergedTagId(script: NativeEditingScript, id: string): string | null {
   const seen = new Set<string>();
   if (recordlessTag(script, script.reader.document(), id)) return id;
   while (!seen.has(id)) {
     seen.add(id);
+    const shown = script.reader.tagGroup(id)?.[0];
+    if (shown) return shown;
     const record = script.roots.tags.get(id);
-    if (!(record instanceof Y.Map)) return script.reader.tagGroup(id)?.[0] ?? null;
-    if (record.get("removed") !== true) return script.reader.tagGroup(id)?.[0] ?? id;
-    const next = record.get("mergedInto");
+    if (record instanceof Y.Map && record.get("removed") !== true) return id;
+    const next = record instanceof Y.Map ? record.get("mergedInto") : mergedEntry(script.roots, id);
     if (!nativeRecordId(next)) return null;
     id = next;
   }

@@ -83,28 +83,39 @@ function foldTags(tags: DocumentShape["productionTags"], roots: Pick<NativeRoots
     const merged = folded.get(tag.id);
     return merged ? [merged] : [];
   }) : tags;
-  const retired = [...roots.tagKeys].filter(([id, key]) => {
+  return { tags: projected, groups };
+}
+
+function retiredTags(roots: Pick<NativeRoots, "tags" | "tagKeys">): readonly (readonly [string, string])[] {
+  return [...roots.tagKeys].filter(([id, key]) => {
     const record = roots.tags.get(id), heir = record?.get("removed") === true ? record.get("mergedInto") : undefined;
     return !roots.tags.has(id) || typeof heir === "string" && roots.tagKeys.get(heir) === key;
   });
-  if (retired.length) {
-    const livingByKey = new Map<string, readonly string[]>();
-    for (const tag of tags) {
-      if (!tag?.id || !roots.tags.has(tag.id)) continue;
-      const ids = groups.get(tag.id) ?? Object.freeze([tag.id]);
-      const key = roots.tagKeys.get(tag.id) ?? registryKey(tag.cat, tag.name);
-      const prior = livingByKey.get(key);
-      if (!prior || String(ids[0]) < String(prior[0])) livingByKey.set(key, ids);
-    }
-    for (const [id, key] of retired) {
-      const living = livingByKey.get(key);
-      if (living) {
-        groups.set(id, living);
-        for (const member of living) groups.set(member, living);
-      }
-    }
+}
+
+function followRetired(retired: ReturnType<typeof retiredTags>, stored: DocumentShape["productionTags"], derived: readonly DocumentTag[],
+  folds: ReadonlyMap<string, readonly string[]>, roots: Pick<NativeRoots, "tags" | "tagKeys">): ReadonlyMap<string, readonly string[]> {
+  const named = new Map<string, readonly string[]>(), renamed = new Map<string, readonly string[]>(), groups = new Map(folds);
+  const keep = (items: typeof named, key: string, ids: readonly string[]) => {
+    const prior = items.get(key);
+    if (!prior || String(ids[0]) < String(prior[0])) items.set(key, ids);
+  };
+  for (const tag of stored) {
+    if (!tag?.id || !roots.tags.has(tag.id)) continue;
+    const ids = folds.get(tag.id) ?? Object.freeze([tag.id]), key = registryKey(tag.cat, tag.name);
+    keep(named, key, ids);
+    keep(renamed, roots.tagKeys.get(tag.id) ?? key, ids);
   }
-  return { tags: projected, groups };
+  for (const { id, cat, name } of derived) if (id) named.set(registryKey(cat, name), Object.freeze([id]));
+  // why: an item that stands under the old name is the one meant, and only without it the renamed item
+  for (const [id, key] of retired) {
+    const living = named.get(key) ?? renamed.get(key);
+    if (!living) continue;
+    groups.set(id, living);
+    for (const member of living) groups.set(member, living);
+  }
+  for (const { id } of derived) if (id) groups.delete(id);
+  return groups;
 }
 
 function shotEditValue(shot: DocumentShot, field: BrollUnmergedEdit["field"], people: ReadonlyMap<string, string>): string {
@@ -242,7 +253,7 @@ export function projectNativeTags(stored: DocumentShape["productionTags"], roots
   }
   const { tags, groups } = foldTags(stored, roots);
   let lookup: ReturnType<typeof propNormalizer> | undefined;
-  return { stored, tags, groups, tagsRemoved, propLookup: () => lookup ??= propNormalizer(tags),
+  return { stored, tags, folds: groups, retired: retiredTags(roots), tagsRemoved, propLookup: () => lookup ??= propNormalizer(tags),
     published: tags.flatMap(tag => tag?.name ? [{ owner: "", notes: "", status: TAG_STATUS_IDS[0], ...tag }] : []) };
 }
 
@@ -270,13 +281,14 @@ export function projectNativeRegistries(document: DocumentShape, roots: Pick<Nat
   const { hidden, filled, alternatives } = projectShots(normalized, document.people, claims);
   if (filled.size) for (const shot of normalized) Object.assign(shot, filled.get(shot.id));
   document.brollShots = shotsRemoved ? repairNames(normalized, BROLL_NAME_MAX, normalizeTagName) : normalized;
-  const { stored, tags, groups, propLookup, published } = projectTags(document.productionTags, people);
+  const { stored, tags, folds, retired, propLookup, published } = projectTags(document.productionTags, people);
   const derived: DocumentTag[] = projections.derivedTags?.(published)
     ?? missingRegistryTags(document.rows, published, nativeRegistryProduction(readRows()).readers);
   if (derived.length) {
     ensureTagIds([...stored, ...derived]);
     for (const tag of derived) hydrateTagAlternatives(tag, roots.tags, people);
   }
+  const groups = retired.length ? followRetired(retired, stored, derived, folds, roots) : folds;
   // why: a surviving keyed line seeds its default shot on core reload; unkeyed lines have their own command path
   if (shotsRemoved) {
     const plan = projections.shotLines?.(document) ?? nativeShotLinePlan(document, readRows(), claims);
@@ -298,8 +310,5 @@ export function projectNativeRegistries(document: DocumentShape, roots: Pick<Nat
   }
   if (hidden.size) document.brollShots = document.brollShots.filter(shot => !hidden.has(shot.id));
   document.productionTags = derived.length ? [...published, ...derived] : published;
-  // why: a tag that stands only in the text again is its own item, not the one its earlier id came to mean
-  const own = new Set(derived.map(tag => tag.id));
-  const current = derived.some(tag => groups.has(tag.id ?? "")) ? new Map([...groups].filter(([id]) => !own.has(id))) : groups;
-  return { groups: current, shotAlternatives: alternatives };
+  return { groups, shotAlternatives: alternatives };
 }

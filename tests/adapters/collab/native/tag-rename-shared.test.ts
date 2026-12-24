@@ -11,12 +11,14 @@ import { changeNativeRegistry } from "../../../../src/adapters/collab/native/reg
 import { nativeMergedTagId } from "../../../../src/adapters/collab/native/tag-identity.ts";
 import type { NativeRegistryChange } from "../../../../src/adapters/collab/native/registry-commands.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
+import { newNativeShotProps } from "../../../../src/adapters/collab/native/shot-props.ts";
 import { joinNativeRow, splitNativeRow } from "../../../../src/adapters/collab/native/structure-commands.ts";
 import { anchorNativeText, typeNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
 import { renameRewrites } from "../../../../src/application/commands/tag-rewrites.ts";
 import { text } from "../../../../src/bootstrap/wiring/ports/text.ts";
 import type { DocumentShape, DocumentShot, DocumentTag, ValidatedDocument } from "../../../../src/core/document/validated.ts";
+import { mintTagId, registryKey } from "../../../../src/core/document/tags.ts";
 import { renameRegistryTag } from "../../../../src/core/production/records.ts";
 import type { LiveRecords } from "../../../../src/core/production/records.ts";
 import { toHtml } from "../../../../src/core/text/html.ts";
@@ -849,4 +851,88 @@ test("after two people rename one item at once, both resulting tags can be renam
     assert.ok(["Cup", "Mug"].every(name => !names(left).includes("prop:" + name)));
     assert.match(words(left, "R1"), /^Bring (GlassJug|JugGlass) here$/);
   }, undefined, scriptSource(ROPE_ROWS));
+});
+
+const LATER_ROWS = [...ROPE_ROWS, { id: "R3", audioText: "Later", visualText: "" }];
+const answers = (script: NativeScript, id: string) => [script.reader.tagGroup(id)?.[0] ?? id, nativeMergedTagId(script, id)];
+
+function bothCopies(check: (copy: NativeScript) => void, ...copies: NativeScript[]): void {
+  for (const copy of copies) check(copy);
+}
+
+test("the id of an item that stands under its own name again never leads to the renamed one", TIMEOUT, () => {
+  registryCopies((left, right, settle) => {
+    const shown = shownId(left, "Rope"), rope = cellOf(left, "R2");
+    written(rename(left, shown, "Cord"));
+    assert.equal(edit(left, { beat: "R3", cell: "visual" }, 0, 0, rope).kind, "written");
+    settle();
+    assert.equal(shownId(right, "Rope"), shown);
+    assert.equal(changeNativeRegistry(right, { kind: "updateTags", tags: [{ cat: "prop", name: "Rope" }], fields: { notes: "second" } }).kind, "written");
+    settle();
+    bothCopies(copy => {
+      const second = shownId(copy, "Rope");
+      assert.notEqual(second, shownId(copy, "Cord"));
+      assert.deepEqual(answers(copy, shown), [second, second]);
+    }, left, right);
+    written(rename(left, shown, "Tow Rope"));
+    settle();
+    bothCopies(copy => {
+      assert.equal(words(copy, "R1"), "Bring Cord here");
+      assert.equal(words(copy, "R3"), "Tow Rope and case");
+    }, left, right);
+  }, NO_RECORD[0][1], scriptSource(LATER_ROWS));
+});
+
+test("every reader leads the id of a removed entry to the same item after a note and a rename at once", TIMEOUT, () => {
+  const id = mintTagId("prop", "Rope"), source = scriptSource(ROPE_ROWS);
+  const tags = source.productionTags.map(tag => tag?.id === "t_rope" ? { ...tag, id } : tag);
+  registryCopies((left, right, settle) => {
+    assert.equal(shownId(left, "Rope"), id);
+    assert.equal(changeNativeRegistry(left, { kind: "updateTags", tags: [{ cat: "prop", name: "Rope" }], fields: { notes: "ten metres" } }).kind, "written");
+    written(rename(right, id, "Cord"));
+    settle();
+    bothCopies(copy => {
+      const [card, inspector] = answers(copy, id);
+      assert.equal(card, inspector);
+      assert.equal(card, shownId(copy, "Rope"));
+    }, left, right);
+  }, seed => { seed.roots.tags.get(id)?.set("removed", true); }, registrySource({ rows: ROPE_ROWS, productionTags: tags }));
+});
+
+test("the id an item was shown with follows its entry into another item", TIMEOUT, () => {
+  registryCopies((left, right, settle) => {
+    const shown = shownId(left, "Rope");
+    assert.equal(changeNativeRegistry(right, { kind: "updateTags", tags: [{ cat: "prop", name: "Rope" }], fields: { notes: "ten metres" } }).kind, "written");
+    settle();
+    const entry = shownId(left, "Rope");
+    written(rename(right, entry, "Case"));
+    settle();
+    bothCopies(copy => {
+      assert.equal(nativeMergedTagId(copy, entry), "t_case");
+      assert.equal(nativeMergedTagId(copy, shown), "t_case");
+    }, left, right);
+  }, NO_RECORD[0][1], scriptSource(ROPE_ROWS));
+});
+
+test("a shot prop that points to an item's old id can be removed as the item it shows", TIMEOUT, () => {
+  const id = mintTagId("prop", "Rope");
+  registryCopies((left, right, settle) => {
+    written(rename(left, "t_rope", "Cord"));
+    settle();
+    const prop = (copy: NativeScript) => copy.reader.document().brollShots.find(shot => shot.id === "bs1")?.props ?? [];
+    assert.deepEqual(prop(right), [{ id: "t_rope", name: "Cord" }]);
+    assert.equal(edit(right, { beat: "R3", cell: "visual" }, 0, 0, cells(span("prop", "Rope", "Rope"))).kind, "written");
+    settle();
+    bothCopies(copy => {
+      const shown = prop(copy)[0]?.id ?? "";
+      assert.equal(shown, shownId(copy, "Rope"));
+      assert.deepEqual(answers(copy, id), [shown, shown]);
+    }, left, right);
+    assert.equal(changeNativeRegistry(left, { kind: "removeProp", id: "bs1", prop: id }).kind, "written");
+    settle();
+    bothCopies(copy => { assert.deepEqual(prop(copy), []); }, left, right);
+  }, seed => {
+    for (const item of [id, "t_rope"]) seed.roots.tagKeys.set(item, registryKey("prop", "Rope"));
+    seed.roots.shots.get("bs1")?.set("props", newNativeShotProps([{ id, name: "Rope" }]));
+  }, scriptSource(LATER_ROWS));
 });

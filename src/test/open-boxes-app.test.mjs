@@ -1110,6 +1110,27 @@ for (const engine of ENGINES) for (const [where, selector, show] of [
   });
 }
 
+test("a rename typed on a second item of an old name stays with it when a co-writer gives it its first note", async t => {
+  await open(t, SHARED);
+  await pasteRope();
+  assert.equal(hook.nativePeer.registry({ kind: "set", collection: "tags", ids: [ropeOf().id], fields: { name: "Cord" } }).kind, "written");
+  await redrawn();
+  await pasteRope();
+  production("prop rope");
+  const box = '#production-list .tag-rename-input[data-key="prop rope"]';
+  click('#production-list [data-action="tag-rename"][data-key="prop rope"]');
+  put(need(box));
+  type(" two");
+  assert.equal(hook.nativePeer.registry({ kind: "updateTags", tags: [{ cat: "prop", name: "Rope" }], fields: { notes: "second" } }).kind, "written");
+  await redrawn();
+  assert.equal(document.activeElement, need(box), "the draft stays with the second item");
+  type("!");
+  pressEnter(box);
+  await redrawn();
+  const now = names(currentDocument().productionTags);
+  assert.ok(now.includes("Cord") && now.includes("Rope two!") && !now.includes("Rope"), now.join());
+});
+
 test("a shared Inspector follows its own rename and opens a newly added B-roll shot", async t => {
   await open(t, SHARED);
   const root = "#workspace .tag-insp";
