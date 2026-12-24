@@ -13,6 +13,9 @@
   .sidekick-tab .sidekick-comment-count[hidden] { display: none; }
   .sidekick-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 0 var(--space-20); }
   .writer-flow-open #beat-panel { top: var(--writer-topbar-bottom, 52px); z-index: 145; width: min(var(--panel-width, 488px), 45vw); }
+  @media (max-width: 760px) {
+    .writer-flow-open #beat-panel { width: auto; }
+  }
   @media (min-width: 851px) and (max-width: 1100px) {
     .writer-flow-open #beat-panel { width: min(var(--panel-width, 488px), 35vw); }
   }

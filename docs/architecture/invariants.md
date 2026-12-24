@@ -494,7 +494,7 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
 
 - **Behaviour:**
   - **Where:** autosave writes only to a file handle the user picked. It never opens a picker and never downloads.
-  - **When:** only while the preference is on. Typing and discrete actions both check the preference first.
+  - **When:** only while the preference is on. Typing and discrete actions both check the preference first. The preference is one for every tab: a change in one tab applies in the others at once.
   - **Halting:** when unreviewed work comes on screen (a crash-draft restore's merge, a `noAutoSave` merge), autosave stops until an explicit Save. A failed or conflicted automatic save stops it too.
   - **Shared scripts (Stage 4):** a shared session keeps its `autosave` and `saveDestinations` capabilities off. On the desktop that shared a saved file, a separate one-way writer, the [file copy](../collaboration/native-adapter-design.md#the-desktop-file-copy-stage-4-part-8), writes the shared script into that file. It is its own owner, uses the desktop's checked file write, never reads the file back and never runs inside a keystroke. A file changed outside Splitpage stops it until the person chooses.
 - **Tests:**

@@ -1,0 +1,150 @@
+# Write on a phone keeps the bottom bar, so one tap goes back to the script, and the
+# title is whole. The same for a shared script, a Viewer and words typed a moment ago.
+# Production, Post, Packaging and Present each keep a visible way back too.
+
+open
+viewport 360 740 mobile
+goto /index.html
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=s=>document.querySelector(s);window.tab=n=>'#phone-bar [data-for="'+n+'"]';window.lit=()=>[...document.querySelectorAll('#phone-bar [aria-current]')].map(t=>t.dataset.for).join();true
+eval window.box=s=>Q(s).getBoundingClientRect();window.usable=s=>{const r=box(s),hit=document.elementFromPoint(r.left+r.width/2,r.top+r.height/2);return r.left>=0&&r.top>=0&&r.right<=innerWidth&&r.bottom<=innerHeight&&r.width>=24&&r.height>=24&&!!hit?.closest(s)};window.painted=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))));true
+eval window.file=title=>F.openFile(new File([JSON.stringify({schema:2,title,paragraphsDecided:true,rows:Array.from({length:14},(_,i)=>({id:'r'+i,audioText:'Line '+i+' of the narration, long enough to wrap',visualText:''})),comments:[]})],'phone.splitpage'));file('How to fix a very old tap');true
+wait F.state().title==='How to fix a very old tap'
+expect lit()==='script' && usable('#btn-command')
+
+# --- 360 x 740: out of Write with the visible control ---------------------------
+click #phone-bar [data-for="btn-write"]
+wait !Q('#writer').hidden && lit()==='btn-write'
+expect usable(tab('script')) && usable('#writer-title')
+expect box('#writer-title').bottom<=box('.topbar-row').bottom && Q('#writer-title').value==='How to fix a very old tap'
+expect Math.round(box('#writer').bottom)===Math.round(box('#phone-bar').top)
+expect document.documentElement.scrollWidth<=innerWidth
+# the command menu does not open over the writer, so its button is not offered
+expect !Q('#btn-command').checkVisibility()
+shot 2530-write-360
+# the last line scrolls clear of the bar, and typing keeps the caret above it
+eval Q('#writer-scroll').scrollTo({top:1e6,behavior:'instant'});painted()
+expect box('#writer-doc .wr-beat[data-id="r13"]').bottom<=box('#phone-bar').top
+caret #writer-doc .wr-beat[data-id="r13"]
+eval window.caretBox=()=>getSelection().getRangeAt(0).getBoundingClientRect();Q('#writer-scroll').scrollBy({top:caretBox().bottom-box('#writer-scroll').bottom+6,behavior:'instant'});painted()
+press  and words typed a moment ago that wrap onto further lines of the page
+eval painted()
+expect caretBox().height>0 && caretBox().bottom<=box('#phone-bar').top
+click #phone-bar [data-for="script"]
+wait Q('#writer').hidden && lit()==='script'
+expect F.state().rows[13].audioText.endsWith('further lines of the page')
+expect usable('#doc-title') && usable('#btn-command')
+
+# --- a panel tab leaves Write for its panel; Comments over Write closes back to it ---
+click #phone-bar [data-for="btn-write"]
+wait !Q('#writer').hidden
+click #phone-bar [data-for="btn-gear"]
+wait Q('#writer').hidden && !Q('#gear-panel').hidden && lit()==='btn-gear'
+click #phone-bar [data-for="btn-write"]
+wait !Q('#writer').hidden && Q('#gear-panel').hidden && lit()==='btn-write'
+eval window.__desktopTest.runMenuCommand('panel-comments');true
+wait !Q('#comments-panel').hidden && lit()==='btn-comments'
+still
+expect Math.round(box('#comments-panel').width)===innerWidth && usable('#comments-panel-close')
+click #phone-bar [data-for="btn-write"]
+wait Q('#comments-panel').hidden && !Q('#writer').hidden && lit()==='btn-write'
+# so does the Beat tab of that panel
+eval window.__desktopTest.runMenuCommand('panel-comments');true
+wait !Q('#comments-panel').hidden
+still
+click #comments-panel [data-sidekick-tab="beat"]
+wait !Q('#beat-panel').hidden && lit()===''
+still
+expect Math.round(box('#beat-panel').width)===innerWidth && usable('#beat-panel-close')
+shot 2530-beat-360
+click #phone-bar [data-for="btn-write"]
+wait Q('#beat-panel').hidden && !Q('#writer').hidden && lit()==='btn-write'
+
+# --- by keyboard: from the text back to the bar, and Script lands in the script ---
+caret #writer-doc .wr-beat[data-id="r13"]
+eval window.steps=[];document.addEventListener('focusin',e=>steps.push(e.target.id||e.target.dataset.for||e.target.className));true
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+expect steps.join().includes('btn-comments,btn-broll,btn-gear,btn-production,btn-write,script')
+focus #phone-bar [data-for="script"]
+expect document.activeElement===Q(tab('script'))
+key Enter
+wait Q('#writer').hidden && lit()==='script'
+expect document.activeElement?.matches('#rows .cell-editable[data-id="r13"][data-field="audioText"]')
+click #phone-bar [data-for="btn-write"]
+wait !Q('#writer').hidden
+click #phone-bar [data-for="btn-production"]
+wait Q('#writer').hidden && !Q('#workspace').hidden && lit()==='btn-production'
+
+# --- the other steps ------------------------------------------------------------
+expect usable(tab('script'))
+click #phone-bar [data-for="script"]
+wait Q('#workspace').hidden && lit()==='script'
+jsclick #btn-post
+wait !Q('#workspace').hidden
+expect usable(tab('script'))
+click #phone-bar [data-for="script"]
+wait Q('#workspace').hidden && lit()==='script'
+jsclick #btn-packaging
+wait !Q('#workspace').hidden
+expect usable(tab('script'))
+click #phone-bar [data-for="script"]
+wait Q('#workspace').hidden && lit()==='script'
+click #btn-present
+wait !Q('#prompter').hidden
+still
+expect usable('#pp-close')
+click #pp-hide-controls
+wait !Q('#pp-show-controls').hidden
+expect usable('#pp-show-controls')
+click #pp-show-controls
+wait Q('#pp-show-controls').hidden
+click #pp-close
+wait Q('#prompter').hidden
+
+# --- 390 x 844, in a shared script ----------------------------------------------
+viewport 390 844 mobile
+eval S.enter()
+wait S.read().peer!==null
+click #phone-bar [data-for="btn-write"]
+wait !Q('#writer').hidden && lit()==='btn-write'
+expect usable(tab('script')) && usable('#writer-title') && !Q('#btn-command').checkVisibility()
+shot 2530-write-390-shared
+caret #writer-doc .wr-beat[data-id="r13"]
+press  Shared words.
+click #phone-bar [data-for="script"]
+wait Q('#writer').hidden && lit()==='script'
+wait S.read().peer.rows[13].audioText.endsWith('Shared words.')
+expect JSON.stringify(S.read().app.rows)===JSON.stringify(S.read().peer.rows)
+expect S.leave().ok
+
+# --- a Viewer -------------------------------------------------------------------
+eval file('Screening');true
+wait F.state().title==='Screening'
+eval (async()=>{await S.enter();const state=S.snapshot();await S.leave();window.joined=await S.enterRetained({deployment:'viewer-test',script:'screening',relayUrl:'ws://127.0.0.1:'+location.port,invitation:{token:'fixture',state,readOnly:true}});return true})()
+expect joined.ok
+click #phone-bar [data-for="btn-write"]
+wait Q('#writer-doc').getAttribute('contenteditable')==='false'
+expect lit()==='btn-write' && usable(tab('script')) && usable('#writer-title')
+click #phone-bar [data-for="script"]
+wait Q('#writer').hidden && lit()==='script'
+
+quit

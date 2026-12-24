@@ -21,6 +21,8 @@ import type { SaveChange } from "../../application/save/save-state.ts";
 import type { AutoSaveTarget } from "../../application/save/status.ts";
 import type { Home } from "../../application/location/document-location.ts";
 import type { CapabilityPort, TimerPort } from "../../application/session/ports.ts";
+import { autosaveStored } from "../../application/preferences/preferences.ts";
+import type { PreferenceChange } from "../../application/preferences/preferences.ts";
 import { showToast } from "./effects-owner.ts";
 import { preferences } from "./preferences-owner.ts";
 
@@ -385,9 +387,15 @@ export function flushAutoSave(): void {
 export function setAutoSaveEnabled(on: boolean): void {
   const can = live().capability.autosave();
   if (!can.allowed) { showToast(can.reason, "warn"); return; }
-  preferences().setAutosave(!!on);
   live().autosave.setEnabled(on);
+  preferences().setAutosave(!!on);
   if (on && unsavedEdits()) scheduleAutoSave();
+}
+
+export function followAutoSavePreference(change: PreferenceChange): void {
+  if (!started || preferences().nameOf(change.key) !== "autosave") return;
+  // why: a timer here would start with every other tab's, and two tabs on one file would write it at the same instant
+  started.autosave.follow(autosaveStored(change.value));
 }
 
 export function toggleAutoSave(): void {
