@@ -120,11 +120,11 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
   let draftStopCode = "";
   let detached = false;
   const outstanding: Record<"write" | "discard" | "restore" | "flush", number> = { write: 0, discard: 0, restore: 0, flush: 0 };
-  const openTakes: { settled: boolean; value: unknown }[] = [];
+  const openTakes: { settled: boolean; value: unknown; edits: number }[] = [];
 
-  function claimTake(taken: unknown): void {
+  function claimTake(taken: unknown): number | undefined {
     const at = openTakes.findIndex(function (entry) { return entry.settled && Object.is(entry.value, taken); });
-    if (at >= 0) openTakes.splice(at, 1);
+    return at < 0 ? undefined : openTakes.splice(at, 1)[0]?.edits;
   }
 
   function countRestore<T>(started: Promise<T>): Promise<T> {
@@ -543,7 +543,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     return "applied";
   }
 
-  async function runDraftRestore(t: TakenDraft | null | undefined): Promise<DraftRestoreOutcome> {
+  async function runDraftRestore(t: TakenDraft | null | undefined, editsAtTake: number | undefined): Promise<DraftRestoreOutcome> {
     const fate = takenDraftFate(t, migrateRows);
     if (fate.kind === "settled") {
       if (fate.notice !== null) showToast(fate.notice, "warn", true);
@@ -551,7 +551,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     }
     const ctx = captureRestore();
     const { draft, mine, base, origin } = fate;
-    const held = keptDraft.whileBoxesHoldWords();
+    const held = editsAtTake === undefined ? keptDraft.whileBoxesHoldWords() : keptDraft.afterWait(ctx, editsAtTake);
     if (held) return held;
 
     if (fate.route === "file") return await restoreFileDraft(draft, mine, base, origin, ctx);
@@ -565,7 +565,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     if (!(take && draftResume().restorePending())) return null;
     return function () {
       if (detached) return Promise.resolve(null);
-      const entry: { settled: boolean; value: unknown } = { settled: false, value: null };
+      const entry: typeof openTakes[number] = { settled: false, value: null, edits: saveChanges() };
       openTakes.push(entry);
       let started: ReturnType<typeof take>;
       try {
@@ -583,13 +583,13 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
   async function applyTakenDraft(taken: unknown): Promise<string> {
     if (detached) return DRAFTS_DETACHED;
     outstanding.restore++;
-    claimTake(taken);
+    const editsAtTake = claimTake(taken);
     try {
       const t = taken as TakenDraft | null | undefined;
       const resume = draftResume();
       let outcome: DraftRestoreOutcome;
       try {
-        outcome = draftEntryRefused() ? "kept" : await runDraftRestore(t);
+        outcome = draftEntryRefused() ? "kept" : await runDraftRestore(t, editsAtTake);
       } catch (e) {
         reportError(e);
         outcome = "failed";

@@ -76,7 +76,7 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
   if (!newRows || !newRows.length) { showToast("No beats found in that file.", "warn"); return false; }
 
 
-  if ((opts.reload || reloadingProject) && ports.settleInput() === false) return false;
+  if ((opts.reload || opts.resumed || reloadingProject) && ports.settleInput() === false) return false;
   newRows.forEach(stampRow);
   const openedTitle = newTitle || (file as LocalFileData).name.replace(/\.[^.]+$/, "");
   const galleryOverflow: GalleryOverflow[] = [];

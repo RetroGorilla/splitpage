@@ -148,6 +148,26 @@ for (const [kind, unreadable] of [["save", null], ["saveAs", "at the picker"], [
   });
 }
 
+testOnBothEditors("Save As can finish after only the picked file's timestamp changes", async t => {
+  const doc = script("Base.");
+  const original = heldFile(t, "source.splitpage", doc);
+  const destination = heldFile(t, "touched.splitpage", doc);
+  const handle = destination.twin();
+  let stamp = 1000;
+  handle.getFile = async () => new File([destination.text()], handle.name, { lastModified: stamp });
+  open(doc, original);
+  replaceNarration("The copy.");
+  window.showSaveFilePicker = async () => handle;
+  destination.holdOp("write", 1);
+  const saving = requestSave({ kind: "saveAs" });
+  await destination.arrivedAt("write");
+  stamp++;
+  destination.releaseOp("write");
+  assert.equal((await saving).kind, "saved");
+  assert.equal(textOnDisk(destination), "The copy.");
+  assert.equal(fileConflicts().current(), null);
+});
+
 testOnBothEditors("Save in place checks the file before close without Web Locks", async t => {
   const locks = Object.getOwnPropertyDescriptor(globalThis.navigator, "locks");
   Object.defineProperty(globalThis.navigator, "locks", { configurable: true, value: undefined });

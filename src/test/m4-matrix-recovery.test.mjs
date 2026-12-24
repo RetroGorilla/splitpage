@@ -31,10 +31,10 @@ const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
 const flushEdits = () => undoOwner().flush();
 const { buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
 const { startNewScript } = await import("../bootstrap/wiring/file-menu-controls.ts");
-const { applyTakenDraft } = await import("../bootstrap/wiring/drafts.ts");
+const { applyTakenDraft, draftTaker } = await import("../bootstrap/wiring/drafts.ts");
 const { takeDesktopDraft } = await import("../bootstrap/startup/desktop-draft.ts");
 const { requestSave } = await import("../bootstrap/wiring/save-owners.ts");
-const { flushDraftNow } = await import("../bootstrap/wiring/recovery-owners.ts");
+const { draftResume, flushDraftNow } = await import("../bootstrap/wiring/recovery-owners.ts");
 const { bytesForSync, createMemoryBackend, ensureBytes, has, internDataUrl, isDurableSync, persist, setBackend: setBlobBackend } = await import("../adapters/storage/02c-blobs.ts");
 const { addGalleryPicture } = await import("../core/document/gallery.ts");
 const homeModule = await import("../bootstrap/wiring/location-owner.ts");
@@ -383,6 +383,33 @@ async function withHeldDraftStore({ original, mine, originKind = "file" }) {
     }
   };
 }
+
+bothEditors("K1-take-edit", "typing during the startup draft read keeps the open script and the draft", () => cleanly(async () => {
+  useDocument(script("Startup", { docId: idOf("2") }));
+  const mine = script("Previous session", { docId: idOf("8") });
+  const desk = await withHeldDraftStore({ mine, originKind: "untitled" });
+  const gates = createGates();
+  gates.hold("take");
+  desk.fake.takeDraft = async () => { await gates.pass("take"); return desk.take(); };
+  window.__desktopTest.setBackend(desk.fake);
+  draftResume().setRestorePending(true);
+  const taker = draftTaker();
+  assert.ok(taker);
+  const restoring = takeDesktopDraft({ taker, applyDraft: applyTakenDraft }).resume(() => true);
+  try {
+    await gates.arrived("take");
+    typeInto("Typed while reading the draft.");
+    gates.release("take");
+    assert.equal(await restoring, "kept");
+    assert.equal(currentDocument().title, "Startup");
+    assert.equal(currentDocument().rows[0].audioText, "Typed while reading the draft.");
+    assert.deepEqual(await desk.afterCrash(), mine);
+  } finally {
+    gates.releaseAll("take");
+    await restoring;
+    await desk.restore();
+  }
+}));
 
 bothEditors("K1-first-save", "a Save picker answered after the desktop startup draft restores still saves the fresh script", (t) => cleanly(async () => {
     mockClock(t);

@@ -44,6 +44,10 @@
       "kind": "bookkeeping",
       "count": 1
     },
+    "application/recovery/kept-draft.ts#afterWait:current.entryCapability.drafts": {
+      "kind": "entry",
+      "count": 1
+    },
     "application/recovery/stashed-work.ts#createLocalWorkStash:ports.capability.stash": {
       "kind": "bookkeeping",
       "count": 1

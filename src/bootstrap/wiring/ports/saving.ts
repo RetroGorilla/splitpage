@@ -26,7 +26,8 @@ export const saveChangeNotes: SaveChangeNotes = {
   scheduleAutoSave: () => { scheduleAutoSave(); }
 };
 
-export const fileConflicts: Pick<FileConflicts, "close"> = {
+export const fileConflicts: Pick<FileConflicts, "close" | "current"> = {
+  current: () => liveFileConflicts().current(),
   close: () => { liveFileConflicts().close(); }
 };
 

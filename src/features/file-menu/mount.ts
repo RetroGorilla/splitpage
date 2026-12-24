@@ -12,7 +12,7 @@ export interface SaveRecoveryPorts {
   readonly entry: DocumentEntryAdmission;
   readonly opening: Pick<DocumentOpeningActivity, "track">;
   readonly hideResumeBanner: () => void;
-  readonly resumeFromHandle: (handle: ResumeHandle) => Promise<void>;
+  readonly resumeFromHandle: (handle: ResumeHandle, permitted: () => boolean) => Promise<boolean>;
   readonly showToast: (message: string, kind: NoticeKind) => void;
   readonly saveDoc: () => void;
   readonly exportAs: (format: string) => void;
@@ -30,17 +30,16 @@ export function mountSaveRecovery(mount: { window: Window; ports: SaveRecoveryPo
     if (!handle) { ports.hideResumeBanner(); return; }
     if (ports.entry.before()) return;
     const owns = ports.capture();
+    const pending = () => life.active() && ports.pendingHandle() === handle;
+    const permitted = () => pending() && owns();
     return ports.opening.track(async () => {
-    try {
-      const perm = await (handle.requestPermission as NonNullable<ResumeHandle["requestPermission"]>)({ mode: "readwrite" });
-      if (!life.active() || !owns() || ports.pendingHandle() !== handle) return;
-      if (perm !== "granted") { ports.hideResumeBanner(); return; }
-      await ports.resumeFromHandle(handle);
-    } catch (e) {
-      if (!life.active() || !owns()) return;
-      ports.showToast("Could not reopen that file.", "error");
-    }
-    if (life.active() && ports.pendingHandle() === handle) ports.hideResumeBanner();
+      try {
+        const perm = await (handle.requestPermission as NonNullable<ResumeHandle["requestPermission"]>)({ mode: "readwrite" });
+        if (perm !== "granted" || !permitted()) return;
+        if (await ports.resumeFromHandle(handle, permitted) && pending()) ports.hideResumeBanner();
+      } catch (e) {
+        if (permitted()) ports.showToast("Could not reopen that file.", "error");
+      }
     });
   });
   life.listen(element("resume-dismiss"), "click", ports.hideResumeBanner);

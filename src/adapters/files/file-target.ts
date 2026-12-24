@@ -139,7 +139,7 @@ async function contentHash(buffer: ArrayBuffer): Promise<string> {
 export async function fileFingerprint(handle: object, matching?: string): Promise<string> {
   const version = await fileVersion(handle);
   if (version === "none" || version === "unknown" || version.endsWith(":0")) return version;
-  if (matching && !matching.startsWith(version + ":")) return version;
+  if (matching && matching.split(":")[1] !== version.split(":")[1]) return version;
   try {
     const file = await (handle as Pick<FileHandle, "getFile">).getFile();
     if (!file.arrayBuffer) return "unknown";

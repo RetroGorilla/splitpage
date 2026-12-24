@@ -31,8 +31,8 @@
     {
       "label": "automatic resume parses after its file read became shared",
       "file": "src/application/transitions/local-files.ts",
-      "find": "  if (!active || !permitted()) return;\n  try {\n    await openProjectFile",
-      "replace": "  if (!active) return;\n  try {\n    await openProjectFile"
+      "find": "  if (!active || !permitted()) return false;\n  try {\n    return await openProjectFile",
+      "replace": "  if (!active) return false;\n  try {\n    return await openProjectFile"
     },
     {
       "label": "automatic resume omits its check from project and import parsing",
@@ -49,8 +49,8 @@
     {
       "label": "draft recovery tries its restore while shared",
       "file": "src/application/recovery/drafts.ts",
-      "find": "outcome = draftEntryRefused() ? \"kept\" : await runDraftRestore(t);",
-      "replace": "outcome = await runDraftRestore(t);"
+      "find": "outcome = draftEntryRefused() ? \"kept\" : await runDraftRestore(t, editsAtTake);",
+      "replace": "outcome = await runDraftRestore(t, editsAtTake);"
     },
     {
       "label": "prompter launch omits projected narration",
@@ -187,8 +187,8 @@
     {
       "label": "manual resume ignores entry admission",
       "file": "src/application/transitions/local-files.ts",
-      "find": "if (!active || !permitted() || ports.entry.before()) return Promise.resolve();",
-      "replace": "if (!active || !permitted()) return Promise.resolve();",
+      "find": "if (!active || !permitted() || ports.entry.before()) return Promise.resolve(false);",
+      "replace": "if (!active || !permitted()) return Promise.resolve(false);",
       "tests": [
         "tests/bootstrap/shared-entry-paths.test.ts"
       ]

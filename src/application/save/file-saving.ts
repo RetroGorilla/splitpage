@@ -108,6 +108,11 @@ async function readFingerprint(handle: FileSaveHandle, matching?: string): Promi
   const first = await fingerprint(handle, matching);
   return first === "unknown" ? fingerprint(handle, matching) : first;
 }
+async function pickedContentsChanged(handle: FileSaveHandle, picked: string): Promise<boolean> {
+  if (picked === "unknown") return true;
+  const now = await readFingerprint(handle, picked);
+  return now === "unknown" || now.slice(now.indexOf(":") + 1) !== picked.slice(picked.indexOf(":") + 1);
+}
 interface PickedDestination extends PickedWrite {
   readonly kind: "file";
   readonly handle: FileSaveHandle;
@@ -284,10 +289,10 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
   const settle = async () => {
     if (!job.alive()) return;
     if (picked && fingerprintAtPick !== null && !changedThere && !job.sameDocument()) {
-      const now = await readFingerprint(picked.handle, fingerprintAtPick);
+      const changed = await pickedContentsChanged(picked.handle, fingerprintAtPick);
       if (!job.alive()) return;
       // why: a save in place that began after the pick is newer, also when its script has been left since
-      changedThere = now === "unknown" || now !== fingerprintAtPick || await savingInPlaceTo(picked.handle);
+      changedThere = changed || await savingInPlaceTo(picked.handle);
     }
     for (;;) {
       const home = writableHome();
@@ -409,7 +414,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
           }
           if (stampCheck && browserTarget) return (late.check = await stampCheck(early?.size)).ok;
           if (browserTarget && fingerprintAtPick !== null) {
-            pickedChanged = fingerprintAtPick === "unknown" || await readFingerprint(handle, fingerprintAtPick) !== fingerprintAtPick;
+            pickedChanged = await pickedContentsChanged(handle, fingerprintAtPick);
           }
           return !pickedChanged;
         });

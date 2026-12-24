@@ -11,10 +11,10 @@ import { applyMerge } from "../bootstrap/wiring/document-merge.ts";
 import { applyTakenDraft } from "../bootstrap/wiring/drafts.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { historyOwner } from "../bootstrap/wiring/history.ts";
-import { localFilesOwner } from "../bootstrap/wiring/local-files.ts";
+import { localFileMenuControls, localFilesOwner } from "../bootstrap/wiring/local-files.ts";
 import { setHome } from "../bootstrap/wiring/location-owner.ts";
 import { preferences } from "../bootstrap/wiring/preferences-owner.ts";
-import { confirmSavedNow, saveChanges, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { confirmSavedNow, fileConflicts, saveChanges, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { restoreMergeSnapshot, sessionMergePorts } from "../bootstrap/wiring/session-merge.ts";
 import { currentDocument, liveSession, noteAbsorbedDirty, noteDiskUpdate, noteRecovery, noteReload, noteSessionEdit,
   onDocumentReplaced, onSessionChange, projectedSession, saveDocumentLifetime, stampDocument } from "../bootstrap/wiring/session-owner.ts";
@@ -194,28 +194,44 @@ test("resuming a project keeps narration typed while the file is being read", as
   assert.equal(JSON.parse(snapshot.stateJson).rows[0].audioText, "xHello");
 });
 
-for (const operation of ["resume", "reload an import", "reload a project"]) test("cannot " + operation + " while a word is being composed", async t => {
+for (const operation of ["resume", "resume a file that became plain Markdown", "reload an import", "reload a project"]) test("cannot " + operation + " while a word is being composed", async t => {
   openSolo(t, source());
   const next = migrateRows({ ...source(), title: "Replacement", docId: "d" + "5".repeat(32) });
-  const resuming = operation === "resume";
-  const project = operation !== "reload an import";
+  const resuming = operation.startsWith("resume");
+  const project = operation === "resume" || operation === "reload a project";
   const file = project
     ? createHeldFileHandle({ name: "replacement.splitpage", text: buildSplitpageFile(exportDocumentOf(next)) })
-    : createHeldFileHandle({ name: "replacement.txt", text: "Replacement text." });
+    : resuming ? createHeldFileHandle({ name: "replacement.md", text: "# Replacement\n\nReplacement text." })
+      : createHeldFileHandle({ name: "replacement.txt", text: "Replacement text." });
   if (!resuming) setHome(project ? "file" : "import", { handle: file.handle, name: file.handle.name, format: project ? "splitpage" : "txt" });
-  const adopt = project ? resuming ? () => localFilesOwner().resumeFromHandle(file.handle) : () => localFilesOwner().reloadProjectFromDisk()
-    : () => localFilesOwner().reloadFileFromDisk();
-  const start = compose(splitCell(), "字");
+  if (resuming) localFileMenuControls().showResumeBanner(file.handle);
+  else fileConflicts().show({ kind: project ? "project" : "import", fileName: file.handle.name, current: null });
+  const prompt = document.getElementById(resuming ? "resume-banner" : "file-conflict-modal");
+  const button = document.getElementById(resuming ? "resume-continue" : "file-conflict-reload");
+  const toasts = document.getElementById("toast-host");
+  toasts.textContent = "";
+  const finished = /finish|typing|composition/i;
+  const turnsUntil = async (ready) => {
+    for (let i = 0; i < 100 && !ready(); i++) await new Promise(resolve => setImmediate(resolve));
+  };
+  file.holdOp("getFile", 1);
+  button.click();
+  await file.arrivedAt("getFile");
+  const endComposition = compose(splitCell(), "字");
   try {
-    await adopt();
+    file.releaseOp("getFile");
+    await turnsUntil(() => finished.test(toasts.textContent));
     assert.equal(currentDocument().title, "Solo");
     assert.equal(splitCell().textContent, "Hello字");
-    assert.match(document.getElementById("toast-host").textContent, /finish|typing|composition/i);
+    assert.match(toasts.textContent, finished);
+    assert.equal(prompt.hidden, false);
   } finally {
-    start();
+    endComposition();
   }
-  await adopt();
+  button.click();
+  await turnsUntil(() => prompt.hidden && currentDocument().title.toLowerCase() === "replacement");
   assert.equal(currentDocument().title.toLowerCase(), "replacement");
+  assert.equal(prompt.hidden, true);
 });
 
 const dataFor = {
