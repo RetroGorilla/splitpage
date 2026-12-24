@@ -7,15 +7,21 @@ wait typeof window.__splitpageFormats === 'object'
 eval (function(){window.F=window.__splitpageFormats;window.tab=document.createElement('iframe');tab.style.cssText='position:fixed;left:0;top:0;width:900px;height:500px;z-index:99999;background:#fff';tab.src='/index.html';document.body.append(tab);return true;})()
 wait tab.contentWindow.__splitpageFormats && tab.contentDocument.querySelector('#rows .row')
 eval (function(){window.B=tab.contentWindow;window.BF=B.__splitpageFormats;F.autosave.timing().idle=600000;F.autosave.timing().max=600000;BF.autosave.timing().idle=600000;BF.autosave.timing().max=600000;return true;})()
-eval (function(){window.dir=()=>navigator.storage.getDirectory();window.put=async(name,text)=>{const h=await (await dir()).getFileHandle(name,{create:true});const w=await h.createWritable();await w.write(text);await w.close();return h};window.disk=async name=>(await (await (await dir()).getFileHandle(name)).getFile()).text();window.openIn=async(app,name)=>{const h=await (await dir()).getFileHandle(name);await app.openFile(await h.getFile(),h)};window.shut=(w)=>w.document.getElementById('file-conflict-modal').hidden;window.label=(w)=>w.document.getElementById('save-status').textContent;return true;})()
+eval (function(){window.dir=()=>navigator.storage.getDirectory();window.put=async(name,text)=>{const h=await (await dir()).getFileHandle(name,{create:true});const w=await h.createWritable();await w.write(text);await w.close();return h};window.disk=async name=>(await (await (await dir()).getFileHandle(name)).getFile()).text();window.openIn=async(app,name)=>{const h=await (await dir()).getFileHandle(name);await app.openFile(await h.getFile(),h)};window.shut=(w)=>w.document.getElementById('file-conflict-modal').hidden;window.oneAsks=async()=>{const until=performance.now()+10000;while(shut(window)===shut(B)&&performance.now()<until)await new Promise(r=>setTimeout(r,20));return shut(window)!==shut(B)};window.label=(w)=>w.document.getElementById('save-status').textContent;return true;})()
 
 # --- eight saves at the same instant: never both saved, always one conflict -----
-eval (async function(){window.rounds=[];for(let i=0;i<8;i++){const name='race'+i+'.splitpage';await put(name,JSON.stringify({schema:5,title:'Race',rows:[{id:'r1',visualText:'',audioText:'One.'},{id:'r2',visualText:'',audioText:'Two.'}]}));await openIn(F,name);await openIn(BF,name);F.fixture(d=>{d.rows[0].audioText='AAA'});BF.fixture(d=>{d.rows[1].audioText='BBB'});await Promise.all([F.save(),BF.save()]);const text=await disk(name);const conflicts=[!shut(window),!shut(B)];rounds.push({a:text.includes('AAA'),b:text.includes('BBB'),conflicts});for(const w of [window,B])if(!shut(w))w.document.getElementById('file-conflict-cancel').click()}return JSON.stringify(rounds);})()
+# The dialog opens a moment after the save ends, once the app knows whether it can offer
+# a merge. oneAsks waits until exactly one tab asks, and is false when none or both do.
+eval (async function(){window.rounds=[];for(let i=0;i<8;i++){const name='race'+i+'.splitpage';await put(name,JSON.stringify({schema:5,title:'Race',rows:[{id:'r1',visualText:'',audioText:'One.'},{id:'r2',visualText:'',audioText:'Two.'}]}));await openIn(F,name);await openIn(BF,name);F.fixture(d=>{d.rows[0].audioText='AAA'});BF.fixture(d=>{d.rows[1].audioText='BBB'});await Promise.all([F.save(),BF.save()]);const one=await oneAsks();const text=await disk(name);const conflicts=[!shut(window),!shut(B)];rounds.push({a:text.includes('AAA'),b:text.includes('BBB'),one,conflicts});for(const w of [window,B])if(!shut(w))w.document.getElementById('file-conflict-cancel').click()}return JSON.stringify(rounds);})()
 expect rounds.length == 8
+expect rounds.every(r => r.one)
 expect rounds.every(r => r.a !== r.b)
 expect rounds.every(r => r.conflicts[0] === !r.a && r.conflicts[1] === !r.b)
 
 # --- typed words: the tab that lost still has them, says so, and can overwrite ---
+# Moving to the second tab would autosave the first, so autosave is off in both.
+eval (function(){for(const app of [F,BF])if(app.autosave.enabled())app.autosave.toggle();return true;})()
+expect !F.autosave.enabled() && !BF.autosave.enabled()
 eval (async function(){await openIn(F,'race7.splitpage');await openIn(BF,'race7.splitpage');window.putCaret=(w,row)=>{const c=w.document.querySelectorAll('#rows .row')[row].querySelector('.audio-cell .cell-editable');w.focus();c.focus();const s=w.getSelection();s.selectAllChildren(c);s.collapseToStart();return w.document.activeElement===c};return true;})()
 expect putCaret(window, 0)
 type first tab 
@@ -23,16 +29,17 @@ expect putCaret(B, 1)
 type second tab 
 wait label(window) === 'Unsaved changes' && label(B) === 'Unsaved changes'
 eval Promise.all([F.save(),BF.save()]).then(() => true)
-expect shut(window) !== shut(B)
+expect oneAsks()
 eval (function(){window.L=shut(B)?window:B;window.LF=shut(B)?F:BF;window.W=shut(B)?B:window;window.word=shut(B)?'first tab':'second tab';return word;})()
 expect label(L) == Unsaved changes
 expect label(W) == Saved
+expect shut(W)
 expect disk('race7.splitpage').then(t => !t.includes(word))
 eval L.document.getElementById('file-conflict-cancel').click();true
 expect LF.state().rows.some(r => r.audioText.includes(word))
 expect label(L) == Unsaved changes
 eval LF.save().then(() => true)
-expect shut(L) === false
+wait shut(L) === false
 eval L.document.getElementById('file-conflict-overwrite').click();true
 wait label(L) === 'Saved'
 expect disk('race7.splitpage').then(t => t.includes(word))
