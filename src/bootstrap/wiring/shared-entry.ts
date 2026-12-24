@@ -194,7 +194,7 @@ function startSharedEntry(onLeft: () => void) {
     if (switching) return { ok: false, reason: SHARED_SWITCHING };
     if (!sharedSession()) return { ok: false, reason: SHARED_NOT_RUNNING };
     openBoxes.commit();
-    finishShotLine(true);
+    finishShotLine(false);
     switching = true;
     if (retainedSharedScriptActive()) return leaveRetainedSharedScript().finally(() => { switching = false; });
     try { return leaveRunningSharedSession(); } finally { switching = false; }

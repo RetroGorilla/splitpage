@@ -19,7 +19,9 @@ import { currentDocument, liveSession, sharedSession } from "../bootstrap/wiring
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { openDocument } from "../bootstrap/wiring/transition-owners.ts";
 import { sharedUndoRoute, undoOwner } from "../bootstrap/wiring/undo.ts";
-import { cellSelection } from "../features/common/cell-selection.ts";
+import { historyOwner } from "../bootstrap/wiring/history.ts";
+import { localFilesOwner } from "../bootstrap/wiring/local-files.ts";
+import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
 
 globalThis.SPLITPAGE_COLLAB_UI = true;
 window.Element.prototype.scrollBy = () => {};
@@ -168,6 +170,21 @@ for (const [way, replace] of [["New", () => { assert.equal(startNewScript(), tru
     marked(pilot.text(), "the file");
   });
 
+  onBoth(way + " keeps the finished line in Version history", async (t, format4) => {
+    await inFile(t, format4);
+    const before = currentDocument().docId, copies = [];
+    await replace();
+    await turns();
+    for (const docId of new Set([before, currentDocument().docId])) {
+      for (const { id } of (await historyOwner().listDocHistory(docId)).entries) {
+        const { stateJson } = await historyOwner().getHistorySnapshot({ docId, id });
+        if (stateJson.includes("drone")) copies.push(stateJson);
+      }
+    }
+    assert.ok(copies.length, "setup: a copy was kept");
+    for (const copy of copies) marked(copy, "the kept copy");
+  });
+
   onBoth(way + " finishes a line that was saved already when autosave can write it", async (t, format4) => {
     const pilot = await inFile(t, format4);
     assert.equal((await requestSave({ kind: "save" })).kind, "saved");
@@ -246,9 +263,67 @@ onBoth("a saved line stays as saved when nothing would save it again", async (t,
   assert.equal(pilot.text(), saved);
 });
 
-test("Format 4: a close that is called off leaves the caret after the finished line, ready to type", async (t) => {
+const WORDLESS = "B-roll: <br>Close on her face";
+
+async function loaded(t, format4, visualText) {
+  openSolo(t, source("Standby"), { format4 });
+  const doc = source("Loaded");
+  doc.rows[0].visualText = visualText;
+  await openFile(createHeldFileHandle({ name: "loaded.splitpage", text: buildSplitpageFile(exportDocumentOf(migrateRows(doc))), lastModified: 1000 }).handle);
+  await turns();
+  cellOf().focus();
+  setCellSelection(cellOf(), 8, 8);
+  markUnsaved();
+}
+
+async function withRedo(t, format4) {
+  await loaded(t, format4, LINE);
+  typeAt(cellOf(), LINE.length, "s");
+  assert.equal(undo().ok, true);
+  cellOf().focus();
+  setCellSelection(cellOf(), 3, 3);
+  assert.equal(currentDocument().rows[0].visualText, LINE, "setup: the line is unmarked");
+  assert.equal(redoSteps(), 1, "setup: there is a step to redo");
+}
+
+const redoSteps = () => sharedUndoRoute() ? sharedUndoRoute().redoDepth() : undoOwner().sizes().redo;
+
+onBoth("Open that is cancelled leaves the line, the caret, Undo and Redo alone", async (t, format4) => {
+  let asked = 0;
+  window.showOpenFilePicker = async () => { asked++; throw new DOMException("Cancelled", "AbortError"); };
+  t.after(() => { delete window.showOpenFilePicker; });
+  await loaded(t, format4, WORDLESS);
+  await localFilesOwner().openLocalFile();
+  await turns();
+  assert.equal(currentDocument().rows[0].visualText, WORDLESS);
+  assert.deepEqual(cellSelection(cellOf()), { from: 8, to: 8 });
+  await withRedo(t, format4);
+  await localFilesOwner().openLocalFile();
+  await turns();
+  assert.equal(asked, 2);
+  assert.deepEqual([currentDocument().rows[0].visualText, redoSteps()], [LINE, 1]);
+  assert.deepEqual(cellSelection(cellOf()), { from: 3, to: 3 });
+});
+
+onBoth("a close that is called off keeps Redo, and leaves the line as it is", async (t, format4) => {
   const { flush } = await onDesktop(t);
-  await inFile(t, true);
+  await withRedo(t, format4);
+  await flush({});
+  assert.deepEqual([currentDocument().rows[0].visualText, redoSteps()], [LINE, 1]);
+  assert.deepEqual(cellSelection(cellOf()), { from: 3, to: 3 });
+});
+
+onBoth("a close that is called off leaves a line without words, and the line below it, alone", async (t, format4) => {
+  const { flush } = await onDesktop(t);
+  await loaded(t, format4, WORDLESS);
+  await flush({});
+  assert.equal(currentDocument().rows[0].visualText, WORDLESS);
+  assert.deepEqual(cellSelection(cellOf()), { from: 8, to: 8 });
+});
+
+onBoth("a close that is called off leaves the caret after the finished line, ready to type", async (t, format4) => {
+  const { flush } = await onDesktop(t);
+  await inFile(t, format4);
   await flush({});
   marked(currentDocument(), "the script");
   const cell = cellOf(), end = cellSelection(cell);

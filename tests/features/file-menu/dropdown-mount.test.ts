@@ -74,6 +74,7 @@ function harness() {
     saving: { confirmSavedNow: () => { calls.push(["confirmSavedNow"]); } },
     preferences: { defaultWpm: () => 180, clock: () => "24" },
     panels: { close: (id) => { calls.push(["sidePanels.close", id]); } },
+    finishShotLine: () => {},
     resetProductionPanel: () => { calls.push(["resetProductionPanelState"]); },
     ids: { id: (prefix) => { calls.push(["makeId", prefix]); return "r-new"; } },
     prepareDocument: (raw) => { const snapshot: unknown = JSON.parse(JSON.stringify(raw)); calls.push(["migrateRows", snapshot]); return migrateRows(raw, fakeMigration().ports); },

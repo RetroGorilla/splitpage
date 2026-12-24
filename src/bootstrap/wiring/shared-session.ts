@@ -116,7 +116,7 @@ export interface SharedEditorBackend {
   readonly paintIsCurrent?: () => boolean;
   readonly publishHeld?: () => void;
   readonly hasWriterPreview?: (beat: string) => boolean;
-  readonly finishShotLine?: (cell: Element) => void;
+  readonly finishShotLine?: (cell: Element, keepsRedo: boolean) => void;
   readonly tagVisual?: (cell: Element) => boolean;
   readonly completeBeatTag?: (cell: Element, pick: TypedTagPick) => boolean;
   readonly changeTag?: (cell: HTMLElement, change: SharedTagChange) => SharedTagChangeResult;

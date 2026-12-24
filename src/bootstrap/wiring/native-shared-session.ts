@@ -324,10 +324,10 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
     paintIsCurrent,
     publishHeld,
     hasWriterPreview: beat => input?.hasWriterPreview(beat) ?? false,
-    finishShotLine: cell => {
+    finishShotLine: (cell, keepsRedo) => {
       const beat = visualTextSurface.cellAt(cell) === cell ? cell.getAttribute("data-id") : null;
       if (!beat || !input || !commandSession || input.finish() || commandSession.admit() || !editAllowed()) return;
-      if (mode === "standalone" && brollAnchoring.declined(beat)) return;
+      if (mode === "standalone" && brollAnchoring.declined(beat) || keepsRedo && native.undoMarks.redoEntries().length) return;
       if (input.keyShotLine(beat)) publish();
     },
     tagVisual: cell => input?.tagVisual(cell) ?? false,
