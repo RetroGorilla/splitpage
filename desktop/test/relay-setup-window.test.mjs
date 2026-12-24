@@ -17,7 +17,7 @@ const { createRelaySetupWindow } = require("../relay-setup-window.ts");
 const root = fileURLToPath(new URL("../relay-setup", import.meta.url));
 const page = RELAY_SETUP_ORIGIN + "/index.html";
 
-function openFixture() {
+function openFixture(files = root) {
   let win;
   class Window extends EventEmitter {
     webContents = new EventEmitter();
@@ -36,7 +36,7 @@ function openFixture() {
     }
     close() { this.closed = true; this.emit("closed"); }
   }
-  const setup = createRelaySetupWindow(Window, root, RELAY_SETUP_ORIGIN);
+  const setup = createRelaySetupWindow(Window, files, RELAY_SETUP_ORIGIN);
   const closed = setup.open({});
   return { setup, win, closed };
 }
@@ -72,49 +72,32 @@ test("the setup window is sandboxed, serves its own script-free page and blocks 
   assert.equal(await closed, true);
 });
 
-test("the built window carries the app's tokens and may load only the app's font from outside", async () => {
+test("the built window has the app's tokens and font, and loads nothing from outside", async () => {
   const built = mkdtempSync(join(tmpdir(), "splitpage-relay-setup-"));
   try {
     writeDesktopBuild(built, true, false);
-    const css = readFileSync(join(built, "relay-setup", "setup.css"), "utf8");
+    const { setup, win, closed } = openFixture(join(built, "relay-setup"));
+    const css = await (await setup.serve(new URL("/setup.css", page), "GET")).text();
     assert.ok(css.startsWith(readFileSync(new URL("../../src/styles/base.css", import.meta.url), "utf8")));
     assert.ok(css.endsWith(readFileSync(join(root, "setup.css"), "utf8")));
+    const fonts = [...css.matchAll(/url\("([^"]+\.woff2)"\)/g)].map(match => match[1]);
+    assert.equal(fonts.length, 2);
+    for (const font of fonts) {
+      const response = await setup.serve(new URL(font, page), "GET");
+      assert.equal(response.headers.get("content-type"), "font/woff2");
+      assert.deepEqual(Buffer.from(await response.arrayBuffer()), readFileSync(new URL("../tabstrip/" + font, import.meta.url)));
+    }
+    const response = await setup.serve(new URL(page), "GET");
+    assert.doesNotMatch(response.headers.get("content-security-policy"), /https?:/);
+    assert.doesNotMatch(await response.text(), /https?:\/\//);
+    assert.doesNotMatch(readFileSync(join(built, "relay-setup", "preload.js"), "utf8"), /https?:\/\//);
+    assert.equal((await setup.serve(new URL("/constructor", page), "GET")).status, 404);
+    assert.equal(win.options.useContentSize, true);
+    win.close();
+    await closed;
   } finally {
     rmSync(built, { recursive: true, force: true });
   }
-  const { setup, win, closed } = openFixture();
-  const response = await setup.serve(new URL(page), "GET");
-  const policy = response.headers.get("content-security-policy");
-  assert.deepEqual([...policy.matchAll(/https:\/\/[^\s;]+/g)].map(match => match[0]), ["https://fonts.googleapis.com", "https://fonts.gstatic.com"]);
-  assert.equal(win.options.useContentSize, true);
-  win.close();
-  await closed;
-});
-
-test("a font server that never answers cannot hold back the window's first show or its keys and buttons", async () => {
-  const { setup, win } = openFixture();
-  const html = await (await setup.serve(new URL(page), "GET")).text();
-  win.close();
-  assert.doesNotMatch(html, /https?:\/\//);
-  const dom = new JSDOM(html, { url: page, runScripts: "outside-only" });
-  const { window } = dom;
-  const dispose = window.close.bind(window);
-  let closeCount = 0;
-  window.close = () => { closeCount++; };
-  window.require = () => ({ ipcRenderer: { invoke: async () => "saved" } });
-  const added = [];
-  const append = window.document.head.append.bind(window.document.head);
-  window.document.head.append = link => {
-    window.document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
-    window.document.querySelector("#cancel").click();
-    added.push([link.rel, new URL(link.href).origin, closeCount]);
-    append(link);
-  };
-  const load = new Promise(resolve => window.addEventListener("DOMContentLoaded", resolve));
-  window.eval(collaborationPreload("relay-setup-preload", true).replace("location.origin", JSON.stringify(RELAY_SETUP_ORIGIN)));
-  await load;
-  assert.deepEqual(added, [["stylesheet", "https://fonts.googleapis.com", 2]]);
-  dispose();
 });
 
 test("the setup window may submit credentials solely from its live top frame", async () => {

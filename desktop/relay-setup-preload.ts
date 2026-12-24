@@ -38,10 +38,5 @@ if (SPLITPAGE_COLLAB_UI && location.origin === "splitpage://relay-setup" && loca
         save.disabled = false;
       }
     });
-    // why: a stylesheet in the page holds back its handlers and its first show for as long as the font server stalls
-    const font = document.createElement("link");
-    font.rel = "stylesheet";
-    font.href = "https://fonts.googleapis.com/css2?family=Chivo:ital,wght@0,100..900;1,100..900&display=swap";
-    document.head.append(font);
   }, { once: true });
 }

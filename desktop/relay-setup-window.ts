@@ -7,8 +7,13 @@ import type { DesktopIpcEvent } from "./ipc-boundaries.d.ts";
 
 const fs: typeof NodeFs = require("node:fs/promises");
 const { join }: typeof NodePath = require("node:path");
-// why: the app's font comes from Google Fonts, as it does in the app; without it the window uses the same fallbacks
-const CSP = "default-src 'none'; style-src 'self' https://fonts.googleapis.com; font-src https://fonts.gstatic.com; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const CSP = "default-src 'none'; style-src 'self'; font-src 'self'; connect-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+const FILES: Partial<Record<string, string>> = {
+  "/index.html": "text/html; charset=utf-8",
+  "/setup.css": "text/css; charset=utf-8",
+  "/chivo-latin.woff2": "font/woff2",
+  "/chivo-latin-ext.woff2": "font/woff2"
+};
 
 function createRelaySetupWindow(BrowserWindow: typeof Electron.BrowserWindow, root: string, origin: string) {
   const page = origin + "/index.html";
@@ -16,13 +21,13 @@ function createRelaySetupWindow(BrowserWindow: typeof Electron.BrowserWindow, ro
 
   async function serve(url: URL, method: string): Promise<Response | null> {
     if (url.protocol + "//" + url.host !== origin) return null;
-    const file = url.pathname === "/index.html" ? "index.html" : url.pathname === "/setup.css" ? "setup.css" : null;
-    if (!file || method !== "GET" || url.search || url.hash) return new Response("not found", { status: 404 });
+    const type = Object.hasOwn(FILES, url.pathname) ? FILES[url.pathname] : undefined;
+    if (!type || method !== "GET" || url.search || url.hash) return new Response("not found", { status: 404 });
     try {
-      const contents = await fs.readFile(join(root, file));
+      const contents = await fs.readFile(join(root, url.pathname.slice(1)));
       return new Response(contents, {
         headers: {
-          "content-type": file === "index.html" ? "text/html; charset=utf-8" : "text/css; charset=utf-8",
+          "content-type": type,
           "content-security-policy": CSP,
           "cache-control": "no-store"
         }
