@@ -2873,7 +2873,13 @@
         "owner": "",
         "notes": "",
         "status": "needed",
-        "id": "t_c"
+        "id": "t_c",
+        "unmergedEdits": [
+          {
+            "field": "notes",
+            "value": "Other name: Gamma mine"
+          }
+        ]
       }
     ],
     "inputsUntouched": true
