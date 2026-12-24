@@ -57,6 +57,7 @@ line, and the formatting toolbar no longer covers the line you are typing on.
   long scripts.
 - Autosaving and opening scripts with many pictures pause less.
 - Opening one script after another no longer keeps the earlier ones in memory.
+- A shared script with a long Version history opens its list much faster.
 
 **Writing, shared scripts and Present**
 - Text pasted into **Write** from Google Docs, Word or a web page keeps its bold,
@@ -123,7 +124,8 @@ line, and the formatting toolbar no longer covers the line you are typing on.
 - Open Version history lists update when another tab stores a version.
 - **Export app data…** includes versions that could not be stored.
 - A damaged script file with repeated or unreadable internal numbering keeps its
-  scene headings, people, shots, comments, titles and thumbnails.
+  scene headings, people, shots, comments, titles and thumbnails, and merging it
+  with a changed file no longer loses a B-roll note, comment or reply.
 - Version history no longer deletes older versions for nothing: copies of a
   script do not use up the limit again, and on a full disk a version is removed
   only if that makes room for the new one.
@@ -255,6 +257,8 @@ line, and the formatting toolbar no longer covers the line you are typing on.
 **Production, galleries and imports**
 - Words typed into a panel but not yet entered stay when it redraws, and adding
   a post asset with a link and no name keeps what you typed.
+- In a shared script, a new person or location you cancel or clear in Production
+  or the B-roll panel is no longer saved later.
 - Item notes stop at 2,000 characters and say so, instead of losing the end.
   Undo works on Scene prep notices, and Ctrl+Z works inside an item's Notes and
   File path boxes.
@@ -338,7 +342,7 @@ line, and the formatting toolbar no longer covers the line you are typing on.
 - Notices, **Import**, the Find bar, side panel titles and the script title in
   **Write** fit the screen.
 - Phone keyboards and input methods can replace a selection that holds a whole
-  tag, as typing already could.
+  tag or, in the Writer, reaches across beats, as typing already could.
 - On a tablet, you can drag Production's column edges with a finger, and an
   interrupted panel resize ends.
 
@@ -351,7 +355,9 @@ line, and the formatting toolbar no longer covers the line you are typing on.
   their tabs, also when a tab is first shown or reloads after a crash; it offers
   **Try again**. Unsaved changes to such a script open after two seconds as an
   unsaved copy, and opening it from Recent no longer freezes the app.
-- A file opened while its tab or window is still closing is no longer lost.
+- A file opened while its tab or window is still closing is no longer lost, and a
+  file or shared script link opened while Splitpage is quitting keeps the app
+  open and opens.
 - Several files opened at once each get a tab, a maximised window stays maximised
   after a restart, a failed save says why in plain words, and opening Splitpage
   while it finishes a save works. A window you chose to close still closes when a
