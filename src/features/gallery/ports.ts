@@ -54,8 +54,8 @@ interface GalleryVideo {
 }
 
 interface SessionVideos {
-  readonly has: (link: VideoLink | null | undefined) => boolean;
-  readonly url: (link: VideoLink) => string | null;
+  readonly has: VideoFiles["has"];
+  readonly url: VideoFiles["url"];
 }
 
 export interface GalleryOverlayPorts {

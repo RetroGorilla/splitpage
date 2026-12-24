@@ -6,11 +6,17 @@ export interface VideoPosterFrame {
   readonly duration: number;
 }
 
+export interface BrowserClipScope {
+  readonly rowId: string;
+  readonly posterSha?: string | undefined;
+}
+
 export interface VideoFiles {
   readonly movedPath: (path: string) => void;
   readonly grant: (file: unknown, link: VideoLink) => void;
-  readonly has: (link: VideoLink | null | undefined) => boolean;
-  readonly url: (link: VideoLink) => string | null;
+  readonly record: (file: unknown, link: VideoLink, scope: BrowserClipScope) => void;
+  readonly has: (link: VideoLink | null | undefined, scope?: BrowserClipScope) => boolean;
+  readonly url: (link: VideoLink, scope?: BrowserClipScope) => string | null;
   readonly releaseUrls: () => void;
   readonly openFile: (link: VideoLink) => void;
   readonly openGallery: (rowId: string, slot: number, key: unknown) => void;
