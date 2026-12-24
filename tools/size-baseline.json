@@ -100,7 +100,7 @@
 
     {"file":"src/features/prompter/prompter.ts","lines":1732},
 
-    {"file":"src/features/rows/render.ts","lines":1441},
+    {"file":"src/features/rows/render.ts","lines":1440},
 
     {"file":"src/features/rows/scene-controls.ts","function":"mountSceneControls","lines":391},
 
@@ -116,7 +116,7 @@
 
     {"file":"src/features/tags/panels.ts","lines":2174},
 
-    {"file":"src/features/tags/plain-tags.ts","lines":1053},
+    {"file":"src/features/tags/plain-tags.ts","lines":1047},
 
     {"file":"src/features/tags/production-tags.ts","lines":901},
 

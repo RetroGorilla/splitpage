@@ -3,6 +3,7 @@ import { menuItem } from "./_row-menu.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { soloUndo } from "./_solo-undo.mjs";
+import { checkRowsReference } from "./_rows-reference.mjs";
 
 window.Element.prototype.scrollBy = function () {};
 window.Element.prototype.scrollIntoView = function () {};
@@ -259,6 +260,7 @@ test("a co-writer's split and join keep renumbered gutters and match a fresh ren
     await settle();
     assert.equal(number("c"), n, step);
     for (const [id, gutter] of gutters) assert.ok(part(id, ".gutter") === gutter, step + ": " + id);
+    await checkRowsReference("co-writer " + step);
     matchesFreshRender(step);
   }
   assert.deepEqual(order(), IDS);
