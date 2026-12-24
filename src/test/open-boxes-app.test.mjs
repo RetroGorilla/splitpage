@@ -2102,7 +2102,7 @@ for (const c of RENAMES.slice(2, 4)) for (const more of ["", " two"]) {
     put(need(c.box));
     type("x");
     c.peer("Pierhead");
-    await redrawn();
+    await until(() => need(c.box).defaultValue === "Pierhead", "the box is redrawn with the name the co-writer stored");
     eraseTo(c.start);
     assert.equal(need(c.box).value, "Pierhead");
     type(more);
