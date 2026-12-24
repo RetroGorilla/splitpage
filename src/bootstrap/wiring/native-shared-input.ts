@@ -88,6 +88,7 @@ import { repaintWriterAfterPublish, stepWriterHistory, writerControls, writerFlo
 import { currentWhoList } from "./who-list.ts";
 import { withPastedPictures, writerEditPlan } from "./native-writer-edit.ts";
 import { createWriterPaste } from "./native-writer-paste.ts";
+import { spansFlowBlocks, startRangeComposition, typeOverBlocks } from "./native-range-composition.ts";
 
 interface NativeInputPorts {
   readonly preparePictures?: NativeEditorRecords["preparePictures"];
@@ -342,7 +343,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     }
   });
   let paintedTitle = documentReader.current()?.title;
-  const restingSelection = native.trackNarrationPeerSelection(() => draft || awaitsNativeCaret() || !paintIsCurrent() || currentPlainTags()?.heldBeat() ? null : readRestingSelection());
+  const restingSelection = native.trackNarrationPeerSelection(() => draft || acrossBlocks.composing() || awaitsNativeCaret() || !paintIsCurrent() || currentPlainTags()?.heldBeat() ? null : readRestingSelection());
   const stopPaint = session.subscribe(change => {
     if (sharedSession() || currentRowsRender()) repaintWriterAfterPublish();
     const title = documentReader.current()?.title ?? "";
@@ -500,7 +501,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         if (!stopped && !draft?.composing && document.activeElement === cell) typedTag.accept(cell);
         typedTag.cancel();
       },
-      settle: () => !headingComposition && !empty.composing() && (!empty.hasText() || !empty.commit()) && (!draft?.cell.closest("#writer") || !finish()),
+      settle: () => !composesApart() && !empty.composing() && (!empty.hasText() || !empty.commit()) && (!draft?.cell.closest("#writer") || !finish()),
       finish: () => {
         if (!empty.commit(true) && !finish(undefined, true, true)) leaveHeadingLine(true);
         leaveEmptiedHeadings(true);
@@ -748,7 +749,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     timer = undefined;
     if (stopped) return stopped;
     if (!waiting) {
-      if (headingComposition || emptyWriter?.composing()) {
+      if (composesApart()) {
         if (!quiet) refuseCommand(PENDING);
         return PENDING;
       }
@@ -2084,8 +2085,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
 
   function writerRangeGesture(event: Event, range: FlowRange, narration: Element | null, split: boolean, line: boolean): boolean {
     const selected = !isCollapsed(range);
-    const spansBlocks = selected && !withinOneBeat(range) && !(range.anchor.kind === "heading" &&
-      range.head.kind === "heading" && range.anchor.sceneId === range.head.sceneId);
+    const spansBlocks = spansFlowBlocks(range);
     if (split && selected && narration && withinOneBeat(range)) {
       const from = Math.min(range.anchor.offset, range.head.offset), to = Math.max(range.anchor.offset, range.head.offset);
       const end = domToPos(narration, narration, narration.childNodes.length);
@@ -2115,16 +2115,15 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (input.inputType !== "insertText" && input.inputType !== "insertReplacementText") return false;
     const text = input.data ?? input.dataTransfer?.getData("text/plain") ?? "";
     if (!text || cleanText(text) !== text) { refuseCommand(UNSUPPORTED); return true; }
-    applyWriterFlow(range, (doc, ports) => {
-      const { from } = orderedRange(doc, range);
-      const row = from.kind === "beat" ? doc.rows.find(row => row.id === from.rowId) : null;
-      const marks: Marks = row ? typingMarks(ports.cells(row.audioText), from.offset) : {};
-      // why: a selection across beats never lies wholly inside one link, so the typed text stays outside it
-      delete marks.href;
-      return replaceRange(doc, range, [{ text, marks }], ports, true);
-    });
+    applyWriterFlow(range, typeOverBlocks(range, text));
     return true;
   }
+
+  const acrossBlocks = startRangeComposition({
+    native, stopped: () => !!stopped, refusal: admissionRefusal, settle: () => !finish(undefined, false) && paintIsCurrent(),
+    refuse: refuseCommand, write: (range, operation) => writeWriterFlow(range, operation), publish: () => { publish(); }, report
+  });
+  const composesApart = (): boolean => !!headingComposition || !!emptyWriter?.composing() || acrossBlocks.composing();
 
   const writerPaste = createWriterPaste({
     native, preparePictures, plainText: data => clipboardText(data, true), applyFlow: applyWriterFlow, admissionRefusal, beforePress, paintIsCurrent, report,
@@ -2341,7 +2340,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (!emptiedHeadings.size) return;
     const control = writerControls()?.writerFlowControl();
     if (!control || stopped || native.isClosingOrClosed()) { dropEmptiedHeadings(); return; }
-    if (draggingHeading || draft?.composing) return;
+    if (draggingHeading || draft?.composing || acrossBlocks.composing()) return;
     const range = control.selection();
     if (!force && (!range || document.activeElement?.id !== "writer-doc")) return;
     for (const id of [...emptiedHeadings.keys()]) {
@@ -2752,6 +2751,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
 
   // why: a phone keyboard keeps the last word in a composition, so a tap on a list or button has to commit it first
   function settleTappedComposition(target: Element | null): void {
+    acrossBlocks.settleTap(target);
     if (stopped || !draft?.composing || !target?.closest(COMPOSITION_TAPS)) return;
     const { surface, beat } = draft, list = tagGhost;
     if (!endComposition(draft, composingText) || !list || surface === visualTextSurface) return;
@@ -2923,6 +2923,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   function routeComposition(event: Event, cell: Element | null): Element | null {
     // why: a keyboard may start the next word elsewhere without saying that the last one is finished
     if (event.type === "compositionstart" && draft?.composing && caretHasLeft(draft.cell)) settleBlur(draft);
+    if (event.type === "compositionstart") acrossBlocks.finish();
     if (!draft?.composing || cell?.id !== "writer-doc" || !draft.cell.isConnected || !cell.contains(draft.cell)) return null;
     const composed = event.type === "compositionupdate" || event.type === "compositionend"
       || event.type === "input" && (event as InputEvent).inputType.includes("Composition");
@@ -2994,6 +2995,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const moving = key && moveDirection(key);
     if (moving && !writer && !sharedSession() && !draft?.composing && !stopped) { finish(); return; }
     const splitting = key ? enter && (writer ? !key.altKey && (!key.shiftKey || modified) : key.altKey) : writer && commandInput && inputType === "insertParagraph";
+    if (writer && acrossBlocks.intercept(event, () => { settleHeadingBeforeEdit(null); })) { imeTarget = null; return; }
     if (headingComposition && writer) {
       if (event.type === "compositionend" || event.type === "compositionupdate") {
         event.stopImmediatePropagation();
@@ -3539,7 +3541,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (native.isClosingOrClosed()) return "closed";
     if (stopped) return stopped;
     if (!draft) {
-      if (headingComposition || emptyWriter?.composing()) {
+      if (composesApart()) {
         refuseCommand(PENDING);
         return PENDING;
       }
@@ -3765,18 +3767,19 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       if (draft) draft.endsGroup = true;
       else native.endTypingGroup();
     },
-    buffered: () => draft !== null || headingComposition !== null || (emptyWriter?.composing() ?? false),
-    composing: () => !!(draft?.composing || headingComposition || emptyWriter?.composing()),
+    buffered: () => draft !== null || composesApart(),
+    composing: () => !!draft?.composing || composesApart(),
     bufferedIn: (beat: string, field: "audioText" | "visualText") => draft?.beat === beat && draft.field === field,
     abandonComposition: () => {
       if (headingComposition) finishHeadingComposition("");
+      acrossBlocks.abandon();
       emptyWriter?.abandon();
       if (draft?.composing && !stopped) endComposition(draft, "");
     },
-    hasWriterPreview: (beat: string) => draft?.surface === writerNarration && draft.beat === beat,
+    hasWriterPreview: (beat: string) => acrossBlocks.composing() || draft?.surface === writerNarration && draft.beat === beat,
     stop: () => { if (!stopped) stop(PENDING); },
     recover: (reopened: ReturnType<typeof openNativeSession>): Uint8Array | null => {
-      if (draft || headingComposition || emptyWriter?.composing()) {
+      if (draft || composesApart()) {
         if (!draft || draft.composing || uncertain || !draft.range) return null;
         const result = commit(draft, reopened);
         if (!result || result.kind === "recovery" || result.kind === "refused") return null;
