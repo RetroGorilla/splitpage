@@ -417,6 +417,29 @@ for (const [name, mode] of Object.entries(modes)) {
     });
   }
 
+  test(`${name}: a picture-only HTML paste keeps the pictures that fit in storage and warns`, async t => {
+    const show = t.mock.method(notices, "show", () => {});
+    const action = t.mock.method(notices, "showAction", () => {});
+    await openWriter(t);
+    const bytes = Buffer.from(PNG.split(",")[1], "base64");
+    const refs = [0, 1, 2].map(byte => pictures.internDataUrl("data:image/png;base64," +
+      Buffer.concat([bytes, Buffer.of(byte)]).toString("base64")));
+    t.mock.method(pictures, "persist", async shas => shas.filter(sha => sha === refs[1].sha256));
+    t.mock.method(pictures, "isDurable", () => true);
+    const anchor = point("r1", 1), head = point("r1", 3);
+    select(anchor, head);
+    paste(root(), "", refs.map(ref => '<img data-blob="' + ref.sha256 + '">').join(""));
+    await settled();
+    await settled();
+    assert.deepEqual(rowSlots(mode.doc().rows[0]).map(slot => slot.ref.sha256), [refs[0].sha256, refs[2].sha256]);
+    assert.deepEqual([...show.mock.calls, ...action.mock.calls].map(call => call.arguments[0]), [
+      "2 pictures added to beat A.1. Could not store the picture, so it was not added."
+    ]);
+    assert.deepEqual(beats(), ["abcdef", "ghijkl", "Last"]);
+    assert.deepEqual(flow().selection(), { anchor, head });
+    mode.synced();
+  });
+
   test(`${name}: words pasted with a web picture arrive and the picture is reported, as in Split`, async t => {
     const show = t.mock.method(notices, "show", () => {});
     await openWriter(t);

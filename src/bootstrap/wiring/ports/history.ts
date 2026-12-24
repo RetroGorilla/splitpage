@@ -14,6 +14,8 @@ import { ids } from "./identity.ts";
 import { seedCheck } from "./startup.ts";
 import { capabilities } from "./capabilities.ts";
 
+const HISTORY_CHANGED = "splitpage-history-changed";
+
 export function historyPorts(snapshots: LegacySnapshots = legacySnapshots(), storage: HistoryOwnerPorts["storage"] = createHistoryBackends): HistoryOwnerPorts {
   return {
     capability: capabilities,
@@ -32,6 +34,18 @@ export function historyPorts(snapshots: LegacySnapshots = legacySnapshots(), sto
     decodeBase64: (text) => atob(text),
     yield: () => new Promise((resolve) => { setTimeout(resolve, 0); }),
     desktop: historyDesktop,
-    storage: storage
+    storage: storage,
+    changesElsewhere: {
+      publish(docId) {
+        try { window.localStorage.setItem(HISTORY_CHANGED, docId + "/" + ids.id("s")); } catch { }
+      },
+      subscribe(listener) {
+        const changed = (event: StorageEvent) => {
+          if (event.key === HISTORY_CHANGED && event.newValue) listener(event.newValue.split("/")[0] ?? "");
+        };
+        window.addEventListener("storage", changed);
+        return () => { window.removeEventListener("storage", changed); };
+      }
+    }
   };
 }

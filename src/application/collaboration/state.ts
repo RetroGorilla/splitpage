@@ -249,7 +249,7 @@ export function createCollaborationState(): CollaborationState {
       if (!current.active || current.refusal || current.passwordRecoveryCheck || current.mergeTooLarge || current.connectionProblem) return;
       update({
         ...current,
-        relay: freezeRelay(relay)
+        relay: freezeRelay({ ...relay, reopenRequired: current.relay.reopenRequired || relay.reopenRequired })
       });
     },
     setPictures(pictures) {
