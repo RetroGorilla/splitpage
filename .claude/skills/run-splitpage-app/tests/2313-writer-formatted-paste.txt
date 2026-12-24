@@ -1,0 +1,51 @@
+# Formatted text from another program keeps bold, links and list markers in the Writer, as it does in Split.
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.U=window.__undoTest;window.bp=(id,n)=>({kind:'beat',rowId:id,offset:n});window.clip=(plain,html)=>{const d=new DataTransfer();d.setData('text/plain',plain);if(html)d.setData('text/html',html);return !document.getElementById('writer-doc').dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:d}))};window.link='<a href="https://example.com/tides" target="_blank" rel="noopener">tides</a>';window.docsLink=link.replace('tides</a>','<u>tides</u></a>');window.docs='<meta charset="utf-8"><b style="font-weight:normal;" id="docs-internal-guid-1"><p dir="ltr"><span style="font-weight:400;white-space:pre-wrap;">The </span><span style="font-weight:700;white-space:pre-wrap;">harbour</span></p><br><p dir="ltr"><span style="font-weight:400;white-space:pre-wrap;">Read </span><a href="https://example.com/tides" style="text-decoration:none;"><span style="color:#1155cc;text-decoration:underline;">tides</span></a></p></b>';window.open2=title=>F.openFile(new File([JSON.stringify({schema:2,title,paragraphsDecided:true,rows:[{id:'a',audioText:'Alpha',visualText:'Wide'},{id:'b',audioText:'Last',paragraphStart:true}]})],'paste.splitpage'));open2('Solo paste')
+wait F.state().title==='Solo paste'
+click #btn-write
+wait W.on()
+
+# Solo: one line keeps bold and its link, the caret lands after it, and one Undo takes the paste off.
+eval W.place({anchor:bp('a',5),head:bp('a',5)})
+expect clip(' big tides',' <b>big</b> <a href="https://example.com/tides">tides</a>')
+wait F.state().rows[0].audioText==='Alpha <strong>big</strong> '+link
+type !
+eval U.flush()
+wait F.state().rows[0].audioText==='Alpha <strong>big</strong> '+link+'!'
+key ctrl KeyZ
+key ctrl KeyZ
+wait F.state().rows[0].audioText==='Alpha'
+expect W.selection().head.offset===5&&W.selection().head.rowId==='a'
+
+# Solo: paragraphs split the beats and a list keeps its markers.
+expect clip('The harbour\n\nRead tides',docs)
+wait F.state().rows.map(r=>r.audioText).join('|')==='AlphaThe <strong>harbour</strong>|Read '+docsLink+'|Last'
+expect document.querySelector('#writer-doc .wr-beat strong').textContent==='harbour'&&W.check().length===0
+key ctrl KeyZ
+wait F.state().rows.length===2
+eval W.place({anchor:bp('b',0),head:bp('b',4)})
+expect clip('Rope\nBoat','<ul><li><b>Rope</b></li><li>Boat</li></ul>')
+wait F.state().rows.map(r=>r.audioText).join('|')==='Alpha|• <strong>Rope</strong>|• Boat'
+key ctrl KeyZ
+wait F.state().rows.map(r=>r.audioText).join('|')==='Alpha|Last'
+
+# Paste as plain text stays plain.
+eval W.place({anchor:bp('a',5),head:bp('a',5)})
+expect clip(' big')
+wait F.state().rows[0].audioText==='Alpha big'
+
+# Shared: the co-writer gets the same formatted words.
+eval open2('Shared paste')
+wait F.state().title==='Shared paste'
+eval S.enter()
+wait S.read().peer!==null
+eval if(!W.on())document.querySelector('#btn-write').click();true
+wait W.on()
+eval W.place({anchor:bp('a',5),head:bp('a',5)})
+expect clip('The harbour\n\nRead tides',docs)
+wait S.read().peer.rows.map(r=>r.audioText).join('|')==='AlphaThe <strong>harbour</strong>|Read '+docsLink+'|Last'
+expect JSON.stringify(S.read().app)===JSON.stringify(S.read().peer)
+key ctrl KeyZ
+wait S.read().peer.rows.map(r=>r.audioText).join('|')==='Alpha|Last'
+eval S.leave()

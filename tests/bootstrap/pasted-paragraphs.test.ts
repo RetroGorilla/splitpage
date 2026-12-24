@@ -1,0 +1,27 @@
+import assert from "node:assert/strict";
+import { test } from "node:test";
+import { pastedParagraphs } from "../../src/bootstrap/wiring/pasted-paragraphs.ts";
+import type { Run } from "../../src/core/text/runs.ts";
+
+const plain = (text: string): Run => ({ text, marks: {} });
+const bold = (text: string): Run => ({ text, marks: { b: true } });
+const texts = (cell: readonly Run[], lines: readonly string[]) =>
+  pastedParagraphs(cell, lines).map(({ runs }) => runs.map(run => run.marks.b ? `*${run.text}*` : run.text).join(""));
+
+for (const [name, cell, lines, expected] of [
+  ["breaks where the plain text does", [plain("One "), bold("two"), plain("\n\nThree")], ["One two", "Three"], ["One *two*", "Three"]],
+  ["keeps a trailing empty beat", [bold("One")], ["One", ""], ["*One*", ""]],
+  ["keeps a leading empty beat and drops the line break before the words", [plain("\n"), bold("One")], ["", "One"], ["", "*One*"]],
+  ["keeps a beat of spaces", [plain("One\n\u00a0\nTwo")], ["One", " ", "Two"], ["One", " ", "Two"]],
+  ["keeps spaces at both ends", [plain(" "), bold("One"), plain(" ")], [" One "], [" *One* "]],
+  ["keeps list markers the plain text lacks", [plain("• One\n1. "), bold("Two")], ["One", "Two"], ["• One", "1. *Two*"]],
+  ["keeps its own marker over the plain text's", [plain("• One\n• Two")], ["·       One", "·       Two"], ["• One", "• Two"]],
+  ["splits a line the plain text wraps", [plain("One "), bold("long line")], ["One long", "line"], ["One *long*", "*line*"]],
+  ["keeps a line break the plain text does not have", [plain("One\nTwo")], ["One Two"], ["One\nTwo"]],
+  ["uses its own lines when the words differ", [plain("One\n\n"), bold("Two")], ["ONE", "TWO", ""], ["One", "*Two*"]],
+  ["uses its own lines without plain text", [plain("One\n"), bold("Two")], [""], ["One", "*Two*"]],
+  ["keeps the line breaks around a list", [plain("\n• One\n• Two\n")], ["One", "Two"], ["\n• One", "• Two\n"]],
+  ["pastes only line breaks as plain does", [plain("\n")], ["", ""], ["", ""]]
+] as const satisfies readonly (readonly [string, readonly Run[], readonly string[], readonly string[]])[]) {
+  test("a formatted paste " + name, () => { assert.deepEqual(texts(cell, lines), expected); });
+}

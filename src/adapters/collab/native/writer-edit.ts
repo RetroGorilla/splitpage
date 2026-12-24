@@ -44,6 +44,7 @@ export interface NativeWriterEdit {
   readonly pastedVideos?: readonly string[];
   readonly pastedVideoFiles?: readonly VideoFileAttachment[];
   readonly pastedPictures?: readonly { readonly ref: StoredImageRef; readonly name: string }[];
+  readonly pastedInto?: string;
   readonly pastedComments?: NativePastedComments;
   readonly pastedProduction?: NativePastedProduction;
   readonly create: { id: string; name?: string; parent?: string; narration: readonly Run[]; visual: readonly Run[]; fields: Readonly<Record<string, unknown>> }[];
@@ -83,8 +84,8 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
   if (edit.pastedVideoFiles) return null;
   const pictures = edit.pastedPictures, videos = edit.pastedVideos;
   const media = pictures !== undefined || videos !== undefined;
-  const caption = media ? edit.splices[0] : undefined;
-  if (media) {
+  const caption = media && !edit.pastedInto ? edit.splices[0] : undefined;
+  if (media && !edit.pastedInto) {
     if (pictures !== undefined && (!Array.isArray(pictures) || !pictures.length || !caption || videos !== undefined)) return null;
     if (videos !== undefined && (!Array.isArray(videos) || !videos.length)) return null;
     if (edit.order.length || edit.stamped.length !== 1 || !edit.stamped[0] || edit.create.length || edit.removeBeats.length ||
@@ -534,7 +535,7 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
       writes.push(() => { title.delete(0, title.length); title.insert(0, nextTitle); });
     }
   }
-  return { writes, caption, pictures, videos, gallery: media ? edit.stamped[0] : undefined, adds: media || edit.create.length > 0 || edit.splices.some(change => change.insert.some(chunk => chunk.runs.length > 0)) || edit.marks.length > 0 || titleChanged };
+  return { writes, caption, pictures, videos, gallery: media ? edit.pastedInto ?? edit.stamped[0] : undefined, adds: media || edit.create.length > 0 || edit.splices.some(change => change.insert.some(chunk => chunk.runs.length > 0)) || edit.marks.length > 0 || titleChanged };
 }
 
 export function applyNativeWriterEdit(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEditStamp, body?: NativeCommentBodyPorts) {
@@ -550,7 +551,7 @@ export function applyNativeWriterEdit(script: NativeScript, edit: NativeWriterEd
     if (plan.gallery) {
       const issue = appendNativeMedia(script, plan.gallery, plan.pictures ?? [], plan.videos ?? []);
       if (issue) return refuse(issue);
-      if (!plan.caption && !transaction.changed.size) return { kind: "unchanged" } as const;
+      if (!plan.caption && !edit.pastedInto && !transaction.changed.size) return { kind: "unchanged" } as const;
     }
     for (const write of plan.writes) write();
     return { kind: plan.writes.length ? "written" : "unchanged" } as const;

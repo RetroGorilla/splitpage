@@ -983,15 +983,15 @@ export function lineBreakAt(doc: FlowDoc, range: FlowRange, ports: FlowPorts): F
   return edit(doc, rows, caretAt(beatPos(row.id, made.pos)));
 }
 
-function pastedRuns(text: string, at: FlowPos): Run[] {
-  const runs = text ? [{ text, marks: {} }] : [];
+function pastedRuns(pasted: string | readonly Run[], at: FlowPos): readonly Run[] {
+  if (typeof pasted !== "string") return pasted;
+  const runs = pasted ? [{ text: pasted, marks: {} }] : [];
   return at.kind === "beat" ? autoLinkCell(runs) : runs;
 }
 
-export function pasteText(doc: FlowDoc, range: FlowRange, paragraphs: readonly string[], ports: FlowPorts): FlowOutcome {
+export function pasteText(doc: FlowDoc, range: FlowRange, paragraphs: readonly (string | readonly Run[])[], ports: FlowPorts): FlowOutcome {
   if (ports.operations) return describeFlow(doc, ports, traced => pasteText(doc, range, paragraphs, traced));
-  const first = paragraphs[0] ?? "";
-  let result = replaceRange(doc, range, pastedRuns(first, orderedRange(doc, range).from), ports);
+  let result = replaceRange(doc, range, pastedRuns(paragraphs[0] ?? "", orderedRange(doc, range).from), ports);
   if (!isEdit(result)) return result;
   let current = afterEdit(doc, result);
   const removedComments = result.removedComments;

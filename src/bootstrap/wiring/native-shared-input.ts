@@ -58,7 +58,7 @@ import { migrateRows } from "../document-ports.ts";
 import { scriptCellOf } from "../richtext.ts";
 import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.ts";
 import type { NativeEditorRecords } from "./native-shared-records.ts";
-import { pasteSharedPictureCaption, readSharedCellPaste, readSharedWriterPaste, separatePastedPlaces, sharedPastedRecords, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
+import { hasPastedWords, pasteSharedPictureCaption, pasteWriterText, PICTURE_NOT_ADDED_AFTER_SWITCH, readSharedCellPaste, readSharedWriterPaste, separatePastedPlaces, sharedPastedRecords, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
 import { mountEmptyWriter } from "./native-empty-writer.ts";
 import { guardUnload } from "../startup/page-lifetime.ts";
 import { composedChange, composedWord, isUnchanged } from "./native-composed-word.ts";
@@ -85,7 +85,7 @@ import { editAllowed, sessionStamps, sharedSession } from "./session-owner.ts";
 import { historyAllowed, sharedUndoRoute } from "./undo.ts";
 import { repaintWriterAfterPublish, stepWriterHistory, writerControls, writerFlowPorts } from "./writer.ts";
 import { currentWhoList } from "./who-list.ts";
-import { writerEditPlan } from "./native-writer-edit.ts";
+import { withPastedPictures, writerEditPlan } from "./native-writer-edit.ts";
 
 interface NativeInputPorts {
   readonly preparePictures?: NativeEditorRecords["preparePictures"];
@@ -1156,7 +1156,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   }
 
   function applyWriterFlow(range: FlowRange, operation: (doc: FlowDoc, ports: FlowPorts, shown: DocumentView) => FlowOutcome,
-    beforeWrite?: (doc: DocumentView) => void): boolean | undefined {
+    beforeWrite?: (doc: DocumentView) => void, pictures?: NativeWriterEdit["pastedPictures"]): boolean | undefined {
     if (stopped || draft?.composing) { beforePress(); return; }
     const refusal = admissionRefusal();
     if (refusal) { refuseCommand(refusal); return; }
@@ -1164,7 +1164,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (!control || !control.selection() || finish(undefined, false)) { session.refuse(STALE); return; }
     const selection = control.selection();
     if (!selection || JSON.stringify(selection) !== JSON.stringify(range) || !paintIsCurrent()) { session.refuse(STALE); return; }
-    const after = writeWriterFlow(range, operation, beforeWrite);
+    const after = writeWriterFlow(range, operation, beforeWrite, pictures);
     if (after) control.place(after, true);
     return !!after;
   }
@@ -1203,7 +1203,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   }
 
   function writeWriterFlow(range: FlowRange, operation: (doc: FlowDoc, ports: FlowPorts, shown: DocumentView) => FlowOutcome,
-    beforeWrite?: (doc: DocumentView) => void): FlowRange | undefined {
+    beforeWrite?: (doc: DocumentView) => void, pictures?: NativeWriterEdit["pastedPictures"]): FlowRange | undefined {
     const shown = documentReader.current();
     if (!shown) { session.refuse(STALE); return; }
     const attribution = editAttribution();
@@ -1213,21 +1213,25 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if ("refused" in outcome) { refuseCommand(outcome.refused); return; }
     if ("move" in outcome) return { anchor: outcome.move, head: outcome.move };
     const start = writerSelection(range);
-    const plan = writerEditPlan(shown as unknown as FlowDoc, outcome, range, ports, !sharedSession());
+    const words = writerEditPlan(shown as unknown as FlowDoc, outcome, range, ports, !sharedSession());
+    const { from } = orderedRange(shown as unknown as FlowDoc, range);
+    const plan = words && pictures?.length && from.kind === "beat" ? withPastedPictures(words, from.rowId, pictures) : words;
     if (!start) { session.refuse(STALE); return; }
     if (!plan) { session.refuse(UNSUPPORTED); return; }
     const records = outcome.clipboard ? sharedPastedRecords(shown, outcome.clipboard) : undefined;
     if (records === null) { session.refuse(UNSUPPORTED); return; }
     if (keyWaitingBroll()) {
       publish();
-      return writeWriterFlow(range, operation, beforeWrite);
+      return writeWriterFlow(range, operation, beforeWrite, pictures);
     }
     beforeWrite?.(shown);
+    const beat = plan.pastedInto ?? plan.create.find(row => row.name === undefined)?.id ?? "", gallery = pictures?.length ? mediaIn(beat) : null;
     const step = native.commands.writerEdit.withSelection(start, records ? { ...plan, ...records } : plan, attribution);
-    if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
+    if (step.result.kind === "refused") { refuseRowWrite(plan.pastedInto ?? "", step.result.reason); return; }
     if (step.result.kind === "unchanged") return;
     step.recordAfter(writerSelection(outcome.selection));
     native.endTypingGroup();
+    if (gallery) announceMedia(beat, gallery, { pictures }, native.latestUndoEntry());
     publish();
     if (outcome.notice) notices.show(outcome.notice, outcome.noticeTone);
     return outcome.selection;
@@ -1937,10 +1941,10 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     }
     let insert: readonly Run[] = text ? [{ text, marks: {} }] : [];
     let landing = offset + text.length;
-    if (edit.kind === "paste" && edit.html && surface !== writerNarration) {
+    if (edit.kind === "paste" && edit.html) {
       const got = readSharedCellPaste(edit.html, text, cell, offset, endOffset, deleteRange(model, offset, endOffset),
         before.target.cell === "visual" ? "visualText" : "audioText", beat, native.document, cutNonce,
-        { pictures: !!pictures, videoLinks: !!edit.videoLinks, drop: !!edit.drop });
+        { pictures: !!pictures, videoLinks: !!edit.videoLinks, drop: !!edit.drop, writer: surface === writerNarration });
       if (!got) { refuseCommand(UNSUPPORTED); return; }
       if (pictures?.length === 0 && !got.runs.length && !got.videos.length) return;
       insert = got.runs;
@@ -2121,7 +2125,14 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       const text = clipboardText(data);
       const structured = hasFlowClipboardData(data);
       if (structured && !paintIsCurrent()) { session.refuse(STALE); return true; }
-      if (!structured && !spansBlocks && !text.includes("\n")) return false;
+      const html = !structured && data.types.includes("text/html") ? data.getData("text/html") : "";
+      const beats = range.anchor.kind === "beat" && range.head.kind === "beat";
+      if (beats && /<img\b/i.test(html)) {
+        void pasteWriterPictures(range, text, html).catch(error => { report(error); refuseCommand(UNSUPPORTED); });
+        return true;
+      }
+      if (!structured && !spansBlocks && !text.includes("\n") && (text || !html || !beats)) return false;
+      if (html) { pasteWriterHtml(range, text, html); return true; }
       let commitPaste: (() => void) | undefined;
       const applied = applyWriterFlow(range, (doc, ports, shown) => {
         if (structured) {
@@ -2160,6 +2171,34 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       return replaceRange(doc, range, [{ text, marks }], ports, true);
     });
     return true;
+  }
+
+  function pasteWriterHtml(range: FlowRange, plain: string, html: string, pictures?: NativeWriterEdit["pastedPictures"]): void {
+    let commitPaste: (() => void) | undefined;
+    const applied = applyWriterFlow(range, (doc, ports, shown) => {
+      const { from } = orderedRange(doc, range), cell = from.kind === "beat" ? writerNarration.cell(from.rowId) : null;
+      return pasteWriterText(shown, range, { html, plain }, cell, ports, cutNonce, () => { commitPaste = () => { cutNonce = null; }; });
+    }, undefined, pictures);
+    if (applied) commitPaste?.();
+  }
+
+  async function pasteWriterPictures(range: FlowRange, plain: string, html: string): Promise<void> {
+    if (stopped || draft?.composing) { beforePress(); return; }
+    const refusal = admissionRefusal();
+    if (refusal) { refuseCommand(refusal); return; }
+    if (!preparePictures) { refuseCommand(UNSUPPORTED); return; }
+    if (finish(undefined, false)) { session.refuse(STALE); return; }
+    const place = () => JSON.stringify([native.revision(), document.activeElement?.id, writerControls()?.writerFlowControl()?.selection()]);
+    const before = place(), prepared = await preparePictures([], html);
+    if (!prepared) return;
+    if (!active || native.isClosingOrClosed()) { notices.show(PICTURE_NOT_ADDED_AFTER_SWITCH, "warn"); return; }
+    if (place() !== before) { refuseCommand(STALE); return; }
+    if (hasPastedWords(html, plain)) { pasteWriterHtml(range, plain, html, prepared.refs); return; }
+    const start = writerSelection(range), { from } = orderedRange(native.document() as unknown as FlowDoc, range);
+    if (!prepared.refs.length || !start || from.kind !== "beat") return;
+    commitRowSplice({ beat: from.rowId, field: "audioText", surface: writerNarration }, { from: from.offset, to: from.offset }, start, [], from.offset,
+      { pictures: prepared.refs, videos: undefined, videoFiles: undefined, reverse: false });
+    writerControls()?.writerFlowControl()?.place(range, true);
   }
 
   function headingGesture(event: Event, heading: Element, line: boolean, enter: boolean): void {
@@ -2511,6 +2550,12 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     else notices.show(said.text, "ok");
   }
 
+  function refuseRowWrite(beat: string, reason: string): void {
+    if (reason !== "gallery-full") { refuseCommand(reason); return; }
+    const number = documentReader.numbering().beats[beat]?.full ?? "";
+    notices.show(galleryFullText(number, documentReader.current()?.rows.find(row => row.id === beat)), "warn");
+  }
+
   function commitRowSplice(next: Pick<Draft, "beat" | "field" | "surface">, { from, to }: CellRange, before: NativeUndoSelectionInput,
     runs: readonly Run[], offset: number, media?: {
       videoFiles: NativeWriterEdit["pastedVideoFiles"]; pictures: NativeWriterEdit["pastedPictures"]; videos: NativeWriterEdit["pastedVideos"]; reverse: boolean;
@@ -2528,13 +2573,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       splices: keepSelection ? [] : [{ id: beat, name: false, visual, from, to, insert: runs.length ? [{ runs }] : [] }],
       marks: [], create: [], order: [], paragraphs: [], removeBeats: [], removeHeadings: [], removeComments: [], stamped: [beat]
     }, editAttribution());
-    if (step.result.kind === "refused") {
-      if (step.result.reason === "gallery-full") {
-        const number = documentReader.numbering().beats[beat]?.full ?? "";
-        notices.show(galleryFullText(number, documentReader.current()?.rows.find(row => row.id === beat)), "warn");
-      } else refuseCommand(step.result.reason);
-      return false;
-    }
+    if (step.result.kind === "refused") { refuseRowWrite(beat, step.result.reason); return false; }
     if (step.result.kind === "unchanged") { if (gallery) announceMedia(beat, gallery, media, null); return false; }
     if (gallery) announceMedia(beat, gallery, media, native.latestUndoEntry());
     if (keepSelection) {
@@ -3360,7 +3399,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         const text = drop ? raw : cleanText(raw);
         const rich = textTransfer(data) && data.types.includes("text/html");
         if ((text || rich && !writer) && !(draft?.composing && rich)) {
-          const html = rich && !writer ? data.getData("text/html") : "";
+          const html = rich ? data.getData("text/html") : "";
           const videoLinks = !writer && !data?.files?.length && !!target.closest("#rows");
           if (videoLinks && (!drop || !sharedSession()) && /<img\b/i.test(html)) {
             void pastePictureCaption(target, [], text, html).catch(error => { report(error); refuseCommand(UNSUPPORTED); });
