@@ -462,7 +462,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
 
     if (!t.file) return recoverAsCopy(t, missingFileCopy(t, missingName), mine);
 
-    if (live().settleInput?.() || unsavedChanges()) return keptDraft.afterEdit();
+    if (live().settleInput?.()) return keptDraft.afterEdit();
     const editsBeforeRead = saveChanges();
     const handle = makeDesktopHandle(t.file);
     let file: DraftFile | null;

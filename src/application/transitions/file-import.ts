@@ -76,12 +76,12 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
   if (!newRows || !newRows.length) { showToast("No beats found in that file.", "warn"); return false; }
 
 
+  if ((opts.reload || reloadingProject) && ports.settleInput() === false) return false;
   newRows.forEach(stampRow);
   const openedTitle = newTitle || (file as LocalFileData).name.replace(/\.[^.]+$/, "");
   const galleryOverflow: GalleryOverflow[] = [];
   const reportOverflow = (overflow: GalleryOverflow) => { galleryOverflow.push(overflow); };
   if (opts.reload) {
-    ports.settleInput();
     ports.history.keep("Before reloading " + (file as LocalFileData).name + " from disk");
     noteReload({ title: openedTitle, rows: newRows }, reportOverflow);
   }

@@ -41,7 +41,7 @@ export function createOpeningWaits(ports: OpeningWaitsPorts, { active, reading }
     const landed = function () { if (ports.session.epoch() === epoch && !ports.saves.unsaved()) changes = ports.saves.changes(); };
     const untouched = function () {
       if (ports.session.epoch() === epoch) {
-        ports.settleInput();
+        if (ports.settleInput() === false) return false;
         if (ports.saves.changes() === changes) return true;
       } else if (openedBesides(handle)) return false;
       if (!told) showToast(name + " was not opened again — the script on screen changed while it was being saved.", "warn");

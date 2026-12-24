@@ -37,7 +37,7 @@ function harness() {
     saves: { unsaved: () => state.dirty, changes: () => state.changes },
     writes: { inFlight: () => [] },
     timers: { start: () => 0, stop: () => {} },
-    settleInput: () => { log.push("settleInput"); },
+    settleInput: () => { log.push("settleInput"); return true; },
     conflicts: { close: () => { log.push("closeConflict"); } },
     location,
     lastFile: { permitted: () => true, load: async () => { log.push("loadLast"); return file; }, remember: async () => { log.push("remember"); },
@@ -142,27 +142,27 @@ for (const stage of ["load", "permission", "read", "project", "import"] as const
 const RELOAD_STAGES = {
   "read": {
     refused: ["closeConflict", "read"],
-    kept: ["closeConflict", "read", "parse", "closePanel", "resetPanel", "open:Before opening import.txt:true", "confirm", "remember"],
+    kept: ["closeConflict", "read", "parse", "settleInput", "closePanel", "resetPanel", "open:Before opening import.txt:true", "confirm", "remember"],
     said: ["Opened A script — 0 beats", "ok"]
   },
   "parse": {
     refused: ["closeConflict", "read", "parse"],
-    kept: ["closeConflict", "read", "parse", "closePanel", "resetPanel", "open:Before opening import.txt:true", "confirm", "remember"],
+    kept: ["closeConflict", "read", "parse", "settleInput", "closePanel", "resetPanel", "open:Before opening import.txt:true", "confirm", "remember"],
     said: ["Opened A script — 0 beats", "ok"]
   },
   "fallback text": {
     refused: ["closeConflict", "read", "parse", "beginBusy", "text", "endBusy"],
-    kept: ["closeConflict", "read", "parse", "beginBusy", "text", "endBusy", "stamp", "resetPanel", "open:Before opening import.txt:false", "dirty:adopt", "closePanel", "identity"],
+    kept: ["closeConflict", "read", "parse", "beginBusy", "text", "endBusy", "settleInput", "stamp", "resetPanel", "open:Before opening import.txt:false", "dirty:adopt", "closePanel", "identity"],
     said: ["Opened import.txt — 1 beat — as a new document", "ok"]
   },
   "docx": {
     refused: ["closeConflict", "read", "beginBusy", "docx", "endBusy"],
-    kept: ["closeConflict", "read", "beginBusy", "docx", "endBusy", "stamp", "settleInput", "Before reloading import.docx from disk", "reload", "dirty:reload", "closePanel", "identity"],
+    kept: ["closeConflict", "read", "beginBusy", "docx", "endBusy", "settleInput", "stamp", "Before reloading import.docx from disk", "reload", "dirty:reload", "closePanel", "identity"],
     said: ["Reloaded import.docx — 1 beat", "ok"]
   },
   "text": {
     refused: ["closeConflict", "read", "beginBusy", "text", "endBusy"],
-    kept: ["closeConflict", "read", "beginBusy", "text", "endBusy", "stamp", "settleInput", "Before reloading import.txt from disk", "reload", "dirty:reload", "closePanel", "identity"],
+    kept: ["closeConflict", "read", "beginBusy", "text", "endBusy", "settleInput", "stamp", "Before reloading import.txt from disk", "reload", "dirty:reload", "closePanel", "identity"],
     said: ["Reloaded import.txt — 1 beat", "ok"]
   }
 } as const;
@@ -587,6 +587,6 @@ test("a parsed project opens synchronously; reload closes the conflict before re
   assert.deepEqual(h.log, ["closePanel", "resetPanel", "open:Before opening script.splitpage:true", "confirm", "remember"]);
   h.log.length = 0;
   await h.owner.reloadProjectFromDisk();
-  assert.deepEqual(h.log, ["closeConflict", "read", "parse", "closePanel", "resetPanel", "open:Before opening script.splitpage:true", "confirm", "remember"]);
+  assert.deepEqual(h.log, ["closeConflict", "read", "parse", "settleInput", "closePanel", "resetPanel", "open:Before opening script.splitpage:true", "confirm", "remember"]);
   stop();
 });

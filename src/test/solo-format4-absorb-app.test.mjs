@@ -194,6 +194,30 @@ test("resuming a project keeps narration typed while the file is being read", as
   assert.equal(JSON.parse(snapshot.stateJson).rows[0].audioText, "xHello");
 });
 
+for (const operation of ["resume", "reload an import", "reload a project"]) test("cannot " + operation + " while a word is being composed", async t => {
+  openSolo(t, source());
+  const next = migrateRows({ ...source(), title: "Replacement", docId: "d" + "5".repeat(32) });
+  const resuming = operation === "resume";
+  const project = operation !== "reload an import";
+  const file = project
+    ? createHeldFileHandle({ name: "replacement.splitpage", text: buildSplitpageFile(exportDocumentOf(next)) })
+    : createHeldFileHandle({ name: "replacement.txt", text: "Replacement text." });
+  if (!resuming) setHome(project ? "file" : "import", { handle: file.handle, name: file.handle.name, format: project ? "splitpage" : "txt" });
+  const adopt = project ? resuming ? () => localFilesOwner().resumeFromHandle(file.handle) : () => localFilesOwner().reloadProjectFromDisk()
+    : () => localFilesOwner().reloadFileFromDisk();
+  const start = compose(splitCell(), "字");
+  try {
+    await adopt();
+    assert.equal(currentDocument().title, "Solo");
+    assert.equal(splitCell().textContent, "Hello字");
+    assert.match(document.getElementById("toast-host").textContent, /finish|typing|composition/i);
+  } finally {
+    start();
+  }
+  await adopt();
+  assert.equal(currentDocument().title.toLowerCase(), "replacement");
+});
+
 const dataFor = {
   md: text => text,
   txt: text => text,

@@ -51,7 +51,7 @@ export interface LocalFilesOwnerPorts {
   readonly saves: Pick<SaveState, "unsaved"> & { readonly changes: () => number };
   readonly writes: FileWritesInFlight;
   readonly timers: Pick<TimerPort, "start" | "stop">;
-  readonly settleInput: () => void;
+  readonly settleInput: () => boolean;
   readonly conflicts: Pick<FileConflicts, "close">;
   readonly location: Pick<DocumentLocation, "amendHome" | "setHome" | "fileHome" | "importHome">;
   readonly lastFile: { readonly permitted: () => boolean; readonly load: () => Promise<LocalFileReference | null>; readonly remember: (handle: LocalFileReference | null | undefined) => Promise<void>; readonly forget: (handle: LocalFileReference) => Promise<void> };

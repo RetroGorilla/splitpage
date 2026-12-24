@@ -20,6 +20,7 @@ import { noteAbsorbedDirty, noteReload, sharedSession } from "../session-owner.t
 import { amendHome, fileHome, importHome, setHome } from "../location-owner.ts";
 import { saveChanges, unsavedFor, requestSave } from "../save-owners.ts";
 import { settleLiveInput } from "../transition-owners.ts";
+import { sharedCommandRefusalNotice } from "./shared-command-notices.ts";
 import { documentIdentity } from "./document-identity-controls.ts";
 import { stampRow } from "../session-merge.ts";
 import { captureExportDocument, loadExportAssets } from "../export-capture.ts";
@@ -69,7 +70,12 @@ export function localFilesOwnerPorts(menu: () => LocalFileMenuControls): LocalFi
     saves: { unsaved: saves.unsaved, changes: saveChanges },
     writes: fileWrites,
     timers: { start: (run, ms) => setTimeout(run, ms), stop: (timer) => { clearTimeout(timer as ReturnType<typeof setTimeout>); } },
-    settleInput: settleLiveInput,
+    settleInput: () => {
+      const refusal = settleLiveInput();
+      if (!refusal) return true;
+      sharedCommandRefusalNotice(notices, () => false)(refusal === "writer-unsettled" ? "native-input-pending" : refusal);
+      return false;
+    },
     conflicts: fileConflicts,
     location: { amendHome, setHome, fileHome, importHome },
     lastFile: { permitted: () => entryCapabilities.lastFileResume().allowed, load: loadLastFileHandle, remember: rememberLastFileHandle, forget: forgetLastFileHandle },

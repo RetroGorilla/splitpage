@@ -164,7 +164,7 @@ function showFileConflictView(conflict: Parameters<LocalFileMenuControls["showFi
   if (picked) {
     fileConflictShowToken++;
     (document.getElementById("file-conflict-detail") as HTMLElement).textContent =
-      fileName + " changed on disk after you chose it. Choose where to save again.";
+      fileName + " changed on disk or could not be checked after you chose it. Choose where to save again.";
     resetMergeOffer();
     (document.getElementById("file-conflict-modal") as HTMLElement).hidden = false;
     return;

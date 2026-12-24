@@ -54,7 +54,7 @@ eval (function(){window.landed=false;LF.save().then(()=>{landed=true});return tr
 wait landed
 expect disk('race7.splitpage').then(t => !t.includes('waited'))
 expect label(L) == Unsaved changes
-expect L.document.getElementById('toast-host').textContent.includes('being saved in another tab')
+expect L.document.getElementById('toast-host').textContent.includes('Another tab is still saving a file named race7.splitpage')
 eval go();true
 eval LF.save().then(() => true)
 wait label(L) === 'Saved'

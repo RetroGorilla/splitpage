@@ -51,7 +51,7 @@ function tabHandle(disk: Disk, name: string, answerPrompt?: Promise<void>): File
 
 function save(disk: Disk, name: string, body: string, answerPrompt?: Promise<void>): ReturnType<typeof writeToHandle> {
   const handle = tabHandle(disk, name, answerPrompt);
-  return writeToHandle(handle, body, undefined, undefined, undefined, async (locked) => !locked || (await checkFileConflict(handle, 1)).ok);
+  return writeToHandle(handle, body, undefined, undefined, undefined, async () => (await checkFileConflict(handle, 1)).ok);
 }
 
 test("of two tabs saving one file at the same instant, the second sees the first and writes nothing", async () => {
@@ -130,7 +130,7 @@ test("a lock granted after the limit is let go at once", async () => {
   }
 });
 
-test("without Web Locks, or when they refuse, a save goes on as before and is not checked again", async () => {
+test("without Web Locks a save still checks for an outside write before close", async () => {
   assert.equal(await lockFile({ name: "a.md" }, { request: () => { throw new Error("SecurityError"); } } as unknown as FileLocks), null);
   assert.equal(await lockFile({ name: "a.md" }, { request: () => Promise.reject(new Error("refused")) } as unknown as FileLocks), null);
   const own = Object.getOwnPropertyDescriptor(globalThis, "navigator");
@@ -138,7 +138,8 @@ test("without Web Locks, or when they refuse, a save goes on as before and is no
   try {
     const disk = newDisk();
     disk.lastModified = 5;
-    assert.deepEqual(await save(disk, freshName(), "as before"), { lastModified: 6 });
+    assert.equal(await save(disk, freshName(), "waiting tab"), null);
+    assert.deepEqual([disk.lastModified, disk.text], [5, "old"]);
   } finally {
     if (own) Object.defineProperty(globalThis, "navigator", own);
   }

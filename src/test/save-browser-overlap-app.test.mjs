@@ -39,8 +39,10 @@ function heldFile(t, name, doc) {
 function open(doc, file) {
   setHome("none");
   openSoloDocument(doc);
-  setHome("file", { handle: file.handle, format: "splitpage", name: file.handle.name });
-  amendHome(currentHome(), { lastModified: 1000 });
+  if (file) {
+    setHome("file", { handle: file.handle, format: "splitpage", name: file.handle.name });
+    amendHome(currentHome(), { lastModified: 1000 });
+  }
   setAutoSaveEnabled(false);
   confirmSavedNow();
 }
@@ -56,6 +58,7 @@ testOnBothEditors("Save keeps unsaved words when another tab's file close exceed
   try {
     assert.equal((await requestSave({ kind: "save" })).kind, "refused");
     assert.equal(unsavedChanges(), true);
+    assert.equal(window.dispatchEvent(new window.Event("beforeunload", { cancelable: true })), false);
     assert.match(document.getElementById("toast-host").textContent, /another tab/i);
     assert.equal(textOnDisk(file), "Base.");
   } finally {
@@ -111,6 +114,65 @@ testOnBothEditors("Save As asks again when another tab saves to the chosen proje
   assert.equal(textOnDisk(original), "Base.");
 });
 
+for (const [kind, unreadable] of [["save", null], ["saveAs", "at the picker"], ["saveAs", "before close"]]) {
+  testOnBothEditors(kind + " protects the picked project after another tab saves" + (unreadable ? " with a read failure " + unreadable : ""), async t => {
+    const doc = script("Base.");
+    const destination = heldFile(t, "picked.splitpage", doc);
+    const original = kind === "saveAs" ? heldFile(t, "source.splitpage", doc) : null;
+    open(doc, original);
+    replaceNarration("Picking tab.");
+    const handle = destination.twin();
+    let cannotRead = false;
+    if (unreadable) {
+      const read = handle.getFile;
+      let reads = 0;
+      handle.getFile = async () => {
+        if (cannotRead || (unreadable === "at the picker" && ++reads <= 2)) throw new DOMException("Read unavailable", "NotReadableError");
+        return read();
+      };
+    }
+    window.showSaveFilePicker = async () => handle;
+    destination.holdOp("write", 1);
+    const pending = requestSave({ kind });
+    await destination.arrivedAt("write");
+    try {
+      assert.ok(await writeToHandle(destination.handle, bytes(script("Other tab.", doc.docId))));
+    } finally {
+      cannotRead = unreadable === "before close";
+      destination.releaseOp("write");
+    }
+    assert.equal((await pending).kind, "refused");
+    assert.equal(fileConflicts().current()?.fileName, handle.name);
+    assert.equal(unsavedChanges(), true);
+    assert.equal(textOnDisk(destination), "Other tab.");
+  });
+}
+
+testOnBothEditors("Save in place checks the file before close without Web Locks", async t => {
+  const locks = Object.getOwnPropertyDescriptor(globalThis.navigator, "locks");
+  Object.defineProperty(globalThis.navigator, "locks", { configurable: true, value: undefined });
+  t.after(() => {
+    if (locks) Object.defineProperty(globalThis.navigator, "locks", locks);
+    else delete globalThis.navigator.locks;
+  });
+  const doc = script("Base.");
+  const file = heldFile(t, "unlocked.splitpage", doc);
+  open(doc, file);
+  replaceNarration("Saving tab.");
+  file.holdOp("write", 1);
+  const pending = requestSave({ kind: "save" });
+  await file.arrivedAt("write");
+  try {
+    assert.ok(await writeToHandle(file.twin(), bytes(script("Other tab.", doc.docId))));
+  } finally {
+    file.releaseOp("write");
+  }
+  assert.equal((await pending).kind, "refused");
+  assert.equal(fileConflicts().current()?.fileName, file.handle.name);
+  assert.equal(unsavedChanges(), true);
+  assert.equal(textOnDisk(file), "Other tab.");
+});
+
 test("autosave quietly schedules another attempt when a tab holds the file lock", async t => {
   const doc = script("Base.");
   const file = heldFile(t, "autosave-busy.splitpage", doc);
@@ -140,4 +202,39 @@ test("autosave quietly schedules another attempt when a tab holds the file lock"
   await Promise.all(savesWriting().map(write => write.settled));
   assert.equal(textOnDisk(file), "Waiting for autosave.");
   assert.equal(unsavedChanges(), false);
+});
+
+testOnBothEditors("manual Save retries automatically when a different file has the same name", async t => {
+  const doc = script("Base.");
+  const file = heldFile(t, "same-name.splitpage", doc);
+  const otherFile = heldFile(t, file.handle.name, script("Other file."));
+  open(doc, file);
+  replaceNarration("Waiting to save.");
+  setAutoSaveEnabled(true);
+  const policy = autoSavePolicy();
+  const idle = policy.timing.idle;
+  policy.timing.idle = 10;
+  policy.clear();
+  t.after(() => { policy.timing.idle = idle; setAutoSaveEnabled(false); });
+  file.holdOp("close", 1);
+  otherFile.holdOp("close", 1);
+  const other = writeToHandle(otherFile.handle, bytes(script("Other file saved.")));
+  await otherFile.arrivedAt("close");
+  try {
+    assert.equal((await requestSave({ kind: "save" })).kind, "refused");
+    assert.match(document.getElementById("toast-host").textContent, /Another tab is still saving a file named same-name\.splitpage/);
+    assert.equal(unsavedChanges(), true);
+    assert.equal(window.dispatchEvent(new window.Event("beforeunload", { cancelable: true })), false);
+    assert.equal(textOnDisk(file), "Base.");
+    assert.equal(policy.pending(), true);
+  } finally {
+    otherFile.releaseOp("close");
+    await other;
+  }
+  await file.arrivedAt("close");
+  file.releaseOp("close");
+  await Promise.all(savesWriting().map(write => write.settled));
+  assert.equal(unsavedChanges(), false);
+  assert.equal(textOnDisk(file), "Waiting to save.");
+  assert.equal(textOnDisk(otherFile), "Other file saved.");
 });

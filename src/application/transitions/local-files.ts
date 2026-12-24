@@ -107,7 +107,7 @@ function adoptProjectState(project: OpenedProjectState, file: LocalFileData | nu
   if (!active) return false;
   if (ports.entry.before()) return false;
   opts = opts || {};
-  if (opts.resumed) ports.settleInput();
+  if ((opts.resumed || opts.reload) && ports.settleInput() === false) return false;
   sidePanels().close("newtab-page");
 
   const { state: newState, kind } = project;

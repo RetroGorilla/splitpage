@@ -10,7 +10,7 @@ export interface FileWritable {
 export interface FileHandle {
   readonly name: string;
   readonly createWritable: () => Promise<FileWritable>;
-  readonly getFile: () => Promise<{ readonly lastModified: number; readonly text?: () => Promise<string> }>;
+  readonly getFile: () => Promise<{ readonly lastModified: number; readonly size?: number; readonly text?: () => Promise<string>; readonly arrayBuffer?: () => Promise<ArrayBuffer> }>;
 }
 
 export type FileTarget<H extends FileHandle> =
@@ -74,7 +74,7 @@ async function settled(writable: FileWritable, settle: (() => Promise<void>) | u
 }
 
 export async function writeToHandle(handle: FileHandle, body: unknown, stillSaving?: () => boolean, settle?: () => Promise<void>, closing?: () => void,
-  unchanged?: (locked: boolean) => Promise<boolean>): Promise<Written | "busy" | null> {
+  unchanged?: () => Promise<boolean>): Promise<Written | "busy" | null> {
   // why: this can show the browser's permission prompt, so no lock may be held yet
   const writable = await handle.createWritable();
   await settled(writable, settle);
@@ -88,7 +88,7 @@ export async function writeToHandle(handle: FileHandle, body: unknown, stillSavi
       await abandonWrite(writable);
       return "busy";
     }
-    if (unchanged && (!(await unchanged(!!release)) || stillSaving?.() === false)) return await abandonWrite(writable);
+    if (unchanged && (!(await unchanged()) || stillSaving?.() === false)) return await abandonWrite(writable);
     closing?.();
     const stamped = stampOf(await writable.close());
     if (stamped !== null) return Object.freeze({ lastModified: stamped });
@@ -128,21 +128,22 @@ export async function fileVersion(handle: object): Promise<string> {
   }
 }
 
-async function contentHash(file: Blob): Promise<string> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
+async function contentHash(buffer: ArrayBuffer): Promise<string> {
+  const bytes = new Uint8Array(buffer);
   const subtle = globalThis.crypto?.subtle;
   if (!subtle) return sha256Bytes(bytes);
   const digest = new Uint8Array(await subtle.digest("SHA-256", bytes));
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export async function fileFingerprint(handle: object): Promise<string> {
+export async function fileFingerprint(handle: object, matching?: string): Promise<string> {
   const version = await fileVersion(handle);
-  if (version === "none" || version === "unknown") return version;
+  if (version === "none" || version === "unknown" || version.endsWith(":0")) return version;
+  if (matching && !matching.startsWith(version + ":")) return version;
   try {
-    const file = await (handle as Pick<FileHandle, "getFile">).getFile() as unknown;
-    if (!(file instanceof Blob)) return "unknown";
-    return version + ":" + await contentHash(file);
+    const file = await (handle as Pick<FileHandle, "getFile">).getFile();
+    if (!file.arrayBuffer) return "unknown";
+    return version + ":" + await contentHash(await file.arrayBuffer());
   } catch (error) {
     return error && (error as { readonly name?: unknown }).name === "NotFoundError" ? "none" : "unknown";
   }
@@ -179,7 +180,7 @@ export async function holdsWrite(handle: Pick<FileHandle, "getFile">, body: stri
 }
 
 export type FileCheck =
-  | { readonly ok: true }
+  | { readonly ok: true; readonly size?: number }
   | { readonly ok: false; readonly current: { readonly lastModified: number } | null }
   | { readonly ok: false; readonly current: null; readonly denied: true };
 
@@ -188,17 +189,18 @@ function permissionRefused(error: unknown): boolean {
   return name === "NotAllowedError" || name === "SecurityError";
 }
 
-export async function checkFileConflict(handle: Partial<Pick<FileHandle, "getFile">> | null | undefined, lastModified: number | null | undefined): Promise<FileCheck> {
+export async function checkFileConflict(handle: Partial<Pick<FileHandle, "getFile">> | null | undefined, lastModified: number | null | undefined,
+  size?: number): Promise<FileCheck> {
   if (!hasFileTimestamp(lastModified)) return { ok: true };
-  let current: { readonly lastModified: number };
+  let current: Awaited<ReturnType<FileHandle["getFile"]>>;
   try {
     current = await (handle as Pick<FileHandle, "getFile">).getFile();
   } catch (error) {
     if (permissionRefused(error)) return { ok: false, current: null, denied: true };
     return { ok: false, current: null };
   }
-  if (hasFileTimestamp(current.lastModified) && current.lastModified !== lastModified) {
+  if ((hasFileTimestamp(current.lastModified) && current.lastModified !== lastModified) || (size !== undefined && current.size !== size)) {
     return { ok: false, current: current };
   }
-  return { ok: true };
+  return current.size === undefined ? { ok: true } : { ok: true, size: current.size };
 }

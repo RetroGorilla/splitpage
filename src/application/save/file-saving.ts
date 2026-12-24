@@ -99,14 +99,14 @@ function copyName(name: string): string {
 }
 function pickTarget(dialogs: FileSaveDialogs): Promise<FileSaveTarget | { readonly kind: "cancelled" }> { return mountedPorts().files.pick(dialogs); }
 function existingTarget(handle: FileSaveHandle): FileSaveTarget { return mountedPorts().files.existing(handle); }
-function checkFileConflict(handle: FileSaveHandle, lastModified: number | null | undefined): ReturnType<FileSavingPorts["files"]["checkConflict"]> { return mountedPorts().files.checkConflict(handle, lastModified); }
+function checkFileConflict(...args: Parameters<FileSavingPorts["files"]["checkConflict"]>): ReturnType<FileSavingPorts["files"]["checkConflict"]> { return mountedPorts().files.checkConflict(...args); }
 function writeToHandle(...args: Parameters<FileSavingPorts["files"]["write"]>): ReturnType<FileSavingPorts["files"]["write"]> { return mountedPorts().files.write(...args); }
 function holdsWrite(handle: FileSaveHandle, body: string, lastModified: number | null): Promise<boolean> { return mountedPorts().files.holds(handle, body, lastModified); }
 function sameFile(a: FileSaveHandle, b: FileSaveHandle): Promise<boolean> { return mountedPorts().files.same(a, b); }
-function fileFingerprint(handle: FileSaveHandle): Promise<string> { return mountedPorts().files.fingerprint(handle); }
-async function readFingerprint(handle: FileSaveHandle): Promise<string> {
-  const first = await fileFingerprint(handle);
-  return first === "unknown" ? fileFingerprint(handle) : first;
+async function readFingerprint(handle: FileSaveHandle, matching?: string): Promise<string> {
+  const { fingerprint } = mountedPorts().files;
+  const first = await fingerprint(handle, matching);
+  return first === "unknown" ? fingerprint(handle, matching) : first;
 }
 interface PickedDestination extends PickedWrite {
   readonly kind: "file";
@@ -284,7 +284,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
   const settle = async () => {
     if (!job.alive()) return;
     if (picked && fingerprintAtPick !== null && !changedThere && !job.sameDocument()) {
-      const now = await readFingerprint(picked.handle);
+      const now = await readFingerprint(picked.handle, fingerprintAtPick);
       if (!job.alive()) return;
       // why: a save in place that began after the pick is newer, also when its script has been left since
       changedThere = now === "unknown" || now !== fingerprintAtPick || await savingInPlaceTo(picked.handle);
@@ -331,17 +331,16 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     if (reusing) mountedPorts().files.hold(reusing.handle as FileSaveHandle);
     const target = reusing ? existingTarget(reusing.handle as FileSaveHandle) : await pickTarget(saveDialogs(copied ?? slug + ".md", copied ? homeAtSave.handle : null));
     if (target.kind === "cancelled") return CANCELLED;
+    const browserTarget = target.kind === "handle" && !("holdSave" in target.handle);
     if (target.kind === "handle" && target.picked) {
       kind = fileKindFromName(target.handle.name) === "splitpage" ? "splitpage" : "md";
       picked = { handle: target.handle, format: kind };
       destination = { kind: "file", handle: target.handle, closing: false, ofLiveScript: job.sameDocument };
       job.writesTo(destination);
-      if (saveAs && job.alive()) fingerprintAtPick = await readFingerprint(target.handle);
-      if (!job.alive()) return CANCELLED;
-      // why: a write still under way for this file would land after this one and put the older script back
+      // why: the picked baseline must include the save this tab is already writing to that file
       await earlierWritesTo(target.handle, destination);
-      // why: a displaced first Save may still write here, so a change made after this pick refuses it
-      if (preserveCapture && !saveAs && job.alive()) fingerprintAtPick = await readFingerprint(target.handle);
+      if (!job.alive()) return CANCELLED;
+      if (browserTarget || preserveCapture) fingerprintAtPick = await readFingerprint(target.handle);
       await settle();
     }
     if (picking && !stillSaving()) return CANCELLED;
@@ -362,9 +361,11 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       if (!job.alive()) return CANCELLED;
     }
     const stampCheck = reusing && !opts.force
-      ? () => checkFileConflict(reusing.handle as FileSaveHandle, homeAtSave.lastModified as number | null | undefined) : null;
+      ? (size?: number) => checkFileConflict(reusing.handle as FileSaveHandle, homeAtSave.lastModified as number | null | undefined, size) : null;
     const early = await stampCheck?.();
     if (early && !early.ok) return changedOnDisk(early, homeAtSave, auto);
+    const fallbackFingerprint = reusing && browserTarget && (opts.force || !homeAtSave.lastModified)
+      ? await readFingerprint(reusing.handle as FileSaveHandle) : null;
 
     const pictureRefs = refsIn(published);
     await ensureBytes(pictureRefs);
@@ -400,19 +401,24 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       let pickedChanged = false;
       const landedOn = await writeToHandle(handle, body, picking ? stillSaving : undefined, picking ? settle : undefined,
         () => { if (destination) destination.closing = true; },
-        async (locked) => {
-          if (stampCheck && locked) return (late.check = await stampCheck()).ok;
-          if (saveAs && fingerprintAtPick !== null && fingerprintAtPick !== "unknown") {
-            pickedChanged = await readFingerprint(handle) !== fingerprintAtPick;
+        async () => {
+          if (fallbackFingerprint !== null) {
+            const latest = await readFingerprint(handle, fallbackFingerprint);
+            if (latest === "unknown" || latest !== fallbackFingerprint) late.check = { ok: false, current: null };
+            return late.check === null;
+          }
+          if (stampCheck && browserTarget) return (late.check = await stampCheck(early?.size)).ok;
+          if (browserTarget && fingerprintAtPick !== null) {
+            pickedChanged = fingerprintAtPick === "unknown" || await readFingerprint(handle, fingerprintAtPick) !== fingerprintAtPick;
           }
           return !pickedChanged;
         });
       if (landedOn === "busy") {
         if (!job.alive()) return CANCELLED;
-        const reason = handle.name + " is being saved in another tab. Try saving again in a moment.";
+        const reason = "Another tab is still saving a file named " + handle.name + ". Try saving again in a moment.";
         if (displaced()) refusedThere = { failed: reason };
         else if (!auto) showToast(reason, "warn");
-        else if (job.sameDocument()) mountedPorts().saves.autoSaveNewer();
+        if (reusing && job.sameDocument()) mountedPorts().saves.autoSaveNewer();
         return { kind: "refused", reason };
       }
       if (!landedOn) {
