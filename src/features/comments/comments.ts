@@ -879,7 +879,11 @@ export function jumpToAnchor(cmtId: string | null) {
   const doc = (ports as CommentsRuntimePorts).document.current();
   if (!doc) return;
   const cIdx = findCommentIndex(cmtId);
-  if (cIdx !== -1) (ports as CommentsRuntimePorts).shots.reveal((doc.comments[cIdx] as CommentRenderRecord).rowId);
+  if (cIdx !== -1) {
+    const c = doc.comments[cIdx] as CommentRenderRecord;
+    const { place } = commentAnchorQuotes(doc, (ports as CommentsRuntimePorts).text.inertBody);
+    (ports as CommentsRuntimePorts).shots.reveal(place(c.anchorId || c.id, c.rowId).rowId);
+  }
   const el = document.querySelector<HTMLElement>('#rows .cmt-anchor[data-cmt="' + safeId(cmtId, "c") + '"]');
   if (!el) {
     (ports as CommentsRuntimePorts).notices.show("That text is no longer in the script.", "warn");
@@ -1128,10 +1132,10 @@ function commentResolvedNoteHtml(c: CommentRenderRecord) {
     (c.resolvedAt ? ' · ' + escapeHtml(formatRelativeTime(c.resolvedAt)) : '') + '</div>';
 }
 
-function commentCardHtml(c: CommentRenderRecord, num: number, liveText: string, archived: boolean) {
+function commentCardHtml(c: CommentRenderRecord, num: number, liveText: string, place: { rowId: string; archived: boolean }) {
   if (c.kind === "conflict") return conflictCardHtml(c);
   const orphaned = !liveText;
-  const jumpable = !orphaned && !archived;
+  const jumpable = !orphaned && !place.archived;
   const changed = !!liveText && liveText !== c.quotedText;
   const entries = commentEntryHtml(c.author, c.createdAt, c.body, false, bodyControls(c.id, undefined, c.author)) +
     c.replies.map(function (r) { return commentEntryHtml(r.author, r.createdAt, r.body, true, bodyControls(c.id, r.id, r.author)); }).join("");
@@ -1142,9 +1146,9 @@ function commentCardHtml(c: CommentRenderRecord, num: number, liveText: string, 
         '<div class="comment-card-where">' +
           (num ? '<span class="comment-num" role="img" aria-label="Thread ' + num + '">' + num + '</span>' : '') +
           (!jumpable
-            ? '<span class="comment-loc">' + commentLocationHtml(c.rowId, c.field, archived) + '</span>'
+            ? '<span class="comment-loc">' + commentLocationHtml(place.rowId, c.field, place.archived) + '</span>'
             : '<button type="button" class="jump-link comment-loc" title="Go to these words in the script"><span>' +
-                commentLocationHtml(c.rowId, c.field) + '</span><svg aria-hidden="true"><use href="#i-arrow-right"/></svg></button>') +
+                commentLocationHtml(place.rowId, c.field) + '</span><svg aria-hidden="true"><use href="#i-arrow-right"/></svg></button>') +
         '</div>' +
         (orphaned ?
           '<div class="comment-quote orphaned">' +
@@ -1319,9 +1323,9 @@ export function renderComments() {
   const putBack = epoch === listEpoch ? keepTypingBox(listEl) : null;
   listEpoch = epoch;
   const nums = commentThreadNumbers();
-  const { archived, quotes } = commentAnchorQuotes(doc, (ports as CommentsRuntimePorts).text.inertBody);
+  const { quotes, place } = commentAnchorQuotes(doc, (ports as CommentsRuntimePorts).text.inertBody);
   const card = function (c: CommentRenderRecord) {
-    return commentCardHtml(c, c.resolved ? 0 : nums[c.id] || 0, quotes.get(c.anchorId || c.id)?.join("") ?? "", archived.has(c.rowId));
+    return commentCardHtml(c, c.resolved ? 0 : nums[c.id] || 0, quotes.get(c.anchorId || c.id)?.join("") ?? "", place(c.anchorId || c.id, c.rowId));
   };
   if ((ports as CommentsRuntimePorts).sort.current() === "by-scene") {
     const current = (ports as CommentsRuntimePorts).document.current();

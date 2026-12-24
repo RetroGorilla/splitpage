@@ -13,7 +13,7 @@ after(closeApp);
 
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { currentDocument, liveSession } = await import("../bootstrap/wiring/session-owner.ts");
-const { openCommentsPanel, renderComments } = await import("../features/comments/comments.ts");
+const { jumpToAnchor, openCommentsPanel, renderComments } = await import("../features/comments/comments.ts");
 const { openWriter, closeWriter } = await import("../features/writer/writer.ts");
 const { render } = await import("../features/rows/render.ts");
 
@@ -50,9 +50,9 @@ testOnBothEditors("restoring a beat after removing its scene uses the old positi
   assert.deepEqual(currentDocument().sections.map(scene => scene.id), ["yard-scene"]);
 });
 
-function openComment(words = "Red green blue") {
+function openComment(words = "Red green blue", before = "") {
   const beats = rows("commented", "other", "end");
-  beats[0].audioText = '<span class="cmt-anchor" data-cmt="c_comment">' + words + '</span>';
+  beats[0].audioText = before + '<span class="cmt-anchor" data-cmt="c_comment">' + words + '</span>';
   openSoloDocument(migrateRows({ schema: 2, title: "Reviewed script", paragraphsDecided: true, rows: beats, comments: [{
     id: "c_comment", anchorId: "c_comment", rowId: "commented", field: "audioText", kind: "anchor",
     quotedText: "Red green blue", author: "Ada", body: "Note", replies: []
@@ -141,3 +141,39 @@ testOnBothEditors("a comment shows when its beat is archived, restored or delete
   assert.equal(location(), "Deleted beat · Audio");
   assert.equal(badge(), "No longer in script");
 });
+
+function jumpedTo() {
+  for (const flashed of document.querySelectorAll(".cmt-anchor.flash")) flashed.classList.remove("flash");
+  assert.ok(document.querySelector("#comments-list .jump-link"), "the card offers the jump");
+  jumpToAnchor("c_comment");
+  return document.querySelector("#rows .cmt-anchor.flash")?.closest(".row").dataset.id;
+}
+
+for (const moved of [false, true]) {
+  testOnBothEditors("a comment whose words were split off" + (moved ? " and moved" : "") + " follows that beat into the archive and back", () => {
+    openComment("Red green blue", "Intro ");
+    const second = splitAt(6);
+    if (moved) run(moveBeatCommand(second, "other", true));
+    run(archiveBeatCommand(second));
+    renderComments();
+    assert.equal(location(), "Archived beat · Audio");
+    assert.equal(quote(), "Red green blue");
+    assert.equal(badge(), undefined);
+    assert.equal(document.querySelector("#comments-list .jump-link"), null);
+    run(archiveBeatCommand(second, true));
+    renderComments();
+    assert.match(location(), moved ? /^Beat \D*3 · Audio$/ : /^Beat \D*2 · Audio$/);
+    assert.equal(jumpedTo(), second);
+  });
+}
+
+for (const part of ["first", "second"]) {
+  testOnBothEditors("archiving the " + part + " part of a split comment leaves the jump on the other", () => {
+    openComment();
+    const second = splitAt(4);
+    run(archiveBeatCommand(part === "first" ? "commented" : second));
+    renderComments();
+    assert.match(location(), /^Beat \D*1 · Audio$/);
+    assert.equal(jumpedTo(), part === "first" ? second : "commented");
+  });
+}
