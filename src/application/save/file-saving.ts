@@ -12,6 +12,7 @@ import { pathVideoLinks } from "../../core/document/gallery.ts";
 import type { BundledPathLink } from "../../core/document/gallery.ts";
 import type { ExportCaptureOptions, ExportDocument } from "../../core/document/export-document.ts";
 import type { NoticeKind } from "../effects/ports.ts";
+import type { FileSaveCheck } from "../files/local-file-access.ts";
 import type { DeliverOptions } from "../files/file-delivery.ts";
 import type { Home, HomeFields } from "../location/document-location.ts";
 import type { DocumentView } from "../session/document-session.ts";
@@ -238,6 +239,19 @@ async function finishLeavingWrite(job: SaveJob<FileSaveRequest>, home: Home, kin
   return true;
 }
 
+function changedOnDisk(check: Extract<FileSaveCheck, { readonly ok: false }>, home: Home, auto: boolean): WriterResult {
+  const name = (home.handle as FileSaveHandle).name;
+  if ("denied" in check) throw new Error("permission to change " + name + " was withdrawn, so use Save a copy or open the file again");
+  // why: the conflict belongs to the script this save started on, and the dialog acts on the one open now
+  if (currentHome() !== home && currentSavePermitted(false)) {
+    showToast(previousNotSaved(name), "warn");
+    return CONFLICTED;
+  }
+  if (!auto) return { kind: "refused", reason: FILE_CHANGED, conflict: { fileName: name, current: check.current, kind: "project" } };
+  haltAutoSave("Autosave is paused — " + name + " changed on disk since it was opened. Press Save to sort it out.");
+  return CONFLICTED;
+}
+
 async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, saveAs: boolean, picking: boolean, auto: boolean, bundles: BundleSaveWindow | null, can: Capability, canAuto: Capability | null): Promise<WriterResult> {
   if (!can.allowed) return { kind: "refused", reason: can.reason };
   if (canAuto && !canAuto.allowed) return { kind: "refused", reason: canAuto.reason };
@@ -341,21 +355,10 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       await earlierWritesTo(reusing.handle as FileSaveHandle, reusing);
       if (!job.alive()) return CANCELLED;
     }
-    if (reusing && !opts.force) {
-      const check = await checkFileConflict(reusing.handle as FileSaveHandle, homeAtSave.lastModified as number | null | undefined);
-      if (!check.ok) {
-        if ("denied" in check) throw new Error("permission to change " + (reusing.handle as FileSaveHandle).name + " was withdrawn, so use Save a copy or open the file again");
-        // why: the conflict belongs to the script this save started on, and the dialog acts on the one open now
-        if (currentHome() !== homeAtSave && currentSavePermitted(false)) {
-          showToast(previousNotSaved((reusing.handle as FileSaveHandle).name), "warn");
-          return CONFLICTED;
-        }
-        if (!auto) return { kind: "refused", reason: FILE_CHANGED, conflict: { fileName: (reusing.handle as FileSaveHandle).name, current: check.current, kind: "project" } };
-        haltAutoSave("Autosave is paused — " + (reusing.handle as FileSaveHandle).name +
-                     " changed on disk since it was opened. Press Save to sort it out.");
-        return CONFLICTED;
-      }
-    }
+    const stampCheck = reusing && !opts.force
+      ? () => checkFileConflict(reusing.handle as FileSaveHandle, homeAtSave.lastModified as number | null | undefined) : null;
+    const early = await stampCheck?.();
+    if (early && !early.ok) return changedOnDisk(early, homeAtSave, auto);
 
     await ensureBytes(refsIn(published));
     await settle();
@@ -384,9 +387,11 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
         published = cloneState(captured.document);
         body = kind === "splitpage" ? buildSplitpageFile(captured) : buildMarkdownProject(captured);
       }
+      const late: { check: FileSaveCheck | null } = { check: null };
       const landedOn = await writeToHandle(handle, body, picking ? stillSaving : undefined, picking ? settle : undefined,
-        () => { if (destination) destination.closing = true; });
-      if (!landedOn) return CANCELLED;
+        () => { if (destination) destination.closing = true; },
+        stampCheck ? async () => (late.check = await stampCheck()).ok : undefined);
+      if (!landedOn) return late.check && !late.check.ok ? changedOnDisk(late.check, homeAtSave, auto) : CANCELLED;
       wrote = true;
       let writtenTo: Home | null = reusing;
       const placed = picked;
