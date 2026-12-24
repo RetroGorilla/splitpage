@@ -1275,3 +1275,49 @@ test("b-roll props: the other fields of a shot still merge the way they did", ()
   assert.equal(out.notes, "wide and tight");
   assert.deepEqual(out.props.map((p) => p.name), ["Kettle"]);
 });
+
+const shotLine = (words, key = "b1") => (key ? '<span class="broll-key" data-broll-id="' + key + '" contenteditable="false">B-roll:</span> ' : "B-roll: ") + words;
+function shotSide({ name = "City at night", desc = "", line = null, origin = "list" }) {
+  return migrateRows({ schema: 5, title: "M", rows: [{ id: "r1", visualText: line ?? "", audioText: "a" }],
+    brollShots: [{ id: "b1", name, desc, origin }] });
+}
+const lined = (name, desc = "", origin = "list") => shotSide({ name, desc, origin, line: shotLine(name + (desc && "<br>" + desc)) });
+const cards = r => r.merged.comments.map(c => c.conflictField);
+
+for (const origin of ["list", "script"]) for (const [what, mine, theirs, live, field] of [
+  ["the name's first word here and its last there", ["Harbour at night"], ["City at dawn"], ["Harbour at dawn", ""], []],
+  ["two of the name's words here and one there", ["Old harbour at night"], ["City at dawn"], ["Old harbour at dawn", ""], []],
+  ["the same word of the name", ["Harbour at night"], ["Town at night"], ["Town at night", ""], ["Visual"]],
+  ["the description's first word here and its last there", ["City at night", "Slow pan"], ["City at night", "Wide tilt"], ["City at night", "Slow tilt"], []],
+  ["the same word of the description", ["City at night", "Slow pan"], ["City at night", "Quick pan"], ["City at night", "Quick pan"], ["Visual"]]
+]) test("a " + origin + " shot that a beat holds: changing " + what + " is merged in the beat alone", () => {
+  const described = !!mine[1];
+  const r = mergeStates(lined("City at night", described ? "Wide pan" : "", origin), lined(mine[0], mine[1], origin), lined(theirs[0], theirs[1], origin));
+  const [shot, ...more] = r.merged.brollShots;
+  assert.deepEqual([shot.id, shot.name, shot.desc, more.length], ["b1", ...live, 0]);
+  assert.deepEqual(cards(r), field);
+});
+
+test("a shot renamed in the B-roll list here while their copy gave it a beat keeps my name as an Unmerged edit", () => {
+  const r = mergeStates(shotSide({}), shotSide({ name: "Harbour at night" }), lined("City at dawn"));
+  assert.deepEqual(r.merged.brollShots.map(shot => shot.name), ["City at dawn"]);
+  assert.deepEqual(r.merged.comments.map(c => [c.conflictField, c.titleValue]), [["City at dawn · Name", "Harbour at night"]]);
+});
+
+test("a script shot whose line is gone from both copies keeps my name and description as Unmerged edits", () => {
+  const gone = (name, desc) => shotSide({ name, desc, origin: "script" });
+  const r = mergeStates(gone("City", "Wide"), gone("Harbour", "Slow"), gone("Town", "Quick"));
+  assert.deepEqual(r.merged.comments.map(c => [c.conflictField, c.titleValue]), [["Town · Name", "Harbour"], ["Town · Description", "Slow"]]);
+});
+
+test("a line with no key holds the shot of its name, so its description makes no second card", () => {
+  const side = desc => migrateRows({ schema: 5, title: "M", rows: [{ id: "r1", visualText: shotLine("City<br>" + desc, ""), audioText: "a" }],
+    brollShots: [{ id: "b1", name: "City", desc, origin: "script" }] });
+  assert.deepEqual(cards(mergeStates(side("Wide pan"), side("Slow pan"), side("Wide tilt"))), []);
+});
+
+test("a shot renamed in its beat here keeps those words when their copy took the line out and renamed it in the list", () => {
+  const r = mergeStates(lined("City at night"), lined("Harbour at night"), shotSide({ name: "City at dawn" }));
+  const kept = JSON.stringify([r.merged.rows, r.merged.comments]);
+  assert.match(kept, /Harbour/);
+});

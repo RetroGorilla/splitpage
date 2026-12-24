@@ -31,14 +31,14 @@
   body.pp-leaving .prompter { z-index: 146; }
   @media (min-width: 761px) {
     body.pp-leaving .topbar { z-index: 147; }
-    body.pp-leaving:not(.pp-nav) { --pp-lift: calc(var(--dur-exit) * 2.25); --pp-lift-ease: cubic-bezier(0.5, 0, 0.2, 1); }
+    body.pp-leaving:not(.pp-nav) .topbar { --pp-lift: calc(var(--dur-exit) * 2.25); --pp-lift-ease: cubic-bezier(0.5, 0, 0.2, 1); }
     /* why: the bar lies over the ground, so it has to follow the ground's own shade or it shows as a lighter band */
     body.pp-leaving:not(.pp-nav) .topbar { animation: pp-bar-lift var(--pp-lift) cubic-bezier(0.2, 0.5, 0.3, 1); }
     body.pp-leaving:not(.pp-nav) .topbar-row {
       transition: border-color var(--pp-lift) var(--pp-lift-ease),
                   transform var(--pp-lift) var(--ease-enter), opacity var(--pp-lift) var(--ease-standard);
     }
-    body.pp-leaving:not(.pp-nav) :is(.topbar > :not(.topbar-row), .topbar-row > :not(.flow-seg)) {
+    body.pp-leaving:not(.pp-nav) :is(.topbar > :is(.rundown, .findbar), .topbar-row > :is(.topbar-left, .toolbar)) {
       animation: pp-chrome-in var(--pp-lift) var(--pp-lift-ease);
     }
     body.pp-leaving:not(.pp-nav) .flow-seg { transition: background-color var(--pp-lift) var(--pp-lift-ease); }

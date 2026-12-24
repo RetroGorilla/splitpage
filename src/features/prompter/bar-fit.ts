@@ -26,11 +26,11 @@ function size(el: HTMLElement, controlsHidden: boolean): void {
 }
 
 function barOverflows(el: HTMLElement, bar: HTMLElement): boolean {
-  el.classList.add("pp-bar-measure");
+  bar.classList.add("pp-bar-measure");
   const contentRight = bar.getBoundingClientRect().right - (parseFloat(getComputedStyle(bar).paddingRight) || 0);
   const overflows = bar.scrollWidth > bar.clientWidth + 1 || Array.prototype.some.call(bar.children, function (child: Element) {
     return child.getBoundingClientRect().right > contentRight + 1;
   });
-  el.classList.remove("pp-bar-measure");
+  bar.classList.remove("pp-bar-measure");
   return overflows;
 }
