@@ -1,4 +1,5 @@
 import { numberHtml } from "../common/number-html.ts";
+import { commentAnchorQuotes } from "./anchor-quotes.ts";
 import { groupItemsByScene } from "../../core/document/scene-items.ts";
 import type { IdSource } from "../../core/document/ports.ts";
 import type { DocumentComment } from "../../core/document/validated.ts";
@@ -449,11 +450,11 @@ function formatRelativeTime(iso: string | null | undefined) {
   } catch (e) { return ""; }
 }
 
-function commentLocationHtml(rowId: string, field: string) {
+function commentLocationHtml(rowId: string, field: string, archived = false) {
   if (field === "title") return "Document title";
   const idx = (ports as CommentsRuntimePorts).document.read(function (doc) { return rowIndexOf(doc, rowId); });
   const fieldLabel = field === "audioText" ? "Audio" : field === RECORD_CONFLICT_FIELD ? "Comments" : "Visual";
-  if (idx === -1) return "Deleted beat · " + fieldLabel;
+  if (idx === -1) return (archived ? "Archived beat · " : "Deleted beat · ") + fieldLabel;
   return 'Beat <span class="comment-loc-num">' + numberHtml((ports as CommentsRuntimePorts).document.numbering().beats[rowId]?.full ?? "") + '</span> · ' + fieldLabel;
 }
 
@@ -485,25 +486,6 @@ function commentTimeHtml(iso: string | null | undefined, cls: string) {
 
 function commentPositionCompare(a: CommentRenderRecord, b: CommentRenderRecord) {
   return compareCommentPositions(a, b, function (id) { return (ports as CommentsRuntimePorts).document.read(function (doc) { return rowIndexOf(doc, id); }); });
-}
-
-function anchorTextFromState(cmtId: string) {
-  const doc = (ports as CommentsRuntimePorts).document.current();
-  if (!doc) return null;
-  const cIdx = findCommentIndex(cmtId);
-  if (cIdx === -1) return null;
-  const c = doc.comments[cIdx] as CommentRenderRecord;
-  const row = doc.rows[(ports as CommentsRuntimePorts).document.read(function (doc) { return rowIndexOf(doc, c.rowId); })];
-  if (!row) return null;
-  const body = (ports as CommentsRuntimePorts).text.inertBody(row[c.field] || "");
-  const span = body.querySelector('.cmt-anchor[data-cmt="' + cssAttr(cmtId) + '"]');
-  return span ? span.textContent : null;
-}
-
-function anchorLiveText(cmtId: string) {
-  const el = document.querySelector<HTMLElement>('#rows .cmt-anchor[data-cmt="' + safeId(cmtId, "c") + '"]');
-  if (el) return el.textContent;
-  return anchorTextFromState(cmtId);
 }
 
 function editComment(command: Command): RecordCommandRun {
@@ -1146,21 +1128,21 @@ function commentResolvedNoteHtml(c: CommentRenderRecord) {
     (c.resolvedAt ? ' · ' + escapeHtml(formatRelativeTime(c.resolvedAt)) : '') + '</div>';
 }
 
-function commentCardHtml(c: CommentRenderRecord, num: number) {
+function commentCardHtml(c: CommentRenderRecord, num: number, liveText: string, archived: boolean) {
   if (c.kind === "conflict") return conflictCardHtml(c);
-  const liveText = anchorLiveText(c.id);
-  const orphaned = liveText === null || liveText.length === 0;
-  const changed = !orphaned && liveText !== c.quotedText;
+  const orphaned = !liveText;
+  const jumpable = !orphaned && !archived;
+  const changed = !!liveText && liveText !== c.quotedText;
   const entries = commentEntryHtml(c.author, c.createdAt, c.body, false, bodyControls(c.id, undefined, c.author)) +
     c.replies.map(function (r) { return commentEntryHtml(r.author, r.createdAt, r.body, true, bodyControls(c.id, r.id, r.author)); }).join("");
   return (
-    '<div class="comment-card' + (c.resolved ? ' is-resolved' : '') + (orphaned ? '' : ' is-jumpable') +
-      '" data-id="' + c.id + '"' + (orphaned ? '' : ' title="Click to jump to this text in the script"') + '>' +
+    '<div class="comment-card' + (c.resolved ? ' is-resolved' : '') + (jumpable ? ' is-jumpable' : '') +
+      '" data-id="' + c.id + '"' + (jumpable ? ' title="Click to jump to this text in the script"' : '') + '>' +
       '<div class="comment-card-head">' +
         '<div class="comment-card-where">' +
           (num ? '<span class="comment-num" role="img" aria-label="Thread ' + num + '">' + num + '</span>' : '') +
-          (orphaned
-            ? '<span class="comment-loc">' + commentLocationHtml(c.rowId, c.field) + '</span>'
+          (!jumpable
+            ? '<span class="comment-loc">' + commentLocationHtml(c.rowId, c.field, archived) + '</span>'
             : '<button type="button" class="jump-link comment-loc" title="Go to these words in the script"><span>' +
                 commentLocationHtml(c.rowId, c.field) + '</span><svg aria-hidden="true"><use href="#i-arrow-right"/></svg></button>') +
         '</div>' +
@@ -1337,8 +1319,9 @@ export function renderComments() {
   const putBack = epoch === listEpoch ? keepTypingBox(listEl) : null;
   listEpoch = epoch;
   const nums = commentThreadNumbers();
+  const { archived, quotes } = commentAnchorQuotes(doc, (ports as CommentsRuntimePorts).text.inertBody);
   const card = function (c: CommentRenderRecord) {
-    return commentCardHtml(c, c.resolved ? 0 : nums[c.id] || 0);
+    return commentCardHtml(c, c.resolved ? 0 : nums[c.id] || 0, quotes.get(c.anchorId || c.id)?.join("") ?? "", archived.has(c.rowId));
   };
   if ((ports as CommentsRuntimePorts).sort.current() === "by-scene") {
     const current = (ports as CommentsRuntimePorts).document.current();

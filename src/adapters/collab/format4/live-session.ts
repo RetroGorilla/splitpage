@@ -233,13 +233,17 @@ const edits: SessionEdits<LiveScript> = {
   moveNativeHeading(script, id, drop, openingId) {
     const denied = available(script);
     if (denied) return denied;
-    const order = script.reader.rankedOrder(), index = order.findIndex(block => block.kind === "heading" && block.id === id);
+    const { engine } = script;
+    const order = [...engine.order.ids()].filter(key => visible(engine, key, true)).map(key => ({
+      kind: key.startsWith("h:") ? "heading" as const : "beat" as const, id: key.slice(2)
+    }));
+    const index = order.findIndex(block => block.kind === "heading" && block.id === id);
     if (index < 0) return refused("missing");
     const next = order.findIndex((entry, i) => i > index && entry.kind === "heading");
     const blocks = order.slice(index, next < 0 ? undefined : next);
     if (openingId !== undefined && (drop?.kind !== "beat" || order[0]?.kind !== "beat" ||
         script.reader.document().rows[0]?.id !== drop.id)) return refused("missing");
-    if (moveBlocks(script.engine, blocks, drop, openingId)) return written;
+    if (moveBlocks(engine, blocks, drop, openingId, true)) return written;
     return openingId === undefined ? unchanged : refused("missing");
   },
   setNativeField(script, target, value) {
