@@ -51,7 +51,7 @@ export interface TagSheetWriters {
   readonly setNotes: (key: string, text: string, resubmit?: boolean) => void;
   readonly setPath: (key: string, text: string, resubmit?: boolean) => void;
   readonly draft: (field: "notes" | "path", key: string) => string | null;
-  readonly rename: (key: string, name: string, merge?: boolean) => string | null;
+  readonly rename: (key: string, name: string, merge?: boolean, since?: string) => string | null;
   readonly removeLabel: (key: string, cuesOnly?: true) => void;
   readonly deleteFromList: (key: string) => void;
   readonly tagAll: (key: string) => void;

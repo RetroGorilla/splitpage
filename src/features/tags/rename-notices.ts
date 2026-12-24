@@ -1,7 +1,8 @@
 import type { NoticePort } from "../../application/effects/ports.ts";
 import { TAG_CATEGORIES } from "../../core/production/looks.ts";
 import type { TagRenameBlock, TagRenameStep } from "../../core/production/tag-rename.ts";
-import { replacing } from "../common/same-box.ts";
+import { typedFrom, touched } from "../common/open-boxes.ts";
+import { overwriting } from "../common/same-box.ts";
 
 export function renameBlockedNotice(block: TagRenameBlock): string {
   const cat = TAG_CATEGORIES.find(c => c.id === block.label.cat);
@@ -20,7 +21,9 @@ export function cascadeNotice(steps: readonly TagRenameStep[]): string {
   return steps.map(step => "; " + step.from + " is now " + step.to).join("");
 }
 
-export function replacingTagName(stored: string | null, renamed: string, notices: Pick<NoticePort, "show">): () => void {
+export function replacingTagName(stored: string | null, renamed: string, notices: Pick<NoticePort, "show">,
+  held: string | null): { readonly from: string | undefined; readonly told: () => void } {
   const box = [...document.querySelectorAll<HTMLInputElement>(".tag-rename-input, .sheet-rename-input")].find(el => el.value === renamed);
-  return box ? replacing(box, stored, notices, renamed.trim() || stored || "") : () => {};
+  const from = held ?? (box && touched(box) ? typedFrom(box) : null);
+  return { from: from ?? stored ?? undefined, told: overwriting(from, stored, renamed.trim() || stored || "", notices) };
 }
