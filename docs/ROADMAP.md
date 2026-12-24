@@ -127,7 +127,9 @@ The owner's relay redeploy with storage version 8 and the restore drill are bein
 
 ## Parked and manual checks
 
-[#1177](https://github.com/RetroGorilla/splitpage/issues/1177) (Follow My Voice responsiveness) and the [review-mode-later issues](https://github.com/RetroGorilla/splitpage/issues?q=is%3Aissue%20state%3Aopen%20label%3Areview-mode-later) are parked. Review mode remains removed.
+[#1177](https://github.com/RetroGorilla/splitpage/issues/1177) (Follow My Voice responsiveness) is parked.
+
+Decided on 2026-12-23 (Adam): review mode will not come back.
 
 [COLLABORATION-PLAN.md](COLLABORATION-PLAN.md) is the plan of record for collaboration, Yjs on a self-hosted relay, except where the [native layer note](collaboration/native-adapter-design.md) and the Stage 4 and 5 decisions it records supersede it. Relay accounts, hosting grants and sharing from the browser app shipped in 0.6.0.
 

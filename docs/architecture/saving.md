@@ -62,6 +62,25 @@ and power cuts are outside that guarantee. Older relays and sessions without a r
 keep the device save wording. The Leave dialog warns when the server has not confirmed
 the work and offers **Save a copy first…** alongside **Leave shared script**.
 
+`sharedSaveStatus` (`src/application/save/status.ts`) picks the label. The first row that
+applies wins:
+
+| Label | When |
+| --- | --- |
+| **Could not save on this device** | Writing the local replica failed |
+| **Too large to sync · local work kept** | A merge is over the sync limit |
+| **Access removed · local work kept** | The relay refused this device |
+| **Offline · local work kept** | The connection has a problem to report |
+| **Unsaved changes** | Text is still in an open box |
+| **Saving on this device…** | A local write or a picture check is pending |
+| **Offline · saved on this device** | The password recovery check can be retried |
+| **Not sent · local work kept** | A read-only connection, such as a Viewer's, holds changes the relay does not have. They stay on this device; **Save a copy…** keeps them in a separate script |
+| **Offline · saved on this device** | The relay is not connected |
+| **Saved on this device · syncing** | The first sync or a change is still on its way |
+| **Saved on this device · uploading pictures** | Pictures are uploading |
+| **Saved on this device · syncing** | Pictures are downloading |
+| **Saved to server** or **Saved on this device** | Nothing is pending; the first needs the receipt described above |
+
 While **Saved to server** is on screen, an edit's healthy local write and relay sync
 (**Saving on this device…**, **Saved on this device · syncing** or **Saved on this
 device**) repaint the header save control, the status line and the Writer bar only if
