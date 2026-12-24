@@ -161,7 +161,7 @@ export function createNativeEditorMedia({ native, session, run, refuse }: Native
       }, slot === undefined ? shas : undefined);
       const fullText = full ? galleryFullText(number, documentReader.current()?.rows.find(row => row.id === rowId)) : "";
       if (full) notices.show(unreadable ? fullText + " " + unreadable : fullText, "warn");
-      else if (!result.changed && !result.held && unreadable) notices.show(unreadable, "warn");
+      else if (!result.changed && result !== RECORD_REFUSED && unreadable) notices.show(unreadable, "warn");
     } catch {
       notices.show("Could not use that image.", "error");
     }
