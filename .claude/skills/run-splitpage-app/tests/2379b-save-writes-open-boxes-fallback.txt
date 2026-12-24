@@ -98,7 +98,7 @@ wait says()!=='Unsaved changes'
 expect !asks()
 key ctrl KeyS
 wait written===before+2
-expect items()==='Mug,Mugshot'&&!Q('#workspace .tag-insp')
+expect items()==='Mug,Mugshot'&&!Q('#workspace .sheet-insp')
 click #workspace tr.srow[data-key="prop mugshot"]
 click #workspace .tag-insp [data-act="rename"]
 wait at(ITEM).startsWith('true|Mugshot|')

@@ -216,7 +216,7 @@ function toggleFileMenu(force?: boolean, opts?: Parameters<FileMenuDropdownMount
   const btn = el("btn-file");
   const backdrop = el("file-menu-backdrop");
   if (!menu || !btn) return;
-  const open = force === undefined ? menu.hidden : !!force;
+  const open = force === undefined ? !!menu.hidden : !!force;
   if (open === !menu.hidden) {
     if (!open && opts.returnFocus) btn.focus({ preventScroll: true });
     return;
