@@ -53,7 +53,7 @@ function harness() {
     hideUntaggedPromptForScroll: (scrolled) => { calls.push("scroll-suggest:" + (scrolled as Element).id); },
     bulkDeleteSelected: log("delete-bulk"), bulkAddPerson: log("bulk-person"), closeGearPanel: log("close-gear"),
     closeProductionPanel: log("close-production"), openProductionPanel: log("open-production"),
-    renderGearList: log("gear-render"), applyGearQuickAdd: log("quickadd"), closePlainTag: log("close-plain"),
+    applyGearQuickAdd: log("quickadd"), closePlainTag: log("close-plain"),
     refreshPlainTag: log("refresh-plain"), tagAllMentions: log("mentions"),
     armPersonDelete: () => { calls.push("delete-person"); }, armRemoveTag: () => { calls.push("remove-tag"); },
     armDeleteTag: () => { calls.push("delete-tag"); }, selectedKeys: () => state.selected,

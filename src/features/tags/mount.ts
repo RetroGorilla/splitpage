@@ -37,7 +37,6 @@ export interface TagsPorts extends EntityPorts, Pick<ButtonActions, "runFromButt
   readonly closeGearPanel: () => void;
   readonly closeProductionPanel: () => void;
   readonly openProductionPanel: () => void;
-  readonly renderGearList: () => void;
   readonly applyGearQuickAdd: () => void;
   readonly closePlainTag: () => void;
   readonly refreshPlainTag: () => void;
@@ -271,7 +270,7 @@ export function mountTags(mount: { window: Window; ports: TagsPorts }): TagsRout
     const btn = e.target.closest("[data-group]");
     if (!btn) return;
     ports.setGearGroup(btn.getAttribute("data-group"));
-    ports.renderGearList();
+    ports.renderProduction();
   });
   listen(doc.getElementById("gear-quickadd-save"), "click", ports.applyGearQuickAdd);
 

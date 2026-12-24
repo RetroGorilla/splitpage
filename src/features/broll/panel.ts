@@ -665,7 +665,8 @@ function draftKeyOf(box: PanelInput): string | null {
 function reviseBox(box: PanelInput): void {
   const kind = box.id === "broll-bulk-input" ? box.id : BROLL_BOXES.find(name => box.id === name || box.classList.contains(name));
   if (!kind) return;
-  typed().revise(kind, kind === "broll-bulk-input" ? box.getAttribute("data-kind") ?? "location" : box.getAttribute("data-id") ?? "", box.value, box.defaultValue);
+  typed().revise(kind, kind === "broll-bulk-input" ? box.getAttribute("data-kind") ?? "location" : box.getAttribute("data-id") ?? "",
+    box.value.trim() || box.defaultValue.trim() ? box.value : box.defaultValue, box.defaultValue);
   if (kind === "broll-rename-input" && box.value === box.defaultValue) renameFollows(box.value);
   box.toggleAttribute("data-unsaved", box.value !== box.defaultValue);
 }
@@ -1296,7 +1297,7 @@ function onBrollKeydown(e: PanelEvent, root: HTMLElement) {
       else if (t.id === "broll-bulk-input") closeBulkInput();
       else if (!onPage && Object.keys(selection).length) clearSelection();
       else if (!onPage && openId) {
-        if (shared && t.classList.contains("broll-prop-input")) { t.value = t.defaultValue; typed().drop("broll-prop-input", t.getAttribute("data-id") ?? ""); }
+        if (t.classList.contains("broll-prop-input")) { t.value = t.defaultValue; typed().drop("broll-prop-input", t.getAttribute("data-id") ?? ""); }
         refocus = '.broll-row-main[data-id="' + cssAttr(openId) + '"]';
         openId = null;
       } else if (shared && onPage && recordField(t)) {
@@ -1351,7 +1352,8 @@ function syncSiblingBoxes(box: PanelInput): void {
 function onBrollInput(e: PanelEvent & Partial<Pick<InputEvent, "inputType">>) {
   const box = e.target as HTMLTextAreaElement;
   syncSiblingBoxes(box);
-  if (sharedRegistryLife() || typed().held().length) reviseBox(box);
+  const field = recordField(box);
+  if (sharedRegistryLife() || !field || typed().draft(FIELD_BOX[field], box.getAttribute("data-id") ?? "") !== null) reviseBox(box);
   if (box.tagName === "TEXTAREA" && box.classList.contains("ev-field")) fitTextarea(box);
   if (box.classList && box.classList.contains("broll-prop-input") &&
       (e.inputType === "insertReplacementText" || e.inputType === undefined)) {
