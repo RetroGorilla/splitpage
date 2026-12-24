@@ -1,4 +1,5 @@
 import { isSha256Hex } from "../../../../shared/blob-policy.ts";
+import { PICTURES_IN_USE_FULL } from "../../../../shared/collaboration-transfer.ts";
 import { imageRecordOf } from "../../../core/document/media.ts";
 
 const MAX_BYTES = 16 * 1024 * 1024;
@@ -65,10 +66,10 @@ export function sharedPictureHttp(origin: string, script: string, token: string,
     async upload(sha: string, bytes: Uint8Array, mime: string, signal: AbortSignal) {
       if (bytes.byteLength > MAX_BYTES) return "too-large";
       const response = await picture(sha, signal, { bytes, mime });
-      await response.body?.cancel();
-      if (response.status === 201 || response.status === 204) return "stored";
       // why: the client has checked the size of one picture, so a 413 means the script's total is reached
-      return response.status === 413 ? "full" : refusal(response.status);
+      if (response.status === 413) return await response.text() === PICTURES_IN_USE_FULL ? "in-use-full" : "full";
+      await response.body?.cancel();
+      return response.status === 201 || response.status === 204 ? "stored" : refusal(response.status);
     },
     async download(sha: string, signal: AbortSignal, progress?: () => void) {
       signal.throwIfAborted();

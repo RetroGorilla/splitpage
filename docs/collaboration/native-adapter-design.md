@@ -1555,6 +1555,19 @@ backoff and resume when the script reconnects. On reopen, rebuild pending upload
 with verified local bytes. An idempotent PUT can confirm a previously completed upload. Stop retrying access
 and validation refusals until the relevant input changes.
 
+The relay refuses a picture with 413 at either of two limits per script (`collab-server/pictures.ts`):
+
+- 200 MiB for the pictures the script uses now, plus the one being uploaded. The relay reads them from the open
+  document, or from the stored one when nobody has the script open (`collab-server/used-pictures.ts`). It looks only
+  when everything stored passes 200 MiB, and keeps the answer until the document changes. This refusal carries
+  `pictures-in-use-full`.
+- 1 GiB for everything stored for the script. Removed pictures stay stored for Undo, version history and writers who
+  come back from offline.
+
+Scripts in Formats 1 to 3, and scripts with no document yet, count everything stored against 200 MiB. The app tries a
+`pictures-in-use-full` picture again after a picture leaves the script: the smallest first, at most three refusals for
+each removal. Any other 413, including an older relay's, waits for a reconnect.
+
 When a reference arrives, check the local picture store first. If bytes are missing, show “Picture not uploaded
 yet” and try an authenticated GET. An uncached GET returning 404 leaves the reference pending. Retry pending
 hashes with capped backoff and bounded concurrency while the script is open, with an immediate retry on

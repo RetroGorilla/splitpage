@@ -1,31 +1,64 @@
 import type { CollaborationPictureCounts, PictureRefusal } from "../../../application/collaboration/state.ts";
 
-export function createRefusedUploads(tell?: (sha: string, reason: PictureRefusal) => void) {
+// why: the relay may hear of a removal after the first try, and a script that stays full is not asked again and again
+const ROOM_TRIES_MS = [500, 5_000, 30_000];
+
+export function createRefusedUploads(tell: ((sha: string, reason: PictureRefusal) => void) | undefined, retry: () => void, ended: AbortSignal) {
   const settled = new Set<string>();
   // why: a reconnect tries a refused upload again, but the picture stays unshared until one succeeds
-  const unshared = new Map<string, PictureRefusal>();
+  const unshared = new Map<string, { reason: PictureRefusal; bytes: number }>();
+  let tries: number[] = [];
+  let timer: ReturnType<typeof setTimeout> | undefined;
   let used: ReadonlySet<string> = new Set();
   const shownRefusals = () => [...unshared].filter(([sha]) => used.has(sha));
+  const waiting = () => [...unshared].filter(([sha, { reason }]) => reason === "in-use-full" && settled.has(sha));
+  function stop() {
+    clearTimeout(timer);
+    timer = undefined;
+  }
+  function seekRoom() {
+    if (ended.aborted || timer !== undefined || !waiting().length) return;
+    const delay = tries.shift();
+    if (delay === undefined) return;
+    timer = setTimeout(() => {
+      timer = undefined;
+      // why: when the smallest picture does not fit, none of the others does
+      const [smallest] = waiting().sort(([, a], [, b]) => a.bytes - b.bytes);
+      if (!smallest) return;
+      settled.delete(smallest[0]);
+      retry();
+    }, delay);
+  }
+  ended.addEventListener("abort", stop, { once: true });
   return {
     has: (sha: string) => settled.has(sha),
-    record(sha: string, outcome: PictureRefusal | "stored") {
-      if (outcome === "stored") unshared.delete(sha);
-      else {
+    record(sha: string, outcome: PictureRefusal | "stored", bytes: number) {
+      if (outcome === "stored") {
+        if (unshared.get(sha)?.reason === "in-use-full") tries.unshift(0);
+        unshared.delete(sha);
+      } else {
         settled.add(sha);
-        unshared.set(sha, outcome);
+        unshared.set(sha, { reason: outcome, bytes });
       }
+      seekRoom();
     },
     track(current: ReadonlySet<string>, shown: Iterable<string> = current) {
+      const before = used;
       used = new Set(shown);
+      const freed = [...before].some(sha => !used.has(sha) && !unshared.has(sha));
       for (const sha of settled) if (!current.has(sha)) settled.delete(sha);
       for (const sha of unshared.keys()) if (!current.has(sha)) unshared.delete(sha);
+      if (!freed) return;
+      stop();
+      tries = [...ROOM_TRIES_MS];
+      seekRoom();
     },
     used: () => used,
     counts(transfers: CollaborationPictureCounts): CollaborationPictureCounts {
-      const refused = shownRefusals()[0]?.[1];
+      const refused = shownRefusals()[0]?.[1].reason;
       return Object.freeze({ ...transfers, ...(refused && { refused }) });
     },
-    tell() { for (const [sha, reason] of shownRefusals()) tell?.(sha, reason); },
+    tell() { for (const [sha, { reason }] of shownRefusals()) tell?.(sha, reason); },
     reconnect() { settled.clear(); }
   };
 }
