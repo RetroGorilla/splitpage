@@ -37,7 +37,7 @@ caret #rows .row .audio-cell .cell-editable
 type autosaved without asking
 eval document.activeElement.blur()
 wait window.__written === 1
-expect document.getElementById('save-status').textContent === 'Saved'
+wait document.getElementById('save-status').textContent === 'Saved'
 # the quiet save says it in the tooltip instead of a toast
 expect document.getElementById('save-status').title.indexOf('auto.md') !== -1
 expect Array.prototype.filter.call(document.querySelectorAll('#toast-host .toast'), function(t){return t.textContent.indexOf('Saved to') !== -1;}).length === 0
@@ -89,7 +89,7 @@ expect localStorage.getItem('splitpage-autosave') === '0'
 # and a manual Save still writes
 eval (function(){F.save();return true;})()
 wait window.__written === 1
-expect document.getElementById('save-status').textContent === 'Saved'
+wait document.getElementById('save-status').textContent === 'Saved'
 
 eval (function(){A.toggle();return true;})()
 expect A.enabled() === true

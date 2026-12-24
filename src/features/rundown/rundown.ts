@@ -6,6 +6,7 @@ import { formatDuration, rowSeconds } from "../../core/production/timing.ts";
 import { toPlainText } from "../../core/text/projections.ts";
 import { brollCountIn } from "../../core/production/broll.ts";
 import { cssAttr } from "../common/dom.ts";
+import { glideHeader } from "../common/header-glide.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import type { RundownControls } from "./actions.ts";
@@ -1167,10 +1168,9 @@ function setRundownMinimized(on: boolean, persist?: boolean): void {
   if (persist !== false) ports.minimized.setRundownMin(on);
   if (on === state.minimized) { updateRundownMinControls(); return; }
   state.minimized = on;
-  lensReset();
-  hideDrop();
-  updateRundownMinControls();
-  renderRundown();
+  glideHeader(stripEl()?.closest(".topbar"), function () {
+    lensReset(); hideDrop(); updateRundownMinControls(); renderRundown();
+  });
 }
 
 export function isRundownMinimized(): boolean { return state.minimized; }
