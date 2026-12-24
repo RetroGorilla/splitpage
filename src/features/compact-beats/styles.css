@@ -25,6 +25,7 @@
     position: absolute;
     right: 20px;
     top: calc(var(--row-pad) + 28px * var(--script-scale));
+    height: auto;
     margin: 0;
   }
 

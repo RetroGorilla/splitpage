@@ -20,7 +20,7 @@ eval document.documentElement.setAttribute('data-theme', 'light')
 mouse hover ({ x: 5, y: 5 })
 still high('one')
 expect !compact() && high('one') === 99
-expect high('stamped') > 115
+expect high('stamped') === 99
 expect high('three') > 275 && high('three') < 287
 expect high('three', '.scene-gallery') === 162
 shot 2131-off-light
@@ -50,7 +50,7 @@ eval document.documentElement.setAttribute('data-theme', 'dark')
 mouse hover ({ x: 5, y: 5 })
 still high('one')
 expect !compact() && high('one') === 99
-expect high('stamped') > 115
+expect high('stamped') === 99
 expect high('three') > 275 && high('three') < 287
 expect high('three', '.scene-gallery') === 162
 shot 2131-off-dark

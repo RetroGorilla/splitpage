@@ -258,7 +258,9 @@ body[data-native-caret-unplaced=""] :is(#rows .cell-editable, .wr-flow-visual-te
   font-size: 11px;
   color: var(--text-faint);
   text-align: center;
-  margin-top: var(--space-6);
+  /* why: a beat's first edit adds this line while you type, so it hangs into the row's padding and takes no height */
+  height: 0;
+  margin-top: calc(-1 * var(--space-2));
   line-height: 1.3;
   opacity: 0;
   transition: opacity var(--dur-fast) var(--ease-standard);
