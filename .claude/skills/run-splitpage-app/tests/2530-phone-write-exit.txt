@@ -48,6 +48,49 @@ still
 expect Math.round(box('#comments-panel').width)===innerWidth && usable('#comments-panel-close')
 click #phone-bar [data-for="btn-write"]
 wait Q('#comments-panel').hidden && !Q('#writer').hidden && lit()==='btn-write'
+# so does the Beat tab of that panel
+eval window.__desktopTest.runMenuCommand('panel-comments');true
+wait !Q('#comments-panel').hidden
+still
+click #comments-panel [data-sidekick-tab="beat"]
+wait !Q('#beat-panel').hidden && lit()===''
+still
+expect Math.round(box('#beat-panel').width)===innerWidth && usable('#beat-panel-close')
+shot 2530-beat-360
+click #phone-bar [data-for="btn-write"]
+wait Q('#beat-panel').hidden && !Q('#writer').hidden && lit()==='btn-write'
+
+# --- by keyboard: from the text back to the bar, and Script lands in the script ---
+caret #writer-doc .wr-beat[data-id="r13"]
+eval window.steps=[];document.addEventListener('focusin',e=>steps.push(e.target.id||e.target.dataset.for||e.target.className));true
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+key shift Tab
+expect steps.join().includes('btn-comments,btn-broll,btn-gear,btn-production,btn-write,script')
+focus #phone-bar [data-for="script"]
+expect document.activeElement===Q(tab('script'))
+key Enter
+wait Q('#writer').hidden && lit()==='script'
+expect document.activeElement?.matches('#rows .cell-editable[data-id="r13"][data-field="audioText"]')
+click #phone-bar [data-for="btn-write"]
+wait !Q('#writer').hidden
 click #phone-bar [data-for="btn-production"]
 wait Q('#writer').hidden && !Q('#workspace').hidden && lit()==='btn-production'
 
