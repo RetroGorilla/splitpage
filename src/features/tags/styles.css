@@ -608,6 +608,16 @@
     .tag-entity:not(.is-gear) .tag-status-pill { grid-area: status; }
     .tag-entity:not(.is-gear) .tag-scenes { grid-area: scenes; }
     .tag-entity:not(.is-gear) .tag-owner { grid-area: owner; }
+    .tag-entity.is-gear .tag-entity-row {
+      display: grid; grid-template-columns: auto auto minmax(0, 1fr);
+      grid-template-areas: "dot name name" ". status scenes";
+      align-items: center;
+    }
+    .tag-entity.is-gear .tag-row-dot { grid-area: dot; align-self: start; }
+    .tag-entity.is-gear .tag-entity-head { grid-area: name; }
+    #gear-panel .tag-entity.is-gear .tag-entity-row .tag-entity-head { padding-bottom: var(--space-2); }
+    .tag-entity.is-gear .tag-status-pill { grid-area: status; margin-left: -6px; }
+    .tag-entity.is-gear .tag-scenes { grid-area: scenes; }
   }
   @container (max-width: 359px) {
     #production-panel .panel-tabs { gap: var(--space-14); }
