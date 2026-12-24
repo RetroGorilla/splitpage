@@ -13,7 +13,7 @@ import { currentHome } from "./location-owner.ts";
 import { previousNotSaved } from "../../application/save/file-conflict.ts";
 import { notices } from "./ports/effects.ts";
 import { confirmedGeneration, fileConflicts, saveBeforeLeaving, saveChanges, unsavedChanges } from "./save-owners.ts";
-import { holdSessionCommands, liveSession, onDocumentReplaced, sharedSession } from "./session-owner.ts";
+import { holdSessionCommands, liveSession, onDocumentReplaced, saveDocumentLifetime, sharedSession } from "./session-owner.ts";
 import { documentEntry } from "./ports/document-entry.ts";
 import { entryCapabilities } from "./ports/capabilities.ts";
 import { writeOpenBoxes } from "./ports/open-boxes.ts";
@@ -128,7 +128,7 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     history: ports.history,
     settle,
     openings: new Set<PendingOpening>(),
-    tickets: createOpeningTickets(operations, saveChanges, settle, () => new AbortController()),
+    tickets: createOpeningTickets({ ...operations, documentLifetime: saveDocumentLifetime }, saveChanges, settle, () => new AbortController()),
     openingLifetime: { controller: null },
     beforeFileReplacement: () => { beforeFileReplacement?.(); }
   });
