@@ -173,7 +173,9 @@ export function mountFileMenu(mount: { window: Window; ports: FileMenuPorts }): 
     if (!e.target.closest(".menu-wrap")) ports.toggleFileMenu(false);
   });
   life.listen(window, "keydown", function (e) {
-    if (e.key === "Escape" && !element("file-menu").hidden) ports.toggleFileMenu(false, { returnFocus: true });
+    if (e.key === "Escape" && !element("file-menu").hidden && !element("file-conflict-modal").contains(document.activeElement)) {
+      ports.toggleFileMenu(false, { returnFocus: true });
+    }
   });
   life.listen(element("open-file-input"), "change", function (e) {
     const file = e.target.files && e.target.files[0];

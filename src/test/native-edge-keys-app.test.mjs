@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { openSolo, splitCell } from "./_solo-format4.mjs";
+import { openSoloDocument, testOnBothEditors } from "./_m4-solo.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { adoptReplacement, currentDocument } from "../bootstrap/wiring/session-owner.ts";
@@ -77,6 +78,40 @@ async function undo() {
   assert.equal(sharedUndoRoute().actions.undo().ok, true);
   await settle();
 }
+
+const SOLE_BEAT_SCENE = [{ id: "s2", name: "Ending", firstSceneId: "r3" }];
+
+async function warnBeforeMovingWriterBeat(t) {
+  const controls = writerControls();
+  controls.openWriter();
+  t.after(controls.closeWriter);
+  const root = document.getElementById("writer-doc");
+  const spot = { kind: "beat", rowId: "r3", offset: 1 };
+  controls.writerFlowControl().place({ anchor: spot, head: spot });
+  const move = (repeat = false) => root.dispatchEvent(new window.KeyboardEvent("keydown", {
+    key: "ArrowUp", altKey: true, bubbles: true, cancelable: true, repeat
+  }));
+  move();
+  move(true);
+  await settle();
+  assert.deepEqual(content().rows.map(row => row[0]), ["r1", "r2", "r3"]);
+  assert.equal(root.querySelector('.wr-heading[data-scene="s2"]').getAttribute("data-move-hint"), "Press again to remove the scene header");
+  move();
+  await settle();
+  assert.deepEqual(content().rows.map(row => row[0]), ["r1", "r3", "r2"]);
+  assert.deepEqual(content().scenes, []);
+}
+
+testOnBothEditors("solo: Alt+Up in Writer warns before removing the scene header", async t => {
+  openSoloDocument(migrateRows({ schema: 5, title: "Writer move", paragraphsDecided: true, rows: ROWS, sections: SOLE_BEAT_SCENE }));
+  await settle();
+  await warnBeforeMovingWriterBeat(t);
+});
+
+test("shared: Alt+Up in Writer warns before removing the scene header", async t => {
+  await open(t, "shared", { sections: SOLE_BEAT_SCENE });
+  await warnBeforeMovingWriterBeat(t);
+});
 
 for (const mode of ["solo", "shared"]) {
   for (const [key, id, at] of [["Backspace", "r2", 0], ["Delete", "r1", 3]]) {
@@ -209,6 +244,19 @@ for (const mode of ["solo", "shared"]) {
     assert.deepEqual(told, []);
   });
 }
+
+test("shared: Alt+Up moves the Split Visual beat", async t => {
+  await open(t, "shared", { sections: [] });
+  const cell = splitCell("r2", "visualText");
+  cell.focus();
+  setCellSelection(cell, 2, 2);
+  const key = new window.KeyboardEvent("keydown", { key: "ArrowUp", altKey: true, bubbles: true, cancelable: true });
+  assert.equal(cell.dispatchEvent(key), false);
+  await settle();
+  assert.deepEqual(content().rows.map(row => row[0]), ["r2", "r1", "r3"]);
+  assert.equal(document.activeElement, splitCell("r2", "visualText"));
+  assert.equal(window.getSelection().focusOffset, 2);
+});
 
 test("shared: a co-writer's edit between the two presses starts them again", async t => {
   await open(t, "shared");

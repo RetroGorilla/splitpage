@@ -46,11 +46,12 @@ function holdCaret(held: HTMLElement): (el: HTMLElement) => void {
   };
 }
 
-export function holdListFocus(roots: readonly HTMLElement[], fallback: HTMLElement): (() => void) | null {
+export function holdListFocus(roots: readonly HTMLElement[], fallback: HTMLElement, sameView = true): (() => void) | null {
   const document = fallback.ownerDocument;
   const held = document.activeElement as HTMLElement | null;
   const root = roots.find((each) => each.contains(held));
   if (!held || !root) return null;
+  if (!sameView) return () => { if (document.activeElement === document.body) take(fallback); };
   const name = identity(held);
   const path = trail(held, root);
   const inRow = held.closest(ROWS);

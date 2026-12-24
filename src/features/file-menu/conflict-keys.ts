@@ -12,10 +12,12 @@ const DIALOGS = [
 
 type Dialog = typeof DIALOGS[number];
 
-const DRAWN_ABOVE = ".cmdk-backdrop:not([hidden]), .tour-overlay:not([hidden]), #file-menu:not([hidden]), dialog[open]";
+const DRAWN_ABOVE = ".tour-overlay:not([hidden]), dialog[open]";
+const ABOVE_REVIEW = ".cmdk-backdrop:not([hidden]), #file-menu:not([hidden])";
 
 function covered(document: Document, modal: HTMLElement): boolean {
-  return !!document.querySelector(DRAWN_ABOVE) || Array.from(document.querySelectorAll(".modal-backdrop:not([hidden])"))
+  return !!document.querySelector(modal.id === "file-conflict-modal" ? DRAWN_ABOVE : DRAWN_ABOVE + ", " + ABOVE_REVIEW)
+    || Array.from(document.querySelectorAll(".modal-backdrop:not([hidden])"))
     .some(other => !!(modal.compareDocumentPosition(other) & modal.DOCUMENT_POSITION_FOLLOWING));
 }
 
@@ -83,6 +85,9 @@ export function mountConflictKeys(window: Window & typeof globalThis, ports: Con
     if (!shown) spot = held(window, ports.capture());
     shown = next;
     if (next) {
+      if (next.id === "file-conflict-modal") {
+        for (const popover of document.querySelectorAll<HTMLElement>("[popover]")) popover.hidePopover?.();
+      }
       lastTyped = window.performance.now();
       element(next.cancel)?.focus({ preventScroll: true });
     } else if (spot) {

@@ -48,3 +48,25 @@ key alt ArrowDown
 wait ids() === 'r1,r3,r2,r4'
 expect scenes() === three
 shot shared-move-warning
+key ctrl KeyZ
+wait ids() === all && scenes() === three
+
+eval window.visualCell=()=>document.querySelector('#rows .cell-editable[data-id="r2"][data-field="visualText"]');visualCell().focus();getSelection().collapse(visualCell().firstChild,2);true
+key alt ArrowDown
+wait ids() === 'r1,r3,r2,r4'
+expect S.read().peer.rows.map(r=>r.id).join() === ids()
+expect document.activeElement === visualCell() && getSelection().focusOffset === 2
+key ctrl KeyZ
+wait ids() === all && scenes() === three
+
+jsclick #btn-write
+wait document.activeElement.id === 'writer-doc'
+eval window.writerBeat=()=>document.querySelector('#writer-doc .wr-beat[data-id="r3"]');getSelection().collapse(writerBeat().firstChild,1);true
+key alt ArrowUp
+expect document.querySelector('#writer-doc .wr-heading[data-scene="SB"]').getAttribute('data-move-hint') === HELD
+expect ids() === all && scenes() === three
+shot writer-move-warning
+key alt ArrowUp
+wait ids() === 'r1,r3,r2,r4'
+expect S.read().peer.rows.map(r=>r.id).join() === ids()
+expect scenes() === 'Alpha:r1,Charlie:r4'

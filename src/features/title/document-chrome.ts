@@ -95,7 +95,7 @@ function openAnchorPopover(host: HTMLElement | null, id: string, label: string, 
       closeAnchorPopover({ keepFocus: true });
     },
     onKey: function (e: KeyboardEvent) {
-      if (e.key !== "Escape") return;
+      if (e.key !== "Escape" || document.activeElement?.closest("#file-conflict-modal")) return;
       e.preventDefault();
       e.stopPropagation();
       closeAnchorPopover();

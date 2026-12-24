@@ -7,12 +7,13 @@ import { escapeHtml } from "../../core/document/text-policy.ts";
 import { NO_DESTINATION } from "../../application/transitions/ports.ts";
 import { setShown, whenFaded } from "../common/motion.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
+import { visibleView } from "../common/visible-view.ts";
 
 let ports: FileMenuDropdownPorts | null = null;
 let activeMount: object | null = null;
 const listeners: (() => void)[] = [];
 
-function listen<K extends keyof HTMLElementEventMap>(target: HTMLElement | Window, type: K, listener: (event: HTMLElementEventMap[K]) => void) {
+function listen<K extends keyof HTMLElementEventMap>(target: HTMLElement | Window | VisualViewport, type: K, listener: (event: HTMLElementEventMap[K]) => void) {
   target.addEventListener(type, listener as EventListener);
   listeners.push(function () { target.removeEventListener(type, listener as EventListener); });
 }
@@ -199,9 +200,15 @@ function isPhoneSheet() {
 function positionMenu() {
   const menu = el("file-menu");
   const btn = el("btn-file");
+  const view = visibleView(window);
   (menu as HTMLElement).style.maxHeight = "";
   (menu as HTMLElement).style.left = "";
-  if (isPhoneSheet()) return;
+  (menu as HTMLElement).style.bottom = "";
+  if (isPhoneSheet()) {
+    (menu as HTMLElement).style.bottom = (window.innerHeight - view.bottom) + "px";
+    (menu as HTMLElement).style.maxHeight = Math.min(window.innerHeight * 0.86, view.bottom - view.top) + "px";
+    return;
+  }
   const b = (btn as HTMLElement).getBoundingClientRect();
   (menu as HTMLElement).style.maxHeight = Math.max(240, window.innerHeight - b.bottom - 18) + "px";
   const wrap = ((btn as HTMLElement).parentElement as HTMLElement).getBoundingClientRect();
@@ -443,6 +450,11 @@ function wireMenu(holdTestHook: Parameters<typeof exposeTestHook>[2]) {
     });
   }
   listen(window, "resize", function () { if (fileMenuOpen()) positionMenu(); });
+  if (window.visualViewport) {
+    const fit = () => { if (fileMenuOpen()) positionMenu(); };
+    listen(window.visualViewport, "resize", fit);
+    listen(window.visualViewport, "scroll", fit);
+  }
   renderKeyChips(menu);
   const search = el("btn-command");
   if (search && search.parentElement) renderKeyChips(search.parentElement);

@@ -1070,6 +1070,7 @@ body:has([role="menu"]:not([hidden]), .anchor-popover, .link-popover:not([hidden
   padding: var(--space-24);
 }
 .modal-backdrop[hidden] { display: none; }
+#file-conflict-modal:not(:has(~ .modal-backdrop:not([hidden]), ~ .tour-overlay:not([hidden]))) { z-index: 171; }
 .modal-panel {
   --layer-hover: color-mix(in srgb, var(--text) 7%, var(--surface-2));
   background: var(--surface-2);

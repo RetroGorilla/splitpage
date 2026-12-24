@@ -1,0 +1,90 @@
+open
+viewport 1300 900
+wait document.querySelector('#rows .row')
+eval window.Q=s=>document.querySelector(s);window.F=window.__splitpageFormats;window.frame=()=>new Promise(done=>requestAnimationFrame(()=>requestAnimationFrame(()=>done(true))));window.payload=JSON.stringify({schema:5,title:'Screen faults',paragraphsDecided:true,rows:Array.from({length:16},(_,i)=>({id:'r'+i,audioText:'Audio '+i,visualText:'Visual '+i})),sections:[{id:'s1',name:'Opening',firstSceneId:'r0'}]});window.stamp=Date.now()-100000;window.file=()=>new File([payload],'screens.splitpage',{lastModified:stamp});window.handle={name:'screens.splitpage',getFile:async()=>file(),createWritable:async()=>{throw Error('Unexpected write')}};F.openFile(file(),handle)
+wait F.state().title==='Screen faults'
+jsclick #identity-chip
+wait Q('#identity-editor')
+eval stamp+=200000;F.save();true
+wait !Q('#file-conflict-modal').hidden
+expect !Q('#identity-editor') || (p=>Q('#file-conflict-modal').contains(document.elementFromPoint(p.left+p.width/2,p.top+p.height/2)))(Q('#identity-editor').getBoundingClientRect())
+expect document.activeElement===Q('#file-conflict-cancel')
+shot disk-conflict
+key Escape
+wait Q('#file-conflict-modal').hidden
+key Escape
+jsclick #btn-file
+wait !Q('#file-menu').hidden
+eval F.save();true
+wait !Q('#file-conflict-modal').hidden
+expect document.activeElement===Q('#file-conflict-cancel')
+expect Q('#file-menu').hidden || (p=>Q('#file-conflict-modal').contains(document.elementFromPoint(p.left+p.width/2,p.top+p.height/2)))(Q('#file-menu').getBoundingClientRect())
+key Escape
+wait Q('#file-conflict-modal').hidden
+key Escape
+
+jsclick #rows [data-section-id="s1"] .section-name
+wait Q('.section-rename input')===document.activeElement
+key Escape
+expect !Q('.section-rename')
+expect document.activeElement===Q('#rows [data-section-id="s1"] .section-name')
+
+jsclick #btn-production
+wait !Q('#workspace').hidden
+eval window.inList=()=>{const item=Q('.sheet-list button:not([disabled]), .sheet-list a[href]');(item??Q('.sheet-list')).focus();return document.activeElement!==Q('.sheet-list')};inList()
+expect document.activeElement!==Q('.sheet-list') && Q('.sheet-list').contains(document.activeElement)
+jsclick #btn-post
+expect document.activeElement===Q('.sheet-list')
+eval Q('.sheet-list').focus();true
+jsclick #btn-packaging
+expect document.activeElement===Q('.sheet-list')
+eval Q('.sheet-list').focus();true
+jsclick #btn-split
+expect document.activeElement===Q('#btn-split')
+jsclick #btn-production
+eval Q('.sheet-list').focus();true
+jsclick #btn-write
+expect document.activeElement===Q('#writer-doc')
+jsclick #wr-close
+
+viewport 800 900
+eval window.__desktopTest.runMenuCommand('panel-production');true
+wait !Q('#production-panel').hidden
+wait Q('#production-panel').getBoundingClientRect().right<=innerWidth+1
+caret #rows .row[data-id="r2"] .audio-cell .cell-editable
+wait Q('#rows .field-wrap:focus-within .mini-toolbar[data-caret-placed]')
+eval frame()
+eval window.tool=()=>Q('#rows .field-wrap:focus-within .mini-toolbar')
+eval [tool().getBoundingClientRect().right,Q('#production-panel').getBoundingClientRect().left]
+expect tool().getBoundingClientRect().right<=Q('#production-panel').getBoundingClientRect().left
+shot toolbar-beside-panel
+jsclick #production-close
+
+viewport 390 844
+jsclick #btn-file
+wait !Q('#file-menu').hidden
+expect getComputedStyle(Q('#file-menu-backdrop')).transitionProperty.split(',').some(p=>p.trim()==='opacity')
+eval Object.defineProperty(visualViewport,'height',{configurable:true,get:()=>410});visualViewport.dispatchEvent(new Event('resize'));frame()
+wait Q('#file-menu').getAnimations().length===0
+expect Q('#file-menu').getBoundingClientRect().bottom<=410
+shot file-menu-above-keyboard
+jsclick #file-menu-close
+eval window.rowMore=()=>Q('#rows .row[data-id="r5"] .row-more');scrollBy({top:rowMore().getBoundingClientRect().top-360,behavior:'instant'});frame()
+eval scrollBy({top:rowMore().getBoundingClientRect().top-360,behavior:'instant'});frame()
+jsclick #rows .row[data-id="r5"] .row-more
+wait Q('#rows .row-menu:not([hidden])')
+expect Q('#rows .row-menu:not([hidden])').getBoundingClientRect().bottom<=410
+shot row-menu-above-keyboard
+key Escape
+
+viewport 1100 900
+eval delete visualViewport.height;true
+jsclick #btn-write
+wait Q('.wr-beat[data-id="r5"]')
+wait !Q('#writer-scroll').getAnimations().some(a=>a.id==='flow-stage')
+eval window.wrBeat=()=>Q('.wr-beat[data-id="r5"]').getClientRects()[0];Q('#writer-scroll').scrollTop+=wrBeat().top-360;frame()
+eval window.floor=wrBeat().bottom+25;Object.defineProperty(visualViewport,'height',{configurable:true,get:()=>floor});true
+mouse click ({x:wrBeat().left+1,y:wrBeat().top+2})
+wait Q('.wr-flow-beat-menu:not([hidden])')
+expect Q('.wr-flow-beat-menu').getBoundingClientRect().bottom<=floor
+shot writer-menu-above-keyboard

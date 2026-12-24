@@ -4,7 +4,8 @@
     left: -4px;
     bottom: calc(100% + 8px);
     z-index: 25;
-    height: 36px;
+    min-height: 36px;
+    flex-wrap: wrap;
     margin: 0;
     padding: 0 1px;
     width: max-content;

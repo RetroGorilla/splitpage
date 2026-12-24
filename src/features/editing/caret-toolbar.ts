@@ -162,8 +162,9 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
     if (!range || !cell.contains(range.startContainer)) return false;
     const anchor = caretAnchor(range, cell);
     const origin = wrap.getBoundingClientRect();
-    const spot = toolbarSpot(anchor, bar.offsetWidth, bar.offsetHeight,
-      { left: 0, top: ports.chromeBottom(), right: ports.scriptRight(), bottom: win.innerHeight });
+    const room = { left: 0, top: ports.chromeBottom(), right: ports.scriptRight(), bottom: win.innerHeight };
+    bar.style.maxWidth = Math.max(0, room.right - 2 * EDGE) + "px";
+    const spot = toolbarSpot(anchor, bar.offsetWidth, bar.offsetHeight, room);
     bar.style.setProperty("--caret-x", Math.round(spot.left - origin.left) + "px");
     bar.style.setProperty("--caret-y", Math.round(spot.top - origin.top) + "px");
     bar.toggleAttribute("data-caret-below", spot.below);

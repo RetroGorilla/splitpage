@@ -1,4 +1,5 @@
 import { posToDom } from "../common/cell-dom.ts";
+import { visibleView } from "../common/visible-view.ts";
 
 export interface FlowBeatMenuActions {
   readonly canJoin: (rowId: string) => { readonly back: boolean; readonly next: boolean };
@@ -74,9 +75,12 @@ export function createFlowBeatMenu(root: HTMLElement, actions: FlowBeatMenuActio
   }
 
   function placeAt(rect: DOMRect): void {
+    const view = visibleView(window);
+    menu.style.maxHeight = (view.bottom - view.top) + "px";
     menu.style.left = Math.max(0, Math.min(rect.left, window.innerWidth - menu.offsetWidth)) + "px";
-    const below = rect.bottom + menu.offsetHeight <= window.innerHeight;
-    menu.style.top = Math.max(0, below ? rect.bottom : rect.top - menu.offsetHeight) + "px";
+    const height = menu.offsetHeight;
+    const beside = rect.bottom + height <= view.bottom ? rect.bottom : rect.top - height;
+    menu.style.top = Math.max(view.top, Math.min(beside, view.bottom - height)) + "px";
   }
 
   let keptTop: number | null = null;
