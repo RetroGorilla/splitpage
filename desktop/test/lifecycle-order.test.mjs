@@ -345,16 +345,19 @@ async function sentTo(world, tab, channel) {
 }
 
 for (const reused of [false, true]) {
-  test(`a file that cannot be read gives ${reused ? "the reused" : "its new"} tab back untitled, says so, and opens again later`, async (w) => {
+  test(`a file that is gone when it is read gives ${reused ? "the reused" : "its new"} tab back untitled, says so, and opens again later`, async (w) => {
     const rec = w.window();
     const first = w.tab(rec, "T1");
     first.ready = reused;
-    w.unreadable.add(w.existing);
+    const read = Promise.withResolvers();
+    w.reads.set(w.existing, read);
     const opened = await w.main.routeOpenPath(w.existing, { fromWindowId: rec.id });
     assert.equal(opened?.where, reused ? "this-tab" : "new-tab");
     if (reused) assert.equal(opened.tabId, first.id);
     const failed = w.main.tabs.get(opened.tabId);
     if (!reused) w.main.flushPendingPayload(failed);
+    fs.unlinkSync(w.existing);
+    read.resolve();
     const requestId = await sentTo(w, failed, "splitpage:open-file-started");
     assert.equal(typeof requestId, "number");
     assert.deepEqual(await sentTo(w, failed, "splitpage:open-file-failed"), { name: "present.md", requestId });
@@ -362,7 +365,7 @@ for (const reused of [false, true]) {
     assert.equal(w.sent.some((s) => s.channel === "splitpage:open-file"), false);
 
     failed.pristine = false;
-    w.unreadable.delete(w.existing);
+    fs.writeFileSync(w.existing, "# present\n");
     const again = await w.main.routeOpenPath(w.existing, { fromWindowId: rec.id, fromTabId: failed.id });
     assert.equal(again?.where, "new-tab", "opening the file again is not sent to the untitled tab");
     const retry = w.main.tabs.get(again.tabId);
@@ -429,6 +432,7 @@ test("a file handed over while a tab still reads its own gets a new tab, and a f
   assert.deepEqual(tab.source, { kind: "file", absPath: w.existing });
   const [newer] = fileTabsFor(w, second);
   w.send(newer, "renderer-ready");
+  fs.unlinkSync(w.existing);
   olderRead.reject(new Error("read failed"));
   newerRead.resolve();
   assert.equal((await sentTo(w, newer, "splitpage:open-file")).name, "next.md");
@@ -436,6 +440,7 @@ test("a file handed over while a tab still reads its own gets a new tab, and a f
   w.send(tab, "set-document-state", { fileId: null });
   assert.equal(w.main.routeOpenPath(second, { fromWindowId: rec.id }).where, "other-tab", "the newer path is still claimed");
   w.reads.delete(w.existing);
+  fs.writeFileSync(w.existing, "# present\n");
   assert.notEqual(w.main.routeOpenPath(w.existing, { fromWindowId: rec.id }).where, "other-tab", "the failed path can be opened again");
 });
 
@@ -464,10 +469,13 @@ test("the page settling a failure already sent cannot clear a file claimed since
   w.tab(rec, "T1");
   const second = path.join(w.userData, "next.md");
   fs.writeFileSync(second, "# next\n");
-  w.unreadable.add(w.existing);
+  const read = Promise.withResolvers();
+  w.reads.set(w.existing, read);
   const opened = w.main.routeOpenPath(w.existing, { fromWindowId: rec.id });
   const tab = w.main.tabs.get(opened.tabId);
   w.send(tab, "renderer-ready");
+  fs.unlinkSync(w.existing);
+  read.resolve();
   const failed = await sentTo(w, tab, "splitpage:open-file-failed");
 
   w.main.finishLaunchRestore();
@@ -1404,6 +1412,10 @@ test("closing an untitled tab and cancelling keeps it", async (w) => {
   assert.equal(w.main.tabs.has(w.idOf("T1")), true);
 });
 
+async function soon(done, ms = 3000) {
+  for (const end = Date.now() + ms; !done() && Date.now() < end;) await wait(10);
+}
+
 function tabMenuOf(w) {
   w.main.buildMenu();
   const submenu = w.menu.find((menu) => menu.label === "Tab").submenu;
@@ -1446,10 +1458,10 @@ test("reopening brings back closed files one at a time, newest first, and skips 
   const reopen = tabMenuOf(w)("Reopen Closed Tab");
   assert.equal(reopen.accelerator, "CmdOrCtrl+Shift+T");
   reopen.click();
-  await wait(50);
+  await soon(() => openFiles(w, rec).includes("second.md"));
   assert.deepEqual(openFiles(w, rec).filter(Boolean), ["second.md"]);
   reopen.click();
-  await wait(50);
+  await soon(() => openFiles(w, rec).includes("present.md"));
   assert.deepEqual(openFiles(w, rec).filter(Boolean), ["second.md", "present.md"]);
   const count = rec.tabIds.length;
   reopen.click();
@@ -1475,13 +1487,13 @@ test("reopening goes to a file that is open again, and says so when the file has
   const reopen = tabMenuOf(w)("Reopen Closed Tab");
   const count = rec.tabIds.length;
   reopen.click();
-  await wait(50);
+  await soon(() => rec.activeTabId === again.id);
   assert.equal(rec.activeTabId, again.id);
   assert.equal(rec.tabIds.length, count);
   w.main.finishLaunchRestore();
   await wait(50);
   reopen.click();
-  await wait(50);
+  await soon(() => w.notices.length > 0);
   assert.equal(rec.tabIds.length, count);
   assert.equal(w.notices.at(-1).options.message, "Could not open lost.md.");
   assert.match(w.notices.at(-1).options.detail, /moved or deleted/);
@@ -1514,7 +1526,7 @@ test("reopening while a close still waits for its drive keeps that tab, and an e
     assert.deepEqual(openFiles(w, rec).filter(Boolean), ["present.md"]);
   });
   reopen.click();
-  await wait(50);
+  await soon(() => openFiles(w, rec).includes("old.md"));
   assert.deepEqual(openFiles(w, rec).filter(Boolean), ["present.md", "old.md"]);
 });
 
@@ -1551,7 +1563,7 @@ test("tabs come back in the order their closes were asked for, however long each
   });
   assert.equal(rec.tabIds.length, 1);
   tabMenuOf(w)("Reopen Closed Tab").click();
-  await wait(50);
+  await soon(() => openFiles(w, rec).filter(Boolean).length > 0);
   assert.deepEqual(openFiles(w, rec).filter(Boolean), ["quick.md"]);
 });
 
@@ -1611,7 +1623,7 @@ test("a closed file whose drive is away is reopened without blocking, named as u
     "present.md cannot be reached — the drive or network it is on may be offline."]]);
   assert.equal(rec.tabIds.length, 1);
   reopen.click();
-  await wait(50);
+  await soon(() => openFiles(w, rec).includes("present.md"));
   assert.deepEqual(openFiles(w, rec).filter(Boolean), ["present.md"]);
 });
 
@@ -1668,7 +1680,7 @@ for (const draftKept of [true, false]) {
     if (!draftKept) w.kept.delete(first.id);
     const reopen = tabMenuOf(w)("Reopen Closed Tab");
     reopen.click();
-    await wait(50);
+    await soon(() => openFiles(w, rec).includes("present.md"));
     assert.deepEqual(openFiles(w, rec).filter(Boolean), ["present.md"]);
     const count = rec.tabIds.length;
     reopen.click();
@@ -1729,6 +1741,188 @@ test("a second start during launch does not hurry a window opened after it", asy
   launched.win.emit("ready-to-show");
   later.win.emit("ready-to-show");
   assert.deepEqual(shown, ["launched"]);
+});
+
+test("a file opened from a tab of a closing window into another window's blank tab is not also opened by the tab that asked", async (w) => {
+  const other = closedEarlier(w, "other.md");
+  const a = w.window();
+  const asking = w.tab(a, "T1");
+  asking.ready = true;
+  w.tab(a, "F", { file: w.existing });
+  const blank = w.tab(w.window(), "T2");
+  blank.ready = true;
+  w.main.finishLaunchRestore();
+  await withStat((target, stat) => target === w.existing ? wait(300).then(stat) : stat(), async () => {
+    a.win.close();
+    await wait(50);
+    assert.deepEqual(await w.send(asking, "route-open", { kind: "file", fileId: w.main.fileIds.register(other) }), { where: "other-tab" });
+    assert.deepEqual(fileTabsFor(w, other).map((t) => t.id), [blank.id]);
+    assert.equal((await sentTo(w, blank, "splitpage:open-file")).name, "other.md");
+    await wait(500);
+  });
+});
+
+test("a tab whose page crashes for good while its file is still being read opens with Try again", async (w) => {
+  const tab = w.tab(w.window(), "F", { file: w.existing });
+  const read = Promise.withResolvers();
+  await withStat((target, stat) => target === w.existing ? offline() : stat(), async () => {
+    const crash = () => tab.view.webContents.emit("render-process-gone", {}, { reason: "crashed" });
+    crash();
+    crash();
+    w.reads.set(w.existing, read);
+    w.send(tab, "renderer-ready");
+    crash();
+    assert.equal(tab.crashedNotReloaded, true);
+    read.reject(new Error("read failed"));
+    await wait(60);
+  });
+  w.reads.delete(w.existing);
+  await opensAfterTryAgain(w, tab, "present.md");
+});
+
+for (const why of ["access to it is denied", "a folder now has its name"]) {
+  test(`a file that cannot be read because ${why} leaves an untitled tab, and the tab stays`, async (w) => {
+    const rec = w.window();
+    w.tab(rec, "T1");
+    const read = Promise.withResolvers();
+    w.reads.set(w.existing, read);
+    const tab = w.main.tabs.get(w.main.routeOpenPath(w.existing, { fromWindowId: rec.id }).tabId);
+    w.send(tab, "renderer-ready");
+    if (why === "a folder now has its name") {
+      fs.unlinkSync(w.existing);
+      fs.mkdirSync(w.existing);
+    }
+    const denied = () => Promise.reject(Object.assign(new Error("EPERM: operation not permitted"), { code: "EPERM" }));
+    await withStat((target, stat) => why === "access to it is denied" && target === w.existing ? denied() : stat(), async () => {
+      read.reject(new Error("read failed"));
+      assert.equal((await sentTo(w, tab, "splitpage:open-file-failed")).name, "present.md");
+    });
+    assert.equal(w.main.tabs.get(tab.id), tab);
+    assert.ok(tab.view);
+    assert.equal(tab.source.kind, "blank");
+  });
+}
+
+async function opensAfterTryAgain(w, tab, name) {
+  assert.equal(tab.source.kind, "file", "the tab keeps its file");
+  assert.equal(tab.view, null, "a notice stands in for its page");
+  w.sent.length = 0;
+  tryAgain(w);
+  await wait(50);
+  assert.ok(tab.view);
+  w.send(tab, "renderer-ready");
+  assert.equal((await sentTo(w, tab, "splitpage:open-file")).name, name);
+}
+
+test("a restored tab whose drive went away before it was first shown is kept, and Try again opens it", async (w) => {
+  const r = await restored(w, [{ tabs: [1, 2], active: 2 }]);
+  w.main.finishLaunchRestore();
+  w.unreadable.add(r.paths[0]);
+  await withStat((target, stat) => target === r.paths[0] ? offline() : stat(), async () => {
+    w.main.activateTab(restoreId(1));
+    w.send(r.tab(1), "renderer-ready");
+    await wait(60);
+    await w.main.persistShellState();
+    assert.deepEqual(readState(w).windows[0].tabs.map((t) => t.source.absPath), r.paths.slice(0, 2));
+    assert.equal(w.sent.some((s) => s.channel === "splitpage:open-file-failed"), false);
+  });
+  w.unreadable.delete(r.paths[0]);
+  await opensAfterTryAgain(w, r.tab(1), "restore-1.md");
+});
+
+for (const why of ["its drive is away", "another program holds the file"]) {
+  test(`a page that crashed and reloads while ${why} keeps its tab, and Try again opens it`, async (w) => {
+    const rec = w.window();
+    const tab = w.tab(rec, "F", { file: w.existing });
+    w.unreadable.add(w.existing);
+    await withStat((target, stat) => why === "its drive is away" && target === w.existing ? offline() : stat(), async () => {
+      const old = tab.view.webContents;
+      tab.pristine = false;
+      old.emit("render-process-gone", {}, { reason: "crashed" });
+      old.emit("did-navigate");
+      w.send(tab, "renderer-ready");
+      await wait(60);
+      old.emit("destroyed");
+      assert.equal(w.main.tabs.get(tab.id), tab, "the page that went does not take its tab along");
+    });
+    w.unreadable.delete(w.existing);
+    await opensAfterTryAgain(w, tab, "present.md");
+  });
+}
+
+test("a tab someone typed in while its file was being read keeps its page and its words when the drive goes away", async (w) => {
+  const rec = w.window();
+  const read = Promise.withResolvers();
+  w.reads.set(w.existing, read);
+  const { tabId } = w.main.routeOpenPath(w.existing, { fromWindowId: rec.id });
+  const tab = w.main.tabs.get(tabId);
+  w.send(tab, "renderer-ready");
+  tab.dirty = true;
+  tab.pristine = false;
+  await withStat(offline, async () => {
+    read.reject(new Error("read failed"));
+    assert.equal((await sentTo(w, tab, "splitpage:open-file-failed")).name, "present.md");
+  });
+  assert.ok(tab.view);
+  assert.equal(tab.source.kind, "blank");
+});
+
+for (const via of ["a second start", "Recent"]) {
+  test(`opening a file through ${via} while its tab still closes keeps the tab`, async (w) => {
+    const rec = w.window();
+    const asking = w.tab(rec, "T1");
+    const tab = w.tab(rec, "F", { file: w.existing });
+    w.main.finishLaunchRestore();
+    await withStat((target, stat) => target === w.existing ? wait(300).then(stat) : stat(), async () => {
+      w.main.requestCloseTab(tab.id);
+      await wait(50);
+      if (via === "Recent") {
+        const answer = await w.send(asking, "route-open", { kind: "file", fileId: w.main.fileIds.register(w.existing) });
+        assert.deepEqual(answer, { where: "other-tab" });
+      } else w.app.emit("second-instance", {}, ["electron", "app", w.existing], w.userData);
+      await wait(700);
+    });
+    assert.equal(w.main.tabs.get(tab.id), tab);
+    assert.equal(rec.activeTabId, tab.id);
+  });
+}
+
+for (const another of [true, false]) {
+  test(`a file handed over while the window in use still closes opens ${another ? "in the other window" : "there, and the window stays"}`, async (w) => {
+    const other = closedEarlier(w, "other.md");
+    const a = w.window();
+    const tab = w.tab(a, "F", { file: w.existing });
+    const b = another ? w.window() : null;
+    if (b) w.tab(b, "T1");
+    w.main.finishLaunchRestore();
+    a.win.emit("focus");
+    await slowDrive(300, async () => {
+      a.win.close();
+      await wait(50);
+      w.app.emit("second-instance", {}, ["electron", "app", other], w.userData);
+      await wait(700);
+    });
+    assert.equal(a.win.destroyed, another);
+    assert.equal(w.main.tabs.has(tab.id), !another);
+    assert.deepEqual(fileTabsFor(w, other).map((t) => t.windowId), [(b ?? a).id]);
+  });
+}
+
+test("a file handed over while the shown blank tab closes with others gets a tab of its own", async (w) => {
+  const other = closedEarlier(w, "other.md");
+  const rec = w.window();
+  const kept = w.tab(rec, "K", { file: closedEarlier(w, "kept.md") });
+  w.tab(rec, "F", { file: w.existing });
+  const blank = w.tab(rec, "T1");
+  blank.ready = true;
+  w.main.finishLaunchRestore();
+  await slowDrive(300, async () => {
+    closeOthersOf(w, kept);
+    await wait(50);
+    w.app.emit("second-instance", {}, ["electron", "app", other], w.userData);
+    await wait(700);
+  });
+  assert.deepEqual(openFiles(w, rec), ["kept.md", "other.md"]);
 });
 
 for (const answer of ["cancel", "discard"]) {
