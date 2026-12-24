@@ -14,16 +14,16 @@
   .comments-filter-menu > select, .comment-assign > select { field-sizing: content; }
   .comments-filter-menu > select { padding-left: var(--space-10); }
 
-  #comments-list { padding: var(--space-16); }
+  #comments-list { padding: var(--space-16); position: relative; }
   .comments-hint { margin: 0; padding: 0 var(--space-4); font-size: 12.5px; line-height: 18px; color: var(--text-faint); }
 
-  .comment-card {
+  :is(.comment-card, .comment-leaving) {
     border: 1px solid var(--border-strong);
     border-radius: var(--radius);
     background: var(--surface-2);
     margin-bottom: var(--space-12);
   }
-  .comment-card.is-resolved > :not(.comment-foot) { opacity: 0.6; }
+  :is(.comment-card, .comment-leaving).is-resolved > :not(.comment-foot) { opacity: 0.6; }
   .comment-card.is-jumpable { cursor: pointer; }
   .comment-card.is-jumpable:hover { border-color: var(--text-faint); }
 

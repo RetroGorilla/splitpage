@@ -12,7 +12,7 @@
   }
   .prompter-guide {
     position: absolute;
-    left: 0; right: 0; top: 50%;
+    left: 0; right: 0; top: calc(50% + (var(--pp-over-bottom, 0px) - var(--pp-over-top, 0px)) / 2);
     height: 1px;
     pointer-events: none;
   }
@@ -300,15 +300,32 @@
   }
 
   .prompter-bar .close-btn .pp-icon { display: none; }
-  .prompter.pp-controls-hidden .prompter-foot { display: none; }
+  .prompter.pp-controls-hidden .prompter-foot {
+    position: absolute;
+    left: 0; right: 0; bottom: 0;
+    visibility: hidden;
+    opacity: 0;
+    pointer-events: none;
+  }
   .prompter.pp-controls-hidden .prompter-top {
     position: absolute;
-    top: 0; left: 0; right: 0;
+    top: var(--pp-nav-h, 0px); left: 0; right: 0;
     border-bottom-color: transparent;
     background: transparent;
     pointer-events: none;
   }
-  .prompter.pp-controls-hidden .pp-where, .prompter.pp-controls-hidden .pp-clock { visibility: hidden; }
+  .prompter.pp-controls-hidden .pp-where, .prompter.pp-controls-hidden .pp-clock { visibility: hidden; opacity: 0; }
+  .prompter .pp-where, .prompter .pp-clock { transition: opacity calc(var(--dur-move) - 20ms) var(--ease-standard); }
+  .prompter.pp-controls-hidden :is(.pp-where, .pp-clock) {
+    transition: opacity calc(var(--dur-move) - 20ms) var(--ease-standard), visibility 0s linear calc(var(--dur-move) - 20ms);
+  }
+  .prompter.pp-controls-hidden .prompter-foot {
+    transition: opacity calc(var(--dur-move) - 20ms) var(--ease-standard), visibility 0s linear calc(var(--dur-move) - 20ms);
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .prompter .pp-where, .prompter .pp-clock, .prompter.pp-controls-hidden :is(.pp-where, .pp-clock),
+    .prompter.pp-controls-hidden .prompter-foot { transition: none; }
+  }
   .pp-show-controls {
     position: absolute;
     right: var(--space-16);
