@@ -119,6 +119,8 @@ expect window.__last === ''
 # and a dot takes the name back when the room returns
 eval (function(){ var W=window; W.__chip=async function(w){ await W.__at(w); var d=W.__d(); var c=d.getElementById('identity-chip'), n=d.getElementById('identity-name'); var dot=c.classList.contains('is-dot'); var ok=dot ? (n.getBoundingClientRect().width<=1 && Math.round(c.getBoundingClientRect().width)===32) : n.scrollWidth<=n.clientWidth; W.__last=ok ? '' : w+': '+(dot?'dot':'name')+' '+n.clientWidth+' of '+n.scrollWidth+'px'; return dot ? 'dot' : 'name'; }; return true; })()
 expect true
+# with Hide filmed in the bar, as a script with filmed beats has it
+eval window.__d().getElementById('hide-shot-toggle').hidden = false
 eval window.__chip(1150)
 expect window.__last === ''
 eval window.__chip(1180)
@@ -135,6 +137,7 @@ eval window.__chip(1150)
 eval window.__chip(1920).then(function(shows){ window.__shows = shows; return shows; })
 expect window.__shows == name
 expect window.__last === ''
+eval window.__d().getElementById('hide-shot-toggle').hidden = true
 # the whole title is the tooltip, and is there once clicked into
 eval (function(){ var t=window.__d().getElementById('doc-title'); t.dispatchEvent(new MouseEvent('mouseenter')); return t.title; })()
 expect window.__d().getElementById('doc-title').title === 'The Long Road Home: Episode Four of the Documentary Series!!'
