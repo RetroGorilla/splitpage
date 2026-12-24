@@ -1,6 +1,8 @@
 import { createWorkspaceViewStore } from "../application/preferences/workspace.ts";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after } from "node:test";
+import { readFileSync } from "node:fs";
+import { PERSON_COLORS } from "../core/document/person-colors.ts";
 import assert from "node:assert/strict";
 import { onPreferenceChange, preferences, viewFlags } from "../bootstrap/wiring/preferences-owner.ts";
 import { createTableColumnLayouts, TABLE_COLUMN_LAYOUTS_KEY } from "../application/preferences/table-column-layout.ts";
@@ -299,30 +301,78 @@ test("app data: a setting already chosen on this device is not changed by an imp
   }
 });
 
-test("another tab updates Hide filmed, the rundown and the three Present switches", () => {
+test("another tab's change to every preference reaches what Settings shows and what the screen uses", () => {
+  const source = readFileSync(new URL("../application/preferences/preferences.ts", import.meta.url), "utf8");
+  const block = source.slice(source.indexOf("const KEYS = Object.freeze({"));
+  const keys = new Map([...block.slice(0, block.indexOf("});")).matchAll(/(\w+): "(splitpage-[a-z-]+)"/g)].map((m) => [m[1], m[2]]));
   const prompter = prompterControls();
-  const changed = ["hide-shot", "rundown-min", "prompter-mirror", "prompter-flip", "prompter-scene-mode"];
-  const values = () => [
-    viewFlags().hideShot(),
-    document.getElementById("rundown").classList.contains("is-min"),
-    prompter.mirror(),
-    prompter.flip(),
-    prompter.beatMode()
-  ];
-  const publish = (value) => {
-    for (const name of changed) {
-      const key = "splitpage-" + name;
-      localStorage.setItem(key, value);
-      window.dispatchEvent(new window.StorageEvent("storage", { key, newValue: value, storageArea: localStorage }));
-    }
+  const root = document.documentElement;
+  const owner = (name) => preferences()[name]();
+  const box = (id) => () => document.getElementById("settings-" + id).checked;
+  const field = (id) => () => document.getElementById("settings-" + id).value;
+  const radio = (name) => () => document.querySelector('input[name="settings-' + name + '"]:checked')?.value;
+  const color = PERSON_COLORS[3];
+  const walk = {
+    autosave: ["0", false, () => owner("autosave"), box("autosave")],
+    clock: ["24", "24", () => owner("clock"), radio("clock")],
+    commentAuthor: ["Ada", "Ada", () => owner("commentAuthor"), field("name")],
+    commentsSort: ["recent", "recent", () => commentSorting.current()],
+    commentFilter: ['{"mode":"all","assignee":""}', "all", () => owner("commentFilter").mode],
+    compactBeats: ["1", true, () => document.getElementById("root").classList.contains("is-compact-beats"), box("compact-beats")],
+    defaultWpm: ["230", 230, () => owner("defaultWpm"), () => Number(field("default-wpm")())],
+    desktopNotice: ["1", true, () => owner("desktopNoticeDismissed")],
+    exportDirections: ["1", true, () => owner("exportDirections")],
+    hideShot: ["1", true, () => viewFlags().hideShot(), box("hide-shot")],
+    microphone: ["desk-mic", "desk-mic", () => owner("microphone")],
+    onboarding: ['{"v":1,"done":true}', true, () => owner("onboarding").done],
+    panelGrouping: ['{"broll":"by-scene"}', "by-scene", () => brollView.current().group],
+    personColor: [color, color, () => owner("myColor"), radio("person-color")],
+    prompterColor: ["mint", "mint", () => document.getElementById("prompter").dataset.textColor],
+    prompterFlip: ["1", true, () => prompter.flip(), box("prompter-flip")],
+    prompterMirror: ["1", true, () => prompter.mirror(), box("prompter-mirror")],
+    prompterSceneMode: ["1", true, () => prompter.beatMode(), box("prompter-scene")],
+    rundownMin: ["1", true, () => document.getElementById("rundown").classList.contains("is-min"), box("rundown-min")],
+    scriptScale: ["1.35", "1.35", () => document.getElementById("root").style.getPropertyValue("--script-scale"),
+      () => String(field("script-scale")() / 100)],
+    tagIcons: ["1", true, () => root.hasAttribute("data-tag-icons"), box("tag-icons")],
+    taggingHelp: ["1", "1", () => localStorage.getItem(keys.get("taggingHelp"))],
+    theme: ["dark", "dark", () => root.dataset.theme, radio("theme")],
+    tourDone: ["1", "1", () => localStorage.getItem(keys.get("tourDone"))],
+    videoThumbs: ["0", false, () => owner("videoThumbs"), box("video-thumbs")],
+    writerSize: ["26", "26", () => String(owner("writerSize")), field("writer-size")]
   };
+  assert.deepEqual(Object.keys(walk).sort(), [...keys.keys()].sort());
+  const publish = (name, value) => {
+    const key = keys.get(name);
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+    window.dispatchEvent(new window.StorageEvent("storage", { key, newValue: value, storageArea: localStorage }));
+  };
+  localStorage.clear();
+  const scroll = window.Element.prototype.scrollIntoView;
+  window.Element.prototype.scrollIntoView = () => {};
+  const fromPoint = document.elementFromPoint;
+  document.elementFromPoint = () => null;
+  prompter.openPrompter();
+  window.__settingsTest.open();
   try {
-    publish("1");
-    assert.deepEqual(values(), Array(5).fill(true));
+    for (const [name, [stored, shown, screen, settings]] of Object.entries(walk)) {
+      publish(name, stored);
+      assert.equal(screen(), shown, name + " on screen");
+      if (settings) assert.equal(settings(), shown, name + " in Settings");
+    }
+    for (const [name, [stored]] of Object.entries(walk)) {
+      assert.equal(localStorage.getItem(keys.get(name)), stored, name + " was written over");
+    }
   } finally {
-    publish("0");
+    window.__settingsTest.close();
+    prompter.closePrompter();
+    window.Element.prototype.scrollIntoView = scroll;
+    for (const name of Object.keys(walk)) publish(name, null);
+    document.elementFromPoint = fromPoint;
   }
-  assert.deepEqual(values(), Array(5).fill(false));
+  assert.equal(prompter.mirror(), false);
+  assert.equal(viewFlags().hideShot(), false);
 });
 
 test("Writer applies text size from another tab while it is open", (t) => {

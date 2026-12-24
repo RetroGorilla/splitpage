@@ -3,6 +3,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import type { DocumentView } from "../../../src/application/session/document-session.ts";
+import { createRowDrag } from "../../../src/application/editing/row-drag.ts";
 import { createActionRegistry, registerAll } from "../../../src/application/actions.ts";
 import { rundownMinimizeActions, rundownBeatActions } from "../../../src/features/rundown/actions.ts";
 import type { RundownControls } from "../../../src/features/rundown/actions.ts";
@@ -16,6 +17,7 @@ function setup(initial: DocumentView | null = null) {
   const stored: boolean[] = [];
   let minimized = false;
   const drag: string[] = [];
+  const rowDrag = createRowDrag();
   const changes = fakePreferenceChanges();
   const actions = fakeActions();
   const source = fakeDocument(initial);
@@ -26,13 +28,13 @@ function setup(initial: DocumentView | null = null) {
       productionReaders: {} as RundownPorts["text"]["productionReaders"],
       cacheSeal: ((value: unknown) => value) as RundownPorts["text"]["cacheSeal"]
     },
-    rowDrag: { dragging: () => null, end: () => { drag.push("end"); } },
+    rowDrag: { ...rowDrag, end: () => { drag.push("end"); rowDrag.end(); } },
     cells: { moveRow: (rowId, targetId, after) => { drag.push(`move ${rowId} ${targetId} ${String(after)}`); } },
     actions: actions.actions,
     minimized: { rundownMin: () => minimized, setRundownMin: (on) => { minimized = on; stored.push(on); } },
     changes: changes.changes
   };
-  return { stored, drag, changes, actions, source, store: (on: boolean) => { minimized = on; }, owner: mountRundown(ports) };
+  return { stored, drag, rowDrag, changes, actions, source, store: (on: boolean) => { minimized = on; }, owner: mountRundown(ports) };
 }
 
 test("rundown: the toggle runs its action and minimising stores through the preference port", () => {
@@ -79,6 +81,19 @@ test("rundown: going to a scene reveals it through the reveal-row action and foc
   assert.deepEqual(actions.calls, [{ id: "reveal-row", source: "button", input: "r1" }]);
   assert.equal(document.activeElement, cell);
   owner.dispose();
+});
+
+test("rundown: a remote minimisation waits for the beat drag to end", (t) => {
+  const { stored, changes, owner, rowDrag, store } = setup();
+  t.after(() => owner.dispose());
+  rowDrag.start("r1");
+  store(true);
+  changes.emit({ name: "rundownMin", value: "1", elsewhere: true });
+  assert.equal(isRundownMinimized(), false);
+  assert.equal(rowDrag.dragging(), "r1");
+  rowDrag.end();
+  assert.equal(isRundownMinimized(), true);
+  assert.deepEqual(stored, []);
 });
 
 test("rundown: keyboard activation keeps the existing jump and focuses the beat", () => {
