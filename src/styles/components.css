@@ -348,7 +348,6 @@
 :where(select.ui-select:focus-visible) { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 :where(select.ui-select) option { background: var(--surface); color: var(--text); }
 .btn-ghost { border-color: transparent; background: transparent; }
-.col-lamp { flex: none; width: 8px; height: 8px; border-radius: 50%; }
 .status-btn {
   display: inline-flex;
   align-items: center;

@@ -77,7 +77,7 @@
 
 .sheet .sheet-button:disabled { opacity: 0.65; cursor: default; }
 .sheet .sheet-button:hover:not(:disabled) { background: var(--hover); color: var(--text); }
-.sheet :is(.sheet-reset, .sheet-clear-search, .active-bar .sheet-button, .sheet-insp-header .sheet-button) {
+.sheet :is(.sheet-reset, .sheet-clear-search, .active-bar .sheet-button) {
   border-color: transparent;
   background: transparent;
 }
@@ -157,7 +157,7 @@
   flex: none;
   align-items: center;
   justify-content: space-between;
-  padding: 6px 12px;
+  padding: 5px 6px 5px 12px;
   border-bottom: 1px solid var(--border);
   color: var(--text-dim);
 }
@@ -229,6 +229,7 @@
 
 .sheet .stbl tr.sgrp td { background: var(--bg); color: var(--text-dim); font-weight: 600; }
 .sheet .stbl tr.srow { cursor: pointer; }
+.sheet .stbl tr.srow > td { height: 44px; padding-block: var(--space-4); }
 .sheet .stbl tr.srow:hover td { background: var(--hover); }
 .sheet .stbl tr.srow.active td { background: var(--visual-soft); }
 .sheet .stbl tr.srow.is-reshoot:not(.active) td { background: var(--danger-soft); }
