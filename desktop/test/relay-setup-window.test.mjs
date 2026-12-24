@@ -86,11 +86,35 @@ test("the built window carries the app's tokens and may load only the app's font
   const response = await setup.serve(new URL(page), "GET");
   const policy = response.headers.get("content-security-policy");
   assert.deepEqual([...policy.matchAll(/https:\/\/[^\s;]+/g)].map(match => match[0]), ["https://fonts.googleapis.com", "https://fonts.gstatic.com"]);
-  const outside = [...new JSDOM(await response.text()).window.document.querySelectorAll("link[href^='http']")];
-  assert.deepEqual(outside.map(link => new URL(link.href).origin), ["https://fonts.googleapis.com"]);
   assert.equal(win.options.useContentSize, true);
   win.close();
   await closed;
+});
+
+test("a font server that never answers cannot hold back the window's first show or its keys and buttons", async () => {
+  const { setup, win } = openFixture();
+  const html = await (await setup.serve(new URL(page), "GET")).text();
+  win.close();
+  assert.doesNotMatch(html, /https?:\/\//);
+  const dom = new JSDOM(html, { url: page, runScripts: "outside-only" });
+  const { window } = dom;
+  const dispose = window.close.bind(window);
+  let closeCount = 0;
+  window.close = () => { closeCount++; };
+  window.require = () => ({ ipcRenderer: { invoke: async () => "saved" } });
+  const added = [];
+  const append = window.document.head.append.bind(window.document.head);
+  window.document.head.append = link => {
+    window.document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape" }));
+    window.document.querySelector("#cancel").click();
+    added.push([link.rel, new URL(link.href).origin, closeCount]);
+    append(link);
+  };
+  const load = new Promise(resolve => window.addEventListener("DOMContentLoaded", resolve));
+  window.eval(collaborationPreload("relay-setup-preload", true).replace("location.origin", JSON.stringify(RELAY_SETUP_ORIGIN)));
+  await load;
+  assert.deepEqual(added, [["stylesheet", "https://fonts.googleapis.com", 2]]);
+  dispose();
 });
 
 test("the setup window may submit credentials solely from its live top frame", async () => {

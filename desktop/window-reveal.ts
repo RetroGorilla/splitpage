@@ -10,14 +10,16 @@ type RevealReason = "content" | "fallback" | "failed" | "dialog" | "asked";
 
 interface Held {
   maximize: boolean;
+  quiet: boolean;
   shellReady: boolean;
   painted: boolean;
   timer: ReturnType<typeof setTimeout> | undefined;
   awake: Set<WebContents>;
 }
 
-function createWindowReveal({ show, throttle }: {
-  show: (win: BrowserWindow, maximize: boolean) => void;
+function createWindowReveal({ focused, hidden, throttle }: {
+  focused: () => BrowserWindow | null;
+  hidden: boolean;
   throttle: boolean;
 }) {
   const held = new Map<BrowserWindow, Held>();
@@ -32,18 +34,34 @@ function createWindowReveal({ show, throttle }: {
     return entry;
   }
 
+  // why: a window that turns up after another of its launch must not take the keys from the person typing in that one
+  function show(win: BrowserWindow, { maximize, quiet }: Held): void {
+    if (hidden) return;
+    const front = quiet ? focused() : null;
+    if (maximize) win.maximize();
+    if (!quiet) {
+      win.show();
+      return;
+    }
+    win.showInactive();
+    // why: Windows gives a window the focus as it maximizes it, so the one in front takes it straight back
+    front?.moveTop();
+    front?.focus();
+  }
+
   function now(win: BrowserWindow, reason: RevealReason): void {
     const entry = forget(win);
     if (!entry || win.isDestroyed()) return;
+    if (!entry.quiet) for (const other of held.values()) other.quiet = true;
     shown.push({ window: win.id, reason });
-    show(win, entry.maximize);
+    show(win, entry);
     for (const contents of entry.awake) {
       if (throttle && !contents.isDestroyed()) contents.setBackgroundThrottling(true);
     }
   }
 
   function hold(win: BrowserWindow, maximize: boolean): void {
-    const entry: Held = { maximize, shellReady: false, painted: false, timer: undefined, awake: new Set() };
+    const entry: Held = { maximize, quiet: false, shellReady: false, painted: false, timer: undefined, awake: new Set() };
     held.set(win, entry);
     win.once("closed", () => { forget(win); });
     win.once("ready-to-show", () => {

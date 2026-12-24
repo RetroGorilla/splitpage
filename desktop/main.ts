@@ -221,11 +221,8 @@ if (TEST_MODE) {
 }
 
 const windowReveal = createWindowReveal({
-  show: (win, maximize) => {
-    if (TEST_MODE) return;
-    if (maximize) win.maximize();
-    win.show();
-  },
+  focused: () => BrowserWindow.getFocusedWindow(),
+  hidden: TEST_MODE,
   throttle: !TEST_MODE || Number(process.env.SPLITPAGE_TEST_TAB_SUSPEND_MS) > 0
 });
 

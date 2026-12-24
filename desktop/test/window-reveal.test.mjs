@@ -9,11 +9,23 @@ const { createWindowReveal } = require("../window-reveal.ts");
 
 let nextId = 0;
 
+let desk;
+
 function window_() {
   const win = new EventEmitter();
   win.id = ++nextId;
   win.destroyed = false;
   win.isDestroyed = () => win.destroyed;
+  const take = () => {
+    if (desk.focused !== win) desk.taken.push(win.id);
+    desk.focused = win;
+  };
+  win.maximized = false;
+  win.maximize = () => { win.maximized = true; take(); };
+  win.show = () => { desk.shows.push([win.id, win.maximized]); take(); desk.top = win; };
+  win.showInactive = () => { desk.shows.push([win.id, win.maximized]); desk.top = win; };
+  win.moveTop = () => { desk.top = win; };
+  win.focus = take;
   return win;
 }
 
@@ -31,10 +43,56 @@ function page() {
 
 function fixture(t, throttle = true) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const shows = [];
-  const reveal = createWindowReveal({ show: (win, maximize) => shows.push([win.id, maximize]), throttle });
-  return { reveal, shows, reasons: () => reveal.shown().map((entry) => entry.reason) };
+  desk = { shows: [], taken: [], focused: null, top: null };
+  const reveal = createWindowReveal({ focused: () => desk.focused, hidden: false, throttle });
+  return { reveal, shows: desk.shows, reasons: () => reveal.shown().map((entry) => entry.reason) };
 }
+
+test("a window that turns up later leaves the focus and the front with the first one shown", async (t) => {
+  for (const maximize of [false, true]) {
+    await t.test(maximize ? "restored maximized" : "restored", (t) => {
+      const { reveal, shows } = fixture(t);
+      const slow = window_(), quick = window_();
+      reveal.hold(slow, maximize);
+      reveal.hold(quick, false);
+      slow.emit("ready-to-show");
+      quick.emit("ready-to-show");
+      reveal.now(quick, "content");
+      desk.taken.length = 0;
+      t.mock.timers.tick(1500);
+      assert.deepEqual(shows, [[quick.id, false], [slow.id, maximize]]);
+      assert.equal(desk.focused, quick);
+      assert.equal(desk.top, quick);
+      assert.deepEqual(desk.taken, maximize ? [slow.id, quick.id] : []);
+    });
+  }
+});
+
+test("a later window of a launch takes nothing from another app, and a window opened afterwards is focused", (t) => {
+  const { reveal } = fixture(t);
+  const first = window_(), second = window_();
+  reveal.hold(first, false);
+  reveal.hold(second, false);
+  reveal.now(first, "content");
+  desk.focused = null;
+  const opened = window_();
+  reveal.hold(opened, false);
+  reveal.now(second, "content");
+  assert.equal(desk.focused, null);
+  reveal.now(opened, "content");
+  assert.equal(desk.focused, opened);
+});
+
+test("a test build shows no window at all", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  desk = { shows: [], taken: [], focused: null, top: null };
+  const reveal = createWindowReveal({ focused: () => null, hidden: true, throttle: true });
+  const win = window_();
+  reveal.hold(win, true);
+  reveal.now(win, "asked");
+  assert.deepEqual([desk.shows, desk.taken], [[], []]);
+  assert.equal(reveal.shown().length, 1);
+});
 
 test("a window is shown once, when both its own page and the tab's page have painted", async (t) => {
   for (const shellFirst of [true, false]) {

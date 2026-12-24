@@ -105,6 +105,7 @@ function loadMain(world) {
     return win;
   }
   BrowserWindow.getAllWindows = () => windows.filter((w) => !w.destroyed);
+  BrowserWindow.getFocusedWindow = () => null;
 
   function WebContentsView() {
     const view = { webContents: makeContents(), setBackgroundColor: noop, setBounds: noop, setVisible: noop };
