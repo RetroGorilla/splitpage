@@ -1,6 +1,5 @@
 import type { NoticePort } from "../../application/effects/ports.ts";
 import { PATH_MAX, cappedLongText, cappedText, typedText } from "../../core/document/text-policy.ts";
-import { isTagSplitFrom, registryKey } from "../../core/document/tags.ts";
 import { keepTypedFrom, sameSpot, typedFrom } from "../common/open-boxes.ts";
 import type { TextBox } from "../common/open-boxes.ts";
 import { noteToSave, overwriting } from "../common/same-box.ts";
@@ -21,27 +20,8 @@ interface FieldTarget {
   readonly place: object | null;
 }
 
-interface PlaceNow {
-  readonly rowId: string;
-  readonly field: string;
-  readonly text: string;
-  readonly item: { readonly id: string | null; readonly name: string; readonly cat: { readonly id: string } };
-}
-
-// why: a place gets its own item when its details first differ, and words held under its old key belong to that item.
-// The key holds the item it had, the beat and cell, and for a repeat in one cell its number, their count and its words
-export function recordOfPlace(record: string, places: readonly PlaceNow[]): string | null {
-  const [itemKey, rowId, field, ordinal, count, words] = JSON.parse(record) as [string, string, string, number?, number?, string?];
-  const found = places.filter(({ item, rowId: row, field: cell }) => row === rowId && cell === field &&
-    itemKey.startsWith(item.cat.id + " ") &&
-    (registryKey(item.cat.id, item.name) === itemKey || isTagSplitFrom(item.name, itemKey.slice(item.cat.id.length + 1))));
-  const place = found.length === (count ?? 1) ? found[ordinal ?? 0] : undefined;
-  return place && (words === undefined || place.text === words) ? place.item.id : null;
-}
-
 export interface HeldFieldPorts<T extends FieldTarget> {
   readonly drafts: () => Pick<TypedDrafts, "submit" | "draft" | "revise" | "from">;
-  readonly follow: () => void;
   readonly target: (key: string) => T | null;
   readonly targetByRecord: (record: string) => T | null;
   readonly write: (target: T, change: { readonly notes: string } | { readonly path: string }, saveNow: boolean) => { readonly held: boolean };
@@ -84,7 +64,6 @@ export function createTagFieldWrites<T extends FieldTarget>(ports: HeldFieldPort
   // why: held words are weighed against what they were typed over, as a co-writer may have saved since.
   // An open box knows that itself; the draft's memory of it is for words with no box to ask
   function submit(field: TagField, key: string, record: string, text: string, saveNow = false, typed?: TextBox): TypedWrite {
-    ports.follow();
     const drafts = ports.drafts(), box = BOX[field];
     const find = (): T | null => ports.shared() && record ? ports.targetByRecord(record) : ports.target(key);
     const now = find(), stored = now && ports.shared() ? storedText(field, now) : null;
@@ -129,7 +108,6 @@ export function createTagFieldWrites<T extends FieldTarget>(ports: HeldFieldPort
   return Object.freeze({
     submit,
     set: (field: TagField, key: string, text: string, resubmit: boolean, box?: TextBox): void => {
-      ports.follow();
       const target = ports.target(key);
       if (!target) return;
       const record = recordOf(key, target);
@@ -141,7 +119,6 @@ export function createTagFieldWrites<T extends FieldTarget>(ports: HeldFieldPort
       submit(field, key, record, text, field === "path" && resubmit, box);
     },
     draft: (field: TagField, key: string | null, box?: TextBox): string | null => {
-      ports.follow();
       const target = key === null ? null : ports.target(key);
       if (key === null || !target || !ports.shared()) return null;
       const record = recordOf(key, target), drafts = ports.drafts();

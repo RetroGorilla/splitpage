@@ -39,7 +39,7 @@ import { ROW_STATUSES, rowStatus, TAG_CATEGORIES, TAG_STATUSES, groupTagsByCateg
 import { cssAttr } from "../common/dom.ts";
 import { jumpBehavior } from "../common/motion.ts";
 import { idMap } from "../../core/document/id-map.ts";
-import { createTagFieldWrites, recordOfPlace, tagFieldOf } from "./held-fields.ts";
+import { createTagFieldWrites, tagFieldOf } from "./held-fields.ts";
 import { PATH_MAX, cappedLongText, cappedText, escapeHtml, typedText, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
 import type { TagCategoryId } from "../../core/document/tags.ts";
 import { planQuickAdd, rebasedQuickAdd } from "../../core/production/tags.ts";
@@ -750,17 +750,8 @@ function typed(): TypedDrafts {
 
 const { draw: withTagDraftRecords, shown: shownRecord } = createTagDraftRecords(record => ports?.shared.native?.()?.canonicalTagId(record));
 
-function recordNow(record: string): string {
-  if (!record.startsWith("[")) return shownRecord(record);
-  return findTagTarget(record) ? record : recordOfPlace(record, tagPlaces()) ?? record;
-}
-
-function followRecords(): void {
-  if (sharedRegistryLife()) typed().follow(recordNow);
-}
-
 const fields = createTagFieldWrites<TagTarget>({
-  follow: followRecords, drafts: typed, target: findTagTarget, targetByRecord, write: (target, change, saveNow) => updateTargets([target], change, saveNow),
+  drafts: typed, target: findTagTarget, targetByRecord, write: (target, change, saveNow) => updateTargets([target], change, saveNow),
   shared: () => !!sharedRegistryLife(), notices: () => (ports as TagPanelPorts).notices
 });
 
@@ -934,7 +925,7 @@ function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (
   }
   // why: a box nobody typed in says nothing about the words held for its item, so a redraw never lets go of them
   if (shared) for (const el of boxes) if (el.classList.contains("tag-notes-input") && unsavedTyping(el)) reviseTagBox(el);
-  followRecords();
+  typed().follow(shownRecord);
   typed().letGo(alreadyStored);
   if (shared) renamingFollows();
   const kept = boxes.flatMap(el => {
@@ -992,7 +983,6 @@ function openTagBoxes(): TypedBox[] {
 
 // why: a hidden panel is not drawn again after a write, so there the draft counts and not the box
 function undrawnDrafts(): readonly TypedDraft[] {
-  followRecords();
   const drawn = heldTagBoxes().filter(el => onScreen(el));
   return typed().held().filter(draft => tagWordsWait(draft.box, draft.record) && !drawn.some(el => el.value === draft.text));
 }
