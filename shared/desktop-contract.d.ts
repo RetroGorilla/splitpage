@@ -250,6 +250,7 @@ export interface DesktopWireVoiceEvent {
 export interface DesktopWireShellState {
   windowId: string;
   activeTabId: string | null;
+  behind?: boolean;
   tabs: { tabId: string; title: string; dirty: boolean; crashed: boolean; pristine: boolean; fullPathForTooltip: unknown }[];
 }
 
@@ -258,6 +259,7 @@ export interface DesktopWireTestShellArgs {
   tabId?: string;
   index?: number;
   label?: string;
+  active?: boolean;
 }
 
 export interface DesktopWirePathReveal {
@@ -266,7 +268,7 @@ export interface DesktopWirePathReveal {
 }
 
 export type DesktopWireTestShellResult = DesktopWireShellState | string | boolean | null | string[] | DesktopWirePathReveal[] |
-  { browser: string; url: string }[] |
+  { browser: string; url: string }[] | { window: number; reason: string }[] | { label: string; enabled: boolean }[] |
   { windows: { windowId: string; activeTabId: string | null; tabs: { tabId: string; title: string; dirty: boolean; pristine: boolean; path: unknown }[] }[] } |
   { listening: boolean; port: number | null; shares: string[]; voiceStreams?: number } |
   { available: boolean; running: boolean; tabId: string | null; session: number | null; pid: number | null | undefined; started: number };
@@ -407,6 +409,7 @@ export interface DesktopIpcContract {
   "splitpage:tabstrip-reorder": DesktopChannelCall<[string, number], void>;
   "splitpage:tabstrip-move-here": DesktopChannelCall<[string, number], void>;
   "splitpage:tabstrip-tear-off": DesktopChannelCall<[string, number, number], void>;
+  "splitpage:tabstrip-menu": DesktopChannelCall<[string], void>;
   "splitpage:tabstrip-state": DesktopChannelCall<[DesktopWireShellState | null], void>;
   "splitpage:test-request-close": DesktopChannelCall<[], void>;
   "splitpage:test-request-close-tab": DesktopChannelCall<[], void>;
@@ -437,4 +440,5 @@ export interface DesktopTabStripBridge {
   reorderTab: (...args: DesktopIpcArgs<"splitpage:tabstrip-reorder">) => DesktopIpcResult<"splitpage:tabstrip-reorder">;
   moveTabHere: (...args: DesktopIpcArgs<"splitpage:tabstrip-move-here">) => DesktopIpcResult<"splitpage:tabstrip-move-here">;
   tearOffToNewWindow: (...args: DesktopIpcArgs<"splitpage:tabstrip-tear-off">) => DesktopIpcResult<"splitpage:tabstrip-tear-off">;
+  openTabMenu: (...args: DesktopIpcArgs<"splitpage:tabstrip-menu">) => DesktopIpcResult<"splitpage:tabstrip-menu">;
 }
