@@ -17,11 +17,28 @@ open
 viewport 1400 900
 goto /index.html
 wait document.querySelectorAll('#rows .row').length > 0
-wait document.querySelectorAll('#rundown .rd-block').length === document.querySelectorAll('#rows .row').length
+wait document.querySelectorAll('#rundown .rd-seg').length === document.querySelectorAll('#rows .row').length
 
-# --- off by default, and the controls say so --------------------------------
+# --- the thin line by default, and the controls say so -----------------------
 expect localStorage.getItem('splitpage-rundown-min') === null
-expect !document.getElementById('rundown').classList.contains('is-min')
+expect document.getElementById('rundown').classList.contains('is-min')
+expect document.querySelector('#rundown .rundown-toggle').getAttribute('aria-expanded') == false
+expect document.querySelector('#rundown .rundown-toggle').textContent == Show rundown
+# the script's length stays readable on the line
+expect document.getElementById('runtime-total').getBoundingClientRect().width > 10 && /^\d+:\d\d$/.test(document.getElementById('runtime-total').textContent)
+# a page that is loading never paints the full strip first
+eval window.paints=[];new Promise(done=>{const f=document.createElement('iframe');f.style.cssText='position:fixed;inset:0;width:1400px;height:900px';const look=()=>{const s=f.contentDocument&&f.contentDocument.getElementById('rundown');if(s&&s.getBoundingClientRect().height>0)paints.push(s.classList.contains('is-min')&&s.getBoundingClientRect().height<=34);if(paints.length>=30){f.remove();done(true);}else requestAnimationFrame(look);};f.src='/index.html';document.body.appendChild(f);requestAnimationFrame(look);})
+expect paints.length === 30 && paints.every(Boolean)
+
+# --- the setting brings the full strip back: the same stored choice ----------
+eval window.__settingsTest.open()
+wait window.__settingsTest.isOpen()
+expect !document.getElementById('settings-rundown-full').checked
+click #settings-modal label[for="settings-rundown-full"]
+wait !document.getElementById('rundown').classList.contains('is-min')
+expect localStorage.getItem('splitpage-rundown-min') == 0
+eval window.__settingsTest.close()
+wait !window.__settingsTest.isOpen()
 expect document.querySelector('#rundown .rundown-toggle').getAttribute('aria-expanded') == true
 expect document.querySelector('#rundown .rundown-toggle').textContent == Minimise rundown
 expect document.querySelector('#rundown .rundown-toggle svg use').getAttribute('href') == #i-chevron-down

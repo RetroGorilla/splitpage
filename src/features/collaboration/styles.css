@@ -2,19 +2,27 @@
   .offline-review-beat { margin: 0; font: inherit; }
   .offline-review-cell { margin-bottom: var(--space-8); min-height: 1.5em; }
   .offline-review-restore { margin-top: var(--space-8); }
+  .shared-trigger { height: 32px; padding-block: 0; }
   .shared-trigger > .tally-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; }
   .shared-avatars:not([hidden]) { display: inline-flex; align-items: center; gap: 2px; }
   @media (min-width: 1000px) {
     /* why: the share button and people can need more than half the bar, and the tabs must move aside, not be covered */
     .topbar-row:has(.shared-trigger) { grid-template-columns: minmax(0, 1fr) auto minmax(max-content, 1fr); }
   }
-  @media (min-width: 761px) and (max-width: 1359px) {
-    .topbar-row:has(.shared-trigger) :is(.flow-seg .btn.flow-step, .btn.sidekick-toggle) { padding: 0 var(--space-8); }
-    .topbar-row:has(.shared-trigger) :is(.flow-seg, .sidekick-toggle) .btn-label {
+  @media (min-width: 761px) {
+    .topbar-row:has(.shared-trigger).is-tight-bar :is(.flow-seg .btn.flow-step, .btn.sidekick-toggle) { padding: 0 var(--space-8); }
+    .topbar-row:has(.shared-trigger).is-tight-bar .sidekick-toggle .btn-label,
+    .topbar-row:has(.shared-trigger).is-short-steps .flow-seg .btn-label {
       position: absolute; width: 1px; height: 1px; overflow: hidden;
       clip-path: inset(50%); white-space: nowrap;
     }
-    .topbar-row:has(.shared-trigger) .flow-seg .flow-step-text .btn-icon { display: block; }
+    .topbar-row:has(.shared-trigger).is-short-steps .flow-seg .flow-step-text .btn-icon { display: block; }
+    .topbar-row:has(.shared-trigger):not(.is-short-steps) .flow-seg .btn-label {
+      position: static; width: auto; height: auto; overflow: visible; clip-path: none;
+    }
+    .topbar-row:has(.shared-trigger):not(.is-short-steps) .flow-seg .flow-step-text .btn-icon { display: none; }
+    /* why: the filmed switch shows only in Split, and changing step must not take the names away */
+    .topbar-row.is-fitting .flow-tools .hide-shot-switch:not([hidden]) { display: inline-flex; }
   }
   @media (min-width: 761px) and (max-width: 1499px) {
     /* why: the step names are worth more than this one, and the switch keeps it for screen readers and its tooltip */
@@ -51,10 +59,10 @@
   .sharing-details details[open] > summary { margin-bottom: var(--space-8); }
   /* why: outside a shared script the dialog heading already reads "Sharing & people" */
   .sharing-details:has([data-shared-context][hidden]) [data-sharing-people] summary { display: none; }
-  .sharing-details :is(input, select) {
+  .sharing-details input {
     max-width: 100%; height: 32px; box-sizing: border-box; padding: 0 9px;
     font-family: var(--font-body); font-size: 13px; color: var(--text); background: var(--bg);
-    border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
+    border: 1px solid var(--text-faint); border-radius: var(--radius-sm);
   }
   .sharing-actions { display: flex; flex-wrap: wrap; gap: var(--space-8); }
   .sharing-details [data-ownership] > section { margin-block: var(--space-8); }
@@ -68,7 +76,7 @@
     padding: 0 9px;
     font-family: var(--font-body);
     font-size: 13px;
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--text-faint);
     border-radius: var(--radius-sm);
     background: var(--bg);
     color: var(--text);
@@ -147,6 +155,7 @@
       padding-bottom: calc(var(--space-14) + env(safe-area-inset-bottom));
     }
     .sharing-details .btn, .collaboration-dialog .btn { min-height: 44px; }
+    .sharing-details .modal-close { width: 44px; height: 44px; }
     .collaboration-dialog .modal-panel, #offline-review .modal-panel {
       max-height: calc(100dvh - 20px);
       overscroll-behavior: contain;

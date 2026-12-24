@@ -2,6 +2,8 @@ eval P.document.querySelector('#newtab-page:not([hidden]) [data-newtab-action=di
 wait P.document.getElementById('newtab-page').hidden
 wait document.querySelector('.shared-avatar-jump .person-avatar')?.textContent === 'PE'
 expect P.document.querySelector('.shared-avatar-jump .person-avatar') !== null
+eval document.querySelector('#rundown .rundown-toggle').click();true
+wait [document,P.document].every(d=>!d.getElementById('rundown').classList.contains('is-min'))
 eval Q(P,'r1','audioText').focus();true
 eval window.dot=(sel)=>getComputedStyle(document.querySelector(sel),'::after').content === '""';window.rd=id=>'.rd-block[data-row="'+id+'"]';window.side=(id,name)=>'#rows .row[data-id="'+id+'"] .'+name+'-cell .field-wrap';true
 wait dot(rd('r1')) && dot(side('r1','audio')) && !dot(side('r1','visual'))

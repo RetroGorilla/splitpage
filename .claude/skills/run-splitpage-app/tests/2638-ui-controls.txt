@@ -1,0 +1,48 @@
+open
+viewport 1280 860
+wait !!window.__splitpageFormats && !!document.querySelector('#rows .row')
+eval (window.C=(function(){var rgb=function(c){return c.match(/[\d.]+/g).slice(0,3).map(Number)};var lum=function(c){var v=rgb(c).map(function(x){x/=255;return x<=.03928?x/12.92:Math.pow((x+.055)/1.055,2.4)});return .2126*v[0]+.7152*v[1]+.0722*v[2]};var token=function(n){var i=document.createElement('i');i.style.color='var('+n+')';document.body.appendChild(i);var c=getComputedStyle(i).color;i.remove();return c};var bg=function(el){for(;el;el=el.parentElement){var c=getComputedStyle(el).backgroundColor;var a=c.match(/[\d.]+/g);if(a.length<4||Number(a[3])>.5)return c}return token('--bg')};return{token:token,outline:function(s){var el=document.querySelector(s);var x=lum(getComputedStyle(el).borderBottomColor),y=lum(bg(el.parentElement));return(Math.max(x,y)+.05)/(Math.min(x,y)+.05)},theme:function(t){document.documentElement.setAttribute('data-theme',t);return true}}})(),true)
+
+# outlines: at least 3:1 in both themes, the title keeps no box
+click #btn-file
+click #menu-settings
+wait !!document.querySelector('#settings-microphone')
+eval C.theme('light')
+expect ['#settings-default-wpm','#settings-name','#settings-account-address'].every(function(s){return C.outline(s)>=3})
+eval C.theme('dark')
+expect ['#settings-default-wpm','#settings-name','#settings-account-address'].every(function(s){return C.outline(s)>=3})
+expect parseFloat(getComputedStyle(document.querySelector('#doc-title')).borderTopWidth) === 0 || getComputedStyle(document.querySelector('#doc-title')).borderTopColor === 'rgba(0, 0, 0, 0)'
+
+# the microphone list is the app's select, as tall as the fields beside it, and readable when open
+expect (function(){var s=document.querySelector('#settings-microphone');return getComputedStyle(s).appearance==='none'&&getComputedStyle(s).backgroundImage.includes('linear-gradient')&&s.getBoundingClientRect().height===document.querySelector('#settings-name').getBoundingClientRect().height})()
+expect (function(){var o=getComputedStyle(document.querySelector('#settings-microphone option'));return o.color===C.token('--text')&&o.backgroundColor===C.token('--surface')})()
+
+# a switch that is on is ink with a page-coloured thumb
+eval (document.querySelector('#settings-tag-icons').checked=true,true)
+wait getComputedStyle(document.querySelector('#settings-tag-icons + .settings-switch-track')).backgroundColor === C.token('--text')
+wait getComputedStyle(document.querySelector('#settings-tag-icons + .settings-switch-track .settings-switch-thumb')).backgroundColor === C.token('--bg')
+eval C.theme('light')
+wait getComputedStyle(document.querySelector('#settings-tag-icons + .settings-switch-track')).backgroundColor === C.token('--text')
+click #settings-modal [data-settings-action="close"]
+
+# the boxes in the reading speed, target and name popovers, unfocused, in both themes
+click #runtime-chip
+wait !!document.querySelector('#target-input')
+eval (document.activeElement.blur(),C.theme('light'))
+expect ['#wpm-input','#target-input'].every(function(s){return C.outline(s)>=3})
+eval C.theme('dark')
+expect ['#wpm-input','#target-input'].every(function(s){return C.outline(s)>=3})
+key Escape
+wait !document.querySelector('#target-input')
+click #identity-chip
+wait !!document.querySelector('#identity-input')
+eval (document.activeElement.blur(),C.theme('light'))
+expect C.outline('#identity-input')>=3
+eval C.theme('dark')
+expect C.outline('#identity-input')>=3
+key Escape
+wait !document.querySelector('#identity-input')
+
+# throwing work away is red, not amber
+expect (function(){var s=getComputedStyle(document.querySelector('#file-conflict-overwrite'));return s.color===C.token('--danger')&&s.backgroundColor===C.token('--danger-soft')&&s.borderTopColor===C.token('--danger')})()
+quit

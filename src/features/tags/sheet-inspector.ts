@@ -209,7 +209,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
           (s.id === st?.id) + '">' + tagStatusLampHtml(s.id) + escapeHtml(s.label) + '</button>').join("") +
       '</div></div>' +
       '<div class="fld"><label class="fld-lbl" for="' + uid + '-owner">Owner</label>' +
-        '<select id="' + uid + '-owner" class="ev-field" data-field="owner"><option value=""' + (item.owner ? "" : " selected") + '>Unassigned</option>' +
+        '<select id="' + uid + '-owner" class="ui-select" data-field="owner"><option value=""' + (item.owner ? "" : " selected") + '>Unassigned</option>' +
         people.map(p => '<option value="' + escapeHtml(p.id) + '"' + (p.id === item.owner ? " selected" : "") + '>' + escapeHtml(p.name) + '</option>').join("") +
         '</select></div>' +
       (post || hasPath
