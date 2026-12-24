@@ -393,6 +393,7 @@ that engine. Solo scripts now open on Format 4 in this same editor. Try a differ
 | Typing after a buffered deletion | Typing immediately after a buffered deletion starts its own undo step. | [#1685](https://github.com/RetroGorilla/splitpage/pull/1685) |
 | Buffered typing at the previous beat's end | A co-writer removes the next beat while a character typed at the end of the previous beat is buffered, then undoes the removal after the character is sent. The character survives and stays editable, one beat down on the restored beat. Yjs inserts past deleted items at the resolved position. | [Native app test](../../src/test/shared-native-removed-beat-typing-app.test.mjs), [Y.Text insertion](https://github.com/yjs/yjs/blob/v13.6.33/src/types/YText.js#L195-L265) |
 | Buffered typing in a removed beat | Pending narration appears in a nearby row under the reading rules. The remover's undo can return it at the end of the restored beat because deleting the text collapses its original offsets. If the following boundary is also gone, the editor can discard the pending typing with one warning. | [Native app test](../../src/test/shared-native-removed-beat-typing-app.test.mjs), [reading rules](#3-reading-rules) |
+| Composition that ends in a removed beat | A word composed in narration is kept as buffered typing is, in the same place, also when it was composed over selected words. One Undo takes it back. When a phone keyboard took an existing word back into the composition, only letters added at the caret are kept. A word composed in Visual, a correction inside a removed word, and a word the script has no place for are discarded with the removed-beat warning. Editing goes on in every case. | [Native composition tests](../../src/test/shared-native-removed-beat-composition-app.test.mjs), [relay test](../../tests/adapters/collab/native/removed-beat-composition-relay.test.ts) |
 | Buffered typing when a co-writer splits or joins the beat | Letters, Backspace and replacements still waiting when a co-writer's split, join or undone join arrives go to the beat that now holds the words beside them, and the caret goes with them. If the split runs through the words the typing replaces, that one replacement is dropped with a warning, the words stay and typing goes on. | [Native split typing tests](../../src/test/shared-native-peer-split-typing-app.test.mjs), [native join typing tests](../../src/test/shared-native-peer-join-typing-app.test.mjs) |
 | Buffered Backspace or replacement in a beat that is gone | If a co-writer removes the beat, or moves it and then joins it, its words are deleted and any joined text is a copy. The stored document cannot tell the two apart. The waiting Backspace or replacement is dropped with a warning and typing goes on. A plain letter is handled as buffered typing in a removed beat. | [Native join typing tests](../../src/test/shared-native-peer-join-typing-app.test.mjs) |
 | Caret at rest while a co-writer edits | In narration the caret or selection stays between the same letters, held as Yjs relative positions, also when a co-writer splits, joins or moves the beat. If the letters on both sides are gone, it is placed by comparing the old words with the new. A selection whose first or last letter a co-writer deleted becomes a caret. | [Native caret tests](../../src/test/shared-native-peer-caret-app.test.mjs) |
@@ -2215,20 +2216,10 @@ Requirements from the outside review of this note, added to the build order (sec
 - **Stale targets in the editor.** The [stale-target tests](../../src/test/shared-native-stale-target-app.test.mjs)
   cover buffered narration and narration and Visual composition in Split and Writer after a peer removes, replaces,
   restores, or hides the target. They start composition in a visible N and commit after the four-step history hides
-  N under rule (g). A restored beat accepts the text in its live cell. A missing target leaves the shared state
-  untouched by the draft, keeps the preview visible, and stops input with a refusal. Writer close preserves a
-  stopped draft on screen. Plain Visual typing settles in the input event, and the tests cover stale paint across
+  N under rule (g). A restored beat accepts the text in its live cell. A missing target never stops
+  input: narration is kept under the reading rules, and text with no place left is discarded with one
+  warning. The screen then shows the current script, later peer changes appear, and Writer close and Leave
+  work. Plain Visual typing settles in the input event, and the tests cover stale paint across
   the same four peer changes. The target-state matrix is covered for the input routes that can remain pending.
-  After a completed composition is refused because its beat is missing, restoring the beat does not retry
-  the write. Explicit Leave retries once if the retained range still resolves to the original offsets in
-  the same beat and field and the field content matches the original paint. A selected range must retain
-  its units. A caret must retain its text container and adjacent units at its original gap, including
-  the sole neighbor at the start or end of a nonempty field. An empty field uses its original container.
-  Peer Undo can recreate deleted Narration units in their original container. The first observed restore
-  may establish new adjacent units only after a removal that deleted the original neighbors without
-  inserting replacement units. The restore must bring back the original gap and content without new
-  deletions. A successful write lands the complete document under a fresh ID. If landing fails after
-  a successful write, a later Leave lands that write
-  without repeating it.
-  An unavailable or ambiguous target keeps its local preview and the session open. Further Leave attempts
-  report the refusal and emit no writes while the range remains invalid.
+  Restoring the beat does not bring back discarded Visual text. A word kept from a removed beat is written
+  once, when the composition ends. If landing then fails, a later Leave lands that write without repeating it.

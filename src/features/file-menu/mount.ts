@@ -13,7 +13,7 @@ export interface SaveRecoveryPorts {
   readonly entry: DocumentEntryAdmission;
   readonly opening: Pick<DocumentOpeningActivity, "track">;
   readonly hideResumeBanner: () => void;
-  readonly resumeFromHandle: (handle: ResumeHandle) => Promise<void>;
+  readonly resumeFromHandle: (handle: ResumeHandle, permitted: () => boolean) => Promise<boolean>;
   readonly showToast: (message: string, kind: NoticeKind) => void;
   readonly saveDoc: () => void;
   readonly exportAs: (format: string) => void;
@@ -31,17 +31,16 @@ export function mountSaveRecovery(mount: { window: Window; ports: SaveRecoveryPo
     if (!handle) { ports.hideResumeBanner(); return; }
     if (ports.entry.before()) return;
     const owns = ports.capture();
+    const pending = () => life.active() && ports.pendingHandle() === handle;
+    const permitted = () => pending() && owns();
     return ports.opening.track(async () => {
-    try {
-      const perm = await (handle.requestPermission as NonNullable<ResumeHandle["requestPermission"]>)({ mode: "readwrite" });
-      if (!life.active() || !owns() || ports.pendingHandle() !== handle) return;
-      if (perm !== "granted") { ports.hideResumeBanner(); return; }
-      await ports.resumeFromHandle(handle);
-    } catch (e) {
-      if (!life.active() || !owns()) return;
-      ports.showToast("Could not reopen that file.", "error");
-    }
-    if (life.active() && ports.pendingHandle() === handle) ports.hideResumeBanner();
+      try {
+        const perm = await (handle.requestPermission as NonNullable<ResumeHandle["requestPermission"]>)({ mode: "readwrite" });
+        if (perm !== "granted" || !permitted()) return;
+        if (await ports.resumeFromHandle(handle, permitted) && pending()) ports.hideResumeBanner();
+      } catch (e) {
+        if (permitted()) ports.showToast("Could not reopen that file.", "error");
+      }
     });
   });
   life.listen(element("resume-dismiss"), "click", ports.hideResumeBanner);
@@ -85,8 +84,9 @@ export function mountConflicts(mount: { window: Window; ports: ConflictsPorts })
   life.listen(element("file-conflict-cancel"), "click", ports.closeFileConflict);
   life.listen(element("file-conflict-reload"), "click", function () {
     keys.choose();
-    if (ports.conflict()?.kind === "project") ports.reloadProjectFromDisk();
-    else ports.reloadFileFromDisk();
+    const kind = ports.conflict()?.kind;
+    if (kind === "project") ports.reloadProjectFromDisk();
+    else if (kind === "import") ports.reloadFileFromDisk();
   });
   life.listen(element("file-conflict-overwrite"), "click", function () {
     const can = ports.capability.saveDestinations();
@@ -116,7 +116,7 @@ export function mountConflicts(mount: { window: Window; ports: ConflictsPorts })
     const ctx = ports.conflict();
     keys.choose();
     ports.closeFileConflict();
-    if (ctx && ctx.kind === "project") { ports.saveDoc({ saveAs: true }); return; }
+    if (ctx && ctx.kind !== "import") { ports.saveDoc({ saveAs: true }); return; }
     const imported = ports.importHome();
     if (!imported) return;
     const base = imported.name.replace(/\.[^.]+$/, "");

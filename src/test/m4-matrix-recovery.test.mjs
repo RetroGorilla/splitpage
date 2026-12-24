@@ -3,6 +3,7 @@ import { bothEditors, renameScript, replaceNarration as typeInto } from "./_m4-s
 import { nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 import { soloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { splitCell, typeAt } from "./_solo-format4.mjs";
 import { after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -30,10 +31,10 @@ const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
 const flushEdits = () => undoOwner().flush();
 const { buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
 const { startNewScript } = await import("../bootstrap/wiring/file-menu-controls.ts");
-const { applyTakenDraft } = await import("../bootstrap/wiring/drafts.ts");
+const { applyTakenDraft, draftTaker } = await import("../bootstrap/wiring/drafts.ts");
 const { takeDesktopDraft } = await import("../bootstrap/startup/desktop-draft.ts");
 const { requestSave } = await import("../bootstrap/wiring/save-owners.ts");
-const { flushDraftNow } = await import("../bootstrap/wiring/recovery-owners.ts");
+const { draftResume, flushDraftNow } = await import("../bootstrap/wiring/recovery-owners.ts");
 const { bytesForSync, createMemoryBackend, ensureBytes, has, internDataUrl, isDurableSync, persist, setBackend: setBlobBackend } = await import("../adapters/storage/02c-blobs.ts");
 const { addGalleryPicture } = await import("../core/document/gallery.ts");
 const homeModule = await import("../bootstrap/wiring/location-owner.ts");
@@ -383,6 +384,33 @@ async function withHeldDraftStore({ original, mine, originKind = "file" }) {
   };
 }
 
+bothEditors("K1-take-edit", "typing during the startup draft read keeps the open script and the draft", () => cleanly(async () => {
+  useDocument(script("Startup", { docId: idOf("2") }));
+  const mine = script("Previous session", { docId: idOf("8") });
+  const desk = await withHeldDraftStore({ mine, originKind: "untitled" });
+  const gates = createGates();
+  gates.hold("take");
+  desk.fake.takeDraft = async () => { await gates.pass("take"); return desk.take(); };
+  window.__desktopTest.setBackend(desk.fake);
+  draftResume().setRestorePending(true);
+  const taker = draftTaker();
+  assert.ok(taker);
+  const restoring = takeDesktopDraft({ taker, protect: documentOpenings.protect, applyDraft: applyTakenDraft }).resume(() => true);
+  try {
+    await gates.arrived("take");
+    typeInto("Typed while reading the draft.");
+    gates.release("take");
+    assert.equal(await restoring, "kept");
+    assert.equal(currentDocument().title, "Startup");
+    assert.equal(currentDocument().rows[0].audioText, "Typed while reading the draft.");
+    assert.deepEqual(await desk.afterCrash(), mine);
+  } finally {
+    gates.releaseAll("take");
+    await restoring;
+    await desk.restore();
+  }
+}));
+
 bothEditors("K1-first-save", "a desktop startup draft stays available when the editor is used while it is being taken", (t) => cleanly(async () => {
     mockClock(t);
     useDocument(script("Untitled", { docId: idOf("2") }));
@@ -623,7 +651,7 @@ bothEditors("K1f", "a New Script started as the restore reads the screen after a
   }
 });
 
-bothEditors("K1g", "an edit typed while a file-draft merge stores its backup keeps the draft for the next launch and opens nothing over the edit", async () => {
+bothEditors("K1g", "an edit typed while a file-draft merge stores its backup keeps the draft for the next launch and opens nothing over the edit", async t => {
   useDocument(script("Before the restore"));
   const versions = changedFileDraft();
   const { fake, restore } = withHeldDesktop();
@@ -632,12 +660,19 @@ bothEditors("K1g", "an edit typed while a file-draft merge stores its backup kee
     window.__historyTest.injectFault("delay-put");
     const restoring = applyTakenDraft(taken);
     await settleIo(20);
-    typeInto("Typed while the backup was stored.", 1);
+    const added = "x";
+    if (soloFormat4Enabled()) {
+      const later = globalThis.setTimeout;
+      t.mock.method(globalThis, "setTimeout", (run, ms, ...args) => later(run, ms === 32 ? 10_000 : ms, ...args));
+      typeAt(splitCell("r2"), 0, added);
+      assert.equal(splitCell("r2").textContent, added + "Two.");
+      assert.equal(currentDocument().rows[1].audioText, "Two.", "the edit is still buffered");
+    } else typeInto(added + "Two.", 1);
     window.__historyTest.releaseDelayedPut();
     const outcome = await restoring;
     assert.equal(outcome, "kept", "the draft is kept for the next launch");
     assert.equal(currentDocument().title, "Before the restore", "the file was not opened over the edit");
-    assert.equal(currentDocument().rows[1].audioText, "Typed while the backup was stored.", "the edit is still there");
+    assert.equal(currentDocument().rows[1].audioText, added + "Two.", "the edit is still there");
     assert.ok(toasts().some((x) => /edited while the changes from the last session were being restored/.test(x)), "the user is told why");
   } finally {
     window.__historyTest.injectFault(null);

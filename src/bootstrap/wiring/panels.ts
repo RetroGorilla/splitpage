@@ -16,7 +16,7 @@ import { refreshAnnotator } from "../../features/gallery/annotate.ts";
 import { productionPanelsOpen, renderProduction, updateGearCount, updateProductionCount } from "../../features/tags/panels.ts";
 import { runBrollRefresh } from "../../features/broll/panel.ts";
 import { scheduleBrollRefresh, updateBrollBadge } from "./broll.ts";
-import { captureReplyDrafts, commentsChanged, renderComments } from "../../features/comments/comments.ts";
+import { commentsChanged, renderComments, repaintComments } from "../../features/comments/comments.ts";
 import { paintWriterForScreen, writerControls } from "./writer.ts";
 import { nativeEditorActive } from "./shared-session.ts";
 import { renderWorkspace } from "./ports/workspace.ts";
@@ -61,8 +61,7 @@ export function mountPanelListenersFeature(): void {
         scheduleBrollRefresh();
         renderProduction();
         renderWorkspace();
-        captureReplyDrafts();
-        renderComments();
+        repaintComments();
         refreshGalleryOverlay();
       } else if (kind === "tags") {
         updateTagBadges();

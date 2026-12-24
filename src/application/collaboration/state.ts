@@ -30,10 +30,13 @@ export interface CollaborationRelayState {
   readonly reopenRequired?: boolean | undefined;
 }
 
+export type PictureRefusal = "full" | "too-large" | "rejected";
+
 export interface CollaborationPictureCounts {
   readonly checking: number;
   readonly uploading: number;
   readonly downloading: number;
+  readonly refused?: PictureRefusal | undefined;
 }
 
 export interface CollaborationSnapshot {
@@ -123,6 +126,12 @@ export function localWriteErrorMessage(reason: string): string {
   return "Could not write to storage on this device — check free space and try again, or export a copy.";
 }
 
+export function refusedPictureMessage(reason: PictureRefusal): string {
+  const why = reason === "full" ? "This script’s shared pictures are full."
+    : reason === "too-large" ? "A picture is too large to share." : "The relay refused a picture.";
+  return why + " " + (reason === "full" ? "A picture" : "It") + " is only on this device, so co-writers can’t see it.";
+}
+
 export function accessRemovedMessage(reason: CollaborationPermanentRefusal): string {
   if (reason === "device-credential-expired") {
     return "Your access on this device expired. Re-enter the link password to reconnect.";
@@ -149,7 +158,7 @@ function sameRelay(a: CollaborationRelayState, b: CollaborationRelayState): bool
 }
 
 function samePictures(a: CollaborationPictureCounts, b: CollaborationPictureCounts): boolean {
-  return a.checking === b.checking && a.uploading === b.uploading && a.downloading === b.downloading;
+  return a.checking === b.checking && a.uploading === b.uploading && a.downloading === b.downloading && a.refused === b.refused;
 }
 
 function sameSnapshot(a: CollaborationSnapshot, b: CollaborationSnapshot): boolean {
@@ -185,7 +194,8 @@ function freezePictures(pictures: CollaborationPictureCounts): CollaborationPict
   return Object.freeze({
     checking: Math.max(0, Math.floor(pictures.checking || 0)),
     uploading: Math.max(0, Math.floor(pictures.uploading || 0)),
-    downloading: Math.max(0, Math.floor(pictures.downloading || 0))
+    downloading: Math.max(0, Math.floor(pictures.downloading || 0)),
+    ...(pictures.refused && { refused: pictures.refused })
   });
 }
 

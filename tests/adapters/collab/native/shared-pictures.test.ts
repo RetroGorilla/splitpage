@@ -209,6 +209,50 @@ test("only positive relay picture evidence survives the transfer, and reconnect 
   assert.equal(worker.confirmedOnRelay([pictureHash]), false);
 });
 
+test("a refused upload is reported while the script uses the picture, until an upload succeeds", { timeout: 5000 }, async t => {
+  const store = localStore();
+  store.intern(png);
+  assert.deepEqual(await store.persist([pictureHash]), []);
+  let status = 413;
+  const http = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", async () => new Response(null, { status }));
+  const told: string[] = [];
+  const worker = startSharedPictures(http, store, () => {}, undefined, undefined, false,
+    (sha, reason) => told.push(sha + " " + reason));
+  t.after(worker.stop);
+  async function reaches(refused: string | undefined) {
+    while (worker.counts().uploading || worker.counts().refused !== refused) await delay(5, undefined, { signal: t.signal });
+  }
+  worker.track([pictureHash]);
+  await reaches("full");
+  assert.ok(told.includes(pictureHash + " full"));
+  assert.equal(sharedSaveStatus({
+    ...IDLE_COLLABORATION_SNAPSHOT,
+    active: true,
+    relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false },
+    pictures: worker.counts()
+  }).title, "Written on this device. This script’s shared pictures are full. A picture is only on this device, so co-writers can’t see it.");
+
+  worker.track([pictureHash], []);
+  assert.equal(worker.counts().refused, undefined);
+  worker.track([pictureHash]);
+  assert.equal(worker.counts().refused, "full");
+
+  status = 503;
+  worker.reconnect();
+  assert.equal(worker.counts().refused, "full");
+  status = 415;
+  await reaches("rejected");
+  status = 204;
+  worker.reconnect();
+  await reaches(undefined);
+  assert.equal(worker.confirmedOnRelay([pictureHash]), true);
+});
+
+test("a picture over the size limit is refused without a request", async () => {
+  const http = sharedPictureHttp("http://127.0.0.1", NAME, "fixture", () => assert.fail("Unexpected request"));
+  assert.equal(await http.upload(pictureHash, new Uint8Array(16 * 1024 * 1024 + 1), "image/png", new AbortController().signal), "too-large");
+});
+
 for (const upload of [true, false]) {
   test(upload ? "two copies discover a late upload and refetch damaged bytes" : "a copy exports with a warning when the uploader never returns",
     { timeout: 15_000 }, async t => {

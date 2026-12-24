@@ -20,6 +20,7 @@ import { noteAbsorbedDirty, noteReload, sharedSession } from "../session-owner.t
 import { amendHome, fileHome, importHome, setHome } from "../location-owner.ts";
 import { saveChanges, unsavedFor, requestSave } from "../save-owners.ts";
 import { settleLiveInput } from "../transition-owners.ts";
+import { sharedCommandRefusalNotice } from "./shared-command-notices.ts";
 import { documentIdentity } from "./document-identity-controls.ts";
 import { stampRow } from "../session-merge.ts";
 import { captureExportDocument, loadExportAssets } from "../export-capture.ts";
@@ -35,7 +36,6 @@ import { panelControl } from "./panels.ts";
 import { brollView, preferenceValues } from "./preferences.ts";
 import { resetProductionPanel } from "./production.ts";
 import { text } from "./text.ts";
-import { undoControl } from "./editing.ts";
 import { actions } from "./actions.ts";
 import { pdfPrinter, printDialog } from "./printing.ts";
 import { exportBrowserPdf } from "../../../features/file-menu/browser-pdf.ts";
@@ -77,7 +77,12 @@ export function localFilesOwnerPorts(menu: () => LocalFileMenuControls): LocalFi
     saves: { unsaved: saves.unsaved, changes: saveChanges },
     writes: fileWrites,
     timers: { start: (run, ms) => setTimeout(run, ms), stop: (timer) => { clearTimeout(timer as ReturnType<typeof setTimeout>); } },
-    settleInput: settleLiveInput,
+    settleInput: () => {
+      const refusal = settleLiveInput();
+      if (!refusal) return true;
+      sharedCommandRefusalNotice(notices, () => false)(refusal === "writer-unsettled" ? "native-input-pending" : refusal);
+      return false;
+    },
     conflicts: fileConflicts,
     location: { amendHome, setHome, fileHome, importHome },
     isOpen,
@@ -87,7 +92,6 @@ export function localFilesOwnerPorts(menu: () => LocalFileMenuControls): LocalFi
     notices,
     resetProductionPanel,
     panels: panelControl,
-    undo: undoControl,
     imports: {
       parseProjectFileState: async (file, arriving, reading, afterRead) => {
         const parsed = await parseProjectFileState(file as Parameters<typeof parseProjectFileState>[0], { reading, afterRead });

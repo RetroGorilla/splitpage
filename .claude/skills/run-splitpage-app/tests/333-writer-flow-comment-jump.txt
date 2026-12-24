@@ -4,6 +4,8 @@ eval (function(){ window.F = window.__splitpageFormats; window.W = window.__writ
 wait F.state().title === 'Flow comment jump'
 click #btn-write
 wait W.on()
+jsclick #btn-comments
+wait !document.getElementById('comments-panel').hidden
 eval (function(){ W.place({anchor:{kind:'beat',rowId:'a',offset:1},head:{kind:'beat',rowId:'a',offset:1}}); document.querySelector('.comment-card[data-id="c-one"] .comment-loc').click(); return true; })()
 expect W.on()
 expect document.activeElement.id === 'writer-doc'

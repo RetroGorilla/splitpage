@@ -36,7 +36,6 @@ interface RowsStep<Patch> {
 }
 
 type RowsPlan<Patch> = { readonly empty: true } | { readonly empty?: undefined; readonly steps: RowsStep<Patch>[]; readonly drop: Element[] };
-type SelectiveRowsPlan<Patch> = RowsPlan<Patch> & { readonly selective: true };
 
 interface SelectiveRows {
   readonly changedRows: ReadonlySet<string>;
@@ -96,13 +95,12 @@ export function createRowsReconciler<Patch>(parts: ReconcilerParts<Patch>) {
   }
 
   function planStructuralRows(rowsEl: Element, hasRows: boolean, peer: boolean,
-    readEntries: () => readonly SceneRowEntry<Row>[], selective: SelectiveRows): SelectiveRowsPlan<Patch> | null {
+    readEntries: () => readonly SceneRowEntry<Row>[], selective: SelectiveRows): RowsPlan<Patch> | null {
     const before = committed.get(rowsEl);
     if (!before) return null;
     const attached = [...rowsEl.children].filter(el => !el.matches(".section-rename"));
     if (attached.length !== before.length || attached.some((el, i) => before[i] !== el)) return null;
-    const next = plan(rowsEl, hasRows, peer, readEntries, selective);
-    return next ? { ...next, selective: true } : null;
+    return plan(rowsEl, hasRows, peer, readEntries, selective);
   }
 
   function plan(rowsEl: Element, hasRows: boolean, peer: boolean,
@@ -186,7 +184,7 @@ export function createRowsReconciler<Patch>(parts: ReconcilerParts<Patch>) {
     return { steps: steps, drop: drop };
   }
 
-  function commitRows(rowsEl: Element, plan: RowsPlan<Patch> | SelectiveRowsPlan<Patch>, pinned: Element | null | undefined, editable: boolean): void {
+  function commitRows(rowsEl: Element, plan: RowsPlan<Patch>, pinned: Element | null | undefined, editable: boolean): void {
     committed.delete(rowsEl);
     if (plan.empty) {
       rowsEl.innerHTML = emptyRowsHtml(editable);
@@ -237,8 +235,7 @@ export function createRowsReconciler<Patch>(parts: ReconcilerParts<Patch>) {
       if (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) parts.noteOrderChange?.();
     });
 
-    const spotted = "selective" in plan ? plan.steps.flatMap(step => step.patch ? [step.node] : []) : [rowsEl];
-    for (const el of spotted) el.querySelectorAll(".cell-editable").forEach(cell => { parts.ensureCaretSpots(cell); });
+    rowsEl.querySelectorAll(".cell-editable").forEach(cell => { parts.ensureCaretSpots(cell); });
     committed.set(rowsEl, nodes.filter(el => !el.matches(".section-rename")));
   }
 

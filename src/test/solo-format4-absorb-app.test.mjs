@@ -11,10 +11,10 @@ import { applyMerge } from "../bootstrap/wiring/document-merge.ts";
 import { applyTakenDraft } from "../bootstrap/wiring/drafts.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { historyOwner } from "../bootstrap/wiring/history.ts";
-import { localFilesOwner } from "../bootstrap/wiring/local-files.ts";
+import { localFileMenuControls, localFilesOwner } from "../bootstrap/wiring/local-files.ts";
 import { setHome } from "../bootstrap/wiring/location-owner.ts";
 import { preferences } from "../bootstrap/wiring/preferences-owner.ts";
-import { confirmSavedNow, saveChanges, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { confirmSavedNow, fileConflicts, saveChanges, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { restoreMergeSnapshot, sessionMergePorts } from "../bootstrap/wiring/session-merge.ts";
 import { currentDocument, liveSession, noteAbsorbedDirty, noteDiskUpdate, noteRecovery, noteReload, noteSessionEdit,
   onDocumentReplaced, onSessionChange, projectedSession, saveDocumentLifetime, stampDocument } from "../bootstrap/wiring/session-owner.ts";
@@ -137,6 +137,101 @@ test("a solo version restore takes a backup, loads unsaved, and typing and Undo 
   assert.ok(saveChanges() > before, "the restored version is waiting to be saved");
   assert.equal(liveSession().generation(), generation);
   assertRestored("Earlier words");
+});
+
+test("a solo version restore backs up narration typed while its backup is being written", { timeout: 5000 }, async t => {
+  openSolo(t, source());
+  const docId = currentDocument().docId;
+  const earlier = keepSnapshot("Earlier", { ...source(), docId, title: "Earlier" });
+  assert.equal((await earlier.done).stored, true);
+  window.__historyTest.injectFault("delay-put");
+  const restoring = restoreMergeSnapshot(earlier.id, { local: true });
+  const later = globalThis.setTimeout;
+  try {
+    for (let i = 0; i < 25; i++) await new Promise(resolve => setImmediate(resolve));
+    t.mock.method(globalThis, "setTimeout", (run, ms, ...args) => later(run, ms === 32 ? 10_000 : ms, ...args));
+    const before = saveChanges();
+    typeAt(splitCell(), 0, "x");
+    assert.equal(splitCell().textContent, "xHello");
+    assert.equal(currentDocument().rows[0].audioText, "Hello");
+    assert.equal(saveChanges(), before);
+  } finally {
+    window.__historyTest.releaseDelayedPut();
+  }
+  assert.equal(await restoring, "restored");
+  assert.equal(currentDocument().title, "Earlier");
+  const { entries } = await historyOwner().listDocHistory(docId);
+  const backups = await Promise.all(entries.filter(entry => entry.label === "Before restoring an earlier version")
+    .map(entry => historyOwner().getHistorySnapshot({ docId, id: entry.id })));
+  assert.ok(backups.some(snapshot => JSON.parse(snapshot.stateJson).rows[0].audioText === "xHello"),
+    "the backup includes the narration visible before restore");
+});
+
+test("resuming a project keeps narration typed while the file is being read", async t => {
+  openSolo(t, source());
+  confirmSavedNow();
+  const docId = currentDocument().docId;
+  const next = migrateRows({ ...source(), title: "Resumed", docId: "d" + "3".repeat(32) });
+  const file = createHeldFileHandle({ name: "resumed.splitpage", text: buildSplitpageFile(exportDocumentOf(next)) });
+  file.holdOp("getFile", 1);
+  const resuming = localFilesOwner().resumeFromHandle(file.handle);
+  await file.arrivedAt("getFile");
+  const later = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (run, ms, ...args) => later(run, ms === 32 ? 10_000 : ms, ...args));
+  try {
+    typeAt(splitCell(), 0, "x");
+    assert.equal(splitCell().textContent, "xHello");
+    assert.equal(currentDocument().rows[0].audioText, "Hello");
+  } finally {
+    file.releaseOp("getFile");
+    await resuming;
+  }
+  assert.equal(currentDocument().title, "Resumed");
+  const { entries } = await historyOwner().listDocHistory(docId);
+  const point = entries.find(entry => entry.label === "Before opening resumed.splitpage");
+  assert.ok(point, "the script edited during resume is in Version history");
+  const snapshot = await historyOwner().getHistorySnapshot({ docId, id: point.id });
+  assert.equal(JSON.parse(snapshot.stateJson).rows[0].audioText, "xHello");
+});
+
+for (const operation of ["resume", "resume a file that became plain Markdown", "reload an import", "reload a project"]) test("cannot " + operation + " while a word is being composed", async t => {
+  openSolo(t, source());
+  const next = migrateRows({ ...source(), title: "Replacement", docId: "d" + "5".repeat(32) });
+  const resuming = operation.startsWith("resume");
+  const project = operation === "resume" || operation === "reload a project";
+  const file = project
+    ? createHeldFileHandle({ name: "replacement.splitpage", text: buildSplitpageFile(exportDocumentOf(next)) })
+    : resuming ? createHeldFileHandle({ name: "replacement.md", text: "# Replacement\n\nReplacement text." })
+      : createHeldFileHandle({ name: "replacement.txt", text: "Replacement text." });
+  if (!resuming) setHome(project ? "file" : "import", { handle: file.handle, name: file.handle.name, format: project ? "splitpage" : "txt" });
+  if (resuming) localFileMenuControls().showResumeBanner(file.handle);
+  else fileConflicts().show({ kind: project ? "project" : "import", fileName: file.handle.name, current: null });
+  const prompt = document.getElementById(resuming ? "resume-banner" : "file-conflict-modal");
+  const button = document.getElementById(resuming ? "resume-continue" : "file-conflict-reload");
+  const toasts = document.getElementById("toast-host");
+  toasts.textContent = "";
+  const finished = /finish|typing|composition/i;
+  const turnsUntil = async (ready) => {
+    for (let i = 0; i < 100 && !ready(); i++) await new Promise(resolve => setImmediate(resolve));
+  };
+  file.holdOp("getFile", 1);
+  button.click();
+  await file.arrivedAt("getFile");
+  const endComposition = compose(splitCell(), "字");
+  try {
+    file.releaseOp("getFile");
+    await turnsUntil(() => finished.test(toasts.textContent));
+    assert.equal(currentDocument().title, "Solo");
+    assert.equal(splitCell().textContent, "Hello字");
+    assert.match(toasts.textContent, finished);
+    assert.equal(prompt.hidden, false);
+  } finally {
+    endComposition();
+  }
+  button.click();
+  await turnsUntil(() => prompt.hidden && currentDocument().title.toLowerCase() === "replacement");
+  assert.equal(currentDocument().title.toLowerCase(), "replacement");
+  assert.equal(prompt.hidden, true);
 });
 
 const dataFor = {

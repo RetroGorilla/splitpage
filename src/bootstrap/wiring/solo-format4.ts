@@ -85,7 +85,7 @@ export function openSoloFormat4Document(doc: ValidatedDocument, capability: Capa
       const route = backend.structure;
       const session: ProjectedEditorSession = {
         ...shared,
-        flushForCapture: () => backend.flushForCapture ? backend.flushForCapture() : backend.settle(false),
+        flushForCapture: () => backend.flushForCapture ? backend.flushForCapture() : backend.settle(),
         ...(backend.stampStandalone && { stampStandalone: backend.stampStandalone }),
         run: command => {
           if (backend.setTitle && command.name === "set-title") return backend.setTitle(command, owner.capability);

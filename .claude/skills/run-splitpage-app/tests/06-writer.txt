@@ -81,8 +81,12 @@ expect anchorBeat !== 'b' && row(anchorBeat).audioText.includes('data-cmt="c1"')
 jsclick #wr-close
 wait !W.on()
 expect document.querySelector('#rows .cmt-anchor[data-cmt="c1"]').closest('.row').dataset.id === anchorBeat
+jsclick #btn-comments
+wait !document.getElementById('comments-panel').hidden
 eval var card=document.querySelector('.comment-card[data-id="c1"]');window.anchorNumber=Array.from(document.querySelectorAll('#rows .row')).findIndex(function(r){return r.dataset.id===anchorBeat})+1;true
 expect document.querySelector('.comment-loc').textContent.includes('A.'+anchorNumber)
+jsclick #comments-panel-close
+wait document.getElementById('comments-panel').hidden
 eval (function(){window.__blobs=[];var r=URL.createObjectURL.bind(URL);URL.createObjectURL=function(b){window.__blobs.push(b);return r(b);};var c=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.download)return;return c.apply(this,arguments);};return 'hooked';})()
 
 jsclick #btn-file

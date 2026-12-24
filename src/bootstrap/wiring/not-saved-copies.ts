@@ -6,8 +6,8 @@ import type { LocalFileReference } from "../../application/files/local-file-acce
 import { parseProjectFileState } from "../../adapters/formats/project-file.ts";
 import { startupReady } from "../../application/startup-signal.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
-import { owned } from "../../features/routing/owned.ts";
 import { migrateRows } from "../document-ports.ts";
+import { notSavedCopies } from "./not-saved-copies-owner.ts";
 import { refreshDesktopDocumentState } from "./desktop-owners.ts";
 import { openUnsavedCopy } from "./drafts.ts";
 import { historyOwner } from "./history.ts";
@@ -18,7 +18,6 @@ import { history } from "./ports/transitions.ts";
 import { saveChanges, savesWritingInPlace, unsavedChanges } from "./save-owners.ts";
 import { confirmedMergeBase } from "./shared-session.ts";
 
-const notSavedCopies = owned<NotSavedCopies>();
 const claimed = new Map<string, () => void>();
 
 function takeClaim(key: string): Promise<boolean> {

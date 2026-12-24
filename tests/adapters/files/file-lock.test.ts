@@ -85,7 +85,7 @@ test("a failed write lets the file go", async () => {
   assert.deepEqual(await save(disk, name, "next"), { lastModified: 2 });
 });
 
-test("a tab frozen inside its write holds others up for the limit only, and the check still runs", async () => {
+test("a slow close makes the waiting write give up at the limit and the lock is reusable", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   try {
     const disk = newDisk(), name = freshName();
@@ -101,11 +101,15 @@ test("a tab frozen inside its write holds others up for the limit only, and the 
     await turns();
     assert.equal(done, false);
     mock.timers.tick(1);
-    assert.deepEqual(await other, { lastModified: 2 });
-    thaw();
-    await frozen;
+    try {
+      assert.equal(await other, "busy");
+      assert.equal(disk.text, "old");
+    } finally {
+      thaw();
+      assert.deepEqual(await frozen, { lastModified: 2 });
+    }
     const release = await lockFile({ name });
-    assert.ok(release, "the save that gave up left no lock and no place in the line");
+    assert.ok(typeof release === "function", "the save that gave up left no lock and no place in the line");
     release();
   } finally {
     mock.timers.reset();
@@ -119,14 +123,14 @@ test("a lock granted after the limit is let go at once", async () => {
     const slow = { request: (_name: string, _options: unknown, held: () => unknown) => { grant = held; return new Promise(() => {}); } } as unknown as FileLocks;
     const asked = lockFile({ name: "a.md" }, slow);
     mock.timers.tick(3000);
-    assert.equal(typeof await asked, "function");
+    assert.equal(await asked, "busy");
     assert.equal((grant as unknown as () => unknown)(), undefined);
   } finally {
     mock.timers.reset();
   }
 });
 
-test("without Web Locks, or when they refuse, a save goes on as before and is not checked again", async () => {
+test("without Web Locks a save still checks for an outside write before close", async () => {
   assert.equal(await lockFile({ name: "a.md" }, { request: () => { throw new Error("SecurityError"); } } as unknown as FileLocks), null);
   assert.equal(await lockFile({ name: "a.md" }, { request: () => Promise.reject(new Error("refused")) } as unknown as FileLocks), null);
   const own = Object.getOwnPropertyDescriptor(globalThis, "navigator");
@@ -134,7 +138,8 @@ test("without Web Locks, or when they refuse, a save goes on as before and is no
   try {
     const disk = newDisk();
     disk.lastModified = 5;
-    assert.deepEqual(await save(disk, freshName(), "as before"), { lastModified: 6 });
+    assert.equal(await save(disk, freshName(), "waiting tab"), null);
+    assert.deepEqual([disk.lastModified, disk.text], [5, "old"]);
   } finally {
     if (own) Object.defineProperty(globalThis, "navigator", own);
   }
