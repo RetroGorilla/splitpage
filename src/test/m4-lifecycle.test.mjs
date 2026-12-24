@@ -165,6 +165,7 @@ const APP_LIFETIME_LISTENERS = [
   "document:paste",
   "document:pointercancel",
   "document:pointerdown",
+  "document:scroll",
   "document:securitypolicyviolation",
   "document:selectionchange",
   "document:splitpage:pref",

@@ -10,7 +10,7 @@ const SCRIPT_TEXT = ".cell-editable, #writer-doc, .wr-flow-visual-text";
 
 interface Spot {
   readonly node: Node;
-  readonly measure: () => { readonly top: number; readonly bottom: number } | null;
+  readonly rect: () => { readonly top: number; readonly bottom: number } | null;
 }
 type Put = () => boolean;
 
@@ -24,7 +24,7 @@ interface PhoneTurnPorts {
   readonly hold: (put: Put, done: () => void) => void;
 }
 
-const boxSpot = (el: Element): Spot => ({ node: el, measure: () => el.getBoundingClientRect() });
+const boxSpot = (el: Element): Spot => ({ node: el, rect: () => el.getBoundingClientRect() });
 
 export function mountPhoneTurn(win: Window, ports: PhoneTurnPorts): { dispose: () => void } {
   const window = win as Window & typeof globalThis;
@@ -61,7 +61,7 @@ export function mountPhoneTurn(win: Window, ports: PhoneTurnPorts): { dispose: (
     range.setStart(node, selection.focusOffset);
     const box = (node instanceof window.Element ? node : node.parentElement)?.closest(".wr-beat, .wr-heading, .cell-editable") ?? cell;
     // why: only a box with nothing in it to measure stands in for its caret; a long one can start far above it
-    edited = { node, measure: () => caretLine(range, box) ?? box.getBoundingClientRect() };
+    edited = { node, rect: () => caretLine(range, box) ?? box.getBoundingClientRect() };
     return edited;
   }
 
@@ -69,7 +69,7 @@ export function mountPhoneTurn(win: Window, ports: PhoneTurnPorts): { dispose: (
     const active = document.activeElement;
     if (active?.closest("#findbar")) {
       const [match] = window.CSS?.highlights?.get("splitpage-find-match") ?? [];
-      return match instanceof window.Range ? { node: match.startContainer, measure: () => match.getBoundingClientRect() } : null;
+      return match instanceof window.Range ? { node: match.startContainer, rect: () => match.getBoundingClientRect() } : null;
     }
     // why: a tag field or a box in Write's bar takes the focus from the words it is about
     if (active?.closest(".tag-field, .writer-bar")) return edited;
@@ -94,7 +94,7 @@ export function mountPhoneTurn(win: Window, ports: PhoneTurnPorts): { dispose: (
     const items = writer ? "#writer-doc :is(.wr-beat, .wr-heading)" : "#rows > .row";
     const { top, room } = view(writer);
     const spot = worked();
-    const box = spot && list?.contains(spot.node) ? spot.measure() : null;
+    const box = spot && list?.contains(spot.node) ? spot.rect() : null;
     const line = spot && box && box.bottom > Math.max(top, box.top) && box.top < top + room ? { spot, offset: box.top - top } : null;
     const reading = line || (writer ? writer.scrollTop : window.scrollY) > 0 ? readingAt(items, top, room) : null;
     if (!line && !reading) return null;
@@ -102,7 +102,7 @@ export function mountPhoneTurn(win: Window, ports: PhoneTurnPorts): { dispose: (
 
     function drift(): number | null {
       const now = view(writer);
-      const at = line?.spot.measure();
+      const at = line?.spot.rect();
       if (line && at && at.bottom > at.top) {
         const height = Math.min(at.bottom - at.top, CARET_HEIGHT);
         const edge = Math.min(EDGE, Math.max(0, (now.room - height) / 2));
