@@ -56,6 +56,7 @@ line, and the formatting toolbar no longer covers the line you are typing on.
 - Opening and closing side panels and searching the command menu are faster on
   long scripts.
 - Autosaving and opening scripts with many pictures pause less.
+- Opening one script after another no longer keeps the earlier ones in memory.
 
 **Writing, shared scripts and Present**
 - Text pasted into **Write** from Google Docs, Word or a web page keeps its bold,
@@ -102,6 +103,8 @@ line, and the formatting toolbar no longer covers the line you are typing on.
   autosaved too, and autosave goes on after joining a shared script fails.
 - Turning autosave on or off now applies to every open tab at once.
 - An export can no longer replace the script open in the same tab.
+- Switching scripts no longer leaves **Save** greyed out and reading "Saving…"
+  while the script before is still being written.
 - Narration typed while a version is being restored or a script resumed, or
   while the desktop app reads a draft at startup, is no longer lost.
 - A slow Word import no longer replaces a script you opened after it, and opening
@@ -158,7 +161,9 @@ line, and the formatting toolbar no longer covers the line you are typing on.
   what you are reading, close tag suggestions, beat menus, the link box or a
   B-roll note, or interrupt scene names, comment drafts and the Inspector.
 - When a version is restored while your last words are on their way, you are
-  offered the words it removed, to copy or put back.
+  offered the words it removed: a beat to put back or copy, and words in a
+  heading, comment, item, shot, thumbnail, title or person's name to copy. Those
+  words are listed to copy too if someone deletes them while you are offline.
 - Words held after a refused change no longer replace what a co-writer saved in an
   item's notes, file path or name without saying so.
 - **Show changes** in version history names changes outside the words, such as
@@ -248,6 +253,8 @@ line, and the formatting toolbar no longer covers the line you are typing on.
   has loaded.
 
 **Production, galleries and imports**
+- Words typed into a panel but not yet entered stay when it redraws, and adding
+  a post asset with a link and no name keeps what you typed.
 - Item notes stop at 2,000 characters and say so, instead of losing the end.
   Undo works on Scene prep notices, and Ctrl+Z works inside an item's Notes and
   File path boxes.
@@ -330,6 +337,8 @@ line, and the formatting toolbar no longer covers the line you are typing on.
   keyboard, and turning the phone keeps your place.
 - Notices, **Import**, the Find bar, side panel titles and the script title in
   **Write** fit the screen.
+- Phone keyboards and input methods can replace a selection that holds a whole
+  tag, as typing already could.
 - On a tablet, you can drag Production's column edges with a finger, and an
   interrupted panel resize ends.
 
@@ -338,7 +347,11 @@ line, and the formatting toolbar no longer covers the line you are typing on.
 - The window no longer grows at every start on a scaled display, a window left
   mostly off screen comes back within reach, and a tab that keeps crashing says so
   and offers **Reload**.
-- Scripts on a drive that is away no longer hold up the start or lose their tabs.
+- Scripts on a drive or network that is away no longer hold up the start or lose
+  their tabs, also when a tab is first shown or reloads after a crash; it offers
+  **Try again**. Unsaved changes to such a script open after two seconds as an
+  unsaved copy, and opening it from Recent no longer freezes the app.
+- A file opened while its tab or window is still closing is no longer lost.
 - Several files opened at once each get a tab, a maximised window stays maximised
   after a restart, a failed save says why in plain words, and opening Splitpage
   while it finishes a save works. A window you chose to close still closes when a

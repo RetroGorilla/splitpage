@@ -344,7 +344,9 @@ Collaboration uses a self-hosted relay — see the
   must reopen). Editors can **Copy link** too while online; Viewers can't.
 - *Offline edits:* offline changes sync on reconnect; overlaps open **Review
   changes** (**Put it back** restores your beat as a new beat). The same review
-  opens up if a restore removes a beat while your words are still on their way.
+  opens up if a restore removes a beat, or a heading, comment, Production item,
+  B-roll shot, thumbnail, title or person, while your words are still on their
+  way. Only a beat can be put back; other words can be copied.
 - *Shared history* (**File ▸ Version history…**): browse relay versions,
   **Show changes** diffs, named versions (**Editors can name versions**), and
   **Restore for everyone** (owner, or account Editors if enabled — saves a
