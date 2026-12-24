@@ -8,6 +8,7 @@ import { makeFakeDesktopBackend } from "../adapters/desktop/fake-desktop.ts";
 import { REFRESH_TIMING } from "../application/session/effects.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { SCHEMA_VERSION } from "../core/document/fields.ts";
+import { mintTagId } from "../core/document/tags.ts";
 import { productionFootage } from "../bootstrap/wiring/broll.ts";
 import { showFlowStep } from "../bootstrap/wiring/flow.ts";
 import { startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
@@ -1055,25 +1056,68 @@ test("the Inspector follows a co-writer's rename, merge and Undo while its name 
 
 const ROPE = '#production-list .tag-notes-input[data-key="prop rope"]', ROPE_ITEM = '#workspace .tag-insp [data-field="notes"]';
 const ropeOf = () => currentDocument().productionTags.find(tag => tag?.name === "Rope");
-async function pasteRope(row = "r1", offset = 3) {
+async function pasteProp(name, row = "r1", offset = 3) {
   showFlowStep("split");
   const cell = need(`#rows .cell-editable[data-id="${row}"][data-field="audioText"]`);
   cell.focus();
   window.getSelection().collapse(cell.firstChild, offset);
   const event = new window.Event("paste", { bubbles: true, cancelable: true });
-  const data = { "text/html": label("prop", "Rope"), "text/plain": "Rope" };
+  const data = { "text/html": label("prop", name), "text/plain": name };
   Object.defineProperty(event, "clipboardData", { value: { types: Object.keys(data), files: [], items: [], getData: type => data[type] ?? "" } });
   cell.dispatchEvent(event);
   await settle();
   cell.blur();
   await settle();
-  assert.ok(ropeOf(), "the pasted item is listed");
+  assert.ok(currentDocument().productionTags.some(tag => tag?.name === name), "the pasted item is listed");
 }
+const pasteRope = (row, offset) => pasteProp("Rope", row, offset);
 
 async function notePastedRope(notes) {
   assert.equal(hook.nativePeer.registry({ kind: "updateTags", tags: [{ cat: "prop", name: "Rope" }], fields: { notes } }).kind, "written");
   await until(() => ropeOf()?.notes === notes, "the note reaches the app");
 }
+
+for (const [field, selector, action, text] of [
+  ["rename", "#production-list .tag-rename-input", "tag-rename", "Rigging draft"],
+  ["note", ROPE, null, "Bring rigging"],
+  ["person", "#production-list .tag-person-input", "tag-person-new", "Rope person"]
+]) test(`a batched merge into a mentioned item keeps the Production ${field} draft for copying`, async t => {
+  const doc = script("Open boxes"), deleted = mintTagId("prop", "Line");
+  doc.productionTags.push({ id: deleted, name: "Line", cat: "prop" });
+  const opened = await open(t, SHARED, doc);
+  assert.equal(hook.nativePeer.registry({ kind: "remove", collection: "tags", ids: [deleted] }).kind, "written");
+  await until(() => !tagOf(currentDocument(), deleted), "the recorded Line disappears");
+  await pasteRope();
+  await pasteProp("Line", "r2");
+  assert.equal(tagOf(currentDocument(), deleted)?.name, "Line");
+  const sourceId = ropeOf().id;
+  production("prop rope");
+  if (action) click(`#production-list [data-action="${action}"][data-key="prop rope"]`);
+  const box = need(selector);
+  const release = field === "note" ? sharedRecoverySession().hold("test-hold") : () => {};
+  t.after(release);
+  put(box, 0, box.value.length);
+  type(text);
+  hook.nativePeer.hold();
+  assert.equal(hook.nativePeer.registry({ kind: "updateTags", tags: [{ cat: "prop", name: "Rope" }], fields: { notes: "Source peer note" } }).kind, "written");
+  const recorded = hook.read().peer.productionTags.find(tag => tag?.name === "Rope");
+  assert.notEqual(recorded.id, sourceId);
+  peerSet("tags", recorded.id, { name: "Line" });
+  assert.equal(ropeOf().id, sourceId);
+  hook.nativePeer.deliver();
+  await until(() => !ropeOf(), "the note and merge reach the app together");
+  await redrawn();
+  release();
+  const line = currentDocument().productionTags.find(tag => tag?.name === "Line");
+  assert.notEqual(line.id, deleted);
+  assert.equal(line.notes, "Source peer note");
+  await saveNow(opened);
+  for (const copy of [hook.read().app, hook.read().peer]) {
+    assert.deepEqual(tagOf(copy, line.id), line);
+    assert.deepEqual(names(copy.people), ["Ann"]);
+  }
+  assert.equal(need("#production-list .typed-unsaved-text").value, text);
+});
 
 for (const [field, selector, action, text] of [
   ["rename", "#production-list .tag-rename-input", "tag-rename", " draft"],
@@ -1186,6 +1230,26 @@ test("Cancel drops a Production rename draft after a peer gives the item its fir
   assert.equal(ropeOf()?.notes, "First note");
   assert.equal(find("#production-list .typed-unsaved-text"), null);
   assert.deepEqual(hook.read().app.productionTags, hook.read().peer.productionTags);
+});
+
+test("reopening Production after a peer gives a pasted item its first record shows the note draft once", async t => {
+  const opened = await open(t, SHARED);
+  await pasteRope();
+  production("prop rope");
+  const release = sharedRecoverySession().hold("test-hold");
+  t.after(release);
+  put(need(ROPE));
+  type("Bring rigging");
+  put(need(ROPE), 3);
+  click("#production-close");
+  await notePastedRope("First peer note");
+  await redrawn();
+  release();
+  production("prop rope");
+  assert.equal(need(ROPE).value, "Bring rigging");
+  assert.equal(find("#production-list .typed-unsaved-text"), null);
+  await saveNow(opened);
+  assert.equal(ropeOf().notes, "Bring rigging");
 });
 
 for (const engine of ENGINES) for (const [where, selector, show] of [

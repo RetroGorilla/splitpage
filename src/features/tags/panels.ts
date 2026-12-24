@@ -730,7 +730,7 @@ export function renderProduction() {
   };
   drawingTags++;
   try {
-    withTagDraftRecords(productionEntries().map(item => item.id), () =>
+    withTagDraftRecords(productionEntries(), () =>
       keepingTyped(sharedRegistryLife(), ["production-list", "production-bulk", "gear-list", "gear-panel"], draw));
   } finally { drawingTags--; }
 }
@@ -804,6 +804,7 @@ function reviseTagBox(el: TypedBox): void {
   const box = tagBoxKind(el);
   if (!box) return;
   const key = el.getAttribute("data-key") ?? "", record = box === "tag-rename-input" && typed().draft(box, key) !== null ? key : shownRecord(tagBoxRecord(el));
+  if (box === "tag-notes-input" && !tagByRecord(record) && typed().draft(box, findTagByKey(key)?.id ?? "") === el.value) return;
   typed().revise(box, record, el.value, el.defaultValue);
   el.toggleAttribute("data-unsaved", el.value !== el.defaultValue);
 }

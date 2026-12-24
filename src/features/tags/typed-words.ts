@@ -8,19 +8,20 @@ export const TAG_UNSAVED_WHAT: Readonly<Record<string, string>> = {
 };
 
 export function createTagDraftRecords(canonical: (record: string) => string | undefined) {
-  let drawn: ReadonlySet<string | null> = new Set();
-  let previous: ReadonlySet<string | null> | null = null;
+  let drawn: ReadonlyMap<string | null, string> = new Map();
+  let previous: ReadonlyMap<string | null, string> | null = null;
   return {
-    draw: (ids: readonly (string | null)[], draw: () => void) => {
+    draw: (items: readonly { readonly id: string | null; readonly key: string }[], draw: () => void) => {
       const prior = previous;
       previous = drawn;
-      drawn = new Set(ids);
+      drawn = new Map(items.map(({ id, key }) => [id, key]));
       try { draw(); } finally { previous = prior; }
     },
     shown: (record: string): string => {
-      if (!previous) return record;
+      const key = previous?.get(record);
+      if (key === undefined) return record;
       const id = canonical(record);
-      return id && drawn.has(id) && !previous.has(id) ? id : record;
+      return id && drawn.get(id) === key ? id : record;
     }
   };
 }
