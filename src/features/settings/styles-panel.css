@@ -81,8 +81,8 @@
   .modal-panel.settings-panel { max-height: calc(100vh - 20px); }
   .settings-body { margin: 0 -14px; padding: 0 var(--space-14) var(--space-4); }
   .settings-inline-control input[type="text"], .settings-inline-control input[type="number"], .settings-relay-account input { font-size: 16px; }
-  .settings-inline-control input[type="range"] { width: 130px; }
-  .settings-inline-control:has(input[type="range"]) { grid-template-columns: 130px 48px 112px; }
+  .settings-inline-control input[type="range"] { width: 100%; min-width: 0; margin-inline: 0; }
+  .settings-inline-control:has(input[type="range"]) { grid-template-columns: minmax(0, 130px) 48px 112px; max-width: 100%; }
 }
 @media (prefers-reduced-motion: reduce) {
   .settings-switch-track, .settings-switch-thumb { transition: none; }
