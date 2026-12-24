@@ -13,7 +13,7 @@ import { currentHome } from "./location-owner.ts";
 import { previousNotSaved } from "../../application/save/file-conflict.ts";
 import { notices } from "./ports/effects.ts";
 import { confirmedGeneration, fileConflicts, saveBeforeLeaving, saveChanges, unsavedChanges } from "./save-owners.ts";
-import { holdSessionCommands, liveSession, onDocumentReplaced, saveDocumentLifetime, sharedSession } from "./session-owner.ts";
+import { holdSessionCommands, liveSession, onDocumentReplaced, sharedSession } from "./session-owner.ts";
 import { documentEntry } from "./ports/document-entry.ts";
 import { entryCapabilities } from "./ports/capabilities.ts";
 import { writeOpenBoxes } from "./ports/open-boxes.ts";
@@ -111,6 +111,7 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     if (left && !fileConflicts().current()) notices.show(previousNotSaved(left.fileName), "warn");
     return arrived;
   }
+  let restoring = false;
   const transitions: Transitions<DocumentDestination> = {
     open: arrival => {
       beforeFileReplacement?.();
@@ -118,7 +119,11 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     },
     startNew: arrival => tellingNotSaved(() => entered(() => original.startNew(arrival), true)),
     recover: recovery => tellingNotSaved(() => entered(() => original.recover(recovery), false)),
-    restore: restoration => entered(() => original.restore(restoration), false, false),
+    restore: restoration => {
+      restoring = true;
+      try { return entered(() => original.restore(restoration), false, false); }
+      finally { restoring = false; }
+    },
     copyId: original.copyId
   };
   const mine: Started = Object.freeze({
@@ -128,13 +133,13 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     history: ports.history,
     settle,
     openings: new Set<PendingOpening>(),
-    tickets: createOpeningTickets({ ...operations, documentLifetime: saveDocumentLifetime }, saveChanges, settle, () => new AbortController()),
+    tickets: createOpeningTickets(operations, saveChanges, settle, () => new AbortController()),
     openingLifetime: { controller: null },
     beforeFileReplacement: () => { beforeFileReplacement?.(); }
   });
   started = mine;
   const releaseEpoch = onDocumentReplaced(() => {
-    mine.tickets.invalidate();
+    if (!restoring) mine.tickets.invalidate();
     invalidateOpeningLifetime(mine);
     const epoch = liveSession().epoch();
     for (const context of mine.openings) if (context.epoch !== epoch) context.finish();
@@ -189,7 +194,8 @@ export function captureDocumentOpeningLifetime(): { readonly signal: AbortSignal
 
 export const documentOpenings: DocumentOpeningActivity = {
   openingPending: () => started !== null && started.openings.size > 0,
-  ticket: () => running().tickets.begin(),
+  bytesRead: () => running().tickets.bytesRead(),
+  protect: () => running().tickets.protect(),
   track: work => {
     const mine = running();
     let resolveOpening = (): void => {};

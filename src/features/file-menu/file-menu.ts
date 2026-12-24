@@ -7,6 +7,7 @@ import { escapeHtml } from "../../core/document/text-policy.ts";
 import { NO_DESTINATION } from "../../application/transitions/ports.ts";
 import { setShown, whenFaded } from "../common/motion.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
+import { openRecentInTab } from "../common/recent-file.ts";
 
 let ports: FileMenuDropdownPorts | null = null;
 let activeMount: object | null = null;
@@ -303,32 +304,9 @@ async function refreshRecents(focusFirst?: boolean) {
 
 function openRecentFile(fileId: string | null, shared: boolean): Promise<void> {
   if (!fileId || !recentsSupported() || (ports as FileMenuDropdownPorts).entry.before()) return Promise.resolve();
-  return (ports as FileMenuDropdownPorts).openingActivity.track(() => readRecentFile(fileId, shared));
-}
-
-async function readRecentFile(fileId: string, shared: boolean) {
+  const here = ports as FileMenuDropdownPorts;
   const mounted = activeMount;
-  const ticket = (ports as FileMenuDropdownPorts).openingActivity.ticket();
-  try {
-    const r = await (ports as FileMenuDropdownPorts).recents.routeOpen({ kind: shared ? "shared" : "file", fileId });
-    if (activeMount !== mounted) return;
-    if (!r || r.where !== "this-tab") return;
-    const entry = await (ports as FileMenuDropdownPorts).recents.read(fileId);
-    if (activeMount !== mounted) return;
-    const handle = (ports as FileMenuDropdownPorts).recentHandle(entry);
-    const read = async () => {
-      const file = await handle.getFile();
-      return activeMount === mounted ? file : null;
-    };
-    const opened = await (ports as FileMenuDropdownPorts).opening.open({ kind: "file", read, handle, ticket });
-    if (opened === false && activeMount === mounted) (ports as FileMenuDropdownPorts).recents.openFailed();
-  } catch (e) {
-    if (activeMount !== mounted) return;
-    (ports as FileMenuDropdownPorts).recents.openFailed();
-    (ports as FileMenuDropdownPorts).notices.show(shared ? "Could not reopen this shared script. Check that its local copy is still on this device." :
-      "That file isn't there any more — it may have been moved or deleted.", "warn");
-    return;
-  }
+  return here.openingActivity.track(() => openRecentInTab(here, fileId, shared, () => activeMount === mounted));
 }
 
 function startNewScript() {

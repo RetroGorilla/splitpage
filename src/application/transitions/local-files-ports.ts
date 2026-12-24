@@ -11,26 +11,25 @@ import type { SessionMergeOwner } from "../session/session-merge-ports.ts";
 import type { SidePanels } from "../side-panels.ts";
 import type { TextServices } from "../text/services.ts";
 import type { Preferences } from "../preferences/preferences.ts";
-import type { DocumentDestination, DocumentEntryAdmission, DocumentOpeningActivity, HistoryPort, OpeningTicket } from "./ports.ts";
+import type { DocumentDestination, DocumentEntryAdmission, DocumentOpeningActivity, HistoryPort } from "./ports.ts";
 import type { DocumentSource } from "./sources.ts";
 import type { Transitions } from "./transitions.ts";
 import type { DraftParsedFile } from "../recovery/drafts-ports.ts";
 import type { ImportFormats, ImportedRow } from "../formats/import-formats.ts";
-import type { OpenedProjectState, ProjectReadAdmission } from "../formats/project-file-services.ts";
+import type { AfterProjectRead, OpenedProjectState } from "../formats/project-file-services.ts";
 import type { DesktopIpcArgs, DesktopIpcResult } from "../../../shared/desktop-contract.d.ts";
 
 export interface LocalFileOpening {
   readonly kind: string;
   readonly file?: LocalFileData | null | undefined;
   readonly read?: () => Promise<LocalFileData | null>;
-  readonly ticket?: OpeningTicket;
   readonly handle?: LocalFileReference | null;
   readonly parsed?: OpenedProjectState;
   readonly options?: { readonly skipSnapshot?: boolean; readonly silent?: boolean; readonly resumed?: boolean; readonly reload?: boolean } | null;
 }
 
 export interface LocalFileImports {
-  readonly parseProjectFileState: (file: unknown, arriving?: LocalFileReference | null, reading?: () => boolean, admission?: ProjectReadAdmission) => Promise<DraftParsedFile | null>;
+  readonly parseProjectFileState: (file: unknown, arriving?: LocalFileReference | null, reading?: () => boolean, afterRead?: AfterProjectRead) => Promise<DraftParsedFile | null>;
   readonly docxToRows: (file: LocalFileData) => ReturnType<ImportFormats["docx"]>;
   readonly csvToRows: (text: string) => ImportedRow[];
   readonly detectTwoColumnFormat: (text: string) => string | null;
@@ -39,7 +38,7 @@ export interface LocalFileImports {
 }
 
 export interface LocalFilesOwnerPorts {
-  readonly opening: Pick<DocumentOpeningActivity, "track" | "ticket">;
+  readonly opening: Pick<DocumentOpeningActivity, "track" | "bytesRead" | "protect">;
   readonly entry: DocumentEntryAdmission;
   readonly capability: Pick<CapabilityPort, "reload">;
   readonly document: Pick<DocumentReader, "current">;

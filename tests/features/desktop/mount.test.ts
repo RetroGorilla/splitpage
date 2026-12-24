@@ -7,7 +7,7 @@ import { startDesktopView } from "../../../src/features/desktop/desktop.ts";
 import { desktopActions } from "../../../src/features/desktop/actions.ts";
 import type { DesktopMount, DesktopPorts, DesktopOpening } from "../../../src/features/desktop/ports.ts";
 import type { DesktopOpenedFile, DesktopReassign, DesktopRestoreNotice } from "../../../src/application/desktop/shell.ts";
-import { fakeNotices, fakeOpeningTicket, fakeScreen } from "../fakes.ts";
+import { fakeNotices, fakeScreen } from "../fakes.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 
@@ -56,7 +56,7 @@ function harness(start: { running?: boolean; intent?: string; doc?: boolean } = 
   const flushDraft = (request: { readonly keep: boolean }) => { log.push("flush:" + request.keep); return "flushed"; };
   const ports: DesktopPorts = {
     entry: { before: () => null },
-    opening: { track: work => work(), ticket: fakeOpeningTicket },
+    opening: { track: work => work() },
     running: () => state.running,
     shell: () => (state.running ? shell : null),
     canOpenPrompterInBrowser: () => state.running,

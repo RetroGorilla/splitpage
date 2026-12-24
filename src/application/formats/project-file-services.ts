@@ -17,6 +17,8 @@ export interface ProjectReadAdmission {
   readonly permitted: () => boolean;
 }
 
+export type AfterProjectRead = () => ProjectReadAdmission | null | Promise<ProjectReadAdmission | null>;
+
 export interface InertElement {
   readonly textContent: string | null;
 }

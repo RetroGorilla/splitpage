@@ -153,7 +153,7 @@ test("C8 desktop open-with keeps entry pending from file read through standalone
   reset(); const s = switcher(), read = deferred<File>(), ready = deferred<undefined>();
   let completion: Promise<unknown> | null = null, settled = 0;
   let incoming: ((entry: DesktopOpenedFile) => void) | null = null;
-  const ports: DesktopPorts = { entry: documentEntry, opening: { ticket: documentOpenings.ticket, track: work => {
+  const ports: DesktopPorts = { entry: documentEntry, opening: { track: work => {
     const result = documentOpenings.track(work); completion = Promise.resolve(result); return result;
   } }, running: () => true,
     shell: () => ({ onOpenFile: callback => { incoming = callback; }, onRestoreNotice: () => {}, onReassignDocId: () => {}, onMenuCommand: () => {},

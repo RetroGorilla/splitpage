@@ -50,7 +50,8 @@ export interface DocumentEntryAdmission {
 export interface DocumentOpeningActivity {
   readonly track: <T>(work: () => T) => T;
   readonly openingPending: () => boolean;
-  readonly ticket: () => OpeningTicket;
+  readonly bytesRead: () => OpeningTicket;
+  readonly protect: () => OpeningProtection;
 }
 
 export interface OpeningTicket {
@@ -59,8 +60,9 @@ export interface OpeningTicket {
     readonly addEventListener: (type: "abort", listener: () => void, options: { readonly once: true }) => void;
     readonly removeEventListener: (type: "abort", listener: () => void) => void;
   };
-  readonly check: (protectEdits?: boolean) => "superseded" | "edited" | null;
 }
+
+export type OpeningProtection = () => "superseded" | "edited" | null;
 
 export interface TransitionPorts<D> {
   readonly entry: (raw: Parameters<DocumentEntry>[0], onGalleryOverflow?: ReportGalleryOverflow) => ReturnType<DocumentEntry>;

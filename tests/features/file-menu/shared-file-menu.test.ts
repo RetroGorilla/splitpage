@@ -6,7 +6,7 @@ import type { FileMenuDropdownPorts } from "../../../src/features/file-menu/port
 import type { RecentFileData } from "../../../src/application/files/recent-files.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
-import { fakeFileCopy, fakeNotices, fakeOpenBoxes, fakeOpeningTicket } from "../fakes.ts";
+import { fakeFileCopy, fakeNotices, fakeOpenBoxes } from "../fakes.ts";
 import { viewHarness } from "../view-harness.ts";
 
 function setup() {
@@ -26,7 +26,7 @@ function setup() {
   };
   const ports: FileMenuDropdownPorts = {
     entry: { before: () => null },
-    openingActivity: { track: work => work(), ticket: fakeOpeningTicket },
+    openingActivity: { track: work => work() },
     document: { current: () => state.document },
     place: { home: () => ({ kind: "none" }), writtenOut: () => false },
     desktop: () => state.desktop,

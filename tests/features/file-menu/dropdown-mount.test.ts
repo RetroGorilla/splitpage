@@ -12,7 +12,7 @@ import type { DocumentView } from "../../../src/application/session/document-ses
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 import { fakeFade } from "../fake-fade.ts";
-import { fakeCapabilities, fakeCollaboration, fakeNotices, fakeOpenBoxes, fakeOpeningTicket, fakeScreen } from "../fakes.ts";
+import { fakeCapabilities, fakeCollaboration, fakeNotices, fakeOpenBoxes, fakeScreen } from "../fakes.ts";
 
 const win = jsdomWindow() as unknown as Window & typeof globalThis;
 const realm = globalThis as unknown as Record<string, unknown>;
@@ -49,7 +49,7 @@ function harness() {
   const notices = fakeNotices();
   const ports: FileMenuDropdownPorts = {
     entry: { before: () => null },
-    openingActivity: { track: work => work(), ticket: fakeOpeningTicket },
+    openingActivity: { track: work => work() },
     document: { current: () => state.document },
     place: { home: () => state.home, writtenOut: () => state.writtenOut },
     desktop: () => state.desktop,

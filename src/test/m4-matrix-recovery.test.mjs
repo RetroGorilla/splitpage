@@ -398,7 +398,7 @@ bothEditors("K1-first-save", "a desktop startup draft stays available when the e
     window.__desktopTest.setBackend(desk.fake);
     const restoring = takeDesktopDraft({
       taker: async () => { await gates.pass("take"); return desk.take(); },
-      ticket: documentOpenings.ticket,
+      protect: documentOpenings.protect,
       applyDraft: applyTakenDraft
     }).resume(() => true);
     let saving;
@@ -771,6 +771,28 @@ bothEditors("H1-switch", "a history restore that completes after another documen
   assert.equal(currentDocument().title, "Another script", "the other document is untouched");
   assert.equal(currentDocument().rows[0].audioText, "One.");
   assert.ok(toasts().some((x) => /A different document was opened while restoring, so nothing was restored/.test(x)), "the user is told nothing was restored");
+});
+
+bothEditors("H1-reading", "a history restore finishing its backup during picture verification still lets the file open", async t => {
+  const received = Promise.withResolvers();
+  const held = Promise.withResolvers();
+  const digest = crypto.subtle.digest.bind(crypto.subtle);
+  let opening;
+  t.after(() => held.resolve());
+  const outcome = await snapshotRestore(async () => {
+    t.mock.method(crypto.subtle, "digest", async (algorithm, bytes) => {
+      if (bytes.byteLength === Buffer.from(PNG.split(",")[1], "base64").byteLength) { received.resolve(); await held.promise; }
+      return digest(algorithm, bytes);
+    });
+    const file = new File([JSON.stringify({ schema: 2, title: "From file", rows: [{ id: "r1", audioText: "One.", visualImage: PNG }] })], "from-file.splitpage");
+    opening = openDocument({ kind: "file", file, options: { skipSnapshot: true, silent: true } });
+    await received.promise;
+  });
+  assert.equal(outcome, "restored");
+  assert.equal(currentDocument().rows[0].audioText, "As it was.");
+  held.resolve();
+  assert.equal(await opening, true);
+  assert.equal(currentDocument().title, "From file");
 });
 
 bothEditors("H2", "a snapshot holds the document as it was when keepSnapshot was called", async () => {

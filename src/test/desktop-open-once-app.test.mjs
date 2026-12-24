@@ -15,7 +15,7 @@ const { historyOwner } = await import("../bootstrap/wiring/history.ts");
 const { currentDocument } = await import("../bootstrap/wiring/session-owner.ts");
 const { fileHome } = await import("../bootstrap/wiring/location-owner.ts");
 const { requestSave } = await import("../bootstrap/wiring/save-owners.ts");
-const { documentOpenings } = await import("../bootstrap/wiring/transition-owners.ts");
+const { documentOpenings, openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
 const { toggleFileMenu, toggleSubmenu } = await import("../bootstrap/wiring/file-menu-controls.ts");
 
 after(() => { restoreDesktop(); closeApp(); });
@@ -142,4 +142,60 @@ for (const recent of [false, true]) testOnBothEditors((recent ? "Recent" : "Desk
   await until(() => !documentOpenings.openingPending());
   assert.notEqual(fileHome(), oldHome);
   assert.equal(currentDocument().rows[0].audioText, "Saved during the initial read");
+});
+
+for (const route of ["Recent", "Start page Recent", "Drop", "Focus another tab"]) testOnBothEditors(`${route} and Open follow the order in which their bytes are read`, async t => {
+  const { fake, id } = await blankDesktopTab("a");
+  const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z7cAAAAASUVORK5CYII=";
+  const read = fake.readFile.bind(fake);
+  const digest = crypto.subtle.digest.bind(crypto.subtle);
+  const entry = { id, name: "scene.splitpage" };
+  const focusOnly = route === "Focus another tab";
+  const releaseRead = Promise.withResolvers();
+  const releaseDigest = Promise.withResolvers();
+  let readHeld = false, digestHeld = false;
+  t.after(() => { releaseRead.resolve(); releaseDigest.resolve(); });
+  t.mock.method(crypto.subtle, "digest", async (algorithm, bytes) => {
+    if (bytes.byteLength === 68) { digestHeld = true; await releaseDigest.promise; }
+    return digest(algorithm, bytes);
+  });
+  if (route === "Drop") {
+    fake.openDroppedScript = async () => { readHeld = true; await releaseRead.promise; return entry; };
+  } else if (focusOnly) {
+    fake.routeOpen = async () => { readHeld = true; return { where: "other-tab" }; };
+  } else {
+    let reads = 0;
+    t.mock.method(fake, "readFile", async id => {
+      const file = await read(id);
+      if (++reads === 2) { readHeld = true; await releaseRead.promise; }
+      return file;
+    });
+  }
+  const startRecent = async () => {
+    fake._addRecent(id, entry.name);
+    if (route === "Start page Recent") window.__newTab.open();
+    else { toggleFileMenu(true); toggleSubmenu("recent", true); }
+    const selector = route === "Start page Recent" ? `[data-newtab-action="open-recent"][data-file-id="${id}"]` : `[data-recent-id="${id}"]`;
+    const item = () => document.querySelector(selector);
+    await until(item);
+    item().click();
+  };
+  if (!focusOnly) {
+    if (route === "Drop") void localFilesOwner().openDroppedFile(new File([""], entry.name));
+    else await startRecent();
+    await until(() => readHeld);
+  }
+  const file = new File([JSON.stringify({ schema: 2, title: "From Open", rows: [{ id: "r1", audioText: "From Open", visualImage: png }] })], "from-open.splitpage");
+  const opened = openDocument({ kind: "file", file });
+  await until(() => digestHeld);
+  if (focusOnly) {
+    await startRecent();
+    await until(() => readHeld);
+  } else {
+    releaseRead.resolve();
+    await until(() => currentDocument().title === "Scene");
+  }
+  releaseDigest.resolve();
+  assert.equal(await opened, focusOnly);
+  assert.equal(currentDocument().title, focusOnly ? "From Open" : "Scene");
 });

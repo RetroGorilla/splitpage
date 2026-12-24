@@ -1,9 +1,9 @@
-import type { LocalFileReference } from "../files/local-file-access.ts";
+import type { LocalFileData, LocalFileReference } from "../files/local-file-access.ts";
 import type { SaveOutcome } from "../save/coordinator.ts";
 import { FILE_CHANGED, previousNotSaved } from "../save/file-conflict.ts";
 import type { FileWriteInFlight } from "../save/save-state.ts";
 import type { LocalFilesOwnerPorts } from "./local-files-ports.ts";
-import type { OpeningTicket } from "./ports.ts";
+import { projectReadAdmission } from "./opening-ticket.ts";
 
 export interface OpeningAsk {
   readonly permitted: () => boolean;
@@ -28,20 +28,43 @@ export const OPENING_ASKED: OpeningAsk = Object.freeze({ permitted: function () 
 export function createReadNotices(busy: LocalFilesOwnerPorts["notices"]["busy"]) {
   const reads = new Set<() => void>();
   return {
-    begin: function (label: string, signal?: OpeningTicket["signal"]): () => void {
+    begin: function (label: string): () => void {
       const token = busy.begin(label);
       const finish = function () {
-        signal?.removeEventListener("abort", finish);
         if (reads.delete(finish)) busy.end(token);
       };
       reads.add(finish);
-      signal?.addEventListener("abort", finish, { once: true });
       return finish;
     },
     end: function () {
       reads.forEach(finish => finish());
     }
   };
+}
+
+export function createProjectRead({ opening, imports }: Pick<LocalFilesOwnerPorts, "opening" | "imports">, { active, reading }: OpeningWaitsHost) {
+  const admission = projectReadAdmission(opening.bytesRead);
+  const current = () => active() && admission.current();
+  async function parse(file: LocalFileData | null | undefined, handle: LocalFileReference | null | undefined,
+    writtenSinceRead: () => Promise<boolean> | null, permitted: () => boolean) {
+    const finish = reading("Reading script…");
+    let again = false;
+    let release = finish;
+    try {
+      const parsed = await imports.parseProjectFileState(file, handle, current, async () => {
+        const written = writtenSinceRead();
+        if (written) again = await written;
+        const ready = again ? null : admission.admit(permitted);
+        if (ready) {
+          ready.signal.addEventListener("abort", finish, { once: true });
+          release = () => { ready.signal.removeEventListener("abort", finish); finish(); };
+        }
+        return ready;
+      });
+      return { parsed, again };
+    } finally { release(); }
+  }
+  return { current, parse };
 }
 
 export function createOpeningWaits(ports: OpeningWaitsPorts, { active, reading }: OpeningWaitsHost) {

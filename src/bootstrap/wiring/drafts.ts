@@ -2,7 +2,7 @@ import { settleBeforeCapture } from "./settle-document-input.ts";
 import { presence } from "./ports/desktop-presence.ts";
 import { startDrafts as mountDrafts } from "../../application/recovery/drafts.ts";
 import type { DraftsMount, DraftsPorts } from "../../application/recovery/drafts-ports.ts";
-import type { OpeningTicket } from "../../application/transitions/ports.ts";
+import type { OpeningProtection } from "../../application/transitions/ports.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import { documentEntry } from "./ports/document-entry.ts";
 import { openBoxNames, writeOpenBoxes } from "./ports/open-boxes.ts";
@@ -62,12 +62,13 @@ function draftsPorts(): DraftsPorts {
     pictures: { persist: (refs) => persist(refs), inline: (json, failed) => inlineStateJson(json, failed) as string },
     files: {
       handle: (entry) => makeDesktopHandle(entry as Parameters<typeof makeDesktopHandle>[0]),
-      parse: (file, admission) => parseProjectFileState(file as Parameters<typeof parseProjectFileState>[0], { admission, reading: () => !admission.signal.aborted })
+      parse: (file, afterRead) => parseProjectFileState(file as Parameters<typeof parseProjectFileState>[0], { afterRead })
     },
     recovery: {
       draftResume: draftResume,
       desktopDrafts: desktopDrafts,
-      openingTicket: documentOpenings.ticket,
+      protectOpening: documentOpenings.protect,
+      bytesRead: documentOpenings.bytesRead,
       applyStashedWork: applyStashedWork
     },
     documentState: { notify: () => { notifyDesktopDocumentState(); } }
@@ -143,9 +144,9 @@ export function draftTaker(): ReturnType<DraftsMount["taker"]> {
   return mounted ? mounted.taker() : null;
 }
 
-export function applyTakenDraft(taken: unknown, ticket?: OpeningTicket): Promise<string> {
+export function applyTakenDraft(taken: unknown, protection?: OpeningProtection): Promise<string> {
   const mounted = drafts.owner();
-  return mounted ? documentOpenings.track(() => mounted.applyTaken(taken, ticket)) : Promise.resolve("failed");
+  return mounted ? documentOpenings.track(() => mounted.applyTaken(taken, protection)) : Promise.resolve("failed");
 }
 
 export function openUnsavedCopy(doc: ValidatedDocument, keep: string, notice: string): boolean {

@@ -7,7 +7,7 @@ import { image } from "./golden-helpers.mjs";
 import { blobStore } from "../adapters/storage/02c-blobs.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { applyTakenDraft } from "../bootstrap/wiring/drafts.ts";
-import { localFilesOwner, mountLocalFilesFeature, stopLocalFilesFeature } from "../bootstrap/wiring/local-files.ts";
+import { localFileMenuControls, localFilesOwner, mountLocalFilesFeature, stopLocalFilesFeature } from "../bootstrap/wiring/local-files.ts";
 import { currentHome } from "../bootstrap/wiring/location-owner.ts";
 import { requestSave, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
@@ -41,7 +41,7 @@ localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, 
 await bootApp();
 after(closeApp);
 
-testOnBothEditors("the newest open wins even when the older read finishes last", async t => {
+testOnBothEditors("the last file read wins even when it started first", async t => {
   openSoloDocument(migrateRows(script("Current")));
   const slow = project("Slow");
   const read = holdRead(slow);
@@ -51,8 +51,8 @@ testOnBothEditors("the newest open wins even when the older read finishes last",
   assert.equal(await open(project("Fast")), true);
   assert.equal(currentDocument().title, "Fast");
   read.release();
-  assert.equal(await first, false);
-  assert.equal(currentDocument().title, "Fast");
+  assert.equal(await first, true);
+  assert.equal(currentDocument().title, "Slow");
   assert.ok(currentDocument().rows[0].imageRef);
 });
 
@@ -68,21 +68,6 @@ testOnBothEditors("edits made while reading a broken project stay in the live sc
   assert.equal(await opening, false);
   assert.equal(currentDocument().rows[0].audioText, "Words typed while reading");
   assert.match(document.getElementById("toast-host").textContent, /Broken\.splitpage doesn't look like a Splitpage file/);
-});
-
-testOnBothEditors("a restore while a file is being read keeps the restored script", async t => {
-  const original = migrateRows(script("Current"));
-  openSoloDocument(original);
-  const file = project("From file");
-  const read = holdRead(file);
-  t.after(read.release);
-  const opening = open(file);
-  await read.arrived;
-  documentTransitions().restore({ from: { raw: { ...original, title: "Restored" } } });
-  assert.equal(currentDocument().title, "Restored");
-  read.release();
-  assert.equal(await opening, false);
-  assert.equal(currentDocument().title, "Restored");
 });
 
 function holdDigest(t, count = 1) {
@@ -104,6 +89,53 @@ function holdDigest(t, count = 1) {
   });
   return gates;
 }
+
+for (const [command, beforeRead, winner] of [
+  ["Open", false, "Other file"],
+  ["New", true, "From file"], ["New", false, "New script"],
+  ["Restore", true, "From file"], ["Restore", false, "From file"],
+  ["Cancel picker", false, "From file"]
+]) testOnBothEditors(`${command} while opening ${beforeRead ? "reads the bytes" : "verifies pictures"} leaves ${winner}`, async t => {
+  const original = migrateRows(script("Current"));
+  openSoloDocument(original);
+  const file = project("From file");
+  const held = beforeRead ? holdRead(file) : holdDigest(t)[0];
+  t.after(held.release);
+  const opening = open(file);
+  await held.arrived;
+  if (command === "Open") {
+    assert.equal(await open(project("Other file")), true);
+  } else if (command === "New") {
+    documentTransitions().startNew({ from: { document: migrateRows(script("New script")) }, reason: "test" });
+  } else if (command === "Restore") {
+    documentTransitions().restore({ from: { raw: { ...original, title: "Restored" } } });
+    assert.equal(currentDocument().title, "Restored");
+  } else {
+    window.showOpenFilePicker = async () => { throw new DOMException("Picker cancelled", "AbortError"); };
+    t.after(() => { delete window.showOpenFilePicker; });
+    await localFilesOwner().openLocalFile();
+  }
+  held.release();
+  assert.equal(await opening, winner === "From file");
+  assert.equal(currentDocument().title, winner);
+});
+
+testOnBothEditors("Resume that waited for permission takes its place when its bytes are read", async t => {
+  openSoloDocument(migrateRows(script("Current")));
+  const [openHeld] = holdDigest(t);
+  const file = project("From Resume");
+  const permission = Promise.withResolvers();
+  t.after(() => permission.resolve("denied"));
+  localFileMenuControls().showResumeBanner({ name: file.name, requestPermission: () => permission.promise, getFile: async () => file });
+  document.getElementById("resume-continue").click();
+  const newer = open(project("From Open"));
+  await openHeld.arrived;
+  permission.resolve("granted");
+  await until(() => currentDocument().title === "From Resume");
+  openHeld.release();
+  assert.equal(await newer, false);
+  assert.equal(currentDocument().title, "From Resume");
+});
 
 async function openDisk() {
   const disk = createHeldFileHandle({ name: "Picture.splitpage", text: JSON.stringify(script("Picture", PNG)) });

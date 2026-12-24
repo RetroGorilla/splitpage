@@ -1,9 +1,9 @@
-import type { OpeningTicket } from "../../application/transitions/ports.ts";
+import type { OpeningProtection } from "../../application/transitions/ports.ts";
 
 export interface DesktopDraftPorts<Draft> {
   readonly taker: (() => PromiseLike<Draft>) | null;
-  readonly ticket: () => OpeningTicket;
-  readonly applyDraft: (draft: Draft | null, ticket: OpeningTicket) => unknown;
+  readonly protect: () => OpeningProtection;
+  readonly applyDraft: (draft: Draft | null, protection: OpeningProtection) => unknown;
 }
 
 export interface DesktopDraft {
@@ -16,10 +16,10 @@ export function takeDesktopDraft<Draft>(ports: DesktopDraftPorts<Draft>): Deskto
   const taken: Promise<Draft | null> = Promise.resolve().then(() => taker()).catch(() => null);
   return {
     resume: (current) => {
-      const ticket = ports.ticket();
+      const protection = ports.protect();
       return taken.then((draft) => {
         if (!current()) return undefined;
-        return ports.applyDraft(draft, ticket);
+        return ports.applyDraft(draft, protection);
       });
     }
   };

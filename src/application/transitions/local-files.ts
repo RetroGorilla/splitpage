@@ -3,48 +3,29 @@ import { galleryOverflowNotice } from "../effects/gallery-overflow.ts";
 import type { OpenedProjectState } from "../formats/project-file-services.ts";
 import { createAdoptionCompletion } from "../save/save-completion.ts";
 import { createFileImport } from "./file-import.ts";
-import { OPENING_ASKED, createOpeningWaits, createReadNotices } from "./opening-waits.ts";
+import { OPENING_ASKED, createOpeningWaits, createProjectRead, createReadNotices } from "./opening-waits.ts";
 import type { OpeningAsk } from "./opening-waits.ts";
 import type { LocalFileOpening, LocalFilesOwner, LocalFilesOwnerPorts } from "./local-files-ports.ts";
 import type { LocalFileData, LocalFileHandle, LocalFileReference } from "../files/local-file-access.ts";
-import type { OpeningTicket } from "./ports.ts";
+import type { OpeningProtection } from "./ports.ts";
 
 type FileOptions = NonNullable<LocalFileOpening["options"]>;
-type CurrentFileDocument = Pick<NonNullable<ReturnType<LocalFilesOwnerPorts["document"]["current"]>>, "comments" | "title" | "rows">;
 
 function startLocalFiles(ports: LocalFilesOwnerPorts) {
   let active = true;
   const { begin: reading, end: endReads } = createReadNotices(ports.notices.busy);
-  const currentDocument = ports.document.current;
-  const documentTransitions = function () { return ports.transitions; };
-  const keepSnapshot = ports.history.keep;
   const completion = createAdoptionCompletion(ports);
-  const unsavedChanges = ports.saves.unsaved;
-  const fileConflicts = function () { return ports.conflicts; };
-  const { fileHome, importHome } = ports.location;
-  const { load: loadLastFileHandle, remember: rememberLastFileHandle } = ports.lastFile;
-  const showToast = ports.notices.show;
-  const resetProductionPanelState = ports.resetProductionPanel;
-  const sidePanels = function () { return ports.panels; };
-  const { parseProjectFileState } = ports.imports;
-  const showResumeBanner = ports.resumeNeeded;
-  const runningOnDesktop = ports.desktop.running;
-  const desktopPort = function () { return ports.desktop; };
-  const makeDesktopHandle = ports.files.desktopHandle;
-  const unconditional = function () { return true; };
   const loadFileIntoEditor = createFileImport(ports, { active: () => active, reading, completion });
   const { afterWritesTo, watchRead, end: endWaits } = createOpeningWaits(ports, { active: () => active, reading });
-  const beginOpening = ports.opening.ticket;
-  function admit(ticket: OpeningTicket, reload = false): boolean {
-    if (!active) return false;
-    const refusal = ticket.check(reload);
-    if (refusal === "edited") showToast("The file was not reloaded because the script changed while it was being read. Your edits are still here.", "warn");
+  function reloadUnchanged(protection: OpeningProtection): boolean {
+    const refusal = protection();
+    if (refusal === "edited") ports.notices.show("The file was not reloaded because the script changed while it was being read. Your edits are still here.", "warn");
     return refusal === null;
   }
   function reloadPermitted(): boolean {
     const can = ports.capability.reload();
     if (can.allowed) return true;
-    showToast(can.reason, "warn");
+    ports.notices.show(can.reason, "warn");
     return false;
   }
 function projectFileSource(): ReturnType<LocalFilesOwner["projectFileSource"]> {
@@ -54,23 +35,22 @@ function projectFileSource(): ReturnType<LocalFilesOwner["projectFileSource"]> {
     open: function (opening: LocalFileOpening) {
       if (!active || ports.entry.before()) return false;
       return ports.opening.track(() => {
-        const ticket = opening.ticket ?? beginOpening();
         const parsed = opening.parsed;
-        if (parsed) return admit(ticket, !!opening.options?.reload) && adoptProjectState(parsed, opening.file, opening.handle || null, opening.options);
-        return openProjectFile(ticket, opening.read ?? opening.file, opening.handle || null, opening.options);
+        if (parsed) return adoptProjectState(parsed, opening.file, opening.handle || null, opening.options);
+        return openProjectFile(opening.read ?? opening.file, opening.handle || null, opening.options);
       });
     }
   };
 }
 
-async function openProjectFile(ticket: OpeningTicket, input: LocalFileData | null | undefined | (() => Promise<LocalFileData | null>), handle: LocalFileReference | null | undefined, opts?: FileOptions | null, asked: OpeningAsk = OPENING_ASKED) {
+async function openProjectFile(input: LocalFileData | null | undefined | (() => Promise<LocalFileData | null>), handle: LocalFileReference | null | undefined, opts?: FileOptions | null, asked: OpeningAsk = OPENING_ASKED) {
   if (!active || ports.entry.before()) return false;
   opts = opts || {};
-  const readingNow = () => active && !ticket.signal.aborted;
-  const permitted = () => asked.permitted() && admit(ticket, !!opts?.reload);
-  const admission = { signal: ticket.signal, permitted };
+  const protection = opts.reload ? ports.opening.protect() : null;
+  const { current: readingNow, parse } = createProjectRead(ports, { active: () => active, reading });
+  const permitted = () => readingNow() && asked.permitted() && (!protection || reloadUnchanged(protection));
   let file = typeof input === "function" ? undefined : input;
-  let parsed: Awaited<ReturnType<typeof parseProjectFileState>>, again = false;
+  let parsed: Awaited<ReturnType<typeof parse>>["parsed"], again = false;
   for (;;) {
     const turn = await afterWritesTo(handle, asked);
     if (!readingNow() || !turn) return false;
@@ -84,15 +64,14 @@ async function openProjectFile(ticket: OpeningTicket, input: LocalFileData | nul
         try {
           file = await ports.files.read(handle);
         } catch (e) {
-          if (active && asked.permitted()) showToast("Could not read " + (handle?.name || "that file") + ".", "error");
+          if (active && asked.permitted()) ports.notices.show("Could not read " + (handle?.name || "that file") + ".", "error");
           return false;
         }
         if (!active) return false;
       }
       if (!readingNow()) return false;
-      const finish = reading("Reading script…", ticket.signal);
-      try { parsed = await parseProjectFileState(file, handle, readingNow, admission); }
-      finally { finish(); }
+      ({ parsed, again } = await parse(file, handle, read.written, permitted));
+      if (again && readingNow()) continue;
       if (!readingNow() || parsed?.error === "cancelled") return false;
       const written = read.written();
       if (!written) break;
@@ -104,36 +83,33 @@ async function openProjectFile(ticket: OpeningTicket, input: LocalFileData | nul
     }
   }
   if (!permitted()) return false;
-  const notSaved = unsavedChanges() ? asked.notSaved : null;
-  const replaced = function (opened: boolean): boolean {
-    if (opened && active && notSaved) showToast(notSaved, "warn");
-    return opened;
-  };
-  if (!parsed) return replaced(await loadFileIntoEditor(file, handle, undefined, permitted, !!opts.reload));
-  if (parsed.error === "unreadable") {
-    showToast("Could not read " + (file as LocalFileData).name + ".", "error");
+  if (parsed?.error === "unreadable") {
+    ports.notices.show("Could not read " + (file as LocalFileData).name + ".", "error");
     return false;
   }
-  if (parsed.error === "not-splitpage") {
-    showToast((file as LocalFileData).name + " doesn't look like a Splitpage file.", "error");
+  if (parsed?.error === "not-splitpage") {
+    ports.notices.show((file as LocalFileData).name + " doesn't look like a Splitpage file.", "error");
     return false;
   }
-  return replaced(adoptProjectState(parsed, file, handle, opts));
+  const notSaved = ports.saves.unsaved() ? asked.notSaved : null;
+  const opened = parsed ? adoptProjectState(parsed, file, handle, opts) : await loadFileIntoEditor(file, handle, undefined, permitted, !!opts.reload);
+  if (opened && active && notSaved) ports.notices.show(notSaved, "warn");
+  return opened;
 }
 
 function adoptProjectState(project: OpenedProjectState, file: LocalFileData | null | undefined, handle: LocalFileReference | null | undefined, opts?: FileOptions | null) {
   if (!active) return false;
   if (ports.entry.before()) return false;
   opts = opts || {};
-  sidePanels().close("newtab-page");
+  ports.panels.close("newtab-page");
 
   const { state: newState, kind } = project;
-  resetProductionPanelState();
-  documentTransitions().open({
+  ports.resetProductionPanel();
+  ports.transitions.open({
     from: { document: newState },
     reason: "adoptProjectState: the project file as it was just read",
-    keep: opts.skipSnapshot || (opts.resumed && !unsavedChanges()) ? undefined : "Before opening " + (file as LocalFileData).name,
-    ...(opts.reload && handle && fileHome()?.handle === handle ? { reload: true } : {}), anotherFile: !!project.copyBeside && project.copyBeside === fileHome(),
+    keep: opts.skipSnapshot || (opts.resumed && !ports.saves.unsaved()) ? undefined : "Before opening " + (file as LocalFileData).name,
+    ...(opts.reload && handle && ports.location.fileHome()?.handle === handle ? { reload: true } : {}), anotherFile: !!project.copyBeside && project.copyBeside === ports.location.fileHome(),
     destination: { kind: "file", fields: { handle: handle || null, format: kind, lastModified: (file as LocalFileData).lastModified || null,
                                            name: (file as LocalFileData).name, diskBase: cloneState(newState) } },
     writtenOut: true
@@ -142,24 +118,26 @@ function adoptProjectState(project: OpenedProjectState, file: LocalFileData | nu
   if (!active) return false;
   completion.projectOpened();
   if (!active) return false;
-  const commentNote = (currentDocument() as CurrentFileDocument).comments.length
-    ? ", " + (currentDocument() as CurrentFileDocument).comments.length + " comment" + ((currentDocument() as CurrentFileDocument).comments.length === 1 ? "" : "s") : "";
-  const overflow = galleryOverflowNotice(currentDocument(), project.galleryOverflow ?? []);
-  if (overflow) showToast(overflow, "warn");
-  else if (!opts.silent) showToast((opts.resumed ? "Resumed " : "Opened ") + ((currentDocument() as CurrentFileDocument).title || (file as LocalFileData).name) + " — " +
-    (currentDocument() as CurrentFileDocument).rows.length + " beat" + ((currentDocument() as CurrentFileDocument).rows.length === 1 ? "" : "s") + commentNote, "ok");
+  const current = ports.document.current();
+  if (!current) return false;
+  const comments = current.comments.length;
+  const commentNote = comments ? ", " + comments + " comment" + (comments === 1 ? "" : "s") : "";
+  const overflow = galleryOverflowNotice(current, project.galleryOverflow ?? []);
+  if (overflow) ports.notices.show(overflow, "warn");
+  else if (!opts.silent) ports.notices.show((opts.resumed ? "Resumed " : "Opened ") + (current.title || (file as LocalFileData).name) + " — " +
+    current.rows.length + " beat" + (current.rows.length === 1 ? "" : "s") + commentNote, "ok");
 
-  if (active && handle) rememberLastFileHandle(handle);
+  if (active && handle) ports.lastFile.remember(handle);
   return true;
 }
 
 function tryResumeLastProject(): Promise<void> {
   if (!active || !ports.lastFile.permitted()) return Promise.resolve();
-  return ports.opening.track(() => resumeLastProject(beginOpening()));
+  return ports.opening.track(resumeLastProject);
 }
 
-async function resumeLastProject(ticket: OpeningTicket) {
-  const handle = await loadLastFileHandle();
+async function resumeLastProject() {
+  const handle = await ports.lastFile.load();
   if (!active || !ports.lastFile.permitted() || !handle) return;
   let perm;
   try {
@@ -170,77 +148,75 @@ async function resumeLastProject(ticket: OpeningTicket) {
   }
   if (perm === "granted") {
     try {
-      await readResume(ticket, handle, ports.lastFile.permitted);
+      await readResume(handle, ports.lastFile.permitted);
     } catch (e) {
-      if (active && ports.lastFile.permitted()) showToast("Could not reopen " + (handle.name || "your last project") + ".", "warn");
+      if (active && ports.lastFile.permitted()) ports.notices.show("Could not reopen " + (handle.name || "your last project") + ".", "warn");
     }
-  } else if (perm === "prompt" && admit(ticket)) {
-    showResumeBanner(handle);
+  } else if (perm === "prompt") {
+    ports.resumeNeeded(handle);
   }
 }
 
-function resumeFromHandle(handle: LocalFileReference | null | undefined, permitted: () => boolean = unconditional): Promise<void> {
+function resumeFromHandle(handle: LocalFileReference | null | undefined, permitted: () => boolean = () => true): Promise<void> {
   if (!active || !permitted() || ports.entry.before()) return Promise.resolve();
-  return ports.opening.track(() => readResume(beginOpening(), handle, permitted));
+  return ports.opening.track(() => readResume(handle, permitted));
 }
 
-async function readResume(ticket: OpeningTicket, handle: LocalFileReference | null | undefined, permitted: () => boolean) {
+async function readResume(handle: LocalFileReference | null | undefined, permitted: () => boolean) {
   let readFailed = false;
   const read = async () => {
     try { return await ports.files.read(handle); }
     catch (error) {
-      if (!admit(ticket) || !permitted()) return null;
+      if (!active || !permitted()) return null;
       // why: only a vanished file is forgotten; a locked file or an unmounted drive may be back next launch
       if (handle && (error as Error)?.name === "NotFoundError") await ports.lastFile.forget(handle);
-      if (!admit(ticket) || !permitted()) return null;
+      if (!active || !permitted()) return null;
       readFailed = true;
       throw error;
     }
   };
-  try { await openProjectFile(ticket, read, handle, { resumed: true }, { permitted, notSaved: null }); }
+  try { await openProjectFile(read, handle, { resumed: true }, { permitted, notSaved: null }); }
   catch (error) { if (readFailed) throw error; }
 }
 
 function openLocalFile(): Promise<void> {
   if (!active || ports.entry.before()) return Promise.resolve();
-  return ports.opening.track(() => chooseLocalFile(beginOpening()));
+  return ports.opening.track(chooseLocalFile);
 }
 
-async function openDesktopEntry(ticket: OpeningTicket, entry: Parameters<typeof makeDesktopHandle>[0] & { readonly id: string; readonly name: string }) {
-  if (ticket.signal.aborted) return;
-  const unreadable = function () { if (active) showToast("Could not read " + entry.name + ".", "error"); };
+async function openDesktopEntry(entry: Parameters<typeof ports.files.desktopHandle>[0] & { readonly id: string; readonly name: string }) {
+  const unreadable = function () { if (active) ports.notices.show("Could not read " + entry.name + ".", "error"); };
   let r;
-  try { r = await desktopPort().routeOpen({ kind: "file", fileId: entry.id }); }
+  try { r = await ports.desktop.routeOpen({ kind: "file", fileId: entry.id }); }
   catch (e) { unreadable(); return; }
   if (!active || !r || r.where !== "this-tab") return;
-  const desktopHandle = makeDesktopHandle(entry);
+  const desktopHandle = ports.files.desktopHandle(entry);
   const read = async () => {
     try { return await ports.files.read(desktopHandle); }
     catch { unreadable(); return null; }
   };
   let opened = false;
-  try { opened = await openProjectFile(ticket, read, desktopHandle); }
-  finally { if (active && !opened) desktopPort().openFailed(); }
+  try { opened = await openProjectFile(read, desktopHandle); }
+  finally { if (active && !opened) ports.desktop.openFailed(); }
 }
 
 // why: false leaves the drop to the caller, for a file that has no path on disk
 async function openDroppedFile(file: LocalFileData): Promise<boolean> {
-  if (!active || !runningOnDesktop()) return false;
+  if (!active || !ports.desktop.running()) return false;
   if (ports.entry.before()) return true;
   return ports.opening.track(async () => {
-    const ticket = beginOpening();
-    const entry = await desktopPort().openDroppedScript(file);
+    const entry = await ports.desktop.openDroppedScript(file);
     if (!active || !entry) return false;
-    await openDesktopEntry(ticket, entry);
+    await openDesktopEntry(entry);
     return true;
   });
 }
 
-async function chooseLocalFile(ticket: OpeningTicket) {
-  if (runningOnDesktop()) {
-    const entry = await desktopPort().openFileDialog();
+async function chooseLocalFile() {
+  if (ports.desktop.running()) {
+    const entry = await ports.desktop.openFileDialog();
     if (!active || !entry) return;
-    await openDesktopEntry(ticket, entry);
+    await openDesktopEntry(entry);
     return;
   }
   if (ports.files.openPicker) {
@@ -269,9 +245,9 @@ async function chooseLocalFile(ticket: OpeningTicket) {
     if (!active) return;
     const handle = handles[0];
     try {
-      await openProjectFile(ticket, () => ports.files.read(handle), handle);
+      await openProjectFile(() => ports.files.read(handle), handle);
     } catch (err) {
-      if (active) showToast("Could not read " + (handle?.name || "that file") + ".", "error");
+      if (active) ports.notices.show("Could not read " + (handle?.name || "that file") + ".", "error");
     }
     return;
   }
@@ -280,31 +256,30 @@ async function chooseLocalFile(ticket: OpeningTicket) {
 
 async function reloadFileFromDisk() {
   if (!reloadPermitted()) return;
-  fileConflicts().close();
-  const imported = importHome();
+  ports.conflicts.close();
+  const imported = ports.location.importHome();
   if (!imported || !imported.handle) return;
-  const ticket = beginOpening();
+  const protection = ports.opening.protect();
   try {
-    keepSnapshot("Before reloading " + imported.name + " from disk");
+    ports.history.keep("Before reloading " + imported.name + " from disk");
     const importedFile = await ports.files.read(imported.handle);
     if (!active) return;
     if (!reloadPermitted()) return;
-    await loadFileIntoEditor(importedFile, imported.handle, { reload: true }, () => reloadPermitted() && admit(ticket, true));
+    await loadFileIntoEditor(importedFile, imported.handle, { reload: true }, () => reloadPermitted() && reloadUnchanged(protection));
   } catch (e) {
-    if (active) showToast("Could not re-read that file.", "error");
+    if (active) ports.notices.show("Could not re-read that file.", "error");
   }
 }
 
 async function reloadProjectFromDisk() {
   if (!reloadPermitted()) return;
-  fileConflicts().close();
-  const file = fileHome();
+  ports.conflicts.close();
+  const file = ports.location.fileHome();
   if (!file || !file.handle) return;
-  const ticket = beginOpening();
   try {
-    await openProjectFile(ticket, () => ports.files.read(file.handle), file.handle, { reload: true }, { permitted: reloadPermitted, notSaved: null });
+    await openProjectFile(() => ports.files.read(file.handle), file.handle, { reload: true }, { permitted: reloadPermitted, notSaved: null });
   } catch (e) {
-    if (active) showToast("Could not re-read that file.", "error");
+    if (active) ports.notices.show("Could not re-read that file.", "error");
   }
 }
 

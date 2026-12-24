@@ -35,7 +35,7 @@ export function startupPorts(): StartupPorts<unknown, ValidatedDocument, Validat
     desktop: presence.running(),
     draft: {
       taker: draftTaker(),
-      ticket: documentOpenings.ticket,
+      protect: documentOpenings.protect,
       applyDraft: applyTakenDraft
     },
     document: {

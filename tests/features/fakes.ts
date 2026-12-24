@@ -398,10 +398,6 @@ export function fakeTextServices(document: Document) {
   return { text, calls };
 }
 
-export function fakeOpeningTicket() {
-  return { signal: new AbortController().signal, check: () => null };
-}
-
 export function fakeNotices() {
   const shown: { message: string; kind: NoticeKind | undefined; label?: string; action?: () => void; also?: NoticeChoice; sticky: boolean | undefined; notice: ReturnType<typeof notice> }[] = [];
   function notice() {

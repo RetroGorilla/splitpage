@@ -4,7 +4,7 @@ import { prepareIdentityReplacement } from "./identity-replacement.ts";
 import { createCaptureSchedule } from "./capture-schedule.ts";
 import { cloneState } from "../../core/document/clone.ts";
 import type { DocumentView } from "../session/document-session.ts";
-import type { OpeningTicket } from "../transitions/ports.ts";
+import type { OpeningProtection } from "../transitions/ports.ts";
 import type { Notice, NoticeKind } from "../effects/ports.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import type { CaptureSchedule, CaptureTiming } from "./capture-schedule.ts";
@@ -455,7 +455,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     return sameDraftContent(a, b, migrateRows);
   }
 
-  async function restoreFileDraft(t: HeaderedDraft, mine: ValidatedDocument, base: ValidatedDocument | null, origin: TakenOrigin, ticket: OpeningTicket): Promise<DraftRestoreOutcome> {
+  async function restoreFileDraft(t: HeaderedDraft, mine: ValidatedDocument, base: ValidatedDocument | null, origin: TakenOrigin, protect: OpeningProtection): Promise<DraftRestoreOutcome> {
     const missingName = missingFileName(mine, origin);
 
     if (!t.file) return recoverAsCopy(t, missingFileCopy(t, missingName), mine);
@@ -463,9 +463,9 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     const handle = makeDesktopHandle(t.file);
     let file: DraftFile | null;
     try { file = await handle.getFile(); } catch (e) { file = null; }
-    const admission = { signal: ticket.signal, permitted: () => ticket.check(true) === null && !draftEntryRefused() };
-    const parsed = file ? await live().files.parse(file, admission) : null;
-    const refused = keptDraft.refusal(ticket);
+    const reading = keptDraft.read(protect);
+    const parsed = file ? await live().files.parse(file, reading.afterRead) : null;
+    const refused = reading.refusal();
     if (refused) return refused;
     if (parsed?.error === "cancelled") return "kept";
     if (!file || !parsed || parsed.error) return recoverAsCopy(t, unreadableFileCopy(missingName), mine);
@@ -476,7 +476,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     if (different) return recoverAsCopy(t, different, mine);
     if (refId) disk.docId = refId;
 
-    const opening: DraftOpening = { kind: "file", file: file, handle: handle, parsed: parsed, ticket, options: { skipSnapshot: true, silent: true } };
+    const opening: DraftOpening = { kind: "file", file: file, handle: handle, parsed: parsed, options: { skipSnapshot: true, silent: true } };
 
     if (sameDocContent(mine, disk)) {
       void countRestore(openDocument(opening));
@@ -500,7 +500,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     keepSnapshot("Your unsaved changes, recovered", prepared.mine);
     // why: the file opens only once its undo point is stored, so nothing can be typed into it before the merge lands
     if (undoPoint?.done) await Promise.resolve(undoPoint.done).then(null, () => undefined);
-    const refusedSince = keptDraft.refusal(ticket);
+    const refusedSince = reading.refusal();
     if (refusedSince) return refusedSince;
 
     void countRestore(openDocument(opening));
@@ -539,7 +539,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     return "applied";
   }
 
-  async function runDraftRestore(t: TakenDraft | null | undefined, pending?: OpeningTicket): Promise<DraftRestoreOutcome> {
+  async function runDraftRestore(t: TakenDraft | null | undefined, pending?: OpeningProtection): Promise<DraftRestoreOutcome> {
     const fate = takenDraftFate(t, migrateRows);
     if (fate.kind === "settled") {
       if (fate.notice !== null) showToast(fate.notice, "warn", true);
@@ -549,8 +549,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     const held = pending ? keptDraft.refusal(pending) : keptDraft.whileBoxesHoldWords();
     if (held) return held;
 
-    const ticket = pending ?? live().recovery.openingTicket();
-    if (fate.route === "file") return await restoreFileDraft(draft, mine, base, origin, ticket);
+    if (fate.route === "file") return await restoreFileDraft(draft, mine, base, origin, pending ?? live().recovery.protectOpening());
     if (fate.route === "import") return recoverAsCopy(draft, importCopy(origin), mine);
     return adoptUntitledDraft(draft, mine, base);
   }
@@ -576,7 +575,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     };
   }
 
-  async function applyTakenDraft(taken: unknown, ticket?: OpeningTicket): Promise<string> {
+  async function applyTakenDraft(taken: unknown, protection?: OpeningProtection): Promise<string> {
     if (detached) return DRAFTS_DETACHED;
     outstanding.restore++;
     claimTake(taken);
@@ -585,7 +584,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
       const resume = draftResume();
       let outcome: DraftRestoreOutcome;
       try {
-        outcome = draftEntryRefused() ? "kept" : await runDraftRestore(t, ticket);
+        outcome = draftEntryRefused() ? "kept" : await runDraftRestore(t, protection);
       } catch (e) {
         reportError(e);
         outcome = "failed";
