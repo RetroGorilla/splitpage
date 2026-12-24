@@ -531,7 +531,7 @@ function bulkBarHtml(entries: readonly PanelShot[], shown: readonly PanelShot[])
       '<span class="broll-bulk-n">' + chosen.length + ' selected' + (hidden ? ', ' + hidden + ' not shown' : '') + '</span>' +
       '<button type="button" class="broll-bulk-btn btn-outline is-small" data-action="broll-bulk-shot">' +
         icon("check") + (allShot ? 'Mark to film' : 'Mark filmed') + '</button>' +
-      '<select class="broll-bulk-select ui-select" id="broll-bulk-owner"aria-label="Assign the selected shots">' +
+      '<select class="broll-bulk-select ui-select" id="broll-bulk-owner" aria-label="Assign the selected shots">' +
         '<option value="__none__" selected>Assign</option>' +
         '<option value="">Unassigned</option>' +
         (((ports as PanelPortUse).document.current()?.people as readonly (Person & Record<string, unknown>)[] | undefined) || []).map(function (p) {
@@ -539,7 +539,7 @@ function bulkBarHtml(entries: readonly PanelShot[], shown: readonly PanelShot[])
         }).join("") +
         '<option value="__new__">+ Person…</option>' +
       '</select>' +
-      '<select class="broll-bulk-select ui-select" id="broll-bulk-location"aria-label="Set the location of the selected shots">' +
+      '<select class="broll-bulk-select ui-select" id="broll-bulk-location" aria-label="Set the location of the selected shots">' +
         '<option value="__none__" selected>Location</option>' +
         '<option value="">No location</option>' +
         knownLocations().map(function (n) {
@@ -1635,7 +1635,7 @@ function pageRowHtml(e: PanelShot) {
     '<td class="broll-page-c-cuts" data-label="Cuts against">' +
       (e.audioRef ? '<span class="broll-page-ellipsis broll-page-cuts" title="' + escapeHtml(e.audioRef) + '">' + escapeHtml(e.audioRef) + '</span>' : '<span class="broll-muted">—</span>') + '</td>' +
     '<td class="broll-page-c-owner" data-label="Assigned">' +
-      '<select class="broll-owner-select broll-page-owner ui-select"data-id="' + id + '" aria-label="' + escapeHtml("Assigned to, " + (e.name || "Untitled shot")) + '">' +
+      '<select class="broll-owner-select broll-page-owner ui-select" data-id="' + id + '" aria-label="' + escapeHtml("Assigned to, " + (e.name || "Untitled shot")) + '">' +
         '<option value=""' + (e.owner ? '' : ' selected') + '>Unassigned</option>' +
         (((ports as PanelPortUse).document.current()?.people as readonly (Person & Record<string, unknown>)[] | undefined) || []).map(function (p) {
           return '<option value="' + escapeHtml(p.id) + '"' + (p.id === e.owner ? ' selected' : '') + '>' + escapeHtml(p.name) + '</option>';
