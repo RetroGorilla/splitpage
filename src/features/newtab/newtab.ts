@@ -7,6 +7,7 @@ import { escapeHtml } from "../../core/document/text-policy.ts";
 import { NO_DESTINATION } from "../../application/transitions/ports.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
 import { addListener } from "../common/listeners.ts";
+import { openRecentInTab } from "../common/recent-file.ts";
 import { everyOverlayBut, inFront } from "../../application/screen.ts";
 import type { DesktopWireRecent } from "../../../shared/desktop-contract.d.ts";
 import { sharedScriptKey } from "../../../shared/shared-script.ts";
@@ -320,36 +321,8 @@ async function refreshRecents() {
 function openRecent(fileId: string | null, shared: boolean): Promise<void> {
   if (fileId && shared && !ports.desktop() && ports.browserSharedScripts) return ports.browserSharedScripts.open(fileId);
   if (!fileId || !recentsSupported() || ports.entry.before()) return Promise.resolve();
-  return ports.openingActivity.track(() => readRecent(fileId, shared));
-}
-
-async function readRecent(fileId: string, shared: boolean) {
   const mounted = activeMount;
-  let handle;
-  let file;
-  try {
-    const r = await ports.recents.routeOpen({ kind: shared ? "shared" : "file", fileId });
-    if (activeMount !== mounted) return;
-    if (!r || r.where !== "this-tab") {
-      refreshRecents();
-      return;
-    }
-    const entry = await ports.recents.read(fileId);
-    if (activeMount !== mounted) return;
-    handle = ports.recentHandle(entry as NonNullable<typeof entry>);
-    file = await handle.getFile();
-  } catch (e) {
-    if (activeMount !== mounted) return;
-    ports.recents.openFailed();
-    ports.notices.show(shared ? "Could not reopen this shared script. Check that its local copy is still on this device." :
-      "That file isn't there any more — it may have been moved or deleted. Use × to take it off this list.", "warn");
-    refreshRecents();
-    return;
-  }
-  if (activeMount !== mounted) return;
-  let opened: unknown = false;
-  try { opened = await ports.opening.open({ kind: "file", file: file, handle: handle }); }
-  finally { if (opened === false && activeMount === mounted) ports.recents.openFailed(); }
+  return ports.openingActivity.track(() => openRecentInTab(ports, fileId, shared, () => activeMount === mounted, refreshRecents));
 }
 
 async function forgetRecent(fileId: string | null) {

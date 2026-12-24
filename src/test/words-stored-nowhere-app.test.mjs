@@ -204,6 +204,40 @@ for (const format4 of [false, true]) {
     });
   }
 
+  beat("dismissing unstored words from a refused Save clears the close warning", async (t) => {
+    setAutoSaveEnabled(false);
+    openSolo(t, source("Standby", "Standby."), { format4 });
+    const pilot = fileOf("pilot.splitpage", "Pilot", "One.");
+    await openDocument({ kind: "file", file: await pilot.handle.getFile(), handle: null });
+    await turns();
+    document.getElementById("toast-host").textContent = "";
+    typeAt(splitCell("r1"), 0, "Typed. ");
+    storageFull(t);
+    withoutPicker(t);
+    const picked = Promise.withResolvers(), choosing = Promise.withResolvers();
+    window.showSaveFilePicker = () => { choosing.resolve(); return picked.promise; };
+    const save = requestSave({ kind: "save" });
+    const target = fileOf("target.splitpage", "Target", "On disk.");
+    try {
+      await choosing.promise;
+      await openFile(target.handle);
+      picked.resolve(target.handle);
+      assert.equal((await save).kind, "cancelled");
+      await turns();
+      const offers = notKept();
+      assert.equal(offers.length, 1);
+      assert.match(offers[0].textContent, /not saved to target\.splitpage because that file is open now/);
+      assert.equal(asksBeforeClosing(), true);
+      assert.equal((await requestSave({ kind: "save" })).kind, "saved");
+      assert.equal(asksBeforeClosing(), true, "saving the visible file cannot answer for the outgoing words");
+      offers[0].querySelector(".toast-dismiss").click();
+      assert.equal(asksBeforeClosing(), false);
+    } finally {
+      picked.resolve(target.handle);
+      await save;
+    }
+  });
+
   beat("words opened from the notice while their first Save still runs are not offered again when it fails", async (t) => {
     setAutoSaveEnabled(false);
     openSolo(t, source("Standby", "Standby."), { format4 });

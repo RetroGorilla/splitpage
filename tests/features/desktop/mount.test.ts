@@ -38,7 +38,7 @@ function harness(start: { running?: boolean; intent?: string; doc?: boolean } = 
     flush?: (request: { readonly keep: boolean }) => unknown;
   } = {};
   const log: string[] = [];
-  const opened: DesktopOpening[] = [];
+  const opened: (Pick<DesktopOpening, "kind" | "handle"> & { file: Awaited<ReturnType<DesktopOpening["read"]>> })[] = [];
   const state = { running: start.running ?? true, doc: start.doc ?? true, unsaved: false, menuTaken: false, reassigned: true, onDisk: true, shared: false };
   const shell = {
     launchIntent: { type: start.intent ?? "blank" },
@@ -68,7 +68,12 @@ function harness(start: { running?: boolean; intent?: string; doc?: boolean } = 
       fileHome: () => (state.onDisk ? { kind: "file", handle: { _desktopId: "file-1" }, format: "md" } : null)
     },
     notices: notices.notices,
-    documents: { open: (opening) => { opened.push(opening); return Promise.resolve(true); } },
+    documents: { open: async (opening) => {
+      const file = await opening.read();
+      if (!file) return false;
+      opened.push({ kind: opening.kind, handle: opening.handle, file });
+      return true;
+    } },
     saves: { unsaved: () => state.unsaved, save: () => { log.push("save"); state.unsaved = false; return Promise.resolve(); } },
     startup: { ready: () => null },
     flushDraft: flushDraft,

@@ -102,14 +102,15 @@ function dispatch(route, target, accesses) {
   return event;
 }
 
-async function enter(order, mention) {
+async function enter(order, mention, up) {
   const fixture = entrySwitchFixture();
   const audio = mention ? "@Alice" : "abcdef";
   const visual = mention ? "Alice" : "abcdef";
+  const rows = [
+    { id: "r1", audioText: audio, visualText: visual }, { id: "r2", audioText: "other", visualText: "other" }
+  ];
   adoptReplacement(migrateRows({ schema: 2, title: "Split Visual refusals", paragraphsDecided: true,
-    people: [{ id: "p1", name: "Alice" }], rows: [
-      { id: "r1", audioText: audio, visualText: visual }, { id: "r2", audioText: "other", visualText: "other" }
-    ] }));
+    people: [{ id: "p1", name: "Alice" }], rows: up ? rows.toReversed() : rows }));
   undoOwner().flush();
   const writer = writerControls();
   writer.openWriter();
@@ -135,7 +136,8 @@ async function enter(order, mention) {
     assert.equal(applyNativePeerUpdate(native, bytes), true);
   }
   await tick();
-  assert.deepEqual(cells(currentDocument()), [["r1", audio, visual], ["r2", "PQother", "other"]]);
+  const expected = [["r1", audio, visual], ["r2", "PQother", "other"]];
+  assert.deepEqual(cells(currentDocument()), up ? expected.toReversed() : expected);
   assert.deepEqual(currentDocument(), peer.document());
   return { native, peer, errors: fixture.errors };
 }
@@ -148,6 +150,10 @@ const breaks = new Set(["Enter", "insertParagraph", "insertLineBreak"]);
 
 function expectedEdit(route, state) {
   if (state === "composition") return null;
+  if (route.name === "Alt+Up" || route.name === "Alt+Down") {
+    const caret = state === "typed" ? 4 : 3;
+    return { move: true, from: state === "selection" ? 2 : caret, to: state === "selection" ? 4 : caret };
+  }
   if (route.name === "Tab" && state !== "selection") {
     const name = state === "typed" ? "AlX" : "Alice";
     return { html: `<span class="who-anchor" data-who="${name}" contenteditable="false">@${name}</span>ice`, from: 1, to: 1 };
@@ -191,6 +197,7 @@ function paint(expected) {
 }
 
 function editedDocument(before, edit, route, focusId) {
+  if (edit.move) return { ...before, rows: before.rows.toReversed() };
   const rows = before.rows.slice();
   if (edit.added) {
     const { updatedAt } = currentDocument().rows[1];
@@ -241,7 +248,7 @@ async function verifyHistory(native, peer, route, state, edit, before) {
     if (state === "typed" && (edit || mention)) {
       assert.equal(native.commands.undo().kind, "written");
       await tick();
-      previous[0][2] = mention ? "Alice" : "abcdef";
+      previous.find(row => row[0] === "r1")[2] = mention ? "Alice" : "abcdef";
       assert.deepEqual(cells(currentDocument()), previous);
       assert.equal(native.commands.undo().kind, "unchanged");
       assert.equal(native.commands.redo().kind, "written");
@@ -269,7 +276,7 @@ for (const order of ["forward", "reverse"]) {
     let checked = 0;
     for (const route of routes) for (const state of states) {
       const baseline = inventory(), mention = route.name === "Tab";
-      const { native, peer, errors } = await enter(order, mention);
+      const { native, peer, errors } = await enter(order, mention, route.name === "Alt+Up");
       const node = cell(), who = currentWhoList(), accesses = [];
       try {
         if (mention) {
@@ -290,7 +297,7 @@ for (const order of ["forward", "reverse"]) {
         }
         const before = projected(), html = node.innerHTML, selection = currentSelection();
         const untouched = mention ? "@Alice" : "abcdef", typed = mention ? "@AlXice" : "abcXdef";
-        assert.equal(before.rows[0].visualText, state === "typed" ? typed : untouched);
+        assert.equal(before.rows.find(row => row.id === "r1").visualText, state === "typed" ? typed : untouched);
         assert.equal(html, state === "typed" || state === "composition" ? typed : untouched);
         const bytes = native.encodeState(), peerBytes = peer.encodeState(), updates = [];
         const stop = native.subscribeLocalUpdates(update => updates.push(update));
@@ -339,7 +346,7 @@ for (const order of ["forward", "reverse"]) {
         if (state === "composition") {
           compose(cell(), "end");
           assert.deepEqual(currentDocument(), before, label);
-          assert.equal(cell().innerHTML, before.rows[0].visualText, label);
+          assert.equal(cell().innerHTML, before.rows.find(row => row.id === "r1").visualText, label);
         }
         await verifyHistory(native, peer, route, state, edit, before);
         const landed = projected();

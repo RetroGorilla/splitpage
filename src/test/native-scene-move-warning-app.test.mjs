@@ -2,12 +2,14 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { openSolo, splitCell, typeAt } from "./_solo-format4.mjs";
+import { openSoloDocument, testOnBothEditors } from "./_m4-solo.mjs";
 import { fixture, HELD, sceneMoveDriver, THREE } from "./_scene-selection-move.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { cellEditing } from "../bootstrap/wiring/editor-owners.ts";
 import { adoptReplacement, currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
 import { breakUndoGroup, sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
+import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 
 window.Element.prototype.scrollBy = () => {};
@@ -105,9 +107,10 @@ for (const mode of ["solo", "shared"]) {
     press("ArrowDown");
     await settle();
     assert.deepEqual(d.view(), BEFORE);
+    assert.equal(d.hint("SB"), HELD);
     press("ArrowDown");
     await settle();
-    assert.deepEqual(d.view(), mode === "solo" ? DOWN : BEFORE);
+    assert.deepEqual(d.view(), DOWN);
   });
 
   test(`${mode}: words still being typed do not use up the first press`, async t => {
@@ -143,6 +146,53 @@ for (const mode of ["solo", "shared"]) {
     press("ArrowDown");
     await settle();
     assert.deepEqual(d.view(), { rows: ["r1", "r3", "r2", "r4"], scenes: BEFORE.scenes });
+  });
+}
+
+async function checkCaretConfirmation(t, surface) {
+  const writer = writerControls();
+  if (surface === "writer") {
+    writer.openWriter();
+    t.after(writer.closeWriter);
+  }
+  const at = offset => {
+    if (surface === "writer") {
+      const point = { kind: "beat", rowId: "r3", offset };
+      writer.writerFlowControl().place({ anchor: point, head: point });
+    } else {
+      setCellSelection(focus("r3", surface), offset, offset);
+    }
+  };
+  const hint = () => surface === "writer"
+    ? document.querySelector('#writer-doc [data-scene="SB"]').getAttribute("data-move-hint")
+    : d.hint("SB");
+  at(0);
+  press("ArrowDown");
+  await settle();
+  assert.deepEqual(d.view(), BEFORE);
+  assert.equal(hint(), HELD);
+  press("ArrowDown", { altKey: true, repeat: true });
+  await settle();
+  assert.deepEqual(d.view(), BEFORE);
+  at(1);
+  press("ArrowDown");
+  await settle();
+  assert.deepEqual(d.view(), BEFORE);
+  assert.equal(hint(), HELD);
+  press("ArrowDown");
+  await settle();
+  assert.deepEqual(d.view(), DOWN);
+}
+
+for (const surface of ["audioText", "visualText", "writer"]) {
+  testOnBothEditors(`solo: ${surface} requires two separate presses at the same caret`, async t => {
+    openSoloDocument(migrateRows(fixture(4, THREE)));
+    await settle();
+    await checkCaretConfirmation(t, surface);
+  });
+  test(`shared: ${surface} requires two separate presses at the same caret`, async t => {
+    await open(t, "shared");
+    await checkCaretConfirmation(t, surface);
   });
 }
 

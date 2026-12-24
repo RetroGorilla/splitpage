@@ -35,7 +35,7 @@ export function createToasts(window: Window): NoticePort & { showAdvisory: (mess
   }
 
   function add(message: string, kind: NoticeKind | undefined, sticky: boolean | undefined,
-    actions: readonly NoticeChoice[] = [], onDismiss?: () => void, atStart = false): Toast {
+    actions: readonly NoticeChoice[] = [], onDismiss?: (byUser: boolean) => void, atStart = false): Toast {
     const host = document.getElementById("toast-host") as HTMLElement;
     const origin = document.activeElement as HTMLElement | null;
     const el = document.createElement("div") as unknown as Toast;
@@ -45,10 +45,10 @@ export function createToasts(window: Window): NoticePort & { showAdvisory: (mess
     announcement.textContent = message;
     let leaving = false;
     let timer: number | undefined;
-    const dismiss = (): void => {
+    const dismiss = (byUser = false): void => {
       if (leaving) return;
       leaving = true;
-      onDismiss?.();
+      onDismiss?.(byUser);
       window.clearTimeout(timer);
       el.classList.add("is-leaving");
       window.setTimeout(() => {
@@ -80,7 +80,7 @@ export function createToasts(window: Window): NoticePort & { showAdvisory: (mess
     close.className = "toast-dismiss";
     close.setAttribute("aria-label", "Dismiss");
     close.innerHTML = '<svg aria-hidden="true" focusable="false"><use href="#i-close"/></svg>';
-    close.addEventListener("click", dismiss);
+    close.addEventListener("click", () => { dismiss(true); });
     el.appendChild(close);
     el.dismiss = dismiss;
     el.refresh = () => {
@@ -119,9 +119,8 @@ export function createToasts(window: Window): NoticePort & { showAdvisory: (mess
     return el;
   }
 
-  function showAction(message: string, kind: NoticeKind | undefined, label: string, onAction: () => void, sticky?: boolean, also?: NoticeChoice): Notice {
-    return add(message, kind, sticky, [{ label, run: onAction }, ...(also ? [also] : [])]);
-  }
+  const showAction: NoticePort["showAction"] = (message, kind, label, onAction, sticky, also, onUserDismiss) =>
+    add(message, kind, sticky, [{ label, run: onAction }, ...(also ? [also] : [])], byUser => { if (byUser) onUserDismiss?.(); });
 
   function showAdvisory(message: string): void {
     advisory?.dismiss();

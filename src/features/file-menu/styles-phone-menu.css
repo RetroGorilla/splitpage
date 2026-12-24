@@ -17,7 +17,22 @@
         .menu-wrap .menu:not([hidden]) { opacity: 0; transform: translateY(16px); }
       }
       .menu-wrap .menu[hidden] { transform: translateY(16px); }
-      .menu-backdrop { display: block; }
+      .menu-backdrop {
+        display: block;
+        opacity: 1;
+        transition: opacity var(--dur-enter) var(--ease-enter);
+      }
+      .menu-backdrop[hidden] {
+        opacity: 0;
+        pointer-events: none;
+        transition: opacity var(--dur-exit) var(--ease-exit), display var(--dur-exit) allow-discrete;
+      }
+      @starting-style {
+        .menu-backdrop:not([hidden]) { opacity: 0; }
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .menu-backdrop, .menu-backdrop[hidden] { transition: none; }
+      }
       .menu-head {
         display: flex;
         align-items: center;
