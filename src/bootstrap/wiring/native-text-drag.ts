@@ -117,8 +117,8 @@ export function startTextDrag(ports: TextDragPorts) {
       ports.refuse(STALE);
       return true;
     }
-    const held = document.getSelection(), start = held?.getRangeAt(0);
-    const backward = held?.focusNode === start?.startContainer && held?.focusOffset === start?.startOffset;
+    const picked = document.getSelection(), start = picked?.getRangeAt(0);
+    const backward = picked?.focusNode === start?.startContainer && picked?.focusOffset === start?.startOffset;
     if (!placeDropCaret(cell, event)) { ports.refuse(UNSUPPORTED); return true; }
     const at = cellSelection(cell)?.from;
     if (at === undefined) { ports.refuse(STALE); return true; }
