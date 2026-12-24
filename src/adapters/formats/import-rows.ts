@@ -2,7 +2,7 @@ import type { RowMedia } from "./markdown-media.ts";
 import type { GalleryItem } from "../../core/document/gallery.ts";
 import type { ImageRef } from "../../core/document/ports.ts";
 import { COMMONMARK_IMAGE_PREFIX_RE, MD_IMAGE_PREFIX_RE } from "./markdown-image.ts";
-import { audioDirectionsHtml } from "./docx.ts";
+import { audioDirectionsHtml } from "./audio-import.ts";
 import { stackedAudioCell, stackedMarkdownCell } from "./stacked-markdown.ts";
 import { internDataUrl, queuePersist } from "../storage/02c-blobs.ts";
 import { makeId } from "../identity/ids.ts";

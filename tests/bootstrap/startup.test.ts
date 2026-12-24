@@ -89,6 +89,7 @@ function rig(options: RigOptions = {}): Rig {
       desktop: options.desktop ?? false,
       draft: {
         taker: options.taker ?? null,
+        protect: () => () => null,
         applyDraft: (draft) => { log.push(`apply-draft:${String(draft)}`); return "restored"; }
       },
       document: {

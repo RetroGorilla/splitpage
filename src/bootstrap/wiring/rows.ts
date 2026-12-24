@@ -13,6 +13,7 @@ import type { PastePlace, BeatMedia, BeatMediaPorts, BeatPorts, Beats } from "..
 import { startBeatMedia as mountBeatMedia } from "../../features/rows/beat-media.ts";
 import { startBeatRows as mountBeats } from "../../features/rows/beats.ts";
 import { randomIds } from "../../adapters/identity/ids.ts";
+import { compressBeatPicture } from "../../adapters/images/image-compress.ts";
 import { cellEditing, rowDrag } from "./editor-owners.ts";
 import { deleteConfirmation } from "./production-editing-owners.ts";
 
@@ -52,6 +53,7 @@ export function mountBeatMediaFeature(): BeatMedia {
       notices: portNotices,
       ownership: portOwnership,
       pictures: portPictures,
+      compressPicture: compressBeatPicture,
       cells: { editGallery: (rowId, message, edit) => cellEditing().editGallery(rowId, message, edit) },
       text: portText,
       selection: { of: cellSelection, set: setCellSelection }

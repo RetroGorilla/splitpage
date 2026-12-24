@@ -93,7 +93,6 @@ interface PrompterState {
   readingAnchor: ReadingAnchor | null;
   prompterWakeLock: WakeLockSentinel | null;
   beatRowIds: string[];
-  beatScenes: string[];
   beatWordStart: number[];
   beatWordEnd: number[];
   promptBeatIndex: number;
@@ -140,7 +139,6 @@ function freshState(): PrompterState {
     readingAnchor: null,
     prompterWakeLock: null,
     beatRowIds: [],
-    beatScenes: [],
     beatWordStart: [],
     beatWordEnd: [],
     promptBeatIndex: -1,
@@ -248,23 +246,19 @@ export function buildPrompterContent(): void {
     state.speakable.push(i);
     state.speakNorms.push(w.norm);
   });
+  if ((ports.state.voiceFollowing() || state.voiceStarting) &&
+      !state.promptWords.some(word => /[\p{L}\p{N}]/u.test(word.el.textContent ?? ""))) stopVoiceFollow();
   state.wordCursor = -1;
   state.speakCursor = -1;
   state.readingAnchor = null;
 
   state.beatRowIds = [];
-  state.beatScenes = [];
-  const sceneNames = new Map<string, string>();
-  for (const group of ports.document.numbering().scenes) {
-    for (let i = group.start; i < group.end; i++) sceneNames.set((doc.rows[i] as { id: string }).id, group.letter + (group.name ? " " + group.name : ""));
-  }
   state.beatWordStart = [];
   state.beatWordEnd = [];
   let cursor = 0;
   beatEntries.forEach(function (e) {
     const n = e.view ? e.view.words : 0;
     state.beatRowIds.push(e.id);
-    state.beatScenes.push(sceneNames.get(e.id) ?? "");
     state.beatWordStart.push(cursor);
     cursor += n;
     state.beatWordEnd.push(cursor);
@@ -412,12 +406,14 @@ export function updatePrompterStatus(): void {
   }
 
   const posEl = document.getElementById("pp-scene-pos");
-  const number = ports.document.numbering().beats[state.beatRowIds[beat] ?? ""]?.full ?? "";
+  const numbered = ports.document.numbering().beats[state.beatRowIds[beat] ?? ""];
+  const number = numbered?.full ?? "";
   if (posEl && posEl.textContent !== number) posEl.innerHTML = numberHtml(number);
   setText(document.getElementById("pp-scene-pos-sr"), beat === -1 ? "" : "Beat " + number + ", " + state.beatRowIds.length + " beats");
   setText(document.getElementById("pp-scene-start"), beat === -1 ? "" : formatTimecode(state.beatStartSec[beat] as number));
   const sceneEl = document.getElementById("pp-section");
-  const sceneName = beat === -1 ? "" : state.beatScenes[beat] ?? "";
+  const scene = numbered?.scene;
+  const sceneName = scene ? scene.letter + (scene.name ? " " + scene.name : "") : "";
   if (sceneEl) { setText(sceneEl, sceneName); sceneEl.hidden = !sceneName; sceneEl.title = sceneName; }
   const read = Math.round(elapsed);
   const total = Math.round(state.promptTotalSec);
@@ -783,7 +779,10 @@ function cancelBeatRebuild(): void {
 function hearBeatChange(change: ChangeSet): void {
   if (change.whole || change.rowsMoved || change.rowsInserted.length > 0 || change.rowsRemoved.length > 0) {
     rebuildForBeatChange();
-  } else if (beatRebuildFrame === null && (change.docFields.includes("wordsPerMinute") || change.cells.some((cell) =>
+    return;
+  }
+  if (change.docFields.includes("sections")) updatePrompterStatus();
+  if (beatRebuildFrame === null && (change.docFields.includes("wordsPerMinute") || change.cells.some((cell) =>
       cell.field === "audioText" || cell.field === "lengthSeconds" || (cell.field === "status" && filtersShot())))) {
     beatRebuildFrame = requestAnimationFrame(() => {
       beatRebuildFrame = null;

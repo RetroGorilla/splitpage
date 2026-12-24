@@ -87,11 +87,15 @@ expect !document.getElementById('rundown').classList.contains('has-length-delta'
 expect F.state().rows[0].status === 'todo'
 jsclick #rows .row [data-action="cycle-status"]
 wait F.state().rows[0].status === 'ready'
+eval window.checkRowsAgainstReference = function (cell) { var differences = window.__renderTest.compareRows(cell); if (differences.length) throw new Error(JSON.stringify(differences)); return true; };
+expect checkRowsAgainstReference()
 jsclick #rows .row [data-action="cycle-status"]
 wait F.state().rows[0].status === 'shot'
+expect checkRowsAgainstReference()
 jsclick #hide-shot-toggle
 sleep 400
 expect document.getElementById('runtime-total').textContent == 0:12 / 0:24
+expect checkRowsAgainstReference()
 expect document.querySelector('#runtime-total .rd-length-of').textContent === ' / 0:24'
 expect len().title.indexOf('still to film') !== -1
 jsclick #hide-shot-toggle
@@ -101,6 +105,7 @@ expect document.getElementById('runtime-total').textContent == 0:24
 # --- a long script fills the strip: the label at the track's right edge -----------
 eval (function(){ var w = function(n){ var a = []; for (var i = 0; i < n; i++) a.push('word' + (i % 7)); return a.join(' '); }; var rows = []; for (var i = 0; i < 60; i++) rows.push({ id: 'L' + i, visualText: 'Shot ' + i, audioText: 'Scene ' + i + ' ' + w(10 + (i * 13) % 50), status: i % 3 === 0 ? 'shot' : 'todo' }); F.openFile(new File([JSON.stringify({ schema: 2, title: 'Long one', wordsPerMinute: 150, rows: rows })], 'long.splitpage')); return true; })()
 wait F.state().title === 'Long one' && document.querySelectorAll('#rundown .rd-block').length === 60
+expect checkRowsAgainstReference()
 sleep 400
 expect RT.lens().length.pinned === true
 expect RT.lens().length.fit === 0
@@ -161,6 +166,7 @@ expect (function(){ var s = R(document.getElementById('rundown')); var el = docu
 expect T.set(null) === true
 eval (function(){ F.openFile(new File([JSON.stringify({ schema: 2, title: 'Short one', wordsPerMinute: 150, rows: [{ id: 's1', audioText: 'One two three four five six seven eight nine ten eleven twelve' }, { id: 's2', audioText: 'Thirteen fourteen fifteen sixteen seventeen eighteen' }] })], 'short.splitpage')); return true; })()
 wait F.state().title === 'Short one'
+expect checkRowsAgainstReference()
 sleep 400
 expect RT.lens().length.pinned === false
 expect Math.abs(R(len()).left - (lastBlock().right + 2 + 6)) < 1

@@ -2,7 +2,7 @@ import type { ExportServices } from "../../application/export/services.ts";
 import type { ExportDocument } from "../../core/document/export-document.ts";
 import type { ImportedRow } from "../../application/formats/import-formats.ts";
 import type { TableCell } from "./export-projections.ts";
-import { audioDirectionsHtml } from "./docx.ts";
+import { audioDirectionsHtml } from "./audio-import.ts";
 import { beatFacts, breakdownRows, breakdownTable, brollTable, commentBodyText } from "./export-projections.ts";
 import { exportBrollBeats, exportComments, exportFacts } from "./export-kit.ts";
 import { makeId } from "../identity/ids.ts";
@@ -265,7 +265,7 @@ export function csvToRows(text: unknown): ImportedRow[] {
       id: makeId(),
       visualText: escapeHtml(v).replace(/\n/g, "<br>"),
       imageRef: null,
-      audioText: audioDirectionsHtml(escapeHtml(a).replace(/\n/g, "<br>"))
+      audioText: audioDirectionsHtml(escapeHtml(a).replace(/\n/g, "<br>"), "balanced")
     });
   }
   return out;

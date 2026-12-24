@@ -181,7 +181,9 @@ test("project files: Markdown mismatch resolves once, normalizes the answer, and
   owner.finishMarkdownRowChoice("unexpected");
   assert.equal(await keep, "keep");
   assert.equal(f.modal.hidden, true);
+  const replaced = owner.services.askMarkdownRows(1, 2);
   const table = owner.services.askMarkdownRows(2, 1);
+  assert.equal(await replaced, "cancelled");
   assert.match(f.detail.textContent, /has 2 beats, but the table in it now has 1\./);
   owner.finishMarkdownRowChoice("table");
   owner.finishMarkdownRowChoice("keep");

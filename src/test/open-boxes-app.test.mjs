@@ -8,6 +8,7 @@ import { makeFakeDesktopBackend } from "../adapters/desktop/fake-desktop.ts";
 import { REFRESH_TIMING } from "../application/session/effects.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { SCHEMA_VERSION } from "../core/document/fields.ts";
+import { mintTagId } from "../core/document/tags.ts";
 import { productionFootage } from "../bootstrap/wiring/broll.ts";
 import { showFlowStep } from "../bootstrap/wiring/flow.ts";
 import { startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
@@ -1051,6 +1052,299 @@ test("the Inspector follows a co-writer's rename, merge and Undo while its name 
     assert.equal(need(name).value, "Mug draft");
     assert.equal(need(name).selectionStart, "Mug draft".length);
   }
+});
+
+const ROPE = '#production-list .tag-notes-input[data-key="prop rope"]', ROPE_ITEM = '#workspace .tag-insp [data-field="notes"]';
+const ropeOf = () => currentDocument().productionTags.find(tag => tag?.name === "Rope");
+async function pasteProp(name, row = "r1", offset = 3) {
+  showFlowStep("split");
+  const cell = need(`#rows .cell-editable[data-id="${row}"][data-field="audioText"]`);
+  cell.focus();
+  window.getSelection().collapse(cell.firstChild, offset);
+  const event = new window.Event("paste", { bubbles: true, cancelable: true });
+  const data = { "text/html": label("prop", name), "text/plain": name };
+  Object.defineProperty(event, "clipboardData", { value: { types: Object.keys(data), files: [], items: [], getData: type => data[type] ?? "" } });
+  cell.dispatchEvent(event);
+  await settle();
+  cell.blur();
+  await settle();
+  assert.ok(currentDocument().productionTags.some(tag => tag?.name === name), "the pasted item is listed");
+}
+const pasteRope = (row, offset) => pasteProp("Rope", row, offset);
+
+async function notePastedRope(notes) {
+  assert.equal(hook.nativePeer.registry({ kind: "updateTags", tags: [{ cat: "prop", name: "Rope" }], fields: { notes } }).kind, "written");
+  await until(() => ropeOf()?.notes === notes, "the note reaches the app");
+}
+
+for (const [field, selector, action, text] of [
+  ["rename", "#production-list .tag-rename-input", "tag-rename", "Rigging draft"],
+  ["note", ROPE, null, "Bring rigging"],
+  ["person", "#production-list .tag-person-input", "tag-person-new", "Rope person"]
+]) test(`a batched merge into a mentioned item keeps the Production ${field} draft for copying`, async t => {
+  const doc = script("Open boxes"), deleted = mintTagId("prop", "Line");
+  doc.productionTags.push({ id: deleted, name: "Line", cat: "prop" });
+  const opened = await open(t, SHARED, doc);
+  assert.equal(hook.nativePeer.registry({ kind: "remove", collection: "tags", ids: [deleted] }).kind, "written");
+  await until(() => !tagOf(currentDocument(), deleted), "the recorded Line disappears");
+  await pasteRope();
+  await pasteProp("Line", "r2");
+  assert.equal(tagOf(currentDocument(), deleted)?.name, "Line");
+  const sourceId = ropeOf().id;
+  production("prop rope");
+  if (action) click(`#production-list [data-action="${action}"][data-key="prop rope"]`);
+  const box = need(selector);
+  const release = field === "note" ? sharedRecoverySession().hold("test-hold") : () => {};
+  t.after(release);
+  put(box, 0, box.value.length);
+  type(text);
+  hook.nativePeer.hold();
+  assert.equal(hook.nativePeer.registry({ kind: "updateTags", tags: [{ cat: "prop", name: "Rope" }], fields: { notes: "Source peer note" } }).kind, "written");
+  const recorded = hook.read().peer.productionTags.find(tag => tag?.name === "Rope");
+  assert.notEqual(recorded.id, sourceId);
+  peerSet("tags", recorded.id, { name: "Line" });
+  assert.equal(ropeOf().id, sourceId);
+  hook.nativePeer.deliver();
+  await until(() => !ropeOf(), "the note and merge reach the app together");
+  await redrawn();
+  release();
+  const line = currentDocument().productionTags.find(tag => tag?.name === "Line");
+  assert.notEqual(line.id, deleted);
+  assert.equal(line.notes, "Source peer note");
+  await saveNow(opened);
+  for (const copy of [hook.read().app, hook.read().peer]) {
+    assert.deepEqual(tagOf(copy, line.id), line);
+    assert.deepEqual(names(copy.people), ["Ann"]);
+  }
+  assert.equal(need("#production-list .typed-unsaved-text").value, text);
+});
+
+for (const [field, selector, action, text] of [
+  ["rename", "#production-list .tag-rename-input", "tag-rename", " draft"],
+  ["note", ROPE, null, "Rope note draft"],
+  ["person", "#production-list .tag-person-input", "tag-person-new", "Rope person draft"]
+]) test(`a stranded Production ${field} draft never writes to an already listed item`, async t => {
+  const opened = await open(t, SHARED);
+  await pasteRope();
+  const shown = ropeOf().id;
+  await notePastedRope("Original cord note");
+  const cord = ropeOf().id;
+  peerSet("tags", cord, { name: "Cord" });
+  await until(() => tagOf(currentDocument(), cord)?.name === "Cord" && !ropeOf(), "the first Rope becomes Cord");
+  await pasteRope("r2");
+  assert.equal(ropeOf().id, shown);
+  production("prop rope");
+  if (action) click(`#production-list [data-action="${action}"][data-key="prop rope"]`);
+  put(need(selector));
+  const release = field === "note" ? sharedRecoverySession().hold("test-hold") : () => {};
+  t.after(release);
+  type(text);
+  const words = need(selector).value;
+  assert.equal(hook.nativePeer.replaceHtml({ beat: "r2", cell: "narration" }, 3, 7, "").kind, "written");
+  await until(() => !ropeOf(), "the second Rope disappears");
+  await redrawn();
+  release();
+  const checkCord = () => {
+    for (const doc of [hook.read().app, hook.read().peer]) {
+      const item = tagOf(doc, cord);
+      assert.deepEqual([item?.name, item?.notes, item?.owner, names(doc.people)], ["Cord", "Original cord note", "", ["Ann"]]);
+    }
+  };
+  await saveNow(opened);
+  checkCord();
+  assert.equal(find(selector), null);
+  const strip = "#production-list .typed-unsaved-text";
+  assert.equal(need(strip).value, words);
+  click("#production-close");
+  await saveNow(opened);
+  checkCord();
+  production("prop cord");
+  assert.equal(need(strip).value, words);
+  if (field === "person") {
+    assert.equal(writeOpenBoxes(), true);
+    checkCord();
+    hook.leave();
+    adoptReplacement(migrateRows(script("The next one")));
+    await redrawn();
+    assert.equal(find(strip), null);
+    assert.equal(writeOpenBoxes(), true);
+    assert.deepEqual(names(currentDocument().people), ["Ann"]);
+  } else {
+    click('#production-list [data-action="typed-unsaved-dismiss"]');
+    assert.equal(find(strip), null);
+    await saveNow(opened);
+    checkCord();
+  }
+});
+
+async function renameTwoRopes() {
+  for (const [row, name] of [["r1", "Cord"], ["r2", "Line"]]) {
+    await pasteRope(row);
+    await notePastedRope(name + " note");
+    peerSet("tags", ropeOf().id, { name });
+    await until(() => currentDocument().productionTags.some(tag => tag?.name === name) && !ropeOf(), "the rename reaches the app");
+  }
+  return currentDocument().productionTags.find(tag => tag?.name === "Line").id;
+}
+
+test("a Production rename draft waits for copying after a peer merges its item with another from the same name", async t => {
+  await open(t, SHARED);
+  const line = await renameTwoRopes();
+  production("prop line");
+  click('#production-list [data-action="tag-rename"][data-key="prop line"]');
+  put(need("#production-list .tag-rename-input"));
+  type(" draft");
+  peerSet("tags", line, { name: "Cord" });
+  await until(() => !tagOf(currentDocument(), line), "the merge reaches the app");
+  await redrawn();
+  assert.equal(find("#production-list .tag-rename-input"), null);
+  assert.equal(need("#production-list .typed-unsaved-text").value, "Line draft");
+  assert.deepEqual(hook.read().app.productionTags, hook.read().peer.productionTags);
+});
+
+test("the Inspector follows an explicit merge while a third item has the original name", async t => {
+  await open(t, SHARED);
+  const line = await renameTwoRopes();
+  await pasteRope("r1", 1);
+  openWorkspace("production", "items");
+  openWorkspaceInspector("prop line");
+  peerSet("tags", line, { name: "Cord" });
+  await until(() => !tagOf(currentDocument(), line), "the merge reaches the app");
+  await redrawn();
+  assert.equal(need("#workspace .tag-insp").dataset.key, "prop cord");
+});
+
+test("Cancel drops a Production rename draft after a peer gives the item its first record", async t => {
+  await open(t, SHARED);
+  await pasteRope();
+  production("prop rope");
+  click('#production-list [data-action="tag-rename"][data-key="prop rope"]');
+  put(need("#production-list .tag-rename-input"));
+  type(" cancelled");
+  await notePastedRope("First note");
+  await redrawn();
+  assert.equal(need("#production-list .tag-rename-input").value, "Rope cancelled");
+  click('#production-list [data-action="tag-rename-cancel"]');
+  assert.equal(writeOpenBoxes(), true);
+  await redrawn();
+  assert.equal(ropeOf()?.notes, "First note");
+  assert.equal(find("#production-list .typed-unsaved-text"), null);
+  assert.deepEqual(hook.read().app.productionTags, hook.read().peer.productionTags);
+});
+
+test("reopening Production after a peer gives a pasted item its first record shows the note draft once", async t => {
+  const opened = await open(t, SHARED);
+  await pasteRope();
+  production("prop rope");
+  const release = sharedRecoverySession().hold("test-hold");
+  t.after(release);
+  put(need(ROPE));
+  type("Bring rigging");
+  put(need(ROPE), 3);
+  click("#production-close");
+  await notePastedRope("First peer note");
+  await redrawn();
+  release();
+  production("prop rope");
+  assert.equal(need(ROPE).value, "Bring rigging");
+  assert.equal(find("#production-list .typed-unsaved-text"), null);
+  await saveNow(opened);
+  assert.equal(ropeOf().notes, "Bring rigging");
+});
+
+for (const engine of ENGINES) for (const [where, selector, show] of [
+  ["the Production panel", ROPE, () => { production("prop rope"); }],
+  ["the item side panel", ROPE_ITEM, () => { openWorkspace("production", "items"); openWorkspaceInspector("prop rope"); }]
+]) {
+  test(`a note on a pasted item is kept whole in ${where} and the item can then be renamed, in ${engine.name}`, async t => {
+    await open(t, engine);
+    const gone = t.mock.method(notices, "showAction", () => {});
+    await pasteRope();
+    show();
+    put(need(selector));
+    for (const letter of "ten metres") {
+      type(letter);
+      await redrawn();
+      assert.equal(document.activeElement, need(selector), "the box keeps the cursor");
+    }
+    elsewhere.focus();
+    await redrawn();
+    assert.equal(ropeOf().notes, "ten metres");
+    assert.equal(need(selector).value, "ten metres");
+    assert.equal(gone.mock.callCount(), 0);
+    assert.equal(document.querySelector(".typed-unsaved"), null);
+  });
+
+  test(`a pasted item renames in ${where} before anything else is written on it, in ${engine.name}`, async t => {
+    const { show: said } = await open(t, engine);
+    await pasteRope();
+    show();
+    const rename = where === "the Production panel" ? '#production-list .tag-rename-input[data-key="prop rope"]' : '#workspace .tag-insp [data-field="rename"]';
+    click(where === "the Production panel" ? '#production-list [data-action="tag-rename"][data-key="prop rope"]' : '#workspace .tag-insp [data-act="rename"]');
+    put(need(rename));
+    type(" long");
+    pressEnter(rename);
+    await redrawn();
+    assert.equal(ropeOf(), undefined);
+    assert.ok(names(currentDocument().productionTags).includes("Rope long"));
+    assert.match(currentDocument().rows[0].audioText, /data-tag-name="Rope long"[^>]*>Rope long</);
+    assert.equal(said.mock.calls.some(call => call.arguments[1] === "warn"), false, JSON.stringify(said.mock.calls.map(call => call.arguments)));
+  });
+}
+
+test("a rename typed on a second item of an old name stays with it when a co-writer gives it its first note", async t => {
+  await open(t, SHARED);
+  await pasteRope();
+  assert.equal(hook.nativePeer.registry({ kind: "set", collection: "tags", ids: [ropeOf().id], fields: { name: "Cord" } }).kind, "written");
+  await redrawn();
+  await pasteRope();
+  production("prop rope");
+  const box = '#production-list .tag-rename-input[data-key="prop rope"]';
+  click('#production-list [data-action="tag-rename"][data-key="prop rope"]');
+  put(need(box));
+  type(" two");
+  assert.equal(hook.nativePeer.registry({ kind: "updateTags", tags: [{ cat: "prop", name: "Rope" }], fields: { notes: "second" } }).kind, "written");
+  await redrawn();
+  assert.equal(document.activeElement, need(box), "the draft stays with the second item");
+  type("!");
+  pressEnter(box);
+  await redrawn();
+  const now = names(currentDocument().productionTags);
+  assert.ok(now.includes("Cord") && now.includes("Rope two!") && !now.includes("Rope"), now.join());
+});
+
+for (const [where, box, start, kept] of [
+  ["the Production panel", "#production-list .tag-rename-input", () => {
+    production("prop rope");
+    click('#production-list [data-action="tag-rename"][data-key="prop rope"]');
+  }, () => assert.match(need(".typed-unsaved").textContent, /Rope two/)],
+  ["the item side panel", '#workspace .tag-insp [data-field="rename"]', () => {
+    openWorkspace("production", "items");
+    openWorkspaceInspector("prop rope");
+    click('#workspace .tag-insp [data-act="rename"]');
+  }, offer => assert.deepEqual(offer.mock.calls.map(call => call.arguments[2]), ["Copy changes"])]
+]) test(`a rename typed in ${where} on a second item of an old name never moves to the first when a co-writer renames the second`, async t => {
+  await open(t, SHARED);
+  const offer = t.mock.method(notices, "showAction", () => {});
+  const peer = change => assert.equal(hook.nativePeer.registry(change).kind, "written");
+  const renamed = (id, name) => peer({ kind: "set", collection: "tags", ids: [id], fields: { name } });
+  await pasteRope();
+  const shown = ropeOf().id;
+  peer({ kind: "updateTags", tags: [{ cat: "prop", name: "Rope" }], fields: { notes: "first" } });
+  await redrawn();
+  renamed(ropeOf().id, "Cord");
+  await redrawn();
+  await pasteRope();
+  assert.equal(ropeOf().id, shown);
+  start();
+  put(need(box));
+  type(" two");
+  renamed(shown, "Line");
+  await redrawn();
+  assert.equal(find(box), null);
+  kept(offer);
+  const now = names(currentDocument().productionTags);
+  assert.ok(now.includes("Cord") && now.includes("Line") && !now.includes("Rope two"), now.join());
 });
 
 test("a shared Inspector follows its own rename and opens a newly added B-roll shot", async t => {

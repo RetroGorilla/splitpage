@@ -40,13 +40,13 @@ export function flushSharedDesktopCopy(mode?: DesktopDraftFlushRequest["fileCopy
   return sharedFlush?.(mode);
 }
 
-export function legacyDesktopDocumentPorts(history: Pick<HistoryOwner, "isPristineSeedDocument">): DesktopDocumentStatePorts {
+export function legacyDesktopDocumentPorts(history: Pick<HistoryOwner, "isPristineSeedDocument">, leftWordsUnstored: () => boolean): DesktopDocumentStatePorts {
   return Object.freeze({
     facts: Object.freeze({
       running: presence.running,
       document: function () { return documentReader.current(); },
       restoring: function () { return recoveryStarted() && draftResume().restorePending(); },
-      unsaved: function () { return (sharedUnsaved?.() ?? unsavedEdits()) || openBoxes.open(); },
+      unsaved: function () { return (sharedUnsaved?.() ?? unsavedEdits()) || openBoxes.open() || leftWordsUnstored(); },
       pristine: function () { return history.isPristineSeedDocument(); },
       fileId: function (): string | null {
         const home = currentHome();
@@ -73,6 +73,10 @@ export function startDesktopDocumentState(ports: DesktopDocumentStatePorts): () 
 
 export function notifyDesktopDocumentState(): void {
   started?.notify();
+}
+
+export function refreshDesktopDocumentState(): void {
+  started?.listeners().session();
 }
 
 export function handedDocumentSettled(): void {

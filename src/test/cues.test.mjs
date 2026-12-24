@@ -32,7 +32,8 @@ const tagRenames = (tag, toName) => renameRewrites(retagText, tag, toName);
 const retagMentions = (doc, tags) => countRetagMentions(retagText, doc, tags);
 import { productionIndex } from "../application/production/index-owner.ts";
 import { zipRead } from "../adapters/formats/zip.ts";
-import { audioDirectionsHtml, buildDocx, buildNarrationText } from "../adapters/formats/docx.ts";
+import { buildDocx, buildNarrationText } from "../adapters/formats/docx.ts";
+import { audioDirectionsHtml } from "../adapters/formats/audio-import.ts";
 import { prompterBeatHtml, trimPrompterCell } from "../features/prompter/prompter.ts";
 import { loadTestDocument } from "./_document.mjs";
 
