@@ -3,8 +3,8 @@ wait document.querySelectorAll('#rows .row').length > 0
 eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.KEY='<span class="broll-key" data-broll-id="S1" contenteditable="false">B-roll:</span>';F.openFile(new File([JSON.stringify({schema:2,title:'Keyed Visual Find',paragraphsDecided:true,brollShots:[{id:'S1',name:'a cup closeup',status:'unshot',origin:'list'}],rows:[{id:'r1',audioText:'',visualText:KEY+' a cup closeup'},{id:'r2',audioText:'another cup',visualText:''}],comments:[]})],'keyed-visual.splitpage'))
 wait F.state().title === 'Keyed Visual Find'
 eval S.enter()
-eval window.visual=()=>document.querySelector('#rows .cell-editable[data-id="r1"][data-field="visualText"]');window.keyed=()=>{const v=visual(),k=v?.querySelector('.broll-key');return v?.textContent.replace(/^\u200b/,'')==='B-roll: a cup closeup'&&v.querySelectorAll('.broll-key').length===1&&k?.dataset.brollId==='S1'&&k?.getAttribute('contenteditable')==='false'&&k?.textContent==='B-roll:'};window.bothKeyed=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer)&&[S.read().app,S.read().peer].every(doc=>doc.rows[0].visualText===KEY+' a cup closeup'&&doc.rows[1].audioText==='another cup'&&doc.brollShots.length===1&&doc.brollShots.some(shot=>shot.id==='S1'&&shot.name==='a cup closeup'));window.snap=()=>JSON.stringify(S.read());window.warn=()=>{const toasts=document.querySelectorAll('#toast-host .toast');return toasts.length===1&&toasts[0].classList.contains('warn')&&toasts[0].textContent==='This is not available in a shared session yet.'};true
-expect keyed() && bothKeyed()
+eval window.visual=()=>document.querySelector('#rows .cell-editable[data-id="r1"][data-field="visualText"]');window.keyed=()=>{const v=visual(),k=v?.querySelector('.broll-key');return v?.querySelectorAll('.broll-key').length===1&&k?.dataset.brollId==='S1'&&k?.getAttribute('contenteditable')==='false'&&k?.textContent==='B-roll:'};window.bothKeyed=(shot,audio)=>keyed()&&visual().textContent.replace(/^\u200b/,'')==='B-roll: '+shot&&JSON.stringify(S.read().app)===JSON.stringify(S.read().peer)&&S.read().app.rows[0].visualText===KEY+' '+shot&&S.read().app.rows[1].audioText===audio&&S.read().app.brollShots.length===1&&S.read().app.brollShots[0].id==='S1';true
+expect bothKeyed('a cup closeup','another cup')
 key ctrl KeyF
 wait !document.querySelector('.findbar').hidden
 eval window.FI=document.getElementById('find-input');window.RI=document.getElementById('replace-input');true
@@ -13,25 +13,27 @@ press closeup
 click #replace-input
 press pot
 expect FI.value === 'closeup' && RI.value === 'pot' && document.activeElement === RI && document.getElementById('find-count').textContent === '1 of 1'
-eval document.querySelectorAll('#toast-host .toast').forEach(toast=>toast.dismiss());true
-wait document.querySelectorAll('#toast-host .toast').length === 0
-eval window.before=snap();true
 click #find-replace
-expect warn() && keyed() && bothKeyed() && snap() === window.before && !RI.disabled && document.getElementById('find-count').textContent === '1 of 1'
+wait bothKeyed('a cup pot','another cup')
 eval RI.focus();true
 press s
-expect RI.value === 'pots' && snap() === window.before
-eval document.querySelectorAll('#toast-host .toast').forEach(toast=>toast.dismiss());true
-wait document.querySelectorAll('#toast-host .toast').length === 0
+expect RI.value === 'pots' && bothKeyed('a cup pot','another cup')
 click #find-input
 key ctrl KeyA
 press cup
 expect FI.value === 'cup' && document.getElementById('find-count').textContent === '1 of 2'
-eval window.beforeAll=snap();true
 click #find-replace-all
-expect warn() && keyed() && bothKeyed() && snap() === window.beforeAll && !RI.disabled && document.getElementById('find-count').textContent === '1 of 2'
+wait bothKeyed('a pots pot','another pots')
+expect document.getElementById('find-count').textContent === 'No matches' && [...document.querySelectorAll('#toast-host .toast')].some(toast=>toast.textContent==='Replaced 2 matches')
 eval RI.focus();true
 key Backspace
-expect RI.value === 'pot' && snap() === window.beforeAll
+expect RI.value === 'pot' && bothKeyed('a pots pot','another pots')
+key Escape
+wait document.getElementById('findbar').hidden
+eval visual().focus();true
+key ctrl KeyZ
+wait bothKeyed('a cup pot','another cup')
+key ctrl KeyZ
+wait bothKeyed('a cup closeup','another cup')
 eval window.sharedId=S.read().app.docId;window.withoutId=d=>{const c=Object.assign({},d);delete c.docId;return JSON.stringify(c)};window.finalDoc=withoutId(S.read().app);window.left=S.leave();true
 expect left.ok === true && S.read().peer === null && S.read().app.docId !== sharedId && withoutId(S.read().app) === finalDoc && keyed()

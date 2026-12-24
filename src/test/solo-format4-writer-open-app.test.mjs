@@ -87,12 +87,13 @@ test("solo Format 4: a script that cannot be edited keeps its undecided paragrap
   assert.equal(currentDocument().paragraphsDecided, undefined);
 });
 
-test("solo Format 4: replacing a scene name past its limit says so and changes nothing", t => {
+test("solo Format 4: Replace all skips a scene name past its limit and still replaces narration", t => {
   openSolo(t, {
     schema: 2, title: "Long name", paragraphsDecided: true, sections: [{ id: "scene", name: "fox", firstSceneId: "a" }],
     rows: [{ id: "a", audioText: "fox", visualText: "" }]
   });
   writerControls().openWriter();
+  t.after(() => document.getElementById("find-close").click());
   document.querySelectorAll("#toast-host .toast").forEach(toast => toast.remove());
   const before = JSON.stringify([currentDocument().sections, currentDocument().rows]);
   document.dispatchEvent(new window.KeyboardEvent("keydown", { key: "f", code: "KeyF", ctrlKey: true, bubbles: true, cancelable: true }));
@@ -102,8 +103,12 @@ test("solo Format 4: replacing a scene name past its limit says so and changes n
   document.getElementById("replace-input").value = "x".repeat(201);
   document.getElementById("find-replace-all").click();
   const said = [...document.querySelectorAll("#toast-host .toast")].map(toast => toast.textContent).join("\n");
+  assert.equal(currentDocument().sections[0].name, "fox");
+  assert.equal(currentDocument().rows[0].audioText, "x".repeat(201));
+  assert.match(said, /Replaced 1 match · 1 left unchanged — A scene name can be up to 200 characters\./);
+  document.getElementById("find-close").click();
+  sharedUndoRoute().replay("undo");
   assert.equal(JSON.stringify([currentDocument().sections, currentDocument().rows]), before);
-  assert.match(said, /A scene name can be up to 200 characters\./);
 });
 
 for (const pending of [false, true]) for (const committed of ["", "Word"]) {

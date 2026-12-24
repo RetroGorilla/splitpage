@@ -499,7 +499,7 @@ function tagEntityDetailHtml(item: PresentedProductionEntry, renaming: boolean, 
       '<dd class="tag-owner-dd">' + ownerField + addPerson + (gear ? '' : more) + personRow + '</dd>' +
       '<dt><label for="' + notesId + '">Notes &amp; links</label></dt>' +
       '<dd class="tag-notes-dd">' +
-        '<textarea class="tag-notes-input ev-field" data-registry-id="' + escapeHtml(item.id || '') + '" id="' + notesId + '" data-key="' + k + '" rows="2" ' +
+        '<textarea class="tag-notes-input ev-field" data-registry-id="' + escapeHtml(item.id || '') + '" id="' + notesId + '" data-key="' + k + '" rows="2" maxlength="2000" ' +
           'placeholder="Reference link, file path, spec, where it’s coming from…">\n' + escapeHtml(item.notes) + '</textarea>' +
       '</dd>' + unmergedTagEditsHtml(item) +
     '</dl>';
@@ -510,7 +510,7 @@ function tagEntityDetailHtml(item: PresentedProductionEntry, renaming: boolean, 
       '<button type="button" class="btn-outline is-small" data-action="tag-rename-save" data-key="' + k + '">Save</button>' +
       '<button type="button" class="tag-quiet-btn" data-action="tag-rename-cancel">Cancel</button></div>' : '') +
     '<label for="' + notesId + '">Notes &amp; links</label>' +
-    '<textarea class="tag-notes-input ev-field" data-registry-id="' + escapeHtml(item.id || '') + '" id="' + notesId + '" data-key="' + k + '" rows="2" placeholder="Reference link, spec, where it is coming from">\n' + escapeHtml(item.notes) + '</textarea>' +
+    '<textarea class="tag-notes-input ev-field" data-registry-id="' + escapeHtml(item.id || '') + '" id="' + notesId + '" data-key="' + k + '" rows="2" maxlength="2000" placeholder="Reference link, spec, where it is coming from">\n' + escapeHtml(item.notes) + '</textarea>' +
     '<div class="prep-notes-tools">' + addPerson + more + '</div>' + personRow +
     '<dl class="prep-untagged">' + untaggedMentionsHtml(item) + unmergedTagEditsHtml(item) + '</dl></div>';
   if (!gear) return dl;
@@ -1188,15 +1188,17 @@ function isPrepTextField(el: Element): el is HTMLInputElement | HTMLTextAreaElem
   return el.tagName === "TEXTAREA" || el.tagName === "INPUT" && (el as HTMLInputElement).type !== "checkbox";
 }
 
-function prepNotice(message: string): void {
+function prepStep(message: string, run: () => { readonly held: boolean } | undefined): void {
   const p = ports as TagPanelPorts;
-  if (sharedRegistryLife()) { p.notices.show(message, "ok"); return; }
-  const epoch = p.lifetime.epoch();
-  const last = p.undo.last();
+  p.undo.breakCoalescing();
+  const before = p.undo.last();
+  if (run()?.held) return;
+  const epoch = p.lifetime.epoch(), last = p.undo.last();
+  if (sharedRegistryLife() || last === before) { p.notices.show(message, "ok"); return; }
   p.notices.showAction(message, "ok", "Undo", () => {
-    if (ports !== p || p.lifetime.epoch() !== epoch || p.undo.last() !== last) return;
-    p.undo.undo();
-    renderProduction();
+    if (ports !== p || p.lifetime.epoch() !== epoch) return;
+    if (p.undo.last() !== last) p.notices.show("Something else has changed since — Ctrl+Z undoes one step at a time.", "warn");
+    else { p.undo.undo(); renderProduction(); }
   });
 }
 
@@ -1220,7 +1222,7 @@ export function clickProductionOutline(e: MouseEvent): boolean {
     case "select": p.selection.toggle(id); break;
     case "jump": p.beats.reveal(id); return true;
     case "shot": p.footage.open(id); return true;
-    case "ready": if (!statusSet(id, "have").held) prepNotice("Marked as Have it"); return true;
+    case "ready": prepStep("Marked as Have it", () => statusSet(id, "have")); return true;
     default: return false;
   }
   renderProduction();
@@ -1229,12 +1231,10 @@ export function clickProductionOutline(e: MouseEvent): boolean {
 
 export function changeProductionOutline(target: HTMLElement): void {
   if (target.tagName === "SELECT" && target.classList.contains("prep-status-select")) {
-    if (!statusSet(target.dataset["key"] ?? null, (target as HTMLSelectElement).value).held) prepNotice("Requirement status updated");
+    prepStep("Requirement status updated", () => statusSet(target.dataset["key"] ?? null, (target as HTMLSelectElement).value));
   } else if (target.tagName === "INPUT" && target.classList.contains("prep-film-input")) {
-    (ports as TagPanelPorts).undo.breakCoalescing();
-    (ports as TagPanelPorts).beats.setFilmed(target.dataset["row"] ?? "", (target as HTMLInputElement).checked);
-    renderProduction();
-    prepNotice((target as HTMLInputElement).checked ? "Beat marked as Filmed" : "Beat marked as To do");
+    const beats = (ports as TagPanelPorts).beats, row = target.dataset["row"] ?? "", filmed = (target as HTMLInputElement).checked;
+    prepStep(filmed ? "Beat marked as Filmed" : "Beat marked as To do", () => { beats.setFilmed(row, filmed); renderProduction(); });
   }
 }
 

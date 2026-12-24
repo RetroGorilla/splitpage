@@ -57,7 +57,7 @@ export interface NativeTagRenameRefusal {
 type RegistryPlan = Result | { readonly writes: readonly Write[]; readonly result: Result };
 
 // why: the stored name only repeats the script's line, so an undo step of its own would change nothing a person sees
-const SHOT_NAME_ORIGIN = Symbol();
+export const SHOT_NAME_ORIGIN = Symbol();
 
 export type NativeRegistryChange =
   | { readonly kind: "create"; readonly collection: Collection; readonly fields: Fields; readonly ownerName?: string }
@@ -159,6 +159,10 @@ export function planFields(writes: Write[], map: RecordMap, fields: Fields): boo
     writes.push(() => { map.set(key, encoded); });
   }
   return true;
+}
+
+export function planBrollNameFields(writes: Write[], record: RecordMap, { name, desc }: { name: string; desc: string }): boolean {
+  return planFields(writes, record, { name, desc });
 }
 
 export function append(writes: Write[], root: Root, id: string, fields: Fields, rank: string, props?: readonly BrollProp[]): void {
@@ -272,7 +276,7 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
           const record = target(root, marker.id);
           if (!(record instanceof Y.Map)) return record;
           if (solo && !stored(record, "name")) named.push(marker.id);
-          if (!planFields(solo ? names : writes, record, { name: shot.name, desc: shot.desc })) return refuseRecord("stored");
+          if (!planBrollNameFields(solo ? names : writes, record, shot)) return refuseRecord("stored");
         }
         if (join && breakRange) splices.push(() => {
           const from = deleteNativeBrollBreak(breakRange.text, items, view, join, breakRange.base);
@@ -326,21 +330,6 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
       return RECORD_WRITTEN;
     }, script.origin);
   });
-}
-
-export function followNativeShotNames<Step extends object>(script: NativeEditingScript, namedAt: Map<string, Step>, steps: readonly Step[]): void {
-  const writes: Write[] = [], seen = new Set<string>(), latest = steps.at(-1);
-  for (const { visual } of script.reader.rows()) for (const { id, name, desc } of brollInCell(visual)) {
-    const record = script.roots.shots.get(id);
-    if (seen.has(id) || !(record instanceof Y.Map) || record.get("removed") === true) continue;
-    const kept = !!stored(record, "name"), step = namedAt.get(id), undone = !!step && !steps.includes(step);
-    // why: a name deleted by hand keeps its shot's details, so only Undo of the typing that gave the name empties it
-    if (name ? !kept && !step : !kept || !undone) continue;
-    if (name && undone && latest) namedAt.set(id, latest);
-    seen.add(id);
-    planFields(writes, record, { name, desc });
-  }
-  if (writes.length) script.doc.transact(() => { runWrites(writes); }, SHOT_NAME_ORIGIN);
 }
 
 function planNew(script: NativeEditingScript, writes: Write[], collection: Collection, fields: Fields): string | Refused {

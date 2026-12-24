@@ -489,8 +489,8 @@ export function openEditingSession<S extends NativeEditingScript>(
       anchorNativeText(script, target, from, to, purpose), script, false, "none").run,
     typeText: bind((script: S, range: NativeTextRange, text: string, marks: Marks, stamp?: NativeEditStamp, placement?: NativeTextPlacement) =>
       typeNativeText(script, range, text, marks, stamp, target => beforeTyping(target, text), undo.typingRecorder, placement), writing, false),
-    replaceText: bind((script: S, range: NativeTextRange, runs: readonly Run[], stamp?: NativeEditStamp, placement?: NativeTextPlacement) =>
-      replaceNativeText(script, range, runs, stamp, undefined, undefined, undefined, placement), writing),
+    replaceText: bind((script: S, range: NativeTextRange, runs: readonly Run[], stamp?: NativeEditStamp, placement?: NativeTextPlacement, find?: boolean) =>
+      replaceNativeText(script, range, runs, stamp, undefined, undefined, undefined, placement, false, find), writing),
     writerEdit: bindCompound((script, edit: NativeWriterEdit, stamp: NativeEditStamp) => edits.applyNativeWriterEdit(script, edit, stamp, body)),
     replaceAll: bindCompound(replaceAllNativeText),
     deleteText: bind(deleteNativeText, writing),

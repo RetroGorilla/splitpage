@@ -28,7 +28,7 @@ import { cellLength, projection } from "../../../core/text/runs.ts";
 import { useNativeWriterClientId } from "../native/client-id.ts";
 import { renameNativeHeading } from "../native/heading-commands.ts";
 import { galleryContentAdded } from "../native/record-commands.ts";
-import { followNativeShotNames } from "../native/registry-commands.ts";
+import { followNativeShotNames, updateShotNamesAfterReplace } from "../native/broll-names.ts";
 import { planNativeSavedRecords } from "../native/saved-records.ts";
 import { nativeBusy, nativeCallbackGuard } from "../native/script.ts";
 import type { StrandEditingScript } from "../native/script.ts";
@@ -545,6 +545,7 @@ export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { ki
       const isClosed = () => closed || doc.isDestroyed;
       const readers = standalone && source.kind === "document" && createProductionReaders(source.conversion.cells, noFreeze);
       const script: LiveScript = {
+        ...(standalone && { updateShotNamesAfterReplace: beats => updateShotNamesAfterReplace(script, beats) }),
         ...(readers && {
           syncVisualOwners: (beats, removed) => syncVisualOwners(script, beats, readers, removed),
           preserveTagSource: (row, visual) => {

@@ -6,6 +6,7 @@ import {
   createMemoryBlobBackend
 } from "./blob-store.ts";
 import {
+  base64Encode,
   forgivingBase64Decode,
   rowImage
 } from "../../core/document/media.ts";
@@ -15,11 +16,16 @@ const idbBlobs = createIdbBlobBackend(function () {
   return typeof window !== "undefined" && "indexedDB" in window && window.indexedDB ? window.indexedDB : null;
 }, function () { return Date.now(); });
 
+function encodeBase64(bytes: Uint8Array & { toBase64?: () => string }): string {
+  return typeof bytes.toBase64 === "function" ? bytes.toBase64() : base64Encode(bytes);
+}
+
 export const blobStore = createBlobStore({
   preferred: idbBlobs,
   fallback: createMemoryBlobBackend,
   objectUrl: function (bytes, mime) { return URL.createObjectURL(new Blob([bytes as BlobPart], { type: mime })); },
   revokeObjectUrl: function (url) { URL.revokeObjectURL(url); },
+  encodeBase64,
   later: function (run) { setTimeout(run, 0); },
   warn: function (...args: unknown[]) {
     if (typeof window !== "undefined" && window.console) console.warn(...args);
@@ -312,6 +318,7 @@ export function blobsTestControls() {
     has: has,
     recordFor: recordFor,
     dataUrlForSync: dataUrlForSync,
+    cachedDataUrlChars: blobStore.cachedDataUrlChars,
     urlForSync: urlForSync,
     isDurableSync: isDurableSync,
     ensureBytes: ensureBytes,

@@ -12,10 +12,14 @@ expect document.getElementById('find-count').textContent === 'No matches'
 click #find-case
 eval query('fox'); document.getElementById('replace-input').value='x'.repeat(201); U.flush(); window.depth=U.sizes().undo; window.before=JSON.stringify(F.state().rows)
 click #find-replace-all
-expect F.state().sections[0].name === 'fox' && JSON.stringify(F.state().rows) === before
+expect F.state().sections[0].name === 'fox' && F.state().rows[0].audioText.startsWith('x'.repeat(201)+' ') && F.state().rows[0].audioText.includes('>fox</span>') && F.state().rows[1].audioText === 'x'.repeat(201)
 eval U.flush()
-expect U.sizes().undo === depth && Array.from(document.querySelectorAll('.toast')).some(function(el){return el.textContent.includes('200 characters')})
-eval document.getElementById('replace-input').value='cat'
+expect U.sizes().undo === depth + 1 && Array.from(document.querySelectorAll('.toast')).some(function(el){return el.textContent==='Replaced 2 matches · 1 left unchanged — A scene name can be up to 200 characters.'})
+key Escape
+key ctrl KeyZ
+wait F.state().sections[0].name === 'fox' && JSON.stringify(F.state().rows) === before
+key ctrl KeyF
+eval query('fox'); document.getElementById('replace-input').value='cat'
 click #find-replace-all
 expect F.state().sections[0].name === 'cat' && F.state().rows[0].audioText.includes('cat ') && F.state().rows[0].audioText.includes('>fox</span>') && F.state().rows[1].audioText === 'cat'
 expect F.state().rows[0].visualText === 'fox' && document.getElementById('find-count').textContent.includes('1 in a tag')

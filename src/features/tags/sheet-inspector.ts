@@ -5,7 +5,7 @@ import { personById } from "../../core/production/records.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
 import { createRefusedNames } from "./refused-names.ts";
-import { boxName, holdBox, onScreen, returnBox, touched } from "../common/open-boxes.ts";
+import { boxName, holdBox, onScreen, returnBox, sameWords, touched } from "../common/open-boxes.ts";
 import type { TextBox } from "../common/open-boxes.ts";
 import { tagStatusLampHtml } from "../common/tag-status.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
@@ -84,6 +84,48 @@ function syncPath(root: HTMLElement | null, key: string, path: string): void {
   open.disabled = !path.trim();
   open.title = url ? "Open link in browser" : "Open in File Explorer / Finder";
   open.innerHTML = sheetIconHtml(url ? "i-link" : "i-folder") + "Open";
+}
+
+// why: the browser drops a box's own undo with the box, so the one being typed in stays while its text is stored
+function keepTypedBox(root: HTMLElement, next: DocumentFragment): [Element, Element] | null {
+  const box = root.ownerDocument.activeElement;
+  if (!isTextField(box) || !root.contains(box)) return null;
+  const name = box.getAttribute("data-field");
+  if (name !== "notes" && name !== "path") return null;
+  const fresh = next.querySelector<TextBox>('[data-field="' + name + '"]');
+  if (!fresh || fresh.getAttribute("data-key") !== box.getAttribute("data-key")) return null;
+  if (!touched(box) && !sameWords(box.value, fresh.value)) return null;
+  const stays = box.closest(".fld"), drawn = fresh.closest(".fld");
+  if (!stays || !drawn) return null;
+  box.defaultValue = fresh.defaultValue;
+  box.removeAttribute("data-unsaved");
+  return [drawn, stays];
+}
+
+function replaceBody(root: HTMLElement, html: string): void {
+  const next = root.ownerDocument.createElement("template");
+  next.innerHTML = html;
+  const kept = new Map<Element, Element>();
+  const menu = 'select[data-field="owner"]';
+  const owner = root.querySelector(menu), nextOwner = next.content.querySelector(menu);
+  if (owner?.parentElement && nextOwner?.parentElement && owner.outerHTML === nextOwner.outerHTML) {
+    kept.set(nextOwner.parentElement, owner.parentElement);
+  }
+  const typed = keepTypedBox(root, next.content);
+  if (typed) kept.set(...typed);
+  const body = root.querySelector(".insp-body"), fresh = next.content.querySelector(".insp-body");
+  if (!body || !fresh || !kept.size) {
+    root.replaceChildren(next.content);
+    return;
+  }
+  const staying = new Set(kept.values());
+  for (const child of [...body.children]) if (!staying.has(child)) child.remove();
+  let before = body.firstElementChild;
+  for (const child of [...fresh.children]) {
+    const old = kept.get(child);
+    if (old) before = old.nextElementSibling;
+    else body.insertBefore(child, before);
+  }
 }
 
 export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavigation, entries = () => sheetEntries(ports),
@@ -180,7 +222,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
           '</div></div>'
         : "") +
       '<div class="fld"><label class="fld-lbl" for="' + uid + '-notes">' + (post ? "Edit notes &amp; links" : "Notes &amp; links") + '</label>' +
-        '<textarea class="sheet-notes-input ev-field" id="' + uid + '-notes" data-field="notes" data-key="' + k + '" rows="3" placeholder="Add notes, timing cues, or paste a link…">\n' +
+        '<textarea class="sheet-notes-input ev-field" id="' + uid + '-notes" data-field="notes" data-key="' + k + '" rows="3" maxlength="2000" placeholder="Add notes, timing cues, or paste a link…">\n' +
           escapeHtml(item.notes) + '</textarea>' +
         '<div class="url-list">' + urlListHtml(item.notes) + '</div></div>' +
       '<div class="fld"><span class="fld-lbl">Mentions in script (' + mentions.length + ')</span>' +
@@ -209,28 +251,10 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     for (const field of ["notes", "path"] as const) {
       const box = fieldBox(field);
       const draft = ports.writers.draft(field, item.key);
-      if (box && draft !== null) { box.value = draft; box.setAttribute("data-unsaved", "true"); }
+      if (!box || draft === null) continue;
+      if (box.value !== draft) box.value = draft;
+      box.setAttribute("data-unsaved", "true");
     }
-  }
-
-  function replaceBody(html: string): void {
-    if (!root) return;
-    const owner = root.querySelector('select[data-field="owner"]');
-    const field = owner?.parentElement;
-    const body = field?.parentElement;
-    const next = root.ownerDocument.createElement("template");
-    next.innerHTML = html;
-    const nextOwner = next.content.querySelector('select[data-field="owner"]');
-    const nextField = nextOwner?.parentElement;
-    if (!field || !body || !nextField || owner?.outerHTML !== nextOwner?.outerHTML) {
-      root.replaceChildren(next.content);
-      return;
-    }
-    for (const child of [...body.children]) if (child !== field) child.remove();
-    const children = [...nextField.parentElement?.children ?? []];
-    const at = children.indexOf(nextField);
-    field.before(...children.slice(0, at));
-    field.after(...children.slice(at + 1));
   }
 
   function draw(): void {
@@ -254,7 +278,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     if (html === drawn) return;
     drawn = html;
     drawing = true;
-    replaceBody(html);
+    replaceBody(root, html);
     drawing = false;
     fillDrafts(item);
     for (const { field, held } of boxes) returnBox(fieldBox(field), held);
@@ -323,8 +347,12 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     armed = null;
     const item = find(key);
     if (!item) return;
-    if (item.orphaned) ports.writers.deleteFromList(key);
-    else ports.writers.removeLabel(key);
+    // why: the writer's own delete is what takes the item away, so it is not reported as gone
+    submitting = true;
+    try {
+      if (item.orphaned) ports.writers.deleteFromList(key);
+      else ports.writers.removeLabel(key);
+    } finally { submitting = false; }
     nav.close();
     nav.rerender();
   }
