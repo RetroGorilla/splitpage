@@ -19,7 +19,7 @@ interface FieldTarget {
   readonly place: object | null;
 }
 
-export interface TagFieldPorts<T extends FieldTarget> {
+export interface HeldFieldPorts<T extends FieldTarget> {
   readonly drafts: () => Pick<TypedDrafts, "submit" | "draft" | "revise" | "from">;
   readonly target: (key: string) => T | null;
   readonly targetByRecord: (record: string) => T | null;
@@ -42,7 +42,7 @@ function showMerged(key: string, record: string, before: string, after: string):
   }
 }
 
-export function createTagFieldWrites<T extends FieldTarget>(ports: TagFieldPorts<T>) {
+export function createTagFieldWrites<T extends FieldTarget>(ports: HeldFieldPorts<T>) {
   const weighing = new Map<string, HTMLTextAreaElement>();
 
   // why: the box remembers which co-writer's words were joined in, until the held note is written
@@ -52,7 +52,8 @@ export function createTagFieldWrites<T extends FieldTarget>(ports: TagFieldPorts
     return box;
   }
 
-  // why: words held after a refused write are weighed against what they were typed over, as a co-writer may have saved since
+  // why: a co-writer may have saved since a write was refused,
+  // so held words are weighed against what they were typed over
   function submit(field: TagField, key: string, record: string, text: string, saveNow = false): TypedWrite {
     const drafts = ports.drafts(), box = BOX[field];
     const find = (): T | null => ports.shared() && record ? ports.targetByRecord(record) : ports.target(key);
@@ -74,7 +75,7 @@ export function createTagFieldWrites<T extends FieldTarget>(ports: TagFieldPorts
       from = stored;
       told = note.wrote;
     }
-    const wrote = drafts.submit(box, record, mine, value => {
+    const wrote = drafts.submit(BOX[field], record, mine, value => {
       const target = find();
       if (!target) return typedText(value).trim() ? "gone" : "saved";
       const change = field === "notes" ? { notes: cappedLongText(typedText(value), NOTES_MAX) } : { path: cappedText(value, PATH_MAX) };
