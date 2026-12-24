@@ -220,7 +220,7 @@ export async function openLab({ port, variant = "full", beats, page = join(REPO,
     await send("Runtime.enable");
     await send("Emulation.setFocusEmulationEnabled", { enabled: true });
     if (!windowed) await send("Emulation.setDeviceMetricsOverride", { ...VIEWPORT, deviceScaleFactor: 1, mobile: false });
-    await send("Page.addScriptToEvaluateOnNewDocument", { source: "try { localStorage.setItem('splitpage-onboarding', JSON.stringify({ v: 1, done: true, skipped: true, at: 'harness' })); } catch {} window.__splitpageNoNewTab = true; window.__splitpageNoRemote = true;" });
+    await send("Page.addScriptToEvaluateOnNewDocument", { source: "try { localStorage.setItem('splitpage-onboarding', JSON.stringify({ v: 1, done: true, skipped: true, at: 'harness' })); localStorage.setItem('splitpage-rundown-min', '0'); } catch {} window.__splitpageNoNewTab = true; window.__splitpageNoRemote = true;" });
     await send("Page.navigate", { url: `http://localhost:${port}/index.html` });
     await until("document.readyState === 'complete' && window.__splitpageFormats && document.querySelector('#rows > .row')", "the app");
     await js(PAGE);

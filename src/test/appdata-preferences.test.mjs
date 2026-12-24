@@ -331,7 +331,7 @@ test("another tab's change to every preference reaches what Settings shows and w
     prompterFlip: ["1", true, () => prompter.flip(), box("prompter-flip")],
     prompterMirror: ["1", true, () => prompter.mirror(), box("prompter-mirror")],
     prompterSceneMode: ["1", true, () => prompter.beatMode(), box("prompter-scene")],
-    rundownMin: ["1", true, () => document.getElementById("rundown").classList.contains("is-min"), box("rundown-min")],
+    rundownMin: ["0", true, () => !document.getElementById("rundown").classList.contains("is-min"), box("rundown-full")],
     scriptScale: ["1.35", "1.35", () => document.getElementById("root").style.getPropertyValue("--script-scale"),
       () => String(field("script-scale")() / 100)],
     tagIcons: ["1", true, () => root.hasAttribute("data-tag-icons"), box("tag-icons")],
@@ -396,7 +396,7 @@ test("Writer applies text size from another tab while it is open", (t) => {
 
 const SWITCHES = [
   ["hide-shot", "Hide filmed beats", () => viewFlags().hideShot()],
-  ["rundown-min", "the rundown strip", () => document.getElementById("rundown").classList.contains("is-min")],
+  ["rundown-full", "the full rundown strip", () => !document.getElementById("rundown").classList.contains("is-min")],
   ["prompter-mirror", "Mirror", () => prompterControls().mirror()],
   ["prompter-flip", "Flip", () => prompterControls().flip()],
   ["prompter-scene", "One beat at a time", () => prompterControls().beatMode()]
@@ -447,9 +447,9 @@ test("reopening Present keeps the switches that could not be stored", (t) => {
 test("another tab's later choice replaces one this tab could not store", (t) => {
   localStorage.clear();
   const broken = t.mock.method(window.Storage.prototype, "setItem", () => { throw new Error("full"); });
-  preferences().setRundownMin(true);
+  preferences().setRundownMin(false);
   broken.mock.restore();
-  assert.equal(preferences().rundownMin(), true);
+  assert.equal(preferences().rundownMin(), false);
   for (const value of ["1", "0"]) {
     localStorage.setItem("splitpage-rundown-min", value);
     window.dispatchEvent(new window.StorageEvent("storage", { key: "splitpage-rundown-min", newValue: value }));

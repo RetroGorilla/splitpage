@@ -204,6 +204,7 @@ test("05f a scene's rundown snippet never ends in half an emoji (#434)", () => {
   Object.defineProperty(track, "clientWidth", { value: 1200, configurable: true });
   try {
     render();
+    document.querySelector("#rundown .rundown-toggle").click();
     renderRundown();
     const snip = document.querySelector('.rd-block[data-row="r2"] .rd-snip');
     assert.ok(snip, "the snippet is drawn");

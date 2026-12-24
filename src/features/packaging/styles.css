@@ -82,6 +82,9 @@
 .pk-tile.is-dragging { opacity: 0.45; }
 .pk-tile.is-drop-target { box-shadow: 0 0 0 2px var(--focus-ring); }
 .pk-tile.is-title-over { box-shadow: 0 0 0 2px var(--accent); }
+/* why: the slot letter stays put while its tile slides, so the picture must not clip it meanwhile */
+.pk-tile.is-gliding .pk-tile-media { overflow: visible; }
+.pk-tile.is-gliding :is(img, canvas) { border-radius: var(--radius-sm); }
 
 .pk-tile-media {
   position: relative; display: block; width: 100%; aspect-ratio: 16 / 9; padding: 0;

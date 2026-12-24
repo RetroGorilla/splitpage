@@ -5,7 +5,7 @@ import { mountFlowTopbar } from "./flow-topbar.ts";
 import { mountFlowSeg } from "./flow-seg.ts";
 import type { FlowSegPorts } from "./flow-seg.ts";
 import { mountScrollbarRoom } from "./scrollbar-room.ts";
-import { mountIdentityChipFit } from "./identity-chip-fit.ts";
+import { mountTopbarFit } from "./topbar-fit.ts";
 
 export function mountTopbar({ window, steps }: { window: Window; steps?: FlowSegPorts }) {
   const document = window.document;
@@ -14,7 +14,7 @@ export function mountTopbar({ window, steps }: { window: Window; steps?: FlowSeg
   const flow = mountFlowTopbar(window);
   life.release(flow.dispose);
   life.release(mountScrollbarRoom(window).dispose);
-  life.release(mountIdentityChipFit(window).dispose);
+  life.release(mountTopbarFit(window).dispose);
   if (steps) life.release(mountFlowSeg(window, steps).dispose);
   (function setupToolbarLabels() {
     const buttons = document.querySelectorAll<HTMLElement>(".toolbar .panel-toggle, .toolbar .btn-mode");

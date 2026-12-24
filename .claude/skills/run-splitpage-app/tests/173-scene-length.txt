@@ -12,6 +12,8 @@
 
 open
 wait document.querySelectorAll('#rows .row').length > 0
+# the full strip, brought back from the thin line it starts as
+jsclick #rundown .rundown-toggle
 sleep 400
 eval (function(){ window.F = window.__splitpageFormats; window.rd = function (i) { return document.querySelectorAll('#rows .row .row-read')[i]; }; return true; })()
 

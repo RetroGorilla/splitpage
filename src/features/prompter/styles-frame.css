@@ -118,16 +118,25 @@
   }
   .prompter-scroll {
     position: absolute; inset: 0;
+    top: calc(-1 * var(--pp-over-top, 0px));
+    bottom: calc(-1 * var(--pp-over-bottom, 0px));
     overflow-y: auto;
+    overflow-anchor: none;
     scrollbar-width: none;
     padding-inline: 8vw;
     --pp-dim: rgba(0, 0, 0, var(--pp-muted, 0.37));
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--pp-dim) 24px, var(--pp-dim) calc(50% - 4px), var(--black) 50%, var(--black) calc(100% - 24px), transparent 100%);
-    mask-image: linear-gradient(to bottom, transparent 0, var(--pp-dim) 24px, var(--pp-dim) calc(50% - 4px), var(--black) 50%, var(--black) calc(100% - 24px), transparent 100%);
+    --pp-cut-start: var(--pp-over-top, 0px);
+    --pp-cut-end: var(--pp-over-bottom, 0px);
+    -webkit-mask-image: linear-gradient(to bottom, transparent var(--pp-cut-start), var(--pp-dim) calc(var(--pp-cut-start) + 24px), var(--pp-dim) calc(50% - 4px), var(--black) 50%, var(--black) calc(100% - var(--pp-cut-end) - 24px), transparent calc(100% - var(--pp-cut-end)));
+    mask-image: linear-gradient(to bottom, transparent var(--pp-cut-start), var(--pp-dim) calc(var(--pp-cut-start) + 24px), var(--pp-dim) calc(50% - 4px), var(--black) 50%, var(--black) calc(100% - var(--pp-cut-end) - 24px), transparent calc(100% - var(--pp-cut-end)));
+  }
+  .prompter-scroll.flip {
+    --pp-cut-start: var(--pp-over-bottom, 0px);
+    --pp-cut-end: var(--pp-over-top, 0px);
   }
   .prompter-scroll.is-following {
-    -webkit-mask-image: linear-gradient(to bottom, transparent 0, var(--black) 24px, var(--black) calc(100% - 24px), transparent 100%);
-    mask-image: linear-gradient(to bottom, transparent 0, var(--black) 24px, var(--black) calc(100% - 24px), transparent 100%);
+    -webkit-mask-image: linear-gradient(to bottom, transparent var(--pp-cut-start), var(--black) calc(var(--pp-cut-start) + 24px), var(--black) calc(100% - var(--pp-cut-end) - 24px), transparent calc(100% - var(--pp-cut-end)));
+    mask-image: linear-gradient(to bottom, transparent var(--pp-cut-start), var(--black) calc(var(--pp-cut-start) + 24px), var(--black) calc(100% - var(--pp-cut-end) - 24px), transparent calc(100% - var(--pp-cut-end)));
   }
   .prompter-scroll::-webkit-scrollbar { display: none; }
   .prompter-scroll.mirror { transform: scaleX(-1); }
@@ -137,7 +146,7 @@
     /* why: words keep the same offset origin and reading-line padding when playback translates the text */
     position: relative;
     padding-block: 40vh;
-    padding-block: 50cqh calc(50cqh - 1px);
+    padding-block: calc(50cqh + (var(--pp-over-top, 0px) + var(--pp-over-bottom, 0px)) / 2) calc(50cqh + (var(--pp-over-top, 0px) + var(--pp-over-bottom, 0px)) / 2 - 1px);
     font-size: var(--pp-size);
     line-height: 1.42;
   }
@@ -177,7 +186,7 @@
       transition: transform 300ms var(--ease-exit), opacity 200ms var(--ease-exit) 60ms;
     }
     body.pp-nav .prompter-top { transition: transform 340ms var(--ease-enter); }
-    body.pp-reading:not(.pp-nav-peek):not(:has(.topbar-row:focus-within)) .prompter:not(.pp-controls-hidden) .prompter-top {
+    body.pp-reading:not(.pp-nav-peek):not(:has(.topbar-row:focus-within)) .prompter .prompter-top {
       transform: translateY(calc(-1 * var(--pp-nav-h)));
       transition: transform 300ms var(--ease-exit);
     }
@@ -186,7 +195,7 @@
   @media (min-width: 761px) and (prefers-reduced-motion: reduce) {
     body.pp-nav .topbar-row, body.pp-nav .prompter-top,
     body.pp-reading:not(.pp-nav-peek) .topbar-row:not(:focus-within),
-    body.pp-reading:not(.pp-nav-peek):not(:has(.topbar-row:focus-within)) .prompter:not(.pp-controls-hidden) .prompter-top {
+    body.pp-reading:not(.pp-nav-peek):not(:has(.topbar-row:focus-within)) .prompter .prompter-top {
       transition: opacity 150ms linear;
     }
   }
