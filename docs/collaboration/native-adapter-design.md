@@ -1674,7 +1674,8 @@ back to the script ([#2653](https://github.com/RetroGorilla/splitpage/issues/265
 - **A restore is the exception:** it clears Undo, so someone online is offered the words they added to a beat the
   restore removed, if the relay had not acknowledged them. That offer keeps its own card. Once dismissed or put back,
   it is not made again until those words have been saved or another restore arrives. Words still in the input box get
-  only the discarded-typing warning.
+  only the discarded-typing warning. Words they added to a heading, comment, item or other record the restore removed
+  are listed the same way, to copy.
 
 ## 10. Races on one row under undo
 

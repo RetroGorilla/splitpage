@@ -27,6 +27,7 @@ export interface OfflineSavedBeat extends OfflineBeatReading {
 }
 
 export interface OfflineWords {
+  readonly id: string;
   readonly record: "heading" | "comment" | "reply" | "item" | "shot" | "thumbnail" | "title" | "person";
   readonly field: string;
   readonly text: string;

@@ -71,7 +71,16 @@ export function nativeWordsOf({ id, after }: NativeWordEdit): OfflineWords | nul
   if (!place || !after) return null;
   const { root, key, field } = place;
   const record = root === "packaging" ? key.startsWith("title:") ? "title" : "thumbnail" : RECORD_KINDS[root];
-  return Object.freeze({ record, field: field === "note" ? "notes" : field, text: after });
+  return Object.freeze({ id, record, field: field === "note" ? "notes" : field, text: after });
+}
+
+// why: an edit that only erased or formatted text left no new words to give back
+export function nativeWordsAdded({ id, before, after }: NativeWordEdit): boolean {
+  const root = wordsPlace(id)?.root, html = root === "comments" || root === "replies";
+  const [old, now] = [before ?? "", after ?? ""].map(text => html ? text.replace(/<[^>]*>/g, "") : text) as [string, string];
+  let kept = 0;
+  for (const letter of old.split("")) if (letter === now[kept]) kept++;
+  return kept < now.length;
 }
 
 // why: Format 4 leaves archived beats out of its outline, and a heading above them keeps its name in the archive
