@@ -374,3 +374,124 @@ for (const [row, max] of [[NOTES[2], BROLL_TEXT_MAX], [NOTES[0], THUMBNAIL_NOTE_
     assert.ok(!said().includes(KEPT));
   });
 }
+
+const unkeyedShot = () => [...document.querySelectorAll('#broll-panel [data-action="broll-expand"]')].map(el => el.dataset.id).find(id => id !== "bs1");
+const renamingInList = id => {
+  productionFootage.open(id);
+  click('#broll-panel [data-action="broll-menu"][data-id="' + id + '"]');
+  click('#broll-panel [data-action="broll-rename"][data-id="' + id + '"]');
+  return '#broll-panel .broll-rename-input[data-id="' + id + '"]';
+};
+const renamingInSidePanel = async id => {
+  sheet();
+  await settle();
+  openWorkspaceInspector(id);
+  await settle();
+  click('#workspace .broll-insp [data-act="rename"]');
+  return "#workspace .broll-insp-rename-input";
+};
+const scriptedShots = () => hook.read().app.rows[1].visualText.replace(/<[^>]*>/g, "");
+
+async function refusedRename(t, where, keyed, rewrite) {
+  const script = structuredClone(SCRIPT);
+  if (!keyed) script.rows[1].visualText = "B-roll: Dock";
+  adoptReplacement(migrateRows(script));
+  const shown = t.mock.method(notices, "show", () => {});
+  assert.deepEqual(await hook.enter(), { ok: true });
+  t.after(async () => { closeWorkspace(); if (sharedSession()) hook.leave(); await settle(); });
+  openBrollPanel();
+  const id = keyed ? "bs2" : unkeyedShot();
+  const selector = where === "list" ? renamingInList(id) : await renamingInSidePanel(id);
+  await settle();
+  type(selector, MINE);
+  rewrite(keyed ? 2 : 8);
+  await settle();
+  await new Promise(resolve => setTimeout(resolve, 250));
+  return { selector, said: () => shown.mock.calls.map(call => String(call.arguments[0])), shown };
+}
+
+const enterRename = box => { if (box.closest("form")) enterForm(box); else enterKey(box); };
+const saveRename = box => { if (box.closest("form")) enterForm(box); else click('#broll-panel [data-action="broll-rename-save"][data-id="' + box.dataset.id + '"]'); };
+const REWRITES = [
+  ["replaced", at => { hook.nativePeer.delete("r2", at, at + 4, "visualText"); hook.nativePeer.type("r2", at, THEIRS, "visualText"); }, THEIRS],
+  ["added to", at => { hook.nativePeer.type("r2", at + 4, " at night", "visualText"); }, "Dock at night"]
+];
+const AGAIN = [["Enter", enterRename, ""], ["Save", saveRename, ""], ["typing on and Enter", enterRename, " too"]];
+
+const UNLINED = "This shot is no longer in the script, so its name was not changed.";
+// why: a typed "B-roll:" line has its shot told apart by its words, so new words leave the old shot without a line
+const GONE = [
+  ["a keyed shot whose line is taken out", true, () => { hook.nativePeer.delete("r2", 0, 6, "visualText"); }],
+  ...REWRITES.map(([how, rewrite]) => ["a typed shot whose words are " + how, false, rewrite])
+];
+
+for (const where of ["list", "side panel"]) {
+  for (const [how, rewrite, theirs] of REWRITES) {
+    for (const [by, save, more] of AGAIN) {
+      test(`a keyed shot renamed in the ${where} while its words are ${how}: ${by} after the refusal renames it`, async t => {
+        const { selector, said, shown } = await refusedRename(t, where, true, rewrite);
+        enterRename(find(selector));
+        await settle();
+        assert.deepEqual(said(), ["This line changed. Try replacing again."]);
+        assert.ok(scriptedShots().includes(theirs), scriptedShots());
+        shown.mock.resetCalls();
+        if (more) type(selector, MINE + more);
+        save(find(selector));
+        await settle();
+        assert.ok(scriptedShots().endsWith(MINE + more), scriptedShots());
+        assert.deepEqual(said(), ["This changed while you were typing. “" + theirs + "” was replaced by yours."]);
+      });
+    }
+  }
+
+  for (const [what, keyed, take] of GONE) {
+    test(`${what}, renamed in the ${where}, keeps the name and says why`, async t => {
+      const { selector, said, shown } = await refusedRename(t, where, keyed, take);
+      const before = scriptedShots();
+      for (const save of [enterRename, saveRename]) {
+        shown.mock.resetCalls();
+        save(find(selector));
+        await settle();
+        assert.deepEqual(said(), [UNLINED]);
+        assert.equal(find(selector).value, MINE);
+        assert.equal(scriptedShots(), before);
+      }
+    });
+  }
+}
+
+const cellWords = row => hook.read().app.rows.find(item => item.id === row).visualText.replace(/<[^>]*>/g, "");
+const joined = () => { assert.equal(hook.nativePeer.join("r2", "r1").kind, "written"); };
+const lineAbove = () => { assert.equal(hook.nativePeer.type("r2", 0, "B-roll: Gull\n", "visualText").kind, "written"); };
+const MOVED = [
+  ["a keyed shot whose beat is joined into the one before", true, joined, "r1"],
+  ["a typed shot with another B-roll line added above it", false, lineAbove, "r2"]
+];
+
+for (const where of ["list", "side panel"]) {
+  for (const [what, keyed, move, row] of MOVED) {
+    test(`${what}, renamed in the ${where}, takes the name on the first Enter`, async t => {
+      const { selector, said } = await refusedRename(t, where, keyed, move);
+      enterRename(find(selector));
+      await settle();
+      assert.ok(cellWords(row).endsWith(MINE), cellWords(row));
+      assert.deepEqual(said(), []);
+    });
+  }
+
+  test(`a keyed shot joined into the beat before and given new words, renamed in the ${where}: the second Enter names them`, async t => {
+    const { selector, said, shown } = await refusedRename(t, where, true, () => {
+      joined();
+      assert.equal(hook.nativePeer.type("r1", hook.read().peer.rows[0].visualText.replace(/<[^>]*>/g, "").length - "B-roll:".length + 2, " at night", "visualText").kind, "written");
+    });
+    enterRename(find(selector));
+    await settle();
+    assert.deepEqual(said(), ["This line changed. Try replacing again."]);
+    assert.ok(cellWords("r1").endsWith("Dock at night"), cellWords("r1"));
+    shown.mock.resetCalls();
+    enterRename(find(selector));
+    await settle();
+    assert.ok(cellWords("r1").endsWith(MINE), cellWords("r1"));
+    assert.deepEqual(said(), ["This changed while you were typing. “Dock at night” was replaced by yours."]);
+  });
+}
