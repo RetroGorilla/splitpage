@@ -186,22 +186,16 @@
       transition: transform 300ms var(--ease-exit), opacity 200ms var(--ease-exit) 60ms;
     }
     body.pp-nav .prompter-top { transition: transform 340ms var(--ease-enter); }
-    body.pp-reading:not(.pp-nav-peek):not(:has(.topbar-row:focus-within)) .prompter:not(.pp-controls-hidden) .prompter-top {
+    body.pp-reading:not(.pp-nav-peek):not(:has(.topbar-row:focus-within)) .prompter .prompter-top {
       transform: translateY(calc(-1 * var(--pp-nav-h)));
       transition: transform 300ms var(--ease-exit);
     }
     .prompter .prompter-bar .close-btn { display: none; }
-    /* why: the fading readouts stay where the reading view had them while the bar under them comes back down */
-    body.pp-reading:not(.pp-nav-peek):not(:has(.topbar-row:focus-within)) .prompter.pp-controls-hidden :is(.pp-where, .pp-clock) {
-      transform: translateY(calc(-1 * var(--pp-nav-h)));
-      transition: transform 300ms var(--ease-exit), opacity calc(var(--dur-move) - 20ms) var(--ease-standard),
-                  visibility 0s linear calc(var(--dur-move) - 20ms);
-    }
   }
   @media (min-width: 761px) and (prefers-reduced-motion: reduce) {
     body.pp-nav .topbar-row, body.pp-nav .prompter-top,
     body.pp-reading:not(.pp-nav-peek) .topbar-row:not(:focus-within),
-    body.pp-reading:not(.pp-nav-peek):not(:has(.topbar-row:focus-within)) .prompter:not(.pp-controls-hidden) .prompter-top {
+    body.pp-reading:not(.pp-nav-peek):not(:has(.topbar-row:focus-within)) .prompter .prompter-top {
       transition: opacity 150ms linear;
     }
   }

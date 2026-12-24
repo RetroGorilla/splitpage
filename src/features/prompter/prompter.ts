@@ -1,7 +1,7 @@
 import { endsSentence } from "../../core/text/sentences.ts";
 import { flowOf } from "../../core/flow/flow.ts";
 import { numberHtml } from "../common/number-html.ts";
-import { sizePrompterBar } from "./bar-fit.ts";
+import { forgetReadingLine, sizePrompterBar } from "./bar-fit.ts";
 import { VOICE_FLOW_MS, voiceJump } from "./voice-match.ts";
 import { VOICE_NOT_MATCHING, isClearableVoiceWarning, voiceLostPlace, voiceWarningText } from "./voice-warnings.ts";
 import { estimatedSeconds, formatTimecode, rowSeconds } from "../../core/production/timing.ts";
@@ -559,6 +559,7 @@ function refreshBeatEnd(scroller?: HTMLElement): void {
 }
 
 function updatePrompterLayout(): void {
+  forgetReadingLine(document.getElementById("prompter") as HTMLElement);
   fitPrompterBar();
   keepReadingPlace(state.readingAnchor);
 }
@@ -848,6 +849,7 @@ export function openPrompter(): void {
   document.body.classList.remove("pp-leaving");
   el.inert = false;
   el.hidden = false;
+  forgetReadingLine(el);
   ports.state.setOpen(true);
   document.body.classList.add("pp-nav");
   hearMicrophones();
@@ -1390,13 +1392,14 @@ export async function startVoiceFollow(): Promise<void> {
     if (ports !== owner || mySession !== voiceSession) return;
     state.voiceStarting = false;
     ports.state.setVoiceFollowing(true);
-    updateVoiceButtonUI();
-    setVoiceStatus(listeningStatus("Listening…"), "listening");
+    // why: the controls go before their button is renamed, since the longer name can wrap the bar and move the line
     if (voiceHidSession !== mySession && !controlsHidden) {
       applyControlsHidden(true);
       controlsHiddenByVoice = true;
     }
     voiceHidSession = mySession;
+    updateVoiceButtonUI();
+    setVoiceStatus(listeningStatus("Listening…"), "listening");
   };
   state.recognition.onresult = function (e) {
     if (ports !== owner || mySession !== voiceSession) return;

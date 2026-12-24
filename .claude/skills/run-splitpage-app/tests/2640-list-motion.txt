@@ -18,17 +18,20 @@ eval window.__same = function (a, scrolled) { var b = __at(); return Math.abs(a.
 eval window.__hidden = function () { return document.getElementById('prompter').classList.contains('pp-controls-hidden'); }, true
 
 # --- at rest, part way down ---------------------------------------------------
+eval window.__clock = function () { return document.querySelector('.pp-clock').getBoundingClientRect().top; }, true
 eval document.getElementById('prompter-scroll').scrollTop = 90, true
 sleep 200
-eval window.__a = __at(), true
+eval window.__a = __at(), window.__c = __clock(), true
 key KeyH
 expect __hidden() && __same(__a)
+expect Math.abs(__clock() - __c) < 0.6
 expect document.querySelector('.prompter-foot').getAnimations().length > 0
 sleep 300
 expect __same(__a) && getComputedStyle(document.querySelector('.prompter-foot')).visibility === 'hidden'
 shot 2640-present-hidden
 key KeyH
 expect !__hidden() && __same(__a)
+expect Math.abs(__clock() - __c) < 0.6
 sleep 300
 expect __same(__a)
 shot 2640-present-shown
@@ -50,15 +53,17 @@ jsclick #pp-flip
 
 # --- while the script scrolls by itself ---------------------------------------
 jsclick #pp-play
-sleep 400
-eval window.__a = __at(), true
+sleep 500
+eval window.__a = __at(), window.__c = __clock(), true
 key KeyH
 expect __hidden() && __same(__a, true)
+expect Math.abs(__clock() - __c) < 0.6
 sleep 300
 expect __same(__a, true)
-eval window.__a = __at(), true
+eval window.__a = __at(), window.__c = __clock(), true
 key KeyH
 expect !__hidden() && __same(__a, true)
+expect Math.abs(__clock() - __c) < 0.6
 sleep 300
 expect __same(__a, true)
 jsclick #pp-play
@@ -112,6 +117,46 @@ sleep 300
 expect __hidden() && __same(__a)
 shot 2640-present-hidden-700
 key KeyH
+sleep 300
+expect __same(__a)
+
+# Follow My Voice renames its button, which wraps the bar differently here
+viewport 700 900
+sleep 500
+eval window.__a = __at(), true
+jsclick #pp-voice
+wait __hidden()
+sleep 400
+expect __same(__a)
+shot 2640-present-voice-700
+# controls brought back by hand while following
+key KeyH
+sleep 300
+expect !__hidden() && __same(__a)
+jsclick #pp-voice
+wait !document.getElementById('pp-voice').classList.contains('is-active')
+sleep 300
+expect __same(__a)
+viewport 375 844
+sleep 500
+eval window.__a = __at(), true
+jsclick #pp-voice
+wait __hidden()
+sleep 400
+expect __same(__a)
+jsclick #pp-voice
+wait !__hidden()
+sleep 300
+expect __same(__a)
+viewport 1770 844
+sleep 500
+eval window.__a = __at(), true
+jsclick #pp-voice
+wait __hidden()
+sleep 400
+expect __same(__a)
+jsclick #pp-voice
+wait !__hidden()
 sleep 300
 expect __same(__a)
 key Escape
