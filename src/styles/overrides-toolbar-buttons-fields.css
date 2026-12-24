@@ -67,7 +67,7 @@
   color: var(--text);
   font-family: var(--font-body); font-size: 14px; line-height: 20px;
 }
-input.ev-field, textarea.ev-field { display: block; padding: var(--space-4) var(--space-8); }
+input.ev-field, textarea.ev-field { display: block; padding: var(--space-4) var(--space-8); border-color: var(--text-faint); }
 input.ev-field:focus, textarea.ev-field:focus { outline: none; }
 input.ev-field:focus-visible, textarea.ev-field:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 .ev-field > select, .ev-field > input, .ev-field > button {

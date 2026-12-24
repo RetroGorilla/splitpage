@@ -53,6 +53,9 @@ viewport 1400 900
 goto /index.html
 sleep 500
 wait document.querySelectorAll('#rows .row').length > 0
+# the full strip, brought back from the thin line it starts as
+jsclick #rundown .rundown-toggle
+sleep 400
 
 # The demo document is barely taller than a 900px window, so there is almost
 # nothing to scroll and the 64/24 thresholds can never be crossed in earnest —

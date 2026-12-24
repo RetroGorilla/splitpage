@@ -91,7 +91,7 @@ function microphoneHtml() {
   const saved = given.preferences.microphone();
   return '<div class="settings-field settings-inline">' +
       '<label class="settings-label" for="settings-microphone">Microphone for Follow My Voice</label>' +
-      '<span class="settings-inline-control"><select id="settings-microphone">' +
+      '<span class="settings-inline-control"><select id="settings-microphone" class="ui-select">' +
         microphoneChoices(saved, microphoneList).map(function (choice) {
           return '<option value="' + escapeHtml(choice.value) + '"' + (choice.value === saved ? " selected" : "") + '>' + escapeHtml(choice.label) + '</option>';
         }).join("") +
@@ -121,7 +121,7 @@ function bodyHtml() {
       segHtml("theme", "Theme", [["system", "System"], ["light", "Light"], ["dark", "Dark"]], (ports as SettingsPorts).preferences.theme()) +
       segHtml("clock", "Clock", [["system", "System"], ["12", "12-hour"], ["24", "24-hour"]], clock) +
       '<p class="settings-hint settings-clock-example" id="settings-clock-example">' + escapeHtml(clockExample(clock)) + '</p>' +
-      switchHtml("settings-rundown-min", "Minimise the rundown strip", "Keep the strip of beats under the header small.", (ports as SettingsPorts).preferences.rundownMin()) +
+      switchHtml("settings-rundown-full", "Full rundown strip", "Show every beat's number and length under the header, instead of a thin line.", !(ports as SettingsPorts).preferences.rundownMin()) +
       switchHtml("settings-tag-icons", "Show icons on tags",
         "Put a small icon for its category before each tag, as well as its colour.", (ports as SettingsPorts).preferences.tagIcons())) +
     section("Editor",
@@ -288,7 +288,7 @@ function applyChange(target: HTMLInputElement) {
   if (name === "settings-theme") { (ports as SettingsPorts).preferences.setTheme(target.value); return; }
   if (name === "settings-clock") { (ports as SettingsPorts).preferences.setClock(target.value); return; }
   if (name === "settings-person-color") { (ports as SettingsPorts).preferences.setMyColor(target.value); return; }
-  if (id === "settings-rundown-min") { (ports as SettingsPorts).preferences.setRundownMin(target.checked); return; }
+  if (id === "settings-rundown-full") { (ports as SettingsPorts).preferences.setRundownMin(!target.checked); return; }
   if (id === "settings-compact-beats") { (ports as SettingsPorts).preferences.setCompactBeats(target.checked); return; }
   if (id === "settings-tag-icons") { (ports as SettingsPorts).preferences.setTagIcons(target.checked); return; }
   if (id === "settings-video-thumbs") { (ports as SettingsPorts).preferences.setVideoThumbs(target.checked); return; }

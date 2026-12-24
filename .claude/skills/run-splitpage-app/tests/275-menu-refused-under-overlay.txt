@@ -135,9 +135,9 @@ expect __toasts() === 'Close the open dialog first.'
 eval __tidy()
 # a command its shortcut never refused still acts
 eval __run('toggle-rundown-min')
-wait localStorage.getItem('splitpage-rundown-min') === '1'
-eval __run('toggle-rundown-min')
 wait localStorage.getItem('splitpage-rundown-min') === '0'
+eval __run('toggle-rundown-min')
+wait localStorage.getItem('splitpage-rundown-min') === '1'
 expect __toasts() === ''
 # the in-page shortcuts refuse here too, and say nothing
 key ctrl KeyS
