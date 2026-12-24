@@ -46,7 +46,7 @@ test("shared Save a copy uses the shared export and leaves standalone saving alo
     canCreateBundle: () => false,
     screen: () => screen,
     desktop: () => true,
-    saves: { busy: () => false },
+    saves: { busy: () => false, busyHere: () => false },
     canQueueSave: () => false,
     openBoxes: { open: () => true, commit: () => { calls.push("commit boxes"); } },
     save: async () => { calls.push("standalone save"); },

@@ -24,7 +24,7 @@ export interface DocumentIdentitySync {
 }
 
 export interface SaveStatusPorts {
-  readonly saves: Pick<SaveState, "busy" | "unsaved">;
+  readonly saves: Pick<SaveState, "busyHere" | "unsaved">;
   readonly openBoxes: Pick<OpenBoxes, "open">;
   readonly autoSave: SaveStatusAutoSave;
   readonly place: Pick<DocumentPlace, "home">;
