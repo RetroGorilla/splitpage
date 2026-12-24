@@ -1,3 +1,4 @@
+import { refsIn } from "../../../shared/blob-policy.ts";
 import { mountFileSaving } from "../../application/save/file-saving.ts";
 import type { FileSavingDeferredPorts, FileSavingMount, FileSavingPorts } from "../../application/save/file-saving-ports.ts";
 import { checkFileConflict, existingTarget, fileFingerprint, holdSave, holdsWrite, isAbort, pickTarget, releasePick, sameFile, writeToHandle } from "../../adapters/files/file-target.ts";
@@ -5,6 +6,7 @@ import type { FileHandle, SaveDialogs } from "../../adapters/files/file-target.t
 import { rememberLastFileHandle } from "../../adapters/files/last-file.ts";
 import { saveDialogs } from "../../adapters/files/save-dialogs.ts";
 import { buildMarkdownProject, buildSplitpageFile, fileImagesMissing } from "../../adapters/formats/project-file.ts";
+import { blobStore } from "../../adapters/storage/02c-blobs.ts";
 import { owned } from "../../features/routing/owned.ts";
 import { dismissSaveAdvice, warnImagesLeftOut } from "./effects-owner.ts";
 import { captureExportDocument } from "./export-capture.ts";
@@ -107,7 +109,22 @@ const pageListeners = owned<{ readonly dispose: () => void }>();
 
 export function mountFileSavingFeature(): void {
   pageListeners.replace(() => {
-    const stopAdvice = onDocumentReplaced(dismissSaveAdvice);
+    let pruneTimer: ReturnType<typeof setTimeout> | undefined;
+    const prunePictures = () => {
+      clearTimeout(pruneTimer);
+      pruneTimer = undefined;
+      blobStore.retainDataUrls(refsIn(documentReader.current()));
+    };
+    prunePictures();
+    const stopAdvice = onDocumentReplaced(() => {
+      prunePictures();
+      dismissSaveAdvice();
+    });
+    const stopPruning = documentReader.onChange(() => {
+      // why: picture references also live in text, so visit them once after a burst of edits
+      clearTimeout(pruneTimer);
+      pruneTimer = setTimeout(prunePictures, 100);
+    });
     const stopFollowing = onPreferenceChange(followAutoSavePreference);
     const blur = function (): void { flushAutoSave(); };
     const visibility = function (): void {
@@ -118,6 +135,9 @@ export function mountFileSavingFeature(): void {
     return {
       dispose: () => {
         stopAdvice();
+        stopPruning();
+        clearTimeout(pruneTimer);
+        blobStore.retainDataUrls([]);
         stopFollowing();
         window.removeEventListener("blur", blur);
         document.removeEventListener("visibilitychange", visibility);

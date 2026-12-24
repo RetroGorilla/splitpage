@@ -26,6 +26,7 @@ export interface BlobStoreHost {
   fallback: () => BlobBackend;
   objectUrl: (bytes: Uint8Array, mime: string) => string;
   revokeObjectUrl: (url: string) => void;
+  encodeBase64?: (bytes: Uint8Array) => string;
   later: (run: () => void) => void;
   warn: (...args: unknown[]) => void;
 }
@@ -45,6 +46,8 @@ export interface BlobStore {
   urlFor: (sha: unknown) => string | null;
   revokeUrls: () => void;
   dataUrlFor: (sha: unknown) => string | null;
+  retainDataUrls: (shas: readonly string[]) => void;
+  cachedDataUrlChars: () => number;
   isDurable: (sha: unknown) => boolean;
   queuePersist: (shas: unknown) => void;
   persist: (shas: unknown) => Promise<string[]>;
@@ -77,12 +80,18 @@ function uniqueStrings(list: unknown): string[] {
 
 function noop(): void {}
 
-export function createBlobStore(host: BlobStoreHost): BlobStore {
+const DATA_URL_CHAR_LIMIT = 40 * 1024 * 1024;
+
+export function createBlobStore(host: BlobStoreHost, dataUrlCharLimit = DATA_URL_CHAR_LIMIT): BlobStore {
   let entries: Record<string, Entry> = Object.create(null);
   let durable: Record<string, boolean> = Object.create(null);
   let persisting: Map<string, Promise<boolean>> = new Map();
   let loading: Map<string, Promise<void>> = new Map();
   const damaged = new Set<string>();
+  const dataUrls = new Map<string, string>();
+  const encodeBase64 = host.encodeBase64 ?? base64Encode;
+  let livePictures = new Set<string>();
+  let dataUrlChars = 0;
 
   let backend: BlobBackend | null = null;
   let backendPromise: Promise<BlobBackend> | null = null;
@@ -165,7 +174,25 @@ export function createBlobStore(host: BlobStoreHost): BlobStore {
 
   function dataUrlFor(sha: unknown): string | null {
     const e = held(sha);
-    return e ? "data:" + e.record.mime + ";base64," + base64Encode(e.bytes) : null;
+    if (!e) return null;
+    const key = e.record.sha256;
+    const cached = dataUrls.get(key);
+    if (cached !== undefined) return cached;
+    const url = "data:" + e.record.mime + ";base64," + encodeBase64(e.bytes);
+    if (livePictures.has(key) && dataUrlChars + url.length <= dataUrlCharLimit) {
+      dataUrls.set(key, url);
+      dataUrlChars += url.length;
+    }
+    return url;
+  }
+
+  function retainDataUrls(shas: readonly string[]): void {
+    livePictures = new Set(shas);
+    for (const [sha, url] of dataUrls) {
+      if (livePictures.has(sha)) continue;
+      dataUrls.delete(sha);
+      dataUrlChars -= url.length;
+    }
   }
 
   function isDurable(sha: unknown): boolean {
@@ -308,6 +335,8 @@ export function createBlobStore(host: BlobStoreHost): BlobStore {
     urlFor: urlFor,
     revokeUrls: revokeUrls,
     dataUrlFor: dataUrlFor,
+    retainDataUrls,
+    cachedDataUrlChars: () => dataUrlChars,
     isDurable: isDurable,
     queuePersist: queuePersist,
     persist: persist,
@@ -317,6 +346,8 @@ export function createBlobStore(host: BlobStoreHost): BlobStore {
     resolveBackend: resolveBackend,
     forgetMemory: function () {
       revokeUrls();
+      dataUrls.clear();
+      dataUrlChars = 0;
       entries = Object.create(null);
       loading = new Map();
     }

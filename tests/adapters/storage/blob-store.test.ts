@@ -120,6 +120,40 @@ test("persist hands the backend a copy: a backend writing into it changes nothin
   assert.deepEqual(store.bytesFor(a.sha256), a.bytes);
 });
 
+test("data URL reuse is scoped to the live pictures and bounded across them", () => {
+  const { host } = hostWith(null);
+  const a = image("png", 21, 2), b = image("png", 21, 3);
+  let encoded = 0;
+  const store = createBlobStore({ ...host, encodeBase64: bytes => {
+    encoded++;
+    return Buffer.from(bytes).toString("base64");
+  } }, a.dataUrl.length);
+  store.intern(a.bytes);
+  store.intern(b.bytes);
+
+  store.retainDataUrls([a.sha256, b.sha256]);
+  assert.equal(store.dataUrlFor(a.sha256), a.dataUrl);
+  assert.equal(store.dataUrlFor(a.sha256), a.dataUrl);
+  assert.equal(encoded, 1);
+  assert.equal(store.dataUrlFor(b.sha256), b.dataUrl);
+  assert.equal(store.dataUrlFor(b.sha256), b.dataUrl);
+  assert.equal(encoded, 3, "the budget is shared by all pictures");
+
+  store.retainDataUrls([b.sha256]);
+  assert.equal(store.dataUrlFor(b.sha256), b.dataUrl);
+  assert.equal(store.dataUrlFor(b.sha256), b.dataUrl);
+  assert.equal(store.dataUrlFor(a.sha256), a.dataUrl);
+  assert.equal(store.dataUrlFor(a.sha256), a.dataUrl);
+  assert.equal(encoded, 6, "a displaced save can still encode a removed picture");
+
+  store.retainDataUrls([]);
+  assert.equal(store.dataUrlFor(b.sha256), b.dataUrl);
+  assert.equal(store.dataUrlFor(b.sha256), b.dataUrl);
+  assert.equal(encoded, 8);
+  store.forgetMemory();
+  assert.equal(store.dataUrlFor(b.sha256), null);
+});
+
 test("the IndexedDB backend stores a picture as a Blob record and reads the same bytes back", async () => {
   let now = 5000;
   const factory = new IDBFactory();
