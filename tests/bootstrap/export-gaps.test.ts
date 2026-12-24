@@ -279,7 +279,7 @@ test("solo and shared script exports reopen with the intended Visual, Audio and 
     { id: "r2", audioText: literal },
     { id: "r3", audioText: direction }
   ] });
-  const cells = (rows: readonly { visualText: unknown; audioText: unknown }[]) =>
+  const cells = (rows: readonly Pick<Doc["rows"][number], "visualText" | "audioText">[]) =>
     rows.map(row => [row.visualText, row.audioText]);
   await onEveryEditor(t, source, async () => {
     const markdown = await build("md", { asExport: true });
