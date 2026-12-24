@@ -39,6 +39,8 @@ import { fileTitleCommand } from "../../application/commands/title.ts";
 import { applyBrollRecords, hasBrollRecordWork, planBrollRecords } from "../../core/production/broll.ts";
 import { randomIds } from "../../adapters/identity/ids.ts";
 import { text as textPorts } from "./ports/text.ts";
+import { collaborationState } from "./collaboration-owner.ts";
+import type { Run } from "../../core/text/runs.ts";
 
 const UNSUPPORTED = "native-command-unavailable";
 
@@ -81,6 +83,16 @@ export function openNativeStandaloneEditor(ports: SharedSwitchPorts, source: Val
   try {
     return bindNativeEditor(ports, native, failedClose, "standalone", writes);
   } catch (error) { native.close(); throw error; }
+}
+
+// why: a restore deletes the beat's record, so words still in the input box cannot be written anywhere
+function offerDiscardedWords({ beat, field, text, marks }: { beat: string; field: string; text: string; marks: Run["marks"] }): void {
+  const collaboration = collaborationState();
+  if (!text || collaboration.snapshot().restoredSequence === null) return;
+  const runs = [{ text, marks }], id = beat + "#typing";
+  const mine = { id, row: beat, narration: field === "visualText" ? [] : runs, visual: field === "visualText" ? runs : [],
+    fields: {}, joined: null, placement: { scene: null, left: null, right: null, sceneOrder: [] } };
+  collaboration.setOfflineClashes([{ id, mine, restore: true }]);
 }
 
 export function openNativeEditor(ports: SharedSwitchPorts, source: ValidatedDocument, failedClose: () => boolean, stored?: Uint8Array) {
@@ -357,6 +369,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       input ??= mountNativeSharedInput({
         native, session, editAttribution, preparePictures: records.preparePictures, now: ports.now, report: ports.report,
         publish, paintIsCurrent,
+        discarded: draft => { if (mode === "shared") offerDiscardedWords(draft); },
         paintedJoinSeams: beat => paintedJoins.get(beat)?.seams ?? null
       });
     },

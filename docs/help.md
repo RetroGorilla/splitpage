@@ -296,7 +296,8 @@ Collaboration uses a self-hosted relay — see the
   ownership** (7-day expiry; previous owner becomes Editor; promoted Viewers
   must reopen). Editors can **Copy link** too while online; Viewers can't.
 - *Offline edits:* offline changes sync on reconnect; overlaps open **Review
-  changes** (**Put it back** restores your beat as a new beat).
+  changes** (**Put it back** restores your beat as a new beat). The same review
+  opens up if a restore removes a beat while your words are still on their way.
 - *Shared history* (**File ▸ Version history…**): browse relay versions,
   **Show changes** diffs, named versions (**Editors can name versions**), and
   **Restore for everyone** (owner, or account Editors if enabled — saves a

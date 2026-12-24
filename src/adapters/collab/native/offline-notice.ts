@@ -15,6 +15,7 @@ export interface NativeOfflineClash {
   readonly merged: NativeReadBeat | null;
   readonly possibleRemoval: boolean;
   readonly near?: string;
+  readonly restore?: true;
 }
 
 function textOf(runs: readonly Run[]): string {
@@ -87,4 +88,15 @@ export function compareNativeOfflineNotice(edits: readonly NativePendingEdit[], 
     } else result.push(clash);
   }
   return Object.freeze(result.concat([...displaced.values()].map(({ clash }) => clash)));
+}
+
+// why: a restore also takes back older words, so only a removed beat with words this person added is told
+export function compareNativeRestoreNotice(edits: readonly NativePendingEdit[],
+  reader: Parameters<typeof compareNativeOfflineNotice>[1]): readonly NativeOfflineClash[] {
+  const added = edits.filter(entry => {
+    const { narration, visual } = currentNoticeEffects(entry.before, entry.after, entry.periods);
+    return !entry.heading && [narration, visual].some(cell => cell?.text.some(([, change]) => change.delta > 0));
+  });
+  return Object.freeze(compareNativeOfflineNotice(added, reader).filter(clash => clash.mine && !clash.merged)
+    .map(clash => Object.freeze({ ...clash, restore: true as const })));
 }

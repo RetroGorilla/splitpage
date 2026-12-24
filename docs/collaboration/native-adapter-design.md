@@ -1668,6 +1668,8 @@ someone else changed or removed. "Put it back" makes a fresh beat from what the 
   relay's picture confirmations ([Shared scripts](../architecture/saving.md#shared-scripts)).
 - **Who is told:** only the returning person. Someone online sees a removed row they edited go with no message;
   their edits return if the remover undoes, and a tag lost that way goes untold (E16; appendix I).
+- **A restore is the exception:** it clears Undo, so someone online is offered the words they added to a beat the
+  restore removed, if the relay had not acknowledged them or they were still in the input box.
 
 ## 10. Races on one row under undo
 

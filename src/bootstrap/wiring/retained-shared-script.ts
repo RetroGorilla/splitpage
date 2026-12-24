@@ -638,7 +638,7 @@ export async function enterRetainedSharedScript(ports: SharedSwitchPorts, entry:
                 return;
               }
               if (event.kind === "restored") {
-                if (sessionCurrent()) collaborationState().noteRestore(event.beforeSequence);
+                if (sessionCurrent()) collaborationState().noteRestore(event.beforeSequence, event.removed);
                 return;
               }
               if (event.kind === "session-replaced" && sessionCurrent()) collaborationState().dismissOfflineClashes();

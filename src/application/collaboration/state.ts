@@ -71,7 +71,7 @@ export interface CollaborationState extends CollaborationReads {
   readonly setPasswordRecoveryCheck: (check: NonNullable<CollaborationSnapshot["passwordRecoveryCheck"]>) => void;
   readonly setMergeTooLarge: (message: string) => void;
   readonly setConnectionProblem: (message: string) => void;
-  readonly noteRestore: (beforeSequence: number) => void;
+  readonly noteRestore: (beforeSequence: number, removed?: readonly OfflineClash[]) => void;
   readonly dismissRestore: () => void;
   readonly setOfflineClashes: (clashes: readonly OfflineClash[]) => void;
   readonly dismissOfflineClashes: () => void;
@@ -316,8 +316,9 @@ export function createCollaborationState(): CollaborationState {
         relay: stoppedRelay(current.relay)
       });
     },
-    noteRestore(beforeSequence) {
+    noteRestore(beforeSequence, removed = []) {
       if (current.active) update({ ...current, restoredSequence: beforeSequence });
+      state.setOfflineClashes(removed);
     },
     dismissRestore() {
       if (current.restoredSequence !== null) update({ ...current, restoredSequence: null });
@@ -325,10 +326,10 @@ export function createCollaborationState(): CollaborationState {
     setOfflineClashes(clashes) {
       if (!current.active || !clashes.length) return;
       const entries = new Map(current.offlineClashes.map(entry => [entry.id, entry]));
-      for (const { id, mine, near } of clashes) {
+      for (const { id, mine, near, restore } of clashes) {
         const previous = entries.get(id);
         const restored = !!(previous?.restored && previous.mine && mine && savedContent(previous.mine) === savedContent(mine));
-        entries.set(id, Object.freeze({ id, mine, ...(near === undefined ? {} : { near }), restored }));
+        entries.set(id, Object.freeze({ id, mine, ...(near === undefined ? {} : { near }), ...(restore && { restore }), restored }));
       }
       update({ ...current, offlineClashes: Object.freeze([...entries.values()]) });
     },

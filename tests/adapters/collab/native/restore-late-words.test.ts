@@ -1,0 +1,171 @@
+import assert from "node:assert/strict";
+import { randomUUID } from "node:crypto";
+import { after, test } from "node:test";
+import type { TestContext } from "node:test";
+import { setTimeout as delay } from "node:timers/promises";
+import * as Y from "yjs";
+import { scriptAccess } from "../../../../collab-server/access.ts";
+import { openWriter } from "../../../../collab-server/storage.ts";
+import { dom } from "../../../../src/test/_dom.mjs";
+import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
+import { documentToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
+import { openFormat4LiveSession } from "../../../../src/adapters/collab/format4/live-session.ts";
+import { openFormat4Relay } from "../../../../src/adapters/collab/format4/relay.ts";
+import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
+import { sharedHistoryHttp } from "../../../../src/adapters/collab/native/version-http.ts";
+import { cells } from "./helpers.ts";
+import { BODY_PORTS } from "./record-harness.ts";
+import { RelayBridge, RelaySignals } from "./relay-harness.ts";
+import { ORIGIN, serverHarness } from "./server-harness.ts";
+
+after(() => { dom.window.close(); });
+
+const options = { actor: "w", sanitize: BODY_PORTS.sanitize, noticeJournal: true as const };
+
+async function room(t: TestContext) {
+  const kit = serverHarness(t, 55_000);
+  const run = kit.launch();
+  const port = await run.port();
+  const source = migrateRows({ schema: 5, title: "T", docId: "d" + "1".repeat(32),
+    rows: [{ id: "A", audioText: "alpha" }, { id: "B", audioText: "bravo" }] });
+  const state = documentToFormat4(source, cells);
+  const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), state);
+  assert.ok(owner && guest);
+  async function until(check: () => boolean | Promise<boolean>) {
+    while (!await check()) await delay(20, undefined, { signal: t.signal });
+  }
+
+  async function writer(token: string, readOnly = false) {
+    const bridge = new RelayBridge(`ws://127.0.0.1:${port}`, new RelaySignals(t.signal), ORIGIN);
+    t.after(() => bridge.close());
+    let held: (() => void)[] | undefined;
+    bridge.configure = link => { link.upload = (_, forward) => { if (held) held.push(forward); else forward(); }; };
+    const session = openFormat4LiveSession({ kind: "stored-script", state }, options);
+    const told: [string, string][] = [];
+    let restores = 0;
+    const relay = openFormat4Relay(session, {
+      url: await bridge.listen(), name: scriptId, token, readOnly, sessionOptions: options,
+      onEvent(event) {
+        if (event.kind === "restored") restores++;
+        const clashes = event.kind === "restored" ? event.removed ?? []
+          : event.kind === "synced" ? relay.session().offlineNotice("returning") : [];
+        for (const { id, mine } of clashes) told.push([id, mine?.narration.map(run => run.text).join("") ?? ""]);
+        if (event.kind === "synced") relay.releaseOfflineGate();
+      }
+    });
+    t.after(relay.close);
+    await until(() => relay.status().firstSyncDone);
+    return {
+      session, relay, told,
+      restores: () => restores,
+      hold() { held = []; },
+      release() {
+        const waiting = held ?? [];
+        held = undefined;
+        waiting.forEach(forward => forward());
+      },
+      text: (beat: string) => session.document().rows.find(row => row.id === beat)?.audioText,
+      type(beat: string, words: string) {
+        const anchor = session.commands.anchorText({ beat, cell: "narration" }, 0, 0);
+        assert.equal(anchor.kind, "anchored");
+        assert.equal(session.commands.typeText(anchor.range, words, {}).kind, "written");
+      },
+      erase(beat: string, length: number) {
+        const anchor = session.commands.anchorText({ beat, cell: "narration" }, 0, length);
+        assert.equal(anchor.kind, "anchored");
+        assert.equal(session.commands.deleteText(anchor.range).kind, "written");
+      }
+    };
+  }
+
+  const ben = await writer(owner.token);
+  const ann = await writer(guest.token);
+  const database = openWriter(kit.directory);
+  const viewing = scriptAccess(database).issue(scriptId, "viewer", "viewer");
+  database.close();
+  kit.redact(viewing.token);
+  const viewer = await writer(viewing.token, true);
+  const everyone = [ben, ann, viewer];
+  const http = sharedHistoryHttp(`http://127.0.0.1:${port}`, scriptId, owner.token);
+  const settled = () => until(() => everyone.every(one => one.relay.status().pendingChangeCount === 0
+    && Y.equalSnapshots(Y.snapshot(one.session.ydoc), Y.snapshot(ben.session.ydoc))) && ben.relay.status().serverSaved
+    && ann.relay.status().serverSaved);
+
+  ben.type("A", "first ");
+  await until(async () => (await http.list(t.signal)).cuts.length > 0);
+  const version = Math.max(...(await http.list(t.signal)).cuts.map(cut => Number((cut as { sequence: number }).sequence)));
+  await settled();
+
+  return {
+    ben, ann, viewer, settled,
+    async newBeat(after: string) {
+      const added = ben.session.commands.insertAdjacentBeat(after, "below");
+      assert.equal(added.kind, "written");
+      const id = (added as { created: string }).created;
+      ben.type(id, "theirs ");
+      await settled();
+      return id;
+    },
+    async restore(during: () => void = () => {}) {
+      const proposal = prepareNativeHistoryRestore(await ben.relay.readHistoryBase(t.signal),
+        new Uint8Array(await http.read(version, t.signal) as Uint8Array));
+      during();
+      assert.equal(await http.restore(version, proposal, "Ben", t.signal), "restored");
+      await until(() => everyone.every(one => one.restores() === 1));
+    },
+    async finish() {
+      everyone.forEach(one => one.release());
+      await settled();
+      await delay(100);
+    }
+  };
+}
+
+test("a person told of words a restore removed is the one who typed them, once", { timeout: 60_000 }, async t => {
+  const { ben, ann, viewer, newBeat, restore, finish } = await room(t);
+  const newer = await newBeat("B");
+  await restore(() => { ann.hold(); ann.type(newer, "late "); });
+  assert.deepEqual(ann.told, [[newer, "late theirs "]]);
+  ann.type("A", "again ");
+  await finish();
+  assert.equal(ann.text(newer), undefined);
+  assert.equal(ben.text("A"), "again first alpha");
+  assert.deepEqual(ann.told, [[newer, "late theirs "]]);
+  assert.deepEqual([ben.told, viewer.told], [[], []]);
+});
+
+test("late words in a beat that survives the restore stay in the script without a notice", { timeout: 60_000 }, async t => {
+  const { ben, ann, viewer, newBeat, restore, finish } = await room(t);
+  await newBeat("B");
+  await restore(() => { ann.hold(); ann.type("B", "late "); });
+  await finish();
+  assert.equal(ben.text("B"), "late bravo");
+  assert.deepEqual([ben.told, ann.told, viewer.told], [[], [], []]);
+});
+
+test("each removed beat with late words is named, and the surviving one is not", { timeout: 60_000 }, async t => {
+  const { ann, newBeat, restore, finish } = await room(t);
+  const first = await newBeat("B"), second = await newBeat(first);
+  await restore(() => { ann.hold(); ann.type(first, "one "); ann.type("A", "kept "); ann.type(second, "two "); });
+  await finish();
+  assert.deepEqual(ann.told, [[first, "one theirs "], [second, "two theirs "]]);
+});
+
+test("the person who restores is told of words typed while the restore was on its way", { timeout: 60_000 }, async t => {
+  const { ben, ann, newBeat, restore, finish } = await room(t);
+  const newer = await newBeat("B");
+  await restore(() => { ben.hold(); ben.type(newer, "late "); });
+  await finish();
+  assert.deepEqual(ben.told, [[newer, "late theirs "]]);
+  assert.deepEqual(ann.told, []);
+});
+
+test("erasing words or typing before the restore was prepared raises no notice", { timeout: 60_000 }, async t => {
+  const { ben, ann, viewer, newBeat, settled, restore, finish } = await room(t);
+  const newer = await newBeat("B");
+  ann.type(newer, "saved ");
+  await settled();
+  await restore(() => { ann.hold(); ann.erase(newer, 6); });
+  await finish();
+  assert.deepEqual([ben.told, ann.told, viewer.told], [[], [], []]);
+});
