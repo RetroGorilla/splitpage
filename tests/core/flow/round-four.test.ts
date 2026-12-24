@@ -21,11 +21,14 @@ test("R4-1: a whitespace-only heading rename is a no-op before further input", (
   const h = harness(undefined, { entry: rt.load });
   h.session.adopt({ rows: [{ id: "p", audioText: "Previous" }, { id: "a", audioText: "Body" }], sections: [{ id: "s", name: "Title", firstSceneId: "a" }] });
   const before = JSON.stringify(h.session.held());
-  for (const name of ["", "   ", "\t\n", "\u00a0", " ".repeat(201), "<b></b>"]) {
+  for (const name of ["", "   ", "\t\n", "\u00a0", " ".repeat(201), "\u0007"]) {
     assert.equal(renameHeading(h.session.held() as NonNullable<ReturnType<typeof h.session.held>>, "s", name, name.length), null);
     assert.equal(runConfined(h.session, standaloneFlowCommand("blank-heading", doc => renameHeading(doc, "s", name, name.length), stamps)).kind, "noop");
     assert.equal(JSON.stringify(h.session.held()), before);
   }
+  const typed = edited(renameHeading(h.session.held() as NonNullable<ReturnType<typeof h.session.held>>, "s", "<b></b>", 7));
+  assert.equal((typed.sections as { name: string }[] | undefined)?.[0]?.name, "<b></b>");
+  assert.equal(JSON.stringify(h.session.held()), before);
   assert.equal(h.session.generation(), 0);
   const result = runConfined(h.session, standaloneFlowCommand("type-after-refused-rename", doc => replaceRange(doc, caretAt(headingPos("s", 5)), [{ text: "X", marks: {} }], rt.ports), stamps));
   assert.equal(result.kind, "applied");
