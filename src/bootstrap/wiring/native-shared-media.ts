@@ -17,6 +17,10 @@ import { notices } from "./ports/effects.ts";
 import { pictures } from "./ports/pictures.ts";
 
 type NativeMediaSession = ReturnType<typeof openNativeSession>;
+const PICTURE_NOT_STORED = "Could not store the picture, so it was not added.";
+function pictureFileNames(files: readonly File[]): string[] {
+  return files.flatMap(file => file.name ? ["“" + file.name + "”"] : []);
+}
 type MediaAdmission = Pick<SharedDocumentSession, "admit" | "refuse">;
 type MediaRun = (
   permission: "edit" | "comment",
@@ -75,7 +79,7 @@ export function createNativeEditorMedia({ native, session, run, refuse }: Native
     return !missing.length && shas.every(sha => pictures.isDurable(sha));
   }
 
-  async function preparePictures(files: readonly File[], html = "") {
+  async function preparePictures(files: readonly File[], html = "", allowPartialStorage = false) {
     try {
       const read = await Promise.all(files.map(async file => {
         const url = await compressBeatPicture(file).catch(() => null);
@@ -85,10 +89,12 @@ export function createNativeEditorMedia({ native, session, run, refuse }: Native
       const refs = read.flatMap(({ ref, name }) => ref ? [{ ref, name }] : []);
       const failed = read.filter(({ ref }) => !ref);
       if (failed.length && !refs.length) {
-        notices.show("Could not use that image.", "error");
+        const names = pictureFileNames(files);
+        const kind = names.length === 1 ? "this picture" : "these pictures";
+        notices.show(names.length ? "Could not use " + kind + ": " + names.join(", ") + "." : "Could not use that image.", "error");
         return;
       }
-      const unreadable = !failed.length ? "" : failed.length === 1 && failed[0]?.name
+      let unreadable = !failed.length ? "" : failed.length === 1 && failed[0]?.name
         ? "Could not use “" + failed[0].name + "”, so it was not added."
         : "Could not use " + failed.length + " of the images, so " + (failed.length === 1 ? "it was" : "they were") + " not added.";
       if (!files.length && html) {
@@ -108,9 +114,22 @@ export function createNativeEditorMedia({ native, session, run, refuse }: Native
         if (refs.length < hashes.size) notices.show("A picture couldn't be added because the image data is unavailable.", "warn");
       }
       const shas = refs.map(({ ref }) => ref.sha256);
-      if (shas.length && !await storePictures(shas)) {
-        notices.show("Could not store the picture, so it was not added.", "warn");
-        return;
+      if (shas.length) {
+        const missing = new Set(await pictures.persist(shas));
+        const stored = refs.filter(({ ref }) => !missing.has(ref.sha256) && pictures.isDurable(ref.sha256));
+        if (stored.length !== refs.length) {
+          const count = refs.length - stored.length;
+          const notStored = count === 1 ? PICTURE_NOT_STORED : "Could not store " + count + " of the pictures, so they were not added.";
+          if (!allowPartialStorage || !stored.length) {
+            const names = pictureFileNames(files);
+            const message = names.length > 1 ? "Could not add these pictures: " + names.join(", ") + "."
+              : [notStored, unreadable].filter(Boolean).join(" ");
+            notices.show(message, "warn");
+            return;
+          }
+          unreadable = unreadable ? unreadable + " " + notStored : notStored;
+          return { refs: stored, shas: stored.map(({ ref }) => ref.sha256), unreadable };
+        }
       }
       return { refs, shas, unreadable };
     } catch {
@@ -123,7 +142,7 @@ export function createNativeEditorMedia({ native, session, run, refuse }: Native
     const shown = documentReader.current()?.rows.find(row => row.id === rowId);
     if (!shown) { refuse("missing", session(), true); return; }
     try {
-      const prepared = await preparePictures(files);
+      const prepared = await preparePictures(files, "", true);
       if (!prepared) return;
       const { refs, shas, unreadable } = prepared;
       const latest = documentReader.current()?.rows.find(row => row.id === rowId);
@@ -135,13 +154,14 @@ export function createNativeEditorMedia({ native, session, run, refuse }: Native
       const added = (refs.length === 1 ? "Picture" : "Pictures") + (slot === undefined ? " added to" : " replaced in") + " beat " + number;
       const message = unreadable ? added + ". " + unreadable : added;
       let full = 0;
-      gallery(rowId, message, row => {
+      const result = gallery(rowId, message, row => {
         if (slot !== undefined && refs[0]) return replaceGalleryPicture(row, slot, refs[0].ref, refs[0].name);
         full = refs.filter(({ ref, name }) => addGalleryPicture(row, ref, name) === -1).length;
         return full < refs.length;
       }, slot === undefined ? shas : undefined);
       const fullText = full ? galleryFullText(number, documentReader.current()?.rows.find(row => row.id === rowId)) : "";
       if (full) notices.show(unreadable ? fullText + " " + unreadable : fullText, "warn");
+      else if (!result.changed && result !== RECORD_REFUSED && unreadable) notices.show(unreadable, "warn");
     } catch {
       notices.show("Could not use that image.", "error");
     }
@@ -163,7 +183,7 @@ export function createNativeEditorMedia({ native, session, run, refuse }: Native
 
   function addThumbnail(imageRef: ImageRef, name: string): RecordCommandRun {
     if (!pictures.isDurable(imageRef.sha256)) {
-      notices.show("Could not store the picture, so it was not added.", "warn");
+      notices.show(PICTURE_NOT_STORED, "warn");
       return RECORD_REFUSED;
     }
     return createPackaging({ kind: "addThumbnail", imageRef, name }).run;

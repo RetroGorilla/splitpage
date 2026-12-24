@@ -16,7 +16,7 @@ import { relayAccounts } from "./accounts.ts";
 import { backupRelay } from "./backup.ts";
 import { RelayError, relayConfig } from "./config.ts";
 import { relayDiagnostics } from "./diagnostics.ts";
-import { historyStorage } from "./history-storage.ts";
+import { historyStorage, storeAndNotifyHistory } from "./history-storage.ts";
 import type { RestoreActor } from "./history-storage.ts";
 import { historyRequests } from "./history-http.ts";
 import {
@@ -45,7 +45,7 @@ import { versionRequests } from "./version-http.ts";
 import { versionStorage } from "./version-storage.ts";
 import { PRESENCE_FIELD, presenceName } from "../shared/collaboration-presence.ts";
 import { DURABILITY_BARRIER, DURABLE_ACK, DURABLE_ACKS, STORAGE_UNAVAILABLE } from "../shared/collaboration-durability.ts";
-import { HISTORY_RESTORE_DOWNLOAD, HISTORY_RESTORE_QUERY, historyRestoreSignal } from "../shared/collaboration-restore.ts";
+import { HISTORY_RESTORE_DOWNLOAD, HISTORY_RESTORE_QUERY, HISTORY_VERSION_STORED, historyRestoreSignal } from "../shared/collaboration-restore.ts";
 import { RELAY_MAX_PAYLOAD_BYTES } from "../shared/collaboration-transfer.ts";
 
 const VERSION_READ_LIMIT = 4;
@@ -188,15 +188,13 @@ export async function startRelay(env: NodeJS.ProcessEnv, address = "0.0.0.0", ex
       }
     },
     async store({ document, documentName, state }) {
-      try {
-        diagnostics.timeStore(() => history.store(documentName, document, state,
+      storeAndNotifyHistory(() => diagnostics.timeStore(() => history.store(documentName, document, state,
           editingNames.get(document), reconnecting.has(document), appliedThrough.get(document) ?? 0,
-          undefined, pendingHeads.get(document)));
-      } catch (error) {
+          undefined, pendingHeads.get(document))), error => {
         lastStorageFailure = { at: new Date().toISOString(), reason: "document-store-failed" };
         if (shutdown) failShutdown("Relay shutdown failed. The last edits were not stored.");
         throw error;
-      }
+      }, () => document.broadcastStateless(HISTORY_VERSION_STORED));
       editingNames.delete(document);
       reconnecting.delete(document);
     }

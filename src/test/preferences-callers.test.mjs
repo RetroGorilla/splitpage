@@ -1,6 +1,7 @@
 import "./_dom.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import { startEditor } from "../bootstrap/wiring/editor-owners.ts";
 import { PREF_EVENT, preferences, startPreferences } from "../bootstrap/wiring/preferences-owner.ts";
 import { isRundownMinimized, toggleRundownMinimized } from "../features/rundown/rundown.ts";
 import { mountRundownFeature as initRundown } from "../bootstrap/wiring/rundown.ts";
@@ -32,6 +33,7 @@ const stop = startPreferences({
   announce: (change) => document.dispatchEvent(new window.CustomEvent(PREF_EVENT, { detail: change }))
 });
 after(stop);
+after(startEditor({ current: () => null }));
 document.body.innerHTML = '<div id="root"></div><div id="rows"></div><div id="rundown"></div><div id="desktop-app-bar" hidden><span id="desktop-app-bar-text"></span><button id="desktop-app-bar-action"></button></div>';
 initRundown();
 initZoom();

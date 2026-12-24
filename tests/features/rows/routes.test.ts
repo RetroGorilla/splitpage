@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mountRowRoutes } from "../../../src/features/rows/routes.ts";
+import { BEAT_DRAG_MIME, mountRowRoutes } from "../../../src/features/rows/routes.ts";
 import type { RowRoutes } from "../../../src/features/rows/routes.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
 
@@ -99,6 +99,20 @@ test("row routes: a drag starts only from a scene armed for dragging, and dragen
   routes.dispose();
 });
 
+test("row routes: a dragged beat carries no text that a cell could take as words", () => {
+  const p = page();
+  const h = harness(p);
+  const routes = h.mount();
+  const carried: [string, string][] = [];
+  const start = new p.win.MouseEvent("dragstart", { bubbles: true, cancelable: true });
+  Object.defineProperty(start, "dataTransfer", { value: { effectAllowed: "", setData: (type: string, value: string) => { carried.push([type, value]); } } });
+  p.row("r1").setAttribute("draggable", "true");
+  p.byId("grip-r1").dispatchEvent(start);
+  assert.deepEqual(carried, [[BEAT_DRAG_MIME, "r1"]]);
+  assert.ok(!BEAT_DRAG_MIME.startsWith("text/"));
+  routes.dispose();
+});
+
 test("row routes: the window auto-scrolls while a scene drags, and stops over an expanded rundown", () => {
   const p = page();
   const h = harness(p);
@@ -122,6 +136,49 @@ test("row routes: a mouseup with no scene dragging clears stale markers", () => 
   h.state.dragging = "r2";
   fire(p.win, p.byId("other"), "mouseup");
   assert.deepEqual(h.calls, ["clear"]);
+  routes.dispose();
+});
+
+test("row routes: a press on a grip arms that beat alone, and any press ends a drag whose release was never heard", () => {
+  const p = page();
+  const h = harness(p);
+  const routes = h.mount();
+  const press = (target: Element) => {
+    target.addEventListener("mousedown", (ev) => { routes.press(ev as MouseEvent); }, { once: true });
+    fire(p.win, target, "mousedown");
+  };
+  const armed = () => [...p.doc.querySelectorAll(".row[draggable]")].map((row) => row.getAttribute("data-id"));
+  p.byId("grip-r1").setAttribute("data-action", "drag-grip");
+  press(p.byId("status-r1"));
+  assert.deepEqual([armed(), h.calls], [[], []], "nothing held, nothing to clear");
+  press(p.byId("grip-r1"));
+  assert.deepEqual([armed(), h.calls], [["r1"], []]);
+  press(p.byId("status-r2"));
+  assert.deepEqual(h.calls, ["drag:null", "clear"], "the grip let go unheard");
+  h.calls.length = 0;
+  h.state.dragging = "r2";
+  press(p.byId("status-r3"));
+  assert.deepEqual([h.state.dragging, h.calls], [null, ["drag:null", "clear"]]);
+  routes.dispose();
+  h.calls.length = 0;
+  p.row("r1").removeAttribute("draggable");
+  press(p.byId("grip-r1"));
+  assert.deepEqual([armed(), h.calls], [[], []], "a disposed owner arms nothing");
+});
+
+test("row routes: a repaint keeps a drag whose beat is still in hand and ends one whose beat has gone", () => {
+  const p = page();
+  const h = harness(p);
+  const routes = h.mount();
+  routes.painted();
+  assert.deepEqual(h.calls, []);
+  p.row("r1").setAttribute("draggable", "true");
+  fire(p.win, p.byId("grip-r1"), "dragstart");
+  routes.painted();
+  assert.deepEqual([h.state.dragging, h.calls], ["r1", ["drag:r1"]]);
+  p.row("r1").remove();
+  routes.painted();
+  assert.deepEqual([h.state.dragging, h.calls], [null, ["drag:r1", "drag:null", "clear"]]);
   routes.dispose();
 });
 
