@@ -7,6 +7,7 @@ import type { CommentRecordWriter, ConflictValue } from "../../application/comma
 import { REWRITE_CELL_CHANGED } from "../../application/commands/document-edit.ts";
 import { RECORD_REFUSED } from "../../application/commands/shared-records.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
+import { conflictRecordOf, conflictRecordValue } from "../../core/document/record-conflict.ts";
 import { cappedText, typedText } from "../../core/document/text-policy.ts";
 import type { DocumentComment, DocumentReply } from "../../core/document/validated.ts";
 import { scriptCellOf } from "../richtext.ts";
@@ -41,6 +42,8 @@ export function createNativeCommentWriter(ports: NativeCommentWriterPorts) {
     const comment = latest.comments.find(item => item.id === id);
     if (!shown || !comment) return false;
     if (comment.field === "title") return shown.title !== latest.title;
+    const record = conflictRecordOf(comment);
+    if (record) return conflictRecordValue(shown, record) !== conflictRecordValue(latest, record);
     const field = comment.field === "audioText" || comment.field === "visualText" ? comment.field : null;
     return !!field && shown.rows.find(row => row.id === comment.rowId)?.[field] !== latest.rows.find(row => row.id === comment.rowId)?.[field];
   }
@@ -89,7 +92,7 @@ export function createNativeCommentWriter(ports: NativeCommentWriterPorts) {
       const pending = ports.settle();
       if (pending) return { kind: "refused", reason: pending };
       if (value.kind === "image") return restoreImage?.(id, value.imageRef, editAttribution(), value.name) ?? { kind: "refused", reason: "value" };
-      if (value.kind === "title") return commands.restoreConflict(id, value, editAttribution());
+      if (value.kind === "title" || value.kind === "record") return commands.restoreConflict(id, value, editAttribution());
       return commands.restoreConflict(id, { kind: "text", runs: scriptCellOf(value.html) }, editAttribution());
     }, () => { notices.show(done, "ok"); }, true),
     remove: (id: string) => run("edit", () => commands.removeComment({ comment: id }))

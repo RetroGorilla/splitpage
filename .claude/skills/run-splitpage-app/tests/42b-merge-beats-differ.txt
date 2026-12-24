@@ -1,0 +1,47 @@
+# Merging a .md project whose table gained a beat outside the app.
+#
+# The file's own record still has the old number of beats, so the merge must
+# ask which one to use before it shows what is different.
+
+open
+wait document.querySelector('#rows .row')
+eval (async function(){window.F=window.__splitpageFormats;if(F.autosave.enabled())F.autosave.toggle();const dir=await navigator.storage.getDirectory();window.put=async t=>{const w=await h.createWritable();await w.write(t);await w.close()};window.disk=async()=>(await h.getFile()).text();window.audio=()=>F.state().rows.map(r=>r.audioText.replace(/<[^>]*>/g,'')).join(' | ');window.shown=id=>!document.getElementById(id).hidden;const s=JSON.stringify({title:'Harbour',titleOrigin:'user',schema:3,rows:[{id:'a',visualText:'Boat',audioText:'First line.'},{id:'b',visualText:'Gull',audioText:'Second line.'},{id:'c',visualText:'Rope',audioText:'Third line.'}]});await F.openFile(new File([s],'x.splitpage'));window.h=await dir.getFileHandle('proj.md',{create:true});await put(F.buildMarkdown());await F.openFile(await h.getFile(),h);return audio()})()
+expect audio() === 'First line. | Second line. | Third line.'
+wait F.docFile().kind === 'md'
+sleep 1100
+eval (async()=>{const L=(await disk()).split('\n');const i=L.findIndex(l=>/^\| 02 /.test(l));L[i]=L[i].replace('Second line.','Second line, rewritten in Notepad.');L.splice(i+1,0,'| 03 | Crane | A beat added in Notepad. | todo |');await put(L.join('\n'));return L[i+1]})()
+caret #rows .row .audio-cell .cell-editable
+press  Mine.
+sleep 500
+key ctrl KeyS
+wait shown('file-conflict-modal') && !document.getElementById('file-conflict-merge').hidden
+expect shown('md-rows-modal') === false
+
+# --- keeping Splitpage's record leaves the table out, and Cancel goes back --
+click #file-conflict-merge
+wait shown('md-rows-modal')
+expect shown('merge-review-modal') === false
+expect document.getElementById('md-rows-detail').textContent.indexOf('has 3 beats, but the table in it now has 4') !== -1
+shot 42b-asks
+click #md-rows-keep
+wait shown('merge-review-modal')
+expect document.getElementById('merge-review-list').textContent.indexOf('Notepad') === -1
+click #merge-review-cancel
+wait shown('file-conflict-modal')
+
+# --- the question comes again, and the table's words reach the merge --------
+click #file-conflict-merge
+wait shown('md-rows-modal')
+click #md-rows-table
+wait shown('merge-review-modal')
+expect document.getElementById('merge-review-list').textContent.indexOf('rewritten in Notepad') !== -1
+expect document.getElementById('merge-review-list').textContent.indexOf('A beat added in Notepad') !== -1
+click #merge-review-confirm
+wait F.state().rows.length === 4
+expect audio() === 'First line. Mine. | Second line, rewritten in Notepad. | A beat added in Notepad. | Third line.'
+key ctrl KeyS
+eval (function(){window.saved='';window.poll=setInterval(async()=>{window.saved=await disk()},200);return true})()
+wait /A beat added in Notepad/.test(saved) && /Mine\./.test(saved)
+expect (saved.match(/^\| \d\d /gm)||[]).length === 4
+expect /rewritten in Notepad/.test(saved)
+eval clearInterval(window.poll)

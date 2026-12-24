@@ -25,7 +25,7 @@ export interface CommentStatePorts {
   readonly preferences: Pick<Preferences, "clock" | "commentAuthor" | "rememberCommentAuthor" | "commentsSort" | "setCommentsSort" | "commentFilter" | "setCommentFilter" | "taggingHelpShown" | "taggingHelpDismissed">;
   readonly changes: PreferenceChanges;
   readonly sidePanels: Pick<SidePanels, "open" | "close">;
-  readonly text: Pick<TextServices<HTMLElement>, "inertBody" | "sanitizeHtml">;
+  readonly text: Pick<TextServices<HTMLElement>, "inertBody" | "productionReaders" | "sanitizeHtml">;
   readonly ids: Pick<IdSource, "id">;
   readonly clock: Clock;
   readonly saves: Pick<SaveState, "dueNow">;

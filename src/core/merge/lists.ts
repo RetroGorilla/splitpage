@@ -1,6 +1,8 @@
 import { BROLL_PROPS_MAX, brollPropKey } from "../document/broll.ts";
 import type { BrollProp } from "../document/broll.ts";
 import { idMap } from "../document/id-map.ts";
+import { CONFLICT_SHOT_FIELDS } from "../document/record-conflict.ts";
+import type { ConflictRecord } from "../document/record-conflict.ts";
 import { TAG_STATUS_IDS, isTagPlaceName, isTagSplitFrom, normalizeTagName, registryKey, tagStatusId, tagStatusRank, unmergedTagEdits } from "../document/tags.ts";
 import type { UnmergedTagEdit } from "../document/validated.ts";
 
@@ -56,7 +58,9 @@ export type PersonList = List<PersonEntry>;
 export type TagList = List<TagInput>;
 type ShotList = List<BrollShotEntry>;
 
-export type ListMerger = (base: unknown, mine: unknown, theirs: unknown, survives?: PersonSurvives) => unknown[];
+export type KeepLostEdit = (record: ConflictRecord, mine: string, theirs: string, name: unknown) => void;
+
+export type ListMerger = (base: unknown, mine: unknown, theirs: unknown, survives?: PersonSurvives, keepLost?: KeepLostEdit) => unknown[];
 
 function jsonCopy<T>(v: T): T { return JSON.parse(JSON.stringify(v)) as T; }
 
@@ -337,17 +341,22 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
   return merged;
 }
 
-function mineTextWins(base: BrollShotEntry | undefined, field: "notes" | "audioRef" | "location", theirs: unknown, mine: unknown): boolean {
-  if (base) {
-    const was = base[field] || "";
-    const mineChanged = (mine || "") !== was;
-    const theirsChanged = (theirs || "") !== was;
-    if (mineChanged !== theirsChanged) return mineChanged;
-  }
-  return !theirs && !!mine;
+function onlyChangeWins<T>(base: T, mine: T, theirs: T): T {
+  return theirs === base ? mine : theirs;
 }
 
-export function mergeBrollShots(baseShots: ShotList, mineShots: ShotList, theirShots: ShotList, survives?: PersonSurvives): BrollShotEntry[] {
+function mergeShotText(existing: BrollShotEntry, base: BrollShotEntry | undefined, mine: BrollShotEntry, keepLost: KeepLostEdit | null): void {
+  for (const field of CONFLICT_SHOT_FIELDS) {
+    const m = String(mine[field] || ""), t = String(existing[field] || ""), ownWords = field === "name" || field === "desc";
+    if (m === t) continue;
+    const b = base ? String(base[field] || "") : null;
+    if (m === b) continue;
+    if (t === b || (!t && (base || !ownWords))) existing[field] = m;
+    else if (t && (base || m)) keepLost?.({ list: "brollShots", id: existing.id as string, field }, m, t, existing.name);
+  }
+}
+
+export function mergeBrollShots(baseShots: ShotList, mineShots: ShotList, theirShots: ShotList, survives?: PersonSurvives, keepLost?: KeepLostEdit): BrollShotEntry[] {
   const live = survives || everyoneSurvives;
   const shotKey = function (b: BrollShotEntry): string { return b.id || ""; };
   const shotPrint = function (b: BrollShotEntry): string {
@@ -382,11 +391,12 @@ export function mergeBrollShots(baseShots: ShotList, mineShots: ShotList, theirS
     }
     const base = baseById[b.id];
     const textBase = theirIds[b.id] && !repeatedIds.has(b.id) ? base : undefined;
-    if (mineTextWins(textBase, "notes", existing.notes, b.notes)) existing.notes = b.notes || "";
-    if (mineTextWins(textBase, "audioRef", existing.audioRef, b.audioRef)) existing.audioRef = b.audioRef || "";
-    if (mineTextWins(textBase, "location", existing.location, b.location)) existing.location = b.location || "";
+    mergeShotText(existing, textBase, b, repeatedIds.has(b.id) ? null : keepLost ?? null);
     if (b.status === "shot") existing.status = "shot";
-    if (b.reshoot) existing.reshoot = true;
+    if (textBase) {
+      existing.reshoot = onlyChangeWins(!!textBase.reshoot, !!b.reshoot, !!existing.reshoot);
+      existing.origin = onlyChangeWins(textBase.origin, b.origin, existing.origin);
+    } else if (b.reshoot) existing.reshoot = true;
     existing.props = mergeBrollProps(base ? base.props : null, b.props, existing.props);
   });
   return out;
@@ -427,5 +437,5 @@ export function mergeBrollProps(baseProps: unknown, mineProps: unknown, theirPro
 export const LIST_MERGERS: Readonly<Record<string, ListMerger>> = Object.freeze({
   people: function (b: unknown, m: unknown, t: unknown) { return mergePeople(b as PersonList, m as PersonList, t as PersonList); },
   productionTags: function (b: unknown, m: unknown, t: unknown, s?: PersonSurvives) { return mergeProductionTags(b as TagList, m as TagList, t as TagList, s); },
-  brollShots: function (b: unknown, m: unknown, t: unknown, s?: PersonSurvives) { return mergeBrollShots(b as ShotList, m as ShotList, t as ShotList, s); }
+  brollShots: function (b: unknown, m: unknown, t: unknown, s?: PersonSurvives, k?: KeepLostEdit) { return mergeBrollShots(b as ShotList, m as ShotList, t as ShotList, s, k); }
 });

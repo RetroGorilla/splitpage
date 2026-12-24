@@ -1077,3 +1077,78 @@ test("merge review: a tag's notes edited on both sides are shown combined, since
     merge.dispose();
   }
 });
+
+test("merge review names a shot field and a packaging field both sides changed, and says yours is kept as a comment", { timeout: 10000 }, async () => {
+  const at = (note: string, title: string, thumb: string, extra: Record<string, unknown> = {}) => validated({ ...copy(doc([row("a", "Hello")])),
+    brollShots: [newBrollShot("b1", { name: "City at night", origin: "list", notes: note, ...extra })],
+    packaging: { thumbnails: [{ id: "k1", imageRef: picture, name: "Hero", note: thumb, layers: {} }], titles: [{ id: "t1", text: title }], pairs: [] } } as Doc);
+  const base = at("Old", "Old title", "Old thumb");
+  const both = await reviewed(base, at("Mine", "My title", "My thumb"), at("Theirs", "Their title", "Their thumb"));
+  assert.deepEqual(both.heads, ["B-roll", "Packaging titles", "Packaging thumbnails"]);
+  assert.match(both.detail, /^3 fields differ/);
+  for (const [group, label] of [["B-roll", "B-roll: City at night"], ["Packaging titles", "Title: My title"], ["Packaging thumbnails", "Thumbnail: Hero"]] as const) {
+    assert.deepEqual(both.entries(group).map((e) => [e.label, e.outcome]), [[label, "conflict"]]);
+  }
+  assert.match(both.text, /yours is kept as a comment/);
+
+  const partly = await reviewed(base, at("Mine", "Old title", "Old thumb", { location: "Quay" }), at("Theirs", "Their title", "Old thumb"));
+  assert.deepEqual(partly.entries("B-roll").map((e) => e.outcome), ["merged"]);
+  assert.match(partly.text, /the file's version goes live where both changed the same thing, with yours kept as a comment/);
+  assert.deepEqual(partly.entries("Packaging titles").map((e) => [e.label, e.outcome]), [["Title: Old title", "theirs"]]);
+  assert.equal(partly.note("Other changes"), null);
+});
+
+test("merge review counts a packaging change no row shows: a new picture, a moved title and a pair", { timeout: 10000 }, async () => {
+  const at = (sha: string, titles: string[], pairs: unknown[]) => validated({ ...copy(doc([row("a", "Hello")])),
+    packaging: { thumbnails: [{ id: "k1", imageRef: { ...picture, sha256: sha.repeat(64) }, name: "Hero", note: "", layers: {} }],
+      titles: titles.map((id) => ({ id, text: "Title " + id })), pairs } } as Doc);
+  const base = at("a", ["t1", "t2"], []);
+  for (const theirs of [at("b", ["t1", "t2"], []), at("a", ["t2", "t1"], []), at("a", ["t1", "t2"], [{ id: "p1", thumb: "k1", title: "t1" }])]) {
+    const r = await reviewed(base, copy(base), theirs);
+    assert.deepEqual(r.heads, ["Other changes"]);
+    assert.equal(r.note("Other changes"), "One more change that this list has no row for — the merge applies it.");
+  }
+});
+
+test("a file whose table gained or lost beats is asked about when Merge is chosen, every time, and never by the offer", async () => {
+  const base = doc([row("r1", "one")]);
+  const own = doc([row("r1", "one")]), table = doc([row("r1", "one"), row("r2", "added outside")]);
+  let answer = table;
+  const { ports, calls } = setup({ mine: copy(base), parsed: () => Promise.resolve({ state: copy(answer), rowsDiffer: true }) });
+  const merge = startLocalMerge(ports);
+  const asked = () => calls.parsed.map((p) => !(p.opts as { noAsk: boolean }).noAsk);
+  try {
+    await merge.offer(file(), { kind: "file", diskBase: base } as Home);
+    assert.deepEqual(asked(), [false]);
+    await merge.open();
+    assert.deepEqual(asked(), [false, true]);
+    assert.match(el("merge-review-list").textContent ?? "", /added outside/);
+    merge.cancel();
+    answer = own;
+    await merge.open();
+    assert.deepEqual(asked(), [false, true, true]);
+    assert.match(el("merge-review-detail").textContent ?? "", /^Nothing differs/);
+  } finally {
+    merge.dispose();
+  }
+});
+
+test("closing the file conflict while the beats question is open shows no review", async () => {
+  const base = doc([row("r1", "one")]);
+  let release: () => void = () => {};
+  let held = Promise.resolve();
+  const { ports } = setup({ mine: copy(base), parsed: () => held.then(() => ({ state: doc([row("r1", "two")]), rowsDiffer: true as const })) });
+  const merge = startLocalMerge(ports);
+  try {
+    await merge.offer(file(), { kind: "file", diskBase: base } as Home);
+    held = new Promise((resolve) => { release = resolve; });
+    const opening = merge.open();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    merge.reset();
+    release();
+    await opening;
+    assert.equal(el("merge-review-modal").hidden, true);
+  } finally {
+    merge.dispose();
+  }
+});
