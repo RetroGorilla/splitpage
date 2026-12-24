@@ -1739,6 +1739,66 @@ test("a second start during launch does not hurry a window opened after it", asy
   assert.deepEqual(shown, ["launched"]);
 });
 
+test("a file opened from a tab of a closing window into another window's blank tab is not also opened by the tab that asked", async (w) => {
+  const other = closedEarlier(w, "other.md");
+  const a = w.window();
+  const asking = w.tab(a, "T1");
+  asking.ready = true;
+  w.tab(a, "F", { file: w.existing });
+  const blank = w.tab(w.window(), "T2");
+  blank.ready = true;
+  w.main.finishLaunchRestore();
+  await withStat((target, stat) => target === w.existing ? wait(300).then(stat) : stat(), async () => {
+    a.win.close();
+    await wait(50);
+    assert.deepEqual(await w.send(asking, "route-open", { kind: "file", fileId: w.main.fileIds.register(other) }), { where: "other-tab" });
+    assert.deepEqual(fileTabsFor(w, other).map((t) => t.id), [blank.id]);
+    assert.equal((await sentTo(w, blank, "splitpage:open-file")).name, "other.md");
+    await wait(500);
+  });
+});
+
+test("a tab whose page crashes for good while its file is still being read opens with Try again", async (w) => {
+  const tab = w.tab(w.window(), "F", { file: w.existing });
+  const read = Promise.withResolvers();
+  await withStat((target, stat) => target === w.existing ? offline() : stat(), async () => {
+    const crash = () => tab.view.webContents.emit("render-process-gone", {}, { reason: "crashed" });
+    crash();
+    crash();
+    w.reads.set(w.existing, read);
+    w.send(tab, "renderer-ready");
+    crash();
+    assert.equal(tab.crashedNotReloaded, true);
+    read.reject(new Error("read failed"));
+    await wait(60);
+  });
+  w.reads.delete(w.existing);
+  await opensAfterTryAgain(w, tab, "present.md");
+});
+
+for (const why of ["access to it is denied", "a folder now has its name"]) {
+  test(`a file that cannot be read because ${why} leaves an untitled tab, and the tab stays`, async (w) => {
+    const rec = w.window();
+    w.tab(rec, "T1");
+    const read = Promise.withResolvers();
+    w.reads.set(w.existing, read);
+    const tab = w.main.tabs.get(w.main.routeOpenPath(w.existing, { fromWindowId: rec.id }).tabId);
+    w.send(tab, "renderer-ready");
+    if (why === "a folder now has its name") {
+      fs.unlinkSync(w.existing);
+      fs.mkdirSync(w.existing);
+    }
+    const denied = () => Promise.reject(Object.assign(new Error("EPERM: operation not permitted"), { code: "EPERM" }));
+    await withStat((target, stat) => why === "access to it is denied" && target === w.existing ? denied() : stat(), async () => {
+      read.reject(new Error("read failed"));
+      assert.equal((await sentTo(w, tab, "splitpage:open-file-failed")).name, "present.md");
+    });
+    assert.equal(w.main.tabs.get(tab.id), tab);
+    assert.ok(tab.view);
+    assert.equal(tab.source.kind, "blank");
+  });
+}
+
 async function opensAfterTryAgain(w, tab, name) {
   assert.equal(tab.source.kind, "file", "the tab keeps its file");
   assert.equal(tab.view, null, "a notice stands in for its page");

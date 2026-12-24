@@ -1692,7 +1692,7 @@ function deliverOpenFile(tab: DesktopMainTab, absPath: unknown) {
     const found = await lookInTime(absPath as string);
     if (!current()) return;
     const holdsFile = tab.source.kind === "file" && pathKey(tab.source.absPath) === pathKey(absPath);
-    if (holdsFile && found !== "missing" && tab.pristine && !tab.dirty) {
+    if (holdsFile && (found === "ok" || found === "unreachable") && tab.pristine && !tab.dirty) {
       unreachableTabs.holdUnreachable(tab);
       return;
     }
@@ -1714,7 +1714,8 @@ function letGoOfPage(tab: DesktopMainTab) {
   historyHolds.delete(view.webContents.id);
   bundleJobs.forgetTab(tab.id);
   savePicks.forgetTab(tab.id);
-  Object.assign(tab, { view: null, webContentsId: null, ready: false });
+  crashedTabs.drop(tab.id);
+  Object.assign(tab, { view: null, webContentsId: null, ready: false, crashedNotReloaded: false });
   delete tab.openRequestId;
   try { windowsById.get(tab.windowId)?.win.contentView.removeChildView(view); } catch { }
   closeTabPage(view);
@@ -1800,7 +1801,7 @@ function routeOpenPath(absPath: unknown, opts?: OpenPathOptions): OpenPathResult
     activateTab(target.id);
     focusWindow(target.windowId);
     persistShellState();
-    return { where: "this-tab", tabId: target.id };
+    return { where: o.fromTabId && target.id !== o.fromTabId ? "other-tab" : "this-tab", tabId: target.id };
   }
 
   const created = createTab(w.id, {
