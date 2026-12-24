@@ -144,6 +144,7 @@ test("a second row builds no new formatter", async t => {
 });
 
 test("a time zone change is followed, also between zones that share today's offset", async t => {
+  t.mock.timers.enable({ apis: ["Date"], now: Date.parse("2026-07-01T12:00:00Z") });
   const winter = new Date("2026-01-15T20:00:00Z");
   inZone(t, "America/Phoenix");
   await nextTurn();
