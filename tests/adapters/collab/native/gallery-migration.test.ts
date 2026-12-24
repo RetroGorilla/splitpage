@@ -105,6 +105,27 @@ for (const items of [false, true]) test("a caption and pictures commit together 
   assert.deepEqual(peer.document(), pasted);
 });
 
+for (const items of [false, true]) test("pictures pasted with several beats commit in one step with item galleries " + items, t => {
+  const script = convertedScript(structureScript({ A: "one" }));
+  const bytes = state(script.doc);
+  const peer = session(items ? convertGalleryHead(bytes, []).state : bytes);
+  t.after(() => { peer.close(); script.close(); });
+  const stamp = { by: "Sam", at: "2026-11-19T10:00:00.000Z" };
+  const paste = (into: string) => peer.commands.writerEdit({
+    splices: [{ id: "A", name: false, from: 3, to: 3, insert: [{ runs: [{ text: " Desk", marks: { b: true } }] }, { boundary: "B", runs: [{ text: "Two", marks: {} }] }] }],
+    pastedPictures: [{ ref: picture(1), name: "one" }], pastedInto: into,
+    marks: [], create: [{ id: "B", parent: "A", narration: [], visual: [], fields: {} }], order: [{ kind: "beat", id: "A" }, { kind: "beat", id: "B" }],
+    paragraphs: [], removeBeats: [], removeHeadings: [], removeComments: [], stamped: ["A", "B"]
+  }, stamp);
+  const before = state(peer.ydoc);
+  assert.equal(paste("missing").kind, "refused");
+  assert.deepEqual(state(peer.ydoc), before);
+  assert.equal(paste("A").kind, "written");
+  assert.deepEqual(peer.document().rows.map(row => [row.audioText, rowSlots(row).length]), [["one<strong> Desk</strong>", 1], ["Two", 0]]);
+  assert.equal(peer.commands.undo().kind, "written");
+  assert.deepEqual(peer.document().rows.map(row => [row.audioText, rowSlots(row).length]), [["one", 0]]);
+});
+
 for (const items of [false, true]) for (const empty of [false, true]) {
   test("a joined caption appends after both albums, empty " + empty + ", item galleries " + items, t => {
     const script = convertedScript(structureScript({ A: "one", B: "two" }));

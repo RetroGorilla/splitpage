@@ -64,8 +64,8 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
   const shots = production ? planNativePastedProduction(script, production, writes) : new Map<string, string>();
   if (!shots) return null;
   if (edit.pastedPictures || edit.pastedVideos || edit.pastedVideoFiles) {
-    const id = edit.stamped[0], row = id && script.reader.row(id);
-    if (!row || edit.stamped.length !== 1) return null;
+    const id = edit.pastedInto ?? edit.stamped[0], row = id && script.reader.row(id);
+    if (!row || !edit.pastedInto && edit.stamped.length !== 1) return null;
     const gallery = nativeGalleryOf(row.fields);
     for (const { ref, name } of edit.pastedPictures ?? []) if (addGalleryPicture(gallery, ref, name) < 0) return "gallery-full";
     for (const href of edit.pastedVideos ?? [])

@@ -8,7 +8,7 @@ import { normalizeScenes, scenesAfterRemoval as removedSceneAnchors, scenesInOrd
 import type { DocumentScene } from "../document/scenes.ts";
 import type { DocumentShape } from "../document/validated.ts";
 import { breakLine, clamp, clampRange, deleteRange, headingLine, insertCell, insertText, joinCells, markThroughout, replaceText, setMark, sliceCell, splitCell, wholeTags } from "../text/edits.ts";
-import { autoLinkCell } from "../text/links.ts";
+import { pastedRuns } from "../text/links.ts";
 import { toHtml } from "../text/html.ts";
 import { cellLength, commentIds, normalizeCell, OBJ, projection } from "../text/runs.ts";
 import type { MarkName, Marks, Run } from "../text/runs.ts";
@@ -980,21 +980,16 @@ export function lineBreakAt(doc: FlowDoc, range: FlowRange, ports: FlowPorts): F
   return edit(doc, rows, caretAt(beatPos(row.id, made.pos)));
 }
 
-function pastedRuns(text: string, at: FlowPos): Run[] {
-  const runs = text ? [{ text, marks: {} }] : [];
-  return at.kind === "beat" ? autoLinkCell(runs) : runs;
-}
-
-export function pasteText(doc: FlowDoc, range: FlowRange, paragraphs: readonly string[], ports: FlowPorts): FlowOutcome {
+export function pasteText(doc: FlowDoc, range: FlowRange, paragraphs: readonly (string | readonly Run[])[], ports: FlowPorts): FlowOutcome {
   if (ports.operations) return describeFlow(doc, ports, traced => pasteText(doc, range, paragraphs, traced));
   const [first = "", ...pieces] = paragraphs;
-  let base = replaceRange(doc, range, pastedRuns(first, orderedRange(doc, range).from), ports);
+  let base = replaceRange(doc, range, pastedRuns(first, orderedRange(doc, range).from.kind === "beat"), ports);
   if (!isEdit(base) || !pieces.length) return base;
   const { removedComments, notice } = base;
   if (base.selection.head.kind === "heading") {
     const broke = insertBeats(afterEdit(doc, base), base.selection.head, [blankRow(ports.newId(), true)], ports);
     if (!isEdit(broke)) return base;
-    base = replaceRange(afterEdit(doc, broke), broke.selection, pastedRuns(pieces.shift() ?? "", broke.selection.head), ports) as FlowEdit;
+    base = replaceRange(afterEdit(doc, broke), broke.selection, pastedRuns(pieces.shift() ?? "", true), ports) as FlowEdit;
   }
   const caret = base.selection.head as Extract<FlowPos, { kind: "beat" }>;
   // why: a pasted paragraph changes only the beat at the caret, so a walk over every row for each is wasted
@@ -1003,7 +998,7 @@ export function pasteText(doc: FlowDoc, range: FlowRange, paragraphs: readonly s
   for (const piece of pieces) {
     const broke = splitBeat({ rows: current.rows, comments: [] }, 0, current.selection.head.offset, true, ports);
     done.push(broke.rows[0] as FlowRow);
-    current = replaceRange({ rows: broke.rows.slice(1), comments: [] }, broke.selection, pastedRuns(piece, broke.selection.head), ports) as FlowEdit;
+    current = replaceRange({ rows: broke.rows.slice(1), comments: [] }, broke.selection, pastedRuns(piece, true), ports) as FlowEdit;
   }
   const rows = base.rows.slice(0, at).concat(done, current.rows, base.rows.slice(at + 1));
   return { ...edit(afterEdit(doc, base), rows, current.selection), removedComments, notice };

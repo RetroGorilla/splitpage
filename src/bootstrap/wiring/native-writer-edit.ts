@@ -1,5 +1,6 @@
 import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.ts";
 import { readFlowBaseReference } from "../../core/collab/base-reference.ts";
+import { addGalleryPicture } from "../../core/document/gallery.ts";
 import { sceneFirstBeatId, scenesInOrder } from "../../core/document/scenes.ts";
 import { orderedRange } from "../../core/flow/flow.ts";
 import type { FlowDoc, FlowEdit, FlowPorts, FlowPos, FlowRange } from "../../core/flow/flow.ts";
@@ -9,6 +10,15 @@ import type { Run } from "../../core/text/runs.ts";
 
 function isTarget(pos: FlowPos, id: string, heading: boolean): boolean {
   return pos.kind === "heading" ? heading && pos.sceneId === id : !heading && pos.rowId === id;
+}
+
+export function withPastedPictures(plan: NativeWriterEdit, beat: string, pictures: NonNullable<NativeWriterEdit["pastedPictures"]>): NativeWriterEdit | null {
+  if (!plan.removeBeats.includes(beat)) return { ...plan, pastedPictures: pictures, pastedInto: beat };
+  const at = plan.create.findIndex(row => row.name === undefined), row = plan.create[at];
+  if (!row) return null;
+  const fields = { ...row.fields };
+  if (pictures.some(({ ref, name }) => addGalleryPicture(fields, ref, name) === -1)) return null;
+  return { ...plan, create: plan.create.with(at, { ...row, fields }) };
 }
 
 export function writerEditPlan(before: FlowDoc, result: FlowEdit, range: FlowRange, ports: FlowPorts, solo = false): NativeWriterEdit | null {
