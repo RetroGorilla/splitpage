@@ -3,9 +3,10 @@ import { GALLERY_FIELDS, ROW_FIELDS } from "../document/fields.ts";
 import { galleryFieldKey, rowSlots } from "../document/gallery.ts";
 import type { GallerySide } from "../document/gallery.ts";
 import { idMap } from "../document/id-map.ts";
+import { sha256Hex } from "../document/ids.ts";
 import { canonicalSourceJson } from "../document/load-ids.ts";
 import type { Clock, IdSource } from "../document/ports.ts";
-import { conflictRecordLabel } from "../document/record-conflict.ts";
+import { conflictRecordLabel, RECORD_CONFLICT_FIELD } from "../document/record-conflict.ts";
 import type { ConflictRecord } from "../document/record-conflict.ts";
 import { escapeHtml, storedImageHtml } from "../document/text-policy.ts";
 import { hasSetLength } from "../document/timing.ts";
@@ -31,6 +32,7 @@ export interface MergeRow extends Identified {
 
 interface MergeReply extends Identified {
   createdAt?: string | null | undefined;
+  updatedAt?: string | null | undefined;
   [key: string]: unknown;
 }
 
@@ -56,8 +58,10 @@ export interface MergeConflict {
   field: string;
   mine: unknown;
   theirs: unknown;
+  base?: unknown;
   name?: string;
   record?: ConflictRecord;
+  author?: string;
 }
 
 export interface MergeStats {
@@ -161,6 +165,77 @@ export function commentContentEqual(a: MergeComment | null | undefined, b: Merge
   if ((a.assignee || "") !== (b.assignee || "")) return false;
   if (JSON.stringify(a.replies || []) !== JSON.stringify(b.replies || [])) return false;
   return true;
+}
+
+function recordKeys(...records: Readonly<Record<string, unknown>>[]): string[] {
+  return [...new Set(records.flatMap(record => Object.keys(record)))];
+}
+
+function fieldValue(record: Readonly<Record<string, unknown>>, field: string): unknown {
+  return Object.hasOwn(record, field) ? record[field] : undefined;
+}
+
+function fieldEqual(a: unknown, b: unknown): boolean {
+  const left = a === "" ? null : a ?? null;
+  const right = b === "" ? null : b ?? null;
+  return left === right || (typeof left === "object" && typeof right === "object" &&
+    canonicalSourceJson(left) === canonicalSourceJson(right));
+}
+
+function replyContentEqual(a: MergeReply, b: MergeReply): boolean {
+  return recordKeys(a, b).every(field => field === "updatedAt" ||
+    fieldEqual(fieldValue(a, field), fieldValue(b, field)));
+}
+
+function mergeFields<T extends MergeReply>(
+  base: Readonly<Record<string, unknown>>, preferred: T, other: T, except: readonly string[] = []
+): T {
+  const entries = recordKeys(preferred, other).map(field => {
+    const first = fieldValue(preferred, field);
+    if (except.includes(field)) return [field, first];
+    const second = fieldValue(other, field);
+    const original = fieldValue(base, field);
+    return [field, fieldEqual(first, original) && !fieldEqual(second, original) ? second : first];
+  });
+  return Object.fromEntries(entries) as T;
+}
+
+function mergeBody(
+  base: MergeReply | undefined, mine: MergeReply, theirs: MergeReply, thread: MergeComment, conflicts: MergeConflict[] | undefined, replyId?: string
+): unknown {
+  if (fieldEqual(mine.body, theirs.body)) return theirs.body;
+  if (base && fieldEqual(theirs.body, base.body)) return mine.body;
+  if (base && fieldEqual(mine.body, base.body)) return theirs.body;
+  const record = { list: "comments", id: thread.id, field: "body", ...(replyId === undefined ? {} : { replyId }) } as const;
+  const author = typeof mine.author === "string" && mine.author ? mine.author : undefined;
+  conflicts?.push({
+    rowId: typeof thread.rowId === "string" ? thread.rowId : null, field: RECORD_CONFLICT_FIELD,
+    mine: mine.body, theirs: theirs.body, record, ...(base && { base: base.body || "" }), ...(author && { name: author, author })
+  });
+  return theirs.body;
+}
+
+function mergeThreadReplies(base: MergeComment | undefined, mine: MergeComment, theirs: MergeComment, thread: MergeComment, conflicts?: MergeConflict[]): MergeReply[] {
+  const baseReplies = byId(base?.replies), mineReplies = byId(mine.replies), theirReplies = byId(theirs.replies);
+  const replies: MergeReply[] = [];
+  for (const id of recordKeys(mineReplies, theirReplies)) {
+    const before = baseReplies[id], local = mineReplies[id], disk = theirReplies[id];
+    if (local && disk) {
+      const localNewer = (local.updatedAt || "") > (disk.updatedAt || "");
+      const winner = localNewer ? local : disk, loser = localNewer ? disk : local;
+      const merged = before ? mergeFields(before, winner, loser) : { ...disk };
+      merged.body = mergeBody(before, local, disk, thread, conflicts, id);
+      replies.push(merged);
+    } else {
+      const kept = local || disk;
+      if (kept && (!before || !replyContentEqual(before, kept))) replies.push(kept);
+    }
+  }
+  return replies.sort(byReplyTime);
+}
+
+function byReplyTime(a: MergeReply, b: MergeReply): number {
+  return (a.createdAt || "").localeCompare(b.createdAt || "");
 }
 
 export function mergeRows(base: RowSide | null | undefined, mine: RowSide, theirs: RowSide, ctx: RowMergeContext): MergeRow[] {
@@ -271,7 +346,9 @@ export function mergeRows(base: RowSide | null | undefined, mine: RowSide, their
   return merged;
 }
 
-export function mergeComments(base: RowSide | null | undefined, mine: RowSide, theirs: RowSide): MergeComment[] {
+export function mergeComments(
+  base: RowSide | null | undefined, mine: RowSide, theirs: RowSide, mode?: "prepared-draft", conflicts?: MergeConflict[]
+): MergeComment[] {
   const baseC = byId(base && base.comments), mineC = byId(mine.comments), theirC = byId(theirs.comments);
   const mergedComments: MergeComment[] = [];
   const seen = idMap<boolean>();
@@ -282,9 +359,12 @@ export function mergeComments(base: RowSide | null | undefined, mine: RowSide, t
     if (seen[id]) return;
     seen[id] = true;
     const m = mineC[id], t = theirC[id], b = baseC[id];
+    const mergeThread = m && t && m.kind !== "conflict" && t.kind !== "conflict" && mode !== "prepared-draft";
     let pick: MergeComment;
     if (m && t) {
-      pick = jsonCopy(newer(m, t));
+      const preferred = newer(m, t);
+      // why: Draft preparation has already saved competing text as replies using recovery's two-way rules.
+      pick = jsonCopy(b && mergeThread ? mergeFields(b, preferred, preferred === m ? t : m, ["replies"]) : preferred);
       pick.resolved = !!(m.resolved || t.resolved);
       if (m.resolved && t.resolved) {
         if ((t.resolvedAt || "") >= (m.resolvedAt || "")) {
@@ -307,10 +387,14 @@ export function mergeComments(base: RowSide | null | undefined, mine: RowSide, t
     else if (t && !m) { if (b && commentContentEqual(b, t)) return; pick = jsonCopy(t); }
     else { if (b && commentContentEqual(b, m)) return; pick = jsonCopy(m as MergeComment); }
     if (m && t) {
-      const replies = byId(m.replies);
-      (t.replies || []).forEach(function (r) { replies[r.id] = r; });
-      pick.replies = jsonCopy(Object.keys(replies).map(function (k) { return replies[k] as MergeReply; })
-        .sort(function (x, y) { return (x.createdAt || "").localeCompare(y.createdAt || ""); }));
+      if (mergeThread) {
+        pick.body = mergeBody(b, m, t, pick, conflicts);
+        pick.replies = jsonCopy(mergeThreadReplies(b, m, t, pick, conflicts));
+      } else {
+        const replies = byId(m.replies);
+        (t.replies || []).forEach(function (r) { replies[r.id] = r; });
+        pick.replies = jsonCopy(Object.keys(replies).map(function (k) { return replies[k] as MergeReply; }).sort(byReplyTime));
+      }
     }
     mergedComments.push(pick);
   });
@@ -319,7 +403,8 @@ export function mergeComments(base: RowSide | null | undefined, mine: RowSide, t
 
 export function conflictComment(c: MergeConflict, ports: CardPorts): MergeComment {
   const image = c.field === "imageRef";
-  const record = c.record !== undefined, plain = record || c.field === "title";
+  const record = c.record, thread = record?.list === "comments";
+  const plain = (!!record && !thread) || c.field === "title";
   const label = c.record ? conflictRecordLabel(c.record, c.name) : c.field === "audioText" ? "Audio" : c.field === "visualText" ? "Visual" :
     c.field === "title" ? "Title" : c.name === undefined ? "Visual image" : "Picture name “" + c.name + "”";
   const isEmpty = !c.mine;
@@ -327,13 +412,14 @@ export function conflictComment(c: MergeConflict, ports: CardPorts): MergeCommen
     : plain ? escapeHtml(c.mine || "").replace(/\n/g, "<br>")
     : (c.mine || "");
   return {
-    id: ports.ids.id("c"),
-    rowId: c.rowId,
+    id: thread ? "cthread" + sha256Hex(JSON.stringify([record.id, record.replyId, c.mine || "", c.theirs || "", c.base])).slice(0, 24) : ports.ids.id("c"),
+    // why: Older readers treat unknown record cards as audio edits, so only the record carries the beat.
+    rowId: thread ? null : c.rowId,
     field: image ? "visualImage" : c.field,
     imageValue: image ? (normalizeImageRef(c.mine) || null) : undefined,
     anchorId: null,
     quotedText: "",
-    author: ports.editor(),
+    author: c.author ?? ports.editor(),
     body: bodyHtml,
     resolved: false,
     createdAt: ports.clock.nowIso(),
@@ -341,8 +427,8 @@ export function conflictComment(c: MergeConflict, ports: CardPorts): MergeCommen
     kind: "conflict",
     conflictField: label,
     emptyValue: isEmpty,
-    titleValue: plain ? (c.mine || "") : c.name,
-    ...(record && { conflictRecord: c.record }),
+    ...(!thread && { titleValue: plain ? (c.mine || "") : c.name }),
+    ...(record && { conflictRecord: thread && c.rowId ? { ...record, beatId: c.rowId } : record }),
     replies: []
   };
 }

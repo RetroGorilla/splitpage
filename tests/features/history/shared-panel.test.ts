@@ -28,7 +28,7 @@ function deferred<T>() {
 
 function setup(fields: Partial<SharedHistorySource> = {}) {
   document.body.innerHTML = '<section id="shared-restore-banner" hidden><button id="shared-restore-before">Before restore</button>' +
-    '<button id="shared-restore-dismiss">Dismiss</button></section><section id="history-panel"><div id="history-list"></div></section>';
+    '<button id="shared-restore-dismiss">Dismiss</button></section><section id="history-panel"><div class="history-scroll"><div id="history-list"></div></div></section>';
   const list = document.querySelector<HTMLElement>("#history-list");
   assert.ok(list);
   const noticeFake = fakeNotices();
@@ -40,6 +40,7 @@ function setup(fields: Partial<SharedHistorySource> = {}) {
   let current = source;
   let before: number | null = null;
   let changed: (() => void) | undefined;
+  let versionStored: (() => void) | undefined;
   let boxesSent = async () => true;
   function noteRestore(sequence: number | null) {
     before = sequence;
@@ -49,7 +50,8 @@ function setup(fields: Partial<SharedHistorySource> = {}) {
     sendOpenBoxes: () => boxesSent(),
     openBoxNames: () => ["the length of beat 1"],
     active: () => true, current: () => current, onChange: listener => { changed = listener; return () => { changed = undefined; }; },
-    restoredSequence: () => before, dismissRestore: () => noteRestore(null)
+    restoredSequence: () => before, dismissRestore: () => noteRestore(null),
+    onVersionStored: listener => { versionStored = listener; return () => { versionStored = undefined; }; }
   }, time => time.toISOString(), noticeFake.notices.show, async () => {}, () => "Ada", sequence => { void panel.render(sequence); });
   list.addEventListener("click", event => { panel.click(event); });
   const click = (selector: string) => {
@@ -60,10 +62,107 @@ function setup(fields: Partial<SharedHistorySource> = {}) {
   };
   return {
     sendBoxesWith: (send: typeof boxesSent) => { boxesSent = send; },
-    panel, list, click, noteRestore, notices: noticeFake.shown,
+    panel, list, click, noteRestore, versionStored: () => versionStored?.(), notices: noticeFake.shown,
     replace: (fields: Partial<SharedHistorySource>) => { current = { ...source, ...fields }; }
   };
 }
+
+test("version notifications cannot overtake View Before Restore", async t => {
+  const held = deferred<ReturnType<typeof listed>>();
+  const signals: AbortSignal[] = [];
+  const backup: SharedHistoryVersion = {
+    ...version, id: "3", sequence: 3,
+    beforeRestore: { prominent: true, targetSequence: 2, targetName: null, restoredBy: "Ada" }
+  };
+  const h = setup({ list: signal => { signals.push(signal); return held.promise; } });
+  t.after(h.panel.dispose);
+  h.noteRestore(3);
+  document.getElementById("shared-restore-before")?.click();
+  h.versionStored();
+  h.versionStored();
+  assert.equal(signals.length, 1);
+  assert.equal(signals[0]?.aborted, false);
+  held.resolve(listed(backup));
+  await settle();
+  assert.ok(h.list.querySelector(".shared-history-preview"));
+});
+
+test("a background list failure keeps the old list and a focused open group is left alone", async t => {
+  const cuts = [otherVersion, version, { ...version, id: "earlier", at: 0 }];
+  const held = deferred<ReturnType<typeof listed>>();
+  let calls = 0;
+  const next = { ...otherVersion, id: "next", at: 3 };
+  const h = setup({ list: () => {
+    calls++;
+    if (calls === 2) return held.promise;
+    return Promise.resolve(calls === 1 ? listed(...cuts) : listed(next, ...cuts));
+  } });
+  t.after(h.panel.dispose);
+  await h.panel.render();
+  const before = h.list.innerHTML;
+  h.versionStored();
+  assert.equal(h.list.innerHTML, before);
+  held.reject(new Error("offline read"));
+  await settle();
+  assert.equal(h.list.innerHTML, before);
+  const group = h.list.querySelector("details");
+  assert.ok(group);
+  group.open = true;
+  const control = group.querySelector("summary");
+  control?.focus();
+  h.versionStored();
+  await settle();
+  assert.equal(calls, 2);
+  assert.equal(group.open, true);
+  assert.equal(document.activeElement, control);
+  await h.panel.render();
+  assert.ok(h.list.querySelector('[data-shared-version="next"]'));
+});
+
+test("waiting notifications fold into one silent list refresh and keep the scroll position", async t => {
+  const foreground = deferred<ReturnType<typeof listed>>();
+  const background = deferred<ReturnType<typeof listed>>();
+  let calls = 0;
+  const h = setup({ list: () => ++calls === 1 ? foreground.promise : background.promise });
+  t.after(h.panel.dispose);
+  const opening = h.panel.render();
+  h.versionStored();
+  h.versionStored();
+  assert.equal(calls, 1);
+  foreground.resolve(listed(version));
+  await opening;
+  assert.equal(calls, 2);
+  assert.ok(h.list.querySelector('[data-shared-version="old"]'));
+  const scroller = h.list.parentElement;
+  assert.ok(scroller);
+  scroller.scrollTop = 40;
+  background.resolve(listed(otherVersion, version));
+  await settle();
+  assert.equal(calls, 2);
+  assert.ok(h.list.querySelector('[data-shared-version="new"]'));
+  assert.equal(scroller.scrollTop, 40);
+});
+
+test("a default-open named group refreshes until the reader closes it", async t => {
+  const named = { ...version, name: "Older draft" };
+  const newest = { ...otherVersion, at: Date.now() };
+  const next = { ...newest, id: "next" };
+  let calls = 0;
+  const h = setup({ list: async () => ++calls === 1 ? listed(newest, named) : listed(next, newest, named) });
+  t.after(h.panel.dispose);
+  await h.panel.render();
+  assert.ok(h.list.querySelector("details[open]"));
+  h.versionStored();
+  await settle();
+  assert.ok(h.list.querySelector('[data-shared-version="next"]'));
+  const group = h.list.querySelector("details[open]");
+  assert.ok(group instanceof window.HTMLDetailsElement);
+  group.open = false;
+  h.versionStored();
+  await settle();
+  assert.equal(calls, 2);
+  assert.equal(group.open, false);
+});
 
 test("a failed relay list explains how to retry and can be reopened", async t => {
   let fail = true;
@@ -101,7 +200,7 @@ test("a failed version open focuses Back to versions and returns to the list", a
 test("shared history restores focus to the chosen version and to the panel trigger", async t => {
   const { panel, list, click } = setup({ list: async () => listed(otherVersion, version) });
   t.after(panel.dispose);
-  const shell = list.parentElement;
+  const shell = list.closest<HTMLElement>("#history-panel");
   assert.ok(shell);
   shell.insertAdjacentHTML("afterbegin", '<h2 id="history-panel-title">Version history</h2><button id="history-close">Close</button>');
   const trigger = document.createElement("button");

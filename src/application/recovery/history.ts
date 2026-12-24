@@ -136,6 +136,10 @@ function historyChanged() {
   historyChangeListeners.slice().forEach(function (listener) { listener(); });
 }
 
+const stopChangesElsewhere = ports.changesElsewhere?.subscribe(docId => {
+  if (docId === normalizeDocId(currentDocument()?.docId) && !historyRefused()) historyChanged();
+});
+
 function historyMarkPending(entry: HistoryPendingSnapshot) {
   entry.status = "pending";
   const mine = historyLocalEntries(entry.docId, "pending");
@@ -169,6 +173,7 @@ function historyStoreEntry(backend: HistoryResolvedBackend, entry: HistoryPendin
     const key = historyLocalKey(entry.docId, entry.meta.id);
     if (r.stored) {
       if (historyLocal[key] === entry) Reflect.deleteProperty(historyLocal, key);
+      if (backend.persistent) ports.changesElsewhere?.publish(entry.docId);
     } else if (r.code === "invalid") {
       if (historyLocal[key] === entry) Reflect.deleteProperty(historyLocal, key);
     } else if (historyLocal[key] === entry) {
@@ -815,6 +820,7 @@ function runHistoryMigration() {
   api.dispose = function () {
     if (!active) return;
     active = false;
+    stopChangesElsewhere?.();
     historyChangeListeners = [];
     return Promise.allSettled(Array.from(pending)).then(historyIdle).then(function () { return storage.close(); });
   };

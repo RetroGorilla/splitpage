@@ -2,6 +2,7 @@ export const HISTORY_RESTORE_QUERY = "history-restore";
 export const HISTORY_RESTORE_DOWNLOAD = "history-restore:download";
 export const HISTORY_RESTORE_PROTOCOL = 1;
 export const HISTORY_RESTORE_PATH = "restore-with-reset";
+export const HISTORY_VERSION_STORED = "history-version:stored";
 
 export function historyRestoreSignal(kind: "sync" | "apply", beforeSequence: number): string {
   return `history-restore:${kind}:${beforeSequence}`;

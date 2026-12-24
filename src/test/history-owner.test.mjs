@@ -51,14 +51,44 @@ async function harness(options = {}) {
     decodeBase64: atob,
     yield: async () => {},
     desktop: { history: () => null, running: () => false },
-    storage: (options) => {
-      holds = options.holds;
-      return { ...storage, resolveHistoryBackend: async () => backend, close: async () => { closed++; } };
+    changesElsewhere: options.changesElsewhere,
+    storage: (backendOptions) => {
+      holds = backendOptions.holds;
+      return { ...storage, resolveHistoryBackend: async () => options.backend ?? backend, close: async () => { closed++; } };
     }
   };
   const stop = owner.startHistory(ports);
   return { owner, stop, backend, ports, storage, messages, closed: () => closed, removed: () => removed, replace: (doc) => { live = doc; }, share: () => { mode = "shared"; } };
 }
+
+test("a stored version refreshes listeners in another tab of the same script", async t => {
+  const listeners = new Set();
+  function tab() {
+    let receive;
+    return {
+      publish(docId) {
+        for (const listener of listeners) if (listener !== receive) listener(docId);
+      },
+      subscribe(listener) {
+        receive = listener;
+        listeners.add(listener);
+        return () => { listeners.delete(listener); };
+      }
+    };
+  }
+  const writer = await harness({ changesElsewhere: tab() });
+  writer.backend.persistent = true;
+  const reader = await harness({ changesElsewhere: tab(), backend: writer.backend });
+  const unrelated = await harness({ changesElsewhere: tab(), backend: writer.backend });
+  unrelated.replace({ ...document(), docId: otherId });
+  t.after(async () => { await writer.stop(); await reader.stop(); await unrelated.stop(); });
+  const shown = [];
+  reader.owner.onHistoryChange(() => { shown.push(reader.owner.listDocHistory(docId)); });
+  unrelated.owner.onHistoryChange(() => { assert.fail("a different script refreshed"); });
+  assert.equal((await writer.owner.captureSnapshot("Saved elsewhere", document()).done).stored, true);
+  assert.equal(shown.length, 1);
+  assert.deepEqual((await shown[0]).entries.map(entry => entry.label), ["Saved elsewhere"]);
+});
 
 test("history owner refuses every public operation before start and after stop", async () => {
   const fresh = createHistoryOwner(createHistoryOwnerInstrumentation);

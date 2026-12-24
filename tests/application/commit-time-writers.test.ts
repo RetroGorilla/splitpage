@@ -299,7 +299,7 @@ const RECORDS: readonly Site[] = [
   ["application/recovery/identity-replacement.ts#prepareIdentityReplacement", "comments 1", "local-merge"],
   ["application/session/document-session.ts#anchorPoint", "comments 1", "rollback"],
   ["core/collab/projection/fields.ts#projectSharedCommentFields", "replies 1", "stored-read"],
-  ["core/merge/rows.ts#mergeComments", "replies 1", "local-merge"],
+  ["core/merge/rows.ts#mergeComments", "replies 2", "local-merge"],
   ["core/merge/shape.ts#listShapedSide", "comments 1", "local-merge"],
   ["core/migrate.ts#migrateRows", "brollShots 3, comments 3, people 3, productionTags 4, replies 2", "file-entry"],
   ["core/production/records.ts#addBrollRecord", "brollShots 1", "record-stated"],
