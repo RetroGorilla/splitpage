@@ -561,8 +561,8 @@
     {
       "label": "a draft is keyed by the tag's name",
       "file": "src/features/tags/held-fields.ts",
-      "find": "      const record = recordOf(key, target);\n      if (!resubmit && ports.shared() &&",
-      "replace": "      const record = key;\n      if (!resubmit && ports.shared() &&",
+      "find": "      const record = recordOf(key, target);\n      if (shown !== undefined) shownAs.set(record, shown);\n      if (!resubmit && ports.shared() &&",
+      "replace": "      const record = key;\n      if (shown !== undefined) shownAs.set(record, shown);\n      if (!resubmit && ports.shared() &&",
       "tests": [
         "src/test/shared-native-record-drafts-mapped-app.test.mjs"
       ]

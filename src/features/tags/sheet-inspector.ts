@@ -5,7 +5,7 @@ import { personById } from "../../core/production/records.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
 import { createRefusedNames } from "./refused-names.ts";
-import { boxName, holdBox, onScreen, returnBox, sameWords, touched } from "../common/open-boxes.ts";
+import { boxName, holdBox, onScreen, returnBox, sameWords, touched, typedFrom } from "../common/open-boxes.ts";
 import type { TextBox } from "../common/open-boxes.ts";
 import { tagStatusLampHtml } from "../common/tag-status.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
@@ -407,12 +407,14 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     if (form.getAttribute("data-form") !== "rename") return;
     event.preventDefault();
     const key = currentKey();
-    const value = form.querySelector<HTMLInputElement>('[data-field="rename"]')?.value ?? "";
+    const box = form.querySelector<HTMLInputElement>('[data-field="rename"]');
+    const value = box?.value ?? "";
+    const since = refused.from(find(key)) ?? (box ? typedFrom(box) : undefined);
     // why: a merge takes this item away while it is being renamed, which is what was asked and loses nothing
     refused.drop(find(key));
     submitting = true;
     let next: string | null;
-    try { next = ports.writers.rename(key, value); } finally { submitting = false; }
+    try { next = ports.writers.rename(key, value, true, since); } finally { submitting = false; }
     renaming = null;
     if (next && next !== key) {
       nav.reopen(next);
@@ -438,7 +440,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
       panel.dataset["key"] = next;
       if (next === item.key) changed(); else nav.reopen(next);
       returnBox(fieldBox("rename"), held, true);
-    });
+    }, held.from);
   }
 
   const boxes: OpenBoxGroup = {

@@ -1326,10 +1326,6 @@ function updateTargets(targets: readonly TagTarget[], change: TagChange, saveNow
   return native.updatePlaces(placed.map(placeRef), targets.flatMap(({ item, place }) => place ? [] : [tagRef(item)]), change, saveNow);
 }
 
-function targetRecord(key: string, { item, place }: TagTarget): string {
-  return place ? key : item.id ?? "";
-}
-
 function targetByRecord(record: string): TagTarget | null {
   if (record.startsWith("[")) return findTagTarget(record);
   const item = tagByRecord(record);
@@ -1680,8 +1676,8 @@ export function setTagOwner(key: string | null, personId: string) {
   if (!native) renderProduction();
 }
 
-export function setTagNotes(key: string | null, text: string, resubmit = false) {
-  if (!drawingTags && key !== null) fields.set("notes", key, text, resubmit);
+export function setTagNotes(key: string | null, text: string, resubmit = false, shown?: string) {
+  if (!drawingTags && key !== null) fields.set("notes", key, text, resubmit, shown);
 }
 
 export function setTagPath(key: string | null, text: string, resubmit = false): void {

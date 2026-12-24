@@ -9,7 +9,8 @@ type Item = Pick<PresentedProductionEntry, "id" | "key">;
 export interface RefusedNames {
   readonly text: (item: Item | null | undefined) => string | null;
   readonly items: (except?: string | null) => readonly PresentedProductionEntry[];
-  readonly write: (item: Item, text: string, written: (key: string) => void) => void;
+  readonly write: (item: Item, text: string, written: (key: string) => void, typedOver?: string) => void;
+  readonly from: (item: Item | null | undefined) => string | undefined;
   readonly writeAll: (except: string | null) => void;
   readonly revise: (item: Item | null | undefined, text: string, stored: string) => void;
   readonly drop: (item: Item | null | undefined) => void;
@@ -42,10 +43,14 @@ export function createRefusedNames(ports: Pick<TagSheetPorts, "mergedTagId" | "r
     return [...new Map(found.map(item => [item.key, item])).values()];
   }
 
-  function write(item: Item, text: string, written: (key: string) => void): void {
+  function from(item: Item | null | undefined): string | undefined {
+    return heldFor(item).map(draft => drafts.from(BOX, draft.record)).find(base => base !== null) ?? undefined;
+  }
+
+  function write(item: Item, text: string, written: (key: string) => void, typedOver?: string): void {
     const named = (key: string) => entries().find(entry => entry.key === key) ?? null;
     for (const draft of heldFor(item)) if (draft.text !== text) ports.mergedName?.(draft.text);
-    const since = heldFor(item).map(draft => drafts.from(BOX, draft.record)).find(from => from !== null) ?? undefined;
+    const since = from(item) ?? typedOver;
     drop(item);
     // why: an earlier deletion that was undone must not keep the next one quiet
     drafts.drop(BOX, item.id || item.key);
@@ -63,6 +68,7 @@ export function createRefusedNames(ports: Pick<TagSheetPorts, "mergedTagId" | "r
   return {
     text: item => heldFor(item)[0]?.text ?? null,
     items,
+    from,
     write,
     writeAll: except => { for (const item of items(except)) write(item, heldFor(item)[0]?.text ?? "", () => {}); },
     revise: (item, text, stored) => { for (const { record } of heldFor(item)) drafts.revise(BOX, record, text, stored); },

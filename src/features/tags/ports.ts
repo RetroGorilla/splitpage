@@ -48,9 +48,9 @@ export interface TagSheetWriters {
   readonly setStatus: (key: string, statusId: string | null) => void;
   readonly setStatusOf: (keys: readonly string[], statusId: string, notShown: number) => void;
   readonly setOwner: (key: string, personId: string) => void;
-  readonly setNotes: (key: string, text: string, resubmit?: boolean) => void;
+  readonly setNotes: (key: string, text: string, resubmit?: boolean, shown?: string) => void;
   readonly setPath: (key: string, text: string, resubmit?: boolean) => void;
-  readonly draft: (field: "notes" | "path", key: string) => string | null;
+  readonly draft: (field: "notes" | "path", key: string, shown?: string) => string | null;
   readonly rename: (key: string, name: string, merge?: boolean, since?: string) => string | null;
   readonly removeLabel: (key: string, cuesOnly?: true) => void;
   readonly deleteFromList: (key: string) => void;

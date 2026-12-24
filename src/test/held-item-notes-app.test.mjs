@@ -69,8 +69,8 @@ const stored = (field, expected, id) => {
   assert.equal(tag(peer, id)[field], expected);
 };
 
-async function enter(t, show) {
-  adoptReplacement(migrateRows(structuredClone(SCRIPT)));
+async function enter(t, show, script = SCRIPT) {
+  adoptReplacement(migrateRows(structuredClone(script)));
   const shown = t.mock.method(notices, "show", () => {});
   assert.deepEqual(await hook.enter(), { ok: true });
   t.after(async () => { closeWorkspace(); find("#production-close")?.click(); if (sharedSession()) hook.leave(); await settle(); });
@@ -210,6 +210,7 @@ for (const [{ field, where }] of [[NOTES], [PATH]]) {
 
 const renamed = doc => tag(doc, "t_rope").name;
 const rope = async () => { openWorkspace("production", "prep"); await settle(); openWorkspaceInspector("prop rope"); };
+const rope0 = async key => { openWorkspace("production", "prep"); await settle(); openWorkspaceInspector(key); await settle(); };
 const rename = async () => { await rope(); await settle(); click('#workspace .tag-insp [data-act="rename"]'); };
 const renameListed = async () => { await listed(); const card = '#production-panel .tag-entity[data-key="prop rope"] ';
   if (find(card + '[data-action="tag-expand"][aria-expanded="false"]')) click(card + '[data-action="tag-expand"]');
@@ -269,3 +270,97 @@ test("held item Notes too long to hold both texts are kept in the box until they
   stored("notes", "Mine\n\nTheirs");
   assert.deepEqual([...new Set(said())], ["A co-writer’s note and yours are too long together. Shorten the note in the box to save it.", KEPT]);
 });
+
+const logo = SCRIPT.rows[0].visualText;
+const TWICE = { ...SCRIPT, rows: [SCRIPT.rows[0], { id: "r2", audioText: "There", visualText: logo }] };
+const PLACE_BOX = '#workspace .tag-insp [data-field="notes"]';
+const place = async () => {
+  openWorkspace("post", "vfx");
+  await settle();
+  click('#workspace tr.srow [data-col="element"]');
+  await settle();
+};
+const ownItem = () => hook.read().app.productionTags.find(entry => entry.id !== "t_logo" && entry.id !== "t_rope")?.id;
+
+for (const own of [true, false]) {
+  for (const [how, save] of SAVES) {
+    const what = own ? "a VFX place with its own details" : "a VFX place with no details of its own";
+    test(`held notes on ${what} show both texts in the box and stay, written by ${how}`, async t => {
+      const said = await enter(t, place, TWICE);
+      if (own) {
+        type(PLACE_BOX, "Blue one");
+        await settle();
+        find(PLACE_BOX).blur();
+        await settle();
+        assert.ok(ownItem(), "the place has its own item");
+      }
+      const id = () => ownItem() ?? "t_logo";
+      await held(t, PLACE_BOX, "Mine", [["notes", "Theirs"]], id());
+      await save(PLACE_BOX, closeSide);
+      await settle();
+      assert.ok(ownItem(), "the place has its own item");
+      stored("notes", "Mine\n\nTheirs", id());
+      if (!find(PLACE_BOX)) await place();
+      assert.equal(find(PLACE_BOX).value, "Mine\n\nTheirs");
+      for (let n = 0; n < 2; n++) {
+        find(PLACE_BOX).focus();
+        find(PLACE_BOX).blur();
+        await settle();
+      }
+      stored("notes", "Mine\n\nTheirs", id());
+      assert.deepEqual(said(), [KEPT]);
+    });
+  }
+}
+
+async function refusedRename(t, selector) {
+  const release = sharedRecoverySession().hold("test-hold");
+  t.after(release);
+  find(selector).focus();
+  ctrlS();
+  await settle();
+  release();
+}
+
+for (const [what, show, selector] of RENAMES) {
+  test(`a co-writer's rename is named when the open ${what} box is refused once and then written`, async t => {
+    const said = await enter(t, show);
+    type(selector, "Mine");
+    await settle();
+    theirs("name", "Theirs", "t_rope");
+    await settle();
+    await refusedRename(t, selector);
+    find(selector)?.focus();
+    ctrlS();
+    await settle();
+    assert.equal(renamed(hook.read().app), "Mine");
+    assert.deepEqual(said(), [replaced("Theirs")]);
+  });
+}
+
+for (const [how, finish] of [
+  ["Enter", box => {
+    box.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    box.closest("form").dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+  }],
+  ["Save", box => { box.closest("form").querySelector('button[type="submit"]').click(); }]
+]) {
+  test(`a held item name in the side panel, reopened after a co-writer's rename, names it when finished by ${how}`, async t => {
+    const [, show, selector] = RENAMES[0];
+    const said = await enter(t, show);
+    type(selector, "Mine");
+    await settle();
+    await refusedRename(t, selector);
+    closeWorkspace();
+    await settle();
+    theirs("name", "Theirs", "t_rope");
+    await settle();
+    await rope0("prop theirs");
+    assert.equal(find(selector).value, "Mine");
+    find(selector).focus();
+    finish(find(selector));
+    await settle();
+    assert.equal(renamed(hook.read().app), "Mine");
+    assert.deepEqual(said(), [replaced("Theirs")]);
+  });
+}

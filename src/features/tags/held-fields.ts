@@ -32,10 +32,10 @@ const storedText = (field: TagField, { item }: FieldTarget): string => (field ==
 
 const recordOf = (key: string, { item, place }: FieldTarget): string => place ? key : item.id ?? "";
 
-function showMerged(key: string, record: string, before: string, after: string): void {
+function showMerged(keys: readonly (string | undefined)[], record: string, before: string, after: string): void {
   if (before === after) return;
   for (const box of document.querySelectorAll<HTMLTextAreaElement>(".tag-notes-input, .sheet-notes-input")) {
-    if (box.value !== before || box.getAttribute("data-registry-id") !== record && box.getAttribute("data-key") !== key) continue;
+    if (box.value !== before || box.getAttribute("data-registry-id") !== record && !keys.includes(box.getAttribute("data-key") ?? "")) continue;
     const start = sameSpot(before, after, box.selectionStart), end = sameSpot(before, after, box.selectionEnd);
     box.value = after;
     box.setSelectionRange(start, end);
@@ -44,6 +44,8 @@ function showMerged(key: string, record: string, before: string, after: string):
 
 export function createTagFieldWrites<T extends FieldTarget>(ports: HeldFieldPorts<T>) {
   const weighing = new Map<string, HTMLTextAreaElement>();
+  // why: a side panel over one place names its box by that place, and a write of held words is not given that name
+  const shownAs = new Map<string, string>();
 
   // why: the box remembers which co-writer's words were joined in, until the held note is written
   function weighed(record: string, fresh: boolean): HTMLTextAreaElement {
@@ -66,7 +68,7 @@ export function createTagFieldWrites<T extends FieldTarget>(ports: HeldFieldPort
       weigh.defaultValue = from ?? stored;
       weigh.value = text;
       const note = noteToSave(weigh, stored, NOTES_MAX, ports.notices());
-      showMerged(key, record, text, weigh.value);
+      showMerged([key, shownAs.get(record)], record, text, weigh.value);
       if (!note) {
         drafts.revise(box, record, weigh.value, stored, stored);
         return "kept";
@@ -87,20 +89,23 @@ export function createTagFieldWrites<T extends FieldTarget>(ports: HeldFieldPort
 
   return Object.freeze({
     submit,
-    set: (field: TagField, key: string, text: string, resubmit: boolean): void => {
+    set: (field: TagField, key: string, text: string, resubmit: boolean, shown?: string): void => {
       const target = ports.target(key);
       if (!target) return;
       const record = recordOf(key, target);
+      if (shown !== undefined) shownAs.set(record, shown);
       if (!resubmit && ports.shared() && ports.drafts().draft(BOX[field], record) !== null) {
         ports.drafts().revise(BOX[field], record, text, storedText(field, target));
         return;
       }
       submit(field, key, record, text, field === "path" && resubmit);
     },
-    draft: (field: TagField, key: string | null): string | null => {
+    draft: (field: TagField, key: string | null, shown?: string): string | null => {
       const target = key === null ? null : ports.target(key);
       if (key === null || !target || !ports.shared()) return null;
-      return ports.drafts().draft(BOX[field], recordOf(key, target));
+      const record = recordOf(key, target);
+      if (shown !== undefined) shownAs.set(record, shown);
+      return ports.drafts().draft(BOX[field], record);
     }
   });
 }
