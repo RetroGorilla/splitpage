@@ -24,11 +24,11 @@ const HTML_MARKS: Readonly<Record<string, CountedMark>> = Object.freeze({ strong
 const HTML_TAG_RE = /^<(\/?)(strong|em|s|u|mark)>$/i;
 const BR_TAG_RE = /^<br\s*\/?>$/i;
 
-const INDENT_ENTITY = /^&#(32|9);/;
+const INDENT_ENTITY = /^&#0(32|09);/;
 
 function writtenIndent(state: StateInline, silent: boolean): boolean {
   if (state.pos && state.src.charCodeAt(state.pos - 1) !== 0x0a) return false;
-  const written = INDENT_ENTITY.exec(state.src.slice(state.pos, state.pos + 5));
+  const written = INDENT_ENTITY.exec(state.src.slice(state.pos, state.pos + 6));
   if (!written) return false;
   if (!silent) state.pending += String.fromCharCode(Number(written[1]));
   state.pos += written[0].length;

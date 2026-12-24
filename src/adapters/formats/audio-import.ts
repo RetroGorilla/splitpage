@@ -47,8 +47,11 @@ function wordCueLines(html: string, markedOnly: boolean): (boolean | undefined)[
 export function uprightCuesHtml(html: string): string {
   if (!html.includes("audio-cue")) return html;
   let cell = exportServices().fromHtml(html);
-  cueLines(cell).filter(line => line.cue && markThroughout(cell, line.from, line.to, "i"))
-    .forEach(line => { cell = setMark(cell, line.from, line.to, "i", false); });
+  const text = cell.map(run => run.atom ? "\uFFFC" : run.text).join("");
+  cueLines(cell).filter(line => line.cue).forEach(line => {
+    const held = text.slice(line.from, line.to), from = line.from + held.length - held.trimStart().length, to = from + held.trim().length;
+    if (markThroughout(cell, from, to, "i")) cell = setMark(cell, from, to, "i", false);
+  });
   return toHtml(cell);
 }
 

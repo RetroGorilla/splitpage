@@ -70,6 +70,8 @@ test("sound cues come back upright, also from a file that writes them in italic"
   const lines = ["# T", "", "_1 beat · 0:01 running time · 0 of 1 filmed · November 30, 2026_", "", "### Beat A.1 · 00:00", "", "**To do** · Read 0:00", "", "*SFX: boom*", "", "---", ""];
   const older = signStackedMarkdown(lines, 2);
   assert.deepEqual(imported(older), [["", cue]]);
+  const trailing = [["", '<span class="audio-cue">SFX: boom </span><br>hi']];
+  assert.deepEqual(imported(exports.stacked(documentOf(trailing))), trailing);
 });
 
 test("a comment number beside formatting leaves no markup in the words", () => {
@@ -82,9 +84,39 @@ test("a comment number beside formatting leaves no markup in the words", () => {
 });
 
 test("an edited export does not show the writer's escapes", () => {
-  const cells = [["a", "- x<br>1. y<br>&gt; q<br>---<br>go!"]];
+  const link = 'Watch this!<a href="https://example.com/x" target="_blank" rel="noopener">here</a>';
+  const cells = [["a", "- x<br>1. y<br>&gt; q<br>---<br>Say `npm test` &amp;amp; go!<br>" + link]];
   for (const [name, write] of Object.entries(exports)) {
     const md = write(documentOf(cells)).replace("go!", "go on!");
     assert.equal(imported(md)[0][1], cells[0][1].replace("go!", "go on!"), name);
   }
+});
+
+test("table-like lines export without stalling", () => {
+  const write = (line) => {
+    const started = performance.now();
+    exports.stacked(documentOf([["", "Scene | Lens<br>" + line]]));
+    return performance.now() - started;
+  };
+  for (const line of ["| - |" + "      |".repeat(200) + " wide |", "| -" + " ".repeat(40000) + "x"]) assert.ok(write(line) < 500, line.slice(0, 20));
+});
+
+test('a link whose words hold "]:" stays a link', () => {
+  const link = '<a href="https://example.com/x" target="_blank" rel="noopener">Trailer [4K]: intro</a>';
+  const cells = [["a", link], [link + "<br><br>" + link, "b"]];
+  roundTrips(cells);
+  assert.equal(shown(exports.stacked(documentOf(cells))).querySelectorAll("a").length, 3);
+});
+
+test('"&#32;" and "&#9;" in an older export are words, not an indent', () => {
+  const lines = ["# T", "", "_1 beat · 0:01 running time · 0 of 1 filmed · November 30, 2026_", "", "### Beat A.1 · 00:00", "", "**To do** · Read 0:00", "", "&#32;a  ", "&#9;b", "", "---", ""];
+  assert.deepEqual(imported(signStackedMarkdown(lines, 2)), [["", "&amp;#32;a<br>&amp;#9;b"]]);
+});
+
+test("a rule under a blank line in the Visual is no heading", () => {
+  const cells = ["--", "==", "|---|"].map(rule => ["Title<br><br>" + rule, "x"]);
+  roundTrips(cells);
+  const body = shown(exports.stacked(documentOf(cells)));
+  assert.equal(body.querySelectorAll("h2").length, 1, "only the section heading");
+  assert.equal(body.querySelectorAll("table").length, 0);
 });

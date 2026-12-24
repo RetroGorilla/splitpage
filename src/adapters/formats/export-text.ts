@@ -153,10 +153,10 @@ function mdHardBreaks(md: string): string {
   return md.replace(/([^\n])\n(?=[^\n])/g, "$1  \n");
 }
 
-function mdCellMarkdown(html: unknown, nums: Readonly<Record<string, number>>, services: ExportServices, firstLineInline: boolean): string {
+function mdCellMarkdown(html: unknown, nums: Readonly<Record<string, number>>, services: ExportServices, visual: boolean): string {
   // why: a cell line starting with "#" would read back as a beat, section or tail heading and end the beat.
   const escaped = mdHardBreaks(markdownWithMarkers(html, nums, services)).replace(/^(\s*)#/gm, "$1\\#");
-  return escapeMarkdownBlocks(escaped, firstLineInline);
+  return escapeMarkdownBlocks(escaped, visual);
 }
 
 function mdLine(value: unknown): string {
