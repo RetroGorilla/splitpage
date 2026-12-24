@@ -801,7 +801,8 @@ function cancelBeatRebuild(): void {
 function hearBeatChange(change: ChangeSet): void {
   if (change.whole || change.rowsMoved || change.rowsInserted.length > 0 || change.rowsRemoved.length > 0) {
     rebuildForBeatChange();
-  } else if (beatRebuildFrame === null && change.cells.some((cell) => cell.field === "audioText" || (cell.field === "status" && filtersShot()))) {
+  } else if (beatRebuildFrame === null && (change.docFields.includes("wordsPerMinute") || change.cells.some((cell) =>
+      cell.field === "audioText" || cell.field === "lengthSeconds" || (cell.field === "status" && filtersShot())))) {
     beatRebuildFrame = requestAnimationFrame(() => {
       beatRebuildFrame = null;
       rebuildForBeatChange();
@@ -913,7 +914,7 @@ export function closePrompter(): void {
 
 export function setPrompterPlaying(on: boolean): void {
   if (on && (searching || ports.state.isPlaying())) return;
-  if (on && ports.state.voiceFollowing()) stopVoiceFollow();
+  if (on && (ports.state.voiceFollowing() || state.voiceStarting)) stopVoiceFollow();
   ports.state.setPlaying(on);
   const btn = document.getElementById("pp-play") as HTMLElement;
   const icon = btn.querySelector("use");
@@ -1089,6 +1090,7 @@ function hearMicrophones(): void {
   const stopPreferences = ports.changes.onChange(function (change) {
     if (ports !== owner) return;
     if (change.name === "prompterColor" && change.elsewhere) applyTextColor(ports.preferences.prompterColor());
+    if (change.name === "hideShot") rebuildForBeatChange();
     if (change.name !== "microphone") return;
     refreshMicrophoneChoices();
     const running = ports.state.voiceFollowing() || state.voiceStarting;
@@ -1478,7 +1480,7 @@ export async function startVoiceFollow(): Promise<void> {
 }
 
 export function stopVoiceFollow(): void {
-  const wasActive = ports.state.voiceFollowing();
+  const wasActive = ports.state.voiceFollowing() || state.voiceStarting;
   voiceSession++;
   ports.state.setVoiceFollowing(false);
   state.voiceStarting = false;
