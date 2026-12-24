@@ -13,10 +13,10 @@ export function sessionMergeOwner(): SessionMergeOwner {
   return started;
 }
 
-export function mountSessionMergeOwner(ports: SessionMergeOwnerPorts = sessionMergeOwnerPorts((snapshot, request) => { historyPanelControls().restored(snapshot, request); })): SessionMergeOwner {
+export function mountSessionMergeOwner(settleInput: SessionMergeOwnerPorts["settleInput"]): SessionMergeOwner {
   stopSessionMergeOwner();
   const mine: SessionMergeOwner = createSessionMergeOwner();
-  const dispose = mine.startSessionMerge(ports);
+  const dispose = mine.startSessionMerge(sessionMergeOwnerPorts(settleInput, (snapshot, request) => { historyPanelControls().restored(snapshot, request); }));
   started = mine;
   mountHistoryPanelFeature(mine);
   mountTitleChromeFeature();

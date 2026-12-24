@@ -1,4 +1,4 @@
-export type FileConflictKind = "project" | "import";
+export type FileConflictKind = "project" | "import" | "picked";
 
 export interface FileConflict {
   readonly fileName: string;
@@ -18,6 +18,10 @@ export const FILE_CHANGED = "The file changed on disk since it was opened";
 
 export function previousNotSaved(fileName: string): string {
   return "The previous script was not saved to " + fileName + ", because that file changed on disk.";
+}
+
+export function previousStillSaving(fileName: string): string {
+  return "The previous script was not saved to " + fileName + ", because another tab is still saving a file with that name.";
 }
 
 export function createFileConflicts(): FileConflicts {

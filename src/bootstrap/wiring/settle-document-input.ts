@@ -10,15 +10,14 @@ export function settleDocumentInput(): string | null {
   return null;
 }
 
-export function settleBeforeCapture(): void {
+export function settleBeforeCapture(): string | null {
   if (projectedSession()) {
     const backend = activeBackend();
-    if (backend?.flushForCapture) backend.flushForCapture();
-    else backend?.settle();
-    return;
+    return backend?.flushForCapture ? backend.flushForCapture() : backend?.settle() ?? null;
   }
-  writerControls()?.writerFlowControl()?.settle?.();
+  const refused = writerControls()?.writerFlowControl()?.settle?.() === false;
   undoOwner().flush();
+  return refused ? "writer-unsettled" : null;
 }
 
 export function settleBeforeHandoff(): void {

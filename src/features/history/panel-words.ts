@@ -9,7 +9,8 @@ export const RESTORE_STOPPED: Readonly<Partial<Record<SnapshotRestoreResult, str
   "missing": "That version is no longer in the history.",
   "unreadable": VERSION_UNREADABLE,
   "corrupt": "That version could not be read, so nothing was restored.",
-  "changed": "A different document was opened while restoring, so nothing was restored."
+  "changed": "A different document was opened while restoring, so nothing was restored.",
+  "editing": "There are edits still being made. Finish typing and try restoring again."
 });
 
 export const SHARED_RESTORE_SAYS: Readonly<Record<SharedRestoreAnswer, readonly [string, NoticeKind]>> = Object.freeze({

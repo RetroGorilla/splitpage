@@ -187,8 +187,8 @@
     {
       "label": "manual resume ignores entry admission",
       "file": "src/application/transitions/local-files.ts",
-      "find": "if (!active || !permitted() || ports.entry.before()) return Promise.resolve();",
-      "replace": "if (!active || !permitted()) return Promise.resolve();",
+      "find": "if (!active || !permitted() || ports.entry.before()) return Promise.resolve(false);",
+      "replace": "if (!active || !permitted()) return Promise.resolve(false);",
       "tests": [
         "tests/bootstrap/shared-entry-paths.test.ts"
       ]

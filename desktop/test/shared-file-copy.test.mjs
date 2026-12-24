@@ -70,6 +70,31 @@ test("writes are checked, reserve the source path, and remember a fingerprint ac
   assert.deepEqual(await readFile(h.absPath), body);
 });
 
+test("retry after a state write failure recognizes the file copy's own write", async t => {
+  const h = await setup(t);
+  let stateWritable = false;
+  const service = createSharedFileCopies({
+    read: h.store.read,
+    write: async update => stateWritable && await h.store.write(update)
+  }, h.files, async () => false);
+  const write = (body) => service.write(key, body, 0, "check", docId, h.neverPick);
+  const edited = h.body("Edited by a peer");
+  assert.deepEqual(await write(edited), { kind: "file-copy-problem", problem: "unavailable" });
+  assert.deepEqual(await readFile(h.absPath), edited);
+  stateWritable = true;
+  assert.equal((await write(edited)).kind, "file-copy-written");
+  assert.equal(h.reopen().lookup(key).fingerprint, fileFingerprint(edited));
+
+  stateWritable = false;
+  const newer = h.body("Another peer edit");
+  assert.deepEqual(await write(newer), { kind: "file-copy-problem", problem: "unavailable" });
+  const outside = h.body("Outside edit");
+  await writeFile(h.absPath, outside);
+  stateWritable = true;
+  assert.deepEqual(await write(newer), { kind: "file-copy-problem", problem: "changed" });
+  assert.deepEqual(await readFile(h.absPath), outside);
+});
+
 test("a write whose rename meets a lock while another program changes the file reports the change and keeps that program's bytes", async t => {
   const h = await setup(t);
   const service = h.reopen();

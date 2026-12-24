@@ -69,6 +69,7 @@ async function restoreSnapshot(id: string, opts?: SnapshotRestoreRequest): Promi
     if (!parsed || typeof parsed !== "object" || !Array.isArray((parsed as { rows?: unknown }).rows)) return "corrupt";
 
     if (!ports.writeOpenBoxes()) return "open-box";
+    if (ports.settleInput()) return "editing";
     let stored = false;
     for (let attempt = 0; attempt < RESTORE_BACKUP_ATTEMPTS; attempt++) {
       const stateAtCapture = currentDocument();
@@ -79,8 +80,10 @@ async function restoreSnapshot(id: string, opts?: SnapshotRestoreRequest): Promi
       if (moved()) return "changed";
       if (historyRefused()) return "refused";
       if (!ports.writeOpenBoxes()) return "open-box";
+      if (ports.settleInput()) return "editing";
       stored = !!(result && result.stored);
       if (currentDocument() === stateAtCapture && saveChanges() === seqAtCapture) break;
+      if (opts.force && attempt + 1 === RESTORE_BACKUP_ATTEMPTS) return "editing";
       stored = false;
     }
     if (!stored && !opts.force) return "no-backup";
