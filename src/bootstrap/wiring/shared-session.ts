@@ -88,7 +88,7 @@ export interface SharedEditorBackend {
   readonly undo: (admission: Pick<SharedDocumentSession, "admit">) => SharedUndoRoute;
   readonly bind: (session: SharedDocumentSession) => void;
   readonly unbind: () => void;
-  readonly settle: (explicitLeave?: boolean) => string | null;
+  readonly settle: () => string | null;
   readonly flushForCapture?: () => string | null;
   readonly isComposing?: () => boolean;
   readonly beforeDocumentSwitch?: () => string | null;
@@ -412,7 +412,7 @@ function leaveAvailableSession(ports: SharedSwitchPorts, preserveSelection: bool
   ports = now.ports;
   const faults = new Faults();
   let holding: string | null = null;
-  if (!faults.attempt(() => { holding = now.backend.settle(explicitLeave); })) return failed(ports, faults, SHARED_LEAVE_FAILED);
+  if (!faults.attempt(() => { holding = now.backend.settle(); })) return failed(ports, faults, SHARED_LEAVE_FAILED);
   if (holding) return { ok: false, reason: holding };
   if (documentSwitch) {
     if (!faults.attempt(() => { holding = now.backend.beforeDocumentSwitch?.() ?? null; })) return failed(ports, faults, SHARED_LEAVE_FAILED);

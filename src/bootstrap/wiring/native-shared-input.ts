@@ -91,7 +91,7 @@ import { createWriterPaste } from "./native-writer-paste.ts";
 
 interface NativeInputPorts {
   readonly preparePictures?: NativeEditorRecords["preparePictures"];
-  readonly native: Pick<ReturnType<typeof openNativeSession>, "commands" | "document" | "readRow" | "endTypingGroup" | "endDeletionGroup" | "narrationCaret" | "narrationHtml" | "narrationOffset" | "narrationPlace" | "projectedCaret" | "visualCaret" | "visualPoint" | "visualSeams" | "trackNarrationPaint" | "trackNarrationPeerSelection" | "trackVisualPeerSelection" | "titleOffset" | "trackTitlePaint" | "resolveTextSelection" | "captureTextIdentity" | "captureCompositionCaret" | "usesInlineJoins" | "captureJoinedRange" | "captureTagMentions" | "anchorProjectedCaret" | "isClosingOrClosed" | "subscribe" | "revision" | "hasBeatMarker" | "brollClaimState" | "latestUndoEntry" | "undoMarks">;
+  readonly native: Pick<ReturnType<typeof openNativeSession>, "commands" | "document" | "readRow" | "endTypingGroup" | "endDeletionGroup" | "narrationCaret" | "narrationHtml" | "narrationOffset" | "narrationPlace" | "projectedCaret" | "visualCaret" | "visualPoint" | "visualSeams" | "trackNarrationPaint" | "trackNarrationPeerSelection" | "trackVisualPeerSelection" | "titleOffset" | "trackTitlePaint" | "resolveTextSelection" | "captureTextIdentity" | "usesInlineJoins" | "captureJoinedRange" | "captureTagMentions" | "anchorProjectedCaret" | "isClosingOrClosed" | "subscribe" | "revision" | "hasBeatMarker" | "brollClaimState" | "latestUndoEntry" | "undoMarks">;
   readonly session: Pick<SharedDocumentSession, "admit" | "refuse" | "run" | "subscribe">;
   readonly editAttribution: () => NativeEditStamp;
   readonly now?: () => number;
@@ -156,8 +156,6 @@ interface Draft {
   composing: boolean;
   readonly composition: boolean;
   readonly startsWord?: boolean;
-  compositionIdentity?: (() => boolean) | null;
-  compositionCaret?: ReturnType<NativeInputPorts["native"]["captureCompositionCaret"]>;
   word?: ComposedWord | null;
   readonly joinedComposition?: NonNullable<ReturnType<NativeInputPorts["native"]["captureJoinedRange"]>>;
   readonly paint: TrackedPaint | null;
@@ -616,7 +614,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (!from || !to || from.beat !== to.beat) return visual ? UNSUPPORTED : STALE;
     const target = { beat: from.beat, cell: visual ? "visual" : "narration" } as const;
     const anchored = native.commands.anchorText(target, from.offset, to.offset,
-      !visual && !next.composition && next.text && selection.from === selection.to ? "buffered-typing" : undefined);
+      !visual && (next.composition || next.text && selection.from === selection.to) ? "buffered-typing" : undefined);
     if (anchored.kind === "refused") return anchored.reason;
     const end = next.composition || selection.from !== selection.to ? native.commands.anchorText(target, to.offset) : null;
     const after = end?.kind === "anchored" ? end.range : null, { range } = anchored;
@@ -638,8 +636,9 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const { range, text, selection, composition, marks, field } = buffered;
     if (!range) return null;
     const startsWord = recorded && buffered.startsWord && text.length > 0 && !composition;
-    if (startsWord) target.endTypingGroup();
-    const typing = !composition && selection.from === selection.to;
+    const strays = composition && field === "audioText" && !target.hasBeatMarker(range.target.beat);
+    if (startsWord || strays) target.endTypingGroup();
+    const typing = strays || !composition && selection.from === selection.to;
     if (field === "title") {
       if (!recorded) {
         if (typing) return target.commands.typeTitle(range, text, places);
@@ -790,14 +789,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         session.refuse(NATIVE_SPLIT_TYPING);
         return null;
       }
-      if (result.kind === "refused") return stop(result.reason, quiet);
-      if (result.kind === "recovery") {
-        const { range, composition } = buffered;
-        if (result.reason !== "missing" || range?.target.cell !== "narration" ||
-          composition || composed || native.hasBeatMarker(range.target.beat)) {
-          return stop(result.reason, quiet);
-        }
-      }
+      if (result.kind === "refused" || result.kind === "recovery" && result.reason !== "missing") return stop(result.reason, quiet);
       if (result.kind === "recovery" || result.kind === "written" && "stray" in result && result.stray) {
         const removed = result.kind === "recovery" ? "discarded" : "written";
         draft = null;
@@ -871,34 +863,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const reopenTag = sharedSession() ? null : currentPlainTags()?.beforeWrite(start.cell);
     restore(start);
     reopenTag?.(start.selection);
-  }
-
-  function settleLeave(): string | null {
-    if (stopped !== "missing" || !draft?.composition || draft.composing || uncertain || !draft.range || draft.field === "title") return finish();
-    const { beat, field, selection: { from, to } } = draft;
-    const range = draft.compositionCaret?.range() ?? draft.range;
-    const visual = field === "visualText";
-    if (range.target.beat !== beat || range.target.cell !== (visual ? "visual" : "narration")) return stopped;
-    const original = documentReader.read(doc => doc?.rows.find(row => row.id === beat)?.[field]);
-    const live = visual ? native.document().rows.find(row => row.id === beat)?.visualText : native.narrationHtml(beat);
-    if (original == null || original !== live ||
-      !(from === to ? draft.compositionCaret?.intact() : draft.compositionIdentity?.())) return stopped;
-    const resolved = native.resolveTextSelection(range);
-    const start = visual ? { beat, offset: from } : native.narrationCaret(beat, from, from !== to);
-    const end = from === to ? start : visual ? { beat, offset: to } : native.narrationCaret(beat, to);
-    if (!resolved || start?.beat !== beat || end?.beat !== beat || resolved.anchor.target.beat !== beat ||
-      resolved.head.target.beat !== beat || resolved.anchor.target.cell !== range.target.cell ||
-      resolved.head.target.cell !== range.target.cell || resolved.anchor.offset !== start.offset ||
-      resolved.head.offset !== end.offset) return stopped;
-    const buffered = draft;
-    buffered.range = range;
-    stopped = null;
-    try {
-      return finish(undefined, true, true);
-    } finally {
-      if (draft === buffered && !stopped) stopped = "missing";
-      if (draft !== buffered) buffered.compositionCaret?.dispose();
-    }
   }
 
   function joinSeams(cell: Element): NativeNarrationSeams | null {
@@ -2750,11 +2714,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       }
       const anchored = anchor(begin(cell, current, true, ""), backward);
       if (typeof anchored === "string") { session.refuse(anchored); event.preventDefault(); return; }
-      if (anchored.range) {
-        if (current.from === current.to) {
-          if (!isTitle) anchored.compositionCaret = native.captureCompositionCaret(anchored.range);
-        } else anchored.compositionIdentity = native.captureTextIdentity(anchored.range);
-      }
       draft = anchored;
       return;
     }
@@ -2787,11 +2746,18 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (cell) updateTagGhost(cell, { ...list, cellEl: cell });
   }
 
+  function beatIsGone({ beat, field }: Draft): boolean {
+    return field !== "title" && !native.isClosingOrClosed() && !native.readRow(beat);
+  }
+
   function endComposition(buffered: Draft, committed: string): boolean {
     const paste = buffered.queuedPaste;
     const original = composingInside ?? buffered;
     const change = composedChange(original.word, buffered.cell, committed), left = caretHasLeft(buffered.cell);
-    const completed = change ? completeWord(buffered, original, change) : completeComposition(buffered, committed);
+    const start = original.selection.from;
+    // why: when a word is taken back and its beat then goes, only the letters added at the caret are the writer's to keep
+    const added = change && change.at.from === start && change.at.to === start && beatIsGone(buffered) ? change.text : null;
+    const completed = change && added === null ? completeWord(buffered, original, change) : completeComposition(buffered, added ?? committed);
     if (!completed || !paste || stopped || document.activeElement?.id !== "writer-doc") return completed;
     // why: once a co-writer has changed the script, a word that was not followed no longer says where the paste goes
     if (change?.lost && sharedSession()) { session.refuse(STALE); return false; }
@@ -2844,7 +2810,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       draft = null;
       const follow = besideCaret(cell, () => { restore(buffered); });
       const current = buffered.joinedComposition.locate();
-      if (!current) { refuseJoinedEdit(cell); return false; }
+      if (!current) {
+        if (beatIsGone(buffered)) { publish(); session.refuse(NATIVE_REMOVED_TYPING); }
+        else refuseJoinedEdit(cell);
+        return false;
+      }
       return commitRowSplice(buffered, { from: current.start, to: current.end }, buffered.before, [{ text, marks: buffered.marks }], current.start + text.length, undefined, follow);
     }
     buffered.text = text;
@@ -2875,7 +2845,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const live = nested ? settled?.selection : change.live;
     if (!settled || settled.stale || !live || !title && touchesProtectedText(settled.cell, settled.selection)) {
       if (!nested) dropComposition(buffered);
-      session.refuse(STALE);
+      session.refuse(beatIsGone(buffered) ? NATIVE_REMOVED_TYPING : STALE);
       return false;
     }
     const at = settled.selection, atCaret = !nested && at.from === at.to && at.from === buffered.selection.from;
@@ -2892,7 +2862,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         dropComposition(buffered);
         return commitRowSplice(buffered, live, before, text ? [{ text, marks: next.marks }] : [], landing, undefined, follow);
       }
-      buffered.compositionCaret?.dispose();
       draft = { ...next, range, before, after: liveRange(field, beat, live.to, live.to), paint };
     }
     besideCaret(settled.cell, inside => {
@@ -2919,7 +2888,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
 
   function dropComposition(buffered: Draft): void {
     buffered.paint?.dispose();
-    buffered.compositionCaret?.dispose();
     draft = null;
     clearMovePaint();
     publish();
@@ -2928,7 +2896,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
 
   function finishComposition(buffered: Draft, moveCaret: boolean): boolean {
     const reason = finish(undefined, moveCaret);
-    if (draft !== buffered) buffered.compositionCaret?.dispose();
     if (!reason && buffered.field === "visualText") {
       updateVisualWhoList(buffered.beat);
       typedTag.refresh(buffered.beat);
@@ -3714,7 +3681,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
           invalidateRowPaint(dirty.cell);
         }
       },
-      () => { dirty?.compositionCaret?.dispose(); },
       () => { dirty?.paint?.dispose(); },
       () => { forgetEmptiedHeadings(); },
       () => { stopWriterPaint?.(); },
@@ -3758,9 +3724,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       return true;
     },
     changeTag,
-    settleLeave,
-    settle: (explicitLeave: boolean): string | null => {
-      const refusal = explicitLeave ? settleLeave() : finish();
+    settle: (): string | null => {
+      const refusal = finish();
       if (!refusal) leaveEmptiedHeadings(true);
       return refusal;
     },
@@ -3801,7 +3766,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         const result = commit(draft, reopened);
         if (!result || result.kind === "recovery" || result.kind === "refused") return null;
         draft.paint?.dispose();
-        draft.compositionCaret?.dispose();
         draft = null;
         clearMovePaint();
         stopped = null;

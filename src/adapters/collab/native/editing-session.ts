@@ -35,7 +35,7 @@ import type { NativeScript, NativeEditingScript } from "./script.ts";
 import { createNativeSizeTracker, resolveNativeSizeOptions } from "./size.ts";
 import type { NativeSessionSize, NativeSizeOptions } from "./size.ts";
 import { deleteAndSplitNativeRow, finalizeNativeHeading, joinNativeRow, removeNativeRows, splitNativeRow, unjoinNativeRow } from "./structure-commands.ts";
-import { anchorNativeProjectedCaret, anchorNativeText, captureNativeCommentRanges, captureNativeCompositionCaret, captureNativeJoinedRange, captureNativeTextIdentity, deleteNativeText, editNativeTitle, replaceAllNativeText, replaceNativeText, resolveNativeTextPoint, resolveNativeUndoSelection, snapshotNativeUndoAnchor, typeNativeText } from "./text-commands.ts";
+import { anchorNativeProjectedCaret, anchorNativeText, captureNativeCommentRanges, captureNativeJoinedRange, captureNativeTextIdentity, deleteNativeText, editNativeTitle, replaceAllNativeText, replaceNativeText, resolveNativeTextPoint, resolveNativeUndoSelection, snapshotNativeUndoAnchor, typeNativeText } from "./text-commands.ts";
 import type { NativeEditStamp, NativeLiveRange, NativeTextPlacement, NativeTextRange, NativeTextTarget, NativeUndoSelectionInput } from "./text-commands.ts";
 import { openNativeUndo } from "./undo-commands.ts";
 import type { NativeUndoOutcome, openEditingUndo } from "./undo-commands.ts";
@@ -149,7 +149,6 @@ export function openEditingSession<S extends NativeEditingScript>(
   const commandUpdates: Uint8Array[] = [];
   const journalListeners = new Set<() => void>();
   const commandSettledListeners = new Set<() => void>();
-  let caretObservers: Set<(transaction: Y.Transaction) => void> | undefined;
   const body = { sanitize };
   let active = false, runningCommand = false, scheduled = false, publishing = false, changed = false, holds = 0;
   let closing: CloseReason | null = null, revision = 0, peerRevision = 0;
@@ -188,8 +187,6 @@ export function openEditingSession<S extends NativeEditingScript>(
   }
 
   function updated(update: Uint8Array, transaction: Y.Transaction): void {
-    // why: successive peer updates can remove and restore a caret before publication's microtask
-    caretObservers?.forEach(observe => script.guardSharedCallback(() => observe(transaction)));
     if (!transaction.local) {
       useNativeWriterClientId(doc);
       peerRevision = revision + 1;
@@ -249,8 +246,6 @@ export function openEditingSession<S extends NativeEditingScript>(
     const state = Y.encodeStateAsUpdate(doc);
     restoreUndoReset = undefined;
     doc.off("update", publishUpdate);
-    caretObservers?.clear();
-    caretObservers = undefined;
     undo.destroy();
     script.close();
     try { doc.destroy(); } catch {
@@ -606,14 +601,6 @@ export function openEditingSession<S extends NativeEditingScript>(
       } };
     },
     anchorProjectedCaret: (row: string, visual: boolean, offset: number) => refusal() ? null : anchorNativeProjectedCaret(script, row, visual, offset)?.range ?? null,
-    captureCompositionCaret: (range: NativeTextRange) => refusal() ? null : captureNativeCompositionCaret(script, range, observe => {
-      const observers = caretObservers ??= new Set();
-      observers.add(observe);
-      return () => {
-        observers.delete(observe);
-        if (observers === caretObservers && !observers.size) caretObservers = undefined;
-      };
-    }),
     resolveTextSelection: (range: NativeTextRange) => { const anchor = snapshotNativeUndoAnchor(script, range); return anchor && resolveNativeUndoSelection(script, anchor); },
     narrationCaret: (row: string, offset: number, right?: boolean) => script.reader.narrationCaret(row, offset, right),
     visualCaret: (row: string, offset: number, right?: boolean) => script.reader.visualCaret(row, offset, right),

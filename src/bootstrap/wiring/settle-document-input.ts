@@ -3,8 +3,8 @@ import { activeBackend } from "./shared-session.ts";
 import { undoOwner } from "./undo.ts";
 import { writerControls } from "./writer.ts";
 
-export function settleDocumentInput(explicitLeave = false): string | null {
-  if (projectedSession()) return activeBackend()?.settle(explicitLeave) ?? null;
+export function settleDocumentInput(): string | null {
+  if (projectedSession()) return activeBackend()?.settle() ?? null;
   if (writerControls()?.writerFlowControl()?.settle?.() === false) return "writer-unsettled";
   undoOwner().flush();
   return null;
@@ -14,7 +14,7 @@ export function settleBeforeCapture(): void {
   if (projectedSession()) {
     const backend = activeBackend();
     if (backend?.flushForCapture) backend.flushForCapture();
-    else backend?.settle(false);
+    else backend?.settle();
     return;
   }
   writerControls()?.writerFlowControl()?.settle?.();
@@ -24,7 +24,7 @@ export function settleBeforeCapture(): void {
 export function settleBeforeHandoff(): void {
   if (projectedSession()) {
     const backend = activeBackend();
-    const refused = backend?.flushForCapture ? backend.flushForCapture() : backend?.settle(false) ?? null;
+    const refused = backend?.flushForCapture ? backend.flushForCapture() : backend?.settle() ?? null;
     if (refused) throw new Error(refused);
     return;
   }
