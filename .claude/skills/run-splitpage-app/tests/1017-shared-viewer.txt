@@ -23,6 +23,7 @@ jsclick #rows .row[data-id="r1"] [data-action="cycle-status"]
 expect JSON.stringify(S.read().app) === before
 click #btn-write
 wait document.getElementById('writer-doc').getAttribute('contenteditable') === 'false'
+wait document.getElementById('writer-doc').textContent.includes('Read this')
 expect document.getElementById('writer-doc').textContent.includes('Read this')
 eval (async()=>{window.left=await S.leave();return true})()
 expect left.ok

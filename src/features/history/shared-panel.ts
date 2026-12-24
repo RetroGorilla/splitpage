@@ -217,6 +217,11 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
       void renderHistory();
     }
   });
+  const stopVersions = ports.onVersionStored?.(() => {
+    if (!visible() || !online || versionId || listElement()?.querySelector(".shared-history-name")) return;
+    const focused = document.activeElement?.getAttribute("data-shared-version") ?? undefined;
+    void loadList(focused);
+  });
 
   function begin() {
     request?.abort();
@@ -302,6 +307,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
   async function loadList(returnTo?: string, openBefore = false, checkRestore = false) {
     const from = source;
     if (!from) return;
+    versionId = undefined;
     closeConfirmation?.();
     clearPreview();
     message("Loading versions…");
@@ -753,6 +759,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     dismiss?.removeEventListener("click", dismissUndoNotice);
     if (undoNotice) undoNotice.hidden = true;
     unsubscribe();
+    stopVersions?.();
     closeShared(false);
   } };
 }

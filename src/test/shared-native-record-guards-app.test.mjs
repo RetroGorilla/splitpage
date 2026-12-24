@@ -19,6 +19,7 @@ import { cellSelection, setCellSelection } from "../features/common/cell-selecti
 import { openCommentsPanel, restoreConflictValue } from "../features/comments/comments.ts";
 import { blobStore, createMemoryBackend, setBackend } from "../adapters/storage/02c-blobs.ts";
 import { createHeldFetch, createHeldImageDecode } from "./_m4-matrix.mjs";
+import { openSolo } from "./_solo-format4.mjs";
 import { galleryFullText, MAX_MORE, moveGallerySlot, rowSlots } from "../core/document/gallery.ts";
 import { closeAnnotator, openAnnotator } from "../features/gallery/annotate.ts";
 import { closeGalleryOverlay, openGalleryOverlay } from "../features/gallery/overlay.ts";
@@ -1303,6 +1304,21 @@ function decodeAllButDamaged(t) {
 }
 
 const messages = (show, action) => [...show.mock.calls, ...action.mock.calls].map(call => call.arguments[0]);
+
+for (const shared of [false, true]) {
+  for (const type of ["drop", "paste"]) test(`a ${shared ? "shared" : "solo"} ${type} adds the picture whose bytes fit in storage`, async t => {
+    const show = shared ? await enter(t) : t.mock.method(notices, "show", () => {});
+    if (!shared) openSolo(t, { title: "Solo pictures", rows: [{ id: "r1", audioText: "Hello", visualText: "Look" }] }, { format4: true });
+    decodeAllButDamaged(t);
+    pictures.persist.mock.mockImplementation(async shas => shas.slice(1));
+    const action = t.mock.method(notices, "showAction", () => {});
+    transfer(type, visual(), [good("one.png"), good("two.png")]);
+    await until(() => messages(show, action).length > 0);
+    assert.deepEqual(rowSlots(currentDocument().rows[0]).map(slot => slot.name), ["one.png"]);
+    if (shared) assert.deepEqual(rowSlots(hook.read().peer.rows[0]).map(slot => slot.name), ["one.png"]);
+    assert.match(messages(show, action).join(" "), /Could not store the picture, so it was not added/);
+  });
+}
 
 for (const type of ["drop", "paste"]) test(`a ${type} adds the pictures that can be read as one step and names the one that cannot`, async t => {
   const show = await enter(t);

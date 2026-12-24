@@ -135,7 +135,7 @@ export function historyStorage(db: DatabaseSync, journal: ReturnType<typeof upda
     },
     store(
       script: string, document: Doc, state: Uint8Array, editors: ReadonlySet<string> | undefined, reconnect: boolean,
-      appliedThrough: number, quarantine?: Parameters<typeof journal.settle>[3], pendingHead?: Uint8Array
+      appliedThrough: number, quarantine?: Parameters<typeof journal.settle>[3], pendingHead?: Uint8Array, onVersionStored?: () => void
     ): void {
       const current = snapshot(document);
       if (!quarantine) state = encodeJournalHead(document, current, pendingHead, state);
@@ -161,8 +161,9 @@ export function historyStorage(db: DatabaseSync, journal: ReturnType<typeof upda
       const unchanged = !encoded && saved !== null && Buffer.compare(saved, state) === 0;
       if (unchanged && appliedThrough === 0) return;
       db.exec("BEGIN IMMEDIATE");
+      let stored: boolean;
       try {
-        const stored = unchanged || writeHead.run(state, script).changes > 0;
+        stored = unchanged || writeHead.run(state, script).changes > 0;
         if (stored && encoded) {
           const now = Date.now();
           let sequence = Number(last?.sequence ?? 0) + 1;
@@ -181,6 +182,7 @@ export function historyStorage(db: DatabaseSync, journal: ReturnType<typeof upda
         if (db.isTransaction) db.exec("ROLLBACK");
         throw error;
       }
+      if (stored && encoded) onVersionStored?.();
     }
   };
 }
