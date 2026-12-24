@@ -253,3 +253,25 @@ test("letting go of a pick asks the handle once where it can, and a browser hand
   assert.doesNotThrow(() => releasePick(fakeHandle("b.md")), "a browser handle has nothing to release");
   assert.doesNotThrow(() => releasePick(Object.assign(fakeHandle("c.md"), { releasePick: () => { throw new Error("bridge gone"); } })));
 });
+
+test("a write the browser aborts is a failed write that says the browser blocked the file", async () => {
+  for (const step of ["createWritable", "write", "close"]) {
+    const reach = async (op: string): Promise<void> => { if (op === step) throw abort(); };
+    const handle = {
+      kind: "file" as const, name: "blocked.splitpage",
+      getFile: async () => new File([""], "blocked.splitpage"),
+      createWritable: async () => {
+        await reach("createWritable");
+        return { write: () => reach("write"), close: () => reach("close"), abort: async () => {} };
+      }
+    };
+    await assert.rejects(writeToHandle(handle, "words"), { name: "Error", message: "the browser blocked the file" }, step);
+  }
+});
+
+test("a picker refused for want of a click says so, and any other refusal keeps its own words", async () => {
+  const refuse = (message: string) => ({ desktop: null, browser: async () => { throw new DOMException(message, "SecurityError"); } });
+  await assert.rejects(pickTarget(refuse("Must be handling a user gesture to show a file picker.")),
+    { message: "the browser only opens the file picker right after a click, so try again" });
+  await assert.rejects(pickTarget(refuse("Cross origin sub frames aren't allowed to show a file picker.")), { name: "SecurityError" });
+});

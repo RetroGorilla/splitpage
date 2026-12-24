@@ -3,6 +3,7 @@ import type { CollaborationSnapshot, CollaborationState } from "../../applicatio
 
 let owner: CollaborationState | null = null;
 let retryLocalWrite: (() => Promise<void>) | null = null;
+let showRecovery: (() => void) | null = null;
 
 export function collaborationState(): CollaborationState {
   owner ??= createCollaborationState();
@@ -23,6 +24,14 @@ export function setSharedRetryLocalWrite(retry: (() => Promise<void>) | null): v
 
 export function retrySharedLocalWrite(): Promise<void> {
   return retryLocalWrite ? retryLocalWrite() : Promise.resolve();
+}
+
+export function setSharedRecoveryView(show: (() => void) | null): void {
+  showRecovery = show;
+}
+
+export function showSharedRecovery(): void {
+  showRecovery?.();
 }
 
 export function stopCollaborationOwner(): void {
