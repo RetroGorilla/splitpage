@@ -330,6 +330,8 @@
   .pp-show-controls[hidden] { display: none; }
 
   .prompter.pp-bar-measure .prompter-bar, .prompter.pp-bar-measure .prompter-bar .pp-group { flex-wrap: nowrap; }
+  /* why: the wrapping bar places its items at full width, so a measure that lets them shrink says they fit */
+  .prompter.pp-bar-measure .prompter-bar > *, .prompter.pp-bar-measure .prompter-bar .pp-group > * { flex-shrink: 0; }
   /* why: the stepper's 0fr-to-1fr reveal lets it clip while measured; count its full width so Beats mode fits too */
   .prompter.pp-bar-measure .pp-mode.is-beats .pp-scene-step { min-width: max-content; }
   @media (min-width: 761px) {
@@ -353,6 +355,18 @@
     .prompter.pp-bar-compact .prompter-bar .pp-select { height: 32px; max-width: 10em; }
     .prompter.pp-bar-compact .prompter-bar .close-btn .pp-icon { display: block; }
     .prompter.pp-bar-compact .prompter-bar :not(.pp-mode-btn) > .pp-btn-label {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip-path: inset(50%);
+      white-space: nowrap;
+    }
+    .prompter.pp-bar-tight .prompter-bar .pp-step-label { display: none; }
+    .prompter.pp-bar-tight .prompter-bar .pp-select { max-width: 8em; }
+    .prompter.pp-bar-tighter .prompter-bar .div-sep { display: none; }
+    .prompter.pp-bar-tight .prompter-bar .pp-mode-btn .pp-btn-label,
+    .prompter.pp-bar-tighter .prompter-bar .pp-voice-label {
       position: absolute;
       width: 1px;
       height: 1px;

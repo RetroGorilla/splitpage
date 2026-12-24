@@ -1788,7 +1788,7 @@ button.stat-chip:hover { color: var(--text); border-color: var(--text-dim); }
   .tagging-help[hidden] { transition: none; }
 }
 @media (min-width: 481px) {
-  body:has(> .tour-overlay:not([hidden])) .tagging-help { z-index: 161; }
+  body:has(> .tour-overlay:not([hidden], .is-over-reference)) .tagging-help { z-index: 161; }
 }
 body:has(> .writer:not([hidden])) .tagging-help { z-index: 147; }
 .tagging-help-head {
