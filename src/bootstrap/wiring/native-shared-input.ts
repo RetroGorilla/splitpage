@@ -2386,9 +2386,10 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       return;
     }
     if (emptied && remove) { removeEmptiedHeading(id, "above"); return; }
-    if (remove && !sharedSession()) {
-      const at = headingPos(id, 0);
-      applyWriterFlow({ anchor: at, head: at }, (current, ports) => backspaceAt(current, at, ports, { tick: "delete" }));
+    if (remove || !emptied && joinDirection(event, heading, true) === 1) {
+      const at = headingPos(id, remove ? 0 : previousName.length);
+      applyWriterFlow({ anchor: at, head: at }, (current, ports) =>
+        remove ? backspaceAt(current, at, ports, { tick: "delete" }) : deleteForwardAt(current, at, ports));
       return;
     }
     const target = { beat: id, cell: "name" } as const;
@@ -2402,20 +2403,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       const range = native.commands.anchorText(target, anchor, head);
       if (range.kind === "refused") { session.refuse(range.reason); return; }
       before = range.range;
-    }
-    if (remove) {
-      const index = doc.rows.findIndex(row => row.id === scene.firstSceneId);
-      const previous = doc.rows[index - 1];
-      const beat = previous?.id ?? scene.firstSceneId, offset = previous ? cellLength(scriptCellOf(previous.audioText)) : 0;
-      const point = native.narrationCaret(beat, offset);
-      const step = native.commands.removeHeading.withSelection(before, id);
-      if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
-      if (step.result.kind === "unchanged") return;
-      step.recordAfter(point && caretAnchor(point.beat, point.offset));
-      publish();
-      const fresh = shownNarrationSurface().cell(beat);
-      if (fresh) shownNarrationSurface().place(fresh, beat, offset, offset, true);
-      return;
     }
     const input = event as InputEvent;
     const range = inputRange(input, heading);
@@ -2994,7 +2981,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const editableText = narration ?? visual;
     const bufferedTarget = editableText ?? titleInput;
     const heading = headingAt(cell ?? null);
-    const removeHeading = heading && joinDirection(event, heading) === -1;
+    const removeHeading = heading && joinDirection(event, heading, true) === -1;
     const joining = narration && joinDirection(event, narration, true);
     const key = event.type === "keydown" ? event as KeyboardEvent : null;
     const adding = key?.key === "Enter" && (key.ctrlKey || key.metaKey) && !!editableText?.closest("#rows");
@@ -3316,7 +3303,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
           return;
         }
       }
-      const deletedInto = heading && inputType === "deleteContentForward" && commandInput && emptiedDelete(heading);
+      const deletedInto = heading && /^delete(Content|Word)Forward$/.test(inputType ?? "") && commandInput && emptiedDelete(heading);
       if (deletedInto) { removeEmptiedHeading(deletedInto, "below"); return; }
       if (writer && input && commandInput && !draft && !sharedSession() && input.getTargetRanges?.().length &&
         (mark || /^delete(Content|Word)(Backward|Forward)$/.test(input.inputType))) {
