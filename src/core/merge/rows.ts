@@ -375,6 +375,7 @@ export function mergeComments(
     let pick: MergeComment;
     if (m && t) {
       const preferred = newer(m, t);
+      // why: Draft preparation has already saved competing text as replies using recovery's two-way rules.
       if (b && mode !== "prepared-draft") {
         mergedComments.push(mergeThread(b, preferred, preferred === m ? t : m, m, t));
         return;

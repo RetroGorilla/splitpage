@@ -514,7 +514,6 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     const diskCopy = cloneState(disk);
     const merged = await applyStashedWork(prepared.disk, { base: prepared.base, mine: prepared.mine }, {
       recovery: true,
-      // why: Draft preparation already saved competing text as replies using recovery's two-way rules.
       commentMerge: "prepared-draft",
       undoPointKept: undoPoint,
       newBase: diskCopy,
