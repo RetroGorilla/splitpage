@@ -84,6 +84,9 @@ line, and the formatting toolbar no longer covers the line you are typing on.
   they belong to, unsaved words stay within reach when the file is deleted or
   replaced, a reload reopens that tab's script, and the tab asks before it closes
   during a save.
+- Words typed while **Save As** or a first Save is still writing are no longer
+  left out when you switch scripts. On desktop, saves stuck on a drive that does
+  not answer no longer stop crash recovery from keeping your work.
 - Replacing a script while a slow save runs no longer puts the older script back
   over a newer one or ignores Ctrl+S in the new script.
 - When two browser tabs save the same file at the same moment, the second one
