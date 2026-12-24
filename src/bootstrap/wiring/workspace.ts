@@ -56,7 +56,8 @@ const sheetWriters: TagSheetWriters = {
   tagAll: (key) => { writers()?.tagAll(key); },
   untagged: (key) => writers()?.untagged(key) ?? 0,
   addItem: (cat, name, path) => writers()?.addItem(cat, name, path) ?? NOTHING_RAN,
-  addPerson: (name) => writers()?.addPerson(name) ?? NOTHING_RAN
+  addPerson: (name) => writers()?.addPerson(name) ?? NOTHING_RAN,
+  dropNewPerson: () => { writers()?.dropNewPerson(); }
 };
 
 function leaveForScript(): void {
