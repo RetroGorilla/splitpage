@@ -12,6 +12,23 @@ type SecondInstance = (event: unknown, argv: string[], cwd: string) => void;
 function createQuitFiles(app: Pick<App, "on" | "quit" | "relaunch" | "isPackaged">, filesLanding: () => Promise<unknown> | null) {
   let wait: "none" | "waiting" | "over" = "none";
   let handed: string[] | null = null;
+  let checking: { mayStop: () => boolean } | null = null;
+
+  // why: a check that was called off may still wait for a drive when the next quit starts one of its own
+  function startCheck(mayStop: () => boolean) {
+    const check = checking = { mayStop };
+    const wanted = () => checking === check;
+    const end = () => {
+      if (!wanted()) return false;
+      checking = null;
+      return true;
+    };
+    return { wanted, end };
+  }
+
+  function callOffCheck(): void {
+    if (checking?.mayStop()) checking = null;
+  }
 
   function hold(event: { preventDefault: () => void }): boolean {
     const landing = wait === "none" ? filesLanding() : null;
@@ -44,7 +61,7 @@ function createQuitFiles(app: Pick<App, "on" | "quit" | "relaunch" | "isPackaged
     handed = null;
   }
 
-  return { hold, onSecondInstance, relaunch, waiting: () => wait === "waiting" };
+  return { hold, onSecondInstance, relaunch, startCheck, callOffCheck, checking: () => !!checking, waiting: () => wait === "waiting" };
 }
 
 export type { createQuitFiles };
