@@ -11,8 +11,11 @@ import { currentDocument, projectedSession } from "../bootstrap/wiring/session-o
 import { readSelection } from "../features/common/cell-dom.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 import { beatPos, caretAt, headingPos } from "../core/flow/flow.ts";
+import { render } from "../features/rows/render.ts";
 
 window.scrollTo = () => {};
+window.Element.prototype.getClientRects = () => [{ left: 0, right: 4, top: 0, bottom: 10, width: 4, height: 10 }];
+window.Range.prototype.getClientRects = window.Element.prototype.getClientRects;
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
 localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
@@ -195,3 +198,39 @@ for (const closed of [true, false]) {
     assert.equal(document.getSelection().toString(), "Wide");
   });
 }
+
+function editTag(words) {
+  const tag = document.querySelector('#writer-doc .wr-beat[data-id="r1"] .tag-anchor');
+  const down = new window.MouseEvent("mousedown", { bubbles: true, cancelable: true, detail: 1 });
+  if (tag.dispatchEvent(down)) {
+    document.getElementById("writer-doc").focus();
+    document.getSelection().collapse(tag.firstChild, 1);
+  }
+  tag.dispatchEvent(new window.MouseEvent("mouseup", { bubbles: true, detail: 1 }));
+  document.dispatchEvent(new window.Event("selectionchange"));
+  document.getElementById("tag-edit-action").click();
+  const open = document.querySelector("[data-tag-editing]");
+  open.textContent = words;
+  setCellSelection(open, words.length);
+  open.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: words.at(-1) }));
+}
+
+const tagged = 'Beta <span class="tag-anchor" data-tag-cat="prop" data-tag-name="mug">mug</span> two';
+
+for (const [how, leave] of [["Esc", escape], ["the close button after no match", () => {
+  search("zzqq");
+  document.getElementById("find-close").focus();
+  document.getElementById("find-close").click();
+}]]) testOnBothEditors(`Writer Find: opened during Edit tag, ${how} goes back to the place after the tag`, t => {
+  openSoloDocument(migrateRows({ schema: 5, title: "Find in Edit tag", productionTags: [], paragraphsDecided: true,
+    rows: [{ id: "r1", audioText: tagged, visualText: "Wide" }] }));
+  render();
+  writerControls().openWriter();
+  t.after(() => { document.getElementById("find-close").click(); writerControls().closeWriter(); });
+  place(caretAt(beatPos("r1", 1)));
+  editTag("cup");
+  find();
+  leave();
+  assert.equal(document.activeElement.id, "writer-doc");
+  assert.deepEqual(flow().selection(), caretAt(beatPos("r1", 8)));
+});
