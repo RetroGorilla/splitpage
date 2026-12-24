@@ -97,6 +97,17 @@ test("conflict keys: Escape cancels the dialog in front, once for a held key", a
   assert.deepEqual(h.calls, [{ name: "cancel", args: [false] }, { name: "cancel", args: [true] }]);
 });
 
+for (const id of ["file-conflict-modal", "merge-review-modal"]) {
+  test(`conflict keys: Escape in ${id} reaches nothing behind it`, async t => {
+    const h = setup(t);
+    await h.show(id);
+    const behind = t.mock.fn();
+    h.document.addEventListener("keydown", behind, true);
+    h.press("Escape");
+    assert.equal(behind.mock.callCount(), 0);
+  });
+}
+
 test("conflict keys: Enter and Space choose only after a pause in the typing, and never when held", async t => {
   const h = setup(t);
   await h.show("file-conflict-modal");

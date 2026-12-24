@@ -14,6 +14,39 @@ shot disk-conflict
 click #file-conflict-cancel
 wait Q('#file-conflict-modal').hidden
 expect document.activeElement===identity && identity.value==='Draft name' && identity.selectionStart===2 && identity.selectionEnd===5
+eval window.draftIdentity=()=>{if(!Q('#identity-editor'))Q('#identity-chip').click();window.identity=Q('#identity-editor input');identity.focus();identity.value='Draft name';identity.setSelectionRange(2,5);F.save();return true};window.hasIdentityDraft=()=>Q('#identity-editor input')===identity&&document.activeElement===identity&&identity.value==='Draft name'&&identity.selectionStart===2&&identity.selectionEnd===5;window.pickers=0;window.showSaveFilePicker=async()=>{pickers++;throw new DOMException('Cancelled','AbortError')};draftIdentity()
+wait Q('#file-conflict-cancel')===document.activeElement
+eval window.canChooseAt=performance.now()+550;true
+key shift Tab
+key shift Tab
+key shift Tab
+expect document.activeElement===Q('#file-conflict-copy')
+wait performance.now()>=canChooseAt
+key Enter
+wait pickers===1 && Q('#file-conflict-modal').hidden
+eval frame()
+expect hasIdentityDraft()
+eval delete window.showSaveFilePicker;window.writes=0;handle.createWritable=async()=>{writes++;throw new DOMException('Write refused','NotAllowedError')};draftIdentity()
+wait Q('#file-conflict-cancel')===document.activeElement
+eval canChooseAt=performance.now()+550;true
+key shift Tab
+key shift Tab
+expect document.activeElement===Q('#file-conflict-overwrite')
+wait performance.now()>=canChooseAt
+key Enter
+wait writes===1 && Q('#file-conflict-modal').hidden && Q('#toast-host').textContent.includes('Could not save')
+expect hasIdentityDraft()
+eval draftIdentity()
+wait Q('#file-conflict-cancel')===document.activeElement
+eval canChooseAt=performance.now()+550;true
+key Tab
+expect document.activeElement===Q('#file-conflict-reload')
+eval handle.getFile=async()=>{throw Error('Read refused')};true
+wait performance.now()>=canChooseAt
+key Enter
+wait Q('#file-conflict-modal').hidden && Q('#toast-host').textContent.includes('Could not re-read that file.')
+expect hasIdentityDraft()
+eval handle.getFile=async()=>file();true
 key Escape
 jsclick #btn-command
 wait Q('#cmdk-input')===document.activeElement

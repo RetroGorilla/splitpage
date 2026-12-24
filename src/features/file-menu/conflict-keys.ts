@@ -140,7 +140,7 @@ export function mountConflictKeys(window: Window & typeof globalThis, ports: Con
     if (active?.matches("select") && ["Escape", "Enter", " "].includes(event.key)) return;
     if (event.key === "Escape") {
       event.preventDefault();
-      if (dialog.id === "file-conflict-modal") event.stopImmediatePropagation();
+      event.stopImmediatePropagation();
       // why: a held Escape would leave the review and then cancel the dialog under it as well
       if (event.repeat) return;
       ports.cancel(dialog.id === "merge-review-modal");
