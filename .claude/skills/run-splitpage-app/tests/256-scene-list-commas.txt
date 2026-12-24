@@ -1,4 +1,4 @@
-# why: a narrow list once split numbers from their separators; grouped lists must wrap under their scene letter.
+# why: a narrow list once split numbers from their separators; every beat is written whole, so a wrapped line keeps its scene.
 #
 # Every `eval` is one physical line (the driver splits on newlines).
 
@@ -7,7 +7,7 @@ wait document.querySelectorAll('#rows .row').length > 0
 eval (function(){ window.F = window.__splitpageFormats; var tag = '<span class="tag-anchor" data-tag-cat="location" data-tag-name="workbench" contenteditable="false">workbench</span>'; var rows = []; for (var i = 1; i <= 14; i++) rows.push({ id: 'r' + i, status: 'todo', visualText: 'Shot ' + i + ' at the ' + tag + '.', audioText: 'Line ' + i + '.' }); var doc = { schema: 2, title: 'Commas', rows: rows, comments: [], productionTags: [ { cat: 'location', name: 'workbench', owner: '', notes: '', status: 'needed' } ] }; return F.openFile(new File([JSON.stringify(doc)], 'commas.splitpage')); })()
 wait F.state().title === 'Commas' && document.querySelectorAll('#rows .row').length === 14
 sleep 400
-eval window.probe = function (dd) { if (!dd) return 'no list'; dd.style.flex = 'none'; dd.style.maxWidth = 'none'; dd.style.width = '2000px'; var links = dd.querySelectorAll('.tag-scene'); if (links.length < 6) return 'only ' + links.length + ' links'; var letter = dd.querySelector('.tag-beat-letter'); if (!letter) return 'no letter'; var left = dd.getBoundingClientRect().left; var oneLine = links[0].getBoundingClientRect().height; dd.style.width = Math.ceil(links[3].getBoundingClientRect().right - left) + 1 + 'px'; var bad = [], tops = {}, box = dd.getBoundingClientRect(), lr = letter.getBoundingClientRect(); Array.prototype.forEach.call(links, function (a) { var r = a.getBoundingClientRect(); tops[Math.round(r.top)] = 1; if (r.height > oneLine + 1) bad.push(a.textContent + ' split across lines'); if (r.right > box.right + 1) bad.push(a.textContent + ' past the edge'); if (r.left < lr.right) bad.push(a.textContent + ' under the letter'); }); var lines = Object.keys(tops).length; return lines < 2 ? 'did not wrap' : bad.length ? bad.join(' | ') : 'ok ' + lines + ' lines'; }; true
+eval window.probe = function (dd) { if (!dd) return 'no list'; dd.style.flex = 'none'; dd.style.maxWidth = 'none'; dd.style.width = '2000px'; var links = dd.querySelectorAll('.tag-scene'); if (links.length < 6) return 'only ' + links.length + ' links'; if (!Array.prototype.every.call(links, function (a, i) { return a.textContent === 'A.' + (i + 1); })) return 'a number is not written in full'; var left = dd.getBoundingClientRect().left; var oneLine = links[0].getBoundingClientRect().height; dd.style.width = Math.ceil(links[3].getBoundingClientRect().right - left) + 1 + 'px'; var bad = [], tops = {}, box = dd.getBoundingClientRect();Array.prototype.forEach.call(links, function (a) { var r = a.getBoundingClientRect(); tops[Math.round(r.top)] = 1; if (r.height > oneLine + 1) bad.push(a.textContent + ' split across lines'); if (r.right > box.right + 1) bad.push(a.textContent + ' past the edge'); if (r.left < box.left - 1) bad.push(a.textContent + ' past the start'); }); var lines = Object.keys(tops).length; return lines < 2 ? 'did not wrap' : bad.length ? bad.join(' | ') : 'ok ' + lines + ' lines'; }; true
 
 # --- the Category view's Scenes column -------------------------------------
 eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
@@ -16,7 +16,7 @@ wait !document.getElementById('production-panel').hidden
 wait document.querySelectorAll('#production-list .tag-entity .tag-scene').length === 14
 eval window.__cat = probe(document.querySelector('#production-list .tag-entity .tag-scenes'))
 expect window.__cat.indexOf('ok ') === 0
-expect document.querySelector('#production-list .tag-entity .tag-scenes').textContent.indexOf('A 1 2 3') === 0
+expect document.querySelector('#production-list .tag-entity .tag-scenes').textContent.indexOf('A.1 A.2 A.3') === 0
 expect document.querySelector('#production-list .tag-entity .tag-scenes').textContent.indexOf(',') === -1
 shot 256-scene-list-commas
 
@@ -37,7 +37,7 @@ jsclick #production-modes [data-group="shoot"]
 wait document.querySelectorAll('#production-list .shoot-group').length === 2
 expect Array.from(document.querySelectorAll('#production-list .shoot-group:first-child .shoot-scene h4')).map(e=>e.textContent).join('|') === 'Scene A|Scene B · Market'
 expect Array.from(document.querySelectorAll('#production-list .shoot-group:first-child .shoot-beat')).length === 47
-expect Array.from(document.querySelectorAll('#production-list .shoot-group:first-child .shoot-beat')).slice(0,3).map(e=>e.textContent).join('|') === '1|3|5'
+expect Array.from(document.querySelectorAll('#production-list .shoot-group:first-child .shoot-beat')).slice(0,3).map(e=>e.textContent).join('|') === 'A.1|A.3|A.5'
 expect document.querySelector('#production-list .shoot-group:first-child .shoot-progress').textContent.includes('1 of 47 filmed')
 eval document.querySelector('#rows .cell-editable[data-id="d13"]').focus(); true
 expect document.querySelector('#production-list .shoot-beat[data-row="d13"]').matches('.is-current.is-shot[aria-current="true"]')

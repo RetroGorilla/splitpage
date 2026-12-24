@@ -92,7 +92,7 @@ export function createRowPatcher(input: RowPatchParts) {
     for (let i = 0; i < PATCHED_PARTS.length; i++) {
       const k = PATCHED_PARTS[i] as PatchedPart;
       if (k === "gutter" && sig.gutter.st === p.gutter.st && sig.gutter.meta === p.gutter.meta) {
-        if (sig.gutter.num === p.gutter.num && sig.gutter.short === p.gutter.short) continue;
+        if (sig.gutter.num === p.gutter.num) continue;
         renumber = planBeatLabels(childWithClass(rowEl, "gutter"), p.gutter, peer);
         if (renumber) continue;
       }
@@ -136,7 +136,7 @@ export function createRowPatcher(input: RowPatchParts) {
     // why: typing and stamps can change a beat without a table paint, so its drawn record must still match
     if (!sig || !beat || !sameRecord(sig.row, row) || sig.gutter.stampExpires <= now || sig.gutter.colour !== input.personColour(row)) return null;
     const number = beatGutterNumber(beat);
-    if (sig.gutter.num === number.num && sig.gutter.short === number.short) return () => { commitShell(rowEl, sig.cls); };
+    if (sig.gutter.num === number.num) return () => { commitShell(rowEl, sig.cls); };
     const gutter = { ...sig.gutter, ...number };
     const relabel = planBeatLabels(childWithClass(rowEl, "gutter"), gutter, peer);
     return relabel && (() => {
