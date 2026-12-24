@@ -1,18 +1,18 @@
 import { beforeOutsideChange } from "../../adapters/collab/native/script.ts";
 import type { openNativeSession } from "../../adapters/collab/native/session.ts";
-import type { NativeEditStamp, NativeReplaceAllRange, NativeTextRange, NativeTextTarget, NativeUndoPoint, NativeUndoSelectionInput } from "../../adapters/collab/native/text-commands.ts";
+import type { NativeEditStamp, NativeTextRange, NativeTextTarget, NativeUndoPoint, NativeUndoSelectionInput } from "../../adapters/collab/native/text-commands.ts";
+import type { NativeReplaceAllRange } from "../../adapters/collab/native/replace-all-input.ts";
 import { REWRITE_CELL_CHANGED } from "../../application/commands/document-edit.ts";
 import type { ReportPort } from "../../application/session/ports.ts";
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
 import { normalizeScenes, storedSceneName } from "../../core/document/scenes.ts";
-import { FLOW_REFUSALS, SCENE_NAME_MAX } from "../../core/flow/flow.ts";
-import { brollCellLines } from "../../core/production/broll.ts";
 import { replacementInsert } from "../../core/text/edits.ts";
 import { projection } from "../../core/text/runs.ts";
 import { searchablePieces } from "../../core/text/search.ts";
 import type { FindNativeAccess } from "../../features/find/ports.ts";
 import type { WriterSearchMatch } from "../../features/common/writer-find.ts";
 import { scriptCellOf } from "../richtext.ts";
+import { headingReplacementReason, skippedHeadingMatches } from "./native-find-headings.ts";
 import type { mountNativeSharedInput } from "./native-shared-input.ts";
 import { documentReader } from "./ports/document.ts";
 import { flags } from "./ports/preferences.ts";
@@ -33,7 +33,7 @@ type MatchRange = { readonly target: FindTextTarget; readonly start: number; rea
 type LocatedMatch = {
   readonly start: number;
   readonly end: number;
-  readonly before: NativeUndoSelectionInput;
+  readonly before: () => NativeUndoSelectionInput | null;
   readonly edit: NativeReplaceAllRange;
   readonly range?: NativeTextRange;
 };
@@ -45,7 +45,6 @@ type MatchSource = {
   text: string;
   cell: ReturnType<typeof scriptCellOf>;
   free: ReturnType<typeof searchablePieces>["free"];
-  keyedLines: ReturnType<typeof brollCellLines>;
 };
 
 function matchRange(match: WriterSearchMatch): MatchRange | null {
@@ -106,7 +105,7 @@ export function createNativeEditorFind({ native, session, input, editAttribution
         return typeof html === "string" && html === cellText(current, currentRows, hit.target) ? { ...hit, html } : null;
       };
       const projected = new Map<string, string>();
-      const capturePiece = (piece: SeenPiece, live: NativeRows): FoundMatch => {
+      const capturePiece = (piece: SeenPiece, live: NativeRows, immediate = false): FoundMatch => {
         if (!piece || piece === "unsupported") return piece;
         const { target, start, end, html } = piece, key = JSON.stringify(target);
         if (html !== cellText(live.doc, live.rows, target)) return null;
@@ -124,12 +123,20 @@ export function createNativeEditorFind({ native, session, input, editAttribution
         if (joined) {
           return { target, text: matched, locate: () => {
             const current = joined.locate();
-            return current && { ...current, before: joined.before,
+            return current && { ...current, before: () => joined.before,
               edit: { row: target.beat, cell: target.cell, ...current, projected: true } };
           } };
         }
         if (from.beat !== to.beat) return "unsupported";
-        const anchor = native.commands.anchorText({ ...target, beat: from.beat }, from.offset, to.offset);
+        const anchorText = () => native.commands.anchorText({ ...target, beat: from.beat }, from.offset, to.offset);
+        if (immediate && from.offset < to.offset) {
+          const edit = { row: from.beat, cell: target.cell, start: from.offset, end: to.offset };
+          return { target, text: matched, locate: () => ({ start, end, edit, before: () => {
+            const anchor = anchorText();
+            return anchor.kind === "anchored" ? anchor.range : null;
+          } }) };
+        }
+        const anchor = anchorText();
         if (anchor.kind === "anchored") {
           const { range } = anchor, intact = native.captureTextIdentity(range);
           if (!intact) return null;
@@ -146,7 +153,7 @@ export function createNativeEditorFind({ native, session, input, editAttribution
             const end = target.cell === "narration" ? native.narrationOffset(target.beat, { from: range.to }, -1)
               : target.cell === "visual" ? visualOffset(selection.head) : selection.head.offset;
             if (start === null || end === null || end <= start) return null;
-            return { start, end, before: range, range,
+            return { start, end, before: () => range, range,
               edit: { row: range.target.beat, cell: target.cell, start: selection.anchor.offset, end: selection.head.offset } };
           } };
         }
@@ -212,19 +219,26 @@ export function createNativeEditorFind({ native, session, input, editAttribution
         const owner = session(), typing = input();
         if (!owner || !typing || native.isClosingOrClosed()) return null;
         try {
-          const live = liveRows();
-          const hits = index === null ? seen.map((_, i) => anchored(i, live)) : [anchored(index, live)];
+          // why: admission can finish an open tag before Find can recover the offsets it showed
+          let anchoredHits: FoundMatch[][] | null = null;
+          if (index !== null) anchoredHits = [anchored(index, liveRows())];
+          else if (typing.buffered() || typing.emptied() || document.querySelector("[data-tag-editing]")) {
+            const live = liveRows();
+            anchoredHits = seen.map((_, i) => anchored(i, live));
+          }
           const admission = owner.admit();
           if (admission?.kind === "failed") throw admission.error;
           if (admission) { if (!admission.notified) typing.refuseCommand(admission.reason); return null; }
           if (!editAllowed()) { owner.refuse(UNAVAILABLE); return null; }
           if (typing.beforePress()) return null;
-          if (hits.some(group => group.includes("unsupported"))) {
+          const current = liveRows();
+          const hits = anchoredHits ?? seen.map((group, i) => found[i] ?? group.map(piece => capturePiece(piece, current, true)));
+          if (index !== null && hits[0]?.includes("unsupported")) {
             owner.refuse(UNAVAILABLE);
             return null;
           }
 
-          const doc = native.document(), rows = new Map(doc.rows.map(row => [row.id, row]));
+          const { doc, rows } = current;
           const read = new Map<string, MatchSource>();
           const locate = (hit: FoundMatch) => {
             if (!hit || hit === "unsupported") return [];
@@ -241,8 +255,6 @@ export function createNativeEditorFind({ native, session, input, editAttribution
                 text: target.cell === "name" ? html : projection(cell),
                 cell,
                 free: searchablePieces(cell).free,
-                keyedLines: target.cell === "visual" && cell.some(run => run.atom === "broll")
-                  ? brollCellLines(cell).filter(line => line.items.some(item => item.atom)) : [],
               };
               read.set(key, source);
             }
@@ -252,7 +264,7 @@ export function createNativeEditorFind({ native, session, input, editAttribution
           };
           const order = hits.some(group => group.length > 1) ? new Map(doc.rows.map((row, i) => [row.id, i])) : null;
           const headings = new Set(order ? normalizeScenes(doc.sections)?.map(scene => scene.firstSceneId) : []);
-          const groups = hits.flatMap(group => {
+          let groups = hits.flatMap(group => {
             const parts = group.flatMap(locate);
             if (!parts[0] || parts.length !== group.length) return [];
             if (!order || parts.length === 1) return [parts];
@@ -271,45 +283,45 @@ export function createNativeEditorFind({ native, session, input, editAttribution
             }
             return [parts];
           });
-          const valid = groups.flat();
-          if (valid.some(({ source, start, end }) => source.keyedLines.some(line => start < line.end && end > line.start))) {
-            owner.refuse(UNAVAILABLE);
-            return null;
-          }
+          const headingsSkipped = index === null ? skippedHeadingMatches(groups, text) : null;
+          if (headingsSkipped?.skipped.size) groups = groups.filter(([hit]) => hit && !headingsSkipped.skipped.has(hit));
+          const reason = headingsSkipped?.reason ?? "";
+          const left = (headingsSkipped?.skipped.size ?? 0) + hits.filter(group => group.includes("unsupported")).length;
           const leading = groups[0], first = leading?.[0];
           if (!leading || !first) {
             if (index !== null) owner.refuse(REWRITE_CELL_CHANGED);
             publish();
-            return 0;
+            return { changed: 0, left, reason };
           }
           const { target, start, end, source, range, before, edit } = first;
           let length = text.length;
           let step;
           if (index === null || !range || leading.length > 1) {
             if (edit.projected) length = replacementInsert(source.cell, start, end, text).length;
-            let selection = before;
+            let selection;
             if (leading.length > 1) {
               const last = leading.at(-1) ?? first;
               const anchor = native.anchorProjectedCaret(target.beat, false, start);
               const head = native.anchorProjectedCaret(last.target.beat, false, last.end);
               if (!anchor || !head) { owner.refuse(REWRITE_CELL_CHANGED); return null; }
               selection = { anchor, head };
-            }
+            } else selection = before();
+            if (!selection) { owner.refuse(REWRITE_CELL_CHANGED); return null; }
             const edits = groups.flatMap(group => group.map(({ edit }, i) => i ? { ...edit, continuation: true as const } : edit));
             step = native.commands.replaceAll.withSelection(selection, edits, text,
               index === null ? undefined : editAttribution());
           } else if (target.cell === "name") {
             const name = source.text.slice(0, start) + text + source.text.slice(end);
-            if ([...name].length > SCENE_NAME_MAX) { owner.refuse(FLOW_REFUSALS.sceneName); return null; }
-            if (!name.trim()) { owner.refuse(UNAVAILABLE); return null; }
+            const reason = headingReplacementReason(name);
+            if (reason) { owner.refuse(reason); return null; }
             step = native.commands.renameHeading.withSelection(range, range, text);
           } else {
             const insert = replacementInsert(source.cell, start, end, text);
             length = insert.length;
-            step = native.commands.replaceText.withSelection(range, range, insert.runs, editAttribution());
+            step = native.commands.replaceText.withSelection(range, range, insert.runs, editAttribution(), undefined, true);
           }
           if (step.result.kind === "refused" || step.result.kind === "recovery") { typing.refuseCommand(step.result.reason); return null; }
-          if (step.result.kind === "unchanged") return 0;
+          if (step.result.kind === "unchanged") return { changed: 0, left, reason };
           const landing = start + length;
           let after: NativeTextRange | null = null;
           if (target.cell === "narration" || edit.projected) {
@@ -327,7 +339,7 @@ export function createNativeEditorFind({ native, session, input, editAttribution
             if (selection) typing.show(selection);
             if (active instanceof HTMLElement && active.closest("#findbar")) active.focus({ preventScroll: true });
           }
-          return groups.length;
+          return { changed: groups.length, left, reason };
         } catch (error) {
           report(error);
           owner.refuse(UNAVAILABLE);

@@ -12,7 +12,7 @@ import { documentIdStamp, editStamp } from "../application/commands/save-stamps.
 import { renameTagCommand } from "../application/commands/production-records.ts";
 import { appActions } from "../bootstrap/wiring/ports/actions.ts";
 import { saveChanges, saveDoc, unsavedChanges, confirmSavedNow } from "../bootstrap/wiring/save-owners.ts";
-import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
+import { sharedUndoRoute, undoOwner } from "../bootstrap/wiring/undo.ts";
 import { documentTransitions } from "../bootstrap/wiring/transition-owners.ts";
 import { documentLocation, setHome } from "../bootstrap/wiring/location-owner.ts";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
@@ -25,6 +25,10 @@ import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { onPainted } from "../features/rows/render.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { soloUndo } from "./_solo-undo.mjs";
+import { openSolo } from "./_solo-format4.mjs";
+import { LONG_DEMO } from "../starters/index.ts";
+import { brollInCell } from "../core/production/broll.ts";
+import { scriptCellOf } from "../bootstrap/richtext.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -527,4 +531,62 @@ test("solo Format 4 Replace all takes the right words after a tag rename moved t
   await delay(0);
   document.getElementById("find-replace-all").click();
   assert.deepEqual(currentDocument().rows.map(row => row.audioText.replace(/<[^>]*>/g, "")), ["pot Very tall mug pot", "pot"]);
+});
+
+for (const format4 of [false, true]) for (const [needle, count, shot] of [["the", 196, "bs_ld_01"], ["and", 61, "bs_ld_05"]]) {
+  test(`${format4 ? "Format 4" : "legacy"} Replace all replaces "${needle}" in the demo, including B-roll descriptions`, t => {
+    resetToLegacy();
+    setSoloFormat4Enabled(format4);
+    adoptReplacement(migrateRows(structuredClone(LONG_DEMO.state)));
+    t.after(() => {
+      document.getElementById("find-close").click();
+      resetToLegacy();
+    });
+    assert.equal(nativeEditorActive(), format4);
+    const view = () => currentDocument().rows.map(({ audioText, visualText }) => [audioText, visualText]);
+    const before = view();
+    const shots = () => currentDocument().brollShots.map(({ id, name, desc }) => ({ id, name, desc }));
+    const priorShots = shots();
+    assert.equal(appActions.invoke("find", "menu").kind, "ran");
+    const input = document.getElementById("find-input");
+    input.value = needle;
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+    assert.equal(document.getElementById("find-count").textContent, `1 of ${count}`);
+    document.getElementById("replace-input").value = "XYZ";
+    document.getElementById("find-replace-all").click();
+    const description = currentDocument().rows.find(row => row.visualText.includes(shot)).visualText;
+    assert.match(description, new RegExp(`data-broll-id="${shot}"[^>]*>B-roll:</span>[^<]*XYZ`));
+    assert.equal((view().flat().join(" ").match(/XYZ/g) ?? []).length, count);
+    const editedShots = view().flatMap(([, visual]) => brollInCell(scriptCellOf(visual))).filter(({ name, desc }) => (name + desc).includes("XYZ"));
+    assert.ok(editedShots.length > 1);
+    for (const entry of editedShots) assert.deepEqual(shots().find(({ id }) => id === entry.id), entry);
+    document.getElementById("find-close").click();
+    if (format4) assert.equal(soloUndo.undo().ok, true);
+    else undoOwner().undo();
+    assert.deepEqual(view(), before);
+    assert.deepEqual(shots(), priorShots);
+  });
+}
+
+test("Format 4 Replace updates an existing shot description in the same undo step", t => {
+  const key = '<span class="broll-key" data-broll-id="S1" contenteditable="false">B-roll:</span>';
+  const visualText = key + " Wide<br>Close on the cup";
+  openSolo(t, {
+    schema: 5, title: "Shot", paragraphsDecided: true,
+    rows: [{ id: "r1", visualText, audioText: "" }],
+    brollShots: [{ id: "S1", name: "Wide", desc: "Close on the cup", origin: "script" }]
+  });
+  assert.equal(appActions.invoke("find", "menu").kind, "ran");
+  const close = () => document.getElementById("find-close").click();
+  t.after(close);
+  const input = document.getElementById("find-input");
+  input.value = "cup";
+  input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  document.getElementById("replace-input").value = "pot";
+  document.getElementById("find-replace").click();
+  assert.deepEqual([currentDocument().rows[0].visualText, currentDocument().brollShots[0].desc],
+    [key + " Wide<br>Close on the pot", "Close on the pot"]);
+  close();
+  assert.equal(soloUndo.undo().ok, true);
+  assert.deepEqual([currentDocument().rows[0].visualText, currentDocument().brollShots[0].desc], [visualText, "Close on the cup"]);
 });
