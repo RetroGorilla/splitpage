@@ -12,7 +12,7 @@ import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
 import { adoptReplacement, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
-import { enterSharedSession, forceLeaveSharedSession, leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
+import { enterSharedSession, forceLeaveSharedSession, leaveRunningSharedSession, nativeOfflineReview } from "../bootstrap/wiring/shared-session.ts";
 import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
@@ -127,6 +127,14 @@ async function enter(t, view, legacy = false, rows = source) {
 }
 
 const remove = f => { f.receive(f.peer.commands.removeRows(["r2"])); };
+
+test("Put it back fills the emptied beat that is still there instead of adding a second", async t => {
+  const f = await enter(t, "Split", false, [source[0], ["r2", "", ""], source[2]]);
+  const saved = { ...f.local.readBeat("r2"), narration: [{ text: "late ", marks: {} }],
+    placement: { scene: null, left: "r1", right: "r3", sceneOrder: ["r1", "r2", "r3"] } };
+  assert.equal(nativeOfflineReview().putBack(saved, true), true);
+  await f.agree([source[0], ["r2", "late ", ""], source[2]]);
+});
 
 for (const view of ["Split", "Writer"]) {
   for (const [label, from, to] of [["at the start", 0, 0], ["in the middle", 4, 4], ["at the end", 10, 10], ["over selected words", 0, 4]]) {

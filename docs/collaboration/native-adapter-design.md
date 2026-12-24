@@ -1670,7 +1670,7 @@ someone else changed or removed. "Put it back" makes a fresh beat from what the 
   their edits return if the remover undoes, and a tag lost that way goes untold (E16; appendix I).
 - **A restore is the exception:** it clears Undo, so someone online is offered the words they added to a beat the
   restore removed, if the relay had not acknowledged them. That offer keeps its own card, and once dismissed or put
-  back it is not made again. Words still in the input box get only the discarded-typing warning.
+  back it is not made again until those words have been saved. Words still in the input box get only the discarded-typing warning.
 
 ## 10. Races on one row under undo
 

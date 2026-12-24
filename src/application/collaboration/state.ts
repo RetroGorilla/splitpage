@@ -213,9 +213,16 @@ export function createCollaborationState(): CollaborationState {
   const listeners = new Set<(snapshot: CollaborationSnapshot) => void>();
   const restoring = new Set<OfflineClashEntry>();
   const restoreOffers = new Map<string, { readonly key: string; closed: boolean }>();
+  let offered = 0, restoredThrough = 0;
+
+  // why: only words the relay has not saved can come back by themselves, so later the same words are a new loss
+  function forgetAnswered(): void {
+    for (const [words, offer] of restoreOffers) if (offer.closed) restoreOffers.delete(words);
+  }
 
   function close(entry: OfflineClashEntry): void {
     for (const offer of restoreOffers.values()) if (offer.key === entry.id) offer.closed = true;
+    if (current.relay.serverSaved) forgetAnswered();
   }
 
   function update(next: CollaborationSnapshot): void {
@@ -238,6 +245,7 @@ export function createCollaborationState(): CollaborationState {
     },
     enter(initial) {
       restoreOffers.clear();
+      restoredThrough = 0;
       update({
         active: true,
         localPending: !!initial?.localPending,
@@ -254,6 +262,7 @@ export function createCollaborationState(): CollaborationState {
     },
     leave() {
       restoreOffers.clear();
+      restoredThrough = 0;
       update(IDLE_COLLABORATION_SNAPSHOT);
     },
     setLocalPending(pending) {
@@ -270,6 +279,7 @@ export function createCollaborationState(): CollaborationState {
         ...current,
         relay: freezeRelay({ ...relay, reopenRequired: current.relay.reopenRequired || relay.reopenRequired })
       });
+      if (current.relay.serverSaved) forgetAnswered();
     },
     setPictures(pictures) {
       if (!current.active || current.passwordRecoveryCheck) return;
@@ -324,6 +334,10 @@ export function createCollaborationState(): CollaborationState {
       });
     },
     noteRestore(beforeSequence, removed = []) {
+      if (beforeSequence > restoredThrough) {
+        restoredThrough = beforeSequence;
+        forgetAnswered();
+      }
       if (current.active) update({ ...current, restoredSequence: beforeSequence });
       state.setOfflineClashes(removed);
     },
@@ -338,7 +352,7 @@ export function createCollaborationState(): CollaborationState {
         let offer = restoreOffers.get(words);
         // why: the unacknowledged words come back on reconnect, and must not replace another card or return once answered
         if (!offer && restore && words) {
-          offer = { key: id + "#restore" + restoreOffers.size, closed: false };
+          offer = { key: id + "#restore" + offered++, closed: false };
           restoreOffers.set(words, offer);
         }
         if (offer?.closed) continue;

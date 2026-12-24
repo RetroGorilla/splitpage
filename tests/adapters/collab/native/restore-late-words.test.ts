@@ -49,6 +49,7 @@ async function room(t: TestContext) {
     const relay = openFormat4Relay(session, {
       url: await bridge.listen(), name: scriptId, token, readOnly, sessionOptions: options,
       onEvent(event) {
+        if (event.kind === "status") app.setRelay(event.status);
         if (event.kind === "restored") {
           restores++;
           app.noteRestore(event.beforeSequence, event.removed);
@@ -123,6 +124,13 @@ async function room(t: TestContext) {
 
   return {
     ben, ann, viewer, settled,
+    version,
+    async beforeRestore() {
+      const cuts = (await http.list(t.signal)).cuts as unknown as { sequence: number; beforeRestore?: unknown }[];
+      const cut = cuts.find(one => one.beforeRestore);
+      assert.ok(cut);
+      return cut.sequence;
+    },
     async newBeat(after: string) {
       const added = ben.session.commands.insertAdjacentBeat(after, "below");
       assert.equal(added.kind, "written");
@@ -131,12 +139,13 @@ async function room(t: TestContext) {
       await settled();
       return id;
     },
-    async restore(during: () => void = () => {}) {
+    async restore(during: () => void = () => {}, target = version) {
+      const seen = everyone.map(one => one.restores());
       const proposal = prepareNativeHistoryRestore(await ben.relay.readHistoryBase(t.signal),
-        new Uint8Array(await http.read(version, t.signal) as Uint8Array));
+        new Uint8Array(await http.read(target, t.signal) as Uint8Array));
       during();
-      assert.equal(await http.restore(version, proposal, "Ben", t.signal), "restored");
-      await until(() => everyone.every(one => one.restores() === 1));
+      assert.equal(await http.restore(target, proposal, "Ben", t.signal), "restored");
+      await until(() => everyone.every((one, index) => one.restores() > (seen[index] ?? 0)));
     },
     async finish() {
       everyone.forEach(one => one.release());
@@ -234,4 +243,56 @@ test("a restore offer leaves the unanswered offline card for the same beat", { t
   assert.deepEqual(ann.cards().map(card => card[0]), ["offline", "restore"]);
   assert.deepEqual(ann.cards()[0], offline[0]);
   await finish();
+});
+
+test("the same words lost again by a later restore are offered again", { timeout: 60_000 }, async t => {
+  const { ann, newBeat, restore, beforeRestore, finish } = await room(t);
+  const newer = await newBeat("B");
+  await restore(() => { ann.hold(); ann.type(newer, "late "); });
+  ann.app.dismissOfflineClashes(true);
+  await finish();
+  await restore(() => {}, await beforeRestore());
+  await finish();
+  assert.equal(ann.text(newer), "theirs ");
+  await restore(() => { ann.hold(); ann.type(newer, "late "); });
+  assert.deepEqual(ann.cards(), [["restore", "late theirs ", false]]);
+  await finish();
+});
+
+test("an ordinary offline notice for words once offered and dismissed still shows", { timeout: 60_000 }, async t => {
+  const { ben, ann, newBeat, settled, restore, beforeRestore, finish } = await room(t);
+  const newer = await newBeat("B");
+  await restore(() => { ann.hold(); ann.type(newer, "late "); });
+  ann.app.dismissOfflineClashes(true);
+  await finish();
+  await restore(() => {}, await beforeRestore());
+  await finish();
+  ann.hold();
+  ann.type(newer, "late ");
+  assert.equal(ben.session.commands.removeRows([newer]).kind, "written");
+  await ben.saved();
+  await ann.reconnect();
+  await settled();
+  assert.deepEqual(ann.cards(), [["offline", "late theirs ", false]]);
+});
+
+test("words typed into the split half of a removed beat are offered", { timeout: 60_000 }, async t => {
+  const { ben, ann, viewer, newBeat, restore, finish } = await room(t);
+  const newer = await newBeat("B");
+  let half = "";
+  await restore(() => {
+    ann.hold();
+    const end = ann.session.commands.anchorText({ beat: newer, cell: "narration" }, 7, 7);
+    assert.equal(end.kind, "anchored");
+    const split = ann.session.commands.splitRow(end.range);
+    assert.equal(split.kind, "written");
+    half = (split as { created: string }).created;
+    ann.type(half, "late ");
+  });
+  assert.deepEqual(ann.cards(), [["restore", "late ", false]]);
+  assert.equal(ann.app.snapshot().offlineClashes[0]?.mine?.id, half);
+  await finish();
+  assert.equal(ann.text(newer), undefined);
+  assert.equal(ann.text(half), "");
+  assert.deepEqual([ben.cards(), viewer.cards()], [[], []]);
 });

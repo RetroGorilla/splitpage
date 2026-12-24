@@ -20,7 +20,7 @@ export function mountOfflineReviewFeature(window: Window): { readonly dispose: (
       if (writer) writer.caret(id, 0);
       else window.document.querySelector('#rows .row[data-id="' + cssAttr(id) + '"]')?.scrollIntoView({ block: "center" });
     },
-    putBack: entry => collaborationState().restoreOfflineClash(entry, beat => nativeOfflineReview()?.putBack(beat) ?? false)
+    putBack: entry => collaborationState().restoreOfflineClash(entry, beat => nativeOfflineReview()?.putBack(beat, entry.restore) ?? false)
   });
   const stopReplacement = documentReader.onReplaced(dismiss);
   return { dispose: () => { stopReplacement(); review.dispose(); } };
