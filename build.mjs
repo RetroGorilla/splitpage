@@ -69,6 +69,7 @@ export const scrubInvitationFragment = `let splitpageInvitation = null, splitpag
     const [script, extra] = url.searchParams.getAll("join");
     const token = url.hash.slice(1);
     url.hash = "";
+    url.searchParams.delete("join");
     history.replaceState(history.state, "", url.href);
     if (extra === undefined && /^[A-Za-z0-9_-]{1,64}$/.test(script) && /${SCRIPT_TOKEN.source}/.test(token)) {
       splitpageInvitation = { script, token };

@@ -49,6 +49,14 @@ function acquire(locks: Pick<LockManager, "request">, name: string): Promise<(()
   });
 }
 
+export async function heldBrowserReplicas(
+  locks: Pick<LockManager, "query"> | undefined = globalThis.navigator?.locks
+): Promise<Set<string>> {
+  const prefix = `${DATABASE}:`;
+  const held = (await locks?.query())?.held ?? [];
+  return new Set(held.flatMap(lock => lock.name?.startsWith(prefix) ? [lock.name.slice(prefix.length)] : []));
+}
+
 function openDatabase(factory: IDBFactory, name = DATABASE, version = DATABASE_VERSION): Promise<IDBDatabase | NativeLocalStoreFailure> {
   return new Promise((resolve, reject) => {
     const request = factory.open(name, version);
