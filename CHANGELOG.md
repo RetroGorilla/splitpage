@@ -84,10 +84,10 @@ Packaging titles (narration keeps them) when it edits them or saves the file.
 ### Fixed
 
 **Saving, version history and opening files**
-- Saving and replacing a script in the browser: the last words reach the file
-  they belong to, unsaved words stay within reach when the file is deleted or
-  replaced, a reload reopens that tab's script, and the tab asks before it closes
-  during a save.
+- Saving and replacing a script in the browser: the last words of an ordinary
+  **Save** reach its file, unsaved words stay within reach when the file is
+  deleted or replaced, a reload reopens that tab's script, and the tab asks
+  before it closes during a save.
 - Replacing a script while a slow save runs no longer puts the older script back
   over a newer one or ignores Ctrl+S in the new script.
 - When two browser tabs save the same file at the same moment, the second one
