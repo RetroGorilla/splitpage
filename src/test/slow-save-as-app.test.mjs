@@ -12,7 +12,7 @@ import { historyOwner } from "../bootstrap/wiring/history.ts";
 import { currentHome, documentLocation, setHome } from "../bootstrap/wiring/location-owner.ts";
 import { autoSavePolicy, confirmSavedNow, requestSave, savesWriting, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
-import { openDocument } from "../bootstrap/wiring/transition-owners.ts";
+import { documentTransitions, openDocument } from "../bootstrap/wiring/transition-owners.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -128,7 +128,7 @@ testOnBothEditors("a Save As that fails after its script was left says so", asyn
   assert.equal(startNewScript(), true);
   await landed(copy, save);
   assert.equal(copy.commits.length, 0);
-  assert.equal(told().filter((text) => /^Could not save the previous script to copy\.splitpage — /.test(text)).length, 1);
+  assert.equal(told().filter((text) => /^Could not save to copy\.splitpage — /.test(text)).length, 1);
 });
 
 for (const pressed of [false, true]) testOnBothEditors("with autosave off, words typed during a Save As " + (pressed ? "reach the new file when Ctrl+S was pressed" : "stay in Version history"), async (t) => {
@@ -161,6 +161,41 @@ testOnBothEditors("a Save As that fails while its script stays open keeps the wo
   copy.failNext("close", new Error("No space."));
   assert.equal((await landed(copy, save)).kind, "failed");
   assert.deepEqual([currentHome().handle === original.handle, unsavedChanges(), autoSavePolicy().pending()], [true, true, true]);
+});
+
+for (const first of ["Save As", "Save"]) testOnBothEditors("a Save As that waits for a " + first + " says so when its script is left before it began", async (t) => {
+  await begin(t);
+  const original = createHeldFileHandle({ name: "original.splitpage", text: bytes(script("Pilot")) });
+  await open(original);
+  document.getElementById("toast-host").replaceChildren();
+  edit("Before.");
+  const copy = heldCopy(t, "copy.splitpage", "close");
+  const held = first === "Save" ? original : copy;
+  if (held === original) {
+    original.holdOp("close");
+    t.after(() => { original.gates.releaseAll("file.close"); });
+  }
+  const save = requestSave({ kind: first === "Save" ? "save" : "saveAs" });
+  await held.arrivedAt("close");
+  let picks = 0;
+  window.showSaveFilePicker = async () => { picks++; return copy.handle; };
+  const waiting = [requestSave({ kind: "saveAs" }), requestSave({ kind: "saveAs" })];
+  assert.equal(startNewScript(), true);
+  await landed(held, save);
+  assert.deepEqual((await Promise.all(waiting)).map(({ kind }) => kind), ["obsolete", "obsolete"]);
+  assert.equal(picks, 0);
+  assert.equal(told().filter((text) => text.includes("The copy you asked for was not saved, because another script or version was opened while it waited for the last save.")).length, 1);
+});
+
+testOnBothEditors("a Save As that fails after a version of its script was restored does not call it the previous script", async (t) => {
+  const { copy, save, docId } = await savingAs(t);
+  copy.failNext("close", new Error("No space."));
+  documentTransitions().restore({ from: { document: script("Pilot", docId) } });
+  assert.equal(currentDocument().docId, docId, "setup: the script itself is still the one on screen");
+  await landed(copy, save);
+  assert.equal(copy.commits.length, 0);
+  assert.equal(told().filter((text) => /^Could not save to copy\.splitpage — /.test(text)).length, 1);
+  assert.equal(told().some((text) => text.includes("previous script")), false);
 });
 
 testOnBothEditors("a second Save As to another file waits for the first and holds every word", async (t) => {

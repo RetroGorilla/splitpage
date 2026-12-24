@@ -50,6 +50,7 @@ export interface SaveWriterPort<R> {
 
 export interface SaveReportPort<R> {
   readonly obsolete: (request: R, here: boolean) => void;
+  readonly neverRun?: (request: R) => void;
 }
 
 export interface SaveCoordinatorPorts<R> {
@@ -239,6 +240,7 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
     const epoch = ports.ownership.capture().epoch;
     while (entry && entry.epoch !== epoch) {
       ports.report.obsolete(entry.request, false);
+      ports.report.neverRun?.(entry.request);
       entry.settle({ kind: "obsolete", here: false });
       entry = queue.entries.shift();
     }

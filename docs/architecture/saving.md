@@ -298,7 +298,7 @@ A Save that was waiting when a shared script opened can still be refused because
 
 What this does not cover:
 
-- A second Save As that waits for the first is dropped without a notice when its script is left.
+- A Save As that waits for an earlier save is dropped when its script is left, before any file is picked. A notice says so once that earlier save ends (`COPY_NEVER_BEGUN`). If it never ends, nothing says so.
 - On the desktop, closing the tab before the first write lands ends the page that would write the last words. They are in Version history.
 - Writes from another tab or window are not listed. A browser download has no destination to compare.
 

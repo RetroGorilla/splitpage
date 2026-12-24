@@ -371,7 +371,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
   const stopped = (failure?: string): WriterResult => {
     if (picked && job.alive() && !job.sameDocument() && !refusedThere) {
       const name = picked.handle.name;
-      showToast(failure ? "Could not save the previous script to " + name + " — " + failure : replacedBeforeSaved(name), failure ? "error" : "warn");
+      showToast(failure ? "Could not save to " + name + " — " + failure : replacedBeforeSaved(name), failure ? "error" : "warn");
     }
     return CANCELLED;
   };

@@ -164,7 +164,9 @@ for (const mode of ["standalone", "shared"] as const) {
     assert.deepEqual(h.remembered, []);
     assert.deepEqual(h.effects, []);
     assert.equal(h.location.home(), home);
-    assert.deepEqual(h.notices.shown, []);
+    assert.deepEqual(h.notices.shown.map(({ message, kind, label, action }) => [message, kind, label, action]), [[
+      "Nothing was saved to copy.splitpage, because another script or version was opened before the file was written.", "warn", undefined, undefined
+    ]]);
     assert.equal(h.clock.armed(), 0);
   });
 
@@ -180,7 +182,9 @@ for (const mode of ["standalone", "shared"] as const) {
     assert.deepEqual(h.writes, [["copy.splitpage", "Captured standalone text."]]);
     assert.deepEqual(h.remembered, []);
     assert.deepEqual(h.effects, []);
-    assert.deepEqual(h.notices.shown, []);
+    assert.deepEqual(h.notices.shown.map(({ message, kind, label, action }) => [message, kind, label, action]), [[
+      "Could not save to copy.splitpage — write failed.", "error", undefined, undefined
+    ]]);
     assert.equal(h.clock.armed(), 0);
   });
 
