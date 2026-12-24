@@ -1,6 +1,7 @@
 # What moves with the header and the theme. A theme change reaches the ground and the
 # text in one frame, the rundown's ruler fades where it stands, and minimising the
-# rundown carries the script to its new place instead of jumping there.
+# rundown carries the script to its new place instead of jumping there. In the Production
+# and Post sheets, which fill the window, that glide shows no page scroll bar.
 
 open
 viewport 1440 900
@@ -40,3 +41,26 @@ expect Math.max(...tops)-Math.min(...tops)<=far+1
 eval flip()
 expect far<1 || places>=3
 expect Math.max(...tops)-Math.min(...tops)<=far+1
+
+# --- the sheets fill the window, and the glide does not make the page scroll ---
+eval scrollTo(0,0);true
+still scrollY
+eval window.size=()=>frames(()=>Q('.rundown-toggle').click(),()=>({page:document.documentElement.clientWidth+'x'+document.documentElement.scrollHeight,top:Math.round(box('#workspace').top)})).then(s=>{window.pages=[...new Set(s.map(f=>f.page))];window.places=new Set(s.map(f=>f.top)).size;return pages.join(' | ')+', places '+places});true
+click #btn-production
+wait document.body.classList.contains('ws-sheet') && !Q('#workspace').hidden
+still
+eval size()
+expect Q('#rundown').classList.contains('is-min') && places>=4
+expect pages.length===1 && pages[0]==='1440x900'
+eval size()
+expect !Q('#rundown').classList.contains('is-min') && places>=4
+expect pages.length===1 && pages[0]==='1440x900'
+click #btn-post
+wait Q('#btn-post').getAttribute('aria-pressed')==='true' && document.body.classList.contains('ws-sheet')
+still
+eval size()
+expect Q('#rundown').classList.contains('is-min') && places>=4
+expect pages.length===1 && pages[0]==='1440x900'
+eval size()
+expect !Q('#rundown').classList.contains('is-min') && places>=4
+expect pages.length===1 && pages[0]==='1440x900'

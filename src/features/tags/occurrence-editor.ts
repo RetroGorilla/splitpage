@@ -206,6 +206,7 @@ export function createTagOccurrenceEditor(ports: {
   }
 
   life.listen(document, "mousedown", event => {
+    if (button.contains(event.target)) follow.press();
     if (event.target.closest("#tag-edit-action, .wr-flow-visual-tag")) { event.preventDefault(); return; }
     const tag = event.target.closest<HTMLElement>(".tag-anchor");
     const targetCell = tag && occurrenceCellOf(tag);

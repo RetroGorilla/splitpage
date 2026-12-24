@@ -1,3 +1,4 @@
+import { addListener } from "../common/listeners.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { occurrenceCellOf, placeOccurrenceButton } from "./occurrence-dom.ts";
 
@@ -11,14 +12,30 @@ function movesWith(animation: Animation, tag: Element): boolean {
 }
 
 export function followOccurrence(button: HTMLButtonElement, shown: () => { readonly tag: HTMLElement | null; readonly editing: boolean }) {
-  const life = createViewLifetime(window);
-  const Observer = (window as Realm).ResizeObserver;
-  const resized = Observer ? new Observer(() => { place(); follow(); }) : null;
+  let watching: ReturnType<typeof createViewLifetime> | null = null;
+  let resized: ResizeObserver | null = null;
   let watched: Element | null = null;
+  let release: (() => void) | null = null;
   let frame = 0;
-  let held = false;
+
+  function stop(): void {
+    watching?.dispose();
+    watching = null;
+    resized?.disconnect();
+    resized = null;
+    watched = null;
+    if (frame) window.cancelAnimationFrame(frame);
+    frame = 0;
+  }
 
   function watch(from: Element | null): void {
+    if (!watching) {
+      const Observer = (window as Realm).ResizeObserver;
+      resized = Observer ? new Observer(() => { place(); follow(); }) : null;
+      watching = createViewLifetime(window);
+      watching.listen(window, "scroll", follow, { capture: true, passive: true });
+      watching.listen(window, "resize", follow);
+    }
     if (!resized || watched === from) return;
     watched = from;
     resized.disconnect();
@@ -28,11 +45,11 @@ export function followOccurrence(button: HTMLButtonElement, shown: () => { reado
 
   function place(): void {
     // why: a button that moves between press and release gets no click, so it waits for the release
-    if (held && !button.hidden) return;
+    if (release && !button.hidden) return;
     const { tag, editing } = shown();
     if (!tag?.isConnected || !occurrenceCellOf(tag) || !tag.getClientRects().length) {
       if (!button.hidden) button.hidden = true;
-      watch(null);
+      stop();
       return;
     }
     watch(tag.parentElement);
@@ -40,23 +57,26 @@ export function followOccurrence(button: HTMLButtonElement, shown: () => { reado
   }
 
   function follow(): void {
-    if (frame || button.hidden || typeof window.requestAnimationFrame !== "function") return;
+    if (button.hidden) { stop(); return; }
+    if (frame || typeof window.requestAnimationFrame !== "function") return;
     frame = window.requestAnimationFrame(() => {
       frame = 0;
-      if (!life.active() || button.hidden) return;
+      if (button.hidden) { stop(); return; }
       place();
       const { tag } = shown();
       if (tag && document.getAnimations?.().some(animation => movesWith(animation, tag))) follow();
     });
   }
 
-  life.listen(window, "scroll", follow, { capture: true, passive: true });
-  life.listen(window, "resize", follow);
-  life.listen(window, "mousedown", event => { held = event.target === button; }, true);
-  life.listen(window, "mouseup", () => { if (held) { held = false; follow(); } }, true);
-  life.release(() => {
-    resized?.disconnect();
-    if (frame) window.cancelAnimationFrame(frame);
-  });
-  return { place, held: () => held, dispose: life.dispose };
+  function letGo(): void {
+    release?.();
+    release = null;
+  }
+
+  function press(): void {
+    letGo();
+    release = addListener(window, "mouseup", () => { letGo(); follow(); }, true);
+  }
+
+  return { place, press, held: () => release !== null, dispose(): void { letGo(); stop(); } };
 }
