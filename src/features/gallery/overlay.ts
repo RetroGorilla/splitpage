@@ -100,7 +100,7 @@ export function closeGalleryOverlay() {
   hold = null;
   const layer = modal();
   const body = document.getElementById("gallery-body") as HTMLElement;
-  body.querySelectorAll("video").forEach(video => { video.pause(); });
+  body.querySelectorAll("video").forEach(video => { video.pause(); video.remove(); });
   body.querySelectorAll("iframe").forEach(player => { player.remove(); });
   setShown(layer, false);
   whenFaded(layer, () => { if (layer.hidden) body.innerHTML = ""; });

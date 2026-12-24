@@ -70,7 +70,7 @@ test("gallery overlay: closing stops the players at once and keeps the pictures 
   const first = fakeFade(modal);
   closeGalleryOverlay();
   assert.deepEqual([modal.hidden, modal.inert, paused], [true, true, 1]);
-  assert.equal(body.querySelector("iframe"), null);
+  assert.equal(body.querySelector("video, iframe"), null);
   assert.ok(body.querySelector('[data-gact="add"]'), "the dialog keeps its size while it fades");
   openGalleryOverlay("r1", 0, false);
   await first.end();
