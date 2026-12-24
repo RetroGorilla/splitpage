@@ -1,13 +1,8 @@
-# An item that came with a pasted label has no list entry yet. Its note, typed
-# with real keys, is kept whole while the first letter makes the entry, and it
-# renames both before and after that: in a shared script, then in one's own.
 open
 wait document.querySelector('#rows .row')
 eval window.setup=function(){window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=s=>document.querySelector(s);F.openFile(new File([JSON.stringify({schema:2,title:'Pasted items',paragraphsDecided:true,rows:[{id:'r1',audioText:'One',visualText:'Wide',status:'todo'}],productionTags:[],comments:[]})],'pasted.splitpage'));window.doc=()=>F.state();window.paste=function(name){var cell=Q('#rows .cell-editable[data-id="r1"][data-field="audioText"]'),clip=new DataTransfer();clip.setData('text/html','<span class="tag-anchor" data-tag-cat="prop" data-tag-name="'+name+'" contenteditable="false">'+name+'</span>');clip.setData('text/plain',name);cell.focus();getSelection().collapse(cell.firstChild,0);return !cell.dispatchEvent(new ClipboardEvent('paste',{bubbles:true,cancelable:true,clipboardData:clip}));};window.item=n=>doc().productionTags.find(t=>t&&t.name===n);window.L=(a,k)=>'#production-list [data-action="'+a+'"][data-key="prop '+k+'"]';window.note=k=>Q('#production-list .tag-notes-input[data-key="prop '+k+'"]');window.show=function(k){if(document.getElementById('production-panel').hidden)window.__desktopTest.runMenuCommand('panel-production');Q('#production-modes [data-group="cat"]').click();if(!note(k))Q(L('tag-expand',k)).click();note(k).focus();return document.activeElement===note(k);};window.rename=function(k){Q(L('tag-rename',k)).click();var i=Q('#production-list .tag-rename-input');i.focus();i.setSelectionRange(i.value.length,i.value.length);return true;};window.warned=()=>Q('#toast-host .toast.warn:not(.is-leaving)')!==null;};true
 eval sessionStorage.setItem('setup',setup.toString());setup();true
 wait F.state().title==='Pasted items'
-
-# ===== a shared script ============================================================
 eval S.enter()
 wait S.read().peer!==null
 eval window.doc=()=>S.read().app;window.same=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);true
@@ -29,8 +24,6 @@ press  two
 key Enter
 wait same()&&!!item('Lamp two')
 expect !item('Lamp')&&doc().rows[0].audioText.includes('>Lamp two<')&&!warned()
-
-# ===== a script of one's own ======================================================
 open
 wait document.querySelector('#rows .row')
 eval (0,eval)('('+sessionStorage.getItem('setup')+')()');true

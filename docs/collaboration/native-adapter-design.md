@@ -1410,7 +1410,9 @@ included, creates the entry, and `tagKeys` maps the shown ID to it, so an open c
 The entry stays after Undo, like any other. An item that shares its original name with a renamed entry is an item of its
 own and does not join that entry.
 An ID whose record is gone leads to the item that now stands under its original name, and only when there is none to the
-renamed or merged entry. The reader works this out once; the panels, shot props and commands all use its answer.
+renamed or merged entry. When several items came from that name and none stands under it, the ID leads to none of them:
+an open draft is offered for copying and a command is refused. The reader works this out once; the panels, shot props and
+commands all use its answer.
 [Shared rename tests](../../tests/adapters/collab/native/tag-rename-shared.test.ts) and the
 [open box tests](../../src/test/open-boxes-app.test.mjs) cover both.
 

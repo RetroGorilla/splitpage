@@ -1131,6 +1131,40 @@ test("a rename typed on a second item of an old name stays with it when a co-wri
   assert.ok(now.includes("Cord") && now.includes("Rope two!") && !now.includes("Rope"), now.join());
 });
 
+for (const [where, box, start, kept] of [
+  ["the Production panel", "#production-list .tag-rename-input", () => {
+    production("prop rope");
+    click('#production-list [data-action="tag-rename"][data-key="prop rope"]');
+  }, () => assert.match(need(".typed-unsaved").textContent, /Rope two/)],
+  ["the item side panel", '#workspace .tag-insp [data-field="rename"]', () => {
+    openWorkspace("production", "items");
+    openWorkspaceInspector("prop rope");
+    click('#workspace .tag-insp [data-act="rename"]');
+  }, offer => assert.deepEqual(offer.mock.calls.map(call => call.arguments[2]), ["Copy changes"])]
+]) test(`a rename typed in ${where} on a second item of an old name never moves to the first when a co-writer renames the second`, async t => {
+  await open(t, SHARED);
+  const offer = t.mock.method(notices, "showAction", () => {});
+  const peer = change => assert.equal(hook.nativePeer.registry(change).kind, "written");
+  const renamed = (id, name) => peer({ kind: "set", collection: "tags", ids: [id], fields: { name } });
+  await pasteRope();
+  const shown = ropeOf().id;
+  peer({ kind: "updateTags", tags: [{ cat: "prop", name: "Rope" }], fields: { notes: "first" } });
+  await redrawn();
+  renamed(ropeOf().id, "Cord");
+  await redrawn();
+  await pasteRope();
+  assert.equal(ropeOf().id, shown);
+  start();
+  put(need(box));
+  type(" two");
+  renamed(shown, "Line");
+  await redrawn();
+  assert.equal(find(box), null);
+  kept(offer);
+  const now = names(currentDocument().productionTags);
+  assert.ok(now.includes("Cord") && now.includes("Line") && !now.includes("Rope two"), now.join());
+});
+
 test("a shared Inspector follows its own rename and opens a newly added B-roll shot", async t => {
   await open(t, SHARED);
   const root = "#workspace .tag-insp";

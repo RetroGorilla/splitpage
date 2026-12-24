@@ -95,21 +95,33 @@ function retiredTags(roots: Pick<NativeRoots, "tags" | "tagKeys">): readonly (re
 
 function followRetired(retired: ReturnType<typeof retiredTags>, stored: DocumentShape["productionTags"], derived: readonly DocumentTag[],
   folds: ReadonlyMap<string, readonly string[]>, roots: Pick<NativeRoots, "tags" | "tagKeys">): ReadonlyMap<string, readonly string[]> {
-  const named = new Map<string, readonly string[]>(), renamed = new Map<string, readonly string[]>(), groups = new Map(folds);
-  const keep = (items: typeof named, key: string, ids: readonly string[]) => {
-    const prior = items.get(key);
-    if (!prior || String(ids[0]) < String(prior[0])) items.set(key, ids);
+  const named = new Map<string, readonly string[]>(), came = new Map<string, readonly string[] | null>(), groups = new Map(folds);
+  const members = new Map<string, readonly string[]>();
+  const claim = (key: string, ids: readonly string[]) => {
+    const prior = came.get(key);
+    came.set(key, prior === undefined || prior?.[0] === ids[0] ? ids : null);
   };
   for (const tag of stored) {
     if (!tag?.id || !roots.tags.has(tag.id)) continue;
     const ids = folds.get(tag.id) ?? Object.freeze([tag.id]), key = registryKey(tag.cat, tag.name);
-    keep(named, key, ids);
-    keep(renamed, roots.tagKeys.get(tag.id) ?? key, ids);
+    members.set(tag.id, ids);
+    named.set(key, ids);
+    claim(roots.tagKeys.get(tag.id) ?? key, ids);
+  }
+  for (const [id, key] of roots.tagKeys) {
+    const seen = new Set<string>();
+    let at: unknown = id;
+    while (typeof at === "string" && !members.has(at) && !seen.has(at)) {
+      seen.add(at);
+      at = roots.tags.get(at)?.get("mergedInto");
+    }
+    const ids = typeof at === "string" ? members.get(at) : undefined;
+    if (ids) claim(key, ids);
   }
   for (const { id, cat, name } of derived) if (id) named.set(registryKey(cat, name), Object.freeze([id]));
-  // why: an item that stands under the old name is the one meant, and only without it the renamed item
+  // why: the item standing under the old name is the one meant; of several that came from it, none can be told apart
   for (const [id, key] of retired) {
-    const living = named.get(key) ?? renamed.get(key);
+    const living = named.get(key) ?? came.get(key);
     if (!living) continue;
     groups.set(id, living);
     for (const member of living) groups.set(member, living);
