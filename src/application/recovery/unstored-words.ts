@@ -41,7 +41,7 @@ export interface UnstoredWordsPorts {
 // why: these words are in no file and in no stored version, so closing the window would lose them
 export function createUnstoredWords(ports: UnstoredWordsPorts) {
   const unstored = new Set<UnstoredWords>();
-  const opened: UnstoredWords[] = [];
+  const answered: UnstoredWords[] = [];
 
   function remove(words: UnstoredWords): void {
     if (unstored.delete(words)) ports.changed();
@@ -60,7 +60,7 @@ export function createUnstoredWords(ports: UnstoredWordsPorts) {
       shown: function (notice) { words.notice = notice; },
       done: function () {
         remove(words);
-        opened.push(words);
+        answered.push(words);
       }
     });
   }
@@ -96,9 +96,9 @@ export function createUnstoredWords(ports: UnstoredWordsPorts) {
 
   return Object.freeze({
     any: function (): boolean { return unstored.size > 0; },
-    // why: a Save of these words may fail only after they were opened, and must not offer them again
-    opened: function (doc: ValidatedDocument, epoch: number): boolean {
-      return opened.some(function (words) { return same(words, doc, epoch); });
+    // why: a Save can fail after the writer answered for these words, and must not offer them again
+    answered: function (doc: ValidatedDocument, epoch: number): boolean {
+      return answered.some(function (words) { return same(words, doc, epoch); });
     },
     left: function (words: UnstoredWords, stored: Promise<UndoPointTicket | null>, carried: Promise<boolean>, lost: Promise<string | null> | null): void {
       unstored.add(words);

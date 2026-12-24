@@ -142,7 +142,7 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
   function offer(given: NotSavedOffer): void {
     const { key } = given;
     const discard = key === null ? undefined : { label: "Discard", run: function () { given.done?.(); forget(key); } };
-    const notice = ports.notices.showAction(given.message, "warn", OPEN_AS_NEW, function () { void open(given); }, true, discard);
+    const notice = ports.notices.showAction(given.message, "warn", OPEN_AS_NEW, function () { void open(given); }, true, discard, key === null ? given.done : undefined);
     if (key !== null) offered.set(key, notice);
     given.shown?.(notice);
   }
@@ -270,7 +270,7 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
     keep: async function (doc: ValidatedDocument, fileName: string | undefined, why: NotSavedReason, epoch: number): Promise<void> {
       const refusal = { fileName, why };
       const text = left.get(doc.docId);
-      if (dealtWith.has(doc.docId) || words.opened(doc, epoch) || (text && kept.settledElsewhere(text.record && recordKey(text.record)))) {
+      if (dealtWith.has(doc.docId) || words.answered(doc, epoch) || (text && kept.settledElsewhere(text.record && recordKey(text.record)))) {
         if (active) ports.notices.show(refused(refusal, doc, writingNamed(doc)), "warn");
         return;
       }

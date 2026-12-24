@@ -249,6 +249,43 @@ testOnBothEditors("Close Tab and Quit see outgoing words while their history wri
   }
 });
 
+testOnBothEditors("dismissing unstored words from an untitled script clears the desktop close warning", async t => {
+  const { fake } = await blankDesktopTab("b");
+  setAutoSaveEnabled(false);
+  const id = fake._addFile("chosen.splitpage", scriptText("Chosen", "c"));
+  fake.openFileDialog = async () => ({ id, name: "chosen.splitpage" });
+  await window.__historyTest.idle();
+  t.mock.method(fake, "historyPut", async () => ({ ok: false, code: "quota" }));
+  const digest = crypto.subtle.digest.bind(crypto.subtle);
+  const picture = Promise.withResolvers(), release = Promise.withResolvers();
+  t.mock.method(crypto.subtle, "digest", async (algorithm, bytes) => {
+    if (bytes.byteLength === 68) { picture.resolve(); await release.promise; }
+    return digest(algorithm, bytes);
+  });
+  const opening = localFilesOwner().openLocalFile();
+  const offers = () => [...document.querySelectorAll(".toast:not(.is-leaving)")];
+  try {
+    await picture.promise;
+    replaceNarration("Words typed in the untitled script");
+    release.resolve();
+    await opening;
+    await window.__historyTest.idle();
+    await new Promise(resolve => setImmediate(resolve));
+    const shown = offers().find(toast => toast.querySelector(".toast-action")?.textContent === "Open as a new script");
+    assert.ok(shown, offers().map(toast => toast.textContent).join(" | "));
+    assert.match(shown.textContent, /Its text could not be kept/);
+    assert.equal(currentDocument().title, "Chosen");
+    assert.equal(fake._lastDocState.dirty, true);
+    shown.querySelector(".toast-dismiss").click();
+    assert.equal(leftWordsUnstored(), false, "dismissing the offer answers for the outgoing words");
+    assert.equal(fake._lastDocState.dirty, false);
+  } finally {
+    release.resolve();
+    await opening;
+    await window.__historyTest.idle();
+  }
+});
+
 testOnBothEditors("a startup draft whose file arrives after a drop stays available for the next launch", async t => {
   const { fake } = await blankDesktopTab("d");
   const disk = scriptText("Draft", "d");
