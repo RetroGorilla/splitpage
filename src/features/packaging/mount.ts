@@ -3,7 +3,7 @@ import type { Packaging } from "../../core/document/packaging.ts";
 import { createPackagingBoard } from "./board.ts";
 import { createLostWords } from "./lost-words.ts";
 import type { TextBox } from "../common/open-boxes.ts";
-import { createPackagingMarkup } from "./markup.ts";
+import { createPackagingMarkup, markupBoxes } from "./markup.ts";
 import type { PackagingMarkup } from "./markup.ts";
 import { createPackagingRail } from "./rail.ts";
 import { createPackagingTitles } from "./titles.ts";
@@ -206,7 +206,7 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
     },
     shown,
     markupOpen,
-    boxes: [titles.boxes, board.boxes],
+    boxes: [titles.boxes, board.boxes, markupBoxes(() => markup)],
     dispose: function () {
       if (disposed) return;
       disposed = true;

@@ -5,7 +5,7 @@ import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { drawMarks } from "../common/mark-editor.ts";
 import { boxName, openBoxGroup, showStored, touched } from "../common/open-boxes.ts";
 import type { TextBox } from "../common/open-boxes.ts";
-import { carriesFiles, dataTransferFiles, element, icon, iconButton, keepFieldFocus, letterFor, reconcile, targetIndex } from "./parts.ts";
+import { carriesFiles, dataTransferFiles, element, icon, iconButton, keepFieldFocus, letterFor, reconcile, targetIndex, writeTileField } from "./parts.ts";
 import type { PackagingContext } from "./parts.ts";
 
 export interface PackagingBoard {
@@ -218,10 +218,8 @@ export function createPackagingBoard(ctx: PackagingContext): PackagingBoard {
   }
 
   function commitField(field: TextBox): void {
-    const thumb = thumbOf(field), value = field.value;
-    if (!thumb || !touched(field)) return;
-    const named = field.matches(".pk-tile-name"), { renameThumbnail, setThumbnailNote } = ctx.ports.writers;
-    if (value === (named ? thumb.name : thumb.note) || (named ? renameThumbnail : setThumbnailNote)(thumb.id, value)) field.defaultValue = value;
+    const thumb = thumbOf(field);
+    if (thumb && touched(field)) writeTileField(field, thumb, ctx.ports);
   }
 
   function fieldName(what: string, box: TextBox): string {

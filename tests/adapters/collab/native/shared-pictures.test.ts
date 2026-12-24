@@ -126,11 +126,24 @@ test("a guest tracks and requires a packaging thumbnail, and its saved copy inli
     production: [], commentNumbers: {}, broll: []
   });
   assert.deepEqual(fileImagesMissing(captured), []);
-  const saved = JSON.parse(buildSplitpageFile(captured)) as { packaging: { thumbnails: Record<string, unknown>[] } };
+  const cold = buildSplitpageFile(captured);
+  blobStore.retainDataUrls(references.required);
+  t.after(() => blobStore.retainDataUrls([]));
+  assert.equal(buildSplitpageFile(captured), cold);
+  assert.equal(buildSplitpageFile(captured), cold);
+  const dataUrl = "data:image/png;base64," + Buffer.from(cover).toString("base64");
+  assert.equal(blobStore.cachedDataUrlChars(), dataUrl.length);
+  const saved = JSON.parse(cold) as { packaging: { thumbnails: Record<string, unknown>[] } };
   const thumbnail = saved.packaging.thumbnails[0];
   assert.ok(thumbnail);
-  assert.match(String(thumbnail.visualImage), /^data:image\/png;base64,/);
+  assert.equal(thumbnail.visualImage, dataUrl);
   assert.equal(thumbnail.imageRef, undefined);
+
+  const plain = buildExportDocument(enterSharedDocument({ ...guest.reader.document(), packaging: undefined }),
+    "2026-01-01T00:00:00Z", { production: [], commentNumbers: {}, broll: [] });
+  const withoutPictures = buildSplitpageFile(plain);
+  blobStore.retainDataUrls([]);
+  assert.equal(buildSplitpageFile(plain), withoutPictures);
 });
 
 test("a thumbnail added in the shared session is required by a guest, inlined in its saved copy, and tracked after removal", { timeout: 5000 }, async t => {

@@ -78,8 +78,8 @@ export interface FileSavingPorts {
   readonly pictures: Pick<PictureStore, "ensureBytes">;
   readonly exports: Pick<ExportKit, "captureExportDocument">;
   readonly formats: {
-    readonly buildSplitpage: (doc: ExportDocument) => string;
-    readonly buildMarkdown: (doc: ExportDocument) => string;
+    readonly buildSplitpage: (doc: ExportDocument, livePictures?: readonly string[]) => string;
+    readonly buildMarkdown: (doc: ExportDocument, livePictures?: readonly string[]) => string;
     readonly imagesMissing: (doc: ExportDocument) => readonly string[];
   };
   readonly files: FileSaveTargets;
