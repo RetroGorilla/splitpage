@@ -1913,7 +1913,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     pasteSharedPictureCaption(cell, files, text, html, {
       target: beatPasteTarget, preparePictures, native, admissionRefusal, refuse: refuseCommand,
       isActive: () => active, canPasteBeats, isShared: () => !!sharedSession(),
-      readVideoFiles: async (items, source) => (await readScriptMedia(items, source)).attach.filter(item => item.kind === "videoFile"),
+      readVideoFiles: async (items, source) => (await readScriptMedia(items, source, cell.getAttribute("data-id") ?? "")).attach.filter(item => item.kind === "videoFile"),
       warn: message => { notices.show(message, "warn"); }, inline: inlineText
     });
 

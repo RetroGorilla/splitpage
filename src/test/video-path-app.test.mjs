@@ -85,10 +85,12 @@ function clip(name, size) {
   return new window.File([new Uint8Array(size)], name, { type: "video/mp4" });
 }
 
-testOnBothEditors("equal names and sizes on two beats keep their own browser playback sources", async () => {
-  await open(script());
+testOnBothEditors("equal names and sizes on two beats keep their own browser playback sources", async t => {
   const first = new window.File(["red!"], "same-size.webm", { type: "video/webm", lastModified: 100 });
   const second = new window.File(["blue"], first.name, { type: first.type, lastModified: first.lastModified });
+  const oldLink = { name: first.name, size: first.size, poster: true };
+  const doc = script([...script().rows, { id: "r3", audioText: "Old link.", imageLinks: [oldLink] }]);
+  await open({ ...doc, title: "Same-name clips on " + t.name });
   const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
   let playing = false;
   function player(rowId) {
@@ -117,7 +119,18 @@ testOnBothEditors("equal names and sizes on two beats keep their own browser pla
     await until(() => links("r2").length === 1, "the second video link");
     assert.equal(player("r1"), "blob:first");
     assert.equal(player("r2"), "blob:second");
+    await reopenSaved();
+    assert.deepEqual(links("r3"), [oldLink]);
+    openGalleryOverlay("r3", 0);
+    assert.equal(document.querySelector('#gallery-body [data-gact="play"]'), null, "a saved name-only link does not borrow another beat's file");
+    closeGalleryOverlay();
+    assert.equal(player("r1"), "blob:first");
+    assert.equal(player("r2"), "blob:second");
+    dropVideo("r3", first, null);
+    await until(() => videoFiles.has(oldLink, { rowId: "r3" }), "the reattached file's grant");
+    assert.equal(player("r3"), "blob:first", "dropping the file again makes the saved clip playable");
   } finally {
+    closeGalleryOverlay();
     URL.createObjectURL = create;
     URL.revokeObjectURL = revoke;
   }

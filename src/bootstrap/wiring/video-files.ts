@@ -22,9 +22,9 @@ function running(): VideoFileMount {
 
 export const videoFiles: VideoFiles = {
   movedPath: (path) => running().movedPath(path),
-  grant: (file, link) => running().grant(file, link),
-  has: (link) => running().has(link),
-  url: (link) => running().url(link),
+  grant: (file, link, scope) => running().grant(file, link, scope),
+  has: (link, scope) => running().has(link, scope),
+  url: (link, scope) => running().url(link, scope),
   releaseUrls: () => running().releaseUrls(),
   openFile: (link) => running().openFile(link),
   openGallery: (rowId, slot, key) => running().openGallery(rowId, slot, key),
