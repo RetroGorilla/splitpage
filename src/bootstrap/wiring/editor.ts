@@ -287,6 +287,11 @@ const editorToolbarPorts: EditorToolbarPorts = {
 const caretToolbarPorts: CaretToolbarPorts = {
   comment: capabilities.comment,
   chromeBottom: chromeBottom,
+  scriptRight: function () {
+    // why: offsetWidth, not the panel's left edge, which is off the window while the panel slides in
+    const panel = document.querySelector<HTMLElement>(".comments-panel:not([hidden])");
+    return document.documentElement.clientWidth - (panel?.offsetWidth ?? 0);
+  },
   narrow: function () { return typeof window.matchMedia === "function" && window.matchMedia("(max-width: 760px)").matches; },
   typedListOpen: function () { return !!tagGhost; }
 };

@@ -570,17 +570,30 @@ function updatePrompterLayout(): void {
 function fitPrompterBar(): boolean {
   if (!ports.state.isOpen()) return false;
   const el = document.getElementById("prompter") as HTMLElement;
-  const was = el.classList.contains("pp-bar-compact");
-  el.classList.toggle("pp-bar-compact", barNeedsCompact(el));
-  return was !== el.classList.contains("pp-bar-compact");
+  const was = el.className;
+  sizePrompterBar(el);
+  return was !== el.className;
 }
 
-function barNeedsCompact(el: HTMLElement): boolean {
+function sizePrompterBar(el: HTMLElement): void {
   const bar = el.querySelector<HTMLElement>(".prompter-bar");
-  if (!bar || typeof window.matchMedia !== "function" || window.matchMedia(PHONE_BAR_QUERY).matches) return false;
-  if (window.matchMedia(SHORT_WINDOW_QUERY).matches) return true;
-  if (controlsHidden) return el.classList.contains("pp-bar-compact");
-  el.classList.remove("pp-bar-compact");
+  const sized = bar && typeof window.matchMedia === "function" && !window.matchMedia(PHONE_BAR_QUERY).matches ? bar : null;
+  const short = !!sized && window.matchMedia(SHORT_WINDOW_QUERY).matches;
+  if (sized && controlsHidden) {
+    if (short) el.classList.add("pp-bar-compact");
+    return;
+  }
+  const tighter = ["pp-bar-tight", "pp-bar-tighter"];
+  el.classList.remove("pp-bar-compact", ...tighter);
+  if (!sized || (!short && !barOverflows(el, sized))) return;
+  el.classList.add("pp-bar-compact");
+  if (!barOverflows(el, sized)) return;
+  const fits = tighter.some(name => { el.classList.add(name); return !barOverflows(el, sized); });
+  // why: a bar that wraps even at its tightest keeps the compact labels
+  if (!fits) el.classList.remove(...tighter);
+}
+
+function barOverflows(el: HTMLElement, bar: HTMLElement): boolean {
   el.classList.add("pp-bar-measure");
   const contentRight = bar.getBoundingClientRect().right - (parseFloat(getComputedStyle(bar).paddingRight) || 0);
   const overflows = bar.scrollWidth > bar.clientWidth + 1 || Array.prototype.some.call(bar.children, function (child: Element) {

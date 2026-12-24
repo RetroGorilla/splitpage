@@ -117,6 +117,34 @@ expect document.getElementById('tour-card').getBoundingClientRect().right <= inn
 jsclick #tour-skip
 wait document.getElementById('tour-overlay').hidden == true
 
+# --- the tagging reference opens on step 2 without covering the card --------
+# Beside it where there is room; above it where it is a sheet across the bottom.
+viewport reset
+wait innerWidth > 1000
+eval window.__clear = function () { var c = document.getElementById('tour-card').getBoundingClientRect(), t = document.getElementById('tagging-help').getBoundingClientRect(), n = document.getElementById('tour-next').getBoundingClientRect(); var hit = document.elementFromPoint(n.left + n.width / 2, n.top + n.height / 2); var over = Math.min(c.right, t.right) > Math.max(c.left, t.left) && Math.min(c.bottom, t.bottom) > Math.max(c.top, t.top); return (hit && hit.id === 'tour-next' && !over && c.left >= 0 && c.top >= 0 && c.right <= innerWidth && c.bottom <= innerHeight) ? 'clear' : 'card ' + c.left + '-' + c.right + ' x ' + c.top + '-' + c.bottom + ', reference ' + t.left + '-' + t.right + ' x ' + t.top + '-' + t.bottom + ', Next hit ' + (hit && (hit.id || hit.className)); }
+viewport 1100 800
+wait innerWidth === 1100
+jsclick #btn-file
+jsclick #file-menu [data-file-action="tour"]
+wait document.getElementById('tour-overlay').hidden == false
+jsclick #tour-next
+wait __step(2) && document.getElementById('tagging-help').hidden == false
+wait __settled()
+expect __clear() == clear
+jsclick #tour-skip
+wait document.getElementById('tour-overlay').hidden == true
+viewport 600 800
+wait innerWidth === 600
+jsclick #btn-file
+jsclick #file-menu [data-file-action="tour"]
+wait document.getElementById('tour-overlay').hidden == false
+jsclick #tour-next
+wait __step(2) && document.getElementById('tagging-help').hidden == false
+wait __settled()
+expect __clear() == clear
+jsclick #tour-skip
+wait document.getElementById('tour-overlay').hidden == true
+
 # --- "Read more" pauses the tour, it does not end it ------------------------
 # Reading the section a step points at is part of taking the tour. The guide
 # opens over it, the tour waits, and closing the guide puts the reader back
