@@ -300,7 +300,7 @@ A Save that was waiting when a shared script opened can still be refused because
 What this does not cover:
 
 - A Save As that waits for an earlier save is dropped when its script is left, before any file is picked. A notice says so once that earlier save ends (`COPY_NEVER_BEGUN`). If it never ends, nothing says so.
-- On the desktop, closing the tab before the first write lands ends the page that would write the last words. They are in Version history.
+- On the desktop, a script left while its save was still being written is not asked about when its tab or window closes, or on quit. The first write still lands, for up to 5 seconds on quit, but the page that would write the last words is gone. They are in Version history. A save in place and a Save As do the same.
 - Writes from another tab or window are not listed. A browser download has no destination to compare.
 
 Tests: `src/test/saving-leftovers-app.test.mjs` on both editor engines.
