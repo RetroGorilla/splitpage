@@ -173,7 +173,7 @@ function createTabCommands(deps: TabCommandsDependencies) {
     ], window.win);
   }
 
-  return { remember, closeAsked, closeCancelled, reopen, goTo, menu, showTabMenu };
+  return { remember, closeAsked, closeCancelled, cancelClose, reopen, goTo, menu, showTabMenu };
 }
 
 export type { createTabCommands };

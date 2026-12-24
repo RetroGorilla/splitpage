@@ -377,6 +377,7 @@ test("one queue per destination: saves for different places do not wait on each 
   nth(w, 1).answer(SAVED);
   await turns();
   assert.equal(w.coordinator.running(), false);
+  assert.deepEqual(w.running, [true, true, true, false], "every change in how many are writing is told, not only the first and last");
 });
 
 test("each destination keeps its own confirmed generation and baseline", () => {
@@ -442,7 +443,7 @@ test("stop: queued saves settle cancelled, a running write settles from its own 
   assert.equal(w.calls, 0, "no port was called after the stop");
   assert.equal(w.pending.length, 2, "the queued save never wrote");
   assert.deepEqual(w.obsolete, []);
-  assert.deepEqual(w.running, [true], "a stop does not report the controls idle through a released port");
+  assert.deepEqual(w.running, [true, true], "a stop does not report the controls idle through a released port");
   w.coordinator.stop();
 });
 

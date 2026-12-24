@@ -3,7 +3,7 @@ import type { FileConflicts } from "../../../application/save/file-conflict.ts";
 import type { AutoSaveReads, FileWriteInFlight, FileWritesInFlight, SaveConfirmation, SaveState } from "../../../application/save/save-state.ts";
 import type { ActiveWrite, PickedWrite } from "../../../application/save/coordinator.ts";
 import type { SaveChangeNotes } from "../../../application/save/session-effects.ts";
-import { autoSavePolicy, autoSaveTarget, confirmSavedNow, fileConflicts as liveFileConflicts, noteSaveChange, onFileWritten, onSaveChange, resumeAutoSave, saveBusy, savesWriting, scheduleAutoSave, setAutoSaveEnabled, unsavedChanges } from "../save-owners.ts";
+import { autoSavePolicy, autoSaveTarget, confirmSavedNow, fileConflicts as liveFileConflicts, noteSaveChange, onFileWritten, onSaveChange, resumeAutoSave, saveBusy, saveBusyHere, savesWriting, scheduleAutoSave, setAutoSaveEnabled, unsavedChanges } from "../save-owners.ts";
 import { captureOperation, stillOwns } from "../transition-owners.ts";
 import { currentHome } from "../location-owner.ts";
 import { sameFile } from "../../../adapters/files/file-target.ts";
@@ -11,6 +11,7 @@ import { sameFile } from "../../../adapters/files/file-target.ts";
 export const saves: SaveState = {
   unsaved: () => unsavedChanges(),
   busy: () => saveBusy(),
+  busyHere: () => saveBusyHere(),
   onChange: (listener) => onSaveChange(listener),
   dueNow: () => { autoSavePolicy().dueNow(); },
   resume: () => { resumeAutoSave(); },

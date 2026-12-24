@@ -41,7 +41,7 @@ function setup() {
     opening: { open: async () => true },
     transitions: { startNew: (arrival) => ({ document: "document" in arrival.from ? arrival.from.document : doc, forkedFrom: null, kept: Promise.resolve(false) }) },
     notices: fakeNotices().notices,
-    saves: { busy: () => false, unsaved: () => false },
+    saves: { busyHere: () => false, unsaved: () => false },
     openBoxes: fakeOpenBoxes().boxes,
     saving: { confirmSavedNow: () => {} },
     preferences: { defaultWpm: () => 180, clock: () => "24" },

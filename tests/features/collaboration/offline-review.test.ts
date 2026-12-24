@@ -108,10 +108,10 @@ test("lost words are listed to copy, and the row goes when they are back in the 
     const gone = "Removed while you were offline";
     try {
       owner.enter();
-      const note = { id: "note", mine: null, words: { record: "item", field: "notes", text: "<b>two\nlines" } } as const;
+      const note = { id: "note", mine: null, words: { id: "note", record: "item", field: "notes", text: "<b>two\nlines" } } as const;
       owner.setOfflineClashes([
         note,
-        { id: "comment", mine: null, words: { record: "comment", field: "body", text: "<b>Bold</b> words<script>x</script>" } }
+        { id: "comment", mine: null, words: { id: "comment", record: "comment", field: "body", text: "<b>Bold</b> words<script>x</script>" } }
       ]);
       assert.equal(summary(), "2 changes to review");
       document.getElementById("collab-offline-review")?.click();
@@ -139,6 +139,26 @@ test("lost words are listed to copy, and the row goes when they are back in the 
       changed();
       assert.equal(banner?.hidden, true);
       assert.equal(dialog?.hidden, true);
+
+      live.clear();
+      owner.dismissOfflineClashes(true);
+      const removed = { ...note, restore: true } as const;
+      owner.noteRestore(1, [removed]);
+      document.getElementById("collab-offline-review")?.click();
+      assert.equal(document.getElementById("collab-offline-title")?.textContent, "A restore removed words you typed");
+      assert.deepEqual(cards(), [["Removed item", "Notes<b>two\nlines", "Removed by a restore"]]);
+      assert.equal(dialog?.querySelector(".merge-side-head")?.textContent, "Your copy");
+      assert.equal(dialog?.querySelector(".offline-review-restore"), null);
+      owner.setOfflineClashes([note]);
+      assert.equal(cards().length, 1);
+      owner.dismissOfflineClashes(true);
+      owner.setOfflineClashes([note]);
+      assert.equal(banner?.hidden, true);
+      owner.noteRestore(2, [removed]);
+      assert.equal(summary(), "1 change to review");
+      live.set("note", "<b>two\nlines");
+      changed();
+      assert.equal(banner?.hidden, true);
     } finally { view.dispose(); }
   });
 });

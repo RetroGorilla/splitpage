@@ -4,6 +4,7 @@ import type { TestContext } from "node:test";
 import * as Y from "yjs";
 import { dom } from "../../../../src/test/_dom.mjs";
 import { createCollaborationState } from "../../../../src/application/collaboration/state.ts";
+import type { OfflineWords } from "../../../../src/application/collaboration/offline-clashes.ts";
 import { documentToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import { openFormat4Relay } from "../../../../src/adapters/collab/format4/relay.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
@@ -147,7 +148,8 @@ function meet(ann: Session, ben: Session): void {
   assert.deepEqual(ann.document(), ben.document());
 }
 
-const told = (session: Session) => session.offlineNotice("returning").map(clash => clash.words ?? clash.id);
+const wordsRow = ({ record: name, field, text }: OfflineWords) => ({ record: name, field, text });
+const told = (session: Session) => session.offlineNotice("returning").map(clash => clash.words ? wordsRow(clash.words) : clash.id);
 const row = ({ words: [name, field] }: Loss, text: string) => ({ record: name, field, text });
 
 for (const format of FORMATS) for (const loss of LOSSES) test(`${format}, ${loss.name}: words lost to a deletion are in the notice, in the same tab and after a restart`, t => {
@@ -236,7 +238,7 @@ for (const format of FORMATS) test(`${format}: a heading Ben renamed is not Ann'
   }
 });
 
-for (const format of FORMATS) for (const loss of [HEADING, COMMENT, ITEM_NOTES]) test(`${format}, ${loss.name}: a restore while writers are online and offline gives each at most one row, with nothing to put back`, t => {
+for (const format of FORMATS) for (const loss of [HEADING, COMMENT, ITEM_NOTES]) test(`${format}, ${loss.name}: a restore while writers are online and offline gives each one row, with nothing to put back`, t => {
   const { ann, ben, version } = people(t, format), online = reopen(t, ann, 33);
   loss.write(ann, "Offline words");
   loss.write(online, "Online words");
@@ -248,13 +250,15 @@ for (const format of FORMATS) for (const loss of [HEADING, COMMENT, ITEM_NOTES])
     state.enter();
     meet(writer, ben);
     if (writer === online) state.noteRestore(1, writer.offlineNotice("restored"));
-    assert.deepEqual(state.snapshot().offlineClashes, []);
+    assert.equal(state.snapshot().offlineClashes.length, Number(writer === online));
     for (let reconnect = 0; reconnect < 2; reconnect++) {
       state.setOfflineClashes(writer.offlineNotice("returning"));
       const entry = only(state.snapshot().offlineClashes);
       assert.equal(state.snapshot().offlineClashes.length, 1);
-      assert.deepEqual(entry.words, row(loss, text));
-      assert.equal(entry.restore, undefined);
+      assert.ok(entry.words);
+      assert.deepEqual(wordsRow(entry.words), row(loss, text));
+      assert.equal(entry.restore, writer === online || undefined);
+      assert.equal(writer.pendingEdits?.readWords(entry.words.id, text), null);
       assert.equal(state.restoreOfflineClash(entry, () => assert.fail("Words are only copied")), false);
     }
   }
@@ -300,7 +304,7 @@ for (const format of FORMATS) for (const [how, byBen, byAnn] of EMPTIED) test(`$
     meet(current, ben);
     for (const copy of [current, reopen(t, current, 44)]) {
       assert.ok(!names(copy).includes("Ann's words"));
-      assert.deepEqual(copy.offlineNotice("returning").flatMap(clash => clash.words ?? []), [row(HEADING, "Ann's words")]);
+      assert.deepEqual(copy.offlineNotice("returning").flatMap(clash => clash.words ? wordsRow(clash.words) : []), [row(HEADING, "Ann's words")]);
     }
   }
 });
@@ -320,14 +324,88 @@ for (const format of FORMATS) test(`${format}: a renamed heading whose beats onl
     change(ben);
     meet(ann, ben);
     assert.ok(names(ann).includes("Ann's words"), String(at));
-    assert.deepEqual(ann.offlineNotice("returning").flatMap(clash => clash.words ?? []), [], String(at));
+    assert.deepEqual(ann.offlineNotice("returning").flatMap(clash => clash.words ? wordsRow(clash.words) : []), [], String(at));
   }
   const { ann, ben } = people(t, format);
   rename(ann, "Ann's words");
   archive(ann, ["B", "C"]);
   removeScene(ben);
   meet(ann, ben);
-  assert.deepEqual(ann.offlineNotice("returning").flatMap(clash => clash.words ?? []), [row(HEADING, "Ann's words")]);
+  assert.deepEqual(ann.offlineNotice("returning").flatMap(clash => clash.words ? wordsRow(clash.words) : []), [row(HEADING, "Ann's words")]);
+});
+
+const STORED = LOSSES.filter(loss => !loss.name.startsWith("new "));
+for (const format of FORMATS) for (const loss of STORED) test(`${format}, ${loss.name}: words added while a restore removes the record are listed, erased ones are not`, t => {
+  const { ann, ben, version } = people(t, format);
+  loss.write(ann, "Sent words");
+  meet(ann, ben);
+  ann.pendingEdits?.clearThrough(ann.pendingEdits.confirmationPoint());
+  const { update } = prepareNativeHistoryRestore(ben.encodeState(), version);
+  assert.ok(update);
+  const erased = reopen(t, ann, 33);
+  loss.write(erased, "Sent");
+  receive(erased, update);
+  assert.deepEqual(told(erased), [row(loss, "Sent")]);
+  assert.deepEqual(erased.offlineNotice("restored"), []);
+  loss.write(ann, "Late words");
+  receive(ann, update);
+  const listed = ann.offlineNotice("restored");
+  assert.deepEqual(listed.map(clash => clash.words && wordsRow(clash.words)), [row(loss, "Late words")]);
+  assert.ok(listed.every(clash => clash.restore && clash.mine === null));
+});
+
+for (const format of FORMATS) for (const loss of STORED) test(`${format}, ${loss.name}: a restore that keeps the record keeps words still on their way`, t => {
+  for (const client of [1024, 2 ** 32 - 1]) for (const restoreFirst of [true, false]) {
+    const { ann, ben } = people(t, format), version = Y.encodeSnapshotV2(Y.snapshot(ben.ydoc));
+    ann.ydoc.clientID = client;
+    loss.write(ben, "Newer text");
+    receive(ann, ben.encodeState());
+    const { update } = prepareNativeHistoryRestore(ben.encodeState(), version);
+    assert.ok(update);
+    loss.write(ann, "Late words");
+    const late = ann.encodeState();
+    receive(ann, update);
+    for (const next of restoreFirst ? [update, late] : [late, update]) receive(ben, next);
+    assert.deepEqual(ann.document(), ben.document());
+    assert.ok(JSON.stringify(ben.document()).includes("Late words"));
+    assert.ok(!JSON.stringify(ben.document()).includes("Newer text"));
+    assert.deepEqual(ann.offlineNotice("restored"), []);
+  }
+});
+
+for (const format of FORMATS) test(`${format}: a short replacement is listed after a restore, one erased span or a format change is not`, t => {
+  const cases = [
+    ["Ask the store whether it is not broken", "no", true], ["Can we cut this part? It feels slow", "cut it", true],
+    ["aaa", "aaaa", true], ["one two three", "one three", false], ["one two three", "two three", false],
+    ["one two three", "one", false], ["aaa", "aa", false], ["one two", "<strong>one</strong> two", false], ["one two", "<strong>one</strong>", false]
+  ] as const;
+  for (const [before, after, listed] of cases) {
+    const { ann, ben, version } = people(t, format);
+    COMMENT.write(ann, before);
+    meet(ann, ben);
+    ann.pendingEdits?.clearThrough(ann.pendingEdits.confirmationPoint());
+    COMMENT.write(ann, after);
+    const { update } = prepareNativeHistoryRestore(ben.encodeState(), version);
+    assert.ok(update);
+    receive(ann, update);
+    assert.equal(told(ann).length, 1, after);
+    assert.equal(ann.offlineNotice("restored").length, Number(listed), before + " -> " + after);
+  }
+});
+
+for (const format of FORMATS) test(`${format}: words typed into one item are listed when another item was shortened to the same text`, t => {
+  const { ann, ben, version } = people(t, format);
+  set(ann, "tags", item(ann), { notes: "broken lamp" });
+  const other = written(ann.commands.changeRegistry({ kind: "create", collection: "tags", fields: { name: "Mug", cat: "prop" } }));
+  assert.ok("created" in other && typeof other.created === "string");
+  meet(ann, ben);
+  ann.pendingEdits?.clearThrough(ann.pendingEdits.confirmationPoint());
+  set(ann, "tags", item(ann), { notes: "broken" });
+  set(ann, "tags", other.created, { notes: "broken" });
+  const { update } = prepareNativeHistoryRestore(ben.encodeState(), version);
+  assert.ok(update);
+  receive(ann, update);
+  assert.deepEqual(ann.offlineNotice("restored").map(clash => clash.words && wordsRow(clash.words)), [row(ITEM_NOTES, "broken")]);
 });
 
 const DOUBLES = [
