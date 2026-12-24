@@ -38,7 +38,8 @@ Packaging titles (narration keeps them) when it edits them or saves the file.
   strip. A choice you made before is kept.
 - In **Split**, the formatting toolbar sits above the text box and no longer
   covers the line you are typing on.
-- Beat numbers are written one way, `A.1`, everywhere.
+- Beat numbers are written one way, `A.1`. Only the full rundown strip, which
+  groups beats by scene, shows the plain number.
 - **Visual** and **Audio** column headers are coloured and underlined.
 - Buttons that discard work or cut someone off are red, switches are dark or light
   instead of blue or amber, text boxes are easier to see and drop-down lists
