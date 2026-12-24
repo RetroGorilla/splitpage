@@ -90,9 +90,11 @@ click #settings-modal label[for="settings-autosave"]
 expect F.autosave.enabled() === true
 
 # --- Rundown strip and script zoom: stored, and announced ------------------
-click #settings-modal label[for="settings-rundown-min"]
-expect localStorage.getItem('splitpage-rundown-min') === '1'
-expect window.__events.indexOf('splitpage-rundown-min=1') !== -1
+expect !window.__on('settings-rundown-full') && document.getElementById('rundown').classList.contains('is-min')
+click #settings-modal label[for="settings-rundown-full"]
+expect localStorage.getItem('splitpage-rundown-min') === '0'
+expect window.__events.indexOf('splitpage-rundown-min=0') !== -1
+expect !document.getElementById('rundown').classList.contains('is-min')
 eval window.__set('settings-script-scale', 150)
 expect localStorage.getItem('splitpage-script-scale') === '1.5'
 expect window.__events.indexOf('splitpage-script-scale=1.5') !== -1

@@ -17,6 +17,8 @@ open
 viewport 1200 700
 goto /index.html
 wait document.querySelectorAll('#rows .row').length > 0
+# the full strip, brought back from the thin line it starts as
+jsclick #rundown .rundown-toggle
 eval (function(){ window.F = window.__splitpageFormats; window.U = window.__undoTest; window.RT = window.__rundownTest; var rows = []; for (var i = 1; i <= 8; i++) { var words = []; for (var k = 0; k < 20 + i * 6; k++) words.push('line' + i + 'w' + k); rows.push({ id: 's' + i, visualText: 'Visual ' + i, audioText: words.join(' '), status: 'todo' }); } F.openFile(new File([JSON.stringify({ schema: 2, title: 'Drop suite', rows: rows })], 'drop-suite.splitpage')); return true; })()
 wait F.state().title === 'Drop suite' && document.querySelectorAll('#rundown .rd-block').length === 8
 sleep 300

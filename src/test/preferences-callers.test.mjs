@@ -43,14 +43,17 @@ document.addEventListener(PREF_EVENT, (e) => { heard.push(e.detail); });
 
 test("rundown toggles announce once to another listener and owner changes update its controls", () => {
   heard.length = 0;
-  toggleRundownMinimized();
   assert.equal(isRundownMinimized(), true);
-  assert.equal(preferences().rundownMin(), true);
+  toggleRundownMinimized();
+  assert.equal(isRundownMinimized(), false);
+  assert.equal(preferences().rundownMin(), false);
+  assert.equal(document.querySelector("#rundown .rundown-toggle").getAttribute("aria-expanded"), "true");
+  assert.equal(document.querySelector("#rundown .rundown-toggle").textContent, "Minimise rundown");
+  assert.deepEqual(heard, [{ key: "splitpage-rundown-min", value: "0" }]);
+  preferences().setRundownMin(true);
+  assert.equal(isRundownMinimized(), true);
   assert.equal(document.querySelector("#rundown .rundown-toggle").getAttribute("aria-expanded"), "false");
   assert.equal(document.querySelector("#rundown .rundown-toggle").textContent, "Show rundown");
-  assert.deepEqual(heard, [{ key: "splitpage-rundown-min", value: "1" }]);
-  preferences().setRundownMin(false);
-  assert.equal(isRundownMinimized(), false);
   assert.equal(heard.length, 2);
 });
 

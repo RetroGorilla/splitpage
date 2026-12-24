@@ -181,6 +181,8 @@ sleep 300
 expect __same()
 
 # --- a scene dragged by its grip onto the rundown strip (#185) -------------------------------
+jsclick #rundown .rundown-toggle
+wait document.querySelector('#rundown .rd-block')
 eval (function(){ window.__mkDrag = function(type, x, y, dt){ var ev = new DragEvent(type, {bubbles: true, cancelable: true, clientX: x, clientY: y, dataTransfer: dt}); return ev; }; window.pickUp = function(id){ var row = document.querySelector('#rows .row[data-id="' + id + '"]'); row.querySelector('[data-action="drag-grip"]').dispatchEvent(new MouseEvent('mousedown', {bubbles: true, cancelable: true})); window.__dt = new DataTransfer(); row.dispatchEvent(__mkDrag('dragstart', 50, 300, __dt)); window.__dragRow = row; return row.classList.contains('is-dragging'); }; window.dropAt = function(x){ var t = document.querySelector('#rundown .rundown-blocks'); var r = t.getBoundingClientRect(); t.dispatchEvent(__mkDrag('dragover', x, r.top + 18, __dt)); var ev = __mkDrag('drop', x, r.top + 18, __dt); t.dispatchEvent(ev); return ev.defaultPrevented; }; window.endDrag = function(){ if (window.__dragRow) window.__dragRow.dispatchEvent(__mkDrag('dragend', 0, 0, __dt)); }; return true; })()
 eval __arm()
 expect pickUp('r3')

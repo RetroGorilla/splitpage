@@ -7,6 +7,8 @@ open
 viewport 1440 900
 goto /index.html
 wait !!document.querySelector('#rows .row')
+# the full strip, brought back from the thin line it starts as
+jsclick #rundown .rundown-toggle
 eval window.F=window.__splitpageFormats;if(F.autosave.enabled())F.autosave.toggle();window.Q=s=>document.querySelector(s);window.box=s=>Q(s).getBoundingClientRect();F.openFile(new File([JSON.stringify({schema:5,title:'Motion',paragraphsDecided:true,rows:Array.from({length:14},(_,i)=>({id:'r'+(i+1),audioText:'Some words to read aloud here and more of them '+i,visualText:'Close on the old brass kettle'}))})],'m.splitpage')).then(()=>true)
 wait F.state().title==='Motion'
 still

@@ -76,6 +76,7 @@ test("#1186: an old document reorders, saves and reopens with identity, statuses
   assert.equal(document.querySelector("#rows .row-more").getAttribute("aria-label"), "Beat A.1 actions");
   const track = document.querySelector(".rundown-track");
   Object.defineProperty(track, "clientWidth", { configurable: true, value: 1200 });
+  document.querySelector("#rundown .rundown-toggle").click();
   renderRundown();
   assert.deepEqual(Array.from(document.querySelectorAll(".rd-num"), el => el.textContent), ["1", "1", "2", "1"]);
   assert.deepEqual(Array.from(document.querySelectorAll(".rd-block"), el => el.title.split(" · ")[0]), expected.map(n => "Beat " + n));
