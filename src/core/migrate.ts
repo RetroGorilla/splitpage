@@ -9,6 +9,7 @@ import type { GalleryOverflow, GalleryRow, ReportGalleryOverflow } from "./docum
 import { normalizeDocumentTitle } from "./document/file-title.ts";
 import { deriveDocId, docIdEmbeddedIn } from "./document/ids.ts";
 import { createLoadIds } from "./document/load-ids.ts";
+import { titleText } from "./document/packaging.ts";
 import { mediaComments } from "./document/media.ts";
 import type { CellMedia, MediaComment, MediaField, MediaRow } from "./document/media.ts";
 import type { IdSource, ImageSource } from "./document/ports.ts";
@@ -200,7 +201,45 @@ function shotRenamesFor(shots: readonly Bag[], rows: readonly ProductionRow[], r
   return wanted;
 }
 
-function readPackaging(p: Bag, images: ImageSource, mint: (prefix: string) => string): void {
+// why: normalizing drops the later record of a repeated id; rename it the same way on every read.
+function separateIds(items: Bag[], reserved: () => Set<string>): void {
+  const own = new Set(items.map(item => cleanId(item.id)));
+  const used = new Set<string>();
+  items.forEach(function (item) {
+    let id = cleanId(item.id);
+    if (!id) return;
+    if (used.has(id)) {
+      const taken = reserved();
+      let suffix = 0;
+      do { suffix++; } while (own.has(id + "-" + suffix) || taken.has(id + "-" + suffix));
+      id += "-" + suffix;
+      item.id = id;
+      taken.add(id);
+    }
+    used.add(id);
+  });
+}
+
+// why: a repaired heading must not take a beat from a heading that was readable before the repair.
+function repairSceneIds(s: Bag, rows: readonly Bag[], mint: (prefix: string) => string): void {
+  const beats = new Set(rows.map(row => row.id));
+  const shown = objectsIn(s.sections).filter(scene => cappedText(scene.name, 200) && beats.has(scene.firstSceneId));
+  const used = new Set<string>(), held = new Set<unknown>();
+  const broken = shown.filter(function (scene) {
+    const id = scene.id;
+    if (typeof id !== "string" || !/^[A-Za-z0-9_-]+$/.test(id) || used.has(id)) return true;
+    used.add(id);
+    held.add(scene.firstSceneId);
+    return false;
+  });
+  broken.filter(scene => !held.has(scene.firstSceneId)).forEach(function (scene) {
+    scene.id = mint("sc");
+    held.add(scene.firstSceneId);
+  });
+  s.sections = shown;
+}
+
+function readPackaging(p: Bag, images: ImageSource, mint: (prefix: string) => string, reserved: () => Set<string>): void {
   objectsIn(p.thumbnails).forEach(function (t) {
     const legacy = safeImageSrc(t.visualImage);
     const ref = legacy ? images.fromDataUrl(legacy) : null;
@@ -210,6 +249,8 @@ function readPackaging(p: Bag, images: ImageSource, mint: (prefix: string) => st
   });
   objectsIn(p.titles).forEach(function (t) { if (!cleanId(t.id)) t.id = mint("pt"); });
   objectsIn(p.pairs).forEach(function (t) { if (!cleanId(t.id)) t.id = mint("pp"); });
+  separateIds(objectsIn(p.thumbnails).filter(t => normalizeImageRef(t.imageRef)), reserved);
+  separateIds(objectsIn(p.titles).filter(t => titleText(t.text)), reserved);
 }
 
 export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedGallery = !!ports.onGalleryOverflow): ValidatedDocument {
@@ -444,7 +485,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
     return markupInText ? plainText(words) : words;
   }, null, ports.brollLines, ports.brollLines ? function () { return loadIds.id("bs"); } : undefined));
 
-  if (isObject(s.packaging)) readPackaging(s.packaging, ports.images, loadIds.id);
+  if (isObject(s.packaging)) readPackaging(s.packaging, ports.images, loadIds.id, loadIds.reserved);
 
   if (duplicateRowIds.size && Array.isArray(s.sections)) {
     s.sections.filter(isObject).forEach(function (scene) {
@@ -452,6 +493,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
       if (duplicateRowIds.has(firstSceneId)) scene.firstSceneId = firstSceneId;
     });
   }
+  if (Array.isArray(s.sections)) repairSceneIds(s, (s.rows as Bag[]).slice(0, liveCount), loadIds.id);
   fields.forEach(function (f) {
     if (!f.normalize || !(f.key in s)) return;
     const value = f.normalize(s[f.key]);

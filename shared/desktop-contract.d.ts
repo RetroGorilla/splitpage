@@ -268,7 +268,7 @@ export interface DesktopWirePathReveal {
 }
 
 export type DesktopWireTestShellResult = DesktopWireShellState | string | boolean | null | string[] | DesktopWirePathReveal[] |
-  { browser: string; url: string }[] | { label: string; enabled: boolean }[] |
+  { browser: string; url: string }[] | { window: number; reason: string }[] | { label: string; enabled: boolean }[] |
   { windows: { windowId: string; activeTabId: string | null; tabs: { tabId: string; title: string; dirty: boolean; pristine: boolean; path: unknown }[] }[] } |
   { listening: boolean; port: number | null; shares: string[]; voiceStreams?: number } |
   { available: boolean; running: boolean; tabId: string | null; session: number | null; pid: number | null | undefined; started: number };

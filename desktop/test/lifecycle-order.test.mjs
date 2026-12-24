@@ -46,6 +46,8 @@ function loadMain(world) {
     wc.loadURL = noop;
     wc.focus = () => { world.focused.push(wc); };
     wc.reload = noop;
+    wc.setBackgroundThrottling = noop;
+    wc.capturePage = () => Promise.resolve();
     wc.close = () => { log(`view closed ${tagOfContents(wc)}`); wc.destroyed = true; };
     wc.send = (channel, reqId, keep) => {
       if (channel !== "splitpage:draft-flush") { world.sent.push({ contents: wc, channel, payload: reqId }); return; }
@@ -796,6 +798,25 @@ test("a file named at launch goes to the restored tab that holds it through a fo
 }, false, (w) => {
   const named = path.join(w.userData, "restore-1.md");
   fs.writeFileSync(named, "# restore 1\n");
+  return [named];
+});
+
+test("the window that holds a file named at launch takes the focus, whichever window is drawn first", async (w) => {
+  const { rec } = savedSession(w, [{ tabs: [1], active: 1 }, { tabs: [2], active: 2 }], 2);
+  w.main.restoreSessionAtLaunch();
+  w.main.finishLaunchRestore();
+  await wait(100);
+  const shown = [];
+  for (const [name, { win }] of [["other", rec(0)], ["asked for", rec(1)]]) {
+    win.show = () => shown.push(name + " in front");
+    win.showInactive = () => shown.push(name + " behind");
+  }
+  for (const { win } of [rec(0), rec(1)]) win.webContents.emit("did-fail-load");
+  assert.deepEqual(shown, ["other behind", "asked for in front"]);
+  assert.deepEqual([rec(0), rec(1)].map(({ id }) => !!w.main.shellStateForWindow(id).behind), [true, false]);
+}, false, (w) => {
+  const named = path.join(w.userData, "restore-2.md");
+  fs.writeFileSync(named, "# restore 2\n");
   return [named];
 });
 
@@ -1880,8 +1901,12 @@ test("several files handed over at once each open in a tab of their own", async 
 });
 
 test("a window remembered as maximised with no remembered bounds opens maximised", async (w) => {
-  assert.equal(w.main.createTabWindow({ maximized: true, bounds: null }).win.maximizedCalls, 1);
-  assert.equal(w.window().win.maximizedCalls, 0);
+  const maximised = w.main.createTabWindow({ maximized: true, bounds: null }), plain = w.window();
+  // why: maximising a hidden window shows it, so a waiting window is maximised only as it is shown
+  assert.equal(maximised.win.maximizedCalls, 0);
+  w.app.emit("second-instance", {}, ["electron", "app"], w.userData);
+  assert.equal(maximised.win.maximizedCalls, 1);
+  assert.equal(plain.win.maximizedCalls, 0);
 });
 
 for (const c of cases) {

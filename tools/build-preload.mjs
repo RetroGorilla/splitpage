@@ -21,7 +21,10 @@ export function writeDesktopBuild(directory, collabUi, testRelay, settingsDirect
   rmSync(join(directory, "preload.js"), { force: true });
   if (collabUi) {
     mkdirSync(setup);
-    for (const file of ["index.html", "setup.css"]) copyFileSync(desktopFile("relay-setup/" + file), join(setup, file));
+    copyFileSync(desktopFile("relay-setup/index.html"), join(setup, "index.html"));
+    for (const font of ["chivo-latin.woff2", "chivo-latin-ext.woff2"]) copyFileSync(desktopFile("tabstrip/" + font), join(setup, font));
+    const styles = [desktopFile("../src/styles/base.css"), desktopFile("relay-setup/setup.css")];
+    writeFileSync(join(setup, "setup.css"), styles.map(file => readFileSync(file, "utf8")).join("\n"));
     writeFileSync(join(setup, "preload.js"), collaborationPreload("relay-setup-preload", true));
     writeFileSync(join(directory, "preload.js"), collaborationPreload("preload", true));
   }
