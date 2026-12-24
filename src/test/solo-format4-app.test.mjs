@@ -363,6 +363,25 @@ test("opt-in opens solo Format 4, rolls back a failed share and lands a shared c
   assert.notEqual(sharedUndoRoute(), route);
 });
 
+test("opening another script reads the view's size only after the new script is painted", async t => {
+  flagged(t);
+  adoptReplacement(migrateRows({ title: "First", rows: [{ id: "r1", audioText: "One", visualText: "" }] }));
+  await Promise.resolve();
+  const reads = [];
+  const view = Object.assign(new window.EventTarget(), { scale: 1 });
+  Object.defineProperty(view, "height", { get: () => {
+    reads.push({ marked: !!document.querySelector("#rows[data-native-shared-input]"), text: document.querySelector("#rows .audio-cell .cell-editable")?.textContent });
+    return 800;
+  } });
+  Object.defineProperty(window, "visualViewport", { configurable: true, value: view });
+  t.after(() => { delete window.visualViewport; });
+  adoptReplacement(migrateRows({ title: "Second", rows: [{ id: "r1", audioText: "Two", visualText: "" }] }));
+  assert.equal(projectedSession(), true);
+  assert.deepEqual(reads, []);
+  await Promise.resolve();
+  assert.deepEqual(reads, [{ marked: true, text: "Two" }]);
+});
+
 test("a failed flagged replacement falls back to legacy with the requested document", t => {
   flagged(t);
   const errors = t.mock.method(console, "error", () => {});
