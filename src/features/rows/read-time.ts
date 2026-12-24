@@ -14,6 +14,7 @@ interface ReadTimeEditor {
  input: HTMLInputElement;
  prefill: string;
  wasSet: boolean;
+ was: number | null;
 }
 type ReadTimeDocument = Pick<DocumentView, "rows">;
 type ReadTimeNullableIdArgs<T extends readonly unknown[]> = T extends [infer Id, ...infer Rest] ? [Id | null, ...Rest] : never;
@@ -70,7 +71,7 @@ function openReadTimeEditor(btn: HTMLElement | null) {
   (btn.parentNode as ParentNode).insertBefore(input, btn.nextSibling);
   const rowEl = btn.closest(".row");
   if (rowEl) rowEl.classList.add("is-setting-length");
-  editing = { rowId: rowId, btn: btn, input: input, prefill: prefill, wasSet: wasSet };
+  editing = { rowId: rowId, btn: btn, input: input, prefill: prefill, wasSet: wasSet, was: storedLength(rowId) };
   input.addEventListener("keydown", onEditorKeydown);
   input.addEventListener("blur", onEditorBlur);
   input.focus();
@@ -93,11 +94,12 @@ function closeReadTimeEditor(commit: boolean, fromBlur?: boolean) {
         }
         (ports as ReadTimePortUse).notices.show("Beat length unchanged — “" + text + "” isn’t a length.", "error");
       } else {
+        const told = replacingLength(ed, secs);
         editing = null;
         teardown(ed);
         (ports as ReadTimePortUse).paint.afterThisPaint(
-          function () { setBeatLength(ed.rowId, secs); },
-          function () { applyBeatLength(ed.rowId, secs); }
+          function () { if (setBeatLength(ed.rowId, secs)) told(); },
+          function () { if (applyBeatLength(ed.rowId, secs)) told(); }
         );
         refocus(ed, !fromBlur);
         return true;
@@ -110,6 +112,17 @@ function closeReadTimeEditor(commit: boolean, fromBlur?: boolean) {
   return true;
 }
 
+function storedLength(rowId: string | null): number | null {
+  const row = (ports as ReadTimePortUse).document.read((beatAt as ReadTimeBeatAt)(rowId))?.row;
+  return row && hasSetLength(row as LengthHolder) ? (row as LengthHolder).lengthSeconds ?? null : null;
+}
+
+function replacingLength(ed: ReadTimeEditor, mine: number | null): () => void {
+  const theirs = storedLength(ed.rowId);
+  if (theirs === null || theirs === ed.was || theirs === mine) return () => {};
+  return () => { (ports as ReadTimePortUse).notices.show("A co-writer changed this while you were typing. “" + formatDuration(theirs) + "” was replaced by yours.", "warn"); };
+}
+
 function sayNoLength(input: HTMLInputElement) {
   input.setAttribute("aria-invalid", "true");
   (ports as ReadTimePortUse).notices.show("That isn’t a length — try 1:30, 90 or 1m30s. Leave it empty to use the estimate.", "error");
@@ -120,9 +133,12 @@ function saveOpenLength(input: HTMLInputElement) {
   if (!ed || !ports) return;
   const text = input.value.trim(), secs = parseBeatLength(text);
   if (typeof secs === "number" && isNaN(secs)) { sayNoLength(input); return; }
-  const row = (ports as ReadTimePortUse).document.read((beatAt as ReadTimeBeatAt)(ed.rowId))?.row;
-  const same = !!row && (hasSetLength(row as LengthHolder) ? (row as LengthHolder).lengthSeconds : null) === secs;
-  if (same || setBeatLength(ed.rowId, secs)) ed.prefill = input.defaultValue = text;
+  const told = replacingLength(ed, secs);
+  const same = storedLength(ed.rowId) === secs;
+  if (!same && !setBeatLength(ed.rowId, secs)) return;
+  if (!same) told();
+  ed.prefill = input.defaultValue = text;
+  ed.was = secs;
 }
 
 function lengthName() {

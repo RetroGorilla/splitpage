@@ -1,0 +1,195 @@
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { bootApp, closeApp } from "./_app-boot.mjs";
+import { migrateRows } from "../bootstrap/document-ports.ts";
+import { adoptReplacement, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { notices } from "../bootstrap/wiring/ports/effects.ts";
+import { closeWorkspace, openWorkspace, openWorkspaceInspector } from "../bootstrap/wiring/ports/workspace.ts";
+import { showFlowStep } from "../bootstrap/wiring/flow.ts";
+import { openBrollPanel } from "../features/broll/panel.ts";
+import { productionFootage } from "../bootstrap/wiring/broll.ts";
+import { openProductionPanel } from "../features/tags/panels.ts";
+
+window.Element.prototype.scrollBy = () => {};
+window.Element.prototype.scrollIntoView = () => {};
+localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
+await bootApp();
+after(closeApp);
+
+const hook = window.__sharedTest;
+const settle = async () => { for (let n = 0; n < 12; n++) await new Promise(resolve => setImmediate(resolve)); };
+const find = selector => document.querySelector(selector);
+const click = selector => { assert.ok(find(selector), selector); find(selector).click(); };
+const submit = form => form.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+const MINE = "My careful words", THEIRS = "Their careful words";
+const SCRIPT = {
+  schema: 2, title: "Shared boxes", paragraphsDecided: true,
+  rows: [{ id: "r1", audioText: "Hello", visualText: '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Rope">Rope</span>' },
+    { id: "r2", audioText: "There", visualText: '<span class="broll-key" data-broll-id="bs2" contenteditable="false">B-roll:</span> Dock' }],
+  productionTags: [{ id: "t_rope", cat: "prop", name: "Rope", notes: "" }],
+  brollShots: [{ id: "bs1", name: "Pier", origin: "list", notes: "" }],
+  packaging: {
+    thumbnails: [{ id: "th1", imageRef: { mime: "image/png", sha256: "a".repeat(64), width: 1, height: 1 }, name: "Harbour", note: "", favourite: false, layers: {} }],
+    titles: [{ id: "ti1", text: "How harbours wake" }], pairs: []
+  }
+};
+
+function type(selector, text) {
+  const box = find(selector);
+  assert.ok(box, selector);
+  box.focus();
+  box.dispatchEvent(new window.InputEvent("beforeinput", { bubbles: true }));
+  box.value = text;
+  box.dispatchEvent(new window.InputEvent("input", { bubbles: true }));
+}
+
+const packaging = () => { showFlowStep("packaging"); };
+const sheet = () => { openWorkspace("production", "broll"); };
+const inspector = async () => { sheet(); await settle(); openWorkspaceInspector("bs1"); };
+const list = open => () => {
+  openBrollPanel();
+  productionFootage.open("bs1");
+  if (open) click('#broll-panel [data-action="' + open + '"][data-id="bs1"]');
+};
+const scriptedName = () => {
+  openBrollPanel();
+  productionFootage.open("bs2");
+  click('#broll-panel [data-action="broll-menu"][data-id="bs2"]');
+  click('#broll-panel [data-action="broll-rename"][data-id="bs2"]');
+};
+const item = async () => { openWorkspace("production", "prep"); await settle(); openWorkspaceInspector("prop rope"); };
+const itemName = async () => { await item(); await settle(); click('#workspace .tag-insp [data-act="rename"]'); };
+const listedName = async () => {
+  openProductionPanel();
+  await settle();
+  click('#production-modes [data-group="cat"]');
+  await settle();
+  if (find('#production-panel [data-action="tag-expand"][aria-expanded="false"]')) click('#production-panel [data-action="tag-expand"]');
+  await settle();
+  click('#production-panel [data-action="tag-rename"]');
+};
+const inspectorName = async () => { await inspector(); await settle(); click('#workspace .broll-insp [data-act="rename"]'); };
+
+const shot = (field, value) => () => hook.nativePeer.registry({ kind: "set", collection: "shots", ids: ["bs1"], fields: { [field]: value } });
+const scripted = value => () => {
+  hook.nativePeer.delete("r2", 2, 6, "visualText");
+  return hook.nativePeer.type("r2", 2, value, "visualText");
+};
+const shotOf = doc => doc.brollShots.find(item => item.id === "bs1");
+const rope = value => () => hook.nativePeer.registry({ kind: "set", collection: "tags", ids: ["t_rope"], fields: { name: value } });
+const pack = (kind, id, key) => value => () => hook.nativePeer.packaging({ kind, id, [key]: value });
+
+const leave = box => { box.blur(); };
+const enterForm = box => { submit(box.closest("form")); };
+const enterKey = box => { box.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true })); };
+
+const ONE_LINE = [
+  ["Packaging title", packaging, '#workspace .pk-title-text', pack("editTitle", "ti1", "text"), doc => doc.packaging.titles[0].text, leave],
+  ["thumbnail name", packaging, '#workspace .pk-tile-name', pack("renameThumbnail", "th1", "name"), doc => doc.packaging.thumbnails[0].name, leave],
+  ["shot name in the side panel", inspectorName, '#workspace .broll-insp-rename-input', value => shot("name", value), doc => shotOf(doc).name, enterForm],
+  ["shot location", list("broll-loc-edit"), '#broll-panel .broll-loc-input[data-id="bs1"]', value => shot("location", value), doc => shotOf(doc).location, leave],
+  ["item name in the side panel", itemName, '#workspace .tag-insp [data-field="rename"]', rope, doc => doc.productionTags[0].name, enterForm],
+  ["item name in the Production panel", listedName, '#production-panel .tag-rename-input', rope, doc => doc.productionTags[0].name, enterKey]
+];
+
+const NOTES = [
+  ["thumbnail note", packaging, '#workspace .pk-tile-note', pack("thumbnailNote", "th1", "note"), doc => doc.packaging.thumbnails[0].note],
+  ["shot note in the B-roll sheet", sheet, '#workspace .broll-sheet-notes-input[data-id="bs1"]', value => shot("notes", value), doc => shotOf(doc).notes],
+  ["shot note in the side panel", inspector, '#workspace .broll-insp-notes', value => shot("notes", value), doc => shotOf(doc).notes],
+  ["shot note in the B-roll list", list(), '#broll-panel .broll-notes-input[data-id="bs1"]', value => shot("notes", value), doc => shotOf(doc).notes],
+  ["line a shot cuts against", list("broll-ref-edit"), '#broll-panel .broll-ref-input[data-id="bs1"]', value => shot("audioRef", value), doc => shotOf(doc).audioRef]
+];
+
+async function enter(t, show) {
+  adoptReplacement(migrateRows(structuredClone(SCRIPT)));
+  const shown = t.mock.method(notices, "show", () => {});
+  assert.deepEqual(await hook.enter(), { ok: true });
+  t.after(async () => { closeWorkspace(); showFlowStep("split"); if (sharedSession()) hook.leave(); await settle(); });
+  await show();
+  await settle();
+  return () => shown.mock.calls.map(call => String(call.arguments[0])).filter(text => text.includes("co-writer"));
+}
+
+async function typedWhileTheySave(selector, theirs, done) {
+  type(selector, MINE);
+  await settle();
+  assert.equal(theirs().kind, "written");
+  await settle();
+  done(find(selector));
+  await settle();
+}
+
+const stored = (read, expected) => {
+  const { app, peer } = hook.read();
+  assert.equal(read(app), expected);
+  assert.equal(read(peer), expected);
+};
+
+for (const [what, show, selector, theirs, read, done] of ONE_LINE) {
+  test(`a co-writer saves the ${what} while mine is typed: mine is saved, theirs is named, and Undo brings it back`, async t => {
+    const said = await enter(t, show);
+    await typedWhileTheySave(selector, theirs(THEIRS), done);
+    stored(read, MINE);
+    assert.deepEqual(said(), ["A co-writer changed this while you were typing. “" + THEIRS + "” was replaced by yours."]);
+    hook.nativePeer.step("undo");
+    await settle();
+    stored(read, THEIRS);
+  });
+
+  test(`leaving the ${what} unchanged keeps a co-writer's newer words`, async t => {
+    const said = await enter(t, show);
+    const box = find(selector);
+    assert.ok(box, selector);
+    box.focus();
+    assert.equal(theirs(THEIRS)().kind, "written");
+    await settle();
+    done(find(selector));
+    await settle();
+    stored(read, THEIRS);
+    assert.deepEqual(said(), []);
+  });
+}
+
+for (const [what, show, selector, theirs, read] of NOTES) {
+  test(`a co-writer saves the ${what} while mine is typed: both are kept and said`, async t => {
+    const said = await enter(t, show);
+    await typedWhileTheySave(selector, theirs(THEIRS), leave);
+    stored(read, MINE + "\n\n" + THEIRS);
+    assert.deepEqual(said(), ["A co-writer changed this note while you were typing, so both notes were kept."]);
+  });
+}
+
+test("a co-writer rewrites the words of a shot while its new name is typed: theirs stays, and nothing says it was replaced", async t => {
+  const said = await enter(t, scriptedName);
+  await typedWhileTheySave('#broll-panel .broll-rename-input[data-id="bs2"]', scripted(THEIRS), enterKey);
+  stored(doc => doc.rows[1].visualText.replace(/<[^>]*>/g, "").replace("B-roll: ", ""), THEIRS);
+  assert.deepEqual(said(), []);
+});
+
+async function namedScene() {
+  click("#rows .section-header .section-name");
+  type("#rows .section-rename input", "Opening");
+  submit(find("#rows .section-rename"));
+  await settle();
+  click("#rows .section-header .section-name");
+}
+
+test("a co-writer renames the scene while its new name is typed: theirs is named", async t => {
+  const said = await enter(t, namedScene);
+  const id = find("#rows .section-header").dataset.sectionId;
+  await typedWhileTheySave("#rows .section-rename input", () => hook.nativePeer.renameHeading(id, THEIRS, "Opening".length), enterForm);
+  stored(doc => doc.sections[0].name, MINE);
+  assert.deepEqual(said(), ["A co-writer changed this while you were typing. “" + THEIRS + "” was replaced by yours."]);
+});
+
+test("a co-writer sets the beat length while another is typed: theirs is named", async t => {
+  const said = await enter(t, () => { click('#rows .row-read[data-id="r1"]'); });
+  type("#rows .row-read-input", "1:30");
+  assert.equal(hook.nativePeer.field({ kind: "editor-beat", id: "r1", field: "lengthSeconds" }, 45).kind, "written");
+  await settle();
+  enterKey(find("#rows .row-read-input"));
+  await new Promise(resolve => setTimeout(resolve, 50));
+  await settle();
+  stored(doc => doc.rows[0].lengthSeconds, 90);
+  assert.deepEqual(said(), ["A co-writer changed this while you were typing. “0:45” was replaced by yours."]);
+});

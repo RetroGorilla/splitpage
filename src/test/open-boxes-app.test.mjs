@@ -162,11 +162,11 @@ const brollInspector = () => { openWorkspace("production", "broll"); openWorkspa
 const packaging = async () => { showFlowStep("packaging"); await settle(); need("#workspace .pk-board"); };
 
 const NOTES = [
-  { name: "the B-roll sheet Notes", box: '#workspace .broll-sheet-notes-input[data-id="b1"]', show: () => { openWorkspace("production", "broll"); },
+  { name: "the B-roll sheet Notes", keepsBoth: true, box: '#workspace .broll-sheet-notes-input[data-id="b1"]', show: () => { openWorkspace("production", "broll"); },
     read: doc => shotOf(doc).notes, peer: text => hook.nativePeer.registry({ kind: "set", collection: "shots", ids: ["b1"], fields: { notes: text } }), escape: true },
-  { name: "the B-roll side panel Notes", box: "#workspace .broll-insp-notes", show: brollInspector,
+  { name: "the B-roll side panel Notes", keepsBoth: true, box: "#workspace .broll-insp-notes", show: brollInspector,
     read: doc => shotOf(doc).notes, peer: text => hook.nativePeer.registry({ kind: "set", collection: "shots", ids: ["b1"], fields: { notes: text } }) },
-  { name: "the B-roll list Note", box: '#broll-panel .broll-notes-input[data-id="b1"]', show: () => { openBrollPanel(); productionFootage.open("b1"); },
+  { name: "the B-roll list Note", keepsBoth: true, box: '#broll-panel .broll-notes-input[data-id="b1"]', show: () => { openBrollPanel(); productionFootage.open("b1"); },
     read: doc => shotOf(doc).notes, peer: text => hook.nativePeer.registry({ kind: "set", collection: "shots", ids: ["b1"], fields: { notes: text } }) },
   { name: "the thumbnail note", box: '#workspace .pk-tile[data-id="K1"] .pk-tile-note', show: packaging, keepsBoth: true,
     read: doc => doc.packaging.thumbnails[0].note, peer: text => hook.nativePeer.packaging({ kind: "thumbnailNote", id: "K1", note: text }) }

@@ -2,7 +2,7 @@ import { numberHtml } from "../common/number-html.ts";
 import { groupItemsByScene } from "../../core/document/scene-items.ts";
 import { brollSortedForList } from "../../core/production/broll.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
-import { BROLL_EDIT_FIELDS, BROLL_NAME_MAX, BROLL_TEXT_MAX } from "../../core/document/broll.ts";
+import { BROLL_EDIT_FIELDS, BROLL_NAME_MAX } from "../../core/document/broll.ts";
 import { tagCategory, tagStatus } from "../../core/production/looks.ts";
 import { normalizeTagName } from "../../core/document/tags.ts";
 import { formatTimecode, rowSeconds } from "../../core/production/timing.ts";
@@ -10,7 +10,7 @@ import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
 import { followHidden, holdBox, keepTypedFrom, onScreen, returnBox, returnCursor, sameName, sameSpot, sameWords, touched, typedFrom, whenStored } from "../common/open-boxes.ts";
 import { BROLL_PANEL_GROUPS as GROUPS, brollGroups as brollGroupsFrom, filterCounts, FILTERS, matchesFilter, pageSummaryText, beatLabel, startOf } from "../../core/production/broll-view.ts";
-import { cappedLongText, cappedText, escapeHtml, typedText } from "../../core/document/text-policy.ts";
+import { cappedText, escapeHtml, typedText } from "../../core/document/text-policy.ts";
 import { mountBroll } from "./mount.ts";
 import { brollIcon } from "./icons.ts";
 import { followInPage, followKeys, followTarget, SHOT_TEXT_KEPT } from "./follow-shots.ts";
@@ -18,6 +18,7 @@ import { addShotPropCommand, deleteShotCommand, setShotsCommand } from "../../ap
 import { newBrollRecord, removeBrollProp } from "../../application/commands/production-actions.ts";
 import { recordCommandRun } from "../../application/commands/shared-records.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
+import { FIELD_BOX, RECORD_INPUTS, fieldText, recordField, shotSubmit, submitShotField, submitShotName } from "./shot-fields.ts";
 import { createTypedDrafts, heldWrite, isHeld, typedOrphansHtml } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedDrafts, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
 import { BROLL_BOXES, brollBoxName, unsavedLabel } from "./unsaved-words.ts";
@@ -590,28 +591,8 @@ function focusKey(el: Element | null) {
   return groupKey !== null ? '[data-group-key="' + cssAttr(groupKey) + '"] ' + sel : sel;
 }
 
-const RECORD_INPUTS: { cls: string; field: "notes" | "audioRef" | "location" }[] = [
-  { cls: "broll-notes-input", field: "notes" },
-  { cls: "broll-ref-input", field: "audioRef" },
-  { cls: "broll-loc-input", field: "location" }
-];
-
-function recordField(el: Element | null) {
-  if (!el || !el.classList || !el.getAttribute || !el.getAttribute("data-id")) return null;
-  for (let i = 0; i < RECORD_INPUTS.length; i++) {
-    if (el.classList.contains((RECORD_INPUTS[i] as { cls: string; field: "notes" | "audioRef" | "location"; }).cls)) return (RECORD_INPUTS[i] as { cls: string; field: "notes" | "audioRef" | "location"; }).field;
-  }
-  return null;
-}
-
 function typedSinceDrawn(el: PanelInput) {
   return el.value !== el.defaultValue;
-}
-
-const FIELD_BOX: Record<"notes" | "audioRef" | "location", string> = { notes: "broll-notes-input", audioRef: "broll-ref-input", location: "broll-loc-input" };
-
-function fieldText(field: "notes" | "audioRef" | "location", text: string): string {
-  return field === "location" ? cappedText(text, 80) : cappedLongText(typedText(text), BROLL_TEXT_MAX);
 }
 
 function fieldSave(id: string, field: "notes" | "audioRef" | "location"): TypedSave {
@@ -628,7 +609,8 @@ function fieldSave(id: string, field: "notes" | "audioRef" | "location"): TypedS
 function submitField(el: PanelInput, quiet = false): TypedWrite | null {
   const field = recordField(el), id = el.getAttribute("data-id");
   if (!field || id === null || !typedSinceDrawn(el)) return null;
-  const wrote = typed().submit(FIELD_BOX[field], id, el.value, fieldSave(id, field), quiet);
+  const wrote = submitShotField(shotSubmit(typed(), ports as PanelPortUse, FIELD_BOX[field], id, fieldSave(id, field), quiet), field, el, brollRecord(id)?.[field] ?? "");
+  syncSiblingBoxes(el);
   if (wrote === "saved") {
     el.defaultValue = el.value;
     el.removeAttribute("data-unsaved");
@@ -1058,7 +1040,7 @@ function renameSave(id: string): TypedSave {
 
 function renameShot(id: string | null, box: PanelInput | null, groupKey: string | null = groupKeyOf(box)) {
   (ports as PanelPortUse).undo.breakCoalescing();
-  const wrote = box && id !== null ? typed().submit("broll-rename-input", id, box.value, renameSave(id)) : "saved";
+  const wrote = box && id !== null ? submitShotName(shotSubmit(typed(), ports as PanelPortUse, "broll-rename-input", id, renameSave(id)), box, box.value, entryById(id), renameTarget) : "saved";
   if (wrote === "saved") clearRename(id);
   else if (!isHeld(wrote)) renameTarget = null;
   renderBrollViews();
@@ -1434,7 +1416,9 @@ function saveOpenName(box: PanelInput, kind: string, record: string): void {
   };
   if (renamed && !name) { box.value = box.defaultValue; typed().drop(kind, record); return; }
   (ports as PanelPortUse).undo.breakCoalescing();
-  if (typed().submit(kind, record, held.text, draftSave(kind, record)) !== "saved") return;
+  const to = shotSubmit(typed(), ports as PanelPortUse, kind, record, draftSave(kind, record));
+  const wrote = renamed ? submitShotName(to, box, held.text, entryById(record), renameTarget) : typed().submit(kind, record, held.text, to.save);
+  if (wrote !== "saved") return;
   openId = shown;
   if (renamed) {
     whenStored(() => sameName(entryById(record)?.name ?? "", name), stored => {

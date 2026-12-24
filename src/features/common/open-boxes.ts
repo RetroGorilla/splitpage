@@ -170,9 +170,13 @@ export function createPausedNotes(): PausedNotes {
 
 const NAME_SHOWN = 60;
 
+export function shortWords(text: string): string {
+  const letters = Array.from(text.replace(/\s+/g, " ").trim());
+  return letters.length > NAME_SHOWN ? letters.slice(0, NAME_SHOWN).join("").trim() + "…" : letters.join("");
+}
+
 export function boxName(what: string, of: string | null | undefined, where: string): string {
-  const letters = Array.from((of ?? "").replace(/\s+/g, " ").trim());
-  const shown = letters.length > NAME_SHOWN ? letters.slice(0, NAME_SHOWN).join("").trim() + "…" : letters.join("");
+  const shown = shortWords(of ?? "");
   return what + (shown ? " “" + shown + "”" : "") + " in " + where;
 }
 

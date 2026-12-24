@@ -25,6 +25,11 @@ function button(action: string, id: string, label: string, attrs = ""): string {
   );
 }
 
+export function renamedNotes(context: string, key: string | null, nextKey: string | null): string | null {
+  const [container, open] = JSON.parse(context) as [string, string];
+  return nextKey !== null && open === key ? prepContext(container, nextKey) : null;
+}
+
 export function prepContext(container: string, key: string): string {
   return JSON.stringify([container, key]);
 }

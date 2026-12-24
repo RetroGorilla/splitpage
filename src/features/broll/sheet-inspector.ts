@@ -11,6 +11,7 @@ import { knownLocations, knownProps } from "./sheet-choices.ts";
 import { boxName, holdBox, onScreen, returnBox, sameName, showStored, whenStored } from "../common/open-boxes.ts";
 import { createTypedDrafts, heldWrite, isHeld } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
+import { shotSubmit, submitShotField, submitShotName } from "./shot-fields.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import type { BrollSheetPorts } from "./ports.ts";
 import type { BrollShotWriters } from "./sheet-writers.ts";
@@ -226,12 +227,12 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       dropLiveNote(id, box.defaultValue);
       return null;
     }
-    const wrote = drafts.submit("broll-insp-notes", id, box.value, notesSave(id), quiet);
+    const wrote = submitShotField(shotSubmit(drafts, ports, "broll-insp-notes", id, notesSave(id), quiet), "notes", box, writers.entry(id)?.notes ?? "");
     if (isHeld(wrote)) { box.setAttribute("data-unsaved", "true"); return wrote; }
     liveNotes.delete(id);
     box.defaultValue = box.value;
     box.removeAttribute("data-unsaved");
-    if (wrote === "gone") syncNoteCells(id, "");
+    syncNoteCells(id, wrote === "gone" ? "" : box.value);
     return wrote;
   }
 
@@ -307,7 +308,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
 
   function submitRename(root: HTMLElement, input: HTMLInputElement): void {
     const id = rootId(root);
-    const wrote = drafts.submit("broll-insp-rename-input", id, input.value, renameSave(id));
+    const wrote = submitShotName(shotSubmit(drafts, ports, "broll-insp-rename-input", id, renameSave(id)), input, input.value, writers.entry(id), renameTarget);
     if (isHeld(wrote)) { input.setAttribute("data-unsaved", "true"); return; }
     renameTarget = null;
     renameDrafts.delete(id);
@@ -320,7 +321,8 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   function saveOpenName(root: HTMLElement, input: HTMLInputElement): void {
     const id = rootId(root), held = holdBox(input), name = cappedText(held.text, BROLL_NAME_MAX);
     if (!name) { input.value = input.defaultValue; drafts.drop(RENAME_BOX, id); return; }
-    if (isHeld(drafts.submit("broll-insp-rename-input", id, held.text, renameSave(id)))) { input.setAttribute("data-unsaved", "true"); return; }
+    const to = shotSubmit(drafts, ports, "broll-insp-rename-input", id, renameSave(id));
+    if (isHeld(submitShotName(to, input, held.text, writers.entry(id), renameTarget))) { input.setAttribute("data-unsaved", "true"); return; }
     whenStored(() => sameName(writers.entry(id)?.name ?? "", name), stored => {
       const e = writers.entry(id);
       if (!stored || !e || drawn !== root) return;

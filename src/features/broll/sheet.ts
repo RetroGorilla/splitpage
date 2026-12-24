@@ -16,6 +16,7 @@ import { createBrollShotInspector } from "./sheet-inspector.ts";
 import type { BrollShotInspector } from "./sheet-inspector.ts";
 import { sheetTableHtml } from "./sheet-table.ts";
 import { createBrollShotWriters } from "./sheet-writers.ts";
+import { shotSubmit, submitShotField } from "./shot-fields.ts";
 import { createTypedDrafts, heldWrite, isHeld, typedOrphansHtml } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedSave } from "../common/typed-drafts.ts";
 import { inWorkspaceScope, scopeEmptyText } from "../common/workspace-scope.ts";
@@ -228,8 +229,11 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       input.removeAttribute("data-unsaved");
       return;
     }
-    if (paused) pausedNotes.wrote(id, input.defaultValue, input.value);
-    const wrote = drafts.submit("broll-sheet-notes-input", id, input.value, noteSave(id), paused);
+    const save = noteSave(id), recorded: TypedSave = (text, quiet) => {
+      if (paused) pausedNotes.wrote(id, input.defaultValue, input.value);
+      return save(text, quiet);
+    };
+    const wrote = submitShotField(shotSubmit(drafts, ports, "broll-sheet-notes-input", id, recorded, paused), "notes", input, writers.entry(id)?.notes ?? "");
     if (isHeld(wrote)) {
       input.setAttribute("data-unsaved", "true");
       syncNote(input, id, input.value, false);
