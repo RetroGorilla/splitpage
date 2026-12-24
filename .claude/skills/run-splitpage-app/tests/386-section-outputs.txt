@@ -1,5 +1,6 @@
 open
 wait document.querySelectorAll('#rows .row').length > 0
+jsclick #rundown .rundown-toggle
 eval (function(){ window.F=window.__splitpageFormats; window.old=F.state(); F.openFile(new File([JSON.stringify({title:'Section cues',rows:['Prefix words.','Opening words.','Folded words.','Ending words.'].map(function(text,i){return {id:'r'+(i+1),visualText:'',audioText:text,status:i===1?'shot':'todo',lengthSeconds:i<2?i+1:(i+1)*10};}),sections:[{id:'s1',name:'Opening cue',firstSceneId:'r2'},{id:'s2',name:'Ending cue',firstSceneId:'r4'}]})],'sections.splitpage'));return true;})()
 wait F.state() !== old && F.state().title === 'Section cues'
 wait document.querySelectorAll('.rd-section').length === 3

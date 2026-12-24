@@ -14,6 +14,8 @@ open
 viewport 1400 900
 goto /index.html
 wait document.querySelectorAll('#rows .row').length > 0
+# the full strip, brought back from the thin line it starts as
+jsclick #rundown .rundown-toggle
 eval (function(){ var f=document.createElement('iframe'); f.id='hf'; f.style.cssText='position:fixed;left:0;top:0;width:1240px;height:800px;border:0;z-index:99999;background:#fff'; f.src='/index.html'; document.body.appendChild(f); return true; })()
 wait document.getElementById('hf').contentDocument && document.getElementById('hf').contentDocument.querySelectorAll('#rows .row').length > 0
 sleep 800
