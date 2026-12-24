@@ -1,6 +1,7 @@
 import { startPlainTags as mountPlainTags } from "../../features/tags/plain-tags.ts";
 import type { PlainTagControl, PlainTagMount, PlainTagPorts } from "../../features/tags/ports.ts";
 import { owned } from "../../features/routing/owned.ts";
+import { openBoxes } from "./save-owners.ts";
 import { documentReader as portDocument } from "./ports/document.ts";
 import { cells as portCells, undoControl, wholeFieldText } from "./ports/editing.ts";
 import { text as portText } from "./ports/text.ts";
@@ -40,7 +41,7 @@ export function mountPlainTagsFeature(): PlainTagMount {
       }
     };
     return mountPlainTags(ports);
-  });
+  }, owner => [() => openBoxes.add(owner.boxes)]);
 }
 
 export const stopPlainTagsFeature = plainTags.stop;

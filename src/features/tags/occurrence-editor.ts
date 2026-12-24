@@ -5,7 +5,7 @@ import { createViewLifetime } from "../common/view-lifetime.ts";
 import { isRuledTagCategory } from "../../core/document/tags.ts";
 import {
   caretInsideTag, createOccurrenceButton, editableHost, fillOccurrenceCell, freshOccurrenceCell, holdEmptyTag, isAudioBeat, occurrenceCellOf, occurrenceInHtml,
-  placeOccurrenceButton, positionAfterTag, reopenEmptyTag, selectedOccurrence, selectOccurrence, syncSettledLiveTag, tidyTagDraft
+  placeOccurrenceButton, positionAfterTag, reopenEmptyDraft, selectedOccurrence, selectOccurrence, syncSettledLiveTag, tidyTagDraft
 } from "./occurrence-dom.ts";
 import { listenForDraftClipboard } from "./occurrence-clipboard.ts";
 import type { OccurrenceClipboard } from "./occurrence-clipboard.ts";
@@ -32,14 +32,6 @@ export function createTagOccurrenceEditor(ports: {
   let draftLife: ReturnType<typeof createViewLifetime> | null = null;
   let composing = false;
   let committing = false;
-
-  function reopenEmpty(current: Editing, at: number): boolean {
-    if (!current.draft || !current.cell.isConnected) return false;
-    const tag = reopenEmptyTag(current.cell, current.tag, current.draft.emptied(current.cell, at), at);
-    if (!tag) return false;
-    current.tag = tag;
-    return true;
-  }
 
   function refresh(): void {
     if (editing && (!editing.cell.isConnected || !editing.tag.isConnected)) {
@@ -297,7 +289,7 @@ export function createTagOccurrenceEditor(ports: {
       const current = editing;
       if (!current?.draft || !draftHolds(event.target) || (event as InputEvent).isComposing) return;
       // why: an emptied mention stays open for a replacement name, even where the browser dropped its empty element
-      if (!current.tag.isConnected) { if (current.at !== null) reopenEmpty(current, current.at); refresh(); }
+      if (!current.tag.isConnected) { if (current.at !== null) reopenEmptyDraft(current, current.at); refresh(); }
       else if (!current.tag.textContent) holdEmptyTag(current.tag);
       else if (current.draft.live) {
         const prior = current.draft;
@@ -324,6 +316,8 @@ export function createTagOccurrenceEditor(ports: {
   return {
     finish,
     finishDraft: () => { if (editing?.draft) finish(); },
+    current: () => editing,
+    reopen: (tag: HTMLElement) => { selected = tag; activate(); },
     refresh,
     drafting: (cell: Element) => !!editing && (!!editing.draft || committing) && (editing.cell === cell || editableHost(editing.cell) === cell),
     heldBeat: () => editing && (editing.draft || committing) && isAudioBeat(editing.cell) ? editing.cell : null,
@@ -342,7 +336,7 @@ export function createTagOccurrenceEditor(ports: {
           candidate.getAttribute("data-tag-cat") === cat && candidate.getAttribute("data-tag-name") === name &&
           domToPos(cell, candidate, 0) === from);
         if (!tag) {
-          if (saved.draft && from !== null && reopenEmpty(saved, from)) { refresh(); return; }
+          if (saved.draft && from !== null && reopenEmptyDraft(saved, from)) { refresh(); return; }
           if (saved.draft) { saved.removed = true; finish(); }
           else { editing = null; selected = null; refresh(); }
           return;

@@ -2,10 +2,12 @@ import { isBlankTagName } from "../../core/production/tags.ts";
 import { cappedName } from "../../core/document/text-policy.ts";
 import type { TagCategoryId } from "../../core/document/tags.ts";
 import { deleteRange, marksAt, replaceText, setMark } from "../../core/text/edits.ts";
-import { FORMAT_MARKS, namedTagId, projection } from "../../core/text/runs.ts";
+import { FORMAT_MARKS, namedTagId, projection, tagNameOf } from "../../core/text/runs.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
 import { domToPos } from "../common/cell-dom.ts";
 import { isInsideTagOrLink } from "../common/dom.ts";
+import { tagCategory } from "../../core/production/looks.ts";
+import type { TagChangeBlock } from "../../core/production/tag-word.ts";
 import type { PlainTagPorts } from "./ports.ts";
 
 type KeywordText = () => Pick<PlainTagPorts["text"], "fromHtml" | "storedHtmlFromDom">;
@@ -116,4 +118,15 @@ export function existingPlainTagEnd(cell: readonly Run[], from: number, nested =
     pos = end;
   }
   return pos;
+}
+
+export function blockText(block: TagChangeBlock): string {
+  if (!("id" in block)) {
+    if (block.reason === "media") return "would split the tag at the picture or video";
+    return block.reason === "stale" ? "no longer matches the script" : "would make the words differ from the item's name";
+  }
+  const label = tagCategory(tagNameOf(block.id)?.cat)?.label ?? "";
+  if (block.reason === "same-item") return "would put it inside the same " + label + " item";
+  if (block.reason === "joins") return "would join the " + label + " tag next to it";
+  return "would change the " + label + (block.reason === "around" ? " around it" : " inside it");
 }
