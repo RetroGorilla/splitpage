@@ -22,6 +22,8 @@ import { autoSaveArmed, autoSavePolicy, confirmSavedNow, fileConflicts, haltAuto
 import { currentHome, documentLocation, setHome } from "./location-owner.ts";
 import { enterRetainedSharedScript, leaveRetainedSharedScript, retainedSharedScriptActive } from "./retained-shared-script.ts";
 import type { RetainedSharedScript } from "./retained-shared-script.ts";
+import { keepTabSharedScript } from "./ports/shared-scripts.ts";
+import { sharedScriptKey } from "../../../shared/shared-script.ts";
 
 const DRAFT_NOT_KEPT = "draft-not-kept";
 const DRAFT_NOT_KEPT_NOTICE = "The shared session did not start: your recovery copy could not be saved.";
@@ -164,6 +166,7 @@ function startSharedEntry(onLeft: () => void) {
       const result = retained ? await enterRetainedSharedScript(entering, retained, signal)
         : open ? await enterSharedSession(entering, open(entering)) : { ok: false as const, reason: APP_STOPPED };
       if (result.ok && sharedSession()) {
+        if (retained) keepTabSharedScript(sharedScriptKey(retained));
         const tell = tellReplaced;
         tellReplaced = null;
         try { tell?.(); } catch (error) { report(error); }

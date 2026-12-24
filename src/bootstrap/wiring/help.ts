@@ -8,6 +8,7 @@ import { startHelp as mountHelp } from "../../features/help/help.ts";
 import type { HelpMount, HelpPorts } from "../../features/help/ports.ts";
 import { owned } from "../../features/routing/owned.ts";
 import { sidePanels } from "./ports/panels.ts";
+import { closeWorkspace } from "./ports/workspace.ts";
 import { preferences, viewFlags } from "./preferences-owner.ts";
 
 const help = owned<HelpMount>();
@@ -19,7 +20,8 @@ export function mountHelpFeature(): HelpMount {
       notices: portNotices,
       preferences: { tourFinished: () => preferences().tourFinished() },
       viewFlags: { setTourOpen: (open) => viewFlags().setTourOpen(open) },
-      sidePanels: { closeAll: () => sidePanels().closeAll(), close: (id) => sidePanels().close(id) }
+      sidePanels: { closeAll: () => sidePanels().closeAll(), close: (id) => sidePanels().close(id) },
+      showScript: closeWorkspace
     };
     const mounted: HelpMount = mountHelp(ports);
     return mounted;

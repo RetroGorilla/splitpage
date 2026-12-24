@@ -11,7 +11,7 @@ import { sharedEntry } from "./shared-entry.ts";
 import { captureDocumentOpeningLifetime } from "./transition-owners.ts";
 import { draftResume } from "./recovery-owners.ts";
 import { currentHome } from "./location-owner.ts";
-import { browserScriptsOnThisDevice, wireBrowserSharedOpen } from "./ports/shared-scripts.ts";
+import { browserScriptsOnThisDevice, browserScriptToReopen, wireBrowserSharedOpen } from "./ports/shared-scripts.ts";
 
 declare const splitpageLaunchQuery: string | undefined;
 
@@ -68,7 +68,7 @@ export function startSharedReopen(hasInvitation: boolean): () => void {
     if (signal.aborted) return;
     if (beatLink) await openBeatLink(beatLink, signal);
     else if (!draftResume().restorePending() && currentHome().kind === "none") {
-      const [last] = await browserScriptsOnThisDevice();
+      const last = await browserScriptToReopen();
       if (last && !signal.aborted && currentHome().kind === "none") await reopenSharedScript(last, signal);
     }
   };

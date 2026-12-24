@@ -1,0 +1,85 @@
+# The tour starts in the script view, the reading speed box closes with its script, a pasted invite link loads
+# again, and each tab reopens its own shared script (the relay is faked; no invite here is real).
+#
+# Every `eval` is one physical line (the driver splits on newlines).
+
+open
+viewport 1440 900
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.oldPage=true;location.assign('http://127.0.0.1:'+location.port+'/index.html');true
+wait !window.oldPage && location.hostname === '127.0.0.1' && document.querySelectorAll('#rows .row').length > 0 && window.__splitpageFormats
+
+# --- the tour, started over Production, goes to the script ----------------------
+jsclick #btn-production
+wait !document.querySelector('#rows .row')?.checkVisibility()
+jsclick #btn-file
+jsclick #file-menu [data-file-action="tour"]
+wait !document.getElementById('tour-overlay').hidden && document.querySelector('#rows .row').checkVisibility()
+expect document.getElementById('tour-step').textContent.includes('1 of 5')
+wait parseFloat(document.getElementById('tour-cutout').style.width) > 0
+jsclick #tour-next
+jsclick #tour-next
+wait document.getElementById('tour-step').textContent.includes('3 of 5') && parseFloat(document.getElementById('tour-cutout').style.width) > 0
+jsclick #tour-skip
+wait document.getElementById('tour-overlay').hidden
+
+# --- the reading speed box closes when another script opens ---------------------
+eval window.F=window.__splitpageFormats;window.doc=(title,wpm)=>new File([JSON.stringify({schema:2,title,paragraphsDecided:true,wordsPerMinute:wpm,rows:[{id:'r1',audioText:'Alpha one.'}]})],title+'.splitpage');F.openFile(doc('Slow script',90));true
+wait F.state().title === 'Slow script'
+jsclick #runtime-chip
+wait document.getElementById('wpm-editor')
+eval F.openFile(doc('Fast script',220));true
+wait F.state().title === 'Fast script'
+wait !document.getElementById('wpm-editor')
+jsclick #runtime-chip
+wait document.getElementById('wpm-editor')
+expect [...document.querySelectorAll('#wpm-editor input')].some(input => input.value === '220')
+key Escape
+wait !document.getElementById('wpm-editor')
+
+# --- the same invite link, pasted twice into one tab, loads both times ----------
+eval window.invite='http://127.0.0.1:'+location.port+'/?join=abc#bad';location.assign(window.invite);true
+wait document.querySelector('#join-script-status')?.textContent.startsWith('This invitation link is invalid.')
+expect location.search === '' && location.hash === ''
+click #join-script-modal [data-dialog-cancel]
+wait !document.querySelector('#join-script-modal')
+eval location.assign('http://127.0.0.1:'+location.port+'/?join=abc#bad');true
+wait document.querySelector('#join-script-status')?.textContent.startsWith('This invitation link is invalid.')
+expect location.search === '' && location.hash === ''
+click #join-script-modal [data-dialog-cancel]
+wait !document.querySelector('#join-script-modal')
+
+# --- two tabs, two shared scripts: each reload reopens the tab's own ------------
+eval window.stubRelay=function(script){var R=location.origin;var original=window.fetch;var T=function(c){return c.repeat(43)};window.fetch=function(input,init){var url=new URL(input instanceof Request?input.url:String(input),location.href);if(url.origin!==R||!url.pathname.startsWith('/api/'))return original.apply(this,arguments);var method=(init&&init.method)||'GET';var h={'Splitpage-Deployment':'suite-relay','Content-Type':'application/json'};var reply=function(status,data){return Promise.resolve(new Response(data===undefined?null:JSON.stringify(data),{status:status,headers:h}))};if(url.pathname==='/api/deployment')return reply(204);if(url.pathname==='/api/accounts/suite-account/hosting')return reply(200,{canHost:true,maxScripts:5});if(method==='POST'&&url.pathname==='/api/scripts')return reply(200,{scriptId:script,owner:{token:T('o')},guest:{token:T('g')}});return reply(404)};document.dispatchEvent(new Event('visibilitychange'));return true};true
+eval (async function(){var T=function(c){return c.repeat(43)};var open=indexedDB.open('splitpage-relay-accounts',1);open.onupgradeneeded=function(){open.result.createObjectStore('credentials')};await new Promise(function(resolve,reject){open.onsuccess=resolve;open.onerror=reject});var tx=open.result.transaction('credentials','readwrite');tx.objectStore('credentials').put({accountId:'suite-account',displayName:'Suite host',deviceId:'suite-device',token:'ad_'+T('d')},location.origin+'/suite-relay');await new Promise(function(resolve){tx.oncomplete=resolve});open.result.close();localStorage.setItem('splitpage-relay-account-scope',JSON.stringify({address:location.origin,deployment:'suite-relay'}));return true})()
+eval stubRelay('first-script')
+eval F.openFile(doc('First script',150));true
+wait F.state().title === 'First script'
+jsclick #btn-file
+wait document.querySelector('#file-menu [data-file-action="share-script"]') && !document.querySelector('#file-menu [data-file-action="share-script"]').closest('.menu-group').hidden
+click #file-menu [data-file-action="share-script"]
+wait !document.querySelector('[data-share="start"]').hidden
+click [data-share="start"]
+wait document.getElementById('share-script-status').textContent === 'Script shared. Pictures upload in the background.'
+click [data-share="close"]
+wait document.getElementById('btn-save')?.hasAttribute('data-shared')
+eval window.second=null;const b=document.createElement('button');b.id='open-second';b.textContent='second';b.style.cssText='position:fixed;left:0;top:0;z-index:99999';b.onclick=()=>{window.second=window.open('/index.html','_blank')};document.body.append(b);true
+click #open-second
+wait second && second.document.readyState === 'complete' && second.__splitpageFormats && second.document.querySelectorAll('#rows .row').length > 0
+eval second.eval('('+stubRelay.toString()+')("second-script")')
+eval second.__splitpageFormats.openFile(new second.File([JSON.stringify({schema:2,title:'Second script',paragraphsDecided:true,rows:[{id:'r1',audioText:'Beta two.'}]})],'second.splitpage'));true
+wait second.__splitpageFormats.state().title === 'Second script'
+eval second.document.getElementById('btn-file').click();true
+wait second.document.querySelector('#file-menu [data-file-action="share-script"]') && !second.document.querySelector('#file-menu [data-file-action="share-script"]').closest('.menu-group').hidden
+eval second.document.querySelector('#file-menu [data-file-action="share-script"]').click();true
+wait !second.document.querySelector('[data-share="start"]').hidden
+eval second.document.querySelector('[data-share="start"]').click();true
+wait second.document.getElementById('share-script-status').textContent === 'Script shared. Pictures upload in the background.'
+eval second.document.querySelector('[data-share="close"]').click();true
+wait second.document.getElementById('btn-save')?.hasAttribute('data-shared')
+eval window.oldPage=true;location.reload();true
+wait !window.oldPage && document.getElementById('btn-save')?.hasAttribute('data-shared')
+wait window.__splitpageFormats.state().title === 'First script'
+expect ![...document.querySelectorAll('#toast-host .toast')].some(e => e.textContent.includes('already open in another tab'))
+
+quit

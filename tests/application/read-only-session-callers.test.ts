@@ -107,7 +107,7 @@ const READ_ONLY_CALLERS = {
   "features/tags/ports.ts:TagPanelPorts.document": caller<TagPanelPorts["document"]>()("current", "read", "numbering"),
   "features/tags/ports.ts:TagPanelPorts.lifetime": caller<TagPanelPorts["lifetime"]>()("epoch"),
   "features/tags/ports.ts:ProductionTagPorts.document": caller<ProductionTagPorts["document"]>()("current", "read", "numbering"),
-  "features/title/ports.ts:DocumentChromePorts.document": caller<DocumentChromePorts["document"]>()("current"),
+  "features/title/ports.ts:DocumentChromePorts.document": caller<DocumentChromePorts["document"]>()("current", "onReplaced"),
   "features/writer/ports.ts:WriterFeaturePorts.document": caller<WriterFeaturePorts["document"]>()("current", "read", "numbering"),
   "features/writer/ports.ts:FlowWriterPorts.lifetime": caller<FlowWriterPorts["lifetime"]>()("epoch"),
   "features/writer/flow-surface.ts:SurfacePorts.lifetime": caller<SurfacePorts["lifetime"]>()("epoch")
