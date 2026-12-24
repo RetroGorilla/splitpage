@@ -157,6 +157,18 @@ function showFileConflictView(conflict: Parameters<LocalFileMenuControls["showFi
   }
   const fileName = conflict.fileName;
   const currentFile = conflict.current;
+  const picked = conflict.kind === "picked";
+  (document.getElementById("file-conflict-reload") as HTMLElement).hidden = picked;
+  (document.getElementById("file-conflict-overwrite") as HTMLElement).hidden = picked;
+  (document.getElementById("file-conflict-copy") as HTMLElement).textContent = picked ? "Choose where to save again" : "Save as a copy";
+  if (picked) {
+    fileConflictShowToken++;
+    (document.getElementById("file-conflict-detail") as HTMLElement).textContent =
+      fileName + " changed on disk after you chose it. Choose where to save again.";
+    resetMergeOffer();
+    (document.getElementById("file-conflict-modal") as HTMLElement).hidden = false;
+    return;
+  }
   if (!currentFile) {
     (document.getElementById("file-conflict-detail") as HTMLElement).textContent =
       "Could not check whether " + fileName + " is still there — it may have been moved, " +

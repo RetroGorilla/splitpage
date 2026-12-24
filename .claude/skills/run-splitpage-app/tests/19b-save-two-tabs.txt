@@ -47,7 +47,15 @@ expect disk('race7.splitpage').then(t => t.includes(word))
 # --- a tab that keeps the lock holds another one up for a few seconds only ------
 eval (function(){window.go=null;navigator.locks.request('splitpage-save:race7.splitpage',()=>new Promise(r=>{window.go=r}));return true;})()
 wait go
-eval (function(){LF.fixture(d=>{d.rows[0].visualText='waited'});window.landed=false;LF.save().then(()=>{landed=true});return true;})()
+expect putCaret(L, 0)
+type waited
+wait label(L) === 'Unsaved changes'
+eval (function(){window.landed=false;LF.save().then(()=>{landed=true});return true;})()
 wait landed
-expect disk('race7.splitpage').then(t => t.includes('waited'))
+expect disk('race7.splitpage').then(t => !t.includes('waited'))
+expect label(L) == Unsaved changes
+expect L.document.getElementById('toast-host').textContent.includes('being saved in another tab')
 eval go();true
+eval LF.save().then(() => true)
+wait label(L) === 'Saved'
+expect disk('race7.splitpage').then(t => t.includes('waited'))

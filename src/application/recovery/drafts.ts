@@ -65,7 +65,6 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
   function captureRestore(): OperationContext { return live().recovery.captureRestore(); }
   function desktopDrafts(): ReturnType<DraftsPorts["recovery"]["desktopDrafts"]> { return live().recovery.desktopDrafts(); }
   function draftResume(): ReturnType<DraftsPorts["recovery"]["draftResume"]> { return live().recovery.draftResume(); }
-  function stillRestoring(ctx: OperationContext): boolean { return live().recovery.stillRestoring(ctx); }
   function documentTransitions(): DraftsPorts["transitions"] { return live().transitions; }
   function openDocument(opening: DraftOpening): Promise<unknown> { return live().documents.open(opening); }
   function saveChanges(): number { return live().saves.editSeq(); }
@@ -463,13 +462,13 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
 
     if (!t.file) return recoverAsCopy(t, missingFileCopy(t, missingName), mine);
 
+    if (live().settleInput?.() || unsavedChanges()) return keptDraft.afterEdit();
+    const editsBeforeRead = saveChanges();
     const handle = makeDesktopHandle(t.file);
     let file: DraftFile | null;
     try { file = await handle.getFile(); } catch (e) { file = null; }
     const parsed = file ? await parseProjectFileState(file) : null;
-    if (!stillRestoring(ctx)) return keptDraft.forNextLaunch();
-    if (draftEntryRefused()) return "kept";
-    const held = keptDraft.whileBoxesHoldWords();
+    const held = keptDraft.afterWait(ctx, editsBeforeRead);
     if (held) return held;
     if (!file || !parsed || parsed.error) return recoverAsCopy(t, unreadableFileCopy(missingName), mine);
 
@@ -504,11 +503,8 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     keepSnapshot("Your unsaved changes, recovered", prepared.mine);
     // why: the file opens only once its undo point is stored, so nothing can be typed into it before the merge lands
     if (undoPoint?.done) await Promise.resolve(undoPoint.done).then(null, () => undefined);
-    if (!stillRestoring(ctx)) return keptDraft.forNextLaunch();
-    if (draftEntryRefused()) return "kept";
-    const heldSince = keptDraft.whileBoxesHoldWords();
+    const heldSince = keptDraft.afterWait(ctx, editsBeforeBackup);
     if (heldSince) return heldSince;
-    if (saveChanges() !== editsBeforeBackup) return keptDraft.afterEdit();
 
     void countRestore(openDocument(opening));
     const diskCopy = cloneState(disk);

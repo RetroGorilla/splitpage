@@ -1,5 +1,4 @@
 import type { BusyNotices, NoticePort } from "../effects/ports.ts";
-import type { UndoControl } from "../editing/undo-control.ts";
 import type { LocalFileAccess, LocalFileData, LocalFileReference } from "../files/local-file-access.ts";
 import type { DocumentLocation } from "../location/document-location.ts";
 import type { FileConflicts } from "../save/file-conflict.ts";
@@ -61,7 +60,6 @@ export interface LocalFilesOwnerPorts {
   readonly notices: Pick<NoticePort, "show"> & { readonly busy: Pick<BusyNotices, "begin" | "end"> };
   readonly resetProductionPanel: () => void;
   readonly panels: Pick<SidePanels, "close">;
-  readonly undo: Pick<UndoControl, "flush">;
   readonly imports: LocalFileImports;
   readonly text: Pick<TextServices, "sanitizeHtml">;
   readonly preferences: Pick<Preferences, "defaultWpm">;

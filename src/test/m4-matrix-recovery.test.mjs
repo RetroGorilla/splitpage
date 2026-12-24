@@ -3,6 +3,7 @@ import { bothEditors, renameScript, replaceNarration as typeInto } from "./_m4-s
 import { nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 import { soloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { splitCell, typeAt } from "./_solo-format4.mjs";
 import { after } from "node:test";
 import assert from "node:assert/strict";
 import { mkdtempSync, rmSync } from "node:fs";
@@ -626,7 +627,7 @@ bothEditors("K1f", "a New Script started as the restore reads the screen after a
   }
 });
 
-bothEditors("K1g", "an edit typed while a file-draft merge stores its backup keeps the draft for the next launch and opens nothing over the edit", async () => {
+bothEditors("K1g", "an edit typed while a file-draft merge stores its backup keeps the draft for the next launch and opens nothing over the edit", async t => {
   useDocument(script("Before the restore"));
   const versions = changedFileDraft();
   const { fake, restore } = withHeldDesktop();
@@ -635,12 +636,19 @@ bothEditors("K1g", "an edit typed while a file-draft merge stores its backup kee
     window.__historyTest.injectFault("delay-put");
     const restoring = applyTakenDraft(taken);
     await settleIo(20);
-    typeInto("Typed while the backup was stored.", 1);
+    const added = "x";
+    if (soloFormat4Enabled()) {
+      const later = globalThis.setTimeout;
+      t.mock.method(globalThis, "setTimeout", (run, ms, ...args) => later(run, ms === 32 ? 10_000 : ms, ...args));
+      typeAt(splitCell("r2"), 0, added);
+      assert.equal(splitCell("r2").textContent, added + "Two.");
+      assert.equal(currentDocument().rows[1].audioText, "Two.", "the edit is still buffered");
+    } else typeInto(added + "Two.", 1);
     window.__historyTest.releaseDelayedPut();
     const outcome = await restoring;
     assert.equal(outcome, "kept", "the draft is kept for the next launch");
     assert.equal(currentDocument().title, "Before the restore", "the file was not opened over the edit");
-    assert.equal(currentDocument().rows[1].audioText, "Typed while the backup was stored.", "the edit is still there");
+    assert.equal(currentDocument().rows[1].audioText, added + "Two.", "the edit is still there");
     assert.ok(toasts().some((x) => /edited while the changes from the last session were being restored/.test(x)), "the user is told why");
   } finally {
     window.__historyTest.injectFault(null);

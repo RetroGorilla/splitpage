@@ -83,8 +83,9 @@ export function mountConflicts(mount: { window: Window; ports: ConflictsPorts })
   life.listen(element("file-conflict-close"), "click", ports.closeFileConflict);
   life.listen(element("file-conflict-cancel"), "click", ports.closeFileConflict);
   life.listen(element("file-conflict-reload"), "click", function () {
-    if (ports.conflict()?.kind === "project") ports.reloadProjectFromDisk();
-    else ports.reloadFileFromDisk();
+    const kind = ports.conflict()?.kind;
+    if (kind === "project") ports.reloadProjectFromDisk();
+    else if (kind === "import") ports.reloadFileFromDisk();
   });
   life.listen(element("file-conflict-overwrite"), "click", function () {
     const can = ports.capability.saveDestinations();
@@ -109,7 +110,7 @@ export function mountConflicts(mount: { window: Window; ports: ConflictsPorts })
     if (!can.allowed) { ports.notices.show(can.reason, "warn"); return; }
     const ctx = ports.conflict();
     ports.closeFileConflict();
-    if (ctx && ctx.kind === "project") { ports.saveDoc({ saveAs: true }); return; }
+    if (ctx && ctx.kind !== "import") { ports.saveDoc({ saveAs: true }); return; }
     const imported = ports.importHome();
     if (!imported) return;
     const base = imported.name.replace(/\.[^.]+$/, "");

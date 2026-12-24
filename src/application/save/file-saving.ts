@@ -233,7 +233,7 @@ async function finishLeavingWrite(job: SaveJob<FileSaveRequest>, home: Home, kin
   // why: the first close can return a stamp read from someone else's write. Check the bytes again before committing.
   const verify = async () => { unchanged = await holdsWrite(handle, first, stamp); };
   const written = await writeToHandle(handle, body, () => unchanged && job.alive(), verify);
-  if (!written) return false;
+  if (!written || written === "busy") return false;
   if (await holdsWrite(handle, body, written.lastModified)) {
     recordLateLanding({ home, lastModified: written.lastModified }, cloneState(captured.document));
   }
@@ -336,10 +336,12 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       picked = { handle: target.handle, format: kind };
       destination = { kind: "file", handle: target.handle, closing: false, ofLiveScript: job.sameDocument };
       job.writesTo(destination);
+      if (saveAs && job.alive()) fingerprintAtPick = await readFingerprint(target.handle);
+      if (!job.alive()) return CANCELLED;
       // why: a write still under way for this file would land after this one and put the older script back
       await earlierWritesTo(target.handle, destination);
       // why: a displaced first Save may still write here, so a change made after this pick refuses it
-      if (preserveCapture && job.alive()) fingerprintAtPick = await readFingerprint(target.handle);
+      if (preserveCapture && !saveAs && job.alive()) fingerprintAtPick = await readFingerprint(target.handle);
       await settle();
     }
     if (picking && !stillSaving()) return CANCELLED;
@@ -395,10 +397,32 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
         body = kind === "splitpage" ? buildSplitpageFile(captured) : buildMarkdownProject(captured);
       }
       const late: { check: FileSaveCheck | null } = { check: null };
+      let pickedChanged = false;
       const landedOn = await writeToHandle(handle, body, picking ? stillSaving : undefined, picking ? settle : undefined,
         () => { if (destination) destination.closing = true; },
-        stampCheck ? async () => (late.check = await stampCheck()).ok : undefined);
-      if (!landedOn) return late.check && !late.check.ok ? changedOnDisk(late.check, homeAtSave, auto) : CANCELLED;
+        async (locked) => {
+          if (stampCheck && locked) return (late.check = await stampCheck()).ok;
+          if (saveAs && fingerprintAtPick !== null && fingerprintAtPick !== "unknown") {
+            pickedChanged = await readFingerprint(handle) !== fingerprintAtPick;
+          }
+          return !pickedChanged;
+        });
+      if (landedOn === "busy") {
+        if (!job.alive()) return CANCELLED;
+        const reason = handle.name + " is being saved in another tab. Try saving again in a moment.";
+        if (displaced()) refusedThere = { failed: reason };
+        else if (!auto) showToast(reason, "warn");
+        else if (job.sameDocument()) mountedPorts().saves.autoSaveNewer();
+        return { kind: "refused", reason };
+      }
+      if (!landedOn) {
+        if (late.check && !late.check.ok) return changedOnDisk(late.check, homeAtSave, auto);
+        if (!pickedChanged || !job.alive()) return CANCELLED;
+        if (displaced()) refusedThere = "changed";
+        else if (job.sameDocument()) return { kind: "refused", reason: FILE_CHANGED, conflict: { fileName: handle.name, current: null, kind: "picked" } };
+        else showToast(previousNotSaved(handle.name), "warn");
+        return CONFLICTED;
+      }
       wrote = true;
       let writtenTo: Home | null = reusing;
       const placed = picked;

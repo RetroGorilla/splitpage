@@ -35,7 +35,6 @@ import { panelControl } from "./panels.ts";
 import { brollView, preferenceValues } from "./preferences.ts";
 import { resetProductionPanel } from "./production.ts";
 import { text } from "./text.ts";
-import { undoControl } from "./editing.ts";
 import { actions } from "./actions.ts";
 import { pdfPrinter, printDialog } from "./printing.ts";
 import { exportBrowserPdf } from "../../../features/file-menu/browser-pdf.ts";
@@ -79,7 +78,6 @@ export function localFilesOwnerPorts(menu: () => LocalFileMenuControls): LocalFi
     notices,
     resetProductionPanel,
     panels: panelControl,
-    undo: undoControl,
     imports: {
       parseProjectFileState: async (file, arriving) => {
         const parsed = await parseProjectFileState(file as Parameters<typeof parseProjectFileState>[0]);

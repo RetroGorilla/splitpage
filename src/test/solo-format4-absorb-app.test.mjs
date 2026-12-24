@@ -139,6 +139,61 @@ test("a solo version restore takes a backup, loads unsaved, and typing and Undo 
   assertRestored("Earlier words");
 });
 
+test("a solo version restore backs up narration typed while its backup is being written", { timeout: 5000 }, async t => {
+  openSolo(t, source());
+  const docId = currentDocument().docId;
+  const earlier = keepSnapshot("Earlier", { ...source(), docId, title: "Earlier" });
+  assert.equal((await earlier.done).stored, true);
+  window.__historyTest.injectFault("delay-put");
+  const restoring = restoreMergeSnapshot(earlier.id, { local: true });
+  const later = globalThis.setTimeout;
+  try {
+    for (let i = 0; i < 25; i++) await new Promise(resolve => setImmediate(resolve));
+    t.mock.method(globalThis, "setTimeout", (run, ms, ...args) => later(run, ms === 32 ? 10_000 : ms, ...args));
+    const before = saveChanges();
+    typeAt(splitCell(), 0, "x");
+    assert.equal(splitCell().textContent, "xHello");
+    assert.equal(currentDocument().rows[0].audioText, "Hello");
+    assert.equal(saveChanges(), before);
+  } finally {
+    window.__historyTest.releaseDelayedPut();
+  }
+  assert.equal(await restoring, "restored");
+  assert.equal(currentDocument().title, "Earlier");
+  const { entries } = await historyOwner().listDocHistory(docId);
+  const backups = await Promise.all(entries.filter(entry => entry.label === "Before restoring an earlier version")
+    .map(entry => historyOwner().getHistorySnapshot({ docId, id: entry.id })));
+  assert.ok(backups.some(snapshot => JSON.parse(snapshot.stateJson).rows[0].audioText === "xHello"),
+    "the backup includes the narration visible before restore");
+});
+
+test("resuming a project keeps narration typed while the file is being read", async t => {
+  openSolo(t, source());
+  confirmSavedNow();
+  const docId = currentDocument().docId;
+  const next = migrateRows({ ...source(), title: "Resumed", docId: "d" + "3".repeat(32) });
+  const file = createHeldFileHandle({ name: "resumed.splitpage", text: buildSplitpageFile(exportDocumentOf(next)) });
+  file.holdOp("getFile", 1);
+  const resuming = localFilesOwner().resumeFromHandle(file.handle);
+  await file.arrivedAt("getFile");
+  const later = globalThis.setTimeout;
+  t.mock.method(globalThis, "setTimeout", (run, ms, ...args) => later(run, ms === 32 ? 10_000 : ms, ...args));
+  try {
+    typeAt(splitCell(), 0, "x");
+    assert.equal(splitCell().textContent, "xHello");
+    assert.equal(currentDocument().rows[0].audioText, "Hello");
+  } finally {
+    file.releaseOp("getFile");
+    await resuming;
+  }
+  assert.equal(currentDocument().title, "Resumed");
+  const { entries } = await historyOwner().listDocHistory(docId);
+  const point = entries.find(entry => entry.label === "Before opening resumed.splitpage");
+  assert.ok(point, "the script edited during resume is in Version history");
+  const snapshot = await historyOwner().getHistorySnapshot({ docId, id: point.id });
+  assert.equal(JSON.parse(snapshot.stateJson).rows[0].audioText, "xHello");
+});
+
 const dataFor = {
   md: text => text,
   txt: text => text,

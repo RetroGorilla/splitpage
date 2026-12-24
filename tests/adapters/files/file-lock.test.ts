@@ -51,7 +51,7 @@ function tabHandle(disk: Disk, name: string, answerPrompt?: Promise<void>): File
 
 function save(disk: Disk, name: string, body: string, answerPrompt?: Promise<void>): ReturnType<typeof writeToHandle> {
   const handle = tabHandle(disk, name, answerPrompt);
-  return writeToHandle(handle, body, undefined, undefined, undefined, async () => (await checkFileConflict(handle, 1)).ok);
+  return writeToHandle(handle, body, undefined, undefined, undefined, async (locked) => !locked || (await checkFileConflict(handle, 1)).ok);
 }
 
 test("of two tabs saving one file at the same instant, the second sees the first and writes nothing", async () => {
@@ -85,7 +85,7 @@ test("a failed write lets the file go", async () => {
   assert.deepEqual(await save(disk, name, "next"), { lastModified: 2 });
 });
 
-test("a tab frozen inside its write holds others up for the limit only, and the check still runs", async () => {
+test("a slow close makes the waiting write give up at the limit and the lock is reusable", async () => {
   mock.timers.enable({ apis: ["setTimeout"] });
   try {
     const disk = newDisk(), name = freshName();
@@ -101,11 +101,15 @@ test("a tab frozen inside its write holds others up for the limit only, and the 
     await turns();
     assert.equal(done, false);
     mock.timers.tick(1);
-    assert.deepEqual(await other, { lastModified: 2 });
-    thaw();
-    await frozen;
+    try {
+      assert.equal(await other, "busy");
+      assert.equal(disk.text, "old");
+    } finally {
+      thaw();
+      assert.deepEqual(await frozen, { lastModified: 2 });
+    }
     const release = await lockFile({ name });
-    assert.ok(release, "the save that gave up left no lock and no place in the line");
+    assert.ok(typeof release === "function", "the save that gave up left no lock and no place in the line");
     release();
   } finally {
     mock.timers.reset();
@@ -119,7 +123,7 @@ test("a lock granted after the limit is let go at once", async () => {
     const slow = { request: (_name: string, _options: unknown, held: () => unknown) => { grant = held; return new Promise(() => {}); } } as unknown as FileLocks;
     const asked = lockFile({ name: "a.md" }, slow);
     mock.timers.tick(3000);
-    assert.equal(typeof await asked, "function");
+    assert.equal(await asked, "busy");
     assert.equal((grant as unknown as () => unknown)(), undefined);
   } finally {
     mock.timers.reset();

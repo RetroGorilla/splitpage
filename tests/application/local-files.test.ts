@@ -47,7 +47,6 @@ function harness() {
     notices: { ...notices.notices, busy: { begin: () => { log.push("beginBusy"); return 1; }, end: () => { log.push("endBusy"); } } },
     resetProductionPanel: () => { log.push("resetPanel"); },
     panels: { close: () => { log.push("closePanel"); } },
-    undo: { flush: () => { log.push("flush"); } },
     imports: {
       parseProjectFileState: async () => { log.push("parse"); return { state: doc, kind: "splitpage", docIdEmbedded: true }; },
       docxToRows: async () => ({ title: null, rows: [], looseText: "" }), csvToRows: () => [], detectTwoColumnFormat: () => null,
@@ -157,13 +156,13 @@ const RELOAD_STAGES = {
     said: ["Opened import.txt — 1 beat — as a new document", "ok"]
   },
   "docx": {
-    refused: ["closeConflict", "Before reloading import.docx from disk", "read", "beginBusy", "docx", "endBusy"],
-    kept: ["closeConflict", "Before reloading import.docx from disk", "read", "beginBusy", "docx", "endBusy", "stamp", "flush", "reload", "dirty:reload", "closePanel", "identity"],
+    refused: ["closeConflict", "read", "beginBusy", "docx", "endBusy"],
+    kept: ["closeConflict", "read", "beginBusy", "docx", "endBusy", "stamp", "settleInput", "Before reloading import.docx from disk", "reload", "dirty:reload", "closePanel", "identity"],
     said: ["Reloaded import.docx — 1 beat", "ok"]
   },
   "text": {
-    refused: ["closeConflict", "Before reloading import.txt from disk", "read", "beginBusy", "text", "endBusy"],
-    kept: ["closeConflict", "Before reloading import.txt from disk", "read", "beginBusy", "text", "endBusy", "stamp", "flush", "reload", "dirty:reload", "closePanel", "identity"],
+    refused: ["closeConflict", "read", "beginBusy", "text", "endBusy"],
+    kept: ["closeConflict", "read", "beginBusy", "text", "endBusy", "stamp", "settleInput", "Before reloading import.txt from disk", "reload", "dirty:reload", "closePanel", "identity"],
     said: ["Reloaded import.txt — 1 beat", "ok"]
   }
 } as const;
@@ -382,7 +381,7 @@ test("resume loads and asks permission before reading, adopts before confirming 
   const h = harness();
   const stop = h.owner.startLocalFiles(h.ports);
   await h.owner.tryResumeLastProject();
-  assert.deepEqual(h.log, ["loadLast", "permission", "read", "parse", "closePanel", "resetPanel", "open:undefined:true", "confirm", "remember"]);
+  assert.deepEqual(h.log, ["loadLast", "permission", "read", "parse", "settleInput", "closePanel", "resetPanel", "open:undefined:true", "confirm", "remember"]);
   h.log.length = 0;
   h.state.permission = "prompt";
   await h.owner.tryResumeLastProject();

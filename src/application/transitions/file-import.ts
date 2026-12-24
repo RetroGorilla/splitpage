@@ -24,7 +24,6 @@ export function createFileImport(ports: LocalFilesOwnerPorts, lifetime: FileImpo
   const { setHome, fileHome, importHome } = ports.location;
   const stampRow = ports.stamps.stampRow;
   const showToast = ports.notices.show;
-  const flushEdits = ports.undo.flush;
   const { detectTwoColumnFormat, parseImportRows, docxToRows, csvToRows, normalizeImportedRows } = ports.imports;
   const sanitizeHtml = ports.text.sanitizeHtml;
   const unconditional = function () { return true; };
@@ -82,7 +81,8 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
   const galleryOverflow: GalleryOverflow[] = [];
   const reportOverflow = (overflow: GalleryOverflow) => { galleryOverflow.push(overflow); };
   if (opts.reload) {
-    flushEdits();
+    ports.settleInput();
+    ports.history.keep("Before reloading " + (file as LocalFileData).name + " from disk");
     noteReload({ title: openedTitle, rows: newRows }, reportOverflow);
   }
   const importFields = {

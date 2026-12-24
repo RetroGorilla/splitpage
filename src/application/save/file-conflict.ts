@@ -1,4 +1,4 @@
-export type FileConflictKind = "project" | "import";
+export type FileConflictKind = "project" | "import" | "picked";
 
 export interface FileConflict {
   readonly fileName: string;

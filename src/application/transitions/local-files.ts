@@ -17,7 +17,6 @@ function startLocalFiles(ports: LocalFilesOwnerPorts) {
   function finishRead(token: unknown) { if (busyReads.delete(token)) endBusy(token); }
   const currentDocument = ports.document.current;
   const documentTransitions = function () { return ports.transitions; };
-  const keepSnapshot = ports.history.keep;
   const completion = createAdoptionCompletion(ports);
   const unsavedChanges = ports.saves.unsaved;
   const fileConflicts = function () { return ports.conflicts; };
@@ -108,6 +107,7 @@ function adoptProjectState(project: OpenedProjectState, file: LocalFileData | nu
   if (!active) return false;
   if (ports.entry.before()) return false;
   opts = opts || {};
+  if (opts.resumed) ports.settleInput();
   sidePanels().close("newtab-page");
 
   const { state: newState, kind } = project;
@@ -276,7 +276,6 @@ async function reloadFileFromDisk() {
   const imported = importHome();
   if (!imported || !imported.handle) return;
   try {
-    keepSnapshot("Before reloading " + imported.name + " from disk");
     const importedFile = await ports.files.read(imported.handle);
     if (!active) return;
     if (!reloadPermitted()) return;

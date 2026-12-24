@@ -74,7 +74,7 @@ async function settled(writable: FileWritable, settle: (() => Promise<void>) | u
 }
 
 export async function writeToHandle(handle: FileHandle, body: unknown, stillSaving?: () => boolean, settle?: () => Promise<void>, closing?: () => void,
-  unchanged?: () => Promise<boolean>): Promise<Written | null> {
+  unchanged?: (locked: boolean) => Promise<boolean>): Promise<Written | "busy" | null> {
   // why: this can show the browser's permission prompt, so no lock may be held yet
   const writable = await handle.createWritable();
   await settled(writable, settle);
@@ -84,7 +84,11 @@ export async function writeToHandle(handle: FileHandle, body: unknown, stillSavi
   try {
     await settled(writable, settle);
     if (stillSaving?.() === false) return await abandonWrite(writable);
-    if (release && unchanged && !(await unchanged())) return await abandonWrite(writable);
+    if (release === "busy") {
+      await abandonWrite(writable);
+      return "busy";
+    }
+    if (unchanged && (!(await unchanged(!!release)) || stillSaving?.() === false)) return await abandonWrite(writable);
     closing?.();
     const stamped = stampOf(await writable.close());
     if (stamped !== null) return Object.freeze({ lastModified: stamped });
@@ -95,7 +99,7 @@ export async function writeToHandle(handle: FileHandle, body: unknown, stillSavi
       return Object.freeze({ lastModified: null });
     }
   } finally {
-    release?.();
+    if (typeof release === "function") release();
   }
 }
 
