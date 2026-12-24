@@ -61,7 +61,8 @@ const expected: readonly Registration[] = [
   ],
   [
     "window",
-    "keydown"
+    "keydown",
+    "C"
   ],
   [
     "file-conflict-copy",

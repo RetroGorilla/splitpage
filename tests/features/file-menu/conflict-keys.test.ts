@@ -11,7 +11,7 @@ function setup(t: TestContext) {
   const keys = mountConflictKeys(h.window, {
     cancel: h.log("cancel"), capture: h.capture
   });
-  h.window.addEventListener("keydown", keys.keydown);
+  h.window.addEventListener("keydown", keys.keydown, true);
   t.after(() => { keys.dispose(); h.window.close(); });
   const box = h.document.createElement("input");
   h.document.body.prepend(box);
@@ -23,6 +23,35 @@ function setup(t: TestContext) {
     show: async (id: string, shown = true) => { h.el(id).hidden = !shown; await Promise.resolve(); },
     press: (key: string, more: Record<string, unknown> = {}) => h.fire(h.document.activeElement as Element, "keydown", { key, ...more })
   };
+}
+
+test("conflict keys: capture leaves Escape and Enter alone with both dialogs closed", t => {
+  const h = setup(t);
+  const reached = t.mock.fn();
+  h.box.addEventListener("keydown", reached);
+  for (const key of ["Escape", "Enter", "Tab", " "]) {
+    assert.equal(h.press(key).defaultPrevented, false);
+  }
+  assert.equal(reached.mock.callCount(), 4);
+  assert.deepEqual(h.calls, []);
+});
+
+for (const id of ["file-conflict-modal", "merge-review-modal"]) {
+  test(`conflict keys: ${id} lets a select and IME handle Escape and Enter`, async t => {
+    const h = setup(t);
+    await h.show(id);
+    const reached = t.mock.fn();
+    const select = h.document.createElement("select");
+    select.append(h.document.createElement("option"));
+    h.el(id).append(select);
+    select.addEventListener("keydown", reached);
+    select.focus();
+    for (const key of ["Escape", "Enter"]) assert.equal(h.press(key).defaultPrevented, false);
+    assert.equal(reached.mock.callCount(), 2);
+    h.el(id === "file-conflict-modal" ? "file-conflict-cancel" : "merge-review-cancel").focus();
+    for (const key of ["Escape", "Enter"]) assert.equal(h.press(key, { isComposing: true }).defaultPrevented, false);
+    assert.deepEqual(h.calls, []);
+  });
 }
 
 test("conflict keys: each dialog takes the focus to Cancel, and closing gives it back", async t => {
@@ -99,7 +128,10 @@ test("conflict keys: a dialog drawn above keeps the keyboard until it closes", a
   h.box.focus();
   await h.show("file-conflict-modal");
   assert.equal(h.document.activeElement, h.box);
-  h.press("Escape");
+  const reached = t.mock.fn();
+  h.box.addEventListener("keydown", reached);
+  for (const key of ["Escape", "Enter"]) assert.equal(h.press(key).defaultPrevented, false);
+  assert.equal(reached.mock.callCount(), 2);
   assert.equal(h.press("Tab").defaultPrevented, false);
   assert.deepEqual(h.calls, []);
   await h.show("about-modal", false);

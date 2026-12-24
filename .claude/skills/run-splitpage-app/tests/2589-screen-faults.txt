@@ -50,6 +50,18 @@ key Escape
 wait Q('#file-conflict-modal').hidden
 key Escape
 
+eval F.save();true
+wait Q('#file-conflict-cancel')===document.activeElement
+eval window.higher=document.createElement('dialog');higher.innerHTML='<form method="dialog"><button autofocus>Close the upper dialog</button></form>';document.body.append(higher);higher.showModal();true
+key Enter
+expect !higher.open && !Q('#file-conflict-modal').hidden
+eval if(higher.open)higher.close();higher.showModal();true
+key Escape
+expect !higher.open && !Q('#file-conflict-modal').hidden
+eval higher.remove();true
+click #file-conflict-cancel
+wait Q('#file-conflict-modal').hidden
+
 jsclick #rows [data-section-id="s1"] .section-name
 wait Q('.section-rename input')===document.activeElement
 key Escape

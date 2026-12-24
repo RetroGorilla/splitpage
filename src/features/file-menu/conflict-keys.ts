@@ -127,13 +127,14 @@ export function mountConflictKeys(window: Window & typeof globalThis, ports: Con
 
   function keydown(event: KeyboardEvent): void {
     const dialog = open();
-    if (!dialog) return;
+    if (!dialog || event.isComposing) return;
     const modal = element(dialog.id) as HTMLElement;
     if (!lowerConflict && covered(document, modal)) return;
-    const layer = (document.activeElement as Element | null)?.closest(".modal-backdrop");
+    const active = document.activeElement;
+    const layer = active?.closest(".modal-backdrop, dialog[open]");
     if (layer && layer !== modal) return;
+    if (active?.matches("select") && ["Escape", "Enter", " "].includes(event.key)) return;
     if (event.key === "Escape") {
-      if (event.isComposing) return;
       event.preventDefault();
       if (dialog.id === "file-conflict-modal") event.stopImmediatePropagation();
       // why: a held Escape would leave the review and then cancel the dialog under it as well
