@@ -1,7 +1,7 @@
 # The name typed in an open Edit tag, saved with real keys: in Split, in the Writer and in a shared
-# script. The header says Unsaved changes while the tag is open, closing the page asks, Ctrl+S writes
-# the name and leaves the cursor in it, and another item's name is not merged. Find opened during
-# Edit tag in the Writer goes back to the place after the tag, as it does in Split.
+# script. The header says Unsaved changes while the tag holds a new name, closing the page asks, and
+# Ctrl+S or the header's Save ends the edit as Enter does. Find opened during Edit tag in the Writer
+# goes back to the place after the tag, as it does in Split.
 open
 viewport 1440 900
 wait document.querySelector('#rows .row')
@@ -19,31 +19,31 @@ wait B().textContent==='Done'
 press cu
 expect says()==='Unsaved changes'&&asks()
 key ctrl KeyS
-wait written>0
-expect saved()==='Alpha [cu] one/Beta [lamp] two/Gamma [vase] three'
-wait tagged()==='cu|2'
-expect !asks()
-press p
-expect tagged()==='cup|3'
-expect says()==='Unsaved changes'&&asks()
-key Enter
-wait now()==='Alpha [cup] one/Beta [lamp] two/Gamma [vase] three'&&!open_()
+wait written>0&&saved()==='Alpha [cu] one/Beta [lamp] two/Gamma [vase] three'
+expect !open_()&&!asks()
+expect after()==='Alpha cu'
 key ctrl KeyS
-wait saved().startsWith('Alpha [cup] one')&&!asks()
+expect now()==='Alpha [cu] one/Beta [lamp] two/Gamma [vase] three'&&!open_()
+press p
+wait now()==='Alpha [cu]p one/Beta [lamp] two/Gamma [vase] three'
 
-# a name another item has is not merged by Save
+# another item's name is refused and the old name returns, as with Enter
 mouse click at(split('r2'))
 wait edit()
 click #tag-edit-action
-press cup
+press cu
 key ctrl KeyS
-wait Q('#toast-host').textContent.includes('already a tag')
-expect tagged()==='cup|3'
-expect now()==='Alpha [cup] one/Beta [lamp] two/Gamma [vase] three'
-expect asks()
-press s
-key Enter
-wait now()==='Alpha [cup] one/Beta [cups] two/Gamma [vase] three'&&!open_()
+wait Q('#toast-host').textContent.includes('already a tag')&&!open_()
+expect now()==='Alpha [cu]p one/Beta [lamp] two/Gamma [vase] three'
+
+# a click on the header's Save, with a space typed after the name
+mouse click at(split('r2'))
+wait edit()
+click #tag-edit-action
+press box
+mouse click at('#btn-save')
+wait saved()==='Alpha [cu]p one/Beta [box] two/Gamma [vase] three'
+expect !open_()&&!asks()
 
 # ===== the Writer =====
 click #btn-write
@@ -54,20 +54,12 @@ click #tag-edit-action
 wait B().textContent==='Done'
 press po
 expect says()==='Unsaved changes'&&asks()
-eval window.w0=written;true
 key ctrl KeyS
-wait written>w0
-expect saved().startsWith('Alpha [po] one')
-wait tagged()==='po|2'
-expect !asks()
+wait saved().startsWith('Alpha [po]p one')
+expect !open_()&&!asks()
+expect after()==='Alpha po'
 press t
-expect tagged()==='pot|3'
-key Enter
-wait now().startsWith('Alpha [pot] one')&&!open_()
-key ctrl KeyZ
-wait now().startsWith('Alpha [po] one')
-key ctrl KeyZ
-wait now().startsWith('Alpha [cup] one')
+wait now().startsWith('Alpha [po]tp one')
 
 # Find during Edit tag, closed with Escape
 mouse click at(beat('r3'))
@@ -106,7 +98,7 @@ wait !Q('#findbar').hidden
 key Escape
 wait Q('#findbar').hidden
 press XX
-wait now().startsWith('Alpha [tin]XX one')
+wait now().startsWith('Alpha [tin]XXtp one')
 
 # ===== a shared script =====
 eval S.enter()
@@ -118,12 +110,8 @@ click #tag-edit-action
 press can
 expect asks()
 key ctrl KeyS
-wait peerWords().includes('Beta [can]YY two')
-wait tagged()==='can|3'
-press s
-expect tagged()==='cans|4'
-key Enter
-wait peerWords().includes('Beta [cans]YY two')&&!open_()
+wait peerWords().includes('Beta [can]YY two')&&!open_()
+expect after()==='Beta can'
 click #btn-write
 wait Q('#writer-doc .wr-beat')
 mouse click at(beat('r1'))
@@ -131,10 +119,7 @@ wait edit()
 click #tag-edit-action
 press urn
 key ctrl KeyS
-wait peerWords().startsWith('Alpha [urn]XX one')
-wait tagged()==='urn|3'
-key Enter
-wait !open_()
+wait peerWords().startsWith('Alpha [urn]')&&!open_()
 mouse click at(beat('r3'))
 wait edit()
 click #tag-edit-action

@@ -164,17 +164,7 @@ export function holdEmptyTag(tag: HTMLElement): void {
   caretInsideTag(tag);
 }
 
-export function reopenEmptyDraft(edit: {
-  cell: HTMLElement; tag: HTMLElement; draft: { readonly emptied: (cell: HTMLElement, at: number) => string } | null;
-}, at: number): boolean {
-  if (!edit.draft || !edit.cell.isConnected) return false;
-  const tag = reopenEmptyTag(edit.cell, edit.tag, edit.draft.emptied(edit.cell, at), at);
-  if (!tag) return false;
-  edit.tag = tag;
-  return true;
-}
-
-function reopenEmptyTag(cell: HTMLElement, previous: HTMLElement, emptiedHtml: string, at: number): HTMLElement | null {
+export function reopenEmptyTag(cell: HTMLElement, previous: HTMLElement, emptiedHtml: string, at: number): HTMLElement | null {
   const cat = previous.getAttribute("data-tag-cat"), name = previous.getAttribute("data-tag-name");
   const holder = cell.ownerDocument.createElement("div");
   holder.innerHTML = emptiedHtml;

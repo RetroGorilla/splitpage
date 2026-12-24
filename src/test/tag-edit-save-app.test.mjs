@@ -9,6 +9,8 @@ import { undoControl } from "../bootstrap/wiring/ports/editing.ts";
 import { autoSavePolicy, confirmSavedNow, openBoxes, saveBusy, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { adoptReplacement, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { setSoloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
+import { historyOwner } from "../bootstrap/wiring/history.ts";
+import { historyPanelControls } from "../bootstrap/wiring/history-panel.ts";
 import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
@@ -106,12 +108,6 @@ async function save(file) {
   await settle();
 }
 
-function stillEditing(words, at, what) {
-  assert.ok(openTag(), what + ": Edit tag is still open");
-  assert.equal(openTag().textContent, words, what);
-  assert.deepEqual(cellSelection(openTag()), { from: at, to: at }, what + ": the caret");
-}
-
 const saved = file => short(JSON.stringify(JSON.parse(new TextDecoder().decode(file.commits.at(-1).bytes))).replaceAll('\\"', '"'));
 
 function undo() {
@@ -120,44 +116,86 @@ function undo() {
   else undoControl.undo();
 }
 
+const toasts = () => document.getElementById("toast-host").textContent;
+const clearToasts = () => document.getElementById("toast-host").replaceChildren();
+const caretNow = surface => cellSelection(surface.cell());
+
+async function ended(t, surface, engine, typed, end, rows) {
+  const file = await open(t, surface, engine, rows);
+  clearToasts();
+  edit(surface);
+  write(typed);
+  await end(file);
+  await settle();
+  return { file, editing: !!openTag(), rows: currentDocument().rows.map(row => short(row.audioText)), names: names(), caret: caretNow(surface), notices: toasts().replace("Saved to Tags.splitpage", "") };
+}
+
+const enter = () => { key("Enter"); };
+const pair = ["Alpha " + span("prop", "mug") + " one", "Two " + span("prop", "cup")];
+const holding = ['Alpha <span class="tag-anchor" data-tag-cat="prop" data-tag-name="mug lid">mug ' + span("gear", "lid") + '</span> one', "Two " + span("prop", "cup")];
+
 for (const surface of [SPLIT, WRITER]) for (const engine of ENGINES) {
   const where = ` in ${surface.name}, ${engine.name}`;
 
-  test("Save writes the name typed in an open Edit tag and leaves it open" + where, async t => {
+  for (const [what, typed, rows] of [["a free name", "cup", undefined], ["a name typed with a space after it", "cup ", undefined], ["another item's name", "cup", pair]]) {
+    test(`Save ends Edit tag as Enter does with ${what}` + where, async t => {
+      let asEnter;
+      await t.test("Enter", async inner => { asEnter = await ended(inner, surface, engine, typed, enter, rows); });
+      await t.test("Ctrl+S", async inner => {
+        const got = await ended(inner, surface, engine, typed, save, rows);
+        assert.equal(got.editing, false);
+        for (const part of ["rows", "names", "caret", "notices"]) assert.deepEqual(got[part], asEnter[part], part);
+        assert.equal(openBoxes.open(), false);
+        if (!engine.shared) {
+          assert.equal(unsavedChanges(), false);
+          assert.equal(asked(), false);
+        }
+      });
+    });
+  }
+
+  test("an open Edit tag with a new name counts as unsaved, and Save writes it into the file" + where, async t => {
     const file = await open(t, surface, engine);
     edit(surface);
-    write("cup", 2);
+    write("cup");
     await settle();
     assert.equal(unsavedChanges(), true);
     assert.equal(asked(), true, "closing the tab asks");
     if (!engine.shared) assert.notEqual(header(), "saved");
     await save(file);
+    assert.equal(openTag(), null);
+    assert.equal(audio(), "Alpha {cup|cup} one");
+    if (file) assert.match(saved(file), /\{cup\|cup\}/);
+    await save(file);
     assert.equal(audio(), "Alpha {cup|cup} one");
     assert.deepEqual(names(), ["cup"]);
-    if (file) assert.match(saved(file), /\{cup\|cup\}/);
-    stillEditing("cup", 2, "after Save");
-    if (!engine.shared) assert.equal(unsavedChanges(), false);
-    write("cups");
-    key("Enter");
+    undo();
     await settle();
-    assert.equal(openTag(), null);
-    assert.deepEqual(names(), ["cups"]);
+    assert.deepEqual(names(), ["mug"]);
+    assert.equal(audio(), "Alpha {mug|mug} one");
   });
 
-  test("Save does not merge a half-typed name into another item" + where, async t => {
-    const file = await open(t, surface, engine, ["Alpha " + span("prop", "mug") + " one", "Two " + span("prop", "cup")]);
+  test("a refused name in a tag that holds another tag gives the old name back, as Enter does" + where, async t => {
+    let asEnter;
+    await t.test("Enter", async inner => { asEnter = await ended(inner, surface, engine, "cup", enter, holding); });
+    await t.test("Ctrl+S", async inner => {
+      const got = await ended(inner, surface, engine, "cup", save, holding);
+      assert.equal(got.editing, false);
+      for (const part of ["rows", "names", "notices"]) assert.deepEqual(got[part], asEnter[part], part);
+    });
+  });
+
+  test("Save writes the name when the focus has left the cell" + where, async t => {
+    const file = await open(t, surface, engine);
     edit(surface);
     write("cup");
-    await save(file);
-    assert.equal(audio(), "Alpha {mug|mug} one");
-    assert.deepEqual(names(), ["cup", "mug"]);
-    stillEditing("cup", 3, "after Save");
-    assert.equal(unsavedChanges(), true);
-    assert.equal(writeOpenBoxes(), false, "words that cannot be written stop a replacement");
-    stillEditing("cup", 3, "after the replacement was stopped");
-    write("cups");
-    await save(file);
-    assert.deepEqual(names(), ["cup", "cups"]);
+    document.activeElement.blur();
+    await settle();
+    openBoxes.commit();
+    await settle();
+    assert.equal(openTag(), null);
+    assert.deepEqual(names(), ["cup"]);
+    assert.ok(file !== undefined);
   });
 
   test("Save does not delete a tag whose name is emptied" + where, async t => {
@@ -165,28 +203,37 @@ for (const surface of [SPLIT, WRITER]) for (const engine of ENGINES) {
     edit(surface);
     openTag().textContent = "";
     openTag().dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "deleteContentBackward" }));
+    assert.equal(openBoxes.open(), false);
     await save(file);
     assert.deepEqual(names(), ["mug"]);
     assert.equal(audio(), "Alpha {mug|mug} one");
     assert.ok(openTag(), "Edit tag is still open");
-    assert.equal(openBoxes.open(), false);
     write("cup");
-    key("Enter");
+    enter();
     await settle();
     assert.deepEqual(names(), ["cup"]);
   });
 
-  test("Undo after a Save during Edit tag takes the rename back in one step" + where, async t => {
+  test("a zero-width character or an outer space alone is not an unsaved word" + where, async t => {
+    await open(t, surface, engine);
+    edit(surface);
+    write("\u200bmug ");
+    assert.equal(openBoxes.open(), false);
+  });
+
+  test("a click on the header's Save ends Edit tag with the same result" + where, async t => {
     const file = await open(t, surface, engine);
     edit(surface);
     write("cup");
-    await save(file);
-    key("Enter");
+    const button = document.getElementById("btn-save");
+    button.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    button.focus();
+    button.click();
     await settle();
-    undo();
-    await settle();
-    assert.deepEqual(names(), ["mug"]);
-    assert.equal(audio(), "Alpha {mug|mug} one");
+    assert.equal(openTag(), null);
+    assert.deepEqual(names(), ["cup"]);
+    assert.equal(openBoxes.open(), false);
+    assert.ok(file !== undefined);
   });
 
   test("a character still being composed in Edit tag is not broken off" + where, async t => {
@@ -208,8 +255,56 @@ for (const surface of [SPLIT, WRITER]) for (const engine of ENGINES) {
     write("cup");
     window.dispatchEvent(new window.Event("pagehide"));
     await settle();
+    assert.equal(openTag(), null);
     assert.deepEqual(names(), ["cup"]);
   });
+
+  for (const [typed, expected, rows] of [["cup ", ["cup"], undefined], ["cup", ["cup", "mug"], pair]]) {
+    test(`a replacement of the script ends Edit tag first with "${typed}" typed${rows ? " and taken" : ""}` + where, async t => {
+      await open(t, surface, engine, rows);
+      edit(surface);
+      write(typed);
+      assert.equal(writeOpenBoxes(), true);
+      await settle();
+      assert.equal(openTag(), null);
+      assert.deepEqual(names(), expected);
+    });
+  }
+}
+
+for (const surface of [SPLIT, WRITER]) for (const engine of ENGINES.filter(engine => !engine.shared)) {
+  test(`restoring a version with "cup " typed in Edit tag restores it, in ${surface.name}, ${engine.name}`, async t => {
+    await open(t, surface, engine);
+    currentDocument().docId ||= "d".padEnd(33, "1");
+    const ticket = historyOwner().captureSnapshot("The chosen version", currentDocument(), { allowSeedSkip: false });
+    assert.equal((await ticket.done).stored, true);
+    edit(surface);
+    write("cup ");
+    historyPanelControls().openHistoryPanel();
+    await historyPanelControls().renderHistory();
+    const card = document.querySelector('#history-panel [data-action="restore-snapshot"]');
+    assert.equal(await historyPanelControls().restoreSnapshotFromCard(card), "restored");
+    await settle();
+    assert.deepEqual(names(), ["mug"]);
+    assert.equal(openTag(), null);
+    historyPanelControls().closeHistoryPanel?.();
+  });
+
+  for (const change of ["enter", "leave"]) {
+    test(`${change === "enter" ? "entering" : "leaving"} a shared script with a taken name in Edit tag ends the edit, in ${surface.name}, ${engine.name}`, async t => {
+      const shared = change === "leave";
+      await open(t, surface, { ...engine, shared }, pair);
+      clearToasts();
+      edit(surface);
+      write("cup");
+      assert.deepEqual(await (shared ? hook.leave() : hook.enter()) ?? { ok: true }, { ok: true });
+      await settle();
+      assert.equal(openTag(), null);
+      assert.match(toasts(), /already a tag/);
+      assert.deepEqual(names(), ["cup", "mug"]);
+      if (!shared) { hook.leave(); await settle(); }
+    });
+  }
 }
 
 for (const engine of ENGINES) test("Save writes the name typed in Edit tag in the Writer's Visual box, " + engine.name, async t => {
@@ -237,5 +332,6 @@ for (const engine of ENGINES) test("Save writes the name typed in Edit tag in th
   openBoxes.commit();
   await settle();
   assert.deepEqual(names(), ["cup"]);
-  stillEditing("cup", 2, "after Save");
+  assert.equal(openTag(), null);
 });
+

@@ -123,3 +123,12 @@ test("open boxes: the boxes that still hold words are named once each, and the n
     "Some words you typed could not be written into the script: a; b; c; and 2 more. Finish or clear those boxes, then try again.");
   assert.equal(wordsLeftNotice([]), "Some words you typed are still in a box and could not be written into the script. Finish or clear that box, then try again.");
 });
+
+test("open boxes: a group with something to do at a commit is asked even when nothing in it counts as unsaved", () => {
+  const h = harness();
+  let edit = true;
+  h.boxes.add({ open: () => false, names: () => [], pending: () => edit, commit: () => { h.log.push("ended"); edit = false; } });
+  h.boxes.commit();
+  h.boxes.commit();
+  assert.deepEqual([h.log, h.boxes.open()], [["ended"], false]);
+});
