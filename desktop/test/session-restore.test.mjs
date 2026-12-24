@@ -39,7 +39,7 @@ async function restoreWith(t, windowTabs, drafts, { activeTabId = null, store = 
     return {
       webContents: { loadURL: async url => { page.urls.push(decodeURIComponent(url)); }, on: (name, fn) => { on[name] = fn; },
         setWindowOpenHandler() {}, isDestroyed: () => false, close() { page.closed = true; } },
-      setBounds() {}, setVisible() {}
+      setBounds() {}, setVisible() {}, setBackgroundColor() {}
     };
   }
   window.win = { isFocused: () => true, contentView: { addChildView() {}, removeChildView() {} } };
@@ -52,7 +52,7 @@ async function restoreWith(t, windowTabs, drafts, { activeTabId = null, store = 
     }
   };
   const waiting = createUnreachableTabs({
-    WebContentsView, tabs: reg.tabs, windowsById: reg.windowsById, fileKeys,
+    WebContentsView, background: () => "#0F0E0C", tabs: reg.tabs, windowsById: reg.windowsById, fileKeys,
     restoreNotice: { set: (tabId, skipped) => notices.push({ tabId, skipped }), deliver: () => {} },
     tabOnFile: reg.tabOnFile, unindexTabSource: reg.unindexTabSource, persistShellState: () => {},
     hasDraft: id => !!store && store.hasDraft(id), noteRecent: () => {}, activateTab: id => { window.activeTabId = id; layout(); },

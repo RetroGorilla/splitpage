@@ -38,6 +38,10 @@ function prepSceneHead(scene: { readonly letter: string; readonly name?: string 
       '" aria-pressed="' + expanded + '">' + (expanded ? "Hide filmed" : "Show filmed") + '</button>' : "") + '</h3>';
 }
 
+function emptyText(ctx: TagSheetRenderContext, noun: string, otherwise: string, unmatched = otherwise): string {
+  return ctx.scope ? scopeEmptyText(ctx.scope, noun) : ctx.query.trim() ? unmatched : otherwise;
+}
+
 export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSet {
   let lastCtx: TagSheetRenderContext | null = null;
   const lifetimes: ReturnType<typeof createViewLifetime>[] = [];
@@ -78,10 +82,6 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
   function visible(ctx: TagSheetRenderContext, items: readonly PresentedProductionEntry[]): PresentedProductionEntry[] {
     const doc = ports.document.current();
     return items.filter(item => mentionsInScope(ctx.scope, item) && matchesSheetQuery(doc, item, ctx.query));
-  }
-
-  function emptyText(ctx: TagSheetRenderContext, noun: string, otherwise: string): string {
-    return ctx.scope ? scopeEmptyText(ctx.scope, noun) : otherwise;
   }
 
   function scopedHas(items: readonly PresentedProductionEntry[], key: string, scope: WorkspaceScope | null | undefined): boolean {
@@ -136,7 +136,8 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
         const groups = opts.groups(items, ctx);
         shown = new Set(items.map(item => item.key));
         const root = freshRoot(host, "tag-sheet-" + id);
-        root.innerHTML = (groups.length ? sheet.html(groups, ctx) : '<div class="sec-empty">' + escapeHtml(emptyText(ctx, opts.noun, opts.empty)) + '</div>') +
+        root.innerHTML = (groups.length ? sheet.html(groups, ctx) : '<div class="sec-empty">' +
+          escapeHtml(emptyText(ctx, opts.noun, opts.empty, "No matching production items.")) + '</div>') +
           (opts.addHtml ? '<div class="inline-add">' + opts.addHtml(draft !== null) + '</div>' : "");
         if (draft) {
           const form = root.querySelector<HTMLFormElement>("[data-add-form]");
@@ -216,7 +217,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
     pool: onSetItems,
     groups: byCategory,
     count: () => onSetItems().length,
-    empty: "No matching production items.",
+    empty: "No production items yet. Tag a prop, location, cast member or piece of gear in the script and it shows up here.",
     noun: "items"
   });
 
@@ -224,7 +225,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
     pool: onSetItems,
     groups: byPerson,
     count: () => ports.document.current()?.people?.length ?? 0,
-    empty: "No matching production items.",
+    empty: "No people or production items yet. Add a person below, or tag something in the script.",
     noun: "items",
     addHtml: adding => inlineAdd(adding, "Add person",
       '<input type="text" class="sheet-person-name ev-field" name="name" data-add-first maxlength="60" placeholder="Crew member name…" aria-label="Crew member name">'),

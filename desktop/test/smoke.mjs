@@ -7296,6 +7296,66 @@ async function caseRendererCrashRestores(target) {
   }
 }
 
+async function findNoticeTarget(port, timeoutMs) {
+  return pollNode(async () => {
+    const { body } = await fetchJson(`http://127.0.0.1:${port}/json`);
+    return (Array.isArray(body) ? body : []).find((t) => t.type === "page" && String(t.url).startsWith("data:text/html"));
+  }, timeoutMs);
+}
+
+async function caseThirdCrashOffersReload(target, fixturesDir) {
+  const tag = target.name + " draft: a third renderer crash shows a Reload page that brings the edit back";
+  const filePath = writeFixture(fixturesDir, "case-third-crash-" + Date.now() + ".splitpage", "Third Crash Doc", [["a", "b"]]);
+  const marker = "MARKER-THIRDCRASH-" + Date.now();
+  let app = null;
+  let cdp = null;
+  try {
+    app = await launchApp(target, { label: "third-crash", fixtures: [filePath] });
+    await waitForRows(app.cdp, 20000);
+    const tabId = await tabIdOfTarget(app.cdp);
+    cdp = app.cdp;
+    await addMarkerRow(cdp, marker);
+    const write = await flushDraft(cdp);
+    record(tag + ": the flushed write lands", !!write && write.ok === true, JSON.stringify(write));
+
+    const crashThrice = async () => {
+      for (let crash = 1; crash <= 3; crash++) {
+        await crashRenderer(cdp);
+        await sleep(1000);
+        cdp.close();
+        if (crash === 3) break;
+        cdp = app.cdp = await connectTab(app, tabId);
+        await waitForRows(cdp, 20000);
+      }
+      const notice = await findNoticeTarget(app.port, 20000);
+      const page = new CDPConn(notice.webSocketDebuggerUrl);
+      await page.open();
+      return page;
+    };
+
+    const page = await crashThrice();
+    const said = await poll(page, "document.body && document.body.innerText");
+    record(tag + ": the page says the tab crashed and offers Reload", /crashed and was not reloaded/.test(said) && /Reload/.test(said), said);
+    await fireEval(page, "document.querySelector('a').click()", { awaitPromise: false });
+    page.close();
+
+    cdp = app.cdp = await connectTab(app, tabId);
+    await waitForRows(cdp, 20000);
+    record(tag + ": Reload brings the unsaved edit back", !!await waitForMarker(cdp, marker, 20000));
+    const status = await draftStatusFor(cdp);
+    record(tag + ": the draft is still there", !!status && status.hasDraft === true, JSON.stringify(status));
+
+    await crashRenderer(cdp);
+    await sleep(1000);
+    cdp.close();
+    cdp = app.cdp = await connectTab(app, tabId);
+    await waitForRows(cdp, 20000);
+    record(tag + ": after Reload the next crash reloads by itself again", !!await waitForMarker(cdp, marker, 20000));
+  } finally {
+    if (app) { await teardown(app, tag, { expectForceKill: ENDS_DIRTY }); rmrf(app.userDataDir); }
+  }
+}
+
 async function caseCleanTabsWriteNothing(target) {
   const tag = target.name + " draft: an untouched tab writes nothing, even after idle";
   let app = null;
@@ -7928,6 +7988,7 @@ async function runTargetSuite(target, groupFilter) {
     ["draft: ENOSPC pauses writes, one sticky toast, then resumes", () => caseDraftDiskFull(target)],
     ["draft: forged fileId opens as an untitled copy", () => caseDraftForgedFileId(target)],
     ["draft: renderer crash of a clean tab (J-1)", () => caseRendererCrashRestores(target)],
+    ["draft: a third renderer crash offers Reload", () => caseThirdCrashOffersReload(target, fixturesDir)],
     ["draft: clean tabs write nothing, even after idle", () => caseCleanTabsWriteNothing(target), hookFree],
     ["draft: a torn-off dirty tab crashes and restores exactly once", () => caseTornOffDirtyTabCrashRestoresOnce(target)],
     ["teleprompter: open in browser (file, save-first, share lifetime)", () => caseTeleprompterOpenInBrowserFile(target, fixturesDir)],

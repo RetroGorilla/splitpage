@@ -736,6 +736,23 @@ test("the tab that is saving a file may open it in place, and is told when it wo
 
 const restoreId = (n) => String(n).repeat(32);
 const readState = (w) => JSON.parse(fs.readFileSync(path.join(w.userData, "desktop-state.json"), "utf8"));
+
+for (const [how, leave] of [
+  ["closing the last window", (w, window) => window.win.close()],
+  ["quitting", (w) => w.app.quit()],
+  ["ending the Windows session", (w, window) => window.win.emit("session-end")]
+]) {
+  test(`${how} straight after a move keeps the window's final place`, async (w) => {
+    const window = w.window();
+    w.tab(window, "blank");
+    await w.main.persistShellState();
+    const moved = { x: 220, y: 130, width: 1400, height: 900 };
+    window.win.getBounds = () => ({ ...moved });
+    window.win.emit("move");
+    leave(w, window);
+    assert.deepEqual(readState(w).windows[0].bounds, moved);
+  });
+}
 const withPage = (w) => [...w.main.tabs.values()].filter((t) => t.view).map((t) => t.id);
 
 async function restored(w, windows, files = 4) {

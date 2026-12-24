@@ -17,7 +17,7 @@ expect document.getElementById('import-modal').hidden == false
 eval (function(){var t=document.getElementById('import-textarea');t.value='Visual\tAudio\nB-roll: gulls over the harbour\tThe town wakes up slowly.\nB-roll: nets coming in\tNobody here is new to this.';t.dispatchEvent(new Event('input',{bubbles:true}));return t.value.length;})()
 # the tab-delimited two-column shape is detected for us, same as a real paste
 wait document.querySelector('input[name="import-split"][value="twocolumn"]').checked
-expect document.getElementById('import-preview').textContent.indexOf('2 rows') !== -1
+expect document.getElementById('import-preview').textContent.indexOf('2 beats') !== -1
 
 jsclick #import-confirm
 sleep 300
