@@ -250,7 +250,10 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     if (!root) return;
     for (const field of ["notes", "path"] as const) {
       const box = fieldBox(field);
-      if (box && ports.writers.draft(field, item.key, box) !== null) box.setAttribute("data-unsaved", "true");
+      const words = box ? ports.writers.draft(field, item.key, box) : null;
+      if (!box || words === null) continue;
+      box.value = words;
+      box.setAttribute("data-unsaved", "true");
     }
   }
 

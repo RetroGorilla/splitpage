@@ -108,16 +108,20 @@ export function createTagFieldWrites<T extends FieldTarget>(ports: HeldFieldPort
       from = stored;
       told = note.wrote;
     }
-    const wrote = drafts.submit(box, record, mine, value => {
+    const wrote = drafts.submit(BOX[field], record, mine, value => {
       const target = find();
       if (!target) return typedText(value).trim() ? "gone" : "saved";
       const change = field === "notes" ? { notes: writtenText(field, value) } : { path: writtenText(field, value) };
       return heldWrite(ports.write(target, change, saveNow));
     }, false, from);
-    // why: the box may not be drawn again before its next letter, which is typed over what this write stored
+    // why: the next letter is typed over what this write stored, drawn or not. Until a shared write shows,
+    // a microtask later, the stored text is still the old one and must not read as a co-writer's
     const base = wrote === "saved" ? writtenText(field, mine) : merged === null || merged === text ? null : stored;
     if (merged !== null) showMerged([key, shownAs.get(record)], record, text, merged, base ?? stored ?? "");
-    if (typed && base !== null) keepTypedFrom(typed, base);
+    if (typed && base !== null) {
+      if (wrote === "saved") queueMicrotask(() => keepTypedFrom(typed, base));
+      else keepTypedFrom(typed, base);
+    }
     if (wrote === "saved") told();
     return wrote;
   }
