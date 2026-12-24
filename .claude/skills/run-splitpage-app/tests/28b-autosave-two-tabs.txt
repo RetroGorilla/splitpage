@@ -1,0 +1,43 @@
+# Autosave is one setting for every tab. The second tab is a second copy of the app
+# on the same origin, so the browser itself carries the change between them.
+
+open
+wait typeof window.__splitpageFormats === 'object'
+eval (function(){window.F=window.__splitpageFormats;window.tab=document.createElement('iframe');tab.style.cssText='position:fixed;left:0;top:0;width:1100px;height:600px;z-index:99999;background:#fff';tab.src='/index.html';document.body.append(tab);return true;})()
+wait tab.contentWindow.__splitpageFormats && tab.contentDocument.querySelector('#rows .row')
+eval (function(){window.B=tab.contentWindow;window.BF=B.__splitpageFormats;return true;})()
+
+# --- a file for the second tab ----------------------------------------------
+eval (async function(){const root=await navigator.storage.getDirectory();window.file=await root.getFileHandle('second.splitpage',{create:true});const w=await file.createWritable();await w.write(JSON.stringify({schema:5,title:'Second',rows:[{id:'r1',visualText:'Wide',audioText:'One.'},{id:'r2',visualText:'Close',audioText:'Two.'}]}));await w.close();window.disk=async()=>JSON.parse(await (await file.getFile()).text()).rows[0].audioText;await BF.openFile(await file.getFile(),file);return true;})()
+wait BF.docFile().name === 'second.splitpage'
+eval (function(){const t=BF.autosave.timing();t.idle=30;t.max=60;window.menu=()=>B.document.getElementById('menu-autosave').getAttribute('aria-checked');window.box=()=>B.document.getElementById('settings-autosave').checked;window.said=()=>B.document.getElementById('save-status').textContent;window.putCaret=()=>{const c=B.document.querySelector('#rows .row .audio-cell .cell-editable');B.focus();c.focus();const s=B.getSelection();s.selectAllChildren(c);s.collapseToStart();return B.document.activeElement===c};B.document.querySelector('[data-file-action="settings"]').click();return true;})()
+wait box() === true
+expect menu() == true
+eval B.document.querySelector('[data-settings-action="close"]').click();true
+
+# --- off in the first tab: the second stops, and says so -----------------------
+eval document.querySelector('[data-file-action="settings"]').click();true
+eval document.getElementById('settings-autosave').click();true
+wait menu() === 'false'
+expect BF.autosave.enabled() === false
+eval B.document.querySelector('[data-file-action="settings"]').click();true
+expect box() === false
+eval B.document.querySelector('[data-settings-action="close"]').click();true
+expect putCaret()
+type kept here 
+wait said() === 'Unsaved changes'
+expect BF.autosave.pending() === false
+expect disk() == One.
+
+# --- on again in the first tab: the second writes with its next edit, not before ---
+eval document.getElementById('settings-autosave').click();true
+wait menu() === 'true'
+expect BF.autosave.pending() === false
+expect said() == Unsaved changes
+expect disk() == One.
+expect putCaret()
+type next edit 
+wait said() === 'Saved'
+expect disk().then(t => t.indexOf('kept here') !== -1 && t.indexOf('next edit') !== -1)
+expect menu() == true
+expect BF.autosave.enabled() === true

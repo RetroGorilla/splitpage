@@ -435,6 +435,8 @@ An imported file (`.md`, `.txt` and the like) saves back to its source through t
 
 The autosave entry points are in `save-owners.ts`: `autoSaveTarget()` asks the destination that would take an `autosave` request at the current place, `scheduleAutoSave`, `queueAutoSave`, `flushAutoSave`, `haltAutoSave`, `resumeAutoSave`, `setAutoSaveEnabled` and `toggleAutoSave` work the policy with that target. An `autosave` request is refused unless the policy allows that destination's target and there are unsaved changes; otherwise the destination writes it as an automatic save.
 
+**One setting for every tab.** `followAutoSavePreference` listens through `onPreferenceChange`, like the clock and the author name, so a change stored by another tab reaches the policy (`follow`). Off stops the timers; a write already under way finishes, and the words after it stay unsaved. On starts no timer: words already unsaved stay so, and are written with the next edit or Save, because timers started in every tab by one click would make two tabs on one file write it at the same instant. It does not lift a pause either. The switch in the tab itself still starts the timer for the words unsaved there. A shared script refuses `setAutoSaveEnabled`, yet `follow` still records the setting for the script with a file that comes back. The change's own value is used, not a new read, so a setting that could not be stored holds in the tab where it was made. Settings, the File menu, the command menu and the header all read the policy. An imported setting reaches it through `repaint`. Tests: `src/test/autosave-other-tab-app.test.mjs`, browser `28b-autosave-two-tabs.txt`.
+
 ## 6. Capture (4.6)
 
 Browser PDF actions use the same capture and held-asset contract through

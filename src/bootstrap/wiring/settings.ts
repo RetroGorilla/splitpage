@@ -28,7 +28,7 @@ import { connectWriter } from "./writer.ts";
 import { prompterControls } from "./prompter.ts";
 import { notePreferenceChange, preferences } from "./preferences-owner.ts";
 import { preferenceKey } from "../../application/preferences/preferences.ts";
-import { setAutoSaveEnabled } from "./save-owners.ts";
+import { autoSavePolicy, onSaveChange, savesStarted, setAutoSaveEnabled } from "./save-owners.ts";
 
 declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
 declare let splitpageEnrolment: ReturnType<RelayAccountSettingsPort["takeInitialLink"]>;
@@ -93,11 +93,13 @@ export function mountSettingsFeature(): SettingsMount {
           if (event.key && event.key.indexOf("splitpage-") === 0) listener(preferences().nameOf(event.key));
         };
         window.addEventListener("storage", onStorage);
-        return () => { window.removeEventListener("storage", onStorage); };
+        // why: Settings can hear another tab before autosave does, and must show what autosave then does
+        const stopSaves = onSaveChange((change) => { if (change === "enabled") listener("autosave"); });
+        return () => { window.removeEventListener("storage", onStorage); stopSaves(); };
       },
       preferences: {
         announceTaggingHelp: () => preferences().announceTaggingHelp(),
-        autosave: () => preferences().autosave(),
+        autosave: () => savesStarted() ? autoSavePolicy().enabled() : preferences().autosave(),
         clock: () => preferences().clock(),
         commentAuthor: () => preferences().commentAuthor(),
         compactBeats: () => preferences().compactBeats(),
