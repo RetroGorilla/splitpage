@@ -45,4 +45,5 @@ export interface DesktopMainWindow {
   seenBounds: Electron.Rectangle;
   maximized: boolean;
   closeKeepingDrafts?: boolean;
+  behind?: boolean;
 }
