@@ -303,8 +303,7 @@ export function limitAuthorNameField(field: HTMLElement) {
 export function setCommentSortMode(mode: string) {
   const chosen = (ports as CommentsRuntimePorts).sort.choose(mode);
   (ports as CommentsRuntimePorts).preferences.setCommentsSort(chosen);
-  captureReplyDrafts();
-  renderComments();
+  repaintComments();
 }
 
 const COMMENT_FILTER_MODES: Record<string, boolean> = { open: true, resolved: true, all: true };
@@ -312,14 +311,12 @@ const COMMENT_FILTER_MODES: Record<string, boolean> = { open: true, resolved: tr
 export function setCommentFilterMode(mode: string | null) {
   (commentFilter as CommentFilter).mode = COMMENT_FILTER_MODES[mode as string] ? mode as string : "open";
   (ports as CommentsRuntimePorts).preferences.setCommentFilter(commentFilter as CommentFilter);
-  captureReplyDrafts();
-  renderComments();
+  repaintComments();
 }
 export function setCommentAssigneeFilter(value: string | null) {
   (commentFilter as CommentFilter).assignee = value || "";
   (ports as CommentsRuntimePorts).preferences.setCommentFilter(commentFilter as CommentFilter);
-  captureReplyDrafts();
-  renderComments();
+  repaintComments();
 }
 function commentMatchesAssigneeFilter(c: CommentRenderRecord, assignee: string) {
   return matchesAssignee(c, assignee, function () { return getSavedAuthorName((ports as CommentsRuntimePorts).preferences); });
@@ -1296,6 +1293,15 @@ function keepTypingBox(listEl: HTMLElement): (() => void) | null {
     active.focus({ preventScroll: true });
     if (points) placeSelection(active, window.getSelection(), points);
   };
+}
+
+// why: opening the panel draws the list, so a closed one is emptied, unless unsaved text may need its warning
+export function repaintComments() {
+  captureReplyDrafts();
+  if (withheld) return;
+  if (!document.getElementById("comments-panel")?.hidden || bodyEdit || drafts?.held().length) { renderComments(); return; }
+  paintQuote();
+  document.getElementById("comments-list")?.replaceChildren();
 }
 
 // why: a join paints the other script before it is known to stand, and a draft must not be called removed meanwhile

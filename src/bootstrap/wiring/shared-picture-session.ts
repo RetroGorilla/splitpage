@@ -2,6 +2,8 @@ import { sharedPictureHttp } from "../../adapters/collab/native/picture-http.ts"
 import { startSharedPictures } from "../../adapters/collab/native/shared-pictures.ts";
 import { blobStore, repaintSharedPictures, showSharedPicturePending } from "../../adapters/storage/02c-blobs.ts";
 import type { NativeLocalStoreOpen } from "../../adapters/collab/native/local-store.ts";
+import { refusedPictureMessage, type PictureRefusal } from "../../application/collaboration/state.ts";
+import { notices } from "./ports/effects.ts";
 
 type Copy = Pick<Extract<NativeLocalStoreOpen, { kind: "opened" }>, "session"> &
   Partial<Pick<Extract<NativeLocalStoreOpen, { kind: "opened" }>, "flush">>;
@@ -9,6 +11,15 @@ let loadPictures: ((hashes: readonly string[]) => Promise<void>) | undefined;
 
 export function loadSharedExportPictures(hashes: readonly string[]) {
   return loadPictures?.(hashes);
+}
+
+// why: reconnecting and reopening try the upload again, and the writer has already been told
+const told = new Set<string>();
+
+function tellRefused(picture: string, reason: PictureRefusal): void {
+  if (told.has(picture)) return;
+  told.add(picture);
+  notices.show(refusedPictureMessage(reason), "warn");
 }
 
 export function bindSharedPictures(copy: Copy, origin: string, script: string, token: string, cancel?: AbortSignal, stallMs = 30_000,
@@ -34,7 +45,7 @@ export function bindSharedPictures(copy: Copy, origin: string, script: string, t
     if (typeof document !== "undefined") repaintSharedPictures();
     changed?.();
     evidenceChanged?.();
-  }, progress, available, readOnly);
+  }, progress, available, readOnly, (sha, reason) => tellRefused(origin + "/" + script + "/" + sha, reason));
 
   function scan() {
     clearTimeout(scheduled);
@@ -42,7 +53,7 @@ export function bindSharedPictures(copy: Copy, origin: string, script: string, t
     const references = session.pictureReferences();
     required = references.required;
     scannedRevision = session.revision();
-    pictures.track(references.tracked);
+    pictures.track(references.tracked, references.required);
     changed?.();
     evidenceChanged?.();
   }
