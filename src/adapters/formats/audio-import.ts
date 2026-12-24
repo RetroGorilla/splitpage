@@ -1,8 +1,8 @@
 import { exportServices } from "../../application/export/services.ts";
 import { plainText } from "../../core/document/text-policy.ts";
-import { flattenCues, importCues } from "../../core/text/cues.ts";
+import { cueLines, flattenCues, importCues } from "../../core/text/cues.ts";
 import { importDirections } from "../../core/text/directions.ts";
-import { setMark } from "../../core/text/edits.ts";
+import { markThroughout, setMark } from "../../core/text/edits.ts";
 import { toHtml } from "../../core/text/html.ts";
 import { cellLength } from "../../core/text/runs.ts";
 
@@ -41,6 +41,18 @@ function wordCueLines(html: string, markedOnly: boolean): (boolean | undefined)[
     });
   })(root, false);
   return lines;
+}
+
+// why: Markdown writes a whole cue line in italic but the script holds it upright; part of a line is the writer's.
+export function uprightCuesHtml(html: string): string {
+  if (!html.includes("audio-cue")) return html;
+  let cell = exportServices().fromHtml(html);
+  const text = cell.map(run => run.atom ? "\uFFFC" : run.text).join("");
+  cueLines(cell).filter(line => line.cue).forEach(line => {
+    const held = text.slice(line.from, line.to), from = line.from + held.length - held.trimStart().length, to = from + held.trim().length;
+    if (markThroughout(cell, from, to, "i")) cell = setMark(cell, from, to, "i", false);
+  });
+  return toHtml(cell);
 }
 
 export function noDirectionsHtml(html: string): string {

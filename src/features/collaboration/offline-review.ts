@@ -26,6 +26,7 @@ export function createOfflineReview(window: Window, ports: OfflineReviewPorts): 
   const list = doc.getElementById("offline-review-list");
   const feedback = doc.getElementById("offline-review-feedback");
   const panel = dialog?.querySelector<HTMLElement>('[role="dialog"]');
+  const title = doc.getElementById("collab-offline-title"), heading = doc.getElementById("offline-review-title");
   if (!banner || !summary || !review || !dismiss || !dialog || !close || !list || !feedback || !panel) return life;
 
   let entries = ports.collaboration.snapshot().offlineClashes;
@@ -73,7 +74,7 @@ export function createOfflineReview(window: Window, ports: OfflineReviewPorts): 
   }
 
   function readLive(entry: OfflineClashEntry): OfflineBeatReading | null {
-    return ports.readBeat(entry.mine ? entry.id : entry.near ?? entry.id);
+    return ports.readBeat(entry.mine ? entry.mine.id : entry.near ?? entry.id);
   }
 
   function paintLive(): void {
@@ -83,7 +84,7 @@ export function createOfflineReview(window: Window, ports: OfflineReviewPorts): 
       const beat = readLive(entry);
       const number = beat && numbers.beats[beat.row]?.full;
       heading.textContent = number ? "Beat " + number : "Removed beat";
-      paintReading(live, beat, entry.mine ? "Removed while you were offline" : "Beat removed");
+      paintReading(live, beat, entry.restore ? "Removed by a restore" : entry.mine ? "Removed while you were offline" : "Beat removed");
       jump.hidden = !beat;
       if (jump.hidden && doc.activeElement === jump) close?.focus({ preventScroll: true });
     }
@@ -115,7 +116,7 @@ export function createOfflineReview(window: Window, ports: OfflineReviewPorts): 
         closeReview();
         ports.revealBeat(beat.row);
       };
-      const mine = side("Your offline copy");
+      const mine = side(entry.restore ? "Your copy" : "Your offline copy");
       paintReading(mine.body, entry.mine, "Beat removed");
       const live = side(entry.mine ? "Current copy" : "Nearby beat");
       const sides = element("div", "merge-sides");
@@ -146,6 +147,9 @@ export function createOfflineReview(window: Window, ports: OfflineReviewPorts): 
   function paintNotice(): void {
     if (!banner || !summary) return;
     banner.hidden = !entries.length;
+    const restoreOnly = entries.length > 0 && entries.every(entry => entry.restore);
+    if (title) title.textContent = restoreOnly ? "A restore removed words you typed" : "Changes while you were offline";
+    if (heading) heading.textContent = restoreOnly ? "What the restore removed" : "What changed while offline";
     const remaining = entries.filter(entry => !entry.restored).length;
     summary.textContent = remaining === 1 ? "1 beat to review" : remaining ? remaining + " beats to review"
       : entries.length ? "All changes reviewed" : "";
@@ -160,7 +164,7 @@ export function createOfflineReview(window: Window, ports: OfflineReviewPorts): 
     paintCards();
     close.focus({ preventScroll: true });
   });
-  life.listen(dismiss, "click", ports.collaboration.dismissOfflineClashes);
+  life.listen(dismiss, "click", () => { ports.collaboration.dismissOfflineClashes(); });
   life.listen(close, "click", closeReview);
   life.listen(dialog, "click", event => { if (event.target === dialog) closeReview(); });
   life.listen(window, "keydown", event => {
