@@ -58,7 +58,7 @@ import { migrateRows } from "../document-ports.ts";
 import { scriptCellOf } from "../richtext.ts";
 import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.ts";
 import type { NativeEditorRecords } from "./native-shared-records.ts";
-import { pasteSharedPictureCaption, readSharedCellPaste, separatePastedPlaces, sharedPastedRecords, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
+import { htmlWithEmojiText, pasteSharedPictureCaption, readSharedCellPaste, separatePastedPlaces, sharedPastedRecords, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
 import { mountEmptyWriter } from "./native-empty-writer.ts";
 import { guardUnload } from "../startup/page-lifetime.ts";
 import { besideCaret, caretHasLeft, composedChange, composedWord, isUnchanged } from "./native-composed-word.ts";
@@ -3409,7 +3409,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         const text = drop ? raw : cleanText(raw);
         const rich = textTransfer(data) && data.types.includes("text/html");
         if ((text || rich && !writer) && !(draft?.composing && rich)) {
-          const html = rich ? data.getData("text/html") : "";
+          const html = rich ? htmlWithEmojiText(data.getData("text/html")) : "";
           const videoLinks = !writer && !data?.files?.length && !!target.closest("#rows");
           if (videoLinks && (!drop || !sharedSession()) && /<img\b/i.test(html)) {
             void pastePictureCaption(target, [], text, html).catch(error => { report(error); refuseCommand(UNSUPPORTED); });

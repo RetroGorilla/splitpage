@@ -40,6 +40,8 @@ const word = body => `<html xmlns:o="urn:schemas-microsoft-com:office:office" xm
 const wordItem = (text, place) => `<p class=MsoListParagraphCxSp${place} style='text-indent:-18.0pt;mso-list:l0 level1 lfo1'><![if !supportLists]><span style='font-family:Symbol;mso-fareast-font-family:Symbol'>` +
   `<span style='mso-list:Ignore'>·<span style='font:7.0pt "Times New Roman"'>&nbsp;&nbsp;&nbsp;&nbsp;&nbsp;&nbsp; </span></span></span><![endif]>${text}<o:p></o:p></p>`;
 
+const emoji = alt => `<img class="emoji" draggable="false" alt="${alt}" src="https://example.com/emoji.svg">`;
+
 const CLIPBOARDS = {
   "one line from Google Docs": {
     html: docs(docsSpan("Check the ") + docsSpan("tide", "700") + docsSpan(" on ") + docsLink("this page")),
@@ -65,6 +67,21 @@ const CLIPBOARDS = {
     html: "<ul><li>One</li><li><br></li><li><b>Two</b></li></ul>",
     plain: "• One\n• \n• Two",
     beats: ["• One", "• ", "• <strong>Two</strong>"]
+  },
+  "a blank list item before a paragraph": {
+    html: "<ul><li>One</li><li></li></ul><p>Three <b>four</b></p>",
+    plain: "One\n\nThree four",
+    beats: ["• One", "Three <strong>four</strong>"]
+  },
+  "emoji a page draws as pictures": {
+    html: `<p>Hello ${emoji("👋")} <b>world</b></p><p><picture>${emoji("👩🏽‍🚀")}</picture> Two ${emoji("❤️")}${emoji("🇩🇰")}</p>`,
+    plain: "Hello 👋 world\n\n👩🏽‍🚀 Two ❤️🇩🇰",
+    beats: ["Hello 👋 <strong>world</strong>", "👩🏽‍🚀 Two ❤️🇩🇰"]
+  },
+  "one line with an emoji drawn as a picture": {
+    html: `Hello ${emoji("👋")} <b>world</b>`,
+    plain: "Hello 👋 world",
+    beats: ["Hello 👋 <strong>world</strong>"]
   },
   "paragraphs from Word": {
     html: word(`<p class=MsoNormal>The <b>harbour</b>\r\nwakes.<o:p></o:p></p>\r\n\r\n<p class=MsoNormal>Read <a href="${TIDES}">the tides</a><o:p></o:p></p>`),
@@ -195,6 +212,7 @@ for (const [name, mode] of Object.entries(modes)) {
       const lines = beats()[0].split(/(?:<br>)+/);
       if (label.startsWith("lines")) assert.deepEqual(lines, ["One <strong>long line</strong> here", "Two"]);
       else if (label.endsWith("leaves out")) assert.deepEqual(lines, ["• One", "• ", "• <strong>Two</strong>"]);
+      else if (label.endsWith("before a paragraph")) assert.deepEqual(lines, ["• One", "• ", "Three <strong>four</strong>"]);
       else assert.deepEqual(lines, expected.filter(Boolean));
     });
   }
@@ -406,6 +424,55 @@ for (const [name, mode] of Object.entries(modes)) {
     await settled();
     assert.deepEqual(beats(), ["abcdefOne", "<strong>Two</strong>", "ghijkl", "Last"]);
     assert.equal(show.mock.callCount(), 1);
+    mode.synced();
+  });
+
+  test(`${name}: emoji drawn as pictures replace a selection across beats, with no picture notice`, async t => {
+    const show = t.mock.method(notices, "show", () => {});
+    await openWriter(t);
+    select(point("r1", 3), point("r2", 3));
+    paste(root(), "Hello 👋 world", `Hello ${emoji("👋")} <b>world</b>`);
+    await settled();
+    assert.deepEqual(beats(), ["abcHello 👋 <strong>world</strong>", "jkl", "Last"]);
+    assert.equal(show.mock.callCount(), 0);
+    mode.synced();
+    history();
+    await settled();
+    assert.deepEqual(beats(), ["abcdef", "ghijkl", "Last"]);
+    mode.synced();
+  });
+
+  test(`${name}: an emoji drawn as a picture reaches a Split cell with no picture notice`, async t => {
+    const show = t.mock.method(notices, "show", () => {});
+    await mode.open(t, source());
+    const cell = splitCell("r1");
+    cell.focus();
+    setCellSelection(cell, 6);
+    paste(cell, " 👋 world", ` ${emoji("👋")} <b>world</b>`);
+    await settled();
+    assert.equal(beats()[0], "abcdef 👋 <strong>world</strong>");
+    assert.equal(show.mock.callCount(), 0);
+    mode.synced();
+  });
+
+  for (const [label, plain, html, expected] of [
+    ["in one line", " Hi :wave: all", " Hi  <b>all</b>", ["abcdef Hi :wave: all"]],
+    ["in paragraphs", "One two\n\nThree four", "<p>One <b>two</b></p><p>Three</p>", ["abcdefOne two", "Three four"]]
+  ]) test(`${name}: words only the plain text holds are kept ${label}`, async t => {
+    await openWriter(t);
+    select(point("r1", 6));
+    paste(root(), plain, html);
+    await settled();
+    assert.deepEqual(beats(), [...expected, "ghijkl", "Last"]);
+    mode.synced();
+  });
+
+  test(`${name}: a picture's description in the plain text does not cost the words their formatting`, async t => {
+    await openWriter(t);
+    select(point("r1", 6));
+    paste(root(), "One two\n\nHarbour at dusk\n\nThree", '<p>One <b>two</b></p><p><img alt="Harbour at dusk" src="https://example.com/a.jpg"></p><p>Three</p>');
+    await settled();
+    assert.deepEqual(beats(), ["abcdefOne <strong>two</strong>", "Three", "ghijkl", "Last"]);
     mode.synced();
   });
 

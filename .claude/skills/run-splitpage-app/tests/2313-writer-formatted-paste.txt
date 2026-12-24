@@ -30,6 +30,18 @@ wait F.state().rows.map(r=>r.audioText).join('|')==='Alpha|• <strong>Rope</str
 key ctrl KeyZ
 wait F.state().rows.map(r=>r.audioText).join('|')==='Alpha|Last'
 
+# An emoji the page draws as a picture stays with the words, and a blank list item leaves no bullet before a paragraph.
+eval W.place({anchor:bp('b',0),head:bp('b',4)})
+expect clip('Hello \u{1F44B} world','Hello <img alt="\u{1F44B}" src="https://example.com/wave.svg"> <b>world</b>')
+wait F.state().rows.map(r=>r.audioText).join('|')==='Alpha|Hello \u{1F44B} <strong>world</strong>'
+key ctrl KeyZ
+wait F.state().rows.map(r=>r.audioText).join('|')==='Alpha|Last'
+eval W.place({anchor:bp('b',0),head:bp('b',4)})
+expect clip('One\n\nThree','<ul><li>One</li><li></li></ul><p>Three</p>')
+wait F.state().rows.map(r=>r.audioText).join('|')==='Alpha|\u2022 One|Three'
+key ctrl KeyZ
+wait F.state().rows.map(r=>r.audioText).join('|')==='Alpha|Last'
+
 # Paste as plain text stays plain.
 eval W.place({anchor:bp('a',5),head:bp('a',5)})
 expect clip(' big')

@@ -17,11 +17,12 @@ import { cellLength, cleanText, commentIds, holdsMedia, projection, tagIds, tagN
 import type { Run } from "../../core/text/runs.ts";
 import { cellFromClipboard, clipboardOfCell, readCellPaste } from "../../features/clipboard/cell-clipboard.ts";
 import { readSelection } from "../../features/common/cell-dom.ts";
+import { emojiPicturesToText } from "../../features/common/clipboard-html.ts";
 import { inheritOpenedTags } from "../../features/common/clipboard-tags.ts";
 import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.ts";
 import type { NativeEditorRecords } from "./native-shared-records.ts";
 import { inertBody, scriptCellOf } from "../richtext.ts";
-import { pastedParagraphs } from "./pasted-paragraphs.ts";
+import { lacksWords, pastedParagraphs } from "./pasted-paragraphs.ts";
 
 export const PICTURE_NOT_ADDED_AFTER_SWITCH = "The picture finished loading after the script changed, so it was not added.";
 const PICTURE_PASTE_UNSUPPORTED = "native-input-unavailable";
@@ -50,6 +51,20 @@ export interface SharedPicturePastePorts {
     revision?: number;
     videoLinks?: boolean;
   }) => void;
+}
+
+export function htmlWithEmojiText(html: string): string {
+  if (!/<img\b/i.test(html)) return html;
+  const body = inertBody(html);
+  emojiPicturesToText(body);
+  return body.innerHTML;
+}
+
+function losesPlainWords(html: string, plain: string, cell: readonly Run[]): boolean {
+  const words = projection(cell);
+  if (!lacksWords(words, plain)) return false;
+  const body = inertBody(html), alts = Array.from(body.querySelectorAll("img[alt]"), image => image.getAttribute("alt"));
+  return lacksWords([words, body.textContent, ...alts].join("\n"), plain);
 }
 
 function htmlWithoutImages(html: string): string {
@@ -175,9 +190,12 @@ export function readSharedCellPaste(html: string, plain: string, cell: Element |
   if (!writerVisual && options.pictures && /<img\b/i.test(html)) {
     html = htmlWithoutImages(html);
   }
-  const pasted = readCellPaste(html, plain, nonce, () => ({ rowId: beat, field, rest }), {
+  const target = () => ({ rowId: beat, field, rest });
+  let pasted = readCellPaste(html, plain, nonce, target, {
     extractMedia: !writerVisual && !options.writer, cleanLinks: !writerVisual && !options.drop
   });
+  // why: words that only the plain text holds must reach the script, even without their formatting
+  if (options.writer && losesPlainWords(html, plain, pasted.cell)) pasted = readCellPaste("", plain, null, target, { extractMedia: false, cleanLinks: false });
   const videos = pasted.attach.flatMap(item => item.kind === "video" ? [item.href] : []);
   if (pasted.media || pasted.attach.length) {
     if (!options.videoLinks || !videos.length || videos.length !== pasted.attach.length || pasted.lost

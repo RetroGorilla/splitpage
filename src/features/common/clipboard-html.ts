@@ -1,4 +1,13 @@
 const WHITE = "rgb(255, 255, 255)";
+const EMOJI_ONLY = /^(?:(?:\p{Extended_Pictographic}|\p{Regional_Indicator}|[0-9#*]\uFE0F?\u20E3)(?:\p{Emoji_Modifier}|\uFE0E|\uFE0F|\u200D|[\u{E0020}-\u{E007F}])*)+$/u;
+
+// why: many pages draw an emoji as a picture and keep the character only in its alt text
+export function emojiPicturesToText(body: Element): void {
+  body.querySelectorAll("img[alt]:not([data-blob])").forEach(image => {
+    const alt = image.getAttribute("alt") ?? "";
+    if (EMOJI_ONLY.test(alt)) (image.closest("picture") ?? image).replaceWith(alt);
+  });
+}
 
 function backgroundOf(element: Element, namedColors: Map<string, string>): string {
   const color = (element as Partial<ElementCSSInlineStyle>).style?.backgroundColor ?? "";

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
-import { pastedParagraphs } from "../../src/bootstrap/wiring/pasted-paragraphs.ts";
+import { lacksWords, pastedParagraphs } from "../../src/bootstrap/wiring/pasted-paragraphs.ts";
 import type { Run } from "../../src/core/text/runs.ts";
 
 const plain = (text: string): Run => ({ text, marks: {} });
@@ -28,6 +28,9 @@ for (const [name, cell, lines, expected] of [
   ["keeps a blank list item the plain text has", [plain("• One\n• \n• Two")], ["• One", "• ", "• Two"], ["• One", "• ", "• Two"]],
   ["keeps a blank list item the plain text has as spaces", [plain("• One\n• \n• Two")], ["One", " ", "Two"], ["• One", "• ", "• Two"]],
   ["keeps a last blank item the plain text ends with", [plain("• One\n• ")], ["One", ""], ["• One", "• "]],
+  ["drops a blank bullet before a paragraph", [plain("• One\n• \n"), bold("Three")], ["One", "Three"], ["• One", "*Three*"]],
+  ["drops a blank number before a paragraph", [plain("1. One\n2. \nThree")], ["One", "Three"], ["1. One", "Three"]],
+  ["drops blank lettered and roman items", [plain("a. One\nb. \nc. Two\niv. \nThree")], ["One", "Two", "Three"], ["a. One", "c. Two", "Three"]],
   ["pastes only line breaks as plain does", [plain("\n")], ["", ""], ["", ""]]
 ] as const satisfies readonly (readonly [string, readonly Run[], readonly string[], readonly string[]])[]) {
   test("a formatted paste " + name, () => { assert.deepEqual(texts(cell, lines), expected); });
@@ -38,3 +41,17 @@ test("a formatted paste slices emoji and many paragraphs with their own formatti
   const cell = names.flatMap((name, index) => [plain((index ? "\n" : "") + name), bold("tide 🌊")]);
   assert.deepEqual(texts(cell, names.map(name => name + "tide 🌊")), names.map(name => name + "*tide 🌊*"));
 });
+
+for (const [name, held, text, expected] of [
+  ["the same words", "One two", "One\n\ntwo", false],
+  ["a missing emoji", "Hello  world", "Hello 👋 world", true],
+  ["a missing word", "One two", "One two three", true],
+  ["capitals the page only draws", "One two", "ONE TWO", false],
+  ["list markers", "• One\n• Two", "  1. One\n  o Two", false],
+  ["an address written after its link", "Read the tides", "Read the tides <https://example.com/tides>", false],
+  ["cells with no space between them", "OneTwo", "One\tTwo", false],
+  ["other quotation marks and invisible characters", "“One” two\u200b", "\"One\" t\u00adwo", false],
+  ["no plain text", "One", "", false]
+] as const) {
+  test("words the HTML lacks: " + name, () => { assert.equal(lacksWords(held, text), expected); });
+}

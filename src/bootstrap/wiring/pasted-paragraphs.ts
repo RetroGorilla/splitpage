@@ -9,8 +9,8 @@ export interface PastedParagraph {
 
 interface Span { from: number; to: number }
 
-const LIST_MARKER = /^(?:[•‣⁃∙·▪▫■□●○◦*§o]|[-–—]|[0-9A-Za-z]{1,8}[.)])\s+/;
-const BLANK_ITEM = /^\s*(?:•|[0-9]+\.)\s*$/;
+const LIST_MARKER = /^(?:[•‣⁃∙·▪▫■□●○◦*§o]|[-–—]|[0-9A-Za-z]{1,8}[.)])[^\S\n]+(?!\s)/;
+const BLANK_ITEM = /^\s*(?:•|(?:-?[0-9]+|[a-z]|[ivxlcdm]{1,8})\.)\s*$/i;
 const SPACE = /\s/;
 
 function afterSpace(words: string, at: number): number {
@@ -78,6 +78,16 @@ function keepOuterSpace(words: string, spans: readonly (Span | null)[]): void {
   if (!end) return;
   const rest = words.slice(end.to), line = rest.indexOf("\n");
   end.to = rest.trim() && line !== -1 ? end.to + line : words.length;
+}
+
+function comparable(text: string): string {
+  return text.normalize("NFKC").replace(/[\p{P}\p{Cf}\uFE0E\uFE0F]/gu, "").toUpperCase();
+}
+
+export function lacksWords(held: string, plain: string): boolean {
+  const lines = plain.replace(/<(?:https?|mailto):[^>\s]*>/gi, " ").split("\n").map(line => line.trimStart().replace(LIST_MARKER, ""));
+  const text = comparable(held), words = new Set(text.split(/\s+/)), joined = text.replace(/\s+/g, "");
+  return Array.from(new Set(comparable(lines.join("\n")).split(/\s+/))).some(word => !words.has(word) && !joined.includes(word));
 }
 
 // why: the plain text decides where beats split, so a formatted paste splits as the same words pasted plain do
