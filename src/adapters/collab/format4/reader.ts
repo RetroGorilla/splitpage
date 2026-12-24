@@ -7,17 +7,12 @@ import type { NativeDeltaItem } from "../native/inline.ts";
 import { delta, plain, size, locate, validCut } from "./strand-spans.ts";
 import type { Format4Session } from "./session.ts";
 
-// why: a heading whose words became a beat shows again when a co-writer typed in it at the same moment
-export const MOVED_OUT = "moved-out";
 export type Format4Field = "narration" | "visual";
 export const get = (s: Format4Session, id: string, key: string) => s.roots.fields.get(id + "/" + key);
 export function visible(s: Format4Session, key: string, includeArchived = false) {
   if (!s.order.winner.has(key)) return false;
   const id = key.slice(2);
-  if (key.startsWith("h:")) {
-    const heading = s.roots.headings.get(id), removed = get(s, key, "removed");
-    return !!heading && (!removed || removed === MOVED_OUT && heading.length > 0);
-  }
+  if (key.startsWith("h:")) return s.roots.headings.has(id) && !get(s, key, "removed");
   const v = s.roots.visuals.get(id);
   if (!v || (!includeArchived && get(s, key, "archived"))) return false;
   return !get(s, key, "removed") || v.length > 0 || size(s.spans.get(id)) > 0 || s.gallery(id).length > 0;
