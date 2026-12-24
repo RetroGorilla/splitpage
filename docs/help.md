@@ -327,6 +327,7 @@ Standard file, find, zoom and desktop tab shortcuts apply
 | <kbd>Space</kbd> / <kbd>↑</kbd><kbd>↓</kbd> / <kbd>←</kbd><kbd>→</kbd> / <kbd>M</kbd> / <kbd>F</kbd> / <kbd>H</kbd> | **Present**: play/pause, speed, beat step, mirror, flip, hide controls |
 | <kbd>P</kbd> / <kbd>H</kbd> / <kbd>T</kbd> / <kbd>E</kbd> | **Annotate**: pen, highlighter, text, eraser |
 | <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>P</kbd> / <kbd>F1</kbd> | **Present in browser…** / User guide (desktop) |
+| <kbd>F11</kbd> | Enter or leave full screen (desktop) |
 
 ### Desktop vs browser
 

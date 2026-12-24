@@ -1,22 +1,22 @@
 "use strict";
 
-import type { BrowserWindow, Rectangle, WebContentsView } from "electron";
+import type { Rectangle } from "electron";
 import type { DesktopNativeFsPromises, DesktopNativePath } from "./native-inputs.d.ts";
 import type { DesktopMainTab, DesktopMainWindow, DesktopLookupMap } from "./main-types.d.ts";
 import type { createRestoreNotice } from "./restore-notice.ts";
 import type { FileKeys, pathKey as FilePathKey } from "./file-service.ts";
+import type { createNoticePage as CreateNoticePage, NoticePageDependencies } from "./notice-page.ts";
 
 const path: DesktopNativePath = require("node:path");
 const fsp: DesktopNativeFsPromises = require("node:fs/promises");
 const { pathKey }: { pathKey: typeof FilePathKey } = require("./file-service.ts");
+const { createNoticePage }: { createNoticePage: typeof CreateNoticePage } = require("./notice-page.ts");
 
 const LOOK_LIMIT_MS = 2000;
-const RETRY_URL = "splitpage-retry:";
 
 type Look = "ok" | "missing" | "unreadable" | "unreachable";
 
-interface UnreachableDependencies {
-  WebContentsView: typeof WebContentsView;
+interface UnreachableDependencies extends NoticePageDependencies {
   tabs: DesktopLookupMap<string, DesktopMainTab>;
   windowsById: DesktopLookupMap<string, DesktopMainWindow>;
   fileKeys: Pick<FileKeys, "reached" | "known">;
@@ -38,8 +38,7 @@ interface Held {
   eager: boolean;
   unreachable: boolean;
   looking: Promise<Look> | null;
-  view: WebContentsView | null;
-  host: BrowserWindow | null;
+  page: ReturnType<typeof createNoticePage> | null;
 }
 
 const codeOf = (error: unknown) => (error as NodeJS.ErrnoException | null)?.code ?? "";
@@ -72,27 +71,15 @@ async function look(absPath: string): Promise<Look> {
   }
 }
 
-function pageFor(name: string, unreachable: boolean): string {
-  const safe = name.replace(/[&<>"]/g, (c) => "&#" + c.charCodeAt(0) + ";");
-  const body = unreachable
-    ? "<p>Splitpage cannot reach " + safe + ".<br>The drive or network it is on may be offline. The tab is kept.</p>"
-      + "<a href=\"" + RETRY_URL + "\">Try again</a>"
-    : "<p>Opening " + safe + "…</p>";
-  return "data:text/html;charset=utf-8," + encodeURIComponent("<!doctype html><meta name=\"color-scheme\" content=\"light dark\">"
-    + "<style>body{font:15px system-ui,sans-serif;display:flex;flex-direction:column;align-items:center;"
-    + "justify-content:center;height:100vh;margin:0;text-align:center}a{border:1px solid;border-radius:6px;"
-    + "padding:6px 16px;color:inherit;text-decoration:none}</style>" + body);
-}
-
 function createUnreachableTabs({
-  WebContentsView, tabs, windowsById, fileKeys, tabOnFile, unindexTabSource, hasDraft, persistShellState, noteRecent,
+  WebContentsView, background, tabs, windowsById, fileKeys, tabOnFile, unindexTabSource, hasDraft, persistShellState, noteRecent,
   restoreNotice, openView, layoutWindow, activateTab, createTab, destroyTabView
 }: UnreachableDependencies) {
   const held = new Map<string, Held>();
   let checking: Promise<void> | null = null;
 
   function hold(tabId: string, eager: boolean): void {
-    held.set(tabId, { tabId, eager, unreachable: false, looking: null, view: null, host: null });
+    held.set(tabId, { tabId, eager, unreachable: false, looking: null, page: null });
   }
 
   function fileOf(entry: Held): string | null {
@@ -101,16 +88,18 @@ function createUnreachableTabs({
   }
 
   function closePage(entry: Held): void {
-    const view = entry.view;
-    entry.view = null;
-    if (!view) return;
-    try { entry.host?.contentView.removeChildView(view); } catch { }
-    try { if (!view.webContents.isDestroyed()) view.webContents.close(); } catch { }
+    const page = entry.page;
+    entry.page = null;
+    page?.close();
   }
 
   function show(entry: Held): void {
     const file = fileOf(entry);
-    if (entry.view && file) entry.view.webContents.loadURL(pageFor(path.basename(file), entry.unreachable))?.catch?.(() => {});
+    if (!entry.page || !file) return;
+    const name = path.basename(file);
+    if (entry.unreachable) {
+      entry.page.show(["Splitpage cannot reach " + name + ".", "The drive or network it is on may be offline. The tab is kept."], "Try again");
+    } else entry.page.show(["Opening " + name + "…"]);
   }
 
   function release(entry: Held): void {
@@ -251,37 +240,22 @@ function createUnreachableTabs({
     void ask(entry).then((gone) => report([gone]));
   }
 
-  function makePage(entry: Held): WebContentsView {
-    const view = new WebContentsView({ webPreferences: { contextIsolation: true, sandbox: true, nodeIntegration: false } });
-    view.webContents.setWindowOpenHandler(() => ({ action: "deny" }));
-    view.webContents.on("will-navigate", (event, url) => {
-      event.preventDefault();
-      if (url.startsWith(RETRY_URL) && held.get(entry.tabId) === entry) retry(entry);
-    });
-    entry.view = view;
-    show(entry);
-    return view;
-  }
-
   function cover(tab: DesktopMainTab, w: DesktopMainWindow, active: boolean, bounds: Rectangle): boolean {
     const entry = held.get(tab.id);
     if (!entry) return false;
-    if (!entry.view && active) {
-      makePage(entry);
-      entry.host = null;
+    if (!entry.page && active) {
+      entry.page = createNoticePage({ WebContentsView, background }, () => {
+        if (held.get(entry.tabId) === entry) retry(entry);
+      });
+      show(entry);
     }
-    if (!entry.view) return true;
-    if (entry.host !== w.win) {
-      try { entry.host?.contentView.removeChildView(entry.view); } catch { }
-      w.win.contentView.addChildView(entry.view);
-      entry.host = w.win;
-    }
-    if (active) entry.view.setBounds(bounds);
-    entry.view.setVisible(active);
+    entry.page?.place(w.win, active, bounds);
     return true;
   }
 
-  return { hold, check, afterCheck, cover, open, drop };
+  const page = (tabId: string) => held.get(tabId)?.page?.view;
+
+  return { hold, check, afterCheck, cover, open, drop, page };
 }
 
 export type { createUnreachableTabs, driveAnswers };
