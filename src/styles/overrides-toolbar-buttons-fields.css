@@ -12,7 +12,9 @@
     --caret-y: 0px;
   }
   #rows .mini-toolbar[data-caret-placed] { left: var(--caret-x); top: var(--caret-y); bottom: auto; }
-  #rows .mini-toolbar:is([data-typing], [data-caret-pending]):not([data-tags-open="true"]) { visibility: hidden; }
+  #rows .mini-toolbar[data-typing]:not([data-tags-open="true"]) { visibility: hidden; }
+  /* why: pressing a button can bring focus back to the field, and a toolbar hidden by visibility loses that click */
+  #rows .mini-toolbar[data-caret-pending]:not([data-tags-open="true"]) { opacity: 0; }
   #rows .field-wrap.is-tagging > .mini-toolbar[data-caret-below],
   body:has(> .tag-field[data-above]) #rows .field-wrap.is-tagging > .mini-toolbar { visibility: hidden; }
 }

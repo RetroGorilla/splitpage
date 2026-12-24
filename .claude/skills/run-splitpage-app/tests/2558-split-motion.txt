@@ -13,7 +13,7 @@ eval document.fonts.ready.then(function(){ return true; })
 still scrollY
 
 # the toolbar: every drawn frame has it in its final place
-eval window.toolbar = function(id, column){ return function(){ var b = C(id, column).closest('.field-wrap').querySelector('.mini-toolbar'), r = b.getBoundingClientRect(); return r.width && getComputedStyle(b).visibility === 'visible' ? Math.round(r.left) + ',' + Math.round(r.top) : ''; }; }; window.inText = function(id, column){ var r = C(id, column).getBoundingClientRect(); return { x: r.left + 40, y: r.top + 14 }; }; true
+eval window.toolbar = function(id, column){ return function(){ var b = C(id, column).closest('.field-wrap').querySelector('.mini-toolbar'), r = b.getBoundingClientRect(); return r.width && getComputedStyle(b).visibility === 'visible' && getComputedStyle(b).opacity === '1' ? Math.round(r.left) + ',' + Math.round(r.top) : ''; }; }; window.inText = function(id, column){ var r = C(id, column).getBoundingClientRect(); return { x: r.left + 40, y: r.top + 14 }; }; true
 eval record(toolbar('a1', 'audio'))
 mouse click inText('a1', 'audio')
 wait toolbar('a1', 'audio')() !== ''
