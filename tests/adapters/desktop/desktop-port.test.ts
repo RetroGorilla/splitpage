@@ -112,6 +112,7 @@ type Call = {
 
 const CALLS: Partial<Record<DesktopMember, Call>> = {
   openFileDialog: { args: [], direction: "invoke", channel: "splitpage:open-file-dialog" },
+  openDroppedScript: { args: [{ path: "/scripts/a.splitpage" }], direction: "invoke", channel: "splitpage:dropped-script", wire: ["/scripts/a.splitpage"] },
   saveFileDialog: { args: [{ suggestedName: "a.splitpage" }], direction: "invoke", channel: "splitpage:save-file-dialog" },
   readFile: { args: ["f1"], direction: "invoke", channel: "splitpage:read-file" },
   writeFile: { args: ["f1", new Uint8Array([1])], direction: "invoke", channel: "splitpage:write-file" },

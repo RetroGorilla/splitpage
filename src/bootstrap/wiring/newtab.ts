@@ -76,6 +76,7 @@ export function mountNewTabFeature(): NewTabMount {
       importText: (options) => { importControls()?.openImportModal(options); },
       joinItem: joinItem(),
       openFile: () => localFilesOwner().openLocalFile(),
+      openDroppedFile: (file) => localFilesOwner().openDroppedFile(file),
       desktopDownload: { url: () => updateControls()?.desktopAppUrl() ?? "", offered: () => updateControls()?.desktopAppOffered() ?? false },
       starters: STARTERS,
       findStarter: (id) => starterById(id),

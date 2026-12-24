@@ -5,6 +5,7 @@ import { refusedBy } from "../../application/screen.ts";
 import { IS_MAC, keyChipWords, keyChipsHtml } from "../common/key-chips.ts";
 import { holdFocus, returnHeldFocus } from "../common/held-focus.ts";
 import type { HeldFocus } from "../common/held-focus.ts";
+import { setShown, whenFaded } from "../common/motion.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { addListener } from "../common/listeners.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
@@ -243,7 +244,7 @@ export function openCommandMenu() {
   const modal = el("cmdk");
   const input = el("cmdk-input");
   input.value = "";
-  modal.hidden = false;
+  setShown(modal, true);
   renderList();
   input.focus();
   return true;
@@ -252,8 +253,9 @@ export function openCommandMenu() {
 export function closeCommandMenu(restore?: boolean) {
   const modal = el("cmdk");
   if (!modal || modal.hidden) return;
-  modal.hidden = true;
-  el("cmdk-list").innerHTML = "";
+  const list = el("cmdk-list");
+  setShown(modal, false);
+  whenFaded(modal, () => { if (modal.hidden) list.innerHTML = ""; });
   shown = [];
   active = -1;
   const back = returnFocus;

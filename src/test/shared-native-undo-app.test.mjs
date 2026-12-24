@@ -1042,7 +1042,8 @@ for (const fromWriter of [false, true]) {
       return pasted;
     }
     const standalone = await run(false);
-    assert.equal(await run(true), standalone);
+    assert.equal(standalone, lead + "deF");
+    assert.equal(await run(true), lead + (fromWriter ? "de" : link) + "F");
   });
 }
 
@@ -1059,10 +1060,11 @@ for (const field of ["visualText", "audioText"]) for (const fromWriter of [false
     const glue = visual ? "<br>" : " ";
     const original = first + glue + second, destination = third + glue + fourth;
     const cut = "A" + marked("c1", bold("b")) + (visual ? "" : marked("c2", italic("e"))) + "F";
-    const inserted = visual ? bold("c") + "<br>" + marked("c2", italic("de")) : "c d";
-    const pasted = prefix + inserted + "<u>q</u>r";
 
     for (const shared of [false, true]) {
+      // why: the old engine's Writer still pastes a Split cell's words plain
+      const inserted = visual ? bold("c") + "<br>" + marked("c2", italic("de")) : shared && !fromWriter ? bold("c") + " " + italic("d") : "c d";
+      const pasted = prefix + inserted + "<u>q</u>r";
       const row = (id, text, audioText = id) => visual ? { id, audioText, visualText: text } : { id, audioText: text };
       const rows = shared ? [row("r1", first), row("r2", second), row("r3", third), row("r4", fourth)]
         : [row("r1", original, "r1 r2"), row("r3", destination, "r3 r4")];
@@ -2313,7 +2315,7 @@ for (const [name, kind] of Object.entries(views)) {
       Object.defineProperty(event, "clipboardData", { value: { types: Object.keys(data), getData: key => data[key] ?? "" } });
       assert.equal(kind.surface().dispatchEvent(event), false);
     }
-    const next = action === "paste" && name === "Split" ? "ab <strong>X</strong> cd" : "ab X cd";
+    const next = action === "paste" ? "ab <strong>X</strong> cd" : "ab X cd";
     await flushed();
     assert.deepEqual([app(), peer()], [next, next]);
     assert.equal(press(document.activeElement, "z"), true);
@@ -5033,15 +5035,7 @@ for (const legacy of [false, true]) test("Writer: refusing a beat with a conflic
 });
 
 const outOfScope = [
-  ["formatting a selection across two beats", () => crossBeatSelection(false), () => press(root(), "b"), { legacy: true }],
-  ["an HTML-only paste", view => { view.caret("r1", 2); }, () => {
-    const event = new window.Event("paste", { bubbles: true, cancelable: true });
-    Object.defineProperty(event, "clipboardData", { value: {
-      types: ["text/html"], getData: type => type === "text/html" ? "<strong>New</strong>" : ""
-    } });
-    root().dispatchEvent(event);
-    return event.defaultPrevented;
-  }]
+  ["formatting a selection across two beats", () => crossBeatSelection(false), () => press(root(), "b"), { legacy: true }]
 ];
 for (const [situation, place, act, options] of outOfScope) {
   test("Writer: " + situation + " is refused with the notice and loses nothing", async t => {
@@ -5060,6 +5054,28 @@ for (const [situation, place, act, options] of outOfScope) {
     assert.deepEqual([peer(0), peer(1)], ["Hello!", "World"]);
   });
 }
+
+test("Writer: an HTML-only paste goes in with its formatting and undoes in one step", async t => {
+  const show = await enter(t, twoBeats), view = writer(t);
+  view.caret("r1", 5);
+  typeKeys(root(), "!");
+  await flushed();
+  view.caret("r1", 2);
+  const before = show.mock.callCount(), event = new window.Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: {
+    types: ["text/html"], getData: type => type === "text/html" ? "<strong>New</strong>" : ""
+  } });
+  root().dispatchEvent(event);
+  assert.equal(event.defaultPrevented, true);
+  await flushed();
+  assert.equal(show.mock.callCount(), before);
+  assert.deepEqual([app(0), app(1)], ["He<strong>New</strong>llo!", "World"]);
+  await Promise.resolve();
+  assert.deepEqual([peer(0), peer(1)], ["He<strong>New</strong>llo!", "World"]);
+  assert.equal(press(root(), "z"), true);
+  await flushed();
+  assert.deepEqual([app(0), app(1), peer(0), peer(1)], ["Hello!", "World", "Hello!", "World"]);
+});
 
 const USED_UP = direction => ["That step could not be " + direction + " because someone else changed it.", "warn"];
 

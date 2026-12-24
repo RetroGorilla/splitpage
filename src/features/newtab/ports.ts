@@ -64,6 +64,7 @@ export interface NewTabPorts {
   readonly importText: (options: { readonly intoNewDocument: ImportIntoNewDocument }) => void;
   readonly joinItem?: { readonly id: string; readonly label: string } | undefined;
   readonly openFile: () => Promise<unknown>;
+  readonly openDroppedFile: (file: File) => Promise<boolean>;
   readonly desktopDownload: { readonly url: () => string; readonly offered: () => boolean };
   readonly starters: readonly StarterChoice[];
   readonly findStarter: (id: string) => StarterChoice | null | undefined;

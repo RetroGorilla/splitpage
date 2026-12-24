@@ -19,6 +19,7 @@ interface RowMotionMove { node: Element; dy: number }
 const ROW_MOTION_MAX_ROWS = 200;
 const ROW_MOTION_MAX_ENTER = 4;
 const ROW_MOTION_MAX_EXIT = 12;
+const ROW_MOTION_MAX_BLOCK_PX = 400;
 
 function rowMotionEnabled() {
   try {
@@ -31,17 +32,33 @@ function rowMotionEnabled() {
 
 function measureRowMotion(rowsEl: Element) {
   const out: RowMotionMeasurement = { keys: [], rect: Object.create(null), node: Object.create(null) };
-  const kids = rowsEl.children;
-  for (let i = 0; i < kids.length; i++) {
-    const el = kids[i] as Element;
-    const key = rowMotionKey(el);
-    if (!key || out.rect[key]) continue;
+  const add = (key: string, el: Element): void => {
     const r = el.getBoundingClientRect();
     out.keys.push(key);
     out.rect[key] = { top: r.top, left: r.left, width: r.width, height: r.height };
     out.node[key] = el;
+  };
+  const kids = rowsEl.children;
+  for (let i = 0; i < kids.length; i++) {
+    const el = kids[i] as Element;
+    const key = rowMotionKey(el);
+    if (key && !out.rect[key]) add(key, el);
   }
+  const addBar = rowsEl.parentElement?.querySelector(":scope > .add-row-bar");
+  if (addBar && out.keys.length) add("add-bar", addBar);
   return out;
+}
+
+function hasBlockMissingFrom(shown: RowMotionMeasurement, other: RowMotionMeasurement): boolean {
+  let count = 0, top = 0;
+  for (const key of shown.keys) {
+    if (other.rect[key]) { count = 0; continue; }
+    const r = shown.rect[key] as RowMotionRect;
+    if (!count) top = r.top;
+    count++;
+    if (count > ROW_MOTION_MAX_ENTER || count > 1 && r.top + r.height - top > ROW_MOTION_MAX_BLOCK_PX) return true;
+  }
+  return false;
 }
 
 export function withRowMotion(rowsEl: Element | null, paint: () => void) {
@@ -88,11 +105,14 @@ export function withRowMotion(rowsEl: Element | null, paint: () => void) {
     const bulk = !before.keys.length || !after.keys.length ||
       entered.length > ROW_MOTION_MAX_ENTER || exited.length > ROW_MOTION_MAX_EXIT;
 
-    for (i = 0; i < moved.length; i++) {
-      (moved[i] as RowMotionMove).node.animate(
-        [{ transform: "translateY(" + (moved[i] as RowMotionMove).dy + "px)" }, { transform: "translateY(0)" }],
-        { duration: moveMs, easing: easeStandard }
-      );
+    // why: gliding over the place of a whole block of beats draws rows on top of each other, or leaves it blank
+    if (!hasBlockMissingFrom(after, before) && !hasBlockMissingFrom(before, after)) {
+      for (i = 0; i < moved.length; i++) {
+        (moved[i] as RowMotionMove).node.animate(
+          [{ transform: "translateY(" + (moved[i] as RowMotionMove).dy + "px)" }, { transform: "translateY(0)" }],
+          { duration: moveMs, easing: easeStandard }
+        );
+      }
     }
 
     if (!bulk) {

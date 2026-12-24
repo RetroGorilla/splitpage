@@ -39,6 +39,7 @@ import { captureFindEscape } from "./keyboard-lock.ts";
 import type { WriterFindAccess, WriterSearchMatch } from "../common/writer-find.ts";
 import { holdFocus, returnHeldFocus } from "../common/held-focus.ts";
 import type { HeldFocus } from "../common/held-focus.ts";
+import { jumpBehavior } from "../common/motion.ts";
 
 let ports: FindRuntimePorts | null = null;
 
@@ -242,14 +243,13 @@ function revealFindMatch(navigate = true) {
     if (hit) CSS.highlights.set(FIND_HL, new Highlight(hit.range));
     else CSS.highlights.delete(FIND_HL);
   }
-  if (!hit || !navigate) return;
-  const row = hit.cell.closest(".row");
-  if (!row) return;
+  const row = navigate ? hit?.cell.closest(".row") : null;
+  if (!hit || !row) return;
   const top = Math.max(0, document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0);
   const room = window.innerHeight - top;
   const rowBox = row.getBoundingClientRect();
   const box = rowBox.height <= room ? rowBox : hit.range.getBoundingClientRect();
-  window.scrollTo({ top: Math.max(0, window.scrollY + box.top - top - (room - box.height) / 2), behavior: "smooth" });
+  window.scrollTo({ top: Math.max(0, window.scrollY + box.top - top - (room - box.height) / 2), behavior: jumpBehavior(window) });
 }
 
 export function findQueryChanged() {
