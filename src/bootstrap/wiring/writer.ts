@@ -1,4 +1,5 @@
 import type { TextInsertion } from "../../application/session/ports.ts";
+import { preferenceKey } from "../../application/preferences/preferences.ts";
 import { dismissesTagGhost, plainTagKeydown, typedTagListKeydown } from "../../features/common/tag-completion-keys.ts";
 import { startWriter } from "../../features/writer/writer.ts";
 import { writerActions as definitions } from "../../features/writer/actions.ts";
@@ -10,6 +11,7 @@ import { capabilities } from "./ports/capabilities.ts";
 import { text } from "./ports/text.ts";
 import { writerPanels } from "./ports/panels.ts";
 import { writerPreferences, writerView } from "./ports/preferences.ts";
+import { onPreferenceChange } from "./preferences-owner.ts";
 import { notices } from "./ports/effects.ts";
 import { actions } from "./ports/actions.ts";
 import { screen } from "./ports/screen.ts";
@@ -332,7 +334,11 @@ export function mountWriterRuntimeFeature() {
       return true;
     } };
     return control;
-  }, (control) => [() => {
+  }, (control) => [() => onPreferenceChange(({ key }, elsewhere) => {
+    if (elsewhere && key === preferenceKey("writerSize") && writerView().writerOpen()) {
+      control.applyWriterSize(control.readWriterSize(), false);
+    }
+  }), () => {
     for (const connected of connections) connected(control);
     return () => { for (const connected of connections) connected(null); };
   }]);
