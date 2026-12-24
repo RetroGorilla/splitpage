@@ -365,17 +365,20 @@ for (const [how, finish] of [
   });
 }
 
-const sameEffect = doc => doc.productionTags.find(entry => entry.id !== "t_logo" && entry.id !== "t_rope");
-const theirPlace = text => {
+const theirPlace = fields => {
   const made = hook.nativePeer.registry({ kind: "updatePlaces", places: [{ cat: "vfx", name: "Logo", rowId: "r1", field: "visualText", ordinal: 0 }],
-    tags: [], fields: { notes: text } });
+    tags: [], fields });
   assert.equal(made.kind, "written", JSON.stringify(made));
 };
+const notesNow = () => hook.read().app.productionTags.map(entry => entry.notes).sort();
+const gone = () => [...document.querySelectorAll(".typed-unsaved-text")].map(el => el.value);
 
-for (const [how, save] of SAVES) {
-  test(`held notes on a place keep the text a co-writer saves as that place's first own details, written by ${how}`, async t => {
-    await enter(t, place, TWICE);
-    const shown = t.mock.method(notices, "show", () => {});
+async function holdOnPlace(t, script, row) {
+  await enter(t, place, script);
+  const shown = t.mock.method(notices, "show", () => {});
+  return { said: () => shown.mock.calls.map(call => String(call.arguments[0])), hold: async () => {
+    click('#workspace tr.srow:nth-of-type(' + row + ') [data-col="element"]');
+    await settle();
     const release = sharedRecoverySession().hold("test-hold");
     t.after(release);
     type(PLACE_BOX, "Mine");
@@ -383,22 +386,78 @@ for (const [how, save] of SAVES) {
     find(PLACE_BOX).blur();
     await settle();
     release();
-    theirPlace("Theirs");
+  } };
+}
+
+async function keptAtTheTop(said, expected) {
+  assert.deepEqual(notesNow(), expected);
+  openProductionPanel();
+  await settle();
+  assert.ok(gone().includes("Mine"), "the held words can still be read");
+  assert.ok(said().some(text => /was removed, so its notes was not saved/.test(text)), said().join(" | "));
+  assert.deepEqual(notesNow(), expected);
+}
+
+const TWO = first => ({ ...first, rows: [{ id: "r1", audioText: "Hello", visualText: logo + " and " + logo }, first.rows[1]] });
+
+for (const [how, save] of [SAVES[0], SAVES[2]]) {
+  test(`held words on a place a co-writer gave its own notes are written to no item by ${how}`, async t => {
+    const { said, hold } = await holdOnPlace(t, TWICE, 1);
+    await hold();
+    theirPlace({ notes: "Theirs" });
     await settle();
-    assert.equal(sameEffect(hook.read().app)?.notes, "Theirs");
     await save(PLACE_BOX, closeSide);
     await settle();
-    if (!find(PLACE_BOX)) await place();
-    for (let n = 0; n < 2; n++) {
-      find(PLACE_BOX).focus();
-      find(PLACE_BOX).blur();
-      await settle();
-    }
-    stored("notes", "Mine\n\nTheirs", sameEffect(hook.read().app).id);
-    assert.equal(find(PLACE_BOX).value, "Mine\n\nTheirs");
-    assert.deepEqual(shown.mock.calls.map(call => String(call.arguments[0])).filter(text => /removed|co-writer|while you/.test(text)), [KEPT]);
+    await keptAtTheTop(said, ["Blue", "Blue", "Theirs"]);
+  });
+
+  test(`held words on a second label stay off the item another beat shares, saved by ${how}`, async t => {
+    const { said, hold } = await holdOnPlace(t, TWO(TWICE), 2);
+    await hold();
+    theirPlace({ notes: "First effect" });
+    await settle();
+    await save(PLACE_BOX, closeSide);
+    await settle();
+    await keptAtTheTop(said, ["Blue", "Blue", "First effect"]);
   });
 }
+
+for (const [what, script, their, expected] of [
+  ["its place's notes joined with a co-writer's", TWICE, "Theirs", ["Blue", "Blue", "Mine\n\nTheirs"]],
+  ["only its own place's notes on a second label", TWO(TWICE), "First effect", ["Blue", "Blue", "First effect", "Mine"]]
+]) {
+  test(`clicking in and out of a box still holding words writes ${what}`, async t => {
+    const { hold } = await holdOnPlace(t, script, script === TWICE ? 1 : 2);
+    await hold();
+    theirPlace({ notes: their });
+    await settle();
+    await SAVES[1][1](PLACE_BOX);
+    await settle();
+    assert.deepEqual(notesNow(), expected);
+  });
+}
+
+test("held words on a label a co-writer removed leave the other label's notes alone", async t => {
+  await enter(t, place, TWO(TWICE));
+  const shown = t.mock.method(notices, "show", () => {});
+  const said = () => shown.mock.calls.map(call => String(call.arguments[0]));
+  theirPlace({ notes: "First effect" });
+  await settle();
+  click('#workspace tr.srow:nth-of-type(2) [data-col="element"]');
+  await settle();
+  const release = sharedRecoverySession().hold("test-hold");
+  t.after(release);
+  type(PLACE_BOX, "Mine");
+  await settle();
+  closeSide();
+  await settle();
+  release();
+  assert.equal(hook.nativePeer.replaceHtml({ beat: "r1", cell: "visual" }, 4, 13, "").kind, "written");
+  await settle();
+  ctrlS();
+  await settle();
+  await keptAtTheTop(said, ["Blue", "Blue", "First effect"]);
+});
 
 for (const [what, show, selector] of RENAMES) {
   test(`a held ${what} that gave way to a co-writer's name says nothing when that name is renamed again`, async t => {
