@@ -3,9 +3,9 @@ import type { ReportPort } from "../../application/session/ports.ts";
 import { storedSceneName } from "../../core/document/scenes.ts";
 import { caretAt, flowOf, isCollapsed, orderedRange, replaceRange, withinOneBeat } from "../../core/flow/flow.ts";
 import type { FlowDoc, FlowOutcome, FlowPorts, FlowPos, FlowRange, FlowRow } from "../../core/flow/flow.ts";
-import { typingMarks } from "../../core/text/edits.ts";
-import { cellLength, cleanText } from "../../core/text/runs.ts";
-import type { Marks } from "../../core/text/runs.ts";
+import { sliceCell, typingMarks } from "../../core/text/edits.ts";
+import { cellLength, cleanText, commentIds } from "../../core/text/runs.ts";
+import type { Marks, Run } from "../../core/text/runs.ts";
 import { undoGesture } from "../../features/undo/routes.ts";
 import { scriptCellOf } from "../richtext.ts";
 import { writerNarration } from "./native-narration-surfaces.ts";
@@ -61,15 +61,36 @@ function touchedBlocks(doc: FlowDoc, from: FlowPos, to: FlowPos) {
     ? [{ key: "heading:" + block.scene.id, row: null, stored: block.scene.name }]
     : block.beats.map(row => ({ key: "beat:" + row.id, row, stored: JSON.stringify(row) })));
   const first = blocks.findIndex(block => block.key === keyOf(from)), last = blocks.findIndex(block => block.key === keyOf(to));
-  const touched = first < 0 || last < first ? [] : blocks.slice(first, last + 1), rows = new Set(touched.map(block => block.row?.id));
-  return { blocks: touched, comments: JSON.stringify(doc.comments.filter(({ rowId }) => rowId && rows.has(rowId))) };
+  return first < 0 || last < first ? [] : blocks.slice(first, last + 1);
+}
+
+// why: a comment that keeps any of its words outlives the replacement, so a co-writer may go on using it meanwhile
+function replacedComments(doc: FlowDoc, from: FlowPos, to: FlowPos): string {
+  const touched = new Set(touchedBlocks(doc, from, to).map(block => block.row?.id));
+  const whole = new Set<string>(), gone = new Set<string>(), kept = new Set<string>();
+  const note = (into: Set<string>, cell: readonly Run[]) => { for (const id of commentIds(cell)) into.add(id); };
+  for (const row of doc.rows) {
+    const inside = touched.has(row.id), cell = scriptCellOf(row.audioText), length = cellLength(cell);
+    const start = !inside ? length : keyOf(from) === "beat:" + row.id ? from.offset : 0;
+    const end = inside && keyOf(to) === "beat:" + row.id ? to.offset : length;
+    const all = inside && start === 0 && end === length;
+    if (all) whole.add(row.id);
+    note(gone, sliceCell(cell, start, end));
+    note(kept, sliceCell(cell, 0, start));
+    note(kept, sliceCell(cell, end, length));
+    note(all ? gone : kept, scriptCellOf(row.visualText));
+  }
+  return JSON.stringify(doc.comments.filter(comment => {
+    const anchor = comment.anchorId || comment.id;
+    return !kept.has(anchor) && (gone.has(anchor) || !!comment.rowId && whole.has(comment.rowId));
+  }));
 }
 
 function followBlocks(native: RangeCompositionPorts["native"], range: FlowRange): () => FlowRange | null {
   const read = () => native.document() as unknown as FlowDoc;
   const doc = read(), revision = native.revision(), { from, to } = orderedRange(doc, range), before = touchedBlocks(doc, from, to);
   function followEdge(edge: FlowPos, first: boolean) {
-    const old = before.blocks.at(first ? 0 : -1);
+    const old = before.at(first ? 0 : -1);
     const end = old?.row ? lengthOf(old.row) : 0, empty = edge.offset === (first ? end : 0);
     const words = edge.kind === "heading" || empty ? null
       : followNativeWords(native, edge.rowId, "audioText", first ? edge.offset : 0, first ? end : edge.offset);
@@ -85,20 +106,21 @@ function followBlocks(native: RangeCompositionPorts["native"], range: FlowRange)
   const start = followEdge(from, true), stop = followEdge(to, false);
   return () => {
     if (native.revision() === revision) return range;
-    const now = touchedBlocks(read(), from, to), first = now.blocks[0], last = now.blocks.at(-1);
-    if (!first || !last || now.blocks.length !== before.blocks.length || now.comments !== before.comments) return null;
-    if (!now.blocks.every((block, index) => {
-      const old = before.blocks[index], edge = index === 0 || index === before.blocks.length - 1;
+    const live = read(), now = touchedBlocks(live, from, to), first = now[0], last = now.at(-1);
+    if (!first || !last || now.length !== before.length) return null;
+    if (!now.every((block, index) => {
+      const old = before[index], edge = index === 0 || index === before.length - 1;
       return block.key === old?.key && (edge || block.stored === old.stored);
     })) return null;
     const a = start(first), b = stop(last);
-    return a && b && (range.anchor === from ? { anchor: a, head: b } : { anchor: b, head: a });
+    if (!a || !b || replacedComments(live, a, b) !== replacedComments(doc, from, to)) return null;
+    return range.anchor === from ? { anchor: a, head: b } : { anchor: b, head: a };
   };
 }
 
 // why: a phone keyboard rewrites the page itself while it composes, so the script changes once, at the end
 export function startRangeComposition({ native, stopped, refusal, settle, refuse, write, publish, report }: RangeCompositionPorts) {
-  let held: HeldRange | null = null;
+  let held: HeldRange | null = null, endsLate = false;
   const flow = () => writerControls()?.writerFlowControl();
 
   function capture(range: FlowRange): HeldRange["live"] {
@@ -115,7 +137,7 @@ export function startRangeComposition({ native, stopped, refusal, settle, refuse
     const place = block && flow()?.selection();
     if (!shown || !place) return null;
     const { from, to } = orderedRange(shown as unknown as FlowDoc, range), { head } = place;
-    if (touchedBlocks(shown as unknown as FlowDoc, from, to).blocks.some(({ key }) => key === keyOf(head))) return null;
+    if (touchedBlocks(shown as unknown as FlowDoc, from, to).some(({ key }) => key === keyOf(head))) return null;
     const row = head.kind === "beat" ? shown.rows.find(item => item.id === head.rowId) : null;
     const same = head.kind === "heading" ? block.textContent === storedSceneName(shown, head.sceneId) : !!row && writerNarration.painted(block, row);
     return same ? place : null;
@@ -145,17 +167,30 @@ export function startRangeComposition({ native, stopped, refusal, settle, refuse
     if (focused) flow()?.place(at, !!written && !left);
   }
 
+  function endEarly(text: string): void {
+    endsLate = true;
+    end(text);
+  }
+
   function start(range: FlowRange): void {
     held = { live: capture(range), range, text: "" };
   }
 
   return {
     composing: () => held !== null,
-    finish: () => { if (held) end(held.text); },
+    finish: () => {
+      endsLate = false;
+      if (held) end(held.text);
+    },
     abandon: () => { end(""); },
-    settleTap: (target: Element | null) => { if (held && target?.closest(TAPS)) end(held.text); },
+    settleTap: (target: Element | null) => { if (held && target?.closest(TAPS)) endEarly(held.text); },
     intercept(event: Event, settleHeading: () => void): boolean {
       if (!held) {
+        if (endsLate && event.type === "compositionend") {
+          endsLate = false;
+          event.stopImmediatePropagation();
+          return true;
+        }
         if (event.type !== "compositionstart" || stopped()) return false;
         const range = flow()?.selection();
         if (!range || !spansFlowBlocks(range)) return false;
@@ -167,7 +202,7 @@ export function startRangeComposition({ native, stopped, refusal, settle, refuse
       if (event.type === "focusin") return false;
       if (event.type === "focusout") {
         const left = held;
-        queueMicrotask(() => { if (held === left && document.activeElement?.id !== "writer-doc") end(left.text); });
+        queueMicrotask(() => { if (held === left && document.activeElement?.id !== "writer-doc") endEarly(left.text); });
         return false;
       }
       event.stopImmediatePropagation();

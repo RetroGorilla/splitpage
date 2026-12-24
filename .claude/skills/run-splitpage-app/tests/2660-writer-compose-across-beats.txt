@@ -3,13 +3,13 @@
 
 open
 wait document.querySelector('#rows .row')
-eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.b=(rowId,offset)=>({kind:'beat',rowId,offset});window.h=(sceneId,offset)=>({kind:'heading',sceneId,offset});window.root=()=>document.getElementById('writer-doc');window.clean=t=>t.replace(/\u200b/g,'');window.plain=x=>{const d=document.createElement('div');d.innerHTML=x;return clean(d.textContent)};window.doc=()=>window.shared?S.read().app:F.state();window.rows=()=>doc().rows.map(r=>[plain(r.audioText),r.visualText||'',!!r.paragraphStart]);window.heads=()=>(doc().sections||[]).map(s=>[s.name,doc().rows.findIndex(r=>r.id===s.firstSceneId)]);window.caret=()=>{const r=W.selection();const p=x=>[x.kind,x.kind==='beat'?doc().rows.findIndex(y=>y.id===x.rowId):x.sceneId,x.offset];return r&&[p(r.anchor),p(r.head)]};window.look=()=>JSON.stringify([rows(),heads(),caret()]);window.words=()=>JSON.stringify([rows(),heads()]);window.shown=()=>JSON.stringify([...root().querySelectorAll('.wr-beat')].map(e=>clean(e.textContent)))===JSON.stringify(rows().map(r=>r[0]))&&JSON.stringify([...root().querySelectorAll('.wr-heading')].map(e=>e.textContent))===JSON.stringify(heads().map(x=>x[0]))&&W.check().length===0;window.warn=()=>[...document.querySelectorAll('#toast-host .toast')].map(t=>t.textContent).filter(t=>/not available|lost your place/.test(t));true
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.b=(rowId,offset)=>({kind:'beat',rowId,offset});window.h=(sceneId,offset)=>({kind:'heading',sceneId,offset});window.root=()=>document.getElementById('writer-doc');window.clean=t=>t.replace(/\u200b/g,'');window.plain=x=>{const d=document.createElement('div');d.innerHTML=x;return clean(d.textContent)};window.doc=()=>window.shared?S.read().app:F.state();window.rows=()=>doc().rows.map(r=>[plain(r.audioText),r.visualText||'',!!r.paragraphStart]);window.heads=()=>(doc().sections||[]).map(s=>[s.name,doc().rows.findIndex(r=>r.id===s.firstSceneId)]);window.caret=()=>{const r=W.selection();const p=x=>[x.kind,x.kind==='beat'?doc().rows.findIndex(y=>y.id===x.rowId):x.sceneId,x.offset];return r&&[p(r.anchor),p(r.head)]};window.look=()=>JSON.stringify([rows(),heads(),caret(),warn()]);window.words=()=>JSON.stringify([rows(),heads()]);window.shown=()=>JSON.stringify([...root().querySelectorAll('.wr-beat')].map(e=>clean(e.textContent)))===JSON.stringify(rows().map(r=>r[0]))&&JSON.stringify([...root().querySelectorAll('.wr-heading')].map(e=>e.textContent))===JSON.stringify(heads().map(x=>x[0]))&&W.check().length===0;window.seen=new WeakSet();window.toasts=()=>[...document.querySelectorAll('#toast-host .toast')];window.warn=()=>toasts().filter(t=>!seen.has(t)).map(t=>t.textContent);window.clear=()=>{toasts().forEach(t=>{seen.add(t);t.dismiss()});return true};true
 eval window.load=title=>{F.openFile(new File([JSON.stringify({schema:2,title,paragraphsDecided:true,sections:[{id:'s1',name:'Kitchen',firstSceneId:'r4'}],rows:[{id:'r1',audioText:'One two three',visualText:'Wide'},{id:'r2',audioText:'Four five <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Mug">mug</span>',visualText:'Close'},{id:'r3',audioText:'Seven eight',visualText:'Hands',paragraphStart:true},{id:'r4',audioText:'Nine ten',visualText:'',paragraphStart:true},{id:'r5',audioText:'Last words',visualText:''}]})],title+'.splitpage'));return true};load('Solo')
 wait F.state().title==='Solo'
 click #btn-write
 wait W.on()
 
-eval window.before=words();W.place({anchor:b('r1',4),head:b('r2',5)});true
+eval clear();window.before=words();W.place({anchor:b('r1',4),head:b('r2',5)});true
 ime set n
 ime set ne
 expect words()===before
@@ -18,14 +18,14 @@ expect shown()&&warn().length===0&&words()!==before
 eval window.composed=look();true
 key ctrl KeyZ
 expect words()===before&&shown()
-eval W.place({anchor:b('r1',4),head:b('r2',5)});true
+eval clear();W.place({anchor:b('r1',4),head:b('r2',5)});true
 type new
 eval look()
 expect look()===composed
 key ctrl KeyZ
 expect words()===before&&shown()
 
-eval window.before=words();W.place({anchor:b('r2',5),head:b('r1',4)});true
+eval clear();window.before=words();W.place({anchor:b('r2',5),head:b('r1',4)});true
 ime set n
 ime set ne
 expect words()===before
@@ -34,14 +34,14 @@ expect shown()&&warn().length===0&&words()!==before
 eval window.composed=look();true
 key ctrl KeyZ
 expect words()===before&&shown()
-eval W.place({anchor:b('r2',5),head:b('r1',4)});true
+eval clear();W.place({anchor:b('r2',5),head:b('r1',4)});true
 type new
 eval look()
 expect look()===composed
 key ctrl KeyZ
 expect words()===before&&shown()
 
-eval window.before=words();W.place({anchor:b('r2',5),head:b('r3',6)});true
+eval clear();window.before=words();W.place({anchor:b('r2',5),head:b('r3',6)});true
 ime set n
 ime set ne
 expect words()===before
@@ -50,14 +50,46 @@ expect shown()&&warn().length===0&&words()!==before
 eval window.composed=look();true
 key ctrl KeyZ
 expect words()===before&&shown()
-eval W.place({anchor:b('r2',5),head:b('r3',6)});true
+eval clear();W.place({anchor:b('r2',5),head:b('r3',6)});true
 type new
 eval look()
 expect look()===composed
 key ctrl KeyZ
 expect words()===before&&shown()
 
-eval window.before=words();W.place({anchor:b('r1',4),head:b('r3',6)});true
+eval clear();window.before=words();W.place({anchor:b('r1',4),head:b('r3',6)});true
+ime set n
+ime set ne
+expect words()===before
+ime commit new
+expect shown()&&warn().every(t=>t.startsWith('Removed '))&&words()!==before
+eval window.composed=look();true
+key ctrl KeyZ
+expect words()===before&&shown()
+eval clear();W.place({anchor:b('r1',4),head:b('r3',6)});true
+type new
+eval look()
+expect look()===composed
+key ctrl KeyZ
+expect words()===before&&shown()
+
+eval clear();window.before=words();W.place({anchor:b('r1',0),head:b('r2',13)});true
+ime set n
+ime set ne
+expect words()===before
+ime commit new
+expect shown()&&warn().every(t=>t.startsWith('Removed '))&&words()!==before
+eval window.composed=look();true
+key ctrl KeyZ
+expect words()===before&&shown()
+eval clear();W.place({anchor:b('r1',0),head:b('r2',13)});true
+type new
+eval look()
+expect look()===composed
+key ctrl KeyZ
+expect words()===before&&shown()
+
+eval clear();window.before=words();W.place({anchor:b('r1',13),head:b('r2',0)});true
 ime set n
 ime set ne
 expect words()===before
@@ -66,14 +98,30 @@ expect shown()&&warn().length===0&&words()!==before
 eval window.composed=look();true
 key ctrl KeyZ
 expect words()===before&&shown()
-eval W.place({anchor:b('r1',4),head:b('r3',6)});true
+eval clear();W.place({anchor:b('r1',13),head:b('r2',0)});true
 type new
 eval look()
 expect look()===composed
 key ctrl KeyZ
 expect words()===before&&shown()
 
-eval window.before=words();W.place({anchor:b('r1',0),head:b('r2',13)});true
+eval clear();window.before=words();W.place({anchor:b('r1',4),head:b('r4',5)});true
+ime set n
+ime set ne
+expect words()===before
+ime commit new
+expect shown()&&warn().every(t=>t.startsWith('Removed '))&&words()!==before
+eval window.composed=look();true
+key ctrl KeyZ
+expect words()===before&&shown()
+eval clear();W.place({anchor:b('r1',4),head:b('r4',5)});true
+type new
+eval look()
+expect look()===composed
+key ctrl KeyZ
+expect words()===before&&shown()
+
+eval clear();window.before=words();W.place({anchor:h('s1',4),head:b('r4',5)});true
 ime set n
 ime set ne
 expect words()===before
@@ -82,14 +130,14 @@ expect shown()&&warn().length===0&&words()!==before
 eval window.composed=look();true
 key ctrl KeyZ
 expect words()===before&&shown()
-eval W.place({anchor:b('r1',0),head:b('r2',13)});true
+eval clear();W.place({anchor:h('s1',4),head:b('r4',5)});true
 type new
 eval look()
 expect look()===composed
 key ctrl KeyZ
 expect words()===before&&shown()
 
-eval window.before=words();W.place({anchor:b('r1',13),head:b('r2',0)});true
+eval clear();window.before=words();W.place({anchor:b('r3',6),head:h('s1',4)});true
 ime set n
 ime set ne
 expect words()===before
@@ -98,94 +146,46 @@ expect shown()&&warn().length===0&&words()!==before
 eval window.composed=look();true
 key ctrl KeyZ
 expect words()===before&&shown()
-eval W.place({anchor:b('r1',13),head:b('r2',0)});true
+eval clear();W.place({anchor:b('r3',6),head:h('s1',4)});true
 type new
 eval look()
 expect look()===composed
 key ctrl KeyZ
 expect words()===before&&shown()
 
-eval window.before=words();W.place({anchor:b('r1',4),head:b('r4',5)});true
+eval clear();window.before=words();W.place({anchor:b('r1',4),head:b('r2',13)});true
 ime set n
 ime set ne
 expect words()===before
 ime commit new
-expect shown()&&warn().length===0&&words()!==before
+expect shown()&&warn().every(t=>t.startsWith('Removed '))&&words()!==before
 eval window.composed=look();true
 key ctrl KeyZ
 expect words()===before&&shown()
-eval W.place({anchor:b('r1',4),head:b('r4',5)});true
+eval clear();W.place({anchor:b('r1',4),head:b('r2',13)});true
 type new
 eval look()
 expect look()===composed
 key ctrl KeyZ
 expect words()===before&&shown()
 
-eval window.before=words();W.place({anchor:h('s1',4),head:b('r4',5)});true
+eval clear();window.before=words();W.place({anchor:b('r1',0),head:b('r5',10)});true
 ime set n
 ime set ne
 expect words()===before
 ime commit new
-expect shown()&&warn().length===0&&words()!==before
+expect shown()&&warn().every(t=>t.startsWith('Removed '))&&words()!==before
 eval window.composed=look();true
 key ctrl KeyZ
 expect words()===before&&shown()
-eval W.place({anchor:h('s1',4),head:b('r4',5)});true
+eval clear();W.place({anchor:b('r1',0),head:b('r5',10)});true
 type new
 eval look()
 expect look()===composed
 key ctrl KeyZ
 expect words()===before&&shown()
 
-eval window.before=words();W.place({anchor:b('r3',6),head:h('s1',4)});true
-ime set n
-ime set ne
-expect words()===before
-ime commit new
-expect shown()&&warn().length===0&&words()!==before
-eval window.composed=look();true
-key ctrl KeyZ
-expect words()===before&&shown()
-eval W.place({anchor:b('r3',6),head:h('s1',4)});true
-type new
-eval look()
-expect look()===composed
-key ctrl KeyZ
-expect words()===before&&shown()
-
-eval window.before=words();W.place({anchor:b('r1',4),head:b('r2',13)});true
-ime set n
-ime set ne
-expect words()===before
-ime commit new
-expect shown()&&warn().length===0&&words()!==before
-eval window.composed=look();true
-key ctrl KeyZ
-expect words()===before&&shown()
-eval W.place({anchor:b('r1',4),head:b('r2',13)});true
-type new
-eval look()
-expect look()===composed
-key ctrl KeyZ
-expect words()===before&&shown()
-
-eval window.before=words();W.place({anchor:b('r1',0),head:b('r5',10)});true
-ime set n
-ime set ne
-expect words()===before
-ime commit new
-expect shown()&&warn().length===0&&words()!==before
-eval window.composed=look();true
-key ctrl KeyZ
-expect words()===before&&shown()
-eval W.place({anchor:b('r1',0),head:b('r5',10)});true
-type new
-eval look()
-expect look()===composed
-key ctrl KeyZ
-expect words()===before&&shown()
-
-eval W.place({anchor:b('r1',4),head:b('r2',5)});window.held=JSON.stringify(caret());true
+eval clear();W.place({anchor:b('r1',4),head:b('r2',5)});window.held=JSON.stringify(caret());true
 ime set ne
 ime cancel
 expect words()===before&&shown()&&JSON.stringify(caret())===held&&warn().length===0
@@ -202,7 +202,7 @@ eval window.shared=true;S.enter()
 wait S.read().peer&&JSON.stringify(S.read().app)===JSON.stringify(S.read().peer)
 wait W.on()||(document.getElementById('btn-write').click(),false)
 
-eval window.before=words();W.place({anchor:b('r1',4),head:b('r2',5)});true
+eval clear();window.before=words();W.place({anchor:b('r1',4),head:b('r2',5)});true
 ime set n
 ime set ne
 expect words()===before
@@ -211,14 +211,14 @@ expect shown()&&warn().length===0&&words()!==before
 eval window.composed=look();true
 key ctrl KeyZ
 expect words()===before&&shown()
-eval W.place({anchor:b('r1',4),head:b('r2',5)});true
+eval clear();W.place({anchor:b('r1',4),head:b('r2',5)});true
 type new
 eval look()
 expect look()===composed
 key ctrl KeyZ
 expect words()===before&&shown()
 
-eval window.before=words();W.place({anchor:b('r2',5),head:b('r1',4)});true
+eval clear();window.before=words();W.place({anchor:b('r2',5),head:b('r1',4)});true
 ime set n
 ime set ne
 expect words()===before
@@ -227,14 +227,14 @@ expect shown()&&warn().length===0&&words()!==before
 eval window.composed=look();true
 key ctrl KeyZ
 expect words()===before&&shown()
-eval W.place({anchor:b('r2',5),head:b('r1',4)});true
+eval clear();W.place({anchor:b('r2',5),head:b('r1',4)});true
 type new
 eval look()
 expect look()===composed
 key ctrl KeyZ
 expect words()===before&&shown()
 
-eval window.before=words();W.place({anchor:b('r2',5),head:b('r3',6)});true
+eval clear();window.before=words();W.place({anchor:b('r2',5),head:b('r3',6)});true
 ime set n
 ime set ne
 expect words()===before
@@ -243,14 +243,46 @@ expect shown()&&warn().length===0&&words()!==before
 eval window.composed=look();true
 key ctrl KeyZ
 expect words()===before&&shown()
-eval W.place({anchor:b('r2',5),head:b('r3',6)});true
+eval clear();W.place({anchor:b('r2',5),head:b('r3',6)});true
 type new
 eval look()
 expect look()===composed
 key ctrl KeyZ
 expect words()===before&&shown()
 
-eval window.before=words();W.place({anchor:b('r1',4),head:b('r3',6)});true
+eval clear();window.before=words();W.place({anchor:b('r1',4),head:b('r3',6)});true
+ime set n
+ime set ne
+expect words()===before
+ime commit new
+expect shown()&&warn().every(t=>t.startsWith('Removed '))&&words()!==before
+eval window.composed=look();true
+key ctrl KeyZ
+expect words()===before&&shown()
+eval clear();W.place({anchor:b('r1',4),head:b('r3',6)});true
+type new
+eval look()
+expect look()===composed
+key ctrl KeyZ
+expect words()===before&&shown()
+
+eval clear();window.before=words();W.place({anchor:b('r1',0),head:b('r2',13)});true
+ime set n
+ime set ne
+expect words()===before
+ime commit new
+expect shown()&&warn().every(t=>t.startsWith('Removed '))&&words()!==before
+eval window.composed=look();true
+key ctrl KeyZ
+expect words()===before&&shown()
+eval clear();W.place({anchor:b('r1',0),head:b('r2',13)});true
+type new
+eval look()
+expect look()===composed
+key ctrl KeyZ
+expect words()===before&&shown()
+
+eval clear();window.before=words();W.place({anchor:b('r1',13),head:b('r2',0)});true
 ime set n
 ime set ne
 expect words()===before
@@ -259,14 +291,30 @@ expect shown()&&warn().length===0&&words()!==before
 eval window.composed=look();true
 key ctrl KeyZ
 expect words()===before&&shown()
-eval W.place({anchor:b('r1',4),head:b('r3',6)});true
+eval clear();W.place({anchor:b('r1',13),head:b('r2',0)});true
 type new
 eval look()
 expect look()===composed
 key ctrl KeyZ
 expect words()===before&&shown()
 
-eval window.before=words();W.place({anchor:b('r1',0),head:b('r2',13)});true
+eval clear();window.before=words();W.place({anchor:b('r1',4),head:b('r4',5)});true
+ime set n
+ime set ne
+expect words()===before
+ime commit new
+expect shown()&&warn().every(t=>t.startsWith('Removed '))&&words()!==before
+eval window.composed=look();true
+key ctrl KeyZ
+expect words()===before&&shown()
+eval clear();W.place({anchor:b('r1',4),head:b('r4',5)});true
+type new
+eval look()
+expect look()===composed
+key ctrl KeyZ
+expect words()===before&&shown()
+
+eval clear();window.before=words();W.place({anchor:h('s1',4),head:b('r4',5)});true
 ime set n
 ime set ne
 expect words()===before
@@ -275,14 +323,14 @@ expect shown()&&warn().length===0&&words()!==before
 eval window.composed=look();true
 key ctrl KeyZ
 expect words()===before&&shown()
-eval W.place({anchor:b('r1',0),head:b('r2',13)});true
+eval clear();W.place({anchor:h('s1',4),head:b('r4',5)});true
 type new
 eval look()
 expect look()===composed
 key ctrl KeyZ
 expect words()===before&&shown()
 
-eval window.before=words();W.place({anchor:b('r1',13),head:b('r2',0)});true
+eval clear();window.before=words();W.place({anchor:b('r3',6),head:h('s1',4)});true
 ime set n
 ime set ne
 expect words()===before
@@ -291,94 +339,46 @@ expect shown()&&warn().length===0&&words()!==before
 eval window.composed=look();true
 key ctrl KeyZ
 expect words()===before&&shown()
-eval W.place({anchor:b('r1',13),head:b('r2',0)});true
+eval clear();W.place({anchor:b('r3',6),head:h('s1',4)});true
 type new
 eval look()
 expect look()===composed
 key ctrl KeyZ
 expect words()===before&&shown()
 
-eval window.before=words();W.place({anchor:b('r1',4),head:b('r4',5)});true
+eval clear();window.before=words();W.place({anchor:b('r1',4),head:b('r2',13)});true
 ime set n
 ime set ne
 expect words()===before
 ime commit new
-expect shown()&&warn().length===0&&words()!==before
+expect shown()&&warn().every(t=>t.startsWith('Removed '))&&words()!==before
 eval window.composed=look();true
 key ctrl KeyZ
 expect words()===before&&shown()
-eval W.place({anchor:b('r1',4),head:b('r4',5)});true
+eval clear();W.place({anchor:b('r1',4),head:b('r2',13)});true
 type new
 eval look()
 expect look()===composed
 key ctrl KeyZ
 expect words()===before&&shown()
 
-eval window.before=words();W.place({anchor:h('s1',4),head:b('r4',5)});true
+eval clear();window.before=words();W.place({anchor:b('r1',0),head:b('r5',10)});true
 ime set n
 ime set ne
 expect words()===before
 ime commit new
-expect shown()&&warn().length===0&&words()!==before
+expect shown()&&warn().every(t=>t.startsWith('Removed '))&&words()!==before
 eval window.composed=look();true
 key ctrl KeyZ
 expect words()===before&&shown()
-eval W.place({anchor:h('s1',4),head:b('r4',5)});true
+eval clear();W.place({anchor:b('r1',0),head:b('r5',10)});true
 type new
 eval look()
 expect look()===composed
 key ctrl KeyZ
 expect words()===before&&shown()
 
-eval window.before=words();W.place({anchor:b('r3',6),head:h('s1',4)});true
-ime set n
-ime set ne
-expect words()===before
-ime commit new
-expect shown()&&warn().length===0&&words()!==before
-eval window.composed=look();true
-key ctrl KeyZ
-expect words()===before&&shown()
-eval W.place({anchor:b('r3',6),head:h('s1',4)});true
-type new
-eval look()
-expect look()===composed
-key ctrl KeyZ
-expect words()===before&&shown()
-
-eval window.before=words();W.place({anchor:b('r1',4),head:b('r2',13)});true
-ime set n
-ime set ne
-expect words()===before
-ime commit new
-expect shown()&&warn().length===0&&words()!==before
-eval window.composed=look();true
-key ctrl KeyZ
-expect words()===before&&shown()
-eval W.place({anchor:b('r1',4),head:b('r2',13)});true
-type new
-eval look()
-expect look()===composed
-key ctrl KeyZ
-expect words()===before&&shown()
-
-eval window.before=words();W.place({anchor:b('r1',0),head:b('r5',10)});true
-ime set n
-ime set ne
-expect words()===before
-ime commit new
-expect shown()&&warn().length===0&&words()!==before
-eval window.composed=look();true
-key ctrl KeyZ
-expect words()===before&&shown()
-eval W.place({anchor:b('r1',0),head:b('r5',10)});true
-type new
-eval look()
-expect look()===composed
-key ctrl KeyZ
-expect words()===before&&shown()
-
-eval W.place({anchor:b('r1',4),head:b('r2',5)});window.held=JSON.stringify(caret());true
+eval clear();W.place({anchor:b('r1',4),head:b('r2',5)});window.held=JSON.stringify(caret());true
 ime set ne
 ime cancel
 expect words()===before&&shown()&&JSON.stringify(caret())===held&&warn().length===0

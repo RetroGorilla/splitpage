@@ -2995,7 +2995,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const moving = key && moveDirection(key);
     if (moving && !writer && !sharedSession() && !draft?.composing && !stopped) { finish(); return; }
     const splitting = key ? enter && (writer ? !key.altKey && (!key.shiftKey || modified) : key.altKey) : writer && commandInput && inputType === "insertParagraph";
-    if (writer && acrossBlocks.intercept(event, () => { settleHeadingBeforeEdit(null); })) return;
+    if (writer && acrossBlocks.intercept(event, () => { settleHeadingBeforeEdit(null); })) { imeTarget = null; return; }
     if (headingComposition && writer) {
       if (event.type === "compositionend" || event.type === "compositionupdate") {
         event.stopImmediatePropagation();

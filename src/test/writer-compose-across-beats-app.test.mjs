@@ -293,6 +293,31 @@ for (const mode of ["solo", "shared"]) {
     painted();
   });
 
+  test(`${mode}: only the late end of a word that a tap on Bold finished passes quietly`, async t => {
+    const { show } = await open(t, mode, SOURCE);
+    select(headingPos("s1", 4), beatPos("r4", 5));
+    const keys = keyboard().write("new");
+    document.querySelector('#writer .wr-fmt[data-cmd="bold"]').dispatchEvent(new window.Event("pointerdown", { bubbles: true, cancelable: true }));
+    const written = shape();
+    assert.equal(currentDocument().sections[0].name, "Kitcnew");
+    await keys.end();
+    assert.deepEqual(shape(), written);
+    assert.equal(show.mock.callCount(), 0);
+    await keys.end();
+    assert.equal(show.mock.callCount(), 1);
+    assert.deepEqual(shape(), written);
+  });
+
+  test(`${mode}: Enter right after the composed word splits the beat there`, async t => {
+    const { show } = await open(t, mode, SOURCE);
+    select(...ACROSS);
+    await keyboard().write("new").end();
+    const event = fire("InputEvent", "beforeinput", { cancelable: true, inputType: "insertParagraph" });
+    assert.equal(event.defaultPrevented, true);
+    assert.deepEqual([texts().length, texts()[0], texts()[1]], [6, "One new", ""]);
+    assert.equal(show.mock.callCount(), 0);
+  });
+
   test(`${mode}: Undo waits for the word`, async t => {
     await open(t, mode, SOURCE);
     const before = shape();
@@ -376,6 +401,33 @@ for (const [what, range, change] of [
     window.dispatchEvent(new window.Event("pagehide"));
     f.agree();
     assert.match(texts().join("|"), /X/);
+  });
+}
+
+const resolves = peer => peer.commands.resolveComment({ comment: "c1" }, { by: "Bob", at: "2026-01-02T00:00:00.000Z" });
+const replies = peer => peer.commands.createReply("c1", { body: "Because.", author: "Bob", createdAt: "2026-01-02T00:00:00.000Z" });
+const noted = word => `<span class="cmt-anchor" data-cmt="c1">${word}</span>`;
+for (const [what, change] of [["resolves", resolves], ["replies to", replies]]) for (const [where, row, text, range, kept] of [
+  ["before the selection", "r1", `${noted("One")} two three`, ACROSS, true],
+  ["after the selection", "r2", `Four five ${noted("six")}`, ACROSS, true],
+  ["that reaches into the selection", "r1", `${noted("One two")} three`, ACROSS, true],
+  ["inside the selected end of the first beat", "r1", `One two ${noted("three")}`, ACROSS, false],
+  ["inside the selected start of the last beat", "r2", `${noted("Four")} five six`, ACROSS, false],
+  ["on a beat between", "r2", `Four ${noted("five")} six`, [beatPos("r1", 4), beatPos("r3", 6)], false]
+]) {
+  test(`shared: a co-writer ${what} a comment ${where}, and the word is ${kept ? "written" : "refused"}`, async t => {
+    const comments = [{ ...COMMENT.comments[0], rowId: row }];
+    const f = await open(t, "shared", withText(row, text, { comments }));
+    select(...range);
+    const keys = keyboard().write("ne");
+    f.peerEdits(change);
+    const theirs = shape(f.peer.document());
+    await keys.write("new").end();
+    f.agree();
+    assert.equal(texts()[0], kept ? "One new" : "One two three");
+    assert.equal(f.show.mock.callCount(), kept ? 0 : 1);
+    assert.deepEqual(shape().comments, theirs.comments);
+    if (!kept) assert.deepEqual(shape(), theirs);
   });
 }
 
