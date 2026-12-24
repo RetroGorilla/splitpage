@@ -1,7 +1,9 @@
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { safeHref } from "../../core/document/text-policy.ts";
-import { isOtherFileLink, locatedVideoKey, normalizeVideoLink, rowSlots, videoLinkKey } from "../../core/document/gallery.ts";
+import { isOtherFileLink, locatedVideoKey, normalizeVideoLink, rowSlots, slotOriginal, videoLinkKey } from "../../core/document/gallery.ts";
+import { createBrowserClips } from "./browser-clips.ts";
 import type { BundleProgressListener, DesktopBundleCopy, DesktopBundleMove, DesktopVideoResult } from "../../application/media/desktop-video.ts";
+import type { BrowserClipScope } from "../../application/media/video-files.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import type { VideoLink } from "../../core/document/gallery.ts";
 import type { VideoFileMount, VideoFilePorts } from "./video-files-ports.ts";
@@ -13,6 +15,8 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
   let pendingGrants: Record<string, Promise<string | null>> = {};
   let sessionVideoPaths: Record<string, string> = {};
   const sessionVideoUrls: Record<string, string> = {};
+  const browserClips = createBrowserClips();
+  const clipUrls = new Map<File, string>();
 
   function grantVideoFile(file: unknown, link: VideoLink): void {
     if (disposed) return;
@@ -42,6 +46,18 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
     keys.forEach(function (key) { pendingGrants[key] = settled; });
   }
 
+  function recordClip(file: unknown, link: VideoLink, scope: BrowserClipScope): void {
+    if (disposed) return;
+    const l = normalizeVideoLink(link) || link;
+    const key = videoLinkKey(l);
+    const row = ports.document.current()?.rows.find((r) => r.id === scope.rowId);
+    const slot = l.location ? undefined : rowSlots(row).find((s) => s.links.some((x) => x.poster && videoLinkKey(x) === key));
+    // why: a file dropped where its name and size are already linked leaves that link's first frame and length as they were
+    const kept = slot?.links.find((x) => videoLinkKey(x) === key)?.duration ?? l.duration;
+    browserClips.add(file as File, kept ? { ...l, duration: kept } : l,
+      { rowId: scope.rowId, posterSha: slotOriginal(slot)?.sha256 ?? scope.posterSha }, scope.posterSha);
+  }
+
   function bundleVideoFile(link: VideoLink, job: string, onProgress: BundleProgressListener): Promise<DesktopBundleCopy> {
     if (disposed) return Promise.resolve({ ok: false, code: "UNAVAILABLE" });
     const key = locatedVideoKey(link);
@@ -68,6 +84,7 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
 
   function movedPath(path: string): void {
     if (disposed) return;
+    browserClips.forget(path);
     const keys = Object.keys(sessionVideoPaths).filter((key) => sessionVideoPaths[key] === path);
     keys.forEach((key) => {
       if (sessionVideoUrls[key]) { try { URL.revokeObjectURL(sessionVideoUrls[key] as string); } catch { } }
@@ -102,11 +119,26 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
     }).then(null, function (): DesktopBundleMove { return { ok: false, code: "FAILED" }; });
   }
 
-  function hasSessionVideo(link: VideoLink | null | undefined): boolean {
+  function browserClip(link: VideoLink, scope: BrowserClipScope): File | null {
+    return disposed || link.href ? null : browserClips.find(link, scope);
+  }
+
+  function hasSessionVideo(link: VideoLink | null | undefined, scope?: BrowserClipScope): boolean {
+    if (link && scope && !link.location) return !!browserClip(link, scope);
     return !!(!disposed && link && !link.href && sessionVideoFiles[locatedVideoKey(link)]);
   }
 
-  function sessionVideoUrl(link: VideoLink): string | null {
+  function sessionVideoUrl(link: VideoLink, scope?: BrowserClipScope): string | null {
+    if (scope && !link.location) {
+      const clip = browserClip(link, scope);
+      if (!clip) return null;
+      let url = clipUrls.get(clip);
+      if (!url) {
+        try { url = URL.createObjectURL(clip); } catch (e) { return null; }
+        clipUrls.set(clip, url);
+      }
+      return url;
+    }
     if (!hasSessionVideo(link)) return null;
     const key = locatedVideoKey(link);
     if (!sessionVideoUrls[key]) {
@@ -120,6 +152,8 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
       try { URL.revokeObjectURL(sessionVideoUrls[key] as string); } catch (e) { }
       Reflect.deleteProperty(sessionVideoUrls, key);
     });
+    clipUrls.forEach(function (url) { try { URL.revokeObjectURL(url); } catch (e) { } });
+    clipUrls.clear();
   }
 
   function openVideoFile(link: VideoLink): void {
@@ -168,7 +202,7 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
   const off = ports.document.onReplaced(releaseSessionVideoUrls);
   return {
     movedPath,
-    grant: grantVideoFile, has: hasSessionVideo, url: sessionVideoUrl,
+    grant: grantVideoFile, record: recordClip, has: hasSessionVideo, url: sessionVideoUrl,
     releaseUrls: releaseSessionVideoUrls, openFile: openVideoFile, openGallery: openGalleryLink,
     bundle: bundleVideoFile,
     move: moveVideoFile,
@@ -179,6 +213,7 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
       off();
       releaseSessionVideoUrls();
       sessionVideoFiles = {};
+      browserClips.clear();
       videoFileTokens = {};
       pendingGrants = {};
       sessionVideoPaths = {};

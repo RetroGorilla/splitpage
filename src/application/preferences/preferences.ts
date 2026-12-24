@@ -1,6 +1,7 @@
 import { paletteColor } from "../../core/document/person-colors.ts";
 import { cappedLongText } from "../../core/document/text-policy.ts";
 import type { KeyValueStorage } from "../recovery/conflict-stash.ts";
+import { createHeldStorage } from "./held-storage.ts";
 import { parseAppDataTableColumnLayouts, TABLE_COLUMN_LAYOUTS_KEY } from "./table-column-layout.ts";
 import { parseAppDataWorkspaceViews, WORKSPACE_VIEWS_KEY } from "./workspace.ts";
 
@@ -239,27 +240,10 @@ export function createPreferences(ports: PreferencePorts): Preferences {
   const names = new Map<string, PreferenceName>();
   (Object.keys(KEYS) as PreferenceName[]).forEach(function (name) { names.set(KEYS[name], name); });
 
-  function read(key: string): string | null {
-    try {
-      const found = ports.storage();
-      if (!found) return null;
-      const value = found.getItem(key);
-      return typeof value === "string" ? value : null;
-    } catch (e) { return null; }
-  }
-
-  function put(key: string, value: string | null): boolean {
-    try {
-      const found = ports.storage();
-      if (!found) return false;
-      if (value === null) found.removeItem(key);
-      else found.setItem(key, value);
-      return true;
-    } catch (e) { return false; }
-  }
+  const { read, put, choose } = createHeldStorage(ports.storage);
 
   function announce(key: string, value: string | null): void {
-    put(key, value);
+    choose(key, value);
     try { ports.announce({ key: key, value: value }); } catch (e) { }
   }
 

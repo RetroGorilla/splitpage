@@ -26,7 +26,7 @@ function setup() {
   };
   const ports: FileMenuDropdownPorts = {
     entry: { before: () => null },
-    openingActivity: { track: work => work() },
+    openingActivity: { track: work => work(), protect: () => () => null },
     document: { current: () => state.document },
     place: { home: () => ({ kind: "none" }), writtenOut: () => false },
     desktop: () => state.desktop,

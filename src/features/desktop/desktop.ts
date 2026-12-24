@@ -1,5 +1,6 @@
 import type { DesktopPorts } from "./ports.ts";
 import type { DesktopShell } from "../../application/desktop/shell.ts";
+import type { OpeningProtection } from "../../application/transitions/ports.ts";
 import { cssAttr } from "../common/dom.ts";
 
 let ports: DesktopPorts | null = null;
@@ -78,11 +79,12 @@ function initDesktop() {
 
   const mine = ports as DesktopPorts;
   const shell = mine.shell() as DesktopShell;
-  let openRequestId: number | undefined;
+  let openRequestId: number | undefined, protection: OpeningProtection | null = null;
   const current = (requestId: number | undefined) => ports === mine && requestId === openRequestId;
   shell.onOpenFileStarted?.(requestId => {
     if (ports !== mine) return;
     openRequestId = requestId;
+    protection = mine.document.current() && !mine.entry.before() ? mine.opening.protect() : null;
     mine.documentState.awaitHanded("open-file", requestId);
   });
 
@@ -101,12 +103,13 @@ function initDesktop() {
     function proceed() {
       if (!current(requestId)) return;
       if (mine.entry.before()) { mine.documentState.settled(); return; }
-      const handle = mine.makeHandle(entry);
+      const handle = mine.makeHandle(entry), asked = protection ?? mine.opening.protect();
+      protection = null;
       const read = async () => {
         const file = await handle.getFile();
         return current(requestId) ? file : null;
       };
-      mine.opening.track(() => mine.documents.open({ kind: "file", read, handle }).catch(function () {
+      mine.opening.track(() => mine.documents.open({ kind: "file", read, handle, protection: asked }).catch(function () {
         if (current(requestId)) mine.notices.show("Could not open " + ((entry && entry.name) || "that file") + ".", "error");
       }).then(() => { if (current(requestId)) mine.documentState.settled(); }));
     }
