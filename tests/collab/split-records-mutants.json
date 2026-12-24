@@ -447,8 +447,8 @@
         "src/test/shared-native-registries-app.test.mjs"
       ],
       "file": "src/features/tags/panels.ts",
-      "find": "if (!statusSet(id, \"have\").held) prepNotice(\"Marked as Have it\");",
-      "replace": "statusSet(id, \"have\"); prepNotice(\"Marked as Have it\");"
+      "find": "prepStep(\"Marked as Have it\", () => statusSet(id, \"have\"));",
+      "replace": "prepStep(\"Marked as Have it\", () => { statusSet(id, \"have\"); });"
     },
     {
       "label": "a refused scene-prep status choice still shows its success notice",
@@ -456,8 +456,8 @@
         "src/test/shared-native-registries-app.test.mjs"
       ],
       "file": "src/features/tags/panels.ts",
-      "find": "if (!statusSet(target.dataset[\"key\"] ?? null, (target as HTMLSelectElement).value).held) prepNotice(\"Requirement status updated\");",
-      "replace": "statusSet(target.dataset[\"key\"] ?? null, (target as HTMLSelectElement).value); prepNotice(\"Requirement status updated\");"
+      "find": "prepStep(\"Requirement status updated\", () => statusSet(target.dataset[\"key\"] ?? null, (target as HTMLSelectElement).value));",
+      "replace": "prepStep(\"Requirement status updated\", () => { statusSet(target.dataset[\"key\"] ?? null, (target as HTMLSelectElement).value); });"
     },
     {
       "label": "rule 157: the shared scene-prep notice offers an Undo that reads the standalone owner",
@@ -465,8 +465,8 @@
         "src/test/shared-native-registries-app.test.mjs"
       ],
       "file": "src/features/tags/panels.ts",
-      "find": "  if (sharedRegistryLife()) { p.notices.show(message, \"ok\"); return; }",
-      "replace": "  if (!p) { p.notices.show(message, \"ok\"); return; }"
+      "find": "  if (sharedRegistryLife() || last === before) { p.notices.show(message, \"ok\"); return; }",
+      "replace": "  if (last === before) { p.notices.show(message, \"ok\"); return; }"
     },
     {
       "label": "the tag panels lose typed text at a redraw in standalone",

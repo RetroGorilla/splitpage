@@ -160,8 +160,8 @@ eval document.documentElement.removeAttribute('data-theme')
 
 # ---- 8. Ten at most: the 11th is refused with a notice ----------------------
 eval (async function(){ var dt = new DataTransfer(); var colors = ['#111', '#222', '#333', '#444', '#555', '#666']; for (var i = 0; i < colors.length; i++) dt.items.add(await __png('extra' + i + '.png', colors[i])); var input = document.querySelector('#workspace .pk-file'); input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true })); return true; })()
-wait P().thumbnails.length === 10 && __tiles().length === 10
 wait __toast('A script holds up to 10 thumbnails. Remove one to add another.')
+wait P().thumbnails.length === 10 && __tiles().length === 10
 eval (async function(){ var dt = new DataTransfer(); dt.items.add(await __png('one-more.png', '#999')); document.body.dispatchEvent(new ClipboardEvent('paste', { bubbles: true, cancelable: true, clipboardData: dt })); return true; })()
 sleep 400
 expect P().thumbnails.length === 10

@@ -163,7 +163,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       case "notes": {
         const shown = shownNote(e);
         return '<label class="broll-insp-label" for="broll-insp-notes-' + id + '">Notes</label>' +
-          '<textarea class="broll-insp-notes" id="broll-insp-notes-' + id + '" data-id="' + id + '" rows="4" ' +
+          '<textarea class="broll-insp-notes" id="broll-insp-notes-' + id + '" data-id="' + id + '" rows="4" maxlength="2000" ' +
             'placeholder="Notes for the shooter and producer">\n' + escapeHtml(e.notes) + '</textarea>' +
           '<div class="broll-insp-links"' + (noteLinks(shown).length ? '' : ' hidden') + '>' + linksHtml(shown) + '</div>';
       }

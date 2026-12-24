@@ -167,7 +167,7 @@ const NOTES = [
     read: doc => shotOf(doc).notes, peer: text => hook.nativePeer.registry({ kind: "set", collection: "shots", ids: ["b1"], fields: { notes: text } }) },
   { name: "the B-roll list Note", box: '#broll-panel .broll-notes-input[data-id="b1"]', show: () => { openBrollPanel(); productionFootage.open("b1"); },
     read: doc => shotOf(doc).notes, peer: text => hook.nativePeer.registry({ kind: "set", collection: "shots", ids: ["b1"], fields: { notes: text } }) },
-  { name: "the thumbnail note", box: '#workspace .pk-tile[data-id="K1"] .pk-tile-note', show: packaging,
+  { name: "the thumbnail note", box: '#workspace .pk-tile[data-id="K1"] .pk-tile-note', show: packaging, keepsBoth: true,
     read: doc => doc.packaging.thumbnails[0].note, peer: text => hook.nativePeer.packaging({ kind: "thumbnailNote", id: "K1", note: text }) }
 ];
 
@@ -842,7 +842,7 @@ for (const c of FIELDS) {
     assert.equal(need(c.box).selectionStart, start.length + 1);
     need(c.box).blur();
     await settle();
-    assert.equal(c.read(currentDocument()), start + "!");
+    assert.equal(c.read(currentDocument()), c.keepsBoth ? start + "!\n\nTheirs" : start + "!");
   });
 }
 

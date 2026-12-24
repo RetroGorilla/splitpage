@@ -1,0 +1,18 @@
+open
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;F.openFile(new File([JSON.stringify({schema:2,title:'Live export availability',paragraphsDecided:true,rows:[{id:'r1',audioText:'',visualText:'Picture'}],comments:[]})],'live-export.splitpage'))
+wait F.state().title === 'Live export availability'
+eval S.enter()
+key ctrl KeyK
+wait document.activeElement.id === 'cmdk-input'
+press narration
+eval window.narrationExport=()=>document.querySelector('#cmdk-list [data-cmd="export-narration-txt"]');true
+expect narrationExport().getAttribute('aria-disabled') === 'true' && narrationExport().querySelector('.cmdk-why').textContent.includes('Audio column is empty')
+eval S.nativePeer.type('r1',0,'Hello')
+wait narrationExport()?.getAttribute('aria-disabled') === null && !narrationExport().querySelector('.cmdk-why')
+expect document.activeElement.id === 'cmdk-input' && document.activeElement.value === 'narration'
+eval S.nativePeer.delete('r1',0,5)
+wait narrationExport()?.getAttribute('aria-disabled') === 'true'
+expect document.activeElement.id === 'cmdk-input' && document.activeElement.value === 'narration'
+key Escape
+eval S.leave()

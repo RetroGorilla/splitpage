@@ -57,6 +57,7 @@ function clampAxis(pos: number, size: number, room: number): number {
 export function createGalleryZoom(ports: GalleryZoomPorts): GalleryZoom {
   let state: ZoomState | null = null;
   let animTimer: ReturnType<typeof setTimeout> | null = null;
+  let picture = "";
   const offs: (() => void)[] = [];
   let disposed = false;
 
@@ -112,16 +113,18 @@ export function createGalleryZoom(ports: GalleryZoomPorts): GalleryZoom {
     zoomInfo(state);
   }
 
+  function altOf(slot: Slot, index: number): string { return slot.name || "Picture " + (index + 1); }
+
   function paintZoom(): void {
     const current = state as ZoomState;
     const ctx = ports.context() as GalleryZoomContext;
     const slot = ctx.slots[ctx.selected] as Slot;
     const stage = zoomStage();
-    stage.innerHTML = ports.pictureHtml(slot);
+    stage.innerHTML = picture = ports.pictureHtml(slot);
     const img = stage.querySelector<HTMLImageElement>("img") as HTMLImageElement;
     img.className = "scene-gallery-zoom-img";
     img.draggable = false;
-    img.alt = slot.name || "Picture " + (ctx.selected + 1);
+    img.alt = altOf(slot, ctx.selected);
     current.full = false;
     current.w = slot.ref ? (slot.ref as ImageRef).width | 0 : 0;
     current.h = slot.ref ? (slot.ref as ImageRef).height | 0 : 0;
@@ -163,8 +166,13 @@ export function createGalleryZoom(ports: GalleryZoomPorts): GalleryZoom {
   function refresh(): void {
     if (!state) return;
     const ctx = ports.context();
-    if (!ctx || zoomSlots().indexOf(ctx.selected) === -1) close();
-    else paintZoom();
+    if (!ctx || zoomSlots().indexOf(ctx.selected) === -1) { close(); return; }
+    const slot = ctx.slots[ctx.selected] as Slot;
+    const img = zoomStage().querySelector<HTMLImageElement>("img");
+    // why: the same picture painted again would lose the full-size view and a drag under way
+    if (!img || ports.pictureHtml(slot) !== picture) { paintZoom(); return; }
+    img.alt = altOf(slot, ctx.selected);
+    zoomInfo(state);
   }
 
   function zoomTo(full: boolean, px: number, py: number): void {

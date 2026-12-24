@@ -225,6 +225,40 @@ test("paragraph metadata is captured before asset loading, survives reload, and 
   }
 });
 
+test("a save reaching serialization late cannot replace the newer save's live picture set", async () => {
+  const h = harness({ home: { ...FILE_HOME }, writtenOut: true });
+  const sha256 = "a".repeat(64);
+  h.doc.rows.push({ id: "picture", imageRef: { sha256, width: 1, height: 1, mime: "image/png" } });
+  let release = () => {};
+  let loading = () => {};
+  const reached = new Promise<void>(resolve => { loading = resolve; });
+  const held = new Promise<void>(resolve => { release = resolve; });
+  const prepared: Array<{ picture: string | undefined; live: readonly string[] | undefined }> = [];
+  Object.assign(h.ports.pictures, { ensureBytes: async (shas: readonly string[]) => {
+    if (shas.includes(sha256)) { loading(); await held; }
+    return [];
+  } });
+  Object.assign(h.ports.formats, { buildMarkdown: (captured: ExportDocument, live?: readonly string[]) => {
+    const picture = (captured.document.rows[0]?.imageRef as { sha256?: string } | null | undefined)?.sha256;
+    prepared.push({ picture, live });
+    return picture ?? "# Pilot";
+  } });
+  try {
+    const old = write(h, "save", false);
+    await reached;
+    const row = h.doc.rows[0];
+    assert.ok(row);
+    row.imageRef = null;
+    h.state.changes++;
+    h.state.home = { ...FILE_HOME, handle: fileHandle("new.md"), name: "new.md" } as Home;
+    assert.equal((await write(h, "save")).kind, "saved");
+    release();
+    assert.equal((await old).kind, "saved");
+    assert.deepEqual(prepared, [{ picture: undefined, live: [] }, { picture: sha256, live: undefined }]);
+    assert.ok(h.log.includes("write:pilot.md:" + sha256));
+  } finally { release(); h.mounted.dispose(); }
+});
+
 test("first picked save writes the filename title and trailing version into the captured document", async () => {
   const h = harness({ pick: { kind: "handle", handle: fileHandle("Headset ad v3.md"), picked: true } });
   h.doc.title = "Untitled Script";
