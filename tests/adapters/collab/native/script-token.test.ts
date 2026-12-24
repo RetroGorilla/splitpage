@@ -135,7 +135,7 @@ test("opening a link in the browser takes a token of either length, refuses any 
     });
     return { invitation: JSON.parse(String(invitation)), address };
   }
-  const address = `${ORIGIN}/?join=script1`;
+  const address = `${ORIGIN}/`;
   for (const token of SCRIPT_TOKENS) assert.deepEqual(open(token), { invitation: { script: "script1", token }, address });
   // why: URL parsing drops line breaks, which would turn those cases into another token.
   for (const token of NOT_SCRIPT_TOKENS.filter(value => value && !value.includes("\n"))) {

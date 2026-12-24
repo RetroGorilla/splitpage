@@ -1,0 +1,133 @@
+# The name typed in an open Edit tag, saved with real keys: in Split, in the Writer and in a shared
+# script. The header says Unsaved changes while the tag holds a new name, closing the page asks, and
+# Ctrl+S or the header's Save ends the edit as Enter does. Find opened during Edit tag in the Writer
+# goes back to the place after the tag, as it does in Split.
+open
+viewport 1440 900
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=s=>document.querySelector(s);window.tag=(n)=>'<span class="tag-anchor" data-tag-cat="prop" data-tag-name="'+n+'" contenteditable="false">'+n+'</span>';window.written=0;window.body='';window.handle={name:'edit-tag.splitpage',_mtime:Date.now()-100000,createWritable:async function(){return {write:async function(b){body=typeof b==='string'?b:await new Response(b).text()},close:async function(){written++;handle._mtime=Date.now()}}},getFile:async function(){return new File([text],'edit-tag.splitpage',{lastModified:handle._mtime})}};true
+eval window.text=JSON.stringify({schema:5,title:'Edit tag',paragraphsDecided:true,productionTags:[],rows:[{id:'r1',audioText:'Alpha '+tag('mug')+' one',visualText:'A'},{id:'r2',audioText:'Beta '+tag('lamp')+' two',visualText:'B'},{id:'r3',audioText:'Gamma '+tag('vase')+' three',visualText:'C'}]});F.openFile(new File([text],'edit-tag.splitpage',{lastModified:handle._mtime}),handle).then(()=>true)
+wait F.state().title==='Edit tag'&&F.docFile().kind==='splitpage'
+eval window.plain=h=>{const d=document.createElement('div');d.innerHTML=h;d.querySelectorAll('.tag-anchor').forEach(n=>n.replaceWith('['+n.textContent+']'));return d.textContent.replace(/\u00a0/g,' ').replace(/\u200b/g,'')};window.words=rows=>rows.map(r=>plain(r.audioText||'')).join('/');window.now=()=>words(F.state().rows);window.saved=()=>words(JSON.parse(body).rows);window.says=()=>Q('#btn-save').getAttribute('data-status');window.asks=()=>!window.dispatchEvent(new Event('beforeunload',{cancelable:true}));window.B=()=>Q('#tag-edit-action');window.open_=()=>Q('[data-tag-editing]');window.tagged=()=>{const t=open_(),s=getSelection();if(!t||!t.contains(s.anchorNode))return 'no caret in the tag';const r=document.createRange();r.setStart(t,0);r.setEnd(s.anchorNode,s.anchorOffset);return t.textContent+'|'+r.toString().length};true
+eval window.at=(sel)=>{const r=Q(sel).getBoundingClientRect();return {x:r.left+r.width/2,y:r.top+r.height/2}};window.split=id=>'#rows [data-id="'+id+'"][data-field="audioText"] .tag-anchor';window.beat=id=>'#writer-doc .wr-beat[data-id="'+id+'"] .tag-anchor';window.edit=()=>!B().hidden&&B().textContent==='Edit tag';window.after=()=>{const s=getSelection(),n=s.anchorNode,el=n&&(n.nodeType===1?n:n.parentElement),cell=el&&el.closest('.wr-beat,.cell-editable');if(!cell)return 'the caret is outside';const r=document.createRange();r.setStart(cell,0);r.setEnd(n,s.anchorOffset);return r.toString().replace(/\u200b/g,'')};true
+
+# ===== Split =====
+mouse click at(split('r1'))
+wait edit()
+click #tag-edit-action
+wait B().textContent==='Done'
+press cu
+expect says()==='Unsaved changes'&&asks()
+key ctrl KeyS
+wait written>0&&saved()==='Alpha [cu] one/Beta [lamp] two/Gamma [vase] three'
+expect !open_()&&!asks()
+expect after()==='Alpha cu'
+key ctrl KeyS
+expect now()==='Alpha [cu] one/Beta [lamp] two/Gamma [vase] three'&&!open_()
+press p
+wait now()==='Alpha [cu]p one/Beta [lamp] two/Gamma [vase] three'
+
+# another item's name is refused and the old name returns, as with Enter
+mouse click at(split('r2'))
+wait edit()
+click #tag-edit-action
+press cu
+key ctrl KeyS
+wait Q('#toast-host').textContent.includes('already a tag')&&!open_()
+expect now()==='Alpha [cu]p one/Beta [lamp] two/Gamma [vase] three'
+
+# a click on the header's Save, with a space typed after the name
+mouse click at(split('r2'))
+wait edit()
+click #tag-edit-action
+press box
+mouse click at('#btn-save')
+wait saved()==='Alpha [cu]p one/Beta [box] two/Gamma [vase] three'
+expect !open_()&&!asks()
+
+# ===== the Writer =====
+click #btn-write
+wait Q('#writer-doc .wr-beat')
+mouse click at(beat('r1'))
+wait edit()
+click #tag-edit-action
+wait B().textContent==='Done'
+press po
+expect says()==='Unsaved changes'&&asks()
+key ctrl KeyS
+wait saved().startsWith('Alpha [po]p one')
+expect !open_()&&!asks()
+expect after()==='Alpha po'
+press t
+wait now().startsWith('Alpha [po]tp one')
+
+# Find during Edit tag, closed with Escape
+mouse click at(beat('r3'))
+wait edit()
+click #tag-edit-action
+press jar
+key ctrl KeyF
+wait !Q('#findbar').hidden
+key Escape
+wait Q('#findbar').hidden
+press ZZ
+wait now().endsWith('Gamma [jar]ZZ three')
+
+# and with a search that finds nothing, closed with the bar's button
+mouse click at(beat('r2'))
+wait edit()
+click #tag-edit-action
+press box
+key ctrl KeyF
+wait !Q('#findbar').hidden
+press qqqq
+click #find-close
+wait Q('#findbar').hidden
+press YY
+wait now().includes('Beta [box]YY two')
+eval Q('#wr-close').click();true
+wait !Q('#writer-doc .wr-beat')||!Q('#writer-doc').getClientRects().length
+
+# ===== Find during Edit tag in Split =====
+mouse click at(split('r1'))
+wait edit()
+click #tag-edit-action
+press tin
+key ctrl KeyF
+wait !Q('#findbar').hidden
+key Escape
+wait Q('#findbar').hidden
+press XX
+wait now().startsWith('Alpha [tin]XXtp one')
+
+# ===== a shared script =====
+eval S.enter()
+wait S.read().peer!==null
+eval window.peerWords=()=>words(S.read().peer.rows);true
+mouse click at(split('r2'))
+wait edit()
+click #tag-edit-action
+press can
+expect asks()
+key ctrl KeyS
+wait peerWords().includes('Beta [can]YY two')&&!open_()
+expect after()==='Beta can'
+click #btn-write
+wait Q('#writer-doc .wr-beat')
+mouse click at(beat('r1'))
+wait edit()
+click #tag-edit-action
+press urn
+key ctrl KeyS
+wait peerWords().startsWith('Alpha [urn]')&&!open_()
+mouse click at(beat('r3'))
+wait edit()
+click #tag-edit-action
+press keg
+key ctrl KeyF
+wait !Q('#findbar').hidden
+key Escape
+wait Q('#findbar').hidden
+press VV
+wait peerWords().endsWith('Gamma [keg]VVZZ three')
+quit
