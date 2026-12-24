@@ -41,14 +41,18 @@ export function directionToggleRange(cell: CellInput, from: number, to: number):
 }
 
 export function directionShortcutAt(cell: CellInput, pos: number): DirectionShortcut | null {
+  return findDirectionShortcut(cell, pos);
+}
+
+function findDirectionShortcut(cell: CellInput, pos: number, balancedOpen?: number): DirectionShortcut | null {
   const chars = explode(cell);
   pos = clamp(cell, pos);
   const p = projection(cell);
   if (pos < 5 || p.slice(pos - 2, pos) !== "))") return null;
-  const open = p.lastIndexOf("((", pos - 5);
+  const open = balancedOpen ?? p.lastIndexOf("((", pos - 5);
   if (open === -1) return null;
   const inner = p.slice(open + 2, pos - 2);
-  if (!inner.trim() || inner.length > DIRECTION_MAX || /[()\n￼]/.test(inner)) return null;
+  if (!inner.trim() || inner.length > DIRECTION_MAX || /[\n￼]/.test(inner) || (balancedOpen === undefined && /[()]/.test(inner))) return null;
   for (let i = open; i < pos; i++) {
     const c = chars[i] as Char;
     if (c.atom || c.marks.dir) return null;
@@ -61,11 +65,16 @@ export function directionShortcutAt(cell: CellInput, pos: number): DirectionShor
 }
 
 export function directionShortcut(cell: CellInput, pos: number): EditedCell | null {
-  pos = clamp(cell, pos);
-  const at = directionShortcutAt(cell, pos);
+  return applyDirectionShortcut(cell, clamp(cell, pos));
+}
+
+function applyDirectionShortcut(cell: CellInput, pos: number, balancedOpen?: number): EditedCell | null {
+  const at = findDirectionShortcut(cell, pos, balancedOpen);
   if (!at) return null;
-  let next = deleteRange(deleteRange(cell, pos - 2, pos), at.open, at.open + 2);
-  let shift = 2, end = pos - 4;
+  // why: the CSV writer separates the opening delimiter from an opening parenthesis in the direction.
+  const openingSize = balancedOpen !== undefined && projection(cell).startsWith("(( (", at.open) ? 3 : 2;
+  let next = deleteRange(deleteRange(cell, pos - 2, pos), at.open, at.open + openingSize);
+  let shift = openingSize, end = pos - openingSize - 2;
   if (at.spaceAfter) next = insertText(next, end, " ");
   if (at.spaceBefore) {
     next = insertText(next, at.open, " ");
@@ -75,7 +84,25 @@ export function directionShortcut(cell: CellInput, pos: number): EditedCell | nu
   return { cell: setMark(next, at.from - shift, at.to - shift, "dir", true), end };
 }
 
-export function importDirections(cell: CellInput): Run[] {
+export function balancedDirectionEnd(text: string, from: number): number {
+  let depth = 0;
+  for (let i = from; i <= from + DIRECTION_MAX && i < text.length; i++) {
+    switch (text[i]) {
+      case "\n":
+      case "￼": return -1;
+      case "(":
+        if (text[i + 1] === "(") return -1;
+        depth++;
+        break;
+      case ")":
+        if (depth === 0) return i > from && text[i + 1] === ")" && text.slice(from, i).trim() ? i : -1;
+        depth--;
+    }
+  }
+  return -1;
+}
+
+export function importDirections(cell: CellInput, typed: "simple" | "balanced" = "simple", protectedParen?: string): Run[] {
   let out = normalizeCell(cell);
   const chars = explode(out);
   const drop: number[] = [];
@@ -92,10 +119,13 @@ export function importDirections(cell: CellInput): Run[] {
   for (let guard = 0; guard < 1000; guard++) {
     const p = projection(out);
     let done = true;
-    const re = /\(\([^()\n￼]{1,200}\)\)/g;
+    const re = typed === "balanced" ? /\((?=\()/g : /\(\([^()\n￼]{1,200}\)\)/g;
     let m: RegExpExecArray | null;
     while ((m = re.exec(p)) !== null) {
-      const got = directionShortcut(out, m.index + m[0].length);
+      if (typed === "balanced" && p[m.index + 2] === "(") continue;
+      const end = typed === "balanced" ? balancedDirectionEnd(p, m.index + 2) : m.index + m[0].length - 2;
+      if (end < 0 || (protectedParen && p.slice(m.index, end + 2).includes(protectedParen))) continue;
+      const got = applyDirectionShortcut(out, end + 2, typed === "balanced" ? m.index : undefined);
       if (got) { out = got.cell; done = false; break; }
     }
     if (done) break;

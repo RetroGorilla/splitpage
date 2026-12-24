@@ -19,7 +19,7 @@ import { isDocumentObject } from "../../core/migrate.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
 import { missingInlineImages, queuePersist, rowImageDataUrl } from "../storage/02c-blobs.ts";
 import { inlineExportImages } from "./export-assets.ts";
-import { audioDirectionsHtml } from "./docx.ts";
+import { audioDirectionsHtml } from "./audio-import.ts";
 import { markdownTitleLine, mdBeatCellSource, toMarkdownTableDoc } from "./export-text.ts";
 import { MD_IMAGE_PREFIX_RE } from "./markdown-image.ts";
 import { MD_DATA_NOTE, parseMarkdownTable } from "./markdown-table.ts";

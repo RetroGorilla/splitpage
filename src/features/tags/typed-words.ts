@@ -7,6 +7,25 @@ export const TAG_UNSAVED_WHAT: Readonly<Record<string, string>> = {
   "bulk-person-input": "new person", "gear-quickadd-input": "gear list"
 };
 
+export function createTagDraftRecords(canonical: (record: string) => string | undefined) {
+  let drawn: ReadonlyMap<string | null, string> = new Map();
+  let previous: ReadonlyMap<string | null, string> | null = null;
+  return {
+    draw: (items: readonly { readonly id: string | null; readonly key: string }[], draw: () => void) => {
+      const prior = previous;
+      previous = drawn;
+      drawn = new Map(items.map(({ id, key }) => [id, key]));
+      try { draw(); } finally { previous = prior; }
+    },
+    shown: (record: string): string => {
+      const key = previous?.get(record);
+      if (key === undefined) return record;
+      const id = canonical(record);
+      return id && drawn.get(id) === key ? id : record;
+    }
+  };
+}
+
 export function tagBoxKind(el: HTMLElement): string {
   return TAG_DRAFT_BOXES.find(box => el.id === box || el.classList.contains(box)) ?? "";
 }

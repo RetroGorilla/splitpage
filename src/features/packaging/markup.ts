@@ -63,6 +63,9 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     onPaint: function (state) { doneButton.disabled = !state.ready || state.saving; }
   });
   let ed: MarkupSession | null = null;
+  const pointers = new Set<number>();
+  const pointerEnds = ["pointerup", "pointercancel", "lostpointercapture"] as const;
+  let labelsPending = false;
 
   function thumbnail(id: string): PackagingThumbnail | null {
     return ctx.packaging()?.thumbnails.find(function (t) { return t.id === id; }) ?? null;
@@ -97,6 +100,8 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     const back = ed.returnFocus;
     if (ed.armTimer) clearTimeout(ed.armTimer);
     ed = null;
+    pointers.clear();
+    labelsPending = false;
     ink.close();
     modal.hidden = true;
     disarm();
@@ -129,6 +134,45 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     closeUnsaved("The shared script was restored to an earlier version");
   }
 
+  function showLabels(thumb: PackagingThumbnail, index: number, person: string): void {
+    // why: the title and byline can take height from the drawing area
+    labelsPending = pointers.size > 0;
+    if (labelsPending) return;
+    const letter = letterFor(index);
+    const heading = "Mark up thumbnail " + letter;
+    if (title.textContent !== heading) title.textContent = heading;
+    img.alt = thumb.name || "Thumbnail " + letter;
+    const names = others(thumb, layerKey(person)).names;
+    const byline = names.length ? "Also showing marks by " + names.join(", ") + "." : "";
+    if (othersLine.textContent !== byline) othersLine.textContent = byline;
+    othersLine.hidden = !names.length;
+  }
+
+  function check(): void {
+    if (!ed) return;
+    const { id, person } = ed;
+    const thumbnails = ctx.packaging()?.thumbnails ?? [];
+    const index = thumbnails.findIndex(t => t.id === id);
+    const thumb = thumbnails[index];
+    if (!thumb) { lost(); return; }
+    showLabels(thumb, index, person);
+    showStored(note, thumb.note);
+    paintOthers();
+  }
+
+  function trackPointer(event: PointerEvent): void {
+    if (ed) pointers.add(event.pointerId);
+  }
+
+  function releasePointer(event: PointerEvent): void {
+    if (pointers.delete(event.pointerId) && !pointers.size && labelsPending) check();
+  }
+
+  function releaseAllPointers(): void {
+    pointers.clear();
+    if (labelsPending) check();
+  }
+
   function open(id: string): void {
     const packaging = ctx.packaging();
     const index = packaging ? packaging.thumbnails.findIndex(function (t) { return t.id === id; }) : -1;
@@ -138,14 +182,10 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     const mine = thumb.layers[layerKey(person)];
     ed = { id, owner: ports.ownership.capture(), restoredAt: ports.collaboration.snapshot().restoredSequence, person, armed: false, armTimer: null, returnFocus: document.activeElement };
     ink.open(mine ? mine.marks : []);
-    title.textContent = "Mark up thumbnail " + letterFor(index);
+    showLabels(thumb, index, person);
     note.defaultValue = note.value = thumb.note;
     forgetNote(note);
     startTyping(note);
-    const names = others(thumb, layerKey(person)).names;
-    othersLine.textContent = names.length ? "Also showing marks by " + names.join(", ") + "." : "";
-    othersLine.hidden = !names.length;
-    img.alt = thumb.name || "Thumbnail " + letterFor(index);
     img.removeAttribute("src");
     frame.style.visibility = "hidden";
     modal.hidden = false;
@@ -259,6 +299,9 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
   if (observer) observer.observe(stage);
   else window.addEventListener("resize", layout);
   modal.addEventListener("click", onClick);
+  modal.addEventListener("pointerdown", trackPointer);
+  for (const event of pointerEnds) window.addEventListener(event, releasePointer);
+  window.addEventListener("blur", releaseAllPointers);
   window.addEventListener("keydown", onKeyDown, true);
 
   return {
@@ -269,18 +312,15 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
       const id = ed.id, at = ctx.packaging()?.thumbnails.findIndex(function (t) { return t.id === id; }) ?? -1;
       return boxName("the notes on thumbnail " + (at < 0 ? "you were marking up" : letterFor(at)), "", "Packaging");
     },
-    check: function () {
-      if (!ed) return;
-      const thumb = thumbnail(ed.id);
-      if (!thumb) { lost(); return; }
-      showStored(note, thumb.note);
-      paintOthers();
-    },
+    check,
     replaced,
     checkRestore,
     dispose: function () {
       close();
       modal.removeEventListener("click", onClick);
+      modal.removeEventListener("pointerdown", trackPointer);
+      for (const event of pointerEnds) window.removeEventListener(event, releasePointer);
+      window.removeEventListener("blur", releaseAllPointers);
       window.removeEventListener("keydown", onKeyDown, true);
       if (observer) observer.disconnect();
       else window.removeEventListener("resize", layout);

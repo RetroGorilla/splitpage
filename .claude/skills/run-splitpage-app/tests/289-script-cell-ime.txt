@@ -4,15 +4,19 @@ open /index.html?solo-format4=0
 wait document.querySelectorAll('#rows .row').length > 0
 eval (function(){ window.F = window.__splitpageFormats; window.U = window.__undoTest; window.R = window.__renderTest; var doc = {"schema": 2, "title": "IME", "rows": [{"id": "r1", "visualText": "Wide", "audioText": "Hello", "status": "todo"}, {"id": "r2", "visualText": "Close", "audioText": "Two words.", "status": "todo"}, {"id": "r3", "visualText": "", "audioText": "Third.", "status": "todo"}], "comments": []}; return F.openFile(new File([JSON.stringify(doc)], 'ime.splitpage', {lastModified: Date.now()}), null); })()
 wait document.querySelector('#rows .row[data-id="r3"]') && F.state().title === 'IME'
+eval window.checkRowsAgainstReference = function (cell) { var differences = window.__renderTest.compareRows(cell); if (differences.length) throw new Error(JSON.stringify(differences)); return true; };
+expect checkRowsAgainstReference()
 eval (function(){ window.__cell = function(id, root){ return document.querySelector((root || '#rows') + (root === '#writer-doc' ? ' .wr-beat' : ' .cell-editable') + '[data-id="' + id + '"][data-field="audioText"]'); }; window.__live = function(id){ return F.state().rows.filter(function(r){ return r.id === id; })[0]; }; window.__ev = []; window.__watch = function(root){ ['keydown','compositionstart','compositionupdate','compositionend','beforeinput','input'].forEach(function(t){ document.querySelector(root).addEventListener(t, function(e){ window.__ev.push(t + (e.inputType ? ':' + e.inputType : '') + (e.isComposing ? ':composing' : '')); }, true); }); return true; }; window.__arm = function(id, root){ U.flush(); window.__ev = []; window.__u0 = U.sizes().undo; R.reset(); window.__node = window.__cell(id, root).firstChild; window.__el = window.__cell(id, root); return true; }; window.__same = function(id, root){ return window.__cell(id, root) === window.__el && window.__node.isConnected && window.__el.firstChild === window.__node; }; window.__caret = function(el){ var s = getSelection(); if (!s.rangeCount || !el.contains(s.anchorNode)) return -1; var r = document.createRange(); r.selectNodeContents(el); r.setEnd(s.anchorNode, s.anchorOffset); return r.toString().replace(/​/g, '').length; }; return __watch('#rows'); })()
 
 caret #rows .cell-editable[data-id="r1"][data-field="audioText"]
 eval __arm('r1')
 ime set か
+expect checkRowsAgainstReference(document.activeElement)
 expect __live('r1').audioText === 'Helloか'
 expect __cell('r1').textContent === 'Helloか'
 expect __ev.join(',') === 'compositionstart,compositionupdate,beforeinput:insertCompositionText:composing,input:insertCompositionText:composing'
 ime set かな
+expect checkRowsAgainstReference(document.activeElement)
 expect __live('r1').audioText === 'Helloかな'
 expect __cell('r1').textContent === 'Helloかな'
 expect __same('r1')
@@ -24,6 +28,7 @@ expect document.activeElement === __cell('r1')
 expect __caret(__cell('r1')) === 7
 eval R.reset()
 ime commit かな
+expect checkRowsAgainstReference()
 expect __live('r1').audioText === 'Helloかな'
 expect __cell('r1').textContent === 'Helloかな'
 expect __ev.slice(-2).join(',') === 'input:insertCompositionText:composing,compositionend'
@@ -40,11 +45,14 @@ expect __caret(__cell('r1')) === 5
 caret #rows .cell-editable[data-id="r2"][data-field="audioText"] start
 eval __arm('r2')
 ime set ka
+expect checkRowsAgainstReference(document.activeElement)
 expect __live('r2').audioText === 'kaTwo words.'
 ime set kana
+expect checkRowsAgainstReference(document.activeElement)
 expect __live('r2').audioText === 'kanaTwo words.'
 expect __caret(__cell('r2')) === 4
 ime commit かな
+expect checkRowsAgainstReference()
 expect __live('r2').audioText === 'かなTwo words.'
 expect __cell('r2').textContent === 'かなTwo words.'
 expect __caret(__cell('r2')) === 2
@@ -57,8 +65,10 @@ expect __live('r2').audioText === 'Two words.'
 caret #rows .cell-editable[data-id="r3"][data-field="audioText"]
 eval __arm('r3')
 ime set xy
+expect checkRowsAgainstReference(document.activeElement)
 expect __live('r3').audioText === 'Third.xy'
 ime cancel
+expect checkRowsAgainstReference()
 expect __cell('r3').textContent === 'Third.'
 expect __live('r3').audioText === 'Third.'
 eval U.flush()
@@ -69,10 +79,13 @@ expect __ev.slice(-1).join(',') === 'compositionend'
 caret #rows .cell-editable[data-id="r3"][data-field="audioText"]
 eval __arm('r3')
 ime set ね
+expect checkRowsAgainstReference(document.activeElement)
 sleep 1100
 ime set ねこ
+expect checkRowsAgainstReference(document.activeElement)
 sleep 1100
 ime cancel
+expect checkRowsAgainstReference()
 expect __live('r3').audioText === 'Third.'
 eval U.flush()
 expect U.sizes().undo - window.__u0 === 0
@@ -92,12 +105,17 @@ expect U.sizes().undo - window.__u0 === 0
 caret #rows .cell-editable[data-id="r3"][data-field="audioText"]
 eval __arm('r3')
 ime set か
+expect checkRowsAgainstReference(document.activeElement)
 ime commit か
+expect checkRowsAgainstReference()
 ime set ね
+expect checkRowsAgainstReference(document.activeElement)
 sleep 1100
 ime set ねこ
+expect checkRowsAgainstReference(document.activeElement)
 sleep 1100
 ime cancel
+expect checkRowsAgainstReference()
 expect __live('r3').audioText === 'Third.か'
 expect __cell('r3').textContent === 'Third.か'
 eval U.flush()
@@ -108,7 +126,9 @@ expect __live('r3').audioText === 'Third.'
 caret #rows .cell-editable[data-id="r3"][data-field="audioText"]
 eval __arm('r3')
 ime set か
+expect checkRowsAgainstReference(document.activeElement)
 ime commit か
+expect checkRowsAgainstReference()
 sleep 1100
 eval document.execCommand('delete')
 expect __live('r3').audioText === 'Third.'
@@ -124,10 +144,13 @@ eval __arm('r3')
 eval (function(){ var t = __cell('r3').firstChild; var r = document.createRange(); r.setStart(t, 3); r.setEnd(t, 6); var s = getSelection(); s.removeAllRanges(); s.addRange(r); return true; })()
 expect getSelection().toString() === 'rd.'
 ime set ね
+expect checkRowsAgainstReference(document.activeElement)
 sleep 1100
 ime set ねこ
+expect checkRowsAgainstReference(document.activeElement)
 sleep 1100
 ime cancel
+expect checkRowsAgainstReference()
 expect __live('r3').audioText === 'Thi'
 eval U.flush()
 expect U.sizes().undo - window.__u0 === 1
@@ -142,11 +165,13 @@ expect __live('r3').audioText === 'Third.'
 caret #rows .cell-editable[data-id="r1"][data-field="audioText"]
 eval __arm('r1')
 ime set か
+expect checkRowsAgainstReference(document.activeElement)
 eval (function(){ var ev = new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', ctrlKey: true, isComposing: true, keyCode: 229, bubbles: true, cancelable: true }); __cell('r1').dispatchEvent(ev); window.__zPrevented = ev.defaultPrevented; return true; })()
 expect window.__zPrevented === true
 expect __live('r1').audioText === 'Hello' && __cell('r1').textContent === 'Hello'
 expect U.sizes().undo - window.__u0 === 0 && U.sizes().redo === 1
 ime commit か
+expect checkRowsAgainstReference()
 expect __live('r1').audioText === 'Helloか' && __cell('r1').textContent === 'Helloか'
 eval (function(){ U.flush(); var n = F.state().rows.length; var el = __cell('r1'); el.dispatchEvent(new CompositionEvent('compositionstart', { bubbles: true, data: '' })); var ev = new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', altKey: true, isComposing: true, keyCode: 229, bubbles: true, cancelable: true }); el.dispatchEvent(ev); el.dispatchEvent(new CompositionEvent('compositionend', { bubbles: true, data: '' })); window.__splitWhileComposing = F.state().rows.length - n; return true; })()
 expect window.__splitWhileComposing === 1
@@ -193,19 +218,24 @@ goto /index.html
 wait document.querySelectorAll('#rows .row').length > 0
 eval (function(){ window.F = window.__splitpageFormats; window.U = window.__undoTest; window.R = window.__renderTest; var doc = {"schema": 2, "title": "IME", "rows": [{"id": "r1", "visualText": "Wide", "audioText": "Hello", "status": "todo"}, {"id": "r2", "visualText": "Close", "audioText": "Two words.", "status": "todo"}, {"id": "r3", "visualText": "", "audioText": "Third.", "status": "todo"}], "comments": []}; return F.openFile(new File([JSON.stringify(doc)], 'ime.splitpage', {lastModified: Date.now()}), null); })()
 wait document.querySelector('#rows .row[data-id="r3"]') && F.state().title === 'IME'
+eval window.checkRowsAgainstReference = function (cell) { var differences = window.__renderTest.compareRows(cell); if (differences.length) throw new Error(JSON.stringify(differences)); return true; };
+expect checkRowsAgainstReference()
 eval (function(){ window.__cell = function(id, root){ return document.querySelector((root || '#rows') + (root === '#writer-doc' ? ' .wr-beat' : ' .cell-editable') + '[data-id="' + id + '"][data-field="audioText"]'); }; window.__live = function(id){ return F.state().rows.filter(function(r){ return r.id === id; })[0]; }; window.__ev = []; window.__watch = function(root){ ['keydown','compositionstart','compositionupdate','compositionend','beforeinput','input'].forEach(function(t){ document.querySelector(root).addEventListener(t, function(e){ window.__ev.push(t + (e.inputType ? ':' + e.inputType : '') + (e.isComposing ? ':composing' : '')); }, true); }); return true; }; window.__arm = function(id, root){ U.flush(); window.__ev = []; window.__u0 = U.sizes().undo; R.reset(); window.__node = window.__cell(id, root).firstChild; window.__el = window.__cell(id, root); return true; }; window.__same = function(id, root){ return window.__cell(id, root) === window.__el && window.__node.isConnected && window.__el.firstChild === window.__node; }; window.__caret = function(el){ var s = getSelection(); if (!s.rangeCount || !el.contains(s.anchorNode)) return -1; var r = document.createRange(); r.selectNodeContents(el); r.setEnd(s.anchorNode, s.anchorOffset); return r.toString().replace(/​/g, '').length; }; return __watch('#rows'); })()
 
 caret #rows .cell-editable[data-id="r1"][data-field="audioText"]
 eval __arm('r1')
 ime set か
+expect checkRowsAgainstReference(document.activeElement)
 expect __cell('r1').textContent === 'Helloか' && __live('r1').audioText === 'Hello'
 ime set かな
+expect checkRowsAgainstReference(document.activeElement)
 expect __cell('r1').textContent === 'Helloかな' && __live('r1').audioText === 'Hello'
 expect __same('r1') && __caret(__cell('r1')) === 7
 expect R.counts().cellsPainted === 0 && R.counts().render === 0
 eval R.render()
 expect __same('r1') && document.activeElement === __cell('r1') && __cell('r1').textContent === 'Helloかな'
 ime commit かな
+expect checkRowsAgainstReference()
 expect __live('r1').audioText === 'Helloかな' && __cell('r1').textContent === 'Helloかな'
 expect document.activeElement === __cell('r1') && __caret(__cell('r1')) === 7
 expect U.sizes().undo - window.__u0 === 1
@@ -219,9 +249,12 @@ key ctrl KeyZ
 caret #rows .cell-editable[data-id="r2"][data-field="audioText"] start
 eval __arm('r2')
 ime set ka
+expect checkRowsAgainstReference(document.activeElement)
 ime set kana
+expect checkRowsAgainstReference(document.activeElement)
 expect __cell('r2').textContent === 'kanaTwo words.' && __caret(__cell('r2')) === 4
 ime commit かな
+expect checkRowsAgainstReference()
 expect __live('r2').audioText === 'かなTwo words.' && __cell('r2').textContent === 'かなTwo words.'
 expect __caret(__cell('r2')) === 2 && U.sizes().undo - window.__u0 === 1
 key ctrl KeyZ
@@ -231,9 +264,12 @@ expect __live('r2').audioText === 'Two words.'
 caret #rows .cell-editable[data-id="r3"][data-field="audioText"]
 eval __arm('r3')
 ime set ね
+expect checkRowsAgainstReference(document.activeElement)
 sleep 1100
 ime set ねこ
+expect checkRowsAgainstReference(document.activeElement)
 ime cancel
+expect checkRowsAgainstReference()
 expect __live('r3').audioText === 'Third.' && __cell('r3').textContent === 'Third.'
 eval U.flush()
 expect U.sizes().undo === window.__u0
@@ -243,8 +279,10 @@ caret #rows .cell-editable[data-id="r3"][data-field="audioText"]
 eval __arm('r3')
 eval (function(){ var t = __cell('r3').firstChild; getSelection().setBaseAndExtent(t, 3, t, 6); return getSelection().toString(); })()
 ime set ねこ
+expect checkRowsAgainstReference(document.activeElement)
 expect __cell('r3').textContent === 'Thiねこ'
 ime cancel
+expect checkRowsAgainstReference()
 expect __live('r3').audioText === 'Third.' && __cell('r3').textContent === 'Third.'
 expect U.sizes().undo === window.__u0
 
@@ -252,7 +290,9 @@ expect U.sizes().undo === window.__u0
 caret #rows .cell-editable[data-id="r3"][data-field="audioText"]
 eval __arm('r3')
 ime set か
+expect checkRowsAgainstReference(document.activeElement)
 ime commit か
+expect checkRowsAgainstReference()
 sleep 1100
 eval document.execCommand('delete')
 expect __live('r3').audioText === 'Third.'
@@ -267,6 +307,7 @@ expect __live('r3').audioText === 'Third.'
 caret #rows .cell-editable[data-id="r1"][data-field="audioText"]
 eval __arm('r1')
 ime set か
+expect checkRowsAgainstReference(document.activeElement)
 eval (function(){ var ev = new KeyboardEvent('keydown', { key: 'z', code: 'KeyZ', ctrlKey: true, isComposing: true, keyCode: 229, bubbles: true, cancelable: true }); __cell('r1').dispatchEvent(ev); window.__zPrevented = ev.defaultPrevented; return true; })()
 expect window.__zPrevented === true
 eval U.flush()
@@ -274,6 +315,7 @@ expect __live('r1').audioText === 'Hello' && __cell('r1').textContent === 'Hello
 eval (function(){ window.__n = F.state().rows.length; __cell('r1').dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', code: 'Enter', altKey: true, isComposing: true, keyCode: 229, bubbles: true, cancelable: true })); return true; })()
 expect F.state().rows.length === window.__n && __cell('r1').textContent === 'Helloか'
 ime commit か
+expect checkRowsAgainstReference()
 expect __live('r1').audioText === 'Helloか' && __cell('r1').textContent === 'Helloか'
 
 click #btn-write

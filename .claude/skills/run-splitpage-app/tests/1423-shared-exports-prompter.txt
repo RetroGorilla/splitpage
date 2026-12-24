@@ -46,4 +46,21 @@ wait document.getElementById('prompter').hidden
 expect !warn() && agree()
 eval S.leave()
 wait S.read().peer === null
+
+eval (async function(){ const c = document.createElement('canvas'); c.width = 1200; c.height = 200; c.getContext('2d').fillRect(0,0,120,120); await F.openFile(new File([JSON.stringify({schema:2,title:'Shared mask',rows:[{id:'mask',audioText:'Read ((every word)) aloud.',visualImage:c.toDataURL('image/png')}]})],'mask.splitpage')); return true; })()
+wait F.state().title === 'Shared mask' && F.state().rows[0].imageRef?.width === 1200
+eval window.__maskOriginal = F.state().rows[0].imageRef.sha256; true
+eval S.enter()
+wait S.read().peer?.title === 'Shared mask'
+expect S.read().app.rows[0].imageRef?.sha256 === __maskOriginal
+eval window.__beforeMaskExport = __files.length; true
+jsclick #btn-file
+jsclick #file-menu [data-file-action="export-docx"]
+wait __files.length > __beforeMaskExport && last().type.includes('wordprocessingml')
+eval window.__maskDocx = last(); S.leave()
+wait S.read().peer === null
+eval F.openFile(new File([__maskDocx],'mask.docx'))
+wait F.state().rows[0].id !== 'mask' && !!F.state().rows[0].imageRef
+expect F.state().rows[0].audioText === 'Read ((every word)) aloud.'
+expect F.state().rows[0].imageRef.mime === 'image/png' && F.state().rows[0].imageRef.width === 1000 && F.state().rows[0].imageRef.height === 167
 quit

@@ -389,6 +389,20 @@ test("a stacked export reopens typed Markdown characters as the text that was ty
   assert.deepEqual(cells(rows), cells(doc.rows));
 });
 
+test("stacked exports keep label-shaped dialogue in Audio", () => {
+  const { doc, rows } = reopened([
+    { audioText: "<em>Visual —</em> the title is on the wall." },
+    { audioText: "<em>Visual —</em>" },
+    { visualText: "<em>Visual —</em> a caption", audioText: "<em>Visual —</em> spoken" },
+    { audioText: "<em>Audio —</em> spoken<br>### Beat 8 · 00:20<br>## Scene 1 · 0:10" },
+    { audioText: "▶ [Cutaway](https://example.com/clip)<br>## B-roll shot list" },
+    { audioText: "![visual for beat 1](images/beat-1.png)" },
+    { audioText: "<strong>To do</strong> · Read 0:01" },
+    { audioText: "<em>(blank beat)</em>" }
+  ]);
+  assert.deepEqual(cells(rows), cells(doc.rows));
+});
+
 test("a stacked export reopens a link whose label ends in a backslash", () => {
   const { doc, md, rows } = reopened([{ audioText: 'Open <a href="https://e.x/">C:\\</a> now' }]);
   assert.ok(md.includes("[C:\\\\](https://e.x/)"), md);

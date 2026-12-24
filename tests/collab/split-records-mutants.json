@@ -474,8 +474,8 @@
         "src/test/panel-drafts-standalone-app.test.mjs"
       ],
       "file": "src/features/tags/panels.ts",
-      "find": "  try { keepingTyped(sharedRegistryLife(), [",
-      "replace": "  try { if (!sharedRegistryLife()) draw(); else keepingTyped(sharedRegistryLife(), ["
+      "find": "  try {\n    withTagDraftRecords(",
+      "replace": "  try {\n    if (!sharedRegistryLife()) draw(); else withTagDraftRecords("
     },
     {
       "label": "the b-roll panel keeps typed drafts across a redraw in standalone too",
