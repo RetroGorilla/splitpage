@@ -35,7 +35,7 @@ export interface MarkdownProject {
 type ProjectFileKind = "splitpage" | "html" | "md";
 
 type ParsedProjectFile =
-  | (OpenedProjectState & { readonly kind: ProjectFileKind; readonly docIdEmbedded: boolean })
+  | (OpenedProjectState & { readonly kind: ProjectFileKind; readonly docIdEmbedded: boolean; readonly rowsDiffer?: true })
   | { readonly error: "unreadable" }
   | { readonly error: "not-splitpage" };
 
@@ -380,7 +380,11 @@ function rowsFromMarkdownTable(s: ValidatedDocument, table: readonly MarkdownTab
 
 export async function applyMarkdownProject(proj: MarkdownProject, opts?: ProjectFileOptions | null, services: ProjectFileServices = projectFileServices()): Promise<ValidatedDocument> {
   const s = proj.state;
-  if (proj.title && proj.title !== markdownHeadingTitle(markdownTitleLine(s.title))) s.title = normalizeDocumentTitle(proj.title, s.titleOrigin);
+  if (proj.title && proj.title !== markdownHeadingTitle(markdownTitleLine(s.title))) {
+    // why: a heading is plain text someone wrote, and under any other origin its words in angle brackets are cut out
+    if (/<[^>]*>/.test(proj.title)) s.titleOrigin = "user";
+    s.title = normalizeDocumentTitle(proj.title, s.titleOrigin);
+  }
 
   if (proj.table.length === s.rows.length) {
     s.rows = rowsFromMarkdownTable(s, proj.table, services);
@@ -511,6 +515,7 @@ export async function parseProjectFileState(file: ReadableFile, opts?: ProjectFi
     project = null;
   }
   if (!project) return null;
-  const reconciled = await applyMarkdownProject(project, opts, services);
-  return opened(reconciled, "md", project.docIdEmbedded);
+  const rowsDiffer = project.table.length !== project.state.rows.length;
+  const parsed = opened(await applyMarkdownProject(project, opts, services), "md", project.docIdEmbedded);
+  return rowsDiffer ? { ...parsed, rowsDiffer } as ParsedProjectFile : parsed;
 }

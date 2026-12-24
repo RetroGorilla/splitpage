@@ -307,8 +307,8 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
 
 ### INV-32 — In a Markdown project, the data block is authoritative
 
-- **Behaviour:** In a `.md` project, the fenced data block is authoritative for everything the table cannot show. The table overrides only scene text, and only where it differs from the block. The table never decides `Status`, and a difference in row count never silently picks a side. Both halves carry images inline.
-- **Tests:** `src/test/formats.test.mjs` ("a cell edited outside Splitpage: the table wins for that cell only", "a scene added by hand is never adopted silently", ".md round-trips the whole document…", "a Visual cell's inline image travels in the table and comes back"); browser `17-formats.txt`.
+- **Behaviour:** In a `.md` project, the fenced data block is authoritative for everything the table cannot show. The table overrides only scene text, and only where it differs from the block. The table never decides `Status`, and a difference in row count never silently picks a side: opening the file asks which half to use, and so does choosing **Merge them** for it, each time and before the review. A heading changed outside Splitpage is the title, words in angle brackets included. Both halves carry images inline.
+- **Tests:** `src/test/formats.test.mjs` ("a cell edited outside Splitpage: the table wins for that cell only", "a scene added by hand is never adopted silently", ".md round-trips the whole document…", "a Visual cell's inline image travels in the table and comes back"); `tests/features/merge/local-merge-mount.test.ts` ("a file whose table gained or lost beats is asked about when Merge is chosen…"); browser `17-formats.txt`, `42b-merge-beats-differ.txt`.
 - **Owner:** `src/adapters/formats` · **Milestone:** 5 · **Class:** keep
 - **Replacement:** —
 - **Acceptance:** the named tests pass against the registered Markdown project codec.

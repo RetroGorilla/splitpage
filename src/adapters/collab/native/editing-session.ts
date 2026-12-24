@@ -532,7 +532,7 @@ export function openEditingSession<S extends NativeEditingScript>(
     changeRegistry: bind((script: S, change: NativeRegistryChange) => changeNativeRegistry(script, change), writing),
     typeTagField: bind((script: S, change: NativeTagFieldTyping, at: number) =>
       typeNativeTagField(script, change, typed => beforeTagField(typed, at)), writing, false),
-    changePackaging: bind(changeNativePackaging, writing),
+    changePackaging: bind((script: S, change: Parameters<typeof changeNativePackaging>[1]) => changeNativePackaging(script, change), writing),
     closeBroll: bind(closeNativeBroll, adding),
     createComment: bind((script, comment: NativeNewComment) => createNativeComment(script, comment, body), adding),
     createReply: bind((script, comment: string, reply: NativeNewReply) => createNativeReply(script, comment, reply, body), adding),

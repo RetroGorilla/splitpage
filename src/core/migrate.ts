@@ -32,6 +32,7 @@ import {
   typedText,
   withoutLoneSurrogates
 } from "./document/text-policy.ts";
+import { conflictRecordOf } from "./document/record-conflict.ts";
 import { normalizeBeatLength, rowStatusId } from "./document/timing.ts";
 import { scenesInOrder, writeScenes } from "./document/scenes.ts";
 import { applyBrollRecords, brollCutRenames, brollInStoredField, brollNameJoins, inlineBrollNames, planBrollRecords } from "./production/broll.ts";
@@ -296,7 +297,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
     });
   }
   (s.comments as Bag[]).forEach(function (c) {
-    if (c.field === "title") {
+    if (c.field === "title" || conflictRecordOf(c)) {
       c.rowId = null;
       c.anchorId = null;
     } else {

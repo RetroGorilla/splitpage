@@ -387,6 +387,31 @@
         "resolvedBy": null,
         "resolvedAt": null,
         "assignee": ""
+      },
+      {
+        "id": "<minted-comment-id-2>",
+        "rowId": null,
+        "field": "record",
+        "anchorId": null,
+        "quotedText": "",
+        "author": "Merge Editor",
+        "body": "Café 🎬 starts at 𝟗 — naïve crew. 東京 and עברית.",
+        "resolved": false,
+        "createdAt": "2030-01-02T03:04:05.678Z",
+        "updatedAt": "2030-01-02T03:04:05.678Z",
+        "kind": "conflict",
+        "conflictField": "terns over the pier · Cuts against",
+        "emptyValue": false,
+        "titleValue": "Café 🎬 starts at 𝟗 — naïve crew. 東京 and עברית.",
+        "conflictRecord": {
+          "list": "brollShots",
+          "id": "bsA",
+          "field": "audioRef"
+        },
+        "replies": [],
+        "resolvedBy": null,
+        "resolvedAt": null,
+        "assignee": ""
       }
     ],
     "people": [],
@@ -443,6 +468,18 @@
       "field": "audioText",
       "mine": "Score: 𝄞 two",
       "theirs": "Score: 𝄞 three"
+    },
+    {
+      "rowId": null,
+      "field": "record",
+      "mine": "Café 🎬 starts at 𝟗 — naïve crew. 東京 and עברית.",
+      "theirs": "Café 🎬 opens at 𝟗 — brave crew. 東京 and עברית.",
+      "name": "terns over the pier",
+      "record": {
+        "list": "brollShots",
+        "id": "bsA",
+        "field": "audioRef"
+      }
     }
   ],
   "stats": {
