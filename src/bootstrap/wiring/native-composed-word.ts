@@ -1,5 +1,6 @@
 import type { NativeTextRange } from "../../adapters/collab/native/text-commands.ts";
 import type { CellRange } from "../../application/editing/cell-editing.ts";
+import { cleanText } from "../../core/text/runs.ts";
 import { domKeys, domToPos, posToDom } from "../../features/common/cell-dom.ts";
 import { readCellSelection } from "./native-input-range.ts";
 import { followNativeWords } from "./native-tag-follow.ts";
@@ -76,10 +77,16 @@ export function composedChange(word: ComposedWord | null | undefined, cell: Elem
   if (!span) return null;
   const change = changedPart(word.shown.slice(span.from, span.to), text);
   const at = { from: span.from + change.from, to: span.from + change.to }, start = word.live?.()?.from;
-  const end = span.from + text.length, selection = readCellSelection(cell), caret = selection?.to ?? end;
+  const end = span.from + text.length, selection = readCellSelection(cell);
+  const caret = !selection ? end : cell instanceof HTMLInputElement ? spaced(cell.value.slice(0, selection.to)).length : selection.to;
   const elsewhere = caret < span.from ? caret : caret > end ? caret - text.length + span.to - span.from : null;
   const paste = elsewhere === null && selection?.from === selection?.to ? caret : end;
-  return { at, text: change.text, caret, elsewhere, paste, lost: start === undefined && word.overtaken(), live: start === undefined ? null : { from: start + at.from - word.from, to: start + at.to - word.from } };
+  // why: the page still shows the characters a script does not store, so places after them move back
+  const stored = (offset: number) => {
+    const typed = change.text.slice(0, Math.max(0, offset - at.from));
+    return offset - typed.length + cleanText(typed).length;
+  };
+  return { at, text: cleanText(change.text), caret: stored(caret), elsewhere, paste: stored(paste), lost: start === undefined && word.overtaken(), live: start === undefined ? null : { from: start + at.from - word.from, to: start + at.to - word.from } };
 }
 
 export function isUnchanged({ at, text }: ComposedChange): boolean {
