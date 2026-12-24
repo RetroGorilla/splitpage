@@ -40,7 +40,7 @@ export type NativeRelayEvent<S = Session> =
   | { readonly kind: "merge-too-large"; readonly message: string }
   | { readonly kind: "join-recovery"; readonly message: string }
   | { readonly kind: "first-load-too-large"; readonly message: string }
-  | { readonly kind: "restored"; readonly beforeSequence: number }
+  | { readonly kind: "restored"; readonly beforeSequence: number; readonly removed?: ReturnType<Session["offlineNotice"]> }
   | { readonly kind: "synced" };
 
 export interface NativeRelayOptions<S = Session> {
@@ -250,12 +250,12 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
       attached.destroy();
       status = Object.freeze({ ...status, connected: false, firstSyncDone: false, serverSaved: false });
     }
-    function restoreApplied(beforeSequence: number): void {
+    function restoreApplied(beforeSequence: number, removed?: ReturnType<Session["offlineNotice"]>): void {
       if (beforeSequence <= seenRestore) return;
       target.clearUndoAfterRestore(() => {
         seenRestore = beforeSequence;
         replica?.rememberRestore(beforeSequence);
-        emit({ kind: "restored", beforeSequence });
+        emit({ kind: "restored", beforeSequence, ...(removed?.length && { removed }) });
         onVersionStored?.();
       });
     }
@@ -470,7 +470,8 @@ export function openEditingRelay<S extends RelaySession>(session: S, { url, name
         }
         const restore = readHistoryRestoreSignal(payload);
         if (restore?.kind === "apply") {
-          attached.afterNextPeerUpdate(() => restoreApplied(restore.beforeSequence));
+          // why: read before the relay's next acknowledgement can clear the words it merged into a removed beat
+          attached.afterNextPeerUpdate(() => restoreApplied(restore.beforeSequence, target.offlineNotice("restored")));
           return;
         }
         if (restore?.kind === "sync") {
