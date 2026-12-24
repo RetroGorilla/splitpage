@@ -65,7 +65,7 @@ function fadeAway(window: Window, listEl: HTMLElement, card: HTMLElement, spot: 
 interface Held {
   readonly before: Map<string, Spot>;
   readonly cards: readonly { readonly el: HTMLElement; readonly id: string | undefined; readonly resolved: boolean }[];
-  comments: readonly ListedComment[];
+  listed: readonly ListedComment[];
 }
 
 const waiting = new WeakMap<HTMLElement, Held>();
@@ -74,16 +74,16 @@ function snapshot(listEl: HTMLElement): Held {
   const pieces = Array.from(listEl.querySelectorAll<HTMLElement>(PIECES));
   const cards = pieces.filter(el => el.matches(".comment-card"))
     .map(el => ({ el, id: el.dataset.id, resolved: el.classList.contains("is-resolved") }));
-  return { before: measureSpots(pieces, pieceKey), cards, comments: [] };
+  return { before: measureSpots(pieces, pieceKey), cards, listed: [] };
 }
 
-function move(window: Window, listEl: HTMLElement, { before, cards, comments }: Held): void {
+function move(window: Window, listEl: HTMLElement, { before, cards, listed }: Held): void {
   const now = Array.from(listEl.querySelectorAll<HTMLElement>(PIECES));
   const shown = new Set(now.map(el => el.dataset.id));
   // why: a card a filter hides is unchanged in the script, and only a resolved or deleted one is seen to leave
   const leaving = cards.filter(card => {
     if (shown.has(card.id)) return false;
-    const comment = comments.find(item => item.id === card.id);
+    const comment = listed.find(item => item.id === card.id);
     return !comment || !!comment.resolved !== card.resolved;
   });
   if (!leaving.length) return;
@@ -102,7 +102,7 @@ export function holdCards(window: Window, listEl: HTMLElement): (comments: reado
   const earlier = waiting.get(listEl);
   const held = earlier ?? snapshot(listEl);
   return comments => {
-    held.comments = comments;
+    held.listed = comments;
     if (waiting.has(listEl)) return;
     waiting.set(listEl, held);
     // why: a shared script scrolls the list back to the reader's place after this redraw, so positions are read later
