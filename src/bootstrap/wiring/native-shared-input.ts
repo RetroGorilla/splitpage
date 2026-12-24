@@ -2803,14 +2803,17 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const change = composedChange(original.word, buffered.cell, committed), left = caretHasLeft(buffered.cell);
     const completed = change ? completeWord(buffered, original, change) : completeComposition(buffered, committed);
     if (!completed || !paste || stopped || document.activeElement?.id !== "writer-doc") return completed;
+    // why: once a co-writer has changed the script, a word that was not followed no longer says where the paste goes
+    if (change?.lost && sharedSession()) { session.refuse(STALE); return false; }
     const current = writerNarration.cell(buffered.beat), flow = writerControls()?.writerFlowControl();
-    const end = writtenEnd ?? buffered.after?.from, wordEnd = left && end && original === buffered ? native.narrationOffset(buffered.beat, { from: end }, -1) : null;
+    const end = writtenEnd ?? buffered.after?.from, written = left && end ? native.narrationOffset(buffered.beat, { from: end }, -1) : null;
+    const wordEnd = original.selection.from + committed.length, after = buffered.selection.from + buffered.text.length - wordEnd;
     // why: a waiting paste belongs to a word taken back or left behind, not to what was tapped or selected since
     const at = change ? change.paste + (change.live ? change.live.from - change.at.from : 0)
-      : left ? wordEnd ?? original.selection.from + committed.length : null;
+      : left ? written === null ? wordEnd : written - after : null;
     const kept = left ? flow?.selection() : null;
     if (at !== null) flow?.place({ anchor: beatPos(buffered.beat, at), head: beatPos(buffered.beat, at) });
-    const range = flow?.selection(), from = at ?? original.selection.from + committed.length, to = at !== null || committed ? from : original.selection.to;
+    const range = flow?.selection(), from = at ?? wordEnd, to = at !== null || committed ? from : original.selection.to;
     // why: a co-writer's typing moves the words, so only the caret the finished composition left tells the place
     const followed = !change && sharedSession();
     if (!current || !range || ![range.anchor, range.head].every(point => point.kind === "beat" && point.rowId === buffered.beat)

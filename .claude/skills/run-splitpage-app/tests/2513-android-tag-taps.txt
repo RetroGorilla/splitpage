@@ -54,3 +54,16 @@ expect !warned()
 press k
 wait plain(L('r2')) === 'hello work'
 expect /<(b|strong)>k<\/(b|strong)>$/.test(L('r2'))
+
+# Writer: the caret is already in another beat when the keyboard ends the word. The word is kept and the caret stays.
+click #btn-write
+wait !document.getElementById('writer').hidden && document.querySelector('#writer-doc .wr-beat[data-id="r3"]')
+eval window.W=function(id){return document.querySelector('#writer-doc .wr-beat[data-id="'+id+'"]')};window.say=function(t,d){document.getElementById('writer-doc').dispatchEvent(new CompositionEvent('composition'+t,{bubbles:true,cancelable:t==='start',data:d}));return true};window.letters=function(){return document.createTreeWalker(W('r2'),NodeFilter.SHOW_TEXT).nextNode()};true
+eval document.getElementById('writer-doc').focus();getSelection().collapse(letters(),5);say('start','')&&say('update','hello')
+eval letters().replaceData(0,5,'yellow');say('update','yellow');getSelection().collapse(W('r3'),0);true
+eval say('end','yellow')
+wait plain(L('r2')) === 'yellow work'
+expect W('r3').contains(getSelection().anchorNode)
+press ok
+wait L('r3') === 'ok'
+expect plain(L('r2')) === 'yellow work' && !warned()

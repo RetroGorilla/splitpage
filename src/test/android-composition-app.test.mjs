@@ -561,6 +561,54 @@ for (const [what, compose, expected] of [
   });
 }
 
+for (const shared of [false, true]) for (const peer of shared ? [false, true] : [false]) {
+  test(`${shared ? "shared" : "solo"} Writer: a paste waiting on a word composed inside typed letters lands after it once the caret has left${peer ? ", beside a co-writer's typing" : ""}`, async t => {
+    await open(t, shared, source());
+    const said = t.mock.method(notices, "show", () => {});
+    const cell = focus(SURFACES["Writer narration"]);
+    document.getSelection().collapse(wordIn(cell, "hello", 0).node, 9);
+    typeOn("s");
+    const word = typeWord(cell, "Say hello", "q");
+    assert.equal(paste(cell), true);
+    if (peer) hook.nativePeer.type("r1", 0, "Now ");
+    tapBeat("r2", 2);
+    await word.end();
+    assert.equal(plain(textOf()), `${peer ? "Now " : ""}Say helloqPASTEs today`);
+    assert.equal(caretIn(beatCell("r2")), 2);
+    assert.equal(said.mock.callCount(), 0);
+  });
+}
+
+for (const nested of [false, true]) for (const [what, next, edits, kept] of [
+  ["nothing", "hello", [], "Say helloPASTE today"],
+  ["nothing", "yellow", [], "Say yellowPASTE today"],
+  ["letters inside the word", "hello", [peer => peer.type("r1", 6, "XX")], "Say heXXllo today"],
+  ["a deletion of the word", "hello", [peer => peer.delete("r1", 4, 9)], "Say  today"],
+  ["letters inside and before the word", "hello", [peer => peer.type("r1", 6, "XX"), peer => peer.type("r1", 0, "Now then ")], "Now then Say heXXllo today"],
+  ...nested ? [["letters before the word", "hello", [peer => peer.type("r1", 0, "Now then ")], "Now then Say hello today"],
+    ["letters before the word", "yellow", [peer => peer.type("r1", 0, "Now then ")], "Now then Say yellow today"]] : []
+]) {
+  test(`shared Writer: a paste waiting on "hello" composed into "${next}"${nested ? " straight after typing" : ""}, with ${what} from a co-writer`, async t => {
+    await open(t, true, source());
+    const said = t.mock.method(notices, "show", () => {});
+    const cell = focus(SURFACES["Writer narration"]);
+    if (nested) {
+      const { node } = wordIn(cell, "hello", 0);
+      document.getSelection().collapse(node, 9);
+      typeOn("!");
+    }
+    const word = takeWord(cell, "hello");
+    if (next !== "hello") word.change(next);
+    assert.equal(paste(cell), true);
+    for (const edit of edits) edit(hook.nativePeer);
+    await word.end();
+    const typed = nested ? what.startsWith("a deletion") ? "Say ! today" : kept.replace(/ today$/, "! today") : kept;
+    assert.equal(plain(textOf()), typed);
+    assert.equal(plain(SURFACES["Writer narration"].cell().innerHTML), typed);
+    assert.equal(said.mock.callCount(), edits.length ? 1 : 0);
+  });
+}
+
 test("typing on after a tag keyword keeps the letters in order and the tag open", async t => {
   openSolo(t, source(""));
   const cell = () => splitCell("r1", "visualText");
