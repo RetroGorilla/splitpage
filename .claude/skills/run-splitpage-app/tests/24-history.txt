@@ -444,6 +444,13 @@ eval (function(){var ids = {}; window.__raceRaw.forEach(function(m){ids[m.id] = 
 expect window.__raceDup === false
 eval (async function(){ window.__raceRec = await H.docRecord(window.__raceId); window.__raceSum = window.__raceRaw.reduce(function(a,m){return a+(m.sizeBytes||0);},0); return [window.__raceRec.bytes, window.__raceSum];})()
 expect window.__raceRec.bytes === window.__raceSum
+click #btn-file
+click [data-file-action=history]
+wait document.querySelector('#history-list').textContent.includes('Before opening')
+expect !document.querySelector('#history-list').textContent.includes('version-from-other-tab.txt')
+eval window.__framePush('version-from-other-tab.txt')
+wait document.querySelector('#history-list').textContent.includes('version-from-other-tab.txt')
+jsclick #history-close
 eval (function(){document.body.removeChild(window.__frame); return true;})()
 
 # =============================================================================

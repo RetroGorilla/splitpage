@@ -403,6 +403,10 @@ test("shared history reads and compares relay versions, saves copies and enforce
   assert.match(localEdits?.textContent ?? "", /cannot sync.*Save a copy/);
   assert.equal(document.querySelector('[data-sharing="save"]')?.getAttribute("aria-describedby"), localEdits?.id);
   assert.equal(peer.session.document().rows.find(row => row.id === "B")?.audioText, "Old pictured beat");
+  toggleFileMenu(true);
+  click('#file-menu [data-file-action="history"]');
+  await wait(() => !!list.querySelector('[data-shared-version="1"]'));
+  const listedCount = list.querySelectorAll("[data-shared-version]").length;
   const latest = peer.session.commands.anchorText({ beat: "A", cell: "narration" }, 9);
   assert.equal(latest.kind, "anchored");
   assert.equal(peer.session.commands.typeText(latest.range, " for viewers", {}).kind, "written");
@@ -411,9 +415,7 @@ test("shared history reads and compares relay versions, saves copies and enforce
   assert.match(String(viewerCopy.data), /Live beat for viewers/);
   assert.match(String(viewerCopy.data), /Local-only draft: Old pictured beat/);
 
-  toggleFileMenu(true);
-  click('#file-menu [data-file-action="history"]');
-  await wait(() => !!list.querySelector('[data-shared-version="1"]'));
+  await wait(() => list.querySelectorAll("[data-shared-version]").length > listedCount);
   assert.equal(list.querySelector('[data-shared-history="name"]'), null);
   click('[data-shared-version="1"]');
   await wait(() => !!list.querySelector(".shared-history-preview"));

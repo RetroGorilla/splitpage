@@ -24,10 +24,19 @@ async function waitBeforeRestoreRetry(signal: AbortSignal): Promise<void> {
 }
 
 let currentHistory: SharedHistorySource | null = null;
+const versionListeners = new Set<() => void>();
 export const retainedSharedHistory = () => currentHistory;
-export function activateSharedHistory(history: SharedHistorySource): () => void {
-  currentHistory = history;
-  return () => { if (currentHistory === history) currentHistory = null; };
+export function onSharedVersionStored(listener: () => void): () => void {
+  versionListeners.add(listener);
+  return () => { versionListeners.delete(listener); };
+}
+export function noteSharedVersionStored(): void {
+  if (currentHistory) for (const listener of versionListeners) listener();
+}
+export function activateSharedHistory(history: SharedHistorySource, readOnly: () => boolean): () => void {
+  const active = { ...history, get putBack() { return readOnly() ? undefined : history.putBack; } };
+  currentHistory = active;
+  return () => { if (currentHistory === active) currentHistory = null; };
 }
 
 export function createSharedHistory(origin: string, script: string, lifetime: AbortSignal,

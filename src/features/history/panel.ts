@@ -9,6 +9,7 @@ import { wordsLeftNotice } from "../../application/editing/open-boxes.ts";
 import { formatTimestamp } from "../common/comment-time.ts";
 import { HISTORY_SUBTITLES, HISTORY_SUBTITLE_DEFAULT, RESTORE_STOPPED } from "./panel-words.ts";
 import { createSharedHistoryPanel } from "./shared-panel.ts";
+import { retainHistoryCardFocus } from "./card-focus.ts";
 import { historyDamageHtml, unreadableListHtml } from "./unreadable.ts";
 
 declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
@@ -333,6 +334,7 @@ async function renderHistory(beforeSequence?: number): Promise<void> {
   }
   data = data || {};
 
+  const restoreFocus = retainHistoryCardFocus(panel);
   const subtitle = document.getElementById("history-subtitle");
   if (subtitle) subtitle.textContent = HISTORY_SUBTITLES[data.backend as string] || HISTORY_SUBTITLE_DEFAULT;
 
@@ -369,6 +371,7 @@ async function renderHistory(beforeSequence?: number): Promise<void> {
     usageEl.innerHTML = usageHtml;
     usageEl.hidden = !usageHtml;
   }
+  restoreFocus?.();
 }
 
 function toastLastEditor(loaded: Parameters<HistoryPanelControl["toastLastEditor"]>[0]) {

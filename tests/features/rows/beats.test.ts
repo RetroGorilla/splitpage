@@ -141,8 +141,9 @@ test("scenes: moving a scene swaps it with its neighbour, and drop markers clear
   assert.ok(row);
   owner.setDropMarkerForRow(row, 0);
   assert.equal(row.classList.contains("drop-before") || row.classList.contains("drop-after"), true);
+  document.querySelector("#rows")?.insertAdjacentHTML("afterbegin", '<header class="section-header section-drop-before"></header>');
   owner.clearDropMarkers();
-  assert.equal(document.querySelectorAll(".drop-before, .drop-after").length, 0);
+  assert.equal(document.querySelectorAll(".drop-before, .drop-after, .section-drop-before").length, 0);
   owner.dispose();
 });
 
