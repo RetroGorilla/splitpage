@@ -342,11 +342,10 @@ const FROM_TEXT = ["tag-from-text", "cue-retitle", "shot-from-line", "shot-name-
 
 const ENGINES: readonly Site[] = [
   ["adapters/collab/format4/live-session.ts#syncVisualOwners", "applyOwnerSync 1, planOwnerSync 1", "owner-from-name", "person-from-name"],
-  ["adapters/collab/native/registry-commands.ts#closeNativeBroll", "planBrollAnchorsInState 1", "broll-key"],
-  ["adapters/collab/native/registry-commands.ts#renameScriptShot", "planBrollAnchorsInState 1", "broll-key"],
   ["adapters/collab/native/registry-projection.ts#nativeShotLinePlan", "planBrollRecordsInState 1", "shot-from-line", "shot-name-from-line"],
   ["adapters/collab/native/registry-projection.ts#projectNativeRegistries", "applyBrollRecords 1", "shot-from-line", "shot-name-from-line"],
   ["adapters/collab/native/saved-records.ts#heldShotIds", "planBrollAnchorsInState 1", "broll-key"],
+  ["adapters/collab/native/unmarked-shots.ts#nativeUnmarkedShots", "planBrollAnchorsInState 1", "broll-key"],
   ["adapters/production/broll-anchors.ts#anchorBrollInGivenRows", "planBrollAnchorsInState 1", "broll-key"],
   ["adapters/production/broll-anchors.ts#anchorBrollInRows", "anchorBrollInGivenRows 1", "broll-key"],
   ["application/commands/broll-records.ts#addShotCommand", "addBrollRecord 1", "record-stated"],
