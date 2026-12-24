@@ -19,7 +19,7 @@ function viewMenuTemplate({ send, packaged }: ViewMenuDependencies): MenuItemCon
       { label: "Present in browser…", accelerator: "CmdOrCtrl+Shift+P", click: () => send("prompter-open-in-browser") },
       { type: "separator" },
       { label: "Hide filmed beats", accelerator: "CmdOrCtrl+Alt+H", click: () => send("toggle-hide-shot") },
-      { label: "Minimise rundown", click: () => send("toggle-rundown-min") },
+      { label: "Show or minimise rundown", click: () => send("toggle-rundown-min") },
       { label: "Compact beats", click: () => send("toggle-compact-beats") },
       { type: "separator" },
       ...(packaged ? [] : [

@@ -1,115 +1,168 @@
 # In a shared script the header also carries the share button and the other people,
-# and the Hide filmed switch must stay clear of the step tabs at laptop widths, with
-# the step names still shown from 1360 px.
+# and the Hide filmed switch must stay clear of the step tabs at laptop widths. The
+# step names stay as long as the title keeps 120 px beside them, whatever the width.
 open
 viewport 1440 900
 wait document.querySelector('#rows .row')
 eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=s=>document.querySelector(s);F.openFile(new File([JSON.stringify({schema:2,title:'A fairly long working title for the video',paragraphsDecided:true,rows:[{id:'r1',audioText:'One',visualText:'Door',status:'shot'},{id:'r2',audioText:'Two',visualText:'Mug',status:'todo'}],people:[],productionTags:[],comments:[]})],'fit.splitpage'));true
 wait F.state().title.startsWith('A fairly')
+eval window.frame=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));true
 eval S.enter()
 wait Q('.shared-trigger')
 wait !Q('#hide-shot-toggle').hidden
 eval const list=Q('.shared-avatars');list.hidden=false;list.innerHTML='<button class="shared-avatar-jump"><span class="person-avatar">BE</span></button>'.repeat(3)+'+1';true
 eval window.clear=()=>{const tabs=Q('.flow-seg').getBoundingClientRect().right;const tools=[...document.querySelectorAll('.topbar-row > .toolbar *')].map(e=>e.getBoundingClientRect()).filter(r=>r.width>1&&r.height>1);return Math.round(Math.min(...tools.map(r=>r.left))-tabs);};window.hits=()=>{const r=Q('#hide-shot-toggle').getBoundingClientRect();return [0.15,0.5,0.85].every(f=>!!document.elementFromPoint(r.left+r.width*f,r.top+r.height/2)?.closest('#hide-shot-toggle'));};true
-eval window.named=()=>Q('.flow-seg #btn-production .btn-label').getBoundingClientRect().width>1;window.room=()=>Q('#doc-title').getBoundingClientRect().width>=90&&Q('.topbar-left').getBoundingClientRect().right<=Q('.flow-seg').getBoundingClientRect().left&&Q('#doc-title').getBoundingClientRect().right<=Q('.flow-seg').getBoundingClientRect().left;window.fit=()=>clear()>=0&&hits()&&room();window.rename=name=>{Q('#identity-chip').click();Q('#identity-input').value=name;Q('#identity-save').click();return true;};true
+eval window.named=()=>Q('.flow-seg #btn-production .btn-label').getBoundingClientRect().width>1;window.room=()=>Q('#doc-title').getBoundingClientRect().width>=90&&Q('.topbar-left').getBoundingClientRect().right<=Q('.flow-seg').getBoundingClientRect().left&&Q('#doc-title').getBoundingClientRect().right<=Q('.flow-seg').getBoundingClientRect().left;window.fit=()=>clear()>=0&&hits()&&room()&&(!named()||Q('#doc-title').getBoundingClientRect().width>=120);window.rename=name=>{Q('#identity-chip').click();Q('#identity-input').value=name;Q('#identity-save').click();return true;};true
 viewport 1000 900
 wait window.innerWidth===1000
-eval clear()
-expect fit() && true
+eval frame().then(clear)
+expect fit() && !named()
 viewport 1150 900
 wait window.innerWidth===1150
-eval clear()
+eval frame().then(clear)
 expect fit() && !named()
 viewport 1200 900
 wait window.innerWidth===1200
-eval clear()
+eval frame().then(clear)
 expect fit() && !named()
 viewport 1280 900
 wait window.innerWidth===1280
-eval clear()
-expect fit() && !named()
+eval frame().then(clear)
+expect fit() && named()
+viewport 1300 900
+wait window.innerWidth===1300
+eval frame().then(clear)
+expect fit() && named()
 viewport 1359 900
 wait window.innerWidth===1359
-eval clear()
-expect fit() && !named()
+eval frame().then(clear)
+expect fit() && named()
 viewport 1360 900
 wait window.innerWidth===1360
-eval clear()
+eval frame().then(clear)
 expect fit() && named()
 viewport 1366 900
 wait window.innerWidth===1366
-eval clear()
+eval frame().then(clear)
 expect fit() && named()
 viewport 1440 900
 wait window.innerWidth===1440
-eval clear()
+eval frame().then(clear)
 expect fit() && named()
 viewport 1499 900
 wait window.innerWidth===1499
-eval clear()
+eval frame().then(clear)
 expect fit() && named()
 viewport 1500 900
 wait window.innerWidth===1500
-eval clear()
+eval frame().then(clear)
 expect fit() && named()
 viewport 1536 900
 wait window.innerWidth===1536
-eval clear()
+eval frame().then(clear)
 expect fit() && named()
 viewport 1600 900
 wait window.innerWidth===1600
-eval clear()
+eval frame().then(clear)
 expect fit() && named()
 eval rename('Maximilianne')
 viewport 1000 900
 wait window.innerWidth===1000
-eval clear()
-expect fit() && true
+eval frame().then(clear)
+expect fit() && !named()
 viewport 1150 900
 wait window.innerWidth===1150
-eval clear()
+eval frame().then(clear)
 expect fit() && !named()
 viewport 1200 900
 wait window.innerWidth===1200
-eval clear()
+eval frame().then(clear)
 expect fit() && !named()
 viewport 1280 900
 wait window.innerWidth===1280
-eval clear()
+eval frame().then(clear)
 expect fit() && !named()
 shot 2387-header-1280
+viewport 1300 900
+wait window.innerWidth===1300
+eval frame().then(clear)
+expect fit() && named()
 viewport 1359 900
 wait window.innerWidth===1359
-eval clear()
-expect fit() && !named()
+eval frame().then(clear)
+expect fit() && named()
 viewport 1360 900
 wait window.innerWidth===1360
-eval clear()
+eval frame().then(clear)
 expect fit() && named()
 viewport 1366 900
 wait window.innerWidth===1366
-eval clear()
+eval frame().then(clear)
 expect fit() && named()
 shot 2387-header-1366
 viewport 1440 900
 wait window.innerWidth===1440
-eval clear()
+eval frame().then(clear)
 expect fit() && named()
 shot 2387-header-1440
 viewport 1499 900
 wait window.innerWidth===1499
-eval clear()
+eval frame().then(clear)
 expect fit() && named()
 viewport 1500 900
 wait window.innerWidth===1500
-eval clear()
+eval frame().then(clear)
 expect fit() && named()
 viewport 1536 900
 wait window.innerWidth===1536
-eval clear()
+eval frame().then(clear)
 expect fit() && named()
 shot 2387-header-1536
 viewport 1600 900
 wait window.innerWidth===1600
-eval clear()
+eval frame().then(clear)
 expect fit() && named()
+
+# one name and one other person leave room far below 1360 px, and the text steps drop their icons
+eval rename('Ed');Q('.shared-avatars').innerHTML='<button class="shared-avatar-jump"><span class="person-avatar">BE</span></button>';true
+viewport 1140 900
+wait window.innerWidth===1140
+eval frame().then(clear)
+expect fit() && named() && Q('#btn-post .btn-icon').getBoundingClientRect().width===0
+viewport 900 900
+wait window.innerWidth===900
+eval frame().then(clear)
+expect fit() && !named() && Q('#btn-post .btn-icon').getBoundingClientRect().width>0
+
+# narrowing the bar pixel by pixel takes the names away once, and every width settles at once
+viewport 1300 900
+wait window.innerWidth===1300
+eval window.sweep=async()=>{const bar=Q('.topbar-row');let was=named(),changes=0,bad=0;for(let w=1290;w>=1050;w-=2){bar.style.width=w+'px';await frame();const now=named();if(now!==was)changes++;if(!room())bad++;await frame();if(named()!==now)bad++;was=now;}bar.style.width='';await frame();return changes+' '+bad+' '+named();};true
+expect sweep() == 1 0 true
+
+# another person arriving is measured too, and the Filmed switch keeps its place when a step hides it
+eval rename('Maximilianne');Q('.shared-avatars').innerHTML='<button class="shared-avatar-jump"><span class="person-avatar">BE</span></button>'.repeat(3)+'+1';true
+viewport 1290 900
+wait window.innerWidth===1290
+eval frame().then(()=>{window.inSplit=named();return true})
+click #btn-production
+wait document.body.dataset.flowStep==='production'
+eval frame().then(clear)
+expect Q('#hide-shot-toggle').getBoundingClientRect().width===0 && named()===inSplit
+click #btn-split
+wait document.body.dataset.flowStep==='split'
+
+# a keystroke in the script neither measures nor repaints the bar
+viewport 1300 900
+wait window.innerWidth===1300
+sleep 600
+eval window.flips=0;new MutationObserver(r=>{flips+=r.length;}).observe(Q('.topbar-row'),{attributes:true,attributeFilter:['class']});true
+caret #rows .row .audio-cell .cell-editable
+type and some more words
+sleep 900
+expect flips === 0
+
+# leaving the shared script gives the bar back to the solo rules
+eval S.leave()
+wait !Q('.shared-trigger')
+expect !Q('.topbar-row').matches('.is-tight-bar, .is-short-steps')
