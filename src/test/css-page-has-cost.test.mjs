@@ -68,6 +68,12 @@ test("a page-wide :has() over the whole page is reached only through a subject t
   assert.deepEqual(offenders, []);
 });
 
+test("no rule on the page's own :has() names a cell's toolbar, which every edit would recheck in every beat", () => {
+  const named = cssRules(readBuiltCss().css).flatMap(rule => topLevel(rule.selector, /,/))
+    .filter(selector => /(?:^|[\s>+~,(])(?:html|body):has\(/.test(selector) && selector.includes(".mini-toolbar"));
+  assert.deepEqual(named, []);
+});
+
 test("the page-wide :has() check accepts child-only and guarded rules and rejects an unguarded one", () => {
   assert.equal(pageWideHas("body:has(> .writer:not([hidden])) .presence-carets"), false);
   assert.equal(pageWideHas("html:has(> body.panel-open)"), false);
