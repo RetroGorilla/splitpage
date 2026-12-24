@@ -59,6 +59,7 @@ export interface StrandEditingScript extends Omit<NativeScript, "roots" | "reade
     "showsHeading" | "narrationPieces" | "visualItems" | "shotAlternatives" | "pictureReferences" | "noticeBeat" |
     "historyBeat" | "refreshNotice" | "outline" | "rankedOrder" | "narrationPaint"> & {
     readonly beatBoundary: (id: string) => boolean;
+    readonly storedOutline: () => ReturnType<NativeScriptReader["outline"]>;
     readonly visualCells: (id: string) => readonly NativeEditingCell[];
   };
   readonly isStoredScript: () => boolean;

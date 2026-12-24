@@ -347,19 +347,19 @@ export function createCollaborationState(): CollaborationState {
     setOfflineClashes(clashes) {
       if (!current.active || !clashes.length) return;
       const entries = new Map(current.offlineClashes.map(entry => [entry.id, entry]));
-      for (const { id, mine, near, restore } of clashes) {
-        const words = mine ? id + "\n" + savedContent(mine) : "";
-        let offer = restoreOffers.get(words);
+      for (const { id, mine, near, restore, words } of clashes) {
+        const saved = mine ? id + "\n" + savedContent(mine) : "";
+        let offer = restoreOffers.get(saved);
         // why: the unacknowledged words come back on reconnect, and must not replace another card or return once answered
-        if (!offer && restore && words) {
+        if (!offer && restore && saved) {
           offer = { key: id + "#restore" + offered++, closed: false };
-          restoreOffers.set(words, offer);
+          restoreOffers.set(saved, offer);
         }
         if (offer?.closed) continue;
         const key = offer?.key ?? id;
         const previous = entries.get(key);
         const restored = !!(previous?.restored && previous.mine && mine && savedContent(previous.mine) === savedContent(mine));
-        entries.set(key, Object.freeze({ id: key, mine, ...(near === undefined ? {} : { near }), ...(offer && { restore: true }), restored }));
+        entries.set(key, Object.freeze({ id: key, mine, ...(near === undefined ? {} : { near }), ...(offer && { restore: true }), ...(words && { words }), restored }));
       }
       update({ ...current, offlineClashes: Object.freeze([...entries.values()]) });
     },

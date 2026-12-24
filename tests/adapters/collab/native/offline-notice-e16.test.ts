@@ -21,7 +21,7 @@ function scoreHistory(history: NoticeHistory, play = playNoticeCommand) {
   const state = noticeSeed(history.initial), ids = new Map<string, string>();
   const copies = Array.from({ length: history.copies }, (_, person) => noticeCopy(state, 101 + person, true));
   const checked = copies.map(() => noticeCommandWitness());
-  const ledger = new NoticeHistoryLedger(copies.length), outcomes = new Set<string>(), failures: string[] = [];
+  const ledger = new NoticeHistoryLedger(copies.length), outcomes = new Set<string>(), failures: string[] = [], words: string[] = [];
   let issued = 0, deliveries = 0;
   try {
     for (const { offline, steps, order = copies.map((_, index) => index) } of history.stretches) {
@@ -60,9 +60,11 @@ function scoreHistory(history: NoticeHistory, play = playNoticeCommand) {
       const losses = ledger.losses().filter(loss => !retainedByUndo(loss));
       const named = new Map([...ids].map(([label, id]) => [id, label]));
       for (const [person, copy] of copies.entries()) {
-        const notices = copy.offlineNotice(offline.includes(person) ? "returning" : "online");
+        const listed = copy.offlineNotice(offline.includes(person) ? "returning" : "online");
+        const notices = listed.filter(clash => !clash.words);
+        for (const clash of listed) if (clash.words) words.push(`${history.name}: ${clash.words.record} ${clash.words.text}`);
         if (!offline.includes(person)) {
-          assert.deepEqual(notices, [], history.name);
+          assert.deepEqual(listed, [], history.name);
           continue;
         }
         const personal = losses.filter(loss => loss.person === person);
@@ -84,7 +86,7 @@ function scoreHistory(history: NoticeHistory, play = playNoticeCommand) {
       }
       ledger.inSyncNow();
     }
-    return { issued, deliveries, outcomes: [...outcomes], failures };
+    return { issued, deliveries, outcomes: [...outcomes], failures, words };
   } finally { copies.forEach(copy => copy.close()); }
 }
 
@@ -93,6 +95,7 @@ test("E16's 85 named and 240 generated histories use the product offline notice"
     Array.from({ length: 120 }, (_, seed) => generatedHistory(seed, copies)))];
   assert.deepEqual(groups.map(group => group.length), [85, 120, 120]);
   const differed = new Set(["text erase / offline 1", "sole segment narration / offline 0", "scene head / offline 0"]);
+  const words: string[] = [];
   const summaries = groups.map(group => {
     let commands = 0, deliveries = 0, banners = 0, falseBanners = 0, hits = 0, misses = 0;
     for (const history of group) {
@@ -104,6 +107,7 @@ test("E16's 85 named and 240 generated histories use the product offline notice"
       hits += result.outcomes.filter(outcome => outcome.startsWith("hit/")).length;
       misses += result.outcomes.filter(outcome => outcome.startsWith("miss/")).length;
       assert.deepEqual(result.failures, [], history.name);
+      words.push(...result.words);
       if (differed.has(history.name)) t.diagnostic(JSON.stringify([history.name, result.outcomes]));
     }
     return { commands, deliveries, banners, falseBanners, hits, misses };
@@ -112,6 +116,13 @@ test("E16's 85 named and 240 generated histories use the product offline notice"
     { commands: 202, deliveries: 174, banners: 31, falseBanners: 1, hits: 34, misses: 10 },
     { commands: 6352, deliveries: 544, banners: 78, falseBanners: 23, hits: 89, misses: 8 },
     { commands: 6376, deliveries: 1504, banners: 78, falseBanners: 23, hits: 89, misses: 8 }
+  ]);
+  // why: the scores above cover beats; each row here is a name typed offline in a heading someone else removed
+  assert.deepEqual(words, [
+    "heading name insert / offline 1: heading mΩno", "heading name erase / offline 1: heading mo",
+    "embedded heading flag versus rename / offline 1: heading mΩno", "embedded heading delete versus rename / offline 1: heading mΩno",
+    "head heading flag versus rename / offline 1: heading sΩtu", "head heading delete versus rename / offline 1: heading sΩtu",
+    "scene name / offline 1: heading mΩno"
   ]);
   t.diagnostic(JSON.stringify(summaries));
 });

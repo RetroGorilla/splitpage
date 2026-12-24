@@ -26,10 +26,17 @@ export interface OfflineSavedBeat extends OfflineBeatReading {
   };
 }
 
+export interface OfflineWords {
+  readonly record: "heading" | "comment" | "reply" | "item" | "shot" | "thumbnail" | "title" | "person";
+  readonly field: string;
+  readonly text: string;
+}
+
 export interface OfflineClash {
   readonly id: string;
   readonly mine: OfflineSavedBeat | null;
   readonly near?: string;
+  readonly words?: OfflineWords;
   readonly restore?: true;
 }
 

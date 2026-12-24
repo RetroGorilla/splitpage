@@ -1655,6 +1655,9 @@ cache had already discarded temporary text created and deleted wholly offline, a
 
 On reconnecting, a copy compares its own state with the merged result, per beat, and lists beats it changed that
 someone else changed or removed. "Put it back" makes a fresh beat from what the person had, as one undo step (E12).
+The same journal keeps the text a person last wrote in a heading name, comment, reply, item, shot, thumbnail, title or
+person's name. If that record is gone after reconnecting, the notice lists the words to copy, and nothing is written
+back to the script ([#2653](https://github.com/RetroGorilla/splitpage/issues/2653)).
 
 - **Counts** (E16, kept records, 85 named and 240 generated histories), with the person's own journal of pending
   edits: 46 false banners of 325, 26 misses of 238 losses (appendix I).

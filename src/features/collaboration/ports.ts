@@ -37,6 +37,8 @@ export interface OfflineReviewPorts {
   readonly collaboration: Pick<CollaborationState, "snapshot" | "onChange" | "dismissOfflineClashes">;
   readonly document: Pick<DocumentReader, "onChange" | "numbering">;
   readonly readBeat: (id: string) => OfflineBeatReading | null;
+  readonly readWords: (id: string, text: string) => string | null;
+  readonly sanitize: (html: string) => string;
   readonly revealBeat: (id: string) => void;
   readonly putBack: (entry: OfflineClashEntry) => boolean;
 }

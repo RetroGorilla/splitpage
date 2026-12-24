@@ -327,11 +327,12 @@ test("a peer change read before the next command does not become a local pending
   }
 });
 
-test("a heading rename writes without adding a beat to the journal", () => {
+test("a heading rename adds its name and no beat to the journal", () => {
   const copy = noticeCopy(noticeSeed(base), 2, true);
   try {
     assert.equal(copy.commands.renameHeading(noticeRange(copy, "H", "name", 0, 3), "Scene").kind, "written");
-    assert.deepEqual(copy.pendingEdits?.data(), { through: 0, entries: [] });
+    assert.deepEqual(copy.pendingEdits?.data(), { through: 1, entries: [],
+      words: [{ id: JSON.stringify(["headings", "H", "name"]), first: 1, last: 1, before: "mno", after: "Scene", beat: "E", next: "I" }] });
   } finally { copy.close(); }
 });
 
@@ -353,9 +354,10 @@ test("a heading cut at the start of the script has no displaced-text predecessor
   const copy = noticeCopy(noticeSeed(base), 2, true);
   try {
     assert.equal(copy.commands.createHeading(noticeRange(copy, "A", "narration", 0), "start", "Start").kind, "written");
-    const before = copy.pendingEdits?.data();
+    const before = copy.pendingEdits?.data().entries;
     assert.equal(copy.commands.removeHeading("start").kind, "written");
-    assert.deepEqual(copy.pendingEdits?.data(), before);
+    assert.deepEqual(copy.pendingEdits?.data().entries, before);
+    assert.deepEqual(copy.offlineNotice("returning"), []);
   } finally { copy.close(); }
 });
 

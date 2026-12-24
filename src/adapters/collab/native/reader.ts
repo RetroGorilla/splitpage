@@ -669,6 +669,7 @@ export class NativeScriptReader {
       if (name === entry.name) continue;
       this.outlineEntries = Object.freeze(this.outlineEntries.map((value, at) => at === index ? Object.freeze({ kind: "heading" as const, id, name }) : value));
       this.pendingHeadings.add(id);
+      if (this.noticeBeats) this.noticeLayout = true;
     }
     this.dirtyBeats.clear(); this.dirtyHeadings.clear();
   }

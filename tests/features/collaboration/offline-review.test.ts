@@ -4,6 +4,7 @@ import { readFileSync } from "node:fs";
 import { jsdomWindow } from "../editing/jsdom.mjs";
 import { createCollaborationState } from "../../../src/application/collaboration/state.ts";
 import type { OfflineSavedBeat } from "../../../src/application/collaboration/offline-clashes.ts";
+import { NO_CHANGES } from "../../../src/application/session/change-set.ts";
 import { deriveDocumentNumbering } from "../../../src/core/document/numbering.ts";
 import { createOfflineReview } from "../../../src/features/collaboration/offline-review.ts";
 
@@ -22,6 +23,8 @@ test("a refused put-back can be retried and restoring cannot be repeated by a st
       collaboration: owner,
       document: { onChange: () => () => {}, numbering: () => deriveDocumentNumbering({ rows: [] }) },
       readBeat: () => null,
+      readWords: () => assert.fail("No words were lost"),
+      sanitize: String,
       revealBeat: () => assert.fail("The beat was removed"),
       putBack: entry => owner.restoreOfflineClash(entry, () => {
         attempts++;
@@ -80,6 +83,62 @@ test("a refused put-back can be retried and restoring cannot be repeated by a st
       owner.dismissOfflineClashes();
       assert.equal(dialog.hidden, true);
       assert.equal(document.getElementById("collab-offline-banner")?.hidden, true);
+    } finally { view.dispose(); }
+  });
+});
+
+test("lost words are listed to copy, and the row goes when they are back in the script", () => {
+  const page = readFileSync(new URL("../../../src/page.html", import.meta.url), "utf8");
+  usingWindow(page, (window, document) => {
+    const owner = createCollaborationState(), live = new Map<string, string>();
+    let changed = () => {};
+    const view = createOfflineReview(window, {
+      collaboration: owner,
+      document: { onChange: listener => { changed = () => { listener({ kind: "remote", epoch: 1, generation: 1, changes: NO_CHANGES }); }; return () => {}; }, numbering: () => deriveDocumentNumbering({ rows: [] }) },
+      readBeat: () => null,
+      readWords: id => live.get(id) ?? null,
+      sanitize: html => html.replace(/<script>.*<\/script>/, ""),
+      revealBeat: () => assert.fail("Nothing to show"),
+      putBack: () => assert.fail("Words are only copied")
+    });
+    const banner = document.getElementById("collab-offline-banner"), dialog = document.getElementById("offline-review");
+    const summary = () => document.getElementById("collab-offline-summary")?.textContent;
+    const cards = () => [...document.querySelectorAll("#offline-review .merge-entry")].map(card =>
+      [card.querySelector(".offline-review-beat"), ...card.querySelectorAll(".merge-side-body")].map(part => part?.textContent));
+    const gone = "Removed while you were offline";
+    try {
+      owner.enter();
+      const note = { id: "note", mine: null, words: { record: "item", field: "notes", text: "<b>two\nlines" } } as const;
+      owner.setOfflineClashes([
+        note,
+        { id: "comment", mine: null, words: { record: "comment", field: "body", text: "<b>Bold</b> words<script>x</script>" } }
+      ]);
+      assert.equal(summary(), "2 changes to review");
+      document.getElementById("collab-offline-review")?.click();
+      assert.deepEqual(cards(), [["Removed item", "Notes<b>two\nlines", gone], ["Removed comment", "Bold words", gone]]);
+      assert.equal(dialog?.querySelector(".offline-review-restore"), null);
+      assert.ok([...document.querySelectorAll<HTMLElement>("#offline-review .jump-link")].every(jump => jump.hidden));
+
+      live.set("note", "older words");
+      changed();
+      assert.deepEqual(cards()[0], ["Changed item", "Notes<b>two\nlines", "Notesolder words"]);
+      live.set("note", "<b>two\nlines");
+      changed();
+      assert.deepEqual(cards(), [["Removed comment", "Bold words", gone]]);
+      assert.equal(summary(), "1 change to review");
+      live.set("note", "edited after it came back");
+      changed();
+      assert.equal(cards().length, 1);
+      live.delete("note");
+      changed();
+      assert.deepEqual(cards(), [["Removed comment", "Bold words", gone]]);
+      assert.equal(summary(), "1 change to review");
+      owner.setOfflineClashes([note]);
+      assert.equal(cards().length, 2);
+      live.set("note", "<b>two\nlines").set("comment", "<b>Bold</b> words<script>x</script>");
+      changed();
+      assert.equal(banner?.hidden, true);
+      assert.equal(dialog?.hidden, true);
     } finally { view.dispose(); }
   });
 });
