@@ -44,7 +44,12 @@ expect document.activeElement===Q('#file-conflict-reload')
 eval handle.getFile=async()=>{throw Error('Read refused')};true
 wait performance.now()>=canChooseAt
 key Enter
-wait Q('#file-conflict-modal').hidden && Q('#toast-host').textContent.includes('Could not re-read that file.')
+wait Q('#toast-host').textContent.includes('Could not re-read that file.')
+eval frame()
+expect !Q('#file-conflict-modal').hidden && Q('#file-conflict-modal').contains(document.activeElement)
+expect Q('#file-conflict-modal').contains((p=>document.elementFromPoint(p.left+p.width/2,p.top+p.height/2))(Q('#file-conflict-cancel').getBoundingClientRect()))
+click #file-conflict-cancel
+wait Q('#file-conflict-modal').hidden
 expect hasIdentityDraft()
 eval handle.getFile=async()=>file();true
 key Escape
