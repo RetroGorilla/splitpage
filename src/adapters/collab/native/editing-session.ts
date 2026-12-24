@@ -780,7 +780,7 @@ export function openEditingSession<S extends NativeEditingScript>(
       }
     }),
     offlineNotice: (connection: "returning" | "online" | "restored") => connection === "online" || !journal ? []
-      : connection === "restored" ? [...compareNativeRestoreNotice(journal.pending(), script.reader), ...lostNativeWords(journal.lostWords(), true)]
+      : connection === "restored" ? [...compareNativeRestoreNotice(journal.pending(), script.reader), ...lostNativeWords(journal.lostWords(true), true)]
       : [...compareNativeOfflineNotice(journal.pending(), script.reader), ...lostNativeWords(journal.lostWords())],
     subscribe(listener: ChangeListener): () => void {
       if (closing) return () => undefined;

@@ -75,12 +75,13 @@ export function nativeWordsOf({ id, after }: NativeWordEdit): OfflineWords | nul
 }
 
 // why: an edit that only erased or formatted text left no new words to give back
-export function nativeWordsAdded({ id, before, after }: NativeWordEdit): boolean {
+function wordsAdded({ id, before, after }: NativeWordEdit): boolean {
   const root = wordsPlace(id)?.root, html = root === "comments" || root === "replies";
   const [old, now] = [before ?? "", after ?? ""].map(text => html ? text.replace(/<[^>]*>/g, "") : text) as [string, string];
-  let kept = 0;
-  for (const letter of old.split("")) if (letter === now[kept]) kept++;
-  return kept < now.length;
+  let start = 0, end = 0;
+  while (start < now.length && now[start] === old[start]) start++;
+  while (end < now.length && now[now.length - 1 - end] === old[old.length - 1 - end]) end++;
+  return now.length > old.length || start + end < now.length;
 }
 
 // why: Format 4 leaves archived beats out of its outline, and a heading above them keeps its name in the archive
@@ -180,12 +181,12 @@ export function openNativeWordEdits({ roots, reader }: WordScript, saved: readon
       const place = wordsPlace(id);
       return place && (held(place, text) ? text : read(place));
     },
-    lost(): readonly NativeWordEdit[] {
+    lost(added = false): readonly NativeWordEdit[] {
       const listed = new Set<string>();
       return [...edits.values()].filter(edit => {
         const { id, before, after } = edit;
         const place = wordsPlace(id);
-        if (!after || after === before || !place || read(place) !== null || !removed(place, edit) || held(place, after)) return false;
+        if (!after || after === before || !place || read(place) !== null || !removed(place, edit) || held(place, after) || added && !wordsAdded(edit)) return false;
         const row = JSON.stringify([place.root, place.field, after]);
         return !listed.has(row) && !!listed.add(row);
       });

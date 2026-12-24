@@ -373,6 +373,41 @@ for (const format of FORMATS) for (const loss of STORED) test(`${format}, ${loss
   }
 });
 
+for (const format of FORMATS) test(`${format}: a short replacement is listed after a restore, one erased span or a format change is not`, t => {
+  const cases = [
+    ["Ask the store whether it is not broken", "no", true], ["Can we cut this part? It feels slow", "cut it", true],
+    ["aaa", "aaaa", true], ["one two three", "one three", false], ["one two three", "two three", false],
+    ["one two three", "one", false], ["aaa", "aa", false], ["one two", "<strong>one</strong> two", false], ["one two", "<strong>one</strong>", false]
+  ] as const;
+  for (const [before, after, listed] of cases) {
+    const { ann, ben, version } = people(t, format);
+    COMMENT.write(ann, before);
+    meet(ann, ben);
+    ann.pendingEdits?.clearThrough(ann.pendingEdits.confirmationPoint());
+    COMMENT.write(ann, after);
+    const { update } = prepareNativeHistoryRestore(ben.encodeState(), version);
+    assert.ok(update);
+    receive(ann, update);
+    assert.equal(told(ann).length, 1, after);
+    assert.equal(ann.offlineNotice("restored").length, Number(listed), before + " -> " + after);
+  }
+});
+
+for (const format of FORMATS) test(`${format}: words typed into one item are listed when another item was shortened to the same text`, t => {
+  const { ann, ben, version } = people(t, format);
+  set(ann, "tags", item(ann), { notes: "broken lamp" });
+  const other = written(ann.commands.changeRegistry({ kind: "create", collection: "tags", fields: { name: "Mug", cat: "prop" } }));
+  assert.ok("created" in other && typeof other.created === "string");
+  meet(ann, ben);
+  ann.pendingEdits?.clearThrough(ann.pendingEdits.confirmationPoint());
+  set(ann, "tags", item(ann), { notes: "broken" });
+  set(ann, "tags", other.created, { notes: "broken" });
+  const { update } = prepareNativeHistoryRestore(ben.encodeState(), version);
+  assert.ok(update);
+  receive(ann, update);
+  assert.deepEqual(ann.offlineNotice("restored").map(clash => clash.words && wordsRow(clash.words)), [row(ITEM_NOTES, "broken")]);
+});
+
 const DOUBLES = [
   { name: "item", add: (session: Session) => { written(session.commands.changeRegistry({ kind: "create", collection: "tags", fields: { name: "Mug", cat: "prop" } })); },
     find: (session: Session) => session.document().productionTags.find(tag => tag?.name === "Mug"), collection: "tags" },

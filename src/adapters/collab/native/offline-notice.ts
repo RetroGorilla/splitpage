@@ -5,7 +5,7 @@ import type { NativeNoticeEffects } from "./notice-effects.ts";
 import type { NativePendingEdit, NativeSavedBeat } from "./pending-edits.ts";
 import type { NativeReadBeat, NativeScriptReader } from "./reader.ts";
 import { deepFrozen, sameNativeValue } from "./values.ts";
-import { nativeWordsAdded, nativeWordsOf } from "./word-edits.ts";
+import { nativeWordsOf } from "./word-edits.ts";
 import type { NativeWordEdit } from "./word-edits.ts";
 
 export type NativeClashKind = "narration" | "visual" | "marks" | "record" | "join" |
@@ -24,7 +24,7 @@ export interface NativeOfflineClash {
 
 export function lostNativeWords(edits: readonly NativeWordEdit[], restore = false): readonly NativeOfflineClash[] {
   return edits.flatMap(edit => {
-    const words = restore && !nativeWordsAdded(edit) ? null : nativeWordsOf(edit);
+    const words = nativeWordsOf(edit);
     return words ? [Object.freeze({ id: edit.id, kinds: Object.freeze(["words"] as const), mine: null, merged: null,
       possibleRemoval: true, words, ...(restore && { restore: true as const }) })] : [];
   });
