@@ -7,6 +7,7 @@ wait W.on()
 eval at('a',0)
 press # X
 key Backspace
+wait F.state().rows[0].audioText === '# Title'
 expect F.state().rows[0].audioText === '# Title' && F.state().sections === undefined
 expect document.querySelector('.wr-beat[data-id="a"]').classList.contains('is-pending-heading')
 expect parseFloat(getComputedStyle(document.querySelector('.wr-beat[data-id="a"]')).fontSize) > parseFloat(getComputedStyle(document.querySelector('.wr-beat[data-id="b"]')).fontSize)
