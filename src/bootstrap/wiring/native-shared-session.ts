@@ -367,7 +367,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
       input = null;
       try { unmountRecords?.(); } finally { unmountInput?.dispose(); }
     },
-    settle: explicitLeave => input?.settle(!!explicitLeave) ?? null,
+    settle: () => input?.settle() ?? null,
     // why: background captures flush buffered typing quietly without forcing an active heading rename to leave
     flushForCapture: () => input?.finish(undefined, true, true) ?? null,
     isComposing: () => input?.composing() ?? false,
