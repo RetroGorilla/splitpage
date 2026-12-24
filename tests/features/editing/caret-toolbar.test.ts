@@ -183,11 +183,15 @@ test("caret toolbar mount: a cell redrawn under the typing keeps its new toolbar
 test("caret toolbar mount: scrolls and resizes within a frame place once", () => {
   const p = page();
   p.caret("cell1", 5);
+  const bar = p.byId("bar1");
+  assert.equal(bar.style.getPropertyValue("--caret-max-height"), "724px");
   p.win.dispatchEvent(new p.win.Event("scroll"));
   p.win.dispatchEvent(new p.win.Event("scroll"));
+  Object.defineProperty(p.win, "innerHeight", { configurable: true, value: 430 });
   p.win.dispatchEvent(new p.win.Event("resize"));
   assert.equal(p.frames.length, 1);
   assert.ok(p.runFrames() > 0);
+  assert.equal(bar.style.getPropertyValue("--caret-max-height"), "354px");
   p.dispose();
 });
 
