@@ -99,6 +99,7 @@ function clearDropMarkers() {
     r.classList.remove("drop-before", "drop-after", "is-dragging");
     r.removeAttribute("draggable");
   });
+  document.querySelectorAll("#rows .section-drop-before").forEach(function (header) { header.classList.remove("section-drop-before"); });
   document.querySelectorAll("#rows .visual-cell.drag-over").forEach(function (c) {
     c.classList.remove("drag-over");
   });
