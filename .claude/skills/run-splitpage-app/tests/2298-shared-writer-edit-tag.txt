@@ -1,0 +1,60 @@
+open
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.W=window.__writerFlowTest;window.Q=s=>document.querySelector(s);window.tag=(cat,name)=>'<span class="tag-anchor" data-tag-cat="'+cat+'" data-tag-name="'+name+'" contenteditable="false">'+name+'</span>';window.html=t=>t.replace(/\//g,'<br>').replace(/\[([^\]]+)\]/g,(m,n)=>tag('prop',n)).replace(/~([^~]+)~/g,(m,n)=>tag('vfx',n));window.plain=h=>{const d=document.createElement('div');d.innerHTML=h;d.querySelectorAll('br').forEach(n=>n.replaceWith('/'));d.querySelectorAll('.tag-anchor').forEach(n=>{const s=n.dataset.tagCat==='prop'?['[',']']:['~','~'];n.replaceWith(s[0]+(n.hasAttribute('data-tag-editing')?'=':'')+n.textContent+s[1])});return d.textContent.replace(/\u00a0/g,' ').replace(/\u200b/g,'')};window.words=()=>F.state().rows.map(r=>plain(r.audioText||'')).join('¶');true
+eval window.H=()=>Q('#writer-doc');window.look=()=>{const s=getSelection(),h=H();if(!s.rangeCount||!h.contains(s.anchorNode)||!h.contains(s.focusNode))return 'the caret is outside';if(!h.contains(document.activeElement))return 'the focus is outside';const c=h.cloneNode(true),r=s.getRangeAt(0),twin=n=>{const p=[];for(;n!==h;n=n.parentNode)p.unshift([...n.parentNode.childNodes].indexOf(n));return p.reduce((x,i)=>x.childNodes[i],c)},a=twin(r.startContainer),b=twin(r.endContainer),m=document.createRange();m.setStart(b,r.endOffset);m.insertNode(document.createTextNode(s.isCollapsed?'|':'>'));if(!s.isCollapsed){m.setStart(a,r.startOffset);m.insertNode(document.createTextNode('<'))}[...c.querySelectorAll('.wr-beat')].slice(1).forEach(x=>x.prepend('¶'));return plain(c.innerHTML)};true
+eval window.load=(name,...texts)=>{if(W.on())Q('#wr-close').click();return F.openFile(new File([JSON.stringify({schema:5,title:name,paragraphsDecided:true,rows:texts.map((t,i)=>({id:'r'+(i+1),audioText:html(t.replace('^','')),visualText:'See '+html('[glow]'),paragraphStart:!i||t[0]==='^'}))})],name+'.splitpage')).then(()=>true)};window.B=()=>Q('#tag-edit-action');window.good=()=>W.check().join();true
+eval window.at=(id,i,dx=0)=>{const n=Q('#writer-doc .wr-beat[data-id="'+id+'"]'),r=(i<0?n:n.querySelectorAll('.tag-anchor')[i]).getBoundingClientRect();return {x:(i<0?r.left+30:r.left+r.width/2)+dx,y:r.top+r.height/2}};window.edit=()=>!B().hidden&&B().textContent==='Edit tag';true
+eval window.S=window.__sharedTest;window.words=()=>S.read().app.rows.map(r=>plain(r.audioText||'')).join('¶');window.same=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.peer=S.nativePeer;window.told=()=>[...document.querySelectorAll('#toast-host .toast')].some(x=>x.textContent.includes("Tag edit wasn't applied because the text changed."));true
+eval load('Shared','First','^One [glow] two','^Last [glow] line')
+wait F.state().title==='Shared'
+eval S.enter()
+wait S.read().peer!==null&&same()
+click #btn-write
+wait W.on()
+mouse click at('r2',0)
+wait edit()
+click #tag-edit-action
+wait B().textContent==='Done'
+press cu
+expect peer.type('r2',0,'Now ').kind==='written'
+press p
+wait look()==='First¶Now One [=cup|] two¶Last [glow] line'
+expect peer.split('r1',2).kind==='written'
+press s
+wait look()==='Fi¶rst¶Now One [=cups|] two¶Last [glow] line'
+expect peer.removeBeat('r1').kind==='written'
+key ArrowLeft
+press y
+wait look()==='rst¶Now One [=cupy|s] two¶Last [glow] line'
+expect words()==='rst¶Now One [glow] two¶Last [glow] line'
+key Enter
+wait look()==='rst¶Now One [cupys]| two¶Last [cupys] line'
+wait words()==='rst¶Now One [cupys] two¶Last [cupys] line'&&same()
+press z
+wait look()==='rst¶Now One [cupys]z| two¶Last [cupys] line'&&same()
+key ctrl KeyZ
+wait look()==='rst¶Now One [cupys]| two¶Last [cupys] line'&&same()
+key ctrl KeyZ
+wait look()==='rst¶Now One [glow]| two¶Last [glow] line'&&same()
+mouse click at('r2',0)
+wait edit()
+click #tag-edit-action
+wait B().textContent==='Done'
+press lost
+expect peer.delete('r2',9,11).kind==='written'
+wait told()&&B().hidden
+wait look()==='rst¶Now One [gw]| two¶Last [glow] line'
+press ok
+wait look()==='rst¶Now One [gw]ok| two¶Last [glow] line'&&same()
+mouse click at('r2',0)
+wait edit()
+click #tag-edit-action
+wait B().textContent==='Done'
+press gone
+expect peer.removeBeat('r2').kind==='written'
+wait look()==='rst|¶Last [glow] line'
+expect B().hidden
+press !
+wait look()==='rst!|¶Last [glow] line'&&same()
+wait W.check().join()===''
+quit

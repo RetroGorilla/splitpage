@@ -340,7 +340,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     }
   });
   let paintedTitle = documentReader.current()?.title;
-  const restingSelection = native.trackNarrationPeerSelection(() => draft || awaitsNativeCaret() || !paintIsCurrent() ? null : readRestingSelection());
+  const restingSelection = native.trackNarrationPeerSelection(() => draft || awaitsNativeCaret() || !paintIsCurrent() || currentPlainTags()?.heldBeat() ? null : readRestingSelection());
   const stopPaint = session.subscribe(change => {
     if (sharedSession() || currentRowsRender()) repaintWriterAfterPublish();
     const title = documentReader.current()?.title ?? "";
