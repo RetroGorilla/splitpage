@@ -108,6 +108,8 @@ key Enter
 wait items()==='Mug'
 key ctrl KeyS
 wait saved().productionTags.length===1
+# leaving the page while the save is still finishing would ask first
+wait !asks()
 
 # ===== the file, opened again after the page was closed ===========================
 eval sessionStorage.setItem('setup',setup.toString());sessionStorage.setItem('body',body);true

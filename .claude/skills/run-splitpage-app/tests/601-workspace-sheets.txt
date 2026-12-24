@@ -160,6 +160,8 @@ expect brow('bs3').querySelector('.broll-sheet-notes-input').value === 'Steam at
 # ---- 3. columns: resize, reorder, Reset columns ---------------------------
 click #workspace .sheet-tab[data-view-id="items"]
 wait __tab() === 'items' && !!document.querySelector('#workspace th[data-col-id="status"] .col-resizer')
+# the tab slides in, so the resizer is only where it will be pressed once that ends
+wait !document.getElementById('workspace').getAnimations({ subtree: true }).some(function (a) { return a.playState === 'running'; })
 expect document.querySelector('#workspace .sheet-reset').hidden
 eval window.__w0 = document.querySelector('#workspace th[data-col-id="item"]').getBoundingClientRect().width; true
 eval window.__grip = function () { var r = document.querySelector('#workspace th[data-col-id="item"] .col-resizer').getBoundingClientRect(); return { x: r.left + r.width / 2, y: r.top + r.height / 2 }; }; window.__g = __grip(); true
