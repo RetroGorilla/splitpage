@@ -139,10 +139,10 @@ test("every text box in the b-roll, comments, gallery and tags features saves th
 });
 
 function redrawSubmits(files: readonly { name: string; text: string }[], roots: readonly string[]): string[] {
-  const functions = new Map<string, ts.FunctionDeclaration>();
+  const functions = new Map<string, ts.FunctionDeclaration[]>();
   for (const file of files) {
     const source = ts.createSourceFile(file.name, file.text, ts.ScriptTarget.Latest, true);
-    for (const statement of source.statements) if (ts.isFunctionDeclaration(statement) && statement.name) functions.set(statement.name.text, statement);
+    for (const statement of source.statements) if (ts.isFunctionDeclaration(statement) && statement.name) functions.set(statement.name.text, [...functions.get(statement.name.text) ?? [], statement]);
   }
   const visited = new Set<string>(), submits: string[] = [];
   function walk(node: ts.Node): void {
@@ -162,8 +162,7 @@ function redrawSubmits(files: readonly { name: string; text: string }[], roots: 
   function reach(name: string): void {
     if (visited.has(name)) return;
     visited.add(name);
-    const fn = functions.get(name);
-    if (fn?.body) walk(fn.body);
+    for (const fn of functions.get(name) ?? []) if (fn.body) walk(fn.body);
   }
   for (const root of roots) reach(root);
   return submits;
