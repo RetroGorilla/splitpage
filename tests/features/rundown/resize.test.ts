@@ -7,7 +7,8 @@ import type { ValidatedDocument } from "../../../src/core/document/validated.ts"
 import { productionReaders } from "../../../src/bootstrap/document-ports.ts";
 import { cellOf } from "../../../src/bootstrap/richtext.ts";
 import { paintTargetOverlay, startTarget, targetOverlayParts } from "../../../src/features/rundown/target.ts";
-import { renderRundown, rundownLayout, rundownTicks, startRundown } from "../../../src/features/rundown/rundown.ts";
+import { renderRundown, rundownLayout, startRundown } from "../../../src/features/rundown/rundown.ts";
+import { rundownTicks } from "../../../src/features/rundown/ticks.ts";
 import type { RundownPorts } from "../../../src/features/rundown/ports.ts";
 import { fakeActions, fakeDocument, fakeEdits, fakeNotices, fakePreferenceChanges } from "../fakes.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
