@@ -277,10 +277,22 @@ test("comments: editing a reply survives an unchanged reply on disk", () => {
   assert.deepEqual(mergedThread({ replies: [original] }, { replies: [edited] }, {}).replies, [edited]);
 });
 
-test("comments: reopening clears the resolution and its metadata", () => {
+test("comments: an existing resolution still wins over reopening", () => {
   const result = mergedThread({ resolved: true, resolvedBy: "Bo", resolvedAt: at(1) },
     { resolved: false, resolvedBy: null, resolvedAt: null, updatedAt: at(2) }, {});
-  assert.deepEqual([result.resolved, result.resolvedBy, result.resolvedAt], [false, null, null]);
+  assert.deepEqual([result.resolved, result.resolvedBy, result.resolvedAt], [true, "Bo", at(1)]);
+});
+
+test("comments: B-roll, title and thumbnail conflict cards keep an existing resolution", () => {
+  for (const record of [
+    { list: "brollShots", id: "shot", field: "notes" },
+    { list: "titles", id: "title", field: "text" },
+    { list: "thumbnails", id: "thumb", field: "note" }
+  ]) {
+    const result = mergedThread({ kind: "conflict", field: "record", conflictRecord: record,
+      resolved: true, resolvedBy: "Ada", resolvedAt: at(1) }, { resolved: false, resolvedBy: null, resolvedAt: null }, {});
+    assert.deepEqual([result.resolved, result.resolvedBy, result.resolvedAt], [true, "Ada", at(1)], record.list);
+  }
 });
 
 test("comments: clearing an assignee survives an unchanged assignee on disk", () => {
@@ -316,7 +328,7 @@ test("comments: a competing resolution wins over reopening with its own metadata
   assert.deepEqual([result.resolved, result.resolvedBy, result.resolvedAt], [true, "Bo", at(2)]);
 });
 
-test("comments: competing bodies keep the disk text live and the local text in cards across replays", () => {
+test("comments: competing bodies keep the disk text live and give matching cards the same id", () => {
   const before = { replies: [reply("r1", at(1))] };
   const mine = {
     body: "<b>Local note</b>", author: "Ada", updatedAt: at(2),
@@ -340,17 +352,24 @@ test("comments: competing bodies keep the disk text live and the local text in c
     assert.deepEqual(cards.map(c => c.conflictRecord), [
       { list: "comments", id: "c1", field: "body", beatId: "r1" }, { list: "comments", id: "c1", field: "body", replyId: "r1", beatId: "r1" }
     ]);
-    const result = { rows: [], comments: [...merged, ...cards] };
-    for (const original of [side(mine), side(theirs)]) {
-      for (const [m, t] of [[original, result], [result, original]] as const) {
-        conflicts.length = 0;
-        const replay = mergeComments(base, m, t, undefined, conflicts);
-        assert.deepEqual(conflicts, []);
-        assert.equal(replay.find(c => c.id === "c1")?.body, "Disk note");
-        assert.equal(replay.find(c => c.id === "c1")?.replies?.[0]?.body, "Disk reply");
-        assert.deepEqual(replay.filter(c => c.kind === "conflict"), cards);
-      }
-    }
+    assert.equal(new Set(cards.map(c => c.id)).size, 2);
+    const otherPorts = { ...ports, ids: { ...ports.ids, id: () => "different-id" } };
+    assert.deepEqual(conflicts.map(c => conflictComment(c, otherPorts).id), cards.map(c => c.id));
+  }
+});
+
+test("comments: a one-sided restore wins even with the restored words on the other side's cards", () => {
+  const side = (note: string, text: string) => ({ rows: [], comments: [cm("c1", { body: note, replies: [{ ...reply("r1", at(1)), body: text }] })] });
+  const original = side("Original note", "Original reply"), mine = side("My note", "My reply"), disk = side("Disk note", "Disk reply");
+  const conflicts: MergeConflict[] = [];
+  const thread = mergeComments(original, mine, disk, undefined, conflicts);
+  const ports = { ids: countingIds(), clock: fixedClock, editor: () => EDITOR };
+  const before = { rows: [], comments: [...thread, ...conflicts.map(conflict => conflictComment(conflict, ports))] };
+  for (const [m, t] of [[before, mine], [mine, before]] as const) {
+    conflicts.length = 0;
+    const restored = mergeComments(before, m, t, undefined, conflicts);
+    assert.deepEqual(conflicts, []);
+    assert.deepEqual(restored, mine.comments);
   }
 });
 

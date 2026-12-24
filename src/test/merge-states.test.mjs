@@ -570,6 +570,20 @@ function cmt(extra) {
   }, extra || {});
 }
 
+test("a conflicting title comment with a reserved id produces one reloadable card without a beat", () => {
+  const side = (body) => commentDoc([cmt({ id: "__proto__", field: "title", rowId: null, anchorId: null, body })]);
+  const mine = side(""), theirs = side("Disk note");
+  const first = mergeStates(null, mine, theirs).merged;
+  const second = mergeStates(null, mine, theirs).merged;
+  const cards = first.comments.filter(c => c.kind === "conflict");
+  assert.equal(cards.length, 1);
+  assert.deepEqual([cards[0].field, cards[0].rowId, cards[0].emptyValue, cards[0].conflictRecord],
+    ["record", null, true, { list: "comments", id: "__proto__", field: "body" }]);
+  assert.deepEqual(migrateRows(JSON.parse(JSON.stringify(first))).comments, first.comments);
+  const twins = mergeStates(null, first, second).merged;
+  assert.deepEqual(twins.comments.filter(c => c.kind === "conflict").map(c => c.id), [cards[0].id]);
+});
+
 test("resolved is forward progress, whichever side is newer", () => {
   const base = commentDoc([cmt()]);
   const mine = commentDoc([cmt({ resolved: true, resolvedBy: "Sam", resolvedAt: "2026-01-02T00:00:00.000Z" })]);

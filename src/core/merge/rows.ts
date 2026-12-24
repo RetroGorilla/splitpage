@@ -3,9 +3,10 @@ import { GALLERY_FIELDS, ROW_FIELDS } from "../document/fields.ts";
 import { galleryFieldKey, rowSlots } from "../document/gallery.ts";
 import type { GallerySide } from "../document/gallery.ts";
 import { idMap } from "../document/id-map.ts";
+import { sha256Hex } from "../document/ids.ts";
 import { canonicalSourceJson } from "../document/load-ids.ts";
 import type { Clock, IdSource } from "../document/ports.ts";
-import { conflictRecordLabel, conflictRecordOf, RECORD_CONFLICT_FIELD } from "../document/record-conflict.ts";
+import { conflictRecordLabel, RECORD_CONFLICT_FIELD } from "../document/record-conflict.ts";
 import type { ConflictRecord } from "../document/record-conflict.ts";
 import { escapeHtml, storedImageHtml } from "../document/text-policy.ts";
 import { hasSetLength } from "../document/timing.ts";
@@ -165,8 +166,6 @@ export function commentContentEqual(a: MergeComment | null | undefined, b: Merge
   return true;
 }
 
-const RESOLUTION_FIELDS = ["resolved", "resolvedBy", "resolvedAt"];
-
 function recordKeys(...records: Readonly<Record<string, unknown>>[]): string[] {
   return [...new Set(records.flatMap(record => Object.keys(record)))];
 }
@@ -187,14 +186,6 @@ function replyContentEqual(a: MergeReply, b: MergeReply): boolean {
     fieldEqual(fieldValue(a, field), fieldValue(b, field)));
 }
 
-function commentResolution(comment: MergeComment) {
-  return {
-    resolved: !!comment.resolved,
-    resolvedBy: comment.resolved ? comment.resolvedBy || null : null,
-    resolvedAt: comment.resolved ? comment.resolvedAt || null : null
-  };
-}
-
 function mergeFields<T extends MergeReply>(
   base: Readonly<Record<string, unknown>>, preferred: T, other: T, except: readonly string[] = []
 ): T {
@@ -208,52 +199,22 @@ function mergeFields<T extends MergeReply>(
   return Object.fromEntries(entries) as T;
 }
 
-function threadCardKey(record: Extract<ConflictRecord, { list: "comments" }>, body: unknown): string {
-  return JSON.stringify([record.id, record.replyId, body || ""]);
-}
-
-function threadCards(side: RowSide): Set<string> {
-  const keys = new Set<string>();
-  for (const comment of side.comments || []) {
-    const record = conflictRecordOf(comment);
-    if (record?.list === "comments") keys.add(threadCardKey(record, comment.body));
-  }
-  return keys;
-}
-
-interface ThreadConflicts {
-  readonly mine: ReadonlySet<string>;
-  readonly theirs: ReadonlySet<string>;
-  readonly conflicts: MergeConflict[] | undefined;
-}
-
 function mergeBody(
-  base: MergeReply | undefined, mine: MergeReply, theirs: MergeReply, thread: MergeComment, ctx: ThreadConflicts, replyId?: string
+  base: MergeReply | undefined, mine: MergeReply, theirs: MergeReply, thread: MergeComment, conflicts: MergeConflict[] | undefined, replyId?: string
 ): unknown {
   if (fieldEqual(mine.body, theirs.body)) return theirs.body;
-  const record = { list: "comments", id: thread.id, field: "body", ...(replyId === undefined ? {} : { replyId }) } as const;
-  const diskHasMine = ctx.theirs.has(threadCardKey(record, mine.body));
-  const mineHasDisk = ctx.mine.has(threadCardKey(record, theirs.body));
-  if (diskHasMine) return theirs.body;
-  if (mineHasDisk) return mine.body;
   if (base && fieldEqual(theirs.body, base.body)) return mine.body;
   if (base && fieldEqual(mine.body, base.body)) return theirs.body;
+  const record = { list: "comments", id: thread.id, field: "body", ...(replyId === undefined ? {} : { replyId }) } as const;
   const author = typeof mine.author === "string" && mine.author ? mine.author : undefined;
-  ctx.conflicts?.push({
+  conflicts?.push({
     rowId: typeof thread.rowId === "string" ? thread.rowId : null, field: RECORD_CONFLICT_FIELD,
     mine: mine.body, theirs: theirs.body, record, ...(author && { name: author, author })
   });
   return theirs.body;
 }
 
-function mergeResolution(base: MergeComment, mine: MergeComment, theirs: MergeComment) {
-  const original = commentResolution(base), m = commentResolution(mine), t = commentResolution(theirs);
-  if (fieldEqual(m, original)) return t;
-  if (fieldEqual(t, original)) return m;
-  return t.resolved && (!m.resolved || (t.resolvedAt || "") >= (m.resolvedAt || "")) ? t : m;
-}
-
-function mergeThreadReplies(base: MergeComment | undefined, mine: MergeComment, theirs: MergeComment, thread: MergeComment, ctx: ThreadConflicts): MergeReply[] {
+function mergeThreadReplies(base: MergeComment | undefined, mine: MergeComment, theirs: MergeComment, thread: MergeComment, conflicts?: MergeConflict[]): MergeReply[] {
   const baseReplies = byId(base?.replies), mineReplies = byId(mine.replies), theirReplies = byId(theirs.replies);
   const replies: MergeReply[] = [];
   for (const id of recordKeys(mineReplies, theirReplies)) {
@@ -262,7 +223,7 @@ function mergeThreadReplies(base: MergeComment | undefined, mine: MergeComment, 
       const localNewer = (local.updatedAt || "") > (disk.updatedAt || "");
       const winner = localNewer ? local : disk, loser = localNewer ? disk : local;
       const merged = before ? mergeFields(before, winner, loser) : { ...disk };
-      merged.body = mergeBody(before, local, disk, thread, ctx, id);
+      merged.body = mergeBody(before, local, disk, thread, conflicts, id);
       replies.push(merged);
     } else {
       const kept = local || disk;
@@ -390,7 +351,6 @@ export function mergeComments(
   const baseC = byId(base && base.comments), mineC = byId(mine.comments), theirC = byId(theirs.comments);
   const mergedComments: MergeComment[] = [];
   const seen = idMap<boolean>();
-  const ctx = mode === "prepared-draft" ? null : { mine: threadCards(mine), theirs: threadCards(theirs), conflicts };
   function newer(a: MergeComment, b2: MergeComment): MergeComment {
     return (a.updatedAt || a.createdAt || "") >= (b2.updatedAt || b2.createdAt || "") ? a : b2;
   }
@@ -398,17 +358,12 @@ export function mergeComments(
     if (seen[id]) return;
     seen[id] = true;
     const m = mineC[id], t = theirC[id], b = baseC[id];
+    const mergeThread = m && t && m.kind !== "conflict" && t.kind !== "conflict" && mode !== "prepared-draft";
     let pick: MergeComment;
     if (m && t) {
       const preferred = newer(m, t);
       // why: Draft preparation has already saved competing text as replies using recovery's two-way rules.
-      if (b && ctx) {
-        const merged = mergeFields(b, preferred, preferred === m ? t : m, ["replies", ...RESOLUTION_FIELDS]);
-        if (m.kind !== "conflict" && t.kind !== "conflict") merged.body = mergeBody(b, m, t, merged, ctx);
-        mergedComments.push(jsonCopy({ ...merged, ...mergeResolution(b, m, t), replies: mergeThreadReplies(b, m, t, merged, ctx) }));
-        return;
-      }
-      pick = jsonCopy(preferred);
+      pick = jsonCopy(b && mergeThread ? mergeFields(b, preferred, preferred === m ? t : m, ["replies"]) : preferred);
       pick.resolved = !!(m.resolved || t.resolved);
       if (m.resolved && t.resolved) {
         if ((t.resolvedAt || "") >= (m.resolvedAt || "")) {
@@ -424,16 +379,18 @@ export function mergeComments(
         pick.resolvedBy = null; pick.resolvedAt = null;
       }
       const mineAssignee = m.assignee || "", theirAssignee = t.assignee || "";
-      if (b && [mineAssignee, theirAssignee].includes(b.assignee || "")) {
-        pick.assignee = theirAssignee === (b.assignee || "") ? mineAssignee : theirAssignee;
-      } else if (!pick.assignee) pick.assignee = mineAssignee || theirAssignee;
+      if (!b || !mergeThread) {
+        if (b && [mineAssignee, theirAssignee].includes(b.assignee || "")) {
+          pick.assignee = theirAssignee === (b.assignee || "") ? mineAssignee : theirAssignee;
+        } else if (!pick.assignee) pick.assignee = mineAssignee || theirAssignee;
+      }
     }
     else if (t && !m) { if (b && commentContentEqual(b, t)) return; pick = jsonCopy(t); }
     else { if (b && commentContentEqual(b, m)) return; pick = jsonCopy(m as MergeComment); }
     if (m && t) {
-      if (ctx && m.kind !== "conflict" && t.kind !== "conflict") {
-        pick.body = mergeBody(b, m, t, pick, ctx);
-        pick.replies = jsonCopy(mergeThreadReplies(b, m, t, pick, ctx));
+      if (mergeThread) {
+        pick.body = mergeBody(b, m, t, pick, conflicts);
+        pick.replies = jsonCopy(mergeThreadReplies(b, m, t, pick, conflicts));
       } else {
         const replies = byId(m.replies);
         (t.replies || []).forEach(function (r) { replies[r.id] = r; });
@@ -456,7 +413,7 @@ export function conflictComment(c: MergeConflict, ports: CardPorts): MergeCommen
     : plain ? escapeHtml(c.mine || "").replace(/\n/g, "<br>")
     : (c.mine || "");
   return {
-    id: ports.ids.id("c"),
+    id: thread ? "cthread" + sha256Hex(JSON.stringify([record.id, record.replyId, c.mine || ""])).slice(0, 24) : ports.ids.id("c"),
     // why: Older readers treat unknown record cards as audio edits, so only the record carries the beat.
     rowId: thread ? null : c.rowId,
     field: image ? "visualImage" : c.field,
@@ -471,7 +428,7 @@ export function conflictComment(c: MergeConflict, ports: CardPorts): MergeCommen
     kind: "conflict",
     conflictField: label,
     emptyValue: isEmpty,
-    titleValue: plain ? (c.mine || "") : thread ? undefined : c.name,
+    ...(!thread && { titleValue: plain ? (c.mine || "") : c.name }),
     ...(record && { conflictRecord: thread && c.rowId ? { ...record, beatId: c.rowId } : record }),
     replies: []
   };

@@ -2,6 +2,7 @@ import { normalizeImageRef } from "../../shared/blob-policy.ts";
 import { normalizeDocId } from "../../shared/doc-id-policy.ts";
 import { BROLL_STATUS_IDS } from "../../src/core/document/broll.ts";
 import { SCHEMA_VERSION } from "../../src/core/document/fields.ts";
+import { conflictRecordOf } from "../../src/core/document/record-conflict.ts";
 import { TAG_CATEGORY_IDS, TAG_STATUS_IDS } from "../../src/core/document/tags.ts";
 import { ROW_STATUS_IDS } from "../../src/core/document/timing.ts";
 import { pngDataUrl } from "../core/migrate-ports.ts";
@@ -385,8 +386,9 @@ export function documentProblems(doc: unknown): string[] {
   items(doc, "comments", out, function (c, at) {
     need(out, safeId(c.id), at + ".id");
     need(out, oneOf(c.kind, ["anchor", "conflict"]), at + ".kind");
-    need(out, oneOf(c.field, ["audioText", "visualText", "visualImage", "title"]), at + ".field");
-    need(out, c.field === "title" ? c.rowId === null : safeId(c.rowId), at + ".rowId");
+    const record = conflictRecordOf(c);
+    need(out, !!record || oneOf(c.field, ["audioText", "visualText", "visualImage", "title"]), at + ".field");
+    need(out, record || c.field === "title" ? c.rowId === null : safeId(c.rowId), at + ".rowId");
     need(out, typeof c.body === "string", at + ".body");
     need(out, typeof c.resolved === "boolean", at + ".resolved");
     need(out, stampOrNone(c.createdAt), at + ".createdAt");

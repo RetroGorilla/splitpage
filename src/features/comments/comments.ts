@@ -1214,7 +1214,8 @@ const CONFLICT_ICON_SVG =
 
 function conflictCardHtml(c: CommentRenderRecord) {
   const record = conflictRecordOf(c);
-  const location = record?.list === "comments" && record.beatId ? commentLocationHtml(record.beatId, c.field)
+  const beat = record?.list === "comments" ? (ports as CommentsRuntimePorts).document.current()?.comments.find(item => item.id === record.id)?.rowId || record.beatId : undefined;
+  const location = beat ? commentLocationHtml(beat, c.field)
     : c.field === RECORD_CONFLICT_FIELD ? conflictRecordPlace(c) : commentLocationHtml(c.rowId, c.field);
   return (
     '<div class="comment-card is-conflict' + (c.resolved ? ' is-resolved' : '') + '" data-id="' + c.id + '">' +

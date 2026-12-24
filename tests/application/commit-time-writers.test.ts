@@ -252,7 +252,6 @@ const FIELDS: readonly Site[] = [
   ["core/flow/flow.ts#withoutFlag", "paragraphStart 1", "stated-write"],
   ["core/merge/lists.ts#mergeBrollShots", "owner 1", "local-merge"],
   ["core/merge/lists.ts#mergeShotText", "desc 1, name 1", "local-merge"],
-  ["core/merge/rows.ts#commentResolution", "resolvedAt 1, resolvedBy 1", "local-merge"],
   ["core/merge/rows.ts#conflictComment", "anchorId 1, createdAt 1, updatedAt 1", "local-merge"],
   ["core/merge/rows.ts#mergeComments", "resolvedAt 5, resolvedBy 5", "local-merge"],
   ["core/merge/rows.ts#mergeRows", "paragraphStart 2, updatedAt 1, updatedBy 1", "local-merge"],

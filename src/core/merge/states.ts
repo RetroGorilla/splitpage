@@ -155,7 +155,10 @@ export function mergeStateFields(baseSide: ValidatedDocument | null | undefined,
     }
   };
   fields.forEach(function (f) { strategyFor(f)(f, run); });
-  conflicts.forEach(function (c) { comments.push(conflictComment(c, ports)); });
+  conflicts.forEach(function (c) {
+    const card = conflictComment(c, ports);
+    if (c.record?.list !== "comments" || !comments.some(existing => existing.id === card.id)) comments.push(card);
+  });
   repointOwners([run.out.productionTags, run.out.brollShots], personIdRemap(sidePeople, run.out.people as PersonList));
   return { merged: run.out, conflicts: conflicts, stats: stats };
 }
