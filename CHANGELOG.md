@@ -11,6 +11,10 @@ easier to work on, Present can jump to any beat, and **Compact beats** fits more
 of the script on screen. The screen is tidier too: the rundown starts as a thin
 line, and the formatting toolbar no longer covers the line you are typing on.
 
+Everyone who shares a script should update: an older version can remove words in
+angle brackets, such as `<dim>`, from Production notes, B-roll shot notes and
+Packaging when it edits them or saves the file.
+
 ### Added
 - **Compact beats**, a switch in **Settings > Editor**, the command menu and the
   desktop **View** menu, fits more of the script in Split view. Text keeps its
