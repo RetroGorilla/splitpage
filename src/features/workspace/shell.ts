@@ -1,4 +1,4 @@
-import { cancelGlide, glideIn } from "../common/glide.ts";
+import { glideIn } from "../common/glide.ts";
 import type { GlideMotion } from "../common/glide.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { dropLeavingInspector, takeOutInspector } from "./leaving-inspector.ts";
