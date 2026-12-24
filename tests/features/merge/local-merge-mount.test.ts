@@ -1078,6 +1078,24 @@ test("merge review: a tag's notes edited on both sides are shown combined, since
   }
 });
 
+test("merge review says a scene name both sides changed is kept as a comment, and shows a beat coming back with its new heading", { timeout: 10000 }, async () => {
+  const at = (ids: string[], ...sections: DocumentScene[]) => validated({ ...copy(doc(ids.map((id) => row(id, "Words " + id)))), sections });
+  const kitchen = (name: string): DocumentScene => ({ id: "s1", name, firstSceneId: "a" });
+  const both = await reviewed(at(["a"], kitchen("Kitchen")), at(["a"], kitchen("Garden")), at(["a"], kitchen("Porch")));
+  assert.deepEqual(both.entries("Scenes").map((e) => [e.label, e.outcome]), [["Scene: Porch", "conflict"]]);
+  assert.match(both.text, /yours is kept as a comment/);
+
+  const base = at(["a", "b"], kitchen("Kitchen")), cut = at(["a"], kitchen("Kitchen"));
+  const headed = at(["a", "b"], kitchen("Kitchen"), { id: "s2", name: "Attic", firstSceneId: "b" });
+  for (const [mine, theirs, kept] of [[headed, cut, "mine"], [cut, headed, "theirs"]] as const) {
+    const merged = realMerge(base, copy(mine), copy(theirs)).merged as unknown as Doc;
+    assert.deepEqual(merged.sections?.map((s) => s.name), ["Kitchen", "Attic"]);
+    const shown = await reviewed(base, mine, theirs);
+    assert.deepEqual(shown.entries("Beat B.1").map((e) => e.outcome), [kept]);
+    assert.deepEqual(shown.entries("Scenes").map((e) => e.outcome), [kept]);
+  }
+});
+
 test("merge review names a shot field and a packaging field both sides changed, and says yours is kept as a comment", { timeout: 10000 }, async () => {
   const at = (note: string, title: string, thumb: string, extra: Record<string, unknown> = {}) => validated({ ...copy(doc([row("a", "Hello")])),
     brollShots: [newBrollShot("b1", { name: "City at night", origin: "list", notes: note, ...extra })],

@@ -191,6 +191,12 @@ function settledEdits(base: TagInput, theirs: TagInput, mine: TagInput): Unmerge
     [theirs, mine].every(side => side[edit.field] !== edit.value));
 }
 
+// why: older versions drop an unmerged edit of a field they do not know, so a lost name is kept as a note
+function otherNameEdit(base: TagInput | undefined, live: string, lost: string): UnmergedTagEdit | null {
+  const [was, kept, name] = [base?.name, live, lost].map(normalizeTagName);
+  return name === was || name === kept || kept === was || isTagPlaceName(lost) ? null : { field: "notes", value: "Other name: " + lost };
+}
+
 export function foldKeepsTag(folded: TagInput, into: TagInput, people: PersonList, mergedPeople: PersonList): boolean {
   const remap = personIdRemap(people, mergedPeople);
   const kept = unmergedTagEdits([...primaries(into), ...(into.unmergedEdits ?? [])]);
@@ -270,7 +276,10 @@ export function mergeProductionTags(baseTags: TagList, mineTags: TagList, theirT
       candidates = [...primaries(existing), ...primaries(t)]
         .filter(edit => !prior.some(base => base.field === edit.field && base.value === edit.value));
     } else if (!b && theirKeys[k]) candidates = [...filledIn(existing, live), ...filledIn(t, live)];
+    const lostName = theirKeys[k] ? otherNameEdit(b, existing.name, t.name) : null, metName = otherNameEdit(b, t.name, existing.name);
     if (b && existing.name === b.name && t.name !== b.name) existing.name = t.name;
+    else if (lostName && metName && holdsEdit(t.unmergedEdits, metName) && !holdsEdit(b?.unmergedEdits, metName)) existing.name = t.name;
+    else if (lostName) noteConflicts.set(existing, [...(noteConflicts.get(existing) ?? []), lostName]);
     if (b && existing.cat === b.cat && t.cat !== b.cat) existing.cat = t.cat as string;
     if (theirKeys[k] ? mineOwnerWins(b, existing.owner, t.owner, live) : ownerGivesWay(existing.owner, t.owner, live)) {
       existing.owner = (t.owner || "") as string;

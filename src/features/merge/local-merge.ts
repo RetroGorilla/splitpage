@@ -224,12 +224,14 @@ function sceneEntries(mine: MergeReviewDocument, theirs: MergeReviewDocument, me
   const ms = new Map(scenesOf(mine).map(function (s) { return [s.id, s] as const; }));
   const ts = new Map(scenesOf(theirs).map(function (s) { return [s.id, s] as const; }));
   const gs = new Map(scenesOf(merged).map(function (s) { return [s.id, s] as const; }));
+  const old = new Set([...theirs.comments, ...mine.comments].map(function (c) { return c.id; }));
+  const lost = new Set(merged.comments.filter(function (c) { return !old.has(c.id) && conflictRecordOf(c)?.list === "sections"; }).map(function (c) { return c["titleValue"]; }));
   const entries: MergeReviewEntry[] = [];
   new Set([...ts.keys(), ...ms.keys()]).forEach(function (id) {
     const m = ms.get(id), t = ts.get(id), g = gs.get(id);
     if (m && t && m.name === t.name && m.firstSceneId === t.firstSceneId) return;
     const placed = function (s: DocumentScene | undefined) { return s ? { name: s.name, first: s.firstSceneId } : null; };
-    const outcome: MergedSide = m && t
+    const outcome: MergedSide | "conflict" = m && lost.has(m.name) && g?.name !== m.name ? "conflict" : m && t
       ? mergedSide(placed(g), placed(m), placed(t))
       : m ? (g ? "mine" : "theirs") : (g ? "theirs" : "mine");
     const pair = mergeDiffPairHtml(m?.name ?? "", t?.name ?? "", g?.name ?? "");
@@ -477,7 +479,8 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
     return c.kind === "conflict" && c.field === "visualImage" && c["titleValue"] === undefined && !oldCards.has(c.id);
   }).map(function (c) { return c.rowId; }));
   const textCtx = textMergeContext(b, mine, theirs);
-  const unchanged: RowUnchanged = (bb, row, side) => rowUnchanged(bb, row, side, textCtx, { original: b ?? {}, kept: side === "mine" ? mine ?? {} : theirs });
+  const unchanged: RowUnchanged = (bb, row, side) => rowUnchanged(bb, row, side, textCtx,
+    { original: b ?? {}, kept: side === "mine" ? mine ?? {} : theirs, other: side === "mine" ? theirs : mine ?? {} });
   const order: string[] = [], seen = idMap<boolean>();
   theirs.rows.forEach(function (r) { order.push(r.id); seen[r.id] = true; });
   (mine as MergeReviewDocument).rows.forEach(function (r) { if (!seen[r.id]) { order.push(r.id); seen[r.id] = true; } });
