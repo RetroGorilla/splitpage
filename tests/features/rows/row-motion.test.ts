@@ -148,15 +148,75 @@ test("withRowMotion: moves rows below a removed row up without fading anything",
   assert.deepEqual(played[0]?.frames[0], { transform: "translateY(20px)" });
 });
 
-test("withRowMotion: treats more than four added rows as a bulk change and skips the fade", (t) => {
+test("withRowMotion: a block of more than four added rows neither fades nor glides the rows below across it", (t) => {
   const played = setup(t);
   const host = rows({ a: 0 });
   withRowMotion(host, () => {
     byId(host, "a").setAttribute("data-top", "100");
-    for (let i = 0; i < 5; i++) host.appendChild(row("n" + i, 20 * i));
+    for (let i = 0; i < 5; i++) byId(host, "a").before(row("n" + i, 20 * i));
   });
-  assert.equal(played.length, 1);
-  assert.equal(played[0]?.node, byId(host, "a"));
+  assert.equal(played.length, 0);
+});
+
+test("withRowMotion: a block of more than four removed rows closes without gliding the rows below across it", (t) => {
+  const played = setup(t);
+  const host = rows({ a: 0, x0: 20, x1: 40, x2: 60, x3: 80, x4: 100, b: 120 });
+  withRowMotion(host, () => {
+    for (let i = 0; i < 5; i++) byId(host, "x" + i).remove();
+    byId(host, "b").setAttribute("data-top", "20");
+  });
+  assert.equal(played.length, 0);
+});
+
+test("withRowMotion: a few tall rows count as a block too, and still fade in, while one tall row glides", (t) => {
+  const played = setup(t);
+  const host = rows({ a: 0, b: 20 });
+  withRowMotion(host, () => {
+    byId(host, "b").before(row("n1", 20), row("n2", 420));
+    byId(host, "b").setAttribute("data-top", "820");
+  });
+  assert.deepEqual(played.map((p) => p.node), [byId(host, "n1"), byId(host, "n2")]);
+  played.length = 0;
+  withRowMotion(host, () => {
+    byId(host, "n2").remove();
+    byId(host, "b").setAttribute("data-top", "420");
+  });
+  assert.deepEqual(played.map((p) => p.node), [byId(host, "b")]);
+});
+
+test("withRowMotion: rows removed here and there still glide the rest, however many they are", (t) => {
+  const played = setup(t);
+  const tops: Record<string, number> = {};
+  for (let i = 0; i < 8; i++) { tops["k" + i] = i * 40; tops["x" + i] = i * 40 + 20; }
+  const host = rows(tops);
+  withRowMotion(host, () => {
+    for (let i = 0; i < 8; i++) {
+      byId(host, "x" + i).remove();
+      byId(host, "k" + i).setAttribute("data-top", String(i * 20));
+    }
+  });
+  assert.equal(played.length, 7);
+});
+
+test("withRowMotion: the Add beat bar below the list glides with the rows", (t) => {
+  const played = setup(t);
+  const page = document.createElement("div");
+  const host = rows({ a: 0, b: 20 });
+  const bar = document.createElement("div");
+  bar.className = "add-row-bar";
+  bar.setAttribute("data-top", "40");
+  page.append(host, bar);
+  withRowMotion(host, () => {
+    byId(host, "b").remove();
+    bar.setAttribute("data-top", "20");
+  });
+  assert.deepEqual(played.map((p) => [p.node, p.frames[0]]), [[bar, { transform: "translateY(20px)" }]]);
+  played.length = 0;
+  withRowMotion(host, () => {
+    byId(host, "a").remove();
+    bar.setAttribute("data-top", "0");
+  });
+  assert.equal(played.length, 0, "an emptied list plays nothing");
 });
 
 test("withRowMotion: four added rows still fade in", (t) => {

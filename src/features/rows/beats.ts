@@ -4,6 +4,7 @@ import { rowIndexOf } from "../../core/document/rows.ts";
 import { safeId } from "../../core/document/text-policy.ts";
 import { addBeatCommand, archiveBeatCommand, deleteBeatCommand, isBlankBeat, swapBeatsCommand } from "../../application/commands/rows.ts";
 import { splitBeatCommand, textCut } from "../../application/commands/split-join.ts";
+import { jumpBehavior, whenFaded } from "../common/motion.ts";
 import { armDeleteButton, disarmDeleteButton } from "./delete-button.ts";
 
 import type { BeatPorts, Beats } from "./ports.ts";
@@ -58,7 +59,7 @@ function addRowAndFocus(afterId: string | null | undefined, field: string | null
   const sel = window.getSelection() as Selection;
   sel.removeAllRanges();
   sel.addRange(range);
-  cell.scrollIntoView({ behavior: "smooth", block: "center" });
+  cell.scrollIntoView({ behavior: jumpBehavior(window), block: "center" });
 }
 
 function addRowAtCaret(cellEl: Element) {
@@ -90,7 +91,7 @@ function focusField(rowId: string | null, field: string | null, offset?: number)
   if (!cell) return;
   cell.focus();
   (ports as BeatPortUse).placeCaret(cell, offset || 0);
-  cell.scrollIntoView({ behavior: "smooth", block: "center" });
+  cell.scrollIntoView({ behavior: jumpBehavior(window), block: "center" });
 }
 
 function clearDropMarkers() {
@@ -216,6 +217,7 @@ export function startBeatRows(next: BeatPorts): Beats {
   function showArchive() {
     const doc = next.document.current();
     if (!doc || dialog?.open) return;
+    dialog?.remove();
     const box = document.createElement("dialog");
     dialog = box;
     box.className = "beat-archive";
@@ -226,7 +228,10 @@ export function startBeatRows(next: BeatPorts): Beats {
     close.className = "btn";
     close.textContent = "Close";
     close.addEventListener("click", () => box.close());
-    box.addEventListener("close", () => { box.remove(); if (dialog === box) dialog = null; });
+    box.addEventListener("close", () => {
+      box.inert = true;
+      whenFaded(box, () => { box.remove(); if (dialog === box) dialog = null; });
+    });
     box.append(title);
     const entries = archivedBeats(doc);
     if (!entries.length) box.append("No archived beats in this script.");

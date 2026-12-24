@@ -103,6 +103,23 @@ test("section controls rename an existing header directly above the menu's scene
   } finally { f.controls.dispose(); }
 });
 
+test("renaming a scene opens its field at once, and naming a new scene grows the field", t => {
+  const proto = window.HTMLElement.prototype as { animate?: unknown };
+  const saved = proto.animate;
+  let grown = 0;
+  proto.animate = () => { grown++; return { cancel() {} }; };
+  t.after(() => { if (saved === undefined) delete proto.animate; else proto.animate = saved; });
+  for (const existing of [true, false]) {
+    grown = 0;
+    const f = fixture(existing);
+    try {
+      f.add.click();
+      assert.equal(nameForm().input.value, existing ? "Opening" : "");
+      assert.equal(grown, existing ? 0 : 1);
+    } finally { f.controls.dispose(); }
+  }
+});
+
 test("section controls respect edit permission both before naming and before submission", () => {
   const f = fixture();
   try {

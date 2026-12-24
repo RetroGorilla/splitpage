@@ -69,6 +69,7 @@ export interface LocalFilesOwnerPorts {
   readonly desktop: {
     readonly running: () => boolean;
     readonly openFileDialog: () => Promise<DesktopIpcResult<"splitpage:open-file-dialog">>;
+    readonly openDroppedScript: (file: unknown) => Promise<DesktopIpcResult<"splitpage:dropped-script">>;
     readonly routeOpen: (...args: DesktopIpcArgs<"splitpage:route-open">) => Promise<DesktopIpcResult<"splitpage:route-open">>;
     readonly openFailed: () => void;
   };
@@ -82,6 +83,7 @@ export interface LocalFilesOwner {
   readonly tryResumeLastProject: () => Promise<void>;
   readonly resumeFromHandle: (handle: LocalFileReference | null | undefined) => Promise<void>;
   readonly openLocalFile: () => Promise<void>;
+  readonly openDroppedFile: (file: LocalFileData) => Promise<boolean>;
   readonly reloadFileFromDisk: () => Promise<void>;
   readonly reloadProjectFromDisk: () => Promise<void>;
 }

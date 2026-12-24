@@ -126,6 +126,60 @@ test("caret toolbar mount: a selection change places the toolbar above the caret
   p.dispose();
 });
 
+test("caret toolbar mount: a newly focused field keeps its toolbar hidden until the next frame places it", () => {
+  const p = page();
+  const bar = p.byId("bar1");
+  for (const top of [340, 500]) {
+    p.byId("cell1").focus();
+    assert.equal(bar.hasAttribute("data-caret-pending"), true);
+    p.moveLine(top);
+    const range = p.doc.createRange();
+    range.setStart(p.byId("cell1").firstChild as Node, 5);
+    range.collapse(true);
+    (p.win.getSelection() as Selection).removeAllRanges();
+    (p.win.getSelection() as Selection).addRange(range);
+    assert.ok(p.runFrames() > 0, "the frame places it without waiting for selectionchange");
+    assert.equal(bar.hasAttribute("data-caret-pending"), false);
+    assert.equal(bar.style.getPropertyValue("--caret-y"), top - 344 + "px");
+    p.byId("cell1").blur();
+  }
+  p.dispose();
+});
+
+test("caret toolbar mount: focus with no caret in the field shows the toolbar after a frame", () => {
+  const p = page();
+  (p.win.getSelection() as Selection).removeAllRanges();
+  p.byId("cell1").dispatchEvent(new p.win.FocusEvent("focusin", { bubbles: true }));
+  assert.equal(p.byId("bar1").hasAttribute("data-caret-pending"), true);
+  p.runFrames();
+  assert.equal(p.byId("bar1").hasAttribute("data-caret-pending"), false);
+  p.dispose();
+});
+
+test("caret toolbar mount: focus coming back from the toolbar, and focus on a phone, hide nothing", () => {
+  const p = page();
+  p.byId("cell1").dispatchEvent(new p.win.FocusEvent("focusin", { bubbles: true, relatedTarget: p.byId("bar1").querySelector("button") }));
+  assert.equal(p.byId("bar1").hasAttribute("data-caret-pending"), false);
+  p.dispose();
+  const phone = page({ narrow: true });
+  phone.byId("cell1").focus();
+  assert.equal(phone.byId("bar1").hasAttribute("data-caret-pending"), false);
+  phone.dispose();
+});
+
+test("caret toolbar mount: a cell redrawn under the typing keeps its new toolbar hidden", () => {
+  const p = page();
+  p.caret("cell1", 5);
+  p.type("cell1");
+  const bar = p.byId("bar1");
+  const fresh = bar.cloneNode(true) as HTMLElement;
+  fresh.removeAttribute("data-typing");
+  bar.replaceWith(fresh);
+  p.byId("cell1").dispatchEvent(new p.win.FocusEvent("focusin", { bubbles: true }));
+  assert.equal(fresh.hasAttribute("data-typing"), true);
+  p.dispose();
+});
+
 test("caret toolbar mount: scrolls and resizes within a frame place once", () => {
   const p = page();
   p.caret("cell1", 5);

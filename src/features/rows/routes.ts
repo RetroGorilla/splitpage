@@ -1,5 +1,6 @@
 import { safeHref } from "../../core/document/text-policy.ts";
 import { linkOpenedBy } from "../common/link-press.ts";
+import { jumpBehavior } from "../common/motion.ts";
 
 export interface RowRoutePorts {
   readonly mac: boolean;
@@ -74,7 +75,7 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
     ports.reveal(rowId);
     const row = rowIn(rowId);
     if (!row) { ports.gone(); return; }
-    row.scrollIntoView({ behavior: "smooth", block: "center" });
+    row.scrollIntoView({ behavior: jumpBehavior(realm), block: "center" });
     row.classList.remove("just-merged");
     void row.offsetWidth;
     row.classList.add("just-merged");

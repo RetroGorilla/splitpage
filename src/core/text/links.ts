@@ -116,3 +116,9 @@ export function autoLinkBefore(cell: CellInput, pos: number): AutoLink | null {
   if (!canLinkRange(chars, from, to)) return null;
   return { from, to, href: last.href };
 }
+
+export function pastedRuns(pasted: string | readonly Run[], linked: boolean): readonly Run[] {
+  if (typeof pasted !== "string") return pasted;
+  const runs = pasted ? [{ text: pasted, marks: {} }] : [];
+  return linked ? autoLinkCell(runs) : runs;
+}

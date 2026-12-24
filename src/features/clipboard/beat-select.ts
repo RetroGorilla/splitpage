@@ -13,6 +13,7 @@ import { galleryOverflowNotice } from "../../application/effects/gallery-overflo
 import { EVERY_OVERLAY, inFront } from "../../application/screen.ts";
 import { IS_MAC } from "../common/key-chips.ts";
 import { linkOpenedBy } from "../common/link-press.ts";
+import { jumpBehavior } from "../common/motion.ts";
 
 const TOLERANCE = 4;
 const SCROLL_ZONE = 120;
@@ -584,8 +585,7 @@ function pasteClip(clip: NonNullable<ReturnType<typeof parseBeatPayload>>, after
   (ports as BeatSelectPorts).production.scheduleRefresh();
   if (!(ports as BeatSelectPorts).writerOpen() && (res as NonNullable<typeof res>).rowIds.length) {
     selectBeats((res as NonNullable<typeof res>).rowIds[0], (res as NonNullable<typeof res>).rowIds[(res as NonNullable<typeof res>).rowIds.length - 1]);
-    const first = document.querySelector('#rows .row[data-id="' + cssAttr((res as NonNullable<typeof res>).rowIds[0]) + '"]');
-    if (first) first.scrollIntoView({ block: "nearest", behavior: "smooth" });
+    document.querySelector('#rows .row[data-id="' + cssAttr((res as NonNullable<typeof res>).rowIds[0]) + '"]')?.scrollIntoView({ block: "nearest", behavior: jumpBehavior(window) });
   }
   const entry = (ports as BeatSelectPorts).undo.last();
   const msg = opts.message || count((res as NonNullable<typeof res>).rowIds.length) + " pasted";
