@@ -920,6 +920,19 @@ function closeBulkInput() {
   bulkInput = null;
 }
 
+// why: toggling shots moves a selection, so a refused Enter waits for the next one; only X and Escape give that up
+function giveUpBulkWords(toggled = false): void {
+  if (Object.keys(selection).length || toggled && ["person", "location"].some(kind => typed().refused("broll-bulk-input", kind))) return;
+  closeBulkInput();
+  for (const kind of ["person", "location"]) drafts?.drop("broll-bulk-input", kind);
+}
+
+function giveSelectionUp(): void {
+  selection = Object.create(null);
+  giveUpBulkWords();
+  clearSelection();
+}
+
 function clearSelection() {
   selection = Object.create(null);
   selectionAnchor = null;
@@ -956,6 +969,7 @@ function selectWithModifier(
     if (selection[id]) Reflect.deleteProperty(selection, id); else selection[id] = true;
     selectionAnchor = { id, groupKey };
   }
+  giveUpBulkWords(true);
   const sel = window.getSelection();
   if (sel && sel.removeAllRanges) sel.removeAllRanges();
 }
@@ -1209,7 +1223,7 @@ function onBrollClick(e: PanelEvent & Partial<MouseEvent>, root: HTMLElement, ex
   } else if (action === "broll-bulk-flag") {
     bulkFlag();
   } else if (action === "broll-bulk-clear") {
-    clearSelection();
+    giveSelectionUp();
     renderBrollViews();
   } else if (action === "broll-bulk-input-save") {
     const box = document.getElementById("broll-bulk-input") as HTMLInputElement | null;
@@ -1295,7 +1309,7 @@ function onBrollKeydown(e: PanelEvent, root: HTMLElement) {
       else if (t.classList.contains("broll-rename-input")) clearRename(t.getAttribute("data-id"));
       else if (t.classList.contains("broll-person-input")) { t.value = t.defaultValue; typed().drop("broll-person-input", t.getAttribute("data-id") ?? ""); addingPersonFor = null; }
       else if (t.id === "broll-bulk-input") closeBulkInput();
-      else if (!onPage && Object.keys(selection).length) clearSelection();
+      else if (!onPage && Object.keys(selection).length) giveSelectionUp();
       else if (!onPage && openId) {
         if (t.classList.contains("broll-prop-input")) { t.value = t.defaultValue; typed().drop("broll-prop-input", t.getAttribute("data-id") ?? ""); }
         refocus = '.broll-row-main[data-id="' + cssAttr(openId) + '"]';
@@ -1529,7 +1543,7 @@ export function mountBrollPanel(exportPort: BrollPanelEventsPorts) {
       menusOpen: function () { return groupMenuOpen || !!menuFor; },
       closeMenus: function () { groupMenuOpen = false; menuFor = null; },
       hasSelection: function () { return !!Object.keys(selection).length; },
-      clearSelection: clearSelection,
+      clearSelection: giveSelectionUp,
       render: renderBrollViews,
       refresh: runBrollRefresh,
       reset: function () {

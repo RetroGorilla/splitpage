@@ -155,6 +155,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
             root.ownerDocument.querySelector<HTMLElement>(".tag-sheet [data-add-first]")?.focus();
           } else if (act === "cancel") {
             draft = null;
+            if (id === "people") ports.writers.dropNewPerson();
             ctx.render();
           }
         });

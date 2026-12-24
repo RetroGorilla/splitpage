@@ -9,7 +9,7 @@ type Item = Pick<PresentedProductionEntry, "id" | "key">;
 export interface RefusedNames {
   readonly text: (item: Item | null | undefined) => string | null;
   readonly items: (except?: string | null) => readonly PresentedProductionEntry[];
-  readonly write: (item: Item, text: string, written: (key: string) => void, typedOver?: string) => void;
+  readonly write: (item: Item, text: string, written: (key: string) => void, typedOver?: string, merge?: boolean) => string;
   readonly from: (item: Item | null | undefined) => string | undefined;
   readonly writeAll: (except: string | null) => void;
   readonly revise: (item: Item | null | undefined, text: string, stored: string) => void;
@@ -47,7 +47,7 @@ export function createRefusedNames(ports: Pick<TagSheetPorts, "mergedTagId" | "r
     return heldFor(item).map(draft => drafts.from(BOX, draft.record)).find(base => base !== null) ?? undefined;
   }
 
-  function write(item: Item, text: string, written: (key: string) => void, typedOver?: string): void {
+  function write(item: Item, text: string, written: (key: string) => void, typedOver?: string, merge = false): string {
     const named = (key: string) => entries().find(entry => entry.key === key) ?? null;
     for (const draft of heldFor(item)) if (draft.text !== text) ports.mergedName?.(draft.text);
     const since = typedOver ?? from(item);
@@ -55,7 +55,7 @@ export function createRefusedNames(ports: Pick<TagSheetPorts, "mergedTagId" | "r
     // why: an earlier deletion that was undone must not keep the next one quiet
     drafts.drop(BOX, item.id || item.key);
     const before = since ?? named(item.key)?.name;
-    const next = ports.writers.rename(item.key, text, false, since) ?? item.key;
+    const next = ports.writers.rename(item.key, text, merge, since) ?? item.key;
     const stored = (): boolean => next === item.key ? sameName(named(item.key)?.name ?? "", text) : !!named(next);
     if (!stored()) drafts.submit(BOX, item.id || item.key, text, () => "kept", false, before);
     whenStored(stored, done => {
@@ -63,6 +63,7 @@ export function createRefusedNames(ports: Pick<TagSheetPorts, "mergedTagId" | "r
       drop(named(next));
       written(next);
     });
+    return next;
   }
 
   return {

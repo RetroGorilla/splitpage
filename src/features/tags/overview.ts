@@ -200,6 +200,7 @@ export function createOverviewView(ports: OverviewPorts, hooks: OverviewViewHook
         } else if (crew === "cancel") {
           adding = false;
           kept = null;
+          ports.writers.dropNewPerson();
           ctx.render();
         }
       });

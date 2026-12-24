@@ -17,7 +17,7 @@ import { shotHiding as portShotHiding } from "./ports/shot-hiding.ts";
 import { notices as portNotices } from "./ports/effects.ts";
 import { ids as portIds } from "./ports/identity.ts";
 import { screen as portScreen } from "./ports/screen.ts";
-import { bulkDeleteArmed, clearProductionSelection, disarmBulkDelete, productionSelection, selectedKeys } from "./production-editing-owners.ts";
+import { bulkDeleteArmed, disarmBulkDelete, productionSelection, selectedKeys } from "./production-editing-owners.ts";
 import type { TagsPorts } from "../../features/tags/mount.ts";
 import { owned } from "../../features/routing/owned.ts";
 import { runFromButton } from "./ports/actions.ts";
@@ -49,6 +49,7 @@ import {
   bulkDeleteSelected,
   bulkSetOwner,
   bulkSetStatus,
+  clearTagSelection,
   drawingTagPanels,
   handleSelectionClick,
   jumpToTag,
@@ -128,7 +129,7 @@ export function mountTagsFeature(): ReturnType<typeof mountTags> {
       acceptTagGhost: acceptTagGhost,
       acceptUntaggedMention: acceptUntaggedMention,
       armBulkDelete: function () { productionSelection().arm(renderProduction); },
-      clearProductionSelection: clearProductionSelection,
+      clearProductionSelection: clearTagSelection,
       disarmBulkDelete: disarmBulkDelete,
       hideTagGhost: hideTagGhost,
       hideTagGhostForScroll: function (scrolled) { if (!scrolledToCaret(scrolled)) hideTagGhostForScroll(scrolled); },

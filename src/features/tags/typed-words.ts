@@ -1,4 +1,4 @@
-import { boxName } from "../common/open-boxes.ts";
+import { boxName, keepTypedFrom, typedFrom } from "../common/open-boxes.ts";
 
 export const TAG_DRAFT_BOXES = ["tag-notes-input", "tag-path-input", "tag-person-input", "tag-rename-input", "bulk-person-input", "gear-quickadd-input"];
 
@@ -37,4 +37,16 @@ export function tagBoxRecord(el: HTMLElement): string {
 export function tagBoxName(box: string, item: string | null): string {
   const what = "the " + (TAG_UNSAVED_WHAT[box] ?? "text"), where = box === "gear-quickadd-input" ? "Gear" : "Production";
   return item === null ? boxName(what, "", where) : boxName(what + " for", item, where);
+}
+
+// why: By scene draws one item twice, and Save would write the older card's words over the newer ones
+export function syncTagCopies(box: HTMLInputElement | HTMLTextAreaElement): void {
+  if (!box.matches(".tag-rename-input, .tag-person-input")) return;
+  const key = box.getAttribute("data-key"), panel = box.closest("#production-panel, #gear-panel");
+  for (const other of panel?.querySelectorAll<HTMLInputElement>("." + tagBoxKind(box)) ?? []) {
+    if (other === box || other.getAttribute("data-key") !== key) continue;
+    other.value = box.value;
+    keepTypedFrom(other, typedFrom(box));
+    other.toggleAttribute("data-unsaved", other.value !== other.defaultValue);
+  }
 }
