@@ -41,7 +41,7 @@ type HistoryStoreOptions<B extends SharedHistoryBackend> = {
   backend?: B | null; now?: (() => number) | null; hashText?: ((text: string) => unknown) | null;
   capBytes?: number | null | ((total: number | null) => unknown); maxBodyBytes?: unknown; holds?: (() => unknown) | null;
 };
-type HistoryStoreOperationOptions = { older?: unknown; protect?: unknown; imported?: unknown };
+type HistoryStoreOperationOptions = { older?: unknown; protect?: unknown; imported?: unknown; spare?: unknown };
 type HistoryStorePutSuccess = { stored: true; duplicate?: boolean; evicted: number; overCap: boolean };
 type HistoryStorePutResult = HistoryStorePutSuccess | { stored: false; code: string; evicted?: number; overCap?: boolean };
 type HistoryStorePutOnceResult = { duplicate: true; evicted?: undefined; overCap?: undefined } |
@@ -493,7 +493,7 @@ function createHistoryStore<B extends SharedHistoryBackend>(opts?: HistoryStoreO
       }
       return attempt().then(function (r) { return stored(r, 0); }, function (e): HistoryStorePutResult | Promise<HistoryStorePutResult> {
         const code = errorCode(e);
-        if (!isNoRoom(code)) return { stored: false, code: code === "read-only" ? code : "io" };
+        if (!isNoRoom(code) || o?.spare) return { stored: false, code };
         return room.retry(code, {
           attempt: attempt, emptyWaiting: emptyWaiting,
           makeRoom: function () {
@@ -719,7 +719,7 @@ function createHistoryStore<B extends SharedHistoryBackend>(opts?: HistoryStoreO
         });
       });
     }).then(null, function (e) {
-      return { ok: false, count: 0, added: 0, code: errorCode(e) };
+      return emptyWaiting().then(function () { return { ok: false, count: 0, added: 0, code: errorCode(e) }; });
     });
   }
 

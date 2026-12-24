@@ -2058,7 +2058,8 @@ body:has(> .writer:not([hidden])) .tagging-help { z-index: 147; }
     color: var(--text-faint);
   }
   .phone-tab-label { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-  #toast-host { --toast-bottom: calc(88px + env(safe-area-inset-bottom)); }
+  #toast-host { --toast-bottom: calc(88px + env(safe-area-inset-bottom)); width: min(460px, 100%); padding: 0 var(--space-16); }
+  .toast.is-sticky { max-width: none; }
   @media (max-width: 480px) {
     .tour-overlay .tour-card { bottom: calc(88px + env(safe-area-inset-bottom)); }
   }

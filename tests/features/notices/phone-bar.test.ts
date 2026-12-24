@@ -29,6 +29,61 @@ test("the Script tab gives up its current state to an open Beat panel and closes
     { currentWhileOpen: null, closed: true, current: "page" });
 });
 
+test("Write is a step of the phone bar: Script leaves it, a panel tab leaves it first, and a writer that stays open keeps its tab", { timeout: 5000 }, async t => {
+  const h = viewHarness();
+  t.after(() => h.window.close());
+  for (const [name, value] of Object.entries({ Element: h.window.Element, MutationObserver: h.window.MutationObserver })) {
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
+    t.after(() => { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); });
+  }
+  const owner = mountPhoneBar({ window: h.window });
+  t.after(owner.dispose);
+  const tab = (name: string): HTMLElement => {
+    const found = h.document.querySelector<HTMLElement>('.phone-tab[data-for="' + name + '"]');
+    assert.ok(found, name);
+    return found;
+  };
+  const lit = (): (string | null)[] => [...h.document.querySelectorAll('.phone-tab[aria-current="page"]')].map(el => el.getAttribute("data-for"));
+  const writer = h.el("writer"), comments = h.el("comments-panel");
+  let settles = true;
+  const clicks: string[] = [];
+  t.mock.method(h.el("wr-close"), "click", () => { clicks.push("close"); if (settles) writer.hidden = true; });
+  t.mock.method(h.el("btn-gear"), "click", () => { clicks.push("gear"); });
+  t.mock.method(h.el("btn-comments"), "click", () => { clicks.push("comments"); comments.hidden = !comments.hidden; });
+  t.mock.method(h.el("comments-panel-close"), "click", () => { comments.hidden = true; });
+
+  writer.hidden = false;
+  await Promise.resolve();
+  assert.deepEqual(lit(), ["btn-write"]);
+  tab("script").click();
+  await Promise.resolve();
+  assert.deepEqual([writer.hidden, lit()], [true, ["script"]]);
+
+  writer.hidden = false;
+  clicks.length = 0;
+  tab("btn-gear").click();
+  assert.deepEqual([clicks, h.document.activeElement === tab("btn-gear")], [["close", "gear"], true]);
+
+  writer.hidden = false;
+  comments.hidden = false;
+  await Promise.resolve();
+  assert.deepEqual(lit(), ["btn-comments"]);
+  tab("btn-write").click();
+  await Promise.resolve();
+  assert.deepEqual([writer.hidden, comments.hidden, lit()], [false, true, ["btn-write"]]);
+  comments.hidden = false;
+  clicks.length = 0;
+  tab("btn-comments").click();
+  assert.deepEqual([writer.hidden, comments.hidden, clicks], [false, true, ["comments"]]);
+
+  settles = false;
+  clicks.length = 0;
+  tab("btn-gear").click();
+  await Promise.resolve();
+  assert.deepEqual([clicks, lit()], [["close"], ["btn-write"]]);
+});
+
 test("phone bar: dispose removes the listener, disconnects the observer and leaves no timers", (t) => {
   const h = viewHarness();
   t.after(() => h.window.close());

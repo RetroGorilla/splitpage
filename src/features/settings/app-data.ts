@@ -10,11 +10,12 @@ import { settingsAppData } from "../../application/preferences/preferences.ts";
 import type { PreferenceName, PrompterFlag } from "../../application/preferences/preferences.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 import { applyTagIcons, applyTheme } from "./appearance.ts";
+import { appDataPlural, warnOfImport } from "./import-warnings.ts";
 
 const PROMPTER_SWITCHES: readonly (readonly [PrompterFlag, keyof AppDataPorts["prompter"]])[] = [
   ["prompterMirror", "mirror"], ["prompterFlip", "flip"], ["prompterSceneMode", "beatMode"]
 ];
-const REPAINTED_PREFS: readonly PreferenceName[] = ["clock", "personColor", "commentAuthor"];
+const REPAINTED_PREFS: readonly PreferenceName[] = ["autosave", "clock", "personColor", "commentAuthor"];
 
 export function mountAppData(ports: AppDataPorts) {
 
@@ -314,10 +315,6 @@ function appDataApplyPrefs(written: readonly string[], prefs: Record<string, unk
   });
 }
 
-function appDataPlural(n: number, one: string, many: string) {
-  return n + " " + (n === 1 ? one : many);
-}
-
 let appDataLastSummary: ImportSummary | { ok: boolean; code: string; message: string } | null = null;
 
 async function importAppData(text: unknown) {
@@ -351,37 +348,19 @@ async function importAppData(text: unknown) {
   }
 
   const h = summary.history;
-  const imgs = summary.blobs || { stored: 0, refused: [], failed: [] };
-  const badImages = imgs.refused.length + imgs.failed.length;
   const snapshots = h.added + h.older;
   summary.toast = "Imported " + appDataPlural(snapshots, "version-history snapshot", "version-history snapshots") +
     " across " + appDataPlural(h.docs, "document", "documents") + " and your preferences.";
   ports.notices.show(summary.toast, "ok");
 
-  if (h.skipped || h.failed || h.code || badImages) {
+  if (h.skipped || h.failed || h.code || h.blobs.refused.length || h.blobs.failed.length) {
     if (window.console) {
       console.warn("Import app data: not everything was imported.", {
         history: h, prefsWritten: summary.prefs
       });
     }
   }
-  if (h.failed || h.code) {
-    if (h.code === "quota") {
-      summary.warning = "Import stopped — storage is full. " +
-        appDataPlural(h.failed, "snapshot was", "snapshots were") + " not imported.";
-    } else {
-      summary.warning = "Some app data could not be imported: " +
-        appDataPlural(h.failed, "snapshot", "snapshots") + ". Details are in the console.";
-    }
-    ports.notices.show(summary.warning, "warn", true);
-  }
-  if (badImages) {
-    const imgWarning = appDataPlural(badImages, "image", "images") + " in that file could not be imported" +
-      " — the snapshots that use " + (badImages === 1 ? "it" : "them") + " will show a placeholder." +
-      " Details are in the console.";
-    summary.warning = summary.warning ? summary.warning + " " + imgWarning : imgWarning;
-    ports.notices.show(summary.warning, "warn", true);
-  }
+  summary.warning = warnOfImport(ports.notices, h);
 
   appDataLastSummary = summary;
   return summary;

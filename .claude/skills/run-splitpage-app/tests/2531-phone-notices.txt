@@ -1,0 +1,147 @@
+# Small screens: notices as wide as the phone allows, with no word broken; the Import
+# dialog's choices inside it; Edit tag clear of the panel that covers the script; the Find
+# bar on one line on a phone held sideways; and columns resized with a finger on a tablet.
+
+open
+viewport 360 740 mobile
+goto /index.html
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;if(F.autosave.enabled())F.autosave.toggle();window.S=window.__sharedTest;window.Q=s=>document.querySelector(s);window.box=s=>Q(s).getBoundingClientRect();window.mid=s=>{const r=box(s);return {x:r.left+r.width/2,y:r.top+r.height/2}};true
+eval window.file=(title,rows)=>F.openFile(new File([JSON.stringify({schema:2,title,paragraphsDecided:true,rows,comments:[]})],'phone.splitpage'));file('Repairing the old harbour lighthouse staircase',[{id:'r1',audioText:'Words to read',visualText:'Show the [kettle] boiling'},{id:'r2',audioText:'More words',visualText:''}]);true
+wait F.state().title==='Repairing the old harbour lighthouse staircase'
+eval window.toasts=()=>[...document.querySelectorAll('#toast-host .toast:not(.is-leaving)')];window.whole=el=>{const t=[...el.childNodes].find(n=>n.nodeType===3),r=document.createRange();return [...t.data.matchAll(/\S+/g)].every(m=>{r.setStart(t,m.index);r.setEnd(t,m.index+m[0].length);return new Set([...r.getClientRects()].map(b=>Math.round(b.top))).size===1})};window.fits=el=>{const r=el.getBoundingClientRect();return r.left>=15&&r.right<=innerWidth-15&&[...el.querySelectorAll('button')].every(b=>{const c=b.getBoundingClientRect();return c.left>=r.left&&c.right<=r.right&&c.bottom<=r.bottom})};window.lines=el=>{const t=[...el.childNodes].find(n=>n.nodeType===3),r=document.createRange();r.selectNode(t);return new Set([...r.getClientRects()].map(b=>Math.round(b.top))).size};true
+
+# --- notices ----------------------------------------------------------------------
+wait toasts().some(t=>t.textContent.includes('lighthouse'))
+still
+eval window.opened=toasts().find(t=>t.textContent.includes('lighthouse'));true
+expect fits(opened) && whole(opened) && lines(opened)<=2
+expect Math.abs(opened.getBoundingClientRect().left+opened.getBoundingClientRect().right-innerWidth)<=2
+shot 2531-notice-360
+# a notice with a button beside its words keeps the words whole too
+eval F.openFile(new File(['x'],'broken.splitpage'));true
+wait toasts().some(t=>t.textContent.includes('broken.splitpage'))
+eval Q('[data-file-action="new"]').click();true
+wait F.state().title!=='Repairing the old harbour lighthouse staircase'
+caret #rows .row .audio-cell .cell-editable
+press Unsaved words about the lighthouse staircase
+wait F.state().rows[0].audioText.endsWith('staircase')
+eval Q('[data-file-action="new"]').click();true
+wait F.state().rows[0].audioText===''
+eval Q('[data-file-action="new"]').click();true
+wait toasts().some(t=>t.classList.contains('has-action'))
+still
+shot 2531-notices-360
+expect toasts().every(t=>fits(t)&&whole(t))
+expect document.documentElement.scrollWidth<=innerWidth
+
+# --- the Import dialog ------------------------------------------------------------
+eval toasts().forEach(t=>t.querySelector('.toast-dismiss').click());true
+wait !Q('#toast-host .toast')
+eval Q('[data-file-action="paste"]').click();true
+wait !Q('#import-modal').hidden
+still
+expect [...document.querySelectorAll('.import-split-group label')].every(l=>{const r=l.getBoundingClientRect(),d=box('#import-modal .modal-panel');return r.width>0&&r.left>=d.left&&r.right<=d.right-14})
+shot 2531-import-360
+click #import-modal .import-split-group input[value="twocolumn"]
+expect Q('.import-split-group input[value="twocolumn"]').checked
+key Escape
+wait Q('#import-modal').hidden
+
+# --- Edit tag ---------------------------------------------------------------------
+caret #rows .row .audio-cell .cell-editable
+press Words to read
+caret #rows .row .visual-cell .cell-editable
+press Show the [kettle] boiling now.
+wait !!Q('#rows .tag-anchor')
+eval document.activeElement.blur();true
+eval window.shown=()=>Q('#tag-edit-action').checkVisibility({visibilityProperty:true});window.clear=()=>{const b=box('#tag-edit-action');return ![...document.querySelectorAll('#production-panel :is(button,summary,select,input,textarea,a,h2),.phone-tab')].some(e=>{const c=e.getBoundingClientRect();return e.checkVisibility({visibilityProperty:true})&&c.left<b.right&&c.right>b.left&&c.top<b.bottom&&c.bottom>b.top})};window.pressable=()=>{const m=mid('#tag-edit-action');return shown()&&document.elementFromPoint(m.x,m.y)?.id==='tag-edit-action'};window.editing=()=>Q('#rows .tag-anchor')?.getAttribute('contenteditable')==='true';true
+still scrollY
+touch start mid('#rows .tag-anchor')
+touch end
+wait !Q('#production-panel').hidden
+still
+expect pressable() && clear()
+shot 2531-tag-panel-360
+viewport 390 844 mobile
+still
+expect pressable() && clear()
+viewport 320 640 mobile
+still
+expect pressable() && clear()
+shot 2531-tag-panel-320
+viewport 360 740 mobile
+still
+# pressing it closes the panel and opens the tag's words
+click #tag-edit-action
+wait Q('#production-panel').hidden && editing()
+still
+expect Q('#tag-edit-action').textContent==='Done' && pressable()
+click #tag-edit-action
+wait !editing()
+eval document.activeElement.blur();true
+eval S.enter()
+wait S.read().peer!==null && !!Q('#rows .tag-anchor')
+still scrollY
+touch start mid('#rows .tag-anchor')
+touch end
+wait !Q('#production-panel').hidden
+still
+expect pressable() && clear()
+click #tag-edit-action
+wait Q('#production-panel').hidden && editing()
+still
+press sel
+click #tag-edit-action
+wait !editing()
+wait S.read().peer.rows[0].visualText.includes('sel')
+expect JSON.stringify(S.read().app.rows)===JSON.stringify(S.read().peer.rows)
+expect S.leave().ok
+
+# --- the Find bar, 844 x 390 --------------------------------------------------------
+viewport 844 390 mobile
+click #rows .row .audio-cell .cell-editable
+key ctrl KeyF
+wait !Q('#findbar').hidden
+expect Math.abs(mid('#find-close').y-mid('#find-input').y)<=4 && box('#find-close').right<=innerWidth
+type words
+wait /\d/.test(Q('#find-count').textContent)
+expect Math.abs(mid('#find-close').y-mid('#find-input').y)<=4
+shot 2531-find-844
+click #find-close
+wait Q('#findbar').hidden
+
+# --- column widths by finger on a tablet --------------------------------------------
+viewport 768 1024 mobile
+# there the panel is beside the script, and Edit tag stays under its tag
+still scrollY
+touch start mid('#rows .tag-anchor')
+touch end
+wait !Q('#production-panel').hidden && shown()
+still
+expect Math.abs(box('#tag-edit-action').top-box('#rows .tag-anchor').bottom-6)<=2
+click #production-close
+wait Q('#production-panel').hidden
+click #btn-production
+wait !Q('#workspace').hidden
+click #workspace .sheet-tab[data-view-id="items"]
+wait !!Q('#workspace th[data-col-id="item"] .col-resizer')
+still
+eval window.head=()=>box('#workspace th[data-col-id="item"]').width;window.w0=head();window.g=mid('#workspace th[data-col-id="item"] .col-resizer');true
+touch start g
+touch move ({x:g.x+20,y:g.y})
+touch move ({x:g.x+50,y:g.y})
+touch move ({x:g.x+80,y:g.y})
+touch end
+wait head()>w0+40
+# a swipe that starts on the table still scrolls it
+eval window.wrap=Q('#workspace .stbl-wrap');window.left0=wrap.scrollLeft;window.p=mid('#workspace .stbl tbody td');wrap.scrollWidth-wrap.clientWidth
+expect wrap.scrollWidth>wrap.clientWidth+40
+touch start ({x:500,y:p.y})
+touch move ({x:460,y:p.y})
+touch move ({x:380,y:p.y})
+touch move ({x:300,y:p.y})
+touch end
+wait wrap.scrollLeft>left0+20
+
+quit

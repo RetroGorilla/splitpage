@@ -30,7 +30,9 @@ export function mountPhoneBar({ window }: { window: Window }) {
 
   function syncTab(tab: HTMLElement, anyPanelOpen: boolean) {
     const panelId = tab.getAttribute("data-panel");
-    const current = panelId ? isShown(panelId) : tab.getAttribute("data-for") === "script" && !anyPanelOpen;
+    const target = tab.getAttribute("data-for");
+    const current = target === "script" ? !anyPanelOpen && !isShown("writer")
+      : target === "btn-write" ? !anyPanelOpen && isShown("writer") : !!panelId && isShown(panelId);
     if (current) tab.setAttribute("aria-current", "page");
     else tab.removeAttribute("aria-current");
 
@@ -62,11 +64,27 @@ export function mountPhoneBar({ window }: { window: Window }) {
     });
   }
 
+  function leaveWriter(tab: HTMLElement): boolean {
+    document.getElementById("wr-close")?.click();
+    if (isShown("writer")) return false;
+    // why: leaving Write puts the caret back in the script, which would raise the keyboard over the panel
+    tab.focus();
+    return true;
+  }
+
   function onClick(e: Event) {
     const tab = e.target instanceof Element ? e.target.closest(".phone-tab") : null;
     if (!tab) return;
     const target = tab.getAttribute("data-for");
-    if (target === "script") { closeOpenPanels(); return; }
+    if (target === "script") {
+      closeOpenPanels();
+      if (isShown("writer")) document.getElementById("wr-close")?.click();
+      return;
+    }
+    if (isShown("writer")) {
+      if (target === "btn-write") { closeOpenPanels(); return; }
+      if (!isShown(tab.getAttribute("data-panel") ?? "") && !leaveWriter(tab as HTMLElement)) return;
+    }
     const btn = target ? document.getElementById(target) : null;
     if (btn) btn.click();
   }
@@ -75,8 +93,8 @@ export function mountPhoneBar({ window }: { window: Window }) {
   if (typeof MutationObserver === "function") {
     const observer = new MutationObserver(function () { if (life.active()) syncPhoneBar(); });
     life.release(function () { observer.disconnect(); });
-    PANEL_CLOSERS.forEach(function (pair) {
-      const panel = document.getElementById(pair[0]);
+    ["writer", ...PANEL_CLOSERS.map(function (pair) { return pair[0]; })].forEach(function (id) {
+      const panel = document.getElementById(id);
       if (panel) observer.observe(panel, { attributes: true, attributeFilter: ["hidden"] });
     });
     bar.querySelectorAll(".phone-tab[data-badge]").forEach(function (tab) {

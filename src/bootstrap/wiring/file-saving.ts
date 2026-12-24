@@ -9,8 +9,8 @@ import { owned } from "../../features/routing/owned.ts";
 import { dismissSaveAdvice, warnImagesLeftOut } from "./effects-owner.ts";
 import { captureExportDocument } from "./export-capture.ts";
 import { amendHome, currentHome, documentLocation, fileHome, setHome } from "./location-owner.ts";
-import { getEditorName, preferences } from "./preferences-owner.ts";
-import { autoSaveNewer, autoSavePolicy, confirmSavedNow, flushAutoSave, haltAutoSave, resumeAutoSave, saveChanges, savesWriting, unsavedEdits } from "./save-owners.ts";
+import { getEditorName, onPreferenceChange, preferences } from "./preferences-owner.ts";
+import { autoSaveNewer, autoSavePolicy, confirmSavedNow, flushAutoSave, followAutoSavePreference, haltAutoSave, resumeAutoSave, saveChanges, savesWriting, unsavedEdits } from "./save-owners.ts";
 import { activeBackend } from "./shared-session.ts";
 import { onDocumentReplaced, runDocumentEdit } from "./session-owner.ts";
 import { keepNotSavedCopy, keptTextSaved } from "./not-saved-copies.ts";
@@ -66,7 +66,7 @@ function fileSavingPorts(deferred: FileSavingDeferredPorts): FileSavingPorts {
       pick: (dialogs) => pickTarget(dialogs as SaveDialogs<FileHandle>),
       existing: (handle) => existingTarget(handle as FileHandle),
       checkConflict: (handle, lastModified) => checkFileConflict(handle as FileHandle, lastModified),
-      write: (handle, body, stillSaving, settle, closing) => writeToHandle(handle as FileHandle, body, stillSaving, settle, closing),
+      write: (handle, body, stillSaving, settle, closing, unchanged) => writeToHandle(handle as FileHandle, body, stillSaving, settle, closing, unchanged),
       holds: (handle, body, lastModified) => holdsWrite(handle as FileHandle, body, lastModified),
       same: (a, b) => sameFile(a, b),
       fingerprint: (handle) => fileFingerprint(handle),
@@ -108,6 +108,7 @@ const pageListeners = owned<{ readonly dispose: () => void }>();
 export function mountFileSavingFeature(): void {
   pageListeners.replace(() => {
     const stopAdvice = onDocumentReplaced(dismissSaveAdvice);
+    const stopFollowing = onPreferenceChange(followAutoSavePreference);
     const blur = function (): void { flushAutoSave(); };
     const visibility = function (): void {
       if (document.visibilityState === "hidden") flushAutoSave();
@@ -117,6 +118,7 @@ export function mountFileSavingFeature(): void {
     return {
       dispose: () => {
         stopAdvice();
+        stopFollowing();
         window.removeEventListener("blur", blur);
         document.removeEventListener("visibilitychange", visibility);
       }

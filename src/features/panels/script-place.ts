@@ -1,4 +1,5 @@
 import { scrollBackBy } from "../common/keep-place.ts";
+import { mountPhoneTurn } from "./phone-turn.ts";
 
 interface ScriptPlace {
   readonly el: Element;
@@ -10,7 +11,7 @@ export function mountScriptPlace(window: Window) {
   const document = window.document;
   const requestAnimationFrame = (run: FrameRequestCallback) => window.requestAnimationFrame(run);
   let disposed = false;
-  let placeHold: ScriptPlace & { frames: number } | null = null;
+  let placeHold: { put: () => boolean; done?: () => void; frames: number } | null = null;
   let placeFrame = 0;
 
   function scriptTopY() {
@@ -46,7 +47,16 @@ export function mountScriptPlace(window: Window) {
     if (placeHold && !line) { placeHold.frames = 0; return; }
     const place = line ?? readPlace();
     if (!place) return;
-    placeHold = { ...place, frames: 0 };
+    hold(() => {
+      if (place.el.isConnected) scrollTo(place.el, place.y, place.frac);
+      return place.el.isConnected;
+    });
+  }
+
+  function hold(put: () => boolean, done?: () => void) {
+    const before = placeHold?.done;
+    placeHold = done ? { put, done, frames: 0 } : { put, frames: 0 };
+    if (before !== done) before?.();
     if (!placeFrame) placeFrame = requestAnimationFrame(stepScriptPlace);
   }
 
@@ -68,18 +78,21 @@ export function mountScriptPlace(window: Window) {
   function stepScriptPlace() {
     placeFrame = 0;
     const h = placeHold;
-    if (!h || !h.el.isConnected) { placeHold = null; return; }
-    scrollTo(h.el, h.y, h.frac);
+    if (!h || !h.put()) { letGoOfScriptPlace(); return; }
     h.frames++;
     const root = document.getElementById("root");
     const row = document.querySelector(".topbar-row");
     const moving = (root && root.getAnimations().length) || (row && row.getAnimations().length);
     if (moving) h.frames = Math.min(h.frames, 1);
-    if (h.frames > 3 && !moving) { placeHold = null; return; }
+    if (h.frames > 3 && !moving) { letGoOfScriptPlace(); return; }
     placeFrame = requestAnimationFrame(stepScriptPlace);
   }
 
-  function letGoOfScriptPlace() { placeHold = null; }
+  function letGoOfScriptPlace() {
+    const done = placeHold?.done;
+    placeHold = null;
+    done?.();
+  }
 
   function sidePanelOpening(open: boolean) {
     const html = document.documentElement;
@@ -91,9 +104,11 @@ export function mountScriptPlace(window: Window) {
   window.addEventListener("wheel", letGoOfScriptPlace, { passive: true });
   window.addEventListener("touchmove", letGoOfScriptPlace, { passive: true });
   window.addEventListener("keydown", letGoOfScriptPlace, true);
+  const turn = mountPhoneTurn(window, { hold });
   return { holdScriptPlace, keepScriptPlace, sidePanelOpening,releaseScriptPlace: letGoOfScriptPlace, dispose() {
     if (disposed) return;
     disposed = true;
+    turn.dispose();
     window.removeEventListener("wheel", letGoOfScriptPlace);
     window.removeEventListener("touchmove", letGoOfScriptPlace);
     window.removeEventListener("keydown", letGoOfScriptPlace, true);

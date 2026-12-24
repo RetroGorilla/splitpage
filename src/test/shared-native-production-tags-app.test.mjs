@@ -481,14 +481,24 @@ const peerWrites = (peer, cell, from, to, text) => {
 };
 const cueOf = (cat, name, words = name) => `<span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="${name}">${words}</span>`;
 
-for (const field of ["visualText", "audioText"]) for (const cat of ["prop", "vfx"]) {
-  const cell = field === "visualText" ? "visual" : "narration";
-  const shown = () => document.querySelector(`#rows .cell-editable[data-id="r1"][data-field="${field}"]`);
+for (const [place, field] of [["visualText", "visualText"], ["audioText", "audioText"], ["Writer audioText", "audioText"]]) for (const cat of ["prop", "vfx"]) {
+  const cell = field === "visualText" ? "visual" : "narration", writer = place.startsWith("Writer");
+  const shown = () => document.querySelector(writer ? '#writer-doc .wr-beat[data-id="r1"]' : `#rows .cell-editable[data-id="r1"][data-field="${field}"]`);
+  const host = () => writer ? document.getElementById("writer-doc") : shown();
   const words = () => shown().textContent.replaceAll(String.fromCharCode(0x200b), "");
-  const startCell = (t, html) => field === "visualText" ? start(t, html) : start(t, "Wide", { rows: [{ id: "r1", audioText: html, visualText: "Wide" }] });
+  async function startCell(t, html) {
+    const started = await (field === "visualText" ? start(t, html) : start(t, "Wide", { rows: [{ id: "r1", audioText: html, visualText: "Wide" }] }));
+    if (writer) {
+      writerControls().openWriter();
+      t.after(() => writerControls().closeWriter());
+    }
+    return started;
+  }
   function edit(index, letters) {
     const tag = shown().querySelectorAll(".tag-anchor")[index];
-    tag.dispatchEvent(new window.MouseEvent("mousedown", { bubbles: true, cancelable: true }));
+    if (writer) document.getSelection().collapse(tag.firstChild, 1);
+    for (const type of ["mousedown", "mouseup"]) tag.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true }));
+    document.dispatchEvent(new window.Event("selectionchange"));
     document.getElementById("tag-edit-action").click();
     typeDraft(letters, letters.length);
   }
@@ -499,14 +509,14 @@ for (const field of ["visualText", "audioText"]) for (const cat of ["prop", "vfx
     tag.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: letters.at(-1) }));
   }
 
-  test(`Edit tag on a ${cat} in shared ${field} follows the tag through a co-writer's typing on both sides`, { timeout: 20000 }, async t => {
+  test(`Edit tag on a ${cat} in shared ${place} follows the tag through a co-writer's typing on both sides`, { timeout: 20000 }, async t => {
     const { native, peer } = await startCell(t, "One " + cueOf(cat, "glow") + " two");
     const show = t.mock.method(notices, "show", () => {});
     edit(0, "cu");
     peerWrites(peer, cell, 0, 0, "Now ");
     await exchange(native, peer);
     assert.equal(words(), "Now One cu two");
-    assert.equal(document.activeElement, shown());
+    assert.equal(document.activeElement, host());
     assert.deepEqual(cellSelection(shown()), { from: 10, to: 10 }, "the caret stays in the tag");
     typeDraft("cup", 2);
     peerWrites(peer, cell, 16, 16, " end");
@@ -531,7 +541,7 @@ for (const field of ["visualText", "audioText"]) for (const cat of ["prop", "vfx
       assert.equal(peer.commands.changeRegistry({ kind: "untag", tags: [{ cat: from, name }], ids: [], attribution: { by: "Peer", at: "2026-11-13T10:00:00.000Z" } }).kind, "written");
     }]
   ]) {
-    test(`Edit tag on a ${cat} in shared ${field} ends with the notice when a co-writer ${what}`, { timeout: 20000 }, async t => {
+    test(`Edit tag on a ${cat} in shared ${place} ends with the notice when a co-writer ${what}`, { timeout: 20000 }, async t => {
       const { native, peer } = await startCell(t, "One " + cueOf(cat, "glow") + " two");
       const show = t.mock.method(notices, "show", () => {});
       edit(0, "cup");
@@ -544,6 +554,46 @@ for (const field of ["visualText", "audioText"]) for (const cat of ["prop", "vfx
     });
   }
 }
+
+for (const [how, end] of [
+  ["Escape", () => document.getElementById("writer-doc").dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }))],
+  ["Enter and nothing changed", () => document.getElementById("writer-doc").dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }))],
+  ["the caret moved to another beat", () => {
+    document.getSelection().collapse(document.querySelector('#writer-doc .wr-beat[data-id="r3"]').firstChild, 3);
+    document.dispatchEvent(new window.Event("selectionchange"));
+  }]
+]) test(`a beat whose tag is open in the shared Writer keeps up with a co-writer's changes around it, ended by ${how}`, { timeout: 20000 }, async t => {
+  const { native, peer } = await start(t, "", { rows: [
+    { id: "r1", audioText: "One two", visualText: "Wide", status: "todo" },
+    { id: "r2", audioText: "Grab " + cueOf("prop", "cup") + " now", visualText: "Wide", status: "todo" },
+    { id: "r3", audioText: "Last", visualText: "Wide", status: "todo" }
+  ] });
+  writerControls().openWriter();
+  t.after(() => writerControls().closeWriter());
+  const beats = () => [...document.querySelectorAll("#writer-doc .wr-beat")];
+  const beat = () => beats().find(el => el.dataset.id === "r2");
+  assert.deepEqual(beats().map(el => el.dataset.num), ["A1", "A2", "A3"]);
+  const tag = beat().querySelector(".tag-anchor");
+  document.getSelection().collapse(tag.firstChild, 1);
+  for (const type of ["mousedown", "mouseup"]) tag.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true }));
+  document.dispatchEvent(new window.Event("selectionchange"));
+  document.getElementById("tag-edit-action").click();
+  assert.ok(beat().querySelector("[data-tag-editing]"));
+  const text = beat().textContent;
+  peerWrites(peer, "narration", 7, 7, " ");
+  const at = peer.commands.anchorText({ beat: "r1", cell: "narration" }, 3);
+  assert.equal(at.kind, "anchored");
+  assert.equal(peer.commands.splitRow(at.range).kind, "written");
+  assert.equal(peer.commands.setField({ kind: "beat", id: "r2", field: "status" }, "shot").kind, "written");
+  await exchange(native, peer);
+  assert.ok(beat().querySelector("[data-tag-editing]"), "the edit stays open");
+  assert.equal(beat().textContent, text, "the open beat's text is not touched");
+  end();
+  assert.equal(beat().querySelector("[data-tag-editing]"), null);
+  assert.deepEqual(beats().map(el => el.dataset.num), ["A1", "A2", "A3", "A4"]);
+  assert.equal(beat().classList.contains("is-filmed"), true);
+  assert.equal(beat().classList.contains("no-gap"), true);
+});
 
 test("Edit tag in the shared Writer Visual box follows a co-writer's typing in the same beat", { timeout: 20000 }, async t => {
   const { native, peer } = await start(t, "One " + cueOf("vfx", "glow") + " two");

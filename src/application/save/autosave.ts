@@ -41,6 +41,7 @@ export interface AutoSavePolicy {
   readonly timing: AutoSaveTiming;
   readonly enabled: () => boolean;
   readonly setEnabled: (on: boolean) => Capability | undefined;
+  readonly follow: (on: boolean) => boolean;
   readonly halted: () => string;
   readonly halt: (reason: string) => void;
   readonly resume: () => boolean;
@@ -103,6 +104,14 @@ export function createAutoSavePolicy(ports: AutoSavePolicyPorts): AutoSavePolicy
       on = !!next;
       if (!on) clear();
       ports.changed("enabled");
+    },
+    // why: a shared script refuses setEnabled, but its tab must know the setting once a script with a file is back
+    follow: function (next: boolean) {
+      if (next === on) return false;
+      on = next;
+      if (!on) clear();
+      ports.changed("enabled");
+      return true;
     },
     halted: function () { return halt; },
     halt: function (reason: string) {

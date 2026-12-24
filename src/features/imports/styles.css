@@ -25,7 +25,7 @@
   }
   #gdoc-url-input::placeholder { font-family: var(--font-display); }
   #gdoc-url-input:focus { outline: 2px solid var(--focus-ring); outline-offset: 1px; }
-  .import-split-group { display: flex; gap: var(--space-14); font-family: var(--font-body); font-size: 13px; color: var(--text-dim); }
+  .import-split-group { display: flex; flex-wrap: wrap; gap: var(--space-6) var(--space-14); font-family: var(--font-body); font-size: 13px; color: var(--text-dim); }
   .import-split-group label { display: flex; align-items: center; gap: 5px; cursor: pointer; }
   .modal-preview {
     margin-top: var(--space-12);

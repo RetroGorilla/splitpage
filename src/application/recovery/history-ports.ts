@@ -17,6 +17,7 @@ export interface HistoryWriteResult {
   readonly stored: boolean;
   readonly code?: string;
   readonly duplicate?: boolean;
+  readonly evicted?: number;
 }
 
 export interface HistorySnapshotRead {
@@ -43,6 +44,7 @@ export interface HistoryImportResult {
   readonly failed: number;
   readonly older: number;
   readonly capped: number;
+  readonly evicted?: number;
   readonly code?: string;
   readonly blobs: { stored: number; refused: string[]; failed: string[]; ignored: number };
 }
@@ -80,6 +82,7 @@ export interface DesktopHistoryOptions {
   readonly protect?: readonly { docId: string; id: string }[];
   readonly older?: boolean;
   readonly imported?: boolean;
+  readonly spare?: boolean;
 }
 
 export interface HistoryDesktopPort {
@@ -139,7 +142,7 @@ export interface HistoryTestingStorage extends HistoryStorage {
 export interface HistoryResolvedBackend {
   name: string;
   persistent: boolean;
-  readonly put: (docId: string, meta: HistorySnapshotMeta, stateJson: string, options?: { imported?: boolean }) => Promise<HistoryWriteResult>;
+  readonly put: (docId: string, meta: HistorySnapshotMeta, stateJson: string, options?: { imported?: boolean; spare?: boolean }) => Promise<HistoryWriteResult>;
   readonly list: (docId: string | null) => Promise<{
     entries: HistorySnapshotMeta[];
     older: HistorySnapshotMeta[];
@@ -155,7 +158,7 @@ export interface HistoryResolvedBackend {
   readonly rawDocIds: () => Promise<string[] | null>;
   readonly rawDoc: (bucket: string) => Promise<{ title: unknown; lastOpenedAt: number; damaged?: number } | null>;
   readonly rawList: (bucket: string) => Promise<HistorySnapshotMeta[]>;
-  readonly importOlder: (entries: HistorySnapshotRead[]) => Promise<{ ok: boolean; added: number; code?: string }>;
+  readonly importOlder: (entries: HistorySnapshotRead[]) => Promise<{ ok: boolean; added: number; count?: number; code?: string }>;
   readonly evict: (cap: number) => Promise<unknown>;
   readonly store?: {
     readonly rawIndex: ReturnType<typeof createHistoryStore>["rawIndex"];

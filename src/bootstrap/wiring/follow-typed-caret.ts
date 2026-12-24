@@ -50,13 +50,12 @@ export function keepCaretInView(cellEl: Element): void {
   let chrome: number | null = null;
   const cell = (): DOMRect => cellBox ??= cellEl.getBoundingClientRect();
   const view = visibleView(window);
-  const height = view.bottom - view.top;
-  const below = chromeBelow(view.bottom);
-  const underChrome = caretScrollAmount(caret, cell, height - below, () => chrome ??= chromeBottom(), view.top);
-  const plain = chrome === null && !below ? underChrome : caretScrollAmount(caret, cell, height, () => 0, view.top);
+  const height = view.bottom - view.top - chromeBelow(view.bottom);
+  const underChrome = caretScrollAmount(caret, cell, height, () => chrome ??= chromeBottom(), view.top);
+  const plain = chrome === null ? underChrome : caretScrollAmount(caret, cell, height, () => 0, view.top);
   if (!underChrome && !plain) return;
   const scroller = nearestScrollAncestor(cellEl);
-  // why: the top bar sits over the page's top edge; an inner scroller keeps the window's own margins, as before
+  // why: the top bar sits over the page's top edge; an inner scroller keeps the window's own top margin
   const delta = scroller === pageScroller() ? underChrome : plain;
   if (!delta) return;
   scrollForCaret(scroller, delta);

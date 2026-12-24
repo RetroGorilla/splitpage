@@ -201,6 +201,8 @@ export interface PlainTagControl {
   readonly finishEditing: (cell?: Element, cancel?: boolean) => boolean;
   readonly finishOccurrenceDraft: () => void;
   readonly draftingOccurrence: (cell: Element) => boolean;
+  readonly heldBeat: () => HTMLElement | null;
+  readonly whilePainting: (paint: () => void) => boolean;
   readonly composingOccurrence: () => boolean;
   readonly noteInput: (cellEl: Element) => void;
   readonly cancel: () => void;
