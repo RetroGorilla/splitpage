@@ -1,0 +1,248 @@
+# Small motions on lists and on Present's controls. Hiding and showing the
+# controls leaves the reading line where it is on the screen: at rest, while the
+# script scrolls by itself, with Follow My Voice, mirrored, flipped, in full
+# screen, in Beats mode and in a narrow window. A resolved comment fades and the
+# next one slides up, with nothing left behind that keys or clicks can reach;
+# Undo works in the middle of it. A dragged thumbnail lets the others slide,
+# the slot letters staying put. Reduced motion has none of it.
+
+open
+viewport 1366 680
+goto /index.html
+wait document.querySelectorAll('#rows .row').length > 0
+jsclick #btn-present
+wait !document.getElementById('prompter').hidden
+sleep 500
+eval window.__at = function () { var s = document.getElementById('prompter-scroll'), r = s.getBoundingClientRect(), g = document.querySelector('.prompter-guide').getBoundingClientRect(), w = document.querySelectorAll('#prompter-content .w')[0]; return { guide: g.top, mid: r.top + r.height / 2, word: w.offsetTop - s.clientHeight / 2, top: s.scrollTop }; }, true
+eval window.__same = function (a, scrolled) { var b = __at(); return Math.abs(a.guide - b.guide) < 0.6 && Math.abs(a.mid - b.mid) < 0.6 && Math.abs(a.word - b.word) < 1.1 && (scrolled ? b.top >= a.top - 1 && b.top - a.top < 40 : Math.abs(a.top - b.top) < 1.1); }, true
+eval window.__hidden = function () { return document.getElementById('prompter').classList.contains('pp-controls-hidden'); }, true
+
+# --- at rest, part way down ---------------------------------------------------
+eval window.__clock = function () { return document.querySelector('.pp-clock').getBoundingClientRect().top; }, true
+eval document.getElementById('prompter-scroll').scrollTop = 90, true
+sleep 200
+eval window.__a = __at(), window.__c = __clock(), true
+key KeyH
+expect __hidden() && __same(__a)
+expect Math.abs(__clock() - __c) < 0.6
+expect document.querySelector('.prompter-foot').getAnimations().length > 0
+sleep 300
+expect __same(__a) && getComputedStyle(document.querySelector('.prompter-foot')).visibility === 'hidden'
+shot 2640-present-hidden
+key KeyH
+expect !__hidden() && __same(__a)
+expect Math.abs(__clock() - __c) < 0.6
+sleep 300
+expect __same(__a)
+shot 2640-present-shown
+
+# --- mirrored and flipped -----------------------------------------------------
+jsclick #pp-mirror
+jsclick #pp-flip
+sleep 200
+eval window.__a = __at(), true
+key KeyH
+sleep 300
+expect __hidden() && __same(__a)
+shot 2640-present-hidden-mirrored
+key KeyH
+sleep 300
+expect __same(__a)
+jsclick #pp-mirror
+jsclick #pp-flip
+
+# --- while the script scrolls by itself ---------------------------------------
+jsclick #pp-play
+sleep 500
+eval window.__a = __at(), window.__c = __clock(), true
+key KeyH
+expect __hidden() && __same(__a, true)
+expect Math.abs(__clock() - __c) < 0.6
+sleep 300
+expect __same(__a, true)
+eval window.__a = __at(), window.__c = __clock(), true
+key KeyH
+expect !__hidden() && __same(__a, true)
+expect Math.abs(__clock() - __c) < 0.6
+sleep 300
+expect __same(__a, true)
+jsclick #pp-play
+
+# --- full screen --------------------------------------------------------------
+click #pp-fullscreen
+wait !!document.fullscreenElement
+sleep 500
+eval window.__a = __at(), true
+key KeyH
+sleep 300
+expect __hidden() && __same(__a)
+key KeyH
+sleep 300
+expect __same(__a)
+eval document.exitFullscreen().then(function () { return true; })
+sleep 500
+
+# --- Beats mode ----------------------------------------------------------------
+jsclick #pp-scene-mode
+sleep 400
+eval window.__a = __at(), true
+key KeyH
+sleep 300
+expect __hidden() && __same(__a)
+key KeyH
+sleep 300
+expect __same(__a)
+jsclick #pp-scroll-mode
+
+# --- Follow My Voice hides the controls itself ---------------------------------
+eval (function(){ window.__Rec = window.SpeechRecognition || window.webkitSpeechRecognition; var P = window.__Rec.prototype; P.start = function () { var self = this; setTimeout(function () { if (self.onstart) self.onstart(); }, 0); }; P.stop = function () {}; P.abort = function () {}; navigator.mediaDevices.getUserMedia = function () { var track = { kind: 'audio', label: 'Fake microphone', stop: function () {} }; return Promise.resolve({ getAudioTracks: function () { return [track]; }, getTracks: function () { return [track]; } }); }; return true; })()
+wait document.getElementById('pp-voice').disabled === false
+sleep 300
+eval window.__a = __at(), true
+jsclick #pp-voice
+wait __hidden()
+sleep 400
+expect __same(__a)
+jsclick #pp-voice
+wait !__hidden()
+sleep 300
+expect __same(__a)
+
+# --- a narrow window ------------------------------------------------------------
+viewport 700 800
+sleep 500
+eval window.__a = __at(), true
+key KeyH
+sleep 300
+expect __hidden() && __same(__a)
+shot 2640-present-hidden-700
+key KeyH
+sleep 300
+expect __same(__a)
+
+# Follow My Voice renames its button, which wraps the bar differently here
+viewport 700 900
+sleep 500
+eval window.__a = __at(), true
+jsclick #pp-voice
+wait __hidden()
+sleep 400
+expect __same(__a)
+shot 2640-present-voice-700
+# controls brought back by hand while following
+key KeyH
+sleep 300
+expect !__hidden() && __same(__a)
+jsclick #pp-voice
+wait !document.getElementById('pp-voice').classList.contains('is-active')
+sleep 300
+expect __same(__a)
+viewport 375 844
+sleep 500
+eval window.__a = __at(), true
+jsclick #pp-voice
+wait __hidden()
+sleep 400
+expect __same(__a)
+jsclick #pp-voice
+wait !__hidden()
+sleep 300
+expect __same(__a)
+# Beats gives the bar one more row here, after the controls were away once
+viewport 390 844
+sleep 500
+key KeyH
+sleep 300
+key KeyH
+sleep 300
+eval window.__foot = document.querySelector('.prompter-foot').getBoundingClientRect().height, true
+jsclick #pp-scene-mode
+sleep 700
+expect document.querySelector('.prompter-foot').getBoundingClientRect().height > __foot + 20
+eval window.__a = __at(), true
+key KeyH
+sleep 300
+expect __hidden() && __same(__a)
+key KeyH
+sleep 300
+expect !__hidden() && __same(__a)
+jsclick #pp-scroll-mode
+sleep 500
+viewport 1770 844
+sleep 500
+eval window.__a = __at(), true
+jsclick #pp-voice
+wait __hidden()
+sleep 400
+expect __same(__a)
+jsclick #pp-voice
+wait !__hidden()
+sleep 300
+expect __same(__a)
+key Escape
+wait document.getElementById('prompter').hidden
+viewport 1366 800
+sleep 600
+
+# --- resolving a comment ------------------------------------------------------
+jsclick #btn-comments
+sleep 500
+caret #rows .row:nth-of-type(1) .audio-cell .cell-editable
+eval (function(){var c=document.querySelector('#rows .row:nth-of-type(1) .audio-cell .cell-editable');var t=c.firstChild;var r=document.createRange();r.setStart(t,0);r.setEnd(t,3);var s=getSelection();c.focus();s.removeAllRanges();s.addRange(r);return true;})()
+sleep 300
+jsclick #rows .row:nth-of-type(1) .audio-cell .mini-toolbar [data-cmd="comment"]
+sleep 500
+eval (function(){var b=document.getElementById('comment-body-editable');b.focus();document.execCommand('insertText',false,'First row note.');return true;})()
+jsclick #comment-post
+sleep 600
+expect document.querySelectorAll('#comments-list .comment-card').length === 2
+eval window.__cards = function () { return Array.prototype.slice.call(document.querySelectorAll('#comments-list .comment-card')); }, true
+eval window.__second = __cards()[1].getBoundingClientRect().top, true
+shot 2640-comments-before
+# the motion is stretched so that the checks below run while it plays
+eval document.documentElement.style.setProperty('--dur-move', '3000ms'), true
+click #comments-list .comment-card .comment-resolve
+expect __cards().length === 1
+wait !!document.querySelector('.comment-leaving')
+expect !!document.querySelector('#comments-list .comment-leaving[inert]') && !document.querySelector('.comment-leaving [id], .comment-leaving[data-id], .comment-leaving [data-action]')
+expect __cards()[0].getBoundingClientRect().top > __second - 280 && __cards()[0].getAnimations().length === 1
+eval document.getAnimations().forEach(function (a) { a.pause(); a.currentTime = 1000; }), true
+shot 2640-comments-middle
+eval document.getAnimations().forEach(function (a) { a.finish(); }), true
+sleep 200
+expect !document.querySelector('.comment-leaving')
+expect __cards()[0].getBoundingClientRect().top < __second - 20 && __cards()[0].getAnimations().length === 0
+shot 2640-comments-after
+
+# Undo in the middle of the motion brings the card back and ends it
+click #comments-list [data-action="toggle-resolve"]
+wait !!document.querySelector('.comment-leaving')
+key ctrl KeyZ
+wait __cards().length === 1 && !document.querySelector('.comment-leaving')
+eval document.documentElement.style.removeProperty('--dur-move'), true
+
+# a filter that hides a card moves nothing
+jsclick #comments-filter-seg [data-filter="resolved"]
+expect !document.querySelector('.comment-leaving')
+jsclick #comments-filter-seg [data-filter="open"]
+jsclick #comments-panel-close
+sleep 300
+
+# --- reordering thumbnails ------------------------------------------------------
+eval (function(){ window.__png = function (name, color) { var c = document.createElement('canvas'); c.width = 320; c.height = 180; var g = c.getContext('2d'); g.fillStyle = color; g.fillRect(0, 0, 320, 180); return new Promise(function (r) { c.toBlob(function (b) { r(new File([b], name, { type: 'image/png' })); }, 'image/png'); }); }; window.__tiles = function () { return Array.prototype.slice.call(document.querySelectorAll('#workspace .pk-tile')); }; window.__reorder = function () { var dt = new DataTransfer(), t = __tiles(), media = t[0].querySelector('.pk-tile-media'); [['dragstart', media], ['dragover', t[2]], ['drop', t[2]], ['dragend', media]].forEach(function (p) { p[1].dispatchEvent(new DragEvent(p[0], { bubbles: true, cancelable: true, dataTransfer: dt })); }); }; return true; })()
+jsclick #btn-packaging
+wait !!document.querySelector('#workspace .pk-file')
+eval (async function(){ var files = [await __png('red.png', '#a44'), await __png('green.png', '#484'), await __png('blue.png', '#458')]; var input = document.querySelector('#workspace .pk-file'); var dt = new DataTransfer(); files.forEach(function (f) { dt.items.add(f); }); input.files = dt.files; input.dispatchEvent(new Event('change', { bubbles: true })); return true; })()
+wait __tiles().length === 3 && __tiles().every(function (t) { var i = t.querySelector('img'); return i.complete && i.naturalWidth > 0; })
+eval window.__slots = __tiles().map(function (t) { return t.querySelector('.pk-tile-letter').getBoundingClientRect().left; }), true
+eval __reorder(), true
+eval document.getAnimations().forEach(function (a) { a.pause(); a.currentTime = 40; }), true
+expect __tiles()[0].getAnimations().length === 1 && __tiles()[1].getAnimations().length === 1 && __tiles()[2].getAnimations().length === 0
+expect __tiles().every(function (t, i) { return Math.abs(t.querySelector('.pk-tile-letter').getBoundingClientRect().left - __slots[i]) < 1; })
+expect __tiles().map(function (t) { return t.querySelector('.pk-tile-letter').textContent; }).join('') === 'ABC'
+shot 2640-thumbs-middle
+eval document.getAnimations().forEach(function (a) { a.play(); }), true
+sleep 400
+expect !document.querySelector('.pk-tile.is-gliding') && document.getAnimations().filter(function (a) { return a.id === 'list-motion'; }).length === 0
+shot 2640-thumbs-after
+quit
