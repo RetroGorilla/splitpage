@@ -740,6 +740,15 @@ export function anchorBrollCell(cell: readonly Run[], todo: readonly BrollAnchor
   return { cell: cell, anchored: n };
 }
 
+export function markRewordedShots(state: Pick<BrollState, "rows" | "brollShots">, readers: ProductionReaders, rowId: string, now: readonly Run[]) {
+  const before = state.rows.find(row => row.id === rowId)?.visualText;
+  // why: a replacement that adds or removes a label leaves no way to tell which line was which
+  if (!state.brollShots.length || typeof before !== "string"
+    || brollMarkerLines(readers.cellOf(before)).length !== brollMarkerLines(now).length) return null;
+  const todo = brollAnchorTodo(now, rowId, planBrollAnchorsInState(state, readers));
+  return todo.length ? anchorBrollCell(now, todo).cell : null;
+}
+
 export function brollPropsRenamed(
   state: { brollShots?: unknown; productionTags: RegistryList } | null | undefined,
   fromId: string | null | undefined,

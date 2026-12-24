@@ -5,8 +5,7 @@ import { brollLabelForEdit, brollLineKey, planBrollAnchorsInState } from "../../
 import { createProductionReaders } from "../../core/production/readers.ts";
 import { deleteRange, insertBrollKey } from "../../core/text/edits.ts";
 import { storesSameText, toHtml } from "../../core/text/html.ts";
-import { holdsMedia, projection } from "../../core/text/runs.ts";
-import type { Run } from "../../core/text/runs.ts";
+import { holdsMedia, projection, type Run } from "../../core/text/runs.ts";
 import { cellRuns, cellTextCommand } from "../commands/cell-text.ts";
 import type { CellRecords } from "../commands/cell-text.ts";
 import { galleryCommand } from "../commands/gallery.ts";
@@ -103,19 +102,22 @@ function took(outcome: CommandOutcome): boolean {
 
 export function createCellEditing<E, Html = never>(ports: CellEditingPorts<E, Html>): CellEditing<E, Html> {
   const page = ports.page;
-  const readers = createProductionReaders(ports.text.cells, noFreeze);
+  let visit: { readonly doc: DocumentView | null; readonly rowId: string; readonly lines: readonly string[] } | null = null;
 
   function markEditedShot(rowId: string, field: string, before: unknown, runs: readonly Run[]) {
-    if (field !== "visualText" || typeof before !== "string" || !/[bB]/.test(before)) return null;
+    if (field !== "visualText" || typeof before !== "string") return null;
     const doc = ports.document();
-    if (!doc?.brollShots.length) return null;
+    if (visit?.rowId !== rowId || visit.doc !== doc) visit = { doc, rowId, lines: projection(ports.decode.withMedia(before)).split("\n") };
+    if (!/[bB]/.test(before) || !doc?.brollShots.length) return null;
     const was = ports.decode.withMedia(before), old = projection(was), next = projection(runs);
     if (old === next) return null;
     let at = 0;
     while (at < old.length && old[at] === next[at]) at++;
     const target = brollLabelForEdit(was, old, at);
-    const id = target && planBrollAnchorsInState(doc, readers)[brollLineKey(rowId, target.ordinal)];
-    if (!target || !id) return null;
+    // why: a line still being typed can pass through a stored shot's name, and it must not take that shot over
+    if (!target || !visit.lines.includes(old.slice(old.lastIndexOf("\n", target.from) + 1).split("\n", 1)[0] ?? "")) return null;
+    const id = planBrollAnchorsInState(doc, createProductionReaders(ports.text.cells, noFreeze))[brollLineKey(rowId, target.ordinal)];
+    if (!id) return null;
     const { from, to, label, marks } = target;
     const shift = (pos: number) => pos <= from ? pos : Math.max(from + 1, pos - (to - from - 1));
     return {
@@ -130,6 +132,7 @@ export function createCellEditing<E, Html = never>(ports: CellEditingPorts<E, Ht
 
   function leave(cell: E): void {
     ports.shown(function () { syncShown(cell, true); });
+    visit = null;
   }
 
   function syncShown(cell: E, leaving = false, insertion?: TextInsertion): void {

@@ -669,7 +669,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (step.result.kind === "written" && buffered.landing !== undefined) {
       step.recordAfter(target.anchorProjectedCaret(buffered.beat, field === "visualText", buffered.landing) ?? buffered.after);
     } else if (step.result.kind === "written") {
-      const point = visualCaret === undefined ? null : target.visualPoint(range.target.beat, visualCaret);
+      const point = visualCaret === undefined ? null : target.visualPoint(range.target.beat, visualCaret + (step.result.caretShift ?? 0));
       const visible = point && target.visualCaret(point.row, point.offset);
       const at = visible && target.commands.anchorText({ beat: visible.beat, cell: "visual" }, visible.offset);
       step.recordAfter(at?.kind === "anchored" ? at.range : typing ? undefined : buffered.after);
@@ -826,7 +826,9 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         if (cuePoint) markTypedCue(buffered.beat, cuePoint);
         if (typedUrl && result.caret) linkTypedUrl(buffered.beat, buffered.field === "visualText", result.caret);
         const caret = cuePoint ?? result.caret;
-        const visual = visualCaret !== null && buffered.range && native.visualPoint(buffered.range.target.beat, visualCaret);
+        const shift = "caretShift" in result && typeof result.caretShift === "number" ? result.caretShift : 0;
+        buffered.previewCaret += shift;
+        const visual = visualCaret !== null && buffered.range && native.visualPoint(buffered.range.target.beat, visualCaret + shift);
         writtenEnd = caret ?? null;
         if (moveCaret && caret) placement = { buffered, caret: !buffered.moved && buffered.landing !== undefined ? buffered.landing : visual ? visual.offset : caret };
         if (selection && result.selection) selection.inserted = result.selection;
@@ -2010,9 +2012,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       return;
     }
     const nativeStart = native.resolveTextSelection(range ?? before)?.anchor.offset ?? offset;
-    const visual = before.target.cell === "visual";
     const step = native.commands.replaceText.withSelection(backward ?? range ?? before, range ?? before,
-      insert, editAttribution(), visual ? [null, landing - offset] : undefined);
+      insert, editAttribution());
     if (step.result.kind === "recovery") { refuseCommand(step.result.reason); return; }
     if (step.result.kind === "unchanged") return;
     if (arm) cutNonce = arm.nonce;
@@ -2022,9 +2023,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       headingCandidates.delete(beat);
       if (pendingHeading === beat) pendingHeading = null;
     }
-    const landed = step.result.selection?.[1];
-    const shown = landed && native.resolveTextSelection({ target: before.target, from: landed, to: landed });
-    const point = visual ? { beat: before.target.beat, offset: shown?.anchor.offset ?? nativeStart + landing - offset } : native.narrationCaret(beat, landing);
+    const visual = before.target.cell === "visual";
+    const point = visual ? { beat: before.target.beat, offset: nativeStart + landing - offset + (step.result.caretShift ?? 0) } : native.narrationCaret(beat, landing);
     const after = point && native.commands.anchorText({ ...before.target, beat: point.beat }, point.offset);
     if (visual && point) landing = native.visualPoint(point.beat, point.offset)?.offset ?? landing;
     if (after?.kind === "anchored") step.recordAfter(after.range);

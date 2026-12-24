@@ -5,7 +5,7 @@ import { firstReplacementMarks, replacementInsert, sliceCell } from "../../../co
 import { CUE_LINE_RE, cellLength, isCueRun, OBJ, projection } from "../../../core/text/runs.ts";
 import type { Marks, Run } from "../../../core/text/runs.ts";
 import { copyNativeCompoundInput } from "./compound-input.ts";
-import { planNativeBrollEdit } from "./broll-edit.ts";
+import { noteNewNativeLabels, planNativeBrollEdit } from "./broll-edit.ts";
 import { readReplaceAllRanges } from "./replace-all-input.ts";
 import type { NativeReplaceAllRange } from "./replace-all-input.ts";
 import { nativeCellView, nativeLeftAt, nativeShownSpan, nativeStoredOffset, nativeTextAllowed, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
@@ -73,7 +73,7 @@ export type NativeAnchoring =
   | { readonly kind: "refused"; readonly reason: NativeRefusal };
 
 export type NativeCommitOutcome =
-  | { readonly kind: "written"; readonly stray?: true; readonly caret?: Y.RelativePosition; readonly selection?: readonly [Y.RelativePosition | null, Y.RelativePosition | null] }
+  | { readonly kind: "written"; readonly stray?: true; readonly caretShift?: number | undefined; readonly caret?: Y.RelativePosition; readonly selection?: readonly [Y.RelativePosition | null, Y.RelativePosition | null] }
   | { readonly kind: "unchanged" }
   | { readonly kind: "recovery"; readonly reason: NativeRefusal; readonly runs: readonly Run[] };
 
@@ -924,6 +924,7 @@ export function replaceNativeText(script: NativeEditingScript, range: NativeText
     if (dormant) for (const piece of dormant.pieces) piece.text.format(piece.from, piece.until - piece.from, { cue: null });
     const end = writeNativeRuns(script.doc, live.text, live.from, prepared, nativeLeftAt(view, live.from - live.start));
     const added = end - live.from;
+    if (checked.target.cell === "visual") noteNewNativeLabels(script.doc, live.text, live.from, prepared);
     deleteNativePieces(live, added, view.foldedUnits);
     if (checked.target.cell === "visual" && "strandCells" in script && script.syncVisualOwners) {
       const span = live.until > live.from && nativeShownSpan(view, live.from - live.start, live.until - live.start);
@@ -940,13 +941,11 @@ export function replaceNativeText(script: NativeEditingScript, range: NativeText
       afterWrite({ anchor, head: anchor });
     }
     if (stray) return { kind: "written", stray: true };
-    if (!points) { if (markShot) markShot(); return WRITTEN; }
+    if (!points) return markShot ? { kind: "written", caretShift: markShot.write() } : WRITTEN;
     const caret = Y.createRelativePositionFromTypeIndex(live.text, end, -1);
     const at = (offset: number | null, assoc: 0 | -1) => offset === null ? null
       : Y.createRelativePositionFromTypeIndex(live.text, live.from + Math.max(0, Math.min(added, offset)), assoc);
-    const selection = [at(points[0], 0), at(points[1], -1)] as const;
-    if (markShot) markShot();
-    return { kind: "written", caret, selection };
+    return { kind: "written", caret, selection: [at(points[0], 0), at(points[1], -1)], ...(markShot && { caretShift: markShot.write() }) };
   }, reason => refuse(reason, runs), ({ prepared }) => adds ?? prepared?.length !== 0);
   if (result.kind === "written" && visualBeat && "strandCells" in script) script.updateShotNamesAfterReplace?.([visualBeat]);
   return result;
@@ -1047,6 +1046,7 @@ interface ReplacePiece {
   readonly until: number;
   readonly runs: readonly NativePreparedRun[];
   readonly left: NativeLeft | null;
+  readonly mark?: ReturnType<typeof planNativeBrollEdit>;
 }
 
 interface ReplacementRunEnd {
@@ -1129,10 +1129,12 @@ function planReplaceAll(script: NativeEditingScript, ranges: readonly NativeRepl
     const selected = livePieces(cells, first.part, last.part, first.index, last.index);
     const pieces = cell === "visual" ? selected.flatMap(piece => visiblePieces(piece, views.get(piece.items))) : selected;
     if (!runs.length && cell !== "name") edges.push(...memberDeletionEdges(script, { beat: row, cell }, pieces));
-    for (const [index, { text, from, until }] of pieces.entries()) {
+    for (const [index, live] of pieces.entries()) {
+      const { text, from, until } = live;
       if (from === until && index > 0) continue;
       const piece = { from, until, runs: index === 0 ? runs : [],
-        left: index === 0 && runs.length ? nativeLeftAt(view, from - first.cell.start) : null };
+        left: index === 0 && runs.length ? nativeLeftAt(view, from - first.cell.start) : null,
+        mark: cell === "visual" && index === 0 ? planNativeBrollEdit(script, row, live, view) : null };
       add(text, piece);
     }
   }
@@ -1185,9 +1187,11 @@ export function replaceAllNativeText(script: NativeEditingScript, ranges: readon
     let changed = plan.separators.length > 0;
     const keepCues = "strandCells" in script
       ? script.keepCueItems(ranges.filter(range => range.cell === "narration").map(range => range.row)) : undefined;
-    for (const [text, pieces] of plan.plans) for (const { from, until, runs, left } of pieces) {
+    for (const [text, pieces] of plan.plans) for (const [index, { from, until, runs, left, mark }] of pieces.entries()) {
       const end = writeNativeRuns(script.doc, text, from, runs, left);
       if (until > from) text.delete(end, until - from);
+      // why: pieces run from last to first, so the label is replaced only after the first match on its line
+      if (mark && mark.at !== pieces[index + 1]?.mark?.at) mark.write();
       changed ||= end > from || until > from;
     }
     for (const write of plan.separators) write();

@@ -6,6 +6,7 @@ import { openSoloDocument, testOnBothEditors } from "./_m4-solo.mjs";
 import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { applyMerge } from "../bootstrap/wiring/document-merge.ts";
+import { appActions } from "../bootstrap/wiring/ports/actions.ts";
 import { applyTakenDraft } from "../bootstrap/wiring/drafts.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { applyStashedWork } from "../bootstrap/wiring/recovery-owners.ts";
@@ -54,7 +55,7 @@ async function type(row, from, to, data) {
   el.focus();
   setCellSelection(el, from, to);
   const range = document.getSelection().getRangeAt(0).cloneRange();
-  const init = { inputType: "insertText", data, bubbles: true, cancelable: true };
+  const init = { inputType: data ? "insertText" : "deleteContentBackward", data, bubbles: true, cancelable: true };
   const before = new window.InputEvent("beforeinput", init);
   Object.defineProperty(before, "getTargetRanges", { value: () => [range.cloneRange()] });
   if (el.dispatchEvent(before)) {
@@ -101,6 +102,22 @@ onEditors("Editing a saved unmarked shot keeps its details and undoes the marker
     assert.equal(visual(), plain);
     await step(true);
     assert.equal(visual(), written);
+  }
+});
+
+onEditors("Deleting part of a saved unmarked shot's name, or joining the next line to it, keeps its details", async (t, open) => {
+  for (const [saved, from, to, after] of [[plain, 10, 13, "B-roll: dr"], [plain, 8, 13, "B-roll: "], [`${plain}<br>over the sea`, 13, 14, "B-roll: droneover the sea"],
+    ["B-roll: <strong>drone</strong>", 12, 13, "B-roll: dron"]]) {
+    await open(fixture(saved));
+    const before = visual();
+    await type("r1", from, to, "");
+    marked("bs1", after);
+    cell("audioText").focus();
+    await settled();
+    assert.equal(currentDocument().brollShots.length, 1);
+    assert.match(visual(), /data-broll-id="bs1"/);
+    await step();
+    assert.equal(visual(), before);
   }
 });
 
@@ -180,6 +197,68 @@ testOnBothEditors("Opening from disk and restoring a version keep the exact unma
   assert.deepEqual(disk.commits, []);
   await type("r1", 8, 13, "pier");
   marked("bs1", "B-roll: pier");
+});
+
+onEditors("Typing a new shot line does not take a stored shot whose name the words pass through", async (t, open) => {
+  const whole = `${plain} over the harbour`;
+  for (const [saved, pieces] of [["", [...whole]], ["", [plain, " over", " the harbour"]], ["", [`${label} `, "drone", " over the harbour"]],
+    [`${label} `, ["drone", " over the harbour"]]]) {
+    await open(fixture(saved, "Wide"));
+    let at = cell().textContent.length;
+    for (const piece of pieces) {
+      await type("r1", at, at, piece);
+      at += piece.length;
+    }
+    cell("audioText").focus();
+    await settled();
+    assert.equal(cell().textContent.replaceAll("\u200b", ""), whole);
+    assert.doesNotMatch(visual(), /data-broll-id="bs1"/);
+    assert.deepEqual(currentDocument().brollShots.map(({ name, notes }) => [name, notes]), [["drone", "Dawn"], ["drone over the harbour", ""]]);
+  }
+});
+
+onEditors("Typing on another Visual line does not mark a saved unmarked shot", async (t, open) => {
+  await open(fixture(`Wide<br>${plain}`));
+  await type("r1", 4, 4, "r");
+  assert.equal(visual(), `Wider<br>${plain}`);
+  if (sharedSession()) return;
+  cell("audioText").focus();
+  await settled();
+  marked("bs1", `Wider${plain}`);
+});
+
+async function replaceFound(words, put, all) {
+  assert.equal(appActions.invoke("find", "shortcut").kind, "ran");
+  const input = document.getElementById("find-input");
+  input.value = words;
+  input.dispatchEvent(new window.Event("input", { bubbles: true }));
+  await settled();
+  document.getElementById("replace-input").value = put;
+  document.getElementById(all ? "find-replace-all" : "find-replace").click();
+  await settled();
+  document.getElementById("find-close").click();
+}
+
+for (const all of [false, true]) onEditors(`Find ${all ? "Replace all" : "Replace"} on a saved unmarked shot keeps its details`, async (t, open) => {
+  await open(fixture());
+  await replaceFound("drone", "pier", all);
+  marked("bs1", "B-roll: pier");
+  cell().focus();
+  cell("audioText").focus();
+  await settled();
+  marked("bs1", "B-roll: pier");
+  assert.equal(currentDocument().brollShots.length, 1);
+  await step();
+  assert.equal(visual(), plain);
+  await step(true);
+  marked("bs1", "B-roll: pier");
+});
+
+onEditors("Replace all with two matches on one line and a second shot below keeps both shots", async (t, open) => {
+  await open(fixture("B-roll: big drone, drone<br>B-roll: drone", "Wide", [{ ...shot("bs1"), name: "big drone, drone" }, shot("bs2")]));
+  await replaceFound("drone", "pier", true);
+  assert.deepEqual([...cell().querySelectorAll(".broll-key")].map(key => key.dataset.brollId), ["bs1", "bs2"]);
+  assert.equal(cell().textContent.replaceAll("\u200b", ""), "B-roll: big pier, pierB-roll: pier");
 });
 
 for (const source of ["disk merge", "startup stash", "kept draft"]) {
