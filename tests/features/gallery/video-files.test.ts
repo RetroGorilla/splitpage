@@ -410,6 +410,23 @@ test("one file dropped on two beats plays its latest drop on both, as its first 
   c.drop(project, "r3", "a");
   assert.equal(c.plays("r2", "a"), project);
   assert.equal(c.plays("r3", "a"), project);
+  c.drop(c.file("blue"), "r4", "b");
+  assert.equal(c.plays("r2", "a"), project, "beside a different clip with the same name and size");
+  c.h.owner.dispose();
+});
+
+test("a video dropped again on a beat with its own thumbnail is still the one file on its other beats", (t) => {
+  const c = clips(t);
+  const old = c.file("red!"), again = c.file("red!");
+  c.drop(old, "r1", "a");
+  c.drop(old, "r2", "a");
+  const thumbnail = "c".repeat(64);
+  const imageRef = { sha256: thumbnail, mime: "image/jpeg", bytes: 1, width: 1, height: 1 };
+  c.h.document.edit(migrateRows({ rows: [{ id: "r1", imageRef, imageLinks: [c.link] }] }, fakeMigration().ports));
+  c.drop(again, "r1", "a");
+  assert.equal(c.plays("r1", thumbnail), again);
+  assert.equal(c.plays("r2", "a"), again);
+  assert.equal(c.plays("r9"), again, "a link with no first frame");
   c.h.owner.dispose();
 });
 

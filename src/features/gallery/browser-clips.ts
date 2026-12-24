@@ -8,12 +8,12 @@ interface BrowserClip {
   readonly scope: BrowserClipScope;
   readonly path: string | undefined;
   readonly duration: number | undefined;
+  readonly frame: string | undefined;
 }
 
 // why: clips are compared under one name and size, so only the time and a first frame can set two of them apart
 function sameFile(a: BrowserClip, b: BrowserClip): boolean {
-  const x = a.scope.posterSha, y = b.scope.posterSha;
-  return a.file === b.file || (a.file.lastModified === b.file.lastModified && (!x || !y || x === y));
+  return a.file === b.file || (a.file.lastModified === b.file.lastModified && (!a.frame || !b.frame || a.frame === b.frame));
 }
 
 function oneFile(clips: readonly BrowserClip[]): boolean {
@@ -27,9 +27,9 @@ function newest(clips: readonly BrowserClip[]): File | null {
 export function createBrowserClips() {
   let clips: BrowserClip[] = [];
   return {
-    add(file: File, link: VideoLink, scope: BrowserClipScope): void {
+    add(file: File, link: VideoLink, scope: BrowserClipScope, frame: string | undefined): void {
       const path = link.location?.kind === "path" ? link.location.path : undefined;
-      const added = { file, key: videoLinkKey(link), scope, path, duration: link.duration };
+      const added = { file, key: videoLinkKey(link), scope, path, duration: link.duration, frame };
       clips = clips.filter(c => c.key !== added.key || c.scope.rowId !== scope.rowId || !sameFile(c, added));
       clips.push(added);
     },

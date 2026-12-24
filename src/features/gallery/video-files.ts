@@ -55,7 +55,7 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
     // why: a file dropped where its name and size are already linked leaves that link's first frame and length as they were
     const kept = slot?.links.find((x) => videoLinkKey(x) === key)?.duration ?? l.duration;
     browserClips.add(file as File, kept ? { ...l, duration: kept } : l,
-      { rowId: scope.rowId, posterSha: slotOriginal(slot)?.sha256 ?? scope.posterSha });
+      { rowId: scope.rowId, posterSha: slotOriginal(slot)?.sha256 ?? scope.posterSha }, scope.posterSha);
   }
 
   function bundleVideoFile(link: VideoLink, job: string, onProgress: BundleProgressListener): Promise<DesktopBundleCopy> {
