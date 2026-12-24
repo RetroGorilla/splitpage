@@ -1,0 +1,54 @@
+open
+viewport 1200 720
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.ready=async test=>{const end=Date.now()+6000;while(!test()){if(Date.now()>end)throw Error('timed out');await new Promise(r=>setTimeout(r,20))}};window.row=id=>document.querySelector('#rows .row[data-id="'+id+'"]');window.order=()=>S.read().app.rows.map(r=>r.id).join();window.agree=()=>!S.read().peer||JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.marks=()=>[...document.querySelectorAll('#rows .drop-before,#rows .drop-after')].map(e=>e.dataset.id+(e.classList.contains('drop-after')?' after':' before')).join();window.starts=[];window.addEventListener('dragstart',e=>starts.push(e.isTrusted),true);window.load=async shared=>{if(S.read().peer)S.leave();await ready(()=>!S.read().peer);const old=F.state();await F.openFile(new File([JSON.stringify({schema:2,title:'Beat drag',paragraphsDecided:true,rows:['r1','r2','r3','r4','r5'].map(id=>({id,audioText:'Words of '+id,status:'todo'}))})],'drag.splitpage'));await ready(()=>F.state()!==old&&F.state().title==='Beat drag');if(shared){S.enter();await ready(()=>!!S.read().peer)}window.scrollTo(0,0);await new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(r)));await Promise.all(document.getAnimations().map(a=>a.finished.catch(()=>{})));starts=[];window.sel='';return true};window.at=(id,part)=>{const b=row(id).querySelector(part==='grip'?'[data-action="drag-grip"]':'.audio-cell').getBoundingClientRect();return {x:b.left+b.width/2,y:part==='low'?b.bottom-3:part==='high'?b.top+3:b.top+b.height/2}};window.peer=(id,text)=>{S.nativePeer.type(id,0,text);return true};true
+
+eval load(true)
+mouse down at('r1','grip')
+eval peer('r5','Peer ')
+expect row('r5').textContent.includes('Peer Words')
+mouse move ({x:at('r1','grip').x,y:at('r1','grip').y+12})
+mouse move at('r3','low')
+mouse move at('r3','low')
+expect starts.length===1 && starts[0]
+expect marks()==='r3 after'
+expect row('r1').classList.contains('is-dragging')
+eval peer('r1','Mine ');window.kept=marks()+'|'+row('r1').classList.contains('is-dragging');true
+expect kept==='r3 after|true'
+eval window.addEventListener('drop',()=>peer('r4','Late '),{capture:true,once:true});true
+mouse up at('r3','low')
+expect order()==='r2,r3,r1,r4,r5'
+expect row('r4').textContent.includes('Late Words')
+expect marks()==='' && !document.querySelector('#rows .is-dragging,#rows .row[draggable]')
+wait agree()
+
+eval load(true)
+mouse down at('r2','grip')
+mouse move ({x:at('r2','grip').x,y:at('r2','grip').y+12})
+mouse move at('r4','low')
+mouse move at('r4','low')
+expect marks()==='r4 after'
+eval S.nativePeer.removeBeat('r2');true
+expect order()==='r1,r3,r4,r5'
+mouse up at('r4','low')
+expect order()==='r1,r3,r4,r5'
+expect marks()==='' && !document.querySelector('#rows .is-dragging,#rows .row[draggable]')
+eval window.over=new DragEvent('dragover',{bubbles:true,cancelable:true,dataTransfer:new DataTransfer(),clientX:at('r3','low').x,clientY:at('r3','low').y});row('r3').querySelector('.audio-cell').dispatchEvent(over);true
+expect marks()===''
+wait agree()
+
+eval load(false)
+mouse down at('r1','grip')
+eval window.__renderTest.render();true
+mouse move ({x:at('r1','grip').x,y:at('r1','grip').y+12})
+mouse move at('r3','high')
+mouse move at('r3','high')
+expect marks()==='r3 before'
+mouse up at('r3','high')
+expect order()==='r2,r1,r3,r4,r5'
+expect marks()==='' && !document.querySelector('#rows .is-dragging,#rows .row[draggable]')
+
+mouse down at('r4','grip')
+eval window.__renderTest.render();true
+mouse up at('r4','grip')
+expect !document.querySelector('#rows .row[draggable]')
