@@ -2,7 +2,6 @@ import type { RowsRenderPorts } from "./render-ports.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import type { ChangeSet, SessionChange } from "../../application/session/change-set.ts";
 import type { CellRange } from "../../application/editing/cell-editing.ts";
-import type { ShotRowEntry, ShotStrip } from "../../application/shot-hiding.ts";
 import type { ViewFlagChange } from "../../application/preferences/view-flags.ts";
 import type { Slot, VideoLink } from "../../core/document/gallery.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
@@ -11,7 +10,6 @@ import { linkInputHref, replaceKeepingLinkBox, showLinkPopover } from "../common
 import { closeOnDemand } from "../common/on-demand.ts";
 import { holdPartFocus, keepMenuOpen } from "./part-focus.ts";
 import { editableCellHtml } from "../common/editable-cell.ts";
-import { showStored } from "../common/open-boxes.ts";
 import { armDeleteButton, disarmDeleteButton } from "./delete-button.ts";
 import { hasSetLength } from "../../core/document/timing.ts";
 import type { LengthHolder } from "../../core/document/timing.ts";
@@ -26,7 +24,8 @@ import { writerCaretBeat, writerFocusTarget } from "../common/writer-focus.ts";
 import { safeHref } from "../../core/document/text-policy.ts";
 import { cssAttr } from "../common/dom.ts";
 import { localFileLabel, LOCAL_FILE_BROWSER_GUIDANCE, slotPoster } from "../common/gallery.ts";
-import { rowMotionKey, withRowMotion } from "./row-motion.ts";
+import { withRowMotion } from "./row-motion.ts";
+import { createRowsReconciler } from "./reconcile-rows.ts";
 import { gutterParts as buildGutter, replaceRowMeta, rowGutterHtml } from "./row-gutter.ts";
 import type { GutterParts } from "./row-gutter.ts";
 import { idMap } from "../../core/document/id-map.ts";
@@ -70,7 +69,6 @@ interface RowParts {
 
 interface SignedRow extends Element {
   __splitpageRowSig?: RowParts;
-  __splitpageSceneSig?: string;
 }
 
 interface RowPatch {
@@ -79,15 +77,6 @@ interface RowPatch {
   readonly renumber: (() => void) | null;
   readonly parts: { readonly key: PatchedPart; readonly el: Element; readonly fresh: Element }[];
 }
-
-interface RowsStep {
-  readonly node: Element;
-  readonly patch?: RowPatch;
-  readonly scene?: { readonly fresh: SignedRow; readonly name: string };
-  readonly added?: true;
-}
-
-type RowsPlan = { readonly empty: true } | { readonly empty?: undefined; readonly steps: RowsStep[]; readonly drop: Element[] };
 
 interface RenderFocus {
   cell: HTMLElement | null;
@@ -552,152 +541,20 @@ export function paintedFromRow(cellEl: Element, field: string, row: Row): boolea
   return !!rowEl && !!sig && rowEl.getAttribute("data-id") === row.id && sig[field as TextField] === rowFieldHtml(row, field as TextField);
 }
 
-function markLongestIncreasing(positions: readonly number[], from: number, to: number, lo: number, hi: number, keep: boolean[]): void {
-  const tails: number[] = [], tailAt: number[] = [], prev: Record<number, number> = {};
-  for (let i = from; i < to; i++) {
-    const p = positions[i] as number;
-    if (p < 0 || p <= lo || p >= hi) continue;
-    let a = 0, b = tails.length;
-    while (a < b) {
-      const m = (a + b) >> 1;
-      if ((tails[m] as number) < p) a = m + 1; else b = m;
-    }
-    prev[i] = a > 0 ? tailAt[a - 1] as number : -1;
-    tails[a] = p;
-    tailAt[a] = i;
-  }
-  let k = tails.length ? tailAt[tails.length - 1] as number : -1;
-  while (k !== -1) { keep[k] = true; k = prev[k] as number; }
-}
-
-function emptyRowsHtml(editable: boolean): string {
-  return '<div class="empty-state">' +
-    '<div>No beats yet. Each beat pairs what is on screen with what gets said.</div>' +
-    (editable ? '<button class="btn btn-accent" type="button" data-action="add-row">+ Add your first beat</button>' : "") +
-  '</div>';
-}
-
-function planRows(rowsEl: Element, doc: DocumentView, peer: boolean): RowsPlan {
-  if (!doc.rows.length) return { empty: true };
-  const existing = new Map<string, SignedRow>();
-  const naming = new Map<string, Element>();
-  const drop: Element[] = [];
-  Array.prototype.slice.call(rowsEl.children).forEach(function (el: SignedRow) {
-    const key: string | null = rowMotionKey(el);
-    const reusable = key && !existing.has(key) && (el[ROW_SIG] || key.indexOf("strip:") === 0 || key.indexOf("section:") === 0);
-    const beat = el.classList.contains("section-rename") ? el.nextElementSibling : null;
-    if (reusable) existing.set(key as string, el);
-    else if (beat && beat.classList.contains("row")) naming.set(beat.getAttribute("data-id") as string, el);
-    else drop.push(el);
-  });
-
-  function planBeat(item: ShotRowEntry<Row> | ShotStrip): RowsStep {
-    const strip = (item as Partial<ShotStrip>).strip;
-    const entry = item as ShotRowEntry<Row>;
-    const key = strip ? "strip:" + strip.join(",") : "row:" + entry.row.id;
-    const el = existing.get(key);
-    if (el) {
-      existing.delete(key);
-      if (strip) return { node: el };
-      const patch = planRowPatch(el, entry.row, peer);
-      if (patch) return { node: el, patch: patch };
-      drop.push(el);
-    }
-    if (strip) return { node: nodeFromHtml(hiddenShotStripHtml(strip)) };
-    return { node: newRowEl(entry.row), added: true };
-  }
-  const steps: RowsStep[] = [];
-  sceneRowEntries(doc, ports.hiding(), { folded: id => ports.scenes().folded(id) }, ports.document.numbering()).forEach(function (item) {
-    if (!("scene" in item)) {
-      const named = "row" in item ? naming.get(item.row.id) : undefined;
-      if (named) {
-        naming.delete((item as ShotRowEntry<Row>).row.id);
-        steps.push({ node: named });
-      }
-      steps.push(planBeat(item));
-      return;
-    }
-    const key = "section:" + item.scene.id;
-    const html = sceneHeaderHtml(item, !ports.edits.allowed());
-    const old = existing.get(key);
-    existing.delete(key);
-    if (old?.__splitpageSceneSig === html) { steps.push({ node: old }); return; }
-    const node = nodeFromHtml(html) as SignedRow;
-    node.__splitpageSceneSig = html;
-    if (old?.querySelector(".section-rename:not([inert])")) {
-      steps.push({ node: old, scene: { fresh: node, name: item.scene.name } });
-      return;
-    }
-    if (old) drop.push(old);
-    steps.push({ node });
-  });
-  existing.forEach(function (el) { drop.push(el); });
-  naming.forEach(function (el) { drop.push(el); });
-  return { steps: steps, drop: drop };
-}
-
-function patchSceneHeader(node: SignedRow, fresh: SignedRow, name: string): void {
-  const form = node.querySelector<HTMLFormElement>(".section-rename");
-  const heading = form?.parentElement;
-  const nextHeading = fresh.querySelector('[role="heading"]');
-  if (!form || !heading || !nextHeading) return;
-  for (const child of [...heading.childNodes]) if (child !== form) child.remove();
-  form.before(...nextHeading.childNodes);
-  for (const child of [...node.children]) if (child !== heading) child.remove();
-  const after: Element[] = [];
-  for (const child of [...fresh.children]) {
-    if (child === nextHeading) break;
-    heading.before(child);
-  }
-  for (let child = nextHeading.nextElementSibling; child; child = child.nextElementSibling) after.push(child);
-  heading.after(...after);
-  const input = form.querySelector("input");
-  if (input) showStored(input, name);
-  node.__splitpageSceneSig = fresh.__splitpageSceneSig as string;
-}
-
-function commitRows(rowsEl: Element, plan: RowsPlan, pinned: Element | null | undefined): void {
-  if (plan.empty) {
-    rowsEl.innerHTML = emptyRowsHtml(state.screen.edit);
-    return;
-  }
-  plan.drop.forEach(function (el) { if (el.parentNode === rowsEl) rowsEl.removeChild(el); });
-  const nodes = plan.steps.map(function (step) {
-    if (step.patch) commitRowPatch(step.node as SignedRow, step.patch);
-    if (step.scene) patchSceneHeader(step.node, step.scene.fresh, step.scene.name);
-    if (step.added) {
-      state.rowsPainted++;
-      state.cellsPainted += 2;
-    }
-    return step.node;
-  });
-
-  const at = new Map<Element, number>();
-  for (let c = 0; c < rowsEl.children.length; c++) at.set(rowsEl.children[c] as Element, c);
-  const positions = nodes.map(function (n) { return at.has(n) ? at.get(n) as number : -1; });
-  const keep: boolean[] = [];
-  const pin = pinned ? nodes.indexOf(pinned) : -1;
-  const pinAt = pin !== -1 ? positions[pin] as number : -1;
-  if (pin !== -1 && pinAt >= 0) {
-    markLongestIncreasing(positions, 0, pin, -1, pinAt, keep);
-    keep[pin] = true;
-    markLongestIncreasing(positions, pin + 1, nodes.length, pinAt, Infinity, keep);
-  } else {
-    markLongestIncreasing(positions, 0, nodes.length, -1, Infinity, keep);
-  }
-  let next: Element | null = null;
-  for (let i = nodes.length - 1; i >= 0; i--) {
-    const node = nodes[i] as Element;
-    if (!keep[i]) rowsEl.insertBefore(node, next);
-    next = node;
-  }
-
-  let inOrder = rowsEl.children.length === nodes.length;
-  for (let j = 0; inOrder && j < nodes.length; j++) inOrder = rowsEl.children[j] === nodes[j];
-  if (!inOrder) nodes.forEach(function (n) { rowsEl.appendChild(n); });
-
-  rowsEl.querySelectorAll(".cell-editable").forEach(cell => { ensureCaretSpots(cell); });
-}
+const rowsReconciler = createRowsReconciler({
+  hasRowSignature: (el: SignedRow) => !!el[ROW_SIG],
+  planRowPatch,
+  commitRowPatch,
+  newRowEl,
+  nodeFromHtml,
+  sceneHeaderHtml: (item) => sceneHeaderHtml(item, !ports.edits.allowed()),
+  hiddenShotStripHtml,
+  countNewRow: () => {
+    state.rowsPainted++;
+    state.cellsPainted += 2;
+  },
+  ensureCaretSpots,
+});
 
 function captureRenderFocus(rowsEl: Element | null): RenderFocus | null {
   const active = document.activeElement;
@@ -844,7 +701,8 @@ function paintAll(peer: ChangeSet | null): void {
   state.renderCalls++;
   const rowsEl = document.getElementById("rows") as HTMLElement;
   state.screen.edit = ports.edits.allowed();
-  const plan = planRows(rowsEl, doc, peer !== null);
+  const plan = rowsReconciler.planRows(rowsEl, !!doc.rows.length, peer !== null, () =>
+    sceneRowEntries(doc, ports.hiding(), { folded: id => ports.scenes().folded(id) }, ports.document.numbering()));
   const title = doc.title || "";
   state.heldTitle = title;
 
@@ -855,7 +713,7 @@ function paintAll(peer: ChangeSet | null): void {
   const naming = document.activeElement?.closest(".section-rename");
   const pinnedName = naming?.closest(".section-header") ?? naming;
   const paint = (): void => {
-    commitRows(rowsEl, plan, focus?.rowEl ?? pinnedName);
+    rowsReconciler.commitRows(rowsEl, plan, focus?.rowEl ?? pinnedName, state.screen.edit);
     announcePainted("rows");
   };
   const keepPlace = peer && holdPeerPlace(focus?.cell ?? pinnedName, ports.view().writerOpen(), ports.readingPlace);
