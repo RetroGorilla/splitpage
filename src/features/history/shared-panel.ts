@@ -572,7 +572,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
       (missing ? '<p>' + (missing === 1 ? "One picture is unavailable" : missing + " pictures are unavailable") +
         ' on this device and may appear as placeholders until the image files are available.</p>' : "") +
       '</div><p class="modal-hint" role="status"></p><div class="modal-footer"><button type="button" class="btn" data-restore-cancel>Cancel</button>' +
-      '<div class="modal-footer-actions"><button type="button" class="btn btn-accent" data-restore-confirm>Restore for everyone</button></div>' +
+      '<div class="modal-footer-actions"><button type="button" class="btn btn-danger" data-restore-confirm>Restore for everyone</button></div>' +
       '</div></div>';
     const panel = backdrop.querySelector<HTMLElement>('[role="dialog"]');
     const cancel = backdrop.querySelector<HTMLButtonElement>("[data-restore-cancel]");
@@ -672,7 +672,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     if (!card) return;
     const form = document.createElement("form");
     form.className = "shared-history-name";
-    form.innerHTML = '<label>Version name<input type="text" maxlength="100" required></label>' +
+    form.innerHTML = '<label>Version name<input type="text" class="ev-field" maxlength="100" required></label>' +
       '<button type="submit" class="btn-outline is-small">Save name</button>' +
       (version.name ? '<button type="submit" value="remove" formnovalidate class="btn-outline is-small">Remove name</button>' : "") +
       '<button type="button" class="btn-outline is-small" data-shared-history="cancel-name">Cancel</button>';

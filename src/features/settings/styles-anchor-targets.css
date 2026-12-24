@@ -33,7 +33,7 @@
     font-family: var(--font-body);
     font-size: 13px;
     padding: 0 9px;
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--text-faint);
     border-radius: var(--radius-sm);
     background: var(--bg);
     color: var(--text);

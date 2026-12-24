@@ -142,7 +142,7 @@
     width: 100%; min-height: 36px; padding: 7px var(--space-10);
     font: 14px/20px var(--font-body); border-radius: var(--radius-sm);
   }
-  .tag-field-input { position: relative; z-index: 1; border: 1px solid var(--border-strong); background: transparent; color: var(--text); }
+  .tag-field-input { position: relative; z-index: 1; border: 1px solid var(--text-faint); background: transparent; color: var(--text); }
   .tag-field-input:focus { outline: 2px solid var(--focus-ring); outline-offset: 1px; border-color: var(--text-faint); }
   .tag-field-ghost { position: absolute; inset: 0; border: 1px solid transparent; color: transparent; white-space: pre; overflow: hidden; pointer-events: none; }
   .tag-field-ghost span { color: var(--text-faint); }
@@ -679,6 +679,7 @@
   .tag-sheet .inline-add-trigger:hover { background: var(--hover); color: var(--text); }
   .tag-sheet .add-form { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; max-width: 640px; }
   .tag-sheet .add-form input[name="name"] { flex: 1 1 200px; }
+  .tag-sheet .add-form .ui-select { --select-height: 30px; }
   .tag-sheet .prep-scene, .tag-sheet .shoot-loc { margin-bottom: 18px; border: 1px solid var(--border); border-radius: 8px; background: var(--surface); }
   .tag-sheet :is(.prep-scene-head, .shoot-loc-head) {
     display: flex; align-items: center; gap: 10px; margin: 0; padding: 9px 12px;

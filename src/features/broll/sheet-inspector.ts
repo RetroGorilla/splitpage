@@ -112,7 +112,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       case "name":
         return renameTarget?.id === e.id
           ? '<form class="broll-insp-rename" data-act="rename-form">' +
-              '<input type="text" class="broll-insp-rename-input" data-id="' + id + '" maxlength="200" aria-label="Shot name" value="' +
+              '<input type="text" class="broll-insp-rename-input ev-field" data-id="' + id + '" maxlength="200" aria-label="Shot name" value="' +
                 escapeHtml(e.name ?? "") + '">' +
               '<button type="submit" class="btn-outline is-small">Save</button>' +
               '<button type="button" class="btn-outline is-small" data-act="rename-cancel">Cancel</button>' +
@@ -131,7 +131,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
         const known = knownLocations(ports);
         if (e.location && !known.some(n => normalizeTagName(n) === normalizeTagName(e.location))) known.unshift(e.location);
         return '<label class="broll-insp-label" for="broll-insp-loc-' + id + '">Location</label>' +
-          '<select class="broll-insp-location" id="broll-insp-loc-' + id + '" data-act="location">' +
+          '<select class="broll-insp-location ui-select" id="broll-insp-loc-' + id + '" data-act="location">' +
             '<option value=""' + (e.location ? '' : ' selected') + '>No location</option>' +
             known.map(n => '<option value="' + escapeHtml(n) + '"' +
               (normalizeTagName(n) === normalizeTagName(e.location) ? ' selected' : '') + '>' + escapeHtml(n) + '</option>').join("") +
@@ -139,7 +139,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       }
       case "owner":
         return '<label class="broll-insp-label" for="broll-insp-owner-' + id + '">Owner</label>' +
-          '<select class="broll-insp-owner" id="broll-insp-owner-' + id + '" data-act="owner">' +
+          '<select class="broll-insp-owner ui-select" id="broll-insp-owner-' + id + '" data-act="owner">' +
             '<option value=""' + (e.owner ? '' : ' selected') + '>Unassigned</option>' +
             people().map(p => '<option value="' + escapeHtml(p.id) + '"' + (p.id === e.owner ? ' selected' : '') + '>' +
               escapeHtml(p.name) + '</option>').join("") +
@@ -153,7 +153,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
             : '<p class="broll-muted">No props yet</p>');
       case "prop-add":
         return '<form class="broll-insp-prop-add" data-act="prop-form">' +
-            '<input type="text" class="broll-insp-prop-input" data-id="' + id + '" list="broll-insp-prop-options" maxlength="80" ' +
+            '<input type="text" class="broll-insp-prop-input ev-field" data-id="' + id + '" list="broll-insp-prop-options" maxlength="80" ' +
               'placeholder="Add prop" aria-label="Add prop">' +
             '<button type="submit" class="btn-outline is-small">Add prop</button>' +
             '<datalist id="broll-insp-prop-options">' + knownProps(ports).map(n => '<option value="' + escapeHtml(n) + '"></option>').join("") + '</datalist>' +
@@ -164,7 +164,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       case "notes": {
         const shown = shownNote(e);
         return '<label class="broll-insp-label" for="broll-insp-notes-' + id + '">Notes</label>' +
-          '<textarea class="broll-insp-notes" id="broll-insp-notes-' + id + '" data-id="' + id + '" rows="4" maxlength="2000" ' +
+          '<textarea class="broll-insp-notes ev-field" id="broll-insp-notes-' + id + '" data-id="' + id + '" rows="4" maxlength="2000" ' +
             'placeholder="Notes for the shooter and producer">\n' + escapeHtml(e.notes) + '</textarea>' +
           '<div class="broll-insp-links"' + (noteLinks(shown).length ? '' : ' hidden') + '>' + linksHtml(shown) + '</div>';
       }

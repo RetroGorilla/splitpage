@@ -91,7 +91,7 @@ function microphoneHtml() {
   const saved = given.preferences.microphone();
   return '<div class="settings-field settings-inline">' +
       '<label class="settings-label" for="settings-microphone">Microphone for Follow My Voice</label>' +
-      '<span class="settings-inline-control"><select id="settings-microphone">' +
+      '<span class="settings-inline-control"><select id="settings-microphone" class="ui-select">' +
         microphoneChoices(saved, microphoneList).map(function (choice) {
           return '<option value="' + escapeHtml(choice.value) + '"' + (choice.value === saved ? " selected" : "") + '>' + escapeHtml(choice.label) + '</option>';
         }).join("") +

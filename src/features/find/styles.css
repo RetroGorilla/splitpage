@@ -15,7 +15,7 @@
   ::highlight(splitpage-present-matches) { background-color: var(--present-find-highlight); color: var(--white); }
   .findbar input[type="text"] {
     font-family: var(--font-body); font-size: 13px;
-    padding: 5px var(--space-8); border: 1px solid var(--border); border-radius: 5px;
+    padding: 5px var(--space-8); border: 1px solid var(--text-faint); border-radius: 5px;
     background: var(--bg); color: var(--text); min-width: 0;
   }
   #find-input { flex: 1 1 180px; }

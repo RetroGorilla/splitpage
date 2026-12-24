@@ -28,7 +28,7 @@
   font-family: var(--font-body);
   font-size: 13px;
   padding: 0 9px;
-  border: 1px solid var(--border-strong);
+  border: 1px solid var(--text-faint);
   border-radius: var(--radius-sm);
   background: var(--bg);
   color: var(--text);
@@ -74,13 +74,14 @@
   box-shadow: 0 1px 2px var(--switch-shadow);
   transition: transform var(--dur-fast) var(--ease-standard);
 }
-.settings-switch input:checked + .settings-switch-track { background: var(--visual); }
-.settings-switch input:checked + .settings-switch-track .settings-switch-thumb { transform: translateX(14px); }
+.settings-switch input:checked + .settings-switch-track { background: var(--text); }
+.settings-switch input:checked + .settings-switch-track .settings-switch-thumb { transform: translateX(14px); background: var(--bg); }
 .settings-switch input:focus-visible + .settings-switch-track { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
 @media (max-width: 760px) {
   .modal-panel.settings-panel { max-height: calc(100vh - 20px); }
   .settings-body { margin: 0 -14px; padding: 0 var(--space-14) var(--space-4); }
-  .settings-inline-control input[type="text"], .settings-inline-control input[type="number"], .settings-relay-account input { font-size: 16px; }
+  .settings-inline-control input[type="text"], .settings-inline-control input[type="number"], .settings-relay-account input,
+  .settings-inline-control select { font-size: 16px; }
   .settings-inline-control input[type="range"] { width: 100%; min-width: 0; margin-inline: 0; }
   .settings-inline-control:has(input[type="range"]) { grid-template-columns: minmax(0, 130px) 48px 112px; max-width: 100%; }
 }
