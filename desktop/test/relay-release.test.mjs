@@ -110,7 +110,8 @@ test("a release stage following a test stage keeps collaboration and removes the
   assert.ok(existsSync(join(app, "shared", "collaboration-transfer.ts")));
   assert.ok(existsSync(join(app, "shared", "relay-account.ts")));
   assert.match(enabledHtml, /connect-src 'self' https: http: wss: ws:\/\/127\.0\.0\.1:\*;/);
-  assert.deepEqual(readdirSync(join(variant, "relay-setup")).sort(), ["index.html", "preload.js", "setup.css"]);
+  const setupFiles = ["chivo-latin-ext.woff2", "chivo-latin.woff2", "index.html", "preload.js", "setup.css"];
+  assert.deepEqual(readdirSync(join(variant, "relay-setup")).sort(), setupFiles);
   const stagedCode = ["collaboration.json", "relay-account-store.ts", "relay-owner.ts", "relay-setup-window.ts"];
   assert.deepEqual(readdirSync(code).sort(), stagedCode);
   const enabledSettings = read(join(code, "collaboration.json"));
@@ -139,7 +140,7 @@ test("a release stage following a test stage keeps collaboration and removes the
   assert.deepEqual(testRelayAllowances(release), []);
   assert.equal(release.includes("__sharedTest"), false);
   assert.equal(release.includes("SPLITPAGE_TEST_HOOKS"), false);
-  assert.deepEqual(readdirSync(join(variant, "relay-setup")).sort(), ["index.html", "preload.js", "setup.css"]);
+  assert.deepEqual(readdirSync(join(variant, "relay-setup")).sort(), setupFiles);
   assert.equal(read(join(code, "collaboration.json")).trim(), '{"collabUi":true,"testRelay":false}');
   assert.deepEqual(readdirSync(code).sort(), stagedCode);
   const verify = (settings, preload, appFiles) => releaseCollaborationProblems({
