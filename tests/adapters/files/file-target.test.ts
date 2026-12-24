@@ -194,6 +194,26 @@ test("a file's fingerprint adds a hash of its content, so a change keeping the t
   assert.equal(await fileFingerprint(gone), "none");
 });
 
+test("a fingerprint read while the file changes is read again, and is unknown when the file will not settle", async () => {
+  const changing = (stamps: number[]) => {
+    let reads = 0;
+    let asked = 0;
+    const handle = Object.assign(fakeHandle("a.md"), {
+      stat: async () => ({ lastModified: stamps[Math.min(asked++, stamps.length - 1)], size: 4 }),
+      getFile: async () => new File([reads++ ? "wxyz" : "abcd"], "a.md", { lastModified: 9 })
+    });
+    return { handle, reads: () => reads };
+  };
+  const once = changing([9, 10]);
+  const settled = await fileFingerprint(once.handle);
+  assert.equal(once.reads(), 2);
+  assert.equal(settled, await fileFingerprint(Object.assign(fakeHandle("a.md"), {
+    stat: async () => ({ lastModified: 10, size: 4 }),
+    getFile: async () => new File(["wxyz"], "a.md", { lastModified: 10 })
+  })), "the stamp and the bytes are from the same state");
+  assert.equal(await fileFingerprint(changing([9, 10, 11]).handle), "unknown");
+});
+
 test("the file fingerprint also reads file snapshots from another window", async () => {
   const file = new File(["abcd"], "a.md", { lastModified: 9 });
   const handle = Object.assign(fakeHandle("a.md"), {

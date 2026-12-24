@@ -148,6 +148,32 @@ for (const [kind, unreadable] of [["save", null], ["saveAs", "at the picker"], [
   });
 }
 
+testOnBothEditors("Save As keeps another tab's same-length save that lands while the picked file is first read", async t => {
+  const doc = script("Base.");
+  const original = heldFile(t, "source.splitpage", doc);
+  const destination = heldFile(t, "raced.splitpage", doc);
+  const theirs = bytes(script("Kept.", doc.docId));
+  assert.equal(theirs.length, bytes(doc).length);
+  const handle = destination.twin();
+  const read = handle.getFile;
+  let landed = false;
+  handle.getFile = async () => {
+    const file = await read();
+    if (!landed) {
+      landed = true;
+      assert.ok(await writeToHandle(destination.handle, theirs));
+    }
+    return file;
+  };
+  open(doc, original);
+  replaceNarration("The copy.");
+  window.showSaveFilePicker = async () => handle;
+  assert.equal((await requestSave({ kind: "saveAs" })).kind, "refused");
+  assert.equal(textOnDisk(destination), "Kept.");
+  assert.equal(unsavedChanges(), true);
+  assert.equal(fileConflicts().current()?.fileName, handle.name);
+});
+
 testOnBothEditors("Save As can finish after only the picked file's timestamp changes", async t => {
   const doc = script("Base.");
   const original = heldFile(t, "source.splitpage", doc);

@@ -114,6 +114,15 @@ export async function sameFile(a: object, b: object): Promise<boolean> {
   }
 }
 
+function versionOf(file: object): string {
+  const { lastModified, size } = file as { readonly lastModified: number; readonly size?: number };
+  return lastModified + ":" + (size ?? 0);
+}
+
+function unreadVersion(error: unknown): string {
+  return error && (error as { readonly name?: unknown }).name === "NotFoundError" ? "none" : "unknown";
+}
+
 export async function fileVersion(handle: object): Promise<string> {
   const stat = (handle as { readonly stat?: unknown }).stat;
   try {
@@ -121,10 +130,9 @@ export async function fileVersion(handle: object): Promise<string> {
       const found = await stat.call(handle) as { readonly lastModified: number; readonly size: number } | null;
       return found ? found.lastModified + ":" + found.size : "none";
     }
-    const file = await (handle as Pick<FileHandle, "getFile">).getFile() as { readonly lastModified: number; readonly size?: number };
-    return file.lastModified + ":" + (file.size ?? 0);
+    return versionOf(await (handle as Pick<FileHandle, "getFile">).getFile());
   } catch (error) {
-    return error && (error as { readonly name?: unknown }).name === "NotFoundError" ? "none" : "unknown";
+    return unreadVersion(error);
   }
 }
 
@@ -136,16 +144,35 @@ async function contentHash(buffer: ArrayBuffer): Promise<string> {
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
+function needsNoBytes(version: string, matching?: string): boolean {
+  if (version === "none" || version === "unknown" || version.endsWith(":0")) return true;
+  return !!matching && matching.split(":")[1] !== version.split(":")[1];
+}
+
+async function hashed(version: string, file: { readonly arrayBuffer?: () => Promise<ArrayBuffer> }): Promise<string> {
+  return file.arrayBuffer ? version + ":" + await contentHash(await file.arrayBuffer()) : "unknown";
+}
+
 export async function fileFingerprint(handle: object, matching?: string): Promise<string> {
-  const version = await fileVersion(handle);
-  if (version === "none" || version === "unknown" || version.endsWith(":0")) return version;
-  if (matching && matching.split(":")[1] !== version.split(":")[1]) return version;
+  const read = () => (handle as Pick<FileHandle, "getFile">).getFile();
   try {
-    const file = await (handle as Pick<FileHandle, "getFile">).getFile();
-    if (!file.arrayBuffer) return "unknown";
-    return version + ":" + await contentHash(await file.arrayBuffer());
+    if (typeof (handle as { readonly stat?: unknown }).stat !== "function") {
+      const file = await read();
+      const version = versionOf(file);
+      return needsNoBytes(version, matching) ? version : await hashed(version, file);
+    }
+    // why: stat and bytes are two reads, so only an unchanged version around the bytes describes one state
+    let version = await fileVersion(handle);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (needsNoBytes(version, matching)) return version;
+      const found = await hashed(version, await read());
+      const after = await fileVersion(handle);
+      if (after === version) return found;
+      version = after;
+    }
+    return "unknown";
   } catch (error) {
-    return error && (error as { readonly name?: unknown }).name === "NotFoundError" ? "none" : "unknown";
+    return unreadVersion(error);
   }
 }
 
