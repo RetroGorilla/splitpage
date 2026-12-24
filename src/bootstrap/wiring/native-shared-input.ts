@@ -2213,13 +2213,22 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     headingComposition = null;
     if (composition.emptyRange) {
       const emptied = emptiedEntry(composition.id);
-      if (emptied && text) pasteIntoEmptied(composition.id, emptied, composition.emptyRange, text);
+      if (emptied && cleanText(text)) pasteIntoEmptied(composition.id, emptied, composition.emptyRange, cleanText(text));
       else writerControls()?.restoreWriterPaint();
       return;
     }
-    const change = composedChange(composition.word, composition.heading, text), typed = change ? change.caret - change.at.from : text.length;
-    if (change && isUnchanged(change)) { publish(); return; }
-    if (change) text = change.text;
+    const change = composedChange(composition.word, composition.heading, text);
+    if (change && isUnchanged(change)) {
+      publish();
+      if (composition.heading.textContent === storedSceneName(native.document(), composition.id)) return;
+      const flow = writerControls()?.writerFlowControl(), { selection } = change;
+      const kept = selection ? { anchor: headingPos(composition.id, selection.from), head: headingPos(composition.id, selection.to) } : flow?.selection();
+      writerControls()?.restoreWriterPaint();
+      if (kept) flow?.place(kept);
+      return;
+    }
+    text = change ? change.text : cleanText(text);
+    const typed = change ? change.caret - change.at.from : text.length;
     const name = storedSceneName(native.document(), composition.id);
     const changed = change?.live && native.commands.anchorText(composition.range.target, change.live.from, change.live.to);
     const range = !change ? composition.range : changed?.kind === "anchored" ? changed.range : null;
@@ -2761,6 +2770,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const start = original.selection.from;
     // why: when a word is taken back and its beat then goes, only the letters added at the caret are the writer's to keep
     const added = change && change.at.from === start && change.at.to === start && beatIsGone(buffered) ? change.text : null;
+    committed = cleanText(committed);
+    if (buffered.field === "title") committed = titleLine(committed);
     const completed = change && added === null ? completeWord(buffered, original, change) : completeComposition(buffered, added ?? committed);
     if (!completed || !paste || stopped || document.activeElement?.id !== "writer-doc") return completed;
     // why: once a co-writer has changed the script, a word that was not followed no longer says where the paste goes
@@ -2834,7 +2845,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     composingInside = null;
     buffered.composing = false;
     if (isUnchanged(change)) {
-      const at = readCellSelection(cell);
+      const at = change.selection;
       if (readCellContent(cell) !== start.html) {
         if (at) restore({ cell, selection: at, html: start.html });
         else if (!title) besideCaret(cell, () => { cell.innerHTML = start.html; });
