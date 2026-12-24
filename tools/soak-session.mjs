@@ -285,15 +285,44 @@ const stats = values => {
   return { median: at(0.5), p95: at(0.95), n: s.length };
 };
 
-async function startRelay(origin, state) {
+async function fillHistory(data, script, count) {
+  const { claimWriter, openWriter } = await import("../collab-server/storage.ts");
+  const { updateJournal } = await import("../collab-server/update-journal.ts");
+  const { historyStorage } = await import("../collab-server/history-storage.ts");
+  const f = await import("../src/adapters/collab/format4/index.ts");
+  const Y = await import("yjs");
+  const lock = claimWriter(data), db = openWriter(data), clock = Date.now, now = clock();
+  try {
+    const history = historyStorage(db, updateJournal(db));
+    const session = f.createFormat4Session(Uint8Array.from(history.load(script)), 4001);
+    for (let i = 0; i < count; i++) {
+      const back = count - 1 - i, id = `r${i % 6 + 1}`;
+      f.insertText(session, id, 0, "word ");
+      f.deleteText(session, id, 0, 4);
+      Date.now = () => now - Math.floor(back / 1000) * 86_400_000 - (back % 1000) * 10_000 - 60_000;
+      history.store(script, session.doc, Y.encodeStateAsUpdate(session.doc), new Set(["Editor"]), false, 0);
+    }
+    session.doc.destroy();
+  } finally {
+    Date.now = clock;
+    db.close();
+    lock.close();
+  }
+}
+
+async function startRelay(origin, state, versions = 0) {
   const data = mkdtempSync(join(tmpdir(), "soak-relay-"));
   const port = await freePort(), inspect = await freePort(), secret = randomBytes(32).toString("base64url");
-  const child = spawn(process.execPath, [`--inspect=127.0.0.1:${inspect}`, join(REPO, "collab-server", "main.ts")], {
-    env: { ...process.env, SPLITPAGE_DATA_DIR: data, SPLITPAGE_PORT: String(port), SPLITPAGE_ALLOWED_ORIGINS: origin,
-      SPLITPAGE_DEPLOYMENT_ID: "soak", SPLITPAGE_MANAGEMENT_SECRET: secret }, stdio: ["ignore", "pipe", "pipe"]
-  });
-  child.stdout.on("data", d => appendFileSync(join(OUT, "relay.log"), d));
-  child.stderr.on("data", d => appendFileSync(join(OUT, "relay.log"), d));
+  const launch = () => {
+    const started = spawn(process.execPath, [`--inspect=127.0.0.1:${inspect}`, join(REPO, "collab-server", "main.ts")], {
+      env: { ...process.env, SPLITPAGE_DATA_DIR: data, SPLITPAGE_PORT: String(port), SPLITPAGE_ALLOWED_ORIGINS: origin,
+        SPLITPAGE_DEPLOYMENT_ID: "soak", SPLITPAGE_MANAGEMENT_SECRET: secret }, stdio: ["ignore", "pipe", "pipe"]
+    });
+    started.stdout.on("data", d => appendFileSync(join(OUT, "relay.log"), d));
+    started.stderr.on("data", d => appendFileSync(join(OUT, "relay.log"), d));
+    return started;
+  };
+  let child = launch();
   let reply;
   for (let i = 0; i < 100 && !reply; i++) {
     await sleep(200);
@@ -304,6 +333,17 @@ async function startRelay(origin, state) {
   }
   if (!reply?.ok) throw new Error(`relay did not create the script: ${reply?.status}`);
   const created = await reply.json();
+  if (versions) {
+    const gone = new Promise(r => child.once("exit", r));
+    child.kill();
+    await gone;
+    await fillHistory(data, created.scriptId, versions);
+    child = launch();
+    for (let i = 0; i < 100; i++) {
+      await sleep(200);
+      try { await fetch(`http://127.0.0.1:${port}/`); break; } catch {}
+    }
+  }
   const target = (await (await fetch(`http://127.0.0.1:${inspect}/json/list`)).json())[0];
   const debug = await cdp(target.webSocketDebuggerUrl);
   return {
@@ -648,6 +688,92 @@ async function probeLimits() {
   }
 }
 
+async function historyRun(count) {
+  relay = await startRelay(server.origin, await sharedSeed(), count);
+  main = await openBrowser("main");
+  await boot(main);
+  await enterMain();
+  await sleep(3000);
+  const memory = async () => {
+    const heap = await heapMB();
+    const metrics = (await main.page.send("Performance.getMetrics")).metrics;
+    return { heapMB: heap, nodes: metrics.find(m => m.name === "Nodes").value, listeners: metrics.find(m => m.name === "JSEventListeners").value };
+  };
+  const listRequest = async () => {
+    const at = performance.now();
+    const reply = await fetch(`http://127.0.0.1:${relay.port}/api/scripts/${encodeURIComponent(relay.created.scriptId)}/history/v1`,
+      { headers: { Authorization: `Bearer ${relay.created.owner.token}`, Origin: server.origin } });
+    const body = Buffer.from(await reply.arrayBuffer());
+    return { status: reply.status, bytes: body.length, ms: +(performance.now() - at).toFixed(0), cuts: JSON.parse(body).cuts?.length };
+  };
+  const scrollOnce = async () => {
+    const box = await main.js(`(() => { let e = document.querySelector(".history-card"); while (e && !(e.scrollHeight > e.clientHeight + 20 && /auto|scroll/.test(getComputedStyle(e).overflowY))) e = e.parentElement;
+      if (!e) return null; e.scrollTop = 0; const r = e.getBoundingClientRect(); window.__scroller = e; return { x: r.left + r.width / 2, y: r.top + r.height / 2, height: e.scrollHeight }; })()`);
+    if (!box) return null;
+    await main.frames();
+    await main.js("window.__scrolled = null; window.__scroller.addEventListener('scroll', () => { const at = performance.now(); requestAnimationFrame(() => setTimeout(() => { window.__scrolled = at; }, 0)); }, { once: true }); window.__wheelAt = performance.now(); 1");
+    await main.page.send("Input.dispatchMouseEvent", { type: "mouseWheel", x: box.x, y: box.y, deltaX: 0, deltaY: 400 });
+    await main.until("window.__scrolled !== null", 30000);
+    return { ms: await main.js("Math.round(window.__scrolled - window.__wheelAt)"), height: box.height };
+  };
+  const requests = [];
+  for (let i = 0; i < 3; i++) requests.push(await listRequest());
+  const result = { versions: count, requests, before: await memory(), opens: [] };
+  for (let round = 0; round < 3; round++) {
+    await main.click("#btn-file");
+    await main.until("document.querySelector('#file-menu [data-file-action=\"history\"]')?.getClientRects().length", 5000);
+    const profiled = args.profile && round === 0;
+    if (profiled) { await main.page.send("Profiler.enable"); await main.page.send("Profiler.start"); }
+    const open = await main.js(`new Promise((done, fail) => {
+      const tasks = [], watch = new PerformanceObserver(list => tasks.push(...list.getEntries()));
+      watch.observe({ type: "longtask" });
+      const start = performance.now();
+      document.querySelector('#file-menu [data-file-action="history"]').click();
+      const look = () => {
+        if (document.querySelector(".history-card")) {
+          requestAnimationFrame(() => setTimeout(() => {
+            const shown = performance.now() - start;
+            setTimeout(() => {
+              tasks.push(...watch.takeRecords());
+              watch.disconnect();
+              done({ shownMs: Math.round(shown), longestTaskMs: Math.round(Math.max(0, ...tasks.map(t => t.duration))),
+                cards: document.querySelectorAll(".history-card").length, visibleCards: [...document.querySelectorAll(".history-card")].filter(c => c.checkVisibility()).length });
+            }, 300);
+          }, 0));
+        } else if (performance.now() - start > 120000) fail(new Error("no list"));
+        else setTimeout(look, 4);
+      };
+      look();
+    })`, 180000);
+    if (profiled) writeFileSync(join(OUT, "open.cpuprofile"), JSON.stringify((await main.page.send("Profiler.stop")).profile));
+    open.scroll = await scrollOnce();
+    open.group = await main.js(`new Promise(done => {
+      const biggest = [...document.querySelectorAll("details:not([open])")].filter(d => d.querySelector(".history-card") && d.querySelector("summary").checkVisibility())
+        .sort((a, b) => b.querySelectorAll(".history-card").length - a.querySelectorAll(".history-card").length)[0];
+      if (!biggest) return done(null);
+      const start = performance.now();
+      biggest.querySelector("summary").click();
+      requestAnimationFrame(() => setTimeout(() => done({ ms: Math.round(performance.now() - start), cards: biggest.querySelectorAll(".history-card").length }), 0));
+    })`, 120000);
+    open.all = await main.js(`new Promise(done => {
+      const start = performance.now();
+      for (const d of document.querySelectorAll("details")) if (d.querySelector(".history-card")) d.open = true;
+      requestAnimationFrame(() => setTimeout(() => done({ ms: Math.round(performance.now() - start),
+        visible: [...document.querySelectorAll(".history-card")].filter(c => c.checkVisibility()).length }), 0));
+    })`, 180000);
+    open.allScroll = await scrollOnce();
+    open.memory = await memory();
+    await main.click("#history-close");
+    await sleep(1500);
+    open.closed = await memory();
+    open.closedCards = await main.js("document.querySelectorAll('.history-card').length");
+    result.opens.push(open);
+    note(JSON.stringify(open));
+  }
+  writeFileSync(join(OUT, "history.json"), JSON.stringify(result, null, 2));
+  note(JSON.stringify({ versions: count, requests, before: result.before }));
+}
+
 async function measure(index, started) {
   for (let i = 0; i < 3; i++) await main.key("Escape");
   if (await main.js("document.body.className.includes('panel-open')")) await main.click("#btn-sidekick");
@@ -694,6 +820,17 @@ async function snapshot(index) {
   main.page.on("HeapProfiler.addHeapSnapshotChunk", p => chunks.push(p.chunk));
   await main.page.send("HeapProfiler.takeHeapSnapshot", { reportProgress: false }, 300000);
   writeFileSync(join(OUT, `cycle-${index}.heapsnapshot`), chunks.join(""));
+}
+
+if (args.versions) {
+  try {
+    await historyRun(Number(args.versions));
+  } finally {
+    await main?.close();
+    await relay?.close();
+    server.close();
+  }
+  process.exit(0);
 }
 
 const started = Date.now();
