@@ -49,6 +49,8 @@ export interface RowRoutes {
 
 type Realm = Window & typeof globalThis;
 
+export const BEAT_DRAG_MIME = "application/x-splitpage-beat";
+
 export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
   const ports = mount.ports;
   const realm = mount.window as Realm;
@@ -99,7 +101,8 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
     try {
       if (data) {
         data.effectAllowed = "move";
-        data.setData("text/plain", rowId);
+        // why: plain text would be typed into a cell when the drag ends just before the release
+        data.setData(BEAT_DRAG_MIME, rowId);
       }
     } catch {
       return;

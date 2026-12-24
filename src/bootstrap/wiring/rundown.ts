@@ -24,7 +24,7 @@ export function mountRundownFeature(): ReturnType<typeof mountRundown> {
       scope: workspaceScopePort,
       document: portDocument,
       text: portText,
-      rowDrag: { dragging: () => rowDrag().dragging(), draggingIds: () => rowDrag().draggingIds(), end: () => { rowDrag().end(); } },
+      rowDrag: { dragging: () => rowDrag().dragging(), draggingIds: () => rowDrag().draggingIds(), end: () => { rowDrag().end(); }, onEnd: listener => rowDrag().onEnd(listener) },
       cells: {
         moveRow: (rowId, targetId, after) => { cellEditing().moveRow(rowId, targetId, after); },
         moveRows: (rowIds, targetId, after) => { cellEditing().moveRows(rowIds, targetId, after); }

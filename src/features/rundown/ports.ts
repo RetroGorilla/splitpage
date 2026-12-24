@@ -21,7 +21,7 @@ export interface RundownPorts {
   readonly scope?: RundownScopePort;
   readonly document: Pick<DocumentReader, "current" | "read" | "numbering">;
   readonly text: Pick<TextServices, "cellOf" | "productionReaders" | "cacheSeal">;
-  readonly rowDrag: Pick<RowDrag, "dragging" | "end"> & Partial<Pick<RowDrag, "draggingIds">>;
+  readonly rowDrag: Pick<RowDrag, "dragging" | "end"> & Partial<Pick<RowDrag, "draggingIds" | "onEnd">>;
   readonly cells: Pick<CellEditing<Element>, "moveRow"> & Partial<Pick<CellEditing<Element>, "moveRows">>;
   readonly actions: Pick<ActionRegistry, "invoke">;
   readonly minimized: Pick<Preferences, "rundownMin" | "setRundownMin">;

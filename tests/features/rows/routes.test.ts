@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { mountRowRoutes } from "../../../src/features/rows/routes.ts";
+import { BEAT_DRAG_MIME, mountRowRoutes } from "../../../src/features/rows/routes.ts";
 import type { RowRoutes } from "../../../src/features/rows/routes.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
 
@@ -96,6 +96,20 @@ test("row routes: a drag starts only from a scene armed for dragging, and dragen
   fire(p.win, p.byId("rows"), "dragend");
   assert.equal(h.state.dragging, null);
   assert.deepEqual(h.calls, ["drag:r1", "drag:null", "clear"]);
+  routes.dispose();
+});
+
+test("row routes: a dragged beat carries no text that a cell could take as words", () => {
+  const p = page();
+  const h = harness(p);
+  const routes = h.mount();
+  const carried: [string, string][] = [];
+  const start = new p.win.MouseEvent("dragstart", { bubbles: true, cancelable: true });
+  Object.defineProperty(start, "dataTransfer", { value: { effectAllowed: "", setData: (type: string, value: string) => { carried.push([type, value]); } } });
+  p.row("r1").setAttribute("draggable", "true");
+  p.byId("grip-r1").dispatchEvent(start);
+  assert.deepEqual(carried, [[BEAT_DRAG_MIME, "r1"]]);
+  assert.ok(!BEAT_DRAG_MIME.startsWith("text/"));
   routes.dispose();
 });
 
