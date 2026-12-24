@@ -34,9 +34,11 @@ interface Started {
 
 let started: Started | null = null;
 
-const changeListeners: ((change: PreferenceChange) => void)[] = [];
+type PreferenceListener = (change: PreferenceChange, elsewhere: boolean) => void;
 
-export function onPreferenceChange(listener: (change: PreferenceChange) => void): () => void {
+const changeListeners: PreferenceListener[] = [];
+
+export function onPreferenceChange(listener: PreferenceListener): () => void {
   changeListeners.push(listener);
   return function () {
     const at = changeListeners.indexOf(listener);
@@ -46,12 +48,12 @@ export function onPreferenceChange(listener: (change: PreferenceChange) => void)
 
 let announcing = false;
 
-function tellListeners(change: PreferenceChange): void {
-  changeListeners.slice().forEach(function (listener) { listener(change); });
+function tellListeners(change: PreferenceChange, elsewhere = false): void {
+  changeListeners.slice().forEach(function (listener) { listener(change, elsewhere); });
 }
 
-export function notePreferenceChange(change: PreferenceChange): void {
-  if (started && !announcing) tellListeners(change);
+export function notePreferenceChange(change: PreferenceChange, elsewhere = false): void {
+  if (started && !announcing) tellListeners(change, elsewhere);
 }
 
 function running(): Started {

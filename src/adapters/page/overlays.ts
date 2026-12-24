@@ -1,5 +1,5 @@
 export function dialogShown(): boolean {
-  return document.querySelector(".modal-backdrop:not([hidden])") !== null;
+  return document.querySelector('.modal-backdrop:not([hidden]), dialog[open], [popover][aria-modal="true"]') !== null;
 }
 
 export function newTabShown(): boolean {

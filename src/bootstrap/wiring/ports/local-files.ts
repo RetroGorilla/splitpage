@@ -56,6 +56,13 @@ async function homeBeside(arriving: LocalFileReference, docId: string): Promise<
   return open && documentReader.current()?.docId === docId && !await sameFile(open, arriving) ? home : null;
 }
 
+async function isOpen(arriving: LocalFileReference | null | undefined, docId: string | null): Promise<boolean> {
+  const home = fileHome();
+  if (!home) return false;
+  if (arriving && home.handle) return sameFile(home.handle, arriving);
+  return docId !== null && documentReader.current()?.docId === docId;
+}
+
 export function localFilesOwnerPorts(menu: () => LocalFileMenuControls): LocalFilesOwnerPorts {
   const files: LocalFileAccess = localFileAccess(window);
   return {
@@ -78,6 +85,7 @@ export function localFilesOwnerPorts(menu: () => LocalFileMenuControls): LocalFi
     },
     conflicts: fileConflicts,
     location: { amendHome, setHome, fileHome, importHome },
+    isOpen,
     lastFile: { permitted: () => entryCapabilities.lastFileResume().allowed, load: loadLastFileHandle, remember: rememberLastFileHandle, forget: forgetLastFileHandle },
     syncIdentity: () => { documentIdentity.syncDocIdentity(); },
     stamps: { stampRow },
@@ -92,7 +100,7 @@ export function localFilesOwnerPorts(menu: () => LocalFileMenuControls): LocalFi
       },
       detectTwoColumnFormat,
       parseImportRows,
-      docxToRows: (file) => docxToRows(file as Parameters<typeof docxToRows>[0]),
+      docxToRows: (file, afterRead) => docxToRows(file as Parameters<typeof docxToRows>[0], afterRead),
       csvToRows,
       normalizeImportedRows: (rows, sanitize) => normalizeImportedRows(rows as Parameters<typeof normalizeImportedRows>[0], sanitize)
     },

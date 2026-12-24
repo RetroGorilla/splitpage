@@ -47,6 +47,7 @@ function harness() {
     settleInput: () => { log.push("settleInput"); return true; },
     conflicts: { current: conflicts.current, close: () => { log.push("closeConflict"); conflicts.close(); } },
     location,
+    isOpen: async () => false,
     lastFile: { permitted: () => true, load: async () => { log.push("loadLast"); return file; }, remember: async () => { log.push("remember"); },
       forget: async (handle) => { log.push("forget:" + String(handle.name)); } },
     syncIdentity: () => { log.push("identity"); },

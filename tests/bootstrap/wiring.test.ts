@@ -1111,7 +1111,7 @@ const SURVIVING_GLOBAL_LISTENERS: Record<string, number> = {
   "window dragover/B": 1, "window drop/B": 1,
   "window input/C": 1, "window keydown/B": 4, "window keydown/C": 4, "window mousedown/C": 1, "window pagehide/B": 1,
   "window paste/C": 1, "window pointercancel/C": 1, "window pointerdown/C": 1, "window pointerup/C": 1, "window resize/B": 6,
-  "window scroll/C": 2, "window storage/B": 6, "window touchmove/B": 1, "window wheel/B": 1
+  "window scroll/C": 2, "window storage/B": 7, "window touchmove/B": 1, "window wheel/B": 1
 };
 
 function globalOnly(names: Record<string, number>): Record<string, number> {

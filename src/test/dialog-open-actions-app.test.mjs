@@ -85,3 +85,20 @@ test("running close-file-menu closes the open file menu", () => {
   assert.equal(appActions.invoke("close-file-menu", "button").kind, "ran");
   assert.equal(fileMenuOpen(), false);
 });
+
+test("Archived beats blocks the same global commands as other dialogs", () => {
+  open();
+  const proto = window.HTMLDialogElement.prototype;
+  const showModal = proto.showModal;
+  proto.showModal = function () { this.open = true; };
+  try {
+    assert.equal(appActions.invoke("archived-beats", "menu").kind, "ran");
+    assert.equal(appActions.view("command-menu").enabled, false);
+    assert.equal(appActions.view("save").enabled, false);
+  } finally {
+    document.querySelector(".beat-archive")?.remove();
+    proto.showModal = showModal;
+  }
+  assert.equal(appActions.view("command-menu").enabled, true);
+  assert.equal(appActions.view("save").enabled, true);
+});

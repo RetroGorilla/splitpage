@@ -1,6 +1,8 @@
 import { createWorkspaceViewStore } from "../application/preferences/workspace.ts";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after } from "node:test";
+import { readFileSync } from "node:fs";
+import { PERSON_COLORS } from "../core/document/person-colors.ts";
 import assert from "node:assert/strict";
 import { onPreferenceChange, preferences, viewFlags } from "../bootstrap/wiring/preferences-owner.ts";
 import { createTableColumnLayouts, TABLE_COLUMN_LAYOUTS_KEY } from "../application/preferences/table-column-layout.ts";
@@ -11,6 +13,8 @@ import { applyTagIcons, applyTheme } from "../features/settings/appearance.ts";
 import { openBrollPanel } from "../features/broll/panel.ts";
 import { openCommentsPanel } from "../features/comments/comments.ts";
 import { openProductionPanel, openGearPanel } from "../features/tags/panels.ts";
+import { loadTestDocument } from "./_document.mjs";
+import { writerControls } from "../bootstrap/wiring/writer.ts";
 
 await bootApp();
 const nodeCustomEvent = globalThis.CustomEvent;
@@ -295,4 +299,161 @@ test("app data: a setting already chosen on this device is not changed by an imp
   } finally {
     resetVisibleSettings();
   }
+});
+
+test("another tab's change to every preference reaches what Settings shows and what the screen uses", () => {
+  const source = readFileSync(new URL("../application/preferences/preferences.ts", import.meta.url), "utf8");
+  const block = source.slice(source.indexOf("const KEYS = Object.freeze({"));
+  const keys = new Map([...block.slice(0, block.indexOf("});")).matchAll(/(\w+): "(splitpage-[a-z-]+)"/g)].map((m) => [m[1], m[2]]));
+  const prompter = prompterControls();
+  const root = document.documentElement;
+  const owner = (name) => preferences()[name]();
+  const box = (id) => () => document.getElementById("settings-" + id).checked;
+  const field = (id) => () => document.getElementById("settings-" + id).value;
+  const radio = (name) => () => document.querySelector('input[name="settings-' + name + '"]:checked')?.value;
+  const color = PERSON_COLORS[3];
+  const walk = {
+    autosave: ["0", false, () => owner("autosave"), box("autosave")],
+    clock: ["24", "24", () => owner("clock"), radio("clock")],
+    commentAuthor: ["Ada", "Ada", () => owner("commentAuthor"), field("name")],
+    commentsSort: ["recent", "recent", () => commentSorting.current()],
+    commentFilter: ['{"mode":"all","assignee":""}', "all", () => owner("commentFilter").mode],
+    compactBeats: ["1", true, () => document.getElementById("root").classList.contains("is-compact-beats"), box("compact-beats")],
+    defaultWpm: ["230", 230, () => owner("defaultWpm"), () => Number(field("default-wpm")())],
+    desktopNotice: ["1", true, () => owner("desktopNoticeDismissed")],
+    exportDirections: ["1", true, () => owner("exportDirections")],
+    hideShot: ["1", true, () => viewFlags().hideShot(), box("hide-shot")],
+    microphone: ["desk-mic", "desk-mic", () => owner("microphone")],
+    onboarding: ['{"v":1,"done":true}', true, () => owner("onboarding").done],
+    panelGrouping: ['{"broll":"by-scene"}', "by-scene", () => brollView.current().group],
+    personColor: [color, color, () => owner("myColor"), radio("person-color")],
+    prompterColor: ["mint", "mint", () => document.getElementById("prompter").dataset.textColor],
+    prompterFlip: ["1", true, () => prompter.flip(), box("prompter-flip")],
+    prompterMirror: ["1", true, () => prompter.mirror(), box("prompter-mirror")],
+    prompterSceneMode: ["1", true, () => prompter.beatMode(), box("prompter-scene")],
+    rundownMin: ["1", true, () => document.getElementById("rundown").classList.contains("is-min"), box("rundown-min")],
+    scriptScale: ["1.35", "1.35", () => document.getElementById("root").style.getPropertyValue("--script-scale"),
+      () => String(field("script-scale")() / 100)],
+    tagIcons: ["1", true, () => root.hasAttribute("data-tag-icons"), box("tag-icons")],
+    taggingHelp: ["1", "1", () => localStorage.getItem(keys.get("taggingHelp"))],
+    theme: ["dark", "dark", () => root.dataset.theme, radio("theme")],
+    tourDone: ["1", "1", () => localStorage.getItem(keys.get("tourDone"))],
+    videoThumbs: ["0", false, () => owner("videoThumbs"), box("video-thumbs")],
+    writerSize: ["26", "26", () => String(owner("writerSize")), field("writer-size")]
+  };
+  assert.deepEqual(Object.keys(walk).sort(), [...keys.keys()].sort());
+  const publish = (name, value) => {
+    const key = keys.get(name);
+    if (value === null) localStorage.removeItem(key);
+    else localStorage.setItem(key, value);
+    window.dispatchEvent(new window.StorageEvent("storage", { key, newValue: value, storageArea: localStorage }));
+  };
+  localStorage.clear();
+  const scroll = window.Element.prototype.scrollIntoView;
+  window.Element.prototype.scrollIntoView = () => {};
+  const fromPoint = document.elementFromPoint;
+  document.elementFromPoint = () => null;
+  prompter.openPrompter();
+  window.__settingsTest.open();
+  try {
+    for (const [name, [stored, shown, screen, settings]] of Object.entries(walk)) {
+      publish(name, stored);
+      assert.equal(screen(), shown, name + " on screen");
+      if (settings) assert.equal(settings(), shown, name + " in Settings");
+    }
+    for (const [name, [stored]] of Object.entries(walk)) {
+      assert.equal(localStorage.getItem(keys.get(name)), stored, name + " was written over");
+    }
+  } finally {
+    window.__settingsTest.close();
+    prompter.closePrompter();
+    window.Element.prototype.scrollIntoView = scroll;
+    for (const name of Object.keys(walk)) publish(name, null);
+    document.elementFromPoint = fromPoint;
+  }
+  assert.equal(prompter.mirror(), false);
+  assert.equal(viewFlags().hideShot(), false);
+});
+
+test("Writer applies text size from another tab while it is open", (t) => {
+  const scroll = window.Element.prototype.scrollIntoView;
+  window.Element.prototype.scrollIntoView = () => {};
+  t.after(() => { window.Element.prototype.scrollIntoView = scroll; });
+  loadTestDocument({ schema: 2, title: "Writer size", rows: [{ id: "r1", audioText: "Read this" }] });
+  const writer = document.getElementById("writer");
+  writerControls().openWriter();
+  assert.equal(writer.hidden, false);
+  try {
+    const key = "splitpage-writer-size";
+    localStorage.setItem(key, "26");
+    window.dispatchEvent(new window.StorageEvent("storage", { key, newValue: "26", storageArea: localStorage }));
+    assert.equal(writer.style.getPropertyValue("--wr-font"), "26px");
+  } finally {
+    preferences().setWriterSize(22);
+    writerControls().closeWriter();
+  }
+});
+
+const SWITCHES = [
+  ["hide-shot", "Hide filmed beats", () => viewFlags().hideShot()],
+  ["rundown-min", "the rundown strip", () => document.getElementById("rundown").classList.contains("is-min")],
+  ["prompter-mirror", "Mirror", () => prompterControls().mirror()],
+  ["prompter-flip", "Flip", () => prompterControls().flip()],
+  ["prompter-scene", "One beat at a time", () => prompterControls().beatMode()]
+];
+const flip = (id, on) => {
+  const input = document.getElementById("settings-" + id);
+  input.checked = on;
+  input.dispatchEvent(new window.Event("change", { bubbles: true }));
+};
+const switched = (id) => document.getElementById("settings-" + id).checked;
+function unstorable(t) {
+  localStorage.clear();
+  window.__settingsTest.open();
+  const broken = t.mock.method(window.Storage.prototype, "setItem", () => { throw new Error("full"); });
+  t.after(() => {
+    broken.mock.restore();
+    window.__settingsTest.open();
+    for (const [id] of SWITCHES) flip(id, false);
+    window.__settingsTest.close();
+    localStorage.clear();
+  });
+}
+
+for (const [id, name, screen] of SWITCHES) {
+  test(name + " that cannot be stored still holds in this tab, and every place shows it", (t) => {
+    unstorable(t);
+    flip(id, true);
+    assert.equal(screen(), true, "on screen");
+    assert.equal(switched(id), true, "in Settings");
+  });
+}
+
+test("reopening Present keeps the switches that could not be stored", (t) => {
+  const scroll = window.Element.prototype.scrollIntoView;
+  window.Element.prototype.scrollIntoView = () => {};
+  t.after(() => { window.Element.prototype.scrollIntoView = scroll; });
+  unstorable(t);
+  for (const [id] of SWITCHES) flip(id, true);
+  window.__settingsTest.close();
+  const prompter = prompterControls();
+  for (let opening = 0; opening < 2; opening++) {
+    prompter.openPrompter();
+    assert.deepEqual(SWITCHES.map(([, , screen]) => screen()), Array(5).fill(true));
+    prompter.closePrompter();
+  }
+});
+
+test("another tab's later choice replaces one this tab could not store", (t) => {
+  localStorage.clear();
+  const broken = t.mock.method(window.Storage.prototype, "setItem", () => { throw new Error("full"); });
+  preferences().setRundownMin(true);
+  broken.mock.restore();
+  assert.equal(preferences().rundownMin(), true);
+  for (const value of ["1", "0"]) {
+    localStorage.setItem("splitpage-rundown-min", value);
+    window.dispatchEvent(new window.StorageEvent("storage", { key: "splitpage-rundown-min", newValue: value }));
+    assert.equal(document.getElementById("rundown").classList.contains("is-min"), value === "1");
+  }
+  localStorage.clear();
 });
