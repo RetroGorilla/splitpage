@@ -204,3 +204,16 @@ test("a co-writer's split keeps the beat being dragged, its drop mark and an ope
   assert.equal(menu.hidden, false);
   assert.ok(row("r5").matches(".has-menu-open"));
 });
+
+testOnBothEditors("a beat that lost its caret spot gets it back at the next structural paint", async () => {
+  openSoloDocument(migrateRows({ schema: 5, title: "Spots", paragraphsDecided: true, rows: [
+    { id: "r1", audioText: "One line<br>", visualText: "Wide", status: "todo" },
+    { id: "r2", audioText: "Two spoken words", visualText: "Wide", status: "todo" }
+  ] }));
+  await checkRowsReference("opened");
+  const cell = row("r1").querySelector('[data-field="audioText"]'), spot = String.fromCharCode(0x200b);
+  assert.equal(cell.lastChild.nodeValue, spot);
+  cell.lastChild.remove();
+  await keeps(row("r1"), () => { runCommand(addBeatCommand("r2", "spots", sessionStamps)); }, "add");
+  assert.equal(cell.lastChild.nodeValue, spot);
+});

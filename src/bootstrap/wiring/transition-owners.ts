@@ -14,9 +14,11 @@ import { previousNotSaved } from "../../application/save/file-conflict.ts";
 import { notices } from "./ports/effects.ts";
 import { confirmedGeneration, fileConflicts, saveBeforeLeaving, saveChanges, unsavedChanges } from "./save-owners.ts";
 import { holdSessionCommands, liveSession, onDocumentReplaced, sharedSession } from "./session-owner.ts";
+import { finishShotLine } from "./finish-shot-line.ts";
 import { documentEntry } from "./ports/document-entry.ts";
 import { entryCapabilities } from "./ports/capabilities.ts";
 import { writeOpenBoxes } from "./ports/open-boxes.ts";
+import { forgetCommentDrafts } from "../../features/comments/comments.ts";
 
 export interface LegacyTransitionPorts {
   readonly live: LiveDocumentPort;
@@ -85,6 +87,9 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     history: ports.history,
     leaving: (outgoing, kept) => {
       if (!kept.reloaded && (!kept.sameId || kept.anotherFile)) unblocking(saveBeforeLeaving);
+      // why: another script, a second file with the same id too, loses these before it is painted;
+      // a reload is the same script even when a file with no id of its own gets a new one
+      if (kept.anotherFile || !kept.sameId && !kept.reloaded) unblocking(forgetCommentDrafts);
       return unblocking(() => leaving?.(outgoing, kept)) ?? Promise.resolve(false);
     }
   });
@@ -98,7 +103,10 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     if (refusal) throw new Error(refusal.refused);
     if (!leaveFirst) writeOpenBoxes();
     if (!shared) {
-      if (replacing && ports.live.current()) unblocking(settle);
+      if (replacing && ports.live.current()) {
+        finishShotLine(true);
+        unblocking(settle);
+      }
       return run();
     }
     const release = holdSessionCommands("document-entry");
