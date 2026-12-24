@@ -341,9 +341,95 @@ const many = (order, active) => ({
 
 {
   const text = css.replace(/\r\n/g, "\n");
-  assert.match(text, /\.tab__slot:empty \{\n {2}display: none;\n\}/);
-  assert.match(text, /@container \(max-width: 100px\) \{\n {2}\.tab:not\(\.tab--active\):not\(:hover\) \.tab__close \{\n {4}display: none;/);
+  assert.match(text, /@media \(hover: hover\) \{\n {2}@container \(max-width: 100px\) \{\n {4}\.tab:not\(\.tab--active\):not\(\.tab--pointed\) \.tab__close \{\n {6}display: none;/);
+  assert.equal(text.match(/\.tab__close \{\n +display: none;/g).length, 1);
   assert.match(text, /\.tabstrip__new:focus-visible \{\n {2}outline: 2px solid var\(--visual\);/);
+}
+
+{
+  const { dom, change } = await page();
+  try {
+    const document = dom.window.document;
+    const style = document.createElement("style");
+    style.textContent = css;
+    document.head.appendChild(style);
+    const slot = dirty => {
+      change({ ...state, tabs: [{ ...state.tabs[0], dirty }] });
+      const computed = dom.window.getComputedStyle(document.querySelector(".tab__slot"));
+      return [computed.display, computed.flex, computed.width];
+    };
+    assert.deepEqual(slot(false), slot(true), "the title is as wide clean as unsaved");
+    assert.deepEqual(slot(false), ["flex", "0 0 12px", "12px"]);
+  } finally { dom.window.close(); }
+}
+
+{
+  const { dom, calls, change } = await page();
+  try {
+    const document = dom.window.document;
+    change(many([0, 1, 2], 0));
+    const [active, other] = document.querySelectorAll(".tab");
+    const mouse = (target, type, button = 0) => target.dispatchEvent(new dom.window.MouseEvent(type, { bubbles: true, button }));
+    const data = dropEffect => ({ setData: () => {}, getData: () => JSON.stringify({ tabId: ids[1], sourceWindowId: state.windowId }), dropEffect });
+    const press = button => {
+      calls.length = 0;
+      mouse(other, "mousedown", button);
+      other.focus();
+    };
+    const released = (expected, message) => {
+      assert.equal(document.activeElement, document.body, message);
+      assert.deepEqual(calls.filter(call => call[0] !== "reorderTab"), expected, message);
+    };
+    const back = [["activateTab", ids[0]]];
+
+    press(2);
+    mouse(other, "mouseup", 2);
+    released(back, "right-click");
+    press(0);
+    mouse(active, "mouseup");
+    released(back, "release on another tab");
+    press(0);
+    mouse(other.querySelector(".tab__title"), "mouseup");
+    released([], "a click activates the tab by itself");
+
+    for (const [dropEffect, drop, clientX, expected, message] of [
+      ["move", true, 10, back, "a reorder"],
+      ["none", false, 10, back, "a cancelled drag"],
+      ["move", false, 10, [], "a move to another window"],
+      ["none", false, -1, [["tearOffToNewWindow", ids[1], 0, 0]], "a tear-off"]
+    ]) {
+      press(0);
+      drag(dom.window, other, "dragstart", data(dropEffect));
+      if (drop) drag(dom.window, other, "drop", data(dropEffect), { clientX: 0 });
+      drag(dom.window, other, "dragend", data(dropEffect), { clientX, clientY: 5, screenX: 0, screenY: 0 });
+      released(expected, message);
+    }
+  } finally { dom.window.close(); }
+}
+
+{
+  const { dom, change } = await page();
+  try {
+    const document = dom.window.document;
+    change(many([0, 1], 0));
+    const [first, second] = document.querySelectorAll(".tab");
+    const pointed = () => Array.from(document.querySelectorAll(".tab--pointed"));
+    const point = (target, type, pointerType) => {
+      const event = new dom.window.MouseEvent(type, { bubbles: type === "pointerover" });
+      Object.defineProperty(event, "pointerType", { value: pointerType });
+      target.dispatchEvent(event);
+    };
+    point(second.querySelector(".tab__title"), "pointerover", "mouse");
+    assert.deepEqual(pointed(), [second]);
+    change(many([0, 1], 0));
+    assert.deepEqual(pointed(), [second]);
+    point(first, "pointerover", "pen");
+    assert.deepEqual(pointed(), [first]);
+    point(document.querySelector("[role=tablist]"), "pointerleave", "mouse");
+    assert.deepEqual(pointed(), []);
+    point(second, "pointerover", "touch");
+    assert.deepEqual(pointed(), [], "a finger reveals no close button to land on");
+  } finally { dom.window.close(); }
 }
 
 console.log("ALL PASS (tab strip rendering, in-place updates, controls, keyboard, scrolling, drop forwarding, tear-off and titlebar space)");

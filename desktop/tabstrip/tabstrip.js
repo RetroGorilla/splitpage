@@ -45,6 +45,52 @@ function startTabKeyboard(list             , bridge                       ) {
   return syncTabStop;
 }
 
+// why: a drag or right-click fires no click, so a tab the mouse focused would take the next Delete meant for the script
+function startMouseRelease(strip             , bridge                       , activeId                     ) {
+  let pressed                 = null;
+
+  function returnKeyboard() {
+    const id = activeId();
+    if (id) bridge.activateTab(id);
+  }
+
+  function control(target                    ) {
+    return (target           ).closest?.("button, .tab") || null;
+  }
+
+  function dropFocus() {
+    pressed = null;
+    const focused = document.activeElement                      ;
+    if (focused && strip.contains(focused)) focused.blur();
+  }
+
+  strip.addEventListener("mousedown", function (e) {
+    pressed = control(e.target);
+  });
+  document.addEventListener("mouseup", function (e) {
+    if (!pressed) return;
+    const clicks = e.button === 0 && control(e.target) === pressed;
+    dropFocus();
+    if (!clicks) returnKeyboard();
+  });
+
+  return { dropFocus, returnKeyboard };
+}
+
+// why: a tap also sets :hover, so a × shown by hover appears under the finger and takes that same tap
+function startPointedTab(list             ) {
+  function point(target                ) {
+    for (const el of tabElements(list)) el.classList.toggle("tab--pointed", el === target);
+  }
+
+  list.addEventListener("pointerover", function (e) {
+    point(e.pointerType === "touch" ? null : (e.target           ).closest(".tab"));
+  });
+  list.addEventListener("pointerleave", function () {
+    point(null);
+  });
+}
+
 (function () {
   const bridge = window.splitpageTabStrip;
   if (!bridge) {
@@ -73,6 +119,7 @@ function startTabKeyboard(list             , bridge                       ) {
   (stripEl               ).appendChild(newTabBtn);
 
   let draggedTabId                = null;
+  let droppedHere = false;
 
   // why: Windows gives a drag region to the title bar, so during a tab drag no strip is one or a drop never arrives
   const tabDrags = new BroadcastChannel("splitpage-tab-drag");
@@ -95,7 +142,9 @@ function startTabKeyboard(list             , bridge                       ) {
   }
 
   const syncTabStop = startTabKeyboard(tabsEl, bridge);
+  startPointedTab(tabsEl);
   let shownActiveId                = null;
+  const release = startMouseRelease(stripEl               , bridge, () => shownActiveId);
 
   function render(state                              ) {
     const tabs = (state && state.tabs) || [];
@@ -218,6 +267,7 @@ function startTabKeyboard(list             , bridge                       ) {
 
     el.addEventListener("dragstart", function (e) {
       draggedTabId = tab.tabId;
+      droppedHere = false;
       (e.dataTransfer                ).effectAllowed = "move";
       (e.dataTransfer                ).setData(
         "application/x-splitpage-tab",
@@ -233,8 +283,12 @@ function startTabKeyboard(list             , bridge                       ) {
       draggedTabId = null;
       clearDropMarkers();
       announceTabDrag(false);
+      release.dropFocus();
       if (!draggedId) return;
-      if ((e.dataTransfer                ).dropEffect !== "none") return;
+      if ((e.dataTransfer                ).dropEffect !== "none") {
+        if (droppedHere) release.returnKeyboard();
+        return;
+      }
       const outside =
         e.clientX < 0 ||
         e.clientY < 0 ||
@@ -243,6 +297,8 @@ function startTabKeyboard(list             , bridge                       ) {
       if (outside) {
         (bridge                         ).tearOffToNewWindow(draggedId, e.screenX, e.screenY);
       }
+      // why: a torn-off tab takes the keyboard to its new window, which handing it back here would take away
+      if (!outside || tabsEl.children.length === 1) release.returnKeyboard();
     });
 
     el.addEventListener("dragover", function (e) {
@@ -300,6 +356,7 @@ function startTabKeyboard(list             , bridge                       ) {
     const tabId = payload ? (payload                           ).tabId : null;
     if (typeof tabId !== "string" || !tabId) return;
     if ((payload                           ).sourceWindowId === windowId()) {
+      droppedHere = true;
       (bridge                         ).reorderTab(tabId, dropIndex);
     } else {
       (bridge                         ).moveTabHere(tabId, dropIndex);

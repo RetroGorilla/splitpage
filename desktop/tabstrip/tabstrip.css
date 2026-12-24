@@ -123,10 +123,6 @@ body {
   justify-content: center;
 }
 
-.tab__slot:empty {
-  display: none;
-}
-
 .tab__dot {
   flex: 0 0 auto;
   width: 6px;
@@ -195,9 +191,11 @@ body {
   background: rgba(0, 0, 0, 0.14);
 }
 
-@container (max-width: 100px) {
-  .tab:not(.tab--active):not(:hover) .tab__close {
-    display: none;
+@media (hover: hover) {
+  @container (max-width: 100px) {
+    .tab:not(.tab--active):not(.tab--pointed) .tab__close {
+      display: none;
+    }
   }
 }
 
