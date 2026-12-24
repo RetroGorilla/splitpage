@@ -14,7 +14,7 @@ import { undoPointTicket } from "../session/apply-merge.ts";
 import type { UndoPointTicket } from "../session/apply-merge.ts";
 import {
   RESTORE_FAILED_NOTICE, alreadySavedNotice, differentScriptCopy, draftReasonFor, draftRefId,
-  importCopy, mergedFileNotice, missingFileCopy, missingFileName, restoredFileNotice, sameDocContent as sameDraftContent,
+  importCopy, mergedFileNotice, missingFileCopy, missingFileName, readDraftFile, restoredFileNotice, sameDocContent as sameDraftContent,
   takenDraftFate, unreadableFileCopy, untitledRestoredNotice
 } from "./draft-restore.ts";
 import { desktopDraftOrigin, draftOriginSignature, draftPayloadFor, draftRefsFor, draftRefusal } from "./draft-origin.ts";
@@ -23,7 +23,7 @@ import type { DraftRestoreOutcome, HeaderedDraft, TakenDraft, TakenOrigin } from
 import { createKeptDraft } from "./kept-draft.ts";
 import { createUnsavedCopies } from "./unsaved-copy.ts";
 import { DRAFTS_DETACHED, DRAFTS_NOT_KEPT } from "./drafts-ports.ts";
-import type { DraftDetach, DraftDetachRefusal, DraftFile, DraftFlush, DraftOpening, DraftsMount, DraftsPorts } from "./drafts-ports.ts";
+import type { DraftDetach, DraftDetachRefusal, DraftFlush, DraftOpening, DraftsMount, DraftsPorts } from "./drafts-ports.ts";
 
 interface DraftToast {
   readonly dismiss?: (() => void) | undefined;
@@ -68,7 +68,6 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
   function openDocument(opening: DraftOpening): Promise<unknown> { return live().documents.open(opening); }
   function saveChanges(): number { return live().saves.editSeq(); }
   function unsavedChanges(): boolean { return live().saves.unsaved(); }
-  function makeDesktopHandle(entry: unknown): ReturnType<DraftsPorts["files"]["handle"]> { return live().files.handle(entry); }
   function notifyDesktopDocumentState(): void { live().documentState.notify(); }
   function now(): number { return live().clock.now(); }
   function setTimer(run: () => void, ms: number): unknown { return live().timers.set(run, ms); }
@@ -460,11 +459,8 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
 
     if (!t.file) return recoverAsCopy(t, missingFileCopy(t, missingName), mine);
 
-    const handle = makeDesktopHandle(t.file);
-    let file: DraftFile | null;
-    try { file = await handle.getFile(); } catch (e) { file = null; }
     const reading = keptDraft.read(protect);
-    const parsed = file ? await live().files.parse(file, reading.afterRead) : null;
+    const { handle, file, parsed } = await readDraftFile(() => live().files, t.file, reading.afterRead);
     const refused = reading.refusal();
     if (refused) return refused;
     if (parsed?.error === "cancelled") return "kept";

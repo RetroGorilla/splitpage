@@ -1,7 +1,9 @@
 import { normalizeDocId } from "../../../shared/doc-id-policy.ts";
 import { cloneState } from "../../core/document/clone.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
+import type { AfterProjectRead } from "../formats/project-file-services.ts";
 import type { DocumentView } from "../session/document-session.ts";
+import type { DraftFile, DraftsPorts } from "./drafts-ports.ts";
 
 export interface TakenOrigin {
   readonly kind?: string | undefined;
@@ -195,6 +197,14 @@ export function importCopy(origin: TakenOrigin): DraftCopy {
       "They are open here as an unsaved copy — save them as a Splitpage script to keep them.",
     outcome: "untitled-copy"
   };
+}
+
+export async function readDraftFile(files: () => DraftsPorts["files"], entry: unknown, afterRead: AfterProjectRead) {
+  const handle = files().handle(entry);
+  let file: DraftFile | null;
+  try { file = await handle.getFile(); } catch { file = null; }
+  const parsed = file ? await files().parse(file, afterRead) : null;
+  return { handle, file, parsed };
 }
 
 export function missingFileName(mine: ValidatedDocument, origin: TakenOrigin): string {
