@@ -29,6 +29,12 @@ const { unsavedTitles, unsavedDialogFor, decisionFor, stillCopyingDialog }: {
   decisionFor: typeof UnsavedDialog.decisionFor;
 } = require("./unsaved-dialog.ts");
 
+// why: a window close that a quit overtook must not go on, its file copy question unasked, when that quit is called off
+function untilUnwanted(stillWanted: () => boolean) {
+  let cancelled = false;
+  return { wanted: () => !(cancelled ||= !stillWanted()), cancel: () => { cancelled = true; } };
+}
+
 function createCloseQuit({
   app, dialog, testMode: TEST_MODE, tabs, windowsById, liveWindows, tabHasFile, tabIsUnsaved, draftsHasDraft,
   requestDraftFlush, draftFlushBudgetMs: DRAFT_FLUSH_BUDGET_MS, draftStore, draftsList,
@@ -86,7 +92,7 @@ function createCloseQuit({
 
   function askBeforeClosing(tabIdsNow: Parameters<typeof runCloseCheck>[1], verb: string, parentOf: Parameters<typeof runCloseCheck>[3], stillWanted: () => boolean) {
     const failedSharedFlushes = new Set<DesktopMainTab>();
-    let fileCopyCancelled = false;
+    const { wanted, cancel } = untilUnwanted(stillWanted);
     const io: CloseKeep.CloseCheckIo = {
       tabs, askAboutUnsaved, keepDraftsOfGoneFiles, report: reportCloseCheckFailure,
       unsavedTabsOf: (ids, gone) => unsavedTabsOf(ids, gone, failedSharedFlushes),
@@ -99,22 +105,22 @@ function createCloseQuit({
         }));
         for (const tab of copies) {
           let mode: "check" | "new" = "check";
-          while (stillWanted()) {
+          while (wanted()) {
             const result = await requestDraftFlush(tab, 30_000, false, mode) as {
                 ok?: boolean; fileCopyProblem?: "changed" | "unavailable" | "missing";
               };
             if (!result.ok) { failedSharedFlushes.add(tab); break; }
-            if (!result.fileCopyProblem || !chooseSharedFileCopy) break;
+            if (!result.fileCopyProblem || !chooseSharedFileCopy || !wanted()) break;
             const choice = await chooseSharedFileCopy(tab, result.fileCopyProblem, verb);
             if (choice === "continue") break;
-            if (choice === "cancel") { fileCopyCancelled = true; return []; }
+            if (choice === "cancel") { cancel(); return []; }
             mode = choice === "new" ? "new" : "check";
           }
         }
         return goneFileTabsOf(ids);
       }
     };
-    return runCloseCheck(io, tabIdsNow, verb, parentOf, () => !fileCopyCancelled && stillWanted());
+    return runCloseCheck(io, tabIdsNow, verb, parentOf, wanted);
   }
 
   function unsavedTabsOf(tabIds: (string | undefined)[], gone: DesktopMainTab[], failedSharedFlushes?: ReadonlySet<DesktopMainTab>) {

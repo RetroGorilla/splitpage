@@ -122,6 +122,70 @@ for (const problem of ["changed", "unavailable", "missing"]) {
   }
 }
 
+function closingWithFileCopy() {
+  const tab = { id: "shared", windowId: "window", source: { kind: "shared" }, sharedAttached: true, dirty: false };
+  const app = new EventEmitter();
+  const win = Object.assign(new EventEmitter(), { isDestroyed: () => false });
+  const window = { id: "window", tabIds: [tab.id], win };
+  const flushes = [], asked = [], closed = [];
+  const emit = (target, name) => {
+    let prevented = false;
+    target.emit(name, { preventDefault() { prevented = true; } });
+    if (!prevented) closed.push(name);
+  };
+  app.quit = () => emit(app, "before-quit");
+  win.close = () => emit(win, "close");
+  const closes = createCloseQuit({
+    app, tabs: new Map([[tab.id, tab]]), windowsById: new Map([[tab.windowId, window]]), liveWindows: () => [window],
+    tabHasFile: () => false, tabIsUnsaved: () => false, bundleCopies: () => undefined, filesLanding,
+    hasSharedFileCopy: () => true,
+    requestDraftFlush() {
+      const flush = Promise.withResolvers();
+      flushes.push(() => flush.resolve({ ok: true, fileCopyProblem: "changed" }));
+      return flush.promise;
+    },
+    async chooseSharedFileCopy(_tab, _problem, verb) { asked.push(verb); return "continue"; }
+  });
+  closes.registerQuitHandlers();
+  closes.attachWindowClose(win, window);
+  const settle = () => new Promise(resolve => setTimeout(resolve, 5));
+  const answer = async (index) => { flushes[index](); await settle(); };
+  return { app, win, window, asked, closed, settle, answer, callOffQuit: closes.callOffQuit };
+}
+
+test("a quit called off while the file copy is checked asks nothing and stays open", async () => {
+  const w = closingWithFileCopy();
+  w.app.quit();
+  await w.settle();
+  w.callOffQuit();
+  await w.answer(0);
+  assert.deepEqual([w.asked, w.closed], [[], []]);
+});
+
+test("a quit that follows a called-off one during the file copy check asks once", async () => {
+  const w = closingWithFileCopy();
+  w.app.quit();
+  await w.settle();
+  w.callOffQuit();
+  w.app.quit();
+  await w.settle();
+  await w.answer(0);
+  await w.answer(1);
+  assert.deepEqual([w.asked, w.closed], [["Quit"], ["before-quit"]]);
+});
+
+test("quitting while a window close checks the file copy asks once, for the quit", async () => {
+  const w = closingWithFileCopy();
+  w.win.close();
+  await w.settle();
+  w.app.quit();
+  await w.settle();
+  await w.answer(0);
+  assert.deepEqual([w.asked, w.window.closeKeepingDrafts], [[], false]);
+  await w.answer(1);
+  assert.deepEqual([w.asked, w.closed], [["Quit"], ["before-quit"]]);
+});
+
 function quittingApp() {
   const app = new EventEmitter();
   const state = { quits: 0, exited: false, stopped: 0, installs: 0 };
