@@ -23,7 +23,7 @@ export const landedRev: number | undefined = landed.home.diskBase?.rev;
 export const completedRev: number | undefined = write.landed?.home.diskBase?.rev;
 createSaveCompletion(ports).confirmWrite(write);
 `;
-  assert.deepEqual(ts.getPreEmitDiagnostics(compileFixtures({ [fixture]: source }).program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n")), []);
+  assert.deepEqual(compileFixtures({ [fixture]: source }).diagnostics().map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n")), []);
 });
 
 test("a partial save baseline never advertises document rows or accepts an unrelated published type", () => {
@@ -33,7 +33,7 @@ export const landedRows = landed.home.diskBase?.rows.length;
 export const completedRows = write.landed?.home.diskBase?.rows.length;
 export type WrongPublished = CompletedWrite<Baseline, { title: string }>;
 `;
-  const errors = ts.getPreEmitDiagnostics(compileFixtures({ [fixture]: source }).program);
+  const errors = compileFixtures({ [fixture]: source }).diagnostics();
   assert.equal(errors.length, 4);
   for (const [index, error] of errors.entries()) {
     assert.ok(error.file?.fileName.replaceAll("\\", "/").endsWith("/" + fixture));

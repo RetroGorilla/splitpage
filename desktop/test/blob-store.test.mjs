@@ -320,7 +320,7 @@ function safe(value: string | number) {
   return value.toUpperCase();
 }
 `;
-  const diagnostics = (text) => ts.getPreEmitDiagnostics(compileFixtures({ [fixture]: text }, { config: "tsconfig.desktop.json" }).program);
+  const diagnostics = (text) => compileFixtures({ [fixture]: text }, { config: "tsconfig.desktop.json" }).diagnostics();
   assert.deepEqual(diagnostics(source).map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n")), []);
   const broken = source + "function unsafe(value: string | number) { if (check(value)) return null; return value.toFixed(0); }";
   const errors = diagnostics(broken);

@@ -36,6 +36,15 @@ $tests = Join-Path $here 'tests'
 $logs  = if ($LogDir) { $LogDir } else { Join-Path $env:TEMP 'splitpage-testlogs' }
 New-Item -ItemType Directory -Force -Path $logs | Out-Null
 Remove-Item (Join-Path $logs 'digest.txt'), (Join-Path $logs 'verdicts.json') -ErrorAction SilentlyContinue
+function Get-DefaultLanes([int]$Processors, [int]$OtherRuns, $FreeBytes) {
+  $lanes = [Math]::Floor($Processors * 9 / 16 / ($OtherRuns + 1))
+  if ($null -ne $FreeBytes) {
+    # why: driver plus Edge peaked at 0.47-0.51 GB a lane (4 and 8 lanes); 4 GB stays for whoever is using the PC
+    $lanes = [Math]::Min($lanes, [Math]::Floor(($FreeBytes - 4GB) / 0.5GB))
+  }
+  return [int][Math]::Max(1, $lanes)
+}
+
 if ($Headed) { $Parallel = 1 }
 elseif (-not $PSBoundParameters.ContainsKey('Parallel')) {
   try {
@@ -43,8 +52,15 @@ elseif (-not $PSBoundParameters.ContainsKey('Parallel')) {
     $otherRuns = @(Get-CimInstance Win32_Process -Filter "Name = 'powershell.exe' OR Name = 'pwsh.exe'" |
       Where-Object { $_.ProcessId -ne $PID -and $_.ProcessId -ne $parentId -and $_.CommandLine -match 'run-tests\.ps1' }).Count
   } catch { $otherRuns = 0 }
-  $Parallel = [Math]::Floor([Environment]::ProcessorCount * 9 / 16 / ($otherRuns + 1))
-  if ($otherRuns) { Write-Host ("{0} other run-tests.ps1 run(s) on this machine; this run takes {1} lanes" -f $otherRuns, [Math]::Max(1, $Parallel)) }
+  $free = $null
+  try {
+    $freeKb = (Get-CimInstance Win32_OperatingSystem).FreePhysicalMemory
+    if ($null -ne $freeKb) { $free = [long]$freeKb * 1KB }
+  } catch {}
+  $byCpu = Get-DefaultLanes ([Environment]::ProcessorCount) $otherRuns $null
+  $Parallel = Get-DefaultLanes ([Environment]::ProcessorCount) $otherRuns $free
+  if ($otherRuns) { Write-Host ("{0} other run-tests.ps1 run(s) on this machine; this run takes {1} lanes" -f $otherRuns, $Parallel) }
+  if ($Parallel -lt $byCpu) { Write-Host ("only {0:n1} GB of memory is free; this run takes {1} lanes instead of {2}" -f ($free / 1GB), $Parallel, $byCpu) }
 }
 if ($Parallel -lt 1) { $Parallel = 1 }
 

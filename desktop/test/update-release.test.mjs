@@ -385,7 +385,7 @@ const picked = pick(assets, { platform: "win32", arch: "x64", apiUrl: "https://a
 if (picked) { const name: string = picked.name; const url: string = picked.url; const size: number = picked.size; }
 const raw = find(assets, "https://api.github.com");
 `;
-  const diagnostics = (text) => ts.getPreEmitDiagnostics(compileFixtures({ [fixture]: text }, { config: "tsconfig.desktop.json" }).program);
+  const diagnostics = (text) => compileFixtures({ [fixture]: text }, { config: "tsconfig.desktop.json" }).diagnostics();
   assert.deepEqual(diagnostics(source).map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n")), []);
   const broken = source + "raw.browser_download_url;";
   const errors = diagnostics(broken);

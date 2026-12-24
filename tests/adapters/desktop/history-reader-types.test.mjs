@@ -16,9 +16,9 @@ test("filesystem history implements the real store protocol without promising sa
     'const doc = read(raw);\n' +
     'const title: unknown = doc && doc.buckets["doc"]?.title;\n' +
     'backend.exclusive(tx => tx.commit({ doc: { title: { toString: null }, snapshots: [] } }, []));\n';
-  assert.deepEqual(ts.getPreEmitDiagnostics(compileFixtures({ [file]: good }).program).map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n")), []);
+  assert.deepEqual(compileFixtures({ [file]: good }).diagnostics().map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n")), []);
   const bad = setup + 'const title: string = record.title;\nrecord.snapshots.push({ id: "s01", sha: "bad" });\n';
-  const errors = ts.getPreEmitDiagnostics(compileFixtures({ [file]: bad }).program);
+  const errors = compileFixtures({ [file]: bad }).diagnostics();
   assert.equal(errors.length, 2);
   assert.deepEqual(errors.map((d) => ({
     code: d.code,

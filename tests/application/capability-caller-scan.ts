@@ -14,20 +14,33 @@ function modules(path = ""): string[] {
   });
 }
 
+const OPTIONS: ts.CompilerOptions = {
+  allowJs: true, noEmit: true, strict: true, skipLibCheck: true, types: [], resolveJsonModule: true,
+  target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext,
+  allowImportingTsExtensions: true
+};
+const parsed = new Map<string, ts.SourceFile | undefined>();
+const declaredPoints = { plain: new WeakMap<ts.SourceFile, readonly string[]>(), references: new WeakMap<ts.SourceFile, readonly string[]>() };
+let previous: ts.Program | undefined;
+
 export function capabilityPortCallers(targets: readonly string[], probe?: { readonly path: string; readonly source: string }, mode: { readonly references?: boolean } = {}) {
   const paths = modules().sort();
   if (probe && !paths.includes(probe.path)) paths.push(probe.path);
   const absolute = (path: string): string => join(REPO, "src", path);
   const canonical = (path: string): string => path.split("\\").join("/");
-  const options: ts.CompilerOptions = {
-    allowJs: true, noEmit: true, strict: true, skipLibCheck: true, types: [], resolveJsonModule: true,
-    target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext,
-    allowImportingTsExtensions: true
-  };
-  const host = ts.createCompilerHost(options);
+  const host = ts.createCompilerHost(OPTIONS);
   const read = host.readFile;
-  if (probe) host.readFile = path => canonical(path) === canonical(absolute(probe.path)) ? probe.source : read(path);
-  const program = ts.createProgram(paths.map(absolute), options, host);
+  const load = host.getSourceFile;
+  const probed = (path: string): boolean => !!probe && canonical(path) === canonical(absolute(probe.path));
+  if (probe) host.readFile = path => probed(path) ? probe.source : read(path);
+  // why: a scan differs from the last one only in its probe, so every other file keeps its parsed tree.
+  host.getSourceFile = (path, language, onError, fresh) => {
+    if (probed(path)) return load(path, language, onError, fresh);
+    if (!parsed.has(path)) parsed.set(path, load(path, language, onError, fresh));
+    return parsed.get(path);
+  };
+  const program = ts.createProgram(paths.map(absolute), OPTIONS, host, previous);
+  previous = program;
   const checker = program.getTypeChecker();
   const wanted = new Set(targets);
   const declared = new Set<string>();
@@ -85,11 +98,26 @@ export function capabilityPortCallers(targets: readonly string[], probe?: { read
     }
     return ts.isInterfaceDeclaration(parent) ? file + "#" + parent.name.text + "." + name : null;
   }
+  function pointsIn(source: ts.SourceFile): readonly string[] {
+    const known = mode.references ? declaredPoints.references : declaredPoints.plain;
+    const cached = known.get(source);
+    if (cached) return cached;
+    const points: string[] = [];
+    const visit = (node: ts.Node): void => {
+      const key = point(node);
+      if (key) points.push(key);
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+    known.set(source, points);
+    return points;
+  }
   for (const path of paths) {
     const source = program.getSourceFile(absolute(path));
     if (!source) throw new Error("Capability caller was not loaded: " + path);
+    for (const key of pointsIn(source)) declared.add(key);
+    if (probe && path !== probe.path) continue;
     function note(nodes: readonly ts.Node[]): void {
-      if (probe && path !== probe.path) return;
       for (const key of new Set(nodes.map(point))) {
         if (!key || !wanted.has(key)) continue;
         const callers = found[key];
@@ -133,8 +161,6 @@ export function capabilityPortCallers(targets: readonly string[], probe?: { read
       return true;
     }
     const visit = (node: ts.Node): void => {
-      const key = point(node);
-      if (key) declared.add(key);
       if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
         const type = checker.getTypeAtLocation(node.expression);
         const names = ts.isPropertyAccessExpression(node) ? [node.name.text] : keys(type, node.argumentExpression);

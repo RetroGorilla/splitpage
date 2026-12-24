@@ -1,10 +1,12 @@
-import { register } from "node:module";
+import { registerHooks } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { join } from "node:path";
+import { load, loadTarget } from "./_load-order-hooks.mjs";
 
 const target = process.argv[2];
 const repo = new URL("../../", import.meta.url);
-register("./_load-order-hooks.mjs", { parentURL: import.meta.url, data: { target: pathToFileURL(join(fileURLToPath(repo), target)).href } });
+loadTarget(pathToFileURL(join(fileURLToPath(repo), target)).href);
+registerHooks({ load });
 const calls = [];
 
 function callerOf(stack, spiedFile) {

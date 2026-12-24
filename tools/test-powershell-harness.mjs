@@ -662,7 +662,29 @@ function edgeNameChecks() {
   eq("a name is removed by its profile folder", r[4]?.other, false);
 }
 
+function defaultLaneChecks() {
+  console.log("\nrun-tests.ps1's default lane count:\n");
+  const file = join(work, "default-lanes.ps1");
+  writeFileSync(file, [
+    importParts(join(SKILL, "run-tests.ps1"), ["Get-DefaultLanes"], []),
+    "function Lanes($processors, $others, $gb) { Get-DefaultLanes $processors $others $(if ($null -ne $gb) { [long]($gb * 1GB) }) }",
+    "Emit @{ lanes = @((Lanes 32 0 64), (Lanes 8 0 64), (Lanes 32 0 $null), (Lanes 8 0 $null)) }",
+    "Emit @{ lanes = @((Lanes 32 0 13), (Lanes 32 0 12), (Lanes 32 0 8), (Lanes 32 0 5.9)) }",
+    "Emit @{ lanes = @((Lanes 32 0 4.4), (Lanes 32 0 2), (Lanes 32 0 0), (Lanes 1 0 64), (Lanes 32 40 64)) }",
+    "Emit @{ lanes = @((Lanes 32 1 64), (Lanes 32 2 64), (Lanes 32 1 $null), (Lanes 32 1 8), (Lanes 32 1 6)) }",
+    "[Environment]::Exit(0)"
+  ].join("\n"));
+  const run = powershell(file);
+  const r = run.records.map((x) => x.lanes);
+  check("the lane count was worked out for every case", r.length === 4, run.out + run.err);
+  eq("with plenty of memory, or none readable, the processor count alone decides", r[0], [18, 4, 18, 4]);
+  eq("little free memory gives fewer lanes", r[1], [18, 16, 8, 3]);
+  eq("there is always at least one lane", r[2], [1, 1, 1, 1, 1]);
+  eq("other runs still divide the count, and memory can lower it further", r[3], [9, 6, 9, 8, 4]);
+}
+
 try {
+  defaultLaneChecks();
   edgeNameChecks();
   await serverChecks();
   driverStateChecks();
