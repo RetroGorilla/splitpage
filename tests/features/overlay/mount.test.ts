@@ -22,7 +22,7 @@ function harness() {
     '<div id="beat-panel" hidden><button id="beat-step"></button><button id="beat-back"></button></div>' +
     '<div id="writer"><div id="writer-doc" class="is-flow" tabindex="0"><p class="wr-beat" id="first" tabindex="0"></p><p class="wr-beat" id="second" tabindex="0"></p></div><button id="wr-close"></button>' +
     '<div class="writer-bar" id="writer-bar"><button class="wr-fmt"><span id="writer-button"></span></button><input id="writer-input"></div></div>' +
-    '<div class="modal-backdrop" id="modal"><input id="modal-input"></div><div class="toast"><button id="toast-button"></button></div>';
+    '<nav id="phone-bar"><button class="phone-tab" id="phone-script"></button></nav><div class="modal-backdrop" id="modal"><input id="modal-input"></div><div class="toast"><button id="toast-button"></button></div>';
   const el = (id: string): HTMLElement => {
     const target = doc.getElementById(id);
     assert.ok(target, id);
@@ -212,6 +212,17 @@ test("overlay: Writer focus trap preserves paint, closed Writer, modal, toast an
     h.el("outside").focus();
     assert.deepEqual(h.calls, []);
     assert.equal(h.doc.activeElement, h.el("outside"));
+  } finally { owner.dispose(); h.win.close(); }
+});
+
+test("overlay: the Writer focus trap leaves focus on a phone bar tab", () => {
+  const h = harness();
+  const owner = h.mount();
+  try {
+    h.state.writer = true;
+    h.el("phone-script").focus();
+    assert.deepEqual(h.calls, []);
+    assert.equal(h.doc.activeElement, h.el("phone-script"));
   } finally { owner.dispose(); h.win.close(); }
 });
 
