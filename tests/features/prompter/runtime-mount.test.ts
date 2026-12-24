@@ -2418,3 +2418,185 @@ test("in the Present in Browser window the list shows the desktop app's micropho
     assert.deepEqual(DesktopListener.made.map((m) => m.microphone), [DESKTOP_MIC_ONE, DESKTOP_MIC_TWO]);
   } finally { runtime.stopVoiceFollow(); mounted.dispose(); runtime.dispose(); }
 });
+
+for (const stage of ["asking for the microphone", "starting recognition"] as const) {
+  test("Play pressed while Follow My Voice is " + stage + " cancels the start and keeps playing", async () => {
+    const { h, ports } = microphoneHarness("");
+    let started = 0, stopped = 0;
+    let deliver: (stream: unknown) => void = () => {};
+    const permission = new Promise(resolve => { deliver = resolve; });
+    const mic = microphoneStream("Mic One");
+    let tracksStopped = 0;
+    mic.track.stop = () => { tracksStopped++; };
+    class Silent {
+      onstart: (() => void) | null = null;
+      start() { started++; }
+      stop() { stopped++; }
+    }
+    const recognitions: Silent[] = [];
+    const restore = installMicrophones(() => stage === "asking for the microphone" ? permission : Promise.resolve(mic.stream));
+    const runtime = startPrompter({ ...ports, voice: { ...ports.voice, browserRecognition: () => class extends Silent {
+      constructor() { super(); recognitions.push(this); }
+    } } });
+    try {
+      runtime.openPrompter();
+      const starting = runtime.startVoiceFollow();
+      if (stage === "starting recognition") await starting;
+      const lateStart = recognitions[0]?.onstart;
+      assert.notEqual(document.getElementById("pp-voice-status")?.textContent, "");
+      runtime.setPrompterPlaying(true);
+      assert.equal(h.state.playing, true);
+      assert.equal(document.getElementById("pp-voice-status")?.textContent, "");
+      deliver(mic.stream);
+      await starting;
+      lateStart?.();
+      assert.equal(h.state.voice, false);
+      assert.equal(h.state.playing, true);
+      assert.equal(started, stage === "asking for the microphone" ? 0 : 1);
+      assert.equal(stopped, started);
+      assert.equal(tracksStopped, 1, "the microphone is released");
+      assert.equal(document.getElementById("pp-voice-status")?.textContent, "");
+    } finally { runtime.closePrompter(); runtime.dispose(); restore(); }
+  });
+}
+
+function hideFilmedHarness(t: TestContext, beatMode: boolean) {
+  harness();
+  const doc = migrateRows({ rows: [
+    { id: "a", audioText: "One two." }, { id: "b", audioText: "Three four.", status: "shot" }, { id: "c", audioText: "Five six." }
+  ] }, fakeMigration().ports);
+  const h = fakePrompterPorts(doc);
+  h.flags.prompterSceneMode = beatMode;
+  const heard = new Set<(change: PreferenceNotice) => void>();
+  const hidden = { on: false };
+  const words = () => Array.from(document.querySelectorAll<HTMLElement>("#prompter-content .w"));
+  t.mock.getter(win.HTMLElement.prototype, "offsetTop", function (this: HTMLElement) {
+    return 200 + words().indexOf(this) * 100;
+  });
+  const scroller = document.getElementById("prompter-scroll") as HTMLElement;
+  Object.defineProperties(scroller, {
+    clientHeight: { value: 400 },
+    scrollHeight: { get: () => 400 + words().length * 100 }
+  });
+  const runtime = startPrompter({ ...h.ports, viewFlags: { hideShot: () => hidden.on },
+    changes: { onChange: (listener) => { heard.add(listener); return () => { heard.delete(listener); }; } } });
+  const hide = (on: boolean): void => {
+    hidden.on = on;
+    for (const listener of heard) listener({ name: "hideShot", value: on ? "1" : "0", elsewhere: false });
+  };
+  const text = () => words().map(word => word.textContent).join(" ");
+  const reading = () => words().find(word => word.offsetTop === scroller.scrollTop + 200)?.textContent;
+  return { runtime, scroller, hide, text, reading };
+}
+
+for (const playing of [false, true]) {
+  test("Hide filmed beats rebuilds an open Present and keeps the reader's place, " + (playing ? "playing" : "paused"), (t) => {
+    const r = hideFilmedHarness(t, false);
+    try {
+      r.runtime.openPrompter();
+      r.scroller.scrollTop = 400;
+      assert.equal(r.reading(), "Five");
+      if (playing) r.runtime.setPrompterPlaying(true);
+      const before = document.getElementById("pp-remaining")?.textContent;
+      r.hide(true);
+      assert.equal(r.text(), "One two. Five six.");
+      assert.equal(r.reading(), "Five");
+      assert.notEqual(document.getElementById("pp-remaining")?.textContent, before);
+      assert.equal(r.runtime.playing(), playing);
+      r.hide(false);
+      assert.equal(r.text(), "One two. Three four. Five six.");
+      assert.equal(r.reading(), "Five");
+      assert.equal(r.runtime.playing(), playing);
+      r.scroller.scrollTop = 300;
+      assert.equal(r.reading(), "four.");
+      r.hide(true);
+      assert.equal(r.reading(), "Five", "the hidden beat under the eye line gives way to the next shown one");
+    } finally { r.runtime.closePrompter(); r.runtime.dispose(); }
+  });
+}
+
+test("Hide filmed beats moves Beat mode from a hidden beat to the next shown one", (t) => {
+  const r = hideFilmedHarness(t, true);
+  const readout = () => document.getElementById("pp-scene-readout")?.textContent;
+  try {
+    r.runtime.openPrompter();
+    r.runtime.stepBeat(1);
+    assert.equal(readout(), "Beat A.2 of 3");
+    r.hide(true);
+    assert.equal(readout(), "Beat A.3 of 3");
+  } finally { r.runtime.closePrompter(); r.runtime.dispose(); }
+});
+
+for (const timing of ["reading speed", "beat length"] as const) {
+  test("Present follows a co-writer's new " + timing + " while open", (t) => {
+    const first = { id: "a", audioText: "One two three four." }, second = { id: "b", audioText: "Five six seven eight." };
+    harness();
+    const make = (wordsPerMinute: number, lengthSeconds?: number) => migrateRows({ wordsPerMinute,
+      rows: [first, { ...second, ...(lengthSeconds === undefined ? {} : { lengthSeconds }) }] }, fakeMigration().ports);
+    const h = fakePrompterPorts(make(120));
+    let hear: SessionListener | null = null;
+    const runtime = startPrompter({ ...h.ports, document: { ...h.ports.document, onChange: (listener) => { hear = listener; return () => { hear = null; }; } } });
+    const frame = t.mock.method(globalThis, "requestAnimationFrame", () => 1);
+    const left = () => document.getElementById("pp-remaining")?.textContent;
+    try {
+      runtime.openPrompter();
+      assert.equal(left(), "−00:04");
+      h.reader.replace(timing === "reading speed" ? make(60) : make(120, 90));
+      const listener = hear as SessionListener | null;
+      assert.ok(listener);
+      listener({ kind: "remote", epoch: 0, generation: 0, changes: { ...NO_CHANGES,
+        ...(timing === "reading speed" ? { docFields: ["wordsPerMinute"] } : { cells: [{ rowId: "b", field: "lengthSeconds" }] }) } });
+      const rebuild = frame.mock.calls.at(-1)?.arguments[0];
+      assert.ok(rebuild);
+      rebuild(0);
+      assert.equal(left(), timing === "reading speed" ? "−00:08" : "−01:32");
+    } finally { runtime.closePrompter(); runtime.dispose(); }
+  });
+}
+
+for (const change of ["Hide filmed beats", "a new reading speed"] as const) {
+  test("Follow My Voice keeps the reading place when " + change + " rebuilds Present during the start", async (t) => {
+    const { h, ports } = desktopMicrophoneHarness("");
+    const prefix = Array.from({ length: 100 }, (_, i) => "word" + i).join(" ");
+    const make = (wordsPerMinute: number) => migrateRows({ wordsPerMinute, rows: [
+      { id: "x", audioText: "Filmed already.", status: "shot" },
+      { id: "a", audioText: prefix + " the first line the reader says out loud." }
+    ] }, fakeMigration().ports);
+    h.reader.replace(make(120));
+    const words = () => Array.from(document.querySelectorAll<HTMLElement>("#prompter-content .w"));
+    t.mock.getter(win.HTMLElement.prototype, "offsetTop", function (this: HTMLElement) {
+      return 200 + Math.floor(words().indexOf(this) / 5) * 100;
+    });
+    const heard = new Set<(change: PreferenceNotice) => void>();
+    const hidden = { on: false };
+    let hear: SessionListener | null = null;
+    const runtime = startPrompter({ ...ports, viewFlags: { hideShot: () => hidden.on },
+      changes: { onChange: (listener) => { heard.add(listener); return () => { heard.delete(listener); }; } },
+      document: { ...ports.document, onChange: (listener) => { hear = listener; return () => { hear = null; }; } } });
+    const frame = t.mock.method(globalThis, "requestAnimationFrame", () => 1);
+    try {
+      runtime.openPrompter();
+      const scroller = document.getElementById("prompter-scroll") as HTMLElement;
+      Object.defineProperty(scroller, "clientHeight", { value: 400 });
+      scroller.scrollTo = () => {};
+      scroller.scrollTop = 2000;
+      await runtime.startVoiceFollow();
+      if (change === "Hide filmed beats") {
+        hidden.on = true;
+        for (const listener of heard) listener({ name: "hideShot", value: "1", elsewhere: false });
+      } else {
+        h.reader.replace(make(60));
+        const listener = hear as SessionListener | null;
+        assert.ok(listener);
+        listener({ kind: "remote", epoch: 0, generation: 0, changes: { ...NO_CHANGES, docFields: ["wordsPerMinute"] } });
+        const rebuild = frame.mock.calls.at(-1)?.arguments[0];
+        assert.ok(rebuild);
+        rebuild(0);
+      }
+      const listener = lastDesktopListener();
+      listener.onstart?.();
+      listener.onresult?.({ resultIndex: 0, results: [{ isFinal: true, 0: { transcript: "the first line the reader says" } }] });
+      assert.equal(document.querySelector("#prompter-content .current-word")?.textContent, "says");
+    } finally { runtime.closePrompter(); runtime.dispose(); }
+  });
+}

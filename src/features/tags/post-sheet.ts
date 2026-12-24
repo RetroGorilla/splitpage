@@ -31,13 +31,17 @@ interface PostViewSpec {
   readonly keep: (item: PresentedProductionEntry) => boolean;
   readonly grouped: boolean;
   readonly addCategory: TagCategoryId | null;
+  readonly empty: string;
 }
 
 const POST_VIEW_SPECS: readonly PostViewSpec[] = Object.freeze([
-  { id: "all", label: "All post", keep: () => true, grouped: true, addCategory: null },
-  { id: "vfx", label: "VFX & graphics", keep: (item: PresentedProductionEntry) => item.cat.id === "vfx", grouped: false, addCategory: "vfx" },
-  { id: "sound", label: "Music & SFX", keep: (item: PresentedProductionEntry) => item.cat.id === "sound", grouped: false, addCategory: "sound" },
-  { id: "assets", label: "Assets & paths", keep: (item: PresentedProductionEntry) => !!item.path?.trim(), grouped: false, addCategory: null }
+  { id: "all", label: "All post", keep: () => true, grouped: true, addCategory: null, empty: "No post items or assets yet." },
+  { id: "vfx", label: "VFX & graphics", keep: (item: PresentedProductionEntry) => item.cat.id === "vfx", grouped: false, addCategory: "vfx",
+    empty: "No VFX or graphics yet." },
+  { id: "sound", label: "Music & SFX", keep: (item: PresentedProductionEntry) => item.cat.id === "sound", grouped: false, addCategory: "sound",
+    empty: "No music or SFX yet." },
+  { id: "assets", label: "Assets & paths", keep: (item: PresentedProductionEntry) => !!item.path?.trim(), grouped: false, addCategory: null,
+    empty: "No items with a file path or link yet." }
 ]);
 
 export function createPostSheetViews(given: TagSheetPorts): TagSheetViewSet {
@@ -125,10 +129,12 @@ export function createPostSheetViews(given: TagSheetPorts): TagSheetViewSet {
           if (ports.sessions.switching()) draft.docId = doc?.docId ?? null;
           else draft = null;
         }
-        const items = postItems().filter(item => (isAssets && item.key === ctx.inspectedId) ||
+        const all = postItems();
+        const items = all.filter(item => (isAssets && item.key === ctx.inspectedId) ||
           (spec.keep(item) && mentionsInScope(ctx.scope, item) && matchesSheetQuery(doc, item, ctx.query)));
         shown = new Set(items.map(item => item.key));
-        const empty = ctx.scope ? scopeEmptyText(ctx.scope, "post items or assets") : "No matching post items or assets.";
+        const empty = ctx.scope ? scopeEmptyText(ctx.scope, "post items or assets") : ctx.query.trim() ? "No matching post items or assets."
+          : all.length ? spec.empty : "No post items or assets yet. Add one below, or tag VFX, music or SFX in the script.";
         const root = host.ownerDocument.createElement("div");
         root.className = "tag-sheet tag-sheet-post-" + spec.id;
         host.replaceChildren(root);

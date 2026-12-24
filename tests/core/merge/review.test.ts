@@ -4,6 +4,7 @@ import {
   mergeDiffPairHtml,
   mergeFieldOutcome,
   mergeGalleryMoves,
+  mergeGalleryPairHtml,
   mergeGallerySummary,
   mergeItemSummary,
   mergeListEntries,
@@ -43,31 +44,92 @@ test("word diff: whitespace is kept as its own token and each side marks only it
   assert.deepEqual(mergeDiffOps(["a", " ", "b"], ["a", " ", "c"]), [
     { op: "same", text: "a" }, { op: "same", text: " " }, { op: "del", text: "b" }, { op: "add", text: "c" }
   ]);
-  assert.deepEqual(mergeDiffPairHtml("the cat", "the dog"), {
+  assert.deepEqual(mergeDiffPairHtml("the cat", "the dog", "the dog"), {
     mine: 'the <span class="diff-del">cat</span>',
     theirs: 'the <span class="diff-add">dog</span>'
   });
-  assert.deepEqual(mergeDiffPairHtml("<b>&", "<b>& x"), {
+  assert.deepEqual(mergeDiffPairHtml("<b>&", "<b>& x", "<b>& x"), {
     mine: "&lt;b&gt;&amp;",
     theirs: '&lt;b&gt;&amp;<span class="diff-add"> </span><span class="diff-add">x</span>'
   });
-  assert.deepEqual(mergeDiffPairHtml("same", ""), {
+  assert.deepEqual(mergeDiffPairHtml("same", "", ""), {
     mine: '<span class="diff-del">same</span>',
     theirs: '<em class="diff-empty">(empty)</em>'
   });
 });
 
+test("word diff: the marks follow the result, whichever side it is from", () => {
+  assert.deepEqual(mergeDiffPairHtml("the cat", "the dog", "the cat"), {
+    mine: 'the <span class="diff-add">cat</span>',
+    theirs: 'the <span class="diff-del">dog</span>'
+  }, "yours is kept");
+  assert.deepEqual(mergeDiffPairHtml("big cat sat", "the cat ran", "big cat ran"), {
+    mine: '<span class="diff-add">big</span> cat <span class="diff-del">sat</span>',
+    theirs: '<span class="diff-del">the</span> cat <span class="diff-add">ran</span>'
+  }, "both sets of changes are combined");
+  assert.deepEqual(mergeDiffPairHtml("the cat", "the dog", "the dog", true), {
+    mine: 'the <span class="diff-aside">cat</span>',
+    theirs: 'the <span class="diff-add">dog</span>'
+  }, "yours is kept as a comment");
+  assert.deepEqual(mergeDiffPairHtml("a.mp4", "b.mp4", "a.mp4, b.mp4"), {
+    mine: '<span class="diff-add">a.mp4</span>',
+    theirs: '<span class="diff-add">b.mp4</span>'
+  }, "a comma in the result does not strike a kept name");
+});
+
+test("picture counts: a count is not struck when both sets of pictures are combined", () => {
+  assert.deepEqual(mergeGalleryPairHtml("1 picture · a.mp4", "1 picture · b.mp4", "2 pictures · a.mp4, b.mp4"), {
+    mine: '1 picture · <span class="diff-add">a.mp4</span>',
+    theirs: '1 picture · <span class="diff-add">b.mp4</span>'
+  });
+  assert.deepEqual(mergeGalleryPairHtml("1 picture", "2 pictures", "3 pictures"), { mine: "1 picture", theirs: "2 pictures" });
+  assert.deepEqual(mergeGalleryPairHtml("", "2 pictures", "2 pictures"), {
+    mine: '<em class="diff-empty">(empty)</em>',
+    theirs: "2 pictures"
+  });
+  assert.deepEqual(mergeGalleryPairHtml("1 picture", "2 pictures", "2 pictures"), { mine: "1 picture", theirs: "2 pictures" },
+    "only one side added a picture");
+  assert.deepEqual(mergeGalleryPairHtml("3 pictures", "1 picture", "1 picture"), {
+    mine: '<span class="diff-del">3</span><span class="diff-del"> </span><span class="diff-del">pictures</span>',
+    theirs: "1 picture"
+  }, "a count the result does not reach is still struck");
+});
+
+test("word diff: a small edit in a text past the token cap marks only that word", () => {
+  const words = Array.from({ length: MERGE_DIFF_TOKEN_CAP }, (_, i) => "w" + i).join(" ");
+  const edited = words.replace("w100 ", "new ");
+  assert.deepEqual(mergeDiffPairHtml(words, edited, edited), {
+    mine: words.replace("w100 ", '<span class="diff-del">w100</span> '),
+    theirs: words.replace("w100 ", '<span class="diff-add">new</span> ')
+  });
+});
+
+test("list entries: an item that folds into one of its name strikes only what that one lacks", () => {
+  type Item = { id: string; name: string; notes: string };
+  const summary = (i: Item) => i.name + " · " + i.notes;
+  const [, entry] = mergeListEntries("Item",[{ id: "a", name: "Cup", notes: "Sam red" }], [{ id: "b", name: "Cup", notes: "Sam" }],
+    [{ id: "b", name: "Cup", notes: "Sam" }], (i) => i.id, (i) => i.name, summary,
+    { keyOf: (i: Item) => i.name, keeps: () => false });
+  assert.deepEqual(entry?.mineHtml.match(/diff-del">[^<]*/g), ['diff-del"> ', 'diff-del">red']);
+});
+
 test("word diff: past the token cap each side is marked whole instead", () => {
   const words = Array.from({ length: MERGE_DIFF_TOKEN_CAP }, (_, i) => "w" + i).join(" ");
   assert.equal(mergeDiffOps(mergeDiffTokenize(words), ["x"]), null);
-  assert.deepEqual(mergeDiffPairHtml(words, "x"), {
+  assert.deepEqual(mergeDiffPairHtml(words, "x", "x"), {
     mine: '<span class="diff-del">' + words + "</span>",
     theirs: '<span class="diff-add">x</span>'
   });
-  assert.deepEqual(mergeDiffPairHtml(words, ""), {
+  assert.deepEqual(mergeDiffPairHtml(words, "", ""), {
     mine: '<span class="diff-del">' + words + "</span>",
     theirs: '<em class="diff-empty">(empty)</em>'
   });
+  assert.deepEqual(mergeDiffPairHtml(words, "x", words), {
+    mine: '<span class="diff-add">' + words + "</span>",
+    theirs: '<span class="diff-del">x</span>'
+  });
+  assert.deepEqual(mergeDiffPairHtml(words, "x", words + " x"), { mine: words, theirs: "x" },
+    "a combined result too long to compare marks nothing");
 });
 
 test("gallery summary: video links by label, more pictures by count and their links", () => {
@@ -161,7 +223,7 @@ test("list entries: each outcome is what the merge did with the item, a deletion
 });
 
 test("word diff: a side with only blanks of its own reads as empty, and the token cap is inclusive", () => {
-  assert.deepEqual(mergeDiffPairHtml(" ", "x"), {
+  assert.deepEqual(mergeDiffPairHtml(" ", "x", "x"), {
     mine: '<em class="diff-empty">(empty)</em>',
     theirs: '<span class="diff-add">x</span>'
   });

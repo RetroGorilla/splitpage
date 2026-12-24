@@ -29,7 +29,7 @@ realm.document = win.document;
 const DOC_ID = "d" + "1".repeat(32);
 
 interface Row { id: string; audioText: string; visualText: string; status: string; imageRef?: unknown; paragraphStart?: true; lengthSeconds?: number }
-interface Doc { schema: number; title: string; docId: string; rows: Row[]; sections?: DocumentScene[]; productionTags: unknown[]; people: unknown[]; brollShots: unknown[]; comments: unknown[]; targetSeconds?: number }
+interface Doc { schema: number; title: string; docId: string; rows: Row[]; archivedBeats?: unknown[]; sections?: DocumentScene[]; productionTags: unknown[]; people: unknown[]; brollShots: unknown[]; comments: unknown[]; targetSeconds?: number }
 
 function row(id: string, audioText: string, extra: Partial<Row> = {}): Row {
   return { id, audioText, visualText: "", status: "todo", ...extra };
@@ -490,6 +490,66 @@ test("merge review keeps side references when a common beat has moved", async ()
   } finally {
     merge.dispose();
   }
+});
+
+test("merge review marks each side by what the merge keeps, not by which side it is", async () => {
+  const marks = async (baseText: string, mineText: string, diskText: string) => {
+    const base = doc([row("a", baseText)]);
+    const { ports } = setup({ mine: doc([row("a", mineText)]), mergeBase: base, parsed: () => Promise.resolve({ state: doc([row("a", diskText)]) }) });
+    const merge = startLocalMerge(ports);
+    try {
+      await merge.offer(file(), { kind: "file", diskBase: base } as Home);
+      merge.open();
+      const sides = Array.from(win.document.querySelectorAll(".merge-entry .merge-side-body"), (s) =>
+        Array.from(s.querySelectorAll("span"), (span) => span.className + ":" + span.textContent));
+      return [win.document.querySelector(".merge-entry")?.getAttribute("data-outcome"), ...sides];
+    } finally {
+      merge.dispose();
+    }
+  };
+  assert.deepEqual(await marks("old", "new", "old"), ["mine", ["diff-add:new"], ["diff-del:old"]]);
+  assert.deepEqual(await marks("old", "old", "new"), ["theirs", ["diff-del:old"], ["diff-add:new"]]);
+  assert.deepEqual(await marks("old", "mine", "theirs"), ["conflict", ["diff-aside:mine"], ["diff-add:theirs"]]);
+});
+
+async function shownEntries(base: Doc & ValidatedDocument, mine: Doc & ValidatedDocument, disk: Doc & ValidatedDocument) {
+  const { ports } = setup({ mine, mergeBase: base, parsed: () => Promise.resolve({ state: disk }) });
+  const merge = startLocalMerge(ports);
+  try {
+    await merge.offer(file(), { kind: "file", diskBase: base } as Home);
+    merge.open();
+    return Array.from(win.document.querySelectorAll(".merge-entry"), (entry) => ({
+      note: entry.closest(".merge-group")?.querySelector(".merge-group-note")?.textContent ?? "",
+      struck: Array.from(entry.querySelectorAll(".diff-del"), (s) => s.textContent).join(""),
+      sides: Array.from(entry.querySelectorAll(".merge-side-body"), (s) => s.textContent)
+    }));
+  } finally {
+    merge.dispose();
+  }
+}
+
+test("merge review strikes nothing of a beat that the merge keeps in the archive", async () => {
+  const base = doc([row("a", "old words"), row("b", "stays")]);
+  const archived = () => validated({ ...copy(base), rows: [row("b", "stays")], archivedBeats: [row("a", "old words")] });
+  const edited = () => doc([row("a", "old words and new"), row("b", "stays")]);
+  for (const [mine, disk] of [[archived(), edited()], [edited(), archived()]] as const) {
+    const [entry, ...rest] = await shownEntries(base, mine, disk);
+    assert.equal(rest.length, 0);
+    assert.equal(entry?.struck, "");
+    assert.ok(entry?.sides.includes("old words and new"));
+    assert.match(entry?.note ?? "", /Archived — the beat stays in the archive with the merged text\./);
+    assert.doesNotMatch(entry?.note ?? "", /it comes back|your version stays/);
+  }
+});
+
+test("merge review compares only the names of scenes, so a cut-off start text strikes no word", async () => {
+  const scene = (name: string) => [{ id: "s1", name, firstSceneId: "a" }] as DocumentScene[];
+  const make = (name: string, text: string) => validated({ ...copy(doc([row("a", text)])), sections: scene(name) });
+  const start = "one two three four five six seven eight nine";
+  const [, entry] = await shownEntries(make("Opening", start), make("Intro", start), make("Opening", "zero " + start));
+  assert.deepEqual(entry?.sides, ["Intro · starts at “one two three four five six seven eight…”",
+    "Opening · starts at “zero one two three four five six seven…”"]);
+  assert.equal(entry?.struck, "Opening");
 });
 
 test("merge review: offers a file that parses, lists each side's changes and confirms through the ports", async () => {

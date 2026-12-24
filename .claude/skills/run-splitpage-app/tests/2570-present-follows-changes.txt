@@ -1,0 +1,48 @@
+# An open Present follows what changes under it: Hide filmed beats, a co-writer's reading speed, and Play pressed
+# while Follow My Voice is still starting (the fake desktop voice backend: no microphone is opened).
+#
+# Every `eval` is one physical line (the driver splits on newlines).
+
+open
+viewport 1440 900
+wait document.querySelectorAll('#rows .row').length > 0
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.words=n=>Array.from({length:n},(_,i)=>'word'+i).join(' ');window.left=()=>document.getElementById('pp-remaining').textContent;window.shown=()=>document.querySelectorAll('#prompter-content .w').length;F.openFile(new File([JSON.stringify({schema:2,title:'Present follows',wordsPerMinute:120,rows:[{id:'r1',audioText:words(60),visualText:''},{id:'r2',audioText:words(60),visualText:'',status:'shot'},{id:'r3',audioText:words(60),visualText:''}]})],'follows.splitpage'));true
+wait F.state().title === 'Present follows'
+
+jsclick #btn-present
+wait !document.getElementById('prompter').hidden
+expect shown() === 180
+eval window.all=left();true
+key ctrl+alt KeyH
+wait shown() === 120
+expect left() !== all
+key ctrl+alt KeyH
+wait shown() === 180
+expect left() === all
+
+eval window.D=window.__desktopTest;window.fakeV=D.makeFakeBackend({voice:true});D.setBackend(window.fakeV);window.st=()=>document.getElementById('pp-voice-status').textContent;true
+jsclick #pp-close
+jsclick #btn-present
+wait document.getElementById('pp-voice').disabled === false
+jsclick #pp-voice
+wait fakeV._voiceCalls.start === 1
+expect st() !== ''
+jsclick #pp-play
+wait fakeV._voiceCalls.stop === 1
+eval fakeV._voiceEmit({type:'start',lang:'en-US'});true
+expect document.getElementById('pp-play').classList.contains('is-active')
+expect !document.getElementById('pp-voice').classList.contains('is-active')
+expect st() === ''
+jsclick #pp-play
+jsclick #pp-close
+eval D.restoreBackend();true
+
+eval S.enter()
+wait S.read().peer && JSON.stringify(S.read().app)===JSON.stringify(S.read().peer)
+jsclick #btn-present
+wait !document.getElementById('prompter').hidden
+eval window.all=left();true
+eval S.nativePeer.setting({field:'wordsPerMinute',value:240}).kind
+wait S.read().app.wordsPerMinute===240
+wait left() !== all
+jsclick #pp-close

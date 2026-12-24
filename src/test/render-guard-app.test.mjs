@@ -244,7 +244,7 @@ test("a reload in place whose render throws still marks the reload unsaved and s
   }, () => localFilesOwner().reloadFileFromDisk());
   assert.deepEqual(seen.book.heard, ["reload"]);
   assert.equal(seen.book.title, "Reloaded");
-  assert.deepEqual(seen.book.toasts, ["Reloaded guard.txt — # rows"]);
+  assert.deepEqual(seen.book.toasts, ["Reloaded guard.txt — # beats"]);
   assert.equal(seen.book.dirty, true);
 });
 
@@ -286,7 +286,7 @@ test("opening a .splitpage file whose render throws still opens it: the chips, t
   assert.equal(seen.value, true);
   assert.equal(seen.book.title, "From disk");
   assert.equal(seen.book.dirty, false);
-  assert.deepEqual(seen.book.toasts, ["Opened From disk — # rows, # comment"]);
+  assert.deepEqual(seen.book.toasts, ["Opened From disk — # beats, # comment"]);
 });
 
 test("restoring a snapshot whose render throws still restores it, closes the history and says so (#418)", async () => {

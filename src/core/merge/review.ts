@@ -85,11 +85,13 @@ export function mergeListEntries<T>(
     const m = mineMap[k], t = theirMap[k], g = mergedMap[k];
     const ms = m ? summaryOf(m) : "", ts = t ? summaryOf(t) : "";
     if (ms === ts) return;
-    const pair = mergeDiffPairHtml(ms, ts), it = (m || t) as T;
+    const it = (m || t) as T;
     const mate = g || m && t ? null : foldMate(mergedList, it);
     // why: an item that folded into another of its name shares its outcome, unless one of its values was lost
     const into = mate && sameName?.keeps(it, mate) ? mate : null;
     const mine = into ? foldMate(mineList, it) : m, theirs = into ? foldMate(theirList, it) : t, kept = into || g;
+    const held = kept ?? mate;
+    const pair = mergeDiffPairHtml(ms, ts, held ? summaryOf(held) : "");
     entries.push({
       label: label + ": " + nameOf(it),
       outcome: mergedListOutcome(mine ? summaryOf(mine) : null, theirs ? summaryOf(theirs) : null, kept ? summaryOf(kept) : null),
@@ -105,27 +107,61 @@ function mergedListOutcome(mine: string | null, theirs: string | null, merged: s
   return merged === mine ? "mine" : "merged";
 }
 
-function mergeDiffSideHtml(ops: readonly DiffOp[], want: "del" | "add"): string {
-  let html = "", any = false;
-  ops.forEach(function (o) {
-    if (o.op !== "same" && o.op !== want) return;
-    if (o.text.trim()) any = true;
-    html += o.op === "same"
-      ? escapeHtml(o.text)
-      : '<span class="diff-' + want + '">' + escapeHtml(o.text) + "</span>";
-  });
-  return any ? html : '<em class="diff-empty">(empty)</em>';
+type LostMark = "del" | "aside";
+
+function reviewTokens(text: string): string[] {
+  return mergeDiffTokenize(text).flatMap(function (t) { return t.length > 1 && t.endsWith(",") ? [t.slice(0, -1), ","] : [t]; });
 }
 
-function mergeDiffWholeHtml(text: string, cls: string): string {
-  return text ? '<span class="diff-' + cls + '">' + escapeHtml(text) + "</span>"
-              : '<em class="diff-empty">(empty)</em>';
+function heldBy(tokens: readonly string[], other: readonly string[]): boolean[] | null {
+  const least = Math.min(tokens.length, other.length);
+  let head = 0, tail = 0;
+  while (head < least && tokens[head] === other[head]) head++;
+  while (tail < least - head && tokens[tokens.length - 1 - tail] === other[other.length - 1 - tail]) tail++;
+  // why: the shared ends are set aside first, so a small edit in a long beat stays under the comparison limit
+  const ops: readonly DiffOp[] | null = mergeDiffOps(tokens.slice(head, tokens.length - tail), other.slice(head, other.length - tail));
+  return ops && tokens.slice(0, head).map(function () { return true; }).concat(
+    ops.filter(function (o) { return o.op !== "add"; }).map(function (o) { return o.op === "same"; }),
+    tokens.slice(tokens.length - tail).map(function () { return true; }));
 }
 
-export function mergeDiffPairHtml(mineText: string, theirText: string): DiffPair {
-  const ops = mergeDiffOps(mergeDiffTokenize(mineText), mergeDiffTokenize(theirText));
-  if (!ops) return { mine: mergeDiffWholeHtml(mineText, "del"), theirs: mergeDiffWholeHtml(theirText, "add") };
-  return { mine: mergeDiffSideHtml(ops, "del"), theirs: mergeDiffSideHtml(ops, "add") };
+function markedHtml(text: string, mark: "add" | LostMark | null): string {
+  return mark ? '<span class="diff-' + mark + '">' + escapeHtml(text) + "</span>" : escapeHtml(text);
+}
+
+function mergeDiffSideHtml(text: string, other: string, result: string, lost: LostMark): string {
+  if (!text.trim()) return '<em class="diff-empty">(empty)</em>';
+  const tokens = reviewTokens(text);
+  const inOther = heldBy(tokens, reviewTokens(other)), inResult = heldBy(tokens, reviewTokens(result));
+  if (!inOther || !inResult) {
+    if (text === result) return markedHtml(text, text === other ? null : "add");
+    return markedHtml(text, result === other || !result ? lost : null);
+  }
+  return tokens.map(function (t, i) { return markedHtml(t, !inResult[i] ? lost : inOther[i] ? null : "add"); }).join("");
+}
+
+// why: a word is struck only when the merge result lacks it; your words kept as a comment are set aside, not struck
+export function mergeDiffPairHtml(mineText: string, theirText: string, resultText: string, mineAside = false): DiffPair {
+  return {
+    mine: mergeDiffSideHtml(mineText, theirText, resultText, mineAside ? "aside" : "del"),
+    theirs: mergeDiffSideHtml(theirText, mineText, resultText, "del")
+  };
+}
+
+const PICTURE_COUNT = /^(\d+) pictures?(?: · )?/;
+
+// why: a count the merge result reaches or passes loses nothing, so it is not marked
+export function mergeGalleryPairHtml(mineText: string, theirText: string, resultText: string): DiffPair {
+  const result = PICTURE_COUNT.exec(resultText);
+  const reached = function (s: string) {
+    const held = PICTURE_COUNT.exec(s);
+    return held && result && Number(result[1]) >= Number(held[1]) ? held[0] : "";
+  };
+  const mine = reached(mineText), theirs = reached(theirText);
+  const pair = mergeDiffPairHtml(mineText.slice(mine.length), theirText.slice(theirs.length),
+    mine || theirs ? resultText.slice(result?.[0].length) : resultText);
+  const side = function (prefix: string, text: string, html: string) { return prefix ? escapeHtml(prefix) + (text.length > prefix.length ? html : "") : html; };
+  return { mine: side(mine, mineText, pair.mine), theirs: side(theirs, theirText, pair.theirs) };
 }
 
 export interface GalleryMoves {
