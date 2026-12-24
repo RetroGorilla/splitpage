@@ -66,7 +66,8 @@ export function sheetFixture(options: { canPick?: boolean; picked?: string | nul
     tagAll: key => { calls.push(["tag-all", key]); },
     untagged: key => key === "prop hat" ? 2 : 0,
     addItem: (cat, name, path) => { calls.push(["add", cat, name, path]); return done; },
-    addPerson: name => { calls.push(["person", name]); return done; }
+    addPerson: name => { calls.push(["person", name]); return done; },
+    dropNewPerson: () => {}
   };
   const storage = memoryStorage();
   const columns = createTableColumnLayouts({ storage: () => storage });

@@ -4,8 +4,8 @@ import { mountOverlay } from "../../features/overlay/mount.ts";
 import { paintingScreen } from "../../features/rows/render.ts";
 import { closeRowMenus } from "../../features/rows/row-menu.ts";
 import { hideTagGhost, tagGhost } from "../../features/tags/production-tags.ts";
-import { clearProductionSelection, selectedKeys } from "./production-editing-owners.ts";
-import { renderProduction } from "../../features/tags/panels.ts";
+import { selectedKeys } from "./production-editing-owners.ts";
+import { clearTagSelection, renderProduction } from "../../features/tags/panels.ts";
 import { closeCommentComposer } from "../../features/comments/comments.ts";
 import { actions } from "./ports/actions.ts";
 import { connectWriter } from "./writer.ts";
@@ -23,7 +23,7 @@ export function mountOverlayFeature(): ReturnType<typeof mountOverlay> {
       screen,
       closeRowMenus: closeRowMenus,
       selectedKeys: selectedKeys,
-      clearProductionSelection: clearProductionSelection,
+      clearProductionSelection: clearTagSelection,
       renderProduction: renderProduction,
       closeCommentComposer: closeCommentComposer,
       closeSidePanel: (id) => { sidePanels().close(id); },

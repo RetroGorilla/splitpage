@@ -58,6 +58,7 @@ export interface TagSheetWriters {
   readonly untagged: (key: string) => number;
   readonly addItem: (cat: TagCategoryId, name: string, path: string) => RecordCommandRun;
   readonly addPerson: (name: string) => RecordCommandRun;
+  readonly dropNewPerson: () => void;
 }
 
 export interface TagSheetFiles {

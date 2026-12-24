@@ -27,6 +27,7 @@ export interface TagsPorts extends EntityPorts, Pick<ButtonActions, "runFromButt
   readonly acceptUntaggedMention: () => void;
   readonly armBulkDelete: () => void;
   readonly clearProductionSelection: () => void;
+  readonly leaveProductionSelection: () => void;
   readonly disarmBulkDelete: () => void;
   readonly hideTagGhost: () => void;
   readonly hideTagGhostForScroll: (scrolled: EventTarget | null) => void;
@@ -380,7 +381,7 @@ export function mountTags(mount: { window: Window; ports: TagsPorts }): TagsRout
       const groupBtn = e.target.closest("#production-modes [data-group]");
       if (groupBtn) {
         ports.setProductionGroup(groupBtn.getAttribute("data-group"));
-        if (!["cat", "person", "prep"].includes(ports.productionGroup())) ports.clearProductionSelection();
+        if (!["cat", "person", "prep"].includes(ports.productionGroup())) ports.leaveProductionSelection();
         const picker = groupBtn.closest("details");
         if (picker) picker.open = false;
         ports.renderProduction();

@@ -2,7 +2,7 @@ import { numberHtml } from "../common/number-html.ts";
 import { groupItemsByScene } from "../../core/document/scene-items.ts";
 import { prepContext, prepSceneKey, renamedNotes, renderProductionOutline } from "./outline.ts";
 import { cascadeNotice, renameBlockedNotice, replacingTagName } from "./rename-notices.ts";
-import { createTagDraftRecords, TAG_DRAFT_BOXES, TAG_UNSAVED_WHAT, tagBoxKind, tagBoxName, tagBoxRecord } from "./typed-words.ts";
+import { createTagDraftRecords, TAG_DRAFT_BOXES, TAG_UNSAVED_WHAT, tagBoxKind, syncTagCopies, tagBoxName, tagBoxRecord } from "./typed-words.ts";
 import type { Person } from "../../core/production/records.ts";
 import type { TagPanelPorts } from "./ports.ts";
 import type { RemoveTagPorts, RenameTagPorts } from "../../application/commands/production-actions.ts";
@@ -816,18 +816,6 @@ function reviseTagBox(el: TypedBox): void {
   syncTagCopies(el);
 }
 
-// why: By scene draws one item twice, and Save would write the older card's words over the newer ones
-function syncTagCopies(box: TypedBox): void {
-  if (!box.matches(".tag-rename-input, .tag-person-input")) return;
-  const key = box.getAttribute("data-key"), panel = box.closest("#production-panel, #gear-panel");
-  for (const other of panel?.querySelectorAll<HTMLInputElement>("." + tagBoxKind(box)) ?? []) {
-    if (other === box || other.getAttribute("data-key") !== key) continue;
-    other.value = box.value;
-    keepTypedFrom(other, typedFrom(box));
-    other.toggleAttribute("data-unsaved", other.value !== other.defaultValue);
-  }
-}
-
 function onTypedInput(event: Event): void {
   if (!typedLife) return;
   const box = event.target as TypedBox;
@@ -1246,7 +1234,7 @@ export function clickProductionOutline(e: MouseEvent): boolean {
     case "ready-fold": state.toggleReady(id); break;
     case "notes": state.toggleNotes(id); p.view.setTagRenaming(null); p.view.setTagAddingPerson(null); break;
     case "selection": state.toggleSelecting(); p.selection.clear(); break;
-    case "select": p.selection.toggle(id); break;
+    case "select": p.selection.toggle(id); giveUpBulkPerson(true); break;
     case "jump": p.beats.reveal(id); return true;
     case "shot": p.footage.open(id); return true;
     case "ready": prepStep("Marked as Have it", () => statusSet(id, "have")); return true;
@@ -1500,7 +1488,22 @@ export function armDeleteTag(btn: Element, key: string | null) {
 export function toggleCardSelection(key: string | null) {
   ((ports as TagPanelPorts).selection.toggle as PanelNullableCall<TagPanelPorts["selection"]["toggle"], "0">)(key);
   (ports as TagPanelPorts).selection.disarm();
+  giveUpBulkPerson(true);
   renderProduction();
+}
+
+export function clearTagSelection(): void {
+  (ports as TagPanelPorts).selection.clear();
+  giveUpBulkPerson();
+}
+
+// why: toggling cards moves a selection, so a refused Enter waits for the next one; only X and Escape give that up
+function giveUpBulkPerson(toggled = false): void {
+  if ((ports as TagPanelPorts).selection.selectedKeys().length || toggled && typed().refused("bulk-person-input", "")) return;
+  const box = document.getElementById("bulk-person-input") as HTMLInputElement | null;
+  if (box) box.value = box.defaultValue;
+  closeBulkPerson();
+  typed().drop("bulk-person-input", "");
 }
 
 export function handleSelectionClick(e: Pick<MouseEvent, "shiftKey">, card: Element) {
@@ -1514,6 +1517,7 @@ export function handleSelectionClick(e: Pick<MouseEvent, "shiftKey">, card: Elem
   const sel = window.getSelection();
   if (sel && sel.removeAllRanges) sel.removeAllRanges();
   (ports as TagPanelPorts).selection.disarm();
+  giveUpBulkPerson(true);
   renderProduction();
   return true;
 }
@@ -1773,6 +1777,11 @@ export function armPersonDelete(btn: Element, personId: string | null) {
   (ports as TagPanelPorts).deletion.arm("tag", "person:" + personId, unarmTagLook, function () { showArmedTag(btn); });
 }
 
+// why: Cancel in a crew form gives up the name a refused Add left waiting for a later Save
+function dropNewPerson(): void {
+  typed().drop("tag-person-input", "");
+}
+
 function nameTaken(item: PresentedProductionEntry | null | undefined, renamed: string): boolean {
   const other = item ? findTagByKey(tagKey(item.cat.id, cappedText(renamed, 80))) : null;
   if (!other || other.key === item?.key) return false;
@@ -1811,8 +1820,8 @@ export function saveTagRename(key: string | null, renamed: string, merge = true,
 
 function renameFromSheet(key: string | null, renamed: string, merge = true, since: string | null = null): string | null {
   const record = renameRecord(findTagByKey(key)), next = saveTagRename(key, renamed, merge, since);
-  // why: the side panel's box still holds these words after Save, and closing that box gives them up
-  if (!merge) typed().drop("tag-rename-input", record);
+  // why: the card keeps a name that did not land, and only the card can give that one up
+  typed().drop("tag-rename-input", record);
   return next;
 }
 
@@ -2140,7 +2149,8 @@ export function startTagPanels(nextPorts: TagPanelPorts) {
       tagAll: command(tagAllMentions),
       untagged: (key: string) => command(untaggedMentions)(key) ?? 0,
       addItem: (...args: Parameters<typeof addTagItem>) => command(addTagItem)(...args) ?? NOTHING_RAN,
-      addPerson: (name: string) => command(addPersonForTag)(null, name) ?? NOTHING_RAN
+      addPerson: (name: string) => command(addPersonForTag)(null, name) ?? NOTHING_RAN,
+      dropNewPerson: command(dropNewPerson)
     }),
     dispose: function () {
       if (!active) return;

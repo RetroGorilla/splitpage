@@ -421,18 +421,18 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     const key = currentKey();
     const box = form.querySelector<HTMLInputElement>('[data-field="rename"]');
     const value = box?.value ?? "";
-    const since = box ? typedFrom(box) : refused.from(find(key));
+    const item = find(key), since = box ? typedFrom(box) : refused.from(item);
     // why: a merge takes this item away while it is being renamed, which is what was asked and loses nothing
-    giveUp(find(key));
+    giveUp(item);
+    if (!item) return;
     submitting = true;
-    let next: string | null;
-    try { next = ports.writers.rename(key, value, true, since); } finally { submitting = false; }
-    renaming = null;
-    if (next && next !== key) {
-      nav.reopen(next);
-      return;
-    }
-    changed();
+    let next: string;
+    // why: a shared script shows the name a moment later, and only then does the form close
+    const landed = (): void => { if (!submitting) { renaming = null; changed(); } };
+    try { next = refused.write(item, value, landed, since, true); } finally { submitting = false; }
+    renaming = refused.text(item) === null ? null : key;
+    if (next !== key) nav.reopen(next);
+    else changed();
   }
 
   function openRename(): TextBox | null {
