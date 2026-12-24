@@ -104,11 +104,11 @@ function keepPoint(cell: Element, node: Node | null, offset: number): () => { re
 }
 
 // why: a tap can move the caret to another beat first, and finishing the word must not pull it back
-export function besideCaret(cell: Element, write: () => void): boolean {
+export function besideCaret(cell: Element, write: (inside: boolean) => void): boolean {
   const selection = caretBeyond(cell);
   const anchor = selection && keepPoint(cell, selection.anchorNode, selection.anchorOffset);
   const focus = selection && keepPoint(cell, selection.focusNode, selection.focusOffset);
-  write();
+  write(!selection);
   const start = anchor?.(), end = focus?.();
   if (!selection || !start || !end) return true;
   selection.setBaseAndExtent(start.node, start.offset, end.node, end.offset);

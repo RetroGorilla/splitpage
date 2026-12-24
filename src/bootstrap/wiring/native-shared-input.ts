@@ -198,7 +198,7 @@ function compositionSelection(cell: Element, { from, to }: CellRange): Run[] {
     : sliceCell(scriptCellOf(cell.innerHTML), from, to);
 }
 
-function preview(cell: Element, { from, to }: CellRange, text: string): void {
+function preview(cell: Element, { from, to }: CellRange, text: string, follow = true): void {
   if (cell instanceof HTMLInputElement) {
     cell.value = cell.value.slice(0, from) + text + cell.value.slice(to);
     const caret = from + text.length;
@@ -227,7 +227,7 @@ function preview(cell: Element, { from, to }: CellRange, text: string): void {
   const selection = document.getSelection();
   selection?.removeAllRanges();
   selection?.addRange(range);
-  keepCaretInView(cell);
+  if (follow) keepCaretInView(cell);
 }
 
 function editingKey(key: KeyboardEvent): boolean {
@@ -2837,11 +2837,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     composingInside = null;
     buffered.composing = false;
     if (nested) {
-      const follow = besideCaret(cell, () => {
+      const follow = besideCaret(cell, inside => {
         restore(nested);
         if (!text) return;
         reviseDraft(buffered, nested.selection, text);
-        preview(cell, nested.selection, text);
+        preview(cell, nested.selection, text, inside);
       });
       return !finish(undefined, follow, false, !!text);
     }
@@ -2859,9 +2859,9 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     }
     buffered.text = text;
     buffered.previewCaret = buffered.selection.from + text.length;
-    return finishComposition(buffered, besideCaret(cell, () => {
+    return finishComposition(buffered, besideCaret(cell, inside => {
       restoreComposed(buffered);
-      preview(cell, buffered.selection, text);
+      preview(cell, buffered.selection, text, inside);
     }));
   }
 
@@ -2905,8 +2905,8 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       buffered.compositionCaret?.dispose();
       draft = { ...next, range, before, after: liveRange(field, beat, live.to, live.to), paint };
     }
-    besideCaret(settled.cell, () => {
-      preview(settled.cell, at, text);
+    besideCaret(settled.cell, inside => {
+      preview(settled.cell, at, text, inside);
       if (settled.cell instanceof HTMLInputElement) settled.cell.setSelectionRange(next.previewCaret, next.previewCaret);
       else setCellSelection(settled.cell, next.previewCaret, next.previewCaret);
     });
@@ -2948,7 +2948,9 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   }
 
   // why: the browser may move the caret to another beat before it says the word is finished
-  function composedBeat(event: Event, cell: Element | null): Element | null {
+  function routeComposition(event: Event, cell: Element | null): Element | null {
+    // why: a keyboard may start the next word elsewhere without saying that the last one is finished
+    if (event.type === "compositionstart" && draft?.composing && caretHasLeft(draft.cell)) settleBlur(draft);
     if (!draft?.composing || cell?.id !== "writer-doc" || !draft.cell.isConnected || !cell.contains(draft.cell)) return null;
     const composed = event.type === "compositionupdate" || event.type === "compositionend"
       || event.type === "input" && (event as InputEvent).inputType.includes("Composition");
@@ -2982,7 +2984,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const button = event.type === "click" ? target?.closest("#rows .mini-toolbar button[data-cmd], #writer .wr-fmt[data-cmd]") ?? null : null;
     const cell = target?.closest(EDITABLE) ?? barVisualCell(button) ?? button?.closest(".field-wrap")?.querySelector(".cell-editable") ?? null;
     if (cell && currentPlainTags()?.draftingOccurrence(cell)) return;
-    const narration = composedBeat(event, cell) ?? (button?.closest("#writer") && !cell ? shownNarrationSurface().cellAt(document.querySelector("#writer-doc") ?? button)
+    const narration = routeComposition(event, cell) ?? (button?.closest("#writer") && !cell ? shownNarrationSurface().cellAt(document.querySelector("#writer-doc") ?? button)
       : target && cell ? narrationAt(target, cell) : null);
     const visual = cell && visualTextSurface.cellAt(cell);
     if (visual?.hasAttribute("data-visual-selection")) return;
