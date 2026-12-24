@@ -97,6 +97,8 @@ expect document.activeElement === window.__cell
 expect window.__caretAt() === 10
 expect window.__other.isConnected
 expect window.__renderTest.counts().render === 3
+eval window.checkRowsAgainstReference = function (cell) { var differences = window.__renderTest.compareRows(cell); if (differences.length) throw new Error(JSON.stringify(differences)); return true; };
+expect checkRowsAgainstReference()
 
 # ...and typing still lands where the caret was
 press X

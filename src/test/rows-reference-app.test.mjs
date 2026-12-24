@@ -18,6 +18,7 @@ import { soloUndo } from "./_solo-undo.mjs";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
+document.elementFromPoint = () => null;
 localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 await bootApp();
 after(closeApp);
@@ -26,6 +27,7 @@ const rows = count => Array.from({ length: count }, (_, i) => ({
   id: "r" + (i + 1), audioText: "Two spoken words", visualText: "Wide shot", status: "todo"
 }));
 const row = id => document.querySelector('#rows > .row[data-id="' + id + '"]');
+const header = id => document.querySelector('#rows > .section-header[data-section-id="' + id + '"]');
 const order = () => currentDocument().rows.map(beat => beat.id);
 
 function open(beats) {
@@ -142,6 +144,53 @@ test("open controls and an active drag coexist with an exact reference for idle 
   assert.deepEqual(window.__renderTest.compareRows().map(({ entry, part }) => [entry, part]), [["row:r2", "beat shell"]]);
 });
 
+test("a mark is allowed just where its drag, caret, menu or hint is live now", async t => {
+  openSoloDocument(migrateRows({
+    schema: 5, title: "Marks", paragraphsDecided: true, rows: rows(6),
+    sections: [1, 3, 5].map(n => ({ id: "s" + n, firstSceneId: "r" + n, name: "Scene " + n }))
+  }));
+  const at = (id, selector) => (id[0] === "s" ? header(id) : row(id)).querySelector(selector);
+  const reports = (node, damage, expected) => {
+    const restore = damage(node);
+    assert.deepEqual(window.__renderTest.compareRows().map(({ entry, part }) => [entry, part]), [expected]);
+    restore();
+  };
+  const over = node => node.dispatchEvent(new window.MouseEvent("dragover", { bubbles: true, cancelable: true, clientY: 1 }));
+
+  const dragged = startDrag("r1");
+  over(row("r2"));
+  assert.ok(row("r2").matches(".drop-before, .drop-after"));
+  await checkRowsReference("beat drag");
+  reports(row("r4"), mark("drop-before"), ["row:r4", "beat shell"]);
+  dragged.dispatchEvent(new window.Event("dragend", { bubbles: true }));
+
+  const grip = at("s1", ".section-grip");
+  grip.dispatchEvent(new window.MouseEvent("dragstart", { bubbles: true, cancelable: true }));
+  t.after(() => grip.dispatchEvent(new window.Event("dragend", { bubbles: true })));
+  document.elementFromPoint = () => header("s5");
+  t.after(() => { document.elementFromPoint = () => null; });
+  over(header("s5"));
+  assert.ok(header("s5").matches(".section-drop-before"));
+  await checkRowsReference("scene drag");
+  reports(header("s3"), mark("section-drop-before"), ["section:s3", "header"]);
+  grip.dispatchEvent(new window.Event("dragend", { bubbles: true }));
+  await checkRowsReference("after both drags");
+
+  splitCell("r1").focus();
+  setCellSelection(splitCell("r1"), 1);
+  reports(at("r2", ".audio-cell .mini-toolbar"), attribute("data-typing", ""), ["row:r2", "Audio"]);
+  reports(at("r2", ".audio-cell .mini-toolbar"), attribute("data-tags-open", "true"), ["row:r2", "Audio"]);
+  reports(at("s3", ".section-more"), attribute("open", ""), ["section:s3", "header"]);
+  reports(at("s3", ".section-hint"), attribute("hidden", null), ["section:s3", "header"]);
+});
+
+function mark(name) {
+  return node => {
+    node.classList.add(name);
+    return () => { node.classList.remove(name); };
+  };
+}
+
 function join() {
   if (projectedSession()) {
     key("r50", 0, "Backspace");
@@ -154,15 +203,15 @@ function join() {
 }
 
 const OPERATIONS = [
-  ["split", () => key("r50", 4, "Enter", { altKey: true }), 101, work(1, 404, 3, "edit:insert")],
-  ["join", join, 99, work(0, 396, 3, "edit:remove")],
-  ["add", () => key("r50", 4, "Enter", { ctrlKey: true }), 101, work(1, 404, 3, "edit:insert")],
-  ["drop", drop, 100, work(0, 400, 1, "edit:move")],
-  ["move", () => moveRow("r50", 1), 100, work(0, 400, 1, "edit:move")]
+  ["split", () => key("r50", 4, "Enter", { altKey: true }), 101, work(1, 1, 1)],
+  ["join", join, 99, work(0, 1, 1)],
+  ["add", () => key("r50", 4, "Enter", { ctrlKey: true }), 101, work(1, 0, 1)],
+  ["drop", drop, 100, work(0, 0, 1)],
+  ["move", () => moveRow("r50", 1), 100, work(0, 0, 1)]
 ];
 
-function work(beatsBuilt, beatPartsBuilt, orderChanges, reason) {
-  return { beatsBuilt, beatPartsBuilt, orderChanges, fullPaints: { [reason]: 1 } };
+function work(beatsBuilt, beatsInspected, orderChanges, reason) {
+  return { beatsBuilt, beatsInspected, beatPartsBuilt: 4 * (beatsBuilt + beatsInspected), orderChanges, fullPaints: reason ? { [reason]: 1 } : {} };
 }
 
 testOnBothEditors("100 beats match the reference after structural edits, undo and redo", async t => {
@@ -198,12 +247,12 @@ test("deleting a beat and rebuilding a table count the work they do", async () =
   assert.equal(liveSession().run(deleteBeatCommand("r2")).kind, "applied");
   await checkRowsReference("after delete");
   assert.deepEqual(order(), ["r1", "r3"]);
-  assert.deepEqual(hook.work(), work(0, 8, 3, "edit:remove"));
+  assert.deepEqual(hook.work(), work(0, 0, 1));
   document.getElementById("rows").replaceChildren();
   hook.reset();
   hook.render();
   await checkRowsReference("after rebuilding");
-  assert.deepEqual(hook.work(), work(2, 8, 3, "explicit"));
+  assert.deepEqual(hook.work(), work(2, 0, 3, "explicit"));
 });
 
 testOnBothEditors("Edit tag excludes just the live draft and compares both settled outcomes", async t => {
@@ -244,7 +293,7 @@ test("one co-writer letter in 100 beats matches the detached reference", async t
   await checkRowsReference("co-writer letter");
   assert.equal(currentDocument().rows[49].audioText, "TwoX spoken words");
   const measured = window.__renderTest.work();
-  assert.deepEqual(measured, work(0, 400, 0, "peer:fields"));
+  assert.deepEqual(measured, work(0, 100, 0, "peer:fields"));
   t.diagnostic("co-writer letter " + JSON.stringify(measured));
   for (const [name, edit] of [
     ["co-writer split", () => shared.nativePeer.split("r50", 3)],

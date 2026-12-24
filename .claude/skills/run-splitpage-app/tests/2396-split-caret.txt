@@ -84,6 +84,8 @@ mouse up (()=>{const r=textRect(cell('r1','audioText'),'Oney');return {x:r.right
 sleep 500
 eval JSON.stringify([row('r1').audioText,row('r2').audioText])
 expect row('r1').audioText==='Oneywords ' && row('r2').audioText==='Two here'
+eval window.checkRowsAgainstReference = function (cell) { var differences = window.__renderTest.compareRows(cell); if (differences.length) throw new Error(JSON.stringify(differences)); return true; };
+expect checkRowsAgainstReference()
 
 # --- the comment box gives the caret back
 eval (()=>{const el=cell('r1','visualText');el.focus();getSelection().setBaseAndExtent(el.firstChild,0,el.firstChild,4);document.dispatchEvent(new Event('selectionchange'));return true})()

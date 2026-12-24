@@ -1,5 +1,7 @@
 import { owned } from "../../features/routing/owned.ts";
 import { startRowsRender } from "../../features/rows/render.ts";
+import { beatDropForReference } from "../../features/rows/beats.ts";
+import { sceneUiForReference } from "../../features/rows/scene-controls.ts";
 import { readTimeEditing } from "../../features/rows/read-time.ts";
 import { editedTagForReference } from "../../features/tags/plain-tags.ts";
 import type { RowsRenderPorts } from "../../features/rows/render-ports.ts";
@@ -58,7 +60,8 @@ export function mountRowsRenderFeature() {
     if (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) {
       return startRowsRender(ports, () => ({
         draggedBeats: rowDrag().draggingIds(), lengthBeat: readTimeEditing(), tagDraft: editedTagForReference(),
-        linkCell: renderEditing.selection().heldLink()?.cell ?? null
+        linkCell: renderEditing.selection().heldLink()?.cell ?? null,
+        beatDrop: beatDropForReference(), scene: sceneUiForReference()
       }));
     }
     return startRowsRender(ports);
