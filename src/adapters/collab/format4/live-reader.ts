@@ -2,6 +2,7 @@ import * as Y from "yjs";
 import { refsIn } from "../../../../shared/blob-policy.ts";
 import { format4Extras } from "./runtime.ts";
 import { archivedBeats, projectArchive } from "../../../core/document/archive.ts";
+import { keepTitleBrackets, sharedSchema } from "../../../core/document/fields.ts";
 import type { DocumentRow, DocumentShape } from "../../../core/document/validated.ts";
 import { commentIds } from "../../../core/text/runs.ts";
 import { nativeBrollClaimField, nativeBrollClaims } from "../native/broll-claims.ts";
@@ -32,13 +33,13 @@ function unpack(value: unknown): Record<string, unknown> {
 
 function readMeta({ meta }: Format4Session["roots"]) {
   const fields = format4Extras(meta.get("extra"));
-  const title = String(meta.get("title") ?? ""), opening = title.indexOf("<");
-  if (opening >= 0 && title.includes(">", opening + 1)) fields.titleOrigin = "user";
+  const title = String(meta.get("title") ?? "");
+  keepTitleBrackets(fields, title);
   for (const key of ["docId", "rev", "schema", "wordsPerMinute", "targetSeconds"]) {
     if (meta.has(key)) fields[key] = JSON.parse(String(meta.get(key))) as unknown;
   }
   return deepFrozen({ ...fields, title, docId: String(fields.docId ?? ""),
-    rev: Number(fields.rev ?? 0), schema: Number(fields.schema ?? 0) });
+    rev: Number(fields.rev ?? 0), schema: sharedSchema(Number(fields.schema ?? 0)) });
 }
 
 function readLayout(s: Format4Session) {

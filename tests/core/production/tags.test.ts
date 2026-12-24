@@ -91,8 +91,9 @@ test("missingRegistryTags lists each live tag the registry lacks once, its name 
   assert.deepEqual(missingRegistryTags([R1, R2, r3], [{ cat: "prop", name: "KETTLE" }, null, { cat: "sound", name: "" }], readers), [
     Object.assign({ cat: "location", name: "Kitchen" }, needed),
     Object.assign({ cat: "sound", name: "whistle" }, needed),
-    Object.assign({ cat: "prop", name: "Boom pole" }, needed),
-    Object.assign({ cat: "gear", name: "L".repeat(80) }, needed)
+    Object.assign({ cat: "prop", name: "<b>Boom</b> pole" }, needed),
+    Object.assign({ cat: "gear", name: "L".repeat(80) }, needed),
+    Object.assign({ cat: "vfx", name: "<i></i>" }, needed)
   ]);
   assert.deepEqual(missingRegistryTags([R1], null, readers).map((t) => t.name), ["Kitchen", "Kettle"]);
 });
@@ -766,7 +767,7 @@ test("the quick-add plan adds each new line once, cleaned, with ids minted after
   assert.deepEqual(plan.remove, ["Old lens", "Spare battery"]);
   assert.equal(plan.removed, 2);
   const kept = (state.productionTags as RegistryTag[]).filter((t) => t.name !== "Old lens" && t.name !== "Spare battery");
-  assert.deepEqual(plan.register, minted(kept, "gear", ["Lav mic", "Boom pole", "x".repeat(80)]));
+  assert.deepEqual(plan.register, minted(kept, "gear", ["Lav mic", "<b>Boom</b> pole", "x".repeat(80)]));
   assert.equal(plan.register[0]?.id, mintTagId("gear", "Lav mic"), "the removed entry's id is free again");
   assert.equal(plan.added, 3);
 });

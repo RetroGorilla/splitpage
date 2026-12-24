@@ -1,6 +1,6 @@
 {
   "input": {
-    "schema": 2,
+    "schema": 3,
     "title": "Gear",
     "docId": "d4444444444444444444444444444444c",
     "rows": [
@@ -138,8 +138,8 @@
           ""
         ],
         [
-          "t_kthr2dwqiubw",
-          "Boom pole",
+          "t_1pdflkq8lrjjz",
+          "<b>Boom</b> pole",
           "needed",
           ""
         ]
@@ -148,7 +148,7 @@
       "toasts": [
         "Gear list updated — added 5, removed 1."
       ],
-      "boxAfter": "__proto__\nBoom pole\nconstructor\nGimbal\nhasOwnProperty\nLav mic\nSlider\ntoString\nTripod\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "boxAfter": "__proto__\n<b>Boom</b> pole\nconstructor\nGimbal\nhasOwnProperty\nLav mic\nSlider\ntoString\nTripod\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
       "dirty": true,
       "personColors": null
     },
@@ -211,15 +211,15 @@
           ""
         ],
         [
-          "t_kthr2dwqiubw",
-          "Boom pole",
+          "t_1pdflkq8lrjjz",
+          "<b>Boom</b> pole",
           "needed",
           ""
         ]
       ],
       "otherTagsUntouched": true,
       "toasts": [],
-      "boxAfter": "__proto__\nBoom pole\nconstructor\nGimbal\nhasOwnProperty\nLav mic\nSlider\ntoString\nTripod\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "boxAfter": "__proto__\n<b>Boom</b> pole\nconstructor\nGimbal\nhasOwnProperty\nLav mic\nSlider\ntoString\nTripod\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
       "dirty": false,
       "personColors": null
     },
@@ -282,15 +282,15 @@
           ""
         ],
         [
-          "t_kthr2dwqiubw",
-          "Boom pole",
+          "t_1pdflkq8lrjjz",
+          "<b>Boom</b> pole",
           "needed",
           ""
         ]
       ],
       "otherTagsUntouched": true,
       "toasts": [],
-      "boxAfter": "__proto__\nBoom pole\nconstructor\nGimbal\nhasOwnProperty\nLav mic\nSlider\ntoString\nTripod\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
+      "boxAfter": "__proto__\n<b>Boom</b> pole\nconstructor\nGimbal\nhasOwnProperty\nLav mic\nSlider\ntoString\nTripod\nxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxxx",
       "dirty": false,
       "personColors": null
     },

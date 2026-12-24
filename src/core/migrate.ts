@@ -1,7 +1,8 @@
 import { normalizeImageRef } from "../../shared/blob-policy.ts";
 import { normalizeDocId } from "../../shared/doc-id-policy.ts";
 import { BROLL_STATUS_IDS, BROLL_TEXT_MAX, brollStatusId, normalizeBrollProps } from "./document/broll.ts";
-import { SCHEMA_VERSION, STATE_FIELDS } from "./document/fields.ts";
+import { HTML_CELLS_SCHEMA, SCHEMA_VERSION, STATE_FIELDS, TYPED_TEXT_SCHEMA } from "./document/fields.ts";
+import { stripSavedMarkup } from "./document/saved-markup.ts";
 import type { StateField } from "./document/fields.ts";
 import { gallerySize, normalizeRowGallery } from "./document/gallery.ts";
 import type { GalleryOverflow, GalleryRow, ReportGalleryOverflow } from "./document/gallery.ts";
@@ -28,6 +29,7 @@ import {
   settledNames,
   storedImageHtml,
   textOf,
+  typedText,
   withoutLoneSurrogates
 } from "./document/text-policy.ts";
 import { normalizeBeatLength, rowStatusId } from "./document/timing.ts";
@@ -35,7 +37,7 @@ import { scenesInOrder, writeScenes } from "./document/scenes.ts";
 import { applyBrollRecords, brollCutRenames, brollInStoredField, brollNameJoins, inlineBrollNames, planBrollRecords } from "./production/broll.ts";
 import type { BrollShot, LineShotIds } from "./production/broll.ts";
 import type { FieldHtml, ProductionReaders, ProductionRow } from "./production/ports.ts";
-import { TAG_FIELDS, collectTagsFromRows, cueCutRenames, missingRegistryTags, retagMarks } from "./production/tags.ts";
+import { TAG_FIELDS, collectTagsFromRows, cueCutRenames, missingRegistryTags, plainTagNames, retagMarks } from "./production/tags.ts";
 import { syncCommentAnchors } from "./text/anchors.ts";
 import { toHtml } from "./text/html.ts";
 import { toPlainText } from "./text/projections.ts";
@@ -111,7 +113,7 @@ function moveMediaOutOfCell(row: Bag, field: MediaField, ports: MigratePorts): M
 }
 
 function textOfName(item: Bag): string {
-  return plainText(item.name);
+  return typedText(item.name);
 }
 
 function nameKey(name: string): string {
@@ -211,7 +213,9 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
   const s: Bag = isDocumentObject(input) ? input : { title: "Untitled Script", rows: [], comments: [] };
   const fields = ports.fields || STATE_FIELDS;
   const ids = ports.ids;
-  const legacy = typeof s.schema !== "number" || s.schema < SCHEMA_VERSION;
+  const legacy = typeof s.schema !== "number" || s.schema < HTML_CELLS_SCHEMA;
+  const markupInText = typeof s.schema !== "number" || s.schema < TYPED_TEXT_SCHEMA;
+  if (markupInText) stripSavedMarkup(s);
 
   const hadTagRegistry = "productionTags" in s;
 
@@ -257,6 +261,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
     if (r.paragraphStart !== true) delete r.paragraphStart;
     r.visualText = sanitize(legacy ? legacyMdToHtml(r.visualText || "") : textOf(r.visualText || ""));
     r.audioText = sanitize(legacy ? legacyMdToHtml(r.audioText || "") : textOf(r.audioText || ""));
+    if (markupInText) MEDIA_FIELDS.forEach(function (field) { r[field] = plainTagNames(r[field] as string, ports.decode); });
     if (reportGalleryOverflow) {
       const otherNames = new Set<string>();
       const links: NonNullable<GalleryOverflow["links"]>[number][] = [];
@@ -306,7 +311,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
       if (rep.createdAt !== undefined) rep.createdAt = stampOrNull(rep.createdAt);
     });
     c.body = sanitize(textOf(c.body || ""));
-    c.quotedText = withoutLoneSurrogates(plainText(c.quotedText));
+    c.quotedText = withoutLoneSurrogates(typedText(c.quotedText));
     if (typeof c.resolved !== "boolean") c.resolved = false;
     c.author = plainName(c.author);
     if (c.createdAt !== undefined) c.createdAt = stampOrNull(c.createdAt);
@@ -360,7 +365,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
     t.name = tagNames[at];
     t.status = tagStatusId(t.status) || TAG_STATUS_IDS[0];
     t.owner = typeof t.owner === "string" && knownPeople[t.owner] ? t.owner : "";
-    t.notes = cappedLongText(plainText(t.notes), 2000);
+    t.notes = cappedLongText(typedText(t.notes), 2000);
     if (Object.hasOwn(t, "path")) {
       const path = cappedText(t.path, PATH_MAX);
       if (path) t.path = path;
@@ -386,11 +391,11 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
   const shotNames = settledNames(shots.map(textOfName), 200, nameKey, shotRenamesFor(shots, s.rows as ProductionRow[], ports.readers));
   shots.forEach(function (b, at) {
     b.name = shotNames[at];
-    b.desc = cappedLongText(plainText(b.desc), BROLL_TEXT_MAX);
+    b.desc = cappedLongText(typedText(b.desc), BROLL_TEXT_MAX);
     b.status = brollStatusId(b.status) || BROLL_STATUS_IDS[0];
     b.reshoot = b.reshoot === true;
-    b.notes = cappedLongText(plainText(b.notes), BROLL_TEXT_MAX);
-    b.audioRef = cappedLongText(plainText(b.audioRef), BROLL_TEXT_MAX);
+    b.notes = cappedLongText(typedText(b.notes), BROLL_TEXT_MAX);
+    b.audioRef = cappedLongText(typedText(b.audioRef), BROLL_TEXT_MAX);
     b.location = cappedText(b.location, 80);
     b.owner = typeof b.owner === "string" && knownPeople[b.owner] ? b.owner : "";
     b.origin = b.origin === "list" ? "list" : "script";
@@ -424,7 +429,8 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
   const savedReaders = scriptShotNames.size ? { ...readers, brollInField: (html: FieldHtml) =>
     brollInStoredField(html, readers, storedName) } : readers;
   applyBrollRecords(s.brollShots as BrollShot[], planBrollRecords(s as ValidatedDocument, savedReaders, shotIds, function (html) {
-    return toPlainText(readers.cellOf(html || ""));
+    const words = toPlainText(readers.cellOf(html || ""));
+    return markupInText ? plainText(words) : words;
   }, null, ports.brollLines, ports.brollLines ? function () { return loadIds.id("bs"); } : undefined));
 
   if (isObject(s.packaging)) readPackaging(s.packaging, ports.images, loadIds.id);
@@ -442,7 +448,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
     else s[f.key] = value;
   });
 
-  s.title = normalizeDocumentTitle(s.title, s.titleOrigin);
+  s.title = normalizeDocumentTitle(s.title, markupInText ? s.titleOrigin : "user");
   if (!Number.isFinite(s.rev)) s.rev = 0;
   const archive = (s.rows as Bag[]).splice(liveCount);
   if (archive.length) s.archivedBeats = archive;

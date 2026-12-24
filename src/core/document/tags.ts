@@ -1,4 +1,4 @@
-import { PATH_MAX, cappedLongText, cappedText, plainText } from "./text-policy.ts";
+import { PATH_MAX, cappedLongText, cappedText, typedText } from "./text-policy.ts";
 import type { UnmergedTagEdit } from "./validated.ts";
 
 export const TAG_CATEGORY_IDS = ["prop", "location", "cast", "vfx", "sound", "gear"] as const;
@@ -80,7 +80,7 @@ export function unmergedTagEdits(value: unknown): UnmergedTagEdit[] {
     const field = entry.field;
     if (field !== "notes" && field !== "owner" && field !== "status" && field !== "path") continue;
     const text = field === "status" ? tagStatusId(entry.value) : field === "path" ? cappedText(entry.value, PATH_MAX)
-      : cappedLongText(plainText(entry.value), 2000);
+      : cappedLongText(typedText(entry.value), 2000);
     if (!text) continue;
     const key = field + " " + text;
     if (seen.has(key)) continue;

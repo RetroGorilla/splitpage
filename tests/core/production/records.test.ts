@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BROLL_PROPS_MAX } from "../../../src/core/document/broll.ts";
+import { SCHEMA_VERSION } from "../../../src/core/document/fields.ts";
 import type { DocumentShot, DocumentTag } from "../../../src/core/document/validated.ts";
 import {
   PERSON_NAME_MAX,
@@ -21,7 +22,7 @@ import {
   renameRegistryTag
 } from "../../../src/core/production/records.ts";
 import type { LiveRecords } from "../../../src/core/production/records.ts";
-import { cappedLongText, plainText } from "../../../src/core/document/text-policy.ts";
+import { cappedLongText, typedText } from "../../../src/core/document/text-policy.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../migrate-ports.ts";
 import { countingIds } from "./cells.ts";
@@ -220,7 +221,7 @@ function mergedNotesOf(kept: string, added: string): string | undefined {
 }
 
 function reopenedNotes(notes: string): unknown {
-  const doc = migrateRows({ schema: 2, rows: [], comments: [], people: [], brollShots: [], productionTags: [tagged("prop", "Mug", { notes })] }, fakeMigration().ports);
+  const doc = migrateRows({ schema: SCHEMA_VERSION, rows: [], comments: [], people: [], brollShots: [], productionTags: [tagged("prop", "Mug", { notes })] }, fakeMigration().ports);
   return (doc.productionTags[0] as { notes?: unknown } | undefined)?.notes;
 }
 
@@ -230,12 +231,10 @@ test("merged notes with a < in one and a > in the other read back the same after
     assert.ok(notes.split("\n").includes(kept) && notes.split("\n").includes(added), notes);
     assert.equal(reopenedNotes(notes), notes);
   }
-  assert.deepEqual(mergedTagNotes("a > b < c", "d > e < f"), { notes: "d > e\na > b < c", whole: false },
-    "when neither order reads back whole, the kept note stays whole and the order that keeps more of the added one wins");
-  assert.equal(reopenedNotes("d > e\na > b < c"), "d > e\na > b < c");
-  assert.deepEqual(mergedTagNotes("Budget > $100; aperture < f/4", "> Keep the spare tape < in box 2"),
-    { notes: "> Keep the spare tape\nBudget > $100; aperture < f/4", whole: false });
-  assert.equal(reopenedNotes("> Keep the spare tape\nBudget > $100; aperture < f/4"), "> Keep the spare tape\nBudget > $100; aperture < f/4");
+  for (const [kept, added] of [["a > b < c", "d > e < f"], ["Budget > $100; aperture < f/4", "> Keep the spare tape < in box 2"], ["use <b-cam>", "if a<b and c>d"]] as const) {
+    assert.deepEqual(mergedTagNotes(kept, added), { notes: kept + "\n" + added, whole: true });
+    assert.equal(reopenedNotes(kept + "\n" + added), kept + "\n" + added);
+  }
 });
 
 test("a merge counts a line ending in CRLF as the same line", () => {
@@ -282,7 +281,7 @@ test("seeded: merged notes always read back unchanged, keep the surviving notes,
   const note = (): string => {
     let s = "";
     for (let n = rand(rand(4) === 0 ? 1200 : 30); n > 0; n--) s += pieces[rand(pieces.length)];
-    return cappedLongText(plainText(s), 2000);
+    return cappedLongText(typedText(s), 2000);
   };
   for (let i = 0; i < 3000; i++) {
     const kept = note(), added = note();

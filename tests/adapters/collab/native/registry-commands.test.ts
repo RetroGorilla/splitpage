@@ -58,7 +58,7 @@ test("registry commands validate the copied request and every target before writ
     reject({ kind: "create", collection: "people", fields: [] });
     reject({ kind: "create", collection: "people", fields: {} });
     reject({ kind: "create", collection: "tags", fields: { name: "Cup" } });
-    reject({ kind: "create", collection: "people", fields: { name: "<b>Crew</b>" } });
+    reject({ kind: "create", collection: "people", fields: { name: "Crew\u0007" } });
     reject({ kind: "create", collection: "people", fields: { name: "x".repeat(61) } });
     reject({ kind: "create", collection: "people", fields: { name: "Crew" }, ownerName: "Owner" });
     reject({ kind: "create", collection: "tags", fields: { cat: "unknown", name: "Cup" } });
@@ -80,7 +80,7 @@ test("registry commands validate the copied request and every target before writ
     reject({ kind: "set", collection: "shots", ids: ["bs1"], fields: { reshoot: 1 } });
     reject({ kind: "set", collection: "shots", ids: ["bs1"], fields: { status: "needed" } });
     reject({ kind: "set", collection: "shots", ids: ["bs1"], fields: { location: " roof " } });
-    reject({ kind: "set", collection: "shots", ids: ["bs1"], fields: { audioRef: "<b>Line</b>" } });
+    reject({ kind: "set", collection: "shots", ids: ["bs1"], fields: { audioRef: "Line\u0007" } });
     reject({ kind: "set", collection: "shots", ids: ["bs1"], fields: { props: [{ id: "t_lamp", name: "Wrong" }] } });
     reject({ kind: "set", collection: "shots", ids: ["bs1"], fields: { origin: "script" } });
     reject({ kind: "set", collection: "tags", ids: ["t_lamp", "absent"], fields: { notes: "New" }, ownerName: "New person" }, "missing");
@@ -94,7 +94,7 @@ test("registry commands validate the copied request and every target before writ
     reject({ kind: "removeProp", id: "bs1", prop: "" });
     reject({ kind: "addProp", id: "absent", prop: "Rope" }, "missing");
     reject({ kind: "gear", names: ["New", "new"] });
-    reject({ kind: "gear", names: ["<b>Drone</b>"] });
+    reject({ kind: "gear", names: ["Drone\u0007"] });
     reject({ kind: "updateTags", tags: "Lamp", fields: {} });
     reject({ kind: "updateTags", tags: [], fields: [] });
     reject({ kind: "updateTags", tags: [], fields: {}, cycle: false });
@@ -137,12 +137,12 @@ test("tag paths validate, converge, and clear without storing an empty field", (
   const setPath = (path: unknown): NativeRegistryChange =>
     ({ kind: "set", collection: "tags", ids: ["t_lamp"], fields: { path } });
   registryCopies((left, right, settle) => {
-    for (const value of [3, " padded ", "<b>markup</b>", "x".repeat(PATH_MAX + 1)]) unchanged(left, setPath(value), "value");
+    for (const value of [3, " padded ", "tab\u0007", "x".repeat(PATH_MAX + 1)]) unchanged(left, setPath(value), "value");
     unchanged(left, { kind: "set", collection: "shots", ids: ["bs1"], fields: { path: "clip.mov" } }, "value");
     unchanged(left, setPath(""));
-    assert.equal(changeNativeRegistry(left, setPath("https://example.org/lamp")).kind, "written");
+    assert.equal(changeNativeRegistry(left, setPath("D:/<b-cam>/a.mov")).kind, "written");
     settle();
-    assert.equal(right.reader.document().productionTags.find(tag => tag?.id === "t_lamp")?.path, "https://example.org/lamp");
+    assert.equal(right.reader.document().productionTags.find(tag => tag?.id === "t_lamp")?.path, "D:/<b-cam>/a.mov");
     assert.equal(changeNativeRegistry(right, setPath("")).kind, "written");
     settle();
     const tag = left.reader.document().productionTags.find(tag => tag?.id === "t_lamp");
@@ -663,4 +663,22 @@ test("people and shot creation use the existing client-and-clock mint", () => {
     }
     assert.deepEqual(script.reader.document(), registryReload(script.reader.document()));
   } finally { script.doc.destroy(); }
+});
+
+test("words in angle brackets end the same in every copy and outlive a save, also in a script an earlier version shared", () => {
+  const typed = "if a<b and c>d <b-cam>";
+  registryCopies((left, right, settle) => {
+    const write = (script: NativeScript, change: NativeRegistryChange) => { assert.equal(changeNativeRegistry(script, change).kind, "written"); };
+    write(left, { kind: "set", collection: "tags", ids: ["t_lamp"], fields: { notes: typed } });
+    write(right, { kind: "set", collection: "shots", ids: ["bs1"], fields: { notes: typed, location: typed, audioRef: typed } });
+    write(right, { kind: "set", collection: "people", ids: ["p2"], fields: { name: typed } });
+    settle();
+    write(left, { kind: "set", collection: "tags", ids: ["t_lamp"], fields: { name: typed } });
+    settle();
+    for (const document of [left.reader.document(), registryReload(right.reader.document())]) {
+      const tag = document.productionTags.find(item => item?.id === "t_lamp"), shot = document.brollShots.find(item => item.id === "bs1");
+      assert.deepEqual([tag?.name, tag?.notes, shot?.notes, shot?.location, shot?.audioRef, shot?.props?.[0]?.name, document.people.find(item => item.id === "p2")?.name],
+        Array(7).fill(typed));
+    }
+  }, seed => { seed.roots.meta.set("schema", encodeNativeValue(2)); });
 });

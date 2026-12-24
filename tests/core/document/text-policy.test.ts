@@ -11,7 +11,8 @@ import {
   storedImageAttributes,
   storedImageHtml,
   storedImageMarkup,
-  truncateForPreview
+  truncateForPreview,
+  typedText
 } from "../../../src/core/document/text-policy.ts";
 import type { StoredImageRef } from "../../../src/core/document/text-policy.ts";
 import type { IdSource } from "../../../src/core/document/ports.ts";
@@ -68,8 +69,15 @@ test("plainText drops tags and the C0 controls other than tab, line feed and car
   assert.equal(plainText(12), "12");
 });
 
+test("typedText keeps words in angle brackets and drops the same controls plainText drops", () => {
+  for (const words of ["if a<b and c>d", "use <b-cam>", "<img src=x onerror=alert(1)>", "<<a>b>"]) assert.equal(typedText(words), words);
+  const controls = Array.from({ length: 32 }, (_, i) => String.fromCharCode(i)).join("");
+  assert.equal(typedText("a" + controls + "b"), "a\t\n\rb");
+  assert.deepEqual([null, undefined, {}, 12].map(typedText), ["", "", "", "12"]);
+});
+
 test("plainName is trimmed plain text of at most 80 characters, else Anonymous", () => {
-  assert.equal(plainName("  <b>Sam</b>  "), "Sam");
+  assert.equal(plainName("  Sam <b-cam>  "), "Sam <b-cam>");
   assert.equal(plainName("x".repeat(81)), "x".repeat(80));
   assert.equal(plainName("   "), "Anonymous");
   assert.equal(plainName(null), "Anonymous");

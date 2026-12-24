@@ -15,6 +15,8 @@ import { breakdownRows } from "../adapters/formats/export-projections.ts";
 import { commentBodyText, commentEntries } from "../adapters/formats/export-projections.ts";
 import { mdBeatCellSource, toMarkdownTableDoc } from "../adapters/formats/export-text.ts";
 import { LONG_DEMO } from "../starters/index.ts";
+import { escapeHtml } from "../core/document/text-policy.ts";
+import { SCHEMA_VERSION } from "../core/document/fields.ts";
 import { applyMarkdownProject, buildMarkdownProject, buildSplitpageFile, fileImagesMissing, parseMarkdownProject } from "../adapters/formats/project-file.ts";
 import { STORED } from "./_stored-cells.mjs";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
@@ -186,7 +188,7 @@ test("sections round-trip in both project formats while the legacy scene table s
 test(".splitpage has no envelope: the file IS the state object", () => {
   const s = fixture();
   const parsed = JSON.parse(buildSplitpageFile(exportDocumentOf(s)));
-  assert.equal(parsed.schema, 2);
+  assert.equal(parsed.schema, 3);
   assert.ok(Array.isArray(parsed.rows));
   assert.equal(parsed.rows.length, s.rows.length);
   assert.equal(parsed.title, "Round Trip");
@@ -285,7 +287,7 @@ test("a .splitpage file that carries serverDocId opens and saves as before, the 
 test("buildSplitpage never writes an unmigrated document", () => {
   const raw = JSON.parse(buildSplitpageFile(exportDocumentOf({ title: "<b>Raw</b>", rows: [{ id: "r1", audioText: "one" }] })));
   assert.equal(raw.title, "Raw");
-  assert.equal(raw.schema, 2);
+  assert.equal(raw.schema, 3);
   assert.match(raw.docId, /^d[0-9a-f]{32}$/);
 });
 
@@ -776,4 +778,23 @@ test("a saved .md project is byte for byte what it was before the exports change
     assert.ok(!/^## B-roll shot list$|^\| # \| Start \||^### .* \(\d+\)$|<sup>\d+<\/sup>|running time · /m.test(project.slice(0, was.length)), s.title);
   }));
   withState(docs[0], (s) => assert.notEqual(toMarkdownTableDoc(exportDocumentOf(s), { export: true }), oldToMarkdownTableDoc(s)));
+});
+
+test("a saved .md project differs from the old writer only in escaping typed angle brackets", async () => {
+  const typed = "use a<b here, a < b, <3, <b-cam>, </b>, <!-- x --> & <?y>";
+  const written = "use a&lt;b here, a < b, <3, &lt;b-cam>, &lt;/b>, &lt;!-- x --> & &lt;?y>";
+  const script = words => migrateRows({
+    schema: SCHEMA_VERSION, title: "Typed", people: [{ id: "p1", name: words }],
+    rows: [{ id: "r1", visualText: "", audioText: "One", status: "todo" }],
+    productionTags: [{ id: "t1", cat: "prop", name: words, notes: words, owner: "p1", status: "needed" }],
+    comments: [{ id: "c1", rowId: "r1", field: "audioText", author: words, assignee: words, quotedText: words, body: escapeHtml(words), resolved: true, resolvedBy: words,
+      createdAt: "2026-01-01T00:00:00.000Z", replies: [{ id: "p1", author: words, body: escapeHtml(words), createdAt: "2026-01-02T00:00:00.000Z" }] }]
+  });
+  withState(script(typed), (s) => {
+    const was = oldToMarkdownTableDoc(s), now = toMarkdownTableDoc(exportDocumentOf(s));
+    assert.equal(was.split(typed).length, 11);
+    assert.equal(now, was.replaceAll(typed, () => written));
+  });
+  const back = await applyMarkdownProject(parseMarkdownProject(buildMarkdownProject(exportDocumentOf(script(typed)))), { noAsk: true });
+  assert.deepEqual([back.productionTags[0].notes, back.people[0].name, back.comments[0].quotedText], [typed, typed, typed]);
 });

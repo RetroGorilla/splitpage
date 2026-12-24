@@ -15,7 +15,7 @@ import { deriveDocumentNumbering } from "../document/numbering.ts";
 import type { DocumentNumbering } from "../document/numbering.ts";
 import { canShareLoadId } from "../document/load-ids.ts";
 import type { Frozen } from "../document/freeze.ts";
-import { cappedLongText, cappedName, plainText, unitCutName } from "../document/text-policy.ts";
+import { cappedLongText, cappedName, typedText, unitCutName } from "../document/text-policy.ts";
 import type { ValidatedDocument } from "../document/validated.ts";
 import { TAG_STATUS_IDS, normalizeTagName, tagStatusId } from "../document/tags.ts";
 import { addComment, deleteRange, insertBrollKey, insertText, replaceWithBrollKey, sliceCell } from "../text/edits.ts";
@@ -377,7 +377,7 @@ function brollRow(rows: readonly ProductionRow[], rowId: string): ProductionRow 
 }
 
 export function brollSeedRef(row: ProductionRow | null | undefined, plainTextOf: FieldText): string {
-  return row ? cappedLongText(plainText(plainTextOf(row.audioText)).trim(), BROLL_TEXT_MAX) : "";
+  return row ? cappedLongText(typedText(plainTextOf(row.audioText)).trim(), BROLL_TEXT_MAX) : "";
 }
 
 export function brollSeedLocation(row: ProductionRow | null | undefined, readers: ProductionReaders): string {

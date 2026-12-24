@@ -70,7 +70,8 @@ test("props normalise to tracked ids and registry names, dropping repeats and ju
     { id: mintTagId("prop", "Lamp"), name: "Lamp" },
     { id: "", name: "Loose   thing" },
     { id: "t_gone", name: "Gone" },
-    { id: "", name: "42" }
+    { id: "", name: "42" },
+    { id: "", name: "<b></b>" }
   ]);
 });
 

@@ -1,6 +1,6 @@
 import * as Y from "yjs";
 import type { DocumentComment } from "../../../core/document/validated.ts";
-import { cappedText, plainName, plainText, textOf } from "../../../core/document/text-policy.ts";
+import { cappedText, plainName, typedText, textOf } from "../../../core/document/text-policy.ts";
 import { isValidNativeRank, nativeRankBetween } from "./rank.ts";
 import { nativeLiveBeatRecord } from "./live-beat.ts";
 import { copyArgument, nativeRecordId, RECORD_UNCHANGED, RECORD_WRITTEN, refuseRecord, transactRecord, writeRecordFields } from "./record-values.ts";
@@ -195,7 +195,7 @@ export function createNativeComment(script: NativeEditingScript, comment: Native
     const { field, rowId, anchorId, quotedText, selection, follow, ...base } = input;
     let destination = rowId;
     const id = "standalone" in script && script.standalone && nativeRecordId(anchorId) ? anchorId : mintNativeId(script.doc, "c");
-    if (!validNew(input) || !keptBody(base.body, sanitize) || !nativeWellFormed(quotedText) || plainText(quotedText) !== quotedText) return refuseRecord("value");
+    if (!validNew(input) || !keptBody(base.body, sanitize) || !nativeWellFormed(quotedText) || typedText(quotedText) !== quotedText) return refuseRecord("value");
     if (field === "title") {
       if (rowId !== null || anchorId !== null || !(script.roots.meta.get("title") instanceof Y.Text)) return refuseRecord("missing");
     } else {

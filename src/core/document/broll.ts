@@ -1,4 +1,4 @@
-import { cappedText, hasLoneSurrogate, plainText, settledNames } from "./text-policy.ts";
+import { cappedText, hasLoneSurrogate, typedText, settledNames } from "./text-policy.ts";
 import { isTagId, normalizeTagName } from "./tags.ts";
 import type { TagRecord } from "./tags.ts";
 import type { DocumentShot } from "./validated.ts";
@@ -51,7 +51,7 @@ export const BROLL_PROP_NAME_MAX = 80;
 export const BROLL_PROPS_MAX = 40;
 
 function registryPropName(name: unknown): string {
-  const text = plainText(name);
+  const text = typedText(name);
   return hasLoneSurrogate(text) ? text.trim() : cappedText(text, BROLL_PROP_NAME_MAX);
 }
 
@@ -80,7 +80,7 @@ export function resolveBrollProps(list: unknown, registry: readonly (TagRecord |
     if (typeof p === "string") p = { name: p };
     if (p && typeof p === "object") items.push(p as BrollPropInput);
   });
-  const names = settledNames(items.map(function (p) { return plainText(p.name); }), BROLL_PROP_NAME_MAX, normalizeTagName);
+  const names = settledNames(items.map(function (p) { return typedText(p.name); }), BROLL_PROP_NAME_MAX, normalizeTagName);
   return items.map(function (prop, at) {
     let id = isTagId(prop.id) ? prop.id : "";
     let name = names[at] as string;

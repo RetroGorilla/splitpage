@@ -23,8 +23,13 @@ export function textOf(v: unknown): string {
   return typeof v === "number" ? String(v) : "";
 }
 
+export function typedText(v: unknown): string {
+  return textOf(v).replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
+}
+
+// why: only for values that hold HTML. In words a person typed, "a<b and c>d" is not a tag; use typedText there.
 export function plainText(v: unknown): string {
-  return textOf(v).replace(/<[^>]*>/g, "").replace(/[\u0000-\u0008\u000B\u000C\u000E-\u001F]/g, "");
+  return typedText(textOf(v).replace(/<[^>]*>/g, ""));
 }
 
 const SURROGATE_RE = /[\uD800-\uDFFF]/;
@@ -78,7 +83,7 @@ export function cappedName(s: string, max: number): string {
 }
 
 export function cappedText(v: unknown, max: number): string {
-  return cappedName(plainText(v), max);
+  return cappedName(typedText(v), max);
 }
 
 export function unitCutName(s: string, max: number): string {

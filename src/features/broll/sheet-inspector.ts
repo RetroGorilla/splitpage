@@ -1,5 +1,5 @@
 import { BROLL_NAME_MAX } from "../../core/document/broll.ts";
-import { cappedText, escapeHtml, plainText } from "../../core/document/text-policy.ts";
+import { cappedText, escapeHtml, typedText } from "../../core/document/text-policy.ts";
 import { normalizeTagName } from "../../core/document/tags.ts";
 import type { BrollEntry } from "../../core/production/broll.ts";
 import { peopleOf, personById } from "../../core/production/records.ts";
@@ -214,7 +214,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   function notesSave(id: string): TypedSave {
     return text => {
       const run = writers.setNotes(id, text);
-      if (run === "gone") return plainText(text).trim() ? "gone" : "saved";
+      if (run === "gone") return typedText(text).trim() ? "gone" : "saved";
       return heldWrite(run);
     };
   }
@@ -238,7 +238,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   function renameSave(id: string): TypedSave {
     return (text, quiet) => {
       const run = writers.rename(id, text, quiet, renameTarget);
-      if (run === "gone") return plainText(text).trim() ? "gone" : "saved";
+      if (run === "gone") return typedText(text).trim() ? "gone" : "saved";
       return heldWrite(run);
     };
   }
@@ -335,7 +335,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   function submitProp(root: HTMLElement, input: HTMLInputElement, stay = false): void {
     const id = rootId(root), focused = input.ownerDocument.activeElement === input;
     const text = input.value;
-    if (!plainText(text).trim()) return;
+    if (!typedText(text).trim()) return;
     const wrote = drafts.submit("broll-insp-prop-input", id, text, propSave(id));
     if (isHeld(wrote)) { input.setAttribute("data-unsaved", "true"); return; }
     input.value = "";
