@@ -166,6 +166,17 @@ test("Word keeps both cells when a border dragged in one row gives rows differen
   }
 });
 
+test("Word keeps Audio in its column when a merged cell has a slightly dragged border", async () => {
+  const merged = row(spanned("Close up", 1), spanned("Second line.", 3));
+  const expected = [["Wide shot", "Welcome back."], ["Close up", "Second line."]];
+  const normal = row(spanned("Wide shot", 2), "Welcome back.", "Tripod");
+  assert.deepEqual(words(await rowsOf(table(row(spanned("Visual", 2), "Audio", "Notes"), normal, merged))), expected);
+  assert.deepEqual(words(await rowsOf(table(normal, merged))), expected);
+  const audioFirst = row(spanned("Welcome back.", 2), "Wide shot", "Tripod");
+  const mergedAudioFirst = row(spanned("Second line.", 1), spanned("Close up", 3));
+  assert.deepEqual(words(await rowsOf(table(row(spanned("Audio", 2), "Visual", "Notes"), audioFirst, mergedAudioFirst))), expected);
+});
+
 test("Word keeps both halves of a split cell with the column they were split from", async () => {
   const normal = row(spanned("Wide shot", 2), "Welcome back.");
   const split = row("Close up", "Insert", "Second line.");
@@ -177,8 +188,9 @@ test("Word keeps both halves of a split cell with the column they were split fro
 test("Word keeps opening beats that start with column words", async () => {
   for (const first of [
     ["Camera stays on the sign.", "Audio matters more than you think."],
-    ["Camera stays", "Audio matters"],
-    ["Camera: hold here", "Audio: wait for the cue"]
+    ["Camera: hold here", "Audio: wait for the cue"],
+    ["B-roll, skyline at dawn", "Narrator (V.O.): The city wakes."],
+    ["Shot – wide of the park", "VO - Welcome to the park."]
   ]) {
     assert.deepEqual(words(await rowsOf(table(row(...first), row("Wide shot", "Welcome back.")))), [first, ["Wide shot", "Welcome back."]]);
   }
@@ -191,6 +203,36 @@ test("Word still reads a header that names its column twice, with the columns sw
     ["Audio Transcript", "Shot #"], ["Audio Copy", "Screen capture"]
   ]) {
     assert.deepEqual(words(await rowsOf(table(row(audio, visual), row("Welcome back.", "Wide shot")))), [["Wide shot", "Welcome back."]], audio + ", " + visual);
+  }
+});
+
+const HEADER_LABELS = {
+  visual: ["Visual", "Visuals", "Visual descriptions", "Visual details", "Visual reference", "Visual effects", "Visual notes",
+    "Visual Aids", "Visual Graphics", "Visual (what we see)", "Visual: what we see", "Visual - on screen", "Visual / B-roll",
+    "Visual and graphics", "Visual elements", "Visuals on screen", "Video", "Video Visuals", "Video footage", "Video B-roll",
+    "Shot", "Shot #", "Shot size", "Shot list", "Shot type", "Shot description", "Camera", "Camera setup", "Camera angle",
+    "Camera movement", "Picture", "Image/Video", "B-roll footage", "Screen text", "Screen capture", "Screen Action",
+    "Action description", "Graphics on screen"],
+  audio: ["Audio", "Audio: narration", "Audio: what we hear", "Audio instructions", "Audio + Music", "Audio [VO]", "Audio (VO)",
+    "Audio / V.O.", "Audio Voiceover", "Audio Voice Over", "Audio VO", "Audio Dialogue", "Audio Narration", "Audio SFX",
+    "Audio Transcript", "Audio Copy", "Audio and Sound Effects", "Audio - Music", "Audio & SFX", "Audio notes", "Script",
+    "Script section", "Script (spoken)", "Script Copy", "Voice Over", "Voice-over", "VO Script", "Voiceover Script",
+    "Narration Text", "Narration or dialogue", "Narrator Lines", "Dialogue / VO", "Speech", "Lines", "Copy Deck"]
+};
+
+test("Word skips a header row of labels and keeps its columns, Audio first or beside Scene and Time", async () => {
+  const pairs = [...HEADER_LABELS.visual.map(label => [label, "Audio"]), ...HEADER_LABELS.audio.map(label => ["Visual", label])];
+  for (const [visual, audio] of pairs.map(pair => pair.map(label => label.replace("&", "&amp;")))) {
+    const two = table(row(audio, visual), row("Welcome back.", "Wide shot"));
+    const four = table(row("Scene", visual, audio, "Time"), row("1", "Wide shot", "Welcome back.", "0:05"));
+    for (const body of [two, four]) assert.deepEqual(words(await rowsOf(body)), [["Wide shot", "Welcome back."]], audio + ", " + visual);
+  }
+});
+
+test("Word brings in a longer header row as a beat and still keeps its columns", async () => {
+  for (const [visual, audio] of [["Visual", "Narration or dialogue and more"], ["Visual: what the viewer sees", "Audio"]]) {
+    assert.deepEqual(words(await rowsOf(table(row("Scene", audio, visual), row("1", "Welcome back.", "Wide shot")))),
+      [[visual, audio], ["Wide shot", "Welcome back."]]);
   }
 });
 

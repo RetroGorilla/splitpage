@@ -1,16 +1,6 @@
 const VISUAL_HEAD = /^(?:video|visual|picture|image|shots?|action|camera|b-?roll|screen|graphics?)\b/;
 const AUDIO_HEAD = /^(?:audio|voice|vo|narration|narrator|dialogue|dialog|script|lines?|copy|speech)\b/;
 const VOICEOVER_HEAD = /^voiceovers?$/;
-const HEADER_LABEL_DETAIL = /^(?:[.*?!]|$|\n|\s*[(/&,–-]|\s*:\s*(?:$|\(|vo\b|full description\b|what we (?:see|hear)\b)|\s+\d+$)/;
-const HEADER_LABEL_WORD = /^\s+(?:(?:main )?source|description|notes?|narration|script|track|directions?|type|clips?|cues?|angle|content|footage|elements|lines?|shots?|movement|text|recording|ideas?|list|columns?|and sound effects|over)\b/;
-const HEADER_SECOND_NAME = /^\s+(?:(?:and|on)\s+)?(?:voice[ -]?over|vo|dialogue|speech|copy|transcript|sfx|music|aids|graphics|visuals|images|video|screen|action|capture|deck|b-?roll|#)(?:$|\s*[(:*/&,–-])/;
-
-interface TableHeading {
-  readonly index: number;
-  readonly qualified: boolean;
-  readonly endsWithPeriod: boolean;
-}
-
 function firstHeaderPart(cell: string): string {
   for (const match of cell.matchAll(/\([^()]*\)|([/–&,]|\s+-|-\s+)/g)) {
     if (match[1]) return cell.slice(0, match.index).trimEnd();
@@ -18,7 +8,7 @@ function firstHeaderPart(cell: string): string {
   return cell;
 }
 
-function expandedHeaderColumn(head: readonly string[], label: RegExp, extra?: RegExp): TableHeading | null {
+function expandedHeaderColumn(head: readonly string[], label: RegExp, extra?: RegExp): number | null {
   for (const [index, cell] of head.entries()) {
     const first = firstHeaderPart(cell).replace(/\([^()]*\)(?=\s*[:.*]?\s*$)/, "").trimEnd();
     const name = first.replace(/[:.*]$/, "").trimEnd().replace(/\s+\d+$/, "");
@@ -27,10 +17,23 @@ function expandedHeaderColumn(head: readonly string[], label: RegExp, extra?: Re
     const keyword = words[0] ?? "";
     const plural = keyword.endsWith("s") && label.test(keyword.slice(0, -1));
     if (plural || extra?.test(keyword)) {
-      return { index, qualified: words.length > 1, endsWithPeriod: first.endsWith(".") };
+      return index;
     }
   }
   return null;
+}
+
+// why: skipping a row loses its words, so only a short cell that is no sentence counts as a label.
+function readsAsLabel(cell: string): boolean {
+  const plain = cell.replace(/\([^()]*\)|\[[^\]]*\]/g, " ").replace(/\b(?:\p{L}\.){2,}/gu, "x").trim();
+  const short = plain.split(/\s+/).filter(word => /[\p{L}\p{N}]/u.test(word)).length <= 4;
+  const sentence = /[.!?\u2026]["'\u201d\u2019]*(?:\s|$)/.test(plain);
+  if (short && !sentence) return true;
+  // why: established headers, such as "Video. Camera turns" or a long "Video description for this scene".
+  if (/^[\w-]+\s*(?::\s*)?(?:full )?(?:description|notes|track|source)\b/.test(plain)) return short || !sentence;
+  if (short && /^[\w-]+\s*[.?!]/.test(plain)) return true;
+  const [first = "", ...rest] = cell.split("\n");
+  return rest.length > 0 && !!oneColumnHeading(first) && !/[.!?\u2026]/.test(rest.join(" "));
 }
 
 // why: with no second heading to confirm it, only a bare column word is a heading; a longer cell may be a line.
@@ -68,7 +71,14 @@ function gridRanges(cells: readonly DocxTableCell[]): { from: number; to: number
 function columnsOfCells(reference: readonly DocxTableCell[], cells: readonly DocxTableCell[]): number[][] {
   const columns = gridRanges(reference), ranges = gridRanges(cells);
   if (cells.length === reference.length || ranges.at(-1)?.to !== columns.at(-1)?.to) return cells.map((_, i) => [i]);
-  return ranges.map(range => columns.flatMap((column, i) => range.from < column.to && range.to > column.from ? [i] : []));
+  let taken = -1;
+  return ranges.map(function (range) {
+    const covered = columns.flatMap((column, i) => range.from < column.to && range.to > column.from ? [i] : []);
+    // why: a slightly dragged border makes a cell reach back into the column the cell before it already fills.
+    if (covered.length > 1 && (covered[0] ?? 0) <= taken) covered.shift();
+    taken = covered.at(-1) ?? taken;
+    return covered;
+  });
 }
 
 export interface TableMapping {
@@ -103,17 +113,10 @@ export function mapTableColumns(rows: readonly (readonly DocxTableCell[])[], pic
   const knownAi = head.findIndex(cell => AUDIO_HEAD.test(cell));
   const visual = knownVi === -1 ? expandedHeaderColumn(head, VISUAL_HEAD) : null;
   const audio = knownAi === -1 ? expandedHeaderColumn(head, AUDIO_HEAD, VOICEOVER_HEAD) : null;
-  const vi = visual?.index ?? knownVi, ai = audio?.index ?? knownAi;
-  const visualHeading = firstRow[vi], audioHeading = firstRow[ai];
-  if (visualHeading && audioHeading && vi !== ai) {
-    const possibleProse = visual?.qualified && audio?.qualified && (visual.endsWithPeriod || audio.endsWithPeriod);
-    const hasLabel = (cell: string) => {
-      const detail = cell.replace(/^[\w-]+/, "");
-      return HEADER_LABEL_DETAIL.test(detail) || HEADER_LABEL_WORD.test(detail) || HEADER_SECOND_NAME.test(detail);
-    };
-    if (head.includes("#") || !possibleProse && hasLabel(head[vi] ?? "") && hasLabel(head[ai] ?? "")) {
-      return { reference: firstRow, vi, ai, hasHeader: true };
-    }
+  const vi = visual ?? knownVi, ai = audio ?? knownAi;
+  if (vi !== -1 && ai !== -1 && vi !== ai) {
+    const hasHeader = head.includes("#") || readsAsLabel(head[vi] ?? "") && readsAsLabel(head[ai] ?? "");
+    return { reference: firstRow, vi, ai, hasHeader };
   }
 
   const used = new Set<number>(), withText = new Set<number>();
