@@ -50,11 +50,12 @@ click #join-script-modal [data-dialog-cancel]
 wait !document.querySelector('#join-script-modal')
 
 # --- two tabs, two shared scripts: each reload reopens the tab's own ------------
-eval window.stubRelay=function(script){var R=location.origin;var original=window.fetch;var T=function(c){return c.repeat(43)};window.fetch=function(input,init){var url=new URL(input instanceof Request?input.url:String(input),location.href);if(url.origin!==R||!url.pathname.startsWith('/api/'))return original.apply(this,arguments);var method=(init&&init.method)||'GET';var h={'Splitpage-Deployment':'suite-relay','Content-Type':'application/json'};var reply=function(status,data){return Promise.resolve(new Response(data===undefined?null:JSON.stringify(data),{status:status,headers:h}))};if(url.pathname==='/api/deployment')return reply(204);if(url.pathname==='/api/accounts/suite-account/hosting')return reply(200,{canHost:true,maxScripts:5});if(method==='POST'&&url.pathname==='/api/scripts')return reply(200,{scriptId:script,owner:{token:T('o')},guest:{token:T('g')}});return reply(404)};document.dispatchEvent(new Event('visibilitychange'));return true};true
+eval window.stubRelay=function(win,script){var R=location.origin;var original=win.fetch;var T=function(c){return c.repeat(43)};win.fetch=function(input,init){var url=new URL(typeof input==='object'&&input.url?input.url:String(input),R);if(url.origin!==R||!url.pathname.startsWith('/api/'))return original.apply(win,arguments);var method=(init&&init.method)||'GET';var h={'Splitpage-Deployment':'suite-relay','Content-Type':'application/json'};var reply=function(status,data){return Promise.resolve(new Response(data===undefined?null:JSON.stringify(data),{status:status,headers:h}))};if(url.pathname==='/api/deployment')return reply(204);if(url.pathname==='/api/accounts/suite-account/hosting')return reply(200,{canHost:true,maxScripts:5});if(method==='POST'&&url.pathname==='/api/scripts')return reply(200,{scriptId:script,owner:{token:T('o')},guest:{token:T('g')}});return reply(404)};win.document.dispatchEvent(new win.Event('visibilitychange'));return true};true
 eval (async function(){var T=function(c){return c.repeat(43)};var open=indexedDB.open('splitpage-relay-accounts',1);open.onupgradeneeded=function(){open.result.createObjectStore('credentials')};await new Promise(function(resolve,reject){open.onsuccess=resolve;open.onerror=reject});var tx=open.result.transaction('credentials','readwrite');tx.objectStore('credentials').put({accountId:'suite-account',displayName:'Suite host',deviceId:'suite-device',token:'ad_'+T('d')},location.origin+'/suite-relay');await new Promise(function(resolve){tx.oncomplete=resolve});open.result.close();localStorage.setItem('splitpage-relay-account-scope',JSON.stringify({address:location.origin,deployment:'suite-relay'}));return true})()
-eval stubRelay('first-script')
-eval F.openFile(doc('First script',150));true
-wait F.state().title === 'First script'
+eval stubRelay(window,'first-script')
+eval window.F=window.__splitpageFormats;window.doc=(title,wpm)=>new File([JSON.stringify({schema:2,title,paragraphsDecided:true,wordsPerMinute:wpm,rows:[{id:'r1',audioText:'Alpha one.'}]})],title+'.splitpage');F.openFile(doc('Slow script',90));true
+eval window.F.openFile(window.doc('First script',150));true
+wait window.F.state().title === 'First script'
 jsclick #btn-file
 wait document.querySelector('#file-menu [data-file-action="share-script"]') && !document.querySelector('#file-menu [data-file-action="share-script"]').closest('.menu-group').hidden
 click #file-menu [data-file-action="share-script"]
@@ -66,7 +67,7 @@ wait document.getElementById('btn-save')?.hasAttribute('data-shared')
 eval window.second=null;const b=document.createElement('button');b.id='open-second';b.textContent='second';b.style.cssText='position:fixed;left:0;top:0;z-index:99999';b.onclick=()=>{window.second=window.open('/index.html','_blank')};document.body.append(b);true
 click #open-second
 wait second && second.document.readyState === 'complete' && second.__splitpageFormats && second.document.querySelectorAll('#rows .row').length > 0
-eval second.eval('('+stubRelay.toString()+')("second-script")')
+eval stubRelay(second,'second-script')
 eval second.__splitpageFormats.openFile(new second.File([JSON.stringify({schema:2,title:'Second script',paragraphsDecided:true,rows:[{id:'r1',audioText:'Beta two.'}]})],'second.splitpage'));true
 wait second.__splitpageFormats.state().title === 'Second script'
 eval second.document.getElementById('btn-file').click();true
@@ -79,7 +80,8 @@ eval second.document.querySelector('[data-share="close"]').click();true
 wait second.document.getElementById('btn-save')?.hasAttribute('data-shared')
 eval window.oldPage=true;location.reload();true
 wait !window.oldPage && document.getElementById('btn-save')?.hasAttribute('data-shared')
-wait window.__splitpageFormats.state().title === 'First script'
+wait document.querySelector('#rows').textContent.includes('Alpha one.')
+expect !document.querySelector('#rows').textContent.includes('Beta two.')
 expect ![...document.querySelectorAll('#toast-host .toast')].some(e => e.textContent.includes('already open in another tab'))
 
 quit
