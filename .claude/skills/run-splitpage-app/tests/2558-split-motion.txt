@@ -47,9 +47,15 @@ wait stamped('a4')
 expect sizes() === WAS
 mouse hover ({ x: R('a2').getBoundingClientRect().left + 640, y: R('a2').getBoundingClientRect().top + 50 })
 wait getComputedStyle(R('a2').querySelector('.row-meta')).opacity === '1'
-expect (function(){ var line = R('a2').querySelector('.row-meta-who').getBoundingClientRect(); return line.height > 10 && line.top >= R('a2').querySelector('.status-btn').getBoundingClientRect().bottom - 0.5 && line.bottom <= R('a2').getBoundingClientRect().bottom; })()
 expect sizes() === WAS
 shot split-motion-edit-time
+
+# at every script size the edit time stays above the beat's border, clear of the status button, and adds no height
+eval window.lineAt = function(scale){ document.getElementById('root').style.setProperty('--script-scale', String(scale)); var row = R('a2'), button = row.querySelector('.status-btn'); row.scrollIntoView({ block: 'center' }); var line = row.querySelector('.row-meta-who').getBoundingClientRect(), b = button.getBoundingClientRect(), edge = document.elementFromPoint(b.left + b.width / 2, b.bottom - 0.75); return { fits: line.height > 12 && line.bottom <= row.getBoundingClientRect().bottom - 0.95, clear: line.top >= b.bottom - 0.05 && button.contains(edge), same: !stamped('a6') && high('a2') === high('a6') }; }; true
+expect JSON.stringify(lineAt(0.7)) === '{"fits":true,"clear":true,"same":true}'
+expect JSON.stringify(lineAt(0.8)) === '{"fits":true,"clear":true,"same":true}'
+expect JSON.stringify(lineAt(2)) === '{"fits":true,"clear":true,"same":true}'
+expect JSON.stringify(lineAt(1)) === '{"fits":true,"clear":true,"same":true}'
 
 # folding and unfolding a scene: the next scene and the bar are in their new place at once
 eval document.activeElement.blur(); scrollTo(0, 0); true
