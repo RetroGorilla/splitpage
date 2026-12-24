@@ -13,7 +13,6 @@ import { cellOf, sanitizeHtml } from "../../../src/bootstrap/richtext.ts";
 import { normalizeImportedRows } from "../../../src/adapters/formats/import-rows.ts";
 import { escapeCommonMark, toCommonMark } from "../../../src/core/text/projections.ts";
 import { toHtml } from "../../../src/core/text/html.ts";
-import { normalizeCell } from "../../../src/core/text/runs.ts";
 import { readFileSync } from "node:fs";
 import { URL } from "node:url";
 import { seeded, seededStackedRows } from "./fixtures/stacked-cells.mjs";
@@ -373,12 +372,7 @@ const reopened = (rows) => {
   return { doc, md, rows: normalizeImportedRows(parseImportRows(md, "twocolumn"), sanitizeHtml) };
 };
 
-const withCueItalics = (html) => {
-  const runs = cellOf(html);
-  if (!runs.some((r) => r.marks.cue)) return html;
-  return toHtml(normalizeCell(runs.map((r) => (r.marks.cue ? { ...r, marks: { ...r.marks, i: true } } : r))));
-};
-const writtenCells = (rows) => rows.map((r) => [r.visualText, withCueItalics(r.audioText)]);
+const writtenCells = (rows) => rows.map((r) => [r.visualText, r.audioText]);
 
 test("a stacked export reopens typed Markdown characters as the text that was typed", () => {
   const typed = ["*stars*", "~~gone~~", "**two**", "a_b_c", "C:\\path\\*", "`tick`", "[x](https://e.x/)", "<u>x</u>", "&amp;", "((aside))"];
@@ -450,13 +444,13 @@ const readByMain = (md) => {
   return parsed.every((r) => !("commonMark" in r));
 };
 
-test("a stacked export's sound-cue lines reopen with the italics main's reader gives them", () => {
+test("a stacked export's whole-line sound cues reopen upright and an italic word in one stays", () => {
   const md = signed("# Cues\n\n_1 beat · 0:01 running time · 0 of 1 filmed · November 30, 2026_\n\n## A · 0:01\n\n### Beat A.1 · 00:00\n\n" +
     "**To do** · Read 0:01\n\n*SFX: boom*  \nSFX: *boom*  \nMusic: low\n\n---\n");
   assert.ok(parseImportRows(md, "twocolumn")[0].commonMark);
   const read = readCells(md);
-  assert.deepEqual(read, readCells(md.replace(SIGNED_MARKER_RE, "")));
-  assert.equal((read[0][1].match(/<em>/g) || []).length, 2, read[0][1]);
+  assert.equal((read[0][1].match(/<em>/g) || []).length, 1, read[0][1]);
+  assert.match(read[0][1], /<span class="audio-cue">SFX: boom<\/span>/);
 });
 
 test("a stacked export reopens seeded cells of Markdown's own characters, links and directions as the same cells", () => {
@@ -468,7 +462,7 @@ test("a stacked export reopens seeded cells of Markdown's own characters, links 
     assert.equal(rows.length, doc.rows.length);
     rows.forEach((r, i) => {
       assert.equal(r.visualText, doc.rows[i].visualText, "seed " + seed + " row " + i + " Visual");
-      assert.equal(r.audioText, withCueItalics(doc.rows[i].audioText), "seed " + seed + " row " + i + " Audio");
+      assert.equal(r.audioText, doc.rows[i].audioText, "seed " + seed + " row " + i + " Audio");
     });
   }
 });
@@ -645,7 +639,7 @@ test("a beat holding a rule paragraph followed by a tail heading paragraph keeps
   ];
   for (const comments of [[], [noteOn("r0")]]) {
     const { doc, md } = exportOf("Rules", rows, comments);
-    assert.ok(md.includes("\n---\n\n\\## Comments\n"), md);
+    assert.ok(md.includes("\n\\---\n\n\\## Comments\n"), md);
     assert.ok(parseImportRows(md, "twocolumn").every((r) => r.commonMark === true), md);
     assert.deepEqual(readCells(md), cells(doc.rows), md);
     assert.equal(readCells(md)[0][1], "Before<br><br>---<br><br>## Comments<br><br>after");
