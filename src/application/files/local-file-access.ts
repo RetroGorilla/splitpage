@@ -1,6 +1,6 @@
 import type { DesktopIpcResult } from "../../../shared/desktop-contract.d.ts";
 export type FileSaveCheck =
-  | { readonly ok: true }
+  | { readonly ok: true; readonly size?: number }
   | { readonly ok: false; readonly current: { readonly lastModified: number } | null }
   | { readonly ok: false; readonly current: null; readonly denied: true };
 

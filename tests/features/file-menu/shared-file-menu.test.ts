@@ -46,6 +46,7 @@ function setup() {
     saving: { confirmSavedNow: () => {} },
     preferences: { defaultWpm: () => 180, clock: () => "24" },
     panels: { close: () => {} },
+    finishShotLine: () => {},
     resetProductionPanel: () => {},
     ids: { id: () => "r-new" },
     prepareDocument: (raw) => migrateRows(raw, fakeMigration().ports),

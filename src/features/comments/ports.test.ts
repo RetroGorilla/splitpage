@@ -77,6 +77,7 @@ function fixture() {
     shots: { reveal: () => {} },
     pictures: { imgHtml: () => "" },
     clearDraftUndo: () => {},
+    anchors: { words: () => null, put: () => false },
   };
   return { ports, calls };
 }

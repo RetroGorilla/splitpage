@@ -25,6 +25,7 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
   const busyPaths = new Set<string>();
   const busyScripts = new Map<string, Promise<void>>();
   const conflicts = new Map<string, string | null>();
+  const pendingFingerprints = new Map<string, string>();
   const handles = new Map<string, { absPath: string; id: string }>();
   const orphans = new Set<string>();
   const changed = { kind: "file-copy-problem", problem: "changed" } as const;
@@ -48,7 +49,7 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
     try {
       await busyScripts.get(scriptKey(record));
       const latest = forPath(record.absPath);
-      return !!latest && await fingerprint(record.absPath) === latest.fingerprint;
+      return !!latest && await fingerprint(record.absPath) === (pendingFingerprints.get(scriptKey(latest)) ?? latest.fingerprint);
     }
     catch { return false; }
   }
@@ -67,6 +68,7 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
     });
     if (result) {
       conflicts.delete(name);
+      pendingFingerprints.delete(name);
       handles.delete(name);
       orphans.delete(name);
     } else if (orphan && canRemove?.() !== false) orphans.add(name);
@@ -102,7 +104,7 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
       const taken = await occupied(absPath);
       if (newFile && taken) return unavailable;
       const observed = await fingerprint(absPath);
-      const allowed = newFile || observed === record.fingerprint ||
+      const allowed = newFile || observed === (pendingFingerprints.get(name) ?? record.fingerprint) ||
         (mode === "overwrite" && conflicts.has(name) && observed === conflicts.get(name));
       if (!allowed) {
         conflicts.set(name, observed);
@@ -119,6 +121,7 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
             throw newFile ? unavailable : changed;
           }
         });
+        if (!newFile) pendingFingerprints.set(name, digest);
         lastModified = result.lastModified;
       }
       const readback = await fingerprint(absPath);
@@ -134,7 +137,10 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
         });
         if (!persisted) return unavailable;
       }
-      if (mode !== "export") conflicts.delete(name);
+      if (mode !== "export") {
+        conflicts.delete(name);
+        pendingFingerprints.delete(name);
+      }
       const existing = handles.get(name);
       const id = existing?.absPath === absPath ? existing.id : files.register(absPath);
       if (mode !== "export") handles.set(name, { absPath, id });

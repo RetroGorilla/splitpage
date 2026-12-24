@@ -149,7 +149,8 @@ export async function rewireApp(overrides) {
   const { mountHistoryOwner } = await import("../bootstrap/wiring/history.ts");
   mountHistoryOwner();
   (await import("../bootstrap/wiring/screen-state.ts")).mountScreenStateOwner();
-  (await import("../bootstrap/wiring/session-merge.ts")).mountSessionMergeOwner();
+  const { settleBeforeCapture } = await import("../bootstrap/wiring/settle-document-input.ts");
+  (await import("../bootstrap/wiring/session-merge.ts")).mountSessionMergeOwner(settleBeforeCapture);
   (await import("../bootstrap/wiring/document-identity.ts")).mountDocumentIdentityOwner();
   (await import("../bootstrap/wiring/local-files.ts")).mountLocalFilesFeature();
   return wiring;

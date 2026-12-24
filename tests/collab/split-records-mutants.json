@@ -204,8 +204,8 @@
         "src/test/shared-native-typed-boxes-mapped-app.test.mjs"
       ],
       "file": "src/features/comments/comments.ts",
-      "find": "  replyDrafts[id as string] = { body: bodyEl.innerHTML, name: nameInput.value };\n  sameCommentLife();",
-      "replace": "  dropCommentState(id, false);\n  sameCommentLife();"
+      "find": "  replyDrafts[id as string] = { body: bodyEl.innerHTML, name: nameInput.value };\n",
+      "replace": "  dropCommentState(id, false);\n"
     },
     {
       "label": "a refused reply drops its composer and draft",

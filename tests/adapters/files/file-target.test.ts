@@ -194,6 +194,50 @@ test("a file's fingerprint adds a hash of its content, so a change keeping the t
   assert.equal(await fileFingerprint(gone), "none");
 });
 
+test("a fingerprint read while the file changes is read again, and is unknown when the file will not settle", async () => {
+  const changing = (stamps: number[]) => {
+    let reads = 0;
+    let asked = 0;
+    const handle = Object.assign(fakeHandle("a.md"), {
+      stat: async () => ({ lastModified: stamps[Math.min(asked++, stamps.length - 1)], size: 4 }),
+      getFile: async () => new File([reads++ ? "wxyz" : "abcd"], "a.md", { lastModified: 9 })
+    });
+    return { handle, reads: () => reads };
+  };
+  const once = changing([9, 10]);
+  const settled = await fileFingerprint(once.handle);
+  assert.equal(once.reads(), 2);
+  assert.equal(settled, await fileFingerprint(Object.assign(fakeHandle("a.md"), {
+    stat: async () => ({ lastModified: 10, size: 4 }),
+    getFile: async () => new File(["wxyz"], "a.md", { lastModified: 10 })
+  })), "the stamp and the bytes are from the same state");
+  assert.equal(await fileFingerprint(changing([9, 10, 11]).handle), "unknown");
+});
+
+test("the file fingerprint also reads file snapshots from another window", async () => {
+  const file = new File(["abcd"], "a.md", { lastModified: 9 });
+  const handle = Object.assign(fakeHandle("a.md"), {
+    getFile: async () => ({ lastModified: file.lastModified, size: file.size, arrayBuffer: () => file.arrayBuffer() })
+  });
+  assert.equal(await fileFingerprint(handle), "9:4:88d4266fd4e6338d13b845fcf289579d209c897823b9217da3e161936f031589");
+});
+
+test("the pre-close check sees a different size even if the file's timestamp stayed the same", async () => {
+  const first = new File(["old"], "a.md", { lastModified: 9 });
+  const later = new File(["new words"], "a.md", { lastModified: 9 });
+  const opening = await checkFileConflict({ getFile: async () => first }, 9);
+  assert.deepEqual(opening, { ok: true, size: 3 });
+  assert.deepEqual(await checkFileConflict({ getFile: async () => later }, 9, 3), { ok: false, current: later });
+});
+
+test("an empty picked file has a fingerprint without reading its body", async () => {
+  const empty = new File([], "a.md", { lastModified: 9 });
+  let reads = 0;
+  const handle = Object.assign(fakeHandle("a.md"), { getFile: async () => { reads++; return empty; } });
+  assert.equal(await fileFingerprint(handle), "9:0");
+  assert.equal(reads, 1);
+});
+
 test("holding the file a save is about to write asks the handle once where it can, and a browser handle or a failing hold changes nothing", () => {
   const held: string[] = [];
   holdSave(Object.assign(fakeHandle("a.md"), { holdSave: () => { held.push("a.md"); }, releasePick: () => { held.push("released"); } }));
