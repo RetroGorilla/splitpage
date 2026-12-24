@@ -32,6 +32,17 @@ click #workspace tr.srow[data-key="prop rope"]
 click #workspace tr.srow[data-key="prop tripod"]
 expect box().value.length===2000 && note('Tripod')===box().value
 
+# ----- an emoji is one character, as storage counts it -----
+eval box().focus();box().value='n'.repeat(1999);box().dispatchEvent(new InputEvent('input',{bubbles:true}));box().setSelectionRange(1999,1999);quiet()
+type 😀
+expect Array.from(box().value).length===2000 && box().value.endsWith('\u{1F600}') && said()==='' && note('Tripod')===box().value
+eval quiet()
+press z
+expect Array.from(box().value).length===2000 && said()==='This note is full (2,000 characters). The rest was not added.'
+eval box().focus();box().value='n'.repeat(1998);box().dispatchEvent(new InputEvent('input',{bubbles:true}));box().setSelectionRange(1998,1998);quiet()
+type 😀😀😀😀😀
+expect box().value==='n'.repeat(1998)+'\u{1F600}'.repeat(2) && note('Tripod')===box().value && said()==='This note is full (2,000 characters). The rest was not added.'
+
 # ===== deleting your own item says nothing about it being gone =====
 eval quiet()
 click #workspace .tag-insp [data-act="remove"]

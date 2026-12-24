@@ -185,3 +185,48 @@ for (const [workspace, key, name] of [["production", "prop tripod", "Delete from
     assert.equal(toasts().filter(text => text.includes("is gone")).length, 0, toasts().join("|"));
   });
 }
+
+const ropeNote = () => currentDocument().productionTags.find(tag => tag.name === "Rope").notes ?? "";
+const NOTHING = {
+  "the status list": () => need("#production-list .prep-status-select"),
+  "Filmed": () => need("#production-list .prep-film-input")
+};
+
+for (const [name, control] of Object.entries(NOTHING)) {
+  testOnBothEditors(`${name} that changes nothing offers no Undo of the note typed before it`, async t => {
+    open(t);
+    openWorkspace("production", "prep");
+    openWorkspaceInspector("prop rope");
+    await type(NOTES, "keep me");
+    need(NOTES).blur();
+    await settled();
+    closeWorkspace();
+    openPrep();
+    document.getElementById("toast-host").replaceChildren();
+    control().dispatchEvent(new window.Event("change", { bubbles: true }));
+    await settled();
+    assert.equal(toasts().length, 1, toasts().join("|"));
+    assert.equal(document.querySelector("#toast-host .toast-action"), null);
+    assert.equal(ropeNote(), "keep me");
+  });
+}
+
+test("the limit counts an emoji as one character, as storage does", t => {
+  open(t);
+  openWorkspace("production", "prep");
+  openWorkspaceInspector("prop tripod");
+  const box = need(NOTES), face = "\u{1F600}";
+  const put = (value, inputType, data) => {
+    document.getElementById("toast-host").replaceChildren();
+    box.value = value;
+    box.setSelectionRange(value.length, value.length);
+    insert(box, inputType, data);
+    return [box.maxLength, toasts()];
+  };
+  assert.deepEqual(put("a".repeat(1999), "insertText", face), [2001, []]);
+  assert.deepEqual(put("a".repeat(2000), "insertText", face), [2000, [FULL]]);
+  assert.deepEqual(put("a".repeat(1999) + face, "insertText", "b"), [2001, [FULL]]);
+  assert.deepEqual(put("a".repeat(1998), "insertFromPaste", face.repeat(5)), [2002, [FULL]]);
+  assert.deepEqual(put("", "insertFromPaste", "a".repeat(2000) + face.repeat(5)), [2000, [FULL]]);
+  box.value = box.defaultValue;
+});
