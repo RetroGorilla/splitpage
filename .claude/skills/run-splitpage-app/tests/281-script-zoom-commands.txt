@@ -14,14 +14,11 @@ expect scale() === 1
 
 # --- the View menu's commands ---------------------------------------------------
 eval D.runMenuCommand('script-zoom-in'); true
-sleep 700
-expect scale() === 1.1
+wait scale() ===1.1
 eval D.runMenuCommand('script-zoom-in'); true
-sleep 700
-expect scale() === 1.25
+wait scale() ===1.25
 eval D.runMenuCommand('script-zoom-out'); true
-sleep 700
-expect scale() === 1.1
+wait scale() ===1.1
 eval D.runMenuCommand('script-zoom-reset'); true
 sleep 300
 expect scale() === 1
@@ -29,8 +26,7 @@ expect localStorage.getItem('splitpage-script-scale') === null
 
 # --- the keys, in the editor view ------------------------------------------------
 expect ctrlKey('=', 'Equal') === true
-sleep 700
-expect scale() === 1.1
+wait scale() ===1.1
 expect ctrlKey('0', 'Digit0') === true
 sleep 300
 expect scale() === 1
@@ -43,8 +39,7 @@ expect ctrlKey('=', 'Equal') === false
 sleep 300
 expect scale() === 1
 eval D.runMenuCommand('script-zoom-in'); true
-sleep 700
-expect scale() === 1.1
+wait scale() ===1.1
 eval D.runMenuCommand('script-zoom-reset'); true
 sleep 300
 expect scale() === 1
