@@ -67,7 +67,7 @@ import { jumpBehavior, setShown } from "../common/motion.ts";
 import { cleanAuthorName } from "../../core/document/people.ts";
 import { getSavedAuthorName, saveAuthorName } from "../../application/comment-author.ts";
 import { closeFieldPopovers, giveSplitCaretBack, keepSplitCaret } from "./composer-caret.ts";
-import { cellSelection } from "../common/cell-selection.ts";
+import { createPickedWords } from "./picked-words.ts";
 
 let ports: CommentStatePorts | null = null;
 const commentDisposers: (() => void)[] = [];
@@ -486,7 +486,7 @@ function editComment(command: Command): RecordCommandRun {
 const COMMENT_BOXES = ["comment-body-editable", "reply-composer", "comment-body-editor"];
 
 let drafts: TypedDrafts | null = null;
-let pendingAt: { session: object | null; readonly words: string; readonly from: number | null } | null = null;
+let pickedWords: ReturnType<typeof createPickedWords> | null = null;
 let commentRows: Record<string, string | null> = {};
 let bodyEdit: { id: string; reply: string | undefined; record: string; original: string } | null = null;
 
@@ -494,43 +494,9 @@ function nativeComments() { return ports?.nativeComments?.() ?? null; }
 
 function commentLife() { return nativeComments(); }
 
-function startsOf(words: string, quote: string): number[] {
-  const starts: number[] = [];
-  for (let at = words.indexOf(quote); at !== -1; at = words.indexOf(quote, at + 1)) starts.push(at);
-  return starts;
-}
-
-function selectedStart(): number | null {
-  const node = window.getSelection()?.anchorNode;
-  const cell = (node instanceof Element ? node : node?.parentElement)?.closest(".cell-editable[data-id][data-field]");
-  return cell ? cellSelection(cell)?.from ?? null : null;
-}
-
-// why: a merge or a switch to sharing builds a new script session, which has lost the words picked for an open comment
-function movedWords(): { from: number | null } | null {
-  const pending = pendingComment, at = pendingAt;
-  if (!pending?.quotedText || !at || at.session === nativeComments() || pending.field === "title") return null;
-  const before = startsOf(at.words, pending.quotedText);
-  const after = startsOf((ports as CommentsRuntimePorts).anchors.words(pending.rowId, pending.field) ?? "", pending.quotedText);
-  if (before.length === 1 && after.length === 1) return { from: after[0] as number };
-  return { from: before.length === after.length ? after[before.indexOf(at.from as number)] ?? null : null };
-}
-
 function paintQuote(): void {
-  const moved = movedWords();
-  (document.getElementById("comment-modal-quote") as HTMLElement).innerHTML =
-    '“<span class="comment-quote-words">' + escapeHtml(pendingComment?.quotedText) + '</span>”' +
-    (moved && moved.from === null ? ' <span class="comment-state-tag">No longer in script</span>' : '');
-}
-
-function wordsStillThere(): boolean {
-  const moved = movedWords(), pending = pendingComment;
-  if (!moved || !pending) return true;
-  if (moved.from === null) return false;
-  const session = nativeComments();
-  if (session && (ports as CommentsRuntimePorts).anchors.put(pending.id, pending.rowId, pending.field, moved.from,
-    moved.from + pending.quotedText.length)) (pendingAt as NonNullable<typeof pendingAt>).session = session;
-  return true;
+  if (!pendingComment || !pickedWords) return;
+  (document.getElementById("comment-modal-quote") as HTMLElement).innerHTML = pickedWords.quoteHtml(pendingComment);
 }
 
 export function forgetCommentDrafts(): void {
@@ -539,7 +505,7 @@ export function forgetCommentDrafts(): void {
   commentRows = {};
   bodyEdit = null;
   pendingComment = null;
-  pendingAt = null;
+  pickedWords?.forget();
   composerVersion++;
   expandedReplyIds = idMap<boolean>();
   replyDrafts = idMap<ReplyDraft>();
@@ -683,8 +649,7 @@ export function openCommentComposer(ctx: Readonly<Record<string, unknown>>) {
   if ((document.getElementById("comment-modal") as HTMLElement).hidden) keepSplitCaret();
   composerVersion++;
   pendingComment = ctx as PendingCommentContext;
-  pendingAt = { session: nativeComments(), words: (ports as CommentsRuntimePorts).anchors.words(pendingComment.rowId, pendingComment.field) ?? "",
-    from: selectedStart() };
+  pickedWords?.pick(pendingComment);
   commentRows[pendingComment.id] = pendingComment.field === "title" ? "" : pendingComment.rowId;
   (ports as CommentsRuntimePorts).selection.dropLink();
   closeFieldPopovers((document.getElementById("comment-modal") as HTMLElement));
@@ -767,7 +732,8 @@ function commentSave(pending: PendingCommentContext, author: string): TypedSave 
       kind: "anchor",
       replies: []
     };
-    const native = wordsStillThere() ? nativeComments()?.add(comment) : { changed: false, held: false, anchorGone: true };
+    const gone = pendingComment?.id === pending.id && !pickedWords?.stillThere(pending);
+    const native = gone ? { changed: false, held: false, anchorGone: true } : nativeComments()?.add(comment);
     if (native?.anchorGone) {
       commentRows[pending.id] = null;
       return "gone";
@@ -1326,7 +1292,7 @@ export function renderComments() {
   }
   const doc = (ports as CommentsRuntimePorts).document.current() as CommentsReadDocument | null;
   if (!doc) return;
-  if (pendingComment) paintQuote();
+  paintQuote();
   if (bodyEdit && !bodyDraftExists(bodyEdit.record, doc.comments)) bodyEdit = null;
   const listEl = (document.getElementById("comments-list") as HTMLElement);
   if (!listEl) return;
@@ -1386,6 +1352,7 @@ export function startComments(nextPorts: CommentStatePorts) {
 
   commentFilter = (ports as CommentsRuntimePorts).preferences.commentFilter();
   drafts = createTypedDrafts(COMMENT_BOXES, goneComment);
+  pickedWords = createPickedWords(nextPorts);
 
   listen(document, "mousedown", onCommentMenuMouseDown, true);
   listen(document, "keydown", onCommentMenuKeydown, true);
@@ -1403,6 +1370,7 @@ export function startComments(nextPorts: CommentStatePorts) {
     resetCommentBindings();
     commentFilter = undefined;
     drafts = null;
+    pickedWords = null;
     ports = null;
   } };
 }

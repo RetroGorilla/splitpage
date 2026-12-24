@@ -13,6 +13,8 @@ import { screen as portScreen } from "./ports/screen.ts";
 import { startComments as mountCommentState } from "../../features/comments/comments.ts";
 import { projection } from "../../core/text/runs.ts";
 import { scriptCellOf } from "../richtext.ts";
+import { forgetCommentDrafts, renderComments } from "../../features/comments/comments.ts";
+import { onDocumentReplaced, onSessionChange, saveDocumentLifetime } from "./session-owner.ts";
 import type { CommentStatePorts } from "../../features/comments/ports.ts";
 
 import { keepSnapshot } from "./transition-owners.ts";
@@ -147,6 +149,24 @@ export const stopCommentsFeature = comments.stop;
 
 const state = owned<ReturnType<typeof mountCommentState>>();
 
+// why: a merge, sharing or leaving keeps the script on screen; an opening that brings another id does not
+function followScript(): () => void {
+  let id: string | undefined, lifetime: object | null = null;
+  const note = (): void => { id = portDocument.current()?.docId; lifetime = saveDocumentLifetime(); };
+  const stops = [
+    onSessionChange(change => { if (change.kind !== "adopt") note(); }),
+    onDocumentReplaced(note, "session"),
+    onDocumentReplaced(() => {
+      if (saveDocumentLifetime() !== lifetime && portDocument.current()?.docId !== id) {
+        forgetCommentDrafts();
+        renderComments();
+      }
+      note();
+    }, "document")
+  ];
+  return () => { stops.forEach(stop => stop()); };
+}
+
 export function mountCommentsLogicFeature(): ReturnType<typeof mountCommentState> {
   return state.replace(() => {
     const ports: CommentStatePorts = {
@@ -182,7 +202,8 @@ export function mountCommentsLogicFeature(): ReturnType<typeof mountCommentState
       },
       nativeComments: () => nativeEditorRecords()?.comments ?? null
     };
-    return mountCommentState(ports);
+    const owner = mountCommentState(ports), unfollow = followScript();
+    return { dispose: () => { unfollow(); owner.dispose(); } };
   });
 }
 
