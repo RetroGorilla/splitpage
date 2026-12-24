@@ -12,7 +12,7 @@
     {"label":"atom-takes-mine","file":"src/core/merge/cells.ts","find":"Object.assign({}, (bc as AtomChar).atom","replace":"Object.assign({}, (ac as AtomChar).atom"},
     {"label":"atom-mark-conflicts-uncounted","file":"src/core/merge/cells.ts","find":"if (am.conflict) markConflicts++;","replace":""},
     {"label":"diff-cap-edge","file":"src/core/text/token-diff.ts","find":"if (n > cap || m > cap) return null;","replace":"if (n >= cap || m >= cap) return null;"},
-    {"label":"diff-empty-whitespace","file":"src/core/merge/review.ts","find":"if (o.text.trim()) any = true;","replace":"if (o.text) any = true;"},
+    {"label":"diff-empty-whitespace","file":"src/core/merge/review.ts","find":"if (!text.trim()) return","replace":"if (!text) return"},
     {"label":"list-entries-equal","file":"src/core/merge/review.ts","find":"if (ms === ts) return;","replace":"if (ms === ts && m) return;"},
     {"label":"row-length-no-base","file":"src/core/merge/rows.ts","find":"const useMine = b ? (tl === bl) : (tl === null);","replace":"const useMine = b ? (tl === bl) : (tl !== null);"},
     {"label":"stats-from-them-no-base","file":"src/core/merge/rows.ts","find":"} else if (b ? tookTheirs : !rowEditedContentEqual({}, t)) {","replace":"} else if (b ? tookTheirs : true) {"},

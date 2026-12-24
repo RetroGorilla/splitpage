@@ -77,7 +77,7 @@ for (const scenario of ["dispose and reopen", "same-ID replacement", "stale comp
       const normal = scenario === "normal completion";
       assert.equal(document.querySelector('input[name="import-split"][value="twocolumn"]').checked, normal);
       const preview = document.getElementById("import-preview").textContent;
-      if (normal) assert.match(preview, /This will create 1 row.*Forest.*Hello/);
+      if (normal) assert.match(preview, /This will create 1 beat.*Forest.*Hello/);
       else assert.equal(preview, "replacement preview");
       if (replacement) {
         textarea.value = "Fresh text";
