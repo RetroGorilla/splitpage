@@ -300,7 +300,7 @@ expect window.__idsWritten === window.__idsBefore
 
 eval (async function(){var d=JSON.parse(window.__idsBody);d.title='Thread conflict';d.comments=[{id:'thread-conflict',rowId:'r1',field:'audioText',author:'Ann',body:'Original note',replies:[{id:'reply-conflict',author:'Ann',body:'Original reply'}]}];window.__idsHandle._body=JSON.stringify(d);window.__idsHandle._mtime=Date.now()-100000;return F.openFile(await window.__idsHandle.getFile(),window.__idsHandle);})()
 wait F.state().title === 'Thread conflict'
-eval (function(){var d=JSON.parse(window.__idsHandle._body);d.comments[0].body='Disk note';d.comments[0].replies[0].body='Disk reply';window.__idsHandle._body=JSON.stringify(d);window.__idsHandle._mtime+=200000;if(!document.querySelector('.comment-card[data-id="thread-conflict"]'))document.querySelector('#btn-comments').click();return true;})()
+eval (function(){var d=JSON.parse(window.__idsHandle._body);d.comments[0].body='Disk note';d.comments[0].replies[0].body='Disk reply';window.__idsHandle._body=JSON.stringify(d);window.__idsHandle._mtime+=200000;if(document.getElementById('comments-panel').hidden)document.querySelector('#btn-comments').click();return true;})()
 wait document.querySelector('.comment-card[data-id="thread-conflict"] [data-action="edit-comment-body"]:not([data-reply])')
 eval window.editThreadWords=function(text){var box=document.querySelector('.comment-body-editor');box.textContent=text;box.dispatchEvent(new InputEvent('input',{bubbles:true}));return true;};true
 jsclick .comment-card[data-id="thread-conflict"] [data-action="edit-comment-body"]:not([data-reply])
@@ -339,7 +339,7 @@ eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;F.openFile(
 wait F.state().comments.some(c=>c.conflictRecord?.replyId==='reply-conflict' && !c.resolved)
 eval S.enter().then(outcome=>{window.__threadShare=outcome;return outcome;})
 expect window.__threadShare.ok
-eval window.threadCard=function(){var c=S.read().app.comments.find(c=>c.conflictRecord?.replyId==='reply-conflict');return c && document.querySelector('.comment-card[data-id="'+c.id+'"]');};if(!threadCard())document.querySelector('#btn-comments').click();true
+eval window.threadCard=function(){var c=S.read().app.comments.find(c=>c.conflictRecord?.replyId==='reply-conflict');return c && document.querySelector('.comment-card[data-id="'+c.id+'"]');};if(document.getElementById('comments-panel').hidden)document.querySelector('#btn-comments').click();true
 wait S.read().peer?.comments.some(c=>c.conflictRecord?.replyId==='reply-conflict') && threadCard()
 expect threadCard(true).textContent.includes('Reply by Ann') && threadCard(true).textContent.includes('My reply')
 eval var sort=document.getElementById('comments-sort');sort.value='by-scene';sort.dispatchEvent(new Event('change',{bubbles:true}));true
