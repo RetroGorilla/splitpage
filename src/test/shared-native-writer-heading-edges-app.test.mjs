@@ -245,6 +245,28 @@ test("Writer: Edit tag is offered to a writer, not to a viewer", async t => {
   });
 });
 
+for (const [label, plain, html] of [
+  ["one formatted line", "X", "<b>X</b>"],
+  ["formatted paragraphs", "One\n\nTwo", "<p><b>One</b></p><p>Two</p>"],
+  ["words with a picture", "X", '<b>X</b><img src="https://example.com/a.png">']
+]) {
+  test(`Writer: pasting ${label} writes nothing for a viewer`, async t => {
+    const f = await enter(t, SOURCE, { edit: false });
+    const bytes = f.native.encodeState(), before = shape(app());
+    select(beatPos("r1", 3));
+    const event = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(event, "clipboardData", { value: { files: [], types: ["text/plain", "text/html"],
+      getData: type => type === "text/html" ? html : type === "text/plain" ? plain : "" } });
+    root().dispatchEvent(event);
+    await new Promise(resolve => setImmediate(resolve));
+    assert.equal(event.defaultPrevented, true);
+    assert.deepEqual(f.native.encodeState(), bytes);
+    assert.deepEqual(shape(app()), before);
+    assert.ok(f.notices().length);
+    land(f);
+  });
+}
+
 const HEADING_REFUSALS = [
   { name: "a name that is too long", html: "x".repeat(201), notice: "A scene name can be up to 200 characters, so this stays as narration." },
   { name: "a link", html: 'See <a href="https://example.com/">this</a>', notice: "A scene header can't hold mentions, links or B-roll." },

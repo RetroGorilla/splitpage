@@ -1,0 +1,126 @@
+# Motion in the split view, sampled on every frame: a beat's first edit moves nothing
+# below it, folding a scene never draws rows over each other, a scene's name stays
+# readable when clicked to rename, the Add beat bar glides with the beats, and the
+# formatting toolbar is never drawn away from the caret. Solo and shared.
+
+open
+viewport 1440 900
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ window.F = window.__splitpageFormats; window.S = window.__sharedTest; window.long = 'Adam walks along the harbour wall at dusk, the crane lights coming on one by one behind him. He stops, looks back at the camera and holds the old brass key up to the light so we can read the number on it.'; window.R = function(id){ return document.querySelector('#rows .row[data-id="' + id + '"]'); }; window.C = function(id, column){ return R(id).querySelector('.' + column + '-cell .cell-editable'); }; window.H = function(id){ return document.querySelector('#rows [data-section-id="' + id + '"]'); }; window.fold = function(){ H('s1').querySelector('.section-fold').click(); }; window.bar = function(){ return document.querySelector('.add-row-bar'); }; window.top_ = function(el){ return Math.round(el.getBoundingClientRect().top * 10) / 10; }; window.high = function(id){ return Math.round(R(id).getBoundingClientRect().height * 10) / 10; }; window.stamped = function(id){ return !!R(id).querySelector('.row-meta'); }; window.record = function(read){ var frames = [], on = true; (function next(){ frames.push(read()); if (on) requestAnimationFrame(next); })(); window.stop = function(){ on = false; window.FRAMES = frames; return frames.length; }; return true; }; window.steps = function(){ return FRAMES.filter(function(v, i){ return !i || v !== FRAMES[i - 1]; }); }; return true; })()
+eval (function(){ var rows = []; for (var i = 1; i <= 6; i++) rows.push({ id: 'a' + i, visualText: i === 3 ? long : 'Shot ' + i, audioText: i === 3 ? long + ' ' + long : 'Line ' + i, status: i % 2 ? 'shot' : 'todo' }); for (i = 1; i <= 3; i++) rows.push({ id: 'b' + i, visualText: 'B shot ' + i, audioText: 'B line ' + i, status: 'todo' }); F.openFile(new File([JSON.stringify({ schema: 2, paragraphsDecided: true, title: 'Motion', rows: rows, comments: [], sections: [{ id: 's1', name: 'The harbour', firstSceneId: 'a1' }, { id: 's2', name: 'The quay', firstSceneId: 'b1' }] })], 'motion.splitpage')); return true; })()
+wait F.state().title === 'Motion' && !!R('b3')
+eval document.fonts.ready.then(function(){ return true; })
+still scrollY
+
+# the toolbar: every drawn frame has it in its final place
+eval window.toolbar = function(id, column){ return function(){ var b = C(id, column).closest('.field-wrap').querySelector('.mini-toolbar'), r = b.getBoundingClientRect(); return r.width && getComputedStyle(b).visibility === 'visible' && getComputedStyle(b).opacity === '1' ? Math.round(r.left) + ',' + Math.round(r.top) : ''; }; }; window.inText = function(id, column){ var r = C(id, column).getBoundingClientRect(); return { x: r.left + 40, y: r.top + 14 }; }; true
+eval record(toolbar('a1', 'audio'))
+mouse click inText('a1', 'audio')
+wait toolbar('a1', 'audio')() !== ''
+sleep 150
+eval stop()
+expect steps().filter(Boolean).length === 1
+eval record(toolbar('a2', 'visual'))
+mouse click inText('a2', 'visual')
+wait toolbar('a2', 'visual')() !== ''
+sleep 150
+eval stop()
+expect steps().filter(Boolean).length === 1
+eval record(toolbar('a1', 'audio'))
+mouse click ({ x: inText('a1', 'audio').x - 25, y: inText('a1', 'audio').y })
+wait toolbar('a1', 'audio')() !== ''
+sleep 150
+eval stop()
+expect steps().filter(Boolean).length === 1
+
+# the first edit of a short and of a long beat, and a status click
+eval window.sizes = function(){ return [high('a2'), high('a3'), high('a4'), Math.round(top_(R('a5')) - top_(R('a2')))].join(); }; window.WAS = sizes()
+expect !stamped('a2') && !stamped('a3') && !stamped('a4')
+caret #rows .row[data-id="a2"] .audio-cell .cell-editable
+press x
+wait stamped('a2')
+caret #rows .row[data-id="a3"] .visual-cell .cell-editable
+press x
+wait stamped('a3')
+eval R('a4').querySelector('.status-btn').click(); true
+wait stamped('a4')
+expect sizes() === WAS
+mouse hover ({ x: R('a2').getBoundingClientRect().left + 640, y: R('a2').getBoundingClientRect().top + 50 })
+wait getComputedStyle(R('a2').querySelector('.row-meta')).opacity === '1'
+expect sizes() === WAS
+shot split-motion-edit-time
+
+# at every script size the edit time stays above the beat's border, clear of the status button, and adds no height
+eval window.lineAt = function(scale){ document.getElementById('root').style.setProperty('--script-scale', String(scale)); var row = R('a2'), button = row.querySelector('.status-btn'); row.scrollIntoView({ block: 'center' }); var line = row.querySelector('.row-meta-who').getBoundingClientRect(), b = button.getBoundingClientRect(), edge = document.elementFromPoint(b.left + b.width / 2, b.bottom - 0.75); return { fits: line.height > 12 && line.bottom <= row.getBoundingClientRect().bottom - 0.95, clear: line.top >= b.bottom - 0.05 && button.contains(edge), same: !stamped('a6') && high('a2') === high('a6') }; }; true
+expect JSON.stringify(lineAt(0.7)) === '{"fits":true,"clear":true,"same":true}'
+expect JSON.stringify(lineAt(0.8)) === '{"fits":true,"clear":true,"same":true}'
+expect JSON.stringify(lineAt(2)) === '{"fits":true,"clear":true,"same":true}'
+expect JSON.stringify(lineAt(1)) === '{"fits":true,"clear":true,"same":true}'
+
+# folding and unfolding a scene: the next scene and the bar are in their new place at once
+eval document.activeElement.blur(); scrollTo(0, 0); true
+still scrollY
+eval window.FAR = top_(H('s2')); window.places = function(){ return top_(H('s2')) + ' ' + top_(bar()) + ' ' + !!R('a1'); }; record(places)
+eval fold(); true
+sleep 300
+eval stop()
+expect steps().length === 2 && !R('a1') && FAR - top_(H('s2')) > 500
+eval record(places)
+eval fold(); true
+sleep 300
+eval stop()
+expect steps().length === 2 && !!R('a1') && top_(H('s2')) === FAR
+
+# Hide filmed still glides, and the bar with it
+eval record(function(){ return top_(H('s2')); }); window.BAR = top_(bar()); true
+eval window.__desktopTest.runMenuCommand('toggle-hide-shot'); window.GLIDES = [H('s2'), bar(), R('a6')].map(function(el){ return el.getAnimations().length; }).join(); true
+wait !!document.querySelector('.hidden-shot-strip')
+still top_(H('s2'))
+eval stop()
+expect GLIDES === '1,1,1' && steps().length > 2 && top_(bar()) < BAR
+eval window.__desktopTest.runMenuCommand('toggle-hide-shot')
+wait !document.querySelector('.hidden-shot-strip')
+still top_(H('s2'))
+
+# the scene's name
+eval window.nameShown = function(){ var h = H('s2'), field = h.querySelector('.section-rename'), name = h.querySelector('.section-name').getBoundingClientRect(); return field ? field.querySelector('input').value === 'The quay' && getComputedStyle(field).opacity === '1' && field.getBoundingClientRect().height >= 25 : name.height >= 25; }; record(nameShown)
+eval H('s2').querySelector('.section-name').click(); true
+wait !!document.querySelector('.section-rename input')
+sleep 250
+eval stop()
+expect FRAMES.every(Boolean)
+key Escape
+wait !document.querySelector('.section-rename')
+
+# adding a beat and taking it back
+eval bar().querySelector('button').click(); window.GLIDES = bar().getAnimations().length; true
+expect GLIDES === 1
+wait bar().getAnimations().length === 0
+eval window.ROWS = document.querySelectorAll('#rows .row').length; window.BAR = top_(bar()); record(function(){ return top_(bar()); })
+key ctrl KeyZ
+wait document.querySelectorAll('#rows .row').length === ROWS - 1
+wait bar().getAnimations().length === 0
+eval stop()
+expect BAR - top_(bar()) > 50 && steps().length > 2
+
+# reduced motion glides nothing
+eval window.media = window.matchMedia; window.matchMedia = function(q){ return q === '(prefers-reduced-motion: reduce)' ? { matches: true } : media.call(window, q); }; bar().querySelector('button').click(); window.GLIDES = bar().getAnimations().length; window.matchMedia = media; true
+expect GLIDES === 0
+
+# a shared script
+eval S.enter()
+wait S.read().peer !== null && !!R('a6')
+expect !stamped('a6')
+caret #rows .row[data-id="a6"] .audio-cell .cell-editable
+eval window.WAS = high('a6') + ' ' + Math.round(top_(H('s2')) - top_(R('a6'))); true
+press x
+wait stamped('a6')
+expect high('a6') + ' ' + Math.round(top_(H('s2')) - top_(R('a6'))) === WAS
+eval document.activeElement.blur(); scrollTo(0, 0); true
+still scrollY
+eval record(places)
+eval fold(); true
+sleep 300
+eval stop()
+expect steps().length === 2 && !R('a1')
+quit

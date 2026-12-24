@@ -57,8 +57,11 @@ wait document.querySelectorAll('#rows .row').length > 0
 
 # The demo document is barely taller than a 900px window, so there is almost
 # nothing to scroll and the 64/24 thresholds can never be crossed in earnest —
-# every reading comes back clamped. Eight real scenes through the app's own
+# every reading comes back clamped. Eleven real scenes through the app's own
 # Add row button give the page something to scroll before any of this starts.
+jsclick .add-row-btn
+jsclick .add-row-btn
+jsclick .add-row-btn
 jsclick .add-row-btn
 jsclick .add-row-btn
 jsclick .add-row-btn

@@ -129,7 +129,7 @@
 .sheet .sheet-split { display: flex; flex: 1; min-height: 0; overflow: hidden; }
 .sheet .sheet-list { flex: 1; min-width: 0; padding: 14px 20px 32px; overflow: auto; }
 
-.sheet .sheet-insp {
+.sheet :is(.sheet-insp, .sheet-insp-leaving) {
   display: flex;
   flex: none;
   flex-direction: column;
@@ -137,6 +137,19 @@
   min-height: 0;
   border-left: 1px solid var(--border);
   background: var(--surface);
+}
+
+.sheet .sheet-split:has(> .sheet-insp-leaving) { position: relative; }
+.sheet .sheet-insp-leaving {
+  position: absolute;
+  inset: 0 0 0 auto;
+  z-index: 1;
+  box-sizing: border-box;
+  animation: sheet-insp-leave var(--dur-exit) var(--ease-exit) forwards;
+}
+@keyframes sheet-insp-leave { to { opacity: 0; } }
+@media (prefers-reduced-motion: reduce) {
+  .sheet .sheet-insp-leaving { animation: none; }
 }
 
 .sheet .sheet-insp-header {
@@ -263,7 +276,7 @@
 
 .sheet .bulk-bar strong { font-variant-numeric: tabular-nums; }
 
-body.ws-sheet #root:has(> #workspace) { display: flex; flex-direction: column; height: 100dvh; padding: 0; transition: none; }
+body.ws-sheet #root:has(> #workspace) { display: flex; flex-direction: column; height: 100dvh; overflow-y: clip; padding: 0; transition: none; }
 body.ws-sheet #root > .topbar { flex: none; margin-inline: 0; }
 body.ws-sheet .topbar-row, body.ws-leaving :is(#root, .topbar-row) { transition: none; }
 body.ws-sheet #root > :is(.col-head, #rows, .add-row-bar) { display: none; }
@@ -287,7 +300,8 @@ body.ws-sheet .rd-block.is-filter { box-shadow: inset 0 0 0 2px var(--visual); }
   .sheet .sheet-spacer { display: none; }
   .sheet .sheet-list { padding-inline: 12px; }
   .sheet .sheet-split:has(.sheet-insp) { flex-direction: column; }
-  .sheet .sheet-insp { width: 100%; flex-basis: 45%; border-left: 0; border-top: 1px solid var(--border); }
+  .sheet :is(.sheet-insp, .sheet-insp-leaving) { width: 100%; flex-basis: 45%; border-left: 0; border-top: 1px solid var(--border); }
+  .sheet .sheet-insp-leaving { inset: auto 0 0; height: 45%; }
 }
 
 .sheet[hidden], .sheet [hidden] { display: none; }

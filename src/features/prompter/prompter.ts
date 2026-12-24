@@ -1,6 +1,7 @@
 import { endsSentence } from "../../core/text/sentences.ts";
 import { flowOf } from "../../core/flow/flow.ts";
 import { numberHtml } from "../common/number-html.ts";
+import { sizePrompterBar } from "./bar-fit.ts";
 import { VOICE_FLOW_MS, voiceJump } from "./voice-match.ts";
 import { VOICE_NOT_MATCHING, isClearableVoiceWarning, voiceLostPlace, voiceWarningText } from "./voice-warnings.ts";
 import { estimatedSeconds, formatTimecode, rowSeconds } from "../../core/production/timing.ts";
@@ -17,6 +18,7 @@ import type { PrompterRecognition } from "../../application/prompter-services.ts
 import { microphoneChoices } from "../../application/microphones.ts";
 import type { MicrophoneChoice } from "../../application/microphones.ts";
 import type { PrompterFeaturePorts, PrompterRuntime, PrompterSeek } from "./ports.ts";
+import { jumpBehavior } from "../common/motion.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 
 type PrompterSpeechResult = { readonly isFinal: boolean; readonly 0: { readonly transcript: string } };
@@ -160,8 +162,6 @@ let wakeLockGen = 0;
 let prompterLeaveSeq = 0;
 let searching = false;
 const viewListeners = new Set<() => void>();
-const PHONE_BAR_QUERY = "(max-width: 760px)";
-const SHORT_WINDOW_QUERY = "(max-height: 820px)";
 let prompterReturnFocus: HTMLElement | null = null;
 let controlsHidden = false;
 let controlsHiddenByVoice = false;
@@ -569,25 +569,7 @@ function updatePrompterLayout(): void {
 
 function fitPrompterBar(): boolean {
   if (!ports.state.isOpen()) return false;
-  const el = document.getElementById("prompter") as HTMLElement;
-  const was = el.classList.contains("pp-bar-compact");
-  el.classList.toggle("pp-bar-compact", barNeedsCompact(el));
-  return was !== el.classList.contains("pp-bar-compact");
-}
-
-function barNeedsCompact(el: HTMLElement): boolean {
-  const bar = el.querySelector<HTMLElement>(".prompter-bar");
-  if (!bar || typeof window.matchMedia !== "function" || window.matchMedia(PHONE_BAR_QUERY).matches) return false;
-  if (window.matchMedia(SHORT_WINDOW_QUERY).matches) return true;
-  if (controlsHidden) return el.classList.contains("pp-bar-compact");
-  el.classList.remove("pp-bar-compact");
-  el.classList.add("pp-bar-measure");
-  const contentRight = bar.getBoundingClientRect().right - (parseFloat(getComputedStyle(bar).paddingRight) || 0);
-  const overflows = bar.scrollWidth > bar.clientWidth + 1 || Array.prototype.some.call(bar.children, function (child: Element) {
-    return child.getBoundingClientRect().right > contentRight + 1;
-  });
-  el.classList.remove("pp-bar-measure");
-  return overflows;
+  return sizePrompterBar(document.getElementById("prompter") as HTMLElement, controlsHidden);
 }
 
 function refitPrompterBar(): void {
@@ -1211,7 +1193,7 @@ function scrollWordIntoView(idx: number): void {
   const w = state.promptWords[idx];
   if (!w) return;
   const scroller = document.getElementById("prompter-scroll") as HTMLElement;
-  scroller.scrollTo({ top: Math.max(0, w.el.offsetTop - scroller.clientHeight / 2), behavior: "smooth" });
+  scroller.scrollTo({ top: Math.max(0, w.el.offsetTop - scroller.clientHeight / 2), behavior: jumpBehavior(window) });
 }
 
 function nothingHeardShown(): boolean {
