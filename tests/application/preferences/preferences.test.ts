@@ -211,7 +211,7 @@ test("the default reading speed is 150 unless 60 to 400 is stored, and 150 is st
 
 test("each switch keeps its stored form: rundown 1 or 0, tag icons 1 or none, video thumbnails none or 0, export directions none or 0", () => {
   const { prefs, storage, announced } = setup();
-  assert.deepEqual([prefs.rundownMin(), prefs.tagIcons(), prefs.videoThumbs(), prefs.exportDirections()], [false, false, true, true]);
+  assert.deepEqual([prefs.rundownMin(), prefs.tagIcons(), prefs.videoThumbs(), prefs.exportDirections()], [true, false, true, true]);
   prefs.setRundownMin(true);
   prefs.setTagIcons(true);
   prefs.setVideoThumbs(false);
@@ -224,6 +224,7 @@ test("each switch keeps its stored form: rundown 1 or 0, tag icons 1 or none, vi
     ["splitpage-export-directions", "0"]
   ]);
   prefs.setRundownMin(false);
+  assert.equal(prefs.rundownMin(), false);
   prefs.setTagIcons(false);
   prefs.setVideoThumbs(true);
   prefs.setExportDirections(true);

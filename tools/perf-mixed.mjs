@@ -152,6 +152,8 @@ export const MIXED = `(function () {
         await frame();
       }
       need(shown().length === ${MIXED_BEATS} - hidden, 'the groups did not fold');
+      if (document.querySelector('#rundown.is-min')) { document.querySelector('#rundown .rundown-toggle').click(); await frame(); }
+      need(!document.querySelector('#rundown.is-min'), 'the full rundown strip did not open');
       var rows = F.state().rows;
       need(rows.filter(function (r) { return r.imageRef; }).length === ${MIXED_BEATS / 5}, 'the pictures did not load');
       need(rows.some(function (r) { return r.moreImages; }) && rows.some(function (r) { return r.imageLinks; }), 'the galleries did not load');

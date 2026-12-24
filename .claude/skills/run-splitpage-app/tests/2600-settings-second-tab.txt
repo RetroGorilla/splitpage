@@ -9,13 +9,13 @@ wait window.B && B.__splitpageFormats && B.__settingsTest
 eval openScript(B,'Settings B')
 wait B.__splitpageFormats.state().title==='Settings B'
 eval B.__settingsTest.open();__settingsTest.open();true
-eval window.switches=['hide-shot','rundown-min','prompter-mirror','prompter-flip','prompter-scene','compact-beats','tag-icons','autosave','video-thumbs'];window.before=switches.map(id=>checked(id,B));switches.forEach(id=>toggle(id));q('input[name="settings-theme"][value="dark"]').click();true
+eval window.switches=['hide-shot','rundown-full','prompter-mirror','prompter-flip','prompter-scene','compact-beats','tag-icons','autosave','video-thumbs'];window.before=switches.map(id=>checked(id,B));switches.forEach(id=>toggle(id));q('input[name="settings-theme"][value="dark"]').click();true
 wait switches.every((id,i)=>checked(id,B)!==before[i])
 expect B.document.documentElement.dataset.theme==='dark'
 expect B.document.documentElement.hasAttribute('data-tag-icons')===checked('tag-icons',B)
 expect q('#root',B).classList.contains('is-compact-beats')===checked('compact-beats',B)
 expect B.__splitpageFormats.autosave.enabled()===checked('autosave',B)
-expect q('#rundown',B).classList.contains('is-min')===checked('rundown-min',B)
+expect q('#rundown',B).classList.contains('is-min')===!checked('rundown-full',B)
 expect q('#hide-shot-toggle',B).getAttribute('aria-checked')==='true' && !q('#rows .row[data-id="film"]',B)
 eval B.__settingsTest.close();q('#btn-present',B).click();true
 wait !q('#prompter',B).hidden
