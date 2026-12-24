@@ -1,5 +1,6 @@
 import { holdListPlace } from "../../features/common/keep-place.ts";
 import type { Watched } from "../../features/common/keep-place.ts";
+import { stopListMotion } from "../../features/common/list-motion.ts";
 import { PLACE_KEPT } from "../../features/writer/flow-beat-menu.ts";
 import { tagGhost, updateTagGhost } from "../../features/tags/production-tags.ts";
 import { claimAppScroll } from "./follow-typed-caret.ts";
@@ -65,7 +66,11 @@ let waitingForRelease = false;
 function holdCommentsPlace(): () => void {
   const list = document.getElementById("comments-list");
   if (!list || document.getElementById("comments-panel")?.hidden !== false) return () => {};
-  const hold = () => holdListPlace(list, ".comment-card", commentLine(list));
+  const hold = () => {
+    // why: a card still sliding would be measured where it is drawn and not where it comes to rest
+    for (const card of list.querySelectorAll(".comment-card")) stopListMotion(card);
+    return holdListPlace(list, ".comment-card", commentLine(list));
+  };
   if (!list.matches(":active")) return hold();
   if (waitingForRelease) return () => {};
   waitingForRelease = true;

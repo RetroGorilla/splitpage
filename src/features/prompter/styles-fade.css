@@ -17,7 +17,7 @@
   }
   .prompter.is-holding[hidden] { display: flex !important; opacity: 1; transition: none; }
   .prompter-viewport { transition: opacity 280ms var(--ease-enter) 30ms, translate 320ms var(--ease-enter) 30ms; }
-  .prompter-foot { transition: translate 300ms var(--ease-enter) 60ms; }
+  .prompter-foot { transition: translate 300ms var(--ease-enter) 60ms, opacity calc(var(--dur-move) - 20ms) var(--ease-standard); }
   @starting-style {
     .prompter:not([hidden]) .prompter-viewport { opacity: 0; translate: 0 16px; }
     .prompter:not([hidden]) .prompter-foot { translate: 0 100%; }
