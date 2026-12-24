@@ -120,7 +120,7 @@ function followBlocks(native: RangeCompositionPorts["native"], range: FlowRange)
 
 // why: a phone keyboard rewrites the page itself while it composes, so the script changes once, at the end
 export function startRangeComposition({ native, stopped, refusal, settle, refuse, write, publish, report }: RangeCompositionPorts) {
-  let held: HeldRange | null = null, endsLate = false;
+  let waiting: HeldRange | null = null, endsLate = false;
   const flow = () => writerControls()?.writerFlowControl();
 
   function capture(range: FlowRange): HeldRange["live"] {
@@ -144,8 +144,8 @@ export function startRangeComposition({ native, stopped, refusal, settle, refuse
   }
 
   function end(text: string): void {
-    const done = held;
-    held = null;
+    const done = waiting;
+    waiting = null;
     if (!done || stopped()) return;
     const root = document.getElementById("writer-doc"), focused = document.activeElement === root || document.activeElement === document.body;
     const words = cleanText(text), left = tappedAway(done.range);
@@ -173,19 +173,19 @@ export function startRangeComposition({ native, stopped, refusal, settle, refuse
   }
 
   function start(range: FlowRange): void {
-    held = { live: capture(range), range, text: "" };
+    waiting = { live: capture(range), range, text: "" };
   }
 
   return {
-    composing: () => held !== null,
+    composing: () => waiting !== null,
     finish: () => {
       endsLate = false;
-      if (held) end(held.text);
+      if (waiting) end(waiting.text);
     },
     abandon: () => { end(""); },
-    settleTap: (target: Element | null) => { if (held && target?.closest(TAPS)) endEarly(held.text); },
+    settleTap: (target: Element | null) => { if (waiting && target?.closest(TAPS)) endEarly(waiting.text); },
     intercept(event: Event, settleHeading: () => void): boolean {
-      if (!held) {
+      if (!waiting) {
         if (endsLate && event.type === "compositionend") {
           endsLate = false;
           event.stopImmediatePropagation();
@@ -201,16 +201,16 @@ export function startRangeComposition({ native, stopped, refusal, settle, refuse
       }
       if (event.type === "focusin") return false;
       if (event.type === "focusout") {
-        const left = held;
-        queueMicrotask(() => { if (held === left && document.activeElement?.id !== "writer-doc") endEarly(left.text); });
+        const left = waiting;
+        queueMicrotask(() => { if (waiting === left && document.activeElement?.id !== "writer-doc") endEarly(left.text); });
         return false;
       }
       event.stopImmediatePropagation();
       if (event.type === "compositionend") { end((event as CompositionEvent).data); return true; }
-      if (event.type === "compositionupdate") { held.text = (event as CompositionEvent).data; return true; }
+      if (event.type === "compositionupdate") { waiting.text = (event as CompositionEvent).data; return true; }
       const change = event.type === "input" || event.type === "beforeinput" ? event as InputEvent : null;
-      if (event.type === "input" && change?.data != null) held.text = change.data;
-      else if (change?.inputType === "deleteCompositionText") held.text = "";
+      if (event.type === "input" && change?.data != null) waiting.text = change.data;
+      else if (change?.inputType === "deleteCompositionText") waiting.text = "";
       if (event.type === "input" || change?.isComposing || change?.inputType.includes("Composition") || event.type === "pointerdown" || event.type === "click") return true;
       const key = event.type === "keydown" ? event as KeyboardEvent : null;
       if (key && (key.isComposing || key.keyCode === 229)) return true;
