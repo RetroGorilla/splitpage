@@ -11,6 +11,8 @@ import { deletion as portDeletion } from "./ports/production.ts";
 import { pictures as portPictures } from "./ports/pictures.ts";
 import { screen as portScreen } from "./ports/screen.ts";
 import { startComments as mountCommentState } from "../../features/comments/comments.ts";
+import { projection } from "../../core/text/runs.ts";
+import { scriptCellOf } from "../richtext.ts";
 import type { CommentStatePorts } from "../../features/comments/ports.ts";
 
 import { keepSnapshot } from "./transition-owners.ts";
@@ -167,6 +169,17 @@ export function mountCommentsLogicFeature(): ReturnType<typeof mountCommentState
       shots: shotHiding,
       pictures: portPictures,
       clearDraftUndo: resetDraftHistory,
+      anchors: {
+        words: (rowId, field) => {
+          const row = portDocument.current()?.rows.find(item => item.id === rowId);
+          return row && (field === "audioText" || field === "visualText") ? projection(scriptCellOf(row[field])) : null;
+        },
+        put: (id, rowId, field, from, to) => {
+          const row = portDocument.current()?.rows.find(item => item.id === rowId);
+          if (!row || field !== "audioText" && field !== "visualText") return false;
+          return nativeEditorRecords()?.anchor(id, rowId, field, from, to, row[field] ?? "") ?? false;
+        }
+      },
       nativeComments: () => nativeEditorRecords()?.comments ?? null
     };
     return mountCommentState(ports);

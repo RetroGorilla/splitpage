@@ -17,6 +17,7 @@ import { holdSessionCommands, liveSession, onDocumentReplaced, sharedSession } f
 import { documentEntry } from "./ports/document-entry.ts";
 import { entryCapabilities } from "./ports/capabilities.ts";
 import { writeOpenBoxes } from "./ports/open-boxes.ts";
+import { forgetCommentDrafts } from "../../features/comments/comments.ts";
 
 export interface LegacyTransitionPorts {
   readonly live: LiveDocumentPort;
@@ -84,7 +85,10 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     identity: ports.identity,
     history: ports.history,
     leaving: (outgoing, kept) => {
-      if (!kept.reloaded && (!kept.sameId || kept.anotherFile)) unblocking(saveBeforeLeaving);
+      if (!kept.reloaded && (!kept.sameId || kept.anotherFile)) {
+        unblocking(saveBeforeLeaving);
+        unblocking(forgetCommentDrafts);
+      }
       return unblocking(() => leaving?.(outgoing, kept)) ?? Promise.resolve(false);
     }
   });
