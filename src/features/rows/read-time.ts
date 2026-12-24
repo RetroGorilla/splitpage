@@ -113,14 +113,14 @@ function closeReadTimeEditor(commit: boolean, fromBlur?: boolean) {
 }
 
 function storedLength(rowId: string | null): number | null {
-  const row = (ports as ReadTimePortUse).document.read((beatAt as ReadTimeBeatAt)(rowId))?.row;
-  return row && hasSetLength(row as LengthHolder) ? (row as LengthHolder).lengthSeconds ?? null : null;
+  const row = (ports as ReadTimePortUse).document.read((beatAt as ReadTimeBeatAt)(rowId))?.row as LengthHolder | undefined;
+  return hasSetLength(row) ? row.lengthSeconds : null;
 }
 
 function replacingLength(ed: ReadTimeEditor, mine: number | null): () => void {
   const theirs = storedLength(ed.rowId);
   if (theirs === null || theirs === ed.was || theirs === mine) return () => {};
-  return () => { (ports as ReadTimePortUse).notices.show("A co-writer changed this while you were typing. “" + formatDuration(theirs) + "” was replaced by yours.", "warn"); };
+  return () => { (ports as ReadTimePortUse).notices.show("This changed while you were typing. “" + formatDuration(theirs) + "” was replaced by yours.", "warn"); };
 }
 
 function sayNoLength(input: HTMLInputElement) {

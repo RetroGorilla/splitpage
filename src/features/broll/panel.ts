@@ -18,7 +18,7 @@ import { addShotPropCommand, deleteShotCommand, setShotsCommand } from "../../ap
 import { newBrollRecord, removeBrollProp } from "../../application/commands/production-actions.ts";
 import { recordCommandRun } from "../../application/commands/shared-records.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
-import { FIELD_BOX, RECORD_INPUTS, fieldText, recordField, shotSubmit, submitShotField, submitShotName } from "./shot-fields.ts";
+import { FIELD_BOX, RECORD_INPUTS, fieldText, recordField, draftBox, restoreDraft, shotSubmit, submitShotDraft, submitShotField, submitShotName } from "./shot-fields.ts";
 import { createTypedDrafts, heldWrite, isHeld, typedOrphansHtml } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedDrafts, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
 import { BROLL_BOXES, brollBoxName, unsavedLabel } from "./unsaved-words.ts";
@@ -712,7 +712,7 @@ function keepingFocus(container: HTMLElement, draw: () => void) {
   }
   const hidden = typed().hidden(draft => draftBoxes(container, draft).length > 0,
     draft => draft.box === "broll-bulk-input" || !draft.record || !!brollRecord(draft.record));
-  for (const draft of typed().held()) for (const box of draftBoxes(container, draft)) { box.value = draft.text; box.setAttribute("data-unsaved", "true"); }
+  for (const draft of typed().held()) for (const box of draftBoxes(container, draft)) { restoreDraft(box, draft.text, typed().from(draft.box, draft.record)); box.setAttribute("data-unsaved", "true"); }
   container.querySelector(".typed-unsaved")?.remove();
   const strip = container.querySelector(container.id === "broll-panel" ? "#broll-list" : "#broll-page-table");
   strip?.insertAdjacentHTML("afterbegin", typedOrphansHtml(hidden, draft => unsavedLabel(draft, brollRecord(draft.record)?.name)));
@@ -1400,6 +1400,14 @@ function draftSave(kind: string, record: string): TypedSave {
   return kind === "broll-bulk-input" ? bulkSave(record) : addSave;
 }
 
+function submitUndrawn({ box, record, text }: TypedDraft, paused: boolean): void {
+  const to = shotSubmit(typed(), ports as PanelPortUse, box, record, draftSave(box, record), paused);
+  const field = RECORD_INPUTS.find(input => input.cls === box)?.field;
+  if (field) submitShotDraft(to, field, text, brollRecord(record)?.[field] ?? "");
+  else if (box !== "broll-rename-input") typed().submit(box, record, text, to.save, paused);
+  else submitShotName(to, draftBox(typed(), box, record, text, entryById(record)?.name ?? ""), text, entryById(record), renameTarget);
+}
+
 function saveOpenName(box: PanelInput, kind: string, record: string): void {
   const held = holdBox(box), groupKey = groupKeyOf(box), root = box.closest("#broll-panel, #broll-page"), shown = openId;
   const renamed = kind === "broll-rename-input", name = cappedText(held.text, BROLL_NAME_MAX);
@@ -1452,7 +1460,7 @@ function saveOpenBoxes(paused: boolean): void {
   }
   for (const draft of typed().held()) {
     if (done.has(draft.box + "\0" + draft.record) || !wordsWait(draft.box, draft.record) || paused && draft.box !== "broll-notes-input" && draft.box !== "broll-ref-input") continue;
-    typed().submit(draft.box, draft.record, draft.text, draftSave(draft.box, draft.record), paused);
+    submitUndrawn(draft, paused);
   }
   if (!cursor || !held || cursor.isConnected || document.activeElement !== document.body) return;
   const again = panelBoxes().filter(box => draftKeyOf(box) === draftKeyOf(cursor));

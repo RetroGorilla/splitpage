@@ -1,4 +1,5 @@
 import type { NoticePort } from "../../application/effects/ports.ts";
+import { mergeNote } from "../../core/text/note-merge.ts";
 import { keepTypedFrom, sameWords, shortWords, touched, typedFrom } from "./open-boxes.ts";
 import type { TextBox } from "./open-boxes.ts";
 
@@ -8,12 +9,10 @@ type Notices = Pick<NoticePort, "show">;
 // A null stored value means nobody else writes this script
 export function replacing(box: TextBox, stored: string | null, notices: Notices, mine = box.value): () => void {
   if (!touched(box) || !stored?.trim() || sameWords(stored, typedFrom(box)) || sameWords(stored, mine)) return () => {};
-  return () => { notices.show("A co-writer changed this while you were typing. “" + shortWords(stored) + "” was replaced by yours.", "warn"); };
+  return () => { notices.show("This changed while you were typing. “" + shortWords(stored) + "” was replaced by yours.", "warn"); };
 }
 
-const paragraphs = (text: string): string => "\n\n" + text.replace(/\r\n?/g, "\n").trim() + "\n\n";
-const holds = (note: string, part: string): boolean => paragraphs(note).includes(paragraphs(part));
-const joined = new WeakMap<TextBox, string>();
+const joined = new WeakMap<TextBox, readonly string[]>();
 
 export function forgetNote(box: TextBox): void {
   joined.delete(box);
@@ -32,21 +31,25 @@ export interface NoteToSave {
 // null means the two do not fit in one note, and nothing is written until the box is shortened
 export function noteToSave(box: HTMLTextAreaElement, stored: string | null, max: number, notices: Notices): NoteToSave | null {
   if (stored === null) return { text: box.value, wrote: () => {} };
-  const mine = box.value;
-  if (stored.trim() && !sameWords(stored, typedFrom(box)) && !holds(mine, stored)) {
-    const start = box.selectionStart, end = box.selectionEnd;
-    box.value = mine.trim() ? mine.trimEnd() + "\n\n" + stored : stored;
-    box.setSelectionRange(start, end);
-    if (mine.trim()) joined.set(box, stored);
+  const mine = box.value, base = typedFrom(box);
+  if (!sameWords(stored, base)) {
+    const merged = mergeNote(base, mine, stored);
+    if (merged.text !== mine) {
+      const start = merged.place(box.selectionStart), end = merged.place(box.selectionEnd);
+      box.value = merged.text;
+      box.setSelectionRange(start, end);
+      if (mine.trim() && !sameWords(mine, base)) joined.set(box, [...joined.get(box) ?? [], ...merged.theirsKept]);
+    }
   }
   box.defaultValue = stored;
   keepTypedFrom(box, stored);
-  const text = box.value, theirs = joined.get(box);
+  const text = box.value;
   if (Array.from(text).length > max) {
     notices.show("A co-writer’s note and yours are too long together. Shorten the note in the box to save it.", "warn");
     return null;
   }
-  const kept = theirs !== undefined && holds(text, theirs) && !sameWords(text, theirs);
+  const lines = text.split("\n").map(line => line.trimEnd());
+  const kept = (joined.get(box) ?? []).some(line => lines.includes(line));
   return { text, wrote: () => {
     joined.delete(box);
     if (kept) notices.show("A co-writer changed this note while you were typing, so both notes were kept.", "warn");

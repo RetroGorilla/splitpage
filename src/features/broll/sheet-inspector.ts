@@ -11,7 +11,7 @@ import { knownLocations, knownProps } from "./sheet-choices.ts";
 import { boxName, holdBox, onScreen, returnBox, sameName, showStored, whenStored } from "../common/open-boxes.ts";
 import { createTypedDrafts, heldWrite, isHeld } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
-import { shotSubmit, submitShotField, submitShotName } from "./shot-fields.ts";
+import { draftBox, restoreDraft, shotSubmit, submitShotDraft, submitShotField, submitShotName } from "./shot-fields.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import type { BrollSheetPorts } from "./ports.ts";
 import type { BrollShotWriters } from "./sheet-writers.ts";
@@ -187,12 +187,12 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     const notes = el.querySelector<HTMLTextAreaElement>(".broll-insp-notes");
     const shown = shownNote(e);
     if (notes && shown !== e.notes) {
-      notes.value = shown;
+      restoreDraft(notes, shown, drafts.from(NOTES_BOX, e.id));
       notes.setAttribute("data-unsaved", "true");
     }
     for (const box of [RENAME_BOX, PROP_BOX]) {
       const input = el.querySelector<HTMLInputElement>("." + box), draft = drafts.draft(box, e.id);
-      if (input && draft !== null) input.value = draft;
+      if (input && draft !== null) restoreDraft(input, draft, drafts.from(box, e.id));
     }
     return el;
   }
@@ -352,7 +352,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     for (const { box, record, text } of drafts.held()) {
       if (box !== NOTES_BOX) continue;
       const area = drawnFor(record)?.querySelector<HTMLTextAreaElement>("." + NOTES_BOX);
-      const wrote = area ? commitNotes(area, quiet) : drafts.submit("broll-insp-notes", record, text, notesSave(record), quiet);
+      const wrote = area ? commitNotes(area, quiet) : submitShotDraft(shotSubmit(drafts, ports, "broll-insp-notes", record, notesSave(record), quiet), "notes", text, writers.entry(record)?.notes ?? "");
       if (!area && !isHeld(wrote)) liveNotes.delete(record);
     }
   }
@@ -385,7 +385,8 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       if (box === PROP_BOX) { drafts.submit("broll-insp-prop-input", record, text, propSave(record)); continue; }
       const target = renameTarget;
       renameTarget = renameDrafts.get(record) ?? null;
-      const wrote = drafts.submit("broll-insp-rename-input", record, text, renameSave(record));
+      const wrote = submitShotName(shotSubmit(drafts, ports, "broll-insp-rename-input", record, renameSave(record)),
+        draftBox(drafts, RENAME_BOX, record, text, writers.entry(record)?.name ?? ""), text, writers.entry(record), renameTarget);
       renameTarget = target;
       if (!isHeld(wrote)) renameDrafts.delete(record);
     }

@@ -19,10 +19,11 @@ export interface TypedDraft {
 }
 
 export interface TypedDrafts {
-  readonly submit: (box: string, record: string, text: string, save: TypedSave, quiet?: boolean) => TypedWrite;
+  readonly submit: (box: string, record: string, text: string, save: TypedSave, quiet?: boolean, from?: string) => TypedWrite;
   readonly draft: (box: string, record: string) => string | null;
   readonly drop: (box: string, record: string) => void;
-  readonly revise: (box: string, record: string, text: string, drawn: string) => void;
+  readonly revise: (box: string, record: string, text: string, drawn: string, from?: string) => void;
+  readonly from: (box: string, record: string) => string | null;
   readonly hidden: (rendered: (draft: TypedDraft) => boolean, exists: (draft: TypedDraft) => boolean) => readonly TypedDraft[];
   readonly held: () => readonly TypedDraft[];
   readonly refused: (box: string, record: string) => boolean;
@@ -45,16 +46,22 @@ const plain = (draft: TypedDraft): TypedDraft => ({ box: draft.box, record: draf
 
 export function createTypedDrafts(boxes: readonly string[], gone: (draft: TypedDraft) => void,
   changed: (box: string, record: string, text: string | null) => void = () => {}, names: HeldNames | null = null): TypedDrafts {
-  const held = new Map<string, TypedDraft>(), orphaned = new Map<string, TypedDraft>();
+  const held = new Map<string, TypedDraft>(), orphaned = new Map<string, TypedDraft>(), typedOver = new Map<string, string>();
   const submitting = new Set<string>(), refused = new Set<string>();
   function forget(key: string): void {
     held.delete(key);
     refused.delete(key);
+    typedOver.delete(key);
+  }
+  function hold(draft: TypedDraft, over: string | undefined): void {
+    const key = keyOf(draft.box, draft.record);
+    held.set(key, draft);
+    if (over !== undefined) typedOver.set(key, over);
   }
   const textOf = (box: string, record: string): string | null => held.get(keyOf(box, record))?.text ?? null;
-  function settle(draft: TypedDraft, outcome: TypedWrite): TypedWrite {
+  function settle(draft: TypedDraft, outcome: TypedWrite, over = typedOver.get(keyOf(draft.box, draft.record))): TypedWrite {
     const key = keyOf(draft.box, draft.record);
-    if (isHeld(outcome)) { held.set(key, draft); refused.add(key); return outcome; }
+    if (isHeld(outcome)) { hold(draft, over); refused.add(key); return outcome; }
     forget(key);
     if (outcome === "saved") { orphaned.delete(key); return outcome; }
     const text = plain(draft);
@@ -80,21 +87,23 @@ export function createTypedDrafts(boxes: readonly string[], gone: (draft: TypedD
     }
   }
   return {
-    submit: (box, record, text, save, quiet = false) => {
+    submit: (box, record, text, save, quiet = false, from) => {
       if (!boxes.includes(box)) throw new Error("typed drafts: undeclared box " + box);
-      const key = keyOf(box, record);
+      const key = keyOf(box, record), over = from ?? typedOver.get(key);
       forget(key);
       submitting.add(key);
-      try { return settle({ box, record, text }, save(text, quiet)); }
+      try { return settle({ box, record, text }, save(text, quiet), over); }
       finally { submitting.delete(key); changed(box, record, textOf(box, record)); }
     },
     draft: (box, record) => { if (box === names?.box) weighNames(); return textOf(box, record); },
     drop: end,
-    revise: (box, record, text, drawn) => {
+    from: (box, record) => typedOver.get(keyOf(box, record)) ?? null,
+    revise: (box, record, text, drawn, from) => {
       const key = keyOf(box, record), before = textOf(box, record);
       if (submitting.has(key)) return;
       if (text === drawn) forget(key);
-      else held.set(key, { box, record, text });
+      // why: a co-writer's save moves the drawn text, and the words were typed over the one before it
+      else hold({ box, record, text }, from ?? typedOver.get(key) ?? drawn);
       if (textOf(box, record) !== before) changed(box, record, textOf(box, record));
     },
     hidden: (rendered, exists) => {
@@ -113,13 +122,14 @@ export function createTypedDrafts(boxes: readonly string[], gone: (draft: TypedD
         const record = settledId(draft.record), next = keyOf(draft.box, record);
         if (next === key) continue;
         if (refused.has(key)) refused.add(next);
+        const over = typedOver.get(key);
         forget(key);
         const there = held.get(next);
-        if (!there) held.set(next, { ...draft, record });
+        if (!there) hold({ ...draft, record }, over);
         else if (there.text !== draft.text) orphaned.set(key, plain(draft));
       }
     },
-    clear: () => { held.clear(); refused.clear(); orphaned.clear(); }
+    clear: () => { held.clear(); refused.clear(); orphaned.clear(); typedOver.clear(); }
   };
 }
 

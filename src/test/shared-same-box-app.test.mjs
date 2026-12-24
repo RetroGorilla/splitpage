@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
-import { adoptReplacement, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { adoptReplacement, sharedRecoverySession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { BROLL_TEXT_MAX } from "../core/document/broll.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { closeWorkspace, openWorkspace, openWorkspaceInspector } from "../bootstrap/wiring/ports/workspace.ts";
 import { showFlowStep } from "../bootstrap/wiring/flow.ts";
@@ -107,7 +108,7 @@ async function enter(t, show) {
   t.after(async () => { closeWorkspace(); showFlowStep("split"); if (sharedSession()) hook.leave(); await settle(); });
   await show();
   await settle();
-  return () => shown.mock.calls.map(call => String(call.arguments[0])).filter(text => text.includes("co-writer"));
+  return () => shown.mock.calls.map(call => String(call.arguments[0])).filter(text => /co-writer|while you were typing/.test(text));
 }
 
 async function typedWhileTheySave(selector, theirs, done) {
@@ -130,7 +131,7 @@ for (const [what, show, selector, theirs, read, done] of ONE_LINE) {
     const said = await enter(t, show);
     await typedWhileTheySave(selector, theirs(THEIRS), done);
     stored(read, MINE);
-    assert.deepEqual(said(), ["A co-writer changed this while you were typing. “" + THEIRS + "” was replaced by yours."]);
+    assert.deepEqual(said(), ["This changed while you were typing. “" + THEIRS + "” was replaced by yours."]);
     hook.nativePeer.step("undo");
     await settle();
     stored(read, THEIRS);
@@ -179,7 +180,7 @@ test("a co-writer renames the scene while its new name is typed: theirs is named
   const id = find("#rows .section-header").dataset.sectionId;
   await typedWhileTheySave("#rows .section-rename input", () => hook.nativePeer.renameHeading(id, THEIRS, "Opening".length), enterForm);
   stored(doc => doc.sections[0].name, MINE);
-  assert.deepEqual(said(), ["A co-writer changed this while you were typing. “" + THEIRS + "” was replaced by yours."]);
+  assert.deepEqual(said(), ["This changed while you were typing. “" + THEIRS + "” was replaced by yours."]);
 });
 
 test("a co-writer sets the beat length while another is typed: theirs is named", async t => {
@@ -191,5 +192,77 @@ test("a co-writer sets the beat length while another is typed: theirs is named",
   await new Promise(resolve => setTimeout(resolve, 50));
   await settle();
   stored(doc => doc.rows[0].lengthSeconds, 90);
-  assert.deepEqual(said(), ["A co-writer changed this while you were typing. “0:45” was replaced by yours."]);
+  assert.deepEqual(said(), ["This changed while you were typing. “0:45” was replaced by yours."]);
+});
+
+const ctrlS = () => document.activeElement.dispatchEvent(new window.KeyboardEvent("keydown", { key: "s", code: "KeyS", ctrlKey: true, bubbles: true, cancelable: true }));
+const KEPT = "A co-writer changed this note while you were typing, so both notes were kept.";
+const HELD = [
+  ["the B-roll sheet", sheet, '#workspace .broll-sheet-notes-input[data-id="bs1"]', () => { closeWorkspace(); }],
+  ["the B-roll list", list(), '#broll-panel .broll-notes-input[data-id="bs1"]', () => { click('#broll-panel [data-action="broll-filter"][data-filter="shot"]'); }]
+];
+const SAVES = [
+  ["Ctrl+S in the box", box => { box.focus(); ctrlS(); }],
+  ["clicking in and out", box => { box.focus(); box.blur(); }],
+  ["Ctrl+S with the box off screen", null]
+];
+
+for (const [where, show, selector, hide] of HELD) {
+  for (const [how, save] of SAVES) {
+    test(`a note held in ${where} keeps what a co-writer saved meanwhile, written by ${how}`, async t => {
+      const said = await enter(t, show);
+      assert.equal(shot("notes", "Blue")().kind, "written");
+      await settle();
+      const release = sharedRecoverySession().hold("test-hold");
+      t.after(release);
+      type(selector, "Mine");
+      find(selector).blur();
+      await settle();
+      release();
+      assert.equal(shot("notes", "Theirs")().kind, "written");
+      await settle();
+      assert.equal(find(selector).value, "Mine");
+      if (save) save(find(selector));
+      else { hide(); await settle(); assert.equal(find(selector), null); ctrlS(); }
+      await settle();
+      stored(doc => shotOf(doc).notes, "Mine\n\nTheirs");
+      assert.deepEqual(said(), [KEPT]);
+    });
+  }
+}
+
+test("two writers who go on typing in one shot note each keep their current paragraph once", async t => {
+  const [, show, selector, theirs, read] = NOTES[1];
+  const said = await enter(t, show);
+  const rounds = [
+    ["Al", "Bo", "Al\n\nBo"],
+    ["Alpha\n\nBo", "Al\n\nBob", "Alpha\n\nBob"],
+    ["Alpha one\n\nBob", "Alpha\n\nBob two", "Alpha one\n\nBob two"],
+    ["Alpha one more\n\nBob two", "Alpha one\n\nBob two three", "Alpha one more\n\nBob two three"],
+    ["Alpha one more end\n\nBob two three", "Alpha one more\n\nBob", "Alpha one more end\n\nBob"]
+  ];
+  for (const [mine, other, both] of rounds) {
+    type(selector, mine);
+    await settle();
+    assert.equal(theirs(other)().kind, "written");
+    await settle();
+    find(selector).blur();
+    await settle();
+    stored(read, both);
+  }
+  assert.deepEqual(said(), [KEPT]);
+});
+
+test("a shot note too long to hold both is refused with nothing lost", async t => {
+  const [, show, selector, theirs, read] = NOTES[1];
+  await enter(t, show);
+  const mine = "m".repeat(BROLL_TEXT_MAX - 2), other = "t".repeat(10);
+  type(selector, mine);
+  await settle();
+  assert.equal(theirs(other)().kind, "written");
+  await settle();
+  find(selector).blur();
+  await settle();
+  stored(read, other);
+  assert.equal(find(selector).value, mine + "\n\n" + other);
 });
