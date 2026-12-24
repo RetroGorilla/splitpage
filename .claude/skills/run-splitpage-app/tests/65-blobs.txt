@@ -102,6 +102,9 @@ expect document.querySelector('#rows .row[data-id="' + IDS[2] + '"] .visual-medi
 # a render that changes nothing leaves the placeholder alone; once W's
 # bytes are in memory a render paints its src straight into the markup
 expect (function(){ R.render(); var c = imgOf(2), b = imgOf(1); return c.getAttribute('data-blob-state') === 'missing' && b.getAttribute('src') === B.urlForSync(W); })()
+# the missing one is drawn as a placeholder, not the broken-image icon; a picture that is here is drawn itself
+wait getComputedStyle(imgOf(2)).content.indexOf('url("data:image/svg+xml') === 0
+expect getComputedStyle(imgOf(1)).content === 'normal'
 
 eval (async function(){window.PrintCapture=(await import('/tests/adapters/print/capture-browser-print.js')).captureBrowserPrint();return true;})()
 

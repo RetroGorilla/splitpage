@@ -130,7 +130,7 @@ function adoptProjectState(project: OpenedProjectState, file: LocalFileData | nu
   const overflow = galleryOverflowNotice(currentDocument(), project.galleryOverflow ?? []);
   if (overflow) showToast(overflow, "warn");
   else if (!opts.silent) showToast((opts.resumed ? "Resumed " : "Opened ") + ((currentDocument() as CurrentFileDocument).title || (file as LocalFileData).name) + " — " +
-    (currentDocument() as CurrentFileDocument).rows.length + " row" + ((currentDocument() as CurrentFileDocument).rows.length === 1 ? "" : "s") + commentNote, "ok");
+    (currentDocument() as CurrentFileDocument).rows.length + " beat" + ((currentDocument() as CurrentFileDocument).rows.length === 1 ? "" : "s") + commentNote, "ok");
 
   if (active && handle) rememberLastFileHandle(handle);
   return true;

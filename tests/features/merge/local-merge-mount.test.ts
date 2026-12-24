@@ -492,6 +492,26 @@ test("merge review keeps side references when a common beat has moved", async ()
   }
 });
 
+test("merge review marks each side by what the merge keeps, not by which side it is", async () => {
+  const marks = async (baseText: string, mineText: string, diskText: string) => {
+    const base = doc([row("a", baseText)]);
+    const { ports } = setup({ mine: doc([row("a", mineText)]), mergeBase: base, parsed: () => Promise.resolve({ state: doc([row("a", diskText)]) }) });
+    const merge = startLocalMerge(ports);
+    try {
+      await merge.offer(file(), { kind: "file", diskBase: base } as Home);
+      merge.open();
+      const sides = Array.from(win.document.querySelectorAll(".merge-entry .merge-side-body"), (s) =>
+        Array.from(s.querySelectorAll("span"), (span) => span.className + ":" + span.textContent));
+      return [win.document.querySelector(".merge-entry")?.getAttribute("data-outcome"), ...sides];
+    } finally {
+      merge.dispose();
+    }
+  };
+  assert.deepEqual(await marks("old", "new", "old"), ["mine", ["diff-add:new"], ["diff-del:old"]]);
+  assert.deepEqual(await marks("old", "old", "new"), ["theirs", ["diff-del:old"], ["diff-add:new"]]);
+  assert.deepEqual(await marks("old", "mine", "theirs"), ["conflict", ["diff-aside:mine"], ["diff-add:theirs"]]);
+});
+
 test("merge review: offers a file that parses, lists each side's changes and confirms through the ports", async () => {
   const base = doc([row("r1", "one two"), row("r2", "kept")]);
   const mine = doc([row("r1", "one two"), row("r2", "kept")]);

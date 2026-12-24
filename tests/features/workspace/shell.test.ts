@@ -232,7 +232,7 @@ test("renders accessible tabs and preserves scroll only within the same view and
   const [items, shoot] = tabs.querySelectorAll<HTMLButtonElement>('[role="tab"]');
   assert.ok(items && shoot);
   assert.equal(items.getAttribute("aria-selected"), "true");
-  assert.equal(items.querySelector(".sheet-tab-count")?.textContent, "0");
+  assert.equal(items.querySelector(".sheet-tab-count"), null, "a zero count shows no badge");
   assert.equal(shoot.getAttribute("aria-selected"), "false");
   assert.equal(shoot.querySelector(".sheet-tab-count"), null);
   const list = f.find(".sheet-list");

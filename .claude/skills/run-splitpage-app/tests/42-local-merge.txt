@@ -49,6 +49,8 @@ expect document.getElementById('merge-review-list').textContent.indexOf('THEIRSC
 # changed spans are highlighted inside the field, not just the field flagged
 expect document.querySelectorAll('#merge-review-list .diff-add').length > 0
 expect document.querySelectorAll('#merge-review-list .diff-del').length > 0
+# the marks follow the merge: the words typed here and the words from disk both stay, so neither is struck
+expect !Array.prototype.some.call(document.querySelectorAll('#merge-review-list .diff-del'), function(x){ return /MINESCENEONE|THEIRSCENETWO/.test(x.textContent); })
 # a real three-way merge: two disjoint edits, so neither is a conflict
 expect document.querySelectorAll('#merge-review-list .merge-entry[data-outcome="conflict"]').length === 0
 # nothing written, and nothing applied to the open document yet

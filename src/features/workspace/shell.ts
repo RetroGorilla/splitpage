@@ -131,7 +131,7 @@ export function createWorkspaceShell(ports: WorkspaceShellPorts): WorkspaceShell
       const label = document.createTextNode(item.label);
       const count = item.count?.();
       tab.replaceChildren(label);
-      if (count !== undefined) {
+      if (count) {
         const badge = element("span", "sheet-tab-count");
         badge.textContent = String(count);
         tab.append(badge);

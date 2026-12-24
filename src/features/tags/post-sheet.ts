@@ -128,7 +128,8 @@ export function createPostSheetViews(given: TagSheetPorts): TagSheetViewSet {
         const items = postItems().filter(item => (isAssets && item.key === ctx.inspectedId) ||
           (spec.keep(item) && mentionsInScope(ctx.scope, item) && matchesSheetQuery(doc, item, ctx.query)));
         shown = new Set(items.map(item => item.key));
-        const empty = ctx.scope ? scopeEmptyText(ctx.scope, "post items or assets") : "No matching post items or assets.";
+        const empty = ctx.scope ? scopeEmptyText(ctx.scope, "post items or assets") : ctx.query.trim() ? "No matching post items or assets."
+          : "No post items or assets yet. Add one below, or tag VFX, music or SFX in the script.";
         const root = host.ownerDocument.createElement("div");
         root.className = "tag-sheet tag-sheet-post-" + spec.id;
         host.replaceChildren(root);

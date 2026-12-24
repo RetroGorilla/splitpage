@@ -144,27 +144,27 @@ const RELOAD_STAGES = {
   "read": {
     refused: ["closeConflict", "read"],
     kept: ["closeConflict", "read", "parse", "closePanel", "resetPanel", "open:Before opening import.txt:true", "confirm", "remember"],
-    said: ["Opened A script — 0 rows", "ok"]
+    said: ["Opened A script — 0 beats", "ok"]
   },
   "parse": {
     refused: ["closeConflict", "read", "parse"],
     kept: ["closeConflict", "read", "parse", "closePanel", "resetPanel", "open:Before opening import.txt:true", "confirm", "remember"],
-    said: ["Opened A script — 0 rows", "ok"]
+    said: ["Opened A script — 0 beats", "ok"]
   },
   "fallback text": {
     refused: ["closeConflict", "read", "parse", "beginBusy", "text", "endBusy"],
     kept: ["closeConflict", "read", "parse", "beginBusy", "text", "endBusy", "stamp", "resetPanel", "open:Before opening import.txt:false", "dirty:adopt", "closePanel", "identity"],
-    said: ["Opened import.txt — 1 row — as a new document", "ok"]
+    said: ["Opened import.txt — 1 beat — as a new document", "ok"]
   },
   "docx": {
     refused: ["closeConflict", "Before reloading import.docx from disk", "read", "beginBusy", "docx", "endBusy"],
     kept: ["closeConflict", "Before reloading import.docx from disk", "read", "beginBusy", "docx", "endBusy", "stamp", "flush", "reload", "dirty:reload", "closePanel", "identity"],
-    said: ["Reloaded import.docx — 1 row", "ok"]
+    said: ["Reloaded import.docx — 1 beat", "ok"]
   },
   "text": {
     refused: ["closeConflict", "Before reloading import.txt from disk", "read", "beginBusy", "text", "endBusy"],
     kept: ["closeConflict", "Before reloading import.txt from disk", "read", "beginBusy", "text", "endBusy", "stamp", "flush", "reload", "dirty:reload", "closePanel", "identity"],
-    said: ["Reloaded import.txt — 1 row", "ok"]
+    said: ["Reloaded import.txt — 1 beat", "ok"]
   }
 } as const;
 
