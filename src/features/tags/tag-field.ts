@@ -288,6 +288,11 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
     root.style.left = Math.max(0, left) + "px";
     root.style.top = top + "px";
     root.toggleAttribute("data-above", top < rect.top);
+    markAbove();
+  }
+
+  function markAbove(): void {
+    doc.body.classList.toggle("tag-field-above", doc.querySelector("body > .tag-field[data-above]") !== null);
   }
 
   function finish(restore: boolean): void {
@@ -295,6 +300,7 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
     open = false;
     life.dispose();
     root.remove();
+    markAbove();
     ports.close(restore);
   }
 
