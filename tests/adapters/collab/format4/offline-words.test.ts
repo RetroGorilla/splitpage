@@ -269,13 +269,21 @@ const archive = (session: Session, ids: readonly string[], on = true) => {
     written(on ? session.commands.setField(target, true) : session.commands.clearField(target));
   }
 };
-const newScene = (session: Session) => written(session.commands.createHeading(anchor(session, 0, 0, "C"), "X", "New scene"));
+const newScene = (session: Session, beat: string) => written(session.commands.createHeading(anchor(session, 0, 0, beat), "X", "New scene"));
 const EMPTIED: readonly (readonly [string, (ben: Session) => void, ((ann: Session) => void)?])[] = [
   ["moved to the end", ben => { move(ben, ["B", "C"], null); }],
   ["moved before A", ben => { move(ben, ["B", "C"], "A"); }],
   ["moved to the top of the next scene", ben => { move(ben, ["B", "C"], "D"); }],
-  ["one moved under a new heading's beat", ben => { newScene(ben); move(ben, ["B"], "D"); }],
-  ["one moved to the end past a new heading", ben => { newScene(ben); move(ben, ["B"], null); }],
+  ["one moved below the other, under a new heading", ben => {
+    newScene(ben, "C");
+    written(ben.commands.moveBlocks([{ kind: "beat", id: "B" }], { kind: "heading", id: "H3" }));
+    assert.deepEqual(ben.document().rows.map(beat => beat.id), ["A", "C", "B", "D"]);
+  }],
+  ["both moved to the end of a new scene", ben => {
+    written(ben.commands.removeHeading("H3"));
+    newScene(ben, "D");
+    move(ben, ["B", "C"], null);
+  }],
   ["one moved, then one deleted", ben => { move(ben, ["B"], null); cut(ben, "C"); }],
   ["one deleted, then one moved", ben => { cut(ben, "C"); move(ben, ["B"], null); }],
   ["one moved, the other deleted by Ann", ben => { move(ben, ["B"], null); }, ann => { cut(ann, "C"); }]
