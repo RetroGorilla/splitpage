@@ -498,7 +498,7 @@ function tagEntityDetailHtml(item: PresentedProductionEntry, renaming: boolean, 
       '<dd class="tag-owner-dd">' + ownerField + addPerson + (gear ? '' : more) + personRow + '</dd>' +
       '<dt><label for="' + notesId + '">Notes &amp; links</label></dt>' +
       '<dd class="tag-notes-dd">' +
-        '<textarea class="tag-notes-input ev-field" data-registry-id="' + escapeHtml(item.id || '') + '" id="' + notesId + '" data-key="' + k + '" rows="2" ' +
+        '<textarea class="tag-notes-input ev-field" data-registry-id="' + escapeHtml(item.id || '') + '" id="' + notesId + '" data-key="' + k + '" rows="2" maxlength="2000" ' +
           'placeholder="Reference link, file path, spec, where it’s coming from…">\n' + escapeHtml(item.notes) + '</textarea>' +
       '</dd>' + unmergedTagEditsHtml(item) +
     '</dl>';
@@ -509,7 +509,7 @@ function tagEntityDetailHtml(item: PresentedProductionEntry, renaming: boolean, 
       '<button type="button" class="btn-outline is-small" data-action="tag-rename-save" data-key="' + k + '">Save</button>' +
       '<button type="button" class="tag-quiet-btn" data-action="tag-rename-cancel">Cancel</button></div>' : '') +
     '<label for="' + notesId + '">Notes &amp; links</label>' +
-    '<textarea class="tag-notes-input ev-field" data-registry-id="' + escapeHtml(item.id || '') + '" id="' + notesId + '" data-key="' + k + '" rows="2" placeholder="Reference link, spec, where it is coming from">\n' + escapeHtml(item.notes) + '</textarea>' +
+    '<textarea class="tag-notes-input ev-field" data-registry-id="' + escapeHtml(item.id || '') + '" id="' + notesId + '" data-key="' + k + '" rows="2" maxlength="2000" placeholder="Reference link, spec, where it is coming from">\n' + escapeHtml(item.notes) + '</textarea>' +
     '<div class="prep-notes-tools">' + addPerson + more + '</div>' + personRow +
     '<dl class="prep-untagged">' + untaggedMentionsHtml(item) + unmergedTagEditsHtml(item) + '</dl></div>';
   if (!gear) return dl;
@@ -1191,9 +1191,9 @@ function prepNotice(message: string): void {
   const epoch = p.lifetime.epoch();
   const last = p.undo.last();
   p.notices.showAction(message, "ok", "Undo", () => {
-    if (ports !== p || p.lifetime.epoch() !== epoch || p.undo.last() !== last) return;
-    p.undo.undo();
-    renderProduction();
+    if (ports !== p || p.lifetime.epoch() !== epoch) return;
+    if (p.undo.last() !== last) p.notices.show("Something else has changed since — Ctrl+Z undoes one step at a time.", "warn");
+    else { p.undo.undo(); renderProduction(); }
   });
 }
 

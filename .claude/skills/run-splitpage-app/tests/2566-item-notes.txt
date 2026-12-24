@@ -1,0 +1,83 @@
+# Item notes as a person meets them: the 2,000 limit and its notice, Ctrl+Z in
+# the item pane, deleting your own item, and Undo on a Scene prep notice.
+open
+viewport 1200 850
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.Q=s=>document.querySelector(s);window.note=n=>F.state().productionTags.find(t=>t.name===n).notes||'';window.said=()=>Array.from(document.querySelectorAll('#toast-host .toast:not(.is-leaving)'),t=>t.firstChild.textContent).join('|');window.quiet=()=>{document.getElementById('toast-host').replaceChildren();return true};window.box=()=>Q('#workspace .tag-insp [data-field="notes"]');var tag=(c,n)=>'<span class="tag-anchor" data-tag-cat="'+c+'" data-tag-name="'+n+'" contenteditable="false">'+n+'</span>';F.openFile(new File([JSON.stringify({schema:2,title:'Item notes',paragraphsDecided:true,rows:[{id:'r1',audioText:'One',visualText:tag('prop','Rope')+' and '+tag('vfx','Glow')},{id:'r2',audioText:'Two',visualText:'Wide'}],productionTags:[{id:'t_rope',cat:'prop',name:'Rope'},{id:'t_tripod',cat:'prop',name:'Tripod'},{id:'t_lamp',cat:'prop',name:'Lamp',notes:'x'.repeat(2500)},{id:'t_glow',cat:'vfx',name:'Glow'}],brollShots:[{id:'bs1',name:'Pier',origin:'list'}]})],'item-notes.splitpage'));true
+wait F.state().title==='Item notes'
+expect said()==='The note on “Lamp” was longer than 2,000 characters and was cut to fit.'
+
+# ===== Production > Items: typing and pasting stop at 2,000 and say so =====
+click #btn-production
+click #workspace .sheet-tab[data-view-id="items"]
+click #workspace tr.srow[data-key="prop tripod"]
+wait box()
+click #workspace .tag-insp [data-field="notes"]
+press ab
+key ctrl KeyZ
+expect box().value!=='ab' && note('Tripod')===box().value
+eval box().value='n'.repeat(1996);box().dispatchEvent(new InputEvent('input',{bubbles:true}));box().setSelectionRange(1996,1996);quiet()
+press cd
+expect box().value.length===1998 && said()===''
+press efgh
+expect box().value.length===2000 && said()==='This note is full (2,000 characters). The rest was not added.'
+expect note('Tripod')===box().value
+key ctrl KeyA
+key ctrl KeyC
+key ctrl End
+eval quiet()
+key ctrl KeyV
+expect box().value.length===2000 && note('Tripod')===box().value && said()==='This note is full (2,000 characters). The rest was not added.'
+click #workspace tr.srow[data-key="prop rope"]
+click #workspace tr.srow[data-key="prop tripod"]
+expect box().value.length===2000 && note('Tripod')===box().value
+
+# ===== deleting your own item says nothing about it being gone =====
+eval quiet()
+click #workspace .tag-insp [data-act="remove"]
+click #workspace .tag-insp [data-act="remove"]
+wait said().includes('Deleted Tripod')
+expect !said().includes('is gone')
+
+# ===== Post: Ctrl+Z in File path and notes, and Remove label =====
+click #btn-split
+wait Q('#workspace').hidden
+click #btn-post
+click #workspace .sheet-tab[data-view-id="vfx"]
+click #workspace tr.srow
+wait Q('#workspace .tag-insp [data-field="path"]')
+click #workspace .tag-insp [data-field="path"]
+press edit/glow
+key ctrl KeyZ
+expect Q('#workspace .tag-insp [data-field="path"]').value!=='edit/glow'
+click #workspace .tag-insp [data-field="notes"]
+press slow ramp
+key ctrl KeyZ
+expect box().value!=='slow ramp' && document.activeElement===box()
+eval quiet()
+click #workspace .tag-insp [data-act="remove"]
+click #workspace .tag-insp [data-act="remove"]
+expect !said().includes('is gone')
+
+# ===== the B-roll panel's Note box =====
+click #btn-split
+wait Q('#workspace').hidden
+jsclick #btn-broll
+wait Q('#broll-list .broll-row-main')
+jsclick #broll-list .broll-row-main[data-id="bs1"]
+wait Q('#broll-list .broll-notes-input')
+eval var n=Q('#broll-list .broll-notes-input');n.focus();n.value='b'.repeat(1999);n.setSelectionRange(1999,1999);quiet()
+press yz
+expect Q('#broll-list .broll-notes-input').value.length===2000 && said()==='This note is full (2,000 characters). The rest was not added.'
+shot item-notes-full
+jsclick #btn-broll
+
+# ===== Scene prep: the notice's Undo takes the change back =====
+click #rows .tag-anchor
+wait Q('#production-list [data-prep="scene"]')
+eval Q('#production-modes [data-group="prep"]').click();['scene','beat'].forEach(k=>document.querySelectorAll('#production-list [data-prep="'+k+'"][aria-expanded="false"]').forEach(b=>{if(!Q('#production-list .prep-film-input'))b.click()}));quiet()
+jsclick #production-list .prep-film-input
+expect F.state().rows[0].status==='shot'
+jsclick #toast-host .toast-action
+wait F.state().rows[0].status!=='shot'
+quit

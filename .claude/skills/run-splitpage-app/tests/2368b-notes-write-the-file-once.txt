@@ -26,7 +26,7 @@ wait !!Q('#workspace .tag-insp [data-field="notes"]')
 click #workspace .tag-insp [data-field="notes"]
 eval window.drawn=Q('#workspace .tag-insp [data-field="notes"]');document.activeElement.setSelectionRange(0,document.activeElement.value.length);written=0;document.activeElement===drawn
 press ask Mara first
-expect written===0&&!drawn.isConnected&&document.activeElement===Q('#workspace .tag-insp [data-field="notes"]')&&document.activeElement.value==='ask Mara first'
+expect written===0&&drawn.isConnected&&document.activeElement===Q('#workspace .tag-insp [data-field="notes"]')&&document.activeElement.value==='ask Mara first'
 wait written===1
 press , then Jon
 expect written===1
