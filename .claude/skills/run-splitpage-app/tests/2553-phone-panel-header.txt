@@ -1,0 +1,122 @@
+# On a phone, bringing an item into view in a side panel scrolls the panel's list and
+# never the panel itself, so the title and Close stay on the screen (#2552 follow-up).
+
+open
+viewport 390 844 mobile
+goto /index.html
+wait document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.Q=s=>document.querySelector(s);window.box=s=>Q(s).getBoundingClientRect();true
+eval window.tag=n=>'<span class="tag-anchor" data-tag-cat="prop" data-tag-name="'+n+'" contenteditable="false">'+n+'</span>';F.openFile(new File([JSON.stringify({schema:5,title:'Panels',paragraphsDecided:true,productionTags:[...Array(8)].map((_,i)=>({id:'t'+i,cat:'prop',name:'item'+i,notes:'',status:'needed',owner:''})),rows:[...Array(8)].map((_,i)=>({id:'r'+i,visualText:'Take the '+tag('item'+i)+' now<br><span class="broll-key" data-broll-id="s'+i+'" contenteditable="false">B-roll:</span> shot number '+i,audioText:'Line <span class="cmt-anchor" data-cmt="c'+i+'">said '+i+'</span>',broll:[...Array(3)].map((_,k)=>({id:'b'+i+k,text:'Shot '+i+k,status:'needed'}))})),comments:[...Array(8)].map((_,i)=>({id:'c'+i,rowId:'r'+i,field:'audioText',quotedText:'said '+i,author:'Sam',body:'A note about line '+i,resolved:false,createdAt:1700000000000+i,replies:[]}))})],'panels.splitpage'));true
+wait F.state().title==='Panels'
+# show() is true once the item can be tapped: closing a panel corrects the page's scroll a frame later
+# the title and Close inside the screen, the panel unscrolled, and the item inside its list
+eval window.kept=(p,close)=>{const r=box(close),h=box(p+' .comments-panel-head');return Q(p).scrollTop===0&&scrolls(p)&&h.top>=0&&r.top>=0&&r.right<=innerWidth&&!!document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.closest(close)};window.scrolls=p=>{Q(p).scrollTop=40;const y=Q(p).scrollTop;Q(p).scrollTop=0;return y===0};window.inList=(item,list)=>{const e=Q(item)?.getBoundingClientRect(),l=box(list);return !!e&&e.height>0&&e.top<l.bottom-20&&e.bottom>l.top+20};window.at=s=>{const r=box(s);return {x:r.left+Math.min(8,r.width/2),y:r.top+Math.min(8,r.height/2)}};window.show=s=>{const p=at(s);if(document.elementFromPoint(p.x,p.y)?.closest(s))return true;Q(s).scrollIntoView({block:'center',behavior:'instant'});return false};true
+
+# --- 390 x 844 --------------------------------------------------------------------
+# Production
+still scrollY
+wait show('#rows .row[data-id="r1"] .tag-anchor')
+still scrollY
+wait show('#rows .row[data-id="r1"] .tag-anchor')
+mouse click at('#rows .row[data-id="r1"] .tag-anchor')
+wait !Q('#production-panel').hidden
+still Q('#production-list').scrollTop
+expect kept('#production-panel','#production-close')
+expect inList('#production-list .is-expanded, #production-list [data-key="prop item1"]','#production-list')
+click #production-close
+wait !document.querySelector('.comments-panel:not([hidden])')
+still scrollY
+wait show('#rows .row[data-id="r6"] .tag-anchor')
+still scrollY
+wait show('#rows .row[data-id="r6"] .tag-anchor')
+mouse click at('#rows .row[data-id="r6"] .tag-anchor')
+wait !Q('#production-panel').hidden
+still Q('#production-list').scrollTop
+expect kept('#production-panel','#production-close')
+expect inList('#production-list .is-expanded, #production-list [data-key="prop item6"]','#production-list')
+click #production-close
+wait !document.querySelector('.comments-panel:not([hidden])')
+# Comments
+still scrollY
+wait show('#rows .cmt-anchor[data-cmt="c6"]')
+still scrollY
+wait show('#rows .cmt-anchor[data-cmt="c6"]')
+mouse click at('#rows .cmt-anchor[data-cmt="c6"]')
+wait !Q('#comments-panel').hidden
+still Q('#comments-list').scrollTop
+expect kept('#comments-panel','#comments-panel-close')
+expect inList('.comment-card[data-id="c6"]','#comments-list')
+click #comments-panel-close
+wait Q('#comments-panel').hidden
+# B-roll, from the shot in the Production panel
+still scrollY
+wait show('#rows .row[data-id="r6"] .tag-anchor')
+still scrollY
+wait show('#rows .row[data-id="r6"] .tag-anchor')
+mouse click at('#rows .row[data-id="r6"] .tag-anchor')
+wait !!Q('#production-list [data-prep="shot"]')
+still Q('#production-list').scrollTop
+click #production-list [data-prep="shot"]
+wait !Q('#broll-panel').hidden
+still Q('#broll-list').scrollTop
+expect kept('#broll-panel','#broll-close')
+expect inList('.broll-row-main[data-id="s6"]','#broll-list')
+click #broll-close
+wait !document.querySelector('.comments-panel:not([hidden])')
+
+# --- 320 x 640, in a shared script --------------------------------------------------
+viewport 320 640 mobile
+eval S.enter()
+wait S.read().peer!==null && !!Q('#rows .row[data-id="r6"] .tag-anchor')
+# Production
+still scrollY
+wait show('#rows .row[data-id="r1"] .tag-anchor')
+still scrollY
+wait show('#rows .row[data-id="r1"] .tag-anchor')
+mouse click at('#rows .row[data-id="r1"] .tag-anchor')
+wait !Q('#production-panel').hidden
+still Q('#production-list').scrollTop
+expect kept('#production-panel','#production-close')
+expect inList('#production-list .is-expanded, #production-list [data-key="prop item1"]','#production-list')
+click #production-close
+wait !document.querySelector('.comments-panel:not([hidden])')
+still scrollY
+wait show('#rows .row[data-id="r6"] .tag-anchor')
+still scrollY
+wait show('#rows .row[data-id="r6"] .tag-anchor')
+mouse click at('#rows .row[data-id="r6"] .tag-anchor')
+wait !Q('#production-panel').hidden
+still Q('#production-list').scrollTop
+expect kept('#production-panel','#production-close')
+expect inList('#production-list .is-expanded, #production-list [data-key="prop item6"]','#production-list')
+click #production-close
+wait !document.querySelector('.comments-panel:not([hidden])')
+# Comments
+still scrollY
+wait show('#rows .cmt-anchor[data-cmt="c6"]')
+still scrollY
+wait show('#rows .cmt-anchor[data-cmt="c6"]')
+mouse click at('#rows .cmt-anchor[data-cmt="c6"]')
+wait !Q('#comments-panel').hidden
+still Q('#comments-list').scrollTop
+expect kept('#comments-panel','#comments-panel-close')
+expect inList('.comment-card[data-id="c6"]','#comments-list')
+click #comments-panel-close
+wait Q('#comments-panel').hidden
+# B-roll, from the shot in the Production panel
+still scrollY
+wait show('#rows .row[data-id="r6"] .tag-anchor')
+still scrollY
+wait show('#rows .row[data-id="r6"] .tag-anchor')
+mouse click at('#rows .row[data-id="r6"] .tag-anchor')
+wait !!Q('#production-list [data-prep="shot"]')
+still Q('#production-list').scrollTop
+click #production-list [data-prep="shot"]
+wait !Q('#broll-panel').hidden
+still Q('#broll-list').scrollTop
+expect kept('#broll-panel','#broll-close')
+expect inList('.broll-row-main[data-id="s6"]','#broll-list')
+click #broll-close
+wait !document.querySelector('.comments-panel:not([hidden])')
+expect S.leave().ok
+quit
