@@ -92,6 +92,8 @@ function harness(start: { running?: boolean; unsaved?: boolean; hasDraft?: boole
       restore: () => ({ document: doc, forkedFrom: null, kept: Promise.resolve(false) })
     },
     documents: { open: () => Promise.resolve(true) },
+    writeOpenBoxes: () => true,
+    openBoxNames: () => ["the length of beat 1"],
     resetProductionPanel: () => { log.push("resetPanel"); },
     pictures: { persist: () => Promise.resolve([]), inline: (json) => json },
     files: { handle: () => ({ getFile: () => Promise.reject(new Error("no file")) }), parse: () => Promise.resolve(null) },
@@ -1599,6 +1601,46 @@ test("an unawaited document open that rejects surfaces once as an unhandled reje
     for (const handler of runner) process.on("unhandledRejection", handler);
     drafts.dispose();
   }
+});
+
+for (const kind of ["untitled", "import", "file"]) {
+  test("a draft of an " + kind + " script is kept while a box holds words that cannot be written, and is restored once it does not", async () => {
+    const h = harness();
+    let written = false;
+    const file = { name: "pilot.splitpage", lastModified: 4 };
+    const drafts = mount({ ...h.ports, writeOpenBoxes: () => { h.log.push("boxes"); return written; },
+      files: { handle: () => ({ getFile: () => Promise.resolve(file) }),
+        parse: () => Promise.resolve({ state: restoreVersion("Mine"), kind: "splitpage", docIdEmbedded: true }) } as DraftsPorts["files"],
+      documents: { open: () => { h.log.push("open"); return Promise.resolve(true); } } });
+    try {
+      const taken = { ...takenFileDraft(), header: { origin: { kind }, docIdWrittenOut: false } };
+      const before = h.state.current;
+      assert.equal(await drafts.applyTaken(taken), "kept");
+      assert.deepEqual(h.restoreDone, ["kept-after-edit"]);
+      assert.equal(h.state.current, before);
+      assert.match(h.toasts.at(-1)?.message ?? "", /the length of beat 1\. .*They have been kept\.$/);
+      assert.deepEqual(["resetPanel", "recover", "open"].filter((step) => h.log.includes(step)), []);
+      written = true;
+      h.log.length = 0;
+      assert.notEqual(await drafts.applyTaken(taken), "kept");
+      const replaced = h.log.findIndex((step) => ["resetPanel", "recover", "open"].includes(step));
+      assert.ok(replaced > h.log.indexOf("boxes") && h.log.includes("boxes"), "the boxes are written before the script goes");
+    } finally { drafts.dispose(); }
+  });
+}
+
+test("a file draft is kept when words that cannot be written are typed while its undo point is stored", async () => {
+  const h = harness();
+  let calls = 0;
+  const file = { name: "pilot.splitpage", lastModified: 4 };
+  const drafts = mount({ ...h.ports, writeOpenBoxes: () => ++calls < 3,
+    files: { handle: () => ({ getFile: () => Promise.resolve(file) }),
+      parse: () => Promise.resolve({ state: restoreVersion("Disk"), kind: "splitpage", docIdEmbedded: true }) } as DraftsPorts["files"],
+    documents: { open: () => { h.log.push("open"); return Promise.resolve(true); } } });
+  try {
+    assert.equal(await drafts.applyTaken(takenFileDraft()), "kept");
+    assert.equal(h.log.includes("open"), false);
+  } finally { drafts.dispose(); }
 });
 
 const SEQUENCE_OPS = ["edit", "noteChange", "flush", "flushKeep", "fireTimers", "writeOk", "writeFails", "storeLost", "storeBack",

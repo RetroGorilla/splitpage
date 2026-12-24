@@ -13,13 +13,14 @@ import { UNDO_LABELS } from "../session/apply-merge.ts";
 import { undoPointTicket } from "../session/apply-merge.ts";
 import type { UndoPointTicket } from "../session/apply-merge.ts";
 import {
-  EDITED_WHILE_RESTORING_NOTICE, KEPT_NOTICE, RESTORE_FAILED_NOTICE, alreadySavedNotice, differentScriptCopy, draftReasonFor, draftRefId,
+  RESTORE_FAILED_NOTICE, alreadySavedNotice, differentScriptCopy, draftReasonFor, draftRefId,
   importCopy, mergedFileNotice, missingFileCopy, missingFileName, restoredFileNotice, sameDocContent as sameDraftContent,
   takenDraftFate, unreadableFileCopy, untitledRestoredNotice
 } from "./draft-restore.ts";
 import { desktopDraftOrigin, draftOriginSignature, draftPayloadFor, draftRefsFor, draftRefusal } from "./draft-origin.ts";
 import type { DraftOrigin, DraftPayload } from "./draft-origin.ts";
 import type { DraftRestoreOutcome, HeaderedDraft, TakenDraft, TakenOrigin } from "./draft-restore.ts";
+import { createKeptDraft } from "./kept-draft.ts";
 import { createUnsavedCopies } from "./unsaved-copy.ts";
 import { DRAFTS_DETACHED, DRAFTS_NOT_KEPT } from "./drafts-ports.ts";
 import type { DraftDetach, DraftDetachRefusal, DraftFile, DraftFlush, DraftOpening, DraftParsedFile, DraftsMount, DraftsPorts } from "./drafts-ports.ts";
@@ -79,6 +80,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
 
   const unsavedCopies = createUnsavedCopies(live, function () { return ports !== null; });
   const recoverAsCopy = unsavedCopies.recover;
+  const keptDraft = createKeptDraft(live);
   let draftOnDisk = false;
 
   const draftTiming: DraftTiming = {
@@ -456,11 +458,6 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     return sameDraftContent(a, b, migrateRows);
   }
 
-  function keptForNextLaunch(): DraftRestoreOutcome {
-    showToast(KEPT_NOTICE, "warn", true);
-    return "kept";
-  }
-
   async function restoreFileDraft(t: HeaderedDraft, mine: ValidatedDocument, base: ValidatedDocument | null, origin: TakenOrigin, ctx: OperationContext): Promise<DraftRestoreOutcome> {
     const missingName = missingFileName(mine, origin);
 
@@ -470,8 +467,10 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     let file: DraftFile | null;
     try { file = await handle.getFile(); } catch (e) { file = null; }
     const parsed = file ? await parseProjectFileState(file) : null;
-    if (!stillRestoring(ctx)) return keptForNextLaunch();
+    if (!stillRestoring(ctx)) return keptDraft.forNextLaunch();
     if (draftEntryRefused()) return "kept";
+    const held = keptDraft.whileBoxesHoldWords();
+    if (held) return held;
     if (!file || !parsed || parsed.error) return recoverAsCopy(t, unreadableFileCopy(missingName), mine);
 
     const disk = parsed.state;
@@ -505,12 +504,11 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     keepSnapshot("Your unsaved changes, recovered", prepared.mine);
     // why: the file opens only once its undo point is stored, so nothing can be typed into it before the merge lands
     if (undoPoint?.done) await Promise.resolve(undoPoint.done).then(null, () => undefined);
-    if (!stillRestoring(ctx)) return keptForNextLaunch();
+    if (!stillRestoring(ctx)) return keptDraft.forNextLaunch();
     if (draftEntryRefused()) return "kept";
-    if (saveChanges() !== editsBeforeBackup) {
-      showToast(EDITED_WHILE_RESTORING_NOTICE, "warn", true);
-      return "kept-after-edit";
-    }
+    const heldSince = keptDraft.whileBoxesHoldWords();
+    if (heldSince) return heldSince;
+    if (saveChanges() !== editsBeforeBackup) return keptDraft.afterEdit();
 
     void countRestore(openDocument(opening));
     const diskCopy = cloneState(disk);
@@ -527,7 +525,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
         sticky: true
       }
     });
-    if (merged && (merged.replaced || merged.reason !== undefined)) return keptForNextLaunch();
+    if (merged && (merged.replaced || merged.reason !== undefined)) return keptDraft.forNextLaunch();
     documentLocation().markWrittenOut(!!t.header.docIdWrittenOut);
     return "merged";
   }
@@ -556,6 +554,8 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     }
     const ctx = captureRestore();
     const { draft, mine, base, origin } = fate;
+    const held = keptDraft.whileBoxesHoldWords();
+    if (held) return held;
 
     if (fate.route === "file") return await restoreFileDraft(draft, mine, base, origin, ctx);
     if (fate.route === "import") return recoverAsCopy(draft, importCopy(origin), mine);

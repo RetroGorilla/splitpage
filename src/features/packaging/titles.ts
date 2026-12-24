@@ -1,7 +1,7 @@
 import { TITLE_MAX } from "../../core/document/packaging.ts";
 import type { PackagingTitle } from "../../core/document/packaging.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
-import { openBoxGroup, showStored, touched } from "../common/open-boxes.ts";
+import { boxName, openBoxGroup, showStored, touched } from "../common/open-boxes.ts";
 import type { TextBox } from "../common/open-boxes.ts";
 import { element, icon, iconButton, keepFieldFocus, reconcile, targetIndex } from "./parts.ts";
 import type { PackagingContext } from "./parts.ts";
@@ -130,8 +130,9 @@ export function createPackagingTitles(ctx: PackagingContext): PackagingTitles {
   }
 
   const boxes = openBoxGroup<TextBox>(
-    { boxes: () => [titleInput], adds: true, commit: addTitle },
-    { boxes: () => titleList.querySelectorAll<TextBox>(".pk-title-text"), commit: commitTitle }
+    { boxes: () => [titleInput], adds: true, name: () => boxName("the new title", "", "Packaging"), commit: addTitle },
+    { boxes: () => titleList.querySelectorAll<TextBox>(".pk-title-text"),
+      name: box => boxName("the title", titleOf(box.closest<HTMLElement>(".pk-title")?.dataset.id ?? null)?.text, "Packaging"), commit: commitTitle }
   );
 
   function onClick(event: MouseEvent): void {

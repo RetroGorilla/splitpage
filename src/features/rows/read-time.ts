@@ -125,7 +125,11 @@ function saveOpenLength(input: HTMLInputElement) {
   if (same || setBeatLength(ed.rowId, secs)) ed.prefill = input.defaultValue = text;
 }
 
-const lengthBoxes = openBoxGroup({ boxes: () => editing ? [editing.input] : [], commit: saveOpenLength });
+function lengthName() {
+  return "the length of beat " + ((ports as ReadTimePortUse).document.numbering().beats[editing?.rowId ?? ""]?.full ?? "");
+}
+
+const lengthBoxes = openBoxGroup({ boxes: () => editing ? [editing.input] : [], name: lengthName, commit: saveOpenLength });
 
 function teardown(ed: ReadTimeEditor) {
   ed.input.removeEventListener("keydown", onEditorKeydown);

@@ -49,7 +49,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
     scope: () => lastCtx?.scope ?? null
   };
   const inspector: TagSheetInspector = createTagSheetInspector(ports, nav);
-  const inspectorIdentity = { inspectorRecord: inspector.record, inspectorKey: inspector.keyFor, inspectorRemoved: inspector.removed };
+  const inspectorIdentity = { inspectorRecord: inspector.record, inspectorKey: inspector.keyFor, inspectorRemoved: inspector.removed, inspectorClosed: inspector.closed };
   const boxes: OpenBoxGroup[] = [inspector.boxes];
   const stopReplaced = ports.document.onReplaced(() => {
     while (lifetimes.length) lifetimes.pop()?.dispose();
@@ -119,7 +119,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
     let draft: { docId: string | null; form: HTMLFormElement | null } | null = null;
     if (opts.add) {
       clearDrafts.push(() => { draft = null; });
-      boxes.push(addFormBoxes(() => draft?.form, opts.add));
+      boxes.push(addFormBoxes("the new " + (id === "people" ? "person" : "item") + " in " + label, () => draft?.form, opts.add));
     }
     return {
       id, label,

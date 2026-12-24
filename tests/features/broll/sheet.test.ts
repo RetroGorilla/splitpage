@@ -112,6 +112,7 @@ function fixture(scriptProp = false) {
         : entry),
       settledId: id => id,
       addBrollProp: (id, name) => recordCommandRun(edits, addShotPropCommand(id, name)),
+      brollNameFits: () => true,
       renameBrollInScript: (entry, name) => {
         renamed.push([entry.id, name]);
         const rec = doc.brollShots.find(r => r.id === entry.id);
