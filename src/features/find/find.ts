@@ -31,6 +31,7 @@ import { idMap } from "../../core/document/id-map.ts";
 import { beatPos } from "../../core/flow/flow.ts";
 import { escapeHtml, withoutLoneSurrogates } from "../../core/document/text-policy.ts";
 import { replaceText } from "../../core/text/edits.ts";
+import { showReplacementNotice } from "./replacement-notice.ts";
 import { toHtml } from "../../core/text/html.ts";
 import { cleanText, isMediaRun, projection } from "../../core/text/runs.ts";
 import type { Run } from "../../core/text/runs.ts";
@@ -367,18 +368,13 @@ export function replaceAll() {
     return n + countInTags(read(row.visualText as string), needle, (ports as FindRuntimePorts).options.matchesCase()) +
                countInTags(read(row.audioText as string), needle, (ports as FindRuntimePorts).options.matchesCase());
   }, 0);
-  const tagNote = inTags
-    ? " · " + inTags + " left inside tag" + (inTags === 1 ? "" : "s") + " — change those in the script or in Production"
-    : "";
   if (!total || !applySplitReplacement("replace-all", doc => replacedAll(doc).rewrites)) {
-    (ports as FindRuntimePorts).notices.show(inTags
-      ? "Only found inside tags — change the tag in the script or in Production."
-      : "Nothing to replace.", "warn");
+    showReplacementNotice((ports as FindRuntimePorts).notices, 0, inTags);
     return;
   }
   refreshFindMatches(false);
   revealFindMatch();
-  (ports as FindRuntimePorts).notices.show("Replaced " + total + " match" + (total === 1 ? "" : "es") + tagNote, "ok");
+  showReplacementNotice((ports as FindRuntimePorts).notices, total, inTags);
 }
 
 function replaceWriterMatches(all: boolean) {
@@ -396,7 +392,7 @@ function replaceWriterMatches(all: boolean) {
   refreshFindMatches(!all);
   if (!all && matches[0]) advanceWriterAfterReplace(matches[0], replacement);
   revealFindMatch();
-  if (all) (ports as FindRuntimePorts).notices.show("Replaced " + matches.length + " match" + (matches.length === 1 ? "" : "es"), "ok");
+  if (all) showReplacementNotice((ports as FindRuntimePorts).notices, matches.length);
 }
 
 function advanceWriterAfterReplace(match: WriterSearchMatch, replacement: string) {
@@ -425,21 +421,16 @@ function replaceNativeMatches(all: boolean) {
   const writerMatch = writerFind && !all ? writerMatches[findIndex] : undefined;
   const splitMatch = !writerFind && !all ? findMatches[findIndex] : undefined;
   writerFindUpdating = true;
-  let changed;
-  try { changed = nativeReplace(all ? null : findIndex, replacement); }
+  let result;
+  try { result = nativeReplace(all ? null : findIndex, replacement); }
   finally { writerFindUpdating = false; }
-  if (changed === null) return;
+  if (result === null) return;
+  const { changed, left, reason } = result;
   refreshFindMatches(!all);
   if (changed && writerMatch) advanceWriterAfterReplace(writerMatch, replacement);
   if (changed && splitMatch) advanceSplitAfterReplace(splitMatch, replacement);
   revealFindMatch();
-  if (!all) return;
-  if (!changed) {
-    (ports as FindRuntimePorts).notices.show(inTags ? "Only found inside tags — change the tag in the script or in Production." : "Nothing to replace.", "warn");
-    return;
-  }
-  const tagNote = !writerFind && inTags ? " · " + inTags + " left inside tag" + (inTags === 1 ? "" : "s") + " — change those in the script or in Production" : "";
-  (ports as FindRuntimePorts).notices.show("Replaced " + changed + " match" + (changed === 1 ? "" : "es") + tagNote, "ok");
+  if (all) showReplacementNotice((ports as FindRuntimePorts).notices, changed, changed && writerFind ? 0 : inTags, left, reason);
 }
 
 function toggleFindVisuals() {

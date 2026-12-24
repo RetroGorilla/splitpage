@@ -25,6 +25,7 @@ import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { onPainted } from "../features/rows/render.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { soloUndo } from "./_solo-undo.mjs";
+import { LONG_DEMO } from "../starters/index.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -528,3 +529,31 @@ test("solo Format 4 Replace all takes the right words after a tag rename moved t
   document.getElementById("find-replace-all").click();
   assert.deepEqual(currentDocument().rows.map(row => row.audioText.replace(/<[^>]*>/g, "")), ["pot Very tall mug pot", "pot"]);
 });
+
+for (const [needle, count, shot] of [["the", 196, "bs_ld_01"], ["and", 61, "bs_ld_05"]]) {
+  test(`solo Format 4 Replace all replaces "${needle}" in the demo, including B-roll descriptions`, t => {
+    resetToLegacy();
+    setSoloFormat4Enabled(true);
+    adoptReplacement(migrateRows(structuredClone(LONG_DEMO.state)));
+    t.after(() => {
+      document.getElementById("find-close").click();
+      resetToLegacy();
+    });
+    assert.equal(nativeEditorActive(), true);
+    const view = () => currentDocument().rows.map(({ audioText, visualText }) => [audioText, visualText]);
+    const before = view();
+    assert.equal(appActions.invoke("find", "menu").kind, "ran");
+    const input = document.getElementById("find-input");
+    input.value = needle;
+    input.dispatchEvent(new window.Event("input", { bubbles: true }));
+    assert.equal(document.getElementById("find-count").textContent, `1 of ${count}`);
+    document.getElementById("replace-input").value = "XYZ";
+    document.getElementById("find-replace-all").click();
+    const description = currentDocument().rows.find(row => row.visualText.includes(shot)).visualText;
+    assert.match(description, new RegExp(`data-broll-id="${shot}"[^>]*>B-roll:</span>[^<]*XYZ`));
+    assert.equal((view().flat().join(" ").match(/XYZ/g) ?? []).length, count);
+    document.getElementById("find-close").click();
+    sharedUndoRoute().replay("undo");
+    assert.deepEqual(view(), before);
+  });
+}
