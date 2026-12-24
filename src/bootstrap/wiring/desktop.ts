@@ -16,6 +16,7 @@ import { owned } from "../../features/routing/owned.ts";
 import { documentIdentity } from "./ports/document-identity-controls.ts";
 import { awaitHandedDocument, flushSharedDesktopCopy, handDesktopTo, handedDocumentSettled, legacyDesktopDocumentPorts, notifyDesktopDocumentState, startDesktopDocumentState } from "./desktop-owners.ts";
 import { draftsTesting } from "./drafts.ts";
+import { leftWordsUnstored } from "./not-saved-copies.ts";
 import { flushDraftNow } from "./recovery-owners.ts";
 import { openBoxes, saveDoc } from "./save-owners.ts";
 import { documentOpenings, openDocument } from "./transition-owners.ts";
@@ -88,7 +89,7 @@ const desktopTestHooks = typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAG
 
 export function mountDesktopFeature(): DesktopMount {
   return desktop.replace(() => {
-    const stopState = startDesktopDocumentState(legacyDesktopDocumentPorts({ isPristineSeedDocument: () => historyOwner().isPristineSeedDocument() }));
+    const stopState = startDesktopDocumentState(legacyDesktopDocumentPorts({ isPristineSeedDocument: () => historyOwner().isPristineSeedDocument() }, leftWordsUnstored));
     let mounted: DesktopMount;
     try {
       if (presence.running()) wireDesktopBlobs(desktopPort());

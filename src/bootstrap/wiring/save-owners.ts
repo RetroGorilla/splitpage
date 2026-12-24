@@ -238,6 +238,10 @@ export function savesWriting(): readonly ActiveWrite[] {
   return started ? started.coordinator.writing() : [];
 }
 
+export function onFileWritten(listener: (write: ActiveWrite) => void): () => void {
+  return running().onWritten(listener);
+}
+
 export function savesWritingInPlace(): readonly InPlaceWrite[] {
   return started ? started.coordinator.writingInPlace() : [];
 }

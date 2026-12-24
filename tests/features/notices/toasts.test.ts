@@ -139,6 +139,32 @@ test("a sticky action toast can be dismissed without running its action", () => 
   assert.equal(ran, 0);
 });
 
+test("only the dismiss button answers for an action notice", (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { host, toasts } = setup();
+  let dismissed = 0, opened = 0;
+  const offer = (sticky = true) => toasts.showAction("Recovery", "warn", "Open", () => { opened++; }, sticky, undefined, () => { dismissed++; });
+
+  offer(false);
+  t.mock.timers.tick(6000);
+  t.mock.timers.tick(220);
+  assert.equal(host.children.length, 0);
+  offer().dismiss();
+  offer();
+  host.lastElementChild?.querySelector<HTMLButtonElement>(".toast-action")?.click();
+  assert.deepEqual([opened, dismissed], [1, 0]);
+
+  const notice = offer();
+  const close = host.lastElementChild?.querySelector<HTMLButtonElement>(".toast-dismiss");
+  assert.ok(close);
+  toasts.show("Another notice", "ok");
+  t.mock.timers.tick(7000);
+  assert.equal(notice.isConnected, true);
+  close.click();
+  close.click();
+  assert.deepEqual([opened, dismissed], [1, 1]);
+});
+
 test("a plain toast has a keyboard focusable dismiss button", () => {
   const { host, toasts } = setup();
   toasts.show("Saved", "ok");

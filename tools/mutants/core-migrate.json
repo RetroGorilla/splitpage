@@ -50,7 +50,7 @@
     {"label":"row-audio-always-legacy","file":"src/core/migrate.ts","find":"r.audioText = sanitize(legacy ? legacyMdToHtml(r.audioText || \"\") : textOf(r.audioText || \"\"));","replace":"r.audioText = sanitize(legacyMdToHtml(r.audioText || \"\"));"},
     {"label":"row-visual-not-sanitized","file":"src/core/migrate.ts","find":"r.visualText = sanitize(legacy","replace":"r.visualText = (legacy"},
     {"label":"row-audio-not-sanitized","file":"src/core/migrate.ts","find":"r.audioText = sanitize(legacy","replace":"r.audioText = (legacy"},
-    {"label":"row-legacy-image-ignored","file":"src/core/document/gallery.ts","find":"const interned = legacyImage ? images.fromDataUrl(legacyImage) : null;","replace":"const interned = null;"},
+    {"label":"row-legacy-image-ignored","file":"src/core/document/gallery.ts","find":"const interned = ingestStoredImage(row.visualImage, images);","replace":"const interned = null;"},
     {"label":"row-image-ref-dropped","file":"src/core/document/gallery.ts","find":"row.imageRef = interned || normalizeImageRef(row.imageRef) || null;","replace":"row.imageRef = interned || null;"},
     {"label":"row-image-ref-order","file":"src/core/document/gallery.ts","find":"row.imageRef = interned || normalizeImageRef(row.imageRef) || null;","replace":"row.imageRef = normalizeImageRef(row.imageRef) || interned || null;"},
     {"label":"row-image-ref-unnormalized","file":"src/core/document/gallery.ts","find":"row.imageRef = interned || normalizeImageRef(row.imageRef) || null;","replace":"row.imageRef = interned || (row.imageRef as never) || null;"},

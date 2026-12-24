@@ -4,6 +4,7 @@ import { withDocumentPorts, migrateRows } from "../document-ports.ts";
 import { migrateDocument as migrateDocumentWith } from "../../core/migrate.ts";
 import type { DocumentOrigin } from "../../core/migrate.ts";
 import type { GalleryOverflow, ReportGalleryOverflow } from "../../core/document/gallery.ts";
+import type { PreparedImageLookup } from "../../core/document/media.ts";
 import { galleryOverflowNotice } from "../../application/effects/gallery-overflow.ts";
 import { STATE_FIELDS } from "../../core/merge/state-fields.ts";
 import { cloneState } from "../../core/document/clone.ts";
@@ -11,10 +12,10 @@ import { neverWrittenOut } from "../../application/recovery/pristine.ts";
 import { defaultState } from "../../adapters/page/page-shell.ts";
 import { notices } from "../wiring/ports/effects.ts";
 
-export function migrateDocument(raw: unknown, origin?: DocumentOrigin | null, onGalleryOverflow?: ReportGalleryOverflow) {
+export function migrateDocument(raw: unknown, origin?: DocumentOrigin | null, onGalleryOverflow?: ReportGalleryOverflow, pictures?: PreparedImageLookup) {
   return withDocumentPorts(STATE_FIELDS, function (ports) {
     return migrateDocumentWith(raw, origin, onGalleryOverflow ? { ...ports, onGalleryOverflow } : ports);
-  });
+  }, undefined, pictures);
 }
 
 export async function loadInitialState(pristine: boolean) {
