@@ -126,7 +126,6 @@
   cursor: grab;
   user-select: none;
   font-family: var(--font-display);
-  font-variant-ligatures: none;
   font-weight: 500;
   font-variant-numeric: tabular-nums;
   white-space: nowrap;
@@ -157,7 +156,6 @@ body.is-scene-selecting #rows, body.is-scene-selecting #rows * {
 .row-rail {
   text-align: right;
   font-family: var(--font-display);
-  font-variant-ligatures: none;
   font-size: calc(14px * var(--script-scale));
   line-height: calc(29px * var(--script-scale));
   font-weight: 500;

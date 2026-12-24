@@ -13,7 +13,7 @@
   }
   .history-list { display: flex; flex-direction: column; gap: var(--space-8); }
   .history-empty { margin: 0; padding: var(--space-8) var(--space-20); font-size: 13px; line-height: 1.5; color: var(--text-faint); }
-  .history-fig { font-family: var(--font-display); font-variant-ligatures: none; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .history-fig { font-family: var(--font-display); font-weight: 500; font-variant-numeric: tabular-nums; }
   .history-none { color: var(--text-faint); }
 
   .history-day-head {
@@ -39,7 +39,7 @@
   .history-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .history-time {
     flex: none; width: 46px;
-    font-family: var(--font-display); font-variant-ligatures: none; font-weight: 500; font-size: 14px; line-height: 20px;
+    font-family: var(--font-display); font-weight: 500; font-size: 14px; line-height: 20px;
     font-variant-numeric: tabular-nums;
     color: var(--text-faint);
     white-space: nowrap;

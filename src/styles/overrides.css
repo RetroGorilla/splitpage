@@ -146,7 +146,6 @@
   background: transparent;
   color: var(--text);
   font-family: var(--font-display);
-  font-variant-ligatures: none;
   font-size: 12px;
   line-height: 14px;
   font-weight: 500;
@@ -321,7 +320,6 @@
   border-radius: 3px;
   background: var(--surface);
   font-family: var(--font-display);
-  font-variant-ligatures: none;
   font-size: 11px;
   line-height: 16px;
   font-weight: 450;

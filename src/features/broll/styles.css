@@ -6,7 +6,7 @@
     margin-right: var(--space-6);
     border: 1px solid var(--broll);
     border-radius: 3px;
-    font-family: var(--font-display); font-variant-ligatures: none; font-size: 11px; line-height: 16px; font-weight: 500;
+    font-family: var(--font-display); font-size: 11px; line-height: 16px; font-weight: 500;
     color: var(--broll);
     vertical-align: 2px;
     cursor: pointer;
@@ -45,7 +45,7 @@
   .broll-summary { display: flex; align-items: center; gap: var(--space-12); min-width: 0; }
   .broll-summary:empty { display: none; }
   .broll-summary-line { font-size: 13px; line-height: 16px; color: var(--text-faint); }
-  .broll-summary-n { font-family: var(--font-display); font-variant-ligatures: none; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .broll-summary-n { font-family: var(--font-display); font-weight: 500; font-variant-numeric: tabular-nums; }
   .broll-bar { display: flex; gap: var(--seg-gap, 2px); flex: none; width: 56px; height: 4px; }
   .broll-bar-seg { flex: 1 1 0; min-width: 0; border-radius: 2px; background: var(--border); }
   .broll-bar-seg.is-shot { background: var(--broll); }
@@ -90,7 +90,7 @@
     padding: var(--space-6) var(--space-10); cursor: pointer;
   }
   .broll-chip:not(.panel-tab):hover { color: var(--text); border-color: var(--text-faint); }
-  .broll-chip:not(.panel-tab) .broll-chip-n { font-family: var(--font-display); font-variant-ligatures: none; font-size: 11px; font-weight: 500; color: var(--text-faint); }
+  .broll-chip:not(.panel-tab) .broll-chip-n { font-family: var(--font-display); font-size: 11px; font-weight: 500; color: var(--text-faint); }
   .broll-chip.is-active:not(.panel-tab) { background: var(--text); border-color: var(--text); color: var(--surface); }
   .broll-chip.is-active:not(.panel-tab) .broll-chip-n { color: inherit; opacity: 0.7; }
 
@@ -122,7 +122,7 @@
   .broll-group-title { display: inline-flex; align-items: center; gap: var(--space-6); min-width: 0; overflow-wrap: anywhere; }
   .broll-group-title .broll-si { width: 13px; height: 13px; }
   .broll-group-time, .broll-group-count {
-    flex: none; font-family: var(--font-display); font-variant-ligatures: none; font-weight: 500; color: var(--text-faint);
+    flex: none; font-family: var(--font-display); font-weight: 500; color: var(--text-faint);
     font-variant-numeric: tabular-nums; white-space: nowrap;
   }
   .broll-group-count { margin-left: auto; }
@@ -230,7 +230,7 @@
   .broll-status-lamp.is-shot { background: var(--broll); border-color: var(--broll); color: var(--broll-on-ok); }
   .broll-status-lamp .broll-si { width: 8px; height: 8px; stroke-width: 4; }
   .broll-scene-link {
-    font-family: var(--font-display); font-variant-ligatures: none; font-size: 14px; line-height: 20px; font-weight: 500; color: var(--text);
+    font-family: var(--font-display); font-size: 14px; line-height: 20px; font-weight: 500; color: var(--text);
     font-variant-numeric: tabular-nums; white-space: nowrap;
   }
   .broll-scene-link:hover { text-underline-offset: 3px; }
@@ -392,7 +392,7 @@
   .broll-page-group-in { display: flex; align-items: center; gap: 7px; min-width: 0; }
   .broll-page-group-name { font-size: 14px; color: var(--text); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .broll-page-group-scene { font-family: var(--font-body); font-size: 14px; font-weight: 600; color: var(--text); }
-  .broll-page-group-count { margin-left: var(--space-6); font-family: var(--font-display); font-variant-ligatures: none; font-size: 12px; font-weight: 500; color: var(--text-faint); }
+  .broll-page-group-count { margin-left: var(--space-6); font-family: var(--font-display); font-size: 12px; font-weight: 500; color: var(--text-faint); }
   .broll-page-group-count.is-done { color: var(--ok); font-weight: 600; }
   .broll-page-group .broll-avatar { width: 20px; height: 20px; font-size: 9.5px; }
   .broll-page-row td {
@@ -409,7 +409,7 @@
   .broll-page-row.is-shot .broll-row-name { color: var(--text-dim); }
   .broll-page-c-shot .broll-state-ico { display: inline-flex; vertical-align: -2px; margin-left: var(--space-6); }
   .broll-page-scene {
-    font-family: var(--font-display); font-variant-ligatures: none; font-size: 13px; font-weight: 500; color: var(--visual);
+    font-family: var(--font-display); font-size: 13px; font-weight: 500; color: var(--visual);
     background: none; border: 0; padding: var(--space-4) var(--space-6); margin-left: -6px; border-radius: 4px; cursor: pointer;
   }
   .broll-page-scene:hover { text-decoration: underline; background: var(--visual-soft); }
@@ -478,7 +478,7 @@
   .sheet .broll-sheet-group-count { margin-left: 8px; color: var(--text-faint); font-weight: 400; font-size: 12px; }
   .sheet .broll-sheet-lead { display: inline-flex; gap: 6px; margin-right: 8px; vertical-align: middle; }
   .sheet .broll-sheet-lead input { margin: 0; cursor: pointer; }
-  .sheet .broll-sheet-num { font: 500 12.5px var(--font-display); font-variant-ligatures: none; font-variant-numeric: tabular-nums; }
+  .sheet .broll-sheet-num { font: 500 12.5px var(--font-display); font-variant-numeric: tabular-nums; }
   .sheet .broll-sheet-flag { display: block; margin-top: 2px; color: var(--danger); font-size: 11px; font-weight: 600; }
   .sheet .broll-sheet-name { display: block; }
   .sheet .broll-sheet-desc { display: block; color: var(--text-faint); font-size: 12.5px; }
@@ -511,7 +511,7 @@
   .sheet .broll-insp { display: flex; flex-direction: column; gap: 14px; padding: 14px 16px 20px; }
   .sheet .broll-insp-part:empty { display: none; }
   .sheet .broll-insp-part-head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; }
-  .sheet .broll-insp-num { font: 600 13px var(--font-display); font-variant-ligatures: none; font-variant-numeric: tabular-nums; }
+  .sheet .broll-insp-num { font: 600 13px var(--font-display); font-variant-numeric: tabular-nums; }
   .sheet .broll-insp-num.is-orphan { color: var(--danger); }
   .sheet .broll-insp-jump { border: 0; background: transparent; color: var(--visual); font: 500 12.5px var(--font-body); cursor: pointer; }
   .sheet .broll-insp-jump:hover { text-decoration: underline; text-underline-offset: 3px; }

@@ -21,7 +21,7 @@
   }
 
   .sk-beat-meta { display: flex; align-items: center; gap: var(--space-8); padding: var(--space-12) var(--space-20) var(--space-4); }
-  .sk-beat-id { font: 700 15px/20px var(--font-display); font-variant-ligatures: none; color: var(--text); font-variant-numeric: tabular-nums; }
+  .sk-beat-id { font: 700 15px/20px var(--font-display); color: var(--text); font-variant-numeric: tabular-nums; }
   .sk-beat-pos, .sk-insp-pos { font-size: 12px; color: var(--text-faint); font-variant-numeric: tabular-nums; }
   .sk-steps { display: inline-flex; gap: 2px; }
   .sk-step {
@@ -51,7 +51,7 @@
   .sk-row:hover { background: var(--hover); }
   .sk-row:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
   .sk-dot { flex: none; width: 8px; height: 8px; border-radius: 50%; background: var(--dot, var(--text-faint)); }
-  .sk-num { flex: none; font: 600 12px/1 var(--font-display); font-variant-ligatures: none; color: var(--text-faint); font-variant-numeric: tabular-nums; }
+  .sk-num { flex: none; font: 600 12px/1 var(--font-display); color: var(--text-faint); font-variant-numeric: tabular-nums; }
   .sk-name { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .sk-quote { color: var(--text); }
   .sk-body { color: var(--text-dim); }

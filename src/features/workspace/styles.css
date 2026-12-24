@@ -56,7 +56,6 @@
 .sheet .sheet-tab-count {
   color: var(--text-faint);
   font: 400 11px var(--font-display);
-  font-variant-ligatures: none;
   font-variant-numeric: tabular-nums;
 }
 

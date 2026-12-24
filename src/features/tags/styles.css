@@ -206,7 +206,7 @@
     position: absolute; width: 1px; height: 1px; overflow: hidden;
     clip-path: inset(50%); white-space: nowrap;
   }
-  .tag-figure { font-family: var(--font-display); font-variant-ligatures: none; font-weight: 500; font-variant-numeric: tabular-nums; }
+  .tag-figure { font-family: var(--font-display); font-weight: 500; font-variant-numeric: tabular-nums; }
 
   .tag-col-labels {
     display: grid; grid-template-columns: var(--tag-cols); column-gap: var(--space-8); align-items: center;
@@ -225,7 +225,7 @@
   }
   .tag-group-label, .tag-person-name, .shoot-name { min-width: 0; overflow-wrap: anywhere; }
   .tag-group-count {
-    font-family: var(--font-display); font-variant-ligatures: none; font-size: 12.5px; font-weight: 500;
+    font-family: var(--font-display); font-size: 12.5px; font-weight: 500;
     font-variant-numeric: tabular-nums; color: var(--text-faint);
   }
 
@@ -255,7 +255,7 @@
   .tag-status-pill:hover { background: var(--hover); color: var(--text); }
   .tag-scenes {
     min-width: 0; padding: var(--space-8) 0;
-    font-family: var(--font-display); font-variant-ligatures: none; font-size: 12.5px; line-height: 16px; font-weight: 500;
+    font-family: var(--font-display); font-size: 12.5px; line-height: 16px; font-weight: 500;
     font-variant-numeric: tabular-nums; color: var(--text-faint);
   }
   .tag-scene.jump-link { gap: 3px; color: var(--text-dim); white-space: nowrap; }
@@ -683,7 +683,7 @@
   .tag-sheet .shoot-loc-beats { display: flex; flex-wrap: wrap; gap: 4px; padding: 8px 12px; }
   .tag-sheet .shoot-beat-link {
     padding: 2px 7px; border: 1px solid var(--border); border-radius: 5px; background: var(--surface);
-    color: var(--text-dim); font: 400 12px var(--font-display); font-variant-ligatures: none; cursor: pointer;
+    color: var(--text-dim); font: 400 12px var(--font-display); cursor: pointer;
   }
   .tag-sheet .shoot-beat-link.done { color: var(--text-faint); text-decoration: line-through; }
   .tag-sheet .sheet-quiet-row { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 160px); align-items: center; gap: 10px; padding: 3px 12px; }
@@ -726,7 +726,7 @@
   }
   .tag-insp :is(.url-link, .mention-btn):hover { background: var(--hover); color: var(--text); }
   .tag-insp .url-link { min-width: 0; overflow-wrap: anywhere; }
-  .tag-insp .mention-id { min-width: 36px; font: 500 12px var(--font-display); font-variant-ligatures: none; font-variant-numeric: tabular-nums; }
+  .tag-insp .mention-id { min-width: 36px; font: 500 12px var(--font-display); font-variant-numeric: tabular-nums; }
   .tag-insp :is(.mention-none, .mention-more, .insp-empty) { color: var(--text-faint); font-size: 12.5px; }
   .tag-insp .notice-box {
     display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 9px 11px;
@@ -766,7 +766,7 @@
   .tag-sheet-overview .ov-row.is-empty { grid-template-columns: 150px minmax(0, 1fr) minmax(0, 1fr) 92px; }
   .tag-sheet-overview .ov-cat { display: flex; align-items: center; gap: 9px; color: var(--text); font-weight: 700; }
   .tag-sheet-overview .ov-dot { flex: none; width: 9px; height: 9px; border-radius: 3px; background: var(--ov-c); }
-  .tag-sheet-overview .ov-n { color: var(--text-faint); font: 400 12px var(--font-display); font-variant-ligatures: none; font-variant-numeric: tabular-nums; }
+  .tag-sheet-overview .ov-n { color: var(--text-faint); font: 400 12px var(--font-display); font-variant-numeric: tabular-nums; }
   .tag-sheet-overview .ov-track { display: flex; gap: 2px; height: 8px; overflow: hidden; border-radius: 4px; background: var(--surface-2); }
   .tag-sheet-overview .ov-track i { display: block; flex-basis: 0; height: 100%; }
   .tag-sheet-overview .ov-track .is-needed { background: repeating-linear-gradient(-45deg, var(--border-strong) 0 3px, var(--surface-2) 3px 6px); }
@@ -779,7 +779,7 @@
   }
   .tag-sheet-overview .ov-legend { display: flex; flex-wrap: wrap; gap: 4px 14px; margin-top: 8px; color: var(--text-dim); font-size: 12.5px; }
   .tag-sheet-overview .ov-legend span { display: inline-flex; align-items: center; gap: 6px; }
-  .tag-sheet-overview .ov-legend b { color: var(--text); font: 500 12.5px var(--font-display); font-variant-ligatures: none; font-variant-numeric: tabular-nums; }
+  .tag-sheet-overview .ov-legend b { color: var(--text); font: 500 12.5px var(--font-display); font-variant-numeric: tabular-nums; }
   .tag-sheet-overview .ov-lamp { display: inline-block; flex: none; width: 12px; height: 6px; box-sizing: border-box; border-radius: var(--radius-lamp); }
   .tag-sheet-overview .ov-lamp.is-tofilm { border: 1.5px solid var(--broll); }
   .tag-sheet-overview .ov-lamp.is-filmed { background: var(--broll); }
@@ -817,7 +817,7 @@
   .tag-sheet-overview .ov-crew .tag-owner { min-width: 0; color: var(--text); }
   .tag-sheet-overview .ov-crew .person-avatar { --size: 20px; }
   .tag-sheet-overview .ov-crew .person-avatar.is-nobody { background: var(--surface-2); color: var(--text-dim); }
-  .tag-sheet-overview .ov-load { flex: none; margin-left: auto; color: var(--text-faint); font: 400 12px var(--font-display); font-variant-ligatures: none; font-variant-numeric: tabular-nums; }
+  .tag-sheet-overview .ov-load { flex: none; margin-left: auto; color: var(--text-faint); font: 400 12px var(--font-display); font-variant-numeric: tabular-nums; }
   .tag-sheet-overview .ov-load em { color: var(--accent); font-style: normal; }
   .tag-sheet-overview .ov-add-crew { display: flex; gap: 8px; padding: 10px 16px 14px; }
   .tag-sheet-overview .ov-add-crew input { flex: 1; min-width: 0; }

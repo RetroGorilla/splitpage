@@ -69,7 +69,6 @@
     display: flex;
     align-items: baseline;
     font-family: var(--font-display);
-    font-variant-ligatures: none;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     white-space: nowrap;

@@ -125,7 +125,6 @@
   border: 1px solid var(--border);
   border-radius: 5px;
   font: 12px var(--font-display);
-  font-variant-ligatures: none;
 }
 .prep-scene.is-open .prep-letter {
   color: var(--surface);
@@ -188,7 +187,6 @@
   color: var(--text-dim);
   text-align: left;
   font: 11px var(--font-display);
-  font-variant-ligatures: none;
   text-decoration: underline;
   text-decoration-color: var(--border-strong);
   text-underline-offset: 3px;
@@ -494,7 +492,6 @@
 }
 .prep-shot-ref {
   font: 11px var(--font-display);
-  font-variant-ligatures: none;
   margin-right: 5px;
   text-decoration: underline;
   text-underline-offset: 3px;

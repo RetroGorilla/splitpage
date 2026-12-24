@@ -180,7 +180,6 @@
     width: 52px;
     text-align: center;
     font-family: var(--font-display);
-    font-variant-ligatures: none;
     font-weight: 500;
     font-variant-numeric: tabular-nums;
     color: var(--text);
