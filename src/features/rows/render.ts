@@ -596,7 +596,7 @@ function paintAll(peer: ChangeSet | null, reason?: string, change?: ScreenChange
   };
   const keepPlace = peer && holdPeerPlace(focus?.cell ?? pinnedName, ports.view().writerOpen(), ports.readingPlace);
   // why: a peer's row animation can disable the browser's scroll anchoring during the next repaint
-  if (peer) paint(); else withRowMotion(rowsEl, paint);
+  withRowMotion(rowsEl, paint, peer !== null);
   if (peer) disarmGoneConfirmations(rowsEl, doc, peer);
   ports.editing.selection().notePainted(rowsEl);
   if (!ports.view().writerOpen()) restoreRenderFocus(rowsEl, focus, peer);

@@ -56,6 +56,8 @@ test("opening the sidekick shows the focused beat with its sections and labels b
   assert.equal(s.mounted.shown(), true);
   assert.equal(s.h.el("btn-sidekick").getAttribute("aria-pressed"), "true");
   assert.deepEqual([...s.h.document.querySelectorAll(".sidekick-beat-id")].map((el) => el.textContent), [" A.1", " A.1"]);
+  assert.deepEqual([...s.h.document.querySelectorAll(".sidekick-beat-word")].map((el) => [el.textContent, el.classList.contains("sr-only")]), [["Beat", true], ["Beat", true]],
+    "the tab reads A.1 and a screen reader still hears the word Beat");
   assert.deepEqual([...s.h.document.querySelectorAll<HTMLElement>(".sidekick-comment-count")].map((el) => [el.textContent, el.hidden]), [["2", false], ["2", false]]);
   assert.deepEqual([...s.body().querySelectorAll(".sk-section")].map((el) => el.getAttribute("data-section")), ["onset", "broll", "post", "comments"]);
   assert.equal(s.body().querySelectorAll('.sk-row[data-section="broll"]').length, 2);

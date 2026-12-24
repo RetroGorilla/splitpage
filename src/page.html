@@ -254,7 +254,7 @@
       <button type="button" id="find-replace">Replace</button>
       <button type="button" id="find-replace-all">Replace all</button>
       <button type="button" id="find-tag" aria-expanded="false" aria-controls="find-tag-row" title="Tag every Visual-column mention at once">Tag all as…</button>
-      <button type="button" class="notice-close" id="find-close" aria-label="Close find">×</button>
+      <button type="button" class="modal-close" id="find-close" aria-label="Close find"><svg aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button>
       <div class="find-tag-row" id="find-tag-row" hidden>
         <span class="find-tag-ask" id="find-tag-ask" aria-live="polite"></span>
         <div class="tag-cats find-tag-cats" id="find-tag-cats" role="radiogroup" aria-label="Category"></div>
@@ -367,8 +367,8 @@
 
   <div class="col-head">
     <div class="col-head-cell scene">Beat</div>
-    <div class="col-head-cell visual"><span class="col-lamp" aria-hidden="true"></span>Visual</div>
-    <div class="col-head-cell audio"><span class="col-lamp" aria-hidden="true"></span>Audio</div>
+    <div class="col-head-cell visual">Visual</div>
+    <div class="col-head-cell audio">Audio</div>
     <div class="col-head-cell read">Read</div>
   </div>
 
@@ -620,7 +620,7 @@
           </div>
         </div>
         <button id="pp-voice" type="button" class="pp-btn"><svg class="pp-icon" aria-hidden="true"><use href="#i-mic"/></svg><span class="pp-lamp" aria-hidden="true"></span><span class="pp-voice-label">Follow My Voice</span></button>
-        <select id="pp-mic" class="pp-select" aria-label="Microphone for Follow My Voice" title="Microphone for Follow My Voice" hidden></select>
+        <select id="pp-mic" class="pp-select ui-select" aria-label="Microphone for Follow My Voice" title="Microphone for Follow My Voice" hidden></select>
         <button id="pp-skip-shot" type="button" class="pp-btn" aria-pressed="false" title="Leave out the beats already marked Filmed"><svg class="pp-icon" aria-hidden="true"><use href="#i-eye-off"/></svg><span class="pp-btn-label">Skip filmed</span></button>
       </div>
       <div class="pp-group pp-rig">
@@ -723,7 +723,7 @@
         <button type="button" class="btn" id="file-conflict-reload">Load the newer file</button>
         <button type="button" class="btn" id="file-conflict-merge" hidden>Merge them</button>
         <button type="button" class="btn" id="file-conflict-copy">Save as a copy</button>
-        <button type="button" class="btn btn-accent" id="file-conflict-overwrite">Overwrite it</button>
+        <button type="button" class="btn btn-danger" id="file-conflict-overwrite">Overwrite it</button>
       </div>
     </div>
   </div>
@@ -970,7 +970,7 @@
       </div>
       <div class="broll-page-actions">
         <label class="broll-page-group-pick">Group
-          <select id="broll-page-group">
+          <select id="broll-page-group" class="ui-select">
             <option value="location">Location</option>
             <option value="scene">Beat</option>
             <option value="person">Person</option>
@@ -1007,7 +1007,7 @@
   <div class="comments-panel-resize-handle" id="comments-panel-resize-handle" title="Drag to resize, double-click to reset"></div>
   <div class="comments-panel-head sidekick-head">
     <div class="sidekick-tabs" role="tablist" aria-label="Beat and comments">
-      <button type="button" class="sidekick-tab" role="tab" data-sidekick-tab="beat" aria-selected="false" aria-controls="beat-panel">Beat<span class="sidekick-beat-id"></span></button>
+      <button type="button" class="sidekick-tab" role="tab" data-sidekick-tab="beat" aria-selected="false" aria-controls="beat-panel"><span class="sidekick-beat-word">Beat</span><span class="sidekick-beat-id"></span></button>
       <button type="button" class="sidekick-tab" role="tab" data-sidekick-tab="comments" aria-selected="true" aria-controls="comments-panel">Comments<span class="panel-count sidekick-comment-count" hidden></span></button>
     </div>
     <button type="button" class="modal-close" id="comments-panel-close" aria-label="Close Comments"><svg aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button>
@@ -1042,7 +1042,7 @@
   <div class="comments-panel-resize-handle" id="beat-panel-resize-handle" title="Drag to resize, double-click to reset"></div>
   <div class="comments-panel-head sidekick-head">
     <div class="sidekick-tabs" role="tablist" aria-label="Beat and comments">
-      <button type="button" class="sidekick-tab" role="tab" data-sidekick-tab="beat" aria-selected="true" aria-controls="beat-panel">Beat<span class="sidekick-beat-id"></span></button>
+      <button type="button" class="sidekick-tab" role="tab" data-sidekick-tab="beat" aria-selected="true" aria-controls="beat-panel"><span class="sidekick-beat-word">Beat</span><span class="sidekick-beat-id"></span></button>
       <button type="button" class="sidekick-tab" role="tab" data-sidekick-tab="comments" aria-selected="false" aria-controls="comments-panel">Comments<span class="panel-count sidekick-comment-count" hidden></span></button>
     </div>
     <button type="button" class="modal-close" id="beat-panel-close" aria-label="Close Beat"><svg aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button>

@@ -41,7 +41,7 @@ const DIGEST = crypto.createHash("sha256").update(PAYLOAD).digest("hex");
 function updateFlow(body, platform = "win32", redirects = {}, options = {}) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-update-test-"));
   const main = fs.readFileSync(path.join(here, "..", "main.ts"), "utf8");
-  const source = stripTypeScriptTypes(main.slice(main.indexOf("function readAppVersion()"), main.indexOf("async function pickChromiumBrowser()")));
+  const source = stripTypeScriptTypes(main.slice(main.indexOf("function readAppVersion()"), main.indexOf("const videoEmbed: typeof VideoEmbed")));
   const requests = [], launches = [], served = [];
   const writes = [];
   let reads = 0, cancelled = false, locked = false, writeCalls = 0, installers = 0;

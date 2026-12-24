@@ -115,7 +115,7 @@ export const MIXED = `(function () {
       if (!folded) expected.push([r.id, String.fromCharCode(64 + scene) + number, plain(r.visualText), plain(r.audioText)]);
     });
     var actual = shown().map(function (el) {
-      return [el.getAttribute('data-id'), el.querySelector('.row-num').textContent,
+      return [el.getAttribute('data-id'), el.querySelector('.row-num').textContent.replace('.', ''),
         plain(el.querySelector('.visual-cell .cell-editable').innerHTML), plain(el.querySelector('.audio-cell .cell-editable').innerHTML)];
     });
     need(JSON.stringify(actual) === JSON.stringify(expected), what + ': the screen does not match the document');
@@ -152,6 +152,8 @@ export const MIXED = `(function () {
         await frame();
       }
       need(shown().length === ${MIXED_BEATS} - hidden, 'the groups did not fold');
+      if (document.querySelector('#rundown.is-min')) { document.querySelector('#rundown .rundown-toggle').click(); await frame(); }
+      need(!document.querySelector('#rundown.is-min'), 'the full rundown strip did not open');
       var rows = F.state().rows;
       need(rows.filter(function (r) { return r.imageRef; }).length === ${MIXED_BEATS / 5}, 'the pictures did not load');
       need(rows.some(function (r) { return r.moreImages; }) && rows.some(function (r) { return r.imageLinks; }), 'the galleries did not load');

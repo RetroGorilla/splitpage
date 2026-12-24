@@ -297,7 +297,7 @@ export function createSurface(ports: SurfacePorts): Surface {
         keptBeats.delete(row.id);
         inner = place(par as Node, el, inner);
         const beat = numbering.beats[row.id];
-        decorate(el, row, beat ? beat.scene.letter + beat.short : "");
+        decorate(el, row, beat?.full ?? "");
       });
       while (inner) {
         const next: Node | null = inner.nextSibling;

@@ -9,6 +9,8 @@ eval window.F=window.__splitpageFormats;window.Q=s=>document.querySelector(s);wi
 eval window.watch=()=>{window.far=0;window.trail=[];window.on=true;const c=new MessageChannel();c.port1.onmessage=()=>{if(!on)return;if(seen()){far=Math.max(far,gap());trail.push(Math.round(box(sel).left)+','+Math.round(box(sel).top))}requestAnimationFrame(()=>c.port2.postMessage(0))};requestAnimationFrame(()=>c.port2.postMessage(0));return true};window.done=()=>{on=false;return 'furthest '+far.toFixed(1)+': '+[...new Set(trail)].join(' ')};true
 eval window.tag=(c,n)=>'<span class="tag-anchor" data-tag-cat="'+c+'" data-tag-name="'+n+'" contenteditable="false">'+n+'</span>';F.openFile(new File([JSON.stringify({schema:5,title:'Shared',paragraphsDecided:true,rows:Array.from({length:8},(_,i)=>({id:'r'+(i+1),audioText:'Some words to read aloud here '+tag('sound','rain')+' and more of them',visualText:'Close on the kettle'}))})],'m.splitpage')).then(()=>true)
 wait F.state().title==='Shared'
+# the full strip folds as the page scrolls, and that is what moves the tag below
+jsclick #rundown .rundown-toggle
 eval window.S=window.__sharedTest;S.enter()
 wait S.read().peer!==null
 wait !!Q(sel) && box(sel).width>0

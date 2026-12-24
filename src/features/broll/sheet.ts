@@ -15,6 +15,7 @@ import type { BrollSheetPorts } from "./ports.ts";
 import { createBrollShotInspector } from "./sheet-inspector.ts";
 import type { BrollShotInspector } from "./sheet-inspector.ts";
 import { sheetTableHtml } from "./sheet-table.ts";
+import { createCutsClamp } from "./cuts-clamp.ts";
 import { createBrollShotWriters } from "./sheet-writers.ts";
 import { draftBox, restoreDraft, shotSubmit, submitShotDraft, submitShotField } from "./shot-fields.ts";
 import { createTypedDrafts, heldWrite, isHeld, typedOrphansHtml } from "../common/typed-drafts.ts";
@@ -109,6 +110,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
   const selection = new Set<string>();
   const drafts = createTypedDrafts(SHEET_BOXES, goneDraft);
   const pausedNotes = createPausedNotes();
+  const cuts = createCutsClamp();
   let noteFocus: NoteFocus | null = null;
   let taken: NoteFocus | null = null;
   let adding = false;
@@ -130,6 +132,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     inspector.reset();
     drafts.clear();
     pausedNotes.clear();
+    cuts.reset();
     noteFocus = null;
     adding = false;
     addDraft = "";
@@ -151,6 +154,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     followInPage(drawn, settledId);
     drafts.follow(settledId);
     pausedNotes.follow(settledId);
+    cuts.rename(settledId);
     for (const id of [...selection]) if (settledId(id) !== id) { selection.delete(id); selection.add(settledId(id)); }
     for (const focus of [noteFocus, taken]) if (focus) focus.id = settledId(focus.id);
     inspector.follow(entries);
@@ -178,6 +182,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
   }
 
   function disposeRender(): void {
+    cuts.unwatch();
     columns?.dispose();
     columns = null;
     for (const off of listeners) off();
@@ -320,7 +325,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
   function addHtml(): string {
     return adding
       ? '<form class="broll-sheet-add-form">' +
-          '<input type="text" class="broll-sheet-add-input" maxlength="200" placeholder="What to film" aria-label="New B-roll shot" value="' +
+          '<input type="text" class="broll-sheet-add-input ev-field" maxlength="200" placeholder="What to film" aria-label="New B-roll shot" value="' +
             escapeHtml(addDraft) + '">' +
           '<button type="submit" class="btn-outline is-small">Add</button>' +
           '<button type="button" class="btn-outline is-small broll-sheet-add-cancel">Cancel</button>' +
@@ -412,6 +417,8 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       if (target.closest(".broll-sheet-add")) { adding = true; addFocused = true; c.render(); return; }
       if (target.closest(".broll-sheet-add-cancel")) { adding = false; addDraft = ""; addFocused = false; c.render(); return; }
       if (target.closest(".broll-sheet-notes-input")) return;
+      const more = target.closest(".broll-cuts-more");
+      if (more) { cuts.toggle(more); return; }
       if (target.closest(".broll-sheet-lead")) {
         event.stopPropagation();
         return;
@@ -532,6 +539,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     const doc = ports.document.current();
     const table = {
       tableId: BROLL_SHEET_TABLE, columns: BROLL_SHEET_COLUMNS, order: layout().order, selectMode: c.selectMode, inspectedId: c.inspectedId, selection, ownerName,
+      cuts: cuts.html,
       groups: brollGroups(shown, group, { rows: doc?.rows ?? [], people: doc?.people ?? [] })
     };
 
@@ -556,6 +564,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
           if (next.order.join("|") !== before) ctx?.render();
         }
       });
+      cuts.watch(tableEl);
     }
     placeNotes(root);
     const last = addBox;
@@ -593,6 +602,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       stopReplaced();
       disposeRender();
       inspector.reset();
+      cuts.reset();
       noteFocus = null;
       ctx = null;
       drawn = null;

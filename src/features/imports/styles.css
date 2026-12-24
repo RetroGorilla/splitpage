@@ -6,7 +6,7 @@
     font-size: 14px;
     line-height: 1.5;
     padding: var(--space-10) var(--space-12);
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--text-faint);
     border-radius: var(--radius-sm);
     background: var(--bg);
     color: var(--text);
@@ -19,7 +19,7 @@
     font-variant-ligatures: none;
     font-size: 13px;
     padding: 0 var(--space-12);
-    border: 1px solid var(--border-strong);
+    border: 1px solid var(--text-faint);
     border-radius: var(--radius-sm);
     background: var(--bg);
     color: var(--text);

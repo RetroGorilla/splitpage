@@ -38,7 +38,7 @@ export function mountSharedPopover(ports: SharedPopoverPorts) {
   panel.setAttribute("aria-labelledby", "shared-popover-title");
   panel.className = "modal-panel sharing-details";
   panel.innerHTML = `
-    <div class="modal-header"><h2 id="shared-popover-title">Shared</h2><button type="button" class="btn" data-sharing="close">Close</button></div>
+    <div class="modal-header"><h2 id="shared-popover-title">Shared</h2><button type="button" class="modal-close" data-sharing="close" aria-label="Close"><svg aria-hidden="true" focusable="false"><use href="#i-close"/></svg></button></div>
     <div data-shared-context>
     <p class="modal-hint" data-connection></p>
     <section aria-labelledby="shared-here-title">

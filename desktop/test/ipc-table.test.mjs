@@ -85,7 +85,7 @@ const REGISTERED_BEFORE_SPLIT = [
   "splitpage:history-touch invoke", "splitpage:history-list-docs invoke", "splitpage:blob-put invoke",
   "splitpage:blob-get invoke", "splitpage:blob-missing invoke", "splitpage:tabstrip-window-id-sync sendSync",
   "splitpage:tabstrip-get-state invoke", "splitpage:tabstrip-new-tab send", "splitpage:tabstrip-activate send",
-  "splitpage:tabstrip-close send", "splitpage:tabstrip-reorder send", "splitpage:tabstrip-move-here send",
+  "splitpage:tabstrip-close send", "splitpage:tabstrip-menu send", "splitpage:tabstrip-reorder send", "splitpage:tabstrip-move-here send",
   "splitpage:tabstrip-tear-off send", "splitpage:is-test-mode-sync sendSync",
   "splitpage:test-request-close send",
   "splitpage:test-request-close-tab send", "splitpage:test-request-quit send", "splitpage:test-draft-status invoke",
@@ -403,7 +403,7 @@ test("the relay account channel is app-only and carries a relay scope and typed 
 test("outside test mode, main.ts's real groups register the same pairs in order, minus every test-only channel", () => {
   const seen = registerThroughMain({ testMode: false });
   const expected = [...REGISTERED_BEFORE_SPLIT, ...REGISTERED_AFTER_SPLIT].filter((pair) => !pair.startsWith("splitpage:test-"));
-  assert.equal(expected.length, 72);
+  assert.equal(expected.length, 73);
   assert.deepEqual(seen, expected);
   for (const pair of seen) {
     const [name, direction] = pair.split(" ");

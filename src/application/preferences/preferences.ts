@@ -430,7 +430,7 @@ export function createPreferences(ports: PreferencePorts): Preferences {
       return isFinite(n) && n >= 60 && n <= 400 ? n : 150;
     },
     setDefaultWpm: function (wpm: number): void { announce(KEYS.defaultWpm, wpm === 150 ? null : String(wpm)); },
-    rundownMin: function (): boolean { return read(KEYS.rundownMin) === "1"; },
+    rundownMin: function (): boolean { return read(KEYS.rundownMin) !== "0"; },
     setRundownMin: function (on: boolean): void { announce(KEYS.rundownMin, on ? "1" : "0"); },
     compactBeats: function (): boolean { return read(KEYS.compactBeats) === "1"; },
     setCompactBeats: function (on: boolean): void { announce(KEYS.compactBeats, on ? "1" : null); },

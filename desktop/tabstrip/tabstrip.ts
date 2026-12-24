@@ -91,6 +91,24 @@ function startPointedTab(list: HTMLElement) {
   });
 }
 
+// why: Windows gives a drag region to the title bar, so during a tab drag no strip is one or a drop never arrives
+function startDropRegion(strip: HTMLElement) {
+  const tabDrags = new BroadcastChannel("splitpage-tab-drag");
+  function takeTabDrops(on: boolean) {
+    strip.classList.toggle("tabstrip--dropping", on);
+  }
+  tabDrags.addEventListener("message", function (e) {
+    takeTabDrops(e.data === true);
+  });
+  strip.addEventListener("mousemove", function (e) {
+    if (e.buttons === 0) takeTabDrops(false);
+  });
+  return function announceTabDrag(on: boolean) {
+    takeTabDrops(on);
+    tabDrags.postMessage(on);
+  };
+}
+
 (function () {
   const bridge = window.splitpageTabStrip;
   if (!bridge) {
@@ -121,21 +139,7 @@ function startPointedTab(list: HTMLElement) {
   let draggedTabId: string | null = null;
   let droppedHere = false;
 
-  // why: Windows gives a drag region to the title bar, so during a tab drag no strip is one or a drop never arrives
-  const tabDrags = new BroadcastChannel("splitpage-tab-drag");
-  function takeTabDrops(on: boolean) {
-    (stripEl as HTMLElement).classList.toggle("tabstrip--dropping", on);
-  }
-  function announceTabDrag(on: boolean) {
-    takeTabDrops(on);
-    tabDrags.postMessage(on);
-  }
-  tabDrags.addEventListener("message", function (e) {
-    takeTabDrops(e.data === true);
-  });
-  (stripEl as HTMLElement).addEventListener("mousemove", function (e) {
-    if (e.buttons === 0) takeTabDrops(false);
-  });
+  const announceTabDrag = startDropRegion(stripEl as HTMLElement);
 
   function windowId() {
     return (bridge as DesktopTabStripBridge).windowId;
@@ -172,6 +176,7 @@ function startPointedTab(list: HTMLElement) {
       if (next) next.focus();
     }
     syncTabStop(document.activeElement);
+    (stripEl as HTMLElement).classList.toggle("tabstrip--behind", !!state?.behind);
     const activeId = state ? state.activeTabId : null;
     if (activeId !== shownActiveId) {
       shownActiveId = activeId;
@@ -263,6 +268,11 @@ function startPointedTab(list: HTMLElement) {
     });
     el.addEventListener("auxclick", function (e) {
       if (e.button === 1) (bridge as DesktopTabStripBridge).closeTab(tab.tabId);
+    });
+
+    el.addEventListener("contextmenu", function (e) {
+      e.preventDefault();
+      (bridge as DesktopTabStripBridge).openTabMenu(tab.tabId);
     });
 
     el.addEventListener("dragstart", function (e) {

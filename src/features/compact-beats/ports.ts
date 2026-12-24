@@ -10,4 +10,5 @@ export interface CompactBeatsPorts {
   readonly preferences: Pick<Preferences, "compactBeats" | "setCompactBeats">;
   readonly changes: PreferenceChanges;
   readonly holdPlace: (line: ScriptLine | null) => void;
+  readonly slide: (paint: () => void) => void;
 }

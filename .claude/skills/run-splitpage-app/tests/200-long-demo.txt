@@ -36,6 +36,7 @@ expect (document.getElementById('save-status').textContent === 'Unsaved changes'
 
 # --- what it is there to show, drawn --------------------------------------
 # the rundown: a block per scene, some of them slivers
+jsclick #rundown .rundown-toggle
 wait document.querySelectorAll('#rundown .rd-block').length == 30
 expect Array.prototype.filter.call(document.querySelectorAll('#rundown .rd-block'), function(b){ return b.getBoundingClientRect().width < 20; }).length >= 2
 # every tag category in the script

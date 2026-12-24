@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
-import { collaborationPreload } from "../../tools/build-preload.mjs";
+import { collaborationPreload, writeDesktopBuild } from "../../tools/build-preload.mjs";
 
 const require = createRequire(import.meta.url);
 const { createIpcSetup } = require("../ipc-setup.ts");
@@ -14,7 +17,7 @@ const { createRelaySetupWindow } = require("../relay-setup-window.ts");
 const root = fileURLToPath(new URL("../relay-setup", import.meta.url));
 const page = RELAY_SETUP_ORIGIN + "/index.html";
 
-function openFixture() {
+function openFixture(files = root) {
   let win;
   class Window extends EventEmitter {
     webContents = new EventEmitter();
@@ -33,7 +36,7 @@ function openFixture() {
     }
     close() { this.closed = true; this.emit("closed"); }
   }
-  const setup = createRelaySetupWindow(Window, root, RELAY_SETUP_ORIGIN);
+  const setup = createRelaySetupWindow(Window, files, RELAY_SETUP_ORIGIN);
   const closed = setup.open({});
   return { setup, win, closed };
 }
@@ -67,6 +70,34 @@ test("the setup window is sandboxed, serves its own script-free page and blocks 
   assert.equal(await setup.serve(new URL(APP_ORIGIN), "GET"), null);
   win.close();
   assert.equal(await closed, true);
+});
+
+test("the built window has the app's tokens and font, and loads nothing from outside", async () => {
+  const built = mkdtempSync(join(tmpdir(), "splitpage-relay-setup-"));
+  try {
+    writeDesktopBuild(built, true, false);
+    const { setup, win, closed } = openFixture(join(built, "relay-setup"));
+    const css = await (await setup.serve(new URL("/setup.css", page), "GET")).text();
+    assert.ok(css.startsWith(readFileSync(new URL("../../src/styles/base.css", import.meta.url), "utf8")));
+    assert.ok(css.endsWith(readFileSync(join(root, "setup.css"), "utf8")));
+    const fonts = [...css.matchAll(/url\("([^"]+\.woff2)"\)/g)].map(match => match[1]);
+    assert.equal(fonts.length, 2);
+    for (const font of fonts) {
+      const response = await setup.serve(new URL(font, page), "GET");
+      assert.equal(response.headers.get("content-type"), "font/woff2");
+      assert.deepEqual(Buffer.from(await response.arrayBuffer()), readFileSync(new URL("../tabstrip/" + font, import.meta.url)));
+    }
+    const response = await setup.serve(new URL(page), "GET");
+    assert.doesNotMatch(response.headers.get("content-security-policy"), /https?:/);
+    assert.doesNotMatch(await response.text(), /https?:\/\//);
+    assert.doesNotMatch(readFileSync(join(built, "relay-setup", "preload.js"), "utf8"), /https?:\/\//);
+    assert.equal((await setup.serve(new URL("/constructor", page), "GET")).status, 404);
+    assert.equal(win.options.useContentSize, true);
+    win.close();
+    await closed;
+  } finally {
+    rmSync(built, { recursive: true, force: true });
+  }
 });
 
 test("the setup window may submit credentials solely from its live top frame", async () => {

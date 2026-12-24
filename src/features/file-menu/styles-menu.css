@@ -69,7 +69,7 @@
     cursor: pointer;
   }
   .menu-close svg {
-    width: 20px; height: 20px;
+    width: 18px; height: 18px;
     fill: none; stroke: currentColor; stroke-width: 1.75; stroke-linecap: round; stroke-linejoin: round;
   }
   .menu-close:hover { background: var(--menu-hover); color: var(--text); }
@@ -185,7 +185,7 @@
     transition: transform var(--dur-fast) var(--ease-standard),
                 background var(--dur-fast) var(--ease-standard);
   }
-  .mi-switch[aria-checked="true"] .mi-switch-track { background: var(--visual); }
+  .mi-switch[aria-checked="true"] .mi-switch-track { background: var(--text); }
   .mi-switch[aria-checked="true"] .mi-switch-thumb { transform: translateX(12px); background: var(--bg); }
   .mi-switch .mi-keys { margin-left: 0; }
 

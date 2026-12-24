@@ -2,7 +2,7 @@ import type { RowMedia } from "./markdown-media.ts";
 import type { GalleryItem } from "../../core/document/gallery.ts";
 import type { ImageRef } from "../../core/document/ports.ts";
 import { COMMONMARK_IMAGE_PREFIX_RE, MD_IMAGE_PREFIX_RE } from "./markdown-image.ts";
-import { audioDirectionsHtml } from "./audio-import.ts";
+import { audioDirectionsHtml, uprightCuesHtml } from "./audio-import.ts";
 import { stackedAudioCell, stackedMarkdownCell } from "./stacked-markdown.ts";
 import { internDataUrl, queuePersist } from "../storage/02c-blobs.ts";
 import { makeId } from "../identity/ids.ts";
@@ -14,6 +14,7 @@ interface ImportRow {
   audioText?: unknown;
   commonMark?: boolean;
   brTags?: boolean;
+  marked?: readonly string[];
   media?: readonly RowMedia[];
 }
 
@@ -32,7 +33,7 @@ export function normalizeImportedRows(rows: readonly ImportRow[] | null, sanitiz
     return rec;
   }
   return (rows as NonNullable<typeof rows>).map(function (r) {
-    let visual = String(r.visualText || "");
+    let visual = String(r.marked?.[0] ?? (r.visualText || ""));
     let image: string | null = null;
     const m = (r.commonMark ? COMMONMARK_IMAGE_PREFIX_RE : MD_IMAGE_PREFIX_RE).exec(visual);
     if (m) {
@@ -53,7 +54,7 @@ export function normalizeImportedRows(rows: readonly ImportRow[] | null, sanitiz
       visualText: sanitizeHtml(r.commonMark ? toHtml(stackedMarkdownCell(visual, false, !!r.brTags)) : legacyMdToHtml(visual)),
       imageRef: importedImageRef(image),
       audioText: r.commonMark
-        ? sanitizeHtml(toHtml(stackedAudioCell(String(r.audioText || ""), !!r.brTags)))
+        ? uprightCuesHtml(sanitizeHtml(toHtml(stackedAudioCell(String(r.marked?.[1] ?? (r.audioText || "")), !!r.brTags))))
         : audioDirectionsHtml(sanitizeHtml(legacyMdToHtml(r.audioText || "")))
     };
   });

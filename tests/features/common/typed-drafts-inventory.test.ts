@@ -41,7 +41,8 @@ const INVENTORY: Record<Feature, Record<string, string>> = {
     "sheet-notes-input": HELPER, "sheet-path-input": HELPER, "sheet-rename-input": HELPER, "sheet-person-name": HELPER,
     "sheet-add-name": "writes nothing until Add: a refused add keeps the form and its text open",
     "sheet-add-path": "writes nothing until Add: a refused add keeps the form and its text open",
-    "tag-field-input": "writes nothing: the name is read only when Enter or a click tags the words, and Esc leaves the script as it was"
+    "tag-field-input": "writes nothing: the name is read only when Enter or a click tags the words, and Esc leaves the script as it was",
+    "createElement:textarea": "writes nothing: it is never on the page, and only weighs held notes that the typed-draft helper submits"
   }
 };
 

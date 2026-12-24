@@ -52,8 +52,7 @@ import {
   unwrapCommentAnchorCommand
 } from "../../application/commands/comments.ts";
 import { normalizeImageRef } from "../../../shared/blob-policy.ts";
-import { domToPos, placeSelection, posToDom, readSelection } from "../common/cell-dom.ts";
-import { cssAttr } from "../common/dom.ts";
+import { holdCards, keepTypingBox } from "./list-repaint.ts";
 import {
   commentMatchesFilterMode,
   commentMatchesAssigneeFilter as matchesAssignee,
@@ -444,7 +443,7 @@ function commentLocationHtml(rowId: string, field: string, archived = false) {
   const idx = (ports as CommentsRuntimePorts).document.read(function (doc) { return rowIndexOf(doc, rowId); });
   const fieldLabel = field === "audioText" ? "Audio" : field === RECORD_CONFLICT_FIELD ? "Comments" : "Visual";
   if (idx === -1) return (archived ? "Archived beat · " : "Deleted beat · ") + fieldLabel;
-  return 'Beat <span class="comment-loc-num">' + numberHtml((ports as CommentsRuntimePorts).document.numbering().beats[rowId]?.full ?? "") + '</span> · ' + fieldLabel;
+  return '<span class="sr-only">Beat </span><span class="comment-loc-num">' + numberHtml((ports as CommentsRuntimePorts).document.numbering().beats[rowId]?.full ?? "") + '</span> · ' + fieldLabel;
 }
 
 function commentThreadNumbers() {
@@ -1269,32 +1268,6 @@ export function captureReplyDrafts() {
 
 const COMMENTS_HINT_HTML = '<p class="comments-hint">To start a thread, select words in the script and choose Comment.</p>';
 
-// why: the box itself goes back, not only its text, so its cursor, Undo steps and open link box outlive the redraw
-function keepTypingBox(listEl: HTMLElement): (() => void) | null {
-  const active = document.activeElement as HTMLElement | null;
-  const root = active?.closest<HTMLElement>("#comments-list .reply-composer, #comments-list .comment-body-editor");
-  if (!active || !root) return null;
-  const selector = root.matches(".reply-composer") ? '.reply-composer[data-for="' + cssAttr(root.dataset.for) + '"]'
-    : '.comment-body-editor[data-record="' + cssAttr(root.dataset.record) + '"]';
-  const points = readSelection(active, window.getSelection());
-  const selection = (ports as CommentsRuntimePorts).selection, link = selection.heldLink();
-  const linked = link && root.contains(link.cell) ? { cell: link.cell, from: domToPos(link.cell, link.range.startContainer, link.range.startOffset),
-    to: domToPos(link.cell, link.range.endContainer, link.range.endOffset) } : null;
-  return () => {
-    const drawn = listEl.querySelector(selector);
-    if (!drawn) return;
-    drawn.replaceWith(root);
-    if (linked && linked.from !== null && linked.to !== null) {
-      const from = posToDom(linked.cell, linked.from), to = posToDom(linked.cell, linked.to), range = document.createRange();
-      range.setStart(from.node, from.offset);
-      range.setEnd(to.node, to.offset);
-      selection.holdLink(range, linked.cell);
-    }
-    active.focus({ preventScroll: true });
-    if (points) placeSelection(active, window.getSelection(), points);
-  };
-}
-
 // why: opening the panel draws the list, so a closed one is emptied, unless unsaved text may need its warning
 export function repaintComments() {
   captureReplyDrafts();
@@ -1325,6 +1298,7 @@ export function renderComments() {
   const listEl = (document.getElementById("comments-list") as HTMLElement);
   if (!listEl) return;
   renderCommentFilterBar();
+  const playLeaving = holdCards(window, listEl);
   let items = doc.comments.filter(function (c) {
     return commentMatchesFilterMode(c, (commentFilter as CommentFilter).mode) && commentMatchesAssigneeFilter(c, (commentFilter as CommentFilter).assignee);
   });
@@ -1333,11 +1307,12 @@ export function renderComments() {
   if (!items.length) {
     listEl.innerHTML = unsaved + '<div class="comments-empty">' + (doc.comments.length ? "No comments match this filter." : "No comments yet.") + '</div>' +
       COMMENTS_HINT_HTML;
+    playLeaving(doc.comments);
     return;
   }
   const a = document.activeElement;
   const focusInMenu = !!(a && a.closest && a.closest("#comments-list .comment-menu"));
-  const putBack = keepTypingBox(listEl);
+  const putBack = keepTypingBox(listEl, (ports as CommentsRuntimePorts).selection);
   const nums = commentThreadNumbers();
   const { quotes, place } = commentAnchorQuotes(doc, (ports as CommentsRuntimePorts).text.inertBody);
   const card = function (c: CommentRenderRecord) {
@@ -1357,6 +1332,7 @@ export function renderComments() {
     if (box) { box.innerHTML = draft.text; box.setAttribute("data-unsaved", "true"); }
   }
   putBack?.();
+  playLeaving(doc.comments);
   if (commentMenuFor) {
     placeCommentMenu();
     if (focusInMenu) focusCommentMenuItem();

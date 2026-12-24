@@ -11,23 +11,27 @@ wait document.querySelectorAll('#rows .row').length > 0
 jsclick #btn-present
 wait !document.getElementById('prompter').hidden
 sleep 300
-eval window.__hc = { p: function () { return document.getElementById('prompter'); }, hidden: function () { return document.getElementById('prompter').classList.contains('pp-controls-hidden'); }, show: function () { return document.getElementById('pp-show-controls'); }, vp: function () { return document.querySelector('.prompter-viewport').getBoundingClientRect(); }, guideOk: function () { var s = document.getElementById('prompter-scroll'), g = document.querySelector('.prompter-guide').getBoundingClientRect(), y = g.top + g.height / 2, v = this.vp(); return Math.abs(y - (v.top + v.height / 2)) < 1 && Math.abs(y - (s.getBoundingClientRect().top + s.clientHeight / 2)) < 1; } }, true
+eval window.__hc = { p: function () { return document.getElementById('prompter'); }, hidden: function () { return document.getElementById('prompter').classList.contains('pp-controls-hidden'); }, show: function () { return document.getElementById('pp-show-controls'); }, vp: function () { return document.querySelector('.prompter-viewport').getBoundingClientRect(); }, guideOk: function () { var s = document.getElementById('prompter-scroll'), g = document.querySelector('.prompter-guide').getBoundingClientRect(), y = g.top + g.height / 2; return Math.abs(y - (s.getBoundingClientRect().top + s.clientHeight / 2)) < 1; } }, true
 
 # --- the compact bar: one row, labels kept for screen readers -----------------
 expect document.querySelector('.prompter-bar').getBoundingClientRect().height <= 56
 expect document.querySelector('#pp-mirror .pp-btn-label').textContent == Mirror
 expect document.querySelector('#pp-mirror .pp-btn-label').getBoundingClientRect().width <= 1
 
-# --- H hides; the script takes the window ------------------------------------
+# --- H hides; the script takes the window, and the line stays put ------------
 eval document.getElementById('prompter-scroll').scrollTop = 120, true
 eval window.__top = document.getElementById('prompter-scroll').scrollTop, true
+eval window.__line = function () { var g = document.querySelector('.prompter-guide').getBoundingClientRect(), w = document.querySelectorAll('#prompter-content .w'); return [g.top, w[0].getBoundingClientRect().top]; }, true
+eval window.__before = __line(), true
 key KeyH
 sleep 200
 expect __hc.hidden()
-expect getComputedStyle(document.querySelector('.prompter-foot')).display == none
+expect getComputedStyle(document.querySelector('.prompter-foot')).visibility == hidden
+expect document.querySelector('.prompter-foot').inert === true
 eval window.navBottom=document.querySelector('.topbar-row').getBoundingClientRect().bottom
 expect Math.abs(__hc.vp().top-navBottom)<1 && Math.abs(__hc.vp().bottom-window.innerHeight)<1
 expect __hc.guideOk()
+expect Math.abs(__line()[0] - __before[0]) < 0.6 && Math.abs(__line()[1] - __before[1]) < 0.6
 expect document.getElementById('prompter-scroll').scrollTop === window.__top
 expect !__hc.show().hidden
 expect document.elementFromPoint(__hc.show().getBoundingClientRect().left + 18, __hc.show().getBoundingClientRect().top + 18) === __hc.show() || __hc.show().contains(document.elementFromPoint(__hc.show().getBoundingClientRect().left + 18, __hc.show().getBoundingClientRect().top + 18))

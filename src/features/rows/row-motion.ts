@@ -1,4 +1,5 @@
 import { cssDurationMs } from "../common/css-duration.ts";
+import { endRowSlide, slideBeats, slideFold } from "./row-slide.ts";
 
 export function rowMotionKey(el: Partial<Element> | null | undefined) {
   if (!el || !el.classList) return null;
@@ -61,11 +62,40 @@ function hasBlockMissingFrom(shown: RowMotionMeasurement, other: RowMotionMeasur
   return false;
 }
 
-export function withRowMotion(rowsEl: Element | null, paint: () => void) {
-  if (!rowsEl || !rowMotionEnabled() || rowsEl.children.length > ROW_MOTION_MAX_ROWS) {
+let folding: string | null = null;
+let glides: Animation[] = [];
+
+function endGlides(): void {
+  for (const glide of glides) glide.cancel();
+  glides = [];
+}
+
+export function withFoldMotion(sceneId: string, toggle: () => void): void {
+  folding = sceneId;
+  try { toggle(); } finally { folding = null; }
+}
+
+export function withBeatSlide(rowsEl: Element | null, change: () => Element | null): void {
+  endRowSlide();
+  if (!rowsEl || !rowMotionEnabled()) { change(); return; }
+  endGlides();
+  slideBeats(rowsEl, change);
+}
+
+export function withRowMotion(rowsEl: Element | null, paint: () => void, still = false) {
+  endRowSlide();
+  const toggled = folding;
+  folding = null;
+  if (rowsEl && toggled !== null && !still && rowMotionEnabled()) {
+    endGlides();
+    slideFold(rowsEl, toggled, paint);
+    return;
+  }
+  if (!rowsEl || still || !rowMotionEnabled() || rowsEl.children.length > ROW_MOTION_MAX_ROWS) {
     paint();
     return;
   }
+  glides = glides.filter(glide => glide.playState === "running");
 
   let before;
   try { before = measureRowMotion(rowsEl); } catch (e) { paint(); return; }
@@ -108,19 +138,19 @@ export function withRowMotion(rowsEl: Element | null, paint: () => void) {
     // why: gliding over the place of a whole block of beats draws rows on top of each other, or leaves it blank
     if (!hasBlockMissingFrom(after, before) && !hasBlockMissingFrom(before, after)) {
       for (i = 0; i < moved.length; i++) {
-        (moved[i] as RowMotionMove).node.animate(
+        glides.push((moved[i] as RowMotionMove).node.animate(
           [{ transform: "translateY(" + (moved[i] as RowMotionMove).dy + "px)" }, { transform: "translateY(0)" }],
           { duration: moveMs, easing: easeStandard }
-        );
+        ));
       }
     }
 
     if (!bulk) {
       for (i = 0; i < entered.length; i++) {
-        (entered[i] as Element).animate(
+        glides.push((entered[i] as Element).animate(
           [{ opacity: 0, transform: "translateY(-6px)" }, { opacity: 1, transform: "translateY(0)" }],
           { duration: enterMs, easing: easeEnter }
-        );
+        ));
       }
     }
   } catch (e) {

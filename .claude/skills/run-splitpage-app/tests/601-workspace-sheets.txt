@@ -286,6 +286,8 @@ click #btn-production
 wait __ws() && document.getElementById('findbar').hidden
 
 # ---- 9b. the rundown filters Production and Post to a beat or a scene -----
+click #rundown .rundown-toggle
+wait document.querySelector('#rundown .rd-block')
 eval window.__scope = function () { var b = document.querySelector('#workspace .active-bar'), s = document.querySelector('#workspace .sheet-scope'); return b && !b.hidden && s && !s.hidden ? s.textContent : null; }; window.__keys = function () { return Array.prototype.map.call(document.querySelectorAll('#workspace tr.srow[data-key]'), function (r) { return r.getAttribute('data-key'); }).sort().join('|'); }; window.__shots = function () { return Array.prototype.map.call(document.querySelectorAll('#workspace tr.srow[data-id]'), function (r) { return r.getAttribute('data-id'); }).filter(function (v, i, a) { return a.indexOf(v) === i; }).sort().join('|'); }; window.__marked = function () { return Array.prototype.map.call(document.querySelectorAll('#rundown .rd-block.is-filter'), function (b) { return b.getAttribute('data-row'); }).join('|'); }; window.__section = function (start) { return document.querySelector('#rundown .rd-section[data-start="' + start + '"]'); }; true
 click #workspace .sheet-tab[data-view-id="items"]
 wait __tab() === 'items' && __keys() === 'gear tripod|location harbour|prop fishing nets|prop kettle' && __scope() === null

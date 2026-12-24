@@ -62,10 +62,10 @@ export function createPostPlaces(ports: Pick<TagSheetPorts, "document" | "produc
       setStatus: (id: string, status: string | null) => { writers.setStatus(keyOf(id), status); },
       setStatusOf: (ids: readonly string[], status: string, notShown: number) => { writers.setStatusOf(ids.map(keyOf), status, notShown); },
       setOwner: (id: string, person: string) => { writers.setOwner(keyOf(id), person); },
-      setNotes: (id: string, text: string, resubmit?: boolean) => { writers.setNotes(keyOf(id), text, resubmit); },
-      setPath: (id: string, text: string, resubmit?: boolean) => { writers.setPath(keyOf(id), text, resubmit); },
-      draft: (field: "notes" | "path", id: string) => writers.draft(field, keyOf(id)),
-      rename: (id: string, name: string, merge?: boolean) => writers.rename(keyOf(id), name, merge),
+      setNotes: (id: string, text: string, resubmit?: boolean, box?: HTMLTextAreaElement) => { writers.setNotes(keyOf(id), text, resubmit, box); },
+      setPath: (id: string, text: string, resubmit?: boolean, box?: HTMLInputElement) => { writers.setPath(keyOf(id), text, resubmit, box); },
+      draft: (field: "notes" | "path", id: string, box?: HTMLInputElement | HTMLTextAreaElement) => writers.draft(field, keyOf(id), box),
+      rename: (id: string, name: string, merge?: boolean, since?: string) => writers.rename(keyOf(id), name, merge, since),
       removeLabel: (id: string) => {
         const cueRow = entries().find(item => item.key === id)?.mentions.some(mention => mention.cue);
         writers.removeLabel(keyOf(id), cueRow ? true : undefined);

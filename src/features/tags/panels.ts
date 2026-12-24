@@ -39,6 +39,7 @@ import { ROW_STATUSES, rowStatus, TAG_CATEGORIES, TAG_STATUSES, groupTagsByCateg
 import { cssAttr } from "../common/dom.ts";
 import { jumpBehavior } from "../common/motion.ts";
 import { idMap } from "../../core/document/id-map.ts";
+import { createTagFieldWrites, tagFieldOf } from "./held-fields.ts";
 import { PATH_MAX, cappedLongText, cappedText, escapeHtml, typedText, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
 import type { TagCategoryId } from "../../core/document/tags.ts";
 import { planQuickAdd, rebasedQuickAdd } from "../../core/production/tags.ts";
@@ -272,8 +273,8 @@ function joinBeatLinks(rowIds: readonly string[], link: (rowId: string) => strin
     links.push(link(rowId));
     groups.set(letter, links);
   }
-  return Array.from(groups, ([letter, links]) => '<span class="tag-beat-group"><span class="tag-beat-letter">' +
-    escapeHtml(letter) + '</span> <span class="tag-beat-links">' + links.join(' ') + '</span></span>').join(' ');
+  return Array.from(groups.values(), links => '<span class="tag-beat-group"><span class="tag-beat-links">' +
+    links.join(' ') + '</span></span>').join(' ');
 }
 
 function beatLinksHtml(item: PresentedProductionEntry) {
@@ -293,7 +294,7 @@ function beatLinksHtml(item: PresentedProductionEntry) {
       (s.n > 1 ? " · " + s.n + " mentions" : "") + " — go to it";
     return '<button type="button" class="tag-scene jump-link" data-action="jump-tag" data-row="' +
       escapeHtml(s.m.rowId) + '" data-key="' + escapeHtml(item.key) + '" title="' +
-      escapeHtml(label) + '" aria-label="' + escapeHtml(label) + '">' + escapeHtml((ports as TagPanelPorts).document.numbering().beats[rowId]?.short ?? "") + '</button>';
+      escapeHtml(label) + '" aria-label="' + escapeHtml(label) + '">' + escapeHtml(num) + '</button>';
   });
 }
 
@@ -695,7 +696,7 @@ function renderProductionByShoot(entries?: readonly PresentedProductionEntry[]) 
             const label = "Beat " + (numbering.beats[row.id]?.full ?? "") + " · " + st.label + " — go to it";
             return '<button type="button" class="shoot-beat' + (row.status === "shot" ? ' is-shot' : '') + (row.id === (ports as TagPanelPorts).focus.lastRow() ? ' is-current' : '') +
               '"' + (row.id === (ports as TagPanelPorts).focus.lastRow() ? ' aria-current="true"' : '') + ' data-action="jump-row" data-row="' + escapeHtml(row.id) + '" title="' + escapeHtml(label) +
-              '" aria-label="' + escapeHtml(label) + '">' + escapeHtml(numbering.beats[row.id]?.short ?? "") +
+              '" aria-label="' + escapeHtml(label) + '">' + escapeHtml(numbering.beats[row.id]?.full ?? "") +
               (row.status === "shot" ? iconHtml("i-check", "tag-scene-tick") : '') + '</button>';
             }).join('') + '</div></section>';
           }).join('') +
@@ -748,6 +749,11 @@ function typed(): TypedDrafts {
 }
 
 const { draw: withTagDraftRecords, shown: shownRecord } = createTagDraftRecords(record => ports?.shared.native?.()?.canonicalTagId(record));
+
+const fields = createTagFieldWrites<TagTarget>({
+  drafts: typed, target: findTagTarget, targetByRecord, write: (target, change, saveNow) => updateTargets([target], change, saveNow),
+  shared: () => !!sharedRegistryLife(), notices: () => (ports as TagPanelPorts).notices
+});
 
 function tagByRecord(record: string): PresentedProductionEntry | undefined {
   const id = shownRecord(record);
@@ -936,6 +942,7 @@ function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (
   for (const draft of typed().held()) for (const box of draftBoxes(roots, draft)) {
     if (typedIn.has(panelCopy(box))) continue;
     box.value = draft.text;
+    keepTypedFrom(box, typed().from(draft.box, draft.record) ?? box.defaultValue);
     box.setAttribute("data-unsaved", "true");
   }
   for (const { again, ...box } of drawn) {
@@ -991,7 +998,7 @@ function saveTagBox(el: TypedBox): void {
   };
   if (renaming) {
     if (!held.text.trim()) { el.value = el.defaultValue; return; }
-    const next = saveTagRename(key, held.text, false) ?? key;
+    const next = saveTagRename(key, held.text, false, held.from) ?? key;
     whenStored(() => { const item = findTagByKey(next); return !!item && (next !== key || sameName(shownName(item), held.text)); }, stored => {
       if (!stored || !drafts) return;
       view.setTagRenaming(next);
@@ -1007,10 +1014,8 @@ function saveTagBox(el: TypedBox): void {
 
 function heldTagSave(draft: TypedDraft): TypedSave {
   const key = tagByRecord(draft.record)?.key ?? null;
-  if (draft.box === "tag-notes-input") return notesSave(key ?? "", draft.record);
-  if (draft.box === "tag-path-input") return pathSave(key ?? "", draft.record);
   if (draft.box === "tag-person-input") return personSave(key);
-  if (draft.box === "tag-rename-input") return (text, quiet) => renameOnce(key, text, quiet).wrote;
+  if (draft.box === "tag-rename-input") return renameHeld(key, draft);
   return draft.box === "bulk-person-input" ? bulkPersonSave : gearSave;
 }
 
@@ -1023,7 +1028,9 @@ function saveOpenTagBoxes(): void {
   }
   for (const draft of undrawnDrafts()) {
     if (draft.box === "tag-rename-input" && nameTaken(tagByRecord(draft.record), draft.text)) continue;
-    typed().submit(draft.box, draft.record, draft.text, heldTagSave(draft));
+    const field = tagFieldOf(draft.box);
+    if (field) fields.submit(field, tagByRecord(draft.record)?.key ?? "", draft.record, draft.text);
+    else typed().submit(draft.box, draft.record, draft.text, heldTagSave(draft));
   }
 }
 
@@ -1318,10 +1325,6 @@ function updateTargets(targets: readonly TagTarget[], change: TagChange, saveNow
   const placed = native ? targets.flatMap(({ place }) => place ?? []) : [];
   if (!native || !placed.length) return updateTags([...new Set(targets.map(({ item }) => item))], change, saveNow);
   return native.updatePlaces(placed.map(placeRef), targets.flatMap(({ item, place }) => place ? [] : [tagRef(item)]), change, saveNow);
-}
-
-function targetRecord(key: string, { item, place }: TagTarget): string {
-  return place ? key : item.id ?? "";
 }
 
 function targetByRecord(record: string): TagTarget | null {
@@ -1674,50 +1677,12 @@ export function setTagOwner(key: string | null, personId: string) {
   if (!native) renderProduction();
 }
 
-function notesSave(key: string, record: string): TypedSave {
-  return text => {
-    const target = sharedRegistryLife() && record ? targetByRecord(record) : findTagTarget(key);
-    if (!target) return typedText(text).trim() ? "gone" : "saved";
-    return heldWrite(updateTargets([target], { notes: cappedLongText(typedText(text), 2000) }));
-  };
+export function setTagNotes(key: string | null, text: string, resubmit = false, box?: HTMLTextAreaElement) {
+  if (!drawingTags && key !== null) fields.set("notes", key, text, resubmit, box);
 }
 
-export function setTagNotes(key: string | null, text: string, resubmit = false) {
-  if (drawingTags || key === null) return;
-  const target = findTagTarget(key);
-  if (!target) return;
-  const record = targetRecord(key, target);
-  if (!resubmit && sharedRegistryLife() && typed().draft("tag-notes-input", record) !== null) {
-    typed().revise("tag-notes-input", record, text, target.item.notes ?? "");
-    return;
-  }
-  typed().submit("tag-notes-input", record, text, notesSave(key, record));
-}
-
-function pathSave(key: string, record: string, saveNow = false): TypedSave {
-  return text => {
-    const target = sharedRegistryLife() && record ? targetByRecord(record) : findTagTarget(key);
-    if (!target) return text.trim() ? "gone" : "saved";
-    return heldWrite(updateTargets([target], { path: cappedText(text, PATH_MAX) }, saveNow));
-  };
-}
-
-export function setTagPath(key: string | null, text: string, resubmit = false): void {
-  if (drawingTags || key === null) return;
-  const target = findTagTarget(key);
-  if (!target) return;
-  const record = targetRecord(key, target);
-  if (!resubmit && sharedRegistryLife() && typed().draft("tag-path-input", record) !== null) {
-    typed().revise("tag-path-input", record, text, target.item.path ?? "");
-    return;
-  }
-  typed().submit("tag-path-input", record, text, pathSave(key, record, resubmit));
-}
-
-export function tagFieldDraft(field: "notes" | "path", key: string | null): string | null {
-  const target = findTagTarget(key);
-  if (key === null || !target || !sharedRegistryLife()) return null;
-  return typed().draft(field === "notes" ? "tag-notes-input" : "tag-path-input", targetRecord(key, target));
+export function setTagPath(key: string | null, text: string, resubmit = false, box?: HTMLInputElement): void {
+  if (!drawingTags && key !== null) fields.set("path", key, text, resubmit, box);
 }
 
 export function addTagItem(cat: TagCategoryId, name: string, path: string): RecordCommandRun {
@@ -1800,26 +1765,37 @@ function nameTaken(item: PresentedProductionEntry | null | undefined, renamed: s
   return true;
 }
 
-export function saveTagRename(key: string | null, renamed: string, merge = true): string | null {
+function renameHeld(key: string | null, draft: TypedDraft): TypedSave {
+  const stored = sharedRegistryLife() ? tagByRecord(draft.record) : undefined, from = typed().from(draft.box, draft.record);
+  const { told } = replacingTagName(stored ? shownName(stored) : null, draft.text, (ports as TagPanelPorts).notices, null, from);
+  return (text, quiet) => {
+    const { wrote } = renameOnce(key, text, quiet);
+    if (wrote === "saved") told();
+    return wrote;
+  };
+}
+
+export function saveTagRename(key: string | null, renamed: string, merge = true, since: string | null = null): string | null {
   let result: string | null = key;
-  const named = findTagByKey(key);
+  const named = findTagByKey(key), record = renameRecord(named);
+  const { from, told } = replacingTagName(sharedRegistryLife() && named ? shownName(named) : null, renamed,
+    (ports as TagPanelPorts).notices, since, typed().from("tag-rename-input", record));
   // why: only Enter or the Save button says the name is finished, and a merge of two items is hard to undo later
   if (!merge && nameTaken(named, renamed)) {
-    typed().submit("tag-rename-input", renameRecord(named), renamed, () => "kept");
+    typed().submit("tag-rename-input", record, renamed, () => "kept", false, from);
     return key;
   }
-  const told = replacingTagName(sharedRegistryLife() && named ? shownName(named) : null, renamed, (ports as TagPanelPorts).notices);
-  typed().submit("tag-rename-input", renameRecord(named), renamed, (text, quiet) => {
+  typed().submit("tag-rename-input", record, renamed, (text, quiet) => {
     const done = renameOnce(key, text, quiet);
     result = done.key;
     if (done.wrote === "saved") told();
     return done.wrote;
-  });
+  }, false, from);
   return result;
 }
 
-function renameFromSheet(key: string | null, renamed: string, merge = true): string | null {
-  const record = renameRecord(findTagByKey(key)), next = saveTagRename(key, renamed, merge);
+function renameFromSheet(key: string | null, renamed: string, merge = true, since: string | null = null): string | null {
+  const record = renameRecord(findTagByKey(key)), next = saveTagRename(key, renamed, merge, since);
   // why: the side panel's box still holds these words after Save, and closing that box gives them up
   if (!merge) typed().drop("tag-rename-input", record);
   return next;
@@ -2142,7 +2118,7 @@ export function startTagPanels(nextPorts: TagPanelPorts) {
       setOwner: command(setTagOwner),
       setNotes: command(setTagNotes),
       setPath: command(setTagPath),
-      draft: (...args: Parameters<typeof tagFieldDraft>) => command(tagFieldDraft)(...args) ?? null,
+      draft: (...args: Parameters<typeof fields.draft>) => command(fields.draft)(...args) ?? null,
       rename: (...args: Parameters<typeof renameFromSheet>) => command(renameFromSheet)(...args) ?? null,
       removeLabel: command(removeTagLabel),
       deleteFromList: command(deleteTagFromList),

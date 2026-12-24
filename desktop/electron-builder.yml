@@ -33,6 +33,8 @@ files:
   - refused-files.ts
   - menu-commands.ts
   - view-menu.ts
+  - context-menus.ts
+  - tab-commands.ts
   - unreachable-tabs.ts
   - notice-page.ts
   - crashed-tabs.ts
@@ -45,6 +47,7 @@ files:
   - voice-composition.ts
   - voice-helper.ts
   - chromium-browsers.ts
+  - prompter-browser.ts
   - history-fs-backend.ts
   - history-waiting-list.ts
   - desktop-state.ts
@@ -54,6 +57,7 @@ files:
   - doc-claims.ts
   - recents.ts
   - window-appearance.ts
+  - window-reveal.ts
   - tab-registry.ts
   - tab-suspension.ts
   - restore-notice.ts
