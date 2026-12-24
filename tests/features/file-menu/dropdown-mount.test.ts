@@ -49,7 +49,7 @@ function harness() {
   const notices = fakeNotices();
   const ports: FileMenuDropdownPorts = {
     entry: { before: () => null },
-    openingActivity: { track: work => work() },
+    openingActivity: { track: work => work(), protect: () => () => null },
     document: { current: () => state.document },
     place: { home: () => state.home, writtenOut: () => state.writtenOut },
     desktop: () => state.desktop,

@@ -763,8 +763,14 @@ export const stopFocusFeature = editorFocus.stop;
 
 const clipboardRoutes = owned<ReturnType<typeof mountClipboardRoutes>>();
 
-export function readScriptMedia(files: FileList | readonly File[], html: string) {
-  return readClipboardFiles(files, compressImageFile, { frame: videoFirstFrame, grant: videoFiles.grant, path: desktopVideo.pathOf }, html);
+export function readScriptMedia(files: FileList | readonly File[], html: string, rowId: string) {
+  const owner = captureOperation();
+  return readClipboardFiles(files, compressImageFile, {
+    frame: videoFirstFrame, grant: videoFiles.grant, path: desktopVideo.pathOf,
+    record(file, link, posterSha) {
+      videoFiles.record(file, link, { rowId: stillOwns(owner) ? rowId : "", posterSha });
+    }
+  }, html);
 }
 
 const clipboardRoutePorts = {

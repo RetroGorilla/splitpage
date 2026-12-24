@@ -28,7 +28,8 @@ export function mountHideShotFeature(): HideShotMount {
     });
     const unmount = mountHideShotSwitch(document.getElementById("hide-shot-toggle"), () => { runFromButton("toggle-hide-shot"); }, updateScriptStats);
     const unfollow = followBeatInUse(document, rowId => { shotHiding().use(rowId); }, () => shotHiding().inUse());
-    return { ...controls, dispose: () => { unfollow(); unmount(); } };
+    const unwatch = shotHiding().onHiding(controls.updateSwitch);
+    return { ...controls, dispose: () => { unwatch(); unfollow(); unmount(); } };
   });
 }
 

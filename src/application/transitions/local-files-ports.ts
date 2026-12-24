@@ -11,7 +11,7 @@ import type { SessionMergeOwner } from "../session/session-merge-ports.ts";
 import type { SidePanels } from "../side-panels.ts";
 import type { TextServices } from "../text/services.ts";
 import type { Preferences } from "../preferences/preferences.ts";
-import type { DocumentDestination, DocumentEntryAdmission, DocumentOpeningActivity, HistoryPort } from "./ports.ts";
+import type { DocumentDestination, DocumentEntryAdmission, DocumentOpeningActivity, HistoryPort, OpeningProtection } from "./ports.ts";
 import type { DocumentSource } from "./sources.ts";
 import type { Transitions } from "./transitions.ts";
 import type { DraftParsedFile } from "../recovery/drafts-ports.ts";
@@ -25,12 +25,13 @@ export interface LocalFileOpening {
   readonly read?: () => Promise<LocalFileData | null>;
   readonly handle?: LocalFileReference | null;
   readonly parsed?: OpenedProjectState;
+  readonly protection?: OpeningProtection;
   readonly options?: { readonly skipSnapshot?: boolean; readonly silent?: boolean; readonly resumed?: boolean; readonly reload?: boolean; readonly automatic?: boolean } | null;
 }
 
 export interface LocalFileImports {
   readonly parseProjectFileState: (file: unknown, arriving?: LocalFileReference | null, reading?: () => boolean, afterRead?: AfterProjectRead) => Promise<DraftParsedFile | null>;
-  readonly docxToRows: (file: LocalFileData) => ReturnType<ImportFormats["docx"]>;
+  readonly docxToRows: (file: LocalFileData, afterRead: () => boolean) => ReturnType<ImportFormats["docx"]>;
   readonly csvToRows: (text: string) => ImportedRow[];
   readonly detectTwoColumnFormat: (text: string) => string | null;
   readonly parseImportRows: (text: string, mode: string) => unknown;
@@ -56,6 +57,7 @@ export interface LocalFilesOwnerPorts {
   readonly settleInput: () => void;
   readonly conflicts: Pick<FileConflicts, "close">;
   readonly location: Pick<DocumentLocation, "amendHome" | "setHome" | "fileHome" | "importHome">;
+  readonly isOpen: (arriving: LocalFileReference | null | undefined, docId: string | null) => Promise<boolean>;
   readonly lastFile: { readonly permitted: () => boolean; readonly load: () => Promise<LocalFileReference | null>; readonly remember: (handle: LocalFileReference | null | undefined) => Promise<void>; readonly forget: (handle: LocalFileReference) => Promise<void> };
   readonly syncIdentity: () => void;
   readonly stamps: Pick<SessionMergeOwner, "stampRow">;

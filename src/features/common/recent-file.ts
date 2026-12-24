@@ -1,16 +1,19 @@
 import type { NoticePort } from "../../application/effects/ports.ts";
 import type { LocalFileData } from "../../application/files/local-file-access.ts";
 import type { RecentFileData, RecentFiles } from "../../application/files/recent-files.ts";
+import type { DocumentOpeningActivity } from "../../application/transitions/ports.ts";
 import type { DocumentOpening } from "../../application/transitions/sources.ts";
 
 interface RecentOpenPorts {
   readonly recents: Pick<RecentFiles, "routeOpen" | "read" | "openFailed">;
   readonly recentHandle: (entry: RecentFileData) => { readonly getFile: () => Promise<LocalFileData> };
   readonly opening: DocumentOpening;
+  readonly openingActivity: Pick<DocumentOpeningActivity, "protect">;
   readonly notices: Pick<NoticePort, "show">;
 }
 
-export async function openRecentInTab({ recents, recentHandle, opening, notices }: RecentOpenPorts, fileId: string, shared: boolean, current: () => boolean, refresh?: () => void) {
+export async function openRecentInTab({ recents, recentHandle, opening, openingActivity, notices }: RecentOpenPorts, fileId: string, shared: boolean, current: () => boolean, refresh?: () => void) {
+  const protection = openingActivity.protect();
   try {
     const route = await recents.routeOpen({ kind: shared ? "shared" : "file", fileId });
     if (!current()) return;
@@ -23,7 +26,7 @@ export async function openRecentInTab({ recents, recentHandle, opening, notices 
       const file = await handle.getFile();
       return current() ? file : null;
     };
-    if (await opening.open({ kind: "file", read, handle }) === false && current()) recents.openFailed();
+    if (await opening.open({ kind: "file", read, handle, protection }) === false && current()) recents.openFailed();
   } catch {
     if (!current()) return;
     recents.openFailed();
