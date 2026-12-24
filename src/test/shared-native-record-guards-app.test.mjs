@@ -1306,6 +1306,20 @@ function decodeAllButDamaged(t) {
 const messages = (show, action) => [...show.mock.calls, ...action.mock.calls].map(call => call.arguments[0]);
 
 for (const shared of [false, true]) {
+  test(`a ${shared ? "shared" : "solo"} drop warns when its stored picture is already on the beat`, async t => {
+    const known = pictures.internDataUrl(png);
+    const rows = [{ id: "r1", audioText: "Hello", visualText: "Look", imageRef: known }];
+    const show = shared ? await enter(t, [], rows) : t.mock.method(notices, "show", () => {});
+    if (!shared) openSolo(t, { title: "Solo pictures", rows }, { format4: true });
+    decodeAllButDamaged(t);
+    pictures.persist.mock.mockImplementation(async shas => shas.filter(sha => sha !== known.sha256));
+    const action = t.mock.method(notices, "showAction", () => {});
+    transfer("drop", visual(), [good("one.png"), good("two.png")]);
+    await until(() => messages(show, action).length > 0);
+    assert.deepEqual(messages(show, action), ["Could not store the picture, so it was not added."]);
+    assert.deepEqual(rowSlots(currentDocument().rows[0]).map(slot => slot.ref.sha256), [known.sha256]);
+  });
+
   for (const type of ["drop", "paste"]) test(`a ${shared ? "shared" : "solo"} ${type} adds the picture whose bytes fit in storage`, async t => {
     const show = shared ? await enter(t) : t.mock.method(notices, "show", () => {});
     if (!shared) openSolo(t, { title: "Solo pictures", rows: [{ id: "r1", audioText: "Hello", visualText: "Look" }] }, { format4: true });
@@ -1365,13 +1379,13 @@ test("an entirely refused picture batch names unreadable and unstored files", as
   assert.equal(rowSlots(hook.read().app.rows[0]).length, 0);
 });
 
-test("a drop with no picture that can be read shows only the error", async t => {
+test("a drop with no picture that can be read names them in one error", async t => {
   const show = await enter(t);
   decodeAllButDamaged(t);
   const action = t.mock.method(notices, "showAction", () => {});
   const before = hook.read();
   await nativeEditorRecords().addPictures("r1", [damaged("bad.png"), damaged("worse.png")]);
-  assert.deepEqual(messages(show, action), ["Could not use that image."]);
+  assert.deepEqual(messages(show, action), ["Could not use these pictures: “bad.png”, “worse.png”."]);
   assert.deepEqual(hook.read(), before);
 });
 

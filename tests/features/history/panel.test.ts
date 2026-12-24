@@ -91,8 +91,25 @@ test("a solo history redraw keeps focus on the same version's Restore control", 
   assert.match(document.getElementById("history-list")?.textContent ?? "", /New version/);
   f.load(async () => ({ ...f.listing, entries: [{ ...first, id: "s2", label: "New version" }] }));
   await f.owner.renderHistory();
-  assert.equal(document.activeElement?.getAttribute("data-action"), "restore-snapshot");
-  assert.equal(document.activeElement?.getAttribute("data-id"), "s2");
+  assert.equal(document.activeElement, document.querySelector(".history-snap > summary"));
+  assert.equal(document.querySelector(".history-snap")?.hasAttribute("open"), false);
+});
+
+test("an evicted collapsed version moves focus to a summary without opening it", async t => {
+  const f = setup();
+  t.after(f.owner.dispose);
+  const first = f.listing.entries[0];
+  assert.ok(first);
+  const second = { ...first, id: "s2", label: "Older version" };
+  f.load(async () => ({ ...f.listing, entries: [first, second] }));
+  f.owner.openHistoryPanel();
+  await f.owner.renderHistory();
+  const summaries = document.querySelectorAll<HTMLElement>(".history-snap > summary");
+  summaries[1]?.focus();
+  f.load(async () => f.listing);
+  await f.owner.renderHistory();
+  assert.equal(document.activeElement, document.querySelector(".history-snap > summary"));
+  assert.equal(document.querySelector(".history-snap")?.hasAttribute("open"), false);
 });
 
 test("a history listing that finishes after disposal cannot repaint a new mount", async () => {

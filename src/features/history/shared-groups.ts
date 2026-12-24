@@ -46,7 +46,7 @@ export function renderSharedHistoryGroups(versions: readonly SharedHistoryVersio
   card: (version: SharedHistoryVersion) => string, time: (version: SharedHistoryVersion) => string): string {
   function list(items: string): string { return '<ol class="history-day-list shared-history-versions">' + items + '</ol>'; }
   function expandableGroup(label: string, items: string, open = false): string {
-    return '<li><details' + (open ? ' open' : '') + '><summary>' + label + '</summary>' + list(items) + '</details></li>';
+    return '<li><details' + (open ? ' open data-default-open' : '') + '><summary>' + label + '</summary>' + list(items) + '</details></li>';
   }
   const today = day(Date.now());
   const thisWeek = week(today);

@@ -2163,11 +2163,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     cut: { nonce: () => cutNonce, spend: () => { cutNonce = null; } },
     waiting: () => !!stopped || !!draft?.composing, settle: () => finish(undefined, false), active: () => active,
     refuse: refuseCommand, refuseStale: () => { session.refuse(STALE); },
-    addPictures(range, at, pictures) {
+    addPictures(range, at, pictures, unreadable) {
       const start = writerSelection(range);
       if (!start) return;
       commitRowSplice({ beat: at.rowId, field: "audioText", surface: writerNarration }, { from: at.offset, to: at.offset }, start, [], at.offset,
-        { pictures, videos: undefined, videoFiles: undefined, reverse: false });
+        { pictures, videos: undefined, videoFiles: undefined, reverse: false, unreadable });
       writerControls()?.writerFlowControl()?.place(range, true);
     }
   });

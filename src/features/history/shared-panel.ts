@@ -222,7 +222,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
   const background = createSharedListRefresh(() => source, () => {
     const list = listElement();
     return !visible() || !online || versionId !== undefined || !!list?.contains(document.activeElement) ||
-      !!list?.querySelector("details[open], .shared-history-name");
+      !!list?.querySelector("details[open]:not([data-default-open]), details[data-default-open]:not([open]), .shared-history-name");
   }, (listed, signal) => {
     if (!current(signal)) return;
     const scroller = listElement()?.closest<HTMLElement>(".history-scroll");

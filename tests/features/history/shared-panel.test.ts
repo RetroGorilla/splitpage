@@ -143,6 +143,27 @@ test("waiting notifications fold into one silent list refresh and keep the scrol
   assert.equal(scroller.scrollTop, 40);
 });
 
+test("a default-open named group refreshes until the reader closes it", async t => {
+  const named = { ...version, name: "Older draft" };
+  const newest = { ...otherVersion, at: Date.now() };
+  const next = { ...newest, id: "next" };
+  let calls = 0;
+  const h = setup({ list: async () => ++calls === 1 ? listed(newest, named) : listed(next, newest, named) });
+  t.after(h.panel.dispose);
+  await h.panel.render();
+  assert.ok(h.list.querySelector("details[open]"));
+  h.versionStored();
+  await settle();
+  assert.ok(h.list.querySelector('[data-shared-version="next"]'));
+  const group = h.list.querySelector("details[open]");
+  assert.ok(group instanceof window.HTMLDetailsElement);
+  group.open = false;
+  h.versionStored();
+  await settle();
+  assert.equal(calls, 2);
+  assert.equal(group.open, false);
+});
+
 test("a failed relay list explains how to retry and can be reopened", async t => {
   let fail = true;
   const { panel, list } = setup({
