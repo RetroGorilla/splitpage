@@ -1,6 +1,7 @@
 import { endsSentence } from "../../core/text/sentences.ts";
 import { flowOf } from "../../core/flow/flow.ts";
 import { numberHtml } from "../common/number-html.ts";
+import { sizePrompterBar } from "./bar-fit.ts";
 import { VOICE_FLOW_MS, voiceJump } from "./voice-match.ts";
 import { VOICE_NOT_MATCHING, isClearableVoiceWarning, voiceLostPlace, voiceWarningText } from "./voice-warnings.ts";
 import { estimatedSeconds, formatTimecode, rowSeconds } from "../../core/production/timing.ts";
@@ -161,8 +162,6 @@ let wakeLockGen = 0;
 let prompterLeaveSeq = 0;
 let searching = false;
 const viewListeners = new Set<() => void>();
-const PHONE_BAR_QUERY = "(max-width: 760px)";
-const SHORT_WINDOW_QUERY = "(max-height: 820px)";
 let prompterReturnFocus: HTMLElement | null = null;
 let controlsHidden = false;
 let controlsHiddenByVoice = false;
@@ -570,38 +569,7 @@ function updatePrompterLayout(): void {
 
 function fitPrompterBar(): boolean {
   if (!ports.state.isOpen()) return false;
-  const el = document.getElementById("prompter") as HTMLElement;
-  const was = el.className;
-  sizePrompterBar(el);
-  return was !== el.className;
-}
-
-function sizePrompterBar(el: HTMLElement): void {
-  const bar = el.querySelector<HTMLElement>(".prompter-bar");
-  const sized = bar && typeof window.matchMedia === "function" && !window.matchMedia(PHONE_BAR_QUERY).matches ? bar : null;
-  const short = !!sized && window.matchMedia(SHORT_WINDOW_QUERY).matches;
-  if (sized && controlsHidden) {
-    if (short) el.classList.add("pp-bar-compact");
-    return;
-  }
-  const tighter = ["pp-bar-tight", "pp-bar-tighter"];
-  el.classList.remove("pp-bar-compact", ...tighter);
-  if (!sized || (!short && !barOverflows(el, sized))) return;
-  el.classList.add("pp-bar-compact");
-  if (!barOverflows(el, sized)) return;
-  const fits = tighter.some(name => { el.classList.add(name); return !barOverflows(el, sized); });
-  // why: a bar that wraps even at its tightest keeps the compact labels
-  if (!fits) el.classList.remove(...tighter);
-}
-
-function barOverflows(el: HTMLElement, bar: HTMLElement): boolean {
-  el.classList.add("pp-bar-measure");
-  const contentRight = bar.getBoundingClientRect().right - (parseFloat(getComputedStyle(bar).paddingRight) || 0);
-  const overflows = bar.scrollWidth > bar.clientWidth + 1 || Array.prototype.some.call(bar.children, function (child: Element) {
-    return child.getBoundingClientRect().right > contentRight + 1;
-  });
-  el.classList.remove("pp-bar-measure");
-  return overflows;
+  return sizePrompterBar(document.getElementById("prompter") as HTMLElement, controlsHidden);
 }
 
 function refitPrompterBar(): void {

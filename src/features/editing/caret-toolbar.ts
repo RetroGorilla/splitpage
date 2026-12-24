@@ -246,6 +246,9 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
     [rows, "keydown", onKeyDown, undefined],
     [rows, "mousedown", onMouseDown, undefined],
     [doc, "selectionchange", onSelectionChange, undefined],
+    // why: a side panel dragged wider keeps the caret in its cell and reports nothing but the release
+    [doc, "mouseup", onViewChange, undefined],
+    [doc, "touchend", onViewChange, undefined],
     [win, "scroll", onViewChange, { capture: true, passive: true }],
     [win, "resize", onViewChange, undefined]
   ];
