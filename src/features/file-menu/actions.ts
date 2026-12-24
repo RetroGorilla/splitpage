@@ -31,7 +31,7 @@ export function fileMenuActions(current: () => FileMenuControls | null, ports: F
         if (!can.allowed && !ports.openBoxes.open()) return { enabled: false, reason: can.reason };
         return current() ? firstRefusal(
           availableUnless(ON_THE_SCRIPT, ports.screen()),
-          ports.saves.busy() && !(source === "shortcut" && ports.canQueueSave())
+          ports.saves.busyHere() && !(source === "shortcut" && ports.canQueueSave())
             ? { enabled: false, reason: "" } : { enabled: true }) : UNMOUNTED;
       },
       run: () => {

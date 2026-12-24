@@ -1019,7 +1019,7 @@ changed one of its texts, or a packaging title, thumbnail name or thumbnail
 note, theirs is live and mine is an "Unmerged edit" comment, as for a beat's
 text. That card has `field: "record"`, no `rowId`, the lost words in
 `titleValue` and the place in `conflictRecord` (`{ list, id, field }`,
-`src/core/document/record-conflict.ts`). Shots that repeat an ID make no cards.
+`src/core/document/record-conflict.ts`). A merge in the app first gives people, shots, comments and replies that repeat an id their own ids on every side (#2646 follow-up, `src/core/repeated-ids.ts`), so a repeat never reaches the list merges; `mergeBrollShots` called with repeats makes no cards.
 A shot's name and description make none when a beat of my copy holds its line,
 whatever its `origin`: they came from that beat, which merges them. "Use my
 version" of a name or description is refused while a beat holds the shot. A scene heading named

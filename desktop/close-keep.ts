@@ -68,7 +68,8 @@ function runCloseCheck(io: CloseCheckIo, tabIdsNow: () => (string | undefined)[]
     asked.push(...ids);
     return io.goneFileTabsOf(ids).then(async (gone) => {
       if (!stillWanted()) return "cancel";
-      const unsaved = io.unsavedTabsOf(ids.filter((id) => io.tabs.has(id)), gone);
+      const now = tabIdsNow();
+      const unsaved = io.unsavedTabsOf(ids.filter((id) => now.includes(id) && io.tabs.has(id)), gone);
       const first = await ask(unsaved, gone);
       if (!stillWanted()) return "cancel";
       if (first !== "discard" || !gone.length) return first;

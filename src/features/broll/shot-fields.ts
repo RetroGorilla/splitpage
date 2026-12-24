@@ -1,7 +1,7 @@
 import { BROLL_NAME_MAX, BROLL_TEXT_MAX } from "../../core/document/broll.ts";
 import { cappedLongText, cappedText, typedText } from "../../core/document/text-policy.ts";
 import type { BrollEntry } from "../../core/production/broll.ts";
-import { keepTypedFrom, typedFrom } from "../common/open-boxes.ts";
+import { holdBox, keepTypedFrom, returnCursor, typedFrom } from "../common/open-boxes.ts";
 import type { TextBox } from "../common/open-boxes.ts";
 import { noteToSave, replacing } from "../common/same-box.ts";
 import type { TypedDrafts, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
@@ -44,6 +44,23 @@ export function shotSubmit(drafts: TypedDrafts, ports: Pick<BrollSheetPorts, "sh
 export function restoreDraft(box: TextBox, text: string, from: string | null): void {
   box.value = text;
   if (from !== null) keepTypedFrom(box, from);
+}
+
+export function markUnsaved(box: TextBox, unsaved: boolean): void {
+  if (unsaved) box.setAttribute("data-unsaved", "true"); else box.removeAttribute("data-unsaved");
+}
+
+// why: words shown in a shot's other note box keep what they were typed over, so finishing them there merges as here
+export function mirrorNote(source: TextBox, boxes: Iterable<TextBox>, saved: boolean): void {
+  for (const box of boxes) {
+    if (box === source) continue;
+    const seen = holdBox(box);
+    if (saved) box.defaultValue = source.value;
+    if (box.value !== source.value) box.value = source.value;
+    keepTypedFrom(box, typedFrom(source));
+    markUnsaved(box, source.hasAttribute("data-unsaved"));
+    returnCursor(box, seen);
+  }
 }
 
 // why: a draft written with no box on screen still has to be weighed against what it was typed over

@@ -47,6 +47,7 @@ export function sessionMergePorts(): SessionMergePorts {
     states: (...args) => sessionMergeOwner().sessionMergePorts().states(...args),
     entry: (...args) => sessionMergeOwner().sessionMergePorts().entry(...args),
     isDocument: (...args) => sessionMergeOwner().sessionMergePorts().isDocument(...args),
+    cells: (...args) => sessionMergeOwner().sessionMergePorts().cells(...args),
     snapshot: (...args) => sessionMergeOwner().sessionMergePorts().snapshot(...args),
     current: (...args) => sessionMergeOwner().sessionMergePorts().current(...args),
     adopt: (...args) => sessionMergeOwner().sessionMergePorts().adopt(...args),

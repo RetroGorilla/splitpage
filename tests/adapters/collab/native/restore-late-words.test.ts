@@ -71,6 +71,7 @@ async function room(t: TestContext) {
     await until(() => relay.status().firstSyncDone);
     return {
       session, relay, told, app,
+      words: () => app.snapshot().offlineClashes.flatMap(card => card.words ? [[card.restore ? "restore" : "offline", card.words.record, card.words.text]] : []),
       cards: () => app.snapshot().offlineClashes.map(card =>
         [card.restore ? "restore" : "offline", card.mine?.narration.map(run => run.text).join("") ?? "", card.restored]),
       async reconnect() {
@@ -340,4 +341,59 @@ test("older words in a split half are not offered when only its visual was typed
   await finish();
   assert.equal(ann.session.document().rows.find(row => row.id === half)?.visualText, "wide ");
   assert.deepEqual(ann.cards(), []);
+});
+
+const NOTE = { author: "w", createdAt: "2026-12-24T00:00:00.000Z" };
+
+function done(result: { readonly kind: string }) {
+  assert.equal(result.kind, "written", JSON.stringify(result));
+}
+
+async function records(place: Awaited<ReturnType<typeof room>>) {
+  const { ben, ann, settled } = place, { commands } = ben.session;
+  const at = commands.anchorText({ beat: "B", cell: "narration" }, 0, 0), quote = commands.anchorText({ beat: "A", cell: "narration" }, 0, 5);
+  assert.ok(at.kind === "anchored" && quote.kind === "anchored");
+  done(commands.createHeading(at.range, "H", "Scene"));
+  done(commands.createComment({ ...NOTE, body: "body", field: "audioText", rowId: "A", anchorId: "c", quotedText: "first", range: quote.range }));
+  done(commands.changeRegistry({ kind: "create", collection: "tags", fields: { name: "Lamp", cat: "prop", notes: "note" } }));
+  await settled();
+  const item = ann.session.document().productionTags.find(tag => tag?.name === "Lamp")?.id, comment = ann.session.document().comments[0]?.id;
+  assert.ok(item && comment);
+  return (words: string) => {
+    const name = ann.session.commands.anchorText({ beat: "H", cell: "name" }, 0, 5);
+    assert.equal(name.kind, "anchored");
+    done(ann.session.commands.renameHeading(name.range, words));
+    done(ann.session.commands.setCommentBody({ comment }, words));
+    done(ann.session.commands.changeRegistry({ kind: "set", collection: "tags", ids: [item], fields: { notes: words } }));
+  };
+}
+const LATE = ["heading", "comment", "item"].map(record => ["restore", record, "late words"]);
+
+test("late words in a heading, comment and item a restore removed are listed once, to the person who typed them", { timeout: 60_000 }, async t => {
+  const place = await room(t), { ben, ann, viewer, restore, finish } = place, write = await records(place);
+  await restore(() => { ann.hold(); write("late words"); });
+  assert.deepEqual(ann.words(), LATE);
+  await ann.reconnect();
+  assert.deepEqual(ann.words(), LATE);
+  await finish();
+  assert.deepEqual([ann.words(), ben.words(), viewer.words()], [LATE, [], []]);
+});
+
+test("dismissed late words in removed records do not come back on reconnect", { timeout: 60_000 }, async t => {
+  const place = await room(t), { ann, restore, finish } = place, write = await records(place);
+  await restore(() => { ann.hold(); write("late words"); });
+  ann.app.dismissOfflineClashes(true);
+  await ann.reconnect();
+  assert.deepEqual(ann.words(), []);
+  await finish();
+  assert.deepEqual(ann.words(), []);
+});
+
+test("words in removed records that the relay had saved before the restore raise no notice", { timeout: 60_000 }, async t => {
+  const place = await room(t), { ann, settled, restore, finish } = place, write = await records(place);
+  write("saved words");
+  await settled();
+  await restore();
+  await finish();
+  assert.deepEqual(ann.words(), []);
 });

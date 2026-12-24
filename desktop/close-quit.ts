@@ -29,17 +29,22 @@ const { unsavedTitles, unsavedDialogFor, decisionFor, stillCopyingDialog }: {
   decisionFor: typeof UnsavedDialog.decisionFor;
 } = require("./unsaved-dialog.ts");
 
+// why: a window close that a quit overtook must not go on, its file copy question unasked, when that quit is called off
+function untilUnwanted(stillWanted: () => boolean) {
+  let cancelled = false;
+  return { wanted: () => !(cancelled ||= !stillWanted()), cancel: () => { cancelled = true; } };
+}
+
 function createCloseQuit({
   app, dialog, testMode: TEST_MODE, tabs, windowsById, liveWindows, tabHasFile, tabIsUnsaved, draftsHasDraft,
   requestDraftFlush, draftFlushBudgetMs: DRAFT_FLUSH_BUDGET_MS, draftStore, draftsList,
   draftsDiscardForUserDecision, draftsDiscardClean, consumeTestDialogAnswer, activateTab, focusWindow,
-  destroyTabView, startInstallerNow, prompterShare, voiceHelper, bundleCopies, filesLanding, hasSharedFileCopy, chooseSharedFileCopy
+  destroyTabView, startInstallerNow, prompterShare, voiceHelper, bundleCopies, filesLanding, hasSharedFileCopy, chooseSharedFileCopy, closeAsked, closeCancelled
 }: DesktopCloseQuitDependencies) {
   let quitConfirmed = false;
   let holdingForCopies = false;
   let copiesForced = false;
   const quitFiles = createQuitFiles(app, filesLanding);
-  let quitKeepingDrafts = false;
   const sessionEndKeep = { holder: "session-end" };
   let sessionWritesFrozen = false;
   let sessionEnding = false;
@@ -87,7 +92,7 @@ function createCloseQuit({
 
   function askBeforeClosing(tabIdsNow: Parameters<typeof runCloseCheck>[1], verb: string, parentOf: Parameters<typeof runCloseCheck>[3], stillWanted: () => boolean) {
     const failedSharedFlushes = new Set<DesktopMainTab>();
-    let fileCopyCancelled = false;
+    const { wanted, cancel } = untilUnwanted(stillWanted);
     const io: CloseKeep.CloseCheckIo = {
       tabs, askAboutUnsaved, keepDraftsOfGoneFiles, report: reportCloseCheckFailure,
       unsavedTabsOf: (ids, gone) => unsavedTabsOf(ids, gone, failedSharedFlushes),
@@ -100,22 +105,22 @@ function createCloseQuit({
         }));
         for (const tab of copies) {
           let mode: "check" | "new" = "check";
-          while (stillWanted()) {
+          while (wanted()) {
             const result = await requestDraftFlush(tab, 30_000, false, mode) as {
                 ok?: boolean; fileCopyProblem?: "changed" | "unavailable" | "missing";
               };
             if (!result.ok) { failedSharedFlushes.add(tab); break; }
-            if (!result.fileCopyProblem || !chooseSharedFileCopy) break;
+            if (!result.fileCopyProblem || !chooseSharedFileCopy || !wanted()) break;
             const choice = await chooseSharedFileCopy(tab, result.fileCopyProblem, verb);
             if (choice === "continue") break;
-            if (choice === "cancel") { fileCopyCancelled = true; return []; }
+            if (choice === "cancel") { cancel(); return []; }
             mode = choice === "new" ? "new" : "check";
           }
         }
         return goneFileTabsOf(ids);
       }
     };
-    return runCloseCheck(io, tabIdsNow, verb, parentOf, () => !fileCopyCancelled && stillWanted());
+    return runCloseCheck(io, tabIdsNow, verb, parentOf, wanted);
   }
 
   function unsavedTabsOf(tabIds: (string | undefined)[], gone: DesktopMainTab[], failedSharedFlushes?: ReadonlySet<DesktopMainTab>) {
@@ -201,7 +206,7 @@ function createCloseQuit({
 
   function attachWindowClose(win: BrowserWindow, rec: DesktopMainWindow) {
     // why: The old window record must finish teardown before a fresh macOS window can replace its saved layout.
-    if (process.platform === "darwin" && !quitKeepingDrafts && !quitConfirmed && !sessionEnding
+    if (process.platform === "darwin" && !quitFiles.checking() && !quitConfirmed && !sessionEnding
       && windowsById.size === 1 && windowsById.get(rec.id) === rec) sessionWritesFrozen = false;
     win.on("close", (event) => {
       if (quitConfirmed || sessionEnding) {
@@ -229,10 +234,11 @@ function createCloseQuit({
 
       event.preventDefault();
       rec.closeKeepingDrafts = true;
+      closeAsked?.(tabIds);
       const parent = () => (win.isDestroyed() ? undefined : win);
-      askBeforeClosing(() => rec.tabIds.slice(), "Close window", parent, () => !quitKeepingDrafts && !quitConfirmed && !sessionEnding).then(({ answer, tabIds: closing }) => {
+      askBeforeClosing(() => rec.tabIds.slice(), "Close window", parent, () => !!rec.closeKeepingDrafts && !quitFiles.checking() && !quitConfirmed && !sessionEnding).then(({ answer, tabIds: closing }) => {
         rec.closeKeepingDrafts = false;
-        if (answer !== "discard") copiesForced = false;
+        if (answer !== "discard") { copiesForced = false; closeCancelled?.(rec.tabIds); }
         if (answer !== "discard" || win.isDestroyed()) return;
         confirmClose(closing);
         win.close();
@@ -277,7 +283,7 @@ function createCloseQuit({
     const parent = () => (w && !w.win.isDestroyed() ? w.win : undefined);
     const close = (confirmed: (string | undefined)[]) => {
       const kept = w?.tabIds.find((id) => !confirmed.includes(id));
-      if (verb === "Close tabs" && kept && w?.activeTabId !== kept) activateTab(kept);
+      if (verb === "Close tabs" && kept && confirmed.includes(w?.activeTabId as string)) activateTab(kept);
       settleDraftsForClose(confirmed, true, "leave-without-saving");
       confirmed.forEach(destroyTabView);
     };
@@ -286,11 +292,13 @@ function createCloseQuit({
       return;
     }
     for (const tab of closing) tab.closeKeepingDraft = true;
+    closeAsked?.(ids);
     const windowClosing = () => !!windowsById.get(first.windowId)?.closeKeepingDrafts;
-    const present = () => closing.filter((tab) => tabs.get(tab.id) === tab).map((tab) => tab.id);
-    askBeforeClosing(present, verb, parent, () => !quitKeepingDrafts && !quitConfirmed && !sessionEnding && !windowClosing()).then(({ answer }) => {
+    const present = () => closing.filter((tab) => tab.closeKeepingDraft && tabs.get(tab.id) === tab).map((tab) => tab.id);
+    askBeforeClosing(present, verb, parent, () => present().length > 0 && !quitFiles.checking() && !quitConfirmed && !sessionEnding && !windowClosing()).then(({ answer, tabIds: confirmed }) => {
       for (const tab of closing) tab.closeKeepingDraft = false;
-      if (answer === "discard") close(present());
+      if (answer === "discard") close(confirmed);
+      closeCancelled?.(ids);
     });
   }
 
@@ -307,7 +315,7 @@ function createCloseQuit({
       installQuitWatcher = done;
       app.quit();
       if (installQuitWatchdog) installQuitWatchdog.stop();
-      installQuitWatchdog = createQuitWatchdog(3000, () => quitKeepingDrafts || holdingForCopies || quitFiles.waiting(), () => {
+      installQuitWatchdog = createQuitWatchdog(3000, () => quitFiles.checking() || holdingForCopies || quitFiles.waiting(), () => {
         installQuitWatchdog = null;
         if (settled) return;
         installOnQuit = false;
@@ -322,7 +330,7 @@ function createCloseQuit({
     app.on("before-quit", (event) => {
       if (sessionEnding) return;
       if (quitConfirmed) return;
-      if (quitKeepingDrafts) { event.preventDefault(); return; }
+      if (quitFiles.checking()) { event.preventDefault(); return; }
       const front = liveWindows().find((w) => !w.win.isDestroyed());
       if (holdForCopies(event, front ? front.win : undefined, () => app.quit())) return;
 
@@ -348,9 +356,9 @@ function createCloseQuit({
       }
 
       event.preventDefault();
-      quitKeepingDrafts = true;
-      askBeforeClosing(allTabsInOrder, "Quit", parentOf, () => !sessionEnding).then(({ answer, tabIds: quitting }) => {
-        quitKeepingDrafts = false;
+      const check = quitFiles.startCheck(() => !sessionEnding && !installOnQuit);
+      askBeforeClosing(allTabsInOrder, "Quit", parentOf, () => !sessionEnding && check.wanted()).then(({ answer, tabIds: quitting }) => {
+        if (!check.end()) { copiesForced = false; return; }
         if (installQuitWatchdog) installQuitWatchdog.restart();
         if (sessionEnding) return;
         if (answer !== "discard") { stayOpen(); return; }
@@ -390,7 +398,7 @@ function createCloseQuit({
 
   return {
     isQuitConfirmed: () => quitConfirmed,
-    isClosing: () => quitConfirmed || quitKeepingDrafts || holdingForCopies || sessionEnding,
+    isClosing: () => quitConfirmed || quitFiles.checking() || holdingForCopies || sessionEnding,
     isSessionEnding: () => sessionEnding,
     sessionWritesAreFrozen: () => sessionWritesFrozen,
     closeConfirmedWindows,
@@ -399,6 +407,7 @@ function createCloseQuit({
     requestCloseOtherTabs,
     quitToInstall,
     registerQuitHandlers,
+    callOffQuit: quitFiles.callOffCheck,
     onSecondInstance: quitFiles.onSecondInstance
   };
 }

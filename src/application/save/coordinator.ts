@@ -201,13 +201,6 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
     if (at !== -1) queues.splice(at, 1);
   }
 
-  function setRunning(delta: number): void {
-    const was = activeCount > 0;
-    activeCount += delta;
-    const now = activeCount > 0;
-    if (was !== now) announce("running");
-  }
-
   function acknowledge(key: DestinationKey, generation: number): void {
     const record = records.ensure(key);
     if (generation > record.generation) record.generation = generation;
@@ -234,7 +227,8 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
     queue.key = key;
   }
 
-  function runNext(queue: Queue<R>): void {
+  // why: a queue that starts its next save as one ends has as many running as before, so nothing repaints
+  function runNext(queue: Queue<R>, told = activeCount): void {
     if (queue.active || stopped) return;
     let entry = queue.entries.shift();
     const epoch = ports.ownership.capture().epoch;
@@ -251,7 +245,8 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
     const current = entry;
     queue.active = true;
     const documentAtStart = ports.ownership.documentLifetime?.() ?? epoch;
-    setRunning(1);
+    activeCount += 1;
+    if (activeCount !== told) announce("running");
     const generation = changes;
     let operation = ports.ownership.capture();
     let decided: boolean | null = null;
@@ -331,12 +326,10 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
         queue.writing = queue.inPlace = queue.leavable = null;
         queue.running = null;
         if (queue.also.splice(0).length && !stopped) follow(queue);
-        if (stopped) {
-          activeCount -= 1;
-        } else {
-          runNext(queue);
-          setRunning(-1);
-        }
+        const told = activeCount;
+        activeCount -= 1;
+        runNext(queue, told);
+        if (activeCount !== told) announce("running");
         current.settle(outcome);
         // why: a save that no longer owns the script may still have finished writing its file
         if (write && (outcome.kind === "saved" || outcome.kind === "obsolete")) writtenListeners.forEach(listener => listener(write));

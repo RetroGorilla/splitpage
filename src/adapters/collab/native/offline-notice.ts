@@ -22,11 +22,11 @@ export interface NativeOfflineClash {
   readonly restore?: true;
 }
 
-export function lostNativeWords(edits: readonly NativeWordEdit[]): readonly NativeOfflineClash[] {
+export function lostNativeWords(edits: readonly NativeWordEdit[], restore = false): readonly NativeOfflineClash[] {
   return edits.flatMap(edit => {
     const words = nativeWordsOf(edit);
     return words ? [Object.freeze({ id: edit.id, kinds: Object.freeze(["words"] as const), mine: null, merged: null,
-      possibleRemoval: true, words })] : [];
+      possibleRemoval: true, words, ...(restore && { restore: true as const }) })] : [];
   });
 }
 

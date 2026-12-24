@@ -43,7 +43,8 @@ export function createOfflineReview(window: Window, ports: OfflineReviewPorts): 
     if (!listed.some(entry => entry.words)) return listed;
     return listed.filter(entry => {
       if (!entry.words) return true;
-      if (ports.readWords(entry.id, entry.words.text) === entry.words.text) returned.add(entry);
+      if (returned.has(entry)) return false;
+      if (ports.readWords(entry.words.id, entry.words.text) === entry.words.text) returned.add(entry);
       return !returned.has(entry);
     });
   }
@@ -82,10 +83,10 @@ export function createOfflineReview(window: Window, ports: OfflineReviewPorts): 
     if (beat.joined) body.append(element("div", "merge-side-head", "Joined to the beat above"));
   }
 
-  function paintWords(body: HTMLElement, { record, field }: OfflineWords, text: string | null): void {
+  function paintWords(body: HTMLElement, { record, field }: OfflineWords, text: string | null, gone = ""): void {
     body.replaceChildren();
     if (text === null) {
-      body.append(element("em", "diff-empty", "Removed while you were offline"));
+      body.append(element("em", "diff-empty", gone));
       return;
     }
     if (record === "item" || record === "shot" || record === "thumbnail") {
@@ -112,9 +113,9 @@ export function createOfflineReview(window: Window, ports: OfflineReviewPorts): 
     const numbers = ports.document.numbering();
     for (const { entry, heading, live, jump } of cards) {
       if (entry.words) {
-        const text = ports.readWords(entry.id, entry.words.text);
+        const text = ports.readWords(entry.words.id, entry.words.text);
         heading.textContent = (text === null ? "Removed " : "Changed ") + RECORD_NAMES[entry.words.record];
-        paintWords(live, entry.words, text);
+        paintWords(live, entry.words, text, entry.restore ? "Removed by a restore" : "Removed while you were offline");
         jump.hidden = true;
         continue;
       }

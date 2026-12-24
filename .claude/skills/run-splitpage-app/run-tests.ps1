@@ -31,6 +31,7 @@ $ErrorActionPreference = 'Stop'
 $FreezeCaches = $env:SPLITPAGE_FREEZE_CACHES -eq '1'
 $DocumentGuard = $env:SPLITPAGE_DOCUMENT_GUARD -eq '1'
 $here  = $PSScriptRoot
+. (Join-Path $here 'edge-names.ps1')
 $tests = Join-Path $here 'tests'
 $logs  = if ($LogDir) { $LogDir } else { Join-Path $env:TEMP 'splitpage-testlogs' }
 New-Item -ItemType Directory -Force -Path $logs | Out-Null
@@ -66,12 +67,19 @@ if ($Parallel -lt 1) { $Parallel = 1 }
 # so the per-suite sweep below only touches that suite's browsers and never
 # a sibling lane's live one. The final sweep uses the bare runId prefix and
 # takes everything this run left behind.
-function Clear-SplitpageEdge([string]$Tag) {
+function Clear-SplitpageEdge([string]$Tag, [string]$DriverLog) {
   try {
-    Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" -ErrorAction Stop |
-      Where-Object { $_.CommandLine -and $_.CommandLine -like "*splitpage-edge-$Tag*" } |
-      ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
-  } catch {}
+    $left = @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" -ErrorAction Stop |
+      Where-Object { $_.CommandLine -and $_.CommandLine -like "*splitpage-edge-$Tag*" })
+    $left | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
+    if ($left) { Wait-Process -Id $left.ProcessId -Timeout 5 -ErrorAction SilentlyContinue }
+    if ($DriverLog -and (Test-Path $DriverLog)) {
+      # why: a driver killed before its own clean-up leaves its browser's name, which only its log can tell
+      foreach ($m in @(Select-String -Path $DriverLog -Pattern "profile=(splitpage-edge-$Tag-[0-9a-f]{8})")) {
+        Remove-EdgeProfileName $m.Matches[0].Groups[1].Value
+      }
+    }
+  } catch { Write-Host "    browser clean-up failed for ${Tag}: $($_.Exception.Message)" }
 }
 
 $RunId = [guid]::NewGuid().ToString('N').Substring(0, 8)
@@ -209,7 +217,7 @@ function Report-Lane($lane) {
   $name = $lane.File.Name
   $c0 = $script:totalChecks; $f0 = $script:totalFail; $s0 = $script:suiteFail
   # Sweep this lane's own leftover browsers only (see Clear-SplitpageEdge).
-  Clear-SplitpageEdge $lane.Tag
+  Clear-SplitpageEdge $lane.Tag $lane.Err
 
   if ($lane.TimedOut) {
     Write-Host ("--- {0}: TIMED OUT after {1}s" -f $name, $TimeoutSec) -ForegroundColor Red

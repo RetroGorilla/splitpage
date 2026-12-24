@@ -65,13 +65,13 @@ function saveStatusListeners(): SaveStatusListeners {
     },
     save: function (change) {
       if (change === "change") {
-        if (!(ports as SaveStatusPorts).saves.busy()) setSaveButtons();
+        if (!(ports as SaveStatusPorts).saves.busyHere()) setSaveButtons();
       } else if (change === "clean") {
         savedAt = downloadedAt = 0;
         flowProblem = "";
         setSaveButtons();
       } else if (change === "running") {
-        setSaveButtons((ports as SaveStatusPorts).saves.busy());
+        setSaveButtons((ports as SaveStatusPorts).saves.busyHere());
       } else {
         updateSaveStatus();
       }
@@ -104,7 +104,7 @@ function saveStatusInput(): SaveStatusInput {
 
   const autosave = (ports as SaveStatusPorts).autoSave.policy();
   return {
-    busy: (ports as SaveStatusPorts).saves.busy(),
+    busy: (ports as SaveStatusPorts).saves.busyHere(),
     dirty: (ports as SaveStatusPorts).saves.unsaved(),
     boxOpen: (ports as SaveStatusPorts).openBoxes.open(),
     halted: autosave.halted(),

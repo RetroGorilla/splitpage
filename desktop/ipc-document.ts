@@ -5,6 +5,7 @@ import type { createDraftStore, restoreDoneAction as RestoreDoneAction } from ".
 import type { DesktopWireFailure } from "../shared/desktop-contract.d.ts";
 
 import type * as NodeFs from "node:fs";
+import type { DesktopNativePath } from "./native-inputs.d.ts";
 
 import type { DesktopDocumentIpcDependencies, DesktopRegisterIpcGroup } from "./ipc-boundaries.d.ts";
 import type { DesktopMainTab } from "./main-types.d.ts";
@@ -14,14 +15,15 @@ import type { LAST_KNOWN_TITLE_MAX as DesktopTitleLimit } from "./desktop-state.
 
 const { readFileEntry, pathKey }: DesktopFileService = require("./file-service.ts");
 const fs: typeof NodeFs = require("node:fs");
-const { driveAnswers }: { driveAnswers: typeof UnreachableTabs.driveAnswers } = require("./unreachable-tabs.ts");
+const path: DesktopNativePath = require("node:path");
+const { driveAnswersInTime }: { driveAnswersInTime: typeof UnreachableTabs.driveAnswersInTime } = require("./unreachable-tabs.ts");
 const { restoreDoneAction }: { restoreDoneAction: typeof RestoreDoneAction } = require("./drafts.ts");
 const { LAST_KNOWN_TITLE_MAX }: { LAST_KNOWN_TITLE_MAX: typeof DesktopTitleLimit } = require("./desktop-state.ts");
 
 function createDocumentIpc({
   tabOf, tabs, pathToTabId, tabOnFile, fileKeys, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
   pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, deliverMenuCommand, restoreNotice,
-  routeOpenPath, draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader, draftsPreviousSession,
+  routeOpenPath, isFileCopy, noticeRefusedFiles, draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader, draftsPreviousSession,
   pendingDraftFlushes, nativeReplicaForDevice, sharedMediaForDevice, routeSharedRecent, canAttachFile, documentStateChanged, contentShown
 }: DesktopDocumentIpcDependencies) {
   const draftTakes = new WeakMap<DesktopMainTab, { key: string | null }>();
@@ -104,6 +106,11 @@ function createDocumentIpc({
       if (p.kind === "file") {
         const absPath = fileIds.pathOf(p.fileId);
         if (!absPath) throw new Error("ENOENT: unknown file id");
+        // why: a stat of a path on a drive that is away would freeze every window
+        if (typeof absPath === "string" && !isFileCopy(absPath) && !await driveAnswersInTime(absPath)) {
+          noticeRefusedFiles([{ name: path.basename(absPath), reason: "unreachable" }]);
+          return { where: "cancelled" };
+        }
         const result = await routeOpenPath(absPath, { fromWindowId: tab.windowId, fromTabId: tab.id });
         if (!result) throw new Error("ENOENT: file is not readable");
         return { where: result.where };
@@ -162,8 +169,9 @@ function createDocumentIpc({
           let settle = () => {};
           const settled = new Promise<void>(resolve => { settle = resolve; });
           try {
-            // why: a stat of a lost share would stall the whole app, so the drive is asked first, off the main thread
-            if (!await driveAnswers(filePath)) throw new Error("the drive of the script's file does not answer");
+            // why: a stat of a lost share would stall the whole app, so the drive is asked first, off the main thread,
+            // and only for a short time, because nothing typed is kept for a crash until the draft is handed over
+            if (!await driveAnswersInTime(filePath)) throw new Error("the drive of the script's file does not answer");
             if (!current()) return null;
             // why: another tab's read of this file may still fail and free it; until it ends, "open elsewhere" is not known
             for (let read = draftFileReads.get(key); read && read.tabId !== tab.id && pathToTabId.get(key) === read.tabId; read = draftFileReads.get(key)) {

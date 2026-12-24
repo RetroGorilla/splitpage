@@ -19,6 +19,7 @@ test("#415: theirs enters before the merge, then mine and base; a base that is n
   const seen: (string | null)[] = [];
   const merged = migrateRows(rawScript("Merged"), fakeMigration().ports);
   const got = mergeIncoming({ base: null, mine: rawScript("Mine"), theirs: rawScript("Theirs") }, isDoc, {
+    cells: () => [],
     entry: function (raw) {
       const doc = migrateRows(raw, fakeMigration().ports);
       order.push(doc.title);
@@ -54,6 +55,7 @@ function mergedShots(mine: unknown, commonTitle?: string): string[] {
   const sides = ["theirs", "mine", "base"];
   const migration = fakeMigration();
   const got = mergeIncoming({ base: legacyScript(commonTitle || "Base"), mine: mine, theirs: legacyScript(commonTitle || "Theirs") }, isDoc, {
+    cells: () => [],
     entry: function (raw: unknown, lines: LineShotIds) {
       return migrateRows(raw, { ...fakeMigration().ports, ids: drawsFor(sides.shift() || "late"), brollLines: lines });
     },
