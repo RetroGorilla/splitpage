@@ -47,18 +47,18 @@ export function restoreDraft(box: TextBox, text: string, from: string | null): v
 }
 
 // why: a draft written with no box on screen still has to be weighed against what it was typed over
-export function draftBox(drafts: TypedDrafts, box: string, id: string, text: string, stored: string): HTMLTextAreaElement {
+export function draftBox(drafts: TypedDrafts, box: string, id: string, text: string, stored: string | null): HTMLTextAreaElement {
   const el = document.createElement("textarea");
-  el.defaultValue = drafts.from(box, id) ?? stored;
+  el.defaultValue = drafts.from(box, id) ?? stored ?? "";
   el.value = text;
   return el;
 }
 
-export function submitShotDraft(to: ShotSubmit, field: ShotField, text: string, stored: string): TypedWrite {
+export function submitShotDraft(to: ShotSubmit, field: ShotField, text: string, stored: string | null): TypedWrite {
   return submitShotField(to, field, draftBox(to.drafts, to.box, to.id, text, stored), stored);
 }
 
-export function submitShotField(to: ShotSubmit, field: ShotField, el: HTMLInputElement | HTMLTextAreaElement, stored: string): TypedWrite {
+export function submitShotField(to: ShotSubmit, field: ShotField, el: HTMLInputElement | HTMLTextAreaElement, stored: string | null): TypedWrite {
   const theirs = to.shared ? stored : null;
   if (field === "location") {
     const told = replacing(el, theirs, to.notices, fieldText(field, el.value));

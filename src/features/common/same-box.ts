@@ -1,5 +1,5 @@
 import type { NoticePort } from "../../application/effects/ports.ts";
-import { mergeNote } from "../../core/text/note-merge.ts";
+import { mergeNote } from "../../core/merge/note-merge.ts";
 import { keepTypedFrom, sameWords, shortWords, touched, typedFrom } from "./open-boxes.ts";
 import type { TextBox } from "./open-boxes.ts";
 
@@ -13,6 +13,7 @@ export function replacing(box: TextBox, stored: string | null, notices: Notices,
 }
 
 const joined = new WeakMap<TextBox, readonly string[]>();
+const wholeIn = (box: string, note: string): boolean => ("\n" + box + "\n").includes("\n" + note.replace(/\r\n?/g, "\n").trim() + "\n");
 
 export function forgetNote(box: TextBox): void {
   joined.delete(box);
@@ -32,13 +33,15 @@ export interface NoteToSave {
 export function noteToSave(box: HTMLTextAreaElement, stored: string | null, max: number, notices: Notices): NoteToSave | null {
   if (stored === null) return { text: box.value, wrote: () => {} };
   const mine = box.value, base = typedFrom(box);
-  if (!sameWords(stored, base)) {
-    const merged = mergeNote(base, mine, stored);
+  // why: a box still holding two unwritten notes may lose neither to a later save, nor take one of them in twice
+  const waits = joined.has(box);
+  if (!sameWords(stored, base) && !(waits && wholeIn(mine, stored))) {
+    const merged = mergeNote(waits ? "" : base, mine, stored);
     if (merged.text !== mine) {
       const start = merged.place(box.selectionStart), end = merged.place(box.selectionEnd);
       box.value = merged.text;
       box.setSelectionRange(start, end);
-      if (mine.trim() && !sameWords(mine, base)) joined.set(box, [...joined.get(box) ?? [], ...merged.theirsKept]);
+      if (merged.theirsKept) joined.set(box, [...joined.get(box) ?? [], merged.theirsKept]);
     }
   }
   box.defaultValue = stored;
@@ -48,8 +51,7 @@ export function noteToSave(box: HTMLTextAreaElement, stored: string | null, max:
     notices.show("A co-writer’s note and yours are too long together. Shorten the note in the box to save it.", "warn");
     return null;
   }
-  const lines = text.split("\n").map(line => line.trimEnd());
-  const kept = (joined.get(box) ?? []).some(line => lines.includes(line));
+  const kept = (joined.get(box) ?? []).some(theirs => text.includes(theirs));
   return { text, wrote: () => {
     joined.delete(box);
     if (kept) notices.show("A co-writer changed this note while you were typing, so both notes were kept.", "warn");

@@ -227,8 +227,8 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       dropLiveNote(id, box.defaultValue);
       return null;
     }
-    const wrote = submitShotField(shotSubmit(drafts, ports, "broll-insp-notes", id, notesSave(id), quiet), "notes", box, writers.entry(id)?.notes ?? "");
-    if (isHeld(wrote)) { box.setAttribute("data-unsaved", "true"); return wrote; }
+    const wrote = submitShotField(shotSubmit(drafts, ports, "broll-insp-notes", id, notesSave(id), quiet), "notes", box, writers.entry(id)?.notes ?? null);
+    if (isHeld(wrote)) { box.setAttribute("data-unsaved", "true"); liveNotes.set(id, box.value); syncNoteCells(id, box.value); return wrote; }
     liveNotes.delete(id);
     box.defaultValue = box.value;
     box.removeAttribute("data-unsaved");
@@ -352,7 +352,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     for (const { box, record, text } of drafts.held()) {
       if (box !== NOTES_BOX) continue;
       const area = drawnFor(record)?.querySelector<HTMLTextAreaElement>("." + NOTES_BOX);
-      const wrote = area ? commitNotes(area, quiet) : submitShotDraft(shotSubmit(drafts, ports, "broll-insp-notes", record, notesSave(record), quiet), "notes", text, writers.entry(record)?.notes ?? "");
+      const wrote = area ? commitNotes(area, quiet) : submitShotDraft(shotSubmit(drafts, ports, "broll-insp-notes", record, notesSave(record), quiet), "notes", text, writers.entry(record)?.notes ?? null);
       if (!area && !isHeld(wrote)) liveNotes.delete(record);
     }
   }

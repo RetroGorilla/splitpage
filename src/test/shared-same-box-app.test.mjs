@@ -266,3 +266,67 @@ test("a shot note too long to hold both is refused with nothing lost", async t =
   stored(read, other);
   assert.equal(find(selector).value, mine + "\n\n" + other);
 });
+
+const elsewhereAndBack = [
+  ["closing and reopening the panel", async () => { click('#workspace [aria-label="Close inspector"]'); await settle(); openWorkspaceInspector("bs1"); }],
+  ["looking at another shot", async () => { openWorkspaceInspector("bs2"); await settle(); openWorkspaceInspector("bs1"); }]
+];
+const WHY_HELD = [
+  ["held", "Mine", t => { const release = sharedRecoverySession().hold("test-hold"); t.after(release); return release; }, "Mine\n\nTheirs"],
+  ["too long", "m".repeat(BROLL_TEXT_MAX - 2), () => () => {}, "Theirs"]
+];
+
+for (const [why, mine, refuse, saved] of WHY_HELD) {
+  for (const [how, away] of elsewhereAndBack) {
+    test(`a side panel note that is ${why} still shows both notes after ${how}`, async t => {
+      const [, show, selector, theirs, read] = NOTES[2];
+      await enter(t, show);
+      const release = refuse(t);
+      type(selector, mine);
+      await settle();
+      assert.equal(theirs("Theirs")().kind, "written");
+      await settle();
+      find(selector).blur();
+      await settle();
+      release();
+      await away();
+      await settle();
+      assert.equal(find(selector).value, mine + "\n\nTheirs");
+      find(selector).focus();
+      ctrlS();
+      await settle();
+      stored(read, saved);
+      assert.equal(find(selector).value, mine + "\n\nTheirs");
+    });
+  }
+}
+
+const CLOSED = [
+  [NOTES[1], () => { closeWorkspace(); }],
+  [NOTES[2], () => { click('#workspace [aria-label="Close inspector"]'); closeWorkspace(); }],
+  [NOTES[3], () => { click("#broll-close"); }]
+];
+
+for (const [[where, show, selector], close] of CLOSED) {
+  test(`the whole held ${where} is kept when a co-writer deletes the shot after it is closed`, async t => {
+    await enter(t, show);
+    assert.equal(shot("notes", "Blue")().kind, "written");
+    await settle();
+    const release = sharedRecoverySession().hold("test-hold");
+    t.after(release);
+    type(selector, "Blue\nMine");
+    find(selector).blur();
+    await settle();
+    close();
+    await settle();
+    release();
+    assert.equal(hook.nativePeer.registry({ kind: "remove", collection: "shots", ids: ["bs1"] }).kind, "written");
+    await settle();
+    ctrlS();
+    await settle();
+    if (show === NOTES[3][1]) openBrollPanel();
+    else sheet();
+    await settle();
+    assert.deepEqual([...new Set([...document.querySelectorAll(".typed-unsaved-text")].map(box => box.value))], ["Blue\nMine"]);
+  });
+}

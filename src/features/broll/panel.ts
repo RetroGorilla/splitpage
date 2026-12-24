@@ -609,7 +609,7 @@ function fieldSave(id: string, field: "notes" | "audioRef" | "location"): TypedS
 function submitField(el: PanelInput, quiet = false): TypedWrite | null {
   const field = recordField(el), id = el.getAttribute("data-id");
   if (!field || id === null || !typedSinceDrawn(el)) return null;
-  const wrote = submitShotField(shotSubmit(typed(), ports as PanelPortUse, FIELD_BOX[field], id, fieldSave(id, field), quiet), field, el, brollRecord(id)?.[field] ?? "");
+  const wrote = submitShotField(shotSubmit(typed(), ports as PanelPortUse, FIELD_BOX[field], id, fieldSave(id, field), quiet), field, el, brollRecord(id) ? brollRecord(id)?.[field] ?? "" : null);
   syncSiblingBoxes(el);
   if (wrote === "saved") {
     el.defaultValue = el.value;
@@ -1403,7 +1403,8 @@ function draftSave(kind: string, record: string): TypedSave {
 function submitUndrawn({ box, record, text }: TypedDraft, paused: boolean): void {
   const to = shotSubmit(typed(), ports as PanelPortUse, box, record, draftSave(box, record), paused);
   const field = RECORD_INPUTS.find(input => input.cls === box)?.field;
-  if (field) submitShotDraft(to, field, text, brollRecord(record)?.[field] ?? "");
+  const rec = field && brollRecord(record);
+  if (field) submitShotDraft(to, field, text, rec ? rec[field] ?? "" : null);
   else if (box !== "broll-rename-input") typed().submit(box, record, text, to.save, paused);
   else submitShotName(to, draftBox(typed(), box, record, text, entryById(record)?.name ?? ""), text, entryById(record), renameTarget);
 }

@@ -233,7 +233,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       if (paused) pausedNotes.wrote(id, input.defaultValue, input.value);
       return save(text, quiet);
     };
-    const wrote = submitShotField(shotSubmit(drafts, ports, "broll-sheet-notes-input", id, recorded, paused), "notes", input, writers.entry(id)?.notes ?? "");
+    const wrote = submitShotField(shotSubmit(drafts, ports, "broll-sheet-notes-input", id, recorded, paused), "notes", input, writers.entry(id)?.notes ?? null);
     if (isHeld(wrote)) {
       input.setAttribute("data-unsaved", "true");
       syncNote(input, id, input.value, false);
@@ -284,7 +284,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     if (text === null) return;
     const save = noteSave(focus.id);
     const failed: unknown[] = [];
-    const stored = writers.entry(focus.id)?.notes ?? "", over = draftBox(drafts, NOTES_BOX, focus.id, text, stored);
+    const stored = writers.entry(focus.id)?.notes ?? null, over = draftBox(drafts, NOTES_BOX, focus.id, text, stored);
     const wrote = submitShotField(shotSubmit(drafts, ports, "broll-sheet-notes-input", focus.id, (draft, quiet) => {
       try {
         return save(draft, quiet);
@@ -361,7 +361,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       if (box !== NOTES_BOX) continue;
       const input = noteFocus?.id === record && noteFocus.el.isConnected ? noteFocus.el : noteInputs(document, record)[0];
       if (input) commitNote(input, true, paused);
-      else submitShotDraft(shotSubmit(drafts, ports, "broll-sheet-notes-input", record, noteSave(record), paused), "notes", text, writers.entry(record)?.notes ?? "");
+      else submitShotDraft(shotSubmit(drafts, ports, "broll-sheet-notes-input", record, noteSave(record), paused), "notes", text, writers.entry(record)?.notes ?? null);
     }
   }
 
