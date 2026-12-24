@@ -14,7 +14,7 @@ interface EntityPorts {
   readonly renaming: () => string | null;
   readonly setAddingPerson: (value: string | null) => void;
   readonly setTagOwner: (key: string | null, value: string) => void;
-  readonly setTagNotes: (key: string | null, value: string, resubmit?: boolean) => void;
+  readonly setTagNotes: (key: string | null, value: string, resubmit?: boolean, box?: HTMLTextAreaElement) => void;
   readonly queueAutoSave: () => void;
   readonly sessionShared: () => boolean;
   readonly drawing: () => boolean;
@@ -137,7 +137,7 @@ export function mountTagEntityContainer(mount: { window: Window; id: string; por
       for (const other of el?.querySelectorAll<HTMLTextAreaElement>(".tag-notes-input") ?? []) {
         if (other !== typedIn && other.getAttribute("data-key") === key) other.value = e.target.value;
       }
-      ports.setTagNotes(key, e.target.value);
+      ports.setTagNotes(key, e.target.value, false, typedIn as HTMLTextAreaElement);
     }
   });
   listen(el, "focusout", function (e) {
@@ -146,7 +146,7 @@ export function mountTagEntityContainer(mount: { window: Window; id: string; por
     if (ports.drawing()) return;
     const box = e.target as unknown as HTMLTextAreaElement;
     // why: only a shared session can refuse the typing's own writes, so standalone the blur saves nothing new, as on main
-    if (ports.sessionShared() && box.value !== box.defaultValue) ports.setTagNotes(box.getAttribute("data-key"), box.value, true);
+    if (ports.sessionShared() && box.value !== box.defaultValue) ports.setTagNotes(box.getAttribute("data-key"), box.value, true, box);
     ports.queueAutoSave();
   });
   return life.dispose;

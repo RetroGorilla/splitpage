@@ -23,7 +23,7 @@ function setup(t: TestContext, options: { visible?: boolean; reduced?: boolean; 
   if (options.animate !== false) {
     proto.animate = function (this: Element, frames: Record<string, unknown>[], opts: Played["options"]) {
       played.push({ node: this, frames, options: opts });
-      return {};
+      return { playState: "running", cancel() {} };
     };
   } else {
     delete proto.animate;

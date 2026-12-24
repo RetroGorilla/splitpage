@@ -8,7 +8,11 @@ type Notices = Pick<NoticePort, "show">;
 // why: a one-line value cannot hold both, so the writer's own stands and the notice keeps the other one in sight.
 // A null stored value means nobody else writes this script
 export function replacing(box: TextBox, stored: string | null, notices: Notices, mine = box.value): () => void {
-  if (!touched(box) || !stored?.trim() || sameWords(stored, typedFrom(box)) || sameWords(stored, mine)) return () => {};
+  return touched(box) ? overwriting(typedFrom(box), stored, mine, notices) : () => {};
+}
+
+export function overwriting(from: string | null, stored: string | null, mine: string, notices: Notices): () => void {
+  if (from === null || !stored?.trim() || sameWords(stored, from) || sameWords(stored, mine)) return () => {};
   return () => { notices.show("This changed while you were typing. “" + shortWords(stored) + "” was replaced by yours.", "warn"); };
 }
 

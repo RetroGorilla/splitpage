@@ -106,10 +106,13 @@ export function followTypedCaret(win: Window): () => void {
   // why: only a view that shrinks can newly cover the caret; one that grows leaves a scrolled-away page alone
   // why: height times scale stays put while a person pinches, and only a keyboard or a toolbar changes it
   const full = (): number => win.visualViewport ? win.visualViewport.height * win.visualViewport.scale : win.innerHeight;
-  let seen = full();
+  let seen: number | null = null;
+  let stopped = false;
+  // why: this starts while a script is swapped in, and reading the view there lays the whole script out an extra time
+  queueMicrotask(() => { if (!stopped) seen = full(); });
   function resized(): void {
     const height = full();
-    const shrunk = height < seen - 1;
+    const shrunk = seen !== null && height < seen - 1;
     seen = height;
     if (!shrunk || height >= win.innerHeight - 1 || frame) return;
     if (win.document.activeElement?.closest(SCRIPT_TEXT)) frame = win.requestAnimationFrame(follow);
@@ -118,6 +121,7 @@ export function followTypedCaret(win: Window): () => void {
   for (const type of TYPING) win.addEventListener(type, typed, true);
   win.visualViewport?.addEventListener("resize", resized);
   return () => {
+    stopped = true;
     win.visualViewport?.removeEventListener("resize", resized);
     for (const type of TYPING) win.removeEventListener(type, typed, true);
     if (frame) win.cancelAnimationFrame(frame);

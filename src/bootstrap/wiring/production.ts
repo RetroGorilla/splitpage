@@ -103,7 +103,7 @@ export function mountTagPanelsFeature(): TagPanelMount {
         renaming: () => portView.tagRenamingKey(),
         setAddingPerson: portView.setTagAddingPerson,
         setTagOwner: (key, value) => tagPanelCommands.setTagOwner(key as string, value),
-        setTagNotes: (key, value, resubmit) => tagPanelCommands.setTagNotes(key as string, value, resubmit),
+        setTagNotes: (key, value, resubmit, box) => tagPanelCommands.setTagNotes(key as string, value, resubmit, box),
         queueAutoSave: portSaves.dueNow,
         sessionShared: sharedSession,
         drawing: drawingTagPanels
