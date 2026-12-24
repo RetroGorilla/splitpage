@@ -1,5 +1,6 @@
 import * as Y from "yjs";
 import type { OfflineWords } from "../../../application/collaboration/offline-clashes.ts";
+import { normalizeTagName } from "../../../core/document/tags.ts";
 import type { NativeScriptReader } from "./reader.ts";
 import type { NativeRoots } from "./roots.ts";
 import { decodeNativeValue, nativeFieldKey, recordBag } from "./values.ts";
@@ -35,7 +36,7 @@ interface ShownHeading {
 
 interface WordScript {
   readonly roots: Pick<NativeRoots, WordRoot>;
-  readonly reader: Pick<NativeScriptReader, "outline"> & { readonly storedOutline?: NativeScriptReader["outline"] };
+  readonly reader: Pick<NativeScriptReader, "outline" | "document"> & { readonly storedOutline?: NativeScriptReader["outline"] };
 }
 
 interface WordPlace {
@@ -168,8 +169,16 @@ export function openNativeWordEdits({ roots, reader }: WordScript, saved: readon
     return outline[below]?.id !== beat;
   }
 
+  // why: an item tagged in a beat stays in the list without a record; a restore can drop the record and its category
+  function listsItem(key: string, name: string): boolean {
+    const cat = decodeNativeValue(roots.tags.get(key)?.get(nativeFieldKey("cat")))?.value;
+    return reader.document().productionTags.some(tag => tag && normalizeTagName(tag.name) === normalizeTagName(name)
+      && (typeof cat !== "string" || tag.cat === cat));
+  }
+
   // why: copies that met with the same item or shot added twice store two records and show one
-  function held({ root, field }: WordPlace, text: string): boolean {
+  function held({ root, key: own, field }: WordPlace, text: string): boolean {
+    if (root === "tags" && field === "name") return listsItem(own, text);
     return root === HEADINGS ? [...shownHeadings(reader).values()].some(({ name }) => name === text)
       : [...roots[root].keys()].some(key => recordWords(roots, root, key, field) === text);
   }
