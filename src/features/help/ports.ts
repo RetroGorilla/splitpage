@@ -20,6 +20,7 @@ export interface HelpPorts {
   readonly viewFlags: Pick<ViewFlags, "setTourOpen">;
   readonly notices: NoticePort;
   readonly sidePanels: Pick<SidePanels, "closeAll" | "close">;
+  readonly showScript: () => void;
 }
 
 export interface HelpActionPorts {

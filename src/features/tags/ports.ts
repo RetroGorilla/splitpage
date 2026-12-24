@@ -215,6 +215,7 @@ export interface PlainTagControl {
 }
 
 export interface PlainTagMount extends PlainTagControl {
+  readonly boxes: OpenBoxGroup;
   readonly dispose: () => void;
 }
 
