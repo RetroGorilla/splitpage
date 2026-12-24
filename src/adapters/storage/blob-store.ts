@@ -109,6 +109,7 @@ export function createBlobStore(host: BlobStoreHost, dataUrlCharLimit = DATA_URL
   function keep(record: ImageRef, bytes: Uint8Array): ImageRef {
     const have = entries[record.sha256];
     if (have) return freshRecord(have.record);
+    dropDataUrl(record.sha256);
     entries[record.sha256] = { record: record, bytes: bytes, url: null };
     return freshRecord(record);
   }
@@ -188,11 +189,14 @@ export function createBlobStore(host: BlobStoreHost, dataUrlCharLimit = DATA_URL
 
   function retainDataUrls(shas: readonly string[]): void {
     livePictures = new Set(shas);
-    for (const [sha, url] of dataUrls) {
-      if (livePictures.has(sha)) continue;
-      dataUrls.delete(sha);
-      dataUrlChars -= url.length;
-    }
+    for (const sha of dataUrls.keys()) if (!livePictures.has(sha)) dropDataUrl(sha);
+  }
+
+  function dropDataUrl(sha: string): void {
+    const url = dataUrls.get(sha);
+    if (url === undefined) return;
+    dataUrls.delete(sha);
+    dataUrlChars -= url.length;
   }
 
   function isDurable(sha: unknown): boolean {
@@ -271,6 +275,7 @@ export function createBlobStore(host: BlobStoreHost, dataUrlCharLimit = DATA_URL
       const rec = imageRecordOf(r.bytes);
       if (!rec || rec.sha256 !== sha) {
         if (gen === backendGen) {
+          dropDataUrl(sha);
           Reflect.deleteProperty(durable, sha);
           damaged.add(sha);
         }

@@ -11,12 +11,12 @@ eval drop(pic('green'))
 wait !!row().imageRef
 eval window.first=row().imageRef.sha256
 eval F.save()
-wait F.buildSplitpage().length && B.cachedDataUrlChars() > 0
+expect B.cachedDataUrlChars() > 0
 expect JSON.parse(disk).rows[0].visualImage === B.dataUrlForSync(first)
 expect disk === F.buildSplitpage()
 eval button('replace').click();put(pic('gold'));true
 wait row().imageRef?.sha256 !== first
-wait B.cachedDataUrlChars() === 0
+expect B.cachedDataUrlChars() > 0
 eval window.second=row().imageRef.sha256;window.before=disk;fail=true;F.save()
 expect disk === before
 eval fail=false;F.save()
@@ -24,13 +24,17 @@ expect JSON.parse(disk).rows[0].visualImage === B.dataUrlForSync(second)
 expect disk === F.buildSplitpage()
 wait B.cachedDataUrlChars() > 0
 eval button('remove').click();true
-wait !row().imageRef && B.cachedDataUrlChars() === 0
+wait !row().imageRef
+expect JSON.parse(F.buildSplitpage()).rows[0].visualImage === null
+expect B.cachedDataUrlChars() > 0
 eval F.save()
+expect B.cachedDataUrlChars() === 0
 expect JSON.parse(disk).rows[0].visualImage === null
 expect disk === F.buildSplitpage()
 eval drop(pic('blue'))
 wait !!row().imageRef
-wait F.buildSplitpage().length && B.cachedDataUrlChars() > 0
+eval F.save()
+expect B.cachedDataUrlChars() > 0
 eval window.tab=document.createElement('iframe');tab.src='/index.html';document.body.appendChild(tab);true
 wait tab.contentWindow.__splitpageFormats && tab.contentDocument.querySelector('#rows .row')
 expect tab.contentWindow.__blobsTest.cachedDataUrlChars() === 0

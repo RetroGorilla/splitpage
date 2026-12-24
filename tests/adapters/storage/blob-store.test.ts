@@ -185,10 +185,24 @@ test("verified bytes replace a damaged IndexedDB picture after a failed read", a
   assert.deepEqual(await store.ensureBytes([good.sha256]), [good.sha256]);
   assert.equal(store.has(bad.sha256), false);
   store.intern(good.bytes);
+  store.retainDataUrls([good.sha256]);
+  assert.equal(store.dataUrlFor(good.sha256), good.dataUrl);
+  assert.equal(store.cachedDataUrlChars(), good.dataUrl.length);
   assert.deepEqual(await store.persist([good.sha256]), []);
   const reopened = createBlobStore(hostWith(idb).host);
   assert.deepEqual(await reopened.ensureBytes([good.sha256]), []);
   assert.equal(reopened.isDurable(good.sha256), true);
+
+  store.forgetMemory();
+  await backend.put(good.sha256, bad.bytes as Uint8Array, "image/jpeg", true);
+  assert.deepEqual(await store.ensureBytes([good.sha256]), [good.sha256]);
+  assert.equal(store.cachedDataUrlChars(), 0);
+  assert.equal(store.dataUrlFor(good.sha256), null);
+
+  await backend.put(good.sha256, good.bytes as Uint8Array, "image/jpeg", true);
+  assert.deepEqual(await store.ensureBytes([good.sha256]), []);
+  assert.equal(store.recordFor(good.sha256)?.mime, "image/png");
+  assert.equal(store.dataUrlFor(good.sha256), good.dataUrl);
 });
 
 test("adopt keeps what an ingestion handed over as it is, in order, and checks anything else by hashing it (#320)", () => {

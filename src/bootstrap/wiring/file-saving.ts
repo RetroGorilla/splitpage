@@ -1,4 +1,3 @@
-import { refsIn } from "../../../shared/blob-policy.ts";
 import { mountFileSaving } from "../../application/save/file-saving.ts";
 import type { FileSavingDeferredPorts, FileSavingMount, FileSavingPorts } from "../../application/save/file-saving-ports.ts";
 import { checkFileConflict, existingTarget, fileFingerprint, holdSave, holdsWrite, isAbort, pickTarget, releasePick, sameFile, writeToHandle } from "../../adapters/files/file-target.ts";
@@ -59,8 +58,14 @@ function fileSavingPorts(deferred: FileSavingDeferredPorts): FileSavingPorts {
     pictures,
     exports: { captureExportDocument },
     formats: {
-      buildSplitpage: (doc) => buildSplitpageFile(doc),
-      buildMarkdown: (doc) => buildMarkdownProject(doc),
+      buildSplitpage: (doc, livePictures) => {
+        if (livePictures) blobStore.retainDataUrls(livePictures);
+        return buildSplitpageFile(doc);
+      },
+      buildMarkdown: (doc, livePictures) => {
+        if (livePictures) blobStore.retainDataUrls(livePictures);
+        return buildMarkdownProject(doc);
+      },
       imagesMissing: (doc) => fileImagesMissing(doc)
     },
     files: {
@@ -109,21 +114,9 @@ const pageListeners = owned<{ readonly dispose: () => void }>();
 
 export function mountFileSavingFeature(): void {
   pageListeners.replace(() => {
-    let pruneTimer: ReturnType<typeof setTimeout> | undefined;
-    const prunePictures = () => {
-      clearTimeout(pruneTimer);
-      pruneTimer = undefined;
-      blobStore.retainDataUrls(refsIn(documentReader.current()));
-    };
-    prunePictures();
     const stopAdvice = onDocumentReplaced(() => {
-      prunePictures();
+      blobStore.retainDataUrls([]);
       dismissSaveAdvice();
-    });
-    const stopPruning = documentReader.onChange(() => {
-      // why: picture references also live in text, so visit them once after a burst of edits
-      clearTimeout(pruneTimer);
-      pruneTimer = setTimeout(prunePictures, 100);
     });
     const stopFollowing = onPreferenceChange(followAutoSavePreference);
     const blur = function (): void { flushAutoSave(); };
@@ -135,8 +128,6 @@ export function mountFileSavingFeature(): void {
     return {
       dispose: () => {
         stopAdvice();
-        stopPruning();
-        clearTimeout(pruneTimer);
         blobStore.retainDataUrls([]);
         stopFollowing();
         window.removeEventListener("blur", blur);

@@ -90,8 +90,8 @@ function setHome(kind: string, fields?: HomeFields | null): Home { return mounte
 function rememberLastFileHandle(handle: FileSaveHandle): Promise<void> { return mountedPorts().lastFile.remember(handle); }
 function ensureBytes(shas: readonly string[]): Promise<unknown> { return mountedPorts().pictures.ensureBytes(shas); }
 function captureExportDocument(opts?: ExportCaptureOptions | null): ExportDocument { return mountedPorts().exports.captureExportDocument(opts); }
-function buildSplitpageFile(doc: ExportDocument): string { return mountedPorts().formats.buildSplitpage(doc); }
-function buildMarkdownProject(doc: ExportDocument): string { return mountedPorts().formats.buildMarkdown(doc); }
+function buildSplitpageFile(doc: ExportDocument, livePictures?: readonly string[]): string { return mountedPorts().formats.buildSplitpage(doc, livePictures); }
+function buildMarkdownProject(doc: ExportDocument, livePictures?: readonly string[]): string { return mountedPorts().formats.buildMarkdown(doc, livePictures); }
 function fileImagesMissing(doc: ExportDocument): readonly string[] { return mountedPorts().formats.imagesMissing(doc); }
 function saveDialogs(suggestedName: string, beside?: unknown): FileSaveDialogs { return mountedPorts().files.dialogs(suggestedName, beside); }
 function copyName(name: string): string {
@@ -364,7 +364,8 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     const early = await stampCheck?.();
     if (early && !early.ok) return changedOnDisk(early, homeAtSave, auto);
 
-    await ensureBytes(refsIn(published));
+    const pictureRefs = refsIn(published);
+    await ensureBytes(pictureRefs);
     await settle();
     if (picking && !stillSaving()) return CANCELLED;
     const imagesLeftOut = fileImagesMissing(captured).length;
@@ -372,7 +373,9 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     const filename = copied ?? slug + (kind === "splitpage" ? ".splitpage" : ".md");
     let body: string;
     try {
-      body = kind === "splitpage" ? buildSplitpageFile(captured) : buildMarkdownProject(captured);
+      const livePictures = job.alive() && job.sameDocument() && epochAtSave === documentEpoch() && seqAtSave === saveChanges()
+        ? pictureRefs : undefined;
+      body = kind === "splitpage" ? buildSplitpageFile(captured, livePictures) : buildMarkdownProject(captured, livePictures);
     } catch (e) {
       if (displaced()) refusedThere = { failed: "the file could not be prepared" };
       else showToast("Could not prepare the file to save.", "error");
