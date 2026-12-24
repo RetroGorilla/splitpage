@@ -811,6 +811,10 @@ the app.
   `The WebSocket is in an invalid state ('Aborted')` on the *first* command of
   a suite, check for leftovers before suspecting the app.
 
+  Each test browser also leaves a name in Windows' global atom table, which
+  holds 16,384 until sign-out and breaks copying to the clipboard when full, so
+  both drivers and the runner delete their own browsers' names (`edge-names.ps1`).
+
   `driver.mjs` on Windows had the same leak: `browserProc.kill("SIGKILL")`
   does not reach Edge's real process tree, which kept holding
   `--remote-debugging-port`. The next run on that `--cdp-port` attached to the
