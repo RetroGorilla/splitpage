@@ -29,7 +29,7 @@ realm.document = win.document;
 const DOC_ID = "d" + "1".repeat(32);
 
 interface Row { id: string; audioText: string; visualText: string; status: string; imageRef?: unknown; paragraphStart?: true; lengthSeconds?: number }
-interface Doc { schema: number; title: string; docId: string; rows: Row[]; archivedBeats?: Row[];sections?: DocumentScene[]; productionTags: unknown[]; people: unknown[]; brollShots: unknown[]; comments: unknown[]; targetSeconds?: number }
+interface Doc { schema: number; title: string; docId: string; rows: Row[]; archivedBeats?: unknown[]; sections?: DocumentScene[]; productionTags: unknown[]; people: unknown[]; brollShots: unknown[]; comments: unknown[]; targetSeconds?: number }
 
 function row(id: string, audioText: string, extra: Partial<Row> = {}): Row {
   return { id, audioText, visualText: "", status: "todo", ...extra };

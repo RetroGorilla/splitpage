@@ -7,7 +7,7 @@ expect JSON.stringify(joined) === '{"ok":true}'
 wait document.querySelector('#rows .cell-editable[data-field="audioText"]').getAttribute('contenteditable') === 'false'
 expect document.querySelector('#rows .cell-editable[data-field="visualText"]').getAttribute('contenteditable') === 'false'
 expect document.getElementById('doc-title').readOnly
-expect getComputedStyle(document.querySelector('.add-row-bar')).display === 'none'
+wait getComputedStyle(document.querySelector('.add-row-bar')).display === 'none'
 click #shared-pill
 expect document.querySelector('#shared-popover [data-connection]').textContent.includes('Viewer (read-only)')
 expect !document.querySelector('[data-sharing="save"]').disabled && document.querySelector('[data-sharing="copy"]').hidden

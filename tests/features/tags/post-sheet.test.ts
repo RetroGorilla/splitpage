@@ -40,7 +40,8 @@ test("All post lists only VFX and sound, grouped by category, with the movable p
 
 test("an empty post tab says what it lacks, and says there are no post items only when there are none", () => {
   const h = sheetFixture();
-  const doc = { ...h.doc, rows: [], productionTags: h.doc.productionTags.filter(tag => tag.cat === "sound").map(tag => ({ ...tag, path: "" })) };
+  const sounds = h.doc.productionTags.filter(tag => tag?.cat === "sound").map(tag => ({ ...tag, path: "" }));
+  const doc = { ...h.doc, rows: [], productionTags: sounds as typeof h.doc.productionTags };
   const set = createPostSheetViews({ ...h.ports, document: { ...h.ports.document, current: () => doc } });
   const empty = (at: number) => {
     set.views[at]?.render(h.list, h.ctx);
