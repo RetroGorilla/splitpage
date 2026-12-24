@@ -5,7 +5,8 @@ import type * as FileService from "./file-service.ts";
 
 const REFUSED_FILE_REASONS: Readonly<Record<FileService.RefusedLaunchFile["reason"], string>> = {
   missing: "isn't there any more — it may have been moved or deleted",
-  unsupported: "isn't a file type Splitpage opens"
+  unsupported: "isn't a file type Splitpage opens",
+  unreachable: "cannot be reached — the drive or network it is on may be offline"
 };
 
 interface RefusedFilesDependencies {

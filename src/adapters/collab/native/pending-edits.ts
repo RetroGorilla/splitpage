@@ -6,6 +6,8 @@ import { addNoticeEffects,currentNoticeEffects, noticeEffects } from "./notice-e
 import type { NativeNoticePeriods } from "./notice-effects.ts";
 import type { NativeReadBeat, NativeScriptReader } from "./reader.ts";
 import { deepFrozen, sameNativeValue } from "./values.ts";
+import { isNativeWordEdit, openNativeWordEdits } from "./word-edits.ts";
+import type { NativeWordEdit } from "./word-edits.ts";
 
 export interface NativeBeatPlacement {
   readonly scene: string | null;
@@ -50,6 +52,7 @@ export interface NativePendingEditsData {
   readonly through: number;
   readonly entries: readonly EncodedPendingEdit[];
   readonly orders?: readonly (readonly string[])[];
+  readonly words?: readonly NativeWordEdit[];
   readonly checkpoint?: {
     readonly through: number;
     readonly beats: readonly (readonly [string, NativeReadBeat | null])[];
@@ -205,7 +208,10 @@ function decodeNativePendingEditsData(data: unknown): NativePendingEditsData {
       || typeof pair[0] !== "string" || (pair[1] !== null && !isReadBeat(pair[1]))))) {
     throw new TypeError("Invalid pending edits journal");
   }
-  return data as unknown as NativePendingEditsData;
+  const { words, ...rest } = data;
+  // why: a later version may record fields this one does not know, and the other saved edits must still load
+  const known = Array.isArray(words) ? words.filter(isNativeWordEdit) : [];
+  return { ...rest, ...known.length && { words: known } } as unknown as NativePendingEditsData;
 }
 
 interface NativeJournalCommand {
@@ -259,7 +265,13 @@ export function nativeHistoryOutline(reader: NoticeReader & Pick<NativeScriptRea
   });
 }
 
-export function openNativePendingEdits(reader: NoticeReader, saved?: NativePendingEditsData, onChange?: () => void) {
+interface NoticeScript {
+  readonly roots: Parameters<typeof openNativeWordEdits>[0]["roots"];
+  readonly reader: NoticeReader & Parameters<typeof openNativeWordEdits>[0]["reader"];
+}
+
+export function openNativePendingEdits(script: NoticeScript, saved?: NativePendingEditsData, onChange?: () => void) {
+  const { reader } = script;
   const restored = deepFrozen(structuredClone(saved));
   let through = restored?.through ?? 0, checkpoint = restored?.checkpoint;
   let journalRevision = 0;
@@ -268,6 +280,7 @@ export function openNativePendingEdits(reader: NoticeReader, saved?: NativePendi
   const entries = new Map<string, PendingBeat>(), held = new Map<string, Reading>();
   for (const id of placements.keys()) updateBeat(id);
   reader.refreshNotice();
+  const words = openNativeWordEdits(script, restored?.words);
   for (const { after, landing, peer, ...entry } of restored?.entries ?? []) {
     const key = entry.heading ? "h:" + entry.id : "b:" + entry.id;
     entries.set(key, entry);
@@ -322,7 +335,7 @@ export function openNativePendingEdits(reader: NoticeReader, saved?: NativePendi
 
   function sync(command?: NativeJournalCommand): void {
     const changes = reader.refreshNotice(), oldPlacements = placements;
-    let edited = false;
+    let edited = words.sync(changes.layout, command ? through + 1 : null);
     if (changes.layout) {
       const oldHeadings = headings;
       ({ placements, headings } = nativeBeatPlacements(reader));
@@ -363,9 +376,11 @@ export function openNativePendingEdits(reader: NoticeReader, saved?: NativePendi
     pending,
     revision: () => journalRevision,
     through: () => through,
-    hasPending: () => entries.size > 0,
+    hasPending: () => entries.size > 0 || words.size() > 0,
+    lostWords: words.lost,
+    readWords: words.read,
     hasPendingThrough(limit: number): boolean {
-      for (const entry of entries.values()) if (entry.first <= limit) return true;
+      for (const entry of [...entries.values(), ...words.list()]) if (entry.first <= limit) return true;
       return false;
     },
     peer(): void {
@@ -398,11 +413,11 @@ export function openNativePendingEdits(reader: NoticeReader, saved?: NativePendi
         return { ...entry, after: { ...after, placement: { ...placement, order } } };
       });
       return deepFrozen({
-        through, entries: packed, ...orders.length && { orders }, ...checkpoint && { checkpoint }
+        through, entries: packed, ...orders.length && { orders }, ...words.size() && { words: words.list() }, ...checkpoint && { checkpoint }
       });
     },
     confirmationPoint(): number {
-      if (!entries.size) return through;
+      if (!entries.size && !words.size()) return through;
       if (!checkpoint) {
         checkpoint = { through, beats: [...entries].map(([key, entry]) => {
           const after = (held.get(key) ?? reading(entry)).after;
@@ -410,13 +425,14 @@ export function openNativePendingEdits(reader: NoticeReader, saved?: NativePendi
           const { id, row, narration, visual, fields, joined } = after;
           return [key, { id, row, narration, visual, fields, joined }] as const;
         }) };
+        words.markSent();
         journalRevision++;
         onChange?.();
       }
       return checkpoint.through;
     },
     clearThrough(confirmed: number): void {
-      let changed = false;
+      let changed = words.clearThrough(confirmed, !!checkpoint && confirmed >= checkpoint.through);
       const confirmedBeats = new Map(checkpoint && confirmed >= checkpoint.through ? checkpoint.beats : []);
       if (checkpoint && confirmed >= checkpoint.through) {
         checkpoint = undefined;

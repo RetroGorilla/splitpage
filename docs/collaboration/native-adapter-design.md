@@ -1655,6 +1655,9 @@ cache had already discarded temporary text created and deleted wholly offline, a
 
 On reconnecting, a copy compares its own state with the merged result, per beat, and lists beats it changed that
 someone else changed or removed. "Put it back" makes a fresh beat from what the person had, as one undo step (E12).
+The same journal keeps the text a person last wrote in a heading name, comment, reply, item, shot, thumbnail, title or
+person's name. If that record is gone after reconnecting, the notice lists the words to copy, and nothing is written
+back to the script ([#2653](https://github.com/RetroGorilla/splitpage/issues/2653)).
 
 - **Counts** (E16, kept records, 85 named and 240 generated histories), with the person's own journal of pending
   edits: 46 false banners of 325, 26 misses of 238 losses (appendix I).
@@ -1671,7 +1674,8 @@ someone else changed or removed. "Put it back" makes a fresh beat from what the 
 - **A restore is the exception:** it clears Undo, so someone online is offered the words they added to a beat the
   restore removed, if the relay had not acknowledged them. That offer keeps its own card. Once dismissed or put back,
   it is not made again until those words have been saved or another restore arrives. Words still in the input box get
-  only the discarded-typing warning.
+  only the discarded-typing warning. Words they added to a heading, comment, item or other record the restore removed
+  are listed the same way, to copy.
 
 ## 10. Races on one row under undo
 

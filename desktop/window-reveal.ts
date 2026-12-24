@@ -16,6 +16,7 @@ interface Held {
   timer: ReturnType<typeof setTimeout> | undefined;
   awake: Set<WebContents>;
   leftBehind: () => void;
+  hurried: boolean;
 }
 
 function createWindowReveal({ focused, hidden, throttle }: {
@@ -70,13 +71,13 @@ function createWindowReveal({ focused, hidden, throttle }: {
   }
 
   function hold(win: BrowserWindow, maximize: boolean, leftBehind: () => void): void {
-    const entry: Held = { maximize, quiet: false, shellReady: false, painted: false, timer: undefined, awake: new Set(), leftBehind };
+    const entry: Held = { maximize, quiet: false, shellReady: false, painted: false, timer: undefined, awake: new Set(), leftBehind, hurried };
     held.set(win, entry);
     win.once("closed", () => { forget(win); });
     win.once("ready-to-show", () => {
       if (held.get(win) !== entry) return;
       entry.shellReady = true;
-      if (hurried) now(win, "asked");
+      if (entry.hurried) now(win, "asked");
       else if (entry.painted) now(win, "content");
       else entry.timer = setTimeout(() => now(win, "fallback"), FALLBACK_MS);
     });
@@ -120,8 +121,8 @@ function createWindowReveal({ focused, hidden, throttle }: {
   }
 
   // why: a second start during launch comes before the windows exist, and they must not wait for their pages either
-  function hurry(): void {
-    hurried = true;
+  function hurry(on = true): void {
+    hurried = on;
   }
 
   return { hold, prefer, warm, contentReady, now, all, hurry, waiting: (win: BrowserWindow) => held.has(win), shown: () => shown.slice() };

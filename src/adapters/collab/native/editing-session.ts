@@ -20,7 +20,7 @@ import type { NativeConversionPorts } from "./convert.ts";
 import { changeNativeTag, completeNativeTypedTag, formatNativeCue, formatNativeJoinedText, formatNativeText, labelNativeVisual } from "./format-commands.ts";
 import { createNativeHeading, removeNativeHeading, renameNativeHeading, restoreNativeHeading } from "./heading-commands.ts";
 import { createFirstNativeBeat, insertNativeBeatAdjacent, putBackNativeBeat, splitNativeVisual } from "./insert-commands.ts";
-import { compareNativeOfflineNotice, compareNativeRestoreNotice } from "./offline-notice.ts";
+import { compareNativeOfflineNotice, compareNativeRestoreNotice, lostNativeWords } from "./offline-notice.ts";
 import { nativeHistoryOutline, openNativePendingEdits } from "./pending-edits.ts";
 import type { NativePendingEditsData } from "./pending-edits.ts";
 import { moveNativeBlocks, moveNativeHeading } from "./move-commands.ts";
@@ -163,7 +163,7 @@ export function openEditingSession<S extends NativeEditingScript>(
   const doc = script.doc, saved = options.noticeJournal;
   const { journal, size, publishUpdate } = (() => {
     try {
-      const journal = saved ? openNativePendingEdits(script.reader, saved === true ? undefined : saved, () => notifySet(journalListeners)) : null;
+      const journal = saved ? openNativePendingEdits(script, saved === true ? undefined : saved, () => notifySet(journalListeners)) : null;
       const size = createNativeSizeTracker(doc, sizeOptions, schedule);
       const publishUpdate = (update: Uint8Array, _origin: unknown, _doc: Y.Doc, transaction: Y.Transaction) =>
         script.guardSharedCallback(() => updated(update, transaction));
@@ -772,7 +772,7 @@ export function openEditingSession<S extends NativeEditingScript>(
     pendingEdits: journal && Object.freeze({
       data: journal.data, confirmationPoint: journal.confirmationPoint, clearThrough: journal.clearThrough,
       revision: journal.revision, through: journal.through, hasPending: journal.hasPending,
-      hasPendingThrough: journal.hasPendingThrough,
+      hasPendingThrough: journal.hasPendingThrough, readWords: journal.readWords,
       subscribe(listener: () => void): () => void {
         if (closing) return () => undefined;
         journalListeners.add(listener);
@@ -780,7 +780,8 @@ export function openEditingSession<S extends NativeEditingScript>(
       }
     }),
     offlineNotice: (connection: "returning" | "online" | "restored") => connection === "online" || !journal ? []
-      : (connection === "restored" ? compareNativeRestoreNotice : compareNativeOfflineNotice)(journal.pending(), script.reader),
+      : connection === "restored" ? [...compareNativeRestoreNotice(journal.pending(), script.reader), ...lostNativeWords(journal.lostWords(true), true)]
+      : [...compareNativeOfflineNotice(journal.pending(), script.reader), ...lostNativeWords(journal.lostWords())],
     subscribe(listener: ChangeListener): () => void {
       if (closing) return () => undefined;
       listeners.add(listener);

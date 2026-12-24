@@ -443,3 +443,49 @@ testOnBothEditors("a waiting manual save of a left script does not hold back aut
   assert.equal(textOnDisk(file), "Left words.");
   assert.equal(textOnDisk(next), "On screen.");
 });
+
+testOnBothEditors("Save writes the script on screen while a left script still waits for its file", async t => {
+  const doc = script("Base.");
+  const left = heldFile(t, "left-waiting.splitpage", doc);
+  open(doc, left);
+  replaceNarration("Left words.");
+  const release = await lockFile(left.handle);
+  assert.equal(typeof release, "function");
+  t.after(release);
+  const leaving = requestSave({ kind: "save" });
+  const other = script("Base.");
+  const next = heldFile(t, "shown.splitpage", other);
+  await openDocument({ kind: "file", file: await next.handle.getFile(), handle: next.handle, options: { skipSnapshot: true, silent: true } });
+  replaceNarration("On screen.");
+  const button = document.getElementById("btn-save");
+  const status = () => button.getAttribute("data-status");
+  const card = () => {
+    document.getElementById("btn-file").click();
+    const text = document.getElementById("fm-card-meta").textContent;
+    document.getElementById("btn-file").click();
+    return text;
+  };
+  assert.equal(button.disabled, false);
+  assert.notEqual(status(), "Saving…");
+  assert.match(card(), /Unsaved changes/);
+
+  next.holdOp("close", 1);
+  button.click();
+  await next.arrivedAt("close");
+  assert.equal(status(), "Saving…");
+  assert.equal(button.disabled, true);
+  next.releaseOp("close");
+  await until(() => document.getElementById("save-status").textContent === "Saved");
+  assert.equal(status(), "Autosave off");
+  assert.equal(button.getAttribute("data-dirty"), "false");
+  assert.equal(button.disabled, false);
+  assert.match(card(), /^All changes saved/);
+  assert.equal(textOnDisk(next), "On screen.");
+  assert.equal(textOnDisk(left), "Base.");
+  assert.equal(savesWriting().length, 1, "the left script's save is still waiting");
+
+  release();
+  await leaving;
+  assert.equal(textOnDisk(left), "Left words.");
+  assert.equal(textOnDisk(next), "On screen.");
+});

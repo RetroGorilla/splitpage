@@ -43,7 +43,7 @@ function readMeta({ meta }: Format4Session["roots"]) {
 }
 
 function readLayout(s: Format4Session) {
-  const outlineEntries: NativeOutlineEntry[] = [], rows: { id: string }[] = [];
+  const outlineEntries: NativeOutlineEntry[] = [], storedEntries: NativeOutlineEntry[] = [], rows: { id: string }[] = [];
   const sections: { id: string; name: string; firstSceneId: string }[] = [];
   const archived = new Set<string>(), beatArchived = new Map<string, boolean>();
   let heading: { id: string; name: string } | undefined;
@@ -53,12 +53,14 @@ function readLayout(s: Format4Session) {
     if (key.startsWith("h:")) {
       const name = String(s.roots.headings.get(id));
       outlineEntries.push({ kind: "heading", id, name });
+      storedEntries.push({ kind: "heading", id, name });
       heading = { ...unpack(get(s, key, "extra")), id, name };
       continue;
     }
     if (heading) sections.push({ ...heading, firstSceneId: id });
     heading = undefined;
     rows.push({ id });
+    storedEntries.push({ kind: "row", id });
     const hidden = !!get(s, key, "archived");
     beatArchived.set(id, hidden);
     if (hidden) archived.add(id);
@@ -69,7 +71,7 @@ function readLayout(s: Format4Session) {
   projectArchive(layout, archived);
   const archivedPositions = new Map(archivedBeats(layout).map(row => [row.id, deepFrozen(row.archivePosition)]));
   return {
-    outlineEntries: deepFrozen(outlineEntries), beatArchived, archivedPositions,
+    outlineEntries: deepFrozen(outlineEntries), storedEntries: deepFrozen(storedEntries), beatArchived, archivedPositions,
     visibleRowIds: layout.rows.map(row => row.id), archivedRowIds: [...archived],
     sections: deepFrozen(layout.sections)
   };
@@ -411,7 +413,7 @@ export function liveReader(s: Format4Session, isClosed: () => boolean, source?: 
       document();
       return registryCache?.shotAlternatives;
     },
-    brollClaims, pictureReferences,
+    brollClaims, pictureReferences, storedOutline: () => sync().storedEntries,
     beatBoundary: hasBeatMarker,
     rowMembers: id => hasBeatMarker(id) ? [{ id, glue: "", visualGlue: "" }] : [],
     visualCells: id => strandCells(id, "visual"),

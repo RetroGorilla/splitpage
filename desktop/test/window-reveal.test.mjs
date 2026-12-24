@@ -227,6 +227,20 @@ test("a second start before the windows exist shows them as soon as their own pa
   assert.deepEqual(reasons(), ["asked"]);
 });
 
+test("a second start during launch hurries only the windows of that launch", (t) => {
+  const { reveal, shows, reasons } = fixture(t);
+  reveal.hurry();
+  const launched = window_(), later = window_();
+  reveal.hold(launched, false);
+  reveal.hurry(false);
+  reveal.hold(later, false);
+  launched.emit("ready-to-show");
+  later.emit("ready-to-show");
+  assert.deepEqual(shows.map(([id]) => id), [launched.id]);
+  t.mock.timers.tick(1500);
+  assert.deepEqual(reasons(), ["asked", "fallback"]);
+});
+
 test("a window closed or destroyed while waiting is never shown", (t) => {
   const { reveal, shows } = fixture(t);
   const closed = window_(), destroyed = window_();

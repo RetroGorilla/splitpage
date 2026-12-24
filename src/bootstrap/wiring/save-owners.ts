@@ -302,6 +302,11 @@ export function saveBusy(): boolean {
   return started !== null && started.coordinator.running();
 }
 
+// why: a left script's save can wait long for its file, and says nothing about the script on screen
+export function saveBusyHere(): boolean {
+  return started !== null && !started.coordinator.startsNow();
+}
+
 export function unsavedEdits(): boolean {
   return started !== null && started.coordinator.unsaved();
 }

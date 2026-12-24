@@ -308,6 +308,7 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
     nativeFind: createNativeEditorFind({ native, session: () => commandSession, input: () => input, editAttribution, publish, report: ports.report }),
     offlineReview: {
       readBeat: id => native.isClosingOrClosed() ? null : native.readBeat(id),
+      readWords: (id, text) => native.isClosingOrClosed() ? null : native.pendingEdits?.readWords(id, text) ?? null,
       putBack: beat => {
         if (!commandSession || !input) return false;
         try {

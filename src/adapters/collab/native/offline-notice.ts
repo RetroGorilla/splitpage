@@ -1,12 +1,15 @@
+import type { OfflineWords } from "../../../application/collaboration/offline-clashes.ts";
 import type { Run } from "../../../core/text/runs.ts";
 import { currentNoticeEffects, noticeCellClashed } from "./notice-effects.ts";
 import type { NativeNoticeEffects } from "./notice-effects.ts";
 import type { NativePendingEdit, NativeSavedBeat } from "./pending-edits.ts";
 import type { NativeReadBeat, NativeScriptReader } from "./reader.ts";
 import { deepFrozen, sameNativeValue } from "./values.ts";
+import { nativeWordsOf } from "./word-edits.ts";
+import type { NativeWordEdit } from "./word-edits.ts";
 
 export type NativeClashKind = "narration" | "visual" | "marks" | "record" | "join" |
-  "split-text" | "split-move" | "double-undo" | "displaced";
+  "split-text" | "split-move" | "double-undo" | "displaced" | "words";
 
 export interface NativeOfflineClash {
   readonly id: string;
@@ -15,7 +18,16 @@ export interface NativeOfflineClash {
   readonly merged: NativeReadBeat | null;
   readonly possibleRemoval: boolean;
   readonly near?: string;
+  readonly words?: OfflineWords;
   readonly restore?: true;
+}
+
+export function lostNativeWords(edits: readonly NativeWordEdit[], restore = false): readonly NativeOfflineClash[] {
+  return edits.flatMap(edit => {
+    const words = nativeWordsOf(edit);
+    return words ? [Object.freeze({ id: edit.id, kinds: Object.freeze(["words"] as const), mine: null, merged: null,
+      possibleRemoval: true, words, ...(restore && { restore: true as const }) })] : [];
+  });
 }
 
 function textOf(runs: readonly Run[]): string {

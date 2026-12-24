@@ -1,4 +1,5 @@
 import { createOfflineReview } from "../../features/collaboration/offline-review.ts";
+import { sanitizeHtml } from "../richtext.ts";
 import { cssAttr } from "../../features/common/dom.ts";
 import { collaborationState } from "./collaboration-owner.ts";
 import { actions } from "./ports/actions.ts";
@@ -14,6 +15,8 @@ export function mountOfflineReviewFeature(window: Window): { readonly dispose: (
     collaboration: { ...collaboration, dismissOfflineClashes: answer },
     document: documentReader,
     readBeat: id => nativeOfflineReview()?.readBeat(id) ?? null,
+    readWords: (id, text) => nativeOfflineReview()?.readWords(id, text) ?? null,
+    sanitize: sanitizeHtml,
     revealBeat: id => {
       actions.invoke("reveal-row", "button", id);
       const writer = writerControls()?.writerFlowControl();

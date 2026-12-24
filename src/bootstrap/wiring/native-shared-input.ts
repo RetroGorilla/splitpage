@@ -2673,7 +2673,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       const refusal = admissionRefusal();
       if (refusal) { refuseCommand(refusal); event.preventDefault(); return; }
       const selection = readCellSelection(cell);
-      if (!selection || !isTitle && touchesProtectedText(cell, selection)) { session.refuse(STALE); event.preventDefault(); return; }
+      if (!selection || !isTitle && touchesProtectedText(cell, selection, true)) { session.refuse(STALE); event.preventDefault(); return; }
       if (draft?.composing) { event.preventDefault(); return; }
       if (!isTitle && selection.from !== selection.to && crossesJoin(cell, selection, joinSeams(cell))) {
         const directed = readSelection(cell, document.getSelection());
@@ -2712,7 +2712,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         native.endDeletionGroup();
         if (!settled) { event.preventDefault(); return; }
         if (settled.stale || settled.cell !== cell || !(cell instanceof HTMLElement) || !cell.isConnected ||
-          !buffered.surface.mayRestore(cell, cell) || !isTitle && touchesProtectedText(cell, settled.selection) ||
+          !buffered.surface.mayRestore(cell, cell) || !isTitle && touchesProtectedText(cell, settled.selection, true) ||
           !sameCell(selected, compositionSelection(cell, settled.selection))) {
           session.refuse(STALE);
           event.preventDefault();

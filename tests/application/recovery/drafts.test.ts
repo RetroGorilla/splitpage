@@ -419,6 +419,26 @@ test("an unreadable draft fails, keeps the draft, and still clears the resume fl
   }
 });
 
+test("words typed while the last session's draft waits for its drive are drafted as soon as it is handed over", async () => {
+  const h = harness({ hasDraft: true });
+  const drafts = mount(h.ports);
+  try {
+    const protection = h.ports.recovery.protectOpening();
+    h.state.editSeq++;
+    drafts.noteChange();
+    fireDue(h.timers);
+    await settle();
+    assert.deepEqual(h.written, []);
+    assert.equal(await drafts.applyTaken({ ...takenFileDraft(), file: null, fileProblem: "unreadable" }, protection), "kept");
+    assert.deepEqual(h.restoreDone, ["kept-after-edit"], "the earlier draft moves aside for the next launch");
+    fireDue(h.timers);
+    await settle();
+    assert.equal(h.written.length, 1);
+  } finally {
+    drafts.dispose();
+  }
+});
+
 test("on the desktop the taker takes through the desktop store's own, offered only while a restore is pending", async () => {
   const h = harness();
   let taken = 0;

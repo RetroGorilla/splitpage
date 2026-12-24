@@ -19,7 +19,7 @@ const RENAME_ATTEMPTS = 5;
 const RENAME_RETRY_MS = 20;
 const REAL_PATH_LIMIT_MS = 1000;
 
-type RefusedLaunchFile = { name: string; reason: "missing" | "unsupported" };
+type RefusedLaunchFile = { name: string; reason: "missing" | "unsupported" | "unreachable" };
 
 // why: the Linux app entry takes %U, so a file manager may hand a file over as its file: address
 function launchPathOf(argument: string): string {

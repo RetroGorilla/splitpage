@@ -110,7 +110,7 @@ test("a draft whose file no other tab holds reads it and holds it", async t => {
   assert.equal(h.reg.pathToTabId.get(pathKey(h.file)), T2);
 });
 
-test("a draft whose drive takes long to answer still gets its file back", async t => {
+for (const late of [false, true]) test(`a draft whose drive answers ${late ? "after more than two seconds is handed over without its file" : "within two seconds gets its file back"}`, async t => {
   const h = harness(t);
   const stat = fsp.stat;
   const drive = Promise.withResolvers();
@@ -122,10 +122,18 @@ test("a draft whose drive takes long to answer still gets its file back", async 
   const draftTab = h.tab(T2, { kind: "file", absPath: h.file });
   const taking = h.take(draftTab);
   await nextTurn();
-  t.mock.timers.tick(60_000);
+  t.mock.timers.tick(late ? 2000 : 1999);
+  await nextTurn();
   await nextTurn();
   drive.resolve();
   const taken = await taking;
+  if (late) {
+    assert.equal(taken.fileProblem, "unreadable");
+    assert.equal(taken.file, null);
+    assert.equal(taken.stateJson, "{}", "the recovered text is handed over");
+    assert.equal(h.reg.pathToTabId.get(pathKey(h.file)), undefined, "the tab no longer holds the file");
+    return;
+  }
   assert.equal(taken.fileProblem, null);
   assert.equal(taken.file?.name, "script.splitpage");
   assert.deepEqual(draftTab.source, { kind: "file", absPath: h.file });
