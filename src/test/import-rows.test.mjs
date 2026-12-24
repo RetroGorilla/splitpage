@@ -118,7 +118,7 @@ test("appending pasted rows keeps the document, its destination and baseline, ma
   currentDocument().rows.slice(2).forEach(assertStamped);
   assertSameDocument(before);
   assert.equal(unsavedChanges(), true, "the document has unsaved changes");
-  assert.ok(toasts().some((t) => /^Imported 2 rows\./.test(t)), "the toast counts the imported rows");
+  assert.ok(toasts().some((t) => /^Imported 2 beats\./.test(t)), "the toast counts the imported rows");
   const imported = rowsJson();
   undo();
   assert.equal(rowsJson(), rowsBefore, "one undo takes the import back");
@@ -139,7 +139,7 @@ test("replacing rows keeps the document, keeps a history version of the replaced
   assertSameDocument(before);
   assert.equal(unsavedChanges(), true, "the document has unsaved changes");
   const listed = await listDocHistory(DOC_ID);
-  const kept = listed.entries.filter((e) => e.label === "Before replacing rows on import");
+  const kept = listed.entries.filter((e) => e.label === "Before replacing beats on import");
   assert.equal(kept.length, 1, "one history version was kept before the replace");
   assert.equal(kept[0].rows, 2, "holding the two replaced scenes");
   undo();
@@ -153,7 +153,7 @@ test("replacing the rows of an empty document keeps no history version", async (
   confirm();
   assert.equal(currentDocument().rows.length, 1);
   const listed = await listDocHistory(EMPTY_ID);
-  assert.equal(listed.entries.filter((e) => e.label === "Before replacing rows on import").length, 0, "nothing was replaced, so nothing was kept");
+  assert.equal(listed.entries.filter((e) => e.label === "Before replacing beats on import").length, 0,"nothing was replaced, so nothing was kept");
 });
 
 test("an import with nothing to import changes nothing and keeps the modal open", () => {
@@ -201,7 +201,7 @@ test("a decoded file waits in the modal without touching the document, then appe
   const rowsBefore = rowsJson();
   openImportModal();
   await openDocument({ kind: "import", file: new File(["Visual,Audio\nCrane,Up we go.\nDolly,In we come.\n"], "plan.csv") });
-  assert.match(el("import-preview").textContent, /plan\.csv — this will create 2 rows/, "the preview names the file");
+  assert.match(el("import-preview").textContent, /plan\.csv — this will create 2 beats/, "the preview names the file");
   assert.equal(rowsJson(), rowsBefore, "decoding left the document alone");
   assert.equal(unsavedChanges(), false, "and marked nothing unsaved");
   confirm();

@@ -83,6 +83,11 @@ export function hasPastedWords(html: string, plain: string): boolean {
   return cellLength(cellFromClipboard(html, plain, { extractMedia: false }).cell) > 0;
 }
 
+export function hasWordsBesidePictures(data: DataTransfer): boolean {
+  return Array.from(data.files).every(file => file.type.startsWith("image/")) &&
+    hasPastedCaption(data.getData("text/html"), data.getData("text/plain"));
+}
+
 export async function pasteSharedPictureCaption(
   cell: Element, files: readonly File[], text: string, html: string, ports: SharedPicturePastePorts
 ): Promise<void> {

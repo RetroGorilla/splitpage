@@ -5,6 +5,7 @@ import { GALLERY_FIELDS, ROW_FIELDS } from "../../core/document/fields.ts";
 import { normalizeDocId } from "../../../shared/doc-id-policy.ts";
 import { rowStatus, tagCategory, tagStatus } from "../../core/production/looks.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
+import { archivedBeats } from "../../core/document/archive.ts";
 import { rowImage, rowImageKey } from "../../core/document/media.ts";
 import { idMap } from "../../core/document/id-map.ts";
 import { safeImageSrc } from "../../core/document/text-policy.ts";
@@ -30,6 +31,7 @@ import {
   mergeDiffPairHtml,
   mergeFieldOutcome,
   mergeGalleryMoves,
+  mergeGalleryPairHtml,
   mergeGallerySummary,
   mergeItemSummary,
   mergeListEntries,
@@ -132,6 +134,8 @@ const MERGE_OUTCOME_TEXT = {
   both: "Both sides are kept"
 };
 
+const ARCHIVED_NOTE = "Archived — the beat stays in the archive with the merged text.";
+
 const MERGE_MOVE_TEXT = {
   theirs: "Same video in a different folder — the file's location is kept",
   mine: "Same video in a different folder — your location is kept",
@@ -187,13 +191,22 @@ function scenesOf(doc: { readonly sections?: unknown }): DocumentScene[] {
   return normalizeScenes(doc.sections) ?? [];
 }
 
-function sceneSummary(doc: MergeReviewDocument, scene: DocumentScene) {
+function sceneStart(doc: MergeReviewDocument, scene: DocumentScene) {
   const first = doc.rows.find(function (r) { return r.id === scene.firstSceneId; });
   const words = htmlToPlainText((first && (first.audioText || first.visualText)) || "").split(/\s+/).filter(Boolean);
-  const start = words.length
+  return words.length
     ? "starts at “" + words.slice(0, SCENE_WORDS).join(" ") + (words.length > SCENE_WORDS ? "…" : "") + "”"
     : "starts at an empty beat";
-  return mergeItemSummary([scene.name, start]);
+}
+
+function sceneSummary(doc: MergeReviewDocument, scene: DocumentScene) {
+  return mergeItemSummary([scene.name, sceneStart(doc, scene)]);
+}
+
+// why: the start text is cut short, so comparing its words would strike words that stay
+function sceneSideHtml(doc: MergeReviewDocument, scene: DocumentScene | undefined, nameHtml: string) {
+  if (!scene) return '<em class="diff-empty">(empty)</em>';
+  return mergeItemSummary([scene.name && nameHtml, escapeHtml(sceneStart(doc, scene))]);
 }
 
 function sceneEntries(mine: MergeReviewDocument, theirs: MergeReviewDocument, merged: MergeReviewDocument) {
@@ -208,13 +221,13 @@ function sceneEntries(mine: MergeReviewDocument, theirs: MergeReviewDocument, me
     const outcome: MergedSide = m && t
       ? mergedSide(placed(g), placed(m), placed(t))
       : m ? (g ? "mine" : "theirs") : (g ? "theirs" : "mine");
-    const pair = mergeDiffPairHtml(m ? sceneSummary(mine, m) : "", t ? sceneSummary(theirs, t) : "");
+    const pair = mergeDiffPairHtml(m?.name ?? "", t?.name ?? "", g?.name ?? "");
     entries.push({
       label: "Scene: " + (g || t || m as DocumentScene).name,
       outcome,
       text: outcome === "merged" && g ? MERGE_OUTCOME_TEXT.merged + ": " + sceneSummary(merged, g) : undefined,
-      mineHtml: pair.mine,
-      theirsHtml: pair.theirs
+      mineHtml: sceneSideHtml(mine, m, pair.mine),
+      theirsHtml: sceneSideHtml(theirs, t, pair.theirs)
     });
   });
   return entries;
@@ -361,10 +374,11 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
   const mineTitle = (mine as MergeReviewDocument).title || "", theirTitle = theirs.title || "";
   if (mineTitle !== theirTitle) {
     shownFields.add("title");
-    const titlePair = mergeDiffPairHtml(mineTitle, theirTitle);
+    const titleOutcome = mergeFieldOutcome(b ? ((b as MergeReviewDocument).title || "") : null, mineTitle, theirTitle);
+    const titlePair = mergeDiffPairHtml(mineTitle, theirTitle, merged.title || "", titleOutcome === "conflict");
     groups.push({ label: "Title", entries: [{
       label: "Script title",
-      outcome: mergeFieldOutcome(b ? ((b as MergeReviewDocument).title || "") : null, mineTitle, theirTitle),
+      outcome: titleOutcome,
       mineHtml: titlePair.mine,
       theirsHtml: titlePair.theirs
     }] });
@@ -373,7 +387,7 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
   const mineTarget = targetLengthOf(mine), theirTarget = targetLengthOf(theirs);
   if (mineTarget !== theirTarget) {
     shownFields.add("targetSeconds");
-    const targetPair = mergeDiffPairHtml(lengthText(mineTarget), lengthText(theirTarget));
+    const targetPair = mergeDiffPairHtml(lengthText(mineTarget), lengthText(theirTarget), lengthText(targetLengthOf(merged)));
     groups.push({ label: "Target length", entries: [{
       label: "Target length",
       outcome: mergeTargetLength(b, mine as MergeReviewDocument, theirs) === mineTarget ? "mine" : "theirs",
@@ -385,7 +399,8 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
   const mineWpm = normalizeWordsPerMinute((mine as MergeReviewDocument).wordsPerMinute), theirWpm = normalizeWordsPerMinute(theirs.wordsPerMinute);
   if (mineWpm !== theirWpm) {
     shownFields.add("wordsPerMinute");
-    const wpmPair = mergeDiffPairHtml(mineWpm + " words a minute", theirWpm + " words a minute");
+    const wpmPair = mergeDiffPairHtml(mineWpm + " words a minute", theirWpm + " words a minute",
+      normalizeWordsPerMinute(merged.wordsPerMinute) + " words a minute");
     groups.push({ label: "Reading speed", entries: [{
       label: "Reading speed",
       outcome: mergedSide(normalizeWordsPerMinute(merged.wordsPerMinute), mineWpm, theirWpm),
@@ -395,7 +410,9 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
   }
 
   const baseRows = byId(b && (b as MergeReviewDocument).rows), mineRows = byId((mine as MergeReviewDocument).rows), theirRows = byId(theirs.rows);
-  const mergedRows = byId(merged.rows);
+  const archived = archivedBeats(merged as unknown as LooseRecord);
+  const mergedRows = byId([...merged.rows, ...archived]);
+  const archivedIds = new Set(archived.map(function (r) { return r.id; }));
   const oldCards = new Set([...theirs.comments, ...(mine as MergeReviewDocument).comments].map(function (c) { return c.id; }));
   const coverCards = new Set(merged.comments.filter(function (c) {
     return c.kind === "conflict" && c.field === "visualImage" && c["titleValue"] === undefined && !oldCards.has(c.id);
@@ -418,7 +435,7 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
         if (rowFieldKey(m, f) === rowFieldKey(t, f)) return;
         const moves = m && t ? mergeGalleryMoves(f, bb, m, t, mergedRows[id]) : null;
         const gm = mergeGallerySummary(m, f, moves?.keys), gt = mergeGallerySummary(t, f, moves?.keys);
-        const gPair = mergeDiffPairHtml(gm, gt);
+        const gPair = mergeGalleryPairHtml(gm, gt, mergeGallerySummary(mergedRows[id], f, moves?.keys));
         const moved = moves && moves.only && moves.kept ? moves : null;
         const combined = f === "moreImages" && m && t && mergeGalleryThumbnailRemovals(bb as GallerySide | null, m as GallerySide, t as GallerySide);
         entries.push({
@@ -448,7 +465,7 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
       if (outcome === "same" || outcome === null) return;
       const mv = mergeFieldText(m, f), tv = mergeFieldText(t, f);
       if (mv === tv && outcome !== "conflict" && !(rowOutcome && f === "audioText")) return;
-      const pair = mergeDiffPairHtml(mv, tv);
+      const pair = mergeDiffPairHtml(mv, tv, mergeFieldText(mergedRows[id] || null, f), outcome === "conflict");
       entries.push({
         label: f === "audioText" ? "Audio" : "Visual",
         outcome: outcome,
@@ -460,17 +477,17 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
     const ml = setLengthOf(m), tl = setLengthOf(t);
     if (ml !== tl) {
       const useMine = bb ? tl === setLengthOf(bb) : tl === null;
-      const lengthPair = mergeDiffPairHtml(lengthText(ml), lengthText(tl));
+      const lengthPair = mergeDiffPairHtml(lengthText(ml), lengthText(tl), lengthText(setLengthOf(mergedRows[id] || null)));
       entries.push({ label: "Beat length", outcome: rowOutcome ?? (useMine ? "mine" : "theirs"), mineHtml: lengthPair.mine, theirsHtml: lengthPair.theirs });
     }
     if (m && t && m.status !== t.status) {
-      const statusPair = mergeDiffPairHtml(mergeStatusLabel(m.status), mergeStatusLabel(t.status));
+      const statusPair = mergeDiffPairHtml(mergeStatusLabel(m.status), mergeStatusLabel(t.status), mergeStatusLabel(mergedRows[id]?.status));
       entries.push({ label: "Status", outcome: "status", mineHtml: statusPair.mine, theirsHtml: statusPair.theirs });
     }
     const mp = m?.paragraphStart === true, tp = t?.paragraphStart === true;
     if (mp !== tp) {
       shownFields.add("paragraphsDecided");
-      const paragraphPair = mergeDiffPairHtml(paragraphText(m), paragraphText(t));
+      const paragraphPair = mergeDiffPairHtml(paragraphText(m), paragraphText(t), paragraphText(mergedRows[id] || null));
       entries.push({ label: "Paragraph", outcome: rowOutcome ?? mergedSide(mergedRows[id]?.paragraphStart === true, mp, tp),
         mineHtml: paragraphPair.mine, theirsHtml: paragraphPair.theirs });
     }
@@ -479,7 +496,8 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
     const here = mineNumbers.beats[id]?.full, disk = theirNumbers.beats[id]?.full;
     const label = here && disk && here !== disk
       ? "Beat " + here + " (Open here) / " + disk + " (On disk)" : "Beat " + (here ?? disk ?? "");
-    groups.push({ label, note: mergeRowFate(bb, m, t, unchanged), entries: entries });
+    const note = archivedIds.has(id) && !(m && t) ? ARCHIVED_NOTE : mergeRowFate(bb, m, t, unchanged);
+    groups.push({ label, note, entries: entries });
   });
 
   const scenes = sceneEntries(mine as MergeReviewDocument, theirs, merged);

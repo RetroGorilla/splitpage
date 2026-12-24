@@ -344,7 +344,7 @@ async function renderHistory(beforeSequence?: number): Promise<void> {
   } else if (!entries.length && notice) {
     listEl.innerHTML = '<p class="history-empty history-notice">' + escapeHtml(notice) + '</p>';
   } else if (!entries.length) {
-    listEl.innerHTML = '<p class="history-empty">No snapshots of this document yet. Splitpage saves one automatically before anything that could overwrite your work — opening a document, replacing rows, or merging someone else\'s changes.</p>';
+    listEl.innerHTML = '<p class="history-empty">No snapshots of this document yet. Splitpage saves one automatically before anything that could overwrite your work — opening a document, replacing beats, or merging someone else\'s changes.</p>';
   } else {
     listEl.innerHTML = historyDaysHtml(entries);
   }

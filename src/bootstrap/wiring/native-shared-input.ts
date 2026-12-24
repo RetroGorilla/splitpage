@@ -2159,7 +2159,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   }
 
   const writerPaste = createWriterPaste({
-    native, preparePictures, plainText: clipboardText, applyFlow: applyWriterFlow, admissionRefusal, beforePress, paintIsCurrent, report,
+    native, preparePictures, plainText: data => clipboardText(data, true), applyFlow: applyWriterFlow, admissionRefusal, beforePress, paintIsCurrent, report,
     cut: { nonce: () => cutNonce, spend: () => { cutNonce = null; } },
     waiting: () => !!stopped || !!draft?.composing, settle: () => finish(undefined, false), active: () => active,
     refuse: refuseCommand, refuseStale: () => { session.refuse(STALE); },
@@ -3254,7 +3254,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       }
       if (pendingHeading && (writer || narration?.closest("#writer-doc"))) {
         const paste = event.type === "paste" ? (event as ClipboardEvent).clipboardData : null;
-        const text = clipboardText(paste);
+        const text = clipboardText(paste, true);
         const edits = moving || joining || splitting || line || removeHeading ||
           mark && !document.getSelection()?.isCollapsed ||
           text || event.type === "cut" && !document.getSelection()?.isCollapsed ||
@@ -3405,9 +3405,9 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
           target = settled;
           if (pasteBeatsAt(data, target)) return;
         }
-        const raw = clipboardText(data);
+        const raw = clipboardText(data, !drop);
         const text = drop ? raw : cleanText(raw);
-        const rich = textTransfer(data) && data.types.includes("text/html");
+        const rich = textTransfer(data, !drop) && data.types.includes("text/html");
         if ((text || rich && !writer) && !(draft?.composing && rich)) {
           const html = rich ? htmlWithEmojiText(data.getData("text/html")) : "";
           const videoLinks = !writer && !data?.files?.length && !!target.closest("#rows");
