@@ -24,10 +24,9 @@
 # sleep can walk past the 180ms the movement lasts on a slow machine — the
 # assertions would then be timing the harness rather than the app.
 #
-# The two mid-movement snapshots are also taken on the page's own frames
-# rather than after a `sleep`: in the first animation frame after the one the
-# class flipped in where the brand line has visibly started to fade. See
-# __snapMid below for why a wall-clock sleep cannot promise that.
+# The mid-movement snapshots are also taken in the page at the class flip
+# itself, not after a `sleep` or on a later frame. See __snapFlip below for why
+# neither can promise the movement is still running.
 #
 # Two things about how the reduced-motion half is driven, because neither is
 # obvious:
@@ -75,43 +74,12 @@ expect document.documentElement.scrollHeight > window.innerHeight + 600
 
 eval (function(){window.__tb=function(){return document.querySelector('.topbar');};window.__h=function(){return window.__tb().getBoundingClientRect().height;};window.__cs=function(sel,p){var el=document.querySelector(sel);return el?getComputedStyle(el)[p]:'(no '+sel+')';};window.__anims=function(sel){var el=document.querySelector(sel);return el&&el.getAnimations?el.getAnimations().length:-1;};window.__scroll=function(y){window.scrollTo(0,y);return true;};window.__pad=function(){return parseFloat(getComputedStyle(document.getElementById('root')).paddingRight);};window.__openW=function(){return parseFloat(getComputedStyle(document.body).getPropertyValue('--open-panel-width'));};return true;})()
 expect true
-eval (function(){window.__snap=function(name){var t=window.__tb();window[name]={condensed:t.classList.contains('is-condensed'),condensing:t.classList.contains('is-condensing'),h:window.__h(),anims:window.__anims('.rundown-track'),track:window.__cs('.rundown-track','transform'),rows:window.__cs('#rows','transform'),title:window.__cs('#doc-title','transform'),rulerPos:window.__cs('.rundown-ruler','position'),rulerDisplay:window.__cs('.rundown-ruler','display'),rulerOpacity:parseFloat(window.__cs('.rundown-ruler','opacity'))};return name+' = '+JSON.stringify(window[name]);};return true;})()
+eval (function(){window.__snap=function(name){var t=window.__tb();window[name]={condensed:t.classList.contains('is-condensed'),condensing:t.classList.contains('is-condensing'),h:window.__h(),anims:window.__anims('.rundown-track'),track:window.__cs('.rundown-track','transform'),rows:window.__cs('#rows','transform'),title:window.__cs('#doc-title','transform'),rulerPos:window.__cs('.rundown-ruler','position'),rulerDisplay:window.__cs('.rundown-ruler','display'),rulerOpacity:parseFloat(window.__cs('.rundown-ruler','opacity'))};var g=document.querySelector('.rundown-track').getAnimations()[0];window[name].moveMs=g?g.effect.getTiming().duration:0;return name+' = '+JSON.stringify(window[name]);};window.__settled=function(){return !window.__tb().classList.contains('is-condensing')&&window.__anims('.rundown-track')===0&&window.__anims('.rundown-ruler')===0&&window.__anims('#rows')===0;};return true;})()
 expect true
 
-# __snapMid(name, y) scrolls to y and takes the snapshot mid-movement. That
-# moment is defined by the page's frames, not by a `sleep`, because in the
-# frame the class flips in the condensing brand line still reads opacity 1,
-# and it can go on reading 1 for a frame or more after that:
-#
-# - The fade out is a CSS transition (.is-condensing in app.css). A transition
-#   has its before-change value until the document timeline moves past the
-#   frame it began in, and the timeline only moves when a frame is produced.
-# - Opacity runs on the compositor, so Chromium holds the transition `pending`
-#   (startTime null, currentTime 0) until the compositor reports it started.
-#   Traced here: pending in the flip frame every time, and in one trace in
-#   six still pending in the frame after it. With the page's frames slowed to
-#   ~45ms (a rAF busy-loop), it was still pending one frame after the flip
-#   every time. The start time is then backdated
-#   to the frame it really started in, so the fade runs its full --dur-exit.
-#   It has not been skipped, only started late.
-#
-# Every other mid-movement reading already holds in the flip frame: the FLIP
-# transforms start at their most displaced value, and the fade IN on the way
-# back up starts at 0. Only the fade OUT's starting value is the value it
-# leaves. `sleep 60` then `__snap` was about 60ms after the scroll, not
-# after the flip: the scroll's frame, the rAF-coalesced listener and the
-# compositor's start can all come late under a loaded headless browser, and
-# when all of that took 60ms or more the snapshot saw `brandOpacity: 1` next
-# to `condensing: true`. That is the 61-transitions flake (1 run in 6-8 in the
-# cloud container, more often beside other suites). With ~45ms frames it
-# failed on exactly that line in 10 runs out of 10.
-#
-# So: watch the class flip (a MutationObserver on .topbar), then on each later
-# frame snapshot as soon as the brand line has left 1. If the movement ends
-# first (.is-condensing dropped on the way down, no animation left on the
-# toolbar on the way up), the snapshot is taken then, and the assertions below
-# fail on it. A fade that never runs still fails this suite, as it should.
-eval (function(){window.__snapMid=function(name,y){return new Promise(function(resolve){var t=window.__tb(),want=!t.classList.contains('is-condensed'),flipTl=null,frames=0;var mo=new MutationObserver(function(){if(flipTl===null&&t.classList.contains('is-condensed')===want)flipTl=document.timeline.currentTime;});mo.observe(t,{attributes:true,attributeFilter:['class']});function tick(ts){if(flipTl!==null&&ts>flipTl){frames++;var fading=parseFloat(window.__cs('.rundown-ruler','opacity'))<1;var moving=want?t.classList.contains('is-condensing'):window.__anims('.rundown-track')>0;if(fading||!moving||frames>=60){mo.disconnect();resolve(window.__snap(name)+' ('+frames+' frame(s) after the flip)');return;}}requestAnimationFrame(tick);}requestAnimationFrame(tick);window.__scroll(y);});};return true;})()
+# why: a busy machine's next frame can come after the 180ms movement, so __snapFlip reads at the class flip itself;
+# why: the ruler's fade out starts at the value it leaves, so it is held halfway (0 there means no fade at all)
+eval (function(){window.__snapFlip=function(name,y,hold){return new Promise(function(resolve){var t=window.__tb(),want=!t.classList.contains('is-condensed'),done=false;function take(){if(done)return;done=true;mo.disconnect();var fades=document.querySelector('.rundown-ruler').getAnimations();fades.forEach(function(a){a.pause();a.currentTime=a.effect.getTiming().duration/2;});var out=window.__snap(name);fades.forEach(function(a){a.play();});if(hold)document.getAnimations().forEach(function(a){if(a.id==='header-glide'){a.pause();a.currentTime=a.effect.getTiming().duration/2;}});resolve(out);}var mo=new MutationObserver(function(){if(t.classList.contains('is-condensed')===want)take();});mo.observe(t,{attributes:true,attributeFilter:['class']});setTimeout(take,5000);window.__scroll(y);});};return true;})()
 expect true
 
 # =============================================================================
@@ -128,21 +96,23 @@ expect window.__expandedH > 64
 
 # --- condensing: the layout is final in the frame the class flips, and the
 # --- pixels are put back with a transform that is still running
-eval window.__snapMid('__mc', 300)
+eval window.__snapFlip('__mc', 300)
 shot 54-mid-condense
 expect window.__mc.condensed
 expect window.__mc.condensing
 expect window.__mc.h < window.__expandedH - 20
 expect window.__mc.anims == 1
+expect window.__mc.moveMs == 180
 expect window.__mc.track !== 'none'
 # the ruler is out of FLOW, not out of the layout, so
 # it can fade where it stood instead of vanishing in one frame
 expect window.__mc.rulerPos == absolute
 expect window.__mc.rulerOpacity < 1
+expect window.__mc.rulerOpacity > 0
 # the header's own row never moves (#169): the title is not animated
 expect window.__mc.title == none
 
-sleep 300
+wait window.__settled()
 eval window.__snap('__sc')
 expect window.__sc.condensed
 expect window.__sc.condensing == false
@@ -153,15 +123,16 @@ eval (function(){window.__condensedH=window.__sc.h;return 'condensed header = '+
 
 # --- expanding: the ruler comes back in flow and is faded in, and the
 # --- document below travels with the header instead of jumping
-eval window.__snapMid('__me', 0)
+eval window.__snapFlip('__me', 0)
 shot 54-mid-expand
 expect window.__me.condensed == false
 expect window.__me.h > window.__condensedH + 20
 expect window.__me.anims == 1
+expect window.__me.moveMs == 180
 expect window.__me.rulerOpacity < 1
 expect window.__me.rows !== 'none'
 
-sleep 300
+wait window.__settled()
 eval window.__snap('__se')
 expect window.__se.rows == none
 expect window.__se.rulerOpacity == 1
@@ -172,19 +143,15 @@ expect window.__se.anims == 0
 # REPLACE the first, not layer over it: two Element.animate()s on one property
 # both keep running, the later one wins the pixels, and the loser goes on
 # ticking underneath — which is what a flicker at the threshold looks like.
-# Every sleep here is shorter than the 180ms the movement takes.
+# The first movement is held paused halfway, so it is still running at the reversal.
 # =============================================================================
-eval window.__scroll(300)
-sleep 80
-eval window.__snap('__r1')
+eval window.__snapFlip('__r1', 300, true)
 expect window.__r1.anims == 1
-eval window.__scroll(0)
-sleep 60
-eval window.__snap('__r2')
+eval window.__snapFlip('__r2', 0)
 expect window.__r2.anims == 1
 expect window.__r2.condensed == false
 expect window.__r2.condensing == false
-sleep 350
+wait window.__settled()
 eval window.__snap('__r3')
 expect window.__r3.condensed == false
 expect window.__r3.track == none
@@ -216,17 +183,13 @@ expect document.querySelector('.topbar').classList.contains('is-condensed') == f
 # =============================================================================
 eval (function(){window.__mm=window.matchMedia;window.matchMedia=function(q){if(String(q).indexOf('reduced-motion')>=0)return {matches:true,media:q,onchange:null,addListener:function(){},removeListener:function(){},addEventListener:function(){},removeEventListener:function(){},dispatchEvent:function(){return false;}};return window.__mm.call(window,q);};return window.matchMedia('(prefers-reduced-motion: reduce)').matches;})()
 expect true
-eval window.__scroll(300)
-sleep 60
-eval window.__snap('__rm1')
+eval window.__snapFlip('__rm1', 300)
 expect window.__rm1.condensed
 expect window.__rm1.condensing == false
 expect window.__rm1.anims == 0
 expect window.__rm1.track == none
 expect window.__rm1.rulerDisplay == none
-eval window.__scroll(0)
-sleep 60
-eval window.__snap('__rm2')
+eval window.__snapFlip('__rm2', 0)
 expect window.__rm2.condensed == false
 expect window.__rm2.anims == 0
 expect window.__rm2.rows == none

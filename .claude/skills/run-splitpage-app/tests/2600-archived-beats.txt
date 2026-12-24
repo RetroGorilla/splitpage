@@ -31,7 +31,8 @@ click .beat-archive[open] p button
 wait (F.state().archivedBeats?.length??0)===0
 eval q('#rows .row[data-id="r2"] .row-more').click();q('[data-action="archive-row"][data-id="r2"]').click();true
 wait F.state().archivedBeats?.length===1
-eval (async()=>{await S.enter();const state=S.snapshot();await S.leave();return (await S.enterRetained({deployment:'archive-viewer',script:'fixture',relayUrl:'ws://127.0.0.1:'+location.port,invitation:{token:'fixture',state,readOnly:true}})).ok})()
+eval (async()=>{const said=[],log=console.error;console.error=(...args)=>{said.push(args.map(a=>String(a?.stack??a)).join(' '));log(...args)};const why=r=>r.ok?'ok':r.reason;try{const entered=why(await S.enter());const state=S.snapshot();const left=why(await S.leave());const viewer=why(await S.enterRetained({deployment:'archive-viewer',script:'fixture',relayUrl:'ws://127.0.0.1:'+location.port,invitation:{token:'fixture',state,readOnly:true}}));window.switches=[entered,left,viewer].join()}finally{console.error=log}return [switches,...said].join(' | ')})()
+expect switches === 'ok,ok,ok'
 wait q('#rows .cell-editable[data-field="audioText"]').getAttribute('contenteditable')==='false'
 eval list();true
 wait q('.beat-archive[open] p span')
