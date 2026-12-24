@@ -3,7 +3,7 @@ import { galleryOverflowNotice } from "../effects/gallery-overflow.ts";
 import type { OpenedProjectState } from "../formats/project-file-services.ts";
 import { createAdoptionCompletion } from "../save/save-completion.ts";
 import { createFileImport } from "./file-import.ts";
-import { OPENING_ASKED, createOpeningWaits } from "./opening-waits.ts";
+import { OPENING_ASKED, createOpeningWaits, createReadNotices } from "./opening-waits.ts";
 import type { OpeningAsk } from "./opening-waits.ts";
 import type { LocalFileOpening, LocalFilesOwner, LocalFilesOwnerPorts } from "./local-files-ports.ts";
 import type { LocalFileData, LocalFileHandle, LocalFileReference } from "../files/local-file-access.ts";
@@ -13,8 +13,7 @@ type CurrentFileDocument = Pick<NonNullable<ReturnType<LocalFilesOwnerPorts["doc
 
 function startLocalFiles(ports: LocalFilesOwnerPorts) {
   let active = true;
-  const busyReads = new Set<unknown>();
-  function finishRead(token: unknown) { if (busyReads.delete(token)) endBusy(token); }
+  const { begin: reading, end: endReads } = createReadNotices(ports.notices.busy);
   const currentDocument = ports.document.current;
   const documentTransitions = function () { return ports.transitions; };
   const keepSnapshot = ports.history.keep;
@@ -23,7 +22,6 @@ function startLocalFiles(ports: LocalFilesOwnerPorts) {
   const fileConflicts = function () { return ports.conflicts; };
   const { fileHome, importHome } = ports.location;
   const { load: loadLastFileHandle, remember: rememberLastFileHandle } = ports.lastFile;
-  const { begin: beginBusy, end: endBusy } = ports.notices.busy;
   const showToast = ports.notices.show;
   const resetProductionPanelState = ports.resetProductionPanel;
   const sidePanels = function () { return ports.panels; };
@@ -33,11 +31,6 @@ function startLocalFiles(ports: LocalFilesOwnerPorts) {
   const desktopPort = function () { return ports.desktop; };
   const makeDesktopHandle = ports.files.desktopHandle;
   const unconditional = function () { return true; };
-  function reading(label: string): () => void {
-    const token = beginBusy(label);
-    busyReads.add(token);
-    return function () { finishRead(token); };
-  }
   const loadFileIntoEditor = createFileImport(ports, { active: () => active, reading, completion });
   const { afterWritesTo, watchRead, end: endWaits } = createOpeningWaits(ports, { active: () => active, reading });
   function reloadPermitted(): boolean {
@@ -310,7 +303,7 @@ async function reloadProjectFromDisk() {
 }
 
 
-  return { projectFileSource, tryResumeLastProject, resumeFromHandle, openLocalFile, openDroppedFile,reloadFileFromDisk, reloadProjectFromDisk, dispose: function () { active = false; endWaits(); busyReads.forEach(endBusy); busyReads.clear(); } };
+  return { projectFileSource, tryResumeLastProject, resumeFromHandle, openLocalFile, openDroppedFile,reloadFileFromDisk, reloadProjectFromDisk, dispose: function () { active = false; endWaits(); endReads(); } };
 }
 
 export function createLocalFilesOwner(): LocalFilesOwner {

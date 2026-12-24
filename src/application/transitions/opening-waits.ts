@@ -24,6 +24,21 @@ const WRITE_WAIT_MS = 15000;
 
 export const OPENING_ASKED: OpeningAsk = Object.freeze({ permitted: function () { return true; }, notSaved: null });
 
+export function createReadNotices(busy: LocalFilesOwnerPorts["notices"]["busy"]) {
+  const reads = new Set<unknown>();
+  return {
+    begin: function (label: string): () => void {
+      const token = busy.begin(label);
+      reads.add(token);
+      return function () { if (reads.delete(token)) busy.end(token); };
+    },
+    end: function () {
+      reads.forEach(token => busy.end(token));
+      reads.clear();
+    }
+  };
+}
+
 export function createOpeningWaits(ports: OpeningWaitsPorts, { active, reading }: OpeningWaitsHost) {
   const pending = new Set<() => void>();
   const waitedFor = new WeakMap<object, FileWriteInFlight["settled"]>();
