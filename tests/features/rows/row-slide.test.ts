@@ -110,7 +110,10 @@ test("folding a scene slides what follows along the edge that closes its beats",
 
 test("the picture of the closing beats is out of reach and holds nothing to focus or edit", t => {
   const h = setup(t), s = script(h);
+  document.documentElement.setAttribute("data-tag-icons", "");
+  t.after(() => document.documentElement.removeAttribute("data-tag-icons"));
   s.toggle();
+  assert.equal(h.shadows[0]?.querySelector("#root")?.hasAttribute("data-tag-icons"), true, "the page's settings reach the picture");
   const copies = h.shadows[0]?.querySelectorAll(".row") ?? [];
   assert.equal(copies.length, 3);
   assert.equal(h.layer()?.shadowRoot, null);

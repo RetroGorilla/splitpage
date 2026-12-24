@@ -11,12 +11,15 @@ interface BeatsPicture {
 const LIVE_ATTRIBUTES = ["id", "name", "tabindex", "contenteditable", "draggable", "autofocus", "for"] as const;
 const COUNTED_COMMENTS = ".cmt-anchor:not(.resolved)";
 
+const PAGE = "beats-page";
+
 let sheet: CSSStyleSheet | null = null;
 
 function pageStyles(): CSSStyleSheet {
   if (sheet) return sheet;
   sheet = new CSSStyleSheet();
-  sheet.replaceSync(Array.from(document.querySelectorAll("style"), style => style.textContent).join("\n") +
+  // why: :root matches nothing in a shadow tree, so the outer copy stands in for it with the page's own settings
+  sheet.replaceSync(Array.from(document.querySelectorAll("style"), style => style.textContent).join("\n").replaceAll(":root[", `.${PAGE}[`) +
     "\n* { animation: none !important; transition: none !important; }");
   return sheet;
 }
@@ -62,6 +65,8 @@ export function beatsPicture(rowsEl: Element, top: number, height: number): Beat
   frame.style.cssText = `position:fixed;left:0;right:0;top:${top}px;height:${height}px;margin:0;overflow:hidden;pointer-events:none`;
   content.style.cssText = "position:absolute;inset:0";
   const root = shell("root", rowsEl.parentElement), rows = shell("rows", rowsEl);
+  root.classList.add(PAGE);
+  for (const { name, value } of document.documentElement.attributes) if (name.startsWith("data-")) root.setAttribute(name, value);
   rows.append(content);
   root.append(rows);
   const shadow = frame.attachShadow({ mode: "closed" });

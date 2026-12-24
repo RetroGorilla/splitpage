@@ -84,11 +84,11 @@ export function withBeatSlide(rowsEl: Element | null, change: () => Element | nu
 
 export function withRowMotion(rowsEl: Element | null, paint: () => void, still = false) {
   endRowSlide();
-  const fold = folding;
+  const toggled = folding;
   folding = null;
-  if (rowsEl && fold !== null && !still && rowMotionEnabled()) {
+  if (rowsEl && toggled !== null && !still && rowMotionEnabled()) {
     endGlides();
-    slideFold(rowsEl, fold, paint);
+    slideFold(rowsEl, toggled, paint);
     return;
   }
   if (!rowsEl || still || !rowMotionEnabled() || rowsEl.children.length > ROW_MOTION_MAX_ROWS) {

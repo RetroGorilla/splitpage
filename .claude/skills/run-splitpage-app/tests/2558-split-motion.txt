@@ -76,6 +76,12 @@ eval stop()
 expect ATONCE === 'true,9' && moving().length > 2 && moving().every(function(f){ return f[3] <= f[0] + 0.5; }) && oneWay(1)
 expect top_(H('s2')) === FAR && getComputedStyle(R('a1')).opacity === '1'
 
+# with tag icons on, the closing beats keep the icons
+eval document.documentElement.setAttribute('data-tag-icons', ''); window.realShadow = Element.prototype.attachShadow; Element.prototype.attachShadow = function(){ return window.SHADOW = realShadow.call(this, { mode: 'open' }); }; C('a2', 'visual').insertAdjacentHTML('beforeend', '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="key" contenteditable="false">key</span>'); window.MARK = function(el){ var s = getComputedStyle(el, '::before'); return [s.content, s.maskImage, s.backgroundColor, s.paddingLeft].join(); }; window.ONPAGE = MARK(C('a2', 'visual').querySelector('.tag-anchor')); document.documentElement.style.setProperty('--dur-move', '4s'); fold(); true
+expect ONPAGE.includes('url(') && MARK(SHADOW.querySelector('.tag-anchor')) === ONPAGE
+eval Element.prototype.attachShadow = realShadow; document.documentElement.removeAttribute('data-tag-icons'); document.documentElement.style.setProperty('--dur-move', '180ms'); fold(); true
+wait FRAMES_ON() === 0 && !!R('a1') && !picture()
+
 # slowed down, whatever comes in the middle ends the motion with everything in place
 eval window.slow = function(on){ document.documentElement.style.setProperty('--dur-move', on ? '4s' : '180ms'); }; slow(true); fold(); true
 wait !!picture() && H('s2').getAnimations().length === 1
