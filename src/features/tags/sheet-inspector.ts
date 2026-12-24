@@ -5,7 +5,7 @@ import { personById } from "../../core/production/records.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
 import { createRefusedNames } from "./refused-names.ts";
-import { boxName, holdBox, onScreen, returnBox, sameWords, touched } from "../common/open-boxes.ts";
+import { boxName, holdBox, onScreen, returnBox, sameWords, touched, keepTypedFrom, typedFrom } from "../common/open-boxes.ts";
 import type { TextBox } from "../common/open-boxes.ts";
 import { tagStatusLampHtml } from "../common/tag-status.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
@@ -250,9 +250,9 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     if (!root) return;
     for (const field of ["notes", "path"] as const) {
       const box = fieldBox(field);
-      const draft = ports.writers.draft(field, item.key);
-      if (!box || draft === null) continue;
-      if (box.value !== draft) box.value = draft;
+      const words = box ? ports.writers.draft(field, item.key, box) : null;
+      if (!box || words === null) continue;
+      box.value = words;
       box.setAttribute("data-unsaved", "true");
     }
   }
@@ -301,8 +301,8 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
   function applyTheirs(key: string, field: string, value: string): void {
     const box = fieldBox(field);
     if (box) box.value = value;
-    if (field === "notes") ports.writers.setNotes(key, value, true);
-    else if (field === "path") ports.writers.setPath(key, value, true);
+    if (field === "notes") ports.writers.setNotes(key, value, true, (box as HTMLTextAreaElement | null) ?? undefined);
+    else if (field === "path") ports.writers.setPath(key, value, true, (box as HTMLInputElement | null) ?? undefined);
     else if (field === "owner") ports.writers.setOwner(key, value);
     else if (field === "status") ports.writers.setStatus(key, value);
     changed();
@@ -361,8 +361,8 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     const owner = root;
     void ports.files.pick().then(path => {
       if (path === null || root !== owner || currentKey() !== key) return;
-      ports.writers.setPath(key, path, true);
       const box = root?.querySelector<HTMLInputElement>('[data-field="path"]');
+      ports.writers.setPath(key, path, true, box ?? undefined);
       if (box) box.value = path;
       syncPath(root, key, path);
       changed();
@@ -374,8 +374,8 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     if (!isTextField(box)) return;
     const key = currentKey();
     const field = box.getAttribute("data-field");
-    if (field === "notes") { ports.writers.setNotes(key, box.value); syncNoteCells(root, key, box.value); }
-    else if (field === "path") { ports.writers.setPath(key, box.value); syncPath(root, key, box.value); }
+    if (field === "notes") { ports.writers.setNotes(key, box.value, false, box as HTMLTextAreaElement); syncNoteCells(root, key, box.value); }
+    else if (field === "path") { ports.writers.setPath(key, box.value, false, box as HTMLInputElement); syncPath(root, key, box.value); }
     else if (field === "rename") refused.revise(find(key), box.value, box.defaultValue);
   }
 
@@ -387,8 +387,8 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     if (!item) return;
     const field = box.getAttribute("data-field");
     const typed = touched(box);
-    if (field === "notes" && typed && box.value !== item.notes) ports.writers.setNotes(key, box.value, true);
-    else if (field === "path" && typed && box.value !== (item.path ?? "")) ports.writers.setPath(key, box.value, true);
+    if (field === "notes" && typed && box.value !== item.notes) ports.writers.setNotes(key, box.value, true, box as HTMLTextAreaElement);
+    else if (field === "path" && typed && box.value !== (item.path ?? "")) ports.writers.setPath(key, box.value, true, box as HTMLInputElement);
     // why: a redraw takes the box out and puts it back while its writer goes on typing, so nobody has left it
     if (field === "notes" || field === "path") ports.saves.dueNow();
   }
@@ -407,12 +407,14 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     if (form.getAttribute("data-form") !== "rename") return;
     event.preventDefault();
     const key = currentKey();
-    const value = form.querySelector<HTMLInputElement>('[data-field="rename"]')?.value ?? "";
+    const box = form.querySelector<HTMLInputElement>('[data-field="rename"]');
+    const value = box?.value ?? "";
+    const since = box ? typedFrom(box) : refused.from(find(key));
     // why: a merge takes this item away while it is being renamed, which is what was asked and loses nothing
     refused.drop(find(key));
     submitting = true;
     let next: string | null;
-    try { next = ports.writers.rename(key, value); } finally { submitting = false; }
+    try { next = ports.writers.rename(key, value, true, since); } finally { submitting = false; }
     renaming = null;
     if (next && next !== key) {
       nav.reopen(next);
@@ -438,7 +440,7 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
       panel.dataset["key"] = next;
       if (next === item.key) changed(); else nav.reopen(next);
       returnBox(fieldBox("rename"), held, true);
-    });
+    }, held.from);
   }
 
   const boxes: OpenBoxGroup = {
@@ -501,7 +503,10 @@ export function createTagSheetInspector(ports: TagSheetPorts, nav: TagSheetNavig
     lifetime.listen(next, "keydown", onKeydown);
     draw();
     const box = left === null ? null : fieldBox("rename");
-    if (box && left !== null) box.value = left;
+    if (box && left !== null) {
+      box.value = left;
+      keepTypedFrom(box, refused.from(find(key)) ?? box.defaultValue);
+    }
   }
 
   function refresh(host: HTMLElement, key: string): void {
