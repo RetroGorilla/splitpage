@@ -325,10 +325,10 @@ export function createCollaborationState(): CollaborationState {
     setOfflineClashes(clashes) {
       if (!current.active || !clashes.length) return;
       const entries = new Map(current.offlineClashes.map(entry => [entry.id, entry]));
-      for (const { id, mine, near } of clashes) {
+      for (const { id, mine, near, words } of clashes) {
         const previous = entries.get(id);
         const restored = !!(previous?.restored && previous.mine && mine && savedContent(previous.mine) === savedContent(mine));
-        entries.set(id, Object.freeze({ id, mine, ...(near === undefined ? {} : { near }), restored }));
+        entries.set(id, Object.freeze({ id, mine, ...(near === undefined ? {} : { near }), ...(words && { words }), restored }));
       }
       update({ ...current, offlineClashes: Object.freeze([...entries.values()]) });
     },

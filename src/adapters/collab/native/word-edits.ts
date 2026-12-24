@@ -1,0 +1,184 @@
+import * as Y from "yjs";
+import type { OfflineWords } from "../../../application/collaboration/offline-clashes.ts";
+import { archivedBeats } from "../../../core/document/archive.ts";
+import type { NativeScriptReader } from "./reader.ts";
+import type { NativeRoots } from "./roots.ts";
+import { decodeNativeValue, nativeFieldKey, recordBag } from "./values.ts";
+
+const WORD_FIELDS = {
+  comments: ["body"], replies: ["body"], people: ["name"], tags: ["name", "notes"], shots: ["notes"], packaging: ["name", "note", "text"]
+} as const;
+const HEADINGS = "headings";
+
+type WordRoot = keyof typeof WORD_FIELDS;
+const WORD_ROOTS = Object.keys(WORD_FIELDS) as WordRoot[];
+
+const RECORD_KINDS = {
+  comments: "comment", replies: "reply", people: "person", tags: "item", shots: "shot", headings: "heading"
+} as const;
+
+export interface NativeWordEdit {
+  readonly id: string;
+  readonly first: number;
+  readonly last: number;
+  readonly before: string | null;
+  readonly after: string | null;
+  readonly sent?: string | null;
+  readonly beat?: string;
+}
+
+interface WordScript {
+  readonly roots: Pick<NativeRoots, WordRoot>;
+  readonly reader: Pick<NativeScriptReader, "document" | "outline">;
+}
+
+interface WordPlace {
+  readonly root: WordRoot | typeof HEADINGS;
+  readonly key: string;
+  readonly field: string;
+}
+
+function wordsId(root: WordPlace["root"], key: string, field: string): string {
+  return JSON.stringify([root, key, field]);
+}
+
+function wordsPlace(id: string): WordPlace | null {
+  const place = decodeNativeValue(id)?.value;
+  if (!Array.isArray(place) || place.length !== 3) return null;
+  const [root, key, field] = place as unknown[];
+  if (typeof root !== "string" || typeof key !== "string" || typeof field !== "string") return null;
+  const fields: readonly string[] = root === HEADINGS ? ["name"] : Object.hasOwn(WORD_FIELDS, root) ? WORD_FIELDS[root as WordRoot] : [];
+  return fields.includes(field) ? { root: root as WordPlace["root"], key, field } : null;
+}
+
+export function isNativeWordEdit(value: unknown): value is NativeWordEdit {
+  const words = (text: unknown) => text === null || typeof text === "string";
+  const count = (step: unknown) => typeof step === "number" && Number.isSafeInteger(step) && step >= 0;
+  return recordBag(value) && typeof value.id === "string" && wordsPlace(value.id) !== null
+    && count(value.first) && count(value.last) && words(value.before) && words(value.after)
+    && (value.sent === undefined || words(value.sent)) && (value.beat === undefined || typeof value.beat === "string");
+}
+
+export function nativeWordsOf({ id, after }: NativeWordEdit): OfflineWords | null {
+  const place = wordsPlace(id);
+  if (!place || !after) return null;
+  const { root, key, field } = place;
+  const record = root === "packaging" ? key.startsWith("title:") ? "title" : "thumbnail" : RECORD_KINDS[root];
+  return Object.freeze({ record, field: field === "note" ? "notes" : field, text: after });
+}
+
+// why: a heading with no beat below it is in the outline but in no scene, so the script does not show its name
+function shownHeadings(reader: WordScript["reader"]): ReadonlyMap<string, { readonly name: string; readonly beat: unknown }> {
+  const document = reader.document();
+  const shown = [...Array.isArray(document.sections) ? document.sections as unknown[] : [],
+    ...archivedBeats(document).map(beat => recordBag(beat.archivePosition) ? beat.archivePosition.heading : null)];
+  return new Map(shown.flatMap(heading => recordBag(heading) && typeof heading.id === "string" && typeof heading.name === "string"
+    ? [[heading.id, { name: heading.name, beat: heading.firstSceneId }] as const] : []));
+}
+
+function liveRecord(root: Y.Map<Y.Map<unknown>>, key: unknown): Y.Map<unknown> | null {
+  const record = typeof key === "string" ? root.get(key) : undefined;
+  return record instanceof Y.Map && record.get("removed") !== true ? record : null;
+}
+
+function recordWords(roots: WordScript["roots"], root: WordRoot, key: string, field: string): string | null {
+  const record = liveRecord(roots[root], key);
+  if (!record || root === "replies" && !liveRecord(roots.comments, record.get("commentId"))) return null;
+  const value = decodeNativeValue(record.get(root === "packaging" ? field : nativeFieldKey(field)))?.value;
+  return typeof value === "string" ? value : "";
+}
+
+export function openNativeWordEdits({ roots, reader }: WordScript, saved: readonly NativeWordEdit[] = []) {
+  const edits = new Map(saved.map(edit => [edit.id, edit]));
+  const shown = new Map<string, string>(), headings = new Set<string>();
+  const touched = Object.fromEntries(WORD_ROOTS.map(root => [root, new Set(roots[root].keys())])) as Record<WordRoot, Set<string>>;
+  for (const root of WORD_ROOTS) {
+    roots[root].observeDeep(events => {
+      for (const { path: [key], keys } of events) {
+        if (typeof key === "string") touched[root].add(key);
+        else for (const added of keys.keys()) touched[root].add(added);
+      }
+    });
+  }
+
+  function refresh(layout: boolean, changed: (id: string, before: string | null, after: string | null) => void): void {
+    function show(id: string, after: string | null): void {
+      const before = shown.get(id) ?? null;
+      if (before === after) return;
+      if (after === null) shown.delete(id); else shown.set(id, after);
+      changed(id, before, after);
+    }
+    if (touched.comments.size) for (const [key, reply] of roots.replies) {
+      const comment = reply instanceof Y.Map ? reply.get("commentId") : null;
+      if (typeof comment === "string" && touched.comments.has(comment)) touched.replies.add(key);
+    }
+    for (const root of WORD_ROOTS) {
+      for (const key of touched[root]) for (const field of WORD_FIELDS[root]) show(wordsId(root, key, field), recordWords(roots, root, key, field));
+      touched[root].clear();
+    }
+    if (!layout) return;
+    const current = shownHeadings(reader);
+    for (const id of new Set([...headings, ...current.keys()])) {
+      show(wordsId(HEADINGS, id, "name"), current.get(id)?.name ?? null);
+      if (current.has(id)) headings.add(id); else headings.delete(id);
+    }
+  }
+  refresh(true, () => {});
+
+  function read({ root, key, field }: WordPlace): string | null {
+    return root === HEADINGS ? shownHeadings(reader).get(key)?.name ?? null : recordWords(roots, root, key, field);
+  }
+
+  // why: two headings on one beat hide one of them with nothing removed, so its scene must have lost its first beat
+  function removed({ root, key }: WordPlace, beat: string | undefined): boolean {
+    if (root !== HEADINGS || !reader.outline().some(entry => entry.kind === "heading" && entry.id === key)) return true;
+    const document = reader.document();
+    return beat !== undefined && ![...document.rows, ...archivedBeats(document)].some(row => row.id === beat);
+  }
+
+  return Object.freeze({
+    list: (): readonly NativeWordEdit[] => [...edits.values()],
+    size: () => edits.size,
+    read(id: string): string | null {
+      const place = wordsPlace(id);
+      return place && read(place);
+    },
+    lost: (): readonly NativeWordEdit[] => [...edits.values()].filter(({ id, before, after, beat }) => {
+      const place = wordsPlace(id);
+      return after !== before && place && read(place) === null && removed(place, beat);
+    }),
+    sync(layout: boolean, step: number | null): boolean {
+      let edited = false;
+      refresh(layout, (id, before, after) => {
+        const prior = edits.get(id);
+        if (step === null || !prior && (before ?? "") === (after ?? "")) return;
+        edits.set(id, prior ? { ...prior, last: step, after } : { id, first: step, last: step, before, after });
+        edited = true;
+      });
+      if (!layout || step === null) return edited;
+      const current = shownHeadings(reader);
+      for (const [id, edit] of edits) {
+        const place = wordsPlace(id), beat = place?.root === HEADINGS ? current.get(place.key)?.beat : undefined;
+        if (typeof beat === "string" && beat !== edit.beat) edits.set(id, { ...edit, beat });
+      }
+      return edited;
+    },
+    markSent(): void {
+      for (const [id, edit] of edits) edits.set(id, { ...edit, sent: edit.after });
+    },
+    clearThrough(confirmed: number, sentConfirmed: boolean): boolean {
+      let changed = false;
+      for (const [id, { sent, ...edit }] of edits) {
+        if (edit.last <= confirmed) {
+          edits.delete(id);
+          changed = true;
+        } else if (edit.first <= confirmed) {
+          const settled = sentConfirmed && sent !== undefined;
+          edits.set(id, { ...edit, first: confirmed + 1, ...settled ? { before: sent } : sent !== undefined && { sent } });
+          changed = true;
+        }
+      }
+      return changed;
+    }
+  });
+}

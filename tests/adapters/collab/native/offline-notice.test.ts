@@ -353,9 +353,10 @@ test("a heading cut at the start of the script has no displaced-text predecessor
   const copy = noticeCopy(noticeSeed(base), 2, true);
   try {
     assert.equal(copy.commands.createHeading(noticeRange(copy, "A", "narration", 0), "start", "Start").kind, "written");
-    const before = copy.pendingEdits?.data();
+    const before = copy.pendingEdits?.data().entries;
     assert.equal(copy.commands.removeHeading("start").kind, "written");
-    assert.deepEqual(copy.pendingEdits?.data(), before);
+    assert.deepEqual(copy.pendingEdits?.data().entries, before);
+    assert.deepEqual(copy.offlineNotice("returning"), []);
   } finally { copy.close(); }
 });
 

@@ -483,7 +483,7 @@ function backend(tag = "installed", extra: Partial<SharedEditorBackend> = {}): B
     nativeRecords: records,
     nativeFind: find,
     stopIngress: () => () => {},
-    offlineReview: { readBeat: () => null, putBack: () => false },
+    offlineReview: { readBeat: () => null, readWords: () => null, putBack: () => false },
     hasWriterPreview: beat => { calls.push("preview:" + beat); return true; },
     tagVisual: () => { calls.push("tag:" + tag); return true; },
     completeBeatTag: (_cell, pick) => { calls.push("complete:" + pick.name); return true; },

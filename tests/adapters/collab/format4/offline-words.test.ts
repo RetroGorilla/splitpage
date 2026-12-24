@@ -1,0 +1,375 @@
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import type { TestContext } from "node:test";
+import * as Y from "yjs";
+import { dom } from "../../../../src/test/_dom.mjs";
+import { documentToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
+import { openFormat4Relay } from "../../../../src/adapters/collab/format4/relay.ts";
+import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
+import type { NativeSessionOptions } from "../../../../src/adapters/collab/native/editing-session.ts";
+import { decodeNativePendingEdits, encodeNativePendingEdits } from "../../../../src/adapters/collab/native/pending-edits.ts";
+import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
+import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
+import { cells } from "../native/helpers.ts";
+import { fixture } from "../native/local-store-fixture.ts";
+import { AT, BODY_PORTS } from "../native/record-harness.ts";
+import { openRelayFixture } from "../native/relay-harness.ts";
+import { anchor, receive, written } from "../native/restore-harness.ts";
+import type { RestoreTestSession as Session } from "../native/restore-harness.ts";
+
+after(() => { dom.window.close(); });
+
+const OPTIONS = { actor: "Ann", sanitize: (html: unknown) => BODY_PORTS.sanitize(String(html)) };
+const START = documentToFormat4(migrateRows({
+  schema: 5, title: "Script", docId: "offline-words",
+  rows: [{ id: "A", audioText: "alpha" }, { id: "B", audioText: "bravo" }, { id: "C", audioText: "charlie" }, { id: "D", audioText: "delta" }],
+  sections: [{ id: "H0", name: "Opening", firstSceneId: "A" }]
+}), cells);
+
+const only = <T>(list: readonly T[] | null | undefined): T => {
+  const [item] = list ?? [];
+  assert.ok(item);
+  return item;
+};
+const record = (author: string, body: string) => ({ author, body, createdAt: AT });
+const rename = (session: Session, name: string) => {
+  const heading = session.document().sections as { id: string; name: string }[];
+  const old = only(heading.filter(item => item.id === "H1")).name;
+  written(session.commands.renameHeading(anchor(session, 0, old.length, "H1", "name"), name));
+};
+const comment = (session: Session) => only(session.document().comments).id;
+const reply = (session: Session) => ({ comment: comment(session), reply: only(only(session.document().comments).replies).id });
+const item = (session: Session) => { const id = only(session.document().productionTags)?.id; assert.ok(id); return id; };
+const shot = (session: Session) => only(session.document().brollShots).id;
+const person = (session: Session) => only(session.document().people).id;
+const thumbnail = (session: Session) => only(session.document().packaging?.thumbnails as { id: string }[] | undefined).id;
+const title = (session: Session) => only(session.document().packaging?.titles as { id: string }[] | undefined).id;
+const set = (session: Session, collection: "tags" | "shots" | "people", id: string, fields: Record<string, unknown>) =>
+  written(session.commands.changeRegistry({ kind: "set", collection, ids: [id], fields }));
+const drop = (session: Session, collection: "tags" | "shots" | "people", id: string) =>
+  written(session.commands.changeRegistry({ kind: "remove", collection, ids: [id] }));
+
+function addRecords(session: Session): void {
+  const { commands } = session;
+  written(commands.createHeading(anchor(session, 0, 0, "B"), "H1", "Second scene"));
+  written(commands.createHeading(anchor(session, 0, 0, "D"), "H3", "Last scene"));
+  written(commands.createComment({ ...record("Ann", "first body"), field: "audioText", rowId: "A", anchorId: "c1", quotedText: "alph",
+    range: anchor(session, 0, 4) }));
+  written(commands.createReply(comment(session), record("Ann", "first reply")));
+  written(commands.changeRegistry({ kind: "create", collection: "people", fields: { name: "Crew" } }));
+  written(commands.changeRegistry({ kind: "create", collection: "tags", fields: { name: "Lamp", cat: "prop" } }));
+  written(commands.changeRegistry({ kind: "create", collection: "shots", fields: { name: "Desk" } }));
+  written(commands.changePackaging({ kind: "addTitle", text: "A title" }));
+  written(commands.changePackaging({ kind: "addThumbnail", name: "A thumb",
+    imageRef: { sha256: "1".repeat(64), width: 10, height: 20, mime: "image/png" } }));
+}
+
+interface Loss {
+  readonly name: string;
+  readonly write: (session: Session, text: string) => void;
+  readonly remove: (session: Session) => void;
+  readonly words: readonly [record: string, field: string];
+}
+
+const removeHeading = (session: Session) => { written(session.commands.removeHeading("H1")); };
+const removeScene = (session: Session) => { written(session.commands.removeRows(["B", "C"])); };
+const removeComment = (session: Session) => { written(session.commands.removeComment({ comment: comment(session) })); };
+const removeItem = (session: Session) => { drop(session, "tags", item(session)); };
+const removeThumbnail = (session: Session) => { written(session.commands.changePackaging({ kind: "removeThumbnail", id: thumbnail(session) })); };
+const writeReply = (session: Session, text: string) => { written(session.commands.createReply(comment(session), record("Ann", text))); };
+
+const HEADING: Loss = { name: "heading name", write: rename, remove: removeHeading, words: ["heading", "name"] };
+const COMMENT: Loss = { name: "comment text", write: (session, text) => { written(session.commands.setCommentBody({ comment: comment(session) }, text)); },
+  remove: removeComment, words: ["comment", "body"] };
+const ITEM_NOTES: Loss = { name: "item notes", write: (session, text) => { set(session, "tags", item(session), { notes: text }); },
+  remove: removeItem, words: ["item", "notes"] };
+
+const LOSSES: readonly Loss[] = [
+  HEADING, COMMENT, ITEM_NOTES,
+  { name: "reply text, comment deleted", write: (session, text) => { written(session.commands.setCommentBody(reply(session), text)); },
+    remove: removeComment, words: ["reply", "body"] },
+  { name: "reply text, reply deleted", write: (session, text) => { written(session.commands.setCommentBody(reply(session), text)); },
+    remove: session => { written(session.commands.removeComment(reply(session))); }, words: ["reply", "body"] },
+  { name: "new reply", write: writeReply, remove: removeComment, words: ["reply", "body"] },
+  { name: "item name", write: (session, text) => { set(session, "tags", item(session), { name: text }); }, remove: removeItem, words: ["item", "name"] },
+  { name: "shot notes", write: (session, text) => { set(session, "shots", shot(session), { notes: text }); },
+    remove: session => { drop(session, "shots", shot(session)); }, words: ["shot", "notes"] },
+  { name: "thumbnail name", write: (session, text) => { written(session.commands.changePackaging({ kind: "renameThumbnail", id: thumbnail(session), name: text })); },
+    remove: removeThumbnail, words: ["thumbnail", "name"] },
+  { name: "thumbnail note", write: (session, text) => { written(session.commands.changePackaging({ kind: "thumbnailNote", id: thumbnail(session), note: text })); },
+    remove: removeThumbnail, words: ["thumbnail", "notes"] },
+  { name: "packaging title", write: (session, text) => { written(session.commands.changePackaging({ kind: "editTitle", id: title(session), text })); },
+    remove: session => { written(session.commands.changePackaging({ kind: "removeTitle", id: title(session) })); }, words: ["title", "text"] },
+  { name: "person's name", write: (session, text) => { set(session, "people", person(session), { name: text }); },
+    remove: session => { drop(session, "people", person(session)); }, words: ["person", "name"] },
+  { name: "renamed heading, scene deleted", write: rename, remove: removeScene, words: ["heading", "name"] },
+  { name: "new heading, scene deleted", write: (session, text) => { written(session.commands.createHeading(anchor(session, 0, 0, "C"), "H2", text)); },
+    remove: removeScene, words: ["heading", "name"] }
+];
+
+function open(state: Uint8Array, client: number, noticeJournal: NonNullable<NativeSessionOptions["noticeJournal"]> = true): Session {
+  const session = openNativeSession({ kind: "state", state }, { ...OPTIONS, noticeJournal });
+  session.ydoc.clientID = client;
+  return session;
+}
+
+function people(t: TestContext) {
+  const ben = open(START, 11), version = Y.encodeSnapshotV2(Y.snapshot(ben.ydoc));
+  addRecords(ben);
+  const ann = open(ben.encodeState(), 22);
+  t.after(ben.close);
+  t.after(ann.close);
+  return { ann, ben, version };
+}
+
+const journalOf = (session: Session) => {
+  const data = session.pendingEdits?.data();
+  assert.ok(data);
+  return data;
+};
+
+function reopen(t: TestContext, session: Session, client: number): Session {
+  const next = open(session.encodeState(), client, decodeNativePendingEdits(encodeNativePendingEdits(journalOf(session))));
+  t.after(next.close);
+  return next;
+}
+
+function meet(ann: Session, ben: Session): void {
+  const offline = ann.encodeState();
+  receive(ann, ben.encodeState());
+  receive(ben, offline);
+  assert.deepEqual(ann.document(), ben.document());
+}
+
+const told = (session: Session) => session.offlineNotice("returning").map(clash => clash.words ?? clash.id);
+const row = ({ words: [name, field] }: Loss, text: string) => ({ record: name, field, text });
+
+for (const loss of LOSSES) test(`${loss.name}: words lost to a deletion are in the notice, in the same tab and after a restart`, t => {
+  const { ann, ben } = people(t);
+  loss.write(ann, "Ann's words");
+  const restarted = reopen(t, ann, 33);
+  loss.remove(ben);
+  meet(ann, ben);
+  assert.ok(!JSON.stringify(ann.document()).includes("Ann's words"));
+  assert.deepEqual(told(ann), [row(loss, "Ann's words")]);
+  const bytes = ann.encodeState();
+  ann.offlineNotice("returning");
+  assert.deepEqual(ann.encodeState(), bytes);
+  assert.deepEqual(ann.offlineNotice("online"), []);
+  meet(restarted, ben);
+  assert.deepEqual(told(restarted), [row(loss, "Ann's words")]);
+  assert.deepEqual(told(reopen(t, restarted, 44)), [row(loss, "Ann's words")]);
+});
+
+for (const loss of LOSSES) test(`${loss.name}: a version restored from before the record existed leaves the words in the notice`, t => {
+  const { ann, ben, version } = people(t);
+  loss.write(ann, "Ann's words");
+  const { update } = prepareNativeHistoryRestore(ben.encodeState(), version);
+  assert.ok(update);
+  receive(ben, update);
+  meet(ann, ben);
+  const shown = JSON.stringify(ann.document()).includes("Ann's words");
+  assert.equal(shown, loss.name === "new heading, scene deleted");
+  assert.deepEqual(told(ann), shown ? [] : [row(loss, "Ann's words")]);
+});
+
+for (const loss of LOSSES) test(`${loss.name}: no row when nothing was removed, Ann removed it, Ben undid it or the server had it`, t => {
+  {
+    const { ann, ben } = people(t);
+    loss.write(ann, "Ann's words");
+    meet(ann, ben);
+    assert.deepEqual(told(ann), []);
+  }
+  {
+    const { ann, ben } = people(t);
+    loss.write(ann, "Ann's words");
+    loss.remove(ann);
+    const restarted = reopen(t, ann, 33);
+    meet(ann, ben);
+    assert.deepEqual(ann.offlineNotice("returning").filter(clash => clash.words), []);
+    meet(restarted, ben);
+    assert.deepEqual(restarted.offlineNotice("returning").filter(clash => clash.words), []);
+  }
+  {
+    const { ann, ben } = people(t);
+    loss.write(ann, "Ann's words");
+    loss.remove(ben);
+    meet(ann, ben);
+    const [lost] = ann.offlineNotice("returning");
+    assert.ok(lost);
+    assert.equal(ann.pendingEdits?.readWords(lost.id), null);
+    written(ben.commands.undo());
+    meet(ann, ben);
+    assert.deepEqual(told(ann), []);
+    assert.equal(ann.pendingEdits?.readWords(lost.id), "Ann's words");
+  }
+  {
+    const { ann, ben } = people(t);
+    loss.write(ann, "Ann's words");
+    const { pendingEdits } = ann;
+    assert.ok(pendingEdits);
+    pendingEdits.clearThrough(pendingEdits.confirmationPoint());
+    assert.equal(pendingEdits.hasPending(), false);
+    meet(ann, ben);
+    loss.remove(ben);
+    meet(ann, ben);
+    assert.deepEqual(told(ann), []);
+  }
+});
+
+test("a record Ann deleted and brought back still has her words, and one she put back as it was has none", t => {
+  for (const loss of [HEADING, COMMENT, ITEM_NOTES]) for (const edited of [true, false]) {
+    const { ann, ben } = people(t);
+    // why: both copies write the same removal mark, and the higher client number wins, so Ben's deletion must
+    ben.ydoc.clientID = 99;
+    if (edited) loss.write(ann, "Ann's words");
+    loss.remove(ann);
+    written(ann.commands.undo());
+    loss.remove(ben);
+    meet(ann, ben);
+    assert.deepEqual(told(ann), edited ? [row(loss, "Ann's words")] : []);
+  }
+});
+
+test("a heading that shares its beat with another writer's heading was not removed", t => {
+  const { ann, ben } = people(t);
+  const add = (session: Session, id: string) => { written(session.commands.createHeading(anchor(session, 0, 0, "C"), id, "Scene " + id)); };
+  add(ann, "H4");
+  add(ben, "H5");
+  meet(ann, ben);
+  meet(ben, ann);
+  assert.equal((ann.document().sections as unknown[]).length, 4);
+  assert.deepEqual([...told(ann), ...told(ben)], []);
+});
+
+test("words undone offline, and edits that leave the text alone, are not listed", t => {
+  const { ann, ben } = people(t);
+  COMMENT.write(ann, "Ann's words");
+  written(ann.commands.undo());
+  written(ann.commands.resolveComment({ comment: comment(ann) }, { by: "Ann", at: AT }));
+  written(ann.commands.changeRegistry({ kind: "cycleTagStatus", ids: [item(ann)] }));
+  removeComment(ben);
+  removeItem(ben);
+  meet(ann, ben);
+  assert.deepEqual(told(ann), []);
+});
+
+test("only words after the last confirmed edit count as unsent, also across a restart", t => {
+  for (const later of ["Sent words", "Later words"]) for (const restart of [false, true]) {
+    const { ann, ben } = people(t);
+    ITEM_NOTES.write(ann, "Sent words");
+    const sent = ann.pendingEdits?.confirmationPoint();
+    assert.equal(sent, 1);
+    meet(ann, ben);
+    ITEM_NOTES.write(ann, "On the way");
+    ITEM_NOTES.write(ann, later);
+    const current = restart ? reopen(t, ann, 33) : ann;
+    current.pendingEdits?.clearThrough(sent);
+    assert.equal(current.pendingEdits?.hasPendingThrough(sent), false);
+    assert.equal(current.pendingEdits?.hasPending(), true);
+    removeItem(ben);
+    meet(current, ben);
+    assert.deepEqual(told(current), later === "Sent words" ? [] : [row(ITEM_NOTES, later)]);
+  }
+});
+
+test("typing in a beat adds no words, and the beat rows are the same beside them", t => {
+  const { ann, ben } = people(t);
+  written(ann.commands.typeText(anchor(ann, 5, 5, "D"), " typed", {}));
+  assert.equal(Object.hasOwn(journalOf(ann), "words"), false);
+  const { entries, orders } = journalOf(ann);
+  ITEM_NOTES.write(ann, "Ann's words");
+  const data = journalOf(ann);
+  assert.deepEqual(data.entries, entries);
+  assert.deepEqual(data.orders, orders);
+  assert.equal(data.words?.length, 1);
+  written(ben.commands.removeRows(["D"]));
+  removeItem(ben);
+  meet(ann, ben);
+  const notice = ann.offlineNotice("returning");
+  assert.deepEqual(notice.map(clash => clash.mine?.narration.map(run => run.text).join("") ?? clash.words?.text), ["delta typed", "Ann's words"]);
+});
+
+test("a journal saved without words still opens, and one with damaged words is refused", t => {
+  const { ann, ben } = people(t);
+  written(ann.commands.typeText(anchor(ann, 5, 5, "D"), " typed", {}));
+  const bytes = encodeNativePendingEdits(journalOf(ann));
+  assert.ok(!new TextDecoder().decode(bytes).includes("\"words\""));
+  const old = open(ann.encodeState(), 33, decodeNativePendingEdits(bytes));
+  t.after(old.close);
+  ITEM_NOTES.write(old, "Ann's words");
+  written(ben.commands.removeRows(["D"]));
+  removeItem(ben);
+  const data = journalOf(old), words = only(data.words);
+  meet(old, ben);
+  assert.deepEqual(told(old), ["D", row(ITEM_NOTES, "Ann's words")]);
+  for (const damaged of [{ ...words, id: "tags" }, { ...words, id: JSON.stringify(["unknown", "x", "name"]) }, { ...words, after: 1 as unknown as string }, { ...words, last: -1 }]) {
+    assert.throws(() => decodeNativePendingEdits(encodeNativePendingEdits({ ...data, words: [damaged] })), /Invalid pending edits journal/);
+  }
+});
+
+for (const restart of [false, true]) test(`the relay tells Ann about lost words ${restart ? "when she opens the script again" : "in the same tab"}`,
+  { timeout: 20_000 }, async t => {
+    const seeded = open(START, 11);
+    addRecords(seeded);
+    const state = seeded.encodeState();
+    seeded.close();
+    const { signals, url, bridge } = await openRelayFixture(t, { onLoadDocument: () => Promise.resolve(state) });
+    const link = bridge(), address = await link.listen(), { store } = fixture(), scope = "deployment/offline-words";
+    const options = { ...OPTIONS, noticeJournal: true as const };
+    const notices: ReturnType<typeof told>[] = [];
+    function join(session: Session, to: string, reopen?: Parameters<typeof openFormat4Relay>[1]["reopen"], onSynced?: () => void) {
+      session.subscribe(() => signals.notify());
+      const relay = openFormat4Relay(session, { url: to, name: "relay-script", token: "test-token", sessionOptions: options, ...reopen && { reopen },
+        onEvent(event) {
+          if (event.kind === "synced") {
+            onSynced?.();
+            relay.releaseOfflineGate();
+          }
+          signals.notify();
+        } });
+      t.after(relay.close);
+      return relay;
+    }
+    const settled = (relay: ReturnType<typeof join>) => signals.until(() =>
+      relay.status().firstSyncDone && relay.status().connected && relay.status().pendingChangeCount === 0 || undefined);
+    const ben = open(state, 12), benRelay = join(ben, url);
+    await settled(benRelay);
+    async function openAnn() {
+      const copy = await store.open(scope, options);
+      assert.equal(copy.kind, "opened");
+      if (!copy.restored) assert.ok(copy.seed(state));
+      const { session } = copy;
+      return { copy, session, connect: () => join(session, address, copy.reopen, () => notices.push(told(session))) };
+    }
+    let ann = await openAnn();
+    let relay = ann.connect();
+    await settled(relay);
+    ITEM_NOTES.write(ann.session, "Confirmed words");
+    await signals.until(() => ann.session.pendingEdits?.hasPending() === false || undefined);
+    let offline = true;
+    link.configure = connection => { if (offline) queueMicrotask(() => connection.cut()); };
+    for (const connection of link.links) connection.cut();
+    await signals.until(() => !relay.status().connected || undefined);
+    HEADING.write(ann.session, "Ann's words");
+    if (restart) {
+      relay.close();
+      assert.equal((await ann.copy.flush()).kind, "stored");
+      ann.session.close();
+      await ann.copy.closed;
+    }
+    removeHeading(ben);
+    removeItem(ben);
+    await settled(benRelay);
+    notices.length = 0;
+    offline = false;
+    if (restart) {
+      ann = await openAnn();
+      relay = ann.connect();
+    } else relay.reconnectWithToken("test-token");
+    await signals.until(() => notices.length > 0 && ann.session.pendingEdits?.hasPending() === false || undefined);
+    assert.deepEqual(notices[0], [row(HEADING, "Ann's words")]);
+    assert.deepEqual(notices.slice(1).flat(), []);
+    relay.close();
+    await ann.copy.closed;
+  });

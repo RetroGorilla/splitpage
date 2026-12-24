@@ -1,4 +1,4 @@
-import type { OfflineBeatReading, OfflineClashEntry } from "../../application/collaboration/offline-clashes.ts";
+import type { OfflineBeatReading, OfflineClashEntry, OfflineWords } from "../../application/collaboration/offline-clashes.ts";
 import { normalizeBeatLength } from "../../core/document/timing.ts";
 import { rowStatus } from "../../core/production/looks.ts";
 import { formatDuration } from "../../core/production/timing.ts";
@@ -14,6 +14,11 @@ interface ReviewCard {
   readonly jump: HTMLButtonElement;
 }
 
+const RECORD_NAMES: Readonly<Record<OfflineWords["record"], string>> = {
+  heading: "heading", comment: "comment", reply: "reply", item: "item", shot: "B-roll shot",
+  thumbnail: "thumbnail", title: "title", person: "person"
+};
+
 export function createOfflineReview(window: Window, ports: OfflineReviewPorts): { readonly dispose: () => void } {
   const doc = window.document;
   const life = createViewLifetime(window);
@@ -28,8 +33,20 @@ export function createOfflineReview(window: Window, ports: OfflineReviewPorts): 
   const panel = dialog?.querySelector<HTMLElement>('[role="dialog"]');
   if (!banner || !summary || !review || !dismiss || !dialog || !close || !list || !feedback || !panel) return life;
 
-  let entries = ports.collaboration.snapshot().offlineClashes;
+  const returned = new WeakSet<OfflineClashEntry>();
+  let listed = ports.collaboration.snapshot().offlineClashes;
+  let entries = lostEntries();
   let cards: readonly ReviewCard[] = [];
+
+  function lostEntries(): readonly OfflineClashEntry[] {
+    if (!listed.some(entry => entry.words)) return listed;
+    return listed.filter(entry => {
+      if (!entry.words) return true;
+      const live = ports.readWords(entry.id);
+      if (live === entry.words.text) returned.add(entry);
+      return live === null || !returned.has(entry);
+    });
+  }
 
   function element(tag: string, className: string, text = ""): HTMLElement {
     const el = doc.createElement(tag);
@@ -65,6 +82,20 @@ export function createOfflineReview(window: Window, ports: OfflineReviewPorts): 
     if (beat.joined) body.append(element("div", "merge-side-head", "Joined to the beat above"));
   }
 
+  function paintWords(body: HTMLElement, { record, field }: OfflineWords, text: string | null): void {
+    body.replaceChildren();
+    if (text === null) {
+      body.append(element("em", "diff-empty", "Removed while you were offline"));
+      return;
+    }
+    if (record === "item" || record === "shot" || record === "thumbnail") {
+      body.append(element("strong", "merge-side-head", field === "notes" ? "Notes" : "Name"));
+    }
+    const cell = element("div", "offline-review-cell", text);
+    if (record === "comment" || record === "reply") cell.innerHTML = ports.sanitize(text);
+    body.append(cell);
+  }
+
   function side(label: string): { panel: HTMLElement; body: HTMLElement } {
     const panel = element("section", "merge-side");
     const body = element("div", "merge-side-body");
@@ -80,6 +111,13 @@ export function createOfflineReview(window: Window, ports: OfflineReviewPorts): 
     if (!dialog || dialog.hidden) return;
     const numbers = ports.document.numbering();
     for (const { entry, heading, live, jump } of cards) {
+      if (entry.words) {
+        const text = ports.readWords(entry.id);
+        heading.textContent = (text === null ? "Removed " : "Changed ") + RECORD_NAMES[entry.words.record];
+        paintWords(live, entry.words, text);
+        jump.hidden = true;
+        continue;
+      }
       const beat = readLive(entry);
       const number = beat && numbers.beats[beat.row]?.full;
       heading.textContent = number ? "Beat " + number : "Removed beat";
@@ -116,8 +154,9 @@ export function createOfflineReview(window: Window, ports: OfflineReviewPorts): 
         ports.revealBeat(beat.row);
       };
       const mine = side("Your offline copy");
-      paintReading(mine.body, entry.mine, "Beat removed");
-      const live = side(entry.mine ? "Current copy" : "Nearby beat");
+      if (entry.words) paintWords(mine.body, entry.words, entry.words.text);
+      else paintReading(mine.body, entry.mine, "Beat removed");
+      const live = side(entry.mine || entry.words ? "Current copy" : "Nearby beat");
       const sides = element("div", "merge-sides");
       sides.append(mine.panel, live.panel);
       head.append(heading, jump);
@@ -147,7 +186,8 @@ export function createOfflineReview(window: Window, ports: OfflineReviewPorts): 
     if (!banner || !summary) return;
     banner.hidden = !entries.length;
     const remaining = entries.filter(entry => !entry.restored).length;
-    summary.textContent = remaining === 1 ? "1 beat to review" : remaining ? remaining + " beats to review"
+    const thing = entries.some(entry => entry.words) ? "change" : "beat";
+    summary.textContent = remaining ? remaining + " " + thing + (remaining === 1 ? "" : "s") + " to review"
       : entries.length ? "All changes reviewed" : "";
     if (entries.length) paintCards();
     else closeReview();
@@ -169,11 +209,19 @@ export function createOfflineReview(window: Window, ports: OfflineReviewPorts): 
     handleDialogKey(event, panel, closeReview);
   }, true);
   life.release(ports.collaboration.onChange(snapshot => {
-    if (entries === snapshot.offlineClashes) return;
-    entries = snapshot.offlineClashes;
+    if (listed === snapshot.offlineClashes) return;
+    listed = snapshot.offlineClashes;
+    entries = lostEntries();
     paintNotice();
   }));
-  life.release(ports.document.onChange(paintLive));
+  life.release(ports.document.onChange(() => {
+    const lost = lostEntries();
+    if (lost.length === entries.length && lost.every((entry, index) => entry === entries[index])) paintLive();
+    else {
+      entries = lost;
+      paintNotice();
+    }
+  }));
   life.release(() => { banner.hidden = true; closeReview(); });
   paintNotice();
   return life;
