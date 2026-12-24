@@ -1,5 +1,6 @@
 type ParsedImportTextRow = ReturnType<typeof parseAlternatingLines>[number];
 import { MD_DATA_NOTE, MD_EXPORT_TAIL_RE, columnIndicesFromHeader, isStackedSectionHeading, markdownExportScript, parseMarkdownTable } from "./markdown-table.ts";
+import { unescapeMarkdownBlocks } from "./markdown-blocks.ts";
 import { MD_BEAT_MEDIA_RE, MD_VISUAL_LEAD_RE, signedAsStackedCommonMark, signedAsTableCommonMark } from "./stacked-markdown.ts";
 
 function splitImportText(text: string, mode: string) {
@@ -53,6 +54,7 @@ const MD_BEAT_HEADING_RE = /^###\s+(?:Scene|Beat)\s+(?:[A-Z]+\.)?\d+(\s+·\s+\d+
 const MD_BEAT_META_RE = /^_\d+ (?:scenes?|beats?) · (est\. )?\S+ running time( · .*)?_$/;
 const MD_BEAT_FACTS_RE = /^\*\*[^*]+\*\* · Read \d+(:\d\d)+(, set by hand)?$/;
 const MD_MARKER_RE = /<sup>\d+<\/sup>/g;
+const MARKER_BY_MARK = /[*~]<sup>\d+<\/sup>|<sup>\d+<\/sup>[*~]/;
 
 function writtenTailAt(lines: readonly string[], at: number): boolean {
   return lines[at - 2] === "---" && lines[at - 1] === "" && lines[at + 1] === "" && (lines[at] as string).trim() === lines[at];
@@ -78,10 +80,13 @@ function parseStackedMarkdownExport(text: string, commonMark: boolean) {
       timed.push((lines[i] as string).indexOf("·") !== -1);
     } else if (!(lines[i - 2] === "---" && isStackedSectionHeading(lines, i))) (beats[beats.length - 1] as string[]).push((lines[i] as string));
   }
+  // why: only a file this writer signed and someone then edited holds its escapes for a reader that will not parse them.
+  const exported = !commonMark && text.includes("<!-- CommonMark sha256:");
   return beats.map(function (sc, n) {
+    const lineEnds = (s: string) => timed[n] ? s.replace(/ {2}\n/g, "\n") : s;
     function cellText(s: string) {
       s = s.replace(MD_MARKER_RE, "");
-      return timed[n] ? s.replace(/ {2}\n/g, "\n") : s;
+      return lineEnds(exported ? unescapeMarkdownBlocks(s) : s);
     }
     let end = sc.length;
     while (end > 0 && !(sc[end - 1] as string).trim()) end--;
@@ -101,7 +106,10 @@ function parseStackedMarkdownExport(text: string, commonMark: boolean) {
       visualText: cellText(visual.join("\n")).trim(),
       audioText: /^(?:_\(blank scene\)_|_\(blank beat\)_)$/.test(audio) ? "" : cellText(audio)
     };
-    return commonMark ? { ...row, commonMark: true } : row;
+    if (!commonMark) return row;
+    const marked = [visual.join("\n"), sc.slice(k).join("\n")].map(cell => lineEnds(cell.trim()));
+    // why: a comment's number is dropped after parsing, so the marks on either side of it still pair.
+    return { ...row, commonMark: true, ...(marked.some(cell => MARKER_BY_MARK.test(cell)) ? { marked } : {}) };
   });
 }
 
@@ -230,7 +238,11 @@ function parseTwoColumnText(text: string) {
   text = markdownExportScript(text);
   const detected = detectTwoColumnFormat(text);
   if (detected === "stacked") return parseStackedMarkdownExport(text, false);
-  if (detected === "table") return signedTable ? parseMarkdownTable(text).map(row => ({ ...row, commonMark: true, brTags: true })) : parseMarkdownTable(text);
+  if (detected === "table") {
+    if (signedTable) return parseMarkdownTable(text).map(row => ({ ...row, commonMark: true, brTags: true }));
+    if (!text.includes("<!-- CommonMark table sha256:")) return parseMarkdownTable(text);
+    return parseMarkdownTable(text).map(row => ({ ...row, visualText: unescapeMarkdownBlocks(row.visualText), audioText: unescapeMarkdownBlocks(row.audioText) }));
+  }
   if (detected === "tab") return parseTabDelimited(text);
   if (detected === "labels") return parseLabeledLines(text);
   return parseAlternatingLines(text);

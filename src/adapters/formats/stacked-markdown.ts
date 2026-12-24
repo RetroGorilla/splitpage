@@ -24,6 +24,17 @@ const HTML_MARKS: Readonly<Record<string, CountedMark>> = Object.freeze({ strong
 const HTML_TAG_RE = /^<(\/?)(strong|em|s|u|mark)>$/i;
 const BR_TAG_RE = /^<br\s*\/?>$/i;
 
+const INDENT_ENTITY = /^&#(32|9);/;
+
+function writtenIndent(state: StateInline, silent: boolean): boolean {
+  if (state.pos && state.src.charCodeAt(state.pos - 1) !== 0x0a) return false;
+  const written = INDENT_ENTITY.exec(state.src.slice(state.pos, state.pos + 5));
+  if (!written) return false;
+  if (!silent) state.pending += String.fromCharCode(Number(written[1]));
+  state.pos += written[0].length;
+  return true;
+}
+
 function lineBreakKeepingSpaces(state: StateInline, silent: boolean): boolean {
   if (state.src.charCodeAt(state.pos) !== 0x0a) return false;
   if (!silent) state.push("softbreak", "br", 0);
@@ -44,6 +55,7 @@ function stackedParser(): MarkdownIt {
   // why: a cell keeps the spaces round its line breaks; CommonMark's paragraph rule would drop them.
   md.inline.ruler.at("newline", lineBreakKeepingSpaces);
   md.inline.ruler.before("escape", "backslash_break", backslashBreakKeepingSpaces);
+  md.inline.ruler.before("escape", "written_indent", writtenIndent);
   md.normalizeLink = function (url: string): string { return url; };
   md.validateLink = function (url: string): boolean { return safeHref(url) !== null; };
   return md;
@@ -74,7 +86,11 @@ function splitDirections(text: string, pieces: Piece[], state: { inDir: boolean 
 function tokenPieces(tokens: readonly Token[], directions: boolean, brTags: boolean): Piece[] {
   const pieces: Piece[] = [];
   const state = { inDir: false };
+  let marker = false;
   tokens.forEach(function (t) {
+    // why: a comment's number is dropped only after parsing, so the marks on either side of it still pair.
+    if (t.type === "html_inline" && /^<\/?sup>$/.test(t.content)) { marker = t.content === "<sup>"; return; }
+    if (marker) return;
     const mark = TOKEN_MARKS[t.type];
     if (mark) { pieces.push({ kind: "mark", mark: mark, on: t.nesting > 0, literal: "" }); return; }
     if (t.type === "text") {

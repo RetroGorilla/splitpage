@@ -303,6 +303,8 @@ export function toMarkdown(cell: CellInput): string {
 
 export type CommonMarkRuns = { readonly runs: readonly Run[] };
 
+const CM_ENTITY = /^&(?:#\d{1,7}|#[xX][0-9a-fA-F]{1,6}|[A-Za-z][A-Za-z0-9]{1,31});/;
+
 function cmEscapes(c: string, prev: string | undefined, next: string | undefined, r: Run): boolean {
   switch (c) {
     case "\\": return next === undefined || CM_ASCII_PUNCT.test(next) || MD_WS.test(next);
@@ -318,19 +320,28 @@ function cmEscapes(c: string, prev: string | undefined, next: string | undefined
   }
 }
 
-export function escapeCommonMark(cell: CellInput): CommonMarkRuns {
+export function escapeCommonMark(cell: CellInput, options: { readonly scriptCell?: boolean } = {}): CommonMarkRuns {
+  const runs = withoutWho(cell);
+  // why: two backticks anywhere in a cell can pair into a code span that hides them both.
+  const ticks = !!options.scriptCell && runs.reduce((count, r) => count + (r.atom ? 0 : r.text.split("`").length - 1), 0) > 1;
   return {
-    runs: withoutWho(cell).map(function (r): Run {
+    runs: runs.map(function (r, at): Run {
       if (r.atom) return r;
-      const chars = Array.from(r.text);
-      const text = chars.map(function (c, i) { return (cmEscapes(c, chars[i - 1], chars[i + 1], r) ? "\\" : "") + c; }).join("");
+      const chars = Array.from(r.text), link = runs[at + 1]?.marks.href;
+      // why: "!" before a link's "[" would make the link a picture.
+      const bang = !!options.scriptCell && !!link && link !== r.marks.href;
+      const text = chars.map(function (c, i) {
+        const escaped = cmEscapes(c, chars[i - 1], chars[i + 1], r) || c === "`" && ticks ||
+          !!options.scriptCell && c === "&" && CM_ENTITY.test(chars.slice(i, i + 40).join("")) || c === "!" && bang && i === chars.length - 1;
+        return (escaped ? "\\" : "") + c;
+      }).join("");
       return { text: text, marks: r.marks };
     })
   };
 }
 
 export function toCommonMark(escaped: CommonMarkRuns, options: { readonly keepEdgeSpaces?: boolean } = {}): string {
-  return mdSettle(mdTokens(escaped.runs, true, !!options.keepEdgeSpaces), true).replace(/\n{3,}/g, "\n\n").trim();
+  return mdSettle(mdTokens(escaped.runs, true, !!options.keepEdgeSpaces), true).trim();
 }
 
 export function toDocxRuns(cell: CellInput, opts?: DocxOptions | null): DocxRun[] {

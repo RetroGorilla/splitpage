@@ -11,6 +11,7 @@ import { capturedPicture, capturedRowPicture, exportAssetsNow } from "./export-a
 import { rowImageDataUrl } from "../storage/02c-blobs.ts";
 import { rowImage, rowImageKey } from "../../core/document/media.ts";
 import { videoLinkText } from "../storage/02d-gallery.ts";
+import { escapeMarkdownBlocks } from "./markdown-blocks.ts";
 import { morePictureRefs, rowSlots, rowVideoLinks } from "../../core/document/gallery.ts";
 import {
   breakdownGroups,
@@ -114,7 +115,7 @@ function mdMarkerRun(numbers: number[], marks: Marks): Run {
 }
 
 function markdownWithMarkers(html: unknown, nums: Readonly<Record<string, number>>, services: ExportServices): string {
-  const escaped = escapeCommonMark(services.cellOf(html));
+  const escaped = escapeCommonMark(services.cellOf(html), { scriptCell: true });
   const cell = escaped.runs;
   if (!cell.some(function (r) { return r.marks && r.marks.cmt; })) return toCommonMark(escaped);
   const out: Run[] = [];
@@ -152,9 +153,10 @@ function mdHardBreaks(md: string): string {
   return md.replace(/([^\n])\n(?=[^\n])/g, "$1  \n");
 }
 
-function mdCellMarkdown(html: unknown, nums: Readonly<Record<string, number>>, services: ExportServices): string {
+function mdCellMarkdown(html: unknown, nums: Readonly<Record<string, number>>, services: ExportServices, firstLineInline: boolean): string {
   // why: a cell line starting with "#" would read back as a beat, section or tail heading and end the beat.
-  return mdHardBreaks(markdownWithMarkers(html, nums, services)).replace(/^(\s*)#/gm, "$1\\#");
+  const escaped = mdHardBreaks(markdownWithMarkers(html, nums, services)).replace(/^(\s*)#/gm, "$1\\#");
+  return escapeMarkdownBlocks(escaped, firstLineInline);
 }
 
 function mdLine(value: unknown): string {
@@ -338,12 +340,12 @@ export function toMarkdownDoc(doc: ExportDocument, opts?: MarkdownOptions | null
       lines.push(videoLineMarkdown(l));
     });
     if (vlinks.length) lines.push("");
-    const vlines = mdCellMarkdown(row.visualText, nums, services).split("\n");
+    const vlines = mdCellMarkdown(row.visualText, nums, services, true).split("\n");
     // why: the reader ends the Visual at a line that trims to nothing and skips media-like lines before it,
     // so neither is left to it.
     const vmd = vlines.map((l, i) => (i && !l.trim() ? (l && vlines[i + 1] ? l.slice(0, -2) : l) + "\\" : l)).join("\n");
     // why: HTML emphasis renders the same line without looking like the reader's Visual label.
-    const amd = mdCellMarkdown(row.audioText, nums, services).replace(MD_VISUAL_LEAD_RE, match =>
+    const amd = mdCellMarkdown(row.audioText, nums, services, false).replace(MD_VISUAL_LEAD_RE, match =>
       match.replace("*Visual —*", "<em>Visual —</em>"));
     if (vmd) {
       lines.push("*Visual —* " + vmd);
@@ -371,7 +373,7 @@ function mdRichTableCell(md: string): string {
 }
 
 function mdExportTableCell(html: unknown, services: ExportServices): string {
-  return mdRichTableCell(toCommonMark(escapeCommonMark(services.cellOf(html)), { keepEdgeSpaces: true }));
+  return mdRichTableCell(toCommonMark(escapeCommonMark(services.cellOf(html), { scriptCell: true }), { keepEdgeSpaces: true }));
 }
 
 function dataUrlOf(pic: { mime: string; bytes: Uint8Array }): string {
