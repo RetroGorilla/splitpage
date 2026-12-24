@@ -1,6 +1,7 @@
 import "./_dom.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { SCHEMA_VERSION } from "../core/document/fields.ts";
 import { STATE_FIELDS } from "../core/merge/state-fields.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { undoOwner } from "../bootstrap/wiring/undo.ts";
@@ -63,7 +64,7 @@ const EDITS = [
   ["sections", "header added", (s) => { s.sections = [{ id: "s1", name: "Opening", firstSceneId: "r1" }]; }],
   ["paragraphsDecided", "sentence rule recorded", (s) => { s.paragraphsDecided = true; }],
   ["packaging", "a title added", (s) => { s.packaging = { thumbnails: [], titles: [{ id: "t1", text: "A title" }], pairs: [] }; }],
-  ["schema", "changed", (s) => { s.schema = 3; }]
+  ["schema", "changed", (s) => { s.schema = SCHEMA_VERSION + 1; }]
 ];
 
 const same = (a, b) => JSON.stringify(a) === JSON.stringify(b);

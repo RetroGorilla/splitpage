@@ -5,7 +5,7 @@ import type { OwnerChoice } from "../../application/commands/production-records.
 import { NOTHING_RAN, recordCommandRun } from "../../application/commands/shared-records.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
 import { BROLL_NAME_MAX, BROLL_TEXT_MAX } from "../../core/document/broll.ts";
-import { cappedLongText, cappedText, plainText } from "../../core/document/text-policy.ts";
+import { cappedLongText, cappedText, typedText } from "../../core/document/text-policy.ts";
 import type { BrollEntry } from "../../core/production/broll.ts";
 import { brollRecord } from "../../core/production/records.ts";
 import type { BrollSheetPorts } from "./ports.ts";
@@ -26,7 +26,7 @@ export interface BrollShotWriters {
 }
 
 function noteText(text: string): string {
-  return cappedLongText(plainText(text), BROLL_TEXT_MAX);
+  return cappedLongText(typedText(text), BROLL_TEXT_MAX);
 }
 
 export function createBrollShotWriters(ports: BrollSheetPorts): BrollShotWriters {
@@ -69,7 +69,7 @@ export function createBrollShotWriters(ports: BrollSheetPorts): BrollShotWriters
       return e.rowId ? ports.records.renameBrollInScript(e, next, quiet) : setShots([id], { name: next });
     },
     addProp(id, name) {
-      if (!plainText(name).trim() || !(stored(id) ?? (ports.shared.native?.() ? entry(id) : null))) return NOTHING_RAN;
+      if (!typedText(name).trim() || !(stored(id) ?? (ports.shared.native?.() ? entry(id) : null))) return NOTHING_RAN;
       return ports.records.addBrollProp(id, name);
     },
     removeProp(id, ref) {

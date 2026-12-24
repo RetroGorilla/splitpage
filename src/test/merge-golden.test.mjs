@@ -217,7 +217,7 @@ const CASES = [
   },
   {
     name: "schema-from-other-versions", spec: doc(),
-    after: (d) => { d.mine.schema = 1; d.theirs.schema = 3; }
+    after: (d) => { d.mine.schema = 1; d.theirs.schema = SCHEMA_VERSION + 1; }
   },
 
   {

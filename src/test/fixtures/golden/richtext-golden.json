@@ -681,27 +681,33 @@
     },
     "tag anchor: missing or blank name": {
       "input": "<span class=\"tag-anchor\" data-tag-cat=\"prop\">no name</span> <span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"   \" contenteditable=\"false\">blank</span> <span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"&lt;b&gt;&lt;/b&gt;\" contenteditable=\"false\">markup only</span>",
-      "sanitized": "no name blank markup only",
+      "sanitized": "no name blank <span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"&lt;b&gt;&lt;/b&gt;\" contenteditable=\"false\">markup only</span>",
       "fromHtml": [
         {
-          "text": "no name blank markup only",
+          "text": "no name blank ",
           "marks": {}
+        },
+        {
+          "text": "markup only",
+          "marks": {
+            "tag": "t:prop:<b></b>"
+          }
         }
       ],
       "media": [],
-      "toHtml": "no name blank markup only",
+      "toHtml": "no name blank <span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"&lt;b&gt;&lt;/b&gt;\" contenteditable=\"false\">markup only</span>",
       "markdown": "no name blank markup only",
       "markdownOfInput": "no name blank markup only",
       "storedFromDom": "<span class=\"tag-anchor\" data-tag-cat=\"prop\">no name</span> <span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"   \" contenteditable=\"false\">blank</span> <span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"&lt;b&gt;&lt;/b&gt;\" contenteditable=\"false\">markup only</span>"
     },
     "tag anchor: dirty name": {
       "input": "<span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"&lt;b&gt;Big&lt;/b&gt; lamp &quot;x&quot; &amp; y\" contenteditable=\"false\">lamp</span> <span class=\"tag-anchor\" data-tag-cat=\"location\" data-tag-name=\"  LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL  \" contenteditable=\"false\">long</span>",
-      "sanitized": "<span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"Big lamp &quot;x&quot; &amp; y\" contenteditable=\"false\">lamp</span> <span class=\"tag-anchor\" data-tag-cat=\"location\" data-tag-name=\"LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL\" contenteditable=\"false\">long</span>",
+      "sanitized": "<span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"&lt;b&gt;Big&lt;/b&gt; lamp &quot;x&quot; &amp; y\" contenteditable=\"false\">lamp</span> <span class=\"tag-anchor\" data-tag-cat=\"location\" data-tag-name=\"LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL\" contenteditable=\"false\">long</span>",
       "fromHtml": [
         {
           "text": "lamp",
           "marks": {
-            "tag": "t:prop:Big lamp \"x\" & y"
+            "tag": "t:prop:<b>Big</b> lamp \"x\" & y"
           }
         },
         {
@@ -716,7 +722,7 @@
         }
       ],
       "media": [],
-      "toHtml": "<span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"Big lamp &quot;x&quot; &amp; y\" contenteditable=\"false\">lamp</span> <span class=\"tag-anchor\" data-tag-cat=\"location\" data-tag-name=\"LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL\" contenteditable=\"false\">long</span>",
+      "toHtml": "<span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"&lt;b&gt;Big&lt;/b&gt; lamp &quot;x&quot; &amp; y\" contenteditable=\"false\">lamp</span> <span class=\"tag-anchor\" data-tag-cat=\"location\" data-tag-name=\"LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL\" contenteditable=\"false\">long</span>",
       "markdown": "lamp long",
       "markdownOfInput": "lamp long",
       "storedFromDom": "<span class=\"tag-anchor\" data-tag-cat=\"prop\" data-tag-name=\"&lt;b&gt;Big&lt;/b&gt; lamp &quot;x&quot; &amp; y\" contenteditable=\"false\">lamp</span> <span class=\"tag-anchor\" data-tag-cat=\"location\" data-tag-name=\"  LLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLLL  \" contenteditable=\"false\">long</span>"

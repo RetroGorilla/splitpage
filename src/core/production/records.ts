@@ -1,7 +1,7 @@
 import { BROLL_PROP_NAME_MAX, BROLL_PROPS_MAX, brollPropKey, normalizeBrollProps } from "../document/broll.ts";
 import type { IdSource } from "../document/ports.ts";
 import { dropUnmergedEdits, isTagPlaceName, normalizeTagName, registryKey, tagStatusRank, unmergedTagEdits } from "../document/tags.ts";
-import { cappedLongText, cappedText, codePointPrefix, plainText } from "../document/text-policy.ts";
+import { cappedLongText, cappedText, codePointPrefix, typedText } from "../document/text-policy.ts";
 import type { DocumentShot, DocumentTag, UnmergedTagEdit } from "../document/validated.ts";
 import { brollPropsRenamed } from "./broll.ts";
 import { newRegistryTag, registryEntry, registryIndex } from "./tags.ts";
@@ -177,7 +177,7 @@ export interface MergedTagNotes {
 }
 
 function storedTagNotes(notes: string): string {
-  return cappedLongText(plainText(notes), TAG_NOTES_MAX);
+  return cappedLongText(typedText(notes), TAG_NOTES_MAX);
 }
 
 function asLines(notes: string): string {
@@ -198,18 +198,11 @@ function graphemePrefix(text: string, room: number): string {
 export function mergedTagNotes(kept: string, added: string): MergedTagNotes {
   if (!added || asLines(kept).includes(asLines(added))) return { notes: kept, whole: true };
   if (!kept) return { notes: added, whole: true };
-  for (const notes of [kept + "\n" + added, added + "\n" + kept]) {
-    if (storedTagNotes(notes) === notes) return { notes, whole: true };
-  }
+  const joined = kept + "\n" + added;
+  if (storedTagNotes(joined) === joined) return { notes: joined, whole: true };
   const room = graphemePrefix(added, Math.max(0, TAG_NOTES_MAX - [...kept].length - 1));
-  // why: a saved note keeps no <...> span, so the added part stops before a ">" after the kept note's "<",
-  // or before a "<" ahead of the kept note's ">"; the order that keeps more of it wins.
-  const after = (kept.includes("<") ? room.split(">")[0] ?? "" : room).trimEnd();
-  const before = (kept.includes(">") ? room.split("<")[0] ?? "" : room).trimEnd();
-  const candidates = [after.trim() ? kept + "\n" + after : kept, before.length > after.length && before.trim() ? before + "\n" + kept : kept]
-    .filter(notes => storedTagNotes(notes) === notes);
-  const notes = candidates.reduce((best, notes) => (notes.length > best.length ? notes : best), kept);
-  return { notes, whole: false };
+  const notes = room.trim() ? kept + "\n" + room.trimEnd() : kept;
+  return { notes: storedTagNotes(notes) === notes ? notes : kept, whole: false };
 }
 
 type TagDetails = Pick<RegistryTag, "owner" | "notes" | "status" | "path" | "unmergedEdits">;

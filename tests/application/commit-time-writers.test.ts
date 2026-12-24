@@ -248,6 +248,7 @@ const FIELDS: readonly Site[] = [
   ["core/document/packaging.ts#normalizeLayers", "rev 1", "packaging-layer-rev"],
   ["core/document/packaging.ts#rebaseUnsafeRevs", "rev 1", "packaging-layer-rev"],
   ["core/document/packaging.ts#setLayerMarks", "rev 1", "packaging-layer-rev"],
+  ["core/document/saved-markup.ts#stripSavedMarkup", "updatedBy 1", "file-entry"],
   ["core/flow/flow.ts#withoutFlag", "paragraphStart 1", "stated-write"],
   ["core/merge/lists.ts#mergeBrollShots", "owner 1", "local-merge"],
   ["core/merge/rows.ts#conflictComment", "anchorId 1, createdAt 1, updatedAt 1", "local-merge"],

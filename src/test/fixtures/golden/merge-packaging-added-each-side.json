@@ -2,7 +2,7 @@
   "inputs": {
     "base": null,
     "mine": {
-      "schema": 2,
+      "schema": 3,
       "title": "Lighthouse",
       "docId": "d11111111111111111111111111111111",
       "rows": [
@@ -44,7 +44,7 @@
       }
     },
     "theirs": {
-      "schema": 2,
+      "schema": 3,
       "title": "Lighthouse",
       "docId": "d11111111111111111111111111111111",
       "rows": [
@@ -124,7 +124,7 @@
       ],
       "pairs": []
     },
-    "schema": 2
+    "schema": 3
   },
   "conflicts": [],
   "stats": {

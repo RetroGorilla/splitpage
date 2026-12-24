@@ -26,8 +26,8 @@ const KEYS = [
   "wordsPerMinute", "rev", "lastEditedBy", "lastEditedAt", "personColors", "targetSeconds", "archivedBeats", "sections", "paragraphsDecided", "packaging", "schema"
 ];
 
-test("the document is schema 2, with its fields in their saved order", () => {
-  assert.equal(SCHEMA_VERSION, 2);
+test("the document is schema 3, with its fields in their saved order", () => {
+  assert.equal(SCHEMA_VERSION, 3);
   assert.deepEqual(STATE_FIELDS.map((f) => f.key), KEYS);
 });
 

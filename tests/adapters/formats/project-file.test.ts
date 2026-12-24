@@ -172,7 +172,7 @@ test("project capture normalizes scalar boundaries and preserves absent fields",
   const normalized = saveCapturedProject(migrateRows({ docId, rev: -1.5, lastEditedBy: " Editor ", personColors: { Editor: "#80bdfb" },
     titleOrigin: "file", titleVersion: "V12", wordsPerMinute: "222.6", targetSeconds: 1.6, paragraphsDecided: true,
     rows: [{ id: "R1", lengthSeconds: 1.6, paragraphStart: true }] }));
-  assert.deepEqual(pick(normalized, keys), { docId, schema: 2, rev: -1.5, lastEditedBy: "Editor", personColors: { Editor: "#80BDFB" },
+  assert.deepEqual(pick(normalized, keys), { docId, schema: 3, rev: -1.5, lastEditedBy: "Editor", personColors: { Editor: "#80BDFB" },
     titleOrigin: "file", titleVersion: "v12", wordsPerMinute: 223, targetSeconds: 2, paragraphsDecided: true });
   assert.ok(normalized.rows[0]);
   assert.deepEqual(pick(normalized.rows[0], rowKeys), { lengthSeconds: 2, paragraphStart: true, updatedAt: "", updatedBy: null });
@@ -180,7 +180,7 @@ test("project capture normalizes scalar boundaries and preserves absent fields",
   const absent = saveCapturedProject(migrateRows({ docId, rev: null, lastEditedBy: 12, personColors: null, titleOrigin: null,
     titleVersion: 12, wordsPerMinute: null, targetSeconds: 0, paragraphsDecided: false,
     rows: [{ id: "R1", lengthSeconds: null, paragraphStart: false }] }));
-  assert.deepEqual(pick(absent, keys), { docId, schema: 2, rev: 0, wordsPerMinute: 150 });
+  assert.deepEqual(pick(absent, keys), { docId, schema: 3, rev: 0, wordsPerMinute: 150 });
   assert.ok(absent.rows[0]);
   assert.deepEqual(pick(absent.rows[0], rowKeys), { updatedAt: "", updatedBy: null });
 });

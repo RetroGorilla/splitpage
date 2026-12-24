@@ -604,8 +604,8 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
 
 ### INV-59 — The `.md` project's human half is frozen
 
-- **Behaviour:** The table and tail of a saved `.md` project stay byte for byte what they were before the export changes. Everything that only exports need sits behind `opts.export`.
-- **Tests:** `src/test/formats.test.mjs` ("a saved .md project is byte for byte what it was before the exports changed", which keeps the pre-change writer verbatim).
+- **Behaviour:** The table and tail of a saved `.md` project stay byte for byte what they were before the export changes. Everything that only exports need sits behind `opts.export`. The one exception is in the tail: in the words it writes from tags, people and comments, `<` before a letter, `/`, `!` or `?` is written as `&lt;`. Those words are kept as typed since schema 3 and would otherwise be live HTML in the file. The data block still holds them exactly.
+- **Tests:** `src/test/formats.test.mjs` ("a saved .md project is byte for byte what it was before the exports changed", which keeps the pre-change writer verbatim, and "a saved .md project differs from the old writer only in escaping typed angle brackets").
 - **Owner:** `src/adapters/formats` · **Milestone:** 5 · **Class:** keep
 - **Replacement:** —
 - **Acceptance:** the test passes against the registered Markdown project codec, with the verbatim old writer kept.

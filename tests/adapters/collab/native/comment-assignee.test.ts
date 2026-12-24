@@ -69,13 +69,15 @@ test("a stored comment with no assignee key reads as unassigned and gains the ke
 test("assignment refuses names the core would change, malformed arguments and missing or removed threads", () => {
   const { left, close } = copies();
   try {
-    for (const name of [" Bob", "Bob ", "A".repeat(81), "<b>Bob</b>", "\uD800"]) {
+    for (const name of [" Bob", "Bob ", "A".repeat(81), "Bob\u0007", "\uD800"]) {
       unchangedRecord(left, () => setNativeCommentAssignee(left, COMMENT.comment, name), "value");
     }
     unchangedRecord(left, () => setNativeCommentAssignee(left, COMMENT.comment, null as unknown as string), "value");
     unchangedRecord(left, () => setNativeCommentAssignee(left, "absent", "Bob"), "missing");
     unchangedRecord(left, () => setNativeCommentAssignee(left, { toString: () => COMMENT.comment } as unknown as string, "Bob"), "missing");
     assert.deepEqual(setNativeCommentAssignee(left, COMMENT.comment, "A".repeat(80)), WRITTEN);
+    assert.deepEqual(setNativeCommentAssignee(left, COMMENT.comment, "Bob <b-cam>"), WRITTEN);
+    assert.equal(assigneeOf(left), "Bob <b-cam>");
     assert.deepEqual(removeNativeComment(left, COMMENT), WRITTEN);
     unchangedRecord(left, () => setNativeCommentAssignee(left, COMMENT.comment, "Bob"), "missing");
   } finally { close(); }

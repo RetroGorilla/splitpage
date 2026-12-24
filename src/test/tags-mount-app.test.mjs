@@ -723,7 +723,7 @@ test("renaming a tag onto another merges their notes, and the notice says when t
   const show = t.mock.method(notices, "show", () => {});
   const notesOf = (name) => currentDocument().productionTags.find((entry) => entry.name === name)?.notes;
   for (const [mug, cup, merged, notice] of [
-    ["Keep aperture < f/4", "Budget > $100", "Budget > $100\nKeep aperture < f/4", ["Renamed to Mug", "ok"]],
+    ["Keep aperture < f/4", "Budget > $100", "Keep aperture < f/4\nBudget > $100", ["Renamed to Mug", "ok"]],
     ["a".repeat(1998), "Spare tape", "a".repeat(1998) + "\nS", ["Renamed to Mug — the merged notes were shortened.", "warn"]]
   ]) {
     documentTransitions().open({

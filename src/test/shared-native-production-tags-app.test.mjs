@@ -1838,9 +1838,9 @@ test("the app's shared tag editor sends normalized paths and clears them on both
   const [{ id, cat, name }] = currentDocument().productionTags;
   const editor = sharedRecordCommands.native();
   const update = path => editor.updateTags([{ id, cat, name }], { path });
-  assert.deepEqual(update("  <b>post/plate.exr</b> "), { changed: true, held: false });
+  assert.deepEqual(update("  post/<b-cam>/plate.exr "), { changed: true, held: false });
   await exchange(native, peer);
-  assert.equal(peer.document().productionTags[0].path, "post/plate.exr");
+  assert.equal(peer.document().productionTags[0].path, "post/<b-cam>/plate.exr");
   assert.deepEqual(update(""), { changed: true, held: false });
   await exchange(native, peer);
   assert.equal(Object.hasOwn(currentDocument().productionTags[0], "path"), false);

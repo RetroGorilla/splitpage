@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { STATE_FIELDS } from "../../src/core/document/fields.ts";
+import { SCHEMA_VERSION, STATE_FIELDS } from "../../src/core/document/fields.ts";
 import type { StateField } from "../../src/core/document/fields.ts";
 import { deriveDocId, mediaCommentId } from "../../src/core/document/ids.ts";
 import { storedImageHtml } from "../../src/core/document/text-policy.ts";
@@ -130,7 +130,7 @@ test("#1041: missing ids cannot take a later row's existing id or a previously d
 
 test("#1041: a document with unique ids retains its exact bytes and consumes no ids", () => {
   const original = {
-    schema: 2, docId: MINTED_DOC_ID, title: "Unchanged", rows: [
+    schema: SCHEMA_VERSION, docId: MINTED_DOC_ID, title: "Unchanged", rows: [
       { id: "a", audioText: "one", visualText: "", status: "todo", imageRef: null, updatedAt: "", updatedBy: null },
       { id: "b", audioText: "two", visualText: "", status: "todo", imageRef: null, updatedAt: "", updatedBy: null }
     ], comments: [], people: [], productionTags: [], brollShots: [], wordsPerMinute: 150, rev: 0,
@@ -367,7 +367,7 @@ test("odd shapes: no document, lists that are not lists, and members that are no
     const out = migrateRows(input, fakeMigration().ports);
     assert.equal(out.title, "Untitled Script");
     assert.deepEqual(out.rows, []);
-    assert.equal(out.schema, 2);
+    assert.equal(out.schema, SCHEMA_VERSION);
   }
   const out = migrateRows({
     rows: "nope", comments: [null, 1, { id: "c1", replies: [null, "r", { id: "rp1" }] }],

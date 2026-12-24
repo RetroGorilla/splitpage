@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
 import { bulkTagNativeVisual, captureNativeBulkTags } from "../../../../src/adapters/collab/native/bulk-tags.ts";
+import { tagNativeRanges } from "../../../../src/adapters/collab/native/tag-ranges.ts";
 import { formatNativeText, labelNativeVisual } from "../../../../src/adapters/collab/native/format-commands.ts";
 import { splitNativeVisual } from "../../../../src/adapters/collab/native/insert-commands.ts";
 import { nativeJoinOf, writeNativeSeparator } from "../../../../src/adapters/collab/native/join-separators.ts";
@@ -489,20 +490,24 @@ test("Music/SFX and VFX keep today's refusals for a rename in use and for a merg
 });
 
 test("Find's Tag all as in a shared script rewrites matches that differ from the name beyond case, and only for ruled categories", TIMEOUT, () => {
-  for (const [cat, needle, visual, expected, label] of [
-    ["prop", "mug <old>", "a mug &lt;old&gt; here", "a mug here", [["mug", "t:prop:mug"]]],
-    ["sound", "mug <old>", "a mug &lt;old&gt; here", "a mug <old> here", [["mug <old>", "t:sound:mug"]]],
-    ["prop", "MUG", "a mug here", "a mug here", [["mug", "t:prop:MUG"]]]
+  for (const [cat, needle, visual, expected, label, name] of [
+    ["prop", "mug <old>", "a mug &lt;old&gt; here", "a mug <old> here", [["mug <old>", "t:prop:mug <old>"]], "mug <old>"],
+    ["sound", "mug <old>", "a mug &lt;old&gt; here", "a mug <old> here", [["mug <old>", "t:sound:mug <old>"]], "mug <old>"],
+    ["prop", "mug <old>", "a mug &lt;old&gt; here", "a mug here", [["mug", "t:prop:mug"]], "mug"],
+    ["sound", "mug <old>", "a mug &lt;old&gt; here", "a mug <old> here", [["mug <old>", "t:sound:mug"]], "mug"],
+    ["prop", "MUG", "a mug here", "a mug here", [["mug", "t:prop:MUG"]], "MUG"]
   ] as const) {
     registryCopies((left, right, settle) => {
       const shown = left.reader.document().rows.map(row => ({ id: row.id, visualText: row.visualText }));
       const receipt = captureNativeBulkTags(left, shown, needle, false);
       assert.ok(receipt);
-      assert.equal(bulkTagNativeVisual(left, receipt, cat).kind, "written");
+      const tagged = name === needle ? bulkTagNativeVisual(left, receipt, cat) : tagNativeRanges(left, receipt, cat, name);
+      assert.equal(tagged.kind, "written");
       settle();
       for (const copy of [left, right]) {
-        assert.equal(words(copy, "M1"), expected, cat + " " + needle);
+        assert.equal(words(copy, "M1"), expected, cat + " " + needle + " as " + name);
         assert.deepEqual(labels(copy, "M1"), label);
+        assert.ok(copy.reader.document().productionTags.some(tag => tag?.cat === cat && tag.name === name), cat + " item " + name);
       }
     }, undefined, scriptSource([{ id: "M1", audioText: "Mugs", visualText: visual }]));
   }

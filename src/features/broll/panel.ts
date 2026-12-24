@@ -10,7 +10,7 @@ import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
 import { followHidden, holdBox, keepTypedFrom, onScreen, returnBox, returnCursor, sameName, sameSpot, sameWords, touched, typedFrom, whenStored } from "../common/open-boxes.ts";
 import { BROLL_PANEL_GROUPS as GROUPS, brollGroups as brollGroupsFrom, filterCounts, FILTERS, matchesFilter, pageSummaryText, beatLabel, startOf } from "../../core/production/broll-view.ts";
-import { cappedLongText, cappedText, escapeHtml, plainText } from "../../core/document/text-policy.ts";
+import { cappedLongText, cappedText, escapeHtml, typedText } from "../../core/document/text-policy.ts";
 import { mountBroll } from "./mount.ts";
 import { brollIcon } from "./icons.ts";
 import { followInPage, followKeys, followTarget, SHOT_TEXT_KEPT } from "./follow-shots.ts";
@@ -611,13 +611,13 @@ function typedSinceDrawn(el: PanelInput) {
 const FIELD_BOX: Record<"notes" | "audioRef" | "location", string> = { notes: "broll-notes-input", audioRef: "broll-ref-input", location: "broll-loc-input" };
 
 function fieldText(field: "notes" | "audioRef" | "location", text: string): string {
-  return field === "location" ? cappedText(text, 80) : cappedLongText(plainText(text), BROLL_TEXT_MAX);
+  return field === "location" ? cappedText(text, 80) : cappedLongText(typedText(text), BROLL_TEXT_MAX);
 }
 
 function fieldSave(id: string, field: "notes" | "audioRef" | "location"): TypedSave {
   return text => {
     const rec = brollRecord(id);
-    if (!rec) return plainText(text).trim() ? "gone" : "saved";
+    if (!rec) return typedText(text).trim() ? "gone" : "saved";
     const next = fieldText(field, text);
     if (rec[field] === next) return "saved";
     const change: ShotFields = { [field]: next };
@@ -924,7 +924,7 @@ function bulkSave(kind: string): TypedSave {
     if (!selectedIds((ports as PanelPortUse).records.brollEntries()).length) {
       closing();
       if (!quiet) renderBrollViews();
-      return plainText(text).trim() ? "gone" : "saved";
+      return typedText(text).trim() ? "gone" : "saved";
     }
     return heldWrite(kind === "person" ? bulkAssignNewPerson(text, closing, quiet) : bulkLocation(text, closing, quiet));
   };
@@ -1016,7 +1016,7 @@ function jumpToBrollShot(id: string | null) {
 
 function propSave(id: string): TypedSave {
   return text => {
-    if (!plainText(text).trim()) return "saved";
+    if (!typedText(text).trim()) return "saved";
     if (!brollRecord(id)) return "gone";
     return heldWrite((ports as PanelPortUse).shared.native?.()?.addShotProp(id, text)
       ?? recordCommandRun((ports as PanelPortUse).edits, addShotPropCommand(id, text)));
@@ -1025,7 +1025,7 @@ function propSave(id: string): TypedSave {
 
 function commitPropInput(input: PanelInput) {
   const id = input.getAttribute("data-id") as string;
-  const blank = !plainText(input.value).trim();
+  const blank = !typedText(input.value).trim();
   const text = input.value;
   if (!sharedRegistryLife()) input.value = "";
   if (isHeld(typed().submit("broll-prop-input", id, text, propSave(id)))) return;
@@ -1047,7 +1047,7 @@ function commitLocation(input: PanelInput) {
 function renameSave(id: string): TypedSave {
   return (text, quiet) => {
     const now = entryById(id), e = now && sharedRegistryLife() && renameTarget?.id === id ? renameTarget : now;
-    if (!e) return plainText(text).trim() ? "gone" : "saved";
+    if (!e) return typedText(text).trim() ? "gone" : "saved";
     const next = cappedText(text, BROLL_NAME_MAX);
     const run = next && next !== e.name ? (ports as PanelPortUse).records.renameBrollInScript(e, next, quiet) : null;
     if (run?.held) return heldWrite(run);
@@ -1070,7 +1070,7 @@ function renameShot(id: string | null, box: PanelInput | null, groupKey: string 
 
 function personSave(id: string): TypedSave {
   return text => {
-    if (!brollRecord(id)) return plainText(text).trim() ? "gone" : "saved";
+    if (!brollRecord(id)) return typedText(text).trim() ? "gone" : "saved";
     const run = setShots([id], {}, { name: text });
     if (run.held) return heldWrite(run);
     if (addingPersonFor === id) addingPersonFor = null;
@@ -1231,7 +1231,7 @@ function onBrollClick(e: PanelEvent & Partial<MouseEvent>, root: HTMLElement, ex
   } else if (action === "broll-bulk-input-save") {
     const box = document.getElementById("broll-bulk-input") as HTMLInputElement | null;
     const value = box ? box.value : "";
-    if (bulkInput === "person" || bulkInput === "location" && plainText(value).trim()) typed().submit("broll-bulk-input", bulkInput, value, bulkSave(bulkInput));
+    if (bulkInput === "person" || bulkInput === "location" && typedText(value).trim()) typed().submit("broll-bulk-input", bulkInput, value, bulkSave(bulkInput));
     else { closeBulkInput(); renderBrollViews(); }
   } else if (action === "broll-bulk-input-cancel") {
     closeBulkInput();

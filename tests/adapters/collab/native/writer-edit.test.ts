@@ -102,7 +102,7 @@ test("pasted Production records validate together and resolve concurrent imports
   t.after(a.close);
   t.after(b.close);
   const person = { id: "p1", name: "Pat" };
-  const prop = { id: "t_mug", name: "Mug", cat: "prop", notes: "Blue", owner: person.id, status: "have" };
+  const prop = { id: "t_mug", name: "Mug", cat: "prop", notes: "Blue <b-cam>", owner: person.id, status: "have" };
   const shot = { id: "original", name: "gulls", origin: "script", owner: person.id, props: [{ id: prop.id, name: prop.name }] };
   const production = { tags: [prop], people: [person], shots: [shot] };
   const plan = (id: string): NativeWriterEdit => ({
@@ -116,7 +116,7 @@ test("pasted Production records validate together and resolve concurrent imports
   for (const invalid of [
     { people: [person, { ...person, id: "p2", name: "PAT" }] }, { people: [] }, { people: [{ ...person, name: "" }] },
     { tags: [prop, prop] }, { tags: [prop, { ...prop, id: "t_cup", name: "mug" }] },
-    ...[{ cat: "unknown" }, { status: "lost" }, { name: "" }, { owner: "missing" }, { notes: "<b>Unsafe</b>" }].map(change => ({ tags: [{ ...prop, ...change }] })),
+    ...[{ cat: "unknown" }, { status: "lost" }, { name: "" }, { owner: "missing" }, { notes: "Unsafe\u0007" }].map(change => ({ tags: [{ ...prop, ...change }] })),
     { shots: [{ ...shot, props: [{ id: "t_wrong", name: "Mug" }] }] }
   ]) {
     const pastedProduction = { ...production, ...invalid };
@@ -144,7 +144,7 @@ test("pasted Production records validate together and resolve concurrent imports
   noticeDeliver(a, b);
   assert.deepEqual(a.document(), b.document());
   assert.equal(a.document().brollShots.length, 1);
-  assert.equal(a.document().productionTags[1]?.notes, "Blue");
+  assert.equal(a.document().productionTags[1]?.notes, "Blue <b-cam>");
   assert.equal(a.commands.redo().kind, "written");
   noticeDeliver(a, b);
   assert.deepEqual(a.document(), both);

@@ -51,7 +51,7 @@ test("cappedName trims, cuts by code point and trims again, and takes the text a
 test("a capped plain-text name keeps an emoji across its cap whole (#344)", () => {
   assert.equal(cappedText(x(79) + GRIN + "y", 80), x(79) + GRIN);
   assert.equal(cappedText(x(59) + GRIN, 60), x(59) + GRIN);
-  assert.equal(cappedText("<b>" + x(79) + "</b>" + GRIN + " z", 80), x(79) + GRIN);
+  assert.equal(cappedText("<b>" + x(76) + GRIN + " z", 80), "<b>" + x(76) + GRIN);
   assert.equal(plainName(x(79) + GRIN + "y"), x(79) + GRIN);
   assert.equal(plainName(GRIN.repeat(90)), GRIN.repeat(80));
 });

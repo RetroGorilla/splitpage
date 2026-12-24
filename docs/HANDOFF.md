@@ -883,7 +883,7 @@ Names are plain text, limited to 200 code points. See
 ```jsonc
 {
   "title": "string ≤300 chars",
-  "schema": 2,                  // SCHEMA_VERSION — docId did NOT bump it (#35)
+  "schema": 3,                  // SCHEMA_VERSION — docId did NOT bump it (#35)
   "docId": "d0123…(32 hex)",    // /^d[0-9a-f]{32}$/, minted by migrateRows if missing
   "rev": 0,                     // the in-document merge counter (max-plus-one)
   "lastEditedBy": null, "lastEditedAt": null,
@@ -923,6 +923,13 @@ Names are plain text, limited to 200 code points. See
   "personColors": { "Adam": "#CBA1FA" }  // #194 — ABSENT until somebody picks; see below
 }
 ```
+
+**Plain text is literal from schema 3.** Names, notes, paths, Packaging words
+and comment authors, assignees and quotes are kept as typed, angle brackets
+included (`typedText`), and every place that shows them escapes them. Below
+schema 3 the loader first takes HTML tags out of those values
+(`stripSavedMarkup`), as earlier versions did on every load. A shared script
+stores them literally whatever its number, so the readers report at least 3.
 
 **Filename naming (I-32)** uses optional `titleOrigin` (`file` or `user`)
 and `titleVersion` (`v` followed by digits) fields. Neither has a default,

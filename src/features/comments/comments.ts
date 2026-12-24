@@ -34,7 +34,7 @@ type PendingCommentContext = { id: string; rowId: string; field: string; quotedT
 type ReplyDraft = { body?: string; name?: string };
 type CommentMenuEvent = KeyboardEvent & { readonly target: HTMLElement };
 
-import { plainText, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
+import { typedText, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
 import { editableCellHtml } from "../common/editable-cell.ts";
 import { formatTimestampAbsolute } from "../../../shared/clock.ts";
 
@@ -333,7 +333,7 @@ function commentMatchesAssigneeFilter(c: CommentRenderRecord, assignee: string) 
 function commentAssigneeCandidates() {
   const seen = idMap<boolean>(); const out: string[] = [];
   function add(name: string | null | undefined) {
-    const clean = plainText(name || "").trim();
+    const clean = typedText(name || "").trim();
     if (!clean || clean === "Anonymous") return;
     const norm = normalizeTagName(clean);
     if (seen[norm]) return;
