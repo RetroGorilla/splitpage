@@ -1412,6 +1412,10 @@ test("closing an untitled tab and cancelling keeps it", async (w) => {
   assert.equal(w.main.tabs.has(w.idOf("T1")), true);
 });
 
+async function soon(done, ms = 3000) {
+  for (const end = Date.now() + ms; !done() && Date.now() < end;) await wait(10);
+}
+
 function tabMenuOf(w) {
   w.main.buildMenu();
   const submenu = w.menu.find((menu) => menu.label === "Tab").submenu;
@@ -1454,10 +1458,10 @@ test("reopening brings back closed files one at a time, newest first, and skips 
   const reopen = tabMenuOf(w)("Reopen Closed Tab");
   assert.equal(reopen.accelerator, "CmdOrCtrl+Shift+T");
   reopen.click();
-  await wait(50);
+  await soon(() => openFiles(w, rec).includes("second.md"));
   assert.deepEqual(openFiles(w, rec).filter(Boolean), ["second.md"]);
   reopen.click();
-  await wait(50);
+  await soon(() => openFiles(w, rec).includes("present.md"));
   assert.deepEqual(openFiles(w, rec).filter(Boolean), ["second.md", "present.md"]);
   const count = rec.tabIds.length;
   reopen.click();
@@ -1483,13 +1487,13 @@ test("reopening goes to a file that is open again, and says so when the file has
   const reopen = tabMenuOf(w)("Reopen Closed Tab");
   const count = rec.tabIds.length;
   reopen.click();
-  await wait(50);
+  await soon(() => rec.activeTabId === again.id);
   assert.equal(rec.activeTabId, again.id);
   assert.equal(rec.tabIds.length, count);
   w.main.finishLaunchRestore();
   await wait(50);
   reopen.click();
-  await wait(50);
+  await soon(() => w.notices.length > 0);
   assert.equal(rec.tabIds.length, count);
   assert.equal(w.notices.at(-1).options.message, "Could not open lost.md.");
   assert.match(w.notices.at(-1).options.detail, /moved or deleted/);
@@ -1522,7 +1526,7 @@ test("reopening while a close still waits for its drive keeps that tab, and an e
     assert.deepEqual(openFiles(w, rec).filter(Boolean), ["present.md"]);
   });
   reopen.click();
-  await wait(50);
+  await soon(() => openFiles(w, rec).includes("old.md"));
   assert.deepEqual(openFiles(w, rec).filter(Boolean), ["present.md", "old.md"]);
 });
 
@@ -1559,7 +1563,7 @@ test("tabs come back in the order their closes were asked for, however long each
   });
   assert.equal(rec.tabIds.length, 1);
   tabMenuOf(w)("Reopen Closed Tab").click();
-  await wait(50);
+  await soon(() => openFiles(w, rec).filter(Boolean).length > 0);
   assert.deepEqual(openFiles(w, rec).filter(Boolean), ["quick.md"]);
 });
 
@@ -1619,7 +1623,7 @@ test("a closed file whose drive is away is reopened without blocking, named as u
     "present.md cannot be reached — the drive or network it is on may be offline."]]);
   assert.equal(rec.tabIds.length, 1);
   reopen.click();
-  await wait(50);
+  await soon(() => openFiles(w, rec).includes("present.md"));
   assert.deepEqual(openFiles(w, rec).filter(Boolean), ["present.md"]);
 });
 
@@ -1676,7 +1680,7 @@ for (const draftKept of [true, false]) {
     if (!draftKept) w.kept.delete(first.id);
     const reopen = tabMenuOf(w)("Reopen Closed Tab");
     reopen.click();
-    await wait(50);
+    await soon(() => openFiles(w, rec).includes("present.md"));
     assert.deepEqual(openFiles(w, rec).filter(Boolean), ["present.md"]);
     const count = rec.tabIds.length;
     reopen.click();
