@@ -158,7 +158,7 @@ export interface HistoryResolvedBackend {
   readonly rawDocIds: () => Promise<string[] | null>;
   readonly rawDoc: (bucket: string) => Promise<{ title: unknown; lastOpenedAt: number; damaged?: number } | null>;
   readonly rawList: (bucket: string) => Promise<HistorySnapshotMeta[]>;
-  readonly importOlder: (entries: HistorySnapshotRead[]) => Promise<{ ok: boolean; added: number; code?: string }>;
+  readonly importOlder: (entries: HistorySnapshotRead[]) => Promise<{ ok: boolean; added: number; count?: number; code?: string }>;
   readonly evict: (cap: number) => Promise<unknown>;
   readonly store?: {
     readonly rawIndex: ReturnType<typeof createHistoryStore>["rawIndex"];

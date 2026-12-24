@@ -330,3 +330,58 @@ test("the desktop import counts versions removed by a put that still failed", as
   const result = await page.owner.importHistoryBundle(file);
   assert.deepEqual([result.added, result.code, result.evicted], [0, "quota", 2]);
 });
+
+function olderPair(first, second) {
+  const file = exportedFile(first.picture);
+  const version = (id, { picture, text }) => ({
+    meta: { ...file.older[0].meta, id, label: id },
+    stateJson: JSON.stringify({ docId, title: "Pilot", rows: [{ id: "r1", audioText: text, imageRef: picture.record }] })
+  });
+  const blob = ({ picture }) => [picture.sha256, { mime: "image/png", b64: Buffer.from(picture.bytes).toString("base64") }];
+  return { docs: [], older: [version("older001", first), version("older002", second)], blobs: Object.fromEntries([blob(first), blob(second)]) };
+}
+
+async function importOlderPair(t, limit, first, second) {
+  const { store, bridge } = await desktopHistory(t, { limit });
+  const page = openPage(t, { bridge });
+  page.pictures.setBackend({ name: "desktop", persistent: true, get: async () => null, missing: async (shas) => shas, put: () => Promise.reject(new Error("disk")) });
+  const result = await page.owner.importHistoryBundle(olderPair(first, second));
+  const row = async (id) => JSON.parse((await store.get("_older", id)).stateJson).rows[0];
+  return { result, row };
+}
+
+test("Older stopping part way on the desktop still reports the pictures of what it stored", async (t) => {
+  const picture = padded(3000);
+  const { result, row } = await importOlderPair(t, 1500, { picture, text: "One" }, { picture, text: "x".repeat(2000) });
+  assert.deepEqual([result.older, result.failed, result.code], [1, 1, "quota"]);
+  assert.equal((await row("older001")).visualImage, undefined);
+  assert.deepEqual(result.blobs.failed, [picture.sha256]);
+});
+
+test("after the Older retry a picture already stored inside a version is not reported as lost", async (t) => {
+  const small = padded(300), large = padded(6000);
+  const { result, row } = await importOlderPair(t, 2000, { picture: small, text: "One" }, { picture: large, text: "Two" });
+  assert.deepEqual([result.older, result.failed], [2, 0]);
+  assert.ok((await row("older001")).visualImage);
+  assert.equal((await row("older002")).visualImage, undefined);
+  assert.deepEqual(result.blobs.failed, [large.sha256]);
+});
+
+test("versions already in history take no room from the pictures of the ones still to come", async (t) => {
+  browserStorage(t);
+  const probe = createHistoryBackendProbe();
+  const page = openPage(t, { picturesOpen: false, probe });
+  await page.storage.controls.forceBackend("idb");
+  const picture = padded(3000);
+  const file = fiveVersions(picture);
+  for (const version of file.docs[0].snapshots) version.stateJson = version.stateJson.replace("Take", "x".repeat(5000));
+  const some = { ...file, docs: [{ ...file.docs[0], snapshots: file.docs[0].snapshots.slice(0, 3) }] };
+  assert.equal((await page.owner.importHistoryBundle(some)).added, 3);
+  const inside = (await page.owner.getHistorySnapshot({ docId, id: "imported01" })).stateJson.length;
+  page.storage.controls.setCapOverride((await page.owner.listDocHistory(docId)).usage.totalBytes + 2 * inside + 500);
+  const result = await page.owner.importHistoryBundle(file);
+  assert.deepEqual([result.added, result.skipped, result.older, result.evicted, result.blobs.failed], [2, 4, 0, undefined, []]);
+  for (const id of ["imported04", "imported05"]) {
+    assert.ok(JSON.parse((await page.owner.getHistorySnapshot({ docId, id })).stateJson).rows[0].visualImage);
+  }
+});

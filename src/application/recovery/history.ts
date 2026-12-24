@@ -8,17 +8,16 @@ type HistoryExportSnapshot = { meta: HistorySnapshotReply["meta"]; stateJson: Hi
 type HistoryExportDoc = { docId: string; title: unknown; lastOpenedAt: number; damaged?: number; metas: HistorySnapshotMeta[]; snapshots?: HistoryExportSnapshot[] };
 type HistoryExportBundle = { docs: { docId: string; title: unknown; lastOpenedAt: number; snapshots: HistoryExportSnapshot[] }[]; older: HistoryExportSnapshot[]; truncated: boolean; omittedSnapshots?: number; blobs?: Record<string, HistoryImageData>; missingBlobs?: string[] };
 type HistoryImageData = { mime: string; b64: string };
-type HistoryImportCandidate = { atMs: number; id: string; entry: HistorySnapshotRead | null };
 type HistoryImportCounts = { -readonly [K in keyof HistoryImportResult]: HistoryImportResult[K] };
 type HistoryCallable = (...args: never[]) => unknown;
 type HistoryOwnerApi = Omit<HistoryOwner, "startHistory">;
 
 import { normalizeDocId } from "../../../shared/doc-id-policy.ts";
-import { HISTORY_OLDER_KEY, HISTORY_PER_DOC, HISTORY_SNAP_ID_RE, historyClip, historyUtf8Length, sanitizeHistoryMeta } from "../../../shared/history-policy.ts";
+import { HISTORY_OLDER_KEY, HISTORY_SNAP_ID_RE, historyClip, historyUtf8Length, sanitizeHistoryMeta } from "../../../shared/history-policy.ts";
 import { refsIn } from "../../../shared/blob-policy.ts";
 import { checksumText } from "../../../shared/text.ts";
 import { historyReadIsTemporary } from "./history-read-errors.ts";
-import { createHistoryPictures, historyRefsInJson } from "./history-pictures.ts";
+import { createHistoryPictures, historyImportKept, historyRefsInJson } from "./history-pictures.ts";
 
 function startHistory(ports: HistoryOwnerPorts, instrumentation?: HistoryInstrumentation) {
   let active = true;
@@ -600,7 +599,7 @@ async function importHistoryBundle(bundle: unknown) {
     const docs = (Array.isArray((bundle as { docs?: unknown }).docs) ? (bundle as { docs?: unknown }).docs : []) as { docId?: unknown; title?: unknown; snapshots?: unknown }[];
     let stopped = false;
 
-    const imported = pictures.importing(docs, (bundle as { older?: unknown }).older);
+    const imported = pictures.importing(docs, (bundle as { older?: unknown }).older, function (list) { return historyImportEntries(list, { failed: 0, skipped: 0 }); });
     if ((bundle as { blobs?: unknown }).blobs) result.blobs = await imported.bring((bundle as { blobs?: unknown }).blobs);
 
     for (let d = 0; d < docs.length; d++) {
@@ -630,13 +629,7 @@ async function importHistoryBundle(bundle: unknown) {
         if (have[e.meta.id]) { result.skipped++; return false; }
         return true;
       });
-      const pool = existing.map(function (m): HistoryImportCandidate {
-        return { atMs: Number(m.atMs) || 0, id: String(m.id), entry: null };
-      }).concat(fresh.map(function (e) {
-        return { atMs: e.meta.atMs, id: e.meta.id, entry: e };
-      }));
-      pool.sort(function (a, b) { return (b.atMs - a.atMs) || (a.id < b.id ? 1 : a.id > b.id ? -1 : 0); });
-      const keep = pool.slice(0, HISTORY_PER_DOC).filter(function (p) { return p.entry; }).map(function (p) { return p.entry as HistorySnapshotRead; });
+      const keep = historyImportKept(existing, fresh);
       const capped = fresh.length - keep.length;
       result.skipped += capped;
       result.capped += capped;
