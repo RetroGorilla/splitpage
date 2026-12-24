@@ -17,7 +17,7 @@ eval (function(){window.F=window.__splitpageFormats;return typeof F.save === 'fu
 expect true
 
 # --- a project file, opened through a handle whose mtime we can move ------
-eval (function(){window.__md = F.buildMarkdown();window.__t0 = Date.now() - 100000;window.__written = 0;window.__fakeHandle = {name:'merge.md',_mtime: window.__t0,_body: window.__md,createWritable: async function(){window.__written++;return {write: async function(b){window.__fakeHandle._body = b;}, close: async function(){window.__fakeHandle._mtime = Date.now();}};},getFile: async function(){return new File([window.__fakeHandle._body],'merge.md',{type:'text/markdown', lastModified: window.__fakeHandle._mtime});}};return true;})()
+eval (function(){var s = F.clone(F.state());s.comments.push({id:'c-merge-note',rowId:s.rows[0].id,field:'audioText',anchorId:'c-merge-note',author:'Ann',body:'First note',resolved:false,createdAt:'2026-01-01T00:00:00.000Z',replies:[]});window.__md = F.buildMarkdown(s);window.__t0 = Date.now() - 100000;window.__written = 0;window.__fakeHandle = {name:'merge.md',_mtime: window.__t0,_body: window.__md,createWritable: async function(){window.__written++;return {write: async function(b){window.__fakeHandle._body = b;}, close: async function(){window.__fakeHandle._mtime = Date.now();}};},getFile: async function(){return new File([window.__fakeHandle._body],'merge.md',{type:'text/markdown', lastModified: window.__fakeHandle._mtime});}};return true;})()
 eval (function(){var f = new File([window.__md],'merge.md',{type:'text/markdown', lastModified: window.__t0});return F.openFile(f, window.__fakeHandle);})()
 wait F.docFile().kind === 'md'
 
@@ -25,7 +25,16 @@ wait F.docFile().kind === 'md'
 expect F.hasDiskBase() === true
 
 # --- somebody else edits scene 2 in the file; we edit scene 1 here --------
-eval (function(){var t = F.clone(F.state());t.rows[1].audioText = 'THEIRSCENETWO';window.__fakeHandle._body = F.buildMarkdown(t);window.__fakeHandle._mtime = window.__t0 + 200000;return true;})()
+eval (function(){var t = F.clone(F.state());t.rows[1].audioText = 'THEIRSCENETWO';Object.assign(t.comments.find(c => c.id === 'c-merge-note'),{resolved:true,resolvedBy:'Bo',resolvedAt:'2026-01-02T00:00:00.000Z',updatedAt:'2026-01-02T00:00:00.000Z'});window.__fakeHandle._body = F.buildMarkdown(t);window.__fakeHandle._mtime = window.__t0 + 200000;return true;})()
+eval document.querySelector('#identity-chip').click();document.querySelector('#identity-input').value='Ann';document.querySelector('#identity-save').click();true
+jsclick #btn-comments
+jsclick #comments-filter-seg [data-filter="all"]
+wait document.querySelector('.comment-card[data-id="c-merge-note"] [data-action="edit-comment-body"]')
+jsclick .comment-card[data-id="c-merge-note"] [data-action="edit-comment-body"]
+eval (function(){var box=document.querySelector('.comment-body-editor');box.textContent='Reworded note';box.dispatchEvent(new InputEvent('input',{bubbles:true}));return true;})()
+jsclick [data-action="save-comment-body"]
+wait F.state().comments.some(c => c.id === 'c-merge-note' && c.body === 'Reworded note' && !c.resolved)
+jsclick #btn-comments
 caret #rows .row .audio-cell .cell-editable
 type MINESCENEONE
 eval document.activeElement.blur()
@@ -73,6 +82,7 @@ wait document.getElementById('merge-review-modal').hidden
 expect document.getElementById('file-conflict-modal').hidden
 wait document.querySelector('#rows .row:nth-of-type(2) .audio-cell .cell-editable').textContent.indexOf('THEIRSCENETWO') !== -1
 expect document.querySelector('#rows .row .audio-cell .cell-editable').textContent.indexOf('MINESCENEONE') !== -1
+expect F.state().comments.some(c => c.id === 'c-merge-note' && c.body === 'Reworded note' && c.resolved && c.resolvedBy === 'Bo')
 expect window.__written === 0
 # reported through the existing merge banner, and nothing overlapped
 expect document.getElementById('merge-banner').hidden == false

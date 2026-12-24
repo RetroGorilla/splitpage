@@ -9,6 +9,7 @@ import { conflictRecordLabel } from "../document/record-conflict.ts";
 import type { ConflictRecord } from "../document/record-conflict.ts";
 import { escapeHtml, storedImageHtml } from "../document/text-policy.ts";
 import { hasSetLength } from "../document/timing.ts";
+import { competingTextReply } from "./competing-text.ts";
 import { MERGED_GALLERY_FIELDS, galleryContentKey, mergeGallery } from "./gallery.ts";
 import { mergeTextField, refitCell, textFieldUnchanged } from "./text-field.ts";
 import type { TextMergeContext } from "./text-field.ts";
@@ -31,6 +32,7 @@ export interface MergeRow extends Identified {
 
 interface MergeReply extends Identified {
   createdAt?: string | null | undefined;
+  updatedAt?: string | null | undefined;
   [key: string]: unknown;
 }
 
@@ -163,6 +165,92 @@ export function commentContentEqual(a: MergeComment | null | undefined, b: Merge
   return true;
 }
 
+const RESOLUTION_FIELDS = ["resolved", "resolvedBy", "resolvedAt"];
+
+function recordKeys(...records: Readonly<Record<string, unknown>>[]): string[] {
+  return [...new Set(records.flatMap(record => Object.keys(record)))];
+}
+
+function fieldValue(record: Readonly<Record<string, unknown>>, field: string): unknown {
+  return Object.hasOwn(record, field) ? record[field] : undefined;
+}
+
+function fieldEqual(a: unknown, b: unknown): boolean {
+  const left = a === "" ? null : a ?? null;
+  const right = b === "" ? null : b ?? null;
+  return left === right || (typeof left === "object" && typeof right === "object" &&
+    canonicalSourceJson(left) === canonicalSourceJson(right));
+}
+
+function replyContentEqual(a: MergeReply, b: MergeReply): boolean {
+  return recordKeys(a, b).every(field => field === "updatedAt" ||
+    fieldEqual(fieldValue(a, field), fieldValue(b, field)));
+}
+
+function commentResolution(comment: MergeComment) {
+  return {
+    resolved: !!comment.resolved,
+    resolvedBy: comment.resolved ? comment.resolvedBy || null : null,
+    resolvedAt: comment.resolved ? comment.resolvedAt || null : null
+  };
+}
+
+function mergeFields<T extends MergeReply>(
+  base: Readonly<Record<string, unknown>>, preferred: T, other: T, except: readonly string[] = []
+): T {
+  const entries = recordKeys(preferred, other).map(field => {
+    const first = fieldValue(preferred, field);
+    if (except.includes(field)) return [field, first];
+    const second = fieldValue(other, field);
+    const original = fieldValue(base, field);
+    return [field, fieldEqual(first, original) && !fieldEqual(second, original) ? second : first];
+  });
+  return Object.fromEntries(entries) as T;
+}
+
+function competingBody(base: unknown, preferred: MergeReply, other: MergeReply): boolean {
+  return typeof other.body === "string" && !!other.body && !fieldEqual(preferred.body, other.body) &&
+    !fieldEqual(preferred.body, base) && !fieldEqual(other.body, base);
+}
+
+function mergeResolution(base: MergeComment, mine: MergeComment, theirs: MergeComment) {
+  const original = commentResolution(base), m = commentResolution(mine), t = commentResolution(theirs);
+  if (fieldEqual(m, original)) return t;
+  if (fieldEqual(t, original)) return m;
+  return t.resolved && (!m.resolved || (t.resolvedAt || "") >= (m.resolvedAt || "")) ? t : m;
+}
+
+function mergeThread(base: MergeComment, preferred: MergeComment, other: MergeComment, mine: MergeComment, theirs: MergeComment): MergeComment {
+  const merged = mergeFields(base, preferred, other, ["replies", ...RESOLUTION_FIELDS]);
+  const baseReplies = byId(base.replies), mineReplies = byId(mine.replies), theirReplies = byId(theirs.replies);
+  const replies: MergeReply[] = [], competing: [string, MergeReply][] = [];
+  if (competingBody(base.body, preferred, other)) {
+    competing.push(["note", { id: "", author: other.author, body: other.body, createdAt: other.updatedAt || other.createdAt || null }]);
+  }
+  for (const id of recordKeys(mineReplies, theirReplies)) {
+    const before = baseReplies[id], local = mineReplies[id], disk = theirReplies[id];
+    if (local && disk) {
+      const localNewer = (local.updatedAt || "") > (disk.updatedAt || "");
+      const winner = localNewer ? local : disk, loser = localNewer ? disk : local;
+      replies.push(mergeFields(before || {}, winner, loser));
+      if (competingBody(before?.body, winner, loser)) competing.push(["reply\u0000" + id, loser]);
+    } else {
+      const kept = local || disk;
+      if (kept && (!before || !replyContentEqual(before, kept))) replies.push(kept);
+    }
+  }
+  const keptBodies = new Map(replies.map(reply => [reply.id, reply.body]));
+  for (const [origin, reply] of competing) {
+    const kept = competingTextReply(merged.id, origin, reply, keptBodies);
+    if (kept) replies.push(kept);
+  }
+  return jsonCopy({ ...merged, ...mergeResolution(base, mine, theirs), replies: replies.sort(byReplyTime) });
+}
+
+function byReplyTime(a: MergeReply, b: MergeReply): number {
+  return (a.createdAt || "").localeCompare(b.createdAt || "");
+}
+
 export function mergeRows(base: RowSide | null | undefined, mine: RowSide, theirs: RowSide, ctx: RowMergeContext): MergeRow[] {
   const conflicts = ctx.conflicts, stats = ctx.stats;
   const baseRows = byId(base && base.rows), mineRows = byId(mine.rows), theirRows = byId(theirs.rows);
@@ -271,7 +359,9 @@ export function mergeRows(base: RowSide | null | undefined, mine: RowSide, their
   return merged;
 }
 
-export function mergeComments(base: RowSide | null | undefined, mine: RowSide, theirs: RowSide): MergeComment[] {
+export function mergeComments(
+  base: RowSide | null | undefined, mine: RowSide, theirs: RowSide, mode?: "prepared-draft"
+): MergeComment[] {
   const baseC = byId(base && base.comments), mineC = byId(mine.comments), theirC = byId(theirs.comments);
   const mergedComments: MergeComment[] = [];
   const seen = idMap<boolean>();
@@ -284,7 +374,12 @@ export function mergeComments(base: RowSide | null | undefined, mine: RowSide, t
     const m = mineC[id], t = theirC[id], b = baseC[id];
     let pick: MergeComment;
     if (m && t) {
-      pick = jsonCopy(newer(m, t));
+      const preferred = newer(m, t);
+      if (b && mode !== "prepared-draft") {
+        mergedComments.push(mergeThread(b, preferred, preferred === m ? t : m, m, t));
+        return;
+      }
+      pick = jsonCopy(preferred);
       pick.resolved = !!(m.resolved || t.resolved);
       if (m.resolved && t.resolved) {
         if ((t.resolvedAt || "") >= (m.resolvedAt || "")) {
@@ -310,7 +405,7 @@ export function mergeComments(base: RowSide | null | undefined, mine: RowSide, t
       const replies = byId(m.replies);
       (t.replies || []).forEach(function (r) { replies[r.id] = r; });
       pick.replies = jsonCopy(Object.keys(replies).map(function (k) { return replies[k] as MergeReply; })
-        .sort(function (x, y) { return (x.createdAt || "").localeCompare(y.createdAt || ""); }));
+        .sort(byReplyTime));
     }
     mergedComments.push(pick);
   });

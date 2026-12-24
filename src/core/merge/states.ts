@@ -33,6 +33,7 @@ export interface MergePorts {
   editor: () => string;
   shotsInBeats: (side: MergeDoc) => ReadonlySet<string>;
   fields?: readonly StateField[] | undefined;
+  commentMerge?: Parameters<typeof mergeComments>[3];
 }
 
 export interface StateMerge {
@@ -139,7 +140,7 @@ export function mergeStateFields(baseSide: ValidatedDocument | null | undefined,
   }
   const projected = { rows: layout.rows, sections: layout.sections, archivedBeats: undefined as unknown };
   if (hidden.size) projectArchive(projected, hidden);
-  const comments = mergeComments(base, mine, theirs);
+  const comments = mergeComments(base, mine, theirs, ports.commentMerge);
   const title = mergeTitle(base, mine, theirs, conflicts);
 
   let mineInBeats: ReadonlySet<string> | null = null;

@@ -1,6 +1,6 @@
 import { cloneState } from "../../core/document/clone.ts";
-import { sha256Hex } from "../../core/document/ids.ts";
 import type { DocumentComment, DocumentReply, ValidatedDocument } from "../../core/document/validated.ts";
+import { competingTextReply } from "../../core/merge/competing-text.ts";
 import { mergeComments } from "../../core/merge/rows.ts";
 
 function droppedText(base: DocumentComment | undefined, mine: DocumentComment, disk: DocumentComment): DocumentReply[] {
@@ -9,15 +9,8 @@ function droppedText(base: DocumentComment | undefined, mine: DocumentComment, d
   const baseReplies = new Map((base?.replies || []).map(reply => [reply.id, reply]));
   const extra: DocumentReply[] = [];
   function keep(origin: string, reply: DocumentReply): void {
-    const wanted = "rp-recovery-" + sha256Hex(JSON.stringify([mine.id, origin, reply.author ?? null, reply.body])).slice(0, 24);
-    for (let id = wanted, suffix = 0; ; id = wanted + "-" + (++suffix)) {
-      if (!replies.has(id)) {
-        replies.set(id, reply.body);
-        extra.push({ ...reply, id });
-        return;
-      }
-      if (replies.get(id) === reply.body) return;
-    }
+    const kept = competingTextReply(mine.id, origin, reply, replies);
+    if (kept) extra.push(kept);
   }
   for (const side of [mine, disk]) {
     if ((!base || side.body !== base.body) && side.body !== merged?.body) {

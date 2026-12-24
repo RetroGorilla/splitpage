@@ -254,6 +254,97 @@ function cm(id: string, extra?: Partial<MergeComment>): MergeComment {
 const reply = (id: string, when: string) => ({ id: id, body: "Reply " + id, createdAt: when });
 const at = (day: number) => "2026-02-0" + String(day) + "T09:00:00.000Z";
 
+function mergedThread(base: Partial<MergeComment>, mine: Partial<MergeComment>, theirs: Partial<MergeComment>) {
+  const side = (fields: Partial<MergeComment>) => ({ rows: [], comments: [cm("c1", { ...base, ...fields })] });
+  return mergeComments(side({}), side(mine), side(theirs))[0] as MergeComment;
+}
+
+test("comments: a newer resolution keeps an independent body edit", () => {
+  const result = mergedThread({}, { body: "Reworded", updatedAt: at(2) },
+    { resolved: true, resolvedBy: "Bo", resolvedAt: at(3), updatedAt: at(3) });
+  assert.deepEqual([result.body, result.resolved, result.resolvedBy, result.resolvedAt],
+    ["Reworded", true, "Bo", at(3)]);
+});
+
+test("comments: a newer assignment keeps an independent body edit", () => {
+  const result = mergedThread({}, { body: "Reworded", updatedAt: at(2) }, { assignee: "Bo", updatedAt: at(3) });
+  assert.deepEqual([result.body, result.assignee], ["Reworded", "Bo"]);
+});
+
+test("comments: editing a reply survives an unchanged reply on disk", () => {
+  const original = reply("r1", at(1));
+  const edited = { ...original, body: "Reworded", updatedAt: at(2) };
+  assert.deepEqual(mergedThread({ replies: [original] }, { replies: [edited] }, {}).replies, [edited]);
+});
+
+test("comments: reopening clears the resolution and its metadata", () => {
+  const result = mergedThread({ resolved: true, resolvedBy: "Bo", resolvedAt: at(1) },
+    { resolved: false, resolvedBy: null, resolvedAt: null, updatedAt: at(2) }, {});
+  assert.deepEqual([result.resolved, result.resolvedBy, result.resolvedAt], [false, null, null]);
+});
+
+test("comments: clearing an assignee survives an unchanged assignee on disk", () => {
+  const result = mergedThread({ assignee: "Bo" }, { assignee: "", updatedAt: at(2) }, {});
+  assert.equal(result.assignee, "");
+});
+
+test("comments: deleting a reply survives an unchanged reply on disk", () => {
+  assert.deepEqual(mergedThread({ replies: [reply("r1", at(1))] }, { replies: [] }, {}).replies, []);
+});
+
+test("comments: a reply edited on either side survives deletion on the other", () => {
+  const original = reply("r1", at(1));
+  const edit = { replies: [{ ...original, body: "Reworded" }] };
+  const deletion = { replies: [] };
+  assert.deepEqual(mergedThread({ replies: [original] }, edit, deletion).replies, edit.replies);
+  assert.deepEqual(mergedThread({ replies: [original] }, deletion, edit).replies, edit.replies);
+});
+
+test("comments: plain fields merge independently and missing fields compare equal to empty ones", () => {
+  const result = mergedThread({ quotedText: "Before", anchorId: "old", assignee: undefined },
+    { quotedText: "After", assignee: "Ada", updatedAt: at(2) },
+    { anchorId: "moved", rowId: "r2", field: "visualText", assignee: "", updatedAt: at(3) });
+  assert.deepEqual([result.quotedText, result.anchorId, result.rowId, result.field, result.assignee, result.updatedAt],
+    ["After", "moved", "r2", "visualText", "Ada", at(3)]);
+  assert.equal(mergedThread({ assignee: "Ada" }, { assignee: "Bo", updatedAt: at(2) },
+    { assignee: "", updatedAt: at(3) }).assignee, "");
+});
+
+test("comments: a competing resolution wins over reopening with its own metadata", () => {
+  const result = mergedThread({ resolved: true, resolvedBy: "Ada", resolvedAt: at(1) },
+    { resolved: false, updatedAt: at(3) }, { resolved: true, resolvedBy: "Bo", resolvedAt: at(2), updatedAt: at(2) });
+  assert.deepEqual([result.resolved, result.resolvedBy, result.resolvedAt], [true, "Bo", at(2)]);
+});
+
+test("comments: competing bodies survive as attributed replies with stable ids", () => {
+  const before = { replies: [reply("r1", at(1))] };
+  const mine = {
+    body: "<b>Local note</b>", author: "Ada", updatedAt: at(2),
+    replies: [{ ...reply("r1", at(1)), body: "<i>Local reply</i>", author: "Cy", extra: "mine" }]
+  };
+  const theirs = {
+    body: "Disk note", author: "Bo", updatedAt: at(3),
+    replies: [{ ...reply("r1", at(1)), body: "Disk reply", author: "Dee" }]
+  };
+  const result = mergedThread(before, mine, theirs);
+  assert.equal(result.body, "Disk note");
+  assert.deepEqual(result.replies?.map(({ body, author, createdAt }) => [body, author, createdAt]), [
+    ["Disk reply", "Dee", at(1)], ["<i>Local reply</i>", "Cy", at(1)], ["<b>Local note</b>", "Ada", at(2)]
+  ]);
+  assert.equal(result.replies?.[0]?.extra, "mine", "a separate reply field edit also survives");
+  assert.equal(new Set(result.replies?.map(r => r.id)).size, 3);
+  assert.deepEqual(mergedThread(before, mine, result), result);
+  assert.deepEqual(mergedThread(before, mine, { ...theirs, body: mine.body, replies: mine.replies }).replies, mine.replies);
+});
+
+test("comments: a thread missing from the base uses the same rules as a merge without a base", () => {
+  const mine = { rows: [], comments: [cm("c1", { body: "Mine", assignee: "Ada", updatedAt: at(1) })] };
+  const theirs = { rows: [], comments: [cm("c1", { body: "Theirs", assignee: "", updatedAt: at(2) })] };
+  const expected = [cm("c1", { body: "Theirs", assignee: "Ada", updatedAt: at(2) })];
+  assert.deepEqual(mergeComments(null, mine, theirs), expected);
+  assert.deepEqual(mergeComments({ rows: [], comments: [cm("different")] }, mine, theirs), expected);
+});
+
 test("comments: the newer copy wins, resolution and assignee are kept, replies are joined in time order", () => {
   const base = { rows: [], comments: [cm("c1"), cm("c2"), cm("c3")] };
   const mine = { rows: [], comments: [
