@@ -193,23 +193,39 @@ function openLocalFile(): Promise<void> {
   return ports.opening.track(chooseLocalFile);
 }
 
+async function openDesktopEntry(entry: Parameters<typeof makeDesktopHandle>[0] & { readonly id: string }) {
+  const r = await desktopPort().routeOpen({ kind: "file", fileId: entry.id });
+  if (!active || !r || r.where !== "this-tab") return;
+  const desktopHandle = makeDesktopHandle(entry);
+  const turn = await afterWritesTo(desktopHandle);
+  if (!active) return;
+  if (!turn) { desktopPort().openFailed(); return; }
+  let desktopFile;
+  try { desktopFile = await ports.files.read(desktopHandle); }
+  catch (e) { desktopPort().openFailed(); throw e; }
+  if (!active) return;
+  let opened = false;
+  try { opened = await openProjectFile(desktopFile, desktopHandle, null, turn); }
+  finally { if (active && !opened) desktopPort().openFailed(); }
+}
+
+// why: false leaves the drop to the caller, for a file that has no path on disk
+async function openDroppedFile(file: LocalFileData): Promise<boolean> {
+  if (!active || !runningOnDesktop()) return false;
+  if (ports.entry.before()) return true;
+  return ports.opening.track(async () => {
+    const entry = await desktopPort().openDroppedScript(file);
+    if (!active || !entry) return false;
+    await openDesktopEntry(entry);
+    return true;
+  });
+}
+
 async function chooseLocalFile() {
   if (runningOnDesktop()) {
     const entry = await desktopPort().openFileDialog();
     if (!active || !entry) return;
-    const r = await desktopPort().routeOpen({ kind: "file", fileId: entry.id });
-    if (!active || !r || r.where !== "this-tab") return;
-    const desktopHandle = makeDesktopHandle(entry);
-    const turn = await afterWritesTo(desktopHandle);
-    if (!active) return;
-    if (!turn) { desktopPort().openFailed(); return; }
-    let desktopFile;
-    try { desktopFile = await ports.files.read(desktopHandle); }
-    catch (e) { desktopPort().openFailed(); throw e; }
-    if (!active) return;
-    let opened = false;
-    try { opened = await openProjectFile(desktopFile, desktopHandle, null, turn); }
-    finally { if (active && !opened) desktopPort().openFailed(); }
+    await openDesktopEntry(entry);
     return;
   }
   if (ports.files.openPicker) {
@@ -285,7 +301,7 @@ async function reloadProjectFromDisk() {
 }
 
 
-  return { projectFileSource, tryResumeLastProject, resumeFromHandle, openLocalFile, reloadFileFromDisk, reloadProjectFromDisk, dispose: function () { active = false; endWaits(); busyReads.forEach(endBusy); busyReads.clear(); } };
+  return { projectFileSource, tryResumeLastProject, resumeFromHandle, openLocalFile, openDroppedFile,reloadFileFromDisk, reloadProjectFromDisk, dispose: function () { active = false; endWaits(); busyReads.forEach(endBusy); busyReads.clear(); } };
 }
 
 export function createLocalFilesOwner(): LocalFilesOwner {
@@ -309,6 +325,7 @@ export function createLocalFilesOwner(): LocalFilesOwner {
     tryResumeLastProject: function (...args) { return running().tryResumeLastProject(...args); },
     resumeFromHandle: function (...args) { return running().resumeFromHandle(...args); },
     openLocalFile: function (...args) { return running().openLocalFile(...args); },
+    openDroppedFile: function (...args) { return running().openDroppedFile(...args); },
     reloadFileFromDisk: function (...args) { return running().reloadFileFromDisk(...args); },
     reloadProjectFromDisk: function (...args) { return running().reloadProjectFromDisk(...args); }
   };

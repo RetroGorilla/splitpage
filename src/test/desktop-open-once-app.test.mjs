@@ -12,6 +12,7 @@ const { makeFakeDesktopBackend } = await import("../adapters/desktop/fake-deskto
 const { localFilesOwner } = await import("../bootstrap/wiring/local-files.ts");
 const { historyOwner } = await import("../bootstrap/wiring/history.ts");
 const { currentDocument } = await import("../bootstrap/wiring/session-owner.ts");
+const { fileHome } = await import("../bootstrap/wiring/location-owner.ts");
 
 after(() => { restoreDesktop(); closeApp(); });
 
@@ -61,6 +62,22 @@ test("a file the desktop shell sends to a blank tab opens once", async () => {
   fake._fireOpenFile(id);
   await until(() => opened().length > 0);
   await assertOpenedOnce(docId);
+});
+
+test("a script dropped on the new-tab page opens through its path, and Save writes back to it", async () => {
+  const { fake, id, docId } = await blankDesktopTab("4");
+  const file = new window.File(["x"], "scene.splitpage");
+  const asked = [];
+  fake.openDroppedScript = (dropped) => { asked.push(dropped); return Promise.resolve({ id, name: "scene.splitpage" }); };
+  const drop = new window.Event("drop", { bubbles: true, cancelable: true });
+  Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"], files: [file], items: [] } });
+  document.getElementById("newtab-page").dispatchEvent(drop);
+  await until(() => opened().length > 0);
+  await assertOpenedOnce(docId);
+  assert.deepEqual(asked, [file]);
+  assert.deepEqual(fake._lastRoute, { kind: "file", fileId: id });
+  assert.equal(fake._lastDocState?.fileId, id, "the shell is told which file the tab holds");
+  assert.equal(fileHome()?.handle?._desktopId, id);
 });
 
 test("a blank tab answered this tab opens the chosen file itself, once", async () => {

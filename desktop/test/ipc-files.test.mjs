@@ -230,6 +230,38 @@ test("autosaving an earlier Save dialog's file does not replace a later Save As 
   assert.equal(h.opened[0].defaultPath, laterFolder);
 });
 
+test("a dropped script is granted a file id only for an existing script file asked about from a tab", async (t) => {
+  const h = harness(t);
+  const tab = { id: "A" };
+  for (const name of ["Script.splitpage", "Notes.markdown", "program.exe"]) fs.writeFileSync(path.join(h.root, name), "x");
+  fs.mkdirSync(path.join(h.root, "Folder.md"));
+  for (const name of ["Script.splitpage", "Notes.markdown"]) {
+    const granted = await h.from(tab, "dropped-script", path.join(h.root, name));
+    assert.equal(granted.name, name);
+    assert.equal(h.fileIds.pathOf(granted.id), path.join(h.root, name));
+  }
+  for (const refused of ["program.exe", "Missing.md", "Folder.md"]) {
+    assert.equal(await h.from(tab, "dropped-script", path.join(h.root, refused)), null, refused);
+  }
+  assert.equal(await h.from(tab, "dropped-script", "Script.splitpage"), null, "a relative path");
+  assert.equal(await h.invoke("dropped-script", path.join(h.root, "Script.splitpage")), null, "no tab");
+});
+
+test("a Save dialog asked to start beside an open file opens in its folder, and otherwise is left as asked", async (t) => {
+  const h = harness(t);
+  const folder = path.join(h.root, "scripts");
+  fs.mkdirSync(folder);
+  const besideId = h.fileIds.register(path.join(folder, "01 Demo.splitpage"));
+  await h.invoke("save-file-dialog", { suggestedName: "01 Demo copy.splitpage", besideId });
+  assert.equal(h.savedDialogs[0].defaultPath, path.join(folder, "01 Demo copy.splitpage"));
+  await h.invoke("save-file-dialog", { suggestedName: path.join("..", "elsewhere", "x.md"), besideId });
+  assert.equal(h.savedDialogs[1].defaultPath, path.join(folder, "x.md"), "only the name is taken from the page");
+  await h.invoke("save-file-dialog", { suggestedName: "x.md", besideId: "unknown" });
+  assert.equal(h.savedDialogs[2].defaultPath, "x.md");
+  await h.invoke("save-file-dialog", { suggestedName: "x.md", besideId: h.fileIds.register(path.join(h.root, "gone", "a.md")) });
+  assert.equal(h.savedDialogs[3].defaultPath, "x.md", "a folder that is gone is not named");
+});
+
 test("stat answers a file's time and size, nothing only for a file that does not exist, and rejects any other failure", async (t) => {
   const h = harness(t);
   const file = path.join(h.root, "Script.splitpage");

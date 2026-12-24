@@ -14,6 +14,8 @@ const { readFileEntry, toBuffer, writeFileEntry }: DesktopFileService = require(
 const OPEN_FOLDER_PROBE_TIMEOUT_MS = 1000;
 const BUNDLE_JOB_RE = /^[A-Za-z0-9_-]{1,64}$/;
 const ZIP_NAME = /\.zip$/i;
+const OPEN_EXTENSIONS = ["splitpage", "md", "html", "htm", "docx", "txt", "csv"];
+const DROPPED_NAME = new RegExp("\\.(" + OPEN_EXTENSIONS.concat("markdown").join("|") + ")$", "i");
 
 function createFileIpc({
   dialog, documentsPath, fileIds, fileKeys, tabOnFile, recents, tabOf, dialogParentFor,
@@ -23,7 +25,10 @@ function createFileIpc({
 
   async function openDefaultPath() {
     const recent = recents.list()[0];
-    const folders = [recents.lastSavedFolder(), recent ? path.dirname(recent.absPath) : undefined];
+    return await answeringFolder([recents.lastSavedFolder(), recent ? path.dirname(recent.absPath) : undefined]) ?? documentsPath();
+  }
+
+  async function answeringFolder(folders: readonly (string | null | undefined)[]) {
     for (const folder of folders) {
       if (!folder) continue;
       let timeout: ReturnType<typeof setTimeout> | undefined;
@@ -39,7 +44,13 @@ function createFileIpc({
         clearTimeout(timeout);
       }
     }
-    return documentsPath();
+    return undefined;
+  }
+
+  async function besideDefaultPath(besideId: unknown, suggestedName: string) {
+    const beside = typeof besideId === "string" ? fileIds.pathOf(besideId) : undefined;
+    const folder = typeof beside === "string" ? await answeringFolder([path.dirname(beside)]) : undefined;
+    return folder ? path.join(folder, path.basename(suggestedName)) : suggestedName;
   }
 
   async function regularFileAt(p: unknown): Promise<boolean> {
@@ -73,7 +84,7 @@ function createFileIpc({
           defaultPath,
           properties: ["openFile"],
           filters: [
-            { name: "Scripts and documents", extensions: ["splitpage", "md", "html", "htm", "docx", "txt", "csv"] }
+            { name: "Scripts and documents", extensions: OPEN_EXTENSIONS }
           ]
         });
         chosen = result.canceled || !result.filePaths.length ? null : result.filePaths[0];
@@ -81,6 +92,15 @@ function createFileIpc({
       if (!chosen) return null;
       const id = fileIds.register(chosen);
       return await read(id, chosen);
+    });
+
+    // why: the preload reads the path off a File the system dropped, so the page cannot name one of its own
+    ipcHandle("splitpage:dropped-script", async (event, filePath) => {
+      if (!tabOf(event) || !path.isAbsolute(filePath) || !DROPPED_NAME.test(filePath)) return null;
+      try {
+        if (!(await fsp.stat(filePath)).isFile()) return null;
+      } catch { return null; }
+      return { id: fileIds.register(filePath), name: path.basename(filePath) };
     });
 
     ipcHandle("splitpage:save-file-dialog", async (event, options) => {
@@ -96,7 +116,7 @@ function createFileIpc({
       } else {
         const win = dialogParentFor(event);
         const asked: Parameters<typeof dialog.showSaveDialog>[1] = {
-          defaultPath: opts.suggestedName,
+          defaultPath: opts.besideId && opts.suggestedName ? await besideDefaultPath(opts.besideId, opts.suggestedName) : opts.suggestedName,
           filters: Array.isArray(opts.filters) && opts.filters.length ? opts.filters : undefined
         };
         if (opts.bundleExport === true) asked.properties = ["showOverwriteConfirmation"];
