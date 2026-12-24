@@ -17,14 +17,17 @@ import { fileDelivery } from "../../../../src/bootstrap/wiring/ports/files.ts";
 import { anchor, open, seed, written } from "./restore-harness.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { StateFirstProvider } from "../../../../src/adapters/collab/native/state-first-provider.ts";
-import { MERGE_TOO_LARGE_MESSAGE } from "../../../../src/application/collaboration/state.ts";
+import { localWriteErrorMessage, MERGE_TOO_LARGE_MESSAGE } from "../../../../src/application/collaboration/state.ts";
 import { sharedSaveStatus } from "../../../../src/application/save/status.ts";
 import { openSettings } from "../../../../src/application/settings-actions.ts";
 import { addGalleryPicture, removeGallerySlot } from "../../../../src/core/document/gallery.ts";
+import { setCellSelection } from "../../../../src/features/common/cell-selection.ts";
 import { collaborationState } from "../../../../src/bootstrap/wiring/collaboration-owner.ts";
 import { toggleFileMenu } from "../../../../src/bootstrap/wiring/file-menu-controls.ts";
 import { localFileMenuControls } from "../../../../src/bootstrap/wiring/local-files.ts";
 import { openingStatus } from "../../../../src/bootstrap/wiring/ports/transitions.ts";
+import { documentEntry } from "../../../../src/bootstrap/wiring/ports/document-entry.ts";
+import { notices } from "../../../../src/bootstrap/wiring/ports/effects.ts";
 import { autoSavePolicy } from "../../../../src/bootstrap/wiring/save-owners.ts";
 import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
 import { currentDocument, sharedSession } from "../../../../src/bootstrap/wiring/session-owner.ts";
@@ -448,6 +451,49 @@ test("local write failure is visible and recoverable by Try again from inside Wr
   assert.deepEqual(await hook().leave(), { ok: true });
 });
 
+test("opening another script says the words are still being saved only until a write on this device fails", { timeout: 15_000 }, async t => {
+  const source = seedSession({ A: "Writer switching scripts" });
+  const state = source.encodeState();
+  source.close();
+  const opened = capture();
+  let fail = false;
+  const add = IDBObjectStore.prototype.add;
+  t.mock.method(IDBObjectStore.prototype, "add", function (this: IDBObjectStore, value: unknown) {
+    if (fail && this.name === REPLICAS) throw new DOMException("Storage limit reached", "QuotaExceededError");
+    return add.call(this, value);
+  });
+  const said: string[] = [];
+  t.mock.method(notices, "show", (message: string) => { said.push(message); });
+
+  assert.deepEqual(await hook().enterRetained({
+    deployment: "switch-save-fail",
+    script: "switch-save-fail",
+    invitation: { token: randomBytes(32).toString("base64url"), state },
+    connect: opened.connect
+  }), { ok: true });
+  t.after(async () => { if (sharedSession()) await hook().leave(); });
+  const replica = opened.replica();
+  assert.equal((await replica.flush()).kind, "stored");
+
+  typeAt(replica.session, 0, "Pending: ");
+  assert.deepEqual(documentEntry.before(), { refused: "shared-copy-unsaved" });
+  assert.equal(said.at(-1), "Your last words are still being saved on this device. Try again in a moment.");
+  assert.equal((await replica.flush()).kind, "stored");
+
+  fail = true;
+  typeAt(replica.session, 0, "Failed: ");
+  assert.equal((await replica.flush()).kind, "failed");
+  await waitUntil(() => el("btn-save").textContent === "Could not save on this device", t.signal);
+  el("save-error-dismiss").click();
+  assert.deepEqual(documentEntry.before(), { refused: "shared-copy-unsaved" });
+  assert.equal(said.at(-1), "Your last words could not be saved on this device. " + localWriteErrorMessage("quota"));
+  assert.equal(el("save-error-banner").hidden, false, "the banner with Try again and Export a copy is back");
+
+  fail = false;
+  el("save-error-retry").click();
+  await waitUntil(() => el("btn-save").textContent === "Offline · saved on this device", t.signal);
+});
+
 test("access removed stops syncing, shows banner inside Writer, keeps copy exportable, and Leave lands standalone", { timeout: 20_000 }, async t => {
   const kit = serverHarness(t);
   kit.seed();
@@ -678,6 +724,18 @@ test("picture persist failure shows Could not save on this device, opens banner,
 
   await waitUntil(() => el("btn-save").textContent === "Could not save on this device", t.signal);
   assert.equal(el("save-error-banner").hidden, false);
+
+  const said: string[] = [];
+  t.mock.method(notices, "show", (message: string) => { said.push(message); });
+  const narration = document.querySelector<HTMLElement>('#rows .cell-editable[data-field="audioText"]');
+  assert.ok(narration);
+  narration.focus();
+  setCellSelection(narration, 0);
+  narration.dispatchEvent(new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: "Unstored " }));
+  assert.match(narration.textContent ?? "", /^Unstored /);
+  assert.deepEqual(documentEntry.before(), { refused: "shared-copy-unsaved" });
+  assert.equal(said.at(-1), "Your last words are still being saved on this device. Try again in a moment.",
+    "only the picture failed, so the words are not said to be lost");
 
   failBlobPersist = false;
   putFinish.resolve(new Response(null, { status: 201 }));

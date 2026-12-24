@@ -213,7 +213,7 @@
   .prompter-bar .pp-btn:disabled { opacity: 0.4; cursor: default; }
   .prompter-bar .pp-select {
     height: 40px;
-    max-width: 14em;
+    width: 14em;
     box-sizing: border-box;
     padding: 0 var(--space-8);
     border: 1px solid var(--border);
@@ -353,7 +353,7 @@
     .prompter.pp-bar-compact .prompter-bar .pp-btn { height: 32px; gap: var(--space-6); padding: 0 var(--space-8); }
     .prompter.pp-bar-compact .prompter-bar .pp-mode { height: 32px; }
     .prompter.pp-bar-compact .prompter-bar .pp-mode-btn { padding: 0 var(--space-8); }
-    .prompter.pp-bar-compact .prompter-bar .pp-select { height: 32px; max-width: 10em; }
+    .prompter.pp-bar-compact .prompter-bar .pp-select { height: 32px; width: 10em; }
     .prompter.pp-bar-compact .prompter-bar .close-btn .pp-icon { display: block; }
     .prompter.pp-bar-compact .prompter-bar :not(.pp-mode-btn) > .pp-btn-label {
       position: absolute;
@@ -364,7 +364,7 @@
       white-space: nowrap;
     }
     .prompter.pp-bar-tight .prompter-bar .pp-step-label { display: none; }
-    .prompter.pp-bar-tight .prompter-bar .pp-select { max-width: 8em; }
+    .prompter.pp-bar-tight .prompter-bar .pp-select { width: 8em; }
     .prompter.pp-bar-tighter .prompter-bar .div-sep { display: none; }
     .prompter.pp-bar-tight .prompter-bar .pp-mode-btn .pp-btn-label,
     .prompter.pp-bar-tighter .prompter-bar .pp-voice-label {
@@ -388,7 +388,7 @@
     }
     .prompter .prompter-bar { padding-inline: var(--space-12); }
     .prompter .pp-rundown { padding-inline: var(--space-12); }
-    .prompter .prompter-bar .pp-select { max-width: 8em; }
+    .prompter .prompter-bar .pp-select { width: 8em; }
   }
   @media (min-width: 761px) and (max-width: 940px) {
     .prompter .prompter-bar .pp-voice-label {

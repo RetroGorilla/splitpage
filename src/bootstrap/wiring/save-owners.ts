@@ -63,6 +63,9 @@ interface Started {
   readonly conflicts: FileConflicts;
   readonly place: () => unknown;
   readonly due: { place: unknown };
+  readonly timers: Pick<TimerPort, "start" | "stop">;
+  readonly copies: { begun: number; waiting: { readonly epoch: number; readonly hush: () => void } | null };
+  readonly epoch: () => number;
 }
 
 let started: Started | null = null;
@@ -153,6 +156,10 @@ function writeThrough(mine: Started, job: LegacySaveJob): Promise<WriterResult> 
     const can = mine.capability.autosave();
     if (!can.allowed) return Promise.resolve({ kind: "refused", reason: can.reason });
   }
+  if (job.request.kind === "saveAs") {
+    mine.copies.begun++;
+    mine.copies.waiting?.hush();
+  }
   const place = mine.place();
   const destination = mine.destinations.taking(job.request, place);
   if (!destination) return Promise.resolve(NO_DESTINATION);
@@ -185,7 +192,10 @@ export function startSaves(ports: LegacySavePorts, timers: Pick<TimerPort, "star
     destinations: destinations,
     conflicts: createFileConflicts(),
     due: { place: null },
-    place: ports.destination
+    place: ports.destination,
+    timers,
+    copies: { begun: 0, waiting: null },
+    epoch: () => ports.ownership.capture().epoch
   });
   started = mine;
   const stopChanges = mine.coordinator.onChange(announce);
@@ -193,6 +203,7 @@ export function startSaves(ports: LegacySavePorts, timers: Pick<TimerPort, "star
     stopChanges();
     if (started === mine) started = null;
     openBoxes.rest();
+    mine.copies.waiting?.hush();
     mine.autosave.stop();
     mine.coordinator.stop();
     mine.conflicts.stop();
@@ -426,12 +437,36 @@ function saveKind(opts: SaveDocOptions): LegacySaveKind {
   return opts.auto ? "auto" : "save";
 }
 
+const COPY_WAITING_MS = 5000;
+const COPY_WAITING = "The last save has not finished, so this copy is waiting for it. Export still works if you need a copy now.";
+
+function sayIfKeptWaiting(mine: Started, saved: Promise<unknown>): void {
+  const epoch = mine.epoch();
+  if (mine.copies.waiting?.epoch === epoch) return;
+  mine.copies.waiting?.hush();
+  const hush = (): void => {
+    if (mine.copies.waiting?.hush !== hush) return;
+    mine.copies.waiting = null;
+    mine.timers.stop(timer);
+  };
+  const timer = mine.timers.start(() => {
+    hush();
+    // why: a copy asked for in a script since replaced is dropped, and Export would give the script on screen
+    if (mine.epoch() === epoch) showToast(COPY_WAITING, "warn");
+  }, COPY_WAITING_MS);
+  mine.copies.waiting = { epoch, hush };
+  void saved.then(hush, hush);
+}
+
 export function saveDoc(opts?: SaveDocOptions | null): Promise<void> {
   const can = live().capability.saveDestinations();
   if (!can.allowed) { showToast(can.reason, "warn"); return Promise.resolve(); }
   const given = opts || {};
   if (!given.auto) resumeAutoSave();
-  return requestSave({ kind: saveKind(given) }).then(function () {});
+  const mine = live(), begun = mine.copies.begun, kind = saveKind(given);
+  const saved = requestSave({ kind });
+  if (kind === "saveAs" && mine.copies.begun === begun) sayIfKeptWaiting(mine, saved);
+  return saved.then(function () {});
 }
 
 export function fileConflicts(): FileConflicts {
