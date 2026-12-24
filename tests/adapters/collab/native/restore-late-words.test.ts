@@ -21,7 +21,7 @@ import { ORIGIN, serverHarness } from "./server-harness.ts";
 
 after(() => { dom.window.close(); });
 
-const options = { actor: "w", sanitize: BODY_PORTS.sanitize, noticeJournal: true as const };
+const options = { actor: "w", sanitize: (html: unknown) => BODY_PORTS.sanitize(String(html)), noticeJournal: true as const };
 
 async function room(t: TestContext) {
   const kit = serverHarness(t, 55_000);
@@ -89,6 +89,9 @@ async function room(t: TestContext) {
         assert.equal(anchor.kind, "anchored");
         assert.equal(session.commands.typeText(anchor.range, words, {}).kind, "written");
       },
+      status(beat: string, value: string) {
+        assert.equal(session.commands.setField({ kind: "beat", id: beat, field: "status" }, value).kind, "written");
+      },
       erase(beat: string, length: number) {
         const anchor = session.commands.anchorText({ beat, cell: "narration" }, 0, length);
         assert.equal(anchor.kind, "anchored");
@@ -99,6 +102,9 @@ async function room(t: TestContext) {
 
   const ben = await writer(owner.token);
   const ann = await writer(guest.token);
+  // why: the higher client ID wins a field both set, so the offline writer's value is the one left out
+  ann.session.ydoc.clientID = 1;
+  ben.session.ydoc.clientID = 2 ** 31;
   const database = openWriter(kit.directory);
   const viewing = scriptAccess(database).issue(scriptId, "viewer", "viewer");
   database.close();
@@ -217,9 +223,8 @@ test("a restore offer leaves the unanswered offline card for the same beat", { t
   const { ben, ann, newBeat, settled, restore, finish } = await room(t);
   const newer = await newBeat("B");
   ann.hold();
-  ann.erase(newer, 6);
-  ann.type(newer, "offline ");
-  ben.erase(newer, 6);
+  ann.status(newer, "ready");
+  ben.status(newer, "shot");
   await ben.saved();
   await ann.reconnect();
   await settled();

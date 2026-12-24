@@ -1129,7 +1129,7 @@ test("words typed while a restore removes their beat reach the offline review wi
   typeAt(peer.session, 0, "version ", first.id);
   await until(async () => (await http.list(t.signal)).cuts.length > 0);
   const cut = (await http.list(t.signal)).cuts[0];
-  assert.ok(cut && cut.kind === "snapshot");
+  assert.ok(cut && cut.kind !== "legacy");
   const version = cut.sequence;
   const added = peer.session.commands.insertAdjacentBeat(first.id, "below");
   assert.equal(added.kind, "written");

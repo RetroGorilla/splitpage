@@ -164,7 +164,7 @@ export function createOfflineReview(window: Window, ports: OfflineReviewPorts): 
     paintCards();
     close.focus({ preventScroll: true });
   });
-  life.listen(dismiss, "click", ports.collaboration.dismissOfflineClashes);
+  life.listen(dismiss, "click", () => { ports.collaboration.dismissOfflineClashes(); });
   life.listen(close, "click", closeReview);
   life.listen(dialog, "click", event => { if (event.target === dialog) closeReview(); });
   life.listen(window, "keydown", event => {
