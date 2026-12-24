@@ -801,7 +801,7 @@ const TYPED_BOXES = [".tag-notes-input", ".tag-person-input", ".tag-rename-input
 function reviseTagBox(el: TypedBox): void {
   const box = tagBoxKind(el);
   if (!box) return;
-  const key = el.getAttribute("data-key") ?? "", record = box === "tag-rename-input" && typed().draft(box, key) !== null ? key : tagBoxRecord(el);
+  const key = el.getAttribute("data-key") ?? "", record = box === "tag-rename-input" && typed().draft(box, key) !== null ? key : shownRecord(tagBoxRecord(el));
   typed().revise(box, record, el.value, el.defaultValue);
   el.toggleAttribute("data-unsaved", el.value !== el.defaultValue);
 }
@@ -916,7 +916,7 @@ function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (
   }
   // why: a box nobody typed in says nothing about the words held for its item, so a redraw never lets go of them
   if (shared) for (const el of boxes) if (el.classList.contains("tag-notes-input") && unsavedTyping(el)) reviseTagBox(el);
-  if (shared) { typed().letGo(alreadyStored); renamingFollows(); }
+  if (shared) { typed().follow(shownRecord); typed().letGo(alreadyStored); renamingFollows(); }
   const kept = boxes.flatMap(el => {
     const root = el.closest<HTMLElement>(roots.join(", ")), focused = el === active, unsaved = unsavedTyping(el);
     return root && (focused || unsaved) ? [{ spot: typedSpot(root, el), focused, unsaved, value: el.value,

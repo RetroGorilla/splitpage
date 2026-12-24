@@ -87,9 +87,9 @@ function foldTags(tags: DocumentShape["productionTags"], roots: Pick<NativeRoots
 }
 
 function retiredTags(roots: Pick<NativeRoots, "tags" | "tagKeys">): readonly (readonly [string, string])[] {
-  return [...roots.tagKeys].filter(([id, key]) => {
-    const record = roots.tags.get(id), heir = record?.get("removed") === true ? record.get("mergedInto") : undefined;
-    return !roots.tags.has(id) || typeof heir === "string" && roots.tagKeys.get(heir) === key;
+  return [...roots.tagKeys].filter(([id]) => {
+    const record = roots.tags.get(id);
+    return !record || record.get("removed") === true && !record.has("mergedInto") && typeof record.get("rekeyedTo") === "string";
   });
 }
 
@@ -113,7 +113,8 @@ function followRetired(retired: ReturnType<typeof retiredTags>, stored: Document
     let at: unknown = id;
     while (typeof at === "string" && !members.has(at) && !seen.has(at)) {
       seen.add(at);
-      at = roots.tags.get(at)?.get("mergedInto");
+      const record = roots.tags.get(at);
+      at = record?.get("mergedInto") ?? record?.get("rekeyedTo");
     }
     const ids = typeof at === "string" ? members.get(at) : undefined;
     if (ids) claim(key, ids);

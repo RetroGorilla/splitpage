@@ -856,6 +856,31 @@ test("after two people rename one item at once, both resulting tags can be renam
 const LATER_ROWS = [...ROPE_ROWS, { id: "R3", audioText: "Later", visualText: "" }];
 const answers = (script: NativeScript, id: string) => [script.reader.tagGroup(id)?.[0] ?? id, nativeMergedTagId(script, id)];
 
+test("an explicit merge of two Props from one name never redirects its record or props to a third item", TIMEOUT, () => {
+  registryCopies((left, right, settle) => {
+    const pasteRope = (beat: string) => assert.equal(edit(left, { beat, cell: "visual" }, 0, 0, cells(span("prop", "Rope", "Rope"))).kind, "written");
+    const addProp = (copy: NativeScript, id: string) => assert.equal(changeNativeRegistry(copy, { kind: "addProp", id, prop: "Line" }).kind, "written");
+    written(rename(left, shownId(left, "Rope"), "Cord"));
+    const cord = shownId(left, "Cord");
+    pasteRope("R3");
+    written(rename(left, shownId(left, "Rope"), "Line"));
+    const line = shownId(left, "Line");
+    pasteRope("R4");
+    settle();
+    addProp(right, "bs2");
+    settle();
+    written(rename(left, line, "Cord"));
+    addProp(right, "bs3");
+    settle();
+    for (const copy of [left, right]) {
+      const props = (id: string) => copy.reader.document().brollShots.find(shot => shot.id === id)?.props;
+      assert.deepEqual(answers(copy, line), [line, cord]);
+      assert.deepEqual(props("bs2"), [{ id: cord, name: "Cord" }]);
+      assert.deepEqual(props("bs3"), [{ id: line, name: "Line" }]);
+    }
+  }, NO_RECORD[0][1], scriptSource([...LATER_ROWS, { id: "R4", audioText: "Again", visualText: "" }]));
+});
+
 function bothCopies(check: (copy: NativeScript) => void, ...copies: NativeScript[]): void {
   for (const copy of copies) check(copy);
 }

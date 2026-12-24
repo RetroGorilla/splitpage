@@ -1055,11 +1055,11 @@ test("the Inspector follows a co-writer's rename, merge and Undo while its name 
 
 const ROPE = '#production-list .tag-notes-input[data-key="prop rope"]', ROPE_ITEM = '#workspace .tag-insp [data-field="notes"]';
 const ropeOf = () => currentDocument().productionTags.find(tag => tag?.name === "Rope");
-async function pasteRope() {
+async function pasteRope(row = "r1", offset = 3) {
   showFlowStep("split");
-  const cell = need('#rows .cell-editable[data-id="r1"][data-field="audioText"]');
+  const cell = need(`#rows .cell-editable[data-id="${row}"][data-field="audioText"]`);
   cell.focus();
-  window.getSelection().collapse(cell.firstChild, 3);
+  window.getSelection().collapse(cell.firstChild, offset);
   const event = new window.Event("paste", { bubbles: true, cancelable: true });
   const data = { "text/html": label("prop", "Rope"), "text/plain": "Rope" };
   Object.defineProperty(event, "clipboardData", { value: { types: Object.keys(data), files: [], items: [], getData: type => data[type] ?? "" } });
@@ -1069,6 +1069,66 @@ async function pasteRope() {
   await settle();
   assert.ok(ropeOf(), "the pasted item is listed");
 }
+
+async function notePastedRope(notes) {
+  assert.equal(hook.nativePeer.registry({ kind: "updateTags", tags: [{ cat: "prop", name: "Rope" }], fields: { notes } }).kind, "written");
+  await until(() => ropeOf()?.notes === notes, "the note reaches the app");
+}
+
+async function renameTwoRopes() {
+  for (const [row, name] of [["r1", "Cord"], ["r2", "Line"]]) {
+    await pasteRope(row);
+    await notePastedRope(name + " note");
+    peerSet("tags", ropeOf().id, { name });
+    await until(() => currentDocument().productionTags.some(tag => tag?.name === name) && !ropeOf(), "the rename reaches the app");
+  }
+  return currentDocument().productionTags.find(tag => tag?.name === "Line").id;
+}
+
+test("a Production rename draft waits for copying after a peer merges its item with another from the same name", async t => {
+  await open(t, SHARED);
+  const line = await renameTwoRopes();
+  production("prop line");
+  click('#production-list [data-action="tag-rename"][data-key="prop line"]');
+  put(need("#production-list .tag-rename-input"));
+  type(" draft");
+  peerSet("tags", line, { name: "Cord" });
+  await until(() => !tagOf(currentDocument(), line), "the merge reaches the app");
+  await redrawn();
+  assert.equal(find("#production-list .tag-rename-input"), null);
+  assert.equal(need("#production-list .typed-unsaved-text").value, "Line draft");
+  assert.deepEqual(hook.read().app.productionTags, hook.read().peer.productionTags);
+});
+
+test("the Inspector follows an explicit merge while a third item has the original name", async t => {
+  await open(t, SHARED);
+  const line = await renameTwoRopes();
+  await pasteRope("r1", 1);
+  openWorkspace("production", "items");
+  openWorkspaceInspector("prop line");
+  peerSet("tags", line, { name: "Cord" });
+  await until(() => !tagOf(currentDocument(), line), "the merge reaches the app");
+  await redrawn();
+  assert.equal(need("#workspace .tag-insp").dataset.key, "prop cord");
+});
+
+test("Cancel drops a Production rename draft after a peer gives the item its first record", async t => {
+  await open(t, SHARED);
+  await pasteRope();
+  production("prop rope");
+  click('#production-list [data-action="tag-rename"][data-key="prop rope"]');
+  put(need("#production-list .tag-rename-input"));
+  type(" cancelled");
+  await notePastedRope("First note");
+  await redrawn();
+  assert.equal(need("#production-list .tag-rename-input").value, "Rope cancelled");
+  click('#production-list [data-action="tag-rename-cancel"]');
+  assert.equal(writeOpenBoxes(), true);
+  await redrawn();
+  assert.equal(ropeOf()?.notes, "First note");
+  assert.equal(find("#production-list .typed-unsaved-text"), null);
+  assert.deepEqual(hook.read().app.productionTags, hook.read().peer.productionTags);
+});
 
 for (const engine of ENGINES) for (const [where, selector, show] of [
   ["the Production panel", ROPE, () => { production("prop rope"); }],

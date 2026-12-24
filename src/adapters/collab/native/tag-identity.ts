@@ -20,24 +20,21 @@ export function followShownTag(script: NativeEditingScript, id: string, cat: str
     if (!follows) return;
     // why: an open box still holds the id its item was shown with before it had a record
     tagKeys.set(shown, key);
-    tags.get(shown)?.set("mergedInto", id);
+    tags.get(shown)?.set("rekeyedTo", id);
   };
 }
 
 export function nativeMergedTagId(script: NativeEditingScript, id: string): string | null {
-  const seen = new Set<string>(), { tags, tagKeys } = script.roots;
-  if (recordlessTag(script, script.reader.document(), id)) return id;
+  const seen = new Set<string>(), { tags } = script.roots;
   while (!seen.has(id)) {
     seen.add(id);
+    const record = tags.get(id), removed = record?.get("removed") === true;
+    const next = removed ? record?.get("mergedInto") : undefined;
+    if (nativeRecordId(next)) { id = next; continue; }
     const shown = script.reader.tagGroup(id)?.[0];
     if (shown) return shown;
-    const record = tags.get(id);
-    if (!(record instanceof Y.Map)) return null;
-    if (record.get("removed") !== true) return id;
-    const next = record.get("mergedInto"), key = tagKeys.get(id);
-    // why: the reader answers for entries of one original name, and leaves them open when it cannot tell which is meant
-    if (!nativeRecordId(next) || key !== undefined && tagKeys.get(next) === key) return null;
-    id = next;
+    if (record instanceof Y.Map && !removed || recordlessTag(script, script.reader.document(), id)) return id;
+    return null;
   }
   return null;
 }

@@ -1406,13 +1406,16 @@ record tombstoned.
 
 A label can stand in the script without a list entry: a pasted one, or one a co-writer added under the old name while
 the entry was renamed. The app lists such an item under an ID made from its category and name. Its first edit, a rename
-included, creates the entry, and `tagKeys` maps the shown ID to it, so an open card or a waiting draft stays on the item.
+included, creates the entry, and `tagKeys` ties the shown ID to its original name, so an open card or a waiting draft
+stays on the item. If the shown ID belongs to a removed record, `rekeyedTo` links that record to the new entry.
 The entry stays after Undo, like any other. An item that shares its original name with a renamed entry is an item of its
 own and does not join that entry.
 An ID whose record is gone leads to the item that now stands under its original name, and only when there is none to the
 renamed or merged entry. When several items came from that name and none stands under it, the ID leads to none of them:
 an open draft is offered for copying and a command is refused. The reader works this out once; the panels, shot props and
-commands all use its answer.
+commands all use its answer. An explicit merge uses `mergedInto` for the removed record's own ID. The Inspector follows
+that link, while the Production panel closes the rename and keeps its draft for copying. The merge updates shot props
+it has seen. A prop added concurrently under the removed ID keeps its fallback name, as on 0.9.1.
 [Shared rename tests](../../tests/adapters/collab/native/tag-rename-shared.test.ts) and the
 [open box tests](../../src/test/open-boxes-app.test.mjs) cover both.
 
