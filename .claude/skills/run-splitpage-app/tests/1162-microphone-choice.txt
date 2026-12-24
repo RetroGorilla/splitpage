@@ -18,6 +18,20 @@ expect !!window.__Rec
 eval (function(){ var P = window.__Rec.prototype; window.__starts = []; P.start = function (t) { var self = this; window.__starts.push(t === undefined ? 'default' : t.label); setTimeout(function () { if (self.onstart) self.onstart(); }, 0); }; P.stop = function () {}; P.abort = function () {}; return true; })()
 eval (function(){ window.__devs = [{ kind: 'audioinput', deviceId: 'default', label: 'Default - Mic One' }, { kind: 'audioinput', deviceId: 'dev-1', label: 'Mic One' }, { kind: 'audioinput', deviceId: 'dev-2', label: 'Mic Two' }]; navigator.mediaDevices.enumerateDevices = function () { return Promise.resolve(window.__devs); }; window.__gum = []; window.__stopped = 0; navigator.mediaDevices.getUserMedia = function (c) { window.__gum.push(JSON.stringify(c)); var want = c.audio && c.audio.deviceId && c.audio.deviceId.exact; if (want === 'gone') return Promise.reject(Object.assign(new Error('no device'), { name: 'OverconstrainedError' })); var label = want === 'dev-2' ? 'Mic Two' : want === 'dev-1' ? 'Mic One' : 'Built-in Mic'; var track = { kind: 'audio', label: label, onended: null, stop: function () { window.__stopped++; } }; window.__track = track; return Promise.resolve({ getAudioTracks: function () { return [track]; }, getTracks: function () { return [track]; } }); }; return true; })()
 
+# --- the list filling in late moves no other control --------------------------
+eval (function(){ window.__devsNow = navigator.mediaDevices.enumerateDevices; navigator.mediaDevices.enumerateDevices = function () { return new Promise(function (done) { window.__fill = function () { done(window.__devs); }; }); }; window.fullLeft = function () { return document.getElementById('pp-fullscreen').getBoundingClientRect().left; }; return true; })()
+jsclick #btn-present
+wait !document.getElementById('prompter').hidden && !document.getElementById('pp-mic').hidden && !!window.__fill
+wait document.getElementById('prompter').getAnimations({ subtree: true }).every(function (a) { return a.playState !== 'running'; })
+expect document.getElementById('pp-mic').options.length === 0
+eval window.__fullBefore = fullLeft()
+eval window.__fill(); true
+wait document.getElementById('pp-mic').options.length === 3
+expect fullLeft() === window.__fullBefore
+eval navigator.mediaDevices.enumerateDevices = window.__devsNow; true
+jsclick #pp-close
+wait document.getElementById('prompter').hidden
+
 # --- the teleprompter lists the microphones; nothing chosen = system default --
 jsclick #btn-present
 wait !document.getElementById('prompter').hidden
