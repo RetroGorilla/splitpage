@@ -94,7 +94,13 @@ function focusField(rowId: string | null, field: string | null, offset?: number)
   cell.scrollIntoView({ behavior: jumpBehavior(window), block: "center" });
 }
 
+declare const SPLITPAGE_TEST_HOOKS: boolean | undefined;
+let referenceDrop: { node: Element; mark: string } | null = null;
+
+export function beatDropForReference() { return referenceDrop; }
+
 function clearDropMarkers() {
+  if (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) referenceDrop = null;
   document.querySelectorAll("#rows .row").forEach(function (r) {
     r.classList.remove("drop-before", "drop-after", "is-dragging");
     r.removeAttribute("draggable");
@@ -109,6 +115,9 @@ function clearDropMarkers() {
 function setDropMarkerForRow(row: Element, clientY: number) {
   const box = row.getBoundingClientRect();
   const after = (clientY - box.top) > box.height / 2;
+  if (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) {
+    referenceDrop = { node: row, mark: after ? "drop-after" : "drop-before" };
+  }
   document.querySelectorAll("#rows .row").forEach(function (r) {
     if (r !== row) r.classList.remove("drop-before", "drop-after");
   });

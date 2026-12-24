@@ -6,9 +6,8 @@ import type { ViewFlagChange } from "../../application/preferences/view-flags.ts
 import type { Slot, VideoLink } from "../../core/document/gallery.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
 import { isOtherFileLink, rowSlots, videoLinkKey } from "../../core/document/gallery.ts";
-import { linkInputHref, replaceKeepingLinkBox, showLinkPopover } from "../common/link-popover.ts";
+import { linkInputHref, showLinkPopover } from "../common/link-popover.ts";
 import { closeOnDemand } from "../common/on-demand.ts";
-import { holdPartFocus, keepMenuOpen } from "./part-focus.ts";
 import { editableCellHtml } from "../common/editable-cell.ts";
 import { armDeleteButton, disarmDeleteButton } from "./delete-button.ts";
 import { hiddenShotStripHtml } from "./hide-shot.ts";
@@ -22,11 +21,13 @@ import { safeHref } from "../../core/document/text-policy.ts";
 import { cssAttr } from "../common/dom.ts";
 import { localFileLabel, LOCAL_FILE_BROWSER_GUIDANCE, slotPoster } from "../common/gallery.ts";
 import { withRowMotion } from "./row-motion.ts";
-import { paintTimes, setTextIfChanged } from "./row-times.ts";
+import { paintTimes } from "./row-times.ts";
 import { createRowsReconciler } from "./reconcile-rows.ts";
 import { compareRowsReference, type RowsReferenceDifference, type RowsReferenceInteractions } from "./rows-reference.ts";
 import { copyRenderWork, createRenderWork, sessionPaintReason } from "./render-work.ts";
+import { structuralRowsToInspect } from "./structural-rows.ts";
 import { gutterParts as buildGutter, replaceRowMeta, rowGutterHtml } from "./row-gutter.ts";
+import { childWithClass, createRowPatcher, PATCHED_PARTS, ROW_SIG, type RowParts, type SignedRow } from "./row-patch.ts";
 import type { GutterParts } from "./row-gutter.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { cueShortcut } from "../../core/text/cues.ts";
@@ -54,29 +55,9 @@ declare const SPLITPAGE_TEST_HOOKS: boolean | undefined;
 type Ports = RowsRenderPorts;
 type Row = DocumentView["rows"][number];
 type TextField = "visualText" | "audioText";
-type PatchedPart = "gutter" | TextField | "media";
 type FormatMark = "b" | "i" | "u" | "s" | "hl";
 type DraftMedia = ReturnType<Ports["draft"]["model"]>["media"];
 type ModelEdit = (cell: Run[], sel: CellRange | null, media?: DraftMedia) => { cell: Run[]; sel?: CellRange } | null;
-
-interface RowParts {
-  readonly cls: string;
-  readonly gutter: GutterParts;
-  readonly media: string;
-  visualText: string;
-  audioText: string;
-}
-
-interface SignedRow extends Element {
-  __splitpageRowSig?: RowParts;
-}
-
-interface RowPatch {
-  readonly peer: boolean;
-  readonly p: RowParts;
-  readonly renumber: (() => void) | null;
-  readonly parts: { readonly key: PatchedPart; readonly el: Element; readonly fresh: Element }[];
-}
 
 interface RenderFocus {
   cell: HTMLElement | null;
@@ -98,7 +79,7 @@ interface RedrawToast extends HTMLElement {
 
 type PendingMarks = { cell: Element; pos: number; marks: Partial<Record<FormatMark, boolean>> };
 
-type ScreenChange = Pick<SessionChange, "kind" | "changes">;
+type ScreenChange = SessionChange;
 
 type PaintKind = "row" | "rows" | "screen" | "tags";
 
@@ -180,8 +161,10 @@ function rowFieldHtml(row: Row, field: TextField, editable = state.screen.edit):
   });
 }
 
+const personColour = (row: Row) => ports.personColors.personColor(String(row.updatedBy ?? ""));
+
 function gutterParts(row: Row): GutterParts {
-  return buildGutter(row, ports.document.numbering().beats[row.id], ports.personColors.personColor(String(row.updatedBy ?? "")), ports.preferences().clock());
+  return buildGutter(row, ports.document.numbering().beats[row.id], personColour(row), ports.preferences().clock());
 }
 
 function paintRowStamps(ids: readonly (string | null)[]): void {
@@ -192,10 +175,10 @@ function paintRowStamps(ids: readonly (string | null)[]): void {
     const rowEl: SignedRow | null = rowsEl.querySelector(':scope > .row[data-id="' + cssAttr(id) + '"]');
     const sig = rowEl?.[ROW_SIG];
     if (!row || !rowEl || !sig) return;
-    const meta = gutterParts(row).meta;
+    const { meta, colour, stampExpires } = gutterParts(row);
     if (sig.gutter.meta === meta) return;
     replaceRowMeta(childWithClass(rowEl, "gutter"), meta);
-    rowEl[ROW_SIG] = { ...sig, gutter: { ...sig.gutter, meta } };
+    rowEl[ROW_SIG] = { ...sig, gutter: { ...sig.gutter, meta, colour, stampExpires } };
   });
 }
 
@@ -321,6 +304,7 @@ function rowMediaHtml(row: Row): string {
 
 function rowParts(row: Row, editable?: boolean): RowParts {
   return {
+    row,
     cls: "row" + (row.status === "shot" ? " is-shot" : ""),
     gutter: gutterParts(row),
     media: rowMediaHtml(row),
@@ -338,24 +322,6 @@ function rowHtmlFromParts(row: Row, p: RowParts): string {
       '<div class="row-rail"><button type="button" class="row-read" data-id="' + row.id + '"></button></div>' +
     '</div>'
   );
-}
-
-const ROW_SIG = "__splitpageRowSig";
-const PATCHED_PARTS: readonly PatchedPart[] = ["gutter", "media", "visualText", "audioText"];
-
-function childWithClass(el: Element | null, cls: string): Element | null {
-  if (!el) return null;
-  for (let c = el.firstElementChild; c; c = c.nextElementSibling) {
-    if (c.classList.contains(cls)) return c;
-  }
-  return null;
-}
-
-function rowPartEl(rowEl: Element, part: PatchedPart): Element | null {
-  if (part === "gutter") return childWithClass(rowEl, "gutter");
-  if (part === "media") return childWithClass(childWithClass(rowEl, "visual-cell"), "visual-media");
-  if (part === "visualText") return childWithClass(childWithClass(rowEl, "visual-cell"), "field-wrap");
-  return childWithClass(childWithClass(rowEl, "audio-cell"), "field-wrap");
 }
 
 function nodeFromHtml(html: string): Element {
@@ -376,79 +342,6 @@ function newRowEl(row: Row): SignedRow {
   return el;
 }
 
-function resetRowShell(rowEl: Element, cls: string): void {
-  if (rowEl.classList.contains("is-setting-length") && rowEl.querySelector(".row-read-input")) cls += " is-setting-length";
-  // why: a co-writer's typing repaints the table while a beat is being dragged, and only the drag may end itself
-  for (const held of ["is-dragging", "drop-before", "drop-after"]) if (rowEl.classList.contains(held)) cls += " " + held;
-  if (rowEl.className !== cls) rowEl.className = cls;
-  for (let i = rowEl.attributes.length - 1; i >= 0; i--) {
-    const name = (rowEl.attributes[i] as Attr).name;
-    if (name !== "class" && name !== "data-id" && name !== "draggable") rowEl.removeAttribute(name);
-  }
-  const vc = childWithClass(rowEl, "visual-cell");
-  if (vc && vc.className !== "cell visual-cell") vc.className = "cell visual-cell";
-  const ac = childWithClass(rowEl, "audio-cell");
-  if (ac && ac.className !== "cell audio-cell") ac.className = "cell audio-cell";
-}
-
-function planRowPatch(rowEl: SignedRow, row: Row, peer: boolean): RowPatch | null {
-  const sig = rowEl[ROW_SIG];
-  if (!sig) return null;
-  const p = rowParts(row);
-  if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && testWork) testWork.beatPartsBuilt += PATCHED_PARTS.length;
-  let renumber: RowPatch["renumber"] = null;
-  const parts: RowPatch["parts"][number][] = [];
-  for (let i = 0; i < PATCHED_PARTS.length; i++) {
-    const k = PATCHED_PARTS[i] as PatchedPart;
-    if (k === "gutter" && sig.gutter.st === p.gutter.st && sig.gutter.meta === p.gutter.meta) {
-      if (sig.gutter.num === p.gutter.num && sig.gutter.short === p.gutter.short) continue;
-      const gutter = childWithClass(rowEl, "gutter");
-      const label = gutter?.querySelector(".row-num");
-      const status = gutter?.querySelector(".status-btn");
-      const more = gutter?.querySelector(".row-more");
-      const menu = gutter?.querySelector(".row-menu");
-      // why: your own command closes an open menu by replacing the gutter, but a co-writer's edit leaves it open
-      if (label && status && more && menu && (peer || menu.hasAttribute("hidden"))) {
-        const { short, num, st } = p.gutter;
-        renumber = () => {
-          setTextIfChanged(label, short);
-          status.setAttribute("aria-label", "Beat " + num + " status: " + st.label + ". Change status");
-          more.setAttribute("aria-label", "Beat " + num + " actions");
-          menu.setAttribute("aria-label", "Beat " + num);
-        };
-        continue;
-      }
-    }
-    if (sig[k] === p[k]) continue;
-    const old = rowPartEl(rowEl, k);
-    if (!old) return null;
-    const fresh = nodeFromHtml(k === "gutter" ? rowGutterHtml(row, p.gutter) : p[k]);
-    if (k === "visualText" || k === "audioText") ensureCaretSpots(fresh.querySelector(".cell-editable"));
-    parts.push({ key: k, el: old, fresh: fresh });
-  }
-  return { p, parts, renumber, peer };
-}
-
-function commitRowPatch(rowEl: SignedRow, patch: RowPatch): boolean {
-  resetRowShell(rowEl, patch.p.cls);
-  patch.renumber?.();
-  patch.parts.forEach(function (part) {
-    const returnFocus = holdPartFocus(part.el);
-    if (patch.peer) keepMenuOpen(part.el, part.fresh);
-    replaceKeepingLinkBox(part.el, part.fresh);
-    if (part.key === "visualText" || part.key === "audioText") {
-      state.cellsPainted++;
-    } else if (!ports.view().writerOpen()) {
-      returnFocus?.(part.fresh);
-    }
-  });
-  if (rowEl.querySelector(".row-menu:not([hidden])")) rowEl.classList.add("has-menu-open");
-  rowEl[ROW_SIG] = patch.p;
-  const touched = !!patch.renumber || patch.parts.length > 0;
-  if (touched) state.rowsPainted++;
-  return touched;
-}
-
 export function renderRow(rowId: string | null): boolean {
   return ports.editing.paint().whilePainting(function () { return paintOneRow(rowId, null); });
 }
@@ -462,13 +355,13 @@ function paintOneRow(rowId: string | null, peer: ChangeSet | null): boolean {
   const rowEl = rowsEl.querySelector(':scope > .row[data-id="' + cssAttr(rowId) + '"]');
   if (!rowEl) return false;
   const shown = doc.rows[idx] as Row;
-  const patch = planRowPatch(rowEl, shown, peer !== null);
+  const patch = rowPatcher.planRowPatch(rowEl, shown, peer !== null);
   const whole = patch ? null : newRowEl(shown);
   const active = document.activeElement;
   const heldCell = active && active.classList && active.classList.contains("cell-editable") && rowEl.contains(active) &&
     rememberCellSelection(ports.editing.selection(), active) ? active : null;
   let touched = true;
-  if (patch) touched = commitRowPatch(rowEl, patch);
+  if (patch) touched = rowPatcher.commitRowPatch(rowEl, patch);
   else {
     rowsEl.replaceChild(whole as SignedRow, rowEl);
     state.rowsPainted++;
@@ -502,10 +395,17 @@ export function paintedFromRow(cellEl: Element, field: string, row: Row): boolea
   return !!rowEl && !!sig && rowEl.getAttribute("data-id") === row.id && sig[field as TextField] === rowFieldHtml(row, field as TextField);
 }
 
+const rowPatcher = createRowPatcher({
+  rowParts, nodeFromHtml, personColour, writerOpen: () => ports.view().writerOpen(),
+  rowPainted: () => { state.rowsPainted++; }, cellPainted: () => { state.cellsPainted++; },
+  ...(typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS ? { noteInspection: () => {
+    if (testWork) { testWork.beatsInspected++; testWork.beatPartsBuilt += PATCHED_PARTS.length; }
+  } } : {}),
+});
+
 const rowsReconciler = createRowsReconciler({
   hasRowSignature: (el: SignedRow) => !!el[ROW_SIG],
-  planRowPatch,
-  commitRowPatch,
+  ...rowPatcher,
   newRowEl,
   nodeFromHtml,
   sceneHeaderHtml: (item) => sceneHeaderHtml(item, !ports.edits.allowed()),
@@ -609,11 +509,12 @@ export function render(): void {
   paintScreen(null);
 }
 
-function paintScreen(peer: ChangeSet | null, reason?: string): void {
+function paintScreen(peer: ChangeSet | null, reason?: string, change?: ScreenChange): void {
+  const candidate = ports.editing.paint().painting() ? undefined : change;
   try {
     ports.editing.paint().whilePainting(function () {
       try {
-        paintAll(peer, reason);
+        paintAll(peer, reason, candidate);
       } catch (e) {
         state.paintBroke = true;
         throw e;
@@ -660,18 +561,25 @@ function readRowEntries(doc: DocumentView) {
   return sceneRowEntries(doc, ports.hiding(), { folded: id => ports.scenes().folded(id) }, ports.document.numbering());
 }
 
-function paintAll(peer: ChangeSet | null, reason?: string): void {
+function paintAll(peer: ChangeSet | null, reason?: string, change?: ScreenChange): void {
   ports.undo.track();
   const doc = ports.document.current();
   if (!doc) return;
   state.renderCalls++;
-  if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && testWork) {
-    const key = reason ?? "explicit";
+  const rowsEl = document.getElementById("rows") as HTMLElement;
+  const editable = ports.edits.allowed();
+  const inspect = change && state.screen.drawn && !state.screenStale &&
+    editable === state.screen.edit && !ports.view().writerOpen() &&
+    ports.editing.selection().paintedEpoch(rowsEl) === change.epoch ? structuralRowsToInspect(change, doc) : null;
+  state.screen.edit = editable;
+  const entries = () => readRowEntries(doc);
+  const selective = inspect && rowsReconciler.planStructuralRows(rowsEl, !!doc.rows.length, peer !== null, entries,
+    { inspect, numbers: ports.document.numbering().beats });
+  const plan = selective || rowsReconciler.planRows(rowsEl, !!doc.rows.length, peer !== null, entries);
+  if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && testWork && !selective) {
+    const key = inspect ? "structural fallback" : reason ?? "explicit";
     testWork.fullPaints[key] = (testWork.fullPaints[key] ?? 0) + 1;
   }
-  const rowsEl = document.getElementById("rows") as HTMLElement;
-  state.screen.edit = ports.edits.allowed();
-  const plan = rowsReconciler.planRows(rowsEl, !!doc.rows.length, peer !== null, () => readRowEntries(doc));
   const title = doc.title || "";
   state.heldTitle = title;
 
@@ -681,8 +589,9 @@ function paintAll(peer: ChangeSet | null, reason?: string): void {
   if (focus && focus.cell) rememberCellSelection(ports.editing.selection(), focus.cell);
   const naming = document.activeElement?.closest(".section-rename");
   const pinnedName = naming?.closest(".section-header") ?? naming;
+  const pinned = focus?.rowEl ?? pinnedName ?? (selective ? document.activeElement?.closest(".section-header, .hidden-shot-strip") : null);
   const paint = (): void => {
-    rowsReconciler.commitRows(rowsEl, plan, focus?.rowEl ?? pinnedName, state.screen.edit);
+    rowsReconciler.commitRows(rowsEl, plan, pinned, state.screen.edit);
     announcePainted("rows");
   };
   const keepPlace = peer && holdPeerPlace(focus?.cell ?? pinnedName, ports.view().writerOpen(), ports.readingPlace);
@@ -895,7 +804,7 @@ function paintSessionChange(change: ScreenChange): void {
   }
   for (const check of paintChecks.slice()) check();
   if (change.kind === "replay") {
-    ports.editing.undo().whileApplying(() => paintScreen(null, (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) ? "replay" : undefined));
+    ports.editing.undo().whileApplying(() => paintScreen(null, (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) ? "replay" : undefined, change));
     return;
   }
   if (!peer && (c.docFields.includes("productionTags") || c.docFields.includes("people")) && ports.deletes().armedId("tag") !== null) {
@@ -903,7 +812,7 @@ function paintSessionChange(change: ScreenChange): void {
     paintProductionViews();
   }
   if (paintsWhole(change)) {
-    paintScreen(peer, typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS ? sessionPaintReason(change.kind, c, peer !== null) : undefined);
+    paintScreen(peer, typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS ? sessionPaintReason(change.kind, c, peer !== null) : undefined, change);
     return;
   }
   const rows = rowsTouched(c.cells, null);

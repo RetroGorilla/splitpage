@@ -5,12 +5,16 @@ eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.clic
 wait ids()==='r1,r2,r3'
 eval storeBeat();true
 wait ids()==='r1,r3'
+eval window.checkRowsAgainstReference = function (cell) { var differences = window.__renderTest.compareRows(cell); if (differences.length) throw new Error(JSON.stringify(differences)); return true; };
+expect checkRowsAgainstReference()
 expect F.state().archivedBeats[0].audioText==='Middle' && F.state().sections[0].firstSceneId==='r3'
 key ctrl KeyZ
 wait ids()==='r1,r2,r3' && !F.state().archivedBeats
+expect checkRowsAgainstReference()
 expect F.state().sections[0].firstSceneId==='r2'
 key ctrl KeyY
 wait ids()==='r1,r3' && F.state().archivedBeats[0].id==='r2'
+expect checkRowsAgainstReference()
 eval window.saved=F.buildSplitpage();window.old=F.state();F.openFile(new File([saved],'saved.splitpage'));true
 wait F.state()!==old && ids()==='r1,r3'
 eval listBeats();true
@@ -27,12 +31,14 @@ wait S.read().peer.rows.length===2 && !document.querySelector('#rows .row[data-i
 expect S.read().peer.archivedBeats[0].audioText==='Middle'
 key ctrl KeyZ
 wait ids()==='r1,r2,r3' && !S.read().peer.archivedBeats
+expect checkRowsAgainstReference()
 key ctrl KeyY
 wait ids()==='r1,r3' && S.read().peer.archivedBeats[0].id==='r2'
 eval listBeats();true
 wait document.querySelector('.beat-archive[open]')
 eval clickOne('.beat-archive p button');true
 wait ids()==='r1,r2,r3' && S.read().peer.rows.length===3
+expect checkRowsAgainstReference()
 expect !!document.querySelector('#rows .row[data-id="r2"]') && !S.read().peer.archivedBeats && S.read().peer.sections[0].firstSceneId==='r2'
 key ctrl KeyZ
 wait ids()==='r1,r3' && S.read().peer.archivedBeats[0].audioText==='Middle'
@@ -51,3 +57,4 @@ key ctrl KeyZ
 wait ids()==='' && S.read().peer.archivedBeats.length===3
 key ctrl KeyY
 wait S.read().app.rows.length===1 && S.read().peer.rows.length===1 && S.read().peer.archivedBeats.length===3
+expect checkRowsAgainstReference()

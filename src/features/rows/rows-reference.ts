@@ -4,6 +4,7 @@ import { ensureCaretSpots } from "../common/dom.ts";
 import { hiddenShotStripHtml } from "./hide-shot.ts";
 import { createRowsReconciler } from "./reconcile-rows.ts";
 import { rowMotionKey } from "./row-motion.ts";
+import type { sceneUiForReference } from "./scene-controls.ts";
 import { sceneHeaderHtml, type SceneRowEntry } from "./scene-rows.ts";
 
 type Row = DocumentView["rows"][number];
@@ -29,20 +30,25 @@ export interface RowsReferenceInteractions {
   readonly lengthBeat: string | null;
   readonly tagDraft: Element | null;
   readonly linkCell: Element | null;
+  readonly beatDrop: { readonly node: Element; readonly mark: string } | null;
+  readonly scene: ReturnType<typeof sceneUiForReference>;
 }
 
 interface ReferenceContext {
   readonly live: Element;
+  readonly shown: Element;
   readonly original: ReadonlyMap<Element, Element>;
   readonly interaction: RowsReferenceInteractions | undefined;
   readonly composing: Cell | null;
 }
 
 const TRANSIENTS: Record<string, ((root: Element, context: ReferenceContext) => void) | null> = {
-  focusAndSelection: root => {
+  focusAndSelection: (root, { live, original }) => {
+    const caret = live.ownerDocument.getSelection()?.focusNode ?? null;
     root.querySelectorAll<HTMLElement>(".mini-toolbar[data-controls]").forEach(el => {
       el.removeAttribute("data-caret-pending");
-      el.removeAttribute("data-typing");
+      const cell = original.get(el)?.parentElement?.querySelector(".cell-editable");
+      if (cell?.contains(caret)) el.removeAttribute("data-typing");
       if (!el.hasAttribute("data-caret-placed")) return;
       el.removeAttribute("data-caret-below");
       el.removeAttribute("data-caret-placed");
@@ -67,8 +73,11 @@ const TRANSIENTS: Record<string, ((root: Element, context: ReferenceContext) => 
     }
     root.querySelectorAll(".row-menu[hidden].opens-up").forEach(el => el.classList.remove("opens-up"));
   },
-  openSceneMenu: root => {
-    root.querySelectorAll(".section-more[open]").forEach(el => el.removeAttribute("open"));
+  openSceneMenu: (root, { original, interaction }) => {
+    root.querySelectorAll(".section-more[open]").forEach(el => {
+      const menu = original.get(el);
+      if (menu && interaction?.scene?.menus.has(menu)) el.removeAttribute("open");
+    });
   },
   openLengthEditor: (root, { interaction }) => {
     const row = [...root.querySelectorAll(".row.is-setting-length")].find(el => el.getAttribute("data-id") === interaction?.lengthBeat);
@@ -119,22 +128,28 @@ const TRANSIENTS: Record<string, ((root: Element, context: ReferenceContext) => 
       cell.normalize();
     }
   },
-  activeBeatDrag: (root, { interaction }) => {
+  activeDrag: (root, { live, shown, interaction }) => {
     const ids = interaction?.draggedBeats;
-    if (!ids?.length) return;
-    for (const row of root.querySelectorAll(".row.is-dragging")) {
-      if (!ids.includes(row.getAttribute("data-id") ?? "")) continue;
-      row.classList.remove("is-dragging");
-      if (row.getAttribute("draggable") === "true") row.removeAttribute("draggable");
+    if (root === shown) {
+      for (const row of root.querySelectorAll(".row.is-dragging")) {
+        if (!ids?.includes(row.getAttribute("data-id") ?? "")) continue;
+        row.classList.remove("is-dragging");
+        if (row.getAttribute("draggable") === "true") row.removeAttribute("draggable");
+      }
+    } else {
+      for (const drop of [ids?.length ? interaction?.beatDrop : null, interaction?.scene?.drop]) {
+        if (!drop || !live.contains(drop.node)) continue;
+        const key = rowMotionKey(drop.node);
+        if (key) [...root.children].find(el => rowMotionKey(el) === key)?.classList.add(drop.mark);
+      }
     }
-    root.querySelectorAll(".row.drop-before, .row.drop-after, .section-header.section-drop-before").forEach(el =>
-      el.classList.remove("drop-before", "drop-after", "section-drop-before"));
   },
-  sceneHint: (root, { live, original }) => {
+  sceneHint: (root, { live, original, interaction }) => {
     const message = live.ownerDocument.getElementById("section-hint-live")?.textContent;
     if (!message) return;
     for (const hint of root.querySelectorAll(".section-hint:not([hidden])")) {
-      if (!original.has(hint) || hint.textContent !== message) continue;
+      if (!interaction?.scene?.hint || original.get(hint)?.closest(".section-header") !== interaction.scene.hint ||
+        hint.textContent !== message) continue;
       hint.setAttribute("hidden", "");
       hint.replaceChildren();
     }
@@ -258,7 +273,7 @@ export function compareRowsReference(live: Element, parts: RowsReferenceParts, c
   const composing = composingCell?.matches(".cell-editable") && live.contains(composingCell) ? cellKey(composingCell) : null;
   const originals = [...live.querySelectorAll("*")];
   const original = new Map([...shown.querySelectorAll("*")].map((el, i) => [el, originals[i] as Element]));
-  const context = { live, original, interaction, composing };
+  const context = { live, shown, original, interaction, composing };
   for (const normalize of Object.values(TRANSIENTS)) {
     normalize?.(root, context);
     normalize?.(shown, context);
