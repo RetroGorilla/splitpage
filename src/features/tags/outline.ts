@@ -8,6 +8,9 @@ import { tagStatusLampHtml } from "../common/tag-status.ts";
 
 type PrepDetailHtml = (item: PresentedProductionEntry, id: string) => string;
 
+const CHEVRON_ICON = '<svg class="prep-chevron" aria-hidden="true" focusable="false"><use href="#i-chevron"/></svg>';
+const SELECT_CHEVRON_ICON = '<svg class="ev-chevron" aria-hidden="true" focusable="false"><use href="#i-chevron-down"/></svg>';
+
 function button(action: string, id: string, label: string, attrs = ""): string {
   return (
     '<button type="button" data-prep="' +
@@ -67,7 +70,7 @@ export function renderProductionOutline(
     const active = items.filter(item => !state.initialReady.has(item.key) || item.status !== "have");
     const open = state.ready.has(container);
     return (active.length ? resourceRows(active, container) : '') + (ready.length ?
-      button('ready-fold', container, (open ? '⌄ ' : '› ') + ready.length + (ready.length === 1 ? ' item ready' : ' items ready'),
+      button('ready-fold', container, CHEVRON_ICON + '<span>' + ready.length + (ready.length === 1 ? ' item ready' : ' items ready') + '</span>',
         'class="prep-ready-fold" aria-expanded="' + open + '"') + (open ? resourceRows(ready, container) : '') : '');
   }
   function resourceRows(items: readonly PresentedProductionEntry[], container: string): string {
@@ -146,7 +149,7 @@ export function renderProductionOutline(
                 escapeHtml(status.label) +
                 "</option>",
             ).join("") +
-            "</select></span>" +
+            "</select>" + SELECT_CHEVRON_ICON + "</span>" +
             '<span class="prep-owner" data-initial="' +
             escapeHtml(owner?.name.slice(0, 1).toUpperCase() ?? "+") +
             '"><select class="tag-owner-select" data-key="' +
@@ -166,7 +169,7 @@ export function renderProductionOutline(
                   "</option>",
               )
               .join("") +
-            "</select></span></div>" +
+            "</select>" + SELECT_CHEVRON_ICON + "</span></div>" +
             (open
               ? '<div class="prep-resource-detail">' +
                 detail(item, "prep-detail-" + encodeURIComponent(context)) +
@@ -237,9 +240,8 @@ export function renderProductionOutline(
               button(
                 "scene",
                 id,
-                '<span class="prep-chevron" aria-hidden="true">' +
-                  (open ? "⌄" : "›") +
-                  '</span><span class="prep-letter">' +
+                CHEVRON_ICON +
+                  '<span class="prep-letter">' +
                   scene.letter +
                   '</span><span class="prep-scene-name">' +
                   escapeHtml(scene.name || "Scene " + scene.letter) +
@@ -259,9 +261,8 @@ export function renderProductionOutline(
                     id,
                     "Scene requirements · " +
                       items.length +
-                      (items.length === 1 ? ' item' : ' items') + ' <span aria-hidden="true">' +
-                      (state.requirements.has(id) ? "⌄" : "›") +
-                      "</span>",
+                      (items.length === 1 ? ' item' : ' items') +
+                      CHEVRON_ICON,
                     'class="prep-requirements-toggle" aria-expanded="' + state.requirements.has(id) + '"',
                   ) +
                   (state.requirements.has(id) ? resources(items, "scene:" + id) : "") +
@@ -308,9 +309,8 @@ export function renderProductionOutline(
                           row.id,
                           "<span>" +
                             escapeHtml(title.slice(0, 160)) +
-                            '</span><span class="prep-chevron" aria-hidden="true">' +
-                            (expanded ? "⌄" : "›") +
-                            "</span>",
+                            '</span>' +
+                            CHEVRON_ICON,
                           'class="prep-beat-title" aria-expanded="' + expanded + '"',
                         ) +
                         '<label class="prep-film"><input type="checkbox" class="prep-film-input" data-row="' +

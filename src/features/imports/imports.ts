@@ -118,7 +118,7 @@ function updateImportPreview() {
   const el0 = (document as Document).getElementById("import-preview");
   if (pendingFileRows) {
     const n0 = pendingFileRows.length;
-    (el0 as HTMLElement).textContent = pendingFileName + " — this will create " + n0 + " row" + (n0 === 1 ? "" : "s") +
+    (el0 as HTMLElement).textContent = pendingFileName + " — this will create " + n0 + " beat"+ (n0 === 1 ? "" : "s") +
       ", columns and formatting kept. Type below to use pasted text instead.";
     return;
   }
@@ -131,11 +131,11 @@ function updateImportPreview() {
     return;
   }
   const n = (rows as NonNullable<typeof rows>).length;
-  const label = n + " row" + (n === 1 ? "" : "s");
+  const label = n + " beat" + (n === 1 ? "" : "s");
   if (mode === "twocolumn") {
     const v = truncateForPreview(((rows as NonNullable<typeof rows>)[0] as NonNullable<typeof rows>[number]).visualText, 34) || "(empty)";
     const a = truncateForPreview(((rows as NonNullable<typeof rows>)[0] as NonNullable<typeof rows>[number]).audioText, 34) || "(empty)";
-    (el as HTMLElement).textContent = "This will create " + label + " — first row: Visual “" + v + "” / Audio “" + a + "”";
+    (el as HTMLElement).textContent = "This will create " + label + " — first beat: Visual “" + v + "” / Audio “" + a + "”";
   } else {
     (el as HTMLElement).textContent = "This will create " + label + " — first: “" + truncateForPreview(((rows as NonNullable<typeof rows>)[0] as NonNullable<typeof rows>[number]).audioText, 70) + "”";
   }
@@ -293,7 +293,7 @@ function confirmImport() {
     return;
   }
   const replace = ((document as Document).getElementById("import-replace") as HTMLInputElement).checked;
-  if (replace && editAllowed() && readSession(hasRows)) keepSnapshot("Before replacing rows on import");
+  if (replace && editAllowed() && readSession(hasRows)) keepSnapshot("Before replacing beats on import");
   const imported = importRowsCommand({ rows: newRows, replace: replace, scan: scan }, (ports as ImportDialogPorts).edits.stamps);
   const outcome = runCommand(imported.command);
   if (outcome.kind === "failed") throw outcome.error;
@@ -313,7 +313,7 @@ function hasRows(doc: Parameters<Parameters<ImportDialogPorts["document"]["read"
 
 function finishImport(count: number, found: string) {
   closeImportModal();
-  showToast("Imported " + count + " row" + (count === 1 ? "" : "s") + "." +
+  showToast("Imported " + count + " beat" + (count === 1 ? "" : "s") + "." +
     (found ? " " + found : ""), "ok");
 }
 

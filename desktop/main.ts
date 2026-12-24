@@ -28,6 +28,8 @@ import type * as PrompterShare from "./prompter-share.ts";
 import type * as CloseQuit from "./close-quit.ts";
 import type * as SessionRestore from "./session-restore.ts";
 import type * as UnreachableTabs from "./unreachable-tabs.ts";
+import type * as CrashedTabs from "./crashed-tabs.ts";
+import type * as PageFullScreen from "./page-full-screen.ts";
 import type * as RefusedFiles from "./refused-files.ts";
 import type * as MenuCommands from "./menu-commands.ts";
 import type * as ViewMenu from "./view-menu.ts";
@@ -106,13 +108,15 @@ const {
 }: { filesToOpenFrom: typeof FileService.filesToOpenFrom; pathKey: typeof FileService.pathKey; createFileKeys: typeof FileService.createFileKeys; createFileRegistry: typeof FileService.createFileRegistry; readFileEntry: typeof FileService.readFileEntry; filesLanding: typeof FileService.filesLanding } = require("./file-service.ts");
 const { createDocClaims }: { createDocClaims: typeof DocClaims.createDocClaims } = require("./doc-claims.ts");
 const { createRecents }: { createRecents: typeof Recents.createRecents } = require("./recents.ts");
-const { createThemeChoice, backgroundColorFor, titleBarOverlayFor, boundsIfVisible, tornOffBounds }: { tornOffBounds: typeof WindowAppearance.tornOffBounds; createThemeChoice: typeof WindowAppearance.createThemeChoice; backgroundColorFor: typeof WindowAppearance.backgroundColorFor; titleBarOverlayFor: typeof WindowAppearance.titleBarOverlayFor; boundsIfVisible: typeof WindowAppearance.boundsIfVisible } = require("./window-appearance.ts");
+const { createThemeChoice, backgroundColorFor, titleBarOverlayFor, reachableBounds, boundsToSave, tabArea, tornOffBounds }: { tornOffBounds: typeof WindowAppearance.tornOffBounds; createThemeChoice: typeof WindowAppearance.createThemeChoice; backgroundColorFor: typeof WindowAppearance.backgroundColorFor; titleBarOverlayFor: typeof WindowAppearance.titleBarOverlayFor; reachableBounds: typeof WindowAppearance.reachableBounds; boundsToSave: typeof WindowAppearance.boundsToSave; tabArea: typeof WindowAppearance.tabArea } = require("./window-appearance.ts");
 const { createTabRegistry }: { createTabRegistry: typeof TabRegistry.createTabRegistry } = require("./tab-registry.ts");
 const { createTabSuspension }: { createTabSuspension: typeof TabSuspension.createTabSuspension } = require("./tab-suspension.ts");
 const { createRestoreNotice }: { createRestoreNotice: typeof RestoreNotice.createRestoreNotice } = require("./restore-notice.ts");
 const { isShareableName, MAX_SCRIPT_BYTES }: { isShareableName: typeof PrompterShare.isShareableName; MAX_SCRIPT_BYTES: typeof PrompterShare.MAX_SCRIPT_BYTES } = require("./prompter-share.ts");
 const { createCloseQuit }: { createCloseQuit: typeof CloseQuit.createCloseQuit } = require("./close-quit.ts");
 const { createUnreachableTabs }: { createUnreachableTabs: typeof UnreachableTabs.createUnreachableTabs } = require("./unreachable-tabs.ts");
+const { createCrashedTabs }: { createCrashedTabs: typeof CrashedTabs.createCrashedTabs } = require("./crashed-tabs.ts");
+const { createPageFullScreen }: { createPageFullScreen: typeof PageFullScreen.createPageFullScreen } = require("./page-full-screen.ts");
 const { createRefusedFilesNotice }: { createRefusedFilesNotice: typeof RefusedFiles.createRefusedFilesNotice } = require("./refused-files.ts");
 const { createMenuCommands }: { createMenuCommands: typeof MenuCommands.createMenuCommands } = require("./menu-commands.ts");
 const { viewMenuTemplate }: { viewMenuTemplate: typeof ViewMenu.viewMenuTemplate } = require("./view-menu.ts");
@@ -295,9 +299,6 @@ const TITLEBAR_H = 36;
 const MIN_WINDOW_W = 480;
 const MIN_WINDOW_H = 400;
 
-const CRASH_RELOAD_MAX = 2;
-const CRASH_RELOAD_WINDOW_MS = 60 * 1000;
-
 const TABSTRIP_ROOT = app.isPackaged
   ? path.join(APP_ROOT, "tabstrip")
   : path.join(__dirname, "tabstrip");
@@ -334,6 +335,7 @@ const voice = createVoiceComposition({
 });
 
 const closeConfirmedTabViews = new WeakSet<Electron.WebContentsView>();
+const pageFullScreen = createPageFullScreen({ windowsById });
 
 const {
   isQuitConfirmed, isClosing, isSessionEnding, sessionWritesAreFrozen, closeConfirmedWindows,
@@ -537,9 +539,16 @@ const shareSources = new WeakMap<Electron.WebContents, { id: string; record: Sha
 const sharedRecoveryAttempts = new WeakMap<DesktopMainTab, object>();
 
 const unreachableTabs = createUnreachableTabs({
-  WebContentsView, tabs, windowsById, fileKeys, tabOnFile, noteRecent: noteRecentDocumentAndPersist, restoreNotice, layoutWindow,
+  WebContentsView, background: backgroundColorForTheme, tabs, windowsById, fileKeys, tabOnFile,
+  noteRecent: noteRecentDocumentAndPersist, restoreNotice, layoutWindow,
   activateTab, createTab, destroyTabView, unindexTabSource, persistShellState, hasDraft: (id) => !!draftStore?.hasDraft(id),
   openView: (tab, w) => attachTabView(tab, w, createTabView())
+});
+
+const crashedTabs = createCrashedTabs({
+  WebContentsView, background: backgroundColorForTheme, windowsById,
+  closing: () => isQuitConfirmed() || isSessionEnding(),
+  payloadForSource, layoutWindow, activateTab, applyWindowTitle, pushShellState
 });
 
 const { hadPriorSession, isRestoringSession, restoreSessionAtLaunch, registerActivate } = createSessionRestore({
@@ -1179,12 +1188,12 @@ function backgroundColorForTheme() {
   return backgroundColorFor(nativeTheme.shouldUseDarkColors);
 }
 
-function visibleBounds(b: Electron.Rectangle | null | undefined) {
-  return boundsIfVisible(b, screen.getAllDisplays());
+function onScreenBounds(b: Electron.Rectangle | null | undefined) {
+  return reachableBounds(b, screen.getAllDisplays());
 }
 
-function savedBoundsIfVisible() {
-  return visibleBounds((primaryDesktopWindow(desktopState.read()) as NonNullable<ReturnType<typeof primaryDesktopWindow>>).bounds);
+function savedBoundsOnScreen() {
+  return onScreenBounds((primaryDesktopWindow(desktopState.read()) as NonNullable<ReturnType<typeof primaryDesktopWindow>>).bounds);
 }
 
 function titleBarOverlayColors() {
@@ -1193,7 +1202,7 @@ function titleBarOverlayColors() {
 
 function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof createDesktopStateStore>["read"]>["windows"][number], "windowId" | "bounds" | "maximized">> & Pick<Electron.BrowserWindowConstructorOptions, "x" | "y">): DesktopMainWindow {
   const spec = restoreSpec || {};
-  const saved = visibleBounds(normalizeBounds(spec.bounds)) || (windowsById.size ? null : savedBoundsIfVisible());
+  const saved = onScreenBounds(normalizeBounds(spec.bounds)) || (windowsById.size ? null : savedBoundsOnScreen());
   const iconPath = app.isPackaged ? undefined : path.join(APP_ROOT, "installer", "icon.ico");
 
   const win = new BrowserWindow({
@@ -1221,6 +1230,9 @@ function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof
     }
   });
 
+  // why: on a scaled display the constructor makes a framed window some pixels larger than asked, setBounds does not
+  if (saved) win.setBounds(saved);
+
   const windowId = mintUniqueWindowId(spec.windowId);
   const rec: DesktopMainWindow = {
     id: windowId,
@@ -1230,6 +1242,7 @@ function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof
     lastFocusedAt: Date.now(),
     boundsSaveTimer: null,
     bounds: saved ? { x: saved.x, y: saved.y, width: saved.width, height: saved.height } : null,
+    seenBounds: win.getBounds(),
     maximized: !!spec.maximized
   };
   windowsById.set(windowId, rec);
@@ -1258,6 +1271,11 @@ function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof
 
   win.on("resize", () => { layoutWindow(windowId); scheduleBoundsSave(windowId); });
   win.on("move", () => scheduleBoundsSave(windowId));
+  win.on("enter-full-screen", () => layoutWindow(windowId));
+  win.on("leave-full-screen", () => {
+    pageFullScreen.windowLeft(windowId);
+    layoutWindow(windowId);
+  });
   win.on("maximize", () => {
     rec.maximized = true;
     layoutWindow(windowId);
@@ -1265,11 +1283,13 @@ function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof
   });
   win.on("unmaximize", () => {
     rec.maximized = false;
-    if (!win.isDestroyed()) rec.bounds = win.getBounds();
+    noteBounds(rec);
     layoutWindow(windowId);
     persistShellState();
   });
 
+  win.on("close", saveFinalPlaces);
+  win.on("session-end", saveFinalPlaces);
   attachWindowClose(win, rec);
 
   win.on("closed", () => {
@@ -1298,6 +1318,7 @@ function windowRecordFor(windowId: string | null | undefined) {
 function forgetTab(tabId: string | undefined) {
   const tab = tabs.get(tabId);
   if (!tab) return;
+  pageFullScreen.leave(tabId);
   unindexTabSource(tab);
   if (tab.webContentsId !== null) {
     webContentsIdToTabId.delete(tab.webContentsId);
@@ -1316,6 +1337,7 @@ function forgetTab(tabId: string | undefined) {
     }
   }
   unreachableTabs.drop(tabId);
+  crashedTabs.drop(tabId);
   restoreNotice.retarget(tabId, w);
 }
 
@@ -1402,6 +1424,8 @@ function wireTabView(tab: DesktopMainTab, view: Electron.WebContentsView) {
     if (event.audible) void suspension.exclude(contents);
   });
   contents.on("will-navigate", () => { void suspension.exclude(contents); });
+  contents.on("enter-html-full-screen", () => pageFullScreen.entered(tab, contents));
+  contents.on("leave-html-full-screen", () => pageFullScreen.exited(tabId));
 
   contents.setWindowOpenHandler(({ url }) => {
     if (/^(https?|mailto):/i.test(url)) shell.openExternal(url);
@@ -1478,22 +1502,7 @@ function wireTabView(tab: DesktopMainTab, view: Electron.WebContentsView) {
       try { draftStore.hold(tabId); } catch { }
     }
 
-    const now = Date.now();
-    tab.reloadTimes = tab.reloadTimes.filter((t) => now - t < CRASH_RELOAD_WINDOW_MS);
-    const w = windowsById.get(tab.windowId);
-    const windowAlive = !!(w && !w.win.isDestroyed());
-    tab.ready = false;
-
-    if (tab.reloadTimes.length >= CRASH_RELOAD_MAX || !windowAlive || isQuitConfirmed() || isSessionEnding()) {
-      tab.crashedNotReloaded = true;
-      if (windowAlive) { applyWindowTitle(w); pushShellState(w.id); }
-      return;
-    }
-
-    tab.reloadTimes.push(now);
-    tab.crashedNotReloaded = false;
-    tab.pendingPayload = payloadForSource(tab.source);
-    try { contents.reload(); } catch { tab.crashedNotReloaded = true; }
+    crashedTabs.gone(tab, contents);
   });
 
   contents.on("did-navigate", () => {
@@ -1559,20 +1568,19 @@ function destroyTabView(tabId: string | undefined) {
 function layoutWindow(windowId: string) {
   const w = windowsById.get(windowId);
   if (!w || w.win.isDestroyed()) return;
-  const size = w.win.getContentBounds();
-  const height = Math.max(0, size.height - TITLEBAR_H);
+  const area = tabArea(w.win.getContentBounds(), w.win.isFullScreen(), TITLEBAR_H);
   for (const tabId of w.tabIds) {
     const tab = tabs.get(tabId);
     if (!tab) continue;
     const active = tabId === w.activeTabId;
-    if (unreachableTabs.cover(tab, w, active, { x: 0, y: TITLEBAR_H, width: size.width, height })) continue;
+    if (unreachableTabs.cover(tab, w, active, area) || crashedTabs.cover(tab, w, active, area)) continue;
     // why: every way a tab becomes the shown one lays its window out, so a deferred tab always gets its page here
     if (active && !tab.view) attachTabView(tab, w, createTabView());
     if (!tab.view || tab.view.webContents.isDestroyed()) continue;
     const contents = tab.view.webContents;
     if (active) {
       void suspension.wake(contents);
-      tab.view.setBounds({ x: 0, y: TITLEBAR_H, width: size.width, height });
+      tab.view.setBounds(area);
       restoreNotice.shown(tab);
     }
     tab.view.setVisible(active);
@@ -1607,10 +1615,12 @@ function activateTab(tabId: string | null | undefined) {
   const w = windowsById.get(tab.windowId);
   if (!w || w.win.isDestroyed()) return;
   w.activeTabId = tabId as string;
+  pageFullScreen.leaveOthers(w.id, tab.id);
   layoutWindow(w.id);
   applyWindowTitle(w);
   if (!TEST_MODE) {
-    try { tab.view?.webContents.focus(); } catch { }
+    const page = unreachableTabs.page(tab.id) ?? crashedTabs.page(tab.id) ?? tab.view;
+    try { page?.webContents.focus(); } catch { }
   }
   pushShellState(w.id);
 }
@@ -1631,9 +1641,22 @@ function scheduleBoundsSave(windowId: string) {
   w.boundsSaveTimer = setTimeout(() => {
     if (!w.win || w.win.isDestroyed()) return;
     w.maximized = w.win.isMaximized();
-    if (!w.maximized) w.bounds = w.win.getBounds();
+    noteBounds(w);
     persistShellState();
   }, 400);
+}
+
+function noteBounds(w: DesktopMainWindow) {
+  if (w.win.isDestroyed() || w.win.isMaximized() || w.win.isMinimized() || w.win.isFullScreen()) return false;
+  const { saved, seen } = boundsToSave(w.win.getBounds(), w.seenBounds, w.bounds);
+  const changed = saved !== w.bounds;
+  w.bounds = saved;
+  w.seenBounds = seen;
+  return changed;
+}
+
+function saveFinalPlaces() {
+  if (liveWindows().map(noteBounds).some(Boolean)) void persistShellState();
 }
 
 function shellStateForWindow(windowId: string) {
@@ -1805,6 +1828,7 @@ function moveTabToWindow(tabId: string, targetWindowId: string, index: number | 
   const from = windowsById.get(tab.windowId);
   const to = windowsById.get(targetWindowId);
   if (!from || !to || from === to || to.win.isDestroyed()) return false;
+  pageFullScreen.leave(tabId);
 
   const i = from.tabIds.indexOf(tabId);
   if (i !== -1) from.tabIds.splice(i, 1);
@@ -2612,8 +2636,8 @@ app.whenReady().then(async () => {
       w.win.setBackgroundColor(backgroundColorForTheme());
       try { w.win.setTitleBarOverlay(overlay); } catch { }
     }
-    for (const tab of tabs.values()) {
-      if (tab.view && !tab.view.webContents.isDestroyed()) tab.view.setBackgroundColor(backgroundColorForTheme());
+    for (const w of liveWindows()) {
+      for (const view of w.win.contentView.children) view.setBackgroundColor(backgroundColorForTheme());
     }
   });
 
@@ -2627,6 +2651,8 @@ app.whenReady().then(async () => {
     const url = webContents.getURL();
     const asking = details && typeof details.requestingUrl === "string" ? details.requestingUrl
       : (details && details.isMainFrame === false ? "" : url);
+    const fullScreenTab = permission === "fullscreen" ? tabs.get(webContentsIdToTabId.get(webContents.id)) : undefined;
+    if (fullScreenTab) pageFullScreen.asked(fullScreenTab);
     callback(APP_PAGE_RE.test(url) && APP_PAGE_RE.test(asking) && APP_PERMISSIONS.includes(permission));
   });
   session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
@@ -2644,6 +2670,7 @@ app.whenReady().then(async () => {
   registerActivate();
 });
 
+app.on("before-quit", saveFinalPlaces);
 registerQuitHandlers();
 
 }

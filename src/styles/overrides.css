@@ -272,6 +272,11 @@
 #rundown.is-min .rundown-toggle-label { width: auto; white-space: nowrap; }
 #rundown.is-min .rundown-toggle-face { padding: var(--space-2) var(--space-8); }
 #rundown.is-min .rundown-toggle svg { transform: none; }
+@media (min-width: 761px) {
+  #rundown { padding-right: calc(var(--rundown-toggle-w) + var(--space-20) + var(--space-8)); }
+  .rundown-toggle { right: var(--space-20); }
+  #rundown.is-min .rundown-toggle { padding-right: var(--space-20); }
+}
 @media (any-pointer: coarse) {
   #rundown.is-min { padding-top: 12px; padding-bottom: 12px; }
   #rundown.is-min .rundown-toggle-face { padding: var(--space-6) var(--space-10); }

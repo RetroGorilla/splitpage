@@ -7,7 +7,7 @@ import type { FlowDoc, FlowOutcome, FlowPorts, FlowPos, FlowRange } from "../../
 import { cleanText } from "../../core/text/runs.ts";
 import { hasFlowClipboardData } from "../../features/clipboard/flow-clip.ts";
 import { writerNarration } from "./native-narration-surfaces.ts";
-import { hasPastedWords, htmlWithEmojiText, pasteWriterText, PICTURE_NOT_ADDED_AFTER_SWITCH, readSharedWriterPaste } from "./native-shared-clipboard.ts";
+import { hasPastedWords, hasWordsBesidePictures, htmlWithEmojiText, pasteWriterText, PICTURE_NOT_ADDED_AFTER_SWITCH, readSharedWriterPaste } from "./native-shared-clipboard.ts";
 import type { NativeEditorRecords } from "./native-shared-records.ts";
 import { notices } from "./ports/effects.ts";
 import { writerControls } from "./writer.ts";
@@ -65,7 +65,7 @@ export function createWriterPaste(ports: WriterPastePorts) {
   }
 
   function paste(data: DataTransfer | null, range: FlowRange, spansBlocks: boolean): boolean {
-    if (!data || data.files?.length) return false;
+    if (!data || data.files?.length && !hasWordsBesidePictures(data)) return false;
     const text = ports.plainText(data);
     const structured = hasFlowClipboardData(data);
     if (structured && !ports.paintIsCurrent()) { refuseStale(); return true; }

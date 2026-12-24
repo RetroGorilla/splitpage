@@ -42,6 +42,7 @@ export interface DesktopMainWindow {
   lastFocusedAt: number;
   boundsSaveTimer: ReturnType<typeof setTimeout> | null;
   bounds: Electron.Rectangle | null;
+  seenBounds: Electron.Rectangle;
   maximized: boolean;
   closeKeepingDrafts?: boolean;
 }
