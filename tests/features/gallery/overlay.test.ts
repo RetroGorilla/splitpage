@@ -8,6 +8,7 @@ import type { GalleryOverlayPorts } from "../../../src/features/gallery/ports.ts
 import { startGalleryOverlay as mountOverlay, announceGalleryEdit, closeGalleryOverlay, openGalleryOverlay, refreshGalleryOverlay } from "../../../src/features/gallery/overlay.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 import { fakeActions, fakeDocument, fakeNotices, fakeOwnership, fakePreferenceChanges } from "../fakes.ts";
+import { fakeFade } from "../fake-fade.ts";
 
 const MODAL = '<div id="gallery-modal" hidden><h2 id="gallery-title"></h2><p id="gallery-summary"></p>' +
   '<button id="gallery-close"></button><div id="gallery-body"></div>' +
@@ -54,6 +55,31 @@ test("gallery overlay: opens over a scene's gallery read through the document po
   assert.deepEqual(picked, ["r1"]);
   closeGalleryOverlay();
   assert.equal(document.getElementById("gallery-modal")?.hidden, true);
+  owner.dispose();
+});
+
+test("gallery overlay: closing stops the players at once and keeps the pictures until the fade ends", async () => {
+  const { owner } = setup();
+  openGalleryOverlay("r1", 0, false);
+  const modal = document.getElementById("gallery-modal") as HTMLElement;
+  const body = document.getElementById("gallery-body") as HTMLElement;
+  const video = document.createElement("video");
+  let paused = 0;
+  video.pause = () => { paused++; };
+  body.append(video, document.createElement("iframe"));
+  const first = fakeFade(modal);
+  closeGalleryOverlay();
+  assert.deepEqual([modal.hidden, modal.inert, paused], [true, true, 1]);
+  assert.equal(body.querySelector("iframe"), null);
+  assert.ok(body.querySelector('[data-gact="add"]'), "the dialog keeps its size while it fades");
+  openGalleryOverlay("r1", 0, false);
+  await first.end();
+  assert.deepEqual([modal.hidden, modal.inert], [false, false]);
+  assert.ok(body.querySelector('[data-gact="add"]'), "a dialog opened again during the fade keeps its content");
+  const second = fakeFade(modal);
+  closeGalleryOverlay();
+  await second.end();
+  assert.equal(body.innerHTML, "");
   owner.dispose();
 });
 

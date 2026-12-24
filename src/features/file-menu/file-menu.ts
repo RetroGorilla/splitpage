@@ -5,6 +5,7 @@ import { savedStatusText, savedWhenText } from "../../../shared/clock.ts";
 import { sharedSaveStatus } from "../../application/save/status.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { NO_DESTINATION } from "../../application/transitions/ports.ts";
+import { setShown, whenFaded } from "../common/motion.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 
 let ports: FileMenuDropdownPorts | null = null;
@@ -221,7 +222,7 @@ function toggleFileMenu(force?: boolean, opts?: Parameters<FileMenuDropdownMount
     return;
   }
   const inside = menu.contains(document.activeElement);
-  menu.hidden = !open;
+  setShown(menu, open);
   if (backdrop) backdrop.hidden = !open;
   btn.setAttribute("aria-expanded", open ? "true" : "false");
   if (open) {
@@ -233,7 +234,7 @@ function toggleFileMenu(force?: boolean, opts?: Parameters<FileMenuDropdownMount
     if (opts.focusFirst) focusItemAt(0);
     else menu.focus({ preventScroll: true });
   } else {
-    closeSubmenus();
+    whenFaded(menu, () => { if (menu.hidden) closeSubmenus(); });
     if (inside || opts.returnFocus) btn.focus({ preventScroll: true });
   }
 }

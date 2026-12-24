@@ -1176,6 +1176,19 @@ body:has([role="menu"]:not([hidden]), .anchor-popover, .link-popover:not([hidden
   font-family: var(--font-body);
   transition: transform var(--dur-enter) var(--ease-enter);
 }
+.cmdk-backdrop[hidden] {
+  opacity: 0;
+  transition: opacity var(--dur-exit) var(--ease-exit),
+              display var(--dur-exit) allow-discrete;
+}
+.cmdk-backdrop[hidden] .cmdk-panel {
+  transform: translateY(-6px) scale(0.99);
+  transition: transform var(--dur-exit) var(--ease-exit);
+}
+@media (prefers-reduced-motion: reduce) {
+  .cmdk-backdrop[hidden],
+  .cmdk-backdrop[hidden] .cmdk-panel { transition: none; }
+}
 .cmdk-input-row {
   flex: none;
   display: flex;
@@ -1764,6 +1777,16 @@ button.stat-chip:hover { color: var(--text); border-color: var(--text-dim); }
   .tagging-help:not([hidden]) { opacity: 0; transform: translateY(8px); }
 }
 .tagging-help.is-covering { opacity: 0.12; pointer-events: none; }
+.tagging-help[hidden] {
+  opacity: 0;
+  transform: translateY(8px);
+  transition: opacity var(--dur-exit) var(--ease-exit),
+              transform var(--dur-exit) var(--ease-exit),
+              display var(--dur-exit) allow-discrete;
+}
+@media (prefers-reduced-motion: reduce) {
+  .tagging-help[hidden] { transition: none; }
+}
 @media (min-width: 481px) {
   body:has(> .tour-overlay:not([hidden])) .tagging-help { z-index: 161; }
 }
@@ -2528,6 +2551,27 @@ body:has(> .writer:not([hidden])) .tagging-help { z-index: 147; }
   background: var(--surface);
 }
 .beat-archive::backdrop { background: var(--backdrop); }
+.beat-archive[open], .beat-archive[open]::backdrop {
+  opacity: 1;
+  transition: opacity var(--dur-enter) var(--ease-enter),
+              transform var(--dur-enter) var(--ease-enter);
+}
+.beat-archive:not([open]), .beat-archive:not([open])::backdrop {
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity var(--dur-exit) var(--ease-exit),
+              transform var(--dur-exit) var(--ease-exit),
+              overlay var(--dur-exit) allow-discrete,
+              display var(--dur-exit) allow-discrete;
+}
+.beat-archive:not([open]) { transform: translateY(8px); }
+@starting-style {
+  .beat-archive[open], .beat-archive[open]::backdrop { opacity: 0; }
+  .beat-archive[open] { transform: translateY(8px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .beat-archive, .beat-archive::backdrop { transition: none !important; }
+}
 .beat-archive h2 { margin: 0 0 1rem; font-size: 1.2rem; }
 .beat-archive p { display: flex; align-items: center; gap: 1rem; border-top: 1px solid var(--border); padding-top: 1rem; }
 .beat-archive p span { flex: 1; overflow-wrap: anywhere; }

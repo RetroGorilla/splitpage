@@ -8,6 +8,7 @@ import { embeddableVideo } from "../../../shared/video-embed.ts";
 
 import type { UndoHold } from "../../application/editing/undo-control.ts";
 import { handleDialogKey } from "../common/dialog-focus.ts";
+import { setShown, whenFaded } from "../common/motion.ts";
 import { createGalleryZoom } from "./overlay-zoom.ts";
 import type { GalleryZoom } from "./overlay-zoom.ts";
 import type { GalleryOverlayMount, GalleryOverlayPorts } from "./ports.ts";
@@ -76,7 +77,7 @@ export function openGalleryOverlay(rowId: string | null, slot?: number, videosOn
   const shown = shownSlots(slots);
   if (shown.indexOf((view as GalleryView).sel) === -1) (view as GalleryView).sel = shown.length ? shown[0] as number : 0;
   (document.getElementById("gallery-body") as HTMLElement).innerHTML = "";
-  modal().hidden = false;
+  setShown(modal(), true);
   hold?.release();
   hold = (ports as OverlayPortUse).undo.hold();
   paint();
@@ -97,8 +98,12 @@ export function closeGalleryOverlay() {
   view = null;
   hold?.release();
   hold = null;
-  modal().hidden = true;
-  (document.getElementById("gallery-body") as HTMLElement).innerHTML = "";
+  const layer = modal();
+  const body = document.getElementById("gallery-body") as HTMLElement;
+  body.querySelectorAll("video").forEach(video => { video.pause(); });
+  body.querySelectorAll("iframe").forEach(player => { player.remove(); });
+  setShown(layer, false);
+  whenFaded(layer, () => { if (layer.hidden) body.innerHTML = ""; });
   const back = returnFocus && returnFocus.isConnected && returnFocus !== document.body ? returnFocus
     : document.querySelector<HTMLElement>('#rows .scene-gallery[data-id="' + cssAttr(rowId) + '"] .scene-gallery-tile');
   if (back) back.focus({ preventScroll: true });
