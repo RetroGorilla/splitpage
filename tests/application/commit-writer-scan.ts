@@ -2,6 +2,7 @@ import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { shareSourceFiles } from "../../tools/ts-fixtures.mjs";
 
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const SOURCE = "src";
@@ -63,7 +64,7 @@ export function commitWriterInventory(rules: WriterScanRules, probes?: Readonly<
     target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext,
     allowImportingTsExtensions: true
   };
-  const host = ts.createCompilerHost(options);
+  const host = shareSourceFiles(ts.createCompilerHost(options), options);
   const read = host.readFile;
   const exists = host.fileExists;
   host.readFile = path => overrides.get(canonical(path)) ?? read(path);
