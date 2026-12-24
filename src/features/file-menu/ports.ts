@@ -123,7 +123,7 @@ export interface FileMenuDropdownMount extends FileMenuControls {
 
 export interface FileMenuDropdownPorts {
   readonly entry: DocumentEntryAdmission;
-  readonly openingActivity: Pick<DocumentOpeningActivity, "track">;
+  readonly openingActivity: Pick<DocumentOpeningActivity, "track" | "ticket">;
   readonly document: Pick<DocumentReader, "current">;
   readonly place: Pick<DocumentPlace, "home" | "writtenOut">;
   readonly desktop: () => boolean;

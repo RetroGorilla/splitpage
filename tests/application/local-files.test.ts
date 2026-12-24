@@ -2,6 +2,8 @@ import type { MalformedDesktopReply, DesktopPort } from "../../src/adapters/desk
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createLocalFilesOwner } from "../../src/application/transitions/local-files.ts";
+import { createOperations } from "../../src/application/session/operation.ts";
+import { createOpeningTickets } from "../../src/application/transitions/opening-ticket.ts";
 import type { LocalFilesOwner, LocalFilesOwnerPorts } from "../../src/application/transitions/local-files-ports.ts";
 import type { SaveOutcome } from "../../src/application/save/coordinator.ts";
 import type { FileWriteInFlight } from "../../src/application/save/save-state.ts";
@@ -21,8 +23,11 @@ function harness() {
   const notices = fakeNotices();
   const state = { permission: "granted", dirty: false, epoch: 1, changes: 0 };
   const owner: LocalFilesOwner = createLocalFilesOwner();
+  const operations = createOperations({ session: { epoch: () => state.epoch, generation: () => state.changes },
+    document: { id: () => doc.docId }, destination: { identity: location.home, generation: () => 0 } });
+  const tickets = createOpeningTickets(operations, () => state.changes, () => {});
   const ports: LocalFilesOwnerPorts = {
-    opening: { track: work => work() },
+    opening: { track: work => work(), ticket: tickets.begin },
     entry: { before: () => null },
     capability: MAY_EDIT,
     document: { current: () => doc },
@@ -81,7 +86,7 @@ const READ_PROJECT = ["beginBusy", "parse", "endBusy"];
 for (const parsed of [false, true]) test("C8 direct file source refuses before starting " + (parsed ? "parsed adoption" : "parsing or opening metadata"), async () => {
   const h = harness(); let tracked = 0;
   const stop = h.owner.startLocalFiles({ ...h.ports, entry: { before: () => ({ refused: "buffer-composition" }) },
-    opening: { track: work => { tracked++; return work(); } } });
+    opening: { ...h.ports.opening, track: work => { tracked++; return work(); } } });
   try {
     const state = migrateRows({ title: "Parsed", rows: [] }, fakeMigration().ports);
     assert.equal(await h.owner.projectFileSource().open({ kind: "file", file: h.file,
@@ -574,7 +579,7 @@ for (const elsewhere of [false, true]) {
       await settledTurns();
       if (elsewhere) { h.state.epoch++; h.location.setHome("none"); }
       h.finish(0, SAVE_LANDED);
-      assert.deepEqual(await Promise.all(openings), [!elsewhere, false, false]);
+      assert.deepEqual(await Promise.all(openings), [false, false, !elsewhere]);
       assert.deepEqual(h.notices.shown.map(({ message }) => message), elsewhere
         ? Array.from({ length: 3 }, () => "Pilot.csv was not opened again — the script on screen changed while it was being saved.") : []);
     } finally { stop(); }

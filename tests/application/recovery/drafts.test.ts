@@ -100,8 +100,10 @@ function harness(start: { running?: boolean; unsaved?: boolean; hasDraft?: boole
     recovery: {
       draftResume: () => resume,
       desktopDrafts: () => desktop,
-      captureRestore: () => ({ epoch: 0, docId: null, destination: null, destinationGeneration: 0, generation: 0 }),
-      stillRestoring: () => true,
+      openingTicket: () => {
+        const edits = state.editSeq;
+        return { signal: new AbortController().signal, check: (protect) => protect && edits !== state.editSeq ? "edited" : null };
+      },
       applyStashedWork: () => { throw new Error("no stash"); }
     },
     documentState: { notify: () => { log.push("notify"); } }
@@ -674,7 +676,10 @@ function undoPointWorld(meanwhile: (h: ReturnType<typeof harness>) => void = () 
     documents: { open: () => { calls.push("open"); return Promise.resolve(true); } },
     recovery: {
       ...h.ports.recovery,
-      stillRestoring: () => owned,
+      openingTicket: () => {
+        const ticket = h.ports.recovery.openingTicket();
+        return { ...ticket, check: (protect) => owned ? ticket.check(protect) : "superseded" };
+      },
       applyStashedWork: (state, _override, options) => {
         calls.push("merge:" + String((options?.["undoPointKept"] as { id?: string } | null | undefined)?.id) + ":" + String(options?.["awaitUndoPoint"]));
         return { state, report: null, snapshot: null };

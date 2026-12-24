@@ -37,7 +37,7 @@ const { flushDraftNow } = await import("../bootstrap/wiring/recovery-owners.ts")
 const { bytesForSync, createMemoryBackend, ensureBytes, has, internDataUrl, isDurableSync, persist, setBackend: setBlobBackend } = await import("../adapters/storage/02c-blobs.ts");
 const { addGalleryPicture } = await import("../core/document/gallery.ts");
 const homeModule = await import("../bootstrap/wiring/location-owner.ts");
-const { openDocument, keepSnapshot } = await import("../bootstrap/wiring/transition-owners.ts");
+const { documentOpenings, openDocument, keepSnapshot } = await import("../bootstrap/wiring/transition-owners.ts");
 const { historyOwner } = await import("../bootstrap/wiring/history.ts");
 
 const require = createRequire(import.meta.url);
@@ -383,7 +383,7 @@ async function withHeldDraftStore({ original, mine, originKind = "file" }) {
   };
 }
 
-bothEditors("K1-first-save", "a Save picker answered after the desktop startup draft restores still saves the fresh script", (t) => cleanly(async () => {
+bothEditors("K1-first-save", "a desktop startup draft stays available when the editor is used while it is being taken", (t) => cleanly(async () => {
     mockClock(t);
     useDocument(script("Untitled", { docId: idOf("2") }));
     homeModule.setHome("none");
@@ -398,6 +398,7 @@ bothEditors("K1-first-save", "a Save picker answered after the desktop startup d
     window.__desktopTest.setBackend(desk.fake);
     const restoring = takeDesktopDraft({
       taker: async () => { await gates.pass("take"); return desk.take(); },
+      ticket: documentOpenings.ticket,
       applyDraft: applyTakenDraft
     }).resume(() => true);
     let saving;
@@ -408,19 +409,15 @@ bothEditors("K1-first-save", "a Save picker answered after the desktop startup d
       await gates.arrived("picker");
       typeInto("Typed after Save was pressed.");
       gates.release("take");
-      assert.equal(await restoring, "applied");
-      assert.equal(currentDocument().title, mine.title);
-      const home = homeModule.currentHome();
+      assert.equal(await restoring, "kept");
+      assert.equal(currentDocument().docId, fresh);
       gates.release("picker");
-      assert.deepEqual(await saving, { kind: "obsolete", here: false });
+      assert.equal((await saving).kind, "saved");
       const stored = JSON.parse(new TextDecoder().decode((await desk.fake.readFile(picked.id)).bytes));
       assert.equal(stored.docId, fresh);
-      assert.equal(stored.rows[0].audioText, "Fresh text typed during startup.");
-      assert.equal(currentDocument().docId, mine.docId);
-      assert.equal(homeModule.currentHome(), home);
-      assert.equal(home.kind, "none");
-      assert.equal(unsavedChanges(), true);
-      assert.ok(toasts().includes("Saved the previous script to fresh.splitpage"));
+      assert.equal(currentDocument().docId, fresh);
+      assert.equal(homeModule.currentHome().kind, "file");
+      assert.match(currentDocument().rows[0].audioText, /Typed after Save was pressed\./);
     } finally {
       gates.releaseAll("take");
       gates.releaseAll("picker");

@@ -3,6 +3,7 @@ import type { LocalFileOpening } from "../../application/transitions/local-files
 import { createOperations } from "../../application/session/operation.ts";
 import type { OperationContext, Operations } from "../../application/session/operation.ts";
 import { createDocumentSources } from "../../application/transitions/sources.ts";
+import { createOpeningTickets } from "../../application/transitions/opening-ticket.ts";
 import type { DocumentSource, DocumentSources } from "../../application/transitions/sources.ts";
 import { createTransitions } from "../../application/transitions/transitions.ts";
 import type { Transitions } from "../../application/transitions/transitions.ts";
@@ -11,7 +12,7 @@ import { migrateRows } from "../document-ports.ts";
 import { currentHome } from "./location-owner.ts";
 import { previousNotSaved } from "../../application/save/file-conflict.ts";
 import { notices } from "./ports/effects.ts";
-import { confirmedGeneration, fileConflicts, saveBeforeLeaving, unsavedChanges } from "./save-owners.ts";
+import { confirmedGeneration, fileConflicts, saveBeforeLeaving, saveChanges, unsavedChanges } from "./save-owners.ts";
 import { holdSessionCommands, liveSession, onDocumentReplaced, sharedSession } from "./session-owner.ts";
 import { documentEntry } from "./ports/document-entry.ts";
 import { entryCapabilities } from "./ports/capabilities.ts";
@@ -46,6 +47,7 @@ interface Started {
   readonly history: HistoryPort;
   readonly settle: () => void;
   readonly openings: Set<PendingOpening>;
+  readonly tickets: ReturnType<typeof createOpeningTickets>;
   readonly openingLifetime: { controller: AbortController | null };
   readonly beforeFileReplacement: () => void;
 }
@@ -126,17 +128,20 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     history: ports.history,
     settle,
     openings: new Set<PendingOpening>(),
+    tickets: createOpeningTickets(operations, saveChanges, settle),
     openingLifetime: { controller: null },
     beforeFileReplacement: () => { beforeFileReplacement?.(); }
   });
   started = mine;
   const releaseEpoch = onDocumentReplaced(() => {
+    mine.tickets.invalidate();
     invalidateOpeningLifetime(mine);
     const epoch = liveSession().epoch();
     for (const context of mine.openings) if (context.epoch !== epoch) context.finish();
   });
   return function () {
     releaseEpoch();
+    mine.tickets.invalidate();
     invalidateOpeningLifetime(mine);
     for (const context of mine.openings) context.finish();
     if (started === mine) started = null;
@@ -184,6 +189,7 @@ export function captureDocumentOpeningLifetime(): { readonly signal: AbortSignal
 
 export const documentOpenings: DocumentOpeningActivity = {
   openingPending: () => started !== null && started.openings.size > 0,
+  ticket: () => running().tickets.begin(),
   track: work => {
     const mine = running();
     let resolveOpening = (): void => {};

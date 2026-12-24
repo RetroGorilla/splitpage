@@ -5,7 +5,7 @@ import type { DocumentOpening } from "../../../application/transitions/sources.t
 
 export const opening: DocumentOpening = { open: (source) => openDocument(source) };
 export const openingStatus: Pick<DocumentOpeningActivity, "openingPending"> = { openingPending: documentOpenings.openingPending };
-export const openingActivity: Pick<DocumentOpeningActivity, "track"> = { track: documentOpenings.track };
+export const openingActivity: Pick<DocumentOpeningActivity, "track" | "ticket"> = { track: documentOpenings.track, ticket: documentOpenings.ticket };
 
 export const history: HistoryPort = { keep: (label, doc) => keepSnapshot(label, doc) };
 

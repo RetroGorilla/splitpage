@@ -1,11 +1,10 @@
 import type { OpenBoxNames, WriteOpenBoxes } from "../editing/open-boxes.ts";
 import type { NoticePort } from "../effects/ports.ts";
-import type { OpenedProjectState } from "../formats/project-file-services.ts";
+import type { OpenedProjectState, ProjectReadAdmission } from "../formats/project-file-services.ts";
 import type { DocumentPlace } from "../location/document-place.ts";
 import type { DocumentReader } from "../session/document-reader.ts";
 import type { StandaloneDocumentSession } from "../session/document-session.ts";
-import type { OperationContext } from "../session/operation.ts";
-import type { DocumentDestination, HistoryPort } from "../transitions/ports.ts";
+import type { DocumentDestination, HistoryPort, OpeningTicket } from "../transitions/ports.ts";
 import type { Transitions } from "../transitions/transitions.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import type { MergedStates } from "../../core/merge-states.ts";
@@ -50,14 +49,14 @@ export type DraftOpening = {
   readonly file: unknown;
   readonly handle: unknown;
   readonly parsed: OpenedProjectState;
+  readonly ticket: OpeningTicket;
   readonly options: { readonly skipSnapshot: boolean; readonly silent: boolean };
 };
 
 export interface DraftRecovery {
   readonly draftResume: () => DraftResume;
   readonly desktopDrafts: () => DesktopDraftStore;
-  readonly captureRestore: () => OperationContext;
-  readonly stillRestoring: (ctx: OperationContext) => boolean;
+  readonly openingTicket: () => OpeningTicket;
   readonly applyStashedWork: ApplyStashedWork<ValidatedDocument, MergedStates>;
 }
 
@@ -89,7 +88,7 @@ export interface DraftsPorts {
   };
   readonly files: {
     readonly handle: (entry: unknown) => DraftFileHandle;
-    readonly parse: (file: unknown) => Promise<DraftParsedFile | null>;
+    readonly parse: (file: unknown, admission: ProjectReadAdmission) => Promise<DraftParsedFile | null>;
   };
   readonly recovery: DraftRecovery;
   readonly documentState: { readonly notify: () => void };
@@ -99,7 +98,7 @@ export interface DraftsMount {
   readonly flush: (opts?: { readonly keep?: boolean } | null) => Promise<DraftFlush>;
   readonly noteChange: () => void;
   readonly taker: DesktopDraftStore["taker"];
-  readonly applyTaken: (taken: unknown) => Promise<string>;
+  readonly applyTaken: (taken: unknown, ticket?: OpeningTicket) => Promise<string>;
   readonly openUnsavedCopy: (doc: ValidatedDocument, keepLabel: string, notice: string) => void;
   readonly detachRefusal: () => DraftDetachRefusal | null;
   readonly detachSource: () => DraftDetach;

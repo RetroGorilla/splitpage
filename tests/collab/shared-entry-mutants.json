@@ -31,13 +31,13 @@
     {
       "label": "automatic resume parses after its file read became shared",
       "file": "src/application/transitions/local-files.ts",
-      "find": "  if (!active || !permitted()) return;\n  try {\n    await openProjectFile",
-      "replace": "  if (!active) return;\n  try {\n    await openProjectFile"
+      "find": "if (!file || !readingNow() || !asked.permitted() || ports.entry.before()) return false;",
+      "replace": "if (!file || !readingNow() || ports.entry.before()) return false;"
     },
     {
       "label": "automatic resume omits its check from project and import parsing",
       "file": "src/application/transitions/local-files.ts",
-      "find": "{ resumed: true }, turn);",
+      "find": "{ resumed: true }, { permitted, notSaved: null });",
       "replace": "{ resumed: true });"
     },
     {
@@ -205,8 +205,8 @@
     {
       "label": "desktop open-with drops its opening token",
       "file": "src/features/desktop/desktop.ts",
-      "find": "mine.opening.track(() => handle.getFile().then(function (file) {",
-      "replace": "((work) => work())(() => handle.getFile().then(function (file) {",
+      "find": "mine.opening.track(() => mine.documents.open({ kind: \"file\", read, handle, ticket }).catch(function () {",
+      "replace": "((work) => work())(() => mine.documents.open({ kind: \"file\", read, handle, ticket }).catch(function () {",
       "tests": [
         "tests/bootstrap/shared-entry-paths.test.ts"
       ]

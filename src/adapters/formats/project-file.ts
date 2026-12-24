@@ -1,4 +1,4 @@
-import type { InertElement, OpenedProjectState, ProjectFileServices } from "../../application/formats/project-file-services.ts";
+import type { InertElement, OpenedProjectState, ProjectFileServices, ProjectReadAdmission } from "../../application/formats/project-file-services.ts";
 import { projectFileServices } from "../../application/formats/project-file-services.ts";
 import type { ExportAssets } from "../../application/export/assets.ts";
 import type { GalleryOverflow, ReportGalleryOverflow } from "../../core/document/gallery.ts";
@@ -45,6 +45,7 @@ type ParsedProjectFile =
 interface ProjectFileOptions {
   readonly noAsk?: boolean | undefined;
   readonly reading?: (() => boolean) | undefined;
+  readonly admission?: ProjectReadAdmission | undefined;
 }
 
 interface ReadableFile {
@@ -405,7 +406,7 @@ export async function applyMarkdownProject(proj: MarkdownProject, opts?: Project
   if (proj.table.length === s.rows.length) {
     s.rows = rowsFromMarkdownTable(s, proj.table, services, pictures);
   } else if (!(opts && opts.noAsk)) {
-    const choice = await services.askMarkdownRows(s.rows.length, proj.table.length);
+    const choice = await services.askMarkdownRows(s.rows.length, proj.table.length, opts?.admission);
     if (choice === "cancelled") return null;
     if (choice === "table") s.rows = rowsFromMarkdownTable(s, proj.table, services, pictures);
   }

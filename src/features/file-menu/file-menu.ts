@@ -308,16 +308,20 @@ function openRecentFile(fileId: string | null, shared: boolean): Promise<void> {
 
 async function readRecentFile(fileId: string, shared: boolean) {
   const mounted = activeMount;
-  let handle;
-  let file;
+  const ticket = (ports as FileMenuDropdownPorts).openingActivity.ticket();
+  let opened: unknown = false;
   try {
     const r = await (ports as FileMenuDropdownPorts).recents.routeOpen({ kind: shared ? "shared" : "file", fileId });
     if (activeMount !== mounted) return;
     if (!r || r.where !== "this-tab") return;
     const entry = await (ports as FileMenuDropdownPorts).recents.read(fileId);
     if (activeMount !== mounted) return;
-    handle = (ports as FileMenuDropdownPorts).recentHandle(entry);
-    file = await handle.getFile();
+    const handle = (ports as FileMenuDropdownPorts).recentHandle(entry);
+    const read = async () => {
+      const file = await handle.getFile();
+      return activeMount === mounted ? file : null;
+    };
+    opened = await (ports as FileMenuDropdownPorts).opening.open({ kind: "file", read, handle, ticket });
   } catch (e) {
     if (activeMount !== mounted) return;
     (ports as FileMenuDropdownPorts).recents.openFailed();
@@ -325,10 +329,7 @@ async function readRecentFile(fileId: string, shared: boolean) {
       "That file isn't there any more — it may have been moved or deleted.", "warn");
     return;
   }
-  if (activeMount !== mounted) return;
-  let opened: unknown = false;
-  try { opened = await (ports as FileMenuDropdownPorts).opening.open({ kind: "file", file: file, handle: handle }); }
-  finally { if (opened === false && activeMount === mounted) (ports as FileMenuDropdownPorts).recents.openFailed(); }
+  if (opened === false && activeMount === mounted) (ports as FileMenuDropdownPorts).recents.openFailed();
 }
 
 function startNewScript() {

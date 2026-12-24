@@ -102,10 +102,12 @@ function initDesktop() {
       if (!current(requestId)) return;
       if (mine.entry.before()) { mine.documentState.settled(); return; }
       const handle = mine.makeHandle(entry);
-      mine.opening.track(() => handle.getFile().then(function (file) {
-        if (!current(requestId)) return false;
-        return mine.documents.open({ kind: "file", file: file, handle: handle });
-      }).catch(function () {
+      const ticket = mine.opening.ticket();
+      const read = async () => {
+        const file = await handle.getFile();
+        return current(requestId) ? file : null;
+      };
+      mine.opening.track(() => mine.documents.open({ kind: "file", read, handle, ticket }).catch(function () {
         if (current(requestId)) mine.notices.show("Could not open " + ((entry && entry.name) || "that file") + ".", "error");
       }).then(() => { if (current(requestId)) mine.documentState.settled(); }));
     }

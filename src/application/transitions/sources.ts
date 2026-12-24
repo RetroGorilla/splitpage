@@ -1,6 +1,13 @@
 import type { LocalFileData } from "../files/local-file-access.ts";
+import type { OpeningTicket } from "./ports.ts";
 export interface DocumentOpening {
-  readonly open: (opening: { readonly kind: "file"; readonly file: LocalFileData; readonly handle: unknown }) => Promise<unknown>;
+  readonly open: (opening: {
+    readonly kind: "file";
+    readonly handle: unknown;
+    readonly file?: LocalFileData;
+    readonly read?: () => Promise<LocalFileData | null>;
+    readonly ticket?: OpeningTicket;
+  }) => Promise<unknown>;
 }
 
 export interface DocumentSource<O, A = unknown> {

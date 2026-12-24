@@ -11,6 +11,10 @@ export interface OpenedProjectState {
 }
 
 export type MarkdownRowChoice = "table" | "keep" | "cancelled";
+export interface ProjectReadAdmission {
+  readonly signal: AbortSignal;
+  readonly permitted: () => boolean;
+}
 
 export interface InertElement {
   readonly textContent: string | null;
@@ -26,7 +30,7 @@ export interface ProjectFileServices {
   readonly sanitizeHtml: (html: string) => string;
   readonly tagFieldOccurrences: (html: string, phrase: string, cat: string, name: string, countOnly: boolean) => { readonly hits: number; readonly html: string };
   readonly inertBody: (html: string) => InertPage;
-  readonly askMarkdownRows: (blockRows: number, tableRows: number) => Promise<MarkdownRowChoice>;
+  readonly askMarkdownRows: (blockRows: number, tableRows: number, admission?: ProjectReadAdmission) => Promise<MarkdownRowChoice>;
 }
 
 const SERVICES: readonly (keyof ProjectFileServices)[] = Object.freeze(["migrateRows", "migrateDocument", "sanitizeHtml", "tagFieldOccurrences", "inertBody", "askMarkdownRows"]);

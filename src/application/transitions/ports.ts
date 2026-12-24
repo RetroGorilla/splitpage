@@ -50,6 +50,12 @@ export interface DocumentEntryAdmission {
 export interface DocumentOpeningActivity {
   readonly track: <T>(work: () => T) => T;
   readonly openingPending: () => boolean;
+  readonly ticket: () => OpeningTicket;
+}
+
+export interface OpeningTicket {
+  readonly signal: AbortSignal;
+  readonly check: (protectEdits?: boolean) => "superseded" | "edited" | null;
 }
 
 export interface TransitionPorts<D> {

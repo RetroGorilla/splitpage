@@ -27,10 +27,15 @@ export const OPENING_ASKED: OpeningAsk = Object.freeze({ permitted: function () 
 export function createReadNotices(busy: LocalFilesOwnerPorts["notices"]["busy"]) {
   const reads = new Set<unknown>();
   return {
-    begin: function (label: string): () => void {
+    begin: function (label: string, signal?: AbortSignal): () => void {
       const token = busy.begin(label);
       reads.add(token);
-      return function () { if (reads.delete(token)) busy.end(token); };
+      const finish = function () {
+        signal?.removeEventListener("abort", finish);
+        if (reads.delete(token)) busy.end(token);
+      };
+      signal?.addEventListener("abort", finish, { once: true });
+      return finish;
     },
     end: function () {
       reads.forEach(token => busy.end(token));

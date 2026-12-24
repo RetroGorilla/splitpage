@@ -104,7 +104,7 @@ test("shared reload refuses the project and import routes before conflict, desti
   const unused = recorder(calls);
   const notices = fakeNotices();
   const ports: LocalFilesOwnerPorts = {
-    opening: { track: work => work() },
+    opening: { track: work => work(), ticket: unused("opening ticket") },
     entry: { before: () => null },
     capability: SHARED, document: { current: unused("current") }, session: { epoch: unused("epoch"), noteAbsorbedDirty: unused("dirty"), noteReload: unused("reload") },
     transitions: { open: unused("open") }, history: { keep: unused("snapshot") }, saving: { confirmSavedNow: unused("confirm") }, saves: { unsaved: unused("unsaved"), changes: unused("changes") }, writes: { inFlight: unused("writes"), onWritten: unused("watch writes") }, timers: { start: unused("timer"), stop: unused("timer") }, settleInput: unused("settleInput"),

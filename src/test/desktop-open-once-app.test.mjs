@@ -1,4 +1,5 @@
 import { bootApp, closeApp, rewireRunningApp } from "./_app-boot.mjs";
+import { replaceNarration, testOnBothEditors } from "./_m4-solo.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 
@@ -13,6 +14,9 @@ const { localFilesOwner } = await import("../bootstrap/wiring/local-files.ts");
 const { historyOwner } = await import("../bootstrap/wiring/history.ts");
 const { currentDocument } = await import("../bootstrap/wiring/session-owner.ts");
 const { fileHome } = await import("../bootstrap/wiring/location-owner.ts");
+const { requestSave } = await import("../bootstrap/wiring/save-owners.ts");
+const { documentOpenings } = await import("../bootstrap/wiring/transition-owners.ts");
+const { toggleFileMenu, toggleSubmenu } = await import("../bootstrap/wiring/file-menu-controls.ts");
 
 after(() => { restoreDesktop(); closeApp(); });
 
@@ -106,4 +110,36 @@ test("a blank tab answered this tab opens the chosen file itself, once", async (
   assert.deepEqual(fake._lastRoute, { kind: "file", fileId: id });
   await until(() => opened().length > 0);
   await assertOpenedOnce(docId);
+});
+
+for (const recent of [false, true]) testOnBothEditors((recent ? "Recent" : "Desktop Open With") + " notices a save during its first file read", async t => {
+  const { fake, id } = await blankDesktopTab(recent ? "8" : "9");
+  fake._fireOpenFile(id);
+  await until(() => fileHome()?.handle?._desktopId === id);
+  const oldHome = fileHome();
+  const read = fake.readFile.bind(fake);
+  const { promise: arrived, resolve: arrive } = Promise.withResolvers();
+  const { promise: released, resolve: release } = Promise.withResolvers();
+  let calls = 0;
+  t.after(release);
+  t.mock.method(fake, "readFile", async fileId => {
+    const snapshot = await read(fileId);
+    if (++calls === (recent ? 2 : 1)) { arrive(); await released; }
+    return snapshot;
+  });
+  if (recent) {
+    fake._addRecent(id, "scene.splitpage");
+    toggleFileMenu(true);
+    toggleSubmenu("recent", true);
+    const item = () => document.querySelector(`[data-recent-id="${id}"]`);
+    await until(item);
+    item().click();
+  } else fake._fireOpenFile(id);
+  await arrived;
+  replaceNarration("Saved during the initial read");
+  assert.equal((await requestSave({ kind: "save" })).kind, "saved");
+  release();
+  await until(() => !documentOpenings.openingPending());
+  assert.notEqual(fileHome(), oldHome);
+  assert.equal(currentDocument().rows[0].audioText, "Saved during the initial read");
 });

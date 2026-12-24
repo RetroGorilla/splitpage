@@ -3,8 +3,12 @@ import { after } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
 import { openSoloDocument, replaceNarration, testOnBothEditors } from "./_m4-solo.mjs";
+import { image } from "./golden-helpers.mjs";
+import { blobStore } from "../adapters/storage/02c-blobs.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
+import { applyTakenDraft } from "../bootstrap/wiring/drafts.ts";
 import { localFilesOwner, mountLocalFilesFeature, stopLocalFilesFeature } from "../bootstrap/wiring/local-files.ts";
+import { currentHome } from "../bootstrap/wiring/location-owner.ts";
 import { requestSave, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { documentTransitions, openDocument } from "../bootstrap/wiring/transition-owners.ts";
@@ -37,7 +41,7 @@ localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, 
 await bootApp();
 after(closeApp);
 
-testOnBothEditors("the order of competing opens still follows completion of their reads", async t => {
+testOnBothEditors("the newest open wins even when the older read finishes last", async t => {
   openSoloDocument(migrateRows(script("Current")));
   const slow = project("Slow");
   const read = holdRead(slow);
@@ -47,8 +51,8 @@ testOnBothEditors("the order of competing opens still follows completion of thei
   assert.equal(await open(project("Fast")), true);
   assert.equal(currentDocument().title, "Fast");
   read.release();
-  assert.equal(await first, true);
-  assert.equal(currentDocument().title, "Slow");
+  assert.equal(await first, false);
+  assert.equal(currentDocument().title, "Fast");
   assert.ok(currentDocument().rows[0].imageRef);
 });
 
@@ -66,7 +70,7 @@ testOnBothEditors("edits made while reading a broken project stay in the live sc
   assert.match(document.getElementById("toast-host").textContent, /Broken\.splitpage doesn't look like a Splitpage file/);
 });
 
-testOnBothEditors("a restore can land while a file is still being read", async t => {
+testOnBothEditors("a restore while a file is being read keeps the restored script", async t => {
   const original = migrateRows(script("Current"));
   openSoloDocument(original);
   const file = project("From file");
@@ -77,8 +81,82 @@ testOnBothEditors("a restore can land while a file is still being read", async t
   documentTransitions().restore({ from: { raw: { ...original, title: "Restored" } } });
   assert.equal(currentDocument().title, "Restored");
   read.release();
-  assert.equal(await opening, true);
-  assert.equal(currentDocument().title, "From file");
+  assert.equal(await opening, false);
+  assert.equal(currentDocument().title, "Restored");
+});
+
+function holdDigest(t, count = 1) {
+  const subtle = globalThis.crypto.subtle;
+  const digest = subtle.digest.bind(subtle);
+  const gates = Array.from({ length: count }, () => {
+    const { promise: arrived, resolve: arrive } = Promise.withResolvers();
+    const { promise: released, resolve: release } = Promise.withResolvers();
+    t.after(release);
+    return { arrive, arrived, release, released };
+  });
+  let next = 0;
+  t.mock.method(subtle, "digest", async (...args) => {
+    if (args[1].byteLength === 68) {
+      const gate = gates[next++];
+      if (gate) { gate.arrive(); await gate.released; }
+    }
+    return digest(...args);
+  });
+  return gates;
+}
+
+async function openDisk() {
+  const disk = createHeldFileHandle({ name: "Picture.splitpage", text: JSON.stringify(script("Picture", PNG)) });
+  assert.equal(await openDocument({ kind: "file", file: await disk.handle.getFile(), handle: disk.handle }), true);
+  return disk;
+}
+
+for (const failedSave of [false, true]) testOnBothEditors("reload keeps typing during verification" + (failedSave ? " after a save fails" : ""), async t => {
+  openSoloDocument(migrateRows(script("Current")));
+  const disk = await openDisk();
+  const [held] = holdDigest(t);
+  const reloading = localFilesOwner().reloadProjectFromDisk();
+  await held.arrived;
+  replaceNarration("Words that must stay unsaved");
+  if (failedSave) {
+    disk.failNext("close", new Error("Disk full"));
+    assert.equal((await requestSave({ kind: "save" })).kind, "failed");
+  }
+  held.release();
+  await reloading;
+  assert.equal(currentDocument().rows[0].audioText, "Words that must stay unsaved");
+  assert.equal(unsavedChanges(), true);
+  assert.match(document.getElementById("toast-host").textContent, /not reloaded/);
+});
+
+testOnBothEditors("a save before a reread does not allow reload to replace subsequent edits", async t => {
+  openSoloDocument(migrateRows(script("Current")));
+  const disk = await openDisk();
+  replaceNarration("First edit to be saved");
+  const [first, second] = holdDigest(t, 2);
+  const reloading = localFilesOwner().reloadProjectFromDisk();
+  await first.arrived;
+  assert.equal((await requestSave({ kind: "save" })).kind, "saved");
+  first.release();
+  await second.arrived;
+  replaceNarration("Second edit stays in the editor");
+  second.release();
+  await reloading;
+  assert.match(disk.text(), /First edit to be saved/);
+  assert.equal(currentDocument().rows[0].audioText, "Second edit stays in the editor");
+  assert.equal(unsavedChanges(), true);
+});
+
+testOnBothEditors("reload gives up when the user starts a different script", async t => {
+  openSoloDocument(migrateRows(script("Current")));
+  await openDisk();
+  const [held] = holdDigest(t);
+  const reloading = localFilesOwner().reloadProjectFromDisk();
+  await held.arrived;
+  documentTransitions().startNew({ from: { document: migrateRows(script("Different")) }, reason: "test" });
+  held.release();
+  await reloading;
+  assert.equal(currentDocument().title, "Different");
 });
 
 testOnBothEditors("reload rereads a save that finished during picture verification", async t => {
@@ -129,8 +207,8 @@ testOnBothEditors("reload rereads a save that finished during the file's text re
   assert.equal(currentDocument().rows[0].audioText, "Newer words saved during the text read");
 });
 
-function mismatchedMarkdown(title, beats) {
-  const rows = Array.from({ length: beats }, (_, i) => `| ${i + 1} | ![](${PNG}) | ${title} ${i + 1} | todo |`);
+function mismatchedMarkdown(title, beats, picture = () => PNG) {
+  const rows = Array.from({ length: beats }, (_, i) => `| ${i + 1} | ![](${picture(i)}) | ${title} ${i + 1} | todo |`);
   const header = `# ${title}\n\n| # | Visual | Audio | Status |\n| --- | --- | --- | --- |\n`;
   return new File([header, rows.join("\n"), "\n\n~~~~splitpage\n", JSON.stringify(script(title)), "\n~~~~\n"], title + ".md");
 }
@@ -159,6 +237,118 @@ testOnBothEditors("replacing a Markdown prompt ends the first read and adopts on
   assert.equal(currentDocument().rows.length, 3);
   assert.ok(currentDocument().rows.every(row => row.imageRef));
   assert.equal(document.querySelector(".busy-bar.is-on"), null);
+});
+
+testOnBothEditors("an older picture read cannot replace a newer Markdown question", async t => {
+  openSoloDocument(migrateRows(script("Current")));
+  const modal = document.getElementById("md-rows-modal");
+  const detail = document.getElementById("md-rows-detail");
+  const useTable = document.getElementById("md-rows-table");
+  const [held] = holdDigest(t);
+  t.after(() => { if (!modal.hidden) useTable.click(); });
+  let olderFinished = false;
+  const older = open(mismatchedMarkdown("Earlier", 2));
+  void older.then(() => { olderFinished = true; });
+  await held.arrived;
+  const newer = open(mismatchedMarkdown("Later", 3));
+  await until(() => !modal.hidden && detail.textContent.includes("table in it now has 3"));
+  held.release();
+  await until(() => olderFinished || detail.textContent.includes("table in it now has 2"));
+  assert.match(detail.textContent, /table in it now has 3/);
+  useTable.click();
+  assert.equal(await newer, true);
+  assert.equal(await older, false);
+  assert.equal(currentDocument().title, "Later");
+});
+
+testOnBothEditors("opening a project ends the previous Markdown prompt and reading bar", async () => {
+  openSoloDocument(migrateRows(script("Current")));
+  const modal = document.getElementById("md-rows-modal");
+  const reading = open(mismatchedMarkdown("Earlier", 2));
+  await until(() => !modal.hidden && document.querySelector(".busy-bar.is-on"));
+  assert.equal(await open(project("Later")), true);
+  const hidden = modal.hidden;
+  const busy = document.querySelector(".busy-bar.is-on");
+  document.getElementById("md-rows-table").click();
+  assert.equal(await reading, false);
+  assert.equal(currentDocument().title, "Later");
+  assert.equal(hidden, true);
+  assert.equal(busy, null);
+});
+
+testOnBothEditors("using an edited Markdown table decodes its 80 pictures once", async t => {
+  openSoloDocument(migrateRows(script("Current")));
+  const verified = t.mock.method(crypto.subtle, "digest");
+  const fallback = t.mock.method(blobStore, "internDataUrl");
+  const opening = open(mismatchedMarkdown("Many pictures", 80, i => image("png", 10, i + 1).dataUrl));
+  const modal = document.getElementById("md-rows-modal");
+  await until(() => !modal.hidden);
+  document.getElementById("md-rows-table").click();
+  assert.equal(await opening, true);
+  assert.equal(currentDocument().rows.length, 80);
+  assert.equal(verified.mock.callCount(), 80);
+  assert.equal(fallback.mock.callCount(), 0);
+});
+
+testOnBothEditors("draft recovery keeps words typed while verifying the disk copy", async t => {
+  openSoloDocument(migrateRows(script("Current")));
+  const fake = window.__desktopTest.makeFakeBackend();
+  window.__desktopTest.setBackend(fake);
+  t.after(() => window.__desktopTest.restoreBackend());
+  const file = await fake.saveFileDialog({ suggestedName: "Recovery.splitpage" });
+  const original = script("Recovery", PNG);
+  await fake.writeFile(file.id, JSON.stringify(original));
+  const mine = { ...original, rows: [{ ...original.rows[0], audioText: "Draft words" }] };
+  const [held] = holdDigest(t);
+  const restoring = applyTakenDraft({ header: { origin: { kind: "file", fileName: file.name } }, file, baseJson: JSON.stringify(original), stateJson: JSON.stringify(mine) });
+  await held.arrived;
+  replaceNarration("Words typed during recovery");
+  held.release();
+  assert.equal(await restoring, "kept");
+  assert.equal(currentDocument().rows[0].audioText, "Words typed during recovery");
+  assert.equal(unsavedChanges(), true);
+});
+
+for (const route of ["picker", "resume"]) testOnBothEditors(route + " notices a save during its first getFile", async t => {
+  openSoloDocument(migrateRows(script("Current")));
+  const disk = await openDisk();
+  const twin = disk.twin();
+  const getFile = twin.getFile;
+  const { promise: arrived, resolve: arrive } = Promise.withResolvers();
+  const { promise: released, resolve: release } = Promise.withResolvers();
+  t.after(release);
+  t.mock.method(twin, "getFile", async () => { const file = await getFile(); arrive(); await released; return file; });
+  window.showOpenFilePicker = async () => [twin];
+  t.after(() => { delete window.showOpenFilePicker; });
+  const opening = route === "picker" ? localFilesOwner().openLocalFile() : localFilesOwner().resumeFromHandle(twin);
+  await arrived;
+  replaceNarration("Saved while getFile was held");
+  assert.equal((await requestSave({ kind: "save" })).kind, "saved");
+  release();
+  await opening;
+  assert.equal(currentHome().handle, twin);
+  assert.equal(currentDocument().rows[0].audioText, "Saved while getFile was held");
+});
+
+testOnBothEditors("an outside write during a read is detected by the next save", async t => {
+  openSoloDocument(migrateRows(script("Current")));
+  const disk = await openDisk();
+  const stamp = disk.lastModified();
+  const old = await disk.handle.getFile();
+  const [held] = holdDigest(t);
+  const opening = openDocument({ kind: "file", file: old, handle: disk.handle });
+  await held.arrived;
+  const outside = await disk.handle.createWritable();
+  await outside.write(disk.text().replace('"audioText":"Picture"', '"audioText":"Written elsewhere"'));
+  await outside.close();
+  held.release();
+  assert.equal(await opening, true);
+  assert.equal(currentHome().lastModified, stamp);
+  assert.equal(currentDocument().rows[0].audioText, "Picture");
+  replaceNarration("Edited here");
+  const result = await requestSave({ kind: "autosave" });
+  assert.equal(result.kind, "refused");
+  assert.match(disk.text(), /Written elsewhere/);
 });
 
 testOnBothEditors("stopping the file owner ends the reading bar while the file is still held", async t => {
