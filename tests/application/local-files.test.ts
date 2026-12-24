@@ -105,6 +105,15 @@ test("C8 a manual resume refused after reading never starts parsing", async () =
   finally { stop(); }
 });
 
+test("C8 a resume refused as it starts reads nothing, even if admission would pass by the time the file was in", async () => {
+  const h = harness(); let asked = 0;
+  const stop = h.owner.startLocalFiles({ ...h.ports, entry: { before: () => asked++ ? null : { refused: "buffer-composition" } } });
+  try {
+    await h.owner.tryResumeLastProject();
+    assert.deepEqual([h.log, h.notices.shown, h.location.home().kind], [["loadLast", "permission"], [], "none"]);
+  } finally { stop(); }
+});
+
 for (const imported of [false, true]) test("C8 admission refused after " + (imported ? "import" : "project") + " parsing writes no adoption side effects", async () => {
   const h = harness(); let blocked = false;
   const stop = h.owner.startLocalFiles({ ...h.ports, entry: { before: () => blocked ? { refused: "buffer-composition" } : null },

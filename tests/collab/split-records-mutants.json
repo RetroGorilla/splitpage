@@ -555,7 +555,17 @@
       "find": "const saved = !field || !ownValue || !shared && held !== active.value && submitField(active) === \"saved\";",
       "replace": "const saved = !field || !ownValue || submitField(active) === \"saved\";",
       "tests": [
-        "tests/features/common/typed-drafts-inventory.test.ts"
+        "tests/features/common/typed-drafts-inventory.test.ts",
+        "tests/features/broll/panel-mount.test.ts"
+      ]
+    },
+    {
+      "label": "a redraw sends a held solo draft again",
+      "file": "src/features/broll/panel.ts",
+      "find": "const saved = !field || !ownValue || !shared && held !== active.value && submitField(active) === \"saved\";",
+      "replace": "const saved = !field || !ownValue || !shared && submitField(active) === \"saved\";",
+      "tests": [
+        "tests/features/broll/panel-mount.test.ts"
       ]
     },
     {

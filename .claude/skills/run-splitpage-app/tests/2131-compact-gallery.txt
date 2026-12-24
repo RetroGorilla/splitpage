@@ -14,6 +14,8 @@ still scrollY
 expect flip() === true
 eval (function(){ window.tiles = function(id){ return Array.prototype.slice.call(q(id).querySelectorAll('.scene-gallery-tile')); }; window.oneRow = function(id){ var t = tiles(id).map(box), v = box(q(id, '.visual-cell')); return t.every(function(r, i){ return r.top === t[0].top && Math.round(r.height) === 68 && r.width >= 24 && r.right <= v.right + 0.5 && (!i || r.left >= t[i - 1].right); }); }; window.dialog = function(){ return document.querySelector('.scene-gallery-panel'); }; window.shown = function(){ var d = dialog(); return !!d && d.getClientRects().length > 0; }; window.names = function(id){ var r = F.state().rows.filter(function(x){ return x.id === id; })[0]; return [r.imageName].concat((r.moreImages || []).map(function(m){ return m.name; })).join(); }; return true; })()
 wait tiles('seven').every(function(t){ var i = t.querySelector('img'); return i && i.complete && i.naturalWidth > 0; })
+# why: the rows take a moment to fold, and a click aimed at a moving tile lands beside it
+still box(tiles('seven')[1]).top
 expect tiles('two').length === 2 && oneRow('two')
 expect tiles('seven').length === 4 && oneRow('seven')
 expect tiles('seven')[3].textContent === '+4'
