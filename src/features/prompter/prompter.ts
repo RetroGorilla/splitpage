@@ -1708,7 +1708,7 @@ export function startPrompter(nextPorts: PrompterFeaturePorts): PrompterRuntime 
     setSkipShot: function (value) { ports.state.setSkipShot(value); },
     mirror: function () { return ports.state.isOpen() ? prompterMirror : ports.preferences.prompterFlag("prompterMirror"); },
     flip: function () { return ports.state.isOpen() ? prompterFlip : ports.preferences.prompterFlag("prompterFlip"); },
-    beatMode: function () { return ports.state.isOpen() ? state.promptBeatMode : ports.preferences.prompterFlag("prompterSceneMode"); },
+    beatMode: function () { return ports.state.isOpen() ? !!state.promptBeatMode : ports.preferences.prompterFlag("prompterSceneMode"); },
     controlsHidden: function () { return controlsHidden; },
     dispose: function () {
       stopDocumentChanges();
