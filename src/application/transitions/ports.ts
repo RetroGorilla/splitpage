@@ -54,7 +54,11 @@ export interface DocumentOpeningActivity {
 }
 
 export interface OpeningTicket {
-  readonly signal: AbortSignal;
+  readonly signal: {
+    readonly aborted: boolean;
+    readonly addEventListener: (type: "abort", listener: () => void, options: { readonly once: true }) => void;
+    readonly removeEventListener: (type: "abort", listener: () => void) => void;
+  };
   readonly check: (protectEdits?: boolean) => "superseded" | "edited" | null;
 }
 

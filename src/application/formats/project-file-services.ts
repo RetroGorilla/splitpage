@@ -2,6 +2,7 @@ import type { DocumentOrigin } from "../../core/migrate.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import type { GalleryOverflow, ReportGalleryOverflow } from "../../core/document/gallery.ts";
 import type { PreparedImageLookup } from "../../core/document/media.ts";
+import type { OpeningTicket } from "../transitions/ports.ts";
 
 export interface OpenedProjectState {
   readonly state: ValidatedDocument;
@@ -12,7 +13,7 @@ export interface OpenedProjectState {
 
 export type MarkdownRowChoice = "table" | "keep" | "cancelled";
 export interface ProjectReadAdmission {
-  readonly signal: AbortSignal;
+  readonly signal: OpeningTicket["signal"];
   readonly permitted: () => boolean;
 }
 

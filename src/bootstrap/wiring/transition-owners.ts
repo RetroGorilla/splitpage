@@ -128,7 +128,7 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     history: ports.history,
     settle,
     openings: new Set<PendingOpening>(),
-    tickets: createOpeningTickets(operations, saveChanges, settle),
+    tickets: createOpeningTickets(operations, saveChanges, settle, () => new AbortController()),
     openingLifetime: { controller: null },
     beforeFileReplacement: () => { beforeFileReplacement?.(); }
   });

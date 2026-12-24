@@ -49,8 +49,8 @@
     {
       "label": "draft recovery tries its restore while shared",
       "file": "src/application/recovery/drafts.ts",
-      "find": "outcome = draftEntryRefused() ? \"kept\" : await runDraftRestore(t);",
-      "replace": "outcome = await runDraftRestore(t);"
+      "find": "outcome = draftEntryRefused() ? \"kept\" : await runDraftRestore(t, ticket);",
+      "replace": "outcome = await runDraftRestore(t, ticket);"
     },
     {
       "label": "prompter launch omits projected narration",
@@ -277,8 +277,8 @@
     {
       "label": "draft resume has no opening token",
       "file": "src/bootstrap/wiring/drafts.ts",
-      "find": "documentOpenings.track(() => mounted.applyTaken(taken))",
-      "replace": "mounted.applyTaken(taken)",
+      "find": "documentOpenings.track(() => mounted.applyTaken(taken, ticket))",
+      "replace": "mounted.applyTaken(taken, ticket)",
       "tests": [
         "tests/bootstrap/shared-entry-paths.test.ts"
       ]

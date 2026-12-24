@@ -25,7 +25,7 @@ function harness() {
   const owner: LocalFilesOwner = createLocalFilesOwner();
   const operations = createOperations({ session: { epoch: () => state.epoch, generation: () => state.changes },
     document: { id: () => doc.docId }, destination: { identity: location.home, generation: () => 0 } });
-  const tickets = createOpeningTickets(operations, () => state.changes, () => {});
+  const tickets = createOpeningTickets(operations, () => state.changes, () => {}, () => new AbortController());
   const ports: LocalFilesOwnerPorts = {
     opening: { track: work => work(), ticket: tickets.begin },
     entry: { before: () => null },

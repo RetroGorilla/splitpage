@@ -3,6 +3,7 @@ import type { SaveOutcome } from "../save/coordinator.ts";
 import { FILE_CHANGED, previousNotSaved } from "../save/file-conflict.ts";
 import type { FileWriteInFlight } from "../save/save-state.ts";
 import type { LocalFilesOwnerPorts } from "./local-files-ports.ts";
+import type { OpeningTicket } from "./ports.ts";
 
 export interface OpeningAsk {
   readonly permitted: () => boolean;
@@ -25,21 +26,20 @@ const WRITE_WAIT_MS = 15000;
 export const OPENING_ASKED: OpeningAsk = Object.freeze({ permitted: function () { return true; }, notSaved: null });
 
 export function createReadNotices(busy: LocalFilesOwnerPorts["notices"]["busy"]) {
-  const reads = new Set<unknown>();
+  const reads = new Set<() => void>();
   return {
-    begin: function (label: string, signal?: AbortSignal): () => void {
+    begin: function (label: string, signal?: OpeningTicket["signal"]): () => void {
       const token = busy.begin(label);
-      reads.add(token);
       const finish = function () {
         signal?.removeEventListener("abort", finish);
-        if (reads.delete(token)) busy.end(token);
+        if (reads.delete(finish)) busy.end(token);
       };
+      reads.add(finish);
       signal?.addEventListener("abort", finish, { once: true });
       return finish;
     },
     end: function () {
-      reads.forEach(token => busy.end(token));
-      reads.clear();
+      reads.forEach(finish => finish());
     }
   };
 }

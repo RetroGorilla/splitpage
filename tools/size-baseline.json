@@ -55,7 +55,7 @@
 
     {"file":"src/application/editing/undo/undo.ts","function":"createUndo","lines":320},
 
-    {"file":"src/application/recovery/drafts.ts","function":"startDrafts","lines":627},
+    {"file":"src/application/recovery/drafts.ts","function":"startDrafts","lines":619},
 
     {"file":"src/application/recovery/history.ts","lines":882},
     {"file":"src/application/recovery/history.ts","function":"startHistory","lines":827},

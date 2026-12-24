@@ -1,9 +1,14 @@
 import type { Operations } from "../session/operation.ts";
 import type { OpeningTicket } from "./ports.ts";
 
-export function createOpeningTickets(operations: Operations, edits: () => number, settle: () => void) {
+interface OpeningCancellation {
+  readonly signal: OpeningTicket["signal"];
+  readonly abort: () => void;
+}
+
+export function createOpeningTickets(operations: Operations, edits: () => number, settle: () => void, cancellation: () => OpeningCancellation) {
   let sequence = 0;
-  let latest: AbortController | null = null;
+  let latest: OpeningCancellation | null = null;
 
   function invalidate(): void {
     latest?.abort();
@@ -14,7 +19,7 @@ export function createOpeningTickets(operations: Operations, edits: () => number
     invalidate();
     settle();
     const turn = ++sequence;
-    const controller = new AbortController();
+    const controller = cancellation();
     latest = controller;
     const context = operations.capture();
     const changes = edits();
