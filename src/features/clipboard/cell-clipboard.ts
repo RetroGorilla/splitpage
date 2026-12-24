@@ -461,7 +461,7 @@ export function readClipboardFiles(files: FileList | readonly File[] | null | un
         (ports as CellClipboardPorts).pictures.persist([rec.sha256]);
         item.poster = rec;
       }, function () {}).finally(() => {
-        if (!at) video.grant?.(file, link, item.poster?.sha256);
+        if (!at) video.grant?.(file, item.duration ? { ...link, duration: item.duration } : link, item.poster?.sha256);
       });
     }
     if (type.indexOf("image/") !== 0) return Promise.resolve();

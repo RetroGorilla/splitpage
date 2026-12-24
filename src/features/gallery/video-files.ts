@@ -1,6 +1,7 @@
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { safeHref } from "../../core/document/text-policy.ts";
-import { isOtherFileLink, locatedVideoKey, normalizeVideoLink, rowSlots, slotOriginal, videoLinkKey } from "../../core/document/gallery.ts";
+import { isOtherFileLink, locatedVideoKey, normalizeVideoLink, rowSlots, videoLinkKey } from "../../core/document/gallery.ts";
+import { createBrowserClips } from "./browser-clips.ts";
 import type { BundleProgressListener, DesktopBundleCopy, DesktopBundleMove, DesktopVideoResult } from "../../application/media/desktop-video.ts";
 import type { BrowserClipScope } from "../../application/media/video-files.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
@@ -14,18 +15,14 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
   let pendingGrants: Record<string, Promise<string | null>> = {};
   let sessionVideoPaths: Record<string, string> = {};
   const sessionVideoUrls: Record<string, string> = {};
-
-  function playbackKey(link: VideoLink, scope?: BrowserClipScope): string {
-    return !link.location && scope
-      ? JSON.stringify([ports.document.current()?.docId, scope.rowId, scope.posterSha ?? "", videoLinkKey(link)])
-      : locatedVideoKey(link);
-  }
+  const browserClips = createBrowserClips();
+  const clipUrls = new Map<File, string>();
 
   function grantVideoFile(file: unknown, link: VideoLink, scope?: BrowserClipScope): void {
     if (disposed) return;
     const l = normalizeVideoLink(link) || link;
-    // why: the same name and length can refer to unrelated files on different beats or in different scripts.
-    const keys = l.location ? [videoLinkKey(l), locatedVideoKey(l)] : [playbackKey(l, scope)];
+    // why: a link that names where its file is may use only a grant from that place; one without keeps name-and-size
+    const keys = l.location ? [videoLinkKey(l), locatedVideoKey(l)] : [videoLinkKey(l)];
     keys.forEach((key) => {
       if (l.location?.kind === "path") sessionVideoPaths[key] = l.location.path;
       else Reflect.deleteProperty(sessionVideoPaths, key);
@@ -36,11 +33,10 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
           try { URL.revokeObjectURL(sessionVideoUrls[key]); } catch (e) { }
           Reflect.deleteProperty(sessionVideoUrls, key);
         }
-        if (scope && !l.location && Object.hasOwn(sessionVideoFiles, key) && sessionVideoFiles[key] !== file) {
-          sessionVideoFiles[key] = null;
-        } else sessionVideoFiles[key] = file;
+        sessionVideoFiles[key] = file;
       });
     }
+    if (scope && !l.location) browserClips.add(file as File, l, ports.document.current()?.docId, scope);
     const granting = ports.desktop.grant(file);
     if (granting === null) return;
     const settled = Promise.resolve(granting).then(function (token: string | null) {
@@ -111,13 +107,28 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
     }).then(null, function (): DesktopBundleMove { return { ok: false, code: "FAILED" }; });
   }
 
+  function browserClip(link: VideoLink, scope: BrowserClipScope): File | null {
+    return disposed || link.href ? null : browserClips.find(link, ports.document.current()?.docId, scope);
+  }
+
   function hasSessionVideo(link: VideoLink | null | undefined, scope?: BrowserClipScope): boolean {
-    return !!(!disposed && link && !link.href && sessionVideoFiles[playbackKey(link, scope)]);
+    if (link && scope && !link.location) return !!browserClip(link, scope);
+    return !!(!disposed && link && !link.href && sessionVideoFiles[locatedVideoKey(link)]);
   }
 
   function sessionVideoUrl(link: VideoLink, scope?: BrowserClipScope): string | null {
-    if (!hasSessionVideo(link, scope)) return null;
-    const key = playbackKey(link, scope);
+    if (scope && !link.location) {
+      const clip = browserClip(link, scope);
+      if (!clip) return null;
+      let url = clipUrls.get(clip);
+      if (!url) {
+        try { url = URL.createObjectURL(clip); } catch (e) { return null; }
+        clipUrls.set(clip, url);
+      }
+      return url;
+    }
+    if (!hasSessionVideo(link)) return null;
+    const key = locatedVideoKey(link);
     if (!sessionVideoUrls[key]) {
       try { sessionVideoUrls[key] = URL.createObjectURL(sessionVideoFiles[key] as Blob); } catch (e) { return null; }
     }
@@ -129,9 +140,11 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
       try { URL.revokeObjectURL(sessionVideoUrls[key] as string); } catch (e) { }
       Reflect.deleteProperty(sessionVideoUrls, key);
     });
+    clipUrls.forEach(function (url) { try { URL.revokeObjectURL(url); } catch (e) { } });
+    clipUrls.clear();
   }
 
-  function openVideoFile(link: VideoLink, scope?: BrowserClipScope): void {
+  function openVideoFile(link: VideoLink): void {
     if (disposed) return;
     const other = isOtherFileLink(link);
     const name = link.name || (other ? "that file" : "that video");
@@ -140,8 +153,7 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
         "Open it from there, or in the Splitpage desktop app.", "warn", true);
       return;
     }
-    const key = playbackKey(link, scope);
-    const token = sessionVideoFiles[key] === null ? undefined : videoFileTokens[key];
+    const token = videoFileTokens[locatedVideoKey(link)];
     const stored = link.location && link.location.kind === "path" ? link.location.path : "";
     const bundled = link.location && link.location.kind === "bundled" ? link.location.name : "";
     if (!token && !stored && !bundled) {
@@ -172,7 +184,7 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
       if (win) win.opener = null;
       return;
     }
-    if (!ports.openShared(link, rowId, slot)) openVideoFile(link, s && link.poster ? { rowId, posterSha: slotOriginal(s)?.sha256 } : undefined);
+    if (!ports.openShared(link, rowId, slot)) openVideoFile(link);
   }
 
   const off = ports.document.onReplaced(releaseSessionVideoUrls);
@@ -189,6 +201,7 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
       off();
       releaseSessionVideoUrls();
       sessionVideoFiles = {};
+      browserClips.clear();
       videoFileTokens = {};
       pendingGrants = {};
       sessionVideoPaths = {};

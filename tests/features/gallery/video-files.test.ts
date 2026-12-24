@@ -338,3 +338,63 @@ test("a move that kept the original keeps its token and the preview for the copy
   assert.deepEqual(opens, ["tok"]);
   h.owner.dispose();
 });
+
+function clips(t: import("node:test").TestContext) {
+  const h = setup();
+  const files = new Map<string, Blob>();
+  t.mock.method(URL, "createObjectURL", (blob: Blob) => {
+    const name = "blob:" + files.size;
+    files.set(name, blob);
+    return name;
+  });
+  t.mock.method(URL, "revokeObjectURL", () => {});
+  const link = { name: "take.mp4", size: 4, poster: true };
+  const file = (words: string) => new File([words], link.name, { lastModified: 100 });
+  const drop = (blob: File, rowId: string, posterSha?: string) => h.owner.grant(blob, link, { rowId, posterSha });
+  const plays = (rowId: string, posterSha?: string) => {
+    const url = h.owner.url(link, { rowId, posterSha });
+    return url ? files.get(url) : null;
+  };
+  return { h, link, file, drop, plays };
+}
+
+test("a browser clip follows its first frame to another beat and never to a clip with a different one", (t) => {
+  const c = clips(t);
+  const red = c.file("red!"), blue = c.file("blue");
+  c.drop(red, "r1", "a");
+  c.drop(blue, "r2", "b");
+  assert.equal(c.plays("r1", "a"), red);
+  assert.equal(c.plays("r2", "b"), blue);
+  assert.equal(c.plays("r9", "a"), red, "moved, split or duplicated onto another beat");
+  assert.equal(c.plays("r2", "a"), red, "swapped onto the other clip's beat");
+  assert.equal(c.plays("r9", "c"), null, "a saved clip with another first frame");
+  assert.equal(c.plays("r9"), null);
+  assert.equal(c.plays("r1", "c"), red, "the beat it was dropped on, after its thumbnail is replaced");
+  c.h.owner.dispose();
+});
+
+test("dropping a browser file again keeps it playable", (t) => {
+  const c = clips(t);
+  const first = c.file("red!"), again = c.file("red!");
+  c.drop(first, "r1", "a");
+  c.drop(again, "r1", "a");
+  assert.equal(c.plays("r1", "a"), again);
+  c.drop(c.file("red!"), "r2", "a");
+  assert.ok(c.plays("r9", "a"), "one file on two beats still plays when its clip moves");
+  c.h.owner.dispose();
+});
+
+test("browser clips that nothing saved tells apart stay on their own beats", (t) => {
+  const c = clips(t);
+  const red = c.file("red!"), blue = new File(["blue"], c.link.name, { lastModified: 200 });
+  c.drop(red, "r1", "black");
+  c.drop(blue, "r2", "black");
+  assert.equal(c.plays("r1", "black"), red);
+  assert.equal(c.plays("r2", "black"), blue);
+  assert.equal(c.plays("r9", "black"), null);
+  c.h.owner.dispose();
+  const bare = clips(t);
+  bare.drop(bare.file("blue"), "r2");
+  assert.equal(bare.plays("r1"), null, "without a first frame, only the beat it was dropped on");
+  bare.h.owner.dispose();
+});
