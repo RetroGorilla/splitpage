@@ -58,10 +58,12 @@ export function mountEmptyWriter(root: HTMLElement, ports: EmptyWriterPorts) {
       if (!quiet) refuse(refusal);
       return refusal;
     }
-    const normalized = input.value.replace(/\r\n?/g, "\n");
-    if (cleanText(normalized) !== normalized) {
-      if (!quiet) refuse(UNSUPPORTED);
-      return UNSUPPORTED;
+    const normalized = cleanText(input.value);
+    if (!normalized) {
+      input.value = "";
+      publish();
+      paint();
+      return null;
     }
     committing = true;
     try {
