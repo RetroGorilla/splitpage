@@ -776,7 +776,7 @@ Recorded 2026-12-24 on Windows by `node tools/perf-ab.mjs v0.9.1 66c7170871bf8ba
 | mixed open Writer | 43.9 | 43.2 |
 | mixed return to Split | 50.4 | 49.7 |
 
-The large undo row is mostly spread. The base runs were 171.6, 173.1, 249.6, 184.4 and 197.3 ms, and the head runs 171.8, 255.8, 180.8, 235.2 and 271.0 ms.
+On the large undo row the head was slower in 4 of 5 rounds, with a wide spread on both sides, and the result is not settled. In round order the base runs were 171.6, 173.1, 249.6, 184.4 and 197.3 ms, and the head runs 171.8, 255.8, 180.8, 235.2 and 271.0 ms.
 
 ### Opening a file and heap after load
 

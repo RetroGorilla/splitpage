@@ -53,6 +53,11 @@ line, and the formatting toolbar no longer covers your words.
   when the window is not active and uses the app's font, and the relay setup
   window looks like the rest of the app.
 
+**Speed**
+- Opening and closing side panels, going into and out of Present and searching
+  the command menu are faster on long scripts.
+- Autosaving and opening scripts with many pictures pause less.
+
 **Writing, shared scripts and Present**
 - Text pasted into **Write** from Google Docs, Word or a web page keeps its bold,
   links and list markers, as it does in **Split**. Pasting as plain text still
