@@ -20,7 +20,7 @@ import { StateFirstProvider } from "../../../../src/adapters/collab/native/state
 import { MERGE_TOO_LARGE_MESSAGE } from "../../../../src/application/collaboration/state.ts";
 import { sharedSaveStatus } from "../../../../src/application/save/status.ts";
 import { openSettings } from "../../../../src/application/settings-actions.ts";
-import { addGalleryPicture } from "../../../../src/core/document/gallery.ts";
+import { addGalleryPicture, removeGallerySlot } from "../../../../src/core/document/gallery.ts";
 import { collaborationState } from "../../../../src/bootstrap/wiring/collaboration-owner.ts";
 import { toggleFileMenu } from "../../../../src/bootstrap/wiring/file-menu-controls.ts";
 import { localFileMenuControls } from "../../../../src/bootstrap/wiring/local-files.ts";
@@ -259,6 +259,16 @@ test("a real picture quota refusal withholds the server label before and after r
     if (init?.method === "PUT") uploads.push(response.status);
     return response;
   });
+  const told: string[] = [];
+  const toasts = new window.MutationObserver(records => {
+    for (const record of records) for (const node of record.addedNodes) {
+      if (/shared pictures are full/.test(node.textContent ?? "")) told.push(node.textContent ?? "");
+    }
+  });
+  toasts.observe(el("toast-host"), { childList: true, subtree: true });
+  t.after(() => toasts.disconnect());
+  const FULL = "This script’s shared pictures are full. A picture is only on this device, so co-writers can’t see it.";
+  const UNSHARED = "Saved on this device · picture not shared";
   assert.deepEqual(await hook().enterRetained({
     deployment: "status-picture-quota", script: NAME, relayUrl, invitation: { token: kit.invitation().token, state }
   }), { ok: true });
@@ -282,16 +292,40 @@ test("a real picture quota refusal withholds the server label before and after r
     return true;
   }).changed, true);
 
-  await waitUntil(() => uploads.length === 1 && receipts > beforeEdit && el("btn-save").textContent === "Saved on this device", t.signal);
-  assertSaveLabels("Saved on this device");
+  await waitUntil(() => uploads.length === 1 && receipts > beforeEdit && el("btn-save").textContent === UNSHARED, t.signal);
+  assertSaveLabels(UNSHARED);
+  assert.equal(el("btn-save").getAttribute("data-state"), "warn");
+  assert.equal(el("save-status").title, "Written on this device. " + FULL);
+  assert.equal(told.length, 1, JSON.stringify(told));
+  assert.ok(told[0]?.includes(FULL), told[0]);
   const beforeReconnect = receipts;
   bridge.links[0]?.cut();
   await waitUntil(() => el("btn-save").textContent === "Offline · saved on this device", t.signal);
   assertSaveLabels("Offline · saved on this device");
-  await waitUntil(() => uploads.length === 2 && receipts > beforeReconnect && el("btn-save").textContent === "Saved on this device", t.signal);
-  assertSaveLabels("Saved on this device");
+  await waitUntil(() => uploads.length === 2 && receipts > beforeReconnect && el("btn-save").textContent === UNSHARED, t.signal);
+  assertSaveLabels(UNSHARED);
   assert.deepEqual(uploads, [413, 413]);
   assert.equal(seen.includes("Saved to server"), false, JSON.stringify(seen));
+  assert.equal(told.length, 1, JSON.stringify(told));
+
+  const gallery = (change: Parameters<NonNullable<ReturnType<typeof nativeEditorRecords>>["gallery"]>[2]) =>
+    assert.equal(nativeEditorRecords()?.gallery(row.id, "Gallery changed", change).changed, true);
+  gallery(r => removeGallerySlot(r, 0));
+  await waitUntil(() => el("btn-save").textContent === "Saved to server", t.signal);
+  assertSaveLabels("Saved to server");
+  gallery(r => { addGalleryPicture(r, picture, "pixel.png"); return true; });
+  await waitUntil(() => el("btn-save").textContent === UNSHARED, t.signal);
+  assert.equal(told.length, 1, JSON.stringify(told));
+
+  toggleFileMenu(false);
+  assert.deepEqual(leaveRunningSharedSession(false), { ok: true });
+  const beforeReopen = uploads.length;
+  assert.deepEqual(await hook().enterRetained({ deployment: "status-picture-quota", script: NAME, relayUrl }), { ok: true });
+  toggleFileMenu(true);
+  await waitUntil(() => uploads.length > beforeReopen && el("btn-save").textContent === UNSHARED, t.signal);
+  assertSaveLabels(UNSHARED);
+  assert.deepEqual(uploads.slice(beforeReopen), [413]);
+  assert.equal(told.length, 1, JSON.stringify(told));
   toggleFileMenu(false);
   assert.deepEqual(await hook().leave(), { ok: true });
 });
