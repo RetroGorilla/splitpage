@@ -178,6 +178,7 @@ export interface DesktopWireHistoryOptions {
   protect?: readonly { docId: string; id: string }[];
   older?: boolean;
   imported?: boolean;
+  spare?: boolean;
 }
 
 export interface DesktopWireHistoryUsage {

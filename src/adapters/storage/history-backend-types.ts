@@ -49,7 +49,7 @@ export interface HistoryBackendDoc {
 export interface HistoryBackendAdapter {
   name: string;
   persistent: boolean;
-  readonly put: (docId: string, meta: unknown, stateJson: string, options?: { imported?: boolean }) => Promise<HistoryWriteResult & { evicted?: number; overCap?: boolean }>;
+  readonly put: (docId: string, meta: unknown, stateJson: string, options?: { imported?: boolean; spare?: boolean }) => Promise<HistoryWriteResult & { evicted?: number; overCap?: boolean }>;
   readonly list: (docId?: string | null) => Promise<HistoryBackendList>;
   readonly get: (bucket: string, id: string) => Promise<HistorySnapshotReply | null>;
   readonly copy: (from: string, to: string) => Promise<{ ok: boolean; copied: number; code?: string | undefined }>;
