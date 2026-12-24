@@ -160,9 +160,12 @@ function orderKey(doc: FlowDoc, pos: FlowPos): [number, number] {
   return [(scene ? indexOfRow(doc, scene.firstSceneId) : -1) * 2, pos.offset];
 }
 
+function compareKeys(a: [number, number], b: [number, number]): number {
+  return a[0] - b[0] || a[1] - b[1];
+}
+
 export function comparePos(doc: FlowDoc, a: FlowPos, b: FlowPos): number {
-  const ka = orderKey(doc, a), kb = orderKey(doc, b);
-  return ka[0] - kb[0] || ka[1] - kb[1];
+  return compareKeys(orderKey(doc, a), orderKey(doc, b));
 }
 
 export function orderedRange(doc: FlowDoc, range: FlowRange): { from: FlowPos; to: FlowPos } {
@@ -184,7 +187,6 @@ export function withinOneBeat(range: FlowRange): boolean {
 function writeCell(row: FlowRow, cell: readonly Run[]): FlowRow {
   return { ...row, audioText: toHtml(cell) };
 }
-
 
 function withoutFlag(row: FlowRow): FlowRow {
   const next: Record<string, unknown> = { ...row };
@@ -241,36 +243,32 @@ function removalNotice(removed: readonly FlowRow[], ports: FlowPorts): string | 
 }
 
 type RangeFlowPart =
-  | { readonly kind: "heading"; readonly scene: DocumentScene; readonly origin: FlowPos }
-  | { readonly kind: "beat"; readonly row: FlowRow; readonly origin: FlowPos };
+  | { readonly kind: "heading"; readonly scene: DocumentScene; readonly order: number }
+  | { readonly kind: "beat"; readonly row: FlowRow; readonly order: number };
 
 export function replaceRange(doc: FlowDoc, range: FlowRange, insert: readonly Run[], ports: FlowPorts, removeWholeStart = false): FlowOutcome {
   if (ports.operations) return describeFlow(doc, ports, traced => replaceRange(doc, range, insert, traced, removeWholeStart));
   const operationStart = ports.trace?.ops.length ?? 0;
   insert = normalizeCell(insert);
-  const { from, to } = orderedRange(doc, range);
+  const { from, to } = orderedRange(doc, range), fromKey = orderKey(doc, from), toKey = orderKey(doc, to);
   const insertLength = cellLength(insert), insertedName = projection(insert);
   const scenes = scenesOf(doc);
   const headings = new Map(scenes.map(scene => [scene.firstSceneId, scene]));
-  const source: RangeFlowPart[] = [];
-  for (const row of doc.rows) {
+  const source: RangeFlowPart[] = [], indexes = new Map(doc.rows.map((row, index) => [row.id, index]));
+  for (const [index, row] of doc.rows.entries()) {
     const scene = headings.get(row.id);
-    if (scene) source.push({ kind: "heading", scene, origin: headingPos(scene.id, 0) });
-    source.push({ kind: "beat", row, origin: beatPos(row.id, 0) });
+    if (scene) source.push({ kind: "heading", scene, order: index * 2 });
+    source.push({ kind: "beat", row, order: index * 2 + 1 });
   }
   const parts: RangeFlowPart[] = [];
   const removed: FlowRow[] = [];
   const removedHeaders = new Set<string>();
   let replacementRow: FlowRow | undefined;
   for (const part of source) {
-    const start = part.origin;
     const length = part.kind === "heading" ? part.scene.name.length : cellLength(ports.cells(part.row.audioText));
-    const end = { ...start, offset: length };
-    const isFrom = start.kind === from.kind && comparePos(doc, start, { ...from, offset: 0 }) === 0;
-    const isTo = start.kind === to.kind && comparePos(doc, start, { ...to, offset: 0 }) === 0;
-    const touches = comparePos(doc, from, end) <= 0 && comparePos(doc, start, to) <= 0;
-    const exclusiveEmptyEndpoint = part.kind === "beat" && !length && isTo && !isFrom
-      && to.offset === 0 && part.row.id !== doc.rows[doc.rows.length - 1]?.id;
+    const isFrom = part.order === fromKey[0], isTo = part.order === toKey[0];
+    const touches = compareKeys(fromKey, [part.order, length]) <= 0 && compareKeys([part.order, 0], toKey) <= 0;
+    const exclusiveEmptyEndpoint = part.kind === "beat" && !length && isTo && !isFrom && to.offset === 0 && part.row.id !== doc.rows.at(-1)?.id;
     if (!touches || exclusiveEmptyEndpoint) { parts.push(part); continue; }
     const a = isFrom ? from.offset : 0, b = isTo ? to.offset : length;
     const whole = a === 0 && b === length;
@@ -312,8 +310,7 @@ export function replaceRange(doc: FlowDoc, range: FlowRange, insert: readonly Ru
   const protectedBreaks = new Set<string>();
   scenes.forEach(function (scene, index) {
     if (!removedHeaders.has(scene.id)) return;
-    const first = indexOfRow(doc, scene.firstSceneId);
-    const last = scenes[index + 1] ? indexOfRow(doc, (scenes[index + 1] as DocumentScene).firstSceneId) : doc.rows.length;
+    const first = indexes.get(scene.firstSceneId), last = indexes.get(scenes[index + 1]?.firstSceneId ?? "") ?? doc.rows.length;
     const survivor = doc.rows.slice(first, last).find(row => kept.has(row.id));
     if (survivor) {
       kept.set(survivor.id, withFlag(kept.get(survivor.id) as FlowRow));
@@ -329,23 +326,23 @@ export function replaceRange(doc: FlowDoc, range: FlowRange, insert: readonly Ru
   parts.forEach(function (part, index) {
     repaired.push(part.kind === "beat" ? { ...part, row: kept.get(part.row.id) as FlowRow } : part);
     if (part.kind === "heading" && parts[index + 1]?.kind !== "beat") {
-      repaired.push({ kind: "beat", row: blankRow(ports.newId(), false), origin: beatPos(part.scene.firstSceneId, 0) });
+      repaired.push({ kind: "beat", row: blankRow(ports.newId(), false), order: part.order + 1 });
     }
   });
   if (!repaired.some(part => part.kind === "beat")) {
-    repaired.push({ kind: "beat", row: blankRow(ports.newId(), false), origin: source[0]?.origin ?? from });
+    repaired.push({ kind: "beat", row: blankRow(ports.newId(), false), order: source[0]?.order ?? fromKey[0] });
   }
   const rows = repaired.flatMap(part => part.kind === "beat" ? [part.row] : []);
   const sections = repaired.flatMap((part, index) => part.kind === "heading"
     ? [withSceneFirstBeat(part.scene, (repaired[index + 1] as { row: FlowRow }).row.id)] : []);
-  if (ports.trace) rows.forEach((row, index) => { if (!doc.rows.some(item => item.id === row.id)) ports.trace?.create(row, rows, index, sections); });
+  if (ports.trace) rows.forEach((row, index) => { if (!indexes.has(row.id)) ports.trace?.create(row, rows, index, sections); });
   let caret: FlowPos;
   const firstRow = from.kind === "beat" ? kept.get(from.rowId) ?? replacementRow : undefined;
   const firstHeading = from.kind === "heading" ? sections.find(scene => scene.id === from.sceneId) : undefined;
   if (firstHeading) caret = headingPos(firstHeading.id, from.offset + insertedName.length);
   else if (firstRow) caret = beatPos(firstRow.id, from.offset + insertLength);
   else {
-    const next = repaired.find(part => comparePos(doc, part.origin, from) >= 0);
+    const next = repaired.find(part => compareKeys([part.order, 0], fromKey) >= 0);
     const last = rows[rows.length - 1] as FlowRow;
     caret = next ? next.kind === "heading" ? headingPos(next.scene.id, 0) : beatPos(next.row.id, 0)
       : beatPos(last.id, cellLength(ports.cells(last.audioText)));
@@ -990,23 +987,26 @@ function pastedRuns(text: string, at: FlowPos): Run[] {
 
 export function pasteText(doc: FlowDoc, range: FlowRange, paragraphs: readonly string[], ports: FlowPorts): FlowOutcome {
   if (ports.operations) return describeFlow(doc, ports, traced => pasteText(doc, range, paragraphs, traced));
-  const first = paragraphs[0] ?? "";
-  let result = replaceRange(doc, range, pastedRuns(first, orderedRange(doc, range).from), ports);
-  if (!isEdit(result)) return result;
-  let current = afterEdit(doc, result);
-  const removedComments = result.removedComments;
-  const notice = result.notice;
-  for (const piece of paragraphs.slice(1)) {
-    const pos = result.selection.head;
-    const broke = pos.kind === "beat" ? splitBeat(current, indexOfRow(current, pos.rowId), pos.offset, true, ports)
-      : insertBeats(current, pos, [blankRow(ports.newId(), true)], ports);
-    if (!isEdit(broke)) return result;
-    const placed = replaceRange(afterEdit(current, broke), broke.selection, pastedRuns(piece, broke.selection.head), ports);
-    if (!isEdit(placed)) return broke;
-    result = placed;
-    current = afterEdit(current, placed);
+  const [first = "", ...pieces] = paragraphs;
+  let base = replaceRange(doc, range, pastedRuns(first, orderedRange(doc, range).from), ports);
+  if (!isEdit(base) || !pieces.length) return base;
+  const { removedComments, notice } = base;
+  if (base.selection.head.kind === "heading") {
+    const broke = insertBeats(afterEdit(doc, base), base.selection.head, [blankRow(ports.newId(), true)], ports);
+    if (!isEdit(broke)) return base;
+    base = replaceRange(afterEdit(doc, broke), broke.selection, pastedRuns(pieces.shift() ?? "", broke.selection.head), ports) as FlowEdit;
   }
-  return { ...result, removedComments, notice };
+  const caret = base.selection.head as Extract<FlowPos, { kind: "beat" }>;
+  // why: a pasted paragraph changes only the beat at the caret, so a walk over every row for each is wasted
+  const at = base.rows.findIndex(row => row.id === caret.rowId), done: FlowRow[] = [];
+  let current: Pick<FlowEdit, "rows" | "selection"> = { rows: base.rows.slice(at, at + 1), selection: base.selection };
+  for (const piece of pieces) {
+    const broke = splitBeat({ rows: current.rows, comments: [] }, 0, current.selection.head.offset, true, ports);
+    done.push(broke.rows[0] as FlowRow);
+    current = replaceRange({ rows: broke.rows.slice(1), comments: [] }, broke.selection, pastedRuns(piece, broke.selection.head), ports) as FlowEdit;
+  }
+  const rows = base.rows.slice(0, at).concat(done, current.rows, base.rows.slice(at + 1));
+  return { ...edit(afterEdit(doc, base), rows, current.selection), removedComments, notice };
 }
 
 export function typeWithMarks(doc: FlowDoc, pos: FlowPos, text: string, marks: Marks, ports: FlowPorts): FlowOutcome {
