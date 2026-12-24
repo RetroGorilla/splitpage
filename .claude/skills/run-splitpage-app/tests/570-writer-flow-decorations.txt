@@ -20,6 +20,6 @@ expect !document.querySelector('.wr-beat[data-id="b"]').classList.contains('is-v
 expect F.state().rows[1].visualText === 'Drone over the harbour' && F.state().rows[1].lengthSeconds === 4
 expect W.check().length === 0
 eval window.clip={}; W.place({anchor:{kind:'beat',rowId:'a',offset:0},head:{kind:'beat',rowId:'d',offset:0}}); var data=new DataTransfer(); document.getElementById('writer-doc').dispatchEvent(new ClipboardEvent('copy',{bubbles:true,cancelable:true,clipboardData:data})); window.copied=data.getData('text/plain')
-expect !copied.includes('A1') && !copied.includes('Drone') && !copied.includes('0:04') && !copied.includes('empty beat')
+expect !copied.includes('A1') && !copied.includes('A.1') &&!copied.includes('Drone') && !copied.includes('0:04') && !copied.includes('empty beat')
 eval W.place({anchor:{kind:'beat',rowId:'d',offset:0},head:{kind:'beat',rowId:'a',offset:0}}); var data=new DataTransfer(); document.getElementById('writer-doc').dispatchEvent(new ClipboardEvent('copy',{bubbles:true,cancelable:true,clipboardData:data})); window.backward=data.getData('text/plain')
 expect backward === copied

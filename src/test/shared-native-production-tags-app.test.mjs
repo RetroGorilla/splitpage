@@ -572,7 +572,7 @@ for (const [how, end] of [
   t.after(() => writerControls().closeWriter());
   const beats = () => [...document.querySelectorAll("#writer-doc .wr-beat")];
   const beat = () => beats().find(el => el.dataset.id === "r2");
-  assert.deepEqual(beats().map(el => el.dataset.num), ["A1", "A2", "A3"]);
+  assert.deepEqual(beats().map(el => el.dataset.num), ["A.1", "A.2", "A.3"]);
   const tag = beat().querySelector(".tag-anchor");
   document.getSelection().collapse(tag.firstChild, 1);
   for (const type of ["mousedown", "mouseup"]) tag.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true }));
@@ -590,7 +590,7 @@ for (const [how, end] of [
   assert.equal(beat().textContent, text, "the open beat's text is not touched");
   end();
   assert.equal(beat().querySelector("[data-tag-editing]"), null);
-  assert.deepEqual(beats().map(el => el.dataset.num), ["A1", "A2", "A3", "A4"]);
+  assert.deepEqual(beats().map(el => el.dataset.num), ["A.1", "A.2", "A.3", "A.4"]);
   assert.equal(beat().classList.contains("is-filmed"), true);
   assert.equal(beat().classList.contains("no-gap"), true);
 });

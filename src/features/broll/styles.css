@@ -476,7 +476,19 @@
   .sheet .broll-sheet-name { display: block; }
   .sheet .broll-sheet-desc { display: block; color: var(--text-faint); font-size: 12.5px; }
   .sheet .stbl tr.srow.is-filmed .broll-sheet-name { color: var(--text-dim); }
-  .sheet .stbl .broll-sheet-c-cuts { color: var(--text-dim); font-style: italic; }
+  .sheet .stbl .broll-sheet-c-cuts { color: var(--text-dim); font-style: italic; padding-block: var(--space-6); }
+  .sheet .broll-cuts-text { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+  .sheet .broll-cuts-text.is-open { display: block; }
+  .sheet .broll-cuts-more {
+    margin-top: var(--space-4); padding: 0; border: 0; background: transparent; color: var(--text-dim);
+    font: 450 12px var(--font-body); text-decoration: underline; text-underline-offset: var(--space-2); cursor: pointer;
+  }
+  .sheet .broll-cuts-more:hover { color: var(--text); }
+  .sheet .broll-cuts-more:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: 2px; }
+  @media print {
+    .sheet .broll-cuts-text { display: block; }
+    .sheet .broll-cuts-more { display: none; }
+  }
   .sheet .stbl tr.srow.is-selected td { background: var(--visual-soft); }
   .sheet .broll-sheet-empty { margin: 24px 0; text-align: center; }
   .sheet .broll-sheet-add-row { margin-top: 10px; }

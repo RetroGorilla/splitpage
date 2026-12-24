@@ -9,7 +9,6 @@ type Look = NonNullable<ReturnType<typeof rowStatus>>;
 export interface GutterParts {
   readonly st: Look;
   readonly num: string;
-  readonly short: string;
   readonly meta: string;
   readonly colour: string;
   readonly stampExpires: number;
@@ -42,8 +41,8 @@ function stampExpires(row: GutterRow, now: number): number {
   return at + (hours < 24 ? hours + 1 : (Math.floor(hours / 24) + 1) * 24) * hour;
 }
 
-export function beatGutterNumber(beat: { readonly full: string; readonly number: number | string; readonly scene: { readonly letter: string } } | undefined) {
-  return { num: beat?.full ?? "", short: beat ? beat.scene.letter + beat.number : "" };
+export function beatGutterNumber(beat: { readonly full: string } | undefined) {
+  return { num: beat?.full ?? "" };
 }
 
 export function gutterParts(row: GutterRow,
@@ -54,7 +53,7 @@ export function gutterParts(row: GutterRow,
   return { st, ...beatGutterNumber(beat), colour, meta: rowMetaHtml(row, colour, clock, now), stampExpires: stampExpires(row, now) };
 }
 
-export function planBeatLabels(gutter: Element | null, { short, num, st }: GutterParts, peer: boolean): (() => void) | null {
+export function planBeatLabels(gutter: Element | null, { num, st }: GutterParts, peer: boolean): (() => void) | null {
   const label = gutter?.querySelector(".row-num");
   const status = gutter?.querySelector(".status-btn");
   const more = gutter?.querySelector(".row-more");
@@ -62,7 +61,7 @@ export function planBeatLabels(gutter: Element | null, { short, num, st }: Gutte
   // why: a local renumber closes an open menu by replacing the gutter, while a co-writer's edit leaves it open
   if (!label || !status || !more || !menu || !peer && !menu.hasAttribute("hidden")) return null;
   return () => {
-    setTextIfChanged(label, short);
+    setTextIfChanged(label, num);
     status.setAttribute("aria-label", "Beat " + num + " status: " + st.label + ". Change status");
     more.setAttribute("aria-label", "Beat " + num + " actions");
     menu.setAttribute("aria-label", "Beat " + num);
@@ -74,11 +73,11 @@ export function replaceRowMeta(gutter: Element | null, meta: string): void {
   gutter?.insertAdjacentHTML("beforeend", meta);
 }
 
-export function rowGutterHtml(row: { readonly id: string }, { st, num, short, meta }: GutterParts): string {
+export function rowGutterHtml(row: { readonly id: string }, { st, num, meta }: GutterParts): string {
   const lamp ='<span class="status-dot ' + st.cls + '" aria-hidden="true">' +
     (st.id === "shot" ? STATUS_CHECK_SVG : '') + '</span><span class="status-word">' + escapeHtml(st.label) + '</span>';
   const head = '<div class="row-head" data-action="drag-grip" data-id="' + row.id + '" title="Drag to reorder">' +
-        '<span class="row-num">' + short + '</span><span class="row-start"></span>' +
+        '<span class="row-num">' + num + '</span><span class="row-start"></span>' +
       '</div>';
   const controls = '<button class="status-btn" type="button" data-action="cycle-status" data-id="' + row.id +
         '" title="' + escapeHtml(st.label) + ' — click to change" aria-label="Beat ' + num + ' status: ' +

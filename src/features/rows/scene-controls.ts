@@ -14,6 +14,7 @@ import { boxName, holdBox, openBoxGroup, returnBox, sameName, showStoredAgain, s
 import { replacing } from "../common/same-box.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { closeRowMenus } from "./row-menu.ts";
+import { withFoldMotion } from "./row-motion.ts";
 
 declare const SPLITPAGE_TEST_HOOKS: boolean | undefined;
 
@@ -300,7 +301,7 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
     const divider = liveHeader;
     const id = divider?.getAttribute("data-section-id");
     if (action === "fold" && id) {
-      ports.scenes.toggle(id);
+      withFoldMotion(id, () => { ports.scenes.toggle(id); });
       header(id)?.querySelector<HTMLButtonElement>(".section-fold")?.focus();
       return;
     }
