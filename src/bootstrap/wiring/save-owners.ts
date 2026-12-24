@@ -225,7 +225,8 @@ export function requestSave(request: LegacySaveRequest): Promise<SaveOutcome> {
         }
       }
       // why: a save that lands settles the conflict an earlier one found, for example on a drive that has come back
-      if (outcome.kind === "saved" && started === now && now.conflicts.current()) now.conflicts.close();
+      // why: a picked destination was not written by this save, so only a save that moves there settles it
+      if (outcome.kind === "saved" && started === now && now.conflicts.current() && now.conflicts.current()?.kind !== "picked") now.conflicts.close();
       return outcome;
     });
 }
@@ -365,7 +366,8 @@ export function queueAutoSave(): void {
   const now = live();
   if (!now.autosave.may(autoSaveTarget())) return;
   now.autosave.clear();
-  if (now.coordinator.running() && !autoSavesWriting.size) { scheduleAutoSave(); return; }
+  // why: a left script's save blocks only its own file, so it does not hold back the script on screen
+  if (!now.coordinator.startsNow() && !autoSavesWriting.size) { scheduleAutoSave(); return; }
   const place = now.place();
   now.due.place = place;
   void Promise.resolve().then(() => {

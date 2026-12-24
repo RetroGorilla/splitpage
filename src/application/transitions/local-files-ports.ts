@@ -1,5 +1,4 @@
 import type { BusyNotices, NoticePort } from "../effects/ports.ts";
-import type { UndoControl } from "../editing/undo-control.ts";
 import type { LocalFileAccess, LocalFileData, LocalFileReference } from "../files/local-file-access.ts";
 import type { DocumentLocation } from "../location/document-location.ts";
 import type { FileConflicts } from "../save/file-conflict.ts";
@@ -11,7 +10,7 @@ import type { SessionMergeOwner } from "../session/session-merge-ports.ts";
 import type { SidePanels } from "../side-panels.ts";
 import type { TextServices } from "../text/services.ts";
 import type { Preferences } from "../preferences/preferences.ts";
-import type { DocumentDestination, DocumentEntryAdmission, DocumentOpeningActivity, HistoryPort } from "./ports.ts";
+import type { DocumentDestination, DocumentEntryAdmission, DocumentOpeningActivity, HistoryPort, OpeningProtection } from "./ports.ts";
 import type { DocumentSource } from "./sources.ts";
 import type { Transitions } from "./transitions.ts";
 import type { DraftParsedFile } from "../recovery/drafts-ports.ts";
@@ -25,12 +24,13 @@ export interface LocalFileOpening {
   readonly read?: () => Promise<LocalFileData | null>;
   readonly handle?: LocalFileReference | null;
   readonly parsed?: OpenedProjectState;
+  readonly protection?: OpeningProtection;
   readonly options?: { readonly skipSnapshot?: boolean; readonly silent?: boolean; readonly resumed?: boolean; readonly reload?: boolean; readonly automatic?: boolean } | null;
 }
 
 export interface LocalFileImports {
   readonly parseProjectFileState: (file: unknown, arriving?: LocalFileReference | null, reading?: () => boolean, afterRead?: AfterProjectRead) => Promise<DraftParsedFile | null>;
-  readonly docxToRows: (file: LocalFileData) => ReturnType<ImportFormats["docx"]>;
+  readonly docxToRows: (file: LocalFileData, afterRead: () => boolean) => ReturnType<ImportFormats["docx"]>;
   readonly csvToRows: (text: string) => ImportedRow[];
   readonly detectTwoColumnFormat: (text: string) => string | null;
   readonly parseImportRows: (text: string, mode: string) => unknown;
@@ -53,16 +53,16 @@ export interface LocalFilesOwnerPorts {
   readonly saves: Pick<SaveState, "unsaved"> & { readonly changes: () => number };
   readonly writes: FileWritesInFlight;
   readonly timers: Pick<TimerPort, "start" | "stop">;
-  readonly settleInput: () => void;
-  readonly conflicts: Pick<FileConflicts, "close">;
+  readonly settleInput: () => boolean;
+  readonly conflicts: Pick<FileConflicts, "close" | "current">;
   readonly location: Pick<DocumentLocation, "amendHome" | "setHome" | "fileHome" | "importHome">;
+  readonly isOpen: (arriving: LocalFileReference | null | undefined, docId: string | null) => Promise<boolean>;
   readonly lastFile: { readonly permitted: () => boolean; readonly load: () => Promise<LocalFileReference | null>; readonly remember: (handle: LocalFileReference | null | undefined) => Promise<void>; readonly forget: (handle: LocalFileReference) => Promise<void> };
   readonly syncIdentity: () => void;
   readonly stamps: Pick<SessionMergeOwner, "stampRow">;
   readonly notices: Pick<NoticePort, "show"> & { readonly busy: Pick<BusyNotices, "begin" | "end"> };
   readonly resetProductionPanel: () => void;
   readonly panels: Pick<SidePanels, "close">;
-  readonly undo: Pick<UndoControl, "flush">;
   readonly imports: LocalFileImports;
   readonly text: Pick<TextServices, "sanitizeHtml">;
   readonly preferences: Pick<Preferences, "defaultWpm">;
@@ -82,7 +82,7 @@ export interface LocalFilesOwner {
   readonly startLocalFiles: (ports: LocalFilesOwnerPorts) => () => void;
   readonly projectFileSource: () => DocumentSource<LocalFileOpening>;
   readonly tryResumeLastProject: () => Promise<void>;
-  readonly resumeFromHandle: (handle: LocalFileReference | null | undefined) => Promise<void>;
+  readonly resumeFromHandle: (handle: LocalFileReference | null | undefined, permitted?: () => boolean) => Promise<boolean>;
   readonly openLocalFile: () => Promise<void>;
   readonly openDroppedFile: (file: LocalFileData) => Promise<boolean>;
   readonly reloadFileFromDisk: () => Promise<void>;

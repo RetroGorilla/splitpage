@@ -1,6 +1,6 @@
 import { cappedText } from "../../core/document/text-policy.ts";
 import { archivedBeats, expandArchived, projectArchive } from "../../core/document/archive.ts";
-import { newScene, sceneFirstBeatId, sceneGroups, scenesInOrder, writeScenes } from "../../core/document/scenes.ts";
+import { OPENING_SCENE_NAME, newScene, sceneFirstBeatId, sceneGroups, scenesInOrder, writeScenes } from "../../core/document/scenes.ts";
 import type { DocumentScene } from "../../core/document/scenes.ts";
 import { changeSet } from "../session/change-set.ts";
 import type { Command, DocumentStructureIntent, DocumentView, Plan } from "../session/document-session.ts";
@@ -100,7 +100,7 @@ export function moveSceneCommand(id: string, targetId: string, after: boolean, o
             return row;
           });
           const sections = scenesInOrder(expanded) ?? [];
-          if (opening && expanded.rows[0]) sections.push(newScene(opening.id, "Opening", expanded.rows[0].id));
+          if (opening && expanded.rows[0]) sections.push(newScene(opening.id, OPENING_SCENE_NAME, expanded.rows[0].id));
           const reordered = { rows, sections: scenesInOrder({ rows, sections }), archivedBeats: live.archivedBeats };
           projectArchive(reordered, archived);
           live.rows.splice(0, live.rows.length, ...reordered.rows);

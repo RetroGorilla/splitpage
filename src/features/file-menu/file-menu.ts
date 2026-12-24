@@ -349,6 +349,7 @@ function noticeOnceKept(kept: Promise<boolean>, message: (kept: boolean) => stri
 
 function replaceWithNewDocument(next: ValidatedDocument, reason: string, keepLabel: string) {
   if ((ports as FileMenuDropdownPorts).entry.before()) return null;
+  (ports as FileMenuDropdownPorts).finishShotLine();
   const active = document.activeElement as HTMLElement | null;
   if (active && active !== document.body && typeof active.blur === "function") active.blur();
   (ports as FileMenuDropdownPorts).resetProductionPanel();

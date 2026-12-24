@@ -31,8 +31,7 @@ import { cellEditing, paintGuard } from "./editor-owners.ts";
 import { scriptCellOf } from "../richtext.ts";
 import { openBoxes } from "./save-owners.ts";
 import { currentDocument, heldDocument, requestRefresh } from "./session-owner.ts";
-
-const broll = owned<BrollRecordsMount>();
+import { broll } from "./broll-records-owner.ts";
 
 export function mountBrollFeature(): BrollRecordsMount {
   return broll.replace(() => {

@@ -34,6 +34,7 @@ function setup(t: TestContext, scope?: RundownScopePort) {
   Object.defineProperty(document.querySelector(".rundown-track"), "clientWidth", { configurable: true, get: () => size.width });
   const source = fakeDocument<ValidatedDocument>(script([beat("other")]));
   const changes = fakePreferenceChanges();
+  let minimized = false;
   const ports: RundownPorts = {
     ...(scope && { scope }),
     document: source.document,
@@ -41,13 +42,16 @@ function setup(t: TestContext, scope?: RundownScopePort) {
     rowDrag: { dragging: () => null, end: () => {} },
     cells: { moveRow: () => {} },
     actions: fakeActions().actions,
-    minimized: { rundownMin: () => false, setRundownMin: () => {} },
+    minimized: { rundownMin: () => minimized, setRundownMin: () => {} },
     changes: changes.changes
   };
   const owner = startRundown(ports);
   t.after(() => { owner.dispose(); });
   const show = (doc: ValidatedDocument): void => { source.edit(doc); renderRundown(); };
-  const minimize = (on: boolean): void => { changes.emit({ name: "rundownMin", value: on ? "1" : "0", elsewhere: false }); };
+  const minimize = (on: boolean): void => {
+    minimized = on;
+    changes.emit({ name: "rundownMin", value: on ? "1" : "0", elsewhere: false });
+  };
   const caretIn = (id: string): void => {
     const rows = document.getElementById("rows") as HTMLElement;
     rows.innerHTML = '<div class="row" data-id="' + id + '"><button></button></div>';

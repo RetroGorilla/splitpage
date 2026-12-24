@@ -187,8 +187,8 @@
     {
       "label": "manual resume ignores entry admission",
       "file": "src/application/transitions/local-files.ts",
-      "find": "if (!active || !permitted() || ports.entry.before()) return Promise.resolve();",
-      "replace": "if (!active || !permitted()) return Promise.resolve();",
+      "find": "if (!active || !permitted() || ports.entry.before()) return Promise.resolve(false);",
+      "replace": "if (!active || !permitted()) return Promise.resolve(false);",
       "tests": [
         "tests/bootstrap/shared-entry-paths.test.ts"
       ]
@@ -205,8 +205,8 @@
     {
       "label": "desktop open-with drops its opening token",
       "file": "src/features/desktop/desktop.ts",
-      "find": "mine.opening.track(() => mine.documents.open({ kind: \"file\", read, handle }).catch(function () {",
-      "replace": "((work) => work())(() => mine.documents.open({ kind: \"file\", read, handle }).catch(function () {",
+      "find": "mine.opening.track(() => mine.documents.open({ kind: \"file\", read, handle, protection: asked }).catch(function () {",
+      "replace": "((work) => work())(() => mine.documents.open({ kind: \"file\", read, handle, protection: asked }).catch(function () {",
       "tests": [
         "tests/bootstrap/shared-entry-paths.test.ts"
       ]

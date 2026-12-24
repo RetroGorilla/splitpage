@@ -1,0 +1,52 @@
+open /index.html?solo-format4=1
+viewport 1450 1000
+wait window.__splitpageFormats && window.__settingsTest
+eval window.q=(s,w=window)=>w.document.querySelector(s);window.toggle=(id,w=window)=>q('label[for="settings-'+id+'"]',w).click();window.checked=(id,w)=>q('#settings-'+id,w).checked;window.openScript=(w,title)=>w.__splitpageFormats.openFile(new w.File([JSON.stringify({schema:2,title,rows:[{id:'film',audioText:'Already filmed',status:'shot'},...Array.from({length:8},(_,i)=>({id:'r'+i,audioText:('Beat '+i+' is ready to read. ').repeat(80)}))]})],'settings.splitpage'));openScript(window,'Settings A')
+wait __splitpageFormats.state().title==='Settings A'
+eval const b=document.createElement('button');b.id='second-tab';b.textContent='Open second tab';b.style.cssText='position:fixed;top:0;left:0;z-index:99999';b.onclick=()=>{window.B=window.open(location.href,'settings-peer')};document.body.append(b);true
+click #second-tab
+wait window.B && B.__splitpageFormats && B.__settingsTest
+eval openScript(B,'Settings B')
+wait B.__splitpageFormats.state().title==='Settings B'
+eval B.__settingsTest.open();__settingsTest.open();true
+eval window.switches=['hide-shot','rundown-min','prompter-mirror','prompter-flip','prompter-scene','compact-beats','tag-icons','autosave','video-thumbs'];window.before=switches.map(id=>checked(id,B));switches.forEach(id=>toggle(id));q('input[name="settings-theme"][value="dark"]').click();true
+wait switches.every((id,i)=>checked(id,B)!==before[i])
+expect B.document.documentElement.dataset.theme==='dark'
+expect B.document.documentElement.hasAttribute('data-tag-icons')===checked('tag-icons',B)
+expect q('#root',B).classList.contains('is-compact-beats')===checked('compact-beats',B)
+expect B.__splitpageFormats.autosave.enabled()===checked('autosave',B)
+expect q('#rundown',B).classList.contains('is-min')===checked('rundown-min',B)
+expect q('#hide-shot-toggle',B).getAttribute('aria-checked')==='true' && !q('#rows .row[data-id="film"]',B)
+eval B.__settingsTest.close();q('#btn-present',B).click();true
+wait !q('#prompter',B).hidden
+expect !q('#prompter-content',B).textContent.includes('Already filmed')
+expect q('#prompter-scroll',B).classList.contains('mirror')
+expect q('#prompter-scroll',B).classList.contains('flip')
+expect q('#pp-mode',B).classList.contains('is-beats')
+eval window.scroller=q('#prompter-scroll',B);scroller.scrollTop=Math.floor(scroller.scrollHeight/2);window.spot=scroller.scrollTop;toggle('prompter-scene');true
+wait !q('#pp-mode',B).classList.contains('is-beats')
+eval toggle('prompter-scene');true
+expect spot>0
+wait q('#pp-mode',B).classList.contains('is-beats')
+expect scroller.scrollTop===spot
+eval toggle('prompter-mirror');toggle('prompter-flip');true
+wait !scroller.classList.contains('mirror') && !scroller.classList.contains('flip')
+expect scroller.scrollTop===spot
+eval window.words=()=>Array.from(scroller.querySelectorAll('.w'));window.at=words().findLastIndex(w=>w.offsetTop<=scroller.scrollTop+scroller.clientHeight/2);window.readingOffset=words()[at].offsetTop-scroller.scrollTop;toggle('hide-shot');true
+wait q('#prompter-content',B).textContent.includes('Already filmed')
+expect Math.abs(words()[at+2].offsetTop-scroller.scrollTop-readingOffset)<=1
+eval toggle('hide-shot');true
+wait !q('#prompter-content',B).textContent.includes('Already filmed')
+eval q('#pp-close',B).click();window.cell=q('#rows .cell-editable[data-id="r2"][data-field="audioText"]',B);cell.focus();B.getSelection().collapse(cell.firstChild,4);toggle('hide-shot');true
+wait q('#rows .row[data-id="film"]',B)
+expect B.document.activeElement===cell && B.getSelection().anchorOffset===4
+eval window.value=(id,value)=>{const el=q('#settings-'+id);el.value=String(value);el.dispatchEvent(new Event('change',{bubbles:true}));};q('#btn-write',B).click();true
+wait B.__writerFlowTest.on()
+eval value('writer-size',26);true
+wait q('#wr-size',B).value==='26'
+eval q('#wr-close',B).click();B.__settingsTest.open();value('script-scale',135);value('default-wpm',230);q('input[name="settings-clock"][value="24"]').click();true
+wait q('#settings-script-scale',B).value==='135' && q('#settings-default-wpm',B).value==='230'
+expect q('#root',B).style.getPropertyValue('--script-scale')==='1.35'
+expect q('input[name="settings-clock"]:checked',B).value==='24'
+expect B.__splitpageFormats.state().wordsPerMinute!==230
+eval B.close();true

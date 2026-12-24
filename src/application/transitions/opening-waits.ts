@@ -45,6 +45,12 @@ export function createReadNotices(busy: LocalFilesOwnerPorts["notices"]["busy"])
 export function createProjectRead({ opening, imports }: Pick<LocalFilesOwnerPorts, "opening" | "imports">, { active, reading }: OpeningWaitsHost, automatic?: boolean) {
   const admission = projectReadAdmission(() => opening.bytesRead(automatic ? "automatic" : undefined));
   const current = () => active() && admission.current();
+  function admit(permitted: () => boolean, finish: () => void) {
+    const ready = admission.admit(permitted);
+    if (!ready) return null;
+    ready.signal.addEventListener("abort", finish, { once: true });
+    return { ready, release: () => { ready.signal.removeEventListener("abort", finish); finish(); } };
+  }
   async function parse(file: LocalFileData | null | undefined, handle: LocalFileReference | null | undefined,
     writtenSinceRead: () => Promise<boolean> | null, permitted: () => boolean) {
     const finish = reading("Reading script…");
@@ -54,17 +60,15 @@ export function createProjectRead({ opening, imports }: Pick<LocalFilesOwnerPort
       const parsed = await imports.parseProjectFileState(file, handle, current, async () => {
         const written = writtenSinceRead();
         if (written) again = await written;
-        const ready = again ? null : admission.admit(permitted);
-        if (ready) {
-          ready.signal.addEventListener("abort", finish, { once: true });
-          release = () => { ready.signal.removeEventListener("abort", finish); finish(); };
-        }
-        return ready;
+        const admitted = again ? null : admit(permitted, finish);
+        if (!admitted) return null;
+        release = admitted.release;
+        return admitted.ready;
       });
       return { parsed, again };
     } finally { release(); }
   }
-  return { current, parse };
+  return { current, parse, admit };
 }
 
 export function createOpeningWaits(ports: OpeningWaitsPorts, { active, reading }: OpeningWaitsHost) {
@@ -84,7 +88,7 @@ export function createOpeningWaits(ports: OpeningWaitsPorts, { active, reading }
     const landed = function () { if (ports.session.epoch() === epoch && !ports.saves.unsaved()) changes = ports.saves.changes(); };
     const untouched = function () {
       if (ports.session.epoch() === epoch) {
-        ports.settleInput();
+        if (ports.settleInput() === false) return false;
         if (ports.saves.changes() === changes) return true;
       } else if (openedBesides(handle)) return false;
       if (!told) showToast(name + " was not opened again — the script on screen changed while it was being saved.", "warn");

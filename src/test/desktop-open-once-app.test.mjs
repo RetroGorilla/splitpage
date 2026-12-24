@@ -13,7 +13,7 @@ const { makeFakeDesktopBackend } = await import("../adapters/desktop/fake-deskto
 const { localFilesOwner } = await import("../bootstrap/wiring/local-files.ts");
 const { historyOwner } = await import("../bootstrap/wiring/history.ts");
 const { currentDocument } = await import("../bootstrap/wiring/session-owner.ts");
-const { fileHome } = await import("../bootstrap/wiring/location-owner.ts");
+const { fileHome, setHome } = await import("../bootstrap/wiring/location-owner.ts");
 const { requestSave, setAutoSaveEnabled } = await import("../bootstrap/wiring/save-owners.ts");
 const { documentOpenings, keepSnapshot, openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
 const { leftWordsUnstored } = await import("../bootstrap/wiring/not-saved-copies.ts");
@@ -37,6 +37,7 @@ async function blankDesktopTab(digit) {
   const id = fake._addFile("scene.splitpage", buildSplitpageFile(exportDocumentOf(scene)));
   useDesktopForTest(fake);
   await rewireRunningApp({});
+  setHome("none");
   document.querySelectorAll("#toast-host .toast").forEach((el) => el.remove());
   return { fake, id, docId };
 }
@@ -206,6 +207,45 @@ for (const route of ["Recent", "Start page Recent", "Drop", "Focus another tab"]
   assert.equal(await opened, focusOnly);
   assert.equal(currentDocument().title, focusOnly ? "From Open" : "Scene");
 });
+
+for (const route of ["Open With", "Recent", "Start page Recent", "Drop", "Open"]) for (const typed of [true, false]) {
+  testOnBothEditors(route + " on the open script " + (typed ? "keeps words typed as soon as it was asked for" : "opens it again when nothing was typed"), async t => {
+    const { fake, id } = await blankDesktopTab("e");
+    const entry = { id, name: "scene.splitpage" };
+    fake._fireOpenFile(id);
+    await until(() => fileHome()?.handle?._desktopId === id);
+    setAutoSaveEnabled(false);
+    const oldHome = fileHome();
+    const arrived = Promise.withResolvers(), released = Promise.withResolvers();
+    t.after(() => { released.resolve(); setAutoSaveEnabled(true); });
+    const held = route === "Drop" ? "openDroppedScript" : route === "Open" ? "routeOpen" : "readFile";
+    fake.openDroppedScript = async () => entry;
+    fake.openFileDialog = async () => entry;
+    const answer = fake[held].bind(fake);
+    t.mock.method(fake, held, async (...args) => { const result = await answer(...args); arrived.resolve(); await released.promise; return result; });
+    let opening;
+    if (route === "Open With") fake._fireOpenFile(id);
+    else if (route === "Drop") opening = localFilesOwner().openDroppedFile(new File([""], entry.name));
+    else if (route === "Open") opening = localFilesOwner().openLocalFile();
+    else {
+      fake._addRecent(id, entry.name);
+      if (route === "Start page Recent") window.__newTab.open();
+      else { toggleFileMenu(true); toggleSubmenu("recent", true); }
+      const item = () => document.querySelector(route === "Recent" ? `[data-recent-id="${id}"]` : `[data-newtab-action="open-recent"][data-file-id="${id}"]`);
+      await until(item);
+      item().click();
+    }
+    await arrived.promise;
+    if (typed) replaceNarration("Typed during the read");
+    released.resolve();
+    await opening;
+    await until(() => !documentOpenings.openingPending());
+    assert.equal(currentDocument().rows[0].audioText, typed ? "Typed during the read" : "Scene.");
+    assert.equal(fileHome() === oldHome, typed);
+    assert.equal(/was not opened again/.test(document.getElementById("toast-host").textContent), typed);
+    assert.equal(fake._lastDocState?.fileId, id, "the shell still knows which file the tab holds");
+  });
+}
 
 testOnBothEditors("Close Tab and Quit see outgoing words while their history write is queued", async t => {
   const { fake } = await blankDesktopTab("b");

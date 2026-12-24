@@ -6,6 +6,7 @@ import { createOperations } from "../../src/application/session/operation.ts";
 import { createOpeningTickets } from "../../src/application/transitions/opening-ticket.ts";
 import type { LocalFilesOwner, LocalFilesOwnerPorts } from "../../src/application/transitions/local-files-ports.ts";
 import type { SaveOutcome } from "../../src/application/save/coordinator.ts";
+import { createFileConflicts } from "../../src/application/save/file-conflict.ts";
 import type { FileWriteInFlight } from "../../src/application/save/save-state.ts";
 import { createDocumentLocation } from "../../src/application/location/document-location.ts";
 import { migrateRows } from "../../src/core/migrate.ts";
@@ -23,6 +24,7 @@ function harness() {
   const notices = fakeNotices();
   const state = { permission: "granted", dirty: false, epoch: 1, changes: 0 };
   const owner: LocalFilesOwner = createLocalFilesOwner();
+  const conflicts = createFileConflicts();
   const operations = createOperations({ session: { epoch: () => state.epoch, generation: () => state.changes },
     document: { id: () => doc.docId }, destination: { identity: location.home, generation: () => 0 } });
   const tickets = createOpeningTickets(operations, () => state.changes, () => {}, () => new AbortController());
@@ -42,9 +44,10 @@ function harness() {
     saves: { unsaved: () => state.dirty, changes: () => state.changes },
     writes: { inFlight: () => [], onWritten: () => () => {} },
     timers: { start: () => 0, stop: () => {} },
-    settleInput: () => { log.push("settleInput"); },
-    conflicts: { close: () => { log.push("closeConflict"); } },
+    settleInput: () => { log.push("settleInput"); return true; },
+    conflicts: { current: conflicts.current, close: () => { log.push("closeConflict"); conflicts.close(); } },
     location,
+    isOpen: async () => false,
     lastFile: { permitted: () => true, load: async () => { log.push("loadLast"); return file; }, remember: async () => { log.push("remember"); },
       forget: async (handle) => { log.push("forget:" + String(handle.name)); } },
     syncIdentity: () => { log.push("identity"); },
@@ -52,7 +55,6 @@ function harness() {
     notices: { ...notices.notices, busy: { begin: () => { log.push("beginBusy"); return 1; }, end: () => { log.push("endBusy"); } } },
     resetProductionPanel: () => { log.push("resetPanel"); },
     panels: { close: () => { log.push("closePanel"); } },
-    undo: { flush: () => { log.push("flush"); } },
     imports: {
       parseProjectFileState: async () => { log.push("parse"); return { state: doc, kind: "splitpage", docIdEmbedded: true }; },
       docxToRows: async () => ({ title: null, rows: [], looseText: "" }), csvToRows: () => [], detectTwoColumnFormat: () => null,
@@ -70,7 +72,7 @@ function harness() {
     },
     chooseFallback: () => { log.push("fallback"); }
   };
-  return { owner, ports, log, file, state, doc, location, notices };
+  return { owner, ports, log, file, state, doc, location, notices, conflicts };
 }
 
 function deferred<T>() {
@@ -174,28 +176,28 @@ for (const stage of ["load", "permission", "read", "project", "import"] as const
 
 const RELOAD_STAGES = {
   "read": {
-    refused: ["closeConflict", "read"],
-    kept: ["closeConflict", "read", ...READ_PROJECT, "closePanel", "resetPanel", "open:Before opening import.txt:true", "confirm", "remember"],
+    refused: ["read"],
+    kept: ["read", ...READ_PROJECT, "settleInput", "closePanel", "resetPanel", "open:Before opening import.txt:true", "confirm", "remember", "closeConflict"],
     said: ["Opened A script — 0 beats", "ok"]
   },
   "parse": {
-    refused: ["closeConflict", "read", ...READ_PROJECT],
-    kept: ["closeConflict", "read", ...READ_PROJECT, "closePanel", "resetPanel", "open:Before opening import.txt:true", "confirm", "remember"],
+    refused: ["read", ...READ_PROJECT],
+    kept: ["read", ...READ_PROJECT, "settleInput", "closePanel", "resetPanel", "open:Before opening import.txt:true", "confirm", "remember", "closeConflict"],
     said: ["Opened A script — 0 beats", "ok"]
   },
   "fallback text": {
-    refused: ["closeConflict", "read", ...READ_PROJECT, "beginBusy", "text", "endBusy"],
-    kept: ["closeConflict", "read", ...READ_PROJECT, "beginBusy", "text", "endBusy", "stamp", "resetPanel", "open:Before opening import.txt:false", "dirty:adopt", "closePanel", "identity"],
+    refused: ["read", ...READ_PROJECT, "beginBusy", "text", "endBusy"],
+    kept: ["read", ...READ_PROJECT, "beginBusy", "text", "endBusy", "settleInput", "stamp", "resetPanel", "open:Before opening import.txt:false", "dirty:adopt", "closePanel", "identity", "closeConflict"],
     said: ["Opened import.txt — 1 beat — as a new document", "ok"]
   },
   "docx": {
-    refused: ["closeConflict", "Before reloading import.docx from disk", "read", "beginBusy", "docx", "endBusy"],
-    kept: ["closeConflict", "Before reloading import.docx from disk", "read", "beginBusy", "docx", "endBusy", "stamp", "flush", "reload", "dirty:reload", "closePanel", "identity"],
+    refused: ["read", "beginBusy", "docx", "endBusy"],
+    kept: ["read", "beginBusy", "docx", "endBusy", "settleInput", "stamp", "Before reloading import.docx from disk", "reload", "dirty:reload", "closePanel", "identity", "closeConflict"],
     said: ["Reloaded import.docx — 1 beat", "ok"]
   },
   "text": {
-    refused: ["closeConflict", "Before reloading import.txt from disk", "read", "beginBusy", "text", "endBusy"],
-    kept: ["closeConflict", "Before reloading import.txt from disk", "read", "beginBusy", "text", "endBusy", "stamp", "flush", "reload", "dirty:reload", "closePanel", "identity"],
+    refused: ["read", "beginBusy", "text", "endBusy"],
+    kept: ["read", "beginBusy", "text", "endBusy", "settleInput", "stamp", "Before reloading import.txt from disk", "reload", "dirty:reload", "closePanel", "identity", "closeConflict"],
     said: ["Reloaded import.txt — 1 beat", "ok"]
   }
 } as const;
@@ -230,6 +232,7 @@ for (const stage of ["read", "parse", "text", "docx", "fallback text"] as const)
       } } };
     }
     h.location.setHome(project ? "file" : "import", { name: file.name, handle: {}, format: stage === "docx" ? "docx" : "txt" });
+    h.conflicts.show({ kind: project ? "project" : "import", fileName: file.name, current: null });
     t.after(h.owner.startLocalFiles(ports));
     const pending = project ? h.owner.reloadProjectFromDisk() : h.owner.reloadFileFromDisk();
     await entered.promise;
@@ -251,7 +254,7 @@ for (const stage of ["parse", "last handle", "permission", "read", "dialog", "ro
     const hold = () => { entered.resolve(undefined); return gate.promise; };
     let ports = h.ports;
     let finish: unknown = h.file;
-    let open = () => h.owner.resumeFromHandle({});
+    let open: () => Promise<unknown> = () => h.owner.resumeFromHandle({});
     if (stage === "parse") {
       ports = { ...ports, imports: { ...ports.imports, parseProjectFileState: async () => { await hold(); return { state: h.doc, kind: "splitpage", docIdEmbedded: true }; } } };
       finish = { state: h.doc, kind: "splitpage" };
@@ -414,7 +417,7 @@ test("resume loads and asks permission before reading, adopts before confirming 
   const h = harness();
   const stop = h.owner.startLocalFiles(h.ports);
   await h.owner.tryResumeLastProject();
-  assert.deepEqual(h.log, ["loadLast", "permission", "read", ...READ_PROJECT, "closePanel", "resetPanel", "open:undefined:true", "confirm", "remember"]);
+  assert.deepEqual(h.log, ["loadLast", "permission", "read", ...READ_PROJECT, "settleInput", "closePanel", "resetPanel", "open:undefined:true", "confirm", "remember"]);
   h.log.length = 0;
   h.state.permission = "prompt";
   await h.owner.tryResumeLastProject();
@@ -446,7 +449,7 @@ for (const { name, forgotten } of READ_FAILURES) {
       entry: { before: () => null },
       opening: { track: work => work() },
       hideResumeBanner: () => { h.log.push("hide banner"); pending = null; },
-      resumeFromHandle: (picked) => h.owner.resumeFromHandle(picked),
+      resumeFromHandle: (picked, permitted) => h.owner.resumeFromHandle(picked, permitted),
       showToast: (...args) => { toasts.push(args); },
       saveDoc: () => {}, exportAs: () => {},
       pendingHandle: () => pending,
@@ -455,7 +458,8 @@ for (const { name, forgotten } of READ_FAILURES) {
     try {
       view.fire(view.el("resume-continue"), "click");
       await new Promise(resolve => setTimeout(resolve, 20));
-      assert.deepEqual(h.log, ["read", ...(forgotten ? ["forget:Pilot.splitpage"] : []), "hide banner"]);
+      assert.deepEqual(h.log, ["read", ...(forgotten ? ["forget:Pilot.splitpage"] : [])]);
+      assert.equal(pending, handle);
       assert.deepEqual(toasts, [["Could not reopen that file.", "error"]]);
       assert.deepEqual(h.notices.shown, []);
     } finally { mounted.dispose(); stop(); view.window.close(); }
@@ -612,14 +616,15 @@ for (const elsewhere of [false, true]) {
   });
 }
 
-test("a parsed project opens synchronously; reload closes the conflict before reading", async () => {
+test("a parsed project opens synchronously; reload closes the conflict after adoption", async () => {
   const h = harness();
   const stop = h.owner.startLocalFiles(h.ports);
   const answer = h.owner.projectFileSource().open({ kind: "file", file: h.file, handle: {}, parsed: { state: h.doc, kind: "splitpage" } });
   assert.equal(answer, true);
   assert.deepEqual(h.log, ["closePanel", "resetPanel", "open:Before opening script.splitpage:true", "confirm", "remember"]);
   h.log.length = 0;
+  h.conflicts.show({ kind: "project", fileName: h.file.name, current: null });
   await h.owner.reloadProjectFromDisk();
-  assert.deepEqual(h.log, ["closeConflict", "read", ...READ_PROJECT, "closePanel", "resetPanel", "open:Before opening script.splitpage:true", "confirm", "remember"]);
+  assert.deepEqual(h.log, ["read", ...READ_PROJECT, "settleInput", "closePanel", "resetPanel", "open:Before opening script.splitpage:true", "confirm", "remember", "closeConflict"]);
   stop();
 });

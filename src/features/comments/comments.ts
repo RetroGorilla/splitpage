@@ -67,11 +67,13 @@ import { jumpBehavior, setShown } from "../common/motion.ts";
 import { cleanAuthorName } from "../../core/document/people.ts";
 import { getSavedAuthorName, saveAuthorName } from "../../application/comment-author.ts";
 import { closeFieldPopovers, giveSplitCaretBack, keepSplitCaret } from "./composer-caret.ts";
+import { createPickedWords } from "./picked-words.ts";
 
 let ports: CommentStatePorts | null = null;
 const commentDisposers: (() => void)[] = [];
 let pointer: number | null = null;
 let paintHeld = false;
+let withheld = false;
 let heldPaintTimer = 0;
 
 export function startCommentListPress(event: PointerEvent): void {
@@ -264,24 +266,14 @@ export function resetCommentBindings() {
   heldPaintTimer = 0;
   pointer = null;
   paintHeld = false;
-  drafts?.clear();
-  draftLife = null;
-  bodyEdit = null;
   bindingsVersion++;
-  composerVersion++;
   commentTimers.forEach(function (timer) { clearTimeout(timer); });
   commentTimers.clear();
   (ports as CommentsRuntimePorts).deletion.disarm("comment");
   closeCommentMenu(false);
-  pendingComment = null;
-  expandedReplyIds = idMap<boolean>();
-  replyDrafts = idMap<ReplyDraft>();
-  (document.getElementById("comment-modal") as HTMLElement).hidden = true;
+  forgetCommentDrafts();
   (ports as CommentsRuntimePorts).sidePanels.close("comments-panel");
   closeFieldPopovers((document.getElementById("comment-modal") as HTMLElement));
-  const body = (document.getElementById("comment-body-editable") as HTMLElement);
-  body.innerHTML = "";
-  (ports as CommentsRuntimePorts).clearDraftUndo(body);
 }
 
 let expandedReplyIds = idMap<boolean>();
@@ -311,8 +303,7 @@ export function limitAuthorNameField(field: HTMLElement) {
 export function setCommentSortMode(mode: string) {
   const chosen = (ports as CommentsRuntimePorts).sort.choose(mode);
   (ports as CommentsRuntimePorts).preferences.setCommentsSort(chosen);
-  captureReplyDrafts();
-  renderComments();
+  repaintComments();
 }
 
 const COMMENT_FILTER_MODES: Record<string, boolean> = { open: true, resolved: true, all: true };
@@ -320,14 +311,12 @@ const COMMENT_FILTER_MODES: Record<string, boolean> = { open: true, resolved: tr
 export function setCommentFilterMode(mode: string | null) {
   (commentFilter as CommentFilter).mode = COMMENT_FILTER_MODES[mode as string] ? mode as string : "open";
   (ports as CommentsRuntimePorts).preferences.setCommentFilter(commentFilter as CommentFilter);
-  captureReplyDrafts();
-  renderComments();
+  repaintComments();
 }
 export function setCommentAssigneeFilter(value: string | null) {
   (commentFilter as CommentFilter).assignee = value || "";
   (ports as CommentsRuntimePorts).preferences.setCommentFilter(commentFilter as CommentFilter);
-  captureReplyDrafts();
-  renderComments();
+  repaintComments();
 }
 function commentMatchesAssigneeFilter(c: CommentRenderRecord, assignee: string) {
   return matchesAssignee(c, assignee, function () { return getSavedAuthorName((ports as CommentsRuntimePorts).preferences); });
@@ -495,14 +484,37 @@ function editComment(command: Command): RecordCommandRun {
 const COMMENT_BOXES = ["comment-body-editable", "reply-composer", "comment-body-editor"];
 
 let drafts: TypedDrafts | null = null;
-let draftLife: { readonly shared: object; readonly epoch: number } | null = null;
-let listEpoch: number | null = null;
+let pickedWords: ReturnType<typeof createPickedWords> | null = null;
 let commentRows: Record<string, string | null> = {};
 let bodyEdit: { id: string; reply: string | undefined; record: string; original: string } | null = null;
 
 function nativeComments() { return ports?.nativeComments?.() ?? null; }
 
 function commentLife() { return nativeComments(); }
+
+function paintQuote(): void {
+  if (!pendingComment || !pickedWords) return;
+  (document.getElementById("comment-modal-quote") as HTMLElement).innerHTML = pickedWords.quoteHtml(pendingComment);
+}
+
+export function forgetCommentDrafts(): void {
+  if (!ports) return;
+  drafts?.clear();
+  commentRows = {};
+  bodyEdit = null;
+  pendingComment = null;
+  pickedWords?.forget();
+  composerVersion++;
+  expandedReplyIds = idMap<boolean>();
+  replyDrafts = idMap<ReplyDraft>();
+  // why: the Writer watches this attribute and takes the caret back on any write, even one that changes nothing
+  const modal = document.getElementById("comment-modal") as HTMLElement;
+  if (!modal.hidden) modal.hidden = true;
+  const body = document.getElementById("comment-body-editable") as HTMLElement;
+  body.innerHTML = "";
+  ports.clearDraftUndo(body);
+  document.getElementById("comments-list")?.replaceChildren();
+}
 
 function typed(): TypedDrafts {
   return drafts as TypedDrafts;
@@ -528,30 +540,7 @@ function unsavedCommentLabel(draft: TypedDraft): string {
 }
 
 function goneComment(draft: TypedDraft): void {
-  if (!commentLife()) return;
   (ports as CommentsRuntimePorts).notices.show(unsavedCommentLabel(draft) + ". The text is kept at the top of the comments list.", "warn");
-}
-
-function sameCommentLife(): boolean {
-  const shared = commentLife();
-  const epoch = shared ? (ports as CommentsRuntimePorts).ownership.capture().epoch : 0;
-  const same = shared !== null && shared === draftLife?.shared && epoch === draftLife.epoch;
-  if (!same) {
-    typed().clear();
-    commentRows = {};
-    if (draftLife) {
-      replyDrafts = idMap<ReplyDraft>();
-      expandedReplyIds = idMap<boolean>();
-      if (pendingComment) {
-        pendingComment = null;
-        (document.getElementById("comment-body-editable") as HTMLElement).innerHTML = "";
-        (document.getElementById("comment-modal") as HTMLElement).hidden = true;
-      }
-      bodyEdit = null;
-    }
-  }
-  draftLife = shared ? { shared, epoch } : null;
-  return same;
 }
 
 function reviseBodyDraft(box: HTMLElement | null): void {
@@ -587,9 +576,16 @@ export function dismissUnsavedComment(box: string | null, record: string | null)
   renderComments();
 }
 
+function bodyEditorDrawn(record: string, items: readonly CommentRenderRecord[]): boolean {
+  if (bodyEdit?.record !== record || !bodyDraftExists(record, items)) return false;
+  const { id, reply } = bodyEdit, comment = items.find(item => item.id === id);
+  const entry = reply === undefined ? comment : comment?.replies?.find(item => item.id === reply);
+  return !!nativeComments()?.owns(String(entry?.author));
+}
+
 function unsavedCommentsHtml(items: readonly CommentRenderRecord[], comments: readonly CommentRenderRecord[]): string {
   const hidden = typed().hidden(draft => {
-    if (draft.box === "comment-body-editor") return bodyEdit?.record === draft.record && bodyDraftExists(draft.record, items);
+    if (draft.box === "comment-body-editor") return !!commentLife() && bodyEditorDrawn(draft.record, items);
     return draft.box === "reply-composer"
       ? !!expandedReplyIds[draft.record] && items.some(comment => comment.id === draft.record) && !document.getElementById("comments-panel")?.hidden
       : pendingComment?.id === draft.record && !document.getElementById("comment-modal")?.hidden;
@@ -606,7 +602,6 @@ function onTypedComment(event: Event): void {
     reviseBodyDraft(event.target);
     return;
   }
-  if (!commentLife() || !sameCommentLife()) return;
   const box = (event.target as HTMLElement)?.closest?.<HTMLElement>("#comment-body-editable, .reply-composer .cell-editable");
   if (!box) return;
   const reply = box.closest(".reply-composer"), record = reply?.getAttribute("data-for") ?? pendingComment?.id;
@@ -646,6 +641,8 @@ const COUNTED_KINDS: Record<string, boolean> = { adopt: true, disk: true, recove
 
 export function commentsChanged(change: SessionChange) {
   if (COUNTED_KINDS[change.kind] || change.changes.whole || change.changes.docFields.indexOf("comments") !== -1) updateCommentsCount();
+  // why: Undo and co-writers change people without a full paint, and only the filter may be rebuilt under typing
+  if (change.changes.docFields.indexOf("people") !== -1 && !document.getElementById("comments-panel")?.hidden) renderCommentFilterBar();
 }
 
 function updateCommentsCount() {
@@ -659,14 +656,13 @@ function updateCommentsCount() {
 
 export function openCommentComposer(ctx: Readonly<Record<string, unknown>>) {
   if ((document.getElementById("comment-modal") as HTMLElement).hidden) keepSplitCaret();
-  sameCommentLife();
   composerVersion++;
   pendingComment = ctx as PendingCommentContext;
+  pickedWords?.pick(pendingComment);
   commentRows[pendingComment.id] = pendingComment.field === "title" ? "" : pendingComment.rowId;
   (ports as CommentsRuntimePorts).selection.dropLink();
   closeFieldPopovers((document.getElementById("comment-modal") as HTMLElement));
-  (document.getElementById("comment-modal-quote") as HTMLElement).innerHTML =
-    '“<span class="comment-quote-words">' + escapeHtml(ctx.quotedText) + '</span>”';
+  paintQuote();
   const nameInput = (document.getElementById("comment-name") as HTMLInputElement);
   const native = nativeComments();
   nameInput.readOnly = !!native && !native.standalone;
@@ -717,7 +713,6 @@ export function postComment() {
     return;
   }
   const pending = pendingComment;
-  sameCommentLife();
   const wrote = typed().submit("comment-body-editable", pending.id, bodyHtml, commentSave(pending, author));
   if (wrote === "gone") {
     const native = nativeComments();
@@ -746,6 +741,10 @@ function commentSave(pending: PendingCommentContext, author: string): TypedSave 
       kind: "anchor",
       replies: []
     };
+    if (pendingComment?.id === pending.id && !pickedWords?.stillThere(pending)) {
+      commentRows[pending.id] = null;
+      return "gone";
+    }
     const native = nativeComments()?.add(comment);
     if (native?.anchorGone) {
       commentRows[pending.id] = null;
@@ -856,7 +855,6 @@ export function postReply(id: string | null) {
     return;
   }
   replyDrafts[id as string] = { body: bodyEl.innerHTML, name: nameInput.value };
-  sameCommentLife();
   const wrote = typed().submit("reply-composer", id as string, bodyHtml, replySave(id as string, author));
   if (wrote === "saved" && commentLife()) renderComments();
 }
@@ -1297,12 +1295,32 @@ function keepTypingBox(listEl: HTMLElement): (() => void) | null {
   };
 }
 
+// why: opening the panel draws the list, so a closed one is emptied, unless unsaved text may need its warning
+export function repaintComments() {
+  captureReplyDrafts();
+  if (withheld) return;
+  if (!document.getElementById("comments-panel")?.hidden || bodyEdit || drafts?.held().length) { renderComments(); return; }
+  paintQuote();
+  document.getElementById("comments-list")?.replaceChildren();
+}
+
+// why: a join paints the other script before it is known to stand, and a draft must not be called removed meanwhile
+export function withholdComments(): () => void {
+  withheld = true;
+  return () => { withheld = false; if (ports) renderComments(); };
+}
+
 export function renderComments() {
+  if (withheld) return;
   if (pointer !== null) { paintHeld = true; return; }
   paintHeld = false;
-  if (drafts && sameCommentLife()) { reviseCommentDrafts(); captureReplyDrafts(); }
+  if (drafts) {
+    reviseCommentDrafts();
+    if (commentLife()) captureReplyDrafts();
+  }
   const doc = (ports as CommentsRuntimePorts).document.current() as CommentsReadDocument | null;
   if (!doc) return;
+  paintQuote();
   if (bodyEdit && !bodyDraftExists(bodyEdit.record, doc.comments)) bodyEdit = null;
   const listEl = (document.getElementById("comments-list") as HTMLElement);
   if (!listEl) return;
@@ -1319,9 +1337,7 @@ export function renderComments() {
   }
   const a = document.activeElement;
   const focusInMenu = !!(a && a.closest && a.closest("#comments-list .comment-menu"));
-  const epoch = (ports as CommentsRuntimePorts).ownership.capture().epoch;
-  const putBack = epoch === listEpoch ? keepTypingBox(listEl) : null;
-  listEpoch = epoch;
+  const putBack = keepTypingBox(listEl);
   const nums = commentThreadNumbers();
   const { quotes, place } = commentAnchorQuotes(doc, (ports as CommentsRuntimePorts).text.inertBody);
   const card = function (c: CommentRenderRecord) {
@@ -1364,7 +1380,7 @@ export function startComments(nextPorts: CommentStatePorts) {
 
   commentFilter = (ports as CommentsRuntimePorts).preferences.commentFilter();
   drafts = createTypedDrafts(COMMENT_BOXES, goneComment);
-  draftLife = null;
+  pickedWords = createPickedWords(nextPorts);
 
   listen(document, "mousedown", onCommentMenuMouseDown, true);
   listen(document, "keydown", onCommentMenuKeydown, true);
@@ -1382,7 +1398,7 @@ export function startComments(nextPorts: CommentStatePorts) {
     resetCommentBindings();
     commentFilter = undefined;
     drafts = null;
-    draftLife = null;
+    pickedWords = null;
     ports = null;
   } };
 }

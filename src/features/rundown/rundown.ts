@@ -1356,12 +1356,12 @@ export function startRundown(given: RundownPorts): RundownOwner {
   const toggle = ensureToggle(strip);
   updateRundownMinControls();
   listen(toggle, "click", function () { ports.actions.invoke("toggle-rundown-min", "button"); });
+  let minimizePending = false;
   offs.push(ports.changes.onChange(function (change) {
     if (change.name !== "rundownMin") return;
-    const v: unknown = change.value;
-    const on = v === true || v === "1" || v === 1 ? true : v === false || v === "0" || v === 0 ? false : ports.minimized.rundownMin();
-    setRundownMinimized(on, false);
-  }, { elsewhere: false }));
+    if (change.elsewhere && ports.rowDrag.onEnd && ports.rowDrag.dragging()) { minimizePending = true; return; }
+    setRundownMinimized(ports.minimized.rundownMin(), false);
+  }));
 
   if (rowsEl) listen(rowsEl, "focusin", function (e) { noteCurrentRow(e.target as Element | null); });
   listen(document, "selectionchange", function () { noteCurrentRow(document.activeElement); });
@@ -1423,7 +1423,12 @@ export function startRundown(given: RundownPorts): RundownOwner {
     endDragOver();
   });
   listen(document, "dragend", endDragOver);
-  if (ports.rowDrag.onEnd) offs.push(ports.rowDrag.onEnd(endDragOver));
+  if (ports.rowDrag.onEnd) offs.push(ports.rowDrag.onEnd(() => {
+    endDragOver();
+    if (!minimizePending) return;
+    minimizePending = false;
+    setRundownMinimized(ports.minimized.rundownMin(), false);
+  }));
   listen(document, "drop", function (e) {
     if (e.target && (e.target as Element).closest && (e.target as Element).closest("#rundown")) return;
     endDragOver();
