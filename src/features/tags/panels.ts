@@ -1185,7 +1185,7 @@ function isPrepTextField(el: Element): el is HTMLInputElement | HTMLTextAreaElem
   return el.tagName === "TEXTAREA" || el.tagName === "INPUT" && (el as HTMLInputElement).type !== "checkbox";
 }
 
-function prepStep(message: string, run: () => { readonly held: boolean } | void): void {
+function prepStep(message: string, run: () => { readonly held: boolean } | undefined): void {
   const p = ports as TagPanelPorts;
   p.undo.breakCoalescing();
   const before = p.undo.last();
