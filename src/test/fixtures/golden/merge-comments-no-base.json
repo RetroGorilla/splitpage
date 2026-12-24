@@ -213,6 +213,31 @@
         "createdAt": "2026-02-05T09:00:00.000Z",
         "updatedAt": "2026-02-05T09:00:00.000Z",
         "replies": []
+      },
+      {
+        "id": "<minted-comment-id-1>",
+        "rowId": null,
+        "field": "record",
+        "anchorId": null,
+        "quotedText": "",
+        "author": "Sam",
+        "body": "Look at c1",
+        "resolved": false,
+        "createdAt": "2030-01-02T03:04:05.678Z",
+        "updatedAt": "2030-01-02T03:04:05.678Z",
+        "kind": "conflict",
+        "conflictField": "Comment by Sam",
+        "emptyValue": false,
+        "conflictRecord": {
+          "list": "comments",
+          "id": "c1",
+          "field": "body",
+          "beatId": "r1"
+        },
+        "replies": [],
+        "resolvedBy": null,
+        "resolvedAt": null,
+        "assignee": ""
       }
     ],
     "people": [],
@@ -224,7 +249,21 @@
     "lastEditedAt": "2026-02-01T09:00:00.000Z",
     "schema": 3
   },
-  "conflicts": [],
+  "conflicts": [
+    {
+      "rowId": "r1",
+      "field": "record",
+      "mine": "Look at c1",
+      "theirs": "Look at c1, edited",
+      "record": {
+        "list": "comments",
+        "id": "c1",
+        "field": "body"
+      },
+      "name": "Sam",
+      "author": "Sam"
+    }
+  ],
   "stats": {
     "rowsFromThem": 2,
     "rowsFromMe": 0,
