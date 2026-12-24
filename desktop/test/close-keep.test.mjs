@@ -122,11 +122,11 @@ for (const problem of ["changed", "unavailable", "missing"]) {
   }
 }
 
-function closingWithFileCopy() {
+function closingWithFileCopy(...fileTabs) {
   const tab = { id: "shared", windowId: "window", source: { kind: "shared" }, sharedAttached: true, dirty: false };
   const app = new EventEmitter();
   const win = Object.assign(new EventEmitter(), { isDestroyed: () => false });
-  const window = { id: "window", tabIds: [tab.id], win };
+  const window = { id: "window", tabIds: [tab, ...fileTabs].map(({ id }) => id), win };
   const flushes = [], asked = [], closed = [];
   const emit = (target, name) => {
     let prevented = false;
@@ -136,8 +136,9 @@ function closingWithFileCopy() {
   app.quit = () => emit(app, "before-quit");
   win.close = () => emit(win, "close");
   const closes = createCloseQuit({
-    app, tabs: new Map([[tab.id, tab]]), windowsById: new Map([[tab.windowId, window]]), liveWindows: () => [window],
-    tabHasFile: () => false, tabIsUnsaved: () => false, bundleCopies: () => undefined, filesLanding,
+    app, tabs: new Map([tab, ...fileTabs].map((each) => [each.id, each])), windowsById: new Map([[tab.windowId, window]]), liveWindows: () => [window],
+    tabHasFile: (each) => fileTabs.includes(each), tabIsUnsaved: () => false, bundleCopies: () => undefined, filesLanding,
+    draftsDiscardClean() {},
     hasSharedFileCopy: () => true,
     requestDraftFlush() {
       const flush = Promise.withResolvers();
@@ -184,6 +185,26 @@ test("quitting while a window close checks the file copy asks once, for the quit
   assert.deepEqual([w.asked, w.window.closeKeepingDrafts], [[], false]);
   await w.answer(1);
   assert.deepEqual([w.asked, w.closed], [["Quit"], ["before-quit"]]);
+});
+
+test("a window close that a quit overtook stays off when that quit is called off during the file check", async () => {
+  const w = closingWithFileCopy({ id: "file", windowId: "window", source: { kind: "file", absPath: "script.md" }, dirty: false });
+  const realStat = fs.promises.stat;
+  const drive = Promise.withResolvers();
+  let checks = 0;
+  fs.promises.stat = () => { checks++; return drive.promise; };
+  try {
+    w.win.close();
+    await w.settle();
+    w.app.quit();
+    await w.settle();
+    await w.answer(0);
+    assert.equal(checks, 1, "setup: the window close waits for the file check");
+    w.callOffQuit();
+    drive.resolve({ isFile: () => true });
+    await w.settle();
+  } finally { fs.promises.stat = realStat; }
+  assert.deepEqual([w.asked, w.closed, w.window.closeKeepingDrafts], [[], [], false]);
 });
 
 function quittingApp() {
