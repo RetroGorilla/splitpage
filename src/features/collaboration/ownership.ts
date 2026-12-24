@@ -120,7 +120,8 @@ export function mountOwnership(host: HTMLElement, submit: (action: OwnershipActi
       incoming.hidden = !data?.incoming;
       offers.innerHTML = data?.incoming?.map(offer => {
         const buttons = offer.status === "pending"
-          ? '<button type="button" class="btn" data-ownership-decision="accept">Accept ownership</button> <button type="button" class="btn" data-ownership-decision="decline">Decline</button>'
+          ? '<div class="sharing-actions"><button type="button" class="btn" data-ownership-decision="accept">Accept ownership</button>' +
+            '<button type="button" class="btn" data-ownership-decision="decline">Decline</button></div>'
           : offer.status === "accepted" && !(data.owner && data.script?.id === offer.scriptId)
             ? '<button type="button" class="btn" data-ownership-decision="open">Open script</button>' : "";
         return `<div data-ownership-entry="${escapeHtml(offer.id)}">${description(offer)}${buttons}</div>`;

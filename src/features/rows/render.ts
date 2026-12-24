@@ -568,11 +568,12 @@ function markLongestIncreasing(positions: readonly number[], from: number, to: n
   while (k !== -1) { keep[k] = true; k = prev[k] as number; }
 }
 
-const EMPTY_ROWS_HTML =
-  '<div class="empty-state">' +
-    '<div>No rows yet. Each row pairs what is on screen with what gets said.</div>' +
-    '<button class="btn btn-accent" type="button" data-action="add-row">+ Add your first row</button>' +
+function emptyRowsHtml(editable: boolean): string {
+  return '<div class="empty-state">' +
+    '<div>No beats yet. Each beat pairs what is on screen with what gets said.</div>' +
+    (editable ? '<button class="btn btn-accent" type="button" data-action="add-row">+ Add your first beat</button>' : "") +
   '</div>';
+}
 
 function planRows(rowsEl: Element, doc: DocumentView, peer: boolean): RowsPlan {
   if (!doc.rows.length) return { empty: true };
@@ -655,7 +656,7 @@ function patchSceneHeader(node: SignedRow, fresh: SignedRow, name: string): void
 
 function commitRows(rowsEl: Element, plan: RowsPlan, pinned: Element | null | undefined): void {
   if (plan.empty) {
-    rowsEl.innerHTML = EMPTY_ROWS_HTML;
+    rowsEl.innerHTML = emptyRowsHtml(state.screen.edit);
     return;
   }
   plan.drop.forEach(function (el) { if (el.parentNode === rowsEl) rowsEl.removeChild(el); });
@@ -865,6 +866,8 @@ function paintAll(peer: ChangeSet | null): void {
 
   const titleInput = document.getElementById("doc-title") as HTMLInputElement;
   titleInput.readOnly = !state.screen.edit;
+  const addBar = document.querySelector<HTMLElement>(".add-row-bar");
+  if (addBar) addBar.hidden = !state.screen.edit;
   if (document.activeElement !== titleInput || titleInput.readOnly) titleInput.value = title;
   const version = typeof doc.titleVersion === "string" ? doc.titleVersion : "";
   ["doc-version"].forEach(function (id) {

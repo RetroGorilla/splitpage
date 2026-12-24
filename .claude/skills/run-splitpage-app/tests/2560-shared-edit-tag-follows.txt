@@ -1,0 +1,39 @@
+# In a shared script the Edit tag button follows its tag through the panel opening and a
+# co-writer's words above it, and the first press starts the edit.
+
+open
+viewport 1440 900
+goto /index.html
+wait !!document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.Q=s=>document.querySelector(s);window.box=s=>Q(s).getBoundingClientRect();window.mid=s=>{const r=box(s);return {x:r.left+r.width/2,y:r.top+r.height/2}};window.B=()=>Q('#tag-edit-action');window.sel='#rows .row:nth-of-type(2) .audio-cell .tag-anchor';window.gap=()=>{const t=box(sel),b=box('#tag-edit-action');return Math.max(Math.abs(b.left-Math.min(t.left,innerWidth-b.width-8)),Math.abs(b.top-Math.min(t.bottom+6,innerHeight-b.height-8)))};window.seen=()=>B().checkVisibility({visibilityProperty:true});true
+eval window.watch=()=>{window.far=0;window.trail=[];window.on=true;const c=new MessageChannel();c.port1.onmessage=()=>{if(!on)return;if(seen()){far=Math.max(far,gap());trail.push(Math.round(box(sel).left)+','+Math.round(box(sel).top))}requestAnimationFrame(()=>c.port2.postMessage(0))};requestAnimationFrame(()=>c.port2.postMessage(0));return true};window.done=()=>{on=false;return 'furthest '+far.toFixed(1)+': '+[...new Set(trail)].join(' ')};true
+eval window.tag=(c,n)=>'<span class="tag-anchor" data-tag-cat="'+c+'" data-tag-name="'+n+'" contenteditable="false">'+n+'</span>';F.openFile(new File([JSON.stringify({schema:5,title:'Shared',paragraphsDecided:true,rows:Array.from({length:8},(_,i)=>({id:'r'+(i+1),audioText:'Some words to read aloud here '+tag('sound','rain')+' and more of them',visualText:'Close on the kettle'}))})],'m.splitpage')).then(()=>true)
+wait F.state().title==='Shared'
+eval window.S=window.__sharedTest;S.enter()
+wait S.read().peer!==null
+wait !!Q(sel) && box(sel).width>0
+still
+eval watch()
+mouse click mid(sel)
+wait !Q('#production-panel').hidden
+still
+eval done()
+expect seen() && new Set(trail.map(p=>p.split(',')[0])).size>3
+expect far<=1
+eval watch();window.y0=box(sel).top;S.nativePeer.type('r1',0,'A co-writer adds a good many words above the tag, enough of them to wrap onto further lines of this cell and push every later beat down the page. ').kind
+wait Math.abs(box(sel).top-y0)>15
+still
+eval done()
+expect seen() && gap()<=1
+expect far<=1
+eval S.nativePeer.type('r2',0,'Now ').kind
+wait Q(sel).closest('.cell-editable').textContent.startsWith('Now ')
+still
+expect !seen() || gap()<=1
+mouse click mid(sel)
+wait seen()
+still
+click #tag-edit-action
+wait B().textContent==='Done'
+expect Q(sel).hasAttribute('data-tag-editing')
+expect gap()<=1

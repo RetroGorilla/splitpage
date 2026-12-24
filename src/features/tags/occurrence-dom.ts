@@ -122,6 +122,10 @@ export function placeOccurrenceButton(button: HTMLButtonElement, tag: HTMLElemen
   const left = Math.max(8, Math.min(rect.left, window.innerWidth - width - 8)) + "px";
   const top = Math.max(8, Math.min(rect.bottom + 6, window.innerHeight - height - 8)) + "px";
   const label = editing ? "Done" : "Edit tag";
+  const roof = Math.max(document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0,
+    tag.closest(".writer-scroll")?.getBoundingClientRect().top ?? 0);
+  const away = rect.bottom < roof || rect.top > window.innerHeight;
+  if (button.hasAttribute("data-tag-away") !== away) button.toggleAttribute("data-tag-away", away);
   if (button.textContent !== label) button.textContent = label;
   if (button.hidden) button.hidden = false;
   if (!button.classList.contains("is-visible")) button.classList.add("is-visible");

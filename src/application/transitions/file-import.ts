@@ -121,8 +121,8 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
   const overflow = galleryOverflowNotice(currentDocument(), galleryOverflow);
   if (overflow) showToast(overflow, "warn");
   else showToast(opts.reload
-    ? "Reloaded " + (file as LocalFileData).name + " — " + newRows.length + " row" + (newRows.length === 1 ? "" : "s")
-    : "Opened " + (file as LocalFileData).name + " — " + newRows.length + " row" + (newRows.length === 1 ? "" : "s") +
+    ? "Reloaded " + (file as LocalFileData).name + " — " + newRows.length + " beat" + (newRows.length === 1 ? "" : "s")
+    : "Opened " + (file as LocalFileData).name + " — " + newRows.length + " beat" + (newRows.length === 1 ? "" : "s") +
       " — as a new document", "ok");
   return true;
 }

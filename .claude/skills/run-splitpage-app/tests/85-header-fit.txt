@@ -105,7 +105,7 @@ expect window.__last === ''
 # =============================================================================
 # #183: the title gives way, your name stays, at 1100 1280 1440 1920
 # =============================================================================
-eval (function(){ var W=window; W.__name=async function(w){ await W.__at(w); var d=W.__d(); var c=d.getElementById('identity-chip'); var r=c.getBoundingClientRect(); var row=d.querySelector('.topbar-row').getBoundingClientRect(); var hit=d.elementFromPoint(r.left+r.width/2, r.top+r.height/2); var t=d.getElementById('doc-title'); var bad=[]; if(r.width<40) bad.push('name only '+Math.round(r.width)+'px'); if(r.left<row.left||r.right>row.right) bad.push('name outside the row'); if(!hit||!c.contains(hit)) bad.push('name covered by '+(hit&&(hit.id||hit.className))); if(!c.closest('.toolbar')) bad.push('name not in the toolbar'); if(t.getBoundingClientRect().right>r.left) bad.push('title reaches the name'); W.__last=bad.length? w+': '+bad.join(', ') : ''; return W.__last; }; return true; })()
+eval (function(){ var W=window; W.__name=async function(w){ await W.__at(w); var d=W.__d(); var c=d.getElementById('identity-chip'); var r=c.getBoundingClientRect(); var row=d.querySelector('.topbar-row').getBoundingClientRect(); var hit=d.elementFromPoint(r.left+r.width/2, r.top+r.height/2); var t=d.getElementById('doc-title'); var bad=[]; var n=d.getElementById('identity-name'), dot=c.classList.contains('is-dot'); if(r.width<(dot?30:40)) bad.push('name only '+Math.round(r.width)+'px'); if(!dot&&n.scrollWidth>n.clientWidth) bad.push('name cut to '+n.clientWidth+' of '+n.scrollWidth+'px'); if(r.left<row.left||r.right>row.right) bad.push('name outside the row'); if(!hit||!c.contains(hit)) bad.push('name covered by '+(hit&&(hit.id||hit.className))); if(!c.closest('.toolbar')) bad.push('name not in the toolbar'); if(t.getBoundingClientRect().right>r.left) bad.push('title reaches the name'); W.__last=bad.length? w+': '+bad.join(', ') : ''; return W.__last; }; return true; })()
 expect true
 eval window.__name(1100)
 expect window.__last === ''
@@ -115,6 +115,29 @@ eval window.__name(1920)
 expect window.__last === ''
 eval window.__name(1440)
 expect window.__last === ''
+# at the widths between, your name is whole or only its dot, never cut short,
+# and a dot takes the name back when the room returns
+eval (function(){ var W=window; W.__chip=async function(w){ await W.__at(w); var d=W.__d(); var c=d.getElementById('identity-chip'), n=d.getElementById('identity-name'); var dot=c.classList.contains('is-dot'); var ok=dot ? (n.getBoundingClientRect().width<=1 && Math.round(c.getBoundingClientRect().width)===32) : n.scrollWidth<=n.clientWidth; W.__last=ok ? '' : w+': '+(dot?'dot':'name')+' '+n.clientWidth+' of '+n.scrollWidth+'px'; return dot ? 'dot' : 'name'; }; return true; })()
+expect true
+# with Hide filmed in the bar, as a script with filmed beats has it
+eval window.__d().getElementById('hide-shot-toggle').hidden = false
+eval window.__chip(1150)
+expect window.__last === ''
+eval window.__chip(1180)
+expect window.__last === ''
+eval window.__chip(1200)
+expect window.__last === ''
+eval window.__chip(1240)
+expect window.__last === ''
+eval window.__chip(1280)
+expect window.__last === ''
+eval window.__chip(1300)
+expect window.__last === ''
+eval window.__chip(1150)
+eval window.__chip(1920).then(function(shows){ window.__shows = shows; return shows; })
+expect window.__shows == name
+expect window.__last === ''
+eval window.__d().getElementById('hide-shot-toggle').hidden = true
 # the whole title is the tooltip, and is there once clicked into
 eval (function(){ var t=window.__d().getElementById('doc-title'); t.dispatchEvent(new MouseEvent('mouseenter')); return t.title; })()
 expect window.__d().getElementById('doc-title').title === 'The Long Road Home: Episode Four of the Documentary Series!!'

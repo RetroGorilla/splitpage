@@ -246,7 +246,7 @@ body[data-native-caret-unplaced=""] :is(#rows .cell-editable, .wr-flow-visual-te
   outline-offset: 5px;
   border-radius: var(--radius-sm);
 }
-.pv-grid td { font-family: var(--font-display); font-size: 4.7px; line-height: 1.35; vertical-align: top; padding: 1.3px 1.6px; border: 0.5px solid var(--pv-border); overflow: hidden; overflow-wrap: break-word; }
+.pv-grid td { font-family: var(--font-display); font-variant-ligatures: none; font-size: 4.7px; line-height: 1.35; vertical-align: top; padding: 1.3px 1.6px; border: 0.5px solid var(--pv-border); overflow: hidden; overflow-wrap: break-word; }
 .pv-grid .pv-box { display: inline-block; width: 4.5px; height: 4.5px; }
 @media (min-width: 761px) {
   body.panel-open .tagging-help {
