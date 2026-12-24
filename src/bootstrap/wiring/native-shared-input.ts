@@ -58,7 +58,7 @@ import { migrateRows } from "../document-ports.ts";
 import { scriptCellOf } from "../richtext.ts";
 import type { NativeWriterEdit } from "../../adapters/collab/native/writer-edit.ts";
 import type { NativeEditorRecords } from "./native-shared-records.ts";
-import { hasPastedWords, pasteSharedPictureCaption, pasteWriterText, PICTURE_NOT_ADDED_AFTER_SWITCH, readSharedCellPaste, readSharedWriterPaste, separatePastedPlaces, sharedPastedRecords, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
+import { pasteSharedPictureCaption, readSharedCellPaste, separatePastedPlaces, sharedPastedRecords, writeSharedTextCopy, writeSharedTextCut, writeSharedWriterCut } from "./native-shared-clipboard.ts";
 import { mountEmptyWriter } from "./native-empty-writer.ts";
 import { guardUnload } from "../startup/page-lifetime.ts";
 import { besideCaret, caretHasLeft, composedChange, composedWord, isUnchanged } from "./native-composed-word.ts";
@@ -86,6 +86,7 @@ import { historyAllowed, sharedUndoRoute } from "./undo.ts";
 import { repaintWriterAfterPublish, stepWriterHistory, writerControls, writerFlowPorts } from "./writer.ts";
 import { currentWhoList } from "./who-list.ts";
 import { withPastedPictures, writerEditPlan } from "./native-writer-edit.ts";
+import { createWriterPaste } from "./native-writer-paste.ts";
 
 interface NativeInputPorts {
   readonly preparePictures?: NativeEditorRecords["preparePictures"];
@@ -2127,31 +2128,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       applyWriterFlow(range, (doc, ports) => line ? lineBreakAt(doc, range, ports) : enterAt(doc, range, ports));
       return true;
     }
-    if (event.type === "paste") {
-      const data = (event as ClipboardEvent).clipboardData;
-      if (!data || data.files?.length) return false;
-      const text = clipboardText(data);
-      const structured = hasFlowClipboardData(data);
-      if (structured && !paintIsCurrent()) { session.refuse(STALE); return true; }
-      const html = !structured && data.types.includes("text/html") ? data.getData("text/html") : "";
-      const beats = range.anchor.kind === "beat" && range.head.kind === "beat";
-      if (beats && /<img\b/i.test(html)) {
-        void pasteWriterPictures(range, text, html).catch(error => { report(error); refuseCommand(UNSUPPORTED); });
-        return true;
-      }
-      if (!structured && !spansBlocks && !text.includes("\n") && (text || !html || !beats)) return false;
-      if (html) { pasteWriterHtml(range, text, html); return true; }
-      let commitPaste: (() => void) | undefined;
-      const applied = applyWriterFlow(range, (doc, ports, shown) => {
-        if (structured) {
-          const pasted = readSharedWriterPaste(shown, range, data, ports, save => { commitPaste = save; }, id => native.hasBeatMarker(id));
-          if (pasted !== undefined) return pasted;
-        }
-        return cleanText(text) ? pasteText(doc, range, text.split(/\n+/).map(cleanText), ports) : { refused: UNSUPPORTED };
-      });
-      if (applied) commitPaste?.();
-      return true;
-    }
+    if (event.type === "paste") return writerPaste.paste((event as ClipboardEvent).clipboardData, range, spansBlocks);
     if (!spansBlocks) return false;
     if (event.type === "cut") {
       const data = (event as ClipboardEvent).clipboardData;
@@ -2181,33 +2158,19 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     return true;
   }
 
-  function pasteWriterHtml(range: FlowRange, plain: string, html: string, pictures?: NativeWriterEdit["pastedPictures"]): void {
-    let commitPaste: (() => void) | undefined;
-    const applied = applyWriterFlow(range, (doc, ports, shown) => {
-      const { from } = orderedRange(doc, range), cell = from.kind === "beat" ? writerNarration.cell(from.rowId) : null;
-      return pasteWriterText(shown, range, { html, plain }, cell, ports, cutNonce, () => { commitPaste = () => { cutNonce = null; }; });
-    }, undefined, pictures);
-    if (applied) commitPaste?.();
-  }
-
-  async function pasteWriterPictures(range: FlowRange, plain: string, html: string): Promise<void> {
-    if (stopped || draft?.composing) { beforePress(); return; }
-    const refusal = admissionRefusal();
-    if (refusal) { refuseCommand(refusal); return; }
-    if (!preparePictures) { refuseCommand(UNSUPPORTED); return; }
-    if (finish(undefined, false)) { session.refuse(STALE); return; }
-    const place = () => JSON.stringify([native.revision(), document.activeElement?.id, writerControls()?.writerFlowControl()?.selection()]);
-    const before = place(), prepared = await preparePictures([], html);
-    if (!prepared) return;
-    if (!active || native.isClosingOrClosed()) { notices.show(PICTURE_NOT_ADDED_AFTER_SWITCH, "warn"); return; }
-    if (place() !== before) { refuseCommand(STALE); return; }
-    if (hasPastedWords(html, plain)) { pasteWriterHtml(range, plain, html, prepared.refs); return; }
-    const start = writerSelection(range), { from } = orderedRange(native.document() as unknown as FlowDoc, range);
-    if (!prepared.refs.length || !start || from.kind !== "beat") return;
-    commitRowSplice({ beat: from.rowId, field: "audioText", surface: writerNarration }, { from: from.offset, to: from.offset }, start, [], from.offset,
-      { pictures: prepared.refs, videos: undefined, videoFiles: undefined, reverse: false });
-    writerControls()?.writerFlowControl()?.place(range, true);
-  }
+  const writerPaste = createWriterPaste({
+    native, preparePictures, plainText: clipboardText, applyFlow: applyWriterFlow, admissionRefusal, beforePress, paintIsCurrent, report,
+    cut: { nonce: () => cutNonce, spend: () => { cutNonce = null; } },
+    waiting: () => stopped || !!draft?.composing, settle: () => finish(undefined, false), active: () => active,
+    refuse: refuseCommand, refuseStale: () => { session.refuse(STALE); },
+    addPictures(range, at, pictures) {
+      const start = writerSelection(range);
+      if (!start) return;
+      commitRowSplice({ beat: at.rowId, field: "audioText", surface: writerNarration }, { from: at.offset, to: at.offset }, start, [], at.offset,
+        { pictures, videos: undefined, videoFiles: undefined, reverse: false });
+      writerControls()?.writerFlowControl()?.place(range, true);
+    }
+  });
 
   function headingGesture(event: Event, heading: Element, line: boolean, enter: boolean): void {
     const range = writerControls()?.writerFlowControl()?.selection();
