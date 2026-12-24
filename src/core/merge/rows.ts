@@ -379,11 +379,9 @@ export function mergeComments(
         pick.resolvedBy = null; pick.resolvedAt = null;
       }
       const mineAssignee = m.assignee || "", theirAssignee = t.assignee || "";
-      if (!b || !mergeThread) {
-        if (b && [mineAssignee, theirAssignee].includes(b.assignee || "")) {
-          pick.assignee = theirAssignee === (b.assignee || "") ? mineAssignee : theirAssignee;
-        } else if (!pick.assignee) pick.assignee = mineAssignee || theirAssignee;
-      }
+      if (b && [mineAssignee, theirAssignee].includes(b.assignee || "")) {
+        pick.assignee = theirAssignee === (b.assignee || "") ? mineAssignee : theirAssignee;
+      } else if (!pick.assignee) pick.assignee = mineAssignee || theirAssignee;
     }
     else if (t && !m) { if (b && commentContentEqual(b, t)) return; pick = jsonCopy(t); }
     else { if (b && commentContentEqual(b, m)) return; pick = jsonCopy(m as MergeComment); }
@@ -413,7 +411,7 @@ export function conflictComment(c: MergeConflict, ports: CardPorts): MergeCommen
     : plain ? escapeHtml(c.mine || "").replace(/\n/g, "<br>")
     : (c.mine || "");
   return {
-    id: thread ? "cthread" + sha256Hex(JSON.stringify([record.id, record.replyId, c.mine || ""])).slice(0, 24) : ports.ids.id("c"),
+    id: thread ? "cthread" + sha256Hex(JSON.stringify([record.id, record.replyId, c.mine || "", c.theirs || ""])).slice(0, 24) : ports.ids.id("c"),
     // why: Older readers treat unknown record cards as audio edits, so only the record carries the beat.
     rowId: thread ? null : c.rowId,
     field: image ? "visualImage" : c.field,

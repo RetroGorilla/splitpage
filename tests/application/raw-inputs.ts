@@ -2,7 +2,6 @@ import { normalizeImageRef } from "../../shared/blob-policy.ts";
 import { normalizeDocId } from "../../shared/doc-id-policy.ts";
 import { BROLL_STATUS_IDS } from "../../src/core/document/broll.ts";
 import { SCHEMA_VERSION } from "../../src/core/document/fields.ts";
-import { conflictRecordOf } from "../../src/core/document/record-conflict.ts";
 import { TAG_CATEGORY_IDS, TAG_STATUS_IDS } from "../../src/core/document/tags.ts";
 import { ROW_STATUS_IDS } from "../../src/core/document/timing.ts";
 import { pngDataUrl } from "../core/migrate-ports.ts";
@@ -363,6 +362,16 @@ function safeId(v: unknown): boolean {
   return typeof v === "string" && SAFE_ID.test(v);
 }
 
+function storedRecordCard(c: Bag): boolean {
+  const target = c.conflictRecord;
+  if (c.kind !== "conflict" || c.field !== "record" || !isBag(target) || !safeId(target.id)) return false;
+  if (target.list === "comments") return target.field === "body" &&
+    (target.replyId === undefined || safeId(target.replyId)) && (target.beatId === undefined || safeId(target.beatId));
+  if (target.list === "brollShots") return oneOf(target.field, ["name", "desc", "notes", "audioRef", "location"]);
+  if (target.list === "thumbnails") return oneOf(target.field, ["name", "note"]);
+  return target.list === "titles" && target.field === "text";
+}
+
 function stampOrNone(v: unknown): boolean {
   return v === undefined || v === null || typeof v === "string";
 }
@@ -386,8 +395,8 @@ export function documentProblems(doc: unknown): string[] {
   items(doc, "comments", out, function (c, at) {
     need(out, safeId(c.id), at + ".id");
     need(out, oneOf(c.kind, ["anchor", "conflict"]), at + ".kind");
-    const record = conflictRecordOf(c);
-    need(out, !!record || oneOf(c.field, ["audioText", "visualText", "visualImage", "title"]), at + ".field");
+    const record = storedRecordCard(c);
+    need(out, record || oneOf(c.field, ["audioText", "visualText", "visualImage", "title"]), at + ".field");
     need(out, record || c.field === "title" ? c.rowId === null : safeId(c.rowId), at + ".rowId");
     need(out, typeof c.body === "string", at + ".body");
     need(out, typeof c.resolved === "boolean", at + ".resolved");

@@ -319,7 +319,7 @@ eval threadCard(true).querySelector('[data-action="toggle-resolve"]').click();tr
 wait F.state().comments.some(c=>c.conflictRecord?.replyId==='reply-conflict' && !c.resolved)
 eval window.__threadWritten=window.__idsWritten;F.save();true
 wait window.__idsWritten>window.__threadWritten
-eval (async function(){var f=await window.__idsHandle.getFile();sessionStorage.setItem('thread-conflict-file',await f.text());return true;})()
+eval (async function(){var f=await window.__idsHandle.getFile();var d=JSON.parse(await f.text());d.rows.push({id:'r-moved',audioText:'Destination'});d.sections=[{id:'s-moved',name:'Destination',firstSceneId:'r-moved'}];d.comments.find(c=>c.id==='thread-conflict').rowId='r-moved';sessionStorage.setItem('thread-conflict-file',JSON.stringify(d));return true;})()
 open
 wait typeof window.__splitpageFormats?.openFile === 'function'
 eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;F.openFile(new File([sessionStorage.getItem('thread-conflict-file')],'thread-conflict.splitpage'))
@@ -329,6 +329,9 @@ expect window.__threadShare.ok
 eval window.threadCard=function(){var c=S.read().app.comments.find(c=>c.conflictRecord?.replyId==='reply-conflict');return c && document.querySelector('.comment-card[data-id="'+c.id+'"]');};if(!threadCard())document.querySelector('#btn-comments').click();true
 wait S.read().peer?.comments.some(c=>c.conflictRecord?.replyId==='reply-conflict') && threadCard()
 expect threadCard(true).textContent.includes('Reply by Ann') && threadCard(true).textContent.includes('My reply')
+eval var sort=document.getElementById('comments-sort');sort.value='by-scene';sort.dispatchEvent(new Event('change',{bubbles:true}));true
+expect threadCard().querySelector('.comment-loc').textContent.includes('B.1')
+expect threadCard().closest('section').querySelector('.comments-scene-heading').textContent.includes('Destination')
 eval threadCard(true).querySelector('[data-action="restore-conflict"]').click();true
 wait S.read().peer?.comments.find(c=>c.id==='thread-conflict')?.replies[0]?.body==='My reply'
 expect !S.read().peer.comments.some(c=>c.conflictRecord?.list==='comments')

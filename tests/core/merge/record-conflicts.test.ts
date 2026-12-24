@@ -104,7 +104,8 @@ test("a comment's assignee follows the only side that changed it, clearing inclu
       assert.equal(out[0]?.assignee, want, JSON.stringify([base, mine, theirs, mineDay, theirDay]));
     }
   }
-  assert.equal(mergeComments(side("Sam", 1), side("", 3), side("Ada", 2))[0]?.assignee, "", "a newer clear wins");
+  assert.equal(mergeComments(side("Sam", 1), side("", 3), side("Ada", 2))[0]?.assignee, "Ada", "a reassignment survives a newer clear");
+  assert.equal(mergeComments(side("Sam", 1), side("Ada", 2), side("", 3))[0]?.assignee, "Ada", "a reassignment on either side survives");
   assert.equal(mergeComments(side("Sam", 1), side("", 2), side("Ada", 3))[0]?.assignee, "Ada", "a newer assignment wins");
   assert.equal(mergeComments(null, side("", 3), side("Ada", 2))[0]?.assignee, "Ada", "with no base a set person stays");
 });

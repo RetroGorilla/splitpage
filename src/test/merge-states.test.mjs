@@ -584,6 +584,20 @@ test("a conflicting title comment with a reserved id produces one reloadable car
   assert.deepEqual(twins.comments.filter(c => c.kind === "conflict").map(c => c.id), [cards[0].id]);
 });
 
+test("a dismissed comment conflict stays closed while a conflict with new disk words gets a card", () => {
+  const thread = (body) => commentDoc([cmt({ body })]);
+  const first = mergeStates(thread("Before"), thread("My note"), thread("Disk note")).merged;
+  const dismissed = first.comments.find(c => c.kind === "conflict");
+  dismissed.resolved = true;
+  const base = migrateRows(JSON.parse(JSON.stringify(first)));
+  const side = (body) => migrateRows({ ...base, comments: base.comments.map(c => c.id === "c1" ? { ...c, body } : { ...c }) });
+  const result = mergeStates(base, side("My note"), side("New disk note")).merged;
+  assert.equal(result.comments.find(c => c.id === "c1").body, "New disk note");
+  const cards = result.comments.filter(c => c.kind === "conflict");
+  assert.deepEqual(cards.map(c => [c.body, c.resolved]), [["My note", true], ["My note", false]]);
+  assert.equal(new Set(cards.map(c => c.id)).size, 2);
+});
+
 test("resolved is forward progress, whichever side is newer", () => {
   const base = commentDoc([cmt()]);
   const mine = commentDoc([cmt({ resolved: true, resolvedBy: "Sam", resolvedAt: "2026-01-02T00:00:00.000Z" })]);

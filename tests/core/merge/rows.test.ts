@@ -319,7 +319,7 @@ test("comments: plain fields merge independently and missing fields compare equa
   assert.deepEqual([result.quotedText, result.anchorId, result.rowId, result.field, result.assignee, result.updatedAt],
     ["After", "moved", "r2", "visualText", "Ada", at(3)]);
   assert.equal(mergedThread({ assignee: "Ada" }, { assignee: "Bo", updatedAt: at(2) },
-    { assignee: "", updatedAt: at(3) }).assignee, "");
+    { assignee: "", updatedAt: at(3) }).assignee, "Bo");
 });
 
 test("comments: a competing resolution wins over reopening with its own metadata", () => {

@@ -27,7 +27,8 @@ export function conflictRecordOf(comment: Readonly<Record<string, unknown>>): Co
   const record = comment["conflictRecord"] as Partial<Record<"list" | "id" | "field" | "replyId" | "beatId", unknown>> | null | undefined;
   if (comment["kind"] !== "conflict" || comment["field"] !== RECORD_CONFLICT_FIELD || !record || typeof record !== "object") return null;
   const { list, id, field, replyId, beatId } = record;
-  if (typeof list !== "string" || !Object.hasOwn(FIELDS, list) || !FIELDS[list as ConflictRecord["list"]].includes(String(field))) return null;
+  if (typeof list !== "string" || typeof field !== "string" ||
+    !Object.hasOwn(FIELDS, list) || !FIELDS[list as ConflictRecord["list"]].includes(field)) return null;
   if (!cleanId(id) || (list === "comments" && replyId !== undefined && !cleanId(replyId))) return null;
   if (list === "comments") return {
     list, id: cleanId(id), field: "body", ...(replyId !== undefined && { replyId: cleanId(replyId) }),
