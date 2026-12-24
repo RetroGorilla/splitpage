@@ -63,10 +63,12 @@ export function sharedPictureHttp(origin: string, script: string, token: string,
   }
   return {
     async upload(sha: string, bytes: Uint8Array, mime: string, signal: AbortSignal) {
-      if (bytes.byteLength > MAX_BYTES) return "rejected";
+      if (bytes.byteLength > MAX_BYTES) return "too-large";
       const response = await picture(sha, signal, { bytes, mime });
       await response.body?.cancel();
-      return response.status === 201 || response.status === 204 ? "stored" : refusal(response.status);
+      if (response.status === 201 || response.status === 204) return "stored";
+      // why: the client has checked the size of one picture, so a 413 means the script's total is reached
+      return response.status === 413 ? "full" : refusal(response.status);
     },
     async download(sha: string, signal: AbortSignal, progress?: () => void) {
       signal.throwIfAborted();

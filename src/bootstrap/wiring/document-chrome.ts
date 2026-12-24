@@ -83,7 +83,7 @@ export function mountDocumentChromeFeature(): void {
       const view = snapshot.active ? sharedSaveStatus(snapshot) : null;
       const dirty = snapshot.localPending || snapshot.localWriteError !== null;
       const nextKey = snapshot.active
-        ? `1\0${view?.label}\0${view?.state}\0${view?.actionable}\0${view?.banner}\0${snapshot.localWriteError?.message ?? ""}\0${snapshot.localWriteError?.code ?? ""}\0${snapshot.refusal ?? ""}\0${snapshot.mergeTooLarge ?? ""}\0${dirty}`
+        ? `1\0${view?.label}\0${view?.title}\0${view?.state}\0${view?.actionable}\0${view?.banner}\0${snapshot.localWriteError?.message ?? ""}\0${snapshot.localWriteError?.code ?? ""}\0${snapshot.refusal ?? ""}\0${snapshot.mergeTooLarge ?? ""}\0${dirty}`
         : "0";
       if (nextKey === lastCollabChromeKey) return;
       lastCollabChromeKey = nextKey;

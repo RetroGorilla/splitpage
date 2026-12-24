@@ -15,7 +15,7 @@ for (const phase of ["replacement", "settle", "restart"] as const) {
     const stop = onDocumentReplaced(() => { if (phase === "replacement" && !sharedSession()) attempt(); });
     try {
       const { outcome, opened } = await f.enterNative(f.ports, backend => ({ ...backend,
-        settle: explicit => { if (phase === "settle") attempt(); return backend.settle(explicit); },
+        settle: () => { if (phase === "settle") attempt(); return backend.settle(); },
         unbind: () => { if (phase === "restart") attempt(); backend.unbind(); }
       }));
       assert.deepEqual(outcome, { ok: true });

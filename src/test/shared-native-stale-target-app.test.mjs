@@ -29,6 +29,7 @@ const source = [
 ];
 const unavailable = "native-input-unavailable";
 const pending = "native-input-pending";
+const discarded = "native-removed-typing";
 const tick = () => Promise.resolve();
 const text = node => node.textContent.replace(/\u200b/g, "");
 const shape = doc => doc.rows.map(({ id, audioText, visualText }) => [id, audioText, visualText]);
@@ -160,8 +161,43 @@ function reasons(f) {
   return f.refuse.mock.calls.map(call => call.arguments[0]);
 }
 
+async function carriesOn(f, expected, notices) {
+  await tick();
+  send(f.native, f.peer);
+  assert.deepEqual(shape(f.native.document()), expected);
+  assert.deepEqual(f.peer.document(), f.native.document());
+  assert.deepEqual(currentDocument(), f.native.document());
+  assert.deepEqual(reasons(f), notices);
+  const last = expected.at(-1), id = last[0];
+  peerType(f.peer, id, 0, "Q");
+  send(f.peer, f.native);
+  await tick();
+  const writer = document.getElementById("writer").hidden ? null : document.getElementById("writer-doc");
+  const cell = () => document.querySelector(writer ? `#writer-doc .wr-beat[data-id="${id}"]`
+    : `#rows .cell-editable[data-id="${id}"][data-field="audioText"]`);
+  assert.equal(text(cell()), "Q" + last[1]);
+  (writer ?? cell()).focus();
+  setCellSelection(cell(), 1);
+  assert.equal(input(writer ?? cell(), "insertText", "!"), true);
+  assert.deepEqual(leaveRunningSharedSession(), { ok: true });
+  assert.deepEqual(shape(currentDocument()), [...expected.slice(0, -1), last.with(1, "Q!" + last[1])]);
+  assert.equal(f.native.isClosingOrClosed(), true);
+  assert.deepEqual(reasons(f), notices);
+  assert.deepEqual(f.errors, []);
+}
+
+const LEAD = ["r1", "Lead", "First"], TAIL = ["r3", "Tail", "Final"];
+const AFTER_REMOVAL = {
+  restored: [LEAD, ["r2", "WorldX", "Scene"], TAIL],
+  "restored selection": [LEAD, ["r2", "World", "Scene"], TAIL],
+  "still removed": [["r1", "LeadX", "First"], TAIL],
+  changed: [LEAD, ["r2", "PWorldX", "Scene"], TAIL],
+  "shifted anchor": [LEAD, ["r2", "WorldX", "Scene"], TAIL],
+  "same text replaced": [LEAD, ["r2", "World", "Scene"], TAIL]
+};
+
 for (const scenario of ["restored", "restored selection", "still removed", "changed", "shifted anchor", "same text replaced", "restored before commit"]) {
-  test(`Split composition Leave: original target ${scenario}`, async t => {
+  test(`Split composition: original target ${scenario}`, async t => {
     const selected = scenario === "same text replaced" || scenario === "restored selection";
     const field = selected ? "visual" : "narration", column = selected ? "visualText" : "audioText";
     const f = await enter(t, "Split", field, "live", false, true);
@@ -193,47 +229,32 @@ for (const scenario of ["restored", "restored selection", "still removed", "chan
       await tick();
     }
     const control = scenario === "restored before commit";
-    assert.deepEqual(reasons(f), control ? [] : ["missing"]);
-    assert.equal(updates.length, control ? 1 : 0);
     assert.deepEqual(reader.document(), original);
+    if (!control) {
+      assert.equal(updates.length, selected ? 0 : 1);
+      await carriesOn(f, AFTER_REMOVAL[scenario], selected ? [discarded] : []);
+      return;
+    }
+    assert.deepEqual(reasons(f), []);
+    assert.equal(updates.length, 1);
     assert.equal(text(f.editor()), preview);
     assert.equal(document.activeElement, f.editor());
     assert.deepEqual(cellSelection(f.editor()), { from: offset, to: offset });
-    if (!control) {
-      assert.deepEqual(currentDocument(), original);
-      assert.deepEqual(f.native.document(), f.peer.document());
-      assert.deepEqual(leaveRunningSharedSession(false), { ok: false, reason: "missing" });
-      assert.equal(updates.length, 0);
-    }
-    if (scenario === "restored" || scenario === "restored selection" || control) {
-      assert.deepEqual(leaveRunningSharedSession(), { ok: true });
-      assert.equal(updates.length, 1);
-      for (const bytes of updates) assert.equal(applyNativePeerUpdate(f.peer, bytes), true);
-      send(f.peer, reader);
-      const full = f.peer.document(), landed = currentDocument();
-      assert.equal(full.rows.find(row => row.id === f.id)[column], preview);
-      assert.deepEqual(reader.document(), full);
-      assert.deepEqual(landed, { ...full, docId: landed.docId });
-      assert.notEqual(landed.docId, original.docId);
-      assert.equal(f.native.isClosingOrClosed(), true);
-      assert.equal(sharedSession(), false);
-      assert.equal(document.activeElement, f.editor());
-      assert.deepEqual(cellSelection(f.editor()), { from: offset, to: offset });
-      assert.deepEqual(leaveRunningSharedSession(), { ok: false, reason: "not-shared" });
-    } else {
-      const bytes = f.native.encodeState();
-      for (let attempt = 0; attempt < 2; attempt++) {
-        assert.deepEqual(leaveRunningSharedSession(), { ok: false, reason: "missing" });
-        assert.equal(sharedSession(), true);
-        assert.deepEqual(currentDocument(), original);
-        assert.deepEqual(f.native.encodeState(), bytes);
-        assert.equal(updates.length, 0);
-        assert.equal(text(f.editor()), preview);
-        assert.equal(document.activeElement, f.editor());
-        assert.deepEqual(cellSelection(f.editor()), { from: offset, to: offset });
-      }
-    }
-    assert.deepEqual(reasons(f), control ? [] : ["missing"]);
+    assert.deepEqual(leaveRunningSharedSession(), { ok: true });
+    assert.equal(updates.length, 1);
+    for (const bytes of updates) assert.equal(applyNativePeerUpdate(f.peer, bytes), true);
+    send(f.peer, reader);
+    const full = f.peer.document(), landed = currentDocument();
+    assert.equal(full.rows.find(row => row.id === f.id)[column], preview);
+    assert.deepEqual(reader.document(), full);
+    assert.deepEqual(landed, { ...full, docId: landed.docId });
+    assert.notEqual(landed.docId, original.docId);
+    assert.equal(f.native.isClosingOrClosed(), true);
+    assert.equal(sharedSession(), false);
+    assert.equal(document.activeElement, f.editor());
+    assert.deepEqual(cellSelection(f.editor()), { from: offset, to: offset });
+    assert.deepEqual(leaveRunningSharedSession(), { ok: false, reason: "not-shared" });
+    assert.deepEqual(reasons(f), []);
     assert.deepEqual(f.errors, []);
   });
 }
@@ -242,10 +263,9 @@ for (const [field, offset, timing] of [
   ["visual", 0, "with restore"], ["visual", 5, "with restore"], ["narration", 5, "with restore"],
   ["narration", 5, "after restore"], ["narration", 5, "before removal"], ["narration", 5, "with removal"]
 ]) {
-  test(`Split composition Leave refuses an identical ${field} replacement at offset ${offset} ${timing}`, async t => {
+  test(`Split composition: an identical ${field} replacement at offset ${offset} ${timing} is left alone`, async t => {
     const f = await enter(t, "Split", field);
     const originalText = field === "visual" ? "Scene" : "World";
-    const preview = originalText.slice(0, offset) + "X" + originalText.slice(offset);
     setCellSelection(f.editor(), offset);
     beginComposition(f.target, "X");
     const replaceAdjacent = () => {
@@ -265,29 +285,15 @@ for (const [field, offset, timing] of [
     if (!beforeRemoval) replaceAdjacent();
     send(f.peer, f.native);
     await tick();
-    const before = structuredClone(currentDocument()), bytes = f.native.encodeState(), updates = [];
-    t.after(f.native.subscribeLocalUpdates(update => updates.push(update)));
-    const column = field === "visual" ? "visualText" : "audioText";
-    assert.equal(f.native.document().rows.find(row => row.id === f.id)[column], originalText);
-    assert.deepEqual(f.native.document(), f.peer.document());
-    for (let attempt = 0; attempt < 2; attempt++) {
-      assert.deepEqual(leaveRunningSharedSession(), { ok: false, reason: "missing" });
-      assert.equal(sharedSession(), true);
-      assert.deepEqual(currentDocument(), before);
-      assert.deepEqual(f.native.encodeState(), bytes);
-      assert.deepEqual(updates, []);
-      assert.deepEqual(reasons(f), ["missing"]);
-      assert.equal(text(f.editor()), preview);
-      assert.equal(document.activeElement, f.editor());
-      assert.deepEqual(cellSelection(f.editor()), { from: offset + 1, to: offset + 1 });
-    }
+    const visual = field === "visual";
+    await carriesOn(f, [LEAD, ["r2", visual ? "World" : "WorldX", "Scene"], TAIL], visual ? [discarded] : []);
   });
 }
 
 for (const [scenario, offset] of [["unchanged", 0], ["empty visual", 0], ["moved", 5]]) {
-  test(`Split composition Leave retains the original Visual caret after restoring the ${scenario} field`, async t => {
+  test(`Split composition: a word discarded from Visual stays out after restoring the ${scenario} field`, async t => {
     const f = await enter(t, "Split", "visual", scenario, false, true);
-    const original = currentDocument().docId, updates = [];
+    const updates = [];
     t.after(f.native.subscribeLocalUpdates(update => updates.push(update)));
     setCellSelection(f.editor(), offset);
     beginComposition(f.target, "X");
@@ -301,21 +307,13 @@ for (const [scenario, offset] of [["unchanged", 0], ["empty visual", 0], ["moved
       send(f.peer, f.native);
     }
     assert.equal(updates.length, 0);
-    assert.deepEqual(reasons(f), ["missing"]);
-    assert.deepEqual(leaveRunningSharedSession(), { ok: true });
-    assert.equal(updates.length, 1);
-    assert.equal(applyNativePeerUpdate(f.peer, updates[0]), true);
-    const copy = f.peer.document(), landed = currentDocument();
-    assert.notEqual(landed.docId, original);
-    assert.deepEqual(landed, { ...copy, docId: landed.docId });
-    assert.equal(copy.rows.find(row => row.id === f.id).visualText,
-      scenario === "empty visual" ? "X" : offset === 0 ? "XScene" : "SceneX");
-    assert.deepEqual(reasons(f), ["missing"]);
+    const beat = ["r2", "World", scenario === "empty visual" ? "" : "Scene"];
+    await carriesOn(f, scenario === "moved" ? [beat, LEAD, TAIL] : [LEAD, beat, TAIL], [discarded]);
   });
 }
 
 for (const side of ["left", "right"]) {
-  test(`Split composition Leave checks the middle caret's ${side} identity independently`, async t => {
+  test(`Split composition: a discarded word stays out when the letter on the ${side} of its caret is replaced`, async t => {
     const f = await enter(t, "Split", "visual", "live", false, true), offset = 2;
     const target = { beat: f.id, cell: "visual" };
     const anchor = f.native.commands.anchorText(target, offset);
@@ -345,25 +343,8 @@ for (const side of ["left", "right"]) {
     const point = { target, offset };
     assert.deepEqual(f.native.resolveTextSelection(anchor.range), { anchor: point, head: point });
     assert.equal(f.native.document().rows.find(row => row.id === f.id).visualText, "Scene");
-    rejectCompositionLeave(t, f, "ScXene", offset + 1);
+    await carriesOn(f, [LEAD, ["r2", "World", "Scene"], TAIL], [discarded]);
   });
-}
-
-function rejectCompositionLeave(t, f, preview, offset) {
-  const shared = structuredClone(currentDocument()), bytes = f.native.encodeState(), updates = [];
-  t.after(f.native.subscribeLocalUpdates(update => updates.push(update)));
-  assert.deepEqual(f.native.document(), f.peer.document());
-  for (let attempt = 0; attempt < 2; attempt++) {
-    assert.deepEqual(leaveRunningSharedSession(), { ok: false, reason: "missing" });
-    assert.equal(sharedSession(), true);
-    assert.deepEqual(currentDocument(), shared);
-    assert.deepEqual(f.native.encodeState(), bytes);
-    assert.deepEqual(updates, []);
-    assert.deepEqual(reasons(f), ["missing"]);
-    assert.equal(f.editor().innerHTML, preview);
-    assert.equal(document.activeElement, f.editor());
-    assert.deepEqual(cellSelection(f.editor()), { from: offset, to: offset });
-  }
 }
 
 function peerPackets(native, write) {
@@ -387,7 +368,7 @@ function peerType(native, beat, offset, value) {
 
 for (const [field, offset] of [["narration", 3], ["narration", 6], ["visual", 3]]) {
   for (const order of ["forward", "reverse"]) {
-    test(`Split drained ${field} at ${offset}: directional ${order}, duplicate replay and restored Leave`, async t => {
+    test(`Split drained ${field} at ${offset}: directional ${order}, duplicate replay, restore and Leave`, async t => {
       const f = await enter(t, "Split", field, "drained fixture");
       t.after(() => { assert.equal(f.native.isClosingOrClosed(), true); });
       const prefix = peerPackets(f.peer, () => {
@@ -424,15 +405,20 @@ for (const [field, offset] of [["narration", 3], ["narration", 6], ["visual", 3]
       composition(f.target, "end", "X");
       for (let replay = 0; replay < 2; replay++) applyPackets(f.native, packets, order);
       await tick();
+      const visual = field === "visual", said = visual ? [discarded] : [], writes = visual ? 0 : 1;
       const committed = f.native.document(), fresh = clone(f.native, t);
-      assert.deepEqual(shape(committed), [["r2", "ZPQother", "other"]]);
+      assert.deepEqual(shape(committed), [["r2", visual ? "ZPQother" : "XZPQother", "other"]]);
+      assert.deepEqual(currentDocument(), committed);
       assert.deepEqual(fresh.document(), committed);
+      assert.equal(local.length, writes);
+      applyPackets(f.peer, local, order);
+      applyPackets(other, local, order);
+      assert.deepEqual(f.peer.document(), committed);
       assert.deepEqual(other.document(), committed);
       assert.deepEqual(standing.document(), base);
       send(f.native, standing);
       assert.deepEqual(standing.document(), committed);
-      rejectCompositionLeave(t, f, preview, offset + 1);
-      assert.deepEqual(local, []);
+      assert.deepEqual(reasons(f), said);
 
       const restore = peerPackets(f.peer, () => written(f.peer.commands.undo()));
       assert.equal(restore.length, 1);
@@ -440,53 +426,26 @@ for (const [field, offset] of [["narration", 3], ["narration", 6], ["visual", 3]
       applyPackets(other, restore, order);
       await tick();
       const restored = f.native.document();
-      assert.deepEqual(shape(restored), [["r1", "abcdef", "abcdef"], ["r2", "ZPQother", "other"]]);
+      assert.deepEqual(shape(restored), [["r1", visual ? "abcdef" : "abcdefX", "abcdef"], ["r2", "ZPQother", "other"]]);
       assert.deepEqual(f.peer.document(), restored);
       assert.deepEqual(other.document(), restored);
       assert.deepEqual(clone(f.peer, t).document(), restored);
       assert.deepEqual(standing.document(), committed);
-      assert.deepEqual(currentDocument(), base);
-      assert.deepEqual(local, []);
-      assert.deepEqual(reasons(f), ["missing"]);
-      if (field === "narration" && offset === 3) {
-        rejectCompositionLeave(t, f, preview, offset + 1);
-        return;
-      }
-      assert.equal(text(f.editor()), preview);
-      assert.equal(document.activeElement, f.editor());
-      assert.deepEqual(cellSelection(f.editor()), { from: offset + 1, to: offset + 1 });
-      assert.deepEqual(leaveRunningSharedSession(), { ok: true });
-      assert.equal(local.length, 1);
-      applyPackets(f.peer, local, order);
-      applyPackets(other, local, order);
-      send(f.peer, standing);
-      const full = f.peer.document(), landed = currentDocument();
-      assert.deepEqual(standing.document(), full);
-      assert.deepEqual(other.document(), full);
-      assert.deepEqual(shape(full), [["r1", field === "narration" ? preview : "abcdef",
-        field === "visual" ? preview : "abcdef"], ["r2", "ZPQother", "other"]]);
-      assert.notEqual(landed.docId, base.docId);
-      assert.deepEqual(landed, { ...full, docId: landed.docId });
-      assert.equal(f.native.isClosingOrClosed(), true);
-      assert.equal(sharedSession(), false);
-      assert.equal(text(f.editor()), preview);
-      assert.equal(document.activeElement, f.editor());
-      assert.deepEqual(cellSelection(f.editor()), { from: offset + 1, to: offset + 1 });
-      assert.deepEqual(reasons(f), ["missing"]);
-      assert.deepEqual(f.errors, []);
+      assert.deepEqual(currentDocument(), restored);
+      assert.equal(local.length, writes);
+      await carriesOn(f, shape(restored), said);
     });
   }
 }
 
 for (const recreated of [false, true]) {
-  test(`Split composition Leave distinguishes a ${recreated ? "recreated" : "restored"} Visual container at the same beat ID`, async t => {
+  test(`Split composition: a discarded word stays out of a ${recreated ? "recreated" : "restored"} Visual container at the same beat ID`, async t => {
     const f = await enter(t, "Split", "visual", "live", false, true);
     const target = { beat: f.id, cell: "visual" }, offset = 5;
     const map = f.native.ydoc.getMap("visuals"), visual = map.get(f.id);
     const identity = createRelativePositionFromTypeIndex(visual, offset);
     const originalAnchor = f.native.commands.anchorText(target, offset);
     assert.equal(originalAnchor.kind, "anchored");
-    const sharedId = currentDocument().docId;
     setCellSelection(f.editor(), offset);
     beginComposition(f.target, "X");
     written(f.peer.commands.removeRows([f.id]));
@@ -499,28 +458,13 @@ for (const recreated of [false, true]) {
     assert.equal(live === visual, !recreated);
     assert.equal(compareRelativePositions(identity, createRelativePositionFromTypeIndex(live, offset)), !recreated);
     assert.equal(f.native.document().rows.find(row => row.id === f.id).visualText, "Scene");
-    assert.equal(f.editor().innerHTML, "SceneX");
-    if (recreated) {
-      assert.equal(f.native.resolveTextSelection(originalAnchor.range), null);
-      rejectCompositionLeave(t, f, "SceneX", offset + 1);
-      return;
-    }
     const point = { target, offset };
-    assert.deepEqual(f.native.resolveTextSelection(originalAnchor.range), { anchor: point, head: point });
-    const packets = [];
-    t.after(f.native.subscribeLocalUpdates(bytes => packets.push(bytes)));
-    assert.deepEqual(leaveRunningSharedSession(), { ok: true });
-    assert.equal(packets.length, 1);
-    assert.equal(applyNativePeerUpdate(f.peer, packets[0]), true);
-    assert.notEqual(currentDocument().docId, sharedId);
-    assert.deepEqual(currentDocument(), { ...f.peer.document(), docId: currentDocument().docId });
-    assert.equal(f.peer.document().rows.find(row => row.id === f.id).visualText, "SceneX");
-    assert.deepEqual(reasons(f), ["missing"]);
-    assert.equal(sharedSession(), false);
+    assert.deepEqual(f.native.resolveTextSelection(originalAnchor.range), recreated ? null : { anchor: point, head: point });
+    await carriesOn(f, [LEAD, ["r2", "World", "Scene"], TAIL], [discarded]);
   });
 }
 
-test("a successful composition retry emits one update even if the first Leave cannot land", async t => {
+test("a word kept from a removed beat emits one update even if the first Leave cannot land", async t => {
   const f = await enter(t, "Split", "narration", "live", true, true);
   const original = currentDocument().docId, reader = clone(f.native, t), updates = [];
   t.after(f.native.subscribeLocalUpdates(update => updates.push(update)));
@@ -529,25 +473,22 @@ test("a successful composition retry emits one update even if the first Leave ca
   written(f.peer.commands.removeRows([f.id]));
   send(f.peer, f.native);
   composition(f.target, "end", "X");
-  for (let attempt = 0; attempt < 2; attempt++) {
-    assert.deepEqual(leaveRunningSharedSession(), { ok: false, reason: "missing" });
-    assert.equal(sharedSession(), true);
-    assert.equal(updates.length, 0);
-    assert.deepEqual(reasons(f), ["missing"]);
-  }
+  assert.equal(updates.length, 1);
+  assert.deepEqual(reasons(f), []);
+  assert.equal(applyNativePeerUpdate(f.peer, updates[0]), true);
   written(f.peer.commands.undo());
   send(f.peer, f.native);
+  await tick();
   assert.deepEqual(leaveRunningSharedSession(), { ok: false, reason: "leave-failed" });
   assert.equal(sharedSession(), true);
   assert.equal(f.native.isClosingOrClosed(), false);
   assert.equal(updates.length, 1);
-  assert.equal(applyNativePeerUpdate(f.peer, updates[0]), true);
   send(f.peer, reader);
   const committed = structuredClone(currentDocument());
   assert.equal(committed.rows.find(row => row.id === f.id).audioText, "WorldX");
   assert.deepEqual(committed, f.peer.document());
   assert.deepEqual(committed, reader.document());
-  assert.deepEqual(reasons(f), ["missing"]);
+  assert.deepEqual(reasons(f), []);
   assert.equal(f.errors.length, 1);
   assert.match(f.errors[0].message, /could not capture/);
   assert.deepEqual(leaveRunningSharedSession(), { ok: true });
@@ -597,7 +538,6 @@ for (const view of ["Split", "Writer"]) for (const field of ["narration", "visua
         assert.deepEqual(shape(currentDocument()), original, "pending input holds the published projection");
         assert.ok(shown.isConnected);
         const peerOnly = shape(f.peer.document());
-        const peerState = f.native.encodeState();
         assert.deepEqual(shape(f.native.document()), peerOnly);
         assert.equal(peerOnly.some(([id]) => id === f.id), state === "restored");
         if (state === "hidden") assert.deepEqual(peerOnly[1], ["r2", "World", "Scene"]);
@@ -620,7 +560,7 @@ for (const view of ["Split", "Writer"]) for (const field of ["narration", "visua
           assert.deepEqual(f.refuse.mock.calls, []);
           return;
         }
-        if (mode === "buffered typing" && (state === "removed" || state === "replaced")) {
+        if (field === "narration" && state !== "hidden") {
           const expected = peerOnly.toSpliced(1, 0, [f.id, "X", ""]);
           send(f.native, f.peer);
           assert.deepEqual(shape(f.peer.document()), expected);
@@ -633,15 +573,10 @@ for (const view of ["Split", "Writer"]) for (const field of ["narration", "visua
           assert.deepEqual(shape(currentDocument()), expected);
           return;
         }
-        assert.deepEqual(shape(f.native.document()), peerOnly);
-        assert.deepEqual(shape(currentDocument()), original);
-        assert.ok(shown.isConnected);
-        assert.equal(text(shown), preview);
-        assert.deepEqual(reasons(f), ["missing"]);
-        assert.equal(input(f.target, "insertText", "Y"), true);
-        assert.equal(text(shown), preview);
-        assert.deepEqual(leaveRunningSharedSession(), { ok: false, reason: "missing" });
-        assert.deepEqual(f.native.encodeState(), peerState);
+        if (view === "Writer" && field === "visual") assert.equal(shown.closest(".wr-flow-visual-box").hidden, true);
+        else assert.equal(shown.isConnected, false);
+        assert.equal(text(shown), before);
+        await carriesOn(f, peerOnly, [discarded]);
       });
     }
   }
@@ -680,9 +615,8 @@ for (const view of ["Split", "Writer"]) for (const field of ["narration", "visua
 
   for (const direction of ["forward", "reverse"]) {
     test(`${view} ${field}: drained removal during composition with ${direction} delivery`, async t => {
-      const f = await enter(t, view, field), shown = f.editor();
+      const f = await enter(t, view, field);
       beginComposition(f.target, "X");
-      const preview = text(shown);
       written(f.peer.commands.removeRows([f.id]));
       const removal = f.peer.encodeState();
       const at = f.peer.commands.anchorText({ beat: "r3", cell: "narration" }, 0);
@@ -693,12 +627,8 @@ for (const view of ["Split", "Writer"]) for (const field of ["narration", "visua
       for (const update of updates) assert.equal(applyNativePeerUpdate(f.native, update), true);
       await tick();
       composition(f.target, "end", "X");
-      assert.deepEqual(shape(f.native.document()), [["r1", "Lead", "First"], ["r3", "ZTail", "Final"]]);
-      assert.equal(currentDocument().rows[1].id, f.id);
-      assert.ok(shown.isConnected);
-      assert.equal(text(shown), preview);
-      assert.deepEqual(reasons(f), ["missing"]);
-      assert.deepEqual(f.errors, []);
+      await carriesOn(f, [["r1", "Lead", "First"], ...(field === "narration" ? [["r2", "X", ""]] : []), ["r3", "ZTail", "Final"]],
+        field === "narration" ? [] : [discarded]);
     });
   }
 
@@ -792,26 +722,19 @@ for (const view of ["Split", "Writer"]) for (const field of ["narration", "visua
 }
 
 for (const field of ["narration", "visual"]) {
-  test(`Writer ${field}: close ${field === "narration" ? "keeps typing from a removed beat" : "keeps a refused composition visible"}`, async t => {
+  test(`Writer ${field}: close ${field === "narration" ? "keeps typing from a removed beat" : "works after a composition in a removed beat is discarded"}`, async t => {
     const f = await enter(t, "Writer", field), shown = f.editor();
     if (field === "visual") beginComposition(f.target, "X");
     else assert.equal(input(f.target, "insertText", "X"), true);
     peerChange(t, f, "removed");
     if (field === "visual") composition(f.target, "end", "X");
     writerControls().closeWriter();
-    if (field === "visual") {
-      assert.equal(document.getElementById("writer").hidden, false);
-      assert.ok(shown.isConnected);
-      assert.equal(text(shown), "ScXene");
-      assert.deepEqual(reasons(f), ["missing"]);
-    } else {
-      assert.equal(document.getElementById("writer").hidden, true);
-      assert.equal(shown.isConnected, false);
-      send(f.native, f.peer);
-      assert.deepEqual(shape(currentDocument()), shape(f.peer.document()));
-      assert.deepEqual(shape(currentDocument()), [["r1", "Lead", "First"], ["r2", "X", ""], ["r3", "Tail", "Final"]]);
-      assert.deepEqual(reasons(f), []);
-    }
+    assert.equal(document.getElementById("writer").hidden, true);
+    assert.equal(shown.isConnected, false);
+    send(f.native, f.peer);
+    assert.deepEqual(shape(currentDocument()), shape(f.peer.document()));
+    assert.deepEqual(shape(currentDocument()), [["r1", "Lead", "First"], ...(field === "visual" ? [] : [["r2", "X", ""]]), ["r3", "Tail", "Final"]]);
+    assert.deepEqual(reasons(f), field === "visual" ? [discarded] : []);
     assert.deepEqual(f.errors, []);
   });
 }

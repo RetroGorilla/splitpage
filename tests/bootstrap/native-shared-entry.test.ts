@@ -847,7 +847,7 @@ for (const kind of ["open", "startNew"] as const) {
         const { backend } = opened;
         return {
           ...backend,
-          settle: explicit => { if (phase === "settle") attempt(); return backend.settle(explicit); },
+          settle: () => { if (phase === "settle") attempt(); return backend.settle(); },
           unbind: () => { if (phase === "unbind") attempt(); backend.unbind(); }
         };
       }), { ok: true });
