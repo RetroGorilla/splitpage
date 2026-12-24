@@ -250,7 +250,7 @@ for (const refused of [false, true]) test("C8 New tab Recent " + (refused ? "ref
   let release!: (value: { where: "this-tab" }) => void, pending: Promise<unknown> | null = null, tracked = 0;
   const route = new Promise<{ where: "this-tab" }>(resolve => { release = resolve; });
   const mounted = startNewTab({ ...h.ports, entry: { before: () => { h.calls.push(["entry"]); return refused ? { refused: "buffer-composition" } : null; } },
-    openingActivity: { track: work => { tracked++; const result = work(); pending = Promise.resolve(result); return result; } },
+    openingActivity: { ...h.ports.openingActivity, track: work => { tracked++; const result = work(); pending = Promise.resolve(result); return result; } },
     recents: { ...h.ports.recents, routeOpen: () => { h.calls.push(["routeOpen"]); return route; },
       read: async id => { h.calls.push(["readFile"]); return { id, name: "Recent.splitpage" } as MalformedDesktopReply<RecentFileData>; } } });
   try {
