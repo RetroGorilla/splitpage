@@ -2,7 +2,7 @@ import { numberHtml } from "../common/number-html.ts";
 import { groupItemsByScene } from "../../core/document/scene-items.ts";
 import { prepContext, prepSceneKey, renderProductionOutline } from "./outline.ts";
 import { cascadeNotice, renameBlockedNotice } from "./rename-notices.ts";
-import { TAG_DRAFT_BOXES, TAG_UNSAVED_WHAT, tagBoxKind, tagBoxName, tagBoxRecord } from "./typed-words.ts";
+import { createTagDraftRecords, TAG_DRAFT_BOXES, TAG_UNSAVED_WHAT, tagBoxKind, tagBoxName, tagBoxRecord } from "./typed-words.ts";
 import type { Person } from "../../core/production/records.ts";
 import type { TagPanelPorts } from "./ports.ts";
 import type { RemoveTagPorts, RenameTagPorts } from "../../application/commands/production-actions.ts";
@@ -729,8 +729,10 @@ export function renderProduction() {
     followArmedTag();
   };
   drawingTags++;
-  try { keepingTyped(sharedRegistryLife(), ["production-list", "production-bulk", "gear-list", "gear-panel"], draw); }
-  finally { drawingTags--; }
+  try {
+    withTagDraftRecords(productionEntries().map(item => item.id), () =>
+      keepingTyped(sharedRegistryLife(), ["production-list", "production-bulk", "gear-list", "gear-panel"], draw));
+  } finally { drawingTags--; }
 }
 
 let drawingTags = 0;
@@ -745,7 +747,7 @@ function typed(): TypedDrafts {
   return drafts as TypedDrafts;
 }
 
-const shownRecord = (record: string): string => (ports as TagPanelPorts).shared.native?.()?.canonicalTagId(record) ?? record;
+const { draw: withTagDraftRecords, shown: shownRecord } = createTagDraftRecords(record => ports?.shared.native?.()?.canonicalTagId(record));
 
 function tagByRecord(record: string): PresentedProductionEntry | undefined {
   const id = shownRecord(record);
@@ -892,6 +894,7 @@ function renamingFollows(): void {
   const view = (ports as TagPanelPorts).view, key = view.tagRenamingKey();
   if (!key) { renameItem = null; return; }
   const item = renameItem?.key === key ? tagByRecord(renameItem.id) : findTagByKey(key);
+  if (renameItem?.key === key && !item) view.setTagRenaming(null);
   renameItem = item?.id ? { key: item.key, id: item.id } : null;
   if (item && item.key !== key) view.setTagRenaming(item.key);
 }

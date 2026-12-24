@@ -1075,6 +1075,64 @@ async function notePastedRope(notes) {
   await until(() => ropeOf()?.notes === notes, "the note reaches the app");
 }
 
+for (const [field, selector, action, text] of [
+  ["rename", "#production-list .tag-rename-input", "tag-rename", " draft"],
+  ["note", ROPE, null, "Rope note draft"],
+  ["person", "#production-list .tag-person-input", "tag-person-new", "Rope person draft"]
+]) test(`a stranded Production ${field} draft never writes to an already listed item`, async t => {
+  const opened = await open(t, SHARED);
+  await pasteRope();
+  const shown = ropeOf().id;
+  await notePastedRope("Original cord note");
+  const cord = ropeOf().id;
+  peerSet("tags", cord, { name: "Cord" });
+  await until(() => tagOf(currentDocument(), cord)?.name === "Cord" && !ropeOf(), "the first Rope becomes Cord");
+  await pasteRope("r2");
+  assert.equal(ropeOf().id, shown);
+  production("prop rope");
+  if (action) click(`#production-list [data-action="${action}"][data-key="prop rope"]`);
+  put(need(selector));
+  const release = field === "note" ? sharedRecoverySession().hold("test-hold") : () => {};
+  t.after(release);
+  type(text);
+  const words = need(selector).value;
+  assert.equal(hook.nativePeer.replaceHtml({ beat: "r2", cell: "narration" }, 3, 7, "").kind, "written");
+  await until(() => !ropeOf(), "the second Rope disappears");
+  await redrawn();
+  release();
+  const checkCord = () => {
+    for (const doc of [hook.read().app, hook.read().peer]) {
+      const item = tagOf(doc, cord);
+      assert.deepEqual([item?.name, item?.notes, item?.owner, names(doc.people)], ["Cord", "Original cord note", "", ["Ann"]]);
+    }
+  };
+  await saveNow(opened);
+  checkCord();
+  assert.equal(find(selector), null);
+  const strip = "#production-list .typed-unsaved-text";
+  assert.equal(need(strip).value, words);
+  click("#production-close");
+  await saveNow(opened);
+  checkCord();
+  production("prop cord");
+  assert.equal(need(strip).value, words);
+  if (field === "person") {
+    assert.equal(writeOpenBoxes(), true);
+    checkCord();
+    hook.leave();
+    adoptReplacement(migrateRows(script("The next one")));
+    await redrawn();
+    assert.equal(find(strip), null);
+    assert.equal(writeOpenBoxes(), true);
+    assert.deepEqual(names(currentDocument().people), ["Ann"]);
+  } else {
+    click('#production-list [data-action="typed-unsaved-dismiss"]');
+    assert.equal(find(strip), null);
+    await saveNow(opened);
+    checkCord();
+  }
+});
+
 async function renameTwoRopes() {
   for (const [row, name] of [["r1", "Cord"], ["r2", "Line"]]) {
     await pasteRope(row);

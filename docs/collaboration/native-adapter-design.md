@@ -1408,6 +1408,7 @@ A label can stand in the script without a list entry: a pasted one, or one a co-
 the entry was renamed. The app lists such an item under an ID made from its category and name. Its first edit, a rename
 included, creates the entry, and `tagKeys` ties the shown ID to its original name, so an open card or a waiting draft
 stays on the item. If the shown ID belongs to a removed record, `rekeyedTo` links that record to the new entry.
+The Production panel follows a draft to a replacement ID only when that ID was absent from its previous item list.
 The entry stays after Undo, like any other. An item that shares its original name with a renamed entry is an item of its
 own and does not join that entry.
 An ID whose record is gone leads to the item that now stands under its original name, and only when there is none to the
