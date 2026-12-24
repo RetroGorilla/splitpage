@@ -30,9 +30,13 @@ export class FlowOperationTrace {
   private readonly created = new Map<string, TraceRow>();
   private readonly offsets = new Map<string, FlowObservedOffset[]>();
   private readonly base: TraceDoc;
+  private readonly baseRows: ReadonlyMap<string, TraceRow>;
   private readonly ports: TracePorts;
   private readonly request: FlowOperationRequest;
-  constructor(base: TraceDoc, ports: TracePorts, request: FlowOperationRequest) { this.base = base; this.ports = ports; this.request = request; }
+  constructor(base: TraceDoc, ports: TracePorts, request: FlowOperationRequest) {
+    this.base = base; this.ports = ports; this.request = request;
+    this.baseRows = new Map(base.rows.map(row => [row.id, row]));
+  }
   emit(payload: FlowOperationPayload): void {
     const structural = ["split", "split-before", "segment-create", "join", "remove", "restore", "heading-create", "heading-finalize", "heading-remove", "move"].includes(payload.kind);
     this.ops.push({ ...payload, id: flowIdentity(this.request.id + (structural ? "_o_" : ":") + this.ops.length), by: this.request.by } as SharedOperation);
@@ -43,7 +47,7 @@ export class FlowOperationTrace {
   private content(owner: string, field: SharedTextAddress["field"], length = 0) {
     const key = JSON.stringify([owner, field]);
     if (!this.offsets.has(key)) {
-      const row = this.base.rows.find(row => row.id === owner);
+      const row = this.baseRows.get(owner);
       const scene = Array.isArray(this.base.sections) ? this.base.sections.find((scene: DocumentScene) => scene.id === owner) as DocumentScene | undefined : undefined;
       const size = field === "heading" ? scene?.name.length ?? length : row ? cellLength(this.ports.cells(row[field] as string)) : length;
       this.offsets.set(key, Array.from({ length: size }, (_, offset) => ({ owner, offset, field })));
@@ -168,7 +172,7 @@ export class FlowOperationTrace {
     if (!out || typeof out !== "object" || !("rows" in out)) return out;
     const result = out as T & { readonly rows: readonly TraceRow[]; readonly sections: readonly DocumentScene[] | undefined };
     for (const row of result.rows) {
-      const original = this.created.get(row.id) ?? this.base.rows.find(item => item.id === row.id);
+      const original = this.created.get(row.id) ?? this.baseRows.get(row.id);
       if (!original || original.paragraphStart === row.paragraphStart
         && Object.hasOwn(original, "paragraphStart") === Object.hasOwn(row, "paragraphStart")) continue;
       this.emit({ kind: "scalar", target: { scope: "beat", record: flowIdentity(row.id) }, field: "paragraphStart",
