@@ -3,14 +3,11 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
-import * as Y from "yjs";
-import { prepareNativeHistoryRestore } from "../adapters/collab/native/restore.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { createSessionCapabilities } from "../application/session/capabilities.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { sanitizeHtml } from "../bootstrap/richtext.ts";
 import { readCellSelection } from "../bootstrap/wiring/native-input-range.ts";
-import { collaborationState } from "../bootstrap/wiring/collaboration-owner.ts";
 import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
@@ -104,16 +101,6 @@ async function enter(t, view, legacy = false, rows = source) {
     return { target, change, end: (data = word) => fire("end", data) };
   }
   const receive = change => { written(change); send(peer, local); };
-  const addBeat = () => {
-    const before = Y.encodeSnapshotV2(Y.snapshot(peer.ydoc));
-    const added = peer.commands.insertAdjacentBeat("r1", "below");
-    written(added);
-    send(peer, local);
-    return { id: added.created, restore() {
-      assert.equal(applyNativePeerUpdate(peer, prepareNativeHistoryRestore(peer.encodeState(), before).update), true);
-      send(peer, local);
-    } };
-  };
   const said = () => show.mock.calls.map(call => call.arguments[0]);
   async function agree(expected) {
     await tick();
@@ -136,34 +123,12 @@ async function enter(t, view, legacy = false, rows = source) {
     assert.deepEqual(leaveRunningSharedSession(), { ok: true });
     assert.deepEqual(shape(currentDocument()), grown("Q!"));
   }
-  return { local, peer, cell, place, type, typeOn, caret: id => readCellSelection(cell(id)), compose, receive, addBeat, said, agree, carriesOn };
+  return { local, peer, cell, place, type, typeOn, caret: id => readCellSelection(cell(id)), compose, receive, said, agree, carriesOn };
 }
 
 const remove = f => { f.receive(f.peer.commands.removeRows(["r2"])); };
 
 for (const view of ["Split", "Writer"]) {
-  for (const how of ["composed", "typed"]) test(`${view}: a word being ${how} when a restore removes its beat is offered back once`, async t => {
-    const f = await enter(t, view), newer = f.addBeat();
-    await tick();
-    collaborationState().enter();
-    t.after(() => collaborationState().leave());
-    const word = how === "composed" ? f.compose(newer.id, 0, 0, "Zebra") : null;
-    if (!word) f.type(newer.id, 0, "Zebra");
-    newer.restore();
-    collaborationState().noteRestore(1);
-    await tick();
-    if (word) word.end();
-    else flush();
-    await f.agree(source);
-    assert.deepEqual(collaborationState().snapshot().offlineClashes.map(clash => [clash.mine.narration.map(run => run.text).join(""), clash.restore]),
-      [["Zebra", true]]);
-    assert.deepEqual(f.said(), [REMOVED]);
-    f.type("r1", 0, "?");
-    flush();
-    await f.agree(source.map(row => row[0] === "r1" ? row.with(1, "?" + row[1]) : row));
-    assert.equal(collaborationState().snapshot().offlineClashes.length, 1);
-  });
-
   for (const [label, from, to] of [["at the start", 0, 0], ["in the middle", 4, 4], ["at the end", 10, 10], ["over selected words", 0, 4]]) {
     test(`${view}: a word composed ${label} of a beat the co-writer removes is kept once`, async t => {
       const f = await enter(t, view), word = f.compose("r2", from, to, "Zebra");

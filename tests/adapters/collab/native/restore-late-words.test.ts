@@ -6,6 +6,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import * as Y from "yjs";
 import { scriptAccess } from "../../../../collab-server/access.ts";
 import { openWriter } from "../../../../collab-server/storage.ts";
+import { createCollaborationState } from "../../../../src/application/collaboration/state.ts";
 import { dom } from "../../../../src/test/_dom.mjs";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { documentToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
@@ -42,21 +43,38 @@ async function room(t: TestContext) {
     bridge.configure = link => { link.upload = (_, forward) => { if (held) held.push(forward); else forward(); }; };
     const session = openFormat4LiveSession({ kind: "stored-script", state }, options);
     const told: [string, string][] = [];
-    let restores = 0;
+    const app = createCollaborationState();
+    app.enter();
+    let restores = 0, synced = 0;
     const relay = openFormat4Relay(session, {
       url: await bridge.listen(), name: scriptId, token, readOnly, sessionOptions: options,
       onEvent(event) {
-        if (event.kind === "restored") restores++;
+        if (event.kind === "restored") {
+          restores++;
+          app.noteRestore(event.beforeSequence, event.removed);
+        }
         const clashes = event.kind === "restored" ? event.removed ?? []
           : event.kind === "synced" ? relay.session().offlineNotice("returning") : [];
         for (const { id, mine } of clashes) told.push([id, mine?.narration.map(run => run.text).join("") ?? ""]);
-        if (event.kind === "synced") relay.releaseOfflineGate();
+        if (event.kind === "synced") {
+          app.setOfflineClashes(clashes);
+          relay.releaseOfflineGate();
+          synced++;
+        }
       }
     });
     t.after(relay.close);
     await until(() => relay.status().firstSyncDone);
     return {
-      session, relay, told,
+      session, relay, told, app,
+      cards: () => app.snapshot().offlineClashes.map(card =>
+        [card.restore ? "restore" : "offline", card.mine?.narration.map(run => run.text).join("") ?? "", card.restored]),
+      async reconnect() {
+        const before = synced;
+        held = undefined;
+        relay.reconnectWithToken(token);
+        await until(() => synced > before);
+      },
       restores: () => restores,
       hold() { held = []; },
       release() {
@@ -64,6 +82,7 @@ async function room(t: TestContext) {
         held = undefined;
         waiting.forEach(forward => forward());
       },
+      saved: () => until(() => relay.status().serverSaved),
       text: (beat: string) => session.document().rows.find(row => row.id === beat)?.audioText,
       type(beat: string, words: string) {
         const anchor = session.commands.anchorText({ beat, cell: "narration" }, 0, 0);
@@ -168,4 +187,46 @@ test("erasing words or typing before the restore was prepared raises no notice",
   await restore(() => { ann.hold(); ann.erase(newer, 6); });
   await finish();
   assert.deepEqual([ben.told, ann.told, viewer.told], [[], [], []]);
+});
+
+test("a dismissed offer does not come back when the relay had not acknowledged the words", { timeout: 60_000 }, async t => {
+  const { ann, newBeat, restore, finish } = await room(t);
+  const newer = await newBeat("B");
+  await restore(() => { ann.hold(); ann.type(newer, "late "); });
+  assert.deepEqual(ann.cards(), [["restore", "late theirs ", false]]);
+  ann.app.dismissOfflineClashes(true);
+  await ann.reconnect();
+  await finish();
+  assert.deepEqual(ann.cards(), []);
+});
+
+test("an offer already put back stays one card through a reconnect", { timeout: 60_000 }, async t => {
+  const { ann, newBeat, restore, finish } = await room(t);
+  const newer = await newBeat("B");
+  await restore(() => { ann.hold(); ann.type(newer, "late "); });
+  const card = ann.app.snapshot().offlineClashes[0];
+  assert.ok(card);
+  ann.hold();
+  assert.equal(ann.app.restoreOfflineClash(card, beat => ann.session.commands.putBack(beat).kind === "written"), true);
+  await ann.reconnect();
+  await finish();
+  assert.deepEqual(ann.cards(), [["restore", "late theirs ", true]]);
+});
+
+test("a restore offer leaves the unanswered offline card for the same beat", { timeout: 60_000 }, async t => {
+  const { ben, ann, newBeat, settled, restore, finish } = await room(t);
+  const newer = await newBeat("B");
+  ann.hold();
+  ann.erase(newer, 6);
+  ann.type(newer, "offline ");
+  ben.erase(newer, 6);
+  await ben.saved();
+  await ann.reconnect();
+  await settled();
+  const offline = ann.cards();
+  assert.equal(offline.length, 1);
+  await restore(() => { ann.hold(); ann.type(newer, "late "); });
+  assert.deepEqual(ann.cards().map(card => card[0]), ["offline", "restore"]);
+  assert.deepEqual(ann.cards()[0], offline[0]);
+  await finish();
 });

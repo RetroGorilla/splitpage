@@ -97,7 +97,6 @@ interface NativeInputPorts {
   readonly now?: () => number;
   readonly report: ReportPort;
   readonly paintIsCurrent?: () => boolean;
-  readonly discarded?: (draft: { beat: string; field: string; text: string; marks: Run["marks"] }) => void;
   readonly paintedJoinSeams?: (beat: string) => NativeNarrationSeams | null;
   readonly publish?: (buffered?: Pick<Draft, "cell" | "beat" | "field">) => void;
 }
@@ -273,7 +272,7 @@ export function sameNativeInsertPlacement(shown: SceneDocument | null, live: Sce
 }
 
 export function mountNativeSharedInput({ native, session, preparePictures, editAttribution, now = Date.now, report, paintIsCurrent = () => false,
-  paintedJoinSeams = () => null, publish = () => {}, discarded }: NativeInputPorts) {
+  paintedJoinSeams = () => null, publish = () => {} }: NativeInputPorts) {
   let cutNonce: string | null = null;
   const textDrag = startTextDrag({ native, editAttribution, publish: () => publish(), refuse: refuseCommand,
     admission: admissionRefusal, composing: () => !!draft?.composing, ready: () => !finish() && !stopped && paintIsCurrent(),
@@ -799,7 +798,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         restoreDraft(buffered, moveCaret);
         if (moveCaret && result.kind === "written" && result.caret && native.readRow(buffered.beat)) placement = { buffered, caret: result.caret };
         publish();
-        if (removed === "discarded") refuseRemoved(buffered);
+        if (removed === "discarded") session.refuse(NATIVE_REMOVED_TYPING);
         else if (selection && native.usesInlineJoins() && !native.hasBeatMarker(buffered.beat)) session.refuse(STALE);
         return null;
       }
@@ -2764,11 +2763,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     return field !== "title" && !native.isClosingOrClosed() && !native.readRow(beat);
   }
 
-  function refuseRemoved(lost: Draft): void {
-    discarded?.(lost);
-    session.refuse(NATIVE_REMOVED_TYPING);
-  }
-
   function endComposition(buffered: Draft, committed: string): boolean {
     const paste = buffered.queuedPaste;
     const original = composingInside ?? buffered;
@@ -2832,7 +2826,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       const follow = besideCaret(cell, () => { restore(buffered); });
       const current = buffered.joinedComposition.locate();
       if (!current) {
-        if (beatIsGone(buffered)) { publish(); refuseRemoved({ ...buffered, text }); }
+        if (beatIsGone(buffered)) { publish(); session.refuse(NATIVE_REMOVED_TYPING); }
         else refuseJoinedEdit(cell);
         return false;
       }
@@ -2866,8 +2860,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const live = nested ? settled?.selection : change.live;
     if (!settled || settled.stale || !live || !title && touchesProtectedText(settled.cell, settled.selection)) {
       if (!nested) dropComposition(buffered);
-      if (beatIsGone(buffered)) refuseRemoved({ ...buffered, text });
-      else session.refuse(STALE);
+      session.refuse(beatIsGone(buffered) ? NATIVE_REMOVED_TYPING : STALE);
       return false;
     }
     const at = settled.selection, atCaret = !nested && at.from === at.to && at.from === buffered.selection.from;

@@ -1128,7 +1128,9 @@ test("words typed while a restore removes their beat reach the offline review wi
   assert.ok(first);
   typeAt(peer.session, 0, "version ", first.id);
   await until(async () => (await http.list(t.signal)).cuts.length > 0);
-  const version = Number((await http.list(t.signal)).cuts[0]?.sequence);
+  const cut = (await http.list(t.signal)).cuts[0];
+  assert.ok(cut && cut.kind === "snapshot");
+  const version = cut.sequence;
   const added = peer.session.commands.insertAdjacentBeat(first.id, "below");
   assert.equal(added.kind, "written");
   const newer = (added as { created: string }).created;
@@ -1152,7 +1154,7 @@ test("words typed while a restore removes their beat reach the offline review wi
     await until(() => !!held?.length);
     assert.equal(await http.restore(version, proposal, "Owner", t.signal), "restored");
     await until(() => collaborationSnapshot().restoredSequence !== null);
-    assert.deepEqual(collaborationSnapshot().offlineClashes.map(clash => [clash.id, clash.mine?.narration.map(run => run.text).join("")]),
+    assert.deepEqual(collaborationSnapshot().offlineClashes.map(clash => [clash.mine?.id, clash.mine?.narration.map(run => run.text).join("")]),
       [[newer, "late words"]]);
     assert.equal(document.getElementById("collab-offline-banner")?.hidden, false);
     assert.equal(document.getElementById("collab-offline-title")?.textContent, "A restore removed words you typed");

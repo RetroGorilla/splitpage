@@ -74,7 +74,7 @@ export function createOfflineReview(window: Window, ports: OfflineReviewPorts): 
   }
 
   function readLive(entry: OfflineClashEntry): OfflineBeatReading | null {
-    return ports.readBeat(entry.mine ? entry.id : entry.near ?? entry.id);
+    return ports.readBeat(entry.mine ? entry.mine.id : entry.near ?? entry.id);
   }
 
   function paintLive(): void {
