@@ -1,7 +1,8 @@
 import { THUMBNAIL_NOTE_MAX } from "../../core/document/packaging.ts";
 import type { Packaging, PackagingThumbnail } from "../../core/document/packaging.ts";
-import { keepTypedFrom, sameSpot, sameWords, touched, typedFrom } from "../common/open-boxes.ts";
+import { sameSpot } from "../common/open-boxes.ts";
 import type { TextBox } from "../common/open-boxes.ts";
+import { noteToSave, replacing } from "../common/same-box.ts";
 import type { PackagingPorts } from "./ports.ts";
 
 export type PackagingDrag = { readonly kind: "thumb" | "title"; readonly id: string };
@@ -46,55 +47,16 @@ export function iconButton(document: Document, act: string, iconId: string, labe
   return button;
 }
 
-const paragraphs = (text: string): string => "\n\n" + text.replace(/\r\n?/g, "\n").trim() + "\n\n";
-const holds = (note: string, part: string): boolean => paragraphs(note).includes(paragraphs(part));
-const joined = new WeakMap<TextBox, string>();
-
-export function forgetNote(box: TextBox): void {
-  joined.delete(box);
-}
-
-export function unwrittenNote(box: TextBox): boolean {
-  return joined.has(box) && touched(box);
-}
-
-export interface NoteToSave {
-  readonly text: string;
-  readonly wrote: () => void;
-}
-
-// why: a co-writer can save a note while words are being typed into this box, and neither may replace the other.
-// null means the two do not fit in one note, and nothing is written until the box is shortened
-export function noteToSave(box: HTMLTextAreaElement, stored: string, notices: PackagingPorts["notices"]): NoteToSave | null {
-  const mine = box.value;
-  if (stored.trim() && !sameWords(stored, typedFrom(box)) && !holds(mine, stored)) {
-    const start = box.selectionStart, end = box.selectionEnd;
-    box.value = mine.trim() ? mine.trimEnd() + "\n\n" + stored : stored;
-    box.setSelectionRange(start, end);
-    if (mine.trim()) joined.set(box, stored);
-  }
-  box.defaultValue = stored;
-  keepTypedFrom(box, stored);
-  const text = box.value, theirs = joined.get(box);
-  if (Array.from(text).length > THUMBNAIL_NOTE_MAX) {
-    notices.show("A co-writer’s note and yours are too long together. Shorten the note in the box to save it.", "warn");
-    return null;
-  }
-  const kept = theirs !== undefined && holds(text, theirs) && !sameWords(text, theirs);
-  return { text, wrote: () => {
-    joined.delete(box);
-    if (kept) notices.show("A co-writer changed this note while you were typing, so both notes were kept.", "warn");
-  } };
-}
-
-export function writeTileField(field: TextBox, thumb: PackagingThumbnail, ports: Pick<PackagingPorts, "writers" | "notices">): void {
+export function writeTileField(field: TextBox, thumb: PackagingThumbnail, ports: Pick<PackagingPorts, "writers" | "notices" | "collaboration">): void {
   const named = field.matches(".pk-tile-name"), { renameThumbnail, setThumbnailNote } = ports.writers;
-  const note = named ? null : noteToSave(field as HTMLTextAreaElement, thumb.note, ports.notices);
+  const note = named ? null : noteToSave(field as HTMLTextAreaElement, thumb.note, THUMBNAIL_NOTE_MAX, ports.notices);
+  const told = named ? replacing(field, ports.collaboration.snapshot().active ? thumb.name : null, ports.notices) : null;
   if (!named && !note) return;
   const value = note ? note.text : field.value;
   if (value !== (named ? thumb.name : thumb.note) && !(named ? renameThumbnail : setThumbnailNote)(thumb.id, value)) return;
   field.defaultValue = value;
   note?.wrote();
+  told?.();
 }
 
 export function letterFor(index: number): string {

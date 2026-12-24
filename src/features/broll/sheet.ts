@@ -16,6 +16,7 @@ import { createBrollShotInspector } from "./sheet-inspector.ts";
 import type { BrollShotInspector } from "./sheet-inspector.ts";
 import { sheetTableHtml } from "./sheet-table.ts";
 import { createBrollShotWriters } from "./sheet-writers.ts";
+import { draftBox, restoreDraft, shotSubmit, submitShotDraft, submitShotField } from "./shot-fields.ts";
 import { createTypedDrafts, heldWrite, isHeld, typedOrphansHtml } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedSave } from "../common/typed-drafts.ts";
 import { inWorkspaceScope, scopeEmptyText } from "../common/workspace-scope.ts";
@@ -228,8 +229,11 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       input.removeAttribute("data-unsaved");
       return;
     }
-    if (paused) pausedNotes.wrote(id, input.defaultValue, input.value);
-    const wrote = drafts.submit("broll-sheet-notes-input", id, input.value, noteSave(id), paused);
+    const save = noteSave(id), recorded: TypedSave = (text, quiet) => {
+      if (paused) pausedNotes.wrote(id, input.defaultValue, input.value);
+      return save(text, quiet);
+    };
+    const wrote = submitShotField(shotSubmit(drafts, ports, "broll-sheet-notes-input", id, recorded, paused), "notes", input, writers.entry(id)?.notes ?? null);
     if (isHeld(wrote)) {
       input.setAttribute("data-unsaved", "true");
       syncNote(input, id, input.value, false);
@@ -253,7 +257,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     for (const box of root.querySelectorAll<HTMLTextAreaElement>(".broll-sheet-notes-input")) {
       const draft = drafts.draft(NOTES_BOX, box.getAttribute("data-id") ?? "");
       if (draft !== null) {
-        box.value = draft;
+        restoreDraft(box, draft, drafts.from(NOTES_BOX, box.getAttribute("data-id") ?? ""));
         box.setAttribute("data-unsaved", "true");
       } else {
         const live = inspector.liveNote(box.getAttribute("data-id") ?? "");
@@ -280,14 +284,15 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
     if (text === null) return;
     const save = noteSave(focus.id);
     const failed: unknown[] = [];
-    const wrote = drafts.submit("broll-sheet-notes-input", focus.id, text, (draft, quiet) => {
+    const stored = writers.entry(focus.id)?.notes ?? null, over = draftBox(drafts, NOTES_BOX, focus.id, text, stored);
+    const wrote = submitShotField(shotSubmit(drafts, ports, "broll-sheet-notes-input", focus.id, (draft, quiet) => {
       try {
         return save(draft, quiet);
       } catch (error) {
         failed.push(error);
         return "kept";
       }
-    });
+    }), "notes", over, stored);
     // why: no listener is left to throw into, so the failed save reaches the page as main's removal events did
     for (const error of failed) document.defaultView?.reportError(error);
     if (isHeld(wrote)) {
@@ -295,8 +300,8 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       return;
     }
     for (const box of noteInputs(document, focus.id)) {
-      box.defaultValue = text;
-      box.value = text;
+      box.defaultValue = over.value;
+      box.value = over.value;
       box.removeAttribute("data-unsaved");
     }
   }
@@ -356,7 +361,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       if (box !== NOTES_BOX) continue;
       const input = noteFocus?.id === record && noteFocus.el.isConnected ? noteFocus.el : noteInputs(document, record)[0];
       if (input) commitNote(input, true, paused);
-      else drafts.submit("broll-sheet-notes-input", record, text, noteSave(record), paused);
+      else submitShotDraft(shotSubmit(drafts, ports, "broll-sheet-notes-input", record, noteSave(record), paused), "notes", text, writers.entry(record)?.notes ?? null);
     }
   }
 

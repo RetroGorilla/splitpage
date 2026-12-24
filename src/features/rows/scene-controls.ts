@@ -11,6 +11,7 @@ import { sceneBeforeBeat, sceneFirstBeatId, sceneForBeat, sceneGroups } from "..
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
 import { boxName, holdBox, openBoxGroup, returnBox, sameName, showStoredAgain, startTyping, touched } from "../common/open-boxes.ts";
+import { replacing } from "../common/same-box.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { closeRowMenus } from "./row-menu.ts";
 
@@ -82,6 +83,16 @@ function watchSceneUi(life: ReturnType<typeof createViewLifetime>, doc: Document
     else if (menu) menus.delete(menu);
   }, true);
   return { hint: (target: Element | null) => { hint = target; }, beat: (target: Element | null) => { beatTarget = target; } };
+}
+
+function tellReplaced(ports: SceneControlsPorts, sceneId: string | null, input: HTMLInputElement, save: () => void): void {
+  const stored = (): string | null => {
+    const state = ports.document.current();
+    return state && sceneId !== null ? sceneGroups(state).find(group => group.scene.id === sceneId)?.scene.name ?? null : null;
+  };
+  const mine = input.value.trim(), told = replacing(input, stored(), ports.notices, mine);
+  save();
+  if (sameName(stored() ?? "", mine)) told();
 }
 
 export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
@@ -184,7 +195,7 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
       if (!ports.edits.allowed()) return;
       const name = input.value;
       cancelName(false, false);
-      save(name, focus);
+      tellReplaced(ports, sceneId, input, () => save(name, focus));
     }
     made.addEventListener("submit", event => {
       event.preventDefault();
@@ -221,7 +232,7 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
     if (!name) { input.value = input.defaultValue; return; }
     const held = holdBox(input);
     naming = null;
-    open.save(name, false);
+    tellReplaced(ports, open.sceneId, input, () => open.save(name, false));
     const state = ports.document.current();
     const scene = state && (open.sceneId === null ? sceneBeforeBeat(state, open.beatId)
       : sceneGroups(state).find(group => group.scene.id === open.sceneId)?.scene);

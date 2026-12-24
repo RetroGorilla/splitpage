@@ -1,4 +1,4 @@
-import { layerKey, layerShown } from "../../core/document/packaging.ts";
+import { THUMBNAIL_NOTE_MAX, layerKey, layerShown } from "../../core/document/packaging.ts";
 import type { PackagingThumbnail } from "../../core/document/packaging.ts";
 import type { Mark } from "../../core/document/gallery.ts";
 import { createMarkEditor, drawMarks } from "../common/mark-editor.ts";
@@ -6,7 +6,8 @@ import type { MarkEditor, MarkToolMemory } from "../common/mark-editor.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { boxName, showStored, startTyping, touched } from "../common/open-boxes.ts";
 import { markupWindow } from "./markup-window.ts";
-import { forgetNote, letterFor, noteToSave, unwrittenNote } from "./parts.ts";
+import { forgetNote, noteToSave, unwrittenNote } from "../common/same-box.ts";
+import { letterFor } from "./parts.ts";
 import type { PackagingContext } from "./parts.ts";
 
 export interface PackagingMarkup {
@@ -250,7 +251,7 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     if (!thumb) { lost(); return; }
     const marks = ink.changed() ? ink.marks() : null;
     const typed = touched(note);
-    const saved = typed ? noteToSave(note, thumb.note, ports.notices) : null;
+    const saved = typed ? noteToSave(note, thumb.note, THUMBNAIL_NOTE_MAX, ports.notices) : null;
     if (typed && !saved) return;
     const text = saved && saved.text !== thumb.note ? saved.text : null;
     if ((marks || text !== null) && !ports.writers.saveMarkup(session.id, session.person, marks, text)) return;

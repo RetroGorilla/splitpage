@@ -20,7 +20,8 @@ const INVENTORY: Record<Feature, Record<string, string>> = {
     "broll-notes-input": HELPER, "broll-ref-input": HELPER, "broll-loc-input": HELPER, "broll-rename-input": HELPER,
     "broll-prop-input": HELPER, "broll-person-input": HELPER, "broll-bulk-input": HELPER, "broll-add-input": HELPER,
     "broll-insp-notes": HELPER, "broll-insp-rename-input": HELPER, "broll-insp-prop-input": HELPER, "broll-sheet-add-input": HELPER,
-    "broll-sheet-notes-input": HELPER
+    "broll-sheet-notes-input": HELPER,
+    "createElement:textarea": "writes nothing: it is never on the page, and only weighs a held draft that the typed-draft helper submits"
   },
   comments: {
     "comment-body-editable": HELPER,
@@ -106,10 +107,12 @@ function declaredBoxes(text: string): Set<string> {
   return declared;
 }
 
+const SUBMIT = String.raw`(?:\.submit\(\s*|\bshotSubmit\(\s*\w+(?:\(\))?,\s*\w+(?: as \w+)?,\s*)`;
+
 function submittedBoxes(text: string): Set<string> {
   const submitted = new Set<string>();
-  for (const call of text.matchAll(/\.submit\(\s*"([\w-]+)"/g)) submitted.add(call[1] as string);
-  for (const call of text.matchAll(/\.submit\(\s*(\w+)\[/g)) {
+  for (const call of text.matchAll(new RegExp(SUBMIT + '"([\\w-]+)"', "g"))) submitted.add(call[1] as string);
+  for (const call of text.matchAll(new RegExp(SUBMIT + "(\\w+)\\[", "g"))) {
     const map = new RegExp("const " + call[1] + "\\b[^=]*=\\s*\\{([^}]*)\\}").exec(text);
     for (const name of map?.[1]?.matchAll(/"([\w-]+)"/g) ?? []) submitted.add(name[1] as string);
   }

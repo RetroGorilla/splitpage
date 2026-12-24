@@ -1,7 +1,7 @@
 import { numberHtml } from "../common/number-html.ts";
 import { groupItemsByScene } from "../../core/document/scene-items.ts";
-import { prepContext, prepSceneKey, renderProductionOutline } from "./outline.ts";
-import { cascadeNotice, renameBlockedNotice } from "./rename-notices.ts";
+import { prepContext, prepSceneKey, renamedNotes, renderProductionOutline } from "./outline.ts";
+import { cascadeNotice, renameBlockedNotice, replacingTagName } from "./rename-notices.ts";
 import { createTagDraftRecords, TAG_DRAFT_BOXES, TAG_UNSAVED_WHAT, tagBoxKind, tagBoxName, tagBoxRecord } from "./typed-words.ts";
 import type { Person } from "../../core/production/records.ts";
 import type { TagPanelPorts } from "./ports.ts";
@@ -46,7 +46,7 @@ import { addPersonCommand, deletePersonCommand, deleteTagsCommand, gearQuickAddC
 import { NOTHING_RAN, RECORD_REFUSED, recordCommandRun } from "../../application/commands/shared-records.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
-import { followHidden, holdBox, onScreen, returnBox, sameName, sameSpot, touched, whenStored } from "../common/open-boxes.ts";
+import { followHidden, holdBox, keepTypedFrom, onScreen, returnBox, sameName, sameSpot, touched, typedFrom, whenStored } from "../common/open-boxes.ts";
 import { createTypedDrafts, heldWrite, isHeld, typedOrphansHtml } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedDrafts, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
 import { PERSON_NAME_MAX, mergedTagNotes, personById as personIn, personNamed, registryEntryOf } from "../../core/production/records.ts";
@@ -923,7 +923,7 @@ function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (
   if (shared) { typed().follow(shownRecord); typed().letGo(alreadyStored); renamingFollows(); }
   const kept = boxes.flatMap(el => {
     const root = el.closest<HTMLElement>(roots.join(", ")), focused = el === active, unsaved = unsavedTyping(el);
-    return root && (focused || unsaved) ? [{ spot: typedSpot(root, el), focused, unsaved, value: el.value,
+    return root && (focused || unsaved) ? [{ spot: typedSpot(root, el), focused, unsaved, value: el.value, from: typedFrom(el),
       start: el.selectionStart, end: el.selectionEnd, direction: el.selectionDirection }] : [];
   });
   const restoreMenu = shared ? rememberTagMenu(active) : null;
@@ -941,6 +941,7 @@ function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (
   for (const { again, ...box } of drawn) {
     if (!again) continue;
     if (box.unsaved) again.value = box.value;
+    if (box.unsaved) keepTypedFrom(again, box.from);
     if (box.unsaved && shared) again.toggleAttribute("data-unsaved", again.value !== again.defaultValue);
     const lost = !document.activeElement || document.activeElement === document.body;
     if (!box.focused || again.disabled || !lost) continue;
@@ -1792,11 +1793,6 @@ export function armPersonDelete(btn: Element, personId: string | null) {
   (ports as TagPanelPorts).deletion.arm("tag", "person:" + personId, unarmTagLook, function () { showArmedTag(btn); });
 }
 
-function renamedNotes(context: string, key: string | null, nextKey: string | null): string | null {
-  const [container, open] = JSON.parse(context) as [string, string];
-  return nextKey !== null && open === key ? prepContext(container, nextKey) : null;
-}
-
 function nameTaken(item: PresentedProductionEntry | null | undefined, renamed: string): boolean {
   const other = item ? findTagByKey(tagKey(item.cat.id, cappedText(renamed, 80))) : null;
   if (!other || other.key === item?.key) return false;
@@ -1812,9 +1808,11 @@ export function saveTagRename(key: string | null, renamed: string, merge = true)
     typed().submit("tag-rename-input", renameRecord(named), renamed, () => "kept");
     return key;
   }
+  const told = replacingTagName(sharedRegistryLife() && named ? shownName(named) : null, renamed, (ports as TagPanelPorts).notices);
   typed().submit("tag-rename-input", renameRecord(named), renamed, (text, quiet) => {
     const done = renameOnce(key, text, quiet);
     result = done.key;
+    if (done.wrote === "saved") told();
     return done.wrote;
   });
   return result;

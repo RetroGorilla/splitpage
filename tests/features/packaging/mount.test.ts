@@ -702,8 +702,9 @@ test("a note already joined into the box is not added a second time", async (t) 
   for (const theirs of [b, c, b]) {
     s.f.ports.writers.setThumbnailNote("K1", theirs);
     s.q('.pk-markup [data-aact="done"]').click();
+    if (theirs === c) assert.equal(note.value, m + "\n\n" + c);
   }
-  assert.equal(note.value, m + "\n\n" + b + "\n\n" + c);
+  assert.equal(note.value, m + "\n\n" + b);
 });
 
 test("a markup note too long to write counts as words left in a box, and is named when the script is replaced", async (t) => {
