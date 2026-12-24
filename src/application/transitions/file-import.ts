@@ -29,7 +29,6 @@ export function createFileImport(ports: LocalFilesOwnerPorts, lifetime: FileImpo
   const { setHome, fileHome, importHome } = ports.location;
   const stampRow = ports.stamps.stampRow;
   const showToast = ports.notices.show;
-  const flushEdits = ports.undo.flush;
   const { detectTwoColumnFormat, parseImportRows, docxToRows, csvToRows, normalizeImportedRows } = ports.imports;
   const sanitizeHtml = ports.text.sanitizeHtml;
 async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle: LocalFileReference | null | undefined, opts: FileOptions | undefined, { current, admit, permitted }: ImportRead, reloadingProject = false): Promise<boolean> {
@@ -88,12 +87,13 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
   if (!newRows || !newRows.length) { showToast("No beats found in that file.", "warn"); return false; }
   if (!admit(permitted, finishRead)) return false;
 
+  if ((opts.reload || opts.resumed || reloadingProject) && ports.settleInput() === false) return false;
   newRows.forEach(stampRow);
   const openedTitle = newTitle || (file as LocalFileData).name.replace(/\.[^.]+$/, "");
   const galleryOverflow: GalleryOverflow[] = [];
   const reportOverflow = (overflow: GalleryOverflow) => { galleryOverflow.push(overflow); };
   if (opts.reload) {
-    flushEdits();
+    ports.history.keep("Before reloading " + (file as LocalFileData).name + " from disk");
     noteReload({ title: openedTitle, rows: newRows }, reportOverflow);
   }
   const importFields = {

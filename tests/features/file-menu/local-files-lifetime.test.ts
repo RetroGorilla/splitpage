@@ -148,7 +148,12 @@ for (const route of ["file", "files zip"]) {
 }
 
 test("a retired conflict probe cannot reveal the replacement modal", async () => {
-  document.body.innerHTML = '<div id="file-conflict-modal" hidden></div><div id="file-conflict-detail"></div>';
+  document.body.innerHTML = '<div id="file-conflict-modal" hidden>' +
+    '<p class="modal-hint" id="file-conflict-detail"></p>' +
+    '<button type="button" class="btn" id="file-conflict-reload">Load the newer file</button>' +
+    '<button type="button" class="btn" id="file-conflict-copy">Save as a copy</button>' +
+    '<button type="button" class="btn btn-accent" id="file-conflict-overwrite">Overwrite it</button>' +
+    '</div>';
   const h = harness("old");
   const probe = deferred<undefined>();
   const old: LocalFileMenuControls = startLocalFileMenu({ ...h.ports, merge: { offer: () => probe.promise, reset: () => {} } });

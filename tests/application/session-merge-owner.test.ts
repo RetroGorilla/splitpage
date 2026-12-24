@@ -67,6 +67,7 @@ function setup() {
       noteMergedDocId: () => { log.push("historyFrom"); }
     },
     writeOpenBoxes: () => writeBoxes(),
+    settleInput: () => null,
     recovery: { capture: () => ctx, stillOwns: () => owned },
     saving: { changes: () => changes, confirmBaseline: (next) => { log.push("confirm"); return next; } },
     autoSave: { dueNow: () => { log.push("save"); } },
@@ -192,6 +193,9 @@ test("edits during backup require three retries and preserve the live document i
   const stop = f.start();
   assert.equal(await f.owner.restoreMergeSnapshot("s1"), "no-backup");
   assert.equal(f.writes(), 3);
+  assert.equal(f.document().title, "Live");
+  assert.equal(await f.owner.restoreMergeSnapshot("s1", { force: true }), "editing");
+  assert.equal(f.writes(), 6);
   assert.equal(f.document().title, "Live");
   stop();
 });

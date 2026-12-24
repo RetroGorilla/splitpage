@@ -474,8 +474,14 @@ async function firstSaveInFlight() {
 async function finishSaves(target, others) {
   target.gates.releaseAll("file.write");
   await turns(80);
-  [target].concat(others || []).forEach((t) => t.gates.releaseAll("file.write"));
+  const files = [target].concat(others || []);
+  files.forEach((t) => t.gates.releaseAll("file.write"));
   await turns(80);
+  // why: the waiting save hashes the file off the event loop, so it can still be running when the turns run out
+  while (saveBusy()) {
+    files.forEach((t) => t.gates.releaseAll("file.write"));
+    await turns(1);
+  }
 }
 
 function assertEndsWithLaterSave(target, copy) {

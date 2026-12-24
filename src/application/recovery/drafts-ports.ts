@@ -67,7 +67,7 @@ export interface DraftsPorts {
   readonly clock: { readonly now: () => number };
   readonly timers: CaptureTimers;
   readonly report: (error: unknown) => void;
-  readonly settleInput?: () => void;
+  readonly settleInput?: () => string | null;
   readonly document: Pick<DocumentReader, "current">;
   readonly session: { readonly mergeBase: () => unknown; readonly noteAbsorbedDirty: StandaloneDocumentSession["settle"] };
   readonly place: Pick<DocumentPlace, "fileHome" | "importHome" | "writtenOut">;

@@ -15,7 +15,7 @@ export interface MergeReport {
   readonly conflicts: readonly { readonly rowId: string }[];
 }
 
-export type RestoreAnswer = "restored" | "busy" | "missing" | "corrupt" | "changed" | "no-backup" | "open-box" | "refused" | "unreadable";
+export type RestoreAnswer = "restored" | "busy" | "missing" | "corrupt" | "changed" | "editing" | "no-backup" | "open-box" | "refused" | "unreadable";
 
 export interface RestoreRequest {
   readonly force: boolean;
@@ -59,7 +59,8 @@ const RESTORE_SAYS: Readonly<Record<string, string>> = {
   "missing": "The snapshot from before the merge is no longer in the history.",
   "unreadable": "The snapshot from before the merge could not be read right now, so nothing was undone. Try again in a moment.",
   "corrupt": "The snapshot from before the merge could not be read, so nothing was undone.",
-  "changed": "A different document was opened while undoing, so nothing was undone."
+  "changed": "A different document was opened while undoing, so nothing was undone.",
+  "editing": "There are edits still being made. Finish typing and try undoing the merge again."
 };
 
 function plural(n: number, one: string): string {

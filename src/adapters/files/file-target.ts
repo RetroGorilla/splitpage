@@ -10,7 +10,7 @@ export interface FileWritable {
 export interface FileHandle {
   readonly name: string;
   readonly createWritable: () => Promise<FileWritable>;
-  readonly getFile: () => Promise<{ readonly lastModified: number; readonly text?: () => Promise<string> }>;
+  readonly getFile: () => Promise<{ readonly lastModified: number; readonly size?: number; readonly text?: () => Promise<string>; readonly arrayBuffer?: () => Promise<ArrayBuffer> }>;
 }
 
 export type FileTarget<H extends FileHandle> =
@@ -74,17 +74,21 @@ async function settled(writable: FileWritable, settle: (() => Promise<void>) | u
 }
 
 export async function writeToHandle(handle: FileHandle, body: unknown, stillSaving?: () => boolean, settle?: () => Promise<void>, closing?: () => void,
-  unchanged?: () => Promise<boolean>): Promise<Written | null> {
+  unchanged?: () => Promise<boolean>, keepWaiting?: () => boolean): Promise<Written | "busy" | null> {
   // why: this can show the browser's permission prompt, so no lock may be held yet
   const writable = await handle.createWritable();
   await settled(writable, settle);
   if (stillSaving?.() === false) return abandonWrite(writable);
   await writable.write(body);
-  const release = await lockFile(handle);
+  const release = await lockFile(handle, undefined, undefined, keepWaiting);
   try {
     await settled(writable, settle);
     if (stillSaving?.() === false) return await abandonWrite(writable);
-    if (release && unchanged && !(await unchanged())) return await abandonWrite(writable);
+    if (release === "busy") {
+      await abandonWrite(writable);
+      return "busy";
+    }
+    if (unchanged && (!(await unchanged()) || stillSaving?.() === false)) return await abandonWrite(writable);
     closing?.();
     const stamped = stampOf(await writable.close());
     if (stamped !== null) return Object.freeze({ lastModified: stamped });
@@ -95,7 +99,7 @@ export async function writeToHandle(handle: FileHandle, body: unknown, stillSavi
       return Object.freeze({ lastModified: null });
     }
   } finally {
-    release?.();
+    if (typeof release === "function") release();
   }
 }
 
@@ -110,6 +114,15 @@ export async function sameFile(a: object, b: object): Promise<boolean> {
   }
 }
 
+function versionOf(file: object): string {
+  const { lastModified, size } = file as { readonly lastModified: number; readonly size?: number };
+  return lastModified + ":" + (size ?? 0);
+}
+
+function unreadVersion(error: unknown): string {
+  return error && (error as { readonly name?: unknown }).name === "NotFoundError" ? "none" : "unknown";
+}
+
 export async function fileVersion(handle: object): Promise<string> {
   const stat = (handle as { readonly stat?: unknown }).stat;
   try {
@@ -117,30 +130,49 @@ export async function fileVersion(handle: object): Promise<string> {
       const found = await stat.call(handle) as { readonly lastModified: number; readonly size: number } | null;
       return found ? found.lastModified + ":" + found.size : "none";
     }
-    const file = await (handle as Pick<FileHandle, "getFile">).getFile() as { readonly lastModified: number; readonly size?: number };
-    return file.lastModified + ":" + (file.size ?? 0);
+    return versionOf(await (handle as Pick<FileHandle, "getFile">).getFile());
   } catch (error) {
-    return error && (error as { readonly name?: unknown }).name === "NotFoundError" ? "none" : "unknown";
+    return unreadVersion(error);
   }
 }
 
-async function contentHash(file: Blob): Promise<string> {
-  const bytes = new Uint8Array(await file.arrayBuffer());
+async function contentHash(buffer: ArrayBuffer): Promise<string> {
+  const bytes = new Uint8Array(buffer);
   const subtle = globalThis.crypto?.subtle;
   if (!subtle) return sha256Bytes(bytes);
   const digest = new Uint8Array(await subtle.digest("SHA-256", bytes));
   return Array.from(digest, (byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-export async function fileFingerprint(handle: object): Promise<string> {
-  const version = await fileVersion(handle);
-  if (version === "none" || version === "unknown") return version;
+function needsNoBytes(version: string, matching?: string): boolean {
+  if (version === "none" || version === "unknown" || version.endsWith(":0")) return true;
+  return !!matching && matching.split(":")[1] !== version.split(":")[1];
+}
+
+async function hashed(version: string, file: { readonly arrayBuffer?: () => Promise<ArrayBuffer> }): Promise<string> {
+  return file.arrayBuffer ? version + ":" + await contentHash(await file.arrayBuffer()) : "unknown";
+}
+
+export async function fileFingerprint(handle: object, matching?: string): Promise<string> {
+  const read = () => (handle as Pick<FileHandle, "getFile">).getFile();
   try {
-    const file = await (handle as Pick<FileHandle, "getFile">).getFile() as unknown;
-    if (!(file instanceof Blob)) return "unknown";
-    return version + ":" + await contentHash(file);
+    if (typeof (handle as { readonly stat?: unknown }).stat !== "function") {
+      const file = await read();
+      const version = versionOf(file);
+      return needsNoBytes(version, matching) ? version : await hashed(version, file);
+    }
+    // why: stat and bytes are two reads, so only an unchanged version around the bytes describes one state
+    let version = await fileVersion(handle);
+    for (let attempt = 0; attempt < 2; attempt++) {
+      if (needsNoBytes(version, matching)) return version;
+      const found = await hashed(version, await read());
+      const after = await fileVersion(handle);
+      if (after === version) return found;
+      version = after;
+    }
+    return "unknown";
   } catch (error) {
-    return error && (error as { readonly name?: unknown }).name === "NotFoundError" ? "none" : "unknown";
+    return unreadVersion(error);
   }
 }
 
@@ -175,7 +207,7 @@ export async function holdsWrite(handle: Pick<FileHandle, "getFile">, body: stri
 }
 
 export type FileCheck =
-  | { readonly ok: true }
+  | { readonly ok: true; readonly size?: number }
   | { readonly ok: false; readonly current: { readonly lastModified: number } | null }
   | { readonly ok: false; readonly current: null; readonly denied: true };
 
@@ -184,17 +216,18 @@ function permissionRefused(error: unknown): boolean {
   return name === "NotAllowedError" || name === "SecurityError";
 }
 
-export async function checkFileConflict(handle: Partial<Pick<FileHandle, "getFile">> | null | undefined, lastModified: number | null | undefined): Promise<FileCheck> {
+export async function checkFileConflict(handle: Partial<Pick<FileHandle, "getFile">> | null | undefined, lastModified: number | null | undefined,
+  size?: number): Promise<FileCheck> {
   if (!hasFileTimestamp(lastModified)) return { ok: true };
-  let current: { readonly lastModified: number };
+  let current: Awaited<ReturnType<FileHandle["getFile"]>>;
   try {
     current = await (handle as Pick<FileHandle, "getFile">).getFile();
   } catch (error) {
     if (permissionRefused(error)) return { ok: false, current: null, denied: true };
     return { ok: false, current: null };
   }
-  if (hasFileTimestamp(current.lastModified) && current.lastModified !== lastModified) {
+  if ((hasFileTimestamp(current.lastModified) && current.lastModified !== lastModified) || (size !== undefined && current.size !== size)) {
     return { ok: false, current: current };
   }
-  return { ok: true };
+  return current.size === undefined ? { ok: true } : { ok: true, size: current.size };
 }
