@@ -13,6 +13,7 @@ import type { TextMergeContext, textMergeContext } from "../../core/merge/text-f
 import type { DraftParsedFile } from "../../application/recovery/drafts-ports.ts";
 import type { CapabilityPort } from "../../application/session/ports.ts";
 import type { NoticePort } from "../../application/effects/ports.ts";
+import type { OpenBoxNames, WriteOpenBoxes } from "../../application/editing/open-boxes.ts";
 
 type MergeParsedFile = Pick<Extract<DraftParsedFile, { state: ValidatedDocument }>, "state" | "error"> & Partial<Pick<Extract<DraftParsedFile, { state: ValidatedDocument }>, "docIdEmbedded">> | Exclude<DraftParsedFile, { state: ValidatedDocument }>;
 
@@ -25,6 +26,8 @@ export interface MergeReviewPorts {
   readonly entryCapability: Pick<CapabilityPort, "merge">;
   readonly notices: Pick<NoticePort, "show">;
   readonly document: Pick<DocumentReader, "current">;
+  readonly writeOpenBoxes: WriteOpenBoxes;
+  readonly openBoxNames: OpenBoxNames;
   readonly session: { readonly mergeBase: DocumentReader["current"] };
   readonly place: Pick<DocumentPlace, "fileHome">;
   readonly homes: Pick<DocumentLocation, "amendHome">;

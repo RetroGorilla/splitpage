@@ -12,11 +12,20 @@ import { showFlowStep } from "../bootstrap/wiring/flow.ts";
 import { startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
 import { setHome } from "../bootstrap/wiring/location-owner.ts";
 import { clearProductionSelection } from "../bootstrap/wiring/production-editing-owners.ts";
-import { notifiedUndo } from "../bootstrap/wiring/ports/editing.ts";
+import { openUnsavedCopy } from "../bootstrap/wiring/drafts.ts";
+import { historyPanelControls } from "../bootstrap/wiring/history-panel.ts";
+import { openBoxNames, writeOpenBoxes } from "../bootstrap/wiring/ports/open-boxes.ts";
+import { posToDom } from "../features/common/cell-dom.ts";
+import { importControls } from "../bootstrap/wiring/imports.ts";
+import { historyOwner } from "../bootstrap/wiring/history.ts";
+import { restoreMergeSnapshot } from "../bootstrap/wiring/session-merge.ts";
+import { keepSnapshot } from "../bootstrap/wiring/transition-owners.ts";
+import { notifiedUndo, undoControl } from "../bootstrap/wiring/ports/editing.ts";
 import { clipboard, notices } from "../bootstrap/wiring/ports/effects.ts";
 import { panelControl } from "../bootstrap/wiring/ports/panels.ts";
 import { tagPanelState } from "../bootstrap/wiring/ports/production.ts";
 import { transitions } from "../bootstrap/wiring/ports/transitions.ts";
+import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
 import { closeWorkspace, openWorkspace, openWorkspaceInspector } from "../bootstrap/wiring/ports/workspace.ts";
 import { autoSavePolicy, confirmSavedNow, openBoxes, saveBusy, saveDoc, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { adoptReplacement, currentDocument, onDocumentReplaced, onSessionChange, projectedSession, sharedRecoverySession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
@@ -184,22 +193,23 @@ const NAMES = [
 const ADDS = [
   { name: "the B-roll sheet new shot", box: "#workspace .broll-sheet-add-input",
     show: () => { openWorkspace("production", "broll"); click("#workspace .broll-sheet-add"); }, read: doc => names(doc.brollShots), had: ["City", "Dock"] },
-  { name: "the B-roll side panel new prop", box: "#workspace .broll-insp-prop-input", show: brollInspector, read: doc => names(shotOf(doc).props ?? []), had: [] },
+  { name: "the B-roll side panel new prop", record: true, box: "#workspace .broll-insp-prop-input", show: brollInspector, read: doc => names(shotOf(doc).props ?? []), had: [] },
   { name: "the B-roll list new shot", box: "#broll-add-input", show: () => { openBrollPanel(); }, read: doc => names(doc.brollShots), had: ["City", "Dock"] },
-  { name: "the B-roll list new prop", box: '#broll-panel .broll-prop-input[data-id="b1"]', show: () => { openBrollPanel(); productionFootage.open("b1"); }, read: doc => names(shotOf(doc).props ?? []), had: [] },
+  { name: "the B-roll list new prop", record: true, box: '#broll-panel .broll-prop-input[data-id="b1"]', show: () => { openBrollPanel(); productionFootage.open("b1"); }, read: doc => names(shotOf(doc).props ?? []), had: [] },
   { name: "the Production new person", box: '#production-list .tag-person-input[data-key="prop mug"]',
     show: () => { production("prop mug"); click('#production-list [data-action="tag-person-new"][data-key="prop mug"]'); }, read: doc => names(doc.people), had: ["Ann"] },
   { name: "the Crew new person", box: "#workspace .sheet-person-name",
     show: () => { openWorkspace("production", "people"); click('#workspace [data-add="start"]'); }, read: doc => names(doc.people), had: ["Ann"] },
   { name: "the Overview new crew member", box: "#workspace [data-ov-crew-form] .sheet-person-name",
     show: () => { openWorkspace("production", "overview"); click('#workspace [data-ov-crew="start"]'); }, read: doc => names(doc.people), had: ["Ann"] },
-  { name: "the Packing new item", box: "#workspace .sheet-add-name",
+  { name: "the Packing new item", record: true, box: "#workspace .sheet-add-name",
     show: () => { openWorkspace("production", "packing"); click('#workspace [data-add="start"]'); }, read: doc => names(doc.productionTags.filter(tag => tag.cat === "gear")), had: ["Lens"] },
-  { name: "the Post new item", box: "#workspace .sheet-add-name",
+  { name: "the Post new item", record: true, box: "#workspace .sheet-add-name",
     show: () => { openWorkspace("post", "assets"); click('#workspace [data-add="start"]'); }, read: doc => names(doc.productionTags.filter(tag => tag.cat === "vfx")), had: ["Logo"] },
   { name: "the packaging new title", box: "#workspace .pk-title-input", show: packaging, read: doc => doc.packaging.titles.map(title => title.text), had: ["Best mugs"] }
 ];
 
+let restores = 0xb0;
 const saved = file => JSON.parse(new TextDecoder().decode(file.commits.at(-1).bytes));
 const headerSays = () => need("#btn-save").getAttribute("data-status");
 
@@ -488,6 +498,104 @@ for (const engine of SOLO) {
     assert.equal(currentDocument().title, "Recovered");
     assert.equal(last, "OpenZed");
     assert.equal(c.read(currentDocument()), "Open");
+  });
+}
+
+const holding = doc => JSON.stringify(doc).includes("Zed");
+const written = ({ rows, sections, people, productionTags, brollShots, packaging }) =>
+  JSON.stringify({ rows: rows.map(row => [row.id, row.audioText, row.visualText, row.lengthSeconds]), sections, people: names(people),
+    tags: names(productionTags), notes: productionTags.map(tag => tag.notes), shots: brollShots.map(shot => [shot.name, shot.notes, shot.location ?? ""]),
+    props: brollShots.map(shot => names(shot.props ?? [])), packaging });
+
+async function chosenVersion() {
+  const ticket = historyOwner().captureSnapshot("The chosen version", currentDocument(), { allowSeedSkip: false });
+  assert.equal((await ticket.done).stored, true);
+  return ticket.id;
+}
+
+async function versions(label) {
+  const docId = currentDocument().docId;
+  const { entries } = await historyOwner().listDocHistory(docId);
+  return Promise.all(entries.filter(entry => entry.label.startsWith(label))
+    .map(async entry => ({ id: entry.id, doc: JSON.parse((await historyOwner().getHistorySnapshot({ docId, id: entry.id })).stateJson) })));
+}
+
+for (const engine of SOLO) for (const c of [...NOTES, ...NAMES, ...ADDS]) for (const focus of ["in the box", "elsewhere", "in Version history"]) {
+  test(`restoring a version first writes the words still in ${c.name} with the cursor ${focus}, in ${engine.name}`, async t => {
+    await open(t, engine, { ...script("Open boxes"), docId: "d" + (++restores).toString(16).padStart(32, "0") });
+    const chosen = await chosenVersion();
+    const before = written(currentDocument());
+    await c.show();
+    put(need(c.box));
+    type("Zed");
+    if (focus === "elsewhere") elsewhere.focus();
+    if (focus === "in Version history") historyPanelControls().openHistoryPanel();
+    await settle();
+    const full = t.mock.method(historyOwner(), "captureSnapshot", () => ({ id: "s1", docId: "", done: Promise.resolve({ stored: false }) }));
+    assert.equal(await restoreMergeSnapshot(chosen, { local: true }), "no-backup");
+    full.mock.restore();
+    assert.ok(holding(c.read(currentDocument())), "the words are written before the copy is taken");
+    // why: on Format 4 undoing a new Production item keeps its record in the list, also after a plain Enter
+    if (!(c.record && projectedSession())) {
+      notifiedUndo.undo();
+      await settle();
+      assert.equal(written(currentDocument()), before, "the words are one undo step of their own");
+      if (projectedSession()) sharedUndoRoute().replay("redo"); else undoControl.redo();
+      await settle();
+      assert.ok(holding(c.read(currentDocument())));
+    }
+
+    assert.equal(await restoreMergeSnapshot(chosen, { local: true }), "restored");
+    await settle();
+    assert.equal(written(currentDocument()), before, "the chosen version is back exactly");
+    const [backup] = await versions("Before restoring");
+    assert.ok(holding(c.read(backup.doc)), "the copy taken first has the words");
+    assert.equal(await restoreMergeSnapshot(backup.id, { local: true }), "restored");
+    await settle();
+    assert.ok(holding(c.read(currentDocument())), "undoing the restore brings the words back");
+  });
+}
+
+function typeNoLength() {
+  click('#rows .row-read[data-id="r1"]');
+  need("#rows .row-read-input").select();
+  type("Zed");
+}
+
+for (const engine of SOLO) {
+  test(`words that cannot be written stop a restore and stay in their box, in ${engine.name}`, async t => {
+    await open(t, engine, { ...script("Open boxes"), docId: "d" + (++restores).toString(16).padStart(32, "0") });
+    const chosen = await chosenVersion();
+    typeNoLength();
+    const before = currentDocument();
+    assert.equal(await restoreMergeSnapshot(chosen, { local: true, force: true }), "open-box");
+    assert.equal(currentDocument(), before);
+    assert.equal(need("#rows .row-read-input").value, "Zed");
+    assert.deepEqual(await versions("Before restoring"), []);
+    press("Escape");
+    assert.equal(await restoreMergeSnapshot(chosen, { local: true }), "restored");
+  });
+
+  test(`a kept copy is not opened over words that cannot be written, in ${engine.name}`, async t => {
+    const opened = await open(t, engine);
+    typeNoLength();
+    opened.show.mock.resetCalls();
+    assert.equal(openUnsavedCopy(migrateRows(script("Kept")), "Before opening", "Opened."), false);
+    assert.equal(currentDocument().title, "Open boxes");
+    assert.equal(need("#rows .row-read-input").value, "Zed");
+    press("Escape");
+    assert.equal(openUnsavedCopy(migrateRows(script("Kept")), "Before opening", "Opened."), true);
+    assert.equal(currentDocument().title, "Kept");
+  });
+
+  test(`the copy kept before a reload has the words still in a box, in ${engine.name}`, async t => {
+    await open(t, engine, { ...script("Open boxes"), docId: "d" + (++restores).toString(16).padStart(32, "0") });
+    const c = box("the Packing new item");
+    await c.show();
+    put(need(c.box));
+    type("Zed");
+    assert.equal((await keepSnapshot("Before reloading").done).stored, true);
+    assert.ok(holding(c.read((await versions("Before reloading"))[0].doc)));
   });
 }
 
@@ -1939,10 +2047,349 @@ for (const engine of ENGINES) for (const c of TWINS) for (const merges of [false
   });
 }
 
+const toasts = () => [...document.querySelectorAll("#toast-host .toast")].map(toast => toast.textContent);
+const withId = made => ({ ...made, docId: "d" + (++restores).toString(16).padStart(32, "0") });
+async function restoreFromHistory() {
+  document.querySelectorAll("#toast-host .toast").forEach(toast => toast.remove());
+  historyPanelControls().openHistoryPanel();
+  assert.equal(need("#history-panel").hidden, false, "Version history opens in any case");
+  await historyPanelControls().renderHistory();
+  return historyPanelControls().restoreSnapshotFromCard(need('#history-panel [data-action="restore-snapshot"]'));
+}
+
+for (const engine of SOLO) for (const c of TWINS) for (const [how, finish] of [["given up with Escape", () => { press("Escape"); }], ["finished with Enter", () => { pressEnter(c.box); }]]) {
+  test(`a name another item already has, left in ${c.name}, stops a restore by its name until it is ${how}, in ${engine.name}`, async t => {
+    await open(t, engine, withId(twins()));
+    await chosenVersion();
+    c.show();
+    put(need(c.box));
+    need(c.box).select();
+    type(c.typed);
+    const before = content(), item = tagOf(currentDocument(), c.id).name;
+    assert.equal(await restoreFromHistory(), "open-box");
+    renderProduction();
+    await redrawn();
+    assert.equal(content(), before);
+    assert.equal(await restoreFromHistory(), "open-box", "also after the panels are drawn again");
+    assert.deepEqual(openBoxNames(), ["the new name for “" + item + "” in " + (c.name === "the side panel" ? "the item side panel" : "Production")]);
+    assert.ok(toasts().some(text => text.includes(openBoxNames()[0])), "the notice names the box");
+    if (c.name === "the Production panel") openProductionPanel();
+    else if (c.name === "Gear") openGearPanel();
+    else { openWorkspace("production", "items"); openWorkspaceInspector("prop mug"); openWorkspaceInspector("prop mugshot"); }
+    assert.equal(need(c.box).value, c.typed, "the words are in their box again");
+    need(c.box).focus();
+    finish();
+    await settle();
+    assert.equal(openBoxes.open(), false);
+    assert.equal(tagOf(currentDocument(), c.id)?.name === item, how !== "finished with Enter");
+    assert.equal(await restoreFromHistory(), "restored");
+  });
+}
+
+for (const engine of SOLO) test(`a refused name typed on in Production is held as it was last typed, in ${engine.name}`, async t => {
+  const opened = await open(t, engine, twins()), c = TWINS[1];
+  c.show();
+  put(need(c.box));
+  need(c.box).select();
+  type(c.typed);
+  await saveNow(opened);
+  type(" rack");
+  panelX("production")();
+  await nextTurn();
+  assert.equal(openBoxes.open(), true);
+  await saveNow(opened);
+  assert.equal(tagOf(currentDocument(), c.id).name, "Mug rack");
+  assert.equal(openBoxes.open(), false);
+});
+
+for (const engine of SOLO) for (const c of TWINS) test(`replacing the rows on import keeps a refused name left in ${c.name}, in ${engine.name}`, async t => {
+  await open(t, engine, withId(twins()));
+  c.show();
+  put(need(c.box));
+  need(c.box).select();
+  type(c.typed);
+  historyPanelControls().openHistoryPanel();
+  await settle();
+  const named = openBoxNames();
+  assert.equal(named.length, 1);
+  importControls().openImportModal();
+  need('input[name="import-split"][value="paragraph"]').checked = true;
+  need("#import-textarea").value = "One new row";
+  need("#import-replace").checked = true;
+  click("#import-confirm");
+  await redrawn();
+  assert.deepEqual(currentDocument().rows.map(row => row.audioText), ["One new row"]);
+  assert.deepEqual(openBoxNames(), named);
+  if (c.name === "the Production panel") openProductionPanel();
+  else if (c.name === "Gear") openGearPanel();
+  else { openWorkspace("production", "items"); openWorkspaceInspector("prop mugshot"); }
+  assert.equal(need(c.box).value, c.typed);
+});
+
+for (const engine of SOLO) test(`deleting an item in ${engine.name} keeps its refused name at the top of the list`, async t => {
+  await open(t, engine, twins());
+  const c = TWINS[2];
+  c.show();
+  put(need(c.box));
+  need(c.box).select();
+  type(c.typed);
+  historyPanelControls().openHistoryPanel();
+  openGearPanel();
+  for (let i = 0; i < 2; i++) click('#gear-list .tag-entity[data-key="gear lens cap"] [data-action="tag-delete"]');
+  await redrawn();
+  assert.equal(tagOf(currentDocument(), "t_cap"), undefined);
+  assert.equal(need("#gear-list .typed-unsaved-text").value, c.typed);
+  assert.equal(openBoxes.open(), false);
+  click('#gear-list [data-action="typed-unsaved-dismiss"]');
+  assert.equal(find("#gear-list .typed-unsaved"), null);
+});
+
+for (const engine of SOLO) test(`a refused name goes with its script when another one is opened, in ${engine.name}`, async t => {
+  await open(t, engine, twins());
+  TWINS[1].show();
+  put(need(TWINS[1].box));
+  need(TWINS[1].box).select();
+  type("Mug");
+  historyPanelControls().openHistoryPanel();
+  assert.equal(openBoxes.open(), true);
+  adoptReplacement(migrateRows(twins()));
+  assert.equal(openBoxes.open(), false);
+  openProductionPanel();
+  assert.equal(find("#production-list .typed-unsaved"), null);
+});
+
+const LONG = "Dock " + "g".repeat(220);
+const longLine = '<span class="broll-key" data-broll-id="b2" contenteditable="false">B-roll:</span> ' + LONG;
+function growLine(row = "r2") {
+  const cell = need(`#rows .cell-editable[data-id="${row}"][data-field="visualText"]`);
+  cell.focus();
+  const { node, offset } = posToDom(cell, cell.textContent.length), data = " " + "g".repeat(220);
+  document.getSelection().setBaseAndExtent(node, offset, node, offset);
+  const range = document.getSelection().getRangeAt(0).cloneRange();
+  const before = new window.InputEvent("beforeinput", { inputType: "insertText", data, bubbles: true, cancelable: true });
+  Object.defineProperty(before, "getTargetRanges", { value: () => [range.cloneRange()] });
+  if (!cell.dispatchEvent(before)) return;
+  range.insertNode(document.createTextNode(data));
+  cell.dispatchEvent(new window.InputEvent("input", { inputType: "insertText", data, bubbles: true }));
+}
+const SHOT_NAMES = [
+  { name: "the side panel", box: "#workspace .broll-insp-rename-input", where: "the B-roll side panel",
+    show: () => { openWorkspace("production", "broll"); openWorkspaceInspector("b2"); }, rename: () => { click('#workspace [data-act="rename"]'); },
+    leave: [["another shot", () => { openWorkspaceInspector("b1"); }], ["a closed side panel", byX], ["a closed workspace", closeWorkspace]] },
+  { name: "the B-roll list", box: '#broll-panel .broll-rename-input[data-id="b2"]', where: "the B-roll list",
+    show: () => { openBrollPanel(); productionFootage.open("b2"); },
+    rename: () => { click('#broll-panel [data-action="broll-menu"][data-id="b2"]'); click('#broll-panel [data-action="broll-rename"][data-id="b2"]'); },
+    leave: [["a closed panel", panelX("broll")]] }
+];
+const TOO_LONG = "The shot name is longer than the panel can show. Edit it in the script.";
+
+for (const engine of ENGINES) for (const c of SHOT_NAMES) {
+  test(`Rename in ${c.name} does not start on a line too long for it, in ${engine.name}`, async t => {
+    const made = withId(script("Open boxes"));
+    made.rows[1].visualText = longLine;
+    const opened = await open(t, engine, made);
+    c.show();
+    opened.show.mock.resetCalls();
+    c.rename();
+    assert.deepEqual(opened.show.mock.calls.map(call => call.arguments), [[TOO_LONG, "warn"]]);
+    assert.equal(find(c.box), null);
+    assert.equal(openBoxes.open(), false);
+  });
+}
+
+for (const engine of SOLO) for (const c of SHOT_NAMES) for (const [left, leave] of c.leave) {
+  test(`a new name refused in ${c.name} because its line grew is named, and can be cancelled after ${left}, in ${engine.name}`, async t => {
+    await open(t, engine, withId(script("Open boxes")));
+    await chosenVersion();
+    c.show();
+    c.rename();
+    growLine();
+    await redrawn();
+    put(need(c.box));
+    need(c.box).select();
+    type("Zed");
+    pressEnter(c.box);
+    await settle();
+    assert.equal(need(c.box).value, "Zed");
+    leave();
+    await nextTurn();
+    assert.equal(await restoreFromHistory(), "open-box");
+    assert.equal(openBoxNames().length, 1);
+    assert.ok(openBoxNames()[0].startsWith("the new name for “Dock ggg") && openBoxNames()[0].endsWith("…” in " + c.where), openBoxNames()[0]);
+    assert.ok(toasts().some(text => text.includes(openBoxNames()[0])));
+    c.show();
+    assert.equal(need(c.box).value, "Zed", "the form is there again");
+    need(c.box).focus();
+    press("Escape");
+    await settle();
+    assert.equal(openBoxes.open(), false);
+    assert.equal(await restoreFromHistory(), "restored");
+  });
+}
+
+const heldNames = () => {
+  const made = withId(twins());
+  made.rows.push({ id: "r3", audioText: "Seven", visualText: '<span class="broll-key" data-broll-id="b3" contenteditable="false">B-roll:</span> Harbour', status: "todo" });
+  return made;
+};
+const ITEMS = [{ id: "t_cap", key: "gear lens cap", name: "Lens cap", typed: "Lens" }, { id: "t_shot", key: "prop mugshot", name: "Mugshot", typed: "Mug" }];
+const SHOTS = [{ id: "b2", row: "r2", name: "Dock", typed: "Zed" }, { id: "b3", row: "r3", name: "Harbour", typed: "Yam" }];
+const itemPlace = {
+  things: ITEMS, refuse: () => {},
+  remove: ({ key }) => { production(key); for (let i = 0; i < 2; i++) click(`#production-list .tag-entity[data-key="${key}"] [data-action="tag-delete"]`); },
+  peerRemove: ({ id }) => { assert.equal(hook.nativePeer.registry({ kind: "remove", collection: "tags", ids: [id] }).kind, "written"); }
+};
+const shotPlace = {
+  things: SHOTS, refuse: ({ row }) => { growLine(row); },
+  remove: async ({ id, row }) => {
+    for (let i = 0; i < 2; i++) menuItem(row, "delete-row")?.click();
+    await redrawn();
+    openBrollPanel();
+    productionFootage.open(id);
+    click(`#broll-panel [data-action="broll-menu"][data-id="${id}"]`);
+    for (let i = 0; i < 2 && find(`#broll-panel [data-action="broll-delete"][data-id="${id}"]`); i++) click(`#broll-panel [data-action="broll-delete"][data-id="${id}"]`);
+  },
+  peerRemove: ({ id, row }) => {
+    assert.equal(hook.nativePeer.removeBeat(row).kind, "written");
+    assert.equal(hook.nativePeer.registry({ kind: "remove", collection: "shots", ids: [id] }).kind, "written");
+  }
+};
+const HELD_PLACES = [
+  { ...itemPlace, name: "the item side panel", box: () => '#workspace .tag-insp [data-field="rename"]',
+    show: ({ key }) => { openWorkspace("production", "items"); openWorkspaceInspector(key); }, rename: () => { click('#workspace .tag-insp [data-act="rename"]'); } },
+  { ...itemPlace, name: "the Production panel", list: "#production-list", showList: () => { production(null); }, box: ({ key }) => `#production-list .tag-rename-input[data-key="${key}"]`,
+    show: ({ key }) => { production(key); }, rename: ({ key }) => { tagPanelState.setTagRenaming(key); renderProduction(); } },
+  { ...shotPlace, name: "the B-roll side panel", list: "#workspace .broll-sheet", showList: () => { openWorkspace("production", "broll"); }, box: () => "#workspace .broll-insp-rename-input",
+    show: ({ id }) => { openWorkspace("production", "broll"); openWorkspaceInspector(id); }, rename: () => { click('#workspace [data-act="rename"]'); } },
+  { ...shotPlace, name: "the B-roll list", list: "#broll-list", showList: () => { openBrollPanel(); }, box: ({ id }) => `#broll-panel .broll-rename-input[data-id="${id}"]`,
+    show: ({ id }) => { openBrollPanel(); productionFootage.open(id); },
+    rename: ({ id }) => { click(`#broll-panel [data-action="broll-menu"][data-id="${id}"]`); click(`#broll-panel [data-action="broll-rename"][data-id="${id}"]`); } }
+];
+const replacing = async engine => engine.shared ? writeOpenBoxes() ? "restored" : "open-box" : restoreFromHistory();
+
+async function leaveRefused(place, thing) {
+  place.show(thing);
+  place.rename(thing);
+  place.refuse(thing);
+  await redrawn();
+  put(need(place.box(thing)));
+  need(place.box(thing)).select();
+  type(thing.typed);
+  if (place.things === SHOTS) pressEnter(place.box(thing));
+  else writeOpenBoxes();
+  await settle();
+  assert.equal(need(place.box(thing)).value, thing.typed, "refused, and still in its box");
+}
+function goBackTo(place, thing) {
+  place.show(thing);
+  if (!find(place.box(thing))) place.rename(thing);
+  assert.equal(need(place.box(thing)).value, thing.typed, "the words are in their box again");
+  need(place.box(thing)).focus();
+  need(place.box(thing)).select();
+}
+const HELD_ENDS = [
+  ["emptied", place => { goBackTo(place, place.things[0]); eraseTo(""); }],
+  ["typed back to the stored name", place => {
+    goBackTo(place, place.things[0]);
+    const box = document.activeElement, stored = box.defaultValue;
+    eraseTo("");
+    type(stored);
+  }],
+  ["left behind by an item deleted here", place => place.remove(place.things[0]), true],
+  ["left behind by an item a co-writer deleted", place => { place.peerRemove(place.things[0]); }, true]
+];
+for (const engine of ENGINES) for (const place of HELD_PLACES) {
+  for (const [how, end, removed] of HELD_ENDS) if (engine.shared || !how.includes("co-writer")) {
+    test(`a name refused in ${place.name} and ${how} stops no restore, in ${engine.name}`, async t => {
+      const opened = await open(t, engine, heldNames()), [thing] = place.things;
+      const offered = t.mock.method(notices, "showAction", () => {});
+      if (!engine.shared) await chosenVersion();
+      await leaveRefused(place, thing);
+      historyPanelControls().openHistoryPanel();
+      await settle();
+      assert.equal(await replacing(engine), "open-box");
+      assert.equal(openBoxNames().length, 1);
+      await end(place);
+      await redrawn();
+      if (removed) assert.equal((place.things === SHOTS ? shotOf : tagOf)(currentDocument(), thing.id), undefined, "the record is gone");
+      if (removed && place.list) {
+        place.showList();
+        assert.equal(need(place.list + " .typed-unsaved-text").value, thing.typed, "the words are at the top of the list");
+      }
+      assert.equal(await replacing(engine), "restored");
+      assert.deepEqual(openBoxNames(), []);
+      if (!removed) return;
+      const told = [...opened.show.mock.calls.map(call => call.arguments[0]), ...offered.mock.calls.map(call => call.arguments[0])];
+      assert.equal(told.filter(text => /removed, so|item is gone/i.test(text)).length, 1, "one notice says so: " + told.join(" | "));
+    });
+  }
+  test(`two names refused in ${place.name} both wait and can both be reached, in ${engine.name}`, async t => {
+    await open(t, engine, heldNames());
+    if (!engine.shared) await chosenVersion();
+    for (const thing of place.things) await leaveRefused(place, thing);
+    historyPanelControls().openHistoryPanel();
+    await settle();
+    assert.equal(await replacing(engine), "open-box");
+    assert.equal(openBoxNames().length, 2, openBoxNames().join("; "));
+    for (const thing of place.things) {
+      assert.equal(await replacing(engine), "open-box");
+      goBackTo(place, thing);
+      press("Escape");
+      await settle();
+    }
+    assert.deepEqual(openBoxNames(), []);
+    assert.equal(await replacing(engine), "restored");
+  });
+}
+
+for (const engine of ENGINES) test(`an item with a refused name that is deleted, put back, refused again and deleted again gives its name both times, in ${engine.name}`, async t => {
+  await open(t, engine, heldNames());
+  const offered = t.mock.method(notices, "showAction", () => {}), copied = t.mock.method(clipboard, "copyText", async () => true);
+  const [place] = HELD_PLACES, [thing, other] = ITEMS;
+  for (const typed of ["Lens", "LENS"]) {
+    await leaveRefused(place, { ...thing, typed });
+    place.show(other);
+    offered.mock.resetCalls();
+    copied.mock.resetCalls();
+    place.remove(thing);
+    await redrawn();
+    assert.equal(tagOf(currentDocument(), thing.id), undefined, "the item is gone");
+    assert.equal(writeOpenBoxes(), true);
+    const told = offered.mock.calls.filter(call => /item is gone/.test(call.arguments[0]));
+    assert.equal(told.length, 1, typed);
+    told[0].arguments[3]();
+    assert.deepEqual(copied.mock.calls.map(call => call.arguments[0]), [typed]);
+    notifiedUndo.undo();
+    await redrawn();
+    assert.equal(tagOf(currentDocument(), thing.id)?.name, thing.name, "Undo puts it back");
+  }
+});
+
+test("when a co-writer makes two items with refused names one, Save keeps the first name in the box and offers the other to copy", async t => {
+  const made = heldNames();
+  made.productionTags.push({ id: "t_a", cat: "prop", name: "Alpha", owner: "", notes: "One", status: "have" },
+    { id: "t_b", cat: "prop", name: "Beta", owner: "", notes: "Two", status: "have" });
+  const opened = await open(t, SHARED, made);
+  const offered = t.mock.method(notices, "showAction", () => {}), copied = t.mock.method(clipboard, "copyText", async () => true);
+  const [place] = HELD_PLACES;
+  await leaveRefused(place, { key: "prop alpha", typed: "Mug" });
+  await leaveRefused(place, { key: "prop beta", typed: "Mugshot" });
+  place.show(ITEMS[0]);
+  peerSet("tags", "t_a", { name: "Beta" });
+  await redrawn();
+  assert.equal(currentDocument().productionTags.filter(tag => tag.name === "Alpha" || tag.name === "Beta").length, 1, "the two are one item");
+  offered.mock.resetCalls();
+  for (let i = 0; i < 2; i++) await saveNow(opened);
+  const told = offered.mock.calls.filter(call => /Two items became one/.test(call.arguments[0]));
+  assert.equal(told.length, 1, "one notice, also after a second Save");
+  told[0].arguments[3]();
+  place.show({ key: "prop beta" });
+  assert.deepEqual([need(place.box()).value, ...copied.mock.calls.map(call => call.arguments[0])].sort(), ["Mug", "Mugshot"], "neither name is lost");
+});
+
 for (const c of FIELDS.filter(field => !field.live)) {
   test(`${c.name} shows a co-writer's words once the letters typed over the old ones are taken back`, async t => {
     const opened = await open(t, SHARED);
-    Object.assign(opened.timing, { idle: 30, max: 5000 });
     await c.show();
     const start = need(c.box).value;
     put(need(c.box), 2);
@@ -1950,6 +2397,8 @@ for (const c of FIELDS.filter(field => !field.live)) {
     assert.equal(c.peer("New " + start).kind, "written");
     await settle();
     assert.equal(need(c.box).value, start.slice(0, 2) + "x" + start.slice(2));
+    // why: a slow computer must not reach the pause while the extra letter still stands
+    Object.assign(opened.timing, { idle: 30, max: 5000 });
     const typed = need(c.box);
     typed.setRangeText("", 2, 3, "end");
     typed.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertCompositionText", isComposing: true }));

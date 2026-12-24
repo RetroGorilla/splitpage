@@ -146,8 +146,9 @@ function isEncodedPlacement(value: unknown, orderCount: number): boolean {
     && value.order < orderCount;
 }
 
-export function encodeNativePendingEdits(data: NativePendingEditsData, lastRestore = 0): Uint8Array {
-  return textEncoder.encode(JSON.stringify({ version: NATIVE_PENDING_EDITS_SCHEMA_VERSION, data, ...(lastRestore > 0 && { lastRestore }) }));
+export function encodeNativePendingEdits(data: NativePendingEditsData, lastRestore = 0, unconfirmed?: boolean): Uint8Array {
+  return textEncoder.encode(JSON.stringify({ version: NATIVE_PENDING_EDITS_SCHEMA_VERSION, data, ...(lastRestore > 0 && { lastRestore }),
+    ...(unconfirmed !== undefined && { unconfirmed }) }));
 }
 
 export function decodeNativePendingEdits(bytes: Uint8Array): NativePendingEditsData {
@@ -165,9 +166,10 @@ export function readNativeReplicaJournal(bytes: Uint8Array) {
   if (parsed.version !== NATIVE_PENDING_EDITS_SCHEMA_VERSION) {
     throw new DOMException(`Unsupported pending edits journal version: ${parsed.version}`, "VersionError");
   }
-  const { data, lastRestore } = parsed;
+  const { data, lastRestore, unconfirmed } = parsed;
   return {
     lastRestore: isNonNegativeInt(lastRestore) ? lastRestore : 0,
+    unconfirmed: typeof unconfirmed === "boolean" ? unconfirmed : undefined,
     decodeEdits: () => decodeNativePendingEditsData(data)
   };
 }

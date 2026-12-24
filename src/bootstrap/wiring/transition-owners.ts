@@ -11,11 +11,11 @@ import { migrateRows } from "../document-ports.ts";
 import { currentHome } from "./location-owner.ts";
 import { previousNotSaved } from "../../application/save/file-conflict.ts";
 import { notices } from "./ports/effects.ts";
-import { confirmedGeneration, fileConflicts, openBoxes, saveBeforeLeaving, unsavedChanges } from "./save-owners.ts";
+import { confirmedGeneration, fileConflicts, saveBeforeLeaving, unsavedChanges } from "./save-owners.ts";
 import { holdSessionCommands, liveSession, onDocumentReplaced, sharedSession } from "./session-owner.ts";
 import { documentEntry } from "./ports/document-entry.ts";
 import { entryCapabilities } from "./ports/capabilities.ts";
-import { finishRuledTagEdit } from "./plain-tags.ts";
+import { writeOpenBoxes } from "./ports/open-boxes.ts";
 
 export interface LegacyTransitionPorts {
   readonly live: LiveDocumentPort;
@@ -94,10 +94,7 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     const permission = leaveFirst ? null : entryCapabilities.documentEntry();
     const refusal = leaveFirst ? documentEntry.before() : permission && !permission.allowed ? { refused: permission.reason } : null;
     if (refusal) throw new Error(refusal.refused);
-    if (!leaveFirst) {
-      finishRuledTagEdit();
-      openBoxes.commit();
-    }
+    if (!leaveFirst) writeOpenBoxes();
     if (!shared) {
       if (replacing && ports.live.current()) unblocking(settle);
       return run();
@@ -210,6 +207,9 @@ export const documentOpenings: DocumentOpeningActivity = {
 export function settleLiveInput(): void { running().settle(); }
 
 export function keepSnapshot(label: string, doc?: DocumentView | null): unknown {
-  if (!doc) running().settle();
+  if (!doc) {
+    writeOpenBoxes();
+    running().settle();
+  }
   return running().history.keep(label, doc);
 }

@@ -10,7 +10,7 @@ import { moveBeatCommand, moveBeatsCommand } from "../../application/commands/ro
 import { sceneBeforeBeat, sceneFirstBeatId, sceneForBeat, sceneGroups } from "../../core/document/scenes.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
-import { holdBox, openBoxGroup, returnBox, sameName, showStoredAgain, startTyping, touched } from "../common/open-boxes.ts";
+import { boxName, holdBox, openBoxGroup, returnBox, sameName, showStoredAgain, startTyping, touched } from "../common/open-boxes.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { closeRowMenus } from "./row-menu.ts";
 
@@ -32,6 +32,10 @@ interface SceneDropBoundary {
   readonly after: boolean;
   readonly firstBeatId: string;
   readonly marker: Element;
+}
+
+function sceneBoxName(sceneId: string | null, input: HTMLInputElement): string {
+  return sceneId === null ? boxName("the name of the new scene", "", "the script") : boxName("the new name for the scene", input.defaultValue, "the script");
 }
 
 export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
@@ -184,7 +188,7 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
     for (const [line, animation] of animations) if (parent.contains(line)) { animation.cancel(); animations.delete(line); }
     returnBox(parent.querySelector<HTMLInputElement>(".section-rename input"), held, true);
   }
-  const boxes = openBoxGroup({ boxes: () => naming && liveName() ? [naming.input] : [], commit: saveOpenName });
+  const boxes = openBoxGroup({ boxes: () => naming && liveName() ? [naming.input] : [], name: input => sceneBoxName(naming?.sceneId ?? null, input), commit: saveOpenName });
   function reset(): void {
     cancelName();
     for (const [line, animation] of animations) { animation.cancel(); line.remove(); }

@@ -74,6 +74,10 @@ export function mountWorkspaceFeature(): WorkspaceScreen {
           () => { void clipboard.copyText(words); }, true);
         else notices.show("The item is gone.", "warn");
       },
+      mergedName: name => {
+        notices.showAction("Two items became one. One of the new names was not saved.", "warn", "Copy name",
+          () => { void clipboard.copyText(name); }, true);
+      },
       document: fileDocumentReader,
       sessions: { switching: () => sessionEntryRefusal() === SHARED_SWITCHING },
       production,
@@ -108,6 +112,7 @@ export function mountWorkspaceFeature(): WorkspaceScreen {
         brollEntries: () => currentBrollRecords()?.brollEntries() ?? [],
         settledId: id => currentBrollRecords()?.settledId(id) ?? id,
         addBrollProp: (shotId, name) => currentBrollRecords()?.addBrollProp(shotId, name) ?? NOTHING_RAN,
+        brollNameFits: entry => currentBrollRecords()?.brollNameFits(entry) ?? true,
         renameBrollInScript: (entry, name, quiet) => currentBrollRecords()?.renameBrollInScript(entry, name, quiet) ?? NOTHING_RAN
       },
       columns,

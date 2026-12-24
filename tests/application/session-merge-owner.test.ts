@@ -32,6 +32,7 @@ function setup() {
   };
   let reading: Promise<HistorySnapshotRead | "unreadable" | null> = Promise.resolve(snapshot);
   let backup: (() => Promise<HistoryWriteResult>) | null = null;
+  let writeBoxes = () => true;
   const ctx: OperationContext = { epoch: 1, generation: 0, docId: "d-live", destination: null, destinationGeneration: 0 };
   const ports: SessionMergeOwnerPorts = {
     capability: { history: () => MODES[mode].history() },
@@ -65,6 +66,7 @@ function setup() {
       adoptRestoredState: (raw) => { log.push("adopt"); document = migrateRows(raw, migration); return document; },
       noteMergedDocId: () => { log.push("historyFrom"); }
     },
+    writeOpenBoxes: () => writeBoxes(),
     recovery: { capture: () => ctx, stillOwns: () => owned },
     saving: { changes: () => changes, confirmBaseline: (next) => { log.push("confirm"); return next; } },
     autoSave: { dueNow: () => { log.push("save"); } },
@@ -78,6 +80,8 @@ function setup() {
     owner, ports, log, start: () => owner.startSessionMerge(ports),
     document: () => document, writes: () => writes,
     move: () => { owned = false; }, share: () => { mode = "shared"; }, failBackup: () => { stored = false; },
+    boxes: (write: typeof writeBoxes) => { writeBoxes = write; },
+    change: () => { changes++; },
     changeDuringBackup: () => { backup = () => { changes++; return Promise.resolve({ stored: true }); }; },
     answerRead: (value: "unreadable" | null) => { reading = Promise.resolve(value); },
     holdRead: () => { const pending = deferred<HistorySnapshotRead | null>(); reading = pending.promise; return () => { pending.resolve(snapshot); }; },
@@ -127,6 +131,36 @@ test("history restore waits for its backup and keeps replacement, effects and au
   assert.deepEqual(f.log, ["protect", "read", "backup", "reset", "adopt", "dirty", "restored", "save", "release"]);
   stop();
 });
+
+test("a restore writes the open boxes before its backup, and words written meanwhile get a backup of their own", async () => {
+  const f = setup();
+  let calls = 0;
+  f.boxes(() => {
+    f.log.push("boxes");
+    if (++calls === 2) f.change();
+    return true;
+  });
+  const stop = f.start();
+  assert.equal(await f.owner.restoreMergeSnapshot("s1", { local: true }), "restored");
+  assert.deepEqual(f.log, ["protect", "read", "boxes", "backup", "boxes", "backup", "boxes", "reset", "adopt", "dirty", "restored", "release"]);
+  stop();
+});
+
+for (const refusedAt of [1, 2]) {
+  test("words that cannot be written stop a restore, also a forced one, " + (refusedAt === 1 ? "before" : "after") + " its backup", async () => {
+    const f = setup();
+    let calls = 0;
+    f.boxes(() => ++calls !== refusedAt);
+    const stop = f.start();
+    assert.equal(await f.owner.restoreMergeSnapshot("s1", { force: true }), "open-box");
+    assert.equal(f.document().title, "Live");
+    assert.equal(f.writes(), refusedAt - 1);
+    assert.deepEqual(["reset", "adopt", "save"].filter(step => f.log.includes(step)), []);
+    f.boxes(() => true);
+    assert.equal(await f.owner.restoreMergeSnapshot("s1"), "restored");
+    stop();
+  });
+}
 
 test("a version that could not be read is not called missing, and nothing is replaced", async () => {
   const f = setup();

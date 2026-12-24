@@ -8,7 +8,7 @@ import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
 import { followInPage, followKeys, followTarget, wordsOfRemovedShots } from "./follow-shots.ts";
 import { knownLocations, knownProps } from "./sheet-choices.ts";
-import { holdBox, onScreen, returnBox, sameName, showStored, whenStored } from "../common/open-boxes.ts";
+import { boxName, holdBox, onScreen, returnBox, sameName, showStored, whenStored } from "../common/open-boxes.ts";
 import { createTypedDrafts, heldWrite, isHeld } from "../common/typed-drafts.ts";
 import type { TypedDraft, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
@@ -39,6 +39,7 @@ const NOTES_BOX = "broll-insp-notes";
 const RENAME_BOX = "broll-insp-rename-input";
 const PROP_BOX = "broll-insp-prop-input";
 const INSPECTOR_BOXES = ["broll-insp-notes", "broll-insp-rename-input", "broll-insp-prop-input"];
+const UNSAVED_WHAT: Readonly<Record<string, string>> = { [NOTES_BOX]: "note", [RENAME_BOX]: "new name", [PROP_BOX]: "prop" };
 const LOCATION_MAX = 80;
 const URL_RE = /\bhttps?:\/\/[^\s<>"'`]+/gi;
 const PARTS = ["head", "name", "status", "location", "owner", "props", "prop-add", "cuts", "notes", "foot"] as const;
@@ -65,6 +66,17 @@ function isTag<K extends keyof HTMLElementTagNameMap>(el: Element, tag: K): el i
   return el.tagName.toLowerCase() === tag;
 }
 
+function syncNoteCells(id: string, text: string): void {
+  for (const cell of document.querySelectorAll<HTMLElement>('[data-note-cell="' + cssAttr("shot:" + id) + '"]')) {
+    if (isTag(cell, "input") || isTag(cell, "textarea")) {
+      if (cell !== document.activeElement && cell.value !== text) cell.value = text;
+    } else {
+      if (cell.textContent !== text) cell.textContent = text;
+      cell.title = text;
+    }
+  }
+}
+
 export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollShotWriters, hooks: BrollShotInspectorHooks): BrollShotInspector {
   const liveNotes = new Map<string, string>();
   let renameTarget: BrollEntry | null = null;
@@ -72,7 +84,8 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   let confirmingId: string | null = null;
   let life: ReturnType<typeof createViewLifetime> | null = null;
   let drawn: HTMLElement | null = null;
-  const drafts = createTypedDrafts(INSPECTOR_BOXES, hooks.gone);
+  const drafts = createTypedDrafts(INSPECTOR_BOXES, hooks.gone, undefined,
+    { box: RENAME_BOX, max: BROLL_NAME_MAX, stored: id => (writers.entry(id) ?? writers.entry(ports.records.settledId(id)))?.name ?? null });
 
   function people(): readonly Person[] {
     return ports.document.read(doc => peopleOf(doc));
@@ -193,21 +206,6 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     return root;
   }
 
-  function noteCells(id: string): HTMLElement[] {
-    return Array.from(document.querySelectorAll<HTMLElement>('[data-note-cell="' + cssAttr("shot:" + id) + '"]'));
-  }
-
-  function syncNoteCells(id: string, text: string): void {
-    for (const cell of noteCells(id)) {
-      if (isTag(cell, "input") || isTag(cell, "textarea")) {
-        if (cell !== document.activeElement && cell.value !== text) cell.value = text;
-      } else {
-        if (cell.textContent !== text) cell.textContent = text;
-        cell.title = text;
-      }
-    }
-  }
-
   function dropLiveNote(id: string, stored: string): void {
     liveNotes.delete(id);
     syncNoteCells(id, stored);
@@ -270,7 +268,9 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
       const ref = target.getAttribute("data-ref") ?? "";
       if (!writers.removeProp(id, ref).held) hooks.changed();
     } else if (action === "rename") {
-      renameTarget = drafts.draft(RENAME_BOX, id) === null ? e : renameDrafts.get(id) ?? e;
+      const waits = drafts.draft(RENAME_BOX, id) !== null;
+      if (!waits && !writers.nameFits(e)) return;
+      renameTarget = waits ? renameDrafts.get(id) ?? e : e;
       renameDrafts.set(id, renameTarget);
       confirmingId = null;
       redraw(root, e, "name");
@@ -368,7 +368,14 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     return onScreen(drawnBox(draft)) || drafts.refused(draft.box, draft.record);
   }
 
+  function emptiedName(): HTMLInputElement | null {
+    const box = drawn?.querySelector<HTMLInputElement>("." + RENAME_BOX);
+    return box && onScreen(box) && box.defaultValue && !box.value.trim() ? box : null;
+  }
+
   function writeNames(): void {
+    const emptied = emptiedName();
+    if (drawn && emptied) saveOpenName(drawn, emptied);
     for (const draft of drafts.held()) {
       if (!nameWaits(draft)) continue;
       const { box, record, text } = draft, root = drawnFor(record), input = drawnBox(draft);
@@ -382,8 +389,12 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     }
   }
 
+  const waits = (draft: TypedDraft): boolean => draft.box === NOTES_BOX || nameWaits(draft);
+
   const boxes: OpenBoxGroup = {
-    open: () => drafts.held().some(draft => draft.box === NOTES_BOX || nameWaits(draft)),
+    open: () => emptiedName() !== null || drafts.held().some(waits),
+    names: () => drafts.held().filter(waits).map(({ box, record }) => boxName("the " + UNSAVED_WHAT[box] + " for",
+      writers.entry(record)?.name || "Untitled shot", "the B-roll side panel")),
     commit: () => { writeNotes(false); writeNames(); },
     pause: () => { writeNotes(true); }
   };
@@ -553,7 +564,8 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
   function inspect(host: HTMLElement, id: string): void {
     release();
     const e = writers.entry(id);
-    if (renameTarget?.id !== id) renameTarget = null;
+    // why: Version history and undo of a merge wait for a refused name, so its form is there again with its shot
+    if (renameTarget?.id !== id) renameTarget = drafts.refused(RENAME_BOX, id) && renameDrafts.get(id) || null;
     if (confirmingId !== id) confirmingId = null;
     if (!e) {
       host.replaceChildren();

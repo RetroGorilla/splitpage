@@ -102,7 +102,7 @@ export function createOverviewView(ports: OverviewPorts, hooks: OverviewViewHook
   let adding = false;
   let kept: { docId: string | null; form: HTMLFormElement } | null = null;
   hooks.onReplaced(() => { adding = false; kept = null; });
-  hooks.boxes(addFormBoxes(() => kept?.form, form => {
+  hooks.boxes(addFormBoxes("the new crew member in Overview", () => kept?.form, form => {
     const name = form.querySelector<HTMLInputElement>("input[name='name']")?.value.trim() ?? "";
     if (name && ports.writers.addPerson(name).held) return false;
     adding = true;

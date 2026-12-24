@@ -16,6 +16,7 @@ export interface BrollShotWriters {
   readonly has: (id: string, field: "name" | "notes", text: string) => boolean;
   readonly setShots: (ids: readonly string[], fields: ShotFields, owner?: OwnerChoice) => RecordCommandRun;
   readonly setNotes: (id: string, text: string) => RecordCommandRun | "gone";
+  readonly nameFits: (entry: BrollEntry) => boolean;
   readonly rename: (id: string, text: string, quiet: boolean, target: BrollEntry | null) => RecordCommandRun | "gone";
   readonly addProp: (id: string, name: string) => RecordCommandRun;
   readonly removeProp: (id: string, ref: string) => RecordCommandRun;
@@ -58,8 +59,9 @@ export function createBrollShotWriters(ports: BrollSheetPorts): BrollShotWriters
       return native?.setShots([id], { notes: next })
         ?? recordCommandRun(ports.edits, setShotsCommand([id], { notes: next }, undefined, ports.ids));
     },
+    nameFits: e => ports.records.brollNameFits(e),
     rename(id, text, quiet, target) {
-      const e = target?.id === id && target.rowId && ports.shared.native?.() ? target : entry(id);
+      const now = entry(id), e = now && target?.id === id && target.rowId && ports.shared.native?.() ? target : now;
       if (!e) return "gone";
       const next = cappedText(text, BROLL_NAME_MAX);
       if (!next || next === e.name) return NOTHING_RAN;

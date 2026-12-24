@@ -1,4 +1,5 @@
 @media (max-width: 760px) {
+      .writer { bottom: var(--phone-bar-height); }
       .writer-top { padding: var(--space-8) var(--space-12); gap: var(--space-4) var(--space-10); flex-wrap: wrap; }
       .writer-stats { gap: var(--space-10); font-size: 12px; order: 5; flex: 1 1 100%; padding-left: 9px; }
       .writer-collab-status { max-width: 180px; font-size: 12px; padding: 0 var(--space-6); }

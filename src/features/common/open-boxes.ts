@@ -4,6 +4,7 @@ export type TextBox = HTMLInputElement | HTMLTextAreaElement;
 
 export interface BoxKind<B extends TextBox> {
   readonly boxes: () => Iterable<B>;
+  readonly name: (box: B) => string;
   readonly adds?: boolean;
   readonly notes?: boolean;
   readonly commit: (box: B, paused: boolean) => void;
@@ -158,13 +159,22 @@ export function createPausedNotes(): PausedNotes {
   };
 }
 
-export function addFormBoxes(form: () => HTMLFormElement | null | undefined, add: (form: HTMLFormElement) => boolean): OpenBoxGroup {
+const NAME_SHOWN = 60;
+
+export function boxName(what: string, of: string | null | undefined, where: string): string {
+  const letters = Array.from((of ?? "").replace(/\s+/g, " ").trim());
+  const shown = letters.length > NAME_SHOWN ? letters.slice(0, NAME_SHOWN).join("").trim() + "…" : letters.join("");
+  return what + (shown ? " “" + shown + "”" : "") + " in " + where;
+}
+
+export function addFormBoxes(name: string, form: () => HTMLFormElement | null | undefined, add: (form: HTMLFormElement) => boolean): OpenBoxGroup {
   const named = (): HTMLFormElement | null => {
     const typed = form();
     return typed && onScreen(typed) && typed.querySelector<HTMLInputElement>('input[name="name"]')?.value.trim() ? typed : null;
   };
   return {
     open: () => named() !== null,
+    names: () => named() ? [name] : [],
     commit: () => {
       const typed = named();
       if (!typed || !add(typed)) return;
@@ -188,6 +198,7 @@ export function openBoxGroup<B extends TextBox>(...kinds: readonly BoxKind<B>[])
   }
   return {
     open: () => kinds.some(kind => waiting(kind).length > 0),
+    names: () => kinds.flatMap(kind => waiting(kind).map(kind.name)),
     commit: () => { for (const kind of kinds) write(kind, false); },
     pause: () => { for (const kind of kinds) if (kind.notes) write(kind, true); }
   };

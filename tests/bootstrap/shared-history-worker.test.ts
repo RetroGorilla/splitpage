@@ -147,7 +147,7 @@ test("Back during an outstanding comparison or need-base fetch lets the next ver
     }
   );
   const panel = createSharedHistoryPanel(
-    { active: () => true, current: () => source, onChange: () => () => {} },
+    { active: () => true, current: () => source, onChange: () => () => {}, sendOpenBoxes: async () => true, openBoxNames: () => [] },
     () => "Today", fakeNotices().notices.show, async () => {}
   );
   t.after(panel.dispose);
@@ -363,7 +363,8 @@ test("the panel's own buttons put a beat back with its deleted shot, item and ow
   const list = document.querySelector<HTMLElement>("#history-list");
   assert.ok(list);
   const panel = createSharedHistoryPanel({
-    active: () => true, current: () => source, onChange: () => () => {}, restoredSequence: () => null, dismissRestore: () => {}
+    active: () => true, current: () => source, onChange: () => () => {}, restoredSequence: () => null, dismissRestore: () => {},
+    sendOpenBoxes: async () => true, openBoxNames: () => []
   }, time => time.toISOString(), fakeNotices().notices.show, async () => {}, () => "Ada", () => {});
   t.after(panel.dispose);
   list.addEventListener("click", event => { panel.click(event); });
@@ -498,7 +499,7 @@ for (const alreadyJoined of [false, true]) test(`comparison follows a surviving 
     async () => session.encodeState()
   );
   const panel = createSharedHistoryPanel(
-    { active: () => true, current: () => source, onChange: () => () => {} },
+    { active: () => true, current: () => source, onChange: () => () => {}, sendOpenBoxes: async () => true, openBoxNames: () => [] },
     () => "Today", fakeNotices().notices.show, async () => {}
   );
   t.after(panel.dispose);
