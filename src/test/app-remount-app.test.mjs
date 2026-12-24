@@ -98,7 +98,8 @@ const RETIRED_REGISTRATIONS = [
   "#writer-doc focusin/B", "#writer-doc focusout/B", "#writer-doc input/B", "#writer-doc keydown/B",
   "#writer-doc keydown/C",
   "#tag-modal click/B", "#tag-modal click/B", "#tag-close click/B", "#tag-cancel click/B", "#tag-apply click/B",
-  "#tag-name keydown/B", "window keydown/B"
+  "#tag-name keydown/B", "window keydown/B",
+  "window keydown/B"
 ];
 
 const RESOURCE_ROWS = {
@@ -121,6 +122,7 @@ const RESOURCE_ROWS = {
     "window focusout/C", "window keydown/C", "window click/C", "window submit/C", "window pagehide/C"
   ],
   shortcuts: ["window keydown/B"],
+  fileConflictKeys: ["window keydown/C"],
   topbar: [
     "#btn-split click/B", "#btn-flow-present click/B", "#btn-post click/B", "#btn-packaging click/B",
     "#btn-gear pointerenter/B", "#btn-gear focus/B", "#btn-gear pointerleave/B",
