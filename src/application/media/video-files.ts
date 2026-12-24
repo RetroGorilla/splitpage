@@ -13,7 +13,8 @@ export interface BrowserClipScope {
 
 export interface VideoFiles {
   readonly movedPath: (path: string) => void;
-  readonly grant: (file: unknown, link: VideoLink, scope?: BrowserClipScope) => void;
+  readonly grant: (file: unknown, link: VideoLink) => void;
+  readonly record: (file: unknown, link: VideoLink, scope: BrowserClipScope) => void;
   readonly has: (link: VideoLink | null | undefined, scope?: BrowserClipScope) => boolean;
   readonly url: (link: VideoLink, scope?: BrowserClipScope) => string | null;
   readonly releaseUrls: () => void;

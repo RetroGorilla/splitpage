@@ -766,9 +766,9 @@ const clipboardRoutes = owned<ReturnType<typeof mountClipboardRoutes>>();
 export function readScriptMedia(files: FileList | readonly File[], html: string, rowId: string) {
   const owner = captureOperation();
   return readClipboardFiles(files, compressImageFile, {
-    frame: videoFirstFrame, path: desktopVideo.pathOf,
-    grant(file, link, posterSha) {
-      if (stillOwns(owner)) videoFiles.grant(file, link, rowId && link.poster && !link.location ? { rowId, posterSha } : undefined);
+    frame: videoFirstFrame, grant: videoFiles.grant, path: desktopVideo.pathOf,
+    record(file, link, posterSha) {
+      videoFiles.record(file, link, { rowId: stillOwns(owner) ? rowId : "", posterSha });
     }
   }, html);
 }

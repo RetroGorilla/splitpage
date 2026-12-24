@@ -2,7 +2,7 @@ import type { CellClipboardPorts } from "./ports.ts";
 import type { Attachment, AttachedCount, BrollScope, ClipboardPorts, OtherFileAttachment, PasteRequest, Pasted, TextRange, VideoFileAttachment } from "../../application/commands/clipboard.ts";
 import { ATTACHABLE_FILE, VIDEO_FILE_EXT } from "../../../shared/video-path.ts";
 import type { CellInput, NormalizeOptions, Run } from "../../core/text/runs.ts";
-import type { VideoPosterFrame } from "../../application/media/video-files.ts";
+import type { VideoFiles, VideoPosterFrame } from "../../application/media/video-files.ts";
 import type { VideoLink } from "../../core/document/gallery.ts";
 import type { StoredImageRef } from "../../core/document/text-policy.ts";
 
@@ -20,7 +20,8 @@ export interface ClipboardMediaInput {
 }
 export interface ClipboardMediaReader {
   frame?: ((file: File) => Promise<VideoPosterFrame | null>) | undefined;
-  grant?: ((file: File, link: VideoLink, posterSha?: string) => void) | undefined;
+  grant?: VideoFiles["grant"] | undefined;
+  record?: ((file: File, link: VideoLink, posterSha?: string) => void) | undefined;
   path?: ((file: File) => string | null) | undefined;
 }
 interface CellPasteResult {
@@ -452,8 +453,8 @@ export function readClipboardFiles(files: FileList | readonly File[] | null | un
       if (at) item.path = at;
       attach.push(item);
       const link: VideoLink = { name: item.name, size: item.size, poster: true, ...(at ? { location: { kind: "path", path: at } } : {}) };
-      if (at || !video.frame) video.grant?.(file, link);
-      if (!video.frame) return Promise.resolve();
+      video.grant?.(file, link);
+      if (!video.frame) { video.record?.(file, link); return Promise.resolve(); }
       return Promise.resolve(video.frame(file)).then(function (got) {
         if (got && got.duration) item.duration = got.duration;
         const rec = got && got.dataUrl ? (ports as CellClipboardPorts).pictures.internDataUrl(got.dataUrl) : null;
@@ -461,7 +462,7 @@ export function readClipboardFiles(files: FileList | readonly File[] | null | un
         (ports as CellClipboardPorts).pictures.persist([rec.sha256]);
         item.poster = rec;
       }, function () {}).finally(() => {
-        if (!at) video.grant?.(file, item.duration ? { ...link, duration: item.duration } : link, item.poster?.sha256);
+        video.record?.(file, item.duration ? { ...link, duration: item.duration } : link, item.poster?.sha256);
       });
     }
     if (type.indexOf("image/") !== 0) return Promise.resolve();

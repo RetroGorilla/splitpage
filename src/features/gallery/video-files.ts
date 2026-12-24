@@ -18,7 +18,7 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
   const browserClips = createBrowserClips();
   const clipUrls = new Map<File, string>();
 
-  function grantVideoFile(file: unknown, link: VideoLink, scope?: BrowserClipScope): void {
+  function grantVideoFile(file: unknown, link: VideoLink): void {
     if (disposed) return;
     const l = normalizeVideoLink(link) || link;
     // why: a link that names where its file is may use only a grant from that place; one without keeps name-and-size
@@ -36,7 +36,6 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
         sessionVideoFiles[key] = file;
       });
     }
-    if (scope && !l.location) browserClips.add(file as File, l, ports.document.current()?.docId, scope);
     const granting = ports.desktop.grant(file);
     if (granting === null) return;
     const settled = Promise.resolve(granting).then(function (token: string | null) {
@@ -45,6 +44,10 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
       return typeof token === "string" && token ? token : null;
     }, function () { return null; });
     keys.forEach(function (key) { pendingGrants[key] = settled; });
+  }
+
+  function recordClip(file: unknown, link: VideoLink, scope: BrowserClipScope): void {
+    if (!disposed) browserClips.add(file as File, normalizeVideoLink(link) || link, ports.document.current()?.docId, scope);
   }
 
   function bundleVideoFile(link: VideoLink, job: string, onProgress: BundleProgressListener): Promise<DesktopBundleCopy> {
@@ -73,6 +76,7 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
 
   function movedPath(path: string): void {
     if (disposed) return;
+    browserClips.forget(path);
     const keys = Object.keys(sessionVideoPaths).filter((key) => sessionVideoPaths[key] === path);
     keys.forEach((key) => {
       if (sessionVideoUrls[key]) { try { URL.revokeObjectURL(sessionVideoUrls[key] as string); } catch { } }
@@ -190,7 +194,7 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
   const off = ports.document.onReplaced(releaseSessionVideoUrls);
   return {
     movedPath,
-    grant: grantVideoFile, has: hasSessionVideo, url: sessionVideoUrl,
+    grant: grantVideoFile, record: recordClip, has: hasSessionVideo, url: sessionVideoUrl,
     releaseUrls: releaseSessionVideoUrls, openFile: openVideoFile, openGallery: openGalleryLink,
     bundle: bundleVideoFile,
     move: moveVideoFile,

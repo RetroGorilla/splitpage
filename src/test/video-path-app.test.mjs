@@ -87,7 +87,7 @@ function clip(name, size) {
 
 testOnBothEditors("equal names and sizes on two beats keep their own browser playback sources", async t => {
   const first = new window.File(["red!"], "same-size.webm", { type: "video/webm", lastModified: 100 });
-  const second = new window.File(["blue"], first.name, { type: first.type, lastModified: first.lastModified });
+  const second = new window.File(["blue"], first.name, { type: first.type, lastModified: 200 });
   const oldLink = { name: first.name, size: first.size, poster: true };
   const doc = script([...script().rows, { id: "r3", audioText: "Old link.", imageLinks: [oldLink] }]);
   await open({ ...doc, title: "Same-name clips on " + t.name });
@@ -313,4 +313,47 @@ test("no export names where a video file is, and the saved formats keep it", asy
   assert.ok(buildSplitpageFile(doc).includes(MARKER), "a .splitpage save keeps the path");
   assert.ok(buildMarkdownProject(doc).includes(MARKER), "a .md project's data block keeps the path");
   assert.equal(links("r1").filter((l) => l.location).length, 2, "exporting left the live document's paths alone");
+});
+
+function playerSource(rowId) {
+  const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
+  URL.createObjectURL = () => "blob:clip";
+  URL.revokeObjectURL = () => {};
+  openGalleryOverlay(rowId, 0);
+  try {
+    document.querySelector('#gallery-body [data-gact="play"]')?.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    return document.querySelector("#gallery-body video")?.getAttribute("src") ?? null;
+  } finally {
+    closeGalleryOverlay();
+    URL.createObjectURL = create;
+    URL.revokeObjectURL = revoke;
+  }
+}
+
+const pathless = (id, name) => ({ id, audioText: id, imageLinks: [{ name, size: 9, poster: true }] });
+
+test("a video dropped from a network share plays in the gallery", async () => {
+  await open(script());
+  dropVideo("r1", clip("share take.mp4", 9), { "share take.mp4": "\\\\NAS\\footage\\share take.mp4" });
+  await until(() => links("r1").length === 1, "the dropped video's link");
+  assert.equal(links("r1")[0].location, undefined, "setup: a share path is not kept");
+  assert.equal(playerSource("r1"), "blob:clip");
+});
+
+test("a pathless link still plays a file dropped with a path after Undo takes the path off", async () => {
+  await open(script([pathless("r1", "undone take.mp4")]));
+  dropVideo("r1", clip("undone take.mp4", 9), { "undone take.mp4": MOVED });
+  await until(() => links("r1")[0].location, "the recorded path");
+  flush();
+  soloUndo.undo();
+  assert.equal(links("r1")[0].location, undefined);
+  assert.equal(playerSource("r1"), "blob:clip");
+});
+
+test("a second beat with the same pathless clip plays the file dropped with a path on the first", async () => {
+  await open(script([pathless("r1", "twice take.mp4"), pathless("r2", "twice take.mp4")]));
+  dropVideo("r1", clip("twice take.mp4", 9), { "twice take.mp4": MOVED });
+  await until(() => links("r1")[0].location, "the recorded path");
+  assert.equal(playerSource("r2"), "blob:clip");
 });
