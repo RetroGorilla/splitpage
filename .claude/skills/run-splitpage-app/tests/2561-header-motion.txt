@@ -1,0 +1,42 @@
+# What moves with the header and the theme. A theme change reaches the ground and the
+# text in one frame, the rundown's ruler fades where it stands, and minimising the
+# rundown carries the script to its new place instead of jumping there.
+
+open
+viewport 1440 900
+goto /index.html
+wait !!document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;if(F.autosave.enabled())F.autosave.toggle();window.Q=s=>document.querySelector(s);window.box=s=>Q(s).getBoundingClientRect();F.openFile(new File([JSON.stringify({schema:5,title:'Motion',paragraphsDecided:true,rows:Array.from({length:14},(_,i)=>({id:'r'+(i+1),audioText:'Some words to read aloud here and more of them '+i,visualText:'Close on the old brass kettle'}))})],'m.splitpage')).then(()=>true)
+wait F.state().title==='Motion'
+still
+eval window.frames=(change,read)=>new Promise(end=>{const seen=[],t0=performance.now(),tick=()=>{seen.push(read());if(performance.now()-t0<500)requestAnimationFrame(tick);else end(seen)};requestAnimationFrame(()=>{seen.push(read());change();requestAnimationFrame(tick)})});true
+
+# --- the theme ---
+eval frames(()=>document.documentElement.setAttribute('data-theme','dark'),()=>getComputedStyle(document.body).backgroundColor+getComputedStyle(document.body).color).then(s=>{window.grounds=[...new Set(s)];return grounds.join(' | ')})
+expect grounds.length===2
+eval document.documentElement.removeAttribute('data-theme');true
+still
+
+# --- the ruler ---
+eval frames(()=>scrollTo(0,120),()=>{const r=box('.rundown-ruler'),t=box('.rundown-track');return {shown:r.width>0,off:Math.max(Math.abs(r.left-t.left),Math.abs(r.width-t.width)),op:+getComputedStyle(Q('.rundown-ruler')).opacity}}).then(s=>{window.ruler=s.filter(f=>f.shown);return JSON.stringify(ruler)})
+expect ruler.some(f=>f.op<1)
+expect ruler.every(f=>f.off<1)
+eval scrollTo(0,0);true
+still scrollY
+
+# --- minimising and restoring, at the top of the page and further down ---
+eval window.flip=()=>frames(()=>Q('.rundown-toggle').click(),()=>box('#rows').top).then(s=>{window.tops=s;window.far=Math.abs(s.at(-1)-s[0]);window.step=Math.max(...s.slice(1).map((v,i)=>Math.abs(v-s[i])));window.places=new Set(s.map(Math.round)).size;return far.toFixed(1)+' px, largest step '+step.toFixed(1)+': '+s.map(v=>v.toFixed(0)).join(' ')});true
+eval flip()
+expect Q('#rundown').classList.contains('is-min') && far>50
+expect places>=4
+eval flip()
+expect !Q('#rundown').classList.contains('is-min') && far>50
+expect places>=4
+eval scrollTo(0,300);true
+still scrollY
+eval flip()
+expect far<1 || places>=3
+expect Math.max(...tops)-Math.min(...tops)<=far+1
+eval flip()
+expect far<1 || places>=3
+expect Math.max(...tops)-Math.min(...tops)<=far+1

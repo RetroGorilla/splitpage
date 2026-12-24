@@ -5,8 +5,9 @@ import { createViewLifetime } from "../common/view-lifetime.ts";
 import { isRuledTagCategory } from "../../core/document/tags.ts";
 import {
   caretInsideTag, createOccurrenceButton, editableHost, fillOccurrenceCell, freshOccurrenceCell, holdEmptyTag, isAudioBeat, occurrenceCellOf, occurrenceInHtml,
-  placeOccurrenceButton, positionAfterTag, reopenEmptyTag, selectedOccurrence, selectOccurrence, syncSettledLiveTag, tidyTagDraft
+  positionAfterTag, reopenEmptyTag, selectedOccurrence, selectOccurrence, syncSettledLiveTag, tidyTagDraft
 } from "./occurrence-dom.ts";
+import { followOccurrence } from "./occurrence-follow.ts";
 import { listenForDraftClipboard } from "./occurrence-clipboard.ts";
 import type { OccurrenceClipboard } from "./occurrence-clipboard.ts";
 import type { openOccurrenceDraft } from "./occurrence-draft.ts";
@@ -32,6 +33,7 @@ export function createTagOccurrenceEditor(ports: {
   let draftLife: ReturnType<typeof createViewLifetime> | null = null;
   let composing = false;
   let committing = false;
+  const follow = followOccurrence(button, () => ({ tag: editing?.tag ?? selected, editing: !!editing }));
 
   function reopenEmpty(current: Editing, at: number): boolean {
     if (!current.draft || !current.cell.isConnected) return false;
@@ -46,12 +48,7 @@ export function createTagOccurrenceEditor(ports: {
       discardChanged();
       if (editing && (!editing.cell.isConnected || !editing.tag.isConnected)) finish();
     }
-    const tag = editing?.tag ?? selected;
-    if (!tag?.isConnected || !occurrenceCellOf(tag) || !tag.getClientRects().length) {
-      if (!button.hidden) button.hidden = true;
-      return;
-    }
-    placeOccurrenceButton(button, tag, !!editing);
+    follow.place();
   }
 
   function close(current: NonNullable<typeof editing>): void {
@@ -255,7 +252,8 @@ export function createTagOccurrenceEditor(ports: {
       refresh();
       return;
     }
-    selected = selectedOccurrence(pressed);
+    const now = selectedOccurrence(pressed);
+    if (now || !follow.held()) selected = now;
     refresh();
   });
 
@@ -366,6 +364,7 @@ export function createTagOccurrenceEditor(ports: {
       }
       selected = null;
       life.dispose();
+      follow.dispose();
       button.remove();
     }
   };

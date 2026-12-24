@@ -1,17 +1,10 @@
 import { cssDurationMs } from "../common/css-duration.ts";
+import { headerMotionOK, headerParts, measureParts, playParts, stopHeaderGlide } from "../common/header-glide.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { mountFlowTopbar } from "./flow-topbar.ts";
 import { mountFlowSeg } from "./flow-seg.ts";
 import type { FlowSegPorts } from "./flow-seg.ts";
 import { mountScrollbarRoom } from "./scrollbar-room.ts";
-
-interface PartMeasurement {
-  top: number;
-  left: number;
-  width: number;
-  height: number;
-  opacity: number;
-}
 
 export function mountTopbar({ window, steps }: { window: Window; steps?: FlowSegPorts }) {
   const document = window.document;
@@ -135,86 +128,18 @@ export function mountTopbar({ window, steps }: { window: Window; steps?: FlowSeg
       topbar.classList.remove("is-condensed", "is-condensing");
     });
 
-    function motionOK() {
-      try {
-        if (typeof Element === "undefined" || !Element.prototype.animate) return false;
-        if (document.hidden) return false;
-        if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
-      } catch (e) { return false; }
-      return true;
-    }
-
-    function headerParts() {
-      const out: Element[] = [];
-      const strip = topbar.querySelector<HTMLElement>(".rundown");
-      if (strip && !strip.hidden) {
-        const ruler = strip.querySelector(".rundown-ruler");
-        const track = strip.querySelector(".rundown-track");
-        if (ruler) out.push(ruler);
-        if (track) out.push(track);
-      }
-      for (const child of Array.from(topbar.children)) if (!child.matches(".topbar-row, .rundown")) out.push(child);
-      let sib = topbar.nextElementSibling;
-      while (sib) { out.push(sib); sib = sib.nextElementSibling; }
-      return out;
-    }
-
-    function measure(parts: Element[]): PartMeasurement[] {
-      return parts.map(function (el) {
-        const r = el.getBoundingClientRect();
-        let opacity = 1;
-        try { opacity = parseFloat(window.getComputedStyle(el).opacity); } catch (e) {}
-        return { top: r.top, left: r.left, width: r.width, height: r.height,
-                 opacity: isFinite(opacity) ? opacity : 1 };
-      });
-    }
-
-    function play(parts: Element[], before: PartMeasurement[]) {
-      const after = measure(parts);
-      const moveMs = cssDurationMs(window, "--dur-move", 180);
-      const enterMs = cssDurationMs(window, "--dur-enter", 180);
-      const easeStandard = "cubic-bezier(0.2, 0, 0, 1)";
-      const easeEnter = "cubic-bezier(0.05, 0.7, 0.1, 1)";
-
-      for (let i = 0; i < parts.length; i++) {
-        const el = parts[i];
-        const b = before[i];
-        const a = after[i];
-        if (!el || !a || !b) continue;
-        if (!a.width && !a.height) continue;
-        if (!b.width && !b.height) {
-          playing.push(el.animate(
-            [{ opacity: 0 }, { opacity: 1 }],
-            { duration: enterMs, easing: easeEnter }
-          ));
-          continue;
-        }
-        const dx = b.left - a.left;
-        const dy = b.top - a.top;
-        const scale = (el.id === "doc-title" && a.height) ? b.height / a.height : 1;
-        const fades = Math.abs(b.opacity - a.opacity) >= 0.01;
-        if (Math.abs(dx) < 1 && Math.abs(dy) < 1 && Math.abs(scale - 1) < 0.01 && !fades) continue;
-        const from: Keyframe = {
-          transformOrigin: "left top",
-          transform: "translate(" + dx + "px, " + dy + "px) scale(" + scale + ")"
-        };
-        const to: Keyframe = { transformOrigin: "left top", transform: "none" };
-        if (fades) { from.opacity = b.opacity; to.opacity = a.opacity; }
-        playing.push(el.animate([from, to], { duration: moveMs, easing: easeStandard }));
-      }
-    }
-
     function stopPlaying() {
       for (const animation of playing) {
         try { animation.cancel(); } catch (e) {}
       }
       playing = [];
+      stopHeaderGlide(headerParts(topbar));
       if (sheddingTimer) { window.clearTimeout(sheddingTimer); sheddingTimer = 0; }
     }
 
     function setCondensed(next: boolean, animate: boolean) {
-      const parts = animate ? headerParts() : null;
-      const before = parts ? measure(parts) : null;
+      const parts = animate ? headerParts(topbar) : null;
+      const before = parts ? measureParts(window, parts) : null;
       const yBefore = scrollTop();
       stopPlaying();
 
@@ -227,7 +152,7 @@ export function mountTopbar({ window, steps }: { window: Window; steps?: FlowSeg
 
       if (!parts || !before) return;
 
-      play(parts, before);
+      playing = playParts(window, parts, before);
       if (next) {
         sheddingTimer = window.setTimeout(function () {
           sheddingTimer = 0;
@@ -243,8 +168,8 @@ export function mountTopbar({ window, steps }: { window: Window; steps?: FlowSeg
     function applyCondensedState(animate: boolean) {
       queued = false;
       const y = scrollTop();
-      if (!condensed && y > ENTER_AT) setCondensed(true, animate && motionOK());
-      else if (condensed && y < LEAVE_AT) setCondensed(false, animate && motionOK());
+      if (!condensed && y > ENTER_AT) setCondensed(true, animate && headerMotionOK(window));
+      else if (condensed && y < LEAVE_AT) setCondensed(false, animate && headerMotionOK(window));
     }
 
     function onScroll() {
