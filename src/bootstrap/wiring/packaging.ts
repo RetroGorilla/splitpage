@@ -5,7 +5,7 @@ import {
 } from "../../application/commands/packaging.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
 import type { Command } from "../../application/session/document-session.ts";
-import { compressImageFile } from "../../features/common/image-compress.ts";
+import { compressImageFile } from "../../adapters/images/image-compress.ts";
 import { totalSeconds } from "../../core/production/timing.ts";
 import { offerGalleryUndo } from "../../features/gallery/overlay.ts";
 import { packagingStepActions } from "../../features/packaging/actions.ts";

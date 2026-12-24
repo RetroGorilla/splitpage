@@ -3,6 +3,7 @@ import "./_export-services-started.mjs";
 import { liveDoc } from "./_export-now.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { escapeHtml } from "../core/document/text-policy.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
@@ -130,6 +131,29 @@ test("CSV import keeps numbered empty beats and recognizes scene-qualified index
   const values = csv => csvToRows(csv).map(row => [row.visualText, row.audioText]);
   assert.deepEqual(values(buildCsv(liveDoc())), [["", ""], ["", "Credits"]]);
   assert.deepEqual(values("Z.7,Wide,Hello\nAA.1,Close,Goodbye"), [["Wide", "Hello"], ["Close", "Goodbye"]]);
+});
+
+test("CSV exports keep balanced parentheses within a stage direction", () => {
+  const directions = ["look (up)", "(turn (slowly))", "hold ()", "wait (up) (then down)"];
+  const audioTexts = directions.map(text => 'Wait <span class="stage-dir">' + text + '</span> now.');
+  loadTestDocument(migrateRows({ schema: 2, rows: audioTexts.map((audioText, i) => ({ id: "r" + i, audioText })) }));
+  const csv = buildCsv(liveDoc());
+  assert.deepEqual(sheet(csv).slice(1, 5).map(row => row[6]), [
+    "Wait ((look (up))) now.", "Wait (( (turn (slowly)))) now.", "Wait ((hold ())) now.", "Wait ((wait (up) (then down))) now."
+  ]);
+  assert.deepEqual(csvToRows(csv).map(row => row.audioText), audioTexts);
+  for (const header of ['Visual,"Audio"', "Visual,Audio", HEAD.join(",")]) {
+    const row = header.startsWith("Beat") ? ",,,,,Wide,Wait ((look (up))) now.,,," : "Wide,Wait ((look (up))) now.";
+    assert.equal(csvToRows(header + "\n" + row)[0].audioText, audioTexts[0]);
+  }
+});
+
+test("CSV directions use the innermost doubled parentheses across the 28 reviewed scripts", () => {
+  const cases = JSON.parse(readFileSync(new URL("./fixtures/csv-direction-review.json", import.meta.url), "utf8"));
+  for (const [id, visualText, audioText, visual, audio] of cases) {
+    loadTestDocument(migrateRows({ schema: 2, rows: [{ id: "r", visualText, audioText }] }));
+    assert.deepEqual(csvToRows(buildCsv(liveDoc())).map(row => [row.visualText, row.audioText]), [[visual, audio]], id);
+  }
 });
 
 test("CSV import preserves leading apostrophes in external and older Splitpage sheets", () => {

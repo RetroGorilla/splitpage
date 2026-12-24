@@ -118,7 +118,7 @@ import {
 import { closeRowMenus, rowMenuKeydown, toggleRowMenu } from "../../features/rows/row-menu.ts";
 import { deleteConfirmation } from "./production-editing-owners.ts";
 import { videoFirstFrame } from "../../features/rows/beat-media.ts";
-import { compressImageFile } from "../../features/common/image-compress.ts";
+import { compressImageFile } from "../../adapters/images/image-compress.ts";
 import { videoFiles } from "./video-files.ts";
 import { desktopVideo } from "./desktop-video.ts";
 import { externalLinks } from "./ports/desktop.ts";
