@@ -6,7 +6,7 @@ import { jsdomWindow } from "../editing/jsdom.mjs";
 
 type Realm = Window & typeof globalThis;
 
-const ROUTED: ReadonlySet<string> = new Set(["dragstart", "dragend", "mouseup", "dragover"]);
+const ROUTED: ReadonlySet<string> = new Set(["dragstart", "dragend", "mouseup", "dragover", "splitpage:file-conflict-choice"]);
 
 function page() {
   const win = jsdomWindow() as unknown as Realm;
@@ -296,10 +296,10 @@ test("row routes: dispose removes every registration it made and stops the route
   const winTally = counted(p.win);
   const h = harness(p);
   const first = h.mount();
-  assert.deepEqual([rowsTally.added, docTally.added, winTally.added], [2, 1, 1]);
+  assert.deepEqual([rowsTally.added, docTally.added, winTally.added], [3, 1, 1]);
   first.dispose();
   first.dispose();
-  assert.deepEqual([rowsTally.removed, docTally.removed, winTally.removed], [2, 1, 1], "symmetric, and a second dispose does nothing");
+  assert.deepEqual([rowsTally.removed, docTally.removed, winTally.removed], [3, 1, 1], "symmetric, and a second dispose does nothing");
   p.row("r1").setAttribute("draggable", "true");
   h.state.dragging = null;
   fire(p.win, p.byId("grip-r1"), "dragstart");

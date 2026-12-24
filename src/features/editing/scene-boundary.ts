@@ -24,6 +24,7 @@ export function mountSceneBoundary(window: Window, ports: SceneBoundaryPorts): {
       selection.focusNode === caret.end && selection.focusOffset === caret.endOffset;
   }
   function press(id: string, key: SceneBoundaryKey, selection = window.getSelection()): boolean {
+    if (caret && !sameCaret(selection)) cancel();
     caret = selection && { node: selection.anchorNode, offset: selection.anchorOffset, end: selection.focusNode, endOffset: selection.focusOffset };
     return ports.boundary.press(id, key);
   }
@@ -31,11 +32,14 @@ export function mountSceneBoundary(window: Window, ports: SceneBoundaryPorts): {
     const selection = window.getSelection();
     const key = event.key;
     if (caret && !sameCaret(selection)) cancel();
-    const scriptCell = event.target.closest?.('.cell-editable[data-field="audioText"],.cell-editable[data-field="visualText"]');
-    if (scriptCell && ports.allowed() && event.altKey && !event.ctrlKey && !event.metaKey && !event.isComposing &&
+    if (event.altKey && !event.ctrlKey && !event.metaKey && !event.isComposing &&
       (key === "ArrowUp" || key === "ArrowDown")) {
-      const state = ports.document.current();
-      const scene = state && soleBeatSceneMovedBy(state, scriptCell.getAttribute("data-id") ?? "", key === "ArrowUp" ? -1 : 1);
+      const focus = selection?.focusNode;
+      const focusedElement = focus?.nodeType === 1 ? focus as Element : focus?.parentElement;
+      const scriptCell = event.target.closest?.('.cell-editable[data-field="audioText"],.cell-editable[data-field="visualText"]')
+        ?? (event.target.closest?.("#writer-doc") && focusedElement?.closest("#writer-doc .wr-beat"));
+      const state = scriptCell && ports.allowed() && ports.document.current();
+      const scene = scriptCell && state && soleBeatSceneMovedBy(state, scriptCell.getAttribute("data-id") ?? "", key === "ArrowUp" ? -1 : 1);
       if (scene && selection) {
         const chord = event.shiftKey ? (key === "ArrowUp" ? "Alt+Shift+ArrowUp" : "Alt+Shift+ArrowDown") :
           (key === "ArrowUp" ? "Alt+ArrowUp" : "Alt+ArrowDown");

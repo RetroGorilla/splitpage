@@ -1,4 +1,5 @@
 import { revealInside, topFitting, visibleView } from "../common/visible-view.ts";
+import { fileConflictTarget, onFileConflictChoice } from "../common/dialog-focus.ts";
 import { TAG_CATEGORIES, tagCategory } from "../../core/production/looks.ts";
 import { codePointPrefix, escapeHtml } from "../../core/document/text-policy.ts";
 import { normalizeTagName, registryKey } from "../../core/document/tags.ts";
@@ -160,6 +161,7 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
   doc.body.appendChild(root);
 
   const life = createViewLifetime(win, () => true);
+  life.release(onFileConflictChoice(root, () => { finish(false); }));
   let open = true;
 
   function isCurrent(cat: TagCategoryId, name: string): boolean {
@@ -402,6 +404,7 @@ export function openTagField(doc: Document, ports: TagFieldPorts, request: TagFi
   });
   life.listen(allBox, "change", () => { input.focus({ preventScroll: true }); });
   const outside = (event: Event): void => {
+    if (fileConflictTarget(event.target)) return;
     if (event.target instanceof win.Node && root.contains(event.target)) return;
     finish(true);
   };

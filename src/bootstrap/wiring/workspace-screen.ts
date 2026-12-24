@@ -165,11 +165,20 @@ export function createWorkspaceScreen(ports: WorkspaceScreenPorts): WorkspaceScr
 
   function close(): void {
     if (disposed) return;
+    const hadFocus = shown && host.contains(host.ownerDocument.activeElement);
     hide();
     const back = returnToScript;
     returnToScript = null;
     if (workspace.stored() !== "split") workspace.set("split");
     back?.();
+    const active = host.ownerDocument.activeElement;
+    if (hadFocus && (active === body || host.contains(active))) {
+      const split = host.ownerDocument.getElementById("btn-split");
+      split?.focus({ preventScroll: true });
+      if (host.ownerDocument.activeElement !== split) {
+        host.ownerDocument.querySelector<HTMLElement>('#phone-bar [data-for="script"]')?.focus({ preventScroll: true });
+      }
+    }
   }
 
   function open(kind: WorkspaceKind, viewId?: string): void {

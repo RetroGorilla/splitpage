@@ -3296,7 +3296,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         return;
       }
       if (moving) {
-        const source = narration ?? (target && writerSelectionCells(target, document.getSelection())?.head);
+        const source = narration ?? (visual?.closest("#rows") ? visual : target && writerSelectionCells(target, document.getSelection())?.head);
         const id = source?.getAttribute("data-id");
         if (id) {
           const outcome = source && holdsSceneMove(source, id, moving, !!key?.repeat, finish) ? null : session.run(swapBeatsCommand(id, moving));

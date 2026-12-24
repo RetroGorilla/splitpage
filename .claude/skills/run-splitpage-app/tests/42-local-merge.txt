@@ -40,6 +40,9 @@ type MINESCENEONE
 eval document.activeElement.blur()
 wait document.querySelector('#rows .row .audio-cell .cell-editable').textContent.indexOf('MINESCENEONE') !== -1
 
+jsclick #btn-command
+wait document.activeElement.id === 'cmdk-input'
+type Packaging
 eval (function(){F.save();return true;})()
 wait !document.getElementById('file-conflict-modal').hidden
 expect window.__written === 0
@@ -50,6 +53,8 @@ wait !document.getElementById('file-conflict-merge').hidden
 click #file-conflict-merge
 wait !document.getElementById('merge-review-modal').hidden
 expect document.getElementById('file-conflict-modal').hidden
+expect document.getElementById('cmdk').hidden
+expect document.activeElement.id === 'merge-review-close'
 
 # both sides are on screen, in the same entry list, before anything happens
 expect document.querySelectorAll('#merge-review-list .merge-entry').length >= 2
@@ -75,8 +80,16 @@ expect document.querySelector('#rows .row:nth-of-type(2) .audio-cell .cell-edita
 expect F.docFile().lastModified === window.__t0
 
 # --- confirming merges both sides in, and still writes nothing ------------
+click #file-conflict-cancel
+wait document.getElementById('file-conflict-modal').hidden
+jsclick #btn-file
+wait !document.getElementById('file-menu').hidden
+eval F.save();true
+wait !document.getElementById('file-conflict-modal').hidden && !document.getElementById('file-conflict-merge').hidden
 click #file-conflict-merge
 wait !document.getElementById('merge-review-modal').hidden
+expect document.getElementById('file-menu').hidden
+expect document.activeElement.id === 'merge-review-close'
 click #merge-review-confirm
 wait document.getElementById('merge-review-modal').hidden
 expect document.getElementById('file-conflict-modal').hidden
