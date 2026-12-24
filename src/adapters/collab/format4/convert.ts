@@ -18,7 +18,7 @@ import { encodeNativeValue, NATIVE_GALLERY_FIELDS, sameNativeValue } from "../na
 import { beatKey, headingKey } from "./order.ts";
 import { get, readBlocks } from "./reader.ts";
 import { identity, readRecords, writeRecords } from "./records.ts";
-import { separateRepeatedIds } from "./repeated-ids.ts";
+import { separateRepeatedIds } from "../../../core/repeated-ids.ts";
 import { declareFormat4Roots, FORMAT4_VERSION } from "./roots.ts";
 import type { Format4Roots } from "./roots.ts";
 import { attachFormat4Session, createFormat4Session } from "./session.ts";

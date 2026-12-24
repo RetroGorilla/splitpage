@@ -1,8 +1,8 @@
-import { archivedBeats } from "../../../core/document/archive.ts";
-import { normalizeTagName } from "../../../core/document/tags.ts";
-import type { DocumentShape, DocumentShot } from "../../../core/document/validated.ts";
-import { brollInCell } from "../../../core/production/broll.ts";
-import type { Run } from "../../../core/text/runs.ts";
+import { archivedBeats } from "./document/archive.ts";
+import { normalizeTagName } from "./document/tags.ts";
+import type { DocumentShape, DocumentShot } from "./document/validated.ts";
+import { brollInCell } from "./production/broll.ts";
+import type { Run } from "./text/runs.ts";
 
 type Item = { id: string };
 
