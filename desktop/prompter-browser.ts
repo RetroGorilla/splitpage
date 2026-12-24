@@ -2,6 +2,7 @@
 
 import type { DesktopNativePath, DesktopNativeFsPromises } from "./native-inputs.d.ts";
 import type { Shell } from "electron";
+import type { DesktopIpcResult } from "../shared/desktop-contract.d.ts";
 import type { DesktopMainTab } from "./main-types.d.ts";
 import type * as ChromiumBrowsers from "./chromium-browsers.ts";
 import type * as PrompterShare from "./prompter-share.ts";
