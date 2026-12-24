@@ -33,6 +33,8 @@ files:
   - refused-files.ts
   - menu-commands.ts
   - view-menu.ts
+  - context-menus.ts
+  - tab-commands.ts
   - unreachable-tabs.ts
   - notice-page.ts
   - crashed-tabs.ts

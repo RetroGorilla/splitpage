@@ -33,6 +33,8 @@ import type * as WindowReveal from "./window-reveal.ts";
 import type * as RefusedFiles from "./refused-files.ts";
 import type * as MenuCommands from "./menu-commands.ts";
 import type * as ViewMenu from "./view-menu.ts";
+import type * as ContextMenus from "./context-menus.ts";
+import type * as TabCommands from "./tab-commands.ts";
 import type * as VoiceComposition from "./voice-composition.ts";
 import type * as PrompterBrowser from "./prompter-browser.ts";
 import type * as BlobStore from "./blob-store.ts";
@@ -120,6 +122,10 @@ const { createWindowReveal }: { createWindowReveal: typeof WindowReveal.createWi
 const { createRefusedFilesNotice }: { createRefusedFilesNotice: typeof RefusedFiles.createRefusedFilesNotice } = require("./refused-files.ts");
 const { createMenuCommands }: { createMenuCommands: typeof MenuCommands.createMenuCommands } = require("./menu-commands.ts");
 const { viewMenuTemplate }: { viewMenuTemplate: typeof ViewMenu.viewMenuTemplate } = require("./view-menu.ts");
+const { createContextMenus, pageMenuTemplate }: {
+  createContextMenus: typeof ContextMenus.createContextMenus; pageMenuTemplate: typeof ContextMenus.pageMenuTemplate;
+} = require("./context-menus.ts");
+const { createTabCommands }: { createTabCommands: typeof TabCommands.createTabCommands } = require("./tab-commands.ts");
 const { createSessionRestore }: { createSessionRestore: typeof SessionRestore.createSessionRestore } = require("./session-restore.ts");
 const { createVoiceComposition }: { createVoiceComposition: typeof VoiceComposition.createVoiceComposition } = require("./voice-composition.ts");
 const { createPrompterBrowser }: { createPrompterBrowser: typeof PrompterBrowser.createPrompterBrowser } = require("./prompter-browser.ts");
@@ -324,7 +330,9 @@ const TABSTRIP_ROOT = app.isPackaged
 const TABSTRIP_ALLOWLIST: typeof STATIC_ALLOWLIST = {
   "/index.html": { file: "index.html", type: "text/html; charset=utf-8" },
   "/tabstrip.js": { file: "tabstrip.js", type: "text/javascript; charset=utf-8" },
-  "/tabstrip.css": { file: "tabstrip.css", type: "text/css; charset=utf-8" }
+  "/tabstrip.css": { file: "tabstrip.css", type: "text/css; charset=utf-8" },
+  "/chivo-latin.woff2": { file: "chivo-latin.woff2", type: "font/woff2" },
+  "/chivo-latin-ext.woff2": { file: "chivo-latin-ext.woff2", type: "font/woff2" }
 };
 
 const fileKeys = createFileKeys();
@@ -358,7 +366,7 @@ const pageFullScreen = createPageFullScreen({ windowsById });
 
 const {
   isQuitConfirmed, isClosing, isSessionEnding, sessionWritesAreFrozen, closeConfirmedWindows,
-  attachWindowClose, requestCloseTab, quitToInstall, registerQuitHandlers, onSecondInstance
+  attachWindowClose, requestCloseTab, requestCloseOtherTabs, quitToInstall, registerQuitHandlers, onSecondInstance
 } = createCloseQuit({
   app, dialog, testMode: TEST_MODE, tabs, windowsById, liveWindows, tabHasFile, tabIsUnsaved, draftsHasDraft,
   requestDraftFlush, draftFlushBudgetMs: DRAFT_FLUSH_BUDGET_MS, draftStore: () => draftStore, draftsList,
@@ -367,6 +375,15 @@ const {
   bundleCopies: () => bundleJobs, filesLanding,
   hasSharedFileCopy: tab => !!fileCopies && tab.source.kind === "shared" && !!fileCopies.lookup(sharedScriptKey(tab.source)),
   chooseSharedFileCopy: (tab, problem, verb) => askFileCopyChoice(tab, problem, verb.toLowerCase())
+});
+
+const contextMenus = createContextMenus({ Menu, testMode: TEST_MODE });
+const tabCommands = createTabCommands({
+  windowsById, tabs, focusedWindow: () => focusedWindowRecord(), createTabWindow: () => createTabWindow({}), activateTab,
+  focusWindow, requestCloseTab, requestCloseOtherTabs, cycleTab, tabOnFile, popup: contextMenus.popup,
+  openFile: (absPath, windowId) => routeOpenPath(absPath, { fromWindowId: windowId }),
+  sharedKept: identity => !!retainedSharedScript(identity), openShared: identity => routeDesktopHandoff(identity),
+  noticeRefusedFiles: refused => noticeRefusedFiles(refused)
 });
 
 function homeKeyForClaim(tab: DesktopMainTab) {
@@ -1217,6 +1234,12 @@ function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof
   win.on("focus", () => {
     lastFocusedWindowId = windowId;
     rec.lastFocusedAt = Date.now();
+    rec.behind = false;
+    pushShellState(windowId);
+  });
+  win.on("blur", () => {
+    rec.behind = true;
+    pushShellState(windowId);
   });
 
   win.on("resize", () => { layoutWindow(windowId); scheduleBoundsSave(windowId); });
@@ -1269,6 +1292,7 @@ function forgetTab(tabId: string | undefined) {
   const tab = tabs.get(tabId);
   if (!tab) return;
   pageFullScreen.leave(tabId);
+  tabCommands.remember(tab);
   unindexTabSource(tab);
   if (tab.webContentsId !== null) {
     webContentsIdToTabId.delete(tab.webContentsId);
@@ -1389,31 +1413,7 @@ function wireTabView(tab: DesktopMainTab, view: Electron.WebContentsView) {
   });
 
   contents.on("context-menu", (event, params) => {
-    const template: Electron.MenuItemConstructorOptions[] = [];
-    if (params.misspelledWord) {
-      const suggestions = params.dictionarySuggestions || [];
-      if (suggestions.length) {
-        suggestions.forEach((s) => {
-          template.push({ label: s, click: () => contents.replaceMisspelling(s) });
-        });
-      } else {
-        template.push({ label: "No spelling suggestions", enabled: false });
-      }
-      template.push({ type: "separator" });
-      template.push({
-        label: "Add to dictionary",
-        click: () => contents.session.addWordToSpellCheckerDictionary(params.misspelledWord)
-      });
-      template.push({ type: "separator" });
-    }
-    const flags = params.editFlags || {};
-    if (flags.canCut) template.push({ label: "Cut", click: () => contents.cut() });
-    if (flags.canCopy) template.push({ label: "Copy", click: () => contents.copy() });
-    if (flags.canPaste) template.push({ label: "Paste", click: () => contents.paste() });
-    if (flags.canSelectAll) template.push({ label: "Select all", click: () => contents.selectAll() });
-    if (!template.length) return;
-    const w = windowsById.get(tab.windowId);
-    Menu.buildFromTemplate(template).popup({ window: w ? w.win : undefined });
+    contextMenus.popup(pageMenuTemplate(contents, params), windowsById.get(tab.windowId)?.win);
   });
 
   contents.on("will-prevent-unload", (event) => {
@@ -1630,6 +1630,7 @@ function shellStateForWindow(windowId: string) {
   return {
     windowId,
     activeTabId: w.activeTabId,
+    ...(w.behind && { behind: true }),
     tabs: w.tabIds.map((id) => {
       const t = tabs.get(id);
       if (!t) return null;
@@ -2020,31 +2021,6 @@ function buildMenu() {
 
   const viewMenu = viewMenuTemplate({ send: sendMenuCommand, packaged: app.isPackaged });
 
-  const tabMenu: Electron.MenuItemConstructorOptions = {
-    label: "Tab",
-    submenu: [
-      {
-        label: "Close Tab",
-        accelerator: "CmdOrCtrl+W",
-        click: () => {
-          const w = focusedWindowRecord();
-          if (w && w.activeTabId) requestCloseTab(w.activeTabId);
-        }
-      },
-      { type: "separator" },
-      {
-        label: "Next Tab",
-        accelerator: "Control+Tab",
-        click: () => { const w = focusedWindowRecord(); if (w) cycleTab(w.id, 1); }
-      },
-      {
-        label: "Previous Tab",
-        accelerator: "Control+Shift+Tab",
-        click: () => { const w = focusedWindowRecord(); if (w) cycleTab(w.id, -1); }
-      }
-    ]
-  };
-
   const helpMenu: Electron.MenuItemConstructorOptions = {
     label: "Help",
     submenu: [
@@ -2057,8 +2033,8 @@ function buildMenu() {
   };
 
   const template: Electron.MenuItemConstructorOptions[] = isMac
-    ? [{ role: "appMenu" }, fileMenu, editMenu, viewMenu, tabMenu, helpMenu]
-    : [fileMenu, editMenu, viewMenu, tabMenu, helpMenu];
+    ? [{ role: "appMenu" }, fileMenu, editMenu, viewMenu, tabCommands.menu(), helpMenu]
+    : [fileMenu, editMenu, viewMenu, tabCommands.menu(), helpMenu];
 
   Menu.setApplicationMenu(Menu.buildFromTemplate(template));
 }
@@ -2510,7 +2486,8 @@ function nativeReplicaForDevice(sender: Electron.WebContents, request: unknown,
 
 const { registerTabStripIpc, routeSharedRecent } = createTabStripIpc({
   tabStripWindowOf, shellStateForWindow, tabs, createTab, activateTab, requestCloseTab, reorderTab,
-  moveTabToWindow, tearOffToNewWindow, recents, focusShared: entry => focusSharedTab(sharedScriptKey(entry))
+  moveTabToWindow, tearOffToNewWindow, recents, focusShared: entry => focusSharedTab(sharedScriptKey(entry)),
+  showTabMenu: tabCommands.showTabMenu
 });
 
 const { registerDocumentIpc } = createDocumentIpc({
@@ -2533,7 +2510,7 @@ const { registerHistoryBlobIpc } = createHistoryBlobIpc({
 });
 
 const { registerTestModeIpc } = createTestModeIpc({
-  testMode: TEST_MODE, app, BrowserWindow, Menu, tabOf, tabs, windowsById, requestCloseTab,
+  testMode: TEST_MODE, app, BrowserWindow, Menu, contextMenus, tabOf, tabs, windowsById, requestCloseTab,
   draftStore: () => draftStore, draftsPreviousSession: () => draftsPreviousSession, chooseDuplicateLoser,
   shellStateForWindow, createTab, activateTab, reorderTab, createTabWindow, moveTabToWindow, liveWindows,
   testExternalOpens, testChromiumLaunches, testVideoOpens, testPathReveals, windowReveals: windowReveal.shown, prompterShare: voice.prompterShare,

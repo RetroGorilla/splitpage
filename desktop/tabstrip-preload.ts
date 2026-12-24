@@ -78,6 +78,10 @@ if (location.origin === "splitpage://tabstrip") {
 
     tearOffToNewWindow(tabId, screenX, screenY) {
       send("splitpage:tabstrip-tear-off", tabId, screenX, screenY);
+    },
+
+    openTabMenu(tabId) {
+      send("splitpage:tabstrip-menu", tabId);
     }
   });
 }

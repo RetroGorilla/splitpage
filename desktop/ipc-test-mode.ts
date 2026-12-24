@@ -1,5 +1,7 @@
 "use strict";
 
+import type * as Electron from "electron";
+import type { EventEmitter } from "node:events";
 import type { createDraftStore } from "./drafts.ts";
 
 import type { DesktopIpcArgs, DesktopWireTestShellResult } from "../shared/desktop-contract.d.ts";
@@ -12,7 +14,7 @@ const { TAB_OR_WINDOW_ID_RE }: { TAB_OR_WINDOW_ID_RE: typeof DesktopStateIdPatte
 type TestTargetTab = Extract<DesktopWireTestShellResult, { windows: unknown }>["windows"][number]["tabs"][number];
 
 function createTestModeIpc({
-  testMode: TEST_MODE, app, BrowserWindow, Menu, tabOf, tabs, windowsById, requestCloseTab, draftStore,
+  testMode: TEST_MODE, app, BrowserWindow, Menu, contextMenus, tabOf, tabs, windowsById, requestCloseTab, draftStore,
   draftsPreviousSession, chooseDuplicateLoser, shellStateForWindow, createTab, activateTab, reorderTab,
   createTabWindow, moveTabToWindow, liveWindows, testExternalOpens, testChromiumLaunches, testVideoOpens, testPathReveals,
   windowReveals, prompterShare, voiceHelperInstance
@@ -119,6 +121,37 @@ function createTestModeIpc({
             if (!item) throw new Error("test-shell: no Edit menu item " + a.label);
             const w = caller ? windowsById.get(caller.windowId) : null;
             item.click(undefined, w ? w.win : undefined, event.sender);
+            return true;
+          }
+          case "clickAppMenuItem": {
+            const find = (items: Electron.MenuItem[]): Electron.MenuItem | undefined => {
+              for (const item of items) {
+                if (item.label === a.label) return item;
+                const inner = item.submenu && find(item.submenu.items);
+                if (inner) return inner;
+              }
+              return undefined;
+            };
+            const item = find(Menu.getApplicationMenu()?.items ?? []);
+            if (!item) throw new Error("test-shell: no menu item " + a.label);
+            const w = caller ? windowsById.get(caller.windowId) : null;
+            item.click(undefined, w ? w.win : undefined, event.sender);
+            return true;
+          }
+          case "contextMenu":
+            return contextMenus.lastShown().map((item) => ({
+              label: item.label ?? item.type ?? "", enabled: item.enabled !== false
+            }));
+          case "clickContextMenuItem": {
+            const item = contextMenus.lastShown().find((entry) => entry.label === a.label);
+            if (!item?.click) throw new Error("test-shell: no context menu item " + a.label);
+            (item.click as () => void)();
+            return true;
+          }
+          case "windowActive": {
+            const w = caller ? windowsById.get(caller.windowId) : null;
+            if (!w) throw new Error("test-shell: no such window");
+            (w.win as unknown as EventEmitter).emit(a.active ? "focus" : "blur");
             return true;
           }
           case "listTargets":

@@ -22,7 +22,8 @@ const { checkFileGone, copyKept, holdKeep, runCloseCheck, lastWindowClose, FILE_
 } = require("./close-keep.ts");
 const { createQuitFiles }: { createQuitFiles: typeof QuitFiles.createQuitFiles } = require("./quit-files.ts");
 const { createQuitWatchdog }: { createQuitWatchdog: typeof QuitWatchdog.createQuitWatchdog } = require("./quit-watchdog.ts");
-const { unsavedTitles, unsavedDialogFor, decisionFor }: {
+const { unsavedTitles, unsavedDialogFor, decisionFor, stillCopyingDialog }: {
+  stillCopyingDialog: typeof UnsavedDialog.stillCopyingDialog;
   unsavedTitles: typeof UnsavedDialog.unsavedTitles;
   unsavedDialogFor: typeof UnsavedDialog.unsavedDialogFor;
   decisionFor: typeof UnsavedDialog.decisionFor;
@@ -166,17 +167,7 @@ function createCloseQuit({
     if (TEST_MODE) process.stderr.write("[splitpage] test question (copies)\n");
     const answer = consumeTestDialogAnswer();
     if (answer === "wait" || answer === "quit-anyway") return answer;
-    const picked = dialog.showMessageBoxSync(parentWin, {
-      type: "warning",
-      buttons: ["Wait", "Quit anyway"],
-      defaultId: 0,
-      cancelId: 0,
-      noLink: true,
-      title: "Splitpage",
-      message: "Splitpage is still copying files.",
-      detail: "Wait finishes the copies, then quits. Quit anyway stops copying. Completed copies stay; some files may not open from the saved script."
-    });
-    return picked === 1 ? "quit-anyway" : "wait";
+    return dialog.showMessageBoxSync(parentWin, stillCopyingDialog()) === 1 ? "quit-anyway" : "wait";
   }
 
   function holdForCopies(event: { preventDefault: () => void }, parentWin: BrowserWindow | undefined, resume: () => void): boolean {
@@ -273,33 +264,39 @@ function createCloseQuit({
     });
   }
 
-  function requestCloseTab(tabId: string | undefined) {
-    const tab = tabs.get(tabId);
-    if (!tab) return;
-    const w = windowsById.get(tab.windowId);
+  function requestCloseTabs(tabIds: (string | undefined)[], verb: "Close tab" | "Close tabs") {
+    const closing = tabIds.map((id) => tabs.get(id)).filter((tab): tab is DesktopMainTab => !!tab && !tab.closeKeepingDraft);
+    const first = closing[0];
+    if (!first) return;
+    const w = windowsById.get(first.windowId);
     if (w && w.tabIds.length === 1) {
       if (!w.win.isDestroyed()) w.win.close();
       return;
     }
-    if (tab.closeKeepingDraft) return;
+    const ids = closing.map((tab) => tab.id);
     const parent = () => (w && !w.win.isDestroyed() ? w.win : undefined);
-    const close = () => {
-      settleDraftsForClose([tabId], true, "leave-without-saving");
-      destroyTabView(tabId);
+    const close = (confirmed: (string | undefined)[]) => {
+      const kept = w?.tabIds.find((id) => !confirmed.includes(id));
+      if (verb === "Close tabs" && kept && w?.activeTabId !== kept) activateTab(kept);
+      settleDraftsForClose(confirmed, true, "leave-without-saving");
+      confirmed.forEach(destroyTabView);
     };
-    if (!needsCloseCheck(tabId)) {
-      if (askAboutUnsaved(unsavedTabsOf([tabId], []), "Close tab", parent()) === "discard") close();
+    if (!ids.some(needsCloseCheck)) {
+      if (askAboutUnsaved(unsavedTabsOf(ids, []), verb, parent()) === "discard") close(ids);
       return;
     }
-    tab.closeKeepingDraft = true;
-    const windowClosing = () => {
-      const home = windowsById.get(tab.windowId);
-      return !!(home && home.closeKeepingDrafts);
-    };
-    askBeforeClosing(() => [tabId], "Close tab", parent, () => !quitKeepingDrafts && !quitConfirmed && !sessionEnding && !windowClosing()).then(({ answer }) => {
-      tab.closeKeepingDraft = false;
-      if (answer === "discard" && tabs.get(tabId) === tab) close();
+    for (const tab of closing) tab.closeKeepingDraft = true;
+    const windowClosing = () => !!windowsById.get(first.windowId)?.closeKeepingDrafts;
+    const present = () => closing.filter((tab) => tabs.get(tab.id) === tab).map((tab) => tab.id);
+    askBeforeClosing(present, verb, parent, () => !quitKeepingDrafts && !quitConfirmed && !sessionEnding && !windowClosing()).then(({ answer }) => {
+      for (const tab of closing) tab.closeKeepingDraft = false;
+      if (answer === "discard") close(present());
     });
+  }
+
+  function requestCloseOtherTabs(keptId: string) {
+    const w = windowsById.get(tabs.get(keptId)?.windowId);
+    if (w) requestCloseTabs(w.tabIds.filter((id) => id !== keptId), "Close tabs");
   }
 
   function quitToInstall(onCancelled: () => void) {
@@ -398,7 +395,8 @@ function createCloseQuit({
     sessionWritesAreFrozen: () => sessionWritesFrozen,
     closeConfirmedWindows,
     attachWindowClose,
-    requestCloseTab,
+    requestCloseTab: (tabId: string | undefined) => requestCloseTabs([tabId], "Close tab"),
+    requestCloseOtherTabs,
     quitToInstall,
     registerQuitHandlers,
     onSecondInstance: quitFiles.onSecondInstance

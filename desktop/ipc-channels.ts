@@ -153,6 +153,7 @@ const CHANNELS = [
   { name: "splitpage:tabstrip-reorder", direction: "send", argsSchema: ["tabId", "integer"], allowedOrigins: STRIP },
   { name: "splitpage:tabstrip-move-here", direction: "send", argsSchema: ["tabId", "integer"], allowedOrigins: STRIP },
   { name: "splitpage:tabstrip-tear-off", direction: "send", argsSchema: ["tabId", "number", "number"], allowedOrigins: STRIP },
+  { name: "splitpage:tabstrip-menu", direction: "send", argsSchema: ["tabId"], allowedOrigins: STRIP },
   { name: "splitpage:tabstrip-state", direction: "receive", argsSchema: ["object"], allowedOrigins: STRIP },
 
   { name: "splitpage:native-replica", direction: "invoke", argsSchema: ["array"], allowedOrigins: APP },

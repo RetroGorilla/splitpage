@@ -76,7 +76,7 @@ if (!TEST_BUILD && testRelayAllowances(html).length) throw new Error("The staged
 
 const tabstripDir = resolve(STAGE_DIR, "tabstrip");
 await fs.mkdir(tabstripDir, { recursive: true });
-for (const filename of ["index.html", "tabstrip.js", "tabstrip.css"]) {
+for (const filename of ["index.html", "tabstrip.js", "tabstrip.css", "chivo-latin.woff2", "chivo-latin-ext.woff2", "chivo-OFL.txt"]) {
   const data = await fs.readFile(resolve(__dirname, "tabstrip", filename));
   await fs.writeFile(resolve(tabstripDir, filename), data);
   console.log(`  tabstrip/${filename} (${data.length} bytes)`);
