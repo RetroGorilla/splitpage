@@ -51,6 +51,8 @@ let hold: UndoHold | null = null;
 let painted = "";
 let paintedSummary = "";
 const fileStatuses = new WeakMap<Element, string>();
+const newestStatus = new WeakMap<Element, number>();
+let statusRequest = 0;
 
 let zoom: GalleryZoom | null = null;
 
@@ -311,10 +313,12 @@ function checkSharedFiles(links: readonly VideoLink[]): void {
   const files = links.filter(sharedFile).map(sharedMediaLink).filter(file => file !== null);
   if (!files.length) return;
   const statuses = modal().querySelectorAll<HTMLElement>("[data-media-status]");
+  const asked = ++statusRequest;
+  statuses.forEach(status => { newestStatus.set(status, asked); });
   function show(available?: readonly boolean[]): void {
     statuses.forEach((status, index) => {
       const file = files[index];
-      if (!status.isConnected || !file) return;
+      if (!status.isConnected || !file || newestStatus.get(status) !== asked) return;
       const found = available?.[index];
       const label = found === undefined ? "Could not check this device " : found ? "" : "Not on this device ";
       const html = label +

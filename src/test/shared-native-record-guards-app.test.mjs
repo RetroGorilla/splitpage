@@ -1326,9 +1326,10 @@ test("a drop with no picture that can be read shows only the error", async t => 
   assert.deepEqual(hook.read(), before);
 });
 
-test("pictures pasted with words are added when one of them cannot be read, and the others are counted", async t => {
+test("pictures pasted with words are added when one of them cannot be read, and one notice counts the others", async t => {
   const show = await enter(t);
   decodeAllButDamaged(t);
+  const action = t.mock.method(notices, "showAction", () => {});
   const target = cell("visualText");
   target.focus();
   setCellSelection(target, 4, 4);
@@ -1340,5 +1341,23 @@ test("pictures pasted with words are added when one of them cannot be read, and 
   target.dispatchEvent(event);
   await until(() => hook.read().peer.rows[0].imageRef);
   assert.equal(rowSlots(hook.read().app.rows[0]).length, 1);
-  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["Could not use 2 of the images, so they were not added.", "warn"]]);
+  assert.deepEqual(messages(show, action), ["Picture added to beat A.1. Could not use 2 of the images, so they were not added."]);
+  assert.equal(action.mock.calls[0].arguments[2], "Undo");
+});
+
+test("a captioned paste into a full beat with an unreadable picture says both in one notice", async t => {
+  const moreImages = Array.from({ length: MAX_MORE }, (_, i) => ({
+    imageRef: { ...ref("b"), sha256: i.toString(16).padStart(64, "0") }
+  }));
+  const show = await enter(t, [], [{ id: "r1", audioText: "Hello", imageRef: ref("a"), moreImages }]);
+  decodeAllButDamaged(t);
+  const action = t.mock.method(notices, "showAction", () => {});
+  const target = cell("audioText");
+  target.focus();
+  setCellSelection(target, 1, 3);
+  const before = hook.read();
+  transfer("paste", target, [good("one.png"), damaged("bad.png")], "<strong>Desk</strong>");
+  await until(() => show.mock.callCount());
+  assert.deepEqual(messages(show, action), [galleryFullText("A.1", before.app.rows[0]) + " Could not use “bad.png”, so it was not added."]);
+  assert.deepEqual(hook.read(), before);
 });

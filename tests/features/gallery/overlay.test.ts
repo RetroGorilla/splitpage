@@ -713,6 +713,25 @@ test("a redraw with nothing new still checks a shared file again, and keeps its 
   owner.dispose();
 });
 
+test("an older shared-file check that answers last does not replace the newer controls", async () => {
+  const answers: ((available: boolean) => void)[] = [];
+  const media: GalleryOverlayPorts["sharedMedia"] = {
+    active: () => true,
+    request: () => (() => new Promise((done) => { answers.push((found) => done({ outcome: "ok", available: [found] })); })) as unknown as ReturnType<GalleryOverlayPorts["sharedMedia"]["request"]>
+  };
+  const { owner } = pictureSetup(media, [{ name: "take.mp4", size: 4 }]);
+  openGalleryOverlay("r1", 0);
+  refreshGalleryOverlay();
+  assert.equal(answers.length, 2);
+  answers[1]?.(true);
+  await settle();
+  answers[0]?.(false);
+  await settle();
+  assert.ok(buttonFor("media-open"));
+  closeGalleryOverlay();
+  owner.dispose();
+});
+
 test("a redraw keeps a full-size picture at full size and lets a drag go on", () => {
   const { owner, row } = pictureSetup();
   openGalleryOverlay("r1", 1);
