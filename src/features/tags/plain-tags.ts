@@ -10,7 +10,7 @@ import { registryEntryOf } from "../../core/production/records.ts";
 import { isBlankTagName, tagOccurrences } from "../../core/production/tags.ts";
 import { tagChangeOutcome, tagPickOutcome } from "../../core/production/tag-field.ts";
 import { changeTaggedSpan, endAfterTaggingAll, nameRunAround, tagChangeBlock, taggedSpanAt, taggedSpanCovering, tagWordAtCaret } from "../../core/production/tag-word.ts";
-import type { TagChangeBlock, TaggedSpan } from "../../core/production/tag-word.ts";
+import type { TaggedSpan } from "../../core/production/tag-word.ts";
 import { cappedText } from "../../core/document/text-policy.ts";
 import type { Marks, Run } from "../../core/text/runs.ts";
 import { isRuledTagCategory, isTagPlaceName } from "../../core/document/tags.ts";
@@ -28,7 +28,7 @@ import { createTagOccurrenceEditor, occurrenceBoxes } from "./occurrence-editor.
 import { editOccurrenceClipboard, openOccurrenceDraft } from "./occurrence-draft.ts";
 import type { CellRange } from "../../application/editing/cell-editing.ts";
 import { hintEl, hintPlaceAt, writeHint } from "./plain-tag-hint.ts";
-import { applyPlainTag, existingPlainTagEnd, matchPlainTagKeyword, PLAIN_TAG_KEYWORDS, plainTagKeywordAtCaret, plainTagPhrase, ZWSP, ZWSP_RE } from "./plain-tag-text.ts";
+import { applyPlainTag, blockText, existingPlainTagEnd, matchPlainTagKeyword, PLAIN_TAG_KEYWORDS, plainTagKeywordAtCaret, plainTagPhrase, ZWSP, ZWSP_RE } from "./plain-tag-text.ts";
 import { createTagDraft } from "./tag-draft.ts";
 
 interface PlainTagState {
@@ -345,17 +345,6 @@ function tagRange(cellEl: HTMLElement, from: number, to: number): Range {
   range.setStart(start.node, start.offset);
   range.setEnd(end.node, end.offset);
   return range;
-}
-
-function blockText(block: TagChangeBlock): string {
-  if (!("id" in block)) {
-    if (block.reason === "media") return "would split the tag at the picture or video";
-    return block.reason === "stale" ? "no longer matches the script" : "would make the words differ from the item's name";
-  }
-  const label = tagCategory(tagNameOf(block.id)?.cat)?.label ?? "";
-  if (block.reason === "same-item") return "would put it inside the same " + label + " item";
-  if (block.reason === "joins") return "would join the " + label + " tag next to it";
-  return "would change the " + label + (block.reason === "around" ? " around it" : " inside it");
 }
 
 function changeTarget(cat: TagCategoryId, name: string, words: string, current: { cat: string; name: string }): { id: string; shown: string; outcome: ReturnType<typeof tagChangeOutcome> } {
