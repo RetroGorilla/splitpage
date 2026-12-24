@@ -2,6 +2,49 @@
 
 import type { DesktopTabStripBridge, DesktopWireShellState } from "../../shared/desktop-contract.d.ts";
 
+function tabElements(list: Element) {
+  return Array.from(list.children) as HTMLElement[];
+}
+
+function startTabKeyboard(list: HTMLElement, bridge: DesktopTabStripBridge) {
+  function syncTabStop(focused: EventTarget | null) {
+    const els = tabElements(list);
+    const stop = els.find(el => el.contains(focused as Node | null))
+      || els.find(el => el.classList.contains("tab--active"))
+      || els[0];
+    for (const el of els) el.tabIndex = el === stop ? 0 : -1;
+  }
+
+  function tabForKey(key: string, index: number) {
+    const els = tabElements(list);
+    if (key === "ArrowLeft") return els[(index + els.length - 1) % els.length];
+    if (key === "ArrowRight") return els[(index + 1) % els.length];
+    if (key === "Home") return els[0];
+    if (key === "End") return els[els.length - 1];
+    return undefined;
+  }
+
+  list.addEventListener("focusin", function (e) {
+    syncTabStop(e.target);
+  });
+  list.addEventListener("focusout", function (e) {
+    syncTabStop(e.relatedTarget);
+  });
+  list.addEventListener("keydown", function (e) {
+    const el = e.target as HTMLElement;
+    const index = tabElements(list).indexOf(el);
+    if (index === -1 || e.altKey || e.ctrlKey || e.metaKey || e.shiftKey) return;
+    const next = tabForKey(e.key, index);
+    if (next) next.focus();
+    else if (e.key === "Enter" || e.key === " ") bridge.activateTab(el.dataset.tabId as string);
+    else if (e.key === "Delete") bridge.closeTab(el.dataset.tabId as string);
+    else return;
+    e.preventDefault();
+  });
+
+  return syncTabStop;
+}
+
 (function () {
   const bridge = window.splitpageTabStrip;
   if (!bridge) {
@@ -12,12 +55,17 @@ import type { DesktopTabStripBridge, DesktopWireShellState } from "../../shared/
 
   const tabsEl = document.createElement("div");
   tabsEl.className = "tabstrip__tabs";
+  tabsEl.setAttribute("role", "tablist");
+  tabsEl.setAttribute("aria-label", "Open documents");
   (stripEl as HTMLElement).appendChild(tabsEl);
+
+  const modifier = bridge.platform === "darwin" ? "⌘" : "Ctrl+";
 
   const newTabBtn = document.createElement("button");
   newTabBtn.type = "button";
   newTabBtn.className = "tabstrip__new";
   newTabBtn.setAttribute("aria-label", "New tab");
+  newTabBtn.title = "New tab (" + modifier + "T)";
   newTabBtn.textContent = "+";
   newTabBtn.addEventListener("click", function () {
     bridge.newTab();
@@ -46,24 +94,54 @@ import type { DesktopTabStripBridge, DesktopWireShellState } from "../../shared/
     return (bridge as DesktopTabStripBridge).windowId;
   }
 
+  const syncTabStop = startTabKeyboard(tabsEl, bridge);
+  let shownActiveId: string | null = null;
+
   function render(state: DesktopWireShellState | null) {
     const tabs = (state && state.tabs) || [];
-    const current = tabsEl.children;
-    let sameTabs = current.length === tabs.length;
-    for (let i = 0; sameTabs && i < tabs.length; i++) {
-      sameTabs = (current[i] as HTMLElement).dataset.tabId === (tabs[i] as DesktopWireShellState["tabs"][number]).tabId;
+    const before = tabElements(tabsEl);
+    const focused = document.activeElement as HTMLElement | null;
+    const focusedIndex = before.findIndex(el => el.contains(focused));
+    const kept = new Map<string | undefined, HTMLElement>(before.map(el => [el.dataset.tabId, el]));
+    const wanted = new Set<string | undefined>(tabs.map(tab => tab.tabId));
+    for (const el of before) {
+      if (!wanted.has(el.dataset.tabId)) el.remove();
     }
-    if (sameTabs) {
-      for (let i = 0; i < tabs.length; i++) {
-        updateTabEl(current[i] as HTMLElement, state as DesktopWireShellState, tabs[i] as DesktopWireShellState["tabs"][number]);
-      }
-      return;
-    }
-    tabsEl.textContent = "";
     for (let i = 0; i < tabs.length; i++) {
-      tabsEl.appendChild(buildTabEl(state as DesktopWireShellState, tabs[i] as DesktopWireShellState["tabs"][number]));
+      const tab = tabs[i] as DesktopWireShellState["tabs"][number];
+      const existing = kept.get(tab.tabId);
+      const el = existing || buildTabEl(state as DesktopWireShellState, tab);
+      if (existing) updateTabEl(el, state as DesktopWireShellState, tab);
+      const at = tabsEl.children[i] || null;
+      if (at === el) continue;
+      // why: a plain re-insert restarts the unsaved dot's animation and drops keyboard focus
+      if (existing && tabsEl.moveBefore) tabsEl.moveBefore(el, at);
+      else tabsEl.insertBefore(el, at);
+    }
+    if (focused && focusedIndex !== -1 && document.activeElement !== focused) {
+      const next = focused.isConnected ? focused : tabElements(tabsEl)[Math.min(focusedIndex, tabs.length - 1)];
+      if (next) next.focus();
+    }
+    syncTabStop(document.activeElement);
+    const activeId = state ? state.activeTabId : null;
+    if (activeId !== shownActiveId) {
+      shownActiveId = activeId;
+      showActiveTab();
     }
   }
+
+  function showActiveTab() {
+    const active = tabsEl.querySelector(".tab--active");
+    if (active) active.scrollIntoView?.({ block: "nearest", inline: "nearest" });
+  }
+
+  (stripEl as HTMLElement).addEventListener("wheel", function (e) {
+    if (e.ctrlKey || Math.abs(e.deltaY) <= Math.abs(e.deltaX)) return;
+    e.preventDefault();
+    tabsEl.scrollLeft += e.deltaMode === 0 ? e.deltaY : e.deltaY * 40;
+  }, { passive: false });
+
+  if (window.ResizeObserver) new window.ResizeObserver(showActiveTab).observe(tabsEl);
 
   function updateTabEl(el: HTMLElement, state: DesktopWireShellState, tab: DesktopWireShellState["tabs"][number]) {
     const active = tab.tabId === state.activeTabId;
@@ -79,6 +157,7 @@ import type { DesktopTabStripBridge, DesktopWireShellState } from "../../shared/
     if (titleEl.textContent !== tab.title) titleEl.textContent = tab.title;
     const closeBtn = el.querySelector(".tab__close") as HTMLElement;
     closeBtn.setAttribute("aria-label", "Close " + tab.title);
+    closeBtn.title = active ? "Close tab (" + modifier + "W)" : "Close tab";
 
     const slot = el.querySelector(".tab__slot") as HTMLElement;
     const wanted = tab.crashed ? "tab__broken" : tab.dirty ? "tab__dot" : "";
@@ -117,6 +196,7 @@ import type { DesktopTabStripBridge, DesktopWireShellState } from "../../shared/
     const closeBtn = document.createElement("button");
     closeBtn.type = "button";
     closeBtn.className = "tab__close";
+    closeBtn.tabIndex = -1;
     closeBtn.textContent = "×";
     closeBtn.addEventListener("click", function (e) {
       e.stopPropagation();
@@ -166,6 +246,7 @@ import type { DesktopTabStripBridge, DesktopWireShellState } from "../../shared/
     });
 
     el.addEventListener("dragover", function (e) {
+      if (!(e.dataTransfer as DataTransfer).types.includes("application/x-splitpage-tab")) return;
       e.preventDefault();
       (e.dataTransfer as DataTransfer).dropEffect = "move";
       markDropSide(el, e.clientX);
@@ -248,30 +329,12 @@ import type { DesktopTabStripBridge, DesktopWireShellState } from "../../shared/
   bridge.onShellStateChanged(render);
   Promise.resolve(bridge.getShellState()).then(render);
 
-  function applyTitlebarInset() {
-    const overlay = navigator.windowControlsOverlay;
-    if (!overlay || !overlay.getTitlebarAreaRect) return;
-    const rect = overlay.getTitlebarAreaRect();
-    if (!rect || !rect.width) return;
-    const inset = Math.max(0, window.innerWidth - (rect.x + rect.width));
-    document.documentElement.style.setProperty("--titlebar-inset", inset + "px");
-  }
-
-  if (navigator.windowControlsOverlay) {
-    navigator.windowControlsOverlay.addEventListener("geometrychange", applyTitlebarInset);
-    applyTitlebarInset();
-  } else if (bridge.platform === "win32") {
-    document.documentElement.style.setProperty("--titlebar-inset", "150px");
-  } else {
-    document.documentElement.style.setProperty("--titlebar-inset", "0px");
+  if (!navigator.windowControlsOverlay) {
+    document.documentElement.style.setProperty("--titlebar-inset", bridge.platform === "win32" ? "150px" : "0px");
   }
 })();
 
-interface TabstripPageOverlay extends Pick<EventTarget, "addEventListener"> {
-  getTitlebarAreaRect?: () => DOMRect | null;
-}
-
 declare global {
   interface Window { splitpageTabStrip?: DesktopTabStripBridge; }
-  interface Navigator { windowControlsOverlay?: TabstripPageOverlay; }
+  interface Navigator { windowControlsOverlay?: object; }
 }

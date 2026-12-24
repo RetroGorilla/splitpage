@@ -12,7 +12,7 @@ const state = {
   ]
 };
 
-async function page({ bridge = true, overlay = null } = {}) {
+async function page({ bridge = true, overlay = null, before = null } = {}) {
   const dom = new JSDOM('<!doctype html><div id="tabstrip"></div>', { runScripts: "outside-only" });
   const calls = [];
   let changed;
@@ -33,6 +33,7 @@ async function page({ bridge = true, overlay = null } = {}) {
     postMessage(value) { announced.push(value); }
   };
   if (overlay) Object.defineProperty(dom.window.navigator, "windowControlsOverlay", { value: overlay(dom.window) });
+  before?.(dom.window);
   dom.window.eval(script);
   await new Promise(resolve => setImmediate(resolve));
   return { dom, calls, announced, hear: value => heard({ data: value }), change: next => changed(next) };
@@ -208,18 +209,141 @@ function drag(window, target, type, data, fields = {}) {
 }
 
 {
-  let overlay;
-  const { dom } = await page({ overlay: window => {
-    overlay = new window.EventTarget();
-    overlay.getTitlebarAreaRect = () => new window.DOMRect(0, 0, 800, 30);
-    return overlay;
-  } });
+  const rule = css.replace(/\r\n/g, "\n").match(/\n\.tabstrip \{([^}]*)\}/)[1];
+  assert.ok(rule.includes("padding-right: calc(100% - env(titlebar-area-x, 0px) - env(titlebar-area-width, calc(100% - var(--titlebar-inset))));"));
+  const { dom } = await page({ overlay: window => new window.EventTarget() });
+  try { assert.equal(dom.window.document.documentElement.style.getPropertyValue("--titlebar-inset"), ""); }
+  finally { dom.window.close(); }
+}
+
+const ids = ["a", "b", "c", "d"].map(letter => letter.repeat(32));
+const many = (order, active) => ({
+  windowId: state.windowId, activeTabId: ids[active],
+  tabs: order.map(i => ({ tabId: ids[i], title: "Tab " + i, dirty: true, crashed: false, fullPathForTooltip: null }))
+});
+
+{
+  const { dom, change } = await page();
   try {
-    assert.equal(dom.window.document.documentElement.style.getPropertyValue("--titlebar-inset"), "224px");
-    Object.defineProperty(dom.window, "innerWidth", { value: 1200 });
-    overlay.dispatchEvent(new dom.window.Event("geometrychange"));
-    assert.equal(dom.window.document.documentElement.style.getPropertyValue("--titlebar-inset"), "400px");
+    const document = dom.window.document;
+    const els = () => Array.from(document.querySelectorAll(".tab"));
+    change(many([0, 1, 2], 0));
+    const [a, b, c] = els();
+    const dots = els().map(el => el.querySelector(".tab__dot"));
+    b.focus();
+    const kept = order => {
+      assert.deepEqual(els().map(el => el.dataset.tabId), order.map(i => ids[i]));
+      assert.equal(document.activeElement, b, "focus stays on the same tab");
+    };
+    change(many([0, 1, 2, 3], 0));
+    kept([0, 1, 2, 3]);
+    change(many([1, 2, 3], 1));
+    kept([1, 2, 3]);
+    change(many([3, 1, 2], 1));
+    kept([3, 1, 2]);
+    change(many([2, 3, 1], 1));
+    kept([2, 3, 1]);
+    assert.deepEqual([els()[0], els()[2]], [c, b]);
+    assert.equal(c.querySelector(".tab__dot"), dots[2]);
+    assert.equal(a.isConnected, false);
+    change(many([2, 3], 0));
+    assert.equal(document.activeElement, els()[1], "a closed tab hands focus to the one in its place");
   } finally { dom.window.close(); }
 }
 
-console.log("ALL PASS (tab strip rendering, in-place updates, controls, drop forwarding, tear-off and titlebar geometry)");
+{
+  const { dom, calls, change } = await page();
+  try {
+    const document = dom.window.document;
+    change(many([0, 1, 2], 1));
+    const els = Array.from(document.querySelectorAll(".tab"));
+    const stops = () => els.map(el => el.tabIndex);
+    const key = (name, fields = {}) => {
+      const event = new dom.window.KeyboardEvent("keydown", { key: name, bubbles: true, cancelable: true, ...fields });
+      document.activeElement.dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const list = document.querySelector("[role=tablist]");
+    assert.equal(list.getAttribute("aria-label"), "Open documents");
+    assert.equal(list.contains(document.querySelector(".tabstrip__new")), false);
+    assert.equal(document.querySelector(".tabstrip__new").title, "New tab (Ctrl+T)");
+    assert.deepEqual(els.map(el => el.querySelector(".tab__close").title), ["Close tab", "Close tab (Ctrl+W)", "Close tab"]);
+    assert.deepEqual(els.map(el => el.querySelector(".tab__close").tabIndex), [-1, -1, -1]);
+    assert.deepEqual(stops(), [-1, 0, -1]);
+    els[1].focus();
+    for (const [name, at] of [["ArrowRight", 2], ["ArrowRight", 0], ["ArrowLeft", 2], ["Home", 0], ["End", 2]]) {
+      assert.equal(key(name), true);
+      assert.equal(document.activeElement, els[at], name);
+      assert.deepEqual(stops(), els.map((_, i) => i === at ? 0 : -1));
+    }
+    assert.deepEqual(calls, [], "moving between tabs activates nothing");
+    key("Enter");
+    key(" ");
+    key("Delete");
+    assert.deepEqual(calls, [["activateTab", ids[2]], ["activateTab", ids[2]], ["closeTab", ids[2]]]);
+    assert.equal(key("Delete", { ctrlKey: true }), false);
+    assert.equal(key("Tab"), false);
+    els[2].blur();
+    assert.deepEqual(stops(), [-1, 0, -1], "the active tab is the tab stop again");
+  } finally { dom.window.close(); }
+}
+
+{
+  const shown = [];
+  let resized;
+  const { dom, change } = await page({ before: window => {
+    window.Element.prototype.scrollIntoView = function (options) { shown.push([this.dataset.tabId, options.inline]); };
+    window.ResizeObserver = class {
+      constructor(callback) { resized = callback; }
+      observe() {}
+    };
+  } });
+  try {
+    const document = dom.window.document;
+    shown.length = 0;
+    change(many([0, 1, 2], 2));
+    assert.deepEqual(shown, [[ids[2], "nearest"]]);
+    change(many([0, 1, 2], 2));
+    change(many([0, 1, 2, 3], 2));
+    assert.equal(shown.length, 1, "the user's scrolling is left alone while the active tab is the same");
+    resized();
+    assert.deepEqual(shown.at(-1), [ids[2], "nearest"]);
+    const list = document.querySelector(".tabstrip__tabs");
+    const wheel = fields => {
+      const event = new dom.window.WheelEvent("wheel", { bubbles: true, cancelable: true, ...fields });
+      document.querySelector(".tabstrip__new").dispatchEvent(event);
+      return [event.defaultPrevented, list.scrollLeft];
+    };
+    assert.deepEqual(wheel({ deltaY: 100 }), [true, 100]);
+    assert.deepEqual(wheel({ deltaY: -1, deltaMode: 1 }), [true, 60]);
+    assert.deepEqual(wheel({ deltaX: 50, deltaY: 1 }), [false, 60]);
+    assert.deepEqual(wheel({ deltaY: 100, ctrlKey: true }), [false, 60]);
+  } finally { dom.window.close(); }
+}
+
+{
+  const { dom } = await page();
+  try {
+    const tab = dom.window.document.querySelector(".tab");
+    const over = types => {
+      const data = { types, dropEffect: "none" };
+      const event = new dom.window.Event("dragover", { bubbles: true, cancelable: true });
+      Object.defineProperty(event, "dataTransfer", { value: data });
+      Object.defineProperty(event, "clientX", { value: 0 });
+      tab.dispatchEvent(event);
+      return [event.defaultPrevented, data.dropEffect, tab.matches(".tab--drop-before, .tab--drop-after")];
+    };
+    assert.deepEqual(over(["Files"]), [false, "none", false]);
+    assert.deepEqual(over(["text/plain"]), [false, "none", false]);
+    assert.deepEqual(over(["application/x-splitpage-tab"]), [true, "move", true]);
+  } finally { dom.window.close(); }
+}
+
+{
+  const text = css.replace(/\r\n/g, "\n");
+  assert.match(text, /\.tab__slot:empty \{\n {2}display: none;\n\}/);
+  assert.match(text, /@container \(max-width: 100px\) \{\n {2}\.tab:not\(\.tab--active\):not\(:hover\) \.tab__close \{\n {4}display: none;/);
+  assert.match(text, /\.tabstrip__new:focus-visible \{\n {2}outline: 2px solid var\(--visual\);/);
+}
+
+console.log("ALL PASS (tab strip rendering, in-place updates, controls, keyboard, scrolling, drop forwarding, tear-off and titlebar space)");
