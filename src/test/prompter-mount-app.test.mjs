@@ -134,7 +134,11 @@ test("Follow My Voice stops when the last live narration disappears and can star
   assert.equal(editNarration(local, 0, line).kind, "written");
   await until(() => document.querySelector("#prompter-content .w"));
   await follow(3);
-  assert.equal(editNarration(local, line.length, "'").kind, "written");
+  assert.equal(editNarration(local, line.length, "é").kind, "written");
+  await until(() => document.querySelector("#prompter-content .w")?.textContent === "é");
+  assert.equal(prompterState.voiceFollowing(), true);
+  assert.equal(voice._voiceCalls.stop, 2);
+  assert.equal(editNarration(local, 1, "'").kind, "written");
   await until(() => document.querySelector("#prompter-content .w")?.textContent === "'");
   assert.equal(prompterState.voiceFollowing(), false);
   assert.equal(voice._voiceCalls.stop, 3);

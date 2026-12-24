@@ -65,7 +65,7 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
   let ed: MarkupSession | null = null;
   const pointers = new Set<number>();
   const pointerEnds = ["pointerup", "pointercancel", "lostpointercapture"] as const;
-  let authorsPending = false;
+  let labelsPending = false;
 
   function thumbnail(id: string): PackagingThumbnail | null {
     return ctx.packaging()?.thumbnails.find(function (t) { return t.id === id; }) ?? null;
@@ -101,7 +101,7 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     if (ed.armTimer) clearTimeout(ed.armTimer);
     ed = null;
     pointers.clear();
-    authorsPending = false;
+    labelsPending = false;
     ink.close();
     modal.hidden = true;
     disarm();
@@ -135,41 +135,42 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
   }
 
   function showLabels(thumb: PackagingThumbnail, index: number, person: string): void {
+    // why: the title and byline can take height from the drawing area
+    labelsPending = pointers.size > 0;
+    if (labelsPending) return;
     const letter = letterFor(index);
     const heading = "Mark up thumbnail " + letter;
     if (title.textContent !== heading) title.textContent = heading;
     img.alt = thumb.name || "Thumbnail " + letter;
-    showAuthors(thumb, person);
-  }
-
-  function showAuthors(thumb: PackagingThumbnail, person: string): void {
     const names = others(thumb, layerKey(person)).names;
     const byline = names.length ? "Also showing marks by " + names.join(", ") + "." : "";
-    authorsPending = othersLine.textContent !== byline || othersLine.hidden !== !names.length;
-    // why: the byline takes height from the drawing area on narrow screens
-    if (pointers.size || !authorsPending) return;
-    othersLine.textContent = byline;
+    if (othersLine.textContent !== byline) othersLine.textContent = byline;
     othersLine.hidden = !names.length;
-    authorsPending = false;
+  }
+
+  function check(): void {
+    if (!ed) return;
+    const { id, person } = ed;
+    const thumbnails = ctx.packaging()?.thumbnails ?? [];
+    const index = thumbnails.findIndex(t => t.id === id);
+    const thumb = thumbnails[index];
+    if (!thumb) { lost(); return; }
+    showLabels(thumb, index, person);
+    showStored(note, thumb.note);
+    paintOthers();
   }
 
   function trackPointer(event: PointerEvent): void {
     if (ed) pointers.add(event.pointerId);
   }
 
-  function flushAuthors(): void {
-    if (!ed || pointers.size || !authorsPending) return;
-    const thumb = thumbnail(ed.id);
-    if (thumb) showAuthors(thumb, ed.person);
-  }
-
   function releasePointer(event: PointerEvent): void {
-    if (pointers.delete(event.pointerId)) flushAuthors();
+    if (pointers.delete(event.pointerId) && !pointers.size && labelsPending) check();
   }
 
   function releaseAllPointers(): void {
     pointers.clear();
-    flushAuthors();
+    if (labelsPending) check();
   }
 
   function open(id: string): void {
@@ -311,17 +312,7 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
       const id = ed.id, at = ctx.packaging()?.thumbnails.findIndex(function (t) { return t.id === id; }) ?? -1;
       return boxName("the notes on thumbnail " + (at < 0 ? "you were marking up" : letterFor(at)), "", "Packaging");
     },
-    check: function () {
-      if (!ed) return;
-      const { id, person } = ed;
-      const thumbnails = ctx.packaging()?.thumbnails ?? [];
-      const index = thumbnails.findIndex(t => t.id === id);
-      const thumb = thumbnails[index];
-      if (!thumb) { lost(); return; }
-      showLabels(thumb, index, person);
-      showStored(note, thumb.note);
-      paintOthers();
-    },
+    check,
     replaced,
     checkRestore,
     dispose: function () {

@@ -169,8 +169,7 @@ export let prompterMirror: boolean;
 export let prompterFlip: boolean;
 
 function normalizeWord(w: unknown): string {
-  const word = String(w || "").toLowerCase().replace(/[^a-z0-9']/g, "");
-  return /[a-z0-9]/.test(word) ? word : "";
+  return String(w || "").toLowerCase().replace(/[^a-z0-9']/g, "");
 }
 
 export function prompterBeatHtml(cell: CellInput): BeatView {
@@ -247,7 +246,8 @@ export function buildPrompterContent(): void {
     state.speakable.push(i);
     state.speakNorms.push(w.norm);
   });
-  if (!state.speakNorms.length && (ports.state.voiceFollowing() || state.voiceStarting)) stopVoiceFollow();
+  if ((ports.state.voiceFollowing() || state.voiceStarting) &&
+      !state.promptWords.some(word => /[\p{L}\p{N}]/u.test(word.el.textContent ?? ""))) stopVoiceFollow();
   state.wordCursor = -1;
   state.speakCursor = -1;
   state.readingAnchor = null;

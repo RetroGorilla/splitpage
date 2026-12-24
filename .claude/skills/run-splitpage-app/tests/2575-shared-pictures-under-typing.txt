@@ -56,13 +56,14 @@ mouse down inkFrom
 mouse move inkMid
 eval S.nativePeer.packaging({kind:'moveThumbnail',id,to:1}).kind
 wait S.read().app.packaging.thumbnails[1].id===id
-expect document.querySelector('#pk-markup-title').textContent==='Mark up thumbnail B'
+expect document.querySelector('#pk-markup-title').textContent==='Mark up thumbnail A'
 eval S.nativePeer.packaging({kind:'layerMarks',id,person:'Co-writer',marks:[{kind:'pen',color:'#e5383b',width:0.04,points:[0.1,0.1,0.7,0.7]}]}).kind
 wait Object.values(S.read().app.packaging.thumbnails[1].layers)[0]?.by==='Co-writer'
 expect document.querySelector('.pk-markup-others-list').hidden && JSON.stringify(inkRect())===JSON.stringify(beforeStroke)
 expect document.activeElement===note && document.querySelector('.pk-markup [data-tool="highlight"]').getAttribute('aria-pressed')==='true'
 mouse move inkTo
 mouse up inkTo
+wait document.querySelector('#pk-markup-title').textContent==='Mark up thumbnail B'
 wait !document.querySelector('.pk-markup-others-list').hidden && document.querySelector('.pk-markup-others-list').textContent==='Also showing marks by Co-writer.'
 wait inkRect().height < beforeStroke.height
 jsclick .pk-markup [data-aact="done"]
