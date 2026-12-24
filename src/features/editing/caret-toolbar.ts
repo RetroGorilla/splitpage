@@ -24,6 +24,7 @@ export type ToolbarSignal<C> =
 
 export interface CaretToolbarPorts {
   readonly chromeBottom: () => number;
+  readonly scriptRight: () => number;
   readonly narrow: () => boolean;
   readonly typedListOpen: () => boolean;
   readonly comment: CapabilityPort["comment"];
@@ -162,7 +163,7 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
     const anchor = caretAnchor(range, cell);
     const origin = wrap.getBoundingClientRect();
     const spot = toolbarSpot(anchor, bar.offsetWidth, bar.offsetHeight,
-      { left: 0, top: ports.chromeBottom(), right: doc.documentElement.clientWidth, bottom: win.innerHeight });
+      { left: 0, top: ports.chromeBottom(), right: ports.scriptRight(), bottom: win.innerHeight });
     bar.style.setProperty("--caret-x", Math.round(spot.left - origin.left) + "px");
     bar.style.setProperty("--caret-y", Math.round(spot.top - origin.top) + "px");
     bar.toggleAttribute("data-caret-below", spot.below);
@@ -245,6 +246,9 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
     [rows, "keydown", onKeyDown, undefined],
     [rows, "mousedown", onMouseDown, undefined],
     [doc, "selectionchange", onSelectionChange, undefined],
+    // why: a side panel dragged wider keeps the caret in its cell and reports nothing but the release
+    [doc, "mouseup", onViewChange, undefined],
+    [doc, "touchend", onViewChange, undefined],
     [win, "scroll", onViewChange, { capture: true, passive: true }],
     [win, "resize", onViewChange, undefined]
   ];

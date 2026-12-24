@@ -181,7 +181,8 @@ function positionTourStep() {
   cutout.style.width = (r.width + pad * 2) + "px";
   cutout.style.height = (r.height + pad * 2) + "px";
 
-  const vw = window.innerWidth, vh = window.innerHeight;
+  let vw = window.innerWidth;
+  const vh = window.innerHeight;
   if (vw <= 480) {
     card.style.left = "";
     card.style.top = "";
@@ -190,6 +191,12 @@ function positionTourStep() {
 
   const cardW = card.offsetWidth || 300;
   const cardH = card.offsetHeight || 180;
+  const reference = document.getElementById("tagging-help");
+  const box = reference && !reference.hidden ? reference.getBoundingClientRect() : null;
+  let sheetTop = 0;
+  if (box && box.left >= cardW + 32) {
+    if (r.right + 16 + cardW <= box.left || r.left - 16 - cardW >= 0 || r.bottom + 16 + cardH <= vh) vw = box.left;
+  } else if (box) sheetTop = box.top;
   let left, top;
   if (r.right + 16 + cardW <= vw) {
     left = r.right + 16;
@@ -204,8 +211,11 @@ function positionTourStep() {
     left = Math.max(16, Math.min(r.left, vw - cardW - 16));
     top = Math.max(16, r.top - cardH - 16);
   }
+  if (sheetTop) top = Math.max(8, Math.min(top, sheetTop - cardH - 16));
   card.style.left = left + "px";
   card.style.top = top + "px";
+  document.getElementById("tour-overlay")?.classList.toggle("is-over-reference",
+    !!box && left < box.right && left + cardW > box.left && top < box.bottom && top + cardH > box.top);
 }
 
 function renderTourStep() {

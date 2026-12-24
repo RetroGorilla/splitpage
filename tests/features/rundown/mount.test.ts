@@ -207,3 +207,33 @@ test("rundown actions: refused while the rundown is not mounted, and run on the 
   assert.equal(registry.view("go-to-scene")?.visible, false);
   assert.deepEqual(ran, ["toggle", "go r1"]);
 });
+
+test("rundown: minimising glides the script to its new place", (t) => {
+  const { owner } = setup();
+  const strip = document.getElementById("rundown") as HTMLElement;
+  const rows = document.getElementById("rows") as HTMLElement;
+  const topbar = document.createElement("div");
+  topbar.className = "topbar";
+  document.body.prepend(topbar);
+  topbar.append(strip);
+  const box = rows.getBoundingClientRect();
+  rows.getBoundingClientRect = () => ({ ...box, left: 0, top: strip.classList.contains("is-min") ? 199 : 257, width: 300, height: 80 });
+  const hidden = Object.getOwnPropertyDescriptor(document, "hidden");
+  Object.defineProperty(document, "hidden", { configurable: true, value: false });
+  const animate = Object.getOwnPropertyDescriptor(Element.prototype, "animate");
+  const moves: unknown[] = [];
+  Object.defineProperty(Element.prototype, "animate", { configurable: true, value(this: Element, frames: Keyframe[]) {
+    if (this === rows) moves.push(frames[0]?.transform);
+    return { id: "", cancel() {} };
+  } });
+  t.after(() => {
+    owner.dispose();
+    if (hidden) Object.defineProperty(document, "hidden", hidden); else Reflect.deleteProperty(document, "hidden");
+    if (animate) Object.defineProperty(Element.prototype, "animate", animate); else Reflect.deleteProperty(Element.prototype, "animate");
+  });
+  const wasMinimized = isRundownMinimized();
+  toggleRundownMinimized();
+  toggleRundownMinimized();
+  const down = "translate(0px, 58px) scale(1)", up = "translate(0px, -58px) scale(1)";
+  assert.deepEqual(moves, wasMinimized ? [up, down] : [down, up]);
+});

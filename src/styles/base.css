@@ -209,8 +209,6 @@ body {
   line-height: 1.43;
   font-weight: 450;
   -webkit-font-smoothing: antialiased;
-  transition: background-color var(--dur-enter) var(--ease-standard),
-              color var(--dur-enter) var(--ease-standard);
 }
 a { color: inherit; }
 button { font-family: var(--font-body); }

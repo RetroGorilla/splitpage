@@ -1,0 +1,106 @@
+# The Edit tag button stays beside its tag while the page moves: a panel opening and
+# closing, the window resizing, text added above, scrolling, and the Writer. Each reading
+# is taken after a frame is laid out, so it is what that frame shows. The first press
+# always starts the edit, also when the tag moves between the press and the release.
+
+open
+viewport 1440 900
+goto /index.html
+wait !!document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.W=window.__writerFlowTest;if(F.autosave.enabled())F.autosave.toggle();window.Q=s=>document.querySelector(s);window.box=s=>Q(s).getBoundingClientRect();window.mid=s=>{const r=box(s);return {x:r.left+r.width/2,y:r.top+r.height/2}};window.B=()=>Q('#tag-edit-action');true
+eval window.gap=()=>{const t=Q(sel).getBoundingClientRect(),b=B().getBoundingClientRect();return Math.max(Math.abs(b.left-Math.max(8,Math.min(t.left,innerWidth-b.width-8))),Math.abs(b.top-Math.max(8,Math.min(t.bottom+6,innerHeight-b.height-8))))};window.seen=()=>B().checkVisibility({visibilityProperty:true});true
+eval window.watch=()=>{window.far=0;window.trail=[];window.on=true;const c=new MessageChannel();c.port1.onmessage=()=>{if(!on)return;if(seen()){far=Math.max(far,gap());trail.push(Math.round(box(sel).left)+','+Math.round(box(sel).top)+'/'+Math.round(box('#tag-edit-action').left))}requestAnimationFrame(()=>c.port2.postMessage(0))};requestAnimationFrame(()=>c.port2.postMessage(0));return true};window.done=()=>{on=false;return 'furthest '+far.toFixed(1)+', places '+new Set(trail).size+': '+[...new Set(trail)].join(' ')};true
+eval window.tag=(c,n)=>'<span class="tag-anchor" data-tag-cat="'+c+'" data-tag-name="'+n+'" contenteditable="false">'+n+'</span>';F.openFile(new File([JSON.stringify({schema:5,title:'Follow',paragraphsDecided:true,rows:Array.from({length:14},(_,i)=>({id:'r'+(i+1),audioText:'Some words to read aloud here '+tag('sound','rain')+' and more of them',visualText:'Close on the old brass '+tag('prop','kettle')+' boiling on the stove'}))})],'m.splitpage')).then(()=>true)
+wait F.state().title==='Follow'
+still
+
+# --- Split Audio: the panel opens, and closes again ---
+eval sel='#rows .audio-cell .tag-anchor';watch()
+mouse click mid(sel)
+wait !Q('#production-panel').hidden
+still
+eval done()
+expect seen() && new Set(trail.map(p=>p.split(',')[0])).size>3
+expect far<=1
+eval watch()
+key Escape
+wait Q('#production-panel').hidden
+still
+eval done()
+expect seen() && new Set(trail.map(p=>p.split(',')[0])).size>3
+expect far<=1
+
+# --- the first press starts the edit, though the closing panel moves the tag before the release ---
+eval sel='#rows .row:nth-of-type(2) .audio-cell .tag-anchor';true
+mouse click mid(sel)
+wait !Q('#production-panel').hidden && seen()
+still
+eval window.before=box(sel).left;window.rest=box('#tag-edit-action');window.point=mid('#tag-edit-action');true
+mouse down point
+key Escape
+wait Q('#production-panel').hidden
+still
+expect Math.abs(box(sel).left-before)>50 && box('#tag-edit-action').left===rest.left
+mouse up point
+wait B().textContent==='Done'
+expect Q(sel).hasAttribute('data-tag-editing')
+wait gap()<=1
+
+# --- the window resizes while the words are open ---
+eval watch();window.before=box(sel).left;true
+viewport 1250 900
+wait Math.abs(box(sel).left-before)>20
+still
+eval done()
+expect seen() && gap()<=1
+key Enter
+wait !document.querySelector('[data-tag-editing]')
+
+# --- Split Visual: text above, scrolling, and the first click ---
+eval sel='#rows .row:nth-of-type(3) .visual-cell .tag-anchor';true
+mouse click mid(sel)
+wait seen()
+still
+eval watch();window.y0=box(sel).top;Q('#rows .row').style.paddingTop='70px';true
+wait Math.abs(box(sel).top-y0)>50
+still
+eval done()
+expect far<=1
+eval watch();scrollTo(0,100);true
+still scrollY
+eval done()
+expect seen() && far<=1
+eval scrollTo(0,900);true
+still scrollY
+expect !seen()
+eval scrollTo(0,0);true
+still scrollY
+expect seen() && gap()<=1
+click #tag-edit-action
+wait B().textContent==='Done'
+expect Q(sel).hasAttribute('data-tag-editing')
+key Enter
+wait !document.querySelector('[data-tag-editing]')
+
+# --- the Writer: its page is centred, so a tag there moves while its text keeps its width ---
+click #btn-write
+wait W.on()
+still
+eval sel='#writer-doc .tag-anchor';true
+mouse click mid(sel)
+wait seen()
+still
+expect gap()<=1
+eval watch();window.before=box(sel).left;true
+viewport 1400 900
+wait Math.abs(box(sel).left-before)>20
+still
+eval done()
+expect seen() && gap()<=1
+eval watch();Q('.writer-scroll').scrollTop=60;true
+still box(sel).top
+eval done()
+expect far<=1
+click #tag-edit-action
+wait B().textContent==='Done'
+expect Q(sel).hasAttribute('data-tag-editing')

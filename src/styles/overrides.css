@@ -116,8 +116,9 @@
 #onboard-install-body .btn { margin-top: var(--space-10); }
 .topbar.is-condensing .rundown-ruler {
   position: absolute;
-  left: 20px;
-  right: 20px;
+  /* why: the ruler's box is its grid column, which already starts after the strip's own padding */
+  left: 0;
+  right: 0;
   top: 0;
   opacity: 0;
   pointer-events: none;
