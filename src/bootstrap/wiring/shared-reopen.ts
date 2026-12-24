@@ -11,7 +11,9 @@ import { sharedEntry } from "./shared-entry.ts";
 import { captureDocumentOpeningLifetime } from "./transition-owners.ts";
 import { draftResume } from "./recovery-owners.ts";
 import { currentHome } from "./location-owner.ts";
-import { browserScriptsOnThisDevice, browserScriptToReopen, wireBrowserSharedOpen } from "./ports/shared-scripts.ts";
+import { browserScriptsOnThisDevice, browserScriptToReopen, forgetTabSharedScript, wireBrowserSharedOpen } from "./ports/shared-scripts.ts";
+import { documentReader } from "./ports/document.ts";
+import { sharedSession } from "./session-owner.ts";
 
 declare const splitpageLaunchQuery: string | undefined;
 
@@ -48,6 +50,18 @@ async function openBeatLink(target: SharedBeatTarget, signal: AbortSignal): Prom
   else if (reopened === "locked" && !signal.aborted && await forwardSharedBeat(target) && !signal.aborted) notices.show(BEAT_LINK_ELSEWHERE);
 }
 
+function watchForSoloScript(): () => void {
+  const scriptId = () => (documentReader.current() as { readonly docId?: string } | null)?.docId;
+  let seen = scriptId();
+  return documentReader.onReplaced(() => {
+    const now = scriptId();
+    // why: an open that is refused can swap documents and back; the entry itself records a shared script
+    if (now === undefined || now === seen || sharedSession() || sharedEntry()?.switching()) return;
+    seen = now;
+    forgetTabSharedScript();
+  });
+}
+
 export function startSharedReopen(hasInvitation: boolean): () => void {
   if (desktopPort()) return () => {};
   const beatLink = hasInvitation ? null : takeBeatLink();
@@ -58,14 +72,16 @@ export function startSharedReopen(hasInvitation: boolean): () => void {
     const signal = AbortSignal.any([lifetime.signal, opening.signal]);
     if (!signal.aborted) await reopenSharedScript(entry, signal);
   });
+  let stopWatching: (() => void) | undefined;
   const opening = async () => {
-    if (hasInvitation) return;
     await startupReady();
     if (lifetime.signal.aborted) return;
     const documentOpening = captureDocumentOpeningLifetime();
     const signal = AbortSignal.any([lifetime.signal, documentOpening.signal]);
     await documentOpening.settled;
-    if (signal.aborted) return;
+    if (lifetime.signal.aborted) return;
+    stopWatching = watchForSoloScript();
+    if (hasInvitation || signal.aborted) return;
     if (beatLink) await openBeatLink(beatLink, signal);
     else if (!draftResume().restorePending() && currentHome().kind === "none") {
       const last = await browserScriptToReopen();
@@ -73,5 +89,5 @@ export function startSharedReopen(hasInvitation: boolean): () => void {
     }
   };
   void opening().catch(() => {});
-  return () => { lifetime.abort(); wireBrowserSharedOpen(undefined); };
+  return () => { lifetime.abort(); stopWatching?.(); wireBrowserSharedOpen(undefined); };
 }

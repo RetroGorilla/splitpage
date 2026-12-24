@@ -59,8 +59,11 @@ function closeAnchorPopover(opts?: { keepFocus?: boolean }) {
   }
 }
 
+const scriptId = (): string | undefined => (currentDocument() as Partial<Pick<DocumentShape, "docId">> | null)?.docId;
+let boxScriptId: string | undefined;
 const stopReplaced = ports.document.onReplaced(function () {
-  if (anchorPopover?.el.id === "wpm-editor") closeAnchorPopover({ keepFocus: true });
+  const now = scriptId();
+  if (anchorPopover?.el.id === "wpm-editor" && now !== undefined && now !== boxScriptId) closeAnchorPopover({ keepFocus: true });
 });
 
 function placeAnchorPopover(el: HTMLElement, host: HTMLElement | null) {
@@ -184,6 +187,7 @@ function openClockPopover(focusOn: string) {
     '</div>' +
     targetSectionHtml(targetSection));
   if (!wrap) return;
+  boxScriptId = scriptId();
   wireTargetSection(targetSection, wrap, closeAnchorPopover);
   const targetInput = document.getElementById("target-input") as HTMLInputElement | null;
   const input = document.getElementById("wpm-input") as HTMLInputElement;

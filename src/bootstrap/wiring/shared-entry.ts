@@ -22,7 +22,7 @@ import { autoSaveArmed, autoSavePolicy, confirmSavedNow, fileConflicts, haltAuto
 import { currentHome, documentLocation, setHome } from "./location-owner.ts";
 import { enterRetainedSharedScript, leaveRetainedSharedScript, retainedSharedScriptActive } from "./retained-shared-script.ts";
 import type { RetainedSharedScript } from "./retained-shared-script.ts";
-import { keepTabSharedScript } from "./ports/shared-scripts.ts";
+import { forgetTabSharedScript, keepTabSharedScript } from "./ports/shared-scripts.ts";
 import { sharedScriptKey } from "../../../shared/shared-script.ts";
 
 const DRAFT_NOT_KEPT = "draft-not-kept";
@@ -99,6 +99,8 @@ function startSharedEntry(onLeft: () => void) {
   const left = (landed: boolean): void => {
     const kept = detached, tell = tellReplaced;
     detached = tellReplaced = null;
+    // why: closing the app lands a copy too, and a reload has to find the tab's script again
+    if (live && landed && !tell) forgetTabSharedScript();
     // why: the landed copy has a new docId and was never saved, so it is unsaved (rules 75 and 76)
     const marks = landed ? [() => { noteSaveChange(); }, () => { noteDraftChange(); }, () => { tell?.(); }] : [];
     // why: a session that closed before the detach leaves its copy where the replaced script was saved
@@ -197,6 +199,7 @@ function startSharedEntry(onLeft: () => void) {
   };
   return {
     enter, leave,
+    switching: () => switching,
     close() {
       live = false;
       try { forceLeaveSharedSession(); }

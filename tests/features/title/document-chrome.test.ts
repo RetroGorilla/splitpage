@@ -100,7 +100,7 @@ test("another script opening closes the reading speed box without writing into i
   f.owner.promptForWpm();
   const input = document.getElementById("wpm-input") as HTMLInputElement;
   input.value = "300";
-  f.reader.replace(migrateRows({ title: "Other", rows: [] }, fakeMigration().ports));
+  f.reader.replace(migrateRows({ title: "Other", docId: "d" + "2".repeat(32), rows: [] }, fakeMigration().ports));
   assert.equal(document.getElementById("wpm-editor"), null);
   assert.equal(document.getElementById("runtime-chip")?.getAttribute("aria-expanded"), "false");
   input.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Escape", bubbles: true }));

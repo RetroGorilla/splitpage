@@ -92,4 +92,25 @@ wait !window.oldPage && document.getElementById('btn-save')?.hasAttribute('data-
 wait document.querySelector('#rows').textContent.includes('Alpha one.')
 expect ![...document.querySelectorAll('#toast-host .toast')].some(e => e.textContent.includes('already open in another tab'))
 
+# a tab that moves to a solo script, or leaves its shared one, forgets it; an open that is refused keeps it
+eval window.mine=()=>sessionStorage.getItem('splitpage-tab-shared-script');window.solo=(win,title)=>win.__splitpageFormats.openFile(new win.File([JSON.stringify({schema:2,title,paragraphsDecided:true,rows:[{id:'r1',audioText:title+' words.'}]})],'solo.splitpage'));window.d=()=>window.dupe.document;true
+expect mine() === 'suite-relay/first-script'
+eval document.body.append(Object.assign(document.createElement('button'),{id:'open-dupe',textContent:'dupe',style:'position:fixed;left:0;top:0;z-index:99999',onclick:()=>{window.dupe=window.open('/index.html','dupe-tab')}}));true
+click #open-dupe
+wait dupe && dupe.__splitpageFormats && [...d().querySelectorAll('#toast-host .toast')].some(e=>e.textContent.includes('already open in another tab'))
+expect dupe.sessionStorage.getItem('splitpage-tab-shared-script') === 'suite-relay/first-script'
+eval window.solo(dupe,'Dupe solo');true
+wait dupe.sessionStorage.getItem('splitpage-tab-shared-script') === null
+eval dupe.close();document.getElementById('open-dupe').remove();true
+expect mine() === 'suite-relay/first-script'
+eval window.solo(window,'Solo now');true
+wait !document.getElementById('btn-save').hasAttribute('data-shared') && document.querySelector('#rows').textContent.includes('Solo now words.')
+wait mine() === null
+
+# leaving the shared script forgets it too
+eval window.second=window.open('','second-tab');true
+expect second.sessionStorage.getItem('splitpage-tab-shared-script') === 'suite-relay/second-script'
+eval second.__sharedTest.leave();true
+wait second.sessionStorage.getItem('splitpage-tab-shared-script') === null
+
 quit

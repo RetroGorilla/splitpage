@@ -30,10 +30,14 @@ export function keepTabSharedScript(key: string): void {
   try { sessionStorage.setItem(TAB_SCRIPT, key); } catch { return; }
 }
 
+export function forgetTabSharedScript(): void {
+  try { sessionStorage.removeItem(TAB_SCRIPT); } catch { return; }
+}
+
 export function chooseScriptToReopen(entries: readonly SharedScriptCatalogueEntry[], remembered: string | null,
-  held: ReadonlySet<string>): SharedScriptCatalogueEntry | undefined {
+  taken: ReadonlySet<string>): SharedScriptCatalogueEntry | undefined {
   return entries.find(item => sharedScriptKey(item) === remembered)
-    ?? entries.find(item => !held.has(sharedScriptKey(item)));
+    ?? entries.find(item => !taken.has(sharedScriptKey(item)));
 }
 
 export async function browserScriptToReopen(): Promise<SharedScriptCatalogueEntry | undefined> {
