@@ -93,7 +93,7 @@ and both the menu's painting and the action's availability call it:
 | Export again, and its label | `exportAgainItemState()`, `src/features/file-menu/export-dialog.ts` |
 | Present in browser, Import app data | `canOpenPrompterInBrowser()`, `src/adapters/desktop/desktop-port.ts`, controls the Present dropdown and command-menu entry; `importShown`, `src/bootstrap/wiring/settings.ts`, controls Import in Settings ▸ Data |
 | Autosave's switch | `autoSavePolicy().enabled()`, `src/bootstrap/wiring/save-owners.ts` |
-| Save while a save is running | `saves.busy()`, `src/bootstrap/wiring/ports/saving.ts` |
+| Save while a save is running | `saves.busyHere()`, `src/bootstrap/wiring/ports/saving.ts` |
 
 The action (`src/features/file-menu/actions.ts`) turns such a state into an
 availability. `label` may be a function: Export again names what it repeats.
