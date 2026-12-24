@@ -273,8 +273,8 @@ function joinBeatLinks(rowIds: readonly string[], link: (rowId: string) => strin
     links.push(link(rowId));
     groups.set(letter, links);
   }
-  return Array.from(groups, ([letter, links]) => '<span class="tag-beat-group"><span class="tag-beat-letter">' +
-    escapeHtml(letter) + '</span> <span class="tag-beat-links">' + links.join(' ') + '</span></span>').join(' ');
+  return Array.from(groups.values(), links => '<span class="tag-beat-group"><span class="tag-beat-links">' +
+    links.join(' ') + '</span></span>').join(' ');
 }
 
 function beatLinksHtml(item: PresentedProductionEntry) {
@@ -294,7 +294,7 @@ function beatLinksHtml(item: PresentedProductionEntry) {
       (s.n > 1 ? " · " + s.n + " mentions" : "") + " — go to it";
     return '<button type="button" class="tag-scene jump-link" data-action="jump-tag" data-row="' +
       escapeHtml(s.m.rowId) + '" data-key="' + escapeHtml(item.key) + '" title="' +
-      escapeHtml(label) + '" aria-label="' + escapeHtml(label) + '">' + escapeHtml((ports as TagPanelPorts).document.numbering().beats[rowId]?.short ?? "") + '</button>';
+      escapeHtml(label) + '" aria-label="' + escapeHtml(label) + '">' + escapeHtml(num) + '</button>';
   });
 }
 
@@ -696,7 +696,7 @@ function renderProductionByShoot(entries?: readonly PresentedProductionEntry[]) 
             const label = "Beat " + (numbering.beats[row.id]?.full ?? "") + " · " + st.label + " — go to it";
             return '<button type="button" class="shoot-beat' + (row.status === "shot" ? ' is-shot' : '') + (row.id === (ports as TagPanelPorts).focus.lastRow() ? ' is-current' : '') +
               '"' + (row.id === (ports as TagPanelPorts).focus.lastRow() ? ' aria-current="true"' : '') + ' data-action="jump-row" data-row="' + escapeHtml(row.id) + '" title="' + escapeHtml(label) +
-              '" aria-label="' + escapeHtml(label) + '">' + escapeHtml(numbering.beats[row.id]?.short ?? "") +
+              '" aria-label="' + escapeHtml(label) + '">' + escapeHtml(numbering.beats[row.id]?.full ?? "") +
               (row.status === "shot" ? iconHtml("i-check", "tag-scene-tick") : '') + '</button>';
             }).join('') + '</div></section>';
           }).join('') +

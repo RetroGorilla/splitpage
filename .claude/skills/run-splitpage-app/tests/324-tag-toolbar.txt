@@ -8,14 +8,14 @@ wait !document.querySelector('.topbar').classList.contains('is-condensing')
 wait !document.getAnimations().some(function(a){return a.playState==='running'&&a.effect&&a.effect.target&&a.effect.target.contains(tt(2));})
 eval new Promise(function(resolve){requestAnimationFrame(function(){requestAnimationFrame(resolve);});})
 eval window.buttonBefore=tr(tt(2))
-eval window.reflow=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));window.resizeField=w=>{tc(2).parentElement.style.width=w;return reflow()};resizeField('120px')
-expect Math.abs(tr(bar(2)).x - lineEnd(2).right + 6) < 1.5 && document.activeElement===tc(2)
+eval window.reflow=()=>new Promise(resolve=>requestAnimationFrame(()=>requestAnimationFrame(()=>requestAnimationFrame(resolve))));window.resizeField=w=>{var s=tc(2).parentElement.style;s.width=w;s.marginLeft=w?'40px':'';return reflow()};window.fb=i=>tr(tc(i).parentElement);resizeField('120px')
+expect Math.abs(tr(bar(2)).x - fb(2).x) < 1.5 && document.activeElement===tc(2)
 eval resizeField('')
 eval tc(2).style.letterSpacing='1px';document.fonts.dispatchEvent(new Event('loadingdone'));reflow()
-expect Math.abs(tr(bar(2)).x - lineEnd(2).right + 6) < 1.5 && document.activeElement===tc(2)
+expect Math.abs(tr(bar(2)).x - fb(2).x) < 1.5 && document.activeElement===tc(2)
 eval tc(2).style.letterSpacing='';document.fonts.dispatchEvent(new Event('loadingdone'));reflow()
-expect Math.abs(tr(bar(2)).y + tr(bar(2)).h + 8 - lineEnd(2).top) < 1.5
-expect Math.abs(tr(bar(2)).x - Math.min(lineEnd(2).right - 6, document.documentElement.clientWidth - tr(bar(2)).w - 8)) < 1.5
+expect Math.abs(tr(bar(2)).y + tr(bar(2)).h - fb(2).y) < 1.5 && tr(bar(2)).y + tr(bar(2)).h <= lineEnd(2).top
+expect Math.abs(tr(bar(2)).x - Math.min(fb(2).x, document.documentElement.clientWidth - tr(bar(2)).w - 8)) < 1.5
 click #rows .row:nth-of-type(3) .visual-cell .tb-tag
 expect tt(2).getAttribute('aria-expanded') === 'true'
 expect document.querySelector('.tag-field') === null
@@ -61,7 +61,7 @@ press ..
 expect getComputedStyle(bar(4)).visibility === 'hidden'
 key ArrowLeft
 wait getComputedStyle(bar(4)).visibility === 'visible'
-expect Math.abs(tr(bar(4)).y + tr(bar(4)).h + 8 - lineEnd(4).top) < 1.5
+expect Math.abs(tr(bar(4)).y + tr(bar(4)).h - fb(4).y) < 1.5 && tr(bar(4)).y + tr(bar(4)).h <= lineEnd(4).top
 eval (function(){var top=document.querySelector('.topbar').getBoundingClientRect().bottom;document.scrollingElement.scrollTop+=tc(4).getBoundingClientRect().top-(top+6);return true;})()
 wait bar(4).hasAttribute('data-caret-below')
 expect tr(bar(4)).y >= lineEnd(4).bottom + 7

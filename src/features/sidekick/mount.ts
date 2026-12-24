@@ -81,6 +81,7 @@ export function startSidekick(window: Window, ports: SidekickMountPorts): Sideki
 
   function labels(view: BeatView | null): void {
     document.querySelectorAll(".sidekick-beat-id").forEach(el => { el.textContent = view?.label ? " " + view.label : ""; });
+    document.querySelectorAll(".sidekick-beat-word").forEach(el => { el.classList.toggle("sr-only", !!view?.label); });
     document.querySelectorAll<HTMLElement>(".sidekick-comment-count").forEach(el => {
       const n = view?.openComments ?? 0;
       el.textContent = String(n);

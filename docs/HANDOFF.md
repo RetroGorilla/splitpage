@@ -776,8 +776,18 @@ it away. It is FLIP and *not* the View Transitions API for one reason:
 assertions across `tests/` read the DOM immediately after a click with
 nothing in between. `withRowMotion(rowsEl, paint)` calls `paint` exactly
 once, synchronously, and defers only the pixels. When a whole block of beats
-comes or goes in one place, as when a scene is folded, nothing glides: the rows
-below would cross the block's place and draw over its beats.
+comes or goes in one place, nothing glides: the rows below would cross the
+block's place and draw over its beats.
+
+Folding a scene and switching Compact beats have their own slide, in
+`src/features/rows/row-slide.ts`. `withFoldMotion` marks the fold click and
+`withBeatSlide` wraps the compact switch. The page, scroll and focus are final
+at once; only rows on the screen are measured and moved, so there is no row
+limit. The fold draws the closing or opening beats as a picture
+(`beats-picture.ts`) whose lower edge moves with the next scene. Compact beats
+clips each beat where the next one starts, and never moves the beat being read.
+A press, a key, focus in a cell, a scroll or any repaint ends the slide
+(`endRowSlide`), and so must anything new that measures rows.
 
 Two traps it already works around:
 
@@ -786,7 +796,9 @@ Two traps it already works around:
   the page — measured in viewport space that scroll reads as every beat in
   the document having moved, and the whole script slides on a render that
   changed nothing.
-- **Nothing is animated out, and do not add it back as a clone.** The
+- **Nothing is animated out as a clone in the page.** The fold's picture is the
+  one exception: its copies sit in a closed shadow tree, inert, without ids or
+  anything focusable, where no selector reaches them. The
   obvious fade-out for a departing beat is to clone it into a layer and
   fade the clone. That was written, and removed: for the length of its fade
   a clone is a second copy of real interface sitting in the document, where

@@ -10,6 +10,12 @@ export interface GlideMotion {
 
 export const GLIDE_EASING = "cubic-bezier(0.16, 1, 0.3, 1)";
 export const FLOW_STAGE_ID = "flow-stage";
+export const ROW_SLIDE_ID = "row-slide";
+
+export function rowsSliding(rows: Element): boolean {
+  return typeof rows.getAnimations === "function" &&
+    rows.getAnimations({ subtree: true }).some(animation => animation.id === ROW_SLIDE_ID && animation.playState === "running");
+}
 
 export function prefersReducedMotion(window: Window): boolean {
   try {
