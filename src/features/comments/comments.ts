@@ -509,7 +509,9 @@ export function forgetCommentDrafts(): void {
   composerVersion++;
   expandedReplyIds = idMap<boolean>();
   replyDrafts = idMap<ReplyDraft>();
-  (document.getElementById("comment-modal") as HTMLElement).hidden = true;
+  // why: the Writer watches this attribute and takes the caret back on any write, even one that changes nothing
+  const modal = document.getElementById("comment-modal") as HTMLElement;
+  if (!modal.hidden) modal.hidden = true;
   const body = document.getElementById("comment-body-editable") as HTMLElement;
   body.innerHTML = "";
   ports.clearDraftUndo(body);
@@ -732,8 +734,11 @@ function commentSave(pending: PendingCommentContext, author: string): TypedSave 
       kind: "anchor",
       replies: []
     };
-    const gone = pendingComment?.id === pending.id && !pickedWords?.stillThere(pending);
-    const native = gone ? { changed: false, held: false, anchorGone: true } : nativeComments()?.add(comment);
+    if (pendingComment?.id === pending.id && !pickedWords?.stillThere(pending)) {
+      commentRows[pending.id] = null;
+      return "gone";
+    }
+    const native = nativeComments()?.add(comment);
     if (native?.anchorGone) {
       commentRows[pending.id] = null;
       return "gone";
