@@ -11,7 +11,7 @@ export const CONFIGURATION = Object.freeze({
   "src/bootstrap/wiring/undo.ts": { functions: ["startUndo", "configureUndo", "routeUndoReplays", "routeSharedUndo"] },
   "src/bootstrap/wiring/ports/actions.ts": { functions: ["installAppActions"], facade: { name: "appActions", methods: ["register", "presentRefusals"] } },
   "src/bootstrap/wiring/export-registry.ts": { functions: ["installExportFormats"], facade: { name: "exportFormats", methods: ["defineCard", "register", "onChange"] } },
-  "src/bootstrap/wiring/save-owners.ts": { functions: ["startSaves", "onSaveChange"] },
+  "src/bootstrap/wiring/save-owners.ts": { functions: ["startSaves", "onSaveChange", "onFileWritten"] },
   "src/bootstrap/wiring/collaboration-owner.ts": { functions: ["onCollaborationChange"] },
   "src/bootstrap/wiring/share-capability.ts": { functions: ["watchShareCapability"] },
   "src/bootstrap/wiring/transition-owners.ts": { functions: ["startTransitions"] },
