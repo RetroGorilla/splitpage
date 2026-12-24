@@ -1,5 +1,6 @@
 import type { DocumentView } from "../../application/session/document-session.ts";
 import { documentReader } from "./ports/document.ts";
+import { finishShotLine } from "./finish-shot-line.ts";
 import { settleBeforeHandoff } from "./settle-document-input.ts";
 import { mintDocId } from "../../adapters/identity/ids.ts";
 import { startupReady } from "../../application/startup-signal.ts";
@@ -129,7 +130,7 @@ function startSharedEntry(onLeft: () => void) {
       const entering: SharedSwitchPorts = {
         refusal, commandRefused: sharedCommandRefusalNotice(notices),
         ...(handoff && { ownsEntry: handoff.owns }),
-        settle: () => { openBoxes.commit(); settleBeforeHandoff(); },
+        settle: () => { openBoxes.commit(); finishShotLine(true); settleBeforeHandoff(); },
         prepare: () => keepDraftBeforeEntry(refusal),
         keepOutgoing: outgoing => {
           armed = autoSaveArmed();
@@ -198,6 +199,7 @@ function startSharedEntry(onLeft: () => void) {
     if (switching) return { ok: false, reason: SHARED_SWITCHING };
     if (!sharedSession()) return { ok: false, reason: SHARED_NOT_RUNNING };
     openBoxes.commit();
+    finishShotLine(false);
     switching = true;
     if (retainedSharedScriptActive()) return leaveRetainedSharedScript().finally(() => { switching = false; });
     try { return leaveRunningSharedSession(); } finally { switching = false; }

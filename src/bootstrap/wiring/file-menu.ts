@@ -26,6 +26,7 @@ import { documentIdentity } from "./ports/document-identity-controls.ts";
 import { importControls } from "./imports.ts";
 import { localFileMenuControls, localFilesOwner } from "./local-files.ts";
 import { LONG_DEMO } from "../../starters/index.ts";
+import { finishShotLine } from "./finish-shot-line.ts";
 import { documentEntry } from "./ports/document-entry.ts";
 import { collaborationMenuItems } from "./collaboration.ts";
 import { sharedFileCopy } from "./shared-file-copy.ts";
@@ -54,6 +55,7 @@ export function mountFileMenuDropdownFeature(): FileMenuDropdownMount {
       saving: confirmation,
       preferences: preferenceValues,
       panels: panelControl,
+      finishShotLine: () => { finishShotLine(true); },
       resetProductionPanel,
       ids,
       prepareDocument: (raw) => migrateRows(raw),

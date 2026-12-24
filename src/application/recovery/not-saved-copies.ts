@@ -46,6 +46,7 @@ export interface NotSavedCopiesPorts {
 export interface NotSavedCopies {
   readonly keep: (doc: ValidatedDocument, fileName: string | undefined, why: NotSavedReason, epoch: number) => Promise<void>;
   readonly leaving: LeavingPort;
+  readonly nothingToLose: (outgoing: DocumentView) => boolean;
   readonly joining: (outgoing: DocumentView, stays: boolean) => (arrived: DocumentView | null) => void;
   readonly saved: (docId: string, changes: number, epoch: number) => void;
   readonly offerKept: () => Promise<void>;
@@ -267,6 +268,7 @@ export function createNotSavedCopies(ports: NotSavedCopiesPorts): NotSavedCopies
   }
 
   return Object.freeze({
+    nothingToLose,
     keep: async function (doc: ValidatedDocument, fileName: string | undefined, why: NotSavedReason, epoch: number): Promise<void> {
       const refusal = { fileName, why };
       const text = left.get(doc.docId);

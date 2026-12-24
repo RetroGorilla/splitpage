@@ -3749,7 +3749,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   return {
     finish,
     keyWaitingBroll,
-    keyShotLine: (beat: string, requested: NonNullable<Parameters<typeof keyBroll>[2]>) => keyBroll(beat, false, requested),
+    keyShotLine: (beat: string, requested?: Parameters<typeof keyBroll>[2]) => keyBroll(beat, false, requested),
     beforePeerTagPaint,
     completeBeatTag,
     tagVisual: (cell: Element): boolean => {
