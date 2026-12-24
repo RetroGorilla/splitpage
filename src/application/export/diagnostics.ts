@@ -12,6 +12,11 @@ export function unavailablePicturesText(count: number): string {
     (count === 1 ? "its" : "their") + " place.";
 }
 
+export function cellsCutText(count: number, name: string): string {
+  return count + (count === 1 ? " cell was" : " cells were") + " longer than Excel allows (32,767 characters) and cut short in " +
+    name + ".";
+}
+
 export function unshownCharactersText(count: number): string {
   return count + (count === 1 ? " character" : " characters") + " can't be shown in PDF";
 }

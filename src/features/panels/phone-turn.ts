@@ -1,5 +1,6 @@
 import { scrollBackBy } from "../common/keep-place.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
+import { visibleView } from "../common/visible-view.ts";
 
 const PHONE_WIDTH = 760;
 const EDGE = 32;
@@ -40,13 +41,11 @@ export function mountPhoneTurn(win: Window, ports: PhoneTurnPorts): { dispose: (
   }
 
   function view(writer: HTMLElement | null): { top: number; room: number } {
-    const shown = window.visualViewport;
-    const seenTop = shown && shown.scale <= 1.01 ? shown.offsetTop : 0;
-    const seenBottom = shown && shown.scale <= 1.01 ? shown.offsetTop + shown.height : window.innerHeight;
+    const shown = visibleView(window);
     const box = writer?.getBoundingClientRect();
     const tabs = writer ? null : document.querySelector(".phone-bar")?.getBoundingClientRect();
-    const top = Math.max(seenTop, box?.top ?? document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0);
-    const bottom = Math.min(seenBottom, box?.bottom ?? Infinity, tabs?.height ? tabs.top : Infinity);
+    const top = Math.max(shown.top, box?.top ?? document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0);
+    const bottom = Math.min(shown.bottom, box?.bottom ?? Infinity, tabs?.height ? tabs.top : Infinity);
     return { top, room: Math.max(0, bottom - top) };
   }
 
@@ -139,7 +138,12 @@ export function mountPhoneTurn(win: Window, ports: PhoneTurnPorts): { dispose: (
     if (width === was) return;
     if (!seen || Math.min(width, was) > PHONE_WIDTH) { seen = null; note(); return; }
     turning = true;
-    ports.hold(seen, () => { turning = false; note(); });
+    ports.hold(seen, rested);
+  }
+
+  function rested(): void {
+    turning = false;
+    note();
   }
 
   life.listen(window, "resize", resized);

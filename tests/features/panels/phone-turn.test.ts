@@ -202,6 +202,22 @@ test("phone turn: a finger ends the hold, and the next turn starts from where it
   h.end();
 });
 
+test("phone turn: another change that holds its own line takes over, and the next turn still works", () => {
+  const h = setup();
+  h.scrollTo("page", 20 * 300);
+  h.turn(LANDSCAPE);
+  const el = h.document.querySelector('#rows [data-id="b30"]');
+  assert.ok(el);
+  h.owner.holdScriptPlace({ el, y: TOPBAR, frac: 0 });
+  h.settle();
+  assert.equal(h.scroll.page, 30 * 120);
+  h.scrollTo("page", 40 * 120);
+  h.turn(PORTRAIT);
+  h.settle();
+  assert.equal(h.scroll.page, 40 * 300);
+  h.end();
+});
+
 test("phone turn: a repainted beat is found again by its id", () => {
   const h = setup();
   h.scrollTo("page", 20 * 300);

@@ -1,3 +1,4 @@
+import { topBeside, topFitting } from "../common/visible-view.ts";
 import type { ProductionTagPorts, TagOccurrenceChange, TagOccurrenceTarget } from "./ports.ts";
 import type { TagCategoryLook } from "../../core/production/looks.ts";
 import type { PresentedProductionEntry, TagRecordsPlan } from "../../core/production/index.ts";
@@ -410,11 +411,10 @@ function typedListHtml(g: TagGhostState) {
 }
 
 function placeTypedList(el: HTMLElement, caret: DOMRect) {
-  const width = el.offsetWidth, height = el.offsetHeight;
+  const width = el.offsetWidth;
   el.style.left = Math.max(8, Math.min(caret.left - 10, window.innerWidth - width - 8)) + "px";
-  let top = caret.bottom + 4;
-  if (top + height > window.innerHeight - 8 && caret.top - height - 4 > 8) top = caret.top - height - 4;
-  el.style.top = Math.max(8, top) + "px";
+  const top = topFitting(window, el, caret, 4);
+  el.style.top = top + "px";
   el.toggleAttribute("data-above", top < caret.top);
 }
 
@@ -646,10 +646,8 @@ export function updateUntaggedPrompt() {
   el.classList.add("is-visible");
   const w = el.offsetWidth, h = el.offsetHeight;
   const cellRect = cellEl.getBoundingClientRect();
-  let top = cellRect.bottom + 6;
-  if (top + h > window.innerHeight - 8) top = Math.max(8, cellRect.top - h - 6);
   el.style.left = Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - w - 8)) + "px";
-  el.style.top = top + "px";
+  el.style.top = topBeside(window, cellRect, h, 6, "always") + "px";
   untaggedSuggestion = pick;
 }
 

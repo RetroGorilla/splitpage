@@ -1,3 +1,4 @@
+import { visibleView } from "../common/visible-view.ts";
 import { TAG_CATEGORIES } from "../../core/production/looks.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { fillCellToolbar } from "../common/editable-cell.ts";
@@ -44,7 +45,8 @@ export function showToolbarTagPicker(cell: HTMLElement, choose: (cat: string) =>
     panel.style.right = "auto";
     panel.style.width = Math.min(340, win.innerWidth - 16) + "px";
     panel.style.left = Math.max(8, Math.min(rect.left, win.innerWidth - panel.offsetWidth - 8)) + "px";
-    panel.style.top = Math.max(8, Math.min(rect.bottom + 4, win.innerHeight - panel.offsetHeight - 8)) + "px";
+    const view = visibleView(win);
+    panel.style.top = Math.max(view.top + 8, Math.min(rect.bottom + 4, view.bottom - panel.offsetHeight - 8)) + "px";
   }
   panel.getBoundingClientRect();
   toolbar.setAttribute("data-tags-open", "true");

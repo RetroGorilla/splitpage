@@ -279,6 +279,7 @@ tests: [print-layout.md](../../../docs/architecture/print-layout.md).
 | `tests/256-scene-list-commas.txt` | the Production panel's beat lists (`src/features/tags/panels.ts` `joinBeatLinks`): a 14-beat item's list starts with its scene letter, has no commas, and when narrowed wraps with every number whole, inside the list and clear of the letter, in the Category view's Scenes column and the Shoot view's Scenes list |
 | `tests/03-exports.txt` | Markdown / CSV / breakdown CSV / DOCX / PDF actually produced, breakdown present, DOCX XML parses; the .docx's Status column, the PDF's status, breakdown and footer, two-column Markdown, the Standalone page's title and description, and each text export reopening as its scenes |
 | `tests/04-prompter-find.txt` | teleprompter open/play/mirror/size, find & replace, tags survive replace-all |
+| `tests/2523-caret-above-phone-keyboard.txt` | the caret and the tag list staying above a phone's on-screen keyboard (features/common/visible-view.ts), stood in for by the visual viewport's height: the keyboard opening over the caret, typing, the list, and the keyboard closing leaving a scrolled-away page alone |
 | `tests/255-find-keeps-focus.txt` | the find bar keeping the keyboard (09-find-replace.js `revealFindMatch`): a match painted with the `splitpage-find-match` highlight, never selected or its cell focused; typing showing match 1 and Enter stepping to 2, 3 and Shift+Enter back with the script untouched; a letter typed after Enter refining the query; Enter in the Replace box replacing the match on screen and staying there; Esc leaving the match selected in its cell; Ctrl+F on that selection starting at it; Aa and the close button repainting and clearing |
 | `tests/05-mobile.txt` | phone layout, no horizontal overflow, 16px inputs, long-press → tap-toggle selection, the File menu as a full-width sheet from the bottom (#145: scrim, its own close button, 44px items, nothing past the edge, the scrim closing it), File ▸ Search commands… opening the command menu inside the screen with no shortcut chips (#147), the writer on a phone |
 | `tests/06-writer.txt` | the writer: paragraph-per-scene, Enter splits, Backspace joins, the join it refuses, tagging and rich text writing back, the visuals/numbers/compact gutter cycle, Save mirroring the header's, narration .txt/.docx |
@@ -428,6 +429,9 @@ tests: [print-layout.md](../../../docs/architecture/print-layout.md).
 | `tests/279-command-menu-listing.txt` | the command menu's whole listing with no query, in the browser and the desktop app, with the key chips, switch states and icons: nothing added, dropped or moved by building it from the registry. Passes against 19c66f7 and 47c0309 too |
 | `tests/280-other-surfaces.txt` | the Settings dialog's Tour, Tagging reference and Export app data, and the setup wizard's Help link, closing their dialog first; the native menu: a header command (Comments, Production, Gear, Present) closes an open File menu and does what its button does, and a File menu command closes the wizard before it is checked (the native Open runs where Ctrl+O is refused). Passes against 47c0309 too |
 | `tests/281-script-zoom-commands.txt` | the script zoom commands: the desktop View menu's Zoom In, Zoom Out and Actual Size, and Ctrl + "+" / "-" / "0"; the keys only in the editor view, the menu commands anywhere (the Writer too), neither in the command menu. Passes against 19c66f7 and 47c0309 too |
+| `tests/2131-compact-beats.txt` | Compact beats off and on, light and dark, at 1440x900: the heights of a one-line beat, a picture beat and the headers, control sizes, and the switches |
+| `tests/2131-compact-gallery.txt` | a gallery in one compact row: opening, reordering, the cover, `+N`, a video line, and the side panel open |
+| `tests/2131-compact-place.txt` | switching Compact beats keeps the beat in view and the caret where they were |
 | `tests/282-editor-operations.txt` | editor operations and what each leaves (before milestones 2 and 3): typing, Alt+Enter, Ctrl+Enter, Ctrl+B, the status dot, deleting an empty scene and Alt+ArrowUp, each checked for its rows, ONE undo entry, the caret and Ctrl+Z (typing also Ctrl+Y); undoing back to the rows opened leaves the document unsaved. Passes against 47c0309 too |
 | `tests/283-save-status-by-destination.txt` | what the header says about saving for each place a script can be kept (before milestone 4): none yet, a browser file with autosave off and on, an imported file with or without a handle (a script with no file since import save-back was switched off on 2026-10-30); `#save-status`, the Save button's words, state and tooltip, the file chip, the File menu's card and that there is no Save to file. Passes against 19c66f7 and 47c0309 too |
 | `tests/284-exports-from-a-fixture.txt` | fourteen exports of one fixture (before milestone 5): names and types, the six text formats in full (dates and times normalised), exporting changes nothing in the document, its undo or its save state, the same export twice gives the same bytes, and Hide shot scenes and the Writer do not change the Markdown; an export that makes no file fails. Passes against 47c0309 too |
@@ -706,7 +710,12 @@ the app.
   it, retrying a few times and logging what was actually hit if it never
   settles. This also quietly helps a `click` right after a panel's own CSS
   open-transition (e.g. `.comments-panel`'s 0.18s transform), which could
-  briefly measure zero size the same way.
+  briefly measure zero size the same way. A panel that is still sliding in
+  has a size and passes that hit test, so `click` also waits, for at most
+  1.5 seconds, until the target keeps the same box for three frames and no
+  animation that can move it is running. The second part matters where a
+  transition starts after a delay, such as the beats closing up when Hide
+  filmed is turned on: the page stands still first and moves a moment later.
 - **A CSS fade-out reads its starting value until a frame after it starts, and
   that frame can be late.** A transition keeps its before-change value until
   the document timeline passes the frame it began in. An opacity or transform

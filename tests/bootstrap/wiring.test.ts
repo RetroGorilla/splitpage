@@ -1106,12 +1106,12 @@ const SURVIVING_GLOBAL_LISTENERS: Record<string, number> = {
   "document cut/C": 1, "document dragend/B": 1, "document dragover/B": 1, "document dragstart/C": 1, "document drop/B": 1, "document focusin/B": 3, "document focusout/B": 1,
   "document input/B": 1, "document input/C": 2, "document keydown/B": 1, "document keydown/C": 4, "document mousedown/B": 1, "document mousedown/C": 2, "document mousemove/B": 1,
   "document mouseup/B": 1, "document paste/B": 1, "document paste/C": 1, "document securitypolicyviolation/B": 1, "document selectionchange/B": 3,
-  "document splitpage:pref/B": 7, "document undo-owner-cleared/B": 1, "document visibilitychange/B": 2, "window beforeinput/C": 1,
+  "document splitpage:pref/B": 8, "document undo-owner-cleared/B": 1, "document visibilitychange/B": 2, "window beforeinput/C": 1,
   "window blur/B": 3, "window click/C": 1, "window compositionstart/C": 1, "window cut/C": 1, "window dragstart/C": 1, "window drop/C": 1,
   "window dragover/B": 1, "window drop/B": 1,
   "window input/C": 1, "window keydown/B": 4, "window keydown/C": 4, "window mousedown/C": 1, "window pagehide/B": 1,
   "window paste/C": 1, "window pointercancel/C": 1, "window pointerdown/C": 1, "window pointerup/C": 1, "window resize/B": 5,
-  "window scroll/C": 2, "window storage/B": 5, "window touchmove/B": 1, "window wheel/B": 1
+  "window scroll/C": 2, "window storage/B": 6, "window touchmove/B": 1, "window wheel/B": 1
 };
 
 function globalOnly(names: Record<string, number>): Record<string, number> {

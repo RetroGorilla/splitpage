@@ -1,6 +1,12 @@
 import { scrollBackBy } from "../common/keep-place.ts";
 import { mountPhoneTurn } from "./phone-turn.ts";
 
+interface ScriptPlace {
+  readonly el: Element;
+  readonly y: number;
+  readonly frac: number;
+}
+
 export function mountScriptPlace(window: Window) {
   const document = window.document;
   const requestAnimationFrame = (run: FrameRequestCallback) => window.requestAnimationFrame(run);
@@ -18,7 +24,7 @@ export function mountScriptPlace(window: Window) {
     return Array.from(document.querySelectorAll("#rows > .row"));
   }
 
-  function readPlace(): { el: Element; y: number; frac: number } | null {
+  function readPlace(): ScriptPlace | null {
     if (window.scrollY <= 0) return null;
     let y = scriptTopY();
     let el = scriptRows().find((row) => row.getBoundingClientRect().bottom > y);
@@ -37,9 +43,9 @@ export function mountScriptPlace(window: Window) {
     scrollBackBy(window, rect.top + frac * rect.height - y);
   }
 
-  function holdScriptPlace() {
-    if (placeHold) { placeHold.frames = 0; return; }
-    const place = readPlace();
+  function holdScriptPlace(line: ScriptPlace | null = null) {
+    if (placeHold && !line) { placeHold.frames = 0; return; }
+    const place = line ?? readPlace();
     if (!place) return;
     hold(() => {
       if (place.el.isConnected) scrollTo(place.el, place.y, place.frac);
@@ -48,7 +54,9 @@ export function mountScriptPlace(window: Window) {
   }
 
   function hold(put: () => boolean, done?: () => void) {
+    const before = placeHold?.done;
     placeHold = done ? { put, done, frames: 0 } : { put, frames: 0 };
+    if (before !== done) before?.();
     if (!placeFrame) placeFrame = requestAnimationFrame(stepScriptPlace);
   }
 

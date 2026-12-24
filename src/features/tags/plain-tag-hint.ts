@@ -1,3 +1,4 @@
+import { topBeside } from "../common/visible-view.ts";
 import type { TagCategoryId } from "../../core/document/tags.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { tagCategory } from "../../core/production/looks.ts";
@@ -42,7 +43,5 @@ export function hintPlaceAt(cell: Element, el: HTMLElement, at: Range) {
   const w = el.offsetWidth, h = el.offsetHeight;
   const cellRect = cell.getBoundingClientRect();
   const rect = at.getClientRects()[0] || cellRect;
-  let top = cellRect.bottom + 6;
-  if (top + h > window.innerHeight - 8) top = Math.max(8, cellRect.top - h - 6);
-  return { left: Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - w - 8)), top: top };
+  return { left: Math.min(Math.max(8, rect.left), Math.max(8, window.innerWidth - w - 8)), top: topBeside(window, cellRect, h, 6, "always") };
 }

@@ -19,6 +19,7 @@ const KEYS = Object.freeze({
   commentAuthor: "splitpage-comment-author",
   commentsSort: "splitpage-comments-sort",
   commentFilter: "splitpage-comments-filter",
+  compactBeats: "splitpage-compact-beats",
   defaultWpm: "splitpage-default-wpm",
   desktopNotice: "splitpage-desktop-notice-dismissed",
   exportDirections: "splitpage-export-directions",
@@ -124,6 +125,8 @@ export interface Preferences {
   readonly setDefaultWpm: (wpm: number) => void;
   readonly rundownMin: () => boolean;
   readonly setRundownMin: (on: boolean) => void;
+  readonly compactBeats: () => boolean;
+  readonly setCompactBeats: (on: boolean) => void;
   readonly tagIcons: () => boolean;
   readonly setTagIcons: (on: boolean) => void;
   readonly videoThumbs: () => boolean;
@@ -180,6 +183,7 @@ export function settingsAppData(): readonly AppDataPref[] {
     { name: "rundownMin", key: KEYS.rundownMin, valid: isFlag },
     { name: "videoThumbs", key: KEYS.videoThumbs, valid: isFlag },
     { name: "tagIcons", key: KEYS.tagIcons, valid: isFlag },
+    { name: "compactBeats", key: KEYS.compactBeats, valid: isFlag },
     { name: "scriptScale", key: KEYS.scriptScale, valid: isScriptScale },
     { name: "tableColumnLayouts", key: TABLE_COLUMN_LAYOUTS_KEY, valid: (value) => parseAppDataTableColumnLayouts(value) !== null },
     { name: "workspaceViews", key: WORKSPACE_VIEWS_KEY, valid: (value) => parseAppDataWorkspaceViews(value) !== null }
@@ -440,6 +444,8 @@ export function createPreferences(ports: PreferencePorts): Preferences {
     setDefaultWpm: function (wpm: number): void { announce(KEYS.defaultWpm, wpm === 150 ? null : String(wpm)); },
     rundownMin: function (): boolean { return read(KEYS.rundownMin) === "1"; },
     setRundownMin: function (on: boolean): void { announce(KEYS.rundownMin, on ? "1" : "0"); },
+    compactBeats: function (): boolean { return read(KEYS.compactBeats) === "1"; },
+    setCompactBeats: function (on: boolean): void { announce(KEYS.compactBeats, on ? "1" : null); },
     tagIcons: function (): boolean { return read(KEYS.tagIcons) === "1"; },
     setTagIcons: function (on: boolean): void { announce(KEYS.tagIcons, on ? "1" : null); },
     videoThumbs: function (): boolean { return read(KEYS.videoThumbs) !== "0"; },

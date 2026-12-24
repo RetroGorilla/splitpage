@@ -36,6 +36,7 @@ export interface ExportChoice {
 export interface ExportDiagnostics {
   readonly imagesLeftOut: number;
   readonly unshownCharacters?: number;
+  readonly cellsCut?: number;
 }
 
 export interface ExportProduct {
