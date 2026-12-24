@@ -702,7 +702,7 @@ test("Cancel in the markup window closes at once when only a co-writer changed t
 
 test("words typed in a tile's note and a co-writer's newer note are both kept", (t) => {
   const s = setup(t);
-  const note = s.tile("K1").querySelector<HTMLTextAreaElement>(".pk-tile-note")!;
+  const note = s.q<HTMLTextAreaElement>('.pk-tile[data-id="K1"] .pk-tile-note');
   note.focus();
   typeInto(s, note, "Wide shot, closer");
   s.f.ports.writers.setThumbnailNote("K1", "Ben: reshoot it");
