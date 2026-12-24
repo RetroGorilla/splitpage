@@ -4,6 +4,7 @@ import { sharedSaveStatus } from "../../application/save/status.ts";
 import { documentLocation } from "./location-owner.ts";
 import { onPreferenceChange, viewFlags } from "./preferences-owner.ts";
 import { onSaveChange, openBoxes } from "./save-owners.ts";
+import { currentPlainTags } from "./plain-tags.ts";
 import { identityChipListeners } from "./title-chrome.ts";
 import { saveStatusListeners } from "./save-status.ts";
 import { localFileMenuControls } from "./local-files.ts";
@@ -19,7 +20,8 @@ const BOX_EVENTS = Object.freeze(["focusout", "keydown", "click", "submit"]);
 function watchOpenBoxes(): () => void {
   const typed = (event: Event): void => {
     const box = event.target;
-    if (!(box instanceof HTMLInputElement || box instanceof HTMLTextAreaElement)) return;
+    const field = box instanceof HTMLInputElement || box instanceof HTMLTextAreaElement;
+    if (!field && !(box instanceof HTMLElement && currentPlainTags()?.draftingOccurrence(box))) return;
     if (!(event as InputEvent).isComposing) openBoxes.typed();
   };
   const takenBack = (event: Event): void => {

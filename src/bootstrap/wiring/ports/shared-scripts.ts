@@ -1,4 +1,4 @@
-import { createBrowserSharedCatalogue } from "../../../adapters/collab/native/browser-local-store.ts";
+import { createBrowserSharedCatalogue, heldBrowserReplicas } from "../../../adapters/collab/native/browser-local-store.ts";
 import { desktopPort } from "../../../adapters/desktop/desktop-port.ts";
 import { createSharedScriptCatalogue } from "../../../application/collaboration/shared-script-catalogue.ts";
 import { sharedScriptKey } from "../../../../shared/shared-script.ts";
@@ -18,6 +18,33 @@ export async function browserScriptsOnThisDevice(): Promise<SharedScriptCatalogu
   if (relay.protocol !== "https:" && !testRelay) return [];
   relay.protocol = relay.protocol === "https:" ? "wss:" : "ws:";
   return (await browserSharedCatalogue().list()).filter(entry => entry.relayUrl === relay.href);
+}
+
+const TAB_SCRIPT = "splitpage-tab-shared-script";
+
+function tabScript(): string | null {
+  try { return sessionStorage.getItem(TAB_SCRIPT); } catch { return null; }
+}
+
+export function keepTabSharedScript(key: string): void {
+  try { sessionStorage.setItem(TAB_SCRIPT, key); } catch { return; }
+}
+
+export function forgetTabSharedScript(): void {
+  try { sessionStorage.removeItem(TAB_SCRIPT); } catch { return; }
+}
+
+export function chooseScriptToReopen(entries: readonly SharedScriptCatalogueEntry[], remembered: string | null,
+  taken: ReadonlySet<string>): SharedScriptCatalogueEntry | undefined {
+  return entries.find(item => sharedScriptKey(item) === remembered)
+    ?? entries.find(item => !taken.has(sharedScriptKey(item)));
+}
+
+export async function browserScriptToReopen(): Promise<SharedScriptCatalogueEntry | undefined> {
+  const entries = await browserScriptsOnThisDevice();
+  const remembered = tabScript();
+  const known = entries.some(item => sharedScriptKey(item) === remembered);
+  return chooseScriptToReopen(entries, remembered, known ? new Set<string>() : await heldBrowserReplicas());
 }
 
 let open: ((entry: SharedScriptCatalogueEntry) => Promise<void>) | undefined;

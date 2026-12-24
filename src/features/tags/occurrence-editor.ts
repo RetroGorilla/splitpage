@@ -3,6 +3,7 @@ import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
 import type { CellRange } from "../../application/editing/cell-editing.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { isRuledTagCategory } from "../../core/document/tags.ts";
+import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import {
   caretInsideTag, createOccurrenceButton, editableHost, fillOccurrenceCell, freshOccurrenceCell, holdEmptyTag, isAudioBeat, occurrenceCellOf, occurrenceInHtml,
   positionAfterTag, reopenEmptyTag, selectedOccurrence, selectOccurrence, syncSettledLiveTag, tidyTagDraft
@@ -11,7 +12,7 @@ import { followOccurrence } from "./occurrence-follow.ts";
 import { listenForDraftClipboard } from "./occurrence-clipboard.ts";
 import type { OccurrenceClipboard } from "./occurrence-clipboard.ts";
 import type { openOccurrenceDraft } from "./occurrence-draft.ts";
-import { ZWSP } from "./plain-tag-text.ts";
+import { ZWSP, ZWSP_RE } from "./plain-tag-text.ts";
 
 type OccurrenceDraft = NonNullable<ReturnType<typeof openOccurrenceDraft>>;
 
@@ -28,7 +29,7 @@ export function createTagOccurrenceEditor(ports: {
   const button = createOccurrenceButton();
   let selected: HTMLElement | null = null;
   let pressed: HTMLElement | null = null;
-  type Editing = { cell: HTMLElement; tag: HTMLElement; draft: OccurrenceDraft | null; initial: string; removed: boolean; at: number | null; caret: CellRange | null };
+  type Editing = { cell: HTMLElement; tag: HTMLElement; draft: OccurrenceDraft | null; initial: string; removed: boolean; at: number | null; caret: CellRange | null; was: string };
   let editing: Editing | null = null;
   let draftLife: ReturnType<typeof createViewLifetime> | null = null;
   let composing = false;
@@ -192,7 +193,7 @@ export function createTagOccurrenceEditor(ports: {
     const draft = needsDraft ? ports.draft?.(cell, tag) ?? null : null;
     if (needsDraft && ports.draft && !draft) return;
     ports.prepare?.();
-    editing = { cell, tag, draft, initial: draft ? cell.innerHTML : "", removed: false, at: domToPos(cell, tag, 0), caret: null };
+    editing = { cell, tag, draft, initial: draft ? cell.innerHTML : "", removed: false, at: domToPos(cell, tag, 0), caret: null, was: tag.textContent ?? "" };
     if (draft) {
       listenWhileDrafting();
       draftLife?.release(draft.onChange(discardChanged));
@@ -323,6 +324,7 @@ export function createTagOccurrenceEditor(ports: {
   return {
     finish,
     finishDraft: () => { if (editing?.draft) finish(); },
+    current: () => editing,
     refresh,
     drafting: (cell: Element) => !!editing && (!!editing.draft || committing) && (editing.cell === cell || editableHost(editing.cell) === cell),
     heldBeat: () => editing && (editing.draft || committing) && isAudioBeat(editing.cell) ? editing.cell : null,
@@ -367,6 +369,29 @@ export function createTagOccurrenceEditor(ports: {
       life.dispose();
       follow.dispose();
       button.remove();
+    }
+  };
+}
+
+export function occurrenceBoxes(editor: () => ReturnType<typeof createTagOccurrenceEditor> | null): OpenBoxGroup {
+  const words = (text: string | null) => (text ?? "").replace(ZWSP_RE, "").replace(/\xa0/g, " ").trim();
+  const draft = () => {
+    const edit = editor()?.current();
+    return edit?.draft ? edit : null;
+  };
+  const unwritten = () => {
+    const edit = draft(), typed = words(edit?.tag.textContent ?? null);
+    return edit && typed && !edit.draft?.live && typed !== words(edit.was) ? edit.tag.getAttribute("data-tag-name") : null;
+  };
+  return {
+    open: () => unwritten() !== null,
+    names: () => {
+      const name = unwritten();
+      return name === null ? [] : ["the " + name + " tag"];
+    },
+    pending: () => draft() !== null,
+    commit: () => {
+      if (words(draft()?.tag.textContent ?? null) && !editor()?.composing()) editor()?.finishDraft();
     }
   };
 }
