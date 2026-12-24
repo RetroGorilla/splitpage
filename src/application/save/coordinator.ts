@@ -93,6 +93,7 @@ export interface SaveCoordinator<R, B> {
   readonly request: (request: R) => Promise<SaveOutcome>;
   readonly running: () => boolean;
   readonly writing: () => readonly ActiveWrite[];
+  readonly onWritten: (listener: (write: ActiveWrite) => void) => () => void;
   readonly writingInPlace: () => readonly InPlaceWrite[];
   readonly startsNow: () => boolean;
   readonly waiting: () => number;
@@ -145,6 +146,7 @@ function ofWriter(result: WriterResult | null | undefined): WriterResult {
 
 export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): SaveCoordinator<R, B> {
   const listeners = new Set<(change: SaveStatusChange) => void>();
+  const writtenListeners = new Set<(write: ActiveWrite) => void>();
   const queues: Queue<R>[] = [];
   const held = new Map<unknown, Map<string, Held<B>>>();
   let changes = 0;
@@ -322,6 +324,7 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
       .then(function (result) { return judge(current, ofWriter(result), operation, decide); },
         function (error: unknown): SaveOutcome { return { kind: "failed", error: error }; })
       .then(function (outcome) {
+        const write = queue.writing;
         ended = true;
         queue.active = false;
         queue.writing = queue.inPlace = null;
@@ -334,6 +337,8 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
           setRunning(-1);
         }
         current.settle(outcome);
+        // why: a save that no longer owns the script may still have finished writing its file
+        if (write && (outcome.kind === "saved" || outcome.kind === "obsolete")) writtenListeners.forEach(listener => listener(write));
       });
   }
 
@@ -360,6 +365,7 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
     if (stopped) return;
     stopped = true;
     listeners.clear();
+    writtenListeners.clear();
     for (const queue of queues.splice(0)) {
       for (const entry of queue.entries.splice(0)) entry.settle({ kind: "cancelled" });
     }
@@ -400,6 +406,10 @@ export function createSaveCoordinator<R, B>(ports: SaveCoordinatorPorts<R>): Sav
     running: function () { return activeCount > 0; },
     writing: function () {
       return queues.flatMap(function (q) { return q.active && q.writing ? [q.writing] : []; });
+    },
+    onWritten: function (listener: (write: ActiveWrite) => void) {
+      writtenListeners.add(listener);
+      return function () { writtenListeners.delete(listener); };
     },
     writingInPlace: function () {
       return queues.flatMap(function (q) { return q.active && q.inPlace ? [q.inPlace] : []; });

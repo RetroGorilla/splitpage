@@ -19,26 +19,26 @@
     {
       "label": "automatic resume asks permission after becoming shared",
       "file": "src/application/transitions/local-files.ts",
-      "find": "if (!active || !ports.lastFile.permitted() || !handle) return;",
+      "find": "if (!active || !permitted() || !handle) return;",
       "replace": "if (!active || !handle) return;"
     },
     {
       "label": "automatic resume reads a file after permission became shared",
       "file": "src/application/transitions/local-files.ts",
-      "find": "    if (!active || !ports.lastFile.permitted()) return;",
+      "find": "    if (!active || !permitted()) return;",
       "replace": "    if (!active) return;"
     },
     {
       "label": "automatic resume parses after its file read became shared",
       "file": "src/application/transitions/local-files.ts",
-      "find": "  if (!active || !permitted()) return false;\n  try {\n    return await openProjectFile",
-      "replace": "  if (!active) return false;\n  try {\n    return await openProjectFile"
+      "find": "if (!file || !readingNow() || !asked.permitted() || ports.entry.before()) return false;",
+      "replace": "if (!file || !readingNow() || ports.entry.before()) return false;"
     },
     {
       "label": "automatic resume omits its check from project and import parsing",
       "file": "src/application/transitions/local-files.ts",
-      "find": "{ resumed: true }, turn);",
-      "replace": "{ resumed: true });"
+      "find": "{ resumed: true, automatic }, { permitted, notSaved: null });",
+      "replace": "{ resumed: true, automatic });"
     },
     {
       "label": "merge snapshot restore asks history before refusing shared mode",
@@ -49,8 +49,8 @@
     {
       "label": "draft recovery tries its restore while shared",
       "file": "src/application/recovery/drafts.ts",
-      "find": "outcome = draftEntryRefused() ? \"kept\" : await runDraftRestore(t, editsAtTake);",
-      "replace": "outcome = await runDraftRestore(t, editsAtTake);"
+      "find": "outcome = draftEntryRefused() ? \"kept\" : await runDraftRestore(t, protection);",
+      "replace": "outcome = await runDraftRestore(t, protection);"
     },
     {
       "label": "prompter launch omits projected narration",
@@ -205,8 +205,8 @@
     {
       "label": "desktop open-with drops its opening token",
       "file": "src/features/desktop/desktop.ts",
-      "find": "mine.opening.track(() => handle.getFile().then(function (file) {",
-      "replace": "((work) => work())(() => handle.getFile().then(function (file) {",
+      "find": "mine.opening.track(() => mine.documents.open({ kind: \"file\", read, handle }).catch(function () {",
+      "replace": "((work) => work())(() => mine.documents.open({ kind: \"file\", read, handle }).catch(function () {",
       "tests": [
         "tests/bootstrap/shared-entry-paths.test.ts"
       ]
@@ -277,8 +277,8 @@
     {
       "label": "draft resume has no opening token",
       "file": "src/bootstrap/wiring/drafts.ts",
-      "find": "documentOpenings.track(() => mounted.applyTaken(taken))",
-      "replace": "mounted.applyTaken(taken)",
+      "find": "documentOpenings.track(() => mounted.applyTaken(taken, protection))",
+      "replace": "mounted.applyTaken(taken, protection)",
       "tests": [
         "tests/bootstrap/shared-entry-paths.test.ts"
       ]
@@ -295,8 +295,8 @@
     {
       "label": "File menu Recent omits its pending opening",
       "file": "src/features/file-menu/file-menu.ts",
-      "find": "return (ports as FileMenuDropdownPorts).openingActivity.track(() => readRecentFile(fileId, shared));",
-      "replace": "return readRecentFile(fileId, shared);",
+      "find": "return here.openingActivity.track(() => openRecentInTab(here, fileId, shared, () => activeMount === mounted));",
+      "replace": "return openRecentInTab(here, fileId, shared, () => activeMount === mounted);",
       "tests": [
         "tests/features/file-menu/dropdown-mount.test.ts"
       ]
@@ -313,8 +313,8 @@
     {
       "label": "New tab Recent omits its pending opening",
       "file": "src/features/newtab/newtab.ts",
-      "find": "return ports.openingActivity.track(() => readRecent(fileId, shared));",
-      "replace": "return readRecent(fileId, shared);",
+      "find": "return ports.openingActivity.track(() => openRecentInTab(ports, fileId, shared, () => activeMount === mounted, refreshRecents));",
+      "replace": "return openRecentInTab(ports, fileId, shared, () => activeMount === mounted, refreshRecents);",
       "tests": [
         "tests/features/newtab/mount.test.ts"
       ]
@@ -461,8 +461,8 @@
     {
       "label": "restore bypasses the hold",
       "file": "src/bootstrap/wiring/transition-owners.ts",
-      "find": "restore: restoration => entered(() => original.restore(restoration), false, false)",
-      "replace": "restore: original.restore",
+      "find": "try { return entered(() => original.restore(restoration), false, false); }",
+      "replace": "try { return original.restore(restoration); }",
       "tests": [
         "tests/bootstrap/shared-entry-inventory-enter.test.ts"
       ]

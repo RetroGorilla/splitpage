@@ -85,8 +85,8 @@ export function localFilesOwnerPorts(menu: () => LocalFileMenuControls): LocalFi
     resetProductionPanel,
     panels: panelControl,
     imports: {
-      parseProjectFileState: async (file, arriving) => {
-        const parsed = await parseProjectFileState(file as Parameters<typeof parseProjectFileState>[0]);
+      parseProjectFileState: async (file, arriving, reading, afterRead) => {
+        const parsed = await parseProjectFileState(file as Parameters<typeof parseProjectFileState>[0], { reading, afterRead });
         if (!arriving || !parsed || "error" in parsed) return parsed;
         return { ...parsed, copyBeside: await homeBeside(arriving, parsed.state.docId) };
       },

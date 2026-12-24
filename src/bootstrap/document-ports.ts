@@ -7,7 +7,7 @@ import type { RichText } from "../adapters/richtext/richtext.ts";
 import type { StateField } from "../core/document/fields.ts";
 import type { ReportGalleryOverflow } from "../core/document/gallery.ts";
 import { createImageIngestion } from "../core/document/media.ts";
-import type { ImageIngestion } from "../core/document/media.ts";
+import type { ImageIngestion, PreparedImageLookup } from "../core/document/media.ts";
 import type { MigratePorts } from "../core/migrate.ts";
 import { createProductionReaders } from "../core/production/readers.ts";
 import type { ProductionReaders } from "../core/production/ports.ts";
@@ -29,8 +29,8 @@ function keepPending(images: ImageIngestion, stagePictures?: (save: () => void) 
 }
 
 export function withDocumentPorts<T>(fields: readonly StateField[], pass: (ports: MigratePorts) => T,
-  stagePictures?: (save: () => void) => void): T {
-  const images = createImageIngestion(blobStore.recordFor);
+  stagePictures?: (save: () => void) => void, prepared?: PreparedImageLookup): T {
+  const images = createImageIngestion(blobStore.recordFor, prepared);
   let text: RichText | null = null;
   let textIds = randomIds;
   function richText(): RichText {

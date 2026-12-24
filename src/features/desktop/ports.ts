@@ -11,7 +11,7 @@ import type { DocumentEntryAdmission, DocumentOpeningActivity } from "../../appl
 
 export type DesktopOpening = {
   readonly kind: "file";
-  readonly file: LocalFileData;
+  readonly read: () => Promise<LocalFileData | null>;
   readonly handle: unknown;
 };
 

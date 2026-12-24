@@ -111,11 +111,12 @@ test("applyMarkdownProject: a table with a different number of scenes asks the s
   });
   const kept = fakes(null, "keep");
   const doc = await applyMarkdownProject(project(), null, kept.services);
+  assert.ok(doc);
   assert.deepEqual(kept.calls.asked, [[1, 2]]);
   assert.equal(doc.rows.length, 1);
   assert.equal(doc.title, "Renamed");
   const quiet = fakes(null, "table");
-  assert.equal((await applyMarkdownProject(project(), { noAsk: true }, quiet.services)).rows.length, 1);
+  assert.equal((await applyMarkdownProject(project(), { noAsk: true }, quiet.services))?.rows.length, 1);
   assert.deepEqual(quiet.calls.asked, []);
 });
 
@@ -127,6 +128,7 @@ test("#1049: accepting the same hand-added Markdown scenes twice preserves their
   const { services, calls } = fakes(null, "table");
   const first = await applyMarkdownProject(project(), null, services);
   const second = await applyMarkdownProject(project(), null, services);
+  assert.ok(first && second);
   assert.deepEqual(first.rows, second.rows);
   assert.deepEqual(first.rows.map(r => [r.visualText, r.audioText]), [["v", "a"], ["new", "added"]]);
   assert.deepEqual(calls.asked, [[0, 2], [0, 2]]);

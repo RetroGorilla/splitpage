@@ -18,6 +18,8 @@ export interface DecodedImage {
   bytes: Uint8Array;
 }
 
+export type PreparedImageLookup = (url: string) => DecodedImage | undefined;
+
 export interface ImageIngestion extends ImageSource {
   pending: () => DecodedImage[];
   take: () => DecodedImage[];
@@ -108,18 +110,21 @@ export function base64Encode(bytes: ArrayLike<number>): string {
   return parts.join("");
 }
 
-export function imageRecordOf(bytes: Uint8Array): ImageRef | null {
+export function imageMetadataOf(bytes: Uint8Array): Omit<ImageRef, "sha256"> | null {
   const mime: string | null = sniffImageMime(bytes);
   const size: { width: number; height: number } | null = mime ? imageDims(bytes) : null;
-  if (!mime || !size) return null;
-  const sha = sha256Bytes(bytes);
-  return { sha256: sha, width: size.width, height: size.height, mime: mime };
+  return mime && size ? { width: size.width, height: size.height, mime } : null;
 }
 
-export function imageDataUrlBytes(dataUrl: unknown): Uint8Array | null {
+export function imageRecordOf(bytes: Uint8Array): ImageRef | null {
+  const metadata = imageMetadataOf(bytes);
+  return metadata ? { sha256: sha256Bytes(bytes), ...metadata } : null;
+}
+
+export function imageDataUrlBytes(dataUrl: unknown, decode = forgivingBase64Decode): Uint8Array | null {
   if (typeof dataUrl !== "string" || !safeImageSrc(dataUrl)) return null;
   const url = dataUrl.replace(/^[\x00-\x20]+|[\x00-\x20]+$/g, "").replace(/[\t\n\r]/g, "");
-  return forgivingBase64Decode(url.slice(url.indexOf(",") + 1));
+  return decode(url.slice(url.indexOf(",") + 1));
 }
 
 export function decodeImageDataUrl(dataUrl: unknown): DecodedImage | null {
@@ -132,19 +137,20 @@ function freshRef(ref: ImageRef): ImageRef {
   return { sha256: ref.sha256, width: ref.width, height: ref.height, mime: ref.mime };
 }
 
-export function createImageIngestion(known: (sha: string) => ImageRef | null): ImageIngestion {
+export function createImageIngestion(known: (sha: string) => ImageRef | null, prepared?: PreparedImageLookup): ImageIngestion {
   let pending: Map<string, DecodedImage> = new Map();
+  function remember(decoded: DecodedImage | null | undefined): ImageRef | null {
+    if (!decoded) return null;
+    if (!pending.has(decoded.ref.sha256)) pending.set(decoded.ref.sha256, decoded);
+    return freshRef(decoded.ref);
+  }
   return {
     known: function (sha) {
       const held = pending.get(sha);
       return held ? freshRef(held.ref) : known(sha);
     },
-    fromDataUrl: function (url) {
-      const decoded = decodeImageDataUrl(url);
-      if (!decoded) return null;
-      if (!pending.has(decoded.ref.sha256)) pending.set(decoded.ref.sha256, decoded);
-      return freshRef(decoded.ref);
-    },
+    fromPreparedDataUrl: (url) => remember(prepared?.(url)),
+    fromDataUrl: (url) => remember(prepared?.(url) ?? decodeImageDataUrl(url)),
     pending: function () {
       return Array.from(pending.values(), function (held) {
         return { ref: freshRef(held.ref), bytes: held.bytes.slice() };
@@ -159,6 +165,13 @@ export function createImageIngestion(known: (sha: string) => ImageRef | null): I
       return taken;
     }
   };
+}
+
+export function ingestStoredImage(value: unknown, images: ImageSource): ImageRef | null {
+  const prepared = typeof value === "string" ? images.fromPreparedDataUrl?.(value) : null;
+  if (prepared) return prepared;
+  const url = safeImageSrc(value);
+  return url ? images.fromDataUrl(url) : null;
 }
 
 function legacyImageSrc(row: ImageRow): string | null {
