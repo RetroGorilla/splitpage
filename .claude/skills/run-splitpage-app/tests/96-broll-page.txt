@@ -45,7 +45,7 @@ expect Array.prototype.map.call(document.querySelectorAll('#broll-page .broll-pa
 expect document.querySelector('#broll-page .broll-page-group .broll-loc-pin').getAttribute('style').indexOf('--loc:') === 0
 expect Array.prototype.map.call(document.querySelectorAll('#broll-page thead th'), function(t){ return t.textContent; }).join('|') === 'Filmed or to film|Shot|Beat|Props|Cuts against|Assigned|Note'
 expect document.querySelectorAll('#broll-page .broll-page-row').length === 8
-expect Array.prototype.every.call(document.querySelectorAll('#broll-page .broll-page-row'), function(r){ var h = r.getBoundingClientRect().height; return h >= 45 && h <= 48; })
+expect Array.prototype.every.call(document.querySelectorAll('#broll-page .broll-page-row'), function(r){ var h = r.getBoundingClientRect().height; return h >= 43.5 && h <= 45; })
 # --radius-md, a detail card's radius since #169 (it was 12px)
 expect getComputedStyle(document.querySelector('#broll-page .broll-page-card')).borderTopLeftRadius === '8px'
 expect prow('bs1').querySelector('.broll-page-c-props').textContent === 'Fishing nets, Drone'

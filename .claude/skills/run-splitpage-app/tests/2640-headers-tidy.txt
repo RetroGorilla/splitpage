@@ -1,0 +1,63 @@
+open
+viewport 1280 860
+wait document.querySelectorAll('#rows .row').length > 0
+eval (function(){ window.F = window.__splitpageFormats; var tag = function (cat, name) { return '<span class="tag-anchor" data-tag-cat="' + cat + '" data-tag-name="' + name + '" contenteditable="false">' + name + '</span>'; }; var doc = { schema: 2, title: 'Headers and tidy', rows: [{ id: 'r1', visualText: tag('gear', 'Tripod') + ' ' + tag('gear', 'Microphone'), audioText: 'One.', status: 'todo' }, { id: 'r2', visualText: tag('gear', 'Microphone'), audioText: 'Two.', status: 'todo' }], sections: [{ id: 'sc1', name: 'Opening', firstSceneId: 'r1' }], productionTags: [{ cat: 'gear', name: 'Tripod', status: 'needed' }, { cat: 'gear', name: 'Microphone', status: 'returned' }], brollShots: [], comments: [] }; F.openFile(new File([JSON.stringify(doc)], 'headers.splitpage')); window.R = function (s) { return document.querySelector(s).getBoundingClientRect(); }; window.closeLooks = function (s) { var b = document.querySelector(s), r = getComputedStyle(b), i = getComputedStyle(b.querySelector('svg')); return r.width === '32px' && r.height === '32px' && i.width === '18px' && i.height === '18px' && b.textContent.trim() === '' && !!b.getAttribute('aria-label'); }; return true; })()
+wait F.state().title === 'Headers and tidy' && document.querySelector('#rows .row[data-id="r2"]')
+# the column headers: their column's colour with a 2 px line in it, no dot, the header no taller
+expect !document.querySelector('.col-head .col-lamp') && R('.col-head').height === 40
+expect ['visual', 'audio'].every(function (k) { var s = getComputedStyle(document.querySelector('.col-head-cell.' + k)); var probe = document.createElement('i'); probe.style.color = 'var(--' + k + ')'; document.body.append(probe); var want = getComputedStyle(probe).color; probe.remove(); return s.color === want && s.borderBottomColor === want && s.borderBottomWidth === '2px' && s.fontWeight === '600'; })
+expect ['visual', 'audio'].every(function (k) { var head = R('.col-head-cell.' + k), cell = R('#rows .row[data-id="r1"] .' + k + '-cell'); return Math.abs(head.left - cell.left) < 0.5 && Math.abs(head.width - cell.width) < 0.5; })
+expect getComputedStyle(document.querySelector('.col-head-cell.read')).borderBottomWidth === '0px'
+# the sliders and their values share their edges
+eval document.getElementById('menu-settings').click(); true
+wait !!document.querySelector('#settings-script-scale')
+expect R('#settings-writer-size').left === R('#settings-script-scale').left && R('#settings-writer-size').right === R('#settings-script-scale').right
+expect R('#settings-writer-size-out').left === R('#settings-script-scale-out').left
+expect closeLooks('#settings-modal .modal-close')
+click #settings-modal .modal-close
+# gear: status labels one width, so names and beat numbers line up
+eval document.getElementById('btn-gear').click(); true
+wait document.querySelectorAll('#gear-panel .tag-status-pill').length === 2
+expect (function(){ var one = function (s, f) { var v = Array.from(document.querySelectorAll(s)).map(f); return v.every(function (n) { return Math.abs(n - v[0]) < 0.5; }); }; var box = function (e) { return e.getBoundingClientRect(); }; return one('#gear-panel .tag-status-pill', function (e) { return box(e).left; }) && one('#gear-panel .tag-status-pill', function (e) { return box(e).width; }) && one('#gear-panel .tag-scenes', function (e) { return box(e).left; }) && Array.from(document.querySelectorAll('#gear-panel .tag-status-pill')).every(function (e) { return e.scrollWidth <= e.clientWidth; }); })()
+# on a narrow phone the name has its own line, so an ordinary word is not broken
+viewport 360 780
+wait document.querySelector('#gear-panel').getBoundingClientRect().width <= 360
+expect Array.from(document.querySelectorAll('#gear-panel .tag-entity-name')).some(function (n) { return n.textContent === 'Microphone'; }) && Array.from(document.querySelectorAll('#gear-panel .tag-entity-name')).every(function (n) { return n.getBoundingClientRect().height < 30; })
+expect Array.from(document.querySelectorAll('#gear-panel .tag-entity-row')).every(function (r) { var box = function (s) { return r.querySelector(s).getBoundingClientRect(); }; return box('.tag-status-pill').top >= box('.tag-entity-head').bottom - 0.5 && Math.abs(box('.tag-status-pill').left - (box('.tag-entity-head').left - 6)) < 0.5 && Math.abs(box('.tag-scenes').right - (r.getBoundingClientRect().right - 20)) < 0.5; })
+viewport 1280 860
+wait document.querySelector('#gear-panel').getBoundingClientRect().width > 459
+click #gear-close
+# sheet rows are one height, and the inspector closes with the same x
+click #btn-production
+wait !document.getElementById('workspace').hidden
+click #workspace .sheet-tab[data-view-id="items"]
+wait document.querySelector('#workspace tr.srow[data-key="gear tripod"]')
+expect Array.from(document.querySelectorAll('#workspace tr.srow')).every(function (r) { return Math.abs(r.getBoundingClientRect().height - 44) < 0.5; })
+click #workspace tr.srow[data-key="gear tripod"]
+wait document.querySelector('#workspace .sheet-insp [aria-label="Close inspector"]')
+expect closeLooks('#workspace .sheet-insp [aria-label="Close inspector"]')
+click #workspace [aria-label="Close inspector"]
+wait !document.querySelector('#workspace .sheet-insp')
+# the Packaging title box is as tall as its Add button
+click #btn-packaging
+wait !!document.querySelector('.pk-title-input') && R('.pk-title-input').height > 0
+expect R('.pk-title-input').height === R('.pk-title-add button').height
+click #btn-write
+wait document.querySelector('#writer-doc.is-flow')
+click #btn-write
+# Find closes with the same x
+key ctrl KeyF
+wait !document.getElementById('findbar').hidden
+expect closeLooks('#find-close') && document.getElementById('find-close').getAttribute('aria-label') === 'Close find'
+click #find-close
+wait document.getElementById('findbar').hidden
+# the Shared button is as tall as its neighbours, and its card closes with the x
+eval window.__sharedTest.enter(); true
+wait !!document.querySelector('#shared-pill')
+expect R('#shared-pill').height === 32
+click #shared-pill
+wait document.querySelector('#shared-popover [data-sharing="close"]')
+expect closeLooks('#shared-popover [data-sharing="close"]') && document.querySelector('#shared-popover [data-sharing="close"]').getAttribute('aria-label') === 'Close'
+click #shared-popover [data-sharing="close"]
+wait !document.querySelector('#shared-popover').matches(':popover-open')
+quit
