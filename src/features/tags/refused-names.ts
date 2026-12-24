@@ -50,7 +50,7 @@ export function createRefusedNames(ports: Pick<TagSheetPorts, "mergedTagId" | "r
   function write(item: Item, text: string, written: (key: string) => void, typedOver?: string): void {
     const named = (key: string) => entries().find(entry => entry.key === key) ?? null;
     for (const draft of heldFor(item)) if (draft.text !== text) ports.mergedName?.(draft.text);
-    const since = from(item) ?? typedOver;
+    const since = typedOver ?? from(item);
     drop(item);
     // why: an earlier deletion that was undone must not keep the next one quiet
     drafts.drop(BOX, item.id || item.key);

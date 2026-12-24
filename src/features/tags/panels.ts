@@ -39,7 +39,7 @@ import { ROW_STATUSES, rowStatus, TAG_CATEGORIES, TAG_STATUSES, groupTagsByCateg
 import { cssAttr } from "../common/dom.ts";
 import { jumpBehavior } from "../common/motion.ts";
 import { idMap } from "../../core/document/id-map.ts";
-import { createTagFieldWrites, tagFieldOf } from "./held-fields.ts";
+import { createTagFieldWrites, recordOfPlace, tagFieldOf } from "./held-fields.ts";
 import { PATH_MAX, cappedLongText, cappedText, escapeHtml, typedText, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
 import type { TagCategoryId } from "../../core/document/tags.ts";
 import { planQuickAdd, rebasedQuickAdd } from "../../core/production/tags.ts";
@@ -750,8 +750,17 @@ function typed(): TypedDrafts {
 
 const { draw: withTagDraftRecords, shown: shownRecord } = createTagDraftRecords(record => ports?.shared.native?.()?.canonicalTagId(record));
 
+function recordNow(record: string): string {
+  if (!record.startsWith("[")) return shownRecord(record);
+  return findTagTarget(record) ? record : recordOfPlace(record, tagPlaces()) ?? record;
+}
+
+function followRecords(): void {
+  if (sharedRegistryLife()) typed().follow(recordNow);
+}
+
 const fields = createTagFieldWrites<TagTarget>({
-  drafts: typed, target: findTagTarget, targetByRecord, write: (target, change, saveNow) => updateTargets([target], change, saveNow),
+  follow: followRecords, drafts: typed, target: findTagTarget, targetByRecord, write: (target, change, saveNow) => updateTargets([target], change, saveNow),
   shared: () => !!sharedRegistryLife(), notices: () => (ports as TagPanelPorts).notices
 });
 
@@ -926,7 +935,7 @@ function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (
   }
   // why: a box nobody typed in says nothing about the words held for its item, so a redraw never lets go of them
   if (shared) for (const el of boxes) if (el.classList.contains("tag-notes-input") && unsavedTyping(el)) reviseTagBox(el);
-  if (shared) { typed().follow(shownRecord); typed().letGo(alreadyStored); renamingFollows(); }
+  if (shared) { followRecords(); typed().letGo(alreadyStored); renamingFollows(); }
   const kept = boxes.flatMap(el => {
     const root = el.closest<HTMLElement>(roots.join(", ")), focused = el === active, unsaved = unsavedTyping(el);
     return root && (focused || unsaved) ? [{ spot: typedSpot(root, el), focused, unsaved, value: el.value, from: typedFrom(el),
@@ -942,6 +951,7 @@ function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (
   for (const draft of typed().held()) for (const box of draftBoxes(roots, draft)) {
     if (typedIn.has(panelCopy(box))) continue;
     box.value = draft.text;
+    keepTypedFrom(box, typed().from(draft.box, draft.record) ?? box.defaultValue);
     box.setAttribute("data-unsaved", "true");
   }
   for (const { again, ...box } of drawn) {
@@ -981,6 +991,7 @@ function openTagBoxes(): TypedBox[] {
 
 // why: a hidden panel is not drawn again after a write, so there the draft counts and not the box
 function undrawnDrafts(): readonly TypedDraft[] {
+  followRecords();
   const drawn = heldTagBoxes().filter(el => onScreen(el));
   return typed().held().filter(draft => tagWordsWait(draft.box, draft.record) && !drawn.some(el => el.value === draft.text));
 }
@@ -997,7 +1008,7 @@ function saveTagBox(el: TypedBox): void {
   };
   if (renaming) {
     if (!held.text.trim()) { el.value = el.defaultValue; return; }
-    const next = saveTagRename(key, held.text, false) ?? key;
+    const next = saveTagRename(key, held.text, false, held.from) ?? key;
     whenStored(() => { const item = findTagByKey(next); return !!item && (next !== key || sameName(shownName(item), held.text)); }, stored => {
       if (!stored || !drafts) return;
       view.setTagRenaming(next);
@@ -1676,12 +1687,12 @@ export function setTagOwner(key: string | null, personId: string) {
   if (!native) renderProduction();
 }
 
-export function setTagNotes(key: string | null, text: string, resubmit = false, shown?: string) {
-  if (!drawingTags && key !== null) fields.set("notes", key, text, resubmit, shown);
+export function setTagNotes(key: string | null, text: string, resubmit = false, box?: HTMLTextAreaElement) {
+  if (!drawingTags && key !== null) fields.set("notes", key, text, resubmit, box);
 }
 
-export function setTagPath(key: string | null, text: string, resubmit = false): void {
-  if (!drawingTags && key !== null) fields.set("path", key, text, resubmit);
+export function setTagPath(key: string | null, text: string, resubmit = false, box?: HTMLInputElement): void {
+  if (!drawingTags && key !== null) fields.set("path", key, text, resubmit, box);
 }
 
 export function addTagItem(cat: TagCategoryId, name: string, path: string): RecordCommandRun {
@@ -1766,7 +1777,7 @@ function nameTaken(item: PresentedProductionEntry | null | undefined, renamed: s
 
 function renameHeld(key: string | null, draft: TypedDraft): TypedSave {
   const stored = sharedRegistryLife() ? tagByRecord(draft.record) : undefined, from = typed().from(draft.box, draft.record);
-  const { told } = replacingTagName(stored ? shownName(stored) : null, draft.text, (ports as TagPanelPorts).notices, from);
+  const { told } = replacingTagName(stored ? shownName(stored) : null, draft.text, (ports as TagPanelPorts).notices, null, from);
   return (text, quiet) => {
     const { wrote } = renameOnce(key, text, quiet);
     if (wrote === "saved") told();
@@ -1778,7 +1789,7 @@ export function saveTagRename(key: string | null, renamed: string, merge = true,
   let result: string | null = key;
   const named = findTagByKey(key), record = renameRecord(named);
   const { from, told } = replacingTagName(sharedRegistryLife() && named ? shownName(named) : null, renamed,
-    (ports as TagPanelPorts).notices, typed().from("tag-rename-input", record) ?? since);
+    (ports as TagPanelPorts).notices, since, typed().from("tag-rename-input", record));
   // why: only Enter or the Save button says the name is finished, and a merge of two items is hard to undo later
   if (!merge && nameTaken(named, renamed)) {
     typed().submit("tag-rename-input", record, renamed, () => "kept", false, from);

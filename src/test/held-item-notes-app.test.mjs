@@ -364,3 +364,66 @@ for (const [how, finish] of [
     assert.deepEqual(said(), [replaced("Theirs")]);
   });
 }
+
+const sameEffect = doc => doc.productionTags.find(entry => entry.id !== "t_logo" && entry.id !== "t_rope");
+const theirPlace = text => {
+  const made = hook.nativePeer.registry({ kind: "updatePlaces", places: [{ cat: "vfx", name: "Logo", rowId: "r1", field: "visualText", ordinal: 0 }],
+    tags: [], fields: { notes: text } });
+  assert.equal(made.kind, "written", JSON.stringify(made));
+};
+
+for (const [how, save] of SAVES) {
+  test(`held notes on a place keep the text a co-writer saves as that place's first own details, written by ${how}`, async t => {
+    await enter(t, place, TWICE);
+    const shown = t.mock.method(notices, "show", () => {});
+    const release = sharedRecoverySession().hold("test-hold");
+    t.after(release);
+    type(PLACE_BOX, "Mine");
+    await settle();
+    find(PLACE_BOX).blur();
+    await settle();
+    release();
+    theirPlace("Theirs");
+    await settle();
+    assert.equal(sameEffect(hook.read().app)?.notes, "Theirs");
+    await save(PLACE_BOX, closeSide);
+    await settle();
+    if (!find(PLACE_BOX)) await place();
+    for (let n = 0; n < 2; n++) {
+      find(PLACE_BOX).focus();
+      find(PLACE_BOX).blur();
+      await settle();
+    }
+    stored("notes", "Mine\n\nTheirs", sameEffect(hook.read().app).id);
+    assert.equal(find(PLACE_BOX).value, "Mine\n\nTheirs");
+    assert.deepEqual(shown.mock.calls.map(call => String(call.arguments[0])).filter(text => /removed|co-writer|while you/.test(text)), [KEPT]);
+  });
+}
+
+for (const [what, show, selector] of RENAMES) {
+  test(`a held ${what} that gave way to a co-writer's name says nothing when that name is renamed again`, async t => {
+    const said = await enter(t, show);
+    const release = sharedRecoverySession().hold("test-hold");
+    t.after(release);
+    type(selector, "Mine");
+    find(selector).dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    find(selector).closest("form")?.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+    await settle();
+    release();
+    theirs("name", "Theirs", "t_rope");
+    await settle();
+    if (selector.startsWith("#workspace")) {
+      openWorkspaceInspector("prop theirs");
+      await settle();
+      click('#workspace .tag-insp [data-act="rename"]');
+    } else if (!find(selector)) click('#production-panel .tag-entity[data-key="prop theirs"] [data-action="tag-rename"]');
+    await settle();
+    find(selector).value = "Theirs";
+    type(selector, "Newer");
+    find(selector).dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", bubbles: true, cancelable: true }));
+    find(selector)?.closest("form")?.dispatchEvent(new window.Event("submit", { bubbles: true, cancelable: true }));
+    await settle();
+    assert.equal(renamed(hook.read().app), "Newer");
+    assert.deepEqual(said(), []);
+  });
+}
