@@ -24,7 +24,7 @@ import { localFileLabel, LOCAL_FILE_BROWSER_GUIDANCE, slotPoster } from "../comm
 import { withRowMotion } from "./row-motion.ts";
 import { paintTimes, setTextIfChanged } from "./row-times.ts";
 import { createRowsReconciler } from "./reconcile-rows.ts";
-import { compareRowsReference, type RowsReferenceDifference } from "./rows-reference.ts";
+import { compareRowsReference, type RowsReferenceDifference, type RowsReferenceInteractions } from "./rows-reference.ts";
 import { copyRenderWork, createRenderWork, sessionPaintReason } from "./render-work.ts";
 import { gutterParts as buildGutter, replaceRowMeta, rowGutterHtml } from "./row-gutter.ts";
 import type { GutterParts } from "./row-gutter.ts";
@@ -1349,7 +1349,7 @@ export function cancelVideo(wrap: Element | null): void {
   (wrap.querySelector(".video-popover") as HTMLElement).hidden = true;
 }
 
-export function startRowsRender(given: Ports) {
+export function startRowsRender(given: Ports, referenceInteractions?: () => RowsReferenceInteractions) {
   ports = given;
   let disposed = false;
   const mine = {};
@@ -1377,7 +1377,7 @@ export function startRowsRender(given: Ports) {
           readEntries: () => readRowEntries(doc),
           rowHtml: row => rowHtmlFromParts(row, rowParts(row, editable)),
           paintTimes: detached => paintTimes(detached, doc, ports.text.productionReaders, detached)
-        }, composingCell);
+        }, composingCell, referenceInteractions?.());
       },
       reset: function () {
         if (disposed) return;

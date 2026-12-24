@@ -24,32 +24,90 @@ interface RowsReferenceParts {
   readonly paintTimes: (root: Element) => void;
 }
 
-const TRANSIENTS: Record<string, ((root: Element, composing: Cell | null) => void) | null> = {
+export interface RowsReferenceInteractions {
+  readonly draggedBeats: readonly string[];
+  readonly lengthBeat: string | null;
+  readonly tagDraft: Element | null;
+  readonly linkCell: Element | null;
+}
+
+interface ReferenceContext {
+  readonly live: Element;
+  readonly original: ReadonlyMap<Element, Element>;
+  readonly interaction: RowsReferenceInteractions | undefined;
+  readonly composing: Cell | null;
+}
+
+const TRANSIENTS: Record<string, ((root: Element, context: ReferenceContext) => void) | null> = {
   focusAndSelection: root => {
     root.querySelectorAll<HTMLElement>(".mini-toolbar[data-controls]").forEach(el => {
-      el.removeAttribute("data-caret-below");
-      el.removeAttribute("data-caret-placed");
       el.removeAttribute("data-caret-pending");
       el.removeAttribute("data-typing");
+      if (!el.hasAttribute("data-caret-placed")) return;
+      el.removeAttribute("data-caret-below");
+      el.removeAttribute("data-caret-placed");
       el.style.removeProperty("--caret-x");
       el.style.removeProperty("--caret-y");
       if (!el.getAttribute("style")) el.removeAttribute("style");
     });
   },
-  openMenusAndFields: root => {
-    classes(root, ["has-menu-open", "opens-up", "is-setting-length", "is-tagging"]);
-    root.querySelectorAll(".row-menu").forEach(el => { el.removeAttribute("hidden"); el.replaceChildren(); });
-    root.querySelectorAll(".row-more").forEach(el => el.removeAttribute("aria-expanded"));
+  openBeatMenu: (root, { live, original }) => {
+    for (const menu of root.querySelectorAll(".row-menu")) {
+      const row = menu.closest(".row");
+      const trigger = menu.parentElement?.querySelector(".row-more");
+      if (!menu.querySelector(":scope > .row-menu-item[role=menuitem]")) continue;
+      if (!menu.hasAttribute("hidden") && row?.classList.contains("has-menu-open") && trigger?.getAttribute("aria-expanded") === "true") {
+        menu.setAttribute("hidden", "");
+        trigger.setAttribute("aria-expanded", "false");
+        row.classList.remove("has-menu-open");
+        menu.replaceChildren();
+      } else if (menu.hasAttribute("hidden") && original.get(menu)?.contains(live.ownerDocument.activeElement)) {
+        menu.replaceChildren();
+      }
+    }
+    root.querySelectorAll(".row-menu[hidden].opens-up").forEach(el => el.classList.remove("opens-up"));
+  },
+  openSceneMenu: root => {
     root.querySelectorAll(".section-more[open]").forEach(el => el.removeAttribute("open"));
-    root.querySelectorAll(".row-read-input").forEach(el => {
-      el.parentElement?.querySelector(".row-read")?.removeAttribute("hidden");
-      el.remove();
-    });
-    root.querySelectorAll(".section-rename, .link-popover, .video-popover").forEach(el => el.remove());
+  },
+  openLengthEditor: (root, { interaction }) => {
+    const row = [...root.querySelectorAll(".row.is-setting-length")].find(el => el.getAttribute("data-id") === interaction?.lengthBeat);
+    const field = row?.querySelector(".row-read-input"), button = row?.querySelector(".row-read[hidden]");
+    if (!row || !field || !button) return;
+    row.classList.remove("is-setting-length");
+    button.removeAttribute("hidden");
+    field.remove();
+  },
+  openSceneName: (root, { live, original }) => {
+    for (const form of root.querySelectorAll("form.section-rename")) {
+      const real = original.get(form);
+      if (real?.contains(live.ownerDocument.activeElement) || isAnimating(real)) form.remove();
+    }
+  },
+  openLinkPopover: (root, { live, original, interaction }) => {
+    for (const box of root.querySelectorAll(".link-popover")) {
+      const real = original.get(box);
+      if (!real || !box.querySelector('input[data-role="link-input"]')) continue;
+      const ownsLink = interaction?.linkCell?.closest(".field-wrap") === real.parentElement;
+      const active = real.contains(live.ownerDocument.activeElement);
+      if (box.hasAttribute("hidden") ? active : (ownsLink || active)) {
+        box.setAttribute("hidden", "");
+        box.replaceChildren();
+      }
+    }
+  },
+  onDemandToolbar: (root, { live, original }) => {
     root.querySelectorAll(".mini-toolbar[data-controls]").forEach(el => {
-      el.removeAttribute("data-tags-open");
-      el.removeAttribute("data-tags-below");
-      el.replaceChildren();
+      const picker = el.querySelector(":scope > .tag-toolbar-picker");
+      const tagging = original.has(el) && el.parentElement?.classList.contains("is-tagging") &&
+        live.ownerDocument.querySelector("body > .tag-field");
+      if (tagging) el.parentElement?.classList.remove("is-tagging");
+      if (el.getAttribute("data-tags-open") === "false" || tagging || picker?.getAttribute("aria-hidden") === "false") {
+        el.removeAttribute("data-tags-open");
+        if (picker) el.removeAttribute("data-tags-below");
+      }
+      el.querySelector(":scope > .mini-toolbar-controls")?.remove();
+      picker?.remove();
     });
   },
   caretSpots: root => {
@@ -61,39 +119,74 @@ const TRANSIENTS: Record<string, ((root: Element, composing: Cell | null) => voi
       cell.normalize();
     }
   },
-  dragAndHover: root => {
-    classes(root, ["is-dragging", "drop-before", "drop-after", "section-drop-before", "section-drop-after"]);
-    root.querySelectorAll(".row[draggable]").forEach(el => el.removeAttribute("draggable"));
-    root.querySelectorAll(".section-hint").forEach(el => { el.setAttribute("hidden", ""); el.replaceChildren(); });
+  activeBeatDrag: (root, { interaction }) => {
+    const ids = interaction?.draggedBeats;
+    if (!ids?.length) return;
+    for (const row of root.querySelectorAll(".row.is-dragging")) {
+      if (!ids.includes(row.getAttribute("data-id") ?? "")) continue;
+      row.classList.remove("is-dragging");
+      if (row.getAttribute("draggable") === "true") row.removeAttribute("draggable");
+    }
+    root.querySelectorAll(".row.drop-before, .row.drop-after, .section-header.section-drop-before").forEach(el =>
+      el.classList.remove("drop-before", "drop-after", "section-drop-before"));
   },
-  runningAnimation: root => classes(root, ["just-merged"]),
+  sceneHint: (root, { live, original }) => {
+    const message = live.ownerDocument.getElementById("section-hint-live")?.textContent;
+    if (!message) return;
+    for (const hint of root.querySelectorAll(".section-hint:not([hidden])")) {
+      if (!original.has(hint) || hint.textContent !== message) continue;
+      hint.setAttribute("hidden", "");
+      hint.replaceChildren();
+    }
+  },
+  runningAnimation: (root, { original }) => {
+    for (const row of root.querySelectorAll(".row.just-merged")) {
+      if (isAnimating(original.get(row), "row-merged")) row.classList.remove("just-merged");
+    }
+  },
   searchPaint: null,
   pictureLoadState: root => {
     root.querySelectorAll("img[data-blob]").forEach(el => {
       if (el.getAttribute("src")?.startsWith("blob:")) el.removeAttribute("src");
       if (el.getAttribute("data-blob-state") === "missing") {
         const title = el.getAttribute("title");
-        if (title === "Image unavailable" || title === "Picture not uploaded yet") {
-          if (el.getAttribute("alt") === title) el.setAttribute("alt", "");
+        if ((title === "Image unavailable" || title === "Picture not uploaded yet") && el.getAttribute("alt") === title) {
+          el.setAttribute("alt", "");
           el.removeAttribute("title");
+          el.removeAttribute("data-blob-state");
         }
       }
-      el.removeAttribute("data-blob-state");
     });
   },
-  composingCell: (root, composing) => {
-    if (!composing) return;
-    const cell = [...root.querySelectorAll(".cell-editable")].find(el =>
-      el.getAttribute("data-id") === composing.id && el.getAttribute("data-field") === composing.field);
-    cell?.replaceChildren();
+  composingCell: (root, { composing }) => {
+    if (composing) cellIn(root, composing)?.replaceChildren();
+  },
+  editingTag: (root, { live, original, interaction }) => {
+    const draft = interaction?.tagDraft;
+    const cell = draft?.closest(".cell-editable");
+    if (!cell || !draft?.matches('.tag-anchor[data-tag-editing][contenteditable="true"]') || !live.contains(cell)) return;
+    const field = cellIn(root, cellKey(cell));
+    const anchorIndex = [...cell.querySelectorAll(".tag-anchor")].indexOf(draft);
+    const tag = field?.querySelectorAll(".tag-anchor")[anchorIndex];
+    if (!tag || (original.has(tag) && original.get(tag) !== draft)) return;
+    tag.removeAttribute("data-tag-editing");
+    tag.setAttribute("contenteditable", "false");
+    tag.replaceChildren();
   }
 };
 
-function classes(root: Element, names: readonly string[]): void {
-  root.querySelectorAll(names.map(name => "." + name).join(",")).forEach(el => {
-    el.classList.remove(...names);
-    if (!el.className) el.removeAttribute("class");
-  });
+function cellKey(cell: Element): Cell {
+  return { id: cell.getAttribute("data-id"), field: cell.getAttribute("data-field") };
+}
+
+function cellIn(root: Element, key: Cell): Element | undefined {
+  return [...root.querySelectorAll(".cell-editable")].find(el =>
+    el.getAttribute("data-id") === key.id && el.getAttribute("data-field") === key.field);
+}
+
+function isAnimating(el: Element | undefined, name?: string): boolean {
+  return el?.getAnimations?.().some(anim =>
+    (anim.playState === "running" || anim.pending) && (!name || (anim as CSSAnimation).animationName === name)) ?? false;
 }
 
 const ROW_PARTS = [
@@ -135,7 +228,7 @@ function projection(node: Element): Record<string, string> {
   return parts;
 }
 
-export function compareRowsReference(live: Element, parts: RowsReferenceParts, composingCell: Element | null): RowsReferenceDifference[] {
+export function compareRowsReference(live: Element, parts: RowsReferenceParts, composingCell: Element | null, interaction?: RowsReferenceInteractions): RowsReferenceDifference[] {
   const inert = live.ownerDocument.implementation.createHTMLDocument();
   const root = inert.createElement("div");
   root.id = "rows";
@@ -162,11 +255,13 @@ export function compareRowsReference(live: Element, parts: RowsReferenceParts, c
   syncAnchorResolvedClasses(parts.doc, inert);
 
   const shown = inert.importNode(live, true);
-  const composing = composingCell?.matches(".cell-editable") && live.contains(composingCell)
-    ? { id: composingCell.getAttribute("data-id"), field: composingCell.getAttribute("data-field") } : null;
+  const composing = composingCell?.matches(".cell-editable") && live.contains(composingCell) ? cellKey(composingCell) : null;
+  const originals = [...live.querySelectorAll("*")];
+  const original = new Map([...shown.querySelectorAll("*")].map((el, i) => [el, originals[i] as Element]));
+  const context = { live, original, interaction, composing };
   for (const normalize of Object.values(TRANSIENTS)) {
-    normalize?.(root, composing);
-    normalize?.(shown, composing);
+    normalize?.(root, context);
+    normalize?.(shown, context);
   }
   const expected = entries(root);
   const actual = entries(shown);

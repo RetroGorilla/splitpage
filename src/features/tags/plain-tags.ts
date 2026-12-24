@@ -61,6 +61,10 @@ const keywordText = () => tagPorts().text;
 let occurrence: ReturnType<typeof createTagOccurrenceEditor> | null = null;
 const HL_PREFIX = "splitpage-open-tag-";
 
+export function editedTagForReference(): Element | null {
+  return occurrence?.current()?.tag ?? null;
+}
+
 function tagPorts(): PlainTagPorts {
   if (!ports) throw new TypeError("Plain tags are not mounted");
   return ports;
