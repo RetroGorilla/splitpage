@@ -14,6 +14,7 @@ import { previousNotSaved } from "../../application/save/file-conflict.ts";
 import { notices } from "./ports/effects.ts";
 import { confirmedGeneration, fileConflicts, saveBeforeLeaving, saveChanges, unsavedChanges } from "./save-owners.ts";
 import { holdSessionCommands, liveSession, onDocumentReplaced, sharedSession } from "./session-owner.ts";
+import { finishShotLine } from "./finish-shot-line.ts";
 import { documentEntry } from "./ports/document-entry.ts";
 import { entryCapabilities } from "./ports/capabilities.ts";
 import { writeOpenBoxes } from "./ports/open-boxes.ts";
@@ -102,7 +103,10 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     if (refusal) throw new Error(refusal.refused);
     if (!leaveFirst) writeOpenBoxes();
     if (!shared) {
-      if (replacing && ports.live.current()) unblocking(settle);
+      if (replacing && ports.live.current()) {
+        finishShotLine(true);
+        unblocking(settle);
+      }
       return run();
     }
     const release = holdSessionCommands("document-entry");

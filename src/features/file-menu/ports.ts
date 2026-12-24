@@ -137,6 +137,7 @@ export interface FileMenuDropdownPorts {
   readonly saving: SaveConfirmation;
   readonly preferences: Pick<Preferences, "defaultWpm" | "clock">;
   readonly panels: Pick<SidePanels, "close">;
+  readonly finishShotLine: () => void;
   readonly resetProductionPanel: () => void;
   readonly ids: Pick<IdSource, "id">;
   readonly prepareDocument: (raw: unknown) => ValidatedDocument;
