@@ -179,7 +179,7 @@ function labelHtml(label: string, terms: string[]) {
   return out + escapeHtml(label.slice(pos));
 }
 
-function renderList() {
+function renderList(keep?: string) {
   const list = el("cmdk-list");
   const input = el("cmdk-input");
   const results = commandResults(input.value);
@@ -209,8 +209,9 @@ function renderList() {
     html += '</div>';
   });
   list.innerHTML = html;
+  const kept = keep === undefined ? -1 : shown.findIndex(it => it.cmd.id === keep && !it.view.disabled);
   const first = shown.findIndex(function (it) { return !it.view.disabled; });
-  setActive(first === -1 ? 0 : first);
+  setActive(kept >= 0 ? kept : Math.max(0, first));
 }
 
 function setActive(i: number) {
@@ -278,8 +279,18 @@ export function startCommandMenu(given: CommandMenuPorts) {
   const modal = el("cmdk");
   const input = el("cmdk-input");
   const list = el("cmdk-list");
+  let disposed = false, refreshQueued = false;
   if (modal && input && list) {
-    listeners.push(addListener(input, "input", renderList));
+    const refresh = () => {
+      if (refreshQueued || !commandMenuOpen()) return;
+      refreshQueued = true;
+      queueMicrotask(() => {
+        refreshQueued = false;
+        if (!disposed && commandMenuOpen()) renderList(shown[active]?.cmd.id);
+      });
+    };
+    listeners.push(given.document.onChange(refresh), given.document.onReplaced(refresh));
+    listeners.push(addListener(input, "input", () => renderList()));
     listeners.push(addListener(input, "keydown", function (e) {
       if (e.isComposing) return;
       if (e.key === "ArrowDown") { e.preventDefault(); move(1); }
@@ -325,7 +336,6 @@ export function startCommandMenu(given: CommandMenuPorts) {
     },
     recent: recentIds
   }), (withdraw) => { withdrawHook = withdraw; });
-  let disposed = false;
   return {
     openCommandMenu: openCommandMenu,
     closeCommandMenu: closeCommandMenu,

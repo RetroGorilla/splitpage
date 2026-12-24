@@ -51,7 +51,7 @@ interface ExportPreviewPort {
 }
 
 export interface FileMenuExportPorts {
-  readonly document: Pick<DocumentReader, "current">;
+  readonly document: Pick<DocumentReader, "current" | "onChange" | "onReplaced">;
   readonly text: Pick<TextServices, "cellOf">;
   readonly notices: Pick<NoticePort, "show">;
   readonly menuItems: MenuItemPort<Element>;

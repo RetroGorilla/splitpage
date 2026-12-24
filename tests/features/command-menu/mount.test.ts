@@ -7,6 +7,7 @@ import { startCommandMenu } from "../../../src/features/command-menu/command-men
 import { commandMenuActions } from "../../../src/features/command-menu/actions.ts";
 import type { CommandMenuPorts } from "../../../src/features/command-menu/ports.ts";
 import { fakeFade } from "../fake-fade.ts";
+import { fakeDocument } from "../fakes.ts";
 
 function setup() {
   document.body.innerHTML = '<button id="outside">Outside</button><button id="btn-command">Commands</button>' +
@@ -23,6 +24,7 @@ function setup() {
   const ports: CommandMenuPorts = {
     actions,
     exports: { exporters: () => [] },
+    document: fakeDocument().document,
     selection: createEditorSelection<Element, Range, Element>({ epoch: () => 1, order: () => [], keys: () => [] }),
     screen: {
       launcherShown: () => !el("cmdk").hidden,
