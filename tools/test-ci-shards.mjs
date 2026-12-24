@@ -6,6 +6,7 @@ import { join, resolve } from "node:path";
 import { parse } from "yaml";
 import { REPO, listRepoFiles } from "./source-scan.mjs";
 import { loadGraph } from "./dep-report.mjs";
+import { inShard, parseShard } from "../desktop/test/smoke.mjs";
 import { assignShards, discover, rootTestNeedsChromium, unweightedFiles } from "./run-tests.mjs";
 
 const workflow = parse(readFileSync(join(REPO, ".github/workflows/ci.yml"), "utf8"));
@@ -21,6 +22,15 @@ const smoke = workflow.jobs["desktop-smoke"];
 assert.equal(smoke.needs, "changes");
 assert.equal(smoke["runs-on"], "ubuntu-24.04");
 assert.equal(smoke["timeout-minutes"], 90);
+const smokeCount = smoke.strategy.matrix.shard.length;
+assert.deepEqual(smoke.strategy.matrix.shard, Array.from({ length: smokeCount }, (_, index) => index + 1));
+assert.equal(smoke.strategy["fail-fast"], false);
+assert.equal(smoke.name, `Desktop smoke (\${{ matrix.shard }}/${smokeCount})`);
+assert.ok(smoke.steps.at(-1).run.includes(`--shard "\${{ matrix.shard }}/${smokeCount}"`));
+for (let position = 0; position < 200; position++) {
+  assert.equal(smoke.strategy.matrix.shard.filter((index) => inShard(position, { index, total: smokeCount })).length, 1);
+}
+for (const bad of ["0/3", "4/3", "1", "", undefined]) assert.throws(() => parseShard(bad));
 assert.equal(smoke.if, "needs.changes.outputs.desktop == 'true' && needs.changes.outputs.tested != 'true'");
 assert.equal(changes.outputs.desktop, "${{ steps.classify.outputs.desktop }}");
 assert.equal(checks.steps.find((s) => s.run === "node tools/build-preload.mjs && node tools/check-preload.mjs").if, undefined);
@@ -28,7 +38,7 @@ for (const s of checks.steps.filter((s) => /^node build\.mjs|playwright@/.test(s
   assert.equal(s.if, "needs.changes.outputs.app == 'true'");
 }
 assert.deepEqual(rootShards, Array.from({ length: shardCount }, (_, index) => index + 1));
-assert.equal(shardCount, 8);
+assert.equal(shardCount, 10);
 assert.equal(tests.name, `Tests (\${{ matrix.shard }}/${shardCount})`);
 assert.equal(tests.strategy["fail-fast"], false);
 assert.equal(tests.needs, "changes");
@@ -101,7 +111,9 @@ assert.equal(individual.if, "needs.changes.outputs.root_due == 'true'");
 assert.deepEqual(individual.env, {
   GH_TOKEN: "${{ github.token }}",
   ROOT_TESTS: "${{ needs.changes.outputs.root_due }}",
-  ROOT_SHARDS: String(shardCount)
+  ROOT_SHARDS: String(shardCount),
+  SMOKE_DUE: "${{ needs.desktop-smoke.result != 'skipped' }}",
+  SMOKE_SHARDS: String(smokeCount)
 });
 assert.equal(step.env.SMOKE, "${{ needs.desktop-smoke.result }}");
 assert.equal(step.env.DESKTOP, "${{ needs.changes.outputs.desktop }}");
@@ -254,14 +266,19 @@ if (bash) {
   const unsettled = rootJobs.map((job, index) => index === 1 ? job.replace("\tsuccess", "\t") : job);
   const pendingFirstFailedSecond = rootJobs.map((job, index) =>
     index === 0 ? job.replace("\tsuccess", "\t") : index === 1 ? job.replace("success", "failure") : job);
-  for (const { jobs, later, apiStatus = "0", laterStatus, pass, reads, error } of [
+  const smokeJobs = shardJobs("Desktop smoke", smokeCount);
+  for (const { jobs, later, apiStatus = "0", laterStatus, pass, reads, error, smokeDue = false } of [
+    { jobs: rootJobs, smokeDue: true, pass: false, reads: 12, error: `Desktop smoke (1/${smokeCount}) must have exactly one successful job (found: missing)` },
+    { jobs: [...rootJobs, ...smokeJobs], smokeDue: true, pass: true, reads: 1 },
+    { jobs: [...rootJobs, ...smokeJobs.slice(1)], later: [...rootJobs, ...smokeJobs], smokeDue: true, pass: true, reads: 2 },
+    { jobs: [...unsettled, smokeJobs[0].replace("success", "cancelled"), ...smokeJobs.slice(1)], smokeDue: true, pass: false, reads: 1, error: `Desktop smoke (1/${smokeCount}) must have exactly one successful job (found: cancelled)` },
     { jobs: unsettled, later: rootJobs, pass: true, reads: 2 },
     { jobs: [rootJobs[0], ...rootJobs.slice(2)], later: rootJobs, pass: true, reads: 2 },
-    { jobs: unsettled, pass: false, reads: 12, error: "Tests (2/8) must have exactly one successful job (found: pending)" },
+    { jobs: unsettled, pass: false, reads: 12, error: "Tests (2/10) must have exactly one successful job (found: pending)" },
     { jobs: [...rootJobs.slice(1), rootJobs[0].replace("success", "failure")], later: rootJobs, pass: false, reads: 1 },
     {
       jobs: pendingFirstFailedSecond, later: rootJobs, pass: false, reads: 1,
-      error: "Tests (2/8) must have exactly one successful job (found: failure)"
+      error: "Tests (2/10) must have exactly one successful job (found: failure)"
     },
     { jobs: rootJobs, pass: true },
     { jobs: [rootJobs[0].replace("\t1\tsuccess", "\t2\tsuccess"), ...rootJobs], pass: true },
@@ -276,7 +293,7 @@ if (bash) {
     { jobs: rootJobs, apiStatus: "1", laterStatus: "0", pass: true, reads: 2 },
     {
       jobs: rootJobs, apiStatus: "1", later: unsettled, laterStatus: "0", pass: false, reads: 12,
-      error: "Tests (2/8) must have exactly one successful job (found: pending)"
+      error: "Tests (2/10) must have exactly one successful job (found: pending)"
     }
   ]) {
     const mock = 'gh() { echo MOCK_READ >&2; printf "%s\\n" "$MOCK_JOBS"; return "$MOCK_STATUS"; }\n' +
@@ -285,7 +302,7 @@ if (bash) {
       env: {
         ...process.env, MOCK_JOBS: jobs.join("\n"), MOCK_STATUS: apiStatus, ...(later && { MOCK_LATER: later.join("\n") }),
         ...(laterStatus !== undefined && { MOCK_STATUS_LATER: laterStatus }),
-        ROOT_TESTS: "true", ROOT_SHARDS: String(shardCount)
+        ROOT_TESTS: "true", ROOT_SHARDS: String(shardCount), SMOKE_DUE: String(smokeDue), SMOKE_SHARDS: String(smokeCount)
       },
       encoding: "utf8",
       timeout: 15000
