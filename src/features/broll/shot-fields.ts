@@ -83,6 +83,10 @@ export function submitShotName(to: ShotSubmit, input: HTMLInputElement | HTMLTex
   const missed = !!now?.rowId && target?.id === to.id && target.name !== now.name;
   const stored = !to.shared || missed ? null : now?.name ?? "";
   const told = replacing(input, stored, to.notices, cappedText(text, BROLL_NAME_MAX) || stored || "");
+  // why: a line a co-writer moved keeps its words, and a rename still aimed at its old place is refused for good
+  if (to.shared && now?.rowId && target?.id === to.id) {
+    Object.assign(target, { rowId: now.rowId, ordinal: now.ordinal, markerless: now.markerless });
+  }
   const unlined = to.shared && !!now && !now.rowId && !!target?.rowId && target.id === to.id;
   const wrote = to.drafts.submit(to.box, to.id, text, unlined ? () => {
     if (!to.quiet) to.notices.show("This shot is no longer in the script, so its name was not changed.", "warn");
