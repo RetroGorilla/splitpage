@@ -393,3 +393,67 @@ test("Writer applies text size from another tab while it is open", (t) => {
     writerControls().closeWriter();
   }
 });
+
+const SWITCHES = [
+  ["hide-shot", "Hide filmed beats", () => viewFlags().hideShot()],
+  ["rundown-min", "the rundown strip", () => document.getElementById("rundown").classList.contains("is-min")],
+  ["prompter-mirror", "Mirror", () => prompterControls().mirror()],
+  ["prompter-flip", "Flip", () => prompterControls().flip()],
+  ["prompter-scene", "One beat at a time", () => prompterControls().beatMode()]
+];
+const flip = (id, on) => {
+  const input = document.getElementById("settings-" + id);
+  input.checked = on;
+  input.dispatchEvent(new window.Event("change", { bubbles: true }));
+};
+const switched = (id) => document.getElementById("settings-" + id).checked;
+function unstorable(t) {
+  localStorage.clear();
+  window.__settingsTest.open();
+  const broken = t.mock.method(window.Storage.prototype, "setItem", () => { throw new Error("full"); });
+  t.after(() => {
+    broken.mock.restore();
+    window.__settingsTest.open();
+    for (const [id] of SWITCHES) flip(id, false);
+    window.__settingsTest.close();
+    localStorage.clear();
+  });
+}
+
+for (const [id, name, screen] of SWITCHES) {
+  test(name + " that cannot be stored still holds in this tab, and every place shows it", (t) => {
+    unstorable(t);
+    flip(id, true);
+    assert.equal(screen(), true, "on screen");
+    assert.equal(switched(id), true, "in Settings");
+  });
+}
+
+test("reopening Present keeps the switches that could not be stored", (t) => {
+  const scroll = window.Element.prototype.scrollIntoView;
+  window.Element.prototype.scrollIntoView = () => {};
+  t.after(() => { window.Element.prototype.scrollIntoView = scroll; });
+  unstorable(t);
+  for (const [id] of SWITCHES) flip(id, true);
+  window.__settingsTest.close();
+  const prompter = prompterControls();
+  for (let opening = 0; opening < 2; opening++) {
+    prompter.openPrompter();
+    assert.deepEqual(SWITCHES.map(([, , screen]) => screen()), Array(5).fill(true));
+    prompter.closePrompter();
+  }
+});
+
+test("another tab's later choice replaces one this tab could not store", (t) => {
+  localStorage.clear();
+  const broken = t.mock.method(window.Storage.prototype, "setItem", () => { throw new Error("full"); });
+  preferences().setRundownMin(true);
+  broken.mock.restore();
+  assert.equal(preferences().rundownMin(), true);
+  for (const value of ["1", "0"]) {
+    localStorage.setItem("splitpage-rundown-min", value);
+    window.dispatchEvent(new window.StorageEvent("storage", { key: "splitpage-rundown-min", newValue: value }));
+    assert.equal(document.getElementById("rundown").classList.contains("is-min"), value === "1");
+  }
+  localStorage.clear();
+});

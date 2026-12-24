@@ -239,7 +239,18 @@ export function createPreferences(ports: PreferencePorts): Preferences {
   const names = new Map<string, PreferenceName>();
   (Object.keys(KEYS) as PreferenceName[]).forEach(function (name) { names.set(KEYS[name], name); });
 
+  // why: a choice the browser cannot store still holds in this tab, until the stored value changes under it
+  const unstored = new Map<string, { readonly value: string | null; readonly over: string | null }>();
+
   function read(key: string): string | null {
+    const found = stored(key), held = unstored.get(key);
+    if (!held) return found;
+    if (held.over === found) return held.value;
+    unstored.delete(key);
+    return found;
+  }
+
+  function stored(key: string): string | null {
     try {
       const found = ports.storage();
       if (!found) return null;
@@ -254,12 +265,13 @@ export function createPreferences(ports: PreferencePorts): Preferences {
       if (!found) return false;
       if (value === null) found.removeItem(key);
       else found.setItem(key, value);
+      unstored.delete(key);
       return true;
     } catch (e) { return false; }
   }
 
   function announce(key: string, value: string | null): void {
-    put(key, value);
+    if (!put(key, value)) unstored.set(key, { value, over: stored(key) });
     try { ports.announce({ key: key, value: value }); } catch (e) { }
   }
 
