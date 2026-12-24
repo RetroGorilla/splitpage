@@ -620,7 +620,7 @@
           </div>
         </div>
         <button id="pp-voice" type="button" class="pp-btn"><svg class="pp-icon" aria-hidden="true"><use href="#i-mic"/></svg><span class="pp-lamp" aria-hidden="true"></span><span class="pp-voice-label">Follow My Voice</span></button>
-        <select id="pp-mic" class="pp-select" aria-label="Microphone for Follow My Voice" title="Microphone for Follow My Voice" hidden></select>
+        <select id="pp-mic" class="pp-select ui-select" aria-label="Microphone for Follow My Voice" title="Microphone for Follow My Voice" hidden></select>
         <button id="pp-skip-shot" type="button" class="pp-btn" aria-pressed="false" title="Leave out the beats already marked Filmed"><svg class="pp-icon" aria-hidden="true"><use href="#i-eye-off"/></svg><span class="pp-btn-label">Skip filmed</span></button>
       </div>
       <div class="pp-group pp-rig">
@@ -723,7 +723,7 @@
         <button type="button" class="btn" id="file-conflict-reload">Load the newer file</button>
         <button type="button" class="btn" id="file-conflict-merge" hidden>Merge them</button>
         <button type="button" class="btn" id="file-conflict-copy">Save as a copy</button>
-        <button type="button" class="btn btn-accent" id="file-conflict-overwrite">Overwrite it</button>
+        <button type="button" class="btn btn-danger" id="file-conflict-overwrite">Overwrite it</button>
       </div>
     </div>
   </div>
@@ -970,7 +970,7 @@
       </div>
       <div class="broll-page-actions">
         <label class="broll-page-group-pick">Group
-          <select id="broll-page-group">
+          <select id="broll-page-group" class="ui-select">
             <option value="location">Location</option>
             <option value="scene">Beat</option>
             <option value="person">Person</option>

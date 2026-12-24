@@ -185,7 +185,7 @@
     transition: transform var(--dur-fast) var(--ease-standard),
                 background var(--dur-fast) var(--ease-standard);
   }
-  .mi-switch[aria-checked="true"] .mi-switch-track { background: var(--visual); }
+  .mi-switch[aria-checked="true"] .mi-switch-track { background: var(--text); }
   .mi-switch[aria-checked="true"] .mi-switch-thumb { transform: translateX(12px); background: var(--bg); }
   .mi-switch .mi-keys { margin-left: 0; }
 

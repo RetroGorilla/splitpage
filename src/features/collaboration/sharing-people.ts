@@ -5,7 +5,7 @@ import { mountOwnership, ownershipMessage } from "./ownership.ts";
 import type { OwnershipAction, SharedPopoverPorts } from "./ports.ts";
 
 function roles(label: string, level: ShareableRole = "editor", attributes = "") {
-  return '<select aria-label="' + escapeHtml(label) + '" ' + attributes + '>' +
+  return '<select class="ui-select" aria-label="' + escapeHtml(label) + '" ' + attributes + '>' +
     '<option value="editor"' + (level === "editor" ? " selected" : "") + '>Editor</option>' +
     '<option value="viewer"' + (level === "viewer" ? " selected" : "") + '>Viewer</option></select>';
 }
@@ -20,7 +20,7 @@ export function mountSharingPeople(host: HTMLElement, { people: request, ownersh
         <div data-version-naming></div>
         <div data-ownership hidden></div>
         <div data-sharing-members hidden>
-        <label>Join policy <select data-policy>
+        <label>Join policy <select class="ui-select" data-policy>
           <option value="link">Link</option><option value="approval">Approval</option><option value="members">Members only</option>
         </select></label>
         <h3>Account members</h3><div data-members></div>

@@ -92,7 +92,7 @@ export function createPostSheetViews(given: TagSheetPorts): TagSheetViewSet {
     }
     const category = spec.addCategory
       ? '<input type="hidden" name="cat" value="' + escapeHtml(spec.addCategory) + '">'
-      : '<select name="cat" class="ev-field" aria-label="Category">' + TAG_CATEGORIES.filter(cat => POST_CATEGORIES.includes(cat.id))
+      : '<select name="cat" class="ui-select" aria-label="Category">' + TAG_CATEGORIES.filter(cat => POST_CATEGORIES.includes(cat.id))
         .map(cat => '<option value="' + escapeHtml(cat.id) + '">' + escapeHtml(cat.plural) + '</option>').join("") + '</select>';
     return '<form class="add-form" data-add-form>' +
       '<input type="text" class="sheet-add-name ev-field" name="name" data-add-first maxlength="80" placeholder="Asset name (e.g. LUT grade, sponsor graphic)…" aria-label="Asset name">' +
