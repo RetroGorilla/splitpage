@@ -58,6 +58,19 @@ function decisionFor(dialogSpec: UnsavedDialogSpec, choice: number) {
   return dialogSpec.decisions[choice] || "cancel";
 }
 
-export type { unsavedTitles, unsavedDialogFor, decisionFor };
+function stillCopyingDialog(): MessageBoxSyncOptions {
+  return {
+    type: "warning",
+    buttons: ["Wait", "Quit anyway"],
+    defaultId: 0,
+    cancelId: 0,
+    noLink: true,
+    title: "Splitpage",
+    message: "Splitpage is still copying files.",
+    detail: "Wait finishes the copies, then quits. Quit anyway stops copying. Completed copies stay; some files may not open from the saved script."
+  };
+}
 
-module.exports = { unsavedTitles, unsavedDialogFor, decisionFor };
+export type { unsavedTitles, unsavedDialogFor, decisionFor, stillCopyingDialog };
+
+module.exports = { unsavedTitles, unsavedDialogFor, decisionFor, stillCopyingDialog };

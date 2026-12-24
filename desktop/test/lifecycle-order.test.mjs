@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const desktop = path.join(here, "..");
 const MAIN = stripTypeScriptTypes(fs.readFileSync(path.join(desktop, "main.ts"), "utf8"));
-const EXPOSED = ["createTabWindow", "createTab", "tabs", "windowsById", "pendingDraftFlushes", "initDraftStore", "persistShellState", "requestCloseTab", "registerActivate", "desktopState", "fileCopies", "relaySetup", "routeOpenPath", "flushPendingPayload", "registerDocumentIpc", "finishLaunchRestore", "fileIds", "restoreSessionAtLaunch", "activateTab", "moveTabToWindow", "shellStateForWindow", "cycleTab", "savePicks", "buildMenu", "unreachableTabs"];
+const EXPOSED = ["createTabWindow", "createTab", "tabs", "windowsById", "pendingDraftFlushes", "initDraftStore", "persistShellState", "requestCloseTab", "registerActivate", "desktopState", "fileCopies", "relaySetup", "routeOpenPath", "flushPendingPayload", "registerDocumentIpc", "finishLaunchRestore", "fileIds", "restoreSessionAtLaunch", "activateTab", "moveTabToWindow", "shellStateForWindow", "cycleTab", "savePicks", "buildMenu", "unreachableTabs", "tabCommands"];
 const { fileFingerprint } = require(path.join(desktop, "file-service.ts"));
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -103,6 +103,7 @@ function loadMain(world) {
     return win;
   }
   BrowserWindow.getAllWindows = () => windows.filter((w) => !w.destroyed);
+  BrowserWindow.getFocusedWindow = () => null;
 
   function WebContentsView() {
     const view = { webContents: makeContents(), setBackgroundColor: noop, setBounds: noop, setVisible: noop };
@@ -156,7 +157,7 @@ function loadMain(world) {
 
   const electron = loose({
     app, BrowserWindow, WebContentsView, dialog,
-    ipcMain: loose({}), Menu: loose({ buildFromTemplate: (template) => { world.menu = template; } }), protocol: loose({}), net: loose({}), shell: loose({}),
+    ipcMain: loose({}), Menu: loose({ buildFromTemplate: (template) => { world.menu = template; return { popup() {} }; } }), protocol: loose({}), net: loose({}), shell: loose({}),
     session: loose({}), nativeTheme: loose({ shouldUseDarkColors: false }),
     screen: loose({ getAllDisplays: () => [] })
   });
@@ -1380,6 +1381,115 @@ test("closing an untitled tab and cancelling keeps it", async (w) => {
   await wait(50);
   assert.deepEqual(w.entries, [ASK_ONE_TAB]);
   assert.equal(w.main.tabs.has(w.idOf("T1")), true);
+});
+
+function tabMenuOf(w) {
+  w.main.buildMenu();
+  const submenu = w.menu.find((menu) => menu.label === "Tab").submenu;
+  const items = submenu.flatMap((item) => [item, ...(Array.isArray(item.submenu) ? item.submenu : [])]);
+  return (label) => items.find((item) => item.label === label);
+}
+
+function closeOthersOf(w, tab) {
+  w.main.tabCommands.showTabMenu(tab.id);
+  assert.deepEqual(w.menu.map((item) => item.label), ["Close", "Close others"]);
+  w.menu[1].click();
+}
+
+const openFiles = (w, rec) => rec.tabIds.map((id) => w.main.tabs.get(id).source.absPath && path.basename(w.main.tabs.get(id).source.absPath));
+
+test("Ctrl+1 to Ctrl+8 go to that tab and Ctrl+9 to the last one", async (w) => {
+  const rec = w.window();
+  const tabs = ["T1", "T2", "T3"].map((tag) => w.tab(rec, tag));
+  const item = tabMenuOf(w);
+  for (const [label, key, at] of [["Tab 1", "1", 0], ["Tab 3", "3", 2], ["Tab 2", "2", 1], ["Tab 8", "8", 1], ["Last Tab", "9", 2]]) {
+    assert.equal(item(label).accelerator, "CmdOrCtrl+" + key);
+    item(label).click();
+    assert.equal(rec.activeTabId, tabs[at].id, label);
+  }
+});
+
+test("reopening brings back closed files one at a time, newest first, and skips a tab that never had one", async (w) => {
+  const rec = w.window();
+  const second = path.join(w.userData, "second.md");
+  fs.writeFileSync(second, "# second\n");
+  w.tab(rec, "T1");
+  const first = w.tab(rec, "F1", { file: w.existing });
+  const next = w.tab(rec, "F2", { file: second });
+  const untitled = w.tab(rec, "U");
+  for (const tab of [first, next, untitled]) {
+    w.main.requestCloseTab(tab.id);
+    await wait(50);
+  }
+  assert.equal(rec.tabIds.length, 1);
+  const reopen = tabMenuOf(w)("Reopen Closed Tab");
+  assert.equal(reopen.accelerator, "CmdOrCtrl+Shift+T");
+  reopen.click();
+  assert.deepEqual(openFiles(w, rec).filter(Boolean), ["second.md"]);
+  reopen.click();
+  assert.deepEqual(openFiles(w, rec).filter(Boolean), ["second.md", "present.md"]);
+  const count = rec.tabIds.length;
+  reopen.click();
+  assert.equal(rec.tabIds.length, count);
+  assert.equal(w.notices.length, 0);
+});
+
+test("reopening goes to a file that is open again, and says so when the file has gone", async (w) => {
+  const rec = w.window();
+  w.tab(rec, "T1");
+  const lost = path.join(w.userData, "lost.md");
+  fs.writeFileSync(lost, "# lost\n");
+  const gone = w.tab(rec, "G", { file: lost });
+  const closed = w.tab(rec, "F", { file: w.existing });
+  for (const tab of [gone, closed]) {
+    w.main.requestCloseTab(tab.id);
+    await wait(50);
+  }
+  fs.rmSync(lost);
+  const again = w.tab(rec, "F again", { file: w.existing });
+  w.main.activateTab(rec.tabIds[0]);
+  const reopen = tabMenuOf(w)("Reopen Closed Tab");
+  const count = rec.tabIds.length;
+  reopen.click();
+  assert.equal(rec.activeTabId, again.id);
+  assert.equal(rec.tabIds.length, count);
+  w.main.finishLaunchRestore();
+  await wait(50);
+  reopen.click();
+  await wait(50);
+  assert.equal(rec.tabIds.length, count);
+  assert.equal(w.notices.at(-1).options.message, "Could not open lost.md.");
+  assert.match(w.notices.at(-1).options.detail, /moved or deleted/);
+});
+
+for (const answer of ["cancel", "discard"]) {
+  test(`Close others asks once for the unsaved ones, and ${answer === "cancel" ? "cancelling keeps them all" : "leaving closes them"}`, async (w) => {
+    const rec = w.window();
+    const tabs = [w.tab(rec, "T1", { dirty: true }), w.tab(rec, "T2"), w.tab(rec, "T3", { dirty: true })];
+    w.main.activateTab(tabs[0].id);
+    w.answers.push(answer);
+    w.start();
+    closeOthersOf(w, tabs[1]);
+    await wait(50);
+    assert.equal(w.dialogs.length, 1);
+    assert.equal(w.dialogs[0].options.message, "You have unsaved changes in 2 documents");
+    assert.deepEqual(rec.tabIds, answer === "cancel" ? tabs.map((tab) => tab.id) : [tabs[1].id]);
+    if (answer === "discard") {
+      assert.equal(rec.activeTabId, tabs[1].id);
+      assert.ok(w.entries.includes("draft discard [T1,T3] leave-without-saving"));
+    }
+  });
+}
+
+test("the tab strip is told when its window stops and starts being the active one", async (w) => {
+  const rec = w.window();
+  w.tab(rec, "T1");
+  rec.win.emit("blur");
+  assert.equal(w.main.shellStateForWindow(rec.id).behind, true);
+  assert.equal(w.sent.at(-1).channel, "splitpage:tabstrip-state");
+  assert.equal(w.sent.at(-1).payload.behind, true);
+  rec.win.emit("focus");
+  assert.equal("behind" in w.main.shellStateForWindow(rec.id), false);
 });
 
 test("closing the last tab closes its window", async (w) => {
