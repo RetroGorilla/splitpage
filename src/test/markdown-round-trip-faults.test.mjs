@@ -57,6 +57,8 @@ test('"!" before a link is not read as a picture', () => {
   const cells = [['go!<a href="https://example.com/x" target="_blank" rel="noopener">here</a>', ""]];
   roundTrips(cells);
   for (const write of Object.values(exports)) assert.equal(shown(write(documentOf(cells))).querySelector("img"), null);
+  const links = [['<a href="https://example.com/x" target="_blank" rel="noopener">go!</a><a href="https://example.com/y" target="_blank" rel="noopener">on</a>', ""]];
+  for (const write of Object.values(exports)) assert.match(write(documentOf(links)), /\[go!\]\(/);
 });
 
 test("blank lines in a cell come back as many as there were", () => {

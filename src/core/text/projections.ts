@@ -329,7 +329,7 @@ export function escapeCommonMark(cell: CellInput, options: { readonly scriptCell
       if (r.atom) return r;
       const chars = Array.from(r.text), link = runs[at + 1]?.marks.href;
       // why: "!" before a link's "[" would make the link a picture.
-      const bang = !!options.scriptCell && !!link && link !== r.marks.href;
+      const bang = !!options.scriptCell && !!link && !r.marks.href;
       const text = chars.map(function (c, i) {
         const escaped = cmEscapes(c, chars[i - 1], chars[i + 1], r) || c === "`" && ticks ||
           !!options.scriptCell && c === "&" && CM_ENTITY.test(chars.slice(i, i + 40).join("")) || c === "!" && bang && i === chars.length - 1;
