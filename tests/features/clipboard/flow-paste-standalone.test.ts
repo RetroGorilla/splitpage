@@ -21,7 +21,7 @@ function expectedRow(id: string, audioText: string, extra: Record<string, unknow
 }
 
 function expectedDocument(rows: readonly Record<string, unknown>[], extra: Record<string, unknown> = {}): Record<string, unknown> {
-  return { schema: 2, title: "", docId: "d00000000000000000000000000000000", rows,
+  return { schema: 3, title: "", docId: "d00000000000000000000000000000000", rows,
     comments: [], people: [], productionTags: [], brollShots: [], wordsPerMinute: 150, rev: 0, ...extra };
 }
 
