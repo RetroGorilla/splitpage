@@ -9,7 +9,7 @@ This release closes many ways to lose words while saving, merging, leaving a
 shared script, using version history or typing on a phone. Phones and tablets are much
 easier to work on, Present can jump to any beat, and **Compact beats** fits more
 of the script on screen. The screen is tidier too: the rundown starts as a thin
-line, and the formatting toolbar no longer covers your words.
+line, and the formatting toolbar no longer covers the line you are typing on.
 
 ### Added
 - **Compact beats**, a switch in **Settings > Editor**, the command menu and the
@@ -24,7 +24,6 @@ line, and the formatting toolbar no longer covers your words.
 - Desktop: Ctrl+1 to Ctrl+9 go to a tab, Ctrl+Shift+T reopens a closed tab, a
   right-click on a tab offers **Close** and **Close others**, and a right-click on
   empty space in a script opens a menu.
-- **F11** enters and leaves full screen in the desktop app.
 - In a shared script, Alt+Up and Alt+Down now move beats from a Visual box in
   Split too.
 
@@ -33,8 +32,8 @@ line, and the formatting toolbar no longer covers your words.
 **Look and layout**
 - The rundown starts as a thin line under the top bar; click it for the full
   strip. A choice you made before is kept.
-- In **Split**, the formatting toolbar sits above the text box instead of over
-  your words.
+- In **Split**, the formatting toolbar sits above the text box and no longer
+  covers the line you are typing on.
 - Beat numbers are written one way, `A.1`, everywhere.
 - **Visual** and **Audio** column headers are coloured and underlined.
 - Buttons that discard work or cut someone off are red, switches are dark or light
@@ -54,8 +53,8 @@ line, and the formatting toolbar no longer covers your words.
   window looks like the rest of the app.
 
 **Speed**
-- Opening and closing side panels, going into and out of Present and searching
-  the command menu are faster on long scripts.
+- Opening and closing side panels and searching the command menu are faster on
+  long scripts.
 - Autosaving and opening scripts with many pictures pause less.
 
 **Writing, shared scripts and Present**
@@ -83,9 +82,8 @@ line, and the formatting toolbar no longer covers your words.
   they belong to, unsaved words stay within reach when the file is deleted or
   replaced, a reload reopens that tab's script, and the tab asks before it closes
   during a save.
-- Replacing a script while a slow save runs no longer leaves your latest words
-  out of the file, puts the older script back over a newer one or ignores
-  Ctrl+S in the new script.
+- Replacing a script while a slow save runs no longer puts the older script back
+  over a newer one or ignores Ctrl+S in the new script.
 - When two browser tabs save the same file at the same moment, the second one
   now shows that the file changed, instead of both saying "Saved" and one tab's
   words being lost.
@@ -112,14 +110,13 @@ line, and the formatting toolbar no longer covers your words.
   file is reloaded, an earlier version is restored or the script is shared.
 - Saving now includes the name you are typing in **Edit tag**, and closing asks
   first.
-- A `B-roll:` line you are still in when its script is closed or replaced stays
-  linked to its shot.
+- A `B-roll:` line you are still in when you open another script or leave a
+  shared one stays linked to its shot.
 - Splitpage now tells you when the browser blocks a save, when **Save a copy…**
   is waiting for an earlier save and when a shared script could not be saved on
   this device.
-- A save that waits for another tab to finish with a file of the same name stays
-  unsaved and is tried again, and a first Save asks again if the chosen file
-  changes before it finishes.
+- A first Save or **Save As** now asks again if the chosen file changes before it
+  finishes.
 - Open Version history lists update when another tab stores a version.
 - **Export app data…** includes versions that could not be stored.
 - A damaged script file with repeated or unreadable internal numbering keeps its
@@ -177,8 +174,9 @@ line, and the formatting toolbar no longer covers your words.
 - A co-writer's save is no longer replaced without a word by the box you are
   typing in: notes are merged, and one-line boxes say what yours replaced. Two
   notes written for the same thumbnail are both kept.
-- A word you are composing with an input method or phone keyboard is no longer
-  lost, and typing no longer stops, when a co-writer deletes that beat.
+- When a co-writer deletes the beat where you are composing a word with an input
+  method or phone keyboard, typing no longer stops. A word in Audio is kept; in
+  Visual, a notice says it was discarded.
 - Words composed with characters a script does not store, such as the zero-width
   space on a Khmer keyboard, are kept and no longer stop typing.
 - A picture the server refuses is now reported. Removing pictures from a full
@@ -219,7 +217,8 @@ line, and the formatting toolbar no longer covers your words.
   with a comment can be pasted back, and Backspace in a blank beat no longer eats
   the text above it.
 - Typed words stay where the caret was after closing Find in the Writer, and a
-  beat that becomes Filmed no longer collapses while you type in it.
+  beat that becomes Filmed no longer collapses while you type in it with **Hide
+  filmed beats** on.
 - Words in angle brackets are no longer removed from notes, names, paths,
   packaging words and comment details.
 - Keys next to a tag or B-roll label work as they do next to plain text, and you
@@ -229,9 +228,10 @@ line, and the formatting toolbar no longer covers your words.
 - Pasting a very long text into the Writer no longer freezes the app, and typing
   in Find stays responsive on very large scripts.
 - A line break at the end of a cell is stored once, dragged text moves instead of
-  copying, and Ctrl+Backspace and Ctrl+Delete join beats.
-- Backspace and Delete at a scene header in Split ask twice and remove the header
-  again.
+  copying, and Ctrl+Backspace and Ctrl+Delete join beats at a beat's start or
+  end, as the plain keys do.
+- Backspace and Delete at a scene header in Split work again: the first press
+  asks, the second removes the header.
 - The page follows the caret as a typed line wraps past the bottom of the window,
   and the caret no longer jumps back just after it is moved. Ctrl+A, Page Up and
   Page Down right after correcting a letter keep the new selection or place.
@@ -249,7 +249,8 @@ line, and the formatting toolbar no longer covers your words.
 
 **Production, galleries and imports**
 - Item notes stop at 2,000 characters and say so, instead of losing the end.
-  Undo works on Scene prep notices and in an item's notes and file path.
+  Undo works on Scene prep notices, and Ctrl+Z works inside an item's Notes and
+  File path boxes.
 - When one of several dropped or pasted pictures cannot be read or stored, the
   others are still added.
 - The picture window and its buttons stay put while a co-writer types.
@@ -279,7 +280,8 @@ line, and the formatting toolbar no longer covers your words.
 - A Markdown export shows what you typed: lines that start with a dash, a number
   or `>` no longer turn into lists or quotes. Importing it again keeps blank lines
   and leaves sound cues upright.
-- Exports leave out comments on archived beats. Two-column Markdown, CSV and
+- Exports other than **Splitpage** and SplitShare copies leave out comments on
+  archived beats. Two-column Markdown, CSV and
   Excel carry video links and file names, two-column Markdown keeps every gallery
   picture, and Word and Markdown warn when pictures are missing.
 - Opening an export again keeps italic "Visual —" dialogue in Audio, spoken
@@ -292,15 +294,15 @@ line, and the formatting toolbar no longer covers your words.
 **Getting around**
 - Present works from the Writer, going back to Split keeps your place, and side
   panels and the comment box no longer move you. The Production and Prep counts
-  match what they list, and a new name is used as soon as you change it.
+  match what they list, and when you change your name, later edits are signed
+  with the new one.
 - Production and Post lists keep the keyboard when they update, and Esc and Tab
   keep working in dialogs. The "changed on disk" message and its merge review
   take the keyboard and give the caret back.
 - Follow My Voice says what is wrong when it cannot start, hears nothing from the
   chosen microphone or cannot find your words in the script.
 - A new notice always comes into view.
-- Switching views keeps the keyboard, Esc closes scene renaming at once, and the
-  "changed on disk" message leaves open menus and drafts as they were.
+- Switching views keeps the keyboard, and Esc closes scene renaming at once.
 - The tour opens in the script view, skips steps with nothing to point at, and its
   buttons are no longer covered.
 - Command menu export entries follow changes made while it is open.
@@ -363,7 +365,9 @@ line, and the formatting toolbar no longer covers your words.
 
 ### For relay operators
 - Update the relay to get the new picture limit, which counts only the pictures a
-  script uses, and live updates of shared version history.
+  script uses, and live updates of shared version history. The new limit does not
+  apply to older shared scripts, which keep the old count until they are
+  upgraded.
 
 ## 0.9.1 — 2026-12-22
 

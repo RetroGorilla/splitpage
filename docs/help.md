@@ -296,7 +296,7 @@ last export (including **Production** and **Post** CSVs).
 | B-roll list | `.pdf`, `.xlsx`, `.csv` | Shots, beat, props, reshoot flags, note lines (PDF keeps current grouping) |
 
 PDF, Word, Markdown, spreadsheets and plain text leave out comments that are only
-on archived beats. A **Splitpage** copy keeps them.
+on archived beats. **Splitpage** and **SplitShare** copies keep them.
 
 PDF, Word, Markdown and plain text show Post links and relative paths in full.
 For absolute file paths, they show only the file name.
@@ -327,11 +327,12 @@ Collaboration uses a self-hosted relay — see the
   files stay per device. A script can share up to 200 MB of pictures at a time;
   if it is full, remove some and the waiting ones are shared (older relays
   and older shared scripts still count removed pictures).
-- *Typing together:* if a co-writer saves a note while you are typing in it, both
-  are kept; a one-line box says what yours replaced. If a co-writer deletes the
-  beat you are typing in, narration you typed or composed stays in the script
-  beside where it was. Text composed in its Visual is discarded, and a notice
-  tells you.
+- *Typing together:* if a co-writer saves a note while you are typing in it,
+  both versions are kept. In a one-line box such as a name or title, yours is
+  saved and a notice says what it replaced. If a co-writer deletes the beat you
+  are typing in, the narration you are typing stays in the script beside where
+  the beat was. What you typed in its Visual goes with the beat; a word your
+  keyboard had not finished there is discarded, and a notice tells you.
 - *Seeing others:* another person's name shows beside their cursor while they
   type or move, then fades; point at the cursor to see it again. If they click
   outside the script, their cursor turns dotted and stays for up to 30 seconds.
@@ -347,8 +348,7 @@ Collaboration uses a self-hosted relay — see the
 - *Shared history* (**File ▸ Version history…**): browse relay versions,
   **Show changes** diffs, named versions (**Editors can name versions**), and
   **Restore for everyone** (owner, or account Editors if enabled — saves a
-  **Before restore** backup and clears Undo for everyone). If a restore removes
-  words you had just typed, you are offered them to **Put it back**.
+  **Before restore** backup and clears Undo for everyone).
 - *Exit:* **Save a copy…** makes an independent local copy; **Leave** removes
   this device only; **Stop sharing** (owner, online) ends sharing for everyone
   while keeping your local work.
