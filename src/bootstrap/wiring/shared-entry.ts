@@ -14,6 +14,7 @@ import type { FileConflict } from "../../application/save/file-conflict.ts";
 import { sharedCommandRefusalNotice } from "./ports/shared-command-notices.ts";
 import { notices } from "./ports/effects.ts";
 import { keepBeforeJoining } from "./not-saved-copies.ts";
+import { forgetCommentDrafts } from "../../features/comments/comments.ts";
 import { openingStatus } from "./ports/transitions.ts";
 import { getEditorName } from "./preferences-owner.ts";
 import { draftResume, flushDraftNow, noteDraftChange } from "./recovery-owners.ts";
@@ -136,7 +137,10 @@ function startSharedEntry(onLeft: () => void) {
           const notSavedTo = !handoff && unsavedEdits() ? fileConflicts().current()?.fileName : undefined;
           const outgoingMark = scriptMark(outgoing);
           tellReplaced = () => {
-            if (!handoff && scriptMark(documentReader.current()) !== outgoingMark) announceOtherScript();
+            if (!handoff && scriptMark(documentReader.current()) !== outgoingMark) {
+              forgetCommentDrafts();
+              announceOtherScript();
+            }
             if (notSavedTo) notices.show(previousNotSaved(notSavedTo), "warn");
             offerKept();
           };

@@ -17,6 +17,7 @@ import { holdSessionCommands, liveSession, onDocumentReplaced, sharedSession } f
 import { documentEntry } from "./ports/document-entry.ts";
 import { entryCapabilities } from "./ports/capabilities.ts";
 import { writeOpenBoxes } from "./ports/open-boxes.ts";
+import { forgetCommentDrafts } from "../../features/comments/comments.ts";
 
 export interface LegacyTransitionPorts {
   readonly live: LiveDocumentPort;
@@ -85,6 +86,8 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     history: ports.history,
     leaving: (outgoing, kept) => {
       if (!kept.reloaded && (!kept.sameId || kept.anotherFile)) unblocking(saveBeforeLeaving);
+      // why: a different file with the same id is another script, and only this step knows the two files apart
+      if (kept.anotherFile) unblocking(forgetCommentDrafts);
       return unblocking(() => leaving?.(outgoing, kept)) ?? Promise.resolve(false);
     }
   });
