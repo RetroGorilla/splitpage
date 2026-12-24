@@ -8,6 +8,7 @@ import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { adoptReplacement, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { forceLeaveSharedSession } from "../bootstrap/wiring/shared-session.ts";
 import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
+import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 
 window.Element.prototype.scrollBy = () => {};
@@ -93,6 +94,52 @@ for (const mode of ["solo", "shared"]) {
       await press("visualText", name, 0, splitCell("r1", "visualText").textContent.length);
       await replaced(mode, "visualText", html, expected, name, show);
       assert.equal(JSON.stringify(currentDocument().brollShots), shots);
+    });
+  }
+}
+
+const writerBeat = () => document.querySelector('#writer-doc .wr-beat[data-id="r1"]');
+const SURFACES = {
+  "Split narration": { field: "audioText", cell: () => splitCell("r1", "audioText") },
+  "Split visual": { field: "visualText", cell: () => splitCell("r1", "visualText") },
+  "Writer narration": { field: "audioText", writer: true, cell: writerBeat }
+};
+
+function typeAtEnd(target, cell, text) {
+  setCellSelection(cell, cell.textContent.length, cell.textContent.length);
+  const range = document.getSelection().getRangeAt(0).cloneRange();
+  const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: text });
+  Object.defineProperty(event, "getTargetRanges", { value: () => [range.cloneRange()] });
+  assert.equal(target.dispatchEvent(event), false);
+}
+
+// why: a keyboard that composes replaces the selection itself, and no key press says which letters it wrote
+async function composeOver(target, text) {
+  const fire = (kind, type, init) => target.dispatchEvent(new window[kind](type, { bubbles: true, ...init }));
+  if (!fire("CompositionEvent", "compositionstart", { cancelable: true, data: "" })) return;
+  fire("CompositionEvent", "compositionupdate", { data: text });
+  fire("InputEvent", "beforeinput", { inputType: "insertCompositionText", isComposing: true, data: text });
+  const selection = document.getSelection(), range = selection.getRangeAt(0), node = document.createTextNode(text);
+  range.deleteContents();
+  range.insertNode(node);
+  selection.collapse(node, text.length);
+  fire("InputEvent", "input", { inputType: "insertCompositionText", isComposing: true, data: text });
+  fire("CompositionEvent", "compositionend", { data: text });
+  await delay(60);
+}
+
+for (const mode of ["solo", "shared"]) for (const [name, { field, writer, cell }] of Object.entries(SURFACES)) {
+  // why: the Visual field saves each key at once, so it never holds typing back
+  for (const typed of field === "visualText" ? [""] : ["", "!"]) {
+    test(`${mode}: composing over a whole tag in ${name}${typed ? " after unsaved typing" : ""} replaces it`, async t => {
+      const show = await open(t, mode, field, MUG);
+      if (writer) writerControls().openWriter();
+      const target = writer ? document.getElementById("writer-doc") : cell();
+      target.focus();
+      if (typed) typeAtEnd(target, cell(), typed);
+      setCellSelection(cell(), 3, 6);
+      await composeOver(target, "x");
+      await replaced(mode, field, MUG + typed, OVER_TAG.typing + typed, "typing", show);
     });
   }
 }
