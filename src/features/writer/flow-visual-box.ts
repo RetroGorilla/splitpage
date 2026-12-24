@@ -329,7 +329,7 @@ export function createFlowVisualBox(ports: FlowVisualBoxPorts) {
   function onClose(): void { close(); }
   function outside(event: Event): void {
     const element = event.target as Node;
-    if ((element as Element).closest?.("#tag-edit-action, .tag-field, #tag-open-hint, #tag-ghost, .who-option, #find-replace, #find-replace-all, .writer-bar .wr-fmt, .writer-bar .link-popover")) return;
+    if ((element as Element).closest?.("#file-conflict-modal, #tag-edit-action, .tag-field, #tag-open-hint, #tag-ghost, .who-option, #find-replace, #find-replace-all, .writer-bar .wr-fmt, .writer-bar .link-popover")) return;
     if (!box.hidden && !box.contains(element) && !button.contains(element) && !note.contains(element)) close(false);
   }
   const listeners: [EventTarget, string, EventListener][] = [

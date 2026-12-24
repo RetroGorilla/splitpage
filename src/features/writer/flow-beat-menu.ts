@@ -1,5 +1,6 @@
 import { posToDom } from "../common/cell-dom.ts";
 import { visibleView } from "../common/visible-view.ts";
+import { fileConflictTarget } from "../common/dialog-focus.ts";
 
 export interface FlowBeatMenuActions {
   readonly canJoin: (rowId: string) => { readonly back: boolean; readonly next: boolean };
@@ -51,6 +52,7 @@ export function createFlowBeatMenu(root: HTMLElement, actions: FlowBeatMenuActio
   }
 
   function outside(event: Event): void {
+    if (fileConflictTarget(event.target)) return;
     if (!(event.target instanceof Node) || !menu.contains(event.target)) hide();
   }
 
@@ -67,7 +69,7 @@ export function createFlowBeatMenu(root: HTMLElement, actions: FlowBeatMenuActio
 
   // why: Escape would otherwise close the whole writer behind the menu
   function escape(event: KeyboardEvent): void {
-    if (menu.hidden) return;
+    if (menu.hidden || fileConflictTarget(event.target)) return;
     if (event.key !== "Escape") { outside(event); return; }
     event.preventDefault();
     event.stopPropagation();
@@ -88,6 +90,10 @@ export function createFlowBeatMenu(root: HTMLElement, actions: FlowBeatMenuActio
   // why: the Writer's own scroll putting the reader's place back is not the person scrolling away from the menu
   function placeKept(): void {
     keptTop = root.parentElement?.scrollTop ?? null;
+    fit();
+  }
+
+  function fit(): void {
     if (menu.hidden || !rowId) return;
     const rect = root.querySelector('.wr-beat[data-id="' + CSS.escape(rowId) + '"]')?.getClientRects()[0];
     if (rect) placeAt(rect);
@@ -104,6 +110,7 @@ export function createFlowBeatMenu(root: HTMLElement, actions: FlowBeatMenuActio
   doc.addEventListener("keydown", escape, true);
   root.parentElement?.addEventListener("scroll", scrolled);
   root.parentElement?.addEventListener(PLACE_KEPT, placeKept);
+  window.visualViewport?.addEventListener("resize", fit);
 
   return {
     openAtTick(event: MouseEvent): boolean {
@@ -137,6 +144,7 @@ export function createFlowBeatMenu(root: HTMLElement, actions: FlowBeatMenuActio
       doc.removeEventListener("keydown", escape, true);
       root.parentElement?.removeEventListener("scroll", scrolled);
       root.parentElement?.removeEventListener(PLACE_KEPT, placeKept);
+      window.visualViewport?.removeEventListener("resize", fit);
       menu.remove();
     }
   };

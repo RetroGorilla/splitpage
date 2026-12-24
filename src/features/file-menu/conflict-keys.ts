@@ -69,24 +69,47 @@ export function mountConflictKeys(window: Window & typeof globalThis, ports: Con
   const element = (id: string): HTMLElement | null => document.getElementById(id);
   const open = (): Dialog | undefined => DIALOGS.find(dialog => element(dialog.id)?.hidden === false);
   let shown: Dialog | undefined, spot: Spot | null = null, lastTyped = 0;
+  let lowerConflict: (() => void) | null = null;
   let waiting: MutationObserver | null = null;
   const stopWaiting = (): void => { waiting?.disconnect(); waiting = null; };
+
+  function raiseConflict(modal: HTMLElement): void {
+    if (!modal.showPopover) return;
+    const parent = modal.parentNode, next = modal.nextSibling;
+    const popover = Array.from(document.querySelectorAll<HTMLElement>(":popover-open")).at(-1);
+    const wasInert = modal.inert;
+    // why: a pointer inside the conflict also stays inside the open popover's light-dismiss boundary
+    popover?.append(modal);
+    if (popover) modal.inert = false;
+    modal.setAttribute("popover", "manual");
+    modal.showPopover();
+    lowerConflict = () => {
+      modal.hidePopover();
+      modal.removeAttribute("popover");
+      if (popover) {
+        modal.inert = wasInert && popover.matches(":popover-open");
+        parent?.insertBefore(modal, next);
+      }
+    };
+  }
 
   function sync(): void {
     const next = open();
     stopWaiting();
+    if (next === shown) return;
+    lowerConflict?.();
+    lowerConflict = null;
     // why: what is drawn above keeps the keyboard, and the dialog takes it once that is gone
     if (next && covered(document, element(next.id) as HTMLElement)) {
       waiting = new window.MutationObserver(sync);
       waiting.observe(document.body, { subtree: true, childList: true, attributes: true, attributeFilter: ["hidden", "open"] });
       return;
     }
-    if (next === shown) return;
     if (!shown) spot = held(window, ports.capture());
     shown = next;
     if (next) {
       if (next.id === "file-conflict-modal") {
-        for (const popover of document.querySelectorAll<HTMLElement>("[popover]")) popover.hidePopover?.();
+        raiseConflict(element(next.id) as HTMLElement);
       }
       lastTyped = window.performance.now();
       element(next.cancel)?.focus({ preventScroll: true });
@@ -106,12 +129,13 @@ export function mountConflictKeys(window: Window & typeof globalThis, ports: Con
     const dialog = open();
     if (!dialog) return;
     const modal = element(dialog.id) as HTMLElement;
-    if (covered(document, modal)) return;
+    if (!lowerConflict && covered(document, modal)) return;
     const layer = (document.activeElement as Element | null)?.closest(".modal-backdrop");
     if (layer && layer !== modal) return;
     if (event.key === "Escape") {
       if (event.isComposing) return;
       event.preventDefault();
+      if (dialog.id === "file-conflict-modal") event.stopImmediatePropagation();
       // why: a held Escape would leave the review and then cancel the dialog under it as well
       if (event.repeat) return;
       ports.cancel(dialog.id === "merge-review-modal");
@@ -125,5 +149,5 @@ export function mountConflictKeys(window: Window & typeof globalThis, ports: Con
     }
   }
 
-  return { keydown, dispose: () => { observer.disconnect(); stopWaiting(); } };
+  return { keydown, dispose: () => { observer.disconnect(); stopWaiting(); lowerConflict?.(); } };
 }

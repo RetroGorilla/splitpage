@@ -58,6 +58,20 @@ export function toggleRowMenu(btn: Element, focusFirst?: boolean, armed?: BeatAr
   const row = btn.closest(".row");
   if (row) row.classList.toggle("has-menu-open", opening as boolean);
   if (!opening) return;
+  placeRowMenu(menu, btn);
+  if (focusFirst) {
+    const first = menu.querySelector<HTMLElement>(".row-menu-item");
+    if (first) first.focus();
+  }
+}
+
+export function fitOpenRowMenu(rows: Element): void {
+  const menu = rows.querySelector<HTMLElement>(".row-menu:not([hidden])");
+  const btn = menu?.parentElement?.querySelector(".row-more");
+  if (menu && btn) placeRowMenu(menu, btn);
+}
+
+function placeRowMenu(menu: HTMLElement, btn: Element): void {
   menu.classList.remove("opens-up");
   menu.style.maxHeight = "";
   menu.style.translate = "";
@@ -74,10 +88,6 @@ export function toggleRowMenu(btn: Element, focusFirst?: boolean, armed?: BeatAr
     const box = menu.getBoundingClientRect();
     const fitted = Math.max(top, Math.min(box.top, floor - box.height));
     menu.style.translate = "0 " + (fitted - box.top) + "px";
-  }
-  if (focusFirst) {
-    const first = menu.querySelector<HTMLElement>(".row-menu-item");
-    if (first) first.focus();
   }
 }
 

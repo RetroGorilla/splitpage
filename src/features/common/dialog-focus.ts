@@ -39,3 +39,7 @@ export function handleDialogKey(event: KeyboardEvent, panel: HTMLElement, close:
     ((event.shiftKey ? last : first) ?? panel).focus();
   }
 }
+
+export function fileConflictTarget(target: EventTarget | null): boolean {
+  return !!(target as Element | null)?.closest?.("#file-conflict-modal");
+}

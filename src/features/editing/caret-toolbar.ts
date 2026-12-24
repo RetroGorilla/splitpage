@@ -150,7 +150,7 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
     const wrap = cell?.parentElement;
     if (!cell || !bar || !wrap || bar.getAttribute("data-tags-open") === "true") return false;
     if (resize && watched !== wrap) {
-      resize.disconnect();
+      if (watched) resize.unobserve(watched);
       resize.observe(wrap);
       watched = wrap;
     }
@@ -254,6 +254,7 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
     [win, "resize", onViewChange, undefined]
   ];
   bindings.forEach(([target, type, fn, options]) => { target.addEventListener(type, fn, options); });
+  if (resize) doc.querySelectorAll(".comments-panel").forEach(panel => resize.observe(panel));
   doc.fonts?.addEventListener("loadingdone", onViewChange);
   let open = true;
   return () => {

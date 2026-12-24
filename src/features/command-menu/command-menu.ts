@@ -8,6 +8,7 @@ import type { HeldFocus } from "../common/held-focus.ts";
 import { setShown, whenFaded } from "../common/motion.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { addListener } from "../common/listeners.ts";
+import { fileConflictTarget } from "../common/dialog-focus.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 
 type HeldPorts = Omit<CommandMenuPorts, "document">;
@@ -322,7 +323,7 @@ export function startCommandMenu(given: CommandMenuPorts) {
       listeners.push(addListener(closeBtn, "click", function () { closeCommandMenu(); }));
     }
     listeners.push(addListener(modal, "focusout", function (e) {
-      if (commandMenuOpen() && !(e.relatedTarget && modal.contains(e.relatedTarget as Node))) closeCommandMenu(false);
+      if (commandMenuOpen() && !fileConflictTarget(e.relatedTarget) && !(e.relatedTarget && modal.contains(e.relatedTarget as Node))) closeCommandMenu(false);
     }));
 
     const trigger = el("btn-command");

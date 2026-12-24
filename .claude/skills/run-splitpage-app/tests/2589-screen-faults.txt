@@ -5,13 +5,40 @@ eval window.Q=s=>document.querySelector(s);window.F=window.__splitpageFormats;wi
 wait F.state().title==='Screen faults'
 jsclick #identity-chip
 wait Q('#identity-editor')
+eval window.identity=Q('#identity-editor input');identity.focus();identity.value='Draft name';identity.setSelectionRange(2,5);true
 eval stamp+=200000;F.save();true
 wait !Q('#file-conflict-modal').hidden
 expect !Q('#identity-editor') || (p=>Q('#file-conflict-modal').contains(document.elementFromPoint(p.left+p.width/2,p.top+p.height/2)))(Q('#identity-editor').getBoundingClientRect())
 expect document.activeElement===Q('#file-conflict-cancel')
 shot disk-conflict
-key Escape
+click #file-conflict-cancel
 wait Q('#file-conflict-modal').hidden
+expect document.activeElement===identity && identity.value==='Draft name' && identity.selectionStart===2 && identity.selectionEnd===5
+key Escape
+jsclick #btn-command
+wait Q('#cmdk-input')===document.activeElement
+type Packaging
+eval Q('#cmdk-input').setSelectionRange(2,4);F.save();true
+wait Q('#file-conflict-cancel')===document.activeElement
+expect Q('#file-conflict-modal').matches(':popover-open')
+click #file-conflict-cancel
+expect document.activeElement===Q('#cmdk-input') && Q('#cmdk-input').value==='Packaging' && Q('#cmdk-input').selectionStart===2 && Q('#cmdk-input').selectionEnd===4
+key Escape
+eval window.nativePop=document.createElement('div');nativePop.popover='auto';nativePop.innerHTML='<input aria-label="Popover draft">';document.body.append(nativePop);nativePop.showPopover();window.popInput=nativePop.firstElementChild;popInput.focus();popInput.value='Native draft';popInput.setSelectionRange(1,4);Q('#file-conflict-modal').inert=true;F.save();true
+wait Q('#file-conflict-cancel')===document.activeElement
+expect nativePop.matches(':popover-open')
+click #file-conflict-cancel
+expect nativePop.matches(':popover-open') && document.activeElement===popInput && popInput.selectionStart===1 && popInput.selectionEnd===4
+expect Q('#file-conflict-modal').inert
+eval nativePop.remove();Q('#file-conflict-modal').inert=false;true
+eval window.tagSource=Q('#rows .cell-editable[data-id="r0"][data-field="visualText"]');tagSource.focus();getSelection().setBaseAndExtent(tagSource.firstChild,0,tagSource.firstChild,6);true
+key ctrl+shift KeyL
+wait Q('.tag-field-input')===document.activeElement
+type Draft tag
+eval window.tagDraft=Q('.tag-field-input');tagDraft.setSelectionRange(2,4);F.save();true
+wait Q('#file-conflict-cancel')===document.activeElement
+click #file-conflict-cancel
+expect document.activeElement===tagDraft && tagDraft.value==='Draft tag' && tagDraft.selectionStart===2 && tagDraft.selectionEnd===4
 key Escape
 jsclick #btn-file
 wait !Q('#file-menu').hidden
@@ -48,17 +75,24 @@ expect document.activeElement===Q('#writer-doc')
 jsclick #wr-close
 
 viewport 800 900
+caret #rows .row[data-id="r2"] .audio-cell .cell-editable
+wait Q('#rows .field-wrap:focus-within .mini-toolbar[data-caret-placed]')
+eval window.tool=()=>Q('#rows .field-wrap:focus-within .mini-toolbar')
 eval window.__desktopTest.runMenuCommand('panel-production');true
 wait !Q('#production-panel').hidden
 wait Q('#production-panel').getBoundingClientRect().right<=innerWidth+1
-caret #rows .row[data-id="r2"] .audio-cell .cell-editable
-wait Q('#rows .field-wrap:focus-within .mini-toolbar[data-caret-placed]')
 eval frame()
-eval window.tool=()=>Q('#rows .field-wrap:focus-within .mini-toolbar')
 eval [tool().getBoundingClientRect().right,Q('#production-panel').getBoundingClientRect().left]
 expect tool().getBoundingClientRect().right<=Q('#production-panel').getBoundingClientRect().left
 shot toolbar-beside-panel
+eval window.panel=Q('#production-panel');panel.style.width='560px';frame()
+expect tool().getBoundingClientRect().right<=panel.getBoundingClientRect().left
+expect tool().querySelector('.mini-toolbar-controls').scrollWidth<=tool().querySelector('.mini-toolbar-controls').clientWidth
+expect (buttons=>Math.max(...buttons.map(b=>b.offsetTop))-Math.min(...buttons.map(b=>b.offsetTop))>buttons[0].offsetHeight/2)(Array.from(tool().querySelectorAll('.mini-toolbar-controls button')))
+eval panel.style.width='';frame()
 jsclick #production-close
+wait Q('#production-panel').hidden
+wait tool()?.style.maxWidth===(document.documentElement.clientWidth-16)+'px'
 
 viewport 390 844
 jsclick #btn-file
@@ -69,12 +103,19 @@ wait Q('#file-menu').getAnimations().length===0
 expect Q('#file-menu').getBoundingClientRect().bottom<=410
 shot file-menu-above-keyboard
 jsclick #file-menu-close
+eval delete visualViewport.height;frame()
 eval window.rowMore=()=>Q('#rows .row[data-id="r5"] .row-more');scrollBy({top:rowMore().getBoundingClientRect().top-360,behavior:'instant'});frame()
 eval scrollBy({top:rowMore().getBoundingClientRect().top-360,behavior:'instant'});frame()
 jsclick #rows .row[data-id="r5"] .row-more
 wait Q('#rows .row-menu:not([hidden])')
+eval Object.defineProperty(visualViewport,'height',{configurable:true,get:()=>410});visualViewport.dispatchEvent(new Event('resize'));frame()
 expect Q('#rows .row-menu:not([hidden])').getBoundingClientRect().bottom<=410
 shot row-menu-above-keyboard
+eval F.save();true
+wait Q('#file-conflict-cancel')===document.activeElement
+key Escape
+expect Q('#file-conflict-modal').hidden && Q('#rows .row-menu:not([hidden])')!==null
+eval Q('#rows .row-menu:not([hidden]) button').focus();true
 key Escape
 
 viewport 1100 900
@@ -83,8 +124,13 @@ jsclick #btn-write
 wait Q('.wr-beat[data-id="r5"]')
 wait !Q('#writer-scroll').getAnimations().some(a=>a.id==='flow-stage')
 eval window.wrBeat=()=>Q('.wr-beat[data-id="r5"]').getClientRects()[0];Q('#writer-scroll').scrollTop+=wrBeat().top-360;frame()
-eval window.floor=wrBeat().bottom+25;Object.defineProperty(visualViewport,'height',{configurable:true,get:()=>floor});true
+eval window.floor=wrBeat().bottom+25;true
 mouse click ({x:wrBeat().left+1,y:wrBeat().top+2})
 wait Q('.wr-flow-beat-menu:not([hidden])')
+eval Object.defineProperty(visualViewport,'height',{configurable:true,get:()=>floor});visualViewport.dispatchEvent(new Event('resize'));frame()
 expect Q('.wr-flow-beat-menu').getBoundingClientRect().bottom<=floor
 shot writer-menu-above-keyboard
+eval F.save();true
+wait Q('#file-conflict-cancel')===document.activeElement
+key Escape
+expect Q('#file-conflict-modal').hidden && Q('.wr-flow-beat-menu:not([hidden])')!==null

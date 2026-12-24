@@ -58,6 +58,7 @@ expect S.read().peer.rows.map(r=>r.id).join() === ids()
 expect document.activeElement === visualCell() && getSelection().focusOffset === 2
 key ctrl KeyZ
 wait ids() === all && scenes() === three
+expect document.activeElement === visualCell() && getSelection().focusOffset === 2
 
 eval window.soleVisual=()=>document.querySelector('#rows .cell-editable[data-id="r3"][data-field="visualText"]');soleVisual().focus();getSelection().collapse(soleVisual().firstChild,0);true
 key alt ArrowDown
@@ -82,3 +83,12 @@ key alt ArrowUp
 wait ids() === 'r1,r3,r2,r4'
 expect S.read().peer.rows.map(r=>r.id).join() === ids()
 expect scenes() === 'Alpha:r1,Charlie:r4'
+key ctrl KeyZ
+wait ids() === all && scenes() === three
+jsclick #wr-close
+jsclick #rows [data-section-id="SB"] .section-fold
+wait !soleVisual()
+eval visualCell().focus();getSelection().collapse(visualCell().firstChild,2);true
+key alt ArrowDown
+wait ids() === 'r1,r3,r2,r4'
+expect !!visualCell() && visualCell().getClientRects().length>0 && document.activeElement===visualCell()

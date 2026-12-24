@@ -1,4 +1,5 @@
 import { escapeHtml } from "../../core/document/text-policy.ts";
+import { fileConflictTarget } from "../common/dialog-focus.ts";
 import { WPM_MAX, WPM_MIN, wordsPerMinuteCommand, wordsPerMinuteSetting } from "../../application/commands/document-settings.ts";
 import { DEFAULT_WPM } from "../../core/document/timing.ts";
 import { getSavedAuthorName } from "../../application/comment-author.ts";
@@ -98,11 +99,12 @@ function openAnchorPopover(host: HTMLElement | null, id: string, label: string, 
     host: host,
     place: function () { placeAnchorPopover(el, host); },
     onOutside: function (e: PointerEvent) {
+      if (fileConflictTarget(e.target)) return;
       if (el.contains(e.target as Node | null) || (host as HTMLElement).contains(e.target as Node | null)) return;
       closeAnchorPopover({ keepFocus: true });
     },
     onKey: function (e: KeyboardEvent) {
-      if (e.key !== "Escape" || document.activeElement?.closest("#file-conflict-modal")) return;
+      if (e.key !== "Escape") return;
       e.preventDefault();
       e.stopPropagation();
       closeAnchorPopover();

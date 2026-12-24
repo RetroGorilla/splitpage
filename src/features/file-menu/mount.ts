@@ -5,6 +5,7 @@ import type { CapabilityPort } from "../../application/session/ports.ts";
 import type { DocumentEntryAdmission, DocumentOpeningActivity } from "../../application/transitions/ports.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { mountConflictKeys } from "./conflict-keys.ts";
+import { fileConflictTarget } from "../common/dialog-focus.ts";
 
 export type ResumeHandle = Partial<Pick<LocalFileHandle, "name" | "requestPermission">>;
 
@@ -102,7 +103,7 @@ export function mountConflicts(mount: { window: Window; ports: ConflictsPorts })
     capture: ports.capture
   });
   life.release(keys.dispose);
-  life.listen(window, "keydown", keys.keydown);
+  life.listen(window, "keydown", keys.keydown, true);
 
   life.listen(element("file-conflict-copy"), "click", function () {
     const can = ports.capability.saveDestinations();
@@ -170,7 +171,7 @@ export function mountFileMenu(mount: { window: Window; ports: FileMenuPorts }): 
     ports.toggleFileMenu(false);
   });
   life.listen(document, "click", function (e) {
-    if (!e.target.closest(".menu-wrap")) ports.toggleFileMenu(false);
+    if (!e.target.closest(".menu-wrap") && !fileConflictTarget(e.target)) ports.toggleFileMenu(false);
   });
   life.listen(window, "keydown", function (e) {
     if (e.key === "Escape" && !element("file-menu").hidden && !element("file-conflict-modal").contains(document.activeElement)) {

@@ -1,4 +1,5 @@
 import { visibleView } from "../common/visible-view.ts";
+import { fileConflictTarget } from "../common/dialog-focus.ts";
 import { TAG_CATEGORIES } from "../../core/production/looks.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { fillCellToolbar } from "../common/editable-cell.ts";
@@ -64,6 +65,7 @@ export function showToolbarTagPicker(cell: HTMLElement, choose: (cat: string) =>
     if (hint && cat) hint.innerHTML = 'Or type <code>' + (cat === "sound" ? "sfx" : cat) + ': name</code> + <kbd>Tab</kbd>';
   });
   const outside = (event: Event) => {
+    if (fileConflictTarget(event.target)) return;
     if (!(event.target instanceof win.Node)) return;
     if (event.type === "focusin" && event.target === cell) return;
     if (!toolbar.contains(event.target)) cancel(false);
