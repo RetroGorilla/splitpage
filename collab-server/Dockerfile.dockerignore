@@ -26,6 +26,9 @@
 !desktop/relay-setup/
 !desktop/relay-setup/index.html
 !desktop/relay-setup/setup.css
+!desktop/tabstrip/
+!desktop/tabstrip/chivo-latin.woff2
+!desktop/tabstrip/chivo-latin-ext.woff2
 !collab-server/
 !collab-server/package.json
 !collab-server/package-lock.json
