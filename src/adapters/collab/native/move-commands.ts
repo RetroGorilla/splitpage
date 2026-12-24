@@ -1,5 +1,6 @@
 import { prepareNativeHeading, writeNativeHeading } from "./heading-commands.ts";
 import * as Y from "yjs";
+import { OPENING_SCENE_NAME } from "../../../core/document/scenes.ts";
 import { NativeRankError, isValidNativeRank, nativeEndBound, nativeRankBetween } from "./rank.ts";
 import type { NativeRankedBlock } from "./reader.ts";
 import { transactNativeCommand } from "./script.ts";
@@ -192,7 +193,7 @@ export function moveNativeHeading(script: NativeScript, id: string, drop: Native
     }
     const first = order[0];
     if (target?.kind !== "beat" || first?.kind !== "beat" || script.reader.document().rows[0]?.id !== target.id) return;
-    const plan = prepareNativeHeading(script, first.id, openingId, "Opening");
+    const plan = prepareNativeHeading(script, first.id, openingId, OPENING_SCENE_NAME);
     if (typeof plan === "string" || plan.writes) return;
     outcome = writeMove(script, scene, first, plan.rank);
     if (outcome.kind === "written") writeNativeHeading(script, plan);
