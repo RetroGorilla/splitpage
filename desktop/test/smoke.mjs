@@ -3587,6 +3587,8 @@ async function caseShareScript(target, fixturesDir) {
       if (!button || document.querySelectorAll('[data-gact=media-open]').length !== 2) return false;
       button.dataset.smokeOpened = 'true';
       button.click();
+      const status = button.closest('[data-media-status]');
+      status.replaceWith(status.cloneNode(true));
       return true;
     })()`);
     const openedClip = fs.realpathSync.native(clip);
@@ -3595,7 +3597,8 @@ async function caseShareScript(target, fixturesDir) {
         const opened = await evalPage(guestPage, "window.splitpageDesktop.__testShell('videoFileOpens', null)").catch(() => null);
         throw new Error(e.message + "; expected " + JSON.stringify(openedClip) + ", the app opened " + JSON.stringify(opened));
       });
-    // why: The shell records Open before the gallery refreshes. The file must still exist during that refresh.
+    // why: The shell records Open before the gallery refreshes, and the file must still exist during that refresh.
+    // The gallery leaves unchanged buttons in place, so only a copied status shows that the refresh has run.
     const refreshedClipOpen = JSON.stringify(clipOpen + ":not([data-smoke-opened])");
     await poll(guestPage, `!!document.querySelector(${refreshedClipOpen})`);
     fs.renameSync(clip, path.join(mediaFolder, "moved.mp4"));
