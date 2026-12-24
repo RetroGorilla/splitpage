@@ -138,21 +138,23 @@ test("every text box in the b-roll, comments, gallery and tags features saves th
   }
 });
 
-function redrawSubmits(text: string, roots: readonly string[]): string[] {
-  const source = ts.createSourceFile("panel.ts", text, ts.ScriptTarget.Latest, true);
+function redrawSubmits(files: readonly { name: string; text: string }[], roots: readonly string[]): string[] {
   const functions = new Map<string, ts.FunctionDeclaration>();
-  for (const statement of source.statements) if (ts.isFunctionDeclaration(statement) && statement.name) functions.set(statement.name.text, statement);
+  for (const file of files) {
+    const source = ts.createSourceFile(file.name, file.text, ts.ScriptTarget.Latest, true);
+    for (const statement of source.statements) if (ts.isFunctionDeclaration(statement) && statement.name) functions.set(statement.name.text, statement);
+  }
   const visited = new Set<string>(), submits: string[] = [];
   function walk(node: ts.Node): void {
-    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken && /!shared\b/.test(node.left.getText(source))) {
+    if (ts.isBinaryExpression(node) && node.operatorToken.kind === ts.SyntaxKind.AmpersandAmpersandToken && /!shared\b/.test(node.left.getText())) {
       walk(node.left); return;
     }
-    if (ts.isIfStatement(node) && /^(?:!shared|standalone)$/.test(node.expression.getText(source))) {
+    if (ts.isIfStatement(node) && /^(?:!shared|standalone)$/.test(node.expression.getText())) {
       if (node.elseStatement) walk(node.elseStatement);
       return;
     }
     if (ts.isCallExpression(node)) {
-      if (ts.isPropertyAccessExpression(node.expression) && ["submit", "retry"].includes(node.expression.name.text)) submits.push(node.getText(source));
+      if (ts.isPropertyAccessExpression(node.expression) && ["submit", "retry"].includes(node.expression.name.text)) submits.push(node.getText());
       if (ts.isIdentifier(node.expression)) reach(node.expression.text);
     }
     ts.forEachChild(node, walk);
@@ -174,7 +176,7 @@ test("shared redraw paths only present drafts and cannot submit a saving box", (
     comments: ["renderComments"]
   };
   for (const [feature, roots] of Object.entries(redraws)) {
-    for (const file of sources(feature as Feature)) assert.deepEqual(redrawSubmits(file.text, roots), [], feature + "/" + file.name);
+    assert.deepEqual(redrawSubmits(sources(feature as Feature), roots), [], feature);
   }
   const helper = readFileSync("src/features/common/typed-drafts.ts", "utf8");
   assert.doesNotMatch(helper, /\bretry\b|readonly save:|draft\.save\(/);
