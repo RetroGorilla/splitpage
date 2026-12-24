@@ -73,6 +73,7 @@ let ports: CommentStatePorts | null = null;
 const commentDisposers: (() => void)[] = [];
 let pointer: number | null = null;
 let paintHeld = false;
+let withheld = false;
 let heldPaintTimer = 0;
 
 export function startCommentListPress(event: PointerEvent): void {
@@ -575,9 +576,16 @@ export function dismissUnsavedComment(box: string | null, record: string | null)
   renderComments();
 }
 
+function bodyEditorDrawn(record: string, items: readonly CommentRenderRecord[]): boolean {
+  if (bodyEdit?.record !== record || !bodyDraftExists(record, items)) return false;
+  const { id, reply } = bodyEdit, comment = items.find(item => item.id === id);
+  const entry = reply === undefined ? comment : comment?.replies?.find(item => item.id === reply);
+  return !!nativeComments()?.owns(String(entry?.author));
+}
+
 function unsavedCommentsHtml(items: readonly CommentRenderRecord[], comments: readonly CommentRenderRecord[]): string {
   const hidden = typed().hidden(draft => {
-    if (draft.box === "comment-body-editor") return !!commentLife() && bodyEdit?.record === draft.record && bodyDraftExists(draft.record, items);
+    if (draft.box === "comment-body-editor") return !!commentLife() && bodyEditorDrawn(draft.record, items);
     return draft.box === "reply-composer"
       ? !!expandedReplyIds[draft.record] && items.some(comment => comment.id === draft.record) && !document.getElementById("comments-panel")?.hidden
       : pendingComment?.id === draft.record && !document.getElementById("comment-modal")?.hidden;
@@ -1290,12 +1298,20 @@ function keepTypingBox(listEl: HTMLElement): (() => void) | null {
 // why: opening the panel draws the list, so a closed one is emptied, unless unsaved text may need its warning
 export function repaintComments() {
   captureReplyDrafts();
+  if (withheld) return;
   if (!document.getElementById("comments-panel")?.hidden || bodyEdit || drafts?.held().length) { renderComments(); return; }
-  if (drafts) sameCommentLife();
+  paintQuote();
   document.getElementById("comments-list")?.replaceChildren();
 }
 
+// why: a join paints the other script before it is known to stand, and a draft must not be called removed meanwhile
+export function withholdComments(): () => void {
+  withheld = true;
+  return () => { withheld = false; if (ports) renderComments(); };
+}
+
 export function renderComments() {
+  if (withheld) return;
   if (pointer !== null) { paintHeld = true; return; }
   paintHeld = false;
   if (drafts) {

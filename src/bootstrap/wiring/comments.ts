@@ -154,7 +154,8 @@ function followScript(): () => void {
   let id: string | undefined, lifetime: object | null = null;
   const note = (): void => { id = portDocument.current()?.docId; lifetime = saveDocumentLifetime(); };
   const stops = [
-    onSessionChange(change => { if (change.kind !== "adopt") note(); }),
+    // why: a new session is announced before it is filled, so its first adopt is what brings the id
+    onSessionChange(change => { if (change.kind !== "adopt" || id === undefined) note(); }),
     onDocumentReplaced(note, "session"),
     onDocumentReplaced(() => {
       if (saveDocumentLifetime() !== lifetime && portDocument.current()?.docId !== id) {
