@@ -66,7 +66,8 @@ for (const files of [
   null, [], ["collab-server/relay.ts"], ["collab-server/Dockerfile"], ["src/adapters/collab/native/relay.ts"],
   ["shared/blob-policy.ts"], ["tests/adapters/collab/native/server-container-smoke.ts"],
   ["tests/adapters/collab/native/relay-harness.ts"], ["package.json"], ["package-lock.json"],
-  [".nvmrc"], ["tools/ci-changes.mjs"], [".github/workflows/ci.yml"]
+  [".nvmrc"], ["tools/ci-changes.mjs"], [".github/workflows/ci.yml"], ["build.mjs"], ["tools/build-preload.mjs"],
+  ["tools/css-inputs.mjs"], ["desktop/relay-setup/index.html"]
 ]) {
   eq(`the relay container smoke runs for ${JSON.stringify(files)}`, needsRelayChecks(files), true);
 }
