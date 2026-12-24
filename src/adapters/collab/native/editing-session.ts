@@ -20,7 +20,7 @@ import type { NativeConversionPorts } from "./convert.ts";
 import { changeNativeTag, completeNativeTypedTag, formatNativeCue, formatNativeJoinedText, formatNativeText, labelNativeVisual } from "./format-commands.ts";
 import { createNativeHeading, removeNativeHeading, renameNativeHeading, restoreNativeHeading } from "./heading-commands.ts";
 import { createFirstNativeBeat, insertNativeBeatAdjacent, putBackNativeBeat, splitNativeVisual } from "./insert-commands.ts";
-import { compareNativeOfflineNotice, lostNativeWords } from "./offline-notice.ts";
+import { compareNativeOfflineNotice, compareNativeRestoreNotice, lostNativeWords } from "./offline-notice.ts";
 import { nativeHistoryOutline, openNativePendingEdits } from "./pending-edits.ts";
 import type { NativePendingEditsData } from "./pending-edits.ts";
 import { moveNativeBlocks, moveNativeHeading } from "./move-commands.ts";
@@ -779,8 +779,9 @@ export function openEditingSession<S extends NativeEditingScript>(
         return () => { journalListeners.delete(listener); };
       }
     }),
-    offlineNotice: (connection: "returning" | "online") =>
-      connection === "returning" && journal ? [...compareNativeOfflineNotice(journal.pending(), script.reader), ...lostNativeWords(journal.lostWords())] : [],
+    offlineNotice: (connection: "returning" | "online" | "restored") => connection === "online" || !journal ? []
+      : connection === "restored" ? compareNativeRestoreNotice(journal.pending(), script.reader)
+      : [...compareNativeOfflineNotice(journal.pending(), script.reader), ...lostNativeWords(journal.lostWords())],
     subscribe(listener: ChangeListener): () => void {
       if (closing) return () => undefined;
       listeners.add(listener);

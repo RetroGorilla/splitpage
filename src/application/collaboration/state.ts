@@ -71,10 +71,10 @@ export interface CollaborationState extends CollaborationReads {
   readonly setPasswordRecoveryCheck: (check: NonNullable<CollaborationSnapshot["passwordRecoveryCheck"]>) => void;
   readonly setMergeTooLarge: (message: string) => void;
   readonly setConnectionProblem: (message: string) => void;
-  readonly noteRestore: (beforeSequence: number) => void;
+  readonly noteRestore: (beforeSequence: number, removed?: readonly OfflineClash[]) => void;
   readonly dismissRestore: () => void;
   readonly setOfflineClashes: (clashes: readonly OfflineClash[]) => void;
-  readonly dismissOfflineClashes: () => void;
+  readonly dismissOfflineClashes: (answered?: boolean) => void;
   readonly restoreOfflineClash: (entry: OfflineClashEntry, write: (beat: OfflineSavedBeat) => boolean) => boolean;
 }
 
@@ -212,6 +212,18 @@ export function createCollaborationState(): CollaborationState {
   let current: CollaborationSnapshot = IDLE_COLLABORATION_SNAPSHOT;
   const listeners = new Set<(snapshot: CollaborationSnapshot) => void>();
   const restoring = new Set<OfflineClashEntry>();
+  const restoreOffers = new Map<string, { readonly key: string; closed: boolean }>();
+  let offered = 0, restoredThrough = 0;
+
+  // why: only words the relay has not saved can come back by themselves, so later the same words are a new loss
+  function forgetAnswered(): void {
+    for (const [words, offer] of restoreOffers) if (offer.closed) restoreOffers.delete(words);
+  }
+
+  function close(entry: OfflineClashEntry): void {
+    for (const offer of restoreOffers.values()) if (offer.key === entry.id) offer.closed = true;
+    if (current.relay.serverSaved) forgetAnswered();
+  }
 
   function update(next: CollaborationSnapshot): void {
     if (sameSnapshot(current, next)) return;
@@ -232,6 +244,8 @@ export function createCollaborationState(): CollaborationState {
       return () => { listeners.delete(listener); };
     },
     enter(initial) {
+      restoreOffers.clear();
+      restoredThrough = 0;
       update({
         active: true,
         localPending: !!initial?.localPending,
@@ -247,6 +261,8 @@ export function createCollaborationState(): CollaborationState {
       });
     },
     leave() {
+      restoreOffers.clear();
+      restoredThrough = 0;
       update(IDLE_COLLABORATION_SNAPSHOT);
     },
     setLocalPending(pending) {
@@ -263,6 +279,7 @@ export function createCollaborationState(): CollaborationState {
         ...current,
         relay: freezeRelay({ ...relay, reopenRequired: current.relay.reopenRequired || relay.reopenRequired })
       });
+      if (current.relay.serverSaved) forgetAnswered();
     },
     setPictures(pictures) {
       if (!current.active || current.passwordRecoveryCheck) return;
@@ -316,8 +333,13 @@ export function createCollaborationState(): CollaborationState {
         relay: stoppedRelay(current.relay)
       });
     },
-    noteRestore(beforeSequence) {
+    noteRestore(beforeSequence, removed = []) {
+      if (beforeSequence > restoredThrough) {
+        restoredThrough = beforeSequence;
+        forgetAnswered();
+      }
       if (current.active) update({ ...current, restoredSequence: beforeSequence });
+      state.setOfflineClashes(removed);
     },
     dismissRestore() {
       if (current.restoredSequence !== null) update({ ...current, restoredSequence: null });
@@ -325,14 +347,24 @@ export function createCollaborationState(): CollaborationState {
     setOfflineClashes(clashes) {
       if (!current.active || !clashes.length) return;
       const entries = new Map(current.offlineClashes.map(entry => [entry.id, entry]));
-      for (const { id, mine, near, words } of clashes) {
-        const previous = entries.get(id);
+      for (const { id, mine, near, restore, words } of clashes) {
+        const saved = mine ? id + "\n" + savedContent(mine) : "";
+        let offer = restoreOffers.get(saved);
+        // why: the unacknowledged words come back on reconnect, and must not replace another card or return once answered
+        if (!offer && restore && saved) {
+          offer = { key: id + "#restore" + offered++, closed: false };
+          restoreOffers.set(saved, offer);
+        }
+        if (offer?.closed) continue;
+        const key = offer?.key ?? id;
+        const previous = entries.get(key);
         const restored = !!(previous?.restored && previous.mine && mine && savedContent(previous.mine) === savedContent(mine));
-        entries.set(id, Object.freeze({ id, mine, ...(near === undefined ? {} : { near }), ...(words && { words }), restored }));
+        entries.set(key, Object.freeze({ id: key, mine, ...(near === undefined ? {} : { near }), ...(offer && { restore: true }), ...(words && { words }), restored }));
       }
       update({ ...current, offlineClashes: Object.freeze([...entries.values()]) });
     },
-    dismissOfflineClashes() {
+    dismissOfflineClashes(answered) {
+      if (answered === true) current.offlineClashes.forEach(close);
       update({ ...current, offlineClashes: IDLE_COLLABORATION_SNAPSHOT.offlineClashes });
     },
     restoreOfflineClash(entry, write) {
@@ -340,6 +372,7 @@ export function createCollaborationState(): CollaborationState {
       restoring.add(entry);
       try {
         if (!write(entry.mine)) return false;
+        close(entry);
         const entries = current.offlineClashes;
         if (entries.includes(entry)) {
           const restored = Object.freeze({ ...entry, restored: true });

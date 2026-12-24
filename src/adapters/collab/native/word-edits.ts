@@ -28,7 +28,7 @@ export interface NativeWordEdit {
 
 interface WordScript {
   readonly roots: Pick<NativeRoots, WordRoot>;
-  readonly reader: Pick<NativeScriptReader, "outline">;
+  readonly reader: Pick<NativeScriptReader, "outline"> & { readonly storedOutline?: NativeScriptReader["outline"] };
 }
 
 interface WordPlace {
@@ -66,9 +66,14 @@ export function nativeWordsOf({ id, after }: NativeWordEdit): OfflineWords | nul
   return Object.freeze({ record, field: field === "note" ? "notes" : field, text: after });
 }
 
+// why: Format 4 leaves archived beats out of its outline, and a heading above them keeps its name in the archive
+function storedOutline(reader: WordScript["reader"]): ReturnType<NativeScriptReader["outline"]> {
+  return reader.storedOutline?.() ?? reader.outline();
+}
+
 // why: a heading with no beat below it is in the outline but in no scene, so the script does not show its name
 function shownHeadings(reader: WordScript["reader"]): ReadonlyMap<string, { readonly name: string; readonly beat: string }> {
-  const outline = reader.outline();
+  const outline = storedOutline(reader);
   return new Map(outline.flatMap((entry, at) => {
     const below = outline[at + 1];
     return entry.kind === "heading" && below?.kind === "row" ? [[entry.id, { name: entry.name, beat: below.id }] as const] : [];
@@ -89,7 +94,7 @@ function recordWords(roots: WordScript["roots"], root: WordRoot, key: string, fi
 
 export function openNativeWordEdits({ roots, reader }: WordScript, saved: readonly NativeWordEdit[] = []) {
   const edits = new Map(saved.map(edit => [edit.id, edit]));
-  const shown = new Map<string, string>(), headings = new Set<string>();
+  const shown = new Map<string, string>(), headings = new Map<string, string>();
   const touched = Object.fromEntries(WORD_ROOTS.map(root => [root, new Set(roots[root].keys())])) as Record<WordRoot, Set<string>>;
   for (const root of WORD_ROOTS) {
     roots[root].observeDeep(events => {
@@ -117,9 +122,10 @@ export function openNativeWordEdits({ roots, reader }: WordScript, saved: readon
     }
     if (!layout) return;
     const current = shownHeadings(reader);
-    for (const id of new Set([...headings, ...current.keys()])) {
-      show(wordsId(HEADINGS, id, "name"), current.get(id)?.name ?? null);
-      if (current.has(id)) headings.add(id); else headings.delete(id);
+    for (const id of new Set([...headings.keys(), ...current.keys()])) {
+      const heading = current.get(id);
+      show(wordsId(HEADINGS, id, "name"), heading?.name ?? null);
+      if (heading) headings.set(id, heading.beat); else headings.delete(id);
     }
   }
   refresh(true, () => {});
@@ -128,10 +134,20 @@ export function openNativeWordEdits({ roots, reader }: WordScript, saved: readon
     return root === HEADINGS ? shownHeadings(reader).get(key)?.name ?? null : recordWords(roots, root, key, field);
   }
 
-  // why: two headings on one beat hide one of them with nothing removed, so its scene must have lost its first beat
+  // why: a new heading on the same beat hides this one with nothing removed, but a heading that already stood
+  // on another beat does so only once this scene is empty
   function removed({ root, key }: WordPlace, beat: string | undefined): boolean {
-    if (root !== HEADINGS || !reader.outline().some(entry => entry.kind === "heading" && entry.id === key)) return true;
-    return beat !== undefined && !reader.outline().some(entry => entry.kind === "row" && entry.id === beat);
+    if (root !== HEADINGS) return true;
+    const outline = storedOutline(reader), at = outline.findIndex(entry => entry.kind === "heading" && entry.id === key);
+    if (at < 0) return true;
+    if (beat === undefined) return false;
+    let next = at + 1;
+    for (; outline[next]?.kind === "heading"; next++) {
+      const old = headings.get(outline[next]?.id ?? "");
+      if (old !== undefined && old !== beat) return true;
+    }
+    for (; outline[next]?.kind === "row"; next++) if (outline[next]?.id === beat) return false;
+    return true;
   }
 
   // why: copies that met with the same item or shot added twice store two records and show one

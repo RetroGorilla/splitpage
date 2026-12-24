@@ -3,6 +3,7 @@ import { after, test } from "node:test";
 import type { TestContext } from "node:test";
 import * as Y from "yjs";
 import { dom } from "../../../../src/test/_dom.mjs";
+import { createCollaborationState } from "../../../../src/application/collaboration/state.ts";
 import { documentToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import { openFormat4Relay } from "../../../../src/adapters/collab/format4/relay.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
@@ -233,6 +234,87 @@ for (const format of FORMATS) test(`${format}: a heading Ben renamed is not Ann'
     meet(current, ben);
     assert.deepEqual(current.offlineNotice("returning").filter(clash => clash.words?.text !== "Last scene" && clash.words), []);
   }
+});
+
+for (const format of FORMATS) for (const loss of [HEADING, COMMENT, ITEM_NOTES]) test(`${format}, ${loss.name}: a restore while writers are online and offline gives each at most one row, with nothing to put back`, t => {
+  const { ann, ben, version } = people(t, format), online = reopen(t, ann, 33);
+  loss.write(ann, "Offline words");
+  loss.write(online, "Online words");
+  const { update } = prepareNativeHistoryRestore(ben.encodeState(), version);
+  assert.ok(update);
+  receive(ben, update);
+  for (const [writer, text] of [[online, "Online words"], [ann, "Offline words"]] as const) {
+    const state = createCollaborationState();
+    state.enter();
+    meet(writer, ben);
+    if (writer === online) state.noteRestore(1, writer.offlineNotice("restored"));
+    assert.deepEqual(state.snapshot().offlineClashes, []);
+    for (let reconnect = 0; reconnect < 2; reconnect++) {
+      state.setOfflineClashes(writer.offlineNotice("returning"));
+      const entry = only(state.snapshot().offlineClashes);
+      assert.equal(state.snapshot().offlineClashes.length, 1);
+      assert.deepEqual(entry.words, row(loss, text));
+      assert.equal(entry.restore, undefined);
+      assert.equal(state.restoreOfflineClash(entry, () => assert.fail("Words are only copied")), false);
+    }
+  }
+});
+
+const move = (session: Session, ids: readonly string[], to: string | null) =>
+  written(session.commands.moveBlocks(ids.map(id => ({ kind: "beat", id })), to === null ? null : { kind: "beat", id: to }));
+const cut = (session: Session, id: string) => written(session.commands.removeRows([id]));
+const archive = (session: Session, ids: readonly string[], on = true) => {
+  for (const id of ids) {
+    const target = { kind: "editor-beat", id, field: "beatArchived" } as const;
+    written(on ? session.commands.setField(target, true) : session.commands.clearField(target));
+  }
+};
+const EMPTIED: readonly (readonly [string, (ben: Session) => void, ((ann: Session) => void)?])[] = [
+  ["moved to the end", ben => { move(ben, ["B", "C"], null); }],
+  ["moved before A", ben => { move(ben, ["B", "C"], "A"); }],
+  ["moved to the top of the next scene", ben => { move(ben, ["B", "C"], "D"); }],
+  ["one moved, then one deleted", ben => { move(ben, ["B"], null); cut(ben, "C"); }],
+  ["one deleted, then one moved", ben => { cut(ben, "C"); move(ben, ["B"], null); }],
+  ["one moved, the other deleted by Ann", ben => { move(ben, ["B"], null); }, ann => { cut(ann, "C"); }]
+];
+const names = (session: Session) => JSON.stringify([session.document().sections, session.document().archivedBeats]);
+
+for (const format of FORMATS) for (const [how, byBen, byAnn] of EMPTIED) test(`${format}: a renamed heading whose scene was emptied is listed, ${how}`, t => {
+  for (const restart of [false, true]) {
+    const { ann, ben } = people(t, format);
+    rename(ann, "Ann's words");
+    byAnn?.(ann);
+    const current = restart ? reopen(t, ann, 33) : ann;
+    byBen(ben);
+    meet(current, ben);
+    assert.ok(!names(current).includes("Ann's words"));
+    assert.deepEqual(current.offlineNotice("returning").flatMap(clash => clash.words ?? []), [row(HEADING, "Ann's words")]);
+  }
+});
+
+for (const format of FORMATS) test(`${format}: a renamed heading whose beats only changed place, or were archived, has no row`, t => {
+  const kept: readonly ((ben: Session) => void)[] = [
+    ben => { written(ben.commands.insertAdjacentBeat("B", "above")); },
+    ben => { move(ben, ["D"], "B"); },
+    ben => { move(ben, ["B"], "D"); },
+    ben => { move(ben, ["C"], "B"); },
+    ben => { archive(ben, ["B"]); },
+    ben => { archive(ben, ["B", "C"]); }
+  ];
+  for (const [at, change] of kept.entries()) {
+    const { ann, ben } = people(t, format);
+    rename(ann, "Ann's words");
+    change(ben);
+    meet(ann, ben);
+    assert.ok(names(ann).includes("Ann's words"), String(at));
+    assert.deepEqual(ann.offlineNotice("returning").flatMap(clash => clash.words ?? []), [], String(at));
+  }
+  const { ann, ben } = people(t, format);
+  rename(ann, "Ann's words");
+  archive(ann, ["B", "C"]);
+  removeScene(ben);
+  meet(ann, ben);
+  assert.deepEqual(ann.offlineNotice("returning").flatMap(clash => clash.words ?? []), [row(HEADING, "Ann's words")]);
 });
 
 const DOUBLES = [

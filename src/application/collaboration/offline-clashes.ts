@@ -37,6 +37,7 @@ export interface OfflineClash {
   readonly mine: OfflineSavedBeat | null;
   readonly near?: string;
   readonly words?: OfflineWords;
+  readonly restore?: true;
 }
 
 export interface OfflineClashEntry extends OfflineClash {

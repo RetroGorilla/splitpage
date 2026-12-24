@@ -267,7 +267,7 @@ export function nativeHistoryOutline(reader: NoticeReader & Pick<NativeScriptRea
 
 interface NoticeScript {
   readonly roots: Parameters<typeof openNativeWordEdits>[0]["roots"];
-  readonly reader: NoticeReader;
+  readonly reader: NoticeReader & Parameters<typeof openNativeWordEdits>[0]["reader"];
 }
 
 export function openNativePendingEdits(script: NoticeScript, saved?: NativePendingEditsData, onChange?: () => void) {
