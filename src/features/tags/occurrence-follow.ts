@@ -28,6 +28,11 @@ export function followOccurrence(button: HTMLButtonElement, shown: () => { reado
     frame = 0;
   }
 
+  function hide(): void {
+    if (!button.hidden) button.hidden = true;
+    stop();
+  }
+
   function watch(from: Element | null): void {
     if (!watching) {
       const Observer = (window as Realm).ResizeObserver;
@@ -48,8 +53,7 @@ export function followOccurrence(button: HTMLButtonElement, shown: () => { reado
     if (release && !button.hidden) return;
     const { tag, editing } = shown();
     if (!tag?.isConnected || !occurrenceCellOf(tag) || !tag.getClientRects().length) {
-      if (!button.hidden) button.hidden = true;
-      stop();
+      hide();
       return;
     }
     watch(tag.parentElement);
@@ -78,5 +82,5 @@ export function followOccurrence(button: HTMLButtonElement, shown: () => { reado
     release = addListener(window, "mouseup", () => { letGo(); follow(); }, true);
   }
 
-  return { place, press, held: () => release !== null, dispose(): void { letGo(); stop(); } };
+  return { place, hide, press, held: () => release !== null, dispose(): void { letGo(); stop(); } };
 }

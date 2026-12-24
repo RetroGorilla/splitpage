@@ -101,6 +101,20 @@ test("a press on Edit tag starts the edit though the tag moves before the releas
   } finally { h.editor.dispose(); }
 });
 
+test("nothing is watched or listened for once the edit is done", () => {
+  const h = fixture();
+  try {
+    h.mouse(h.button, "click");
+    assert.ok(h.observed.size > 0);
+    h.editor.finish();
+    assert.equal(h.button.hidden, true);
+    assert.equal(h.observed.size, 0);
+    document.dispatchEvent(new win.Event("scroll"));
+    win.dispatchEvent(new win.Event("resize"));
+    assert.equal(h.frames.size, 0);
+  } finally { h.editor.dispose(); }
+});
+
 test("Edit tag goes out of sight with its tag and comes back with it", () => {
   const h = fixture();
   const scrollTo = (top: number) => { h.place.top = top; document.dispatchEvent(new win.Event("scroll")); h.frame(); };

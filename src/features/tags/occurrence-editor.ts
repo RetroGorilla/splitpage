@@ -59,7 +59,7 @@ export function createTagOccurrenceEditor(ports: {
     current.tag.removeAttribute("data-tag-editing");
     current.tag.setAttribute("contenteditable", "false");
     selected = null;
-    button.hidden = true;
+    follow.hide();
   }
 
   function noteCaret(): void {
