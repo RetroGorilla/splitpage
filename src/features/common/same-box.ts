@@ -13,7 +13,10 @@ export function replacing(box: TextBox, stored: string | null, notices: Notices,
 }
 
 const joined = new WeakMap<TextBox, readonly string[]>();
-const wholeIn = (box: string, note: string): boolean => ("\n" + box + "\n").includes("\n" + note.replace(/\r\n?/g, "\n").trim() + "\n");
+
+function forgetWhenStored(this: HTMLTextAreaElement): void {
+  if (!touched(this)) joined.delete(this);
+}
 
 export function forgetNote(box: TextBox): void {
   joined.delete(box);
@@ -33,19 +36,21 @@ export interface NoteToSave {
 export function noteToSave(box: HTMLTextAreaElement, stored: string | null, max: number, notices: Notices): NoteToSave | null {
   if (stored === null) return { text: box.value, wrote: () => {} };
   const mine = box.value, base = typedFrom(box);
-  // why: a box still holding two unwritten notes may lose neither to a later save, nor take one of them in twice
-  const waits = joined.has(box);
-  if (!sameWords(stored, base) && !(waits && wholeIn(mine, stored))) {
-    const merged = mergeNote(waits ? "" : base, mine, stored);
+  if (!sameWords(stored, base)) {
+    const merged = mergeNote(base, mine, stored);
     if (merged.text !== mine) {
       const start = merged.place(box.selectionStart), end = merged.place(box.selectionEnd);
       box.value = merged.text;
       box.setSelectionRange(start, end);
-      if (merged.theirsKept) joined.set(box, [...joined.get(box) ?? [], merged.theirsKept]);
+      if (merged.theirsKept) {
+        joined.set(box, [...joined.get(box) ?? [], merged.theirsKept]);
+        box.addEventListener("input", forgetWhenStored);
+      }
     }
   }
   box.defaultValue = stored;
   keepTypedFrom(box, stored);
+  if (!touched(box)) joined.delete(box);
   const text = box.value;
   if (Array.from(text).length > max) {
     notices.show("A co-writer’s note and yours are too long together. Shorten the note in the box to save it.", "warn");

@@ -34,7 +34,7 @@ test("changes to different paragraphs are both applied and nothing is called kep
 });
 
 test("an emptied box and a deleted paragraph stay deleted unless the other changed that paragraph", () => {
-  assert.deepEqual(mergeNote("Blue", "", "Blue\n\nTheirs").theirsKept, "Blue\n\nTheirs");
+  assert.equal(merged("Blue", "", "Blue\n\nTheirs"), "Theirs");
   assert.equal(merged("One\n\nTwo", "Two", "One\n\nTwo\n\nThree"), "Two\n\nThree");
   assert.equal(merged("One\n\nTwo", "One\n\nTwo\n\nThree", "Two"), "Two\n\nThree");
   assert.equal(merged("One\n\nTwo", "Two", "One changed\n\nTwo"), "One changed\n\nTwo");
@@ -57,21 +57,38 @@ test("the cursor stays at the same letter of my paragraph when theirs is put in 
   assert.equal(fresh.place(9), fresh.text.length);
 });
 
-test("rounds of both typing from the stored note keep each writer's current paragraph once", () => {
-  let stored = "Al\n\nBo";
-  const rounds = [
-    ["Alpha\n\nBo", "Al\n\nBob", "Alpha\n\nBob"],
-    ["Alpha one\n\nBob", "Alpha\n\nBob two", "Alpha one\n\nBob two"],
-    ["Alpha one more\n\nBob two", "Alpha one\n\nBob two three", "Alpha one more\n\nBob two three"],
-    ["Alpha one more end\n\nBob two three", "Alpha one more\n\nBob", "Alpha one more end\n\nBob"]
-  ] as const;
-  for (const [mine, theirs, both] of rounds) {
-    const base = stored;
-    stored = merged(base, theirs, base);
-    stored = merged(base, mine, stored);
-    assert.equal(stored, both);
-    assert.equal(mergeNote(base, mine, theirs).theirsKept, null);
+test("several rounds of both typing keep each writer's current paragraph once", () => {
+  let stored = "";
+  function writer() {
+    let box = "", base = "";
+    return {
+      type(before: string, after: string): void { box = before ? box.replace(before, after) : box ? box + "\n\n" + after : after; },
+      save(): string {
+        box = merged(base, box, stored);
+        base = stored = box;
+        return stored;
+      }
+    };
   }
+  const a = writer(), b = writer();
+  a.type("", "Al");
+  assert.equal(a.save(), "Al");
+  b.type("", "Bo");
+  assert.equal(b.save(), "Bo\n\nAl");
+  a.type("Al", "Alpha");
+  assert.equal(a.save(), "Bo\n\nAlpha");
+  b.type("Bo", "Bob");
+  assert.equal(b.save(), "Bob\n\nAlpha");
+  a.type("Alpha", "Alpha one");
+  assert.equal(a.save(), "Bob\n\nAlpha one");
+  b.type("Bob", "Bob two");
+  assert.equal(b.save(), "Bob two\n\nAlpha one");
+  a.type("Alpha one", "Alpha one more");
+  assert.equal(a.save(), "Bob two\n\nAlpha one more");
+  b.type("Bob two", "Bob two three");
+  assert.equal(b.save(), "Bob two three\n\nAlpha one more");
+  a.type("more", "more end");
+  assert.equal(a.save(), "Bob two three\n\nAlpha one more end");
 });
 
 test("both adding a line to one note keeps the shared lines once and both new lines", () => {
@@ -106,4 +123,12 @@ test("my trailing space survives a change to another line", () => {
   const out = mergeNote("A\nLast", "A mine \nLast", "A\nLast changed");
   assert.equal(out.text, "A mine \nLast changed");
   assert.equal(out.place("A mine ".length), "A mine ".length);
+});
+
+test("lines only added around the note take the other writer's version of it in its place", () => {
+  assert.equal(merged("My words", "My words now", "My words\n\nBo"), "My words now\n\nBo");
+  assert.equal(merged("Al", "Alpha", "Bo\n\nAl"), "Bo\n\nAlpha");
+  assert.equal(merged("One\nTwo", "One!\nTwo\n", "One\nTwo\nThree"), "One!\nTwo\n\nThree");
+  assert.equal(merged("Call Sam", "Short\n\nCall Sam", "Call Sam at nine"), "Short\n\nCall Sam at nine");
+  assert.equal(mergeNote("Al", "Alpha", "Bo\n\nAl").theirsKept, null);
 });

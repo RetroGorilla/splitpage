@@ -40,11 +40,27 @@ function caret(mine: string, merged: string): (at: number) => number {
   };
 }
 
+// why: lines only added around the base mean the other writer's version of it can go where it stood
+function around(longer: string, base: string, other: string): string | null {
+  for (let at = longer.indexOf(base); base && at !== -1; at = longer.indexOf(base, at + 1)) {
+    const end = at + base.length;
+    if ((!at || longer[at - 1] === "\n") && (end === longer.length || longer[end] === "\n")) {
+      const text = longer.slice(0, at) + other + longer.slice(end);
+      return other.trim() ? text : text.replace(/^\n+|\n+$/g, "");
+    }
+  }
+  return null;
+}
+
 export function mergeNote(base: string, mine: string, theirs: string): MergedNote {
   const [from, own, other] = [unix(base), unix(mine), unix(theirs)];
   const done = (text: string, theirsKept: string | null = null): MergedNote => ({ text, theirsKept, place: caret(own, text) });
   if (own.trim() === other.trim() || other.trim() === from.trim()) return done(own);
   if (own.trim() === from.trim()) return done(other);
+  const theirsAround = around(other, from, own), mineAround = around(own, from, other);
+  // why: where both only added around it, one side's lines would come in twice
+  if (theirsAround === null && mineAround !== null) return done(mineAround);
+  if (mineAround === null && theirsAround !== null) return done(theirsAround);
   const merged = mergeCells(run(from), run(own), run(other));
   if (!merged.conflict) return done(merged.cell.map(part => "text" in part ? part.text : "").join(""));
   const both = bothVersions(own, other);

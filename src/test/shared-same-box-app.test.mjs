@@ -4,6 +4,7 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { adoptReplacement, sharedRecoverySession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { BROLL_TEXT_MAX } from "../core/document/broll.ts";
+import { THUMBNAIL_NOTE_MAX } from "../core/document/packaging.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { closeWorkspace, openWorkspace, openWorkspaceInspector } from "../bootstrap/wiring/ports/workspace.ts";
 import { showFlowStep } from "../bootstrap/wiring/flow.ts";
@@ -328,5 +329,48 @@ for (const [[where, show, selector], close] of CLOSED) {
     else sheet();
     await settle();
     assert.deepEqual([...new Set([...document.querySelectorAll(".typed-unsaved-text")].map(box => box.value))], ["Blue\nMine"]);
+  });
+}
+
+async function typedThenSaved(selector, mine, theirs, other) {
+  type(selector, mine);
+  await settle();
+  if (other !== null) {
+    assert.equal(theirs(other)().kind, "written");
+    await settle();
+  }
+  find(selector).dispatchEvent(new window.Event("change", { bubbles: true }));
+  find(selector).blur();
+  await settle();
+}
+
+for (const [row, max] of [[NOTES[2], BROLL_TEXT_MAX], [NOTES[0], THUMBNAIL_NOTE_MAX]]) {
+  const [what, show, selector, theirs, read] = row;
+  test(`a line extended in the ${what} beside a paragraph a co-writer added is there once`, async t => {
+    const said = await enter(t, show);
+    assert.equal(theirs("My words")().kind, "written");
+    await settle();
+    await typedThenSaved(selector, "My words now", theirs, "My words\n\nBo");
+    stored(read, "My words now\n\nBo");
+    assert.deepEqual(said(), []);
+  });
+
+  test(`a ${what} too long to hold both follows the co-writer once it is shortened`, async t => {
+    await enter(t, show);
+    await typedThenSaved(selector, "m".repeat(max - 2), theirs, "Call Sam");
+    stored(read, "Call Sam");
+    assert.equal(theirs("Call Sam at nine")().kind, "written");
+    await settle();
+    await typedThenSaved(selector, "Short\n\nCall Sam", theirs, null);
+    stored(read, "Short\n\nCall Sam at nine");
+  });
+
+  test(`after my part of a too long ${what} is given up, later edits to other lines are merged`, async t => {
+    const said = await enter(t, show);
+    await typedThenSaved(selector, "m".repeat(max - 2), theirs, "One\nTwo\nThree");
+    await typedThenSaved(selector, "One\nTwo\nThree", theirs, null);
+    await typedThenSaved(selector, "One\nTwo\nThree!", theirs, "One?\nTwo\nThree");
+    stored(read, "One?\nTwo\nThree!");
+    assert.ok(!said().includes(KEPT));
   });
 }
