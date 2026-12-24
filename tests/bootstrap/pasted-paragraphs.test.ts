@@ -21,7 +21,20 @@ for (const [name, cell, lines, expected] of [
   ["uses its own lines when the words differ", [plain("One\n\n"), bold("Two")], ["ONE", "TWO", ""], ["One", "*Two*"]],
   ["uses its own lines without plain text", [plain("One\n"), bold("Two")], [""], ["One", "*Two*"]],
   ["keeps the line breaks around a list", [plain("\n• One\n• Two\n")], ["One", "Two"], ["\n• One", "• Two\n"]],
+  ["drops a blank list item the plain text lacks", [plain("• One\n• \n• "), bold("Two")], ["One", "Two"], ["• One", "• *Two*"]],
+  ["drops two blank numbered items", [plain("1. One\n2. \n3. \n4. Two")], ["One", "Two"], ["1. One", "4. Two"]],
+  ["drops blank list items at both ends", [plain("• \n• One\n• Two\n• ")], ["One", "Two"], ["• One", "• Two"]],
+  ["drops a blank item after a leading line break", [plain("\n• \n• One")], ["One"], ["• One"]],
+  ["keeps a blank list item the plain text has", [plain("• One\n• \n• Two")], ["• One", "• ", "• Two"], ["• One", "• ", "• Two"]],
+  ["keeps a blank list item the plain text has as spaces", [plain("• One\n• \n• Two")], ["One", " ", "Two"], ["• One", "• ", "• Two"]],
+  ["keeps a last blank item the plain text ends with", [plain("• One\n• ")], ["One", ""], ["• One", "• "]],
   ["pastes only line breaks as plain does", [plain("\n")], ["", ""], ["", ""]]
 ] as const satisfies readonly (readonly [string, readonly Run[], readonly string[], readonly string[]])[]) {
   test("a formatted paste " + name, () => { assert.deepEqual(texts(cell, lines), expected); });
 }
+
+test("a formatted paste slices emoji and many paragraphs with their own formatting", () => {
+  const names = Array.from({ length: 2000 }, (_, index) => "Line " + index + " 🌊 ");
+  const cell = names.flatMap((name, index) => [plain((index ? "\n" : "") + name), bold("tide 🌊")]);
+  assert.deepEqual(texts(cell, names.map(name => name + "tide 🌊")), names.map(name => name + "*tide 🌊*"));
+});

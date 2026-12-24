@@ -56,6 +56,16 @@ const CLIPBOARDS = {
     plain: "Bring rope\nTides",
     beats: ["• Bring <strong>rope</strong>", `• ${link("<u>Tides</u>")}`]
   },
+  "a list with a blank item the plain text leaves out": {
+    html: "<ul><li>One</li><li></li><li><b>Two</b></li></ul>",
+    plain: "One\n\nTwo",
+    beats: ["• One", "• <strong>Two</strong>"]
+  },
+  "a list with a blank item the plain text has": {
+    html: "<ul><li>One</li><li><br></li><li><b>Two</b></li></ul>",
+    plain: "• One\n• \n• Two",
+    beats: ["• One", "• ", "• <strong>Two</strong>"]
+  },
   "paragraphs from Word": {
     html: word(`<p class=MsoNormal>The <b>harbour</b>\r\nwakes.<o:p></o:p></p>\r\n\r\n<p class=MsoNormal>Read <a href="${TIDES}">the tides</a><o:p></o:p></p>`),
     plain: "The harbour wakes.\r\nRead the tides\r\n",
@@ -184,6 +194,7 @@ for (const [name, mode] of Object.entries(modes)) {
       await settled();
       const lines = beats()[0].split(/(?:<br>)+/);
       if (label.startsWith("lines")) assert.deepEqual(lines, ["One <strong>long line</strong> here", "Two"]);
+      else if (label.endsWith("leaves out")) assert.deepEqual(lines, ["• One", "• ", "• <strong>Two</strong>"]);
       else assert.deepEqual(lines, expected.filter(Boolean));
     });
   }
