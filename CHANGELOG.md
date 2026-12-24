@@ -11,9 +11,9 @@ easier to work on, Present can jump to any beat, and **Compact beats** fits more
 of the script on screen. The screen is tidier too: the rundown starts as a thin
 line, and the formatting toolbar no longer covers the line you are typing on.
 
-Everyone who shares a script should update: an older version can remove words in
-angle brackets, such as `<dim>`, from Production notes, B-roll shot notes and
-Packaging when it edits them or saves the file.
+Everyone who shares a script or a script file should update: an older version
+can remove words in angle brackets, such as `<dim>`, from names, notes and
+Packaging titles (narration keeps them) when it edits them or saves the file.
 
 ### Added
 - **Compact beats**, a switch in **Settings > Editor**, the command menu and the
@@ -390,11 +390,11 @@ Packaging when it edits them or saves the file.
   Production, Post and sharing screens are tidier.
 
 ### For relay operators
-- Update the relay to get the new picture limit, which counts only the pictures a
-  script uses, and live updates of shared version history. The new limit does not
-  apply to older shared scripts, which keep the old count until they are
-  upgraded.
-- Storage stays at version 18.
+- A relay on 0.9.1 keeps working with this version. Update it when you want the
+  new picture limit, which counts only the pictures a script uses, and live
+  updates of shared version history. The new limit does not apply to older shared
+  scripts, which keep the old count until they are upgraded. Storage stays at
+  version 18.
 
 ## 0.9.1 — 2026-12-22
 

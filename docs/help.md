@@ -23,9 +23,9 @@ columns), **Write** (flowing narration), **Production** (on-set breakdown),
   <kbd>Ctrl</kbd>+<kbd>Shift</kbd>+<kbd>T</kbd> reopens a closed one, and a drive
   that is away no longer loses its tabs.
 
-Everyone who shares a script should update: an older version can remove words in
-angle brackets, such as `<dim>`, from Production notes, B-roll shot notes and
-Packaging when it edits them or saves the file.
+Everyone who shares a script or a script file should update: an older version
+can remove words in angle brackets, such as `<dim>`, from names, notes and
+Packaging titles (narration keeps them) when it edits them or saves the file.
 
 ## Quick start
 

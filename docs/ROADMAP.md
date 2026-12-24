@@ -4,7 +4,7 @@ GitHub issues hold the current backlog. Recheck them before starting work. This 
 
 ## Current release
 
-Splitpage **0.9.2**, dated **2026-12-24** ([v0.9.2](https://github.com/RetroGorilla/splitpage/releases/tag/v0.9.2)): many fixes against lost words while saving, merging, sharing, restoring versions and typing on phones, plus **Compact beats**, a thinner rundown and desktop tab shortcuts. Everyone who shares a script should update. Storage stays at version 18. See its [operator notes](../CHANGELOG.md#for-relay-operators).
+Splitpage **0.9.2**, dated **2026-12-24** ([v0.9.2](https://github.com/RetroGorilla/splitpage/releases/tag/v0.9.2)): many fixes against lost words while saving, merging, sharing, restoring versions and typing on phones, plus **Compact beats**, a thinner rundown and desktop tab shortcuts. Everyone who shares a script should update. A relay on 0.9.1 keeps working with it, and storage stays at version 18. See its [operator notes](../CHANGELOG.md#for-relay-operators).
 
 The previous release, [0.9.1](https://github.com/RetroGorilla/splitpage/releases/tag/v0.9.1) on 2026-12-22, was a fix release for saving and unsaved text, merging, Production items, pasting, exports and the desktop app, plus links to one beat of a shared script (#2297). A relay on 0.9.0 keeps working with it; links to a beat need the relay on 0.9.1 to work in a browser.
 
