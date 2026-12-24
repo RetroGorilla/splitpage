@@ -84,9 +84,9 @@ function comparable(text: string): string {
   return text.normalize("NFKC").replace(/[\p{P}\p{Cf}\uFE0E\uFE0F]/gu, "").toUpperCase();
 }
 
-export function lacksWords(held: string, plain: string): boolean {
+export function lacksWords(pasted: string, plain: string): boolean {
   const lines = plain.replace(/<(?:https?|mailto):[^>\s]*>/gi, " ").split("\n").map(line => line.trimStart().replace(LIST_MARKER, ""));
-  const text = comparable(held), words = new Set(text.split(/\s+/)), joined = text.replace(/\s+/g, "");
+  const text = comparable(pasted), words = new Set(text.split(/\s+/)), joined = text.replace(/\s+/g, "");
   return Array.from(new Set(comparable(lines.join("\n")).split(/\s+/))).some(word => !words.has(word) && !joined.includes(word));
 }
 
