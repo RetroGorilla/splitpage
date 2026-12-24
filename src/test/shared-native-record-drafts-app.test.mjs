@@ -545,7 +545,7 @@ for (const { name, box } of [
   });
 }
 
-test("By scene keeps separate person drafts for two occurrences of the same tag", async t => {
+test("By scene shows the newest person draft in both occurrences of the same tag", async t => {
   const markup = name => `<span class="tag-anchor" data-tag-cat="prop" data-tag-name="${name}" contenteditable="false">${name}</span>`;
   await enter(t, { rows: [
     { id: "r1", audioText: "One", visualText: markup("Mug") },
@@ -562,7 +562,7 @@ test("By scene keeps separate person drafts for two occurrences of the same tag"
     type(box, name);
   }
   await peerRegistry({ kind: "set", collection: "tags", ids: [tag(currentDocument(), "Lamp").id], fields: { status: "have" } });
-  assert.deepEqual(scenes.map(scene => need(tagBox("person", "prop mug", scene)).value), ["First person", "Second person"]);
+  assert.deepEqual(scenes.map(scene => need(tagBox("person", "prop mug", scene)).value), ["Second person", "Second person"]);
   copies(doc => doc.people, []);
 });
 

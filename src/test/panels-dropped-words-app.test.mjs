@@ -6,7 +6,7 @@ import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { closeWorkspace, openWorkspace } from "../bootstrap/wiring/ports/workspace.ts";
 import { openProductionPanel, toggleCardSelection } from "../features/tags/panels.ts";
-import { openBoxNames } from "../bootstrap/wiring/ports/open-boxes.ts";
+import { openBoxNames, writeOpenBoxes } from "../bootstrap/wiring/ports/open-boxes.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollTo = () => {};
@@ -378,3 +378,70 @@ test("Production sheet: a new name does not come back after its item is deleted 
   assert.equal(find("#workspace .sheet-rename-input"), null);
   assert.equal(inDocument("Zebrafish"), false);
 });
+
+for (const [what, action, selector] of [
+  ["a new name", "tag-rename", "#gear-panel .tag-rename-input"],
+  ["a new person", "tag-person-new", "#gear-panel .tag-person-input"]
+]) {
+  for (const view of ["by-scene", "scene"]) {
+    test(`Gear panel: ${what} typed and not entered survives the ${view} tab and back`, t => {
+      openPanelBox(t, "gear", action, "Winch " + view + action);
+      type(selector, "Zebrafish");
+      leaveBox();
+      find(`#gear-modes [data-group="${view}"]`).click();
+      assert.equal(find(`#gear-modes [data-group="${view}"]`).getAttribute("aria-checked"), "true");
+      find('#gear-modes [data-group="flat"]').click();
+      assert.equal(find(selector)?.value, "Zebrafish");
+      assert.equal(inDocument("Zebrafish"), false);
+      assert.equal(openBoxNames().length, 1);
+      press(find(selector), "Escape");
+    });
+  }
+}
+
+const mention = '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Mug" contenteditable="false">Mug</span>';
+const scenes = () => ({ schema: 5, title: "Two scenes",
+  rows: [{ id: "r1", audioText: "One", visualText: mention }, { id: "r2", audioText: "Two", visualText: mention }],
+  sections: [{ id: "h1", name: "First", firstSceneId: "r1" }, { id: "h2", name: "Second", firstSceneId: "r2" }] });
+const cardBox = (scene, kind) => find(`#production-panel [data-scene-group=":scene:${scene}"] .tag-${kind}-input`);
+const cardType = (scene, kind, value) => type(`#production-panel [data-scene-group=":scene:${scene}"] .tag-${kind}-input`, value);
+const both = kind => [0, 1].map(scene => cardBox(scene, kind)?.value);
+
+function openScenes(t, action) {
+  openSolo(t, scenes());
+  openProductionPanel();
+  t.after(() => find("#production-close").click());
+  find('#production-modes [data-group="by-scene"]').click();
+  const button = () => find(`#production-panel [data-scene-group=":scene:0"] [data-action="${action}"]`);
+  if (!button()) find('#production-panel [data-scene-group=":scene:0"] [data-action="tag-expand"]').click();
+  button()?.click();
+}
+
+const names = () => currentDocument().productionTags.map(tag => tag?.name).filter(Boolean);
+const crew = () => currentDocument().people.map(person => person.name);
+
+for (const [kind, action, stored] of [["rename", "tag-rename", names], ["person", "tag-person-new", crew]]) {
+  for (const way of ["without switching views", "after switching views"]) {
+    test(`By scene: the two cards of one item hold the newest ${kind} words ${way}, and only those are saved`, t => {
+      openScenes(t, action);
+      cardType(0, kind, "Old words");
+      if (way === "after switching views") {
+        find('#production-modes [data-group="cat"]').click();
+        find('#production-modes [data-group="by-scene"]').click();
+      }
+      cardType(1, kind, "New words");
+      assert.deepEqual(both(kind), ["New words", "New words"]);
+      writeOpenBoxes();
+      assert.deepEqual(stored(), ["New words"]);
+      assert.deepEqual(openBoxNames(), []);
+    });
+  }
+  test(`By scene: Escape in one card gives the ${kind} words up in both`, t => {
+    openScenes(t, action);
+    cardType(0, kind, "Old words");
+    press(cardBox(1, kind), "Escape");
+    writeOpenBoxes();
+    assert.equal(inDocument("Old words"), false);
+    assert.deepEqual(openBoxNames(), []);
+  });
+}

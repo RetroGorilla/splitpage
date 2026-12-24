@@ -140,7 +140,7 @@ function updateGearHeadCount(n: number) {
   el.innerHTML = '<span class="panel-count">' + n + '</span> item' + (n === 1 ? '' : 's');
 }
 
-export function renderGearList() {
+function renderGearList() {
   const panel = document.getElementById("gear-panel");
   if (!panel || panel.hidden || !(ports as TagPanelPorts).document.current()) return;
   const listEl = document.getElementById("gear-list") as HTMLElement;
@@ -813,6 +813,19 @@ function reviseTagBox(el: TypedBox): void {
   if (box === "tag-notes-input" && !tagByRecord(record) && typed().draft(box, findTagByKey(key)?.id ?? "") === el.value) return;
   typed().revise(box, record, el.value.trim() || el.defaultValue.trim() ? el.value : el.defaultValue, el.defaultValue);
   el.toggleAttribute("data-unsaved", el.value !== el.defaultValue);
+  syncTagCopies(el);
+}
+
+// why: By scene draws one item twice, and Save would write the older card's words over the newer ones
+function syncTagCopies(box: TypedBox): void {
+  if (!box.matches(".tag-rename-input, .tag-person-input")) return;
+  const key = box.getAttribute("data-key"), panel = box.closest("#production-panel, #gear-panel");
+  for (const other of panel?.querySelectorAll<HTMLInputElement>("." + tagBoxKind(box)) ?? []) {
+    if (other === box || other.getAttribute("data-key") !== key) continue;
+    other.value = box.value;
+    keepTypedFrom(other, typedFrom(box));
+    other.toggleAttribute("data-unsaved", other.value !== other.defaultValue);
+  }
 }
 
 function onTypedInput(event: Event): void {
@@ -1009,6 +1022,7 @@ function saveTagBox(el: TypedBox): void {
   }
   if (bulk ? typed().submit("bulk-person-input", "", held.text, bulkPersonSave) !== "saved" : addPersonForTag(key, held.text).held) return;
   el.value = el.defaultValue;
+  syncTagCopies(el);
   view.setTagAddingPerson(bulk ? "__bulk__" : key);
   putBack(bulk ? "#bulk-person-input" : '.tag-person-input[data-key="' + cssAttr(key) + '"]', "");
 }
