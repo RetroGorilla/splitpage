@@ -86,8 +86,9 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     history: ports.history,
     leaving: (outgoing, kept) => {
       if (!kept.reloaded && (!kept.sameId || kept.anotherFile)) unblocking(saveBeforeLeaving);
-      // why: another script must lose these before it is painted; a second file with the same id is one too
-      if (!kept.sameId || kept.anotherFile) unblocking(forgetCommentDrafts);
+      // why: another script, a second file with the same id too, loses these before it is painted;
+      // a reload is the same script even when a file with no id of its own gets a new one
+      if (kept.anotherFile || !kept.sameId && !kept.reloaded) unblocking(forgetCommentDrafts);
       return unblocking(() => leaving?.(outgoing, kept)) ?? Promise.resolve(false);
     }
   });

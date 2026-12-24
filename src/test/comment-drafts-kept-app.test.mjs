@@ -288,6 +288,35 @@ for (const [name, change] of Object.entries({
   });
 }
 
+const withoutId = (title, words) => ({ title, rows: [{ id: "r1", audioText: "One" }, { id: "r2", audioText: words }],
+  comments: [{ id: "noid", rowId: "r1", field: "audioText", quotedText: "", author: getEditorName(), body: "First note", replies: [] }] });
+
+async function openRaw(raw, reload) {
+  documentTransitions().open({ from: { raw }, reason: "file without an id", ...(reload ? { reload: true } : { destination: { kind: "none" } }) });
+  openCommentsPanel();
+  await settle();
+  renderComments();
+}
+
+for (const what of Object.keys(BOXES)) {
+  const run = what.startsWith("an edit") ? test : testOnBothEditors;
+  run(`${what} being typed stays when a file with no id of its own is reloaded changed`, async () => {
+    await openRaw(withoutId("No id " + what, "Two"));
+    const before = currentDocument().docId;
+    await typeIn(what, "noid");
+    await openRaw(withoutId("No id " + what, "Two, changed on disk"), true);
+    assert.notEqual(currentDocument().docId, before, "setup: the id moved with the file's text");
+    assert.equal(document.querySelector(boxSelector[what])?.textContent, "Half a thought");
+  });
+  run(`${what} being typed is dropped when another file with no id is opened`, async () => {
+    await openRaw(withoutId("First " + what, "Two"));
+    await typeIn(what, "noid");
+    await openRaw(withoutId("Second " + what, "Two"));
+    assert.ok(!shown().includes("Half a thought"));
+    assert.equal(document.getElementById("comment-modal").hidden, true);
+  });
+}
+
 const clearToasts = () => { document.getElementById("toast-host").textContent = ""; };
 const theirs = () => migrateRows({ title: "Their script", rows: [{ id: "t1", audioText: "Theirs" }] });
 const joinTheirs = finish => sharedEntry().enter(undefined, undefined, undefined, ports => (doc, failed) => {
