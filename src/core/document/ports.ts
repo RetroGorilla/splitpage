@@ -13,6 +13,7 @@ export interface IdSource {
 export interface ImageSource {
   known: (sha: string) => ImageRef | null;
   fromDataUrl: (url: string) => ImageRef | null;
+  fromPreparedDataUrl?: (url: string) => ImageRef | null;
 }
 
 export interface Clock {

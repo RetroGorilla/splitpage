@@ -4,7 +4,7 @@ import type { StashResult } from "../startup/initial-document.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import type { MergedStates } from "../../core/merge-states.ts";
 import { connectStartup } from "../../application/startup-signal.ts";
-import { documentTransitions } from "./transition-owners.ts";
+import { documentOpenings, documentTransitions } from "./transition-owners.ts";
 import { suppressUnloadWarning } from "../startup/page-entry.ts";
 import { updateHideShotSwitch } from "./hide-shot.ts";
 import { documentIdentity } from "./ports/document-identity-controls.ts";
@@ -35,6 +35,7 @@ export function startupPorts(): StartupPorts<unknown, ValidatedDocument, Validat
     desktop: presence.running(),
     draft: {
       taker: draftTaker(),
+      protect: () => documentOpenings.protect("automatic"),
       applyDraft: applyTakenDraft
     },
     document: {

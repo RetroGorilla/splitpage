@@ -3,7 +3,7 @@ import { deriveDocId } from "../../core/document/ids.ts";
 import { cloneState } from "../../core/document/clone.ts";
 import type { ExportDocument } from "../../core/document/export-document.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
-import type { ProjectFileServices, MarkdownRowChoice } from "../formats/project-file-services.ts";
+import type { ProjectFileServices, MarkdownRowChoice, ProjectReadAdmission } from "../formats/project-file-services.ts";
 import type { DocumentReader } from "../session/document-reader.ts";
 import type { StandaloneDocumentSession } from "../session/document-session.ts";
 import type { DocumentLocation, Home } from "../location/document-location.ts";
@@ -58,15 +58,27 @@ export interface ProjectFilesPorts {
 export function createProjectFiles(ports: ProjectFilesPorts) {
   let pendingMdRowChoice: ((choice: MarkdownRowChoice) => void) | null = null;
 
-  function askMarkdownRowChoice(blockRows: number, tableRows: number): Promise<MarkdownRowChoice> {
+  function askMarkdownRowChoice(blockRows: number, tableRows: number, admission?: ProjectReadAdmission): Promise<MarkdownRowChoice> {
+    if (admission && (admission.signal.aborted || !admission.permitted())) return Promise.resolve("cancelled");
     return new Promise(function (resolve) {
       const modal = ports.page.getElementById("md-rows-modal");
       if (!modal) { resolve("keep"); return; }
+      pendingMdRowChoice?.("cancelled");
+      const cancel = () => complete("cancelled");
+      function complete(choice: MarkdownRowChoice): void {
+        admission?.signal.removeEventListener("abort", cancel);
+        if (pendingMdRowChoice === complete) {
+          pendingMdRowChoice = null;
+          if (modal) modal.hidden = true;
+        }
+        resolve(choice);
+      }
       (ports.page.getElementById("md-rows-detail") as { textContent: string | null }).textContent =
         "This file's own record has " + blockRows + " beat" + (blockRows === 1 ? "" : "s") +
         ", but the table in it now has " + tableRows + ". Beats were added or removed " +
         "somewhere other than Splitpage, so the two can no longer be lined up beat by beat.";
-      pendingMdRowChoice = resolve;
+      pendingMdRowChoice = complete;
+      admission?.signal.addEventListener("abort", cancel, { once: true });
       modal.hidden = false;
     });
   }
@@ -81,8 +93,8 @@ export function createProjectFiles(ports: ProjectFilesPorts) {
 
   const services: ProjectFileServices = {
     migrateRows: ports.entry,
-    migrateDocument: function (raw, origin, onGalleryOverflow) {
-      return ports.deferred.prepareDocument(raw, { ...origin, readingSpeed: ports.preferences.defaultWpm() }, onGalleryOverflow);
+    migrateDocument: function (raw, origin, onGalleryOverflow, pictures) {
+      return ports.deferred.prepareDocument(raw, { ...origin, readingSpeed: ports.preferences.defaultWpm() }, onGalleryOverflow, pictures);
     },
     sanitizeHtml: ports.text.sanitizeHtml,
     tagFieldOccurrences: ports.deferred.tagOccurrences,

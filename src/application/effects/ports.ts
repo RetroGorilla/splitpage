@@ -13,7 +13,8 @@ export interface NoticeChoice {
 
 export interface NoticePort {
   readonly show: (message: string, kind?: NoticeKind, sticky?: boolean) => Notice;
-  readonly showAction: (message: string, kind: NoticeKind | undefined, label: string, onAction: () => void, sticky?: boolean, also?: NoticeChoice) => Notice;
+  readonly showAction: (message: string, kind: NoticeKind | undefined, label: string, onAction: () => void,
+    sticky?: boolean, also?: NoticeChoice, onUserDismiss?: () => void) => Notice;
 }
 
 export interface MenuItemPort<Item> {

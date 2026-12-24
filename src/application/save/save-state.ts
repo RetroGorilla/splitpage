@@ -17,6 +17,7 @@ export interface FileWriteInFlight {
 
 export interface FileWritesInFlight {
   readonly inFlight: () => readonly FileWriteInFlight[];
+  readonly onWritten: (listener: (write: FileWriteInFlight) => void) => () => void;
 }
 
 export interface AutoSaveReads {
