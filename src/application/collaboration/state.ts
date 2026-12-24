@@ -348,7 +348,7 @@ export function createCollaborationState(): CollaborationState {
       if (!current.active || !clashes.length) return;
       const entries = new Map(current.offlineClashes.map(entry => [entry.id, entry]));
       for (const { id, mine, near, restore, words } of clashes) {
-        const saved = mine ? id + "\n" + savedContent(mine) : "";
+        const saved = mine ? id + "\n" + savedContent(mine) : words ? id + "\n" + words.text : "";
         let offer = restoreOffers.get(saved);
         // why: the unacknowledged words come back on reconnect, and must not replace another card or return once answered
         if (!offer && restore && saved) {
