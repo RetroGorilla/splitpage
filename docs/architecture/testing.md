@@ -6,6 +6,7 @@ runs the fast gates in the order CI does.
 | Command | What it runs |
 | --- | --- |
 | `npm run lint` | eslint over every source tree, `.ts` included; any warning fails |
+| `npm run lint:changed` | The same rules over the scripts that differ from `origin/main`, for use while you work; lints everything when the lint, package or type configuration changed. A type changed in one file can break a rule in a file you did not touch, which only the full lint in CI reports |
 | `npm run typecheck` | `tsc` rules for each `tsconfig.*.json`; fails on a `.ts` file no config covers, and on a cast to the validated document brand ([below](#the-validated-document-brand)) |
 | `npm run check:deps` | Layer, platform and cycle rules ([dependencies.md](dependencies.md)) |
 | `npm run check:comments` | The no-comment gate ([dependencies.md](dependencies.md#comment-gate)) |
