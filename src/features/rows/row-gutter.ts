@@ -32,7 +32,9 @@ function rowMetaHtml(row: GutterRow, colour: string, clock: Parameters<typeof fo
 
 function stampExpires(row: GutterRow, now: number): number {
   if (!row["updatedBy"]) return Infinity;
-  const stamp = new Date(row["updatedAt"] as string), at = stamp.getTime();
+  const edited = row["updatedAt"];
+  // why: a damaged file can hold an object here that no date can be read from, and reading it throws
+  const stamp = new Date(typeof edited === "object" ? NaN : edited as string), at = stamp.getTime();
   if (!Number.isFinite(at)) return Infinity;
   if (stamp.toDateString() === new Date(now).toDateString()) return stamp.setHours(24, 0, 0, 0);
   if (at > now) return stamp.setHours(0, 0, 0, 0);
