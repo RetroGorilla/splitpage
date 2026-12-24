@@ -115,7 +115,9 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
   const transitions: Transitions<DocumentDestination> = {
     open: arrival => {
       beforeFileReplacement?.();
-      return tellingNotSaved(() => entered(() => original.open(arrival), true));
+      const open = () => entered(() => original.open(arrival), true);
+      // why: a reload replaces the script because the writer asked, so nothing went unnoticed
+      return arrival.reload || arrival.replacedFile ? open() : tellingNotSaved(open);
     },
     startNew: arrival => tellingNotSaved(() => entered(() => original.startNew(arrival), true)),
     recover: recovery => tellingNotSaved(() => entered(() => original.recover(recovery), false)),

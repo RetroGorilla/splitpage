@@ -225,7 +225,8 @@ export function requestSave(request: LegacySaveRequest): Promise<SaveOutcome> {
         }
       }
       // why: a save that lands settles the conflict an earlier one found, for example on a drive that has come back
-      if (outcome.kind === "saved" && started === now && now.conflicts.current()) now.conflicts.close();
+      // why: a picked destination was not written by this save, so only a save that moves there settles it
+      if (outcome.kind === "saved" && started === now && now.conflicts.current() && now.conflicts.current()?.kind !== "picked") now.conflicts.close();
       return outcome;
     });
 }

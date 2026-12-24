@@ -7,6 +7,8 @@ import { lockFile } from "../adapters/files/file-lock.ts";
 import { checkFileConflict, writeToHandle } from "../adapters/files/file-target.ts";
 import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
+import { openDocument } from "../bootstrap/wiring/transition-owners.ts";
+import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { amendHome, currentHome, setHome } from "../bootstrap/wiring/location-owner.ts";
 import { autoSavePolicy, confirmSavedNow, fileConflicts, requestSave, savesWriting, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
@@ -283,4 +285,89 @@ testOnBothEditors("manual Save retries automatically when a different file has t
   assert.equal(unsavedChanges(), false);
   assert.equal(textOnDisk(file), "Waiting to save.");
   assert.equal(textOnDisk(otherFile), "Other file saved.");
+});
+
+const toasts = () => document.getElementById("toast-host");
+
+async function until(done, step = () => {}) {
+  const started = process.hrtime.bigint();
+  while (!done()) {
+    assert.ok(process.hrtime.bigint() - started < 15_000_000_000n, "the app did not get there in time");
+    step();
+    await new Promise(resolve => setImmediate(resolve));
+  }
+}
+
+async function leaveWhileLocked(t) {
+  const doc = script("Base.");
+  const file = heldFile(t, "left-behind.splitpage", doc);
+  open(doc, file);
+  replaceNarration("Last words.");
+  toasts().textContent = "";
+  setAutoSaveEnabled(true);
+  t.after(() => setAutoSaveEnabled(false));
+  const release = await lockFile(file.handle);
+  assert.equal(typeof release, "function");
+  t.after(release);
+  const other = script("Next script.");
+  await openDocument({ kind: "file", file: new File([bytes(other)], "next.splitpage"), handle: null, options: { skipSnapshot: true, silent: true } });
+  assert.equal(currentDocument().rows[0].audioText, "Next script.");
+  return { file, release };
+}
+
+testOnBothEditors("a script left while another tab holds its file is still saved once the file is free", async t => {
+  const { file, release } = await leaveWhileLocked(t);
+  await new Promise(resolve => setTimeout(resolve, 3500));
+  assert.equal(textOnDisk(file), "Base.");
+  release();
+  await until(() => textOnDisk(file) === "Last words.");
+  assert.doesNotMatch(toasts().textContent, /was not saved/);
+});
+
+testOnBothEditors("a script left while its file stays held says it was not saved", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const { file } = await leaveWhileLocked(t);
+  await until(() => /was not saved/.test(toasts().textContent), () => t.mock.timers.tick(100));
+  assert.match(toasts().textContent, /The previous script was not saved to left-behind\.splitpage, because another tab is still saving a file with that name\./);
+  assert.doesNotMatch(toasts().textContent, /Try saving again/);
+  assert.equal(textOnDisk(file), "Base.");
+  assert.equal(savesWriting().length, 0);
+});
+
+testOnBothEditors("autosave to the original file keeps the dialog for a refused Save As open", async t => {
+  const doc = script("Base.");
+  const original = heldFile(t, "kept-original.splitpage", doc);
+  const destination = heldFile(t, "kept-copy.splitpage", doc);
+  open(doc, original);
+  replaceNarration("The copy.");
+  window.showSaveFilePicker = async () => destination.handle;
+  destination.holdOp("write", 1);
+  const copying = requestSave({ kind: "saveAs" });
+  await destination.arrivedAt("write");
+  try {
+    assert.ok(await writeToHandle(destination.twin(), bytes(script("Other tab.", doc.docId))));
+  } finally {
+    destination.releaseOp("write");
+  }
+  assert.equal((await copying).kind, "refused");
+  setAutoSaveEnabled(true);
+  t.after(() => setAutoSaveEnabled(false));
+  assert.equal((await requestSave({ kind: "autosave" })).kind, "saved");
+  assert.equal(textOnDisk(original), "The copy.");
+  assert.equal(fileConflicts().current()?.kind, "picked");
+  assert.equal(document.getElementById("file-conflict-modal").hidden, false);
+  fileConflicts().close();
+});
+
+testOnBothEditors("loading the newer file does not report the replaced script as unsaved", async t => {
+  const doc = script("Base.");
+  const file = heldFile(t, "newer.splitpage", doc);
+  open(doc, file);
+  replaceNarration("Mine.");
+  assert.ok(await writeToHandle(file.twin(), bytes(script("Theirs.", doc.docId))));
+  assert.equal((await requestSave({ kind: "save" })).kind, "refused");
+  toasts().textContent = "";
+  document.getElementById("file-conflict-reload").click();
+  await until(() => currentDocument().rows[0].audioText === "Theirs." && !fileConflicts().current());
+  assert.doesNotMatch(toasts().textContent, /was not saved/);
 });

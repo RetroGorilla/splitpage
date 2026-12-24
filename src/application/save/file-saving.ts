@@ -21,7 +21,7 @@ import type { Operations } from "../session/operation.ts";
 import type { AutoSaveChange } from "./autosave.ts";
 import type { DestinationKey, PickedWrite, SaveJob, SaveLanding, WriterResult } from "./coordinator.ts";
 import type { SaveDestination } from "./destinations.ts";
-import { FILE_CHANGED, previousNotSaved } from "./file-conflict.ts";
+import { FILE_CHANGED, previousNotSaved, previousStillSaving } from "./file-conflict.ts";
 import { saveFailureReason } from "./save-failure.ts";
 import type { LandedWrite, SaveCompletion } from "./save-completion.ts";
 import type { NotSavedReason } from "../recovery/not-saved-offer.ts";
@@ -157,6 +157,7 @@ const SAVED: WriterResult = Object.freeze({ kind: "saved" });
 const CANCELLED: WriterResult = Object.freeze({ kind: "cancelled" });
 const FAILED: WriterResult = Object.freeze({ kind: "failed" });
 const CONFLICTED: WriterResult = Object.freeze({ kind: "refused", reason: "The file changed on disk since it was opened" });
+const LEFT_RETRIES = 9;
 
 interface PickedFile {
   readonly handle: FileSaveHandle;
@@ -404,7 +405,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       }
       const late: { check: FileSaveCheck | null } = { check: null };
       let pickedChanged = false;
-      const landedOn = await writeToHandle(handle, body, picking ? stillSaving : undefined, picking ? settle : undefined,
+      const write = () => writeToHandle(handle, body, picking ? stillSaving : undefined, picking ? settle : undefined,
         () => { if (destination) destination.closing = true; },
         async () => {
           if (fallbackFingerprint !== null) {
@@ -418,10 +419,16 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
           }
           return !pickedChanged;
         });
+      let landedOn = await write();
+      // why: nothing else tries the words of a script that has left the screen, so wait longer for its file
+      for (let again = 0; again < LEFT_RETRIES && landedOn === "busy" && reusing && job.alive() && !job.sameDocument(); again++) {
+        landedOn = await write();
+      }
       if (landedOn === "busy") {
         if (!job.alive()) return CANCELLED;
         const reason = "Another tab is still saving a file named " + handle.name + ". Try saving again in a moment.";
         if (displaced()) refusedThere = { failed: reason };
+        else if (reusing && !job.sameDocument()) showToast(previousStillSaving(handle.name), "warn");
         else if (!auto) showToast(reason, "warn");
         if (reusing && job.sameDocument()) mountedPorts().saves.autoSaveNewer();
         return { kind: "refused", reason };

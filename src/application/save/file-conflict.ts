@@ -20,6 +20,10 @@ export function previousNotSaved(fileName: string): string {
   return "The previous script was not saved to " + fileName + ", because that file changed on disk.";
 }
 
+export function previousStillSaving(fileName: string): string {
+  return "The previous script was not saved to " + fileName + ", because another tab is still saving a file with that name.";
+}
+
 export function createFileConflicts(): FileConflicts {
   const listeners = new Set<() => void>();
   let open: FileConflict | null = null;
