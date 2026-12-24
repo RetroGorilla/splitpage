@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
-const { createThemeChoice, backgroundColorFor, titleBarOverlayFor, boundsIfVisible, tornOffBounds } = require(path.join(here, "..", "window-appearance.ts"));
+const { createThemeChoice, backgroundColorFor, titleBarOverlayFor, reachableBounds, boundsToSave, tabArea, tornOffBounds } = require(path.join(here, "..", "window-appearance.ts"));
 
 const cases = [];
 const test = (name, fn) => cases.push({ name, fn });
@@ -67,21 +67,52 @@ test("window and title bar colours follow dark or light", () => {
   assert.deepEqual(titleBarOverlayFor(false, 36), { color: "#F1F0ED", symbolColor: "#171613", height: 36 });
 });
 
-test("saved bounds are kept only when they overlap a display's work area", () => {
+test("saved bounds are kept where enough title bar can be dragged", () => {
   const displays = [display(0, 0, 1920, 1040), display(1920, 0, 1280, 1000)];
   const onFirst = { x: 100, y: 100, width: 800, height: 600 };
   const onSecond = { x: 2000, y: 50, width: 800, height: 600 };
-  const straddling = { x: -700, y: 100, width: 800, height: 600 };
-  const off = { x: 4000, y: 100, width: 800, height: 600 };
-  const touching = { x: 3200, y: 0, width: 100, height: 100 };
-  assert.equal(boundsIfVisible(onFirst, displays), onFirst);
-  assert.equal(boundsIfVisible(onSecond, displays), onSecond);
-  assert.equal(boundsIfVisible(straddling, displays), straddling);
-  assert.equal(boundsIfVisible(off, displays), null);
-  assert.equal(boundsIfVisible(touching, displays), null);
-  assert.equal(boundsIfVisible(null, displays), null);
-  assert.equal(boundsIfVisible({ x: "1" }, displays), null);
-  assert.equal(boundsIfVisible(onFirst, []), null);
+  const straddling = { x: -500, y: 100, width: 800, height: 600 };
+  const atTheBottom = { x: 100, y: 1022, width: 800, height: 600 };
+  const nudgedUp = { x: 100, y: -8, width: 800, height: 600 };
+  for (const kept of [onFirst, onSecond, straddling, atTheBottom, nudgedUp]) assert.equal(reachableBounds(kept, displays), kept);
+  assert.equal(reachableBounds(null, displays), null);
+  assert.equal(reachableBounds({ x: "1" }, displays), null);
+  assert.equal(reachableBounds(onFirst, []), null);
+});
+
+test("a window with too little title bar on screen moves into the nearest work area at its size", () => {
+  const displays = [display(0, 0, 1920, 1040), display(1920, 0, 1280, 1000)];
+  const moved = (x, y, width = 800, height = 600) => reachableBounds({ x, y, width, height }, displays);
+  assert.deepEqual(reachableBounds({ x: 1500, y: 940, width: 1200, height: 800 }, [display(0, 0, 1536, 976)]),
+    { x: 336, y: 176, width: 1200, height: 800 });
+  assert.deepEqual(moved(4000, 100), { x: 2400, y: 100, width: 800, height: 600 });
+  assert.deepEqual(moved(-700, 100), { x: 0, y: 100, width: 800, height: 600 }, "only the caption buttons showed");
+  assert.deepEqual(moved(100, -300), { x: 100, y: 0, width: 800, height: 600 }, "title bar above the screen");
+  assert.deepEqual(moved(100, 1030), { x: 100, y: 440, width: 800, height: 600 }, "title bar below the screen");
+  assert.deepEqual(moved(-5000, 0, 4000, 3000), { x: 0, y: 0, width: 1920, height: 1040 }, "too big to keep its size");
+});
+
+test("a size a scaled display reads a pixel off is not saved", () => {
+  const saved = { x: 100, y: 80, width: 1401, height: 901 };
+  const seen = { x: 100, y: 80, width: 1402, height: 902 };
+  assert.equal(boundsToSave(seen, seen, saved), saved);
+  assert.equal(boundsToSave({ x: 99, y: 80, width: 1401, height: 903 }, seen, saved), saved);
+  assert.equal(boundsToSave(seen, seen, null), null);
+});
+
+test("a move or a resize is saved, and leaves what the person did not change", () => {
+  const saved = { x: 100, y: 80, width: 1401, height: 901 };
+  const seen = { x: 100, y: 80, width: 1402, height: 902 };
+  assert.deepEqual(boundsToSave({ x: 300, y: 80, width: 1402, height: 902 }, seen, saved), { x: 300, y: 80, width: 1401, height: 901 });
+  assert.deepEqual(boundsToSave({ x: 100, y: 80, width: 900, height: 700 }, seen, saved), { x: 100, y: 80, width: 900, height: 700 });
+  const first = { x: 5, y: 6, width: 700, height: 500 };
+  assert.equal(boundsToSave(first, seen, null), first);
+});
+
+test("the page area leaves room for the tab strip except in full screen", () => {
+  assert.deepEqual(tabArea({ width: 1400, height: 902 }, false, 36), { x: 0, y: 36, width: 1400, height: 866 });
+  assert.deepEqual(tabArea({ width: 1536, height: 1024 }, true, 36), { x: 0, y: 0, width: 1536, height: 1024 });
+  assert.deepEqual(tabArea({ width: 800, height: 20 }, false, 36), { x: 0, y: 36, width: 800, height: 0 });
 });
 
 test("a torn-off window keeps its size where it was dropped, inside that display", () => {

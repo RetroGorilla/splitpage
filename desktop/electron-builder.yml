@@ -34,6 +34,8 @@ files:
   - menu-commands.ts
   - view-menu.ts
   - unreachable-tabs.ts
+  - notice-page.ts
+  - crashed-tabs.ts
   - session-restore.ts
   - close-keep.ts
   - quit-files.ts
