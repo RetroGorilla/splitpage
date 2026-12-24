@@ -251,3 +251,21 @@ for (const [what, show, selector, hide] of RENAMES) {
     });
   }
 }
+
+test("held item Notes too long to hold both texts are kept in the box until they are shortened", async t => {
+  const [, show, selector] = NOTES.where[0];
+  const said = await enter(t, show);
+  const mine = "m".repeat(1998);
+  await held(t, selector, mine, [["notes", "Theirs"]]);
+  find(selector).focus();
+  ctrlS();
+  await settle();
+  stored("notes", "Theirs");
+  assert.equal(find(selector).value, mine + "\n\nTheirs");
+  type(selector, "Mine\n\nTheirs");
+  await settle();
+  find(selector).blur();
+  await settle();
+  stored("notes", "Mine\n\nTheirs");
+  assert.deepEqual([...new Set(said())], ["A co-writer’s note and yours are too long together. Shorten the note in the box to save it.", KEPT]);
+});
