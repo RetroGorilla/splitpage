@@ -1,5 +1,5 @@
 import "../../../src/test/_dom.mjs";
-import test from "node:test";
+import test, { type TestContext } from "node:test";
 import assert from "node:assert/strict";
 import type { DesktopVideoResult } from "../../../src/application/media/desktop-video.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
@@ -337,4 +337,132 @@ test("a move that kept the original keeps its token and the preview for the copy
   await new Promise((resolve) => setImmediate(resolve));
   assert.deepEqual(opens, ["tok"]);
   h.owner.dispose();
+});
+
+function clips(t: TestContext) {
+  const h = setup();
+  const files = new Map<string, Blob>();
+  t.mock.method(URL, "createObjectURL", (blob: Blob) => {
+    const name = "blob:" + files.size;
+    files.set(name, blob);
+    return name;
+  });
+  t.mock.method(URL, "revokeObjectURL", () => {});
+  const link = { name: "take.mp4", size: 4, poster: true };
+  const file = (words: string) => new File([words], link.name, { lastModified: 100 });
+  const drop = (blob: File, rowId: string, posterSha?: string) => h.owner.record(blob, link, { rowId, posterSha });
+  const plays = (rowId: string, posterSha?: string, duration?: number) => {
+    const url = h.owner.url(duration ? { ...link, duration } : link, { rowId, posterSha });
+    return url ? files.get(url) : null;
+  };
+  return { h, link, file, drop, plays };
+}
+
+test("a browser clip follows its first frame to another beat and never to a clip with a different one", (t) => {
+  const c = clips(t);
+  const red = c.file("red!"), blue = c.file("blue");
+  c.drop(red, "r1", "a");
+  c.drop(blue, "r2", "b");
+  assert.equal(c.plays("r1", "a"), red);
+  assert.equal(c.plays("r2", "b"), blue);
+  assert.equal(c.plays("r9", "a"), red, "moved, split or duplicated onto another beat");
+  assert.equal(c.plays("r2", "a"), red, "swapped onto the other clip's beat");
+  assert.equal(c.plays("r9", "c"), null, "a saved clip with another first frame");
+  assert.equal(c.plays("r9"), null);
+  assert.equal(c.plays("r1", "c"), red, "the beat it was dropped on, after its thumbnail is replaced");
+  c.h.owner.dispose();
+});
+
+test("dropping a browser file again keeps it playable", (t) => {
+  const c = clips(t);
+  const first = c.file("red!"), again = c.file("red!");
+  c.drop(first, "r1", "a");
+  c.drop(again, "r1", "a");
+  assert.equal(c.plays("r1", "a"), again);
+  c.drop(c.file("red!"), "r2");
+  assert.ok(c.plays("r9", "c"), "one file on two beats is one file, with or without its first frame");
+  c.h.owner.dispose();
+});
+
+test("browser clips that nothing saved tells apart stay on their own beats", (t) => {
+  const c = clips(t);
+  const red = c.file("red!"), blue = new File(["blue"], c.link.name, { lastModified: 200 });
+  c.drop(red, "r1", "black");
+  c.drop(blue, "r2", "black");
+  assert.equal(c.plays("r1", "black"), red);
+  assert.equal(c.plays("r2", "black"), blue);
+  assert.equal(c.plays("r9", "black"), blue, "moved to another beat: the latest with that first frame");
+  c.h.owner.dispose();
+  const bare = clips(t);
+  const green = bare.file("red!"), grey = new File(["blue"], bare.link.name, { lastModified: 200 });
+  bare.drop(green, "r1");
+  bare.drop(grey, "r2");
+  assert.equal(bare.plays("r1"), green);
+  assert.equal(bare.plays("r2"), grey);
+  assert.equal(bare.plays("r9"), null, "without a first frame, only the beat each was dropped on");
+  bare.h.owner.dispose();
+});
+
+test("one file dropped on two beats plays its latest drop on both, as its first may have moved on disk", (t) => {
+  const c = clips(t);
+  const downloads = c.file("red!"), project = c.file("red!");
+  c.drop(downloads, "r2", "a");
+  c.drop(project, "r3", "a");
+  assert.equal(c.plays("r2", "a"), project);
+  assert.equal(c.plays("r3", "a"), project);
+  c.drop(c.file("blue"), "r4", "b");
+  assert.equal(c.plays("r2", "a"), project, "beside a different clip with the same name and size");
+  c.h.owner.dispose();
+});
+
+test("a video dropped again on a beat with its own thumbnail is still the one file on its other beats", (t) => {
+  const c = clips(t);
+  const old = c.file("red!"), again = c.file("red!");
+  c.drop(old, "r1", "a");
+  c.drop(old, "r2", "a");
+  const thumbnail = "c".repeat(64);
+  const imageRef = { sha256: thumbnail, mime: "image/jpeg", bytes: 1, width: 1, height: 1 };
+  c.h.document.edit(migrateRows({ rows: [{ id: "r1", imageRef, imageLinks: [c.link] }] }, fakeMigration().ports));
+  c.drop(again, "r1", "a");
+  assert.equal(c.plays("r1", thumbnail), again);
+  assert.equal(c.plays("r2", "a"), again);
+  assert.equal(c.plays("r9"), again, "a link with no first frame");
+  c.h.owner.dispose();
+});
+
+test("a changed file dropped again on its beat replaces the earlier one under the first frame the link keeps", (t) => {
+  const c = clips(t);
+  const old = c.file("red!"), changed = new File(["blue"], c.link.name, { lastModified: 200 });
+  const other = new File(["grey"], c.link.name, { lastModified: 300 });
+  c.drop(other, "r2", "c");
+  const kept = "a".repeat(64);
+  const imageRef = { sha256: kept, mime: "image/jpeg", bytes: 1, width: 1, height: 1 };
+  c.drop(old, "r1", kept);
+  c.h.document.edit(migrateRows({ rows: [{ id: "r1", imageRef, imageLinks: [{ ...c.link, duration: 3 }] }] }, fakeMigration().ports));
+  c.h.owner.record(changed, { ...c.link, duration: 7 }, { rowId: "r1", posterSha: "b" });
+  assert.equal(c.plays("r1", kept, 3), changed);
+  assert.equal(c.plays("r2", "c"), other);
+  c.h.owner.dispose();
+});
+
+test("clips stay on their beats when Save As gives the script a new id", (t) => {
+  const c = clips(t);
+  const red = c.file("red!"), blue = new File(["blue"], c.link.name, { lastModified: 200 });
+  c.h.document.edit({ ...c.h.doc, docId: "before" });
+  c.drop(red, "r1");
+  c.drop(blue, "r2");
+  c.h.document.edit({ ...c.h.doc, docId: "after" });
+  assert.equal(c.plays("r1"), red);
+  assert.equal(c.plays("r2"), blue);
+  c.h.owner.dispose();
+});
+
+test("the only file of a name and size plays wherever its pathless link is", (t) => {
+  const c = clips(t);
+  const red = c.file("red!");
+  c.drop(red, "r1");
+  assert.equal(c.plays("r9"), red, "moved without a first frame");
+  c.drop(red, "r1", "a");
+  assert.equal(c.plays("r9", "c"), red, "moved after its thumbnail was replaced");
+  c.h.owner.dispose();
 });
