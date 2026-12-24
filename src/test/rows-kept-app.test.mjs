@@ -127,7 +127,7 @@ onOwnAndCoWriterEdits("a beat that is only renumbered keeps its element, caret a
   assert.equal(row("r4"), kept);
   assert.equal(document.activeElement, cell);
   assert.deepEqual(cellSelection(cell), before);
-  assert.equal(kept.querySelector(".row-num").textContent, "A3");
+  assert.equal(kept.querySelector(".row-num").textContent, "A.3");
   assert.match(kept.querySelector(".row-more").getAttribute("aria-label"), /3 actions$/);
 });
 

@@ -1,7 +1,7 @@
 import type { PresencePeer } from "../../application/collaboration/presence.ts";
 import type { CellEnds } from "../../core/text/selection.ts";
 import { domKeys, posToDom } from "../common/cell-dom.ts";
-import { FLOW_STAGE_ID } from "../common/glide.ts";
+import { FLOW_STAGE_ID, rowsSliding } from "../common/glide.ts";
 import type { PresenceCaretsPorts } from "./ports.ts";
 import { createPresenceFlags, typedAtCaret } from "./presence-flags.ts";
 import type { CaretReading } from "./presence-flags.ts";
@@ -204,6 +204,7 @@ export function mountPresenceCarets(ports: PresenceCaretsPorts): () => void {
   let sized = new WeakSet<Element>();
   let frame: number | undefined;
   let checkMotion = true;
+  let checkSlide = false;
   let drawn = "";
   let showing = false;
   let placed: readonly ShownMark[] = [];
@@ -294,6 +295,11 @@ export function mountPresenceCarets(ports: PresenceCaretsPorts): () => void {
       checkMotion = stage?.getAnimations?.().some(a => a.id === FLOW_STAGE_ID && a.playState === "running") ?? false;
       if (checkMotion) schedule();
     }
+    if (checkSlide) {
+      const rows = document.getElementById("rows");
+      checkSlide = !!rows && rowsSliding(rows);
+      if (checkSlide) schedule();
+    }
     const clip = viewClip(document, view);
     const measured = peerMarks(document, view, peers, ports.resolve, clip);
     noticeTyping(measured);
@@ -327,8 +333,9 @@ export function mountPresenceCarets(ports: PresenceCaretsPorts): () => void {
     resized?.disconnect();
     resized = undefined;
     if (!wanted) return;
-    painted = new window.MutationObserver(records => { if (paintsShownText(document, records)) schedule(); });
-    resized = new window.ResizeObserver(schedule);
+    const rowsChanged = (): void => { checkSlide = true; schedule(); };
+    painted = new window.MutationObserver(records => { if (paintsShownText(document, records)) rowsChanged(); });
+    resized = new window.ResizeObserver(rowsChanged);
     for (const root of document.querySelectorAll(PAINTED)) {
       painted.observe(root, { childList: true, characterData: true, subtree: true, attributes: true, attributeFilter: ["hidden"] });
     }

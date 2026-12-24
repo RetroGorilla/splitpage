@@ -283,6 +283,59 @@ test("b-roll sheet: reshoot rows are tinted and flagged, the filmed box toggles 
   assert.equal(f.q(f.insp, ".broll-insp-num").textContent, "A6.1");
 });
 
+test("b-roll sheet: Show all appears only on a clipped line, opens that one row and stays open through a repaint", (t) => {
+  const proto = win.HTMLElement.prototype;
+  const raf = win.requestAnimationFrame, cancel = win.cancelAnimationFrame;
+  const frames: FrameRequestCallback[] = [];
+  let heights = 0;
+  win.requestAnimationFrame = (run: FrameRequestCallback): number => { frames.push(run); return frames.length; };
+  win.cancelAnimationFrame = (): void => { frames.length = 0; };
+  let full = 90;
+  Object.defineProperty(proto, "clientHeight", { configurable: true, get(this: HTMLElement) { heights++; return 60; } });
+  Object.defineProperty(proto, "scrollHeight", { configurable: true, get(this: HTMLElement) { return this.textContent === "Morning on the water." ? full : 40; } });
+  t.after(() => {
+    delete (proto as unknown as Record<string, unknown>)["clientHeight"];
+    delete (proto as unknown as Record<string, unknown>)["scrollHeight"];
+    win.requestAnimationFrame = raf;
+    win.cancelAnimationFrame = cancel;
+  });
+  const paint = () => { while (frames.length) frames.splice(0).forEach(run => { run(0); }); };
+
+  const f = fixture();
+  const cuts = () => f.q(f.row("gulls"), ".broll-sheet-c-cuts");
+  assert.equal(f.list.querySelector(".broll-cuts-more"), null, "nothing is offered before the row is measured");
+  assert.equal(heights, 0, "painting reads no heights");
+  paint();
+  assert.equal(f.list.querySelectorAll(".broll-cuts-more").length, 1);
+  const more = () => f.q(cuts(), ".broll-cuts-more");
+  assert.equal(more().textContent, "Show all");
+  assert.equal(more().getAttribute("aria-expanded"), "false");
+  assert.equal(f.q(cuts(), ".broll-cuts-text").textContent, "Morning on the water.", "the whole line stays in the page");
+
+  more().click();
+  assert.equal(f.state.inspected, null, "the link is not a row click");
+  assert.equal(more().textContent, "Show less");
+  assert.equal(more().getAttribute("aria-expanded"), "true");
+  assert.ok(f.q(cuts(), ".broll-cuts-text").classList.contains("is-open"));
+
+  const measured = heights;
+  f.render();
+  assert.ok(f.q(cuts(), ".broll-cuts-text").classList.contains("is-open"), "a repaint keeps it open");
+  assert.equal(more().textContent, "Show less");
+  paint();
+  assert.equal(heights, measured, "a line already measured is not measured again");
+
+  more().click();
+  assert.equal(more().textContent, "Show all");
+  assert.ok(!f.q(cuts(), ".broll-cuts-text").classList.contains("is-open"));
+
+  full = 40;
+  f.stored("gulls").audioRef = "Night.";
+  f.render();
+  paint();
+  assert.equal(f.list.querySelector(".broll-cuts-more"), null, "a line that now fits has no link");
+});
+
 test("the B-roll Inspector shows script props without a remove button", () => {
   const f = fixture(true);
   f.view.inspectItem(f.insp, "gulls");
