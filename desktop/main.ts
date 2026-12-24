@@ -29,6 +29,7 @@ import type * as CloseQuit from "./close-quit.ts";
 import type * as SessionRestore from "./session-restore.ts";
 import type * as UnreachableTabs from "./unreachable-tabs.ts";
 import type * as CrashedTabs from "./crashed-tabs.ts";
+import type * as PageFullScreen from "./page-full-screen.ts";
 import type * as RefusedFiles from "./refused-files.ts";
 import type * as MenuCommands from "./menu-commands.ts";
 import type * as ViewMenu from "./view-menu.ts";
@@ -115,6 +116,7 @@ const { isShareableName, MAX_SCRIPT_BYTES }: { isShareableName: typeof PrompterS
 const { createCloseQuit }: { createCloseQuit: typeof CloseQuit.createCloseQuit } = require("./close-quit.ts");
 const { createUnreachableTabs }: { createUnreachableTabs: typeof UnreachableTabs.createUnreachableTabs } = require("./unreachable-tabs.ts");
 const { createCrashedTabs }: { createCrashedTabs: typeof CrashedTabs.createCrashedTabs } = require("./crashed-tabs.ts");
+const { createPageFullScreen }: { createPageFullScreen: typeof PageFullScreen.createPageFullScreen } = require("./page-full-screen.ts");
 const { createRefusedFilesNotice }: { createRefusedFilesNotice: typeof RefusedFiles.createRefusedFilesNotice } = require("./refused-files.ts");
 const { createMenuCommands }: { createMenuCommands: typeof MenuCommands.createMenuCommands } = require("./menu-commands.ts");
 const { viewMenuTemplate }: { viewMenuTemplate: typeof ViewMenu.viewMenuTemplate } = require("./view-menu.ts");
@@ -333,6 +335,7 @@ const voice = createVoiceComposition({
 });
 
 const closeConfirmedTabViews = new WeakSet<Electron.WebContentsView>();
+const pageFullScreen = createPageFullScreen({ windowsById });
 
 const {
   isQuitConfirmed, isClosing, isSessionEnding, sessionWritesAreFrozen, closeConfirmedWindows,
@@ -1269,7 +1272,10 @@ function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof
   win.on("resize", () => { layoutWindow(windowId); scheduleBoundsSave(windowId); });
   win.on("move", () => scheduleBoundsSave(windowId));
   win.on("enter-full-screen", () => layoutWindow(windowId));
-  win.on("leave-full-screen", () => layoutWindow(windowId));
+  win.on("leave-full-screen", () => {
+    pageFullScreen.windowLeft(windowId);
+    layoutWindow(windowId);
+  });
   win.on("maximize", () => {
     rec.maximized = true;
     layoutWindow(windowId);
@@ -1282,6 +1288,8 @@ function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof
     persistShellState();
   });
 
+  win.on("close", saveFinalPlaces);
+  win.on("session-end", saveFinalPlaces);
   attachWindowClose(win, rec);
 
   win.on("closed", () => {
@@ -1310,6 +1318,7 @@ function windowRecordFor(windowId: string | null | undefined) {
 function forgetTab(tabId: string | undefined) {
   const tab = tabs.get(tabId);
   if (!tab) return;
+  pageFullScreen.leave(tabId);
   unindexTabSource(tab);
   if (tab.webContentsId !== null) {
     webContentsIdToTabId.delete(tab.webContentsId);
@@ -1415,6 +1424,8 @@ function wireTabView(tab: DesktopMainTab, view: Electron.WebContentsView) {
     if (event.audible) void suspension.exclude(contents);
   });
   contents.on("will-navigate", () => { void suspension.exclude(contents); });
+  contents.on("enter-html-full-screen", () => pageFullScreen.entered(tab, contents));
+  contents.on("leave-html-full-screen", () => pageFullScreen.exited(tabId));
 
   contents.setWindowOpenHandler(({ url }) => {
     if (/^(https?|mailto):/i.test(url)) shell.openExternal(url);
@@ -1604,6 +1615,7 @@ function activateTab(tabId: string | null | undefined) {
   const w = windowsById.get(tab.windowId);
   if (!w || w.win.isDestroyed()) return;
   w.activeTabId = tabId as string;
+  pageFullScreen.leaveOthers(w.id, tab.id);
   layoutWindow(w.id);
   applyWindowTitle(w);
   if (!TEST_MODE) {
@@ -1635,12 +1647,16 @@ function scheduleBoundsSave(windowId: string) {
 }
 
 function noteBounds(w: DesktopMainWindow) {
-  if (w.win.isDestroyed() || w.win.isMaximized() || w.win.isMinimized() || w.win.isFullScreen()) return;
-  const now = w.win.getBounds();
-  const bounds = boundsToSave(now, w.seenBounds, w.bounds);
-  if (bounds === w.bounds) return;
-  w.bounds = bounds;
-  w.seenBounds = now;
+  if (w.win.isDestroyed() || w.win.isMaximized() || w.win.isMinimized() || w.win.isFullScreen()) return false;
+  const { saved, seen } = boundsToSave(w.win.getBounds(), w.seenBounds, w.bounds);
+  const changed = saved !== w.bounds;
+  w.bounds = saved;
+  w.seenBounds = seen;
+  return changed;
+}
+
+function saveFinalPlaces() {
+  if (liveWindows().map(noteBounds).some(Boolean)) void persistShellState();
 }
 
 function shellStateForWindow(windowId: string) {
@@ -1812,6 +1828,7 @@ function moveTabToWindow(tabId: string, targetWindowId: string, index: number | 
   const from = windowsById.get(tab.windowId);
   const to = windowsById.get(targetWindowId);
   if (!from || !to || from === to || to.win.isDestroyed()) return false;
+  pageFullScreen.leave(tabId);
 
   const i = from.tabIds.indexOf(tabId);
   if (i !== -1) from.tabIds.splice(i, 1);
@@ -2634,6 +2651,8 @@ app.whenReady().then(async () => {
     const url = webContents.getURL();
     const asking = details && typeof details.requestingUrl === "string" ? details.requestingUrl
       : (details && details.isMainFrame === false ? "" : url);
+    const fullScreenTab = permission === "fullscreen" ? tabs.get(webContentsIdToTabId.get(webContents.id)) : undefined;
+    if (fullScreenTab) pageFullScreen.asked(fullScreenTab);
     callback(APP_PAGE_RE.test(url) && APP_PAGE_RE.test(asking) && APP_PERMISSIONS.includes(permission));
   });
   session.defaultSession.setPermissionCheckHandler((webContents, permission, requestingOrigin, details) => {
@@ -2651,6 +2670,7 @@ app.whenReady().then(async () => {
   registerActivate();
 });
 
+app.on("before-quit", saveFinalPlaces);
 registerQuitHandlers();
 
 }

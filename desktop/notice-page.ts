@@ -20,7 +20,8 @@ interface NoticePageDependencies {
   background: () => string;
 }
 
-const escaped = (text: string) => text.replace(/[&<>"]/g, (c) => "&#" + c.charCodeAt(0) + ";");
+// why: a title cut in the middle of an emoji holds half a character, which encodeURIComponent refuses
+const escaped = (text: string) => text.replace(/\p{Surrogate}/gu, "\uFFFD").replace(/[&<>"]/g, (c) => "&#" + c.charCodeAt(0) + ";");
 
 function noticeUrl(lines: string[], action?: string): string {
   return "data:text/html;charset=utf-8," + encodeURIComponent("<!doctype html><meta name=\"color-scheme\" content=\"light dark\">"

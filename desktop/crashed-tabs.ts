@@ -79,10 +79,14 @@ function createCrashedTabs({
     let page = pages.get(tab.id);
     if (!page && active) {
       // why: the page is closed by what its own link does, which must not happen while it is still handling the click
-      page = createNoticePage({ WebContentsView, background }, () => setImmediate(() => retry(tab)));
+      const made = createNoticePage({ WebContentsView, background }, () => setImmediate(() => retry(tab)));
       const file = tab.source.kind === "file" ? path.basename(String(tab.source.absPath)) : "";
-      page.show([(tab.title || file || "This tab") + " crashed and was not reloaded."], "Reload");
-      pages.set(tab.id, page);
+      try {
+        made.show([(tab.title || file || "This tab") + " crashed and was not reloaded."], "Reload");
+        pages.set(tab.id, page = made);
+      } catch {
+        made.close();
+      }
     }
     tab.view?.setVisible(false);
     page?.place(w.win, active, bounds);

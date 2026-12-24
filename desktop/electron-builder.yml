@@ -36,6 +36,7 @@ files:
   - unreachable-tabs.ts
   - notice-page.ts
   - crashed-tabs.ts
+  - page-full-screen.ts
   - session-restore.ts
   - close-keep.ts
   - quit-files.ts

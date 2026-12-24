@@ -38,6 +38,7 @@ function titleBarOverlayFor(dark: boolean, height: number) {
 
 const TITLE_BAR_HALF = 18;
 const TITLE_BAR_GRIP = 100;
+const USABLE_CONTENT = 100;
 const CAPTION_BUTTONS_WIDTH = 140;
 
 function reachableBounds(b: Rectangle | null | undefined, displays: Pick<Display, "workArea">[]) {
@@ -45,7 +46,7 @@ function reachableBounds(b: Rectangle | null | undefined, displays: Pick<Display
   // why: the caption buttons at the right end of the title bar cannot be dragged, so they do not count as reachable
   const reachable = displays.some(({ workArea: a }) =>
     Math.min(b.x + b.width - CAPTION_BUTTONS_WIDTH, a.x + a.width) - Math.max(b.x, a.x) >= TITLE_BAR_GRIP &&
-    b.y >= a.y - TITLE_BAR_HALF && b.y + TITLE_BAR_HALF <= a.y + a.height);
+    b.y >= a.y - TITLE_BAR_HALF && b.y + 2 * TITLE_BAR_HALF + USABLE_CONTENT <= a.y + a.height);
   if (reachable) return b;
   const x = b.x + b.width / 2;
   const y = b.y + b.height / 2;
@@ -55,12 +56,14 @@ function reachableBounds(b: Rectangle | null | undefined, displays: Pick<Display
 }
 
 // why: a fractional display scale reads a window back a pixel off, which saved each start would grow it without end
-function boundsToSave(now: Rectangle, seen: Rectangle, saved: Rectangle | null): Rectangle | null {
+function boundsToSave(now: Rectangle, seen: Rectangle, saved: Rectangle | null) {
   const same = (key: keyof Rectangle) => Math.abs(now[key] - seen[key]) <= 1;
-  if (same("x") && same("y") && same("width") && same("height")) return saved;
-  if (!saved) return now;
-  const pick = (key: keyof Rectangle) => same(key) ? saved[key] : now[key];
-  return { x: pick("x"), y: pick("y"), width: pick("width"), height: pick("height") };
+  if (same("x") && same("y") && same("width") && same("height")) return { saved, seen };
+  if (!saved) return { saved: now, seen: now };
+  const pick = (kept: Rectangle, key: keyof Rectangle) => same(key) ? kept[key] : now[key];
+  // why: a pixel left out here stays in the baseline, so that many small moves add up to one that is saved
+  const merged = (kept: Rectangle) => ({ x: pick(kept, "x"), y: pick(kept, "y"), width: pick(kept, "width"), height: pick(kept, "height") });
+  return { saved: merged(saved), seen: merged(seen) };
 }
 
 function tabArea(content: Pick<Rectangle, "width" | "height">, fullScreen: boolean, stripHeight: number): Rectangle {
