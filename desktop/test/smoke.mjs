@@ -1425,6 +1425,30 @@ async function caseDesktopPdfDamagedPictures(target, fixturesDir) {
   }
 }
 
+async function caseWindowReveal(target, fixturesDir) {
+  const tag = target.name + " window reveal";
+  const fixture = writeFixture(fixturesDir, "reveal.splitpage", "Reveal Doc", [["a", "b"]]);
+  const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-smoke-"));
+  const launches = [["a new blank script", [], "Untitled Script"], ["a handed file", [fixture], "Reveal Doc"], ["a restored script", [], "Reveal Doc"]];
+  try {
+    for (const [name, fixtures, title] of launches) {
+      let app = null;
+      try {
+        app = await launchApp(target, { label: "reveal", userDataDir, fixtures });
+        await waitForRows(app.cdp, 20000);
+        await poll(app.cdp, "(window.__splitpageFormats.state()||{}).title === " + JSON.stringify(title), 20000);
+        await poll(app.cdp, "window.splitpageDesktop.__testShell('windowReveals', null).then(shown => shown.length > 0)", 10000);
+        const shown = await shell(app.cdp, "windowReveals");
+        record(tag + ": " + name + " is in the page before the window would show", shown.length === 1 && shown[0].reason === "content", JSON.stringify(shown));
+      } finally {
+        if (app) await teardown(app, tag + " (" + name + ")");
+      }
+    }
+  } finally {
+    rmrf(userDataDir);
+  }
+}
+
 async function caseSecondInstance(target, fixturesDir) {
   const tag = target.name + " second instance";
   const fixtureA = writeFixture(fixturesDir, "case7-a.splitpage", "First Instance Doc", [["a", "b"]]);
@@ -7895,6 +7919,7 @@ async function runTargetSuite(target, groupFilter) {
     ["desktop PDF export: script, packing lists, shot list", () => caseDesktopPdfExport(target, fixturesDir)],
     ["desktop PDF export: a picture that cannot load prints a placeholder", () => caseDesktopPdfUnavailablePicture(target, fixturesDir)],
     ["desktop PDF export: damaged pictures print placeholders, irregular ones print", () => caseDesktopPdfDamagedPictures(target, fixturesDir)],
+    ["window reveal", () => caseWindowReveal(target, fixturesDir)],
     ["second instance", () => caseSecondInstance(target, fixturesDir)],
     ["second instance (relative path)", () => caseSecondInstanceRelativePath(target, fixturesDir)],
     ["desktop handoff: manual join", () => caseDesktopHandoffJoin(target)],

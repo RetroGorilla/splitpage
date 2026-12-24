@@ -24,17 +24,17 @@ import type * as WindowAppearance from "./window-appearance.ts";
 import type * as TabRegistry from "./tab-registry.ts";
 import type * as TabSuspension from "./tab-suspension.ts";
 import type * as RestoreNotice from "./restore-notice.ts";
-import type * as PrompterShare from "./prompter-share.ts";
 import type * as CloseQuit from "./close-quit.ts";
 import type * as SessionRestore from "./session-restore.ts";
 import type * as UnreachableTabs from "./unreachable-tabs.ts";
 import type * as CrashedTabs from "./crashed-tabs.ts";
 import type * as PageFullScreen from "./page-full-screen.ts";
+import type * as WindowReveal from "./window-reveal.ts";
 import type * as RefusedFiles from "./refused-files.ts";
 import type * as MenuCommands from "./menu-commands.ts";
 import type * as ViewMenu from "./view-menu.ts";
 import type * as VoiceComposition from "./voice-composition.ts";
-import type * as ChromiumBrowsers from "./chromium-browsers.ts";
+import type * as PrompterBrowser from "./prompter-browser.ts";
 import type * as BlobStore from "./blob-store.ts";
 import type * as HistoryFsBackend from "./history-fs-backend.ts";
 import type * as DesktopState from "./desktop-state.ts";
@@ -112,17 +112,17 @@ const { createThemeChoice, backgroundColorFor, titleBarOverlayFor, reachableBoun
 const { createTabRegistry }: { createTabRegistry: typeof TabRegistry.createTabRegistry } = require("./tab-registry.ts");
 const { createTabSuspension }: { createTabSuspension: typeof TabSuspension.createTabSuspension } = require("./tab-suspension.ts");
 const { createRestoreNotice }: { createRestoreNotice: typeof RestoreNotice.createRestoreNotice } = require("./restore-notice.ts");
-const { isShareableName, MAX_SCRIPT_BYTES }: { isShareableName: typeof PrompterShare.isShareableName; MAX_SCRIPT_BYTES: typeof PrompterShare.MAX_SCRIPT_BYTES } = require("./prompter-share.ts");
 const { createCloseQuit }: { createCloseQuit: typeof CloseQuit.createCloseQuit } = require("./close-quit.ts");
 const { createUnreachableTabs }: { createUnreachableTabs: typeof UnreachableTabs.createUnreachableTabs } = require("./unreachable-tabs.ts");
 const { createCrashedTabs }: { createCrashedTabs: typeof CrashedTabs.createCrashedTabs } = require("./crashed-tabs.ts");
 const { createPageFullScreen }: { createPageFullScreen: typeof PageFullScreen.createPageFullScreen } = require("./page-full-screen.ts");
+const { createWindowReveal }: { createWindowReveal: typeof WindowReveal.createWindowReveal } = require("./window-reveal.ts");
 const { createRefusedFilesNotice }: { createRefusedFilesNotice: typeof RefusedFiles.createRefusedFilesNotice } = require("./refused-files.ts");
 const { createMenuCommands }: { createMenuCommands: typeof MenuCommands.createMenuCommands } = require("./menu-commands.ts");
 const { viewMenuTemplate }: { viewMenuTemplate: typeof ViewMenu.viewMenuTemplate } = require("./view-menu.ts");
 const { createSessionRestore }: { createSessionRestore: typeof SessionRestore.createSessionRestore } = require("./session-restore.ts");
 const { createVoiceComposition }: { createVoiceComposition: typeof VoiceComposition.createVoiceComposition } = require("./voice-composition.ts");
-const { findChromiumBrowsers, launchChromiumBrowser, chromiumBrowserName }: { findChromiumBrowsers: typeof ChromiumBrowsers.findChromiumBrowsers; launchChromiumBrowser: typeof ChromiumBrowsers.launchChromiumBrowser; chromiumBrowserName: typeof ChromiumBrowsers.chromiumBrowserName } = require("./chromium-browsers.ts");
+const { createPrompterBrowser }: { createPrompterBrowser: typeof PrompterBrowser.createPrompterBrowser } = require("./prompter-browser.ts");
 const { createBlobStore }: { createBlobStore: typeof BlobStore.createBlobStore } = require("./blob-store.ts");
 const { createHistoryFsBackend, MAX_BODY_BYTES: HISTORY_MAX_BODY_BYTES }: { createHistoryFsBackend: typeof HistoryFsBackend.createHistoryFsBackend; MAX_BODY_BYTES: typeof HistoryFsBackend.MAX_BODY_BYTES } = require("./history-fs-backend.ts");
 const {
@@ -219,6 +219,27 @@ if (TEST_MODE) {
 
   shell.openExternal = async (url) => { testExternalOpens.push(String(url)); };
 }
+
+const windowReveal = createWindowReveal({
+  show: (win, maximize) => {
+    if (TEST_MODE) return;
+    if (maximize) win.maximize();
+    win.show();
+  },
+  throttle: !TEST_MODE || Number(process.env.SPLITPAGE_TEST_TAB_SUSPEND_MS) > 0
+});
+
+// why: a question asked over a window nobody can see yet would have nothing behind it
+function revealBeforeAsking<Args extends unknown[], Result>(ask: (...args: Args) => Result): (...args: Args) => Result {
+  return (...args) => {
+    windowReveal.all("dialog");
+    return ask(...args);
+  };
+}
+dialog.showMessageBoxSync = revealBeforeAsking(dialog.showMessageBoxSync) as typeof dialog.showMessageBoxSync;
+dialog.showMessageBox = revealBeforeAsking(dialog.showMessageBox) as typeof dialog.showMessageBox;
+dialog.showOpenDialog = revealBeforeAsking(dialog.showOpenDialog) as typeof dialog.showOpenDialog;
+dialog.showSaveDialog = revealBeforeAsking(dialog.showSaveDialog) as typeof dialog.showSaveDialog;
 
 const APP_ROOT = app.isPackaged
   ? path.join(process.resourcesPath, "splitpage")
@@ -333,6 +354,7 @@ const voice = createVoiceComposition({
   isPackaged: app.isPackaged, appRoot: APP_ROOT, testMode: TEST_MODE, tabs,
   staticAllowlist: STATIC_ALLOWLIST, cspHeader: readAppCsp
 });
+const openPrompterInBrowser = createPrompterBrowser({ tabs, voice, shell, testMode: TEST_MODE, testChromiumLaunches });
 
 const closeConfirmedTabViews = new WeakSet<Electron.WebContentsView>();
 const pageFullScreen = createPageFullScreen({ windowsById });
@@ -982,74 +1004,6 @@ function runUpdateInstaller(): Promise<DesktopIpcResult<"splitpage:update-instal
   return quitToInstall(() => setDownloadState({ state: "ready" }));
 }
 
-async function pickChromiumBrowser() {
-  if (TEST_MODE && process.env.SPLITPAGE_TEST_CHROMIUM) {
-    const id = process.env.SPLITPAGE_TEST_CHROMIUM;
-    const name = chromiumBrowserName(id);
-    return name ? { id, name, path: "(test)" } : null;
-  }
-  try {
-    const found = await findChromiumBrowsers();
-    return found[0] || null;
-  } catch {
-    return null;
-  }
-}
-
-async function openPrompterInBrowser(tab: DesktopMainTab | null, opts?: { chromium: boolean }): Promise<DesktopIpcResult<"splitpage:prompter-open-in-browser">> {
-  if (!tab) return { ok: false, code: "NO_TAB" };
-  if (tab.dirty) return { ok: false, code: "UNSAVED_CHANGES" };
-  const chromium = !!(opts && opts.chromium);
-  let browser = null;
-  if (chromium) {
-    browser = await pickChromiumBrowser();
-    if (!browser) return { ok: false, code: "NO_CHROMIUM" };
-    if (!tabs.has(tab.id)) return { ok: false, code: "NO_TAB" };
-    if (tab.dirty) return { ok: false, code: "UNSAVED_CHANGES" };
-  }
-  const source = tab.source || { kind: "blank" };
-  let url;
-  const relay = !chromium && voice.prompterRelaysVoice();
-  if (source.kind === "file") {
-    const absPath = source.absPath;
-    if (!isShareableName(absPath)) return { ok: false, code: "NOT_A_PROJECT" };
-    let text;
-    try {
-      const st = await fsp.stat(absPath);
-      if (!st.isFile()) return { ok: false, code: "READ_FAILED" };
-      if (st.size > MAX_SCRIPT_BYTES) return { ok: false, code: "TOO_LARGE" };
-      text = await fsp.readFile(absPath, "utf8");
-    } catch {
-      return { ok: false, code: "READ_FAILED" };
-    }
-    if (!tabs.has(tab.id)) return { ok: false, code: "NO_TAB" };
-    if (tab.dirty) return { ok: false, code: "UNSAVED_CHANGES" };
-    try {
-      url = await voice.prompterShareInstance().publish(tab.id, path.basename(absPath), text, { voice: relay });
-    } catch (err) {
-      if (TEST_MODE) process.stderr.write(`[splitpage] prompter share failed: ${err && (err as Error).stack || err}\n`);
-      return { ok: false, code: "SERVE_FAILED" };
-    }
-  } else {
-    return { ok: false, code: source.kind === "shared" ? "SHARED_SCRIPT" : "NOT_SAVED" };
-  }
-  if (browser) {
-    try {
-      if (TEST_MODE) testChromiumLaunches.push({ browser: browser.id, url });
-      else await launchChromiumBrowser(browser, url);
-    } catch {
-      return { ok: false, code: "OPEN_FAILED" };
-    }
-    return { ok: true, kind: source.kind, voice: "browser", browser: browser.name };
-  }
-  try {
-    await shell.openExternal(url);
-  } catch {
-    return { ok: false, code: "OPEN_FAILED" };
-  }
-  return { ok: true, kind: source.kind, voice: relay ? "relay" : "browser" };
-}
-
 const videoEmbed: typeof VideoEmbed = require(path.join(SHARED_ROOT, "video-embed.ts"));
 const bundleCopier = createBundleCopier({ bundleFiles: videoEmbed });
 const savePicks = createSavePicks(fileKeys);
@@ -1248,9 +1202,8 @@ function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof
   windowsById.set(windowId, rec);
   if (lastFocusedWindowId === null) lastFocusedWindowId = windowId;
 
-  if (rec.maximized && !TEST_MODE) win.maximize();
-
-  win.once("ready-to-show", () => { if (!TEST_MODE) win.show(); });
+  windowReveal.hold(win, rec.maximized);
+  win.webContents.on("did-fail-load", () => windowReveal.now(win, "failed"));
 
   win.loadURL("splitpage://tabstrip/index.html");
 
@@ -1492,9 +1445,23 @@ function wireTabView(tab: DesktopMainTab, view: Electron.WebContentsView) {
     if (leave) event.preventDefault();
   });
 
+  const showWindow = () => {
+    const w = windowsById.get(tab.windowId);
+    if (w && w.activeTabId === tabId) windowReveal.now(w.win, "failed");
+  };
+  contents.on("dom-ready", () => {
+    const w = windowsById.get(tab.windowId);
+    if (w && w.activeTabId === tabId) windowReveal.warm(w.win, contents);
+  });
+  contents.on("did-fail-load", (_event, code, _description, _url, isMainFrame) => {
+    // why: -3 is a load replaced by another one, which still ends with a page to wait for
+    if (isMainFrame && code !== -3) showWindow();
+  });
+
   contents.on("render-process-gone", (_event, details) => {
     savePicks.forgetTab(tabId);
     if (details && details.reason === "clean-exit") return;
+    showWindow();
     if (!tabs.has(tabId)) return;
     void suspension.exclude(contents);
     sharedRecoveryAttempts.delete(tab);
@@ -1640,7 +1607,8 @@ function scheduleBoundsSave(windowId: string) {
   clearTimeout(w.boundsSaveTimer as ReturnType<typeof setTimeout> | undefined);
   w.boundsSaveTimer = setTimeout(() => {
     if (!w.win || w.win.isDestroyed()) return;
-    w.maximized = w.win.isMaximized();
+    // why: a window saved maximized is maximized only as it is shown, and reads as not maximized until then
+    if (!windowReveal.waiting(w.win)) w.maximized = w.win.isMaximized();
     noteBounds(w);
     persistShellState();
   }, 400);
@@ -1856,7 +1824,14 @@ function moveTabToWindow(tabId: string, targetWindowId: string, index: number | 
   activateTab(tabId);
   pushShellState(to.id);
   persistShellState();
+  // why: a page moved to a new window has already loaded, and will not say so again
+  if (tab.ready) contentShown(tab);
   return true;
+}
+
+function contentShown(tab: DesktopMainTab) {
+  const w = windowsById.get(tab.windowId);
+  if (w && w.activeTabId === tab.id && tab.view) windowReveal.contentReady(w.win, tab.view.webContents);
 }
 
 function tearOffToNewWindow(tabId: string, screenX: number, screenY: number) {
@@ -1887,7 +1862,8 @@ function focusWindow(windowId: string | null | undefined) {
   const w = windowsById.get(windowId);
   if (!w || w.win.isDestroyed()) return;
   lastFocusedWindowId = windowId as string;
-  if (TEST_MODE) return;
+  // why: a window still waiting for its page is shown, and takes focus, only once
+  if (TEST_MODE || windowReveal.waiting(w.win)) return;
   if (w.win.isMinimized()) w.win.restore();
   w.win.show();
   w.win.focus();
@@ -2509,6 +2485,7 @@ function nativeReplicaForDevice(sender: Electron.WebContents, request: unknown,
       tab.sharedAttached = true;
       tab.fileId = null;
       indexTabSource(tab);
+      contentShown(tab);
       const wrote = await desktopState.write(current => ({
         ...current,
         ...(!sessionWritesAreFrozen() && shellStateAsV2()),
@@ -2540,7 +2517,7 @@ const { registerTabStripIpc, routeSharedRecent } = createTabStripIpc({
 });
 
 const { registerDocumentIpc } = createDocumentIpc({
-  documentStateChanged: scheduleTabSuspension,
+  documentStateChanged: scheduleTabSuspension, contentShown,
   tabOf, tabs, pathToTabId, tabOnFile, fileKeys, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
   pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, deliverMenuCommand, restoreNotice,
   routeOpenPath, draftStore: () => draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader,
@@ -2562,13 +2539,19 @@ const { registerTestModeIpc } = createTestModeIpc({
   testMode: TEST_MODE, app, BrowserWindow, Menu, tabOf, tabs, windowsById, requestCloseTab,
   draftStore: () => draftStore, draftsPreviousSession: () => draftsPreviousSession, chooseDuplicateLoser,
   shellStateForWindow, createTab, activateTab, reorderTab, createTabWindow, moveTabToWindow, liveWindows,
-  testExternalOpens, testChromiumLaunches, testVideoOpens, testPathReveals, prompterShare: voice.prompterShare,
+  testExternalOpens, testChromiumLaunches, testVideoOpens, testPathReveals, windowReveals: windowReveal.shown, prompterShare: voice.prompterShare,
   voiceHelperInstance: voice.voiceHelperInstance
 });
 
 const { registerPrintIpc } = createPrintIpc({ pdfPrinter: createPdfPrinter({ app, session, WebContentsView }) });
 
+function showWaitingWindows() {
+  if (!launchRestored) windowReveal.hurry();
+  windowReveal.all("asked");
+}
+
 onSecondInstance((_event, argv, cwd) => {
+  showWaitingWindows();
   const args = app.isPackaged ? argv.slice(1) : argv.slice(2);
   const { files, refused } = launchFilesFrom(args, cwd);
   for (const f of files) routeHandedPath(f);
@@ -2591,6 +2574,7 @@ app.on("open-file", (event, filePath) => {
     argvFilesToOpen.push(filePath);
     return;
   }
+  showWaitingWindows();
   routeHandedPath(filePath);
   focusWindow(lastFocusedWindowId);
 });
@@ -2668,6 +2652,7 @@ app.whenReady().then(async () => {
   finishLaunchRestore();
 
   registerActivate();
+  app.on("activate", () => windowReveal.all("asked"));
 });
 
 app.on("before-quit", saveFinalPlaces);

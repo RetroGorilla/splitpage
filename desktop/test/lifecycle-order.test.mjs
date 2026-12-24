@@ -46,6 +46,8 @@ function loadMain(world) {
     wc.loadURL = noop;
     wc.focus = () => { world.focused.push(wc); };
     wc.reload = noop;
+    wc.setBackgroundThrottling = noop;
+    wc.capturePage = () => Promise.resolve();
     wc.close = () => { log(`view closed ${tagOfContents(wc)}`); wc.destroyed = true; };
     wc.send = (channel, reqId, keep) => {
       if (channel !== "splitpage:draft-flush") { world.sent.push({ contents: wc, channel, payload: reqId }); return; }
@@ -1770,8 +1772,12 @@ test("several files handed over at once each open in a tab of their own", async 
 });
 
 test("a window remembered as maximised with no remembered bounds opens maximised", async (w) => {
-  assert.equal(w.main.createTabWindow({ maximized: true, bounds: null }).win.maximizedCalls, 1);
-  assert.equal(w.window().win.maximizedCalls, 0);
+  const maximised = w.main.createTabWindow({ maximized: true, bounds: null }), plain = w.window();
+  // why: maximising a hidden window shows it, so a waiting window is maximised only as it is shown
+  assert.equal(maximised.win.maximizedCalls, 0);
+  w.app.emit("second-instance", {}, ["electron", "app"], w.userData);
+  assert.equal(maximised.win.maximizedCalls, 1);
+  assert.equal(plain.win.maximizedCalls, 0);
 });
 
 for (const c of cases) {

@@ -1,11 +1,14 @@
 import assert from "node:assert/strict";
 import { EventEmitter } from "node:events";
+import { mkdtempSync, readFileSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
 import { test } from "node:test";
 import { setImmediate } from "node:timers/promises";
 import { fileURLToPath } from "node:url";
 import { JSDOM } from "jsdom";
-import { collaborationPreload } from "../../tools/build-preload.mjs";
+import { collaborationPreload, writeDesktopBuild } from "../../tools/build-preload.mjs";
 
 const require = createRequire(import.meta.url);
 const { createIpcSetup } = require("../ipc-setup.ts");
@@ -67,6 +70,27 @@ test("the setup window is sandboxed, serves its own script-free page and blocks 
   assert.equal(await setup.serve(new URL(APP_ORIGIN), "GET"), null);
   win.close();
   assert.equal(await closed, true);
+});
+
+test("the built window carries the app's tokens and may load only the app's font from outside", async () => {
+  const built = mkdtempSync(join(tmpdir(), "splitpage-relay-setup-"));
+  try {
+    writeDesktopBuild(built, true, false);
+    const css = readFileSync(join(built, "relay-setup", "setup.css"), "utf8");
+    assert.ok(css.startsWith(readFileSync(new URL("../../src/styles/base.css", import.meta.url), "utf8")));
+    assert.ok(css.endsWith(readFileSync(join(root, "setup.css"), "utf8")));
+  } finally {
+    rmSync(built, { recursive: true, force: true });
+  }
+  const { setup, win, closed } = openFixture();
+  const response = await setup.serve(new URL(page), "GET");
+  const policy = response.headers.get("content-security-policy");
+  assert.deepEqual([...policy.matchAll(/https:\/\/[^\s;]+/g)].map(match => match[0]), ["https://fonts.googleapis.com", "https://fonts.gstatic.com"]);
+  const outside = [...new JSDOM(await response.text()).window.document.querySelectorAll("link[href^='http']")];
+  assert.deepEqual(outside.map(link => new URL(link.href).origin), ["https://fonts.googleapis.com"]);
+  assert.equal(win.options.useContentSize, true);
+  win.close();
+  await closed;
 });
 
 test("the setup window may submit credentials solely from its live top frame", async () => {

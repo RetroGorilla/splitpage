@@ -22,7 +22,7 @@ function createDocumentIpc({
   tabOf, tabs, pathToTabId, tabOnFile, fileKeys, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
   pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, deliverMenuCommand, restoreNotice,
   routeOpenPath, draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader, draftsPreviousSession,
-  pendingDraftFlushes, nativeReplicaForDevice, sharedMediaForDevice, routeSharedRecent, canAttachFile, documentStateChanged
+  pendingDraftFlushes, nativeReplicaForDevice, sharedMediaForDevice, routeSharedRecent, canAttachFile, documentStateChanged, contentShown
 }: DesktopDocumentIpcDependencies) {
   const draftTakes = new WeakMap<DesktopMainTab, { key: string | null }>();
   const draftFileReads = new Map<string, { tabId: string; settled: Promise<void> }>();
@@ -76,6 +76,8 @@ function createDocumentIpc({
       try { docClaims.record(event.sender, tab); }
       catch (err) { if (TEST_MODE) console.error("[splitpage-test] doc claim failed", err); }
       documentStateChanged?.(tab);
+      // why: the page names a file again only once it has finished with the one it was handed
+      if (hasFileId && s.openRequestId !== undefined && !restoringDraft) contentShown?.(tab);
     });
 
     ipcOn("splitpage:renderer-ready", (event) => {
@@ -86,6 +88,8 @@ function createDocumentIpc({
       deliverPendingJoin(tab);
       deliverMenuCommand(tab);
       if (restoreNotice.isFor(tab.id)) restoreNotice.deliver(tab);
+      // why: a handed file, a kept draft and a shared script are still to come, and each says so itself
+      if (tab.launchIntent?.type === "blank" && !tab.shared && tab.openRequestId === undefined) contentShown?.(tab);
     });
 
     ipcHandle("splitpage:route-open", async (event, payload) => {
@@ -218,6 +222,7 @@ function createDocumentIpc({
         flushPendingPayload(tab, { force: true });
         return;
       }
+      contentShown?.(tab);
       if (action === "release") {
         try { store.release(tab.id); } catch { }
       } else if (action === "separate") {

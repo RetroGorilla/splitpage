@@ -15,7 +15,7 @@ function createTestModeIpc({
   testMode: TEST_MODE, app, BrowserWindow, Menu, tabOf, tabs, windowsById, requestCloseTab, draftStore,
   draftsPreviousSession, chooseDuplicateLoser, shellStateForWindow, createTab, activateTab, reorderTab,
   createTabWindow, moveTabToWindow, liveWindows, testExternalOpens, testChromiumLaunches, testVideoOpens, testPathReveals,
-  prompterShare, voiceHelperInstance
+  windowReveals, prompterShare, voiceHelperInstance
 }: DesktopTestModeIpcDependencies) {
   function registerTestModeIpc({ ipcHandle, ipcOn }: Parameters<DesktopRegisterIpcGroup>[0]) {
     if (TEST_MODE) {
@@ -134,6 +134,8 @@ function createTestModeIpc({
             return testVideoOpens.slice();
           case "pathReveals":
             return testPathReveals.slice();
+          case "windowReveals":
+            return windowReveals();
           case "prompterShareStatus":
             return prompterShare() ? (prompterShare() as NonNullable<ReturnType<typeof prompterShare>>).status() : { listening: false, port: null, shares: [] };
           case "voiceStatus":

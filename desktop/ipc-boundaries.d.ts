@@ -78,6 +78,7 @@ export interface DesktopDocumentIpcDependencies extends Pick<DesktopMainCommon, 
   fileKeys: Pick<FileKeys, "reached">;
   pathToTabId: Map<string, string>;
   documentStateChanged?: (tab: DesktopMainTab) => void;
+  contentShown?: (tab: DesktopMainTab) => void;
   canAttachFile?: (tab: DesktopMainTab, absPath: string) => boolean;
   routeSharedRecent: (tab: DesktopMainTab, fileId: string) => { where: "other-tab" | "new-tab" } | null;
   nativeReplicaForDevice: (sender: WebContents, request: unknown) => Promise<NativeReplicaReply>;
@@ -159,6 +160,7 @@ export interface DesktopTestModeIpcDependencies extends Pick<DesktopMainCommon, 
   testExternalOpens: string[];
   testChromiumLaunches: { browser: string; url: string }[];
   testVideoOpens: string[];
+  windowReveals: () => { window: number; reason: string }[];
   prompterShare: ReturnType<typeof createVoiceComposition>["prompterShare"];
   voiceHelperInstance: ReturnType<typeof createVoiceComposition>["voiceHelperInstance"];
 }
