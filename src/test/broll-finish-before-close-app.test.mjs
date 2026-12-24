@@ -9,6 +9,7 @@ import { createFormat4Session } from "../adapters/collab/format4/session.ts";
 import { restoreDesktop, useDesktopForTest } from "../adapters/desktop/desktop-port.ts";
 import { makeFakeDesktopBackend } from "../adapters/desktop/fake-desktop.ts";
 import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
+import { NOT_SAVED_COPY_PREFIX } from "../application/recovery/not-saved-records.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
@@ -111,6 +112,21 @@ async function invitation(t, format4) {
   return { deployment: "broll-close", script: "script-" + freshId(), invitation: { token: randomBytes(32).toString("base64url"), state } };
 }
 
+const offerToasts = () => [...document.querySelectorAll("#toast-host .toast:not(.is-leaving)")].filter((toast) => /never saved to a file/.test(toast.textContent));
+const offers = () => offerToasts().map((toast) => toast.textContent);
+const keptCopies = () => Object.keys(localStorage).filter((key) => key.startsWith(NOT_SAVED_COPY_PREFIX));
+
+async function clearOffers(t) {
+  const clear = async () => {
+    await turns();
+    for (const toast of offerToasts()) [...toast.querySelectorAll("button")].find((button) => button.textContent === "Discard")?.click();
+    for (const key of keptCopies()) localStorage.removeItem(key);
+  };
+  await clear();
+  assert.deepEqual([offers(), keptCopies()], [[], []], "setup: nothing is offered yet");
+  t.after(clear);
+}
+
 const onBoth = (name, run) => {
   for (const format4 of [false, true]) test((format4 ? "Format 4: " : "legacy: ") + name, { timeout: 20000 }, (t) => run(t, format4));
 };
@@ -130,8 +146,40 @@ onBoth("opening a file from a shared script is not held up by an unfinished line
   typeLine();
   await turns();
   assert.equal((await copy.flush()).kind, "stored", "setup: the typing is on this device");
+  await clearOffers(t);
   await otherFile();
   assert.deepEqual([sharedSession(), currentDocument().title], [false, "Other"]);
+  await turns();
+  assert.deepEqual([offers(), keptCopies()], [[], []]);
+});
+
+onBoth("an import nobody changed is replaced without an offer to keep it", async (t, format4) => {
+  openSolo(t, source("Standby"), { format4 });
+  await clearOffers(t);
+  await openDocument({ kind: "file", file: new File(["Visual,Audio\nB-roll: drone,One.\n"], "import.csv", { type: "text/csv" }), handle: null, options: {} });
+  await turns();
+  const cell = splitCell(currentDocument().rows[0].id, "visualText");
+  assert.equal(wordsOf(cell), LINE, "setup: the import is open");
+  await clearOffers(t);
+  cell.focus();
+  setCellSelection(cell, LINE.length, LINE.length);
+  await otherFile();
+  assert.equal(currentDocument().title, "Other");
+  await turns();
+  assert.deepEqual([offers(), keptCopies()], [[], []]);
+});
+
+onBoth("a script typed here and never saved is still offered, with its line finished", async (t, format4) => {
+  openSolo(t, source("Standby"), { format4 });
+  assert.equal(startNewScript(), true);
+  await clearOffers(t);
+  typeAt(splitCell(currentDocument().rows[0].id, "visualText"), 0, LINE);
+  await otherFile();
+  await turns();
+  assert.equal(offers().length, 1);
+  assert.equal(keptCopies().length, 1);
+  const { docId, versionId } = JSON.parse(localStorage.getItem(keptCopies()[0]));
+  marked((await historyOwner().getHistorySnapshot({ docId, id: versionId })).stateJson, "the kept copy");
 });
 
 onBoth("opening a shared script finishes the line in the file it replaces", async (t, format4) => {
