@@ -1917,7 +1917,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     });
 
   function inlineText(cell: Element, edit: { kind: "line" } | { kind: "cut"; data: DataTransfer } |
-    { kind: "paste"; text: string; html: string; pictures?: NativeWriterEdit["pastedPictures"]; videoFiles?: NativeWriterEdit["pastedVideoFiles"]; revision?: number; videoLinks?: boolean; drop?: boolean }): void {
+    { kind: "paste"; text: string; html: string; pictures?: NativeWriterEdit["pastedPictures"]; videoFiles?: NativeWriterEdit["pastedVideoFiles"]; revision?: number; videoLinks?: boolean; drop?: boolean; unreadable?: string | undefined }): void {
     const line = edit.kind === "line";
     const plain = edit.kind === "paste" && edit.videoLinks && !edit.html ? videoLinksInText(edit.text) : null;
     const text = line ? "\n" : edit.kind === "paste" ? plain?.text ?? edit.text : "";
@@ -2000,7 +2000,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       const field = before.target.cell === "visual" ? "visualText" : "audioText";
       const original = selected.joined ?? backward ?? range ?? before;
       const reverse = selected.joined ? selected.joined.anchor !== before : !!backward;
-      if (commitRowSplice({ beat, field, surface }, { from: offset, to: endOffset }, original, insert, landing, { pictures, videos, videoFiles, reverse, tags, shots })) {
+      if (commitRowSplice({ beat, field, surface }, { from: offset, to: endOffset }, original, insert, landing, { pictures, videos, videoFiles, reverse, tags, shots, unreadable: edit.kind === "paste" ? edit.unreadable : undefined })) {
         if (arm) cutNonce = arm.nonce;
         if (consume) cutNonce = null;
         if (untagged) notices.show(untagged, "warn");
@@ -2498,27 +2498,27 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   }
 
   function announceMedia(beat: string, before: ReturnType<typeof mediaIn>,
-    media: { videoFiles?: NativeWriterEdit["pastedVideoFiles"]; pictures?: NativeWriterEdit["pastedPictures"]; videos?: NativeWriterEdit["pastedVideos"] } | undefined, entry: number | null): void {
+    media: { videoFiles?: NativeWriterEdit["pastedVideoFiles"]; pictures?: NativeWriterEdit["pastedPictures"]; videos?: NativeWriterEdit["pastedVideos"]; unreadable?: string | undefined } | undefined, entry: number | null): void {
     const pictures = new Set(media?.pictures?.map(({ ref }) => ref.sha256)), links = new Set(media?.videos).size + (media?.videoFiles?.length ?? 0);
     const added = { pictures: [...pictures].filter(sha => !before.pictures.has(sha)).length, videos: mediaIn(beat).videos - before.videos };
     const said = galleryAddedText(documentReader.numbering().beats[beat]?.full ?? "", added,
-      { pictures: pictures.size - added.pictures, videos: links - added.videos });
+      { pictures: pictures.size - added.pictures, videos: links - added.videos }, media?.unreadable);
     if (!said) return;
     if (said.added && entry !== null) offerGalleryUndo(said.text, entry);
     else notices.show(said.text, "ok");
   }
 
-  function refuseRowWrite(beat: string, reason: string): void {
+  function refuseRowWrite(beat: string, reason: string, unreadable?: string): void {
     if (reason !== "gallery-full") { refuseCommand(reason); return; }
     const number = documentReader.numbering().beats[beat]?.full ?? "";
-    notices.show(galleryFullText(number, documentReader.current()?.rows.find(row => row.id === beat)), "warn");
+    notices.show(galleryFullText(number, documentReader.current()?.rows.find(row => row.id === beat), unreadable), "warn");
   }
 
   function commitRowSplice(next: Pick<Draft, "beat" | "field" | "surface">, { from, to }: CellRange, before: NativeUndoSelectionInput,
     runs: readonly Run[], offset: number, media?: {
       videoFiles: NativeWriterEdit["pastedVideoFiles"]; pictures: NativeWriterEdit["pastedPictures"]; videos: NativeWriterEdit["pastedVideos"]; reverse: boolean;
       tags?: readonly DocumentTag[] | undefined;
-      shots?: readonly DocumentShot[] | undefined;
+      shots?: readonly DocumentShot[] | undefined; unreadable?: string | undefined;
     }, moveCaret = true): boolean {
     const { beat } = next, visual = next.field === "visualText";
     const gallery = media?.pictures || media?.videos || media?.videoFiles ? mediaIn(beat) : null;
@@ -2531,7 +2531,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       splices: keepSelection ? [] : [{ id: beat, name: false, visual, from, to, insert: runs.length ? [{ runs }] : [] }],
       marks: [], create: [], order: [], paragraphs: [], removeBeats: [], removeHeadings: [], removeComments: [], stamped: [beat]
     }, editAttribution());
-    if (step.result.kind === "refused") { refuseRowWrite(beat, step.result.reason); return false; }
+    if (step.result.kind === "refused") { refuseRowWrite(beat, step.result.reason, media?.unreadable); return false; }
     if (step.result.kind === "unchanged") { if (gallery) announceMedia(beat, gallery, media, null); return false; }
     if (gallery) announceMedia(beat, gallery, media, native.latestUndoEntry());
     if (keepSelection) {
