@@ -1,7 +1,7 @@
 import "./_dom.mjs";
 import { openSoloDocument, replaceNarration as edit, testOnBothEditors } from "./_m4-solo.mjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
-import { after } from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { autoSavePolicy, confirmSavedNow, fileConflicts, saveDoc, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { createHeldDesktop, createHeldFileHandle, mockClock } from "./_m4-matrix.mjs";
@@ -13,7 +13,7 @@ await bootApp();
 
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts");
-const { buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
+const { buildMarkdownProject, buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
 const { makeDesktopHandle } = await import("../adapters/desktop/desktop-handle.ts");
 const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
 const { settleBeforeCapture: flushEdits } = await import("../bootstrap/wiring/settle-document-input.ts");
@@ -120,7 +120,8 @@ function assertSavedCleanly(who) {
 const FAULTS = [
   { op: "createWritable", why: "the file is read-only", shown: /read-only/i, error: () => new DOMException("The file is read-only.", "NoModificationAllowedError") },
   { op: "write", why: "the disk is full", shown: /space on the disk/i, error: () => new DOMException("There is not enough space on the disk.", "QuotaExceededError") },
-  { op: "close", why: "permission is lost while closing", shown: /not allowed/i, error: () => new DOMException("The request is not allowed by the user agent.", "NotAllowedError") }
+  { op: "close", why: "permission is lost while closing", shown: /not allowed/i, error: () => new DOMException("The request is not allowed by the user agent.", "NotAllowedError") },
+  { op: "close", why: "the browser blocks the written file", shown: /the browser blocked the file/, error: () => new DOMException("The operation was aborted.", "AbortError") }
 ];
 
 for (const fault of FAULTS) {
@@ -281,3 +282,128 @@ for (const code of ["EACCES", "ENOSPC"]) {
     assertSavedCleanly("after the desktop retry");
   }));
 }
+
+testOnBothEditors("a Markdown file whose write the browser aborts says the save failed and keeps the work", beat(async () => {
+  const target = createHeldFileHandle({
+    name: "blocked.md", text: buildMarkdownProject(exportDocumentOf(script("Blocked", { docId: ID("4") }))), lastModified: 1000
+  });
+  await openFrom(target.handle);
+  edit("Typed before the save.");
+  target.failNext("write", new DOMException("The operation was aborted.", "AbortError"));
+  await saveDoc();
+  assert.equal(target.commits.length, 0);
+  assert.deepEqual(toasts("error"), ["Could not save — the browser blocked the file."]);
+  assert.equal(unsavedChanges(), true);
+  assert.equal(closeWouldWarn(), true);
+}));
+
+const waitingCopyNotices = () => toasts().filter((text) => /Export still works/.test(text));
+
+async function copyBehindAStuckSave(picker) {
+  const target = createHeldFileHandle({
+    name: "stuck.splitpage", text: buildSplitpageFile(exportDocumentOf(script("Stuck", { docId: ID("5") }))), lastModified: 1000
+  });
+  await openFrom(target.handle);
+  clearToasts();
+  edit("Typed before the stuck save.");
+  target.holdOp("write", 1);
+  const saved = saveDoc();
+  await target.arrivedAt("write", 1);
+  window.showSaveFilePicker = picker;
+  const copied = saveDoc({ saveAs: true });
+  return { release: async () => { target.releaseOp("write"); await saved; await copied; delete window.showSaveFilePicker; } };
+}
+
+test("Save a copy waiting behind a save that has not come back says so once, names Export, and still runs afterwards", beat(async (t, clock) => {
+  const copy = createHeldFileHandle({ name: "copy.splitpage" });
+  const stuck = await copyBehindAStuckSave(async () => copy.handle);
+  const again = saveDoc({ saveAs: true });
+  clock.tick(4999);
+  assert.deepEqual(waitingCopyNotices(), []);
+  clock.tick(1);
+  assert.equal(waitingCopyNotices().length, 1, toasts().join(" | "));
+  clearToasts();
+  clock.tick(60000);
+  assert.deepEqual(waitingCopyNotices(), []);
+  await stuck.release();
+  await again;
+  assert.ok(copy.commits.length >= 1, "the copy was written once the earlier save came back");
+}));
+
+test("Save a copy that waits only a moment, or does not wait at all, says nothing about waiting", beat(async (t, clock) => {
+  const copy = createHeldFileHandle({ name: "quick.splitpage" });
+  const stuck = await copyBehindAStuckSave(async () => copy.handle);
+  clock.tick(1000);
+  await stuck.release();
+  window.showSaveFilePicker = async () => copy.handle;
+  await saveDoc({ saveAs: true });
+  delete window.showSaveFilePicker;
+  clock.tick(60000);
+  assert.deepEqual(waitingCopyNotices(), []);
+}));
+
+test("a second Save a copy pressed after the notice is told again that it is waiting", beat(async (t, clock) => {
+  const copy = createHeldFileHandle({ name: "second.splitpage" });
+  const stuck = await copyBehindAStuckSave(async () => copy.handle);
+  clock.tick(5000);
+  assert.equal(waitingCopyNotices().length, 1);
+  clearToasts();
+  const again = saveDoc({ saveAs: true });
+  clock.tick(5000);
+  assert.equal(waitingCopyNotices().length, 1, toasts().join(" | "));
+  await stuck.release();
+  await again;
+}));
+
+async function openStuck(name, id) {
+  const target = createHeldFileHandle({
+    name: name + ".splitpage", text: buildSplitpageFile(exportDocumentOf(script(name, { docId: ID(id) }))), lastModified: 1000
+  });
+  await openFrom(target.handle);
+  clearToasts();
+  edit("Typed in " + name + ".");
+  target.holdOp("write", 1);
+  const saved = saveDoc();
+  await target.arrivedAt("write", 1);
+  return async () => { target.releaseOp("write"); await saved; };
+}
+
+test("a copy left waiting in one script says nothing over the next, whose own waiting copy is told", beat(async (t, clock) => {
+  const copy = createHeldFileHandle({ name: "moved.splitpage" });
+  const first = await copyBehindAStuckSave(async () => copy.handle);
+  clock.tick(1000);
+  const releaseSecond = await openStuck("Second", "7");
+  clock.tick(10000);
+  assert.deepEqual(waitingCopyNotices(), []);
+  const release = await openStuck("Third", "8");
+  const copied = saveDoc({ saveAs: true });
+  clock.tick(5000);
+  assert.equal(waitingCopyNotices().length, 1, toasts().join(" | "));
+  await release();
+  await copied;
+  await releaseSecond();
+  await first.release();
+}));
+
+test("a copy asked for in another script while one is still counting down gets its own notice", beat(async (t, clock) => {
+  const copy = createHeldFileHandle({ name: "countdown.splitpage" });
+  const first = await copyBehindAStuckSave(async () => copy.handle);
+  clock.tick(1000);
+  const release = await openStuck("Other", "9");
+  const copied = saveDoc({ saveAs: true });
+  clock.tick(4999);
+  assert.deepEqual(waitingCopyNotices(), []);
+  clock.tick(1);
+  assert.equal(waitingCopyNotices().length, 1, toasts().join(" | "));
+  await release();
+  await copied;
+  await first.release();
+}));
+
+test("a waiting copy whose picker the browser then refuses says to try again", beat(async () => {
+  const stuck = await copyBehindAStuckSave(async () => {
+    throw new DOMException("Must be handling a user gesture to show a file picker.", "SecurityError");
+  });
+  await stuck.release();
+  assert.deepEqual(toasts("error"), ["Could not save — the browser only opens the file picker right after a click, so try again."]);
+}));

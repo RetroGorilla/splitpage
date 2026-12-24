@@ -192,7 +192,7 @@ test("a writeback whose re-read fails without a stamp clears the old one so the 
 
 for (const [route, outcome, expected] of [
   ["in place", "saved", ["Saved to draft.txt", "left out"]],
-  ["in place", "cancelled", []],
+  ["in place", "aborted, then saved as a copy", ["left out"]],
   ["in place", "failed, then saved as a copy", ["left out"]],
   ["as a copy", "saved", ["left out"]],
   ["as a copy", "not saved", []],
@@ -217,7 +217,7 @@ for (const [route, outcome, expected] of [
         createWritable: async () => ({
           write: async () => {
             atSave.push(notices.shown.length);
-            if (outcome !== "saved") throw Object.assign(new Error("no write"), { name: outcome === "cancelled" ? "AbortError" : "Error" });
+            if (outcome !== "saved") throw Object.assign(new Error("no write"), { name: outcome === "aborted, then saved as a copy" ? "AbortError" : "Error" });
           },
           close: async () => { atSave.push(notices.shown.length); }
         })
@@ -229,7 +229,7 @@ for (const [route, outcome, expected] of [
       } }
     }));
     const kind = (await h.owner.writeBackToFile(h.job)).kind;
-    assert.equal(kind, outcome === "cancelled" ? "cancelled" : outcome === "not saved" || outcome === "failed" ? "failed"
+    assert.equal(kind, outcome === "not saved" || outcome === "failed" ? "failed"
       : outcome === "saved after another import replaced it" ? "refused" : "saved");
     assert.ok(atSave.every(count => count === 0));
     assert.equal(atSave.length > 0, route !== "build");
