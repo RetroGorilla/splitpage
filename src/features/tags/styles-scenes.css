@@ -12,7 +12,7 @@
   .shoot-detail .tag-scenes { padding: var(--space-6) 0; }
   .shoot-scene { margin: var(--space-8) 0; }
   .shoot-scene h4 { margin: 0 0 var(--space-6); font-size: 13px; color: var(--text-dim); }
-  .shoot-beats { display: grid; grid-template-columns: repeat(auto-fill, minmax(44px, 1fr)); gap: 6px; }
+  .shoot-beats { display: grid; grid-template-columns: repeat(auto-fill, minmax(60px, 1fr)); gap: 6px; }
   .shoot-beat {
     display: flex; align-items: center; justify-content: center; gap: 3px;
     min-width: 0; min-height: 44px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm);
