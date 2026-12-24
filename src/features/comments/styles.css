@@ -147,8 +147,8 @@
   .comment-menu-item.danger { color: var(--danger); }
   .comment-menu-item.armed, .comment-menu-item.armed:hover { background: var(--danger-soft); color: var(--danger); font-weight: 700; }
 
-  .comment-card.is-conflict { border-color: var(--accent); background: var(--surface-2); }
-  .comment-card .conflict-flag {
+  :is(.comment-card, .comment-leaving).is-conflict { border-color: var(--accent); background: var(--surface-2); }
+  :is(.comment-card, .comment-leaving) .conflict-flag {
     display: flex; align-items: center; gap: var(--space-6);
     margin-bottom: var(--space-8);
     font-family: var(--font-body); font-size: 13px; line-height: 16px; font-weight: 600;

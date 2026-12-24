@@ -523,7 +523,7 @@ function applyControlsHidden(on: boolean): void {
   controlsHidden = on;
   el.classList.toggle("pp-controls-hidden", on);
   show.hidden = !on;
-  if (!on) fitPrompterBar();
+  fitPrompterBar();
   updatePrompterStatus();
   refreshBeatEnd();
   if (on && focusInControls) show.focus({ preventScroll: true });

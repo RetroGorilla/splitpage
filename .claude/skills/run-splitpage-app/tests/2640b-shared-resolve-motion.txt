@@ -1,0 +1,20 @@
+# In a shared script a comment the co-writer resolves leaves the list the same
+# way: it fades as an inert layer while the next card slides up.
+
+open
+viewport 1366 800
+wait document.querySelector('#rows .row')
+eval window.F = window.__splitpageFormats; window.S = window.__sharedTest; var comments = [0, 1].map(function (i) { return { id: 'c' + i, rowId: 'r0', field: 'audioText', anchorId: 'c' + i, quotedText: 'q' + i, author: 'Ann', body: 'Note ' + i, kind: 'anchor', resolved: false, createdAt: '2026-12-10T10:00:00.000Z', replies: [] }; }); F.openFile(new File([JSON.stringify({ schema: 2, title: 'Shared motion', paragraphsDecided: true, rows: [{ id: 'r0', audioText: 'Alpha words here', visualText: 'Wide' }], comments: comments })], 'shared-motion.splitpage')), true
+wait F.state().title === 'Shared motion'
+eval S.enter()
+wait S.read().peer !== null
+jsclick #btn-comments
+wait !!document.querySelector('#comments-list .comment-card[data-id="c1"]')
+sleep 500
+eval document.documentElement.style.setProperty('--dur-move', '3000ms'), true
+eval S.nativePeer.resolveComment('c0').kind
+wait !!document.querySelector('#comments-list .comment-leaving[inert]')
+expect document.querySelectorAll('#comments-list .comment-card').length === 1 && document.querySelector('#comments-list .comment-card').getAnimations().length === 1
+shot 2640b-shared-leaving
+eval S.leave()
+quit

@@ -7,6 +7,7 @@ import { boxName, openBoxGroup, showStored, touched } from "../common/open-boxes
 import type { TextBox } from "../common/open-boxes.ts";
 import { carriesFiles, dataTransferFiles, element, icon, iconButton, keepFieldFocus, letterFor, reconcile, targetIndex, writeTileField } from "./parts.ts";
 import type { PackagingContext } from "./parts.ts";
+import { holdTiles } from "./tile-motion.ts";
 
 export interface PackagingBoard {
   readonly root: HTMLElement;
@@ -185,6 +186,7 @@ export function createPackagingBoard(ctx: PackagingContext): PackagingBoard {
     }
     listed = packaging;
     count.textContent = thumbs.length ? String(thumbs.length) : "";
+    const glide = holdTiles(window, grid);
     keepFieldFocus(grid, function () {
       reconcile(grid, thumbs, makeTile, function (el, thumb, i) {
         const kept = packaging ? packaging.pairs.filter(function (p) { return p.thumb === thumb.id; }).length : 0;
@@ -192,6 +194,7 @@ export function createPackagingBoard(ctx: PackagingContext): PackagingBoard {
       }, [addTile]);
     });
     paintMarks();
+    glide();
   }
 
   function thumbOf(target: EventTarget | null): PackagingThumbnail | null {

@@ -3,19 +3,29 @@ const SHORT_WINDOW_QUERY = "(max-height: 820px)";
 const TIGHTER = ["pp-bar-tight", "pp-bar-tighter"];
 
 export function sizePrompterBar(el: HTMLElement, controlsHidden: boolean): boolean {
-  const was = el.className;
-  size(el, controlsHidden);
-  return was !== el.className;
+  const was = el.className + el.style.cssText;
+  size(el);
+  holdReadingLine(el, controlsHidden);
+  return was !== el.className + el.style.cssText;
 }
 
-function size(el: HTMLElement, controlsHidden: boolean): void {
+function heightOf(el: HTMLElement, part: string): number {
+  return el.querySelector(part)?.getBoundingClientRect().height ?? 0;
+}
+
+// why: hidden controls give their room to the script unevenly, so the script is offset to keep its line on the screen
+function holdReadingLine(el: HTMLElement, controlsHidden: boolean): void {
+  const foot = el.querySelector<HTMLElement>(".prompter-foot");
+  if (foot) foot.inert = controlsHidden;
+  const more = controlsHidden ? heightOf(el, ".prompter-top") - heightOf(el, ".prompter-foot") : 0;
+  el.style.setProperty("--pp-over-top", Math.max(0, -more) + "px");
+  el.style.setProperty("--pp-over-bottom", Math.max(0, more) + "px");
+}
+
+function size(el: HTMLElement): void {
   const bar = el.querySelector<HTMLElement>(".prompter-bar");
   const sized = bar && typeof window.matchMedia === "function" && !window.matchMedia(PHONE_BAR_QUERY).matches ? bar : null;
   const short = !!sized && window.matchMedia(SHORT_WINDOW_QUERY).matches;
-  if (sized && controlsHidden) {
-    if (short) el.classList.add("pp-bar-compact");
-    return;
-  }
   el.classList.remove("pp-bar-compact", ...TIGHTER);
   if (!sized || (!short && !barOverflows(el, sized))) return;
   el.classList.add("pp-bar-compact");
