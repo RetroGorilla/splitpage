@@ -3,13 +3,13 @@ import { menuItem } from "./_row-menu.mjs";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { migrateRows, migrateScript } from "../bootstrap/document-ports.ts";
-import { migrateDocument } from "../bootstrap/startup/document-entry.ts";
 import { openDocument } from "../bootstrap/wiring/transition-owners.ts";
-import { autoSavePolicy, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
-import { mergeStates } from "../bootstrap/wiring/document-merge.ts";
-import { sessionMergePorts } from "../bootstrap/wiring/session-merge.ts";
-import { sameDocContent } from "../application/recovery/draft-restore.ts";
-import { mergeIncoming } from "../application/session/merge-incoming.ts";
+import { autoSavePolicy, confirmSavedNow, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { applyMerge } from "../bootstrap/wiring/document-merge.ts";
+import { applyTakenDraft } from "../bootstrap/wiring/drafts.ts";
+import { setHome } from "../bootstrap/wiring/location-owner.ts";
+import { flushDraftNow } from "../bootstrap/wiring/recovery-owners.ts";
+import { parseProjectFileState } from "../adapters/formats/project-file.ts";
 import { testOnBothEditors } from "./_m4-solo.mjs";
 import { adoptReplacement, currentDocument, projectedSession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { closeWorkspace } from "../bootstrap/wiring/ports/workspace.ts";
@@ -131,10 +131,10 @@ const saved = (visualText = UNMARKED, narration = "Other") => ({ schema: 2, docI
 ], productionTags: [], comments: [], people: [], brollShots: [{ id: "bs1", name: "drone", status: "unshot", notes: "", origin: "script" }] });
 const listed = () => currentBrollRecords().brollEntries().map(({ id, rowId, name, status, notes }) => [id, rowId, name, status, notes]);
 
-async function openSaved() {
+async function openSaved(raw = saved()) {
   writerControls().closeWriter();
-  const file = new window.File([JSON.stringify(saved())], "early.splitpage");
-  file.text ??= async () => JSON.stringify(saved());
+  const file = new window.File([JSON.stringify(raw)], "early.splitpage");
+  file.text ??= async () => JSON.stringify(raw);
   await openDocument({ kind: "file", file, handle: null, options: { silent: true } });
   assert.equal(currentDocument().title, "Saved early");
 }
@@ -166,18 +166,18 @@ testOnBothEditors("opening such a file leaves nothing to save and nothing to und
   assert.equal(unsavedChanges(), false);
 });
 
-test("a script shared from such a file keeps the shot's note when the line is reworded", async t => {
-  await openSaved();
-  assert.deepEqual(await hook.enter(), { ok: true });
-  t.after(() => { if (sharedSession()) assert.deepEqual(hook.leave(), { ok: true }); });
-  await tickAndNote(t, "Dawn");
-  type(cellOf("visualText"), cellOf("visualText").textContent.length, " shot");
-  await click(cellOf("audioText"));
-  assert.deepEqual(listed(), [["bs1", "r1", "drone shot", "shot", "Dawn"]]);
-  assert.deepEqual(hook.read().peer, hook.read().app);
-});
-
 const markers = doc => doc.rows.map(row => [...row.visualText.matchAll(/data-broll-id="([^"]+)"/g)].map(match => match[1]));
+
+testOnBothEditors("opening keeps comment anchors and formatting on B-roll labels", async () => {
+  const raw = saved('<span class="cmt-anchor" data-cmt="c1">B-roll:</span> drone');
+  raw.rows[1].visualText = "<strong>B-roll:</strong> crane";
+  raw.brollShots.push({ id: "bs2", name: "crane", origin: "script" });
+  raw.comments.push({ id: "c1", anchorId: "c1", rowId: "r1", field: "visualText", body: "Check label" });
+  await openSaved(raw);
+  assert.deepEqual(markers(currentDocument()), [[], []]);
+  assert.equal(cellOf("visualText").querySelector('[data-cmt="c1"]').textContent, "B-roll:");
+  assert.equal(cellOf("visualText", "r2").querySelector("strong").textContent, "B-roll:");
+});
 
 test("a script's plain B-roll lines take the marker of the saved script shot their words find, and no other", () => {
   const raw = { ...saved(), rows: [
@@ -192,18 +192,86 @@ test("a script's plain B-roll lines take the marker of the saved script shot the
   assert.deepEqual(migrateScript(structuredClone(raw)), out, "the same file always gives the same script");
   assert.deepEqual(migrateRows(structuredClone(out)), out, "entering it again changes nothing");
 });
-test("a line being typed when the file was saved is not a difference from that file", () => {
-  const typed = migrateRows(saved()), onDisk = migrateDocument(saved(), { kind: "file" });
-  assert.notEqual(typed.rows[0].visualText, onDisk.rows[0].visualText);
-  assert.ok(sameDocContent(typed, onDisk, migrateScript));
+testOnBothEditors("a draft and its file can differ by just a marker", async () => {
+  const draft = saved(KEYED);
+  draft.brollShots[0].origin = "list";
+  const disk = { ...draft, rows: saved().rows };
+  const fake = window.__desktopTest.makeFakeBackend();
+  window.__desktopTest.setBackend(fake);
+  try {
+    const picked = await fake.saveFileDialog({ suggestedName: "early.splitpage" });
+    await fake.writeFile(picked.id, new TextEncoder().encode(JSON.stringify(disk)));
+    const outcome = await applyTakenDraft({
+      header: { origin: { kind: "file", fileName: picked.name }, docIdWrittenOut: true },
+      file: { id: picked.id, name: picked.name }, stateJson: JSON.stringify(draft)
+    });
+    assert.equal(outcome, "nothing-unsaved");
+    assert.equal(unsavedChanges(), false);
+    assert.deepEqual(markers(currentDocument()), [[], []]);
+  } finally {
+    confirmSavedNow();
+    setHome("none");
+    window.__desktopTest.restoreBackend();
+  }
+});
 
-  const session = sessionMergePorts(), mine = migrateRows(saved(UNMARKED + " shot"));
-  mine.brollShots = [{ ...typed.brollShots[0], name: "drone shot", notes: "Dawn" }];
-  const { merged } = mergeIncoming({ base: typed, mine, theirs: migrateDocument(saved(UNMARKED, "Changed on disk"), { kind: "file" }) },
-    session.isDocument, { entry: session.entry, merge: mergeStates });
-  assert.deepEqual(merged.rows.map(row => [plain(row.visualText), row.audioText]), [["B-roll: drone shot", "Pour the coffee"], ["Wide", "Changed on disk"]]);
-  assert.deepEqual(merged.brollShots.map(shot => [shot.id, shot.name, shot.notes]), [["bs1", "drone shot", "Dawn"]]);
-  assert.deepEqual(merged.comments, []);
+testOnBothEditors("recovering an unmarked draft attaches the saved shot as it enters the editor", async () => {
+  await openSaved();
+  const fake = window.__desktopTest.makeFakeBackend();
+  window.__desktopTest.setBackend(fake);
+  try {
+    const outcome = await applyTakenDraft({ header: {}, stateJson: JSON.stringify(saved()) });
+    assert.equal(outcome, "applied");
+    assert.deepEqual(markers(currentDocument()), [["bs1"], []]);
+    assert.equal((await flushDraftNow()).ok, true);
+  } finally {
+    window.__desktopTest.restoreBackend();
+  }
+});
+
+testOnBothEditors("merging repeated B-roll words with a reword and a beat deletion keeps separate shots", async () => {
+  await openSaved();
+  const base = saved(), mine = saved("B-roll: crane"), theirs = saved();
+  for (const doc of [base, mine, theirs]) doc.rows[1].visualText = UNMARKED;
+  mine.brollShots[0].name = "crane";
+  theirs.rows.shift();
+  const parsed = await parseProjectFileState({ name: "early.splitpage", text: async () => JSON.stringify(theirs) });
+  assert.deepEqual(markers(parsed.state), [[]]);
+  const { state, result } = await applyMerge({ base, mine, theirs: parsed.state, report: false });
+  assert.deepEqual(state.rows.map(row => row.visualText), ["B-roll: crane", UNMARKED]);
+  assert.deepEqual(state.brollShots.filter(shot => shot.origin === "script").map(shot => shot.name).sort(), ["crane", "drone"]);
+  assert.equal(new Set(state.brollShots.map(shot => shot.id)).size, state.brollShots.length);
+  assert.deepEqual(result.merged, migrateRows(structuredClone(result.merged)));
+  assert.deepEqual(script().map(row => row[0]), ["B-roll: crane", UNMARKED]);
+});
+
+testOnBothEditors("a lost B-roll marker cannot bring back a deleted beat", async () => {
+  await openSaved();
+  const base = saved(KEYED), mine = saved(), theirs = saved();
+  mine.rows.shift();
+  theirs.brollShots = [];
+  const { state } = await applyMerge({ base, mine, theirs, report: false });
+  assert.deepEqual(state.rows.map(row => row.id), ["r2"]);
+  assert.deepEqual(script(), [["Wide", "Other"]]);
+});
+
+testOnBothEditors("a two-way merge keeps an existing marker without a Visual conflict", async () => {
+  await openSaved();
+  const mine = saved(), theirs = saved(KEYED);
+  mine.brollShots = [];
+  const { state, result } = await applyMerge({ mine, theirs, report: false });
+  assert.deepEqual(markers(state), [["bs1"], []]);
+  assert.deepEqual(result.conflicts, []);
+  assert.deepEqual(result.merged, migrateRows(structuredClone(result.merged)));
+  assert.deepEqual(markers(currentDocument()), [["bs1"], []]);
+});
+
+testOnBothEditors("a two-way merge still treats two different B-roll markers as competing edits", async () => {
+  await openSaved();
+  const mine = saved(KEYED), theirs = saved(KEYED.replace("bs1", "bs2"));
+  theirs.brollShots[0].id = "bs2";
+  const { result } = await applyMerge({ mine, theirs, report: false });
+  assert.deepEqual(result.conflicts.map(conflict => conflict.field), ["visualText"]);
 });
 for (const shared of [false, true]) {
   const mode = shared ? "shared" : "own script";

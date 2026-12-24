@@ -66,6 +66,6 @@ export function migrateRows(s: unknown, brollLines?: LineShotIds, onGalleryOverf
   }, stagePictures);
 }
 
-export function migrateScript(s: unknown, brollLines?: LineShotIds, onGalleryOverflow?: ReportGalleryOverflow) {
-  return withDocumentPorts(STATE_FIELDS, ports => migrateRowsWith(s, { ...ports, brollLines, onGalleryOverflow, markShotLines: true }));
+export function migrateScript(s: unknown, onGalleryOverflow?: ReportGalleryOverflow) {
+  return withDocumentPorts(STATE_FIELDS, ports => migrateRowsWith(s, { ...ports, onGalleryOverflow, markShotLines: true }));
 }

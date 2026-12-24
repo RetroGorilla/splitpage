@@ -110,7 +110,9 @@ function adoptProjectState(project: OpenedProjectState, file: LocalFileData | nu
   opts = opts || {};
   sidePanels().close("newtab-page");
 
-  const { state: newState, kind } = project;
+  const { state, kind, markShotLines } = project;
+  const newState = markShotLines ? cloneState(state) : state;
+  markShotLines?.(newState);
   resetProductionPanelState();
   documentTransitions().open({
     from: { document: newState },

@@ -6,9 +6,11 @@ import { restoreDesktop, useDesktopForTest } from "../adapters/desktop/desktop-p
 import { makeFakeDesktopBackend } from "../adapters/desktop/fake-desktop.ts";
 import { appActions } from "../bootstrap/wiring/ports/actions.ts";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
+import { soloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
 import { openBrollPanel } from "../features/broll/panel.ts";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { openSolo, splitCell, typeAt } from "./_solo-format4.mjs";
+import { testOnBothEditors } from "./_m4-solo.mjs";
 
 globalThis.SPLITPAGE_COLLAB_UI = true;
 window.Element.prototype.scrollBy = () => {};
@@ -26,10 +28,11 @@ async function until(check) {
   assert.fail("Timed out waiting for " + check);
 }
 
-async function share(t, typeWords) {
-  openSolo(t, { title: "Solo", rows: [
+async function share(t, typeWords, options = {}) {
+  const { source = { title: "Solo", rows: [
     { id: "r1", audioText: "Hello", visualText: "Look" }, { id: "r2", audioText: "There", visualText: "" }
-  ] });
+  ] }, format4 = true } = options;
+  openSolo(t, source, { format4 });
   const uploads = [];
   useDesktopForTest({
     ...makeFakeDesktopBackend(), isDesktop: true,
@@ -71,4 +74,16 @@ test("sharing a solo Format 4 script uploads its latest text and leaves the open
   const { before, sent } = await share(t, () => { typeAt(splitCell("r1"), 5, " again"); });
   assert.deepEqual(sent.rows.map(row => [row.audioText, row.visualText]), [["Hello again", "Look"], ["There", ""]]);
   assert.equal(JSON.stringify(currentDocument()), before);
+});
+
+testOnBothEditors("the share action attaches a saved shot to an unmarked line in the uploaded script", async t => {
+  const format4 = soloFormat4Enabled();
+  const source = { title: "Solo", rows: [{ id: "r1", audioText: "Hello", visualText: "B-roll: drone" }],
+    brollShots: [{ id: "bs1", name: "drone", origin: "script", notes: "Dawn", status: "shot" }] };
+  const { sent } = await share(t, () => {
+    assert.equal(currentDocument().rows[0].visualText, "B-roll: drone");
+  }, { source, format4 });
+  assert.match(sent.rows[0].visualText, /data-broll-id="bs1"/);
+  assert.deepEqual(sent.brollShots.map(shot => [shot.id, shot.notes, shot.status]), [["bs1", "Dawn", "shot"]]);
+  assert.equal(currentDocument().rows[0].visualText, "B-roll: drone");
 });

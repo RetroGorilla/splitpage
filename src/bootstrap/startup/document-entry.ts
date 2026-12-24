@@ -13,11 +13,11 @@ import { notices } from "../wiring/ports/effects.ts";
 
 export function migrateDocument(raw: unknown, origin?: DocumentOrigin | null, onGalleryOverflow?: ReportGalleryOverflow) {
   return withDocumentPorts(STATE_FIELDS, function (ports) {
-    return migrateDocumentWith(raw, origin, { ...ports, onGalleryOverflow, markShotLines: true });
+    return migrateDocumentWith(raw, origin, { ...ports, onGalleryOverflow, markShotLines: origin?.markShotLines });
   });
 }
 
-export async function loadInitialState(pristine: boolean) {
+export async function loadInitialState(pristine: boolean, markShotLines: DocumentOrigin["markShotLines"] = true) {
   let raw = null;
   if (!pristine) {
     try { raw = JSON.parse((document.getElementById("state-data") as HTMLElement).textContent as string); } catch (e) { raw = null; }
@@ -25,7 +25,7 @@ export async function loadInitialState(pristine: boolean) {
   const galleryOverflow: GalleryOverflow[] = [];
   const loaded = pristine || !raw || typeof raw !== "object" || neverWrittenOut(raw)
     ? null
-    : migrateDocument(raw, { kind: "file" }, overflow => galleryOverflow.push(overflow));
+    : migrateDocument(raw, { kind: "file", markShotLines }, overflow => galleryOverflow.push(overflow));
   if (!loaded || neverWrittenOut(loaded)) {
     documentLocation().markWrittenOut(false);
     return migrateRows(defaultState());

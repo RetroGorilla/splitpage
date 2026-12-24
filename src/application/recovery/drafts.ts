@@ -14,7 +14,7 @@ import { undoPointTicket } from "../session/apply-merge.ts";
 import type { UndoPointTicket } from "../session/apply-merge.ts";
 import {
   RESTORE_FAILED_NOTICE, alreadySavedNotice, differentScriptCopy, draftReasonFor, draftRefId,
-  importCopy, mergedFileNotice, missingFileCopy, missingFileName, restoredFileNotice, sameDocContent as sameDraftContent,
+  draftMigrate, importCopy, mergedFileNotice, missingFileCopy, missingFileName, restoredFileNotice, sameDocContent as sameDraftContent,
   takenDraftFate, unreadableFileCopy, untitledRestoredNotice
 } from "./draft-restore.ts";
 import { desktopDraftOrigin, draftOriginSignature, draftPayloadFor, draftRefsFor, draftRefusal } from "./draft-origin.ts";
@@ -458,10 +458,10 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     return sameDraftContent(a, b, migrateRows);
   }
 
-  async function restoreFileDraft(t: HeaderedDraft, mine: ValidatedDocument, base: ValidatedDocument | null, origin: TakenOrigin, ctx: OperationContext): Promise<DraftRestoreOutcome> {
+  async function restoreFileDraft(t: HeaderedDraft, mine: ValidatedDocument, base: ValidatedDocument | null, origin: TakenOrigin, ctx: OperationContext, enter: () => ValidatedDocument): Promise<DraftRestoreOutcome> {
     const missingName = missingFileName(mine, origin);
 
-    if (!t.file) return recoverAsCopy(t, missingFileCopy(t, missingName), mine);
+    if (!t.file) return recoverAsCopy(t, missingFileCopy(t, missingName), enter());
 
     const handle = makeDesktopHandle(t.file);
     let file: DraftFile | null;
@@ -471,12 +471,12 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     if (draftEntryRefused()) return "kept";
     const held = keptDraft.whileBoxesHoldWords();
     if (held) return held;
-    if (!file || !parsed || parsed.error) return recoverAsCopy(t, unreadableFileCopy(missingName), mine);
+    if (!file || !parsed || parsed.error) return recoverAsCopy(t, unreadableFileCopy(missingName), enter());
 
     const disk = parsed.state;
     const refId = draftRefId(mine, base);
     const different = differentScriptCopy(parsed, refId, missingName);
-    if (different) return recoverAsCopy(t, different, mine);
+    if (different) return recoverAsCopy(t, different, enter());
     if (refId) disk.docId = refId;
 
     const opening: DraftOpening = { kind: "file", file: file, handle: handle, parsed: parsed, options: { skipSnapshot: true, silent: true } };
@@ -490,7 +490,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
 
     if (sameDocContent(base, disk)) {
       void countRestore(openDocument(opening));
-      documentTransitions().restore({ from: { document: mine } });
+      documentTransitions().restore({ from: { document: enter() } });
       documentLocation().markWrittenOut(!!t.header.docIdWrittenOut);
       noteAbsorbedDirty("recovery");
       showToast(restoredFileNotice(t, presentDocument().title, file.name), "ok", true);
@@ -557,9 +557,10 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     const held = keptDraft.whileBoxesHoldWords();
     if (held) return held;
 
-    if (fate.route === "file") return await restoreFileDraft(draft, mine, base, origin, ctx);
-    if (fate.route === "import") return recoverAsCopy(draft, importCopy(origin), mine);
-    return adoptUntitledDraft(draft, mine, base);
+    const enter = () => draftMigrate(draft.stateJson, live().entry.script, mine.docId) ?? mine;
+    if (fate.route === "file") return await restoreFileDraft(draft, mine, base, origin, ctx, enter);
+    if (fate.route === "import") return recoverAsCopy(draft, importCopy(origin), enter());
+    return adoptUntitledDraft(draft, enter(), base);
   }
 
   function draftTaker(): ReturnType<DraftsMount["taker"]> {

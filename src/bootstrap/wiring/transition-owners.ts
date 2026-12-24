@@ -76,7 +76,7 @@ export function startTransitions(ports: LegacyTransitionPorts, beforeFileReplace
     }
   });
   const original = createTransitions<DocumentDestination>({
-    entry: (raw, onGalleryOverflow) => migrateScript(raw, undefined, onGalleryOverflow),
+    entry: migrateScript,
     live: ports.live,
     destination: ports.destination,
     identity: ports.identity,

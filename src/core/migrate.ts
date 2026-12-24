@@ -61,7 +61,7 @@ export interface MigratePorts {
   brollLines?: LineShotIds | undefined;
   onGalleryOverflow?: ReportGalleryOverflow | undefined;
   readingSpeed?: number | undefined;
-  markShotLines?: boolean | undefined;
+  markShotLines?: true | ((mark: (doc: ValidatedDocument) => void) => void) | undefined;
 }
 
 export interface DocumentOrigin {
@@ -69,6 +69,7 @@ export interface DocumentOrigin {
   serverId?: unknown;
   fallbackId?: unknown;
   readingSpeed?: number | undefined;
+  markShotLines?: MigratePorts["markShotLines"];
 }
 
 type Bag = Record<string, unknown>;
@@ -201,14 +202,15 @@ function shotRenamesFor(shots: readonly Bag[], rows: readonly ProductionRow[], r
   return wanted;
 }
 
-// why: a shot known only by its line's words loses its details when the line is reworded
-function markSavedShotLines(s: ValidatedDocument, readers: ProductionReaders, saved: ReadonlySet<string>): void {
+function markSavedShotLines(s: ValidatedDocument, readers: ProductionReaders, saved: ReadonlyMap<string, string>): void {
   if (!saved.size) return;
   const plan = planBrollAnchorsInState(s, readers, { id: () => "", docId: () => "" });
   for (const row of s.rows) {
     if (!row.visualText) continue;
     const cell = readers.cellOf(row.visualText);
-    const todo = brollAnchorTodo(cell, row.id, plan).filter(({ found, id }) => !found.marker.key && saved.has(id));
+    const todo = brollAnchorTodo(cell, row.id, plan).filter(({ found: { line, marker }, id }) =>
+      !marker.key && saved.has(id) && !line.items.some(item =>
+        item.pos < line.start + (marker.strip ?? 0) && (item.atom || Object.keys(item.marks).length)));
     if (todo.length) row.visualText = toHtml(anchorBrollCell(cell, todo).cell);
   }
 }
@@ -449,7 +451,6 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
     const joins = brollNameJoins(cell, knownShot);
     if (joins.size) row.visualText = toHtml(inlineBrollNames(cell, joins));
   }
-  const savedShots = new Set((s.brollShots as BrollShot[]).filter(shot => shot.origin === "script").map(shot => shot.id));
   const shotIds: IdSource = { docId: ids.docId, id: loadIds.id };
   const savedReaders = scriptShotNames.size ? { ...readers, brollInField: (html: FieldHtml) =>
     brollInStoredField(html, readers, storedName) } : readers;
@@ -457,7 +458,8 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
     const words = toPlainText(readers.cellOf(html || ""));
     return markupInText ? plainText(words) : words;
   }, null, ports.brollLines, ports.brollLines ? function () { return loadIds.id("bs"); } : undefined));
-  if (ports.markShotLines) markSavedShotLines(s as ValidatedDocument, readers, savedShots);
+  if (ports.markShotLines === true) markSavedShotLines(s as ValidatedDocument, readers, scriptShotNames);
+  else ports.markShotLines?.(doc => markSavedShotLines(doc, readers, scriptShotNames));
 
   if (isObject(s.packaging)) readPackaging(s.packaging, ports.images, loadIds.id);
 

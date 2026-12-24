@@ -478,8 +478,12 @@ export async function parseProjectFileState(file: ReadableFile, opts?: ProjectFi
 
   const galleryOverflow: GalleryOverflow[] = [];
   const reportOverflow: ReportGalleryOverflow = overflow => { galleryOverflow.push(overflow); };
+  let markShotLines: OpenedProjectState["markShotLines"];
+  const migrateDocument = services.migrateDocument;
+  services = { ...services, migrateDocument: (raw, origin, report) =>
+    migrateDocument(raw, { ...origin, markShotLines: mark => { markShotLines = mark; } }, report) };
   function opened(state: ValidatedDocument, kind: ProjectFileKind, docIdEmbedded: boolean): ParsedProjectFile {
-    return galleryOverflow.length ? { state, kind, docIdEmbedded, galleryOverflow } : { state, kind, docIdEmbedded };
+    return { state, kind, docIdEmbedded, ...(galleryOverflow.length ? { galleryOverflow } : {}), ...(markShotLines ? { markShotLines } : {}) };
   }
 
   if (kind === "splitpage") {

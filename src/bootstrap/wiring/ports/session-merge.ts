@@ -2,7 +2,7 @@ import { cloneState } from "../../../core/document/clone.ts";
 import { enterSharedDocument } from "../../../core/migrate.ts";
 import type { SessionMergeOwnerPorts } from "../../../application/session/session-merge-ports.ts";
 import { settleSoloInput, projectedSession, sharedSession, heldDocument, holdMergeBase, noteAbsorbedDirty, noteDiskUpdate, noteMerged, noteRecovery } from "../session-owner.ts";
-import { migrateScript, withDocumentPorts } from "../../document-ports.ts";
+import { migrateRows, withDocumentPorts } from "../../document-ports.ts";
 import { captureRestore, stillRestoring } from "../recovery-owners.ts";
 import { autoSavePolicy, confirmBaseline, saveChanges } from "../save-owners.ts";
 import { mergeUndo } from "../editor-owners.ts";
@@ -30,7 +30,7 @@ export function sessionMergeOwnerPorts(onRestored: SessionMergeOwnerPorts["onRes
       },
       holdMergeBase, noteAbsorbedDirty, noteMerged, noteRecovery, noteDiskUpdate
     },
-    entry: { migrate: migrateScript, withPorts: withDocumentPorts },
+    entry: { migrate: migrateRows, withPorts: withDocumentPorts },
     text, ids, clock,
     preferences: { editorName: getEditorName },
     history: {

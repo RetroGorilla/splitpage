@@ -34,7 +34,8 @@ export interface StashApplied<D, R> {
 export type ApplyStashedWork<D, R> = (
   loaded: D,
   override: StashedWork | null,
-  apply?: Readonly<Record<string, unknown>> | null
+  apply?: Readonly<Record<string, unknown>> | null,
+  enter?: (loaded: D) => D
 ) => StashApplied<D, R> | Promise<StashApplied<D, R>>;
 
 function rowsOf(doc: unknown): unknown {
@@ -46,13 +47,13 @@ function docIdOf(doc: unknown): unknown {
 }
 
 export function createStashedWork<D extends { docId: string }, R>(ports: StashedWorkPorts<D, R>): ApplyStashedWork<D, R> {
-  return function applyStashedWork(loaded, override, apply) {
+  return function applyStashedWork(loaded, override, apply, enter = doc => doc) {
     const stashing = ports.capability.stash();
     const can = stashing.allowed ? ports.capability.merge() : stashing;
-    if (!can.allowed) return { state: loaded, report: null, snapshot: null, reason: can.reason };
+    if (!can.allowed) return { state: enter(loaded), report: null, snapshot: null, reason: can.reason };
     const stash = override || ports.stash.read();
     if (!override) ports.stash.dropReloadGuard();
-    if (!stash || !stash.mine || !Array.isArray(rowsOf(stash.mine))) return { state: loaded, report: null, snapshot: null };
+    if (!stash || !stash.mine || !Array.isArray(rowsOf(stash.mine))) return { state: enter(loaded), report: null, snapshot: null };
     ports.stash.accept(stash, loaded);
     if (!override) {
       const stashId = normalizeDocId(docIdOf(stash.mine));
@@ -75,7 +76,7 @@ export function createStashedWork<D extends { docId: string }, R>(ports: Stashed
         : answer(out as StashMerged<D, R>);
     }
 
-    if (JSON.stringify(stash.mine) === JSON.stringify(loaded)) return through({ unchanged: true });
+    if (JSON.stringify(stash.mine) === JSON.stringify(loaded)) return through({ unchanged: true, theirs: enter(loaded) });
 
     return through({
       base: stash.base || null,

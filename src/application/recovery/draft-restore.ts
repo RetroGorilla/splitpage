@@ -1,5 +1,6 @@
 import { normalizeDocId } from "../../../shared/doc-id-policy.ts";
 import { cloneState } from "../../core/document/clone.ts";
+import { alignBrollVisuals } from "../../core/production/broll-visual.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import type { DocumentView } from "../session/document-session.ts";
 
@@ -82,10 +83,10 @@ function draftParse(json: unknown): unknown {
   } catch (e) { return null; }
 }
 
-export function draftMigrate(json: unknown, migrate: DraftMigrate): ValidatedDocument | null {
+export function draftMigrate(json: unknown, migrate: DraftMigrate, docId?: string): ValidatedDocument | null {
   const raw = draftParse(json);
   if (!raw || typeof raw !== "object" || !Array.isArray(fieldOf(raw, "rows"))) return null;
-  return migrate(raw);
+  return migrate(docId ? { ...raw, docId } : raw);
 }
 
 function draftStableJson(v: unknown): string {
@@ -103,16 +104,18 @@ function draftStableJson(v: unknown): string {
 
 export function sameDocContent(a: DocumentView | null | undefined, b: DocumentView | null | undefined, migrate: DraftMigrate): boolean {
   if (!a || !b) return false;
-  function normalized(s: DocumentView): string {
+  function normalized(s: DocumentView): ValidatedDocument {
     const c: Mutable<ValidatedDocument> = migrate(cloneState(s));
     c.rev = 0;
     c.lastEditedBy = "";
     c.lastEditedAt = "";
     c.docId = "";
-    return draftStableJson(c);
+    return c;
   }
   try {
-    return normalized(a) === normalized(b);
+    const left = normalized(a), right = normalized(b);
+    alignBrollVisuals([left, right]);
+    return draftStableJson(left) === draftStableJson(right);
   } catch (e) { return false; }
 }
 

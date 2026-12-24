@@ -1,6 +1,7 @@
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import type { MergedStates } from "../../core/merge-states.ts";
 import { alignLineShots } from "../../core/production/broll.ts";
+import { alignBrollVisuals } from "../../core/production/broll-visual.ts";
 import type { LineShotIds } from "../../core/production/broll.ts";
 
 export interface MergeIncomingPorts {
@@ -20,5 +21,6 @@ export function mergeIncoming(input: MergeInput, isDocument: (raw: unknown) => b
   const mine = ports.entry(input.mine, lines);
   const base = isDocument(input.base) ? ports.entry(input.base, lines) : null;
   alignLineShots(base ? [theirs, mine, base] : [theirs, mine], lines);
+  alignBrollVisuals(base ? [mine, theirs, base] : [mine, theirs]);
   return ports.merge(base, mine, theirs);
 }

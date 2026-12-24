@@ -6,6 +6,7 @@ export interface OpenedProjectState {
   readonly state: ValidatedDocument;
   readonly kind: string;
   readonly galleryOverflow?: readonly GalleryOverflow[];
+  readonly markShotLines?: (doc: ValidatedDocument) => void;
   readonly copyBeside?: unknown;
 }
 

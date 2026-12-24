@@ -31,6 +31,7 @@ import { presence } from "./ports/desktop-presence.ts";
 import { applyTakenDraft, draftTaker } from "./drafts.ts";
 
 export function startupPorts(): StartupPorts<unknown, ValidatedDocument, ValidatedDocument | null, MergedStates> {
+  let markShotLines: ((doc: ValidatedDocument) => void) | undefined;
   return {
     desktop: presence.running(),
     draft: {
@@ -39,10 +40,10 @@ export function startupPorts(): StartupPorts<unknown, ValidatedDocument, Validat
     },
     document: {
       pristine: seedCheckPasses,
-      load: loadInitialState,
+      load: (pristine) => loadInitialState(pristine, mark => { markShotLines = mark; }),
       clone: cloneState,
       applyStash: function (loaded, options) {
-        const applied = applyStashedWork(loaded, null, { ...options });
+        const applied = applyStashedWork(loaded, null, { ...options }, doc => { markShotLines?.(doc); return doc; });
         if (applied instanceof Promise) throw new Error("The stashed work opened at startup must merge without waiting for an undo point");
         const result: StashResult<ValidatedDocument | null, MergedStates> = applied;
         return result;

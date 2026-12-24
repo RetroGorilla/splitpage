@@ -74,7 +74,7 @@ export interface DraftsPorts {
   readonly markWrittenOut: (on: boolean) => void;
   readonly saves: { readonly unsaved: () => boolean; readonly editSeq: () => number };
   readonly notices: Pick<NoticePort, "show">;
-  readonly entry: { readonly migrate: (raw: unknown) => ValidatedDocument; readonly cell: CellDecoder };
+  readonly entry: { readonly migrate: (raw: unknown) => ValidatedDocument; readonly script: (raw: unknown) => ValidatedDocument; readonly cell: CellDecoder };
   readonly identity: { readonly copyHistory: (fromId: string, toId: string) => void; readonly sync: () => void };
   readonly history: HistoryPort;
   readonly transitions: Pick<Transitions<DocumentDestination>, "recover" | "restore">;
