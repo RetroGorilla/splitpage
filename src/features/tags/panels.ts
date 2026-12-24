@@ -2,7 +2,7 @@ import { numberHtml } from "../common/number-html.ts";
 import { groupItemsByScene } from "../../core/document/scene-items.ts";
 import { prepContext, prepSceneKey, renderProductionOutline } from "./outline.ts";
 import { cascadeNotice, renameBlockedNotice } from "./rename-notices.ts";
-import { TAG_DRAFT_BOXES, TAG_UNSAVED_WHAT, tagBoxKind, tagBoxName, tagBoxRecord } from "./typed-words.ts";
+import { createTagDraftRecords, TAG_DRAFT_BOXES, TAG_UNSAVED_WHAT, tagBoxKind, tagBoxName, tagBoxRecord } from "./typed-words.ts";
 import type { Person } from "../../core/production/records.ts";
 import type { TagPanelPorts } from "./ports.ts";
 import type { RemoveTagPorts, RenameTagPorts } from "../../application/commands/production-actions.ts";
@@ -729,8 +729,10 @@ export function renderProduction() {
     followArmedTag();
   };
   drawingTags++;
-  try { keepingTyped(sharedRegistryLife(), ["production-list", "production-bulk", "gear-list", "gear-panel"], draw); }
-  finally { drawingTags--; }
+  try {
+    withTagDraftRecords(productionEntries(), () =>
+      keepingTyped(sharedRegistryLife(), ["production-list", "production-bulk", "gear-list", "gear-panel"], draw));
+  } finally { drawingTags--; }
 }
 
 let drawingTags = 0;
@@ -745,8 +747,10 @@ function typed(): TypedDrafts {
   return drafts as TypedDrafts;
 }
 
+const { draw: withTagDraftRecords, shown: shownRecord } = createTagDraftRecords(record => ports?.shared.native?.()?.canonicalTagId(record));
+
 function tagByRecord(record: string): PresentedProductionEntry | undefined {
-  const id = (ports as TagPanelPorts).shared.native?.()?.canonicalTagId(record) ?? record;
+  const id = shownRecord(record);
   return productionEntries().find(item => item.id === id || item.key === record);
 }
 
@@ -770,7 +774,7 @@ function goneTagDraft(draft: TypedDraft): void {
 
 function draftSelector(box: string, record: string): string {
   if (box === "tag-rename-input" && tagByRecord(record)?.key === record) return "." + box + '[data-key="' + cssAttr(record) + '"]';
-  return record ? "." + box + '[data-registry-id="' + cssAttr(record) + '"]' : "#" + box;
+  return record ? "." + box + '[data-registry-id="' + cssAttr(shownRecord(record)) + '"]' : "#" + box;
 }
 
 function draftBoxes(roots: readonly string[], draft: TypedDraft, includeHidden = false): TypedBox[] {
@@ -792,14 +796,15 @@ function showTagOrphans(rootIds: readonly string[]): void {
 }
 
 type TypedBox = HTMLInputElement | HTMLTextAreaElement;
-type TypedSpot = { readonly root: HTMLElement; readonly selector: string; readonly fallback?: string };
+type TypedSpot = { readonly root: HTMLElement; readonly selector: string; readonly fallback?: () => string };
 
 const TYPED_BOXES = [".tag-notes-input", ".tag-person-input", ".tag-rename-input", "#bulk-person-input", "#gear-quickadd-input"];
 
 function reviseTagBox(el: TypedBox): void {
   const box = tagBoxKind(el);
   if (!box) return;
-  const key = el.getAttribute("data-key") ?? "", record = box === "tag-rename-input" && typed().draft(box, key) !== null ? key : tagBoxRecord(el);
+  const key = el.getAttribute("data-key") ?? "", record = box === "tag-rename-input" && typed().draft(box, key) !== null ? key : shownRecord(tagBoxRecord(el));
+  if (box === "tag-notes-input" && !tagByRecord(record) && typed().draft(box, findTagByKey(key)?.id ?? "") === el.value) return;
   typed().revise(box, record, el.value, el.defaultValue);
   el.toggleAttribute("data-unsaved", el.value !== el.defaultValue);
 }
@@ -829,13 +834,13 @@ function typedSpot(root: HTMLElement, el: TypedBox): TypedSpot {
   const prefix = scene === null ? "" : '[data-scene-group="' + cssAttr(scene) + '"] ';
   const record = el.getAttribute("data-registry-id"), cls = el.classList[0];
   return { root, selector: prefix + typedBoxKey(el), ...(record && cls && (ports as TagPanelPorts).shared.native?.() ? {
-    fallback: prefix + "." + cssAttr(cls) + '[data-registry-id="' + cssAttr(record) + '"]'
+    fallback: () => prefix + "." + cssAttr(cls) + '[data-registry-id="' + cssAttr(shownRecord(record)) + '"]'
   } : {}) };
 }
 
 function typedBoxAt(spot: TypedSpot): TypedBox | null {
   if (!spot.root.isConnected) return null;
-  return spot.root.querySelector<TypedBox>(spot.selector) ?? (spot.fallback ? spot.root.querySelector<TypedBox>(spot.fallback) : null);
+  return spot.root.querySelector<TypedBox>(spot.selector) ?? (spot.fallback ? spot.root.querySelector<TypedBox>(spot.fallback()) : null);
 }
 
 function typedBoxKey(el: TypedBox): string {
@@ -890,6 +895,7 @@ function renamingFollows(): void {
   const view = (ports as TagPanelPorts).view, key = view.tagRenamingKey();
   if (!key) { renameItem = null; return; }
   const item = renameItem?.key === key ? tagByRecord(renameItem.id) : findTagByKey(key);
+  if (renameItem?.key === key && !item) view.setTagRenaming(null);
   renameItem = item?.id ? { key: item.key, id: item.id } : null;
   if (item && item.key !== key) view.setTagRenaming(item.key);
 }
@@ -914,7 +920,7 @@ function keepingTyped(shared: object | null, rootIds: readonly string[], draw: (
   }
   // why: a box nobody typed in says nothing about the words held for its item, so a redraw never lets go of them
   if (shared) for (const el of boxes) if (el.classList.contains("tag-notes-input") && unsavedTyping(el)) reviseTagBox(el);
-  if (shared) { typed().letGo(alreadyStored); renamingFollows(); }
+  if (shared) { typed().follow(shownRecord); typed().letGo(alreadyStored); renamingFollows(); }
   const kept = boxes.flatMap(el => {
     const root = el.closest<HTMLElement>(roots.join(", ")), focused = el === active, unsaved = unsavedTyping(el);
     return root && (focused || unsaved) ? [{ spot: typedSpot(root, el), focused, unsaved, value: el.value,
@@ -1084,7 +1090,7 @@ function renderProductionList(entries?: readonly PresentedProductionEntry[]) {
       prep: focused.getAttribute("data-prep"), id: focused.getAttribute("data-id"),
       key: focused.getAttribute("data-key"), row: focused.getAttribute("data-row"),
       className: focused.className, text: focusedText?.value ?? null, value: focusedText && (!native || unsavedTyping(focusedText)) ? focusedText.value : null,
-      record: matchRecord ? focused.getAttribute("data-registry-id") : null,
+      record: matchRecord ? shownRecord(focused.getAttribute("data-registry-id") ?? "") : null,
       context: focused.closest(".prep-resource")?.getAttribute("data-prep-context") ?? null,
       start: focusedText?.selectionStart ?? null, end: focusedText?.selectionEnd ?? null,
       direction: focusedText?.selectionDirection ?? null

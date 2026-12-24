@@ -1,6 +1,6 @@
 import * as Y from "yjs";
 import { nativeBrollUndoFilter } from "../native/broll-claims.ts";
-import { nativeTagEntryUndoFilter } from "../native/registry-commands.ts";
+import { nativeTagEntryUndoFilter } from "../native/tag-entry-undo.ts";
 
 export type Format4Doc = Y.Doc;
 export type Format4Text = Y.Text;

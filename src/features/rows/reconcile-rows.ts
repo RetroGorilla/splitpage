@@ -4,6 +4,8 @@ import { showStored } from "../common/open-boxes.ts";
 import { rowMotionKey } from "./row-motion.ts";
 import type { SceneDivider, SceneRowEntry } from "./scene-rows.ts";
 
+declare const SPLITPAGE_TEST_HOOKS: boolean | undefined;
+
 type Row = DocumentView["rows"][number];
 
 interface SceneHeaderNode extends Element {
@@ -20,6 +22,7 @@ interface ReconcilerParts<Patch> {
   readonly hiddenShotStripHtml: (strip: readonly string[]) => string;
   readonly countNewRow: () => void;
   readonly ensureCaretSpots: (cell: Element) => void;
+  readonly noteOrderChange?: () => void;
 }
 
 interface RowsStep<Patch> {
@@ -139,9 +142,14 @@ export function createRowsReconciler<Patch>(parts: ReconcilerParts<Patch>) {
   function commitRows(rowsEl: Element, plan: RowsPlan<Patch>, pinned: Element | null | undefined, editable: boolean): void {
     if (plan.empty) {
       rowsEl.innerHTML = emptyRowsHtml(editable);
+      if (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) parts.noteOrderChange?.();
       return;
     }
-    plan.drop.forEach(function (el) { if (el.parentNode === rowsEl) rowsEl.removeChild(el); });
+    plan.drop.forEach(function (el) {
+      if (el.parentNode !== rowsEl) return;
+      rowsEl.removeChild(el);
+      if (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) parts.noteOrderChange?.();
+    });
     const nodes = plan.steps.map(function (step) {
       if (step.patch) parts.commitRowPatch(step.node, step.patch);
       if (step.scene) patchSceneHeader(step.node, step.scene.fresh, step.scene.name);
@@ -165,13 +173,19 @@ export function createRowsReconciler<Patch>(parts: ReconcilerParts<Patch>) {
     let next: Element | null = null;
     for (let i = nodes.length - 1; i >= 0; i--) {
       const node = nodes[i] as Element;
-      if (!keep[i]) rowsEl.insertBefore(node, next);
+      if (!keep[i]) {
+        rowsEl.insertBefore(node, next);
+        if (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) parts.noteOrderChange?.();
+      }
       next = node;
     }
 
     let inOrder = rowsEl.children.length === nodes.length;
     for (let j = 0; inOrder && j < nodes.length; j++) inOrder = rowsEl.children[j] === nodes[j];
-    if (!inOrder) nodes.forEach(function (n) { rowsEl.appendChild(n); });
+    if (!inOrder) nodes.forEach(function (n) {
+      rowsEl.appendChild(n);
+      if (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) parts.noteOrderChange?.();
+    });
 
     rowsEl.querySelectorAll(".cell-editable").forEach(cell => { parts.ensureCaretSpots(cell); });
   }

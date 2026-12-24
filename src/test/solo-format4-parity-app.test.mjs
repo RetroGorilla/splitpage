@@ -5,13 +5,18 @@ import { currentWhoList } from "../bootstrap/wiring/who-list.ts";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { menuItem } from "./_row-menu.mjs";
 import { createHeldFetch } from "./_m4-matrix.mjs";
+import { testOnBothEditors } from "./_m4-solo.mjs";
+import { checkRowsReference } from "./_rows-reference.mjs";
 import { openSolo, splitCell, textOf, typeAt } from "./_solo-format4.mjs";
 import { importRowsCommand } from "../application/commands/import-rows.ts";
+import { REFRESH_TIMING } from "../application/session/effects.ts";
 import { addGalleryVideo, rowSlots } from "../core/document/gallery.ts";
 import { beatPos } from "../core/flow/flow.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { setBeatFilmed } from "../bootstrap/wiring/beat-status.ts";
 import { cellEditing } from "../bootstrap/wiring/editor-owners.ts";
+import { setHideShotBeats } from "../bootstrap/wiring/hide-shot.ts";
+import { soloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
 import { showFlowStep } from "../bootstrap/wiring/flow.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { pictures } from "../bootstrap/wiring/ports/pictures.ts";
@@ -954,4 +959,48 @@ test("solo Format 4 pastes a nested beat with both records and their owner from 
     metadata(other.productionTags.map(tag => tag.cat === "sound" ? { ...tag, status: "needed" } : tag)), "a pasted sound starts as Needed");
   assert.equal(sharedUndoRoute().actions.undo().ok, true);
   assert.deepEqual(shape(), before);
+});
+
+testOnBothEditors("settled field and scene edits match the detached rows", async t => {
+  t.mock.method(Date, "now", () => Date.parse("2026-12-01T12:00:00Z"));
+  openSolo(t, structuredClone(SOURCE), { format4: soloFormat4Enabled() });
+  decodePictures(t);
+  t.after(() => setHideShotBeats(false));
+  await checkRowsReference("opening the script");
+  const steps = [
+    ["type in Audio", () => typeAt(splitCell("r2"), 4, " typed words"), true],
+    ["format Audio", PATHS["bold with the keyboard"]],
+    ["edit status", PATHS["cycling a beat status"]],
+    ["mark filmed", PATHS["marking a beat filmed"]],
+    ["hide filmed", () => setHideShotBeats(true)],
+    ["show filmed", () => setHideShotBeats(false)],
+    ["open length editor", () => {
+      $('#rows .row-read[data-id="r2"]').click();
+      $(".row-read-input");
+    }],
+    ["dismiss length editor", () => key($(".row-read-input"), "Escape")],
+    ["set length", PATHS["a beat length"], true],
+    ["open Edit tag", () => {
+      toolbar(select("r2", "visualText", 10, 10), "tag").click();
+      $(".tag-field-input");
+    }],
+    ["dismiss Edit tag", () => key($(".tag-field-input"), "Escape")],
+    ["tag Visual", PATHS["tagging one occurrence"]],
+    ["add picture", PATHS["adding a picture"].run],
+    ["remove picture", PATHS["removing a picture"]],
+    ["resolve comment", PATHS["resolving a comment"]],
+    ["edit script title", PATHS["the script title"].run],
+    ["fold scene", () => scene("s2", "fold")],
+    ["unfold scene", () => scene("s2", "fold")],
+    ["rename scene", PATHS["renaming a scene"]],
+    ["add section", PATHS["adding a scene"]],
+    ["move section", PATHS["moving a scene up"]],
+    ["remove section", PATHS["removing a scene"]]
+  ];
+  for (const [label, action, deferred] of steps) {
+    await action();
+    settleBeforeCapture();
+    if (deferred) await new Promise(resolve => setTimeout(resolve, REFRESH_TIMING.idleMs));
+    await checkRowsReference(label);
+  }
 });

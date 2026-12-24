@@ -15,6 +15,8 @@ eval (function(){ window.U = window.__undoTest; window.F = window.__splitpageFor
 # --- a document: drone in the Visual column six ways -----------------------
 eval (function(){ var s = JSON.parse(F.buildSplitpage()); var tag = function (cat, name, text) { return '<span class="tag-anchor" data-tag-cat="' + cat + '" data-tag-name="' + name + '" contenteditable="false">' + text + '</span>'; }; s.title = 'Bulk tag'; s.rows = [ { id: 'r1', status: 'todo', visualText: 'A drone shot over the lake. The Drone lands.', audioText: 'The drone hums.' }, { id: 'r2', status: 'todo', visualText: 'Close on the dr<strong>one</strong> and the drones, then a ' + tag('prop', 'drone', 'drone') + '.', audioText: '' }, { id: 'r3', status: 'todo', visualText: 'See <a href="https://e.x/">drone</a> specs. Tapestry, tape.', audioText: 'drone' } ]; s.productionTags = [ { cat: 'prop', name: 'tape', owner: '', notes: '', status: 'needed' } ]; s.comments = []; s.brollShots = []; F.openFile(new File([JSON.stringify(s)], 'bulk.splitpage')); return true; })()
 wait F.state().title === 'Bulk tag' && document.querySelectorAll('#rows .row').length === 3
+eval window.checkRowsAgainstReference = function (cell) { var differences = window.__renderTest.compareRows(cell); if (differences.length) throw new Error(JSON.stringify(differences)); return true; };
+expect checkRowsAgainstReference()
 sleep 400
 eval (function(){ U.flush(); window.__before = snap(); window.__n = U.sizes().undo; return window.__n; })()
 
@@ -48,6 +50,7 @@ jsclick #find-tag-go
 sleep 500
 expect document.getElementById('find-tag-row').hidden
 expect spans('gear', 'drone') === 3
+expect checkRowsAgainstReference()
 expect spans('gear', 'drone', 'audio') === 0
 expect spans('prop', 'drone') === 1
 expect reg('gear', 'drone').length === 1
@@ -68,12 +71,15 @@ eval document.activeElement && document.activeElement.blur && document.activeEle
 key ctrl KeyZ
 sleep 400
 expect reg('gear', 'drone').length === 1 && undone()
+expect checkRowsAgainstReference()
 key ctrl+shift KeyZ
 sleep 400
 expect spans('gear', 'drone') === 3
+expect checkRowsAgainstReference()
 key ctrl KeyZ
 sleep 400
 expect reg('gear', 'drone').length === 1 && undone()
+expect checkRowsAgainstReference()
 
 # --- Aa: the exact case only ------------------------------------------------
 eval (function(){ U.flush(); window.__n = U.sizes().undo; return true; })()
@@ -110,6 +116,7 @@ jsclick #find-tag-cancel
 expect document.getElementById('find-tag-row').hidden
 key Escape
 expect reg('gear', 'drone').length === 1 && undone()
+expect checkRowsAgainstReference()
 
 # --- the Production panel: "Tag all N mentions" on an open item -------------
 eval (function(){ U.flush(); window.__n = U.sizes().undo; return true; })()
@@ -119,8 +126,10 @@ expect document.querySelector('[data-action="tag-all-mentions"]').textContent ==
 jsclick [data-action="tag-all-mentions"]
 sleep 500
 expect spans('prop', 'drone') === 4
+expect checkRowsAgainstReference()
 expect U.sizes().undo === window.__n + 1
 expect !document.querySelector('[data-action="tag-all-mentions"]')
 key ctrl KeyZ
 sleep 400
 expect reg('gear', 'drone').length === 1 && undone()
+expect checkRowsAgainstReference()
