@@ -94,6 +94,11 @@ test("an edited export does not show the writer's escapes", () => {
   }
 });
 
+test("an edited export keeps a Visual cell's blank lines", () => {
+  const md = exports.stacked(documentOf([["a<br><br><br>go!", "x"]])).replace("go!", "go on!");
+  assert.equal(imported(md)[0][0], "a<br><br><br>go on!");
+});
+
 test("table-like lines export without stalling", () => {
   const write = (line) => {
     const started = performance.now();
@@ -108,6 +113,13 @@ test('a link whose words hold "]:" stays a link', () => {
   const cells = [["a", link], [link + "<br><br>" + link, "b"]];
   roundTrips(cells);
   assert.equal(shown(exports.stacked(documentOf(cells))).querySelectorAll("a").length, 3);
+});
+
+test('typed "[" and "]:" on two lines are not read as a link definition', () => {
+  const cells = [["a", "[one<br>two]:"], ["b", "x<br><br>[one<br>]:two"]];
+  roundTrips(cells);
+  const words = shown(exports.stacked(documentOf(cells))).textContent.replace(/\s+/g, " ");
+  for (const typed of ["[one two]:", "[one ]:two"]) assert.ok(words.includes(typed), typed);
 });
 
 test('"&#32;" and "&#9;" in an older export are words, not an indent', () => {

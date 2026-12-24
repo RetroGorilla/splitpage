@@ -102,8 +102,10 @@ function parseStackedMarkdownExport(text: string, commonMark: boolean) {
       for (k++; k < sc.length && (sc[k] as string).trim(); k++) visual.push((sc[k] as string));
     }
     const audio = sc.slice(k).join("\n").trim();
+    // why: the writer marks a blank Visual line with a lone "\"; a typed one is doubled.
+    const seen = exported ? visual.map((line, at) => at ? line.replace(/^[ \t]*\\$/, "") : line) : visual;
     const row = {
-      visualText: cellText(visual.join("\n")).trim(),
+      visualText: cellText(seen.join("\n")).trim(),
       audioText: /^(?:_\(blank scene\)_|_\(blank beat\)_)$/.test(audio) ? "" : cellText(audio)
     };
     if (!commonMark) return row;

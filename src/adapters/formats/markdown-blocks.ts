@@ -4,11 +4,12 @@ const UNDERLINE = /^(?:-+|=+)[ \t]*$/, TABLE_DELIMITER = /^\|?[ \t]*:?-+:?[ \t]*
 
 const columns = (indent: string): number => indent.replace(/\t/g, "    ").length;
 
-function blockStart(rest: string, afterBlank: boolean, underBlank: boolean): string {
+function blockStart(rest: string, afterBlank: boolean, underBlank: boolean, onward: () => string): string {
   if (/^>/.test(rest) || /^[-+](?:[ \t]|$)/.test(rest) || /^-(?:[ \t]*-){2,}[ \t]*$/.test(rest)) return "\\" + rest;
   if (underBlank && UNDERLINE.test(rest)) return "\\" + rest;
   if (underBlank && TABLE_DELIMITER.test(rest) && /[|:]/.test(rest)) return "\\" + rest;
-  if (afterBlank && /^\[(?:\\.|[^\]\\])*\]:/.test(rest)) return "\\" + rest;
+  // why: a link definition's label may run over several lines, so the lines below belong to the test.
+  if (afterBlank && rest.startsWith("[") && /^\[(?:\\.|[^\]\\])*\]:/.test(onward())) return "\\" + rest;
   const ordered = /^(\d{1,9})([.)])(?=[ \t]|$)/.exec(rest);
   if (ordered && (afterBlank || ordered[1] === "1" && rest.slice(ordered[0].length).trim())) return ordered[1] + "\\" + rest.slice((ordered[1] as string).length);
   return rest;
@@ -24,7 +25,7 @@ export function escapeMarkdownBlocks(md: string, visual: boolean): string {
     const afterBlank = !at || !(lines[at - 1] as string).trim();
     if (columns(indent) >= 4) return afterBlank ? INDENT_CODE[indent.charAt(0)] + line.slice(1) : line;
     // why: the writer ends a Visual's blank line with "\", so a viewer reads it as text above this line.
-    return indent + blockStart(rest, afterBlank, visual || !afterBlank);
+    return indent + blockStart(rest, afterBlank, visual || !afterBlank, () => lines.slice(at).join("\n").slice(indent.length));
   }).join("\n");
 }
 
