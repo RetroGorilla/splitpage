@@ -263,6 +263,7 @@ const FIELDS: readonly Site[] = [
   ["core/production/records.ts#renameRegistryTag", "name 1, owner 1", "record-stated"],
   ["core/production/separate-places.ts#separatePlaces", "name 1, owner 1", "record-with-text"],
   ["core/text/anchors.ts#syncCommentAnchors", "field 1, rowId 1", "anchor-repair"],
+  ["features/broll/shot-fields.ts#submitShotName", "rowId 1", "no-document"],
   ["features/clipboard/beat-clip.ts#buildBeatPayload", "paragraphStart 1", "no-document"],
   ["features/clipboard/beat-clip.ts#insertBeats", "anchorId 1, name 1, owner 3, rowId 3", "record-with-text", "anchor-repair"],
   ["features/comments/comments.ts#commentSave", "anchorId 1, createdAt 1, field 1, resolvedAt 1, resolvedBy 1, rowId 1, updatedAt 1", "comment-stamp", "record-stated"],
