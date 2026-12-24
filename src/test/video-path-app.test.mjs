@@ -357,3 +357,43 @@ test("a second beat with the same pathless clip plays the file dropped with a pa
   await until(() => links("r1")[0].location, "the recorded path");
   assert.equal(playerSource("r2"), "blob:clip");
 });
+
+function playsHere(rowId, file) {
+  const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
+  let source = null, note = null;
+  URL.createObjectURL = (f) => f === file ? "blob:dropped" : "blob:another";
+  URL.revokeObjectURL = () => {};
+  openGalleryOverlay(rowId, 0);
+  try {
+    note = document.querySelector("#gallery-body .scene-gallery-note p")?.textContent ?? null;
+    document.querySelector('#gallery-body [data-gact="play"]')?.dispatchEvent(
+      new window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+    source = document.querySelector("#gallery-body video")?.getAttribute("src") ?? null;
+  } finally {
+    closeGalleryOverlay();
+    URL.createObjectURL = create;
+    URL.revokeObjectURL = revoke;
+  }
+  return { source, note };
+}
+
+testOnBothEditors("in the browser a video saved with a path plays after it is dropped on its beat again", async (t) => {
+  const file = clip("stored " + t.name + ".mp4", 9);
+  const link = { name: file.name, size: 9, location: at(CLIP), poster: true };
+  const namesake = { ...link, location: at(MOVED) };
+  await open({ ...script([
+    { id: "r1", visualText: "Wide", audioText: "One.", status: "todo", imageLinks: [link] },
+    { id: "r2", visualText: "Close", audioText: "Two.", status: "todo", imageLinks: [namesake] }
+  ]), title: "Stored path on " + t.name });
+  assert.match(playsHere("r1", file).note ?? "", /Drop the file on this beat again/);
+  dropVideo("r1", file, null);
+  await until(() => videoFiles.has(link, { rowId: "r1" }), "the dropped file");
+  await settle();
+  assert.deepEqual(playsHere("r1", file), { source: "blob:dropped", note: null });
+  assert.deepEqual(links("r1"), [link], "one link, still naming its path");
+  assert.equal(rowSlots(row("r1")).length, 1);
+  assert.equal(playsHere("r2", file).source, null, "a namesake saved from another folder stays unplayable");
+  await reopenSaved();
+  assert.deepEqual(links("r1"), [link]);
+  assert.deepEqual(await openOnDesktop("r1", link), [CLIP], "the desktop app still opens it from disk");
+});
