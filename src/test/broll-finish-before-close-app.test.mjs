@@ -14,8 +14,9 @@ import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
 import { finishShotLine } from "../bootstrap/wiring/finish-shot-line.ts";
 import { appActions } from "../bootstrap/wiring/ports/actions.ts";
-import { requestSave, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
-import { currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { markUnsaved, requestSave, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { currentDocument, liveSession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { openDocument } from "../bootstrap/wiring/transition-owners.ts";
 import { sharedUndoRoute, undoOwner } from "../bootstrap/wiring/undo.ts";
 import { cellSelection } from "../features/common/cell-selection.ts";
@@ -175,6 +176,39 @@ for (const [way, replace] of [["New", () => { assert.equal(startNewScript(), tru
     await replace();
     await turns();
     marked(pilot.text(), "the file");
+  });
+}
+
+for (const writer of [false, true]) {
+  onBoth("the next script shows its own line, not the finished one before it, in " + (writer ? "Writer" : "Split"), async (t, format4) => {
+    const openSame = (name) => {
+      const doc = { ...source("Same line"), rows: [{ id: "r1", visualText: LINE, audioText: "One.", status: "todo" }] };
+      return openFile(createHeldFileHandle({ name, text: buildSplitpageFile(exportDocumentOf(migrateRows(doc))), lastModified: 1000 }).handle);
+    };
+    openSolo(t, source("Standby"), { format4 });
+    await openSame("first.splitpage");
+    await turns();
+    if (writer) {
+      writerControls().openWriter();
+      writerControls().writerFlowControl().openVisual("r1");
+    }
+    const box = () => writer ? document.querySelector(".wr-flow-visual-text") : cellOf();
+    typeAt(box(), LINE.length, "s");
+    assert.equal(undo().ok, true);
+    box().focus();
+    let left = null;
+    const stop = liveSession().subscribe((change) => { if (change.kind === "edit" || change.kind === "remote") left = marks(currentDocument()); });
+    t.after(stop);
+    markUnsaved();
+    await openSame("second.splitpage");
+    assert.equal(left?.length, 1, "setup: the line before was finished");
+    const own = marks(currentDocument());
+    assert.equal(own.includes(left[0]), false, "the next script does not take the marker over");
+    if (!writer) assert.deepEqual(own, []);
+    assert.deepEqual(marks(cellOf().innerHTML), own, "Split shows the next script's line");
+    if (!writer) return;
+    writerControls().writerFlowControl().openVisual("r1");
+    assert.deepEqual(marks(box().innerHTML), marks(currentDocument()), "Writer shows the next script's line");
   });
 }
 
