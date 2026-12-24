@@ -29,3 +29,17 @@ test("a stopped read discards staged pictures", async () => {
   const prepared = await prepareProjectPictures({}, [one, two], () => ++times < 3);
   assert.equal(prepared.size, 0);
 });
+
+test("a rejected browser digest still yields when synchronous verification exceeds its turn", async t => {
+  const urls = [image("png", 29, 2).dataUrl, image("png", 29, 3).dataUrl];
+  let now = 0;
+  t.mock.method(performance, "now", () => now);
+  const timer = t.mock.method(globalThis, "setTimeout");
+  t.mock.method(crypto.subtle, "digest", async () => {
+    now += 25;
+    throw new Error("Digest unavailable");
+  });
+  const prepared = await prepareProjectPictures({}, urls, () => true);
+  assert.equal(timer.mock.callCount(), 1);
+  for (const url of urls) assert.deepEqual(prepared.get(url), decodeImageDataUrl(url));
+});

@@ -109,5 +109,16 @@ export function createOpeningWaits(ports: OpeningWaitsPorts, { active, reading }
     }
     return { waited: true, notSaved, permitted: function () { return permitted() && untouched(); } };
   }
-  return { afterWritesTo, writtenSince, end: function () { pending.forEach(function (giveUp) { giveUp(); }); } };
+  function watchRead(handle: LocalFileReference | null | undefined) {
+    if (!handle) return { written: () => null, end: () => {} };
+    const before = [...ports.writes.inFlight()];
+    const unwatch = ports.writes.onWritten(write => { before.push(write); });
+    const end = function () { pending.delete(end); unwatch(); before.length = 0; };
+    pending.add(end);
+    return {
+      written: () => before.length || ports.writes.inFlight().length ? writtenSince(handle, before) : null,
+      end
+    };
+  }
+  return { afterWritesTo, watchRead, end: function () { pending.forEach(function (giveUp) { giveUp(); }); } };
 }

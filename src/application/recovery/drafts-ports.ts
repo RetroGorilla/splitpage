@@ -42,7 +42,8 @@ export interface DraftFileHandle {
 export type DraftParsedFile =
   | (OpenedProjectState & { readonly docIdEmbedded: boolean; readonly error?: undefined })
   | { readonly error: "unreadable" }
-  | { readonly error: "not-splitpage" };
+  | { readonly error: "not-splitpage" }
+  | { readonly error: "cancelled" };
 
 export type DraftOpening = {
   readonly kind: "file";

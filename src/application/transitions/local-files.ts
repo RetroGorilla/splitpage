@@ -39,7 +39,7 @@ function startLocalFiles(ports: LocalFilesOwnerPorts) {
     return function () { finishRead(token); };
   }
   const loadFileIntoEditor = createFileImport(ports, { active: () => active, reading, completion });
-  const { afterWritesTo, writtenSince, end: endWaits } = createOpeningWaits(ports, { active: () => active, reading });
+  const { afterWritesTo, watchRead, end: endWaits } = createOpeningWaits(ports, { active: () => active, reading });
   function reloadPermitted(): boolean {
     const can = ports.capability.reload();
     if (can.allowed) return true;
@@ -61,30 +61,41 @@ function projectFileSource(): ReturnType<LocalFilesOwner["projectFileSource"]> {
   };
 }
 
-async function openProjectFile(file: LocalFileData | null | undefined, handle: LocalFileReference | null | undefined, opts?: FileOptions | null, asked: OpeningAsk = OPENING_ASKED) {
+async function openProjectFile(input: LocalFileData | null | undefined | (() => Promise<LocalFileData>), handle: LocalFileReference | null | undefined, opts?: FileOptions | null, asked: OpeningAsk = OPENING_ASKED) {
   if (!active || ports.entry.before()) return false;
   opts = opts || {};
+  let file = typeof input === "function" ? undefined : input;
   let parsed: Awaited<ReturnType<typeof parseProjectFileState>>, again = false;
   for (;;) {
     const turn = await afterWritesTo(handle, asked);
     if (!active || !turn) return false;
     asked = turn;
-    const before = ports.writes.inFlight();
-    if (turn.waited || again) {
-      try {
-        file = await ports.files.read(handle);
-      } catch (e) {
-        if (active && asked.permitted()) showToast("Could not read " + (handle?.name || "that file") + ".", "error");
-        return false;
+    const read = watchRead(handle);
+    try {
+      if (!again && typeof input === "function") {
+        file = await input();
+        if (!active || !asked.permitted()) return false;
+      } else if (turn.waited || again) {
+        try {
+          file = await ports.files.read(handle);
+        } catch (e) {
+          if (active && asked.permitted()) showToast("Could not read " + (handle?.name || "that file") + ".", "error");
+          return false;
+        }
+        if (!active) return false;
       }
+      const finish = reading("Reading script…");
+      try { parsed = await parseProjectFileState(file, handle, () => active); }
+      finally { finish(); }
+      if (!active || parsed?.error === "cancelled") return false;
+      const written = read.written();
+      if (!written) break;
+      again = await written;
       if (!active) return false;
+      if (!again) break;
+    } finally {
+      read.end();
     }
-    parsed = await parseProjectFileState(file, handle, () => active);
-    if (!active) return false;
-    if (!before.length && !ports.writes.inFlight().length) break;
-    again = await writtenSince(handle, before);
-    if (!active) return false;
-    if (!again) break;
   }
   if (!asked.permitted()) return false;
   const notSaved = unsavedChanges() ? asked.notSaved : null;
@@ -292,12 +303,7 @@ async function reloadProjectFromDisk() {
   const file = fileHome();
   if (!file || !file.handle) return;
   try {
-    const turn = await afterWritesTo(file.handle, { permitted: reloadPermitted, notSaved: null });
-    if (!active || !turn) return;
-    const projectFile = await ports.files.read(file.handle);
-    if (!active) return;
-    if (!turn.permitted()) return;
-    await openProjectFile(projectFile, file.handle, { reload: true }, turn);
+    await openProjectFile(() => ports.files.read(file.handle), file.handle, { reload: true }, { permitted: reloadPermitted, notSaved: null });
   } catch (e) {
     if (active) showToast("Could not re-read that file.", "error");
   }

@@ -471,6 +471,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     if (draftEntryRefused()) return "kept";
     const held = keptDraft.whileBoxesHoldWords();
     if (held) return held;
+    if (parsed?.error === "cancelled") return "kept";
     if (!file || !parsed || parsed.error) return recoverAsCopy(t, unreadableFileCopy(missingName), mine);
 
     const disk = parsed.state;

@@ -39,7 +39,8 @@ type ProjectFileKind = "splitpage" | "html" | "md";
 type ParsedProjectFile =
   | (OpenedProjectState & { readonly kind: ProjectFileKind; readonly docIdEmbedded: boolean })
   | { readonly error: "unreadable" }
-  | { readonly error: "not-splitpage" };
+  | { readonly error: "not-splitpage" }
+  | { readonly error: "cancelled" };
 
 interface ProjectFileOptions {
   readonly noAsk?: boolean | undefined;
@@ -393,7 +394,7 @@ function rowsFromMarkdownTable(s: ValidatedDocument, table: readonly MarkdownTab
 }
 
 export async function applyMarkdownProject(proj: MarkdownProject, opts?: ProjectFileOptions | null,
-  services: ProjectFileServices = projectFileServices(), pictures?: PreparedImageLookup): Promise<ValidatedDocument> {
+  services: ProjectFileServices = projectFileServices(), pictures?: PreparedImageLookup): Promise<ValidatedDocument | null> {
   const s = proj.state;
   if (proj.title && proj.title !== markdownHeadingTitle(markdownTitleLine(s.title))) s.title = normalizeDocumentTitle(proj.title, s.titleOrigin);
 
@@ -401,7 +402,8 @@ export async function applyMarkdownProject(proj: MarkdownProject, opts?: Project
     s.rows = rowsFromMarkdownTable(s, proj.table, services, pictures);
   } else if (!(opts && opts.noAsk)) {
     const choice = await services.askMarkdownRows(s.rows.length, proj.table.length);
-    if (choice === "table") s.rows = rowsFromMarkdownTable(s, proj.table, services);
+    if (choice === "cancelled") return null;
+    if (choice === "table") s.rows = rowsFromMarkdownTable(s, proj.table, services, pictures);
   }
   return services.migrateRows(s);
 }
@@ -535,8 +537,11 @@ export async function parseProjectFileState(file: ReadableFile, opts?: ProjectFi
     let project: MarkdownProject;
     try { project = migrateMarkdownContents(contents, services, reportOverflow, url => pictures.get(url)); }
     catch { return null; }
-    if (project.table.length !== project.state.rows.length) pictures.clear();
+    if (project.table.length !== project.state.rows.length) {
+      const tableUrls = new Set(tablePictures);
+      for (const url of pictures.keys()) if (!tableUrls.has(url)) pictures.delete(url);
+    }
     const reconciled = await applyMarkdownProject(project, opts, services, url => pictures.get(url));
-    return opened(reconciled, "md", project.docIdEmbedded);
+    return reconciled ? opened(reconciled, "md", project.docIdEmbedded) : { error: "cancelled" };
   } finally { pictures.clear(); }
 }

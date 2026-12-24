@@ -30,12 +30,12 @@ function* pictureUrls(raw: unknown): Generator<string> {
   }
 }
 
-async function browserSha256(subtle: SubtleCrypto, bytes: Uint8Array): Promise<string> {
+async function browserSha256(subtle: SubtleCrypto, bytes: Uint8Array): Promise<string | null> {
   try {
     const digest = new Uint8Array(await subtle.digest("SHA-256", bytes as Uint8Array<ArrayBuffer>));
     return Array.from(digest, byte => byte.toString(16).padStart(2, "0")).join("");
   } catch {
-    return sha256Bytes(bytes);
+    return null;
   }
 }
 
@@ -55,10 +55,11 @@ export async function prepareProjectPictures(raw: unknown, tablePictures: readon
       const bytes = imageDataUrlBytes(url, decodeBase64);
       const metadata = bytes && imageMetadataOf(bytes);
       if (!bytes || !metadata) continue;
-      const sha256 = subtle ? await browserSha256(subtle, bytes) : sha256Bytes(bytes);
+      const nativeHash = subtle ? await browserSha256(subtle, bytes) : null;
       if (!reading()) { prepared.clear(); return prepared; }
+      if (nativeHash !== null) started = performance.now();
+      const sha256 = nativeHash ?? sha256Bytes(bytes);
       prepared.set(url, { ref: { sha256, ...metadata }, bytes });
-      if (subtle) started = performance.now();
     }
   }
   return prepared;

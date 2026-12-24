@@ -10,7 +10,7 @@ export interface OpenedProjectState {
   readonly copyBeside?: unknown;
 }
 
-export type MarkdownRowChoice = "table" | "keep";
+export type MarkdownRowChoice = "table" | "keep" | "cancelled";
 
 export interface InertElement {
   readonly textContent: string | null;
