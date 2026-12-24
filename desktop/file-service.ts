@@ -12,6 +12,9 @@ const fsp: DesktopNativeFsPromises = require("node:fs/promises");
 const crypto: typeof NodeCrypto = require("node:crypto");
 const { fileURLToPath }: Pick<typeof NodeUrl, "fileURLToPath"> = require("node:url");
 
+// why: a write to a stalled drive holds a file thread until it ends, and four of them would hold back every crash draft
+process.env.UV_THREADPOOL_SIZE ||= "32";
+
 const OPENABLE_EXTENSIONS = [".splitpage", ".md", ".html", ".htm", ".docx", ".txt", ".csv"];
 
 const RENAME_RETRY_CODES = new Set<string | undefined>(["EPERM", "EACCES", "EBUSY"]);

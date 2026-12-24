@@ -12,10 +12,10 @@ const CHILD = `
 const Module = require("node:module"), path = require("node:path"), crypto = require("node:crypto");
 const fs = require("node:fs"), fsp = require("node:fs/promises");
 const [desktop, dir] = process.argv.slice(1);
-const load = Module._load, STOP = new Error("main has set itself up");
+const load = Module._load, STOP = new Error("main has loaded its file service");
 Module._load = function (request, ...rest) {
   if (request === "electron") return {};
-  if (request === "node:fs") throw STOP;
+  if (request === "./doc-claims.ts") throw STOP;
   return load.call(this, request, ...rest);
 };
 try { require(path.join(desktop, "main.ts")); } catch (error) { if (error !== STOP) throw error; }
