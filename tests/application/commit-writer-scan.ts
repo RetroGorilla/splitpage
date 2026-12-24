@@ -64,7 +64,8 @@ export function commitWriterInventory(rules: WriterScanRules, probes?: Readonly<
     target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext,
     allowImportingTsExtensions: true
   };
-  const host = shareSourceFiles(ts.createCompilerHost(options), options);
+  const host = ts.createCompilerHost(options);
+  shareSourceFiles(host, options);
   const read = host.readFile;
   const exists = host.fileExists;
   host.readFile = path => overrides.get(canonical(path)) ?? read(path);

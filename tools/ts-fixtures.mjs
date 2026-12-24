@@ -22,7 +22,6 @@ export function shareSourceFiles(host, options) {
     }
     return file;
   };
-  return host;
 }
 
 export function compileFixtures(files, { repo = REPO, config = "tsconfig.test.json", declarations = true } = {}) {
