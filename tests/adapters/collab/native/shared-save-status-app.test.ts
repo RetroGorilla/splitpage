@@ -330,6 +330,35 @@ test("a real picture quota refusal withholds the server label before and after r
   assert.deepEqual(await hook().leave(), { ok: true });
 });
 
+test("removing one of two differently refused pictures leaves the other one's reason in the title", { timeout: 20_000 }, async t => {
+  const session = seedSession({ A: "One", B: "Two" });
+  const first = intern(png), second = intern(Uint8Array.from([...png, 0]));
+  assert.ok(first && second);
+  assert.deepEqual(await persist([first.sha256, second.sha256]), []);
+  const realFetch = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", (input: string | URL | Request, init?: RequestInit) => init?.method === "PUT"
+    ? Promise.resolve(new Response(null, { status: String(input).endsWith(first.sha256) ? 413 : 415 }))
+    : realFetch(input, init));
+  collaborationState().enter({ relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false } });
+  const { createRetainedPictureBinding } = await import("../../../../src/bootstrap/wiring/retained-shared-script.ts");
+  const binding = createRetainedPictureBinding({
+    pictureOrigin: "http://127.0.0.1:19998", script: NAME, token: "fixture-token",
+    sessionCurrent: () => true, onLocalError: () => {}
+  });
+  t.after(() => { binding.detach(); session.close(); collaborationState().leave(); });
+  binding.bindCopy({ session });
+  binding.activate();
+  const [a, b] = session.document().rows;
+  assert.ok(a && b);
+  assert.equal(session.commands.setField({ kind: "gallery", id: a.id }, { imageRef: first }).kind, "written");
+  assert.equal(session.commands.setField({ kind: "gallery", id: b.id }, { imageRef: second }).kind, "written");
+  await waitUntil(() => collaborationState().snapshot().pictures.uploading === 0
+    && el("btn-save").title.includes("shared pictures are full"), t.signal);
+  assert.equal(session.commands.setField({ kind: "gallery", id: a.id }, { imageRef: null }).kind, "written");
+  await waitUntil(() => el("btn-save").title === "Written on this device. The relay refused a picture. It is only on this device, so co-writers can’t see it.", t.signal);
+  assert.equal(el("save-status").title, el("btn-save").title);
+});
+
 test("the Settings Autosave switch stays off in a shared script and keeps the standalone preference", { timeout: 15_000 }, async t => {
   const source = seedSession({ A: "Shared script" });
   const state = source.encodeState();

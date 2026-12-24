@@ -205,22 +205,22 @@ export function sharedSaveStatus(snapshot: CollaborationSnapshot, boxOpen = fals
       bannerMessage: ""
     });
   }
-  if (snapshot.pictures.downloading > 0) {
-    return Object.freeze({
-      label: "Saved on this device · syncing",
-      state: "pending",
-      actionable: false,
-      title: "Written on this device. Pictures are still downloading.",
-      banner: null,
-      bannerMessage: ""
-    });
-  }
   if (snapshot.pictures.refused) {
     return Object.freeze({
       label: "Saved on this device · picture not shared",
       state: "warn",
       actionable: false,
       title: "Written on this device. " + refusedPictureMessage(snapshot.pictures.refused),
+      banner: null,
+      bannerMessage: ""
+    });
+  }
+  if (snapshot.pictures.downloading > 0) {
+    return Object.freeze({
+      label: "Saved on this device · syncing",
+      state: "pending",
+      actionable: false,
+      title: "Written on this device. Pictures are still downloading.",
       banner: null,
       bannerMessage: ""
     });
