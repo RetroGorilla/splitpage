@@ -10,7 +10,8 @@ import { escapeHtml } from "../../core/document/text-policy.ts";
 import { addListener } from "../common/listeners.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 
-let ports: CommandMenuPorts = null as unknown as CommandMenuPorts;
+type HeldPorts = Omit<CommandMenuPorts, "document">;
+let ports: HeldPorts = null as unknown as HeldPorts;
 const listeners: (() => void)[] = [];
 
 type Entry = ReturnType<typeof actionEntry>;
@@ -353,7 +354,7 @@ export function startCommandMenu(given: CommandMenuPorts) {
       shown = [];
       active = -1;
       returnFocus = null;
-      ports = null as unknown as CommandMenuPorts;
+      ports = null as unknown as HeldPorts;
     }
   };
 }
