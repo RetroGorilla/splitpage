@@ -145,6 +145,7 @@ function mergePorts(): LegacyMergePorts {
     states: (_base, _mine, theirs) => ({ merged: theirs, conflicts: [], stats: { rowsFromThem: 0, rowsFromMe: 0, rowsAddedByMe: 0, rowsAddedByThem: 0 } }),
     entry: (raw) => migrateRows(raw),
     isDocument: (raw) => !!raw && typeof raw === "object",
+    cells: () => [],
     snapshot: () => null,
     current: () => null,
     adopt: (_kind, next) => migrateRows(next),
@@ -514,7 +515,7 @@ test("failed partial startup: a timers port, undo adapter or key target that lac
 test("failed partial startup: an actions, exporters, merge or recovery factory that returns something malformed fails its step, names what is missing and leaves no owner", () => {
   const registryMethods = ["register", "has", "shortcuts", "view", "list", "invoke", "presentRefusals"] as const;
   const recoveryMethods = ["desktop", "sessionStorage", "localStorage", "internImage", "merge"] as const;
-  const mergeMethods = ["states", "entry", "isDocument", "snapshot", "current", "adopt", "documentId", "noteHistoryFrom", "armUndo", "setBase", "capture", "stillOwns"] as const;
+  const mergeMethods = ["states", "entry", "isDocument", "cells", "snapshot", "current", "adopt", "documentId", "noteHistoryFrom", "armUndo", "setBase", "capture", "stillOwns"] as const;
   type Spoilt = [string, (f: Fakes) => WiringDeps | Record<string, unknown>, string, string];
   const cases: Spoilt[] = [
     ["actions nothing", (f) => ({ ...f.deps, actions: () => undefined }), "action registry", "the actions dependency returned no action registry"],

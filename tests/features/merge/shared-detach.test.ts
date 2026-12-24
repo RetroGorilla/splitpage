@@ -50,7 +50,7 @@ test("a merge offer whose session becomes shared while the file is parsed reads 
     entryCapability: { merge: () => allowed ? { allowed: true } : REFUSED },
     notices: notices.notices, document: { current: () => { calls.push(["current"]); return doc; } }, writeOpenBoxes: () => true, openBoxNames: () => [], session: { mergeBase: unused("base") },
     place: { fileHome: unused("home") }, homes: { amendHome: unused("amend home") }, conflicts: { close: unused("close") },
-    pictures: { imgHtml: unused("image") }, text: { htmlToPlainText: unused("text") }, entry: { migrate: unused("migrate") },
+    pictures: { imgHtml: unused("image") }, text: { htmlToPlainText: unused("text") }, entry: { migrate: unused("migrate"), cell: unused("cell") },
     files: { parse: (file, options) => { calls.push(["parse", file, options]); return parsed; }, read: unused("read") },
     recovery: { applyStashedWork: unused("apply") }, textMergeContext: unused("context"), merge: { preview: unused("merge") }
   };
@@ -78,7 +78,7 @@ for (const action of ["offer", "open", "confirm", "cancel"] as const) {
     const ports: MergeReviewPorts = {
       capability: SHARED, entryCapability: SHARED, notices: notices.notices, document: { current: unused("current") }, writeOpenBoxes: unused("boxes"), openBoxNames: unused("box names"), session: { mergeBase: unused("base") },
       place: { fileHome: unused("home") }, homes: { amendHome: unused("amend home") }, conflicts: { close: unused("close") },
-      pictures: { imgHtml: unused("image") }, text: { htmlToPlainText: unused("text") }, entry: { migrate: unused("migrate") },
+      pictures: { imgHtml: unused("image") }, text: { htmlToPlainText: unused("text") }, entry: { migrate: unused("migrate"), cell: unused("cell") },
       files: { parse: unused("parse"), read: unused("read") }, recovery: { applyStashedWork: unused("apply") }, textMergeContext: unused("context"),
       merge: { preview: unused("merge") }
     };
@@ -110,7 +110,7 @@ for (const [mode, action] of [["shared", "confirm"], ["shared", "cancel"], ["sta
       place: { fileHome: () => null }, homes: { amendHome: (record) => { calls.push(["amend home"]); return record; } },
       conflicts: { close: () => { calls.push(["close"]); } },
       pictures: { imgHtml: () => "" }, text: { htmlToPlainText: html => String(html ?? "") },
-      entry: { migrate: raw => { calls.push(["migrate"]); return migrateRows(raw, fakeMigration().ports); } },
+      entry: { migrate: raw => { calls.push(["migrate"]); return migrateRows(raw, fakeMigration().ports); }, cell: () => [] },
       files: { parse: async () => ({ state: migrateRows({ docId: "d11111111111111111111111111111111", title: "Mine", rows: [] }, fakeMigration().ports) }), read: recorder(calls)("read") },
       recovery: { applyStashedWork: (disk) => { calls.push(["apply"]); return { state: disk, report: null, snapshot: null }; } },
       textMergeContext: (base, mine, theirs) => textMergeContext(html => (html ? [{ text: html, marks: {} }] : []), base as TagSide | null, mine as TagSide, theirs as TagSide),

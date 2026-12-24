@@ -124,6 +124,7 @@ function sessionMergePorts() {
     states: mergeStates,
     entry: function (raw, lines) { return migrateRows(cloneState(raw), lines); },
     isDocument: function (raw) { return isDocumentObject(raw); },
+    cells: function (html) { return fromHtml(html, {}); },
     snapshot: function (label, doc) { return pushSnapshot(label, doc); },
     current: function () { return heldDocument(); },
     adopt: function (kind, next, merged) {

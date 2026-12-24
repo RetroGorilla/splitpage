@@ -27,6 +27,7 @@ export interface DocumentMergePorts<Ctx> extends Omit<ApplyMergePorts<Ctx, Valid
   readonly capability: Pick<CapabilityPort, "merge">;
   readonly entryCapability: Pick<CapabilityPort, "merge">;
   readonly states: MergeIncomingPorts["merge"];
+  readonly cells: MergeIncomingPorts["cells"];
   readonly entry: (raw: unknown, lines?: LineShotIds) => ValidatedDocument;
   readonly view: MergeOutcomeView;
 }
@@ -50,7 +51,7 @@ export function createDocumentMerge<Ctx>(ports: DocumentMergePorts<Ctx>): Docume
   const applying: ApplyMergePorts<Ctx, ValidatedDocument, ValidatedDocument, ValidatedDocument | null> = {
     ...ports,
     merge: function (input) {
-      return mergeIncoming(input, ports.isDocument, { entry: ports.entry, merge: ports.states });
+      return mergeIncoming(input, ports.isDocument, { entry: ports.entry, cells: ports.cells, merge: ports.states });
     },
     view: {
       report: function (result, opts) { report(result, opts); },
