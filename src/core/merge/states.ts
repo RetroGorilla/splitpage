@@ -33,6 +33,7 @@ export interface MergePorts {
   editor: () => string;
   shotsInBeats: (side: MergeDoc) => ReadonlySet<string>;
   fields?: readonly StateField[] | undefined;
+  commentMerge?: Parameters<typeof mergeComments>[3];
 }
 
 export interface StateMerge {
@@ -139,7 +140,7 @@ export function mergeStateFields(baseSide: ValidatedDocument | null | undefined,
   }
   const projected = { rows: layout.rows, sections: layout.sections, archivedBeats: undefined as unknown };
   if (hidden.size) projectArchive(projected, hidden);
-  const comments = mergeComments(base, mine, theirs);
+  const comments = mergeComments(base, mine, theirs, ports.commentMerge, conflicts);
   const title = mergeTitle(base, mine, theirs, conflicts);
 
   let mineInBeats: ReadonlySet<string> | null = null;
@@ -154,7 +155,10 @@ export function mergeStateFields(baseSide: ValidatedDocument | null | undefined,
     }
   };
   fields.forEach(function (f) { strategyFor(f)(f, run); });
-  conflicts.forEach(function (c) { comments.push(conflictComment(c, ports)); });
+  conflicts.forEach(function (c) {
+    const card = conflictComment(c, ports);
+    if (c.record?.list !== "comments" || !comments.some(existing => existing.id === card.id)) comments.push(card);
+  });
   repointOwners([run.out.productionTags, run.out.brollShots], personIdRemap(sidePeople, run.out.people as PersonList));
   return { merged: run.out, conflicts: conflicts, stats: stats };
 }

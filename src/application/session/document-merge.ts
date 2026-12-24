@@ -4,6 +4,7 @@ import type { LineShotIds } from "../../core/production/broll.ts";
 import { applyIncomingMerge } from "./apply-merge.ts";
 import type { ApplyMergeOptions, ApplyMergePorts, MergeKind, MergeOutcome } from "./apply-merge.ts";
 import { mergeIncoming } from "./merge-incoming.ts";
+import type { MergeIncomingPorts } from "./merge-incoming.ts";
 import type { NoticeKind } from "../effects/ports.ts";
 import type { StandaloneDocumentSession } from "./document-session.ts";
 import type { CapabilityPort } from "./ports.ts";
@@ -25,7 +26,7 @@ export interface MergeOutcomeView {
 export interface DocumentMergePorts<Ctx> extends Omit<ApplyMergePorts<Ctx, ValidatedDocument, ValidatedDocument, ValidatedDocument | null>, "merge" | "view"> {
   readonly capability: Pick<CapabilityPort, "merge">;
   readonly entryCapability: Pick<CapabilityPort, "merge">;
-  readonly states: (base: ValidatedDocument | null, mine: ValidatedDocument, theirs: ValidatedDocument) => MergedStates;
+  readonly states: MergeIncomingPorts["merge"];
   readonly entry: (raw: unknown, lines?: LineShotIds) => ValidatedDocument;
   readonly view: MergeOutcomeView;
 }

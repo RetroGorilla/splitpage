@@ -570,6 +570,54 @@ function cmt(extra) {
   }, extra || {});
 }
 
+test("a conflicting title comment with a reserved id produces one reloadable card without a beat", () => {
+  const side = (body) => commentDoc([cmt({ id: "__proto__", field: "title", rowId: null, anchorId: null, body })]);
+  const mine = side(""), theirs = side("Disk note");
+  const first = mergeStates(null, mine, theirs).merged;
+  const second = mergeStates(null, mine, theirs).merged;
+  const cards = first.comments.filter(c => c.kind === "conflict");
+  assert.equal(cards.length, 1);
+  assert.deepEqual([cards[0].field, cards[0].rowId, cards[0].emptyValue, cards[0].conflictRecord],
+    ["record", null, true, { list: "comments", id: "__proto__", field: "body" }]);
+  assert.deepEqual(migrateRows(JSON.parse(JSON.stringify(first))).comments, first.comments);
+  const twins = mergeStates(null, first, second).merged;
+  assert.deepEqual(twins.comments.filter(c => c.kind === "conflict").map(c => c.id), [cards[0].id]);
+});
+
+test("a dismissed comment conflict stays closed while a conflict with new disk words gets a card", () => {
+  const thread = (body) => commentDoc([cmt({ body })]);
+  const first = mergeStates(thread("Before"), thread("My note"), thread("Disk note")).merged;
+  const dismissed = first.comments.find(c => c.kind === "conflict");
+  dismissed.resolved = true;
+  const base = migrateRows(JSON.parse(JSON.stringify(first)));
+  const side = (body) => migrateRows({ ...base, comments: base.comments.map(c => c.id === "c1" ? { ...c, body } : { ...c }) });
+  const result = mergeStates(base, side("My note"), side("New disk note")).merged;
+  assert.equal(result.comments.find(c => c.id === "c1").body, "New disk note");
+  const cards = result.comments.filter(c => c.kind === "conflict");
+  assert.deepEqual(cards.map(c => [c.body, c.resolved]), [["My note", true], ["My note", false]]);
+  assert.equal(new Set(cards.map(c => c.id)).size, 2);
+});
+
+for (const kind of ["comment", "reply"]) {
+  test(`a dismissed ${kind} conflict with the same edits gets a new card when the common wording changes`, () => {
+    const words = (body) => kind === "comment" ? { body } : { replies: [{ id: "rp1", body }] };
+    const thread = (body) => commentDoc([cmt(words(body))]);
+    const first = mergeStates(thread("First common wording"), thread("Local wording"), thread("Disk first")).merged;
+    const dismissed = first.comments.find(c => c.kind === "conflict");
+    dismissed.resolved = true;
+    const side = (doc, body) => migrateRows({ ...doc, comments: doc.comments.map(c => c.id === "c1" ? { ...c, ...words(body) } : { ...c }) });
+    const base = side(first, "Second common wording");
+    const again = mergeStates(base, side(base, "Local wording"), side(base, "Disk first")).merged;
+    const cards = (doc) => doc.comments.filter(c => c.kind === "conflict");
+    assert.deepEqual(cards(again).map(c => [c.body, c.resolved]), [["Local wording", true], ["Local wording", false]]);
+    assert.equal(new Set(cards(again).map(c => c.id)).size, 2);
+    assert.equal(cards(again).some(c => JSON.stringify(c).includes("Second common wording")), false);
+    for (const [mine, theirs] of [[side(base, "Local wording"), again], [again, side(base, "Disk first")]]) {
+      assert.deepEqual(cards(mergeStates(base, mine, theirs).merged).map(c => c.id), cards(again).map(c => c.id));
+    }
+  });
+}
+
 test("resolved is forward progress, whichever side is newer", () => {
   const base = commentDoc([cmt()]);
   const mine = commentDoc([cmt({ resolved: true, resolvedBy: "Sam", resolvedAt: "2026-01-02T00:00:00.000Z" })]);
