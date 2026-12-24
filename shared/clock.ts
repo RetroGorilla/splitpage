@@ -22,6 +22,21 @@ function withCycle(opts: Intl.DateTimeFormatOptions, mode?: string): Intl.DateTi
   return out;
 }
 
+let kept: Map<string, Intl.DateTimeFormat> | null = null;
+
+// why: kept only until the running code yields, so a long list builds each formatter once and no time zone change
+// is missed; an offset check alone would miss zones that share today's offset and differ on other dates
+function formatter(options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  if (!kept) {
+    kept = new Map();
+    void Promise.resolve().then(() => { kept = null; });
+  }
+  const key = JSON.stringify(options);
+  let made = kept.get(key);
+  if (!made) kept.set(key, made = new Intl.DateTimeFormat(undefined, options));
+  return made;
+}
+
 function toDate(when: unknown) {
   const d = when instanceof Date ? when : new Date(when as string | number);
   return isNaN(d.getTime()) ? null : d;
@@ -31,7 +46,7 @@ function formatClock(when: unknown, mode?: string) {
   const d = toDate(when);
   if (!d) return "";
   try {
-    return new Intl.DateTimeFormat(undefined, withCycle({ hour: "numeric", minute: "2-digit" }, mode)).format(d);
+    return formatter(withCycle({ hour: "numeric", minute: "2-digit" }, mode)).format(d);
   } catch (e) {
     return d.getHours() + ":" + (d.getMinutes() < 10 ? "0" : "") + d.getMinutes();
   }
@@ -43,7 +58,7 @@ function formatDateClock(when: unknown, opts?: { year?: boolean } | null, mode?:
   const o: Intl.DateTimeFormatOptions = { month: "short", day: "numeric", hour: "numeric", minute: "2-digit" };
   if (opts && opts.year) o.year = "numeric";
   try {
-    return new Intl.DateTimeFormat(undefined, withCycle(o, mode)).format(d);
+    return formatter(withCycle(o, mode)).format(d);
   } catch (e) {
     return d.toDateString() + " " + formatClock(d, mode);
   }
