@@ -25,6 +25,24 @@ eval C.theme('light')
 wait getComputedStyle(document.querySelector('#settings-tag-icons + .settings-switch-track')).backgroundColor === C.token('--text')
 click #settings-modal [data-settings-action="close"]
 
+# the boxes in the reading speed, target and name popovers, unfocused, in both themes
+click #runtime-chip
+wait !!document.querySelector('#target-input')
+eval (document.activeElement.blur(),C.theme('light'))
+expect ['#wpm-input','#target-input'].every(function(s){return C.outline(s)>=3})
+eval C.theme('dark')
+expect ['#wpm-input','#target-input'].every(function(s){return C.outline(s)>=3})
+key Escape
+wait !document.querySelector('#target-input')
+click #identity-chip
+wait !!document.querySelector('#identity-input')
+eval (document.activeElement.blur(),C.theme('light'))
+expect C.outline('#identity-input')>=3
+eval C.theme('dark')
+expect C.outline('#identity-input')>=3
+key Escape
+wait !document.querySelector('#identity-input')
+
 # throwing work away is red, not amber
 expect (function(){var s=getComputedStyle(document.querySelector('#file-conflict-overwrite'));return s.color===C.token('--danger')&&s.backgroundColor===C.token('--danger-soft')&&s.borderTopColor===C.token('--danger')})()
 quit
