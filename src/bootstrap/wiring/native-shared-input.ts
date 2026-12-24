@@ -805,7 +805,9 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       draft = null;
       if (buffered.endsGroup) native.endTypingGroup();
       if (result.kind === "unchanged") {
-        if (moveCaret || readCellContent(buffered.cell) !== buffered.html) restoreDraft(buffered, moveCaret);
+        const end = buffered.selection.to, typed = buffered.text && !buffered.deletion;
+        if (moveCaret || readCellContent(buffered.cell) !== buffered.html)
+          restoreDraft(typed ? { ...buffered, selection: { from: end, to: end } } : buffered, moveCaret);
         const place = moveCaret && buffered.moved && buffered.range ? native.narrationPlace(buffered.range.from) : null;
         if (place) placement = { buffered, caret: place.offset };
       }
@@ -1203,7 +1205,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const beat = plan.pastedInto ?? plan.create.find(row => row.name === undefined)?.id ?? "", gallery = pictures?.length ? mediaIn(beat) : null;
     const step = native.commands.writerEdit.withSelection(start, records ? { ...plan, ...records } : plan, attribution);
     if (step.result.kind === "refused") { refuseRowWrite(plan.pastedInto ?? "", step.result.reason); return; }
-    if (step.result.kind === "unchanged") return;
+    if (step.result.kind === "unchanged") return outcome.selection;
     step.recordAfter(writerSelection(outcome.selection));
     native.endTypingGroup();
     if (gallery) announceMedia(beat, gallery, { pictures }, native.latestUndoEntry());
@@ -2394,10 +2396,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (edit.kind === "refused") { session.refuse(edit.reason); return; }
     const step = native.commands.renameHeading.withSelection(before, edit.range, text);
     if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
-    if (step.result.kind === "unchanged") return;
-    const after = native.commands.anchorText(target, offset);
-    if (after.kind === "anchored") step.recordAfter(after.range);
-    publish();
+    const after = step.result.kind === "written" && native.commands.anchorText(target, offset);
+    if (after) {
+      if (after.kind === "anchored") step.recordAfter(after.range);
+      publish();
+    }
     writerControls()?.writerFlowControl()?.place({ anchor: at, head: at });
   }
 
@@ -2655,11 +2658,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const step = inserted ? native.commands.replaceTitle.withSelection(before, anchored.range, inserted)
       : native.commands.deleteTitle.withSelection(before, anchored.range);
     if (step.result.kind === "refused") { refuseCommand(step.result.reason); return; }
-    if (step.result.kind === "unchanged") return;
-    const landing = from + inserted.length;
-    const after = native.commands.anchorText(target, landing);
-    if (after.kind === "anchored") step.recordAfter(after.range);
-    publish();
+    const landing = from + inserted.length, after = step.result.kind === "written" && native.commands.anchorText(target, landing);
+    if (after) {
+      if (after.kind === "anchored") step.recordAfter(after.range);
+      publish();
+    }
     const fresh = titleTextSurface.cell("");
     if (fresh) titleTextSurface.place(fresh, "", landing, landing, false);
   }
