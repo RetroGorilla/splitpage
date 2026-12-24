@@ -38,3 +38,8 @@ wait F.state().rows.some(r => r.audioText === 'Three')
 type Q
 wait F.state().rows.some(r => r.audioText === 'ThreeQ')
 expect F.state().rows.some(r => r.audioText.startsWith('Two'))
+click #btn-split
+wait !W.on()
+sleep 500
+eval window.checkRowsAgainstReference = function (cell) { var differences = window.__renderTest.compareRows(cell); if (differences.length) throw new Error(JSON.stringify(differences)); return true; };
+expect checkRowsAgainstReference()

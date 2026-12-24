@@ -122,5 +122,7 @@ expect !document.querySelector('#rundown .rundown-playhead').hidden
 eval document.activeElement.blur()
 key ctrl KeyZ
 wait order() === 's1,s2,s3,s4,s5,s6,s7,s8'
+eval window.checkRowsAgainstReference = function (cell) { var differences = window.__renderTest.compareRows(cell); if (differences.length) throw new Error(JSON.stringify(differences)); return true; };
+expect checkRowsAgainstReference()
 
 quit

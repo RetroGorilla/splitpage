@@ -135,6 +135,125 @@ test("a hand-authored Word file still imports typed double parentheses as a dire
   assert.deepEqual(await rowsOf(para("Wait ((quietly)) here.")), [beat("", "Wait " + DIR("quietly") + " here.")]);
 });
 
+test("Word maps a merged visual and notes cell by its span in each column order", async () => {
+  const merged = cell('<w:tcPr><w:gridSpan w:val="2"/></w:tcPr>' + table(row("Follow the trail")) + para(""));
+  for (const [head, data] of [
+    [["Visual", "Notes", "Audio"], [merged, "The trail starts here."]],
+    [["Notes", "Visual", "Audio"], [merged, "The trail starts here."]],
+    [["Audio", "Visual", "Notes"], ["The trail starts here.", merged]],
+    [["Audio", "Notes", "Visual"], ["The trail starts here.", merged]]
+  ]) {
+    assert.deepEqual(words(await rowsOf(table(row(...head), row(...data)))), [["Follow the trail", "The trail starts here."]], head.join(", "));
+  }
+  for (const [first, last, data] of [
+    ["Visual", "Notes", ["Follow the trail", "The trail starts here.", "Tripod"]],
+    ["Notes", "Visual", ["Tripod", "The trail starts here.", "Follow the trail"]]
+  ]) {
+    assert.deepEqual(words(await rowsOf(table(row(first, "Audio", last), row(...data)))), [["Follow the trail", "The trail starts here."]]);
+  }
+});
+
+const spanned = (text, width) => cell('<w:tcPr><w:gridSpan w:val="' + width + '"/></w:tcPr>' + para(text));
+
+test("Word keeps both cells when a border dragged in one row gives rows different spans", async () => {
+  const data = row(spanned("Wide shot", 1), spanned("Welcome back.", 2));
+  const dragged = row(spanned("Close up", 2), spanned("Second line.", 1));
+  const expected = [["Wide shot", "Welcome back."], ["Close up", "Second line."]];
+  assert.deepEqual(words(await rowsOf(table(data, dragged))), expected);
+  assert.deepEqual(words(await rowsOf(table(dragged, data))), [...expected].reverse());
+  for (const head of [row("Visual", "Audio"), row(spanned("Visual", 2), spanned("Audio", 1))]) {
+    assert.deepEqual(words(await rowsOf(table(head, data, dragged))), expected);
+  }
+});
+
+test("Word keeps Audio in its column when a merged cell has a slightly dragged border", async () => {
+  const merged = row(spanned("Close up", 1), spanned("Second line.", 3));
+  const expected = [["Wide shot", "Welcome back."], ["Close up", "Second line."]];
+  const normal = row(spanned("Wide shot", 2), "Welcome back.", "Tripod");
+  assert.deepEqual(words(await rowsOf(table(row(spanned("Visual", 2), "Audio", "Notes"), normal, merged))), expected);
+  assert.deepEqual(words(await rowsOf(table(normal, merged))), expected);
+  const audioFirst = row(spanned("Welcome back.", 2), "Wide shot", "Tripod");
+  const mergedAudioFirst = row(spanned("Second line.", 1), spanned("Close up", 3));
+  assert.deepEqual(words(await rowsOf(table(row(spanned("Audio", 2), "Visual", "Notes"), audioFirst, mergedAudioFirst))), expected);
+});
+
+test("Word keeps a label merged across the whole row, also when another column comes first", async () => {
+  const label = row(spanned("Act one", 3));
+  assert.deepEqual(words(await rowsOf(table(row("Scene", "Visual", "Audio"), label, row("1", "Wide shot", "Welcome back.")))),
+    [["Act one", ""], ["Wide shot", "Welcome back."]]);
+  assert.deepEqual(words(await rowsOf(table(row("Time", "Audio", "Visual"), label, row("0:05", "Welcome back.", "Wide shot")))),
+    [["", "Act one"], ["Wide shot", "Welcome back."]]);
+});
+
+test("Word keeps both halves of a split cell with the column they were split from", async () => {
+  const normal = row(spanned("Wide shot", 2), "Welcome back.");
+  const split = row("Close up", "Insert", "Second line.");
+  const expected = [["Wide shot", "Welcome back."], ["Close up<br>Insert", "Second line."]];
+  assert.deepEqual(words(await rowsOf(table(row(spanned("Visual", 2), "Audio"), normal, split))), expected);
+  assert.deepEqual(words(await rowsOf(table(normal, split, normal))), [...expected, expected[0]]);
+});
+
+test("Word keeps opening beats that start with column words", async () => {
+  for (const first of [
+    ["Camera stays on the sign.", "Audio matters more than you think."],
+    ["Camera: hold here", "Audio: wait for the cue"],
+    ["B-roll, skyline at dawn", "Narrator (V.O.): The city wakes."],
+    ["Shot – wide of the park", "VO - Welcome to the park."]
+  ]) {
+    assert.deepEqual(words(await rowsOf(table(row(...first), row("Wide shot", "Welcome back.")))), [first, ["Wide shot", "Welcome back."]]);
+  }
+});
+
+test("Word still reads a header that names its column twice, with the columns swapped", async () => {
+  for (const [audio, visual] of [
+    ["Audio Voiceover", "Video Visuals"], ["Audio Voice Over", "Visual Graphics"], ["Audio VO", "Visual and graphics"],
+    ["Audio Dialogue", "Visuals on screen"], ["Audio SFX", "Video B-roll"], ["Audio: what we hear", "Visual: what we see"],
+    ["Audio Transcript", "Shot #"], ["Audio Copy", "Screen capture"]
+  ]) {
+    assert.deepEqual(words(await rowsOf(table(row(audio, visual), row("Welcome back.", "Wide shot")))), [["Wide shot", "Welcome back."]], audio + ", " + visual);
+  }
+});
+
+const HEADER_LABELS = {
+  visual: ["Visual", "Visuals", "Visual descriptions", "Visual details", "Visual reference", "Visual effects", "Visual notes",
+    "Visual Aids", "Visual Graphics", "Visual (what we see)", "Visual: what we see", "Visual - on screen", "Visual / B-roll",
+    "Visual and graphics", "Visual elements", "Visuals on screen", "Video", "Video Visuals", "Video footage", "Video B-roll",
+    "Shot", "Shot #", "Shot no.", "Shot size", "Shot list", "Shot type", "Shot description", "Camera", "Camera setup", "Camera angle",
+    "Camera movement", "Picture", "Image/Video", "B-roll footage", "Screen text", "Screen capture", "Screen Action",
+    "Action description", "Graphics on screen"],
+  audio: ["Audio", "Audio: narration", "Audio: what we hear", "Audio instructions", "Audio + Music", "Audio [VO]", "Audio (VO)",
+    "Audio / V.O.", "Audio Voiceover", "Audio Voice Over", "Audio VO", "Audio Dialogue", "Audio Narration", "Audio SFX",
+    "Audio Transcript", "Audio Copy", "Audio and Sound Effects", "Audio - Music", "Audio & SFX", "Audio notes", "Script",
+    "Script section", "Script (spoken)", "Script Copy", "Voice Over", "Voice-over", "VO Script", "Voiceover Script",
+    "Narration Text", "Narration or dialogue", "Narrator Lines", "Dialogue / VO", "Speech", "Lines", "Copy Deck"]
+};
+
+test("Word skips a header row of labels and keeps its columns, Audio first or beside Scene and Time", async () => {
+  const pairs = [...HEADER_LABELS.visual.map(label => [label, "Audio"]), ...HEADER_LABELS.audio.map(label => ["Visual", label])];
+  for (const [visual, audio] of pairs.map(pair => pair.map(label => label.replace("&", "&amp;")))) {
+    const two = table(row(audio, visual), row("Welcome back.", "Wide shot"));
+    const four = table(row("Scene", visual, audio, "Time"), row("1", "Wide shot", "Welcome back.", "0:05"));
+    for (const body of [two, four]) assert.deepEqual(words(await rowsOf(body)), [["Wide shot", "Welcome back."]], audio + ", " + visual);
+  }
+});
+
+test("Word brings in a longer header row as a beat and still keeps its columns", async () => {
+  for (const [visual, audio] of [["Visual", "Narration or dialogue and more"], ["Visual: what the viewer sees", "Audio"]]) {
+    assert.deepEqual(words(await rowsOf(table(row("Scene", audio, visual), row("1", "Welcome back.", "Wide shot")))),
+      [[visual, audio], ["Wide shot", "Welcome back."]]);
+  }
+});
+
+test("Word still maps qualified headers and colons in a reordered table with a vertical merge", async () => {
+  const start = cell('<w:tcPr><w:vMerge w:val="restart"/></w:tcPr>' + para("Wide shot"));
+  const continuation = cell('<w:tcPr><w:vMerge/></w:tcPr>' + para(""));
+  assert.deepEqual(words(await rowsOf(table(
+    row("Audio:", "Shot description (optional)", "Notes"),
+    row("Welcome back.", start, "Tripod"),
+    row("Second line.", continuation, "Tripod")
+  ))), [["Wide shot", "Welcome back."], ["", "Second line."]]);
+});
+
 test("Word headings keep their pictures, including the document title and a picture-only heading", async () => {
   const heading = (text, ...ids) => para(text, '<w:pPr><w:pStyle w:val="Heading1"/></w:pPr>')
     .replace(/<\/w:p>$/, ids.map(picture).join("") + "</w:p>");

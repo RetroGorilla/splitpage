@@ -67,6 +67,17 @@ async function importText(target) {
   await openDocument({ kind: "file", file: await target.handle.getFile(), handle: target.handle });
 }
 
+testOnBothEditors("opening CSV and TXT files preserves beats across mixed line endings", beat(async () => {
+  await importText(createHeldFileHandle({ name: "classic.csv", text: 'Visual,Audio\rWide,"First\rline."\r\nClose,Second.\n' }));
+  assert.deepEqual(currentDocument().rows.map(row => [row.visualText, row.audioText]), [
+    ["Wide", "First<br>line."], ["Close", "Second."]
+  ]);
+  await importText(createHeldFileHandle({ name: "classic.txt", text: "First paragraph.\r\r\nSecond paragraph.\n" }));
+  assert.deepEqual(currentDocument().rows.map(row => [row.visualText, row.audioText]), [
+    ["", "First paragraph."], ["", "Second paragraph."]
+  ]);
+}));
+
 testOnBothEditors("an imported file opens as a script with no file, and nothing in the app offers to write back to it", beat(async () => {
   const target = createHeldFileHandle({ name: "notes.txt", text: SOURCE, lastModified: 1000 });
   await importText(target);

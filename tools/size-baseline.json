@@ -46,7 +46,7 @@
 
     {"file":"src/adapters/collab/native/writer-edit.ts","function":"planFlow","lines":459},
 
-    {"file":"src/adapters/formats/docx.ts","lines":1473},
+    {"file":"src/adapters/formats/docx.ts","lines":1391},
 
     {"file":"src/adapters/storage/history-backends.ts","function":"createHistoryBackends","lines":414},
 
@@ -100,9 +100,9 @@
 
     {"file":"src/features/prompter/prompter.ts","lines":1732},
 
-    {"file":"src/features/rows/render.ts","lines":1440},
+    {"file":"src/features/rows/render.ts","lines":1349},
 
-    {"file":"src/features/rows/scene-controls.ts","function":"mountSceneControls","lines":391},
+    {"file":"src/features/rows/scene-controls.ts","function":"mountSceneControls","lines":387},
 
     {"file":"src/features/rundown/rundown.ts","lines":1474},
 

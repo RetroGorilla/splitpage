@@ -1,7 +1,7 @@
 import type { ChangeSet } from "../../application/session/change-set.ts";
 
 export function createRenderWork() {
-  return { beatsBuilt: 0, beatPartsBuilt: 0, orderChanges: 0, fullPaints: {} as Record<string, number> };
+  return { beatsBuilt: 0, beatsInspected: 0, beatPartsBuilt: 0, orderChanges: 0, fullPaints: {} as Record<string, number> };
 }
 
 export function copyRenderWork(work: ReturnType<typeof createRenderWork> | null) {
