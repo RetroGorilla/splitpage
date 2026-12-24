@@ -29,7 +29,7 @@ import { createSharedBanners } from "../../features/title/shared-banners.ts";
 import { mountOfflineReviewFeature } from "./offline-review.ts";
 import type { SharedBannersMount } from "../../features/title/ports.ts";
 import { collaboration } from "./ports/collaboration.ts";
-import { retrySharedLocalWrite } from "./collaboration-owner.ts";
+import { retrySharedLocalWrite, setSharedRecoveryView } from "./collaboration-owner.ts";
 import { requestPasswordRecovery, requestRetainedLeave, retryPasswordRecovery } from "./collaboration.ts";
 import { leaveActiveSharedSession } from "./retained-shared-script.ts";
 import { mountCellReach } from "../../features/editing/cell-reach.ts";
@@ -121,9 +121,13 @@ export function mountSharedBannersFeature(): Disposable {
     });
     const offlineReview = mountOfflineReviewFeature(window);
     sharedBanners = mounted;
+    setSharedRecoveryView(openSharedRecoveryBanner);
     return {
       dispose: () => {
-        if (sharedBanners === mounted) sharedBanners = null;
+        if (sharedBanners === mounted) {
+          sharedBanners = null;
+          setSharedRecoveryView(null);
+        }
         offlineReview.dispose();
         mounted.dispose();
       }

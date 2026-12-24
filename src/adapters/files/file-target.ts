@@ -35,6 +35,21 @@ export function isAbort(error: unknown): boolean {
   return !!error && typeof error === "object" && (error as { name?: unknown }).name === "AbortError";
 }
 
+function refusedWithoutClick(error: unknown): boolean {
+  const { name, message } = (error ?? {}) as { readonly name?: unknown; readonly message?: unknown };
+  return name === "SecurityError" && /user gesture/i.test(String(message));
+}
+
+// why: only the picker's abort is the writer's own choice, so an aborted write is a failed save
+async function unaborted<T>(step: Promise<T>): Promise<T> {
+  try {
+    return await step;
+  } catch (error) {
+    if (isAbort(error)) throw new Error("the browser blocked the file", { cause: error });
+    throw error;
+  }
+}
+
 export function existingTarget<H extends FileHandle>(handle: H): FileTarget<H> {
   return Object.freeze({ kind: "handle", handle: handle, picked: false });
 }
@@ -48,6 +63,8 @@ export async function pickTarget<H extends FileHandle>(dialogs: SaveDialogs<H>):
     if (dialogs.browser) return Object.freeze({ kind: "handle", handle: await dialogs.browser(), picked: true });
   } catch (error) {
     if (isAbort(error)) return CANCELLED;
+    // why: a copy that waited for an earlier save asks for the picker long after the click, which a browser refuses
+    if (refusedWithoutClick(error)) throw new Error("the browser only opens the file picker right after a click, so try again", { cause: error });
     throw error;
   }
   return DOWNLOAD;
@@ -76,10 +93,10 @@ async function settled(writable: FileWritable, settle: (() => Promise<void>) | u
 export async function writeToHandle(handle: FileHandle, body: unknown, stillSaving?: () => boolean, settle?: () => Promise<void>, closing?: () => void,
   unchanged?: () => Promise<boolean>, keepWaiting?: () => boolean): Promise<Written | "busy" | null> {
   // why: this can show the browser's permission prompt, so no lock may be held yet
-  const writable = await handle.createWritable();
+  const writable = await unaborted(handle.createWritable());
   await settled(writable, settle);
   if (stillSaving?.() === false) return abandonWrite(writable);
-  await writable.write(body);
+  await unaborted(writable.write(body));
   const release = await lockFile(handle, undefined, undefined, keepWaiting);
   try {
     await settled(writable, settle);
@@ -90,7 +107,7 @@ export async function writeToHandle(handle: FileHandle, body: unknown, stillSavi
     }
     if (unchanged && (!(await unchanged()) || stillSaving?.() === false)) return await abandonWrite(writable);
     closing?.();
-    const stamped = stampOf(await writable.close());
+    const stamped = stampOf(await unaborted(writable.close()));
     if (stamped !== null) return Object.freeze({ lastModified: stamped });
     try {
       // why: read under the lock, or another tab's write could give its stamp to this one
