@@ -22,7 +22,8 @@ test("a repeated packaging id keeps both records", () => {
     thumbnails: [{ id: "h", imageRef, name: "Cy" }, { id: "h", imageRef, name: "Di" }],
     pairs: []
   } });
-  const packaging = out.packaging as { titles: Item[]; thumbnails: Item[] };
+  const packaging = out.packaging;
+  assert.ok(packaging);
   assert.deepEqual(packaging.titles.map(t => [t.id, t.text]), [["k", "Ann"], ["k-1", "Bob"]]);
   assert.deepEqual(packaging.thumbnails.map(t => [t.id, t.name]), [["h", "Cy"], ["h-1", "Di"]]);
   assertStable(out);
@@ -48,8 +49,7 @@ test("a thumbnail or title that cannot be read does not take the id from the one
     thumbnails: [{ id: "h" }, { id: "h", imageRef, name: "Cy" }],
     pairs: [{ id: "m", thumb: "h", title: "k", ready: true }]
   } });
-  const packaging = out.packaging as { titles: Item[]; thumbnails: Item[]; pairs: Item[] };
-  assert.deepEqual(packaging.pairs, [{ id: "m", thumb: "h", title: "k", ready: true }]);
+  assert.deepEqual(out.packaging?.pairs, [{ id: "m", thumb: "h", title: "k", ready: true }]);
 });
 
 for (const id of [7, "s1"]) {

@@ -27,22 +27,36 @@ test("repeated people, comment, reply and shot ids are separated in the Format 4
   const out = converted({
     rows,
     people: [{ id: "a", name: "Ann" }, { id: "a", name: "Bob" }, { id: "a-1", name: "Cy" }],
-    comments: [{ id: "c", rowId: "r1", body: "first", replies: [{ id: "q", body: "x" }] }, { id: "c", rowId: "r1", body: "second", replies: [{ id: "q", body: "y" }] }],
+    comments: [{ id: "c", rowId: "r1", body: "first", replies: [{ id: "q", body: "x" }, { id: "q", body: "z" }] },
+      { id: "c", rowId: "r1", body: "second", replies: [{ id: "q", body: "y" }] }],
     brollShots: [{ id: "s", name: "Steam", origin: "list" }, { id: "s", name: "Hands", origin: "list" }]
   });
   assert.deepEqual(out.people.map(p => [p.id, p.name]), [["a", "Ann"], ["a-2", "Bob"], ["a-1", "Cy"]]);
-  assert.deepEqual(out.comments.map(c => [c.id, c.anchorId, c.replies?.map(r => r.id)]), [["c", "c", ["q"]], ["c-1", "c", ["q-1"]]]);
+  assert.deepEqual(out.comments.map(c => [c.id, c.anchorId, c.replies?.map(r => r.id)]), [["c", "c", ["q", "q-1"]], ["c-1", "c", ["q"]]]);
   assert.deepEqual(out.brollShots.map(s => [s.id, s.name]), [["s", "Steam"], ["s-1", "Hands"]]);
 });
 
-test("of two shots with one id, the one named on the chip's line keeps it", () => {
-  const visualText = toHtml([{ atom: "broll", id: "s", text: "B-roll:", marks: {} }, { text: " Hands", marks: {} }]);
+test("a reply id used in two comments is no repeat, and stays", () => {
   const out = converted({
-    rows: [{ id: "r1", visualText }],
-    brollShots: [{ id: "s", name: "Steam", notes: "first", origin: "list" }, { id: "s", name: "Hands", notes: "second" }]
+    rows,
+    comments: [{ id: "c", rowId: "r1", body: "first", replies: [{ id: "q", body: "x" }] }, { id: "e", rowId: "r1", body: "second", replies: [{ id: "q", body: "y" }] }]
   });
-  const hands = out.brollShots.find(s => s.id === "s");
-  assert.equal(hands?.name, "Hands");
-  assert.equal(hands?.notes, "second");
-  assert.ok(out.brollShots.some(s => s.name === "Steam" && s.notes === "first"));
+  assert.deepEqual(out.comments.map(c => [c.id, c.replies?.map(r => [r.id, r.body])]), [["c", [["q", "x"]]], ["e", [["q", "y"]]]]);
 });
+
+for (const [where, beats] of [
+  ["", (beat: Item) => ({ rows: [beat] })],
+  [" in an archived beat", (beat: Item) => ({ rows, archivedBeats: [{ ...beat, id: "r2" }] })]
+] as const) {
+  test("of two shots with one id, the one named on the chip's line" + where + " keeps it, also when opened again", () => {
+    const visualText = toHtml([{ atom: "broll", id: "s", text: "B-roll:", marks: {} }, { text: " Hands", marks: {} }]);
+    const raw = {
+      ...beats({ id: "r1", visualText }),
+      brollShots: [{ id: "s", name: "Steam", notes: "first", origin: "list" }, { id: "s", name: "Hands", notes: "second", origin: "list" }]
+    };
+    const out = converted(raw);
+    const shots = [["s", "Hands", "second"], ["s-1", "Steam", "first"]];
+    assert.deepEqual(out.brollShots.map(s => [s.id, s.name, s.notes]).sort(), shots);
+    assert.deepEqual(converted(JSON.parse(JSON.stringify(out)) as Item).brollShots.map(s => [s.id, s.name, s.notes]).sort(), shots);
+  });
+}

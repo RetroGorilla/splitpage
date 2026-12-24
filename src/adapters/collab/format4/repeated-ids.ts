@@ -1,3 +1,4 @@
+import { archivedBeats } from "../../../core/document/archive.ts";
 import { normalizeTagName } from "../../../core/document/tags.ts";
 import type { DocumentShape, DocumentShot } from "../../../core/document/validated.ts";
 import { brollInCell } from "../../../core/production/broll.ts";
@@ -26,18 +27,15 @@ export function separateRepeatedIds(source: DocumentShape, cells: (html: string)
   const taken = new Set([...source.people, ...source.brollShots, ...source.comments, ...replies].map(item => item.id));
   let lines: ReturnType<typeof brollInCell> | undefined;
   const onItsLine = (shot: DocumentShot): boolean => {
-    lines ??= source.rows.flatMap(row => brollInCell(cells(row.visualText ?? "")));
+    lines ??= [...source.rows, ...archivedBeats(source)].flatMap(row => brollInCell(cells(row.visualText ?? "")));
     const name = normalizeTagName(shot.name ?? "");
     return lines.some(line => line.id === shot.id && normalizeTagName(line.name) === name);
   };
-  const separated = separate(replies, taken);
-  let at = 0;
-  const comments = separate(source.comments, taken);
   return {
     ...source,
     people: separate(source.people, taken),
     brollShots: separate(source.brollShots, taken, onItsLine),
-    comments: separated === replies ? comments : comments.map(comment => comment.replies
-      ? { ...comment, replies: separated.slice(at, at += comment.replies.length) } : comment)
+    comments: separate(source.comments, taken).map(comment => comment.replies
+      ? { ...comment, replies: separate(comment.replies, taken) } : comment)
   };
 }
