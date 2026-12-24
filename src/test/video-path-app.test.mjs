@@ -23,6 +23,7 @@ const { exportServices } = await import("../application/export/services.ts");
 const { buildPackingListPrintPage, buildScriptWithListsPrintPage, buildShotListPrintPage } = await import("../adapters/formats/list-print.ts");
 const { rowSlots, videoLinkKey } = await import("../core/document/gallery.ts");
 const { openGalleryOverlay, closeGalleryOverlay } = await import("../features/gallery/overlay.ts");
+const { testOnBothEditors } = await import("./_m4-solo.mjs");
 
 const MARKER = "PathMarker259";
 const CLIP = "C:\\" + MARKER + "\\Clips\\take one.mp4";
@@ -83,6 +84,44 @@ function dropVideo(rowId, file, paths, token) {
 function clip(name, size) {
   return new window.File([new Uint8Array(size)], name, { type: "video/mp4" });
 }
+
+testOnBothEditors("equal names and sizes on two beats keep their own browser playback sources", async () => {
+  await open(script());
+  const first = new window.File(["red!"], "same-size.webm", { type: "video/webm", lastModified: 100 });
+  const second = new window.File(["blue"], first.name, { type: first.type, lastModified: first.lastModified });
+  const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
+  let playing = false;
+  function player(rowId) {
+    openGalleryOverlay(rowId, 0);
+    try {
+      const play = document.querySelector('#gallery-body [data-gact="play"]');
+      assert.ok(play, "the attached clip can play");
+      playing = true;
+      play.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
+      return document.querySelector("#gallery-body video")?.getAttribute("src");
+    } finally {
+      playing = false;
+      closeGalleryOverlay();
+    }
+  }
+  try {
+    URL.createObjectURL = file => {
+      if (!playing) throw new Error("The fixture has no decodable frame");
+      return file === first ? "blob:first" : file === second ? "blob:second" : "blob:unexpected";
+    };
+    URL.revokeObjectURL = () => {};
+    dropVideo("r1", first, null);
+    await until(() => links("r1").length === 1, "the first video link");
+    assert.equal(player("r1"), "blob:first");
+    dropVideo("r2", second, null);
+    await until(() => links("r2").length === 1, "the second video link");
+    assert.equal(player("r1"), "blob:first");
+    assert.equal(player("r2"), "blob:second");
+  } finally {
+    URL.createObjectURL = create;
+    URL.revokeObjectURL = revoke;
+  }
+});
 
 async function openOnDesktop(rowId, link) {
   const asked = [];
