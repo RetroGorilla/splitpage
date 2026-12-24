@@ -37,7 +37,7 @@ export function createCompactBeats(document: Document, ports: CompactBeatsPorts)
     if (wanted === on) return;
     ports.holdPlace(caretLine(document));
     on = wanted;
-    paint();
+    ports.slide(paint);
   });
   return {
     on: () => on,

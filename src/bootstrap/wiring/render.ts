@@ -1,5 +1,6 @@
 import { owned } from "../../features/routing/owned.ts";
-import { startRowsRender } from "../../features/rows/render.ts";
+import { onBeforePaint, startRowsRender } from "../../features/rows/render.ts";
+import { endRowSlide } from "../../features/rows/row-slide.ts";
 import { beatDropForReference } from "../../features/rows/beats.ts";
 import { sceneUiForReference } from "../../features/rows/scene-controls.ts";
 import { readTimeEditing } from "../../features/rows/read-time.ts";
@@ -66,6 +67,8 @@ export function mountRowsRenderFeature() {
     }
     return startRowsRender(ports);
   }, control => [
+    () => endRowSlide,
+    () => onBeforePaint(endRowSlide),
     () => sceneView().subscribe(control.render),
     () => documentReader.onReplaced(() => sceneView().reset())
   ]);

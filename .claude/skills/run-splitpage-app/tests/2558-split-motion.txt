@@ -1,12 +1,14 @@
 # Motion in the split view, sampled on every frame: a beat's first edit moves nothing
-# below it, folding a scene never draws rows over each other, a scene's name stays
-# readable when clicked to rename, the Add beat bar glides with the beats, and the
-# formatting toolbar is never drawn away from the caret. Solo and shared.
+# below it, folding a scene closes its beats up without drawing rows over each other,
+# Compact beats slides them around the one being read, a click, a key, an undo or a
+# co-writer's edit ends the motion, a scene's name stays readable when clicked to
+# rename, the Add beat bar glides with the beats, and the formatting toolbar is never
+# drawn away from the caret. Solo and shared.
 
 open
 viewport 1440 900
 wait document.querySelectorAll('#rows .row').length > 0
-eval (function(){ window.F = window.__splitpageFormats; window.S = window.__sharedTest; window.long = 'Adam walks along the harbour wall at dusk, the crane lights coming on one by one behind him. He stops, looks back at the camera and holds the old brass key up to the light so we can read the number on it.'; window.R = function(id){ return document.querySelector('#rows .row[data-id="' + id + '"]'); }; window.C = function(id, column){ return R(id).querySelector('.' + column + '-cell .cell-editable'); }; window.H = function(id){ return document.querySelector('#rows [data-section-id="' + id + '"]'); }; window.fold = function(){ H('s1').querySelector('.section-fold').click(); }; window.bar = function(){ return document.querySelector('.add-row-bar'); }; window.top_ = function(el){ return Math.round(el.getBoundingClientRect().top * 10) / 10; }; window.high = function(id){ return Math.round(R(id).getBoundingClientRect().height * 10) / 10; }; window.stamped = function(id){ return !!R(id).querySelector('.row-meta'); }; window.record = function(read){ var frames = [], on = true; (function next(){ frames.push(read()); if (on) requestAnimationFrame(next); })(); window.stop = function(){ on = false; window.FRAMES = frames; return frames.length; }; return true; }; window.steps = function(){ return FRAMES.filter(function(v, i){ return !i || v !== FRAMES[i - 1]; }); }; return true; })()
+eval (function(){ window.F = window.__splitpageFormats; window.S = window.__sharedTest; window.long = 'Adam walks along the harbour wall at dusk, the crane lights coming on one by one behind him. He stops, looks back at the camera and holds the old brass key up to the light so we can read the number on it.'; window.R = function(id){ return document.querySelector('#rows .row[data-id="' + id + '"]'); }; window.C = function(id, column){ return R(id).querySelector('.' + column + '-cell .cell-editable'); }; window.H = function(id){ return document.querySelector('#rows [data-section-id="' + id + '"]'); }; window.fold = function(){ H('s1').querySelector('.section-fold').click(); }; window.bar = function(){ return document.querySelector('.add-row-bar'); }; window.top_ = function(el){ return Math.round(el.getBoundingClientRect().top * 10) / 10; }; window.high = function(id){ return Math.round(R(id).getBoundingClientRect().height * 10) / 10; }; window.stamped = function(id){ return !!R(id).querySelector('.row-meta'); }; window.record = function(read){ var frames = [], on = true; (function next(){ frames.push(read()); if (on) requestAnimationFrame(next); })(); window.stop = function(){ on = false; window.FRAMES = frames; return frames.length; }; return true; }; window.FRAMES_ON = function(){ return document.getAnimations().filter(function(a){ return a.id === 'row-slide'; }).length; }; window.steps = function(){ return FRAMES.filter(function(v, i){ return !i || v !== FRAMES[i - 1]; }); }; return true; })()
 eval (function(){ var rows = []; for (var i = 1; i <= 6; i++) rows.push({ id: 'a' + i, visualText: i === 3 ? long : 'Shot ' + i, audioText: i === 3 ? long + ' ' + long : 'Line ' + i, status: i % 2 ? 'shot' : 'todo' }); for (i = 1; i <= 3; i++) rows.push({ id: 'b' + i, visualText: 'B shot ' + i, audioText: 'B line ' + i, status: 'todo' }); F.openFile(new File([JSON.stringify({ schema: 2, paragraphsDecided: true, title: 'Motion', rows: rows, comments: [], sections: [{ id: 's1', name: 'The harbour', firstSceneId: 'a1' }, { id: 's2', name: 'The quay', firstSceneId: 'b1' }] })], 'motion.splitpage')); return true; })()
 wait F.state().title === 'Motion' && !!R('b3')
 eval document.fonts.ready.then(function(){ return true; })
@@ -57,19 +59,81 @@ expect JSON.stringify(lineAt(0.8)) === '{"fits":true,"clear":true,"same":true}'
 expect JSON.stringify(lineAt(2)) === '{"fits":true,"clear":true,"same":true}'
 expect JSON.stringify(lineAt(1)) === '{"fits":true,"clear":true,"same":true}'
 
-# folding and unfolding a scene: the next scene and the bar are in their new place at once
+# folding and unfolding a scene: the page is final at once, and in every frame the closing beats end above the next scene
 eval document.activeElement.blur(); scrollTo(0, 0); true
 still scrollY
-eval window.FAR = top_(H('s2')); window.places = function(){ return top_(H('s2')) + ' ' + top_(bar()) + ' ' + !!R('a1'); }; record(places)
-eval fold(); true
-sleep 300
+eval window.picture = function(){ return document.querySelector('#root > [inert][aria-hidden]'); }; window.FAR = top_(H('s2')); window.places = function(){ var p = picture(); return [top_(H('s2')), top_(bar()), document.querySelectorAll('#rows .row').length, p ? Math.round(p.getBoundingClientRect().bottom * 10) / 10 : null]; }; window.moving = function(){ return FRAMES.filter(function(f){ return f[3] !== null; }); }; window.oneWay = function(sign){ return FRAMES.every(function(f, i){ return !i || sign * (f[0] - FRAMES[i - 1][0]) >= -0.2; }); }; record(places)
+eval fold(); window.ATONCE = [R('a1') === null, document.querySelectorAll('.row').length, document.activeElement === H('s1').querySelector('.section-fold'), document.querySelectorAll('[data-id="a1"]').length].join(); true
+wait FRAMES_ON() === 0
 eval stop()
-expect steps().length === 2 && !R('a1') && FAR - top_(H('s2')) > 500
-eval record(places)
-eval fold(); true
-sleep 300
+expect ATONCE === 'true,3,true,0'
+expect moving().length > 2 && moving().every(function(f){ return f[2] === 3 && f[3] <= f[0] + 0.5 && f[0] < f[1]; }) && oneWay(-1)
+expect !picture() && H('s2').getAnimations().length === 0 && FAR - top_(H('s2')) > 500
+eval window.NEAR = top_(H('s2')); record(places)
+eval fold(); window.ATONCE = [!!R('a1'), document.querySelectorAll('.row').length].join(); true
+wait FRAMES_ON() === 0
 eval stop()
-expect steps().length === 2 && !!R('a1') && top_(H('s2')) === FAR
+expect ATONCE === 'true,9' && moving().length > 2 && moving().every(function(f){ return f[3] <= f[0] + 0.5; }) && oneWay(1)
+expect top_(H('s2')) === FAR && getComputedStyle(R('a1')).opacity === '1'
+
+# with tag icons on, the closing beats keep the icons
+eval document.documentElement.setAttribute('data-tag-icons', ''); window.realShadow = Element.prototype.attachShadow; Element.prototype.attachShadow = function(){ return window.SHADOW = realShadow.call(this, { mode: 'open' }); }; C('a2', 'visual').insertAdjacentHTML('beforeend', '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="key" contenteditable="false">key</span>'); window.MARK = function(el){ var s = getComputedStyle(el, '::before'); return [s.content, s.maskImage, s.backgroundColor, s.paddingLeft].join(); }; window.ONPAGE = MARK(C('a2', 'visual').querySelector('.tag-anchor')); document.documentElement.style.setProperty('--dur-move', '4s'); fold(); true
+expect ONPAGE.includes('url(') && MARK(SHADOW.querySelector('.tag-anchor')) === ONPAGE
+eval Element.prototype.attachShadow = realShadow; document.documentElement.removeAttribute('data-tag-icons'); document.documentElement.style.setProperty('--dur-move', '180ms'); fold(); true
+wait FRAMES_ON() === 0 && !!R('a1') && !picture()
+
+# slowed down, whatever comes in the middle ends the motion with everything in place
+eval window.slow = function(on){ document.documentElement.style.setProperty('--dur-move', on ? '4s' : '180ms'); }; slow(true); fold(); true
+wait !!picture() && H('s2').getAnimations().length === 1
+eval window.hold = document.getAnimations().filter(function(a){ return a.id === 'row-slide'; }); hold.forEach(function(a){ a.pause(); a.currentTime = 1400; }); hold.length > 3
+shot split-motion-fold-middle
+eval hold.forEach(function(a){ a.play(); }); true
+eval fold(); true
+wait !!R('a1') && !!picture() && document.querySelectorAll('#root > [inert]').length === 1
+eval fold(); true
+sleep 900
+mouse click inText('b2', 'audio')
+wait document.activeElement === C('b2', 'audio')
+expect !picture() && FRAMES_ON() === 0 && top_(H('s2')) === NEAR
+eval fold(); true
+wait !!picture()
+eval C('b2', 'audio').focus(); true
+expect !picture() && top_(H('s2')) === FAR
+eval fold(); true
+wait !!picture()
+caret #rows .row[data-id="b2"] .audio-cell .cell-editable
+eval fold(); true
+wait !!picture()
+eval H('s1').querySelector('.section-fold').blur(); C('b2', 'audio').focus({ preventScroll: true }); fold(); true
+eval C('b2', 'audio').focus({ preventScroll: true }); window.TEXT = C('b2', 'audio').textContent; true
+type Z
+wait C('b2', 'audio').textContent.length === TEXT.length + 1 && !picture()
+eval fold(); true
+wait !!picture()
+key ctrl KeyZ
+wait C('b2', 'audio').textContent === TEXT && !picture() && FRAMES_ON() === 0
+eval if (!R('a1')) { fold(); } slow(false); document.activeElement.blur(); scrollTo(0, 0); true
+wait FRAMES_ON() === 0 && top_(H('s2')) === FAR
+
+# Compact beats: the beats slide, none is drawn over the next, and the one being read keeps its place
+viewport 1440 620
+eval scrollTo(0, 0);scrollBy(0, top_(R('a3')) - document.querySelector('.topbar').getBoundingClientRect().bottom - 30); true
+still scrollY
+eval window.compact = function(){ window.__desktopTest.runMenuCommand('toggle-compact-beats'); }; window.shownEnd = function(el){ var cut = getComputedStyle(el).clipPath.replace(/^inset\(|\)$/g, '').split(' '); return el.getBoundingClientRect().bottom - Math.max(0, parseFloat(cut[2] || cut[0]) || 0); }; window.beats = function(){ var a = Array.prototype.slice.call(document.querySelectorAll('#rows > *')); return { a3: top_(R('a3')), sliding: FRAMES_ON(), over: a.some(function(el, i){ return a[i + 1] && shownEnd(el) > 0 && a[i + 1].getBoundingClientRect().top < innerHeight &&shownEnd(el) > a[i + 1].getBoundingClientRect().top + 1; }), last: top_(R('a5')) }; }; record(beats)
+eval compact(); true
+sleep 60
+wait FRAMES_ON() === 0
+eval stop()
+expect FRAMES.filter(function(f){ return f.sliding; }).length > 2 && FRAMES.every(function(f){ return !f.over && Math.abs(f.a3 - FRAMES[0].a3) <= 2; }) && FRAMES[0].last - FRAMES[FRAMES.length - 1].last > 20
+eval record(beats)
+eval compact(); true
+sleep 60
+wait FRAMES_ON() === 0
+eval stop()
+expect FRAMES.filter(function(f){ return f.sliding; }).length > 2 && FRAMES.every(function(f){ return !f.over && Math.abs(f.a3 - FRAMES[0].a3) <= 2; })
+viewport 1440 900
+eval scrollTo(0, 0); true
+still scrollY
 
 # Hide filmed still glides, and the bar with it
 eval record(function(){ return top_(H('s2')); }); window.BAR = top_(bar()); true
@@ -104,7 +168,7 @@ eval stop()
 expect BAR - top_(bar()) > 50 && steps().length > 2
 
 # reduced motion glides nothing
-eval window.media = window.matchMedia; window.matchMedia = function(q){ return q === '(prefers-reduced-motion: reduce)' ? { matches: true } : media.call(window, q); }; bar().querySelector('button').click(); window.GLIDES = bar().getAnimations().length; window.matchMedia = media; true
+eval window.media = window.matchMedia; window.matchMedia = function(q){ return q === '(prefers-reduced-motion: reduce)' ? { matches: true } : media.call(window, q); }; bar().querySelector('button').click(); window.GLIDES = bar().getAnimations().length; fold(); window.GLIDES += FRAMES_ON() + (picture() ? 1 : 0); fold(); window.GLIDES += FRAMES_ON(); compact(); window.GLIDES += FRAMES_ON(); compact(); window.matchMedia = media; true
 expect GLIDES === 0
 
 # a shared script
@@ -120,7 +184,15 @@ eval document.activeElement.blur(); scrollTo(0, 0); true
 still scrollY
 eval record(places)
 eval fold(); true
-sleep 300
+wait FRAMES_ON() === 0
 eval stop()
-expect steps().length === 2 && !R('a1')
+expect moving().length > 2 && moving().every(function(f){ return f[3] <= f[0] + 0.5; }) && oneWay(-1) && !R('a1')
+
+# the co-writer's edit ends the motion too
+eval slow(true); fold(); true
+wait !!picture()
+eval S.nativePeer.type('b1', 0, 'Now '); true
+wait C('b1', 'audio').textContent.indexOf('Now ') === 0
+expect !picture() && FRAMES_ON() === 0 && !!R('a1')
+eval slow(false); true
 quit
