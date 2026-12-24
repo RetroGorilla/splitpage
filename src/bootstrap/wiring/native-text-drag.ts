@@ -83,13 +83,13 @@ export function startTextDrag(ports: TextDragPorts) {
     setCellSelection(cell, from, to);
   }
 
-  function move(runs: readonly Run[], from: number, to: number, source: Shown, target: Shown, at: number): void {
+  function move(runs: readonly Run[], from: number, to: number, backward: boolean, source: Shown, target: Shown, at: number): void {
     const same = source.beat === target.beat && source.visual === target.visual;
     if (same && at >= from && at <= to) { place(source.beat, source.visual, from, to); return; }
     if (holdsMedia(runs) || !target.visual && runs.some(run => run.atom === "broll")) { ports.refuse(UNSUPPORTED); return; }
     // why: the words are the same ones, so their tags, comments and labels go with them
     const moved = target.visual && !source.visual ? flattenCues(flattenDirections(runs)) : runs;
-    const before = caret(source.beat, source.visual, from, to);
+    const before = caret(source.beat, source.visual, backward ? to : from, backward ? from : to);
     if (!before) { ports.refuse(STALE); return; }
     const step = ports.native.commands.writerEdit.withSelection(before, {
       splices: [
@@ -117,11 +117,13 @@ export function startTextDrag(ports: TextDragPorts) {
       ports.refuse(STALE);
       return true;
     }
+    const held = document.getSelection(), start = held?.getRangeAt(0);
+    const backward = held?.focusNode === start?.startContainer && held?.focusOffset === start?.startOffset;
     if (!placeDropCaret(cell, event)) { ports.refuse(UNSUPPORTED); return true; }
     const at = cellSelection(cell)?.from;
     if (at === undefined) { ports.refuse(STALE); return true; }
     const runs = sliceCell(scriptCellOf(source.html), range.from, range.to);
-    if (!event.ctrlKey && !event.altKey) move(runs, range.from, range.to, source, target, at);
+    if (!event.ctrlKey && !event.altKey) move(runs, range.from, range.to, backward, source, target, at);
     else {
       const data = memoryTransfer();
       if (!writeSharedTextCopy(data, runs)) ports.refuse(UNSUPPORTED);
