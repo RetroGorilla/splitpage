@@ -28,7 +28,7 @@ const hook = () => (window as unknown as { __sharedTest: {
   enterRetained: (entry: RetainedSharedScript) => Promise<SharedSwitchOutcome>;
   leave: () => SharedSwitchOutcome | Promise<SharedSwitchOutcome>;
 } }).__sharedTest;
-const words = (doc: { rows: readonly { audioText: string }[] } | null | undefined) => (doc?.rows ?? []).map(row => row.audioText);
+const words = (doc: { rows: readonly { audioText?: string | undefined }[] } | null | undefined) => (doc?.rows ?? []).map(row => row.audioText ?? "");
 
 before(async () => {
   window.Element.prototype.scrollBy = () => {};

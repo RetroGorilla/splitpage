@@ -845,7 +845,7 @@ export function replaceNativeText(script: NativeEditingScript, range: NativeText
       const anchor = undoEndpoint(checked.target, live.text, end, stray || "strandCells" in script && live.until === live.start + view.length ? -1 : 0);
       afterWrite({ anchor, head: anchor });
     }
-    if (stray) return { kind: "written", stray: true };
+    if (stray) return { kind: "written", stray: true, caret: Y.createRelativePositionFromTypeIndex(live.text, end, -1) };
     if (!points) return WRITTEN;
     const caret = Y.createRelativePositionFromTypeIndex(live.text, end, -1);
     const at = (offset: number | null, assoc: 0 | -1) => offset === null ? null

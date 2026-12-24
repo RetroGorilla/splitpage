@@ -7,6 +7,7 @@ import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { createSessionCapabilities } from "../application/session/capabilities.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { sanitizeHtml } from "../bootstrap/richtext.ts";
+import { readCellSelection } from "../bootstrap/wiring/native-input-range.ts";
 import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
@@ -36,11 +37,11 @@ const written = outcome => { assert.equal(outcome.kind, "written"); };
 const send = (from, to) => { assert.equal(applyNativePeerUpdate(to, from.encodeState()), true); };
 const flush = () => window.dispatchEvent(new window.Event("pagehide"));
 
-async function enter(t, view, legacy = false) {
+async function enter(t, view, legacy = false, rows = source) {
   const fixture = entrySwitchFixture(), show = t.mock.method(notices, "show", () => {});
   const ports = { ...fixture.ports, commandRefused: sharedCommandRefusalNotice(notices) }, writer = writerControls();
   adoptReplacement(migrateRows({ schema: 2, title: "Title", paragraphsDecided: true,
-    rows: source.map(([id, audioText, visualText]) => ({ id, audioText, visualText })) }));
+    rows: rows.map(([id, audioText, visualText]) => ({ id, audioText, visualText })) }));
   let local;
   assert.deepEqual(await enterSharedSession(ports, (doc, failed) => {
     const opened = openNativeEditor(ports, doc, failed, legacy ? legacyNativeState(doc) : undefined);
@@ -71,6 +72,12 @@ async function enter(t, view, legacy = false) {
   }
   function type(id, at, data) {
     place(id, at);
+    const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data });
+    host(id).dispatchEvent(event);
+    assert.equal(event.defaultPrevented, true);
+  }
+  function typeOn(id, data) {
+    assert.equal(document.activeElement, host(id));
     const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data });
     host(id).dispatchEvent(event);
     assert.equal(event.defaultPrevented, true);
@@ -116,7 +123,7 @@ async function enter(t, view, legacy = false) {
     assert.deepEqual(leaveRunningSharedSession(), { ok: true });
     assert.deepEqual(shape(currentDocument()), grown("Q!"));
   }
-  return { local, peer, cell, place, type, compose, receive, said, agree, carriesOn };
+  return { local, peer, cell, place, type, typeOn, caret: id => readCellSelection(cell(id)), compose, receive, said, agree, carriesOn };
 }
 
 const remove = f => { f.receive(f.peer.commands.removeRows(["r2"])); };
@@ -132,6 +139,62 @@ for (const view of ["Split", "Writer"]) {
       assert.deepEqual(f.said(), []);
     });
   }
+
+  for (const [label, at] of [["at the start", 0], ["in the middle", 4], ["at the end", 10]]) {
+    for (const how of ["composed", "typed"]) {
+      test(`${view}: typing goes on after a word ${how} ${label} of a removed beat`, async t => {
+        const f = await enter(t, view);
+        const word = how === "composed" ? f.compose("r2", at, at, "Zebra") : null;
+        if (!word) f.type("r2", at, "Zebra");
+        remove(f);
+        await tick();
+        if (word) word.end();
+        else flush();
+        await f.agree(kept("Zebra"));
+        assert.deepEqual(f.caret("r2"), { from: 5, to: 5 });
+        f.typeOn("r2", "-");
+        flush();
+        await f.carriesOn(kept("Zebra-"));
+        assert.deepEqual(f.said(), []);
+      });
+    }
+  }
+
+  test(`${view}: typing goes on after a word composed in an empty beat the co-writer removes`, async t => {
+    const f = await enter(t, view, false, [source[0], ["r2", "", ""], source[2]]), word = f.compose("r2", 0, 0, "Zebra");
+    remove(f);
+    await tick();
+    word.end();
+    await f.agree(kept("Zebra"));
+    f.typeOn("r2", "-");
+    flush();
+    await f.carriesOn(kept("Zebra-"));
+    assert.deepEqual(f.said(), []);
+  });
+
+  if (view === "Writer") for (const at of [0, 4]) test(`${view}: a paste made while composing at ${at} in a removed beat lands after the kept word`, async t => {
+    const f = await enter(t, view), word = f.compose("r2", at, at, "Zebra");
+    remove(f);
+    await tick();
+    const paste = new window.Event("paste", { bubbles: true, cancelable: true });
+    Object.defineProperty(paste, "clipboardData", { value: { types: ["text/plain"], files: [], getData: type => type === "text/plain" ? "PASTE" : "" } });
+    word.target.dispatchEvent(paste);
+    word.end();
+    await tick();
+    await tick();
+    flush();
+    await f.carriesOn(kept("ZebraPASTE"));
+    assert.deepEqual(f.said(), []);
+  });
+
+  test(`${view}: a word kept after moving to another field leaves the caret there`, async t => {
+    const f = await enter(t, view), title = document.getElementById(view === "Writer" ? "writer-title" : "doc-title");
+    f.compose("r2", 0, 0, "Zebra");
+    remove(f);
+    title.focus();
+    await f.agree(kept("Zebra"));
+    assert.equal(document.activeElement, title);
+  });
 
   test(`${view}: one Undo takes back a word kept from a removed beat and nothing else`, async t => {
     const f = await enter(t, view);
