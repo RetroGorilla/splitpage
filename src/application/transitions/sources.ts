@@ -1,10 +1,13 @@
 import type { LocalFileData } from "../files/local-file-access.ts";
+import type { OpeningProtection } from "./ports.ts";
+
 export interface DocumentOpening {
   readonly open: (opening: {
     readonly kind: "file";
     readonly handle: unknown;
     readonly file?: LocalFileData;
     readonly read?: () => Promise<LocalFileData | null>;
+    readonly protection?: OpeningProtection;
   }) => Promise<unknown>;
 }
 

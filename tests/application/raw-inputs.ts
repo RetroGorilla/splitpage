@@ -369,6 +369,7 @@ function storedRecordCard(c: Bag): boolean {
     (target.replyId === undefined || safeId(target.replyId)) && (target.beatId === undefined || safeId(target.beatId));
   if (target.list === "brollShots") return oneOf(target.field, ["name", "desc", "notes", "audioRef", "location"]);
   if (target.list === "thumbnails") return oneOf(target.field, ["name", "note"]);
+  if (target.list === "sections") return target.field === "name";
   return target.list === "titles" && target.field === "text";
 }
 

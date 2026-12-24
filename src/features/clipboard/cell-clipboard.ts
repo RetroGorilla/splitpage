@@ -3,6 +3,7 @@ import type { Attachment, AttachedCount, BrollScope, ClipboardPorts, OtherFileAt
 import { ATTACHABLE_FILE, VIDEO_FILE_EXT } from "../../../shared/video-path.ts";
 import type { CellInput, NormalizeOptions, Run } from "../../core/text/runs.ts";
 import type { VideoFiles, VideoPosterFrame } from "../../application/media/video-files.ts";
+import type { VideoLink } from "../../core/document/gallery.ts";
 import type { StoredImageRef } from "../../core/document/text-policy.ts";
 
 type ClipboardOptions = NormalizeOptions & {
@@ -20,6 +21,7 @@ export interface ClipboardMediaInput {
 export interface ClipboardMediaReader {
   frame?: ((file: File) => Promise<VideoPosterFrame | null>) | undefined;
   grant?: VideoFiles["grant"] | undefined;
+  record?: ((file: File, link: VideoLink, posterSha?: string) => void) | undefined;
   path?: ((file: File) => string | null) | undefined;
 }
 interface CellPasteResult {
@@ -450,15 +452,18 @@ export function readClipboardFiles(files: FileList | readonly File[] | null | un
       const at = video.path ? video.path(file) : null;
       if (at) item.path = at;
       attach.push(item);
-      if (video.grant) video.grant(file, { name: item.name, size: item.size, ...(at ? { location: { kind: "path", path: at } } : {}) });
-      if (!video.frame) return Promise.resolve();
+      const link: VideoLink = { name: item.name, size: item.size, poster: true, ...(at ? { location: { kind: "path", path: at } } : {}) };
+      video.grant?.(file, link);
+      if (!video.frame) { video.record?.(file, link); return Promise.resolve(); }
       return Promise.resolve(video.frame(file)).then(function (got) {
         if (got && got.duration) item.duration = got.duration;
         const rec = got && got.dataUrl ? (ports as CellClipboardPorts).pictures.internDataUrl(got.dataUrl) : null;
         if (!rec) return;
         (ports as CellClipboardPorts).pictures.persist([rec.sha256]);
         item.poster = rec;
-      }, function () {});
+      }, function () {}).finally(() => {
+        video.record?.(file, item.duration ? { ...link, duration: item.duration } : link, item.poster?.sha256);
+      });
     }
     if (type.indexOf("image/") !== 0) return Promise.resolve();
     skipImages = true;

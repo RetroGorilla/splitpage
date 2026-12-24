@@ -8,9 +8,11 @@ import { canonicalSourceJson } from "../document/load-ids.ts";
 import type { Clock, IdSource } from "../document/ports.ts";
 import { conflictRecordLabel, RECORD_CONFLICT_FIELD } from "../document/record-conflict.ts";
 import type { ConflictRecord } from "../document/record-conflict.ts";
+import type { SceneDocument } from "../document/scenes.ts";
 import { escapeHtml, storedImageHtml } from "../document/text-policy.ts";
 import { hasSetLength } from "../document/timing.ts";
 import { MERGED_GALLERY_FIELDS, galleryContentKey, mergeGallery } from "./gallery.ts";
+import { losesTypedScene } from "./scenes.ts";
 import { mergeTextField, refitCell, textFieldUnchanged } from "./text-field.ts";
 import type { TextMergeContext } from "./text-field.ts";
 
@@ -120,7 +122,7 @@ function isTextField(f: string): boolean {
   return !GALLERY_FIELDS[f] && f !== "imageRef";
 }
 
-type BeatLinks = { readonly comments?: unknown; readonly sections?: unknown };
+type BeatLinks = Partial<SceneDocument> & { readonly comments?: unknown };
 
 function linkedTo(doc: BeatLinks, id: unknown): string {
   const linked = (list: unknown, key: string) => (Array.isArray(list) ? list as unknown[] : [])
@@ -137,6 +139,13 @@ function pictureNames(row: unknown): string {
 }
 
 export function rowUnchanged(b: Readonly<Record<string, unknown>>, row: Readonly<Record<string, unknown>>, side: "mine" | "theirs", text: TextMergeContext,
+  docs: { readonly original: BeatLinks; readonly kept: BeatLinks; readonly other: BeatLinks }): boolean {
+  const { original, kept, other } = docs, otherSide = side === "mine" ? "theirs" : "mine";
+  return beatUnchanged(b, row, side, text, { original, kept }) && !losesTypedScene(original, kept, other, b.id, (before, item, doc) =>
+    beatUnchanged({ ...before }, { ...item }, doc === kept ? side : otherSide, text, { original, kept: doc }));
+}
+
+function beatUnchanged(b: Readonly<Record<string, unknown>>, row: Readonly<Record<string, unknown>>, side: "mine" | "theirs", text: TextMergeContext,
   docs: { readonly original: BeatLinks; readonly kept: BeatLinks }): boolean {
   if (pictureNames(b) !== pictureNames(row)) return false;
   if (rowContentEqual(b, row)) return true;
@@ -294,7 +303,7 @@ export function mergeRows(base: RowSide | null | undefined, mine: RowSide, their
   theirs.rows.forEach(function (t) {
     const b = baseRows[t.id], m = mineRows[t.id];
     if (!m) {
-      if (b && rowUnchanged(b, t, "theirs", ctx.text, { original: base ?? {}, kept: theirs })) return;
+      if (b && rowUnchanged(b, t, "theirs", ctx.text, { original: base ?? {}, kept: theirs, other: mine })) return;
       merged.push(oneSideCopy(t, "theirs", ctx.text));
       placed[t.id] = true;
       return;
@@ -306,7 +315,7 @@ export function mergeRows(base: RowSide | null | undefined, mine: RowSide, their
   mine.rows.forEach(function (m, idxInMine) {
     if (placed[m.id] || theirRows[m.id]) return;
     const b = baseRows[m.id];
-    if (b && rowUnchanged(b, m, "mine", ctx.text, { original: base ?? {}, kept: mine })) return;
+    if (b && rowUnchanged(b, m, "mine", ctx.text, { original: base ?? {}, kept: mine, other: theirs })) return;
     if (!b) stats.rowsAddedByMe++;
     let anchorIdx = -1;
     for (let k = idxInMine - 1; k >= 0; k--) {
@@ -412,7 +421,7 @@ export function conflictComment(c: MergeConflict, ports: CardPorts): MergeCommen
     : plain ? escapeHtml(c.mine || "").replace(/\n/g, "<br>")
     : (c.mine || "");
   return {
-    id: thread ? "cthread" + sha256Hex(JSON.stringify([record.id, record.replyId, c.mine || "", c.theirs || "", c.base])).slice(0, 24) : ports.ids.id("c"),
+    id: record && (thread || record.list === "sections") ? (thread ? "cthread" : "cscene") + sha256Hex(JSON.stringify([record.id, thread ? record.replyId : null, c.mine || "", c.theirs || "", c.base])).slice(0, 24) : ports.ids.id("c"),
     // why: Older readers treat unknown record cards as audio edits, so only the record carries the beat.
     rowId: thread ? null : c.rowId,
     field: image ? "visualImage" : c.field,

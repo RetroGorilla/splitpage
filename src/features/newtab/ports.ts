@@ -34,7 +34,7 @@ interface StarterChoice {
 
 export interface NewTabPorts {
   readonly entry: DocumentEntryAdmission;
-  readonly openingActivity: Pick<DocumentOpeningActivity, "track">;
+  readonly openingActivity: Pick<DocumentOpeningActivity, "track" | "protect">;
   readonly screen: () => ScreenState;
   readonly document: Pick<DocumentReader, "current">;
   readonly place: Pick<DocumentPlace, "home">;

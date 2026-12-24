@@ -29,6 +29,7 @@ export interface ShotHidingPorts {
 export interface ShotHiding {
   readonly on: () => boolean;
   readonly set: (on: boolean) => boolean;
+  readonly applyPreference: (on: boolean, elsewhere: boolean) => void;
   readonly hidden: (row: ShotRow) => boolean;
   readonly groups: <R extends ShotRow>(rows: readonly R[]) => ShotGroup<R>[];
   readonly inUse: () => string | null;
@@ -39,7 +40,7 @@ export interface ShotHiding {
   readonly clearGrace: (rowId: string) => void;
   readonly reveal: (rowId: string) => void;
   readonly expand: (ids: readonly string[]) => void;
-  readonly onHiding: (listener: () => void) => () => void;
+  readonly onHiding: (listener: (elsewhere: boolean) => void) => () => void;
   readonly dispose: () => void;
 }
 
@@ -48,14 +49,20 @@ export function createShotHiding(ports: ShotHidingPorts): ShotHiding {
   let used: string | null = null;
   const kept = new Set<string>();
   const timers = new Map<string, unknown>();
-  const listeners: (() => void)[] = [];
+  const listeners: ((elsewhere: boolean) => void)[] = [];
 
   function on(): boolean {
     return ports.flags.hideShot();
   }
 
-  function announce(): void {
-    listeners.slice().forEach(function (listener) { listener(); });
+  function announce(elsewhere = false): void {
+    listeners.slice().forEach(function (listener) { listener(elsewhere); });
+  }
+
+  function apply(on: boolean): void {
+    ports.flags.setHideShot(on);
+    if (on) expanded = new Set<string>();
+    kept.clear();
   }
 
   function hidden(row: ShotRow): boolean {
@@ -95,12 +102,15 @@ export function createShotHiding(ports: ShotHidingPorts): ShotHiding {
     set: function (next: boolean): boolean {
       const want = !!next;
       if (want === on()) return false;
-      ports.flags.setHideShot(want);
-      if (want) expanded = new Set<string>();
-      kept.clear();
+      apply(want);
       ports.remember(want);
       announce();
       return true;
+    },
+    applyPreference: function (value: boolean, elsewhere: boolean): void {
+      if (value === on()) return;
+      apply(value);
+      announce(elsewhere);
     },
     hidden: hidden,
     groups: function <R extends ShotRow>(rows: readonly R[]): ShotGroup<R>[] {
@@ -157,7 +167,7 @@ export function createShotHiding(ports: ShotHidingPorts): ShotHiding {
       ids.forEach(function (id) { if (id) expanded.add(id); });
       announce();
     },
-    onHiding: function (listener: () => void): () => void {
+    onHiding: function (listener: (elsewhere: boolean) => void): () => void {
       listeners.push(listener);
       return function () {
         const at = listeners.indexOf(listener);

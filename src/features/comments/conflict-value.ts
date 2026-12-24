@@ -14,7 +14,7 @@ interface ConflictCard {
   readonly titleValue?: string;
 }
 
-const RECORD_NAMES = { brollShots: "shot", titles: "title", thumbnails: "thumbnail", comments: "comment" } as const;
+const RECORD_NAMES = { brollShots: "shot", titles: "title", thumbnails: "thumbnail", sections: "scene", comments: "comment" } as const;
 
 export function commentBeat(card: { readonly field: string; readonly rowId: string }, comments?: readonly Pick<DocumentComment, "id" | "rowId">[]) {
   const record = conflictRecordOf({ ...card });
@@ -33,7 +33,7 @@ export function conflictValueOf(card: ConflictCard, sanitizeHtml: (html: string)
   return { kind: "text", html: card.emptyValue ? "" : sanitizeHtml(card.body) };
 }
 
-export function conflictBlocked(doc: Pick<BrollState, "rows" | "brollShots"> & { readonly packaging?: unknown; readonly comments?: unknown }, card: ConflictCard,
+export function conflictBlocked(doc: Pick<BrollState, "rows" | "brollShots"> & { readonly packaging?: unknown; readonly comments?: unknown; readonly sections?: unknown }, card: ConflictCard,
   readers: ProductionReaders, beatGone: () => boolean): string | null {
   const record = conflictRecordOf({ ...card });
   if (record) {

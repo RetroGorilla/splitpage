@@ -21,7 +21,7 @@ import { currentDocument, liveSession, projectedSession, runCommand, sessionStam
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
 import { nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 import { sharedUndoRoute, undoOwner } from "../bootstrap/wiring/undo.ts";
-import { openCommentsPanel, restoreConflictValue } from "../features/comments/comments.ts";
+import { armDeleteComment, openCommentsPanel, restoreConflictValue } from "../features/comments/comments.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -171,6 +171,7 @@ for (const name of ["A < B", "Harbour <wide>"]) {
 }
 const conflict = fields => ({ schema: 5, title: "Theirs", docId: "doc-" + crypto.randomUUID(),
   rows: [{ id: "r1", audioText: "Hello", visualText: "Wide", imageRef: ref("a"), imageName: "Theirs", moreImages: [{ imageRef: ref("b"), name: "Second" }] }],
+  sections: [{ id: "s1", name: "Porch", firstSceneId: "r1" }],
   brollShots: [newBrollShot("b1", { name: "City", origin: "list", notes: "Theirs" })],
   packaging: { thumbnails: [{ id: "k1", imageRef: ref("a"), name: "Hero", note: "Theirs", layers: {} }], titles: [{ id: "t1", text: "Theirs" }], pairs: [] },
   comments: [{ id: "c1", kind: "conflict", rowId: "r1", author: "Ada", body: "", createdAt: "2026-01-01T00:00:00Z", ...fields }] });
@@ -204,7 +205,9 @@ const CONFLICTS = {
   "thumbnail note": { fields: recordCard("thumbnails", "k1", "note", "Hero · Note"), label: "Before using your version of Hero · Note",
     read: doc => doc.packaging.thumbnails[0].note, value: "Mine", was: "Theirs" },
   "thumbnail name": { fields: recordCard("thumbnails", "k1", "name", "Hero · Name"), label: "Before using your version of Hero · Name",
-    read: doc => doc.packaging.thumbnails[0].name, value: "Mine", was: "Hero" }
+    read: doc => doc.packaging.thumbnails[0].name, value: "Mine", was: "Hero" },
+  "scene name": { fields: recordCard("sections", "s1", "name", "Porch · Scene name"), label: "Before using your version of Porch · Scene name",
+    read: doc => doc.sections[0].name, value: "Mine", was: "Porch" }
 };
 
 const gallery = () => rowSlots(currentDocument().rows[0]).map(slot => slot.ref.sha256);
@@ -279,6 +282,24 @@ for (const format4 of [true, false]) test((format4 ? "Format 4" : "legacy") + " 
   assert.deepEqual(currentDocument().comments.map(comment => comment.id), ["c1"]);
   assert.deepEqual(show.mock.calls.map(call => call.arguments.slice(0, 2)), [["That shot no longer exists.", "warn"]]);
   assert.deepEqual(commentEntries(captureExportDocument()).map(({ location, body }) => [location, body]), [["B-roll · City · Note", "Mine"]]);
+});
+
+for (const format4 of [true, false]) test((format4 ? "Format 4" : "legacy") + " keeps the card of a scene that is gone, names its place and can dismiss it", async t => {
+  openSolo(t, conflict(recordCard("sections", "gone", "name", "Porch · Scene name")), { format4 });
+  const show = t.mock.method(notices, "show", () => {});
+  openCommentsPanel();
+  assert.equal(document.querySelector("#comments-list .comment-loc").textContent, "Scenes");
+  restoreConflictValue("c1");
+  await tick();
+  assert.deepEqual(currentDocument().comments.map(comment => comment.id), ["c1"]);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments.slice(0, 2)), [["That scene no longer exists.", "warn"]]);
+  assert.deepEqual(commentEntries(captureExportDocument()).map(({ location, body }) => [location, body]), [["Scenes · Porch · Scene name", "Mine"]]);
+  const remove = () => document.querySelector('#comments-list .comment-card[data-id="c1"] [data-action="delete-comment"]');
+  armDeleteComment(remove(), "c1");
+  armDeleteComment(remove(), "c1");
+  assert.deepEqual([currentDocument().comments.length, currentDocument().sections[0].name], [0, "Porch"]);
+  assert.equal(undo().ok, true);
+  assert.deepEqual(currentDocument().comments.map(comment => comment.id), ["c1"]);
 });
 
 for (const format4 of [true, false]) for (const [field, label] of [["name", "Name"], ["desc", "Description"]]) {

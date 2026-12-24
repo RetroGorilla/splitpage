@@ -392,6 +392,10 @@
       "kind": "entry",
       "count": 1
     },
+    "features/rows/beats.ts#showArchive:next.capability.edit": {
+      "kind": "bookkeeping",
+      "count": 2
+    },
     "features/settings/settings.ts#applyChange:given.capability.autosave": {
       "kind": "bookkeeping",
       "count": 1
@@ -508,6 +512,10 @@
     },
     "bootstrap/wiring/ports/session-merge.ts#sessionMergeOwnerPorts:[capability]entryCapabilities": {
       "kind": "entry",
+      "count": 1
+    },
+    "bootstrap/wiring/rows.ts#mountBeatsFeature:[capability]capabilities": {
+      "kind": "bookkeeping",
       "count": 1
     },
     "bootstrap/wiring/session-effects.ts#sessionEffects:[capability]capabilities": {
