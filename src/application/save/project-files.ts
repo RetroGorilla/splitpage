@@ -81,8 +81,8 @@ export function createProjectFiles(ports: ProjectFilesPorts) {
 
   const services: ProjectFileServices = {
     migrateRows: ports.entry,
-    migrateDocument: function (raw, origin, onGalleryOverflow) {
-      return ports.deferred.prepareDocument(raw, { ...origin, readingSpeed: ports.preferences.defaultWpm() }, onGalleryOverflow);
+    migrateDocument: function (raw, origin, onGalleryOverflow, pictures) {
+      return ports.deferred.prepareDocument(raw, { ...origin, readingSpeed: ports.preferences.defaultWpm() }, onGalleryOverflow, pictures);
     },
     sanitizeHtml: ports.text.sanitizeHtml,
     tagFieldOccurrences: ports.deferred.tagOccurrences,

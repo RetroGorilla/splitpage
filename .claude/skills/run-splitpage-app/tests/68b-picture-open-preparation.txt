@@ -1,0 +1,18 @@
+open
+wait window.__splitpageFormats && document.querySelector('#rows .row')
+eval window.F=window.__splitpageFormats;window.B=window.__blobsTest;window.oldTitle=F.state().title;true
+eval window.url=(()=>{const canvas=document.createElement('canvas');canvas.width=12;canvas.height=10;const ctx=canvas.getContext('2d');ctx.fillStyle='seagreen';ctx.fillRect(1,1,8,8);return canvas.toDataURL();})();true
+eval (async()=>{window.bytes=Uint8Array.from(atob(url.split(',')[1]),x=>x.charCodeAt(0));window.hash=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',bytes)),b=>b.toString(16).padStart(2,'0')).join('');return true;})()
+eval window.bad='f'.repeat(64);window.raw={schema:2,paragraphsDecided:true,docId:'d0123456789abcdef0123456789abcdef',title:'Pictures checked',rows:[{id:'ok',visualImage:url,audioText:'Picture'},{id:'broken',visualImage:url+'?',audioText:'Broken'},{id:'missing',audioText:'Missing',imageRef:{sha256:bad,width:12,height:10,mime:'image/png'}}]};window.file=new File([JSON.stringify(raw)],'pictures.splitpage');true
+eval window.digest=crypto.subtle.digest.bind(crypto.subtle);window.hold=new Promise(resolve=>window.release=resolve);window.digests=0;crypto.subtle.digest=async (...args)=>{if(args[1].byteLength===bytes.length){digests++;await hold;}return digest(...args);};window.opening=F.openFile(file);true
+wait digests > 0
+expect F.state().title === oldTitle && !B.has(hash)
+eval release();opening
+expect F.state().title === 'Pictures checked' && B.has(hash)
+expect F.state().rows[0].imageRef.sha256 === hash && F.state().rows[1].imageRef === null
+expect F.state().rows[2].imageRef.sha256 === bad && !B.has(bad)
+wait document.querySelector('#rows .row[data-id="ok"] img')?.naturalWidth === 12
+eval window.md = new File([F.buildMarkdown()], 'pictures.md');window.beforeMd=digests;F.openFile(md)
+expect digests > beforeMd && F.state().rows[0].imageRef.sha256 === hash
+eval Object.defineProperty(crypto,'subtle',{value:undefined});F.openFile(file)
+expect F.state().rows[0].imageRef.sha256 === hash && F.state().rows[1].imageRef === null && !B.has(bad)

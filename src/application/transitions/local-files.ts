@@ -79,7 +79,7 @@ async function openProjectFile(file: LocalFileData | null | undefined, handle: L
       }
       if (!active) return false;
     }
-    parsed = await parseProjectFileState(file, handle);
+    parsed = await parseProjectFileState(file, handle, () => active);
     if (!active) return false;
     if (!before.length && !ports.writes.inFlight().length) break;
     again = await writtenSince(handle, before);

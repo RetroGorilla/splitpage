@@ -1,9 +1,9 @@
 import { normalizeImageRef } from "../../../shared/blob-policy.ts";
 import { ATTACHABLE_FILE, VIDEO_FILE_EXT, bundledNameProblem, isStoredVideoPath } from "../../../shared/video-path.ts";
-import { rowImage } from "./media.ts";
+import { ingestStoredImage, rowImage } from "./media.ts";
 import type { StoredImageRef } from "./text-policy.ts";
 import type { ImageRef, ImageSource } from "./ports.ts";
-import { cappedLongText, codePointPrefix, graphemeSafePrefix, plainText, safeHref, safeImageSrc, settledNames } from "./text-policy.ts";
+import { cappedLongText, codePointPrefix, graphemeSafePrefix, plainText, safeHref, settledNames } from "./text-policy.ts";
 
 export type VideoLocation = { kind: "path"; path: string } | { kind: "bundled"; name: string };
 
@@ -156,8 +156,7 @@ export function normalizeMarks(list: unknown): Mark[] {
 function normalizeAnnotation(input: unknown, flat: ImageRef | null | undefined, images: ImageSource): { imageRef: ImageRef; marks: Mark[] } | null {
   if (!input || typeof input !== "object" || Array.isArray(input) || !flat) return null;
   const a = input as AnnotationInput;
-  const legacy = safeImageSrc(a.visualImage);
-  const rec = legacy ? images.fromDataUrl(legacy) : null;
+  const rec = ingestStoredImage(a.visualImage, images);
   const ref: ImageRef | null = rec || normalizeImageRef(a.imageRef);
   if (!ref || ref.sha256 === flat.sha256) return null;
   const marks = normalizeMarks(a.marks);
@@ -371,8 +370,7 @@ function normalizeGalleryItem(input: unknown, images: ImageSource, files: VideoL
   onLinkOverflow?: (kept: number, dropped: number) => void): GalleryItem | null {
   if (!input || typeof input !== "object" || Array.isArray(input)) return null;
   const it = input as GalleryItemInput;
-  const legacy = safeImageSrc(it.visualImage);
-  const rec = legacy ? images.fromDataUrl(legacy) : null;
+  const rec = ingestStoredImage(it.visualImage, images);
   const ref: ImageRef | null = rec || normalizeImageRef(it.imageRef);
   const all = readVideoLinks(it.links, true, linkCeiling, onLinkOverflow);
   all.forEach(function (l) { if (isAttachment(l)) files.push(l); });
@@ -628,8 +626,7 @@ export function migrateGallery(r: GalleryRow, images: ImageSource, { limitMalfor
 }
 
 export function normalizeRowGallery(row: GalleryRow, images: ImageSource, options?: GalleryMigrationOptions): number {
-  const legacyImage = safeImageSrc(row.visualImage);
-  const interned = legacyImage ? images.fromDataUrl(legacyImage) : null;
+  const interned = ingestStoredImage(row.visualImage, images);
   row.imageRef = interned || normalizeImageRef(row.imageRef) || null;
   delete row.visualImage;
   return migrateGallery(row, images, options);

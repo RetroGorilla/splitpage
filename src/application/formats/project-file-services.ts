@@ -1,6 +1,7 @@
 import type { DocumentOrigin } from "../../core/migrate.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import type { GalleryOverflow, ReportGalleryOverflow } from "../../core/document/gallery.ts";
+import type { PreparedImageLookup } from "../../core/document/media.ts";
 
 export interface OpenedProjectState {
   readonly state: ValidatedDocument;
@@ -21,7 +22,7 @@ export interface InertPage {
 
 export interface ProjectFileServices {
   readonly migrateRows: (raw: unknown) => ValidatedDocument;
-  readonly migrateDocument: (raw: unknown, origin: DocumentOrigin, onGalleryOverflow?: ReportGalleryOverflow) => ValidatedDocument;
+  readonly migrateDocument: (raw: unknown, origin: DocumentOrigin, onGalleryOverflow?: ReportGalleryOverflow, pictures?: PreparedImageLookup) => ValidatedDocument;
   readonly sanitizeHtml: (html: string) => string;
   readonly tagFieldOccurrences: (html: string, phrase: string, cat: string, name: string, countOnly: boolean) => { readonly hits: number; readonly html: string };
   readonly inertBody: (html: string) => InertPage;

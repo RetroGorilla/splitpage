@@ -70,7 +70,7 @@
     {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript","lines":808},
     {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript > outcome > (callback of enterSharedSession)","lines":573},
 
-    {"file":"src/core/document/gallery.ts","lines":1150},
+    {"file":"src/core/document/gallery.ts","lines":1147},
 
     {"file":"src/core/flow/flow.ts","lines":1311},
 
