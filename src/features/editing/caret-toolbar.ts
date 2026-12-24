@@ -40,17 +40,19 @@ type Realm = Window & typeof globalThis;
 
 const GAP = 8;
 const EDGE = 8;
-const NUDGE = 6;
 const LINE = 28;
 const NAVIGATION = /^(Arrow(Up|Down|Left|Right)|Home|End|Page(Up|Down))$/;
 
-export function toolbarSpot(anchor: CaretAnchor, width: number, height: number, room: ToolbarRoom): ToolbarSpot {
-  const left = Math.max(room.left + EDGE, Math.min(anchor.left - NUDGE, room.right - width - EDGE));
-  const above = anchor.top - GAP - height;
+export function toolbarSpot(anchor: CaretAnchor, box: ToolbarRoom, width: number, height: number, room: ToolbarRoom): ToolbarSpot {
+  const left = Math.max(room.left + EDGE, Math.min(box.left, room.right - width - EDGE));
+  const above = box.top - height;
   if (above >= room.top + EDGE) return { left, top: above, below: false };
-  const below = anchor.bottom + GAP;
-  if (below + height <= room.bottom - EDGE) return { left, top: below, below: true };
-  return { left, top: room.top + EDGE, below: false };
+  const pinned = room.top + EDGE;
+  if (pinned + height + GAP <= anchor.top) return { left, top: pinned, below: false };
+  const fits = (top: number): boolean => top + height <= room.bottom - EDGE;
+  if (fits(box.bottom + GAP)) return { left, top: box.bottom + GAP, below: true };
+  if (fits(anchor.bottom + GAP)) return { left, top: anchor.bottom + GAP, below: true };
+  return { left, top: pinned, below: false };
 }
 
 export function typingAfter<C>(typing: C | null, signal: ToolbarSignal<C>): C | null {
@@ -166,7 +168,7 @@ export function mountCaretToolbar(mount: CaretToolbarMount): () => void {
     bar.style.maxWidth = Math.max(0, room.right - 2 * EDGE) + "px";
     bar.style.setProperty("--caret-max-height", Math.max(0, room.bottom - room.top - 2 * EDGE) + "px");
     bar.toggleAttribute("data-caret-scroll", bar.scrollHeight > bar.clientHeight);
-    const spot = toolbarSpot(anchor, bar.offsetWidth, bar.offsetHeight, room);
+    const spot = toolbarSpot(anchor, origin, bar.offsetWidth, bar.offsetHeight, room);
     bar.style.setProperty("--caret-x", Math.round(spot.left - origin.left) + "px");
     bar.style.setProperty("--caret-y", Math.round(spot.top - origin.top) + "px");
     bar.toggleAttribute("data-caret-below", spot.below);

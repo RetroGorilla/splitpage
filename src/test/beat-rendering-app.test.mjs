@@ -99,7 +99,7 @@ test("renumbering keeps controls and labels attached to their beat", async () =>
   const gutter = part("b", ".gutter");
   const cell = part("b", ".cell-editable");
   const check = n => {
-    assert.equal(number("b"), "A" + n);
+    assert.equal(number("b"), "A." + n);
     assert.equal(part("b", ".row-more").getAttribute("aria-label"), "Beat A." + n + " actions");
     assert.equal(part("b", ".row-menu").getAttribute("aria-label"), "Beat A." + n);
     assert.equal(part("b", ".status-btn").getAttribute("aria-label"), "Beat A." + n + " status: To do. Change status");
@@ -153,7 +153,7 @@ test("a status or edit-mark change that comes with a new number repaints the who
   const gutters = new Map(IDS.map(id => [id, part(id, ".gutter")]));
   adoptReplacement(migrateRows({ schema: 2, title: "Render",
     rows: beats(["f", "a", "b", "c", "d", "e"], { b: { status: "shot" }, c: stamp }) }));
-  assert.deepEqual(IDS.map(number), ["A2", "A3", "A4", "A5", "A6", "A1"]);
+  assert.deepEqual(IDS.map(number), ["A.2", "A.3", "A.4", "A.5", "A.6", "A.1"]);
   assert.deepEqual(IDS.filter(id => part(id, ".gutter") !== gutters.get(id)), ["b", "c"]);
   assert.ok(row("b").classList.contains("is-shot"));
   assert.ok(part("b", ".status-check"));
@@ -179,7 +179,7 @@ for (const control of [".row-more", ".status-btn"]) {
     let blurs = 0;
     button.addEventListener("blur", () => { blurs++; });
     run(moveBeatCommand("a", "f", true));
-    assert.equal(number("c"), "A2");
+    assert.equal(number("c"), "A.2");
     assert.ok(document.activeElement === button);
     assert.equal(blurs, 0);
     assert.match(button.getAttribute("aria-label"), /^Beat A\.2 /);
@@ -208,7 +208,7 @@ test("Move down from an open menu closes it and returns focus to the moved beat'
   item.focus();
   item.click();
   assert.deepEqual(order().slice(0, 3), ["a", "c", "b"]);
-  assert.equal(number("b"), "A3");
+  assert.equal(number("b"), "A.3");
   assert.equal(document.querySelectorAll("#rows .row-menu:not([hidden])").length, 0);
   assert.ok(document.activeElement === part("b", ".row-more"));
 });
@@ -235,7 +235,7 @@ test("turning read-only while beats are renumbered locks the cells and keeps the
   const gutters = new Map(IDS.map(id => [id, part(id, ".gutter")]));
   t.mock.method(edits, "allowed", () => false);
   adoptReplacement(migrateRows({ schema: 2, title: "Render", rows: beats(["f", "a", "b", "c", "d", "e"]) }));
-  assert.deepEqual(IDS.map(number), ["A2", "A3", "A4", "A5", "A6", "A1"]);
+  assert.deepEqual(IDS.map(number), ["A.2", "A.3", "A.4", "A.5", "A.6", "A.1"]);
   for (const id of IDS) {
     assert.ok(part(id, ".gutter") === gutters.get(id));
     assert.notEqual(part(id, ".cell-editable").getAttribute("contenteditable"), "true");
@@ -254,7 +254,7 @@ async function share(t) {
 test("a co-writer's split and join keep renumbered gutters and match a fresh render", async t => {
   await share(t);
   const peer = window.__sharedTest.nativePeer;
-  for (const [step, act, n] of [["split", () => peer.split("a", 2), "A4"], ["join", () => peer.join(order()[1], "a"), "A3"]]) {
+  for (const [step, act, n] of [["split", () => peer.split("a", 2), "A.4"], ["join", () => peer.join(order()[1], "a"), "A.3"]]) {
     const gutters = new Map(["b", "c", "d", "e", "f"].map(id => [id, part(id, ".gutter")]));
     assert.equal(act().kind, "written", step);
     await settle();
@@ -271,7 +271,7 @@ test("a co-writer renumbering the armed beat keeps its button armed, and the sec
   menuItem("c", "delete-row").click();
   assert.equal(window.__sharedTest.nativePeer.split("a", 2).kind, "written");
   await settle();
-  assert.equal(number("c"), "A4");
+  assert.equal(number("c"), "A.4");
   assert.equal(deleteConfirmation().armedId("row"), "c");
   const button = menuItem("c", "delete-row");
   assert.equal(button.classList.contains("armed"), true);

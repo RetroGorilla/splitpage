@@ -443,7 +443,7 @@ function commentLocationHtml(rowId: string, field: string, archived = false) {
   const idx = (ports as CommentsRuntimePorts).document.read(function (doc) { return rowIndexOf(doc, rowId); });
   const fieldLabel = field === "audioText" ? "Audio" : field === RECORD_CONFLICT_FIELD ? "Comments" : "Visual";
   if (idx === -1) return (archived ? "Archived beat · " : "Deleted beat · ") + fieldLabel;
-  return 'Beat <span class="comment-loc-num">' + numberHtml((ports as CommentsRuntimePorts).document.numbering().beats[rowId]?.full ?? "") + '</span> · ' + fieldLabel;
+  return '<span class="sr-only">Beat </span><span class="comment-loc-num">' + numberHtml((ports as CommentsRuntimePorts).document.numbering().beats[rowId]?.full ?? "") + '</span> · ' + fieldLabel;
 }
 
 function commentThreadNumbers() {

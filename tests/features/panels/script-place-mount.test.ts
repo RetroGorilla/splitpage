@@ -57,6 +57,18 @@ for (const event of ["wheel", "touchmove", "keydown"]) {
   });
 }
 
+test("script place: a held place can be put back at once and names the beat it keeps", () => {
+  const h = setup();
+  const owner = h.mount();
+  assert.equal(owner.putScriptPlace(), null);
+  owner.holdScriptPlace();
+  h.shift();
+  assert.equal(owner.putScriptPlace(), h.el("rows").firstElementChild);
+  assert.deepEqual(h.calls, [{ name: "scroll", args: [0, 20] }]);
+  owner.dispose();
+  h.window.close();
+});
+
 test("script place: opening records the gutter and dispose cancels an active animation", () => {
   const h = setup();
   const owner = h.mount();
