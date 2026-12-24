@@ -3303,7 +3303,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
           return;
         }
       }
-      const deletedInto = heading && inputType === "deleteContentForward" && commandInput && emptiedDelete(heading);
+      const deletedInto = heading && /^delete(Content|Word)Forward$/.test(inputType ?? "") && commandInput && emptiedDelete(heading);
       if (deletedInto) { removeEmptiedHeading(deletedInto, "below"); return; }
       if (writer && input && commandInput && !draft && !sharedSession() && input.getTargetRanges?.().length &&
         (mark || /^delete(Content|Word)(Backward|Forward)$/.test(input.inputType))) {

@@ -214,7 +214,7 @@ export function createNativeEditorStructure({ native, session, input, paintedMem
           if (!records) return owner.refuse(UNAVAILABLE);
           const at = beatPos(intent.id, 0), range = { anchor: at, head: at };
           const edit = writerEditPlan(doc, {
-            rows: next.rows, sections: scenesInOrder(next), removedComments: [], selection: range, ops: []
+            rows: next.rows, sections: scenesInOrder(next)?.map(scene => ({ ...scene, name: storedSceneName(doc, scene.id) ?? scene.name })), removedComments: [], selection: range, ops: []
           }, range, writerFlowPorts);
           const first = plan.changes.rowsInserted[0];
           if (!edit || !first || !edit.create.some(row => row.id === first)) return owner.refuse(UNAVAILABLE);

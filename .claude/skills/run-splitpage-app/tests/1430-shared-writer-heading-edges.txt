@@ -21,6 +21,13 @@ key ctrl Backspace
 expect head().kind === 'beat' && head().offset === 0 && soloScenes() === '' && soloWords() === 'Above|Title|Body' && !warn()
 key ctrl KeyZ
 expect soloScenes() === 'Title@b' && soloTexts() === 'a:Above|b:Body' && !warn()
+eval W.place({anchor:hp(0),head:hp(5)})
+key Backspace
+expect shown().textContent === '' && soloScenes() === 'Title@b'
+key ctrl Delete
+expect !shown() && soloScenes() === '' && soloTexts() === 'a:Above|b:Body' && head().rowId === 'b' && head().offset === 0 && !warn()
+key ctrl KeyZ
+expect soloScenes() === 'Title@b' && soloTexts() === 'a:Above|b:Body'
 key Escape
 wait !W.on()
 eval S.enter()
@@ -48,6 +55,13 @@ expect head().kind === 'heading' && head().offset === 0 && scenes() === 'Title@b
 eval at(hp(0))
 key ctrl Backspace
 expect head().kind === 'beat' && head().offset === 0 && scenes() === '' && words() === 'Above|Title|Body' && !warn()
+key ctrl KeyZ
+expect scenes() === 'Title@b' && texts() === 'a:Above|b:Body' && !warn()
+eval W.place({anchor:hp(0),head:hp(5)})
+key Backspace
+expect shown().textContent === '' && scenes() === 'Title@b'
+key ctrl Delete
+expect !shown() && scenes() === '' && texts() === 'a:Above|b:Body' && head().rowId === 'b' && head().offset === 0 && !warn()
 key ctrl KeyZ
 expect scenes() === 'Title@b' && texts() === 'a:Above|b:Body' && !warn()
 expect agree() && W.check().length === 0
