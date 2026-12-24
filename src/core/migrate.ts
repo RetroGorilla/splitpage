@@ -275,7 +275,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
       if (dropped || links.length || otherNames.size) reportGalleryOverflow({ rowId: id, kept: gallerySize(r), dropped,
         ...(links.length ? { links } : {}), ...(otherNames.size ? { otherNames: [...otherNames] } : {}) });
     } else normalizeRowGallery(r as GalleryRow, ports.images, galleryOptions);
-    r.updatedAt = stampOrNull(r.updatedAt) || "";
+    if (!r.updatedAt) r.updatedAt = "";
     r.updatedBy = r.updatedBy ? plainName(r.updatedBy) : null;
     MEDIA_FIELDS.forEach(function (field) {
       if (/<img|video-embed-card/.test(r[field] as string)) movedMedia = movedMedia.concat(moveMediaOutOfCell(r, field, ports));

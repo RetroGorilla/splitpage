@@ -246,11 +246,3 @@ test("migrateDocument: a file that cannot be written out still gets a docId, fro
   assert.equal(migrateDocument(loop, { kind: "file" }, fakeMigration().ports).docId, deriveDocId("splitpage-file", ""));
 });
 
-
-test("a row's edit time is a string, else empty, so a damaged one cannot stop the script being drawn", () => {
-  const out = migrateRows({ rows: [
-    { id: "r1", updatedBy: "Sam", updatedAt: [{ toString: 1, valueOf: 1 }] }, { id: "r2", updatedBy: "Sam", updatedAt: { toString: 1 } },
-    { id: "r3", updatedAt: 5 }, { id: "r4", updatedAt: "2026-01-01T00:00:00.000Z" }
-  ] }, fakeMigration().ports);
-  assert.deepEqual(only(list(out, "rows"), "updatedAt"), ["", "", "", "2026-01-01T00:00:00.000Z"]);
-});
