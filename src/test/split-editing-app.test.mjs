@@ -13,6 +13,7 @@ import { adoptReplacement, currentDocument } from "../bootstrap/wiring/session-o
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
 import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
+import { domToPos } from "../features/common/cell-dom.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
 
 window.Element.prototype.scrollBy = () => {};
@@ -174,7 +175,11 @@ for (const mode of MODES) for (const view of ["Split", "Writer"]) for (const [ke
 
 async function drag(t, source, target, at, keys = {}, during = () => {}) {
   const [sourceId, sourceField, from, to] = source, [targetId, targetField] = target;
-  const cell = caretIn(sourceId, sourceField, from, to);
+  const cell = caretIn(sourceId, sourceField, Math.min(from, to), Math.max(from, to));
+  if (from > to) {
+    const { startContainer, startOffset, endContainer, endOffset } = document.getSelection().getRangeAt(0).cloneRange();
+    document.getSelection().setBaseAndExtent(endContainer, endOffset, startContainer, startOffset);
+  }
   cell.dispatchEvent(new window.Event("dragstart", { bubbles: true, cancelable: true }));
   await during();
   const under = splitCell(targetId, targetField), before = document.caretRangeFromPoint;
@@ -211,6 +216,25 @@ for (const mode of MODES) for (const field of FIELDS) for (const [name, at, expe
   assert.deepEqual(texts(field), ["One two three four"]);
   assert.deepEqual(told, []);
 });
+
+for (const mode of MODES) for (const field of FIELDS) for (const [way, from, to] of [["left to right", 4, 8], ["right to left", 8, 4]]) {
+  test(`${mode} Split ${field}: Undo after a drag brings back a selection made ${way}`, async t => {
+    const told = await open(t, mode, field, ["One two three", "After"]);
+    await drag(t, ["r1", field, from, to], ["r2", field], 5);
+    await settle();
+    assert.deepEqual(texts(field), ["One three", "Aftertwo "]);
+    if (mode === "shared") assert.equal(shared.nativePeer.type("r1", 0, "Peer ", field).kind, "written");
+    await settle();
+    press("z", { ctrlKey: true });
+    await settle();
+    const typed = mode === "shared" ? 5 : 0, cell = splitCell("r1", field), selection = document.getSelection();
+    assert.deepEqual(texts(field), [(typed ? "Peer " : "") + "One two three", "After"]);
+    assert.equal(selection.toString(), "two ");
+    assert.deepEqual([domToPos(cell, selection.anchorNode, selection.anchorOffset), domToPos(cell, selection.focusNode, selection.focusOffset)],
+      [from + typed, to + typed]);
+    assert.deepEqual(told, []);
+  });
+}
 
 for (const mode of MODES) test(`${mode} Split: Ctrl+drag copies the words without the row's tint`, async t => {
   await open(t, mode, "audioText", ["One two three four"]);
