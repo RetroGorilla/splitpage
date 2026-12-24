@@ -7,7 +7,7 @@ import { tagPanelActions as panelDefinitions } from "../../features/tags/actions
 import * as tagPanelCommands from "../../application/tag-panel-commands.ts";
 import { installTagPanelCommands } from "../../application/tag-panel-commands.ts";
 import { documentReader as portDocument, documentLifetime as portLifetime } from "./ports/document.ts";
-import { edits as portEdits, focus as portFocus, productionSelection as portSelection, undoControl as portUndo } from "./ports/editing.ts";
+import { edits as portEdits, focus as portFocus, productionSelection as portSelection, notifiedUndo as portUndo } from "./ports/editing.ts";
 import { sharedRecordCommands } from "./ports/shared-commands.ts";
 import { text as portText } from "./ports/text.ts";
 import { production as portProduction, deletion as portDeletion, tagPanelState as portView } from "./ports/production.ts";
@@ -24,6 +24,7 @@ import { runFromButton } from "./ports/actions.ts";
 import { mountTagEntityContainer, mountTags } from "../../features/tags/mount.ts";
 import { captureOperation, stillOwns } from "./transition-owners.ts";
 import { cssAttr } from "../../features/common/dom.ts";
+import { watchNoteLimit } from "../../features/common/note-limit.ts";
 import {
   acceptTagGhost,
   acceptUntaggedMention,
@@ -186,6 +187,7 @@ export function mountTagsFeature(): ReturnType<typeof mountTags> {
     return mountTags({ window: window, ports: ports });
   }, function (owner) {
     return [
+      function () { return watchNoteLimit(document, message => portNotices.show(message, "warn")); },
       function () { return currentPlainTags()?.mountEditing() ?? (() => {}); },
       function () { return routeRootClick("tags-jump", function (e) { return owner.jumpClick(e); }); },
       function () { return routeRootClick("tags", function (e) { return owner.click(e); }); },

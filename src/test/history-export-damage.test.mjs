@@ -489,3 +489,21 @@ test("desktop export rejects an unavailable list instead of treating it as empty
   h.bridge.historyList = async () => { throw new Error("unavailable"); };
   await assert.rejects(h.owner.exportHistoryAll(), /history|export/i);
 });
+
+for (const kind of ["memory", "idb"]) test(`an export holds the versions ${kind} storage refused, and importing it brings them back`, async (t) => {
+  const { owner, storage } = await harness(t, kind, [good], {}, { older: { snapshots: [], expiresAt: 100000 } });
+  storage.controls.injectFault("quota-always");
+  const only = "d" + "c".repeat(32);
+  const unstored = (id, words) => owner.captureSnapshot(words, { docId: id, title: words, rows: [{ id: "r1", audioText: words, imageRef: { sha256: image, mime: "image/png", width: 1, height: 1 } }] });
+  for (const made of [unstored(docId, "Not stored here"), unstored(only, "Only in this window")]) assert.equal((await made.done).stored, false);
+  const out = await owner.exportHistoryAll();
+  assert.equal(out.omittedSnapshots, undefined);
+  assert.deepEqual(out.docs.map((doc) => [doc.docId, doc.snapshots.map((snap) => snap.meta.label)]).sort(),
+    [[docId, ["Not stored here", "Intact"]], [only, ["Only in this window"]]]);
+  assert.equal(out.docs.find((doc) => doc.docId === only).title, "Only in this window");
+  assert.ok(out.blobs[image], "the pictures of an unstored version go with it");
+  const next = await harness(t, "memory", []);
+  const result = await next.owner.importHistoryBundle(JSON.parse(JSON.stringify(out)));
+  assert.deepEqual([result.added, result.failed], [3, 0]);
+  assert.deepEqual((await next.owner.listDocHistory(only)).entries.map((entry) => entry.label), ["Only in this window"]);
+});

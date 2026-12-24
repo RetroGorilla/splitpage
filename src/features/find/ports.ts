@@ -13,7 +13,11 @@ import type { WriterFindAccess, WriterSearchMatch } from "../common/writer-find.
 import type { HeldFocusSelection } from "../common/held-focus.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 
-export type FindNativeReplace = ((index: number | null, text: string) => number | null) & {
+export type FindNativeReplace = ((index: number | null, text: string) => {
+  readonly changed: number;
+  readonly left: number;
+  readonly reason: string;
+} | null) & {
   readonly hold?: (index: number) => void;
   readonly indexIn?: (index: number, matches: readonly WriterSearchMatch[]) => number;
 };

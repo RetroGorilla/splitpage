@@ -1,8 +1,35 @@
 open
 wait document.querySelectorAll('#rows .row').length > 0
-eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.warn=()=>document.querySelector('#toast-host .toast.warn:not(.is-leaving)')!==null;window.clr=()=>{document.querySelectorAll('#toast-host .toast').forEach(t=>t.dismiss());return true};window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.hp=n=>({kind:'heading',sceneId:'s',offset:n});window.bp=(id,n)=>({kind:'beat',rowId:id,offset:n});window.at=p=>W.place({anchor:p,head:p});window.head=()=>W.selection().head;window.shown=()=>document.querySelector('#writer-doc .wr-heading[data-scene="s"]');window.scenes=()=>(S.read().app.sections||[]).map(s=>s.name+'@'+s.firstSceneId).join();window.texts=()=>S.read().app.rows.map(r=>r.id+':'+r.audioText).join('|');window.doc=()=>new File([JSON.stringify({schema:2,title:'Heading edges',paragraphsDecided:true,rows:[{id:'a',audioText:'Above',visualText:''},{id:'b',audioText:'Body',visualText:'Desk',status:'shot'}],sections:[{id:'s',name:'Title',firstSceneId:'b'}]})],'heading-edges.splitpage');true
+eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;window.W=window.__writerFlowTest;window.warn=()=>document.querySelector('#toast-host .toast.warn:not(.is-leaving)')!==null;window.clr=()=>{document.querySelectorAll('#toast-host .toast').forEach(t=>t.dismiss());return true};window.agree=()=>JSON.stringify(S.read().app)===JSON.stringify(S.read().peer);window.hp=n=>({kind:'heading',sceneId:'s',offset:n});window.bp=(id,n)=>({kind:'beat',rowId:id,offset:n});window.at=p=>W.place({anchor:p,head:p});window.head=()=>W.selection().head;window.shown=()=>document.querySelector('#writer-doc .wr-heading[data-scene="s"]');window.scenes=()=>(S.read().app.sections||[]).map(s=>s.name+'@'+s.firstSceneId).join();window.words=()=>S.read().app.rows.map(r=>r.audioText).join('|');window.soloScenes=()=>(F.state().sections||[]).map(s=>s.name+'@'+s.firstSceneId).join();window.soloTexts=()=>F.state().rows.map(r=>r.id+':'+r.audioText).join('|');window.soloWords=()=>F.state().rows.map(r=>r.audioText).join('|');window.texts=()=>S.read().app.rows.map(r=>r.id+':'+r.audioText).join('|');window.doc=()=>new File([JSON.stringify({schema:2,title:'Heading edges',paragraphsDecided:true,rows:[{id:'a',audioText:'Above',visualText:''},{id:'b',audioText:'Body',visualText:'Desk',status:'shot'}],sections:[{id:'s',name:'Title',firstSceneId:'b'}]})],'heading-edges.splitpage');true
 eval F.openFile(doc())
 wait F.state().title === 'Heading edges'
+click #btn-write
+wait W.on()
+eval at(hp(5))
+key Delete
+expect head().kind === 'beat' && head().rowId === 'b' && head().offset === 0 && soloScenes() === 'Title@b' && soloTexts() === 'a:Above|b:Body' && !warn()
+eval at(hp(5))
+key ctrl Delete
+expect head().kind === 'beat' && head().rowId === 'b' && head().offset === 0 && soloScenes() === 'Title@b' && soloTexts() === 'a:Above|b:Body' && !warn()
+eval at(hp(0))
+key Backspace
+expect head().kind === 'beat' && head().offset === 0 && soloScenes() === '' && soloWords() === 'Above|Title|Body' && !shown() && !warn()
+key ctrl KeyZ
+expect head().kind === 'heading' && head().offset === 0 && soloScenes() === 'Title@b' && soloTexts() === 'a:Above|b:Body' && !warn()
+eval at(hp(0))
+key ctrl Backspace
+expect head().kind === 'beat' && head().offset === 0 && soloScenes() === '' && soloWords() === 'Above|Title|Body' && !warn()
+key ctrl KeyZ
+expect soloScenes() === 'Title@b' && soloTexts() === 'a:Above|b:Body' && !warn()
+eval W.place({anchor:hp(0),head:hp(5)})
+key Backspace
+expect shown().textContent === '' && soloScenes() === 'Title@b'
+key ctrl Delete
+expect !shown() && soloScenes() === '' && soloTexts() === 'a:Above|b:Body' && head().rowId === 'b' && head().offset === 0 && !warn()
+key ctrl KeyZ
+expect soloScenes() === 'Title@b' && soloTexts() === 'a:Above|b:Body'
+key Escape
+wait !W.on()
 eval S.enter()
 wait S.read().peer !== null && agree()
 eval clr()
@@ -14,6 +41,29 @@ expect head().kind === 'heading' && head().offset === 5 && scenes() === 'Title@b
 eval at(bp('a',5))
 key Delete
 expect head().kind === 'heading' && head().offset === 0 && scenes() === 'Title@b' && texts() === 'a:Above|b:Body' && !warn()
+eval at(hp(5))
+key Delete
+expect head().kind === 'beat' && head().rowId === 'b' && head().offset === 0 && scenes() === 'Title@b' && texts() === 'a:Above|b:Body' && !warn()
+eval at(hp(5))
+key ctrl Delete
+expect head().kind === 'beat' && head().rowId === 'b' && head().offset === 0 && scenes() === 'Title@b' && texts() === 'a:Above|b:Body' && !warn()
+eval at(hp(0))
+key Backspace
+expect head().kind === 'beat' && head().offset === 0 && scenes() === '' && words() === 'Above|Title|Body' && !shown() && !warn()
+key ctrl KeyZ
+expect head().kind === 'heading' && head().offset === 0 && scenes() === 'Title@b' && texts() === 'a:Above|b:Body' && !warn()
+eval at(hp(0))
+key ctrl Backspace
+expect head().kind === 'beat' && head().offset === 0 && scenes() === '' && words() === 'Above|Title|Body' && !warn()
+key ctrl KeyZ
+expect scenes() === 'Title@b' && texts() === 'a:Above|b:Body' && !warn()
+eval W.place({anchor:hp(0),head:hp(5)})
+key Backspace
+expect shown().textContent === '' && scenes() === 'Title@b'
+key ctrl Delete
+expect !shown() && scenes() === '' && texts() === 'a:Above|b:Body' && head().rowId === 'b' && head().offset === 0 && !warn()
+key ctrl KeyZ
+expect scenes() === 'Title@b' && texts() === 'a:Above|b:Body' && !warn()
 expect agree() && W.check().length === 0
 eval S.leave()
 wait S.read().peer === null

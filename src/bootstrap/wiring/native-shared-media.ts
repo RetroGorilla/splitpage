@@ -77,12 +77,20 @@ export function createNativeEditorMedia({ native, session, run, refuse }: Native
 
   async function preparePictures(files: readonly File[], html = "") {
     try {
-      const urls = await Promise.all(files.map(file => compressImageFile(file, 1000, 0.78)));
-      const refs = urls.map((url, index) => {
-        const ref = pictures.internDataUrl(url);
-        if (!ref) throw new Error("not a picture the registry takes");
-        return { ref, name: files[index]?.name ?? "" };
-      });
+      const read = await Promise.all(files.map(async file => {
+        const url = await compressImageFile(file, 1000, 0.78).catch(() => null);
+        const ref = url ? pictures.internDataUrl(url) : null;
+        return { ref, name: file.name };
+      }));
+      const refs = read.flatMap(({ ref, name }) => ref ? [{ ref, name }] : []);
+      const failed = read.filter(({ ref }) => !ref);
+      if (failed.length && !refs.length) {
+        notices.show("Could not use that image.", "error");
+        return;
+      }
+      const unreadable = !failed.length ? "" : failed.length === 1 && failed[0]?.name
+        ? "Could not use “" + failed[0].name + "”, so it was not added."
+        : "Could not use " + failed.length + " of the images, so " + (failed.length === 1 ? "it was" : "they were") + " not added.";
       if (!files.length && html) {
         const hashes = new Set<string>();
         let linkOnly = false;
@@ -104,7 +112,7 @@ export function createNativeEditorMedia({ native, session, run, refuse }: Native
         notices.show("Could not store the picture, so it was not added.", "warn");
         return;
       }
-      return { refs, shas };
+      return { refs, shas, unreadable };
     } catch {
       notices.show("Could not use that image.", "error");
       return;
@@ -117,21 +125,23 @@ export function createNativeEditorMedia({ native, session, run, refuse }: Native
     try {
       const prepared = await preparePictures(files);
       if (!prepared) return;
-      const { refs, shas } = prepared;
+      const { refs, shas, unreadable } = prepared;
       const latest = documentReader.current()?.rows.find(row => row.id === rowId);
       if (!session() || latest && slot !== undefined && !sameNativeValue(nativeGalleryOf(shown), nativeGalleryOf(latest))) {
         notices.show("The picture finished loading after the script changed, so it was not added.", "warn");
         return;
       }
       const number = documentReader.numbering().beats[rowId]?.full ?? "";
-      const message = (refs.length === 1 ? "Picture" : "Pictures") + (slot === undefined ? " added to" : " replaced in") + " beat " + number;
+      const added = (refs.length === 1 ? "Picture" : "Pictures") + (slot === undefined ? " added to" : " replaced in") + " beat " + number;
+      const message = unreadable ? added + ". " + unreadable : added;
       let full = 0;
       gallery(rowId, message, row => {
         if (slot !== undefined && refs[0]) return replaceGalleryPicture(row, slot, refs[0].ref, refs[0].name);
         full = refs.filter(({ ref, name }) => addGalleryPicture(row, ref, name) === -1).length;
         return full < refs.length;
       }, slot === undefined ? shas : undefined);
-      if (full) notices.show(galleryFullText(number, documentReader.current()?.rows.find(row => row.id === rowId)), "warn");
+      const fullText = full ? galleryFullText(number, documentReader.current()?.rows.find(row => row.id === rowId)) : "";
+      if (full) notices.show(unreadable ? fullText + " " + unreadable : fullText, "warn");
     } catch {
       notices.show("Could not use that image.", "error");
     }
@@ -151,37 +161,6 @@ export function createNativeEditorMedia({ native, session, run, refuse }: Native
     return { run: result, id };
   }
 
-  async function addThumbnails(files: readonly File[]): Promise<readonly string[]> {
-    const owner = session();
-    if (!owner) { refuse("closed", owner); return []; }
-    try {
-      const urls = await Promise.all(files.map(file => compressImageFile(file, 1280, 0.78)));
-      const refs = urls.map((url, index) => {
-        const ref = pictures.internDataUrl(url);
-        if (!ref) throw new Error("not a picture the registry takes");
-        return { ref, name: files[index]?.name ?? "" };
-      });
-      if (!await storePictures(refs.map(({ ref }) => ref.sha256))) {
-        notices.show("Could not store the picture, so it was not added.", "warn");
-        return [];
-      }
-      if (session() !== owner) {
-        notices.show("The picture finished loading after the script changed, so it was not added.", "warn");
-        return [];
-      }
-      const ids: string[] = [];
-      for (const { ref, name } of refs) {
-        const added = createPackaging({ kind: "addThumbnail", imageRef: ref, name });
-        if (!added.id) break;
-        ids.push(added.id);
-      }
-      return ids;
-    } catch {
-      notices.show("Could not use that image.", "error");
-      return [];
-    }
-  }
-
   function addThumbnail(imageRef: ImageRef, name: string): RecordCommandRun {
     if (!pictures.isDurable(imageRef.sha256)) {
       notices.show("Could not store the picture, so it was not added.", "warn");
@@ -191,7 +170,6 @@ export function createNativeEditorMedia({ native, session, run, refuse }: Native
   }
 
   const packaging = {
-    addThumbnails,
     addThumbnail,
     removeThumbnail: (id: string) => changePackaging({ kind: "removeThumbnail", id }),
     moveThumbnail: (id: string, to: number) => changePackaging({ kind: "moveThumbnail", id, to }),

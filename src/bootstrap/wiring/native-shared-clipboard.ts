@@ -50,6 +50,7 @@ export interface SharedPicturePastePorts {
     videoFiles?: NativeWriterEdit["pastedVideoFiles"];
     revision?: number;
     videoLinks?: boolean;
+    unreadable?: string | undefined;
   }) => void;
 }
 
@@ -117,7 +118,8 @@ export async function pasteSharedPictureCaption(
   }
   ports.inline(target, {
     kind: "paste", text, html, pictures: prepared.refs,
-    videoFiles: "videoFiles" in prepared ? prepared.videoFiles : undefined, revision, videoLinks: true
+    videoFiles: "videoFiles" in prepared ? prepared.videoFiles : undefined, revision, videoLinks: true,
+    unreadable: "unreadable" in prepared ? prepared.unreadable : undefined
   });
 }
 

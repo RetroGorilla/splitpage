@@ -788,16 +788,16 @@ export function galleryLimitNotice(beat: string, slots: readonly Slot[]): string
   return notes.join(" ");
 }
 
-export function galleryFullText(beat: string, row?: GalleryRow): string {
+export function galleryFullText(beat: string, row?: GalleryRow, left = ""): string {
   const slots = rowSlots(row);
   const why = slots.length <= MAX_MORE && slots.some(slot => galleryLinkCount(slot) >= MAX_LINKS)
     ? "An item can hold " + MAX_LINKS + " links." : galleryCapacityText();
-  return "Beat " + beat + " is full. " + why;
+  return "Beat " + beat + " is full. " + why + (left && " " + left);
 }
 
 export interface GalleryCounts { readonly pictures: number; readonly videos: number; readonly files?: number | undefined }
 
-export function galleryAddedText(beat: string, added: GalleryCounts, had?: GalleryCounts): { readonly text: string; readonly added: boolean } | null {
+export function galleryAddedText(beat: string, added: GalleryCounts, had?: GalleryCounts, left = ""): { readonly text: string; readonly added: boolean } | null {
   const kinds = (counts: GalleryCounts | undefined) => counts
     ? ([[counts.pictures, "picture"], [counts.videos, "video"], [counts.files ?? 0, "file"]] as const).filter(([count]) => count > 0) : [];
   const n = (count: number, one: string) => count === 1 ? one : count + " " + one + "s";
@@ -809,10 +809,10 @@ export function galleryAddedText(beat: string, added: GalleryCounts, had?: Galle
     const kind = already[0]?.[1] ?? "";
     const these = hadCount === 1 ? "this " + kind
       : already.length === 1 ? "these " + n(hadCount, kind) : "these " + listed(already.map(([, one]) => one + "s"));
-    return { text: "Beat " + beat + " already has " + these, added: false };
+    return { text: "Beat " + beat + " already has " + these + (left && ". " + left), added: false };
   }
   const what = listed(parts);
-  return { text: what.charAt(0).toUpperCase() + what.slice(1) + " added to beat " + beat + (hadCount ? " \u00b7 " + hadCount + " already there" : ""), added: true };
+  return { text: what.charAt(0).toUpperCase() + what.slice(1) + " added to beat " + beat + (hadCount ? " \u00b7 " + hadCount + " already there" : "") + (left && ". " + left), added: true };
 }
 
 export function galleryCapacityText(): string {

@@ -4,7 +4,9 @@ import { isTypedCuePrefix } from "../../../core/text/cues.ts";
 import { firstReplacementMarks, replacementInsert, sliceCell } from "../../../core/text/edits.ts";
 import { CUE_LINE_RE, cellLength, isCueRun, OBJ, projection } from "../../../core/text/runs.ts";
 import type { Marks, Run } from "../../../core/text/runs.ts";
-import { copyNativeCompoundInput, copyNativeDenseList } from "./compound-input.ts";
+import { copyNativeCompoundInput } from "./compound-input.ts";
+import { readReplaceAllRanges } from "./replace-all-input.ts";
+import type { NativeReplaceAllRange } from "./replace-all-input.ts";
 import { nativeCellView, nativeLeftAt, nativeShownSpan, nativeStoredOffset, nativeTextAllowed, prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { NativeCellView, NativeDeltaItem, NativeLeft, NativePreparedRun } from "./inline.ts";
 import { nativeJoinOf, retainNativeSeparator, writeNativeSeparator } from "./join-separators.ts";
@@ -12,7 +14,7 @@ import type { NativeJoinValue } from "./join-separators.ts";
 import type { nativeSegmentSpans } from "./reader.ts";
 import { throwNativeFailures, transactPreparedNativeCommand } from "./script.ts";
 import type { NativeEditingScript, NativeRangeData } from "./script.ts";
-import { decodeNativeValue, encodeNativeValue, nativeWellFormed, plainRecordArgument, recordBag, sameNativeValue } from "./values.ts";
+import { decodeNativeValue, encodeNativeValue, nativeWellFormed, recordBag, sameNativeValue } from "./values.ts";
 
 export type NativeTextTarget = NativeRangeData["target"];
 
@@ -215,7 +217,7 @@ export function nativeFlowPieces(script: NativeEditingScript, row: string, name:
     }
     if (!first || !last) return null;
     const selected = livePieces(cells, first.part, last.part, first.index, last.index);
-    pieces.push(...(visual || selected.some(piece => piece.items.some(item => item.beatStart)) ? selected.flatMap(visiblePieces) : selected));
+    pieces.push(...(visual || selected.some(piece => piece.items.some(item => item.beatStart)) ? selected.flatMap(piece => visiblePieces(piece)) : selected));
   }
   return pieces;
 }
@@ -228,8 +230,8 @@ function livePieces(cells: readonly LiveCell[], first: number, last: number, fro
   }));
 }
 
-function visiblePieces(piece: NativeLivePiece): NativeLivePiece[] {
-  const folded = nativeCellView(piece.items).foldedUnits;
+function visiblePieces(piece: NativeLivePiece, view = nativeCellView(piece.items)): NativeLivePiece[] {
+  const folded = view.foldedUnits;
   if (!folded) return [piece];
   const split: NativeLivePiece[] = [];
   let from = piece.from;
@@ -895,12 +897,13 @@ function dormantCuePieces(script: NativeEditingScript, beat: string, live: Nativ
 // observed
 export function replaceNativeText(script: NativeEditingScript, range: NativeTextRange, runs: readonly Run[], stamp?: NativeEditStamp,
   beforeWrite?: (target: NativeTextTarget, live: NativeLiveRange) => void, adds?: boolean, afterWrite?: (anchor: NativeUndoAnchor) => void,
-  placement?: NativeTextPlacement, typing = false): NativeCommitOutcome {
+  placement?: NativeTextPlacement, typing = false, find = false): NativeCommitOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refuse(unavailable, runs);
-  return transactPreparedNativeCommand(script, () => ({
+  let visualBeat: string | undefined;
+  const result = transactPreparedNativeCommand(script, () => ({
     prepared: prepareNativeRuns(runs), encoded: encodeNativeEditStamp(stamp), checked: nativeRangeSnapshot(range), points: capturePlacement(placement)
-  }), ({ prepared, encoded, checked, points }) => {
+  }), ({ prepared, encoded, checked, points }): NativeCommitOutcome => {
     if (!prepared || encoded === null) return refuse("text", runs);
     if (!checked || isPlainCell(checked.target.cell)) return refuse("range", runs);
     const addressed = nativeLiveRange(script, checked);
@@ -929,6 +932,7 @@ export function replaceNativeText(script: NativeEditingScript, range: NativeText
     if (dormant?.markedInsertion) live.text.format(live.from, added, { cue: null });
     keepCues?.();
     if (encoded && updateStamp) writeNativeEditStamp(script, checked.target.beat, encoded);
+    if (find && checked.target.cell === "visual") visualBeat = checked.target.beat;
     if (afterWrite) {
       const anchor = undoEndpoint(checked.target, live.text, end, stray || "strandCells" in script && live.until === live.start + view.length ? -1 : 0);
       afterWrite({ anchor, head: anchor });
@@ -940,6 +944,8 @@ export function replaceNativeText(script: NativeEditingScript, range: NativeText
       : Y.createRelativePositionFromTypeIndex(live.text, live.from + Math.max(0, Math.min(added, offset)), assoc);
     return { kind: "written", caret, selection: [at(points[0], 0), at(points[1], -1)] };
   }, reason => refuse(reason, runs), ({ prepared }) => adds ?? prepared?.length !== 0);
+  if (result.kind === "written" && visualBeat && "strandCells" in script) script.updateShotNamesAfterReplace?.([visualBeat]);
+  return result;
 }
 
 export function replaceNativeRowCell(script: NativeEditingScript, row: string, visual: boolean, runs: readonly Run[], stamp?: NativeEditStamp,
@@ -1025,41 +1031,11 @@ export function editNativeTitle(
   }, reason => Object.freeze({ kind: "refused", reason }), () => adds ?? text !== "");
 }
 
-export interface NativeReplaceAllRange {
-  readonly row: string;
-  readonly cell: "narration" | "visual" | "name";
-  readonly start: number;
-  readonly end: number;
-  readonly projected?: true;
-  readonly continuation?: true;
-}
-
 type ReplaceAllOutcome = typeof WRITTEN | typeof UNCHANGED
   | { readonly kind: "refused"; readonly reason: NativeRefusal };
 
 function refuseReplaceAll(reason: NativeRefusal): ReplaceAllOutcome {
   return Object.freeze({ kind: "refused", reason });
-}
-
-function readReplaceAllRanges(ranges: readonly NativeReplaceAllRange[]): NativeReplaceAllRange[] | null {
-  try {
-    const copied: NativeReplaceAllRange[] = [], seen = new Set<unknown>();
-    for (const range of copyNativeDenseList(ranges)) {
-      if (seen.has(range) || !plainRecordArgument(range)) return null;
-      seen.add(range);
-      const fields = Object.getOwnPropertyDescriptors(range);
-      const row: unknown = fields.row?.value, cell: unknown = fields.cell?.value;
-      const start: unknown = fields.start?.value, end: unknown = fields.end?.value;
-      const projected: unknown = fields.projected?.value;
-      const continuation: unknown = fields.continuation?.value;
-      if (continuation === true && (cell !== "narration" || start !== 0 || !end || copied.at(-1)?.cell !== "narration")) return null;
-      if (Reflect.ownKeys(fields).length !== 4 + Number(projected === true) + Number(continuation === true) || !nativeWellFormed(row) || !row ||
-        (cell !== "narration" && cell !== "visual" && cell !== "name") || !wholeNumber(start) || !wholeNumber(end) || end < start
-        || (projected === true && cell === "name")) return null;
-      copied.push({ row, cell, start, end, ...(projected === true && { projected }), ...(continuation === true && { continuation }) });
-    }
-    return copied;
-  } catch { return null; }
 }
 
 interface ReplacePiece {
@@ -1146,7 +1122,8 @@ function planReplaceAll(script: NativeEditingScript, ranges: readonly NativeRepl
       if (!prepared) return "text";
       runs = prepared;
     }
-    const pieces = livePieces(cells, first.part, last.part, first.index, last.index);
+    const selected = livePieces(cells, first.part, last.part, first.index, last.index);
+    const pieces = cell === "visual" ? selected.flatMap(piece => visiblePieces(piece, views.get(piece.items))) : selected;
     if (!runs.length && cell !== "name") edges.push(...memberDeletionEdges(script, { beat: row, cell }, pieces));
     for (const [index, { text, from, until }] of pieces.entries()) {
       if (from === until && index > 0) continue;
@@ -1191,7 +1168,8 @@ export function replaceAllNativeText(script: NativeEditingScript, ranges: readon
   stamp?: NativeEditStamp): ReplaceAllOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refuseReplaceAll(unavailable);
-  return transactPreparedNativeCommand(script, () => ({
+  let visualBeats: string[] = [];
+  const result = transactPreparedNativeCommand(script, () => ({
     ranges: readReplaceAllRanges(ranges),
     stamp: encodeNativeEditStamp(stamp),
     validText: typeof replacement === "string" && (replacement === "" || nativeTextAllowed(replacement))
@@ -1210,7 +1188,10 @@ export function replaceAllNativeText(script: NativeEditingScript, ranges: readon
     }
     for (const write of plan.separators) write();
     keepCues?.();
+    if (changed && "strandCells" in script && script.updateShotNamesAfterReplace) visualBeats = ranges.filter(range => range.cell === "visual").map(range => range.row);
     if (changed && stamp) for (const row of new Set(ranges.filter(range => range.projected).map(range => range.row))) writeNativeEditStamp(script, row, stamp);
     return changed ? WRITTEN : UNCHANGED;
   }, refuseReplaceAll, ({ ranges, validText }) => !!ranges?.length && validText && !!replacement, true);
+  if (visualBeats.length && "strandCells" in script) script.updateShotNamesAfterReplace?.(visualBeats);
+  return result;
 }
