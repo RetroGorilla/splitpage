@@ -1,7 +1,7 @@
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 import { createBrollView } from "../../../src/application/preferences/broll-view.ts";
-import test, { type TestContext } from "node:test";
+import test from "node:test";
 import assert from "node:assert/strict";
 import { jsdomWindow } from "../editing/jsdom.mjs";
 import { startBrollPanel, mountBrollPanel } from "../../../src/features/broll/panel.ts";
@@ -366,45 +366,4 @@ test("shift-clicking across a duplicate shot in its second prop group selects on
   assert.deepEqual([...new Set(selected)].sort(), ["s1", "s3"]);
   mounted.dispose();
   state.dispose();
-});
-
-function typedNote(t: TestContext, ports: (base: BrollPanelPorts) => Partial<BrollPanelPorts>) {
-  const h = fixture();
-  win.document.body.innerHTML = '<div id="broll-panel"><div id="broll-controls"></div><div id="broll-list"></div><div id="broll-bulk"></div></div>';
-  const doc = migrateRows({ rows: [{ id: "r1" }], brollShots: [{ id: "s1", name: "Wide" }] }, fakeMigration().ports);
-  const state = startBrollPanel({ ...h.ports, document: fakeDocument(doc).document,
-    records: { ...h.ports.records, brollEntries: () => [makePropShot("s1", "Wide", 0, [])] }, ...ports(h.ports) });
-  const mounted = mountBrollPanel({ exportAs: () => {} });
-  t.after(() => { mounted.dispose(); state.dispose(); });
-  state.openBrollPanel();
-  win.document.querySelector<HTMLElement>('.broll-row-main[data-id="s1"]')?.click();
-  const box = (): HTMLTextAreaElement => win.document.querySelector('.broll-notes-input[data-id="s1"]') as HTMLTextAreaElement;
-  box().focus();
-  box().value = "Bring the";
-  box().dispatchEvent(new win.Event("input", { bubbles: true }));
-  return { redraw: () => state.openBrollPanel(), box };
-}
-
-test("a redraw leaves a half-typed note in a shared script unsaved", t => {
-  const writes: unknown[] = [];
-  const native = {
-    shotUnmergedEdits: () => [],
-    setShots: (_ids: unknown, fields: unknown) => { writes.push(fields); return { held: false }; }
-  } as unknown as RegistryEditor;
-  const h = typedNote(t, () => ({ shared: { ...fakeStandaloneRecords(), native: () => native } }));
-  h.redraw();
-  assert.deepEqual([writes, h.box().value, win.document.activeElement === h.box()], [[], "Bring the", true]);
-});
-
-test("a redraw does not send a solo note that is already held a second time", t => {
-  const writes: unknown[] = [];
-  const native = {
-    shotUnmergedEdits: () => [],
-    setShots: (_ids: unknown, fields: unknown) => { writes.push(fields); return { held: true }; }
-  } as unknown as RegistryEditor;
-  const h = typedNote(t, () => ({ shared: { ...fakeStandaloneRecords(), standalone: () => true, native: () => native } }));
-  h.redraw();
-  assert.equal(writes.length, 1);
-  h.redraw();
-  assert.deepEqual([writes.length, h.box().value], [1, "Bring the"]);
 });

@@ -71,6 +71,15 @@ async function look(absPath: string): Promise<Look> {
   }
 }
 
+async function withinLimit<T, Late>(asked: Promise<T>, late: Late): Promise<T | Late> {
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const limit = new Promise<Late>((resolve) => { timer = setTimeout(() => resolve(late), LOOK_LIMIT_MS); });
+  try { return await Promise.race([asked, limit]); } finally { clearTimeout(timer); }
+}
+
+const driveAnswersInTime = (absPath: string): Promise<boolean> => withinLimit(driveAnswers(absPath), false);
+const lookInTime = (absPath: string): Promise<Look> => withinLimit(look(absPath), "unreachable");
+
 function createUnreachableTabs({
   WebContentsView, background, tabs, windowsById, fileKeys, tabOnFile, unindexTabSource, hasDraft, persistShellState, noteRecent,
   restoreNotice, openView, layoutWindow, activateTab, createTab, destroyTabView
@@ -195,10 +204,7 @@ function createUnreachableTabs({
     const same = [...held.values()].find((other) => other.looking && pathKey(fileOf(other)) === pathKey(file));
     const looking = entry.looking ?? same?.looking ?? look(file);
     entry.looking = looking;
-    let timer: ReturnType<typeof setTimeout> | undefined;
-    const late = new Promise<"late">((resolve) => { timer = setTimeout(() => resolve("late"), LOOK_LIMIT_MS); });
-    const first = await Promise.race([looking, late]);
-    clearTimeout(timer);
+    const first = await withinLimit(looking, "late" as const);
     if (first !== "late") {
       entry.looking = null;
       return apply(entry, first);
@@ -258,6 +264,6 @@ function createUnreachableTabs({
   return { hold, check, afterCheck, cover, open, drop, page };
 }
 
-export type { createUnreachableTabs, driveAnswers };
+export type { createUnreachableTabs, driveAnswers, driveAnswersInTime, lookInTime };
 
-module.exports = { createUnreachableTabs, driveAnswers };
+module.exports = { createUnreachableTabs, driveAnswers, driveAnswersInTime, lookInTime };

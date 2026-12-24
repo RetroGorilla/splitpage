@@ -115,7 +115,9 @@ const { createTabRegistry }: { createTabRegistry: typeof TabRegistry.createTabRe
 const { createTabSuspension }: { createTabSuspension: typeof TabSuspension.createTabSuspension } = require("./tab-suspension.ts");
 const { createRestoreNotice }: { createRestoreNotice: typeof RestoreNotice.createRestoreNotice } = require("./restore-notice.ts");
 const { createCloseQuit }: { createCloseQuit: typeof CloseQuit.createCloseQuit } = require("./close-quit.ts");
-const { createUnreachableTabs }: { createUnreachableTabs: typeof UnreachableTabs.createUnreachableTabs } = require("./unreachable-tabs.ts");
+const { createUnreachableTabs, driveAnswersInTime }: {
+  createUnreachableTabs: typeof UnreachableTabs.createUnreachableTabs; driveAnswersInTime: typeof UnreachableTabs.driveAnswersInTime;
+} = require("./unreachable-tabs.ts");
 const { createCrashedTabs }: { createCrashedTabs: typeof CrashedTabs.createCrashedTabs } = require("./crashed-tabs.ts");
 const { createPageFullScreen }: { createPageFullScreen: typeof PageFullScreen.createPageFullScreen } = require("./page-full-screen.ts");
 const { createWindowReveal }: { createWindowReveal: typeof WindowReveal.createWindowReveal } = require("./window-reveal.ts");
@@ -374,7 +376,8 @@ const {
   destroyTabView, startInstallerNow, prompterShare: voice.prompterShare, voiceHelper: voice.voiceHelper,
   bundleCopies: () => bundleJobs, filesLanding,
   hasSharedFileCopy: tab => !!fileCopies && tab.source.kind === "shared" && !!fileCopies.lookup(sharedScriptKey(tab.source)),
-  chooseSharedFileCopy: (tab, problem, verb) => askFileCopyChoice(tab, problem, verb.toLowerCase())
+  chooseSharedFileCopy: (tab, problem, verb) => askFileCopyChoice(tab, problem, verb.toLowerCase()),
+  closeAsked: tabIds => tabCommands.closeAsked(tabIds), closeCancelled: tabIds => tabCommands.closeCancelled(tabIds)
 });
 
 const contextMenus = createContextMenus({ Menu, testMode: TEST_MODE });
@@ -383,8 +386,14 @@ const tabCommands = createTabCommands({
   focusWindow, requestCloseTab, requestCloseOtherTabs, cycleTab, tabOnFile, popup: contextMenus.popup,
   openFile: (absPath, windowId) => routeOpenPath(absPath, { fromWindowId: windowId }),
   sharedKept: identity => !!retainedSharedScript(identity), openShared: identity => routeDesktopHandoff(identity),
-  noticeRefusedFiles: refused => noticeRefusedFiles(refused)
+  noticeRefusedFiles: refused => noticeRefusedFiles(refused), hasDraft: draftsHasDraft, openDraft: reopenWithDraft
 });
+
+function reopenWithDraft(tabId: string, source: DesktopMainTab["source"], windowId: string) {
+  createTab(windowId, { tabId, source, launchIntent: { type: "restore-draft" }, pendingPayload: payloadForSource(source) });
+  try { draftStore?.hold(tabId); } catch { }
+  focusWindow(windowId);
+}
 
 function homeKeyForClaim(tab: DesktopMainTab) {
   const absPath = tab.fileId ? fileIds.pathOf(tab.fileId) : null;
@@ -1820,13 +1829,14 @@ function moveTabToWindow(tabId: string, targetWindowId: string, index: number | 
   pushShellState(to.id);
   persistShellState();
   // why: a page moved to a new window has already loaded, and will not say so again
-  if (tab.ready) contentShown(tab);
+  if (tab.ready || !tab.view || tab.crashedNotReloaded) contentShown(tab);
   return true;
 }
 
 function contentShown(tab: DesktopMainTab) {
   const w = windowsById.get(tab.windowId);
-  if (w && w.activeTabId === tab.id && tab.view) windowReveal.contentReady(w.win, tab.view.webContents);
+  const page = unreachableTabs.page(tab.id) ?? crashedTabs.page(tab.id) ?? tab.view;
+  if (w && w.activeTabId === tab.id && page) windowReveal.contentReady(w.win, page.webContents);
 }
 
 function tearOffToNewWindow(tabId: string, screenX: number, screenY: number) {
@@ -2238,6 +2248,7 @@ function finishLaunchRestore(): void {
     for (const absPath of queuedOpenPaths.splice(0)) routeLaunchFile(absPath, windowRecordFor(lastFocusedWindowId));
     noticeRefusedFiles(queuedRefusedFiles.splice(0));
     for (const handoff of queuedHandoffs.splice(0)) routeDesktopHandoff(handoff);
+    windowReveal.hurry(false);
   });
 }
 
@@ -2493,7 +2504,9 @@ const { registerDocumentIpc } = createDocumentIpc({
   documentStateChanged: scheduleTabSuspension, contentShown,
   tabOf, tabs, pathToTabId, tabOnFile, fileKeys, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
   pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, deliverMenuCommand, restoreNotice,
-  routeOpenPath, draftStore: () => draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader,
+  // why: a stat of a path on a drive that is away would freeze every window
+  routeOpenPath: async (absPath, opts) => fileCopies?.forPath(absPath as string) || await driveAnswersInTime(absPath as string) ? routeOpenPath(absPath, opts) : null,
+  draftStore: () => draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader,
   draftsPreviousSession: () => draftsPreviousSession, pendingDraftFlushes, nativeReplicaForDevice, routeSharedRecent,
   ...(sharedMediaForDevice && { sharedMediaForDevice }),
   ...(fileCopies && { canAttachFile(tab: DesktopMainTab, absPath: string) {

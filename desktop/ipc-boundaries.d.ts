@@ -191,6 +191,8 @@ export interface DesktopCloseQuitDependencies extends Pick<DesktopMainCommon, "t
   consumeTestDialogAnswer: () => unknown;
   focusWindow: (id: string) => void;
   destroyTabView: (id: string | undefined) => void;
+  closeAsked?: (tabIds: readonly string[]) => void;
+  closeCancelled?: (tabIds: readonly string[]) => void;
   startInstallerNow: () => DesktopIpcResult<"splitpage:update-install">;
   prompterShare: DesktopTestModeIpcDependencies["prompterShare"];
   voiceHelper: () => Pick<ReturnType<DesktopTestModeIpcDependencies["voiceHelperInstance"]>, "stopAll"> | null;

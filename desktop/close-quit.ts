@@ -33,7 +33,7 @@ function createCloseQuit({
   app, dialog, testMode: TEST_MODE, tabs, windowsById, liveWindows, tabHasFile, tabIsUnsaved, draftsHasDraft,
   requestDraftFlush, draftFlushBudgetMs: DRAFT_FLUSH_BUDGET_MS, draftStore, draftsList,
   draftsDiscardForUserDecision, draftsDiscardClean, consumeTestDialogAnswer, activateTab, focusWindow,
-  destroyTabView, startInstallerNow, prompterShare, voiceHelper, bundleCopies, filesLanding, hasSharedFileCopy, chooseSharedFileCopy
+  destroyTabView, startInstallerNow, prompterShare, voiceHelper, bundleCopies, filesLanding, hasSharedFileCopy, chooseSharedFileCopy, closeAsked, closeCancelled
 }: DesktopCloseQuitDependencies) {
   let quitConfirmed = false;
   let holdingForCopies = false;
@@ -229,10 +229,11 @@ function createCloseQuit({
 
       event.preventDefault();
       rec.closeKeepingDrafts = true;
+      closeAsked?.(tabIds);
       const parent = () => (win.isDestroyed() ? undefined : win);
-      askBeforeClosing(() => rec.tabIds.slice(), "Close window", parent, () => !quitKeepingDrafts && !quitConfirmed && !sessionEnding).then(({ answer, tabIds: closing }) => {
+      askBeforeClosing(() => rec.tabIds.slice(), "Close window", parent, () => !!rec.closeKeepingDrafts && !quitKeepingDrafts && !quitConfirmed && !sessionEnding).then(({ answer, tabIds: closing }) => {
         rec.closeKeepingDrafts = false;
-        if (answer !== "discard") copiesForced = false;
+        if (answer !== "discard") { copiesForced = false; closeCancelled?.(rec.tabIds); }
         if (answer !== "discard" || win.isDestroyed()) return;
         confirmClose(closing);
         win.close();
@@ -277,7 +278,7 @@ function createCloseQuit({
     const parent = () => (w && !w.win.isDestroyed() ? w.win : undefined);
     const close = (confirmed: (string | undefined)[]) => {
       const kept = w?.tabIds.find((id) => !confirmed.includes(id));
-      if (verb === "Close tabs" && kept && w?.activeTabId !== kept) activateTab(kept);
+      if (verb === "Close tabs" && kept && confirmed.includes(w?.activeTabId as string)) activateTab(kept);
       settleDraftsForClose(confirmed, true, "leave-without-saving");
       confirmed.forEach(destroyTabView);
     };
@@ -286,11 +287,13 @@ function createCloseQuit({
       return;
     }
     for (const tab of closing) tab.closeKeepingDraft = true;
+    closeAsked?.(ids);
     const windowClosing = () => !!windowsById.get(first.windowId)?.closeKeepingDrafts;
-    const present = () => closing.filter((tab) => tabs.get(tab.id) === tab).map((tab) => tab.id);
-    askBeforeClosing(present, verb, parent, () => !quitKeepingDrafts && !quitConfirmed && !sessionEnding && !windowClosing()).then(({ answer }) => {
+    const present = () => closing.filter((tab) => tab.closeKeepingDraft && tabs.get(tab.id) === tab).map((tab) => tab.id);
+    askBeforeClosing(present, verb, parent, () => present().length > 0 && !quitKeepingDrafts && !quitConfirmed && !sessionEnding && !windowClosing()).then(({ answer, tabIds: confirmed }) => {
       for (const tab of closing) tab.closeKeepingDraft = false;
-      if (answer === "discard") close(present());
+      if (answer === "discard") close(confirmed);
+      closeCancelled?.(ids);
     });
   }
 
