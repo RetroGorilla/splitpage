@@ -1,5 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { JSDOM } from "jsdom";
 import { readBuiltCss, cssRules } from "../../tools/css-colours.mjs";
 
 function topLevel(text, separator) {
@@ -90,4 +92,23 @@ test("the page-wide :has() check accepts child-only and guarded rules and reject
   assert.equal(guardedSubject("body:has(.a) :is(.x, .y:not([hidden]))"), false);
   assert.equal(guardedSubject("body:has(.a) :is(.x:has(> *))"), false);
   assert.equal(guardedSubject("body:has(.a) #toast-host:not([hidden]):hover"), true);
+});
+
+test("Present's classes on the page reach named elements only, so no script row or prompter word is rechecked", () => {
+  const rules = cssRules(readBuiltCss().css);
+  const vague = rules.flatMap(rule => topLevel(rule.selector, /,/))
+    .filter(selector => /\.pp-(?:nav|leaving|reading|bar-measure)\b/.test(selector) && /> :not\((?!.*\s)|\.pp-bar-measure .*\.prompter-bar/.test(selector));
+  assert.deepEqual(vague, []);
+  const lift = rules.filter(rule => rule.declarations.some(d => d.property === "--pp-lift")).map(rule => rule.selector.trim());
+  assert.deepEqual(lift, [".prompter", "body.pp-leaving:not(.pp-nav) .topbar"]);
+});
+
+test("Present names every part of the top bar it fades, so a new part has to be added to its rules", () => {
+  const { document } = new JSDOM(readFileSync(new URL("../page.html", import.meta.url), "utf8")).window;
+  const parts = selector => [...document.querySelector(selector).children].map(el => el.classList[0]);
+  assert.deepEqual(parts(".topbar-row"), ["topbar-left", "flow-seg", "toolbar"]);
+  assert.deepEqual(parts(".topbar"), ["topbar-row", "rundown", "findbar"]);
+  const selectors = cssRules(readBuiltCss().css).map(rule => rule.selector.replace(/\/\*[\s\S]*?\*\//g, "").trim());
+  assert.ok(selectors.includes("body.pp-nav .topbar-row > :is(.topbar-left, .toolbar)"));
+  assert.ok(selectors.includes("body.pp-leaving:not(.pp-nav) :is(.topbar > :is(.rundown, .findbar), .topbar-row > :is(.topbar-left, .toolbar))"));
 });

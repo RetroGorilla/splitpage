@@ -56,7 +56,7 @@ export function countingIds(): IdSource & { minted: string[] } {
 export const fixedClock: Clock = { nowIso: function () { return FIXED_ISO; } };
 
 export function fakePorts(decode: MergeDecoder, over?: Partial<MergePorts>): MergePorts {
-  return Object.assign({ decode: decode, ids: countingIds(), clock: fixedClock, editor: function () { return EDITOR; } }, over || {});
+  return Object.assign({ decode: decode, ids: countingIds(), clock: fixedClock, editor: function () { return EDITOR; }, shotsInBeats: function () { return new Set<string>(); } }, over || {});
 }
 
 export function jsonCopy<T>(v: T): T {

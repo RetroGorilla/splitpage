@@ -1,5 +1,6 @@
 import { setRowSlots } from "../../core/document/gallery.ts";
 import type { GalleryRow } from "../../core/document/gallery.ts";
+import { conflictRecordOf, conflictRecordValue, putConflictRecordValue } from "../../core/document/record-conflict.ts";
 import { cappedText } from "../../core/document/text-policy.ts";
 import type { DocumentComment, DocumentReply, ValidatedDocument } from "../../core/document/validated.ts";
 import { MERGED_GALLERY_FIELDS, restoredGallerySlots } from "../../core/merge/gallery.ts";
@@ -29,6 +30,7 @@ export interface CommentRecordWriter {
 export type ConflictValue =
   | { readonly kind: "title"; readonly title: string }
   | { readonly kind: "image"; readonly imageRef: unknown; readonly name?: string | undefined }
+  | { readonly kind: "record"; readonly text: string }
   | { readonly kind: "text"; readonly html: string };
 
 export const ASSIGNEE_MAX = 80;
@@ -184,6 +186,17 @@ export function restoreConflictCommand(commentId: string, value: ConflictValue, 
           apply: function (live) {
             live.title = value.title;
             live.titleOrigin = "user";
+            live.comments.splice(commentAt(live, commentId), 1);
+          }
+        };
+      }
+      if (value.kind === "record") {
+        const record = conflictRecordOf(c);
+        if (!record || conflictRecordValue(doc, record) === null) return null;
+        return {
+          changes: changeSet({ docFields: [record.list === "brollShots" ? "brollShots" : "packaging", "comments"], saveNow: true }),
+          apply: function (live) {
+            putConflictRecordValue(live, record, value.text);
             live.comments.splice(commentAt(live, commentId), 1);
           }
         };

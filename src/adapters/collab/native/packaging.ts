@@ -188,7 +188,7 @@ function plan(script: NativeEditingScript, input: Input, before: Packaging | und
   return fieldWrites(map, fieldsOf(before, type, id) ?? {}, fieldsOf(after, type, id) ?? {});
 }
 
-export function changeNativePackaging(script: NativeEditingScript, change: NativePackagingChange): Result {
+export function changeNativePackaging(script: NativeEditingScript, change: NativePackagingChange, alongside: readonly Write[] = []): Result {
   const unavailable = nativeWriteAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
   return withNativeCommand(script, () => {
@@ -210,7 +210,7 @@ export function changeNativePackaging(script: NativeEditingScript, change: Nativ
     if (!writes.length) return RECORD_UNCHANGED;
     return script.doc.transact(() => {
       if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
-      for (const write of writes) write();
+      for (const write of [...writes, ...alongside]) write();
       return create ? { kind: "written", created } as const : { kind: "written" } as const;
     }, script.origin);
   });

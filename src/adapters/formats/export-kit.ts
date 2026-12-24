@@ -1,6 +1,7 @@
 import type { ExportServices } from "../../application/export/services.ts";
 import type { ExportDocument } from "../../core/document/export-document.ts";
 import { exportServices } from "../../application/export/services.ts";
+import { RECORD_CONFLICT_FIELD } from "../../core/document/record-conflict.ts";
 import { DEFAULT_WPM, targetLengthOf } from "../../core/document/timing.ts";
 import { brollSortedForList } from "../../core/production/broll.ts";
 import { TAG_CATEGORIES, rowStatus } from "../../core/production/looks.ts";
@@ -166,7 +167,7 @@ export function exportComments(doc: ExportDocument, opts?: CommentOptions | null
     return Object.assign(c, {
       number: c.field === "tag" ? null : nums[c.id] || null,
       beat: beat,
-      where: c.field === "tag" ? c.location : c.field === "title" ? "Document title" : beat ? "Beat " + beat + " · " + field : "Deleted beat"
+      where: c.field === "tag" || c.field === RECORD_CONFLICT_FIELD ? c.location : c.field === "title" ? "Document title" : beat ? "Beat " + beat + " · " + field : "Deleted beat"
     });
   });
   let i = 0;

@@ -251,6 +251,7 @@ const FIELDS: readonly Site[] = [
   ["core/document/saved-markup.ts#stripSavedMarkup", "updatedBy 1", "file-entry"],
   ["core/flow/flow.ts#withoutFlag", "paragraphStart 1", "stated-write"],
   ["core/merge/lists.ts#mergeBrollShots", "owner 1", "local-merge"],
+  ["core/merge/lists.ts#mergeShotText", "desc 1, name 1", "local-merge"],
   ["core/merge/rows.ts#conflictComment", "anchorId 1, createdAt 1, updatedAt 1", "local-merge"],
   ["core/merge/rows.ts#mergeComments", "resolvedAt 5, resolvedBy 5", "local-merge"],
   ["core/merge/rows.ts#mergeRows", "paragraphStart 2, updatedAt 1, updatedBy 1", "local-merge"],
@@ -266,7 +267,7 @@ const FIELDS: readonly Site[] = [
   ["features/clipboard/beat-clip.ts#insertBeats", "anchorId 1, name 1, owner 3, rowId 3", "record-with-text", "anchor-repair"],
   ["features/comments/comments.ts#commentSave", "anchorId 1, createdAt 1, field 1, resolvedAt 1, resolvedBy 1, rowId 1, updatedAt 1", "comment-stamp", "record-stated"],
   ["features/comments/comments.ts#replySave", "createdAt 1", "comment-stamp"],
-  ["features/merge/local-merge.ts#offerFileMerge", "docId 1", "local-merge"],
+  ["features/merge/local-merge.ts#readMergeFile", "docId 1", "local-merge"],
   ["features/rows/render.ts#captureRenderFocus", "field 1", "no-document"]
 ];
 
@@ -288,7 +289,7 @@ const RECORDS: readonly Site[] = [
   ["application/commands/comments.ts#addCommentCommand", "comments 1", "record-stated"],
   ["application/commands/comments.ts#addReplyCommand", "replies 2", "record-stated"],
   ["application/commands/comments.ts#deleteCommentCommand", "comments 1", "record-stated"],
-  ["application/commands/comments.ts#restoreConflictCommand", "comments 2", "record-stated"],
+  ["application/commands/comments.ts#restoreConflictCommand", "comments 3", "record-stated"],
   ["application/commands/flow.ts#standaloneFlowCommand", "brollShots 1, comments 2, people 1, productionTags 1", "record-with-text", "record-stated"],
   ["application/commands/production-records.ts#quickAdd", "productionTags 1", "record-stated"],
   ["application/preferences/preferences.ts#createPreferences", "comments 1", "no-document"],
