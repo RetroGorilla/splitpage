@@ -25,6 +25,7 @@ import type { createDocClaims } from "./doc-claims.ts";
 import type { createRestoreNotice } from "./restore-notice.ts";
 import type { createThemeChoice } from "./window-appearance.ts";
 import type { createCloseQuit } from "./close-quit.ts";
+import type { createContextMenus } from "./context-menus.ts";
 import type { createUnreachableTabs } from "./unreachable-tabs.ts";
 import type { createTabRegistry } from "./tab-registry.ts";
 import type { SharedScriptIdentity } from "../shared/shared-script.ts";
@@ -147,12 +148,14 @@ export interface DesktopTabStripIpcDependencies extends Pick<DesktopMainCommon, 
   focusShared: (identity: SharedScriptIdentity) => boolean;
   tabStripWindowOf: (event: DesktopIpcEvent) => DesktopMainWindow | null;
   tearOffToNewWindow: (tabId: string, x: number, y: number) => void;
+  showTabMenu: (tabId: string) => void;
 }
 
 export interface DesktopTestModeIpcDependencies extends Pick<DesktopMainCommon, "testMode" | "tabOf" | "tabs" | "windowsById" | "requestCloseTab" | "draftStore" | "draftsPreviousSession" | "shellStateForWindow" | "createTab" | "activateTab" | "reorderTab" | "moveTabToWindow">, Pick<DesktopShellIpcDependencies, "testPathReveals"> {
   app: Pick<App, "quit" | "getPath">;
   BrowserWindow: Pick<typeof BrowserWindow, "fromWebContents">;
   Menu: Pick<typeof Menu, "getApplicationMenu">;
+  contextMenus: Pick<ReturnType<typeof createContextMenus>, "lastShown">;
   chooseDuplicateLoser: typeof chooseDuplicateLoser;
   createTabWindow: (options: object) => DesktopMainWindow;
   liveWindows: () => DesktopMainWindow[];

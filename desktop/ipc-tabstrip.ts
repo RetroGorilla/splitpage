@@ -5,7 +5,7 @@ import type { DesktopMainTab } from "./main-types.d.ts";
 
 function createTabStripIpc({
   tabStripWindowOf, shellStateForWindow, tabs, createTab, activateTab, requestCloseTab, reorderTab,
-  moveTabToWindow, tearOffToNewWindow, recents, focusShared
+  moveTabToWindow, tearOffToNewWindow, recents, focusShared, showTabMenu
 }: DesktopTabStripIpcDependencies) {
   function routeSharedRecent(tab: DesktopMainTab, fileId: string) {
     const entry = recents.findSharedRecent(fileId);
@@ -45,6 +45,11 @@ function createTabStripIpc({
     ipcOn("splitpage:tabstrip-close", (event, tabId) => {
       const tab = stripTab(event, tabId);
       if (tab) requestCloseTab(tab.id);
+    });
+
+    ipcOn("splitpage:tabstrip-menu", (event, tabId) => {
+      const tab = stripTab(event, tabId);
+      if (tab) showTabMenu(tab.id);
     });
 
     ipcOn("splitpage:tabstrip-reorder", (event, tabId, index) => {

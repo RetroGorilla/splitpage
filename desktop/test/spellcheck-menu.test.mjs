@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
+import { createRequire } from "node:module";
 
+const { createContextMenus, pageMenuTemplate } = createRequire(import.meta.url)("../context-menus.ts");
 const here = path.dirname(fileURLToPath(import.meta.url));
 const desktop = path.join(here, "..");
 const MAIN = stripTypeScriptTypes(fs.readFileSync(path.join(desktop, "main.ts"), "utf8"));
@@ -37,32 +39,67 @@ test("the tab strip's webContents (createTabWindow) gets no context-menu handler
   assert.doesNotMatch(createTabWindow, /context-menu/);
 });
 
-test("a misspelled word offers its dictionary suggestions through replaceMisspelling", () => {
-  assert.match(wireTabView, /params\.misspelledWord/);
-  assert.match(wireTabView, /params\.dictionarySuggestions/);
-  assert.match(wireTabView, /contents\.replaceMisspelling\(/);
+function menu(fields = {}) {
+  const calls = [];
+  const call = name => (...args) => { calls.push([name, ...args]); };
+  const contents = {
+    cut: call("cut"), copy: call("copy"), paste: call("paste"), selectAll: call("selectAll"),
+    replaceMisspelling: call("replace"), send: call("send"),
+    session: { addWordToSpellCheckerDictionary: call("add") }
+  };
+  const template = pageMenuTemplate(contents, {
+    misspelledWord: "", dictionarySuggestions: [], selectionText: "", linkURL: "", mediaType: "none",
+    isEditable: true, editFlags: {}, ...fields
+  });
+  return { calls, template, labels: template.map(item => item.label ?? "-"), click: label => template.find(item => item.label === label).click() };
+}
+
+test("the handler shows what pageMenuTemplate builds", () => {
+  assert.match(wireTabView, /contextMenus\.popup\(pageMenuTemplate\(contents, params\)/);
 });
 
-test("a misspelled word offers Add to dictionary via the webContents' own session", () => {
-  assert.match(wireTabView, /addWordToSpellCheckerDictionary\(/);
-  const menuAt = wireTabView.indexOf('"context-menu"');
-  const dictAt = wireTabView.indexOf("addWordToSpellCheckerDictionary(");
-  const misspelledAt = wireTabView.indexOf("misspelledWord", menuAt);
-  assert.ok(misspelledAt > menuAt && dictAt > misspelledAt, "Add to dictionary sits after the misspelledWord check");
+test("a misspelled word offers its dictionary suggestions through replaceMisspelling", () => {
+  const made = menu({ misspelledWord: "harbor", dictionarySuggestions: ["harbour"], selectionText: "harbor" });
+  assert.deepEqual(made.labels, ["harbour", "-", "Add to dictionary", "-"]);
+  made.click("harbour");
+  made.click("Add to dictionary");
+  assert.deepEqual(made.calls, [["replace", "harbour"], ["add", "harbor"]]);
+  assert.equal(menu({ misspelledWord: "zz" }).template[0].enabled, false);
 });
 
 test("Cut/Copy/Paste/Select all are gated on params.editFlags", () => {
-  for (const flag of ["canCut", "canCopy", "canPaste", "canSelectAll"]) {
-    assert.match(wireTabView, new RegExp(`flags\\.${flag}`), `${flag} checked before its menu item`);
-  }
-  assert.match(wireTabView, /contents\.cut\(\)/);
-  assert.match(wireTabView, /contents\.copy\(\)/);
-  assert.match(wireTabView, /contents\.paste\(\)/);
-  assert.match(wireTabView, /contents\.selectAll\(\)/);
+  const all = menu({ editFlags: { canCut: true, canCopy: true, canPaste: true, canSelectAll: true } });
+  assert.deepEqual(all.labels, ["Cut", "Copy", "Paste", "Select all"]);
+  for (const label of all.labels) all.click(label);
+  assert.deepEqual(all.calls, [["cut"], ["copy"], ["paste"], ["selectAll"]]);
+  assert.deepEqual(menu({ editFlags: { canCopy: true } }).labels, ["Copy"]);
 });
 
-test("an empty menu (nothing misspelled, nothing editable) never pops up", () => {
-  assert.match(wireTabView, /if\s*\(!template\.length\)\s*return;/);
+test("empty space offers Paste, Find, the command menu and Select all", () => {
+  const made = menu({ isEditable: false, editFlags: { canPaste: true, canSelectAll: true } });
+  assert.deepEqual(made.labels, ["Paste", "Find…", "Command menu…", "-", "Select all"]);
+  for (const label of made.labels.filter(label => label !== "-")) made.click(label);
+  assert.deepEqual(made.calls, [["paste"], ["send", "splitpage:menu-command", "find"],
+    ["send", "splitpage:menu-command", "command-menu"], ["selectAll"]]);
+  assert.deepEqual(made.template.filter(item => item.accelerator).map(item => item.registerAccelerator), [false, false, false, false]);
+});
+
+test("empty space that can't take text has Paste greyed out", () => {
+  assert.equal(menu({ isEditable: false }).template[0].enabled, false);
+});
+
+test("text boxes, selected text, links and pictures keep the menus they had", () => {
+  for (const fields of [{ isEditable: true }, { isEditable: false, selectionText: "gulls" },
+    { isEditable: false, linkURL: "https://example.org/" }, { isEditable: false, mediaType: "image" }]) {
+    assert.deepEqual(menu({ ...fields, editFlags: { canCopy: true } }).labels, ["Copy"]);
+  }
+});
+
+test("an empty menu never pops up", () => {
+  const built = [];
+  const contextMenus = createContextMenus({ Menu: { buildFromTemplate: template => { built.push(template); return { popup() {} }; } }, testMode: false });
+  contextMenus.popup(menu({ mediaType: "image" }).template);
+  assert.deepEqual(built, []);
 });
 
 const failures = [];

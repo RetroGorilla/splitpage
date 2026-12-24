@@ -2019,6 +2019,115 @@ async function caseTabstripOrigin(target) {
   }
 }
 
+async function caseTabKeysMenuAndStrip(target, fixturesDir) {
+  const tag = target.name + " tab strip: keys, tab menu, reopen, inactive, font";
+  const fixtureA = writeFixture(fixturesDir, "case-tab-keys-a.splitpage", "Tab Keys A", [["1", "2"]]);
+  const fixtureB = writeFixture(fixturesDir, "case-tab-keys-b.splitpage", "Tab Keys B", [["3", "4"]]);
+  let app = null;
+  let stripCdp = null;
+  try {
+    app = await launchApp(target, { label: "tab-keys", fixtures: [fixtureA, fixtureB] });
+    const cdp = app.cdp;
+    await waitForRows(cdp, 20000);
+    const windowNow = async () => (await shell(cdp, "listTargets", {})).windows[0];
+    const opened = await pollNode(async () => {
+      const w = await windowNow();
+      return w.tabs.filter((t) => t.path).length === 2 ? w : null;
+    }, 20000);
+    const [first, second] = opened.tabs.map((t) => t.tabId);
+    const shows = (tabId) => pollNode(async () => (await windowNow()).activeTabId === tabId, 10000).then(() => true, () => false);
+
+    await shell(cdp, "clickAppMenuItem", { label: "Tab 1" });
+    record(tag + ": the first tab's key shows the first tab", await shows(first));
+    await shell(cdp, "clickAppMenuItem", { label: "Last Tab" });
+    record(tag + ": the last tab's key shows the last tab", await shows(second));
+
+    const mine = await tabIdOfTarget(cdp);
+    const other = opened.tabs.find((t) => t.tabId !== mine);
+    await shell(cdp, "closeTab", { tabId: other.tabId });
+    await pollNode(async () => (await windowNow()).tabs.length === 1, 10000);
+    await shell(cdp, "clickAppMenuItem", { label: "Reopen Closed Tab" });
+    const reopened = await pollNode(async () => {
+      const w = await windowNow();
+      const tab = w.tabs.find((t) => t.path && path.basename(t.path) === path.basename(other.path));
+      return tab && w.activeTabId === tab.tabId ? tab : null;
+    }, 20000).catch(() => null);
+    record(tag + ": Reopen Closed Tab opens the closed file again", !!reopened);
+
+    const stripTarget = await pollNode(async () => (await findTargetsByKind(app.port)).tabStripTargets[0] || null, 20000);
+    stripCdp = await connectTarget(stripTarget);
+    await poll(stripCdp, "document.querySelectorAll('.tab').length === 2", 15000);
+
+    const font = await evalPage(stripCdp,
+      "document.fonts.load('13px Chivo').then(function(faces){return {faces:faces.length," +
+      "family:getComputedStyle(document.querySelector('.tab')).fontFamily};})");
+    record(tag + ": the strip draws in its own copy of Chivo", font.faces > 0 && /Chivo/.test(font.family), JSON.stringify(font));
+
+    const dimmed = "(function(){var s=document.querySelector('.tabstrip');var c=s.firstElementChild;" +
+      "return s.classList.contains('tabstrip--behind') && Number(getComputedStyle(c).opacity) < 1;})()";
+    const full = "(function(){var s=document.querySelector('.tabstrip');var c=s.firstElementChild;" +
+      "return !s.classList.contains('tabstrip--behind') && Number(getComputedStyle(c).opacity) === 1;})()";
+    await shell(cdp, "windowActive", { active: false });
+    record(tag + ": the strip dims behind another app", await poll(stripCdp, dimmed, 5000).then(() => true, () => false));
+    await shell(cdp, "windowActive", { active: true });
+    record(tag + ": the strip is back when the window is active", await poll(stripCdp, full, 5000).then(() => true, () => false));
+
+    await evalPage(stripCdp,
+      "document.querySelector('.tab').dispatchEvent(new MouseEvent('contextmenu',{bubbles:true,cancelable:true})),true");
+    const menu = await pollNode(async () => {
+      const items = await shell(cdp, "contextMenu", {});
+      return items.length ? items : null;
+    }, 5000).catch(() => []);
+    record(tag + ": right-click on a tab gives Close and Close others",
+      menu.map((item) => item.label).join("|") === "Close|Close others", JSON.stringify(menu));
+    await shell(cdp, "clickContextMenuItem", { label: "Close others" });
+    const kept = await pollNode(async () => {
+      const w = await windowNow();
+      return w.tabs.length === 1 ? w.tabs[0].tabId : null;
+    }, 10000).catch(() => null);
+    record(tag + ": Close others keeps the clicked tab", kept === mine, String(kept));
+  } finally {
+    if (stripCdp) { try { stripCdp.close(); } catch {} }
+    if (app) { await teardown(app, tag); rmrf(app.userDataDir); }
+  }
+}
+
+async function caseEmptySpaceMenu(target, fixturesDir) {
+  const tag = target.name + " right-click on empty space";
+  const fixture = writeFixture(fixturesDir, "case-empty-menu.splitpage", "Empty Menu Doc", [["Shot", "Narration"]]);
+  let app = null;
+  try {
+    app = await launchApp(target, { label: "empty-menu", fixtures: [fixture] });
+    const cdp = app.cdp;
+    await poll(cdp, "(window.__splitpageFormats.state()||{}).title === 'Empty Menu Doc'", 20000);
+    await waitForRows(cdp, 20000);
+    await evalPage(cdp, "window.__onboarding.autoShowDecided()");
+    await evalPage(cdp, "(function(){var m=document.getElementById('onboarding-modal');if(!m.hidden)m.querySelector('[data-onboard-action=skip]').click();return true;})()");
+    const point = await evalPage(cdp,
+      "(function(){getSelection().removeAllRanges();var x=4;for(var y=innerHeight-20;y>100;y-=20){" +
+      "var e=document.elementFromPoint(x,y);" +
+      "if(e&&!e.closest('a,img,input,textarea,button,[contenteditable]'))return {x:x,y:y};}return null;})()");
+    record(tag + ": the script has empty space to click", !!point, JSON.stringify(point));
+    if (!point) return;
+
+    for (const type of ["mousePressed", "mouseReleased"]) {
+      await cdp.send("Input.dispatchMouseEvent", { type, x: point.x, y: point.y, button: "right", clickCount: 1 });
+    }
+    const menu = await pollNode(async () => {
+      const items = await shell(cdp, "contextMenu", {});
+      return items.length ? items : null;
+    }, 10000).catch(() => []);
+    record(tag + ": the menu offers Paste, Find, Command menu and Select all",
+      menu.map((item) => item.label).join("|") === "Paste|Find…|Command menu…|separator|Select all", JSON.stringify(menu));
+    record(tag + ": Paste is off where no text can go", menu[0] && menu[0].enabled === false, JSON.stringify(menu[0]));
+    await shell(cdp, "clickContextMenuItem", { label: "Command menu…" });
+    record(tag + ": Command menu opens the command menu",
+      await poll(cdp, "!document.getElementById('cmdk').hidden", 5000).then(() => true, () => false));
+  } finally {
+    if (app) { await teardown(app, tag); rmrf(app.userDataDir); }
+  }
+}
+
 async function caseCtrlTNewTab(target) {
   const tag = target.name + " Ctrl+T (__testShell createTab): a new pristine blank tab";
   let app = null;
@@ -7914,6 +8023,8 @@ async function runTargetSuite(target, groupFilter) {
     ["tabstrip origin", () => caseTabstripOrigin(target), hookFree],
     ["Ctrl+T new tab (__testShell createTab)", () => caseCtrlTNewTab(target)],
     ["Edit menu: Undo and Redo", () => caseEditMenuUndoRedo(target, fixturesDir)],
+    ["desktop tabs: keys, tab menu, inactive strip, font", () => caseTabKeysMenuAndStrip(target, fixturesDir)],
+    ["desktop menu on empty space", () => caseEmptySpaceMenu(target, fixturesDir)],
     ["routing: pristine reuse / dirty->new tab / path dedupe", () => caseTabRoutingRules(target, fixturesDir)],
     ["close-tab: clean vs dirty, only that tab", () => caseCloseTabCleanAndDirty(target)],
     ["close-tab: last tab closes window, last window quits", () => caseLastTabClosesWindowLastWindowQuits(target)],

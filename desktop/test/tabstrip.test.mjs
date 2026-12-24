@@ -22,7 +22,7 @@ async function page({ bridge = true, overlay = null, before = null } = {}) {
       getShellState: () => Promise.resolve(state),
       onShellStateChanged: callback => { changed = callback; }
     };
-    for (const name of ["newTab", "activateTab", "closeTab", "reorderTab", "moveTabHere", "tearOffToNewWindow"]) {
+    for (const name of ["newTab", "activateTab", "closeTab", "reorderTab", "moveTabHere", "tearOffToNewWindow", "openTabMenu"]) {
       dom.window.splitpageTabStrip[name] = (...args) => { calls.push([name, ...args]); };
     }
   }
@@ -430,6 +430,46 @@ const many = (order, active) => ({
     point(second, "pointerover", "touch");
     assert.deepEqual(pointed(), [], "a finger reveals no close button to land on");
   } finally { dom.window.close(); }
+}
+
+{
+  const { dom, calls, change } = await page();
+  try {
+    const document = dom.window.document;
+    const tab = document.querySelectorAll(".tab")[1];
+    const event = new dom.window.MouseEvent("contextmenu", { bubbles: true, cancelable: true, button: 2 });
+    tab.querySelector(".tab__title").dispatchEvent(event);
+    assert.equal(event.defaultPrevented, true);
+    assert.deepEqual(calls, [["openTabMenu", state.tabs[1].tabId]]);
+
+    const strip = document.querySelector("#tabstrip");
+    const behind = () => strip.classList.contains("tabstrip--behind");
+    assert.equal(behind(), false);
+    change({ ...state, behind: true });
+    assert.equal(behind(), true, "another app is in front");
+    change(state);
+    assert.equal(behind(), false, "the window is active again");
+  } finally { dom.window.close(); }
+}
+
+{
+  const text = css.replace(/\r\n/g, "\n");
+  const rgb = hex => [1, 3, 5].map(at => parseInt(hex.slice(at, at + 2), 16));
+  const luminance = colour => colour.map(v => v / 255).map(v => v <= 0.03928 ? v / 12.92 : ((v + 0.055) / 1.055) ** 2.4)
+    .reduce((sum, v, i) => sum + v * [0.2126, 0.7152, 0.0722][i], 0);
+  const [light, dark] = text.split("@media (prefers-color-scheme: dark)").map(part => name => part.match(new RegExp(`${name}: ([^;]+);`))[1]);
+  for (const [theme, value] of [["light", light], ["dark", dark]]) {
+    const alpha = Number(value("--behind-opacity"));
+    const faded = name => rgb(value(name)).map((v, i) => alpha * v + (1 - alpha) * rgb(value("--bg"))[i]);
+    const [a, b] = [luminance(faded("--text")), luminance(faded("--surface-2"))].sort((x, y) => y - x);
+    const contrast = (a + 0.05) / (b + 0.05);
+    assert.ok(contrast >= 4.5, `${theme}: the dimmed active tab's name is ${contrast.toFixed(2)}:1`);
+  }
+  assert.doesNotMatch(text, /https?:\/\//, "the strip asks the network for nothing");
+  for (const [, file] of text.matchAll(/url\("([^"]+)"\)/g)) {
+    assert.equal(readFileSync(new URL("../tabstrip/" + file, import.meta.url)).subarray(0, 4).toString(), "wOF2", file);
+    for (const list of ["../stage.mjs", "../main.ts"]) assert.ok(readFileSync(new URL(list, import.meta.url), "utf8").includes(`"${file}"`), `${list} names ${file}`);
+  }
 }
 
 console.log("ALL PASS (tab strip rendering, in-place updates, controls, keyboard, scrolling, drop forwarding, tear-off and titlebar space)");
