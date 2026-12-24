@@ -11,7 +11,7 @@ const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const desktop = path.join(here, "..");
 const MAIN = stripTypeScriptTypes(fs.readFileSync(path.join(desktop, "main.ts"), "utf8"));
-const EXPOSED = ["createTabWindow", "createTab", "tabs", "windowsById", "pendingDraftFlushes", "initDraftStore", "persistShellState", "requestCloseTab", "registerActivate", "desktopState", "fileCopies", "relaySetup", "routeOpenPath", "flushPendingPayload", "registerDocumentIpc", "finishLaunchRestore", "fileIds", "restoreSessionAtLaunch", "activateTab", "moveTabToWindow", "shellStateForWindow", "cycleTab", "savePicks", "buildMenu"];
+const EXPOSED = ["createTabWindow", "createTab", "tabs", "windowsById", "pendingDraftFlushes", "initDraftStore", "persistShellState", "requestCloseTab", "registerActivate", "desktopState", "fileCopies", "relaySetup", "routeOpenPath", "flushPendingPayload", "registerDocumentIpc", "finishLaunchRestore", "fileIds", "restoreSessionAtLaunch", "activateTab", "moveTabToWindow", "shellStateForWindow", "cycleTab", "savePicks", "buildMenu", "unreachableTabs"];
 const { fileFingerprint } = require(path.join(desktop, "file-service.ts"));
 
 const wait = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -744,6 +744,7 @@ async function restored(w, windows, files = 4) {
   const waiting = () => [...w.main.windowsById.values()].some((r) => !w.main.tabs.get(r.activeTabId)?.view);
   for (let i = 0; i < 400 && waiting(); i++) await wait(10);
   assert.equal(waiting(), false, "each window's shown tab has its page once its file has answered");
+  await new Promise((answered) => w.main.unreachableTabs.afterCheck(answered));
   return r;
 }
 
