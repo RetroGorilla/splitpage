@@ -1066,6 +1066,8 @@ function allEmbedIds(el: Element): string[] {
 const VISUAL_HEAD = /^(?:video|visual|picture|image|shots?|action|camera|b-?roll|screen|graphics?)\b/;
 const AUDIO_HEAD = /^(?:audio|voice|vo|narration|narrator|dialogue|dialog|script|lines?|copy|speech)\b/;
 const VOICEOVER_HEAD = /^voiceovers?$/;
+const HEADER_LABEL_DETAIL = /^(?:[.*?!]|$|\n|\s*[(/&,–-]|\s*:\s*(?:$|\(|vo\b|full description\b)|\s+\d+$)/;
+const HEADER_LABEL_WORD = /^\s+(?:(?:main )?source|description|notes?|narration|script|track|directions?|type|clips?|cues?|angle|content|footage|elements|lines?|shots?|movement|text|recording|ideas?|list|columns?|and sound effects|over)\b/;
 
 interface TableHeading {
   readonly index: number;
@@ -1139,30 +1141,38 @@ function exportTailStart(blocks: readonly Element[]): number {
 }
 
 interface DocxTableCell {
+  column: number;
+  endColumn: number;
   html: string;
   text: string;
   directText: string;
 }
 
 function mapTableColumns(rows: readonly (readonly DocxTableCell[])[], pictureInFirstRow: boolean): { vi: number; ai: number; hasHeader: boolean } | null {
-  const head = (rows[0] || []).map(cell => cell.directText.toLowerCase().trim());
+  const firstRow = rows[0] || [];
+  const head = firstRow.map(cell => cell.directText.toLowerCase().trim());
   if (isBreakdownHeader(head)) return null;
   const knownVi = head.findIndex(cell => VISUAL_HEAD.test(cell));
   const knownAi = head.findIndex(cell => AUDIO_HEAD.test(cell));
   const visual = knownVi === -1 ? expandedHeaderColumn(head, VISUAL_HEAD) : null;
   const audio = knownAi === -1 ? expandedHeaderColumn(head, AUDIO_HEAD, VOICEOVER_HEAD) : null;
-  const vi = visual?.index ?? knownVi;
-  const ai = audio?.index ?? knownAi;
+  const vi = visual?.index ?? knownVi, ai = audio?.index ?? knownAi;
   if (vi !== -1 && ai !== -1 && vi !== ai) {
     const possibleProse = visual?.qualified && audio?.qualified && (visual.endsWithPeriod || audio.endsWithPeriod);
-    if (!possibleProse || head.includes("#")) return { vi, ai, hasHeader: true };
+    const hasLabel = (i: number) => {
+      const detail = required(head[i]).replace(/^[\w-]+/, "");
+      return HEADER_LABEL_DETAIL.test(detail) || HEADER_LABEL_WORD.test(detail);
+    };
+    if (head.includes("#") || !possibleProse && hasLabel(vi) && hasLabel(ai)) {
+      return { vi: required(firstRow[vi]).column, ai: required(firstRow[ai]).column, hasHeader: true };
+    }
   }
 
   const used = new Set<number>(), withText = new Set<number>();
   for (const row of rows) {
-    row.forEach(function (cell, column) {
-      if (cell.directText.trim()) used.add(column);
-      if (cell.text.trim()) withText.add(column);
+    row.forEach(function (cell) {
+      if (cell.directText.trim()) used.add(cell.column);
+      if (cell.text.trim()) withText.add(cell.column);
     });
   }
   // why: nested content can fill a missing script column without changing the outer table's established columns.
@@ -1174,7 +1184,8 @@ function mapTableColumns(rows: readonly (readonly DocxTableCell[])[], pictureInF
   if (second === undefined) {
     const only = first ?? -1;
     // why: beside a picture, a column word such as "Camera" is that picture's caption.
-    const heading = rows.length > 1 && !pictureInFirstRow ? oneColumnHeading(head[only] ?? "") : null;
+    const heading = rows.length > 1 && !pictureInFirstRow
+      ? oneColumnHeading(head[firstRow.findIndex(cell => cell.column === only)] ?? "") : null;
     return { vi: heading === "visual" ? only : -1, ai: heading === "visual" ? -1 : only, hasHeader: !!heading };
   }
   return { vi: required(first), ai: second, hasHeader: false };
@@ -1270,6 +1281,7 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
       for (let t = 0; t < trs.length; t++) {
         const tcs = contentChildren(required(trs[t]), ["tc"]);
         const rowLinks: VideoLink[] = [];
+        let column = 0;
         cellEls.push(tcs);
         cellLinks.push(rowLinks);
         tableRows.push(tcs.map(function (tc) {
@@ -1277,7 +1289,12 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
           readCell(tc, rowLinks, parts, directParts);
           const html = parts.join("<br>"), text = exportServices().htmlToPlainText(html);
           const directText = parts.length === directParts.length ? text : exportServices().htmlToPlainText(directParts.join("<br>"));
-          return { html, text, directText };
+          const props = directChildren(tc, "tcPr")[0];
+          const span = props && directChildren(props, "gridSpan")[0];
+          const width = Number(span?.getAttributeNS(W_NS, "val"));
+          const start = column;
+          column += Number.isSafeInteger(width) && width > 0 ? width : 1;
+          return { html, text, directText, column: start, endColumn: column };
         }));
       }
       const firstRow = trs[0];
@@ -1288,10 +1305,13 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
 
       for (let i = mapping.hasHeader && !keepFirstRow ? 1 : 0; i < tableRows.length; i++) {
         const cells = required(tableRows[i]);
+        const visual = cells.find(cell => mapping.vi >= cell.column && mapping.vi < cell.endColumn);
+        const audio = cells.find(cell => mapping.ai >= cell.column && mapping.ai < cell.endColumn);
+        // why: a whole-row section label starts outside both script columns in Splitpage exports.
         const v = i === 0 && mapping.hasHeader && keepFirstRow && mapping.vi !== -1
-          ? cells.filter((cell, column) => column !== mapping.ai && cell.html).map(cell => cell.html).join("<br>")
-          : cells[mapping.vi]?.html || "";
-        const a = cells[mapping.ai]?.html || "";
+          ? cells.filter(cell => cell !== audio && cell.html).map(cell => cell.html).join("<br>")
+          : visual !== audio || visual?.column === mapping.vi ? visual?.html || "" : "";
+        const a = visual !== audio || audio?.column === mapping.ai ? audio?.html || "" : "";
         const targets: string[] = [];
         for (let c = 0; c < required(cellEls[i]).length; c++) {
           allEmbedIds(required(required(cellEls[i])[c])).forEach(function (id) {

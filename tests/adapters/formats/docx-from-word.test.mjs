@@ -121,6 +121,44 @@ const handMade = (body, more) => read(zipWrite([
 const rowsOf = async (body) => (await handMade(body)).rows;
 const words = (rows) => rows.map((r) => [r.v, r.a]);
 
+test("Word maps a merged visual and notes cell by its span in each column order", async () => {
+  const merged = cell('<w:tcPr><w:gridSpan w:val="2"/></w:tcPr>' + table(row("Follow the trail")) + para(""));
+  for (const [head, data] of [
+    [["Visual", "Notes", "Audio"], [merged, "The trail starts here."]],
+    [["Notes", "Visual", "Audio"], [merged, "The trail starts here."]],
+    [["Audio", "Visual", "Notes"], ["The trail starts here.", merged]],
+    [["Audio", "Notes", "Visual"], ["The trail starts here.", merged]]
+  ]) {
+    assert.deepEqual(words(await rowsOf(table(row(...head), row(...data)))), [["Follow the trail", "The trail starts here."]], head.join(", "));
+  }
+  for (const [first, last, data] of [
+    ["Visual", "Notes", ["Follow the trail", "The trail starts here.", "Tripod"]],
+    ["Notes", "Visual", ["Tripod", "The trail starts here.", "Follow the trail"]]
+  ]) {
+    assert.deepEqual(words(await rowsOf(table(row(first, "Audio", last), row(...data)))), [["Follow the trail", "The trail starts here."]]);
+  }
+});
+
+test("Word keeps opening beats that start with column words", async () => {
+  for (const first of [
+    ["Camera stays on the sign.", "Audio matters more than you think."],
+    ["Camera stays", "Audio matters"],
+    ["Camera: hold here", "Audio: wait for the cue"]
+  ]) {
+    assert.deepEqual(words(await rowsOf(table(row(...first), row("Wide shot", "Welcome back.")))), [first, ["Wide shot", "Welcome back."]]);
+  }
+});
+
+test("Word still maps qualified headers and colons in a reordered table with a vertical merge", async () => {
+  const start = cell('<w:tcPr><w:vMerge w:val="restart"/></w:tcPr>' + para("Wide shot"));
+  const continuation = cell('<w:tcPr><w:vMerge/></w:tcPr>' + para(""));
+  assert.deepEqual(words(await rowsOf(table(
+    row("Audio:", "Shot description (optional)", "Notes"),
+    row("Welcome back.", start, "Tripod"),
+    row("Second line.", continuation, "Tripod")
+  ))), [["Wide shot", "Welcome back."], ["", "Second line."]]);
+});
+
 test("Word headings keep their pictures, including the document title and a picture-only heading", async () => {
   const heading = (text, ...ids) => para(text, '<w:pPr><w:pStyle w:val="Heading1"/></w:pPr>')
     .replace(/<\/w:p>$/, ids.map(picture).join("") + "</w:p>");

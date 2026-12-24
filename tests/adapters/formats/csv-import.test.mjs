@@ -2,8 +2,24 @@ import "../../../src/test/_dom.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { csvToRows } from "../../../src/adapters/formats/csv.ts";
+import { importedFileText } from "../../../src/adapters/files/local-files.ts";
 
 const rows = (text) => csvToRows(text).map((r) => [r.visualText, r.audioText]);
+
+test("CSV records can end in bare CR, including in a mixed file with quoted line breaks", async () => {
+  const fromFile = async text => rows(await importedFileText(new File([text], "script.csv")));
+  assert.deepEqual(await fromFile("Visual,Audio\rWide shot,First line\rClose-up,Second line\r"), [
+    ["Wide shot", "First line"], ["Close-up", "Second line"]
+  ]);
+  const expected = [["Wide", "First, &quot;quoted&quot;<br>next"], ["Bridge", ""], ["", "Final"]];
+  const endings = ["\r", "\n", "\r\n"];
+  for (const recordEnd of endings) {
+    for (const cellEnd of endings) {
+      const input = `Notes,Audio,Visual${recordEnd}Tripod,"First, ""quoted""${cellEnd}next",Wide\r\n,,Bridge\n,Final,`;
+      assert.deepEqual(await fromFile(input), expected, JSON.stringify(input));
+    }
+  }
+});
 
 test("legacy Scene and current Beat exports both stop before their comments appendix", () => {
   for (const heading of ["Scene", "Beat"]) {

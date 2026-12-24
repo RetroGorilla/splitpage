@@ -238,7 +238,7 @@
     {"label":"md-parse-separator-anchor-start","file":"src/adapters/formats/markdown-table.ts","find":"/^:?-{2,}:?$/","replace":"/:?-{2,}:?$/"},
     {"label":"md-parse-separator-anchor-end","file":"src/adapters/formats/markdown-table.ts","find":"/^:?-{2,}:?$/","replace":"/^:?-{2,}:?/"},
     {"label":"md-parse-separator-empty-cells","file":"src/adapters/formats/markdown-table.ts","find":"/^:?-{2,}:?$/.test(c) || c === \"\"","replace":"/^:?-{2,}:?$/.test(c)"},
-    {"label":"md-parse-separator-every","file":"src/adapters/formats/markdown-table.ts","find":"if (cells.every(function (c) {","replace":"if (cells.some(function (c) {"},
+    {"label":"md-parse-separator-every","file":"src/adapters/formats/markdown-table.ts","find":"return cells.every(c =>","replace":"return cells.some(c =>"},
     {"label":"md-parse-no-rows","file":"src/adapters/formats/markdown-table.ts","find":"if (!first) return [];","replace":""},
     {"label":"md-parse-header-either","file":"src/adapters/formats/markdown-table.ts","find":"if (idxs.visualIdx !== -1 || idxs.audioIdx !== -1) {","replace":"if (idxs.visualIdx !== -1 && idxs.audioIdx !== -1) {"},
     {"label":"md-parse-header-start","file":"src/adapters/formats/markdown-table.ts","find":"startIdx = 1;\n    if (idxs.visualIdx","replace":"startIdx = 0;\n    if (idxs.visualIdx"},
