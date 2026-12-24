@@ -76,26 +76,48 @@
   }
   /* why: the Writer covers the Split view at z-index 145; the layer clips itself to the Writer's scroll area */
   body:has(> .writer:not([hidden])) .presence-carets { z-index: 146; }
-  .presence-selection, .presence-caret { position: absolute; background: var(--presence-caret-color); }
-  .presence-selection { opacity: 0.28; }
-  .presence-caret { width: 2px; margin-left: -1px; border-radius: 1px; }
+  .presence-selection, .presence-caret {
+    --presence-ink: color-mix(in srgb, var(--presence-caret-color) 60%, var(--text));
+    position: absolute;
+  }
+  .presence-selection { background: var(--presence-caret-color); opacity: 0.2; }
+  .presence-selection[data-away] { opacity: 0.1; }
+  .presence-caret { width: 2px; margin-left: -1px; border-radius: 1px; background: var(--presence-ink); transition: opacity var(--dur-enter); }
+  @starting-style { .presence-caret { opacity: 0; } }
+  .presence-caret::before {
+    content: "";
+    position: absolute;
+    top: 0;
+    left: -2px;
+    width: 6px;
+    height: 4px;
+    border-radius: 1px;
+    background: var(--presence-ink);
+  }
+  .presence-caret[data-away] { background: repeating-linear-gradient(to bottom, var(--presence-ink) 0 3px, transparent 3px 5px); }
   .presence-caret-flag {
     position: absolute;
     bottom: 100%;
     left: 0;
     max-width: 12em;
     padding: 0 var(--space-4);
+    border: 1px solid var(--presence-ink);
     border-radius: 3px 3px 3px 0;
-    background: var(--presence-caret-color);
-    color: var(--media-ground);
+    background: color-mix(in srgb, var(--presence-caret-color) 22%, var(--surface));
+    color: var(--text);
     font-family: var(--font-body);
     font-size: 11px;
-    font-weight: 600;
-    line-height: 15px;
+    font-weight: 500;
+    line-height: 14px;
     white-space: nowrap;
     overflow: hidden;
     text-overflow: ellipsis;
-    opacity: 0.9;
+    transition: opacity var(--dur-fast);
+  }
+  .presence-caret[data-below] .presence-caret-flag { top: 100%; bottom: auto; border-radius: 0 3px 3px 3px; }
+  .presence-caret[data-quiet]:not([data-hover]) .presence-caret-flag { opacity: 0; transition-duration: 400ms; }
+  @media (prefers-reduced-motion: reduce) {
+    .presence-caret, .presence-caret-flag, .presence-caret[data-quiet]:not([data-hover]) .presence-caret-flag { transition: none; }
   }
 
   @media (max-width: 760px) {

@@ -1,0 +1,461 @@
+import assert from "node:assert/strict";
+import { after, test } from "node:test";
+import { bootApp, closeApp } from "./_app-boot.mjs";
+import { legacyNativeState } from "./_legacy-native-state.mjs";
+import { openSolo, splitCell, textOf } from "./_solo-format4.mjs";
+import { migrateRows } from "../bootstrap/document-ports.ts";
+import { notices } from "../bootstrap/wiring/ports/effects.ts";
+import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
+import { adoptReplacement, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { forceLeaveSharedSession } from "../bootstrap/wiring/shared-session.ts";
+import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
+import { writerControls } from "../bootstrap/wiring/writer.ts";
+import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
+
+window.Element.prototype.scrollBy = () => {};
+window.Element.prototype.scrollIntoView = () => {};
+window.Range.prototype.getClientRects = () => [];
+localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
+await bootApp();
+after(closeApp);
+
+const hook = window.__sharedTest;
+const wait = ms => new Promise(resolve => { setTimeout(resolve, ms); });
+const plain = html => { const box = document.createElement("div"); box.innerHTML = html; return box.textContent; };
+const source = (text = "Say hello today") => ({ schema: 2, title: "Two hello", paragraphsDecided: true, rows: [
+  { id: "r1", audioText: text, visualText: text }, { id: "r2", audioText: "There", visualText: "", paragraphStart: true }
+], sections: [{ id: "s1", name: "Two hello", firstSceneId: "r2" }], tags: [{ id: "t1", name: "Sword", cat: "prop" }] });
+
+function fire(target, Kind, type, init) {
+  const event = new window[Kind](type, { bubbles: true, ...init });
+  target.dispatchEvent(event);
+  return event;
+}
+
+function wordIn(cell, word, nth) {
+  const walker = document.createTreeWalker(cell, window.NodeFilter.SHOW_TEXT);
+  for (let node; (node = walker.nextNode());) {
+    for (let at = node.data.indexOf(word); at >= 0; at = node.data.indexOf(word, at + 1)) if (!nth--) return { node, at };
+  }
+  return assert.fail(`${word} is not in one text node of ${cell.innerHTML}`);
+}
+
+// why: an Android keyboard takes a word back into a composition without selecting it or changing the page
+function takeWord(cell, word, { nth = 0, caret = word.length } = {}) {
+  const input = cell instanceof window.HTMLInputElement;
+  const { node, at } = input ? { node: null, at: cell.value.indexOf(word) } : wordIn(cell, word, nth);
+  const place = offset => { if (input) cell.setSelectionRange(offset, offset); else document.getSelection().collapse(node, offset); };
+  place(at + caret);
+  document.dispatchEvent(new window.Event("selectionchange"));
+  fire(cell, "CompositionEvent", "compositionstart", { cancelable: true, data: "" });
+  fire(cell, "CompositionEvent", "compositionupdate", { data: word });
+  let now = word;
+  return {
+    change(next) {
+      fire(cell, "KeyboardEvent", "keydown", { key: "Unidentified", keyCode: 229, isComposing: true });
+      fire(cell, "InputEvent", "beforeinput", { inputType: "insertCompositionText", isComposing: true, data: next });
+      fire(cell, "CompositionEvent", "compositionupdate", { data: next });
+      if (input) cell.value = cell.value.slice(0, at) + next + cell.value.slice(at + now.length);
+      else node.replaceData(at, now.length, next);
+      now = next;
+      place(at + next.length);
+      fire(cell, "InputEvent", "input", { inputType: "insertCompositionText", isComposing: true, data: next });
+      return this;
+    },
+    async end() {
+      fire(cell, "CompositionEvent", "compositionend", { data: now });
+      await settle();
+    }
+  };
+}
+
+// why: a word is typed where the page shows the caret, so a caret left in the wrong place spoils the text
+function typeOn(text) {
+  const active = document.activeElement, input = active instanceof window.HTMLInputElement, selection = document.getSelection();
+  const range = input ? null : selection.getRangeAt(0).cloneRange();
+  const near = range && (range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement);
+  const target = input ? active : near.closest(".wr-beat, .wr-heading, .cell-editable");
+  const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: text });
+  Object.defineProperty(event, "getTargetRanges", { value: () => range ? [range] : [] });
+  if (!target.dispatchEvent(event)) return;
+  if (input) active.setRangeText(text, active.selectionStart, active.selectionEnd, "end");
+  else {
+    const node = document.createTextNode(text);
+    range.insertNode(node);
+    selection.collapse(node, text.length);
+  }
+  fire(target, "InputEvent", "input", { inputType: "insertText", data: text });
+}
+
+function paste(cell) {
+  const event = new window.Event("paste", { bubbles: true, cancelable: true });
+  Object.defineProperty(event, "clipboardData", { value: { files: [], types: ["text/plain"], getData: type => type === "text/plain" ? "PASTE" : "" } });
+  cell.dispatchEvent(event);
+  return event.defaultPrevented;
+}
+
+const caretIn = cell => cell instanceof window.HTMLInputElement ? cell.selectionStart : cellSelection(cell)?.from;
+
+async function settle() {
+  await wait(5);
+  settleBeforeCapture();
+  await wait(5);
+}
+
+const undo = () => sharedUndoRoute().actions.undo();
+const SURFACES = {
+  "Split narration": { cell: () => splitCell("r1", "audioText"), read: () => textOf("r1", "audioText"), before: "Say hello today" },
+  "Split visual": { cell: () => splitCell("r1", "visualText"), read: () => textOf("r1", "visualText"), before: "Say hello today" },
+  "Writer narration": { writer: true, cell: () => document.querySelector('#writer-doc .wr-beat[data-id="r1"]'), read: () => textOf("r1", "audioText"), before: "Say hello today" },
+  "a scene heading": { writer: true, cell: () => document.querySelector('#writer-doc .wr-heading[data-scene="s1"]'), read: () => currentDocument().sections[0].name, before: "Two hello" },
+  "the title": { cell: () => document.getElementById("doc-title"), read: () => currentDocument().title, before: "Two hello" }
+};
+
+async function open(t, shared, doc) {
+  if (!shared) { openSolo(t, doc); return; }
+  openSolo(t, { title: "Standby", rows: [] }, { format4: false });
+  adoptReplacement(migrateRows(doc));
+  assert.deepEqual(await hook.enter(), { ok: true });
+  t.after(() => { if (sharedSession() && !hook.leave().ok) forceLeaveSharedSession(); });
+}
+
+function focus(surface) {
+  if (surface.writer) {
+    writerControls().openWriter();
+    document.getElementById("writer-doc").focus();
+  } else surface.cell().focus();
+  return surface.cell();
+}
+
+for (const shared of [false, true]) for (const [name, surface] of Object.entries(SURFACES)) {
+  const where = `${shared ? "shared" : "solo"} ${name}`;
+  const { before } = surface;
+
+  test(`${where}: a tap on a word writes nothing and adds no undo step`, async t => {
+    await open(t, shared, source());
+    const cell = focus(surface);
+    await takeWord(cell, "hello", { caret: 2 }).end();
+    assert.equal(plain(surface.read()), before);
+    assert.notEqual(undo()?.ok, true);
+    assert.equal(plain(surface.read()), before);
+  });
+
+  for (const [what, next, caret] of [["one more letter", "hellos", 5], ["a suggestion", "yellow", 3], ["a letter fewer", "hell", 5], ["a letter in the middle", "heillo", 2]]) {
+    test(`${where}: ${what} changes the word in place, and one Undo takes it back`, async t => {
+      await open(t, shared, source());
+      const cell = focus(surface);
+      await takeWord(cell, "hello", { caret }).change(next).end();
+      assert.equal(plain(surface.read()), before.replace("hello", next));
+      assert.equal(undo().ok, true);
+      assert.equal(plain(surface.read()), before);
+    });
+  }
+
+  for (const [word, next, back] of [["recieve", "receive", 0], ["recieve", "receive", 3], ["bang", "clang", 0], ["hellos", "hello", 0], ["cat", "cut", 3]]) {
+    test(`${where}: "${word}" corrected to "${next}" keeps a caret ${back} from its end, and typing goes on there`, async t => {
+      const doc = source(`I ${word} it`);
+      await open(t, shared, { ...doc, title: `I ${word} it`, sections: [{ ...doc.sections[0], name: `I ${word} it` }] });
+      const cell = focus(surface), taken = takeWord(cell, word).change(next), at = 2 + next.length - back;
+      if (cell instanceof window.HTMLInputElement) cell.setSelectionRange(at, at);
+      else setCellSelection(cell, at, at);
+      await taken.end();
+      assert.equal(plain(surface.read()), `I ${next} it`);
+      assert.equal(caretIn(surface.cell()), at);
+      typeOn("X");
+      await settle();
+      const cut = next.length - back;
+      assert.equal(plain(surface.read()), `I ${next.slice(0, cut)}X${next.slice(cut)} it`);
+    });
+  }
+
+  test(`${where}: a word deleted letter by letter is gone`, async t => {
+    await open(t, shared, source());
+    const cell = focus(surface);
+    await takeWord(cell, "hello").change("he").change("").end();
+    assert.equal(plain(surface.read()).trim(), before.replace("hello", "").trim());
+  });
+}
+
+test("a second tap on the same word still writes nothing", async t => {
+  openSolo(t, source());
+  for (const caret of [1, 5]) {
+    const cell = focus(SURFACES["Split narration"]);
+    await takeWord(cell, "hello", { caret }).end();
+  }
+  assert.equal(textOf(), "Say hello today");
+});
+
+test("a tap elsewhere in the cell that ends the composition keeps its caret", async t => {
+  openSolo(t, source());
+  const cell = focus(SURFACES["Split narration"]), word = takeWord(cell, "hello");
+  setCellSelection(cell, 1, 1);
+  await word.end();
+  assert.deepEqual(cellSelection(splitCell()), { from: 1, to: 1 });
+});
+
+for (const [text, word, options, next, expected] of [
+  ["the the end", "the", { nth: 0 }, "them", "them the end"],
+  ["the the end", "the", { nth: 1, caret: 0 }, "them", "the them end"],
+  ["hello hello", "hello", { nth: 0, caret: 5 }, "hellos", "hellos hello"],
+  ["hello hello", "hello", { nth: 1, caret: 0 }, "yellow", "hello yellow"],
+  ["haha", "ha", { nth: 0 }, "hat", "hatha"],
+  ["haha", "ha", { nth: 1, caret: 0 }, "hat", "hahat"]
+]) for (const field of ["audioText", "visualText"]) {
+  test(`${field} "${text}": the composed one of two equal words changes to "${expected}"`, async t => {
+    openSolo(t, source(text));
+    const cell = splitCell("r1", field);
+    cell.focus();
+    await takeWord(cell, word, options).change(next).end();
+    assert.equal(textOf("r1", field), expected);
+  });
+}
+
+test("typing the letter that stands before the caret still adds it", async t => {
+  openSolo(t, source("Say hall"));
+  const cell = splitCell();
+  cell.focus();
+  const { node } = wordIn(cell, "hall", 0);
+  document.getSelection().collapse(node, 8);
+  fire(cell, "CompositionEvent", "compositionstart", { cancelable: true, data: "" });
+  fire(cell, "InputEvent", "beforeinput", { inputType: "insertCompositionText", isComposing: true, data: "l" });
+  fire(cell, "CompositionEvent", "compositionupdate", { data: "l" });
+  node.insertData(8, "l");
+  document.getSelection().collapse(node, 9);
+  fire(cell, "InputEvent", "input", { inputType: "insertCompositionText", isComposing: true, data: "l" });
+  fire(cell, "CompositionEvent", "compositionend", { data: "l" });
+  await settle();
+  assert.equal(textOf(), "Say halll");
+});
+
+for (const [name, html, word, next, expected] of [
+  ["bold", "Say <b>hello</b> today", "hello", "hellos", "Say <strong>hellos</strong> today"],
+  ["a link", 'Say <a href="https://example.com/">hello</a> today', "hello", "hullo", /<a [^>]*href="https:\/\/example\.com\/"[^>]*>hullo<\/a>/],
+  ["a comment", 'Say <span class="cmt-anchor" data-cmt="c1">hello</span> today', "hello", "hullo", /data-cmt="c1"[^>]*>hullo<\/span>/]
+]) {
+  test(`${name} stays on the whole of a changed word`, async t => {
+    openSolo(t, { ...source(html), comments: [{ id: "c1", rowId: "r1", field: "audioText", body: "Why?", author: "Ann", createdAt: "2026-01-01T00:00:00.000Z" }] });
+    const cell = splitCell();
+    cell.focus();
+    await takeWord(cell, word).change(next).end();
+    if (typeof expected === "string") assert.equal(textOf(), expected);
+    else assert.match(textOf(), expected);
+    assert.equal(plain(textOf()), `Say ${next} today`);
+  });
+}
+
+test("a word that touches a tag changes without touching the tag", async t => {
+  openSolo(t, source('A <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Sword">sword</span>fish here'));
+  const stored = textOf("r1", "visualText"), cell = () => splitCell("r1", "visualText");
+  assert.match(stored, /tag-anchor/);
+  cell().focus();
+  await takeWord(cell(), "fish", { caret: 0 }).end();
+  assert.equal(textOf("r1", "visualText"), stored);
+  await takeWord(cell(), "fish").change("fishes").end();
+  assert.equal(textOf("r1", "visualText"), stored.replace("fish", "fishes"));
+  await takeWord(cell(), "fishes", { caret: 0 }).change("").end();
+  assert.equal(textOf("r1", "visualText"), stored.replace("fish", ""));
+});
+
+test("a word that starts in bold and ends outside it keeps the bold where it was", async t => {
+  openSolo(t, source("Say <strong>hel</strong>lo today"));
+  const cell = splitCell();
+  cell.focus();
+  const bold = cell.querySelector("strong").firstChild, tail = cell.querySelector("strong").nextSibling;
+  document.getSelection().collapse(tail, 2);
+  fire(cell, "CompositionEvent", "compositionstart", { cancelable: true, data: "" });
+  fire(cell, "CompositionEvent", "compositionupdate", { data: "hello" });
+  bold.data = "hellos";
+  tail.deleteData(0, 2);
+  document.getSelection().collapse(bold, 6);
+  fire(cell, "InputEvent", "input", { inputType: "insertCompositionText", isComposing: true, data: "hellos" });
+  fire(cell, "CompositionEvent", "compositionend", { data: "hellos" });
+  await settle();
+  assert.equal(textOf(), "Say <strong>hel</strong>los today");
+});
+
+test("a tap elsewhere that ends a changed word keeps its caret beside a co-writer's edit", async t => {
+  await open(t, true, source());
+  const cell = focus(SURFACES["Split narration"]), word = takeWord(cell, "hello").change("yellow");
+  hook.nativePeer.type("r1", 0, "Now ");
+  setCellSelection(cell, 1, 1);
+  await word.end();
+  assert.equal(textOf(), "Now Say yellow today");
+  assert.deepEqual(cellSelection(splitCell()), { from: 5, to: 5 });
+});
+
+test("Redo puts the caret back after a corrected word", async t => {
+  openSolo(t, source("I recieve it"));
+  const cell = focus(SURFACES["Split narration"]);
+  await takeWord(cell, "recieve").change("receive").end();
+  assert.equal(undo().ok, true);
+  assert.equal(sharedUndoRoute().actions.redo().ok, true);
+  assert.equal(textOf(), "I receive it");
+  sharedUndoRoute().replay("undo");
+  sharedUndoRoute().replay("redo");
+  assert.deepEqual(cellSelection(splitCell()), { from: 9, to: 9 });
+});
+
+for (const [next, expected] of [["hello", "Say helloPASTE today"], ["hellos", "Say hellosPASTE today"], ["jello", "Say jelloPASTE today"]]) {
+  test(`Writer: text pasted while "hello" is composed into "${next}" lands after the word`, async t => {
+    openSolo(t, source());
+    const said = t.mock.method(notices, "show", () => {});
+    const cell = focus(SURFACES["Writer narration"]), word = takeWord(cell, "hello");
+    if (next !== "hello") word.change(next);
+    assert.equal(paste(cell), true);
+    await word.end();
+    assert.equal(plain(textOf()), expected);
+    assert.equal(said.mock.callCount(), 0);
+  });
+}
+
+for (const shared of [false, true]) for (const next of ["hello", "yellow"]) for (const [what, select] of [
+  ["a tap before the word", cell => { setCellSelection(cell, 1, 1); }],
+  ["a tap after the word", (cell, end) => { setCellSelection(cell, end + 3, end + 3); }],
+  ["a selection after the word", (cell, end) => { setCellSelection(cell, end + 1, end + 6); }],
+  ["a selection of the word", (cell, end) => { setCellSelection(cell, 4, end); }],
+  ["a tap inside the word", cell => { setCellSelection(cell, 6, 6); }]
+]) {
+  test(`${shared ? "shared" : "solo"} Writer: ${what} after a paste into "${next}" replaces nothing`, async t => {
+    await open(t, shared, source());
+    const said = t.mock.method(notices, "show", () => {});
+    const cell = focus(SURFACES["Writer narration"]), word = takeWord(cell, "hello"), end = 4 + next.length;
+    if (next !== "hello") word.change(next);
+    assert.equal(paste(cell), true);
+    select(cell, end);
+    await word.end();
+    const at = what === "a tap inside the word" ? 6 : end, text = `Say ${next} today`;
+    assert.equal(plain(textOf()), shared ? text : `${text.slice(0, at)}PASTE${text.slice(at)}`);
+    assert.equal(textOf("r2"), "There");
+    assert.equal(said.mock.callCount(), shared ? 1 : 0);
+    if (!shared) assert.equal(caretIn(SURFACES["Writer narration"].cell()), at + 5);
+  });
+}
+
+for (const [what, at, letters, expected] of [
+  ["before the word", 0, "Now ", "Now Say hellos today"], ["after the word", 15, " only", "Say hellos today only"]
+]) {
+  test(`a co-writer typing ${what} during the composition keeps both edits`, async t => {
+    await open(t, true, source());
+    const cell = focus(SURFACES["Split narration"]), word = takeWord(cell, "hello").change("hellos");
+    hook.nativePeer.type("r1", at, letters);
+    await word.end();
+    assert.equal(textOf(), expected);
+    assert.equal(undo().ok, true);
+    assert.equal(textOf(), expected.replace("hellos", "hello"));
+  });
+}
+
+for (const [what, first, second, glue, next, expected] of [
+  ["in the joined part", "Say", "hello today", " ", "yellow", "Say yellow today"],
+  ["at the seam, with a letter added", "Say hel", "lo today", "", "hellos", "Say hellos today"],
+  ["across the seam, replaced", "Say hel", "lo today", "", "yacht", "Say yacht today"],
+  ["across the seam, deleted", "Say hel", "lo today", "", "", "Say  today"]
+]) {
+  test(`a word ${what} in a joined beat changes in place, and one Undo takes it back`, async t => {
+    openSolo(t, { title: "Standby", rows: [] }, { format4: false });
+    adoptReplacement(migrateRows({ title: "Script", rows: [{ id: "r1", audioText: first, visualText: "" }, { id: "r2", audioText: second, visualText: "" }] }));
+    assert.deepEqual(await hook.enterFrom(legacyNativeState()), { ok: true });
+    t.after(() => { if (sharedSession() && !hook.leave().ok) forceLeaveSharedSession(); });
+    assert.equal(hook.nativePeer.join("r2", "r1", glue).kind, "written");
+    await wait(5);
+    const cell = splitCell(), before = textOf();
+    assert.equal(plain(before), `${first}${glue}${second}`);
+    cell.focus();
+    await takeWord(cell, "hello").change(next).end();
+    assert.equal(plain(textOf()), expected);
+    assert.equal(undo().ok, true);
+    assert.equal(textOf(), before);
+  });
+}
+
+test("a co-writer's letters inside the composed word are kept, and the writer is told", async t => {
+  await open(t, true, source());
+  const said = t.mock.method(notices, "show", () => {});
+  const cell = focus(SURFACES["Split narration"]), word = takeWord(cell, "hello").change("yellow");
+  hook.nativePeer.type("r1", 6, "XY");
+  await word.end();
+  assert.equal(textOf(), "Say heXYllo today");
+  assert.equal(plain(splitCell().innerHTML), "Say heXYllo today");
+  assert.equal(said.mock.callCount(), 1);
+});
+
+test("an unchanged composition still lets a co-writer's held edit onto the page", async t => {
+  await open(t, true, source());
+  const cell = focus(SURFACES["Split narration"]), word = takeWord(cell, "hello");
+  hook.nativePeer.type("r1", 0, "Now ");
+  await word.end();
+  assert.equal(textOf(), "Now Say hello today");
+  assert.equal(plain(splitCell().innerHTML), "Now Say hello today");
+});
+
+test("a word taken into a composition straight after typing changes in place", async t => {
+  openSolo(t, source());
+  const cell = splitCell();
+  cell.focus();
+  setCellSelection(cell, 9, 9);
+  const { node } = wordIn(cell, "hello", 0);
+  const range = document.getSelection().getRangeAt(0).cloneRange();
+  const typed = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: "s" });
+  Object.defineProperty(typed, "getTargetRanges", { value: () => [range] });
+  if (cell.dispatchEvent(typed)) {
+    node.insertData(9, "s");
+    document.getSelection().collapse(node, 10);
+    fire(cell, "InputEvent", "input", { inputType: "insertText", data: "s" });
+  }
+  await takeWord(cell, "hellos").change("yellows").end();
+  assert.equal(textOf(), "Say yellows today");
+});
+
+test("typing on after a tag keyword keeps the letters in order and the tag open", async t => {
+  openSolo(t, source(""));
+  const cell = () => splitCell("r1", "visualText");
+  cell().focus();
+  setCellSelection(cell(), 0, 0);
+  document.dispatchEvent(new window.Event("selectionchange"));
+  const put = text => {
+    const range = document.getSelection().getRangeAt(0);
+    if (range.startContainer.nodeType === 3) {
+      const node = range.startContainer, at = range.startOffset;
+      node.insertData(at, text);
+      document.getSelection().collapse(node, at + text.length);
+    } else {
+      const node = document.createTextNode(text);
+      range.insertNode(node);
+      document.getSelection().collapse(node, text.length);
+    }
+  };
+  const compose = async word => {
+    fire(cell(), "CompositionEvent", "compositionstart", { cancelable: true, data: "" });
+    for (let i = 1; i <= word.length; i++) {
+      const data = word.slice(0, i);
+      fire(cell(), "InputEvent", "beforeinput", { inputType: "insertCompositionText", isComposing: true, data });
+      fire(cell(), "CompositionEvent", "compositionupdate", { data });
+      put(word[i - 1]);
+      fire(cell(), "InputEvent", "input", { inputType: "insertCompositionText", isComposing: true, data });
+    }
+    fire(cell(), "CompositionEvent", "compositionend", { data: word });
+    await wait(2);
+  };
+  const key = async data => {
+    const range = document.getSelection().getRangeAt(0).cloneRange();
+    const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data });
+    Object.defineProperty(event, "getTargetRanges", { value: () => [range] });
+    if (cell().dispatchEvent(event)) { put(data); fire(cell(), "InputEvent", "input", { inputType: "insertText", data }); }
+    await wait(2);
+  };
+  await compose("sfx");
+  await key(":");
+  await key(" ");
+  await compose("bang");
+  assert.equal(cellSelection(cell()).from, "sfx: bang".length);
+  assert.ok(cell().querySelector(".plain-tag-keyword"));
+  const shown = () => plain(cell().innerHTML).replace(/\u200b/g, "");
+  await takeWord(cell(), "bang").change("clang").end();
+  assert.equal(shown(), "sfx: clang");
+  assert.equal(cellSelection(cell()).from, "sfx: clang".length);
+  assert.ok(cell().querySelector(".plain-tag-keyword"));
+  await key(" ");
+  await compose("ok");
+  await settle();
+  assert.equal(shown(), "sfx: clang ok");
+});

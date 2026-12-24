@@ -24,7 +24,7 @@ import type { DocumentEdits } from "../../src/application/session/document-edits
 import type { PresenceCaretsPorts, PresenceViewPorts, SharedPopoverPorts } from "../../src/features/collaboration/ports.ts";
 import type { FileCopyReads } from "../../src/application/collaboration/file-copy.ts";
 import { createPresenceState } from "../../src/application/collaboration/presence.ts";
-import type { PresenceProfile } from "../../src/application/collaboration/presence.ts";
+import type { PresenceClock, PresenceProfile } from "../../src/application/collaboration/presence.ts";
 import { createCollaborationState, IDLE_COLLABORATION_SNAPSHOT } from "../../src/application/collaboration/state.ts";
 import type { SharedScriptCatalogueStorage } from "../../src/application/collaboration/shared-script-catalogue.ts";
 import type { SharedScriptCatalogueEntry } from "../../shared/shared-script.ts";
@@ -73,9 +73,17 @@ export function fakeFileCopy() {
   };
 }
 
+export const presenceClock: PresenceClock = {
+  now: () => Date.now(),
+  later: (run, ms) => {
+    const timer = setTimeout(run, ms);
+    return () => { clearTimeout(timer); };
+  }
+};
+
 export function fakePresenceView(overrides: Partial<PresenceViewPorts> = {}) {
   const collaboration = createCollaborationState();
-  const presence = createPresenceState();
+  const presence = createPresenceState(presenceClock);
   const published: PresenceProfile[] = [];
   const ports: PresenceViewPorts = {
     collaboration,
@@ -92,7 +100,7 @@ export function fakePresenceView(overrides: Partial<PresenceViewPorts> = {}) {
 
 export function fakePresenceCarets(overrides: Partial<PresenceCaretsPorts> = {}) {
   const collaboration = createCollaborationState();
-  const presence = createPresenceState();
+  const presence = createPresenceState(presenceClock);
   const { receive } = presence.bind(() => {});
   const resolved: { readonly peer: number; readonly cell: Element; readonly local: number | null }[] = [];
   const ports: PresenceCaretsPorts = {
@@ -109,7 +117,7 @@ export function fakePresenceCarets(overrides: Partial<PresenceCaretsPorts> = {})
 
 export function fakeSharedPopover(overrides: Partial<SharedPopoverPorts> = {}) {
   const collaboration = createCollaborationState();
-  const presence = createPresenceState();
+  const presence = createPresenceState(presenceClock);
   const { receive: receivePeers } = presence.bind(() => {});
   const management: Parameters<SharedPopoverPorts["manage"]>[] = [];
   const ports: SharedPopoverPorts = {

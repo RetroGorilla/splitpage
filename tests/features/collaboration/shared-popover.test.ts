@@ -652,7 +652,7 @@ test("in the Writer a focused person icon that goes hands focus to the nearest i
   t.after(() => { stop(); realm.CSS = savedCss; });
   h.connect();
   const person = (clientId: number, name: string, beat: string | null): PresencePeer =>
-    ({ clientId, name, color: "#80BDFB", view: "split", beat, side: beat ? "audioText" : null, caret: null });
+    ({ clientId, name, color: "#80BDFB", view: beat ? "split" : "present", beat, side: beat ? "audioText" : null, caret: null });
   h.receivePeers([person(1, "Ada Gray", "a"), person(2, "Bo Lee", "b"), person(3, "Cy Park", "a")]);
   const [first, second, third] = h.document.querySelectorAll<HTMLButtonElement>(".shared-avatar-jump");
   const [beatA, beatB] = writer.children;

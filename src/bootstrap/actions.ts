@@ -28,6 +28,7 @@ import { updateActions } from "./wiring/update.ts";
 import { galleryActions } from "./wiring/gallery.ts";
 import { findActions } from "./wiring/find.ts";
 import { fileMenuExportActions } from "./wiring/file-menu-export.ts";
+import { compactBeatsActions } from "./wiring/compact-beats.ts";
 import { hideShotActions } from "./wiring/hide-shot.ts";
 import { desktopActions } from "./wiring/desktop.ts";
 import { registerCollaborationActions } from "./wiring/collaboration.ts";
@@ -45,7 +46,7 @@ export function startActions(registry: ActionRegistry, keyTarget: EventTarget): 
   if (running) throw new Error("the actions are already started; stop them first");
   const steps: readonly (() => () => void)[] = [
     () => registry.presentRefusals(presentRefusal),
-    () => registerAll(registry, [...hideShotActions(), ...rundownMinimizeActions(), ...historyActions(), ...findActions()]),
+    () => registerAll(registry, [...hideShotActions(), ...rundownMinimizeActions(), ...compactBeatsActions(), ...historyActions(), ...findActions()]),
     () => {
       const menu = fileMenuActions();
       return registerAll(registry, [...menu.slice(0, 3), ...fileMenuExportActions().slice(0, 1), ...commandMenuActions(), ...menu.slice(3, 4)]);

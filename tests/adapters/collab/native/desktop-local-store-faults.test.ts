@@ -369,9 +369,12 @@ test("store flush retries cleanly after journal.new rename fails mid-write", asy
     assert.deepEqual(await opened.flush(), stored(1));
 
     let failedOnce = false;
-    fixture.intercept("journal.new:rename", async () => {
-      failedOnce = true;
-      throw Object.assign(new Error("EBUSY: resource busy"), { code: "EBUSY" });
+    fixture.intercept("append:sync", async perform => {
+      await perform();
+      fixture.intercept("journal.new:rename", async () => {
+        failedOnce = true;
+        throw Object.assign(new Error("EBUSY: resource busy"), { code: "EBUSY" });
+      });
     });
     typeAt(opened.session, 0, "A");
     const first = await opened.flush();

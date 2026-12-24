@@ -4,6 +4,7 @@ import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
 import { openSolo, splitCell, textOf, typeAt } from "./_solo-format4.mjs";
+import { restoreDesktop, useDesktopForTest } from "../adapters/desktop/desktop-port.ts";
 import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
@@ -12,7 +13,9 @@ import { openLongDemo, startNewScript } from "../bootstrap/wiring/file-menu-cont
 import { documentLocation } from "../bootstrap/wiring/location-owner.ts";
 import { requestSave, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { currentDocument, noteAbsorbedDirty, sharedSession } from "../bootstrap/wiring/session-owner.ts";
-import { openUnsavedCopy } from "../bootstrap/wiring/drafts.ts";
+import { applyTakenDraft, openUnsavedCopy } from "../bootstrap/wiring/drafts.ts";
+import { flushDraftNow } from "../bootstrap/wiring/recovery-owners.ts";
+import { nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 import { documentTransitions, keepSnapshot, openDocument } from "../bootstrap/wiring/transition-owners.ts";
 
 window.Element.prototype.scrollBy = () => {};
@@ -481,29 +484,105 @@ for (const format4 of [false, true]) {
     assert.deepEqual(warned(), []);
   });
 
-  beat("edits an earlier session could not send count in the copy left after opening the shared script again", async (t) => {
+  const ELSEWHERE = {
+    "a beat": () => { typeShared("Typed. "); },
+    "the title": () => { typeAt(document.getElementById("doc-title"), 0, "Typed "); },
+    "a person in Production": () => { assert.equal(nativeEditorRecords().registry.addPerson("Typed person").run.changed, true); },
+    "a packaging title": () => { nativeEditorRecords().packaging.addTitle("Typed title"); },
+    "the target length": () => { assert.equal(nativeEditorRecords().documentSetting({ field: "targetSeconds", value: 90 }).changed, true); }
+  };
+
+  const openTwice = async (t, first, second = () => {}) => {
     setAutoSaveEnabled(false);
     openSolo(t, source("Standby", "Standby."), { format4 });
     sharedState ??= await stateOfASharedScript();
+    t.after(async () => { if (sharedSession()) await window.__sharedTest.leave(); });
     const entry = { deployment: "words-nowhere", script: "script-" + freshId() };
     let copy = null;
     const connect = (replica) => { copy = replica; return () => {}; };
     assert.deepEqual(await window.__sharedTest.enterRetained({ ...entry, invitation: { token: randomBytes(32).toString("base64url"), state: sharedState }, connect }), { ok: true });
-    typeShared("Typed. ");
-    assert.equal((await copy.flush()).kind, "stored", "setup: the edit is on this device");
-    const closed = copy.closed;
+    const before = JSON.stringify(currentDocument());
+    await first();
+    await turns();
+    assert.equal((await copy.flush()).kind, "stored", "setup: the edits are on this device");
+    const { closed } = copy, content = JSON.stringify(currentDocument());
     await WAYS["another file"]();
     await closed;
     assert.deepEqual(await window.__sharedTest.enterRetained({ ...entry, connect }), { ok: true });
-    assert.match(firstWords(), /^Typed\. /, "setup: the stored copy is open");
+    await second();
     assert.equal((await window.__sharedTest.leave()).ok, true);
     await turns();
     document.getElementById("toast-host").textContent = "";
-    storageFull(t);
-    assert.equal(startNewScript(), true);
+    await WAYS["another file"]();
     await turns();
-    assert.equal(notKept().length, 1, toasts().map((toast) => toast.textContent).join(" | "));
+    return content !== before;
+  };
+
+  for (const [what, change] of Object.entries(ELSEWHERE)) {
+    beat("a change to " + what + " that an earlier session could not send counts in the copy left after opening the shared script again", async (t) => {
+      assert.equal(await openTwice(t, change), true, "setup: the script changed");
+      assert.equal(offered().length, 1, warned().join(" | "));
+    });
+
+    for (const [how, first, second] of [
+      ["in that session", () => { change(); relaySays(false); relaySays(true); }],
+      ["in the next one", change, () => { relaySays(true); }]
+    ]) beat("a change to " + what + " that an earlier session made and the relay confirmed " + how + " is not offered", async (t) => {
+      assert.equal(await openTwice(t, first, second), true, "setup: the script changed");
+      assert.deepEqual(warned(), []);
+    });
+  }
+
+  beat("a shared script that was only read in two sessions is not offered", async (t) => {
+    assert.equal(await openTwice(t, () => {}), false);
+    assert.deepEqual(warned(), []);
   });
+
+  beat("a change is unconfirmed as soon as it is made, though the relay's last answer still says saved", async (t) => {
+    setAutoSaveEnabled(false);
+    openSolo(t, source("Standby", "Standby."), { format4 });
+    sharedState ??= await stateOfASharedScript();
+    await join();
+    relaySays(true);
+    typeShared("Typed. ");
+    collaborationState().setPictures({ checking: 1, uploading: 0, downloading: 0 });
+    assert.equal(collaborationState().snapshot().relay.serverSaved, true, "setup: the new state has not arrived yet");
+    assert.equal((await window.__sharedTest.leave()).ok, true);
+    await turns();
+    document.getElementById("toast-host").textContent = "";
+    await WAYS["another file"]();
+    await turns();
+    assert.equal(offered().length, 1, warned().join(" | "));
+  });
+
+  for (const [offers, how, options] of [[1, "never confirmed", {}], [0, "confirmed", { confirmed: true }], [1, "never confirmed, and typed on after the restart", { typed: true }]]) {
+    beat("a copy left with edits the relay " + how + ", back from its desktop draft, " + (offers ? "is offered once" : "is not offered"), async (t) => {
+      await leftCopy(t, options.confirmed);
+      const drafts = [];
+      useDesktopForTest({
+        writeDraft: async (payload) => { drafts.push(payload); return { ok: true, seq: payload.seq }; },
+        discardDraft: async () => ({ ok: true }), setDocumentState: () => {}, draftRestoreDone: () => {}
+      });
+      t.after(async () => { await flushDraftNow(); restoreDesktop(); });
+      assert.equal((await flushDraftNow()).ok, true);
+      const { stateJson, baseJson } = drafts.at(-1);
+      openSolo(t, source("Standby", "Standby."), { format4 });
+      await openFile(fileOf("open.splitpage", "Open", "On disk.").handle);
+      await turns();
+      const taken = { header: { origin: { kind: "untitled" }, docIdWrittenOut: false }, stateJson, baseJson };
+      assert.equal(await applyTakenDraft(taken), "applied");
+      assert.equal(unsavedChanges(), true, "the restored copy is still unsaved");
+      if (options.typed) typeShared("More. ");
+      const words = firstWords();
+      document.getElementById("toast-host").textContent = "";
+      await WAYS["another file"]();
+      await turns();
+      assert.equal(offered().length, offers, warned().join(" | "));
+      if (!offers) return;
+      await press(OPEN);
+      assert.equal(firstWords(), words);
+    });
+  }
 
   beat("opening a file while a shared script is open does not offer that script, whose copy on this device still sends its words", async (t) => {
     setAutoSaveEnabled(false);

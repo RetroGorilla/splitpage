@@ -126,6 +126,7 @@ function bodyHtml() {
         "Put a small icon for its category before each tag, as well as its colour.", (ports as SettingsPorts).preferences.tagIcons())) +
     section("Editor",
       switchHtml("settings-hide-shot", "Hide filmed beats", "Collapse beats marked Filmed into a thin strip.", (ports as SettingsPorts).preferences.hideShot()) +
+      switchHtml("settings-compact-beats", "Compact beats", "Fit more of the script in the split view. Text keeps its size.", (ports as SettingsPorts).preferences.compactBeats()) +
       switchHtml("settings-autosave", "Autosave", "Write each change to the file you saved to, a moment after you stop typing.", autosave) +
       switchHtml("settings-video-thumbs", "Fetch video thumbnails",
         "When you paste a YouTube or Vimeo link, or a Dropbox video link in the desktop app, ask the site for its picture once and keep it with the script.", (ports as SettingsPorts).preferences.videoThumbs()) +
@@ -288,6 +289,7 @@ function applyChange(target: HTMLInputElement) {
   if (name === "settings-clock") { (ports as SettingsPorts).preferences.setClock(target.value); return; }
   if (name === "settings-person-color") { (ports as SettingsPorts).preferences.setMyColor(target.value); return; }
   if (id === "settings-rundown-min") { (ports as SettingsPorts).preferences.setRundownMin(target.checked); return; }
+  if (id === "settings-compact-beats") { (ports as SettingsPorts).preferences.setCompactBeats(target.checked); return; }
   if (id === "settings-tag-icons") { (ports as SettingsPorts).preferences.setTagIcons(target.checked); return; }
   if (id === "settings-video-thumbs") { (ports as SettingsPorts).preferences.setVideoThumbs(target.checked); return; }
   if (id === "settings-hide-shot") { (ports as SettingsPorts).editor.hideShot(target.checked); return; }
