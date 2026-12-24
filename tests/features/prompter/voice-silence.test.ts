@@ -25,10 +25,11 @@ const SCRIPT = "one two three four five six seven eight nine ten";
 const tick = () => new Promise<void>((resolve) => { setImmediate(resolve); });
 const status = () => document.getElementById("pp-voice-status")?.textContent;
 
-function desktopRun(browser = true) {
+function desktopRun(browser = true, lines = [SCRIPT], beatMode = false) {
   dom.reconfigure({ url: "https://splitpage.test/" });
   win.document.documentElement.innerHTML = page;
-  const h = fakePrompterPorts(migrateRows({ rows: [{ id: "a", audioText: SCRIPT }] }, fakeMigration().ports));
+  const h = fakePrompterPorts(migrateRows({ rows: lines.map((audioText, i) => ({ id: "beat-" + i, audioText })) }, fakeMigration().ports));
+  h.flags.prompterSceneMode = beatMode;
   let emit: Parameters<DesktopPort["onVoiceEvent"]>[0] = () => {};
   let starts = 0;
   let stops = 0;
@@ -147,6 +148,83 @@ test("guesses that never settle and match nothing are reported until one matches
     assert.equal(status(), "Listening — Desk Mic");
     run.say("purple elephants");
     assert.equal(status(), "Listening — Desk Mic", "the count starts again after a match");
+  } finally { run.dispose(); }
+});
+
+test("a guess ending in a misheard word still moves to the words before it, a settled phrase does not", async () => {
+  const run = desktopRun();
+  const place = () => document.querySelector("#prompter .w.current-word")?.textContent;
+  try {
+    await run.follow();
+    run.helper({ type: "start" });
+    run.helper({ type: "interim", text: "one two" });
+    assert.equal(place(), "two");
+    run.helper({ type: "interim", text: "one two three four fife" });
+    assert.equal(place(), "four");
+    run.say("one two three four five six sever");
+    assert.equal(place(), "four");
+    run.helper({ type: "interim", text: "eight" });
+    assert.equal(place(), "four");
+  } finally { run.dispose(); }
+});
+
+const wordAt = () => Array.from(document.querySelectorAll("#prompter .w")).findIndex((el) => el.classList.contains("current-word"));
+
+test("a misheard newest word after a repeated phrase leaves the reader on the copy being read", async () => {
+  const run = desktopRun(true, ["We need to talk about money. We need to talk about time. We need to talk about people."]);
+  try {
+    await run.follow();
+    run.helper({ type: "start" });
+    run.helper({ type: "interim", text: "we need to talk about" });
+    assert.equal(wordAt(), 4);
+    run.helper({ type: "interim", text: "we need to talk about mud" });
+    assert.equal(wordAt(), 4);
+    run.helper({ type: "interim", text: "we need to talk about muddy" });
+    assert.equal(wordAt(), 4);
+    run.say("we need to talk about money");
+    assert.equal(wordAt(), 5);
+  } finally { run.dispose(); }
+});
+
+test("a filler word after a settled phrase does not move the reader to its next copy", async () => {
+  const run = desktopRun(true, ["So this is the part we cut. And this is the part we keep."]);
+  try {
+    await run.follow();
+    run.helper({ type: "start" });
+    run.say("so this is the part");
+    assert.equal(wordAt(), 4);
+    run.helper({ type: "interim", text: "um" });
+    assert.equal(wordAt(), 4);
+    run.say("um");
+    assert.equal(wordAt(), 4);
+  } finally { run.dispose(); }
+});
+
+test("a number heard as a word does not move the reader to the next similar sentence", async () => {
+  const run = desktopRun(true, ["You will need about 20 screws. You will need about 30 nails."]);
+  try {
+    await run.follow();
+    run.helper({ type: "start" });
+    run.helper({ type: "interim", text: "you will need about" });
+    run.helper({ type: "interim", text: "you will need about twenty" });
+    assert.equal(wordAt(), 3);
+    run.say("you will need about twenty");
+    assert.equal(wordAt(), 3);
+  } finally { run.dispose(); }
+});
+
+test("a misheard newest word does not end a beat whose phrase starts the next beat too", async () => {
+  const run = desktopRun(true, ["We need to talk about money today.", "We need to talk about time today."], true);
+  try {
+    await run.follow();
+    run.helper({ type: "start" });
+    run.helper({ type: "interim", text: "we need to talk about" });
+    run.helper({ type: "interim", text: "we need to talk about mud" });
+    assert.equal(run.h.state.voice, true);
+    assert.equal(wordAt(), 4);
+    run.say("we need to talk about money");
+    assert.equal(run.h.state.voice, true);
+    assert.equal(wordAt(), 5);
   } finally { run.dispose(); }
 });
 
