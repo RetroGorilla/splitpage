@@ -326,7 +326,7 @@ eval window.F=window.__splitpageFormats;window.S=window.__sharedTest;F.openFile(
 wait F.state().comments.some(c=>c.conflictRecord?.replyId==='reply-conflict' && !c.resolved)
 eval S.enter().then(outcome=>{window.__threadShare=outcome;return outcome;})
 expect window.__threadShare.ok
-eval window.threadCard=function(){var c=F.state().comments.find(c=>c.conflictRecord?.replyId==='reply-conflict');return c && document.querySelector('.comment-card[data-id="'+c.id+'"]');};if(!threadCard())document.querySelector('#btn-comments').click();true
+eval window.threadCard=function(){var c=S.read().app.comments.find(c=>c.conflictRecord?.replyId==='reply-conflict');return c && document.querySelector('.comment-card[data-id="'+c.id+'"]');};if(!threadCard())document.querySelector('#btn-comments').click();true
 wait S.read().peer?.comments.some(c=>c.conflictRecord?.replyId==='reply-conflict') && threadCard()
 expect threadCard(true).textContent.includes('Reply by Ann') && threadCard(true).textContent.includes('My reply')
 eval threadCard(true).querySelector('[data-action="restore-conflict"]').click();true
