@@ -115,9 +115,8 @@ const { createTabRegistry }: { createTabRegistry: typeof TabRegistry.createTabRe
 const { createTabSuspension }: { createTabSuspension: typeof TabSuspension.createTabSuspension } = require("./tab-suspension.ts");
 const { createRestoreNotice }: { createRestoreNotice: typeof RestoreNotice.createRestoreNotice } = require("./restore-notice.ts");
 const { createCloseQuit }: { createCloseQuit: typeof CloseQuit.createCloseQuit } = require("./close-quit.ts");
-const { createUnreachableTabs, driveAnswersInTime, lookInTime }: {
-  createUnreachableTabs: typeof UnreachableTabs.createUnreachableTabs; driveAnswersInTime: typeof UnreachableTabs.driveAnswersInTime;
-  lookInTime: typeof UnreachableTabs.lookInTime;
+const { createUnreachableTabs, lookInTime }: {
+  createUnreachableTabs: typeof UnreachableTabs.createUnreachableTabs; lookInTime: typeof UnreachableTabs.lookInTime;
 } = require("./unreachable-tabs.ts");
 const { createCrashedTabs }: { createCrashedTabs: typeof CrashedTabs.createCrashedTabs } = require("./crashed-tabs.ts");
 const { createPageFullScreen }: { createPageFullScreen: typeof PageFullScreen.createPageFullScreen } = require("./page-full-screen.ts");
@@ -369,7 +368,7 @@ const pageFullScreen = createPageFullScreen({ windowsById });
 
 const {
   isQuitConfirmed, isClosing, isSessionEnding, sessionWritesAreFrozen, closeConfirmedWindows,
-  attachWindowClose, requestCloseTab, requestCloseOtherTabs, quitToInstall, registerQuitHandlers, onSecondInstance
+  attachWindowClose, requestCloseTab, requestCloseOtherTabs, quitToInstall, registerQuitHandlers, callOffQuit, onSecondInstance
 } = createCloseQuit({
   app, dialog, testMode: TEST_MODE, tabs, windowsById, liveWindows, tabHasFile, tabIsUnsaved, draftsHasDraft,
   requestDraftFlush, draftFlushBudgetMs: DRAFT_FLUSH_BUDGET_MS, draftStore: () => draftStore, draftsList,
@@ -2286,6 +2285,7 @@ function finishLaunchRestore(): void {
 }
 
 function routeHandedPath(absPath: string): void {
+  callOffQuit();
   if (!launchRestored) {
     queuedOpenPaths.push(absPath);
     return;
@@ -2536,8 +2536,7 @@ const { registerDocumentIpc } = createDocumentIpc({
   documentStateChanged: scheduleTabSuspension, contentShown,
   tabOf, tabs, pathToTabId, tabOnFile, fileKeys, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
   pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, deliverMenuCommand, restoreNotice,
-  // why: a stat of a path on a drive that is away would freeze every window
-  routeOpenPath: async (absPath, opts) => fileCopies?.forPath(absPath as string) || await driveAnswersInTime(absPath as string) ? routeOpenPath(absPath, opts) : null,
+  routeOpenPath, isFileCopy: absPath => !!fileCopies?.forPath(absPath), noticeRefusedFiles,
   draftStore: () => draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader,
   draftsPreviousSession: () => draftsPreviousSession, pendingDraftFlushes, nativeReplicaForDevice, routeSharedRecent,
   ...(sharedMediaForDevice && { sharedMediaForDevice }),
@@ -2575,6 +2574,7 @@ onSecondInstance((_event, argv, cwd) => {
   for (const f of files) routeHandedPath(f);
   noticeRefusedFiles(refused);
   const handoff = COLLAB_UI && readDesktopHandoff(args, handoffScheme);
+  if (handoff) callOffQuit();
   if (handoff) routeDesktopHandoff(handoff);
   else focusWindow(lastFocusedWindowId);
 });
@@ -2582,7 +2582,9 @@ onSecondInstance((_event, argv, cwd) => {
 app.on("open-url", (event, url) => {
   event.preventDefault();
   const handoff = COLLAB_UI && readDesktopHandoff([url], handoffScheme);
-  if (handoff) routeDesktopHandoff(handoff);
+  if (!handoff) return;
+  callOffQuit();
+  routeDesktopHandoff(handoff);
 });
 
 app.on("open-file", (event, filePath) => {

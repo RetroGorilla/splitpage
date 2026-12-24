@@ -12,6 +12,7 @@ import { safeImageSrc } from "../../core/document/text-policy.ts";
 import { deriveDocumentNumbering } from "../../core/document/numbering.ts";
 import { wordsLeftNotice } from "../../application/editing/open-boxes.ts";
 import { cloneState } from "../../core/document/clone.ts";
+import { separateMergeSides } from "../../core/repeated-ids.ts";
 import { mergeGalleryThumbnailRemovals } from "../../core/document/gallery.ts";
 import { hasSetLength, normalizeWordsPerMinute, targetLengthOf } from "../../core/document/timing.ts";
 import { normalizeScenes } from "../../core/document/scenes.ts";
@@ -655,7 +656,10 @@ function showMergeReview() {
   const mine = currentDocument();
   if (!mine) return;
   const merged = (ports as MergeReviewPorts).merge.preview({ base: mergeCandidate.base, mine: mine, theirs: mergeCandidate.theirs }).merged;
-  const groups = mergeDiffModel(mergeCandidate.base, mine, mergeCandidate.theirs, merged);
+  // why: the merge gives repeated ids their own, so the list has to compare the sides under the same ids.
+  const sides = separateMergeSides(mergeCandidate.base as DocumentShape | null, mine as unknown as DocumentShape, mergeCandidate.theirs,
+    (ports as MergeReviewPorts).entry.cell);
+  const groups = mergeDiffModel(sides.base, sides.mine, sides.theirs, merged);
   const count = groups.reduce(function (n, g) { return n + g.entries.length + (g.unlisted ?? 0); }, 0);
   (document.getElementById("merge-review-detail") as HTMLElement).textContent = count
     ? (count === 1 ? "One field differs" : count + " fields differ") +

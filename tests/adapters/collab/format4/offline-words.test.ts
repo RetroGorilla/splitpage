@@ -408,6 +408,74 @@ for (const format of FORMATS) test(`${format}: words typed into one item are lis
   assert.deepEqual(ann.offlineNotice("restored").map(clash => clash.words && wordsRow(clash.words)), [row(ITEM_NOTES, "broken")]);
 });
 
+const label = (cat: string) => `<span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="Lamp">Lamp</span>`;
+function lamp(t: TestContext, format: Format, tagged: boolean, cat = "prop") {
+  const script = migrateRows({ schema: 5, title: "Script", docId: "tagged-item",
+    rows: [{ id: "A", audioText: tagged ? `Hold the ${label(cat)} up` : "Hold it" }, { id: "B", audioText: "bravo" }],
+    productionTags: [{ id: "t_lamp", cat, name: "Lamp" }] });
+  const state = format === "Format 4" ? documentToFormat4(script, cells) : Y.encodeStateAsUpdate(convertedScript(script, 7).doc);
+  const ann = open(state, 22), ben = open(state, 11);
+  t.after(ann.close);
+  t.after(ben.close);
+  return { ann, ben };
+}
+const REMOVALS: readonly (readonly [string, (ben: Session, cat: string) => void])[] = [
+  ["bulk delete", (ben, cat) => { written(ben.commands.changeRegistry({ kind: "untag", tags: [{ cat, name: "Lamp" }], ids: [item(ben)] })); }],
+  ["label removed, then deleted from the list", (ben, cat) => {
+    written(ben.commands.changeRegistry({ kind: "untag", tags: [{ cat, name: "Lamp" }], ids: [] }));
+    removeItem(ben);
+  }]
+];
+const itemNames = (session: Session) => session.document().productionTags.map(tag => tag?.name);
+
+for (const format of FORMATS) for (const [how, remove] of REMOVALS) test(`${format}: a renamed item whose tag keeps it in the list has no row, ${how}`, t => {
+  for (const cat of ["prop", "location", "cast", "gear"]) {
+    const { ann, ben } = lamp(t, format, true, cat);
+    set(ann, "tags", item(ann), { name: "Lantern", notes: "Ann's words" });
+    const restarted = reopen(t, ann, 33);
+    remove(ben, cat);
+    for (const copy of [ann, restarted]) {
+      meet(copy, ben);
+      assert.deepEqual(itemNames(copy), ["Lantern"], cat);
+      assert.equal(only(copy.document().productionTags)?.notes, "");
+      assert.deepEqual(told(copy), [row(ITEM_NOTES, "Ann's words")], cat);
+      assert.equal(copy.pendingEdits?.readWords(JSON.stringify(["tags", "t_lamp", "name"]), "Lantern"), "Lantern");
+    }
+  }
+});
+
+for (const format of FORMATS) test(`${format}: a renamed item that left the list has a row, also beside an item of another category with that name`, t => {
+  for (const twin of [false, true]) {
+    const { ann, ben } = lamp(t, format, false);
+    if (twin) {
+      written(ben.commands.changeRegistry({ kind: "create", collection: "tags", fields: { name: "Lantern", cat: "gear" } }));
+      meet(ann, ben);
+      ann.pendingEdits?.clearThrough(ann.pendingEdits.confirmationPoint());
+    }
+    set(ann, "tags", "t_lamp", { name: "Lantern" });
+    drop(ben, "tags", "t_lamp");
+    meet(ann, ben);
+    assert.deepEqual(itemNames(ann), twin ? ["Lantern"] : []);
+    assert.deepEqual(told(ann), [{ record: "item", field: "name", text: "Lantern" }]);
+  }
+});
+
+for (const format of FORMATS) test(`${format}: after a restore a renamed item has a row only if its tag is gone too`, t => {
+  for (const tagged of [true, false]) {
+    const { ann, ben } = lamp(t, format, tagged);
+    drop(ben, "tags", item(ben));
+    const version = Y.encodeSnapshotV2(Y.snapshot(ben.ydoc));
+    written(ben.commands.undo());
+    meet(ann, ben);
+    set(ann, "tags", item(ann), { name: "Lantern" });
+    const { update } = prepareNativeHistoryRestore(ben.encodeState(), version);
+    assert.ok(update);
+    receive(ann, update);
+    assert.deepEqual(itemNames(ann), tagged ? ["Lantern"] : []);
+    assert.equal(ann.offlineNotice("restored").length, Number(!tagged));
+  }
+});
+
 const DOUBLES = [
   { name: "item", add: (session: Session) => { written(session.commands.changeRegistry({ kind: "create", collection: "tags", fields: { name: "Mug", cat: "prop" } })); },
     find: (session: Session) => session.document().productionTags.find(tag => tag?.name === "Mug"), collection: "tags" },

@@ -43,6 +43,7 @@ export function createOfflineReview(window: Window, ports: OfflineReviewPorts): 
     if (!listed.some(entry => entry.words)) return listed;
     return listed.filter(entry => {
       if (!entry.words) return true;
+      if (returned.has(entry)) return false;
       if (ports.readWords(entry.words.id, entry.words.text) === entry.words.text) returned.add(entry);
       return !returned.has(entry);
     });
