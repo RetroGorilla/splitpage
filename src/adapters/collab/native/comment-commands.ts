@@ -1,6 +1,10 @@
 import * as Y from "yjs";
 import type { DocumentComment } from "../../../core/document/validated.ts";
 import { cappedText, plainName, typedText, textOf } from "../../../core/document/text-policy.ts";
+import { conflictRecordOf } from "../../../core/document/record-conflict.ts";
+import type { ConflictRecord } from "../../../core/document/record-conflict.ts";
+import { changeNativePackaging } from "./packaging.ts";
+import { changeNativeRegistry } from "./registry-commands.ts";
 import { isValidNativeRank, nativeRankBetween } from "./rank.ts";
 import { nativeLiveBeatRecord } from "./live-beat.ts";
 import { copyArgument, nativeRecordId, RECORD_UNCHANGED, RECORD_WRITTEN, refuseRecord, transactRecord, writeRecordFields } from "./record-values.ts";
@@ -42,6 +46,7 @@ export interface NativeCommentBodyPorts {
 
 export type NativeConflictValue =
   | { readonly kind: "title"; readonly title: string }
+  | { readonly kind: "record"; readonly text: string }
   | { readonly kind: "text"; readonly runs: readonly Run[] };
 
 export type NativeThreadCreation = { readonly kind: "written"; readonly created: string } | Extract<NativeRecordOutcome, { kind: "refused" }>;
@@ -325,22 +330,38 @@ function storedField(record: Y.Map<unknown>, field: string): unknown {
   return decodeNativeValue(record.get(nativeFieldKey(field)))?.value;
 }
 
+function restoreRecord(script: NativeEditingScript, record: ConflictRecord, text: string, resolve: () => void): NativeRecordOutcome {
+  const { id } = record;
+  if (record.list === "brollShots") {
+    return changeNativeRegistry(script, { kind: "set", collection: "shots", ids: [id], fields: { [record.field]: text } }, undefined, [resolve]);
+  }
+  return changeNativePackaging(script, record.list === "titles" ? { kind: "editTitle", id, text }
+    : record.field === "name" ? { kind: "renameThumbnail", id, name: text } : { kind: "thumbnailNote", id, note: text }, [resolve]);
+}
+
 export function restoreNativeConflict(script: NativeEditingScript, comment: string, value: NativeConflictValue, stamp?: NativeEditStamp): NativeRecordOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
   const input = copyArgument(() => {
     if (!plainRecordArgument(value)) throw new TypeError("Expected a plain conflict value");
     if (value.kind === "title") return { comment, kind: value.kind, title: value.title };
+    if (value.kind === "record") return { comment, kind: value.kind, text: value.text };
     return { comment, kind: value.kind, runs: [...value.runs] };
   })?.value;
-  if (!input || (input.kind !== "title" && input.kind !== "text")) return refuseRecord("value");
+  if (!input || !["title", "record", "text"].includes(input.kind)) return refuseRecord("value");
   const found = findRecord(script, { comment: input.comment });
   if (!found) return refuseRecord("missing");
   const field = storedField(found, "field"), rowId = storedField(found, "rowId");
   if (storedField(found, "kind") !== "conflict") return refuseRecord("value");
+  const resolve = () => { found.set("removed", true); };
+  if ("text" in input) {
+    const record = conflictRecordOf({ kind: "conflict", field, conflictRecord: storedField(found, "conflictRecord") });
+    if (!record || typeof input.text !== "string") return refuseRecord("value");
+    const written = restoreRecord(script, record, input.text, resolve);
+    return written.kind === "unchanged" ? removeNativeComment(script, { comment: input.comment }) : written;
+  }
   const cell = field === "audioText" ? "narration" : field === "visualText" ? "visual" : field === "title" ? "title" : null;
   if (!cell || (cell === "title") !== (input.kind === "title")) return refuseRecord("value");
-  const resolve = () => { found.set("removed", true); };
   if ("title" in input) {
     const anchored = anchorNativeCell(script, { beat: "", cell: "title" });
     if (anchored.kind === "refused") return anchored;

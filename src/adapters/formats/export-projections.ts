@@ -7,6 +7,7 @@ import { isSha256Hex, normalizeImageRef } from "../../../shared/blob-policy.ts";
 import { exportServices } from "../../application/export/services.ts";
 import { commentsOutsideArchive } from "../../core/document/archive.ts";
 import { compareCommentPositions } from "../../core/document/comments.ts";
+import { RECORD_CONFLICT_FIELD, conflictRecordPlace } from "../../core/document/record-conflict.ts";
 import { normalizeTagName, tagPlaceWords } from "../../core/document/tags.ts";
 import { isPlaceCategory, placeRows, shownTagName } from "../../core/production/places.ts";
 import { hasSetLength } from "../../core/document/timing.ts";
@@ -302,7 +303,8 @@ export function commentEntries(doc: ExportDocument, opts?: CommentOptions | null
       id: c.id,
       rowIndex: c.field === "title" ? -1 : rowIndex,
       field: text(c.field),
-      location: capturedLocationLabel(doc, rowIndex, text(c.field), !!opts?.project),
+      location: c.field === RECORD_CONFLICT_FIELD ? conflictRecordPlace(c) + " · " + text(c.conflictField)
+        : capturedLocationLabel(doc, rowIndex, text(c.field), !!opts?.project),
       author: text(c.author) || "Anonymous",
       body: services.htmlToPlainText(c.body),
       quoted: text(c.quotedText),

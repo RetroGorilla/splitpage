@@ -17,7 +17,7 @@ import { mdBeatCellSource, toMarkdownTableDoc } from "../adapters/formats/export
 import { LONG_DEMO } from "../starters/index.ts";
 import { escapeHtml } from "../core/document/text-policy.ts";
 import { SCHEMA_VERSION } from "../core/document/fields.ts";
-import { applyMarkdownProject, buildMarkdownProject, buildSplitpageFile, fileImagesMissing, parseMarkdownProject } from "../adapters/formats/project-file.ts";
+import { applyMarkdownProject, buildMarkdownProject, buildSplitpageFile, fileImagesMissing, parseMarkdownProject, parseProjectFileState } from "../adapters/formats/project-file.ts";
 import { STORED } from "./_stored-cells.mjs";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { parseSplitpageFile } from "../adapters/formats/splitpage-file.ts";
@@ -59,6 +59,31 @@ test("a title edited in a Markdown project's heading is the title it opens with"
   const source = migrateRows({ title: "", rows: [{ id: "r1", visualText: "Wide", audioText: "Hello.", status: "ready" }] });
   const md = buildMarkdownProject(exportDocumentOf(source)).replace(/^# .*$/m, "#  Renamed by hand ");
   assert.equal((await applyMarkdownProject(parseMarkdownProject(md), { noAsk: true })).title, "Renamed by hand");
+});
+
+test("a Markdown project's heading keeps words in angle brackets typed outside the app, whatever the title came from", async () => {
+  for (const titleOrigin of [undefined, "file", "user"]) {
+    const source = migrateRows({ title: "How to", ...(titleOrigin && { titleOrigin }), rows: [{ id: "r1", audioText: "Hello." }] });
+    const md = buildMarkdownProject(exportDocumentOf(source));
+    const back = await applyMarkdownProject(parseMarkdownProject(md.replace(/^# .*$/m, "# How to use <b> tags")), { noAsk: true });
+    assert.deepEqual([back.title, back.titleOrigin], ["How to use <b> tags", "user"], String(titleOrigin));
+    const again = await applyMarkdownProject(parseMarkdownProject(buildMarkdownProject(exportDocumentOf(back))), { noAsk: true });
+    assert.equal(again.title, "How to use <b> tags");
+    const plain = await applyMarkdownProject(parseMarkdownProject(md.replace(/^# .*$/m, "# Renamed")), { noAsk: true });
+    assert.deepEqual([plain.title, plain.titleOrigin], ["Renamed", source.titleOrigin]);
+  }
+});
+
+test("opening a Markdown project reports a table that gained or lost beats, whether or not it asks", async () => {
+  const md = buildMarkdownProject(exportDocumentOf(migrateRows({ title: "T", rows: [{ id: "r1", visualText: "Wide", audioText: "Hello." }] })));
+  const first = /^\| 01 .*$/m.exec(md)[0];
+  const services = { ...projectFileServices(), askMarkdownRows: async () => "table" };
+  for (const [text, differ, rows] of [[md, undefined, 1], [md.replace(first, first + "\n| 02 | Crane | Added outside. | todo |"), true, 2], [md.replace(first + "\n", ""), true, 0]]) {
+    for (const noAsk of [true, false]) {
+      const parsed = await parseProjectFileState({ name: "a.md", text: async () => text }, { noAsk }, services);
+      assert.deepEqual([parsed.rowsDiffer, parsed.state.rows.length], [differ, noAsk ? 1 : rows]);
+    }
+  }
 });
 
 test("paragraph fields round-trip in projects, while old files and every text/table export keep their bytes", async () => {

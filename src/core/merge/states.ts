@@ -4,8 +4,9 @@ import type { StateField, StrategyId } from "../document/fields.ts";
 import { mergedDocId } from "../document/ids.ts";
 import { mergePersonColors } from "../document/person-colors.ts";
 import type { Clock, IdSource } from "../document/ports.ts";
+import { RECORD_CONFLICT_FIELD } from "../document/record-conflict.ts";
 import { LIST_MERGERS, personIdRemap, personSurvives, repointOwners } from "./lists.ts";
-import type { ListMerger, PersonEntry, PersonList, PersonSurvives, TagEntry, TagList } from "./lists.ts";
+import type { KeepLostEdit, ListMerger, PersonEntry, PersonList, PersonSurvives, TagEntry, TagList } from "./lists.ts";
 import { conflictComment, mergeComments, mergeRows } from "./rows.ts";
 import type { MergeComment, MergeConflict, MergeRow, MergeStats, RowSide } from "./rows.ts";
 import { mergeChangedSideWins, mergeMaxPlusOne, mergeTargetLength, mergeTheirsWins, mergeTitle } from "./scalars.ts";
@@ -54,6 +55,7 @@ interface FieldRun {
   sections: DocumentScene[] | undefined;
   comments: MergeComment[];
   title: unknown;
+  keepLost: KeepLostEdit;
 }
 
 type FieldStrategy = (f: StateField, run: FieldRun) => void;
@@ -71,7 +73,7 @@ const STRATEGY_TABLE: Record<StrategyId, FieldStrategy> = {
   "list-union-with-base": function (f, run) {
     if (f === run.tagField) run.out[f.key] = run.tags;
     else if (f === run.peopleField && run.people) run.out[f.key] = run.people;
-    else run.out[f.key] = listMerger(f)(run.base && run.base[f.key], run.mine[f.key], run.theirs[f.key], run.survives);
+    else run.out[f.key] = listMerger(f)(run.base && run.base[f.key], run.mine[f.key], run.theirs[f.key], run.survives, run.keepLost);
   },
   "changed-side-wins": function (f, run) { run.out[f.key] = mergeChangedSideWins(f, run.base, run.mine, run.theirs); },
   "optional-changed-side-wins": function (f, run) {
@@ -96,7 +98,7 @@ const STRATEGY_TABLE: Record<StrategyId, FieldStrategy> = {
     if (run.mine[f.key] === true || run.theirs[f.key] === true) run.out[f.key] = true;
   },
   "packaging": function (f, run) {
-    const merged = mergePackaging(run.base ? run.base[f.key] ?? {} : undefined, run.mine[f.key], run.theirs[f.key]);
+    const merged = mergePackaging(run.base ? run.base[f.key] ?? {} : undefined, run.mine[f.key], run.theirs[f.key], run.keepLost);
     if (merged) run.out[f.key] = merged;
   },
   "constant": function (f, run) { run.out[f.key] = SCHEMA_VERSION; }
@@ -138,14 +140,17 @@ export function mergeStateFields(baseSide: ValidatedDocument | null | undefined,
   if (hidden.size) projectArchive(projected, hidden);
   const comments = mergeComments(base, mine, theirs);
   const title = mergeTitle(base, mine, theirs, conflicts);
-  conflicts.forEach(function (c) { comments.push(conflictComment(c, ports)); });
 
   const run: FieldRun = {
     base: base, mine: mine, theirs: theirs, out: {},
     tagField: tagField, tags: mergedTags, peopleField: peopleField, people: mergedPeople, survives: survives,
-    rows: projected.rows, archive: projected.archivedBeats, sections: projected.sections, comments: comments, title: title
+    rows: projected.rows, archive: projected.archivedBeats, sections: projected.sections, comments: comments, title: title,
+    keepLost: function (record, m, t, name) {
+      conflicts.push({ rowId: null, field: RECORD_CONFLICT_FIELD, mine: m, theirs: t, name: String(name || ""), record });
+    }
   };
   fields.forEach(function (f) { strategyFor(f)(f, run); });
+  conflicts.forEach(function (c) { comments.push(conflictComment(c, ports)); });
   repointOwners([run.out.productionTags, run.out.brollShots], personIdRemap(sidePeople, run.out.people as PersonList));
   return { merged: run.out, conflicts: conflicts, stats: stats };
 }
