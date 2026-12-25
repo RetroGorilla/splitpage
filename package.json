@@ -14,6 +14,7 @@
     "test:all": "node tools/run-tests.mjs all",
     "lint": "eslint . --max-warnings 0",
     "lint:changed": "node tools/lint-changed.mjs",
+    "gates": "node tools/gates.mjs",
     "check:deps": "node tools/dep-report.mjs",
     "check:comments": "node tools/comment-gate.mjs",
     "check:size": "node tools/size-gate.mjs",

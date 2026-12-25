@@ -1248,6 +1248,7 @@
   "tools/test-export-ab.mjs": 37608,
   "tools/test-failure-digest.mjs": 399,
   "tools/test-frozen-types.mjs": 1126,
+  "tools/test-gates.mjs": 300,
   "tools/test-lint-changed.mjs": 402,
   "tools/test-lint-ignores.mjs": 556,
   "tools/test-main-module.mjs": 4151,
