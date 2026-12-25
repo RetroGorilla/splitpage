@@ -115,6 +115,8 @@ const WEIGHTS = JSON.parse(readFileSync(join(REPO, "tools", "test-weights.json")
 const DEFAULT_WEIGHT = 1000;
 // why: node --test runs one file fewer at once than the CI machine has cores, which is four.
 const POOL_WORKERS = 3;
+// why: module-load runs four child processes at once; on CI it took 1.7 to 1.8 of those three places.
+export const POOL_PLACES = { "tests/bootstrap/module-load.test.ts": 2 };
 
 export function assignShards(entries, total, weights = WEIGHTS) {
   const shards = Array.from({ length: total }, () => ({ pool: { sum: 0, max: 0 }, scripts: 0, files: [] }));
@@ -124,7 +126,7 @@ export function assignShards(entries, total, weights = WEIGHTS) {
   for (const { group, file, weight } of files) {
     const target = shards.reduce((best, candidate) => cost(candidate) < cost(best) ? candidate : best);
     if (group.runner === "node-test") {
-      target.pool.sum += weight;
+      target.pool.sum += weight * (POOL_PLACES[file] ?? 1);
       target.pool.max = Math.max(target.pool.max, weight);
     } else target.scripts += weight;
     target.files.push(file);
