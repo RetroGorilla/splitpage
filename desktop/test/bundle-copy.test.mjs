@@ -1,6 +1,8 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import fs from "node:fs";
+import fsp from "node:fs/promises";
+import { Readable, Writable } from "node:stream";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -149,6 +151,43 @@ test("cancelling stops the copy and removes the part written", async () => {
     assert.deepEqual(await copier.copyIn(big, s.script, VIDEO_FILE_EXT, () => {}, early.signal), { ok: false, code: "CANCELLED" });
     assert.deepEqual(fs.readdirSync(s.folder), []);
   } finally { s.done(); }
+});
+
+test("a read or a write failing partway reports failed and leaves neither the file nor its temporary", async (t) => {
+  for (const side of ["read", "write"]) {
+    const s = scratch();
+    try {
+      let written = 0;
+      const partSize = () => fs.readdirSync(s.folder).map((name) => fs.statSync(path.join(s.folder, name)).size);
+      const fail = () => { written = partSize()[0]; return new Error("test: the drive went away"); };
+      fs.writeFileSync(s.clip, Buffer.alloc(512 * 1024, 7));
+      if (side === "read") {
+        t.mock.method(fs, "createReadStream", () => Readable.from((async function* () {
+          yield Buffer.alloc(64 * 1024, 7);
+          while (!partSize()[0]) await new Promise(setImmediate);
+          throw fail();
+        })()));
+      } else {
+        const open = fsp.open;
+        t.mock.method(fsp, "open", async (...args) => {
+          const handle = await open(...args);
+          let chunks = 0;
+          handle.createWriteStream = () => new Writable({
+            write(chunk, _encoding, done) {
+              if (chunks++) return done(fail());
+              handle.write(chunk).then(() => done(), done);
+            }
+          });
+          return handle;
+        });
+      }
+      const got = await copier.copyIn(s.clip, s.script, VIDEO_FILE_EXT, () => {}, live());
+      t.mock.restoreAll();
+      assert.deepEqual(got, { ok: false, code: "FAILED" }, side);
+      assert.ok(written > 0, "the temporary held part of the file when the " + side + " failed");
+      assert.deepEqual(fs.readdirSync(s.folder), [], side);
+    } finally { t.mock.restoreAll(); s.done(); }
+  }
 });
 
 test("Save As refuses the carry before writing anything when the new folder holds a different file of a linked name", async () => {
