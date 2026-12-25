@@ -32,13 +32,13 @@ and `node tools/run-presence-browser.mjs` for two-client presence.
 
 ## Bootstrap load-only coverage
 
-`tests/bootstrap/configuration-spies.test.ts` checks the spy list and its positive canary. `module-load.test.ts` and `module-load-second-half.test.ts` import the declared targets one at a time in fresh processes and report the result by area; `module-load-support.ts` gives each file every second area, and each file retains one queue with at most eight child processes.
+`tests/bootstrap/configuration-spies.test.ts` checks the spy list and its positive canary. `module-load.test.ts` imports the declared targets one at a time in fresh processes and reports the result by area; it retains one queue with at most eight child processes.
 
 Each feature or responsibility owns a JSON manifest under `tests/bootstrap/load-order/`. `loadOnly` names its modules and `expectedLoads` pins their count. When code moves, update that area's manifest, not the common test files. Every declared target must exist, and duplicate targets fail.
 
 `load-order-areas.json` registers the areas once. Deleting or renaming a whole manifest fails. A genuinely new area is registered there; moves within an existing area do not edit it. The manifest tests exercise missing files, deleted or renamed manifests, duplicates and a removed target.
 
-Run the three suites with `node --test tests/bootstrap/configuration-spies.test.ts tests/bootstrap/load-manifests.test.ts tests/bootstrap/module-load.test.ts tests/bootstrap/module-load-second-half.test.ts`. `test:all` discovers them normally. Keep the existing probe and its side-effect, callback and owner-state assertions; moving coverage into a manifest is not permission to drop it.
+Run the three suites with `node --test tests/bootstrap/configuration-spies.test.ts tests/bootstrap/load-manifests.test.ts tests/bootstrap/module-load.test.ts`. `test:all` discovers them normally. Keep the existing probe and its side-effect, callback and owner-state assertions; moving coverage into a manifest is not permission to drop it.
 
 ## What to run for which change
 
