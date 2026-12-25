@@ -43,8 +43,6 @@ eval (function(){window.__ruleText=function(needle){var out=[];function walk(rul
 eval window.__ruleText('.prompter, .writer')
 expect window.__ruleText('.prompter, .writer {').indexOf('opacity var(--dur-enter) var(--ease-enter)') >= 0
 expect window.__ruleText('.prompter, .writer {').indexOf('display') === -1
-expect window.__ruleText('.writer[hidden] {').indexOf('opacity var(--dur-exit) var(--ease-exit)') >= 0
-expect window.__ruleText('.writer[hidden] {').indexOf('display var(--dur-exit) allow-discrete') >= 0
 expect window.__ruleText('.prompter[hidden] {').indexOf('opacity var(--pp-lift) var(--pp-lift-ease)') >= 0
 expect window.__ruleText('.prompter[hidden] {').indexOf('display var(--pp-lift) allow-discrete') >= 0
 expect window.__ruleText('.prompter[hidden], .writer[hidden]').indexOf('pointer-events: none') >= 0

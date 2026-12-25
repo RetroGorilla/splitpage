@@ -97,7 +97,6 @@
 .sheet .sheet-search input::placeholder { color: var(--text-faint); }
 .sheet .sheet-search input::-webkit-search-cancel-button { display: none; }
 .sheet .sheet-clear-search { position: absolute; inset: 2px 2px 2px auto; min-height: 0; }
-.sheet .sheet-filter-dot { width: 6px; height: 6px; border-radius: 50%; background: var(--visual); }
 .sheet :is(.sheet-tab, .sheet-list):focus-visible { outline-offset: -2px; }
 .sheet :is(.sheet-tab, .sheet-button, .sheet-list, .sheet-search input):focus-visible {
   outline: 2px solid var(--visual);
@@ -306,4 +305,3 @@ body.ws-sheet .rd-block.is-filter { box-shadow: inset 0 0 0 2px var(--visual); }
   .sheet .sheet-insp-leaving { inset: auto 0 0; height: 45%; }
 }
 
-.sheet[hidden], .sheet [hidden] { display: none; }

@@ -27,15 +27,6 @@ test("topbar: dispose removes listeners and cancels pending frames, animations a
   const timers = heldTimers(h.window, 180);
   t.after(() => timers.dispose());
   Object.defineProperty(h.document, "hidden", { value: false });
-  const fontCallbacks: (() => void)[] = [];
-  Object.defineProperty(h.document, "fonts", { value: { ready: new Promise<void>((resolve) => { fontCallbacks.push(resolve); }) } });
-  const range = h.document.createRange();
-  let measures = 0;
-  Object.defineProperty(range, "getBoundingClientRect", { value: (): DOMRect => {
-    measures++;
-    return new h.window.DOMRect(0, 0, 72, 12);
-  } });
-  t.mock.method(h.document, "createRange", () => range);
   let cancelled = 0;
   Object.defineProperty(h.window.Element.prototype, "animate", { configurable: true, value: () => ({ cancel: (): void => { cancelled++; } }) });
   const topbar = h.document.querySelector<HTMLElement>(".topbar");
@@ -45,12 +36,6 @@ test("topbar: dispose removes listeners and cancels pending frames, animations a
   t.mock.method(part, "getBoundingClientRect", (): DOMRect => new h.window.DOMRect(0, topbar.classList.contains("is-condensed") ? 20 : 100, 300, 80));
   const owner = mountTopbar({ window: h.window });
   assert.ok(h.entries.length > 0);
-  const button = h.el("btn-gear");
-  assert.equal(button.style.getPropertyValue("--label-w"), "72px");
-  h.fire(button, "pointerenter", { pointerType: "touch" });
-  assert.equal(button.classList.contains("is-label-open"), false);
-  h.fire(button, "pointerenter", { pointerType: "mouse" });
-  assert.equal(button.classList.contains("is-label-open"), true);
   h.fire(h.window, "resize");
   Object.defineProperty(h.window, "innerWidth", { configurable: true, value: h.window.innerWidth - 100 });
   h.fire(h.window, "resize");
@@ -70,14 +55,6 @@ test("topbar: dispose removes listeners and cancels pending frames, animations a
   assert.ok(cancelled > 0);
   assert.equal(topbar.classList.contains("is-condensed"), false);
   assert.equal(topbar.classList.contains("is-condensing"), false);
-  assert.equal(button.classList.contains("is-label-open"), false);
-  assert.equal(h.document.querySelector(".is-width-jump"), null);
-  const measured = measures;
-  const fontsReady = fontCallbacks[0];
-  assert.ok(fontsReady);
-  fontsReady();
-  await Promise.resolve();
-  assert.equal(measures, measured);
   h.fire(h.window, "scroll");
   assert.equal(frames.size, 0);
 });
@@ -85,7 +62,6 @@ test("topbar: dispose removes listeners and cancels pending frames, animations a
 test("topbar: dispose disconnects resize observation and ignores a held observer callback", (t) => {
   const h = viewHarness();
   t.after(() => h.window.close());
-  h.document.querySelectorAll(".btn-label").forEach((label) => label.remove());
   let disconnected = 0;
   const observers: Observer[] = [];
   const observed: Element[] = [];
@@ -110,5 +86,4 @@ test("topbar: dispose disconnects resize observation and ignores a held observer
   const observer = observers[0];
   assert.ok(observer);
   observer.callback([], observer);
-  assert.equal(h.document.querySelector(".is-width-jump"), null);
 });

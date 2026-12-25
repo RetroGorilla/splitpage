@@ -250,21 +250,5 @@
     .mi-keys { display: none; }
   }
 
-  .file-chip {
-    display: inline-flex;
-    align-items: center;
-    gap: var(--space-6);
-    margin-top: var(--space-8);
-    padding: var(--space-4) 9px;
-    border: 1px solid var(--border);
-    border-radius: 999px;
-    background: var(--surface);
-    font-family: var(--font-body);
-    font-size: 13px;
-    color: var(--text-dim);
-    max-width: 100%;
-  }
-  .file-chip[hidden] { display: none; }
-  .file-chip-icon { font-size: 12px; }
   .file-chip-state { color: var(--text-faint); }
   .file-chip-state.unsaved { color: var(--accent); }

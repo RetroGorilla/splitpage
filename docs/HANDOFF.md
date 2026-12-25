@@ -1488,19 +1488,10 @@ These notes explain earlier changes. They are not tasks to pick next.
 itself at any width (#174): its right column is never narrower than its
 buttons (`minmax(max-content, 1fr)`), and "the header's widths" in
 the stylesheets in `src/styles/` drop what they can as the window narrows — Search to its word
-and then its magnifier (#175), the panel toggles to icon + count below
-1300, the File button to its mark below 1180, Write to its
-icon below 1000, the save status to a dot below 880 — each label staying
-the button's name and tooltip. Since PR #233 the panel toggles' and
-Write's labels close and open as an animation on the motion tokens
-rather than leaving the layout in one frame, and a closed toggle
-opens its name on hover (not touch) or keyboard focus over its
-neighbours: a negative margin equal to the growth keeps every layout slot
-still, the open button is `pointer-events: none` but for a `::before` over
-its closed box so the neighbours it covers stay reachable, and the pill is
-carried to a neighbour's edge (`--label-x`). Keep the margin, the label's
-max-width, the padding and the `::before` edge on one duration, curve and
-delay, or the row shivers while it opens. The mark and name are the File button (#166,
+and then its magnifier (#175), the File button to its mark below 1180,
+the flow steps to their icons below 1150, the save status to a dot below
+880 — each label staying
+the button's name and tooltip. The mark and name are the File button (#166,
 still `#btn-file`); the mark is ONE symbol, `#i-mark` in the sprite, which
 the header and the New Tab page both `<use>` — a new logo changes that
 symbol and nothing else. The title gives way before the facts and your
