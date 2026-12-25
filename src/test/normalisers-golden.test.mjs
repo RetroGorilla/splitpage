@@ -10,8 +10,8 @@ import { sanitizeHtml } from "../bootstrap/richtext.ts";
 import { directionShortcut, importDirections } from "../core/text/directions.ts";
 import { normalizePersonColors } from "../core/document/person-colors.ts";
 import { normalizeBeatLength, normalizeTargetLength } from "../core/document/timing.ts";
-import { migrateGallery } from "../adapters/storage/02d-gallery.ts";
-import { normalizeMarks, normalizePictureName, normalizeVideoLink, normalizeVideoLinks } from "../core/document/gallery.ts";
+import { registryImages } from "../adapters/storage/02c-blobs.ts";
+import { migrateGallery, normalizeMarks, normalizePictureName, normalizeVideoLink, normalizeVideoLinks } from "../core/document/gallery.ts";
 import { assertGolden, goldenNames, mintedId, goldenUpdating } from "./golden-helpers.mjs";
 
 const SUMMARY_OVER = 24;
@@ -393,7 +393,7 @@ TABLES["gallery"] = () => {
   const textMark = (text, extra) => Object.assign({ kind: "text", color: "#111111", size: 0.05, x: 0.5, y: 0.5, text }, extra);
   const gallery = ([withMain, n]) => {
     const r = { id: "r1", imageRef: withMain ? ref(9999) : null, moreImages: Array.from({ length: n }, (_, i) => ({ imageRef: ref(i + 1) })) };
-    migrateGallery(r);
+    migrateGallery(r, registryImages);
     return { first: r.imageRef ? r.imageRef.sha256.replace(/^0+/, "") : null, more: (r.moreImages || []).length };
   };
   const link = (href) => normalizeVideoLink({ href });

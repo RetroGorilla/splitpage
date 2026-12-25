@@ -603,6 +603,14 @@ test("the breakdown CSV names the b-roll shots each prop is needed for, after th
   assert.ok(mug.endsWith(",A.1.1 the red mug on the sill,00:00,Props & set dressing"), mug);
 });
 
+test("the breakdown CSV lists a shot once for a prop that is tagged on its line and added by hand", () => {
+  propsDoc();
+  addBrollProp("b1", "red mug");
+  addBrollProp("b2", "Red mug");
+  const mug = buildBreakdownCsv(liveDoc()).split("\r\n").find((l) => l.startsWith("Prop,Red mug,"));
+  assert.ok(mug.includes(",A.1.1 the red mug on the sill; A.2.1 drone over the pier,"), mug);
+});
+
 test("the shot list CSV: one row per shot in script order, with a Props column, nothing written", () => {
   const s = propsDoc();
   addBrollProp("b2", "Kettle");

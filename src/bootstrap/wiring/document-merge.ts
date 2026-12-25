@@ -49,10 +49,6 @@ export function mergeStarted(): boolean {
   return running !== null;
 }
 
-export function documentMerge(): DocumentMerge {
-  return merge();
-}
-
 export function mergeStates(base: ValidatedDocument | null, mine: ValidatedDocument, theirs: ValidatedDocument): MergedStates {
   return merge().states(base, mine, theirs);
 }

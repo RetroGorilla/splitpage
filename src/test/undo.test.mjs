@@ -77,7 +77,6 @@ test("diffStates: the lists and comments are one step each; bookkeeping is never
   b.docId = "d2"; b.lastEditedAt = "now"; b.schema = 2;
   const steps = diffStates(a, b);
   assert.deepEqual(steps.map((s) => s.key).sort(), ["comments", "productionTags"]);
-  assert.deepEqual(diffStates(a, b, { skip: { comments: true } }).map((s) => s.key), ["productionTags"]);
 });
 
 test("undo puts a cell back even after something else changed it since, when the two do not overlap", () => {

@@ -1,5 +1,5 @@
 import { noFreeze } from "../../../core/document/freeze.ts";
-import { registryKey, tagCategoryId, tagKey } from "../../../core/document/tags.ts";
+import { registryKey, tagCategoryId } from "../../../core/document/tags.ts";
 import type { DocumentTag } from "../../../core/document/validated.ts";
 import { createProductionReaders } from "../../../core/production/readers.ts";
 import { missingRegistryTag, TAG_FIELDS } from "../../../core/production/tags.ts";
@@ -34,7 +34,7 @@ function labelsInCell(html: string, runs: readonly Run[]): Label[] {
   const add = (phase: number, catId: string, name: string) => {
     const cat = tagCategoryId(catId);
     if (!cat) return;
-    const key = phase + ":" + (phase === 0 ? tagKey(cat, name) : cat + ":" + name);
+    const key = phase + ":" + (phase === 0 ? registryKey(cat, name) : cat + ":" + name);
     if (labels.has(key)) return;
     const tag = missingRegistryTag(cat, name);
     labels.set(key, { key, registryKey: tag ? registryKey(cat, tag.name) : "", tag, phase, order: labels.size });

@@ -2,6 +2,7 @@ import { copyFlowRange, pasteFlowRange } from "../../core/flow/flow.ts";
 import type { FlowClipboardSlice } from "../../core/flow/flow.ts";
 import type { FlowDoc, FlowOutcome, FlowPorts, FlowRange } from "../../core/flow/flow.ts";
 import { cleanText } from "../../core/text/runs.ts";
+import { escapeHtml } from "../../core/document/text-policy.ts";
 import type { DocumentScene } from "../../core/document/scenes.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
@@ -27,10 +28,6 @@ interface FlowWirePayload {
   readonly headers: FlowClipboardSlice["headers"];
 }
 
-function escape(value: string): string {
-  return value.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
 export function copyFlowClipboard(doc: DocumentView, range: FlowRange, data: Pick<DataTransfer, "setData">, ports: FlowPorts, nonce: string | null,
   migrate: (input: unknown) => ValidatedDocument): boolean {
   const clip = copyFlowRange(doc, range, ports);
@@ -43,7 +40,7 @@ export function copyFlowClipboard(doc: DocumentView, range: FlowRange, data: Pic
   data.setData("text/plain", clip.text);
   data.setData(MIME, JSON.stringify(wire));
   const lean = beats ? { ...wire, beats: { ...beats.payload, blobs: {}, blobsLeftOut: Object.keys(beats.payload.blobs).concat(beats.leftOut) } } : wire;
-  data.setData("text/html", '<span ' + ATTR + '="' + escape(JSON.stringify(lean)) + '">' + escape(clip.text).replace(/\n/g, "<br>") + "</span>");
+  data.setData("text/html", '<span ' + ATTR + '="' + escapeHtml(JSON.stringify(lean)) + '">' + escapeHtml(clip.text).replace(/\n/g, "<br>") + "</span>");
   if (nonce) setLiveCut(nonce, doc.docId ?? null);
   return !!beats?.leftOut.length;
 }

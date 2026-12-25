@@ -63,10 +63,6 @@ export function normalizeTagName(name: unknown): string {
   return String(name == null ? "" : name).trim().toLowerCase().replace(/\s+/g, " ");
 }
 
-export function tagKey(cat: string, name: unknown): string {
-  return cat + " " + normalizeTagName(name);
-}
-
 export function registryKey(cat: string, name: unknown): string {
   return cat + " " + normalizeTagName(name);
 }

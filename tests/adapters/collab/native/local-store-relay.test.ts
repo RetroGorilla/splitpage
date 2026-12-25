@@ -3,7 +3,7 @@ import { test, type TestContext } from "node:test";
 import { IDBObjectStore } from "fake-indexeddb";
 import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
 import type { NativeRelayEvent } from "../../../../src/adapters/collab/native/relay.ts";
-import { eventResult, failNextIdbWrite, idbResult } from "./indexeddb-fixture.ts";
+import { eventResult, failNextIdbWrite, holdComplete, idbResult } from "./indexeddb-fixture.ts";
 import { DB_NAME, fixture, seedReplica, seedSession, STORE_OPTIONS, stored, typeAt } from "./local-store-fixture.ts";
 import { openRelayFixture } from "./relay-harness.ts";
 
@@ -11,12 +11,7 @@ function holdCheckpoint(t: TestContext): Promise<() => boolean> {
   const held = eventResult<() => boolean>(), put = IDBObjectStore.prototype.put;
   const intercept = t.mock.method(IDBObjectStore.prototype, "put", function (this: IDBObjectStore, value: unknown) {
     intercept.mock.restore();
-    const dispatch = this.transaction.dispatchEvent.bind(this.transaction);
-    t.mock.method(this.transaction, "dispatchEvent", (event: Event) => {
-      if (event.type !== "complete") return dispatch(event);
-      held.resolve(() => dispatch(event));
-      return true;
-    });
+    holdComplete(t, this.transaction, held.resolve);
     return put.call(this, value);
   });
   return held.promise;

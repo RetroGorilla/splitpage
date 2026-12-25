@@ -38,13 +38,4 @@ export function runFromButton(id: string): void {
   appActions.invoke(id, "button");
 }
 
-export function saveFromButton(): void {
-  runFromButton("save");
-}
-
-export const actions: Pick<ActionRegistry, "invoke" | "view" | "list" | "has"> = {
-  has: (id) => appActions.has(id),
-  list: (source) => appActions.list(source),
-  invoke: (id, source, input) => appActions.invoke(id, source, input),
-  view: (id, source) => appActions.view(id, source)
-};
+export const actions: Pick<ActionRegistry, "invoke" | "view" | "list" | "has"> = appActions;

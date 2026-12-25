@@ -17,9 +17,6 @@ export function cellsCutText(count: number, name: string): string {
     name + ".";
 }
 
-export function unshownCharactersText(count: number): string {
-  return count + (count === 1 ? " character" : " characters") + " can't be shown in PDF";
-}
 export function sharedMissingPicturesText(request: ExportAssetRequest, assets: ExportAssets, doc: ExportDocument,
   pictureRefs: ((document: ExportDocument) => readonly string[]) | undefined, name: string): string {
   if (!request.shared || !pictureRefs || !assets.missing.length) return "";

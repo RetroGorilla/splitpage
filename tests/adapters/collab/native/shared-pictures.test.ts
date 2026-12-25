@@ -20,11 +20,8 @@ import { imageRecordOf } from "../../../../src/core/document/media.ts";
 import { enterSharedDocument } from "../../../../src/core/migrate.ts";
 import { NAME, serverHarness } from "./server-harness.ts";
 import { eventResult } from "./indexeddb-fixture.ts";
-import { convertedScript, joinedScript } from "./helpers.ts";
+import { convertedScript, joinedScript, png } from "./helpers.ts";
 
-const png = Uint8Array.from(Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z7cAAAAASUVORK5CYII=", "base64"
-));
 const picture = imageRecordOf(png);
 assert.ok(picture);
 const pictureHash = picture.sha256;

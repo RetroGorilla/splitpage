@@ -11,7 +11,6 @@ import { createHash } from "node:crypto";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { cellOf, inertBody, sanitizeHtml, scriptCellOf } from "../bootstrap/richtext.ts";
 import { bulkTagCell, healTagRegistry } from "../features/tags/production-tags.ts";
-import { tagKey } from "../core/document/tags.ts";
 import { tagOccurrences } from "../core/production/tags.ts";
 import { tagStatusRank } from "../core/document/tags.ts";
 import { bulkTagRows } from "../bootstrap/wiring/production-index.ts";
@@ -493,7 +492,7 @@ SCENARIOS.push({
       })),
       tagNames: [null, undefined, "", "   ", "Kettle", "  Red   Mug  ", "Red\tMug", "a b", "A\nB", "İstanbul", "STRASSE",
         "Straße", 42, 0, false].map((v) => ({
-        name: shown(v), normalized: normalizeTagName(v), registryKey: registryKey("prop", v), tagKey: tagKey("gear", v)
+        name: shown(v), normalized: normalizeTagName(v), registryKey: registryKey("prop", v), tagKey: registryKey("gear", v)
       })),
       cueNames: cueLimitRows(),
       cueRetitleWithALongName: cueLimitRetitle(),

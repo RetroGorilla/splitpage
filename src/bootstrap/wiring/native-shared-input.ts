@@ -38,7 +38,7 @@ import { endAfterTaggingAll, nameRunAround, tagsKeptAround, tagWordAtCaret } fro
 import type { NativePlainMark, NativeVisualLabel } from "../../adapters/collab/native/format-commands.ts";
 import { pasteBeatsAt } from "../../features/clipboard/beat-select.ts";
 import { copyFlowClipboard, hasFlowClipboardData } from "../../features/clipboard/flow-clip.ts";
-import { domToPos, posToDom, readSelection } from "../../features/common/cell-dom.ts";
+import { cellRange, domToPos, posToDom, readSelection } from "../../features/common/cell-dom.ts";
 import { openLinkPopover } from "../../features/common/link-popover.ts";
 import { caretOutOfLinkEnd } from "../../features/common/caret.ts";
 import { cellSelection, setCellSelection } from "../../features/common/cell-selection.ts";
@@ -1562,13 +1562,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (restore) open.restore();
   }
 
-  function shownRange(cell: Element, from: number, to: number): Range {
-    const start = posToDom(cell, from), end = posToDom(cell, to), range = document.createRange();
-    range.setStart(start.node, start.offset);
-    range.setEnd(end.node, end.offset);
-    return range;
-  }
-
   function otherMentions(model: readonly Run[], words: string, from: number, to: number): number {
     const media = holdsMedia(model);
     const counted = tagOccurrences(model, words).some(span => span.from >= from && span.to <= to && (media || span.from === from));
@@ -1655,9 +1648,9 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     };
     const marked = () => {
       const fresh = visualTextSurface.cell(beat), live = liveSelection();
-      return fresh && live ? shownRange(fresh, Math.min(live.from, live.to), Math.max(live.from, live.to)) : null;
+      return fresh && live ? cellRange(fresh, Math.min(live.from, live.to), Math.max(live.from, live.to)) : null;
     };
-    const saved = shownRange(cell, offset, endOffset);
+    const saved = cellRange(cell, offset, endOffset);
     const caretAtWords = (): void => {
       const fresh = visualTextSurface.cell(beat), at = range && shownVisualSelection(native.resolveTextSelection(range), beat);
       const end = at ? Math.max(at.from, at.to) : endOffset;

@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
-  cellKeys,
+  editorKeys,
   keptUnits,
   mapEndsThroughCell,
   mapThroughCell,
@@ -11,7 +11,7 @@ import {
 import type { CellPoints, ModelSelection, SelectionField, SelectionWorld } from "../../../src/core/text/selection.ts";
 import { B, GRIN, NBSP, T } from "./cells.ts";
 
-const keys = (text: string): string[] => cellKeys([T(text)]);
+const keys = (text: string): string[] => editorKeys([T(text)]);
 
 function caret(pos: number, affinity: "backward" | "forward" = "backward"): CellPoints {
   return { anchor: pos, head: pos, affinity: affinity };
@@ -27,8 +27,8 @@ function through(sel: CellPoints, before: string, after: string): CellPoints {
 
 test("a cell's keys are one per position: each UTF-16 unit, a line break, and one per b-roll key carrying its id", () => {
   const cell = [T("ab\nc"), B("bs1"), T(GRIN)];
-  assert.deepEqual(cellKeys(cell), ["a", "b", "\n", "c", "\u{FFFC}bs1", GRIN.charAt(0), GRIN.charAt(1)]);
-  assert.deepEqual(cellKeys([T("a" + NBSP + "b")]), ["a", " ", "b"], "a no-break space is the same position as a space");
+  assert.deepEqual(editorKeys(cell), ["a", "b", "\n", "c", "\u{FFFC}bs1", GRIN.charAt(0), GRIN.charAt(1)]);
+  assert.deepEqual(editorKeys([T("a" + NBSP + "b")]), ["a", " ", "b"], "a no-break space is the same position as a space");
 });
 
 test("a caret maps through an edit before it, after it, and around it, by the text it sits next to and not its offset", () => {
@@ -53,21 +53,21 @@ test("a caret inside or at the end of a word that was replaced lands at that wor
 });
 
 test("line breaks and b-roll keys are positions of their own, so one added before the caret moves it by one", () => {
-  const before = cellKeys([T("Wide shot. Then close.")]);
-  const withBreak = cellKeys([T("Wide shot.\nThen close.")]);
+  const before = editorKeys([T("Wide shot. Then close.")]);
+  const withBreak = editorKeys([T("Wide shot.\nThen close.")]);
   assert.deepEqual(mapThroughCell(caret(15), before, withBreak), caret(15), "a space became a line break: same position");
-  const added = cellKeys([T("Intro\nWide shot. Then close.")]);
+  const added = editorKeys([T("Intro\nWide shot. Then close.")]);
   assert.deepEqual(mapThroughCell(caret(15), before, added), caret(21));
-  const withKey = cellKeys([B("bs1"), T(" Wide shot. Then close.")]);
+  const withKey = editorKeys([B("bs1"), T(" Wide shot. Then close.")]);
   assert.deepEqual(mapThroughCell(caret(15), before, withKey), caret(17), "the key and its space");
 });
 
 test("a caret next to a b-roll key keeps to its side of the key when the key moves", () => {
-  const before = cellKeys([T("ab"), B("bs1"), T("cd")]);
-  const after = cellKeys([T("xx ab"), B("bs1"), T("cd")]);
+  const before = editorKeys([T("ab"), B("bs1"), T("cd")]);
+  const after = editorKeys([T("xx ab"), B("bs1"), T("cd")]);
   assert.deepEqual(mapThroughCell(caret(2, "forward"), before, after), caret(5, "forward"), "before the key");
   assert.deepEqual(mapThroughCell(caret(3, "backward"), before, after), caret(6, "backward"), "after the key");
-  const keyGone = cellKeys([T("abcd")]);
+  const keyGone = editorKeys([T("abcd")]);
   assert.deepEqual(mapThroughCell(caret(3, "backward"), before, keyGone), caret(2, "backward"), "the key was removed: the caret falls back to the text before it");
 });
 

@@ -209,12 +209,7 @@ async function handleImportFile(file: LocalFileOpening["file"]) {
       if (kind === "csv") {
         rows = running().formats.csv(await running().formats.text(file));
       } else {
-        const parsed = await running().formats.docx(file);
-        rows = parsed.rows;
-        if ((!rows || !(rows as NonNullable<typeof rows>).length) && parsed.looseText) {
-          rows = running().formats.normalize(running().formats.parse(parsed.looseText,
-            running().formats.detect(parsed.looseText) ? "twocolumn" : "paragraph"), sanitizeHtml);
-        }
+        rows = (await running().formats.docx(file)).rows;
       }
     } catch (err) {
       if (stillAsked(asked)) running().notices.show(importFileErrorMessage(err), "error");

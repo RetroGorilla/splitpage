@@ -67,7 +67,6 @@ type StripBase = {
   X: number[] | null;
   n: number;
   W: number;
-  pps: number;
   els: HTMLElement[];
   lefts: number[];
   widths: number[];
@@ -388,7 +387,7 @@ function freshState(): RundownState {
     lastLayout: { pxPerSecond: 0, spanSeconds: 0, totalSeconds: 0, width: 0, x: function () { return 0; } },
     lastKnotsKey: "",
     minimized: false,
-    base: { blocks: [], X: null, n: 0, W: 0, pps: 0, els: [], lefts: [], widths: [], keep: [], shot: [], current: -1 },
+    base: { blocks: [], X: null, n: 0, W: 0, els: [], lefts: [], widths: [], keep: [], shot: [], current: -1 },
     snippetOf: null,
     lengthAt: { left: null, width: 0, fit: -1 },
     lens: {
@@ -796,7 +795,6 @@ export function renderRundown(): void {
   state.base.blocks = blocks;
   state.base.n = rows.length;
   state.base.W = width;
-  state.base.pps = s;
   state.base.X = lay.knots;
   state.base.current = at;
   state.base.shot = rows.map(function (r) { const st = rowStatus(r.status); return !!st && st.id === "shot"; });

@@ -59,7 +59,6 @@ interface EditableCellOptions {
   placeholder?: string;
   value?: string | null | undefined;
   toolbar?: string;
-  wrapStyle?: string;
 }
 
 export function editableCellHtml(o: EditableCellOptions) {
@@ -73,7 +72,7 @@ export function editableCellHtml(o: EditableCellOptions) {
   if (!o.toolbar || !toolbar) return cell;
   const onDemand = FILLED_ON_DEMAND.has(o.toolbar);
   return (
-    '<div class="field-wrap"' + (o.wrapStyle ? ' style="' + o.wrapStyle + '"' : '') + '>' +
+    '<div class="field-wrap">' +
       '<div class="mini-toolbar" role="toolbar" aria-label="' + toolbar.label + '"' +
         (onDemand ? ' data-controls="' + o.toolbar + '">' : '>' + toolbar.buttons) + '</div>' +
       cell +

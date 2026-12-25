@@ -39,7 +39,6 @@ export interface DesktopMainWindow {
   win: Electron.BrowserWindow;
   activeTabId: string | null;
   tabIds: string[];
-  lastFocusedAt: number;
   boundsSaveTimer: ReturnType<typeof setTimeout> | null;
   bounds: Electron.Rectangle | null;
   seenBounds: Electron.Rectangle;

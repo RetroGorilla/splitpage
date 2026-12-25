@@ -85,18 +85,18 @@ test("decode sanitises once, reports media, and hands its options to normalizeCe
   const media: DecodedMedia[] = [];
   const asked: string[] = [];
   const cell = rt.decode(`<b>x</b><img src="${PNG.dataUrl}"><a class="video-embed-card" href="https://youtu.be/x">v</a>` +
-    '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Mug">mug</span><span class="tag-anchor" data-tag-cat="gear" data-tag-name="Rig">rig</span>', {
+    '<span class="cmt-anchor" data-cmt="c1"><span class="tag-anchor" data-tag-cat="prop" data-tag-name="Mug">mug</span></span><span class="cmt-anchor" data-cmt="c2">rig</span>', {
     onMedia: (m) => { media.push(m); },
     tagId: (cat, name) => cat + "/" + name,
-    hasTag: (id) => { asked.push(id); return id === "prop/Mug"; }
+    hasComment: (id) => { asked.push(id); return id === "c1"; }
   });
   assert.deepEqual(ports.log, [["fromDataUrl", PNG.dataUrl]]);
   assert.deepEqual(media, [
     { kind: "image", ref: { sha256: PNG.sha256, width: 71, height: 13, mime: "image/png" } },
     { kind: "video", href: "https://youtu.be/x" }
   ]);
-  assert.deepEqual(asked, ["prop/Mug", "gear/Rig"]);
-  assert.deepEqual(cell, [{ text: "x", marks: { b: true } }, { text: "mug", marks: { tag: "prop/Mug" } }, { text: "rig", marks: {} }]);
+  assert.deepEqual(asked, ["c1", "c2"]);
+  assert.deepEqual(cell, [{ text: "x", marks: { b: true } }, { text: "mug", marks: { cmt: ["c1"], tag: "prop/Mug" } }, { text: "rig", marks: {} }]);
 });
 
 test("a cell reader decodes each HTML once and keeps what it read", () => {

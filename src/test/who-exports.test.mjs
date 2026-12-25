@@ -23,7 +23,7 @@ const { buildScriptXlsx, buildBreakdownXlsx, buildBrollXlsx } = await import("..
 const { buildScriptPrintPage } = await import("../adapters/formats/script-print.ts");
 const { buildScriptWithListsPrintPage, buildPackingListPrintPage, buildShotListPrintPage } = await import("../adapters/formats/list-print.ts");
 const { exportServices } = await import("../application/export/services.ts");
-const { videoCardHtml } = await import("../bootstrap/richtext.ts");
+const { buildVideoCardEl } = await import("../bootstrap/richtext.ts");
 
 const CAPTURED_AT = Date.UTC(2026, 10, 6, 12, 0);
 const tag = (cat, name, text) =>
@@ -90,7 +90,7 @@ test("every export of a script with name chips matches the same script without t
 });
 
 test("standalone HTML removes chips from both columns and preserves video media comments", () => {
-  const video = videoCardHtml("https://www.youtube.com/watch?v=abcdefghijk");
+  const video = buildVideoCardEl("https://www.youtube.com/watch?v=abcdefghijk").outerHTML;
   const raw = script(true);
   raw.rows[0].visualText += video;
   const doc = load(raw);

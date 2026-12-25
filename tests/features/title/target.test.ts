@@ -5,7 +5,7 @@ import { migrateRows } from "../../../src/core/migrate.ts";
 import type { DocumentSetting } from "../../../src/application/commands/document-settings.ts";
 import type { TargetPorts } from "../../../src/features/rundown/ports.ts";
 import { startTarget as mountOverlay, paintTargetOverlay } from "../../../src/features/rundown/target.ts";
-import { startTargetSection as mountTarget } from "../../../src/features/title/target-section.ts";
+import { targetSectionHtml, wireTargetSection } from "../../../src/features/title/target-section.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 import { fakeDocument, fakeEdits, fakeNotices } from "../fakes.ts";
 
@@ -15,7 +15,7 @@ function setup(targetSeconds: number | null = null, shared = false) {
   const edits = fakeEdits();
   const notices = fakeNotices();
   const settings: DocumentSetting[] = [];
-  const ports: TargetPorts & Parameters<typeof mountTarget>[0] = {
+  const ports: TargetPorts & Parameters<typeof wireTargetSection>[0] = {
     document: fakeDocument(doc).document,
     edits: edits.edits,
     notices: notices.notices,
@@ -26,8 +26,11 @@ function setup(targetSeconds: number | null = null, shared = false) {
     }
   };
   const overlay = mountOverlay(ports);
-  const section = mountTarget(ports);
-  return { edits, notices, settings, owner: { ...section, dispose: () => { section.dispose(); overlay.dispose(); } } };
+  const section = {
+    html: () => targetSectionHtml(ports),
+    wire: (wrap: HTMLElement, close: () => void) => wireTargetSection(ports, wrap, close)
+  };
+  return { edits, notices, settings, owner: { section, dispose: () => overlay.dispose() } };
 }
 
 test("target: in a shared script the preset, the typed length and No target reach the native setting and run no standalone edit", () => {
@@ -101,9 +104,8 @@ test("target: a length that rounds to nothing keeps the target, says so and runs
   owner.dispose();
 });
 
-test("target: dispose empties the section and painting after it is harmless", () => {
+test("target: painting after dispose is harmless", () => {
   const { owner } = setup(60);
   owner.dispose();
-  assert.equal(owner.section.html(), "");
   paintTargetOverlay();
 });

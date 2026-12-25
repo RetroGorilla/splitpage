@@ -1,6 +1,6 @@
 import * as Y from "yjs";
 import type { NativeRangeData } from "../native/script.ts";
-import { nativeWellFormed } from "../native/values.ts";
+import { nativeWellFormed, wholeNumber } from "../native/values.ts";
 import { beatKey } from "./order.ts";
 import type { Format4Field } from "./reader.ts";
 import type { Format4Session } from "./session.ts";
@@ -35,13 +35,9 @@ export function recordCommentCopy(s: Format4Session, lower: string, upper: strin
   }
 }
 
-function nonnegative(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-}
-
 function spansOf(value: unknown): value is readonly UnitSpan[] {
   return Array.isArray(value) && value.every(span => Array.isArray(span) && span.length === 3 &&
-    nonnegative(span[0]) && nonnegative(span[1]) && nonnegative(span[2]) && span[2] > 0 && nonnegative(span[1] + span[2]));
+    wholeNumber(span[0]) && wholeNumber(span[1]) && wholeNumber(span[2]) && span[2] > 0 && wholeNumber(span[1] + span[2]));
 }
 
 function positionOf(point: Position, source: readonly UnitSpan[], copied: readonly UnitSpan[], type: Position["type"]): Position | null {
@@ -73,7 +69,7 @@ export function followCommentCopies(s: Format4Session, range: NativeRangeData): 
     if (!Array.isArray(entry) || entry.length !== 4) break;
     const [upper, type, source, copied] = entry;
     if (!nativeWellFormed(upper) || !upper || !Array.isArray(type) || type.length !== 2 ||
-        !nonnegative(type[0]) || !nonnegative(type[1]) || !spansOf(source) || !spansOf(copied)) break;
+        !wholeNumber(type[0]) || !wholeNumber(type[1]) || !spansOf(source) || !spansOf(copied)) break;
     const recordedType = { client: type[0], clock: type[1] };
     const start = positionOf(from, source, copied, recordedType), finish = positionOf(to, source, copied, recordedType);
     if (!start || !finish) break;
