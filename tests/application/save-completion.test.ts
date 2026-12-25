@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createAdoptionCompletion, createImportCompletion, createSaveCompletion } from "../../src/application/save/save-completion.ts";
+import { createImportCompletion, createSaveCompletion } from "../../src/application/save/save-completion.ts";
 import type { SaveCompletionPorts } from "../../src/application/save/save-completion.ts";
 import type { Home } from "../../src/application/location/document-location.ts";
 import { buildExportDocument } from "../../src/core/document/export-document.ts";
@@ -174,16 +174,4 @@ test("an import write back records the file's new time and size once it lands, a
   completion.acknowledged(imported);
   assert.deepEqual(amended.at(-1), { dirty: true });
   assert.deepEqual(asked, [imported]);
-});
-
-test("opening a project file confirms it clean, and opening an import clears that import's dirty flag", () => {
-  const log: string[] = [];
-  const imported = { kind: "import", name: "notes.docx" } as unknown as Home;
-  const completion = createAdoptionCompletion({
-    location: { amendHome: (record, fields) => { log.push("amendHome:" + (record === imported) + ":" + JSON.stringify(fields)); return record; } },
-    saving: { confirmSavedNow: () => { log.push("confirmSavedNow"); } }
-  });
-  completion.projectOpened();
-  completion.importOpened(imported);
-  assert.deepEqual(log, ["confirmSavedNow", "amendHome:true:{\"dirty\":false}"]);
 });

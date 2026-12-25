@@ -6,7 +6,6 @@ import assert from "node:assert/strict";
 
 const bridge = await import("../bootstrap/wiring/session-owner.ts");
 const homeMod = await import("../bootstrap/wiring/location-owner.ts");
-const { baseStateReason } = await import("../bootstrap/wiring/session-merge.ts");
 const documentIdentityPort = { mint: (...args) => documentIdentityOwner().documentIdentityPort.mint(...args), writtenOut: (...args) => documentIdentityOwner().documentIdentityPort.writtenOut(...args), markWrittenOut: (...args) => documentIdentityOwner().documentIdentityPort.markWrittenOut(...args) };
 const { loadTestDocument } = await import("./_document.mjs");
 const { liveDocumentPort } = bridge;
@@ -48,10 +47,10 @@ test("no document leaves the session holding none", () => {
 
 test("loading a test document sets no destination, baseline or identity", () => {
   const home = homeMod.currentHome();
-  const reason = baseStateReason();
+  const base = bridge.mergeBase();
   const writtenOut = documentIdentityPort.writtenOut();
   loadTestDocument(raw("Third"));
   assert.equal(homeMod.currentHome(), home);
-  assert.equal(baseStateReason(), reason);
+  assert.equal(bridge.mergeBase(), base);
   assert.equal(documentIdentityPort.writtenOut(), writtenOut);
 });

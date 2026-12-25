@@ -305,10 +305,9 @@ ledger's INV-18.
   rows does the same. **Built:** `splitSceneCommand`
   (`src/application/commands/split-join.ts`, run by `splitField` in
   `src/bootstrap/wiring/rows.ts`) is `splitCell` at the caret;
-  `joinBeatsCommand` (the same file) and the writer flow engine use
-  `joinCells`, whose glue space carries a comment (or link) the text on
-  both sides of it is in, so a phrase a split cut in two is one anchor
-  again when joined back.
+  the writer flow engine uses `joinCells`, whose glue space carries a
+  comment (or link) the text on both sides of it is in, so a phrase a split
+  cut in two is one anchor again when joined back.
 - **Copy** never copies a `cmt` mark. **Cut then paste** in the same tab
   moves it (D6).
   **Built** (`src/features/clipboard/cell-clipboard.ts`): a copy's clipboard HTML is the

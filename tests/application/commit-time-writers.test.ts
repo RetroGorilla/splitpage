@@ -214,7 +214,6 @@ const FIELDS: readonly Site[] = [
   ["application/commands/save-stamps.ts#documentIdStamp", "docId 1", "document-id"],
   ["application/commands/save-stamps.ts#editStamp", "lastEditedAt 1, lastEditedBy 1, rev 1", "save-stamp"],
   ["application/commands/scenes.ts#removeSceneCommand", "paragraphStart 1", "stated-write"],
-  ["application/commands/split-join.ts#joinBeatsCommand", "updatedAt 1, updatedBy 1", "beat-stamp"],
   ["application/commands/split-join.ts#splitBeatCommand", "updatedAt 2, updatedBy 2", "beat-stamp"],
   ["application/editing/undo/history.ts#createUndoHistory", "paragraphStart 1", "standalone-door"],
   ["application/editing/undo/history.ts#ownersReplayed", "owner 1", "standalone-door"],

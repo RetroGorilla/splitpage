@@ -1,6 +1,6 @@
 import * as Y from "yjs";
 import { joinGeneration } from "../../../../shared/collaboration-schema.ts";
-import { validateJoinUpgradeSource } from "../native/convert-joins.ts";
+import { sameBytes, validateJoinUpgradeSource } from "../native/convert-joins.ts";
 import { declareNativeRoots } from "../native/roots.ts";
 import type { NativeRoots } from "../native/roots.ts";
 import { readNativeOnce } from "../native/reader.ts";
@@ -35,10 +35,6 @@ export function conversionMetadata(doc: Y.Doc, bytes: Uint8Array) {
     sourceStateVector: Y.encodeStateVector(doc),
     sourceBaseline: Uint8Array.from(bytes),
   };
-}
-
-function sameBytes(a: Uint8Array, b: Uint8Array) {
-  return a.length === b.length && a.every((byte, i) => b[i] === byte);
 }
 
 function covered(base: Y.Doc, local: Y.Doc, device: Uint8Array) {

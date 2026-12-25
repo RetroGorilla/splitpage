@@ -46,7 +46,7 @@ test("the resume, the conflict stash and the legacy snapshots use the storage th
     assert.equal(bridge.draftResume().restorePending(), true);
     assert.equal(bridge.conflictStash().save({ mine: { rows: [] }, blobs: { ["c".repeat(64)]: "data:image/png;base64,AA" } }), true);
     assert.ok(items.has("splitpage-conflict-stash"));
-    bridge.conflictStash().accept(bridge.conflictStash().read(), null);
+    bridge.conflictStash().accept(bridge.conflictStash().read());
     assert.deepEqual(interned, ["data:image/png;base64,AA"]);
     items.set("splitpage-snapshots", "[]");
     assert.equal(bridge.legacySnapshots().readRaw(), "[]");

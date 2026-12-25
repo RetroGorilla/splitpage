@@ -4,7 +4,7 @@ import { changeSet } from "../session/change-set.ts";
 import type { ChangeSet } from "../session/change-set.ts";
 import type { Command, DocumentView, Plan } from "../session/document-session.ts";
 import type { StampPorts } from "../session/ports.ts";
-import { CELL_TEXT_DERIVES } from "./cell-text.ts";
+import { CELL_TEXT_DERIVES, sameIds } from "./cell-text.ts";
 import { toPlainText } from "../../core/text/projections.ts";
 import type { TextServices } from "../text/services.ts";
 import { scenesAfterRemoval, scenesInOrder, withSceneFirstBeat, writeScenes } from "../../core/document/scenes.ts";
@@ -83,10 +83,6 @@ function orderAfterMove(ids: readonly string[], rowId: string, targetId: string,
   return rest;
 }
 
-function sameOrder(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every(function (id, i) { return id === b[i]; });
-}
-
 function reorderTo(live: DocumentRow[], order: readonly string[]): void {
   const byId = new Map(live.map(function (r) { return [r.id, r]; }));
   const next = order.map(function (id) {
@@ -117,7 +113,7 @@ export function moveBeatCommand(rowId: string, targetId: string, after: boolean,
       const original = scenesInOrder(doc);
       const scenes = scenesAfterRemoval(doc, new Set([rowId]))?.map(scene =>
         scene.id === intoScene ? withSceneFirstBeat(scene, rowId) : scene);
-      if (sameOrder(ids, order) && (!intoScene || JSON.stringify(scenes) === JSON.stringify(original))) return null;
+      if (sameIds(ids, order) && (!intoScene || JSON.stringify(scenes) === JSON.stringify(original))) return null;
       const flags = paragraphFlagsAfterOrder(doc, order, scenes, rowId);
       return {
         changes: reorderedChange(!!original, paragraphCells(flags)),
@@ -196,7 +192,7 @@ export function moveBeatsCommand(rowIds: readonly string[], targetId: string, af
       const original = scenesInOrder(doc);
       const scenes = scenesAfterRemoval(doc, moving)?.map(scene =>
         scene.id === intoScene ? withSceneFirstBeat(scene, ordered[0] as string) : scene);
-      if (sameOrder(docIds, order) && (!intoScene || JSON.stringify(scenes) === JSON.stringify(original))) return null;
+      if (sameIds(docIds, order) && (!intoScene || JSON.stringify(scenes) === JSON.stringify(original))) return null;
       const flags = paragraphFlagsAfterOrder(doc, order, scenes, ordered);
       return {
         changes: reorderedChange(!!original, paragraphCells(flags)),

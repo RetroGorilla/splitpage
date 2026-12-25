@@ -8,7 +8,6 @@ import type { FileTitleChange } from "../../core/document/file-title.ts";
 import type { ExportDocument } from "../../core/document/export-document.ts";
 import type { LocalFileData } from "../files/local-file-access.ts";
 import type { DocumentLocation, Home } from "../location/document-location.ts";
-import type { SaveConfirmation } from "./save-state.ts";
 import type { FileSavingDeferredPorts, FileSavingPorts } from "./file-saving-ports.ts";
 
 export interface LandedWrite<B = ValidatedDocument> {
@@ -112,22 +111,5 @@ export function createImportCompletion(ports: ImportCompletionPorts): ImportComp
     acknowledged: function (imported: Home): void {
       ports.location.amendHome(imported, { dirty: ports.saving.unsavedFor(imported) });
     }
-  });
-}
-
-export interface AdoptionCompletionPorts {
-  readonly location: Pick<DocumentLocation, "amendHome">;
-  readonly saving: SaveConfirmation;
-}
-
-export interface AdoptionCompletion {
-  readonly projectOpened: () => void;
-  readonly importOpened: (imported: Home) => void;
-}
-
-export function createAdoptionCompletion(ports: AdoptionCompletionPorts): AdoptionCompletion {
-  return Object.freeze({
-    projectOpened: function (): void { ports.saving.confirmSavedNow(); },
-    importOpened: function (imported: Home): void { ports.location.amendHome(imported, { dirty: false }); }
   });
 }

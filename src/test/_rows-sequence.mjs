@@ -1,15 +1,16 @@
 import assert from "node:assert/strict";
 import { after } from "node:test";
-import { joinBeatsCommand } from "../application/commands/split-join.ts";
+import { standaloneFlowCommand } from "../application/commands/flow.ts";
+import { joinWithPrevious } from "../core/flow/flow.ts";
 import { deleteBeatCommand, moveBeatCommand } from "../application/commands/rows.ts";
 import { moveSceneCommand } from "../application/commands/scenes.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
-import { inertBody, scriptCellOf } from "../bootstrap/richtext.ts";
 import { cycleRowStatus, setBeatFilmed } from "../bootstrap/wiring/beat-status.ts";
 import { sceneView } from "../bootstrap/wiring/editor-owners.ts";
 import { setHideShotBeats } from "../bootstrap/wiring/hide-shot.ts";
 import { currentDocument, projectedSession, runCommand, sessionStamps } from "../bootstrap/wiring/session-owner.ts";
 import { sharedUndoRoute, undoOwner } from "../bootstrap/wiring/undo.ts";
+import { writerFlowPorts } from "../bootstrap/wiring/writer.ts";
 import { sceneForBeat, sceneGroups } from "../core/document/scenes.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 import { paintRowTimes } from "../features/rows/render.ts";
@@ -119,7 +120,7 @@ export async function sequence(t, seed, peer, done) {
     if (split && doc.rows.length < 27) choices.push(["split", () => key(split.id, 4, "Enter", { altKey: true })]);
     if (pair && doc.rows.length > 6) choices.push(["join", () => projectedSession()
       ? key(pair[1].id, 0, "Backspace")
-      : runCommand(joinBeatsCommand(pair[0].id, { ...sessionStamps, cells: scriptCellOf, plainText: html => inertBody(html).textContent }))]);
+      : runCommand(standaloneFlowCommand("flow-join", current => joinWithPrevious(current, pair[1].id, writerFlowPorts), sessionStamps))]);
     if (deleting && doc.rows.length > 6) choices.push(["delete", () => runCommand(deleteBeatCommand(deleting.id))]);
     if (moving && target) choices.push(["move", () => runCommand(moveBeatCommand(moving.id, target.id, true))]);
     if (nearby) choices.push(["move scene", () => runCommand(moveSceneCommand(groups[sceneAt].scene.id, nearby.scene.id, true))]);
