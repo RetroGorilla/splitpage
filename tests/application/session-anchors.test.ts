@@ -6,6 +6,8 @@ import { toHtml } from "../../src/core/text/html.ts";
 import { normalizeCell } from "../../src/core/text/runs.ts";
 import type { Marks, Run } from "../../src/core/text/runs.ts";
 import { migratedThenSet } from "../core/migrate-ports.ts";
+import { seededCongruential, pick } from "./raw-inputs.ts";
+import type { Random } from "./raw-inputs.ts";
 
 const IDS = ["c1", "c2", "c3", "c4"];
 const WORDS = ["a", "bc", "def", " x", "y "];
@@ -13,19 +15,6 @@ const FIELDS = ["visualText", "audioText"] as const;
 const SEEDS = 400;
 
 type Field = (typeof FIELDS)[number];
-type Random = () => number;
-
-function seeded(seed: number): Random {
-  let s = (seed * 2654435761) >>> 0 || 1;
-  return function () {
-    s = (Math.imul(s, 1103515245) + 12345) >>> 0;
-    return (s >>> 8) / 16777216;
-  };
-}
-
-function pick<T>(r: Random, list: readonly T[]): T {
-  return list[Math.floor(r() * list.length)] as T;
-}
 
 function randomMarks(r: Random): Marks {
   const marks: Marks = {};
@@ -79,7 +68,7 @@ function places(doc: { comments: { id: string; [key: string]: unknown }[] }): st
 test("a one-cell edit that keeps the cell's comment ids cannot move any anchor's rowId or field, so the session may skip reconciliation (seeded)", () => {
   let skipped = 0, reconciled = 0, movedWhenReconciled = 0;
   for (let seed = 1; seed <= SEEDS; seed++) {
-    const r = seeded(seed);
+    const r = seededCongruential(seed);
     const rows = [];
     const rowCount = 1 + Math.floor(r() * 5);
     for (let i = 0; i < rowCount; i++) {

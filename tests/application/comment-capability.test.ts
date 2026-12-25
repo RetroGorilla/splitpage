@@ -4,7 +4,8 @@ import type { Command, DocumentView } from "../../src/application/session/docume
 import type { Capability, CapabilityPort } from "../../src/application/session/ports.ts";
 import type { CellRewrite } from "../../src/application/commands/document-edit.ts";
 import { addCommentCommand, addReplyCommand, unwrapCommentAnchorCommand } from "../../src/application/commands/comments.ts";
-import { harness, rawScript, runConfined } from "./session-fakes.ts";
+import { rawScript, runConfined, snapshot, adopted } from "./session-fakes.ts";
+import type { Harness } from "./session-fakes.ts";
 import { viewOf } from "./plan-views.ts";
 import { createSessionCapabilities } from "../../src/application/session/capabilities.ts";
 
@@ -58,16 +59,8 @@ function watched(order: string[]): DocumentView {
   });
 }
 
-function opened(): ReturnType<typeof harness> {
-  const h = harness();
-  h.session.adopt(rawScript("Harbour"));
-  h.log.length = 0;
-  h.published.length = 0;
-  return h;
-}
-
-function snapshot(h: ReturnType<typeof harness>): string {
-  return h.session.read(function (doc) { return JSON.stringify(doc); });
+function opened(): Harness {
+  return adopted(rawScript("Harbour"));
 }
 
 test("the three comment commands are the audited ones and none needs edit capability", () => {
