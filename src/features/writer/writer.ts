@@ -145,7 +145,9 @@ export function onWriterFormat(btn: Element) {
 export function updateWriterFormatState() {
   const range = flowWriter?.selection();
   const crossBeat = !!range && !withinOneBeat(range);
-  const comment = document.querySelector<HTMLButtonElement>('.writer-bar .wr-fmt[data-cmd="comment"]');
+  // why: a query inside the bar walks only the bar, and each button changed below makes the next query walk again
+  const bar = document.querySelector(".writer-bar");
+  const comment = bar?.querySelector<HTMLButtonElement>('.wr-fmt[data-cmd="comment"]');
   if (comment) {
     const access = capability && capability.comment();
     comment.disabled = crossBeat || access?.allowed === false;
@@ -153,7 +155,7 @@ export function updateWriterFormatState() {
       : crossBeat ? "Comments must stay within one beat." : "Comment on the selected words";
   }
   ["tag", "link"].forEach(command => {
-    const button = document.querySelector<HTMLButtonElement>('.writer-bar .wr-fmt[data-cmd="' + command + '"]');
+    const button = bar?.querySelector<HTMLButtonElement>('.wr-fmt[data-cmd="' + command + '"]');
     if (!button) return;
     button.disabled = crossBeat;
     button.title = crossBeat ? (command === "tag" ? "Tags" : "Links") + " must stay within one beat."
@@ -162,7 +164,7 @@ export function updateWriterFormatState() {
   if (flowWriter) updateWriterSelectionCount();
   const model = flowWriter?.marks();
   ["bold", "italic", "underline", "strikeThrough", "direction", "highlight"].forEach(function (cmd) {
-    const btn = document.querySelector<HTMLElement>('.writer-bar .wr-fmt[data-cmd="' + cmd + '"]');
+    const btn = bar?.querySelector<HTMLElement>('.wr-fmt[data-cmd="' + cmd + '"]');
     if (btn) btn.classList.toggle("is-active", !!(model && (model as Record<string, unknown>)[cmd]));
   });
 }
