@@ -248,8 +248,6 @@ intact. This is the existing all-or-nothing refusal policy, not a merge that
 lets the undo target win the conflict.
 Occurrence readers, registry healing and beat clipboard read every
 enclosing label.
-`tests/core/text/before-nested-merge.ts` freezes the merge algorithm at `fa88f976`
-with only its import paths adjusted, for the seeded old-format differential.
 
 ### 3.1 The registry gets ids (built, step 2)
 

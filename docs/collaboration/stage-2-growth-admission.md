@@ -47,9 +47,9 @@ Heap sampling is a separate untimed pass for each burst size, so sampling does n
 
 ## Original-round data availability
 
-The original per-round JSON was not committed and is unavailable from the offline source environment. It is not present in this checkout or its local caches. The [sanitized summary JSON](stage-2-growth-admission-summary.json) preserves the published rounded table values and explicitly sets `perRoundObservations` to `null`; it is not original per-round evidence. Individual rounds cannot be recovered from a median and minimum–maximum range. Retaining the original observations remains unresolved until the actual file is supplied. New measurements on another computer would not replace those observations.
+The original per-round JSON was not committed and is unavailable from the offline source environment. It is not present in this checkout or its local caches. The sanitized summary JSON (`stage-2-growth-admission-summary.json`, now in git history) preserved the published rounded table values and explicitly set `perRoundObservations` to `null`; it is not original per-round evidence. Individual rounds cannot be recovered from a median and minimum–maximum range. Retaining the original observations remains unresolved until the actual file is supplied. New measurements on another computer would not replace those observations.
 
-The separate [options record's per-round JSON](stage-2-growth-admission-options-results.json) contains its own measurements, not the missing observations behind these tables.
+The separate options record's per-round JSON (`stage-2-growth-admission-options-results.json`, now in git history) contained its own measurements, not the missing observations behind these tables.
 
 ## Results
 
