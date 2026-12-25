@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { bootApp, closeApp } from "../../src/test/_app-boot.mjs";
 import { stopApp } from "../../src/bootstrap/app.ts";
 import { documentTransitions } from "../../src/bootstrap/wiring/transition-owners.ts";
-import { currentCapabilities, currentDocument, sharedSession } from "../../src/bootstrap/wiring/session-owner.ts";
+import { createSessionCapabilities } from "../../src/application/session/capabilities.ts";
+import { adoptReplacement, currentCapabilities, currentDocument, sharedSession } from "../../src/bootstrap/wiring/session-owner.ts";
 import { enterSharedSession, forceLeaveSharedSession, leaveRunningSharedSession } from "../../src/bootstrap/wiring/shared-session.ts";
 import type { SharedEditorBackend, SharedSwitchPorts } from "../../src/bootstrap/wiring/shared-session.ts";
 import { openNativeEditor } from "../../src/bootstrap/wiring/native-shared-session.ts";
@@ -34,6 +35,29 @@ export function stopNativeEntrySwitchFixture() {
     closeApp();
     setSoloFormat4Enabled(null);
   }
+}
+
+export function forceLeaveToStandby() {
+  forceLeaveSharedSession();
+  const allowed = () => ({ allowed: true as const });
+  adoptReplacement(migrateRows({ title: "Standby", rows: [] }),
+    createSessionCapabilities("standalone", { edit: allowed, comment: allowed }));
+}
+
+export function leaveToStandby(leave: () => { ok: boolean } = leaveRunningSharedSession) {
+  if (sharedSession() && !leave().ok) forceLeaveToStandby();
+}
+
+export async function enterNativeShared(ports: SharedSwitchPorts,
+  stored?: (doc: Parameters<typeof openNativeEditor>[1]) => Uint8Array | undefined, errors?: unknown[]) {
+  const opened: { native?: ReturnType<typeof openNativeEditor>["native"] } = {};
+  const outcome = await enterSharedSession(ports, (doc, failed) => {
+    const editor = openNativeEditor(ports, doc, failed, stored?.(doc));
+    opened.native = editor.native;
+    return editor.backend;
+  });
+  assert.deepEqual(outcome, { ok: true }, errors?.length ? errors.map(String).join("\n") : undefined);
+  return opened.native!;
 }
 
 export function nativeEntrySwitchFixture() {
