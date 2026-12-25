@@ -89,4 +89,9 @@ try {
   rmSync(work, { recursive: true, force: true });
 }
 
+const classifier = ci.jobs.changes.steps;
+assert.deepEqual(classifier.map((s) => s.uses ?? s.id), ["actions/checkout@v7", "classify", "tested"]);
+assert.deepEqual(classifier[0].with, { "fetch-depth": 0, filter: "blob:none", "sparse-checkout": "tools" });
+for (const step of classifier) assert.equal(step["continue-on-error"], undefined);
+
 console.log("CI filtering preserves required checks; persistent versioned browser cache works with spaces");

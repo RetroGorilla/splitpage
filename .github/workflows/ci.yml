@@ -36,13 +36,8 @@ jobs:
       - uses: actions/checkout@v7
         with:
           fetch-depth: 0
-
-      - uses: actions/setup-node@v7
-        with:
-          node-version-file: .nvmrc
-
-      - name: Install the classifier's dependencies
-        run: npm ci --ignore-scripts
+          filter: blob:none
+          sparse-checkout: tools
 
       - name: Classify the change
         id: classify
