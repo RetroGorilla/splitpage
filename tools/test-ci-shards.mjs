@@ -10,7 +10,7 @@ import { inShard, parseShard } from "../desktop/test/smoke.mjs";
 import { assignShards, discover, rootTestNeedsChromium, unweightedFiles } from "./run-tests.mjs";
 
 const workflow = parse(readFileSync(join(REPO, ".github/workflows/ci.yml"), "utf8"));
-const { changes, checks, tests, gate } = workflow.jobs;
+const { changes, lint, types, "browser-suites": browser, tests, gate } = workflow.jobs;
 const rootShards = tests.strategy.matrix.shard;
 const shardCount = rootShards.length;
 const files = listRepoFiles(REPO);
@@ -33,19 +33,20 @@ for (let position = 0; position < 200; position++) {
 for (const bad of ["0/3", "4/3", "1", "", undefined]) assert.throws(() => parseShard(bad));
 assert.equal(smoke.if, "needs.changes.outputs.desktop == 'true' && needs.changes.outputs.tested != 'true'");
 assert.equal(changes.outputs.desktop, "${{ steps.classify.outputs.desktop }}");
-assert.equal(checks.steps.find((s) => s.run === "node tools/build-preload.mjs && node tools/check-preload.mjs").if, undefined);
-for (const s of checks.steps.filter((s) => /^node build\.mjs|playwright@/.test(s.run ?? "") || s.run?.includes("playwright@"))) {
-  assert.equal(s.if, "needs.changes.outputs.app == 'true'");
-}
+assert.equal(types.steps.find((s) => s.run === "node tools/build-preload.mjs && node tools/check-preload.mjs").if, undefined);
+const appOnly = (s) => /^node build\.mjs|playwright@|run-suites/.test(s.run ?? "");
+assert.equal(browser.if, "needs.changes.outputs.app == 'true' && needs.changes.outputs.tested != 'true'");
+assert.equal(browser.steps.filter(appOnly).length, 4);
+assert.equal([...lint.steps, ...types.steps].some(appOnly), false);
 assert.deepEqual(rootShards, Array.from({ length: shardCount }, (_, index) => index + 1));
 assert.equal(shardCount, 10);
 assert.equal(tests.name, `Tests (\${{ matrix.shard }}/${shardCount})`);
 assert.equal(tests.strategy["fail-fast"], false);
 assert.equal(tests.needs, "changes");
 assert.equal(tests.if, "needs.changes.outputs.root_due == 'true'");
-assert.equal(tests["runs-on"], checks["runs-on"]);
+for (const job of [lint, types, browser]) assert.equal(tests["runs-on"], job["runs-on"]);
 assert.equal(tests["runs-on"], changes["runs-on"]);
-assert.equal(checks.steps.some((s) => s.run?.includes("npm run test:all")), false);
+for (const job of [lint, types, browser]) assert.equal(job.steps.some((s) => s.run?.includes("npm run test:all")), false);
 assert.equal(tests.steps.filter((s) => s.run?.includes("npm run test:all")).length, 1);
 assert.equal(tests.steps.find((s) => s.run?.includes("npm run test:all")).run, `npm run test:all -- --shard "\${{ matrix.shard }}/${shardCount}"`);
 const setup = parse(readFileSync(join(REPO, ".github/actions/root-test-setup/action.yml"), "utf8")).runs.steps;
@@ -102,7 +103,8 @@ const fastMutants = fastJob.steps.find((s) => s.run?.includes("tools/mutants.mjs
 assert.equal(fastMutants, 'node tools/mutants.mjs tests/collab/*-mutants.json --shard "${{ matrix.shard }}/6" --concurrency 4 --no-baseline --fail-on-survivor\n');
 assert.deepEqual(fastReport.needs, ["mutants-fast-baseline", "mutants-fast"]);
 assert.equal(fastReport.if, "failure()");
-assert.deepEqual(gate.needs, ["changes", "checks", "tests", "desktop-smoke", "relay-container-smoke"]);
+assert.deepEqual(gate.needs, ["changes", "lint", "types", "browser-suites", "tests", "desktop-smoke", "relay-container-smoke"]);
+assert.deepEqual(Object.keys(workflow.jobs).filter((name) => name !== "gate" && name !== "npm-cache").sort(), [...gate.needs].sort());
 assert.equal(gate.if, "always()");
 assert.deepEqual(gate.permissions, { actions: "read" });
 const step = gate.steps[0];
@@ -120,13 +122,16 @@ assert.equal(step.env.DESKTOP, "${{ needs.changes.outputs.desktop }}");
 assert.equal(step.env.RELAY_SMOKE, "${{ needs.relay-container-smoke.result }}");
 assert.equal(step.env.RELAY, "${{ needs.changes.outputs.relay }}");
 assert.equal(step.env.TESTS, "${{ needs.tests.result }}");
-assert.equal(step.env.CHECKS, "${{ needs.checks.result }}");
+assert.equal(step.env.LINT, "${{ needs.lint.result }}");
+assert.equal(step.env.TYPES, "${{ needs.types.result }}");
+assert.equal(step.env.BROWSER, "${{ needs.browser-suites.result }}");
+assert.equal(step.env.APP, "${{ needs.changes.outputs.app }}");
 assert.equal(step.env.CHANGES, "${{ needs.changes.result }}");
 assert.equal(step.env.CODE, "${{ needs.changes.outputs.code }}");
 assert.equal(step.env.ROOT_DUE, "${{ needs.changes.outputs.root_due }}");
 assert.equal(changes.outputs.root_due, "${{ steps.tested.outputs.root_tested != 'true' && ((github.event_name == 'push' && github.ref == 'refs/heads/main') || steps.classify.outputs.code == 'true') }}");
 assert.equal(step.env.TESTED, "${{ needs.changes.outputs.tested }}");
-assert.equal(checks.if, "needs.changes.outputs.code == 'true' && needs.changes.outputs.tested != 'true'");
+for (const job of [lint, types]) assert.equal(job.if, "needs.changes.outputs.code == 'true' && needs.changes.outputs.tested != 'true'");
 assert.equal(changes.outputs.tested, "${{ steps.tested.outputs.tested }}");
 assert.equal(changes.outputs.tree, "${{ steps.tested.outputs.tree }}");
 assert.equal(changes.permissions.actions, "read");
@@ -138,7 +143,7 @@ for (const job of [changes, tests]) {
 }
 const lookup = changes.steps.find((s) => s.id === "tested");
 assert.equal(lookup.run, "node tools/ci-tested-tree.mjs ${{ github.event_name == 'push' && github.ref == 'refs/heads/main' && '--lookup' || '' }}");
-const ran = "needs.checks.result == 'success' && needs.tests.result == 'success' && (needs.desktop-smoke.result == 'success' || needs.desktop-smoke.result == 'skipped') && (needs.relay-container-smoke.result == 'success' || needs.relay-container-smoke.result == 'skipped') && needs.changes.outputs.tree != ''";
+const ran = "needs.lint.result == 'success' && needs.types.result == 'success' && (needs.browser-suites.result == 'success' || needs.browser-suites.result == 'skipped') && needs.tests.result == 'success' && (needs.desktop-smoke.result == 'success' || needs.desktop-smoke.result == 'skipped') && (needs.relay-container-smoke.result == 'success' || needs.relay-container-smoke.result == 'skipped') && needs.changes.outputs.tree != ''";
 const upload = gate.steps.find((s) => s.uses?.startsWith("actions/upload-artifact@"));
 assert.equal(upload.with.name, "ci-passed-tree-${{ needs.changes.outputs.tree }}");
 assert.equal(upload.if, ran);
@@ -153,6 +158,10 @@ let cases = 0;
 const results = ["success", "failure", "cancelled", "skipped"];
 const gateCases = [];
 const gateCase = (env, expected, detail) => gateCases.push({ env, expected, detail });
+const gateEnv = ({ change = "success", code, tested, desktop = "false", relay = "false", app = "false", lint, types = lint, browser = "skipped", test, smoke = "skipped", relaySmoke = "skipped" }) => ({
+  CHANGES: change, CODE: code, ROOT_DUE: String(code === "true" && tested !== "true"), TESTED: tested, DESKTOP: desktop, RELAY: relay,
+  APP: app, LINT: lint, TYPES: types, BROWSER: browser, TESTS: test, SMOKE: smoke, RELAY_SMOKE: relaySmoke
+});
 for (const change of bash ? results : []) {
   const others = change === "success" ? results : ["success", "skipped"];
   for (const code of ["true", "false"]) {
@@ -160,15 +169,11 @@ for (const change of bash ? results : []) {
       for (const desktop of ["true", "false"]) {
         for (const check of others) {
           for (const test of others) {
-            for (const smokeResult of others) {
+            for (const smoke of others) {
               const ranFresh = code === "true" && tested !== "true";
               const wantSmoke = ranFresh && desktop === "true" ? "success" : "skipped";
-              const expected = change === "success" && (ranFresh ? check === "success" && test === "success" : check === "skipped" && test === "skipped") && smokeResult === wantSmoke;
-              gateCase({
-                CHANGES: change, CODE: code, ROOT_DUE: String(code === "true" && tested !== "true"),
-                TESTED: tested, DESKTOP: desktop, RELAY: "false", CHECKS: check, TESTS: test,
-                SMOKE: smokeResult, RELAY_SMOKE: "skipped"
-              }, expected, { change, code, tested, desktop, check, test, smoke: smokeResult });
+              const expected = change === "success" && (ranFresh ? check === "success" && test === "success" : check === "skipped" && test === "skipped") && smoke === wantSmoke;
+              gateCase(gateEnv({ change, code, tested, desktop, lint: check, test, smoke }), expected, { change, code, tested, desktop, check, test, smoke });
             }
           }
         }
@@ -178,25 +183,34 @@ for (const change of bash ? results : []) {
 }
 for (const code of bash ? ["true", "false"] : []) {
   for (const tested of ["true", "false", ""]) {
+    for (const app of code === "true" ? ["true", "false"] : ["false"]) {
+      const ranFresh = code === "true" && tested !== "true";
+      const want = ranFresh ? "success" : "skipped";
+      const wantBrowser = ranFresh && app === "true" ? "success" : "skipped";
+      for (const lint of results) {
+        for (const types of results) {
+          for (const browser of results) {
+            gateCase(gateEnv({ code, tested, app, lint, types, browser, test: want }), lint === want && types === want && browser === wantBrowser, { code, tested, app, lint, types, browser });
+          }
+        }
+      }
+    }
+  }
+}
+for (const code of bash ? ["true", "false"] : []) {
+  for (const tested of ["true", "false", ""]) {
     for (const relay of ["true", "false"]) {
-      for (const relaySmokeResult of results) {
+      for (const relaySmoke of results) {
         const ranFresh = code === "true" && tested !== "true";
         const wantRelay = ranFresh && relay === "true" ? "success" : "skipped";
-        gateCase({
-          CHANGES: "success", CODE: code, ROOT_DUE: String(ranFresh), TESTED: tested,
-          DESKTOP: "false", RELAY: relay,
-          CHECKS: ranFresh ? "success" : "skipped",
-          TESTS: ranFresh ? "success" : "skipped",
-          SMOKE: "skipped",
-          RELAY_SMOKE: relaySmokeResult
-        }, relaySmokeResult === wantRelay, { code, tested, relay, relaySmoke: relaySmokeResult });
+        const want = ranFresh ? "success" : "skipped";
+        gateCase(gateEnv({ code, tested, relay, lint: want, test: want, relaySmoke }), relaySmoke === wantRelay, { code, tested, relay, relaySmoke });
       }
     }
   }
 }
 if (gateCases.length > 0) {
-  const reused = { CHANGES: "success", CODE: "true", ROOT_DUE: "false", TESTED: "true", DESKTOP: "true", RELAY: "true",
-    CHECKS: "skipped", TESTS: "skipped", SMOKE: "skipped", RELAY_SMOKE: "skipped" };
+  const reused = { ...gateEnv({ code: "true", tested: "true", desktop: "true", relay: "true", app: "true", lint: "skipped", test: "skipped" }) };
   gateCase(reused, true, "verified merge reuses the matrix and reports a passing gate");
   gateCase({ ...reused, ROOT_DUE: "true", TESTS: "success" }, true, "a direct push may reuse the other jobs but still needs the matrix");
   gateCase({ ...reused, ROOT_DUE: "true" }, false, "a direct push fails the gate if the matrix was skipped");
@@ -236,21 +250,26 @@ if (gateCases.length > 0) {
   } finally {
     rmSync(work, { recursive: true, force: true });
   }
+  const passed = { code: "true", tested: "false", app: "true", lint: "success", browser: "success", test: "success" };
   const representative = [
-    { CHANGES: "success", CODE: "true", TESTED: "false", DESKTOP: "false", CHECKS: "success", TESTS: "success", SMOKE: "skipped", RELAY: "false", RELAY_SMOKE: "skipped" },
-    { CHANGES: "success", CODE: "true", TESTED: "false", DESKTOP: "false", CHECKS: "failure", TESTS: "success", SMOKE: "skipped", RELAY: "false", RELAY_SMOKE: "skipped" },
-    { CHANGES: "success", CODE: "true", TESTED: "false", DESKTOP: "false", CHECKS: "success", TESTS: "failure", SMOKE: "skipped", RELAY: "false", RELAY_SMOKE: "skipped" },
-    { CHANGES: "success", CODE: "true", TESTED: "false", DESKTOP: "true", CHECKS: "success", TESTS: "success", SMOKE: "success", RELAY: "false", RELAY_SMOKE: "skipped" },
-    { CHANGES: "success", CODE: "true", TESTED: "false", DESKTOP: "true", CHECKS: "success", TESTS: "success", SMOKE: "failure", RELAY: "false", RELAY_SMOKE: "skipped" },
-    { CHANGES: "success", CODE: "true", TESTED: "false", DESKTOP: "false", CHECKS: "success", TESTS: "success", SMOKE: "skipped", RELAY: "true", RELAY_SMOKE: "success" },
-    { CHANGES: "success", CODE: "true", TESTED: "false", DESKTOP: "false", CHECKS: "success", TESTS: "success", SMOKE: "skipped", RELAY: "true", RELAY_SMOKE: "failure" },
-    { CHANGES: "success", CODE: "false", TESTED: "", DESKTOP: "false", CHECKS: "skipped", TESTS: "skipped", SMOKE: "skipped", RELAY: "false", RELAY_SMOKE: "skipped" },
-    { CHANGES: "success", CODE: "true", TESTED: "true", DESKTOP: "false", CHECKS: "success", TESTS: "skipped", SMOKE: "skipped", RELAY: "false", RELAY_SMOKE: "skipped" },
-    { CHANGES: "failure", CODE: "true", TESTED: "false", DESKTOP: "false", CHECKS: "success", TESTS: "success", SMOKE: "skipped", RELAY: "false", RELAY_SMOKE: "skipped" }
+    passed,
+    { ...passed, lint: "failure", types: "success" },
+    { ...passed, types: "failure" },
+    { ...passed, browser: "cancelled" },
+    { ...passed, browser: "skipped" },
+    { ...passed, app: "false", browser: "skipped" },
+    { ...passed, app: "false", browser: "skipped", test: "failure" },
+    { ...passed, app: "false", browser: "skipped", desktop: "true", smoke: "success" },
+    { ...passed, app: "false", browser: "skipped", desktop: "true", smoke: "failure" },
+    { ...passed, app: "false", browser: "skipped", relay: "true", relaySmoke: "success" },
+    { ...passed, app: "false", browser: "skipped", relay: "true", relaySmoke: "failure" },
+    { code: "false", tested: "", lint: "skipped", test: "skipped" },
+    { ...passed, app: "false", browser: "skipped", tested: "true", test: "skipped" },
+    { ...passed, app: "false", browser: "skipped", change: "failure" }
   ];
   const representativeExpected = [];
   for (const partial of representative) {
-    const env = { ...partial, ROOT_DUE: String(partial.CODE === "true" && partial.TESTED !== "true") };
+    const env = gateEnv(partial);
     const match = gateCases.find((entry) => names.every((name) => entry.env[name] === env[name]));
     assert.ok(match, JSON.stringify(env));
     const result = spawnSync(bash, ["-e", "-c", step.run], { env: { ...process.env, ...env }, encoding: "utf8", timeout: 15000 });
@@ -258,7 +277,7 @@ if (gateCases.length > 0) {
     assert.equal(result.status === 0, match.expected, JSON.stringify({ ...match.detail, bashE: true }));
     representativeExpected.push(match.expected);
   }
-  assert.deepEqual(representativeExpected, [true, false, false, true, false, true, false, true, false, false]);
+  assert.deepEqual(representativeExpected, [true, false, false, false, false, true, false, true, false, true, false, true, false, false]);
 }
 if (bash) {
   const shardJobs = (label, count) => Array.from({ length: count }, (_, index) => `${label} (${index + 1}/${count})\t1\tsuccess`);

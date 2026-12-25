@@ -78,7 +78,7 @@ The PR, push to `main` and nightly root matrices cover every discovered root tes
 `--only` selects files for local feedback.
 
 App-affecting changes also require the dev desktop smoke. Test-only changes
-outside desktop do not build the app in the checks job; desktop test changes
+outside desktop do not build the app or run the browser suite job; desktop test changes
 still run the smoke. On a push to `main`, the root matrix can reuse a passed run
 of the exact tree from the pull request that introduced the pushed merge commit.
 The authoritative suite lists and conditions live in
@@ -843,7 +843,9 @@ to `main` or a `hotfix/` branch. Its jobs call the scripts above and nothing els
 | Job | Runs |
 | --- | --- |
 | `changes` | `tools/ci-changes.mjs`: does the diff touch anything but prose? On a push to `main`, `tools/ci-tested-tree.mjs`: did another run already pass this exact tree? ([ci.md](ci.md)) |
-| `checks` | Node from `.nvmrc`: lint, typecheck, check:deps, check:comments and check:size for non-prose changes requiring a fresh run; for app-affecting changes, also build, check the `sw.js` stamp, run browser suites 01 and 52, then 21 suites covering save, typing, undo, export, writer position and typing work (the list and the reason for each are in [ci.md](ci.md); about 75 s), and upload the built app |
+| `lint` | Node from `.nvmrc`: lint, for non-prose changes requiring a fresh run |
+| `types` | The preload check, typecheck, check:deps, check:comments, check:size and check:mutants, for the same changes |
+| `browser-suites` | For app-affecting changes requiring a fresh run: build, check the `sw.js` stamp, run browser suites 01 and 52, then 21 suites covering save, typing, undo, export, writer position and typing work on four lanes (the list and the reason for each are in [ci.md](ci.md)), and upload the built app |
 | `tests` | Ten root shards, `--shard 1/10` through `10/10`, on code-changing PRs and hotfix pushes. Every push to `main` runs them unless the merged PR already passed them on the exact pushed tree. |
 | `gate` | Checks expected job results and each required matrix leg before uploading the passed-tree marker. See [CI configuration](ci.md#githubworkflowsciyml). |
 | `desktop-smoke` | Electron dev-target smoke on `ubuntu-24.04` under Xvfb, on pull requests and pushes to `main` when `tools/ci-changes.mjs` reports `desktop=true`; three shards, `smoke.mjs --shard 1/3` through `3/3`, in parallel with the other jobs |

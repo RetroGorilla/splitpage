@@ -431,7 +431,7 @@ outside the current source tree. This check changes no product code or CSS.
 `tests/adapters/formats/printed-layout.test.mjs` is discovered by `test:all`
 and runs all 18 fixtures plus eleven fail-first probes. It uses the existing
 Linux `tests` matrix job, without changing a workflow or adding a dependency.
-The `checks` browser step selects exact existing suite filenames, so the new
+The `browser-suites` job selects exact existing suite filenames, so the new
 check uses normal test discovery instead. Browser selection honors
 `SPLITPAGE_CHROME`, then Windows Edge or the runner's existing versioned
 browser cache, then `google-chrome`/`chrome` on PATH. Missing browsers fail
