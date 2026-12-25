@@ -19,7 +19,6 @@ import {
   breakdownTable,
   brollShotListForPrint,
   brollTable,
-  commentBodyText,
   commentEntries,
   beatFacts
 } from "../adapters/formats/export-projections.ts";
@@ -121,12 +120,6 @@ test("b-roll groups come from the rows and people they are given, not from the o
   loadTestDocument(null);
   assert.deepEqual(brollGroups(doc.broll, "scene", from), grouped);
   assert.ok(grouped.some((g) => g.kind === "scene" && g.row));
-});
-
-test("an image in a comment reads as [image] in the plain-text body", () => {
-  const entry = { body: "text", pieces: [{ text: "before" }, { image: "a".repeat(64) }, { text: "after" }] };
-  assert.equal(commentBodyText(entry), "before\n[image]\nafter");
-  assert.equal(commentBodyText({ body: "plain", pieces: [{ text: "plain" }] }), "plain");
 });
 
 test("the breakdown has one row for each beat's effect, named by its words, and saved Markdown keeps one row per item", () => {

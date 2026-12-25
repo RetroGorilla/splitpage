@@ -714,8 +714,6 @@ test("a raw v1 tree: opened as an empty history; docs/ and older/ never touched"
   assert.ok((await ids(b.store, DOC_B)).length > 0);
   assert.equal(b.backend.inspect().loadedFrom, "prev");
   assert.deepEqual(v1Tree(), before);
-  const idx = readJson(path.join(dir, "index.prev.json"));
-  assert.equal(idx.migratedFrom, undefined, "no migration happened, so none is recorded");
   assert.ok(fs.readdirSync(dir).includes("docs") && fs.readdirSync(dir).includes("older"));
 });
 

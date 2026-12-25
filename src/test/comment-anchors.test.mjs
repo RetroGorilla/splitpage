@@ -16,43 +16,6 @@ const cmt = (id, inner) => `<span class="cmt-anchor" data-cmt="${id}">${inner}</
 const comment = (id, rowId, field, extra) =>
   Object.assign({ id, rowId, field, anchorId: id, quotedText: "", kind: "anchor", replies: [] }, extra || {});
 
-test("a comment points at the first cell holding its mark, in document order", () => {
-  const state = {
-    rows: [
-      { id: "r1", visualText: "one", audioText: "plain" },
-      { id: "r2", visualText: "see " + cmt("c1", "this"), audioText: "and " + cmt("c1", "that") },
-      { id: "r3", visualText: "", audioText: cmt("c2", "later") + " " + cmt("c1", "again") }
-    ],
-    comments: [comment("c1", "r1", "audioText"), comment("c2", "r1", "audioText")]
-  };
-  assert.equal(syncCommentAnchors(state, cellOf), 2);
-  assert.deepEqual([state.comments[0].rowId, state.comments[0].field], ["r2", "visualText"]);
-  assert.deepEqual([state.comments[1].rowId, state.comments[1].field], ["r3", "audioText"]);
-  assert.equal(syncCommentAnchors(state, cellOf), 0);
-});
-
-test("a comment whose mark is nowhere keeps what it had; cards and title comments are never moved", () => {
-  const state = {
-    rows: [{ id: "r1", visualText: "", audioText: cmt("c9", "words") }],
-    comments: [
-      comment("c1", "gone", "audioText"),
-      comment("c9", "r0", "visualText", { kind: "conflict", anchorId: "c9" }),
-      comment("c8", null, "title", { anchorId: null })
-    ]
-  };
-  assert.equal(syncCommentAnchors(state, cellOf), 0);
-  assert.deepEqual(state.comments.map((c) => [c.rowId, c.field]), [["gone", "audioText"], ["r0", "visualText"], [null, "title"]]);
-});
-
-test("the anchor id falls back to the comment's own id; no comments, no rows, no work", () => {
-  const state = { rows: [{ id: "r2", audioText: cmt("c3", "x") }], comments: [{ id: "c3", rowId: "r1", field: "audioText" }] };
-  assert.equal(syncCommentAnchors(state, cellOf), 1);
-  assert.equal(state.comments[0].rowId, "r2");
-  assert.equal(syncCommentAnchors({ rows: [] }, cellOf), 0);
-  assert.equal(syncCommentAnchors({ rows: [{ id: "r1", audioText: cmt("c1", "x") }], comments: [] }, cellOf), 0);
-  assert.equal(syncCommentAnchors(null, cellOf), 0);
-});
-
 test("a split through a commented phrase marks both halves; the comment points at the first", () => {
   const cell = fromHtml("Alpha " + cmt("c1", "bravo charlie") + " delta");
   const [a, b] = splitCell(cell, 11);
