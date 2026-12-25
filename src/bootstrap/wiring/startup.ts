@@ -44,7 +44,6 @@ export function startupPorts(): StartupPorts<unknown, ValidatedDocument, Validat
       clone: cloneState,
       applyStash: function (loaded, options) {
         const applied = applyStashedWork(loaded, null, { ...options });
-        if (applied instanceof Promise) throw new Error("The stashed work opened at startup must merge without waiting for an undo point");
         const result: StashResult<ValidatedDocument | null, MergedStates> = applied;
         return result;
       },

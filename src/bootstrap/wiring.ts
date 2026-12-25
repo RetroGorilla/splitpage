@@ -182,7 +182,7 @@ const RECOVERY_METHODS: readonly (keyof LegacyRecoveryPorts)[] = ["desktop", "se
 
 const DRAFT_METHODS: readonly (keyof LegacyDraftPorts)[] = ["flush", "noteChange"];
 
-const MERGE_METHODS: readonly (keyof LegacyMergePorts)[] = ["states", "entry", "isDocument", "cells", "snapshot", "current", "adopt", "documentId", "noteHistoryFrom", "armUndo", "setBase", "capture", "stillOwns"];
+const MERGE_METHODS: readonly (keyof LegacyMergePorts)[] = ["states", "entry", "isDocument", "cells", "snapshot", "current", "adopt", "documentId", "noteHistoryFrom", "armUndo", "setBase"];
 
 function present(value: unknown, kind: "function" | "object"): boolean {
   return value !== null && typeof value === kind;

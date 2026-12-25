@@ -135,9 +135,7 @@ function sessionMergePorts() {
     documentId: function (doc) { return (doc as NonNullable<typeof doc>).docId; },
     noteHistoryFrom: function (prevDocId) { noteMergedDocId(prevDocId); },
     armUndo: function (record) { mergeUndo().arm(record); },
-    setBase: function (next, why) { setBaseState(next, why); },
-    capture: function () { return captureRestore(); },
-    stillOwns: function (ctx) { return stillRestoring(ctx); }
+    setBase: function (next, why) { setBaseState(next, why); }
   };
   Object.keys(api).forEach(function (key) {
     const call = (api as unknown as Record<string, SessionMergeCallable>)[key] as SessionMergeCallable;
