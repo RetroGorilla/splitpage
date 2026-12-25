@@ -66,7 +66,7 @@ application code issues it yet: there is no recovery panel.
 
 ### `scene-with-no-beats`
 
-- Produced: `projectSharedSections`, for a visible heading followed by no visible beat before the next heading or the end (Stage 0 assumed answer 7, assumed rule 6). The heading is not in the document's `sections`.
+- Produced: `projectSharedSections` (since removed), for a visible heading followed by no visible beat before the next heading or the end (Stage 0 assumed answer 7, assumed rule 6). The heading is not in the document's `sections`.
 - Carries: `heading` (the section record), `beforeRowId` (the visible row the heading stands before, or null at the end).
 - Copies: derivation.
 - Restore today: none. Nothing was removed; the entry leaves when a beat is created after the heading or the heading is removed.
@@ -75,7 +75,7 @@ application code issues it yet: there is no recovery panel.
 
 ### `crossing-tag` and `deleted-tag`
 
-- Produced: `projectSharedTagExtents` in `core/collab/projection/tag-extents.ts`, through every cell `assembleSharedDocument` paints: visible rows, removed groups and unprojectable fragments. `crossing-tag` is the later of two tags that overlap without nesting (assumed rule 4); `deleted-tag` is a tag whose registry entry is gone. Either is shown untagged there.
+- Produced: `projectSharedTagExtents` (since removed), through every cell `assembleSharedDocument` paints: visible rows, removed groups and unprojectable fragments. `crossing-tag` is the later of two tags that overlap without nesting (assumed rule 4); `deleted-tag` is a tag whose registry entry is gone. Either is shown untagged there.
 - Carries: `occurrence` (the stored mark id), `tag` (the registry id), `from` and `to` (offsets in the cell's units), `words`, `rowId` (for a fragment its owner, or its segment when it has none), `field`, `start` (the first character's identity, which names it with the occurrence; cut 7).
 - Copies: derivation.
 - Restore today: none.

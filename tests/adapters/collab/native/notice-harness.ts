@@ -150,7 +150,6 @@ export function playNoticeCommand(copy: NoticeTestSession, command: NoticeHistor
       return commands.moveBlocks([{ kind: "beat", id: key(command.id) }], drop);
     }
     case "undo": return commands.undo();
-    case "redo": return commands.redo();
   }
 }
 
@@ -166,7 +165,7 @@ function witness(copy: NoticeTestSession) {
 type Reading = ReturnType<typeof witness>;
 
 export function noticeCommandWitness() {
-  const backwards: Reading[] = [], forwards: Reading[] = [];
+  const backwards: Reading[] = [];
   return (copy: NoticeTestSession, command: NoticeHistoryCommand, ids: Map<string, string>, play = playNoticeCommand) => {
     const before = witness(copy), outcome = play(copy, command, ids), after = witness(copy);
     const key = (id: string) => ids.get(id) ?? id;
@@ -249,17 +248,10 @@ export function noticeCommandWitness() {
         assert.equal(at(after, command.id), at(after, command.after) + 1, message);
         break;
       case "undo":
-      case "redo": {
-        const [from, to] = command.op === "undo" ? [backwards, forwards] : [forwards, backwards];
-        assert.deepEqual(after, need(from.pop(), "preceding edit"), message);
-        to.push(before);
+        assert.deepEqual(after, need(backwards.pop(), "preceding edit"), message);
         return outcome;
-      }
     }
-    if (outcome.kind === "written") {
-      backwards.push(before);
-      forwards.length = 0;
-    }
+    if (outcome.kind === "written") backwards.push(before);
     return outcome;
   };
 }

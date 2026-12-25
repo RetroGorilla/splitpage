@@ -9,7 +9,7 @@ import { nativeSegmentSpans } from "../../../../src/adapters/collab/native/reade
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { joinNativeRow, removeNativeRows, splitNativeRow, unjoinNativeRow } from "../../../../src/adapters/collab/native/structure-commands.ts";
 import { anchorNativeText, replaceNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
-import { copiesOf, structureScript } from "./structure-harness.ts";
+import { copiesOf, structureScript, splitCut, storedLetters } from "./structure-harness.ts";
 
 after(() => { dom.window.close(); });
 
@@ -69,20 +69,6 @@ function view(script: NativeScript): Entry[] {
 }
 
 const compared = (entries: readonly Entry[]): string => JSON.stringify(entries.map(entry => [entry.id, entry.heading, entry.narration, entry.visual, entry.rank, entry.joined]));
-
-// why: decision 7: a caret in the own piece splits there, in a recovered piece before it at its start, after it at its
-// end
-function splitCut(row: Entry, offset: number): number {
-  let start = 0, caret = -1;
-  const starts = row.pieces.map(piece => { const at = start; start += piece.length; return at; });
-  for (const [index, piece] of row.pieces.entries()) if (offset <= (starts[index] ?? 0) + piece.length) { caret = index; break; }
-  const ownStart = starts[row.own] ?? 0, ownEnd = ownStart + (row.pieces[row.own]?.length ?? 0);
-  return caret === row.own ? offset : caret < row.own ? ownStart : ownEnd;
-}
-
-function storedLetters(script: NativeScript): string[] {
-  return [...script.roots.segments.values()].flatMap(segment => (nativeSegmentSpans(segment) ?? []).flatMap(span => span.items.flatMap(item => typeof item.insert === "string" ? [...item.insert] : [])));
-}
 
 interface Counts {
   commands: number; written: number; unchanged: number; refused: number;
@@ -218,14 +204,10 @@ function run(command: number, actor: NativeScript, act: () => { kind: string; cr
   let outcome: { kind: string; created?: string };
   try { outcome = act(); } finally { restore(); }
   if (options.spoil && outcome.kind === "refused") actor.doc.transact(() => { actor.roots.beats.get("R1")?.set("spoiled", command); }, actor.origin);
-  if (outcome.kind !== "written" && options.immediate !== false && !sameBytes(before, Y.encodeStateAsUpdate(actor.doc))) {
+  if (outcome.kind !== "written" && options.immediate !== false && !Buffer.from(before).equals(Y.encodeStateAsUpdate(actor.doc))) {
     throw new LocalCheck(`command ${command}: ${outcome.kind} but the stored update changed`);
   }
   return outcome;
-}
-
-function sameBytes(left: Uint8Array, right: Uint8Array): boolean {
-  return left.length === right.length && left.every((value, index) => value === right[index]);
 }
 
 interface Expectation { readonly want: Entry[]; readonly wantStored: readonly string[]; readonly kind: string; readonly expected: string }

@@ -58,6 +58,18 @@ export function recordCopies(ids: readonly number[] = [4, 9]) {
   return { scripts, net: new ScriptNet(scripts) };
 }
 
+export function recordScript(client: number): NativeScript {
+  const { scripts: [script] } = recordCopies([client]);
+  assert.ok(script);
+  return script;
+}
+
+export function copies(ids: readonly number[] = [4, 9]) {
+  const { scripts, net } = recordCopies(ids), [left, right] = scripts;
+  assert.ok(left && right);
+  return { left, right, scripts, net, close: () => { for (const script of scripts) script.doc.destroy(); } };
+}
+
 function stored(value: unknown): unknown {
   if (value instanceof Y.Text) return value.toDelta();
   if (value instanceof Y.Array) return value.toArray().map(stored);
@@ -81,6 +93,16 @@ export function unchangedRecord(script: NativeScript, run: () => NativeRecordOut
   const before = fullUpdate(script);
   assert.deepEqual(run(), reason ? { kind: "refused", reason } : { kind: "unchanged" });
   assert.deepEqual(fullUpdate(script), before);
+}
+
+export function agree(scripts: readonly NativeScript[]): void {
+  const [first] = scripts;
+  assert.ok(first);
+  for (const script of scripts) {
+    assert.deepEqual(recordSnapshot(script), recordSnapshot(first));
+    assert.deepEqual(recordRead(script), recordRead(first));
+    assert.deepEqual(recordRead(script), freshRecordRead(script));
+  }
 }
 
 export function recordUndo(script: NativeScript): TestNativeUndo { return testNativeUndo(script); }

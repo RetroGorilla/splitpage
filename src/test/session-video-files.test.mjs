@@ -4,10 +4,18 @@ import assert from "node:assert/strict";
 import { restoreDesktop, useDesktopForTest } from "../adapters/desktop/desktop-port.ts";
 import { startEffects } from "../bootstrap/wiring/effects-owner.ts";
 import { videoFiles, mountVideoFilesFeature, stopVideoFilesFeature } from "../bootstrap/wiring/video-files.ts";
+import { adoptReplacement, sessionStarted } from "../bootstrap/wiring/session-owner.ts";
+import { migrateRows } from "../bootstrap/document-ports.ts";
+import { loadTestDocument } from "./_document.mjs";
 
 mountVideoFilesFeature();
 test.after(stopVideoFilesFeature);
-const { grant: grantVideoFile, has: hasSessionVideo, url: sessionVideoUrl, releaseUrls: releaseSessionVideoUrls, openFile: openVideoFile } = videoFiles;
+const { grant: grantVideoFile, has: hasSessionVideo, url: sessionVideoUrl, openFile: openVideoFile } = videoFiles;
+const nextScript = () => migrateRows({ title: "Next script", rows: [] });
+function replaceDocument() {
+  if (!sessionStarted()) loadTestDocument(nextScript());
+  adoptReplacement(nextScript());
+}
 
 function notices(t) {
   const heard = [];
@@ -22,8 +30,8 @@ function notices(t) {
 }
 
 test("session videos cache object URLs, replace them only for a different file, and keep grants after releasing URLs", (t) => {
+  notices(t);
   useDesktopForTest(null);
-  t.after(restoreDesktop);
   const made = [];
   const revoked = [];
   t.mock.method(URL, "createObjectURL", (file) => { made.push(file); return "blob:video-" + made.length; });
@@ -42,17 +50,17 @@ test("session videos cache object URLs, replace them only for a different file, 
   grantVideoFile(replacement, link);
   assert.deepEqual(revoked, ["blob:video-1"]);
   assert.equal(sessionVideoUrl(link), "blob:video-2");
-  releaseSessionVideoUrls();
+  replaceDocument();
   assert.deepEqual(revoked, ["blob:video-1", "blob:video-2"]);
   assert.equal(hasSessionVideo(link), true);
   assert.equal(sessionVideoUrl(link), "blob:video-3");
   assert.deepEqual(made, [first, replacement, replacement]);
-  releaseSessionVideoUrls();
+  replaceDocument();
 });
 
 test("unavailable object URLs return null and failed revocation does not keep a cached URL", (t) => {
+  notices(t);
   useDesktopForTest(null);
-  t.after(restoreDesktop);
   const link = { name: "unavailable-characterization.mov", size: 4 };
   grantVideoFile({ size: 4 }, link);
   t.mock.method(URL, "createObjectURL", () => { throw new Error("unavailable"); });
@@ -60,11 +68,11 @@ test("unavailable object URLs return null and failed revocation does not keep a 
   t.mock.method(URL, "createObjectURL", () => "blob:available");
   assert.equal(sessionVideoUrl(link), "blob:available");
   t.mock.method(URL, "revokeObjectURL", () => { throw new Error("already gone"); });
-  releaseSessionVideoUrls();
+  replaceDocument();
   assert.equal(hasSessionVideo(link), true);
   t.mock.method(URL, "createObjectURL", () => "blob:replacement");
   assert.equal(sessionVideoUrl(link), "blob:replacement");
-  releaseSessionVideoUrls();
+  replaceDocument();
 });
 
 test("opening a browser-only video names the source computer and remains a sticky warning", (t) => {

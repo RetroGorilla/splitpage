@@ -157,6 +157,13 @@ export function posToDom(cellEl: Node, pos: number): DomPoint {
   return { node: cellEl, offset: cellEl.childNodes.length };
 }
 
+export function cellRange(cellEl: Node, from: number, to: number): Range {
+  const start = posToDom(cellEl, from), end = posToDom(cellEl, to), range = document.createRange();
+  range.setStart(start.node, start.offset);
+  range.setEnd(end.node, end.offset);
+  return range;
+}
+
 export function domKeys(cellEl: Node): string[] {
   const keys: string[] = [];
   walkCell(cellEl, function (kind, n) {

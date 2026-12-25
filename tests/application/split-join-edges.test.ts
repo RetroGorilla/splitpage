@@ -4,7 +4,7 @@ import { joinBeatsCommand, splitBeatCommand, textCut } from "../../src/applicati
 import type { JoinPorts } from "../../src/application/commands/split-join.ts";
 import { deepFreeze } from "../../src/core/document/freeze.ts";
 import type { Run } from "../../src/core/text/runs.ts";
-import { idsIn, liveOf, planOf, viewOf } from "./plan-views.ts";
+import { idsIn, docOf as liveOf, planOf, docOf as viewOf } from "./plan-views.ts";
 
 const ports: JoinPorts = {
   clock: { nowIso: function () { return "2026-10-30T10:00:00.000Z"; } },

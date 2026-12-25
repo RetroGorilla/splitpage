@@ -47,7 +47,7 @@ import {
   startSessionBridge
 } from "../../src/bootstrap/wiring/session-owner.ts";
 import type { SessionReplayRunner, SessionUndoPorts } from "../../src/bootstrap/wiring/session-owner.ts";
-import { captureOperation, documentSources, documentTransitions, openDocument, startTransitions } from "../../src/bootstrap/wiring/transition-owners.ts";
+import { documentSources,documentTransitions, openDocument, startTransitions } from "../../src/bootstrap/wiring/transition-owners.ts";
 import { beatLengthCommand } from "../../src/application/commands/beat-length.ts";
 import { addCommentCommand, addReplyCommand, unwrapCommentAnchorCommand } from "../../src/application/commands/comments.ts";
 import { migrateRows } from "../../src/bootstrap/document-ports.ts";
@@ -152,9 +152,7 @@ function mergePorts(): LegacyMergePorts {
     documentId: () => null,
     noteHistoryFrom: () => {},
     armUndo: () => {},
-    setBase: () => {},
-    capture: () => captureOperation(),
-    stillOwns: () => true
+    setBase: () => {}
   };
 }
 
@@ -515,7 +513,7 @@ test("failed partial startup: a timers port, undo adapter or key target that lac
 test("failed partial startup: an actions, exporters, merge or recovery factory that returns something malformed fails its step, names what is missing and leaves no owner", () => {
   const registryMethods = ["register", "has", "shortcuts", "view", "list", "invoke", "presentRefusals"] as const;
   const recoveryMethods = ["desktop", "sessionStorage", "localStorage", "internImage", "merge"] as const;
-  const mergeMethods = ["states", "entry", "isDocument", "cells", "snapshot", "current", "adopt", "documentId", "noteHistoryFrom", "armUndo", "setBase", "capture", "stillOwns"] as const;
+  const mergeMethods = ["states", "entry", "isDocument", "cells", "snapshot", "current", "adopt", "documentId", "noteHistoryFrom", "armUndo", "setBase"] as const;
   type Spoilt = [string, (f: Fakes) => WiringDeps | Record<string, unknown>, string, string];
   const cases: Spoilt[] = [
     ["actions nothing", (f) => ({ ...f.deps, actions: () => undefined }), "action registry", "the actions dependency returned no action registry"],

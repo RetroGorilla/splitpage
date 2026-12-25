@@ -1,8 +1,7 @@
 import type { MalformedDesktopReply } from "../../../src/adapters/desktop/desktop-port.ts";
 import type { DesktopDraftStore } from "../../../src/application/recovery/ports.ts";
 import assert from "node:assert/strict";
-import { startDrafts } from "../../../src/application/recovery/drafts.ts";
-import type { DraftsMount, DraftsPorts } from "../../../src/application/recovery/drafts-ports.ts";
+import type { DraftsPorts } from "../../../src/application/recovery/drafts-ports.ts";
 import { createDraftResume } from "../../../src/application/recovery/draft-resume.ts";
 import { createSessionCapabilities } from "../../../src/application/session/capabilities.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
@@ -106,10 +105,6 @@ export async function settle() {
 export function fireDue(timers: Timer[]) {
   const due = timers.filter((t) => t.live);
   for (const t of due) { t.live = false; t.run(); }
-}
-
-export function mount(ports: DraftsPorts): DraftsMount {
-  return startDrafts(ports) as DraftsMount;
 }
 
 export function deferred<T>() {

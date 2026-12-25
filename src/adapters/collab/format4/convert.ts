@@ -118,14 +118,10 @@ function write(doc: Format4Doc, roots: Format4Roots, source: DocumentShape, cell
   roots.order.push(order);
 }
 
-function unpack(value: unknown): Record<string, unknown> {
-  return typeof value === "string" ? JSON.parse(value) as Record<string, unknown> : {};
-}
-
 export function projectBeat(s: Format4Session, block: Extract<ReturnType<typeof readBlocks>[number], { kind: "beat" }>) {
   const { id } = block;
   const row: DocumentRow = {
-    ...unpack(get(s, beatKey(id), "extra")), ...unpack(s.roots.edited.get(id)), id,
+    ...format4Extras(get(s, beatKey(id), "extra")), ...format4Extras(s.roots.edited.get(id)), id,
     audioText: toHtml(block.audioRuns), visualText: toHtml(block.visualRuns),
   };
   if (s.untouched.size) {
@@ -161,7 +157,7 @@ export function format4ToDocument(s: Format4Session): DocumentShape {
   for (const block of readBlocks(s, true)) {
     const { id } = block;
     if (block.kind === "heading") {
-      heading = { ...unpack(get(s, headingKey(id), "extra")), id, name: block.name };
+      heading = { ...format4Extras(get(s, headingKey(id), "extra")), id, name: block.name };
       continue;
     }
     if (heading) sections.push({ ...heading, firstSceneId: id });

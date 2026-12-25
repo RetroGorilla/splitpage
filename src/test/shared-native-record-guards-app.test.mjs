@@ -7,9 +7,8 @@ import { migrateRows } from "../bootstrap/document-ports.ts";
 import { adoptReplacement, currentDocument, sharedRecoverySession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { getEditorName } from "../bootstrap/wiring/preferences-owner.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
-import { enterSharedSession, leaveRunningSharedSession, nativeEditorRecords, nativePresenceCarets } from "../bootstrap/wiring/shared-session.ts";
-import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
-import { nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
+import { leaveRunningSharedSession, nativeEditorRecords, nativePresenceCarets } from "../bootstrap/wiring/shared-session.ts";
+import { enterNativeShared, nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 import { nativeGalleryOf } from "../adapters/collab/native/values.ts";
 import { pictures } from "../bootstrap/wiring/ports/pictures.ts";
 import { cellEditing } from "../bootstrap/wiring/editor-owners.ts";
@@ -264,12 +263,7 @@ test("a gallery paste that finishes after a peer deletion keeps the recovered ca
 async function enterWithNative(t, rows) {
   const fixture = entrySwitchFixture();
   if (rows) adoptReplacement(migrateRows({ title: "Gallery", rows }));
-  let native;
-  assert.deepEqual(await enterSharedSession(fixture.ports, (doc, failed) => {
-    const opened = openNativeEditor(fixture.ports, doc, failed);
-    native = opened.native;
-    return opened.backend;
-  }), { ok: true });
+  const native = await enterNativeShared(fixture.ports);
   t.after(() => { if (sharedSession()) leaveRunningSharedSession(); });
   return { fixture, native };
 }

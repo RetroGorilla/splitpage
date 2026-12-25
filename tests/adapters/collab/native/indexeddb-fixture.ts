@@ -8,6 +8,15 @@ export function eventResult<T>() {
   return { promise, resolve };
 }
 
+export function holdComplete(t: TestContext, transaction: IDBTransaction, held: (deliver: () => boolean) => void): void {
+  const dispatch = transaction.dispatchEvent.bind(transaction);
+  t.mock.method(transaction, "dispatchEvent", (event: Event) => {
+    if (event.type !== "complete") return dispatch(event);
+    held(() => dispatch(event));
+    return true;
+  });
+}
+
 export function idbResult<T>(request: IDBRequest<T>): Promise<T> {
   return new Promise((resolve, reject) => {
     request.addEventListener("success", () => resolve(request.result));

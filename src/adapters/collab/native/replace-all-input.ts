@@ -1,5 +1,5 @@
 import { copyNativeDenseList } from "./compound-input.ts";
-import { nativeWellFormed, plainRecordArgument } from "./values.ts";
+import { nativeWellFormed, plainRecordArgument, wholeNumber } from "./values.ts";
 
 export interface NativeReplaceAllRange {
   readonly row: string;
@@ -9,8 +9,6 @@ export interface NativeReplaceAllRange {
   readonly projected?: true;
   readonly continuation?: true;
 }
-
-const wholeNumber = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 
 export function readReplaceAllRanges(ranges: readonly NativeReplaceAllRange[]): NativeReplaceAllRange[] | null {
   try {

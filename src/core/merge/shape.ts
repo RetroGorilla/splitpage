@@ -1,16 +1,9 @@
 import { archivedBeats } from "../document/archive.ts";
+import { plainObjectsIn } from "../document/plain-object.ts";
 import type { ValidatedDocument } from "../document/validated.ts";
 import type { StateField } from "../document/fields.ts";
 
 type Bag = Record<string, unknown>;
-
-function isObject(v: unknown): v is Bag {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
-function objectsOf(v: unknown): Bag[] {
-  return Array.isArray(v) ? (v as unknown[]).filter(isObject) : [];
-}
 
 function shallowCopy(item: Bag): Bag {
   const out: Bag = {};
@@ -22,7 +15,7 @@ function shallowCopy(item: Bag): Bag {
 
 function cleanList(v: unknown, inner?: (x: Bag) => Bag): unknown {
   if (v == null) return v;
-  const items = objectsOf(v);
+  const items = plainObjectsIn(v);
   return inner ? items.map(inner) : items;
 }
 
@@ -42,8 +35,8 @@ function comment(c: Bag): Bag { return withLists(c, ["replies"]); }
 export function listShapedSide<T extends object>(doc: T, fields: readonly StateField[]): T {
   const d = doc as Bag;
   const out = shallowCopy(d);
-  out.rows = objectsOf(d.rows).map(row);
-  out.comments = objectsOf(d.comments).map(comment);
+  out.rows = plainObjectsIn(d.rows).map(row);
+  out.comments = plainObjectsIn(d.comments).map(comment);
   const lists = ["productionTags"].concat(fields.filter(function (f) { return f.merge === "list-union-with-base"; }).map(function (f) { return f.key; }));
   lists.forEach(function (k) {
     if (Object.prototype.hasOwnProperty.call(d, k)) out[k] = cleanList(d[k]);

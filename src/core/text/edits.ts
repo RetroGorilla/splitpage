@@ -308,25 +308,19 @@ export function breakDraftLine(cell: CellInput, from: number, to: number): { cel
   return { cell: insertText(made.cell, made.pos, "\n", typingMarks(made.cell, made.pos)), pos: made.pos };
 }
 
-function editComment(cell: CellInput, from: number, to: number, id: string, add: boolean): Run[] {
+export function addComment(cell: CellInput, from: number, to: number, id: string): Run[] {
   const chars = explode(cell);
   const r = clampRange(cell, from, to);
   for (let i = r.from; i < r.to; i++) {
     const c = chars[i] as Char;
     const base = c.atom ? c.atom.marks : c.marks;
     const list = (base.cmt || []).filter(function (x) { return x !== id; });
-    if (add) list.push(id);
+    list.push(id);
     const next = Object.assign({}, base, { cmt: list });
     if (c.atom) chars[i] = { atom: Object.assign({}, c.atom, { marks: next }) };
     else chars[i] = { ch: c.ch, marks: next };
   }
   return implode(chars);
-}
-
-export function addComment(cell: CellInput, from: number, to: number, id: string): Run[] { return editComment(cell, from, to, id, true); }
-
-export function removeComment(cell: CellInput, id: string, from?: number, to?: number): Run[] {
-  return editComment(cell, from === undefined ? 0 : from, to === undefined ? cellLength(cell) : to, id, false);
 }
 
 export function commentRange(cell: CellInput, id: string): TextSpan | null {

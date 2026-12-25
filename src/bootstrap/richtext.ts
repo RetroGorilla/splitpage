@@ -46,10 +46,6 @@ export function buildVideoCardEl(href: string): HTMLAnchorElement {
   return richText().videoCardElement(href);
 }
 
-export function videoCardHtml(href: string): string {
-  return richText().videoCardHtml(href);
-}
-
 export function fromHtml(html: unknown, opts?: DecodeOptions | null): Run[] {
   return richText().decode(html, opts);
 }

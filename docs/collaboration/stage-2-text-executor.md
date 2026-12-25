@@ -20,9 +20,7 @@ where missing; clearing a name removes every observed addition with that payload
 the selected units. Two concurrent additions of one name therefore read once, and
 one later clear removes both. The translator's observed-addition rule is unchanged.
 Standalone can nest the same tag name twice; a shared script shows that name once,
-including when sharing text that already contains doubled tags. The literal add and
-clear differences in narration and visual text are declared in
-`tests/core/flow/mark-occurrence-cases.ts` and pinned by the adapter occurrence tests.
+including when sharing text that already contains doubled tags.
 
 All handlers prepare through the read-only view. Their per-text scratch plan contains
 only plain objects and arrays: original units, units of earlier insertions, moving

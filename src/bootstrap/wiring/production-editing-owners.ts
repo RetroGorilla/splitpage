@@ -69,9 +69,6 @@ export function clearProductionSelection(): void {
   productionSelection().clear();
 }
 
-export function pruneProductionSelection(entries: readonly { readonly key: string }[]): void {
-  productionSelection().prune(entries);
-}
 export function resetProductionPanelState(): void {
   tagPanelState().resetTagPanel();
   deleteConfirmation().disarm("tag");

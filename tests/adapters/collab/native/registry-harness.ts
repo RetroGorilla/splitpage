@@ -5,6 +5,8 @@ import type { NativeScript } from "../../../../src/adapters/collab/native/script
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import type { DocumentShape, ValidatedDocument } from "../../../../src/core/document/validated.ts";
 import { cells, convertedScript, joinedScript } from "./helpers.ts";
+import { projection, tagStack } from "../../../../src/core/text/runs.ts";
+import type { Run } from "../../../../src/core/text/runs.ts";
 
 export function registrySource(overrides: Record<string, unknown> = {}): ValidatedDocument {
   return migrateRows({
@@ -20,6 +22,27 @@ export function registrySource(overrides: Record<string, unknown> = {}): Validat
     ],
     ...overrides
   });
+}
+
+export function span(cat: string, name: string, words: string): string {
+  return `<span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="${name}">${words}</span>`;
+}
+
+export function cellOf(script: NativeScript, row: string, visual = true): readonly Run[] {
+  const read = script.reader.row(row);
+  return (visual ? read?.visual : read?.narration) ?? [];
+}
+
+export function words(script: NativeScript, row: string, visual = true): string {
+  return projection(cellOf(script, row, visual));
+}
+
+export function labels(script: NativeScript, row: string, visual = true): [string, string][] {
+  return cellOf(script, row, visual).flatMap(run => run.atom || !run.marks.tag ? [] : [[run.text, tagStack(run.marks).join(" > ")] as [string, string]]);
+}
+
+export function names(script: NativeScript): string[] {
+  return script.reader.document().productionTags.flatMap(tag => tag ? [tag.cat + ":" + tag.name] : []).sort();
 }
 
 export function registryReload(document: DocumentShape): ValidatedDocument {
@@ -49,7 +72,7 @@ export function registryCopies(
             // why: local undo retains deleted values; the snapshot still compares clocks and deletion sets
             const state = Y.encodeSnapshot(Y.snapshot(left.doc));
             for (const copy of [right, replay]) assert.deepEqual(Y.encodeSnapshot(Y.snapshot(copy.doc)), state);
-          } else assert.deepEqual(Y.encodeStateAsUpdate(right.doc), Y.encodeStateAsUpdate(left.doc));
+          } else for (const copy of [right, replay]) assert.deepEqual(Y.encodeStateAsUpdate(copy.doc), Y.encodeStateAsUpdate(left.doc));
           assert.deepEqual(result, registryReload(result));
           readLeft = Y.encodeStateVector(left.doc);
           readRight = Y.encodeStateVector(right.doc);

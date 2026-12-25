@@ -156,8 +156,8 @@
     {
       "label": "shared entry accepts a document without rows",
       "file": "src/core/migrate.ts",
-      "find": "if (!isDocumentObject(projected) || !Array.isArray(projected.rows)) throw",
-      "replace": "if (!isDocumentObject(projected)) throw",
+      "find": "if (!isPlainObject(projected) || !Array.isArray(projected.rows)) throw",
+      "replace": "if (!isPlainObject(projected)) throw",
       "tests": [
         "tests/application/session/shared-entry.test.ts"
       ]

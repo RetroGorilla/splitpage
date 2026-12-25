@@ -6,14 +6,12 @@ import { join } from "node:path";
 import { spawnSync } from "node:child_process";
 import {
   createGates,
-  createHeldBlobBackend,
   createHeldDesktop,
   createHeldFetch,
   createHeldFileHandle,
   createHeldImageDecode,
   firstWriteBeforeAdoption,
   mockClock,
-  traceFields
 } from "./_m4-matrix.mjs";
 
 const HARNESS = new URL("./_m4-matrix.mjs", import.meta.url).href;
@@ -206,28 +204,6 @@ test("held fetch: a reply with bytes answers the raw bytes and not JSON", async 
   assert.deepEqual(await (await held.fetch("https://s.test/json")).json(), { ok: true });
 });
 
-test("held blob backend: put, get and missing are gated and logged under their own names, and the inner backend sees the call on release", async () => {
-  const seen = [];
-  const inner = {
-    name: "inner",
-    persistent: true,
-    put: async (sha) => { seen.push(["put", sha]); },
-    get: async (sha) => { seen.push(["get", sha]); return null; },
-    missing: async (shas) => { seen.push(["missing", shas.length]); return []; }
-  };
-  const held = createHeldBlobBackend(inner);
-  assert.deepEqual([held.backend.name, held.backend.persistent], ["inner", true]);
-  held.holdOp("put");
-  const putting = held.backend.put("a1");
-  await held.arrivedAt("put");
-  await held.backend.missing(["a1"]);
-  assert.deepEqual(seen, [["missing", 1]]);
-  held.releaseOp("put");
-  await putting;
-  assert.deepEqual(seen, [["missing", 1], ["put", "a1"]]);
-  assert.deepEqual(held.calls.map((c) => c.op), ["put", "missing"]);
-});
-
 test("held image decode: an image waits for its decode to be released, the canvas answers the data URL, and uninstall puts everything back", async () => {
   const canvasProto = { getContext: () => "real-context", toDataURL: () => "real-url", toBlob: () => "real-blob" };
   const win = { Image: "real-image", HTMLCanvasElement: { prototype: canvasProto } };
@@ -310,36 +286,6 @@ test("mock clock: clearing that leftover handle in a later test does not remove 
   clearTimeout(leftPending);
   clock.tick(100);
   assert.equal(ran, true);
-});
-
-test("traceFields records each write with the probe's answer, keeps the field's own accessor, and stops cleanly", () => {
-  let held = null;
-  let backing = null;
-  const owner = {
-    dirty: false,
-    get state() { return backing; },
-    set state(v) { backing = v; }
-  };
-  const trace = traceFields(owner, ["state", "dirty"], { epoch: () => 3, held: () => held });
-  const doc = { title: "A" };
-  owner.state = doc;
-  owner.dirty = true;
-  held = doc;
-  owner.dirty = false;
-  assert.deepEqual(trace.events, [
-    { field: "state", value: "object", epoch: 3, sessionHolds: false },
-    { field: "dirty", value: true, epoch: 3, sessionHolds: false },
-    { field: "dirty", value: false, epoch: 3, sessionHolds: true }
-  ]);
-  assert.equal(owner.state, doc);
-  assert.equal(owner.dirty, false);
-  trace.stop();
-  owner.state = null;
-  owner.dirty = true;
-  assert.equal(backing, null);
-  assert.equal(owner.dirty, true);
-  assert.equal(trace.events.length, 3);
-  assert.equal(Object.getOwnPropertyDescriptor(owner, "state").set !== undefined, true);
 });
 
 test("firstWriteBeforeAdoption names the first write made after a document was assigned and before the session held it", () => {
