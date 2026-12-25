@@ -119,7 +119,7 @@ Since the tabs build, the title-bar tab strip (`desktop/tabstrip/`: `index.html`
 `stage.mjs`, and `main.ts` resolves that same path (vs. `__dirname/tabstrip`
 in dev) so both layouts serve identical files under the same allowlist. Run
 `npm ci` followed by `npm run fetch-electron` in `desktop/` to fetch the
-machine's dev Electron (see HANDOFF.md §2). The script detects native ARM64
+machine's dev Electron. The script detects native ARM64
 on Windows even under x64 Node emulation, so dev smoke runs, including the
 tabs cases, use native Electron. Explicit `npm_config_arch` or `ELECTRON_ARCH`
 overrides detection, in that order; unknown values fail.

@@ -4,6 +4,7 @@ import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { cloneState } from "../core/document/clone.ts";
 import { saveChanges } from "../bootstrap/wiring/save-owners.ts";
+import { caretAt, input, lastText, typeChar, watch } from "./_cell-dom.mjs";
 
 window.Element.prototype.scrollBy = function () {};
 window.Element.prototype.scrollIntoView = function () {};
@@ -63,34 +64,6 @@ const settle = () => new Promise((r) => setImmediate(r));
 const row = (id) => currentDocument().rows.find((r) => r.id === id);
 const cellOf = (id, field, root) => document.querySelector((root || "#rows") + ' .cell-editable[data-id="' + id + '"][data-field="' + field + '"]');
 
-function lastText(el) {
-  const walker = document.createTreeWalker(el, 4);
-  let last = null;
-  while (walker.nextNode()) last = walker.currentNode;
-  return last;
-}
-
-function caretAt(node, offset) {
-  const r = document.createRange();
-  r.setStart(node, offset);
-  r.collapse(true);
-  const sel = window.getSelection();
-  sel.removeAllRanges();
-  sel.addRange(r);
-}
-
-function input(el, data, extra) {
-  el.dispatchEvent(new window.InputEvent("input", Object.assign({ bubbles: true, inputType: "insertText", data }, extra || {})));
-}
-
-function typeChar(el, ch, extra) {
-  (el.matches(".wr-beat") ? document.getElementById("writer-doc") : el).focus();
-  const node = lastText(el);
-  node.data += ch;
-  caretAt(node, node.data.length);
-  input(el, ch, extra);
-}
-
 function setText(el, text, extra) {
   const node = lastText(el);
   node.data = text;
@@ -104,12 +77,6 @@ function keydown(el, key, keyCode) {
 
 function compose(el, type, data) {
   el.dispatchEvent(new window.CompositionEvent(type, { bubbles: true, data: data }));
-}
-
-function watch() {
-  const seen = [];
-  const stop = liveSession().subscribe((c) => seen.push(c));
-  return { seen, stop };
 }
 
 beforeEach(() => { clock += 10_000; });

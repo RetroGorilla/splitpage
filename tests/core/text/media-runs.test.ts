@@ -49,6 +49,8 @@ test("a media atom is one place: in the projection, the length, the selection ke
   assert.equal(projection(cell), "ab" + OBJ + OBJ + OBJ);
   assert.equal(cellLength(cell), 5);
   assert.equal(atomId(B("bs1")), "bs1");
+  assert.equal(atomId(I() as ImageRun), "image:" + SHA);
+  assert.equal(atomId(V("https://youtu.be/abc")), "video:https://youtu.be/abc");
 });
 
 test("the editor's selection keys name every media atom as the DOM does, and keep b-roll ids", () => {

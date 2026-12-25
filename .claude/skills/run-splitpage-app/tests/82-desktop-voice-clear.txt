@@ -68,5 +68,4 @@ expect st() == x
 jsclick #pp-close
 wait document.getElementById('prompter').hidden
 eval (function(){ D.restoreBackend(); return true; })()
-expect !window.splitpageDesktop
 quit

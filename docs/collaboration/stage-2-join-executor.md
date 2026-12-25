@@ -87,7 +87,7 @@ single `readSharedJoinEndpoint` validator rejects malformed or unresolved bindin
 without selecting a later competing join. Native entries with no binding use their
 issued destination and current source fragment. Issued entries remain immutable.
 
-`projectSharedJoinForest` retains the existing selection, cycle and removal policy.
+`projectSharedJoinForest` (since removed) retained the existing selection, cycle and removal policy.
 `projectSharedJoinedLayout` then follows native ends and retains boundaries inside
 the source's issued interval. Full, recovery, incremental and write-side geometry
 share that layout. Field membership remains attached to the retained destination,

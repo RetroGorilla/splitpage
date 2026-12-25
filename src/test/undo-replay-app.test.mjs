@@ -7,6 +7,7 @@ import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { currentDocument, projectedSession } from "../bootstrap/wiring/session-owner.ts";
 import { unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { keyDown as key, lastText } from "./_cell-dom.mjs";
 
 window.Element.prototype.scrollBy = function () {};
 window.Element.prototype.scrollIntoView = function () {};
@@ -66,13 +67,6 @@ const row = (id) => currentDocument().rows.find((r) => r.id === id);
 const cellOf = (id, field) => document.querySelector('#rows .cell-editable[data-id="' + id + '"][data-field="' + field + '"]');
 const docText = () => JSON.stringify(currentDocument());
 
-function lastText(el) {
-  const walker = document.createTreeWalker(el, 4);
-  let last = null;
-  while (walker.nextNode()) last = walker.currentNode;
-  return last;
-}
-
 function edit(id, text) {
   clock += 5_000;
   const el = cellOf(id, "audioText");
@@ -103,12 +97,6 @@ function watch() {
   const seen = [];
   const stop = liveSession().subscribe((c) => seen.push({ kind: c.kind, generation: c.generation, changes: c.changes, stamp: row("r1") && row("r1").updatedAt }));
   return { seen, stop };
-}
-
-function key(target, init) {
-  const e = new window.KeyboardEvent("keydown", Object.assign({ bubbles: true, cancelable: true }, init));
-  target.dispatchEvent(e);
-  return e;
 }
 
 function beforeInput(target, inputType) {

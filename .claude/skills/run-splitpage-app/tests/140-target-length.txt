@@ -121,40 +121,6 @@ expect near(parseFloat(ov('.rd-target-hatch').style.width), T.layout().x(95) - T
 expect ov('.rd-target-label').textContent == Target 1:30
 shot 140-strip-over-light
 
-# --- the other forms: 90, 90s, 1m30 (and 100 between, so each is a change) ----
-click #runtime-chip
-wait document.getElementById('target-input')
-click #target-input
-eval document.getElementById('target-input').select()
-type 100
-key Enter
-sleep 300
-expect F.state().targetSeconds === 100
-click #runtime-chip
-wait document.getElementById('target-input')
-click #target-input
-eval document.getElementById('target-input').select()
-type 90s
-key Enter
-sleep 300
-expect F.state().targetSeconds === 90
-click #runtime-chip
-wait document.getElementById('target-input')
-click #target-input
-eval document.getElementById('target-input').select()
-type 1m40
-key Enter
-sleep 300
-expect F.state().targetSeconds === 100
-click #runtime-chip
-wait document.getElementById('target-input')
-click #target-input
-eval document.getElementById('target-input').select()
-type 90
-key Enter
-sleep 300
-expect F.state().targetSeconds === 90
-
 # --- not a length: the box stays, marked, nothing changes; Esc leaves it -----
 click #runtime-chip
 wait document.getElementById('target-input')

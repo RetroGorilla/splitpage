@@ -6,6 +6,7 @@ import zlib from "node:zlib";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { createHeldImageDecode } from "./_m4-matrix.mjs";
 import { saveChanges } from "../bootstrap/wiring/save-owners.ts";
+import { watch } from "./_cell-dom.mjs";
 
 window.Element.prototype.scrollBy = function () {};
 window.Element.prototype.scrollIntoView = function () {};
@@ -86,12 +87,6 @@ const settle = async () => { for (let i = 0; i < 6; i++) await new Promise((r) =
 const row = (id) => currentDocument().rows.find((r) => r.id === id);
 const button = (rowId, action) => document.querySelector('#rows [data-action="' + action + '"][data-id="' + rowId + '"]');
 const GALLERY = ["imageAnnotation", "imageLinks", "imageName", "imageRef", "moreImages", "visualImage"];
-
-function watch() {
-  const seen = [];
-  const stop = liveSession().subscribe((c) => seen.push(c));
-  return { seen, stop };
-}
 
 function click(el) {
   el.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true }));

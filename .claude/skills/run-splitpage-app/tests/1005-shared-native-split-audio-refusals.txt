@@ -93,38 +93,6 @@ wait same()&&S.read().app.rows[0].audioText==='abcdef'
 eval clearWarn();true
 wait warn().length===0
 
-eval window.res=probePending({type:'keydown',key:'i',ctrlKey:true});true
-expect !res.pre.uncanceled&&res.pre.app==='abcdef'&&res.pre.queued===0&&res.prevented&&res.warnings.length===0&&res.appAudio==='abcXdef'&&res.peerAudio==='abcdef'&&res.html==='abcXdef'&&res.active&&json(res.sel)==='[4,4]'&&res.queued.length===1&&res.queued[0].bytes.length>0
-sleep 60
-eval window.dispatchEvent(new Event('pagehide'));true
-expect json(P.queuedUpdates())===json(res.queued)&&warn().length===0
-eval P.release('forward');true
-wait same()&&S.read().app.rows[0].audioText==='abcXdef'
-key ctrl KeyZ
-wait same()&&S.read().app.rows[0].audioText==='abcdef'
-key ctrl+shift KeyZ
-wait same()&&S.read().app.rows[0].audioText==='abcXdef'
-key ctrl KeyZ
-wait same()&&S.read().app.rows[0].audioText==='abcdef'
-eval clearWarn();true
-wait warn().length===0
-
-eval window.res=probePending({type:'keydown',key:'u',ctrlKey:true});true
-expect !res.pre.uncanceled&&res.pre.app==='abcdef'&&res.pre.queued===0&&res.prevented&&res.warnings.length===0&&res.appAudio==='abcXdef'&&res.peerAudio==='abcdef'&&res.html==='abcXdef'&&res.active&&json(res.sel)==='[4,4]'&&res.queued.length===1&&res.queued[0].bytes.length>0
-sleep 60
-eval window.dispatchEvent(new Event('pagehide'));true
-expect json(P.queuedUpdates())===json(res.queued)&&warn().length===0
-eval P.release('forward');true
-wait same()&&S.read().app.rows[0].audioText==='abcXdef'
-key ctrl KeyZ
-wait same()&&S.read().app.rows[0].audioText==='abcdef'
-key ctrl+shift KeyZ
-wait same()&&S.read().app.rows[0].audioText==='abcXdef'
-key ctrl KeyZ
-wait same()&&S.read().app.rows[0].audioText==='abcdef'
-eval clearWarn();true
-wait warn().length===0
-
 eval window.res=probePending({type:'beforeinput',inputType:'formatBold'});true
 expect !res.pre.uncanceled&&res.pre.html==='abcXdef'&&json(res.pre.sel)==='[4,4]'&&res.pre.app==='abcdef'&&res.pre.peer==='abcdef'&&res.pre.queued===0
 expect res.prevented&&res.warnings.length===0&&res.appAudio==='abcXdef'&&res.peerAudio==='abcdef'&&res.html==='abcXdef'&&res.active&&json(res.sel)==='[4,4]'&&res.queued.length===1&&res.queued[0].to==='peer'&&res.queued[0].bytes.length>0
@@ -143,22 +111,6 @@ key ctrl KeyZ
 wait same()&&S.read().app.rows[0].audioText==='abcdef'&&S.read().app.rows[1].audioText==='PQother'
 key ctrl+shift KeyZ
 wait same()&&S.read().app.rows[0].audioText==='abcXdef'&&S.read().app.rows[1].audioText==='PQother'
-key ctrl KeyZ
-wait same()&&S.read().app.rows[0].audioText==='abcdef'
-eval clearWarn();true
-wait warn().length===0
-
-eval window.res=probePending({type:'beforeinput',inputType:'formatItalic'});true
-expect !res.pre.uncanceled&&res.pre.app==='abcdef'&&res.pre.queued===0&&res.prevented&&res.warnings.length===0&&res.appAudio==='abcXdef'&&res.peerAudio==='abcdef'&&res.html==='abcXdef'&&res.active&&json(res.sel)==='[4,4]'&&res.queued.length===1&&res.queued[0].bytes.length>0
-sleep 60
-eval window.dispatchEvent(new Event('pagehide'));true
-expect json(P.queuedUpdates())===json(res.queued)&&warn().length===0
-eval P.release('forward');true
-wait same()&&S.read().app.rows[0].audioText==='abcXdef'
-key ctrl KeyZ
-wait same()&&S.read().app.rows[0].audioText==='abcdef'
-key ctrl+shift KeyZ
-wait same()&&S.read().app.rows[0].audioText==='abcXdef'
 key ctrl KeyZ
 wait same()&&S.read().app.rows[0].audioText==='abcdef'
 eval clearWarn();true

@@ -2,10 +2,8 @@ import "../../../src/test/_dom.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mountSceneControls } from "../../../src/features/rows/scene-controls.ts";
-import { createSceneView } from "../../../src/application/editing/scene-view.ts";
-import { deriveDocumentNumbering } from "../../../src/core/document/numbering.ts";
-import { harness, runConfined } from "../../application/session-fakes.ts";
-import { fakeNotices } from "../fakes.ts";
+import { harness } from "../../application/session-fakes.ts";
+import { sceneControlsPorts } from "./scene-ports.ts";
 
 function fixture(folded = "") {
   const h = harness();
@@ -43,14 +41,12 @@ function fixture(folded = "") {
   rect('.add-row-bar', 530, 590);
   find('[data-section-id="s1"]').style.marginTop = "27px";
   let allowed = true, stops = 0;
+  const ports = sceneControlsPorts(h.session);
   const controls = mountSceneControls(window, {
-    document: { current: () => h.session.read(doc => doc), numbering: () => h.session.read(doc => deriveDocumentNumbering(doc ?? { rows: [] })) },
-    edits: { allowed: () => allowed, run: command => runConfined(h.session, command) },
-    scenes: createSceneView(), focus: { focusedRow: () => {} },
-    drag: { dragging: () => null, end: () => {} },
-    ids: { id: () => "unused" }, notices: fakeNotices().notices,
-    clipboard: { copyText: async () => true },
-    scroll: () => {}, stopScroll: () => { stops++; }
+    ...ports,
+    edits: { ...ports.edits, allowed: () => allowed },
+    ids: { id: () => "unused" },
+    stopScroll: () => { stops++; }
   });
   const fire = (type: string, selector: string, y = 0): MouseEvent => {
     const event = new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX: 100, clientY: y });

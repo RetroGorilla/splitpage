@@ -5,16 +5,13 @@ import { changeSet } from "../../src/application/session/change-set.ts";
 import { CELL_TEXT_DERIVES } from "../../src/application/commands/cell-text.ts";
 import { addBeatCommand, deleteBeatCommand, moveBeatCommand, moveBeatsCommand, shiftBeatsCommand, swapBeatsCommand } from "../../src/application/commands/rows.ts";
 import type { StampPorts } from "../../src/application/session/ports.ts";
-import { harness, runConfined } from "./session-fakes.ts";
+import { harness, runConfined, order, snapshot, stampsAt, adopted } from "./session-fakes.ts";
 
 const STAMP = "2026-10-15T03:00:00.000Z";
 const OLD = "2026-01-01T00:00:00.000Z";
 
 function stamps(name = "Adam"): StampPorts {
-  return {
-    clock: { nowIso: function () { return STAMP; } },
-    editor: { name: function () { return name; } }
-  };
+  return stampsAt(STAMP, name);
 }
 
 function script(): Record<string, unknown> {
@@ -29,19 +26,7 @@ function script(): Record<string, unknown> {
 }
 
 function opened(): ReturnType<typeof harness> {
-  const h = harness();
-  h.session.adopt(script());
-  h.log.length = 0;
-  h.published.length = 0;
-  return h;
-}
-
-function order(h: ReturnType<typeof harness>): string[] {
-  return h.session.read(function (doc) { return doc ? doc.rows.map(function (r) { return r.id; }) : []; });
-}
-
-function snapshot(h: ReturnType<typeof harness>): string {
-  return h.session.read(function (doc) { return JSON.stringify(doc); });
+  return adopted(script());
 }
 
 function stampsOf(h: ReturnType<typeof harness>): string[] {

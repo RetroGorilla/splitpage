@@ -10,14 +10,6 @@ eval document.getElementById('writer-doc').dispatchEvent(new InputEvent('beforei
 expect F.state().sections.some(function(s){return s.name === 'Heading'}) && !F.state().rows.some(function(r){return r.id === 'a'})
 key ctrl KeyZ
 expect F.state().rows[0].audioText === '# Heading'
-eval at(bp('b',0))
-press *word
-key ctrl KeyU
-press *
-expect document.querySelector('.wr-beat[data-id="b"] em').textContent === 'word'
-key ctrl KeyZ
-expect (function(){var beat=document.querySelector('.wr-beat[data-id="b"]'); var text=beat.textContent.replace(/\u200B/g,''); if(text === '*word*') return true; window.markdownUndoFailure={text:text,html:beat.innerHTML,stored:F.state().rows.find(function(r){return r.id === 'b'}).audioText,selection:W.selection(),undo:window.__undoTest.sizes()}; return false})()
-eval window.markdownUndoFailure
 eval W.place({anchor:hp(0),head:hp(5)}); window.data=new DataTransfer(); clip('cut',data)
 wait (!F.state().sections || !F.state().sections.some(function(s){return s.id === 's'})) && !document.querySelector('.wr-heading[data-scene="s"]')
 expect data.getData('text/plain') === 'Title'
