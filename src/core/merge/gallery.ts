@@ -1,3 +1,4 @@
+import { cloneState as copy } from "../document/clone.ts";
 import { canonicalSourceJson } from "../document/load-ids.ts";
 import {
   fixedGalleryCover, foldGalleryItems, galleryItemKey, isOtherFileLink, mergeLink, mergeSet, pictureSha, pictureTile, posterLink, rowCover, rowSlots, videoLinkKey
@@ -31,8 +32,6 @@ interface Picture {
 }
 
 type SameItem = (base: GalleryItem, side: GalleryItem, baseAt: number, sideAt: number, bases: readonly GalleryItem[]) => boolean;
-
-function copy<T>(value: T): T { return JSON.parse(JSON.stringify(value)) as T; }
 
 function linksOf(item: GalleryItem | undefined): VideoLink[] {
   return Array.isArray(item?.links) ? item.links.filter(link => !!link && typeof link === "object") : [];

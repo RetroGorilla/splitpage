@@ -1,5 +1,6 @@
 import { normalizeImageRef } from "../../../shared/blob-policy.ts";
 import { ATTACHABLE_FILE, VIDEO_FILE_EXT, bundledNameProblem, isStoredVideoPath } from "../../../shared/video-path.ts";
+import { cloneState as copy } from "./clone.ts";
 import { ingestStoredImage, rowImage } from "./media.ts";
 import type { StoredImageRef } from "./text-policy.ts";
 import type { ImageRef, ImageSource } from "./ports.ts";
@@ -703,8 +704,6 @@ export function rowVideoLinks(row: unknown): VideoLink[] {
   return out;
 }
 
-function copy<T>(v: T): T { return JSON.parse(JSON.stringify(v)) as T; }
-
 function dropSlot(slots: Slot<StoredImageRef>[], i: number): void {
   const gone = slots.splice(i, 1)[0];
   if (!gone || (!gone.ref && !isVideoSlot(gone))) return;
@@ -979,13 +978,13 @@ export function mergeSet<T>(base: readonly T[] | null | undefined, mine: readonl
   (theirs || []).forEach(function (x) {
     const k = key(x);
     const mk = m[k];
-    if (!mk) { if (b[k]) return; out.push(copy(x)); return; }
-    out.push(both ? both(b[k], mk, x) : copy(x));
+    if (!mk) { if (b[k]) return; out.push(copy(x) as T); return; }
+    out.push(both ? both(b[k], mk, x) : copy(x) as T);
   });
   (mine || []).forEach(function (x) {
     const k = key(x);
     if (t[k] || b[k]) return;
-    out.push(copy(x));
+    out.push(copy(x) as T);
   });
   return out;
 }
