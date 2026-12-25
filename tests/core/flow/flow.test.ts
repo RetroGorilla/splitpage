@@ -11,7 +11,8 @@ import {
   joinWithPrevious,
   replaceRange
 } from "../../../src/core/flow/flow.ts";
-import type { FlowDoc, FlowEdit, FlowOutcome, FlowPorts, FlowRow } from "../../../src/core/flow/flow.ts";
+import type { FlowDoc, FlowEdit, FlowPorts, FlowRow } from "../../../src/core/flow/flow.ts";
+import { edited } from "./load.ts";
 
 function makePorts(): FlowPorts {
   let made = 0;
@@ -27,11 +28,6 @@ const beat = (id: string, audioText = "", extra: Partial<FlowRow> = {}): FlowRow
 const script = (rows: readonly FlowRow[], sections?: unknown): FlowDoc => ({ rows, sections, comments: [] });
 
 const SCENES = [{ id: "s1", name: "Opening", firstSceneId: "a" }, { id: "s2", name: "Middle", firstSceneId: "c" }];
-
-function edited(outcome: FlowOutcome): FlowEdit {
-  assert.ok(outcome && "rows" in outcome, "expected an edit, got " + JSON.stringify(outcome));
-  return outcome;
-}
 
 const ids = (edit: FlowEdit): string[] => edit.rows.map(row => row.id);
 const words = (edit: FlowEdit): (string | null | undefined)[] => edit.rows.map(row => row.audioText);

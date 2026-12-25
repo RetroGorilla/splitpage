@@ -27,8 +27,8 @@ import { toHtml } from "../../../src/core/text/html.ts";
 import { holdsMedia, normalizeCell } from "../../../src/core/text/runs.ts";
 import type { Run } from "../../../src/core/text/runs.ts";
 import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
-import { migratedThenSet } from "../migrate-ports.ts";
-import { B, T, cue, jsonCopy, mapDecoder, readersOver, tag } from "./cells.ts";
+import { jsonCopy, migratedThenSet } from "../migrate-ports.ts";
+import { B, T, cue, mapDecoder, readersOver, tag } from "./cells.ts";
 
 const cells = mapDecoder();
 const EMPTY = cells.html([]);
