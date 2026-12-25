@@ -3,7 +3,7 @@
 import type { DesktopNativePath, DesktopNativeFsPromises, DesktopNativeFs } from "./native-inputs.d.ts";
 
 import type { DesktopMainTab, DesktopMainWindow } from "./main-types.d.ts";
-import type { DesktopIpcEvent, DesktopFileIpcDependencies, DesktopShellIpcDependencies, DesktopHistoryBlobIpcDependencies, VideoFileGrant } from "./ipc-boundaries.d.ts";
+import type { DesktopIpcEvent, DesktopFileIpcDependencies, DesktopShellIpcDependencies, DesktopHistoryBlobIpcDependencies, DesktopQuitHandover, VideoFileGrant } from "./ipc-boundaries.d.ts";
 
 import type { DesktopWireHistoryMeta, DesktopWireUpdateStatus, DesktopIpcArgs, DesktopIpcReceiveArgs, DesktopIpcResult } from "../shared/desktop-contract.d.ts";
 
@@ -373,7 +373,7 @@ const {
   app, dialog, testMode: TEST_MODE, tabs, windowsById, liveWindows, tabHasFile, tabIsUnsaved, draftsHasDraft,
   requestDraftFlush, draftFlushBudgetMs: DRAFT_FLUSH_BUDGET_MS, draftStore: () => draftStore, draftsList,
   draftsDiscardForUserDecision, draftsDiscardClean, consumeTestDialogAnswer, activateTab, focusWindow,
-  destroyTabView, startInstallerNow, prompterShare: voice.prompterShare, voiceHelper: voice.voiceHelper,
+  destroyTabView, startInstallerNow, spawn, prompterShare: voice.prompterShare, voiceHelper: voice.voiceHelper,
   bundleCopies: () => bundleJobs, filesLanding,
   hasSharedFileCopy: tab => !!fileCopies && tab.source.kind === "shared" && !!fileCopies.lookup(sharedScriptKey(tab.source)),
   chooseSharedFileCopy: (tab, problem, verb) => askFileCopyChoice(tab, problem, verb.toLowerCase()),
@@ -991,10 +991,10 @@ function downloadUpdate(): Promise<DesktopIpcResult<"splitpage:update-download">
   return updateDownloadPromise;
 }
 
-function startInstallerNow(event: { preventDefault: () => void }, onSecondStart: (then: () => void) => void): DesktopIpcResult<"splitpage:update-install"> {
+function startInstallerNow(event: { preventDefault: () => void }, handover: DesktopQuitHandover): DesktopIpcResult<"splitpage:update-install"> {
   const installer = updateFile;
-  if (!installer) return { ok: false, error: "not-downloaded" };
-  return installWhileQuitting(event, { app, shell, dialog, spawn, chmod: fs.chmodSync, onSecondStart }, installer, process.platform);
+  if (!installer) { handover.noInstaller(); return { ok: false, error: "not-downloaded" }; }
+  return installWhileQuitting(event, { app, shell, dialog, spawn, chmod: fs.chmodSync, handover }, installer, process.platform);
 }
 
 function runUpdateInstaller(): Promise<DesktopIpcResult<"splitpage:update-install">> {

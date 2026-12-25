@@ -25,6 +25,7 @@ import type { createDocClaims } from "./doc-claims.ts";
 import type { createRestoreNotice } from "./restore-notice.ts";
 import type { createThemeChoice } from "./window-appearance.ts";
 import type { createCloseQuit } from "./close-quit.ts";
+import type { createQuitFiles } from "./quit-files.ts";
 import type { createContextMenus } from "./context-menus.ts";
 import type { createUnreachableTabs } from "./unreachable-tabs.ts";
 import type { createTabRegistry } from "./tab-registry.ts";
@@ -32,6 +33,7 @@ import type { SharedScriptIdentity } from "../shared/shared-script.ts";
 import type { createDesktopStateStore } from "./desktop-state.ts";
 
 export type DesktopIpcEvent = IpcMainEvent | IpcMainInvokeEvent;
+export type DesktopQuitHandover = ReturnType<typeof createQuitFiles>["handover"];
 
 
 
@@ -194,7 +196,8 @@ export interface DesktopCloseQuitDependencies extends Pick<DesktopMainCommon, "t
   destroyTabView: (id: string | undefined) => void;
   closeAsked?: (tabIds: readonly string[]) => void;
   closeCancelled?: (tabIds: readonly string[]) => void;
-  startInstallerNow: (event: { preventDefault: () => void }, onSecondStart: (then: () => void) => void) => DesktopIpcResult<"splitpage:update-install">;
+  startInstallerNow: (event: { preventDefault: () => void }, handover: DesktopQuitHandover) => DesktopIpcResult<"splitpage:update-install">;
+  spawn: Parameters<typeof createQuitFiles>[2];
   prompterShare: DesktopTestModeIpcDependencies["prompterShare"];
   voiceHelper: () => Pick<ReturnType<DesktopTestModeIpcDependencies["voiceHelperInstance"]>, "stopAll"> | null;
   bundleCopies: () => Pick<ReturnType<typeof createBundleJobs>, "abortAll" | "busy" | "idle"> | null;

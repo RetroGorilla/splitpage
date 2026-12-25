@@ -1,9 +1,11 @@
 "use strict";
 
 import type * as NodePath from "node:path";
+import type { createQuitFiles } from "./quit-files.ts";
 
 const path: typeof NodePath = require("node:path");
 
+type QuitHandover = ReturnType<typeof createQuitFiles>["handover"];
 type DesktopReleaseAsset = { name: string; browser_download_url: string; size?: unknown; digest?: unknown };
 
 const SAFE_ASSET_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/;
@@ -160,9 +162,10 @@ type OpenWhileQuitting = {
   app: { quit: () => void; releaseSingleInstanceLock: () => void };
   shell: { openPath: (file: string) => Promise<string> };
   dialog: { showErrorBox: (title: string, content: string) => void };
+  handover?: Pick<QuitHandover, "started">;
 };
 
-function openWhileQuitting(event: { preventDefault: () => void }, { app, shell, dialog }: OpenWhileQuitting, installer: string) {
+function openWhileQuitting(event: { preventDefault: () => void }, { app, shell, dialog, handover }: OpenWhileQuitting, installer: string) {
   event.preventDefault();
   // why: a new copy opened while this app holds the single-instance lock would find it taken and quit
   app.releaseSingleInstanceLock();
@@ -174,6 +177,7 @@ function openWhileQuitting(event: { preventDefault: () => void }, { app, shell, 
     // why: the answer can come while Electron is still inside will-quit, where it ignores a quit
     setImmediate(() => {
       if (failure) dialog.showErrorBox("Could not open the update", failure + "\n\nThe downloaded installer is at:\n" + installer);
+      else handover?.started();
       app.quit();
     });
   });
@@ -195,18 +199,18 @@ type InstallerStart = {
   dialog: OpenWhileQuitting["dialog"] & {
     showMessageBox: (options: { type: "error"; buttons: string[]; title: string; message: string; detail: string; signal: AbortSignal }) => Promise<unknown>;
   };
-  onSecondStart: (then: () => void) => void;
+  handover: QuitHandover;
   spawn: (file: string, args: readonly string[], options: { detached: boolean; stdio: "ignore"; windowsHide?: boolean }) => InstallerChild;
   chmod: (file: string, mode: number) => void;
 };
 
 // why: the single-instance lock stays held here, since a second copy that opens the profile now can erase what is in it
-function reportThenQuit({ app, dialog, onSecondStart }: InstallerStart, failure: string, installer: string) {
+function reportThenQuit({ app, dialog, handover }: InstallerStart, failure: string, installer: string) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   // why: every window is gone by now, so a box nobody answers must not keep the app running
   const outOfTime = new Promise<void>((resolve) => { timer = setTimeout(resolve, REPORT_WAIT_MS); });
   const box = new AbortController();
-  const startedAgain = new Promise<void>((resolve) => { onSecondStart(() => { box.abort(); resolve(); }); });
+  const startedAgain = new Promise<void>((resolve) => { handover.onSecondStart(() => { box.abort(); resolve(); }); });
   const answered = dialog.showMessageBox({
     type: "error", buttons: ["OK"], title: "Splitpage", message: "Could not start the update",
     detail: failure + "\n\nThe downloaded installer is at:\n" + installer, signal: box.signal
@@ -217,10 +221,10 @@ function reportThenQuit({ app, dialog, onSecondStart }: InstallerStart, failure:
   });
 }
 
-function startAppImage({ spawn, chmod }: InstallerStart, installer: string) {
+function startAppImage({ spawn, chmod }: InstallerStart, installer: string, files: readonly string[]) {
   return new Promise<string>((resolve) => {
     chmod(installer, 0o755);
-    const child = spawn(installer, [], { detached: true, stdio: "ignore" });
+    const child = spawn(installer, files, { detached: true, stdio: "ignore" });
     child.on("spawn", () => resolve(""));
     child.on("error", (error) => resolve(error.message));
     child.unref();
@@ -240,8 +244,10 @@ function installWhileQuitting(event: { preventDefault: () => void }, deps: Insta
     }
   } else if (platform === "linux") {
     event.preventDefault();
-    void startAppImage(deps, installer).then((failure) => {
+    const files = deps.handover.files();
+    void startAppImage(deps, installer, files).then((failure) => {
       if (failure) return reportThenQuit(deps, failure, installer);
+      deps.handover.started(files.length);
       // why: the new copy quits if it finds the lock taken, and the quit may be ignored until will-quit has returned
       setImmediate(() => { deps.app.releaseSingleInstanceLock(); deps.app.quit(); });
     });

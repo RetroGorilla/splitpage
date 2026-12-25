@@ -43,6 +43,8 @@ function updateFlow(body, platform = "win32", redirects = {}, options = {}) {
   const main = fs.readFileSync(path.join(here, "..", "main.ts"), "utf8");
   const source = stripTypeScriptTypes(main.slice(main.indexOf("function readAppVersion()"), main.indexOf("const videoEmbed: typeof VideoEmbed")));
   const requests = [], launches = [], served = [];
+  let noInstaller = 0;
+  const handover = { onSecondStart() {}, files: () => [], started() {}, noInstaller() { noInstaller++; } };
   const writes = [];
   let reads = 0, cancelled = false, locked = false, writeCalls = 0, installers = 0;
   const clock = { now: 0, next: 1, timers: new Map() };
@@ -138,11 +140,11 @@ function updateFlow(body, platform = "win32", redirects = {}, options = {}) {
     }) },
     spawn: options.spawn ?? ((...args) => { launches.push(args); return { pid: 1, on() {}, unref() {} }; }),
     shell: { openPath: (...args) => { launches.push(args); } },
-    quitToInstall: () => new Promise((resolve) => { finishQuit = () => resolve(context.startInstallerNow({ preventDefault() {} }, () => {})); })
+    quitToInstall: () => new Promise((resolve) => { finishQuit = () => resolve(context.startInstallerNow({ preventDefault() {} }, handover)); })
   };
   vm.createContext(context);
   vm.runInContext(source + "\nfunction status() { return updateStatus; }", context);
-  return { context, requests, launches, served, writes, dir, advance,
+  return { context, requests, launches, served, writes, dir, advance, noInstaller: () => noInstaller,
     stream: () => ({ reads, cancelled }), finishQuit: () => finishQuit(),
     readerLocked: () => locked,
     cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
@@ -432,6 +434,7 @@ test("a cleared installer slot during quit never invokes a native installer", as
       const result = await installing;
       assert.equal(result.ok, false);
       assert.equal(result.error, "not-downloaded");
+      assert.equal(flow.noInstaller(), 1, "files handed over would be dropped");
       assert.deepEqual(flow.launches, []);
     } finally { flow.cleanup(); }
   }
