@@ -7,7 +7,7 @@ import type { CellEdit } from "../../../src/application/editing/cell-editing.ts"
 import { migrateRows } from "../../../src/core/migrate.ts";
 import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
 import type { BrollRecordsPorts } from "../../../src/features/broll/ports.ts";
-import { brollStatus, createBrollRecords } from "../../../src/features/broll/records.ts";
+import { createBrollRecords } from "../../../src/features/broll/records.ts";
 import { productionReaders } from "../../../src/bootstrap/document-ports.ts";
 import { htmlToPlainText } from "../../../src/bootstrap/plain-text.ts";
 import { cellOf } from "../../../src/bootstrap/richtext.ts";
@@ -42,12 +42,6 @@ function setup(doc: ValidatedDocument | null, shared: BrollRecordsPorts["shared"
 function doc(shots: unknown[], visualText = ""): ValidatedDocument {
   return migrateRows({ title: "B-roll", rows: [{ id: "r1", visualText, audioText: "Over the harbour." }], brollShots: shots }, fakeMigration().ports);
 }
-
-test("b-roll records: statuses look up by id, and anything else is none", () => {
-  assert.equal(brollStatus("shot")?.label, "Filmed");
-  assert.equal(brollStatus("unshot")?.label, "To film");
-  assert.equal(brollStatus("bogus"), null);
-});
 
 test("b-roll records: the badge counts shots still to shoot, and hides at none", () => {
   document.body.innerHTML = '<span id="broll-badge" hidden></span>';

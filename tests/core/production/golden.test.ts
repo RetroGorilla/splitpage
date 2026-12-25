@@ -5,7 +5,7 @@ import { deepFreeze } from "../../../src/core/document/freeze.ts";
 import type { IdSource } from "../../../src/core/document/ports.ts";
 import { ensureTagIds, registryKey } from "../../../src/core/document/tags.ts";
 import { plainText } from "../../../src/core/document/text-policy.ts";
-import { anchorBrollCell, applyBrollRecords, brollAnchorTodo, brollEntries, planBrollAnchors, planBrollRecords } from "../../../src/core/production/broll.ts";
+import { anchorBrollCell, applyBrollRecords, brollAnchorTodo, brollEntries, planBrollAnchorsInState, planBrollRecords } from "../../../src/core/production/broll.ts";
 import type { BrollEntry, BrollShot } from "../../../src/core/production/broll.ts";
 import { createProductionReaders } from "../../../src/core/production/readers.ts";
 import {
@@ -78,7 +78,7 @@ function applyHealing(doc: Doc, plan: HealingPlan): void {
 }
 
 function anchorAll(doc: Live, ids: IdSource): number {
-  const plan = planned(doc, () => planBrollAnchors(doc, readers, ids));
+  const plan = planned(doc, () => planBrollAnchorsInState(doc, readers, ids));
   let total = 0;
   doc.rows.forEach((row) => {
     const cell = readers.cellOf(row.visualText);

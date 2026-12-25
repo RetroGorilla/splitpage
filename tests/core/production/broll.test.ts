@@ -15,7 +15,7 @@ import {
   brollSeedRef,
   brollSortedForList,
   collectBrollFromRows,
-  planBrollAnchors,
+  planBrollAnchorsInState,
   planBrollRecords
 } from "../../../src/core/production/broll.ts";
 import type { BrollShot, BrollState } from "../../../src/core/production/broll.ts";
@@ -247,7 +247,7 @@ test("a line never takes a shot a keyed line further down holds, and a typed mar
   const entries = brollEntries(state, readers, countingIds(), plainTextOf);
   assert.deepEqual(entries.map((e) => e.id), ["bsmint0001", "bsD", "bsA"]);
   assert.deepEqual(planBrollRecords(state, readers, countingIds(), plainTextOf, null).rename, [{ at: 1, name: "Drone Sweep", desc: "" }]);
-  const plan = planBrollAnchors(state, readers, countingIds("anchor"));
+  const plan = planBrollAnchorsInState(state, readers, countingIds("anchor"));
   assert.deepEqual(Object.entries(plan), [[brollLineKey("r0", 0), "bsanchor0001"], [brollLineKey("r0", 1), "bsD"]]);
 });
 
@@ -260,7 +260,7 @@ test("anchoring hands a shot to one typed line only: a second line of the same n
     brollShots: [shot("bsA", "the gulls")],
     productionTags: []
   });
-  const plan = planBrollAnchors(state, readers, countingIds());
+  const plan = planBrollAnchorsInState(state, readers, countingIds());
   assert.deepEqual(Object.entries(plan), [
     [brollLineKey("r0", 0), "bsA"], [brollLineKey("r0", 1), "bsmint0001"], [brollLineKey("r1", 0), "bsmint0002"]
   ]);
@@ -276,7 +276,7 @@ test("INV-54: anchoring gives a key repeating an earlier line's id an id of its 
   });
   const before = JSON.stringify(state);
   const ids = countingIds();
-  const plan = planBrollAnchors(state, readers, ids);
+  const plan = planBrollAnchorsInState(state, readers, ids);
   assert.equal(JSON.stringify(state), before);
   assert.deepEqual(Object.entries(plan), [[brollLineKey("r1", 0), "bsmint0001"]]);
   assert.deepEqual(brollAnchorTodo(cells.decode(first), "r0", plan), []);
@@ -296,7 +296,7 @@ test("anchoring turns a typed marker into a key and a space, and leaves a commen
     brollShots: [],
     productionTags: []
   });
-  const plan = planBrollAnchors(state, readers, countingIds());
+  const plan = planBrollAnchorsInState(state, readers, countingIds());
   assert.deepEqual(Object.values(plan), ["bsmint0001", "bsmint0002"]);
   const typedCell = cells.decode(typed);
   assert.deepEqual(anchorBrollCell(typedCell, brollAnchorTodo(typedCell, "r0", plan)), {
@@ -318,7 +318,7 @@ test("anchoring a commented key that repeats an earlier id gives it a fresh id a
     brollShots: [shot("bsA", "the gulls", { status: "shot" })],
     productionTags: []
   });
-  const plan = planBrollAnchors(state, readers, countingIds());
+  const plan = planBrollAnchorsInState(state, readers, countingIds());
   assert.deepEqual(Object.entries(plan), [[brollLineKey("r1", 0), "bsmint0001"]]);
   const cell = cells.decode(repeat);
   assert.deepEqual(anchorBrollCell(cell, brollAnchorTodo(cell, "r1", plan)), {

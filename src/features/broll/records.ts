@@ -36,13 +36,6 @@ export const BROLL_STATUSES: readonly BrollStatusLook[] = BROLL_STATUS_IDS.map(f
   return { id: id, label: look.label, color: look.color };
 });
 
-export function brollStatus(id: unknown): BrollStatusLook | null {
-  for (let i = 0; i < BROLL_STATUSES.length; i++) {
-    if (BROLL_STATUSES[i]?.id === id) return BROLL_STATUSES[i] ?? null;
-  }
-  return null;
-}
-
 export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount {
   ports.anchoring.reset();
   const lines = createShotLines({

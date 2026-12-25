@@ -757,8 +757,8 @@ until step 4.
    every construct the sanitiser keeps, the demo document and 400 seeded
    random cells: `toHtml` is a fixed point of `sanitizeHtml`;
    `fromHtml(toHtml(c))` is `normalizeCell(c)`; a cell's text is what its
-   stored HTML shows; `toPlainText` / `toDocxRuns` equal
-   `htmlToPlainText` / `htmlToRuns` of `toHtml(c)`. (`toMarkdown` did
+   stored HTML shows; `toPlainText` equals `htmlToPlainText` of
+   `toHtml(c)`. (`toMarkdown` did
    too, until step 3 made it better than `htmlToMarkdown`; see there.)
    (`toHtml(fromHtml(x))` is not `sanitizeHtml(x)` byte for byte: the
    sanitiser keeps whatever nesting it was given, `<em><strong>` or

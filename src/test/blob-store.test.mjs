@@ -22,7 +22,7 @@ import {
   rowImageDataUrl,
   rowImageUrl
 } from "../adapters/storage/02c-blobs.ts";
-import { rowImage, rowImageKey, rowImageShas } from "../core/document/media.ts";
+import { rowImage, rowImageKey } from "../core/document/media.ts";
 
 const be32 = (n) => [(n >>> 24) & 255, (n >>> 16) & 255, (n >>> 8) & 255, n & 255];
 const png = (w, h) => new Uint8Array([
@@ -402,16 +402,6 @@ test("rowImageUrl / Key / DataUrl / Bytes answer for either form, synchronously"
   assert.equal(rowImageBytes(absent), null);
   assert.equal(rowImageBytes({}), null);
 }));
-
-test("rowImageShas: the refs a list of rows names, once each, legacy ones not at all", () => {
-  const a = { sha256: "a".repeat(64), width: 1, height: 1, mime: "image/png" };
-  const b = { sha256: "b".repeat(64), width: 1, height: 1, mime: "image/gif" };
-  assert.deepEqual(rowImageShas([
-    { imageRef: a }, { imageRef: b }, { imageRef: a },
-    { visualImage: "data:image/png;base64," + b64(png(1, 1)) }, {}, null, { imageRef: { sha256: "nope" } }
-  ]), [a.sha256, b.sha256]);
-  assert.deepEqual(rowImageShas(null), []);
-});
 
 test("blobImgHtml: data-blob and the box's size always, src only when the bytes are here", () => withObjectUrls(() => {
   setBackend(createMemoryBackend());

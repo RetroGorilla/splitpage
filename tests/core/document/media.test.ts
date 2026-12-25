@@ -13,7 +13,6 @@ import {
   mediaComments,
   rowImage,
   rowImageKey,
-  rowImageShas
 } from "../../../src/core/document/media.ts";
 import type { CellMedia } from "../../../src/core/document/media.ts";
 import type { ImageRef, ImageSource } from "../../../src/core/document/ports.ts";
@@ -185,14 +184,6 @@ test("a row's picture is its legacy data URL first, else its normalised referenc
   assert.equal(rowImageKey({ visualImage: legacy }), legacy);
   assert.equal(rowImageKey({ imageRef: REF_B }), REF_B.sha256);
   assert.equal(rowImageKey({}), null);
-});
-
-test("a document's row pictures are listed once each, legacy data URLs aside", () => {
-  assert.deepEqual(rowImageShas([
-    { imageRef: REF_B }, { imageRef: REF_A }, { imageRef: REF_B }, { visualImage: dataUrl(PNG_A) }, null, {}
-  ]), [REF_B.sha256, REF_A.sha256]);
-  assert.deepEqual(rowImageShas(null), []);
-  assert.deepEqual(rowImageShas({ length: 1, 0: { imageRef: REF_A } }), []);
 });
 
 function images(held: ImageRef[]): ImageSource {

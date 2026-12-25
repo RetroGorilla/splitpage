@@ -20,7 +20,7 @@ import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { productionReaders } from "../bootstrap/document-ports.ts";
 import { BROLL_PROPS_MAX, brollPropKey } from "../core/document/broll.ts";
 import { brollInCell } from "../core/production/broll.ts";
-import { BROLL_STATUSES, brollStatus } from "../features/broll/records.ts";
+import { BROLL_STATUSES } from "../features/broll/records.ts";
 import { derivedRecordsPlan } from "../bootstrap/wiring/broll.ts";
 import { broll } from "./_broll-mounted.mjs";
 const { brollEntries } = broll;
@@ -499,9 +499,6 @@ SCENARIOS.push({
       cueNames: cueLimitRows(),
       cueRetitleWithALongName: cueLimitRetitle(),
       brollStatuses: BROLL_STATUSES.map((s) => s.id),
-      brollStatus: ["unshot", "shot", "Shot", "", null, undefined, "bogus", "constructor"].map((id) => ({
-        id: shown(id), brollStatus: brollStatus(id) ? brollStatus(id).id : null
-      })),
       brollLimits: { BROLL_NAME_MAX, BROLL_TEXT_MAX, BROLL_PROPS_MAX },
       brollCells: brollLimitCells(),
       propKeys: [["t_kettle", "Anything"], ["", "Kettle"], ["", "  RED   mug "], [undefined, "Lamp"], ["", ""], [null, null]]

@@ -7,7 +7,6 @@ import {
   disarmBulkDelete,
   productionEditingStarted,
   productionSelection,
-  pruneProductionSelection,
   resetProductionPanelState,
   tagPanelState,
   selectedKeys,
@@ -44,7 +43,7 @@ test("production editing is explicit, rejects duplicate starts and exposes one o
     disarmBulkDelete();
     assert.equal(bulkDeleteArmed(), false);
     productionSelection().arm(() => {});
-    pruneProductionSelection([]);
+    productionSelection().prune([]);
     assert.deepEqual(selectedKeys(), []);
     assert.equal(bulkDeleteArmed(), false);
     productionSelection().toggle("coat");
