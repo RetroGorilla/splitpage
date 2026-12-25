@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -6,9 +7,6 @@ import { fileURLToPath } from "node:url";
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { unsavedTitles, unsavedDialogFor, decisionFor } = require(path.join(here, "..", "unsaved-dialog.ts"));
-
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
 
 test("a tab's own title is used, and the drafts list is read only when one is missing", () => {
   let reads = 0;
@@ -59,10 +57,3 @@ test("the button chosen maps to discard, review or cancel, and anything else is 
   assert.equal(decisionFor(many, 2), "cancel");
   assert.equal(decisionFor(many, -1), "cancel");
 });
-
-let failed = 0;
-for (const c of cases) {
-  try { await c.fn(); console.log("ok   " + c.name); } catch (e) { failed++; console.log("FAIL " + c.name + "\n     " + (e && e.stack || e)); }
-}
-if (failed) { console.log(failed + " FAILED"); process.exit(1); }
-console.log("ALL PASS (" + cases.length + ")");

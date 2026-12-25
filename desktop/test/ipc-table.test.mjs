@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -195,9 +196,6 @@ function registerThroughMain({ testMode, collabUi = false }) {
   }
   return ipcMain.registered.map((e) => `${e.name} ${directionOf(e)}`);
 }
-
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
 
 test("the table is frozen all the way down", () => {
   assert.equal(Object.isFrozen(IPC_CHANNELS), true, "the list");
@@ -551,28 +549,22 @@ test("version history is exactly six app-only invoke channels", () => {
   }
 });
 
-test("the teleprompter's Open in browser takes no argument, from the app page only", () => {
-  const row = channelFor("splitpage:prompter-open-in-browser", "invoke");
-  assert.ok(row, "declared");
-  assert.deepEqual([...row.argsSchema], []);
-  assert.deepEqual([...row.allowedOrigins], [APP_ORIGIN]);
-  assert.equal(checkArgs(row.argsSchema, []), null);
-  assert.ok(checkArgs(row.argsSchema, ["http://evil.example/"]), "a URL");
-  assert.ok(checkArgs(row.argsSchema, ["C:\\Users\\me\\script.md"]), "a path");
-  assert.ok(checkArgs(row.argsSchema, [{ doc: "abc" }]), "a document id");
-  assert.ok(!channelsForOrigin(TABSTRIP_ORIGIN).some((c) => c.name === row.name), "never the tab strip's");
-});
-
-test("Use Chromium Speech Recognition takes no argument, from the app page only", () => {
-  const row = channelFor("splitpage:prompter-open-in-chromium", "invoke");
-  assert.ok(row, "declared");
-  assert.deepEqual([...row.argsSchema], []);
-  assert.deepEqual([...row.allowedOrigins], [APP_ORIGIN]);
-  assert.equal(checkArgs(row.argsSchema, []), null);
-  assert.ok(checkArgs(row.argsSchema, ["C:\\Windows\\System32\\calc.exe"]), "a path");
-  assert.ok(checkArgs(row.argsSchema, ["http://evil.example/"]), "a URL");
-  assert.ok(!channelsForOrigin(TABSTRIP_ORIGIN).some((c) => c.name === row.name), "never the tab strip's");
-});
+for (const [title, channel, refused] of [
+  ["the teleprompter's Open in browser", "splitpage:prompter-open-in-browser",
+    [["http://evil.example/", "a URL"], ["C:\\Users\\me\\script.md", "a path"], [{ doc: "abc" }, "a document id"]]],
+  ["Use Chromium Speech Recognition", "splitpage:prompter-open-in-chromium",
+    [["C:\\Windows\\System32\\calc.exe", "a path"], ["http://evil.example/", "a URL"]]]
+]) {
+  test(title + " takes no argument, from the app page only", () => {
+    const row = channelFor(channel, "invoke");
+    assert.ok(row, "declared");
+    assert.deepEqual([...row.argsSchema], []);
+    assert.deepEqual([...row.allowedOrigins], [APP_ORIGIN]);
+    assert.equal(checkArgs(row.argsSchema, []), null);
+    for (const [argument, what] of refused) assert.ok(checkArgs(row.argsSchema, [argument]), what);
+    assert.ok(!channelsForOrigin(TABSTRIP_ORIGIN).some((c) => c.name === row.name), "never the tab strip's");
+  });
+}
 
 test("Follow My Voice accepts only an optional capture id to start or session to stop, from the app page only", () => {
   const MIC = "{0.0.1.00000000}.{411c2754-d926-4a65-a6a6-702e8deb86e0}";
@@ -759,20 +751,3 @@ test("the draft channels let a bad payload through to their own answer", () => {
     assert.equal(checkArgs(channelFor(name, "invoke").argsSchema, [null]), null, name);
   }
 });
-
-const failures = [];
-for (const c of cases) {
-  try {
-    await c.fn();
-    console.log(`ok   - ${c.name}`);
-  } catch (err) {
-    failures.push(c.name);
-    console.log(`FAIL - ${c.name}\n       ${String((err && err.stack) || err).split("\n").slice(0, 6).join("\n       ")}`);
-  }
-}
-
-if (failures.length) {
-  console.log(`\n${failures.length} FAILED of ${cases.length}`);
-  process.exit(1);
-}
-console.log(`\nALL PASS (${cases.length} cases, ${IPC_CHANNELS.length} channels)`);

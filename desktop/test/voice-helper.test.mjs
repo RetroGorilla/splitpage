@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { after, test } from "node:test";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -9,8 +10,8 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const { createVoiceHelper, parseHelperLine, parseMicrophonesLine } = require(path.join(here, "..", "voice-helper.ts"));
 const FAKE = path.join(here, "fake-voice-helper.mjs");
 
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
+const helpers = [];
+after(() => { for (const helper of helpers) helper.stopAll(); });
 
 function makeHelper(mode, extra) {
   const events = [];
@@ -23,6 +24,7 @@ function makeHelper(mode, extra) {
     onEvent: (tabId, event) => events.push({ tabId, ...event }),
     killAfterMs: 300
   }, extra));
+  helpers.push(helper);
   return { helper, events };
 }
 
@@ -332,20 +334,3 @@ test("a chosen microphone that goes away ends the session after a device-lost er
     assert.equal(events[3].reason, "exited");
   });
 });
-
-const failures = [];
-for (const c of cases) {
-  try {
-    await c.fn();
-    console.log("ok   - " + c.name);
-  } catch (err) {
-    failures.push(c.name);
-    console.log("FAIL - " + c.name + "\n       " + (err && err.stack || err));
-  }
-}
-console.log("");
-if (failures.length) {
-  console.log(`FAILURES (${failures.length} of ${cases.length})`);
-  process.exit(1);
-}
-console.log(`ALL PASS (${cases.length} cases)`);

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -8,9 +9,6 @@ import { fileURLToPath } from "node:url";
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { createThemeChoice, backgroundColorFor, titleBarOverlayFor, reachableBounds, boundsToSave, tabArea, tornOffBounds } = require(path.join(here, "..", "window-appearance.ts"));
-
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
 
 function tempFile() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-theme-"));
@@ -134,10 +132,3 @@ test("a torn-off window keeps its size where it was dropped, inside that display
   assert.deepEqual(tornOffBounds(size, { x: 1800, y: -50 }, area), { x: 1920, y: 0, width: 900, height: 600 });
   assert.deepEqual(tornOffBounds({ width: 1936, height: 1048 }, { x: 2500, y: 300 }, area), area);
 });
-
-let failed = 0;
-for (const c of cases) {
-  try { await c.fn(); console.log("ok   " + c.name); } catch (e) { failed++; console.log("FAIL " + c.name + "\n     " + (e && e.stack || e)); }
-}
-if (failed) { console.log(failed + " FAILED"); process.exit(1); }
-console.log("ALL PASS (" + cases.length + ")");

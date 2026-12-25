@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { after, test } from "node:test";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
@@ -12,8 +13,7 @@ const {
   filesToOpenFrom, pathKey, createFileKeys, createFileRegistry, readFileEntry, toBuffer, atomicWrite, writeFileEntry
 } = require(path.join(here, "..", "file-service.ts"));
 
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
+after(() => fs.rmSync(root, { recursive: true, force: true }));
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-file-service-"));
 
@@ -297,10 +297,3 @@ test("a save whose rename meets a lock while another program writes the file giv
   assert.equal(fs.readFileSync(file, "utf8"), "outside edit");
   assert.deepEqual(fs.readdirSync(dir), ["doc.splitpage"]);
 });
-let failed = 0;
-for (const c of cases) {
-  try { await c.fn(); console.log("ok   " + c.name); } catch (e) { failed++; console.log("FAIL " + c.name + "\n     " + (e && e.stack || e)); }
-}
-fs.rmSync(root, { recursive: true, force: true });
-if (failed) { console.log(failed + " FAILED"); process.exit(1); }
-console.log("ALL PASS (" + cases.length + ")");
