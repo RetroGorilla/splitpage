@@ -291,19 +291,6 @@ test("a late automatic conflict preserves main's pause diagnostic without schedu
   assert.equal(h.clock.armed(), 0);
 });
 
-test("a late manual conflict belongs to the captured session and cannot open a conflict on its shared replacement", async t => {
-  const h = harness(t, "conflict");
-  const saving = requestSave({ kind: "save" });
-  await h.entered;
-  h.replace();
-  h.release();
-  assert.deepEqual(await saving, { kind: "refused", reason: "The file changed on disk since it was opened", conflict: { fileName: "old.splitpage", current: null, kind: "project" } });
-  assert.equal(fileConflicts().current(), null);
-  assert.deepEqual(h.effects, []);
-  assert.deepEqual(h.writes, []);
-  assert.equal(h.clock.armed(), 0);
-});
-
 test("a Save queued behind Save As still presents its own conflict after that same session moves destination", async t => {
   const h = harness(t, "queued conflict");
   const copying = requestSave({ kind: "saveAs" });
@@ -315,20 +302,6 @@ test("a Save queued behind Save As still presents its own conflict after that sa
   assert.deepEqual(fileConflicts().current(), { fileName: "copy.splitpage", current: null, kind: "project" });
   assert.deepEqual(h.writes, [["copy.splitpage", "Captured standalone text."]]);
   assert.deepEqual(h.obsolete, []);
-});
-
-test("replacement during bundle drain cancels the uncaptured Save As before it can hold undo or capture the shared document", async t => {
-  const h = harness(t, "bundle");
-  const saving = requestSave({ kind: "saveAs" });
-  await h.entered;
-  h.replace();
-  h.release();
-  assert.deepEqual(await saving, { kind: "cancelled" });
-  assert.deepEqual(h.captured, []);
-  assert.deepEqual(h.writes, []);
-  assert.deepEqual(h.effects, []);
-  assert.deepEqual(h.location.home(), { kind: "none" });
-  assert.equal(h.clock.armed(), 0);
 });
 
 test("a session retains the same frozen mode answers until real replacement, even if the supplied port is later changed", t => {

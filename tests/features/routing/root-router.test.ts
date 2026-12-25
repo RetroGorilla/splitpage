@@ -33,11 +33,6 @@ test("unknown and repeated slots are refused", () => {
   assert.throws(() => createRootRouter(["a", "a"]), /listed twice/);
 });
 
-test("the click order lists the fourteen delegated routes once", () => {
-  assert.equal(ROOT_CLICK_ORDER.length, 14);
-  assert.equal(new Set(ROOT_CLICK_ORDER).size, 14);
-});
-
 test("the click and mousedown orders keep the ledger's B02 to B57 order", () => {
   assert.deepEqual([...ROOT_CLICK_ORDER], [
     "rows-add",

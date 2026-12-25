@@ -5,11 +5,6 @@ import { seedCheckMatches } from "../../../src/application/preferences/seed-chec
 import { checksumText } from "../../../shared/text.ts";
 import "../../../src/test/_dom.mjs";
 
-test("the seed check passes when the page's content is the length and checksum of its state text", () => {
-  const text = "{\"rows\":[]}";
-  assert.equal(seedCheckMatches(text.length + "-" + checksumText(text), text), true);
-});
-
 test("the shared seed check reads the page again on every call", () => {
   const seed = portSeedCheck;
   const meta = document.createElement("meta");

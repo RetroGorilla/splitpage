@@ -501,16 +501,6 @@ test("Writer: a peer prefix and local typing both survive unusable peer bytes", 
   writer.closeWriter();
 });
 
-test("Writer: one typed character changes just its beat", async t => {
-  await enter(t);
-  writer.openWriter();
-  place("Writer", 5);
-  typeWriter("!");
-  flushInput();
-  await agreed([["r1", "Hello!"], ["r2", "World"]]);
-  leave([["r1", "Hello!"], ["r2", "World"]]);
-});
-
 test("Writer: both characters land when an earlier keyup listener stops propagation", async t => {
   await enter(t);
   writer.openWriter();

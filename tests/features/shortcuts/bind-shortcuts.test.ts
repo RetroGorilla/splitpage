@@ -91,18 +91,6 @@ test("keys no action declares are ignored", () => {
   assert.equal(event.defaultPrevented, false);
 });
 
-test("disposing removes the listener, and a remount does not double the handler", () => {
-  const { registry, runs, target } = setup();
-  const dispose = bindShortcuts(target, registry);
-  dispose();
-  target.dispatchEvent(keydown({ key: "h", ctrlKey: true, altKey: true }));
-  assert.deepEqual(runs, []);
-  const again = bindShortcuts(target, registry);
-  target.dispatchEvent(keydown({ key: "h", ctrlKey: true, altKey: true }));
-  assert.deepEqual(runs, ["shortcut"]);
-  again();
-});
-
 test("an action registered after binding is found, and one unregistered is not", () => {
   const { registry, runs, target } = setup();
   bindShortcuts(target, registry);

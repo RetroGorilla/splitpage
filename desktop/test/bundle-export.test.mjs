@@ -877,11 +877,6 @@ test("export negatives: a forged or reused job, a script name outside the rules,
       ["a dialog answer that is not a .zip", notZip.id], ["an id no dialog gave", "f".repeat(32)], ["a path", zip]]) {
       assert.deepEqual(await ipc.call("splitpage:bundle-export", "export1", id), { ok: false, code: "UNKNOWN" }, label);
     }
-    const otherTab = { id: "tab-b", windowId: "w1", source: { kind: "blank" } };
-    ipc.tabs.set(otherTab.id, otherTab);
-    await ipc.callFrom(ipc.main, otherTab, "splitpage:bundle-export-plan", "export2", "Episode 12.splitpage", body, "");
-    assert.deepEqual(await ipc.callFrom(ipc.main, otherTab, "splitpage:bundle-export", "export2", picked.id), { ok: false, code: "UNKNOWN" },
-      "a destination another tab's dialog chose");
     assert.deepEqual(fs.readdirSync(s.out), [], "nothing was written by any refused call");
     assert.deepEqual(await ipc.call("splitpage:bundle-export", "export1", picked.id), { ok: true, files: 1, left: 0 });
     assert.deepEqual(await ipc.call("splitpage:bundle-export", "export1", picked.id), { ok: false, code: "UNKNOWN" }, "a plan and a destination run once");

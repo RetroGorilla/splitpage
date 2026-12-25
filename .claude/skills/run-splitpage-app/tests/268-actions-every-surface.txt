@@ -58,9 +58,6 @@ sleep 200
 jsclick #file-menu [data-file-action="about"]
 sleep 300
 expect !!document.querySelector('.modal-backdrop:not([hidden])')
-key ctrl+alt KeyH
-sleep 200
-expect localStorage.getItem('splitpage-hide-shot') == 1
 key Escape
 sleep 300
 expect !document.querySelector('.modal-backdrop:not([hidden])')

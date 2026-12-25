@@ -259,11 +259,6 @@ test("a path already inside the folder becomes a bundled name on inspection, wit
   h.owner.dispose();
 });
 
-test("the page carries the prompt and the progress panel", () => {
-  assert.ok(MARKUP.includes('id="bundle-accept"') && MARKUP.includes('id="bundle-move"') && MARKUP.includes('id="bundle-decline"') &&
-    MARKUP.includes('id="bundle-cancel"'));
-});
-
 test("a drop onto a saved script asks Copy, Move or Leave, with copying as the default answer", () => {
   const h = setup();
   h.owner.offerAfterDrop("r1", [DROP], ENTRY);

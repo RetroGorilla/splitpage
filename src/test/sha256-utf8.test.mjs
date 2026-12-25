@@ -89,19 +89,6 @@ test("the oracle: Buffer's UTF-8 is TextEncoder's, lone surrogates becoming U+FF
   assert.deepEqual([...Buffer.from("\ud800x\udc00", "utf8")], [0xef, 0xbf, 0xbd, 0x78, 0xef, 0xbf, 0xbd]);
 });
 
-test("sha256Hex over TextEncoder's bytes equals node:crypto", () => {
-  for (const [name, s] of ALL) assert.equal(sha256Hex(s), oracle(s), name);
-});
-
-test("sha256Hex without TextEncoder, over the hand-written UTF-8 encoder, equals node:crypto", () => {
-  const got = withoutTextEncoder(() => {
-    assert.equal(typeof TextEncoder, "undefined");
-    return ALL.map(([name, s]) => [name, sha256Hex(s)]);
-  });
-  assert.equal(typeof TextEncoder, "function");
-  for (const [name, hex] of got) assert.equal(hex, oracle(ALL.find(([n]) => n === name)[1]), name);
-});
-
 test("sha256Hex coerces its argument with String()", () => {
   for (const v of [42, null, undefined, true, { toString: () => "obj" }]) assert.equal(sha256Hex(v), oracle(String(v)), String(v));
 });

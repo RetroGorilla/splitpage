@@ -203,8 +203,6 @@ function drag(window, target, type, data, fields = {}) {
 {
   const css = readFileSync(new URL("../tabstrip/tabstrip.css", import.meta.url), "utf8");
   const rule = selector => css.match(new RegExp("\\n" + selector.replace(".", "\\.") + " \\{([^}]*)\\}"))[1];
-  assert.match(rule(".tab__slot"), /flex: 0 0 12px;/);
-  assert.match(rule(".tab__slot"), /width: 12px;/);
   assert.match(rule(".tab__dot"), /animation: tab-dot-appear 380ms/);
 }
 

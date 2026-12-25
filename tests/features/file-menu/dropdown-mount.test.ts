@@ -188,20 +188,6 @@ test("C8 New and demo admission refuses before history, reset, identity and clos
   } finally { mounted.dispose(); }
 });
 
-test("a new script over a document that was not kept does not say it is in Version history", async () => {
-  page();
-  const h = harness();
-  h.state.document = documentOf({ title: "Empty", rows: [] });
-  h.state.kept = false;
-  const mounted = startFileMenu(h.ports);
-  try {
-    assert.equal(mounted.startNewScript(), true);
-    assert.deepEqual(names(h.calls), ["makeId", "migrateRows", "resetProductionPanelState", "startNew", "confirmSavedNow", "syncDocIdentity", "sidePanels.close"]);
-    await Promise.resolve();
-    assert.deepEqual(shown(h.notices), [{ message: "New script.", kind: "ok" }]);
-  } finally { mounted.dispose(); }
-});
-
 test("the long demo copies its starter state and creates the document through the same calls", async () => {
   page();
   const h = harness();

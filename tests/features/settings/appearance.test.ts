@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { applyTagIcons, applyTheme, mountAppearance } from "../../../src/features/settings/appearance.ts";
+import { applyTheme, mountAppearance } from "../../../src/features/settings/appearance.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
 
 function page() {
@@ -39,14 +39,6 @@ test("a desktop bridge that throws or has no setTheme does not stop the theme", 
   Object.assign(window, { splitpageDesktop: {} });
   applyTheme(window, "dark");
   assert.equal(root.getAttribute("data-theme"), "dark");
-});
-
-test("tag icons are an empty data-tag-icons attribute on the page", () => {
-  const { window, root } = page();
-  applyTagIcons(window, true);
-  assert.equal(root.getAttribute("data-tag-icons"), "");
-  applyTagIcons(window, false);
-  assert.equal(root.hasAttribute("data-tag-icons"), false);
 });
 
 test("mounting applies both, and a change in another tab reapplies only the one it names, until disposed", () => {

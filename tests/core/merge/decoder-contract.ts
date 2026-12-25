@@ -3,7 +3,7 @@ import { mergeTextField, textMergeContext } from "../../../src/core/merge/text-f
 import type { MergeDecoder } from "../../../src/core/merge/text-field.ts";
 import type { DecodedMedia } from "../../../src/core/text/ports.ts";
 
-export const CONTRACT_PICTURE = { sha256: "c0".repeat(32), width: 4, height: 3, mime: "image/png" };
+const CONTRACT_PICTURE = { sha256: "c0".repeat(32), width: 4, height: 3, mime: "image/png" };
 
 export const CONTRACT_HTML = {
   base: "one two",
