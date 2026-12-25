@@ -1,9 +1,9 @@
 import { createDocumentSession } from "../../src/application/session/document-session.ts";
 import { createSessionCapabilities } from "../../src/application/session/capabilities.ts";
 import type { Command, CommandOutcome, CommonDocumentSession, DocumentSession, DocumentView, Plan, SessionCounters } from "../../src/application/session/document-session.ts";
-import { NO_CHANGES, needsReconciliation } from "../../src/application/session/change-set.ts";
+import { NO_CHANGES, cellEdit, needsReconciliation } from "../../src/application/session/change-set.ts";
 import type { ChangeSet, SessionChange } from "../../src/application/session/change-set.ts";
-import type { Capability, RecordsPlan, TimerPort } from "../../src/application/session/ports.ts";
+import type { Capability, RecordsPlan, StampPorts, TimerPort } from "../../src/application/session/ports.ts";
 import type { RefreshTiming } from "../../src/application/session/effects.ts";
 import type { ValidatedDocument } from "../../src/core/document/validated.ts";
 import type { FlowSelectionPair } from "../../src/core/flow/flow.ts";
@@ -138,6 +138,62 @@ export function harness(timing?: RefreshTiming, hooks: HarnessHooks = {}): Harne
     clock: clock,
     deny: function (reason) { denied = reason; },
     denyComment: function (reason) { commentDenied = reason; }
+  };
+}
+
+export function adopted(raw: unknown, hooks: HarnessHooks = {}): Harness {
+  const h = harness(undefined, hooks);
+  h.session.adopt(raw);
+  h.log.length = 0;
+  h.published.length = 0;
+  return h;
+}
+
+export function snapshot(h: Pick<Harness, "session">): string {
+  return h.session.read(function (doc) { return JSON.stringify(doc); });
+}
+
+export function rowOf(h: Pick<Harness, "session">, rowId: string): Record<string, unknown> | null {
+  return h.session.read(function (doc) {
+    const row = doc && doc.rows.find(function (r) { return r.id === rowId; });
+    return row ? JSON.parse(JSON.stringify(row)) as Record<string, unknown> : null;
+  });
+}
+
+export function audioOf(h: Pick<Harness, "session">, rowId: string): unknown {
+  return h.session.read(function (doc) {
+    const row = doc && doc.rows.find(function (r) { return r.id === rowId; });
+    return row ? row.audioText : undefined;
+  });
+}
+
+export function order(h: Pick<Harness, "session">): string[] {
+  return h.session.read(function (doc) { return doc ? doc.rows.map(function (r) { return r.id; }) : []; });
+}
+
+export function setAudio(rowId: string, text: string): Command {
+  return {
+    name: "set-audio",
+    needs: "edit",
+    plan: function (doc) {
+      const row = doc.rows.find(function (r) { return r.id === rowId; });
+      if (!row) return { refused: "no such scene" };
+      if (row.audioText === text) return null;
+      return {
+        changes: cellEdit(rowId, "audioText", ["production"]),
+        apply: function (live) {
+          const target = live.rows.find(function (r) { return r.id === rowId; });
+          if (target) target.audioText = text;
+        }
+      };
+    }
+  };
+}
+
+export function stampsAt(at: string, name = "Adam"): StampPorts {
+  return {
+    clock: { nowIso: function () { return at; } },
+    editor: { name: function () { return name; } }
   };
 }
 

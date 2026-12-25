@@ -9,6 +9,7 @@ import { applyMarkdownProject, buildMarkdownProject, parseMarkdownProject } from
 import { exportDocumentOf } from "../../../src/bootstrap/wiring/export-capture.ts";
 import { projectFileServices } from "../../../src/application/formats/project-file-services.ts";
 import { LONG_DEMO } from "../../../src/starters/index.ts";
+import { prng as mulberry32 } from "../../../src/test/_paste-gen.mjs";
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 const TAG = '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="gaffer tape">gaffer tape</span>';
@@ -306,16 +307,6 @@ test("unchanged table round-trips existing fixtures byte for byte", { timeout: 1
     assert.deepEqual(back.rows, source.rows, source.title);
   }
 });
-
-function mulberry32(seed) {
-  let a = seed >>> 0;
-  return function () {
-    a = (a + 0x6D2B79F5) >>> 0;
-    let t = Math.imul(a ^ (a >>> 15), 1 | a);
-    t = (t + Math.imul(t ^ (t >>> 7), 61 | t)) ^ t;
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 test("seeded random table hand edits keep unique ids and every unedited survivor's status and comments", { timeout: 15000 }, async () => {
   const statuses = ["todo", "ready", "shot"];

@@ -1,6 +1,7 @@
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import { typeChar } from "./_cell-dom.mjs";
 
 window.Element.prototype.scrollBy = function () {};
 window.Element.prototype.scrollIntoView = function () {};
@@ -52,26 +53,6 @@ function open(kind = "import") {
   else if (kind === "file") setHome("file", { format: "splitpage", name: "listening.splitpage", handle: { _desktopId: "file-1" } });
   documentLocation().markWrittenOut(true);
   flushEdits();
-}
-
-function lastText(cell) {
-  const walker = document.createTreeWalker(cell, 4);
-  let last = null;
-  while (walker.nextNode()) last = walker.currentNode;
-  return last;
-}
-
-function typeChar(cell, ch) {
-  (cell.matches(".wr-beat") ? document.getElementById("writer-doc") : cell).focus();
-  const node = lastText(cell);
-  node.data += ch;
-  const range = document.createRange();
-  range.setStart(node, node.data.length);
-  range.collapse(true);
-  const selection = window.getSelection();
-  selection.removeAllRanges();
-  selection.addRange(range);
-  cell.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: ch }));
 }
 
 test("a session arrival refreshes the shared file chip, identity and desktop state before returning", () => {

@@ -349,7 +349,8 @@ function peerPackets(native, write) {
 }
 
 function applyPackets(native, packets, order) {
-  for (const bytes of order === "reverse" ? packets.toReversed() : packets) {
+  const sent = order === "reverse" ? packets.toReversed() : order === "duplicate" ? packets.flatMap(bytes => [bytes, bytes]) : packets;
+  for (const bytes of sent) {
     assert.equal(applyNativePeerUpdate(native, bytes), true);
   }
 }
@@ -361,7 +362,7 @@ function peerType(native, beat, offset, value) {
 }
 
 for (const [field, offset] of [["narration", 3], ["narration", 6], ["visual", 3]]) {
-  for (const order of ["forward", "reverse"]) {
+  for (const order of ["forward", "reverse", "duplicate"]) {
     test(`Split drained ${field} at ${offset}: directional ${order}, duplicate replay, restore and Leave`, async t => {
       const f = await enter(t, "Split", field, "drained fixture");
       t.after(() => { assert.equal(f.native.isClosingOrClosed(), true); });
