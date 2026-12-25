@@ -171,14 +171,7 @@ function docIdEvents() {
 }
 
   let active = true;
-  function guarded<T extends (...args: never[]) => unknown>(fn: T): T {
-    return function (...args: Parameters<T>) {
-      if (!active) throw new Error("The document identity is not started yet");
-      return fn(...args);
-    } as T;
-  }
   const api = { noteMergedDocId, copyDocHistorySafe, syncDocIdentity, reassignDocId, initDocIdentityChannel, docIdEvents } as IdentityApi;
-  Object.keys(api).forEach(function (key) { (api as unknown as Record<string, (...args: never[]) => unknown>)[key] = guarded((api as unknown as Record<string, (...args: never[]) => unknown>)[key] as (...args: never[]) => unknown); });
   api.documentIdentityPort = Object.freeze(documentIdentityPort);
   api.dispose = function () {
     if (!active) return;

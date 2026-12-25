@@ -38,14 +38,12 @@ import type { RowsEditorPorts } from "../../features/rows/editor.ts";
 import { mountRowRoutes } from "../../features/rows/routes.ts";
 import type { RowRoutePorts } from "../../features/rows/routes.ts";
 import { mountTitleRoutes } from "../../features/title/routes.ts";
-import type { Run } from "../../core/text/runs.ts";
 import { caretAfterStep, replayPlacement } from "../../features/undo/caret.ts";
 import type { PlacedReplayStep } from "../../features/undo/caret.ts";
 import { mountUndoRoutes, undoGesture } from "../../features/undo/routes.ts";
 import { mountVideoPopover } from "../../features/video/popover.ts";
 import { mountWriterRoutes } from "../../features/writer/routes.ts";
 import type { WriterRoutePorts } from "../../features/writer/routes.ts";
-import type { LiveDocumentPort } from "../../application/transitions/ports.ts";
 import { captureOperation, stillOwns } from "./transition-owners.ts";
 import { cellEditing, focusMemory, installCellEditing, installPicturePicker, mergeUndo, paintGuard, rowDrag, undoGuard } from "./editor-owners.ts";
 import { selectedBeatIds } from "./clipboard.ts";
@@ -77,7 +75,7 @@ import {
   maybeLinkShortcut,
   noteFieldPainted,
   onPainted,
-  paintingScreen as renderPaintingScreen,
+  paintingScreen,
   screenIsStale,
   syncPageTitle,
   toggleCellFormat,
@@ -165,12 +163,6 @@ let scheduleWriterStats: () => void = inactiveWriter;
 
 type RootInput = Pick<Event, "target">;
 
-const paintingScreen: () => boolean = renderPaintingScreen;
-
-function decodeCell(html: unknown): Run[] {
-  return fromHtml(html);
-}
-
 type ScriptClipboardExtra = Awaited<ReturnType<typeof readClipboardFiles>>;
 
 interface PasteAttached {
@@ -192,20 +184,6 @@ interface PasteOutcome {
   readonly movedComments: boolean;
   readonly untagged?: string | null;
 }
-
-interface CellSuggestion {
-  readonly cellEl: Element;
-}
-
-function shownTagGhost(): CellSuggestion | null {
-  return tagGhost;
-}
-
-function shownUntaggedSuggestion(): CellSuggestion | null {
-  return untaggedSuggestion;
-}
-
-const liveDocument: LiveDocumentPort = liveDocumentPort;
 
 const rootClicks = createRootRouter<RootClickSlot, MouseEvent>(ROOT_CLICK_ORDER);
 
@@ -262,10 +240,6 @@ function onDraftUndoKey(e: KeyboardEvent, box: Element): boolean {
   return true;
 }
 
-function refreshFormatState(cellEl: Element): void {
-  updateToolbarState(cellEl);
-}
-
 const noWriterReplay = (): boolean => false;
 let writerReplayed: (steps: readonly unknown[], offset?: number) => boolean = noWriterReplay;
 
@@ -277,7 +251,7 @@ const editorToolbarPorts: EditorToolbarPorts = {
   cancelLink: cancelLink,
   format: function (cellEl, cmd) {
     const toggled: Element | null = toggleCellFormat(cellEl, cmd);
-    refreshFormatState(toggled || cellEl);
+    updateToolbarState(toggled || cellEl);
   }
 };
 
@@ -315,13 +289,13 @@ export function mountCellEditingFeature(): { readonly dispose: () => void } {
     const editing = createCellEditing<Element, unknown>({
       page: createCellPage({ storedHtml: function (html) { return storedHtmlFromDom(html); }, caretSpot: ensureCaretSpots,
         beforeWrite: cell => currentPlainTags()?.beforeWrite(cell) ?? null }),
-      document: liveDocument.current,
+      document: liveDocumentPort.current,
       run: runCommand,
       text: sessionTextPorts,
       wholeFieldText: {
         commit: (id, field, runs, insertion) => {
           if (nativeEditorActive() && !sharedSession()) {
-            const row = liveDocument.current()?.rows.find(item => item.id === id);
+            const row = liveDocumentPort.current()?.rows.find(item => item.id === id);
             if (row && storesSameText(row[field], runs, html => fromHtml(html, MEDIA_CELL))) return { kind: "noop" };
           }
           return wholeFieldText.commit(id, field, runs, insertion);
@@ -400,7 +374,7 @@ export function mountMergeBannerFeature(): ReturnType<typeof mountMergeBanner> {
         entryCapability: entryCapabilities,
         lastUndo: function () { return mergeUndo().last(); },
         sameDocument: function (docId) {
-          const doc = liveDocument.current();
+          const doc = liveDocumentPort.current();
           return !!doc && docId === doc.docId;
         },
         restore: restoreMergeSnapshot,
@@ -563,7 +537,7 @@ export function mountRowsEditingFeature(): ReturnType<typeof mountRowsEditor> {
 export const stopRowsEditingFeature = rowsEditor.stop;
 
 function undoCellStep(steps: readonly unknown[]): PlacedReplayStep | null {
-  const doc = liveDocument.current();
+  const doc = liveDocumentPort.current();
   const placed = replayPlacement({ surface: "cells", dir: "undo", recorded: null, steps, rowExists: function (rowId) {
     if (!doc) throw new TypeError("An undo step was applied without a document");
     return doc.rows.some(function (r) { return r.id === rowId; });
@@ -572,7 +546,7 @@ function undoCellStep(steps: readonly unknown[]): PlacedReplayStep | null {
 }
 
 export function cellCaretAfterStep(step: { readonly before?: unknown; readonly after?: unknown }): number {
-  return caretAfterStep(decodeCell, step);
+  return caretAfterStep(fromHtml, step);
 }
 
 function placeCellCaret(cellStep: PlacedReplayStep | null, offset?: number): boolean {
@@ -677,7 +651,7 @@ export function mountTitlesFeature(): ReturnType<typeof mountTitleRoutes> {
       ports: {
         run: function (command) { return paintGuard().whileShown(function () { return runCommand(command); }); },
         current: function () {
-          const doc = liveDocument.current();
+          const doc = liveDocumentPort.current();
           return doc ? doc.title || "" : null;
         },
         pageTitle: syncPageTitle,
@@ -908,18 +882,18 @@ export function onRootKeydown(e: KeyboardEvent): void {
   if (currentWhoList()?.keydown(e, cellEl)) { hideTagGhost(); return; }
   if (!e.isComposing && e.keyCode !== 229) {
     const plainTag = currentPlainTags();
-    if (typedTagListKeydown(e, shownTagGhost()?.cellEl === cellEl, tagGhostKeys)) return;
+    if (typedTagListKeydown(e, tagGhost?.cellEl === cellEl, tagGhostKeys)) return;
     if (plainTag && plainTag.isOpen(cellEl) && plainTagKeydown(e, plainTag, hideTagGhost)) return;
     if (((e.key === "Escape" && (plainTag?.finishEditing(cellEl, true) || plainTag?.finishEditing())) ||
       (e.key === "Enter" && plainTag?.finishEditing(cellEl)))) { e.preventDefault(); e.stopPropagation(); return; }
-    const suggestion = shownUntaggedSuggestion();
-    if (e.key === "Tab" && !shownTagGhost() && suggestion && suggestion.cellEl === cellEl) {
+    const suggestion = untaggedSuggestion;
+    if (e.key === "Tab" && !tagGhost && suggestion && suggestion.cellEl === cellEl) {
       if (acceptUntaggedMention()) { e.preventDefault(); return; }
     }
     if (dismissesTagGhost(e.key)) {
       hideTagGhost();
     }
-    if (e.key === "Escape" && shownUntaggedSuggestion()) {
+    if (e.key === "Escape" && untaggedSuggestion) {
       e.preventDefault();
       focusMemory().mutePrompt(cellEl);
       hideUntaggedPrompt();

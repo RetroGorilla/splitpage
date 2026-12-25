@@ -52,8 +52,6 @@ const AMENDABLE: Readonly<Record<HomeKind, readonly string[]>> = Object.freeze({
   import: Object.freeze(["dirty", "lastModified", "size", "inPlace", "diskBase"])
 });
 
-export const HOME_KINDS: readonly HomeKind[] = Object.freeze(["none", "file", "import"]);
-
 function isKind(kind: string): kind is HomeKind {
   return Object.prototype.hasOwnProperty.call(FIELDS, kind);
 }

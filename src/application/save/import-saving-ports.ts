@@ -3,7 +3,6 @@ import type { FileDelivery } from "../files/file-delivery.ts";
 import type { LocalFileAccess } from "../files/local-file-access.ts";
 import type { DocumentLocation } from "../location/document-location.ts";
 import type { SaveJob, SaveOutcome, WriterResult } from "./coordinator.ts";
-import type { SaveDestination } from "./destinations.ts";
 import type { CapabilityPort } from "../session/ports.ts";
 
 export interface ImportSaveRequest {
@@ -42,5 +41,4 @@ export interface ImportSavingOwner {
   readonly saveBackItemState: () => ImportSaveItem;
   readonly saveBackToFile: (options?: { force?: boolean }) => Promise<void>;
   readonly writeBackToFile: (job: SaveJob<ImportSaveRequest>) => Promise<WriterResult>;
-  readonly importSaveDestination: () => SaveDestination<ImportSaveRequest>;
 }

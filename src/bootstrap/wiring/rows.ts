@@ -70,10 +70,6 @@ export function addRow(afterId: string | null | undefined): string | null {
   return beats.owner()?.addRow(afterId) ?? null;
 }
 
-export function addRowAndFocus(afterId: string | null | undefined, field: string | null): void {
-  beats.owner()?.addRowAndFocus(afterId, field);
-}
-
 export function addRowAtCaret(cell: Element): void {
   beats.owner()?.addRowAtCaret(cell);
 }

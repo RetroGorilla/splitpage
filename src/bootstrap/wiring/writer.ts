@@ -9,7 +9,7 @@ import { documentLifetime, documentReader, refresh } from "./ports/document.ts";
 import { edits, wholeFieldText, writerEditing, writerUndo } from "./ports/editing.ts";
 import { capabilities } from "./ports/capabilities.ts";
 import { text } from "./ports/text.ts";
-import { writerPanels } from "./ports/panels.ts";
+import { sidePanels } from "./ports/panels.ts";
 import { writerPreferences, writerView } from "./ports/preferences.ts";
 import { onPreferenceChange } from "./preferences-owner.ts";
 import { notices } from "./ports/effects.ts";
@@ -301,7 +301,7 @@ export function mountWriterRuntimeFeature() {
         }
       },
       document: documentReader, edits, capability: capabilities, text, editing: writerEditing, undo: writerUndo,
-      panels: writerPanels, preferences: writerPreferences, view: writerView, notices, actions,
+      panels: sidePanels, preferences: writerPreferences, view: writerView, notices, actions,
       formatting: {
         selection: render.handleToolbarCmd,
         confirmLink: render.confirmLink,

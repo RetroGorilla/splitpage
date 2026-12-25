@@ -88,7 +88,6 @@ export interface SharedSaveStatusView {
   readonly actionable: boolean;
   readonly title: string;
   readonly banner: SharedSaveBannerKind;
-  readonly bannerMessage: string;
 }
 
 export function sharedSaveStatus(snapshot: CollaborationSnapshot, boxOpen = false): SharedSaveStatusView {
@@ -98,8 +97,7 @@ export function sharedSaveStatus(snapshot: CollaborationSnapshot, boxOpen = fals
       state: "warn",
       actionable: true,
       title: snapshot.localWriteError.message,
-      banner: "save-error",
-      bannerMessage: snapshot.localWriteError.message
+      banner: "save-error"
     });
   }
   if (snapshot.mergeTooLarge) {
@@ -108,8 +106,7 @@ export function sharedSaveStatus(snapshot: CollaborationSnapshot, boxOpen = fals
       state: "warn",
       actionable: true,
       title: snapshot.mergeTooLarge,
-      banner: "merge-too-large",
-      bannerMessage: snapshot.mergeTooLarge
+      banner: "merge-too-large"
     });
   }
   if (snapshot.refusal) {
@@ -119,8 +116,7 @@ export function sharedSaveStatus(snapshot: CollaborationSnapshot, boxOpen = fals
       state: "warn",
       actionable: true,
       title: message,
-      banner: "access-removed",
-      bannerMessage: message
+      banner: "access-removed"
     });
   }
   if (snapshot.connectionProblem) {
@@ -129,8 +125,7 @@ export function sharedSaveStatus(snapshot: CollaborationSnapshot, boxOpen = fals
       state: "warn",
       actionable: true,
       title: snapshot.connectionProblem,
-      banner: "connection",
-      bannerMessage: snapshot.connectionProblem
+      banner: "connection"
     });
   }
   if (boxOpen) {
@@ -139,8 +134,7 @@ export function sharedSaveStatus(snapshot: CollaborationSnapshot, boxOpen = fals
       state: "pending",
       actionable: false,
       title: OPEN_BOX_TITLE,
-      banner: null,
-      bannerMessage: ""
+      banner: null
     });
   }
   if (snapshot.localPending || snapshot.pictures.checking > 0) {
@@ -149,8 +143,7 @@ export function sharedSaveStatus(snapshot: CollaborationSnapshot, boxOpen = fals
       state: "busy",
       actionable: false,
       title: "Writing your changes on this device.",
-      banner: null,
-      bannerMessage: ""
+      banner: null
     });
   }
   if (snapshot.passwordRecoveryCheck === "retryable") {
@@ -159,8 +152,7 @@ export function sharedSaveStatus(snapshot: CollaborationSnapshot, boxOpen = fals
       state: "warn",
       actionable: true,
       title: PASSWORD_RECOVERY_UNREACHABLE,
-      banner: "password-recovery",
-      bannerMessage: PASSWORD_RECOVERY_UNREACHABLE
+      banner: "password-recovery"
     });
   }
   if (snapshot.relay.unsent) {
@@ -170,8 +162,7 @@ export function sharedSaveStatus(snapshot: CollaborationSnapshot, boxOpen = fals
       actionable: false,
       title: "Some changes were not sent and are only on this device. " + (snapshot.relay.reopenRequired
         ? ACCESS_CHANGED_REOPEN : "Viewer access cannot send them. Use Save a copy… to keep them in a separate script."),
-      banner: null,
-      bannerMessage: ""
+      banner: null
     });
   }
   if (!snapshot.relay.connected || snapshot.relay.reopenRequired) {
@@ -181,8 +172,7 @@ export function sharedSaveStatus(snapshot: CollaborationSnapshot, boxOpen = fals
       actionable: false,
       title: snapshot.relay.reopenRequired ? ACCESS_CHANGED_REOPEN
         : "The relay cannot be reached. Editing continues on this device and catches up on reconnect.",
-      banner: null,
-      bannerMessage: ""
+      banner: null
     });
   }
   if (!snapshot.relay.firstSyncDone || snapshot.relay.pendingChangeCount > 0) {
@@ -191,8 +181,7 @@ export function sharedSaveStatus(snapshot: CollaborationSnapshot, boxOpen = fals
       state: "pending",
       actionable: false,
       title: "Written on this device. Changes are on their way to the relay.",
-      banner: null,
-      bannerMessage: ""
+      banner: null
     });
   }
   if (snapshot.pictures.uploading > 0) {
@@ -201,8 +190,7 @@ export function sharedSaveStatus(snapshot: CollaborationSnapshot, boxOpen = fals
       state: "pending",
       actionable: false,
       title: "Written on this device. Pictures are still uploading.",
-      banner: null,
-      bannerMessage: ""
+      banner: null
     });
   }
   if (snapshot.pictures.refused) {
@@ -211,8 +199,7 @@ export function sharedSaveStatus(snapshot: CollaborationSnapshot, boxOpen = fals
       state: "warn",
       actionable: false,
       title: "Written on this device. " + refusedPictureMessage(snapshot.pictures.refused),
-      banner: null,
-      bannerMessage: ""
+      banner: null
     });
   }
   if (snapshot.pictures.downloading > 0) {
@@ -221,8 +208,7 @@ export function sharedSaveStatus(snapshot: CollaborationSnapshot, boxOpen = fals
       state: "pending",
       actionable: false,
       title: "Written on this device. Pictures are still downloading.",
-      banner: null,
-      bannerMessage: ""
+      banner: null
     });
   }
   return Object.freeze({
@@ -232,7 +218,6 @@ export function sharedSaveStatus(snapshot: CollaborationSnapshot, boxOpen = fals
     title: snapshot.relay.serverSaved
       ? "The server has stored this device’s edits and their pictures."
       : "Written on this device and in step with the relay.",
-    banner: null,
-    bannerMessage: ""
+    banner: null
   });
 }

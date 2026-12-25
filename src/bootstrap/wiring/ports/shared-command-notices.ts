@@ -1,7 +1,6 @@
 import type { NoticePort } from "../../../application/effects/ports.ts";
 import type { SharedSessionPorts } from "../../../application/session/shared-session.ts";
 import type { SharedCommandGuard } from "../../../application/session/document-edits.ts";
-import type { CommandOutcome } from "../../../application/session/document-session.ts";
 import { VIEWER_READ_ONLY } from "../../../application/collaboration/state.ts";
 import { SHARED_SESSION_DISABLED } from "../../../application/session/ports.ts";
 import { NAMED_PICTURE_GONE } from "../../../application/commands/comments.ts";
@@ -35,14 +34,6 @@ export function sharedCommandRefusalNotice(
       : PLAIN_REFUSALS.has(reason) ? reason : reason === REWRITE_CELL_CHANGED ? "This line changed. Try replacing again."
       : reason.startsWith("legacy session only: ") || !isShared() ? "This action is not available here yet."
       : "This is not available in a shared session yet.", "warn");
-  };
-}
-
-export function sharedCommandReport(notices: Pick<NoticePort, "show">, report: (outcome: CommandOutcome) => void): (outcome: CommandOutcome) => void {
-  const refuse = sharedCommandRefusalNotice(notices);
-  return outcome => {
-    if (outcome.kind !== "rejected") { report(outcome); return; }
-    if (!outcome.notified) refuse(outcome.reason);
   };
 }
 

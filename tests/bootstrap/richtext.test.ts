@@ -65,9 +65,3 @@ test("cellOf keeps what it read, while fromHtml decodes afresh", () => {
   assert.notEqual(legacy.fromHtml(html), legacy.fromHtml(html));
   assert.deepEqual(legacy.fromHtml(html), legacy.cellOf(html));
 });
-
-test("buildVideoCardEl and videoCardHtml give the same card", () => {
-  const href = "https://vimeo.com/123";
-  assert.equal(legacy.buildVideoCardEl(href).outerHTML, legacy.videoCardHtml(href));
-  assert.equal(legacy.sanitizeHtml(legacy.videoCardHtml(href)), legacy.videoCardHtml(href));
-});

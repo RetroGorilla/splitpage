@@ -9,6 +9,7 @@ import { LEGACY_SNAPSHOTS_KEY } from "../../application/recovery/legacy-snapshot
 import { settingsAppData } from "../../application/preferences/preferences.ts";
 import type { PreferenceName, PrompterFlag } from "../../application/preferences/preferences.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
+import { codedError } from "../../../shared/history-store.ts";
 import { applyTagIcons, applyTheme } from "./appearance.ts";
 import { appDataPlural, warnOfImport } from "./import-warnings.ts";
 
@@ -71,8 +72,8 @@ async function buildAppDataBundle(allowOmissions = false) {
     Reflect.deleteProperty(history, "missingBlobs");
   } catch (e) {
     const failure = e as { code?: unknown; canExportRest?: unknown } | null;
-    if (failure?.code === "temporary-read-failed") throw appDataError("temporary-read-failed", TEMPORARY_READ_ERROR);
-    throw Object.assign(appDataError("history", HISTORY_READ_ERROR), { canExportRest: failure?.code === "read-failed" && failure.canExportRest === true });
+    if (failure?.code === "temporary-read-failed") throw codedError("temporary-read-failed", TEMPORARY_READ_ERROR);
+    throw Object.assign(codedError("history", HISTORY_READ_ERROR),{ canExportRest: failure?.code === "read-failed" && failure.canExportRest === true });
   }
 
   try {
@@ -193,12 +194,6 @@ async function deliverAppDataBundle(bundle: DataBundle) {
 
 const APPDATA_MAX_TEXT = 512 * 1024 * 1024;
 
-function appDataError(code: string, message: string) {
-  const e = new Error(message) as DataError;
-  e.code = code;
-  return e;
-}
-
 function appDataIsPlainObject(v: unknown): v is Record<string, unknown> {
   return !!v && typeof v === "object" && !Array.isArray(v);
 }
@@ -248,27 +243,27 @@ function appDataNormalizePrefs(p: unknown) {
 
 function parseAppDataBundle(text: unknown) {
   if (typeof text !== "string") {
-    throw appDataError("not-json", "That file isn't Splitpage app data (it isn't readable text).");
+    throw codedError("not-json", "That file isn't Splitpage app data (it isn't readable text).");
   }
   if (text.length > APPDATA_MAX_TEXT) {
-    throw appDataError("too-large", "That file is too large to be Splitpage app data (over 512 MB).");
+    throw codedError("too-large", "That file is too large to be Splitpage app data (over 512 MB).");
   }
   let raw;
   try { raw = JSON.parse(text); } catch (e) {
-    throw appDataError("not-json", "That file isn't Splitpage app data (it isn't valid JSON).");
+    throw codedError("not-json", "That file isn't Splitpage app data (it isn't valid JSON).");
   }
   if (!appDataIsPlainObject(raw) || raw.format !== APPDATA_FORMAT ||
       typeof raw.version !== "number" || !isFinite(raw.version) || raw.version < 1) {
-    throw appDataError("wrong-format", "That file isn't a Splitpage app data export.");
+    throw codedError("wrong-format", "That file isn't a Splitpage app data export.");
   }
   if (raw.version > APPDATA_VERSION) {
-    throw appDataError("newer-version", "That app data was exported by a newer version of Splitpage. " +
+    throw codedError("newer-version","That app data was exported by a newer version of Splitpage. " +
       "Update this app, then import it again.");
   }
   try {
     assertNoSecrets(raw);
   } catch (e) {
-    const refused = appDataError("secret", "Import refused — the file contains something that looks like a " +
+    const refused: DataError = codedError("secret", "Import refused — the file contains something that looks like a " +
       "credential (" + (((e as DataError | null) && (e as DataError).secretKey) || "unknown") + "). Splitpage never exports those, so this file " +
       "did not come from Splitpage.");
     refused.secretKey = (e as DataError | null) && (e as DataError).secretKey;

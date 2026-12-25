@@ -26,7 +26,7 @@ export interface TableColumnLayouts {
   readonly reset: (tableId: string, defs: readonly TableColumnDef[]) => TableColumnLayout;
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
+export function isPlainRecord(value: unknown): value is Record<string, unknown> {
   return !!value && typeof value === "object" && !Array.isArray(value);
 }
 

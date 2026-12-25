@@ -4,7 +4,7 @@ import { NO_DOCUMENT } from "../../src/application/session/document-session.ts";
 import { createSessionCapabilities } from "../../src/application/session/capabilities.ts";
 import { changeSet } from "../../src/application/session/change-set.ts";
 import { CELL_TEXT_DERIVES, cellRuns, cellTextCommand } from "../../src/application/commands/cell-text.ts";
-import type { CellRecords, CellText } from "../../src/application/commands/cell-text.ts";
+import type { CellRecords, CellRuns } from "../../src/application/commands/cell-text.ts";
 import type { Capability, CellTextPorts } from "../../src/application/session/ports.ts";
 import { toHtml } from "../../src/core/text/html.ts";
 import { normalizeCell } from "../../src/core/text/runs.ts";
@@ -181,7 +181,7 @@ test("the command is not refused in review mode: a reviewer's comment anchor is 
   assert.equal(rowOf(h, "r1")?.updatedBy, "Reviewer");
 });
 
-function refusedInReview(rowId: string, field: string, text: CellText, why: string): void {
+function refusedInReview(rowId: string, field: string, text: CellRuns, why: string): void {
   const h = opened();
   h.deny("review");
   const before = snapshot(h);
@@ -195,7 +195,7 @@ function refusedInReview(rowId: string, field: string, text: CellText, why: stri
   assert.equal(snapshot(h), before, why + ": the document is unchanged");
 }
 
-function appliedInReview(rowId: string, text: CellText, why: string): Record<string, unknown> | null {
+function appliedInReview(rowId: string, text: CellRuns, why: string): Record<string, unknown> | null {
   const h = opened();
   h.deny("review");
   const out = runConfined(h.session, cellTextCommand(rowId, "audioText", text, ports("Reviewer")));
@@ -204,7 +204,7 @@ function appliedInReview(rowId: string, text: CellText, why: string): Record<str
   return rowOf(h, rowId);
 }
 
-const REVIEW_TEXT_CHANGES: readonly [string, string, string, CellText][] = [
+const REVIEW_TEXT_CHANGES: readonly [string, string, string, CellRuns][] = [
   ["a typed character", "r1", "audioText", cellRuns(normalizeCell([run("Every morning!")]))],
   ["a deleted word", "r2", "audioText", cellRuns(normalizeCell([run("Alpha "), run("bravo", { cmt: ["c1"] })]))],
   ["an emptied cell", "r1", "audioText", cellRuns([])],
@@ -239,7 +239,7 @@ test("without edit capability, a change that only adds, moves or removes comment
 
 const ANCHOR_ONLY = cellRuns(normalizeCell([run("Every "), run("morning", { cmt: ["c9"] }), run(".")]));
 
-function askedBy(rowId: string, text: CellText, edit: Capability, comment: Capability): { asked: string[]; refused: string | null } {
+function askedBy(rowId: string, text: CellRuns, edit: Capability, comment: Capability): { asked: string[]; refused: string | null } {
   const asked: string[] = [];
   const planned = opened().session.read(function (doc) {
     return doc && cellTextCommand(rowId, "audioText", text, ports()).plan(doc, createSessionCapabilities("standalone", {

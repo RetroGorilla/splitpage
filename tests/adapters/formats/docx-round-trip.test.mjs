@@ -23,7 +23,6 @@ test("the title, the text of every row, its line breaks and the row order come b
   assert.equal(back.title, TITLE);
   assert.deepEqual(back.rows.map(plainOf), scriptRows().filter(hasContent).map(plainOf));
   assert.equal(back.rows.length, 7);
-  assert.equal(back.looseText, "");
 });
 
 test("a row with no text and no picture is dropped wherever it sits; the others keep their order", async () => {
@@ -64,7 +63,7 @@ test("all six tag kinds come back as their plain words, with no tag marking and 
   assert.equal(firstLine(plainOf(back.rows[0]).visual), TAGGED_LINE);
   for (const name of Object.values(TAGS)) assert.ok(back.rows[0].visualText.includes(name), name);
   assert.doesNotMatch(JSON.stringify(back.rows), /tag-anchor|data-tag/);
-  assert.deepEqual(Object.keys(back).sort(), ["looseText", "rows", "title"]);
+  assert.deepEqual(Object.keys(back).sort(), ["rows", "title"]);
 });
 
 test("comments are dropped: no comment word, author or reply comes back, and the anchored words stay plain", async () => {

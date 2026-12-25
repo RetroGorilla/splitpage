@@ -1,4 +1,4 @@
-import { domToPos, placeSelection, posToDom, readSelection } from "../common/cell-dom.ts";
+import { cellRange, domToPos, placeSelection, readSelection } from "../common/cell-dom.ts";
 import { cssAttr } from "../common/dom.ts";
 import { listMotionOK, measureSpots, playListMotion, shiftFrom, slide } from "../common/list-motion.ts";
 import type { Spot } from "../common/list-motion.ts";
@@ -25,10 +25,7 @@ export function keepTypingBox(listEl: HTMLElement, selection: CommentStatePorts[
     if (!drawn) return;
     drawn.replaceWith(root);
     if (linked && linked.from !== null && linked.to !== null) {
-      const from = posToDom(linked.cell, linked.from), to = posToDom(linked.cell, linked.to), range = document.createRange();
-      range.setStart(from.node, from.offset);
-      range.setEnd(to.node, to.offset);
-      selection.holdLink(range, linked.cell);
+      selection.holdLink(cellRange(linked.cell, linked.from, linked.to), linked.cell);
     }
     active.focus({ preventScroll: true });
     if (points) placeSelection(active, window.getSelection(), points);
