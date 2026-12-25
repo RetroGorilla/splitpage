@@ -2,7 +2,7 @@ import type { ShareDialogPorts } from "./ports.ts";
 import type { ShareAttemptResult } from "../../application/collaboration/share.ts";
 import { SHARE_SCRIPT_COMMAND } from "./actions.ts";
 import { LINK_PASSWORD_MAX, validLinkPassword } from "../../../shared/link-password.ts";
-import { handleDialogKey, restoreDialogFocus } from "../common/dialog-focus.ts";
+import { mountCollaborationDialog } from "./dialog.ts";
 
 const MESSAGES: Record<Exclude<ShareAttemptResult["kind"], "shared" | "not-configured" | "cancelled">, string> = {
   "document-changed": "The script changed during upload. Open Share again to share the current script.",
@@ -18,11 +18,7 @@ const MESSAGES: Record<Exclude<ShareAttemptResult["kind"], "shared" | "not-confi
 const FINAL: readonly ShareAttemptResult["kind"][] = ["document-changed", "too-large", "account-changed", "not-allowed", "script-limit"];
 
 export function mountShareDialog(ports: ShareDialogPorts) {
-  const focus = document.activeElement;
-  const backdrop = document.createElement("div");
-  backdrop.className = "modal-backdrop collaboration-dialog";
-  backdrop.id = "share-script-modal";
-  backdrop.innerHTML = `
+  const { part, signal: closed, dispose } = mountCollaborationDialog("share-script-modal", `
     <section class="modal-panel" role="dialog" aria-modal="true" aria-labelledby="share-script-title" tabindex="-1">
       <div class="modal-header"><h2 id="share-script-title">${SHARE_SCRIPT_COMMAND.label}</h2></div>
       <p class="modal-hint">Sharing uploads a copy to your relay. Your original file stays as it is.</p>
@@ -39,18 +35,13 @@ export function mountShareDialog(ports: ShareDialogPorts) {
         or follow the <a href="https://github.com/RetroGorilla/splitpage/blob/main/docs/collaboration/relay-setup.md" target="_blank" rel="noopener noreferrer">relay setup guide</a>.</p>
       <label class="modal-hint" id="share-script-link" hidden>Guest link <input readonly type="text"></label>
       <div class="modal-footer">
-        <button type="button" class="btn" data-share="close">Close</button>
+        <button type="button" class="btn" data-share="close" data-dialog-cancel>Close</button>
         <div class="modal-footer-actions">
           <button type="button" class="btn btn-accent" data-share="start" hidden>Share script</button>
           <button type="button" class="btn btn-accent" data-share="copy" hidden>Copy link</button>
         </div>
       </div>
-    </section>`;
-  function part(selector: string): HTMLElement {
-    const element = backdrop.querySelector<HTMLElement>(selector);
-    if (!element) throw new Error("Missing share dialog element " + selector);
-    return element;
-  }
+    </section>`);
   const button = (name: string) => part(`[data-share="${name}"]`) as HTMLButtonElement;
   const start = button("start"), close = button("close"), copy = button("copy");
   const panel = part("[role=dialog]"), status = part("[role=status]");
@@ -63,17 +54,7 @@ export function mountShareDialog(ports: ShareDialogPorts) {
   let address: string | null = null;
   let active: AbortController | undefined;
   let switching = false;
-  let closed = false;
-
-  function dispose(): void {
-    if (closed) return;
-    closed = true;
-    active?.abort();
-    password.value = "";
-    window.removeEventListener("pagehide", dispose);
-    backdrop.remove();
-    restoreDialogFocus(document, focus);
-  }
+  closed.addEventListener("abort", () => { active?.abort(); password.value = ""; });
 
   function unset(): void {
     status.textContent = "Sharing needs a relay.";
@@ -116,7 +97,7 @@ export function mountShareDialog(ports: ShareDialogPorts) {
       }, value);
     } catch { result = { kind: "failed" }; }
     active = undefined;
-    if (!backdrop.isConnected) return;
+    if (closed.aborted) return;
     switching = false;
     access.disabled = false;
     close.disabled = false;
@@ -156,13 +137,10 @@ export function mountShareDialog(ports: ShareDialogPorts) {
     });
   };
   button("settings").onclick = () => { dispose(); ports.settings(); };
-  backdrop.onkeydown = event => handleDialogKey(event, panel, cancelOrClose);
-  window.addEventListener("pagehide", dispose);
-  document.body.append(backdrop);
   close.focus();
   status.textContent = "Checking relay setup…";
   void ports.address().then(value => {
-    if (!backdrop.isConnected) return;
+    if (closed.aborted) return;
     address = value;
     if (!address) { unset(); return; }
     status.textContent = "";

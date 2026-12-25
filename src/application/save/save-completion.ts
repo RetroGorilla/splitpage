@@ -94,7 +94,7 @@ export interface ImportCompletion {
   readonly acknowledged: (imported: Home) => void;
 }
 
-function closedStamp(closed: unknown): number | null {
+export function closedStamp(closed: unknown): number | null {
   if (!closed || typeof closed !== "object") return null;
   const stamp = (closed as { lastModified?: unknown }).lastModified;
   return typeof stamp === "number" && Number.isFinite(stamp) ? stamp : null;

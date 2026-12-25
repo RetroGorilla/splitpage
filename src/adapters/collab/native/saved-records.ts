@@ -90,7 +90,7 @@ export function planNativeSavedRecords<Beat extends SavedCells & { readonly reco
   }
   const lastRanks = new Map<Collection, string>();
   function nextRank(collection: Collection): string {
-    const last = lastRanks.get(collection) ?? slots(roots[collection], true)?.at(-1)?.rank ?? null;
+    const last = lastRanks.get(collection) ?? slots(roots[collection])?.at(-1)?.rank ?? null;
     const rank = nativeRankBetween(last, null);
     lastRanks.set(collection, rank);
     return rank;

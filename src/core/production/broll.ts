@@ -651,10 +651,6 @@ export function shotsNamedInRows(state: Pick<BrollState, "rows" | "brollShots">,
   return named;
 }
 
-export function planBrollAnchors(state: ValidatedDocument, readers: ProductionReaders, ids: IdSource): BrollAnchorPlan {
-  return planBrollAnchorsInState(state, readers, ids);
-}
-
 export function planBrollAnchorsInState(state: Pick<BrollState, "rows" | "brollShots">, readers: ProductionReaders, ids: IdSource): BrollAnchorPlan {
   const shots = state.brollShots;
   const claimed: Record<string, boolean> = Object.create(null);

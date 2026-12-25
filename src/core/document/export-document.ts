@@ -1,3 +1,4 @@
+import { cloneState as jsonCopy } from "./clone.ts";
 import { deepFreeze } from "./freeze.ts";
 import { deriveDocumentNumbering } from "./numbering.ts";
 import type { DocumentNumbering } from "./numbering.ts";
@@ -78,10 +79,6 @@ export type ExportCaptureOptions = {
   stamp?: ExportStamp | null | undefined;
   clockMode?: ClockMode | null | undefined;
 };
-
-function jsonCopy<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T;
-}
 
 function numbering(nums: Readonly<Record<string, number>>): Record<string, number> {
   const out: Record<string, number> = Object.create(null) as Record<string, number>;

@@ -1,4 +1,5 @@
 import { BROLL_PROPS_MAX, brollPropKey } from "../document/broll.ts";
+import { cloneState as jsonCopy } from "../document/clone.ts";
 import type { BrollProp } from "../document/broll.ts";
 import { idMap } from "../document/id-map.ts";
 import { CONFLICT_SHOT_FIELDS } from "../document/record-conflict.ts";
@@ -61,8 +62,6 @@ type ShotList = List<BrollShotEntry>;
 export type KeepLostEdit = (record: ConflictRecord, mine: string, theirs: string, name: unknown) => void;
 
 export type ListMerger = (base: unknown, mine: unknown, theirs: unknown, survives?: PersonSurvives, keepLost?: KeepLostEdit) => unknown[];
-
-function jsonCopy<T>(v: T): T { return JSON.parse(JSON.stringify(v)) as T; }
 
 function droppedListKeys<T extends object>(baseList: List<T>, mineList: List<T>, theirList: List<T>, keyOf: (e: T) => string, fingerprint: (e: T) => string): Record<string, boolean> {
   const dropped = idMap<boolean>();

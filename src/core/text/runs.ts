@@ -96,14 +96,18 @@ export function whoName(name: unknown): string {
   return cappedName(cleanText(name).replace(/\s+/g, " ").replace(/^[ @]+/, ""), WHO_NAME_MAX);
 }
 
-function whoRun(r: RunInput, opts: NormalizeOptions): WhoRun | null {
-  const name = whoName(r.name);
-  if (!name) return null;
-  const marks = cleanMarks(r.marks, true);
+function dropGoneComments(marks: Marks, opts: NormalizeOptions): void {
   if (opts.hasComment && marks.cmt) {
     marks.cmt = marks.cmt.filter(opts.hasComment);
     if (!marks.cmt.length) delete marks.cmt;
   }
+}
+
+function whoRun(r: RunInput, opts: NormalizeOptions): WhoRun | null {
+  const name = whoName(r.name);
+  if (!name) return null;
+  const marks = cleanMarks(r.marks, true);
+  dropGoneComments(marks, opts);
   return { atom: "who", name: name, text: "@" + name, marks: orderedMarks(marks) };
 }
 
@@ -123,10 +127,7 @@ function imageRefIn(ref: unknown): StoredImageRef | null {
 
 function mediaRun(r: RunInput, opts: NormalizeOptions): MediaRun | null {
   const marks = cleanMarks(r.marks, true);
-  if (opts.hasComment && marks.cmt) {
-    marks.cmt = marks.cmt.filter(opts.hasComment);
-    if (!marks.cmt.length) delete marks.cmt;
-  }
+  dropGoneComments(marks, opts);
   if (r.atom === "image") {
     const ref = imageRefIn(r.ref);
     return ref ? { atom: "image", ref: ref, text: "", marks: orderedMarks(marks) } : null;
@@ -217,8 +218,7 @@ export function normalizeCell(cell: CellInput, opts?: NormalizeOptions | null): 
       const text = cleanText(r.text).replace(/\n/g, " ").trim();
       const id = String(r.id == null ? "" : r.id).replace(/[^A-Za-z0-9_-]/g, "");
       const am = cleanMarks(r.marks, true);
-      if (opts.hasComment && am.cmt) am.cmt = am.cmt.filter(opts.hasComment);
-      if (am.cmt && !am.cmt.length) delete am.cmt;
+      dropGoneComments(am, opts);
       if (id && BROLL_MARKER_RE.test(text)) {
         runs.push({ atom: "broll", id: id, text: text, marks: orderedMarks(am) });
       } else if (text) {
@@ -229,10 +229,7 @@ export function normalizeCell(cell: CellInput, opts?: NormalizeOptions | null): 
     const t = cellChars(r.text);
     if (!t) return;
     const m = cleanMarks(r.marks, false);
-    if (opts.hasComment && m.cmt) {
-      m.cmt = m.cmt.filter(opts.hasComment);
-      if (!m.cmt.length) delete m.cmt;
-    }
+    dropGoneComments(m, opts);
     runs.push({ text: t, marks: m });
   });
 

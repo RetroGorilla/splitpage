@@ -2,7 +2,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { ARM_MS, mergeSummary, mountMergeBanner } from "../../../src/features/merge/banner.ts";
 import { wordsLeftNotice } from "../../../src/application/editing/open-boxes.ts";
-import type { MergeBanner, MergeReport, RestoreAnswer, RestoreRequest } from "../../../src/features/merge/banner.ts";
+import type { MergeBanner, MergeReport } from "../../../src/features/merge/banner.ts";
+import type { SnapshotRestoreRequest, SnapshotRestoreResult } from "../../../src/application/session/session-merge-ports.ts";
 import type { MergeUndoRecord } from "../../../src/application/session/apply-merge.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
 import { fakeCapabilities } from "../fakes.ts";
@@ -22,7 +23,7 @@ function page() {
   return win;
 }
 
-interface Held { id: string; request: RestoreRequest; answer: (r: RestoreAnswer) => void; fail: (e: unknown) => void }
+interface Held { id: string; request: SnapshotRestoreRequest; answer: (r: SnapshotRestoreResult) => void; fail: (e: unknown) => void }
 
 function mount(win: Realm, opts: { undo?: MergeUndoRecord | null; docId?: string | null } = {}) {
   const said: string[] = [];
@@ -39,7 +40,7 @@ function mount(win: Realm, opts: { undo?: MergeUndoRecord | null; docId?: string
       entryCapability: fakeCapabilities(),
       lastUndo: () => state.undo,
       sameDocument: (docId) => state.docId !== null && docId === state.docId,
-      restore: (id, request) => new Promise<RestoreAnswer>((resolve, reject) => { held.push({ id, request, answer: resolve, fail: reject }); }),
+      restore: (id, request) => new Promise<SnapshotRestoreResult>((resolve, reject) => { held.push({ id, request, answer: resolve, fail: reject }); }),
       warn: (m) => { said.push(m); },
       openBoxNames: () => ["the length of beat 1"],
       openComments: () => { comments++; },
@@ -153,7 +154,7 @@ test("Undo merge arms first, disarms after its window, and restores on the secon
   btn.click();
   assert.equal(btn.textContent, "Undo merge");
   assert.equal(m.held.length, 1);
-  assert.deepEqual(at(m.held, 0).request, { force: false, local: false, restoredText: undefined });
+  assert.deepEqual(at(m.held, 0).request, { force: false });
   at(m.held, 0).answer("restored");
   await settle();
   assert.deepEqual(m.said, []);
@@ -164,7 +165,7 @@ test("each refused restore says why; no backup forces the next attempt at the sa
   const win = page();
   const undo = { id: "s1", docId: "d1", source: "stash" };
   const m = mount(win, { undo });
-  const twice = async (answer: RestoreAnswer) => {
+  const twice = async (answer: SnapshotRestoreResult) => {
     el(win, "merge-undo").click();
     el(win, "merge-undo").click();
     at(m.held, -1).answer(answer);

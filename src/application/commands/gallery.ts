@@ -1,3 +1,4 @@
+import { cloneState } from "../../core/document/clone.ts";
 import type { DocumentRow } from "../../core/document/validated.ts";
 import { changeSet } from "../session/change-set.ts";
 import type { ChangeSet } from "../session/change-set.ts";
@@ -12,10 +13,6 @@ export interface SharedGalleryCommands {
 }
 
 const STAMPS: readonly string[] = Object.freeze(["updatedAt", "updatedBy"]);
-
-function copyOf<T>(value: T): T {
-  return value === undefined ? value : JSON.parse(JSON.stringify(value)) as T;
-}
 
 function same(a: unknown, b: unknown): boolean {
   return JSON.stringify(a) === JSON.stringify(b);
@@ -42,7 +39,7 @@ function galleryPlan(rowId: string, draft: DocumentRow, fields: readonly string[
       if (!target) throw new Error("scene " + rowId + " left the document before its gallery changed");
       fields.forEach(function (field) {
         if (draft[field] === undefined) Reflect.deleteProperty(target, field);
-        else target[field] = copyOf(draft[field]);
+        else target[field] = cloneState(draft[field]);
       });
       target.updatedAt = stamps.clock.nowIso();
       target.updatedBy = stamps.editor.name();
@@ -57,7 +54,7 @@ export function galleryCommand(rowId: string, edit: GalleryEdit, stamps: StampPo
     plan: function (doc) {
       const row = doc.rows.find(function (r) { return r.id === rowId; });
       if (!row) return null;
-      const draft = copyOf(row) as DocumentRow;
+      const draft = cloneState(row) as DocumentRow;
       if (!edit(draft)) return null;
       const fields = changedFields(row, draft);
       if (!fields.length) return null;

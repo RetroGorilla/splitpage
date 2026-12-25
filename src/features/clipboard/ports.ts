@@ -49,7 +49,7 @@ export interface BeatClipPorts {
 export interface BeatSelectPorts {
   readonly document: Pick<DocumentReader, "current" | "onChange">;
   readonly lifetime: Pick<CommonDocumentSession, "epoch">;
-  readonly edits: Pick<DocumentEdits, "run">;
+  readonly edits: Pick<DocumentEdits, "run" | "edit">;
   readonly undo: Pick<UndoControl, "breakCoalescing" | "flush" | "last" | "undo">;
   readonly pictures: Pick<PictureStore, "ensureBytes">;
   readonly notices: Pick<NoticePort, "show" | "showAction">;

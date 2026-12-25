@@ -1,4 +1,5 @@
 import { safeHref } from "../../core/document/text-policy.ts";
+import { closestTarget, idOf } from "../common/dom.ts";
 import { linkOpenedBy } from "../common/link-press.ts";
 import { jumpBehavior, restartAnimation } from "../common/motion.ts";
 import { closeRowMenus, fitOpenRowMenu } from "./row-menu.ts";
@@ -62,15 +63,6 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
   const stopConflictChoice = onFileConflictChoice(mount.rows, () => { closeRowMenus(); });
   let open = true;
 
-  function closest(e: Event, selector: string): Element | null {
-    const target = e.target;
-    return target instanceof realm.Element ? target.closest(selector) : null;
-  }
-
-  function idOf(el: Element): string {
-    return el.getAttribute("data-id") || "";
-  }
-
   function rowIn(rowId: string): HTMLElement | null {
     const rows = mount.rows.querySelectorAll(".row");
     for (let i = 0; i < rows.length; i++) {
@@ -93,7 +85,7 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
   }
 
   function onDragStart(e: Event): void {
-    const row = closest(e, ".row");
+    const row = closestTarget(realm, e, ".row");
     if (!row || !row.getAttribute("draggable")) return;
     const rowId = idOf(row);
     const chosen = ports.selectedIds?.() ?? [];
@@ -119,7 +111,7 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
 
   function onWindowDragOver(e: Event): void {
     if (!ports.dragging()) return;
-    if (closest(e, "#rundown:not(.is-min)")) { ports.stopScroll(); return; }
+    if (closestTarget(realm, e, "#rundown:not(.is-min)")) { ports.stopScroll(); return; }
     const d = e as DragEvent;
     ports.scroll(d.clientX, d.clientY);
   }
@@ -132,35 +124,35 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
   return {
     addClick(e: MouseEvent): boolean {
       if (!open) return false;
-      if (!closest(e, '[data-action="add-row"]')) return false;
+      if (!closestTarget(realm, e, '[data-action="add-row"]')) return false;
       ports.add(null);
       return true;
     },
     beatClick(e: MouseEvent): boolean {
       if (!open) return false;
-      const status = closest(e, '[data-action="cycle-status"]');
+      const status = closestTarget(realm, e, '[data-action="cycle-status"]');
       if (status) { ports.cycleStatus(idOf(status)); return true; }
-      const strip = closest(e, '[data-action="expand-hidden-shot"]');
+      const strip = closestTarget(realm, e, '[data-action="expand-hidden-shot"]');
       if (strip) { ports.expandHidden(strip.getAttribute("data-ids")); return true; }
-      const jump = closest(e, '[data-action="jump-row"]');
+      const jump = closestTarget(realm, e, '[data-action="jump-row"]');
       if (jump) { jumpTo(jump.getAttribute("data-row") || ""); return true; }
       return false;
     },
     menuClick(e: MouseEvent): boolean {
       if (!open) return false;
-      const menu = closest(e, '[data-action="row-menu"]');
+      const menu = closestTarget(realm, e, '[data-action="row-menu"]');
       if (menu) { ports.toggleMenu(menu, e.detail === 0); return true; }
-      const up = closest(e, '[data-action="move-up"]');
+      const up = closestTarget(realm, e, '[data-action="move-up"]');
       if (up) { ports.moveBy(idOf(up), -1); return true; }
-      const down = closest(e, '[data-action="move-down"]');
+      const down = closestTarget(realm, e, '[data-action="move-down"]');
       if (down) { ports.moveBy(idOf(down), 1); return true; }
-      const below = closest(e, '[data-action="insert-below"]');
+      const below = closestTarget(realm, e, '[data-action="insert-below"]');
       if (below) { ports.add(idOf(below)); return true; }
-      const archive = closest(e, '[data-action="archive-row"]');
+      const archive = closestTarget(realm, e, '[data-action="archive-row"]');
       if (archive) { ports.archive(idOf(archive)); return true; }
-      const link = closest(e, '[data-action="copy-beat-link"]');
+      const link = closestTarget(realm, e, '[data-action="copy-beat-link"]');
       if (link) { ports.copyLink?.(idOf(link)); return true; }
-      const del = closest(e, '[data-action="delete-row"]');
+      const del = closestTarget(realm, e, '[data-action="delete-row"]');
       if (del) { ports.armDelete(del, idOf(del)); return true; }
       return false;
     },
@@ -168,7 +160,7 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
       if (!open) return;
       // why: a release over a frame or outside the window is never heard, so the next press ends what is left
       if (ports.dragging() || mount.rows.querySelector(".row[draggable]")) onDragEnd();
-      closest(e, '[data-action="drag-grip"]')?.closest(".row")?.setAttribute("draggable", "true");
+      closestTarget(realm, e, '[data-action="drag-grip"]')?.closest(".row")?.setAttribute("draggable", "true");
     },
     painted(): void {
       const moving = open ? ports.dragging() : null;
@@ -193,7 +185,7 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
       const moving = ports.dragging();
       if (!moving) return false;
       const movingIds = ports.draggingIds?.() ?? [moving];
-      const row = closest(e, ".row");
+      const row = closestTarget(realm, e, ".row");
       if (!row || movingIds.includes(idOf(row))) return true;
       e.preventDefault();
       if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
@@ -205,7 +197,7 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
       const moving = ports.dragging();
       if (!moving) return false;
       const movingIds = ports.draggingIds?.() ?? [moving];
-      const row = closest(e, ".row");
+      const row = closestTarget(realm, e, ".row");
       if (!row) return true;
       const targetId = idOf(row);
       if (movingIds.includes(targetId)) {

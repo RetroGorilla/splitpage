@@ -1,3 +1,4 @@
+import { highlightsSupported } from "../common/dom.ts";
 import { topBeside, topFitting } from "../common/visible-view.ts";
 import type { ProductionTagPorts, TagOccurrenceChange, TagOccurrenceTarget } from "./ports.ts";
 import type { TagCategoryLook } from "../../core/production/looks.ts";
@@ -21,7 +22,7 @@ type TagProductionOwner = ReturnType<ProductionTagPorts["production"]>;
 type TagReadonlyArgs<A extends readonly unknown[]> = { [K in keyof A]: DeepReadonly<A[K]> };
 type TagProductionRead<K extends "entries" | "current" | "recordsPlan"> =
   (...args: TagReadonlyArgs<Parameters<TagProductionOwner[K]>>) => ReturnType<TagProductionOwner[K]>;
-import { highlightApiOk, plainTagOpen, tagPickMemory } from "./plain-tags.ts";
+import { plainTagOpen, tagPickMemory } from "./plain-tags.ts";
 import { tagListItemHtml, tagListMentions, tagListNameHtml, tagListNewHtml } from "./tag-field.ts";
 import { TAG_SHORTCUTS } from "./category-mark.ts";
 import type { TagShortcut } from "./category-mark.ts";
@@ -561,7 +562,7 @@ function collectUntaggedInCell(cellEl: Element, index: UntaggedIndex, out: Untag
 }
 
 function paintUntagged() {
-  if (!highlightApiOk()) return;
+  if (!highlightsSupported()) return;
   try {
     if (!untaggedList.length) { CSS.highlights.delete(UNTAGGED_HL); return; }
     const hl = new Highlight();

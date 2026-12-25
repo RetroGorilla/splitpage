@@ -147,7 +147,10 @@ test("restores rich script, records, inline marks, outline, gallery and metadata
     written(cmd.removeComment({ comment: "thread" }));
     written(cmd.createComment({ ...commentInput("later", "Later thread"), author: "Editor" }));
     written(cmd.changeRegistry({ kind: "set", collection: "tags", ids: ["t_lamp"], fields: { notes: "New note" } }));
-    written(cmd.changeRegistry({ kind: "restore", collection: "tags", ids: ["t_hidden"] }));
+    const hidden = head.ydoc.getMap<Y.Map<unknown>>("tags").get("t_hidden");
+    assert.ok(hidden);
+    assert.equal(hidden.get("removed"), true);
+    hidden.delete("removed");
     written(cmd.changeRegistry({ kind: "create", collection: "tags", fields: { name: "Later prop", cat: "prop" } }));
     written(cmd.changeRegistry({ kind: "create", collection: "people", fields: { name: "Later crew" } }));
     written(cmd.changeRegistry({ kind: "set", collection: "shots", ids: [shot], fields: { notes: "New shot note", status: "shot" } }));

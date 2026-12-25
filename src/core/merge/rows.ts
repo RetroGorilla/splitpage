@@ -1,4 +1,5 @@
 import { normalizeImageRef } from "../../../shared/blob-policy.ts";
+import { cloneState as jsonCopy } from "../document/clone.ts";
 import { GALLERY_FIELDS, ROW_FIELDS } from "../document/fields.ts";
 import { galleryFieldKey, rowSlots } from "../document/gallery.ts";
 import type { GallerySide } from "../document/gallery.ts";
@@ -86,8 +87,6 @@ interface CardPorts {
   clock: Clock;
   editor: () => string;
 }
-
-function jsonCopy<T>(v: T): T { return JSON.parse(JSON.stringify(v)) as T; }
 
 export function byId<T extends Identified>(list: readonly T[] | null | undefined): Record<string, T> {
   const map = idMap<T>();

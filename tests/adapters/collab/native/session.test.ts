@@ -537,21 +537,13 @@ test("undoing a rename and then the note edit that created a tag keeps the entry
   for (const copy of [first, second]) assert.deepEqual(tagNamed(copy, "Camera"), { ...created, notes: plain?.notes });
 });
 
-test("undoing a move and then the tag application that created the entry keeps its name and rank on every copy", t => {
+test("undoing the tag application that created the entry keeps its name and rank on every copy", t => {
   const { first, second, sync } = offlineBroll(t, "Camera");
   const before = first.document();
   written(labelVisual(first, 0, "Camera"));
   const created = tagNamed(first, "Camera"), labelled = first.document();
   assert.ok(created?.id);
   sync();
-  const lead = labelled.productionTags.find(tag => tag?.id !== created.id)?.id;
-  assert.ok(lead);
-  written(first.commands.changeRegistry({ kind: "move", collection: "tags", id: created.id, before: lead }));
-  sync();
-  assert.notEqual(tagNamed(second, "Camera")?.rank, created.rank);
-  written(first.commands.undo());
-  sync();
-  for (const copy of [first, second]) assert.deepEqual(copy.document().productionTags, labelled.productionTags);
   written(first.commands.undo());
   sync();
   for (const copy of [first, second]) {

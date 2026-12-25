@@ -5,7 +5,7 @@ import type { BrollEntry } from "../../core/production/broll.ts";
 import { peopleOf, personById } from "../../core/production/records.ts";
 import type { Person } from "../../core/production/records.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
-import { cssAttr } from "../common/dom.ts";
+import { cssAttr, isTag } from "../common/dom.ts";
 import { followInPage, followKeys, followTarget, wordsOfRemovedShots } from "./follow-shots.ts";
 import { knownLocations, knownProps } from "./sheet-choices.ts";
 import { boxName, holdBox, onScreen, returnBox, sameName, showStored, typedFrom, whenStored } from "../common/open-boxes.ts";
@@ -67,10 +67,6 @@ export function noteLinks(text: string): string[] {
 export function shotNumberLabel(e: BrollEntry): string {
   if (e.orphaned) return "Orphan";
   return e.shotNumber || "Added here";
-}
-
-export function isTag<K extends keyof HTMLElementTagNameMap>(el: Element, tag: K): el is HTMLElementTagNameMap[K] {
-  return el.tagName.toLowerCase() === tag;
 }
 
 function syncNoteCells(id: string, source: HTMLTextAreaElement, saved: boolean, text = source.value): void {

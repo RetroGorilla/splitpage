@@ -3,6 +3,7 @@ import { formatTimestamp } from "../common/comment-time.ts";
 import { exportToggleOptions } from "../../application/export/registry.ts";
 import { cellsCutText, imagesLeftOutText, sharedMissingPicturesText } from "../../application/export/diagnostics.ts";
 import { slugify } from "../../../shared/text.ts";
+import { addListener } from "../../application/listeners.ts";
 
 let mounted: LocalFileMenuControls | null = null;
 
@@ -219,11 +220,7 @@ async function runExport(action: string | null, leftOutSaid?: boolean) {
 let fileMenuChoiceListeners: ((action: string | null) => void)[] = [];
 
 function onFileMenuChoice(listener: (action: string | null) => void) {
-  fileMenuChoiceListeners.push(listener);
-  return function () {
-    const index = fileMenuChoiceListeners.indexOf(listener);
-    if (index !== -1) fileMenuChoiceListeners.splice(index, 1);
-  };
+  return addListener(fileMenuChoiceListeners, listener);
 }
 
 function noteFileMenuChoice(action: string | null) {

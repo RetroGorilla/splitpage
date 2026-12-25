@@ -18,7 +18,7 @@ import { TAG_CATEGORIES, tagCategory } from "../../core/production/looks.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { rewriteCellsCommand, rewrittenCopies } from "../../application/commands/document-edit.ts";
 import { tagCellsCommand } from "../../application/commands/production-records.ts";
-import { cssAttr } from "../common/dom.ts";
+import { cssAttr, highlightsSupported } from "../common/dom.ts";
 import { idMap } from "../../core/document/id-map.ts";
 import { beatPos } from "../../core/flow/flow.ts";
 import { escapeHtml, withoutLoneSurrogates } from "../../core/document/text-policy.ts";
@@ -197,10 +197,6 @@ function currentMatchRange() {
 
 const FIND_HL = "splitpage-find-match";
 const PRESENT_HL = "splitpage-present-matches";
-
-function highlightsSupported() {
-  return !!(window.CSS && CSS.highlights && window.Highlight);
-}
 
 function revealFindMatch(navigate = true) {
   nativeReplace?.hold?.(findIndex);
@@ -767,18 +763,20 @@ function shutFindBar(): HeldFocus | null {
   releaseEscapeLock?.();
   releaseEscapeLock = null;
   const present = findingInPresent();
-  const bar = document.getElementById("findbar") as HTMLElement;
-  if (present && bar.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
+  const bar = document.getElementById("findbar");
+  if (present && bar?.contains(document.activeElement)) (document.activeElement as HTMLElement).blur();
   stopViewChange?.();
   stopViewChange = null;
-  if (present) (ports as FindPorts).present.setSearching(false);
+  if (present || !bar) (ports as FindPorts).present.setSearching(false);
   (ports as FindPorts).flags.setFindOpen(false);
-  bar.hidden = true;
-  bar.classList.remove("is-present", "is-writer");
+  if (bar) {
+    bar.hidden = true;
+    bar.classList.remove("is-present", "is-writer");
+  }
   presentRanges = [];
   writerMatches = [];
   writerFind = null;
-  restoreFindBar?.();
+  if (bar) restoreFindBar?.();
   restoreFindBar = null;
   paintFindVisuals();
   findMatches = [];
@@ -819,31 +817,7 @@ export function startFind(given: FindPorts): FindControls {
     dispose: function () {
       if (disposed) return;
       disposed = true;
-      if ((document.getElementById("findbar") as HTMLElement)) shutFindBar();
-      else {
-        stopSplitFindChanges?.();
-        stopSplitFindChanges = null;
-        nativeReplace = null;
-        stopWriterFindEvents?.();
-        stopWriterFindEvents = null;
-        writerFind = null;
-        writerMatches = [];
-        restoreFindBar = null;
-        heldFocus = null;
-        releaseEscapeLock?.();
-        releaseEscapeLock = null;
-        stopViewChange?.();
-        stopViewChange = null;
-        given.present.setSearching(false);
-        (ports as FindPorts).flags.setFindOpen(false);
-        findMatches = [];
-        splitMatchHtml = null;
-        splitFindDirty = false;
-        findIndex = -1;
-        findInTags = 0;
-        if (highlightsSupported()) for (const name of [FIND_HL, PRESENT_HL]) CSS.highlights.delete(name);
-        presentRanges = [];
-      }
+      shutFindBar();
       bulkTagCat = null;
       ports = null;
     }
