@@ -13,8 +13,7 @@
 
 open
 
-eval (function(){window.F = window.__splitpageFormats; return !!F;})()
-expect true
+expect (function(){window.F = window.__splitpageFormats; return !!F;})()
 
 # --- a project with every list populated, adopted from a .splitpage file ---
 # The seed has one comment and nothing else, so the starting document is

@@ -14,8 +14,7 @@
 
 open /index.html
 wait document.querySelectorAll('#rows .row').length > 0
-eval (function(){ window.F = window.__splitpageFormats; window.D = window.__desktopTest; window.__docId0 = F.docId(); return !!(F && D); })()
-expect true
+expect (function(){ window.F = window.__splitpageFormats; window.D = window.__desktopTest; window.__docId0 = F.docId(); return !!(F && D); })()
 
 # --- a dropdown under the button, not a drawer -----------------------------
 click #btn-file

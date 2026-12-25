@@ -131,7 +131,7 @@ expect window.__splitpageFormats.state().docId !== window.__idWas
 expect window.fake._lastDocState.fileId === null
 expect window.fake._lastDocState.dirty == false
 expect window.fake._lastDocState.docId === window.__splitpageFormats.state().docId
-expect document.getElementById('btn-save').classList.contains('is-dirty') == false
+expect document.getElementById('btn-save').dataset.dirty === 'false'
 # Esc over it, from a page reopened on top: still the same document
 eval (function(){ window.__newTab.open(); window.__rowsBefore = document.getElementById('rows').innerHTML; return true; })()
 key Escape

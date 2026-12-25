@@ -146,7 +146,8 @@ test("the .docx defines the cue styles once and puts them only on the runs of cu
     assert.ok(isCueStyle(label), "the label run of " + text(line) + " carries a cue style");
     assert.ok(line.every((r) => isCueStyle(r) || /^[()]$/.test(r.textContent) || styleOf(r) === "SplitpageDirection"));
   }
-  assert.ok(lines.filter((l) => !l.some(isCueStyle)).every((l) => !l.some(isCueStyle)));
+  assert.equal(Array.from(doc.getElementsByTagNameNS(W, "r")).filter(isCueStyle).length, lines.flat().filter(isCueStyle).length,
+    "no run outside the script table carries a cue style");
   assert.equal(lines.find((l) => text(l) === "(SFX: door slam)").filter(isCueStyle).map(styleOf)[0], "SplitpageCueDirection");
   assert.ok(lines.some((l) => text(l) === "Music: theme" && !l.some(isCueStyle)), "the same words that were not a cue carry no cue style");
 });

@@ -52,8 +52,7 @@ expect document.getElementById('prompter').hidden == true
 # --- the script arrives: opened as a copy, straight into the prompter ------
 goto /index.html
 wait document.querySelectorAll('#rows .row').length > 0
-eval (function(){ window.F = window.__splitpageFormats; window.P = window.__prompterTest; window.__realFetch = window.fetch; window.__scriptText = JSON.stringify({ title: 'Browser Read', rows: [{ visualText: 'Wide', audioText: 'Alpha bravo charlie delta.' }, { visualText: 'Close', audioText: 'Echo foxtrot golf.' }] }); window.__asked = []; window.fetch = function (u, o) { if (String(u).indexOf('prompter-script/') === 0) { window.__asked.push({ url: String(u), cache: o && o.cache }); return Promise.resolve(new Response(JSON.stringify({ name: 'Read Me.splitpage', text: window.__scriptText }), { status: 200, headers: { 'content-type': 'application/json' } })); } return window.__realFetch.apply(this, arguments); }; return !!(F && P && P.launchFromScript); })()
-expect true
+expect (function(){ window.F = window.__splitpageFormats; window.P = window.__prompterTest; window.__realFetch = window.fetch; window.__scriptText = JSON.stringify({ title: 'Browser Read', rows: [{ visualText: 'Wide', audioText: 'Alpha bravo charlie delta.' }, { visualText: 'Close', audioText: 'Echo foxtrot golf.' }] }); window.__asked = []; window.fetch = function (u, o) { if (String(u).indexOf('prompter-script/') === 0) { window.__asked.push({ url: String(u), cache: o && o.cache }); return Promise.resolve(new Response(JSON.stringify({ name: 'Read Me.splitpage', text: window.__scriptText }), { status: 200, headers: { 'content-type': 'application/json' } })); } return window.__realFetch.apply(this, arguments); }; return !!(F && P && P.launchFromScript); })()
 eval (async function(){ await window.__historyTest.idle(); window.__bodiesBefore = await window.__historyTest.bodyCount(null); return window.__bodiesBefore; })()
 eval P.launchFromScript('ab'.repeat(32)).then(function (r) { window.__launched = r; return r; })
 expect window.__launched === true
@@ -101,8 +100,7 @@ expect !document.getElementById('present-split').classList.contains('has-more')
 expect document.getElementById('menu-present-browser') === null
 
 # --- the desktop end: a document with nowhere to live is not saved ---------
-eval (function(){ window.D = window.__desktopTest; window.fakeP = D.makeFakeBackend(); D.setBackend(window.fakeP); return !!D; })()
-expect true
+expect (function(){ window.D = window.__desktopTest; window.fakeP = D.makeFakeBackend(); D.setBackend(window.fakeP); return !!D; })()
 eval (function(){ window.__noHomeId = window.fakeP._addFile('placeholder.md', ''); return true; })()
 eval D.runMenuCommand('prompter-open-in-browser')
 wait (function(){ var t = document.querySelectorAll('.toast'); for (var i = 0; i < t.length; i++) if (t[i].textContent.indexOf('Save this script first') !== -1) return true; return false; })()
