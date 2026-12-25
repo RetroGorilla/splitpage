@@ -62,7 +62,7 @@ import {
 import { idMap } from "../../core/document/id-map.ts";
 import { normalizeTagName } from "../../core/document/tags.ts";
 import { EDITOR_NAME_MAX } from "../../core/document/fields.ts";
-import { jumpBehavior, setShown } from "../common/motion.ts";
+import { jumpBehavior, restartAnimation, setShown } from "../common/motion.ts";
 import { cleanAuthorName } from "../../core/document/people.ts";
 import { getSavedAuthorName, saveAuthorName } from "../../application/comment-author.ts";
 import { closeFieldPopovers, giveSplitCaretBack, keepSplitCaret } from "./composer-caret.ts";
@@ -569,7 +569,7 @@ function reviseCommentDrafts(): void {
 export function dismissUnsavedComment(box: string | null, record: string | null): void {
   if (!drafts || box === null || record === null) return;
   if (box === "reply-composer") dropCommentState(record, false);
-  drafts.dismiss(box, record);
+  drafts.drop(box, record);
   renderComments();
 }
 
@@ -885,9 +885,7 @@ export function jumpToAnchor(cmtId: string | null) {
     return;
   }
   el.scrollIntoView({ behavior: jumpBehavior(window), block: "center" });
-  el.classList.remove("flash");
-  void el.offsetWidth;
-  el.classList.add("flash");
+  restartAnimation(el, "flash");
 }
 
 export function jumpToComment(cmtId: string | null) {
@@ -910,9 +908,7 @@ export function jumpToComment(cmtId: string | null) {
     const card = document.querySelector<HTMLElement>('.comment-card[data-id="' + safeId(cmtId, "c") + '"]');
     if (!card) return;
     card.scrollIntoView({ behavior: jumpBehavior(window), block: "center" });
-    card.classList.remove("flash");
-    void card.offsetWidth;
-    card.classList.add("flash");
+    restartAnimation(card, "flash");
   }, 30);
 }
 

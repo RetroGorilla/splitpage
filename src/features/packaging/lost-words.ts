@@ -32,7 +32,7 @@ export function createLostWords(document: Document, ports: Pick<PackagingPorts, 
   root.addEventListener("click", function (event) {
     const button = (event.target as Element).closest('[data-action="typed-unsaved-dismiss"]');
     if (!button) return;
-    drafts.dismiss(button.getAttribute("data-box") ?? "", button.getAttribute("data-record") ?? "");
+    drafts.drop(button.getAttribute("data-box") ?? "", button.getAttribute("data-record") ?? "");
     draw();
   });
   draw();

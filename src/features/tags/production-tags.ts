@@ -21,7 +21,7 @@ type TagProductionOwner = ReturnType<ProductionTagPorts["production"]>;
 type TagReadonlyArgs<A extends readonly unknown[]> = { [K in keyof A]: DeepReadonly<A[K]> };
 type TagProductionRead<K extends "entries" | "current" | "recordsPlan"> =
   (...args: TagReadonlyArgs<Parameters<TagProductionOwner[K]>>) => ReturnType<TagProductionOwner[K]>;
-import { plainTagOpen, tagPickMemory } from "./plain-tags.ts";
+import { highlightApiOk, plainTagOpen, tagPickMemory } from "./plain-tags.ts";
 import { tagListItemHtml, tagListMentions, tagListNameHtml, tagListNewHtml } from "./tag-field.ts";
 import { TAG_SHORTCUTS } from "./category-mark.ts";
 import type { TagShortcut } from "./category-mark.ts";
@@ -182,8 +182,6 @@ function hasShortcutChar(s: string) {
   return false;
 }
 
-
-export let tagsInField: ProductionTagPorts["text"]["productionReaders"]["tagsInField"] | null;
 
 export function collectTagsFromRows(rows: readonly ProductionRow[] | null | undefined) {
   return collectTagGroups(rows, (productionReaders as NonNullable<typeof productionReaders>)).map(function (g) {
@@ -509,10 +507,6 @@ const UNTAGGED_HL = "splitpage-untagged";
 let untaggedList: UntaggedMention[] = [];
 export let untaggedSuggestion: UntaggedMention | null = null;
 
-function highlightApiOk() {
-  return !!(window.CSS && CSS.highlights && window.Highlight);
-}
-
 function buildUntaggedIndex(entries: readonly TagCompletion[]): UntaggedIndex | null {
   const names: string[] = [], byName: Record<string, TagCompletion> = Object.create(null);
   entries.forEach(function (e) {
@@ -810,7 +804,6 @@ export function startProductionTags(ports: ProductionTagPorts) {
   sanitizeHtml = ports.text.sanitizeHtml;
   productionReaders = ports.text.productionReaders;
   tagReaders = { cellOf: productionReaders.cellOf, scriptCellOf: ports.text.scriptCellOf };
-  tagsInField = (productionReaders as NonNullable<typeof productionReaders>).tagsInField;
   productionIndex = ports.production;
   cellEditing = ports.editing.cells;
   focusMemory = ports.editing.focus;
@@ -873,7 +866,7 @@ export function startProductionTags(ports: ProductionTagPorts) {
         sharedCommands = null;
         cellOf = inertBody = sanitizeHtml = productionReaders = tagReaders = null;
         productionIndex = cellEditing = focusMemory = breakUndoCoalescing = viewFlags = showToast = randomIds = recordEdits = null;
-        tagsInField = cancelRefresh = null;
+        cancelRefresh = null;
       }
     }
   };

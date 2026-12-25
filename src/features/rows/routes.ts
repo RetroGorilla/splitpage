@@ -1,6 +1,6 @@
 import { safeHref } from "../../core/document/text-policy.ts";
 import { linkOpenedBy } from "../common/link-press.ts";
-import { jumpBehavior } from "../common/motion.ts";
+import { jumpBehavior, restartAnimation } from "../common/motion.ts";
 import { closeRowMenus, fitOpenRowMenu } from "./row-menu.ts";
 import { onFileConflictChoice } from "../common/dialog-focus.ts";
 
@@ -85,9 +85,7 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
     const row = rowIn(rowId);
     if (!row) { ports.gone(); return; }
     row.scrollIntoView({ behavior: jumpBehavior(realm), block: "center" });
-    row.classList.remove("just-merged");
-    void row.offsetWidth;
-    row.classList.add("just-merged");
+    restartAnimation(row, "just-merged");
   }
 
   function linkUnder(e: MouseEvent): Element | null {

@@ -1,4 +1,5 @@
 import type { CellClipboardPorts } from "./ports.ts";
+import { htmlWithoutSpots } from "../common/dom.ts";
 import type { Attachment, AttachedCount, BrollScope, ClipboardPorts, OtherFileAttachment, PasteRequest, Pasted, VideoFileAttachment } from "../../application/commands/clipboard.ts";
 import { ATTACHABLE_FILE, VIDEO_FILE_EXT } from "../../../shared/video-path.ts";
 import type { CellInput, NormalizeOptions, Run } from "../../core/text/runs.ts";
@@ -310,9 +311,7 @@ export function visualPasteComments(html: string, runs: readonly Run[], rowId: s
 }
 
 function liveCellHtml(cellEl: Element) {
-  let html = cellEl.innerHTML;
-  if (html.indexOf("\u200B") !== -1) html = html.replace(/\u200B/g, "");
-  return (ports as CellClipboardPorts).text.storedHtmlFromDom(html);
+  return (ports as CellClipboardPorts).text.storedHtmlFromDom(htmlWithoutSpots(cellEl));
 }
 
 function outsideSelection(cellEl: Element) {

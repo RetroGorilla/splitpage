@@ -34,7 +34,7 @@ import { nextTagStatus, normalizeTagName, tagKey, tagPlaceName } from "../../cor
 import { formatDuration, rowSeconds } from "../../core/production/timing.ts";
 import { ROW_STATUSES, rowStatus, TAG_CATEGORIES, TAG_STATUSES, groupTagsByCategory, tagStatus } from "../../core/production/looks.ts";
 import { cssAttr } from "../common/dom.ts";
-import { jumpBehavior } from "../common/motion.ts";
+import { jumpBehavior, restartAnimation } from "../common/motion.ts";
 import { idMap } from "../../core/document/id-map.ts";
 import { createTagFieldWrites, tagFieldOf } from "./held-fields.ts";
 import { PATH_MAX, cappedLongText, cappedText, escapeHtml, typedText, safeId as safeIdFrom } from "../../core/document/text-policy.ts";
@@ -1286,9 +1286,7 @@ function updateTags(items: readonly PresentedProductionEntry[], change: TagChang
 }
 
 function findTagByKey(key: string | null) {
-  const all = productionEntries();
-  for (let i = 0; i < all.length; i++) if ((all[i] as PresentedProductionEntry).key === key) return all[i];
-  return null;
+  return productionEntries().find(item => item.key === key) ?? null;
 }
 
 interface TagTarget {
@@ -1335,17 +1333,13 @@ export function jumpToTag(rowId: string | null, key: string | null) {
   Array.prototype.forEach.call(row.querySelectorAll(".tag-anchor"), function (el: HTMLElement) {
     if (el.getAttribute("data-tag-cat") !== item.cat.id) return;
     if (normalizeTagName(el.getAttribute("data-tag-name")) !== normalizeTagName(item.name)) return;
-    el.classList.remove("flash");
-    void el.offsetWidth;
-    el.classList.add("flash");
+    restartAnimation(el, "flash");
   });
   if (item.cat.id !== "sound") return;
   Array.prototype.forEach.call(row.querySelectorAll(".audio-cue"), function (el: HTMLElement) {
     const name = (el.textContent || "").replace(/\u200B/g, "").replace(/^\s*(sfx|music)\s*:/i, "");
     if (normalizeTagName(name) !== normalizeTagName(item.name)) return;
-    el.classList.remove("flash");
-    void el.offsetWidth;
-    el.classList.add("flash");
+    restartAnimation(el, "flash");
   });
 }
 
@@ -1984,7 +1978,7 @@ function onTagMenuClick(e: MouseEvent) {
     for (const box of draftBoxes(["#production-panel", "#gear-panel"], draft, true)) {
       box.value = box.defaultValue; box.removeAttribute("data-unsaved");
     }
-    typed().dismiss(draft.box, draft.record);
+    typed().drop(draft.box, draft.record);
     renderProduction();
     return;
   }

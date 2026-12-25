@@ -14,6 +14,7 @@ import { toPlainText } from "../../core/text/projections.ts";
 import { handleDialogKey } from "../common/dialog-focus.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
+import { plural } from "../../../shared/text.ts";
 
 let ports: FileMenuExportPorts | null = null;
 let availabilitySnapshot: { source: DocumentView; document: ExportDocument } | null = null;
@@ -422,8 +423,6 @@ function packingSummary(items: ReturnType<FileMenuExportPorts["preview"]["breakd
   });
   return out.join(" · ");
 }
-
-function plural(n: number, one: string, many?: string) { return n + " " + (n === 1 ? one : (many || one + "s")); }
 
 function listed(parts: string[]) {
   return parts.length < 2 ? parts.join("") : parts.slice(0, -1).join(", ") + " and " + parts[parts.length - 1];

@@ -3,7 +3,7 @@ import { rowIndexOf } from "../../core/document/rows.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { cssAttr } from "../common/dom.ts";
 import { localFileLabel, LOCAL_FILE_BROWSER_GUIDANCE, sharedMediaLink, slotPoster } from "../common/gallery.ts";
-import { formatVideoLength } from "../../../shared/text.ts";
+import { formatVideoLength, plural } from "../../../shared/text.ts";
 import { embeddableVideo } from "../../../shared/video-embed.ts";
 
 import type { UndoHold } from "../../application/editing/undo-control.ts";
@@ -131,8 +131,6 @@ function shownAtOrBefore(shown: readonly number[], sel: number): number {
   for (const i of shown) if (i <= sel) at = i;
   return at;
 }
-
-function plural(n: number, one: string) { return n + " " + one + (n === 1 ? "" : "s"); }
 
 function paint(followSelection = false) {
   const active = view as GalleryView;

@@ -20,11 +20,11 @@ export interface PackagingBoard {
 
 const FONT_FALLBACK = "sans-serif";
 
-export function shownLayers(thumb: PackagingThumbnail): { readonly names: string[]; readonly marks: Mark[] } {
+export function shownLayers(thumb: PackagingThumbnail, skip?: string): { readonly names: string[]; readonly marks: Mark[] } {
   const names: string[] = [], marks: Mark[] = [];
   Object.keys(thumb.layers).forEach(function (key) {
     const layer = thumb.layers[key];
-    if (!layer || !layerShown(thumb, key)) return;
+    if (!layer || key === skip || !layerShown(thumb, key)) return;
     names.push(layer.by);
     marks.push(...layer.marks);
   });

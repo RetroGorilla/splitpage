@@ -1091,14 +1091,10 @@ export function updateToolbarState(cellEl: Element): void {
   const toolbar = wrap.querySelector(".mini-toolbar");
   if (!toolbar) return;
   const model = toolbar.querySelector('[data-cmd="bold"]') ? cellFormatState(cellEl) : null;
-  ["bold", "italic", "underline", "strikeThrough"].forEach(function (cmd) {
+  ["bold", "italic", "underline", "strikeThrough", "highlight", "direction"].forEach(function (cmd) {
     const btn = toolbar.querySelector('[data-cmd="' + cmd + '"]');
     if (btn) btn.classList.toggle("is-active", !!(model && model[cmd]));
   });
-  const hiBtn = toolbar.querySelector('[data-cmd="highlight"]');
-  if (hiBtn) hiBtn.classList.toggle("is-active", !!(model && model.highlight));
-  const dirBtn = toolbar.querySelector('[data-cmd="direction"]');
-  if (dirBtn) dirBtn.classList.toggle("is-active", !!(model && model.direction));
 }
 
 export function handleToolbarCmd(btn: Element, cellOverride?: HTMLElement, wrapOverride?: Element): void {

@@ -648,7 +648,7 @@ function chooseCategory(cat: string | null): boolean {
   if (cellEl) maybeOpenPlainTag({ inputType: "insertText", data: ":" }, cellEl);
   return true;
 }
-function highlightApiOk() {
+export function highlightApiOk() {
   return !!(window.CSS && CSS.highlights && window.Highlight);
 }
 
