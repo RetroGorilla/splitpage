@@ -69,7 +69,23 @@ test("a real child's exit code and both its streams are read", async () => {
   assert.match(lines.join("\n"), /to stderr/);
 });
 
+test("a gate that is killed or cannot start counts as failed", async () => {
+  const lines = [];
+  const print = (line) => lines.push(line);
+  const killed = { name: "killed", args: ["-e", "process.kill(process.pid, 'SIGKILL'); setInterval(() => {}, 1000);"], memory: 0 };
+  assert.equal(await runGates({ gates: [killed], print }), 1);
+  assert.match(lines.join("\n"), /FAILED killed \(exit code [1-9]/);
+  assert.equal(await runGates({ repo: join(REPO, "no-such-folder"), gates: [{ name: "lost", args: ["-e", "0"], memory: 0 }], print }), 1);
+  assert.match(lines.join("\n"), /FAILED lost/);
+});
+
+test("memory a finished gate held is free for the next ones", async () => {
+  const { most } = await harness([gate("a", 4 * GB), gate("b", 2 * GB), gate("c", 2 * GB)], { free: 6 * GB });
+  assert.equal(most.count, 2);
+});
+
 test("every gate names a tool that exists, and each npm check script is covered", () => {
+  assert.deepEqual(GATES.map((g) => g.name).filter((name) => name === "lint:changed" || name === "code-map"), ["lint:changed", "code-map"]);
   for (const g of GATES) assert.ok(existsSync(join(REPO, g.args[0])), g.args[0]);
   const scripts = Object.entries(JSON.parse(readFileSync(join(REPO, "package.json"), "utf8")).scripts);
   const tools = scripts.filter(([name]) => name.startsWith("check:") || name === "typecheck").map(([, command]) => command.replace(/^node /, ""));

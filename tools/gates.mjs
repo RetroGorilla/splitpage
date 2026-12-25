@@ -8,7 +8,7 @@ const RESERVED_MEMORY = 2 * GB;
 
 export const GATES = [
   { name: "typecheck", args: ["tools/typecheck.mjs"], memory: 3 * GB },
-  { name: "lint:changed", args: ["tools/lint-changed.mjs"], memory: 2 * GB },
+  { name: "lint:changed", args: ["tools/lint-changed.mjs"], memory: 4 * GB },
   { name: "check:deps", args: ["tools/dep-report.mjs"], memory: GB },
   { name: "check:comments", args: ["tools/comment-gate.mjs"], memory: GB },
   { name: "check:size", args: ["tools/size-gate.mjs"], memory: GB / 2 },
@@ -45,7 +45,7 @@ export async function runGates({ repo = REPO, gates = GATES, free = freemem(), r
     const { gate, code, output, seconds } = await Promise.race(running.values());
     running.delete(gate);
     used -= gate.memory;
-    print(`${code === 0 ? "ok    " : "FAILED"} ${gate.name} (${seconds.toFixed(1)} s)`);
+    print(`${code === 0 ? "ok    " : "FAILED"} ${gate.name} (${code === 0 ? "" : `exit code ${code}, `}${seconds.toFixed(1)} s)`);
     if (code !== 0) { failed.push(gate.name); print(output.trimEnd()); }
     else {
       const warnings = output.split(/\r?\n/).filter((line) => /^\s*warning:/i.test(line)).length;
