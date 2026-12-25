@@ -304,6 +304,8 @@ test("the prompter can open in a browser only when the attached desktop app offe
   assert.equal(canOpenPrompterInBrowser(), false);
   useDesktopForTest({ openPrompterInBrowser: () => Promise.resolve(null as unknown as MalformedDesktopReply) });
   assert.equal(canOpenPrompterInBrowser(), true);
+  useDesktopForTest({ readFile: () => new Promise<never>(() => {}) });
+  assert.equal(canOpenPrompterInBrowser(), false);
   restoreDesktop();
 });
 

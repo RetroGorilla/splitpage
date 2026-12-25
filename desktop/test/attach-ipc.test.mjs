@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { junction } from "./support.mjs";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -13,8 +15,6 @@ const { createBundleJobs } = require(path.join(here, "..", "bundle-jobs.ts"));
 const bundleFiles = require(path.join(here, "..", "..", "shared", "video-embed.ts"));
 const { ATTACHABLE_FILE, openableVideoPath } = bundleFiles;
 
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
 const WIN = process.platform === "win32";
 
 function scratch() {
@@ -37,10 +37,6 @@ function scratch() {
     folder: path.join(dir, "Episode 12 files"),
     done: () => fs.rmSync(dir, { recursive: true, force: true })
   };
-}
-
-function junction(target, at) {
-  try { fs.symlinkSync(target, at, "junction"); return true; } catch { return false; }
 }
 
 function shellIpc({ source = null, grants = [] } = {}) {
@@ -271,16 +267,3 @@ test("a name with an alternate data stream is never granted", async () => {
     assert.equal(ipc.videoFileGrants.size, 0);
   } finally { s.done(); }
 });
-
-const failures = [];
-for (const c of cases) {
-  try {
-    await c.fn();
-    console.log("ok   " + c.name);
-  } catch (e) {
-    failures.push(c.name);
-    console.log("FAIL " + c.name + "\n     " + (e && e.stack ? e.stack : e));
-  }
-}
-console.log("\n" + (cases.length - failures.length) + "/" + cases.length + " passed");
-if (failures.length) process.exitCode = 1;

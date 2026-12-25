@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { after, test } from "node:test";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -8,6 +9,7 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { compileFixtures } from "../../tools/ts-fixtures.mjs";
+import { walk } from "./support.mjs";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -38,24 +40,7 @@ const jpeg = () => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), crypto.
 const gif = () => Buffer.concat([Buffer.from("GIF89a", "latin1"), crypto.randomBytes(32)]);
 const webp = () => Buffer.concat([Buffer.from("RIFF"), Buffer.from([0, 0, 0, 0]), Buffer.from("WEBPVP8 "), crypto.randomBytes(32)]);
 
-function walk(dir) {
-  const out = [];
-  (function go(d) {
-    let names;
-    try { names = fs.readdirSync(d); } catch { return; }
-    for (const n of names) {
-      const p = path.join(d, n);
-      out.push(path.relative(dir, p));
-      if (fs.statSync(p).isDirectory()) go(p);
-    }
-  })(dir);
-  return out.sort();
-}
-
-const cases = [];
-function test(name, fn) {
-  cases.push({ name, fn });
-}
+after(() => { try { fs.rmSync(ROOT, { recursive: true, force: true }); } catch { } });
 
 test("init creates FORMAT \"1\" and sha256/, and is repeatable", () => {
   const dir = freshDir();
@@ -330,22 +315,3 @@ test("a transient body read error rejects without deleting the stored image", as
   assert.ok((await fsp.readFile(blocked)).equals(bytes));
   assert.equal(await s.get("f".repeat(64)), null);
 });
-
-const failures = [];
-for (const c of cases) {
-  try {
-    await c.fn();
-    console.log(`ok   - ${c.name}`);
-  } catch (err) {
-    failures.push(c.name);
-    console.log(`FAIL - ${c.name}\n       ${String((err && err.stack) || err).split("\n").slice(0, 8).join("\n       ")}`);
-  }
-}
-
-try { fs.rmSync(ROOT, { recursive: true, force: true }); } catch { }
-
-if (failures.length) {
-  console.log(`\n${failures.length} FAILED of ${cases.length}`);
-  process.exit(1);
-}
-console.log(`\nALL PASS (${cases.length} cases)`);
