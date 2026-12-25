@@ -15,8 +15,7 @@ const { restoreDesktop, useDesktopForTest } = await import("../../../../src/adap
 const { openBrollPanel } = await import("../../../../src/features/broll/panel.ts");
 
 before(async () => {
-  localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-  await bootApp();
+  await bootApp(undefined, { onboarded: true });
   const { localFilesOwner } = await import("../../../../src/bootstrap/wiring/local-files.ts");
   await localFilesOwner().tryResumeLastProject();
 });

@@ -2,8 +2,7 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 
-window.localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 const { currentDocument, liveSession } = await import("../bootstrap/wiring/session-owner.ts");
 const { documentTransitions } = await import("../bootstrap/wiring/transition-owners.ts");
 const { tagPanelState } = await import("../bootstrap/wiring/ports/production.ts");

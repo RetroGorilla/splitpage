@@ -23,10 +23,7 @@ const docId = "d" + "a".repeat(32);
 
 before(async () => {
   Reflect.set(globalThis, "SPLITPAGE_COLLAB_UI", true);
-  localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-  await bootApp();
-  window.Element.prototype.scrollBy = () => {};
-  window.Element.prototype.scrollIntoView = () => {};
+  await bootApp(undefined, { onboarded: true });
   await finishStartup();
 });
 

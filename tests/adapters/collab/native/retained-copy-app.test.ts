@@ -177,8 +177,7 @@ test("join uses the current picture references and export lists a later missing 
 });
 
 before(async () => {
-  localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-  await bootApp();
+  await bootApp(undefined, { onboarded: true });
   await finishStartup();
 });
 after(closeApp);

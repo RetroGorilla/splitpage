@@ -16,8 +16,7 @@ import { serverHarness } from "./server-harness.ts";
 
 before(async () => {
   Reflect.set(globalThis, "SPLITPAGE_COLLAB_UI", true);
-  localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-  await bootApp();
+  await bootApp(undefined, { onboarded: true });
   const { localFilesOwner } = await import("../../../../src/bootstrap/wiring/local-files.ts");
   await localFilesOwner().tryResumeLastProject();
 });
