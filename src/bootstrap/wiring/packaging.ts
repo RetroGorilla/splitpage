@@ -18,7 +18,7 @@ import { documentReader } from "./ports/document.ts";
 import { edits, notifiedUndo } from "./ports/editing.ts";
 import { clipboard, notices } from "./ports/effects.ts";
 import { ids } from "./ports/identity.ts";
-import { pictures } from "./ports/pictures.ts";
+import { pictureArrivals, pictures } from "./ports/pictures.ts";
 import { ownership } from "./ports/saving.ts";
 import { screen } from "./ports/screen.ts";
 import { sharedRecordCommands } from "./ports/shared-commands.ts";
@@ -79,6 +79,7 @@ const packagingPictures: PackagingPorts["pictures"] = {
   internDataUrl: pictures.internDataUrl,
   urlFor: pictures.urlFor,
   ensureBytes: pictures.ensureBytes,
+  onArrived: pictureArrivals.subscribe,
   store: (picture) => {
     const native = nativeEditorRecords();
     if (native) return native.storePicture(picture);

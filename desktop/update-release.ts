@@ -156,7 +156,30 @@ function startDetached(spawn: DetachedSpawn, file: string) {
   child.unref();
 }
 
-export type { startDetached, DEFAULT_UPDATE_API, hasReleaseAssets, compareVersions, isAllowedDownloadHost, isAllowedDownloadHop, isAllowedReleaseUrl, pickUpdateAsset, findChecksumsAsset, checksumFor };
+type OpenWhileQuitting = {
+  app: { quit: () => void; releaseSingleInstanceLock: () => void };
+  shell: { openPath: (file: string) => Promise<string> };
+  dialog: { showErrorBox: (title: string, content: string) => void };
+};
+
+function openWhileQuitting(event: { preventDefault: () => void }, { app, shell, dialog }: OpenWhileQuitting, installer: string) {
+  event.preventDefault();
+  // why: an AppImage opened while this app holds the single-instance lock would find it taken and quit
+  app.releaseSingleInstanceLock();
+  // why: openPath tells a failure only in its answer, and an answer that never comes must not keep the app open
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const outOfTime = new Promise<string>((resolve) => { timer = setTimeout(() => resolve(""), 5000); });
+  void Promise.race([shell.openPath(installer), outOfTime]).catch((error: unknown) => String(error)).then((failure) => {
+    clearTimeout(timer);
+    // why: the answer can come while Electron is still inside will-quit, where it ignores a quit
+    setImmediate(() => {
+      if (failure) dialog.showErrorBox("Could not open the update", failure + "\n\nThe downloaded installer is at:\n" + installer);
+      app.quit();
+    });
+  });
+}
+
+export type { openWhileQuitting, startDetached, DEFAULT_UPDATE_API, hasReleaseAssets, compareVersions, isAllowedDownloadHost, isAllowedDownloadHop, isAllowedReleaseUrl, pickUpdateAsset, findChecksumsAsset, checksumFor };
 
 module.exports = {
   DEFAULT_UPDATE_API,
@@ -168,5 +191,6 @@ module.exports = {
   pickUpdateAsset,
   findChecksumsAsset,
   checksumFor,
-  startDetached
+  startDetached,
+  openWhileQuitting
 };

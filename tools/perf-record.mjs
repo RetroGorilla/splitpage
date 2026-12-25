@@ -672,7 +672,7 @@ export function report(results, env, when) {
     ...(images.length ? [
       `## Image-heavy load and merge (${IMAGE_TRIALS} trials each, ms)`,
       "",
-      "Each trial uses pictures no earlier trial has seen. Open is `openFile` on a .splitpage whose comment bodies hold the pictures as data URLs, until the frame after it. Load from IndexedDB is `ensureBytes` for the pictures of an earlier open, on a freshly loaded page, so the registry reads them back from the store. Merge is a hosted pull of a document that adds ten new pictures, into a document that added ten others (`noteRev`, fetch stubbed to answer from memory), until the frame after it.",
+      "Each trial uses pictures no earlier trial has seen. Open is `openFile` on a .splitpage whose comment bodies hold the pictures as data URLs, until the frame after it. Load from IndexedDB is `ensureBytes` for the pictures of an earlier open, on a freshly loaded page, so the registry reads them back from the store. Merge is a save that finds the file changed on disk, to a document that adds ten new pictures, into a document that added ten others, through the file merge and its review (both confirmed by the tool), until the frame after it.",
       "",
       "| Case | Pictures | Trials | First | Median |",
       "| --- | --- | --- | --- | --- |",

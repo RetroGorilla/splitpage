@@ -128,6 +128,7 @@ wait P().pairs.length === 1 && P().pairs[0].thumb === P().thumbnails[2].id && P(
 wait document.querySelector('#workspace .pk-pair .pk-pair-id').textContent === 'C2' && document.querySelector('#workspace .pk-keep').textContent === 'Already kept'
 wait document.querySelector('#workspace .pk-tile:nth-child(3) .pk-tile-kept').textContent === '1 kept'
 wait document.querySelector('#workspace .pk-pair .pk-pair-thumb').src === document.querySelector('#workspace .pk-tile:nth-child(3) .pk-tile-media img').src
+expect (function(){ var i = document.querySelector('#workspace .pk-pair .pk-pair-thumb'); i.hidden = true; var w = i.getBoundingClientRect().width, v = getComputedStyle(i).visibility; i.hidden = false; return Math.abs(w - 64) < 0.5 && v === 'hidden'; })()
 expect document.querySelector('#workspace [data-act="copy-ready"]').disabled === true
 click #workspace .pk-pair [data-act="ready"]
 wait P().pairs[0].ready === true && document.querySelector('#workspace .pk-pair [data-act="ready"]').getAttribute('aria-pressed') === 'true'
