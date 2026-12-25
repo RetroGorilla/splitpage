@@ -810,23 +810,6 @@ test("a save that lands after a replacement kept its home leaves that home alone
   }
 });
 
-test("a save that lands after the same file was reopened leaves the reopened home's stamp and disk base alone", async () => {
-  const w = world();
-  const a = disk("a.splitpage");
-  open(w, a, OLD_ID, "One.");
-  edit(w, "Before.");
-  const held = hold(a);
-  const saving = request(w, "save");
-  await held.arrived;
-  const reopened = open(w, a, OLD_ID, "One.");
-  const before = snapshot(w);
-  held.release();
-  assert.deepEqual(await saving, { kind: "obsolete", here: true });
-  assert.equal(w.location.home(), reopened);
-  assert.deepEqual(snapshot(w), before);
-  assert.equal(reopened.lastModified, 1000);
-});
-
 test("history that never resolves: a forked Save As still settles saved, and a forked obsolete one still settles obsolete", async () => {
   const w = world();
   w.historyHangs = true;

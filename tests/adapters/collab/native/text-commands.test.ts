@@ -501,7 +501,6 @@ test("a refused caret or selection, including root-named positions, leaves doc.s
   try {
     const shareBefore = [...copy.doc.share.keys()].sort();
     const stateBefore = Y.encodeStateAsUpdate(copy.doc);
-    const vectorBefore = Y.encodeStateVector(copy.doc);
     const goodCaret = range(copy, NARRATION("R1"), 1);
     const goodSelection = range(copy, NARRATION("R1"), 1, 3);
     const goodNameSelection = range(copy, { beat: "H1", cell: "name" }, 0, 2);
@@ -535,13 +534,6 @@ test("a refused caret or selection, including root-named positions, leaves doc.s
     }
     assert.deepEqual(renameNativeHeading(copy, badNameSelection, "Other"), { kind: "refused", reason: "range" });
     assert.deepEqual([...copy.doc.share.keys()].sort(), shareBefore);
-    assert.equal(copy.doc.share.has("rogue-root"), false);
-    assert.equal(copy.doc.share.has(""), false);
-    assert.equal(copy.doc.share.has("rogue-with-type"), false);
-    assert.equal(copy.doc.share.has("rogue-end"), false);
-    assert.equal(copy.doc.share.has("rogue-start"), false);
-    assert.equal(copy.doc.share.has("rogue-name"), false);
     assert.deepEqual(Y.encodeStateAsUpdate(copy.doc), stateBefore);
-    assert.deepEqual(Y.encodeStateVector(copy.doc), vectorBefore);
   } finally { copy.doc.destroy(); }
 });

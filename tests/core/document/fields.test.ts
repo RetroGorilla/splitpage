@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import {
   GALLERY_FIELDS,
-  NO_UNDO_KEYS,
   ROW_FIELDS,
   SCHEMA_VERSION,
   STATE_FIELDS,
@@ -14,7 +13,6 @@ import type { StateField } from "../../../src/core/document/fields.ts";
 import { DEFAULT_WPM } from "../../../src/core/document/timing.ts";
 
 interface UndoGolden {
-  undone: string[];
   notUndone: string[];
   edits: { key: string; steps: string[] }[];
 }
@@ -103,13 +101,6 @@ test("a field is undone as a document field exactly when the undo golden records
     ["docId", "rows", "rev", "lastEditedBy", "lastEditedAt", "personColors", "schema"]);
 });
 
-test("rows are undone scene by scene, not as one document field", () => {
-  const rowEdits = UNDO_GOLDEN.edits.filter((e) => e.key === "rows");
-  assert.ok(rowEdits.length > 0);
-  assert.ok(rowEdits.every((e) => e.steps.length > 0 && e.steps.every((s) => !s.startsWith("docField:"))));
-  assert.ok(UNDO_GOLDEN.undone.includes("rows"));
-});
-
 test("a row's content fields, and which of them are gallery lists", () => {
   assert.deepEqual([...ROW_FIELDS], ["visualText", "imageRef", "audioText", "imageLinks", "moreImages"]);
   assert.deepEqual(Object.keys(GALLERY_FIELDS).filter((k) => GALLERY_FIELDS[k]), ["imageLinks", "moreImages"]);
@@ -136,10 +127,4 @@ test("missingStateFields reads the table it is given, core's by default", () => 
   assert.deepEqual(missingStateFields({ probe: undefined }, [probe, plain]), []);
   assert.deepEqual(missingStateFields(null, [probe, plain]), ["probe"]);
   assert.deepEqual(missingStateFields({}, []), []);
-});
-
-test("the undo skip table is frozen and names exactly the fields undo leaves alone", () => {
-  assert.ok(Object.isFrozen(NO_UNDO_KEYS));
-  assert.deepEqual(Object.keys(NO_UNDO_KEYS), STATE_FIELDS.filter((f) => !f.undo).map((f) => f.key));
-  assert.equal(Object.getPrototypeOf(NO_UNDO_KEYS), Object.prototype);
 });

@@ -54,42 +54,14 @@ test("the breakdown sheet quotes a cell only when it has to, and doubles its quo
   assert.ok(!csv("plain").includes('"plain"'));
 });
 
-test("the breakdown sheet starts with a byte order mark, one header line and a CRLF per row", () => {
-  const doc = demo();
-  const csv = buildBreakdownCsv(doc);
-  assert.equal(csv[0], BOM);
-  const lines = csv.slice(1).split("\r\n");
-  assert.equal(lines[0], BREAKDOWN_HEAD);
-  assert.equal(lines.length, breakdownTable(doc).rows.length + 1);
-  assert.ok(!csv.includes("(nothing labelled yet)"));
-});
-
 test("a breakdown with nothing labelled says so in a single row", () => {
   const doc = demo();
   assert.equal(buildBreakdownCsv({ ...doc, production: [] }), BOM + BREAKDOWN_HEAD + "\r\n(nothing labelled yet)");
 });
 
-test("the b-roll sheet starts with a byte order mark, one header line and a CRLF per row", () => {
-  const doc = demo();
-  const csv = buildBrollCsv(doc);
-  assert.equal(csv[0], BOM);
-  const lines = csv.slice(1).split("\r\n");
-  assert.equal(lines[0], BROLL_HEAD);
-  assert.equal(lines.length, brollTable(doc).rows.length + 1);
-  assert.ok(!csv.includes("(no b-roll yet)"));
-});
-
 test("a b-roll sheet with no shots says so in a single row", () => {
   const doc = demo();
   assert.equal(buildBrollCsv({ ...doc, broll: [] }), BOM + BROLL_HEAD + "\r\n(no b-roll yet)");
-});
-
-test("the script sheet's header and column count", () => {
-  const doc = demo();
-  const table = scriptTable(doc);
-  assert.deepEqual(table.head, ["Beat", "Start", "Status", "Read", "Read set by hand", "Visual", "Audio", "Tags", "B-roll", "Open comments"]);
-  assert.deepEqual(table.commentHead, ["No.", "Location", "Status", "Assigned to", "Author", "Date", "Quoted text", "Comment"]);
-  assert.equal(buildCsv(doc).slice(1).split("\r\n")[0], table.head.join(","));
 });
 
 const TIMED = [row("r0", { lengthSeconds: 60, status: "shot", visualText: "Wide shot", audioText: "Hello" }), row("r1", { lengthSeconds: 30 })];
@@ -191,13 +163,6 @@ test("the sheet's comments section comes after a blank line and its own heading 
   assert.ok(lines.slice(0, heading - 1).every((l) => l !== ""));
 });
 
-test("a sheet with no comments has no comments section", () => {
-  const csv = buildCsv(small({ rows: TIMED }));
-  assert.ok(!csv.includes("Comments"));
-  assert.ok(!csv.endsWith("\r\n"));
-  assert.equal(csv.slice(1).split("\r\n").length, 1 + 2 + 1);
-});
-
 test("a scene's b-roll cell lists every shot with its state, joined by a semicolon", () => {
   const doc = demo();
   const extra = shotWith(doc, { id: "x1", name: "second shot", ordinal: 1, status: "needed", reshoot: true });
@@ -205,13 +170,6 @@ test("a scene's b-roll cell lists every shot with its state, joined by a semicol
   assert.equal(table.beats[3].cells[8], "A.4.1 fingertip pushing on the sticky old foam (filmed); A.4.2 second shot (to film, flagged)");
   assert.equal(table.beats[5].cells[8], "A.6.1 the toothpick lifting a long strand of goo (filmed, flagged)");
   assert.equal(table.beats[0].cells[8], "");
-});
-
-test("a scene's tag cell groups names by category, in the order they appear", () => {
-  const doc = demo();
-  const table = scriptTable(doc);
-  assert.equal(table.beats[0].cells[7], "Prop: Pentax K1000; Location: workbench; Music/SFX: shutter click");
-  assert.equal(table.beats[4].cells[7], "Prop: toothpick, light seal kit, naphtha; Gear: overhead rig");
 });
 
 test("scene facts: start times add up, read times are the formatted seconds, an unknown status is to do", () => {

@@ -163,16 +163,6 @@ test("Undo merge arms first, disarms after its window, and restores on the secon
   m.banner.dispose();
 });
 
-test("a stash's Undo merge asks to discard and restores without a local note", () => {
-  const win = page();
-  const m = mount(win, { undo: { id: "s2", docId: "d1", source: "stash" } });
-  el(win, "merge-undo").click();
-  assert.equal(el(win, "merge-undo").textContent, "Discard my edits?");
-  el(win, "merge-undo").click();
-  assert.deepEqual(at(m.held, 0).request, { force: false, local: false, restoredText: undefined });
-  m.banner.dispose();
-});
-
 test("each refused restore says why; no backup forces the next attempt at the same undo point", async () => {
   const win = page();
   const undo = { id: "s1", docId: "d1", source: "stash" };

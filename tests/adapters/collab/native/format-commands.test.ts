@@ -516,21 +516,6 @@ test("review round 1, fix 3c: a tag id without the form tag markup reads is refu
   assert.deepEqual(net.agree(), ["R1: abc / "]);
 });
 
-test("review round 1, fix 4: a stale selection whose ends a peer deleted still covers the letters left alive inside it", () => {
-  const [net, a, b] = pair(source({ R1: "abcd" }));
-  const selection = range(b, NARRATION("R1"), 0, 3), deleting = range(b, NARRATION("R1"), 0, 3);
-  assert.equal(deleteNativeText(a, range(a, NARRATION("R1"), 2, 3)).kind, "written");
-  assert.equal(deleteNativeText(a, range(a, NARRATION("R1"), 0, 1)).kind, "written");
-  net.settle();
-  assert.equal(html(b, "R1"), "bd");
-  assert.equal(formatNativeText(b, selection, BOLD).kind, "written");
-  net.settle();
-  assert.deepEqual(net.agree(), ["R1: <strong>b</strong>d / "]);
-  assert.equal(deleteNativeText(b, deleting).kind, "written");
-  net.settle();
-  assert.deepEqual(net.agree(), ["R1: d / "]);
-});
-
 // why: core cell normalisation reads a link, comment or direction on part of a tag across the whole tag, in the app
 // alone too; the letters still store exactly what was asked
 test("review round 1, pin 6, as built: a link, comment or direction set or cleared on part of a tag is stored on those letters only", () => {

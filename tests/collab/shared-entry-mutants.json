@@ -41,12 +41,6 @@
       "replace": "{ resumed: true, automatic });"
     },
     {
-      "label": "merge snapshot restore asks history before refusing shared mode",
-      "file": "src/application/session/session-merge.ts",
-      "find": "  opts = opts || {};\n  if (historyRefused()) return \"refused\";",
-      "replace": "  opts = opts || {};"
-    },
-    {
       "label": "draft recovery tries its restore while shared",
       "file": "src/application/recovery/drafts.ts",
       "find": "outcome = draftEntryRefused() ? \"kept\" : await runDraftRestore(t, protection);",
@@ -446,7 +440,7 @@
       "find": "lastFileResume: entryRead(() => sharedSession() ? SHARED_RESUME : AVAILABLE)",
       "replace": "lastFileResume: () => sharedSession() ? SHARED_RESUME : AVAILABLE",
       "tests": [
-        "tests/bootstrap/shared-entry-switch-auto.test.ts"
+        "tests/bootstrap/shared-entry-inventory-enter.test.ts"
       ]
     },
     {
@@ -473,7 +467,8 @@
       "find": "  opts = opts || {};\n  if (historyRefused()) return \"refused\";",
       "replace": "  opts = opts || {};",
       "tests": [
-        "tests/bootstrap/shared-entry-inventory-enter.test.ts"
+        "tests/bootstrap/shared-entry-inventory-enter.test.ts",
+        "tests/bootstrap/shared-entry-refusals.test.ts"
       ]
     },
     {

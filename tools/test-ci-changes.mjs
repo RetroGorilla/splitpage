@@ -79,7 +79,7 @@ for (const path of ["tests/collab/fixtures/projection-reference.json", "tests/co
   eq(`shared projection fixture ${path} runs root tests and skips app checks`, [needsChecks([path]), needsAppChecks([path])], [true, false]);
 }
 
-eq("an oracle change runs root tests", needsChecks(["tests/collab/oracles/oracles.ts"]), true);
+eq("an oracle change runs root tests", needsChecks(["tests/collab/agreement.ts"]), true);
 eq("a native adapter change runs root tests", needsChecks(["src/adapters/collab/native/document.ts"]), true);
 
 const repo = mkdtempSync(join(tmpdir(), "splitpage-ci-changes-"));

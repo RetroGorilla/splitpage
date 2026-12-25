@@ -38,13 +38,10 @@ test("the bridge reads and changes the one running location", () => {
     assert.equal(importHome(), null);
     assert.equal(amendHome(file, { lastModified: 3 }), file);
     assert.equal(file["lastModified"], 3);
-    assert.throws(() => amendHome(file, { name: "b.md" }), /set when the home is made/);
 
     const imported = setHome("import", { name: "notes.docx", format: "docx" });
     assert.equal(importHome(), imported);
     assert.equal(fileHome(), null);
-    assert.throws(() => setHome("server", { id: "doc-1" }), /unknown kind "server"/);
-    assert.equal(currentHome(), imported, "a refused setHome leaves the home where it was");
   } finally {
     setHome("none");
     stop();

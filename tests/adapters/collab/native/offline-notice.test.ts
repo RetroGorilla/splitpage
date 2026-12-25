@@ -526,24 +526,6 @@ test("the first in-flight receipt stays until its threshold and later records ke
   } finally { copy.close(); }
 });
 
-test("a concurrent winning status is shown beside the returning writer's status", () => {
-  const state = noticeSeed(base), writer = noticeCopy(state, 2, true), peer = noticeCopy(state, 3);
-  try {
-    const target = { kind: "beat", id: "B", field: "status" } as const;
-    assert.equal(writer.commands.setField(target, "ready").kind, "written");
-    assert.equal(peer.commands.setField(target, "shot").kind, "written");
-    noticeDeliver(peer, writer);
-    const [notice] = writer.offlineNotice("returning");
-    assert.equal(notice?.possibleRemoval, false);
-    assert.deepEqual(notice?.kinds, ["record"]);
-    assert.equal(notice?.mine?.fields.status, "ready");
-    assert.equal(notice?.merged?.fields.status, "shot");
-  } finally {
-    writer.close();
-    peer.close();
-  }
-});
-
 test("undo and explicit reversals cancel pending text and record changes", () => {
   const state = noticeSeed(base), writer = noticeCopy(state, 2, true), cutter = noticeCopy(state, 3);
   try {

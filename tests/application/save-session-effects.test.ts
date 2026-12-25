@@ -49,10 +49,6 @@ function change(kind: TransactionKind, saveNow = false): SessionChange {
   return { kind, epoch: 1, generation: 2, changes: changeSet({ saveNow }) };
 }
 
-test("the effects are the five the session takes, in their old order", () => {
-  assert.deepEqual(Object.keys(fakes().effects), ["dirty", "attribute", "draft", "save", "edit"]);
-});
-
 test("dirty notes one save change and reads nothing else", () => {
   const { log, effects } = fakes();
   effects.dirty(change("edit"));

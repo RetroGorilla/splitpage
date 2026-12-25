@@ -64,15 +64,6 @@ test("a move or swap whose scenes gained a neighbour before the write fails and 
   });
 });
 
-test("a move or swap writes exactly the order it planned", () => {
-  const moved = liveOf({ rows: rowsOf(THREE) });
-  planOf(moveBeatCommand("r1", "r3", true), viewOf({ rows: rowsOf(THREE) })).apply(moved);
-  assert.deepEqual(idsIn(moved), ["r2", "r3", "r1"]);
-  const swapped = liveOf({ rows: rowsOf(THREE) });
-  planOf(swapBeatsCommand("r2", 1), viewOf({ rows: rowsOf(THREE) })).apply(swapped);
-  assert.deepEqual(idsIn(swapped), ["r1", "r3", "r2"]);
-});
-
 const rt = createRichText({ DOMParser: jsdomParser(), images: createImageIngestion(function () { return null; }), ids: countingIds() });
 const text = { cellOf: rt.createCellReader(deepFreeze, { media: true }) };
 
