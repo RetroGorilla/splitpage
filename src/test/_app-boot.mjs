@@ -2,6 +2,7 @@ import "./_dom.mjs";
 import { getEditorName } from "../bootstrap/wiring/preferences-owner.ts";
 import "fake-indexeddb/auto";
 import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
 import { checksumText } from "../../shared/text.ts";
 import { startupReady } from "../application/startup-signal.ts";
 import { currentDocument, projectedSession, onDocumentReplaced } from "../bootstrap/wiring/session-owner.ts";
@@ -161,4 +162,10 @@ export async function rewireRunningApp(overrides) {
   app.stopApp();
   app.startApp(await rewireApp(overrides));
   await startupReady();
+}
+
+export function need(selector) {
+  const found = document.querySelector(selector);
+  assert.ok(found, selector);
+  return found;
 }

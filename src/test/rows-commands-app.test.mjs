@@ -5,6 +5,7 @@ import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { click, keyDown as key } from "./_cell-dom.mjs";
+import { throughSession } from "./_through-session.mjs";
 
 window.Element.prototype.scrollBy = function () {};
 window.Element.prototype.scrollIntoView = function () {};
@@ -72,25 +73,6 @@ function caretIn(el) {
   r.collapse(false);
   window.getSelection().removeAllRanges();
   window.getSelection().addRange(r);
-}
-
-async function throughSession(gesture) {
-  const before = undoSizes();
-  const generation = liveSession().generation();
-  const seen = [];
-  const stop = liveSession().subscribe((c) => seen.push(c));
-  try {
-    gesture();
-    await settle();
-  } finally {
-    stop();
-  }
-  assert.equal(seen.length, 1, "one publication for one gesture");
-  assert.equal(seen[0].kind, "edit");
-  assert.equal(seen[0].changes.whole, false, "the session is told exactly what changed, not just that something did");
-  assert.equal(liveSession().generation(), generation + 1, "one generation");
-  assert.equal(undoSizes().undo, before.undo + 1, "one undo entry");
-  return seen[0].changes;
 }
 
 async function undoesInOneStep(expected) {

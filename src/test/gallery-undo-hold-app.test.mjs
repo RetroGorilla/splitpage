@@ -1,4 +1,4 @@
-import { bootApp, closeApp } from "./_app-boot.mjs";
+import { bootApp, closeApp, need } from "./_app-boot.mjs";
 import { after } from "node:test";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -19,7 +19,6 @@ after(closeApp);
 
 const hook = window.__sharedTest;
 const settled = () => new Promise(setImmediate);
-const need = selector => { const el = document.querySelector(selector); assert.ok(el, selector); return el; };
 const cellOf = (field, rowId = "r1") => need(`#rows .cell-editable[data-id="${rowId}"][data-field="${field}"]`);
 const picture = salt => intern(new Uint8Array([0xFF, 0xD8, 0xFF, 0xC0, 0, 17, 8, 0, 20, 0, 20, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, salt, 0xFF, 0xD9]));
 

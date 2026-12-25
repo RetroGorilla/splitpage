@@ -1,4 +1,4 @@
-import { bootApp, closeApp } from "./_app-boot.mjs";
+import { bootApp, closeApp, need } from "./_app-boot.mjs";
 import { testOnBothEditors, openSoloDocument } from "./_m4-solo.mjs";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -33,12 +33,6 @@ function open(t) {
     closeWorkspace();
     if (!document.getElementById("production-panel").hidden) document.getElementById("production-close").click();
   });
-}
-
-function need(selector) {
-  const found = document.querySelector(selector);
-  assert.ok(found, selector);
-  return found;
 }
 
 const toasts = () => [...document.querySelectorAll("#toast-host .toast:not(.is-leaving)")].map(el => el.firstChild.textContent);

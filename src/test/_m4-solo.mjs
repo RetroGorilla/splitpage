@@ -6,7 +6,8 @@ import { activeBackend } from "../bootstrap/wiring/shared-session.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { confirmSavedNow } from "../bootstrap/wiring/save-owners.ts";
-import { undoOwner } from "../bootstrap/wiring/undo.ts";
+import { sharedUndoRoute, undoOwner } from "../bootstrap/wiring/undo.ts";
+import { undoControl } from "../bootstrap/wiring/ports/editing.ts";
 import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 import { splitCell } from "./_solo-format4.mjs";
@@ -47,6 +48,32 @@ export function testOnBothEditors(title, run) {
 export function openSoloDocument(doc) {
   adoptReplacement(doc);
   assert.equal(projectedSession(), soloFormat4Enabled());
+}
+
+export function replay(direction = "undo") {
+  const native = sharedUndoRoute();
+  if (native) native.replay(direction);
+  else undoControl[direction]();
+}
+
+export function holdDigest(t, count = 1) {
+  const subtle = globalThis.crypto.subtle;
+  const digest = subtle.digest.bind(subtle);
+  const gates = Array.from({ length: count }, () => {
+    const { promise: arrived, resolve: arrive } = Promise.withResolvers();
+    const { promise: released, resolve: release } = Promise.withResolvers();
+    t.after(release);
+    return { arrive, arrived, release, released };
+  });
+  let next = 0;
+  t.mock.method(subtle, "digest", async (...args) => {
+    if (args[1].byteLength === 68) {
+      const gate = gates[next++];
+      if (gate) { gate.arrive(); await gate.released; }
+    }
+    return digest(...args);
+  });
+  return gates;
 }
 
 export function bothEditors(id, title, run) {

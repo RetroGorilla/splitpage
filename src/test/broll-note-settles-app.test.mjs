@@ -5,12 +5,12 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { currentBrollRecords } from "../bootstrap/wiring/broll.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
-import { closeWorkspace } from "../bootstrap/wiring/ports/workspace.ts";
 import { adoptReplacement, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
 import { nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 import { posToDom } from "../features/common/cell-dom.ts";
-import { closeBrollPage, openBrollPanel, runBrollRefresh } from "../features/broll/panel.ts";
+import { openBrollPanel } from "../features/broll/panel.ts";
+import { one, places, press, refreshed, table } from "./_broll-places.mjs";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -27,39 +27,7 @@ const KEPT = " The text is kept at the top of the b-roll list.";
 const entries = () => currentBrollRecords().brollEntries();
 const named = name => entries().find(shot => shot.name === name);
 const all = selector => [...document.querySelectorAll(selector)];
-const one = selector => { const el = document.querySelector(selector); assert.ok(el, selector); return el; };
-const press = async selector => { one(selector).click(); await delay(20); };
 const unsaved = () => all("#broll-panel .typed-unsaved-text, #workspace .typed-unsaved-text").map(box => box.value);
-
-const table = {
-  async open() {
-    await press("#btn-production");
-    await press('#workspace .sheet-tab[data-view-id="broll"]');
-  },
-  box: id => document.querySelector(`#workspace .broll-sheet-notes-input[data-id="${id}"]`),
-  close: closeWorkspace
-};
-const places = {
-  "the B-roll panel": {
-    async open(id) {
-      openBrollPanel();
-      runBrollRefresh();
-      await delay(20);
-      await press(`#broll-panel [data-action="broll-expand"][data-id="${id}"]`);
-    },
-    box: id => document.querySelector(`#broll-panel .broll-notes-input[data-id="${id}"]`),
-    close: () => closeBrollPage()
-  },
-  "the B-roll table": table,
-  "the shot's details beside the table": {
-    async open(id) {
-      await table.open();
-      await press(`#workspace tr.srow[data-id="${id}"] td`);
-    },
-    box: id => document.querySelector(`.broll-insp-notes[data-id="${id}"]`),
-    close: closeWorkspace
-  }
-};
 const { "the B-roll panel": panel, "the shot's details beside the table": details } = places;
 
 async function openScript(t, place, words = BOAT) {
@@ -86,12 +54,6 @@ async function writeNote(t, place, words) {
   type(place.box(id), NOTE);
   assert.deepEqual(currentDocument().brollShots, []);
   return { id, told };
-}
-
-async function refreshed() {
-  await delay(40);
-  runBrollRefresh();
-  await delay(20);
 }
 
 const finish = () => assert.equal(peer.closeBroll("r1").kind, "written");

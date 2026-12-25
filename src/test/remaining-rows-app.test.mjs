@@ -3,6 +3,7 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { click, keyDown as key, select } from "./_cell-dom.mjs";
+import { oneEdit as throughSession } from "./_through-session.mjs";
 
 window.Element.prototype.scrollBy = function () {};
 const scrolled = [];
@@ -70,24 +71,6 @@ function drop(target, data) {
   });
   target.dispatchEvent(e);
   return e;
-}
-
-async function throughSession(gesture) {
-  const before = undoSizes();
-  const generation = liveSession().generation();
-  const seen = [];
-  const stop = liveSession().subscribe((c) => seen.push(c));
-  try {
-    gesture();
-    await settle();
-  } finally {
-    stop();
-  }
-  assert.equal(seen.length, 1, "one publication for one gesture");
-  assert.equal(seen[0].kind, "edit");
-  assert.equal(liveSession().generation(), generation + 1, "one generation");
-  assert.equal(undoSizes().undo, before.undo + 1, "one undo entry");
-  return seen[0].changes;
 }
 
 async function nothingWritten(gesture) {

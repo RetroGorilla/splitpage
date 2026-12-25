@@ -4,7 +4,7 @@ import { readFileSync } from "node:fs";
 import { after } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
-import { openSoloDocument, replaceNarration, testOnBothEditors } from "./_m4-solo.mjs";
+import { holdDigest, openSoloDocument, replaceNarration, testOnBothEditors } from "./_m4-solo.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { historyOwner } from "../bootstrap/wiring/history.ts";
 import { localFilesOwner } from "../bootstrap/wiring/local-files.ts";
@@ -40,18 +40,6 @@ function holdUnzip(t) {
   return { arrived: arrived.promise, release: released.resolve };
 }
 
-function holdDigest(t) {
-  const subtle = globalThis.crypto.subtle, digest = subtle.digest.bind(subtle);
-  const arrived = Promise.withResolvers(), released = Promise.withResolvers();
-  let held = false;
-  t.after(released.resolve);
-  t.mock.method(subtle, "digest", async (...args) => {
-    if (!held && args[1].byteLength === 68) { held = true; arrived.resolve(); await released.promise; }
-    return digest(...args);
-  });
-  return { arrived: arrived.promise, release: released.resolve };
-}
-
 for (const route of ["Open", "New Script", "a second import"]) testOnBothEditors(route + " after a Word file's bytes were read keeps the newer script", async t => {
   start("Current");
   const unzip = holdUnzip(t);
@@ -77,7 +65,7 @@ for (const [name, file] of [
   globalThis.Blob = NodeBlob;
   const RealBlob = window.Blob;
   t.after(() => { globalThis.Blob = RealBlob; });
-  const pictures = holdDigest(t);
+  const [pictures] = holdDigest(t);
   const first = open(project("First", { visualImage: PNG }));
   await pictures.arrived;
   assert.equal(await open(file()), true);
@@ -95,7 +83,7 @@ for (const [name, file, says] of [
   ["an unsupported file", () => new File(["x"], "Notes.xyz"), /isn't supported/]
 ]) testOnBothEditors(name + " leaves an earlier opening to finish and does not block the next one", async t => {
   start("Current");
-  const pictures = holdDigest(t);
+  const [pictures] = holdDigest(t);
   const first = open(project("First", { visualImage: PNG }));
   await pictures.arrived;
   assert.equal(await open(file()), false);
@@ -130,7 +118,7 @@ for (const [route, again] of Object.entries(ROUTES)) for (const typed of [true, 
   assert.equal(await open(await file.handle.getFile(), file.handle), true);
   replaceNarration("Typed before opening");
   await window.__historyTest.idle();
-  const read = holdDigest(t);
+  const [read] = holdDigest(t);
   const opening = again(file.again, t);
   await read.arrived;
   if (typed) replaceNarration("Typed while opening");
@@ -151,7 +139,7 @@ testOnBothEditors("opening the open script again rereads words that were saved d
   start("Current");
   const file = disk();
   assert.equal(await open(await file.handle.getFile(), file.handle), true);
-  const read = holdDigest(t);
+  const [read] = holdDigest(t);
   const opening = open(await file.handle.getFile(), file.handle);
   await read.arrived;
   replaceNarration("Saved while opening");
@@ -166,7 +154,7 @@ testOnBothEditors("opening another script still replaces a script that was typed
   start("Current");
   const file = disk();
   assert.equal(await open(await file.handle.getFile(), file.handle), true);
-  const read = holdDigest(t);
+  const [read] = holdDigest(t);
   const opening = open(project("Other", { visualImage: PNG }));
   await read.arrived;
   replaceNarration("Typed while the other one opens");

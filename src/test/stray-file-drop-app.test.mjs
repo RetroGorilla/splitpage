@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { fakeImageDecoder } from "./_fake-image.mjs";
 import { openSoloDocument } from "./_m4-solo.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
@@ -35,15 +36,7 @@ function drag(type, target, files, types = ["Files"]) {
 }
 
 function fakeImages(t) {
-  const ImageBefore = globalThis.Image;
-  globalThis.Image = class {
-    width = 1;
-    height = 1;
-    set src(value) { if (value) queueMicrotask(() => this.onload()); }
-  };
-  t.after(() => { globalThis.Image = ImageBefore; });
-  t.mock.method(window.HTMLCanvasElement.prototype, "getContext", () => ({ drawImage() {}, clearRect() {} }));
-  t.mock.method(window.HTMLCanvasElement.prototype, "toDataURL", () => png);
+  fakeImageDecoder(t, png);
   t.mock.method(pictures, "isDurable", () => true);
   t.mock.method(pictures, "persist", async () => []);
 }
