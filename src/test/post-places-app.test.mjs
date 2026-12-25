@@ -15,7 +15,7 @@ import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-com
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { openingStatus } from "../bootstrap/wiring/ports/transitions.ts";
 import { closeWorkspace, openWorkspace, openWorkspaceInspector } from "../bootstrap/wiring/ports/workspace.ts";
-import { tagKey } from "../core/document/tags.ts";
+import { registryKey } from "../core/document/tags.ts";
 import { openProductionPanel } from "../features/tags/panels.ts";
 import { BEATS_MIME, buildBeatPayload } from "../features/clipboard/beat-clip.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
@@ -174,7 +174,7 @@ for (const [mode, cat] of [["solo", "vfx"], ["shared", "vfx"], ["solo", "sound"]
     await shows("status", ["Needed", "Sourcing", "Needed", "Needed"]);
     const item = currentDocument().productionTags.find(tag => tag.name.includes(" ~"));
     assert.ok(item, "the second beat has its own item");
-    openWorkspaceInspector(tagKey(cat, item.name));
+    openWorkspaceInspector(registryKey(cat, item.name));
     assert.match(need("#workspace .tag-insp").textContent, /A\.2/);
     closeWorkspace();
     openProductionPanel();

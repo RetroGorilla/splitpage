@@ -8,8 +8,6 @@ import { applyStepsLive, diffStates } from "../application/editing/undo/history.
 import { cellRuns } from "./_cell-runs.mjs";
 import { invertSteps } from "../core/text/steps.ts";
 import { loadTestDocument } from "./_document.mjs";
-const flushEdits = () => undoOwner().flush();
-const noteEdit = () => undoOwner().noteEdit();
 const redo = () => undoOwner().redo();
 const undo = () => undoOwner().undo();
 
@@ -112,8 +110,8 @@ test("redo after a same-named person reached the document without an undo entry 
   loadTestDocument(opening);
   currentDocument().people.push(person("pM", "Ada"));
   currentDocument().productionTags.push(tag("t_kettle", "Kettle", "pM"));
-  noteEdit();
-  flushEdits();
+  undoOwner().noteEdit();
+  undoOwner().flush();
   assert.equal(undo().ok, true);
   assert.deepEqual(currentDocument().people, []);
   currentDocument().people.push(person("pT", "ada"));

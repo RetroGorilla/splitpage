@@ -484,15 +484,8 @@ export function planNativePastedProduction(script: NativeEditingScript, input: N
   const propIds = new Set(document.productionTags.flatMap(tag => tag?.cat === "prop" && tag.id && !projected.has(tag.id) ? [tag.id] : []));
   rank = shotOrder.at(-1)?.rank ?? null;
   const prefix = mintNativeId(script.doc, "bs");
-  const hasControl = (value: string): boolean => {
-    for (let i = 0; i < value.length; i++) {
-      const code = value.charCodeAt(i);
-      if (code <= 8 || code === 11 || code === 12 || (code >= 14 && code <= 31)) return true;
-    }
-    return false;
-  };
-  const scriptShotName = (value: unknown): value is string => typeof value === "string" && value !== "" && !hasControl(value) && cappedName(value, BROLL_NAME_MAX) === value;
-  const scriptShotLong = (value: unknown): value is string => typeof value === "string" && !hasControl(value) && cappedLongText(value, BROLL_TEXT_MAX) === value;
+  const scriptShotName = (value: unknown): value is string => typeof value === "string" && value !== "" && typedText(value) === value && cappedName(value, BROLL_NAME_MAX) === value;
+  const scriptShotLong = (value: unknown): value is string => typeof value === "string" && typedText(value) === value && cappedLongText(value, BROLL_TEXT_MAX) === value;
   for (const shot of input.shots) {
     if (!shot) return null;
     const { id, props = [], owner = "", ...rest } = shot;

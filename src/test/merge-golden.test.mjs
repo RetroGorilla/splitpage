@@ -14,7 +14,7 @@ import { saveAuthorName as saveAuthorNameWith } from "../application/comment-aut
 import { preferences as commentPreferences } from "../bootstrap/wiring/preferences-owner.ts";
 function saveAuthorName(name) { saveAuthorNameWith(commentPreferences(), name); }
 import {
-  FIXED_ISO, assertGolden, freezeClockAndRandom, goldenNames, goldenText, jsonCopy, maskTokens, readGolden, updatingGoldens
+  FIXED_ISO, assertGolden, freezeClockAndRandom, goldenNames, goldenText, jsonCopy, maskTokens, readGolden, goldenUpdating
 } from "./golden-helpers.mjs";
 
 freezeClockAndRandom(0x6d657267);
@@ -813,7 +813,7 @@ for (const c of CASES) {
   test("merge golden: " + c.name, () => {
     const name = "merge-" + c.name;
     const built = inputsOf(c);
-    if (updatingGoldens("merge")) {
+    if (goldenUpdating("merge")) {
       assertGolden(name, produce(c, built));
       return;
     }

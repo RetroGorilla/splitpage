@@ -13,10 +13,17 @@ import { normalizeDocId } from "../../../shared/doc-id-policy.ts";
 import { HISTORY_OLDER_KEY, HISTORY_SNAP_ID_RE, historyClip, historyUtf8Length, sanitizeHistoryMeta } from "../../../shared/history-policy.ts";
 import { refsIn } from "../../../shared/blob-policy.ts";
 import { checksumText } from "../../../shared/text.ts";
+import { codedError } from "../../../shared/history-store.ts";
 import { historyReadIsTemporary } from "./history-read-errors.ts";
 import { createHistoryPictures, historyImportKept, historyRefsInJson } from "./history-pictures.ts";
-import { historyAddUnstored, historyBlobCost, historyExportError, historyFlattenForExport } from "./history-export.ts";
+import { historyAddUnstored, historyBlobCost, historyFlattenForExport } from "./history-export.ts";
 import type { HistoryExportBundle, HistoryExportDoc, HistoryExportSnapshot, HistoryImageData } from "./history-export.ts";
+
+export function historyStripMeta(m: unknown) {
+  const out: HistorySnapshotMeta | null = sanitizeHistoryMeta(m);
+  if (out && m && typeof (m as { docId?: unknown }).docId === "string") out.docId = (m as { docId: string }).docId;
+  return out;
+}
 
 function startHistory(ports: HistoryOwnerPorts, instrumentation?: HistoryInstrumentation) {
   let active = true;
@@ -25,7 +32,6 @@ function startHistory(ports: HistoryOwnerPorts, instrumentation?: HistoryInstrum
   const getEditorName = ports.preferences.editorName;
   const saveChanges = ports.saving.changes;
   const unsavedChanges = ports.saving.unsaved;
-  const legacySnapshots = function () { return ports.recovery; };
   const seedCheckPasses = ports.seed.passes;
   const historyRefused = function () { return !ports.capability.history().allowed; };
   const showToast = function (...args: Parameters<HistoryOwnerPorts["effects"]["show"]>) { if (active) ports.effects.show(...args); };
@@ -65,13 +71,6 @@ function historyIdle(): Promise<boolean> {
 
 function historyNow() {
   return instrumentation ? instrumentation.clock(ports.now) : ports.now();
-}
-
-
-function historyStripMeta(m: unknown) {
-  const out: HistorySnapshotMeta | null = sanitizeHistoryMeta(m);
-  if (out && m && typeof (m as { docId?: unknown }).docId === "string") out.docId = (m as { docId: string }).docId;
-  return out;
 }
 
 
@@ -463,26 +462,26 @@ function exportHistoryAll(options?: { allowOmissions?: boolean }) {
   let temporary = false;
   const readFailed = function (error: unknown) { failed = true; temporary = temporary || historyReadIsTemporary(error); };
   function checkTemporary() {
-    if (temporary) throw historyExportError("temporary-read-failed", "History or image reading was interrupted. Please try again.");
+    if (temporary) throw codedError("temporary-read-failed", "History or image reading was interrupted. Please try again.");
   }
   return enqueueHistory(function () {
     return resolveHistoryBackend({ strict: true }).then(function (backend) {
       return backend.rawDocIds().then(function (ids) {
         if (ids == null) {
-          throw historyExportError("no-enumeration",
+          throw codedError("no-enumeration",
             "This app's history cannot be listed on this backend (desktop). Export app data from the browser build instead.");
         }
         return historyBuildExport(backend, ids, readFailed).then(out => historyAddUnstored(out, historyLocalEntries()));
       });
     });
   }, function (e) {
-    if (historyReadIsTemporary(e)) return Promise.reject(historyExportError("temporary-read-failed", "History or image reading was interrupted. Please try again."));
-    return Promise.reject(e && (e as { code?: unknown }).code ? e : historyExportError("io", "Could not read version history for export."));
+    if (historyReadIsTemporary(e)) return Promise.reject(codedError("temporary-read-failed", "History or image reading was interrupted. Please try again."));
+    return Promise.reject(e && (e as { code?: unknown }).code ? e : codedError("io", "Could not read version history for export."));
   }).then(function (out) { checkTemporary(); return historyExportAttachBlobs(out as HistoryExportBundle, readFailed); }).then(function (out) {
     checkTemporary();
     if (failed) {
       const readable = out.older.length || out.docs.some(function (d) { return d.snapshots.length; });
-      if (!allowOmissions || !readable) throw Object.assign(historyExportError("read-failed", "Could not read all history or image data for export."), { canExportRest: !!readable });
+      if (!allowOmissions || !readable) throw Object.assign(codedError("read-failed", "Could not read all history or image data for export."), { canExportRest: !!readable });
     }
     return out;
   });
@@ -540,10 +539,6 @@ async function historyExportAttachBlobs(out: HistoryExportBundle, readFailed: (e
 }
 
 const HISTORY_IMPORT_BATCH = 25;
-function historyImportYield() {
-  return ports.yield();
-}
-
 function historyImportIsQuota(code: unknown) {
   return code === "quota" || code === "enospc";
 }
@@ -614,7 +609,7 @@ async function importHistoryBundle(bundle: unknown) {
       let docAdded = 0;
       let processed = 0;
       for (let start = 0; start < keep.length && !stopped; start += HISTORY_IMPORT_BATCH) {
-        if (start > 0) await historyImportYield();
+        if (start > 0) await ports.yield();
         const batch = keep.slice(start, start + HISTORY_IMPORT_BATCH);
         const progress = { done: 0, added: 0, skipped: 0, failed: 0, evicted: 0, quota: false };
         await enqueueHistory(function (id, batch, progress) {
@@ -696,10 +691,6 @@ async function importHistoryBundle(bundle: unknown) {
   return result;
 }
 
-function historyLegacyRaw() {
-  return legacySnapshots().readRaw();
-}
-
 function normalizeLegacySnapshots(raw: unknown) {
   if (typeof raw !== "string") return null;
   let list;
@@ -754,14 +745,12 @@ function runHistoryMigration() {
   const result = { migrated: 0, removedKey: false };
   return resolveHistoryBackend().then(function (backend) {
     if (backend.name === "memory") return result;
-    if (historyLegacyRaw() == null) return result;
+    if (ports.recovery.readRaw() == null) return result;
     let loops = 0;
-    const expirySweep = typeof backend.evict === "function"
-      ? enqueueHistory(function () { return backend.evict(Infinity); }, null)
-      : Promise.resolve();
+    const expirySweep = enqueueHistory(function () { return backend.evict(Infinity); }, null);
     function loop(): HistoryMigrationResult | Promise<HistoryMigrationResult> {
       if (loops++ >= HISTORY_MIGRATION_LOOPS) return result;
-      const raw = historyLegacyRaw();
+      const raw = ports.recovery.readRaw();
       if (raw == null) return result;
       const entries = normalizeLegacySnapshots(raw);
       if (!entries) return result;
@@ -775,8 +764,8 @@ function runHistoryMigration() {
           listed.older.forEach(function (m) { have[m.id] = true; });
           const confirmed = (entries as HistorySnapshotRead[]).every(function (e) { return have[e.meta.id]; });
           if (!confirmed) return result;
-          if (historyLegacyRaw() !== raw) return loop();
-          if (legacySnapshots().remove()) result.removedKey = true;
+          if (ports.recovery.readRaw() !== raw) return loop();
+          if (ports.recovery.remove()) result.removedKey = true;
           historyChanged();
           return result;
         }, function () { return result; });

@@ -1,9 +1,9 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { cellTextEdit, needsReconciliation } from "../../src/application/session/change-set.ts";
+import { changeSet, needsReconciliation } from "../../src/application/session/change-set.ts";
 import { syncCommentAnchors } from "../../src/core/text/anchors.ts";
 import { toHtml } from "../../src/core/text/html.ts";
-import { normalizeCell } from "../../src/core/text/runs.ts";
+import { commentIds, normalizeCell } from "../../src/core/text/runs.ts";
 import type { Marks, Run } from "../../src/core/text/runs.ts";
 import { migratedThenSet } from "../core/migrate-ports.ts";
 import { seededCongruential, pick } from "./raw-inputs.ts";
@@ -87,7 +87,7 @@ test("a one-cell edit that keeps the cell's comment ids cannot move any anchor's
       const field: Field = pick(r, FIELDS);
       const before = cellOf(String(row[field]));
       const after = editCell(r, before);
-      const changes = cellTextEdit(row.id, field, before, after);
+      const changes = changeSet({ cells: [{ rowId: row.id, field }], runsMoved: commentIds(before).join() !== commentIds(after).join() });
       row[field] = htmlOf(after);
       const was = places(doc);
       const moved = syncCommentAnchors(doc, cellOf);
@@ -104,14 +104,4 @@ test("a one-cell edit that keeps the cell's comment ids cannot move any anchor's
   assert.ok(skipped > 1000, "most one-cell edits keep their comment ids: " + skipped);
   assert.ok(reconciled > 100, "some add or drop one: " + reconciled);
   assert.ok(movedWhenReconciled > 10, "and some of those do move an anchor, so the change set must say so: " + movedWhenReconciled);
-});
-
-test("a cell edit's change set reconciles exactly when the cell's comment ids change", () => {
-  const plain: Run[] = [{ text: "hello", marks: {} }];
-  const commented: Run[] = [{ text: "hel", marks: {} }, { text: "lo", marks: { cmt: ["c1"] } }];
-  assert.equal(needsReconciliation(cellTextEdit("r1", "audioText", plain, [{ text: "hello there", marks: {} }])), false);
-  assert.equal(needsReconciliation(cellTextEdit("r1", "audioText", commented, [{ text: "hel", marks: { b: true } }, { text: "lo!", marks: { cmt: ["c1"] } }])), false);
-  assert.equal(needsReconciliation(cellTextEdit("r1", "audioText", plain, commented)), true, "an anchor arrives");
-  assert.equal(needsReconciliation(cellTextEdit("r1", "audioText", commented, plain)), true, "an anchor leaves");
-  assert.equal(needsReconciliation(cellTextEdit("r1", "audioText", commented, [{ text: "lo", marks: { cmt: ["c2"] } }])), true, "one anchor for another");
 });

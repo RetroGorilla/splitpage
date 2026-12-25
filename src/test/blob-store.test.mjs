@@ -13,14 +13,13 @@ import {
   isDurableSync,
   persist,
   recordFor,
-  revokeObjectUrls,
+  blobStore,
   setBackend,
   urlForSync,
   backendInfo,
   blobImgHtml,
-  rowImageBytes,
-  rowImageDataUrl,
-  rowImageUrl
+  dataUrlPicture,
+  rowImageDataUrl
 } from "../adapters/storage/02c-blobs.ts";
 import { rowImage, rowImageKey } from "../core/document/media.ts";
 
@@ -89,10 +88,6 @@ test("bytesForSync hands out bytes the caller owns: writing into them leaves the
   assert.notEqual(again, first, "a fresh array each read");
   assert.deepEqual(again, original);
   assert.equal(sha(again), rec.sha256);
-  const row = { imageRef: rec };
-  const pic = rowImageBytes(row);
-  pic.bytes.fill(0x42);
-  assert.deepEqual(rowImageBytes(row).bytes, original);
   assert.equal(sha(Buffer.from(dataUrlForSync(rec.sha256).split(",")[1], "base64")), rec.sha256);
 });
 
@@ -183,7 +178,7 @@ test("urlForSync makes one object URL per blob and revokeObjectUrls lets it go",
     assert.equal(u, "blob:test/" + made.length);
     assert.equal(made[made.length - 1].type, "image/png");
     assert.equal(urlForSync(rec.sha256), u, "reused, not re-made");
-    revokeObjectUrls();
+    blobStore.revokeUrls();
     assert.ok(revoked.includes(u));
     assert.notEqual(urlForSync(rec.sha256), u, "a new URL after a revoke");
     assert.equal(urlForSync("f".repeat(64)), null, "bytes not held");
@@ -365,7 +360,7 @@ test("rowImage reads a legacy data: URI and an imageRef, and the legacy one wins
   assert.deepEqual(rowImage({ imageRef: { ...rec, extra: 1 } }), { ref: rec, dataUrl: null }, "the ref comes back normalized");
 });
 
-test("rowImageUrl / Key / DataUrl / Bytes answer for either form, synchronously", () => withObjectUrls(() => {
+test("rowImage Key / DataUrl answer for either form, and dataUrlPicture reads the bytes", () => withObjectUrls(() => {
   setBackend(createMemoryBackend());
   const bytes = png(14, 9);
   const rec = intern(bytes);
@@ -373,13 +368,6 @@ test("rowImageUrl / Key / DataUrl / Bytes answer for either form, synchronously"
   const legacy = { visualImage: url };
   const ref = { imageRef: rec };
   const absent = { imageRef: { sha256: "c".repeat(64), width: 3, height: 3, mime: "image/png" } };
-
-  assert.equal(rowImageUrl(legacy), url);
-  assert.equal(rowImageUrl(ref), urlForSync(rec.sha256));
-  assert.match(rowImageUrl(ref), /^blob:/);
-  assert.equal(rowImageUrl(absent), null, "bytes not here: nothing to show yet");
-  assert.equal(rowImageUrl({}), null);
-
   assert.equal(rowImageKey(legacy), url);
   assert.equal(rowImageKey(ref), rec.sha256);
   assert.equal(rowImageKey(absent), "c".repeat(64), "a missing picture is still a picture");
@@ -389,18 +377,13 @@ test("rowImageUrl / Key / DataUrl / Bytes answer for either form, synchronously"
   assert.equal(rowImageDataUrl(ref), dataUrlForSync(rec.sha256));
   assert.equal(rowImageDataUrl(absent), null);
 
-  const fromRef = rowImageBytes(ref);
-  assert.deepEqual(fromRef.bytes, bytesForSync(rec.sha256));
-  assert.deepEqual([fromRef.mime, fromRef.width, fromRef.height], ["image/png", 14, 9]);
-  const fromLegacy = rowImageBytes(legacy);
+  const fromLegacy = dataUrlPicture(url);
   assert.deepEqual(Array.from(fromLegacy.bytes), Array.from(bytes));
   assert.deepEqual([fromLegacy.mime, fromLegacy.width, fromLegacy.height], ["image/png", 14, 9]);
-  const liar = rowImageBytes({ visualImage: "data:image/png;base64," + b64(jpeg(5, 4)) });
+  const liar = dataUrlPicture("data:image/png;base64," + b64(jpeg(5, 4)));
   assert.equal(liar.mime, "image/jpeg", "the type the bytes are, not the one the URI claims");
-  const wrapped = rowImageBytes({ visualImage: "data:image/png;base64," + b64(bytes).replace(/(.{8})/g, "$1\n") });
+  const wrapped = dataUrlPicture("data:image/png;base64," + b64(bytes).replace(/(.{8})/g, "$1\n"));
   assert.deepEqual(Array.from(wrapped.bytes), Array.from(bytes));
-  assert.equal(rowImageBytes(absent), null);
-  assert.equal(rowImageBytes({}), null);
 }));
 
 test("blobImgHtml: data-blob and the box's size always, src only when the bytes are here", () => withObjectUrls(() => {

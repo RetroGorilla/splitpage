@@ -27,10 +27,6 @@ type Registry = ReturnType<typeof projectNativeRegistries> & {
   records: Pick<DocumentShape, "people" | "productionTags" | "brollShots">;
 };
 
-function unpack(value: unknown): Record<string, unknown> {
-  return typeof value === "string" ? JSON.parse(value) as Record<string, unknown> : {};
-}
-
 function readMeta({ meta }: Format4Session["roots"]) {
   const fields = format4Extras(meta.get("extra"));
   const title = String(meta.get("title") ?? "");
@@ -54,7 +50,7 @@ function readLayout(s: Format4Session) {
       const name = String(s.roots.headings.get(id));
       outlineEntries.push({ kind: "heading", id, name });
       storedEntries.push({ kind: "heading", id, name });
-      heading = { ...unpack(get(s, key, "extra")), id, name };
+      heading = { ...format4Extras(get(s, key, "extra")), id, name };
       continue;
     }
     if (heading) sections.push({ ...heading, firstSceneId: id });

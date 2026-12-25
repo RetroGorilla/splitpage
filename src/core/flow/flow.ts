@@ -816,7 +816,6 @@ interface LogicalSpan {
   readonly rowId: string;
   readonly start: number;
   readonly length: number;
-  readonly gapBefore: boolean;
 }
 
 function logicalParagraph(beats: readonly FlowRow[], ports: FlowPorts): { text: string; spans: LogicalSpan[]; cell: Run[] } {
@@ -829,7 +828,7 @@ function logicalParagraph(beats: readonly FlowRow[], ports: FlowPorts): { text: 
     const gap = !!text && !!piece && !/\s$/.test(text) && !/^\s/.test(piece);
     if (gap) { text += " "; cell.push({ text: " ", marks: {} }); }
     cell.push(...runs);
-    spans.push({ rowId: row.id, start: text.length, length: piece.length, gapBefore: gap });
+    spans.push({ rowId: row.id, start: text.length, length: piece.length });
     text += piece;
   });
   return { text, spans, cell };

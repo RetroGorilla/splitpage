@@ -7,8 +7,7 @@ const DESTINATIONS = {
   "application/save/destinations.ts#SaveDestinations.register": { "bootstrap/wiring.ts": 1 },
   "application/save/destinations.ts#SaveDestinations.taking": { "bootstrap/wiring/save-owners.ts": 2 },
   "application/save/destinations.ts#SaveDestination.write": {
-    "application/save/destinations.ts": 3,
-    "application/save/import-saving.ts": 1,
+    "application/save/destinations.ts": 2,
     "bootstrap/wiring/save-owners.ts": 1
   },
   "bootstrap/wiring/save-owners.ts#writeReported": { "bootstrap/wiring/save-owners.ts": 2 },
@@ -31,7 +30,6 @@ const DESTINATIONS = {
     "bootstrap/wiring/local-files.ts": 1
   },
   "application/save/import-saving-ports.ts#ImportSavingOwner.saveBackToFile": { "application/save/import-saving.ts": 1 },
-  "application/save/import-saving-ports.ts#ImportSavingOwner.importSaveDestination": { "application/save/import-saving.ts": 1 },
   "application/files/local-file-access.ts#LocalFileAccess.createWritable": { "application/save/import-saving.ts": 1 },
   "application/files/local-file-access.ts#LocalFileHandle.createWritable": {
     "adapters/files/local-files.ts": 1,

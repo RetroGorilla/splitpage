@@ -30,7 +30,7 @@ function setup(targetSeconds: number | null = null, shared = false) {
     html: () => targetSectionHtml(ports),
     wire: (wrap: HTMLElement, close: () => void) => wireTargetSection(ports, wrap, close)
   };
-  return { edits, notices, settings, owner: { section, dispose: overlay.dispose } };
+  return { edits, notices, settings, owner: { section, dispose: () => overlay.dispose() } };
 }
 
 test("target: in a shared script the preset, the typed length and No target reach the native setting and run no standalone edit", () => {
@@ -104,7 +104,7 @@ test("target: a length that rounds to nothing keeps the target, says so and runs
   owner.dispose();
 });
 
-test("target: painting the overlay after dispose is harmless", () => {
+test("target: painting after dispose is harmless", () => {
   const { owner } = setup(60);
   owner.dispose();
   paintTargetOverlay();

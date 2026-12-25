@@ -516,9 +516,7 @@ for (const format of FORMATS) for (const { name, add, find, collection } of DOUB
     assert.ok(copy);
     drop(copy, collection, id(copy));
     meet(ann, copy);
-    const lives = JSON.stringify(ann.document()).includes("Ann's words");
-    assert.equal(find(ann)?.notes, lives ? "Ann's words" : undefined);
-    assert.equal(lives, true);
+    assert.equal(find(ann)?.notes, "Ann's words");
     assert.deepEqual(told(ann), []);
   }
 });

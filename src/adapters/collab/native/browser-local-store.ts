@@ -5,7 +5,7 @@ import type { NativeMembershipRecord } from "../../../../shared/native-replica.d
 import type { NativeReplicaEntry } from "../../../../shared/native-replica.d.ts";
 import { readSharedScriptCatalogueEntry, sharedScriptKey } from "../../../../shared/shared-script.ts";
 import type { SharedScriptCatalogueStorage } from "../../../application/collaboration/shared-script-catalogue.ts";
-import { attachNativeLocalStore, nativeLocalStoreFailure } from "./local-store.ts";
+import { attachNativeLocalStore, deferred, nativeLocalStoreFailure } from "./local-store.ts";
 import type { NativeLocalStore, NativeLocalStoreFailure, NativeLocalStoreOpen, NativeReplicaConnection } from "./local-store.ts";
 
 const DATABASE = "splitpage-native-replica-log";
@@ -29,13 +29,6 @@ interface BrowserLocalStorePorts {
 
 interface ReplicaEntry extends NativeReplicaEntry {
   readonly name: string;
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
-  return { promise, resolve, reject };
 }
 
 function acquire(locks: Pick<LockManager, "request">, name: string): Promise<(() => Promise<void>) | null> {

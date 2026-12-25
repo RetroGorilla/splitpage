@@ -12,7 +12,7 @@ import {
   imageRecordOf,
   mediaComments,
   rowImage,
-  rowImageKey,
+  rowImageKey
 } from "../../../src/core/document/media.ts";
 import type { CellMedia } from "../../../src/core/document/media.ts";
 import type { ImageRef, ImageSource } from "../../../src/core/document/ports.ts";

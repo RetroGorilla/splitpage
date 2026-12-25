@@ -71,8 +71,6 @@ export function createNativeHeading(script: NativeScript, at: NativeTextRange, i
   if (unavailable) return refused(unavailable);
   return transactPreparedNativeCommand(script, () => nativeRangeSnapshot(at), checked => {
     if (!checked || checked.target.cell !== "narration" || checked.to) return refused("range");
-    if (!nativeWellFormed(id) || !id) return refused("missing");
-    if (!nativeWellFormed(name)) return refused("text");
     const plan = prepareNativeHeading(script, checked.target.beat, id, name, checked);
     if (typeof plan === "string") return refused(plan);
     writeNativeHeading(script, plan);

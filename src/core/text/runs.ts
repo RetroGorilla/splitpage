@@ -49,23 +49,14 @@ export const WHO_NAME_MAX = 60;
 export type CellInput = readonly (RunInput | null | undefined)[] | null | undefined;
 
 export type NormalizeOptions = {
-  hasTag?: ((id: string) => boolean) | undefined;
   hasComment?: ((id: string) => boolean) | undefined;
 };
 
-export function defaultTagId(cat: string, name: string): string { return "t:" + cat + ":" + name; }
-
-export function defaultTagOf(id: unknown): TagName | null {
-  const m = /^t:([a-z]+):([\s\S]+)$/.exec(String(id));
-  return m ? { cat: m[1] as string, name: m[2] as string } : null;
-}
+export function namedTagId(cat: string, name: string): string { return "t:" + cat + ":" + name; }
 
 export function tagNameOf(id: unknown): TagName | null {
-  return defaultTagOf(id);
-}
-
-export function namedTagId(cat: string, name: string): string {
-  return defaultTagId(cat, name);
+  const m = /^t:([a-z]+):([\s\S]+)$/.exec(String(id));
+  return m ? { cat: m[1] as string, name: m[2] as string } : null;
 }
 
 export function tagStack(marks: Marks): readonly string[] {
@@ -237,8 +228,7 @@ export function normalizeCell(cell: CellInput, opts?: NormalizeOptions | null): 
     }
     const t = cellChars(r.text);
     if (!t) return;
-    let m = cleanMarks(r.marks, false);
-    if (opts.hasTag && m.tag) m = withTagStack(m, tagStack(m).filter(opts.hasTag));
+    const m = cleanMarks(r.marks, false);
     dropGoneComments(m, opts);
     runs.push({ text: t, marks: m });
   });

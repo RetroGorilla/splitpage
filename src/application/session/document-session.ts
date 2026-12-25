@@ -1,7 +1,7 @@
 import type { DocumentShape, ValidatedDocument } from "../../core/document/validated.ts";
 import type { ReportGalleryOverflow } from "../../core/document/gallery.ts";
 import type { FlowRange, FlowSelectionPair } from "../../core/flow/flow.ts";
-import { isDocumentObject } from "../../core/migrate.ts";
+import { isPlainObject } from "../../core/document/plain-object.ts";
 import { cloneState } from "../../core/document/clone.ts";
 import { WHOLE_DOCUMENT, changeSet, combined, isEmpty, needsReconciliation } from "./change-set.ts";
 import type { ChangeSet, SessionChange, TransactionKind } from "./change-set.ts";
@@ -234,7 +234,7 @@ export function createDocumentSession(ports: SessionPorts): DocumentSession {
   }
 
   function refuses(raw: unknown): boolean {
-    return raw !== null && raw !== undefined && !isDocumentObject(raw);
+    return raw !== null && raw !== undefined && !isPlainObject(raw);
   }
 
   function changeOf(kind: TransactionKind, changes: ChangeSet): SessionChange {

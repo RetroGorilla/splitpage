@@ -33,7 +33,7 @@ import {
   hideUntaggedPrompt,
   hideUntaggedPromptForScroll
 } from "../../features/tags/production-tags.ts";
-import { tagKey } from "../../core/document/tags.ts";
+import { registryKey } from "../../core/document/tags.ts";
 import { currentPlainTags } from "./plain-tags.ts";
 import {
   IS_TOUCH,
@@ -160,7 +160,7 @@ export function mountTagsFeature(): ReturnType<typeof mountTags> {
       handleSelectionClick: handleSelectionClick,
       jumpToTag: jumpToTag,
       toggleCardSelection: toggleCardSelection,
-      tagKey: function (cat: string | null, name: string | null) { return tagKey(cat as string, name as string); },
+      tagKey: function (cat: string | null, name: string | null) { return registryKey(cat as string, name as string); },
       cssAttr: cssAttr,
       exportAs: (...args: Parameters<ReturnType<typeof localFileMenuControls>["exportAs"]>) => localFileMenuControls().exportAs(...args),
       runExport: (...args: Parameters<ReturnType<typeof localFileMenuControls>["runExport"]>) => localFileMenuControls().runExport(...args),

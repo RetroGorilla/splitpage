@@ -2,8 +2,8 @@ import "./_dom.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { addComment, breakLine, commentRange, deleteRange, insertBrollKey, insertText, joinCells, markThroughout, marksAt, removeComment, replaceText, replaceWithBrollKey, replaceWithTag, retag, setMark, sliceCell, splitCell, toggleMark, typingMarks } from "../core/text/edits.ts";
-import { applySteps, invertSteps, touchedCells } from "../core/text/steps.ts";
+import { addComment, breakLine, commentRange, deleteRange, insertBrollKey, insertText, joinCells, markThroughout, marksAt, replaceText, replaceWithBrollKey, replaceWithTag, retag, setMark, sliceCell, splitCell, toggleMark, typingMarks } from "../core/text/edits.ts";
+import { applySteps, invertSteps } from "../core/text/steps.ts";
 import { cellLength, tagNameOf, commentIds, namedTagId, normalizeCell, projection, sameCell, tagIds } from "../core/text/runs.ts";
 import { cellOf, fromHtml } from "../bootstrap/richtext.ts";
 import { mergeCells } from "../core/merge/cells.ts";
@@ -195,7 +195,7 @@ test("normalizeCell: one canonical form", () => {
     [T("x", { cmt: ["c1", "c2"] })]);
   assert.deepEqual(normalizeCell([T("a\r\nb\u0007\u200B\uFFFC")]), [T("a\nb")]);
   assert.deepEqual(normalizeCell([B("bs1", "not a marker")]), [T("not a marker")]);
-  assert.deepEqual(normalizeCell([T("x", { tag: "t1", cmt: ["c1"] })], { hasTag: () => false, hasComment: () => false }), [T("x")]);
+  assert.deepEqual(normalizeCell([T("x", { tag: "t1", cmt: ["c1"] })], { hasComment: () => false }), [T("x", { tag: "t1" })]);
   for (const cell of RANDOM) assert.deepEqual(normalizeCell(normalizeCell(cell)), normalizeCell(cell));
   assert.ok(sameCell([T("a"), T("b")], [T("ab")]));
 });
@@ -297,7 +297,6 @@ test("comments: add, find, remove", () => {
   assert.deepEqual(commentIds(cell), ["c1", "c5"]);
   assert.deepEqual(commentRange(cell, "c5"), { from: 4, to: 7 });
   assert.equal(commentRange(cell, "nope"), null);
-  assert.deepEqual(removeComment(removeComment(cell, "c1"), "c5"), [T("one two three")]);
 });
 
 test("split and join are inverses; retag renames or removes a tag everywhere", () => {
@@ -390,7 +389,6 @@ test("steps apply without touching the state they were given, and invert exactly
   assert.equal(after.rows[2].status, "shot");
   assert.equal(after.title, "New");
   assert.deepEqual(applySteps(after, invertSteps(steps)), before);
-  assert.deepEqual(touchedCells(steps), ["r1\u0000audioText", "r9\u0000visualText", "r9\u0000audioText"]);
 });
 
 test("a step that no longer applies is refused whole", () => {

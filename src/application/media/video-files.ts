@@ -17,7 +17,6 @@ export interface VideoFiles {
   readonly record: (file: unknown, link: VideoLink, scope: BrowserClipScope) => void;
   readonly has: (link: VideoLink | null | undefined, scope?: BrowserClipScope) => boolean;
   readonly url: (link: VideoLink, scope?: BrowserClipScope) => string | null;
-  readonly releaseUrls: () => void;
   readonly openFile: (link: VideoLink) => void;
   readonly openGallery: (rowId: string, slot: number, key: unknown) => void;
   readonly bundle: (link: VideoLink, job: string, onProgress: BundleProgressListener) => Promise<DesktopBundleCopy>;

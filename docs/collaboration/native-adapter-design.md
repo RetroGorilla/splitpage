@@ -86,9 +86,9 @@ source baseline embedded in the converted head.
 
 After restart, a read-only invitation snapshot lets the device learn the generation. Format 4
 writers present `gallery=4` and the exact `generation` on schema 3. Format 3 still uses `joins`.
-Use `joinFormat4Relay` for fresh invitations and Formats 1–3 device updates. Only fresh and covered
-copies connect. Recovery and invalid results retain the original bytes even when saving a recovery
-file fails. Reopen an existing Format 4 replica with `openFormat4LiveSession` and `openFormat4Relay`.
+The app reads the invitation with `readInvitationSeed` and seeds its device replica; a replica the
+converted script does not cover is refused with a notice. Reopen an existing Format 4 replica with
+`openFormat4LiveSession` and `openFormat4Relay`.
 
 ## The desktop file copy (Stage 4 Part 8)
 
@@ -1611,8 +1611,8 @@ until there are two. Store failures use `lastStorageFailure`.
 Relay storage v10 adds one per-script switch, `editors_can_name`, off by default and off for every upgraded script.
 An owner credential or the management secret reads and sets it on `GET` and `PUT /api/scripts/<id>/permissions`.
 The history list reports `canName` from that switch for guests and always for owners, and the naming route rechecks
-it after reading the body. The list also reports `canRestore`, which stays owner-only. Clients reading a v9 relay,
-which sends no `canRestore`, treat `canName` as the owner check. Backups and isolated restores keep the switch.
+it after reading the body. The list also reports `canRestore`, which stays owner-only. A v9 relay sends no
+`restoreProtocol`, so clients offer no restore there. Backups and isolated restores keep the switch.
 
 Relay storage v18 adds a nullable `link_token` to `invitations`, so Editors can copy the guest link. Every other
 credential stays a hash. A check constraint allows the token only on an active guest link. Creating a script and

@@ -2,7 +2,7 @@ import type { BusyBarArguments } from "../../application/effects/ports.ts";
 import type { LocalFileMenuPorts, LocalFileMenuControls } from "./local-files-ports.ts";
 import { formatTimestamp } from "../common/comment-time.ts";
 import { exportToggleOptions } from "../../application/export/registry.ts";
-import { cellsCutText, imagesLeftOutText, sharedMissingPicturesText, unshownCharactersText } from "../../application/export/diagnostics.ts";
+import { cellsCutText, imagesLeftOutText, sharedMissingPicturesText } from "../../application/export/diagnostics.ts";
 import { slugify } from "../../../shared/text.ts";
 import { addListener } from "../../application/listeners.ts";
 
@@ -126,7 +126,6 @@ async function buildFileData(kind: string, baseName: string, opts?: Readonly<Rec
   if (omitted) warnings.push(omitted);
   else if (made.diagnostics?.imagesLeftOut && !(opts?.leftOutSaid && exporter?.leftOutInDialog)) warnings.push(imagesLeftOutText(made.diagnostics.imagesLeftOut, filename));
   if (made.diagnostics?.cellsCut) warnings.push(cellsCutText(made.diagnostics.cellsCut, filename));
-  if (made.diagnostics?.unshownCharacters) warnings.push(unshownCharactersText(made.diagnostics.unshownCharacters));
   return { data: made.data, filename: filename, warnings: warnings, withFiles: made.withFiles ? { scriptName: made.withFiles.scriptName, script } : null };
 }
 

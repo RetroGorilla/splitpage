@@ -1,6 +1,6 @@
 import { fillCellToolbar } from "../common/editable-cell.ts";
 import { tagCategory } from "../../core/production/looks.ts";
-import { domToPos, posToDom } from "../common/cell-dom.ts";
+import { cellRange, domToPos, posToDom } from "../common/cell-dom.ts";
 import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
 import { cssAttr, isInsideTagOrLink } from "../common/dom.ts";
 import { insertText, marksAt, replaceText, setMark, sliceCell, typingMarks } from "../../core/text/edits.ts";
@@ -345,13 +345,6 @@ function wholeTagSelected(cellEl: HTMLElement, text: string, cell: readonly Run[
   return from < to ? taggedSpanCovering(cell, from, to) : null;
 }
 
-function tagRange(cellEl: HTMLElement, from: number, to: number): Range {
-  const start = posToDom(cellEl, from), end = posToDom(cellEl, to), range = document.createRange();
-  range.setStart(start.node, start.offset);
-  range.setEnd(end.node, end.offset);
-  return range;
-}
-
 function changeTarget(cat: TagCategoryId, name: string, words: string, current: { cat: string; name: string }): { id: string; shown: string; outcome: ReturnType<typeof tagChangeOutcome> } {
   const shown = registryEntryOf(tagPorts().document.current(), cat, name)?.name || name;
   return { id: namedTagId(cat, shown), shown, outcome: tagChangeOutcome(words, current, cat, shown) };
@@ -397,7 +390,7 @@ function openTagChange(cellEl: HTMLElement, cell: readonly Run[], span: TaggedSp
   const words = text.slice(span.from, span.to);
   const name = registryEntryOf(given.document.current(), cat, tag.name)?.name || tag.name;
   const items = suggestedItems(given);
-  const saved = tagRange(cellEl, span.from, span.to);
+  const saved = cellRange(cellEl, span.from, span.to);
   const handle = openTagField(document, {
     items: () => items,
     apply: pick => applyTagChange(pick),

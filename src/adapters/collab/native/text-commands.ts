@@ -14,7 +14,7 @@ import type { NativeJoinValue } from "./join-separators.ts";
 import type { nativeSegmentSpans } from "./reader.ts";
 import { throwNativeFailures, transactPreparedNativeCommand } from "./script.ts";
 import type { NativeEditingScript, NativeRangeData } from "./script.ts";
-import { decodeNativeValue, encodeNativeValue, nativeWellFormed, recordBag, sameNativeValue } from "./values.ts";
+import { decodeNativeValue, encodeNativeValue, nativeWellFormed, recordBag, sameNativeValue, wholeNumber } from "./values.ts";
 
 export type NativeTextTarget = NativeRangeData["target"];
 
@@ -368,8 +368,6 @@ export function writeNativeEditStamp(script: NativeEditingScript, beat: string, 
   }
   if (!sameStamp(script.roots.edited.get(beat), stamp)) script.roots.edited.set(beat, stamp);
 }
-
-const wholeNumber = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 
 type IdsRead = Map<object, PlainId | undefined>;
 

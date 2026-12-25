@@ -221,17 +221,6 @@ function forEachLinkList(rows: readonly unknown[], visit: (links: unknown) => vo
   });
 }
 
-export function bundledVideoNames(rows: readonly unknown[]): string[] {
-  const out = new Set<string>();
-  forEachLinkList(rows, function (links) {
-    (Array.isArray(links) ? links as unknown[] : []).forEach(function (l) {
-      const at = l && typeof l === "object" ? normalizeVideoLocation((l as VideoLinkInput).location) : null;
-      if (at && at.kind === "bundled") out.add(at.name);
-    });
-  });
-  return Array.from(out);
-}
-
 export function bundleVideoLinks(rows: readonly unknown[], from: VideoLink, name: string): boolean {
   const key = locatedVideoKey(from);
   if (!normalizeVideoLocation({ kind: "bundled", name: name })) return false;
@@ -311,12 +300,12 @@ function readVideoLinks(list: unknown, keepPosters: boolean, ceiling: number,
     const k = videoLinkKey(l);
     if (seen[k]) return;
     seen[k] = true;
-    if (!isAttachment(l)) {
+    if (!isOtherFileLink(l)) {
       if (kept >= limit) {
         dropped++;
         if (!l.poster || poster || !kept) return;
         // why: Losing a video's poster can discard the whole slot, including links under the ceiling.
-        out.splice(out.findLastIndex(link => !isAttachment(link)), 1);
+        out.splice(out.findLastIndex(link => !isOtherFileLink(link)), 1);
       } else kept++;
     }
     if (l.poster) { if (poster && !keepPosters) delete l.poster; poster = true; }
@@ -329,10 +318,6 @@ function readVideoLinks(list: unknown, keepPosters: boolean, ceiling: number,
 export function normalizeVideoLinks(list: unknown, ceiling = GALLERY_LINK_CEILING,
   onOverflow?: (kept: number, dropped: number) => void): VideoLink[] {
   return readVideoLinks(list, false, ceiling, onOverflow);
-}
-
-function isAttachment(l: VideoLink | null | undefined): boolean {
-  return isOtherFileLink(l);
 }
 
 function withFiles(links: readonly VideoLink[], files: readonly VideoLink[]): VideoLink[] {
@@ -353,8 +338,8 @@ function normalizeGalleryItem(input: unknown, images: ImageSource, files: VideoL
   const rec = ingestStoredImage(it.visualImage, images);
   const ref: ImageRef | null = rec || normalizeImageRef(it.imageRef);
   const all = readVideoLinks(it.links, true, linkCeiling, onLinkOverflow);
-  all.forEach(function (l) { if (isAttachment(l)) files.push(l); });
-  const links = all.filter(function (l) { return !isAttachment(l); });
+  all.forEach(function (l) { if (isOtherFileLink(l)) files.push(l); });
+  const links = all.filter(function (l) { return !isOtherFileLink(l); });
   if (!ref && !links.some(function (l) { return l.poster; })) return null;
   const out: GalleryItem = {};
   if (ref) out.imageRef = ref;
@@ -372,7 +357,7 @@ function hasGalleryItemContent(input: unknown): boolean {
   const links = (input as GalleryItemInput).links;
   return Array.isArray(links) && links.some(link => {
     const normalized = normalizeVideoLink(link);
-    return normalized?.poster || isAttachment(normalized);
+    return normalized?.poster || isOtherFileLink(normalized);
   });
 }
 
@@ -629,8 +614,8 @@ export function rowSlots(row: unknown): Slot[] {
     const it = entry as GalleryItemInput;
     const ref: ImageRef | null = normalizeImageRef(it.imageRef);
     const raw = Array.isArray(it.links) ? it.links as VideoLink[] : [];
-    raw.forEach(function (l) { if (isAttachment(l)) files.push(l); });
-    const itLinks = raw.some(isAttachment) ? raw.filter(function (l) { return !isAttachment(l); }) : raw;
+    raw.forEach(function (l) { if (isOtherFileLink(l)) files.push(l); });
+    const itLinks = raw.some(isOtherFileLink) ? raw.filter(function (l) { return !isOtherFileLink(l); }) : raw;
     if (!ref && !itLinks.some(function (l) { return l && l.poster; })) return;
     out.push({ ref: ref, dataUrl: null, links: itLinks, name: ref && typeof it.name === "string" ? it.name : "",
                annotation: ref ? readAnnotation(it.annotation) : null });
@@ -686,7 +671,7 @@ export function rowVideoLinks(row: unknown): VideoLink[] {
 function dropSlot(slots: Slot<StoredImageRef>[], i: number): void {
   const gone = slots.splice(i, 1)[0];
   if (!gone || (!gone.ref && !isVideoSlot(gone))) return;
-  const files = gone.links.filter(isAttachment);
+  const files = gone.links.filter(isOtherFileLink);
   if (files.length) slots.push({ ref: null, links: files, name: "" });
 }
 
@@ -697,8 +682,8 @@ export function setRowSlots(row: GalleryRow, input: readonly (Slot<StoredImageRe
   input.forEach(function (s, i) {
     if (!s) return;
     const links = s.links || [];
-    files = withFiles(files, links.filter(isAttachment));
-    const own = links.filter(function (l) { return !isAttachment(l); });
+    files = withFiles(files, links.filter(isOtherFileLink));
+    const own = links.filter(function (l) { return !isOtherFileLink(l); });
     if (s.ref || isVideoSlot(s) || (i === 0 && own.length)) slots.push(Object.assign({}, s, { links: own }));
   });
   const first = slots[0] || null;
@@ -727,7 +712,7 @@ function slotsOf(row: GalleryRow): Slot[] {
 
 export function galleryLinkCount(slot: Pick<Slot, "links">): number {
   let count = 0;
-  for (const link of slot.links) if (!isAttachment(link)) count++;
+  for (const link of slot.links) if (!isOtherFileLink(link)) count++;
   return count;
 }
 
@@ -914,7 +899,7 @@ export function annotateGallerySlot(row: GalleryRow, i: number, flat: unknown, o
 }
 
 export function fixedGalleryCover(slot: Slot<StoredImageRef> | undefined): boolean {
-  return !!slot && !slot.ref && !isVideoSlot(slot) && slot.links.some(link => !isAttachment(link));
+  return !!slot && !slot.ref && !isVideoSlot(slot) && slot.links.some(link => !isOtherFileLink(link));
 }
 
 export function moveGallerySlot(row: GalleryRow, from: number, to: number): boolean {

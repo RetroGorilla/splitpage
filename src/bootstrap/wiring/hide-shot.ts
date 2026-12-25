@@ -54,5 +54,3 @@ export function hideShotActions(): ActionDefinition[] {
 export function setHideShotBeats(on: boolean): void {
   hideShot.owner()?.set(on);
 }
-
-export const currentHideShot = hideShot.owner;

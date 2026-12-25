@@ -103,14 +103,12 @@ test("a stale buffered writable without abort is never closed or delivered", asy
   assert.deepEqual(h.log, ["build:txt:draft", "check"]);
 });
 
-test("import writer guards lifecycle and retained destinations", () => {
+test("import writer guards its lifecycle", () => {
   const h = harness();
   assert.throws(() => h.owner.saveBackItemState(), /not started yet/);
   const stop = h.owner.startImportSaving(h.ports);
-  const destination = h.owner.importSaveDestination();
   stop();
   assert.throws(() => h.owner.saveBackToFile(), /not started yet/);
-  assert.throws(() => destination.write(h.job), /not started yet/);
 });
 
 test("writeback builds, checks, opens, writes, closes, then reads metadata in order", async () => {

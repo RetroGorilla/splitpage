@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { randomBytes } from "node:crypto";
 import "fake-indexeddb/auto";
 import { IDBFactory, IDBKeyRange } from "fake-indexeddb";
 import * as Y from "yjs";
 import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/native/browser-local-store.ts";
 import type { NativeLocalStoreOpen } from "../../../../src/adapters/collab/native/local-store.ts";
+import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { cells } from "./helpers.ts";
 import { idbResult } from "./indexeddb-fixture.ts";
@@ -34,6 +36,21 @@ export function seedReplica(session: StoreSession, rows: Record<string, string> 
   const source = seedSession(rows);
   try { Y.applyUpdate(session.ydoc, source.encodeState(), "initial copy"); }
   finally { source.close(); }
+}
+
+export function invitation() {
+  const source = seedSession({ A: "Retained narration" });
+  try { return { token: randomBytes(32).toString("base64url"), state: source.encodeState() }; }
+  finally { source.close(); }
+}
+
+export function capture() {
+  let replica: OpenReplica | undefined;
+  const connect: NonNullable<RetainedSharedScript["connect"]> = copy => {
+    replica = copy;
+    return () => {};
+  };
+  return { connect, replica() { assert.ok(replica); return replica; } };
 }
 
 export function typeAt(session: StoreSession, offset: number, text: string, beat = "A"): void {

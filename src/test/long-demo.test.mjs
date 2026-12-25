@@ -15,15 +15,12 @@ import { migrateRows } from "../bootstrap/document-ports.ts";
 import { cellOf } from "../bootstrap/richtext.ts";
 import { collectTagsFromRows } from "../features/tags/production-tags.ts";
 
-import { mountProductionTagsFeature as initTags } from "../bootstrap/wiring/production-tags.ts";
 import { brollInCell } from "../core/production/broll.ts";
 import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
 import { LONG_DEMO, STARTERS, starterById } from "../starters/index.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { parseSplitpageFile } from "../adapters/formats/splitpage-file.ts";
 import { loadTestDocument } from "./_document.mjs";
-
-initTags();
 
 const copy = (o) => JSON.parse(JSON.stringify(o));
 const doc = LONG_DEMO.state;

@@ -3,19 +3,14 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { trackGlobalListeners } from "./_global-listener-inventory.mjs";
-import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
-import { openNativeSession } from "../adapters/collab/native/session.ts";
-import { createSessionCapabilities } from "../application/session/capabilities.ts";
+import { agree, beforeinput, caret, enter as enterWriter, flow, keydown, press, root, select, send, shape }
+  from "./_shared-writer.mjs";
 import { beatPos, headingPos } from "../core/flow/flow.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
-import { sanitizeHtml } from "../bootstrap/richtext.ts";
-import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
-import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
 import { adoptReplacement, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
-import { enterSharedSession, forceLeaveSharedSession, leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
+import { leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
-import { nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -37,55 +32,8 @@ const SOURCE = {
   sections: [{ id: "s1", name: "Two", firstSceneId: "r2" }]
 };
 
-function shape(doc) {
-  return structuredClone({
-    rows: doc.rows.map(row => {
-      const fields = { ...row };
-      delete fields.updatedAt;
-      delete fields.updatedBy;
-      return fields;
-    }),
-    sections: doc.sections ?? []
-  });
-}
-
-function send(from, to) {
-  assert.equal(applyNativePeerUpdate(to, from.encodeState()), true);
-}
-
-const root = () => document.getElementById("writer-doc");
 const heading = id => root().querySelector(`.wr-heading[data-scene="${id}"]`);
-const flow = () => writerControls().writerFlowControl();
 const names = doc => (doc.sections ?? []).map(scene => scene.name);
-
-function select(anchor, head = anchor) {
-  root().focus();
-  flow().place({ anchor, head });
-  document.dispatchEvent(new window.Event("selectionchange"));
-}
-
-function caret() {
-  const range = flow().selection();
-  return range && [range.anchor.kind, range.anchor.rowId ?? range.anchor.sceneId, range.anchor.offset, range.head.offset];
-}
-
-function keydown(key, modifiers = {}) {
-  const event = new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...modifiers });
-  root().dispatchEvent(event);
-  return event.defaultPrevented;
-}
-
-function beforeinput(inputType, data = null) {
-  const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType, data });
-  const range = document.getSelection().getRangeAt(0).cloneRange();
-  Object.defineProperty(event, "getTargetRanges", { value: () => [range] });
-  root().dispatchEvent(event);
-  return event.defaultPrevented;
-}
-
-function press(key, inputType) {
-  if (!keydown(key)) beforeinput(inputType);
-}
 
 // why: in an emptied heading the browser's forward delete targets the range up to the start of the next beat
 function deleteForward() {
@@ -154,48 +102,7 @@ function standalone(run, source = SOURCE) {
   }
 }
 
-async function enter(t, { edit = true, source = SOURCE } = {}) {
-  const writer = writerControls();
-  writer.closeWriter();
-  const fixture = entrySwitchFixture();
-  adoptReplacement(migrateRows(structuredClone(source)));
-  const show = t.mock.method(notices, "show", () => {});
-  const ports = { ...fixture.ports, common: { ...fixture.ports.common,
-    edit: () => edit ? fixture.ports.common.edit() : { allowed: false, reason: "Editing is paused." }
-  }, commandRefused: sharedCommandRefusalNotice(notices) };
-  let native;
-  const baseline = listenerInventory();
-  assert.deepEqual(await enterSharedSession(ports, (script, failed) => {
-    const opened = openNativeEditor(ports, script, failed);
-    native = opened.native;
-    return opened.backend;
-  }), { ok: true });
-  t.after(() => {
-    try {
-      assert.deepEqual(fixture.errors, []);
-    } finally {
-      if (sharedSession() && !leaveRunningSharedSession().ok) {
-        forceLeaveSharedSession();
-        const allowed = () => ({ allowed: true });
-        adoptReplacement(migrateRows({ title: "Standby", rows: [] }),
-          createSessionCapabilities("standalone", { edit: allowed, comment: allowed }));
-      }
-      writer.closeWriter();
-    }
-  });
-  const peer = openNativeSession({ kind: "state", state: native.encodeState() }, { actor: "Peer", sanitize: sanitizeHtml });
-  t.after(peer.close);
-  writer.openWriter();
-  return { native, peer, writer, baseline, notices: () => show.mock.calls.map(call => call.arguments) };
-}
-
-async function agree(f) {
-  send(f.peer, f.native);
-  send(f.native, f.peer);
-  await Promise.resolve();
-  assert.deepEqual(f.native.document(), app());
-  assert.deepEqual(f.peer.document(), app());
-}
+const enter = (t, { source = SOURCE, ...options } = {}) => enterWriter(t, source, { listeners: listenerInventory, ...options });
 
 function land(f) {
   const snapshot = structuredClone(app());

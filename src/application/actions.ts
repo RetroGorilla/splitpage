@@ -1,8 +1,6 @@
 import { createChordReader } from "./shortcuts.ts";
 import type { ChordReader, KeyedAction } from "./shortcuts.ts";
 
-export type { KeyedAction } from "./shortcuts.ts";
-
 export type ActionSource = "menu" | "command-menu" | "shortcut" | "button" | "native-menu";
 
 export interface ButtonActions {
