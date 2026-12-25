@@ -3,6 +3,7 @@ import { after, test } from "node:test";
 import { restoreDesktop, useDesktopForTest } from "../adapters/desktop/desktop-port.ts";
 import { currentWhoList } from "../bootstrap/wiring/who-list.ts";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { fakeImageDecoder } from "./_fake-image.mjs";
 import { menuItem } from "./_row-menu.mjs";
 import { createHeldFetch } from "./_m4-matrix.mjs";
 import { testOnBothEditors } from "./_m4-solo.mjs";
@@ -201,11 +202,7 @@ const broll = {
 };
 
 function decodePictures(t) {
-  const real = globalThis.Image;
-  globalThis.Image = class { width = 1; height = 1; set src(value) { if (value) queueMicrotask(() => this.onload()); } };
-  t.after(() => { globalThis.Image = real; });
-  t.mock.method(window.HTMLCanvasElement.prototype, "getContext", () => ({ drawImage() {}, clearRect() {}, save() {}, restore() {} }));
-  t.mock.method(window.HTMLCanvasElement.prototype, "toDataURL", () => PNG);
+  fakeImageDecoder(t, PNG);
   t.mock.method(pictures, "isDurable", () => true);
   t.mock.method(pictures, "persist", async () => []);
 }

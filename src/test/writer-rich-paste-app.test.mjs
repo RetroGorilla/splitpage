@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { openSolo, splitCell } from "./_solo-format4.mjs";
+import { select } from "./_shared-writer.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { adoptReplacement, currentDocument, projectedSession } from "../bootstrap/wiring/session-owner.ts";
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
@@ -164,12 +165,6 @@ function paste(target, plain, html, extra = {}, files = []) {
 
 function history(redo = false) {
   root().dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "z", ctrlKey: true, shiftKey: redo }));
-}
-
-function select(anchor, head = anchor) {
-  root().focus();
-  flow().place({ anchor, head });
-  document.dispatchEvent(new window.Event("selectionchange"));
 }
 
 for (const [name, mode] of Object.entries(modes)) {

@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after } from "node:test";
 import { bootApp, closeApp, until } from "./_app-boot.mjs";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
-import { openSoloDocument, replaceNarration, testOnBothEditors } from "./_m4-solo.mjs";
+import { holdDigest, openSoloDocument, replaceNarration, testOnBothEditors } from "./_m4-solo.mjs";
 import { image } from "./golden-helpers.mjs";
 import { blobStore } from "../adapters/storage/02c-blobs.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
@@ -69,26 +69,6 @@ testOnBothEditors("edits made while reading a broken project stay in the live sc
   assert.equal(currentDocument().rows[0].audioText, "Words typed while reading");
   assert.match(document.getElementById("toast-host").textContent, /Broken\.splitpage doesn't look like a Splitpage file/);
 });
-
-function holdDigest(t, count = 1) {
-  const subtle = globalThis.crypto.subtle;
-  const digest = subtle.digest.bind(subtle);
-  const gates = Array.from({ length: count }, () => {
-    const { promise: arrived, resolve: arrive } = Promise.withResolvers();
-    const { promise: released, resolve: release } = Promise.withResolvers();
-    t.after(release);
-    return { arrive, arrived, release, released };
-  });
-  let next = 0;
-  t.mock.method(subtle, "digest", async (...args) => {
-    if (args[1].byteLength === 68) {
-      const gate = gates[next++];
-      if (gate) { gate.arrive(); await gate.released; }
-    }
-    return digest(...args);
-  });
-  return gates;
-}
 
 for (const [command, beforeRead, winner] of [
   ["Open", false, "Other file"],

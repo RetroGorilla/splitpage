@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
-import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
+import type { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import type { NativeTextRange } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { convertedScript } from "./helpers.ts";
 import { noticeCopy, noticeDeliver } from "./notice-harness.ts";
@@ -215,16 +215,3 @@ test("concurrent overlapping title edits converge and undo cleanly on both copie
   assert.equal(bob.document().title, "Splitpage");
 });
 
-test("title writes respect the session size limit while deletions remain allowed", async t => {
-  const seed = makeSeed("Draft");
-  const copy = openNativeSession({ kind: "state", state: seed }, {
-    actor: "writer", sanitize: String, sizeLimit: seed.byteLength + 120, sizeMinimumStep: 1, sizeCeilingRatio: 10
-  });
-  t.after(copy.close);
-  assert.equal(copy.commands.typeTitle(titleRange(copy, 5), "x".repeat(400)).kind, "written");
-  await Promise.resolve();
-  assert.equal(copy.size, "full");
-  assert.deepEqual(copy.commands.typeTitle(titleRange(copy, 0), "y"), { kind: "refused", reason: "full" });
-  assert.equal(copy.commands.deleteTitle(titleRange(copy, 5, 405)).kind, "written");
-  assert.equal(copy.document().title, "Draft");
-});

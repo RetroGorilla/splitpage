@@ -147,42 +147,6 @@ export function localStoreContract(
     assert.equal(after.session.document().rows[0]?.audioText, "keep start");
   });
 
-  test(`${backend}: hydration classifies warning, limit and ceiling before admitting the first command`, bounded, async t => {
-    const { store } = await create(t), replica = await open(t, store, "size");
-    seedReplica(replica.session);
-    assert.deepEqual(await replica.flush(), stored(1));
-    const bytes = replica.session.encodeState().byteLength;
-    replica.session.close();
-    await replica.closed;
-    for (const [kind, warning, limit, ratio] of [
-      ["warning", bytes - 1, bytes + 1024, 2],
-      ["full", bytes - 2, bytes - 1, 2],
-      ["ceiling", bytes - 4, bytes - 3, 1.001]
-    ] as const) {
-      const loaded = await store.open("size", { ...STORE_OPTIONS, sizeWarning: warning, sizeLimit: limit, sizeCeilingRatio: ratio });
-      assert.equal(loaded.kind, "opened");
-      try {
-        const { session } = loaded;
-        assert.equal(session.size, kind === "warning" ? "warning" : "full");
-        const at = session.commands.anchorText({ beat: "A", cell: "narration" }, 0);
-        assert.equal(at.kind, "anchored");
-        if (kind === "warning") assert.equal(session.commands.typeText(at.range, "x", {}).kind, "written");
-        else {
-          const before = session.encodeState();
-          assert.deepEqual(session.commands.typeText(at.range, "x", {}), {
-            kind: "recovery", reason: "full", runs: [{ text: "x", marks: {} }]
-          });
-          const cut = session.commands.anchorText({ beat: "A", cell: "narration" }, 0, 1);
-          assert.equal(cut.kind, "anchored");
-          if (kind === "ceiling") {
-            assert.deepEqual(session.commands.deleteText(cut.range), { kind: "recovery", reason: "full", runs: [] });
-            assert.deepEqual(session.encodeState(), before);
-          } else assert.equal(session.commands.deleteText(cut.range).kind, "written");
-        }
-      } finally { loaded.session.close(); await loaded.closed; }
-    }
-  });
-
   test(`${backend}: a peer frame waiting for its dependency stays out of the journal until resent and applied`, bounded, async t => {
     const { store } = await create(t), replica = await open(t, store, "peer-pending");
     seedReplica(replica.session);

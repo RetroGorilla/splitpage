@@ -8,6 +8,7 @@ import { documentTransitions } from "../bootstrap/wiring/transition-owners.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
+import { select } from "./_shared-writer.mjs";
 import { render } from "../features/rows/render.ts";
 
 window.Element.prototype.scrollBy = () => {};
@@ -20,7 +21,6 @@ after(() => { setSoloFormat4Enabled(null); closeApp(); });
 
 const MODES = ["solo", "shared"];
 const point = (rowId, offset) => ({ kind: "beat", rowId, offset });
-const root = () => document.getElementById("writer-doc");
 const box = () => document.querySelector(".wr-flow-visual-box");
 const boxText = () => document.querySelector(".wr-flow-visual-text");
 const texts = () => currentDocument().rows.map(row => row.audioText);
@@ -54,12 +54,6 @@ async function open(t, mode, rows, comments = []) {
   });
   writerControls().openWriter();
   return () => warnings.mock.calls.filter(call => call.arguments[1] !== "ok").map(call => call.arguments[0]);
-}
-
-function select(anchor, head = anchor) {
-  root().focus();
-  flow().place({ anchor, head });
-  document.dispatchEvent(new window.Event("selectionchange"));
 }
 
 function clipboard(type, store) {

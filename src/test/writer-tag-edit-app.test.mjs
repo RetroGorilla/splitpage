@@ -10,7 +10,7 @@ import { beatPos } from "../core/flow/flow.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
 import { render } from "../features/rows/render.ts";
 import { testOnBothEditors } from "./_m4-solo.mjs";
-import { soloUndo } from "./_solo-undo.mjs";
+import { settled } from "./_solo-undo.mjs";
 
 const RECT = { left: 0, right: 4, top: 0, bottom: 10, width: 4, height: 10 };
 window.Element.prototype.scrollBy = () => {};
@@ -51,11 +51,6 @@ async function openShared(t, rows, tags) {
   assert.equal(sharedSession(), true);
   t.after(() => { writerControls().closeWriter(); window.__sharedTest.leave(); forceLeaveSharedSession(); setSoloFormat4Enabled(null); });
   writerControls().openWriter();
-}
-
-async function settled() {
-  soloUndo.flush();
-  for (let i = 0; i < 6; i++) await Promise.resolve();
 }
 
 function select(from, to = from) {

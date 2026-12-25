@@ -5,6 +5,7 @@ import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { confirmSavedNow, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { click, pressKey as key } from "./_cell-dom.mjs";
+import { throughSession as exactEdit } from "./_through-session.mjs";
 
 window.Element.prototype.scrollBy = function () {};
 window.Element.prototype.scrollIntoView = function () {};
@@ -101,24 +102,9 @@ function typeTitle(input, value) {
 }
 
 async function throughSession(gesture) {
-  const before = undoSizes();
-  const generation = liveSession().generation();
-  const seen = [];
-  const stop = liveSession().subscribe((c) => seen.push(c));
-  try {
-    gesture();
-    await settle();
-  } finally {
-    stop();
-  }
-  flushEdits();
-  assert.equal(seen.length, 1, "one publication for one gesture");
-  assert.equal(seen[0].kind, "edit");
-  assert.equal(seen[0].changes.whole, false, "the session is told exactly what changed, not just that something did");
-  assert.equal(liveSession().generation(), generation + 1, "one generation");
-  assert.equal(undoSizes().undo, before.undo + 1, "one undo entry");
+  const changes = await exactEdit(gesture, flushEdits);
   assert.equal(unsavedChanges(), true, "the script is marked unsaved");
-  return seen[0].changes;
+  return changes;
 }
 
 function untouched(gesture) {

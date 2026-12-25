@@ -26,7 +26,6 @@
 
     {"file":"src/adapters/collab/format4/live-reader.ts","function":"liveReader","lines":387},
 
-    {"file":"src/adapters/collab/native/editing-session.ts","lines":821},
     {"file":"src/adapters/collab/native/editing-session.ts","function":"openEditingSession","lines":686},
 
     {"file":"src/adapters/collab/native/local-store.ts","function":"attachNativeLocalStore","lines":339},

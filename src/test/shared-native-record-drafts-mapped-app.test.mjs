@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { bootApp, closeApp } from "./_app-boot.mjs";
+import { bootApp, closeApp, need } from "./_app-boot.mjs";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
@@ -42,11 +42,6 @@ const refused = "This is not available in a shared session yet.";
 const shotRemoved = "The shot was removed, so its note was not saved. The text is kept at the top of the b-roll list.";
 const threadRemoved = "The comment was removed, so your reply was not saved. The text is kept at the top of the comments list.";
 const find = selector => document.querySelector(selector);
-function need(selector) {
-  const target = find(selector);
-  assert.ok(target, selector);
-  return target;
-}
 const click = selector => need(selector).click();
 const strip = root => [...document.querySelectorAll(root + " .typed-unsaved-text")].map(box => box.value);
 const dismiss = root => click(root + ' [data-action="typed-unsaved-dismiss"]');

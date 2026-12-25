@@ -38,7 +38,6 @@ export interface NativeScript {
   readonly closed: () => boolean;
   readonly close: () => void;
   readonly guardSharedCallback: (call: () => void) => void;
-  readonly sizeRefusal?: (adds?: boolean) => "full" | null;
   readonly prepareWrite?: () => void;
 }
 
@@ -174,16 +173,11 @@ export function transactPreparedNativeCommand<Input, Result>(
   script: NativeEditingScript,
   prepare: () => Input,
   write: (input: Input, transaction: Y.Transaction) => Result,
-  refuse: (reason: "full" | "closed") => Result,
-  adds?: (input: Input) => boolean,
-  requireOpen = false
+  refuseClosed?: () => Result
 ): Result {
-  const admit = script.sizeRefusal;
-  if (!admit && !requireOpen) return transactNativeCommand(script, transaction => write(prepare(), transaction));
   return withNativeCommand(script, () => {
-    const input = prepare(), reason = admit?.(adds?.(input));
-    if (requireOpen && (script.closed() || script.reader.isClosed())) return refuse("closed");
-    if (reason) return refuse(reason);
+    const input = prepare();
+    if (refuseClosed && (script.closed() || script.reader.isClosed())) return refuseClosed();
     script.prepareWrite?.();
     return script.doc.transact(transaction => write(input, transaction), script.origin);
   });

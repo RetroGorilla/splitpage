@@ -2,7 +2,6 @@ import * as Y from "yjs";
 import { openFormat4LiveSession } from "../format4/live-session.ts";
 import { declareFormat4Roots, FORMAT4_VERSION } from "../format4/roots.ts";
 import { useNativeWriterClientId } from "./client-id.ts";
-import { resolveNativeSizeOptions } from "./size.ts";
 import { declareNativeRoots } from "./roots.ts";
 import { openLegacySession } from "./editing-session.ts";
 import type { NativeSessionOptions, NativeSessionSource } from "./editing-session.ts";
@@ -15,7 +14,6 @@ function applyStoredState(doc: Y.Doc, bytes: Uint8Array): void {
 }
 
 export function openNativeSession(source: NativeSessionSource, options: NativeSessionOptions): ReturnType<typeof openFormat4LiveSession> {
-  resolveNativeSizeOptions(options);
   const doc = new Y.Doc({ gc: false });
   try {
     useNativeWriterClientId(doc);

@@ -83,6 +83,19 @@ export function typeAt(cell, at, text) {
   cell.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
 }
 
+export function put(text) {
+  const range = document.getSelection().getRangeAt(0);
+  if (range.startContainer.nodeType === 3) {
+    const node = range.startContainer, at = range.startOffset;
+    node.insertData(at, text);
+    document.getSelection().collapse(node, at + text.length);
+    return;
+  }
+  const node = document.createTextNode(text);
+  range.insertNode(node);
+  document.getSelection().collapse(node, text.length);
+}
+
 export function compose(target, text) {
   target.focus();
   setCellSelection(target, target.textContent.length, target.textContent.length);

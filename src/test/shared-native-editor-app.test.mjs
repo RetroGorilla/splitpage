@@ -747,7 +747,7 @@ async function openDirect(t) {
     const actor = ports.editor();
     native = openNativeSession({ kind: "document", document: doc,
       conversion: { cells: scriptCellOf, creation: doc.docId, at: new Date(ports.now()).toISOString(), by: actor }
-    }, { actor, sanitize: sanitizeHtml, noticeJournal: true, sizeLimit: 4096, sizeMinimumStep: 64 });
+    }, { actor, sanitize: sanitizeHtml, noticeJournal: true });
     const opened = bindNativeEditor(ports, native, failed);
     backend = opened.backend;
     return { ...opened.backend, bind: session => { binding = session; opened.backend.bind(session); } };
@@ -865,24 +865,6 @@ test("the paint is not current while buffered typing holds back a peer update, a
   await flushed();
   assert.equal(text(), "Captured! words");
   assert.equal(backend.paintIsCurrent(), true);
-});
-
-test("the size event leaves the session active and its full refusal keeps the buffered text", async t => {
-  const { native, refused, target } = await openDirect(t), peer = new Doc();
-  t.after(() => peer.destroy());
-  const events = t.mock.fn();
-  t.after(native.subscribe(events));
-  assert.equal(beforeInput(target, "insertText", "!"), true);
-  peer.getMap("sizeFixture").set("payload", "x".repeat(native.sizeLimits.limit));
-  assert.equal(applyNativePeerUpdate(native, encodeStateAsUpdate(peer)), true);
-  await Promise.resolve();
-  assert.equal(sharedSession(), true);
-  assert.equal(native.size, "full");
-  assert.deepEqual(events.mock.calls.map(call => call.arguments[0].kind), ["changed", "size"]);
-  assert.deepEqual(hook.leave(), { ok: false, reason: "full" });
-  assert.equal(target.textContent, "Captured! words");
-  assert.equal(native.narrationHtml("R1"), "Captured words");
-  assert.deepEqual(refused.mock.calls.map(call => call.arguments), [["full"]]);
 });
 
 test("failed close reopens from terminal bytes and settles a queued keystroke into the copy", async t => {
