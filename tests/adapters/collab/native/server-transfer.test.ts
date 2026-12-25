@@ -4,23 +4,14 @@ import test from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { applyUpdate, Doc } from "yjs";
 import { scriptUsageKey } from "../../../../collab-server/diagnostics.ts";
-import type { RelayStatusSnapshot } from "../../../../collab-server/status.ts";
 import { readInvitationSnapshot } from "../../../../src/adapters/collab/native/invitation-snapshot.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { TRANSFER_TOO_LARGE_MESSAGE } from "../../../../src/application/collaboration/state.ts";
 import { RELAY_MAX_PAYLOAD_BYTES } from "../../../../shared/collaboration-transfer.ts";
 import { seedRelaySession } from "./relay-harness.ts";
-import { appendText, serverHarness, storedState, storedText } from "./server-harness.ts";
+import { appendText, serverHarness, status, storedState, storedText } from "./server-harness.ts";
 
 const OPTIONS = { actor: "writer", sanitize: (text: unknown) => typeof text === "string" ? text : "" };
-type RelayRun = ReturnType<ReturnType<typeof serverHarness>["launch"]>;
-
-async function status(run: RelayRun): Promise<RelayStatusSnapshot> {
-  const response = await run.owner("status");
-  assert.equal(response.status, 200);
-  return await response.json() as RelayStatusSnapshot;
-}
-
 function offlineCopy(base: Uint8Array, payload: number, label: string): Uint8Array {
   const copy = openNativeSession({ kind: "state", state: base }, OPTIONS);
   try {
