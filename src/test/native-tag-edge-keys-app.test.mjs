@@ -1,13 +1,10 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
-import { openSolo, splitCell } from "./_solo-format4.mjs";
+import { captureNotices, openEditor, settle, splitCell } from "./_solo-format4.mjs";
 import { beatPos } from "../core/flow/flow.ts";
-import { migrateRows } from "../bootstrap/document-ports.ts";
 import { paintGuard } from "../bootstrap/wiring/editor-owners.ts";
-import { notices } from "../bootstrap/wiring/ports/effects.ts";
-import { adoptReplacement, currentDocument } from "../bootstrap/wiring/session-owner.ts";
-import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
+import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
 
@@ -26,26 +23,12 @@ const html = text => text.replaceAll("/", "<br>").replaceAll("[mug]", MUG);
 const plain = stored => stored.replaceAll(MUG, "[mug]").replaceAll("<br>", "/").replaceAll("&nbsp;", " ");
 const words = field => currentDocument().rows.map(row => plain(row[field]));
 
-async function settle() {
-  for (let i = 0; i < 3; i++) {
-    settleBeforeCapture();
-    await new Promise(resolve => setImmediate(resolve));
-  }
-}
-
 async function open(t, mode, field, texts, runOn = false) {
   const source = { schema: 5, title: "Tag edges", paragraphsDecided: true, rows: texts.map((text, i) =>
     ({ id: "r" + (i + 1), status: "todo", paragraphStart: !runOn || !i, audioText: "", visualText: "", [field]: html(text) })) };
-  if (mode === "solo") openSolo(t, source, { format4: true });
-  else {
-    adoptReplacement(migrateRows(source));
-    assert.deepEqual(await shared.enter(), { ok: true });
-    t.after(() => assert.deepEqual(shared.leave(), { ok: true }));
-  }
+  await openEditor(t, mode, source);
   await settle();
-  const told = [];
-  t.mock.method(notices, "show", (...args) => { told.push(args); });
-  return told;
+  return captureNotices(t);
 }
 
 function input(target, inputType, range, data = null) {
