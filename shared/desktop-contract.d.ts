@@ -226,7 +226,7 @@ export interface DesktopWireUpdateStatus {
 
 export type DesktopWireDownload = { ok: true; state: "ready" } | { ok: false; error: string; message?: string };
 export type DesktopWireInstall = { ok: true; testMode?: true; quitting?: true } | { ok: false; error: string; message?: string };
-export type DesktopWirePrompter = { ok: true; kind: "file"; voice: "relay" | "browser"; browser?: string } | DesktopWireFailure;
+export type DesktopWirePrompter = { ok: true; kind: "file"; voice: "relay" | "browser" } | DesktopWireFailure;
 export type DesktopWireVoiceStart = { ok: true; session: number } | DesktopWireFailure;
 export interface DesktopWireMicrophone {
   id: string;
@@ -364,7 +364,6 @@ export interface DesktopIpcContract {
   "splitpage:update-download": DesktopChannelCall<[], DesktopWireDownload>;
   "splitpage:update-install": DesktopChannelCall<[], DesktopWireInstall>;
   "splitpage:prompter-open-in-browser": DesktopChannelCall<[], DesktopWirePrompter>;
-  "splitpage:prompter-open-in-chromium": DesktopChannelCall<[], DesktopWirePrompter>;
   "splitpage:voice-status": DesktopChannelCall<[], { available: boolean }>;
   "splitpage:voice-start": DesktopChannelCall<[microphone?: string], DesktopWireVoiceStart>;
   "splitpage:voice-microphones": DesktopChannelCall<[], DesktopWireMicrophones>;

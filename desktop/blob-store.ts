@@ -4,6 +4,7 @@ import type * as NodeFs from "node:fs";
 import type * as NodeFsPromises from "node:fs/promises";
 import type * as NodePath from "node:path";
 import type * as NodeCrypto from "node:crypto";
+import type { sniffImageMime as SniffImageMime } from "../shared/blob-policy.ts";
 
 interface DesktopBlobStoreOptions {
   dir: string;
@@ -36,21 +37,7 @@ function isSha256(v: unknown): v is DesktopValidatedBlobSha {
   return typeof v === "string" && SHA256_RE.test(v);
 }
 
-function sniffImageMime(bytes: ArrayLike<number> | null | undefined) {
-  const b = bytes;
-  if (!b || typeof b.length !== "number") return null;
-  const at = (i: number) => b[i];
-  if (b.length >= 8 && at(0) === 0x89 && at(1) === 0x50 && at(2) === 0x4e && at(3) === 0x47 &&
-      at(4) === 0x0d && at(5) === 0x0a && at(6) === 0x1a && at(7) === 0x0a) return "image/png";
-  if (b.length >= 3 && at(0) === 0xff && at(1) === 0xd8 && at(2) === 0xff) return "image/jpeg";
-  if (b.length >= 6 && at(0) === 0x47 && at(1) === 0x49 && at(2) === 0x46 && at(3) === 0x38 &&
-      (at(4) === 0x37 || at(4) === 0x39) && at(5) === 0x61) return "image/gif";
-  if (b.length >= 12 && at(0) === 0x52 && at(1) === 0x49 && at(2) === 0x46 && at(3) === 0x46 &&
-      at(8) === 0x57 && at(9) === 0x45 && at(10) === 0x42 && at(11) === 0x50) return "image/webp";
-  return null;
-}
-
-function imageBlobRefusal(bytes: ArrayLike<number> | null | undefined) {
+function imageBlobRefusal(bytes: ArrayLike<number> | null | undefined, sniffImageMime: typeof SniffImageMime) {
   if (!bytes || typeof bytes.length !== "number" || bytes.length === 0) return "EMPTY";
   if (bytes.length > MAX_IMAGE_BLOB_BYTES) return "TOO_LARGE";
   if (!sniffImageMime(bytes)) return "NOT_AN_IMAGE";
@@ -305,13 +292,12 @@ function createBlobStore(opts: DesktopBlobStoreOptions) {
 }
 
 export type {
-  createBlobStore, sniffImageMime, imageBlobRefusal, isSha256, SHA256_RE,
+  createBlobStore, imageBlobRefusal, isSha256, SHA256_RE,
   MAX_BLOB_BYTES, MAX_IMAGE_BLOB_BYTES, MAX_MISSING_QUERY, FORMAT_VERSION
 };
 
 module.exports = {
   createBlobStore,
-  sniffImageMime,
   imageBlobRefusal,
   isSha256,
   SHA256_RE,

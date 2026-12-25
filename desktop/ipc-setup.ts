@@ -55,10 +55,6 @@ function createIpcSetup({ ipcMain, app, testMode, windowsById, relaySetup, begin
     return null;
   }
 
-  function isTrustedSender(event: DesktopIpcEvent) {
-    return senderOriginOf(event) === APP_ORIGIN;
-  }
-
   function isTrustedTabStripSender(event: DesktopIpcEvent) {
     if (senderOriginOf(event) !== TABSTRIP_ORIGIN) return false;
     for (const w of windowsById.values()) {
@@ -73,7 +69,7 @@ function createIpcSetup({ ipcMain, app, testMode, windowsById, relaySetup, begin
     if (!origin || !channel.allowedOrigins.includes(origin)) return "untrusted sender";
     const trusted = origin === RELAY_SETUP_ORIGIN
       ? relaySetup?.trusts(event)
-      : origin === APP_ORIGIN ? isTrustedSender(event) : isTrustedTabStripSender(event);
+      : origin === APP_ORIGIN || isTrustedTabStripSender(event);
     if (!trusted) return "untrusted sender";
     const bad = checkArgs(channel.argsSchema, args);
     return bad ? channel.name + ": " + bad : null;
