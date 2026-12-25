@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -11,8 +12,6 @@ const { createBundleCopier } = require(path.join(here, "..", "bundle-copy.ts"));
 const bundleFiles = require(path.join(here, "..", "..", "shared", "video-embed.ts"));
 const { VIDEO_FILE_EXT } = require(path.join(here, "..", "..", "shared", "video-path.ts"));
 
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
 const copier = createBundleCopier({ bundleFiles, progressEveryMs: 0 });
 const live = () => new AbortController().signal;
 
@@ -362,16 +361,3 @@ test("where hard links fail, the whole temporary is renamed onto an empty placeh
     assert.equal(fs.readFileSync(path.join(s.dir, "Late files", "take one.mp4"), "utf8"), "another program's");
   } finally { s.done(); }
 });
-
-const failures = [];
-for (const c of cases) {
-  try {
-    await c.fn();
-    console.log("ok   " + c.name);
-  } catch (e) {
-    failures.push(c.name);
-    console.log("FAIL " + c.name + "\n     " + (e && e.stack ? e.stack : e));
-  }
-}
-console.log("\n" + (cases.length - failures.length) + "/" + cases.length + " passed");
-if (failures.length) process.exitCode = 1;

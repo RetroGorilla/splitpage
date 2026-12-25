@@ -102,17 +102,15 @@ test("session merge refuses before start and after teardown, including captured 
   f.owner.stampRow(row);
   assert.deepEqual(row, { updatedAt: "2026-01-01T00:00:00.000Z", updatedBy: "Ann" });
   stop();
-  assert.throws(() => f.owner.baseStateReason(), /not started/);
   assert.throws(() => f.owner.documentHistoryPort.keep("backup"), /not started/);
   assert.throws(() => merge.current(), /not started/);
 });
 
-test("the merge base confirms before holding it and retains the caller's reason", () => {
+test("the merge base confirms before holding it", () => {
   const f = setup();
   const stop = f.start();
   const doc = f.document();
   assert.equal(f.owner.setBaseState(doc, "server"), doc);
-  assert.equal(f.owner.baseStateReason(), "server");
   assert.deepEqual(f.log, ["confirm", "hold"]);
   stop();
 });

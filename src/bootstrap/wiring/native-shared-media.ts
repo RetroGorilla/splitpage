@@ -199,8 +199,6 @@ export function createNativeEditorMedia({ native, session, run, refuse }: Native
     setLayerMarks: (id: string, person: string, marks: unknown) => changePackaging({ kind: "layerMarks", id, person, marks }),
     saveMarkup: (id: string, person: string, marks: unknown, note: string | null) =>
       changePackaging({ kind: "markup", id, person, ...(marks === null ? {} : { marks }), ...(note === null ? {} : { note }) }),
-    clearLayer: (id: string, person: string) => changePackaging({ kind: "clearLayer", id, person }),
-    unclearLayer: (id: string, person: string) => changePackaging({ kind: "unclearLayer", id, person }),
     addTitle: (text: string) => createPackaging({ kind: "addTitle", text }),
     editTitle: (id: string, text: string) => changePackaging({ kind: "editTitle", id, text }),
     removeTitle: (id: string) => changePackaging({ kind: "removeTitle", id }),

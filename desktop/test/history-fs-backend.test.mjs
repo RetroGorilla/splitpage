@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { after, test } from "node:test";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -6,6 +7,7 @@ import os from "node:os";
 import crypto from "node:crypto";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { walk } from "./support.mjs";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -83,20 +85,6 @@ const readJson = (p) => JSON.parse(fs.readFileSync(p, "utf8"));
 const bodyFile = (backend, text) => backend.bodies.pathFor(sha(text));
 const hasBody = (backend, text) => fs.existsSync(bodyFile(backend, text));
 
-function walk(dir) {
-  const out = [];
-  (function go(d) {
-    let names;
-    try { names = fs.readdirSync(d); } catch { return; }
-    for (const n of names) {
-      const p = path.join(d, n);
-      out.push(path.relative(dir, p));
-      if (fs.statSync(p).isDirectory()) go(p);
-    }
-  })(dir);
-  return out.sort();
-}
-
 const entry = (id, atMs, text) => ({ id, atMs, sizeBytes: historyUtf8Length(text), sha: sha(text) });
 const rec = (...entries) => ({ title: "", lastOpenedAt: 1, snapshots: entries });
 async function commit(backend, puts, changes, dropped = []) {
@@ -106,8 +94,7 @@ async function commit(backend, puts, changes, dropped = []) {
   });
 }
 
-const cases = [];
-function test(name, fn) { cases.push({ name, fn }); }
+after(() => { try { fs.rmSync(ROOT, { recursive: true, force: true }); } catch { } });
 
 test("store: put / get / list over the fs backend — the layout on disk and 03a's shapes", async () => {
   const dir = freshDir();
@@ -716,22 +703,3 @@ test("a raw v1 tree: opened as an empty history; docs/ and older/ never touched"
   assert.deepEqual(v1Tree(), before);
   assert.ok(fs.readdirSync(dir).includes("docs") && fs.readdirSync(dir).includes("older"));
 });
-
-const failures = [];
-for (const c of cases) {
-  try {
-    await c.fn();
-    console.log(`ok   - ${c.name}`);
-  } catch (err) {
-    failures.push(c.name);
-    console.log(`FAIL - ${c.name}\n       ${String((err && err.stack) || err).split("\n").slice(0, 8).join("\n       ")}`);
-  }
-}
-
-try { fs.rmSync(ROOT, { recursive: true, force: true }); } catch { }
-
-if (failures.length) {
-  console.log(`\n${failures.length} FAILED of ${cases.length}`);
-  process.exit(1);
-}
-console.log(`\nALL PASS (${cases.length} cases)`);

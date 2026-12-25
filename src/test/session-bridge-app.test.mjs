@@ -27,7 +27,7 @@ const { buildSplitpageFile } = await import("../adapters/formats/project-file.ts
 const { applyTakenDraft } = await import("../bootstrap/wiring/drafts.ts");
 const { loadTestDocument } = await import("./_document.mjs");
 const { openDocument, keepSnapshot } = await import("../bootstrap/wiring/transition-owners.ts");
-const { setHome } = await import("../bootstrap/wiring/location-owner.ts");
+const { importHome, setHome } = await import("../bootstrap/wiring/location-owner.ts");
 
 after(closeApp);
 
@@ -167,6 +167,7 @@ test("a reload in place is its own kind: same epoch, no generation, saveChanges(
   assert.equal(session.generation(), gen);
   assert.equal(saveChanges(), seq + 1, "loadFileIntoEditor's dirty marking still counts");
   assert.equal(unsavedChanges(), true);
+  assert.equal(importHome().dirty, false, "the reloaded import is up to date with its file");
   flushEdits();
   assert.equal(undoSizes().undo, 0, "the reloaded text is not an undo step");
 });

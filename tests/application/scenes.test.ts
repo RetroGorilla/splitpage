@@ -3,7 +3,8 @@ import assert from "node:assert/strict";
 import { addSceneCommand, moveSceneCommand, removeSceneCommand, renameSceneCommand } from "../../src/application/commands/scenes.ts";
 import { deleteBeatCommand, moveBeatCommand, swapBeatsCommand } from "../../src/application/commands/rows.ts";
 import { removeBeatsCommand } from "../../src/application/commands/beats.ts";
-import { joinBeatsCommand } from "../../src/application/commands/split-join.ts";
+import { standaloneFlowCommand } from "../../src/application/commands/flow.ts";
+import { joinWithPrevious } from "../../src/core/flow/flow.ts";
 import { createUndoHistory, diffStates } from "../../src/application/editing/undo/history.ts";
 import { sceneForBeat, scenesInOrder } from "../../src/core/document/scenes.ts";
 import { harness, runConfined } from "./session-fakes.ts";
@@ -93,9 +94,9 @@ test("sections: undo restores a removed header and its name in one entry; redo r
 test("sections: bulk deletion advances boundaries and a join cannot silently remove a header", () => {
   const h = opened();
   const before = snapshot(h);
-  const outcome = runConfined(h.session, joinBeatsCommand("c", {
-    clock: { nowIso: () => "2030-01-01T00:00:00.000Z" }, editor: { name: () => "Adam" }, cells: () => [], plainText: () => ""
-  }));
+  const outcome = runConfined(h.session, standaloneFlowCommand("flow-join",
+    current => joinWithPrevious(current, "d", { cells: () => [], newId: () => "", hasVisual: () => false }),
+    { clock: { nowIso: () => "2030-01-01T00:00:00.000Z" }, editor: { name: () => "Adam" } }));
   assert.equal(outcome.kind, "rejected");
   assert.deepEqual(snapshot(h), before);
   assert.equal(runConfined(h.session, removeBeatsCommand(["a", "b", "d"])).kind, "applied");

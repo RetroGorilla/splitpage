@@ -3,7 +3,6 @@ import type { ReplicaFailure, ReplicaOrigin, ReplicaPort, SharedDocumentSession 
 import type { SessionChange } from "../../../src/application/session/change-set.ts";
 import type { Command, SessionCounters } from "../../../src/application/session/document-session.ts";
 import { enterSharedDocument } from "../../../src/core/migrate.ts";
-import { expectedProjectionChanges } from "../../collab/projection-changes-oracle.ts";
 import { fakeClock } from "../session-fakes.ts";
 import type { FakeClock } from "../session-fakes.ts";
 
@@ -38,8 +37,6 @@ export function sharedHarness(replica: ReplicaPort, hooks: SharedHarnessHooks = 
       ...(replica.isPeerProjection ? { isPeerProjection: replica.isPeerProjection } : {}),
       ...(replica.saveNow ? { saveNow: replica.saveNow } : {}),
       project: () => { log.push("project"); return replica.project(); },
-      changes: replica.changes,
-      recovery: replica.recovery,
       observe: replica.observe
     },
     entry: enterSharedDocument,
@@ -69,17 +66,14 @@ export interface FakeReplica {
 export function fakeReplica(initial: Record<string, unknown> | null = null): FakeReplica {
   const listeners = new Set<Parameters<ReplicaPort["observe"]>[0]>();
   let revision = initial ? 1 : 0, held: Record<string, unknown> = initial ?? {}, failing: Error | null = null;
-  let before: Record<string, unknown> | null = null;
   const tell = (origin: ReplicaOrigin | null, failure?: ReplicaFailure): void => { for (const listener of [...listeners]) listener(origin, failure); };
   return {
     port: {
       revision: () => revision,
       project: () => { if (failing) throw failing; return JSON.parse(JSON.stringify(held)) as unknown; },
-      changes: () => expectedProjectionChanges(before, held),
-      recovery: () => [],
       observe: listener => { listeners.add(listener); return () => { listeners.delete(listener); }; }
     },
-    write: (origin, document, failure) => { before = revision ? held : null; held = document; revision++; tell(origin, failure); },
+    write: (origin, document, failure) => { held = document; revision++; tell(origin, failure); },
     echo: tell,
     fail: error => { failing = error; },
     observers: () => listeners.size

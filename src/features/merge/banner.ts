@@ -42,12 +42,8 @@ export interface MergeBannerMount {
   readonly ports: MergeBannerPorts;
 }
 
-export interface ShowOptions {
-  readonly undo?: boolean;
-}
-
 export interface MergeBanner {
-  readonly show: (result: MergeReport, opts?: ShowOptions) => boolean;
+  readonly show: (result: MergeReport) => boolean;
   readonly undoMerge: () => void;
   readonly dispose: () => void;
 }
@@ -105,12 +101,12 @@ export function mountMergeBanner(mount: MergeBannerMount): MergeBanner {
     undoBtn.classList.remove("armed");
   }
 
-  function show(result: MergeReport, opts?: ShowOptions): boolean {
+  function show(result: MergeReport): boolean {
     if (!open) return false;
     if (!ports.capability.merge().allowed) return false;
     const summary = mergeSummary(result);
     if (summary === null) return false;
-    const offerUndo = opts?.undo !== false && !!ports.lastUndo();
+    const offerUndo = !!ports.lastUndo();
     undoBtn.hidden = !offerUndo;
     undoBtn.title = undoTitleDefault;
 
