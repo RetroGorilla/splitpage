@@ -76,7 +76,7 @@ test("removeRefTree fails after all retries are exhausted", async () => {
       exists: () => true,
       sleep: async (ms) => { waits.push(ms); }
     }),
-    /remove failed #3/
+    /^Error: remove failed #1\nlast try: remove failed #3$/
   );
   assert.equal(calls, 3);
   assert.deepEqual(waits, [20, 20]);

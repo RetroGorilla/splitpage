@@ -27,18 +27,23 @@ export async function removeRefTree(dir, run, {
   sleep = wait
 } = {}) {
   const remaining = () => exists(dir) || Boolean(record && exists(record));
+  let firstError;
   let lastError;
   for (let attempt = 1; attempt <= attempts && remaining(); attempt++) {
     try {
       await run("git", ["worktree", "remove", "--force", dir]);
       return;
     } catch (error) {
+      firstError ??= error;
       lastError = error;
       if (!remaining()) break;
       if (attempt < attempts) await sleep(waitMs);
     }
   }
-  if (lastError) throw lastError;
+  if (!firstError) return;
+  if (lastError.message === firstError.message) throw firstError;
+  // why: a first try can delete git's record before it fails on a locked folder, so later errors hide the real cause.
+  throw new Error(`${firstError.message}\nlast try: ${lastError.message}`, { cause: firstError });
 }
 
 export async function withRefTrees(repo, label, refs, work) {
