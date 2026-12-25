@@ -22,10 +22,7 @@ import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.t
 import { keepSnapshot, openDocument } from "../bootstrap/wiring/transition-owners.ts";
 import { sharedUndoRoute, undoOwner } from "../bootstrap/wiring/undo.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const source = () => ({ title: "Solo", rows: [

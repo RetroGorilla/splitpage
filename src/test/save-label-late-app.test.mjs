@@ -5,8 +5,6 @@ import { after } from "node:test";
 import assert from "node:assert/strict";
 import { createHeldFileHandle, mockClock } from "./_m4-matrix.mjs";
 
-window.Element.prototype.scrollBy = function () {};
-window.Element.prototype.scrollIntoView = function () {};
 await bootApp();
 after(closeApp);
 

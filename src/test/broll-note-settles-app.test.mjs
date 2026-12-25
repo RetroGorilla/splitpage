@@ -12,10 +12,7 @@ import { posToDom } from "../features/common/cell-dom.ts";
 import { openBrollPanel } from "../features/broll/panel.ts";
 import { one, places, press, refreshed, table } from "./_broll-places.mjs";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const hook = window.__sharedTest;

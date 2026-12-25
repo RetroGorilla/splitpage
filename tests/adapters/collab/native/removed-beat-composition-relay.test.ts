@@ -26,10 +26,7 @@ const REMOVED = "Typing was discarded because a peer removed this beat.";
 const words = (doc: Pick<DocumentShape, "rows"> | null | undefined) => (doc?.rows ?? []).map(row => row.audioText ?? "");
 
 before(async () => {
-  window.Element.prototype.scrollBy = () => {};
-  window.Element.prototype.scrollIntoView = () => {};
-  localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-  await bootApp();
+  await bootApp(undefined, { onboarded: true });
   await finishStartup();
 });
 after(closeApp);

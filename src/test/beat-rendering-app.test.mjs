@@ -5,10 +5,7 @@ import assert from "node:assert/strict";
 import { soloUndo } from "./_solo-undo.mjs";
 import { checkRowsReference } from "./_rows-reference.mjs";
 
-window.Element.prototype.scrollBy = function () {};
-window.Element.prototype.scrollIntoView = function () {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts");

@@ -10,8 +10,6 @@ import assert from "node:assert/strict";
 import { createHeldFetch, createHeldImageDecode, pngDataUrl, rightToday } from "./_m4-matrix.mjs";
 import { unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 
-window.Element.prototype.scrollBy = function () {};
-window.Element.prototype.scrollIntoView = function () {};
 await bootApp();
 
 const { liveSession } = await import("../bootstrap/wiring/session-owner.ts");

@@ -43,11 +43,8 @@ assert.ok(existsSync(new URL("./open-boxes-app-second-half.test.mjs", import.met
 let part = 0;
 const test = (...args) => { if (part === half) nodeTest(...args); };
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
 window.HTMLCanvasElement.prototype.getContext = () => null;
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 after(() => { setSoloFormat4Enabled(null); });
 

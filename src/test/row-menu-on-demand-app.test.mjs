@@ -2,10 +2,7 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 
-window.Element.prototype.scrollBy = function () {};
-window.Element.prototype.scrollIntoView = function () {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts");

@@ -7,10 +7,7 @@ import { adoptReplacement, currentDocument, sharedRecoverySession, sharedSession
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { closeWorkspace, openWorkspace, openWorkspaceInspector } from "../bootstrap/wiring/ports/workspace.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 const hook = window.__sharedTest;
 const find = selector => document.querySelector(selector);

@@ -5,8 +5,6 @@ import assert from "node:assert/strict";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { createHeldImageDecode } from "./_m4-matrix.mjs";
 
-window.Element.prototype.scrollIntoView = function () {};
-window.Element.prototype.scrollBy = function () {};
 await bootApp();
 const { commentSorting } = await import("../bootstrap/wiring/ports/preferences.ts");
 const { mountCommentsFeature } = await import("../bootstrap/wiring/comments.ts");

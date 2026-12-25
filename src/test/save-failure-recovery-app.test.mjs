@@ -8,8 +8,7 @@ import { createHeldDesktop, createHeldFileHandle, mockClock } from "./_m4-matrix
 import * as homeModule from "../bootstrap/wiring/location-owner.ts";
 import { currentDocument, mergeBase } from "../bootstrap/wiring/session-owner.ts";
 
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 
 const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts");
 const { buildMarkdownProject, buildSplitpageFile } = await import("../adapters/formats/project-file.ts");

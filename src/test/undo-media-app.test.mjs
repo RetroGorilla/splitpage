@@ -10,8 +10,6 @@ import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { currentDocument, projectedSession } from "../bootstrap/wiring/session-owner.ts";
 
-window.Element.prototype.scrollBy = function () {};
-window.Element.prototype.scrollIntoView = function () {};
 await bootApp();
 
 const { migrateRows } = await import("../bootstrap/document-ports.ts");

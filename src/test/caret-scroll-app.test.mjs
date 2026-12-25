@@ -2,8 +2,6 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 
-window.Element.prototype.scrollBy = function () {};
-window.Element.prototype.scrollIntoView = function () {};
 const frames = new Map();
 let lastFrame = 0;
 window.requestAnimationFrame = globalThis.requestAnimationFrame = (fn) => { frames.set(++lastFrame, fn); return lastFrame; };

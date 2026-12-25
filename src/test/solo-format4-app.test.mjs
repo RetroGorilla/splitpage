@@ -30,10 +30,7 @@ import { LONG_DEMO } from "../starters/index.ts";
 import { brollInCell } from "../core/production/broll.ts";
 import { scriptCellOf } from "../bootstrap/richtext.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(() => { setSoloFormat4Enabled(null); closeApp(); });
 
 const hook = window.__sharedTest;

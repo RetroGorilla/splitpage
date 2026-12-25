@@ -332,8 +332,6 @@ test("sharing uploads pictures from the original in the background and clears th
   Reflect.set(globalThis, "SPLITPAGE_COLLAB_UI", true);
   try {
     await bootApp();
-    window.Element.prototype.scrollBy = () => {};
-    window.Element.prototype.scrollIntoView = () => {};
     setBackend({ ...createMemoryBackend(), persistent: true });
     const f = await fixture(t, (created, state, owns, release, complete) => enterCreatedSharedScript({
       deployment: created.deployment,

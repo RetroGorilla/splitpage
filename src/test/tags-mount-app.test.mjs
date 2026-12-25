@@ -4,8 +4,6 @@ import assert from "node:assert/strict";
 import { setSoloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 
-window.Element.prototype.scrollBy = function () {};
-window.Element.prototype.scrollIntoView = function () {};
 await bootApp();
 const { mountTagsFeature } = await import("../bootstrap/wiring/production.ts");
 const { documentTransitions, openDocument } = await import("../bootstrap/wiring/transition-owners.ts");

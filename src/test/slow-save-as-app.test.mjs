@@ -16,11 +16,7 @@ import { autoSavePolicy, confirmSavedNow, requestSave, savesWriting, canQueueSav
 import { currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { documentTransitions, openDocument } from "../bootstrap/wiring/transition-owners.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-window.Range.prototype.getClientRects = () => [];
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 let ids = 0;

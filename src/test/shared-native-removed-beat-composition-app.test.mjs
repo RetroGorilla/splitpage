@@ -16,10 +16,7 @@ import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 import { enterNativeShared, leaveToStandby, nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const REMOVED = "Typing was discarded because a peer removed this beat.";

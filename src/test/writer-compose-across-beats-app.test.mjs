@@ -16,11 +16,7 @@ import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { beatPos, headingPos } from "../core/flow/flow.ts";
 import { enterNativeShared, nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-window.Range.prototype.getClientRects = () => [];
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const MUG = '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Mug">mug</span>';

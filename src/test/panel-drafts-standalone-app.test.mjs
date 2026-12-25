@@ -8,10 +8,7 @@ import { clearProductionSelection, deleteConfirmation } from "../bootstrap/wirin
 import { openProductionPanel, renderProduction } from "../features/tags/panels.ts";
 import { openBrollPanel, runBrollRefresh } from "../features/broll/panel.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const tag = name => '<span class="tag-anchor" data-tag-cat="prop" data-tag-name="' + name + '" contenteditable="false">' + name + "</span>";

@@ -31,8 +31,7 @@ before(async () => {
   window.cancelAnimationFrame ??= handle => window.clearTimeout(handle);
   Reflect.set(globalThis, "SPLITPAGE_COLLAB_UI", true);
   Reflect.set(globalThis, "SPLITPAGE_TEST_HOOKS", true);
-  localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-  await bootApp();
+  await bootApp(undefined, { onboarded: true });
   await finishStartup();
 });
 

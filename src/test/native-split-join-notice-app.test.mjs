@@ -6,12 +6,8 @@ import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { breakUndoGroup, sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-window.Range.prototype.getClientRects = () => [];
 window.scrollTo = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const KEPT_BOTH = ["Joined the beats and kept both visuals.", "ok"];

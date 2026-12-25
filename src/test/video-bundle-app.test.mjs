@@ -10,10 +10,7 @@ import { confirmSavedNow, saveDoc, setAutoSaveEnabled, unsavedChanges } from "..
 import * as homeModule from "../bootstrap/wiring/location-owner.ts";
 import { currentDocument, projectedSession, standaloneSession } from "../bootstrap/wiring/session-owner.ts";
 
-window.Element.prototype.scrollBy = function () {};
-window.Element.prototype.scrollIntoView = function () {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts");

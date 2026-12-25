@@ -12,11 +12,7 @@ import { autoSavePolicy, confirmSavedNow, saveDoc, setAutoSaveEnabled, unsavedCh
 import { currentDocument, onSessionChange, runCommand, sessionStamps } from "../bootstrap/wiring/session-owner.ts";
 import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-window.Range.prototype.getClientRects = () => [];
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const source = (visualText = "") => ({

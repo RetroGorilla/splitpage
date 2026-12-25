@@ -13,11 +13,7 @@ import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { amendHome, currentHome, setHome } from "../bootstrap/wiring/location-owner.ts";
 import { autoSavePolicy, confirmSavedNow, fileConflicts, requestSave, savesWriting, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-window.Range.prototype.getClientRects = () => [];
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 let next = 0;

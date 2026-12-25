@@ -9,11 +9,7 @@ import { autoSavePolicy, confirmSavedNow, fileConflicts, haltAutoSave, resumeAut
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { closeSettings, openSettings } from "../features/settings/settings.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-window.Range.prototype.getClientRects = () => [];
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_700_000_000_000 });
 after(() => { mock.timers.reset(); return closeApp(); });
 

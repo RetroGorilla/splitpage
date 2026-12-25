@@ -9,8 +9,7 @@ import { saveDoc, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring
 import { titleCommand } from "../application/commands/title.ts";
 import { soloUndo } from "./_solo-undo.mjs";
 
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 setAutoSaveEnabled(false);
 

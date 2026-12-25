@@ -29,11 +29,8 @@ import { startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
 import { documentEntry } from "../bootstrap/wiring/ports/document-entry.ts";
 import { Doc } from "yjs";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 const listenerCounts = trackGlobalListeners();
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 let hook = window.__sharedTest;

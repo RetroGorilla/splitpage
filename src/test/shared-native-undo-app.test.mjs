@@ -27,10 +27,7 @@ import { appActions } from "../bootstrap/wiring/ports/actions.ts";
 import { documentReader } from "../bootstrap/wiring/ports/document.ts";
 import { selectBeats } from "../features/clipboard/beat-select.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const hook = window.__sharedTest;

@@ -7,8 +7,6 @@ import { createHeldImageDecode, pngDataUrl } from "./_m4-matrix.mjs";
 import { saveChanges } from "../bootstrap/wiring/save-owners.ts";
 import { watch } from "./_cell-dom.mjs";
 
-window.Element.prototype.scrollBy = function () {};
-window.Element.prototype.scrollIntoView = function () {};
 await bootApp();
 
 const { migrateRows } = await import("../bootstrap/document-ports.ts");

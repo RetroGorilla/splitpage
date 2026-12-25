@@ -13,10 +13,7 @@ import { documentTransitions, openDocument } from "../bootstrap/wiring/transitio
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { closeWorkspace, openWorkspace, openWorkspaceInspector, workspaceScopePort } from "../bootstrap/wiring/ports/workspace.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const visualText = '<span class="broll-key" data-broll-id="b1" contenteditable="false">B-roll:</span> City';

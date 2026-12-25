@@ -22,8 +22,7 @@ const word = (name = "Slow.docx", bytes = WORD) => ({ name, size: bytes.length, 
 const words = () => currentDocument().rows[0].audioText;
 const toasts = () => document.getElementById("toast-host").textContent;
 const start = title => { document.querySelectorAll("#toast-host .toast").forEach(el => el.remove()); openSoloDocument(migrateRows(script(title))); };
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 function holdUnzip(t) {

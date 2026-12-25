@@ -37,8 +37,7 @@ function open(file) {
   return openDocument({ kind: "file", file, handle: null, options: { skipSnapshot: true } });
 }
 
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 testOnBothEditors("the last file read wins even when it started first", async t => {

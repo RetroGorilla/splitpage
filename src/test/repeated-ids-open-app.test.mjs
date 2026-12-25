@@ -4,9 +4,7 @@ import assert from "node:assert/strict";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 
 window.Element.prototype.scrollTo = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const { currentDocument, projectedSession } = await import("../bootstrap/wiring/session-owner.ts");

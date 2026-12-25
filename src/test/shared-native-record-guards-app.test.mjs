@@ -28,10 +28,7 @@ import { documentReader } from "../bootstrap/wiring/ports/document.ts";
 import { sharedPresence } from "../bootstrap/wiring/ports/presence.ts";
 import { mountPresenceView } from "../features/collaboration/presence.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const hook = window.__sharedTest;

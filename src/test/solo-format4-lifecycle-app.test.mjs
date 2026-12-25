@@ -25,10 +25,7 @@ import { documentTransitions, openDocument } from "../bootstrap/wiring/transitio
 import { sharedUndoRoute, undoOwner } from "../bootstrap/wiring/undo.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const source = (fields = {}) => ({ title: "Solo", rows: [{ id: "r1", audioText: "Hello", visualText: "Wide" }], ...fields });

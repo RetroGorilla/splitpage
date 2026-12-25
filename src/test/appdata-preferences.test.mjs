@@ -349,8 +349,6 @@ test("another tab's change to every preference reaches what Settings shows and w
     window.dispatchEvent(new window.StorageEvent("storage", { key, newValue: value, storageArea: localStorage }));
   };
   localStorage.clear();
-  const scroll = window.Element.prototype.scrollIntoView;
-  window.Element.prototype.scrollIntoView = () => {};
   const fromPoint = document.elementFromPoint;
   document.elementFromPoint = () => null;
   prompter.openPrompter();
@@ -367,7 +365,6 @@ test("another tab's change to every preference reaches what Settings shows and w
   } finally {
     window.__settingsTest.close();
     prompter.closePrompter();
-    window.Element.prototype.scrollIntoView = scroll;
     for (const name of Object.keys(walk)) publish(name, null);
     document.elementFromPoint = fromPoint;
   }
@@ -375,10 +372,7 @@ test("another tab's change to every preference reaches what Settings shows and w
   assert.equal(viewFlags().hideShot(), false);
 });
 
-test("Writer applies text size from another tab while it is open", (t) => {
-  const scroll = window.Element.prototype.scrollIntoView;
-  window.Element.prototype.scrollIntoView = () => {};
-  t.after(() => { window.Element.prototype.scrollIntoView = scroll; });
+test("Writer applies text size from another tab while it is open", () => {
   loadTestDocument({ schema: 2, title: "Writer size", rows: [{ id: "r1", audioText: "Read this" }] });
   const writer = document.getElementById("writer");
   writerControls().openWriter();
@@ -430,9 +424,6 @@ for (const [id, name, screen] of SWITCHES) {
 }
 
 test("reopening Present keeps the switches that could not be stored", (t) => {
-  const scroll = window.Element.prototype.scrollIntoView;
-  window.Element.prototype.scrollIntoView = () => {};
-  t.after(() => { window.Element.prototype.scrollIntoView = scroll; });
   unstorable(t);
   for (const [id] of SWITCHES) flip(id, true);
   window.__settingsTest.close();

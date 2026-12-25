@@ -4,8 +4,6 @@ import { bootApp, closeApp } from "../../src/test/_app-boot.mjs";
 
 type Win = Window & typeof globalThis & { __splitpageNoRemote?: boolean };
 const win = window as Win;
-win.Element.prototype.scrollBy = function () {};
-win.Element.prototype.scrollIntoView = function () {};
 win.__splitpageNoRemote = true;
 await bootApp();
 

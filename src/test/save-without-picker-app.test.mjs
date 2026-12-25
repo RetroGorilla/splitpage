@@ -12,11 +12,7 @@ import { currentHome } from "../bootstrap/wiring/location-owner.ts";
 import { autoSavePolicy, requestSave, saveDestinations, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-window.Range.prototype.getClientRects = () => [];
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 let ids = 0;

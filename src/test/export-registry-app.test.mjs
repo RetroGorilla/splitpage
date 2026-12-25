@@ -160,15 +160,12 @@ test("an exporter's own availability reason greys it out everywhere", async () =
 });
 
 test("command menu reuses the export snapshot while its query changes", t => {
-  const scrollIntoView = window.Element.prototype.scrollIntoView;
-  window.Element.prototype.scrollIntoView = () => {};
   const captures = [];
   const demo = demoExporter({ reason: doc => { captures.push(doc); return ""; } });
   const dropCard = exportFormats.defineCard(CARD);
   const drop = exportFormats.register(demo.decl);
   t.after(() => {
     closeCommandMenu(false);
-    window.Element.prototype.scrollIntoView = scrollIntoView;
     drop();
     dropCard();
   });

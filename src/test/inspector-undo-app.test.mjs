@@ -7,10 +7,7 @@ import { adoptReplacement, currentDocument, sharedSession } from "../bootstrap/w
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { openProductionPanel } from "../features/tags/panels.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const hook = window.__sharedTest;

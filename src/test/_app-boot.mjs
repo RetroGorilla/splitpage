@@ -28,6 +28,7 @@ if (!window.requestAnimationFrame) {
   window.cancelAnimationFrame = id => clearTimeout(id);
 }
 if (!window.Element.prototype.scrollBy) window.Element.prototype.scrollBy = () => {};
+if (!window.Element.prototype.scrollIntoView) window.Element.prototype.scrollIntoView = () => {};
 const channels = new Set();
 const NodeChannel = globalThis.BroadcastChannel;
 class TrackedChannel extends NodeChannel {
@@ -87,6 +88,9 @@ export async function bootApp(stateData, opts) {
   const parsed = new window.DOMParser().parseFromString(filled, "text/html");
   document.head.innerHTML = parsed.head.innerHTML;
   document.body.innerHTML = parsed.body.innerHTML;
+  if (opts && opts.onboarded) {
+    localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
+  }
   if (opts && opts.beforeStart) {
     Object.defineProperty(document, "readyState", { configurable: true, get: () => "loading" });
     try {

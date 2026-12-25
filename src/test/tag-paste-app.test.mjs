@@ -3,8 +3,6 @@ import { clipEvent as clip, selectText } from "./_cell-dom.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 
-window.Element.prototype.scrollBy = function () {};
-window.Element.prototype.scrollIntoView = function () {};
 window.__splitpageNoRemote = true;
 await bootApp();
 

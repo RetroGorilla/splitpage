@@ -79,8 +79,6 @@ test("shared history reads and compares relay versions, saves copies and enforce
   await bootApp();
   window.requestAnimationFrame = callback => Number(setTimeout(() => callback(performance.now()), 16));
   window.cancelAnimationFrame = id => clearTimeout(id);
-  window.Element.prototype.scrollBy = () => {};
-  window.Element.prototype.scrollIntoView = () => {};
   Object.defineProperty(window.HTMLElement.prototype, "offsetParent", {
     configurable: true, get(this: HTMLElement) { return this.parentElement; }
   });

@@ -24,10 +24,7 @@ import { keepSnapshot, openDocument } from "../bootstrap/wiring/transition-owner
 import { localFilesOwner } from "../bootstrap/wiring/local-files.ts";
 import { nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const source = () => ({ title: "Solo", rows: [{ id: "r1", audioText: "Hello", visualText: "Wide" }] });

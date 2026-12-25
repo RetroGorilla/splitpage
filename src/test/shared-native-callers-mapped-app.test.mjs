@@ -32,12 +32,8 @@ import { cellSelection, setCellSelection } from "../features/common/cell-selecti
 import { BEATS_MIME, buildBeatPayload, parseBeatPayload } from "../features/clipboard/beat-clip.ts";
 import { leaveToStandby, nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-window.Range.prototype.getClientRects = () => [];
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 const listenerInventory = trackGlobalListeners();
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const warning = ["This is not available in a shared session yet.", "warn"];

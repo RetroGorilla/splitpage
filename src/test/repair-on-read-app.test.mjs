@@ -6,8 +6,6 @@ import { createHeldFileHandle, mockClock } from "./_m4-matrix.mjs";
 import { parseSplitpageFile } from "../adapters/formats/splitpage-file.ts";
 import { saveChanges, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 
-window.Element.prototype.scrollBy = function () {};
-window.Element.prototype.scrollIntoView = function () {};
 await bootApp();
 
 const { migrateRows } = await import("../bootstrap/document-ports.ts");

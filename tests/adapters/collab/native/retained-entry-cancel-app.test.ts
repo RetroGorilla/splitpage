@@ -11,8 +11,7 @@ import { collaborationSnapshot } from "../../../../src/bootstrap/wiring/collabor
 import { draftRecoveryPorts } from "../../../../src/bootstrap/wiring/drafts.ts";
 
 before(async () => {
-  localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-  await bootApp();
+  await bootApp(undefined, { onboarded: true });
   await finishStartup();
 });
 after(closeApp);

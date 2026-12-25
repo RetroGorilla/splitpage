@@ -13,11 +13,8 @@ import { checkRowsReference, settleRows } from "./_rows-reference.mjs";
 import { splitCell, typeAt } from "./_solo-format4.mjs";
 import { soloUndo } from "./_solo-undo.mjs";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
 document.elementFromPoint = () => null;
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const row = id => document.querySelector('#rows > .row[data-id="' + id + '"]');

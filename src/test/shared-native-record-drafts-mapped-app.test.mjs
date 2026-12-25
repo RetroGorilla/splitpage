@@ -18,10 +18,7 @@ import { armDeleteComment, closeCommentComposer, openCommentsPanel, renderCommen
 import { setCellSelection } from "../features/common/cell-selection.ts";
 import { openProductionPanel, renderProduction } from "../features/tags/panels.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const visualText = '<span class="broll-key" data-broll-id="script-shot" contenteditable="false">B-roll:</span> Pier';

@@ -6,8 +6,6 @@ import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { saveChanges } from "../bootstrap/wiring/save-owners.ts";
 import { lastText, watch } from "./_cell-dom.mjs";
 
-window.Element.prototype.scrollBy = function () {};
-window.Element.prototype.scrollIntoView = function () {};
 await bootApp();
 
 const { migrateRows } = await import("../bootstrap/document-ports.ts");

@@ -73,8 +73,6 @@ function assertSaveLabels(label: string) {
 
 before(async () => {
   await bootApp();
-  window.Element.prototype.scrollBy = () => {};
-  window.Element.prototype.scrollIntoView = () => {};
   setBackend({ ...createMemoryBackend(), persistent: true });
 });
 

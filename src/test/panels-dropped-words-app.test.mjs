@@ -8,11 +8,8 @@ import { closeWorkspace, openWorkspace } from "../bootstrap/wiring/ports/workspa
 import { openProductionPanel, toggleCardSelection } from "../features/tags/panels.ts";
 import { openBoxNames, writeOpenBoxes } from "../bootstrap/wiring/ports/open-boxes.ts";
 
-window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollTo = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const find = selector => document.querySelector(selector);

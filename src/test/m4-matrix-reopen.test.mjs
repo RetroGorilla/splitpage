@@ -16,11 +16,7 @@ import { currentDocument, liveSession, projectedSession } from "../bootstrap/wir
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
 import { documentOpenings, openDocument } from "../bootstrap/wiring/transition-owners.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-window.Range.prototype.getClientRects = () => [];
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const SAVED = "Saved. One.";

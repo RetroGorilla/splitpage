@@ -5,8 +5,7 @@ import { sidePanels } from "../bootstrap/wiring/ports/panels.ts";
 
 test("a panel uses the same viewport cap during resize and when reopened", { timeout: 10000 }, async (t) => {
   t.after(closeApp);
-  localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-  await bootApp();
+  await bootApp(undefined, { onboarded: true });
   const panels = sidePanels();
   const mouse = (target, type, clientX) => {
     target.dispatchEvent(new window.MouseEvent(type, { bubbles: true, cancelable: true, clientX }));

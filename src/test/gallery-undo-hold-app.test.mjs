@@ -11,10 +11,7 @@ import { rowSlots } from "../core/document/gallery.ts";
 import { intern } from "../adapters/storage/02c-blobs.ts";
 import { posToDom } from "../features/common/cell-dom.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const hook = window.__sharedTest;
