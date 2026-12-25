@@ -4,6 +4,7 @@ import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { saveChanges } from "../bootstrap/wiring/save-owners.ts";
+import { lastText, watch } from "./_cell-dom.mjs";
 
 window.Element.prototype.scrollBy = function () {};
 window.Element.prototype.scrollIntoView = function () {};
@@ -66,13 +67,6 @@ const cellOf = (id, field) => document.querySelector('#rows .cell-editable[data-
 const tagNames = () => currentDocument().productionTags.map((t) => t.cat + ":" + t.name);
 const shotIds = () => currentDocument().brollShots.map((s) => s.id);
 
-function lastText(el) {
-  const walker = document.createTreeWalker(el, 4);
-  let last = null;
-  while (walker.nextNode()) last = walker.currentNode;
-  return last;
-}
-
 function caretAtEnd(el) {
   el.focus();
   const text = lastText(el);
@@ -82,12 +76,6 @@ function caretAtEnd(el) {
   window.getSelection().removeAllRanges();
   window.getSelection().addRange(r);
   return text;
-}
-
-function watch() {
-  const seen = [];
-  const stop = liveSession().subscribe((c) => seen.push(c));
-  return { seen, stop };
 }
 
 function snapshot() {
