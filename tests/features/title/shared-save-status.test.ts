@@ -164,16 +164,14 @@ test("a file copy banner mounted after the title stays actionable in Writer", as
   }
 });
 
-test("shared save status mirrors every state on #btn-save, #save-status, and #writer-collab-status", t => {
+test("shared save status mirrors every state on #btn-save and #save-status", t => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = setup();
   try {
     const btn = h.document.getElementById("btn-save") as HTMLButtonElement;
     const line = h.el("save-status");
-    const wrBtn = h.document.getElementById("writer-collab-status") as HTMLButtonElement;
 
     h.status.refresh();
-    assert.equal(wrBtn.hidden, true);
     assert.equal(btn.hasAttribute("data-shared"), false);
 
     const cases: { run: () => void; label: string; state: string; actionable: boolean; heldAfterServerSave?: true }[] = [
@@ -241,11 +239,6 @@ test("shared save status mirrors every state on #btn-save, #save-status, and #wr
       assert.equal(btn.disabled, !c.actionable);
       assert.equal(line.textContent, c.label);
       assert.equal(line.className, "save-status is-" + c.state);
-      assert.equal(wrBtn.hidden, false);
-      assert.equal(wrBtn.querySelector(".writer-collab-label")?.textContent, c.label);
-      assert.equal(wrBtn.getAttribute("data-state"), c.state);
-      assert.equal(wrBtn.getAttribute("data-actionable"), String(c.actionable));
-      assert.equal(wrBtn.disabled, !c.actionable);
       const claimsServerSave = FORBIDDEN_SERVER_CLAIM.test(btn.textContent ?? "");
       assert.equal(claimsServerSave, c.label === "Saved to server");
       if (claimsServerSave) assert.equal(h.collab.snapshot().relay.serverSaved, true);
@@ -253,7 +246,6 @@ test("shared save status mirrors every state on #btn-save, #save-status, and #wr
     }
 
     h.collab.leave();
-    assert.equal(wrBtn.hidden, true);
     assert.equal(btn.hasAttribute("data-shared"), false);
   } finally {
     h.cleanup();
@@ -268,7 +260,6 @@ test("save failure, access removed, and merge-too-large banners open, dismiss, r
     const saveErrorBanner = h.el("save-error-banner");
     const accessBanner = h.el("collab-access-banner");
     const sizeBanner = h.el("collab-size-banner");
-    const wrStatus = h.el("writer-collab-status");
 
     h.collab.enter({ relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false } });
 
@@ -281,7 +272,7 @@ test("save failure, access removed, and merge-too-large banners open, dismiss, r
     assert.match(h.el("save-error-text").textContent ?? "", /storage space/i);
 
     saveErrorBanner.hidden = true;
-    h.fire(wrStatus, "click");
+    h.banners.openRecovery();
     assert.equal(saveErrorBanner.hidden, false);
     assert.equal(writer.contains(saveErrorBanner), true);
 
@@ -389,13 +380,12 @@ function shownLabels(h: ReturnType<typeof setup>) {
   return [
     h.el("btn-save").textContent,
     h.el("btn-save").getAttribute("data-status"),
-    h.el("save-status").textContent,
-    h.el("writer-collab-status").querySelector(".writer-collab-label")?.textContent
+    h.el("save-status").textContent
   ];
 }
 
 function assertShown(h: ReturnType<typeof setup>, label: string) {
-  assert.deepEqual(shownLabels(h), [label, label, label, label]);
+  assert.deepEqual(shownLabels(h), [label, label, label]);
 }
 
 test("a keystroke's quick local save and relay sync keeps Saved to server on screen, with the dirty mark live", t => {
@@ -451,7 +441,6 @@ test("leaving shared mode during a held keystroke drops the hold", t => {
     t.mock.timers.tick(SHARED_CALM_HOLD_MS * 3);
     assert.equal(h.el("btn-save").textContent, local);
     assert.equal(h.el("btn-save").hasAttribute("data-shared"), false);
-    assert.equal(h.el("writer-collab-status").hidden, true);
   } finally {
     h.cleanup();
   }

@@ -123,28 +123,6 @@ let justNowTimer: ReturnType<typeof setTimeout> | null = null;
 let wasShared = false;
 let lastSharedViewKey = "";
 
-function paintWriterCollabStatus(shared: SharedSaveStatusView | null) {
-  const wrBtn = document.getElementById("writer-collab-status") as HTMLButtonElement | null;
-  if (!wrBtn) return;
-  wrBtn.hidden = !shared;
-  if (!shared) {
-    wrBtn.removeAttribute("data-status");
-    wrBtn.removeAttribute("data-state");
-    wrBtn.removeAttribute("data-actionable");
-    wrBtn.disabled = true;
-    return;
-  }
-  const labelEl = wrBtn.querySelector(".writer-collab-label");
-  if (labelEl) setText(labelEl, shared.label);
-  else setText(wrBtn, shared.label);
-  wrBtn.setAttribute("data-status", shared.label);
-  wrBtn.setAttribute("data-state", shared.state);
-  wrBtn.setAttribute("data-actionable", String(shared.actionable));
-  wrBtn.disabled = !shared.actionable;
-  wrBtn.setAttribute("aria-label", shared.label + (shared.actionable ? ". Open recovery options" : ""));
-  wrBtn.title = shared.title + (shared.actionable ? " Click to see recovery options." : "");
-}
-
 export const SHARED_CALM_HOLD_MS = 350;
 const SERVER_SAVED_LABEL = "Saved to server";
 let calmTimer: ReturnType<typeof setTimeout> | null = null;
@@ -225,7 +203,6 @@ function paintSharedSaveStatusNow(shared: SharedSaveStatusView, dirty: boolean) 
     btn.setAttribute("aria-label", shared.label + (shared.actionable ? ". Open recovery options" : ""));
     btn.title = shared.title + (shared.actionable ? " Click to see recovery options." : "");
   }
-  paintWriterCollabStatus(shared);
 }
 
 function updateSaveStatus() {
@@ -239,7 +216,6 @@ function updateSaveStatus() {
   if (wasShared) {
     wasShared = false;
     lastSharedViewKey = "";
-    paintWriterCollabStatus(null);
   }
   const input = saveStatusInput();
   const line = saveStatus(input).line;
