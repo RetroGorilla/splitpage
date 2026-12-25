@@ -27,7 +27,6 @@ export interface DesktopShell {
   readonly onMenuCommand: (cb: (command: string) => void) => void;
   readonly onDraftFlush?: (cb: (request: DesktopDraftFlushRequest) => unknown) => void;
   readonly openPrompterInBrowser: () => Promise<DesktopAnswer>;
-  readonly openPrompterInChromium: () => Promise<DesktopIpcResult<"splitpage:prompter-open-in-chromium">>;
 }
 
 export interface PrompterElsewhere {
