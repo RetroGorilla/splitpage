@@ -1,7 +1,10 @@
 import { normalizeTagName } from "../../core/document/tags.ts";
 import type { BrollSheetPorts } from "./ports.ts";
 
-type ChoicePorts = Pick<BrollSheetPorts, "document" | "production">;
+interface ChoicePorts {
+  readonly document: { readonly current: () => Partial<Pick<NonNullable<ReturnType<BrollSheetPorts["document"]["current"]>>, "brollShots">> | null };
+  readonly production: BrollSheetPorts["production"];
+}
 
 function presented(ports: ChoicePorts, category: string): string[] {
   const entries = ports.production.entries as (doc: unknown) => ReturnType<ChoicePorts["production"]["entries"]>;

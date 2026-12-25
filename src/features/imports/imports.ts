@@ -3,7 +3,7 @@ import type { LocalFileOpening } from "../../application/transitions/local-files
 import type { ImportDialogControls, ImportDialogOptions, ImportDialogPorts, ImportDialogSource } from "./ports.ts";
 import type { DocumentRow, ValidatedDocument } from "../../core/document/validated.ts";
 import { importRowsCommand } from "../../application/commands/import-rows.ts";
-import { escapeHtml, truncateForPreview } from "../../core/document/text-policy.ts";
+import { truncateForPreview } from "../../core/document/text-policy.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
 import { holdFocus, returnHeldFocus } from "../common/held-focus.ts";
 import type { HeldFocus } from "../common/held-focus.ts";

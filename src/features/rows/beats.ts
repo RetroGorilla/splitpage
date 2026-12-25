@@ -10,7 +10,7 @@ import { armDeleteButton, disarmDeleteButton } from "./delete-button.ts";
 
 import type { BeatPorts, Beats } from "./ports.ts";
 import type { IdSource } from "../../core/document/ports.ts";
-import type { Command, DocumentView } from "../../application/session/document-session.ts";
+import type { DocumentView } from "../../application/session/document-session.ts";
 
 interface BeatDragScroll {
  dir: number;
