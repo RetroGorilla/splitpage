@@ -13,6 +13,7 @@ import type { Run } from "../../../../src/core/text/runs.ts";
 import { convertedScript } from "./helpers.ts";
 import { noticeCopy, noticeDeliver, noticeRange } from "./notice-harness.ts";
 import { registrySource } from "./registry-harness.ts";
+import { prng as seeded } from "../../../../src/test/_paste-gen.mjs";
 
 type Copy = ReturnType<typeof noticeCopy>;
 type Cell = "visual" | "narration";
@@ -674,16 +675,6 @@ for (const { label, rows, phrase, at: [beat, offset], tagged } of PICTURED) {
       assert.deepEqual(texts(copy).map(([id, visual]) => [id, visual]), expected);
     }
   });
-}
-
-function seeded(seed: number) {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let value = Math.imul(state ^ (state >>> 15), 1 | state);
-    value ^= value + Math.imul(value ^ (value >>> 7), 61 | value);
-    return ((value ^ (value >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 test("for generated joined rows and separators, every caller is offered exactly the mentions it then writes, and tagging changes no letter", () => {
