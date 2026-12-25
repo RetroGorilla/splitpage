@@ -2,8 +2,10 @@ import assert from "node:assert/strict";
 import { createSessionCapabilities } from "../application/session/capabilities.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { setHome } from "../bootstrap/wiring/location-owner.ts";
+import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { confirmSavedNow, setAutoSaveEnabled } from "../bootstrap/wiring/save-owners.ts";
 import { adoptReplacement, currentDocument, projectedSession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
 import { forceLeaveSharedSession, nativeEditorActive } from "../bootstrap/wiring/shared-session.ts";
 import { setSoloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
 import { breakUndoGroup, sharedUndoRoute, undoOwner } from "../bootstrap/wiring/undo.ts";
@@ -37,7 +39,30 @@ export function openSolo(t, source, { capability = standaloneCapabilities(), for
   confirmSavedNow();
 }
 
-export const textOf = (id = "r1", field = "audioText") => currentDocument().rows.find(row => row.id === id)[field];
+export async function settle() {
+  for (let i = 0; i < 3; i++) { settleBeforeCapture(); await new Promise(resolve => setImmediate(resolve)); }
+}
+
+export async function openEditor(t, mode, source, { beforeLeave } = {}) {
+  if (mode !== "shared") {
+    openSolo(t, source, { format4: mode !== "legacy" });
+    return;
+  }
+  adoptReplacement(migrateRows(source));
+  assert.deepEqual(await window.__sharedTest.enter(), { ok: true });
+  t.after(() => {
+    beforeLeave?.();
+    assert.deepEqual(window.__sharedTest.leave(), { ok: true });
+  });
+}
+
+export function captureNotices(t) {
+  const told = [];
+  t.mock.method(notices, "show", (...args) => { told.push(args); });
+  return told;
+}
+
+export const textOf =(id = "r1", field = "audioText") => currentDocument().rows.find(row => row.id === id)[field];
 
 export function splitCell(id = "r1", field = "audioText") {
   const cell = document.querySelector(`#rows .cell-editable[data-id="${id}"][data-field="${field}"]`);
