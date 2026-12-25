@@ -377,7 +377,7 @@ the guard.
   `381-document-guard.txt` checks, in either mode, that the flag reaches the
   page exactly in a guard run; that on the old engine writes through the view
   are refused exactly then; and that on the native editor they are refused in
-  a guard run. The full browser run passes with the guard on; it can run
+  a guard run. The full browser run must pass with the guard on; it can run
   together with `SPLITPAGE_FREEZE_CACHES=1`.
 - **What it does not cover.** A write through `heldDocument()`, which hands
   out the raw document for the session's own ports; the suites' `__splitpageFormats.state()` hook, which
