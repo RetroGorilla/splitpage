@@ -149,6 +149,30 @@ test("sharing, promoting and resetting take a relay token of either length and r
   }
 });
 
+test("a share-creation reply is read before its deployment header is judged, and a used id says so", async t => {
+  const { dir, keyStore, secret } = store(t);
+  const address = "https://relay.example";
+  const bytes = new Uint8Array([1]);
+  const hash = createHash("sha256").update(bytes).digest("hex");
+  const complete = JSON.stringify({ scriptId: "script1", owner: { token: PRESENT_TOKEN }, guest: { token: PRESENT_TOKEN } });
+  let reply;
+  const owner = createRelayOwner(dir, keyStore, async () => new Response(reply.body, { status: 200, headers: reply.headers }));
+  assert.equal(owner.save(address, secret), "saved");
+  const shares = createShareCreations(dir, owner, async () => {}, transfer);
+  let attempts = 0;
+  const share = (body, headers = {}) => {
+    reply = { body, headers };
+    return shares.create("tab", "attempt" + ++attempts, hash, bytes, address);
+  };
+  const deployed = { "Splitpage-Deployment": "dep" };
+  assert.deepEqual(await share("not JSON"), { kind: "unreachable" });
+  assert.deepEqual(await share(complete), { kind: "failed" });
+  for (const deployment of ["dep/other", "dep other", "d".repeat(65)]) {
+    assert.deepEqual(await share(complete, { "Splitpage-Deployment": deployment }), { kind: "failed" }, deployment);
+  }
+  assert.deepEqual(await share(JSON.stringify({ scriptId: "script1" }), deployed), { kind: "already-used" });
+});
+
 test("the owner switch for naming versions writes and reads the relay permission with the owner credential", async t => {
   const { dir, keyStore } = store(t);
   const guestToken = randomBytes(32).toString("base64url");
