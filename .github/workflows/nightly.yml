@@ -18,7 +18,7 @@ env:
 jobs:
   mutants-fast-baseline:
     name: Collaboration mutants baseline (fast set)
-    runs-on: ${{ vars.CI_RUNNER }}
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     steps:
       - uses: actions/checkout@v7
@@ -38,7 +38,7 @@ jobs:
 
   mutants-fast:
     name: Collaboration mutants (fast set, ${{ matrix.shard }}/6)
-    runs-on: ${{ vars.CI_RUNNER }}
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 30
     strategy:
       fail-fast: false
@@ -63,7 +63,7 @@ jobs:
   mutants-fast-report:
     needs: [mutants-fast-baseline, mutants-fast]
     if: failure()
-    runs-on: ${{ vars.CI_RUNNER }}
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 5
     permissions:
       contents: read
@@ -106,7 +106,7 @@ jobs:
         run: npm run test:all -- --shard "${{ matrix.shard }}/10"
 
   suites:
-    runs-on: ${{ vars.CI_RUNNER }}
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 180
     env:
       SPLITPAGE_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage

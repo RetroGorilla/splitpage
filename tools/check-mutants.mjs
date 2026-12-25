@@ -4,7 +4,11 @@ import { isMain } from "./main-module.mjs";
 import { applyEdit, confinedPath, loadMutants } from "./mutants.mjs";
 import { REPO } from "./source-scan.mjs";
 
-const SINGLE_MANIFESTS = ["tools/paragraph-mutants.json"];
+const SINGLE_MANIFESTS = [
+  "tools/paragraph-mutants.json",
+  "tools/mutants-example.json",
+  "tests/features/find/shared-refusal-mutants.json"
+];
 const MANIFEST_DIRS = [
   { dir: "tools/mutants", match: (name) => name.endsWith(".json") },
   { dir: "tests/collab", match: (name) => name.endsWith("-mutants.json") }
