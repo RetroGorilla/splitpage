@@ -1,5 +1,7 @@
 import assert from "node:assert/strict";
-import type { DeliveryOrder, ReplicaName } from "./delivery.ts";
+
+export type DeliveryOrder = "D1" | "D2" | "D3" | "dup" | "rev" | "late-C";
+export type ReplicaName = "A" | "B" | "C";
 
 export interface ReplicaReading<Output> {
   order: DeliveryOrder;

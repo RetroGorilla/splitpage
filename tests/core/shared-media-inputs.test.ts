@@ -8,9 +8,6 @@ function inspectUntrustedMedia(value: unknown) {
 }
 
 test("shared media validators accept untrusted strings and unknown values", () => {
-  assert.equal(sniffImageMime("GIF89a"), null);
-  assert.equal(imageDims("GIF89a"), null);
-  assert.equal(thumbnailRefusal("GIF89a"), "NOT_AN_IMAGE");
   assert.deepEqual(inspectUntrustedMedia("GIF89a"), [null, null, "NOT_AN_IMAGE"]);
   assert.deepEqual(inspectUntrustedMedia(null), [null, null, "NOT_AN_IMAGE"]);
 });

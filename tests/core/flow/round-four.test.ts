@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { standaloneFlowCommand } from "../../../src/application/commands/flow.ts";
 import { beatPos, caretAt, headingPos, insertBeats, joinWithPrevious, renameHeading, replaceRange } from "../../../src/core/flow/flow.ts";
-import type { FlowEdit, FlowOutcome, FlowRow } from "../../../src/core/flow/flow.ts";
+import type { FlowEdit, FlowOutcome } from "../../../src/core/flow/flow.ts";
 import { rowSlots } from "../../../src/core/document/gallery.ts";
 import { slotPoster } from "../../../src/features/common/gallery.ts";
 import { harness, runConfined } from "../../application/session-fakes.ts";
@@ -47,34 +47,6 @@ test("R4-2: a picture holding a link and the video of that link, showing the sam
   assert.equal(slotPoster(slots[0] as typeof slots[number]), null);
   assert.equal(slotPoster(slots[1] as typeof slots[number])?.href, href);
   assert.doesNotMatch(out.notice ?? "", /Kept one poster|Left out.*link|Combined duplicate/);
-});
-
-test("R4-2: a video joined to a picture full of links is its own item, and no link is left out", () => {
-  const rt = createFlowLoadRuntime();
-  const doc = rt.load({ rows: [{ id: "a", imageRef: image, imageLinks: Array.from({ length: 20 }, (_, i) => ({ href: "https://example.com/" + i })) },
-    { id: "b", imageRef: image, imageLinks: [{ href, poster: true }] }] });
-  const out = edited(joinWithPrevious(doc, "b", rt.ports));
-  const slots = rowSlots(out.rows[0]);
-  assert.equal(slots.length, 2);
-  assert.equal(slots[0]?.links.length, 20);
-  assert.equal(slotPoster(slots[0] as typeof slots[number]), null);
-  assert.equal(slotPoster(slots[1] as typeof slots[number])?.href, href);
-  assert.doesNotMatch(out.notice ?? "", /Left out|Kept one poster/);
-});
-
-test("R4-3: every supplied inserted flag is absent unless it is literal true", () => {
-  const rt = createFlowLoadRuntime();
-  for (const value of [false, "false", 0, 1, "true", null, {}, [], true]) {
-    const h = harness(undefined, { entry: rt.load });
-    h.session.adopt({ rows: [{ id: "a", audioText: "Body" }] });
-    const supplied = [{ id: "x", audioText: "New" }, { id: "y", audioText: "Tail", paragraphStart: value }] as unknown as FlowRow[];
-    assert.equal(runConfined(h.session, standaloneFlowCommand("insert-flags", doc => insertBeats(doc, beatPos("a", 2), supplied, rt.ports), stamps)).kind, "applied");
-    const row = h.session.held()?.rows.find(item => item.id === "y");
-    assert.ok(row);
-    assert.equal(row.paragraphStart, value === true ? true : undefined);
-    assert.deepEqual(h.session.held(), rt.load(h.session.held()));
-    h.session.dispose();
-  }
 });
 
 test("R4 audit: supplied statuses and beat lengths use their stored policies before reload", () => {

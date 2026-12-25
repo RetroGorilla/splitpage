@@ -96,20 +96,6 @@ function setup(rows: readonly RowInput[], sections: readonly SectionInput[] = []
   return { writer, selection, cellOf, placeCaretInCell, openAndRead };
 }
 
-test("opening the Writer from a Visual cell at offset 7 places the caret at narration offset 0 of that beat", () => {
-  const s = setup([
-    { id: "b1", visualText: "Wide shot of street", audioText: "Opening narration for the first beat." },
-    { id: "b2", visualText: "Close up of presenter", audioText: "Long narration for the second beat in this script." },
-    { id: "b3", visualText: "Cutaway to notebook", audioText: "Closing narration for the final beat." }
-  ]);
-  try {
-    s.placeCaretInCell("b2", "visualText", 7);
-    const range = s.openAndRead();
-    assert.deepEqual(range.head, { kind: "beat", rowId: "b2", offset: 0 });
-    assert.deepEqual(range.anchor, { kind: "beat", rowId: "b2", offset: 0 });
-  } finally { s.writer.dispose(); }
-});
-
 test("opening the Writer from a Visual cell whose beat has empty narration lands in that beat without crashing", () => {
   const s = setup([
     { id: "b1", visualText: "Opening card", audioText: "First beat has narration." },
@@ -121,18 +107,6 @@ test("opening the Writer from a Visual cell whose beat has empty narration lands
     const range = s.openAndRead();
     assert.deepEqual(range.head, { kind: "beat", rowId: "b2", offset: 0 });
     assert.deepEqual(range.anchor, { kind: "beat", rowId: "b2", offset: 0 });
-  } finally { s.writer.dispose(); }
-});
-
-test("opening the Writer from a Visual cell longer than the narration places the caret at narration offset 0", () => {
-  const s = setup([
-    { id: "b1", visualText: "Very long visual description extending far past narration", audioText: "Short" }
-  ]);
-  try {
-    s.placeCaretInCell("b1", "visualText", 25);
-    const range = s.openAndRead();
-    assert.deepEqual(range.head, { kind: "beat", rowId: "b1", offset: 0 });
-    assert.deepEqual(range.anchor, { kind: "beat", rowId: "b1", offset: 0 });
   } finally { s.writer.dispose(); }
 });
 

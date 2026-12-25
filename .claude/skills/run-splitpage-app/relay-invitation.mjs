@@ -626,22 +626,12 @@ function phoneLayoutSteps({ summary, name, confirmJoin, joinSteps, leave, deploy
     "click [data-shared-history=named]",
     "expect document.querySelectorAll('[data-shared-version]').length===1",
     "click [data-shared-history=named]",
-    ...(process.env.SPLITPAGE_HISTORY_SHOTS ? ["shot shared-version-list"] : []),
     'click [data-shared-version="2"]',
     "wait $('[aria-label=\"Read-only version\"] article')?.textContent.includes('word updated')",
     "expect window.__sharedTest.read().app.rows[0].audioText==='word updated'",
     "click [data-shared-history=changes]",
     "wait $('ins.diff-add')?.textContent===' updated'",
     "expect $('[data-shared-history=changes]').getAttribute('aria-pressed')==='true' && fits('#history-panel .history-scroll') && window.__sharedTest.read().app.rows[0].audioText==='word updated'",
-    ...(process.env.SPLITPAGE_HISTORY_SHOTS ? [
-      "eval document.documentElement.setAttribute('data-theme','light');true",
-      "wait getComputedStyle(document.body).backgroundColor!=='rgb(15, 14, 12)'",
-      "shot shared-version-changes",
-      "eval document.documentElement.setAttribute('data-theme','dark');true",
-      "wait getComputedStyle(document.body).backgroundColor==='rgb(15, 14, 12)'",
-      "shot shared-version-changes-dark",
-      "eval document.documentElement.removeAttribute('data-theme');true"
-    ] : []),
     "click [data-shared-history=changes]",
     "expect !$('ins.diff-add') && $('[data-shared-history=changes]').getAttribute('aria-pressed')==='false'",
     "click [data-shared-history=back]",
@@ -649,7 +639,6 @@ function phoneLayoutSteps({ summary, name, confirmJoin, joinSteps, leave, deploy
     'click [data-shared-version="1"]',
     "wait $('[aria-label=\"Read-only version\"] article')?.textContent.includes('word')",
     "expect !$('[aria-label=\"Read-only version\"] article').textContent.includes('updated') && window.__sharedTest.read().app.rows[0].audioText==='word updated'",
-    ...(process.env.SPLITPAGE_HISTORY_SHOTS ? ["shot shared-version-preview"] : []),
     "expect fits('#history-panel .history-scroll')&&document.activeElement===$('.shared-history-preview h3')",
     "key Escape",
     "expect $('#history-panel').hidden&&document.activeElement===$('#btn-file')",
@@ -944,7 +933,7 @@ for (const variant of ["accepted", "phone", "refused", "deleted", "pictures", "r
   let actionFailure;
   try {
     const running = exec(process.execPath, [driver, "--script", suite, "--port", "0", "--cdp-port", String(await freePort()),
-      "--root", fixture, "--shot-dir", process.env.SPLITPAGE_HISTORY_SHOTS || kit.directory, "--log-console"],
+      "--root", fixture, "--shot-dir", kit.directory, "--log-console"],
     { timeout: 55_000, signal: t.signal });
     let updates = Promise.resolve();
     let seen = "";

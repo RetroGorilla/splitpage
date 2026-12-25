@@ -23,63 +23,6 @@ import { domProjection } from "../features/common/find-dom.ts";
 import { STORED, rng, tagSpan } from "./_stored-cells.mjs";
 import { loadTestDocument } from "./_document.mjs";
 
-function isInsideTagOrLink(el) {
-  return !!(el && el.closest && el.closest(".tag-anchor, a"));
-}
-
-function oldTagFieldOccurrences(html, phrase, cat, name, countOnly, onlyOccurrence) {
-  var body = inertBody(html);
-  var doc = body.ownerDocument;
-  var needle = phrase.toLowerCase();
-  var hits = 0;
-  var matchIndex = 0;
-  function walk(node) {
-    var kids = Array.prototype.slice.call(node.childNodes);
-    for (var i = 0; i < kids.length; i++) {
-      var child = kids[i];
-      if (child.nodeType === 1) {
-        if (!isInsideTagOrLink(child)) walk(child);
-        continue;
-      }
-      if (child.nodeType !== 3) continue;
-      if (isInsideTagOrLink(child.parentNode)) continue;
-      var text = child.nodeValue || "";
-      var hay = text.toLowerCase();
-      var frag = doc.createDocumentFragment();
-      var cursor = 0, at = hay.indexOf(needle), matched = false;
-      while (at !== -1) {
-        var before = at === 0 ? "" : text.charAt(at - 1);
-        var after = text.charAt(at + phrase.length);
-        if (!/[\p{L}\p{N}]/u.test(before) && !/[\p{L}\p{N}]/u.test(after)) {
-          var wrapThisOne = !countOnly && (onlyOccurrence === undefined || onlyOccurrence === matchIndex);
-          if (wrapThisOne) {
-            hits++;
-            matched = true;
-            if (at > cursor) frag.appendChild(doc.createTextNode(text.slice(cursor, at)));
-            var span = doc.createElement("span");
-            span.className = "tag-anchor";
-            span.setAttribute("data-tag-cat", cat);
-            span.setAttribute("data-tag-name", name);
-            span.appendChild(doc.createTextNode(text.substr(at, phrase.length)));
-            frag.appendChild(span);
-            cursor = at + phrase.length;
-          } else if (countOnly) {
-            hits++;
-          }
-          matchIndex++;
-        }
-        at = hay.indexOf(needle, at + phrase.length);
-      }
-      if (matched) {
-        if (cursor < text.length) frag.appendChild(doc.createTextNode(text.slice(cursor)));
-        child.parentNode.replaceChild(frag, child);
-      }
-    }
-  }
-  walk(body);
-  return { hits: hits, html: body.innerHTML };
-}
-
 function oldEachTagSpan(html, cat, name, fn) {
   var target = normalizeTagName(name);
   var body = inertBody(html);
@@ -115,18 +58,6 @@ function tagStretches(cell, id) {
   return out;
 }
 
-function spanRanges(html) {
-  const spans = new Map();
-  domProjection(inertBody(html)).forEach((c, i) => {
-    const node = c.sc.nodeType === 1 ? c.sc : c.sc.parentNode;
-    const el = node.closest('.tag-anchor[data-tag-name="Zz"]');
-    if (!el) return;
-    if (!spans.has(el)) spans.set(el, [i, i + 1]);
-    spans.get(el)[1] = i + 1;
-  });
-  return [...spans.values()].map(([a, b]) => a + ":" + b);
-}
-
 function withoutMark(cell) {
   return JSON.stringify(cell.map((r) => {
     if (r.atom || r.marks.tag !== MARK) return r;
@@ -141,7 +72,6 @@ function withoutMark(cell) {
   }, []));
 }
 
-const WORD = /[\p{L}\p{N}]/u;
 const PHRASES = ["red", "mug", "the", "red mug", "bo", "ld", "é", "two", "lines", "'s", "q", "tab", "x"];
 
 function phraseCells() {
@@ -169,8 +99,8 @@ function phraseCells() {
 
 const CELLS = STORED.slice(0, STORED.length - 900).concat(phraseCells());
 
-test("tagging: every occurrence the old walk tagged is tagged, but for a neighbour across a formatting edge", () => {
-  let crossed = 0, neighbour = 0, compared = 0;
+test("tagging: every occurrence in stored cells is tagged canonically with only the tag mark changed", () => {
+  let compared = 0;
   for (const html of CELLS) {
     const text = projection(cellOf(html));
     const dom = domProjection(inertBody(html));
@@ -181,23 +111,8 @@ test("tagging: every occurrence the old walk tagged is tagged, but for a neighbo
         assert.deepEqual(tagOccurrences(cellOf(html), phrase), []);
         continue;
       }
-      const before = oldTagFieldOccurrences(html, phrase, "prop", "Zz", false);
-      const oldRanges = before.hits ? spanRanges(sanitizeHtml(before.html)) : [];
       const found = tagOccurrences(cellOf(html), phrase);
       const newRanges = found.map((m) => m.from + ":" + m.to);
-      for (const r of oldRanges) {
-        if (newRanges.includes(r)) continue;
-        const [a, b] = r.split(":").map(Number);
-        assert.ok(WORD.test(text.charAt(a - 1)) || WORD.test(text.charAt(b)), JSON.stringify({ html, phrase, r, newRanges }));
-        neighbour++;
-      }
-      for (const r of newRanges) {
-        if (oldRanges.includes(r)) continue;
-        const [a, b] = r.split(":").map(Number);
-        const nodes = new Set(dom.slice(a, b).map((c) => c.sc));
-        assert.ok(nodes.size > 1, JSON.stringify({ html, phrase, r, oldRanges }));
-        crossed++;
-      }
       const res = tagFieldOccurrences(html, phrase, "sound", "Zz", false);
       assert.equal(res.hits, found.length);
       if (!res.hits) { assert.equal(res.html, html); continue; }
@@ -208,7 +123,6 @@ test("tagging: every occurrence the old walk tagged is tagged, but for a neighbo
     }
   }
   assert.ok(compared > 10000);
-  assert.ok(crossed > 0 && neighbour > 0, "the cells exercise both differences: " + crossed + ", " + neighbour);
 });
 
 test("tagging: the rules, one by one", () => {

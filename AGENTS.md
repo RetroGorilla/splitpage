@@ -78,18 +78,19 @@ While you work, run only what covers your change. It takes seconds:
 
 ```
 npm test -- --only src/features/find      # a folder or file
-npm run typecheck                         # about 30 s
+npm run typecheck                         # about 10 s after an edit, 40 s when a core type changed
 npm run check:deps                        # about 7 s
 npm run check:comments
 npm run check:size                        # big files and functions may only shrink
 npm run lint:changed                      # the files you changed, about 5 s; npm run lint does all, 45 s and 4 GB
 npm run check:mutants                     # each mutation entry still applies
 node tools/code-map.mjs                   # prints the feature map; fails on duplicate type names
+npm run gates                             # all of the above except npm test, at once; prints only what failed
 ```
 
 Send the output of a slow command (typecheck, lint, browser suites) to a file and read the file; do not run it again to see more of the output, or again with no edit in between to be sure. Start a long run in the background and wait for its completion notice instead of a sleep loop.
 
-When those pass, push. CI is the full run: it runs the same gates and every unit, desktop and tool test, and a PR merges only when CI is green on its head commit. Do not run `npm run verify` or the whole test suite on your own machine as a routine step; it takes about 10 minutes and CI repeats it.
+Before a push, use `npm run gates` instead of running the gates one after another. When it and your tests pass, push. CI is the full run: it runs the same gates and every unit, desktop and tool test, and a PR merges only when CI is green on its head commit. Do not run `npm run verify` or the whole test suite on your own machine as a routine step; it takes about 10 minutes and CI repeats it.
 
 CI's pull request checks run on Linux. When a change touches `desktop/`, file paths, or PowerShell or process handling, run its tests on Windows before you push. If you have no Windows machine, say so in the PR body.
 

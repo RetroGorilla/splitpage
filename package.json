@@ -14,13 +14,14 @@
     "test:all": "node tools/run-tests.mjs all",
     "lint": "eslint . --max-warnings 0",
     "lint:changed": "node tools/lint-changed.mjs",
+    "gates": "node tools/gates.mjs",
     "check:deps": "node tools/dep-report.mjs",
     "check:comments": "node tools/comment-gate.mjs",
     "check:size": "node tools/size-gate.mjs",
     "check:mutants": "node tools/check-mutants.mjs",
     "typecheck": "node tools/typecheck.mjs",
     "mutants": "node tools/mutants.mjs",
-    "verify": "npm run lint && npm run typecheck && npm run check:deps && npm run check:comments && npm run check:size && npm run check:mutants && node build.mjs && node tools/build-preload.mjs && git diff --exit-code -- sw.js && node tools/check-preload.mjs && npm run test:all"
+    "verify": "npm run lint && npm run typecheck -- --fresh && npm run check:deps && npm run check:comments && npm run check:size && npm run check:mutants && node build.mjs && node tools/build-preload.mjs && git diff --exit-code -- sw.js && node tools/check-preload.mjs && npm run test:all"
   },
   "engines": {
     "node": "^22.22.2 || ^24.15.0 || >=26.0.0"
@@ -38,7 +39,6 @@
     "typescript": "6.0.3",
     "typescript-eslint": "8.76.0",
     "ws": "8.23.4",
-    "y-indexeddb": "9.0.12",
     "yaml": "2.9.1"
   },
   "overrides": {

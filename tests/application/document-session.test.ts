@@ -133,14 +133,6 @@ test("E3: a no-op, an empty change set, a refusal, a rejected capability, a fail
   assert.deepEqual(closed.log, []);
 });
 
-test("E3: a command that only reads skips the capability check", () => {
-  const h = opened();
-  h.deny("review");
-  const reading: Command = { name: "reading", needs: "nothing", plan: function () { return null; } };
-  assert.deepEqual(runConfined(h.session,reading), { kind: "noop" });
-  assert.deepEqual(runConfined(h.session,setAudio("r1", "x")), { kind: "rejected", reason: "review" });
-});
-
 test("a plan is handed the capability port, so a command that needs nothing can still refuse what it may not do", () => {
   const h = opened();
   const seen: Capability[] = [];

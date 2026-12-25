@@ -10,7 +10,6 @@ import {
 
 test("document place is built without starting owners and exposes only reads and existing subscriptions", () => {
   const place: DocumentPlace = portPlace;
-  assert.equal(portPlace, place);
   assert.equal(locationStarted(), false);
   assert.deepEqual(Object.keys(place).sort(), ["fileHome", "home", "importHome", "onChange", "writtenOut"]);
   const reads = [
@@ -57,7 +56,6 @@ test("document place returns the bridge's live location records and follows a st
     assert.throws(() => place.home(), { name: "Error", message: "The document location is not started yet" });
     assert.throws(() => place.writtenOut(), { name: "Error", message: "The document location is not started yet" });
     stop = startLocation();
-    assert.equal(portPlace, place);
     assert.equal(place.home(), imported);
     assert.equal(place.importHome(), imported);
     assert.equal(place.writtenOut(), true);

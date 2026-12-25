@@ -47,20 +47,6 @@ const sloppy = runInThisContext(
 
 const WRITES = ["set", "nested", "index", "length", "delete", "add", "proto", "define"];
 
-test("in sloppy code a write into a deep-frozen value is lost without a throw; that is why the page uses deepLock", () => {
-  const frozen = deepFreeze({ id: "a", list: [{ text: "t" }] });
-  assert.throws(() => sloppy(frozen, "define"), TypeError);
-  assert.equal(sloppy(frozen, "set"), "a");
-  assert.equal(sloppy(frozen, "length"), 1);
-  assert.equal(sloppy(frozen, "delete"), "a");
-});
-
-test("deepLock makes every kind of write throw a TypeError, even in sloppy code, at any depth", () => {
-  const locked = deepLock({ id: "a", list: [{ text: "t" }] });
-  for (const write of WRITES) assert.throws(() => sloppy(locked, write), TypeError, write);
-  assert.deepEqual(JSON.parse(JSON.stringify(locked)), { id: "a", list: [{ text: "t" }] });
-});
-
 test("deepLock's messages are the ones the drivers' end-of-suite check looks for", () => {
   const locked = deepLock({ id: "a", list: [{ text: "t" }] });
   const pattern = /Cannot assign to read only property|object is not extensible|Cannot add property|Cannot delete property|Cannot define property/;

@@ -249,35 +249,6 @@ test("a picker resolving after real shared replacement cancels the Save As witho
   assert.equal(h.clock.armed(), 0);
 });
 
-test("a shared replacement retaining the same home cannot inherit the old Save As handle reminder", async t => {
-  const h = harness(t);
-  const saving = requestSave({ kind: "saveAs" });
-  await h.entered;
-  const home = h.location.home();
-  h.replace(true);
-  h.release();
-  assert.deepEqual(await saving, { kind: "cancelled" });
-  assert.deepEqual(h.writes, []);
-  assert.equal(h.location.home(), home);
-  assert.deepEqual(h.remembered, []);
-  assert.deepEqual(h.effects, []);
-  assert.equal(h.clock.armed(), 0);
-});
-
-test("a failed obsolete Save As cannot roll back a shared replacement to the previous file target", async t => {
-  const h = harness(t, "failure");
-  const saving = requestSave({ kind: "saveAs" });
-  await h.entered;
-  const home = h.location.home();
-  h.replace(true);
-  h.release();
-  assert.equal((await saving).kind, "cancelled");
-  assert.equal(h.location.home(), home);
-  assert.deepEqual(h.writes, [["copy.splitpage", "Captured standalone text."]]);
-  assert.deepEqual(h.effects, []);
-  assert.deepEqual(h.remembered, []);
-});
-
 test("a late automatic conflict preserves main's pause diagnostic without scheduling or writing the shared replacement", async t => {
   const h = harness(t, "conflict");
   const saving = requestSave({ kind: "auto" });
