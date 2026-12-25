@@ -5,11 +5,12 @@ import { safeId } from "../../core/document/text-policy.ts";
 import { addBeatCommand, archiveBeatCommand, deleteBeatCommand, isBlankBeat, swapBeatsCommand } from "../../application/commands/rows.ts";
 import { splitBeatCommand, textCut } from "../../application/commands/split-join.ts";
 import { jumpBehavior, whenFaded } from "../common/motion.ts";
+import { placeCaretAtEdge } from "../common/caret.ts";
 import { armDeleteButton, disarmDeleteButton } from "./delete-button.ts";
 
 import type { BeatPorts, Beats } from "./ports.ts";
 import type { IdSource } from "../../core/document/ports.ts";
-import type { Command, DocumentView } from "../../application/session/document-session.ts";
+import type { DocumentView } from "../../application/session/document-session.ts";
 
 interface BeatDragScroll {
  dir: number;
@@ -35,15 +36,9 @@ function rowCellSelector(rowId: string | null, field: string | null) {
     '"] .cell-editable[data-field="' + (field === "visualText" ? "visualText" : "audioText") + '"]';
 }
 
-function runRowCommand(command: Command) {
-  const outcome = (ports as BeatPortUse).edits.run(command);
-  if (outcome.kind === "failed") throw outcome.error;
-  return outcome.kind === "applied" || outcome.kind === "committed";
-}
-
 function addRow(afterId: string | null | undefined) {
   const createdId = (ports as BeatPortUse).ids.id("r");
-  if (!runRowCommand(addBeatCommand(afterId || null, createdId, (ports as BeatPortUse).edits.stamps))) return null;
+  if (!(ports as BeatPortUse).edits.edit(addBeatCommand(afterId || null, createdId, (ports as BeatPortUse).edits.stamps))) return null;
   return createdId;
 }
 
@@ -53,12 +48,7 @@ function addRowAndFocus(afterId: string | null | undefined, field: string | null
   const cell = document.querySelector<HTMLElement>(rowCellSelector(createdId, field));
   if (!cell) return;
   cell.focus();
-  const range = document.createRange();
-  range.selectNodeContents(cell);
-  range.collapse(true);
-  const sel = window.getSelection() as Selection;
-  sel.removeAllRanges();
-  sel.addRange(range);
+  placeCaretAtEdge(cell, "start");
   cell.scrollIntoView({ behavior: jumpBehavior(window), block: "center" });
 }
 
@@ -183,11 +173,11 @@ function updateDragScroll(clientX: number, clientY: number) {
 }
 
 function deleteRow(id: string) {
-  runRowCommand(deleteBeatCommand(id));
+  (ports as BeatPortUse).edits.edit(deleteBeatCommand(id));
 }
 
 function swapAdjacent(id: string | null, dir: number) {
-  return runRowCommand((swapBeatsCommand as BeatSwapCommand)(id, dir < 0 ? -1 : 1));
+  return (ports as BeatPortUse).edits.edit((swapBeatsCommand as BeatSwapCommand)(id, dir < 0 ? -1 : 1));
 }
 
 function rowElement(id: string) {
@@ -267,7 +257,7 @@ export function startBeatRows(next: BeatPorts): Beats {
           next.notices.show(currentAccess.reason, "warn");
           return;
         }
-        if (runRowCommand(archiveBeatCommand(row.id, true))) box.close();
+        if ((ports as BeatPortUse).edits.edit(archiveBeatCommand(row.id, true))) box.close();
         else next.notices.show("Could not restore this beat. Reopen Archived beats to refresh the list.", "warn");
       });
       item.append(text, restore);
@@ -281,7 +271,7 @@ export function startBeatRows(next: BeatPorts): Beats {
     showArchive,
     archive(id) {
       rowElement(id)?.querySelectorAll(".cell-editable").forEach(cell => next.cells.sync(cell));
-      if (runRowCommand(archiveBeatCommand(id))) next.notices.show("Beat archived. Restore it from File > Archived beats.", "ok");
+      if ((ports as BeatPortUse).edits.edit(archiveBeatCommand(id))) next.notices.show("Beat archived. Restore it from File > Archived beats.", "ok");
     },
     addRow: addRow,
     addRowAndFocus: addRowAndFocus,

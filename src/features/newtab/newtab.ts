@@ -6,6 +6,7 @@ import { SCHEMA_VERSION } from "../../core/document/fields.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { NO_DESTINATION } from "../../application/transitions/ports.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
+import { isFileDrag } from "../common/dom.ts";
 import { addListener } from "../common/listeners.ts";
 import { openRecentInTab } from "../common/recent-file.ts";
 import { everyOverlayBut, inFront } from "../../application/screen.ts";
@@ -140,13 +141,6 @@ async function newTabOpenFile() {
   await ports.openFile();
   if (activeMount !== mounted) return;
   if (ports.place.home().kind === "import" || ports.place.home().kind === "file") closeNewTabPage();
-}
-
-function isFileDrag(e: DragEvent) {
-  const types = e.dataTransfer && e.dataTransfer.types;
-  if (!types) return false;
-  for (let i = 0; i < types.length; i++) if (types[i] === "Files") return true;
-  return false;
 }
 
 function setDropHover(on: boolean) {

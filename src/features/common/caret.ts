@@ -19,6 +19,16 @@ export function caretOutOfLinkEnd(cellEl: Element): void {
   sel.addRange(after);
 }
 
+export function placeCaretAtEdge(el: Node, edge: "start" | "end"): void {
+  const sel = window.getSelection();
+  if (!sel) return;
+  const range = document.createRange();
+  range.selectNodeContents(el);
+  range.collapse(edge === "start");
+  sel.removeAllRanges();
+  sel.addRange(range);
+}
+
 export function caretTextOffset(el: Element): number {
   const sel = window.getSelection();
   if (!sel || !sel.rangeCount) return 0;

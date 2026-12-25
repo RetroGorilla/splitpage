@@ -6,6 +6,16 @@ export function restoreDialogFocus(document: Document, trigger: Element | null, 
   document.getElementById(fallbackId)?.focus({ preventScroll: true });
 }
 
+export function canTakeFocus(el: HTMLElement | null, excluded: string): el is HTMLElement {
+  const view = el?.ownerDocument.defaultView;
+  if (!el?.isConnected || !view || el === el.ownerDocument.body || el.closest(excluded) || el.matches(":disabled")) return false;
+  for (let parent: HTMLElement | null = el; parent; parent = parent.parentElement) {
+    const style = view.getComputedStyle(parent);
+    if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse") return false;
+  }
+  return true;
+}
+
 export function handleDialogKey(event: KeyboardEvent, panel: HTMLElement, close: () => void): void {
   if (event.key === "Escape") {
     event.preventDefault();

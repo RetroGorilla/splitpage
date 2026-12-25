@@ -1,3 +1,5 @@
+import { targetOf } from "../common/dom.ts";
+
 interface VideoPopoverPorts {
   readonly confirm: (wrap: Element | null) => void;
   readonly cancel: (wrap: Element | null) => void;
@@ -23,14 +25,10 @@ export function mountVideoPopover(mount: VideoPopoverMount): VideoPopoverRoutes 
   const realm = mount.window as Realm;
   let open = true;
 
-  function targetOf(e: Event): Element | null {
-    return e.target instanceof realm.Element ? e.target : null;
-  }
-
   return {
     click(e: MouseEvent): boolean {
       if (!open) return false;
-      const target = targetOf(e);
+      const target = targetOf(realm, e);
       if (!target) return false;
       const confirm = target.closest('[data-action="video-confirm"]');
       if (confirm) { ports.confirm(confirm.closest(WRAP)); return true; }
@@ -40,7 +38,7 @@ export function mountVideoPopover(mount: VideoPopoverMount): VideoPopoverRoutes 
     },
     keydown(e: KeyboardEvent): boolean {
       if (!open) return false;
-      const target = targetOf(e);
+      const target = targetOf(realm, e);
       if (!target || !target.matches(".video-popover input")) return false;
       if (e.key === "Enter") {
         e.preventDefault();

@@ -1,4 +1,5 @@
 import type { MergeUndoRecord } from "../../application/session/apply-merge.ts";
+import type { SnapshotRestoreRequest, SnapshotRestoreResult } from "../../application/session/session-merge-ports.ts";
 import type { CapabilityPort } from "../../application/session/ports.ts";
 import type { OpenBoxNames } from "../../application/editing/open-boxes.ts";
 import { wordsLeftNotice } from "../../application/editing/open-boxes.ts";
@@ -16,20 +17,12 @@ export interface MergeReport {
   readonly conflicts: readonly { readonly rowId: string }[];
 }
 
-export type RestoreAnswer = "restored" | "busy" | "missing" | "corrupt" | "changed" | "editing" | "no-backup" | "open-box" | "refused" | "unreadable";
-
-export interface RestoreRequest {
-  readonly force: boolean;
-  readonly local: boolean;
-  readonly restoredText: string | undefined;
-}
-
 export interface MergeBannerPorts {
   readonly capability: Pick<CapabilityPort, "merge" | "history">;
   readonly entryCapability: Pick<CapabilityPort, "merge" | "history">;
   readonly lastUndo: () => MergeUndoRecord | null;
   readonly sameDocument: (docId: string | null | undefined) => boolean;
-  readonly restore: (id: string, request: RestoreRequest) => PromiseLike<RestoreAnswer>;
+  readonly restore: (id: string, request: SnapshotRestoreRequest) => PromiseLike<SnapshotRestoreResult>;
   readonly warn: (message: string) => void;
   readonly openBoxNames: OpenBoxNames;
   readonly openComments: () => void;
@@ -133,11 +126,7 @@ export function mountMergeBanner(mount: MergeBannerMount): MergeBanner {
       disarm();
       const force = forceFor === undo;
       forceFor = null;
-      ports.restore(undo.id, {
-        force: force,
-        local: false,
-        restoredText: undefined
-      }).then((r) => {
+      ports.restore(undo.id, { force: force }).then((r) => {
         if (!open) return;
         if (r === "no-backup") {
           forceFor = undo;

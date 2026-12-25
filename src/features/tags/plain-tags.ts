@@ -2,7 +2,7 @@ import { fillCellToolbar } from "../common/editable-cell.ts";
 import { tagCategory } from "../../core/production/looks.ts";
 import { cellRange, domToPos, posToDom } from "../common/cell-dom.ts";
 import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
-import { cssAttr, isInsideTagOrLink } from "../common/dom.ts";
+import { cssAttr, highlightsSupported, isInsideTagOrLink } from "../common/dom.ts";
 import { insertText, marksAt, replaceText, setMark, sliceCell, typingMarks } from "../../core/text/edits.ts";
 import { toHtml } from "../../core/text/html.ts";
 import { holdsMedia, namedTagId, projection, tagNameOf } from "../../core/text/runs.ts";
@@ -134,7 +134,7 @@ export function showTagFieldOpen(cellEl: Element, range: Range | null, open = !!
   cellEl.closest(".field-wrap")?.classList.toggle("is-tagging", open);
   if (toolbar) setTagsOpen(toolbar, open);
   toolbar?.querySelector(".tb-tag")?.setAttribute("aria-expanded", String(open));
-  if (!highlightApiOk()) return;
+  if (!highlightsSupported()) return;
   try {
     if (range) CSS.highlights.set(TAGGING_HL, new Highlight(range));
     else CSS.highlights.delete(TAGGING_HL);
@@ -642,10 +642,6 @@ function chooseCategory(cat: string | null): boolean {
   if (cellEl) maybeOpenPlainTag({ inputType: "insertText", data: ":" }, cellEl);
   return true;
 }
-export function highlightApiOk() {
-  return !!(window.CSS && CSS.highlights && window.Highlight);
-}
-
 function ghostEl() { return document.getElementById("tag-open-ghost"); }
 
 function starterEl() { return document.getElementById("tag-open-starter"); }
@@ -744,7 +740,7 @@ function beforePlainTagWrite(cellEl: Element): ((selection?: CellRange | null) =
 }
 
 function clearPaint() {
-  if (highlightApiOk()) {
+  if (highlightsSupported()) {
     try {
       Object.keys(PLAIN_TAG_KEYWORDS).forEach(function (k) { CSS.highlights.delete(HL_PREFIX + PLAIN_TAG_KEYWORDS[k]); });
     } catch (e) { }
@@ -759,7 +755,7 @@ function clearPaint() {
 function paint(o: OpenPlainTag) {
   const caret = caretRange();
   const typed = caret ? typedInOpen(o, caret) : "";
-  if (highlightApiOk()) {
+  if (highlightsSupported()) {
     try {
       const range = document.createRange();
       range.setStartAfter(o.span);

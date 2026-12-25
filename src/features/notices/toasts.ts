@@ -1,4 +1,5 @@
 import type { Notice, NoticeChoice, NoticeKind, NoticePort } from "../../application/effects/ports.ts";
+import { canTakeFocus } from "../common/dialog-focus.ts";
 
 type Toast = HTMLElement & { dismiss: () => void; refresh: () => void };
 
@@ -15,17 +16,9 @@ export function createToasts(window: Window): NoticePort & { showAdvisory: (mess
   function restoreFocus(origin: HTMLElement | null): void {
     const scope = document.querySelector<HTMLElement>('.modal-backdrop:not([hidden]), #cmdk:not([hidden])') ||
       document.querySelector<HTMLElement>('#prompter:not([hidden]), #writer:not([hidden])');
-    const available = (el: HTMLElement | null): el is HTMLElement => {
-      if (!el?.isConnected || el === document.body || el.closest('[hidden], [inert], .is-leaving') || el.matches(':disabled')) return false;
-      for (let parent: HTMLElement | null = el; parent; parent = parent.parentElement) {
-        const style = window.getComputedStyle(parent);
-        if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse") return false;
-      }
-      return true;
-    };
     const candidates = [origin, ...(scope || document).querySelectorAll<HTMLElement>(
       'button:not([disabled]), input:not([disabled]), textarea, select, a[href], [contenteditable="true"], [tabindex="0"]')];
-    const back = candidates.find(el => available(el) && (!scope || scope.contains(el)));
+    const back = candidates.find(el => canTakeFocus(el, "[hidden], [inert], .is-leaving") && (!scope || scope.contains(el)));
     back?.focus({ preventScroll: true });
   }
 

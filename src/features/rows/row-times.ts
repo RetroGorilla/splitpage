@@ -4,6 +4,7 @@ import { hasSetLength, type LengthHolder } from "../../core/document/timing.ts";
 import { sceneGroups } from "../../core/document/scenes.ts";
 import { idMap } from "../../core/document/id-map.ts";
 import { estimatedSeconds, formatDuration, formatTimecode, rowSeconds } from "../../core/production/timing.ts";
+import { setTextIfChanged } from "../common/dom.ts";
 
 type Row = DocumentView["rows"][number];
 
@@ -51,8 +52,4 @@ function paintReadTime(btn: HTMLElement | null, row: Row, secs: number, doc: Doc
       ". Click to change; clear it to use the estimate"
     : "Estimated read time — click to set this beat’s length";
   if (btn.title !== title) btn.title = title;
-}
-
-export function setTextIfChanged(el: Element | null, text: string): void {
-  if (el && el.textContent !== text) el.textContent = text;
 }
