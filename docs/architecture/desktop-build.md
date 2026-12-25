@@ -215,5 +215,10 @@ published (docs/RELEASING.md §3 publishes the zip, the two per-architecture set
 
 ## `mac` and `linux`
 
-Configured but never built or published. Only the Windows installers ship
+Configured but not published. Only the Windows installers ship
 (docs/RELEASING.md §2, "What's NOT verified").
+
+`linux.icon` names `build/linux-icon.png`, a 512x512 picture of `icon.svg` with
+transparent corners. Without it electron-builder takes `build/icon.ico`, which it
+cannot use for Linux, and the build fails. The file is not named `icon.png`,
+because electron-builder would then use it for `mac` too.

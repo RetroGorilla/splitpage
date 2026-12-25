@@ -116,6 +116,7 @@ mac:
 linux:
   target:
     - AppImage
+  icon: build/linux-icon.png
   protocols: *releaseProtocols
 
 publish: null
