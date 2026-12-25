@@ -5,7 +5,7 @@ import type { DocumentView, Plan, Replay } from "../../src/application/session/d
 import { cellEdit, changeSet, combined } from "../../src/application/session/change-set.ts";
 import type { ChangeSet } from "../../src/application/session/change-set.ts";
 import type { ValidatedDocument } from "../../src/core/document/validated.ts";
-import { harness, rawScript } from "./session-fakes.ts";
+import { harness, rawScript, snapshot, audioOf, adopted } from "./session-fakes.ts";
 import type { HarnessHooks } from "./session-fakes.ts";
 
 interface History {
@@ -59,22 +59,7 @@ function undoAudio(h: History, rowId: string, text: string, opts: ReplayOptions 
 }
 
 function opened(hooks: HarnessHooks = {}): ReturnType<typeof harness> {
-  const h = harness(undefined, hooks);
-  h.session.adopt(rawScript("Harbour"));
-  h.log.length = 0;
-  h.published.length = 0;
-  return h;
-}
-
-function textOf(h: ReturnType<typeof harness>): string {
-  return h.session.read(function (doc) { return JSON.stringify(doc); });
-}
-
-function audioOf(h: ReturnType<typeof harness>, rowId: string): unknown {
-  return h.session.read(function (doc) {
-    const row = doc && doc.rows.find(function (r) { return r.id === rowId; });
-    return row ? row.audioText : undefined;
-  });
+  return adopted(rawScript("Harbour"), hooks);
 }
 
 test("6.2: an accepted replay advances the generation once, publishes once as a replay and records no new undo entry", () => {
@@ -104,22 +89,22 @@ test("6.2: the history moves inside the boundary, before the generation advances
 
 test("6.2: an empty replay changes nothing observable", () => {
   const h = opened();
-  const before = textOf(h);
+  const before = snapshot(h);
   const stacks: History = { done: [], undone: [] };
   assert.deepEqual(h.session.replay(undoAudio(stacks, "r1", "x")), { kind: "noop" });
   assert.equal(h.session.generation(), 0);
-  assert.equal(textOf(h), before);
+  assert.equal(snapshot(h), before);
   assert.deepEqual(h.log, []);
   assert.deepEqual(h.published, []);
 });
 
 test("6.2: a refused replay changes nothing observable and says why", () => {
   const h = opened();
-  const before = textOf(h);
+  const before = snapshot(h);
   const stacks = history();
   assert.deepEqual(h.session.replay(undoAudio(stacks, "r9", "x")), { kind: "rejected", reason: "a scene it changed has gone" });
   assert.equal(h.session.generation(), 0);
-  assert.equal(textOf(h), before);
+  assert.equal(snapshot(h), before);
   assert.deepEqual(h.log, []);
   assert.deepEqual(h.published, []);
   assert.deepEqual(stacks, { done: ["a"], undone: [] }, "the session leaves the history to the caller on a refusal");
@@ -136,12 +121,12 @@ test("6.2: a replay whose plan has no changes is empty", () => {
 
 test("6.2: a throw while the replay writes leaves the document and the history as before", () => {
   const h = opened();
-  const before = textOf(h);
+  const before = snapshot(h);
   const stacks = history();
   const out = h.session.replay(undoAudio(stacks, "r1", "Every evening.", { failApply: true }));
   assert.equal(out.kind, "failed");
   assert.equal(out.kind === "failed" && out.error instanceof Error ? out.error.message : "", "replay broke while writing");
-  assert.equal(textOf(h), before, "the stamp and the text are rolled back");
+  assert.equal(snapshot(h), before, "the stamp and the text are rolled back");
   assert.deepEqual(stacks, { done: ["a"], undone: [] });
   assert.equal(h.session.generation(), 0);
   assert.deepEqual(h.log, []);
@@ -153,14 +138,14 @@ test("6.2: a throw while the history moves rolls the document back too", () => {
     if (c) c.rowId = "r2";
     return 1;
   } });
-  const before = textOf(h);
+  const before = snapshot(h);
   const stacks = history();
   const out = h.session.replay(undoAudio(stacks, "r1", "Every evening.", {
     failSettle: true,
     changes: changeSet({ cells: [{ rowId: "r1", field: "audioText" }, { rowId: "r1", field: "updatedAt" }], runsMoved: true })
   }));
   assert.equal(out.kind, "failed");
-  assert.equal(textOf(h), before, "the text, the stamp and the reconciled anchor are all restored");
+  assert.equal(snapshot(h), before, "the text, the stamp and the reconciled anchor are all restored");
   assert.deepEqual(stacks, { done: ["a"], undone: [] });
   assert.equal(h.session.generation(), 0);
   assert.deepEqual(h.published, []);
@@ -210,9 +195,9 @@ test("6.2: attribution signs a replay as it signs an edit, inside the same trans
   const own = changeSet({ cells: [{ rowId: "r1", field: "audioText" }, { rowId: "r1", field: "updatedAt" }] });
   assert.deepEqual(out, { kind: "applied", generation: 1, changes: combined(own, changeSet({ docFields: ["personColors"] })) });
   const failing = opened({ attribute: sign });
-  const before = textOf(failing);
+  const before = snapshot(failing);
   failing.session.replay(undoAudio(history(), "r1", "x", { failApply: true }));
-  assert.equal(textOf(failing), before, "the signature is rolled back with the replay");
+  assert.equal(snapshot(failing), before, "the signature is rolled back with the replay");
 });
 
 test("6.2: the published change set names everything the replay wrote, including owner lists the entry did not carry", () => {
@@ -229,22 +214,22 @@ test("6.2: the published change set names everything the replay wrote, including
   }));
   assert.deepEqual(h.published[0]?.changes, changes);
   const failing = opened();
-  const before = textOf(failing);
+  const before = snapshot(failing);
   failing.session.replay(undoAudio(history(), "r1", "x", {
     changes: changes, failApply: true,
     write: function (live) { live.people = [{ id: "pM", name: "Ada" }]; live.brollShots = []; }
   }));
-  assert.equal(textOf(failing), before, "owner lists are rolled back with the replay");
+  assert.equal(snapshot(failing), before, "owner lists are rolled back with the replay");
 });
 
 test("6.2: a replay is refused without a document and after dispose, and a plan that throws fails cleanly", () => {
   const h = harness();
   assert.deepEqual(h.session.replay(undoAudio(history(), "r1", "x")), { kind: "rejected", reason: NO_DOCUMENT });
   const o = opened();
-  const before = textOf(o);
+  const before = snapshot(o);
   const out = o.session.replay({ name: "undo", plan: function () { throw new Error("plan broke"); } });
   assert.equal(out.kind, "failed");
-  assert.equal(textOf(o), before);
+  assert.equal(snapshot(o), before);
   assert.equal(o.session.generation(), 0);
   o.session.dispose();
   assert.deepEqual(o.session.replay(undoAudio(history(), "r1", "x")), { kind: "rejected", reason: DISPOSED });
@@ -271,11 +256,11 @@ test("6.3: an amendment advances the generation once, publishes once as an amend
 
 test("6.3: an amendment that fails before the commit is rolled back like a replay", () => {
   const h = opened();
-  const before = textOf(h);
+  const before = snapshot(h);
   const stacks = history();
   const out = h.session.amend(undoAudio(stacks, "r1", "x", { failSettle: true }));
   assert.equal(out.kind, "failed");
-  assert.equal(textOf(h), before);
+  assert.equal(snapshot(h), before);
   assert.equal(h.session.generation(), 0);
   assert.deepEqual(h.published, []);
   assert.deepEqual(stacks, { done: ["a"], undone: [] });

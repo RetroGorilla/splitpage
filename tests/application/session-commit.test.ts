@@ -1,52 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { DISPOSED, NO_DOCUMENT } from "../../src/application/session/document-session.ts";
-import type { Command, DocumentView, Plan } from "../../src/application/session/document-session.ts";
+import type { DocumentView, Plan } from "../../src/application/session/document-session.ts";
 import { NO_CHANGES, WHOLE_DOCUMENT, cellEdit, changeSet, combined } from "../../src/application/session/change-set.ts";
 import { createEffectScheduler } from "../../src/application/session/effects.ts";
-import { fakeClock, harness, rawScript, runConfined } from "./session-fakes.ts";
+import { fakeClock, harness, rawScript, runConfined, setAudio, audioOf, snapshot, adopted } from "./session-fakes.ts";
 import type { HarnessHooks } from "./session-fakes.ts";
-
-function setAudio(rowId: string, text: string): Command {
-  return {
-    name: "set-audio",
-    needs: "edit",
-    plan: function (doc) {
-      const row = doc.rows.find(function (r) { return r.id === rowId; });
-      if (!row) return { refused: "no such scene" };
-      if (row.audioText === text) return null;
-      return {
-        changes: cellEdit(rowId, "audioText", ["production"]),
-        apply: function (live) {
-          const target = live.rows.find(function (r) { return r.id === rowId; });
-          if (target) target.audioText = text;
-        }
-      };
-    }
-  };
-}
 
 function throwing(message: string): () => never {
   return function () { throw new Error(message); };
 }
 
 function opened(hooks: HarnessHooks = {}): ReturnType<typeof harness> {
-  const h = harness(undefined, hooks);
-  h.session.adopt(rawScript("Harbour"));
-  h.log.length = 0;
-  h.published.length = 0;
-  return h;
-}
-
-function audioOf(h: ReturnType<typeof harness>, rowId: string): unknown {
-  return h.session.read(function (doc) {
-    const row = doc && doc.rows.find(function (r) { return r.id === rowId; });
-    return row ? row.audioText : undefined;
-  });
-}
-
-function textOf(h: ReturnType<typeof harness>): string {
-  return h.session.read(function (doc) { return JSON.stringify(doc); });
+  return adopted(rawScript("Harbour"), hooks);
 }
 
 function messages(errors: readonly unknown[]): string[] {
@@ -169,7 +135,7 @@ test("a command that fails before its commit is still failed and reports nothing
 
 test("the editor's colour is written inside the transaction, declared in the change set, before undo records it", () => {
   const h = opened({ attribute: myColor("Sam", "#123456") });
-  const before = textOf(h);
+  const before = snapshot(h);
   const out = runConfined(h.session, setAudio("r1", "Every evening."));
   assert.equal(out.kind, "applied");
   if (out.kind !== "applied") return;
@@ -177,7 +143,7 @@ test("the editor's colour is written inside the transaction, declared in the cha
   assert.deepEqual(colorsOf(h), { Sam: "#123456" });
   assert.deepEqual(h.log, ["attribute", "undo.record", "dirty:1", "draft:1", "save:1", "publish:edit"]);
   assert.deepEqual(h.published[0]?.changes, out.changes, "the published change set names the colour too");
-  assert.notEqual(textOf(h), before);
+  assert.notEqual(snapshot(h), before);
 });
 
 test("once the colour is recorded, the next command declares only its own change", () => {
@@ -201,10 +167,10 @@ test("a no-op, a refusal, a capability refusal and a failed plan ask for no attr
 
 test("an attribution that throws fails the command before anything is written or recorded", () => {
   const h = opened({ attribute: throwing("attribution broke") });
-  const before = textOf(h);
+  const before = snapshot(h);
   const out = runConfined(h.session, setAudio("r1", "Every evening."));
   assert.equal(out.kind, "failed");
-  assert.equal(textOf(h), before);
+  assert.equal(snapshot(h), before);
   assert.equal(h.session.generation(), 0);
   assert.deepEqual(h.log, ["attribute"]);
 });
@@ -218,16 +184,16 @@ test("an attribution whose write throws rolls back the command's write and its o
       };
     }
   });
-  const before = textOf(h);
+  const before = snapshot(h);
   const out = runConfined(h.session, setAudio("r1", "Every evening."));
   assert.equal(out.kind, "failed");
-  assert.equal(textOf(h), before);
+  assert.equal(snapshot(h), before);
   assert.deepEqual(h.log, ["attribute"]);
 });
 
 test("a reconciliation that throws after the colour was written puts the colour back too", () => {
   const h = opened({ attribute: myColor("Sam", "#123456"), reconcile: throwing("reconcile broke") });
-  const before = textOf(h);
+  const before = snapshot(h);
   const out = runConfined(h.session, {
     name: "insert-row",
     needs: "edit",
@@ -236,7 +202,7 @@ test("a reconciliation that throws after the colour was written puts the colour 
     }
   });
   assert.equal(out.kind, "failed");
-  assert.equal(textOf(h), before);
+  assert.equal(snapshot(h), before);
 });
 
 test("an attribution with an empty change set is ignored and the command's own change set is published as it is", () => {

@@ -10,6 +10,7 @@ import { migrateRows } from "../../../src/core/migrate.ts";
 import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 import { fakeNotices } from "../../features/fakes.ts";
+import { deferred } from "./drafts-harness.ts";
 
 const DOC = "d" + "7".repeat(32);
 
@@ -121,12 +122,6 @@ async function settle(): Promise<void> {
   for (let turn = 0; turn < 20; turn++) await Promise.resolve();
 }
 
-function heldWrite(): { readonly held: Promise<void>; readonly release: () => void } {
-  let release = (): void => {};
-  const held = new Promise<void>((resolve) => { release = resolve; });
-  return { held, release: () => { release(); } };
-}
-
 const OPEN = "Open as a new script";
 const recordsIn = (shared: SharedStorage) => [...shared.values.keys()].filter((key) => key.startsWith(NOT_SAVED_COPY_PREFIX));
 
@@ -144,13 +139,13 @@ test("a refused text is stored under its own script's id, recorded, and offered 
 test("a text left just before the app stops is not reported as a fault when Version history has stopped too", async () => {
   for (const stops of [false, true]) {
     const history = sharedHistory();
-    const write = heldWrite();
-    history.state.hold = write.held;
+    const write = deferred<undefined>();
+    history.state.hold = write.promise;
     const w = openWindow(sharedStorage(), history);
     const kept = w.copies.leaving(script("Left text."), { ticket: w.keep("Before", script("Left text.")), carried: null });
     history.state.gone = true;
     if (stops) w.close();
-    write.release();
+    write.resolve(undefined);
     assert.equal(await kept, false);
     await settle();
     assert.equal(w.reported.length > 0, !stops);
@@ -159,13 +154,13 @@ test("a text left just before the app stops is not reported as a fault when Vers
 
 test("the record waits for the stored version", async () => {
   const history = sharedHistory();
-  const write = heldWrite();
-  history.state.hold = write.held;
+  const write = deferred<undefined>();
+  history.state.hold = write.promise;
   const w = openWindow(sharedStorage(), history);
   const keeping = w.copies.keep(script("Refused text."), "pilot.md", "changed");
   await settle();
   assert.deepEqual([recordsIn(w.shared).length, w.shown.length], [0, 0], "nothing is recorded or claimed while the version is being stored");
-  write.release();
+  write.resolve(undefined);
   await keeping;
   assert.deepEqual([recordsIn(w.shared).length, w.shown.length], [1, 1]);
 });
@@ -399,12 +394,12 @@ test("unrelated and malformed entries in storage are ignored", async () => {
 
 test("a stopped owner shows nothing, and a text refused just before still gets its record", async () => {
   const history = sharedHistory();
-  const write = heldWrite();
-  history.state.hold = write.held;
+  const write = deferred<undefined>();
+  history.state.hold = write.promise;
   const w = openWindow(sharedStorage(), history);
   const keeping = w.copies.keep(script("Refused text."), "pilot.md", "open");
   w.copies.dispose();
-  write.release();
+  write.resolve(undefined);
   await keeping;
   assert.equal(w.shown.length, 0);
   assert.equal(recordsIn(w.shared).length, 1, "the next start can still offer it");
@@ -453,15 +448,15 @@ test("a script with a file, a blank one and an unchanged one are not kept; one w
 test("a text the next script carries stays quiet until that script is replaced too, even by a blank one or while it is still being stored", async () => {
   for (const held of [false, true]) {
     const history = sharedHistory();
-    const write = heldWrite();
-    if (held) history.state.hold = write.held;
+    const write = deferred<undefined>();
+    if (held) history.state.hold = write.promise;
     const w = openWindow(sharedStorage(), history);
     const doc = script("Alpha words.");
     w.copies.leaving(doc, carriedTo(w, doc, idOf("8")));
     await settle();
     assert.deepEqual([messages(w), recordsIn(w.shared).length], [[], held ? 0 : 1]);
     w.copies.leaving(script("", idOf("8")), alone);
-    write.release();
+    write.resolve(undefined);
     await settle();
     assert.deepEqual([messages(w), recordsIn(w.shared).length], [[never("Alpha words.") + KEPT], 1]);
     w.copies.leaving(script("", idOf("9")), alone);
@@ -688,14 +683,14 @@ test("a save takes away the text it wrote, and a text the saved script carries, 
       [0, (w: ReturnType<typeof openWindow>) => { w.copies.saved(idOf("8"), 5); }]
     ] as const) {
       const history = sharedHistory();
-      const write = heldWrite();
-      if (held) history.state.hold = write.held;
+      const write = deferred<undefined>();
+      if (held) history.state.hold = write.promise;
       const w = openWindow(sharedStorage(), history);
       const doc = script("Alpha words.");
       w.copies.leaving(doc, carriedTo(w, doc, idOf("8")));
       await settle();
       save(w);
-      write.release();
+      write.resolve(undefined);
       await settle();
       w.copies.leaving(script("", idOf("8")), alone);
       await settle();
@@ -790,8 +785,8 @@ const SHARED = script("Shared words.", idOf("a"));
 test("joining a shared script stores the text before, and records and offers it only once it has joined", async () => {
   for (const held of [false, true]) {
     const history = sharedHistory();
-    const write = heldWrite();
-    if (held) history.state.hold = write.held;
+    const write = deferred<undefined>();
+    if (held) history.state.hold = write.promise;
     const w = openWindow(sharedStorage(), history);
     const joined = w.copies.joining(script("Alpha words."), false);
     if (!held) {
@@ -800,7 +795,7 @@ test("joining a shared script stores the text before, and records and offers it 
     }
     assert.deepEqual([w.shown.length, recordsIn(w.shared).length], [0, 0], "an entry that has not succeeded says and records nothing");
     joined(SHARED);
-    write.release();
+    write.resolve(undefined);
     await settle();
     assert.deepEqual([messages(w), recordsIn(w.shared).length], [[never("Alpha words.") + KEPT], 1]);
     await w.press(OPEN);
@@ -921,13 +916,13 @@ for (const [how, end] of [
 
 test("a save under way answers before unstored words are called lost", async () => {
   for (const wrote of [true, false]) {
-    const w = fileWindow(false), write = heldWrite();
-    w.state.file = { name: "pilot.md", written: () => write.held };
+    const w = fileWindow(false), write = deferred<undefined>();
+    w.state.file = { name: "pilot.md", written: () => write.promise };
     void leaveFile(w);
     await settle();
     assert.deepEqual([w.copies.unstored(), messages(w)], [true, []]);
     if (wrote) w.copies.saved(DOC, 1);
-    write.release();
+    write.resolve(undefined);
     await settle();
     assert.deepEqual([w.copies.unstored(), messages(w)], wrote ? [false, []] : [true, [NOWHERE]]);
   }
@@ -960,13 +955,13 @@ const REFUSED = "The previous script was not saved to pilot.md because that file
 
 test("a refused save of unstored words takes over their notice instead of adding one", async () => {
   for (const shown of [true, false]) {
-    const w = fileWindow(false), write = heldWrite();
-    if (!shown) w.state.file = { name: "pilot.md", written: () => write.held };
+    const w = fileWindow(false), write = deferred<undefined>();
+    if (!shown) w.state.file = { name: "pilot.md", written: () => write.promise };
     void leaveFile(w);
     await settle();
     assert.equal(w.live().length, shown ? 1 : 0);
     await w.copies.keep(script("Edited in the file."), "pilot.md", "open");
-    write.release();
+    write.resolve(undefined);
     await settle();
     assert.deepEqual(messages(w), [REFUSED + LOST]);
     await w.press(OPEN);

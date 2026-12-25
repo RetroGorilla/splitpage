@@ -1,20 +1,10 @@
 import { goldenNames, image, jsonCopy, readGolden } from "./golden-helpers.mjs";
+import { prng as seededRandom } from "./_paste-gen.mjs";
 
 const NOT_CASES = new Set(["merge-list-mergers", "merge-state-fields"]);
 
 export function mergeGoldenInputs() {
   return goldenNames("merge-").filter((n) => !NOT_CASES.has(n)).map((name) => ({ name, inputs: readGolden(name).inputs }));
-}
-
-export function seededRandom(seed) {
-  let a = seed >>> 0;
-  return function () {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 const LIST_KEYS = ["rows", "comments", "people", "productionTags", "brollShots"];

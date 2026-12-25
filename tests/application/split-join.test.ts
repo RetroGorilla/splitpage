@@ -15,7 +15,9 @@ import type { ValidatedDocument } from "../../src/core/document/validated.ts";
 import { createImageIngestion } from "../../src/core/document/media.ts";
 import { jsdomParser } from "../adapters/richtext/jsdom.mjs";
 import { countingIds, migratedThenSet } from "../core/migrate-ports.ts";
-import { harness, runConfined } from "./session-fakes.ts";
+import { harness, runConfined, snapshot } from "./session-fakes.ts";
+import { seededCongruential, pick } from "./raw-inputs.ts";
+import type { Random } from "./raw-inputs.ts";
 
 const STAMP = "2026-10-08T12:00:00.000Z";
 const OLD = "2026-01-01T00:00:00.000Z";
@@ -109,10 +111,6 @@ function rowOf(h: ReturnType<typeof harness>, rowId: string): Row | null {
 
 function idsOf(h: ReturnType<typeof harness>): string[] {
   return h.session.read(function (doc) { return doc ? doc.rows.map(function (r) { return r.id; }) : []; });
-}
-
-function snapshot(h: ReturnType<typeof harness>): string {
-  return h.session.read(function (doc) { return JSON.stringify(doc); });
 }
 
 function places(h: ReturnType<typeof harness>): string[] {
@@ -403,8 +401,6 @@ test("a join into a scene that has the visual keeps it, and does not declare the
   assert.deepEqual(fields, ["audioText", "updatedAt", "updatedBy"]);
 });
 
-
-
 test("E3: joining two visuals keeps their words and pictures in order", () => {
   const shapes: [string, Row, Row][] = [
     ["text and text", { visualText: "One" }, { visualText: "Two" }],
@@ -467,20 +463,6 @@ test("E9: a join brings the later scene's comments to the earlier scene inside t
   assert.equal(h.log.filter(function (l) { return l === "undo.record"; }).length, 1);
 });
 
-type Random = () => number;
-
-function seeded(seed: number): Random {
-  let s = (Math.imul(seed, 2654435761) >>> 0) || 1;
-  return function () {
-    s = (Math.imul(s, 1103515245) + 12345) >>> 0;
-    return (s >>> 8) / 16777216;
-  };
-}
-
-function pick<T>(r: Random, list: readonly T[]): T {
-  return list[Math.floor(r() * list.length)] as T;
-}
-
 const IDS = ["c1", "c2", "c3", "c4"];
 const WORDS = ["a", "bc", "def", " x", "y ", "\u{1F600}"];
 const STATUSES = ["todo", "ready", "shot"];
@@ -518,7 +500,7 @@ function randomDoc(r: Random, seed: number): Fixture {
 test("E9 (seeded): split and join leave every comment where reconciliation would put it, in one undo record", () => {
   let splits = 0, joins = 0, refused = 0, moved = 0;
   for (let seed = 1; seed <= 300; seed++) {
-    const r = seeded(seed);
+    const r = seededCongruential(seed);
     const doc = randomDoc(r, seed);
     const h = opened(() => doc);
     for (let step = 0; step < 8; step++) {
@@ -558,7 +540,7 @@ test("E9 (seeded): split and join leave every comment where reconciliation would
 
 test("the halves a text cut makes are exactly the cell split at the cut with its selection removed (seeded)", () => {
   for (let seed = 1; seed <= 200; seed++) {
-    const r = seeded(seed);
+    const r = seededCongruential(seed);
     const runs = randomRuns(r, 5);
     const stored = html(runs);
     const doc = Object.assign(fixture(), { rows: [beat("a", stored)], comments: [] });

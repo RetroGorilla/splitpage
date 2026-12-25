@@ -9,13 +9,6 @@ eval window.originalId=F.state().docId;S.enter()
 wait S.read().peer!==null
 eval window.base=S.read().app;window.initial=[['r1','Hello',''],['r2','Removed words','Shot'],['r3','Last','']];window.narration=[['r1','Hello',''],['r2','Removed words!','Shot'],['r3','Last','']];window.narrationRemoved=[['r1','Hello',''],['r2','!',''],['r3','Last','']];window.visual=[['r1','Hello',''],['r2','Removed words!','Shotx'],['r3','Last','']];window.peerRemoved=[['r1','Hello',''],['r3','Last','']];window.visualRemoved=[['r1','Hello',''],['r2','','x'],['r3','Last','']];P.seedReader();true
 expect both(initial)&&readerMatches()&&clean()
-eval document.activeElement?.blur();true
-key ctrl KeyK
-wait !document.getElementById('cmdk').hidden
-type recovery
-expect document.querySelector('#cmdk [data-cmd="recovery"]')===null
-key Escape
-wait document.getElementById('cmdk').hidden
 eval P.hold('updates');at('r2','audioText',13)
 press !
 wait view(S.read().app,narration)

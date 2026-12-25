@@ -57,7 +57,6 @@ jsclick #comment-modal .mini-toolbar [data-cmd="italic"]
 wait body().innerHTML.indexOf('<strong>first</strong> <em>words</em>') === 0
 jsclick #comment-modal .mini-toolbar [data-cmd="highlight"]
 wait body().innerHTML.indexOf('<mark><em>words</em></mark>') !== -1 && tb('highlight').classList.contains('is-active')
-expect tb('highlight').classList.contains('is-active')
 key ctrl KeyZ
 key ctrl KeyZ
 key ctrl KeyZ
@@ -80,7 +79,6 @@ wait body().innerHTML.indexOf('words<strong>XY</strong>') !== -1
 key ctrl KeyZ
 key ctrl KeyZ
 wait plain(body()) === 'first words'
-expect plain(body()) === 'first words'
 
 # ---- 5. paste, then Ctrl+Z --------------------------------------------------
 eval selText(body(), 11, 11)
@@ -166,11 +164,9 @@ wait body().querySelectorAll('.video-embed-card').length === 1
 eval selAll(body())
 key ctrl KeyB
 wait body().querySelectorAll('.video-embed-card').length === 1 && imgs(body()) === 1 && !body().querySelector('strong .video-embed-card') && !!body().querySelector('strong')
-expect body().querySelectorAll('.video-embed-card').length === 1 && imgs(body()) === 1 && !body().querySelector('strong .video-embed-card')
 key ctrl KeyZ
 key ctrl KeyZ
 wait body().querySelectorAll('.video-embed-card').length === 0 && imgs(body()) === 1
-expect body().querySelectorAll('.video-embed-card').length === 0 && imgs(body()) === 1
 
 # ---- 10. posted with its picture; a new draft has no history ---------------
 eval selText(body(), 0, 5)
@@ -179,7 +175,6 @@ wait body().innerHTML.indexOf('<strong>first</strong>') !== -1
 eval window.__nc = F.state().comments.length
 jsclick #comment-post
 wait F.state().comments.length === window.__nc + 1
-expect F.state().comments.length === window.__nc + 1
 expect (function(){ var b = F.state().comments[F.state().comments.length - 1].body; return b.indexOf('<strong>first</strong> words<br><img') === 0 && b.indexOf('data-blob="' + window.SHA + '"') !== -1 && b.indexOf('src=') === -1; })()
 eval selText(document.querySelector('#rows .row .audio-cell .cell-editable'), 13, 20)
 jsclick #rows .row .audio-cell .mini-toolbar [data-cmd="comment"]
