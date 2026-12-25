@@ -26,6 +26,7 @@ export interface PackagingWriters {
 
 interface PackagingPictures extends Pick<PictureStore, "internDataUrl" | "urlFor" | "ensureBytes"> {
   readonly store: (picture: ImageRef) => Promise<ImageRef | null>;
+  readonly onArrived: (listener: () => void) => () => void;
 }
 
 export interface PackagingPorts {

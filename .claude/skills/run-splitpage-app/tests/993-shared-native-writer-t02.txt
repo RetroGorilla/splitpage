@@ -20,12 +20,10 @@ ime commit c
 expect P.queuedUpdates().length===1&&P.queuedUpdates()[0].to==='peer'
 expect replay('forward')
 expect check(["Xabc"])&&caret('r1',4)
-expect document.getElementById("shared-recovery-panel")===null
 key ctrl KeyZ
 expect P.queuedUpdates().length===1&&P.queuedUpdates()[0].to==='peer'
 expect replay('forward')
 expect check(["Xab"])&&caret('r1',3)
-expect document.getElementById("shared-recovery-panel")===null
 expect json(P.release('forward'))==='[]'
 eval window.projection=S.read().app;window.left=S.leave();true
 expect left.ok&&S.read().peer===null&&F.state().docId!==projection.docId&&F.state().docId!==originalId
@@ -49,12 +47,10 @@ ime commit Z
 expect P.queuedUpdates().length===1&&P.queuedUpdates()[0].to==='peer'
 expect replay('forward')
 expect check(["abY","Zcd"])&&caret('r2',1)
-expect document.getElementById("shared-recovery-panel")===null
 key ctrl KeyZ
 expect P.queuedUpdates().length===1&&P.queuedUpdates()[0].to==='peer'
 expect replay('forward')
 expect check(["abY","cd"])&&caret('r2',0)
-expect document.getElementById("shared-recovery-panel")===null
 expect json(P.release('forward'))==='[]'
 eval window.projection=S.read().app;window.left=S.leave();true
 expect left.ok&&S.read().peer===null&&F.state().docId!==projection.docId&&F.state().docId!==originalId

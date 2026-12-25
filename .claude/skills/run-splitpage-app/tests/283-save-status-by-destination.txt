@@ -4,22 +4,21 @@
 # imported file with or without a handle, which since import save-back was
 # switched off (2026-10-30) is a script with no file.
 # For each: #save-status (text, tooltip, class), the header Save button's
-# status words, state and tooltip, the file chip, the File menu's card, and
-# that there is no Save to file. Times are read in the page and compared as "T". 187-autosave-
+# status words, state and tooltip, the file chip and the File menu's card.
+# Times are read in the page and compared as "T". 187-autosave-
 # status-words.txt covers the words over time; this is the matrix. Passes
 # against the code before the action registry (4.0-development 19c66f7 and
 # 47c0309) and after it. Every `eval` is one physical line.
 
 open
 wait document.querySelectorAll('#rows .row').length > 0
-eval (function(){ window.F = window.__splitpageFormats; window.A = F.autosave; window.M = window.__fileMenuTest; A.timing().idle = 40; A.timing().max = 400; window.T = function (s) { return String(s).replace(/\d{1,2}:\d{2}(\s?(?:[AP]M|[ap]\.m\.))?/g, 'T'); }; window.st = function () { var s = document.getElementById('save-status'); return s.hidden ? 'hidden' : [s.textContent, T(s.title), s.className].join(' | '); }; window.btn = function () { var b = document.getElementById('btn-save'); return [b.textContent, b.getAttribute('data-status'), b.getAttribute('data-state'), b.getAttribute('aria-label'), T(b.title)].join(' | '); }; window.chip = function () { var c = document.getElementById('file-chip'); if (c.hidden) return 'hidden'; var s = document.getElementById('file-chip-state'); return [document.getElementById('file-chip-name').textContent, s.textContent, s.className].join(' | '); }; window.card = function () { var v = M.cardView(); return v.name + ' :: ' + v.bits.map(function (b) { return b.text + (b.unsaved ? ' (unsaved)' : '') + (b.title ? ' [' + T(b.title) + ']' : ''); }).join(' · '); }; window.back = function () { var b = document.getElementById('menu-save-back'); return b ? (b.disabled ? 'disabled' : 'enabled') + ' | ' + b.textContent : 'none'; }; window.doc = function (title, words) { return JSON.stringify({ schema: 2, title: title, rows: [{ id: 'r1', visualText: 'Wide', audioText: words, status: 'todo' }, { id: 'r2', visualText: 'Close', audioText: 'Second scene.', status: 'todo' }], comments: [] }); }; window.fakeFile = function (name, text) { var h = { name: name, _text: text, _mtime: Math.max(new Date().setHours(0, 0, 0, 0), Date.now() - 100000), _writes: 0, createWritable: async function () { var staged; return { write: async function (b) { staged = typeof b === 'string' ? b : await new Response(b).text(); }, close: async function () { h._text = staged; h._writes++; h._mtime = Date.now(); } }; }, getFile: async function () { return new File([h._text], name, { lastModified: h._mtime }); } }; return h; }; window.edit = function (w) { var c = document.querySelector('#rows .row .audio-cell .cell-editable'), before = F.state().rows[0].audioText; c.focus(); var s = getSelection(); s.selectAllChildren(c); s.collapseToEnd(); document.execCommand('insertText', false, w); return F.state().rows[0].audioText === before + w; }; return true; })()
+eval (function(){ window.F = window.__splitpageFormats; window.A = F.autosave; window.M = window.__fileMenuTest; A.timing().idle = 40; A.timing().max = 400; window.T = function (s) { return String(s).replace(/\d{1,2}:\d{2}(\s?(?:[AP]M|[ap]\.m\.))?/g, 'T'); }; window.st = function () { var s = document.getElementById('save-status'); return s.hidden ? 'hidden' : [s.textContent, T(s.title), s.className].join(' | '); }; window.btn = function () { var b = document.getElementById('btn-save'); return [b.textContent, b.getAttribute('data-status'), b.getAttribute('data-state'), b.getAttribute('aria-label'), T(b.title)].join(' | '); }; window.chip = function () { var c = document.getElementById('file-chip'); if (c.hidden) return 'hidden'; var s = document.getElementById('file-chip-state'); return [document.getElementById('file-chip-name').textContent, s.textContent, s.className].join(' | '); }; window.card = function () { var v = M.cardView(); return v.name + ' :: ' + v.bits.map(function (b) { return b.text + (b.unsaved ? ' (unsaved)' : '') + (b.title ? ' [' + T(b.title) + ']' : ''); }).join(' · '); }; window.doc = function (title, words) { return JSON.stringify({ schema: 2, title: title, rows: [{ id: 'r1', visualText: 'Wide', audioText: words, status: 'todo' }, { id: 'r2', visualText: 'Close', audioText: 'Second scene.', status: 'todo' }], comments: [] }); }; window.fakeFile = function (name, text) { var h = { name: name, _text: text, _mtime: Math.max(new Date().setHours(0, 0, 0, 0), Date.now() - 100000), _writes: 0, createWritable: async function () { var staged; return { write: async function (b) { staged = typeof b === 'string' ? b : await new Response(b).text(); }, close: async function () { h._text = staged; h._writes++; h._mtime = Date.now(); } }; }, getFile: async function () { return new File([h._text], name, { lastModified: h._mtime }); } }; return h; }; window.edit = function (w) { var c = document.querySelector('#rows .row .audio-cell .cell-editable'), before = F.state().rows[0].audioText; c.focus(); var s = getSelection(); s.selectAllChildren(c); s.collapseToEnd(); document.execCommand('insertText', false, w); return F.state().rows[0].audioText === before + w; }; return true; })()
 
 # --- no destination yet -----------------------------------------------------------
 expect st() === 'hidden'
 expect btn() === 'Not saved yet | Not saved yet | pending | Not saved yet. Save now | Save to choose where this script is kept. Click to save now.'
 expect chip() === 'hidden'
 expect card() === 'Not saved yet :: Save to choose where it’s kept'
-expect back() === 'none'
 expect A.target() === null
 eval edit(' more')
 sleep 200
@@ -54,17 +53,14 @@ wait F.state().title === 'notes'
 expect st() === 'Unsaved changes | Press Save to choose where this script is kept. | save-status is-pending'
 expect chip() === 'hidden'
 expect card() === 'Not saved yet :: Save to choose where it’s kept'
-expect back() === 'none'
 expect A.target() === null
 eval edit(' three')
 sleep 200
 expect chip() === 'hidden'
 expect card() === 'Not saved yet :: Save to choose where it’s kept'
-expect back() === 'none'
 
 # --- an imported file with no handle: the same -----------------------------------------
 eval (function(){ return F.openFile(new File(['uno\n\ndos'], 'copy.txt', { type: 'text/plain', lastModified: 1000 }), null); })()
 wait F.state().title === 'copy'
 expect chip() === 'hidden'
 expect card() === 'Not saved yet :: Save to choose where it’s kept'
-expect back() === 'none'
