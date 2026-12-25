@@ -36,11 +36,10 @@ test("removing or rewriting either label keeps the other label and all words", (
   assert.deepEqual(typingMarks(cell, 12), {});
 });
 
-test("normalization keeps ordered depths, filters missing records and protects the whole outer tag", () => {
+test("normalization keeps ordered depths and protects the whole outer tag", () => {
   const cell = fromHtml(nested);
   const withComment = addComment(cell, 10, 12, "c1");
   assert.ok(withComment.every(r => r.marks.cmt?.includes("c1")));
-  assert.equal(toHtml(normalizeCell(cell, { hasTag: id => id === inner })), "rain on " + tag("prop", "Umbrella", "umbrella"));
   assert.equal(sameCell(cell, fromHtml(tag("prop", "Umbrella", tag("sound", "Rain on umbrella", "rain on umbrella")))), false);
   assert.deepEqual(normalizeCell(cell), normalizeCell(normalizeCell(cell)));
 });

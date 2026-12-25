@@ -3,7 +3,7 @@ import type { StoredImageRef } from "../../../core/document/text-policy.ts";
 import { isTagPlaceName, isTagSplitFrom, sameTagPlaceStem } from "../../../core/document/tags.ts";
 import { OBJ, cleanMarks, cleanText, normalizeCell, orderedMarks, sameMarks, tagNameOf, tagStack, withTagStack } from "../../../core/text/runs.ts";
 import type { Marks, Run } from "../../../core/text/runs.ts";
-import { decodeNativeValue, nativeFieldKey, nativeWellFormed } from "./values.ts";
+import { decodeNativeValue, nativeClock, nativeFieldKey, nativeWellFormed } from "./values.ts";
 
 export type NativeAttributes = Record<string, true>;
 
@@ -197,13 +197,9 @@ export function prepareNativeRuns(runs: readonly Run[]): NativePreparedRun[] | n
   return prepared;
 }
 
-function clockOf(doc: Y.Doc): number {
-  return Y.decodeStateVector(Y.encodeStateVector(doc)).get(doc.clientID) ?? 0;
-}
-
 // why: design decision 3: a fresh key per tag application, named by its writer and that writer's clock
 export function nativeTagKey(doc: Y.Doc, id: string): string {
-  return "t:" + id + APPLICATION + doc.clientID.toString(36) + "." + clockOf(doc).toString(36);
+  return "t:" + id + APPLICATION + doc.clientID.toString(36) + "." + nativeClock(doc).toString(36);
 }
 
 function chain(marks: Marks, depth: number): string {

@@ -2,6 +2,7 @@ import type { HocuspocusProvider } from "@hocuspocus/provider";
 import type { PresenceCaret, PresencePeer, PresencePoint, PresencePointId, PresenceProfile } from "../../../application/collaboration/presence.ts";
 import { paletteColor } from "../../../core/document/person-colors.ts";
 import { PRESENCE_FIELD, presenceName } from "../../../../shared/collaboration-presence.ts";
+import { wholeNumber } from "./values.ts";
 
 const SEND_INTERVAL_MS = 200;
 
@@ -25,8 +26,6 @@ function record(value: unknown, keys?: readonly string[]): Record<string, unknow
   if (keys && (own.length !== keys.length || keys.some(key => !own.includes(key)))) return null;
   return value as Record<string, unknown>;
 }
-
-const wholeNumber = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
 
 function pointId(value: unknown): PresencePointId | null {
   const id = record(value, ["client", "clock"]);

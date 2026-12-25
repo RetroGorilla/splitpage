@@ -15,7 +15,7 @@ import { fakeMigration } from "../../core/migrate-ports.ts";
 import { fakeDocument, fakeEdits, fakeNotices, fakeScreen, fakeSharedCommands, fakeStandaloneRecords } from "../fakes.ts";
 import { tagPanelActions } from "../../../src/features/tags/actions.ts";
 import { TAG_STATUSES } from "../../../src/core/production/looks.ts";
-import { tagKey } from "../../../src/core/document/tags.ts";
+import { registryKey } from "../../../src/core/document/tags.ts";
 import { changeSet } from "../../../src/application/session/change-set.ts";
 import { prepContext } from "../../../src/features/tags/outline.ts";
 import { tagStatusLampHtml } from "../../../src/features/common/tag-status.ts";
@@ -106,7 +106,7 @@ test("rule 88: bulk tagging from Production refuses once before scanning, editin
   });
   try {
     const before = replica.port.project();
-    tagAllMentions(tagKey("prop", "Hat"));
+    tagAllMentions(registryKey("prop", "Hat"));
     assert.deepEqual(notices.shown.map(item => [item.message, item.kind]), [["This is not available in a shared session yet.", "warn"]]);
     assert.deepEqual(replica.port.project(), before);
     assert.deepEqual([h.calls, h.edits.ran, shared.undo], [[], [], []]);
@@ -137,7 +137,7 @@ function renameFixture(rows: readonly (readonly Run[])[], tags: readonly { cat: 
     shared: { ...fakeStandaloneRecords(), native: () => native }
   };
   const mounted = startTagPanels(ports);
-  const keyOf = (cat: string, name: string) => tagKey(cat, name);
+  const keyOf = (cat: string, name: string) => registryKey(cat, name);
   return { doc, notices, ran, mounted, keyOf, prep: ports.view.prep, shown: () => notices.shown.map(item => [item.message, item.kind]) };
 }
 
@@ -483,9 +483,9 @@ test("Scene prep rename moves the open detail to the item's new key", () => {
     const open = h.ports.view.prep().current().notes;
     assert.ok(open);
     h.edits.answer({ kind: "applied", generation: 1, changes: changeSet({}) });
-    assert.equal(saveTagRename(item.key, "Cap"), tagKey("prop", "Cap"));
+    assert.equal(saveTagRename(item.key, "Cap"), registryKey("prop", "Cap"));
     const [container] = JSON.parse(open) as [string];
-    assert.equal(h.ports.view.prep().current().notes, prepContext(container, tagKey("prop", "Cap")));
+    assert.equal(h.ports.view.prep().current().notes, prepContext(container, registryKey("prop", "Cap")));
   } finally { h.mounted.dispose(); }
 });
 

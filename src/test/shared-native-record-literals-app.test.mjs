@@ -7,7 +7,7 @@ import { openBrollPanel } from "../features/broll/panel.ts";
 import { findOrAddPerson, registerProductionTag } from "../features/tags/production-tags.ts";
 import { addPersonForTag, applyGearQuickAdd, armDeleteTag, armPersonDelete, bulkDeleteSelected, openGearPanel, openProductionPanel,
   setTagOwner, setTagStatus, toggleCardSelection } from "../features/tags/panels.ts";
-import { tagKey } from "../core/document/tags.ts";
+import { registryKey } from "../core/document/tags.ts";
 import { $, B1, FIRE, M, MUG, SOURCE, adopt, brollButton, brollOpen, brollSelect, clearWarnings, expandedCard, press,
   productionCards, shape, tidyStandalone, twice, typeIn, warnings } from "./_standalone-records.mjs";
 
@@ -79,16 +79,16 @@ const served = [
     box.value = "Drone\nCrane";
     applyGearQuickAdd();
   }, after: s => edit(s, n => { n.tags.push(["gear", "Crane", "", "needed"]); }) },
-  { name: "advancing a tag's status", act: () => { openProductionPanel(); setTagStatus(tagKey("gear", "Drone"), null); },
+  { name: "advancing a tag's status", act: () => { openProductionPanel(); setTagStatus(registryKey("gear", "Drone"), null); },
     after: s => edit(s, n => { n.tags[0][3] = "sourcing"; }) },
-  { name: "deleting a tag from its card", act: () => { openProductionPanel(); twice(armDeleteTag, tagKey("gear", "Drone")); },
+  { name: "deleting a tag from its card", act: () => { openProductionPanel(); twice(armDeleteTag, registryKey("gear", "Drone")); },
     after: s => edit(s, n => { n.tags.shift(); }) },
   { name: "bulk deleting selected tags", act: () => {
-    selectOnly(tagKey("gear", "Drone")); bulkDeleteSelected();
+    selectOnly(registryKey("gear", "Drone")); bulkDeleteSelected();
   }, after: s => edit(s, n => { n.tags.shift(); }) },
-  { name: "assigning a tag's owner", act: () => { openProductionPanel(); setTagOwner(tagKey("prop", "Mug"), "p2"); },
+  { name: "assigning a tag's owner", act: () => { openProductionPanel(); setTagOwner(registryKey("prop", "Mug"), "p2"); },
     after: s => edit(s, n => { n.tags[1][2] = "Bob"; }) },
-  { name: "creating a person while assigning a tag (one undo step removes both)", act: () => { openProductionPanel(); addPersonForTag(tagKey("prop", "Mug"), "Cy"); },
+  { name: "creating a person while assigning a tag (one undo step removes both)", act: () => { openProductionPanel(); addPersonForTag(registryKey("prop", "Mug"), "Cy"); },
     after: s => edit(s, n => { n.people.push("Cy"); n.tags[1][2] = "Cy"; }) },
   { name: "adding a person from the production panel", act: () => { openProductionPanel(); addPersonForTag(null, "Cy"); },
     after: s => edit(s, n => { n.people.push("Cy"); }) },

@@ -49,7 +49,6 @@ export const WHO_NAME_MAX = 60;
 export type CellInput = readonly (RunInput | null | undefined)[] | null | undefined;
 
 export type NormalizeOptions = {
-  hasTag?: ((id: string) => boolean) | undefined;
   hasComment?: ((id: string) => boolean) | undefined;
 };
 
@@ -230,7 +229,6 @@ export function normalizeCell(cell: CellInput, opts?: NormalizeOptions | null): 
     const t = cellChars(r.text);
     if (!t) return;
     let m = cleanMarks(r.marks, false);
-    if (opts.hasTag && m.tag) m = withTagStack(m, tagStack(m).filter(opts.hasTag));
     if (opts.hasComment && m.cmt) {
       m.cmt = m.cmt.filter(opts.hasComment);
       if (!m.cmt.length) delete m.cmt;

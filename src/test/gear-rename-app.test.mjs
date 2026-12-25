@@ -12,7 +12,7 @@ const { tagPanelState } = await import("../bootstrap/wiring/ports/production.ts"
 const { applyMerge } = await import("../bootstrap/wiring/document-merge.ts");
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { openGearPanel, renderProduction } = await import("../features/tags/panels.ts");
-const { tagKey } = await import("../core/document/tags.ts");
+const { registryKey } = await import("../core/document/tags.ts");
 after(closeApp);
 
 for (const scenario of ["different registry ID", "same registry ID", "new document lifetime"]) {
@@ -27,7 +27,7 @@ for (const scenario of ["different registry ID", "same registry ID", "new docume
     });
     openGearPanel();
     tagPanelState.setGearGroupBy("flat");
-    tagPanelState.setTagRenaming(tagKey("gear", "Hat"));
+    tagPanelState.setTagRenaming(registryKey("gear", "Hat"));
     renderProduction();
     const input = document.querySelector("#gear-list .tag-rename-input");
     assert.ok(input);

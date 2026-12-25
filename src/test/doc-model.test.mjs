@@ -197,7 +197,7 @@ test("normalizeCell: one canonical form", () => {
     [T("x", { cmt: ["c1", "c2"] })]);
   assert.deepEqual(normalizeCell([T("a\r\nb\u0007\u200B\uFFFC")]), [T("a\nb")]);
   assert.deepEqual(normalizeCell([B("bs1", "not a marker")]), [T("not a marker")]);
-  assert.deepEqual(normalizeCell([T("x", { tag: "t1", cmt: ["c1"] })], { hasTag: () => false, hasComment: () => false }), [T("x")]);
+  assert.deepEqual(normalizeCell([T("x", { tag: "t1", cmt: ["c1"] })], { hasComment: () => false }), [T("x", { tag: "t1" })]);
   for (const cell of RANDOM) assert.deepEqual(normalizeCell(normalizeCell(cell)), normalizeCell(cell));
   assert.ok(sameCell([T("a"), T("b")], [T("ab")]));
 });

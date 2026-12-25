@@ -14,7 +14,7 @@ import { titleText } from "./document/packaging.ts";
 import { mediaComments } from "./document/media.ts";
 import type { CellMedia, MediaComment, MediaField, MediaRow } from "./document/media.ts";
 import type { IdSource, ImageSource } from "./document/ports.ts";
-import { TAG_CATEGORY_IDS, TAG_STATUS_IDS, ensureTagIds, normalizeTagName, tagCategoryId, tagKey, tagStatusId, unmergedTagEdits } from "./document/tags.ts";
+import { TAG_CATEGORY_IDS, TAG_STATUS_IDS, ensureTagIds, normalizeTagName, registryKey, tagCategoryId, tagStatusId, unmergedTagEdits } from "./document/tags.ts";
 import type { TagRecord } from "./document/tags.ts";
 import type { ValidatedDocument } from "./document/validated.ts";
 import {
@@ -385,7 +385,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
   tags.forEach(function (t) { t.cat = tagCategoryId(t.cat) || TAG_CATEGORY_IDS[0]; });
   const cueWanted = cueRenamesFor(tags, s.rows as ProductionRow[], ports.readers);
   const tagNames = settledNames(tags.map(textOfName), 80, function (name, at) {
-    return tagKey((tags[at] as Bag).cat as string, name);
+    return registryKey((tags[at] as Bag).cat as string, name);
   }, cueWanted);
   retagRenamedSounds(s.rows as Bag[], soundRenames(tags, tagNames, cueWanted), ports.readers);
   function reportCutNote(line: "note" | "cuts", of: unknown, value: unknown): void {

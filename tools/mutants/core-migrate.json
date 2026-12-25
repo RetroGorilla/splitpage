@@ -132,7 +132,7 @@
     {"label":"tags-category-unchecked","file":"src/core/migrate.ts","find":"t.cat = tagCategoryId(t.cat) || TAG_CATEGORY_IDS[0];","replace":"t.cat = t.cat || TAG_CATEGORY_IDS[0];"},
     {"label":"tags-category-default","file":"src/core/migrate.ts","find":"t.cat = tagCategoryId(t.cat) || TAG_CATEGORY_IDS[0];","replace":"t.cat = tagCategoryId(t.cat) || TAG_CATEGORY_IDS[1];"},
     {"label":"tags-name-cap","file":"src/core/migrate.ts","find":"const tagNames = settledNames(tags.map(textOfName), 80,","replace":"const tagNames = settledNames(tags.map(textOfName), 81,"},
-    {"label":"tags-name-key-no-category","file":"src/core/migrate.ts","find":"return tagKey((tags[at] as Bag).cat as string, name);","replace":"return name;"},
+    {"label":"tags-name-key-no-category","file":"src/core/migrate.ts","find":"return registryKey((tags[at] as Bag).cat as string, name);","replace":"return name;"},
     {"label":"tags-cue-renames-dropped","file":"src/core/migrate.ts","find":"}, cueWanted);\n  retagRenamedSounds","replace":"});\n  retagRenamedSounds"},
     {"label":"tags-sound-retag-skipped","file":"src/core/migrate.ts","find":"  retagRenamedSounds(s.rows as Bag[], soundRenames(tags, tagNames, cueWanted), ports.readers);\n","replace":""},
     {"label":"tags-name-unsettled","file":"src/core/migrate.ts","find":"    t.name = tagNames[at];\n","replace":""},

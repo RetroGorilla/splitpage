@@ -12,6 +12,7 @@ type HistoryReplyAlternatives<T, All = T> = T extends object ? T & {
   [K in Exclude<HistoryReplyKeys<All>, keyof T>]?: never;
 } : T;
 type HistoryDesktopDoc = Awaited<ReturnType<HistoryDesktopPort["historyListDocs"]>>[number];
+import { historyStripMeta } from "../../application/recovery/history.ts";
 import { normalizeDocId } from "../../../shared/doc-id-policy.ts";
 import { HISTORY_OLDER_KEY, historyOlderExpired, sanitizeHistoryMeta } from "../../../shared/history-policy.ts";
 import { createHistoryStore, createMemoryHistoryBackend, projectHistoryBucket, type SharedHistoryIndex } from "../../../shared/history-store.ts";
@@ -56,12 +57,6 @@ const HISTORY_ESTIMATE_TTL_MS = 5 * 60 * 1000;
 const HISTORY_MEMORY_CAP = 50 * 1024 * 1024;
 
 function historyNoop() {}
-
-function historyStripMeta(m: unknown) {
-  const out: HistorySnapshotMeta | null = sanitizeHistoryMeta(m);
-  if (out && m && typeof (m as { docId?: unknown }).docId === "string") out.docId = (m as { docId: string }).docId;
-  return out;
-}
 
 let historyEstimateCache: HistoryCapacityEstimate | null = null;
 
