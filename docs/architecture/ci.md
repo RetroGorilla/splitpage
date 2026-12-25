@@ -64,7 +64,11 @@ cache layout. No new schedule or runner routing is introduced.
 
 ## `.github/workflows/nightly.yml`
 
-Every browser suite, four lanes, on `CI_RUNNER`, once a day and on demand. The
+Every browser suite, once a day and on demand, on `CI_RUNNER`. The `suites` job is a matrix of
+three shards with four lanes each: `tools/run-suites.mjs --shard 1/3` through `3/3` takes every
+third suite in name order, so each suite runs in exactly one shard (`tools/test-run-suites.mjs`
+checks this against the suite folder and the workflow). Three, not more: with the ten root test
+shards and seven mutant jobs that makes 20 jobs, which is all the account may run at once. The
 nightly root matrix runs every discovered unit, desktop and tool test across ten shards. The
 collaboration mutants run here too. `mutants-fast-baseline` and `mutants-fast`
 (six shards) run every `tests/collab/*-mutants.json`; no job runs the other mutant files. [Testing](testing.md#collaboration-mutants-in-ci) lists them and describes the baseline and shards.
@@ -75,7 +79,7 @@ When a job fails, `mutants-fast-report` opens or comments on the issue "Nightly 
 | --- | --- |
 | `actions/checkout` with no `ref` | A scheduled run checks out the default branch, `main`. A run started by hand (`gh workflow run nightly.yml --ref <branch>`) tests that branch, so a pull request that changes a suite can be checked with the full nightly before it merges. |
 | step `Run the failing suites again one at a time` | Runs only after a failure, on one lane, into `suites-alone`. It never changes the run's result: a suite that failed stays failed. It tells a suite that fails on its own from one that fails only beside three others on the runner's CPUs. |
-| steps `Keep the failing suites' output` and `Upload the failing suites' output` | The step log keeps only each suite's RESULT line. The `nightly-failures` artifact holds `failures.txt` and, for each run (`suites`, `suites-alone`), `summary.txt`, the failing suites' logs with each FAIL line and the screenshots those logs name. It is limited to the failing suites to stay small; the repository's artifact retention (3 days) applies. |
+| steps `Keep the failing suites' output` and `Upload the failing suites' output` | The step log keeps only each suite's RESULT line. Each failed shard's `nightly-failures-<shard>` artifact holds `failures.txt` and, for each run (`suites`, `suites-alone`), `summary.txt`, the failing suites' logs with each FAIL line and the screenshots those logs name. It is limited to the failing suites to stay small; the repository's artifact retention (3 days) applies. |
 
 ## `.github/workflows/nightly-windows.yml`
 
