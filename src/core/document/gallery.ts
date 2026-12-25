@@ -209,25 +209,6 @@ function locationKey(l: VideoLink | null | undefined): string {
   return "@" + l.location.kind + ":" + (l.location.kind === "path" ? l.location.path : l.location.name);
 }
 
-export function bundledVideoNames(rows: readonly unknown[]): string[] {
-  const out = new Set<string>();
-  function collect(links: unknown): void {
-    (Array.isArray(links) ? links as unknown[] : []).forEach(function (l) {
-      const at = l && typeof l === "object" ? normalizeVideoLocation((l as VideoLinkInput).location) : null;
-      if (at && at.kind === "bundled") out.add(at.name);
-    });
-  }
-  rows.forEach(function (row) {
-    if (!row || typeof row !== "object") return;
-    const r = row as GalleryRow;
-    collect(r.imageLinks);
-    (Array.isArray(r.moreImages) ? r.moreImages as unknown[] : []).forEach(function (it) {
-      if (it && typeof it === "object") collect((it as GalleryItemInput).links);
-    });
-  });
-  return Array.from(out);
-}
-
 export function bundleVideoLinks(rows: readonly unknown[], from: VideoLink, name: string): boolean {
   const key = locatedVideoKey(from);
   if (!normalizeVideoLocation({ kind: "bundled", name: name })) return false;
@@ -349,10 +330,6 @@ function readVideoLinks(list: unknown, keepPosters: boolean, ceiling: number,
 export function normalizeVideoLinks(list: unknown, ceiling = GALLERY_LINK_CEILING,
   onOverflow?: (kept: number, dropped: number) => void): VideoLink[] {
   return readVideoLinks(list, false, ceiling, onOverflow);
-}
-
-function isAttachment(l: VideoLink | null | undefined): boolean {
-  return isOtherFileLink(l);
 }
 
 function withFiles(links: readonly VideoLink[], files: readonly VideoLink[]): VideoLink[] {

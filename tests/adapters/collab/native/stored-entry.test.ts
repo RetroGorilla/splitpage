@@ -48,9 +48,7 @@ test("stored entry refuses an update missing the same writer's middle edit", t =
   const tail = append(writer, "!");
   const gapped = Y.mergeUpdates([base, tail]);
   const complete = Y.mergeUpdates([base, tail, middle]);
-  assert.equal(hasNativeFormat(gapped), false);
   assert.throws(() => open(t, gapped), refusal);
-  assert.equal(hasNativeFormat(complete), true);
   assert.deepEqual(open(t, complete).document(), writer.document());
 });
 

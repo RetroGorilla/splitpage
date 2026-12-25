@@ -4,7 +4,7 @@ import { foldGallerySlots } from "../../../core/document/gallery.ts";
 import { beatKey } from "./order.ts";
 import { hideRemovedNativeCommentMarks, nativeRunsOf, removedNativeCommentAnchors } from "../native/inline.ts";
 import type { NativeDeltaItem } from "../native/inline.ts";
-import { delta, plain, size, locate, validCut } from "./strand-spans.ts";
+import { delta, plain, size } from "./strand-spans.ts";
 import type { Format4Session } from "./session.ts";
 
 export type Format4Field = "narration" | "visual";
@@ -102,27 +102,4 @@ export function commentAnchor(s: Format4Session, cmt: string, last?: Anchor): An
     }
   }
   return last && s.roots.visuals.has(last.id) && visible(s, beatKey(last.id)) ? last : null;
-}
-
-export function anchorPosition(
-  s: Format4Session, id: string, offset: number, field: Format4Field = "narration", assoc?: -1 | 0,
-) {
-  if (!Number.isInteger(offset) || offset < 0 || !visible(s, beatKey(id))) return null;
-  const visual = s.roots.visuals.get(id);
-  if (!visual) return null;
-  const spans = field === "visual" ? [{ text: visual, start: 0, end: visual.length }] : s.spans.get(id);
-  const length = size(spans);
-  if (!spans.length || offset > length || (offset && offset < length && !validCut(runs(s, id, field), offset))) return null;
-  const { text, at } = locate(spans, offset);
-  return Y.createRelativePositionFromTypeIndex(text, at, assoc ?? (offset === length ? -1 : 0));
-}
-
-export function resolvePosition(s: Format4Session, anchor: Y.RelativePosition) {
-  const point = Y.createAbsolutePositionFromRelativePosition(anchor, s.doc);
-  if (!point || !(point.type instanceof Y.Text)) return null;
-  const position = s.spans.position(point.type, point.index);
-  if (position) return visible(s, beatKey(position.id)) ? { ...position, field: "narration" as const } : null;
-  const id = s.visualId(point.type);
-  return id && s.roots.visuals.get(id) === point.type && visible(s, beatKey(id))
-    ? { id, offset: point.index, field: "visual" as const } : null;
 }

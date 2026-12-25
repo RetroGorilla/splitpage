@@ -13,8 +13,6 @@ const modules: Record<string, Record<string, unknown>> = {
   "collab/projection/joins.ts": await import("../../src/core/collab/projection/joins.ts"),
   "collab/projection/gallery.ts": await import("../../src/core/collab/projection/gallery.ts"),
   "collab/projection/packaging.ts": await import("../../src/core/collab/projection/packaging.ts"),
-  "collab/projection/tag-extents.ts": await import("../../src/core/collab/projection/tag-extents.ts"),
-  "collab/projection/text.ts": await import("../../src/core/collab/projection/text.ts"),
   "document/archive.ts": await import("../../src/core/document/archive.ts"),
   "document/broll.ts": await import("../../src/core/document/broll.ts"),
   "document/clone.ts": await import("../../src/core/document/clone.ts"),

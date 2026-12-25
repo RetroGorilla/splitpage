@@ -70,16 +70,6 @@ export function rowImageDataUrl(row: unknown) {
   return img.dataUrl || dataUrlForSync((img.ref as NonNullable<typeof img.ref>).sha256);
 }
 
-export function rowImageBytes(row: unknown) {
-  const img = rowImage(row);
-  if (!img) return null;
-  if (img.ref) {
-    const held = bytesForSync((img.ref as NonNullable<typeof img.ref>).sha256);
-    return held ? { bytes: held, mime: img.ref.mime, width: img.ref.width, height: img.ref.height } : null;
-  }
-  return dataUrlPicture(img.dataUrl);
-}
-
 export function dataUrlPicture(dataUrl: unknown) {
   const url = String(dataUrl || "").replace(/[\t\n\r]/g, "");
   const bytes = forgivingBase64Decode(url.slice(url.indexOf(",") + 1));
