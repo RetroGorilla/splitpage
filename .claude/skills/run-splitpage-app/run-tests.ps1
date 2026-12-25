@@ -5,14 +5,7 @@
 #   ... -Headed             watch it happen in a real Edge window (forces -Parallel 1)
 #   ... -Port 9601 -CdpPort 10201   pin the port bases instead of auto-picking
 #
-# Each suite gets its own driver process, its own server port and its own
-# browser, so one wedged suite cannot take the others down with it. Up to
-# -Parallel suites run at once; nothing is shared between them (distinct
-# ports, distinct Edge profiles, distinct log files), which is what makes
-# the lanes safe. When -Port/-CdpPort are omitted the bases are auto-picked
-# (see below) so two runs on the same machine - two worktrees, two agents -
-# don't fight over the same fixed ports. Two runs are also safe together on
-# why: Edge too: this runner and each driver.mjs tag profiles with the run's id, so a sweep takes only its own run's.
+# why: this runner and driver.mjs tag browser profiles with the run's id, so a run's sweep takes only its own browsers
 
 [CmdletBinding()]
 param(
@@ -62,29 +55,12 @@ elseif (-not $PSBoundParameters.ContainsKey('Parallel')) {
 }
 if ($Parallel -lt 1) { $Parallel = 1 }
 
-# Start-Process returns Edge's launcher, which hands off to a process tree and
-# exits - so the driver's own Stop-Process kills a corpse and leaves the real
-# browser running. Worse, this runner kills the driver the moment it sees the
-# RESULT line, which can be before that teardown runs at all. Left alone the
-# orphans pile up (20 of them after one six-suite run) until a later suite's
-# browser is too slow to answer and its CDP socket times out on the very first
-# command - a suite that passes alone and fails in a full run.
-#
-# Matched on the profile directory, never on the process name: killing every
-# msedge.exe would take down the browser the person running the tests is
-# reading this in. And matched on a tag this run minted, not on the bare
-# "splitpage-edge-*" glob, so a second concurrent run-tests.ps1 on this
-# machine (different runId) is never swept - that used to kill a second
-# run's browser mid-suite with "The WebSocket is in an invalid state
-# ('Aborted')". With parallel lanes the same reasoning applies INSIDE a run:
-# why: each suite gets its own tag "<runId>s<NN>", and driver.mjs appends "-" and 8 random hex digits to it,
-# so the per-suite sweep below only touches that suite's browsers and never
-# a sibling lane's live one. The final sweep uses the bare runId prefix and
-# takes everything this run left behind.
+# why: a browser is found by the run and suite tag in its profile's name, never by process name, which would also
+# take the person's own Edge; the [s-] after the tag keeps suite 10's sweep off suites 100 to 109
 function Clear-SplitpageEdge([string]$Tag, [string]$DriverLog) {
   try {
     $left = @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" -ErrorAction Stop |
-      Where-Object { $_.CommandLine -and $_.CommandLine -like "*splitpage-edge-$Tag*" })
+      Where-Object { $_.CommandLine -and $_.CommandLine -match "splitpage-edge-${Tag}[s-]" })
     $left | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }
     if ($left) { Wait-Process -Id $left.ProcessId -Timeout 5 -ErrorAction SilentlyContinue }
     if ($DriverLog -and (Test-Path $DriverLog)) {
@@ -97,14 +73,19 @@ function Clear-SplitpageEdge([string]$Tag, [string]$DriverLog) {
 }
 
 # why: a killed browser holds its profile folder until it exits, which can take 20 s on a busy machine
-function Remove-RunProfiles([string]$Id) {
-  $deadline = (Get-Date).AddSeconds(60)
+function Remove-RunProfiles([string]$Id, [int]$WaitSec = 60) {
+  $deadline = (Get-Date).AddSeconds($WaitSec)
+  $said = $false
   do {
     $left = @(Get-ChildItem -LiteralPath $env:TEMP -Directory -Filter "splitpage-edge-${Id}s*" -ErrorAction SilentlyContinue)
     $left | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
     $left = @($left | Where-Object { Test-Path -LiteralPath $_.FullName })
-    if ($left) { Start-Sleep -Seconds 1 }
+    if ($left) {
+      if (-not $said) { Write-Host ("waiting up to {0}s to delete: {1}" -f $WaitSec, ($left.FullName -join ', ')); $said = $true }
+      Start-Sleep -Seconds 1
+    }
   } while ($left -and (Get-Date) -lt $deadline)
+  if ($left) { Write-Host ("not deleted after {0}s: {1}" -f $WaitSec, ($left.FullName -join ', ')) -ForegroundColor Yellow }
 }
 
 $RunId = [guid]::NewGuid().ToString('N').Substring(0, 8)
@@ -114,16 +95,6 @@ $files = Get-ChildItem -Path $tests -Filter '*.txt' | Sort-Object Name
 if ($Only) { $files = $files | Where-Object { $_.Name -like "$Only*" } }
 if (-not $files) { Write-Host "no test files matched"; exit 1 }
 
-# Auto-pick free port bases when the caller didn't pin one. Each suite i gets
-# ports ($Port + $i) / ($CdpPort + $i), so the block each run actually needs
-# is base+1 .. base+files.Count on both ranges. Two suites on one machine
-# (different worktrees, two agents) used to collide on the old fixed
-# defaults (9601/10201) and fail with "static server did not come up" -
-# instead, derive a starting base from a stable hash of this worktree's own
-# path (so two worktrees rarely even try the same block), probe every port
-# the run needs with a real TcpListener bind, and step the base forward by
-# 100 until the whole block is free on both ranges at once. An explicit
-# -Port/-CdpPort bypasses this entirely and is used as-is, as before.
 function Test-PortFree([int]$p) {
   try {
     $listener = [System.Net.Sockets.TcpListener]::new([System.Net.IPAddress]::Parse('127.0.0.1'), $p)
@@ -141,19 +112,49 @@ function Get-StableSeed([string]$s) {
   } finally { $md5.Dispose() }
 }
 
+# why: a port that is free now can be another run's a moment later, so a run holds a name for each port it will use
+function Request-Ports([int[]]$Ports) {
+  $held = @()
+  foreach ($p in $Ports) {
+    $mine = $false
+    $claim = $null
+    try { $claim = [System.Threading.Mutex]::new($false, "Global\splitpage-test-port-$p", [ref]$mine) } catch {}
+    if (-not $mine) {
+      if ($claim) { $claim.Dispose() }
+      foreach ($c in $held) { $c.Dispose() }
+      return $null
+    }
+    $held += $claim
+  }
+  return ,$held
+}
+
 $autoPort = -not $PSBoundParameters.ContainsKey('Port')
 $autoCdp  = -not $PSBoundParameters.ContainsKey('CdpPort')
+$numbers  = @(1..@($files).Count)
+$pinned   = @()
+if (-not $autoPort) { $pinned += $numbers | ForEach-Object { $Port + $_ } }
+if (-not $autoCdp)  { $pinned += $numbers | ForEach-Object { $CdpPort + $_ } }
+$claims = Request-Ports @($pinned | Sort-Object -Unique)
+if ($null -eq $claims) {
+  Write-Host "a port given by -Port/-CdpPort could not be held, most often because another run-tests.ps1 has it; nothing was started"
+  exit 1
+}
 if ($autoPort -or $autoCdp) {
   $seed     = Get-StableSeed $here
   $portBase = 20000 + ([int]($seed % 100)) * 100         # 20000..29900
   $cdpBase  = 30000 + ([int](($seed / 100) % 100)) * 100 # 30000..39900
+  # why: the bases step together, so ranges that start closer than the suite count would share a port in every block
+  while ($cdpBase - $portBase -lt $numbers.Count) { $cdpBase += 100 }
   while ($true) {
-    $free = $true
-    for ($k = 1; $k -le $files.Count; $k++) {
-      if ($autoPort -and -not (Test-PortFree ($portBase + $k))) { $free = $false }
-      if ($autoCdp  -and -not (Test-PortFree ($cdpBase  + $k))) { $free = $false }
+    $wanted = @()
+    if ($autoPort) { $wanted += $numbers | ForEach-Object { $portBase + $_ } }
+    if ($autoCdp)  { $wanted += $numbers | ForEach-Object { $cdpBase + $_ } }
+    if (($wanted | Measure-Object -Maximum).Maximum -gt 65535) { throw 'no block of ports could be held for this run' }
+    if (-not ($wanted | Where-Object { -not (Test-PortFree $_) })) {
+      $picked = Request-Ports $wanted
+      if ($null -ne $picked) { $claims += $picked; break }
     }
-    if ($free) { break }
     if ($autoPort) { $portBase += 100 }
     if ($autoCdp)  { $cdpBase  += 100 }
   }
@@ -349,4 +350,5 @@ function Write-Digest {
 
 $code = Write-Verdict $files.Count
 Write-Digest
+foreach ($c in $claims) { $c.Dispose() }
 exit $code

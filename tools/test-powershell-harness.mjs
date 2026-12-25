@@ -1,6 +1,6 @@
 import { spawn, spawnSync } from "node:child_process";
 import { createServer, connect } from "node:net";
-import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, copyFileSync, rmSync, existsSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
@@ -630,6 +630,121 @@ async function edgeNameChecks() {
   eq("and it leaves another run's profile folder alone", cleared?.other, true);
 }
 
+function sweepTagChecks() {
+  console.log("\nwhich browsers run-tests.ps1's clean-up takes:\n");
+  const file = join(work, "sweep-tags.ps1");
+  writeFileSync(file, [
+    importParts(join(SKILL, "run-tests.ps1"), ["Clear-SplitpageEdge"], []),
+    "$leaves = @{ 1 = 'aaaa1111s10'; 2 = 'aaaa1111s100'; 3 = 'aaaa1111s109'; 4 = 'bbbb2222s10' }",
+    "function Get-CimInstance { foreach ($k in 1..4) { [pscustomobject]@{ ProcessId = $k; CommandLine = ('msedge.exe --user-' + 'data-dir=C:\\t\\splitpage-edge-' + $leaves[$k] + '-0000ffff') } } }",
+    "function Stop-Process { param($Id, [switch]$Force, $ErrorAction) $script:stopped += $Id }",
+    "function Wait-Process { param($Id, $Timeout, $ErrorAction) }",
+    "foreach ($tag in 'aaaa1111s10', 'aaaa1111') { $script:stopped = @(); Clear-SplitpageEdge $tag; Emit @{ stopped = @($script:stopped) } }",
+    "[Environment]::Exit(0)"
+  ].join("\n"));
+  const run = powershell(file);
+  eq("suite 10's clean-up leaves suites 100 to 109 alone", run.records[0]?.stopped, [1]);
+  eq("the run's last clean-up takes every suite of its own run and none of another's", run.records[1]?.stopped, [1, 2, 3]);
+}
+
+function skillCopy(folder, suites) {
+  mkdirSync(join(folder, "tests"), { recursive: true });
+  for (const name of readdirSync(SKILL).filter((f) => /\.(ps1|mjs)$/.test(f))) copyFileSync(join(SKILL, name), join(folder, name));
+  for (const name of suites) writeFileSync(join(folder, "tests", name), "sleep 120000\n");
+}
+
+const pickedBases = (run) => /auto-picked port bases: Port=(\d+) CdpPort=(\d+)/.exec(run.out);
+
+function startRunner(folder, name, args = []) {
+  const child = spawn("powershell", [
+    "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(folder, "run-tests.ps1"), "-Parallel", "1", "-LogDir", join(work, `twin-logs-${name}`), ...args
+  ], { windowsHide: true, env: driverEnv(), stdio: ["ignore", "pipe", "pipe"] });
+  children.push(child);
+  const run = { child, out: "", status: null };
+  child.stdout.on("data", (d) => { run.out += d; });
+  child.stderr.on("data", (d) => { run.out += d; });
+  child.on("exit", (code) => { run.status = code; });
+  return run;
+}
+
+async function until(done, what, limit = 60000) {
+  const deadline = Date.now() + limit;
+  while (!done()) {
+    if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
+    await new Promise((r) => setTimeout(r, 200));
+  }
+}
+
+async function twinRunChecks() {
+  console.log("\ntwo run-tests.ps1 runs from one folder:\n");
+  const folder = join(siteRoot(true), ".claude", "skills", "run-splitpage-app");
+  skillCopy(folder, ["wait.txt"]);
+  const runs = [startRunner(folder, "a")];
+  try {
+    await until(() => pickedBases(runs[0]), "the first run's ports");
+    runs.push(startRunner(folder, "b"));
+    await until(() => pickedBases(runs[1]), "the second run's ports");
+    const [, port, cdp] = pickedBases(runs[0]);
+    const [, otherPort, otherCdp] = pickedBases(runs[1]);
+    check("a second run takes other ports while the first has bound none of its own", port !== otherPort && cdp !== otherCdp, `${port}/${cdp} and ${otherPort}/${otherCdp}`);
+    runs.push(startRunner(folder, "c", ["-Port", port, "-CdpPort", cdp, "-TimeoutSec", "5"]));
+    await until(() => runs[2].status !== null, "the run given the first run's ports");
+    eq("a run given another run's ports refuses and starts nothing",
+      [runs[2].status, /nothing was started/.test(runs[2].out), runs[2].out.includes("(started)")], [1, true, false]);
+  } finally {
+    for (const run of runs) stop(run.child);
+  }
+}
+
+async function closeRangeChecks() {
+  console.log("\nrun-tests.ps1 in a folder whose two port ranges start close together:\n");
+  const search = join(work, "close-ranges.ps1");
+  writeFileSync(search, [
+    importParts(join(SKILL, "run-tests.ps1"), ["Get-StableSeed"], []),
+    `$stem = '${join(work, "close-").replace(/'/g, "''")}'`,
+    "foreach ($n in 1..200000) {",
+    "  $folder = $stem + $n + '\\.claude\\skills\\run-splitpage-app'",
+    "  $seed = Get-StableSeed $folder",
+    "  if ([int]($seed % 100) -eq 99 -and [int](($seed / 100) % 100) -eq 1) { Emit @{ folder = $folder }; break }",
+    "}",
+    "[Environment]::Exit(0)"
+  ].join("\n"));
+  const folder = powershell(search).records[0]?.folder;
+  skillCopy(folder, Array.from({ length: 201 }, (_, i) => `${String(i + 1).padStart(3, "0")}.txt`));
+  const run = startRunner(folder, "close");
+  try {
+    await until(() => pickedBases(run) || run.status !== null, "ports for 201 suites", 180000);
+    const [, port, cdp] = (pickedBases(run) ?? []).map(Number);
+    check("ranges that start 200 apart are moved further apart than 201 suites", port >= 29900 && cdp - port >= 201, run.out);
+  } finally {
+    stop(run.child);
+  }
+}
+
+function leftoverFolderChecks() {
+  console.log("\nrun-tests.ps1's profile folders that stay:\n");
+  const temp = mkdtempSync(join(work, "held-temp-"));
+  const file = join(work, "held-folder.ps1");
+  writeFileSync(file, [
+    importParts(join(SKILL, "run-tests.ps1"), ["Remove-RunProfiles"], []),
+    `$env:TEMP = '${temp.replace(/'/g, "''")}'`,
+    "$folder = Join-Path $env:TEMP 'splitpage-edge-cccc3333s01-0000ffff'",
+    "$null = New-Item -ItemType Directory -Force $folder",
+    "$held = [IO.File]::Open((Join-Path $folder 'lock'), 'Create', 'ReadWrite', 'None')",
+    "Remove-RunProfiles 'cccc3333' 2",
+    "Emit @{ kept = (Test-Path $folder) }",
+    "$held.Dispose()",
+    "Remove-RunProfiles 'cccc3333' 2",
+    "Emit @{ kept = (Test-Path $folder) }",
+    "[Environment]::Exit(0)"
+  ].join("\n"));
+  const run = powershell(file);
+  const [first, second] = run.out.split(/^JSON .*$/m);
+  eq("a held folder is waited for, then deleted once it is free", run.records.map((r) => r.kept), [true, false]);
+  check("a folder that stays is named", /not deleted after 2s: .*splitpage-edge-cccc3333s01-0000ffff/.test(first ?? ""), run.out + run.err);
+  check("and nothing is said once it is deleted", second !== undefined && !/splitpage-edge/.test(second), second);
+}
+
 function defaultLaneChecks() {
   console.log("\nrun-tests.ps1's default lane count:\n");
   const file = join(work, "default-lanes.ps1");
@@ -653,6 +768,10 @@ function defaultLaneChecks() {
 
 try {
   defaultLaneChecks();
+  sweepTagChecks();
+  leftoverFolderChecks();
+  await twinRunChecks();
+  await closeRangeChecks();
   await edgeNameChecks();
   await serverChecks();
   await resultChecks();
