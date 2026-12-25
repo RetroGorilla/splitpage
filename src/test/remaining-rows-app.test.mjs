@@ -2,6 +2,7 @@ import "./_legacy-solo.mjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { click, keyDown as key, select } from "./_cell-dom.mjs";
 
 window.Element.prototype.scrollBy = function () {};
 const scrolled = [];
@@ -57,34 +58,6 @@ const rowEl = (id) => document.querySelector('#rows .row[data-id="' + id + '"]')
 const cellOf = (id, field) => document.querySelector('#rows .cell-editable[data-id="' + id + '"][data-field="' + field + '"]');
 const wrapOf = (cell) => cell.closest(".field-wrap");
 const toasts = () => Array.from(document.querySelectorAll("#toast-host .toast"), (t) => t.textContent);
-
-function lastText(el) {
-  const walker = document.createTreeWalker(el, 4);
-  let last = null;
-  while (walker.nextNode()) last = walker.currentNode;
-  return last;
-}
-
-function select(el, from, to) {
-  el.focus();
-  const text = lastText(el);
-  const r = document.createRange();
-  r.setStart(text, from);
-  r.setEnd(text, to);
-  window.getSelection().removeAllRanges();
-  window.getSelection().addRange(r);
-}
-
-function click(el) {
-  assert.ok(el, "the control is on the page");
-  el.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
-}
-
-function key(target, init) {
-  const e = new window.KeyboardEvent("keydown", Object.assign({ bubbles: true, cancelable: true }, init));
-  target.dispatchEvent(e);
-  return e;
-}
 
 function drop(target, data) {
   const e = new window.MouseEvent("drop", { bubbles: true, cancelable: true });

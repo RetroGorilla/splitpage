@@ -4,6 +4,7 @@ import * as Y from "yjs";
 import { nativeJoinOf } from "../../../../src/adapters/collab/native/join-separators.ts";
 import { mintNativeId } from "../../../../src/adapters/collab/native/values.ts";
 import { dom } from "../../../../src/test/_dom.mjs";
+import { prng as random } from "../../../../src/test/_paste-gen.mjs";
 import { nativeSegmentSpans } from "../../../../src/adapters/collab/native/reader.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { joinNativeRow, removeNativeRows, splitNativeRow, unjoinNativeRow } from "../../../../src/adapters/collab/native/structure-commands.ts";
@@ -15,16 +16,6 @@ after(() => { dom.window.close(); });
 const SEEDS = 40, STEPS = 70, CONTROL_SEEDS = 4;
 const ROWS = { R1: "abc", R2: "def", R3: "ghi", R4: "jkl", R5: "mno", R6: "pqr" };
 const VISUALS = { R1: "1", R2: "2", R3: "3", R4: "4", R5: "5", R6: "6" };
-
-function random(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 type Write = "Text.insertEmbed" | "Text.delete" | "Map.set" | "Map.delete";
 interface Call { readonly command: number; readonly slot: number; readonly write: Write }

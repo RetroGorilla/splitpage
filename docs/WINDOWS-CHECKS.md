@@ -327,7 +327,7 @@ It stays listed because every change to `stage.mjs`, `electron-builder.yml` or
   `desktop/` and would land it at a different require path than dev uses.
 - `node tools/package.mjs` (portable zip) runs clean here and produces 14 entries
   including `docs/help.md`. Windows run 1 unzipped and started it. `start.bat` was rewritten as a thin wrapper when `start.ps1` was
-  deleted (#75): bundled runtime, then per-arch runtime, then Node on PATH,
+  deleted (#75): bundled runtime, then Node on PATH,
   then an error.
 - `desktop/build/installer.nsh` still calls `uninstall.ps1`. That is
   deliberate — it runs against the copy on a 1.0.x machine, not a repo file

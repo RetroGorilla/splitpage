@@ -1,17 +1,5 @@
 import { buildMap, duplicateTypeNames, renderMap, run, actionIds, featureOf } from "./code-map.mjs";
-
-let passed = 0;
-const failures = [];
-
-function check(name, ok, detail) {
-  if (ok) { passed++; console.log("  ok   " + name); return; }
-  failures.push(name + (detail ? " — " + detail : ""));
-  console.log("  FAIL " + name + (detail ? " — " + detail : ""));
-}
-
-function eq(name, actual, expected) {
-  check(name, JSON.stringify(actual) === JSON.stringify(expected), `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
-}
+import { check, eq, finish } from "./checks.mjs";
 
 console.log("\nduplicate type names:\n");
 
@@ -63,8 +51,4 @@ console.log("\nthe repository:\n");
   check("the feature map is printed", out.join("\n").startsWith("# Feature map\n") && out.join("\n").includes("| `find` |"), out.join("\n").slice(0, 200));
 }
 
-console.log(`\n${passed} passed, ${failures.length} failed\n`);
-if (failures.length) {
-  for (const f of failures) console.log("  " + f);
-  process.exit(1);
-}
+finish();

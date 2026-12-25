@@ -1,5 +1,6 @@
 import { appJs } from "../build.mjs";
 import { HISTORY_TEST_NAMES, helpMarkdown, historyTestNames, hookNames, leakedHooks, timingMarkNames } from "./release-hooks.mjs";
+import { check, eq, finish } from "./checks.mjs";
 
 const CONVERTED = Object.freeze([
   "__annotateTest",
@@ -49,19 +50,6 @@ const SHARED_ENTRY_NOTICES = Object.freeze([
   "The Writer could not settle"
 ]);
 
-let passed = 0;
-const failures = [];
-
-function check(name, ok, detail) {
-  if (ok) { passed++; console.log("  ok   " + name); return; }
-  failures.push(name + (detail ? " — " + detail : ""));
-  console.log("  FAIL " + name + (detail ? " — " + detail : ""));
-}
-
-function eq(name, actual, expected) {
-  check(name, JSON.stringify(actual) === JSON.stringify(expected), `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
-}
-
 console.log("\nthe Help markdown:\n");
 
 const help = "# Help\n\n## Editing\n\nEdit a script.\n\n## Collaboration\n\nShare a script.\n\n### Invitations\n\nInvite people.\n\n## Exporting\n\nExport a script.\n";
@@ -110,8 +98,4 @@ eq("it keeps the render counters and blob store controls", HOOK_ONLY.filter((mar
 eq("it keeps every history fault and distinctive control name", historyTestNames(testBuild), [...HISTORY_TEST_NAMES].sort());
 eq("it keeps the native shared session hook, its peer and their notices", [...SHARED_HOOK_ONLY, ...SHARED_ENTRY_NOTICES].filter((marker) => !testBuild.includes(marker)), []);
 
-console.log(`\n${passed} passed, ${failures.length} failed\n`);
-if (failures.length) {
-  for (const f of failures) console.log("  " + f);
-  process.exit(1);
-}
+finish();

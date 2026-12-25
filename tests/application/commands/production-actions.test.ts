@@ -9,16 +9,13 @@ import { SCHEMA_VERSION } from "../../../src/core/document/fields.ts";
 import { renameRewrites, retagMentions, retagRewrites } from "../../../src/application/commands/tag-rewrites.ts";
 import type { Command } from "../../../src/application/session/document-session.ts";
 import type { StampPorts } from "../../../src/application/session/ports.ts";
-import { harness, runConfined } from "../session-fakes.ts";
+import { harness, runConfined, stampsAt } from "../session-fakes.ts";
 import type { Harness } from "../session-fakes.ts";
 
 const STAMP = "2026-10-15T12:00:00.000Z";
 
 function stamps(): StampPorts {
-  return {
-    clock: { nowIso: function () { return STAMP; } },
-    editor: { name: function () { return "Adam"; } }
-  };
+  return stampsAt(STAMP);
 }
 
 function tag(cat: string, name: string, content: string): string {

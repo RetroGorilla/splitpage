@@ -8,29 +8,10 @@ import type { ValidatedDocument } from "../../src/core/document/validated.ts";
 import { migrateRows } from "../../src/core/migrate.ts";
 import { fakeMigration } from "../core/migrate-ports.ts";
 import { judge } from "./raw-inputs.ts";
-import { harness, rawScript, runConfined, writesOutside } from "./session-fakes.ts";
+import { harness, rawScript, runConfined, writesOutside, audioOf, setAudio, adopted } from "./session-fakes.ts";
 
 function migrateFake(raw: unknown): ValidatedDocument {
   return migrateRows(raw, fakeMigration().ports);
-}
-
-function setAudio(rowId: string, text: string): Command {
-  return {
-    name: "set-audio",
-    needs: "edit",
-    plan: function (doc) {
-      const row = doc.rows.find(function (r) { return r.id === rowId; });
-      if (!row) return { refused: "no such scene" };
-      if (row.audioText === text) return null;
-      return {
-        changes: cellEdit(rowId, "audioText", ["production"]),
-        apply: function (live) {
-          const target = live.rows.find(function (r) { return r.id === rowId; });
-          if (target) target.audioText = text;
-        }
-      };
-    }
-  };
 }
 
 function insertRow(id: string): Command {
@@ -47,18 +28,7 @@ function insertRow(id: string): Command {
 }
 
 function opened(): ReturnType<typeof harness> {
-  const h = harness();
-  h.session.adopt(rawScript("Harbour"));
-  h.log.length = 0;
-  h.published.length = 0;
-  return h;
-}
-
-function audioOf(h: ReturnType<typeof harness>, rowId: string): unknown {
-  return h.session.read(function (doc) {
-    const row = doc && doc.rows.find(function (r) { return r.id === rowId; });
-    return row ? row.audioText : undefined;
-  });
+  return adopted(rawScript("Harbour"));
 }
 
 test("E2: an accepted command makes one generation transition, records undo once and runs one effect pass, in that order", () => {

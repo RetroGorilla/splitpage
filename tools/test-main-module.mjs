@@ -4,20 +4,7 @@ import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { REPO } from "./source-scan.mjs";
-
-let passed = 0;
-const failures = [];
-const skipped = [];
-
-function check(name, ok, detail) {
-  if (ok) { passed++; console.log("  ok   " + name); return; }
-  failures.push(name + (detail ? " — " + detail : ""));
-  console.log("  FAIL " + name + (detail ? " — " + detail : ""));
-}
-
-function eq(name, actual, expected) {
-  check(name, JSON.stringify(actual) === JSON.stringify(expected), `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
-}
+import { check, eq, finish, skip } from "./checks.mjs";
 
 const work = mkdtempSync(join(tmpdir(), "splitpage-main-module-"));
 
@@ -62,8 +49,7 @@ const CASES = [
 ];
 
 if (problem && process.platform === "win32" && !process.env.CI) {
-  skipped.push(`scripts run through a linked folder — the link could not be made (${problem})`);
-  console.log("  SKIP scripts run through a linked folder — the link could not be made: " + problem);
+  skip("scripts run through a linked folder", `the link could not be made (${problem})`);
 } else if (problem) {
   check("a linked folder can be made (a skip is allowed only on Windows outside CI)", false, problem);
 } else {
@@ -110,9 +96,4 @@ if (problem && process.platform === "win32" && !process.env.CI) {
 for (const path of links) unlinkSync(path);
 rmSync(work, { recursive: true, force: true });
 
-console.log(`\n${passed} passed, ${failures.length} failed, ${skipped.length} skipped\n`);
-for (const s of skipped) console.log("  SKIP " + s);
-if (failures.length) {
-  for (const f of failures) console.log("  " + f);
-  process.exit(1);
-}
+finish();
