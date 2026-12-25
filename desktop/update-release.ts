@@ -253,7 +253,7 @@ function installWhileQuitting(event: { preventDefault: () => void }, deps: Insta
   return { ok: true };
 }
 
-export type { installWhileQuitting, openWhileQuitting, startDetached,DEFAULT_UPDATE_API, hasReleaseAssets, compareVersions, isAllowedDownloadHost, isAllowedDownloadHop, isAllowedReleaseUrl, pickUpdateAsset, findChecksumsAsset, checksumFor };
+export type { installWhileQuitting, openWhileQuitting, startDetached, DEFAULT_UPDATE_API, hasReleaseAssets, compareVersions, isAllowedDownloadHost, isAllowedDownloadHop, isAllowedReleaseUrl, pickUpdateAsset, findChecksumsAsset, checksumFor };
 
 module.exports = {
   DEFAULT_UPDATE_API,
