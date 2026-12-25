@@ -303,8 +303,8 @@
         "tests/features/gallery/overlay.test.ts"
       ],
       "file": "src/features/gallery/overlay.ts",
-      "find": "  if (run.held) return;\n  if (!run.changed) {\n    (ports as OverlayPortUse).notices.show(",
-      "replace": "  if (!run.changed) {\n    (ports as OverlayPortUse).notices.show("
+      "find": "  if (run.held) return;\n  if (!run.changed) {\n    (ports as GalleryOverlayPorts).notices.show(",
+      "replace": "  if (!run.changed) {\n    (ports as GalleryOverlayPorts).notices.show("
     },
     {
       "label": "a refused new person for a shot closes its box",
@@ -447,8 +447,8 @@
         "src/test/shared-native-registries-app.test.mjs"
       ],
       "file": "src/features/tags/panels.ts",
-      "find": "prepStep(\"Marked as Have it\", () => statusSet(id, \"have\"));",
-      "replace": "prepStep(\"Marked as Have it\", () => { statusSet(id, \"have\"); });"
+      "find": "prepStep(\"Marked as Have it\", () => setTagStatus(id, \"have\"));",
+      "replace": "prepStep(\"Marked as Have it\", () => { setTagStatus(id, \"have\"); });"
     },
     {
       "label": "a refused scene-prep status choice still shows its success notice",
@@ -456,8 +456,8 @@
         "src/test/shared-native-registries-app.test.mjs"
       ],
       "file": "src/features/tags/panels.ts",
-      "find": "prepStep(\"Requirement status updated\", () => statusSet(target.dataset[\"key\"] ?? null, (target as HTMLSelectElement).value));",
-      "replace": "prepStep(\"Requirement status updated\", () => { statusSet(target.dataset[\"key\"] ?? null, (target as HTMLSelectElement).value); });"
+      "find": "prepStep(\"Requirement status updated\", () => setTagStatus(target.dataset[\"key\"] ?? null, (target as HTMLSelectElement).value));",
+      "replace": "prepStep(\"Requirement status updated\", () => { setTagStatus(target.dataset[\"key\"] ?? null, (target as HTMLSelectElement).value); });"
     },
     {
       "label": "rule 157: the shared scene-prep notice offers an Undo that reads the standalone owner",

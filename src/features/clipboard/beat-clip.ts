@@ -196,14 +196,11 @@ function escAttr(s: unknown) {
 }
 
 function beatsTableHtml(rows: readonly DocumentRow[], payload: BeatWirePayload) {
-  let marker = "";
-  if (payload) {
-    const lean = Object.assign({}, payload, {
-      blobs: {},
-      blobsLeftOut: Object.keys(payload.blobs || {}).concat(payload.blobsLeftOut || [])
-    });
-    marker = " " + BEATS_ATTR + '="' + escAttr(JSON.stringify(lean)) + '"';
-  }
+  const lean = Object.assign({}, payload, {
+    blobs: {},
+    blobsLeftOut: Object.keys(payload.blobs || {}).concat(payload.blobsLeftOut || [])
+  });
+  const marker = " " + BEATS_ATTR + '="' + escAttr(JSON.stringify(lean)) + '"';
   const cell = function (html: string | null | undefined) { return clipboardOfCell((ports as BeatClipPorts).text.cellOf(html || "")).html; };
   return '<table border="1" cellpadding="6" style="border-collapse:collapse"' + marker + ">" +
     "<thead><tr><th>Visual</th><th>Audio</th></tr></thead><tbody>" +

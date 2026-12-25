@@ -67,13 +67,11 @@ export function pasteFlowClipboard(doc: DocumentView, range: FlowRange, data: Pi
   const wholeIds: readonly unknown[] = input.wholeIds;
   if (wholeIds.some(id => typeof id !== "string" || !clip?.rows.some(row => row.id === id))) return undefined;
   const headers: { index: number; scene: DocumentScene }[] = [];
-  if (Array.isArray(input.headers)) {
-    for (const header of input.headers as FlowClipboardSlice["headers"]) {
-      if (!header || !Number.isInteger(header.index) || header.index < 0 || header.index > (clip?.rows.length ?? 0)
-        || !header.scene || typeof header.scene.name !== "string" || !header.scene.name.trim()
-        || Array.from(header.scene.name).length > 200 || headers.some(previous => previous.index >= header.index)) return undefined;
-      headers.push({ index: header.index, scene: { id: ports.newId(), name: header.scene.name, firstSceneId: "" } });
-    }
+  for (const header of input.headers as FlowClipboardSlice["headers"]) {
+    if (!header || !Number.isInteger(header.index) || header.index < 0 || header.index > (clip?.rows.length ?? 0)
+      || !header.scene || typeof header.scene.name !== "string" || !header.scene.name.trim()
+      || Array.from(header.scene.name).length > 200 || headers.some(previous => previous.index >= header.index)) return undefined;
+    headers.push({ index: header.index, scene: { id: ports.newId(), name: header.scene.name, firstSceneId: "" } });
   }
   if (!wholeIds.length && !headers.length && !cleanText(input.text)) return undefined;
   const state = migrate(JSON.parse(JSON.stringify(doc)) as unknown);

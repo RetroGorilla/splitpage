@@ -1,6 +1,6 @@
 import { escapeHtml } from "../../core/document/text-policy.ts";
 
-const LINK_POPOVER_HTML = '<div class="link-popover" hidden></div>';
+export const LINK_POPOVER_HTML = '<div class="link-popover" hidden></div>';
 
 function tbIcon(id: string) { return '<svg class="tb-icon" aria-hidden="true"><use href="#' + id + '"/></svg>'; }
 
@@ -25,10 +25,6 @@ const DIRECTION_BUTTON_HTML = '<button type="button" data-cmd="direction" title=
 
 export function writerToolbarButtonsHtml(): string {
   return SCRIPT_TOOLBAR_BUTTONS + DIRECTION_BUTTON_HTML;
-}
-
-export function cellLinkPopoverHtml(): string {
-  return LINK_POPOVER_HTML;
 }
 
 const CELL_TOOLBARS: Record<string, { label: string; buttons: string } | undefined> = {

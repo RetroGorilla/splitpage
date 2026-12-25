@@ -11,24 +11,8 @@ import type { HeldFocus } from "../common/held-focus.ts";
 
 let ports: ImportDialogPorts | null = null;
 let window: Window | null = null, document: Document | null = null;
-function parseImportRows(text: string, mode: string) { return (ports as ImportDialogPorts).formats.parse(text, mode); }
-function detectTwoColumnFormat(text: string) { return (ports as ImportDialogPorts).formats.detect(text); }
-function normalizeImportedRows(rows: Parameters<ImportDialogPorts["formats"]["normalize"]>[0], sanitize: Parameters<ImportDialogPorts["formats"]["normalize"]>[1]) { return (ports as ImportDialogPorts).formats.normalize(rows, sanitize); }
-function fileText(file: Parameters<ImportDialogPorts["formats"]["text"]>[0]) { return (ports as ImportDialogPorts).formats.text(file); }
-function csvToRows(text: string) { return (ports as ImportDialogPorts).formats.csv(text); }
-function docxToRows(file: Parameters<ImportDialogPorts["formats"]["docx"]>[0]) { return (ports as ImportDialogPorts).formats.docx(file); }
-function sanitizeHtml(html: string) { return (ports as ImportDialogPorts).text.sanitizeHtml(html); }
-function captureOperation() { return (ports as ImportDialogPorts).ownership.capture(); }
-function stillOwns(operation: Parameters<ImportDialogPorts["ownership"]["stillOwns"]>[0]) { return (ports as ImportDialogPorts).ownership.stillOwns(operation); }
-function keepSnapshot(label: string) { return (ports as ImportDialogPorts).history.keep(label); }
-function stampRow(row: DocumentRow) { return (ports as ImportDialogPorts).stampRow(row); }
-function noteSessionEdit() { return (ports as ImportDialogPorts).noteEdit(); }
-function editAllowed() { return (ports as ImportDialogPorts).edits.allowed(); }
-function readSession<T>(reader: (doc: Parameters<Parameters<ImportDialogPorts["document"]["read"]>[0]>[0]) => T) { return (ports as ImportDialogPorts).document.read(reader); }
-function runCommand(command: Parameters<ImportDialogPorts["edits"]["run"]>[0]) { return (ports as ImportDialogPorts).edits.run(command); }
-function showToast(message: string, kind?: Parameters<ImportDialogPorts["notices"]["show"]>[1], sticky?: boolean) { return (ports as ImportDialogPorts).notices.show(message, kind, sticky); }
-function runningOnDesktop() { return (ports as ImportDialogPorts).desktop.running(); }
-function desktopPort() { return (ports as ImportDialogPorts).desktop; }
+function running() { return ports as ImportDialogPorts; }
+function sanitizeHtml(html: string) { return running().text.sanitizeHtml(html); }
 
 const IMPORT_SCANS = [
   {
@@ -108,7 +92,7 @@ function getImportMode() {
 
 function maybeAutoDetectTwoColumn(text: string) {
   if ((ports as ImportDialogPorts).mode.touched()) return;
-  if (detectTwoColumnFormat(text)) {
+  if (running().formats.detect(text)) {
     const radio = (document as Document).querySelector<HTMLInputElement>('input[name="import-split"][value="twocolumn"]');
     if (radio) radio.checked = true;
   }
@@ -124,7 +108,7 @@ function updateImportPreview() {
   }
   const text = ((document as Document).getElementById("import-textarea") as HTMLTextAreaElement).value;
   const mode = getImportMode();
-  const rows = parseImportRows(text, mode);
+  const rows = running().formats.parse(text, mode);
   const el = (document as Document).getElementById("import-preview");
   if (!(rows as NonNullable<typeof rows>).length) {
     (el as HTMLElement).textContent = "Paste some text to see a preview.";
@@ -167,7 +151,7 @@ function openImportModal(opts?: ImportDialogOptions) {
   if (((document as Document).getElementById("import-modal") as HTMLElement).hidden) importReturnFocus = holdFocus(document as Document, (ports as ImportDialogPorts).selection);
   importModalEpoch++;
   importIntoNewDocument = (opts && typeof opts.intoNewDocument === "function") ? opts.intoNewDocument : null;
-  importOperation = importIntoNewDocument ? null : captureOperation();
+  importOperation = importIntoNewDocument ? null : running().ownership.capture();
   ((document as Document).getElementById("import-modal") as HTMLElement).classList.toggle("is-new-document", !!importIntoNewDocument);
   ((document as Document).getElementById("import-textarea") as HTMLTextAreaElement).value = "";
   ((document as Document).getElementById("import-replace") as HTMLInputElement).checked = false;
@@ -200,7 +184,7 @@ function importAsked() {
 
 function stillAsked(asked: ReturnType<typeof importAsked>) {
   return asked.modal === importModalEpoch && asked.decode === importDecodes &&
-    (!asked.operation || stillOwns(asked.operation));
+    (!asked.operation || running().ownership.stillOwns(asked.operation));
 }
 
 function importDocumentSource(): ImportDialogSource {
@@ -216,28 +200,28 @@ async function handleImportFile(file: LocalFileOpening["file"]) {
   const asked = importAsked();
   const kind = fileKindFromName(file.name);
   if (kind === "splitpage" || kind === "html") {
-    showToast("That is a Splitpage project — open it with File ▸ Open…", "warn");
+    running().notices.show("That is a Splitpage project — open it with File ▸ Open…", "warn");
     return;
   }
   if (kind === "docx" || kind === "csv") {
     let rows;
     try {
       if (kind === "csv") {
-        rows = csvToRows(await fileText(file));
+        rows = running().formats.csv(await running().formats.text(file));
       } else {
-        const parsed = await docxToRows(file);
+        const parsed = await running().formats.docx(file);
         rows = parsed.rows;
         if ((!rows || !(rows as NonNullable<typeof rows>).length) && parsed.looseText) {
-          rows = normalizeImportedRows(parseImportRows(parsed.looseText,
-            detectTwoColumnFormat(parsed.looseText) ? "twocolumn" : "paragraph"), sanitizeHtml);
+          rows = running().formats.normalize(running().formats.parse(parsed.looseText,
+            running().formats.detect(parsed.looseText) ? "twocolumn" : "paragraph"), sanitizeHtml);
         }
       }
     } catch (err) {
-      if (stillAsked(asked)) showToast(importFileErrorMessage(err), "error");
+      if (stillAsked(asked)) running().notices.show(importFileErrorMessage(err), "error");
       return;
     }
     if (!stillAsked(asked)) return;
-    if (!rows || !(rows as NonNullable<typeof rows>).length) { showToast("No beats found in that file.", "warn"); return; }
+    if (!rows || !(rows as NonNullable<typeof rows>).length) { running().notices.show("No beats found in that file.", "warn"); return; }
     pendingFileRows = rows;
     pendingFileName = file.name;
     ((document as Document).getElementById("import-textarea") as HTMLTextAreaElement).value = "";
@@ -246,9 +230,9 @@ async function handleImportFile(file: LocalFileOpening["file"]) {
   }
   let text;
   try {
-    text = await fileText(file);
+    text = await running().formats.text(file);
   } catch (err) {
-    if (stillAsked(asked)) showToast("Could not read that file.", "error");
+    if (stillAsked(asked)) running().notices.show("Could not read that file.", "error");
     return;
   }
   if (!stillAsked(asked)) return;
@@ -271,31 +255,31 @@ function confirmImport() {
     newRows = pendingFileRows;
   } else {
     const text = ((document as Document).getElementById("import-textarea") as HTMLTextAreaElement).value;
-    const rows = parseImportRows(text, getImportMode());
+    const rows = running().formats.parse(text, getImportMode());
     if (!(rows as NonNullable<typeof rows>).length) {
-      showToast("Paste or choose some text first.", "warn");
+      running().notices.show("Paste or choose some text first.", "warn");
       return;
     }
-    newRows = normalizeImportedRows(rows, sanitizeHtml);
+    newRows = running().formats.normalize(rows, sanitizeHtml);
   }
   const scan = chosenImportScan();
   if (importIntoNewDocument) {
     let found = "";
-    newRows.forEach(stampRow);
+    newRows.forEach(function (row) { running().stampRow(row); });
     importIntoNewDocument(newRows, function (doc) { found = scan(doc, doc.rows); });
-    noteSessionEdit();
+    running().noteEdit();
     finishImport(newRows.length, found);
     return;
   }
-  if (!importOperation || !stillOwns(importOperation)) {
+  if (!importOperation || !running().ownership.stillOwns(importOperation)) {
     closeImportModal();
-    showToast(IMPORT_MOVED, "warn");
+    running().notices.show(IMPORT_MOVED, "warn");
     return;
   }
   const replace = ((document as Document).getElementById("import-replace") as HTMLInputElement).checked;
-  if (replace && editAllowed() && readSession(hasRows)) keepSnapshot("Before replacing beats on import");
+  if (replace && running().edits.allowed() && running().document.read(hasRows)) running().history.keep("Before replacing beats on import");
   const imported = importRowsCommand({ rows: newRows, replace: replace, scan: scan }, (ports as ImportDialogPorts).edits.stamps);
-  const outcome = runCommand(imported.command);
+  const outcome = running().edits.run(imported.command);
   if (outcome.kind === "failed") throw outcome.error;
   if (outcome.kind !== "applied" && outcome.kind !== "committed") {
     closeImportModal();
@@ -313,7 +297,7 @@ function hasRows(doc: Parameters<Parameters<ImportDialogPorts["document"]["read"
 
 function finishImport(count: number, found: string) {
   closeImportModal();
-  showToast("Imported " + count + " beat" + (count === 1 ? "" : "s") + "." +
+  running().notices.show("Imported " + count + " beat" + (count === 1 ? "" : "s") + "." +
     (found ? " " + found : ""), "ok");
 }
 
@@ -345,20 +329,20 @@ function closeGdocModal() {
 
 function confirmGdocImport() {
   const id = extractGoogleDocId(((document as Document).getElementById("gdoc-url-input") as HTMLInputElement).value);
-  if (!id) { showToast("That doesn't look like a Google Doc link.", "warn"); return; }
+  if (!id) { running().notices.show("That doesn't look like a Google Doc link.", "warn"); return; }
   const url = "https://docs.google.com/document/d/" + id + "/export?format=docx";
-  if (runningOnDesktop()) {
-    desktopPort().openExternal(url);
+  if (running().desktop.running()) {
+    running().desktop.openExternal(url);
     closeGdocModal();
-    showToast("Opening the Doc as a .docx download in your browser — once it's in your Downloads " +
+    running().notices.show("Opening the Doc as a .docx download in your browser — once it's in your Downloads " +
       "folder, use File ▸ Open… to bring it in.", "ok", true);
     return;
   }
   const win = (window as Window).open(url, "_blank");
-  if (!win) { showToast("Your browser blocked the download — allow popups for this page and try again.", "warn"); return; }
+  if (!win) { running().notices.show("Your browser blocked the download — allow popups for this page and try again.", "warn"); return; }
   win.opener = null;
   closeGdocModal();
-  showToast("Downloading the Doc as .docx in a new tab — once it's in your Downloads folder, use File ▸ Open… to bring it in.", "ok", true);
+  running().notices.show("Downloading the Doc as .docx in a new tab — once it's in your Downloads folder, use File ▸ Open… to bring it in.", "ok", true);
 }
 
 

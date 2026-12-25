@@ -91,7 +91,7 @@ export function swapAdjacentRows(rowId: string | null, dir: number): boolean {
 }
 
 export function moveRow(rowId: string, dir: number): void {
-  beats.owner()?.moveRow(rowId, dir);
+  beats.owner()?.swapAdjacent(rowId, dir);
 }
 
 export function archiveBeat(id: string): void {

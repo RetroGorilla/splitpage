@@ -608,13 +608,12 @@ function paintAll(peer: ChangeSet | null, reason?: string, change?: ScreenChange
   if (addBar) addBar.hidden = !state.screen.edit;
   if (document.activeElement !== titleInput || titleInput.readOnly) titleInput.value = title;
   const version = typeof doc.titleVersion === "string" ? doc.titleVersion : "";
-  ["doc-version"].forEach(function (id) {
-    const tag = document.getElementById(id);
-    if (!tag) return;
+  const tag = document.getElementById("doc-version");
+  if (tag) {
     tag.textContent = version;
     tag.hidden = !version;
     tag.title = version ? "Version " + version : "";
-  });
+  }
   syncPageTitle();
   paintRowTimes();
   announcePainted("screen");
@@ -809,7 +808,7 @@ function paintSessionChange(change: ScreenChange): void {
   }
   if (!peer && (c.docFields.includes("productionTags") || c.docFields.includes("people")) && ports.deletes().armedId("tag") !== null) {
     ports.deletes().disarm("tag");
-    paintProductionViews();
+    announcePainted("tags");
   }
   if (paintsWhole(change)) {
     paintScreen(peer, typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS ? sessionPaintReason(change.kind, c, peer !== null) : undefined, change);
@@ -817,11 +816,7 @@ function paintSessionChange(change: ScreenChange): void {
   }
   const rows = rowsTouched(c.cells, null);
   if (rows.length) paintRows(rows, peer);
-  if (c.docFields.indexOf("productionTags") !== -1) paintProductionViews();
-}
-
-function paintProductionViews(): void {
-  announcePainted("tags");
+  if (c.docFields.indexOf("productionTags") !== -1) announcePainted("tags");
 }
 
 export function screenListeners(): ScreenListeners {

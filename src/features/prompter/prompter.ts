@@ -529,10 +529,6 @@ function applyControlsHidden(on: boolean): void {
   else if (!on && focusOnShow) document.getElementById("pp-play")?.focus({ preventScroll: true });
 }
 
-function beatPastReadingLine(scrollTop: number, wordTop: number, guideTop: number): boolean {
-  return (wordTop - scrollTop) <= guideTop;
-}
-
 function findRangeTop(scroller: HTMLElement, range: Range): number {
   const rect = range.getClientRects()[0];
   if (!rect) return 0;
@@ -590,13 +586,9 @@ export function followPrompterLayout(): void {
   } else updatePrompterStatus();
 }
 
-function beatEndPassed(scroller: HTMLElement): boolean {
-  return beatEndPassedAt(scroller.scrollTop);
-}
-
 function beatEndPassedAt(scrollTop: number): boolean {
   const end = state.promptBeatEnd;
-  return !!state.promptBeatMode && end !== null && beatPastReadingLine(scrollTop, end.wordTop, end.guideTop);
+  return !!state.promptBeatMode && end !== null && end.wordTop - scrollTop <= end.guideTop;
 }
 
 export function updateBeatReadout(): void {
@@ -1623,7 +1615,7 @@ export function startPrompter(nextPorts: PrompterFeaturePorts): PrompterRuntime 
   exposeTestHook("__prompterTest", (): PrompterTestHooks => ({
     checkSceneBoundaryNow: function () {
       const scroller = document.getElementById("prompter-scroll") as HTMLElement;
-      if (!beatEndPassed(scroller)) return false;
+      if (!beatEndPassedAt(scroller.scrollTop)) return false;
       setPrompterPlaying(false);
       advanceBeatAfterAutoPause();
       return true;

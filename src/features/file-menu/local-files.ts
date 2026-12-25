@@ -1,4 +1,3 @@
-import type { BusyBarArguments } from "../../application/effects/ports.ts";
 import type { LocalFileMenuPorts, LocalFileMenuControls } from "./local-files-ports.ts";
 import { formatTimestamp } from "../common/comment-time.ts";
 import { exportToggleOptions } from "../../application/export/registry.ts";
@@ -15,26 +14,6 @@ const conflictTimers = new Set<ReturnType<typeof setTimeout>>();
 function running() {
   if (!active) throw new Error("The local file menu is not started yet");
   return ports as LocalFileMenuPorts;
-}
-
-function currentDocument(...args: Parameters<LocalFileMenuPorts["document"]["current"]>) { return running().document.current(...args); }
-function preferences() { return running().preferences; }
-function importHome(...args: Parameters<LocalFileMenuPorts["place"]["importHome"]>) { return running().place.importHome(...args); }
-function fileHome(...args: Parameters<LocalFileMenuPorts["place"]["fileHome"]>) { return running().place.fileHome(...args); }
-function captureExportDocument(...args: Parameters<LocalFileMenuPorts["exports"]["captureExportDocument"]>) { return running().exports.captureExportDocument(...args); }
-function loadExportAssets(...args: Parameters<LocalFileMenuPorts["exports"]["loadExportAssets"]>) { return running().exports.loadExportAssets(...args); }
-function exportAssetsRequest(...args: Parameters<LocalFileMenuPorts["assets"]["request"]>) { return running().assets.request(...args); }
-function standaloneHtmlFor(...args: Parameters<LocalFileMenuPorts["standaloneHtml"]>) { return running().standaloneHtml(...args); }
-function withBusyBar<T>(...args: BusyBarArguments<T>) { return running().notices.busy.withBar(...args); }
-function deliverFile(...args: Parameters<LocalFileMenuPorts["delivery"]["deliver"]>) { return running().delivery.deliver(...args); }
-function showToast(...args: Parameters<LocalFileMenuPorts["notices"]["show"]>) { return running().notices.show(...args); }
-function offerFileMerge(...args: Parameters<LocalFileMenuPorts["merge"]["offer"]>) { return running().merge.offer(...args); }
-function resetMergeOffer(...args: Parameters<LocalFileMenuPorts["merge"]["reset"]>) { return running().merge.reset(...args); }
-function isExportAction(...args: Parameters<LocalFileMenuPorts["exportControls"]["isExportAction"]>) { return running().exportControls.isExportAction(...args); }
-function rememberExport(...args: Parameters<LocalFileMenuPorts["exportControls"]["rememberExport"]>) { return running().exportControls.rememberExport(...args); }
-
-function updateFileChip() {
-  updateHeaderFileChip();
 }
 
 function fileChipListeners(refresh: () => void): ReturnType<LocalFileMenuControls["fileChipListeners"]> {
@@ -54,9 +33,9 @@ function fileChipListeners(refresh: () => void): ReturnType<LocalFileMenuControl
   };
 }
 
-function updateHeaderFileChip() {
+function updateFileChip() {
   const chip = document.getElementById("file-chip");
-  const imported = importHome();
+  const imported = running().place.importHome();
   if (!imported) {
     (chip as HTMLElement).hidden = true;
     return;
@@ -75,20 +54,21 @@ function exportFileName(kind: string, baseName: string, opts?: Parameters<LocalF
 
 // why: the open script is saved under the same name an export of it gets, and an export keeps less than the script
 function unlikeOpenFile(filename: string): string {
-  const home = fileHome() ?? importHome();
+  const home = running().place.fileHome() ?? running().place.importHome();
   const open = home?.handle?.name ?? home?.name;
   if (typeof open !== "string" || open.toLowerCase() !== filename.toLowerCase()) return filename;
   return filename.replace(/(\.[^.]*)?$/, " (export)$&");
 }
 
 function exportBaseName() {
-  return importHome() ? (importHome() as NonNullable<ReturnType<typeof importHome>>).name.replace(/\.[^.]+$/, "") : slugify((currentDocument() as NonNullable<ReturnType<typeof currentDocument>>).title);
+  const imported = running().place.importHome();
+  return imported ? imported.name.replace(/\.[^.]+$/, "") : slugify((running().document.current() as NonNullable<ReturnType<LocalFileMenuPorts["document"]["current"]>>).title);
 }
 
 function exportRequest(kind: string, opts?: Readonly<Record<string, unknown>>) {
   opts = opts || {};
   const exporter = running().formats.byId(kind) || running().formats.byId("md");
-  const doc = captureExportDocument();
+  const doc = running().exports.captureExportDocument();
   return Object.freeze({
     kind: kind,
     doc: doc,
@@ -96,7 +76,7 @@ function exportRequest(kind: string, opts?: Readonly<Record<string, unknown>>) {
       allowImageBundle: !!opts.allowImageBundle,
       brollView: Object.freeze(running().brollView.printView(opts.brollView))
     })),
-    assets: exportAssetsRequest(doc)
+    assets: running().assets.request(doc)
   });
 }
 
@@ -105,15 +85,15 @@ async function buildFileData(kind: string, baseName: string, opts?: Readonly<Rec
   const registered = running().formats.byId(kind);
   const exporter = registered || running().formats.byId("md");
   if (!(exporter as NonNullable<typeof exporter>).build) throw new Error("The " + kind + " export prints a page and builds no file");
-  const home = fileHome();
+  const home = running().place.fileHome();
   const script = home ? home.handle || null : null;
-  const assets = await loadExportAssets(request.assets);
+  const assets = await running().exports.loadExportAssets(request.assets);
   if (!active) throw new Error("The local file menu is not started yet");
   const made = await ((exporter as NonNullable<typeof exporter>).build as NonNullable<NonNullable<typeof exporter>["build"]>)({
     doc: request.doc,
     options: request.options,
     assets: assets,
-    ports: { standaloneHtml: standaloneHtmlFor }
+    ports: { standaloneHtml: (...args: Parameters<LocalFileMenuPorts["standaloneHtml"]>) => running().standaloneHtml(...args) }
   }, baseName);
   if (!active) throw new Error("The local file menu is not started yet");
   const named = registered
@@ -147,7 +127,7 @@ function hideResumeBanner() {
 let fileConflictShowToken = 0;
 
 function fileConflictHome(conflict: NonNullable<Parameters<LocalFileMenuControls["showFileConflictView"]>[0]>) {
-  return conflict.kind === "project" ? fileHome() : importHome();
+  return conflict.kind === "project" ? running().place.fileHome() : running().place.importHome();
 }
 
 function showFileConflictView(conflict: Parameters<LocalFileMenuControls["showFileConflictView"]>[0]) {
@@ -165,7 +145,7 @@ function showFileConflictView(conflict: Parameters<LocalFileMenuControls["showFi
     fileConflictShowToken++;
     (document.getElementById("file-conflict-detail") as HTMLElement).textContent =
       fileName + " changed on disk or could not be checked after you chose it. Choose where to save again.";
-    resetMergeOffer();
+    running().merge.reset();
     (document.getElementById("file-conflict-modal") as HTMLElement).hidden = false;
     return;
   }
@@ -173,12 +153,12 @@ function showFileConflictView(conflict: Parameters<LocalFileMenuControls["showFi
     (document.getElementById("file-conflict-detail") as HTMLElement).textContent =
       "Could not check whether " + fileName + " is still there — it may have been moved, " +
       "deleted, or is on a drive that isn't connected right now. Saving now would recreate it.";
-    resetMergeOffer();
+    running().merge.reset();
     (document.getElementById("file-conflict-modal") as HTMLElement).hidden = false;
     return;
   }
   const when = currentFile.lastModified
-    ? formatTimestamp(new Date(currentFile.lastModified).toISOString(), preferences().clock())
+    ? formatTimestamp(new Date(currentFile.lastModified).toISOString(), running().preferences.clock())
     : "recently";
   (document.getElementById("file-conflict-detail") as HTMLElement).textContent =
     fileName + " changed on disk at " + when +
@@ -188,7 +168,7 @@ function showFileConflictView(conflict: Parameters<LocalFileMenuControls["showFi
     if (!active || token !== fileConflictShowToken) return;
     (document.getElementById("file-conflict-modal") as HTMLElement).hidden = false;
   };
-  const probe = offerFileMerge(currentFile, fileConflictHome(conflict));
+  const probe = running().merge.offer(currentFile, fileConflictHome(conflict));
   const timer = setTimeout(show, 1500);
   conflictTimers.add(timer);
   probe.then(function () { clearTimeout(timer); conflictTimers.delete(timer); show(); },
@@ -198,7 +178,7 @@ function showFileConflictView(conflict: Parameters<LocalFileMenuControls["showFi
 function hideFileConflictView() {
   fileConflictShowToken++;
   (document.getElementById("file-conflict-modal") as HTMLElement).hidden = true;
-  resetMergeOffer();
+  running().merge.reset();
 }
 
 async function exportAs(kind: string, more?: Readonly<Record<string, unknown>>) {
@@ -207,19 +187,19 @@ async function exportAs(kind: string, more?: Readonly<Record<string, unknown>>) 
   const base = exportBaseName();
   let built;
   try {
-    built = await withBusyBar("Building the " + kind.toUpperCase() + " file…", function () {
+    built = await running().notices.busy.withBar("Building the " + kind.toUpperCase() + " file…", function () {
       return buildFileData(kind, base, Object.assign({ allowImageBundle: true, asExport: true }, more));
     });
   } catch (e) {
     if (!active) return;
-    showToast("Could not build the " + kind.toUpperCase() + " file.", "error");
+    running().notices.show("Could not build the " + kind.toUpperCase() + " file.", "error");
     return;
   }
   if (!active) return;
   const notices = running().notices;
   const saved = built.withFiles && typeof built.data === "string"
     ? await running().scriptFiles.export(built.filename, built.withFiles.scriptName, built.data, built.withFiles.script)
-    : await deliverFile(built.filename, built.data, { savedMsg: "Exported " + built.filename });
+    : await running().delivery.deliver(built.filename, built.data, { savedMsg: "Exported " + built.filename });
   // why: a notice shown before the save dialog times out behind it, and a cancelled save leaves no file to warn about
   if (saved) built.warnings.forEach(function (warning) { notices.show(warning, "warn"); });
 }
@@ -227,10 +207,10 @@ async function exportAs(kind: string, more?: Readonly<Record<string, unknown>>) 
 async function runExport(action: string | null, leftOutSaid?: boolean) {
   const exporter = running().formats.byAction(action);
   if (!exporter) return false;
-  const why = exporter.reason ? exporter.reason(captureExportDocument()) : "";
+  const why = exporter.reason ? exporter.reason(running().exports.captureExportDocument()) : "";
   if (!active) return false;
   if (why) {
-    showToast(exporter.refusal || why + ".", "warn");
+    running().notices.show(exporter.refusal || why + ".", "warn");
     return false;
   }
   await exportAs(exporter.id, leftOutSaid ? { ...exporter.defaults, leftOutSaid } : exporter.defaults);
@@ -261,13 +241,13 @@ function handleFileMenuAction(action: string | null, source?: Parameters<LocalFi
   leftOutSaid?: boolean) {
   noteFileMenuChoice(action);
   if (action !== "autosave") running().actions.invoke("close-file-menu", "button");
-  if (isExportAction(action)) rememberExport(action);
+  if (running().exportControls.isExportAction(action)) running().exportControls.rememberExport(action);
   if (running().actions.has(action)) {
     running().actions.invoke(action, source || "menu");
     return;
   }
-  if (!currentDocument()) {
-    showToast("Still loading…", "warn"); return;
+  if (!running().document.current()) {
+    running().notices.show("Still loading…", "warn"); return;
   }
   if (running().formats.isAction(action)) runExport(action, leftOutSaid);
 }

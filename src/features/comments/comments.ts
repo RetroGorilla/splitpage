@@ -489,8 +489,6 @@ let bodyEdit: { id: string; reply: string | undefined; record: string; original:
 
 function nativeComments() { return ports?.nativeComments?.() ?? null; }
 
-function commentLife() { return nativeComments(); }
-
 function paintQuote(): void {
   if (!pendingComment || !pickedWords) return;
   (document.getElementById("comment-modal-quote") as HTMLElement).innerHTML = pickedWords.quoteHtml(pendingComment);
@@ -584,7 +582,7 @@ function bodyEditorDrawn(record: string, items: readonly CommentRenderRecord[]):
 
 function unsavedCommentsHtml(items: readonly CommentRenderRecord[], comments: readonly CommentRenderRecord[]): string {
   const hidden = typed().hidden(draft => {
-    if (draft.box === "comment-body-editor") return !!commentLife() && bodyEditorDrawn(draft.record, items);
+    if (draft.box === "comment-body-editor") return !!nativeComments() && bodyEditorDrawn(draft.record, items);
     return draft.box === "reply-composer"
       ? !!expandedReplyIds[draft.record] && items.some(comment => comment.id === draft.record) && !document.getElementById("comments-panel")?.hidden
       : pendingComment?.id === draft.record && !document.getElementById("comment-modal")?.hidden;
@@ -676,7 +674,7 @@ export function openCommentComposer(ctx: Readonly<Record<string, unknown>>) {
 }
 
 export function closeCommentComposer(cancelled?: boolean) {
-  const native = nativeComments(), standalone = !commentLife();
+  const native = nativeComments(), standalone = !nativeComments();
   if (standalone) { composerVersion++; (document.getElementById("comment-modal") as HTMLElement).hidden = true; }
   if (cancelled && pendingComment) {
     const pending = pendingComment;
@@ -799,7 +797,7 @@ function deleteComment(id: string | null) {
   const idx = findCommentIndex(id);
   if (idx === -1) return;
   const c = doc.comments[idx] as CommentRenderRecord;
-  const native = nativeComments(), standalone = !commentLife();
+  const native = nativeComments(), standalone = !nativeComments();
   if (standalone) dropCommentState(id, true);
   if ((native?.remove(c.id) ?? editComment(deleteCommentCommand(id as string, anchorUnwrapped(c.anchorId)))).held) return;
   if (!standalone) dropCommentState(id, true);
@@ -855,13 +853,13 @@ export function postReply(id: string | null) {
   }
   replyDrafts[id as string] = { body: bodyEl.innerHTML, name: nameInput.value };
   const wrote = typed().submit("reply-composer", id as string, bodyHtml, replySave(id as string, author));
-  if (wrote === "saved" && commentLife()) renderComments();
+  if (wrote === "saved" && nativeComments()) renderComments();
 }
 
 function replySave(id: string, author: string): TypedSave {
   return body => {
     if (findCommentIndex(id) === -1) { dropCommentState(id, false); return "gone"; }
-    const standalone = !commentLife();
+    const standalone = !nativeComments();
     if (standalone) dropCommentState(id, false);
     const reply = { id: (ports as CommentsRuntimePorts).ids.id("rp"), author: author, body: body, createdAt: (ports as CommentsRuntimePorts).clock.nowIso() };
     const run = nativeComments()?.reply(id, reply) ?? editComment(addReplyCommand(id, reply, (ports as CommentsRuntimePorts).edits.stamps.clock));
@@ -1261,7 +1259,7 @@ export function captureReplyDrafts() {
     const body = el.querySelector<HTMLElement>(".cell-editable");
     const name = el.querySelector<HTMLInputElement>(".reply-name-input");
     if (!id) return;
-    if (commentLife() && !expandedReplyIds[id]) return;
+    if (nativeComments() && !expandedReplyIds[id]) return;
     replyDrafts[id] = { body: body ? body.innerHTML : "", name: name ? name.value : "" };
   });
 }
@@ -1289,7 +1287,7 @@ export function renderComments() {
   paintHeld = false;
   if (drafts) {
     reviseCommentDrafts();
-    if (commentLife()) captureReplyDrafts();
+    if (nativeComments()) captureReplyDrafts();
   }
   const doc = (ports as CommentsRuntimePorts).document.current() as CommentsReadDocument | null;
   if (!doc) return;

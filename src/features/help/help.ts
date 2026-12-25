@@ -2,12 +2,6 @@ import type { HelpPorts, HelpMount } from "./ports.ts";
 import { addListener } from "../common/listeners.ts";
 import { setShown } from "../common/motion.ts";
 
-interface HelpPortUse extends Omit<HelpPorts, "document"> {
-  readonly document: {
-    readonly [K in keyof HelpPorts["document"]]: (...args: Parameters<HelpPorts["document"][K]>) => unknown;
-  };
-}
-
 let ports: HelpPorts | null = null;
 const listeners: Array<() => void> = [];
 
@@ -26,7 +20,7 @@ function openHelp(anchor?: string) {
   const modal = document.getElementById("help-modal");
   if (!modal) return;
   suspendTourForHelp();
-  (ports as HelpPortUse).sidePanels.closeAll();
+  (ports as HelpPorts).sidePanels.closeAll();
   helpReturnFocus = document.activeElement;
   modal.hidden = false;
   if (anchor) scrollHelpTo(anchor);
@@ -59,7 +53,7 @@ function suspendTourForHelp() {
   if (!overlay) return;
   tourSuspendedAt = tourStepIndex;
   tourStepIndex = -1;
-  (ports as HelpPortUse).viewFlags.setTourOpen(false);
+  (ports as HelpPorts).viewFlags.setTourOpen(false);
   overlay.hidden = true;
 }
 
@@ -70,7 +64,7 @@ function resumeTourAfterHelp() {
   const overlay = document.getElementById("tour-overlay");
   if (!overlay) return;
   tourStepIndex = at;
-  (ports as HelpPortUse).viewFlags.setTourOpen(true);
+  (ports as HelpPorts).viewFlags.setTourOpen(true);
   overlay.hidden = false;
   renderTourStep();
 }
@@ -147,7 +141,7 @@ export function tourShowing() {
 }
 
 function markTourDone() {
-  (ports as HelpPortUse).preferences.tourFinished();
+  (ports as HelpPorts).preferences.tourFinished();
 }
 
 function shown(el: Element): boolean {
@@ -244,15 +238,15 @@ function renderTourStep() {
 }
 
 function startTour() {
-  if (!(ports as HelpPortUse).document.current()) {
-    (ports as HelpPortUse).notices.show("Still loading…", "warn");
+  if (!(ports as HelpPorts).document.current()) {
+    (ports as HelpPorts).notices.show("Still loading…", "warn");
     return;
   }
   const overlay = document.getElementById("tour-overlay");
   if (!overlay) return;
-  (ports as HelpPortUse).sidePanels.closeAll();
-  (ports as HelpPortUse).sidePanels.close("newtab-page");
-  (ports as HelpPortUse).showScript();
+  (ports as HelpPorts).sidePanels.closeAll();
+  (ports as HelpPorts).sidePanels.close("newtab-page");
+  (ports as HelpPorts).showScript();
   tourSuspendedAt = -1;
   closeHelp();
   const taggingHelp = document.getElementById("tagging-help");
@@ -261,7 +255,7 @@ function startTour() {
   tourSteps = TOUR_STEPS.filter(function (step) { return tourTarget(step); });
   if (!tourSteps.length) return;
   tourStepIndex = 0;
-  (ports as HelpPortUse).viewFlags.setTourOpen(true);
+  (ports as HelpPorts).viewFlags.setTourOpen(true);
   overlay.hidden = false;
   renderTourStep();
 
@@ -279,17 +273,17 @@ function endTour() {
   const taggingHelp = document.getElementById("tagging-help");
   if (taggingHelp) setShown(taggingHelp, !tourTaggingHelpWasHidden);
   tourStepIndex = -1;
-  (ports as HelpPortUse).viewFlags.setTourOpen(false);
+  (ports as HelpPorts).viewFlags.setTourOpen(false);
   markTourDone();
 }
 
 function tourNext() {
-  if (tourStepIndex < tourSteps.length - 1) { tourStepIndex++; (ports as HelpPortUse).viewFlags.setTourOpen(true); renderTourStep(); }
+  if (tourStepIndex < tourSteps.length - 1) { tourStepIndex++; (ports as HelpPorts).viewFlags.setTourOpen(true); renderTourStep(); }
   else endTour();
 }
 
 function tourBack() {
-  if (tourStepIndex > 0) { tourStepIndex--; (ports as HelpPortUse).viewFlags.setTourOpen(true); renderTourStep(); }
+  if (tourStepIndex > 0) { tourStepIndex--; (ports as HelpPorts).viewFlags.setTourOpen(true); renderTourStep(); }
 }
 
 let tourReadMoreLink: HTMLElement | null = null;
@@ -365,7 +359,7 @@ export function startHelp(given: HelpPorts): HelpMount {
         const guide = document.getElementById("tagging-help-fullguide");
         if (guide) guide.remove();
       }
-      (ports as HelpPortUse).viewFlags.setTourOpen(false);
+      (ports as HelpPorts).viewFlags.setTourOpen(false);
       tourStepIndex = tourSuspendedAt = -1;
       tourResizeHandler = helpReturnFocus = null;
       ports = null;

@@ -52,11 +52,7 @@ async function buildAppDataBundle(allowOmissions = false) {
     appVersion: appDataVersionString()
   };
 
-  try {
-    bundle.snapshots = appDataReadJson(LEGACY_SNAPSHOTS_KEY, null);
-  } catch (e) {
-    bundle.snapshots = null;
-  }
+  bundle.snapshots = appDataReadJson(LEGACY_SNAPSHOTS_KEY, null);
 
   try {
     const history = await ports.history.exportAll({ allowOmissions });
@@ -75,11 +71,7 @@ async function buildAppDataBundle(allowOmissions = false) {
     throw Object.assign(appDataError("history", HISTORY_READ_ERROR), { canExportRest: failure?.code === "read-failed" && failure.canExportRest === true });
   }
 
-  try {
-    bundle.prefs = ports.preferences.appDataExport(appDataExtraPrefs());
-  } catch (e) {
-    bundle.prefs = {};
-  }
+  bundle.prefs = ports.preferences.appDataExport(settingsAppData());
 
   return bundle;
 }
@@ -148,10 +140,6 @@ async function exportAppData(allowOmissions = false) {
 }
 
 async function deliverAppDataBundle(bundle: DataBundle) {
-  try { assertNoSecrets(bundle); } catch (e) {
-    ports.notices.show((e as Error).message, "error");
-    return;
-  }
   let json;
   try {
     json = JSON.stringify(bundle, null, 2);
@@ -286,12 +274,8 @@ function parseAppDataBundle(text: unknown) {
   };
 }
 
-function appDataExtraPrefs() {
-  return settingsAppData();
-}
-
 function appDataMergePrefs(prefs: Parameters<AppDataPorts["preferences"]["appDataImport"]>[0]) {
-  const written = ports.preferences.appDataImport(prefs, appDataExtraPrefs());
+  const written = ports.preferences.appDataImport(prefs, settingsAppData());
   try {
     if (written.indexOf("commentsSort") !== -1 || written.indexOf("panelGrouping") !== -1) {
       ports.commentSorting.choose(ports.preferences.commentsSort());
@@ -366,14 +350,12 @@ async function importAppData(text: unknown) {
   return summary;
 }
 
-let appDataInputWired = false;
 let appDataInput: HTMLElement | null = null;
 
 function openImportAppData() {
   const input = document.getElementById("import-app-data-input");
   if (!input) return;
-  if (!appDataInputWired) {
-    appDataInputWired = true;
+  if (!appDataInput) {
     appDataInput = input;
     input.addEventListener("change", onImportAppDataChosen);
   }
@@ -425,7 +407,6 @@ async function onImportAppDataChosen(e: Event) {
       readableExportNotice = null;
       if (appDataInput) appDataInput.removeEventListener("change", onImportAppDataChosen);
       appDataInput = null;
-      appDataInputWired = false;
       if (withdrawHook) withdrawHook();
     }
   };

@@ -255,7 +255,7 @@ the menu has closed to run it.
 `startActions(registry, keyTarget)` installs the refusal presenter, registers
 every group of actions, hands the desktop app's native menu its runner
 (`runMenuCommandsWith(nativeMenuRunner(registry, presentRefusal))`) and mounts the shortcuts
-feature (`mountShortcuts()` in `src/features/shortcuts/mount.ts`, one
+feature (`bindShortcuts()` in `src/features/shortcuts/bind-shortcuts.ts`, one
 `keydown` listener on the target). It keeps every disposer and returns the
 function that undoes them all in reverse; `stopActions()` calls it. Starting
 again while started is refused, so neither a listener nor an action can be
@@ -286,8 +286,7 @@ click handled by an initializer's listener in that gap would find no action
 registered; the shim is the last script in the body, so that gap holds no user
 input (inferred, not measured). `tests/bootstrap/start-actions.test.ts`
 starts, stops and starts again on the real definitions and finds one listener
-and no leftover action each time; `tests/features/shortcuts/mount-shortcuts.test.ts`
-does the same for the feature alone.
+and no leftover action each time.
 
 No listener left in the former numbered modules handles a chord the shortcuts feature binds:
 the old Ctrl+S, Ctrl+Shift+S, Ctrl+O (`18b`), Ctrl+E (`18c`), Ctrl+K (`18d`),

@@ -1,6 +1,6 @@
 import type { ActionDefinition } from "../../application/actions.ts";
 import type { ScreenState } from "../../application/screen.ts";
-import { firstRefusal, availableUnless, everyOverlayBut } from "../../application/screen.ts";
+import { availableUnless, everyOverlayBut } from "../../application/screen.ts";
 import type { WorkspaceId } from "../../application/workspace.ts";
 import type { DocumentChromeControl } from "./ports.ts";
 
@@ -27,9 +27,6 @@ export function flowStepActions(show: (step: WorkspaceId) => void, screen: () =>
 }
 
 export function targetActions(current: () => Pick<DocumentChromeControl, "promptForTarget">, screen: () => ScreenState): ActionDefinition[] {
-  function loaded(own: ReturnType<typeof availableUnless>) {
-    return firstRefusal(availableUnless(["loading", "newtab"], screen()), own);
-  }
   return [
     {
       id: "set-target",
@@ -37,7 +34,7 @@ export function targetActions(current: () => Pick<DocumentChromeControl, "prompt
       group: "This document",
       icon: "i-clock",
       words: "target length goal duration aim runtime running time clock back timing over under minutes",
-      availability: () => loaded({ enabled: true }),
+      availability: () => availableUnless(["loading", "newtab"], screen()),
       run: () => { current().promptForTarget(); }
     }
   ];

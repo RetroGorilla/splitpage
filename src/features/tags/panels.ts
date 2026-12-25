@@ -29,9 +29,6 @@ type PanelQuickAddArgs<A extends readonly unknown[]> = {
   [K in keyof A]: K extends "0" ? DeepReadonly<A[K]> | null : K extends "3" ? A[K] | null : A[K]
 };
 type PanelQuickAddRead = (...args: PanelQuickAddArgs<Parameters<typeof planQuickAdd>>) => ReturnType<typeof planQuickAdd>;
-type PanelNullableArgs<A extends readonly unknown[], K extends keyof A> = { [P in keyof A]: P extends K ? A[P] | null : A[P] };
-type PanelNullableCall<F extends (...args: never[]) => unknown, K extends keyof Parameters<F>> =
-  (...args: PanelNullableArgs<Parameters<F>, K>) => ReturnType<F>;
 import { tagStatusLampHtml } from "../common/tag-status.ts";
 import { nextTagStatus, normalizeTagName, tagKey, tagPlaceName } from "../../core/document/tags.ts";
 import { formatDuration, rowSeconds } from "../../core/production/timing.ts";
@@ -73,10 +70,6 @@ function productionEntries() {
 
 function currentProductionIndex() {
   return ((ports as TagPanelPorts).production.current as PanelProductionRead<"current">)((ports as TagPanelPorts).document.current());
-}
-
-function tagsByCategory(all?: readonly PresentedProductionEntry[]) {
-  return groupTagsByCategory(all || productionEntries());
 }
 
 function registryEntry(cat: string, name: string) {
@@ -635,13 +628,11 @@ function renderProductionByPerson(all: readonly PresentedProductionEntry[]) {
   }).join("");
 }
 
-function renderProductionByShoot(entries?: readonly PresentedProductionEntry[]) {
-  const doc = (ports as TagPanelPorts).document.current();
-  if (!doc) return '<div class="comments-empty">Nothing to schedule yet.</div>';
+function renderProductionByShoot(entries: readonly PresentedProductionEntry[]) {
+  const doc = (ports as TagPanelPorts).document.current() as NonNullable<ReturnType<TagPanelPorts["document"]["current"]>>;
   const numbering = (ports as TagPanelPorts).document.numbering();
-  const live = entries || productionEntries();
   const byRow: Record<number, PresentedProductionEntry[]> = {};
-  live.forEach(function (item) {
+  entries.forEach(function (item) {
     item.mentions.forEach(function (m) {
       (byRow[m.rowIndex] = byRow[m.rowIndex] || []).push(item);
     });
@@ -1056,11 +1047,9 @@ function renderProductionPanel() {
   paintCountBadge("production-badge", productionCount(entries));
 }
 
-function renderProductionList(entries?: readonly PresentedProductionEntry[]) {
+function renderProductionList(entries: readonly PresentedProductionEntry[]) {
   const listEl = document.getElementById("production-list");
-  const panel = document.getElementById("production-panel");
-  if (!listEl || !panel || panel.hidden || !(ports as TagPanelPorts).document.current()) return;
-  entries = entries || productionEntries();
+  if (!listEl) return;
   const group = (ports as TagPanelPorts).view.productionGroupBy();
   const viewLabel = document.getElementById("production-view-label");
   if (viewLabel) viewLabel.textContent = ({ prep: "Scene prep", cat: "Category", person: "Person", scene: "Beat", shoot: "Shoot", "by-scene": "By scene" } as Record<string, string>)[group] ?? "Scene prep";
@@ -1071,7 +1060,7 @@ function renderProductionList(entries?: readonly PresentedProductionEntry[]) {
     b.setAttribute("aria-checked", on ? "true" : "false");
   });
 
-  const groups = tagsByCategory(entries);
+  const groups = groupTagsByCategory(entries);
   const cols = document.getElementById("production-cols");
   if (cols) {
     cols.hidden = !groups.length ||
@@ -1237,7 +1226,7 @@ export function clickProductionOutline(e: MouseEvent): boolean {
     case "select": p.selection.toggle(id); giveUpBulkPerson(true); break;
     case "jump": p.beats.reveal(id); return true;
     case "shot": p.footage.open(id); return true;
-    case "ready": prepStep("Marked as Have it", () => statusSet(id, "have")); return true;
+    case "ready": prepStep("Marked as Have it", () => setTagStatus(id, "have")); return true;
     default: return false;
   }
   renderProduction();
@@ -1246,7 +1235,7 @@ export function clickProductionOutline(e: MouseEvent): boolean {
 
 export function changeProductionOutline(target: HTMLElement): void {
   if (target.tagName === "SELECT" && target.classList.contains("prep-status-select")) {
-    prepStep("Requirement status updated", () => statusSet(target.dataset["key"] ?? null, (target as HTMLSelectElement).value));
+    prepStep("Requirement status updated", () => setTagStatus(target.dataset["key"] ?? null, (target as HTMLSelectElement).value));
   } else if (target.tagName === "INPUT" && target.classList.contains("prep-film-input")) {
     const beats = (ports as TagPanelPorts).beats, row = target.dataset["row"] ?? "", filmed = (target as HTMLInputElement).checked;
     prepStep(filmed ? "Beat marked as Filmed" : "Beat marked as To do", () => { beats.setFilmed(row, filmed); renderProduction(); });
@@ -1337,7 +1326,7 @@ function targetByRecord(record: string): TagTarget | null {
 }
 
 export function jumpToTag(rowId: string | null, key: string | null) {
-  ((ports as TagPanelPorts).shotHiding.reveal as PanelNullableCall<TagPanelPorts["shotHiding"]["reveal"], "0">)(rowId);
+  (ports as TagPanelPorts).shotHiding.reveal(rowId as string);
   const row = document.querySelector('#rows .row[data-id="' + safeId(rowId, "r") + '"]');
   if (!row) { (ports as TagPanelPorts).notices.show("That beat is no longer here.", "warn"); return; }
   row.scrollIntoView({ behavior: jumpBehavior(window), block: "center" });
@@ -1414,7 +1403,7 @@ export function armRemoveTag(btn: Element, key: string | null) {
     removeTagLabel(key);
     return;
   }
-  ((ports as TagPanelPorts).deletion.arm as PanelNullableCall<TagPanelPorts["deletion"]["arm"], "1">)("tag", key, unarmTagLook, function () { showArmedTag(btn); });
+  (ports as TagPanelPorts).deletion.arm("tag", key as string, unarmTagLook, function () { showArmedTag(btn); });
 }
 
 interface ArmedTagLook {
@@ -1482,11 +1471,11 @@ export function armDeleteTag(btn: Element, key: string | null) {
     deleteTagFromList(key);
     return;
   }
-  ((ports as TagPanelPorts).deletion.arm as PanelNullableCall<TagPanelPorts["deletion"]["arm"], "1">)("tag", key, unarmTagLook, function () { showArmedTag(btn); });
+  (ports as TagPanelPorts).deletion.arm("tag", key as string, unarmTagLook, function () { showArmedTag(btn); });
 }
 
 export function toggleCardSelection(key: string | null) {
-  ((ports as TagPanelPorts).selection.toggle as PanelNullableCall<TagPanelPorts["selection"]["toggle"], "0">)(key);
+  (ports as TagPanelPorts).selection.toggle(key as string);
   (ports as TagPanelPorts).selection.disarm();
   giveUpBulkPerson(true);
   renderProduction();
@@ -1668,11 +1657,7 @@ function renderBulkBar(entries?: readonly PresentedProductionEntry[]) {
           : 'Ctrl+click a card to add or drop it · Shift+click for a run') + '</div>');
 }
 
-export function setTagStatus(key: string | null, statusId: string | null) {
-  statusSet(key, statusId);
-}
-
-function statusSet(key: string | null, statusId: string | null): RecordCommandRun {
+export function setTagStatus(key: string | null, statusId: string | null): RecordCommandRun {
   const target = findTagTarget(key);
   if (!target) return NOTHING_RAN;
   const run = updateTargets([target], { status: statusId === null ? { next: true } : (tagStatus(statusId) || (TAG_STATUSES[0] as PanelTagStatus)).id });
@@ -1767,7 +1752,7 @@ export function armPersonDelete(btn: Element, personId: string | null) {
     const person = personById(personId);
     const native = (ports as TagPanelPorts).shared.native?.();
     const result = native && personId ? native.removePerson(personId)
-      : editRecords((deletePersonCommand as PanelNullableCall<typeof deletePersonCommand, "0">)(personId));
+      : editRecords(deletePersonCommand(personId as string));
     if (result.held) return;
     renderProduction();
     (ports as TagPanelPorts).notices.show("Removed " + (person ? person.name : "that person") +

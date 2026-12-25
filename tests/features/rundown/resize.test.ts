@@ -10,7 +10,7 @@ import { paintTargetOverlay, startTarget, targetOverlayParts } from "../../../sr
 import { renderRundown, rundownLayout, startRundown } from "../../../src/features/rundown/rundown.ts";
 import { rundownTicks } from "../../../src/features/rundown/ticks.ts";
 import type { RundownPorts } from "../../../src/features/rundown/ports.ts";
-import { fakeActions, fakeDocument, fakeEdits, fakeNotices, fakePreferenceChanges } from "../fakes.ts";
+import { fakeActions, fakeDocument, fakeEdits, fakePreferenceChanges } from "../fakes.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 
 Object.assign(globalThis, { requestAnimationFrame: () => 1, cancelAnimationFrame: () => {} });

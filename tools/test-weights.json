@@ -1160,7 +1160,6 @@
   "tests/features/settings/appearance.test.ts": 641,
   "tests/features/settings/mount.test.ts": 843,
   "tests/features/shortcuts/bind-shortcuts.test.ts": 778,
-  "tests/features/shortcuts/mount-shortcuts.test.ts": 137,
   "tests/features/sidekick/beat-tab.test.ts": 302,
   "tests/features/sidekick/mount.test.ts": 1997,
   "tests/features/tags/mount.test.ts": 1096,
