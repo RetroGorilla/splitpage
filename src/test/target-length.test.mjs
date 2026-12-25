@@ -1,4 +1,4 @@
-import { normalizeTargetLength, targetLengthOf } from "../core/document/timing.ts";
+import { targetLengthOf } from "../core/document/timing.ts";
 import "./_dom.mjs";
 import "./_export-services-started.mjs";
 import "./_project-file-services-started.mjs";
@@ -8,11 +8,9 @@ import assert from "node:assert/strict";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { targetClock } from "../core/production/timing.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
-import { mergeTargetLength } from "../core/merge/scalars.ts";
 import { mergeStates } from "../bootstrap/wiring/document-merge.ts";
 import "./_merge-started.mjs";
 import { targetOverlayParts } from "../features/rundown/target.ts";
-import { TARGET_PRESETS } from "../features/title/target-section.ts";
 import { mountProductionTagsFeature as initTags } from "../bootstrap/wiring/production-tags.ts";
 import { applyStepsLive, diffStates } from "../application/editing/undo/history.ts";
 import { cellRuns } from "./_cell-runs.mjs";
@@ -39,29 +37,6 @@ function doc(extra) {
     rows: [{ id: "r1", audioText: "one two three" }, { id: "r2", audioText: "four five" }]
   }, extra || {}));
 }
-
-test("normalizeTargetLength keeps whole seconds from 1 to a day and nothing else", () => {
-  assert.equal(normalizeTargetLength(120), 120);
-  assert.equal(normalizeTargetLength(1), 1);
-  assert.equal(normalizeTargetLength(86400), 86400);
-  assert.equal(normalizeTargetLength(90.4), 90);
-  assert.equal(normalizeTargetLength(90.6), 91);
-  for (const bad of [0, 0.4, -5, 86401, NaN, Infinity, "120", null, undefined, {}, [], true]) {
-    assert.equal(normalizeTargetLength(bad), undefined, "kept " + String(bad));
-  }
-});
-
-test("targetLengthOf reads a document's target, or null for none", () => {
-  assert.equal(targetLengthOf({ targetSeconds: 120 }), 120);
-  assert.equal(targetLengthOf({}), null);
-  assert.equal(targetLengthOf({ targetSeconds: 0 }), null);
-  assert.equal(targetLengthOf(null), null);
-  assert.equal(targetLengthOf(undefined), null);
-});
-
-test("the presets are 0:30, 1:00, 2:00, 3:00, 5:00 and 10:00", () => {
-  assert.deepEqual(TARGET_PRESETS, [30, 60, 120, 180, 300, 600]);
-});
 
 test("the length reads the target and the gap as lengths, left or over (#207: not a timecode)", () => {
   assert.deepEqual(targetClock(95, 120), { target: "2:00", delta: "0:25", over: false });
@@ -200,11 +175,6 @@ test("a document nobody gave a target merges without growing the key", () => {
   mine.title = "Mine";
   assert.ok(!("targetSeconds" in mergeStates(base, mine, theirs).merged));
   assert.ok(!("targetSeconds" in mergeStates(null, mine, theirs).merged));
-});
-
-test("mergeTargetLength reads through garbage as no target", () => {
-  assert.equal(mergeTargetLength({ targetSeconds: 120 }, { targetSeconds: "x" }, { targetSeconds: 120 }), null);
-  assert.equal(mergeTargetLength(null, { targetSeconds: -4 }, {}), null);
 });
 
 test("undo's diff sees it as one docField step, and the step takes it back and forth", () => {

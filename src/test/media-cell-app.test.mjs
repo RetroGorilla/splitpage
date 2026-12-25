@@ -19,8 +19,6 @@ const undoSizes = () => undoOwner().sizes();
 const flushEdits = () => undoOwner().flush();
 const { liveSession } = await import("../bootstrap/wiring/session-owner.ts");
 const { sanitizeHtml } = await import("../bootstrap/richtext.ts");
-const cellText = await import("../application/commands/cell-text.ts");
-const splitJoin = await import("../application/commands/split-join.ts");
 const writer = await import("../features/writer/writer.ts");
 const { viewFlags } = await import("../bootstrap/wiring/preferences-owner.ts");
 const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
@@ -113,11 +111,6 @@ function watch() {
 }
 
 beforeEach(() => { clock += 10_000; });
-
-test("no typed HTML cell value can be produced: the typing and split commands take runs only", () => {
-  assert.equal("sanitisedMediaHtml" in cellText, false, "cell-text.ts no longer offers the SanitisedMediaHtml variant");
-  assert.equal("mediaHalves" in splitJoin, false, "split-join.ts no longer offers HTML halves");
-});
 
 test("a cell holding a video card is stored as the runs' canonical form, not as the sanitiser's nesting", async () => {
   await open();

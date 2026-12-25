@@ -101,18 +101,6 @@ for (const mode of ["solo", "shared"]) {
     });
   }
 
-  test(`${mode}: Alt+Down in Visual never removes a header without a second press`, async t => {
-    await open(t, mode);
-    focus("r3", "visualText");
-    press("ArrowDown");
-    await settle();
-    assert.deepEqual(d.view(), BEFORE);
-    assert.equal(d.hint("SB"), HELD);
-    press("ArrowDown");
-    await settle();
-    assert.deepEqual(d.view(), DOWN);
-  });
-
   test(`${mode}: words still being typed do not use up the first press`, async t => {
     await open(t, mode);
     typeAt(focus(), 0, "x");

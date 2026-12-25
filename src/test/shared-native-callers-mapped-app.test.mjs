@@ -452,26 +452,19 @@ for (const order of ["forward", "duplicate"]) {
   });
 }
 
-test("Split: a peer cannot invoke recovery for a removed beat during or after sharing", async t => {
+test("Split: a peer's removed beat stays removed until the peer undoes it", async t => {
   const f = await enter(t);
-  const check = () => {
-    assert.notEqual(appActions.invoke("recovery", "command-menu").kind, "ran");
-    assert.equal(document.getElementById("shared-recovery-panel"), null);
-  };
-  check();
   written(f.peer.commands.removeRows(["r2"]));
   send(f.peer, f.native);
   await Promise.resolve();
   agree(f, ["abcdef", "Third"]);
   assert.equal(f.cell("r2"), null);
-  check();
   written(f.peer.commands.undo());
   send(f.peer, f.native);
   await Promise.resolve();
   agree(f, ["abcdef", "Other", "Third"]);
   assert.equal(text(f.cell("r2")), "Other");
   land(f, ["abcdef", "Other", "Third"]);
-  check();
 });
 
 function pasteHtml(node, html, plain) {

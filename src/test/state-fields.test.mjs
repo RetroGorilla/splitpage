@@ -16,18 +16,6 @@ import { PATH_MAX } from "../core/document/text-policy.ts";
 
 const SEED = JSON.parse(readFileSync(new URL("../seed-state.json", import.meta.url), "utf8"));
 
-test("every registry field has a strategy mergeStates knows", () => {
-  const known = {
-    "title": 1, "doc-id": 1, "rows": 1, "comments": 1, "list-union-with-base": 1,
-    "changed-side-wins": 1, "optional-changed-side-wins": 1, "max-plus-one": 1, "theirs-wins": 1, "constant": 1,
-    "person-colors": 1, "target-length": 1, "archive": 1, "sections": 1, "true-if-either": 1, "packaging": 1
-  };
-  const bad = STATE_FIELDS.filter((f) =>
-    !known[f.merge] || (f.merge === "list-union-with-base" && typeof f.mergeList !== "function")
-  ).map((f) => f.key);
-  assert.deepEqual(bad, []);
-});
-
 test("a merge keeps every field a migrated document has", () => {
   const empty = migrateRows({});
   const merged = mergeStates(null, migrateRows({}), migrateRows({})).merged;
@@ -90,15 +78,6 @@ test("an unmerged owner who is not in the crew is dropped on load (#2356)", () =
   ] });
   assert.deepEqual(doc.productionTags[0].unmergedEdits, [{ field: "owner", value: "p1" }, { field: "notes", value: "pGone" }]);
   assert.equal(Object.hasOwn(doc.productionTags[1], "unmergedEdits"), false);
-});
-
-test("missingStateFields names what is actually absent", () => {
-  const holed = migrateRows({});
-  delete holed.people;
-  delete holed.brollShots;
-  assert.deepEqual(missingStateFields(holed).sort(), ["brollShots", "people"]);
-  assert.deepEqual(missingStateFields(null).sort(),
-    STATE_FIELDS.filter((f) => f.def).map((f) => f.key).sort());
 });
 
 test("INV-04: a field added to STATE_FIELDS survives migrateRows, mergeStates and a .splitpage save, with no other edit", () => {

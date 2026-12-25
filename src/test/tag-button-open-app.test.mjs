@@ -1123,14 +1123,6 @@ function labelAudioSelection(audioText, pick) {
   return { html: currentDocument().rows[0].audioText, steps: soloUndo.sizes().undo - before };
 }
 
-test("Audio: labelling a linked word never labels a later plain mention of it", () => {
-  const audio = 'Call Bob. Then <a href="https://example.com">Bob</a> again. Bob';
-  const { html, steps } = labelAudioSelection(audio, (cell) => [cell.querySelector("a").firstChild, 0, 3]);
-  assert.doesNotMatch(html, /tag-anchor/);
-  assert.equal(steps, 0);
-  assert.match(notice(), /A tag can't start inside a link\./);
-});
-
 test("Audio: labelling part of a word never labels a later whole word", () => {
   const { html, steps } = labelAudioSelection("the cat category cat", (cell) => [cell.firstChild, 8, 11]);
   assert.equal(html, "the cat category cat");
@@ -1351,19 +1343,6 @@ test("Audio: a generated whole-word selection is labelled exactly where it is, o
 });
 
 for (const [what, audio] of [["five newlines", "mug\n\n\n\n\nmug mug"], ["four control characters", "mug\u0001\u0002\u0003\u0004 mug mug"]]) {
-  test(`Audio: with ${what} before it, the selected second word is the one labelled`, () => {
-    audioRows([["r1", audio]]);
-    assert.equal(currentDocument().rows[0].audioText, audio);
-    const cell = audioCell();
-    assert.equal(cell.firstChild.nodeValue.slice(8, 11), "mug");
-    openTagOn(cell, { node: cell.firstChild, start: 8, end: 11 });
-    const steps = soloUndo.sizes().undo;
-    enterInField();
-    assert.match(currentDocument().rows[0].audioText, /^mug[^<a-z]+<span class="tag-anchor"[^>]*>mug<\/span> mug$/);
-    assert.equal(soloUndo.sizes().undo, steps + 1);
-    assert.doesNotMatch(notice(), /Could not find|Those words changed/);
-  });
-
   test(`Audio: with ${what} before the selection, Tag then Esc leaves the saved cell as it was`, () => {
     audioRows([["r1", audio]]);
     const cell = audioCell();

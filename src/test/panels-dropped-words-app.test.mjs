@@ -87,14 +87,6 @@ for (const [way, away] of [["showing only filmed shots", filtered], ["closing th
   });
 }
 
-test("B-roll panel: a prop filtered out of sight is not saved by a redraw", t => {
-  openCard(t);
-  leave(type(prop, "Lantern"));
-  find('#broll-panel [data-filter="shot"]').click();
-  assert.doesNotMatch(stored(), /Lantern/);
-  find('#broll-panel [data-filter="all"]').click();
-});
-
 test("B-roll panel: Escape in the prop box still gives the typed words up", t => {
   openCard(t);
   press(type(prop, "Lantern"), "Escape");

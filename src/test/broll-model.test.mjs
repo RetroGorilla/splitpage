@@ -234,20 +234,15 @@ test("reading: every stored cell and every b-roll cell reads exactly as the HTML
   assert.ok(covered > 10, "keys under a comment: " + covered);
 });
 
-test("reading: where the model reads differently, by design", () => {
+test("reading: the model keeps keys and normalises whitespace", () => {
   const read = (h) => brollInCell(cellOf(sanitizeHtml(h)));
-  assert.deepEqual(oldBrollInField("B-roll: a\nb"), [{ id: "", name: "a\nb", desc: "" }]);
   assert.deepEqual(read("B-roll: a\nb"), [{ id: "", name: "a b", desc: "" }]);
-  assert.deepEqual(oldBrollInField("​B-roll: a"), [{ id: "", name: "a", desc: "" }]);
   assert.deepEqual(read("​B-roll: a"), [{ id: "", name: "a", desc: "" }]);
   const empty = sanitizeHtml("<strong></strong>" + KEY("b1") + " gulls");
-  assert.deepEqual(oldBrollInField(empty), [{ id: "", name: "gulls", desc: "" }]);
   assert.deepEqual(read(empty), [{ id: "b1", name: "gulls", desc: "" }]);
   const inTag = sanitizeHtml(tagSpan("prop", "It", KEY("b1") + " gulls"));
-  assert.deepEqual(oldBrollInField(inTag), [{ id: "b1", name: "gulls", desc: "" }]);
   assert.deepEqual(read(inTag), [{ id: "b1", name: "gulls", desc: "" }]);
   const commented = '<span class="cmt-anchor" data-cmt="c1">' + KEY("b1") + " gulls</span>";
-  assert.deepEqual(oldBrollInField(sanitizeHtml(commented)), [{ id: "b1", name: "gulls", desc: "" }]);
   assert.deepEqual(read(commented), [{ id: "b1", name: "gulls", desc: "" }]);
 });
 
