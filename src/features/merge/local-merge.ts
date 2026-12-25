@@ -75,13 +75,6 @@ function boxesWritten(): boolean {
 function currentDocument() { return (ports as MergeReviewPorts).document.current(); }
 function mergeBase() { return (ports as MergeReviewPorts).session.mergeBase(); }
 function fileHome() { return (ports as MergeReviewPorts).place.fileHome(); }
-function amendHome(record: Parameters<MergeReviewPorts["homes"]["amendHome"]>[0], fields: Parameters<MergeReviewPorts["homes"]["amendHome"]>[1]) { return (ports as MergeReviewPorts).homes.amendHome(record, fields); }
-function migrateRows(raw: Parameters<MergeReviewPorts["entry"]["migrate"]>[0]) { return (ports as MergeReviewPorts).entry.migrate(raw); }
-function blobImgHtml(ref: Parameters<MergeReviewPorts["pictures"]["imgHtml"]>[0], cls: Parameters<MergeReviewPorts["pictures"]["imgHtml"]>[1]) { return (ports as MergeReviewPorts).pictures.imgHtml(ref, cls); }
-function textMergeContext(base: Parameters<MergeReviewPorts["textMergeContext"]>[0], mine: Parameters<MergeReviewPorts["textMergeContext"]>[1], theirs: Parameters<MergeReviewPorts["textMergeContext"]>[2]) { return (ports as MergeReviewPorts).textMergeContext(base, mine, theirs); }
-function parseProjectFileState(file: unknown, opts: Parameters<MergeReviewPorts["files"]["parse"]>[1]) { return (ports as MergeReviewPorts).files.parse(file, opts); }
-function fileConflicts() { return (ports as MergeReviewPorts).conflicts; }
-function applyStashedWork(disk: Parameters<MergeReviewPorts["recovery"]["applyStashedWork"]>[0], work: Parameters<MergeReviewPorts["recovery"]["applyStashedWork"]>[1], options: Parameters<MergeReviewPorts["recovery"]["applyStashedWork"]>[2]) { return (ports as MergeReviewPorts).recovery.applyStashedWork(disk, work, options); }
 function htmlToPlainText(html: Parameters<MergeReviewPorts["text"]["htmlToPlainText"]>[0]) { return (ports as MergeReviewPorts).text.htmlToPlainText(html); }
 
 function fileMergeBase(home: Home | null | undefined) {
@@ -108,7 +101,7 @@ async function readMergeFile(currentFile: Parameters<MergeReviewControl["offer"]
   if (!currentFile || !mergeAllowed() || !currentDocument()) return;
   let parsed;
   try {
-    parsed = await parseProjectFileState(currentFile, { noAsk });
+    parsed = await (ports as MergeReviewPorts).files.parse(currentFile, { noAsk });
   } catch (e) {
     parsed = null;
   }
@@ -479,7 +472,7 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
   const coverCards = new Set(merged.comments.filter(function (c) {
     return c.kind === "conflict" && c.field === "visualImage" && c["titleValue"] === undefined && !oldCards.has(c.id);
   }).map(function (c) { return c.rowId; }));
-  const textCtx = textMergeContext(b, mine, theirs);
+  const textCtx = (ports as MergeReviewPorts).textMergeContext(b, mine, theirs);
   const expanded = function (d: unknown) { return d ? expandArchived(d as Parameters<typeof expandArchived>[0]) : {}; };
   const original = expanded(b), left = expanded(mine), right = expanded(theirs);
   const unchanged: RowUnchanged = (bb, row, side) => rowUnchanged(bb, row, side, textCtx,
@@ -590,7 +583,7 @@ function mergeDiffModel(base: MergeReviewDocument | null | undefined, mine: Merg
 
 function mergeDiffImageHtml(row: DocumentRow | null) {
   const img = rowImage(row);
-  if (img && img.ref) return blobImgHtml(img.ref, "diff-img");
+  if (img && img.ref) return (ports as MergeReviewPorts).pictures.imgHtml(img.ref, "diff-img");
   const ok = img ? safeImageSrc(img.dataUrl) : null;
   return ok ? '<img class="diff-img" src="' + escapeHtml(ok) + '" alt="">'
             : '<em class="diff-empty">(no image)</em>';
@@ -688,16 +681,16 @@ function confirmFileMerge() {
   if (!cand || !currentDocument() || !boxesWritten()) { cancelMergeReview(); return; }
   (document.getElementById("merge-review-modal") as HTMLElement).hidden = true;
   (document.getElementById("merge-review-list") as HTMLElement).innerHTML = "";
-  fileConflicts().close();
+  (ports as MergeReviewPorts).conflicts.close();
 
   const diskCopy = cloneState(cand.theirs);
   const prevDocId = (currentDocument() as Pick<MergeReviewDocument, "docId">).docId;
   if (cand.home) {
-    amendHome(cand.home, cand.lastModified
+    (ports as MergeReviewPorts).homes.amendHome(cand.home, cand.lastModified
       ? { diskBase: diskCopy, lastModified: cand.lastModified }
       : { diskBase: diskCopy });
   }
-  applyStashedWork(migrateRows(cloneState(cand.theirs)), {
+  (ports as MergeReviewPorts).recovery.applyStashedWork((ports as MergeReviewPorts).entry.migrate(cloneState(cand.theirs)), {
     base: cand.base, mine: cloneState(currentDocument())
   }, {
     newBase: cloneState(diskCopy),

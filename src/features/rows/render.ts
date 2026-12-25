@@ -45,7 +45,7 @@ import {
 } from "../../core/text/edits.ts";
 import { cellLength, projection } from "../../core/text/runs.ts";
 import { domKeys } from "../common/cell-dom.ts";
-import { caretOutOfLinkEnd } from "../common/caret.ts";
+import { caretOutOfLinkEnd, placeCaretAtEdge } from "../common/caret.ts";
 import { cellSelection, placeEditorSelection, rememberCellSelection } from "../common/cell-selection.ts";
 import { holdPeerPlace } from "./peer-place.ts";
 import { formatVideoLength } from "../../../shared/text.ts";
@@ -688,12 +688,7 @@ function releaseStaleScreen(): void {
   if (!target) return;
   target.focus();
   if (place.id || document.activeElement !== target) return;
-  const end = window.getSelection() as Selection;
-  const caret = document.createRange();
-  caret.selectNodeContents(target);
-  caret.collapse(false);
-  end.removeAllRanges();
-  end.addRange(caret);
+  placeCaretAtEdge(target, "end");
 }
 
 function refuseOnStaleScreen(e: Event): void {
@@ -887,11 +882,10 @@ export function forgetStalePendingMarks(): void {
   if (!sel || sel.from !== sel.to || sel.from !== state.pendingMarks.pos) state.pendingMarks = null;
 }
 
-export function typePendingMarks(cellEl: Element, text: string): Element | null {
-  if (!state.pendingMarks || state.pendingMarks.cell !== cellEl || !text) return null;
+function typeAt(cellEl: Element, text: string, allowed: (cell: Run[], pos: number) => boolean): Element | null {
   let typed = false;
   const fresh = throughModel(cellEl, function (cell, sel) {
-    if (!sel || sel.from !== sel.to || !pendingAt(cellEl, sel.from)) return null;
+    if (!sel || sel.from !== sel.to || !allowed(cell, sel.from)) return null;
     const from = clamp(cell, sel.from);
     const after = projection(cell).charAt(from);
     const t = / $/.test(text) && (after === "" || after === "\n") ? text.slice(0, -1) + " " : text;
@@ -902,6 +896,11 @@ export function typePendingMarks(cellEl: Element, text: string): Element | null 
   });
   state.pendingMarks = null;
   return typed ? fresh : null;
+}
+
+export function typePendingMarks(cellEl: Element, text: string): Element | null {
+  if (!state.pendingMarks || state.pendingMarks.cell !== cellEl || !text) return null;
+  return typeAt(cellEl, text, function (_cell, pos) { return !!pendingAt(cellEl, pos); });
 }
 
 export function toggleCellFormat(cellEl: Element, cmd: string): Element | null {
@@ -1034,19 +1033,7 @@ export function typeAtAnnotationEdge(cellEl: Element, text: string): Element | n
   const at0 = cellSelection(cellEl);
   if (!at0 || at0.from !== at0.to) return null;
   if (!comment && insideDirection(ports.text.fromHtml(ports.text.storedHtmlFromDom(cellEl.innerHTML)), at0.from)) return null;
-  let typed = false;
-  const fresh = throughModel(cellEl, function (cell, sel) {
-    if (!sel || sel.from !== sel.to || !comment && insideDirection(cell, sel.from)) return null;
-    const from = clamp(cell, sel.from);
-    const after = projection(cell).charAt(from);
-    const t = / $/.test(text) && (after === "" || after === "\n") ? text.slice(0, -1) + " " : text;
-    const next = insertText(cell, from, t, marksForTyping(cellEl, cell, from));
-    const at = from + cellLength(next) - cellLength(cell);
-    typed = true;
-    return { cell: next, sel: { from: at, to: at } };
-  });
-  state.pendingMarks = null;
-  return typed ? fresh : null;
+  return typeAt(cellEl, text, function (cell, pos) { return comment || !insideDirection(cell, pos); });
 }
 
 export function cellFormatState(cellEl: Element): Record<string, boolean> | null {

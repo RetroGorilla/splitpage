@@ -2,6 +2,37 @@ export function cssAttr(value: unknown): string {
   return String(value == null ? "" : value).replace(/\\/g, "\\\\").replace(/"/g, '\\"');
 }
 
+export function targetOf(realm: Pick<typeof globalThis, "Element">, e: Event): Element | null {
+  return e.target instanceof realm.Element ? e.target : null;
+}
+
+export function closestTarget(realm: Pick<typeof globalThis, "Element">, e: Event, selector: string): Element | null {
+  return targetOf(realm, e)?.closest(selector) ?? null;
+}
+
+export function idOf(el: Element): string {
+  return el.getAttribute("data-id") || "";
+}
+
+export function isFileDrag(e: DragEvent): boolean {
+  const types = e.dataTransfer && e.dataTransfer.types;
+  if (!types) return false;
+  for (let i = 0; i < types.length; i++) if (types[i] === "Files") return true;
+  return false;
+}
+
+export function isTag<K extends keyof HTMLElementTagNameMap>(el: Element, tag: K): el is HTMLElementTagNameMap[K] {
+  return el.tagName.toLowerCase() === tag;
+}
+
+export function highlightsSupported(): boolean {
+  return !!(window.CSS && CSS.highlights && window.Highlight);
+}
+
+export function setTextIfChanged(el: Element | null, text: string): void {
+  if (el && el.textContent !== text) el.textContent = text;
+}
+
 export function isInsideTagOrLink(el: Element | null | undefined): boolean {
   return !!el?.closest(".tag-anchor, .who-anchor, a");
 }

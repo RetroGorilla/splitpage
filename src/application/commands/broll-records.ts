@@ -1,3 +1,4 @@
+import { cloneState } from "../../core/document/clone.ts";
 import type { IdSource } from "../../core/document/ports.ts";
 import type { DocumentShot } from "../../core/document/validated.ts";
 import { addBrollProp, addBrollRecord, brollRecord, removeBrollProp, removeBrollRecord } from "../../core/production/records.ts";
@@ -22,10 +23,6 @@ function shotPropsChange(): ChangeSet {
   return changeSet({ docFields: ["brollShots", "productionTags"], derive: ["production"], saveNow: true });
 }
 
-function copied<T>(value: T): T {
-  return value === undefined ? value : JSON.parse(JSON.stringify(value)) as T;
-}
-
 export function addShotCommand(shot: DocumentShot): Command {
   return {
     name: "add-broll-shot",
@@ -34,7 +31,7 @@ export function addShotCommand(shot: DocumentShot): Command {
       if (!shot.id || brollRecord(doc, shot.id)) return null;
       return {
         changes: shotsChange(),
-        apply: function (live) { addBrollRecord(live, copied(shot)); }
+        apply: function (live) { addBrollRecord(live, cloneState(shot)); }
       };
     }
   };
@@ -60,7 +57,7 @@ export function setShotsCommand(shotIds: readonly string[], fields: ShotFields, 
           Object.keys(fields).forEach(function (key) {
             const value = fields[key];
             if (shot[key] === value) return;
-            shot[key] = copied(value);
+            shot[key] = cloneState(value);
             changed = true;
           });
           if (want !== null && (shot.owner || "") !== want) { shot.owner = want; changed = true; }

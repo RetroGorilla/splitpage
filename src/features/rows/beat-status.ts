@@ -8,6 +8,7 @@ import type { SharedBeatField } from "../../application/commands/shared-values.t
 import { beatStatus, beatStatusCommand, setBeatFilmedCommand, shotGrace } from "../../application/commands/beat-status.ts";
 import { nextRowStatus, targetLengthOf } from "../../core/document/timing.ts";
 import { formatDuration, rowSeconds, targetClock, totalSeconds } from "../../core/production/timing.ts";
+import { addListener } from "../../application/listeners.ts";
 
 interface BeatStatusPorts {
   readonly document: Pick<DocumentReader, "current" | "read">;
@@ -100,11 +101,7 @@ export function createBeatStatus(ports: BeatStatusPorts): BeatStatus {
       if (changes.docFields.indexOf("targetSeconds") !== -1 || changes.cells.some(function (cell) { return cell.field === "status" || cell.field === "lengthSeconds"; })) updateScriptStats();
     },
     onScriptStats: function (listener) {
-      statsListeners.push(listener);
-      return function () {
-        const at = statsListeners.indexOf(listener);
-        if (at !== -1) statsListeners.splice(at, 1);
-      };
+      return addListener(statsListeners, listener);
     },
     cycleRowStatus: function (rowId) {
       const before = ports.document.read(beatStatus(rowId));

@@ -5,7 +5,7 @@ import type { DocumentNumbering } from "../../core/document/numbering.ts";
 import type { DocumentScene, SceneDocument } from "../../core/document/scenes.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { showStored } from "../common/open-boxes.ts";
-import { setTextIfChanged } from "./row-times.ts";
+import { setTextIfChanged } from "../common/dom.ts";
 
 export interface SceneDivider {
   readonly scene: DocumentScene;

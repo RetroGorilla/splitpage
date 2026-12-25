@@ -1,4 +1,5 @@
 import { numberHtml } from "../common/number-html.ts";
+import { menuKeydown } from "../common/menu-keys.ts";
 import { groupItemsByScene } from "../../core/document/scene-items.ts";
 import { prepContext, prepSceneKey, renamedNotes, renderProductionOutline } from "./outline.ts";
 import { cascadeNotice, renameBlockedNotice, replacingTagName } from "./rename-notices.ts";
@@ -2048,23 +2049,7 @@ function onTagMenuKeydown(e: KeyboardEvent) {
   }
   const menu = t.closest(".tag-menu");
   if (!menu || menu !== openTagMenu) return;
-  const items: HTMLElement[] = Array.prototype.slice.call(menu.querySelectorAll(".tag-menu-item:not(:disabled)"));
-  const i = items.indexOf(t);
-  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-    e.preventDefault();
-    e.stopPropagation();
-    if (items.length) (items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length] as HTMLElement).focus();
-  } else if (e.key === "Home" || e.key === "End") {
-    e.preventDefault();
-    e.stopPropagation();
-    if (items.length) (items[e.key === "Home" ? 0 : items.length - 1] as HTMLElement).focus();
-  } else if (e.key === "Escape") {
-    e.preventDefault();
-    e.stopPropagation();
-    closeTagMenu(true);
-  } else if (e.key === "Tab") {
-    closeTagMenu(false);
-  }
+  menuKeydown(e, Array.from(menu.querySelectorAll<HTMLElement>(".tag-menu-item:not(:disabled)")), closeTagMenu);
 }
 
 function syncGrouping(p: TagPanelPorts): void {

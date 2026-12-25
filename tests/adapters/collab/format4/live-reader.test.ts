@@ -254,7 +254,7 @@ test("production tags and sound cues added, edited and removed derive the same m
   written(c.changeRegistry({ kind: "remove", collection: "tags", ids: [mug.created] }));
   const derived = check(h, "unregistered");
   assert.deepEqual(tagNames(derived), ["Mug"], "the tagged text derives the removed entry again");
-  written(c.changeRegistry({ kind: "restore", collection: "tags", ids: [mug.created] }));
+  written(c.undo());
   check(h, "registered again");
   type(h, "R7", 0, "SFX:");
   before = h.reader.document();
@@ -296,11 +296,9 @@ test("B-roll embeds and shot claim edits keep parity, including beats with two e
   written(c.changeRegistry({ kind: "remove", collection: "shots", ids: [shot] }));
   check(h, "removed shot");
   assert.ok(notice(h).beats.includes("R8"), "a claim change rebuilds the beat with two embeds");
-  written(c.changeRegistry({ kind: "restore", collection: "shots", ids: [shot] }));
+  written(c.undo());
   check(h, "restored shot");
   assert.ok(notice(h).beats.includes("R8"));
-  written(c.undo());
-  check(h, "undo restore");
 });
 
 test("concurrent closes of one B-roll line fold to one claim on both copies", t => {
