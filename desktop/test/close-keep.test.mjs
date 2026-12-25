@@ -570,6 +570,8 @@ test("a Linux update replaces the AppImage and starts it there, keeping the lock
   const image = fs.realpathSync(flow.layout.image);
   assert.deepEqual(flow.calls, [["spawn", image, [], { detached: true, stdio: "ignore" }]]);
   assert.deepEqual([flow.state.exited, flow.lock.held, flow.boxes.length], [false, true, 0]);
+  const copy = flow.ran.find((tool) => tool.file === "/bin/dd");
+  assert.equal(given(copy.args, "conv"), "excl,fsync", "the copy must refuse a taken name and be flushed before the rename");
   onlyTheImage(flow, "new");
   assert.equal(fs.readFileSync(path.join(flow.layout.mount, "witness"), "utf8"), "old", "the running file was written into");
   if (process.platform !== "win32") assert.equal(fs.statSync(image).mode & 0o100, 0o100);
