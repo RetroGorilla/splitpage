@@ -31,12 +31,6 @@ let serial = 10;
 before(async () => { await bootApp(JSON.stringify(SOURCE)); await localFilesOwner().tryResumeLastProject(); });
 after(() => { restoreDesktop(); stopApp(); closeApp(); });
 
-function deferred<T>() {
-  let resolve!: (value: T) => void, reject!: (reason: Error) => void;
-  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
-  return { promise, resolve, reject };
-}
-
 function switcher() {
   const log: string[] = [], errors: unknown[] = [], standalone = currentCapabilities(); let held: string | null = null;
   const ports: SharedSwitchPorts = { opening: openingStatus, commandRefused: undefined, refusal: () => { log.push("refusal"); return null; },
@@ -89,7 +83,7 @@ async function enterAfterLanding(s: ReturnType<typeof switcher>, title: string) 
 }
 
 function heldFile(name: string) {
-  const read = deferred<string>(), ready = deferred<undefined>();
+  const read = Promise.withResolvers<string>(), ready = Promise.withResolvers<undefined>();
   const file = Object.assign(new File([], name, { lastModified: 1 }), { text: () => { ready.resolve(undefined); return read.promise; } });
   return { file, read, ready };
 }
@@ -133,7 +127,7 @@ test("C8 a failed opening and a cancelled picker release their captured opening 
   await atRead(input.ready.promise, opening); assert.equal(documentOpenings.openingPending(), true);
   input.read.reject(new Error("read failed")); assert.equal(await opening, false);
   assert.equal(documentOpenings.openingPending(), false); assert.equal(currentDocument() === before, true);
-  const picked = deferred<never>(), ready = deferred<undefined>(), owner = createLocalFilesOwner();
+  const picked = Promise.withResolvers<never>(), ready = Promise.withResolvers<undefined>(), owner = createLocalFilesOwner();
   const base = localFilesOwnerPorts(localFileMenuControls), stop = owner.startLocalFiles({ ...base,
     files: { ...base.files, openPicker: () => { ready.resolve(undefined); return picked.promise; } } });
   try {
@@ -145,7 +139,7 @@ test("C8 a failed opening and a cancelled picker release their captured opening 
 
 for (const lostEpoch of [false, true]) test("C8 a real asynchronous draft resume " + (lostEpoch ? "retires its lost epoch and keeps the replacement" : "blocks shared entry until its standalone landing"), async () => {
   reset(); const s = switcher();
-  const read = deferred<DesktopFileEntry>(), ready = deferred<undefined>();
+  const read = Promise.withResolvers<DesktopFileEntry>(), ready = Promise.withResolvers<undefined>();
   useDesktopForTest({ readFile: () => { ready.resolve(undefined); return read.promise; }, setDocumentState: () => {} });
   const target = migrateRows(structuredClone(TARGET)), json = JSON.stringify(target), bytes = new TextEncoder().encode(json);
   const opening = applyTakenDraft({ header: { origin: { kind: "file" }, docIdWrittenOut: true }, file: { id: "draft-file", name: "Draft.splitpage" }, stateJson: json, baseJson: json });
@@ -165,7 +159,7 @@ for (const lostEpoch of [false, true]) test("C8 a real asynchronous draft resume
 });
 
 test("C8 desktop open-with keeps entry pending from file read through standalone landing", async () => {
-  reset(); const s = switcher(), read = deferred<File>(), ready = deferred<undefined>();
+  reset(); const s = switcher(), read = Promise.withResolvers<File>(), ready = Promise.withResolvers<undefined>();
   let completion: Promise<unknown> | null = null, settled = 0;
   let incoming: ((entry: DesktopOpenedFile) => void) | null = null;
   const ports: DesktopPorts = { entry: documentEntry, opening: { protect: documentOpenings.protect, track: work => {
@@ -215,7 +209,7 @@ for (const kind of ["direct open", "direct new", "New", "demo", "dropped file", 
 });
 
 for (const resumed of [false, true]) test("C8 " + (resumed ? "manual resume" : "plain Open") + " leaves before local access and blocks shared entry until landing", async () => {
-  const page = await share(), input = heldFile("Chosen.splitpage"), ready = deferred<undefined>();
+  const page = await share(), input = heldFile("Chosen.splitpage"), ready = Promise.withResolvers<undefined>();
   let reads = 0;
   const handle = { getFile: async () => input.file, queryPermission: async () => "granted", requestPermission: async () => "granted" },
     owner = createLocalFilesOwner(), base = localFilesOwnerPorts(localFileMenuControls);
@@ -233,7 +227,7 @@ for (const resumed of [false, true]) test("C8 " + (resumed ? "manual resume" : "
 });
 
 test("C8 external prompter opens leave first and hold admission through fetching the script", async () => {
-  const page = await share(), ready = deferred<undefined>(), response = deferred<Response>(), previous = globalThis.fetch;
+  const page = await share(), ready = Promise.withResolvers<undefined>(), response = Promise.withResolvers<Response>(), previous = globalThis.fetch;
   const hooks = window as unknown as { __prompterTest: { launchFromScript: (token: string) => Promise<boolean> } };
   globalThis.fetch = async () => { assert.equal(sharedSession(), false); ready.resolve(undefined); return response.promise; };
   const opening = hooks.__prompterTest.launchFromScript("1".repeat(64));

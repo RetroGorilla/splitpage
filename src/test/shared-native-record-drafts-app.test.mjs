@@ -921,22 +921,9 @@ test("a shot keyed before sharing offers no Delete from list, and a stale click 
   const record = doc => { const { status, reshoot, notes } = shot(doc, "b3") ?? {}; return { status, reshoot, notes }; };
   const kept = { status: "shot", reshoot: true, notes: "Soft focus" };
   copies(record, kept);
-  const line = () => currentDocument().rows[0].visualText;
-  const before = line();
-  openBrollPanel();
-  click(shotAction("expand", "b3"));
-  click(shotAction("menu", "b3"));
-  assert.deepEqual([...document.querySelectorAll("#broll-panel .broll-more-menu [data-action]")].map(el => el.getAttribute("data-action")),
-    ["broll-rename"]);
-  const stale = document.createElement("button");
-  stale.setAttribute("data-action", "broll-delete");
-  stale.setAttribute("data-id", "b3");
-  need("#broll-list").appendChild(stale);
-  stale.click();
-  await update();
-  copies(record, kept);
-  assert.equal(line(), before);
   assert.deepEqual(show.mock.calls, []);
+  await keepsScriptedShot("b3", show);
+  copies(record, kept);
 });
 test("a new name in the Production sheet keeps the name it was typed over through a tab switch", async t => {
   const show = await enter(t);

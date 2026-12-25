@@ -1,5 +1,6 @@
 import { cssDurationMs } from "./css-duration.ts";
 import { cancelGlide } from "./glide.ts";
+import { listMotionOK } from "./list-motion.ts";
 
 export interface PartMeasurement {
   readonly top: number;
@@ -10,15 +11,6 @@ export interface PartMeasurement {
 }
 
 const HEADER_GLIDE_ID = "header-glide";
-
-export function headerMotionOK(window: Window): boolean {
-  try {
-    if (typeof Element === "undefined" || !Element.prototype.animate) return false;
-    if (window.document.hidden) return false;
-    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
-  } catch (e) { return false; }
-  return true;
-}
 
 export function headerParts(topbar: Element): Element[] {
   const out: Element[] = [];
@@ -90,7 +82,7 @@ export function playParts(window: Window, parts: readonly Element[], before: rea
 
 export function glideHeader(topbar: Element | null | undefined, change: () => void): void {
   const window = topbar?.ownerDocument.defaultView;
-  if (!topbar || !window || !headerMotionOK(window)) { change(); return; }
+  if (!topbar || !window || !listMotionOK(window)) { change(); return; }
   const parts = headerParts(topbar);
   const before = measureParts(window, parts);
   stopHeaderGlide(parts);

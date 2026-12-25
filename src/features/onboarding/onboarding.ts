@@ -10,10 +10,6 @@ let onboardReturnFocus: HTMLElement | null = null;
 
 function onboardModal() { return document.getElementById("onboarding-modal"); }
 
-function resetOnboardUi() {
-  onboardStep = 1;
-}
-
 function updateOnboardNav() {
   const back = document.querySelector<HTMLButtonElement>('#onboarding-modal [data-onboard-action="back"]');
   const next = document.querySelector('#onboarding-modal [data-onboard-action="next"]');
@@ -41,7 +37,7 @@ export function openOnboarding() {
   if (!modal) return;
   ports.sidePanels.closeAll();
   onboardReturnFocus = document.activeElement as HTMLElement | null;
-  resetOnboardUi();
+  onboardStep = 1;
   modal.hidden = false;
   renderOnboardStep();
   const closeBtn = modal.querySelector<HTMLElement>(".modal-close");

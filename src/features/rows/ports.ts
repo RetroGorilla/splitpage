@@ -57,7 +57,6 @@ export interface Beats {
   readonly splitCellField: (cell: Element) => void;
   readonly focusField: (rowId: string | null, field: string | null, offset?: number) => void;
   readonly swapAdjacent: (rowId: string | null, dir: number) => boolean;
-  readonly moveRow: (rowId: string, dir: number) => void;
   readonly archive: (id: string) => void;
   readonly showArchive: () => void;
   readonly armDelete: (btn: Element, rowId: string) => void;

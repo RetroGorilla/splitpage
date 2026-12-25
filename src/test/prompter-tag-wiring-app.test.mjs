@@ -5,7 +5,7 @@ import { createTagEntityContainer } from "../bootstrap/wiring/production.ts";
 
 assert.throws(() => createTagEntityContainer("production-panel", () => {}), /not installed yet/);
 await bootApp();
-const { wireTagEntityContainer, openPrompter, closePrompter } = await import("../features/prompter/prompter.ts");
+const { openPrompter, closePrompter } = await import("../features/prompter/prompter.ts");
 after(closeApp);
 
 test("tag container wiring is installed before the prompter can open and mounts per call", () => {
@@ -18,8 +18,8 @@ test("tag container wiring is installed before the prompter can open and mounts 
   const clicks = [];
   first.click();
   assert.deepEqual(clicks, []);
-  const stopFirst = wireTagEntityContainer(first.id, () => { clicks.push("first"); });
-  const stopSecond = wireTagEntityContainer(second.id, () => { clicks.push("second"); });
+  const stopFirst = createTagEntityContainer(first.id, () => { clicks.push("first"); });
+  const stopSecond = createTagEntityContainer(second.id, () => { clicks.push("second"); });
   try {
     first.click();
     second.click();

@@ -12,7 +12,6 @@ import { holdTiles } from "./tile-motion.ts";
 export interface PackagingBoard {
   readonly root: HTMLElement;
   readonly render: () => void;
-  readonly paintMarks: () => void;
   readonly redrawAll: () => void;
   readonly boxes: OpenBoxGroup;
   readonly clear: () => void;
@@ -21,11 +20,11 @@ export interface PackagingBoard {
 
 const FONT_FALLBACK = "sans-serif";
 
-export function shownLayers(thumb: PackagingThumbnail): { readonly names: string[]; readonly marks: Mark[] } {
+export function shownLayers(thumb: PackagingThumbnail, skip?: string): { readonly names: string[]; readonly marks: Mark[] } {
   const names: string[] = [], marks: Mark[] = [];
   Object.keys(thumb.layers).forEach(function (key) {
     const layer = thumb.layers[key];
-    if (!layer || !layerShown(thumb, key)) return;
+    if (!layer || key === skip || !layerShown(thumb, key)) return;
     names.push(layer.by);
     marks.push(...layer.marks);
   });
@@ -341,7 +340,6 @@ export function createPackagingBoard(ctx: PackagingContext): PackagingBoard {
   return {
     root,
     render,
-    paintMarks,
     redrawAll: function () { listed = null; render(); },
     boxes,
     clear: function () { for (const box of grid.querySelectorAll<TextBox>("input, textarea")) box.value = box.defaultValue; },

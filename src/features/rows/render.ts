@@ -608,13 +608,12 @@ function paintAll(peer: ChangeSet | null, reason?: string, change?: ScreenChange
   if (addBar) addBar.hidden = !state.screen.edit;
   if (document.activeElement !== titleInput || titleInput.readOnly) titleInput.value = title;
   const version = typeof doc.titleVersion === "string" ? doc.titleVersion : "";
-  ["doc-version"].forEach(function (id) {
-    const tag = document.getElementById(id);
-    if (!tag) return;
+  const tag = document.getElementById("doc-version");
+  if (tag) {
     tag.textContent = version;
     tag.hidden = !version;
     tag.title = version ? "Version " + version : "";
-  });
+  }
   syncPageTitle();
   paintRowTimes();
   announcePainted("screen");
@@ -809,7 +808,7 @@ function paintSessionChange(change: ScreenChange): void {
   }
   if (!peer && (c.docFields.includes("productionTags") || c.docFields.includes("people")) && ports.deletes().armedId("tag") !== null) {
     ports.deletes().disarm("tag");
-    paintProductionViews();
+    announcePainted("tags");
   }
   if (paintsWhole(change)) {
     paintScreen(peer, typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS ? sessionPaintReason(change.kind, c, peer !== null) : undefined, change);
@@ -817,11 +816,7 @@ function paintSessionChange(change: ScreenChange): void {
   }
   const rows = rowsTouched(c.cells, null);
   if (rows.length) paintRows(rows, peer);
-  if (c.docFields.indexOf("productionTags") !== -1) paintProductionViews();
-}
-
-function paintProductionViews(): void {
-  announcePainted("tags");
+  if (c.docFields.indexOf("productionTags") !== -1) announcePainted("tags");
 }
 
 export function screenListeners(): ScreenListeners {
@@ -1096,14 +1091,10 @@ export function updateToolbarState(cellEl: Element): void {
   const toolbar = wrap.querySelector(".mini-toolbar");
   if (!toolbar) return;
   const model = toolbar.querySelector('[data-cmd="bold"]') ? cellFormatState(cellEl) : null;
-  ["bold", "italic", "underline", "strikeThrough"].forEach(function (cmd) {
+  ["bold", "italic", "underline", "strikeThrough", "highlight", "direction"].forEach(function (cmd) {
     const btn = toolbar.querySelector('[data-cmd="' + cmd + '"]');
     if (btn) btn.classList.toggle("is-active", !!(model && model[cmd]));
   });
-  const hiBtn = toolbar.querySelector('[data-cmd="highlight"]');
-  if (hiBtn) hiBtn.classList.toggle("is-active", !!(model && model.highlight));
-  const dirBtn = toolbar.querySelector('[data-cmd="direction"]');
-  if (dirBtn) dirBtn.classList.toggle("is-active", !!(model && model.direction));
 }
 
 export function handleToolbarCmd(btn: Element, cellOverride?: HTMLElement, wrapOverride?: Element): void {
@@ -1300,37 +1291,15 @@ export function startRowsRender(given: Ports, referenceInteractions?: () => Rows
   }, (withdraw) => { withdrawHook = withdraw; });
   STALE_EVENTS.forEach(function (type) { window.addEventListener(type, refuseOnStaleScreen, true); });
   return {
-    paintRowTimes: paintRowTimes,
-    gallerySlotPictureHtml: gallerySlotPictureHtml,
-    galleryBadgeHtml: galleryBadgeHtml,
-    galleryVideoLinks: galleryVideoLinks,
-    renderRow: renderRow,
-    noteFieldPainted: noteFieldPainted,
-    syncPageTitle: syncPageTitle,
     render: render,
     onPainted: onPainted,
-    paintingScreen: paintingScreen,
     screenIsStale: screenIsStale,
-    renderAbsorbed: renderAbsorbed,
     renderFirstDraw: renderFirstDraw,
     screenListeners: screenListeners,
-    forgetStalePendingMarks: forgetStalePendingMarks,
-    typePendingMarks: typePendingMarks,
     toggleCellFormat: toggleCellFormat,
-    isDirectionCell: isDirectionCell,
-    toggleCellDirection: toggleCellDirection,
-    maybeDirectionShortcut: maybeDirectionShortcut,
-    maybeCueShortcut: maybeCueShortcut,
-    maybeLinkShortcut: maybeLinkShortcut,
-    typeAtAnnotationEdge: typeAtAnnotationEdge,
-    cellFormatState: cellFormatState,
-    insertLineBreak: insertLineBreak,
-    updateToolbarState: updateToolbarState,
     handleToolbarCmd: handleToolbarCmd,
     confirmLink: confirmLink,
     cancelLink: cancelLink,
-    confirmVideo: confirmVideo,
-    cancelVideo: cancelVideo,
     dispose: function () {
       if (disposed) return;
       disposed = true;

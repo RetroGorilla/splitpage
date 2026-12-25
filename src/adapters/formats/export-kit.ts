@@ -15,6 +15,7 @@ import type { ShotRecord } from "../../core/production/broll-view.ts";
 import type { CommentEntry, CommentOptions } from "./export-projections.ts";
 import { toDocxRuns } from "../../core/text/projections.ts";
 import type { DocxRun } from "../../core/text/projections.ts";
+import { plural } from "../../../shared/text.ts";
 
 export type ExportRun = Omit<DocxRun, "tag"> & {
   tag?: { cat: string; name: string; color?: string | null };
@@ -111,8 +112,6 @@ export function exportDateText(d: Date): string {
     return d.toDateString();
   }
 }
-
-function plural(n: number, one: string, many?: string): string { return n + " " + (n === 1 ? one : (many || one + "s")); }
 
 export function exportDay(doc: ExportDocument): Date {
   const at = new Date(doc.capturedAt);

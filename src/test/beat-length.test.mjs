@@ -19,17 +19,11 @@ import { invertSteps } from "../core/text/steps.ts";
 import { applyMarkdownProject, buildMarkdownProject, buildSplitpageFile, parseMarkdownProject } from "../adapters/formats/project-file.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { parseSplitpageFile } from "../adapters/formats/splitpage-file.ts";
-import { loadTestDocument } from "./_document.mjs";
+import { withState } from "./_document.mjs";
 
 initTags();
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
-
-function withState(s, fn) {
-  const was = currentDocument();
-  loadTestDocument(s);
-  try { return fn(s); } finally { loadTestDocument(was); }
-}
 
 const TEN = "one two three four five six seven eight nine ten";
 

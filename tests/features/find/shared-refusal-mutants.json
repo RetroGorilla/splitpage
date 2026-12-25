@@ -2,6 +2,6 @@
   "tests": ["src/features/find/ports.test.ts"],
   "mutants": [
     {"label":"Find bulk tagging reaches standalone undo without shared native access","file":"src/features/find/find.ts","find":"  if (!native && runtime.sharedCommands.refuseUnsupported()) return;\n  const doc = runtime.document.current();","replace":"  const doc = runtime.document.current();","tests":["src/features/find/ports.test.ts"]},
-    {"label":"Split replace-all adds a fallback notice after a shared refusal","file":"src/features/find/find.ts","find":"  if (writerFind) { replaceWriterMatches(true); return; }\n  if ((ports as FindRuntimePorts).sharedCommands.refuseUnsupported()) return;","replace":"if (writerFind) { replaceWriterMatches(true); return; }","tests":["src/features/find/ports.test.ts"]}
+    {"label":"Split replace-all adds a fallback notice after a shared refusal","file":"src/features/find/find.ts","find":"  if (writerFind) { replaceWriterMatches(true); return; }\n  if ((ports as FindPorts).sharedCommands.refuseUnsupported()) return;","replace":"if (writerFind) { replaceWriterMatches(true); return; }","tests":["src/features/find/ports.test.ts"]}
   ]
 }

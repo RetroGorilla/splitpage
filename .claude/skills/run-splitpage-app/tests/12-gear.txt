@@ -96,7 +96,7 @@ sleep 300
 
 # --- card interactions: status cycle, expand, rename ------------------------
 # tagEntityHtml() cards are reused wholesale from the production panel - see
-# wireTagEntityContainer() - so this is really confirming the shared wiring
+# createTagEntityContainer() - so this is really confirming the shared wiring
 # reaches #gear-panel, not re-testing the card itself.
 eval (function(){var card=Array.from(document.querySelectorAll('#gear-list .tag-entity')).find(function (c) { return c.querySelector('.tag-entity-name').textContent === 'wireless lav mic'; });card.querySelector('[data-action="tag-status-cycle"]').click();return true;})()
 sleep 300

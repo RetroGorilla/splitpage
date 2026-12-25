@@ -4,22 +4,9 @@ import assert from "node:assert/strict";
 import { storedImageMarkup } from "../../src/core/document/text-policy.ts";
 import * as legacy from "../../src/bootstrap/richtext.ts";
 import { has, intern, recordFor, setBackend } from "../../src/adapters/storage/02c-blobs.ts";
-import { image } from "../../src/test/golden-helpers.mjs";
+import { image, recordingBackend } from "../../src/test/golden-helpers.mjs";
 
 type Put = { sha: string; interned: boolean; bytes: number };
-
-function recordingBackend(puts: Put[]) {
-  return {
-    name: "recorder",
-    persistent: true,
-    get: () => Promise.resolve(null),
-    put: (sha: string, bytes: Uint8Array) => {
-      puts.push({ sha, interned: has(sha), bytes: bytes.length });
-      return Promise.resolve();
-    },
-    missing: (shas: string[]) => Promise.resolve(shas.slice())
-  };
-}
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 
@@ -33,7 +20,7 @@ test("it parses with the page's DOMParser, into a document of its own", () => {
 test("a pasted picture is interned in the registry at once, then queued for persistence", async () => {
   const pic = image("png", 23, 17);
   const puts: Put[] = [];
-  setBackend(recordingBackend(puts));
+  setBackend(recordingBackend((sha: string, bytes: Uint8Array) => { puts.push({ sha, interned: has(sha), bytes: bytes.length }); }));
   try {
     assert.equal(has(pic.sha256), false);
     assert.equal(legacy.sanitizeHtml(`a<img src="${pic.dataUrl}">b`), "a" + storedImageMarkup(pic.record) + "b");

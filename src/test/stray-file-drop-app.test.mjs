@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { bootApp, closeApp } from "./_app-boot.mjs";
+import { bootApp, closeApp, until } from "./_app-boot.mjs";
 import { fakeImageDecoder } from "./_fake-image.mjs";
 import { openSoloDocument } from "./_m4-solo.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
@@ -21,11 +21,6 @@ const find = selector => document.querySelector(selector);
 const script = title => migrateRows({ title, rows: [{ id: "r1", audioText: "Hello", visualText: "Look" }] });
 const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 const picture = () => new window.File(["x"], "Harbour.png", { type: "image/png" });
-
-async function until(predicate, message) {
-  for (let turn = 0; turn < 200 && !predicate(); turn++) await new Promise(resolve => setTimeout(resolve, 5));
-  assert.ok(predicate(), message);
-}
 
 function drag(type, target, files, types = ["Files"]) {
   const event = new window.Event(type, { bubbles: true, cancelable: true });

@@ -34,9 +34,10 @@ function both(title, run) {
   for (const mode of MODES) test(mode + ": " + title, t => run(t, mode));
 }
 
-async function open(t, mode, rows) {
+async function open(t, mode, rows, comments = []) {
   setSoloFormat4Enabled(true);
-  documentTransitions().open({ reason: "writer-editing", from: { raw: { schema: 5, title: "Writer editing", paragraphsDecided: true, rows } } });
+  documentTransitions().open({ reason: "writer-editing",
+    from: { raw: { schema: 5, title: "Writer editing", paragraphsDecided: true, rows, comments } } });
   render();
   if (mode === "shared") assert.deepEqual(await window.__sharedTest.enter(), { ok: true });
   assert.equal(sharedSession(), mode === "shared");
@@ -108,22 +109,8 @@ const thread = { id: "c1", rowId: "r2", field: "audioText", anchorId: "c1", quot
   replies: [{ id: "rp1", author: "Ann", body: "reply", createdAt: "2026-01-02T00:00:00.000Z" }] };
 
 both("a cut beat with a comment can be pasted back with its thread, twice", async (t, mode) => {
-  setSoloFormat4Enabled(true);
-  documentTransitions().open({ reason: "writer-editing", from: { raw: { schema: 5, title: "Comments", paragraphsDecided: true,
-    rows: commented, comments: [thread] } } });
-  render();
-  if (mode === "shared") assert.deepEqual(await window.__sharedTest.enter(), { ok: true });
-  const show = t.mock.method(notices, "show", () => {});
-  t.after(() => {
-    writerControls().closeWriter();
-    if (sharedSession()) {
-      const { app, peer } = window.__sharedTest.read();
-      window.__sharedTest.leave(); forceLeaveSharedSession();
-      assert.deepEqual(app, peer);
-    }
-    setSoloFormat4Enabled(null);
-  });
-  writerControls().openWriter();
+  await open(t, mode, commented, [thread]);
+  const show = notices.show;
   const held = new Map();
   select(point("r2", 0), point("r3", 0));
   clipboard("cut", held);
