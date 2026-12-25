@@ -82,12 +82,17 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
       .filter(function (sha) { return !requested.has(sha) && !ports.pictures.urlFor(sha); });
     if (!missing.length) return;
     missing.forEach(function (sha) { requested.add(sha); });
-    ports.pictures.ensureBytes(missing).then(function () {
-      if (disposed) return;
-      if (!shown()) { arrivedUnseen = true; return; }
-      board.redrawAll();
-      rail.redrawAll();
-    }, function () {});
+    ports.pictures.ensureBytes(missing).then(showArrived, function () {});
+  }
+
+  function showArrived(): void {
+    if (disposed) return;
+    const found = Array.from(requested).filter(function (sha) { return !!ports.pictures.urlFor(sha); });
+    if (!found.length) return;
+    found.forEach(function (sha) { requested.delete(sha); });
+    if (!shown()) { arrivedUnseen = true; return; }
+    board.redrawAll();
+    rail.redrawAll();
   }
 
   function refresh(): void {
@@ -190,6 +195,7 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
     refresh();
   });
   const offRestore = ports.collaboration.onChange(function () { markup?.checkRestore(); });
+  const offArrived = ports.pictures.onArrived(showArrived);
   document.addEventListener("paste", onPaste);
 
   return {
@@ -213,6 +219,7 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
       offChange();
       offReplaced();
       offRestore();
+      offArrived();
       document.removeEventListener("paste", onPaste);
       markup?.dispose();
       markup = null;

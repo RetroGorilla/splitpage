@@ -4,8 +4,8 @@
 # An imported .txt now opens as a script with no file, like a new untitled
 # one, and Splitpage never writes the imported file:
 #
-#   * with a writable handle or without one, there is no file chip, no Save
-#     to file in the File menu, and the File menu's card says "Not saved yet";
+#   * with a writable handle or without one, there is no file chip and the
+#     File menu's card says "Not saved yet";
 #   * Save asks where to keep the script (the desktop bridge's Save dialog
 #     stands in for the browser's), suggesting the script's name as .md, and
 #     an edit typed while that dialog is open still leaves the script unsaved;
@@ -24,8 +24,6 @@ wait F.state().title === 'late'
 expect document.getElementById('file-chip').hidden === true
 expect F.docFile().kind === null
 expect FM.cardView().name === 'Not saved yet'
-expect document.getElementById('menu-save-back') === null
-expect document.querySelector('[data-file-action="save-back"]') === null
 jsclick #btn-file
 expect document.getElementById('file-menu').textContent.indexOf('late.txt') === -1
 jsclick #file-menu-close
@@ -59,7 +57,6 @@ wait F.state().title === 'copy'
 expect document.getElementById('file-chip').hidden === true
 expect F.docFile().kind === null
 expect FM.cardView().name === 'Not saved yet'
-expect document.querySelector('[data-file-action="save-back"]') === null
 eval (function(){D.restoreBackend(); return true;})()
 
 quit

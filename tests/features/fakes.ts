@@ -849,6 +849,7 @@ export function fakePackagingPorts(window: Window & typeof globalThis, packaging
       internDataUrl: pictures.pictures.internDataUrl,
       urlFor: (sha) => "blob:" + sha,
       ensureBytes: () => Promise.resolve([]),
+      onArrived: () => () => {},
       store: (picture) => { pictures.persisted.push(picture.sha256); return Promise.resolve(picture); }
     },
     compress: (file, maxDim, quality) => {

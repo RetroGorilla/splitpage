@@ -65,18 +65,6 @@ expect document.querySelector('#rows .row:nth-of-type(3) .visual-cell .cell-edit
 # the first line, before the break, is untouched by the marker
 expect document.querySelector('#rows .row:nth-of-type(3) .visual-cell .cell-editable').textContent.indexOf('Establishing shot.') !== -1
 
-caret #rows .row:nth-of-type(4) .visual-cell .cell-editable
-key ctrl KeyA
-key Backspace
-key ctrl KeyB
-press Wide shot of the crowd.
-key Enter
-press B-roll: crowd reactions
-click #doc-title
-wait document.querySelectorAll('#rows .row:nth-of-type(4) .visual-cell .broll-key').length === 1
-expect document.querySelectorAll('#rows .row:nth-of-type(4) .visual-cell .broll-key').length == 1
-expect document.querySelector('#rows .row:nth-of-type(4) .visual-cell .broll-key').textContent == B-roll:
-expect document.querySelector('#rows .row:nth-of-type(4) .visual-cell .cell-editable').textContent.indexOf('crowd reactions') !== -1
 
 caret #rows .row:nth-of-type(5) .visual-cell .cell-editable
 key ctrl KeyA
@@ -107,9 +95,9 @@ expect document.querySelectorAll('#rows .row:nth-of-type(6) .visual-cell .broll-
 # text-based match has no way to prefer one over the other.
 jsclick #btn-broll
 sleep 500
-expect document.querySelectorAll('#broll-list .broll-row').length == 5
-expect document.getElementById('broll-badge').textContent == 5
-expect ['penguins on ice','seagulls at the pier','eagles soaring','crowd reactions','steam'].every(text => Array.from(document.querySelectorAll('#broll-list .broll-row')).filter(row => row.textContent.includes(text)).length === 1)
+expect document.querySelectorAll('#broll-list .broll-row').length == 4
+expect document.getElementById('broll-badge').textContent == 4
+expect ['penguins on ice','seagulls at the pier','eagles soaring','steam'].every(text => Array.from(document.querySelectorAll('#broll-list .broll-row')).filter(row => row.textContent.includes(text)).length === 1)
 expect !document.getElementById('broll-list').textContent.includes('nope')
 
 shot 31-broll

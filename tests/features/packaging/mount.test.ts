@@ -433,6 +433,30 @@ test("a kept pair's thumbnail fills in when its picture arrives after the tab op
   assert.equal(thumb()?.hidden, false);
 });
 
+test("a shared thumbnail fills in when its download finishes after the tab asked for it", async (t) => {
+  win.document.body.replaceChildren();
+  const f = fakePackagingPorts(win, sample());
+  const arrived = new Set<string>();
+  const listeners = new Set<() => void>();
+  const mounted = startPackaging({ ...f.ports, pictures: { ...f.ports.pictures,
+    urlFor: (sha: string) => (arrived.has(sha) ? "blob:" + sha : null),
+    ensureBytes: (shas: readonly string[]) => Promise.resolve([...shas]),
+    onArrived: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } } });
+  const host = win.document.createElement("section");
+  win.document.body.append(host);
+  mounted.view.render(host);
+  t.after(() => { mounted.dispose(); });
+  const src = (selector: string) => win.document.querySelector(selector)?.getAttribute("src") ?? null;
+  const tile = '.pk-tile[data-id="K2"] img', pair = '.pk-pair[data-id="P1"] .pk-pair-thumb';
+  await settle();
+  assert.deepEqual([src(tile), src(pair)], [null, null]);
+  arrived.add("b".repeat(64));
+  for (const announce of listeners) announce();
+  assert.deepEqual([src(tile), src(pair)], ["blob:" + "b".repeat(64), "blob:" + "b".repeat(64)]);
+  mounted.dispose();
+  assert.equal(listeners.size, 0);
+});
+
 test("a kept pair's thumbnail that arrived while the tab was hidden shows when it opens again", async (t) => {
   const { mounted, host, thumb, deliver } = latePicture(t);
   host.hidden = true;
