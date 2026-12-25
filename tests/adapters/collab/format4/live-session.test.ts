@@ -91,10 +91,6 @@ test("anchoring in a beat that lost its narration gives it one, outside Undo and
   assert.equal(s.narrationHtml("B"), "");
   const broken = s.encodeState(), entry = s.latestUndoEntry(), updates: Uint8Array[] = [];
   s.subscribeLocalUpdates(bytes => updates.push(bytes));
-  const full = openFormat4LiveSession({ kind: "state", state: broken }, { ...options, sizeLimit: broken.length });
-  t.after(full.close);
-  assert.deepEqual(full.commands.anchorText({ beat: "B", cell: "narration" }, 0), { kind: "refused", reason: "missing" });
-  assert.deepEqual(full.encodeState(), broken);
   anchor(s, 0, 0, "B");
   anchor(s, 0, 0, "B");
   assert.equal(updates.length, 1);
