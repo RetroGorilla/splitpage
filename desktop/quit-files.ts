@@ -9,10 +9,18 @@ const FILE_LANDING_BUDGET_MS = 5000;
 
 type SecondInstance = (event: unknown, argv: string[], cwd: string) => void;
 
-function createQuitFiles(app: Pick<App, "on" | "quit" | "relaunch" | "isPackaged">, filesLanding: () => Promise<unknown> | null) {
+type StartDetached = (file: string, args: readonly string[], options: { detached: boolean; stdio: "ignore" }) => {
+  on: (event: "error", listener: () => void) => unknown;
+  unref: () => void;
+};
+
+const WHEN_GONE = 'while kill -0 "$0" 2>/dev/null; do /bin/sleep 0.1; done; exec "$@"';
+
+function createQuitFiles(app: Pick<App, "on" | "quit" | "relaunch" | "isPackaged">, filesLanding: () => Promise<unknown> | null, spawn: StartDetached) {
   let wait: "none" | "waiting" | "over" = "none";
   let handed: string[] | null = null;
   let checking: { mayStop: () => boolean } | null = null;
+  let installing = false;
   let secondStart: (() => void) | null = null;
 
   // why: a check that was called off may still wait for a drive when the next quit starts one of its own
@@ -50,7 +58,7 @@ function createQuitFiles(app: Pick<App, "on" | "quit" | "relaunch" | "isPackaged
 
   function onSecondInstance(open: SecondInstance): void {
     app.on("second-instance", (event, argv, cwd) => {
-      if (wait === "none" && !secondStart) { open(event, argv, cwd); return; }
+      if (wait === "none" && !installing) { open(event, argv, cwd); return; }
       // why: the windows are gone, so what a second start hands over is opened by the app started after this one
       const asked = argv.slice(app.isPackaged ? 1 : 2).filter((arg) => !arg.startsWith("-"));
       handed = (handed ?? []).concat(asked.map((arg) => /^[a-z][a-z0-9+.-]+:/i.test(arg) ? arg : path.resolve(cwd, arg)));
@@ -58,20 +66,32 @@ function createQuitFiles(app: Pick<App, "on" | "quit" | "relaunch" | "isPackaged
     });
   }
 
-  function takeSecondStart(then: () => void): void {
-    secondStart = then;
-  }
+  const handover = {
+    onSecondStart(then: () => void): void { secondStart = then; },
+    files: (): string[] => [...(handed ?? [])],
+    // why: with no installer this quit is the last one, so the files have to be passed on now
+    noInstaller(): void { relaunch(false); },
+    // why: what arrived after the new copy was given its files is still owed to one
+    started(passed = Infinity): void { handed = handed && handed.length > passed ? handed.slice(passed) : null; }
+  };
 
   function relaunch(updating: boolean): void {
-    if (handed && !updating) {
-      // why: the program an AppImage runs is inside a mount that goes away with this process
-      const image = app.isPackaged ? process.env.APPIMAGE : undefined;
-      app.relaunch({ args: process.argv.slice(1, app.isPackaged ? 1 : 2).concat(handed), ...(image ? { execPath: image } : {}) });
-    }
+    // why: the files stay until the installer has started, and nothing more may be opened in this process
+    if (updating) { installing = true; return; }
+    if (handed) startAgain(process.argv.slice(1, app.isPackaged ? 1 : 2).concat(handed));
     handed = null;
   }
 
-  return { hold, onSecondInstance, takeSecondStart, relaunch, startCheck, callOffCheck, checking: () => !!checking, waiting: () => wait === "waiting" };
+  function startAgain(args: string[]): void {
+    const image = app.isPackaged ? process.env.APPIMAGE : undefined;
+    if (!image) { app.relaunch({ args }); return; }
+    // why: app.relaunch starts from the program inside an AppImage's mount, which is gone before it can start anything
+    const waiter = spawn("/bin/sh", ["-c", WHEN_GONE, String(process.pid), image, ...args], { detached: true, stdio: "ignore" });
+    waiter.on("error", () => {});
+    waiter.unref();
+  }
+
+  return { hold, onSecondInstance, handover, relaunch, startCheck, callOffCheck, checking: () => !!checking, waiting: () => wait === "waiting" };
 }
 
 export type { createQuitFiles };
