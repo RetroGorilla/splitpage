@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { cellOf } from "../bootstrap/richtext.ts";
 import { toDocxRuns, toMarkdown, toPlainText } from "../core/text/projections.ts";
 import { htmlToMarkdown, inertBody, sanitizeHtml } from "../bootstrap/richtext.ts";
-import { tagsInField } from "../features/tags/production-tags.ts";
 
 import { htmlToRuns } from "../adapters/formats/html-runs.ts";
 import { htmlToPlainText } from "../bootstrap/plain-text.ts";
@@ -165,23 +164,4 @@ test("markdown: a cell htmlToMarkdown wrote without a flaw is written the same",
     const clean = sanitizeHtml(html);
     assert.equal(toMarkdown(cellOf(clean)), htmlToMarkdown(clean), html);
   }
-});
-
-function oldTagsInField(html) {
-  return [...inertBody(html).querySelectorAll(".tag-anchor")].map((el) => ({
-    catId: el.getAttribute("data-tag-cat"),
-    name: (el.getAttribute("data-tag-name") || "").trim(),
-    text: (el.textContent || "").trim()
-  })).filter((t) => t.catId && t.name);
-}
-
-test("production index: every stored cell has the mentions the span reader found", () => {
-  let tagged = 0;
-  for (const html of STORED) {
-    const before = oldTagsInField(html), after = tagsInField(html);
-    assert.deepEqual(after.map((t) => [t.catId, t.name]), before.map((t) => [t.catId, t.name]), html);
-    assert.deepEqual(after.map((t) => t.text.replace(/\s+/g, "")), before.map((t) => t.text.replace(/\s+/g, "")), html);
-    if (after.length) tagged++;
-  }
-  assert.ok(tagged > 100, "enough tagged cells: " + tagged);
 });

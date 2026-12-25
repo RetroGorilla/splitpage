@@ -94,7 +94,6 @@ test("E16's 85 named and 240 generated histories use the product offline notice"
   const groups = [namedHistories(), ...[2, 3].map(copies =>
     Array.from({ length: 120 }, (_, seed) => generatedHistory(seed, copies)))];
   assert.deepEqual(groups.map(group => group.length), [85, 120, 120]);
-  const differed = new Set(["text erase / offline 1", "sole segment narration / offline 0", "scene head / offline 0"]);
   const words: string[] = [];
   const summaries = groups.map(group => {
     let commands = 0, deliveries = 0, banners = 0, falseBanners = 0, hits = 0, misses = 0;
@@ -108,7 +107,6 @@ test("E16's 85 named and 240 generated histories use the product offline notice"
       misses += result.outcomes.filter(outcome => outcome.startsWith("miss/")).length;
       assert.deepEqual(result.failures, [], history.name);
       words.push(...result.words);
-      if (differed.has(history.name)) t.diagnostic(JSON.stringify([history.name, result.outcomes]));
     }
     return { commands, deliveries, banners, falseBanners, hits, misses };
   });

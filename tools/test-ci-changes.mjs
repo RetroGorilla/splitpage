@@ -75,7 +75,7 @@ for (const files of [["README.md"], ["src/features/rows/view.ts"], ["tests/core/
   eq(`the relay container smoke skips ${JSON.stringify(files)}`, needsRelayChecks(files), false);
 }
 
-for (const path of ["tests/collab/fixtures/projection-reference.json", "tests/collab/fixtures/projection/supplement.splitpage", "tests/collab/fixtures/projection/experiment-reference.json"]) {
+for (const path of ["tests/collab/fixtures/projection-reference.json", "tests/collab/fixtures/projection/supplement.splitpage", "tests/collab/fixtures/projection/special-keys.splitpage"]) {
   eq(`shared projection fixture ${path} runs root tests and skips app checks`, [needsChecks([path]), needsAppChecks([path])], [true, false]);
 }
 

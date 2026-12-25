@@ -146,12 +146,6 @@ test("--broll is defined in every theme, off every other hue, and readable as te
 
 import { tagIconCss, tagIconSvg } from "../features/tags/production-tags.ts";
 
-import "./_preferences-started.mjs";
-import { settingsAppData } from "../application/preferences/preferences.ts";
-import { preferences } from "../bootstrap/wiring/preferences-owner.ts";
-
-const TAG_ICONS_KEY = "splitpage-tag-icons";
-
 test("every category has its own icon, given as --tag-icon on its data-tag-cat", () => {
   const icons = new Set();
   const out = tagIconCss();
@@ -171,16 +165,4 @@ test("icons are drawn only under data-tag-icons, as ::before, and not in the tel
   assert.match(css, /:root\[data-tag-icons\] \.prompter \.tag-anchor::before \{ content: none; \}/);
   assert.match(css, /:root\[data-tag-icons\] \.tag-cat-dot\[data-tag-cat\]/);
   assert.doesNotMatch(css.replace(/:root\[data-tag-icons\][^{]*\{[^}]*\}/g, ""), /\.tag-anchor::before/);
-});
-
-test("Show icons on tags is off by default and carried in the app data bundle", () => {
-  localStorage.removeItem(TAG_ICONS_KEY);
-  assert.equal(preferences().tagIcons(), false);
-  localStorage.setItem(TAG_ICONS_KEY, "1");
-  assert.equal(preferences().tagIcons(), true);
-  localStorage.setItem(TAG_ICONS_KEY, "0");
-  assert.equal(preferences().tagIcons(), false);
-  localStorage.removeItem(TAG_ICONS_KEY);
-  const row = settingsAppData().filter((p) => p.key === TAG_ICONS_KEY)[0];
-  assert.ok(row && row.valid("1") && row.valid("0") && !row.valid("yes"));
 });

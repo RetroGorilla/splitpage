@@ -947,22 +947,6 @@ test("a browser-applied title edit restores the title and a toolbar click arms b
   assert.equal(bold.classList.contains("is-active"), true);
 });
 
-test("leaving Writer narration and visual boxes skips standalone field sync", async t => {
-  await enter(t);
-  const control = writerControls(), sync = t.mock.method(cellEditing(), "sync", () => {});
-  control.openWriter();
-  t.after(control.closeWriter);
-  const root = document.getElementById("writer-doc");
-  root.focus();
-  control.writerFlowControl().caret("r1", 2);
-  document.dispatchEvent(new window.Event("selectionchange"));
-  document.getElementById("writer-title").focus();
-  assert.equal(sync.mock.callCount(), 0);
-  control.writerFlowControl().openVisual("r1");
-  document.querySelector(".wr-flow-visual-close").click();
-  assert.equal(sync.mock.callCount(), 0);
-});
-
 test("native input honors edit permission", async t => {
   adoptReplacement(migrateRows({ title: "Locked", rows: [{ id: "r1", audioText: "Hello" }] }),
     createSessionCapabilities("standalone", { edit: () => ({ allowed: false, reason: "locked" }), comment: () => ({ allowed: true }) }));

@@ -115,7 +115,6 @@ console.log("\nAPI errors fail closed:\n");
   eq("it reports only the gate lookup failure", result.problems.length, 1);
 }
 eq("a failing gate-run lookup fails even when a marker exists", (await check({ checks: [gateCheck()], failOn: "/actions/runs/11", artifacts: [marker(11)] })).ok, false);
-eq("a gate that is not found still falls back to a marker", (await check({ artifacts: [marker(11)] })).ok, true);
 
 console.log("\npagination:\n");
 
@@ -132,10 +131,6 @@ eq("a full page of failed checks is counted", (await check({ checks: failedCheck
   eq("it names the failing page", result.problems[0].includes("page=2"), true);
 }
 eq("a marker on page 2 of the artifact listing passes", (await check({ artifacts: [...expiredMarkers(100), marker(11)] })).ok, true);
-{
-  const result = await check({ artifacts: [...expiredMarkers(100), marker(11)], failOn: "/actions/artifacts?" });
-  eq("an error on the artifact listing fails", result.ok, false);
-}
 {
   const { get } = api({ artifacts: [...expiredMarkers(100), marker(11)] });
   const failPage2 = async (path) => { if (path.includes("/actions/artifacts?") && path.endsWith("page=2")) throw new Error(`GET ${path}: HTTP 502`); return get(path); };

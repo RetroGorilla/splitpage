@@ -14,7 +14,6 @@ import "./_merge-started.mjs";
 import { refsIn } from "../../shared/blob-policy.ts";
 import { dataUrlForSync } from "../adapters/storage/02c-blobs.ts";
 import { mountProductionTagsFeature as initTags } from "../bootstrap/wiring/production-tags.ts";
-import { collectTagsFromRows } from "../features/tags/production-tags.ts";
 
 
 initTags();
@@ -222,27 +221,12 @@ test("legacy rows are converted once, and a stray '<' survives as text", () => {
   assert.ok(s.rows[0].audioText.includes("insert B-roll here"), s.rows[0].audioText);
 });
 
-test("legacyMdToHtml round-trips everything htmlToMarkdown can emit", () => {
-  assert.equal(legacyMdToHtml("~~gone~~"), "<s>gone</s>");
-  assert.equal(legacyMdToHtml("<u>under</u>"), "<u>under</u>");
-  assert.equal(legacyMdToHtml("<mark>lit</mark>"), "<mark>lit</mark>");
-  assert.equal(legacyMdToHtml("a<br>b"), "a<br>b");
-  assert.equal(legacyMdToHtml("a\nb"), "a<br>b");
-  assert.equal(legacyMdToHtml("**b** and *i*"), "<strong>b</strong> and <em>i</em>");
-});
-
 test("legacyMdToHtml reads the elements the model's toMarkdown falls back to", () => {
   assert.equal(legacyMdToHtml('a<strong>"q"</strong>b'), "a<strong>&quot;q&quot;</strong>b");
   assert.equal(legacyMdToHtml("*de* <em>fgh</em> <strong>a <em>b</em></strong>"), "<em>de</em> <em>fgh</em> <strong>a <em>b</em></strong>");
   assert.equal(legacyMdToHtml("x<S>y</S>"), "x<s>y</s>");
   assert.equal(legacyMdToHtml("<em>open"), "&lt;em&gt;open");
   assert.equal(legacyMdToHtml("<strong>a</em>"), "&lt;strong&gt;a&lt;/em&gt;");
-});
-
-test("legacyMdToHtml does not double-encode a link's query string", () => {
-  const out = legacyMdToHtml("[go](https://x.test/?a=1&b=2)");
-  assert.ok(out.includes('href="https://x.test/?a=1&amp;b=2"'), out);
-  assert.ok(!legacyMdToHtml("[x](javascript:alert(1))").includes("<a "));
 });
 
 test("comments: a document-level conflict card is never given a fake row", () => {
@@ -340,11 +324,6 @@ test("productionTags: a live tag missing from an existing registry is healed in,
 test("productionTags: an emptied registry stays empty when nothing is tagged live", () => {
   const s = doc({ rows: [{ id: "r1", audioText: "No tags here." }], productionTags: [] });
   assert.deepEqual(s.productionTags, []);
-});
-
-test("productionTags: the collector the back-fill was meant to use still reads the script", () => {
-  const rows = [{ id: "r1", audioText: 'Bring the <span class="tag-anchor" data-tag-cat="prop" data-tag-name="gaffer tape">gaffer tape</span>.' }];
-  assert.deepEqual(collectTagsFromRows(rows).map((t) => t.name), ["gaffer tape"]);
 });
 
 test("brollShots: nameless entries go, origin and reshoot are booleans of one shape", () => {

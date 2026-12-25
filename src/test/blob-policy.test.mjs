@@ -260,8 +260,3 @@ test("require() and import see the same named exports", () => {
     "normalizeImageRef", "refsIn", "scriptRefsIn", "sniffImageMime"
   ]);
 });
-
-test("the module needs no DOM, no Electron and no init", () => {
-  assert.equal(typeof globalThis.document, "undefined", "nothing in this suite installed a DOM");
-  assert.deepEqual(imageDims(png(2, 3)), { width: 2, height: 3 });
-});

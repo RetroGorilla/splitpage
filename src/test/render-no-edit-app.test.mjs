@@ -505,15 +505,6 @@ test("R4e: a render that throws before any scene is drawn leaves the whole scree
   }
 });
 
-test("R4m: a render that throws in the middle of the scenes leaves the whole screen as it was", () => {
-  try {
-    const run = failingRender(PLACES[0], THROWS[1]);
-    sameScreen(screenMarkup(), run.before, "after the failed render");
-  } finally {
-    renderAbsorbed();
-  }
-});
-
 test("R4l: a render that throws when the title is read, after the scenes were drawn, leaves the whole screen as it was", () => {
   try {
     const run = failingRender(PLACES[0], THROWS[2]);

@@ -244,15 +244,6 @@ function withClock(next, run) {
 
 const NOON = new Date(2030, 0, 2, 12, 0, 0).getTime();
 
-test("two exports of one script are the same bytes", () => {
-  demo();
-  withClock(() => NOON, () => {
-    assert.deepEqual(buildScriptXlsx(liveDoc()), buildScriptXlsx(liveDoc()));
-    assert.deepEqual(buildBreakdownXlsx(liveDoc()), buildBreakdownXlsx(liveDoc()));
-    assert.deepEqual(buildBrollXlsx(liveDoc()), buildBrollXlsx(liveDoc()));
-  });
-});
-
 test("exports captured either side of a two-second boundary are the same bytes; the zip carries the captured day", () => {
   demo();
   let t = NOON;

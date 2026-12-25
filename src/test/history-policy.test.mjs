@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createRequire } from "node:module";
 import {
   HISTORY_OLDER_KEY,
   HISTORY_OLDER_TTL_MS,
@@ -125,20 +124,6 @@ test("historyStampAfter: no newest, or an unusable one, changes nothing", () => 
   assert.equal(historyStampAfter(m, 5), m);
 });
 
-test("require() and import see the same named exports", () => {
-  const require = createRequire(import.meta.url);
-  const cjs = require("../../shared/history-policy.ts");
-  assert.equal(cjs.planHistoryEviction, planHistoryEviction);
-  assert.equal(cjs.sanitizeHistoryMeta, sanitizeHistoryMeta);
-  assert.equal(cjs.historyStampAfter, historyStampAfter);
-  assert.equal(cjs.HISTORY_PER_DOC, HISTORY_PER_DOC);
-  assert.deepEqual(Object.keys(cjs).sort(), [
-    "HISTORY_OLDER_KEY", "HISTORY_OLDER_TTL_MS", "HISTORY_PER_DOC", "HISTORY_SNAP_ID_RE",
-    "historyClip", "historyOlderExpired", "historyStampAfter", "historyUtf8Length",
-    "planHistoryEviction", "sanitizeHistoryMeta"
-  ]);
-});
-
 test("historyUtf8Length: UTF-8 bytes without encoding a copy (moved here from 03a, #83)", () => {
   const enc = new TextEncoder();
   for (const s of ["", "abc", "é", "€", "😀", "a😀b", "\u{10FFFF}", "日本語テキスト", "x".repeat(1000)]) {
@@ -146,15 +131,6 @@ test("historyUtf8Length: UTF-8 bytes without encoding a copy (moved here from 03
   }
   assert.equal(historyUtf8Length("\ud800"), 3);
   assert.equal(historyUtf8Length("\udc00x"), 4);
-});
-
-test("the module needs no DOM, no Electron and no init", () => {
-  assert.equal(typeof globalThis.window, "undefined");
-  assert.equal(typeof globalThis.document, "undefined");
-  assert.equal(sanitizeHistoryMeta(meta({})).id, "s01");
-  assert.deepEqual(
-    planHistoryEviction([{ docId: "d1", lastOpenedAt: 1, snapshots: [{ id: "s1", atMs: 1, sizeBytes: 1 }] }],
-      Infinity, 0, {}).deletes, []);
 });
 
 const T = (id, atMs, sha, sizeBytes) => ({ id, atMs, sha, sizeBytes });

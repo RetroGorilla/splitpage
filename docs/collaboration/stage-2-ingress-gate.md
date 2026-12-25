@@ -331,7 +331,7 @@ anyway, because the session already listens for updates to send. No text is read
 `ingress-gate-generator.test.ts` places arrivals at random at the top, inside
 notifications and inside the drain, with callbacks that throw, and checks each announced
 revision against the same arrivals applied one by one. `tests/collab/ingress-gate-mutants.json`
-holds nine deliberate defects, listed in `tests/collab/mutants.md`. The trial replica's cases
+holds nine deliberate defects, originally listed in `tests/collab/mutants.md` (now in git history). The trial replica's cases
 are in `tests/adapters/collab/trial-replica.test.ts`, with its session lifetime in
 `tests/bootstrap/shared-switch.test.ts`. `tests/collab/trial-replica-mutants.json` holds its
 twenty-two deliberate defects.

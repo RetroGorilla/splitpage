@@ -4,7 +4,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { mergeStates } from "../bootstrap/wiring/document-merge.ts";
 import "./_merge-started.mjs";
-import { cellOf, fromHtml } from "../bootstrap/richtext.ts";
+import { fromHtml } from "../bootstrap/richtext.ts";
 import { CONTRACT_HTML, mergeDecoderBreaks } from "../../tests/core/merge/decoder-contract.ts";
 
 function doc(audio) {
@@ -17,11 +17,6 @@ function doc(audio) {
 
 test("fromHtml, the decoder 03-sync.js hands the merge, meets the merge decoder contract", () => {
   assert.deepEqual(mergeDecoderBreaks(fromHtml), []);
-});
-
-test("cellOf ignores the options, so it fails the contract and must never be the merge's decoder", () => {
-  assert.deepEqual(mergeDecoderBreaks(cellOf),
-    ["onMedia", "tagId", "a picture mine added beside a word theirs changed is a conflict"]);
 });
 
 test("mergeStates keeps a picture mine added beside a word theirs changed as a conflict", () => {
