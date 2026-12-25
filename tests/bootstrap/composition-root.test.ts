@@ -97,6 +97,11 @@ test("the composition root mounts the owners and features in the pinned order", 
   assert.deepEqual(mountCalls(readFileSync(join(REPO, COMPOSITION_ROOT), "utf8")), MOUNT_ORDER);
 });
 
+test("the mount-order reader lists each call in the started block in order", () => {
+  const text = "x();\nif (wiring) {\n  b();\n  var s = a();\n  c(wiring.d);\n}\n";
+  assert.deepEqual(mountCalls(text), ["b", "a", "c"]);
+});
+
 test("no production module imports the composition root", () => {
   const files = listRepoFiles(REPO) as readonly string[];
   const fileSet = new Set(files);

@@ -8,8 +8,8 @@ The list was made on 24 December 2026 from failed CI runs and local test runs
 of the 30 days before it. A file is listed only when a second reading of the
 failure and of the commit that ended it agreed that the code was wrong, not the
 test. GitHub had kept CI runs only from 21 December, so the earlier weeks rest on
-local runs alone. A commit marked "branch"
-is not on `main`: the work reached it in another form. A test that is missing here has not been shown to be useless.
+local runs alone. A commit marked "(branch)" is not on `main` itself. A test that
+is missing here has not been shown to be useless.
 
 | Test | What it caught | Commit |
 | --- | --- | --- |

@@ -8,7 +8,7 @@ runs:
       uses: actions/cache@v6
       with:
         path: ~/.local/share/fonts/splitpage
-        key: print-fonts-ubuntu-24.04-1
+        key: print-fonts-ubuntu-24.04-${{ hashFiles('.github/actions/print-fonts/action.yml') }}
 
     - name: Download the fonts
       if: steps.fonts.outputs.cache-hit != 'true'
