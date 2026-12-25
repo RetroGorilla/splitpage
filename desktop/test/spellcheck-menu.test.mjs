@@ -1,5 +1,6 @@
 import { stripTypeScriptTypes } from "node:module";
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -26,9 +27,6 @@ function functionBody(src, name) {
 }
 
 const createTabWindow = functionBody(MAIN, "createTabWindow");
-
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
 
 test("the tab strip's webContents (createTabWindow) gets no context-menu handler", () => {
   assert.doesNotMatch(createTabWindow, /context-menu/);
@@ -100,20 +98,3 @@ test("an empty menu never pops up", () => {
   contextMenus.popup(menu({ mediaType: "image" }).template);
   assert.deepEqual(built, []);
 });
-
-const failures = [];
-for (const c of cases) {
-  try {
-    await c.fn();
-    console.log(`ok   - ${c.name}`);
-  } catch (err) {
-    failures.push(c.name);
-    console.log(`FAIL - ${c.name}\n       ${String((err && err.stack) || err).split("\n").slice(0, 6).join("\n       ")}`);
-  }
-}
-
-if (failures.length) {
-  console.log(`\n${failures.length} FAILED of ${cases.length}`);
-  process.exit(1);
-}
-console.log(`\nALL PASS (${cases.length} cases)`);
