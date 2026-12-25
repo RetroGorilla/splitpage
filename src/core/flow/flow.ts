@@ -420,24 +420,13 @@ export function startParagraph(doc: FlowDoc, pos: FlowPos, ports: FlowPorts): Fl
       rows[index + 1] = withFlag(nextInParagraph);
       return edit(doc, rows, caretAt(beatPos(nextInParagraph.id, 0)));
     }
-    const fresh = blankRow(ports.newId(), true);
-    const rows = doc.rows.slice();
-    rows.splice(index + 1, 0, fresh);
-    ports.trace?.create(fresh, rows, index + 1, doc.sections);
-    return edit(doc, rows, caretAt(beatPos(fresh.id, 0)));
+    return blankAfter(doc, index, ports, true);
   }
   if (pos.offset === 0) {
+    if (startsParagraph(doc, index)) return blankBefore(doc, index, pos, ports, withFlag);
     const rows = doc.rows.slice();
-    if (!startsParagraph(doc, index)) {
-      rows[index] = withFlag(row);
-      return edit(doc, rows, caretAt(pos));
-    }
-    const fresh = blankRow(ports.newId(), !!row.paragraphStart);
     rows[index] = withFlag(row);
-    rows.splice(index, 0, fresh);
-    const sections = scenesOf(doc).map(scene => scene.firstSceneId === row.id ? withSceneFirstBeat(scene, fresh.id) : scene);
-    ports.trace?.create(fresh, rows, index, sections);
-    return edit(doc, rows, caretAt(pos), { sections: sections.length ? sections : undefined });
+    return edit(doc, rows, caretAt(pos));
   }
   return splitBeat(doc, index, pos.offset, true, ports);
 }
@@ -462,29 +451,23 @@ export function startBeat(doc: FlowDoc, pos: FlowPos, ports: FlowPorts): FlowOut
   const len = cellLength(ports.cells(row.audioText));
   if (!len) return null;
   if (pos.offset === 0) return null;
-  if (pos.offset >= len) {
-    const fresh = blankRow(ports.newId(), false);
-    const rows = doc.rows.slice();
-    rows.splice(index + 1, 0, fresh);
-    ports.trace?.create(fresh, rows, index + 1, doc.sections);
-    return edit(doc, rows, caretAt(beatPos(fresh.id, 0)));
-  }
+  if (pos.offset >= len) return blankAfter(doc, index, ports);
   return splitBeat(doc, index, pos.offset, false, ports);
 }
 
-function blankAfter(doc: FlowDoc, index: number, ports: FlowPorts): FlowEdit {
-  const fresh = blankRow(ports.newId(), false);
+function blankAfter(doc: FlowDoc, index: number, ports: FlowPorts, flag = false): FlowEdit {
+  const fresh = blankRow(ports.newId(), flag);
   const rows = doc.rows.slice();
   rows.splice(index + 1, 0, fresh);
   ports.trace?.create(fresh, rows, index + 1, doc.sections);
   return edit(doc, rows, caretAt(beatPos(fresh.id, 0)));
 }
 
-function blankBefore(doc: FlowDoc, index: number, pos: FlowPos, ports: FlowPorts): FlowEdit {
+function blankBefore(doc: FlowDoc, index: number, pos: FlowPos, ports: FlowPorts, mark = withoutFlag): FlowEdit {
   const row = doc.rows[index] as FlowRow;
   const fresh = blankRow(ports.newId(), !!row.paragraphStart);
   const rows = doc.rows.slice();
-  rows[index] = withoutFlag(row);
+  rows[index] = mark(row);
   rows.splice(index, 0, fresh);
   const sections = scenesOf(doc).map(scene => scene.firstSceneId === row.id ? withSceneFirstBeat(scene, fresh.id) : scene);
   ports.trace?.create(fresh, rows, index, sections);
