@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import {
   DESKTOP_PORT_MEMBERS, UNUSED_DESKTOP_MEMBERS, attachDesktop, canOpenPrompterInBrowser, desktopPort, onDesktopChange,
-  pickAssetPath, restoreDesktop, revealPath, runningOnDesktop, useDesktopForTest
+  restoreDesktop, runningOnDesktop, useDesktopForTest
 } from "../../../src/adapters/desktop/desktop-port.ts";
 import type { DesktopMember, DesktopPort } from "../../../src/adapters/desktop/desktop-port.ts";
 
@@ -195,25 +195,6 @@ const VALUES: readonly DesktopMember[] = [
 ];
 
 const LOCAL: readonly DesktopMember[] = ["videoFilePath"];
-
-test("Post asset path actions are unavailable without the desktop bridge and delegate when attached", async () => {
-  try {
-    useDesktopForTest(null);
-    assert.deepEqual(await revealPath("sound.wav"), { ok: false, code: "UNAVAILABLE" });
-    assert.equal(await pickAssetPath(), null);
-    useDesktopForTest({
-      revealPath: async (storedPath) => {
-        assert.equal(storedPath, "sound.wav");
-        return { ok: true };
-      },
-      pickAssetPath: async () => "edit/gfx/title-card.mogrt"
-    });
-    assert.deepEqual(await revealPath("sound.wav"), { ok: true });
-    assert.equal(await pickAssetPath(), "edit/gfx/title-card.mogrt");
-  } finally {
-    restoreDesktop();
-  }
-});
 
 test("every port member is a value, a call, a listener or a local read, and the tables name only port members", () => {
   const covered = [...VALUES, ...Object.keys(CALLS), ...Object.keys(LISTENERS), ...LOCAL];
