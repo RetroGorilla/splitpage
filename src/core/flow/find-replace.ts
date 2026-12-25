@@ -1,4 +1,5 @@
-import { beatPos, caretAt, normalizedSections, replaceMatch } from "./flow.ts";
+import { normalizeScenes } from "../document/scenes.ts";
+import { beatPos, caretAt, replaceMatch } from "./flow.ts";
 import type { FlowDoc, FlowEdit, FlowOutcome, FlowPorts, FlowRange } from "./flow.ts";
 import { clampRange, deleteRange, replaceText, sliceCell } from "../text/edits.ts";
 import { cellLength } from "../text/runs.ts";
@@ -26,7 +27,7 @@ export function replaceFlowMatches(doc: FlowDoc, matches: readonly FlowReplaceme
       const html = toHtml(next);
       result = {
         rows: current.rows.map(item => item.id === row.id ? { ...item, visualText: html } : item),
-        sections: normalizedSections(current.sections),
+        sections: normalizeScenes(current.sections),
         removedComments: [],
         selection: caretAt(beatPos(row.id, 0))
       };

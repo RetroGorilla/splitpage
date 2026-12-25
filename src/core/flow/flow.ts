@@ -439,19 +439,6 @@ function splitBeat(doc: FlowDoc, index: number, offset: number, flag: boolean, p
   return edit(doc, rows, caretAt(beatPos(fresh.id, 0)));
 }
 
-export function startBeat(doc: FlowDoc, pos: FlowPos, ports: FlowPorts): FlowOutcome {
-  if (ports.operations) return describeFlow(doc, ports, traced => startBeat(doc, pos, traced));
-  if (pos.kind !== "beat") return null;
-  const index = indexOfRow(doc, pos.rowId);
-  const row = doc.rows[index];
-  if (!row) return null;
-  const len = cellLength(ports.cells(row.audioText));
-  if (!len) return null;
-  if (pos.offset === 0) return null;
-  if (pos.offset >= len) return blankAfter(doc, index, ports);
-  return splitBeat(doc, index, pos.offset, false, ports);
-}
-
 function blankAfter(doc: FlowDoc, index: number, ports: FlowPorts, flag = false): FlowEdit {
   const fresh = blankRow(ports.newId(), flag);
   const rows = doc.rows.slice();
@@ -913,10 +900,6 @@ export function replaceMatch(doc: FlowDoc, range: FlowRange, text: string, ports
   return edit(doc, rows, caretAt(beatPos(from.rowId, from.offset + text.length)));
 }
 
-export function normalizedSections(value: unknown): readonly DocumentScene[] | undefined {
-  return normalizeScenes(value);
-}
-
 export function stepFrom(doc: FlowDoc, rowId: string, forward: boolean, ports: FlowPorts): FlowPos | null {
   const index = indexOfRow(doc, rowId);
   const shape = { rows: doc.rows, sections: doc.sections };
@@ -1041,25 +1024,9 @@ export function selectionToOwnBeat(doc: FlowDoc, range: FlowRange, ports: FlowPo
   return edit(doc, rows, { anchor: beatPos(chosen.id, 0), head: beatPos(chosen.id, cellLength(middle)) }, { sections: sections.length ? sections : undefined });
 }
 
-export function replaceAll(doc: FlowDoc, needle: string, text: string, matchCase: boolean, ports: FlowPorts): FlowOutcome {
-  if (ports.operations) return describeFlow(doc, ports, traced => replaceAll(doc, needle, text, matchCase, traced));
-  let current = doc;
-  let last: FlowEdit | null = null;
-  const matches = findInFlow(doc, needle, matchCase, ports);
-  for (let index = matches.length - 1; index >= 0; index--) {
-    const result = replaceMatch(current, (matches[index] as FlowMatch).range, text, ports);
-    if (result && "refused" in result) return result;
-    if (isEdit(result)) {
-      last = result;
-      current = afterEdit(current, result);
-    }
-  }
-  return last ? { ...last, notice: "Replaced " + matches.length + (matches.length === 1 ? " match" : " matches") } : null;
-}
-
 export function sentenceParagraphs(doc: FlowDoc, ports: FlowPorts): readonly FlowRow[] & { readonly ops?: readonly SharedOperation[] } {
   if (ports.operations) {
-    const described = describeFlow(doc, ports, traced => ({ rows: sentenceParagraphs(doc, traced), sections: normalizedSections(doc.sections), ops: [] as readonly SharedOperation[] }));
+    const described = describeFlow(doc, ports, traced => ({ rows: sentenceParagraphs(doc, traced), sections: normalizeScenes(doc.sections), ops: [] as readonly SharedOperation[] }));
     return Object.assign(described.rows.slice(), { ops: described.ops });
   }
   if (doc.rows.some(row => row.paragraphStart)) return doc.rows;
@@ -1129,7 +1096,6 @@ export function insertBeats(doc: FlowDoc, pos: FlowPos, beats: readonly FlowRow[
   placed[0] = boundary ? withFlag(placed[0] as FlowRow) : withoutFlag(placed[0] as FlowRow);
   rows.splice(index, 0, ...placed);
   if (ports.trace) for (const row of placed.slice().reverse()) {
-    if (ports.trace.moving.has(row.id)) continue;
     ports.trace.create({ ...row, audioText: "" }, rows, rows.indexOf(row), sections);
     ports.trace.insert(row.id, [], 0, ports.cells(row.audioText));
     if (ports.cells(row.visualText).length) ports.trace.emit({ kind: "record-create", target: { collection: "visuals", record: flowIdentity(row.id + ":visual") },
@@ -1141,34 +1107,6 @@ export function insertBeats(doc: FlowDoc, pos: FlowPos, beats: readonly FlowRow[
   const first = placed[0] as FlowRow, last = placed[placed.length - 1] as FlowRow;
   return edit(doc, rows, { anchor: beatPos(first.id, 0), head: beatPos(last.id, cellLength(ports.cells(last.audioText))) },
     { sections: sections.length ? sections : undefined });
-}
-
-export function moveBeats(doc: FlowDoc, rowIds: readonly string[], pos: FlowPos, ports: FlowPorts): FlowOutcome {
-  if (ports.operations) return describeFlow(doc, ports, traced => moveBeats(doc, rowIds, pos, traced));
-  const wanted = new Set(rowIds);
-  if (!wanted.size || (pos.kind === "beat" && wanted.has(pos.rowId))) return null;
-  const beats = doc.rows.filter(row => wanted.has(row.id));
-  if (beats.length !== wanted.size) return null;
-  const firstIndex = indexOfRow(doc, (beats[0] as FlowRow).id);
-  const lastIndex = indexOfRow(doc, (beats[beats.length - 1] as FlowRow).id);
-  if (lastIndex - firstIndex + 1 !== beats.length) return { refused: "Move consecutive beats together." };
-  const rows = doc.rows.filter(row => !wanted.has(row.id));
-  const follower = rows[firstIndex];
-  const movedStart = beats.some((_, offset) => startsParagraph(doc, firstIndex + offset));
-  if (follower && movedStart && !startsParagraph(doc, lastIndex + 1)) rows[firstIndex] = withFlag(follower);
-  const sections = scenesAfterRemoval({ rows: doc.rows, sections: doc.sections }, wanted);
-  const detached: FlowDoc = { ...doc, rows, sections };
-  if (ports.trace) for (const row of beats) ports.trace.moving.add(row.id);
-  const result = insertBeats(detached, pos, beats, ports);
-  if (ports.trace && result && "rows" in result) {
-    for (const scene of scenesOf(doc)) if (!result.sections?.some(item => item.id === scene.id)) ports.trace.emit({ kind: "heading-remove",
-      heading: flowIdentity(scene.id), observed: ports.trace.span(scene.id, 0, scene.name.length, "heading"), newBeat: null, nextBeat: null });
-    const first = result.rows.findIndex(row => row.id === beats[0]?.id), last = first + beats.length - 1;
-    ports.trace.emit({ kind: "segment-move", segments: beats.map(row => flowIdentity(row.id)), observedOrder: doc.rows.map(row => flowIdentity(row.id)),
-      at: { left: first ? flowIdentity((result.rows[first - 1] as FlowRow).id) : null, right: result.rows[last + 1] ? flowIdentity((result.rows[last + 1] as FlowRow).id) : null, affinity: "before" } });
-    for (const row of result.rows) if (wanted.has(row.id)) ports.trace.normalizedMove(row);
-  }
-  return result;
 }
 
 export interface FlowClipboardSlice {

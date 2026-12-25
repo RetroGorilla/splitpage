@@ -1,13 +1,12 @@
-import { cleanMarks, tagNameOf } from "../../../core/text/runs.ts";
+import * as Y from "yjs";
 import { writeGallery } from "./gallery.ts";
-import { createFormat4Text } from "./runtime.ts";
 import type { Format4Text } from "./runtime.ts";
 import { foldGallerySlots, galleryJoinRefusal } from "../../../core/document/gallery.ts";
 import type { Slot } from "../../../core/document/gallery.ts";
 import { OPENING_SCENE_NAME } from "../../../core/document/scenes.ts";
 import type { NativeDeltaItem } from "../native/inline.ts";
 import { ROW_STATUS_IDS } from "../../../core/document/timing.ts";
-import { nativeBlockOf, nativeItemLength, nativeJoinedKeys, nativeTextAllowed, nativeUnitCounts } from "../native/inline.ts";
+import { nativeItemLength, nativeJoinedKeys, nativeTextAllowed } from "../native/inline.ts";
 import { beatKey, headingKey, orderEntry } from "./order.ts";
 import { encodeNativeValue, nativeFieldKey, nativeWellFormed } from "../native/values.ts";
 import { get, visible, readSingleBeat, runs } from "./reader.ts";
@@ -70,10 +69,10 @@ export function allocate(
 ) {
   s.doc.transact(() => {
     for (const id of ids) {
-      s.roots.visuals.set(id, createFormat4Text());
+      s.roots.visuals.set(id, new Y.Text());
       set(s, beatKey(id), "removed", true);
       if (roll) {
-        const text = createFormat4Text();
+        const text = new Y.Text();
         s.roots.narration.set("roll/" + id, text);
         text.insertEmbed(0, { b: id }, {});
       }
@@ -88,7 +87,7 @@ function materialize(s: Format4Session, id: string): StrandSpan[] {
   let key;
   do key = "rescue" + s.doc.clientID + "-" + ++s.rescueCounter + "/" + id;
   while (s.roots.narration.has(key));
-  const text = createFormat4Text();
+  const text = new Y.Text();
   s.doc.transact(() => s.roots.narration.set(key, text), ALLOC);
   return [{ text, key, id, start: 1, end: 1, marker: 0, delta: [] }];
 }
@@ -128,23 +127,6 @@ function edit(
   }, LOCAL);
   return true;
 }
-function validAttributes(attrs: Record<string, unknown>) {
-  if (!attrs || typeof attrs !== "object" || Array.isArray(attrs)) return false;
-  let links = 0;
-  return Object.entries(attrs).every(([key, value]) => {
-    if ((value !== true && value !== null) || !nativeWellFormed(key)) return false;
-    if (["b", "i", "u", "s", "hl", "dir", "cue"].includes(key)) return true;
-    const id = key.slice(2);
-    if (!id) return false;
-    if (key.startsWith("c:")) return cleanMarks({ cmt: [id] }).cmt?.[0] === id;
-    if (key.startsWith("l:")) return cleanMarks({ href: id }).href === id && (!value || ++links === 1);
-    if (!key.startsWith("t:")) return false;
-    const [tag, suffix, extra] = id.split("\u001f");
-    return !!tag && !!tagNameOf(tag) && cleanMarks({ tag }).tag === tag && extra === undefined &&
-      (suffix === undefined || /^[a-z0-9]+\.[a-z0-9]+$/.test(suffix));
-  });
-}
-
 export function insertText(
   s: Format4Session,
   id: string,
@@ -153,12 +135,7 @@ export function insertText(
   attrs: NativeDeltaItem["attributes"] = {},
   field: Format4Field = "narration",
 ) {
-  if (!value || !validAttributes(attrs)) return false;
-  if (typeof value === "string") {
-    if (!nativeTextAllowed(value)) return false;
-  } else if (nativeBlockOf(value) || nativeUnitCounts([{ insert: value, attributes: attrs }]).hidden) {
-    return false;
-  }
+  if (!value) return false;
   return edit(s, id, index, 0, field, (t, i) => put(t, i, value, attrs));
 }
 export function deleteText(
@@ -178,7 +155,7 @@ export function formatRange(
   attrs: Record<string, unknown>,
   field: Format4Field = "narration",
 ) {
-  return len > 0 && validAttributes(attrs) && edit(s, id, index, len, field, (t, i, n) => t.format(i, n, { ...attrs }));
+  return len > 0 && edit(s, id, index, len, field, (t, i, n) => t.format(i, n, { ...attrs }));
 }
 function validIds(s: Format4Session, ids: readonly string[]) {
   return (
@@ -215,60 +192,6 @@ export function splitBeat(s: Format4Session, id: string, at: number, next: strin
     if (para) set(s, beatKey(next), "paraStart", true);
     rescue(s, id);
     rescue(s, next);
-  });
-}
-export function assignVisual(
-  s: Format4Session,
-  id: string,
-  from: number,
-  to: number,
-  label: string,
-  newId: () => string,
-) {
-  const slot = s.order.winner.get(beatKey(id)),
-    row = readSingleBeat(s, id),
-    spans = s.spans.get(id),
-    len = size(spans);
-  if (
-    !slot ||
-    !row ||
-    !Number.isInteger(from) ||
-    !Number.isInteger(to) ||
-    from < 0 ||
-    from > to ||
-    to > len ||
-    !validCut(delta(spans), from) ||
-    !validCut(delta(spans), to) ||
-    !nativeWellFormed(label) ||
-    !nativeTextAllowed(label)
-  )
-    return false;
-  if (!from && to === len)
-    return structure(s, () => {
-      const v = visual(s, id);
-      if (v.length) v.delete(0, v.length);
-      put(v, 0, label);
-      rescue(s, id);
-    });
-  const chosen = newId(),
-    ids = [chosen],
-    cuts: { offset: number; id: string }[] = [];
-  if (from) cuts.push({ offset: from, id: chosen });
-  if (to < len) {
-    const tail = from ? newId() : id;
-    if (from) ids.push(tail);
-    cuts.push({ offset: to, id: tail });
-  }
-  if (!validIds(s, ids)) return false;
-  allocate(s, { index: slot.index + Number(from > 0) }, ids, false, slot);
-  return structure(s, () => {
-    partition(spans, from ? id : chosen, cuts);
-    if (!from && row.paraStart) {
-      set(s, beatKey(chosen), "paraStart", true);
-      set(s, beatKey(id), "paraStart", false);
-    }
-    put(visual(s, chosen), 0, label);
-    for (const key of [id, ...ids]) rescue(s, key);
   });
 }
 function sharedGlueMarks(a: readonly StrandSpan[], b: readonly StrandSpan[]): NativeDeltaItem["attributes"] {
@@ -453,19 +376,11 @@ export function createHeading(s: Format4Session, id: string, name: string, targe
 function allocateHeading(s: Format4Session, id: string, name: string, index: number, preceding: string[] = []) {
   if (!id || !nativeWellFormed(id) || s.roots.headings.has(id) || !nativeWellFormed(name)) return false;
   s.doc.transact(() => {
-    s.roots.headings.set(id, createFormat4Text(name));
+    s.roots.headings.set(id, new Y.Text(name));
     s.roots.order.insert(index, [...preceding, orderEntry(headingKey(id))]);
     set(s, headingKey(id), "removed", true);
   }, ALLOC);
   return true;
-}
-export function renameHeading(s: Format4Session, id: string, name: string) {
-  const heading = s.roots.headings.get(id);
-  if (!heading || !visible(s, headingKey(id)) || !nativeWellFormed(name) || heading.toString() === name) return false;
-  return structure(s, () => {
-    heading.delete(0, heading.length);
-    put(heading, 0, name);
-  });
 }
 export function removeHeading(s: Format4Session, id: string, firstBeat?: string) {
   if (!s.roots.headings.has(id) || !visible(s, headingKey(id))) return false;
