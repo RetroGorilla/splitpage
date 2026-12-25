@@ -30,7 +30,7 @@ import type { CommonDocumentSession, DocumentView } from "../application/session
 import type { ChangeSet, SessionChange } from "../application/session/change-set.ts";
 import type { ValidatedDocument } from "../core/document/validated.ts";
 import type { ReportGalleryOverflow } from "../core/document/gallery.ts";
-import type { Capability, ReportPort, TimerPort, UndoPort } from "../application/session/ports.ts";
+import type { Capability, ReportPort, TimerPort } from "../application/session/ports.ts";
 import { createSessionCapabilities } from "../application/session/capabilities.ts";
 import type { Operations } from "../application/session/operation.ts";
 import { startPageEffects } from "./effects.ts";
@@ -44,9 +44,9 @@ import { shotHidingPorts, startShotHiding } from "./wiring/shot-hiding.ts";
 import { startMerge } from "./wiring/document-merge.ts";
 import type { LegacyMergePorts } from "./wiring/document-merge.ts";
 import { startRecovery } from "./wiring/recovery-owners.ts";
-import type { LegacyDraftPorts, LegacyRecoveryPorts } from "./wiring/recovery-owners.ts";
+import type { LegacyRecoveryPorts } from "./wiring/recovery-owners.ts";
 import { openBoxes, saveDestinations, startSaves } from "./wiring/save-owners.ts";
-import type { LegacyAutoSavePorts, LegacySaveDestination, LegacySavePorts } from "./wiring/save-owners.ts";
+import type { LegacySaveDestination, LegacySavePorts } from "./wiring/save-owners.ts";
 import { keepLeavingScript } from "./wiring/not-saved-copies.ts";
 import { settleBeforeCapture } from "./wiring/settle-document-input.ts";
 import { trySoloFormat4 } from "./wiring/solo-format4.ts";
@@ -128,206 +128,17 @@ export const WIRING_STEPS = Object.freeze([
 
 export type WiringStep = (typeof WIRING_STEPS)[number];
 
-const REQUIRED: readonly (readonly [keyof WiringDeps, "function" | "object"])[] = [
-  ["entry", "function"],
-  ["effects", "object"],
-  ["editorName", "function"],
-  ["refresh", "function"],
-  ["records", "function"],
-  ["saves", "function"],
-  ["destinations", "function"],
-  ["transitions", "object"],
-  ["sources", "function"],
-  ["merge", "function"],
-  ["recovery", "function"],
-  ["projectFiles", "function"],
-  ["keyTarget", "object"]
-];
-
-const OPTIONAL: readonly (readonly [keyof WiringDeps, "function" | "object"])[] = [
-  ["actions", "function"],
-  ["exporters", "function"],
-  ["undo", "object"],
-  ["timers", "object"],
-  ["report", "function"]
-];
-
 export type TransitionDeps = Omit<LegacyTransitionPorts, "live">;
 
-const TRANSITION_PORTS: { readonly [P in keyof TransitionDeps]: readonly (keyof TransitionDeps[P])[] } = {
-  destination: ["set", "confirm"],
-  identity: ["mint", "writtenOut", "markWrittenOut"],
-  history: ["keep"]
-};
-
-const SAVE_PORTS: readonly (keyof Omit<LegacySavePorts, "ownership" | "autosave" | "capability">)[] = ["destination", "keyOf", "obsolete"];
-
-const OWNERSHIP_PORTS: readonly (keyof Operations)[] = ["capture", "stillOwns"];
-
-const AUTOSAVE_PORTS: readonly (keyof LegacyAutoSavePorts)[] = ["enabledAtStart", "changed"];
-
-const UNDO_PORTS: readonly (keyof SessionUndoPorts)[] = ["adapter", "route"];
-
-const SESSION_EFFECTS: readonly (keyof SessionEffects)[] = ["dirty", "draft", "save", "edit", "attribute"];
-
-const TIMER_METHODS: readonly (keyof TimerPort)[] = ["now", "start", "stop"];
-
-const UNDO_ADAPTER_METHODS: readonly (keyof UndoPort)[] = ["adopt", "record", "absorbDisk", "absorbReload"];
-
-const KEY_TARGET_METHODS: readonly (keyof EventTarget)[] = ["addEventListener", "removeEventListener"];
-
-const ACTION_REGISTRY_METHODS: readonly (keyof ActionRegistry)[] = ["register", "has", "shortcuts", "view", "list", "invoke", "presentRefusals"];
-
-const RECOVERY_METHODS: readonly (keyof LegacyRecoveryPorts)[] = ["desktop", "sessionStorage", "localStorage", "internImage", "merge"];
-
-const DRAFT_METHODS: readonly (keyof LegacyDraftPorts)[] = ["flush", "noteChange"];
-
-const MERGE_METHODS: readonly (keyof LegacyMergePorts)[] = ["states", "entry", "isDocument", "cells", "snapshot", "current", "adopt", "documentId", "noteHistoryFrom", "armUndo", "setBase"];
-
-function present(value: unknown, kind: "function" | "object"): boolean {
-  return value !== null && typeof value === kind;
-}
-
-function lacking(given: unknown, methods: readonly string[]): string | null {
-  for (const method of methods) {
-    if (!present((given as Record<string, unknown>)[method], "function")) return method;
-  }
-  return null;
-}
-
-function checkedActions(registry: ActionRegistry | null | undefined): ActionRegistry {
-  if (!present(registry, "object")) throw new WiringError("action registry", "Wiring: the actions dependency returned no action registry");
-  const missing = lacking(registry, ACTION_REGISTRY_METHODS);
-  if (missing) throw new WiringError("action registry", "Wiring: the action registry has no " + missing + " function");
-  return registry as ActionRegistry;
-}
-
-function checkedExporters(drop: (() => void) | null | undefined): () => void {
-  if (!present(drop, "function")) throw new WiringError("built-in exporters", "Wiring: the exporters dependency returned no function to remove them");
-  return drop as () => void;
-}
-
-function checkedDestinations(list: readonly LegacySaveDestination[] | null | undefined): readonly LegacySaveDestination[] {
-  if (!Array.isArray(list)) throw new WiringError("save destinations", "Wiring: the destinations dependency returned no list of destinations");
-  return list as readonly LegacySaveDestination[];
-}
-
-function checkedSources(list: readonly LegacyDocumentSource[] | null | undefined): readonly LegacyDocumentSource[] {
-  if (!Array.isArray(list)) throw new WiringError("document sources", "Wiring: the sources dependency returned no list of sources");
-  return list as readonly LegacyDocumentSource[];
-}
-
-function registerSources(list: readonly LegacyDocumentSource[]): () => void {
-  const registry = documentSources();
+function registerAll<T>(list: readonly T[], register: (item: T) => () => void): () => void {
   const drops: (() => void)[] = [];
   try {
-    for (const source of list) drops.push(registry.register(source));
+    for (const item of list) drops.push(register(item));
   } catch (error) {
     drain(drops);
     throw error;
   }
   return () => { drain(drops); };
-}
-
-function registerDestinations(list: readonly LegacySaveDestination[]): () => void {
-  const registry = saveDestinations();
-  const drops: (() => void)[] = [];
-  try {
-    for (const destination of list) drops.push(registry.register(destination));
-  } catch (error) {
-    drain(drops);
-    throw error;
-  }
-  return () => { drain(drops); };
-}
-
-function checkedMerge(ports: LegacyMergePorts | null | undefined): LegacyMergePorts {
-  if (!ports || !present(ports, "object")) throw new WiringError("merge", "Wiring: the merge dependency returned no merge ports");
-  const missing = lacking(ports, MERGE_METHODS);
-  if (missing) throw new WiringError("merge", "Wiring: the merge dependency returned no " + missing + " function");
-  if (!present(ports.capability, "object")) throw new WiringError("merge", "Wiring: the merge dependency returned no capability port");
-  if (!present(ports.capability.merge, "function")) throw new WiringError("merge", "Wiring: the merge dependency's capability port has no merge function");
-  if (!present(ports.entryCapability, "object") || !present(ports.entryCapability.merge, "function")) throw new WiringError("merge", "Wiring: the merge dependency returned no entry capability port");
-  return ports;
-}
-
-function checkedRecovery(ports: LegacyRecoveryPorts | null | undefined): LegacyRecoveryPorts {
-  if (!ports || !present(ports, "object")) throw new WiringError("recovery", "Wiring: the recovery dependency returned no recovery ports");
-  const missing = lacking(ports, RECOVERY_METHODS);
-  if (missing) throw new WiringError("recovery", "Wiring: the recovery dependency returned no " + missing + " function");
-  if (!present(ports.drafts, "object")) throw new WiringError("recovery", "Wiring: the recovery dependency returned no draft ports");
-  const draft = lacking(ports.drafts, DRAFT_METHODS);
-  if (draft) throw new WiringError("recovery", "Wiring: the recovery dependency's draft ports have no " + draft + " function");
-  if (!present(ports.capability, "object")) throw new WiringError("recovery", "Wiring: the recovery dependency returned no capability port");
-  for (const method of ["stash", "merge"] as const) {
-    if (!present(ports.capability[method], "function")) {
-      throw new WiringError("recovery", "Wiring: the recovery dependency's capability port has no " + method + " function");
-    }
-  }
-  if (!present(ports.entryCapability, "object") || !present(ports.entryCapability.stash, "function") || !present(ports.entryCapability.merge, "function")) throw new WiringError("recovery", "Wiring: the recovery dependency returned no entry capability port");
-  return ports;
-}
-
-function checkedSaves(ports: LegacySavePorts | null | undefined): LegacySavePorts {
-  if (!present(ports, "object")) throw new WiringError("saves", "Wiring: the saves dependency returned no save ports");
-  const given = ports as unknown as Record<string, unknown>;
-  for (const port of SAVE_PORTS) {
-    if (!present(given[port], "function")) throw new WiringError("saves", "Wiring: the saves dependency returned no " + port + " port");
-  }
-  const capability = given["capability"];
-  if (!present(capability, "object")) throw new WiringError("saves", "Wiring: the saves dependency returned no capability port");
-  for (const method of ["saveDestinations", "autosave"] as const) {
-    if (!present((capability as Record<string, unknown>)[method], "function")) {
-      throw new WiringError("saves", "Wiring: the saves dependency's capability port has no " + method + " function");
-    }
-  }
-  const ownership = given["ownership"];
-  if (!present(ownership, "object")) throw new WiringError("saves", "Wiring: the saves dependency returned no ownership port");
-  for (const method of OWNERSHIP_PORTS) {
-    if (!present((ownership as Record<string, unknown>)[method], "function")) {
-      throw new WiringError("saves", "Wiring: the saves dependency's ownership port has no " + method + " function");
-    }
-  }
-  const autosave = given["autosave"];
-  if (!present(autosave, "object")) throw new WiringError("saves", "Wiring: the saves dependency returned no autosave port");
-  const missingAutoSave = lacking(autosave, AUTOSAVE_PORTS);
-  if (missingAutoSave) throw new WiringError("saves", "Wiring: the saves dependency's autosave port has no " + missingAutoSave + " function");
-  return ports as LegacySavePorts;
-}
-
-function validate(deps: WiringDeps | null | undefined): void {
-  if (!deps || typeof deps !== "object") throw new WiringError("dependencies", "Wiring: no dependencies were passed");
-  for (const [name, kind] of REQUIRED) {
-    if (!present(deps[name], kind)) throw new WiringError(name, "Wiring: the " + name + " dependency is missing");
-  }
-  for (const [name, kind] of OPTIONAL) {
-    if (deps[name] !== undefined && !present(deps[name], kind)) throw new WiringError(name, "Wiring: the " + name + " dependency is not a " + kind);
-  }
-  for (const effect of SESSION_EFFECTS) {
-    if (!present(deps.effects[effect], "function")) throw new WiringError("effects", "Wiring: the effects dependency has no " + effect + " effect");
-  }
-  for (const [port, methods] of Object.entries(TRANSITION_PORTS) as [keyof TransitionDeps, readonly string[]][]) {
-    const given: unknown = deps.transitions[port];
-    if (!present(given, "object")) throw new WiringError("transitions", "Wiring: the transitions dependency has no " + port + " port");
-    for (const method of methods) {
-      if (!present((given as Record<string, unknown>)[method], "function")) {
-        throw new WiringError("transitions", "Wiring: the transitions dependency's " + port + " port has no " + method + " function");
-      }
-    }
-  }
-  if (deps.undo) {
-    for (const port of UNDO_PORTS) {
-      if (!present(deps.undo[port], port === "adapter" ? "object" : "function")) throw new WiringError("undo", "Wiring: the undo dependency has no " + port + " port");
-    }
-    const missing = lacking(deps.undo.adapter, UNDO_ADAPTER_METHODS);
-    if (missing) throw new WiringError("undo", "Wiring: the undo dependency's adapter port has no " + missing + " function");
-  }
-  if (deps.timers) {
-    const missing = lacking(deps.timers, TIMER_METHODS);
-    if (missing) throw new WiringError("timers", "Wiring: the timers dependency has no " + missing + " function");
-  }
-  const missingKey = lacking(deps.keyTarget, KEY_TARGET_METHODS);
-  if (missingKey) throw new WiringError("keyTarget", "Wiring: the keyTarget dependency has no " + missingKey + " function");
 }
 
 const SYSTEM_TIMERS: TimerPort = Object.freeze({
@@ -400,7 +211,6 @@ export function wireLegacyApp(deps: Omit<WiringDeps, "editorName" | "projectFile
 }
 
 export function wireApp(deps: WiringDeps): Wiring {
-  validate(deps);
   const disposers: (() => void)[] = [stopScreenStateOwner];
   const build = <T>(step: WiringStep, construct: () => T, release: (built: T) => () => void): T => {
     try {
@@ -415,11 +225,11 @@ export function wireApp(deps: WiringDeps): Wiring {
   };
   build("location", () => startLocation(), (stop) => stop);
   build("page effects", () => startPageEffects(window), (stop) => stop);
-  const actions = build("action registry", () => checkedActions((deps.actions ?? createAppActions)()), installAppActions);
+  const actions = build("action registry", () => (deps.actions ?? createAppActions)(), installAppActions);
   build("export services", () => legacyExportServices(), installExportServices);
   build("project file services", () => deps.projectFiles(), installProjectFileServices);
   const exports = build("export registry", () => createExportRegistry(), installExportFormats);
-  build("built-in exporters", () => checkedExporters((deps.exporters ?? registerBuiltInExporters)(exports)), (drop) => drop);
+  build("built-in exporters", () => (deps.exporters ?? registerBuiltInExporters)(exports), (drop) => drop);
   build("undo", () => {
     const stop = startUndo(undoPorts());
     exposeTestHook("__undoTest", () => ({
@@ -451,12 +261,12 @@ export function wireApp(deps: WiringDeps): Wiring {
       throw error;
     }
   }, (stop) => stop);
-  build("saves", () => startSaves(checkedSaves(deps.saves({ capture: captureOperation, stillOwns, documentLifetime: saveDocumentLifetime })), deps.timers ?? SYSTEM_TIMERS), (stop) => stop);
-  build("save destinations", () => registerDestinations(checkedDestinations(deps.destinations())), (drop) => drop);
+  build("saves", () => startSaves(deps.saves({ capture: captureOperation, stillOwns, documentLifetime: saveDocumentLifetime }), deps.timers ?? SYSTEM_TIMERS), (stop) => stop);
+  build("save destinations", () => registerAll(deps.destinations(), (item) => saveDestinations().register(item)), (drop) => drop);
   build("transitions", () => startTransitions({ ...deps.transitions, live: liveDocumentPort }, openBoxes.commit, settleBeforeCapture, keepLeavingScript), (stop) => stop);
-  build("document sources", () => registerSources(checkedSources(deps.sources())), (drop) => drop);
-  build("merge", () => startMerge(checkedMerge(deps.merge())), (stop) => stop);
-  build("recovery", () => startRecovery(checkedRecovery(deps.recovery())), (stop) => stop);
+  build("document sources", () => registerAll(deps.sources(), (item) => documentSources().register(item)), (drop) => drop);
+  build("merge", () => startMerge(deps.merge()), (stop) => stop);
+  build("recovery", () => startRecovery(deps.recovery()), (stop) => stop);
   disposers.push(stopDocumentIdentityOwner);
   disposers.push(stopHistoryOwner);
   disposers.push(stopSessionMergeOwner);

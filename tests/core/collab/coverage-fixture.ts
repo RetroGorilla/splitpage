@@ -42,8 +42,6 @@ export const builderOperationCoverage = [
   classified("serve", ["setThumbnailNoteCommand", "field-record", "record-set"]),
   classified("serve", ["setFavouriteCommand", "field-record", "record-set"]),
   classified("serve", ["setLayerMarksCommand", "field-record", "record-set"]),
-  classified("serve", ["clearLayerCommand", "field-record", "record-set"]),
-  classified("serve", ["unclearLayerCommand", "field-record", "record-set"]),
   classified("serve", ["addTitleCommand", "field-record", "record-create"]),
   classified("serve", ["editTitleCommand", "field-record", "record-set"]),
   classified("serve", ["removeTitleCommand", "field-record", "record-delete,record-set"]),
@@ -164,12 +162,6 @@ export const builderOperationCoverage = [
     ["delete selected observed span before splitting", ["text-delete"]],
     ["stamp the retained beat; the new beat stamp travels in its creation", ["scalar"]],
     ["initial beat defaults belong to creation / unsupported field/missing row", []]
-  ]]),
-  classified("serve pending composition", ["joinBeatsCommand", "structure", "join,scalar", [
-    ["join narration with glue and retained visual/gallery origins", ["join"]],
-    ["stamp the retained beat", ["scalar"]],
-    ["status rank derives from the join group", []],
-    ["missing next/header/gallery-limit guards", []]
   ]]),
   classified("could not classify", ["pasteBeatsCommand", "structure", "segment-create,text-insert,text-delete,remove,restore,segment-move,heading-create,record-create,record-set,scalar | move-in-shared-session,cross-scene-structural-paste", [
     ["append/insert copied beats, including prefix/trailing blanks", ["segment-create", "text-insert"]],
