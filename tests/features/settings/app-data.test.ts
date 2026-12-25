@@ -69,8 +69,8 @@ function readFailure() {
 
 test("only one export gathers data at a time", async () => {
   const { ports } = setup();
-  const gate = deferred<undefined>();
-  const started = deferred<undefined>();
+  const gate = Promise.withResolvers<undefined>();
+  const started = Promise.withResolvers<undefined>();
   let reads = 0;
   const mounted = mountAppData({ ...ports, history: { ...ports.history, exportAll: async () => {
     reads++;
@@ -117,8 +117,8 @@ test("a new export dismisses the older prompt and invalidates its action", async
 
 test("an export stays exclusive until file delivery finishes", async () => {
   const { ports } = setup();
-  const started = deferred<undefined>();
-  const delivery = deferred<boolean>();
+  const started = Promise.withResolvers<undefined>();
+  const delivery = Promise.withResolvers<boolean>();
   let deliveries = 0;
   const mounted = mountAppData({ ...ports, fileDelivery: { deliver: () => { deliveries++; started.resolve(undefined); return delivery.promise; } } });
   const first = mounted.exportAppData();
@@ -218,8 +218,8 @@ test("disposing the feature dismisses its partial-export choice and prevents sta
 
 test("disposing while the opt-in rerun gathers prevents delivery after its reads finish", async () => {
   const { ports, choices } = setup();
-  const reading = deferred<Awaited<ReturnType<AppDataPorts["history"]["exportAll"]>>>();
-  const started = deferred<undefined>();
+  const reading = Promise.withResolvers<Awaited<ReturnType<AppDataPorts["history"]["exportAll"]>>>();
+  const started = Promise.withResolvers<undefined>();
   let deliveries = 0;
   const mounted = mountAppData({ ...ports,
     history: { ...ports.history, exportAll: (options) => {
@@ -471,17 +471,11 @@ test("app data pickers refuse dialogs and tours while retaining loading and impo
   }
 });
 
-function deferred<T>() {
-  let resolve: (value: T) => void = () => { throw new Error("No promise"); };
-  const promise = new Promise<T>((done) => { resolve = done; });
-  return { promise, resolve };
-}
-
 const emptyBundle = JSON.stringify({ format: "splitpage-app-data", version: 1, history: { docs: [], older: [] }, prefs: {} });
 
 test("a pending history export completes through its original ports after dispose and remount", async () => {
   const original = setup();
-  const history = deferred<Awaited<ReturnType<AppDataPorts["history"]["exportAll"]>>>();
+  const history = Promise.withResolvers<Awaited<ReturnType<AppDataPorts["history"]["exportAll"]>>>();
   const mounted = mountAppData({ ...original.ports, history: { ...original.ports.history, exportAll: () => history.promise } } satisfies AppDataPorts);
   const building = probe().build();
   mounted.dispose();
@@ -496,7 +490,7 @@ test("a pending history export completes through its original ports after dispos
 
 test("a pending history import finishes the required preference writes through its original ports", async () => {
   const original = setup();
-  const history = deferred<Awaited<ReturnType<AppDataPorts["history"]["importBundle"]>>>();
+  const history = Promise.withResolvers<Awaited<ReturnType<AppDataPorts["history"]["importBundle"]>>>();
   const mounted = mountAppData({ ...original.ports, history: { ...original.ports.history, importBundle: () => history.promise } } satisfies AppDataPorts);
   const importing = probe().importText(emptyBundle);
   mounted.dispose();
@@ -511,8 +505,8 @@ test("a pending history import finishes the required preference writes through i
 
 test("a pending file delivery finishes without replacing the next mount's export summary", async () => {
   const original = setup();
-  const delivery = deferred<boolean>();
-  const started = deferred<boolean>();
+  const delivery = Promise.withResolvers<boolean>();
+  const started = Promise.withResolvers<boolean>();
   const mounted = mountAppData({ ...original.ports, fileDelivery: { deliver: () => { started.resolve(true); return delivery.promise; } } } satisfies AppDataPorts);
   const exporting = mounted.exportAppData();
   await started.promise;
@@ -529,7 +523,7 @@ test("a pending file delivery finishes without replacing the next mount's export
 
 test("a pending file read imports through its original ports after remount", async () => {
   const original = setup();
-  const text = deferred<string>();
+  const text = Promise.withResolvers<string>();
   const mounted = mountAppData(original.ports);
   mounted.openImportAppData();
   const input = document.getElementById("import-app-data-input") as HTMLInputElement;

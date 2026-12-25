@@ -43,6 +43,7 @@ import { DEFAULT_WPM } from "../../core/document/timing.ts";
 import { formatDuration, pad2 } from "../../core/production/timing.ts";
 import { withoutCues } from "../../core/text/cues.ts";
 import { OMIT_CLOSES, toDocxRuns, toPlainText } from "../../core/text/projections.ts";
+import { plural } from "../../../shared/text.ts";
 
 type Row = Frozen<DocumentRow>;
 type Margins = Partial<Record<"top" | "left" | "bottom" | "right", number>>;
@@ -406,8 +407,6 @@ function headingParaXml(text: string, newPage: boolean): string {
   return '<w:p><w:pPr><w:pStyle w:val="Heading1"/>' + (newPage ? "<w:pageBreakBefore/>" : "") + "</w:pPr>" +
     textRunXml(text) + "</w:p>";
 }
-
-function plural(n: number, one: string, many?: string): string { return n + " " + (n === 1 ? one : (many || one + "s")); }
 
 function tableXml(cols: readonly number[], rowsXml: string): string {
   const width = cols.reduce(function (a, b) { return a + b; }, 0);

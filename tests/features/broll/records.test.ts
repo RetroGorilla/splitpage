@@ -73,10 +73,9 @@ test("b-roll records: anchoring a left cell with no unkeyed markers changes noth
   assert.equal(setup(null).owner.anchorBrollInLeftCell(cell), 0);
 });
 
-test("b-roll records: with no document there are no entries and nothing by prop", () => {
+test("b-roll records: with no document there are no entries", () => {
   const { owner } = setup(null);
   assert.deepEqual(owner.brollEntries(), []);
-  assert.deepEqual(Object.keys(owner.brollShotsByProp()), []);
 });
 
 test("adding a shot prop plans the shot and the tag registration through isolated feature ports", () => {

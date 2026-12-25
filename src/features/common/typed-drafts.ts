@@ -29,7 +29,6 @@ export interface TypedDrafts {
   readonly refused: (box: string, record: string) => boolean;
   readonly orphans: () => readonly TypedDraft[];
   readonly letGo: (stored: (draft: TypedDraft) => boolean) => void;
-  readonly dismiss: (box: string, record: string) => void;
   readonly follow: (settledId: (record: string) => string) => void;
   readonly clear: () => void;
 }
@@ -116,7 +115,6 @@ export function createTypedDrafts(boxes: readonly string[], gone: (draft: TypedD
     orphans: () => [...orphaned.values()],
     // why: words the script already has are no longer the writer's own, and a later Save would put them over newer ones
     letGo: stored => { for (const draft of [...held.values()]) if (stored(draft)) end(draft.box, draft.record); },
-    dismiss: end,
     follow: settledId => {
       for (const [key, draft] of [...held]) {
         const record = settledId(draft.record), next = keyOf(draft.box, record);

@@ -41,7 +41,7 @@ import { prompterBeatHtml } from "../features/prompter/prompter.ts";
 import { applyMarkdownProject, buildMarkdownProject, buildSplitpageFile, parseMarkdownProject } from "../adapters/formats/project-file.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { parseSplitpageFile } from "../adapters/formats/splitpage-file.ts";
-import { loadTestDocument } from "./_document.mjs";
+import { loadTestDocument, withState } from "./_document.mjs";
 
 initTags();
 
@@ -52,12 +52,6 @@ const tagSpan = (cat, name, inner) =>
   `<span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="${name}" contenteditable="false">${inner}</span>`;
 const cmt = (id, inner) => `<span class="cmt-anchor" data-cmt="${id}">${inner}</span>`;
 const BROLL = '<span class="broll-key" data-broll-id="bs_1" contenteditable="false">B-roll:</span>';
-
-function withState(s, fn) {
-  const was = currentDocument();
-  loadTestDocument(s);
-  try { return fn(s); } finally { loadTestDocument(was); }
-}
 
 test("stored as a span of its own, read back as the dir mark, a fixed point of the sanitiser", () => {
   const html = "Hello " + DIR("beat") + " and on.";
@@ -310,6 +304,10 @@ test("narration .docx: a direction in its own style, or not there at all", async
   assert.ok(without.includes(">Pour it<") && without.includes(">.<"));
 });
 
+const W = (body) => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+  '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + body + "</w:body></w:document>";
+const p = (t) => '<w:p><w:r><w:t xml:space="preserve">' + t + "</w:t></w:r></w:p>";
+
 test("a Splitpage .docx reopens with its directions as directions; ((…)) in a Word file's Audio is one too", async () => {
   const s = directionDoc();
   const bytes = withState(s, () => buildDocx(...liveWithAssets()));
@@ -317,9 +315,6 @@ test("a Splitpage .docx reopens with its directions as directions; ((…)) in a 
   assert.equal(parsed.rows[0].audioText, s.rows[0].audioText);
   assert.equal(parsed.rows[1].audioText, s.rows[1].audioText);
 
-  const W = (body) => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + body + "</w:body></w:document>";
-  const p = (t) => '<w:p><w:r><w:t xml:space="preserve">' + t + "</w:t></w:r></w:p>";
   const foreign = zipWrite([{ name: "word/document.xml", data: strBytes(W(p("Hello ((beat)) world.") + p("(A wide shot of the lake.)") + p("Then (quietly) on."))) }]);
   const rows = (await docxToRows(new File([foreign], "mine.docx"))).rows;
   assert.equal(rows[0].audioText, "Hello " + DIR("beat") + " world.");
@@ -340,9 +335,6 @@ test("a direction over a line break reopens from .docx as one direction, round t
 });
 
 test("a Word file's Audio line whose SFX: sits in a direction is not a cue, so its words stay spoken; a bare SFX: line is one", async () => {
-  const W = (body) => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-    '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + body + "</w:body></w:document>";
-  const p = (t) => '<w:p><w:r><w:t xml:space="preserve">' + t + "</w:t></w:r></w:p>";
   const lines = (a, b) => '<w:p><w:r><w:t xml:space="preserve">' + a + '</w:t><w:br/><w:t xml:space="preserve">' + b + "</w:t></w:r></w:p>";
   const file = zipWrite([{ name: "word/document.xml", data: strBytes(W(p("((SFX: tap)) Hello audience.") + lines("Hi.", "((SFX: boom))") + p("SFX: boom"))) }]);
   const rows = (await docxToRows(new File([file], "mine.docx"))).rows;

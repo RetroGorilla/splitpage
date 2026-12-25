@@ -20,19 +20,23 @@ async function open(html, comments = []) {
   const cell = document.querySelector('#rows .cell-editable[data-field="visualText"]');
   cell.focus();
   const node = document.createTreeWalker(cell, 4).nextNode();
-  const selected = window.getSelection();
-  for (const [offset, ch] of [..."VFX:"].entries()) {
-    node.insertData(offset, ch);
-    const range = document.createRange();
-    range.setStart(node, offset + 1);
-    range.collapse(true);
-    selected.removeAllRanges();
-    selected.addRange(range);
-    cell.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: ch }));
-  }
+  for (const [offset, ch] of [..."VFX:"].entries()) typeAt(cell, node, offset, ch);
   soloUndo.flush();
   return cell;
 }
+
+function typeAt(cell, node, at, text) {
+  node.insertData(at, text);
+  const range = document.createRange();
+  range.setStart(node, at + text.length);
+  range.collapse(true);
+  const selected = window.getSelection();
+  selected.removeAllRanges();
+  selected.addRange(range);
+  cell.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
+}
+
+const afterKeyword = cell => cell.querySelector(".plain-tag-keyword").nextSibling;
 
 function close(cell) {
   cell.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Tab", keyCode: 9, bubbles: true, cancelable: true }));
@@ -87,15 +91,7 @@ test("typed-word close keeps an existing comment beyond its caret boundary", asy
   const cell = await open(' glow <span class="cmt-anchor" data-cmt="c1">across</span> the logo', [
     { id: "c1", rowId: "r1", field: "visualText", anchorId: "c1", quotedText: "across", kind: "anchor", text: "Keep this anchor", replies: [] }
   ]);
-  const node = cell.querySelector(".plain-tag-keyword").nextSibling;
-  node.insertData(1, "new");
-  const range = document.createRange();
-  range.setStart(node, 4);
-  range.collapse(true);
-  const selected = window.getSelection();
-  selected.removeAllRanges();
-  selected.addRange(range);
-  cell.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: "new" }));
+  typeAt(cell, afterKeyword(cell), 1, "new");
   close(cell);
   assert.equal(cell.querySelector(".tag-anchor").textContent, "new");
   assert.equal(cell.querySelector('[data-cmt="c1"]').textContent, "across");
@@ -107,17 +103,7 @@ for (const typed of ["", "new"]) {
     const cell = await open('<span class="cmt-anchor" data-cmt="c1">glow</span> the logo', [
       { id: "c1", rowId: "r1", field: "visualText", anchorId: "c1", quotedText: "glow", kind: "anchor", text: "Keep this anchor", replies: [] }
     ]);
-    if (typed) {
-      const node = cell.querySelector(".plain-tag-keyword").nextSibling;
-      node.insertData(1, typed);
-      const range = document.createRange();
-      range.setStart(node, 1 + typed.length);
-      range.collapse(true);
-      const selected = window.getSelection();
-      selected.removeAllRanges();
-      selected.addRange(range);
-      cell.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: typed }));
-    }
+    if (typed) typeAt(cell, afterKeyword(cell), 1, typed);
     close(cell);
     assert.equal(cell.querySelector(".tag-anchor").textContent, typed || "glow");
     assert.equal(cell.querySelector('[data-cmt="c1"]').textContent, typed + "glow");
@@ -147,15 +133,7 @@ test("immediate Tab makes no tag when the first following words are a stage dire
 
 test("typed-word close keeps a stage direction beyond its caret boundary", async () => {
   const cell = await open(' glow <span class="stage-dir">across</span> the logo');
-  const node = cell.querySelector(".plain-tag-keyword").nextSibling;
-  node.insertData(1, "new");
-  const range = document.createRange();
-  range.setStart(node, 4);
-  range.collapse(true);
-  const selected = window.getSelection();
-  selected.removeAllRanges();
-  selected.addRange(range);
-  cell.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: "new" }));
+  typeAt(cell, afterKeyword(cell), 1, "new");
   close(cell);
   assert.equal(cell.querySelector(".tag-anchor").textContent, "new");
   assert.equal(cell.querySelector(".stage-dir").textContent, "across");
@@ -164,17 +142,7 @@ test("typed-word close keeps a stage direction beyond its caret boundary", async
 for (const typed of ["", "new"]) {
   test("a keyword inside a stage direction keeps its marks when closed" + (typed ? " after typing" : " immediately"), async () => {
     const cell = await open('<span class="stage-dir">glow</span> the logo');
-    if (typed) {
-      const node = cell.querySelector(".plain-tag-keyword").nextSibling;
-      node.insertData(1, typed);
-      const range = document.createRange();
-      range.setStart(node, 1 + typed.length);
-      range.collapse(true);
-      const selected = window.getSelection();
-      selected.removeAllRanges();
-      selected.addRange(range);
-      cell.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: typed }));
-    }
+    if (typed) typeAt(cell, afterKeyword(cell), 1, typed);
     close(cell);
     assert.equal(cell.querySelector(".tag-anchor").textContent, typed || "glow");
     assert.equal(cell.querySelector(".stage-dir").textContent, typed + "glow");

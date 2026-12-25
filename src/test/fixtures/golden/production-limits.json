@@ -327,10 +327,6 @@
       ]
     }
   ],
-  "brollStatuses": [
-    "unshot",
-    "shot"
-  ],
   "brollLimits": {
     "BROLL_NAME_MAX": 200,
     "BROLL_TEXT_MAX": 2000,

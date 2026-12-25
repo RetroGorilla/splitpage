@@ -1,6 +1,6 @@
 # YouTube and Vimeo in a scene's gallery (#141, #168; features/gallery/video.ts,
 # src/features/gallery/overlay.ts, shared/video-embed.ts), against a FAKE host — no
-# request in this suite leaves the page (the drivers set
+# request in this suite leaves the page (the driver sets
 # __splitpageNoRemote, and window.__videoTest stands in for the network):
 #   * a pasted YouTube link's thumbnail is fetched once from i.ytimg.com,
 #     its letterbox trimmed, kept as a blob (a ref in state, the bytes in

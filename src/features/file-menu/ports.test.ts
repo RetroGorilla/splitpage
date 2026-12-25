@@ -187,11 +187,6 @@ test("Export pressed before the load settles waits for it, and runs with the dia
 
 test("the dialog runs with shared port fakes and releases its listeners and subscriptions on remount", () => {
   const h = harness();
-  const element = (id: string): HTMLElement => {
-    const found = document.getElementById(id);
-    assert.ok(found);
-    return found;
-  };
   let dialog = mountExportDialog(h.ports);
   try {
     assert.equal(h.menuListeners.size, 1);

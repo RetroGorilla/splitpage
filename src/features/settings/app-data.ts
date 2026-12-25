@@ -12,7 +12,8 @@ import type { PreferenceName, PrompterFlag } from "../../application/preferences
 import { exposeTestHook } from "../common/test-hooks.ts";
 import { codedError } from "../../../shared/history-store.ts";
 import { applyTagIcons, applyTheme } from "./appearance.ts";
-import { appDataPlural, warnOfImport } from "./import-warnings.ts";
+import { warnOfImport } from "./import-warnings.ts";
+import { plural } from "../../../shared/text.ts";
 
 const PROMPTER_SWITCHES: readonly (readonly [PrompterFlag, keyof AppDataPorts["prompter"]])[] = [
   ["prompterMirror", "mirror"], ["prompterFlip", "flip"], ["prompterSceneMode", "beatMode"]
@@ -54,11 +55,7 @@ async function buildAppDataBundle(allowOmissions = false) {
     appVersion: appDataVersionString()
   };
 
-  try {
-    bundle.snapshots = appDataReadJson(LEGACY_SNAPSHOTS_KEY, null);
-  } catch (e) {
-    bundle.snapshots = null;
-  }
+  bundle.snapshots = appDataReadJson(LEGACY_SNAPSHOTS_KEY, null);
 
   try {
     const history = await ports.history.exportAll({ allowOmissions });
@@ -77,11 +74,7 @@ async function buildAppDataBundle(allowOmissions = false) {
     throw Object.assign(codedError("history", HISTORY_READ_ERROR),{ canExportRest: failure?.code === "read-failed" && failure.canExportRest === true });
   }
 
-  try {
-    bundle.prefs = ports.preferences.appDataExport(appDataExtraPrefs());
-  } catch (e) {
-    bundle.prefs = {};
-  }
+  bundle.prefs = ports.preferences.appDataExport(settingsAppData());
 
   return bundle;
 }
@@ -150,10 +143,6 @@ async function exportAppData(allowOmissions = false) {
 }
 
 async function deliverAppDataBundle(bundle: DataBundle) {
-  try { assertNoSecrets(bundle); } catch (e) {
-    ports.notices.show((e as Error).message, "error");
-    return;
-  }
   let json;
   try {
     json = JSON.stringify(bundle, null, 2);
@@ -174,14 +163,14 @@ async function deliverAppDataBundle(bundle: DataBundle) {
     warning: null
   };
   if (saved && missing.length) {
-    appDataLastExport.warning = "Exported, but " + appDataPlural(missing.length, "image was", "images were") +
+    appDataLastExport.warning = "Exported, but " + plural(missing.length, "image was", "images were") +
       " missing or unreadable and could not be included. The snapshots that use " +
       (missing.length === 1 ? "it" : "them") + " will show a placeholder.";
     if (window.console) console.warn("Export app data: images not included (bytes not found):", missing);
     ports.notices.show(appDataLastExport.warning, "warn", true);
   }
   if (saved && omitted) {
-    const warning = "Exported, but " + appDataPlural(omitted, "damaged or unreadable history snapshot", "damaged or unreadable history snapshots") +
+    const warning = "Exported, but " + plural(omitted, "damaged or unreadable history snapshot", "damaged or unreadable history snapshots") +
       " could not be included. Intact versions and their available images are included.";
     appDataLastExport.warning = [appDataLastExport.warning, warning].filter(Boolean).join(" ");
     ports.notices.show(appDataLastExport.warning, "warn", true);
@@ -278,12 +267,8 @@ function parseAppDataBundle(text: unknown) {
   };
 }
 
-function appDataExtraPrefs() {
-  return settingsAppData();
-}
-
 function appDataMergePrefs(prefs: Parameters<AppDataPorts["preferences"]["appDataImport"]>[0]) {
-  const written = ports.preferences.appDataImport(prefs, appDataExtraPrefs());
+  const written = ports.preferences.appDataImport(prefs, settingsAppData());
   try {
     if (written.indexOf("commentsSort") !== -1 || written.indexOf("panelGrouping") !== -1) {
       ports.commentSorting.choose(ports.preferences.commentsSort());
@@ -341,8 +326,8 @@ async function importAppData(text: unknown) {
 
   const h = summary.history;
   const snapshots = h.added + h.older;
-  summary.toast = "Imported " + appDataPlural(snapshots, "version-history snapshot", "version-history snapshots") +
-    " across " + appDataPlural(h.docs, "document", "documents") + " and your preferences.";
+  summary.toast = "Imported " + plural(snapshots, "version-history snapshot", "version-history snapshots") +
+    " across " + plural(h.docs, "document", "documents") + " and your preferences.";
   ports.notices.show(summary.toast, "ok");
 
   if (h.skipped || h.failed || h.code || h.blobs.refused.length || h.blobs.failed.length) {
@@ -358,14 +343,12 @@ async function importAppData(text: unknown) {
   return summary;
 }
 
-let appDataInputWired = false;
 let appDataInput: HTMLElement | null = null;
 
 function openImportAppData() {
   const input = document.getElementById("import-app-data-input");
   if (!input) return;
-  if (!appDataInputWired) {
-    appDataInputWired = true;
+  if (!appDataInput) {
     appDataInput = input;
     input.addEventListener("change", onImportAppDataChosen);
   }
@@ -417,7 +400,6 @@ async function onImportAppDataChosen(e: Event) {
       readableExportNotice = null;
       if (appDataInput) appDataInput.removeEventListener("change", onImportAppDataChosen);
       appDataInput = null;
-      appDataInputWired = false;
       if (withdrawHook) withdrawHook();
     }
   };

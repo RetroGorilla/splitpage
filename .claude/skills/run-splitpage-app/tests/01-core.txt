@@ -1,5 +1,5 @@
 # Core editing: boot, typing, the tag shortcuts, Tab autocomplete, Ctrl+Enter.
-# Run:  driver.ps1 -Script .claude/skills/run-splitpage-app/tests/01-core.txt
+# Run:  node .claude/skills/run-splitpage-app/driver.mjs --script .claude/skills/run-splitpage-app/tests/01-core.txt
 
 open
 

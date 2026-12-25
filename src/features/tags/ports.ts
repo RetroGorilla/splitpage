@@ -194,7 +194,6 @@ export interface PlainTagControl {
   readonly openWordAtCaret: (cellEl: HTMLElement) => TagCaretRefusal | null;
   readonly openField: (cellEl: HTMLElement) => TagCaretRefusal | null;
   readonly openSharedChange: (cellEl: HTMLElement) => TagCaretRefusal | null | undefined;
-  readonly chooseCategory: (cat: string | null) => boolean;
   readonly cancelCategory: () => boolean;
   readonly maybeOpen: (e: { inputType?: string; data?: string | null }, cellEl: Element) => void;
   readonly refresh: () => void;

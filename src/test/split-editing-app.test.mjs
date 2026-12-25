@@ -5,12 +5,11 @@ import { applyMarkdownProject, buildMarkdownProject, buildSplitpageFile, parseMa
 import { parseSplitpageFile } from "../adapters/formats/splitpage-file.ts";
 import { projectFileServices } from "../application/formats/project-file-services.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
-import { openSolo, splitCell } from "./_solo-format4.mjs";
+import { openSolo, settle, splitCell } from "./_solo-format4.mjs";
 import { beatPos } from "../core/flow/flow.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { adoptReplacement, currentDocument } from "../bootstrap/wiring/session-owner.ts";
-import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
 import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { domToPos } from "../features/common/cell-dom.ts";
@@ -29,13 +28,6 @@ const shared = window.__sharedTest;
 const MODES = ["solo", "shared"];
 const FIELDS = ["audioText", "visualText"];
 const texts = field => currentDocument().rows.map(row => row[field]);
-
-async function settle() {
-  for (let i = 0; i < 3; i++) {
-    settleBeforeCapture();
-    await new Promise(resolve => setImmediate(resolve));
-  }
-}
 
 async function open(t, mode, field, cells) {
   const source = { schema: 5, title: "Split editing", paragraphsDecided: true, rows: cells.map((text, i) =>

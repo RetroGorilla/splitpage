@@ -1,5 +1,6 @@
 import { cssDurationMs } from "../common/css-duration.ts";
-import { headerMotionOK, headerParts, measureParts, playParts, stopHeaderGlide } from "../common/header-glide.ts";
+import { headerParts, measureParts, playParts, stopHeaderGlide } from "../common/header-glide.ts";
+import { listMotionOK } from "../common/list-motion.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { mountFlowTopbar } from "./flow-topbar.ts";
 import { mountFlowSeg } from "./flow-seg.ts";
@@ -170,8 +171,8 @@ export function mountTopbar({ window, steps }: { window: Window; steps?: FlowSeg
     function applyCondensedState(animate: boolean) {
       queued = false;
       const y = scrollTop();
-      if (!condensed && y > ENTER_AT) setCondensed(true, animate && headerMotionOK(window));
-      else if (condensed && y < LEAVE_AT) setCondensed(false, animate && headerMotionOK(window));
+      if (!condensed && y > ENTER_AT) setCondensed(true, animate && listMotionOK(window));
+      else if (condensed && y < LEAVE_AT) setCondensed(false, animate && listMotionOK(window));
     }
 
     function onScroll() {

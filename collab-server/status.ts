@@ -64,7 +64,6 @@ export interface RelayStatusSnapshot {
   readonly backupGrowthBytes: number;
   readonly pictureBytes: number;
   readonly versionBytes: number;
-  readonly lastVersionFailure: null;
   readonly lastStorageFailure: StorageFailureRecord | null;
   readonly lastBackupAt: string | null;
   readonly updateQuarantine: readonly { readonly key: string; readonly rows: number; readonly bytes: number }[];
@@ -198,7 +197,6 @@ export function statusRequests(secret: string | undefined, db: DatabaseSync, dir
         backupGrowthBytes: backupGrowthBytes(directory),
         pictureBytes,
         versionBytes: sources.versionBytes(),
-        lastVersionFailure: null,
         lastStorageFailure: sources.lastStorageFailure(),
         lastBackupAt: lastBackupTime(directory),
         updateQuarantine: quarantined.all().map(row => ({

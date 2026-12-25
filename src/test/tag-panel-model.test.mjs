@@ -9,13 +9,15 @@ import { inertBody, sanitizeHtml } from "../bootstrap/richtext.ts";
 import { cellOf } from "../bootstrap/richtext.ts";
 import { projection, tagNameOf } from "../core/text/runs.ts";
 import { toHtml } from "../core/text/html.ts";
-import { tagFieldOccurrences, tagsInField } from "../features/tags/production-tags.ts";
+import { tagFieldOccurrences } from "../features/tags/production-tags.ts";
+import { productionReaders } from "../bootstrap/document-ports.ts";
 import { tagOccurrences } from "../core/production/tags.ts";
 import { removeTag, renameTag } from "../application/commands/production-actions.ts";
 import { runDocumentEdit, sessionStamps, readSession, currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { renameRewrites, retagRewrites as planRetagRewrites, retagMentions as countRetagMentions } from "../application/commands/tag-rewrites.ts";
 
 const retagText = portText;
+const { tagsInField } = productionReaders;
 const retagRewrites = (tags, toName) => planRetagRewrites(retagText, tags, toName);
 const tagRenames = (tag, toName) => renameRewrites(retagText, tag, toName);
 const retagMentions = (doc, tags) => countRetagMentions(retagText, doc, tags);

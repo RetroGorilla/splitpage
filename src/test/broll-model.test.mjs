@@ -531,7 +531,6 @@ function propsDoc() {
   }));
   return currentDocument();
 }
-const shotsBy = () => ({ ...broll.brollShotsByProp() });
 
 test("addBrollProp: an existing prop by any spelling, or a new registry entry for a new name", () => {
   const s = propsDoc();
@@ -558,24 +557,12 @@ test("removeBrollProp takes a hand-added prop off by its key and leaves the brea
   assert.equal(removeBrollProp("b2", key, { run: runDocumentEdit }), false);
 });
 
-test("the shots a prop is needed by: tagged on the line or added by hand, each once", () => {
-  propsDoc();
-  addBrollProp("b1", "red mug");
-  addBrollProp("b2", "Red mug");
-  addBrollProp("b2", "Kettle");
-  assert.deepEqual(shotsBy(), {
-    "prop red mug": ["A.1.1 the red mug on the sill", "A.2.1 drone over the pier"],
-    "prop kettle": ["A.2.1 drone over the pier"]
-  });
-});
-
 test("renaming a prop in the breakdown carries through to the shots that need it", () => {
   const s = propsDoc();
   addBrollProp("b2", "Kettle");
   const id = s.brollShots[1].props[0].id;
   assert.ok(renameTag("prop", "Kettle", "Whistling kettle", { run: runDocumentEdit, renames: tagRenames, stamps: sessionStamps }));
   assert.deepEqual(s.brollShots[1].props, [{ id: id, name: "Whistling kettle" }]);
-  assert.deepEqual(shotsBy()["prop whistling kettle"], ["A.2.1 drone over the pier"]);
 });
 
 test("renaming a prop onto another's name re-points the shots at the one it folded into", () => {
@@ -591,7 +578,7 @@ test("a prop deleted from the breakdown still shows on the shot by its name, wit
   const s = propsDoc();
   addBrollProp("b2", "Kettle");
   s.productionTags = s.productionTags.filter((t) => t.name !== "Kettle");
-  assert.deepEqual(shotsBy()["prop kettle"], ["A.2.1 drone over the pier"]);
+  assert.deepEqual(s.brollShots[1].props.map((p) => p.name), ["Kettle"]);
 });
 
 test("a pasted copy of a shot's line gets none of its hand-added props", () => {
@@ -614,6 +601,14 @@ test("the breakdown CSV names the b-roll shots each prop is needed for, after th
   assert.ok(kettle.endsWith(",A.2.1 drone over the pier,,Props & set dressing"), kettle);
   const mug = lines.find((l) => l.startsWith("Prop,Red mug,"));
   assert.ok(mug.endsWith(",A.1.1 the red mug on the sill,00:00,Props & set dressing"), mug);
+});
+
+test("the breakdown CSV lists a shot once for a prop that is tagged on its line and added by hand", () => {
+  propsDoc();
+  addBrollProp("b1", "red mug");
+  addBrollProp("b2", "Red mug");
+  const mug = buildBreakdownCsv(liveDoc()).split("\r\n").find((l) => l.startsWith("Prop,Red mug,"));
+  assert.ok(mug.includes(",A.1.1 the red mug on the sill; A.2.1 drone over the pier,"), mug);
 });
 
 test("the shot list CSV: one row per shot in script order, with a Props column, nothing written", () => {

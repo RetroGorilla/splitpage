@@ -15,7 +15,6 @@ import { notices } from "./ports/effects.ts";
 import { focus } from "./ports/editing.ts";
 import { screen } from "./ports/screen.ts";
 import { parseProjectFileState } from "../../adapters/formats/project-file.ts";
-import { createTagEntityContainer } from "./production.ts";
 import { writerControls } from "./writer.ts";
 
 const prompter = owned<PrompterRuntime>();
@@ -28,8 +27,7 @@ export function mountPrompterRuntimeFeature(): PrompterRuntime {
       desktop: prompterDesktop, voice: prompterVoice, microphones, changes,
       panels: panelControl, preferences: prompterPreferences, viewFlags: prompterView,
       notices, focus, files: { parse: parseProjectFileState },
-      state: prompterState,
-      installTagEntityContainer: createTagEntityContainer
+      state: prompterState
     };
     return startPrompter(ports);
   });

@@ -75,12 +75,6 @@ function harness() {
   return { owner, ports, log, file, state, doc, location, notices, conflicts };
 }
 
-function deferred<T>() {
-  let resolve: (value: T) => void = () => {};
-  const promise = new Promise<T>((done) => { resolve = done; });
-  return { promise, resolve };
-}
-
 const LATE_ROW = { id: "r-late", visualText: "", audioText: "late", imageRef: null };
 const RELOAD_REFUSED = ["Reloading a local file is not available in a shared session.", "warn"];
 const READ_PROJECT = ["beginBusy", "parse", "endBusy"];
@@ -136,8 +130,8 @@ test("rule 74: automatic resume while shared reads no stored handle and shows no
 
 test("automatic resume does not displace a project whose pictures are being checked", async (t) => {
   const h = harness();
-  const storedRead = deferred<undefined>(), storedBytes = deferred<typeof h.file>();
-  const checking = deferred<undefined>(), finishChecking = deferred<undefined>();
+  const storedRead = Promise.withResolvers<undefined>(), storedBytes = Promise.withResolvers<typeof h.file>();
+  const checking = Promise.withResolvers<undefined>(), finishChecking = Promise.withResolvers<undefined>();
   const chosen = { ...h.file, name: "chosen.splitpage" };
   t.after(h.owner.startLocalFiles({ ...h.ports,
     files: { ...h.ports.files, read: () => { storedRead.resolve(undefined); return storedBytes.promise; } },
@@ -214,8 +208,8 @@ const RELOAD_STAGES = {
 for (const stage of ["read", "parse", "text", "docx", "fallback text"] as const) {
   for (const replacement of ["shared", "standalone"] as const) test("a reload whose session becomes " + replacement + " during " + stage + (replacement === "shared" ? " adopts nothing from the completed local read" : " lands as before"), async t => {
     const h = harness();
-    const entered = deferred<undefined>();
-    const gate = deferred<undefined>();
+    const entered = Promise.withResolvers<undefined>();
+    const gate = Promise.withResolvers<undefined>();
     let allowed = true;
     const held = async () => { entered.resolve(undefined); await gate.promise; };
     const file = { ...h.file, name: stage === "docx" ? "import.docx" : "import.txt" };
@@ -257,9 +251,9 @@ for (const stage of ["parse", "last handle", "permission", "read", "dialog", "ro
   test("opening stopped during " + stage + " cannot affect a replacement owner", async () => {
     const h = harness();
     const replacement = harness();
-    const entered = deferred<undefined>();
-    const gate = deferred<unknown>();
-    const handleGate = deferred<Awaited<ReturnType<LocalFilesOwnerPorts["lastFile"]["load"]>>>();
+    const entered = Promise.withResolvers<undefined>();
+    const gate = Promise.withResolvers<unknown>();
+    const handleGate = Promise.withResolvers<Awaited<ReturnType<LocalFilesOwnerPorts["lastFile"]["load"]>>>();
     const hold = () => { entered.resolve(undefined); return gate.promise; };
     let ports = h.ports;
     let finish: unknown = h.file;
@@ -537,7 +531,7 @@ for (const { name, fallback } of [{ name: "TypeError", fallback: true }, { name:
 
 function savingHarness() {
   const h = harness();
-  const saves = [deferred<SaveOutcome>(), deferred<SaveOutcome>()];
+  const saves = [Promise.withResolvers<SaveOutcome>(), Promise.withResolvers<SaveOutcome>()];
   const timers = new Map<number, { run: () => void; ms: number }>();
   let next = 0, started = 0;
   const begin = (at: number) => {

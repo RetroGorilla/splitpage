@@ -10,12 +10,14 @@ import { glideHeader } from "../common/header-glide.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
 import type { RundownControls } from "./actions.ts";
-import { lensFocusFit, lensIndexAt, lensIndexFit, lensIndexMap } from "./lens-index.ts";
+import { clamp, lensFocusFit, lensIndexAt, lensIndexFit, lensIndexMap } from "./lens-index.ts";
 import type { IndexRef } from "./lens-index.ts";
 import type { RundownPorts } from "./ports.ts";
 import { animateRundownClick } from "./click-scroll.ts";
 import { holdDistantRows } from "./resize-rows.ts";
-import { rundownTicks } from "./ticks.ts";
+import { rundownTicks, tenth } from "./ticks.ts";
+import { prefersReducedMotion } from "../common/glide.ts";
+import { restartAnimation } from "../common/motion.ts";
 
 type TimerHandle = ReturnType<typeof setTimeout>;
 type BeatRow = DocumentView["rows"][number];
@@ -135,8 +137,6 @@ export function rundownSpan(totalSeconds: number | null | undefined, extraSecond
 export function rundownScale(totalSeconds: number | null | undefined, extraSeconds: number | null | undefined, widthPx: number): number {
   return widthPx > 0 ? widthPx / rundownSpan(totalSeconds, extraSeconds) : 0;
 }
-
-function tenth(v: number): number { return Math.round(v * 10) / 10; }
 
 export function rundownBlocks(beats: readonly RundownBeat[], pxPerSecond: number): RundownBlock[] {
   let t = 0;
@@ -265,8 +265,6 @@ export const LENS_REACH_BEATS = 3;
 const LENS_GLIDE_MS = 60;
 const LENS_EASE_MS = 90;
 const LENS_EASE_FLOOR = 0.08;
-
-function clamp(v: number, lo: number, hi: number): number { return v < lo ? lo : v > hi ? hi : v; }
 
 export function rundownLensIndex(slots: readonly number[], index: number, anchor: number | null | undefined, opts?: LensOpts | null): number[] {
   const m = slots.length - 1;
@@ -855,10 +853,6 @@ function beatAt(Z: readonly number[], x: number): number {
   return -1;
 }
 
-function prefersReducedMotion(): boolean {
-  try { return !!(window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches); } catch (e) { return false; }
-}
-
 function stripEl(): HTMLElement | null { return document.getElementById("rundown"); }
 
 function paintScope(): void {
@@ -961,7 +955,7 @@ function lensFrame(now: number): void {
   const T = lensTarget();
   if (state.lens.easeNext) { state.lens.easeAt = now; state.lens.easeNext = false; }
   let alpha = 1 - Math.exp(-dt / LENS_GLIDE_MS);
-  if (prefersReducedMotion()) alpha = 1;
+  if (prefersReducedMotion(window)) alpha = 1;
   else if (state.lens.easeAt >= 0) {
     const u = (now - state.lens.easeAt) / LENS_EASE_MS;
     if (u >= 1) state.lens.easeAt = -1;
@@ -1023,7 +1017,7 @@ function lensSettle(): void {
   if (blocksEl) blocksEl.classList.remove("over-l", "over-r");
   if (strip.classList.contains("is-lensed")) {
     strip.classList.remove("is-lensed");
-    if (!prefersReducedMotion()) {
+    if (!prefersReducedMotion(window)) {
       [".rundown-ruler", ".rundown-overlay"].forEach(function (sel) {
         const el = strip.querySelector(sel);
         if (el && el.animate) {
@@ -1227,10 +1221,8 @@ function followMovedBeat(rowId: string): void {
   const headerBottom = topbar ? Math.max(0, topbar.getBoundingClientRect().bottom) : 0;
   const room = window.innerHeight - headerBottom;
   const y = (window.scrollY || 0) + top - headerBottom - Math.max(0, (room - rect.height) / 2);
-  window.scrollTo({ top: Math.max(0, y), behavior: prefersReducedMotion() ? "auto" : "smooth" });
-  rowEl.classList.remove("just-merged");
-  void rowEl.offsetWidth;
-  rowEl.classList.add("just-merged");
+  window.scrollTo({ top: Math.max(0, y), behavior: prefersReducedMotion(window) ? "auto" : "smooth" });
+  restartAnimation(rowEl, "just-merged");
   const cell = rowEl.querySelector<HTMLElement>(".audio-cell .cell-editable");
   if (cell) cell.focus({ preventScroll: true });
 }

@@ -68,11 +68,8 @@ export interface MarkEditor {
   readonly marks: () => Mark[];
   readonly changed: () => boolean;
   readonly undo: () => void;
-  readonly redo: () => void;
   readonly clear: () => void;
   readonly setTool: (tool: MarkTool) => void;
-  readonly setColor: (color: string) => void;
-  readonly setSize: (size: number) => void;
   readonly editingText: () => boolean;
   readonly commitText: () => void;
   readonly finishGesture: () => void;
@@ -737,11 +734,8 @@ export function createMarkEditor(el: MarkEditorElements, options: MarkEditorOpti
     marks: function () { return s ? normalizeMarks(s.marks) : []; },
     changed: function () { return !!s && JSON.stringify(normalizeMarks(s.marks)) !== s.start; },
     undo: function () { if (s) undoMark(); },
-    redo: function () { if (s) redoMark(); },
     clear: function () { if (s) clearAll(); },
     setTool: function (tool) { if (s) setTool(tool); },
-    setColor: function (color) { if (s) setColor(color); },
-    setSize: function (size) { if (s) setSize(size); },
     editingText: function () { return !!s && !!s.text; },
     commitText: commitText,
     finishGesture: function () { if (s) finishGesture(); },

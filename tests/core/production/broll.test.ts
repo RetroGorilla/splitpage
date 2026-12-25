@@ -23,8 +23,8 @@ import type { RegistryTag } from "../../../src/core/production/tags.ts";
 import { normalizeCell } from "../../../src/core/text/runs.ts";
 import type { Run } from "../../../src/core/text/runs.ts";
 import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
-import { migratedThenSet } from "../migrate-ports.ts";
-import { B, T, countingIds, jsonCopy, mapDecoder, plainTextOf, readersOver, tag } from "./cells.ts";
+import { jsonCopy, migratedThenSet } from "../migrate-ports.ts";
+import { B, T, countingIds, mapDecoder, plainTextOf, readersOver, tag } from "./cells.ts";
 
 const cells = mapDecoder();
 const EMPTY = cells.html([]);

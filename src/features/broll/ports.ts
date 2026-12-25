@@ -51,7 +51,6 @@ interface BrollRecords {
   readonly brollEntries: () => BrollEntry[];
   readonly settledId: (id: string) => string;
   readonly addBrollProp: (shotId: string, rawName: string) => RecordCommandRun;
-  readonly brollShotsByProp: () => Record<string, string[]>;
   readonly maybeCaptureBroll: (e: InputEvent, cellEl: Element) => void;
   readonly anchorBrollInLeftCell: (cellEl: Element) => number;
   readonly brollNameFits: (entry: BrollEntry, quiet?: boolean) => boolean;

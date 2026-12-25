@@ -233,7 +233,7 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
 
 ### INV-25 — Tag cards have one event path
 
-- **Behaviour:** Every panel showing `tagEntityHtml()` cards gets their behaviour from one wiring (`wireTagEntityContainer()`). No panel adds its own handlers for these cards.
+- **Behaviour:** Every panel showing `tagEntityHtml()` cards gets their behaviour from one wiring (`createTagEntityContainer()`). No panel adds its own handlers for these cards.
 - **Tests:** browser `12-gear.txt` (the Gear panel's cards work through the shared wiring).
 - **Owner:** `src/features/tags` · **Milestone:** 6 · **Class:** absorb
 - **Replacement:** the tag-card view owns its bindings through mount and dispose (M6). A new panel mounts the card list instead of wiring events.
@@ -643,7 +643,7 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
   - `tests/adapters/collab/native/desktop-retained-copy.test.ts` (`ci.yml` `tests`): desktop encrypted membership file excludes plaintext token (using a test cipher), scoped two-script isolation across restart, leave erasure, and rollback on interrupted membership replacement or erase.
   - `tests/adapters/collab/native/local-store-export.test.ts` (`ci.yml` `tests`): browser IndexedDB replica and invitation stores stay out of app-data export, and decoded app-data, projected document and `ydoc.toJSON()` exclude the invitation and its SHA-256 hash (hex/base64url).
   - `tests/adapters/collab/native/retained-copy-app.test.ts` (`ci.yml` `tests`): mounted app offline reopen and Leave cleanup (browser `fake-indexeddb` and desktop test-cipher IPC), quota/ENOSPC draft and `console.error` exclusion of token and hash, and refused/cancelled entry preserving prior credential and replica while releasing the attempted writer lease.
-  - `tests/adapters/collab/native/server-app-shell.test.mjs` (`ci.yml` `tests`): test build (`build(true)`) scrubs `#<token>` from location/history in jsdom and excludes tokens from captured jsdom/relay logs; `desktop/test/relay-release.test.mjs` checks that the release build (`build(false)`) includes the same `?join=` handling and only a build without collaboration omits it.
+  - `tests/adapters/collab/native/server-app-shell.test.mjs` (`ci.yml` `tests`): test build (`build(true)`) scrubs `#<token>` from location/history in jsdom and excludes tokens from captured jsdom/relay logs; `desktop/test/relay-release.test.mjs` checks that the release build (`build(false)`) includes the same `?join=` handling.
   - `desktop/test/ipc-table.test.mjs` (`ci.yml` `tests`): `splitpage:native-replica` is app-only production IPC and test-only channels stay out of production mode.
   - `desktop/test/relay-owner.test.mjs`, `desktop/test/relay-setup-window.test.mjs` and `desktop/test/relay-release.test.mjs` (`ci.yml` `tests`): encrypted owner settings, same-origin HTTP with redirects refused, isolated setup IPC, and release staging with collaboration but without test hooks or the loopback test relay.
   - `tests/adapters/collab/native/share-creation.test.ts` (`ci.yml` `tests`): retry reuses the same snapshot and creation ID, an edited retry abandons the earlier creation when untouched, and startup erases an incomplete local share before retrying relay cleanup. The pending journal carries document hashes and creation identifiers. The membership file holds both invitation credentials.

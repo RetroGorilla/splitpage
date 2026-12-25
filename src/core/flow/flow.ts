@@ -15,6 +15,7 @@ import type { MarkName, Marks, Run } from "../text/runs.ts";
 import { describeFlow, flowIdentity } from "./operations.ts";
 import type { FlowOperationRequest, FlowOperationTrace } from "./operations.ts";
 import type { SharedOperation } from "./operation-types.ts";
+import { plural } from "../../../shared/text.ts";
 
 export const SCENE_NAME_MAX = 200;
 
@@ -228,10 +229,6 @@ function commentsLeftBehind(doc: FlowDoc, removed: ReadonlySet<string>, survivor
     const anchor = comment.anchorId || comment.id;
     return !kept.has(anchor) && (gone.has(anchor) || !!comment.rowId && removed.has(comment.rowId));
   }).map(comment => comment.id);
-}
-
-function plural(count: number, word: string): string {
-  return count + " " + word + (count === 1 ? "" : "s");
 }
 
 function removalNotice(removed: readonly FlowRow[], ports: FlowPorts): string | undefined {

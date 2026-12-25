@@ -119,9 +119,13 @@ test("the exports' print palette is the light theme's :root values", () => {
   }
 });
 
-test("--text-faint is 4.5:1 on the page in both themes", () => {
-  assert.ok(contrast(LIGHT["--text-faint"], LIGHT["--bg"]) >= 4.5, "light: " + contrast(LIGHT["--text-faint"], LIGHT["--bg"]).toFixed(2));
-  assert.ok(contrast(DARK["--text-faint"], DARK["--bg"]) >= 4.5, "dark: " + contrast(DARK["--text-faint"], DARK["--bg"]).toFixed(2));
+test("--text-faint is 4.5:1 on the page and on surfaces in both themes", () => {
+  for (const [name, block] of [["light", LIGHT], ["dark", DARK]]) {
+    for (const ground of ["--bg", "--surface"]) {
+      const ratio = contrast(block["--text-faint"], block[ground]);
+      assert.ok(ratio >= 4.5, name + " on " + ground + ": " + ratio.toFixed(2));
+    }
+  }
 });
 
 test("--broll is defined in every theme, off every other hue, and readable as text and as a fill", () => {

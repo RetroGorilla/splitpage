@@ -642,7 +642,7 @@ function chooseCategory(cat: string | null): boolean {
   if (cellEl) maybeOpenPlainTag({ inputType: "insertText", data: ":" }, cellEl);
   return true;
 }
-function highlightApiOk() {
+export function highlightApiOk() {
   return !!(window.CSS && CSS.highlights && window.Highlight);
 }
 
@@ -999,7 +999,6 @@ export function startPlainTags(given: PlainTagPorts): PlainTagMount {
     openWordAtCaret,
     openField: openTagFieldAt,
     openSharedChange: sharedTagChange,
-    chooseCategory,
     cancelCategory,
     maybeOpen: maybeOpenPlainTag,
     refresh: refreshPlainTag,

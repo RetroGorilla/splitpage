@@ -6,11 +6,11 @@
 # suite depends on.
 #
 # ?newtab=1 is the opt-in, exactly like ?wizard=1 for the first-run wizard:
-# both drivers turn this page off for every other suite before any page
+# the driver turns this page off for every other suite before any page
 # script runs.
 
 # --- the harness suppression every other suite depends on -----------------
-# First, before any DOM churn: without ?newtab=1 both drivers turn the page
+# First, before any DOM churn: without ?newtab=1 the driver turns the page
 # off before any page script runs, which is what keeps suites 01-29 booting
 # straight into the demo document they all click into.
 open /index.html
