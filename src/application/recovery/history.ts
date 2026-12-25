@@ -370,7 +370,7 @@ function copyHistory(from: string | null, to: string | null) {
       historyLocalEntries(from, "pending").forEach(function (e) {
         const key = historyLocalKey(to, e.meta.id);
         if (historyLocal[key]) return;
-        historyLocal[key] = { docId: to, meta: sanitizeHistoryMeta(e.meta) as HistorySnapshotMeta, stateJson: e.stateJson, status: "pending" };
+        historyLocal[key] = { docId: to, meta: sanitizeHistoryMeta(e.meta) as HistorySnapshotMeta, stateJson: e.stateJson, status: "pending", ...(e.refs ? { refs: e.refs } : {}) };
         extra++;
       });
       if (extra) {

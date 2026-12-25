@@ -42,8 +42,8 @@ async function harness(options = {}) {
     saving: { changes: () => 0, unsaved: () => false },
     recovery: { readRaw: () => raw, remove: () => { removed++; raw = null; return true; } },
     effects: { show: (...args) => { messages.push(args); } },
-    pictures: { intern: () => null, persist: async () => [], recordFor: () => null, ensureBytes: async () => [], dataUrlFor: () => null },
-    inlinePictures: (json) => json,
+    pictures: { intern: () => null, persist: options.persist ?? (async () => []), recordFor: () => null, ensureBytes: async () => [], dataUrlFor: () => null },
+    inlinePictures: options.inlinePictures ?? ((json) => json),
     ids: { id: (prefix) => prefix + String(++serial).padStart(8, "0"), docId: () => otherId },
     seed: { passes: () => true },
     logger: { error() {}, warn() {} },
@@ -259,6 +259,29 @@ test("a failed capture stays pending and retries with its original bytes", async
   assert.equal(h.owner.testControls().pending(docId).length, 0);
   const stored = await h.owner.getHistorySnapshot({ docId, id: capture.id });
   assert.equal(JSON.parse(stored.stateJson).title, "Original");
+  await h.stop();
+});
+
+test("a pending version copied to a new document id keeps its pictures", async () => {
+  const sha = "a".repeat(64);
+  let refused = false;
+  const h = await harness({
+    persist: async (refs) => refused ? refs : [],
+    inlinePictures: (json, failed) => JSON.stringify({ ...JSON.parse(json), inlined: failed })
+  });
+  h.backend.persistent = true;
+  h.owner.testControls().injectFault("io-always");
+  const pictured = { ...document(), rows: [{ id: "r1", imageRef: { sha256: sha, width: 1, height: 1, mime: "image/png" } }] };
+  const capture = h.owner.captureSnapshot("Pictured", pictured);
+  assert.equal((await capture.done).stored, false);
+  assert.deepEqual(await h.owner.copyHistory(docId, otherId), { ok: true, copied: 1 });
+  refused = true;
+  h.owner.testControls().injectFault(null);
+  await h.owner.testControls().idle();
+  for (const bucket of [docId, otherId]) {
+    const stored = await h.owner.getHistorySnapshot({ docId: bucket, id: capture.id });
+    assert.deepEqual(JSON.parse(stored.stateJson).inlined, [sha], bucket);
+  }
   await h.stop();
 });
 
