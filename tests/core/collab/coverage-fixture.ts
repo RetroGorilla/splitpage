@@ -42,8 +42,6 @@ export const builderOperationCoverage = [
   classified("serve", ["setThumbnailNoteCommand", "field-record", "record-set"]),
   classified("serve", ["setFavouriteCommand", "field-record", "record-set"]),
   classified("serve", ["setLayerMarksCommand", "field-record", "record-set"]),
-  classified("serve", ["clearLayerCommand", "field-record", "record-set"]),
-  classified("serve", ["unclearLayerCommand", "field-record", "record-set"]),
   classified("serve", ["addTitleCommand", "field-record", "record-create"]),
   classified("serve", ["editTitleCommand", "field-record", "record-set"]),
   classified("serve", ["removeTitleCommand", "field-record", "record-delete,record-set"]),

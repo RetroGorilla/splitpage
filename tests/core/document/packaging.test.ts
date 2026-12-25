@@ -10,9 +10,9 @@ import { mergePackaging } from "../../../src/core/merge/packaging.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration, jsonCopy, pngDataUrl } from "../migrate-ports.ts";
 import {
-  addPairCommand, addThumbnailCommand, addTitleCommand, clearLayerCommand, editTitleCommand, moveThumbnailCommand,
+  addPairCommand, addThumbnailCommand, addTitleCommand, editTitleCommand, moveThumbnailCommand,
   moveTitleCommand, removePairCommand, removeThumbnailCommand, removeTitleCommand, renameThumbnailCommand,
-  setFavouriteCommand, setLayerMarksCommand, setPairReadyCommand, setThumbnailNoteCommand, unclearLayerCommand
+  setFavouriteCommand, setLayerMarksCommand, setPairReadyCommand, setThumbnailNoteCommand
 } from "../../../src/application/commands/packaging.ts";
 import type { Command, DocumentView } from "../../../src/application/session/document-session.ts";
 import { harness, rawScript, runConfined } from "../../application/session-fakes.ts";
@@ -348,8 +348,8 @@ test("commands: rename, note, favourite and reorder a thumbnail", () => {
   noop(h, renameThumbnailCommand("k9", "Nobody"));
 });
 
-test("commands: one person's layer, cleared and uncleared; a mark after a clear shows again", () => {
-  const h = opened({ thumbnails: [thumb("k1")] });
+test("commands: one person's layer; a mark after a stored clear shows again", () => {
+  let h = opened({ thumbnails: [thumb("k1")] });
   applies(h, setLayerMarksCommand("k1", "Ada", [pen()]));
   const layer = () => (packagingOf(h) as Packaging).thumbnails[0];
   assert.deepEqual(layer()?.layers, { ada: { by: "Ada", rev: 1, marks: [pen()] } });
@@ -357,15 +357,8 @@ test("commands: one person's layer, cleared and uncleared; a mark after a clear 
   applies(h, setLayerMarksCommand("k1", " ADA ", [pen(), pen(0.4)]));
   assert.equal(layer()?.layers.ada?.rev, 2);
   assert.equal(layer()?.layers.ada?.by, "ADA");
-  applies(h, clearLayerCommand("k1", "Ada"));
-  assert.deepEqual(layer()?.cleared, { ada: 2 });
+  h = opened({ thumbnails: [{ ...layer(), cleared: { ada: 2 } }] });
   assert.equal(layerShown(layer() as Packaging["thumbnails"][number], "ada"), false);
-  noop(h, clearLayerCommand("k1", "Ada"));
-  noop(h, clearLayerCommand("k1", "Bo"));
-  applies(h, unclearLayerCommand("k1", "Ada"));
-  assert.equal(layer()?.cleared, undefined);
-  noop(h, unclearLayerCommand("k1", "Ada"));
-  applies(h, clearLayerCommand("k1", "Ada"));
   applies(h, setLayerMarksCommand("k1", "Ada", [pen(0.7)]));
   assert.equal(layer()?.layers.ada?.rev, 3);
   assert.equal(layerShown(layer() as Packaging["thumbnails"][number], "ada"), true);

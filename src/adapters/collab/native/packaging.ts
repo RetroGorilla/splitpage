@@ -2,8 +2,8 @@ import * as Y from "yjs";
 import { sharedPackagingKey } from "../../../core/collab/projection/packaging.ts";
 import type { SharedPackagingKind } from "../../../core/collab/projection/packaging.ts";
 import {
-  addPair, addThumbnail, addTitle, clearLayer, editPackaging, editTitle, moveThumbnail, moveTitle, removePair,
-  removeThumbnail, removeTitle, renameThumbnail, setFavourite, setLayerMarks, setPairReady, setThumbnailNote, unclearLayer
+  addPair, addThumbnail, addTitle, editPackaging, editTitle, moveThumbnail, moveTitle, removePair,
+  removeThumbnail, removeTitle, renameThumbnail, setFavourite, setLayerMarks, setPairReady, setThumbnailNote
 } from "../../../core/document/packaging.ts";
 import type { Packaging, PackagingEdit } from "../../../core/document/packaging.ts";
 import {
@@ -26,7 +26,6 @@ export type NativePackagingChange =
   | { readonly kind: "favourite" | "pairReady"; readonly id: string; readonly on: boolean }
   | { readonly kind: "layerMarks"; readonly id: string; readonly person: string; readonly marks: unknown }
   | { readonly kind: "markup"; readonly id: string; readonly person: string; readonly marks?: unknown; readonly note?: unknown }
-  | { readonly kind: "clearLayer" | "unclearLayer"; readonly id: string; readonly person: string }
   | { readonly kind: "addTitle"; readonly text: unknown }
   | { readonly kind: "editTitle"; readonly id: string; readonly text: unknown }
   | { readonly kind: "addPair"; readonly thumb: string; readonly title: string };
@@ -43,7 +42,7 @@ const CREATES: Readonly<Record<string, readonly [SharedPackagingKind, string]>> 
 };
 const TARGETS: Readonly<Record<string, SharedPackagingKind>> = {
   removeThumbnail: "thumb", moveThumbnail: "thumb", renameThumbnail: "thumb", thumbnailNote: "thumb", favourite: "thumb",
-  layerMarks: "thumb", markup: "thumb", clearLayer: "thumb", unclearLayer: "thumb", removeTitle: "title", moveTitle: "title", editTitle: "title",
+  layerMarks: "thumb", markup: "thumb", removeTitle: "title", moveTitle: "title", editTitle: "title",
   removePair: "pair", pairReady: "pair"
 };
 
@@ -70,8 +69,6 @@ function editOf(input: Input, id: string): PackagingEdit | null {
     case "favourite": return setFavourite(target, input.on === true);
     case "layerMarks": return setLayerMarks(target, person, input.marks);
     case "markup": return markupEdit(target, person, input);
-    case "clearLayer": return clearLayer(target, person);
-    case "unclearLayer": return unclearLayer(target, person);
     case "addTitle": return addTitle(id, input.text);
     case "editTitle": return editTitle(target, input.text);
     case "removeTitle": return removeTitle(target);
