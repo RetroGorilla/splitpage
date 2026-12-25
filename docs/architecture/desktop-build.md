@@ -148,8 +148,8 @@ Everything listed here goes inside the asar.
 From `ipc-channels.ts` down, `main.ts` requires each of these modules at
 startup, directly or through another module in this list, so each must ship
 for the same reason `drafts.ts` does. A new `./module` that any of them
-requires has to be added to this list: `desktop/test/ipc-table.test.mjs`
-follows the requires from `main.ts` and fails if one is missing.
+requires has to be added to this list: `desktop/test/packaged-requires.test.mjs`
+follows the requires from the packaged files and fails if one is missing.
 
 Two things `main.ts` needs at startup are deliberately left out of `files`:
 

@@ -89,12 +89,12 @@ function slugify(text) {
     .replace(/^-+|-+$/g, "");
 }
 
-function seedCheckValue() {
-  const seed = JSON.parse(src("seed-state.json"));
+export function seedCheckValue(seedJson = src("seed-state.json")) {
+  const seed = JSON.parse(seedJson);
   if (seed && typeof seed === "object" && Object.prototype.hasOwnProperty.call(seed, "docId")) {
     throw new Error("seed-state.json must not contain docId — every fresh copy of the app would share one document identity");
   }
-  const text = "\n" + chomp(src("seed-state.json")) + "\n";
+  const text = "\n" + chomp(seedJson) + "\n";
   return text.length + "-" + checksumText(text);
 }
 

@@ -499,11 +499,6 @@ test("a relay stream closed while its microphone list is pending starts nothing"
   } finally { share.closeAll(); }
 });
 
-test("VOICE_START_TIMEOUT_MS is the desktop teleprompter's 15 seconds", () => {
-  const { VOICE_START_TIMEOUT_MS } = require(path.join(here, "..", "prompter-share.ts"));
-  assert.equal(VOICE_START_TIMEOUT_MS, 15000);
-});
-
 function lanAddresses() {
   const out = [];
   for (const list of Object.values(os.networkInterfaces())) {

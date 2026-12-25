@@ -525,7 +525,7 @@ standalone app is untouched by C1 to C10.
 ## 6 What the exit gate (package 15) needs from the composition
 
 - **Standalone A/B.** Repeat [stage-2-standalone-baseline.md](stage-2-standalone-baseline.md#repeating-this-for-package-15)
-  on package 15's head: `export-ab` (all 200 cells identical), the full
+  on package 15's head: `export-ab` (now in git history; all 200 cells identical), the full
   `run-suites` regression, and `perf-ab` with the tolerance rule of
   [Stage 0 audit 7, section 6](stage-0/7-performance-baseline.md). C5a is the cut
   most likely to move a typing row.

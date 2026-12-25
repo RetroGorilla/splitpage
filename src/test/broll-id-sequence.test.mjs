@@ -6,7 +6,6 @@ import { migrateRows } from "../bootstrap/document-ports.ts";
 import { derivedRecordsPlan } from "../bootstrap/wiring/broll.ts";
 import { broll } from "./_broll-mounted.mjs";
 const { brollEntries } = broll;
-import "./_broll-mounted.mjs";
 import { anchorBrollInRows } from "../adapters/production/broll-anchors.ts";
 import { productionReaders } from "../bootstrap/document-ports.ts";
 import { cellOf, scriptCellOf } from "../bootstrap/richtext.ts";

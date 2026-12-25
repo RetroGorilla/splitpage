@@ -138,8 +138,8 @@ const {
   normalizeBounds, normalizeTabSource, normalizeSharedReference, createDesktopStateStore
 }: { DESKTOP_STATE_VERSION: typeof DesktopState.DESKTOP_STATE_VERSION; normalizeBounds: typeof DesktopState.normalizeBounds; normalizeTabSource: typeof DesktopState.normalizeTabSource; normalizeSharedReference: typeof DesktopState.normalizeSharedReference; createDesktopStateStore: typeof DesktopState.createDesktopStateStore } = require("./desktop-state.ts");
 const {
-  DEFAULT_UPDATE_API, hasReleaseAssets, compareVersions, isAllowedDownloadHost, isAllowedDownloadHop, isAllowedReleaseUrl, pickUpdateAsset, findChecksumsAsset, checksumFor, startDetached
-}: { DEFAULT_UPDATE_API: typeof UpdateRelease.DEFAULT_UPDATE_API; hasReleaseAssets: typeof UpdateRelease.hasReleaseAssets; compareVersions: typeof UpdateRelease.compareVersions; isAllowedDownloadHost: typeof UpdateRelease.isAllowedDownloadHost; isAllowedDownloadHop: typeof UpdateRelease.isAllowedDownloadHop; isAllowedReleaseUrl: typeof UpdateRelease.isAllowedReleaseUrl; pickUpdateAsset: typeof UpdateRelease.pickUpdateAsset; findChecksumsAsset: typeof UpdateRelease.findChecksumsAsset; checksumFor: typeof UpdateRelease.checksumFor; startDetached: typeof UpdateRelease.startDetached } = require("./update-release.ts");
+  DEFAULT_UPDATE_API, hasReleaseAssets, compareVersions, isAllowedDownloadHost, isAllowedDownloadHop, isAllowedReleaseUrl, pickUpdateAsset, findChecksumsAsset, checksumFor, startDetached, openWhileQuitting
+}: { DEFAULT_UPDATE_API: typeof UpdateRelease.DEFAULT_UPDATE_API; hasReleaseAssets: typeof UpdateRelease.hasReleaseAssets; compareVersions: typeof UpdateRelease.compareVersions; isAllowedDownloadHost: typeof UpdateRelease.isAllowedDownloadHost; isAllowedDownloadHop: typeof UpdateRelease.isAllowedDownloadHop; isAllowedReleaseUrl: typeof UpdateRelease.isAllowedReleaseUrl; pickUpdateAsset: typeof UpdateRelease.pickUpdateAsset; findChecksumsAsset: typeof UpdateRelease.findChecksumsAsset; checksumFor: typeof UpdateRelease.checksumFor; startDetached: typeof UpdateRelease.startDetached; openWhileQuitting: typeof UpdateRelease.openWhileQuitting } = require("./update-release.ts");
 const { createIpcSetup }: { createIpcSetup: typeof IpcSetup.createIpcSetup } = require("./ipc-setup.ts");
 const { createFileIpc }: { createFileIpc: typeof IpcFiles.createFileIpc } = require("./ipc-files.ts");
 const { createSavePicks }: { createSavePicks: typeof SavePicks.createSavePicks } = require("./save-picks.ts");
@@ -992,14 +992,14 @@ function downloadUpdate(): Promise<DesktopIpcResult<"splitpage:update-download">
   return updateDownloadPromise;
 }
 
-function startInstallerNow(): DesktopIpcResult<"splitpage:update-install"> {
+function startInstallerNow(event: { preventDefault: () => void }): DesktopIpcResult<"splitpage:update-install"> {
   const installer = updateFile;
   if (!installer) return { ok: false, error: "not-downloaded" };
   try {
     if (process.platform === "win32") {
       startDetached(spawn, installer);
     } else {
-      shell.openPath(installer);
+      openWhileQuitting(event, { app, shell, dialog }, installer);
     }
     return { ok: true };
   } catch (err) {

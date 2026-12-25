@@ -71,18 +71,3 @@ export const NEAR_MISSES = [
 export function nearMissPastes(written) {
   return NEAR_MISSES.map(([from, to]) => written.replace(from, to));
 }
-
-export const EDITED_DOCUMENT = {
-  schema: 2,
-  title: "Edited *export* \\ here",
-  targetSeconds: 90,
-  rows: [
-    { id: "r0", status: "shot", visualText: "Wide on C:\\temp\\ and *stars*",
-      audioText: "Say C:\\! and *stars* <strong>bold</strong> " + '<span class="stage-dir">beat</span>' + " then.<br>Second _line_ ~~x~~" },
-    { id: "r1", status: "todo", visualText: "",
-      audioText: 'Open <a href="https://e.x/a_(b)">the [docs]</a> and 2 * 3 &lt;u&gt; ((typed))' },
-    { id: "r2", status: "ready", lengthSeconds: 40, visualText: "B-roll: gulls",
-      audioText: "<em>Quiet</em> close \\*a\\* `t` # end" }
-  ],
-  sections: [{ id: "h1", name: "Cold *open* · [1]", firstSceneId: "r0" }, { id: "h2", name: "Two", firstSceneId: "r2" }]
-};

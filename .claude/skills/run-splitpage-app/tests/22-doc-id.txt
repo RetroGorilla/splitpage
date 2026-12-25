@@ -8,10 +8,10 @@
 # 17-formats.txt plays) and window.__desktopTest (20f-desktop.js, the same
 # trick 21-desktop-shim.txt plays) directly.
 #
-# The pure half of 02b-doc-id.js no longer lives here: the SHA-256 vectors,
-# the deriveDocId golden value, the hostile-id cases, the mergedDocId truth
-# table and decideDuplicateLoser moved to src/test/doc-id.test.mjs, which
-# imports the module and needs no browser at all (#67). What is left is
+# The pure half of 02b-doc-id.js no longer lives here: the SHA-256 vectors and
+# deriveDocId golden value moved to tests/core/document/ids.test.ts, and the
+# hostile-id cases and decideDuplicateLoser live in src/test/doc-id.test.mjs,
+# which imports the module and needs no browser at all (#67). What is left is
 # everything that only means something inside a running page.
 
 open

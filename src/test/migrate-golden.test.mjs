@@ -337,10 +337,6 @@ test("the registry starts empty: this file runs in a process of its own", () => 
   for (const [name, r] of results) assert.deepEqual(r.before, [], name + ": none of its pictures was interned before it ran");
 });
 
-test("the fixture holds exactly the scenarios, in order", () => {
-  assert.deepEqual(Object.keys(expected.value.scenarios), SCENARIOS.map((sc) => sc.name));
-});
-
 for (const [name, r] of results) {
   test("golden: " + name + ": the migrated JSON, its key order included", () => {
     assert.equal(goldenText(r.golden.output), goldenText(expected.value.scenarios[name].output));

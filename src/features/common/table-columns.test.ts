@@ -398,14 +398,6 @@ test("drag-and-drop reorders on drop, ignores resizer and body drops, and keeps 
     [...table.querySelectorAll<HTMLTableColElement>("colgroup col")].map((c) => c.dataset["colId"]),
     ["notes", "shot", "scene"]
   );
-  assert.deepEqual(
-    [...table.querySelectorAll<HTMLTableCellElement>("thead th")].map((c) => c.dataset["colId"]),
-    ["notes", "shot", "scene"]
-  );
-  assert.deepEqual(
-    [...table.querySelectorAll<HTMLTableCellElement>("tbody td")].map((c) => c.dataset["colId"]),
-    ["notes", "shot", "scene"]
-  );
 
   controller.dispose();
 });

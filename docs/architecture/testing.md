@@ -130,6 +130,20 @@ Markdown prose alone needs neither. The `verify` script's `sw.js`
 check compares the stamped file with the one git has, so an edit to `sw.js`
 you have not staged or committed fails it; `git add sw.js` settles that.
 
+Some tests run only on a Windows machine, and no CI job runs them; elsewhere
+they are skipped without failing:
+
+- `desktop/test/voice-grace.test.mjs`, and the Windows part of
+  `desktop/test/voice-composition.test.mjs`
+- the flush-failure tests in
+  `tests/adapters/collab/native/desktop-local-store-faults.test.ts`
+- the Windows part of `tools/test-powershell-harness.mjs`
+- the comparison with PowerShell's own tokenizer in
+  `tools/test-comment-gate.mjs`
+
+`nightly-windows.yml` runs the desktop smoke only, so a change these cover is
+checked only when someone runs them on Windows.
+
 After AQ-23 PR 5 the release allowlist (`tools/release-hooks.mjs`) is empty: no
 `window.__*Test` hook ships in a release build. Every suite that drives a hook,
 the render and blob suites included, requires the test build; the converted
@@ -437,8 +451,7 @@ fixture left without a case fails the fixture-set test, so remove it by hand.
 function is core's (`src/core/document/ids.ts`), which always encodes UTF-8 by
 hand into a `Uint8Array` because `TextEncoder` is a platform global core may
 not use; the test checks the encoder's bytes against `TextEncoder`'s, the hash
-with `TextEncoder` present and removed, and that `02b-doc-id.js` hands out the
-core function.
+with `TextEncoder` present and removed.
 
 ## Test discovery
 
@@ -599,7 +612,13 @@ final scheme test makes redundant.
 
 ### Collaboration mutants in CI
 
-Every `tests/collab/*-mutants.json` file (16 other entries sit outside the nightly glob in `tests/features/find/shared-refusal-mutants.json` and `tools/paragraph-mutants.json`) runs
+No job runs the other mutant files: `tools/mutants/*.json`,
+`tools/paragraph-mutants.json`, `tools/mutants-example.json` and
+`tests/features/find/shared-refusal-mutants.json`. `npm run check:mutants` only
+checks that their find strings still apply, so a mutant there can start to
+survive unnoticed until someone runs `npm run mutants -- <file>`.
+
+Every `tests/collab/*-mutants.json` file runs
 nightly in `nightly.yml`, not in pull request CI. "Collaboration mutants
 baseline (fast set)" runs one baseline for the whole set, and "Collaboration
 mutants (fast set)" runs six shards in parallel.
@@ -640,10 +659,9 @@ no pull request waits on them. A test helper outside `tests/collab/` that a
 named test imports is run by the unit test shards, and the next nightly run
 runs the mutants against it.
 
-When you add a mutants file under `tests/collab/`, the nightly run picks it up by name; list
-its mutants in `tests/collab/mutants.md` as before. A survivor needs a test, or
-the entry is removed with the reason it cannot be caught (unreachable or
-equivalent), recorded in the pull request.
+When you add a mutants file under `tests/collab/`, the nightly run picks it up
+by name. A survivor needs a test, or the entry is removed with the reason it
+cannot be caught (unreachable or equivalent), recorded in the pull request.
 
 ## TypeScript
 

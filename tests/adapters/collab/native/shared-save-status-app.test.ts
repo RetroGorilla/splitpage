@@ -9,7 +9,9 @@ import { createDecoder, readVarString, readVarUint } from "lib0/decoding";
 import { openWriter } from "../../../../collab-server/storage.ts";
 import { DURABLE_ACK, DURABLE_ACKS, STORAGE_UNAVAILABLE } from "../../../../shared/collaboration-durability.ts";
 import { bootApp, closeApp } from "../../../../src/test/_app-boot.mjs";
-import { createMemoryBackend, hydrateBlobImages, intern, persist, setBackend } from "../../../../src/adapters/storage/02c-blobs.ts";
+import { createMemoryBackend, has, hydrateBlobImages, intern, persist, setBackend } from "../../../../src/adapters/storage/02c-blobs.ts";
+import { pictureArrivals } from "../../../../src/bootstrap/wiring/ports/pictures.ts";
+import { image } from "../../../../src/test/golden-helpers.mjs";
 import { convertJoinHead } from "../../../../src/adapters/collab/native/convert-joins.ts";
 import { parseSplitpageFile } from "../../../../src/adapters/formats/splitpage-file.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
@@ -811,6 +813,31 @@ test("changing the invitation rebinds pictures to the new credential on the same
   assert.ok(row);
   assert.equal(session.commands.setField({ kind: "gallery", id: row.id }, { imageRef: picture }).kind, "written");
   assert.equal(await put.promise, "Bearer owner-fixture");
+});
+
+test("a downloaded shared picture is announced to the views that asked for it", { timeout: 20_000 }, async t => {
+  const session = seedSession({ A: "Waiting for a picture" });
+  const wanted = image("png", 31, 19);
+  const realFetch = globalThis.fetch;
+  t.mock.method(globalThis, "fetch", (input: string | URL | Request, init?: RequestInit) =>
+    String(input).endsWith("/pictures/" + wanted.sha256)
+      ? Promise.resolve(new Response(Uint8Array.from(wanted.bytes), { status: 200 })) : realFetch(input, init));
+
+  const { createRetainedPictureBinding } = await import("../../../../src/bootstrap/wiring/retained-shared-script.ts");
+  const binding = createRetainedPictureBinding({
+    pictureOrigin: "http://127.0.0.1:19999", script: NAME, token: "fixture-token",
+    sessionCurrent: () => true, onLocalError: () => {}
+  });
+  const announced = eventResult<boolean>();
+  t.after(pictureArrivals.subscribe(() => announced.resolve(has(wanted.sha256))));
+  t.after(() => { binding.detach(); session.close(); collaborationState().leave(); });
+  collaborationState().enter();
+  binding.bindCopy({ session });
+  binding.activate();
+  const row = session.document().rows[0];
+  assert.ok(row);
+  assert.equal(session.commands.setField({ kind: "gallery", id: row.id }, { imageRef: wanted.record }).kind, "written");
+  assert.equal(await announced.promise, true);
 });
 
 test("session-replaced rebinds picture session so subsequent pictures keep uploading", { timeout: 20_000 }, async t => {

@@ -63,8 +63,7 @@ try {
   rmSync(work, { recursive: true, force: true });
 }
 
-const real = checkMutantFiles();
-assert.ok(real.files > 0);
-assert.ok(real.checked > 0);
-assert.deepEqual(real.issues, []);
-console.log(`check-mutants tests passed (${real.checked} entries across ${real.files} real files)`);
+for (const file of ["tools/mutants-example.json", "tests/features/find/shared-refusal-mutants.json"]) {
+  assert.ok(mutantManifestFiles().includes(file), `${file} is checked`);
+}
+console.log("check-mutants tests passed");

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
-import { readBuiltCss, repoUrl, cssRules, colourLiterals, resolveTokens, compareCssColours } from "../../tools/css-colours.mjs";
+import { readBuiltCss, repoUrl, cssRules, colourLiterals } from "../../tools/css-colours.mjs";
 
 const { css } = readBuiltCss();
 const tokenBlocks = new Set([
@@ -86,23 +86,4 @@ test("every CSS variable has a CSS definition or a runtime assignment", () => {
     }
   }
   assert.deepEqual(failures, [], "--p intentionally uses its 0% fallback for inactive prompter progress; other inputs must have definitions");
-});
-
-test("token resolution follows chains and nested fallbacks and refuses cycles", () => {
-  const definitions = new Map([["--a", "var(--b)"], ["--b", "#fff"]]);
-  assert.equal(resolveTokens("var(--missing, var(--a))", definitions), "#fff");
-  assert.equal(resolveTokens("var(--runtime)", definitions), "var(--runtime)");
-  definitions.set("--b", "var(--a)");
-  assert.throws(() => resolveTokens("var(--a)", definitions), /Cyclic token/);
-});
-
-test("colour evidence detects theme, selector, media and fallback colour changes", () => {
-  const before = ':root { --text: #111111; } @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) { --text: #eeeeee; } } :root[data-theme="dark"], .prompter, .prompter-line { --text: #eeeeee; } .preview { color: #fff; background: var(--text); border-color: var(--runtime, #fff); } @media (prefers-reduced-motion: reduce) { .preview { color: #fff; } }';
-  const after = before.replace(":root {", ":root { --white: #FFFFFF; --alias: var(--white);").replaceAll("#fff", "var(--alias)");
-  assert.deepEqual(compareCssColours(before, after), []);
-  assert.ok(compareCssColours(before, after.replace("--white: #FFFFFF", "--white: #FFFFFE")).some((d) => d.includes(".preview")));
-  assert.ok(compareCssColours(before, after.replaceAll("#eeeeee", "#dddddd")).some((d) => d.startsWith("dark")));
-  assert.ok(compareCssColours(before, after.replace(".preview {", ".changed {")).some((d) => d.includes("selector")));
-  assert.ok(compareCssColours(before, after.replace("prefers-reduced-motion: reduce", "max-width: 600px")).some((d) => d.includes("media context")));
-  assert.ok(compareCssColours(before, after.replace("var(--runtime, var(--alias))", "var(--runtime, #000)")).some((d) => d.includes("border-color")));
 });

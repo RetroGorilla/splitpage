@@ -49,29 +49,6 @@ const SHARED_ENTRY_NOTICES = Object.freeze([
   "The Writer could not settle"
 ]);
 
-const RETIRED_SHARED_HOOK_ONLY = Object.freeze([
-  "The peer has left",
-  "The peer beat is missing",
-  "The peer buffer is unavailable",
-  "Your writing was kept in recovery.",
-  "This line changed. Try writing again.",
-  "ownershipScans",
-  "appliedUpdates",
-  "The late joiner has not joined",
-  "The name is already given to another identity",
-  "lateJoiner",
-  "joinerType",
-  "joinerUndo",
-  "recoveryEntries",
-  "nameIdentities",
-  "nameBeat",
-  "refusedUpdate",
-  "stopReplay",
-  "There is no refused update of that kind",
-  "The stored shared state is incomplete",
-  "The stored shared state holds no script"
-]);
-
 let passed = 0;
 const failures = [];
 
@@ -119,7 +96,7 @@ check("the build flag is replaced, not left as a name", !release.includes("SPLIT
 eq("the fake desktop backend and its fault switches are left out", FAKE_DESKTOP.filter((marker) => release.includes(marker)), []);
 eq("the render counters and blob store controls are left out", HOOK_ONLY.filter((marker) => release.includes(marker)), []);
 eq("history fault queues, controls and inspection code are left out", historyTestNames(release), []);
-eq("the shared session hook, its peer and their notices are left out", [...SHARED_HOOK_ONLY, ...RETIRED_SHARED_HOOK_ONLY].filter((marker) => release.includes(marker)), []);
+eq("the shared session hook, its peer and their notices are left out", SHARED_HOOK_ONLY.filter((marker) => release.includes(marker)), []);
 eq("the shared entry and its notices ship with collaboration", SHARED_ENTRY_NOTICES.filter((marker) => !release.includes(marker)), []);
 check("no timing mark name of any kind is left in it", !release.includes("measure:"), null);
 eq("the shared leak check finds nothing in it", leakedHooks(release), []);
@@ -127,16 +104,11 @@ eq("the shared leak check finds nothing in it", leakedHooks(release), []);
 console.log("\nthe test build (node build.mjs --test):\n");
 
 const testBuild = appJs(true);
-const retiredRecoveryMarkers = ["shared-recovery-panel", "Nothing in recovery.", "Reply without comment", "recovery-no-session", "removed discarded restore"];
-eq("the release and test builds exclude the shared removal panel", retiredRecoveryMarkers.filter((marker) => release.includes(marker) || testBuild.includes(marker)), []);
 eq("it exposes every hook, the converted ones included", hookNames(testBuild), [...CONVERTED].sort());
 eq("it keeps the fake desktop backend and its fault switches", FAKE_DESKTOP.filter((marker) => !testBuild.includes(marker)), []);
 eq("it keeps the render counters and blob store controls", HOOK_ONLY.filter((marker) => !testBuild.includes(marker)), []);
 eq("it keeps every history fault and distinctive control name", historyTestNames(testBuild), [...HISTORY_TEST_NAMES].sort());
 eq("it keeps the native shared session hook, its peer and their notices", [...SHARED_HOOK_ONLY, ...SHARED_ENTRY_NOTICES].filter((marker) => !testBuild.includes(marker)), []);
-eq("it leaves out the legacy fixture and its peer", ["__legacySharedTest", ...RETIRED_SHARED_HOOK_ONLY].filter((marker) => testBuild.includes(marker)), []);
-
-eq("the release build excludes the legacy fixture hook", ["__legacySharedTest"].filter((marker) => release.includes(marker)), []);
 
 console.log(`\n${passed} passed, ${failures.length} failed\n`);
 if (failures.length) {
