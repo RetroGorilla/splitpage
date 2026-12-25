@@ -89,7 +89,7 @@ const REGISTERED_BEFORE_SPLIT = [
   "splitpage:tabstrip-tear-off send", "splitpage:is-test-mode-sync sendSync",
   "splitpage:test-request-close send",
   "splitpage:test-request-close-tab send", "splitpage:test-request-quit send", "splitpage:test-draft-status invoke",
-  "splitpage:test-crash-renderer send", "splitpage:test-dup-loser invoke", "splitpage:test-shell invoke"
+  "splitpage:test-crash-renderer send", "splitpage:test-shell invoke"
 ];
 const REGISTERED_AFTER_SPLIT = ["splitpage:print-to-pdf invoke"];
 function handlerGroups() {

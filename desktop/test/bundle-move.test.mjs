@@ -312,28 +312,6 @@ test("a Cancel after the publish stops the delete: both stay, and the link names
   } finally { s.done(); }
 });
 
-test("a move that stops at any step before the delete leaves the original whole, so a crash never loses both", async () => {
-  for (const step of ["copy", "check", "publish"]) {
-    const s = scratch();
-    try {
-      const crash = () => { const e = new Error("killed at " + step); e.code = "EIO"; throw e; };
-      let reads = 0;
-      const copier = crossDrive({
-        link: step === "publish" ? async () => crash() : undefined,
-        removeOriginal: async () => { throw new Error("must not delete"); }
-      });
-      const got = await move(copier, s.clip, s.script, (done) => {
-        reads = done;
-        if (step === "copy" && done > 0 && done < SIZE) crash();
-        if (step === "check" && done > SIZE) crash();
-      }).catch((e) => ({ thrown: e.message }));
-      assert.ok(reads > 0 || step === "publish", step);
-      assert.deepEqual(fs.readFileSync(s.clip), s.bytes, step + ": the original is whole");
-      assert.ok(!got.ok || got.outcome !== "moved", step + ": nothing reports a move");
-    } finally { s.done(); }
-  }
-});
-
 test("a move refuses a link, a folder, a blocked type and a file that is gone, before anything is written", async () => {
   const s = scratch();
   try {

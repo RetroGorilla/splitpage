@@ -252,7 +252,7 @@ be listed for:
   The tab strip's structural gate is covered by the `tabstrip origin` case.
 - **#76 — shared policy modules.** `main.ts` requires them out of `APP_ROOT`
   at startup, so every launch proves the dev resolution path.
-  `caseAtomicSaveKeepsBirthtime` and `caseDuplicateDocIdAcrossTabs` run
+  `caseDuplicateDocIdAcrossTabs` runs
   against the shared `chooseDuplicateLoser`. The packaged half, which
   depends on `stage.mjs` having copied `shared/` into `resources/splitpage`,
   passed in Windows run 1.

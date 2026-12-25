@@ -686,7 +686,7 @@ tabs**.
   `atomicWrite` measurably moves NTFS birthtime on save — so the loser is
   decided by claim order instead. #76 deleted the `DUP_TRUST_BIRTHTIME =
   false` flag, the `stat` behind it and the deferral it forced; the verdict
-  is unchanged and `caseAtomicSaveKeepsBirthtime` stays as the guard against
+  is unchanged and `src/test/doc-id-policy.test.mjs` stays as the guard against
   a birthtime rule being written back in. The reassigned tab doesn't
   dirty/autosave.
 - Test mode: `SPLITPAGE_TEST=1` — window never shown/taskbarred, an

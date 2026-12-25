@@ -881,7 +881,7 @@ last-window-quits, a window with 2 dirty tabs plus another window, quit
 across two windows with dirty tabs,
 tear-off preserving live tab state, restore at launch, v1→v2 migration and a
 corrupt-JSON fresh boot) — then document id and desktop history added by
-step M (save-in-place birthtime vs. the duplicate rule, duplicate document id
+step M (duplicate document id
 across tabs, history round-trip and relaunch over the six history channels
 (an Older put and `history-list`'s usage included), history id validation
 (the Older flag beside any docId rejecting too), an exit-after-body relaunch

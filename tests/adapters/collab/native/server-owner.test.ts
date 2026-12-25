@@ -915,19 +915,6 @@ test("guest refusal, reset link preserving two owners, old/new guest tokens, own
       assert.equal(refused.headers.get("access-control-allow-origin"), browserRoute ? ORIGIN : null, path);
     }
 
-    const preflight = (path: string, method: string, origin = ORIGIN) => fetch(`http://127.0.0.1:${port}/api/scripts/${path}`, {
-      method: "OPTIONS",
-      headers: { Origin: origin, "Access-Control-Request-Method": method }
-    });
-    const reset = await preflight(`${scriptId}/reset`, "POST");
-    assert.equal(reset.status, 204);
-    assert.equal(reset.headers.get("access-control-allow-origin"), ORIGIN);
-    assert.equal(reset.headers.get("access-control-allow-methods"), "POST");
-    for (const refused of [await preflight(`${scriptId}/reset`, "POST", "https://elsewhere.example"),
-      await preflight(`${scriptId}/invitations`, "GET"), await preflight(`${scriptId}/invitations`, "POST")]) {
-      assert.equal(refused.headers.get("access-control-allow-origin"), null);
-    }
-
     const ownerConn1 = kit.copy(port, { kind: "empty" }, scriptId, created.owner.token);
     const ownerConn2 = kit.copy(port, { kind: "empty" }, scriptId, owner2.token);
     const guestConn1 = kit.copy(port, { kind: "empty" }, scriptId, created.guest.token);

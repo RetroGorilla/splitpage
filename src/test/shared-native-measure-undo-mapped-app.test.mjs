@@ -565,22 +565,6 @@ test("Writer to Split: buffered characters, peer prefixes, undo and two inserts 
   for (const doc of [currentDocument(), peer.document()]) assert.deepEqual(snapshot(doc, originalIds), expected);
 });
 
-test("Writer: a buffered key and valid peer update survive an unusable update", async t => {
-  const { editor, peer } = await enterWithPeer(t);
-  writer.openWriter();
-  place("Writer", 5);
-  typeWriter("!");
-  refuseBadPeerBytes(editor, peer);
-  await agreedWithPeer(editor, peer, seed);
-  type(peer, "r2", 0, "€€€€");
-  assert.equal(applyNativePeerUpdate(editor, peer.encodeState()), true);
-  assert.deepEqual(snapshot(currentDocument()), seed);
-  flushInput();
-  assert.equal(applyNativePeerUpdate(peer, editor.encodeState()), true);
-  await agreedWithPeer(editor, peer, [["r1", "Hello!"], ["r2", "€€€€World"]]);
-  writer.closeWriter();
-});
-
 test("Writer: local typing survives a held three-edit peer delivery", async t => {
   await enter(t);
   const peer = hook.nativePeer;

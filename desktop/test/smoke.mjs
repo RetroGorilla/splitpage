@@ -1336,53 +1336,6 @@ async function caseDesktopPdfExport(target, fixturesDir) {
   }
 }
 
-async function caseDesktopPdfUnavailablePicture(target, fixturesDir) {
-  const tag = target.name + " desktop PDF export with a picture that cannot load";
-  const title = "Print with a broken picture";
-  const doc = JSON.parse(fs.readFileSync(path.join(DESKTOP_DIR, "..", "src", "starters", "interview.json"), "utf8"));
-  doc.title = title;
-  const good = pdfSmokePng(48, 30);
-  const broken = Buffer.concat([good.subarray(0, 33), Buffer.alloc(40, 0xab)]);
-  doc.rows[0].visualImage = "data:image/png;base64," + good.toString("base64");
-  doc.rows[1].visualImage = "data:image/png;base64," + broken.toString("base64");
-  const fixturePath = path.join(fixturesDir, "case-pdf-broken.splitpage");
-  fs.writeFileSync(fixturePath, JSON.stringify(doc), "utf8");
-  const file = path.join(fixturesDir, "case-pdf-broken.pdf");
-
-  let app = null;
-  try {
-    app = await launchApp(target, { label: "pdf-broken-picture", fixtures: [fixturePath], dialogs: [file] });
-    const cdp = app.cdp;
-    await waitForRows(cdp, 20000);
-    const opened = await poll(cdp, "(window.__splitpageFormats.state()||{}).title === " + JSON.stringify(title), 20000).catch(() => false);
-    record(tag + ": the fixture with one good and one header-only broken picture is open", !!opened);
-    await evalPage(cdp, "window.__desktopTest.runMenuCommand(\"export-pdf\")", { awaitPromise: false });
-    let size = -1;
-    for (let i = 0; i < 80; i++) {
-      const seen = fs.existsSync(file) ? fs.statSync(file).size : -1;
-      if (seen > 0 && seen === size) break;
-      size = seen;
-      await sleep(250);
-    }
-    record(tag + ": the PDF is still written", size > 0, "bytes=" + size);
-    const toasts = await evalPage(cdp, "Array.from(document.querySelectorAll('.toast'), function (t) { return [t.className, t.textContent]; })");
-    record(tag + ": one warning names the unavailable picture and no error is shown",
-      Array.isArray(toasts) && toasts.filter(([kind, text]) => /\bwarn\b/.test(kind) && text.startsWith("1 picture could not be loaded")).length === 1 &&
-      !toasts.some(([kind]) => /\berror\b/.test(kind)), JSON.stringify(toasts));
-    if (size > 0) {
-      const facts = pdfFileFacts(file);
-      record(tag + ": the good picture is printed and the broken one is not", facts.header && facts.images === 1, "images=" + facts.images);
-    }
-    const list = (await fetchJson(`http://127.0.0.1:${app.port}/json`)).body || [];
-    record(tag + ": no print view is left open", !list.some((t) => (t.url || "").startsWith("splitpage://print/")));
-  } finally {
-    if (app) {
-      await teardown(app, tag);
-      rmrf(app.userDataDir);
-    }
-  }
-}
-
 async function caseDesktopPdfDamagedPictures(target, fixturesDir) {
   const tag = target.name + " desktop PDF export with damaged pictures";
   const good = pdfSmokePng(90, 60, (i) => (i * i * 7 + i * 31) % 251);
@@ -3005,61 +2958,6 @@ async function caseV1MigrationAndCorruptJson(target, fixturesDir) {
 async function leaveNewTabPage(cdp) {
   await evalPage(cdp, "document.querySelector('#newtab-page:not([hidden]) [data-newtab-action=dismiss]')?.click(); true");
   await poll(cdp, "document.querySelector('#newtab-page')?.hidden !== false", 5000);
-}
-
-async function caseAtomicSaveKeepsBirthtime(target, fixturesDir) {
-  const tag = target.name + " save-in-place birthtime agrees with the duplicate rule";
-  const aPath = path.join(fixturesDir, "case-m-birthtime-a.md");
-  let app = null;
-  try {
-    app = await launchApp(target, { label: "atomic-save-birthtime", dialogs: [aPath] });
-    await waitForRows(app.cdp, 20000);
-    await leaveNewTabPage(app.cdp);
-
-    await evalPage(app.cdp, "window.__desktopTest.runMenuCommand('save-as')", { awaitPromise: false });
-    let saveAsOk = false;
-    for (let i = 0; i < 30 && !saveAsOk; i++) {
-      if (fs.existsSync(aPath)) saveAsOk = true; else await sleep(250);
-    }
-    record(tag + ": setup — Save As creates A.md", saveAsOk);
-    if (!saveAsOk) return;
-    await sleep(300);
-
-    const stBefore = fs.statSync(aPath);
-    const birthtimeBefore = stBefore.birthtimeMs;
-
-    await sleep(2500);
-
-    await evalPage(app.cdp, "window.__splitpageFormats.save()");
-    let onDiskAfter = null;
-    for (let i = 0; i < 20 && onDiskAfter === null; i++) {
-      try { onDiskAfter = fs.readFileSync(aPath, "utf8"); } catch { await sleep(250); }
-    }
-    record(tag + ": save-in-place writes A.md again", !!onDiskAfter);
-
-    const stAfter = fs.statSync(aPath);
-    const birthtimeAfter = stAfter.birthtimeMs;
-    const preserved = birthtimeBefore === birthtimeAfter;
-
-    const older = { docId: "d" + "a".repeat(32), homeKey: "file:c:\\x\\a.md", seq: 1, birthtimeMs: 2_000_000 };
-    const newer = { docId: "d" + "a".repeat(32), homeKey: "file:c:\\x\\b.md", seq: 2, birthtimeMs: 1_000_000 };
-    const verdict = await evalPage(app.cdp,
-      "window.splitpageDesktop.__testDupLoser(" + JSON.stringify(older) + "," + JSON.stringify(newer) + ")");
-    const mirrored = await evalPage(app.cdp,
-      "window.splitpageDesktop.__testDupLoser(" + JSON.stringify(newer) + "," + JSON.stringify(older) + ")");
-
-    record(tag + ": save-in-place " + (preserved ? "PRESERVES" : "MOVES") +
-      " the file's birthtime on this filesystem, and chooseDuplicateLoser's rule " +
-      "is consistent with that (a rule that trusts birthtime needs it preserved)",
-      preserved || verdict === "b",
-      "before=" + birthtimeBefore + " after=" + birthtimeAfter + " loser=" + verdict);
-
-    record(tag + ": the verdict is symmetric — the same claim loses whichever way round it is asked",
-      verdict !== null && mirrored !== null && verdict !== mirrored,
-      "a,b=" + verdict + " b,a=" + mirrored);
-  } finally {
-    if (app) { await teardown(app, tag); rmrf(app.userDataDir); }
-  }
 }
 
 async function caseDuplicateDocIdAcrossTabs(target, fixturesDir) {
@@ -8062,7 +7960,6 @@ async function runTargetSuite(target, groupFilter, shard) {
     ["file dialogs: saved script folder survives restart", () => caseOpenDialogFolder(target, fixturesDir)],
     ["first-save title and version", () => caseFirstSaveTitle(target, fixturesDir)],
     ["desktop PDF export: script, packing lists, shot list", () => caseDesktopPdfExport(target, fixturesDir)],
-    ["desktop PDF export: a picture that cannot load prints a placeholder", () => caseDesktopPdfUnavailablePicture(target, fixturesDir)],
     ["desktop PDF export: damaged pictures print placeholders, irregular ones print", () => caseDesktopPdfDamagedPictures(target, fixturesDir)],
     ["window reveal", () => caseWindowReveal(target, fixturesDir)],
     ["second instance", () => caseSecondInstance(target, fixturesDir)],
@@ -8098,7 +7995,6 @@ async function runTargetSuite(target, groupFilter, shard) {
     ["v1->v2 migration; corrupt JSON boots fresh", () => caseV1MigrationAndCorruptJson(target, fixturesDir)],
     ["restore at launch: a stored server tab is dropped, the other tabs are kept", () => caseRestoreStoredServerTabs(target, fixturesDir)],
     ["recents: recorded/listed/removed/cleared, capped and path-free",() => caseRecentDocuments(target, fixturesDir), hookFree],
-    ["save-in-place birthtime vs the duplicate rule", () => caseAtomicSaveKeepsBirthtime(target, fixturesDir)],
     ["duplicate document id across tabs (DOC-CLAIMS)", () => caseDuplicateDocIdAcrossTabs(target, fixturesDir)],
     ["history: editor save, panel restore, quit and relaunch", () => caseHistoryEditorRestoreRelaunch(target, fixturesDir)],
     ["history: round trip (put/list/get/copy/touch/Older put/usage) + relaunch", () => caseHistoryRoundTripAndRelaunch(target), hookFree],

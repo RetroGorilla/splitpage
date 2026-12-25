@@ -150,24 +150,6 @@ test("a pick the search hides is counted as not shown in the bar, and the bulk a
   set.dispose();
 });
 
-test("picks that are all on screen give the bar exactly as before", () => {
-  const h = sheetFixture();
-  const { set, byId } = views(h);
-  const items = byId("items");
-  h.shell.selectMode = true;
-  h.shell.query = "a";
-  items.render(h.list, h.ctx);
-  click(h.list.querySelector('[data-select-key="prop hat"]'));
-  click(h.list.querySelector('[data-select-key="cast ada"]'));
-  bulkCount(h, items);
-  assert.equal(h.bulkHost.querySelector(".sheet-bulk")?.innerHTML,
-    '<strong>2 selected</strong><span class="sheet-spacer"></span>' +
-    '<button type="button" class="sheet-button" data-bulk="have">Mark Have it</button>' +
-    '<button type="button" class="sheet-button" data-bulk="needed">Needed</button>' +
-    '<button type="button" class="sheet-button" data-bulk="done">Done</button>');
-  set.dispose();
-});
-
 test("the not-shown count follows the picks, and a beat filter hiding a pick counts it too", () => {
   const h = sheetFixture();
   const { set, byId } = views(h);

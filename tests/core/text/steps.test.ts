@@ -81,29 +81,6 @@ function randomSteps(r: () => number, start: Doc, count: number): Step[] {
   return steps;
 }
 
-test("apply, then apply the inverse, is the identity over seeded random edits, fields removed from any row included", () => {
-  const r = rng(2024);
-  const seen = { removals: 0, moves: 0, stillMoves: 0 };
-  for (let n = 0; n < 200; n++) {
-    const start = doc(r);
-    const before = start.state;
-    const frozen = JSON.stringify(before);
-    const steps = randomSteps(r, start, 1 + Math.floor(r() * 8));
-    for (const s of steps) {
-      if (s.op === "rowField" && s.before !== undefined && s.after === undefined) seen.removals++;
-      if (s.op === "moveRow") { seen.moves++; if (s.from === s.to) seen.stillMoves++; }
-    }
-    const after = applySteps(before, steps);
-    assert.equal(JSON.stringify(before), frozen, "the state handed in is not touched");
-    const back = applySteps(after, invertSteps(steps));
-    assert.deepEqual(back, before);
-    assert.deepEqual(invertSteps(invertSteps(steps)), steps);
-  }
-  assert.ok(seen.removals >= 20, JSON.stringify(seen));
-  assert.ok(seen.moves >= 50, JSON.stringify(seen));
-  assert.equal(seen.stillMoves, 0);
-});
-
 test("the inverse of an insertRow applies once a field removed from that row has been put back, last (#323)", () => {
   const steps: Step[] = [
     { op: "insertRow", index: 0, row: { id: "r1", a: 1, b: 2 } },

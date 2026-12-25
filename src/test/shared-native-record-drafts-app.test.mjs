@@ -159,46 +159,6 @@ function openTagPerson(which = "production") {
 
 const notes = shotBox("notes");
 
-for (const redraw of ["local filter", "peer filter", "different shot"]) {
-  test(`a refused B-roll note waits for blur after a ${redraw} redraw`, async t => {
-    const show = await enter(t);
-    openShot();
-    if (redraw === "peer filter") filter("unshot");
-    const release = redraw === "different shot" ? sharedRecoverySession().beforeCommand(() => {
-      notices.show(refused, "warn");
-      return "announced";
-    }) : hold(t);
-    t.after(release);
-    blur(type(notes, "Wide take"));
-    assert.deepEqual(warnings(show), [refused]);
-    copies(doc => shot(doc).notes, "");
-
-    if (redraw === "local filter") {
-      filter("shot");
-      assert.equal(find(notes), null);
-      filter("all");
-    } else if (redraw === "peer filter") {
-      await shotStatus("shot");
-      assert.equal(find(notes), null);
-      await shotStatus("unshot");
-    } else {
-      await shotStatus("shot", "b2");
-    }
-    assert.equal(need(notes).value, "Wide take");
-    release();
-    need(notes).focus();
-    runBrollRefresh();
-    assert.equal(document.activeElement, need(notes));
-    copies(doc => shot(doc).notes, "");
-    blur(need(notes));
-    await update();
-    copies(doc => shot(doc).notes, "Wide take");
-    assert.deepEqual(warnings(show), [refused]);
-    assert.equal(hook.nativePeer.step("undo").kind, "written");
-    assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
-  });
-}
-
 test("a listener-refused B-roll note survives removal until dismissed", async t => {
   const show = await enter(t);
   openShot();

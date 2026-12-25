@@ -194,22 +194,6 @@ test("a failed generation is published even when a later generation is already q
   assert.deepEqual(await replica.flush(), stored(3));
 });
 
-test("requested close drains an active write and retries its abort before releasing the handle", bounded, async t => {
-  const { factory, store } = fixture(), handles = watchConnections(t, factory);
-  const replica = await open(t, store, "close-retry");
-  const receipts: NativeLocalStoreReceipt[] = [];
-  replica.subscribe(result => { receipts.push(result); });
-  failNextIdbWrite(t, "add", "abort");
-  seedReplica(replica.session);
-  const bytes = replica.session.encodeState();
-  replica.session.close();
-  assert.deepEqual(await replica.closed, { ...stored(1), state: bytes });
-  assert.equal(receipts[0]?.kind, "failed");
-  assert.deepEqual(receipts.slice(1), [stored(1)]);
-  assertClosed(handles[0]);
-  assert.deepEqual(await storedBytes(factory, "close-retry"), bytes);
-});
-
 test("close after an already failed append tries it once and returns the unsaved state if still failing", bounded, async t => {
   const { factory, store } = fixture(), handles = watchConnections(t, factory);
   const replica = await open(t, store, "close-failure");

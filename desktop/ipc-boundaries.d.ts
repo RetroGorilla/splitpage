@@ -2,7 +2,6 @@ import type { DesktopMainTab, DesktopMainWindow, DesktopLookupMap } from "./main
 
 import type { App, BrowserWindow, Dialog, IpcMainEvent, IpcMainInvokeEvent, Menu, NativeTheme, Shell, WebContents } from "electron";
 import type { NativeReplicaReply } from "../shared/native-replica.d.ts";
-import type { chooseDuplicateLoser } from "../shared/doc-id-policy.ts";
 import type {
   DesktopIpcArgs, DesktopIpcResult, DesktopWireBoot,
   DesktopWireHistoryMeta, DesktopWireLaunch, DesktopWirePathReveal,
@@ -159,7 +158,6 @@ export interface DesktopTestModeIpcDependencies extends Pick<DesktopMainCommon, 
   BrowserWindow: Pick<typeof BrowserWindow, "fromWebContents">;
   Menu: Pick<typeof Menu, "getApplicationMenu">;
   contextMenus: Pick<ReturnType<typeof createContextMenus>, "lastShown">;
-  chooseDuplicateLoser: typeof chooseDuplicateLoser;
   createTabWindow: (options: object) => DesktopMainWindow;
   liveWindows: () => DesktopMainWindow[];
   testExternalOpens: string[];

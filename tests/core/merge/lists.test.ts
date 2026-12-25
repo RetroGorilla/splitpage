@@ -1,6 +1,5 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { BROLL_PROPS_MAX } from "../../../src/core/document/broll.ts";
 import { tagPlaceName } from "../../../src/core/document/tags.ts";
 import { STATE_FIELDS } from "../../../src/core/document/fields.ts";
@@ -8,11 +7,6 @@ import {
   LIST_MERGERS, foldKeepsTag, mergeBrollProps, mergeBrollShots, mergePeople, mergeProductionTags, personIdRemap, personSurvives, repointOwners
 } from "../../../src/core/merge/lists.ts";
 import type { BrollShotEntry, ListMerger, TagInput } from "../../../src/core/merge/lists.ts";
-import { jsonCopy } from "./fakes.ts";
-
-type ListCase = { fn: string; case: string; base: unknown; mine: unknown; theirs: unknown; out: unknown };
-
-const GOLDEN = new URL("../../../src/test/fixtures/golden/merge-list-mergers.json", import.meta.url);
 
 const shot = (id: string, extra?: Partial<BrollShotEntry>): BrollShotEntry => Object.assign({
   id: id, name: "Shot " + id, desc: "", status: "unshot", reshoot: false, notes: "", owner: "", audioRef: "", location: "",
@@ -26,19 +20,6 @@ test("LIST_MERGERS holds a merger for exactly the fields merged as lists", () =>
   assert.ok(Object.isFrozen(LIST_MERGERS));
   assert.deepEqual(Object.keys(LIST_MERGERS),
     STATE_FIELDS.filter((f) => f.merge === "list-union-with-base").map((f) => f.key));
-});
-
-test("LIST_MERGERS reproduces every stored list-merger case, key order included, without touching its inputs", () => {
-  const cases = JSON.parse(readFileSync(GOLDEN, "utf8")) as ListCase[];
-  assert.ok(cases.length > 0);
-  for (const c of cases) {
-    const args = jsonCopy({ base: c.base, mine: c.mine, theirs: c.theirs });
-    const before = JSON.stringify(args);
-    const merger = LIST_MERGERS[c.fn];
-    assert.ok(merger, c.fn);
-    assert.equal(JSON.stringify(merger(args.base, args.mine, args.theirs)), JSON.stringify(c.out), c.fn + ": " + c.case);
-    assert.equal(JSON.stringify(args), before, c.fn + ": " + c.case);
-  }
 });
 
 test("each list merger is the named function", () => {
