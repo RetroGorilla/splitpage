@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
-import zlib from "node:zlib";
 import { Readable } from "node:stream";
 import { spawnSync } from "node:child_process";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { NO_SYMLINKS, gate, junction, makeSender, readZip, trySymlink } from "./support.mjs";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -22,17 +23,9 @@ const { createBundleJobs } = require(path.join(here, "..", "bundle-jobs.ts"));
 const bundleFiles = require(path.join(here, "..", "..", "shared", "video-embed.ts"));
 const { ATTACHABLE_FILE, openableVideoPath } = bundleFiles;
 
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
 const FOLD = process.platform === "win32";
-const NO_SYMLINKS = "  (file symlinks need a privilege this account lacks; the link case runs where they don't)";
 const PICTURE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
-function gate() {
-  let open = () => {};
-  const shut = new Promise((resolve) => { open = resolve; });
-  return { shut, open };
-}
 
 function scratch() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-bundle-export-"));
@@ -58,20 +51,6 @@ const bundled = (name, label) => link({ kind: "bundled", name }, label);
 
 function project(links, extra = {}) {
   return JSON.stringify({ title: "Episode 12", lastEditedAt: "2026-11-01T10:20:30.000Z", rows: [{ id: "r1", visualImage: PICTURE, imageLinks: links, ...extra }] }, null, 2);
-}
-
-function junction(target, at) {
-  try { fs.symlinkSync(target, at, "junction"); return true; } catch { return false; }
-}
-
-function trySymlink(target, at) {
-  try { fs.symlinkSync(target, at, "file"); return true; } catch { return false; }
-}
-
-function makeSender(id, onSend = () => {}) {
-  const sent = [];
-  const sender = { id, destroyed: false, isDestroyed: () => sender.destroyed, send: (channel, payload) => { sent.push([channel, payload]); onSend(channel, payload); } };
-  return { sender, sent };
 }
 
 function harness({ source, copierOptions = {}, exporterOptions = {}, onSend, resolving = null, grants = [], dialog = null } = {}) {
@@ -130,63 +109,6 @@ function harness({ source, copierOptions = {}, exporterOptions = {}, onSend, res
   }
   const notes = (channel) => main.sent.filter(([c]) => c === channel).map(([, p]) => p);
   return { tab, tabs, main, call, callFrom, send, plan, pick, answer: (to) => answers.push(to), exportTo, notes, bundleJobs, makeSender, idOf, scriptId };
-}
-
-function readZip(file) {
-  const buf = fs.readFileSync(file);
-  let e = buf.length - 22;
-  while (e >= 0 && buf.readUInt32LE(e) !== 0x06054b50) e--;
-  assert.ok(e >= 0, "the zip has an end record");
-  let count = buf.readUInt16LE(e + 10);
-  let cdSize = buf.readUInt32LE(e + 12);
-  let cdOffset = buf.readUInt32LE(e + 16);
-  let zip64 = false;
-  if (count === 0xFFFF || cdSize === 0xFFFFFFFF || cdOffset === 0xFFFFFFFF) {
-    const locator = e - 20;
-    assert.equal(buf.readUInt32LE(locator), 0x07064b50, "a ZIP64 locator sits before the end record");
-    const z = Number(buf.readBigUInt64LE(locator + 8));
-    assert.equal(buf.readUInt32LE(z), 0x06064b50, "the locator points at the ZIP64 end record");
-    count = Number(buf.readBigUInt64LE(z + 32));
-    cdSize = Number(buf.readBigUInt64LE(z + 40));
-    cdOffset = Number(buf.readBigUInt64LE(z + 48));
-    zip64 = true;
-  }
-  const entries = new Map();
-  let wideEntries = 0;
-  let p = cdOffset;
-  for (let i = 0; i < count; i++) {
-    assert.equal(buf.readUInt32LE(p), 0x02014b50, "central entry " + i);
-    const flags = buf.readUInt16LE(p + 8);
-    const method = buf.readUInt16LE(p + 10);
-    const crc = buf.readUInt32LE(p + 16);
-    let packed = buf.readUInt32LE(p + 20);
-    let size = buf.readUInt32LE(p + 24);
-    const nameLen = buf.readUInt16LE(p + 28), extraLen = buf.readUInt16LE(p + 30), commentLen = buf.readUInt16LE(p + 32);
-    let offset = buf.readUInt32LE(p + 42);
-    const name = buf.subarray(p + 46, p + 46 + nameLen).toString("utf8");
-    const extra = buf.subarray(p + 46 + nameLen, p + 46 + nameLen + extraLen);
-    if (size === 0xFFFFFFFF || packed === 0xFFFFFFFF || offset === 0xFFFFFFFF) {
-      wideEntries++;
-      assert.equal(extra.readUInt16LE(0), 1, name + " has a ZIP64 extra field");
-      let at = 4;
-      if (size === 0xFFFFFFFF) { size = Number(extra.readBigUInt64LE(at)); at += 8; }
-      if (packed === 0xFFFFFFFF) { packed = Number(extra.readBigUInt64LE(at)); at += 8; }
-      if (offset === 0xFFFFFFFF) offset = Number(extra.readBigUInt64LE(at));
-    }
-    assert.ok(flags & 0x0800, name + " is flagged as a UTF-8 name");
-    assert.equal(buf.readUInt32LE(offset), 0x04034b50, name + " has a local header");
-    const localName = buf.readUInt16LE(offset + 26), localExtra = buf.readUInt16LE(offset + 28);
-    assert.equal(buf.readUInt32LE(offset + 14), crc, name + ": the local header's CRC matches the directory");
-    assert.equal(buf.subarray(offset + 30, offset + 30 + localName).toString("utf8"), name);
-    const data = buf.subarray(offset + 30 + localName + localExtra, offset + 30 + localName + localExtra + packed);
-    const bytes = method === 8 ? zlib.inflateRawSync(data) : Buffer.from(data);
-    assert.equal(bytes.length, size, name + " has its size");
-    assert.equal(zlib.crc32(bytes), crc, name + " has its CRC");
-    entries.set(name, { bytes, method });
-    p += 46 + nameLen + extraLen + commentLen;
-  }
-  assert.equal(p, cdOffset + cdSize, "the central directory size adds up");
-  return { entries, zip64, wideEntries };
 }
 
 function unzipWithJs(file, into) {
@@ -906,16 +828,3 @@ test("a bundle folder that is a junction, and a bundled name that links out of t
     } else console.log(NO_SYMLINKS);
   } finally { s.done(); }
 });
-
-const failures = [];
-for (const c of cases) {
-  try {
-    await c.fn();
-    console.log("ok   " + c.name);
-  } catch (e) {
-    failures.push(c.name);
-    console.log("FAIL " + c.name + "\n     " + (e && e.stack ? e.stack : e));
-  }
-}
-console.log("\n" + (cases.length - failures.length) + "/" + cases.length + " passed");
-if (failures.length) process.exitCode = 1;

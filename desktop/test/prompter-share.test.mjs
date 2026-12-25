@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { cleanUp } from "./support.mjs";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -17,13 +19,18 @@ const STATIC = {
 };
 const FILES = { "index.html": "<!doctype html><title>app</title>", "icon.svg": "<svg/>", "sw.js": "// worker" };
 
+const shares = [];
+cleanUp(() => { for (const share of shares) share.closeAll(); });
+
 function makeShare(extra) {
-  return createPrompterShare(Object.assign({
+  const share = createPrompterShare(Object.assign({
     staticAllowlist: STATIC,
     readStatic: async (entry) => Buffer.from(FILES[entry.file], "utf8"),
     cspHeader: async () => "default-src 'self'; frame-ancestors 'none'",
     preferredPort: 0
   }, extra));
+  shares.push(share);
+  return share;
 }
 
 function request(port, pathname, opts) {
@@ -48,9 +55,6 @@ function parseShareUrl(url) {
   const m = /^#script=([0-9a-f]{64})$/.exec(u.hash);
   return { url: u, port: Number(u.port), token: m ? m[1] : null };
 }
-
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
 
 test("publish answers a loopback URL that starts in the teleprompter, token in the fragment", async () => {
   const share = makeShare();
@@ -540,20 +544,3 @@ test("a relay in use outlives the share's TTL; an idle one does not", async () =
     assert.ok(await until(() => !share.status().shares.includes("tab1"), 2000), "dropped once it is not");
   } finally { share.closeAll(); }
 });
-
-const failures = [];
-for (const c of cases) {
-  try {
-    await c.fn();
-    console.log("ok   - " + c.name);
-  } catch (err) {
-    failures.push(c.name);
-    console.log("FAIL - " + c.name + "\n       " + (err && err.stack || err));
-  }
-}
-console.log("");
-if (failures.length) {
-  console.log(`FAILURES (${failures.length} of ${cases.length})`);
-  process.exit(1);
-}
-console.log(`ALL PASS (${cases.length} cases)`);

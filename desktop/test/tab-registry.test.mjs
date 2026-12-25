@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import { sharedScriptKey } from "../../shared/shared-script.ts";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -8,9 +9,6 @@ const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { createTabRegistry } = require(path.join(here, "..", "tab-registry.ts"));
 const { TAB_OR_WINDOW_ID_RE } = require(path.join(here, "..", "desktop-state.ts"));
-
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
 
 const pathKey = (p) => p.toLowerCase();
 const ID_A = "a".repeat(32);
@@ -132,10 +130,3 @@ test("unindexing drops every path the tab holds and leaves others", () => {
   r.unindexTabSource({ id: ID_A });
   assert.deepEqual([...r.pathToTabId], [["/two", ID_B]]);
 });
-
-let failed = 0;
-for (const c of cases) {
-  try { await c.fn(); console.log("ok   " + c.name); } catch (e) { failed++; console.log("FAIL " + c.name + "\n     " + (e && e.stack || e)); }
-}
-if (failed) { console.log(failed + " FAILED"); process.exit(1); }
-console.log("ALL PASS (" + cases.length + ")");

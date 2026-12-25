@@ -465,7 +465,7 @@ them, and prints how many ran in each group.
 | `frontend` | `src/test/*.test.mjs` | `node --test` | always |
 | `source` | `*.test.{ts,mts,cts,js,mjs,cjs}` under `src/`, outside `src/test/` | `node --test` | once a migrated area (below) holds TypeScript source and its `tests/` folder has no test |
 | `tests` | `tests/**/*.test.*` | `node --test` | once `tests/` holds TypeScript |
-| `desktop` | `desktop/test/*.test.mjs` | `node <file>`, one at a time | always |
+| `desktop` | `desktop/test/*.test.mjs` | `node --test-timeout=60000 <file>`, one at a time | always |
 | `tools` | `tools/test-*.mjs` | `node <file>`, one at a time | always |
 
 A file named like a test that no group runs (`src/test/x.test.ts`,

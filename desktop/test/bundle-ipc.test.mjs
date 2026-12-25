@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { NO_SYMLINKS, gate, junction, makeSender, trySymlink } from "./support.mjs";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -17,9 +19,6 @@ const { createBundleJobs } = require(path.join(here, "..", "bundle-jobs.ts"));
 const { createCloseQuit } = require(path.join(here, "..", "close-quit.ts"));
 const bundleFiles = require(path.join(here, "..", "..", "shared", "video-embed.ts"));
 const { ATTACHABLE_FILE, openableVideoPath } = bundleFiles;
-
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
 
 function scratch() {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-bundle-ipc-"));
@@ -61,28 +60,6 @@ function relinked(text, links) {
   swap(record);
   const json = JSON.stringify(record, null, 2);
   return block ? block[1] + json + block[3] : json;
-}
-
-function junction(target, at) {
-  try { fs.symlinkSync(target, at, "junction"); return true; } catch { return false; }
-}
-
-function trySymlink(target, at) {
-  try { fs.symlinkSync(target, at, "file"); return true; } catch { return false; }
-}
-
-const NO_SYMLINKS = "  (file symlinks need a privilege this account lacks; the link case runs where they don't)";
-
-function gate() {
-  let open = () => {};
-  const shut = new Promise((resolve) => { open = resolve; });
-  return { shut, open };
-}
-
-function makeSender(id) {
-  const sent = [];
-  const sender = { id, destroyed: false, isDestroyed: () => sender.destroyed, send: (channel, payload) => { sent.push([channel, payload]); } };
-  return { sender, sent };
 }
 
 const SHARE = process.platform === "win32" ? "\\\\nas\\share\\" : "//nas/share/";
@@ -1265,16 +1242,3 @@ test("quitting during the background copy asks Wait or Quit anyway, and the copy
     assert.equal(fs.readFileSync(path.join(s.copyFolder, "a.mp4"), "utf8"), "aaaa", "the copy finished though the tab and its renderer were gone");
   } finally { s.done(); }
 });
-
-const failures = [];
-for (const c of cases) {
-  try {
-    await c.fn();
-    console.log("ok   " + c.name);
-  } catch (e) {
-    failures.push(c.name);
-    console.log("FAIL " + c.name + "\n     " + (e && e.stack ? e.stack : e));
-  }
-}
-console.log("\n" + (cases.length - failures.length) + "/" + cases.length + " passed");
-if (failures.length) process.exitCode = 1;
