@@ -13,11 +13,8 @@ import { confirmSavedNow, unsavedChanges } from "../bootstrap/wiring/save-owners
 import { adoptReplacement, currentDocument, mergeBase, noteSessionEdit, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { undoOwner } from "../bootstrap/wiring/undo.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 const listenerCounts = trackGlobalListeners();
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 test("gapped native entry preserves the standalone script, undo, destination and saved state", async t => {

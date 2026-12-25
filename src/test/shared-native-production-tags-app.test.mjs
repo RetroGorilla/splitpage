@@ -27,10 +27,7 @@ import { nativeJoinOf, writeNativeSeparator } from "../adapters/collab/native/jo
 import { tagPickMemory } from "../features/tags/plain-tags.ts";
 import { enterNativeShared, nativeEntrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 
-window.Element.prototype.scrollIntoView = () => {};
-window.Range.prototype.getClientRects = () => [];
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const visual = () => document.querySelector('#rows .cell-editable[data-id="r1"][data-field="visualText"]');

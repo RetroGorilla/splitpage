@@ -17,11 +17,8 @@ import { checkRowsReference } from "./_rows-reference.mjs";
 import { splitCell } from "./_solo-format4.mjs";
 import { soloUndo } from "./_solo-undo.mjs";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
 document.elementFromPoint = () => null;
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const rows = count => Array.from({ length: count }, (_, i) => ({

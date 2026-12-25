@@ -8,8 +8,6 @@ import assert from "node:assert/strict";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
 import { typeChar as typeInCell } from "./_cell-dom.mjs";
 
-window.Element.prototype.scrollBy = function () {};
-window.Element.prototype.scrollIntoView = function () {};
 await bootApp();
 after(closeApp);
 

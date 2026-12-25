@@ -9,10 +9,7 @@ import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
 import { openCommentsPanel, postReply, toggleReplyComposer, toggleResolve } from "../features/comments/comments.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 after(() => { setSoloFormat4Enabled(null); });
 

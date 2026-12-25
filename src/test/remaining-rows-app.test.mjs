@@ -5,7 +5,6 @@ import assert from "node:assert/strict";
 import { click, keyDown as key, select } from "./_cell-dom.mjs";
 import { oneEdit as throughSession } from "./_through-session.mjs";
 
-window.Element.prototype.scrollBy = function () {};
 const scrolled = [];
 window.Element.prototype.scrollIntoView = function () { scrolled.push(this); };
 await bootApp();

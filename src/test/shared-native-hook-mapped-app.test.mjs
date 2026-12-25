@@ -20,13 +20,9 @@ import { enterNativeShared, leaveToStandby, nativeEntrySwitchFixture as entrySwi
 import { setCellSelection } from "../features/common/cell-selection.ts";
 import { posToDom } from "../features/common/cell-dom.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-
 const inventory = trackGlobalListeners();
 
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const hook = () => window.__sharedTest;

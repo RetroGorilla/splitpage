@@ -4,8 +4,6 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { lastText, typeChar } from "./_cell-dom.mjs";
 
-window.Element.prototype.scrollBy = function () {};
-window.Element.prototype.scrollIntoView = function () {};
 await bootApp();
 
 const { adoptReplacement, liveSession, onSessionChange, runCommand, sessionStamps, stampDocument } = await import("../bootstrap/wiring/session-owner.ts");

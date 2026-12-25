@@ -6,11 +6,7 @@ import { currentDocument, sharedSession } from "../bootstrap/wiring/session-owne
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-window.Range.prototype.getClientRects = () => [];
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 const hook = window.__sharedTest;
 const wait = () => new Promise(resolve => { setTimeout(resolve, 40); });

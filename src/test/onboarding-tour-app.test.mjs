@@ -2,8 +2,6 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after, afterEach } from "node:test";
 import assert from "node:assert/strict";
 
-window.Element.prototype.scrollBy = function () {};
-window.Element.prototype.scrollIntoView = function () {};
 await bootApp();
 
 const { openOnboarding } = await import("../features/onboarding/onboarding.ts");

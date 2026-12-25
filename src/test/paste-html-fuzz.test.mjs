@@ -6,8 +6,6 @@ import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { prng, genPaste } from "./_paste-gen.mjs";
 import { clip } from "./_cell-dom.mjs";
 
-window.Element.prototype.scrollBy = function () {};
-window.Element.prototype.scrollIntoView = function () {};
 window.__splitpageNoRemote = true;
 await bootApp();
 

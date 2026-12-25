@@ -10,10 +10,7 @@ import { showFlowStep } from "../bootstrap/wiring/flow.ts";
 import { documentReader } from "../bootstrap/wiring/ports/document.ts";
 import { nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const hook = window.__sharedTest;

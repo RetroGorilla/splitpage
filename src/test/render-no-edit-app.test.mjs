@@ -6,8 +6,6 @@ import { domToPos, posToDom } from "../features/common/cell-dom.ts";
 import { cloneState } from "../core/document/clone.ts";
 import { unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 
-window.Element.prototype.scrollBy = function () {};
-window.Element.prototype.scrollIntoView = function () {};
 await bootApp();
 
 const { migrateRows } = await import("../bootstrap/document-ports.ts");

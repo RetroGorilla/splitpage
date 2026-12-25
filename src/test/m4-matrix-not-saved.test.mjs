@@ -15,11 +15,7 @@ import { requestSave, unsavedChanges } from "../bootstrap/wiring/save-owners.ts"
 import { currentDocument, projectedSession } from "../bootstrap/wiring/session-owner.ts";
 import { keepSnapshot, openDocument } from "../bootstrap/wiring/transition-owners.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-window.Range.prototype.getClientRects = () => [];
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const RECORD = "splitpage-not-saved-copy:";
