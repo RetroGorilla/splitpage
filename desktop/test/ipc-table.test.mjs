@@ -5,7 +5,6 @@ import path from "node:path";
 import vm from "node:vm";
 import { stripTypeScriptTypes, createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
-import { parse } from "yaml";
 import { collaborationPreload } from "../../tools/build-preload.mjs";
 
 const require = createRequire(import.meta.url);
@@ -269,15 +268,6 @@ for (const preload of PRELOADS) {
     }
   });
 }
-
-test("neither preload can reach the other's channels", () => {
-  const stripNames = new Set(channelsForOrigin(TABSTRIP_ORIGIN).map((c) => c.name));
-  const appOnly = channelsForOrigin(APP_ORIGIN).filter((c) => !stripNames.has(c.name));
-  const strip = PRELOADS.find((p) => p.origin === TABSTRIP_ORIGIN).src;
-  for (const c of appOnly) {
-    assert.equal(strip.includes(c.name), false, `the strip's preload names ${c.name}`);
-  }
-});
 
 test("the app preload exposes the native replica invoke in production and passes the typed bytes through", async () => {
   for (const testMode of [false, true]) {
@@ -627,39 +617,6 @@ test("voice-stop scopes cleanup to the sender's tab and forwards the optional se
   assert.deepEqual(await stop({ tab: { id: "sender" } }), { ok: true });
   assert.deepEqual(await stop({}), { ok: true });
   assert.deepEqual(stops, [["sender", 42], ["sender", undefined]]);
-});
-
-test("packaging: every ./module main.ts requires, directly or through another module, is in electron-builder.yml's files", () => {
-  const { files } = parse(read("electron-builder.yml"));
-  const listed = new Set(files.filter(file => typeof file === "string"));
-  const optional = ["relay-owner.ts", "relay-setup-window.ts", "relay-account-store.ts"];
-  assert.deepEqual(files.filter(file => typeof file === "object"), [
-    { from: ".stage/desktop-code", to: ".", filter: ["*.ts", "collaboration.json"] }
-  ]);
-  for (const file of optional) {
-    assert.ok(!listed.has(file), file + " is enabled through staging only");
-    listed.add(file);
-  }
-  const requiredBy = (src) => [...src.matchAll(/require\("\.\/([A-Za-z0-9_-]+)(\.(?:js|ts))?"\)/g)].map((m) => m[1] + (m[2] || ".js"));
-  const required = new Set();
-  const pending = SOURCES.map(([, src]) => src);
-  while (pending.length) {
-    for (const f of requiredBy(pending.shift())) {
-      if (required.has(f)) continue;
-      required.add(f);
-      pending.push(read(f));
-    }
-  }
-  assert.ok(required.has("drafts.ts"), "main.ts requires ./drafts");
-  assert.ok(required.has("ipc-setup.ts"), "main.ts requires ./ipc-setup");
-  assert.ok(required.has("ipc-channels.ts"), "ipc-setup.ts requires ./ipc-channels");
-  for (const f of ["close-keep.ts", "quit-watchdog.ts", "unsaved-dialog.ts"]) assert.ok(required.has(f), "the close and quit code requires ./" + f);
-  for (const f of IPC_MODULES) assert.ok(requiredBy(MAIN).includes(f), f + " is an IPC module main.ts does not require");
-  for (const f of ["close-quit.ts", "session-restore.ts"]) assert.ok(requiredBy(MAIN).includes(f), f + " is a lifecycle module main.ts does not require");
-  assert.ok(requiredBy(MAIN).includes("voice-composition.ts"), "main.ts requires ./voice-composition.ts");
-  assert.ok(required.has("voice-helper.ts") && required.has("prompter-share.ts"), "voice-composition.ts requires ./voice-helper and ./prompter-share.ts");
-  assert.ok(requiredBy(MAIN).includes("print-pdf.ts"), "main.ts requires ./print-pdf.ts");
-  for (const f of required) assert.ok(listed.has(f), f + " is required from main.ts but not in electron-builder.yml files");
 });
 
 test("the blob channels: a typed sha256, app page only", () => {

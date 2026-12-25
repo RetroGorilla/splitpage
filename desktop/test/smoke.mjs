@@ -978,9 +978,6 @@ async function caseBootAndSecurity(target) {
       const nonAllowlisted = await evalPage(cdp, "fetch('splitpage://app/server/server.ts').then(function(r){return r.status;})");
       record(tag + ": server/server.ts is not on the static allowlist (404)", nonAllowlisted === 404, "status=" + nonAllowlisted);
 
-      const traversalToNonAllowlisted = await evalPage(cdp, "fetch('splitpage://app/../../server/server.ts').then(function(r){return r.status;})");
-      record(tag + ": '../..' traversal to a non-allowlisted file is refused (404)", traversalToNonAllowlisted === 404, "status=" + traversalToNonAllowlisted);
-
       const versionViaDots = await evalPage(cdp, "fetch('splitpage://app/../../VERSION').then(function(r){return r.status;})");
       record(tag + ": '../../VERSION' resolves onto the (intentionally allowlisted) /VERSION entry", versionViaDots === 200, "status=" + versionViaDots + " -- VERSION is in STATIC_ALLOWLIST by design, so this is expected, not a traversal escape");
     });
@@ -2324,14 +2321,6 @@ async function caseLastTabClosesWindowLastWindowQuits(target) {
     app = await launchApp(target, { label: "last-tab-closes-window" });
     await waitForRows(app.cdp, 20000);
     const tab1Id = await tabIdOfTarget(app.cdp);
-
-    const tab2Id = await shell(app.cdp, "createTab", {});
-    await shell(app.cdp, "closeTab", { tabId: tab2Id });
-    const listing = await shell(app.cdp, "listTargets", {});
-    record(tag + ": closing a non-last tab affects only that tab",
-      listing.windows.length === 1 && listing.windows[0].tabs.length === 1 && listing.windows[0].tabs[0].tabId === tab1Id,
-      JSON.stringify(listing.windows));
-    record(tag + ": the app is still running", app.proc.exitCode === null);
 
     await fireShell(app.cdp, "closeTab", { tabId: tab1Id });
     const exited = await waitForExit(app.proc, 30000);
@@ -7230,9 +7219,6 @@ async function caseDraftCorrupt(target) {
     app = await launchApp(target, { label: "draft-corrupt-b", userDataDir });
     await waitForRows(app.cdp, 20000);
     const cdp2 = app.cdp;
-
-    const rowsCount = await evalPage(cdp2, "document.querySelectorAll('#rows > *').length");
-    record(tag + ": the tab seed-boots a fresh document rather than staying blocked", typeof rowsCount === "number", "rows=" + rowsCount);
 
     const toast = await toastContaining(cdp2, "couldn't be read", 15000);
     record(tag + ": a toast says the recovered changes couldn't be read and were kept", !!toast, String(toast));

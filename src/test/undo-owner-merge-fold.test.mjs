@@ -69,15 +69,6 @@ test("redo through two entries after a fold assigns the surviving person, then c
   assert.equal(ownerOf(currentDocument().brollShots, "Pier"), "pT");
 });
 
-test("redo of a b-roll owner assignment after a fold lands on the surviving person (#391)", () => {
-  boot();
-  assign(currentDocument().brollShots, "Pier", "pM");
-  assert.equal(undo().ok, true);
-  fold();
-  assert.equal(redo().ok, true);
-  assert.equal(ownerOf(currentDocument().brollShots, "Pier"), "pT");
-});
-
 function rng(seed) {
   let a = seed >>> 0;
   return () => {

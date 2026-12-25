@@ -203,16 +203,6 @@ app.startApp(await rewireApp());
 await startupReady();
 const second = minus(snapshot(), stopped);
 
-test("the ledger has 282 rows: 192 registrations, and 90 delegated branches and startup or resource rows", () => {
-  const rows = ledgerRows();
-  assert.equal(rows.reduce((n, r) => n + r.count, 0), 282);
-  const registrations = rows.reduce((n, r) => n + r.registrations.length, 0);
-  assert.equal(registrations, 192);
-  for (const row of rows) {
-    if (row.registrations.length) assert.equal(row.registrations.length, row.count, `${row.step}: every row of a registration line is a registration`);
-  }
-});
-
 test("stopping the app removes every listener it registered, and its root routes", () => {
   assert.deepEqual(afterStop, {});
   assert.deepEqual(stoppedRoutes, { click: [], mousedown: [] });

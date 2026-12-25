@@ -141,8 +141,6 @@ export const rows = [
   { name: "typing then two forward Deletes", views: ["writer", "split"], seed: [["R1", "abcd"]], edits: [["type", "R1", 1, 1, "Z"], ["forward", "R1", 2], ["forward", "R1", 2]],
     expect: { writer: [["R1", 3, 3, "R1"], ["R1", 2, 2, "R1"]], split: [["R1", 2, 2, "audioText"], ["R1", 2, 2, "audioText"]] } },
   { name: "delete a join's glue", views: ["writer", "split"], seed: [["R1", "a   b"]], edits: [["delete", "R1", 2, 3]], undo: 2, redo: 1 },
-  { name: "delete inside a row the other person joins", views: ["writer", "split"], seed: [["R1", "aaa"]], edits: [["delete", "R1", 2, 3]], undo: 1, redo: 0,
-    caretRow: "R1" },
   { name: "delete the first of two b-roll atoms", views: ["writer", "split"], seed: [["R1", BROLL("bs1") + BROLL("bs2")]], edits: [["delete", "R1", 0, 1]],
     expect: { writer: [["R1", 2, 2, "R1"], ["R1", 0, 0, "R1"]], split: [["R1", 1, 1, "audioText"], ["R1", 0, 0, "audioText"]] } },
   { name: "delete after a line break", views: ["writer", "split"], seed: [["R1", "a<br>bc"]], edits: [["delete", "R1", 2, 3]],

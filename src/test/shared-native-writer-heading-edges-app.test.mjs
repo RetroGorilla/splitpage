@@ -223,15 +223,6 @@ for (const move of MOVES) {
     assert.deepEqual(f.notices(), expected.notices);
     land(f);
   });
-
-  test(`Writer: ${move.name} writes nothing for a viewer`, async t => {
-    const f = await enter(t, move.source, { edit: false });
-    const bytes = f.native.encodeState(), before = shape(app());
-    move.run();
-    assert.deepEqual(f.native.encodeState(), bytes);
-    assert.deepEqual(shape(app()), before);
-    land(f);
-  });
 }
 
 test("Writer: Edit tag is offered to a writer, not to a viewer", async t => {

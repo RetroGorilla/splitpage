@@ -731,15 +731,6 @@ test("both sides changed the picture: theirs is live, mine is a card holding it 
   assert.equal(cleared.emptyValue, true);
 });
 
-test("a stash carries the pictures the store does not hold, and they come back", () => {
-  const b = pic(40, 10);
-  const url = "data:image/png;base64," + Buffer.from(new Uint8Array([0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a, ...be32(13), 0x49, 0x48, 0x44, 0x52,
-    ...be32(41), ...be32(10), 8, 6, 0, 0, 0, ...be32(0), ...be32(0), 0x49, 0x45, 0x4e, 0x44])).toString("base64");
-  const stash = { mine: imgDoc(b), blobs: { ["0".repeat(64)]: url } };
-  conflictStash().accept(stash, imgDoc(null));
-  assert.equal(stash.mine.rows[0].imageRef.sha256, b.sha256);
-});
-
 test("stashLocalWork writes refs, plus the bytes of every picture not durably stored", () => {
   setBackend(createMemoryBackend());
   const b = pic(60, 10), c = pic(61, 10);

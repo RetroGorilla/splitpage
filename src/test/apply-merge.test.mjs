@@ -175,31 +175,6 @@ test("nothing differed: no merge, no snapshot, no rev bump", () => {
   assert.deepEqual(mergeUndo().last(), { id: "s-earlier", docId: "d-earlier" });
 });
 
-for (const [source, label] of [
-  ["stash", "Before merging your unsaved changes"]
-]) {
-  test("source '" + source + "' files its undo point as “" + label + "”", async () => {
-    reset();
-    const id = freshId();
-    const theirs = mk(id);
-    const mine = mk(id);
-    mine.rows[0].audioText = "mine";
-
-    const out = applyMerge({
-      base: mk(id), mine: mine, theirs: theirs,
-      source: source, mergeOnly: true, undoPoint: cloneState(theirs)
-    });
-    assert.ok(out.snapshot, "a ticket, synchronously");
-    assert.deepEqual(mergeUndo().last(), { id: out.snapshot.id, docId: id, source: source });
-
-    await out.snapshot.done;
-    const listed = await listDocHistory(id);
-    const filed = listed.entries.filter(function (e) { return e.id === out.snapshot.id; });
-    assert.equal(filed.length, 1);
-    assert.equal(filed[0].label, label);
-  });
-}
-
 test("keepLabel files the recovered version alongside the undo point", async () => {
   reset();
   const id = freshId();

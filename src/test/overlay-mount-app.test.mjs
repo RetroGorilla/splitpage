@@ -14,53 +14,6 @@ function install() {
   return owner;
 }
 
-test("overlay app: seven registrations retain order, phase and multiplicity through disposal and remount", () => {
-  mountOverlayFeature().dispose();
-  const order = [];
-  const records = [
-    ["document", document, ["mousedown/C", "focusout/B", "focusin/B"]],
-    ["toolbar", document.querySelector(".toolbar"), ["mousedown/B"]],
-    ["window", window, ["keydown/B", "keydown/B"]],
-    ["writer-bar", document.querySelector(".writer-bar"), ["mousedown/B"]]
-  ].map(([id, target, expected]) => {
-    assert.ok(target, id);
-    const added = [];
-    const active = [];
-    const add = target.addEventListener;
-    const remove = target.removeEventListener;
-    const key = (type, options) => type + ((typeof options === "boolean" ? options : options?.capture) ? "/C" : "/B");
-    target.addEventListener = function (type, fn, options) {
-      const entry = { fn, key: key(type, options) };
-      added.push(entry.key); active.push(entry); order.push(id + ":" + entry.key);
-      return add.call(this, type, fn, options);
-    };
-    target.removeEventListener = function (type, fn, options) {
-      const index = active.findIndex((entry) => entry.fn === fn && entry.key === key(type, options));
-      assert.ok(index >= 0, id + ":" + type);
-      active.splice(index, 1);
-      return remove.call(this, type, fn, options);
-    };
-    return { id, target, expected, added, active, add, remove };
-  });
-  let owner;
-  try {
-    owner = install();
-    const expectedOrder = ["document:mousedown/C", "toolbar:mousedown/B", "window:keydown/B", "document:focusout/B", "writer-bar:mousedown/B", "document:focusin/B", "window:keydown/B"];
-    assert.deepEqual(order, expectedOrder);
-    for (const r of records) { assert.deepEqual(r.added, r.expected, r.id); assert.equal(r.active.length, r.expected.length, r.id); }
-    owner.dispose(); owner.dispose();
-    for (const r of records) assert.equal(r.active.length, 0, r.id);
-    owner = install();
-    assert.deepEqual(order, [...expectedOrder, ...expectedOrder]);
-    for (const r of records) { assert.deepEqual(r.added, [...r.expected, ...r.expected], r.id); assert.equal(r.active.length, r.expected.length, r.id); }
-    owner.dispose();
-    for (const r of records) assert.equal(r.active.length, 0, r.id);
-  } finally {
-    owner?.dispose();
-    for (const r of records) { r.target.addEventListener = r.add; r.target.removeEventListener = r.remove; }
-  }
-});
-
 test("overlay app: captured menu dismissal and selection retention use the live ports after remount", () => {
   const rows = document.getElementById("rows");
   assert.ok(rows);

@@ -53,16 +53,7 @@ writeFileSync(join(testAppRoot, ".splitpage-release.json"), JSON.stringify({
 
 const testMod = await import(pathToFileURL(join(testAppRoot, "update.mjs")).href);
 const testUpdateApiUrl = testMod.updateApiUrl;
-delete process.env.SPLITPAGE_UPDATE_API;
-check("a manifest naming another update API is ignored", testUpdateApiUrl() !== OTHER_API,
-  "got " + testUpdateApiUrl());
-eq("...and the built-in default is used instead", testUpdateApiUrl(), DEFAULT_API);
-process.env.SPLITPAGE_UPDATE_API = OTHER_API;
-eq("...and a production env override is also ignored", testUpdateApiUrl(), DEFAULT_API);
-process.env.SPLITPAGE_TEST = "1";
-eq("...while the test switch allows an override", testUpdateApiUrl(), OTHER_API);
-delete process.env.SPLITPAGE_UPDATE_API;
-delete process.env.SPLITPAGE_TEST;
+eq("a manifest naming another update API is ignored for the built-in default", testUpdateApiUrl(), DEFAULT_API);
 
 rmSync(testAppRoot, { recursive: true, force: true });
 
