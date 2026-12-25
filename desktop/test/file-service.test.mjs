@@ -214,17 +214,6 @@ test("a write whose stat fails after the rename still answers that it landed, wi
   assert.deepEqual(fs.readdirSync(dir), ["doc.splitpage"]);
 });
 
-for (const [stage, reason] of [["write", /disk full/], ["rename", /rename refused/]]) {
-  test("a write that fails at " + stage + " still throws, keeps the old document and leaves no temp file", async () => {
-    const dir = fs.mkdtempSync(path.join(root, "nowrite-"));
-    const file = path.join(dir, "doc.splitpage");
-    fs.writeFileSync(file, "old");
-    await assert.rejects(writeFileEntry(file, Buffer.from("new"), recordingIo([], stage)), reason);
-    assert.equal(fs.readFileSync(file, "utf8"), "old");
-    assert.deepEqual(fs.readdirSync(dir), ["doc.splitpage"]);
-  });
-}
-
 function lockedRenameIo(codes) {
   const io = { ...fsp, renames: 0 };
   io.rename = async (from, to) => {

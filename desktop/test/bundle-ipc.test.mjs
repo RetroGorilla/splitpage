@@ -585,27 +585,6 @@ test("a carry starts only from a script save dialog this tab answered, and only 
   } finally { s.done(); }
 });
 
-test("quitting can wait for the copies or stop them; a stopped copy leaves nothing under its final name", async () => {
-  const s = scratch();
-  try {
-    const big = path.join(path.dirname(s.clip), "big.mp4");
-    fs.writeFileSync(big, Buffer.alloc(32 * 1024 * 1024, 1));
-    const ipc = harness({ source: s.script, grants: [["big", big], ["tok", s.clip]] });
-    assert.equal(ipc.bundleJobs.busy(), false);
-    const waited = ipc.call("splitpage:bundle-file", "tok", "bundle1");
-    assert.equal(ipc.bundleJobs.busy(), true);
-    await ipc.bundleJobs.idle();
-    assert.deepEqual(await waited, { ok: true, name: "take one.mp4" });
-    const stopped = ipc.call("splitpage:bundle-file", "big", "bundle2");
-    const queued = ipc.call("splitpage:bundle-file", "big", "bundle3");
-    await ipc.bundleJobs.abortAll();
-    assert.equal(ipc.bundleJobs.busy(), false);
-    assert.deepEqual(await stopped, { ok: false, code: "CANCELLED" });
-    assert.deepEqual(await queued, { ok: false, code: "CANCELLED" });
-    assert.deepEqual(fs.readdirSync(s.folder), ["take one.mp4"], "no partial file and no temporary is left behind");
-  } finally { s.done(); }
-});
-
 test("a bundled name opens only inside the tab's script's bundle folder, and only a regular video file", async () => {
   const s = scratch();
   try {

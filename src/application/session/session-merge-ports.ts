@@ -1,7 +1,7 @@
 import type { DocumentReader } from "./document-reader.ts";
 import type { WriteOpenBoxes } from "../editing/open-boxes.ts";
 import type { DocumentMergePorts } from "./document-merge.ts";
-import type { OperationContext, Operations } from "./operation.ts";
+import type { Operations } from "./operation.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import type { Clock, IdSource } from "../../core/document/ports.ts";
 import type { StateField } from "../../core/document/fields.ts";
@@ -19,7 +19,7 @@ import type { DocumentIdentityOwner, IdentityEntry } from "../identity/ports.ts"
 import type { StandaloneDocumentSession } from "./document-session.ts";
 import type { CapabilityPort } from "./ports.ts";
 
-export type SessionMergePorts = Omit<DocumentMergePorts<OperationContext>, "view" | "capability" | "entryCapability">;
+export type SessionMergePorts = Omit<DocumentMergePorts, "view" | "capability" | "entryCapability">;
 
 export interface SnapshotRestoreRequest {
   readonly older?: boolean;

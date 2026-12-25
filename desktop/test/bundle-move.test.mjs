@@ -19,7 +19,7 @@ const { ATTACHABLE_FILE, openableVideoPath } = bundleFiles;
 const live = () => new AbortController().signal;
 const SIZE = 64 * 1024;
 
-function scratch() {
+function scratch(size = SIZE) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-bundle-move-"));
   const script = path.join(dir, "Episode 12.splitpage");
   const folder = path.join(dir, "Episode 12 files");
@@ -27,8 +27,8 @@ function scratch() {
   fs.mkdirSync(drops);
   fs.writeFileSync(script, "{}");
   const clip = path.join(drops, "take one.mp4");
-  const bytes = Buffer.alloc(SIZE);
-  for (let i = 0; i < SIZE; i++) bytes[i] = i % 251;
+  const bytes = Buffer.alloc(size);
+  for (let i = 0; i < size; i++) bytes[i] = i % 251;
   fs.writeFileSync(clip, bytes);
   return { dir, script, folder, drops, clip, bytes, done: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
@@ -310,20 +310,22 @@ test("a Cancel after the publish stops the delete: both stay, and the link names
 
 test("a move that stops at any step before the delete leaves the original whole, so a crash never loses both", async () => {
   for (const step of ["copy", "check", "publish"]) {
-    const s = scratch();
+    // why: a copy reads 64 KiB at a time, so only a longer file is ever part way through one
+    const s = scratch(4 * SIZE);
     try {
-      const crash = () => { const e = new Error("killed at " + step); e.code = "EIO"; throw e; };
-      let reads = 0;
+      let stopped = false, deletes = 0;
+      const crash = () => { stopped = true; const e = new Error("killed at " + step); e.code = "EIO"; throw e; };
       const copier = crossDrive({
         link: step === "publish" ? async () => crash() : undefined,
-        removeOriginal: async () => { throw new Error("must not delete"); }
+        rename: step === "publish" ? async () => crash() : undefined,
+        removeOriginal: async () => { deletes++; throw new Error("must not delete"); }
       });
       const got = await move(copier, s.clip, s.script, (done) => {
-        reads = done;
-        if (step === "copy" && done > 0 && done < SIZE) crash();
-        if (step === "check" && done > SIZE) crash();
+        if (step === "copy" && done > 0 && done < 4 * SIZE) crash();
+        if (step === "check" && done > 4 * SIZE) crash();
       }).catch((e) => ({ thrown: e.message }));
-      assert.ok(reads > 0 || step === "publish", step);
+      assert.ok(stopped, step + ": the move reached the step");
+      assert.equal(deletes, 0, step + ": the move never got as far as the delete");
       assert.deepEqual(fs.readFileSync(s.clip), s.bytes, step + ": the original is whole");
       assert.ok(!got.ok || got.outcome !== "moved", step + ": nothing reports a move");
     } finally { s.done(); }

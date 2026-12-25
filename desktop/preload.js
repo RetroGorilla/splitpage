@@ -60,12 +60,11 @@ if (location.origin === "splitpage://app") {
       () => reply({ ok: !1 })
     );
   });
-  const appVersion = sendSync("splitpage:get-app-version-sync"), boot = sendSync("splitpage:tab-boot-sync") || {}, tabId = typeof boot.tabId == "string" ? boot.tabId : null, windowId = typeof boot.windowId == "string" ? boot.windowId : null, launchIntent = boot.launchIntent && typeof boot.launchIntent == "object" ? { type: String(boot.launchIntent.type || "blank") } : { type: "blank" }, hadPriorSession = boot.hadPriorSession === !0, firstTabOfLaunch = boot.firstTabOfLaunch === !0, hasDraftToRestore = boot.hasDraftToRestore === !0, testMode = sendSync("splitpage:is-test-mode-sync"), bridge = {
+  const appVersion = sendSync("splitpage:get-app-version-sync"), boot = sendSync("splitpage:tab-boot-sync") || {}, tabId = typeof boot.tabId == "string" ? boot.tabId : null, launchIntent = boot.launchIntent && typeof boot.launchIntent == "object" ? { type: String(boot.launchIntent.type || "blank") } : { type: "blank" }, hadPriorSession = boot.hadPriorSession === !0, firstTabOfLaunch = boot.firstTabOfLaunch === !0, hasDraftToRestore = boot.hasDraftToRestore === !0, testMode = sendSync("splitpage:is-test-mode-sync"), bridge = {
     isDesktop: !0,
     platform: process.platform,
     appVersion,
     tabId,
-    windowId,
     launchIntent,
     hadPriorSession,
     firstTabOfLaunch,
@@ -298,5 +297,5 @@ if (location.origin === "splitpage://app") {
       voiceEventCallback = cb;
     }
   };
-  testMode && (bridge.__testRequestClose = () => send("splitpage:test-request-close"), bridge.__testRequestQuit = () => send("splitpage:test-request-quit"), bridge.__testRequestCloseTab = () => send("splitpage:test-request-close-tab"), bridge.__testShell = (op, args) => invoke("splitpage:test-shell", op, args), bridge.__testDupLoser = (a, b) => invoke("splitpage:test-dup-loser", a, b), bridge.__testDraftStatus = (tabId2) => invoke("splitpage:test-draft-status", tabId2), bridge.__testCrashRenderer = () => send("splitpage:test-crash-renderer")), contextBridge.exposeInMainWorld("splitpageDesktop", bridge);
+  testMode && (bridge.__testRequestClose = () => send("splitpage:test-request-close"), bridge.__testRequestQuit = () => send("splitpage:test-request-quit"), bridge.__testRequestCloseTab = () => send("splitpage:test-request-close-tab"), bridge.__testShell = (op, args) => invoke("splitpage:test-shell", op, args), bridge.__testDraftStatus = (tabId2) => invoke("splitpage:test-draft-status", tabId2), bridge.__testCrashRenderer = () => send("splitpage:test-crash-renderer")), contextBridge.exposeInMainWorld("splitpageDesktop", bridge);
 }

@@ -2,11 +2,12 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
 import { openNativeGalleryCommands } from "../../../../src/adapters/collab/native/gallery-commands.ts";
-import { nativeGalleryEncoder, NATIVE_GALLERY_ITEM_FORMAT } from "../../../../src/adapters/collab/native/gallery-items.ts";
+import { nativeGalleryEncoder } from "../../../../src/adapters/collab/native/gallery-items.ts";
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { convertedScript, joinedScript } from "./helpers.ts";
 import { structureScript } from "./structure-harness.ts";
+import { seed } from "./gallery-harness.ts";
 
 const limit = { timeout: 15000 };
 const image = (c: string) => ({ sha256: c.repeat(64), width: 1, height: 1, mime: "image/png" });
@@ -153,16 +154,6 @@ for (const ids of [[4, 9], [9, 4]] as const) {
     sync(a, b);
     assert.deepEqual(b.items(), [{ imageRef: image("a"), links: [link] }]);
   });
-}
-
-function seed(fields: Record<string, unknown>) {
-  const script = convertedScript(structureScript({ A: "first" }));
-  const beat = script.roots.beats.get("A");
-  assert.ok(beat);
-  script.roots.meta.set("format", NATIVE_GALLERY_ITEM_FORMAT);
-  beat.delete("gallery");
-  for (const [key, value] of nativeGalleryEncoder(script.doc)(fields)) beat.set(key, value);
-  return script;
 }
 
 function open(script: NativeScript) {

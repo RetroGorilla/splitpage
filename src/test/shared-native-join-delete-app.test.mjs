@@ -3,11 +3,10 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { bootApp, closeApp } from "./_app-boot.mjs";
-import { createSessionCapabilities } from "../application/session/capabilities.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
-import { adoptReplacement, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { adoptReplacement } from "../bootstrap/wiring/session-owner.ts";
 import { appActions } from "../bootstrap/wiring/ports/actions.ts";
-import { forceLeaveSharedSession } from "../bootstrap/wiring/shared-session.ts";
+import { leaveToStandby } from "../../tests/bootstrap/native-entry-switch-support.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
@@ -30,12 +29,7 @@ async function enterJoined(t, first, second, visuals = ["", ""], glue = " ") {
     { id: "r1", audioText: first, visualText: visuals[0] }, { id: "r2", audioText: second, visualText: visuals[1] }
   ] }));
   assert.deepEqual(await hook.enterFrom(legacyNativeState()), { ok: true });
-  t.after(() => {
-    if (!sharedSession() || hook.leave().ok) return;
-    forceLeaveSharedSession();
-    const allowed = () => ({ allowed: true });
-    adoptReplacement(migrateRows({ title: "Standby", rows: [] }), createSessionCapabilities("standalone", { edit: allowed, comment: allowed }));
-  });
+  t.after(() => leaveToStandby(() => hook.leave()));
   assert.equal(hook.nativePeer.join("r2", "r1", glue).kind, "written");
   await Promise.resolve();
   return t.mock.method(notices, "show", () => {});

@@ -1,6 +1,6 @@
 import type { Frozen, Seal } from "../../core/document/freeze.ts";
 import type { DecodeOptions } from "../../core/text/ports.ts";
-import { defaultTagId, normalizeCell } from "../../core/text/runs.ts";
+import { namedTagId, normalizeCell } from "../../core/text/runs.ts";
 import type { Run, RunInput } from "../../core/text/runs.ts";
 
 type DecodedMarks = {
@@ -28,7 +28,7 @@ function cardHost(card: Element): string {
 
 export function decodeBody(body: Node, opts?: DecodeOptions | null): Run[] {
   const options: DecodeOptions = opts || {};
-  const tagId = options.tagId || defaultTagId;
+  const tagId = options.tagId || namedTagId;
   const runs: RunInput[] = [];
   (function walk(node: Node, marks: DecodedMarks) {
     node.childNodes.forEach(function (child) {

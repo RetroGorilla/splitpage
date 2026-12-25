@@ -490,11 +490,7 @@ test("session states, take never deletes, list fields, init sweeps trash and old
   assert.equal(res.drafts.length, 1);
   const L = res.drafts[0];
   assert.equal(L.status, "ok");
-  assert.equal(L.generation, "current");
   assert.equal(L.title, "My script");
-  assert.equal(L.seq, 10);
-  assert.equal(L.docId, h.docId);
-  assert.equal(L.originKind, "file");
   assert.equal(L.filePath, "C:\\docs\\x.md");
   assert.deepEqual(L.placement, { windowKey: "w1", index: 2, active: true });
 

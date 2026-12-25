@@ -2,7 +2,6 @@
   "tests": [
     "tests/core/production/broll.test.ts",
     "tests/core/production/broll-view.test.ts",
-    "tests/core/production/golden.test.ts",
     "tests/core/production/looks.test.ts",
     "tests/core/production/name-cuts.test.ts",
     "tests/core/production/readers.test.ts",

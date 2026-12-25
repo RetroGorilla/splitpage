@@ -2,7 +2,7 @@ import { COLLABORATION_SCHEMA } from "../../../../shared/collaboration-schema.ts
 import assert from "node:assert/strict";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { fork } from "node:child_process";
-import { EventEmitter, once } from "node:events";
+import { once } from "node:events";
 import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
@@ -17,12 +17,13 @@ import { WebSocket } from "ws";
 import { scriptAccess } from "../../../../collab-server/access.ts";
 import type { CreatedScript, InvitationRole, IssuedInvitation } from "../../../../collab-server/access.ts";
 import { DB_NAME, openWriter, VERSION_CHUNK_BYTES } from "../../../../collab-server/storage.ts";
+import type { RelayStatusSnapshot } from "../../../../collab-server/status.ts";
 import { openNativeRelay } from "../../../../src/adapters/collab/native/relay.ts";
 import type { NativeRelayEvent } from "../../../../src/adapters/collab/native/relay.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import type { NativeSessionSource } from "../../../../src/adapters/collab/native/editing-session.ts";
 import type { PresencePeer } from "../../../../src/application/collaboration/presence.ts";
-import { clientSocketFrom, seedRelaySession } from "./relay-harness.ts";
+import { clientSocketFrom, RelaySignals, seedRelaySession } from "./relay-harness.ts";
 import { PASSWORD_SHARE_TYPE } from "../../../../shared/link-password.ts";
 
 export const NAME = "test-script";
@@ -90,8 +91,8 @@ export function serverHarness(t: TestContext, timeout = 25_000) {
   const managementSecret = randomBytes(32).toString("base64url");
   const sensitiveValues = new Set<string>([managementSecret]);
   const invitations = new Map<string, { id: string; token: string }>();
-  const changed = new EventEmitter();
   const signal = AbortSignal.any([t.signal, AbortSignal.timeout(timeout)]);
+  const changed = new RelaySignals(signal);
   const stopProcesses: (() => Promise<unknown>)[] = [];
   const copies: ReturnType<typeof openNativeRelay>[] = [];
   const WebSocketBefore = globalThis.WebSocket;
@@ -127,12 +128,8 @@ export function serverHarness(t: TestContext, timeout = 25_000) {
     return false;
   }
 
-  async function until<T>(read: () => T | undefined): Promise<T> {
-    for (;;) {
-      const value = read();
-      if (value !== undefined) return value;
-      await once(changed, "change", { signal });
-    }
+  function until<T>(read: () => T | undefined): Promise<T> {
+    return changed.until(read);
   }
 
   function provision(name: string, target = directory, role: InvitationRole = "owner") {
@@ -167,15 +164,15 @@ export function serverHarness(t: TestContext, timeout = 25_000) {
     });
     const messages: unknown[] = [];
     let output = "", errors = "", finished = false;
-    child.stdout?.setEncoding("utf8").on("data", (chunk: string) => { output += chunk; changed.emit("change"); });
-    child.stderr?.setEncoding("utf8").on("data", (chunk: string) => { errors += chunk; changed.emit("change"); });
-    child.on("message", message => { messages.push(message); changed.emit("change"); });
+    child.stdout?.setEncoding("utf8").on("data", (chunk: string) => { output += chunk; changed.notify(); });
+    child.stderr?.setEncoding("utf8").on("data", (chunk: string) => { errors += chunk; changed.notify(); });
+    child.on("message", message => { messages.push(message); changed.notify(); });
     const exit = new Promise<{ code: number | null; exitSignal: NodeJS.Signals | null }>(resolve => {
       child.once("error", error => { errors += error.message; });
       child.once("close", (code, exitSignal) => {
         finished = true;
         resolve({ code, exitSignal });
-        changed.emit("change");
+        changed.notify();
       });
     });
     const run = {
@@ -252,6 +249,33 @@ export function serverHarness(t: TestContext, timeout = 25_000) {
       async createScript(creationId: string, state: Uint8Array, secret = managementSecret) {
         return (await run.createScriptWithCredentials(creationId, state, secret)).scriptId;
       },
+      async account(displayName: string): Promise<{ accountId: string; code: string }> {
+        const created = await run.owner("accounts", { method: "POST", headers: { Origin: ORIGIN }, body: JSON.stringify({ displayName }) });
+        assert.equal(created.status, 201);
+        const { accountId } = await created.json() as { accountId: string };
+        const minted = await run.owner(`accounts/${accountId}/enrolments`, { method: "POST" });
+        assert.equal(minted.status, 201);
+        const { code } = await minted.json() as { code: string };
+        redact(code);
+        return { accountId, code };
+      },
+      async enrol(displayName: string): Promise<{ accountId: string; deviceId: string; displayName: string; token: string }> {
+        const { code } = await run.account(displayName);
+        const enrolled = await run.owner("accounts/enrol", { method: "POST", headers: { Origin: ORIGIN }, body: JSON.stringify({ code }) }, null);
+        assert.equal(enrolled.status, 201);
+        const device = await enrolled.json() as { accountId: string; deviceId: string; displayName: string; token: string };
+        redact(device.token);
+        return device;
+      },
+      async inviteViewer(scriptId: string): Promise<{ id: string; role: string; token: string }> {
+        const issued = await run.owner(`scripts/${scriptId}/invitations`, {
+          method: "POST", body: JSON.stringify({ role: "viewer", label: "Screening" })
+        });
+        assert.equal(issued.status, 201);
+        const invitation = await issued.json() as { id: string; role: string; token: string };
+        redact(invitation.token);
+        return invitation;
+      },
       async provision(name: string) {
         child.send(`provision:${name}`);
         const invitation = await until(() => messages.find((message): message is { name: string; id: string; token: string } =>
@@ -292,11 +316,11 @@ export function serverHarness(t: TestContext, timeout = 25_000) {
     const session = openNativeSession(source, OPTIONS);
     const events: NativeRelayEvent[] = [];
     let peers: readonly PresencePeer[] = [];
-    session.subscribe(() => changed.emit("change"));
+    session.subscribe(() => changed.notify());
     const relay = openNativeRelay(session, {
       url: `ws://127.0.0.1:${port}`, name, token, sessionOptions: OPTIONS, ...(saveJoinRecovery && { saveJoinRecovery }),
-      onEvent(event) { events.push(event); changed.emit("change"); },
-      onPresence(next) { peers = next; changed.emit("change"); }
+      onEvent(event) { events.push(event); changed.notify(); },
+      onPresence(next) { peers = next; changed.notify(); }
     });
     copies.push(relay);
     return {
@@ -338,6 +362,20 @@ export function serverHarness(t: TestContext, timeout = 25_000) {
   }
 
   return { directory, launch, copy, seed, seedLegacyVersion, until, provision, invitation, redact };
+}
+
+export type RelayRun = ReturnType<ReturnType<typeof serverHarness>["launch"]>;
+
+export async function status(run: RelayRun, secret?: string): Promise<RelayStatusSnapshot> {
+  const response = await run.owner("status", {}, secret);
+  assert.equal(response.status, 200);
+  return await response.json() as RelayStatusSnapshot;
+}
+
+export function makePng(tag: string): { bytes: Buffer<ArrayBuffer>; sha: string } {
+  const header = Buffer.from("89504e470d0a1a0a0000000d494844520000000100000001", "hex");
+  const bytes = Buffer.concat([header, Buffer.from(tag, "utf8")]);
+  return { bytes, sha: contentHash(bytes) };
 }
 
 export function storedState(directory: string, name = NAME) {

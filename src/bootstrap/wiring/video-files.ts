@@ -26,7 +26,6 @@ export const videoFiles: VideoFiles = {
   record: (file, link, scope) => running().record(file, link, scope),
   has: (link, scope) => running().has(link, scope),
   url: (link, scope) => running().url(link, scope),
-  releaseUrls: () => running().releaseUrls(),
   openFile: (link) => running().openFile(link),
   openGallery: (rowId, slot, key) => running().openGallery(rowId, slot, key),
   bundle: (link, job, onProgress) => running().bundle(link, job, onProgress),

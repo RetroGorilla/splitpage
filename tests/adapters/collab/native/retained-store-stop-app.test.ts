@@ -8,10 +8,9 @@ import { eventResult } from "./indexeddb-fixture.ts";
 import { DB_NAME, seedReplica, seedSession, STORE_OPTIONS, type OpenReplica } from "./local-store-fixture.ts";
 import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/native/browser-local-store.ts";
 import { bindNativeEditor } from "../../../../src/bootstrap/wiring/native-shared-session.ts";
-import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
+import { finishStartup, sharedHook as hook } from "./shared-hook.ts";
 import { sharedEntry } from "../../../../src/bootstrap/wiring/shared-entry.ts";
 import { documentTransitions } from "../../../../src/bootstrap/wiring/transition-owners.ts";
-import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/shared-session.ts";
 import { setHome } from "../../../../src/bootstrap/wiring/location-owner.ts";
 import { fileConflicts, noteSaveChange } from "../../../../src/bootstrap/wiring/save-owners.ts";
 import { notices } from "../../../../src/bootstrap/wiring/ports/effects.ts";
@@ -19,13 +18,6 @@ import { settleBeforeCapture } from "../../../../src/bootstrap/wiring/settle-doc
 import { currentDocument, sharedSession } from "../../../../src/bootstrap/wiring/session-owner.ts";
 import { collaborationSnapshot, retrySharedLocalWrite } from "../../../../src/bootstrap/wiring/collaboration-owner.ts";
 import { setCellSelection } from "../../../../src/features/common/cell-selection.ts";
-
-function hook() {
-  return (window as unknown as { __sharedTest: {
-    enterRetained: (entry: RetainedSharedScript) => Promise<SharedSwitchOutcome>;
-    leave: () => SharedSwitchOutcome | Promise<SharedSwitchOutcome>;
-  } }).__sharedTest;
-}
 
 function narrationCell(): HTMLElement {
   const cell = document.querySelector<HTMLElement>('#rows .cell-editable[data-field="audioText"]');
@@ -49,8 +41,7 @@ before(async () => {
   window.Element.prototype.scrollIntoView = () => {};
   localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
   await bootApp();
-  const { localFilesOwner } = await import("../../../../src/bootstrap/wiring/local-files.ts");
-  await localFilesOwner().tryResumeLastProject();
+  await finishStartup();
 });
 after(closeApp);
 

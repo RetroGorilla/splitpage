@@ -1,12 +1,11 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
-import { adoptReplacement, onSessionChange, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { adoptReplacement, onSessionChange } from "../bootstrap/wiring/session-owner.ts";
 import { updateTagGhost } from "../features/tags/production-tags.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
-import { createSessionCapabilities } from "../application/session/capabilities.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
-import { forceLeaveSharedSession } from "../bootstrap/wiring/shared-session.ts";
+import { leaveToStandby } from "../../tests/bootstrap/native-entry-switch-support.ts";
 import { paintWriterForScreen, repaintWriterAfterPublish, writerControls } from "../bootstrap/wiring/writer.ts";
 import { onPainted } from "../features/rows/render.ts";
 import { setTimeout as delay } from "node:timers/promises";
@@ -20,11 +19,7 @@ after(closeApp);
 const hook = window.__sharedTest;
 
 function cleanSession() {
-  if (!sharedSession() || hook.leave().ok) return;
-  forceLeaveSharedSession();
-  const allowed = () => ({ allowed: true });
-  adoptReplacement(migrateRows({ title: "Standby", rows: [] }),
-    createSessionCapabilities("standalone", { edit: allowed, comment: allowed }));
+  leaveToStandby(() => hook.leave());
 }
 
 async function openSharedWriter(t, rows = [

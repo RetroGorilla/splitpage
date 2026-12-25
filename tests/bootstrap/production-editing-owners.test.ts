@@ -7,13 +7,11 @@ import {
   disarmBulkDelete,
   productionEditingStarted,
   productionSelection,
-  pruneProductionSelection,
   resetProductionPanelState,
   tagPanelState,
   selectedKeys,
   startProductionEditing
 } from "../../src/bootstrap/wiring/production-editing-owners.ts";
-import { wireProductionEditing } from "../../src/bootstrap/wiring/production-editing.ts";
 
 function clock() {
   const pending = new Map<unknown, () => void>();
@@ -30,7 +28,7 @@ test("production editing is explicit, rejects duplicate starts and exposes one o
   assert.equal(productionEditingStarted(), false);
   assert.throws(deleteConfirmation, /not started yet/);
   assert.throws(productionSelection, /not started yet/);
-  const stop = wireProductionEditing(timers);
+  const stop = startProductionEditing(timers);
   try {
     assert.equal(productionEditingStarted(), true);
     assert.throws(() => startProductionEditing(timers), /already started/);
@@ -42,10 +40,6 @@ test("production editing is explicit, rejects duplicate starts and exposes one o
     assert.deepEqual(selectedKeys(), ["hat"]);
     assert.equal(bulkDeleteArmed(), true);
     disarmBulkDelete();
-    assert.equal(bulkDeleteArmed(), false);
-    productionSelection().arm(() => {});
-    pruneProductionSelection([]);
-    assert.deepEqual(selectedKeys(), []);
     assert.equal(bulkDeleteArmed(), false);
     productionSelection().toggle("coat");
     clearProductionSelection();

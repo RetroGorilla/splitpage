@@ -26,12 +26,7 @@ function functionBody(src, name) {
   throw new Error(`function ${name}: no matching closing brace found`);
 }
 
-const wireTabView = functionBody(MAIN, "wireTabView");
 const createTabWindow = functionBody(MAIN, "createTabWindow");
-
-test("wireTabView (the document tab's own webContents) registers a context-menu handler", () => {
-  assert.match(wireTabView, /contents\.on\(\s*"context-menu"/);
-});
 
 test("the tab strip's webContents (createTabWindow) gets no context-menu handler", () => {
   assert.doesNotMatch(createTabWindow, /context-menu/);
@@ -51,10 +46,6 @@ function menu(fields = {}) {
   });
   return { calls, template, labels: template.map(item => item.label ?? "-"), click: label => template.find(item => item.label === label).click() };
 }
-
-test("the handler shows what pageMenuTemplate builds", () => {
-  assert.match(wireTabView, /contextMenus\.popup\(pageMenuTemplate\(contents, params\)/);
-});
 
 test("a misspelled word offers its dictionary suggestions through replaceMisspelling", () => {
   const made = menu({ misspelledWord: "harbor", dictionarySuggestions: ["harbour"], selectionText: "harbor" });

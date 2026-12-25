@@ -1,5 +1,4 @@
 import type { DocumentView } from "../../../src/application/session/document-session.ts";
-import { deriveDocumentNumbering } from "../../../src/core/document/numbering.ts";
 import type { BrollEntry } from "../../../src/core/production/broll.ts";
 import type { PresentedProductionEntry } from "../../../src/core/production/index.ts";
 import { tagCategory } from "../../../src/core/production/looks.ts";
@@ -47,8 +46,4 @@ export const SIDEKICK_SHOTS: readonly BrollEntry[] = [
 
 export function plainText(html: string): string {
   return html.replace(/<[^>]*>/g, "");
-}
-
-export function numberingOf(doc: DocumentView) {
-  return deriveDocumentNumbering(doc);
 }

@@ -15,8 +15,6 @@ export function sidePanels(): SidePanels {
   return started;
 }
 
-export const writerPanels = sidePanels;
-
 export const panelControl = {
   registerPanel: (id: string, closed: () => void) => sidePanels().registerPanel(id, closed),
   sync: () => sidePanels().sync(),

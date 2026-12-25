@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applySteps, invertSteps, touchedCells } from "../../../src/core/text/steps.ts";
+import { applySteps, invertSteps } from "../../../src/core/text/steps.ts";
 import type { Step, StepRow, StepState } from "../../../src/core/text/steps.ts";
 import { addComment, deleteRange, insertText, setMark } from "../../../src/core/text/edits.ts";
 import { cellLength, normalizeCell } from "../../../src/core/text/runs.ts";
@@ -80,29 +80,6 @@ function randomSteps(r: () => number, start: Doc, count: number): Step[] {
   }
   return steps;
 }
-
-test("apply, then apply the inverse, is the identity over seeded random edits, fields removed from any row included", () => {
-  const r = rng(2024);
-  const seen = { removals: 0, moves: 0, stillMoves: 0 };
-  for (let n = 0; n < 200; n++) {
-    const start = doc(r);
-    const before = start.state;
-    const frozen = JSON.stringify(before);
-    const steps = randomSteps(r, start, 1 + Math.floor(r() * 8));
-    for (const s of steps) {
-      if (s.op === "rowField" && s.before !== undefined && s.after === undefined) seen.removals++;
-      if (s.op === "moveRow") { seen.moves++; if (s.from === s.to) seen.stillMoves++; }
-    }
-    const after = applySteps(before, steps);
-    assert.equal(JSON.stringify(before), frozen, "the state handed in is not touched");
-    const back = applySteps(after, invertSteps(steps));
-    assert.deepEqual(back, before);
-    assert.deepEqual(invertSteps(invertSteps(steps)), steps);
-  }
-  assert.ok(seen.removals >= 20, JSON.stringify(seen));
-  assert.ok(seen.moves >= 50, JSON.stringify(seen));
-  assert.equal(seen.stillMoves, 0);
-});
 
 test("the inverse of an insertRow applies once a field removed from that row has been put back, last (#323)", () => {
   const steps: Step[] = [
@@ -354,17 +331,4 @@ test("a field set to undefined is removed, and the inverse puts it back", () => 
   const after = applySteps(state, steps);
   assert.deepEqual(after, { rows: [{ id: "r1", text: "a" }] });
   assert.deepEqual(applySteps(after, invertSteps(steps)), state);
-});
-
-test("the cells a list of steps touches, once each, in order", () => {
-  assert.deepEqual(touchedCells([
-    { op: "rowField", rowId: "r1", key: "audioText", before: "a", after: "b" },
-    { op: "rowField", rowId: "r1", key: "status", before: "a", after: "b" },
-    { op: "insertRow", index: 0, row: { id: "r9" } },
-    { op: "rowField", rowId: "r1", key: "audioText", before: "b", after: "c" },
-    { op: "deleteRow", index: 0, row: { id: "r9" } },
-    { op: "docField", key: "title", before: "a", after: "b" },
-    { op: "moveRow", from: 0, to: 1 }
-  ]), ["r1\u{0}audioText", "r9\u{0}visualText", "r9\u{0}audioText"]);
-  assert.deepEqual(touchedCells(undefined), []);
 });

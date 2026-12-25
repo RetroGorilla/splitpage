@@ -38,7 +38,6 @@ export interface DesktopPort extends HistoryDesktopPort {
   readonly platform: string;
   readonly appVersion: DesktopIpcResult<"splitpage:get-app-version-sync">;
   readonly tabId: string | null;
-  readonly windowId: string | null;
   readonly launchIntent: DesktopLaunchIntent;
   readonly hadPriorSession: boolean;
   readonly firstTabOfLaunch: boolean;
@@ -127,7 +126,7 @@ type DesktopFaultInjectionPort = {
 export type DesktopMember = keyof DesktopPort;
 
 export const DESKTOP_PORT_MEMBERS = [
-  "isDesktop", "platform", "appVersion", "tabId", "windowId", "launchIntent",
+  "isDesktop", "platform", "appVersion", "tabId", "launchIntent",
   "hadPriorSession", "firstTabOfLaunch", "hasDraftToRestore",
   "openFileDialog", "openDroppedScript", "saveFileDialog", "readFile", "writeFile", "statFile", "sameFile", "holdSaveFile", "releaseSavePick", "routeOpen",
   "listRecents", "removeRecent", "clearRecents",
@@ -147,7 +146,7 @@ export const DESKTOP_PORT_MEMBERS = [
 
 export const UNUSED_DESKTOP_MEMBERS = [
   "__testRequestClose", "__testRequestQuit", "__testRequestCloseTab", "__testShell",
-  "__testDupLoser", "__testDraftStatus", "__testCrashRenderer"
+  "__testDraftStatus", "__testCrashRenderer"
 ] as const;
 
 let attached: DesktopPort | null = null;
@@ -175,12 +174,6 @@ export function attachDesktop(bridge: DesktopPort | null | undefined): void {
 export function desktopPort(): DesktopPort | null {
   return current;
 }
-
-export const revealPath: DesktopPort["revealPath"] = (storedPath) =>
-  current?.revealPath?.(storedPath) ?? Promise.resolve({ ok: false, code: "UNAVAILABLE" });
-
-export const pickAssetPath: DesktopPort["pickAssetPath"] = () =>
-  current?.pickAssetPath?.() ?? Promise.resolve(null);
 
 export function runningOnDesktop(): boolean {
   return current !== null;

@@ -70,12 +70,8 @@ function emptyDoc(): HistoryFsDocument {
   return { formatVersion: FORMAT_VERSION, buckets: {}, trash: [] };
 }
 
-function createHistoryFsBackend(opts?: HistoryFsOptions | null) {
-  const o = opts || ({} as HistoryFsOptions);
+function createHistoryFsBackend(o: HistoryFsOptions) {
   const { dir, fs, fsp, path, crypto, projectHistoryBucket } = o;
-  if (typeof dir !== "string" || !dir) throw new TypeError("createHistoryFsBackend: dir is required");
-  if (!fs || !fsp || !path || !crypto) throw new TypeError("createHistoryFsBackend: fs, fsp, path and crypto are required");
-  if (typeof projectHistoryBucket !== "function") throw new TypeError("createHistoryFsBackend: projectHistoryBucket is required");
   const now = typeof o.now === "function" ? o.now : Date.now;
   const hooks = isPlainObject(o.testHooks) ? o.testHooks as NonNullable<HistoryFsOptions["testHooks"]> : null;
 

@@ -1,5 +1,6 @@
 import { normalizeImageRef } from "../../shared/blob-policy.ts";
 import { normalizeDocId } from "../../shared/doc-id-policy.ts";
+import { isPlainObject, plainObjectsIn } from "./document/plain-object.ts";
 import { BROLL_STATUS_IDS, BROLL_TEXT_MAX, brollStatusId, normalizeBrollProps } from "./document/broll.ts";
 import { HTML_CELLS_SCHEMA, SCHEMA_VERSION, STATE_FIELDS, TYPED_TEXT_SCHEMA } from "./document/fields.ts";
 import { stripSavedMarkup } from "./document/saved-markup.ts";
@@ -13,7 +14,7 @@ import { titleText } from "./document/packaging.ts";
 import { mediaComments } from "./document/media.ts";
 import type { CellMedia, MediaComment, MediaField, MediaRow } from "./document/media.ts";
 import type { IdSource, ImageSource } from "./document/ports.ts";
-import { TAG_CATEGORY_IDS, TAG_STATUS_IDS, ensureTagIds, normalizeTagName, tagCategoryId, tagKey, tagStatusId, unmergedTagEdits } from "./document/tags.ts";
+import { TAG_CATEGORY_IDS, TAG_STATUS_IDS, ensureTagIds, normalizeTagName, registryKey, tagCategoryId, tagStatusId, unmergedTagEdits } from "./document/tags.ts";
 import type { TagRecord } from "./document/tags.ts";
 import type { ValidatedDocument } from "./document/validated.ts";
 import {
@@ -66,24 +67,14 @@ export interface MigratePorts {
 
 export interface DocumentOrigin {
   kind: string;
-  serverId?: unknown;
-  fallbackId?: unknown;
   readingSpeed?: number | undefined;
 }
 
 type Bag = Record<string, unknown>;
 
-function isObject(v: unknown): v is Bag {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
-function objectsIn(value: unknown): Bag[] {
-  return Array.isArray(value) ? (value as unknown[]).filter(isObject) : [];
-}
-
 function reservedIds(s: Bag, ports: MigratePorts): Set<string> {
-  const records = [s.rows, s.comments, s.people, s.productionTags, s.brollShots, s.sections].flatMap(objectsIn);
-  const replies = objectsIn(s.comments).flatMap(c => objectsIn(c.replies));
+  const records = [s.rows, s.comments, s.people, s.productionTags, s.brollShots, s.sections].flatMap(plainObjectsIn);
+  const replies = plainObjectsIn(s.comments).flatMap(c => plainObjectsIn(c.replies));
   const all = records.concat(replies);
   const reserved = new Set(all.map(r => cleanId(r.id)).filter(Boolean));
   if (ports.htmlIds) {
@@ -97,10 +88,6 @@ function reservedIds(s: Bag, ports: MigratePorts): Set<string> {
     }
   }
   return reserved;
-}
-
-export function isDocumentObject(raw: unknown): raw is Record<string, unknown> {
-  return isObject(raw);
 }
 
 function stampOrNull(v: unknown): string | null {
@@ -120,34 +107,30 @@ function textOfName(item: Bag): string {
   return typedText(item.name);
 }
 
-function nameKey(name: string): string {
-  return normalizeTagName(name);
-}
-
 function cueRenamesFor(tags: readonly Bag[], rows: readonly ProductionRow[], readers: ProductionReaders): (string | undefined)[] | undefined {
   if (!tags.some(function (t) { return t.cat === "sound"; })) return undefined;
   const renames = cueCutRenames(rows, readers);
   const claimed: Record<string, boolean> = Object.create(null), used: Record<string, boolean> = Object.create(null);
   tags.forEach(function (t) {
     if (t.cat !== "sound") return;
-    claimed[nameKey(textOfName(t))] = true;
-    claimed[nameKey(cappedText(t.name, 80))] = true;
+    claimed[normalizeTagName(textOfName(t))] = true;
+    claimed[normalizeTagName(cappedText(t.name, 80))] = true;
   });
   const first: boolean[] = [];
   const wanted = tags.map(function (t) {
-    const key = t.cat === "sound" ? nameKey(textOfName(t)) : "";
+    const key = t.cat === "sound" ? normalizeTagName(textOfName(t)) : "";
     first.push(!!key && !used[key]);
     if (!key || used[key]) return undefined;
     used[key] = true;
     const name = renames.byOldCut[key];
-    if (name) claimed[nameKey(name)] = true;
+    if (name) claimed[normalizeTagName(name)] = true;
     return name;
   });
   return wanted.map(function (name, at) {
     if (name || !first[at]) return name;
     const text = textOfName(tags[at] as Bag);
-    const hit = renames.long.find(function (n) { return !claimed[nameKey(n)] && brokenCutOf(text, n, 80); });
-    if (hit) claimed[nameKey(hit)] = true;
+    const hit = renames.long.find(function (n) { return !claimed[normalizeTagName(n)] && brokenCutOf(text, n, 80); });
+    if (hit) claimed[normalizeTagName(hit)] = true;
     return hit;
   });
 }
@@ -157,11 +140,11 @@ function soundRenames(tags: readonly Bag[], names: readonly string[], wanted: re
   const kept: Record<string, boolean> = Object.create(null), out: Record<string, string> = Object.create(null);
   let any = false;
   tags.forEach(function (t, at) {
-    if (t.cat === "sound" && names[at]) kept[nameKey(names[at] as string)] = true;
+    if (t.cat === "sound" && names[at]) kept[normalizeTagName(names[at] as string)] = true;
   });
   wanted.forEach(function (name, at) {
     if (!name || names[at] !== name) return;
-    const old = nameKey(cappedText((tags[at] as Bag).name, 80));
+    const old = normalizeTagName(cappedText((tags[at] as Bag).name, 80));
     if (kept[old]) return;
     out[old] = name;
     any = true;
@@ -185,15 +168,15 @@ function shotRenamesFor(shots: readonly Bag[], rows: readonly ProductionRow[], r
   const wanted: (string | undefined)[] = shots.map(function () { return undefined; });
   const texts = shots.map(textOfName), named: Record<string, boolean> = Object.create(null);
   texts.forEach(function (text) {
-    named[nameKey(text)] = true;
-    named[nameKey(cappedName(text, 200))] = true;
+    named[normalizeTagName(text)] = true;
+    named[normalizeTagName(cappedName(text, 200))] = true;
   });
   renames.lines.forEach(function (line) {
-    const free = !named[nameKey(line.name)];
+    const free = !named[normalizeTagName(line.name)];
     for (let at = 0; at < shots.length; at++) {
       const text = texts[at] as string;
       if (wanted[at] || renames.held[(shots[at] as Bag).id as string]) continue;
-      if (!(line.key && nameKey(text) === line.key) && !(free && brokenCutOf(text, line.name, 200))) continue;
+      if (!(line.key && normalizeTagName(text) === line.key) && !(free && brokenCutOf(text, line.name, 200))) continue;
       wanted[at] = line.name;
       return;
     }
@@ -223,7 +206,7 @@ function separateIds(items: Bag[], reserved: () => Set<string>): void {
 // why: a repaired heading must not take a beat from a heading that was readable before the repair.
 function repairSceneIds(s: Bag, rows: readonly Bag[], mint: (prefix: string) => string): void {
   const beats = new Set(rows.map(row => row.id));
-  const shown = objectsIn(s.sections).filter(scene => cappedText(scene.name, 200) && beats.has(scene.firstSceneId));
+  const shown = plainObjectsIn(s.sections).filter(scene => cappedText(scene.name, 200) && beats.has(scene.firstSceneId));
   const used = new Set<string>(), held = new Set<unknown>();
   const broken = shown.filter(function (scene) {
     const id = scene.id;
@@ -240,21 +223,21 @@ function repairSceneIds(s: Bag, rows: readonly Bag[], mint: (prefix: string) => 
 }
 
 function readPackaging(p: Bag, images: ImageSource, mint: (prefix: string) => string, reserved: () => Set<string>): void {
-  objectsIn(p.thumbnails).forEach(function (t) {
+  plainObjectsIn(p.thumbnails).forEach(function (t) {
     const legacy = safeImageSrc(t.visualImage);
     const ref = legacy ? images.fromDataUrl(legacy) : null;
     if (ref) t.imageRef = ref;
     delete t.visualImage;
     if (!cleanId(t.id)) t.id = mint("pk");
   });
-  objectsIn(p.titles).forEach(function (t) { if (!cleanId(t.id)) t.id = mint("pt"); });
-  objectsIn(p.pairs).forEach(function (t) { if (!cleanId(t.id)) t.id = mint("pp"); });
-  separateIds(objectsIn(p.thumbnails).filter(t => normalizeImageRef(t.imageRef)), reserved);
-  separateIds(objectsIn(p.titles).filter(t => titleText(t.text)), reserved);
+  plainObjectsIn(p.titles).forEach(function (t) { if (!cleanId(t.id)) t.id = mint("pt"); });
+  plainObjectsIn(p.pairs).forEach(function (t) { if (!cleanId(t.id)) t.id = mint("pp"); });
+  separateIds(plainObjectsIn(p.thumbnails).filter(t => normalizeImageRef(t.imageRef)), reserved);
+  separateIds(plainObjectsIn(p.titles).filter(t => titleText(t.text)), reserved);
 }
 
 export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedGallery = !!ports.onGalleryOverflow): ValidatedDocument {
-  const s: Bag = isDocumentObject(input) ? input : { title: "Untitled Script", rows: [], comments: [] };
+  const s: Bag = isPlainObject(input) ? input : { title: "Untitled Script", rows: [], comments: [] };
   const fields = ports.fields || STATE_FIELDS;
   const ids = ports.ids;
   const legacy = typeof s.schema !== "number" || s.schema < HTML_CELLS_SCHEMA;
@@ -269,9 +252,9 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
   });
 
   if (!Array.isArray(s.rows)) s.rows = [];
-  s.rows = (s.rows as unknown[]).filter(isObject);
+  s.rows = (s.rows as unknown[]).filter(isPlainObject);
   const liveCount = (s.rows as Bag[]).length;
-  if (Array.isArray(s.archivedBeats)) s.rows = (s.rows as Bag[]).concat(s.archivedBeats.filter(isObject));
+  if (Array.isArray(s.archivedBeats)) s.rows = (s.rows as Bag[]).concat(s.archivedBeats.filter(isPlainObject));
   delete s.archivedBeats;
   const originalRowIds = (s.rows as Bag[]).map(function (r) { return cleanId(r.id); });
   const loadIds = createLoadIds(function () { return s; }, function () { return reservedIds(s, ports); });
@@ -324,7 +307,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
   });
 
   if (!Array.isArray(s.comments)) s.comments = [];
-  s.comments = (s.comments as unknown[]).filter(isObject);
+  s.comments = (s.comments as unknown[]).filter(isPlainObject);
   (s.comments as Bag[]).forEach(function (c) {
     c.id = cleanId(c.id) || loadIds.id("c");
   });
@@ -347,7 +330,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
       c.field = (c.field === "visualText" || c.field === "visualImage") ? c.field : "audioText";
     }
     if (!Array.isArray(c.replies)) c.replies = [];
-    c.replies = (c.replies as unknown[]).filter(isObject);
+    c.replies = (c.replies as unknown[]).filter(isPlainObject);
     (c.replies as Bag[]).forEach(function (rep) {
       rep.id = cleanId(rep.id) || loadIds.id("rp");
       rep.body = sanitize(textOf(rep.body || ""));
@@ -382,11 +365,11 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
   syncCommentAnchors(s as ValidatedDocument, ports.readers.cellOf);
 
   if (!Array.isArray(s.people)) s.people = [];
-  s.people = (s.people as unknown[]).filter(isObject);
+  s.people = (s.people as unknown[]).filter(isPlainObject);
   (s.people as Bag[]).forEach(function (p) {
     p.id = cleanId(p.id) || loadIds.id("p");
   });
-  const peopleNames = settledNames((s.people as Bag[]).map(textOfName), 60, nameKey);
+  const peopleNames = settledNames((s.people as Bag[]).map(textOfName), 60, normalizeTagName);
   (s.people as Bag[]).forEach(function (p, at) { p.name = peopleNames[at]; });
   s.people = (s.people as Bag[]).filter(function (p) { return p.name; });
   const knownPeople: Record<string, boolean> = Object.create(null);
@@ -397,12 +380,12 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
       return { cat: t.catId, name: t.name };
     });
   }
-  s.productionTags = (s.productionTags as unknown[]).filter(isObject);
+  s.productionTags = (s.productionTags as unknown[]).filter(isPlainObject);
   const tags = s.productionTags as Bag[];
   tags.forEach(function (t) { t.cat = tagCategoryId(t.cat) || TAG_CATEGORY_IDS[0]; });
   const cueWanted = cueRenamesFor(tags, s.rows as ProductionRow[], ports.readers);
   const tagNames = settledNames(tags.map(textOfName), 80, function (name, at) {
-    return tagKey((tags[at] as Bag).cat as string, name);
+    return registryKey((tags[at] as Bag).cat as string, name);
   }, cueWanted);
   retagRenamedSounds(s.rows as Bag[], soundRenames(tags, tagNames, cueWanted), ports.readers);
   function reportCutNote(line: "note" | "cuts", of: unknown, value: unknown): void {
@@ -435,10 +418,10 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
   ensureTagIds(s.productionTags as TagRecord[]);
 
   if (!Array.isArray(s.brollShots)) s.brollShots = [];
-  s.brollShots = (s.brollShots as unknown[]).filter(isObject);
+  s.brollShots = (s.brollShots as unknown[]).filter(isPlainObject);
   const shots = s.brollShots as Bag[];
   shots.forEach(function (b) { b.id = cleanId(b.id) || loadIds.id("bs"); });
-  const shotNames = settledNames(shots.map(textOfName), 200, nameKey, shotRenamesFor(shots, s.rows as ProductionRow[], ports.readers));
+  const shotNames = settledNames(shots.map(textOfName), 200, normalizeTagName, shotRenamesFor(shots, s.rows as ProductionRow[], ports.readers));
   shots.forEach(function (b, at) {
     b.name = shotNames[at];
     reportCutNote("note", b.name, b.notes);
@@ -485,10 +468,10 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
     return markupInText ? plainText(words) : words;
   }, null, ports.brollLines, ports.brollLines ? function () { return loadIds.id("bs"); } : undefined));
 
-  if (isObject(s.packaging)) readPackaging(s.packaging, ports.images, loadIds.id, loadIds.reserved);
+  if (isPlainObject(s.packaging)) readPackaging(s.packaging, ports.images, loadIds.id, loadIds.reserved);
 
   if (duplicateRowIds.size && Array.isArray(s.sections)) {
-    s.sections.filter(isObject).forEach(function (scene) {
+    s.sections.filter(isPlainObject).forEach(function (scene) {
       const firstSceneId = cleanId(scene.firstSceneId);
       if (duplicateRowIds.has(firstSceneId)) scene.firstSceneId = firstSceneId;
     });
@@ -512,7 +495,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
 }
 
 export function enterSharedDocument(projected: unknown): ValidatedDocument {
-  if (!isDocumentObject(projected) || !Array.isArray(projected.rows)) throw new TypeError("A shared session enters only a projected document");
+  if (!isPlainObject(projected) || !Array.isArray(projected.rows)) throw new TypeError("A shared session enters only a projected document");
   return projected as ValidatedDocument;
 }
 
@@ -528,11 +511,6 @@ export function migrateDocument(raw: unknown, origin: DocumentOrigin | null | un
   if (embedded) return s;
   if (from.kind === "file") {
     s.docId = deriveDocId("splitpage-file", seed);
-  } else if (from.kind === "server") {
-    const serverId = from.serverId == null ? "" : String(from.serverId);
-    const fallback = normalizeDocId(from.fallbackId);
-    if (fallback) s.docId = fallback;
-    else if (serverId) s.docId = deriveDocId("splitpage-server-doc", serverId);
   }
   return s;
 }

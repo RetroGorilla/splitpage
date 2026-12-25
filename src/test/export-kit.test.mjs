@@ -64,7 +64,7 @@ test("each scene's gutter: number, start timecode, read time, set by hand or not
   assert.equal(beats[1].start, "00:10");
   assert.equal(beats[2].start, "00:16");
   assert.equal(beats[0].read, "0:10");
-  for (let i = 1; i < beats.length; i++) assert.ok(beats[i].startSeconds >= beats[i - 1].startSeconds);
+  for (let i = 1; i < beats.length; i++) assert.ok(beats[i].start >= beats[i - 1].start);
   assert.equal(beats.filter((s) => s.readSet).length, 2);
   assert.equal(beats[1].readSet, true);
   assert.deepEqual(beats[0].status, { id: "shot", label: "Filmed" });

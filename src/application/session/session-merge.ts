@@ -6,7 +6,7 @@ import type { DestinationPort, DocumentDestination, HistoryPort } from "../trans
 type SessionMergeCallable = (...args: never[]) => unknown;
 import { STATE_FIELDS } from "../../core/merge/state-fields.ts";
 import { mergeStates as mergeStatesWith } from "../../core/merge-states.ts";
-import { isDocumentObject } from "../../core/migrate.ts";
+import { isPlainObject } from "../../core/document/plain-object.ts";
 import { textMergeContext as coreTextMergeContext } from "../../core/merge/text-field.ts";
 import { cloneState } from "../../core/document/clone.ts";
 
@@ -123,7 +123,7 @@ function sessionMergePorts() {
   const api: SessionMergePorts = {
     states: mergeStates,
     entry: function (raw, lines) { return migrateRows(cloneState(raw), lines); },
-    isDocument: function (raw) { return isDocumentObject(raw); },
+    isDocument: function (raw) { return isPlainObject(raw); },
     cells: function (html) { return fromHtml(html, {}); },
     snapshot: function (label, doc) { return pushSnapshot(label, doc); },
     current: function () { return heldDocument(); },
@@ -135,9 +135,7 @@ function sessionMergePorts() {
     documentId: function (doc) { return (doc as NonNullable<typeof doc>).docId; },
     noteHistoryFrom: function (prevDocId) { noteMergedDocId(prevDocId); },
     armUndo: function (record) { mergeUndo().arm(record); },
-    setBase: function (next, why) { setBaseState(next, why); },
-    capture: function () { return captureRestore(); },
-    stillOwns: function (ctx) { return stillRestoring(ctx); }
+    setBase: function (next, why) { setBaseState(next, why); }
   };
   Object.keys(api).forEach(function (key) {
     const call = (api as unknown as Record<string, SessionMergeCallable>)[key] as SessionMergeCallable;

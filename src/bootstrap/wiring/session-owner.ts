@@ -9,7 +9,8 @@ import type { SharedDocumentSession } from "../../application/session/shared-ses
 import type { EditorFallbackFailure, EditorFallbackRoute } from "../../application/session/editor-fallbacks.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import { cloneState } from "../../core/document/clone.ts";
-import { isDocumentObject, enterSharedDocument } from "../../core/migrate.ts";
+import { enterSharedDocument } from "../../core/migrate.ts";
+import { isPlainObject } from "../../core/document/plain-object.ts";
 import type { LiveDocumentPort } from "../../application/transitions/ports.ts";
 import { syncCommentAnchors } from "../../core/text/anchors.ts";
 import { systemClock } from "../../adapters/identity/ids.ts";
@@ -17,9 +18,6 @@ import { cellOf, scriptCellOf } from "../richtext.ts";
 import { documentGuardOn, documentView, unwrapped } from "../../application/identity/document-guard.ts";
 import { createNumberingReader } from "../../application/session/numbering.ts";
 import type { DocumentNumberingReader } from "../../application/session/numbering.ts";
-import { timingMarks } from "../../../shared/timing-marks.ts";
-
-declare const SPLITPAGE_TEST_HOOKS: boolean | undefined;
 
 export type SessionReplayRunner = StandaloneDocumentSession["replay"];
 
@@ -107,11 +105,7 @@ const stampListeners: ((changes: ChangeSet) => void)[] = [];
 
 function hearing(entry: Hearing): SessionListener {
   return function (change) {
-    if (entry.on) {
-      if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:render:start");
-      try { entry.listener(change); }
-      finally { if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:render:end"); }
-    }
+    if (entry.on) entry.listener(change);
   };
 }
 
@@ -329,7 +323,7 @@ function absorbSolo(kind: Exclude<AbsorbedKind, "adopt">, raw: unknown, overflow
     const content = raw as ReloadedContent;
     raw = { ...previous, title: content.title, rows: content.rows };
   }
-  if (raw != null && !isDocumentObject(raw)) return previous;
+  if (raw != null && !isPlainObject(raw)) return previous;
   const next = raw == null ? null : now.ports.entry(cloneState(raw), overflow);
   const capability = now.standaloneCapability;
   const attempted = next ? now.ports.openSolo?.(next, capability, true, "session", kind) : undefined;
@@ -371,15 +365,11 @@ const session: DocumentSession = {
   },
   settle: function (kind: AbsorbedKind) { (soloOwner()?.settle ?? standalone("settle").settle)(kind); },
   run: function (command: Command) {
-    if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:input-command:start");
-    try {
-      const refused = heldOutcome();
-      if (refused) return refused;
-      const now = running();
-      if (now.current.engine === "legacy") now.ports.prepareCommand?.();
-      return swept(owner().run(command));
-    }
-    finally { if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:input-command:end"); }
+    const refused = heldOutcome();
+    if (refused) return refused;
+    const now = running();
+    if (now.current.engine === "legacy") now.ports.prepareCommand?.();
+    return swept(owner().run(command));
   },
   replay: function (task: Replay) { return refusedWhileProjected("replay") ?? swept(standalone("replay").replay(task)); },
   amend: function (task: Replay) { return refusedWhileProjected("amend") ?? swept(standalone("amend").amend(task)); },
@@ -507,12 +497,9 @@ function buildProjected(now: Started, kind: Owner["kind"], build: (ports: Shared
     : { dirty: () => {}, draft: () => {}, save: () => {}, refresh: refreshed(now.ports) };
   const made = build({
     entry: function (raw) {
-      if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:document-entry:start");
-      try {
-        const doc = enterSharedDocument(raw);
-        entered.set(doc, doc);
-        return doc;
-      } finally { if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:document-entry:end"); }
+      const doc = enterSharedDocument(raw);
+      entered.set(doc, doc);
+      return doc;
     },
     capability: given.capability,
     after: given.after,
