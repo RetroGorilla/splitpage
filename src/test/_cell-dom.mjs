@@ -75,14 +75,27 @@ export function keyDown(target, init) {
   return e;
 }
 
-export function clip(type, el, data) {
+export function clipEvent(type, el, data) {
   const store = Object.assign({}, data || {});
   const ev = new window.Event(type, { bubbles: true, cancelable: true });
   Object.defineProperty(ev, "clipboardData", {
     value: { getData: (t) => store[t] || "", setData: (t, v) => { store[t] = v; }, files: [], types: Object.keys(store) }
   });
   el.dispatchEvent(ev);
-  return store;
+  return { store, prevented: ev.defaultPrevented };
+}
+
+export function clip(type, el, data) {
+  return clipEvent(type, el, data).store;
+}
+
+export function selectText(el, from, to) {
+  const r = document.createRange();
+  r.setStart(...textNodeAt(el, from));
+  r.setEnd(...textNodeAt(el, to));
+  const sel = window.getSelection();
+  sel.removeAllRanges();
+  sel.addRange(r);
 }
 
 export function watch() {

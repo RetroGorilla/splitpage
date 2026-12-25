@@ -18,6 +18,7 @@ import { cellSelection, setCellSelection } from "../features/common/cell-selecti
 import { openCommentsPanel, restoreConflictValue } from "../features/comments/comments.ts";
 import { blobStore, createMemoryBackend, setBackend } from "../adapters/storage/02c-blobs.ts";
 import { createHeldFetch, createHeldImageDecode } from "./_m4-matrix.mjs";
+import { fakeImageDecoder } from "./_fake-image.mjs";
 import { openSolo } from "./_solo-format4.mjs";
 import { galleryFullText, MAX_MORE, moveGallerySlot, rowSlots } from "../core/document/gallery.ts";
 import { closeAnnotator, openAnnotator } from "../features/gallery/annotate.ts";
@@ -214,18 +215,6 @@ function transfer(type, target, files, html = "") {
   });
   target.dispatchEvent(event);
   return event;
-}
-
-function fakeImageDecoder(t) {
-  const ImageBefore = globalThis.Image;
-  globalThis.Image = class {
-    width = 1;
-    height = 1;
-    set src(value) { if (value) queueMicrotask(() => this.onload()); }
-  };
-  t.after(() => { globalThis.Image = ImageBefore; });
-  t.mock.method(window.HTMLCanvasElement.prototype, "getContext", () => ({ drawImage() {} }));
-  t.mock.method(window.HTMLCanvasElement.prototype, "toDataURL", () => png);
 }
 
 function trackPresence(t) {

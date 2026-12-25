@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { openSolo } from "./_solo-format4.mjs";
+import { select } from "./_shared-writer.mjs";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
@@ -80,12 +81,6 @@ function painted() {
   const shown = Array.from(root().querySelectorAll(".wr-beat"), beat => beat.textContent.replace(/\u200b/g, ""));
   assert.deepEqual(shown, texts());
   assert.deepEqual(Array.from(root().querySelectorAll(".wr-heading"), item => item.textContent), (currentDocument().sections ?? []).map(({ name }) => name));
-}
-
-function select(anchor, head = anchor) {
-  root().focus();
-  flow().place({ anchor, head });
-  document.dispatchEvent(new window.Event("selectionchange"));
 }
 
 function fire(Kind, type, init) {

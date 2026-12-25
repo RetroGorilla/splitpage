@@ -1,8 +1,7 @@
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { after, test } from "node:test";
 import assert from "node:assert/strict";
-import { openSoloDocument, testOnBothEditors } from "./_m4-solo.mjs";
-import { undoControl } from "../bootstrap/wiring/ports/editing.ts";
+import { openSoloDocument, replay as undo, testOnBothEditors } from "./_m4-solo.mjs";
 import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
 import { currentDocument, noteDiskUpdate, noteReload, projectedSession } from "../bootstrap/wiring/session-owner.ts";
 import { menuItem } from "./_row-menu.mjs";
@@ -94,12 +93,6 @@ function input(inputType, data = null) {
   const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType, data });
   Object.defineProperty(event, "getTargetRanges", { value: () => [range] });
   document.activeElement.dispatchEvent(event);
-}
-
-function undo() {
-  const native = sharedUndoRoute();
-  if (native) native.replay("undo");
-  else undoControl.undo();
 }
 
 function typeNative(words) {

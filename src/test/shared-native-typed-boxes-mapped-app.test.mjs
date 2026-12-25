@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { bootApp, closeApp } from "./_app-boot.mjs";
+import { bootApp, closeApp, need } from "./_app-boot.mjs";
 import { enterNativeShared, nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 import { assertReplicasAgree } from "../../tests/collab/agreement.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
@@ -40,12 +40,6 @@ const source = {
 };
 const orders = ["local-first", "remote-first"];
 const find = selector => document.querySelector(selector);
-
-function need(selector) {
-  const element = find(selector);
-  assert.ok(element, selector);
-  return element;
-}
 
 const click = selector => need(selector).click();
 const shotBox = field => `#broll-panel .broll-${field}-input[data-id="b1"]`;

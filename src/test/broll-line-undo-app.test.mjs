@@ -1,4 +1,4 @@
-import { bootApp, closeApp } from "./_app-boot.mjs";
+import { bootApp, closeApp, need } from "./_app-boot.mjs";
 import { menuItem } from "./_row-menu.mjs";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
@@ -55,7 +55,6 @@ async function mouseClick(button) {
 
 async function tickAndNote(t, text) {
   t.after(closeWorkspace);
-  const need = selector => { const el = document.querySelector(selector); assert.ok(el, selector); return el; };
   const press = async selector => { need(selector).focus(); await settled(); need(selector).click(); await settled(); };
   await press("#btn-production");
   await press('#workspace .sheet-tab[data-view-id="broll"]');

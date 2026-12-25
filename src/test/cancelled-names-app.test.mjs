@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { bootApp, closeApp } from "./_app-boot.mjs";
+import { bootApp, closeApp, need } from "./_app-boot.mjs";
 import { openSolo } from "./_solo-format4.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { adoptReplacement, currentDocument, sharedRecoverySession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
@@ -26,11 +26,6 @@ const script = () => ({ schema: 5, title: "Cancelled names",
   brollShots: [{ id: "b1", name: "City", origin: "list" }, { id: "b2", name: "Harbour", origin: "list" }] });
 
 const find = selector => document.querySelector(selector);
-function need(selector) {
-  const target = find(selector);
-  assert.ok(target, selector);
-  return target;
-}
 const click = selector => need(selector).click();
 const turn = () => new Promise(done => setTimeout(done));
 const press = (target, key) => target.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true }));

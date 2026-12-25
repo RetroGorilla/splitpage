@@ -1,4 +1,4 @@
-import { bootApp, closeApp } from "./_app-boot.mjs";
+import { bootApp, closeApp, need } from "./_app-boot.mjs";
 import { test, after } from "node:test";
 import assert from "node:assert/strict";
 import { migrateRows } from "../bootstrap/document-ports.ts";
@@ -31,12 +31,6 @@ async function open(t, shared) {
   if (!shared) return;
   assert.deepEqual(await hook.enter(), { ok: true });
   t.after(() => { if (sharedSession()) assert.deepEqual(hook.leave(), { ok: true }); });
-}
-
-function need(selector) {
-  const found = document.querySelector(selector);
-  assert.ok(found, selector);
-  return found;
 }
 
 async function press(key, extra = {}) {

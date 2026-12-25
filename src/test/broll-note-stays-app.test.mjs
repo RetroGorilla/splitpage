@@ -5,11 +5,10 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { currentBrollRecords } from "../bootstrap/wiring/broll.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
-import { closeWorkspace } from "../bootstrap/wiring/ports/workspace.ts";
 import { adoptReplacement, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
 import { posToDom } from "../features/common/cell-dom.ts";
-import { closeBrollPage, openBrollPanel, runBrollRefresh } from "../features/broll/panel.ts";
+import { places, refreshed } from "./_broll-places.mjs";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -30,39 +29,6 @@ async function openScript(shared, rows) {
   for (const [id, words] of Object.entries(rows)) assert.equal(peer.type(id, 0, words, "visualText").kind, "written");
   await delay(20);
 }
-
-const places = {
-  "the B-roll panel": {
-    async open(id) {
-      openBrollPanel();
-      runBrollRefresh();
-      await delay(20);
-      document.querySelector(`#broll-panel [data-action="broll-expand"][data-id="${id}"]`).click();
-      await delay(20);
-    },
-    box: id => document.querySelector(`#broll-panel .broll-notes-input[data-id="${id}"]`),
-    close: () => closeBrollPage()
-  },
-  "the B-roll table": {
-    async open() {
-      document.querySelector("#btn-production").click();
-      await delay(20);
-      document.querySelector('#workspace .sheet-tab[data-view-id="broll"]').click();
-      await delay(20);
-    },
-    box: id => document.querySelector(`#workspace .broll-sheet-notes-input[data-id="${id}"]`),
-    close: closeWorkspace
-  },
-  "the shot's details beside the table": {
-    async open(id) {
-      await places["the B-roll table"].open();
-      document.querySelector(`#workspace tr.srow[data-id="${id}"] td`).click();
-      await delay(20);
-    },
-    box: id => document.querySelector(`.broll-insp-notes[data-id="${id}"]`),
-    close: closeWorkspace
-  }
-};
 
 const put = (from, to, text, row = "r1") => peer.replaceHtml({ beat: row, cell: "visual" }, from, to, text);
 const add = (at, text, row = "r1") => peer.type(row, at, text, "visualText");
@@ -113,12 +79,6 @@ async function writeNote(t, place, { from, note = 0 }) {
   box.setSelectionRange(3, 5);
   box.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText" }));
   return { id, told: () => show.mock.calls.map(({ arguments: [words] }) => words).filter(words => words.includes("was removed")) };
-}
-
-async function refreshed() {
-  await delay(40);
-  runBrollRefresh();
-  await delay(20);
 }
 
 for (const [where, place] of Object.entries(places)) {

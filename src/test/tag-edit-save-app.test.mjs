@@ -2,16 +2,15 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
+import { replay as undo } from "./_m4-solo.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { setHome } from "../bootstrap/wiring/location-owner.ts";
 import { writeOpenBoxes } from "../bootstrap/wiring/ports/open-boxes.ts";
-import { undoControl } from "../bootstrap/wiring/ports/editing.ts";
 import { autoSavePolicy, confirmSavedNow, openBoxes, saveBusy, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { adoptReplacement, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { setSoloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
 import { historyOwner } from "../bootstrap/wiring/history.ts";
 import { historyPanelControls } from "../bootstrap/wiring/history-panel.ts";
-import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
 import { render } from "../features/rows/render.ts";
@@ -109,12 +108,6 @@ async function save(file) {
 }
 
 const saved = file => short(JSON.stringify(JSON.parse(new TextDecoder().decode(file.commits.at(-1).bytes))).replaceAll('\\"', '"'));
-
-function undo() {
-  const native = sharedUndoRoute();
-  if (native) native.replay("undo");
-  else undoControl.undo();
-}
 
 const toasts = () => document.getElementById("toast-host").textContent;
 const clearToasts = () => document.getElementById("toast-host").replaceChildren();

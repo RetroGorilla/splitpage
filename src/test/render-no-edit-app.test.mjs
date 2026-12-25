@@ -4,7 +4,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { domToPos, posToDom } from "../features/common/cell-dom.ts";
 import { cloneState } from "../core/document/clone.ts";
-import { saveChanges, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 
 window.Element.prototype.scrollBy = function () {};
 window.Element.prototype.scrollIntoView = function () {};
@@ -15,12 +15,12 @@ const { applyMerge } = await import("../bootstrap/wiring/document-merge.ts");
 const { render, renderAbsorbed, screenIsStale } = await import("../features/rows/render.ts");
 const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
 const flushEdits = () => undoOwner().flush();
-const undoSizes = () => undoOwner().sizes();
 const { confirmSavedNow } = await import("../bootstrap/wiring/save-owners.ts");
 const { currentDocument, liveSession } = await import("../bootstrap/wiring/session-owner.ts");
 const writer = await import("../features/writer/writer.ts");
 const { viewFlags } = await import("../bootstrap/wiring/preferences-owner.ts");
 const { loadTestDocument } = await import("./_document.mjs");
+const { NO_EDIT, noEdit, observing, removals } = await import("./_chromium-removal.mjs");
 
 after(closeApp);
 
@@ -109,65 +109,7 @@ function typeAtEnd(cell, text) {
   flushEdits();
 }
 
-const removals = [];
-
-function chromiumRemoval(run) {
-  const proto = window.Element.prototype;
-  const nodeProto = window.Node.prototype;
-  const inner = Object.getOwnPropertyDescriptor(proto, "innerHTML");
-  const replaceChild = nodeProto.replaceChild;
-  const removeChild = nodeProto.removeChild;
-  const insertBefore = nodeProto.insertBefore;
-  const appendChild = nodeProto.appendChild;
-  function leaving(subtree) {
-    const active = document.activeElement;
-    if (!active || active === document.body || !subtree || !subtree.contains || !subtree.contains(active)) return;
-    removals.push({ id: active.getAttribute && active.getAttribute("data-id"), writer: !!active.closest("#writer-doc"), connected: active.isConnected, text: active.textContent });
-    active.dispatchEvent(new window.FocusEvent("blur"));
-    active.dispatchEvent(new window.FocusEvent("focusout", { bubbles: true }));
-  }
-  Object.defineProperty(proto, "innerHTML", {
-    configurable: true,
-    get() { return inner.get.call(this); },
-    set(value) {
-      const active = document.activeElement;
-      if (active && active !== this && this.contains(active)) leaving(this);
-      inner.set.call(this, value);
-    }
-  });
-  nodeProto.replaceChild = function (fresher, old) { leaving(old); return replaceChild.call(this, fresher, old); };
-  nodeProto.removeChild = function (child) { leaving(child); return removeChild.call(this, child); };
-  nodeProto.insertBefore = function (child, ref) { if (child.isConnected) leaving(child); return insertBefore.call(this, child, ref); };
-  nodeProto.appendChild = function (child) { if (child.isConnected) leaving(child); return appendChild.call(this, child); };
-  removals.length = 0;
-  try {
-    return run();
-  } finally {
-    Object.defineProperty(proto, "innerHTML", inner);
-    nodeProto.replaceChild = replaceChild;
-    nodeProto.removeChild = removeChild;
-    nodeProto.insertBefore = insertBefore;
-    nodeProto.appendChild = appendChild;
-  }
-}
-
-function observe(run) {
-  flushEdits();
-  const seq = saveChanges(), generation = session.generation(), sizes = undoSizes();
-  published.length = 0;
-  const value = chromiumRemoval(run);
-  flushEdits();
-  return {
-    value: value,
-    edits: published.filter((k) => k === "edit").length,
-    seq: saveChanges() - seq,
-    generation: session.generation() - generation,
-    undo: undoSizes().undo - sizes.undo
-  };
-}
-
-const NO_EDIT = { edits: 0, seq: 0, generation: 0, undo: 0 };
-const noEdit = (got) => ({ edits: got.edits, seq: got.seq, generation: got.generation, undo: got.undo });
+const observe = observing(published);
 
 function holds(got, expected, label, opts = {}) {
   assert.deepEqual(noEdit(got), NO_EDIT, label + ": the render made an edit");
