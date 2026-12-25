@@ -1,13 +1,5 @@
 import { compileFixtures } from "./ts-fixtures.mjs";
-
-let passed = 0;
-const failures = [];
-
-function check(name, ok, detail) {
-  if (ok) { passed++; console.log("  ok   " + name); return; }
-  failures.push(name + (detail ? " - " + detail : ""));
-  console.log("  FAIL " + name + (detail ? " - " + detail : ""));
-}
+import { check, finish } from "./checks.mjs";
 
 const FIXTURE = "tests/__frozen__/fixture.ts";
 
@@ -68,8 +60,4 @@ WRITES.forEach(function (w, k) {
   check("a write into " + w[0] + " is a type error", errors.has(line), w[1]);
 });
 
-console.log(`\n${passed} passed, ${failures.length} failed\n`);
-if (failures.length) {
-  for (const f of failures) console.log("  " + f);
-  process.exit(1);
-}
+finish();

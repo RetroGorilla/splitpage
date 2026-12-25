@@ -1,23 +1,11 @@
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "node:fs";
-import { join, dirname } from "node:path";
+import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { commentsIn } from "./source-scan.mjs";
 import { checkComments, scanFile, run, commentsFor, commentFree, isScanned, headingAnchors, REQUIRED_MARKERS, DIRECTIVES } from "./comment-gate.mjs";
 import { configKind } from "./config-comments.mjs";
-
-let passed = 0;
-const failures = [];
-
-function check(name, ok, detail) {
-  if (ok) { passed++; console.log("  ok   " + name); return; }
-  failures.push(name + (detail ? " — " + detail : ""));
-  console.log("  FAIL " + name + (detail ? " — " + detail : ""));
-}
-
-function eq(name, actual, expected) {
-  check(name, JSON.stringify(actual) === JSON.stringify(expected), `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
-}
+import { check, eq, finish, tempRepo } from "./checks.mjs";
 
 const texts = (path, text) => commentsIn(path, text).map((c) => c.text);
 
@@ -507,15 +495,7 @@ console.log("\nrun() over a repository:\n");
 
 const work = mkdtempSync(join(tmpdir(), "splitpage-comment-gate-"));
 
-function repoWith(files) {
-  const repo = mkdtempSync(join(work, "repo-"));
-  spawnSync("git", ["init", "-q"], { cwd: repo });
-  for (const [path, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(repo, path)), { recursive: true });
-    writeFileSync(join(repo, path), text);
-  }
-  return repo;
-}
+const repoWith = (files) => tempRepo(work, files);
 
 function runIn(repo, mode) {
   const out = [];
@@ -600,8 +580,4 @@ function runIn(repo, mode) {
 
 rmSync(work, { recursive: true, force: true });
 
-console.log(`\n${passed} passed, ${failures.length} failed\n`);
-if (failures.length) {
-  for (const f of failures) console.log("  " + f);
-  process.exit(1);
-}
+finish();

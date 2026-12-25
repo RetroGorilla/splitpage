@@ -4,19 +4,7 @@ import { tmpdir } from "node:os";
 import { spawnSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { buildDigest, digestFromLogDir, judge, suiteNumber, validateVerdicts, SECTION_LIMIT } from "./failure-digest.mjs";
-
-let passed = 0;
-const failures = [];
-
-function check(name, ok, detail) {
-  if (ok) { passed++; console.log("  ok   " + name); return; }
-  failures.push(name + (detail ? " - " + detail : ""));
-  console.log("  FAIL " + name + (detail ? " - " + detail : ""));
-}
-
-function eq(name, actual, expected) {
-  check(name, JSON.stringify(actual) === JSON.stringify(expected), `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
-}
+import { check, eq, finish } from "./checks.mjs";
 
 const green = (n) => ["at http://localhost:1/", ...Array.from({ length: n }, (_, i) => `PASS check ${i}`), `RESULT: ${n}/${n} checks passed`].join("\n");
 
@@ -306,8 +294,4 @@ try {
   rmSync(work, { recursive: true, force: true });
 }
 
-console.log(`\n${passed} passed, ${failures.length} failed\n`);
-if (failures.length) {
-  for (const f of failures) console.log("  " + f);
-  process.exit(1);
-}
+finish();
