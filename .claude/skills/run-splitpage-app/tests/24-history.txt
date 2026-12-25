@@ -390,9 +390,9 @@ eval (function(){window.__skNow = window.__skRaw.map(function(m, i){ return m.la
 expect window.__skNow === '47:sk-now-0,48:sk-now-1,49:sk-now-2'
 
 # =============================================================================
-# eviction order with large (~200KB) data: URI-shaped content, under a
+# eviction order with large (~200KB) data: URI-shaped content, under a cap
 # why: the cap is set from the stored size, so the last capture has to free the whole Older bucket and then
-# why: some of the least recently opened document; a document's newest snapshot is never touched
+# some of the least recently opened document; a document's newest snapshot is never touched
 # =============================================================================
 eval (function(){window.__bigChunk = 'data:image/png;base64,' + new Array(14000).join('AB'); return window.__bigChunk.length;})()
 eval (async function(){ await H.resetForTest(); H.setCapOverride(1500000); var legacy = [{id:'leg1', at:new Date(1000).toISOString(), label:'Legacy 1', by:'X', state:{rows:[{id:'r1', audioText: window.__bigChunk}], title:'Legacy'}}, {id:'leg2', at:new Date(2000).toISOString(), label:'Legacy 2', by:'X', state:{rows:[{id:'r1', audioText: window.__bigChunk}], title:'Legacy'}}]; localStorage.setItem('splitpage-snapshots', JSON.stringify(legacy)); await H.migrate(); return true; })()
