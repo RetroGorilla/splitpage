@@ -188,13 +188,16 @@ const REPORT_WAIT_MS = 60000;
 
 type InstallerChild = {
   pid?: number | undefined;
+  stderr?: { on: (event: "data", listener: (chunk: unknown) => void) => unknown; destroy: () => void } | null;
+  kill: (signal: "SIGKILL") => unknown;
   on: {
     (event: "error", listener: (error: Error) => void): unknown;
     (event: "spawn", listener: () => void): unknown;
+    (event: "close", listener: (code: number | null) => void): unknown;
   };
   unref: () => void;
 };
-type AppImageFiles = Pick<typeof NodeFsPromises, "realpath" | "stat" | "readdir" | "copyFile" | "open" | "chmod" | "rename" | "rm">;
+type AppImageFiles = Pick<typeof NodeFsPromises, "realpath" | "stat" | "readdir" | "rename" | "rm">;
 type RunningProgram = { env: Readonly<Record<string, string | undefined>>; execPath: string };
 type InstallerStart = {
   app: OpenWhileQuitting["app"] & { isPackaged: boolean };
@@ -203,7 +206,7 @@ type InstallerStart = {
     showMessageBox: (options: { type: "error"; buttons: string[]; title: string; message: string; detail: string; signal: AbortSignal }) => Promise<unknown>;
   };
   handover: QuitHandover;
-  spawn: (file: string, args: readonly string[], options: { detached: boolean; stdio: "ignore"; windowsHide?: boolean }) => InstallerChild;
+  spawn: (file: string, args: readonly string[], options: { detached: boolean; stdio: "ignore" | ["ignore", "ignore", "pipe"]; windowsHide?: boolean }) => InstallerChild;
   files: AppImageFiles;
   running: RunningProgram;
 };
@@ -244,34 +247,61 @@ async function clearUpdates(dir: string, running: string | null, downloading: st
 }
 
 const REPLACE_WAIT_MS = 120000;
+const TOOL_END_WAIT_MS = 2000;
+const tooSlow = () => new Error("Copying it took too long.");
+
+// why: Electron's exit waits for a file call still stuck in Node's thread pool, so slow work runs in a program to kill
+function runTool({ spawn }: InstallerStart, file: string, args: readonly string[], limit: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (limit <= 0) return reject(tooSlow());
+    const child = spawn(file, args, { detached: false, stdio: ["ignore", "ignore", "pipe"] });
+    let said = "";
+    let late = false;
+    let unkillable: ReturnType<typeof setTimeout> | undefined;
+    const done = (error?: Error) => {
+      clearTimeout(timer);
+      clearTimeout(unkillable);
+      child.stderr?.destroy();
+      child.unref();
+      if (error) reject(error); else resolve();
+    };
+    const timer = setTimeout(() => {
+      late = true;
+      child.kill("SIGKILL");
+      // why: a program stuck on a dead drive may not end even when killed, and that must not hold the quit either
+      unkillable = setTimeout(() => done(tooSlow()), TOOL_END_WAIT_MS);
+    }, limit);
+    child.stderr?.on("data", (chunk) => { said = (said + String(chunk)).slice(-500); });
+    child.on("error", done);
+    child.on("close", (code) => done(late ? tooSlow() : code === 0 ? undefined : new Error(said.trim() || file + " failed")));
+  });
+}
 
 // why: the running AppImage is mounted and is the user's working copy, so only a rename of a finished file touches it
-async function replaceAppImage(source: string, { app, running, files }: InstallerStart): Promise<string> {
-  let temporary = "";
-  let tooLate = false;
-  const discard = async () => { if (temporary) await files.rm(temporary, { force: true }).catch(() => {}); };
-  const slow = new Error("Copying it took too long.");
-  const wanted = () => { if (tooLate) throw slow; };
-  let timer: ReturnType<typeof setTimeout> | undefined;
-  // why: every window is gone by now, and a drive that stopped answering must not keep the app running
-  const outOfTime = new Promise<never>((_resolve, reject) => {
-    timer = setTimeout(() => { tooLate = true; void discard(); reject(slow); }, REPLACE_WAIT_MS);
-  });
-  const replaced = (async () => {
-    const target = await runningAppImage(app.isPackaged, running, files);
-    const { mode } = await files.stat(target);
-    temporary = path.join(path.dirname(target), "." + path.basename(target) + ".update-" + process.pid);
-    await discard();
-    wanted();
-    await files.copyFile(source, temporary);
-    const copy = await files.open(temporary, "r+");
-    try { await copy.sync(); } finally { await copy.close(); }
-    await files.chmod(temporary, (mode & 0o777) | 0o100);
-    wanted();
+async function replaceAppImage(source: string, deps: InstallerStart): Promise<string> {
+  const { app, running, files } = deps;
+  const deadline = Date.now() + REPLACE_WAIT_MS;
+  const tool = (file: string, args: readonly string[]) => runTool(deps, file, args, deadline - Date.now());
+  // why: the checks below run in this process, so a drive that has stopped answering is met by a program first
+  if (running.env.APPIMAGE) await tool("/bin/sh", ["-c", 'test -e "$0" || :', running.env.APPIMAGE]);
+  const target = await runningAppImage(app.isPackaged, running, files);
+  const { mode } = await files.stat(target);
+  const ours = path.join(path.dirname(target), "." + path.basename(target) + ".update-");
+  const temporary = ours + process.pid;
+  try {
+    // why: a logout during an earlier copy leaves a file as large as the update, under that process's number
+    await tool("/bin/sh", ["-c", 'exec /bin/rm -f -- "$0"*', ours]).catch(() => {});
+    // why: excl refuses a link or folder waiting at that name, so nothing is written through it
+    await tool("/bin/dd", ["if=" + source, "of=" + temporary, "bs=4M", "conv=excl,fsync", "status=none"]);
+    await tool("/bin/chmod", [((mode & 0o777) | 0o100).toString(8), temporary]);
+    if (Date.now() >= deadline) throw tooSlow();
+    // why: not timed, since quitting while a rename is still stuck would leave this process without its lock
     await files.rename(temporary, target);
-    return target;
-  })().catch(async (error: unknown) => { await discard(); throw error; });
-  return Promise.race([replaced, outOfTime]).finally(() => clearTimeout(timer));
+  } catch (error) {
+    await runTool(deps, "/bin/rm", ["-f", "--", temporary], TOOL_END_WAIT_MS).catch(() => {});
+    throw error;
+  }
+  return target;
 }
 
 function startAppImage({ spawn }: InstallerStart, image: string, args: readonly string[]) {
@@ -305,7 +335,7 @@ function installWhileQuitting(event: { preventDefault: () => void }, deps: Insta
       setImmediate(() => { deps.app.releaseSingleInstanceLock(); deps.app.quit(); });
     }, async (error: unknown) => {
       // why: the user may move the download themselves, and an AppImage has to be executable to be started
-      await deps.files.chmod(installer, 0o755).catch(() => {});
+      await runTool(deps, "/bin/chmod", ["755", installer], TOOL_END_WAIT_MS).catch(() => {});
       reportThenQuit(deps, "Could not install the update", "The new version could not be put in place: "
         + (error as Error).message + "\n\nYou can move it yourself. The downloaded file is at:\n" + installer);
     });

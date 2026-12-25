@@ -5,7 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { EventEmitter } from "node:events";
-import { spawn } from "node:child_process";
+import { execFileSync, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { cleanUp, trySymlink, NO_SYMLINKS } from "./support.mjs";
 
@@ -366,19 +366,58 @@ function appImageLayout() {
   return { home, mount, updates, image, download, execPath, env: { APPIMAGE: image, APPDIR: mount } };
 }
 
-function startingInstaller(platform, { spawn, files = () => ({}), installer, arrange = () => {} } = {}) {
-  const calls = [], boxes = [], relaunches = [], opened = [];
+const given = (args, key) => args.find((arg) => arg.startsWith(key + "=")).slice(key.length + 1);
+
+// why: Windows has no /bin, so the programs the replace runs are stood in for unless a test asks for the real ones
+const TOOLS = {
+  "/bin/sh"([, script, prefix]) {
+    if (!script.includes("/bin/rm")) return;
+    for (const name of fs.readdirSync(path.dirname(prefix))) {
+      if (name.startsWith(path.basename(prefix))) fs.rmSync(path.join(path.dirname(prefix), name), { force: true });
+    }
+  },
+  "/bin/dd": (args) => fs.copyFileSync(given(args, "if"), given(args, "of"), fs.constants.COPYFILE_EXCL),
+  "/bin/chmod": ([mode, at]) => fs.chmodSync(at, parseInt(mode, 8)),
+  "/bin/rm": ([, , at]) => fs.rmSync(at, { force: true })
+};
+
+function toolChild(run, args, { stuck = false } = {}) {
+  const child = Object.assign(new EventEmitter(), {
+    pid: 2, stderr: Object.assign(new EventEmitter(), { destroy() {} }), signals: [], unref() {},
+    kill(signal) {
+      child.signals.push(signal);
+      if (!stuck) setImmediate(() => child.emit("close", null));
+      return true;
+    }
+  });
+  setImmediate(() => {
+    let done;
+    try { done = run(args); } catch (error) { child.stderr.emit("data", error.message); child.emit("close", 1); return; }
+    if (done !== "running") child.emit("close", 0);
+  });
+  return child;
+}
+
+function startingInstaller(platform, { spawn: start, tools = {}, stuck, files = () => ({}), installer, arrange = () => {} } = {}) {
+  const calls = [], boxes = [], relaunches = [], opened = [], ran = [];
   const lock = { held: true };
   const layout = platform === "linux" ? appImageLayout() : null;
   if (layout) arrange(layout);
   const downloaded = installer ?? layout?.download ?? "Splitpage.AppImage";
   let child;
   const system = {
-    spawn: spawn ?? ((...args) => {
-      calls.push(["spawn", ...args]);
+    spawn(file, args, options) {
+      if (file.startsWith("/bin/")) {
+        if (tools === "real") return spawn(file, args, options);
+        const tool = toolChild(tools[file] ?? TOOLS[file], args, { stuck });
+        ran.push({ file, args, child: tool });
+        return tool;
+      }
+      if (start) return start(file, args, options);
+      calls.push(["spawn", file, args, options]);
       child = Object.assign(new EventEmitter(), { pid: 1, unref() {} });
       return child;
-    }),
+    },
     shell: { openPath: async () => "" },
     files: { ...fs.promises, ...(layout ? files(layout) : {}) },
     running: { env: layout?.env ?? {}, execPath: layout?.execPath ?? process.execPath },
@@ -399,7 +438,7 @@ function startingInstaller(platform, { spawn, files = () => ({}), installer, arr
   flow.app.relaunch = (options) => relaunches.push(options);
   flow.onSecondInstance((_event, argv) => opened.push(argv));
   const startedOrReported = () => until(() => child || boxes.length || calls.some(([what]) => what === "spawn"));
-  return { ...flow, calls, boxes, relaunches, opened, lock, layout, installer: downloaded, startedOrReported, child: () => child };
+  return { ...flow, calls, boxes, relaunches, opened, ran, lock, layout, installer: downloaded, startedOrReported, child: () => child };
 }
 
 const unstartable = () => ({ pid: undefined, on() {}, unref() {} });
@@ -410,7 +449,7 @@ const failures = [
   ["a Windows installer that cannot start", "win32", { spawn: unstartable }, () => {}, /could not be started/],
   ["a Linux update that cannot be run", "linux", {}, (flow) => flow.child()?.emit("error", new Error("spawn EACCES")), /spawn EACCES/],
   ["a Linux update that cannot be made executable", "linux",
-    { files: () => ({ chmod: async () => { throw new Error("EROFS: read-only file system"); } }) }, () => {}, /EROFS/],
+    { tools: { "/bin/chmod": () => { throw new Error("Read-only file system"); } } }, () => {}, /Read-only file system/],
   ["a Linux update that is not a program", "linux", { spawn() { throw new Error("spawn ENOEXEC"); } }, () => {}, /ENOEXEC/]
 ];
 
@@ -557,12 +596,15 @@ test("a symlink to the AppImage survives, and the file it points to is replaced"
   assert.equal(fs.readFileSync(link, "utf8"), "new");
 });
 
-const full = () => Object.assign(new Error("ENOSPC: no space left on device"), { code: "ENOSPC" });
+const failing = (message) => () => { throw new Error(message); };
+function fillsUp(args) {
+  fs.writeFileSync(given(args, "of"), "ne");
+  throw new Error("No space left on device");
+}
 
 const unreplaceable = [
-  ["its folder cannot be written", { files: () => ({ copyFile: async () => { throw new Error("EACCES: permission denied"); } }) }, /EACCES/],
-  ["the disk fills up", { files: () => ({ copyFile: async (_from, to) => { fs.writeFileSync(to, "ne"); throw full(); } }) }, /ENOSPC/],
-  ["the copy cannot be flushed", { files: () => ({ open: async () => ({ sync: async () => { throw full(); }, close: async () => {} }) }) }, /ENOSPC/],
+  ["its folder cannot be written", { tools: { "/bin/dd": failing("Permission denied") } }, /Permission denied/],
+  ["the disk fills up", { tools: { "/bin/dd": fillsUp } }, /No space left/],
   ["the file cannot be renamed over", { files: () => ({ rename: async () => { throw new Error("EPERM: operation not permitted"); } }) }, /EPERM/],
   ["no AppImage is named", { arrange: (layout) => { delete layout.env.APPIMAGE; } }, /AppImage/],
   ["the AppImage named is not an absolute path", { arrange: (layout) => { layout.env.APPIMAGE = "Splitpage.AppImage"; } }, /AppImage/],
@@ -592,11 +634,11 @@ for (const [why, system, failure] of unreplaceable) {
 test("an AppImage folder without write access keeps the old file", {
   skip: (process.platform !== "linux" || process.getuid() === 0) && "needs folder permissions that bind"
 }, async () => {
-  const flow = startingInstaller("linux", { arrange: (layout) => fs.chmodSync(layout.home, 0o555) });
+  const flow = startingInstaller("linux", { tools: "real", arrange: (layout) => fs.chmodSync(layout.home, 0o555) });
   try {
     await flow.quitToInstall(() => {});
     await flow.startedOrReported();
-    assert.match(flow.boxes[0]?.detail ?? "", /EACCES/);
+    assert.match(flow.boxes[0]?.detail ?? "", /Permission denied/);
     onlyTheImage(flow, "old");
   } finally {
     fs.chmodSync(flow.layout.home, 0o755);
@@ -616,34 +658,186 @@ test("a Linux update is not started in place of a program that is not packaged",
   await until(() => flow.state.exited);
 });
 
-test("a copy that does not finish is given up on, and cannot replace the AppImage afterwards", async (t) => {
+function copiesForEver(args) {
+  fs.writeFileSync(given(args, "of"), "ne");
+  return "running";
+}
+
+const copying = (flow) => flow.ran.find((tool) => tool.file === "/bin/dd");
+
+test("a copy that does not finish is killed at the limit, and nothing is renamed over the AppImage", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
-  const finish = Promise.withResolvers();
-  let temporary;
-  const flow = startingInstaller("linux", {
-    files: () => ({
-      async copyFile(_from, to) {
-        temporary = to;
-        fs.writeFileSync(to, "ne");
-        await finish.promise;
-        fs.writeFileSync(to, "new");
-      }
-    })
-  });
+  const flow = startingInstaller("linux", { tools: { "/bin/dd": copiesForEver } });
   await flow.quitToInstall(() => {});
-  await until(() => temporary);
-  assert.equal(path.dirname(temporary), fs.realpathSync(flow.layout.home));
-  t.mock.timers.tick(119999);
+  await until(() => copying(flow) && fs.readdirSync(flow.layout.home).length === 2);
+  t.mock.timers.tick(119000);
   await nextTasks();
-  assert.equal(flow.boxes.length, 0);
-  t.mock.timers.tick(1);
-  await until(() => flow.boxes.length && !fs.existsSync(temporary));
+  assert.deepEqual([flow.boxes.length, copying(flow).child.signals], [0, []]);
+  t.mock.timers.tick(1000);
+  await until(() => flow.boxes.length);
+  assert.deepEqual(copying(flow).child.signals, ["SIGKILL"]);
   assert.equal(flow.boxes[0].message, "Could not install the update");
-  finish.resolve();
-  await new Promise(resolve => setImmediate(resolve));
-  await until(() => !fs.existsSync(temporary));
+  assert.match(flow.boxes[0].detail, /took too long/);
   onlyTheImage(flow, "old");
   assert.deepEqual(spawns(flow), []);
+  flow.boxes[0].answer.resolve({ response: 0 });
+  await until(() => flow.state.exited);
+});
+
+test("a drive that does not answer is given up on before this process asks it anything", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let asked = 0;
+  const flow = startingInstaller("linux", {
+    tools: { "/bin/sh": () => "running" },
+    files: () => ({ realpath: async (at) => { asked++; return at; } })
+  });
+  await flow.quitToInstall(() => {});
+  await until(() => flow.ran.length);
+  t.mock.timers.tick(120000);
+  await until(() => flow.boxes.length);
+  assert.match(flow.boxes[0].detail, /took too long/);
+  assert.equal(asked, 0);
+  flow.boxes[0].answer.resolve({ response: 0 });
+  await until(() => flow.state.exited);
+});
+
+test("a killed copy that never ends does not hold the quit", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const flow = startingInstaller("linux", { stuck: true, tools: { "/bin/dd": copiesForEver, "/bin/rm": () => "running" } });
+  await flow.quitToInstall(() => {});
+  await until(() => copying(flow));
+  t.mock.timers.tick(120000);
+  assert.deepEqual(copying(flow).child.signals, ["SIGKILL"]);
+  for (let waited = 0; waited < 3 && !flow.boxes.length; waited++) {
+    await nextTasks();
+    t.mock.timers.tick(2000);
+  }
+  await until(() => flow.boxes.length);
+  assert.match(flow.boxes[0].detail, /took too long/);
+  flow.boxes[0].answer.resolve({ response: 0 });
+  await nextTasks();
+  assert.deepEqual([flow.state.exited, spawns(flow)], [true, []]);
+});
+
+test("nothing is renamed once the limit has passed, even if the last program ended well", async (t) => {
+  const now = Date.now;
+  let passed = 0;
+  t.mock.method(Date, "now", () => now() + passed);
+  const flow = startingInstaller("linux", { tools: { "/bin/chmod": () => { passed = 120000; } } });
+  await flow.quitToInstall(() => {});
+  await flow.startedOrReported();
+  assert.match(flow.boxes[0]?.detail ?? "", /took too long/);
+  onlyTheImage(flow, "old");
+  flow.boxes[0].answer.resolve({ response: 0 });
+  await until(() => flow.state.exited);
+});
+
+for (const renamed of [true, false]) {
+  test("a rename still running at the limit is waited for, and " + (renamed ? "the new copy starts" : "the box says so"), async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const rename = Promise.withResolvers();
+    let asked;
+    const flow = startingInstaller("linux", { files: () => ({ rename: (from, to) => { asked = [from, to]; return rename.promise; } }) });
+    await flow.quitToInstall(() => {});
+    await until(() => asked);
+    t.mock.timers.tick(600000);
+    await nextTasks();
+    assert.deepEqual([flow.boxes.length, spawns(flow).length, flow.state.exited, flow.lock.held], [0, 0, false, true]);
+    if (renamed) {
+      fs.renameSync(...asked);
+      rename.resolve();
+      await until(() => flow.child());
+      onlyTheImage(flow, "new");
+      flow.child().emit("spawn");
+    } else {
+      rename.reject(new Error("EIO: i/o error"));
+      await until(() => flow.boxes.length);
+      assert.match(flow.boxes[0].detail, /EIO/);
+      onlyTheImage(flow, "old");
+      flow.boxes[0].answer.resolve({ response: 0 });
+    }
+    await until(() => flow.state.exited);
+  });
+}
+
+test("a file an interrupted install left beside the AppImage is removed by the next one", async () => {
+  const flow = startingInstaller("linux", {
+    arrange: (layout) => fs.writeFileSync(path.join(layout.home, ".Splitpage.AppImage.update-41"), "half")
+  });
+  await flow.quitToInstall(() => {});
+  await until(() => flow.child());
+  onlyTheImage(flow, "new");
+});
+
+const realTools = { skip: process.platform !== "linux" && "runs the real Linux programs" };
+
+test("a link waiting at the temporary name is removed and not written through", realTools, async () => {
+  let victim;
+  const flow = startingInstaller("linux", {
+    tools: "real",
+    arrange(layout) {
+      victim = path.join(layout.mount, "victim");
+      fs.writeFileSync(victim, "keep");
+      fs.symlinkSync(victim, path.join(layout.home, ".Splitpage.AppImage.update-" + process.pid));
+      fs.writeFileSync(path.join(layout.home, ".Splitpage.AppImage.update-41"), "half");
+    }
+  });
+  await flow.quitToInstall(() => {});
+  await until(() => flow.child() || flow.boxes.length);
+  assert.deepEqual([flow.boxes.length, fs.readFileSync(victim, "utf8")], [0, "keep"]);
+  onlyTheImage(flow, "new");
+  assert.equal(fs.statSync(flow.layout.image).mode & 0o777, 0o755);
+});
+
+test("a folder waiting at the temporary name stops the install and is left alone", realTools, async () => {
+  const name = ".Splitpage.AppImage.update-" + process.pid;
+  const flow = startingInstaller("linux", {
+    tools: "real",
+    arrange(layout) {
+      fs.mkdirSync(path.join(layout.home, name));
+      fs.writeFileSync(path.join(layout.home, name, "inside"), "keep");
+    }
+  });
+  await flow.quitToInstall(() => {});
+  await until(() => flow.child() || flow.boxes.length);
+  assert.equal(flow.boxes[0]?.message, "Could not install the update");
+  assert.equal(fs.readFileSync(path.join(flow.layout.home, name, "inside"), "utf8"), "keep");
+  assert.equal(fs.readFileSync(flow.layout.image, "utf8"), "old");
+  flow.boxes[0].answer.resolve({ response: 0 });
+  await until(() => flow.state.exited);
+});
+
+// why: the limit is cut to half a second, and the copy reads a pipe nobody writes to, as from a drive that stopped
+const HUNG_INSTALL = `
+const [update, image, mount, execPath, source] = process.argv.slice(1);
+const fs = require("node:fs");
+const later = setTimeout;
+globalThis.setTimeout = (fn, ms) => later(fn, ms > 100000 ? 500 : ms);
+const app = { isPackaged: true, releaseSingleInstanceLock() {}, quit: () => process.exit(0) };
+const dialog = { showMessageBox: async (box) => { console.log(box.message + ": " + box.detail); } };
+const handover = { onSecondStart() {}, files: () => [], started() {}, noInstaller() {} };
+require(update).installWhileQuitting({ preventDefault() {} }, {
+  app, dialog, handover, shell: {}, files: fs.promises, spawn: require("node:child_process").spawn,
+  running: { env: { APPIMAGE: image, APPDIR: mount }, execPath }
+}, source, "linux");
+`;
+
+test("a process whose copy hangs still exits after the report", realTools, async () => {
+  const layout = appImageLayout();
+  const pipe = path.join(layout.updates, "pipe");
+  execFileSync("mkfifo", [pipe]);
+  const update = path.join(here, "..", "update-release.ts");
+  const old = spawn(process.execPath, ["-e", HUNG_INSTALL, update, layout.image, layout.mount, layout.execPath, pipe]);
+  let said = "";
+  old.stdout.on("data", (chunk) => { said += chunk; });
+  const ended = await new Promise((resolve) => {
+    const limit = setTimeout(() => { resolve("still running"); old.kill("SIGKILL"); }, 20000);
+    old.on("exit", (code) => { clearTimeout(limit); resolve(code); });
+  });
+  assert.match(said, /Could not install the update: [\s\S]*took too long/);
+  assert.equal(ended, 0);
+  assert.equal(fs.readFileSync(layout.image, "utf8"), "old");
+  assert.deepEqual(fs.readdirSync(layout.home), ["Splitpage.AppImage"]);
 });
 
 test("an AppImage that was replaced and then not started is reported as installed", async () => {
@@ -664,7 +858,8 @@ test("an AppImage that was replaced and then not started is reported as installe
 test("real programs on Linux are put in place and started, and ones that cannot be are reported",
   { skip: process.platform !== "linux" && "starts real Linux programs" }, async () => {
     const starts = async (body) => {
-      const flow = startingInstaller("linux", { spawn, arrange: (layout) => { if (body) fs.writeFileSync(layout.download, body); else fs.rmSync(layout.download); } });
+      const arrange = (layout) => { if (body) fs.writeFileSync(layout.download, body); else fs.rmSync(layout.download); };
+      const flow = startingInstaller("linux", { spawn, tools: "real", arrange });
       await flow.quitToInstall(() => {});
       await until(() => flow.state.exited || flow.boxes.length);
       flow.boxes[0]?.answer.resolve({ response: 0 });
@@ -678,7 +873,7 @@ test("real programs on Linux are put in place and started, and ones that cannot 
     assert.equal(fs.readFileSync(ran, "utf8"), fs.realpathSync(good.flow.layout.image) + "\n");
     assert.match((await starts("#!" + path.join(dir, "gone") + "\n")).reports[0], /ENOENT/);
     const missing = await starts(null);
-    assert.match(missing.reports[0], /ENOENT/);
+    assert.match(missing.reports[0], /No such file/);
     onlyTheImage(missing.flow, "old");
   });
 
@@ -732,8 +927,8 @@ test("a second start during the wait that names no file still starts the app aga
 
 async function until(done) {
   // why: setTimeout is mocked in some of these tests, and real file work takes real time
-  const late = Date.now() + 10000;
-  while (!done() && Date.now() < late) await new Promise(resolve => setImmediate(resolve));
+  const late = performance.now() + 10000;
+  while (!done() && performance.now() < late) await new Promise(resolve => setImmediate(resolve));
   assert.ok(done(), "setup: what was waited for did not happen");
 }
 
