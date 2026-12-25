@@ -59,7 +59,7 @@ jobs:
 
   npm-cache:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -75,6 +75,9 @@ jobs:
 
       - name: Download every locked package into the npm cache
         run: npm ci --ignore-scripts && npm ci --ignore-scripts --prefix desktop && npm ci --ignore-scripts --prefix collab-server
+
+      - name: Keep the printed page fonts in the cache
+        uses: ./.github/actions/print-fonts
 
   checks:
     needs: changes

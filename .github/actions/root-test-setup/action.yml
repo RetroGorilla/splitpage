@@ -41,6 +41,10 @@ runs:
           *) exit 1 ;;
         esac
 
+    - name: Fonts for printed pages
+      if: steps.chromium.outputs.required == 'true'
+      uses: ./.github/actions/print-fonts
+
     - name: Select persistent Chromium cache
       if: steps.chromium.outputs.required == 'true'
       shell: bash
