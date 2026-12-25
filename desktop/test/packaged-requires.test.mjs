@@ -18,6 +18,11 @@ assert.deepEqual(config.mac.protocols[0].schemes, [releaseScheme]);
 assert.deepEqual(config.linux.protocols[0].schemes, [releaseScheme]);
 assert.equal(config.protocols, undefined);
 assert.equal(config.win.protocols, undefined);
+assert.ok(config.linux.icon, "electron-builder.yml must name a Linux icon, or electron-builder picks build/icon.ico and refuses it");
+const linuxIcon = fs.readFileSync(path.join(desktop, config.linux.icon));
+assert.equal(linuxIcon.toString("latin1", 0, 8), "\x89PNG\r\n\x1a\n");
+assert.ok(linuxIcon.readUInt32BE(16) >= 512 && linuxIcon.readUInt32BE(20) >= 512, "the Linux icon must be at least 512x512");
+assert.equal(linuxIcon[25], 6, "the Linux icon must keep its transparent corners (RGBA)");
 const installer = fs.readFileSync(path.join(desktop, config.nsis.include), "utf8").replaceAll("\r\n", "\n");
 assert.ok(installer.includes([
   `!if "\${PRODUCT_NAME}" == "${config.productName}"`,
