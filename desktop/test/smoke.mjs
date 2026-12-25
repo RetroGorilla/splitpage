@@ -321,13 +321,9 @@ function readDraftDirs(userDataDir) {
     if (!ent.isDirectory()) continue;
     if (ent.name === "corrupt" || ent.name.indexOf(".trash-") === 0 || ent.name.indexOf(".tmp-") === 0) continue;
     const tabDir = path.join(draftsRoot, ent.name);
-    let files;
-    try { files = fs.readdirSync(tabDir); } catch { continue; }
     out[ent.name] = {
       dir: tabDir,
-      current: parseDraftFile(path.join(tabDir, "current.draft")),
-      previous: parseDraftFile(path.join(tabDir, "previous.draft")),
-      baseFiles: files.filter((f) => /^base-[0-9a-f]{12}\.json$/.test(f))
+      current: parseDraftFile(path.join(tabDir, "current.draft"))
     };
   }
   return out;
@@ -615,7 +611,6 @@ async function spawnAttempt(target, opts, userDataDir, port) {
   else env.SPLITPAGE_NO_UPDATE_CHECK = "1";
   if (opts.updateApi) env.SPLITPAGE_UPDATE_API = opts.updateApi;
   if (opts.env) Object.assign(env, opts.env);
-  env.SPLITPAGE_TEST = "1";
 
   let dialogsPath = null;
   if (opts.dialogs) {
@@ -647,10 +642,8 @@ async function spawnAttempt(target, opts, userDataDir, port) {
 async function launchApp(target, opts) {
   opts = opts || {};
   const userDataDir = opts.userDataDir || fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-smoke-"));
-  if (!opts.userDataDir) fs.mkdirSync(userDataDir, { recursive: true });
 
   const maxAttempts = opts.skipCdp ? 1 : 2;
-  let lastErr = null;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const port = await freePort();
     const { proc, dialogsPath, getStdout, getStderr } = await spawnAttempt(target, opts, userDataDir, port);
@@ -658,7 +651,7 @@ async function launchApp(target, opts) {
     if (opts.skipCdp) {
       return {
         target, proc, port, userDataDir, dialogsPath, cdp: null, browserWsUrl: null,
-        label: opts.label || "launch", getStdout, getStderr
+        getStdout, getStderr
       };
     }
 
@@ -670,19 +663,16 @@ async function launchApp(target, opts) {
       return {
         target, proc, port, userDataDir, dialogsPath, cdp,
         browserWsUrl: verInfo.webSocketDebuggerUrl,
-        label: opts.label || "launch",
         getStdout, getStderr
       };
     } catch (e) {
-      lastErr = e;
       killPid(proc.pid);
       await waitForExit(proc, 10000);
       if (attempt >= maxAttempts) {
-        throw new Error("launchApp: CDP never came up after " + attempt + " attempt(s) on " + target.name + ": " + (lastErr && lastErr.message || lastErr), { cause: e });
+        throw new Error("launchApp: CDP never came up after " + attempt + " attempt(s) on " + target.name + ": " + (e && e.message || e), { cause: e });
       }
     }
   }
-  throw lastErr || new Error("launchApp: exhausted attempts with no error recorded");
 }
 
 function waitForExit(proc, timeoutMs) {
@@ -1132,7 +1122,6 @@ async function caseOpenSaveConflictExport(target, fixturesDir) {
   let app = null;
   try {
     app = await launchApp(target, {
-      label: "open+save",
       fixtures: [fixturePath],
       dialogs: [newSplitpagePath, null, exportMdPath]
     });
@@ -1451,7 +1440,6 @@ async function caseSecondInstance(target, fixturesDir) {
     if (secondTabCdp) { try { secondTabCdp.close(); } catch {} }
     if (second) {
       if (second.proc.exitCode === null) killPid(second.proc.pid);
-      try { second.cdp.close(); } catch {}
     }
     if (first) {
       await teardown(first, tag);
@@ -3393,6 +3381,8 @@ async function caseShareScript(target, fixturesDir) {
     SPLITPAGE_DEPLOYMENT_ID: "desktop-smoke", SPLITPAGE_MANAGEMENT_SECRET: secret
   });
   let app, setup, second, guest, restarted, legacy;
+  const launched = [];
+  const launch = async options => { const client = await launchApp(target, options); launched.push(client); return client; };
   const password = "Desktop share " + crypto.randomUUID();
   const rotatedPassword = "Desktop restart " + crypto.randomUUID();
   const copyPath = path.join(fixturesDir, "shared-export.splitpage");
@@ -3479,7 +3469,7 @@ async function caseShareScript(target, fixturesDir) {
     const port = await started;
     if (typeof port !== "number") throw new Error("The test relay did not report its port.");
     const address = "http://127.0.0.1:" + port;
-    app = await launchApp(target, { label: "share-script", fixtures: [fixture], dialogs: [copyPath, "cancel", "confirm"] });
+    app = await launch({ label: "share-script", fixtures: [fixture], dialogs: [copyPath, "cancel", "confirm"] });
     const { cdp } = app;
     await waitForRows(cdp);
     await poll(cdp, "window.__splitpageFormats.state().title === 'Sharing fixture'");
@@ -3591,7 +3581,7 @@ async function caseShareScript(target, fixturesDir) {
     const legacyPath = path.join(fixturesDir, "legacy-source.html");
     const legacyBytes = '<!doctype html><script id="state-data" type="application/json">' + original.toString("utf8") + '</script>';
     fs.writeFileSync(legacyPath, legacyBytes, "utf8");
-    legacy = await launchApp(target, { label: "share-legacy", fixtures: [legacyPath] });
+    legacy = await launch({ label: "share-legacy", fixtures: [legacyPath] });
     await poll(legacy.cdp, "window.__splitpageFormats.state().title === 'Sharing fixture'");
     await configure(legacy, address);
     await shareCurrent(legacy.cdp);
@@ -3600,9 +3590,9 @@ async function caseShareScript(target, fixturesDir) {
       && fs.readFileSync(legacyPath, "utf8") === legacyBytes);
     await evalPage(legacy.cdp, "document.querySelector('[data-share=close]').click()");
 
-    second = await launchApp(target, { label: "share-second", fixtures: [fixture], dialogs: [stoppedPath] });
+    second = await launch({ label: "share-second", fixtures: [fixture], dialogs: [stoppedPath] });
     const saved = path.join(fixturesDir, "guest-copy.splitpage");
-    guest = await launchApp(target, { label: "join-script", dialogs: [mediaFolder, "link-media", saved, "confirm"] });
+    guest = await launch({ label: "join-script", dialogs: [mediaFolder, "link-media", saved, "confirm"] });
     const guestPage = guest.cdp;
     await waitForRows(guestPage);
     await evalPage(guestPage, "window.__onboarding.autoShowDecided()");
@@ -3756,7 +3746,7 @@ async function caseShareScript(target, fixturesDir) {
     await evalPage(second.cdp, `document.querySelector('#link-password-modal input').value = ${JSON.stringify(rotatedPassword)};
       document.querySelector('#link-password-modal form').requestSubmit()`);
     await poll(second.cdp, "!document.querySelector('#link-password-modal')");
-    guest = await launchApp(target, { label: "guest-password-reopen", userDataDir: guestProfile });
+    guest = await launch({ label: "guest-password-reopen", userDataDir: guestProfile });
     if (await tabIdOfTarget(guest.cdp) !== savedGuestTab) {
       guest.cdp.close();
       guest.cdp = await connectTab(guest, savedGuestTab);
@@ -3866,7 +3856,7 @@ async function caseShareScript(target, fixturesDir) {
     killPid(second.proc.pid);
     if (!await waitForExit(second.proc, 10000)) throw new Error("Could not stop the desktop with its retained copy.");
     if (!fs.existsSync(path.join(crashReplica, "membership"))) throw new Error("The interrupted stop removed the retained membership.");
-    restarted = await launchApp(target, { label: "share-restart", userDataDir: keptProfile, dialogs: ["confirm"] });
+    restarted = await launch({ label: "share-restart", userDataDir: keptProfile, dialogs: ["confirm"] });
     try {
       await poll(restarted.cdp, "!document.getElementById('collab-access-banner').hidden");
     } catch {
@@ -3885,11 +3875,11 @@ async function caseShareScript(target, fixturesDir) {
     for (const client of [legacy, guest, app, restarted ?? second]) {
       if (!client) continue;
       await teardown(client, tag, { expectExitCode: 0 });
-      record(tag + ": logs never contain the management secret", !client.getStdout().includes(secret) && !client.getStderr().includes(secret));
-      record(tag + ": logs never contain the link passwords",
-        [password, rotatedPassword].every(value => !client.getStdout().includes(value) && !client.getStderr().includes(value)));
       rmrf(client.userDataDir);
     }
+    const output = launched.map(client => client.getStdout() + client.getStderr()).join("\n");
+    record(tag + ": logs never contain the management secret", !output.includes(secret));
+    record(tag + ": logs never contain the link passwords", [password, rotatedPassword].every(value => !output.includes(value)));
     if (relay.connected) relay.send("stop", () => {});
     if (!await waitForExit(relay, 5000)) {
       relay.kill();
@@ -4057,6 +4047,8 @@ async function caseSharedTabRestore(target, fixturesDir) {
   });
   let app, setup, standalone;
   let ownerProfile;
+  const launched = [];
+  const launch = async options => { const client = await launchApp(target, options); launched.push(client); return client; };
   const openSource = `(async () => {
     const file = (await window.splitpageDesktop.listRecents()).find(entry => !entry.shared && entry.name === 'share-original.splitpage');
     return window.splitpageDesktop.routeOpen({ kind: 'file', fileId: file.fileId });
@@ -4069,7 +4061,7 @@ async function caseSharedTabRestore(target, fixturesDir) {
     const port = await started;
     if (typeof port !== "number") throw new Error("The test relay did not report its port.");
     const address = "http://127.0.0.1:" + port;
-    app = await launchApp(target, { label: "share-script", fixtures: [fixture] });
+    app = await launch({ label: "share-script", fixtures: [fixture] });
     ownerProfile = app.userDataDir;
     let { cdp } = app;
     await waitForRows(cdp);
@@ -4205,7 +4197,7 @@ async function caseSharedTabRestore(target, fixturesDir) {
     await fireEval(cdp, "window.splitpageDesktop.__testRequestQuit()", { awaitPromise: false });
     if (!await waitForExit(app.proc, 8000)) throw new Error("Quit did not finish: shared " + sharedTabId + ", standalone " + standaloneId + app.getStderr());
     await teardown(app, tag + " before online restore", { expectExitCode: 0 });
-    app = await launchApp(target, { label: "shared-online-restart", userDataDir: ownerProfile, fixtures: [handoff] });
+    app = await launch({ label: "shared-online-restart", userDataDir: ownerProfile, fixtures: [handoff] });
     if (await tabIdOfTarget(app.cdp) !== sharedTabId) {
       app.cdp.close();
       app.cdp = await connectTab(app, sharedTabId);
@@ -4240,7 +4232,7 @@ async function caseSharedTabRestore(target, fixturesDir) {
     await teardown(app, tag + " before offline restore", { expectExitCode: 0 });
     record(tag + ": quitting while offline brings the file copy up to date",
       fs.readFileSync(fixture, "utf8").includes(changed));
-    app = await launchApp(target, { label: "shared-offline-restart", userDataDir: ownerProfile });
+    app = await launch({ label: "shared-offline-restart", userDataDir: ownerProfile });
     if (await tabIdOfTarget(app.cdp) !== sharedTabId) {
       app.cdp.close();
       app.cdp = await connectTab(app, sharedTabId);
@@ -4253,7 +4245,7 @@ async function caseSharedTabRestore(target, fixturesDir) {
     const checkedCopy = fs.readFileSync(fixture);
     const external = splitpageFixtureText("Edited while closed", [["Outside visual", "Outside narration"]]);
     fs.writeFileSync(fixture, external, "utf8");
-    app = await launchApp(target, { label: "shared-changed-file-restart", userDataDir: ownerProfile, dialogs: ["cancel", "confirm"] });
+    app = await launch({ label: "shared-changed-file-restart", userDataDir: ownerProfile, dialogs: ["cancel", "confirm"] });
     if (await tabIdOfTarget(app.cdp) !== sharedTabId) {
       app.cdp.close();
       app.cdp = await connectTab(app, sharedTabId);
@@ -4269,7 +4261,7 @@ async function caseSharedTabRestore(target, fixturesDir) {
     await teardown(app, tag + " before orphan recovery", { expectExitCode: 0 });
     fs.renameSync(membership, heldMembership);
     try {
-      app = await launchApp(target, { label: "shared-failed-restart", userDataDir: ownerProfile, dialogs: [fixture] });
+      app = await launch({ label: "shared-failed-restart", userDataDir: ownerProfile, dialogs: [fixture] });
       if (await tabIdOfTarget(app.cdp) !== sharedTabId) {
         app.cdp.close();
         app.cdp = await connectTab(app, sharedTabId);
@@ -4293,7 +4285,8 @@ async function caseSharedTabRestore(target, fixturesDir) {
     setup?.close();
     if (app) {
       await teardown(app, tag, { expectExitCode: 0 });
-      record(tag + ": logs never contain the management secret", !app.getStdout().includes(secret) && !app.getStderr().includes(secret));
+      record(tag + ": logs never contain the management secret",
+        launched.every(client => !client.getStdout().includes(secret) && !client.getStderr().includes(secret)));
     }
     if (ownerProfile) rmrf(ownerProfile);
     if (relay.connected) relay.send("stop", () => {});
@@ -7606,7 +7599,6 @@ async function caseTeleprompterVoiceDesktop(target, fixturesDir) {
   let app = null;
   try {
     app = await launchApp(target, {
-      label: "prompter-voice",
       fixtures: [fixturePath],
       env: {
         SPLITPAGE_TEST_VOICE_HELPER: path.join(__dirname, "fake-voice-helper.mjs"),
@@ -7741,7 +7733,6 @@ async function caseTeleprompterVoiceRelay(target, fixturesDir) {
   let app = null;
   try {
     app = await launchApp(target, {
-      label: "prompter-relay",
       fixtures: [fixturePath],
       env: {
         SPLITPAGE_TEST_VOICE_HELPER: path.join(__dirname, "fake-voice-helper.mjs"),
@@ -7920,7 +7911,7 @@ function casePackageVariant(target) {
     return;
   }
   if (target.variant === "release") {
-    record(target.name + ": the package is a release build (no hook outside the release list)", leaked.length === 0, leaked.join(", "));
+    record(target.name + ": the package is a release build (no hook)", leaked.length === 0, leaked.join(", "));
   } else {
     record(target.name + ": the package is a test build (it has the hooks a release build leaves out)", leaked.length > 0, leaked.length ? leaked.join(", ") : "none found");
   }

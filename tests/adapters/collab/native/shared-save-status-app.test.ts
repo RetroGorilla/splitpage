@@ -562,17 +562,8 @@ test("a removed member can export the local edit that the relay refused", { time
   const port = await run.port();
   const post = (path: string, data: object, token?: string) =>
     run.owner(path, { method: "POST", headers: { Origin: ORIGIN }, body: JSON.stringify(data) }, token);
-  const created = await post("accounts", { displayName: "Writer" });
-  assert.equal(created.status, 201);
-  const { accountId } = await created.json() as { accountId: string };
-  const minted = await post(`accounts/${accountId}/enrolments`, {});
-  assert.equal(minted.status, 201);
-  const { code } = await minted.json() as { code: string };
-  kit.redact(code);
-  const enrolled = await post("accounts/enrol", { code }, "");
-  assert.equal(enrolled.status, 201);
-  const device = await enrolled.json() as { token: string };
-  kit.redact(device.token);
+  const device = await run.enrol("Writer");
+  const { accountId } = device;
   const member = (role: "editor" | null) => run.owner(`scripts/${NAME}/sharing-people`, {
     method: "PATCH", body: JSON.stringify(["member", accountId, role])
   }, owner);

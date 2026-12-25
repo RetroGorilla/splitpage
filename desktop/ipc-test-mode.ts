@@ -15,7 +15,7 @@ type TestTargetTab = Extract<DesktopWireTestShellResult, { windows: unknown }>["
 
 function createTestModeIpc({
   testMode: TEST_MODE, app, BrowserWindow, Menu, contextMenus, tabOf, tabs, windowsById, requestCloseTab, draftStore,
-  draftsPreviousSession, shellStateForWindow, createTab, activateTab, reorderTab,
+  draftsPreviousSession, createTab, activateTab,
   createTabWindow, moveTabToWindow, liveWindows, testExternalOpens, testChromiumLaunches, testVideoOpens, testPathReveals,
   windowReveals, prompterShare, voiceHelperInstance
 }: DesktopTestModeIpcDependencies) {
@@ -75,10 +75,6 @@ function createTestModeIpc({
         });
 
         switch (op) {
-          case "getShellState": {
-            const w = caller ? windowsById.get(caller.windowId) : null;
-            return w ? shellStateForWindow(w.id) : null;
-          }
           case "createTab": {
             const w = (a.windowId && windowsById.get(a.windowId)) || (caller && windowsById.get(caller.windowId));
             if (!w) throw new Error("test-shell: no such window");
@@ -93,8 +89,6 @@ function createTestModeIpc({
             if (!tabs.has(a.tabId)) throw new Error("test-shell: no such tab");
             requestCloseTab(a.tabId);
             return true;
-          case "reorderTab":
-            return reorderTab(a.tabId, a.index);
           case "moveTabToWindow": {
             const tab = tabs.get(a.tabId);
             if (!tab) throw new Error("test-shell: no such tab");

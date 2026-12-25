@@ -47,24 +47,6 @@ const SCRIPT_NAME = /\.splitpage$/i;
 const NUMBERED_TRIES = 999;
 const READ_CHUNK = 1024 * 1024;
 
-let crcTable: Uint32Array | null = null;
-
-function crcOf(bytes: Uint8Array, crc: number): number {
-  const native = (zlib as { crc32?: (data: Uint8Array, value?: number) => number }).crc32;
-  if (typeof native === "function") return native(bytes, crc);
-  if (!crcTable) {
-    crcTable = new Uint32Array(256);
-    for (let n = 0; n < 256; n++) {
-      let c = n;
-      for (let k = 0; k < 8; k++) c = (c & 1) ? (0xEDB88320 ^ (c >>> 1)) : (c >>> 1);
-      crcTable[n] = c >>> 0;
-    }
-  }
-  let c = (crc ^ MAX32) >>> 0;
-  for (let i = 0; i < bytes.length; i++) c = ((crcTable[(c ^ (bytes[i] as number)) & 0xff] as number) ^ (c >>> 8)) >>> 0;
-  return (c ^ MAX32) >>> 0;
-}
-
 const DOS_EPOCH = new Date(1980, 0, 1);
 
 function dosStamp(at: Date): { time: number; date: number } {
@@ -93,14 +75,13 @@ function createBundleExporter(options: {
   publisher: { readonly folderName: (script: string) => string; readonly partIn: (folder: string) => string;
     readonly publishWhole: (part: string, target: string, signal: AbortSignal, replace: boolean) => Promise<"copied" | "taken" | "cancelled" | "failed">;
     readonly resolveIn: (script: string, name: unknown, allow: RegExp) => Promise<VideoEmbed.VideoPathVerdict> };
-  foldCase?: boolean;
   zip64Above?: number;
   openPart?: (part: string) => Promise<NodeFsPromises.FileHandle>;
   readFile?: (from: string) => NodeJS.ReadableStream;
 }) {
   const { bundleableName, fileLinksIn, numberedName, projectRecord } = options.bundleFiles;
   const { folderName, partIn, publishWhole, resolveIn } = options.publisher;
-  const foldCase = typeof options.foldCase === "boolean" ? options.foldCase : process.platform === "win32";
+  const foldCase = process.platform === "win32";
   const wide = typeof options.zip64Above === "number" ? options.zip64Above : MAX32;
   const openPart = options.openPart || ((part: string) => fsp.open(part, "wx"));
   const readFile = options.readFile || ((from: string) => fs.createReadStream(from, { highWaterMark: READ_CHUNK }));
@@ -252,7 +233,7 @@ function createBundleExporter(options: {
       records.push({ ...r, offset, stamp: edited });
     };
     const packed = zlib.deflateRawSync(plan.body);
-    await whole(plan.script, packed, 8, plan.body.length, crcOf(plan.body, 0), false);
+    await whole(plan.script, packed, 8, plan.body.length, zlib.crc32(plan.body, 0), false);
     done += plan.body.length;
     onProgress(done, total);
     if (plan.sources.length) await whole(plan.folder + "/", Buffer.alloc(0), 0, 0, 0, true);
@@ -276,7 +257,7 @@ function createBundleExporter(options: {
           const chunk = Buffer.isBuffer(step.value) ? step.value : Buffer.from(step.value);
           read += chunk.length;
           if (read > s.size) return "failed";
-          crc = crcOf(chunk, crc);
+          crc = zlib.crc32(chunk, crc);
           await put(chunk);
           done += chunk.length;
           onProgress(done, total);

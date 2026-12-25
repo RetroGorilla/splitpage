@@ -4,7 +4,7 @@ import { location, markRules, mountPresenceView } from "../../../src/features/co
 import type { PresencePeer } from "../../../src/application/collaboration/presence.ts";
 import { cssAttr } from "../../../src/features/common/dom.ts";
 import { fakePresenceView } from "../fakes.ts";
-import { viewHarness } from "../view-harness.ts";
+import { installViewGlobals, viewHarness } from "../view-harness.ts";
 
 test("location reads Split focus, Writer text selection and visual focus, and clears in Present", t => {
   const h = viewHarness();
@@ -50,16 +50,7 @@ test("mark rules group peers by beat and side, including the Writer sign for a v
 
 test("the presence view samples while synced and keeps a marker on a replaced field", async t => {
   const h = viewHarness();
-  const original = Object.getOwnPropertyDescriptors(globalThis);
-  Object.assign(globalThis, { window: h.window, document: h.document, CSS: { escape: cssAttr } });
-  t.after(() => {
-    for (const key of ["window", "document", "CSS"] as const) {
-      const descriptor = original[key];
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-    h.window.close();
-  });
+  installViewGlobals(t, h, cssAttr);
   t.mock.timers.enable({ apis: ["setTimeout"] });
   h.el("rows").innerHTML = '<div class="row" data-id="r1"><div class="cell audio-cell"><div class="field-wrap"></div></div></div>';
   const { collaboration, presence, ports, published } = fakePresenceView();
@@ -89,16 +80,7 @@ test("the presence view samples while synced and keeps a marker on a replaced fi
 
 test("focusing a top-bar person in the Writer keeps the published Writer position", t => {
   const h = viewHarness();
-  const original = Object.getOwnPropertyDescriptors(globalThis);
-  Object.assign(globalThis, { window: h.window, document: h.document, CSS: { escape: cssAttr } });
-  t.after(() => {
-    for (const key of ["window", "document", "CSS"] as const) {
-      const descriptor = original[key];
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-    h.window.close();
-  });
+  installViewGlobals(t, h, cssAttr);
   t.mock.timers.enable({ apis: ["setTimeout"] });
   h.el("writer-doc").tabIndex = 0;
   h.el("writer-doc").innerHTML = '<span class="wr-beat" data-id="r2" data-field="audioText">Narration</span>';
@@ -136,16 +118,7 @@ test("focusing a top-bar person in the Writer keeps the published Writer positio
 
 test("the presence view sends the focused cell's selection as a caret, clamping one that leaves a Writer beat to that beat", t => {
   const h = viewHarness();
-  const original = Object.getOwnPropertyDescriptors(globalThis);
-  Object.assign(globalThis, { window: h.window, document: h.document, CSS: { escape: cssAttr } });
-  t.after(() => {
-    for (const key of ["window", "document", "CSS"] as const) {
-      const descriptor = original[key];
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-    h.window.close();
-  });
+  installViewGlobals(t, h, cssAttr);
   t.mock.timers.enable({ apis: ["setTimeout"] });
   h.el("rows").innerHTML = '<div class="cell-editable" tabindex="0" data-id="r1" data-field="audioText">Hello world</div>';
   h.el("writer-doc").tabIndex = 0;

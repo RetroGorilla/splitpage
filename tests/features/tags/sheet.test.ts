@@ -1,21 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createProductionPrepState } from "../../../src/application/production/prep-state.ts";
-import { createDeleteConfirm } from "../../../src/application/editing/delete-confirm.ts";
-import { createProductionSelection } from "../../../src/application/editing/production-selection.ts";
-import { createProductionIndex } from "../../../src/application/production/production-index.ts";
 import { createSessionCapabilities } from "../../../src/application/session/capabilities.ts";
-import { deepFreeze } from "../../../src/core/document/freeze.ts";
 import { tagKey } from "../../../src/core/document/tags.ts";
 import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import type { WorkspaceView } from "../../../src/features/workspace/ports.ts";
 import { startTagPanels } from "../../../src/features/tags/panels.ts";
-import type { TagPanelPorts } from "../../../src/features/tags/ports.ts";
 import { PRODUCTION_SHEET_COLUMNS, createProductionSheetViews } from "../../../src/features/tags/sheet.ts";
-import { fakeMigration } from "../../core/migrate-ports.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
-import { fakeDocument, fakeEdits, fakeNotices, fakeSharedCommands, fakeStandaloneRecords } from "../fakes.ts";
+import { fakeNotices } from "../fakes.ts";
+import { tagPanelFixture } from "./panel-ports.ts";
 import { beatScope, click, rowKeys, sheetFixture } from "./sheet-support.ts";
 
 function views(h: ReturnType<typeof sheetFixture>) {
@@ -89,7 +83,7 @@ test("column moves and resizes are stored under prod, and resetCols clears them"
   assert.equal(h.shell.renders, 2);
   items.resetCols?.();
   assert.equal(items.isColsCustom?.(), false);
-  assert.equal(h.storage.map.size, 0);
+  assert.equal(h.storage.items.size, 0);
   set.dispose();
 });
 
@@ -445,49 +439,7 @@ function panelFixture() {
   realm.window = win;
   realm.document = win.document;
   win.document.body.innerHTML = '<div id="production-panel" hidden></div><div id="gear-panel" hidden></div>';
-  const migration = fakeMigration();
-  const doc = migrateRows({ schema: 2, rows: [], productionTags: [{ id: "t_fx", cat: "vfx", name: "Glow" }] }, migration.ports);
-  const document = fakeDocument(doc);
-  const edits = fakeEdits();
-  const ports: TagPanelPorts = {
-    sharedCommands: fakeSharedCommands(),
-    preferences: { panelGrouping: () => null },
-    changes: { onChange: () => () => {} },
-    focus: { lastRow: () => null },
-    beats: { setFilmed: () => {}, reveal: () => {} },
-    footage: { entries: () => [], open: () => {} },
-    view: {
-      prep: () => createProductionPrepState(),
-      gearGroupBy: () => "flat", productionGroupBy: () => "cat",
-      setGearGroupBy: () => {}, setProductionGroupBy: () => {},
-      setTagAddingPerson: () => {}, setTagRenaming: () => {},
-      tagAddingPersonKey: () => null, tagRenamingKey: () => null,
-      tagExpandedKey: () => null, setTagExpanded: () => {}
-    },
-    document: document.document,
-    lifetime: document.lifetime,
-    edits: edits.edits,
-    shared: fakeStandaloneRecords(),
-    production: createProductionIndex(migration.ports.readers, deepFreeze),
-    text: {
-      productionReaders: migration.ports.readers,
-      cellOf: () => deepFreeze([]),
-      scriptCellOf: () => deepFreeze([]),
-      inertBody: (html) => { const body = win.document.createElement("div"); body.innerHTML = String(html ?? ""); return body; },
-      retagBody: (body) => body.innerHTML,
-      sanitizeHtml: (html) => String(html ?? "")
-    },
-    deletion: createDeleteConfirm({ start: () => 0, stop: () => {} }),
-    selection: createProductionSelection({ start: () => 0, stop: () => {} }),
-    shotHiding: { reveal: () => {} },
-    panels: { open: () => {} },
-    personColors: { personColor: () => "blue" },
-    undo: { undo: () => {}, last: () => null, breakCoalescing: () => {} },
-    notices: fakeNotices().notices,
-    ids: migration.ids,
-    bulkTag: () => ({ hits: 0, inTags: 0, skipped: 0 })
-  };
-  return { doc, edits, ports, document, migration };
+  return tagPanelFixture(win, { id: "t_fx", cat: "vfx", name: "Glow" });
 }
 
 function applied(h: ReturnType<typeof panelFixture>, doc: ValidatedDocument): ValidatedDocument {

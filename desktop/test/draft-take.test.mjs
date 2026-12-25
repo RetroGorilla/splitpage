@@ -50,7 +50,7 @@ function harness(t) {
     routeOpenPath: () => null, routeSharedRecent: () => null, nativeReplicaForDevice: async () => null,
     draftStore: () => store,
     draftFiniteNumber: () => null, draftBodyTooLarge: () => false, buildDraftHeader: () => ({}),
-    draftsPreviousSession: () => "clean-exit", pendingDraftFlushes: new Map()
+    pendingDraftFlushes: new Map()
   });
   const register = (name, handler) => handlers.set(name, handler);
   registerDocumentIpc({ ipcHandle: register, ipcOn: register });

@@ -2,12 +2,10 @@ import "../../../src/test/_dom.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mountSceneControls } from "../../../src/features/rows/scene-controls.ts";
-import { createSceneView } from "../../../src/application/editing/scene-view.ts";
-import { deriveDocumentNumbering } from "../../../src/core/document/numbering.ts";
 import { scenesInOrder } from "../../../src/core/document/scenes.ts";
 import { harness, runConfined } from "../../application/session-fakes.ts";
 import { edgeInput } from "../edge-input.ts";
-import { fakeNotices } from "../fakes.ts";
+import { sceneControlsPorts } from "./scene-ports.ts";
 
 function sceneNamePage() {
   const { session, log } = harness();
@@ -29,7 +27,7 @@ function sceneNamePage() {
   const firstHeading = paint();
   const commands: string[] = [];
   const controls = mountSceneControls(window, {
-    document: { current: () => session.read(doc => doc), numbering: () => session.read(doc => deriveDocumentNumbering(doc ?? { rows: [] })) },
+    ...sceneControlsPorts(session),
     edits: {
       allowed: () => true,
       run(command) {
@@ -38,15 +36,7 @@ function sceneNamePage() {
         if (outcome.kind === "applied" || outcome.kind === "committed") paint();
         return outcome;
       }
-    },
-    scenes: createSceneView(),
-    focus: { focusedRow: () => {} },
-    drag: { dragging: () => null, end: () => {} },
-    ids: { id: () => "created" },
-    notices: fakeNotices().notices,
-    clipboard: { copyText: async () => true },
-    scroll: () => {},
-    stopScroll: () => {}
+    }
   });
   const input = () => {
     const field = rows.querySelector<HTMLInputElement>(".section-rename input");

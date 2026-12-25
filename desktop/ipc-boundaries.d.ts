@@ -74,7 +74,7 @@ export interface DesktopFileIpcDependencies extends Pick<DesktopMainCommon, "tab
   savePicks: Pick<ReturnType<typeof createSavePicks>, "ticket" | "claim" | "hold" | "whileWriting" | "release">;
 }
 
-export interface DesktopDocumentIpcDependencies extends Pick<DesktopMainCommon, "tabOf" | "tabs" | "fileIds" | "recents" | "windowsById" | "testMode" | "draftStore" | "draftsPreviousSession">, Pick<ReturnType<typeof createTabRegistry>, "tabOnFile"> {
+export interface DesktopDocumentIpcDependencies extends Pick<DesktopMainCommon, "tabOf" | "tabs" | "fileIds" | "recents" | "windowsById" | "testMode" | "draftStore">, Pick<ReturnType<typeof createTabRegistry>, "tabOnFile"> {
   fileKeys: Pick<FileKeys, "reached">;
   pathToTabId: Map<string, string>;
   documentStateChanged?: (tab: DesktopMainTab) => void;
@@ -153,7 +153,7 @@ export interface DesktopTabStripIpcDependencies extends Pick<DesktopMainCommon, 
   showTabMenu: (tabId: string) => void;
 }
 
-export interface DesktopTestModeIpcDependencies extends Pick<DesktopMainCommon, "testMode" | "tabOf" | "tabs" | "windowsById" | "requestCloseTab" | "draftStore" | "draftsPreviousSession" | "shellStateForWindow" | "createTab" | "activateTab" | "reorderTab" | "moveTabToWindow">, Pick<DesktopShellIpcDependencies, "testPathReveals"> {
+export interface DesktopTestModeIpcDependencies extends Pick<DesktopMainCommon, "testMode" | "tabOf" | "tabs" | "windowsById" | "requestCloseTab" | "draftStore" | "draftsPreviousSession" | "createTab" | "activateTab" | "moveTabToWindow">, Pick<DesktopShellIpcDependencies, "testPathReveals"> {
   app: Pick<App, "quit" | "getPath">;
   BrowserWindow: Pick<typeof BrowserWindow, "fromWebContents">;
   Menu: Pick<typeof Menu, "getApplicationMenu">;

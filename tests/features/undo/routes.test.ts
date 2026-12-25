@@ -4,6 +4,7 @@ import { mountUndoRoutes, undoGesture } from "../../../src/features/undo/routes.
 import type { UndoRouteHooks, UndoRoutes } from "../../../src/features/undo/routes.ts";
 import type { UndoDirection } from "../../../src/application/editing/undo/undo.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
+import { recordListeners } from "../fakes.ts";
 
 type Realm = Window & typeof globalThis;
 
@@ -27,15 +28,6 @@ function page() {
   const byId = (id: string): HTMLElement => doc.getElementById(id) as HTMLElement;
   byId("rows-script").closest(".cell-editable");
   return { win, doc, byId, roots: [byId("rows"), byId("writer-doc")] };
-}
-
-function counted(target: EventTarget) {
-  const tally = { added: 0, removed: 0 };
-  const add = target.addEventListener.bind(target);
-  const remove = target.removeEventListener.bind(target);
-  target.addEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, opts?: boolean | AddEventListenerOptions) => { if (ROUTED.has(type)) tally.added++; add(type, fn, opts); };
-  target.removeEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, opts?: boolean | EventListenerOptions) => { if (ROUTED.has(type)) tally.removed++; remove(type, fn, opts); };
-  return tally;
 }
 
 function harness(p: ReturnType<typeof page>) {
@@ -268,13 +260,13 @@ test("the installed hooks pass the ports through and word a refusal exactly", ()
 
 test("dispose removes every listener and releases once; a remount replays exactly once per gesture", () => {
   const p = page();
-  const tallies = [counted(p.win), ...p.roots.map(counted)];
+  const tallies = [p.win, ...p.roots].map((target) => recordListeners([target], ROUTED));
   const h = harness(p);
   const first = h.mount();
-  assert.deepEqual(tallies.map((t) => t.added), [1, 1, 1]);
+  assert.deepEqual(tallies.map((t) => t.added.length), [1, 1, 1]);
   first.dispose();
   first.dispose();
-  assert.deepEqual(tallies.map((t) => t.removed), [1, 1, 1]);
+  assert.deepEqual(tallies.map((t) => t.removed.length), [1, 1, 1]);
   assert.equal(h.state.releases, 1);
 
   keydown(p, p.byId("outside"), "z", { ctrlKey: true });
@@ -291,7 +283,7 @@ test("dispose removes every listener and releases once; a remount replays exactl
   beforeinput(p, p.byId("writer-script"), "historyRedo");
   assert.deepEqual(h.replays, ["undo", "redo"]);
   second.dispose();
-  assert.deepEqual(tallies.map((t) => t.added - t.removed), [0, 0, 0]);
+  assert.deepEqual(tallies.map((t) => t.added.length - t.removed.length), [0, 0, 0]);
   assert.equal(h.state.releases, 2);
 });
 

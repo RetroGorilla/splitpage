@@ -7,6 +7,7 @@ import { fileURLToPath, pathToFileURL } from "node:url";
 import { frozenWrites, withFreezeFlag } from "../.claude/skills/run-splitpage-app/freeze-flag.mjs";
 import { guardedWrites, withGuardFlag } from "../.claude/skills/run-splitpage-app/guard-flag.mjs";
 import { browserEnv } from "../.claude/skills/run-splitpage-app/browser-env.mjs";
+import { check, finish, same as eq, skip } from "./checks.mjs";
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)));
 const RUNNER = join(REPO, "tools", "run-suites.mjs");
@@ -17,25 +18,6 @@ const POSIX = process.platform !== "win32";
 const BAD_RESULT = "BAD-RESULT";
 const LEFTOVER = "LEFTOVER";
 const RUNNER_ERROR = 3;
-
-let passed = 0;
-let skipped = 0;
-const failures = [];
-
-function check(name, ok, detail) {
-  if (ok) { passed++; console.log("  ok   " + name); return; }
-  failures.push(name + (detail ? " — " + detail : ""));
-  console.log("  FAIL " + name + (detail ? " — " + detail : ""));
-}
-
-function eq(name, actual, expected) {
-  check(name, actual === expected, `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
-}
-
-function skip(name, why) {
-  skipped++;
-  console.log(`  SKIP ${name} — ${why}`);
-}
 
 function configError(fn) {
   try { fn(); return false; }
@@ -850,8 +832,4 @@ try {
   cleanup();
 }
 
-console.log(`\n${passed} passed, ${failures.length} failed, ${skipped} skipped on ${process.platform}\n`);
-if (failures.length) {
-  for (const f of failures) console.log("  " + f);
-  process.exit(1);
-}
+finish();

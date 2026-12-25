@@ -24,7 +24,7 @@ Hidden controls accounted for 26,100 of 36,364 elements under the editor. Omitti
 
 ## 0. Establish the baseline and regression tests
 
-Start each PR from current main. Check the [roadmap](ROADMAP.md) and open issues for overlapping work. Use Node 24.22.1 and `npm ci` in a clean checkout. Read the [handoff](HANDOFF.md), [invariants](architecture/invariants.md), [testing guide](architecture/testing.md) and [performance record](architecture/performance-record.md). Keep baseline instrumentation in tests or the benchmark harness. Ship no diagnostic overrides.
+Start each PR from current main. Check the [roadmap](ROADMAP.md) and open issues for overlapping work. Use Node 24.22.1 and `npm ci` in a clean checkout. Read the [invariants](architecture/invariants.md), [testing guide](architecture/testing.md) and [performance record](architecture/performance-record.md). Keep baseline instrumentation in tests or the benchmark harness. Ship no diagnostic overrides.
 
 1. Pin behavior with tests before optimizing it. Extend the existing render counters to distinguish gutter construction, replacement and label updates. Count mounted controls, timeline rebuilds and duration calculations. Verify DOM identity, selection and the resulting document alongside those counts. Keep wall-clock thresholds out of product tests.
 2. Measure the seed, long demo and 300-beat fixture. Use the mixed 300-beat case with named scenes, folded groups, mixed durations and media. The existing large fixture has zero scene headers. Insert near the start, middle and end, then undo and redo. Include sustained typing, scrolling, opening, bulk undo and switching Split and Writer. Use fixed inputs and verify final content and selection before accepting timings.

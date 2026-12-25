@@ -4,6 +4,7 @@ import { menuItem } from "./_row-menu.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { click, keyDown as key } from "./_cell-dom.mjs";
 
 window.Element.prototype.scrollBy = function () {};
 window.Element.prototype.scrollIntoView = function () {};
@@ -63,17 +64,6 @@ const settle = () => new Promise((r) => setImmediate(r));
 const ids = () => currentDocument().rows.map((r) => r.id);
 const rowEl = (id) => document.querySelector('#rows .row[data-id="' + id + '"]');
 const cellOf = (id, field) => document.querySelector('#rows .cell-editable[data-id="' + id + '"][data-field="' + field + '"]');
-
-function click(el) {
-  assert.ok(el, "the control is on the page");
-  el.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
-}
-
-function key(target, init) {
-  const e = new window.KeyboardEvent("keydown", Object.assign({ bubbles: true, cancelable: true }, init));
-  target.dispatchEvent(e);
-  return e;
-}
 
 function caretIn(el) {
   el.focus();

@@ -32,7 +32,6 @@ still document.documentElement.scrollHeight
 
 # the point at the header's bottom edge: which row, and where in it
 eval (function(){ var W = window; W.__line = function(){ return document.querySelector('.topbar').getBoundingClientRect().bottom + 1; }; W.__note = function(){ var y = W.__line(); var rows = document.querySelectorAll('#rows > .row'); for (var i = 0; i < rows.length; i++) { var r = rows[i].getBoundingClientRect(); if (r.top >= y) { W.__a = { el: rows[i], y: r.top, above: rows[i - 1], aboveTop: rows[i - 1].getBoundingClientRect().top }; return rows[i].getAttribute('data-id') + ' at ' + Math.round(r.top) + ' (line ' + Math.round(y) + ')'; } } return 'none'; }; W.__off = function(){ return W.__a.el.getBoundingClientRect().top - W.__a.y; }; W.__sample = function(ms){ W.__worst = 0; W.__frames = 0; W.__sampling = true; var t0 = performance.now(); var tick = function(){ setTimeout(function(){ W.__worst = Math.max(W.__worst, Math.abs(W.__off())); W.__frames++; if (performance.now() - t0 < ms || W.__frames < 5) requestAnimationFrame(tick); else W.__sampling = false; }, 0); }; requestAnimationFrame(tick); return true; }; W.__present = function(){ return Math.round(document.getElementById('btn-present').getBoundingClientRect().left); }; return true; })()
-expect true
 
 # =============================================================================
 # opening and closing Comments, scrolled into the script
