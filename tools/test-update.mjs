@@ -53,7 +53,7 @@ writeFileSync(join(testAppRoot, ".splitpage-release.json"), JSON.stringify({
 
 const testMod = await import(pathToFileURL(join(testAppRoot, "update.mjs")).href);
 const testUpdateApiUrl = testMod.updateApiUrl;
-eq("...and the built-in default is used instead", testUpdateApiUrl(), DEFAULT_API);
+eq("a manifest naming another update API is ignored for the built-in default", testUpdateApiUrl(), DEFAULT_API);
 
 rmSync(testAppRoot, { recursive: true, force: true });
 

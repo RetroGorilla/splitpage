@@ -18,7 +18,7 @@ import { setBeatLength } from "../features/rows/read-time.ts";
 import { setBeatFilmed } from "../bootstrap/wiring/beat-status.ts";
 import { openCommentsPanel } from "../features/comments/comments.ts";
 import { addGalleryPicture, moveGallerySlot, replaceGalleryPicture } from "../core/document/gallery.ts";
-import { enterSharedSession, forceLeaveSharedSession, nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
+import { enterSharedSession, forceLeaveSharedSession, nativeEditorActive, nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 import { bindNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 import { setTimeout as delay } from "node:timers/promises";
@@ -175,6 +175,17 @@ function nativeBytes(doc, join, change, command = () => {}) {
     change?.(native.ydoc);
     return native.encodeState();
   } finally { native.close(); }
+}
+
+for (const [method, open] of [["enter", () => hook.enter()], ["enterFrom", doc => hook.enterFrom(nativeBytes(doc))]]) {
+  test(`the shared test hook's ${method} opens the native backend`, async t => {
+    const doc = migrateRows({ title: "Default backend", rows: [{ id: "r1", audioText: "Hello" }] });
+    adoptReplacement(method === "enter" ? doc : migrateRows({ title: "Standalone source", rows: [{ id: "different", audioText: "Unopened" }] }));
+    t.after(cleanSession);
+    assert.deepEqual(await open(doc), { ok: true });
+    assert.equal(nativeEditorActive(), true);
+    assert.equal(hook.read().peer.rows[0].audioText, "Hello");
+  });
 }
 
 for (const [members, offset, beat, at, expected] of [

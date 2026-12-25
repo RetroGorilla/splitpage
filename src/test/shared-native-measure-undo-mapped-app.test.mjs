@@ -838,6 +838,19 @@ test("concurrent closes of one shared shot converge without hiding typed text th
   check(false);
 });
 
+test("ordinary edits beside a B-roll chip do not rescan the rendered cell for folds", () => {
+  const label = { insert: { k: "bs-visual-1-2-3-4-0", label: "B-roll:" } };
+  for (const text of [" Desk", " Desks", " Desk"]) {
+    const delta = [label, { insert: text }];
+    delta.map = function (callback) {
+      const views = Array.prototype.map.call(this, callback);
+      views.map = () => assert.fail("an unchanged marker must not trigger a second full-cell pass");
+      return views;
+    };
+    assert.equal(nativeCellView(delta).runs[1].text, text);
+  }
+});
+
 for (const [suffix, marker] of [["Desk", "B-roll:"], ["", "B-roll: "]]) {
   test(`Split: closing ${suffix ? "a joined marker and name" : "a nameless marker"} matches standalone`, async t => {
     await enter(t, [["r1", "Hello", suffix], ["r2", "World"]]);
