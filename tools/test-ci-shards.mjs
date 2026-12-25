@@ -84,6 +84,19 @@ for (const count of [shardCount, nightlyCount]) {
   assert.deepEqual(assignShards(withUnweighted, count).flat().sort(), [...discovered, unweighted].sort());
 }
 assert.equal(nightly.jobs.mutants, undefined);
+const windows = parse(readFileSync(join(REPO, ".github/workflows/nightly-windows.yml"), "utf8"));
+const windowsSmoke = windows.jobs.smoke;
+const windowsCount = windowsSmoke.strategy.matrix.shard.length;
+assert.deepEqual(windowsSmoke.strategy.matrix.shard, Array.from({ length: windowsCount }, (_, index) => index + 1));
+assert.equal(windowsSmoke.strategy["fail-fast"], false);
+assert.equal(windowsSmoke.if, undefined);
+assert.equal(windowsSmoke.name, `Desktop smoke (Windows, dev target, \${{ matrix.shard }}/${windowsCount})`);
+assert.deepEqual(windowsSmoke.steps.filter((s) => s.run?.includes("test/smoke.mjs")).map((s) => s.run.trim().split("\n").at(-1)), [
+  `node test/smoke.mjs --only-target dev --shard "\${{ matrix.shard }}/${windowsCount}" 2>&1 | tee "$RUNNER_TEMP/windows-smoke/smoke.log"`
+]);
+assert.equal(windowsSmoke.steps.find((s) => s.uses?.startsWith("actions/upload-artifact@")).with.name, "windows-smoke-${{ matrix.shard }}");
+assert.equal(windows.jobs.report.needs, "smoke");
+assert.equal(windows.jobs.report.if, "failure()");
 const fastBaselineJob = nightly.jobs["mutants-fast-baseline"];
 const fastJob = nightly.jobs["mutants-fast"];
 const fastReport = nightly.jobs["mutants-fast-report"];

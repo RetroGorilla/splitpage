@@ -86,7 +86,9 @@ owner setup, relay account enrolment, sharing a script and its tab restore,
 the desktop handoff startup queue) are skipped; before this workflow only a
 release build ran on Windows, and it runs no smoke. When the smoke fails,
 `report` opens or comments on the issue "Nightly Windows desktop smoke failed",
-the same way `mutants-fast-report` does in `nightly.yml`.
+the same way `mutants-fast-report` does in `nightly.yml`. The smoke runs in
+three shards (`smoke.mjs --shard 1/3` through `3/3`), each on its own runner;
+`report` runs when any of them fails, and each failed shard uploads its own log.
 
 | Where | Why |
 | --- | --- |
@@ -94,7 +96,7 @@ the same way `mutants-fast-report` does in `nightly.yml`.
 | `smoke` job, `runs-on: windows-latest` | Windows on purpose: the groups it exists for skip everywhere else. It does not read `CI_RUNNER`, which names a Linux runner. |
 | `smoke` job, step `Install relay dependencies` | The relay account and sharing groups fork `tests/adapters/collab/native/server-process.ts`, which imports `collab-server/`'s packages. Without them the relay exits at once and those groups fail with `The test relay did not start`. |
 | `smoke` job, step `Desktop smoke (dev target)` | `bash` so `tee` keeps the whole log for the artifact while the step still fails with the smoke (the runner's `bash` sets `pipefail`). The smoke's last lines report the groups that ran (`GROUPS - n of m ran`), so a run cut short does not read as a full one. |
-| `smoke` job, `timeout-minutes: 60` | A full dev run, installs included, takes well under that; a hung Electron launch should not hold a runner for the default six hours. |
+| `smoke` job, `timeout-minutes: 60` | Even an unsharded dev run, installs included, takes well under that; a hung Electron launch should not hold a runner for the default six hours. |
 | `report` job, `permissions` | The workflow default stays `contents: read`. Only this job, which runs no repository code, can write issues. |
 
 ## `.github/workflows/release.yml`
