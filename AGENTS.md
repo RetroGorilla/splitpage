@@ -16,6 +16,8 @@ Read this first. It is the short version of the rules; the linked documents hold
 - **Double quotes in `gh --jq`:** Windows PowerShell 5.1 drops them on the way to the program. Write filters without any, such as `--jq '.files[] | [.path, .additions] | @tsv'`, or take `--json` and use `ConvertFrom-Json`.
 - **CI logs:** read one job with `gh run view --job <job id> --log`. `gh api .../logs` refuses coloured output.
 - **Line history:** quote the range: `git log -L '100,130:src/file.ts'`. PowerShell splits it at the comma otherwise.
+- **Script names are not file names:** `npm test` runs `tools/run-tests.mjs`, `check:size` runs `tools/size-gate.mjs`, `check:comments` runs `tools/comment-gate.mjs` and `check:deps` runs `tools/dep-report.mjs`. Do not open a path you have not seen in this session: search for the name first, across the folder.
+- **Editing in a long session:** other agents and tools change files while you work. Before the first edit to a file after a new request, read the lines you will change again, even when you remember them. Never write `old_string` from memory.
 - **Throwaway scripts:** create the file with your file-writing tool, then run it. A script typed into the command itself is blocked when it holds `../` paths.
 
 `.claude/hooks/tool-help.mjs` helps Claude Code with these: it flattens nested braces in a search glob, shortens a read that is over the size limit, and says at the start when packages are missing.
