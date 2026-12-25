@@ -107,16 +107,16 @@ release gates), is the table in
 how to drive the suites, and their gotchas, is
 `.claude/skills/run-splitpage-app/SKILL.md`.
 
-On Windows the suites run under `run-tests.ps1`, which drives headless Edge
-over CDP and mints its own 8-hex `$RunId` per run so two runs can share the
-machine without one's orphan-process sweep killing the other's browser.
+On Windows the suites run under `run-tests.ps1`, which starts one `driver.mjs`
+per suite against headless Edge and mints its own 8-hex `$RunId` per run so two
+runs can share the machine without one's orphan-process sweep killing the
+other's browser.
 
-**Away from Windows**, `.claude/skills/run-splitpage-app/driver.mjs` is the
-same driver in Node — same `tests/*.txt`, same commands, same `RESULT:` line —
-so a `src/` change can be driven from the Linux cloud container, which has
-neither PowerShell nor Edge. `tools/run-suites.mjs` runs suites through it in
-parallel lanes, selected by a regex over full filenames; `driver.mjs --script`
-runs one:
+**One driver.** `.claude/skills/run-splitpage-app/driver.mjs` runs the
+`tests/*.txt` scripts on every platform, so a `src/` change can also be driven
+from the Linux cloud container, which has neither PowerShell nor Edge.
+`tools/run-suites.mjs` runs suites through it in parallel lanes, selected by a
+regex over full filenames; `driver.mjs --script` runs one:
 
 ```bash
 node build.mjs --test
@@ -124,13 +124,12 @@ node tools/run-suites.mjs ../splitpage-runs/latest '^01-core\.txt$'
 node .claude/skills/run-splitpage-app/driver.mjs --script .claude/skills/run-splitpage-app/tests/01-core.txt
 ```
 
-It finds Playwright's Chromium under `$PLAYWRIGHT_BROWSERS_PATH` on its own.
+There it finds Playwright's Chromium under `$PLAYWRIGHT_BROWSERS_PATH` on its own.
 Google Fonts does not load there (the proxy's CA is untrusted), so the app
 falls back to generic sans/mono and **width assertions can disagree with the
 Windows result** — SKILL.md has the CA-pinning recipe that fixes it. Since
 #57 `driver.mjs` exits 1 for a failed assertion, and for a suite that
-asserted nothing at all, which is what lets CI gate on it; `driver.ps1` still
-only exits non-zero for a command that throws, so read its `RESULT:` line.
+asserted nothing at all, which is what lets CI gate on it.
 
 **CI** (`.github/workflows/ci.yml`) classifies paths before running code checks.
 Markdown prose skips them except `docs/help.md`, an app build input. Code changes
@@ -1412,8 +1411,7 @@ shared ports, actions and tests; [AGENTS.md](../AGENTS.md) has the layer rules.
 | `desktop/test/blob-store.test.mjs` | unit suite for `desktop/blob-store.ts` alone (atomic put, hash checks, damaged-file delete, temp sweep, the image rule) |
 | `desktop/test/history-fs-backend.test.mjs` | unit suite for `desktop/history-fs-backend.ts` (two-generation write, torn index → prev, deferred unlink, kills via test hooks, a raw v1 tree left untouched) |
 | `desktop/test/verify-dist-payload.test.mjs` | unit suite for verify-dist-payload.mjs's comparison logic, no 7-Zip or real build needed (#6) |
-| `.claude/skills/run-splitpage-app/driver.ps1` | the test driver: static server + headless Edge over CDP, Windows only (§2) |
-| `.claude/skills/run-splitpage-app/driver.mjs` | the same driver in Node, for the cloud container — same suites, same output (§2) |
+| `.claude/skills/run-splitpage-app/driver.mjs` | the test driver: static server + headless Edge or Chromium over CDP (§2) |
 
 Other source: `src/page.html` (shell), `src/styles/` (visual),
 `src/seed-state.json` (demo document). `docs/help.md` is a build input too —

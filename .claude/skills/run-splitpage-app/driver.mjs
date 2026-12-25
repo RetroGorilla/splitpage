@@ -6,6 +6,7 @@ import os from "node:os";
 import { fileURLToPath } from "node:url";
 import { spawn, execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
+import { randomBytes } from "node:crypto";
 import { freezeAsked, frozenWrites, withFreezeFlag } from "./freeze-flag.mjs";
 import { guardAsked, guardedWrites, withGuardFlag } from "./guard-flag.mjs";
 import { browserEnv } from "./browser-env.mjs";
@@ -16,7 +17,7 @@ function parseArgs(argv) {
   const out = {
     port: 8791, cdpPort: 9333, root: path.resolve(HERE, "..", "..", ".."),
     shotDir: path.join(os.tmpdir(), "splitpage-shots"),
-    headed: false, script: null, runId: null, chrome: null, bind: "127.0.0.1", cdpProxy: false,
+    headed: false, script: null, runId: null, resultToken: null, chrome: null, bind: "127.0.0.1", cdpProxy: false,
     freezeCaches: freezeAsked(process.env),
     documentGuard: guardAsked(process.env),
   };
@@ -32,6 +33,7 @@ function parseArgs(argv) {
       case "shotdir": case "shot-dir": out.shotDir = path.resolve(argv[++i]); break;
       case "script": out.script = argv[++i]; break;
       case "runid": case "run-id": out.runId = argv[++i]; break;
+      case "resulttoken": case "result-token": out.resultToken = argv[++i]; break;
       case "chrome": out.chrome = argv[++i]; break;
       case "bind": out.bind = argv[++i]; break;
       case "headed": out.headed = true; break;
@@ -39,7 +41,7 @@ function parseArgs(argv) {
       case "freezecaches": case "freeze-caches": out.freezeCaches = true; break;
       case "documentguard": case "document-guard": out.documentGuard = true; break;
       case "h": case "help":
-        console.log("usage: node driver.mjs --script <file> [--port N] [--cdp-port N] [--cdp-proxy (runner IPC)] [--root DIR] [--shot-dir DIR] [--chrome PATH] [--bind ADDRESS] [--headed] [--freeze-caches] [--document-guard]");
+        console.log("usage: node driver.mjs --script <file> [--port N] [--cdp-port N] [--cdp-proxy (runner IPC)] [--root DIR] [--shot-dir DIR] [--chrome PATH] [--bind ADDRESS] [--headed] [--freeze-caches] [--document-guard] [--run-id ID] [--result-token TOKEN]");
         process.exit(0);
         break;
       default: throw new Error(`unknown option: ${a}`);
@@ -80,6 +82,12 @@ function listenOnce(handler, port) {
 async function startServer() {
   if (server) return;
   const root = opts.root;
+  if (!fs.existsSync(path.join(root, "index.html"))) {
+    const e = new Error(`static server not started: no index.html in ${root} (is index.html built?)`);
+    e.fatal = true;
+    e.notStarted = true;
+    throw e;
+  }
   const handler = (req, res) => {
     let p;
     try { p = decodeURIComponent(new URL(req.url, "http://localhost").pathname); }
@@ -125,6 +133,11 @@ function findBrowser() {
     return process.env.SPLITPAGE_CHROME;
   }
   const cands = [];
+  // why: on Windows the suites run on Edge, the browser the desktop's users have, whatever else is installed
+  if (process.platform === "win32") {
+    cands.push(`${process.env["ProgramFiles(x86)"]}\\Microsoft\\Edge\\Application\\msedge.exe`);
+    cands.push(`${process.env.ProgramFiles}\\Microsoft\\Edge\\Application\\msedge.exe`);
+  }
   const pw = process.env.PLAYWRIGHT_BROWSERS_PATH || "/opt/pw-browsers";
   if (fs.existsSync(pw)) {
     for (const d of fs.readdirSync(pw)) {
@@ -143,10 +156,6 @@ function findBrowser() {
         }
       } catch { }
     }
-  }
-  if (process.platform === "win32") {
-    cands.push(`${process.env["ProgramFiles(x86)"]}\\Microsoft\\Edge\\Application\\msedge.exe`);
-    cands.push(`${process.env.ProgramFiles}\\Microsoft\\Edge\\Application\\msedge.exe`);
   }
   cands.push("/usr/bin/google-chrome", "/usr/bin/chromium", "/usr/bin/chromium-browser");
   for (const c of cands) { if (c && fs.existsSync(c)) return c; }
@@ -179,7 +188,7 @@ async function startBrowser() {
     throw e;
   }
   const exe = findBrowser();
-  userDataDir = path.join(os.tmpdir(), `splitpage-edge-${opts.runId}-${Math.random().toString(16).slice(2, 10)}`);
+  userDataDir = path.join(os.tmpdir(), `splitpage-edge-${opts.runId}-${randomBytes(4).toString("hex")}`);
   // why: a download the app starts lands in the profile's folder, never the PC's real Downloads
   const downloadDir = path.join(userDataDir, "downloads");
   fs.mkdirSync(path.join(userDataDir, "Default"), { recursive: true });
@@ -208,8 +217,11 @@ async function startBrowser() {
   args.push("about:blank");
   browserProc = spawn(exe, args, {
     stdio: ["ignore", "ignore", opts.cdpProxy ? "pipe" : "ignore"], detached: false, env: browserEnv(process.env),
+    windowsHide: !opts.headed,
   });
   browserProc.on("error", (e) => { throw new Error(`failed to launch ${exe}: ${e.message}`); });
+  // why: written at launch, so the runner can still find this profile's names after killing a stuck driver
+  log(`browser pid=${browserProc.pid} exe=${exe} cdp=${opts.cdpPort} headless=${!opts.headed} profile=${path.basename(userDataDir)}`);
   if (opts.cdpProxy) {
     const lines = createInterface({ input: browserProc.stderr });
     let port = null;
@@ -225,7 +237,6 @@ async function startBrowser() {
       process.send({ cdpPort: port });
     });
   }
-  log(`browser pid=${browserProc.pid} exe=${exe} cdp=${opts.cdpPort} headless=${!opts.headed}`);
 }
 
 function sweepBrowsers(dir) {
@@ -243,7 +254,7 @@ function sweepBrowsers(dir) {
   try {
     const enc = Buffer.from(ps, "utf16le").toString("base64");
     execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", enc], {
-      stdio: "ignore", timeout: 30000,
+      stdio: "ignore", timeout: 30000, windowsHide: true,
       env: { ...process.env, SPLITPAGE_SWEEP_DIR: path.basename(dir), SPLITPAGE_EDGE_NAMES: path.join(HERE, "edge-names.ps1") },
     });
   } catch (e) {
@@ -806,9 +817,10 @@ async function main() {
         for (const h of hits.slice(0, 5)) out1(`     ${h}`);
       }
     }
-    const passed = checks - failures;
-    let summary = `RESULT: ${passed}/${checks} checks passed`;
+    const total = Math.max(checks, failures);
+    let summary = `RESULT: ${total - failures}/${total} checks passed`;
     if (failures > 0) summary += ` - ${failures} FAILED`;
+    if (opts.resultToken) summary += ` [run ${opts.resultToken}]`;
     out1("");
     out1(summary);
     if (failures > 0 || checks === 0) exit = 1;

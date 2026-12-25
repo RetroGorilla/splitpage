@@ -236,7 +236,7 @@ runtime (milestone 3, decisions D2 and D3).
   adapter unit tests run as strict modules, so they use the plainer
   `deepFreeze`.
 - **The runs.** `SPLITPAGE_FREEZE_CACHES=1` makes `run-tests.ps1`,
-  `driver.ps1`, `driver.mjs` and `tools/run-suites.mjs` add the flag to every
+  `driver.mjs` and `tools/run-suites.mjs` add the flag to every
   page a suite opens with `open` or `goto`, and set
   `window.__splitpageFreezeRun` on every page the driver's browser loads. In
   that mode each driver ends every suite that asserted anything with one more
@@ -306,21 +306,21 @@ runtime (milestone 3, decisions D2 and D3).
   throw and no object in `merged` that an input can reach (#303).
 - **What the freeze run does not catch.**
   - A write inside a `try` that swallows the `TypeError`, or into a promise
-    whose rejection the app handles: the drivers see only uncaught
+    whose rejection the app handles: the driver sees only uncaught
     exceptions. The unit tests above cover the index and the readers
     directly.
   - A write into a value no cache handed out: the document, a copy a
     caller made. Freezing guards only what the caches listed above store.
   - A write into an object that is not an array or a plain object.
   - Pages that run without the flag, so nothing is locked on them: a `goto`
-    or `open` to an absolute `http(s)://` URL, which the drivers leave as
+    or `open` to an absolute `http(s)://` URL, which the driver leaves as
     written; windows and tabs the app opens itself (the teleprompter pop-out,
     a new browser tab); a page reached by the app's or a suite's own
     navigation that drops the query (`53-service-worker.txt` reloads the bare
     page with `location.replace` before it checks the service worker's
     write-back, because the worker caches no page that has a query, so the
     rest of 53 runs unlocked).
-  - A suite that asserts nothing: the drivers leave the extra check out, so
+  - A suite that asserts nothing: the driver leaves the extra check out, so
     it still reports `0/0` with the "proved nothing" warning and fails, as in
     a plain run.
 
@@ -364,7 +364,7 @@ the guard.
   `src/test/document-guard.test.mjs` covers the switch, the view, every kind
   of write and the unwrapping.
 - **The runs.** `SPLITPAGE_DOCUMENT_GUARD=1` makes `run-tests.ps1`,
-  `driver.ps1`, `driver.mjs` and `tools/run-suites.mjs` add the flag to every
+  `driver.mjs` and `tools/run-suites.mjs` add the flag to every
   page a suite opens with `open` or `goto`, and set
   `window.__splitpageGuardRun` on every page. In that mode each driver ends
   every suite that asserted anything with one more check: no console line

@@ -12,9 +12,7 @@
 # the lanes safe. When -Port/-CdpPort are omitted the bases are auto-picked
 # (see below) so two runs on the same machine - two worktrees, two agents -
 # don't fight over the same fixed ports. Two runs are also safe together on
-# Edge: this script mints its own runId and every driver.ps1 it spawns tags
-# its browser profile with it, so each run's leftover-browser sweep (see
-# Clear-SplitpageEdge below) only ever touches its own run.
+# why: Edge too: this runner and each driver.mjs tag profiles with the run's id, so a sweep takes only its own run's.
 
 [CmdletBinding()]
 param(
@@ -79,7 +77,7 @@ if ($Parallel -lt 1) { $Parallel = 1 }
 # machine (different runId) is never swept - that used to kill a second
 # run's browser mid-suite with "The WebSocket is in an invalid state
 # ('Aborted')". With parallel lanes the same reasoning applies INSIDE a run:
-# each suite gets its own tag "<runId>s<NN>" (driver.ps1 appends "-<guid>"),
+# why: each suite gets its own tag "<runId>s<NN>", and driver.mjs appends "-" and 8 random hex digits to it,
 # so the per-suite sweep below only touches that suite's browsers and never
 # a sibling lane's live one. The final sweep uses the bare runId prefix and
 # takes everything this run left behind.
@@ -177,13 +175,13 @@ foreach ($f in $files) {
 
 function Get-DriverArgs($lane) {
   $a = @(
-    '-NoProfile', '-ExecutionPolicy', 'Bypass', '-File', ('"{0}"' -f (Join-Path $here 'driver.ps1')),
-    '-Port', ($Port + $lane.Index), '-CdpPort', ($CdpPort + $lane.Index), '-Script', ('"{0}"' -f $lane.File.FullName),
-    '-ResultToken', $lane.Token, '-RunId', $lane.Tag
+    ('"{0}"' -f (Join-Path $here 'driver.mjs')),
+    '--port', ($Port + $lane.Index), '--cdp-port', ($CdpPort + $lane.Index), '--script', ('"{0}"' -f $lane.File.FullName),
+    '--result-token', $lane.Token, '--run-id', $lane.Tag
   )
-  if ($Headed) { $a += '-Headed' }
-  if ($FreezeCaches) { $a += '-FreezeCaches' }
-  if ($DocumentGuard) { $a += '-DocumentGuard' }
+  if ($Headed) { $a += '--headed' }
+  if ($FreezeCaches) { $a += '--freeze-caches' }
+  if ($DocumentGuard) { $a += '--document-guard' }
   return ,$a
 }
 
@@ -191,7 +189,7 @@ function Start-Lane($lane) {
   Remove-Item $lane.Out, $lane.Err -ErrorAction SilentlyContinue
   $a = Get-DriverArgs $lane
   Write-Host ("--- {0} (started)" -f $lane.File.Name)
-  $lane.Proc = Start-Process powershell -ArgumentList $a -RedirectStandardOutput $lane.Out `
+  $lane.Proc = Start-Process node -ArgumentList $a -RedirectStandardOutput $lane.Out `
                -RedirectStandardError $lane.Err -PassThru -NoNewWindow
   $lane.Watch = [Diagnostics.Stopwatch]::StartNew()
 }
@@ -239,11 +237,11 @@ function Report-Lane($lane) {
     Write-Host ("--- {0}: TIMED OUT after {1}s" -f $name, $TimeoutSec) -ForegroundColor Red
     Count-FailedSuite
     $script:laneVerdicts += [pscustomobject]@{ name = [IO.Path]::GetFileNameWithoutExtension($name); failed = $true; timedOut = $true; checks = $script:totalChecks - $c0; failedChecks = $script:totalFail - $f0; result = $null }
-    if (Test-Path $lane.Out) { Get-Content $lane.Out | Select-Object -Last 8 | ForEach-Object { Write-Host "    $_" } }
+    if (Test-Path $lane.Out) { Get-Content $lane.Out -Encoding UTF8 | Select-Object -Last 8 | ForEach-Object { Write-Host "    $_" } }
     return
   }
 
-  $lines = @(Get-Content $lane.Out -ErrorAction SilentlyContinue)
+  $lines = @(Get-Content $lane.Out -Encoding UTF8 -ErrorAction SilentlyContinue)
   $tail = ' [run ' + $lane.Token + ']'
   $result = ($lines | Where-Object { $_ -match '^RESULT:' -and $_.EndsWith($tail) } | Select-Object -Last 1)
   if ($result) { $result = $result.Substring(0, $result.Length - $tail.Length) }
