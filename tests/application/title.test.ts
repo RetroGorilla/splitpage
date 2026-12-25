@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { NO_DOCUMENT } from "../../src/application/session/document-session.ts";
 import { changeSet } from "../../src/application/session/change-set.ts";
 import { titleCommand } from "../../src/application/commands/title.ts";
-import { harness, runConfined } from "./session-fakes.ts";
+import { harness, runConfined, snapshot, adopted } from "./session-fakes.ts";
 import type { HarnessHooks } from "./session-fakes.ts";
 
 const OLD = "2026-01-01T00:00:00.000Z";
@@ -17,15 +17,7 @@ function script(): Record<string, unknown> {
 }
 
 function opened(hooks?: HarnessHooks): ReturnType<typeof harness> {
-  const h = harness(undefined, hooks);
-  h.session.adopt(script());
-  h.log.length = 0;
-  h.published.length = 0;
-  return h;
-}
-
-function snapshot(h: ReturnType<typeof harness>): string {
-  return h.session.read(function (doc) { return JSON.stringify(doc); });
+  return adopted(script(), hooks);
 }
 
 function title(h: ReturnType<typeof harness>): unknown {

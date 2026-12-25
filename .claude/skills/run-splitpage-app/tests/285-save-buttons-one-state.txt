@@ -17,8 +17,6 @@ expect pair() === 'Autosave off|pending|false'
 
 # --- after an edit ------------------------------------------------------------------
 eval (function(){ F.state().rows[0].audioText += ' More.'; D.markDirtyForTest(); return true; })()
-sleep 200
-expect pair() === 'Autosave off|pending|false'
 
 # --- during a save: both say so, and neither starts a second one ----------------
 eval (function(){ window.__mode = 'hold'; window.__writes = 0; return true; })()

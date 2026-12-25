@@ -3,16 +3,7 @@ import { test } from "node:test";
 import * as Y from "yjs";
 import * as f from "../../../../src/adapters/collab/format4/index.ts";
 import { beats, seed, pair, sync } from "./fixtures.ts";
-function rng(seed: number) {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
+import { prng as rng } from "../../../../src/test/_paste-gen.mjs";
 
 function plain(s: f.Format4Session) {
   return beats(s).map(({ id, audioText, visualText }) => ({ id, audioText, visualText }));
