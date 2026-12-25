@@ -536,12 +536,7 @@ function propsDoc() {
   }));
   return currentDocument();
 }
-const shotsBy = () => {
-  const out = {};
-  const by = broll.brollShotsByProp();
-  Object.keys(by).forEach((k) => { out[k] = by[k]; });
-  return out;
-};
+const shotsBy = () => ({ ...broll.brollShotsByProp() });
 
 test("addBrollProp: an existing prop by any spelling, or a new registry entry for a new name", () => {
   const s = propsDoc();

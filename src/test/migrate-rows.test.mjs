@@ -13,11 +13,7 @@ import { mergeStates } from "../bootstrap/wiring/document-merge.ts";
 import "./_merge-started.mjs";
 import { refsIn } from "../../shared/blob-policy.ts";
 import { dataUrlForSync } from "../adapters/storage/02c-blobs.ts";
-import { mountProductionTagsFeature as initTags } from "../bootstrap/wiring/production-tags.ts";
 import { collectTagsFromRows } from "../features/tags/production-tags.ts";
-
-
-initTags();
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 

@@ -1,6 +1,6 @@
 import "./_legacy-solo.mjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
-import test, { after, beforeEach } from "node:test";
+import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { createHeldFetch, createHeldImageDecode } from "./_m4-matrix.mjs";
@@ -19,8 +19,6 @@ const { openGalleryOverlay, closeGalleryOverlay } = await import("../features/ga
 const { openCommentComposer, closeCommentComposer } = await import("../features/comments/comments.ts");
 const { liveSession, standaloneSession } = await import("../bootstrap/wiring/session-owner.ts");
 const { addGalleryVideo } = await import("../core/document/gallery.ts");
-const writer = await import("../features/writer/writer.ts");
-const { viewFlags } = await import("../bootstrap/wiring/preferences-owner.ts");
 const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
@@ -31,11 +29,6 @@ after(() => {
   uninstallDecode();
   closeApp();
 });
-
-const realNow = Date.now;
-let clock = 7_000_000;
-Date.now = () => clock;
-after(() => { Date.now = realNow; });
 
 const OLD = "2020-01-01T00:00:00.000Z";
 const VIDEO = "https://youtu.be/dQw4w9WgXcQ";
@@ -51,7 +44,6 @@ function fixture() {
 
 let opened = 0;
 async function open() {
-  if (viewFlags().writerOpen()) writer.closeWriter();
   closeGalleryOverlay();
   const file = new File([buildSplitpageFile(exportDocumentOf(migrateRows(fixture())))], "video-" + (++opened) + ".splitpage", { lastModified: opened });
   await openDocument({ kind: "file", file: file, handle: null, options: { skipSnapshot: true } });
@@ -90,7 +82,6 @@ function watch() {
   return { seen, stop };
 }
 
-beforeEach(() => { clock += 10_000; });
 after(() => window.__videoTest.setFetch(null));
 
 test("video: a retried thumbnail for a scene that was deleted while it loaded changes nothing and says it could not be added", async () => {

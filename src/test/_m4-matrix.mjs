@@ -335,28 +335,6 @@ export function createHeldDesktop(backend, ports) {
   };
 }
 
-export function createHeldBlobBackend(inner, ports) {
-  const gates = (ports && ports.gates) || createGates();
-  const calls = [];
-  const backend = { name: inner.name, persistent: inner.persistent };
-  ["get", "put", "missing"].forEach(function (key) {
-    backend[key] = async function (...args) {
-      calls.push({ op: key, args: args });
-      await gates.pass("blob." + key, args);
-      return inner[key].apply(inner, args);
-    };
-  });
-  return {
-    backend: backend,
-    inner: inner,
-    gates: gates,
-    calls: calls,
-    holdOp: function (op, times) { gates.hold("blob." + op, { times: times }); },
-    arrivedAt: function (op, count) { return gates.arrived("blob." + op, count); },
-    releaseOp: function (op) { gates.release("blob." + op); }
-  };
-}
-
 export function createHeldImageDecode(ports) {
   const gates = (ports && ports.gates) || createGates();
   const dataUrl = ports && ports.dataUrl;
@@ -432,39 +410,6 @@ export function mockClock(t, startMs) {
       live = false;
       t.mock.timers.reset();
     }
-  };
-}
-
-export function traceFields(owner, fields, probe) {
-  const events = [];
-  const restore = [];
-  fields.forEach(function (field) {
-    const before = Object.getOwnPropertyDescriptor(owner, field);
-    let value = owner[field];
-    const read = before && before.get ? function () { return before.get.call(owner); } : function () { return value; };
-    const write = before && before.set ? function (v) { before.set.call(owner, v); } : function (v) { value = v; };
-    Object.defineProperty(owner, field, {
-      configurable: true,
-      enumerable: true,
-      get: read,
-      set: function (v) {
-        write(v);
-        events.push({
-          field: field,
-          value: v !== null && typeof v === "object" ? "object" : v,
-          epoch: probe.epoch(),
-          sessionHolds: probe.held() === owner.state
-        });
-      }
-    });
-    restore.push(function () {
-      if (before && (before.get || before.set)) Object.defineProperty(owner, field, before);
-      else Object.defineProperty(owner, field, { value: value, configurable: true, enumerable: true, writable: true });
-    });
-  });
-  return {
-    events: events,
-    stop: function () { restore.splice(0).forEach(function (r) { r(); }); }
   };
 }
 

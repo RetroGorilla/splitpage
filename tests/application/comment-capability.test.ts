@@ -5,7 +5,7 @@ import type { Capability, CapabilityPort } from "../../src/application/session/p
 import type { CellRewrite } from "../../src/application/commands/document-edit.ts";
 import { addCommentCommand, addReplyCommand, unwrapCommentAnchorCommand } from "../../src/application/commands/comments.ts";
 import { harness, rawScript, runConfined } from "./session-fakes.ts";
-import { viewOf } from "./plan-views.ts";
+import { docOf as viewOf } from "./plan-views.ts";
 import { createSessionCapabilities } from "../../src/application/session/capabilities.ts";
 
 const CLOCK = { nowIso: function () { return "2026-11-11T12:00:00.000Z"; } };

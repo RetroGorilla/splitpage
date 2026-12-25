@@ -17,7 +17,8 @@ import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration, pngDataUrl } from "../../core/migrate-ports.ts";
 import { once } from "node:events";
 import { Worker } from "node:worker_threads";
-import { deferred, fireDue, harness, mount, restoreVersion, settle } from "./drafts-harness.ts";
+import { startDrafts as mount } from "../../../src/application/recovery/drafts.ts";
+import { deferred, fireDue, harness, restoreVersion, settle } from "./drafts-harness.ts";
 import type { HeldWrite, TakenWire, Timer } from "./drafts-harness.ts";
 
 for (const stage of ["capture", "write"] as const) {

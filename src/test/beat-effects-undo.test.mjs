@@ -21,7 +21,7 @@ const { loadTestDocument } = await import("./_document.mjs");
 stubs.wireSession();
 
 function fresh() {
-  stubs.resetFanout({ noteEdit: true });
+  stubs.resetFanout();
   loadTestDocument(migrateRows({
     title: "Undo groups",
     rows: [

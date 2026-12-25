@@ -11,9 +11,6 @@ import { undoOwner } from "../bootstrap/wiring/undo.ts";
 import { startTestSession } from "./_session.mjs";
 import { appSessionDeps } from "./_app-session.mjs";
 import { loadTestDocument } from "./_document.mjs";
-const flushEdits = () => undoOwner().flush();
-const noteEdit = () => undoOwner().noteEdit();
-const noteRemoteChange = (next) => undoOwner().noteRemote(next);
 const redo = () => undoOwner().redo();
 const undo = () => undoOwner().undo();
 
@@ -28,14 +25,14 @@ const ownerOf = (list, name) => itemOf(currentDocument(), list, name).owner;
 const crew = () => currentDocument().people.map((p) => p.name);
 
 function commit() {
-  noteEdit();
-  flushEdits();
+  undoOwner().noteEdit();
+  undoOwner().flush();
 }
 
 function remote(mutate) {
   const next = clone(currentDocument());
   mutate(next);
-  noteRemoteChange(next);
+  undoOwner().noteRemote(next);
   loadTestDocument(next);
 }
 

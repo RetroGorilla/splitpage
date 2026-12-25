@@ -259,13 +259,9 @@ test("owner commands initialize, issue, list, revoke and delete a shared script"
       hostname: "127.0.0.1", port: ownerPort, path: "/api/scripts", method: "POST",
       headers: { ...create.headers, Authorization: `Bearer ${secret}`, "Content-Length": String(RELAY_MAX_PAYLOAD_BYTES + 1) },
       signal: t.signal
-    }, async response => {
-      try {
-        response.resume();
-        resolve({ status: response.statusCode, connection: response.headers.connection });
-      } catch (error) {
-        reject(error);
-      }
+    }, response => {
+      response.resume();
+      resolve({ status: response.statusCode, connection: response.headers.connection });
     });
     upload.on("error", reject);
     upload.flushHeaders();
@@ -328,9 +324,7 @@ test("rotating the management secret across relay restart rejects the retired se
   const kit = serverHarness(t);
   const state = kit.seed();
   const initialSecret = randomBytes(32).toString("base64url");
-  let replacementSecret = randomBytes(32).toString("base64url");
-  while (replacementSecret === initialSecret) replacementSecret = randomBytes(32).toString("base64url");
-  assert.equal(replacementSecret !== initialSecret, true, "replacement secret must differ from initial secret");
+  const replacementSecret = randomBytes(32).toString("base64url");
   kit.redact(initialSecret, replacementSecret);
 
   const picture = Buffer.concat([

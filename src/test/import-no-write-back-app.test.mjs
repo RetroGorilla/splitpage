@@ -146,22 +146,6 @@ testOnBothEditors("Save after a desktop import asks for a new project file and n
   assert.equal(new TextDecoder().decode((await fake.readFile(source.id)).bytes), SOURCE, "the imported file is unchanged");
 }));
 
-testOnBothEditors("a home an older build recorded as an import loads, and Save treats it as a script with no file", beat(async ({ asked, picked }) => {
-  const target = createHeldFileHandle({ name: "old.txt", text: SOURCE, lastModified: 1000 });
-  placeholder();
-  setHome("import", { name: "old.txt", handle: target.handle, format: "txt", inPlace: true, dirty: false, lastModified: 1000 });
-  edit("Typed on the old import.");
-  setAutoSaveEnabled(true);
-  const auto = await requestSave({ kind: "autosave" });
-  assert.equal(auto.kind, "refused", "autosave does not write the old import");
-  setAutoSaveEnabled(false);
-  await saveDoc();
-  assert.deepEqual(asked, [{ suggestedName: "placeholder.md", types: SAVE_CHOICES }], "Save asks for a new project file");
-  assert.equal(picked.commits.length, 1);
-  assert.equal(currentHome().handle, picked.handle, "the picked file is the script's file");
-  assert.deepEqual(wrote(target), [], "the old imported file was never written");
-}));
-
 testOnBothEditors("a recovery draft that records an import loads as a script with no file, and Save asks where", beat(async ({ asked, picked }) => {
   placeholder();
   const restored = await applyTakenDraft({

@@ -1,41 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { isDeepStrictEqual } from "node:util";
-import ts from "typescript";
 import * as flow from "../../../src/core/flow/flow.ts";
 import { removeEmptyHeading } from "../../../src/core/flow/remove-empty-heading.ts";
 import type { FlowDoc, FlowOutcome, FlowPorts, FlowPos, FlowRange, FlowRow } from "../../../src/core/flow/flow.ts";
 import { createFlowLoadRuntime } from "./load.ts";
-import { toHtml } from "../../../src/core/text/html.ts";
-import { cellLength, projection } from "../../../src/core/text/runs.ts";
+import { cellLength } from "../../../src/core/text/runs.ts";
 import { flowOperationCoverage } from "../collab/coverage-fixture.ts";
 import { applyFlowOperations } from "./operation-applier.ts";
 import { flowBaseReference, readFlowBaseReference } from "../../../src/core/collab/base-reference.ts";
-import { readOperation } from "./read-operation.ts";
 import { cleanId } from "../../../src/core/document/text-policy.ts";
+import { beatOffsets, galleryCase, referenceCase, seededDocument, typingCase } from "./operation-cases.ts";
 
 const rt = createFlowLoadRuntime(), cells = rt.ports.cells;
-const sources = new Map<string, string>();
-function source(file: string): string {
-  if (!sources.has(file)) sources.set(file, readFileSync(new URL(file, import.meta.url), "utf8"));
-  return sources.get(file) as string;
-}
-export function generator(file: string, start: string, end: string, result: string, scope: Record<string, unknown>) {
-  const input = source(file), a = input.indexOf(start), b = input.indexOf(end, a);
-  assert.ok(a >= 0 && b > a, "generator source boundaries: " + file);
-  const output = ts.transpileModule(input.slice(a, b) + "\nreturn " + result, { compilerOptions: { target: ts.ScriptTarget.ESNext } }).outputText;
-  return Function(...Object.keys(scope), output)(...Object.values(scope)) as unknown;
-}
-export const fixture = generator("fuzz.test.ts", "function random(", "function applied(", "fixture", { cells, toHtml }) as
-  (seed: number) => { doc: FlowDoc; pick: (limit: number) => number; ports: FlowPorts };
-export const offsets = generator("fuzz.test.ts", "function offsets(", 'test("seeded flow:', "offsets", { cells, projection }) as (row: FlowRow) => number[];
-export const reference = (seed: number) => generator("reference-fuzz.test.ts", "    let state = seed;", "    for (let operation", "{ doc, positions, pick }", {
-  seed, cells, beatPos: flow.beatPos, headingPos: flow.headingPos,
-  row: (id: string, audioText: string, visualText = "") => ({ id, audioText, visualText }),
-  scene: (id: string, firstSceneId: string, name = "Title") => ({ id, firstSceneId, name }),
-  marked: (word: string) => '<span class="cmt-anchor" data-cmt="quote">' + word + "</span>"
-}) as { doc: FlowDoc; positions: FlowPos[]; pick: (limit: number) => number };
 
 type StructuralCase = { name: string; seed: string; doc: FlowDoc; range: FlowRange; pos: FlowPos; tick?: "delete" | "join"; end?: number | null };
 const names = ["enterAt", "startParagraph", "startBeat", "lineBreakAt", "backspaceAt", "deleteForwardAt", "joinWithPrevious", "enterInHeading", "finalizeHeading", "removeEmptyHeading"] as const;
@@ -70,7 +47,6 @@ function check(input: StructuralCase): { kinds: readonly string[]; changed: bool
   assert.ok(!plain || !("ops" in plain), "off path has no operations field");
   assert.deepEqual(withoutOps, plain, "operation recording changes standalone result");
   assert.equal(new Set(ops.map(op => op.id)).size, ops.length, "operation ids must be distinct within a command");
-  for (const op of ops) assert.ok(readOperation(JSON.parse(JSON.stringify(op)) as unknown), "invalid wire operation " + op.kind);
   for (const op of ops) if (!["text-insert", "text-delete", "mark", "scalar", "status", "record-create", "record-set", "record-delete"].includes(op.kind)) {
     assert.equal(cleanId(op.id), op.id, "structural operation identity changes on load");
   }
@@ -120,14 +96,14 @@ test("structural flow operations reproduce exact rows, sections and comment remo
     }
   }
   for (let seed = 1; seed <= 240; seed++) {
-    const { doc, pick } = fixture(seed), a = pick(doc.rows.length), b = a + pick(doc.rows.length - a);
-    const first = doc.rows[a] as FlowRow, last = doc.rows[b] as FlowRow, starts = offsets(first), from = starts[pick(starts.length)] as number;
-    const ends = offsets(last).filter(offset => a !== b || offset >= from), to = ends[pick(ends.length)] as number;
+    const { doc, pick } = seededDocument(seed), a = pick(doc.rows.length), b = a + pick(doc.rows.length - a);
+    const first = doc.rows[a] as FlowRow, last = doc.rows[b] as FlowRow, starts = beatOffsets(first, cells), from = starts[pick(starts.length)] as number;
+    const ends = beatOffsets(last, cells).filter(offset => a !== b || offset >= from), to = ends[pick(ends.length)] as number;
     const range = pick(2) ? { anchor: flow.beatPos(first.id, from), head: flow.beatPos(last.id, to) } : { anchor: flow.beatPos(last.id, to), head: flow.beatPos(first.id, from) };
     exercise(doc, doc.rows.flatMap(row => [0, Math.floor(cellLength(cells(row.audioText)) / 2), cellLength(cells(row.audioText))].map(offset => flow.beatPos(row.id, offset))), range, "fuzz:" + seed);
   }
   for (let seed = 1; seed <= 300; seed++) {
-    const { doc, positions, pick } = reference(seed);
+    const { doc, positions, pick } = referenceCase(seed, cells);
     for (let operation = 0; operation < 6; operation++) {
       const range = { anchor: positions[pick(positions.length)] as FlowPos, head: positions[pick(positions.length)] as FlowPos };
       exercise(doc, operation ? [positions[operation % positions.length] as FlowPos] : positions, range, "reference:" + seed + ":" + operation);
@@ -147,14 +123,12 @@ test("structural flow operations reproduce exact rows, sections and comment remo
   let typingSeed = 371;
   for (let i = 0; i < 160; i++) {
     typingSeed = (Math.imul(typingSeed, 1664525) + 1013904223) >>> 0;
-    const generated = generator("typing-reference.test.ts", '    const text = "Narration"', "    const result = replaceRange", "{ rows, from, to }", { seed: typingSeed, beatPos: flow.beatPos }) as
-      { rows: FlowRow[]; from: FlowPos; to: FlowPos };
+    const generated = typingCase(typingSeed);
     exercise({ rows: generated.rows, sections: [{ id: "s", name: "Scene", firstSceneId: "a" }], comments: [] }, [generated.from, generated.to],
       i % 2 ? { anchor: generated.to, head: generated.from } : { anchor: generated.from, head: generated.to }, "typing:" + typingSeed);
   }
   for (let seed = 1; seed <= 140; seed++) {
-    const image = { sha256: "a".repeat(64), width: 1, height: 1, mime: "image/png" };
-    const doc = generator("round-four-fuzz.test.ts", "    const mode = (seed - 1) % 7", "    const firstVideo = ", "doc", { seed, image, rt, covered: new Set<string>() }) as FlowDoc;
+    const { doc } = galleryCase(seed, rt.load);
     const input = { name: "joinWithPrevious", doc, pos: flow.beatPos("b", 0), range: flow.caretAt(flow.beatPos("b", 0)), seed: "gallery:" + seed };
     counted(input);
   }

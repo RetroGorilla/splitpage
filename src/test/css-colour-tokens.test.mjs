@@ -14,7 +14,6 @@ const tokenBlocks = new Set([
   ':root:not([data-theme="light"]) .broll-panel, :root:not([data-theme="light"]) .broll-page',
   ':root[data-theme="dark"] .broll-panel, :root[data-theme="dark"] .broll-page'
 ]);
-const literalExceptions = [];
 
 function rawColours(text) {
   const failures = [];
@@ -22,8 +21,7 @@ function rawColours(text) {
     for (const { property, value } of rule.declarations) {
       if (property.startsWith("--") && tokenBlocks.has(rule.selector)) continue;
       for (const literal of colourLiterals(value)) {
-        const exception = literalExceptions.find((e) => e.selector === rule.selector && e.property === property && e.literal === literal && e.reason);
-        if (!exception) failures.push(`${rule.context.join(" | ")} ${rule.selector} | ${property}: ${literal}`);
+        failures.push(`${rule.context.join(" | ")} ${rule.selector} | ${property}: ${literal}`);
       }
     }
   }

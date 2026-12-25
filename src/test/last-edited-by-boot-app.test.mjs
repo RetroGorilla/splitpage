@@ -16,15 +16,12 @@ await bootApp(JSON.stringify({ schema: 2, title: "Mine", rows: [], rev: 5, lastE
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { promptForName } = await import("../bootstrap/wiring/title-chrome.ts");
 const { openCommentComposer, postComment, postReply, toggleReplyComposer } = await import("../features/comments/comments.ts");
-import { getSavedAuthorName as getSavedAuthorNameWith } from "../application/comment-author.ts";
+import { getSavedAuthorName } from "../application/comment-author.ts";
 import { getEditorName, preferences as commentPreferences } from "../bootstrap/wiring/preferences-owner.ts";
-function getSavedAuthorName() { return getSavedAuthorNameWith(commentPreferences()); }
 const { openSettings } = await import("../features/settings/settings.ts");
 const { render } = await import("../features/rows/render.ts");
 const { toastLastEditor } = await import("../bootstrap/wiring/history-panel.ts");
 import { historyOwner } from "../bootstrap/wiring/history.ts";
-const captureSnapshot = (...args) => historyOwner().captureSnapshot(...args);
-const getHistorySnapshot = (...args) => historyOwner().getHistorySnapshot(...args);
 const { loadTestDocument } = await import("./_document.mjs");
 
 after(closeApp);
@@ -74,7 +71,7 @@ test("a 30-character name with an emoji at the end keeps the whole emoji and sho
 test("getEditorName cuts a name saved before the cap to 30 characters", () => {
   localStorage.setItem(NAME_KEY, NAME_33);
   assert.equal(getEditorName(), NAME_33.slice(0, 30).trimEnd());
-  assert.equal(getSavedAuthorName(), NAME_33.slice(0, 30).trimEnd());
+  assert.equal(getSavedAuthorName(commentPreferences()), NAME_33.slice(0, 30).trimEnd());
   localStorage.setItem(NAME_KEY, "x".repeat(29) + GRIN + "tail");
   assert.equal(getEditorName(), NAME_30_EMOJI);
   localStorage.setItem(NAME_KEY, "Sam");
@@ -159,9 +156,9 @@ test("history captures the current cleaned editor name and the exact Anonymous f
     for (const [stored, expected] of [["  Sam  ", "Sam"], [NAME_33, NAME_33.slice(0, 30).trimEnd()], [null, "Anonymous"], [" ", "Anonymous"]]) {
       if (stored === null) localStorage.removeItem(NAME_KEY);
       else localStorage.setItem(NAME_KEY, stored);
-      const capture = captureSnapshot("Attribution", currentDocument());
+      const capture = historyOwner().captureSnapshot("Attribution", currentDocument());
       assert.ok(capture);
-      const snapshot = await getHistorySnapshot(capture);
+      const snapshot = await historyOwner().getHistorySnapshot(capture);
       assert.equal(snapshot.meta.by, expected);
       await capture.done;
     }

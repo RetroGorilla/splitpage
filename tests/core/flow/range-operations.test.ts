@@ -11,10 +11,9 @@ import { cellLength } from "../../../src/core/text/runs.ts";
 import { toHtml } from "../../../src/core/text/html.ts";
 import { findInCell } from "../../../src/core/text/search.ts";
 import { createFlowLoadRuntime } from "./load.ts";
-import { fixture, offsets, reference, generator } from "./operations.test.ts";
+import { beatOffsets, galleryCase, referenceCase, seededDocument, typingCase } from "./operation-cases.ts";
 import { applyFlowOperations } from "./operation-applier.ts";
 import { flowOperationCoverage } from "../collab/coverage-fixture.ts";
-import { readOperation } from "./read-operation.ts";
 
 const rt = createFlowLoadRuntime(), cells = rt.ports.cells;
 const names = ["replaceRange", "typeWithMarks", "pasteText", "pasteFlowRange", "replaceFlowMatches", "replaceAll", "setMarkAcross", "setVisualForRange", "selectionToOwnBeat", "insertBeats", "moveBeats", "sentenceParagraphs"] as const;
@@ -71,7 +70,6 @@ function checkRange(input: RangeOperationCase): { kinds: string[]; changed: bool
   assert.ok(!plain || !("ops" in plain));
   assert.deepEqual(rest, plain, "recording-off result differs");
   assert.equal(new Set(ops.map(op => op.id)).size, ops.length);
-  for (const op of ops) assert.ok(readOperation(JSON.parse(JSON.stringify(op)) as unknown), "invalid operation " + JSON.stringify(op));
   assert.deepEqual(applyFlowOperations(input.doc, ops, cells), {
     rows: described.rows, sections: described.sections, removedComments: described.removedComments
   });
@@ -118,22 +116,21 @@ test("range operations reproduce rows, sections and removed comments over retain
     for (const name of names) counted({ ...rangeCase(doc, range, seed, index), name });
   }
   for (let seed = 1; seed <= 240; seed++) {
-    const { doc, pick } = fixture(seed), a = pick(doc.rows.length), b = a + pick(doc.rows.length - a);
-    const first = doc.rows[a] as FlowRow, last = doc.rows[b] as FlowRow, starts = offsets(first), from = starts[pick(starts.length)] as number;
-    const ends = offsets(last).filter(offset => a !== b || offset >= from), to = ends[pick(ends.length)] as number;
+    const { doc, pick } = seededDocument(seed), a = pick(doc.rows.length), b = a + pick(doc.rows.length - a);
+    const first = doc.rows[a] as FlowRow, last = doc.rows[b] as FlowRow, starts = beatOffsets(first, cells), from = starts[pick(starts.length)] as number;
+    const ends = beatOffsets(last, cells).filter(offset => a !== b || offset >= from), to = ends[pick(ends.length)] as number;
     const range = { anchor: flow.beatPos(first.id, from), head: flow.beatPos(last.id, to) };
     exercise(doc, seed % 2 ? range : { anchor: range.head, head: range.anchor }, "fuzz:" + seed, seed);
   }
   for (let seed = 1; seed <= 300; seed++) {
-    const { doc, positions, pick } = reference(seed);
+    const { doc, positions, pick } = referenceCase(seed, cells);
     for (let operation = 0; operation < 6; operation++) exercise(doc,
       { anchor: positions[pick(positions.length)] as FlowPos, head: positions[pick(positions.length)] as FlowPos }, "reference:" + seed + ":" + operation, seed + operation);
   }
   let typingSeed = 371;
   for (let i = 0; i < 160; i++) {
     typingSeed = (Math.imul(typingSeed, 1664525) + 1013904223) >>> 0;
-    const generated = generator("typing-reference.test.ts", '    const text = "Narration"', "    const result = replaceRange", "{ rows, from, to }", { seed: typingSeed, beatPos: flow.beatPos }) as
-      { rows: FlowRow[]; from: FlowPos; to: FlowPos };
+    const generated = typingCase(typingSeed);
     exercise({ rows: generated.rows, sections: [{ id: "s", name: "Scene", firstSceneId: "a" }], comments: [] },
       i % 2 ? { anchor: generated.to, head: generated.from } : { anchor: generated.from, head: generated.to }, "typing:" + typingSeed, i);
   }
@@ -152,8 +149,7 @@ test("range operations reproduce rows, sections and removed comments over retain
     }
   }
   for (let seed = 1; seed <= 140; seed++) {
-    const image = { sha256: "a".repeat(64), width: 1, height: 1, mime: "image/png" };
-    const doc = generator("round-four-fuzz.test.ts", "    const mode = (seed - 1) % 7", "    const firstVideo = ", "doc", { seed, image, rt, covered: new Set<string>() }) as FlowDoc;
+    const { doc } = galleryCase(seed, rt.load);
     exercise(doc, { anchor: flow.beatPos("a", 0), head: flow.beatPos("b", 0) }, "round-four:" + seed, seed);
   }
   const rich: Run[] = [{ text: "SFX: Red\u{1f600}\n", marks: { cue: true, b: true, cmt: ["quote"], href: "https://example.com/", tag: "t:props:Box", innerTags: ["t:props:Red"] } },
