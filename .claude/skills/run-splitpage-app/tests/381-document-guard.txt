@@ -3,4 +3,10 @@ wait document.querySelectorAll('#rows .row').length > 0
 expect (window.__splitpageGuardRun === true) === /[?&]document-guard=1(&|$)/.test(location.search)
 expect window.__documentGuardTest.on() === (window.__splitpageGuardRun === true)
 expect window.__documentGuardTest.viewed() === (window.__splitpageGuardRun === true)
-expect JSON.stringify(window.__documentGuardTest.writes().map(function (threw) { return threw === (window.__splitpageGuardRun === true); })) == [true,true,true,true]
+# why: the native editor's document is frozen, so assigning its rows' length throws with the guard off too
+expect JSON.stringify(window.__documentGuardTest.writes()) === JSON.stringify(window.__splitpageGuardRun === true ? [true,true,true,true] : [false,true,false,false])
+# why: the old engine's document can change, so there the guard is all that refuses a write
+open /index.html?solo-format4=0
+wait document.querySelectorAll('#rows .row').length > 0
+expect window.__documentGuardTest.viewed() === (window.__splitpageGuardRun === true)
+expect window.__documentGuardTest.writes().join() === [1,2,3,4].map(function () { return window.__splitpageGuardRun === true; }).join()

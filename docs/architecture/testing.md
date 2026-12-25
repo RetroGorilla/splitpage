@@ -352,6 +352,11 @@ the guard.
   one per raw object in a `WeakMap`, so the same object always gives the same
   view and identity comparisons among views behave as among raw objects. A
   view is a `Proxy`, so `structuredClone` and `postMessage` refuse it.
+- **A frozen document.** The native editor's document is frozen all the way
+  down. A `Proxy` must hand out a frozen property's real value, so only the
+  top object is a view there, and the freeze refuses a write below it: an
+  assignment throws a plain `TypeError` that the driver's check does not see,
+  and `Reflect.set` returns `false`.
 - **No view reaches the session.** The bridge unwraps what it is handed
   (a replacement through `liveDocumentPort`, a disk, recovery, merged or
   reloaded document, a merge base) and, after each command, stamp, replay or
@@ -370,8 +375,9 @@ the guard.
   every suite that asserted anything with one more check: no console line
   names a `DocumentWriteError`, whether the app caught it or not.
   `381-document-guard.txt` checks, in either mode, that the flag reaches the
-  page exactly in a guard run and that writes through the view are refused
-  exactly then. The full browser run passes with the guard on; it can run
+  page exactly in a guard run; that on the old engine writes through the view
+  are refused exactly then; and that on the native editor they are refused in
+  a guard run. The full browser run must pass with the guard on; it can run
   together with `SPLITPAGE_FREEZE_CACHES=1`.
 - **What it does not cover.** A write through `heldDocument()`, which hands
   out the raw document for the session's own ports; the suites' `__splitpageFormats.state()` hook, which

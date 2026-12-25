@@ -36,7 +36,8 @@ export function mountDocumentIdentityOwner(ports: DocumentIdentityPorts = docume
       if (!view) throw new Error("There is no document to probe");
       return [
         function () { Reflect.set(view, "title", view.title); },
-        function () { Reflect.set(view.rows, "length", view.rows.length); },
+        // why: the native editor's rows are frozen, where Reflect.set reports a refusal without throwing
+        function () { const rows = view.rows as unknown[], count = rows.length; rows.length = count; },
         function () { Reflect.deleteProperty(view, "documentGuardProbe"); },
         function () { Reflect.defineProperty(view, "title", { value: view.title }); }
       ].map(function (write) {
