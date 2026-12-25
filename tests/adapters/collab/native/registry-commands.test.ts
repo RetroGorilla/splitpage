@@ -234,41 +234,6 @@ test("prop commands reject accessors before a getter can write to the shot", () 
   });
 });
 
-test("registry operations obey full admission and all refuse at the ceiling", () => {
-  const seed = registrySession();
-  assert.equal(seed.commands.changeRegistry({ kind: "remove", collection: "tags", ids: ["t_case"] }).kind, "written");
-  const state = seed.encodeState();
-  seed.close();
-  const changes: readonly NativeRegistryChange[] = [
-    { kind: "create", collection: "people", fields: { name: "New" } },
-    { kind: "create", collection: "tags", fields: { cat: "prop", name: "New" } },
-    { kind: "create", collection: "shots", fields: { name: "New" } },
-    { kind: "set", collection: "tags", ids: ["t_lamp"], fields: { notes: "New" } },
-    { kind: "updateTags", tags: [{ cat: "prop", name: "New" }], fields: { status: "have" } },
-    { kind: "cycleTagStatus", ids: ["t_lamp"] },
-    { kind: "move", collection: "people", id: "p1", before: null },
-    { kind: "addProp", id: "bs1", prop: "New" },
-    { kind: "gear", names: ["Drone", "New"] },
-    { kind: "remove", collection: "tags", ids: ["t_rope"] },
-    { kind: "restore", collection: "tags", ids: ["t_case"] },
-    { kind: "removeProp", id: "bs1", prop: "t_lamp" }
-  ];
-  for (const ceiling of [false, true]) for (const change of changes) {
-    const session = openNativeSession({ kind: "state", state }, {
-      actor: "Writer", sanitize: String, sizeLimit: ceiling ? Math.floor(state.byteLength / 2) : state.byteLength, sizeCeilingRatio: ceiling ? 1.05 : 3
-    });
-    try {
-      assert.equal(session.size, "full");
-      const before = session.encodeState(), result = session.commands.changeRegistry(change);
-      if (!ceiling && ["remove", "restore", "removeProp"].includes(change.kind)) assert.equal(result.kind, "written", change.kind);
-      else {
-        assert.deepEqual(result, { kind: "refused", reason: "full" }, change.kind);
-        assert.deepEqual(session.encodeState(), before, change.kind);
-      }
-    } finally { session.close(); }
-  }
-});
-
 test("missing and damaged stored inputs refuse a whole registry command", () => {
   const script = convertedScript(registrySource());
   try {

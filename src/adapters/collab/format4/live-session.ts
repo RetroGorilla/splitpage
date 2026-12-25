@@ -27,7 +27,6 @@ import { headingLine } from "../../../core/text/edits.ts";
 import { cellLength, projection } from "../../../core/text/runs.ts";
 import { useNativeWriterClientId } from "../native/client-id.ts";
 import { renameNativeHeading } from "../native/heading-commands.ts";
-import { galleryContentAdded } from "../native/record-commands.ts";
 import { followNativeShotNames, updateShotNamesAfterReplace } from "../native/broll-names.ts";
 import { planNativeSavedRecords } from "../native/saved-records.ts";
 import { nativeBusy, nativeCallbackGuard } from "../native/script.ts";
@@ -59,8 +58,8 @@ type LiveScript = StrandEditingScript & { engine: Format4Session; standalone: bo
 const written = { kind: "written" } as const, unchanged = { kind: "unchanged" } as const;
 const refused = <T extends string>(reason: T) => ({ kind: "refused", reason } as const);
 
-function available(script: LiveScript, adds = true) {
-  const reason = nativeAvailability(script) ?? script.sizeRefusal?.(adds);
+function available(script: LiveScript) {
+  const reason = nativeAvailability(script);
   if (reason) return refused(reason);
   script.prepareWrite?.();
   return null;
@@ -167,7 +166,7 @@ const edits: SessionEdits<LiveScript> = {
   },
   unjoinNativeRow: script => available(script) ?? refused("missing"),
   removeNativeRows(script, ids) {
-    const denied = available(script, false);
+    const denied = available(script);
     if (denied) return denied;
     if (!ids.length || new Set(ids).size !== ids.length || ids.some(id => !script.reader.hasBeatMarker(id))) return refused("missing");
     const result = writeFlow(script.engine, script, { order: [], create: [], paragraphs: [], stamped: [],
@@ -216,7 +215,7 @@ const edits: SessionEdits<LiveScript> = {
   },
   renameNativeHeading,
   removeNativeHeading(script, id) {
-    const denied = available(script, false);
+    const denied = available(script);
     if (denied) return denied;
     const first = script.standalone ? scenesInOrder(script.reader.document())?.find(scene => scene.id === id)?.firstSceneId : undefined;
     return removeHeading(script.engine, id, first) ? written : refused("missing");
@@ -249,10 +248,10 @@ const edits: SessionEdits<LiveScript> = {
   setNativeField(script, target, value) {
     const before = target.kind === "gallery" ? script.reader.row(target.id)?.fields : undefined;
     const stamp = script.standalone ? { at: new Date().toISOString(), by: script.actor() } : undefined;
-    return available(script, target.kind !== "gallery" || galleryContentAdded(before, value)) ??
+    return available(script) ??
       changeField(script.engine, target, value, false, before, script.standalone, stamp);
   },
-  clearNativeField: (script, target) => available(script, false) ??
+  clearNativeField: (script, target) => available(script) ??
     changeField(script.engine, target, undefined, true, undefined, script.standalone,
       script.standalone ? { at: new Date().toISOString(), by: script.actor() } : undefined)
 };
@@ -535,7 +534,7 @@ function standaloneWrites(script: LiveScript) {
 
 export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { kind: "empty" }> | { kind: "loaded"; doc: Y.Doc }, options: NativeSessionOptions,
   standalone?: (writes: Format4StandaloneWrites) => void) {
-  return openEditingSession<LiveScript>(options, sizeRefusal => {
+  return openEditingSession<LiveScript>(options, () => {
     const engine = source.kind === "loaded" ? attachFormat4Session(source.doc, declareFormat4Roots(source.doc))
       : source.kind === "document" ? startFormat4Document(source.document, source.conversion.cells) : createFormat4Session(source.state);
     const { doc, roots, undoManager } = engine;
@@ -558,12 +557,12 @@ export function openFormat4LiveSession(source: Exclude<NativeSessionSource, { ki
           }
         }),
         shotsNamed: ids => { standaloneState?.shotsNamed(ids); },
-        engine, standalone: !!standalone, actor: () => currentActor(options.actor), doc, roots, origin: LOCAL, sizeRefusal, busy: () => nativeBusy(doc), closed: isClosed,
+        engine, standalone: !!standalone, actor: () => currentActor(options.actor), doc, roots, origin: LOCAL, busy: () => nativeBusy(doc), closed: isClosed,
         guardSharedCallback: nativeCallbackGuard(doc), close: () => { closed = true; },
         keepCueItems: cueItems(engine, () => script.reader.rows()),
         followCommentCopies: range => followCommentCopies(engine, range),
         ...liveReader(engine, isClosed, standalone && source.kind === "document" ? source.document : undefined),
-        mendNarration: id => { if (!sizeRefusal(true)) mendNarration(engine, id); },
+        mendNarration: id => { mendNarration(engine, id); },
         removedBeat: id => get(engine, beatKey(id), "removed") === true && !get(engine, beatKey(id), "archived"),
         isStoredScript: () => roots.meta.get("title") instanceof Y.Text && !!script.reader.document().docId
       };

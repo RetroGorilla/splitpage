@@ -67,28 +67,8 @@ function changeGallery(script: NativeScript, id: string, record: Y.Map<unknown>,
   return RECORD_WRITTEN;
 }
 
-function galleryContents(gallery: Readonly<Record<string, unknown>>): readonly unknown[] {
-  return rowSlots(gallery).flatMap(slot => [
-    ...(slot.ref ? [[slot.annotation?.imageRef ?? slot.ref, slot.name]] : []),
-    ...(slot.annotation ? [[slot.ref, slot.annotation.marks]] : []),
-    ...slot.links
-  ]);
-}
-
 function storedGallery(record: Y.Map<unknown>): Readonly<Record<string, unknown>> | null {
   return record.has(NATIVE_GALLERY_KEY) ? readNativeGallery(record.get(NATIVE_GALLERY_KEY)) : { imageRef: null };
-}
-
-function addsGalleryContent(script: NativeScript, id: string, after: unknown): boolean {
-  const record = nativeLiveBeatRecord(script, id);
-  const before = script.galleryOwnership ? script.reader.row(id)?.fields : record && storedGallery(record);
-  return galleryContentAdded(before, after);
-}
-
-export function galleryContentAdded(before: Readonly<Record<string, unknown>> | null | undefined, after: unknown) {
-  if (!before || !recordBag(after) || sameNativeValue(before, after)) return false;
-  const previous = galleryContents(before), remaining = galleryContents(after);
-  return remaining.length >= previous.length || remaining.some(item => !previous.some(old => sameNativeValue(item, old)));
 }
 
 function replaceGallery(script: NativeScript, id: string, value: unknown): NativeRecordOutcome {
@@ -236,7 +216,7 @@ function changeField(script: NativeScript, target: NativeFieldTarget, value: unk
     if (!record.has(key)) return RECORD_UNCHANGED;
     record.delete(key);
     return RECORD_WRITTEN;
-  }, input => !clear && (input?.kind !== "gallery" || addsGalleryContent(script, input.id, input.copied)));
+  });
 }
 
 export function setNativeField(script: NativeScript, target: NativeFieldTarget, value: unknown): NativeRecordOutcome {

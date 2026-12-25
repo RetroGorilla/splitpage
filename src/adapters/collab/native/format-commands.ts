@@ -169,7 +169,7 @@ export function formatNativeText(script: NativeEditingScript, range: NativeTextR
     const live = nativeLiveRange(script, snapshot);
     if (typeof live === "string") return refused(live);
     return planMark(script, live.pieces, checked)?.() ?? UNCHANGED;
-  }, refused);
+  });
 }
 
 export function formatNativeJoinedText(script: NativeEditingScript, row: string, visual: boolean, from: number, to: number,
@@ -185,7 +185,7 @@ export function formatNativeJoinedText(script: NativeEditingScript, row: string,
     const on = mark === "link" || pieces.some(piece => nativeRangeUnits(piece.items, piece.from - piece.start,
       piece.until - piece.start, checked.key, checked.carry).lacking > 0);
     return planMark(script, pieces, on ? checked : { ...checked, on: false })?.() ?? UNCHANGED;
-  }, refused);
+  });
 }
 
 export function formatNativeCue(script: NativeEditingScript, beat: string, offset: number): NativeFormatOutcome {
@@ -199,7 +199,7 @@ export function formatNativeCue(script: NativeEditingScript, beat: string, offse
     if (!span || offset > span.to) return UNCHANGED;
     const pieces = script.reader.narrationPieces(beat, span.from, span.to);
     return planMark(script, pieces, { key: "cue", on: true, carry: { cue: true }, family: null, tag: null })?.() ?? UNCHANGED;
-  }, refused);
+  });
 }
 
 function writeLabel(script: NativeEditingScript, cat: TagCategoryId, name: string, like: string, write: () => void): NativeRecordOutcome {
@@ -221,8 +221,6 @@ export function completeNativeTypedTag(script: NativeEditingScript, beat: string
   if (unavailable) return refuseRecord(unavailable);
   return withNativeCommand(script, () => {
     const input = copyArgument(() => ({ ...label }));
-    const size = script.sizeRefusal?.(true);
-    if (size) return refuseRecord(size);
     if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
     if (!input) return refuseRecord("value");
     const { cat, name, words } = input.value;
@@ -283,8 +281,6 @@ export function labelNativeVisual(script: NativeEditingScript, range: NativeText
   if (unavailable) return refuseRecord(unavailable);
   return withNativeCommand(script, () => {
     const snapshot = nativeRangeSnapshot(range), input = copyArgument(() => ({ ...label }));
-    const size = script.sizeRefusal?.(true);
-    if (size) return refuseRecord(size);
     if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
     if (!snapshot || snapshot.target.cell !== "visual") return refuseRecord("range");
     if (!input) return refuseRecord("value");
@@ -501,8 +497,6 @@ export function changeNativeTag(script: NativeEditingScript, target: NativeTextT
   if (unavailable) return refuseRecord(unavailable);
   return withNativeCommand(script, () => {
     const input = copyArgument(() => ({ target: { ...target }, change: { ...change } }));
-    const size = script.sizeRefusal?.(true);
-    if (size) return refuseRecord(size);
     if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
     const { beat, cell } = input?.value.target ?? {};
     if (typeof beat !== "string" || cell !== "visual" && cell !== "narration") return refuseRecord("range");

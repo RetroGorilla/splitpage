@@ -30,7 +30,7 @@ import { prepareNativeRuns, writeNativeRuns } from "./inline.ts";
 import type { TagPlaceRef } from "../../../application/commands/registry-editor.ts";
 import type { TagRenameOccurrence } from "../../../application/commands/tag-rewrites.ts";
 import { NATIVE_SHOT_PROPS, OBSOLETE_SHOT_PROPS, newNativeShotProps } from "./shot-props.ts";
-import { encodeNativeEditStamp, nativeWriteAvailability, writeNativeEditStamp } from "./text-commands.ts";
+import { encodeNativeEditStamp, nativeAvailability, writeNativeEditStamp } from "./text-commands.ts";
 import type { NativeEditStamp } from "./text-commands.ts";
 import { decodeNativeValue, encodeNativeValue, mintNativeId, mintNativeTagId, nativeFieldKey, recordBag, sameNativeValue } from "./values.ts";
 import { NATIVE_TAG_COPIED, NATIVE_TAG_FIELDS, nativeTagAlternativesKey, nativeTagCounter, nativeTagCounterKey, nativeTagFields, storedNativeTagAlternatives } from "./tag-fields.ts";
@@ -215,7 +215,7 @@ function deleteNativeBrollBreak(text: Y.Text, items: readonly NativeDeltaItem[],
 
 export function closeNativeBroll(script: NativeEditingScript, beat: string, stamp?: NativeEditStamp, keepsRedo = false,
   requested?: { readonly id: string; readonly ordinal: number; readonly name: string }): NativeRecordOutcome {
-  const unavailable = nativeWriteAvailability(script);
+  const unavailable = nativeAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
   return withNativeCommand(script, () => {
     const encoded = encodeNativeEditStamp(stamp);
@@ -1125,13 +1125,10 @@ export function typeNativeTagField(script: NativeEditingScript, change: NativeTa
 }
 
 export function changeNativeRegistry(script: NativeEditingScript, change: NativeRegistryChange, beforeWrite?: () => void, alongside: readonly Write[] = []): Result {
-  const unavailable = nativeWriteAvailability(script);
+  const unavailable = nativeAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
   return withNativeCommand(script, () => {
     const input = copyArgument(() => copyRegistryChange(change))?.value;
-    const size = script.sizeRefusal?.(recordBag(input) && input.kind !== "remove" && input.kind !== "restore" && input.kind !== "removeProp"
-      && input.kind !== "untag" && input.kind !== "untagPlace");
-    if (size) return refuseRecord(size);
     if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
     if (!recordBag(input)) return refuseRecord("value");
     const entries: Write[] = [], plan = applyChange(script, input, entries);

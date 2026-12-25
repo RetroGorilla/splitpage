@@ -14,7 +14,7 @@ import { copyArgument, copyRecordValue, nativeRecordId, RECORD_UNCHANGED, refuse
 import type { NativeRecordOutcome } from "./record-values.ts";
 import { withNativeCommand } from "./script.ts";
 import type { NativeEditingScript } from "./script.ts";
-import { nativeWriteAvailability } from "./text-commands.ts";
+import { nativeAvailability } from "./text-commands.ts";
 import { decodeNativeValue, encodeNativeValue, mintNativeId, recordBag, sameNativeValue } from "./values.ts";
 
 export type NativePackagingChange =
@@ -189,12 +189,10 @@ function plan(script: NativeEditingScript, input: Input, before: Packaging | und
 }
 
 export function changeNativePackaging(script: NativeEditingScript, change: NativePackagingChange, alongside: readonly Write[] = []): Result {
-  const unavailable = nativeWriteAvailability(script);
+  const unavailable = nativeAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
   return withNativeCommand(script, () => {
     const input = copyArgument(() => copyRecordValue(change, "data"))?.value;
-    const size = script.sizeRefusal?.(recordBag(input) && !REMOVALS.has(String(input.kind)));
-    if (size) return refuseRecord(size);
     if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");
     if (!recordBag(input) || !(String(input.kind) in CREATES || String(input.kind) in TARGETS)) return refuseRecord("value");
     const target = TARGETS[String(input.kind)];

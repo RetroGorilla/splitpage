@@ -1,7 +1,7 @@
 import * as Y from "yjs";
 import { nativeAdjacentPlacement } from "./insert-commands.ts";
 import { nativeRankBetween } from "./rank.ts";
-import { nativeAvailability, nativeLiveRange, nativeRangeSnapshot, nativeWriteAvailability } from "./text-commands.ts";
+import { nativeAvailability, nativeLiveRange, nativeRangeSnapshot } from "./text-commands.ts";
 import type { NativeRefusal, NativeTextRange } from "./text-commands.ts";
 import { transactNativeCommand, transactPreparedNativeCommand } from "./script.ts";
 import type { NativeScript, NativeEditingScript } from "./script.ts";
@@ -75,7 +75,7 @@ export function createNativeHeading(script: NativeScript, at: NativeTextRange, i
     if (typeof plan === "string") return refused(plan);
     writeNativeHeading(script, plan);
     return WRITTEN;
-  }, refused);
+  });
 }
 
 export function renameNativeHeading(script: NativeEditingScript, range: NativeTextRange, name: string, beforeWrite?: () => void): NativeHeadingOutcome {
@@ -91,11 +91,11 @@ export function renameNativeHeading(script: NativeEditingScript, range: NativeTe
     if (name.length) live.text.insert(live.from, name, {});
     if (live.until > live.from) live.text.delete(live.from + name.length, live.until - live.from);
     return WRITTEN;
-  }, refused, () => name !== "");
+  });
 }
 
 function markHeading(script: NativeScript, id: string, removed: boolean): NativeHeadingOutcome {
-  const unavailable = nativeWriteAvailability(script);
+  const unavailable = nativeAvailability(script);
   if (unavailable) return refused(unavailable);
   return transactNativeCommand(script, () => {
     if (!nativeWellFormed(id) || !id) return refused("missing");
