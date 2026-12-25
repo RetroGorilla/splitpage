@@ -20,7 +20,8 @@ import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { enterSharedSession } from "../bootstrap/wiring/shared-session.ts";
 import { bindNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
-import { leaveToStandby, nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
+import { nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
+import { beforeInput, cleanSession, compose } from "./_native-input.mjs";
 import { Doc, encodeStateAsUpdate } from "yjs";
 import { breakUndoGroup } from "../bootstrap/wiring/undo.ts";
 import { mountNativeSharedInput } from "../bootstrap/wiring/native-shared-input.ts";
@@ -46,28 +47,12 @@ const app = (index = 0) => hook.read().app.rows[index].audioText;
 const peer = (index = 0) => hook.read().peer.rows[index].audioText;
 const flushed = () => delay(55);
 
-function cleanSession() {
-  leaveToStandby(() => hook.leave());
-}
-
-function beforeInput(target, inputType, data, extra = {}) {
-  const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType, data, ...extra });
-  target.dispatchEvent(event);
-  return event.defaultPrevented;
-}
-
 function deleteIn(target, host, from, to, direction = "Backward") {
   const start = posToDom(host, from), end = posToDom(host, to), range = document.createRange();
   range.setStart(start.node, start.offset);
   range.setEnd(end.node, end.offset);
   const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "deleteContent" + direction });
   Object.defineProperty(event, "getTargetRanges", { value: () => [range] });
-  target.dispatchEvent(event);
-  return event.defaultPrevented;
-}
-
-function compose(target, type, data) {
-  const event = new window.CompositionEvent("composition" + type, { bubbles: true, cancelable: true, data });
   target.dispatchEvent(event);
   return event.defaultPrevented;
 }

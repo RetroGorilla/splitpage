@@ -1,6 +1,7 @@
 ﻿import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { typePQ } from "./_split-peer.mjs";
 import { trackGlobalListeners } from "./_global-listener-inventory.mjs";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
@@ -128,14 +129,7 @@ async function enter(t, order) {
     } finally { peer.close(); }
   });
   writer.closeWriter();
-  const incoming = [];
-  const stop = peer.subscribeLocalUpdates(bytes => incoming.push(bytes));
-  for (const [offset, value] of [[0, "P"], [1, "Q"]]) {
-    const anchored = peer.commands.anchorText({ beat: "r2", cell: "narration" }, offset);
-    assert.equal(anchored.kind, "anchored");
-    assert.equal(peer.commands.typeText(anchored.range, value, {}).kind, "written");
-  }
-  stop();
+  const incoming = typePQ(peer);
   assert.equal(incoming.length, 2);
   assert.deepEqual(rows(app()), [["r1", "abcdef", "abcdef"], ["r2", "other", "other"]]);
   for (const bytes of order === "reverse" ? incoming.toReversed() : incoming) {

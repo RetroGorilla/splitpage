@@ -2,6 +2,7 @@ import "./_legacy-solo.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { beforeInput } from "./_native-input.mjs";
 import { adoptReplacement, currentCapabilities, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { createSessionCapabilities } from "../application/session/capabilities.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
@@ -28,12 +29,6 @@ const emptyInput = () => document.querySelector(".empty-script-input");
 const addBarBtn = () => document.querySelector('.add-row-bar [data-action="add-row"]');
 const firstRowBtn = () => document.querySelector('.empty-state [data-action="add-row"]');
 const audioCell = id => document.querySelector(`#rows .cell-editable[data-id="${id}"][data-field="audioText"]`);
-
-function beforeInput(target, inputType, data = null, options = {}) {
-  const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType, data, ...options });
-  target.dispatchEvent(event);
-  return event.defaultPrevented;
-}
 
 function pressKey(target, key, options = {}) {
   const event = new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key, ...options });

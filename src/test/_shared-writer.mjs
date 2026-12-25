@@ -121,6 +121,11 @@ export function send(from, to) {
   assert.equal(applyNativePeerUpdate(to, from.encodeState()), true);
 }
 
+export function written(result) {
+  assert.equal(result.kind, "written");
+  return result;
+}
+
 export async function agree(f) {
   send(f.peer, f.native);
   send(f.native, f.peer);

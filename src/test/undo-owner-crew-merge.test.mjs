@@ -14,17 +14,14 @@ import { startTestSession } from "./_session.mjs";
 import { appSessionDeps } from "./_app-session.mjs";
 import { loadTestDocument } from "./_document.mjs";
 import { prng as rng } from "./_paste-gen.mjs";
+import { clone, commit, dangling, person, remote as remoteCrew, tag } from "./_crew-undo.mjs";
 const flushEdits = () => undoOwner().flush();
-const noteEdit = () => undoOwner().noteEdit();
 const noteRemoteChange = (next) => undoOwner().noteRemote(next);
 const redo = () => undoOwner().redo();
 const undo = () => undoOwner().undo();
 
 startTestSession(appSessionDeps());
 
-const clone = (v) => JSON.parse(JSON.stringify(v));
-const person = (id, name) => ({ id, name });
-const tag = (id, name, owner) => ({ id, cat: "prop", name, owner: owner || "", notes: "", status: "needed" });
 const shot = (id, name, owner) => ({ id, name, owner: owner || "" });
 const ownerOf = (list, name) => (list.find((e) => e.name === name) || {}).owner;
 
@@ -38,28 +35,10 @@ function boot(names) {
   loadTestDocument(opening);
 }
 
-function commit() {
-  noteEdit();
-  flushEdits();
-}
-
 function removePerson(id) {
   currentDocument().people = currentDocument().people.filter((p) => p.id !== id);
   [].concat(currentDocument().productionTags, currentDocument().brollShots).forEach((e) => { if (e.owner === id) e.owner = ""; });
   commit();
-}
-
-function remoteCrew(mutate) {
-  const next = clone(currentDocument());
-  mutate(next);
-  noteRemoteChange(next);
-  loadTestDocument(next);
-}
-
-function dangling() {
-  const ids = new Set(currentDocument().people.map((p) => p.id));
-  return [].concat(currentDocument().productionTags, currentDocument().brollShots)
-    .filter((e) => e.owner && !ids.has(e.owner)).map((e) => e.name + ":" + e.owner);
 }
 
 test("owner-picker assignment round trips after an incoming person removal (#529)", () => {

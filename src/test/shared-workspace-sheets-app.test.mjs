@@ -1,9 +1,9 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { sharedAppPorts } from "./_shared-app-ports.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
-import { fromHtml } from "../bootstrap/richtext.ts";
-import { adoptReplacement, currentCapabilities, currentDocument, sharedRecoverySession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { adoptReplacement, currentDocument, sharedRecoverySession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
 import { enterNativeShared } from "../../tests/bootstrap/native-entry-switch-support.ts";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
@@ -11,8 +11,6 @@ import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { sanitizeHtml } from "../bootstrap/richtext.ts";
 import { documentTransitions, openDocument } from "../bootstrap/wiring/transition-owners.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
-import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
-import { openingStatus } from "../bootstrap/wiring/ports/transitions.ts";
 import { closeWorkspace, openWorkspace, openWorkspaceInspector, workspaceScopePort } from "../bootstrap/wiring/ports/workspace.ts";
 
 window.Element.prototype.scrollBy = () => {};
@@ -48,16 +46,7 @@ function standalone() {
 
 async function enter(t) {
   const show = t.mock.method(notices, "show", () => {});
-  const capabilities = currentCapabilities(), errors = [];
-  let serial = 0;
-  const ports = {
-    opening: openingStatus, commandRefused: sharedCommandRefusalNotice(notices),
-    refusal: () => null, settle: () => {}, detach: () => {},
-    bindings: { enter: () => {}, settle: () => null, leave: () => {} },
-    common: { edit: capabilities.edit, comment: capabilities.edit }, standalone: capabilities, migrate: migrateRows,
-    docId: () => "d" + String(++serial).padStart(32, "0"), editor: () => "Editor", structure: { cells: fromHtml },
-    report: error => errors.push(error), timers: { now: Date.now, start: setTimeout, stop: clearTimeout }, now: Date.now
-  };
+  const { ports, errors } = sharedAppPorts();
   const native = await enterNativeShared(ports);
   t.after(() => {
     if (sharedSession()) assert.deepEqual(leaveRunningSharedSession(), { ok: true });

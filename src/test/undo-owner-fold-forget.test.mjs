@@ -12,36 +12,16 @@ import { startTestSession } from "./_session.mjs";
 import { appSessionDeps } from "./_app-session.mjs";
 import { loadTestDocument } from "./_document.mjs";
 import { prng as rng } from "./_paste-gen.mjs";
+import { clone, commit, dangling, person, remote, tag } from "./_crew-undo.mjs";
 const redo = () => undoOwner().redo();
 const undo = () => undoOwner().undo();
 
 startTestSession(appSessionDeps());
 
-const clone = (v) => JSON.parse(JSON.stringify(v));
-const person = (id, name) => ({ id, name });
-const tag = (id, name, owner) => ({ id, cat: "prop", name, owner: owner || "", notes: "", status: "needed" });
 const shot = (id, name, owner) => ({ id, name, owner: owner || "", notes: "" });
 const itemOf = (st, list, name) => st[list].find((e) => e.name === name);
 const ownerOf = (list, name) => itemOf(currentDocument(), list, name).owner;
 const crew = () => currentDocument().people.map((p) => p.name);
-
-function commit() {
-  undoOwner().noteEdit();
-  undoOwner().flush();
-}
-
-function remote(mutate) {
-  const next = clone(currentDocument());
-  mutate(next);
-  undoOwner().noteRemote(next);
-  loadTestDocument(next);
-}
-
-function dangling() {
-  const ids = new Set(currentDocument().people.map((p) => p.id));
-  return [].concat(currentDocument().productionTags, currentDocument().brollShots)
-    .filter((e) => e.owner && !ids.has(e.owner)).map((e) => e.name + ":" + e.owner);
-}
 
 function foldedCrewEntry(list) {
   const opening = migrateRows({ schema: 2, title: "Crew", comments: [], rows: [

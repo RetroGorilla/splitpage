@@ -1,5 +1,5 @@
 import "./_dom.mjs";
-import "./_preferences-started.mjs";
+import { saveAuthorName } from "./_preferences-started.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { archiveAt } from "../core/document/archive.ts";
@@ -10,9 +10,6 @@ import { mergeBrollShots, mergePeople, mergeProductionTags } from "../core/merge
 import { mergeStates } from "../bootstrap/wiring/document-merge.ts";
 import "./_merge-started.mjs";
 
-import { saveAuthorName as saveAuthorNameWith } from "../application/comment-author.ts";
-import { preferences as commentPreferences } from "../bootstrap/wiring/preferences-owner.ts";
-function saveAuthorName(name) { saveAuthorNameWith(commentPreferences(), name); }
 import {
   FIXED_ISO, assertGolden, freezeClockAndRandom, goldenNames, goldenText, jsonCopy, maskTokens, readGolden, goldenUpdating
 } from "./golden-helpers.mjs";
