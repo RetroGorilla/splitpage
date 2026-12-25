@@ -3502,6 +3502,8 @@ async function caseShareScript(target, fixturesDir) {
     SPLITPAGE_DEPLOYMENT_ID: "desktop-smoke", SPLITPAGE_MANAGEMENT_SECRET: secret
   });
   let app, setup, second, guest, restarted, legacy;
+  const launched = [];
+  const launch = async options => { const client = await launchApp(target, options); launched.push(client); return client; };
   const password = "Desktop share " + crypto.randomUUID();
   const rotatedPassword = "Desktop restart " + crypto.randomUUID();
   const copyPath = path.join(fixturesDir, "shared-export.splitpage");
@@ -3588,7 +3590,7 @@ async function caseShareScript(target, fixturesDir) {
     const port = await started;
     if (typeof port !== "number") throw new Error("The test relay did not report its port.");
     const address = "http://127.0.0.1:" + port;
-    app = await launchApp(target, { label: "share-script", fixtures: [fixture], dialogs: [copyPath, "cancel", "confirm"] });
+    app = await launch({ label: "share-script", fixtures: [fixture], dialogs: [copyPath, "cancel", "confirm"] });
     const { cdp } = app;
     await waitForRows(cdp);
     await poll(cdp, "window.__splitpageFormats.state().title === 'Sharing fixture'");
@@ -3673,7 +3675,7 @@ async function caseShareScript(target, fixturesDir) {
     const legacyPath = path.join(fixturesDir, "legacy-source.html");
     const legacyBytes = '<!doctype html><script id="state-data" type="application/json">' + original.toString("utf8") + '</script>';
     fs.writeFileSync(legacyPath, legacyBytes, "utf8");
-    legacy = await launchApp(target, { label: "share-legacy", fixtures: [legacyPath] });
+    legacy = await launch({ label: "share-legacy", fixtures: [legacyPath] });
     await poll(legacy.cdp, "window.__splitpageFormats.state().title === 'Sharing fixture'");
     await configure(legacy, address);
     await shareCurrent(legacy.cdp);
@@ -3682,9 +3684,9 @@ async function caseShareScript(target, fixturesDir) {
       && fs.readFileSync(legacyPath, "utf8") === legacyBytes);
     await evalPage(legacy.cdp, "document.querySelector('[data-share=close]').click()");
 
-    second = await launchApp(target, { label: "share-second", fixtures: [fixture], dialogs: [stoppedPath] });
+    second = await launch({ label: "share-second", fixtures: [fixture], dialogs: [stoppedPath] });
     const saved = path.join(fixturesDir, "guest-copy.splitpage");
-    guest = await launchApp(target, { label: "join-script", dialogs: [mediaFolder, "link-media", saved, "confirm"] });
+    guest = await launch({ label: "join-script", dialogs: [mediaFolder, "link-media", saved, "confirm"] });
     const guestPage = guest.cdp;
     await waitForRows(guestPage);
     await evalPage(guestPage, "window.__onboarding.autoShowDecided()");
@@ -3838,7 +3840,7 @@ async function caseShareScript(target, fixturesDir) {
     await evalPage(second.cdp, `document.querySelector('#link-password-modal input').value = ${JSON.stringify(rotatedPassword)};
       document.querySelector('#link-password-modal form').requestSubmit()`);
     await poll(second.cdp, "!document.querySelector('#link-password-modal')");
-    guest = await launchApp(target, { label: "guest-password-reopen", userDataDir: guestProfile });
+    guest = await launch({ label: "guest-password-reopen", userDataDir: guestProfile });
     await reconnectToTab(guest, savedGuestTab);
     await poll(guest.cdp, `!document.querySelector('#collab-access-banner').hidden && !document.querySelector('${reenter}').hidden`);
     await evalPage(guest.cdp, `document.querySelector('${reenter}').click()`);
@@ -3945,7 +3947,7 @@ async function caseShareScript(target, fixturesDir) {
     killPid(second.proc.pid);
     if (!await waitForExit(second.proc, 10000)) throw new Error("Could not stop the desktop with its retained copy.");
     if (!fs.existsSync(path.join(crashReplica, "membership"))) throw new Error("The interrupted stop removed the retained membership.");
-    restarted = await launchApp(target, { label: "share-restart", userDataDir: keptProfile, dialogs: ["confirm"] });
+    restarted = await launch({ label: "share-restart", userDataDir: keptProfile, dialogs: ["confirm"] });
     try {
       await poll(restarted.cdp, "!document.getElementById('collab-access-banner').hidden");
     } catch {
@@ -3964,11 +3966,11 @@ async function caseShareScript(target, fixturesDir) {
     for (const client of [legacy, guest, app, restarted ?? second]) {
       if (!client) continue;
       await teardown(client, tag, { expectExitCode: 0 });
-      record(tag + ": logs never contain the management secret", !client.getStdout().includes(secret) && !client.getStderr().includes(secret));
-      record(tag + ": logs never contain the link passwords",
-        [password, rotatedPassword].every(value => !client.getStdout().includes(value) && !client.getStderr().includes(value)));
       rmrf(client.userDataDir);
     }
+    const output = launched.map(client => client.getStdout() + client.getStderr()).join("\n");
+    record(tag + ": logs never contain the management secret", !output.includes(secret));
+    record(tag + ": logs never contain the link passwords", [password, rotatedPassword].every(value => !output.includes(value)));
     await stopRelay(relay);
     rmrf(data);
   }
@@ -4132,6 +4134,8 @@ async function caseSharedTabRestore(target, fixturesDir) {
   });
   let app, standalone;
   let ownerProfile;
+  const launched = [];
+  const launch = async options => { const client = await launchApp(target, options); launched.push(client); return client; };
   const openSource = `(async () => {
     const file = (await window.splitpageDesktop.listRecents()).find(entry => !entry.shared && entry.name === 'share-original.splitpage');
     return window.splitpageDesktop.routeOpen({ kind: 'file', fileId: file.fileId });
@@ -4144,7 +4148,7 @@ async function caseSharedTabRestore(target, fixturesDir) {
     const port = await started;
     if (typeof port !== "number") throw new Error("The test relay did not report its port.");
     const address = "http://127.0.0.1:" + port;
-    app = await launchApp(target, { label: "share-script", fixtures: [fixture] });
+    app = await launch({ label: "share-script", fixtures: [fixture] });
     ownerProfile = app.userDataDir;
     let { cdp } = app;
     await waitForRows(cdp);
@@ -4253,7 +4257,7 @@ async function caseSharedTabRestore(target, fixturesDir) {
     await fireEval(cdp, "window.splitpageDesktop.__testRequestQuit()", { awaitPromise: false });
     if (!await waitForExit(app.proc, 8000)) throw new Error("Quit did not finish: shared " + sharedTabId + ", standalone " + standaloneId + app.getStderr());
     await teardown(app, tag + " before online restore", { expectExitCode: 0 });
-    app = await launchApp(target, { label: "shared-online-restart", userDataDir: ownerProfile, fixtures: [handoff] });
+    app = await launch({ label: "shared-online-restart", userDataDir: ownerProfile, fixtures: [handoff] });
     await reconnectToTab(app, sharedTabId);
     try {
       await poll(app.cdp, "window.__sharedTest?.read().app?.title === 'Sharing fixture'", 7000);
@@ -4285,7 +4289,7 @@ async function caseSharedTabRestore(target, fixturesDir) {
     await teardown(app, tag + " before offline restore", { expectExitCode: 0 });
     record(tag + ": quitting while offline brings the file copy up to date",
       fs.readFileSync(fixture, "utf8").includes(changed));
-    app = await launchApp(target, { label: "shared-offline-restart", userDataDir: ownerProfile });
+    app = await launch({ label: "shared-offline-restart", userDataDir: ownerProfile });
     await reconnectToTab(app, sharedTabId);
     await poll(app.cdp, `window.__sharedTest?.read().app?.rows[0]?.audioText.includes(${JSON.stringify(changed)})`);
     record(tag + ": offline restart restores the tab and the edit made before quitting", await tabIdOfTarget(app.cdp) === sharedTabId);
@@ -4295,7 +4299,7 @@ async function caseSharedTabRestore(target, fixturesDir) {
     const checkedCopy = fs.readFileSync(fixture);
     const external = splitpageFixtureText("Edited while closed", [["Outside visual", "Outside narration"]]);
     fs.writeFileSync(fixture, external, "utf8");
-    app = await launchApp(target, { label: "shared-changed-file-restart", userDataDir: ownerProfile, dialogs: ["cancel", "confirm"] });
+    app = await launch({ label: "shared-changed-file-restart", userDataDir: ownerProfile, dialogs: ["cancel", "confirm"] });
     await reconnectToTab(app, sharedTabId);
     await poll(app.cdp, `window.__sharedTest?.read().app?.rows[0]?.audioText.includes(${JSON.stringify(changed)})`);
     const cancelled = await evalPage(app.cdp, openSource);
@@ -4308,7 +4312,7 @@ async function caseSharedTabRestore(target, fixturesDir) {
     await teardown(app, tag + " before orphan recovery", { expectExitCode: 0 });
     fs.renameSync(membership, heldMembership);
     try {
-      app = await launchApp(target, { label: "shared-failed-restart", userDataDir: ownerProfile, dialogs: [fixture] });
+      app = await launch({ label: "shared-failed-restart", userDataDir: ownerProfile, dialogs: [fixture] });
       await reconnectToTab(app, sharedTabId);
       await poll(app.cdp, "document.getElementById('toast-host')?.textContent.includes('Could not reopen the local shared script.')");
     } finally { fs.renameSync(heldMembership, membership); }
@@ -4328,7 +4332,8 @@ async function caseSharedTabRestore(target, fixturesDir) {
     standalone?.close();
     if (app) {
       await teardown(app, tag, { expectExitCode: 0 });
-      record(tag + ": logs never contain the management secret", !app.getStdout().includes(secret) && !app.getStderr().includes(secret));
+      record(tag + ": logs never contain the management secret",
+        launched.every(client => !client.getStdout().includes(secret) && !client.getStderr().includes(secret)));
     }
     if (ownerProfile) rmrf(ownerProfile);
     await stopRelay(relay);

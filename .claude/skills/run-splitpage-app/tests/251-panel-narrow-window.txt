@@ -29,7 +29,6 @@ eval (function(){ var d = document.getElementById('desktop-app-bar-dismiss'); if
 wait document.querySelectorAll('#rundown .rd-block').length === 60
 sleep 400
 eval (function(){ var W = window; W.__snap = function(){ var p = document.getElementById('btn-present').getBoundingClientRect(); var r = document.querySelector('#rows .row[data-id="r16"]'); var a = r.querySelector('.cell-editable[data-field="audioText"]').getBoundingClientRect(); return { present: Math.round(p.left), rowTop: Math.round(r.getBoundingClientRect().top), audioW: Math.round(a.width), audioH: Math.round(a.height), sy: Math.round(scrollY) }; }; W.__hits = function(el){ var r = el.getBoundingClientRect(); var h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!h && el.contains(h); }; return true; })()
-expect true
 
 # =============================================================================
 # #187 kept, nothing shifts: the toolbar and the script stay where they were
