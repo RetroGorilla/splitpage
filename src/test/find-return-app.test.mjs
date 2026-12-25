@@ -14,10 +14,7 @@ import { render } from "../features/rows/render.ts";
 window.scrollTo = () => {};
 window.Element.prototype.getClientRects = () => [{ left: 0, right: 4, top: 0, bottom: 10, width: 4, height: 10 }];
 window.Range.prototype.getClientRects = window.Element.prototype.getClientRects;
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const flow = () => writerControls().writerFlowControl();

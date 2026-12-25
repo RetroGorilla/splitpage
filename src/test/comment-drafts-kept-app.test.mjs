@@ -21,10 +21,7 @@ import { cloneState } from "../core/document/clone.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 import { openCommentComposer, openCommentsPanel, postComment, renderComments } from "../features/comments/comments.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const settle = () => new Promise(resolve => setTimeout(resolve, 20));

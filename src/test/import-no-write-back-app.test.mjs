@@ -5,8 +5,7 @@ import { after } from "node:test";
 import assert from "node:assert/strict";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
 
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { currentDocument } = await import("../bootstrap/wiring/session-owner.ts");

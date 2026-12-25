@@ -2,8 +2,6 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 
-window.Element.prototype.scrollIntoView = function () {};
-window.Element.prototype.scrollBy = function () {};
 await bootApp();
 const { adoptReplacement } = await import("../bootstrap/wiring/session-owner.ts");
 const { preferences } = await import("../bootstrap/wiring/preferences-owner.ts");

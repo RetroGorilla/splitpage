@@ -10,11 +10,7 @@ import { openGearPanel, openProductionPanel } from "../features/tags/panels.ts";
 import { openBrollPanel } from "../features/broll/panel.ts";
 import { closeCommentComposer, openCommentComposer, postComment } from "../features/comments/comments.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 export const noticeCalls = [];

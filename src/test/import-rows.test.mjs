@@ -23,8 +23,6 @@ const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts
 const { loadTestDocument } = await import("./_document.mjs");
 const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts");
 
-if (!window.Element.prototype.scrollIntoView) window.Element.prototype.scrollIntoView = function () {};
-
 const DOC_ID = "d" + "1".repeat(32);
 const EMPTY_ID = "d" + "2".repeat(32);
 

@@ -10,9 +10,7 @@ import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { toHtml } from "../core/text/html.ts";
 import { namedTagId, normalizeCell, projection } from "../core/text/runs.ts";
 
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const hook = window.__sharedTest;

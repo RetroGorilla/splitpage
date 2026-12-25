@@ -16,10 +16,7 @@ import { setCellSelection } from "../features/common/cell-selection.ts";
 window.scrollTo = () => {};
 window.HTMLDialogElement.prototype.showModal ??= function () { this.open = true; };
 window.HTMLDialogElement.prototype.close ??= function () { this.open = false; this.dispatchEvent(new window.Event("close")); };
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const cell = id => document.querySelector(`#rows .cell-editable[data-id="${id}"][data-field="audioText"]`);

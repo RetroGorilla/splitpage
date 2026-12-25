@@ -7,7 +7,6 @@ import { setCellSelection } from "../features/common/cell-selection.ts";
 import { archiveBeatCommand, deleteBeatCommand, moveBeatCommand } from "../application/commands/rows.ts";
 import { moveSceneCommand, removeSceneCommand } from "../application/commands/scenes.ts";
 
-window.Element.prototype.scrollIntoView = function () {};
 await bootApp();
 after(closeApp);
 
