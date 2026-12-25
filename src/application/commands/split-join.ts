@@ -22,14 +22,6 @@ export interface TextCut {
   readonly to: number;
 }
 
-export interface UnitsCut {
-  readonly kind: "units";
-  readonly removed: readonly (readonly [number, number])[];
-  readonly at: number;
-}
-
-export type SplitAt = TextCut | UnitsCut;
-
 const SPLIT_FIELDS: readonly string[] = Object.freeze(["visualText", "audioText"]);
 const VISUAL_CELLS: readonly string[] = Object.freeze([
   "visualText", "visualImage", "imageRef", "imageName", "imageLinks", "imageAnnotation", "moreImages"
@@ -38,14 +30,6 @@ const RANK: Readonly<Record<string, number>> = Object.freeze({ todo: 0, ready: 1
 
 export function textCut(from: number, to: number): TextCut {
   return Object.freeze({ kind: "text", from: from, to: to });
-}
-
-export function unitsCut(removed: readonly (readonly [number, number])[], at: number): UnitsCut {
-  return Object.freeze({ kind: "units", removed: Object.freeze(removed.map(range => Object.freeze([range[0], range[1]] as const))), at: at });
-}
-
-function cutRanges(at: SplitAt): { readonly removed: readonly (readonly [number, number])[]; readonly at: number } {
-  return at.kind === "units" ? at : { removed: [[at.from, at.to]], at: at.from };
 }
 
 function rankOf(status: unknown): number {
@@ -63,18 +47,10 @@ export function cellHtml(rowId: string, field: string): (doc: DocumentView | nul
   };
 }
 
-function halvesOf(at: SplitAt, html: string, ports: CellTextPorts): readonly [string, string] {
+function halvesOf(at: TextCut, html: string, ports: CellTextPorts): readonly [string, string] {
   const cell = ports.cells(html);
-  if (at.kind === "text") {
-    const cut = clampRange(cell, at.from, at.to);
-    const halves = splitCell(deleteRange(cell, cut.from, cut.to), cut.from);
-    return [toHtml(halves[0]), toHtml(halves[1])];
-  }
-  const ranges = cutRanges(at), kept = ranges.removed.slice().sort((a, b) => b[0] - a[0]).reduce((rest, range) => {
-    const cut = clampRange(rest, range[0], range[1]);
-    return deleteRange(rest, cut.from, cut.to);
-  }, cell);
-  const halves = splitCell(kept, clampRange(kept, ranges.at, ranges.at).from);
+  const cut = clampRange(cell, at.from, at.to);
+  const halves = splitCell(deleteRange(cell, cut.from, cut.to), cut.from);
   return [toHtml(halves[0]), toHtml(halves[1])];
 }
 
@@ -90,7 +66,7 @@ function splitChanges(rowId: string, field: string, createdId: string): ChangeSe
   });
 }
 
-export function splitBeatCommand(rowId: string, field: string, at: SplitAt, createdId: string, ports: CellTextPorts): CreatedBeatCommand {
+export function splitBeatCommand(rowId: string, field: string, at: TextCut,createdId: string, ports: CellTextPorts): CreatedBeatCommand {
   let created: string | null = null;
   return {
     name: "split-scene",

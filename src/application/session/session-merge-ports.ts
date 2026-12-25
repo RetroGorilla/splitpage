@@ -69,7 +69,6 @@ export interface SessionMergeOwner {
   readonly stampRow: (row: object & { updatedAt?: string; updatedBy?: string }) => void;
   readonly sessionMergePorts: () => SessionMergePorts;
   readonly setBaseState: (next: ValidatedDocument | null, why: string) => ValidatedDocument | null;
-  readonly baseStateReason: () => string;
   readonly textMergeContext: (...args: Parameters<typeof textMergeContext> extends [unknown, ...infer Rest] ? Rest : never) => ReturnType<typeof textMergeContext>;
   readonly restoreMergeSnapshot: (id: string, request?: SnapshotRestoreRequest) => Promise<SnapshotRestoreResult>;
   readonly documentDestinationPort: DestinationPort<DocumentDestination>;

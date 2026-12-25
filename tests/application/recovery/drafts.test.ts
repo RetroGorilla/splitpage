@@ -118,7 +118,7 @@ test("dispose during a keep flush cancels quit and retains the older on-disk dra
     assert.equal((await store.write(tabId, {
       title: "Pilot", docId: h.state.current.docId, docIdWrittenOut: false, schema: h.state.current.schema, editSeq: 1,
       origin: { kind: "untitled", filePath: null, fileName: null, fileKind: null, importName: null,
-        baseLastModified: null, baseSize: null },
+        baseLastModified: null },
       placement: { windowKey: "test", index: 0, active: true }
     }, stateJson, "null", 1)).ok, true);
     h.desktop.hasDraftToRestore = () => store.hasDraft(tabId);

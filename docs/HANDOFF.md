@@ -360,8 +360,7 @@ its undo point before it opens the file and passing it as `undoPointKept`
 Every other write is "adopt what the other side just confirmed" after a
 successful write or open (or `null`: no ancestor), and goes through
 `setBaseState(next, why)` next to it, each call with its reason — so
-`setBaseState(next, why)` (`src/application/session/session-merge.ts`) is the one writer of the base, called through `applyMerge`. `reportMerge(result, {alreadySaved:true})`
-avoids re-queuing an autosave for a mid-save merge.
+`setBaseState(next, why)` (`src/application/session/session-merge.ts`) is the one writer of the base, called through `applyMerge`.
 
 ### 3.8 Untagged mentions are painted, never wrapped
 

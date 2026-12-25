@@ -28,9 +28,7 @@ function startSessionMerge(ports: SessionMergeOwnerPorts) {
   const stillRestoring = function (ctx: OperationContext) { return active && ports.recovery.stillOwns(ctx); };
   const saveChanges = ports.saving.changes;
   const confirmBaseline = ports.saving.confirmBaseline;
-  const autoSavePolicy = function () { return ports.autoSave; };
   const setHome = ports.location.setHome;
-  const mergeUndo = function () { return ports.undo; };
   const resetProductionPanelState = ports.production.reset;
   const historyRefused = function () { return !ports.capability.history().allowed; };
 
@@ -92,7 +90,7 @@ async function restoreSnapshot(id: string, opts?: SnapshotRestoreRequest): Promi
     adoptRestoredState(parsed);
     noteAbsorbedDirty("recovery");
     ports.onRestored(snap, opts);
-    if (!opts.local) autoSavePolicy().dueNow();
+    if (!opts.local) ports.autoSave.dueNow();
     return "restored";
   } finally {
     releaseHold();
@@ -134,8 +132,8 @@ function sessionMergePorts() {
     },
     documentId: function (doc) { return (doc as NonNullable<typeof doc>).docId; },
     noteHistoryFrom: function (prevDocId) { noteMergedDocId(prevDocId); },
-    armUndo: function (record) { mergeUndo().arm(record); },
-    setBase: function (next, why) { setBaseState(next, why); },
+    armUndo: function (record) { ports.undo.arm(record); },
+    setBase: function (next) { setBaseState(next); },
     capture: function () { return captureRestore(); },
     stillOwns: function (ctx) { return stillRestoring(ctx); }
   };
@@ -149,33 +147,21 @@ function sessionMergePorts() {
   return api;
 }
 
-let baseStateWhy = "";
-
-function setBaseState(next: ValidatedDocument | null, why: string) {
-  baseStateWhy = String(why || "");
+function setBaseState(next: ValidatedDocument | null) {
   holdMergeBase(confirmBaseline(next));
   return next;
 }
 
 const documentDestinationPort = Object.freeze<DestinationPort<DocumentDestination>>({
   set: function (destination) { setHome(destination.kind, destination.fields); },
-  confirm: function (baseline, why) { setBaseState(baseline ? cloneState(baseline) : null, why); }
+  confirm: function (baseline) { setBaseState(baseline ? cloneState(baseline) : null); }
 });
 
 const documentHistoryPort = Object.freeze<HistoryPort>({
   keep: function (label, doc) { return pushSnapshot(label, doc); }
 });
 
-function baseStateReason() {
-  return baseStateWhy;
-}
-
-function restoreMergeSnapshot(id: string, request?: SnapshotRestoreRequest) {
-  return restoreSnapshot(id, request);
-}
-
-
-  return { stampRow, sessionMergePorts, setBaseState, baseStateReason, textMergeContext, restoreMergeSnapshot, documentDestinationPort, documentHistoryPort, dispose: function () { active = false; } };
+  return { stampRow, sessionMergePorts, setBaseState, textMergeContext, restoreMergeSnapshot: restoreSnapshot, documentDestinationPort, documentHistoryPort, dispose: function () { active = false; } };
 }
 
 export function createSessionMergeOwner(): SessionMergeOwner {
@@ -193,8 +179,7 @@ export function createSessionMergeOwner(): SessionMergeOwner {
     },
     stampRow: function (...args) { return running().stampRow(...args); },
     sessionMergePorts: function (...args) { return running().sessionMergePorts(...args); },
-    setBaseState: function (...args) { return running().setBaseState(...args); },
-    baseStateReason: function (...args) { return running().baseStateReason(...args); },
+    setBaseState: function (next) { return running().setBaseState(next); },
     textMergeContext: function (...args) { return running().textMergeContext(...args); },
     restoreMergeSnapshot: function (...args) { return running().restoreMergeSnapshot(...args); },
     documentDestinationPort: Object.freeze<DestinationPort<DocumentDestination>>({

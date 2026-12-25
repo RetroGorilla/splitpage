@@ -114,7 +114,6 @@ export interface DesktopDraftWriteHeader {
     fileKind: string | null;
     importName: string | null;
     baseLastModified: number | null;
-    baseSize: number | null;
   };
   placement: { windowKey: string; index: number; active: boolean };
   state: { bytes: number; sha256: string };

@@ -1,6 +1,7 @@
 import { beatPos, flowOf, headingPos } from "../../core/flow/flow.ts";
 import type { FlowPos, FlowRow } from "../../core/flow/flow.ts";
 import type { openNativeSession } from "../../adapters/collab/native/session.ts";
+import { sameIds as sameKeys } from "../../application/commands/cell-text.ts";
 import { editorKeys } from "../../core/text/selection.ts";
 import { cssAttr } from "../../features/common/dom.ts";
 import { domKeys, domToPos, posToDom } from "../../features/common/cell-dom.ts";
@@ -121,10 +122,6 @@ interface SwitchUnit {
   readonly keys: readonly string[];
   readonly otherField?: readonly string[];
   readonly glue?: string;
-}
-
-function sameKeys(a: readonly string[], b: readonly string[]): boolean {
-  return a.length === b.length && a.every((key, index) => key === b[index]);
 }
 
 function forward(anchor: SwitchPoint, head: SwitchPoint): boolean {
