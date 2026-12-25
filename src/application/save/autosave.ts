@@ -46,7 +46,6 @@ export interface AutoSavePolicy {
   readonly halt: (reason: string) => void;
   readonly resume: () => boolean;
   readonly may: (target: AutoSaveTarget) => boolean;
-  readonly idleFor: () => number;
   readonly schedule: (target: AutoSaveTarget) => Capability | undefined;
   readonly clear: () => void;
   readonly dueNow: () => Capability | undefined;
@@ -72,10 +71,6 @@ export function createAutoSavePolicy(ports: AutoSavePolicyPorts): AutoSavePolicy
     if (!ports.capability.autosave().allowed) return false;
     if (on === null) on = !!ports.enabledAtStart();
     return on;
-  }
-
-  function idleFor(): number {
-    return timing.idle;
   }
 
   function clear(): void {
@@ -126,13 +121,12 @@ export function createAutoSavePolicy(ports: AutoSavePolicyPorts): AutoSavePolicy
       return true;
     },
     may: may,
-    idleFor: idleFor,
     schedule: function (target: AutoSaveTarget) {
       const can = ports.capability.autosave();
       if (!can.allowed) return can;
       if (stopped || !may(target)) return;
       if (idleTimer !== null) ports.timers.stop(idleTimer);
-      idleTimer = ports.timers.start(due, idleFor());
+      idleTimer = ports.timers.start(due, timing.idle);
       arms += 1;
       if (maxTimer === null) maxTimer = ports.timers.start(due, timing.max);
     },

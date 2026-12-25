@@ -1,5 +1,7 @@
 import * as Y from "yjs";
 
+export const wholeNumber = (value: unknown): value is number => Number.isSafeInteger(value) && (value as number) >= 0;
+
 export function nativeClock(doc: Y.Doc): number {
   return Y.decodeStateVector(Y.encodeStateVector(doc)).get(doc.clientID) ?? 0;
 }

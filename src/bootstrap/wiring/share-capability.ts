@@ -34,14 +34,18 @@ export function browserShares() {
 
 let capability: ReturnType<typeof createShareCapability> | undefined;
 
+export function allowedAccountScope() {
+  const scope = rememberedAccountScope();
+  const origin = scope && URL.parse(scope.address)?.origin;
+  return scope && origin && relayOriginAllowed(origin) ? { origin, deployment: scope.deployment } : null;
+}
+
 export function shareCapability() {
   return capability ??= createShareCapability({
     desktop: () => !!desktopPort()?.shareScript,
     scope() {
-      if (desktopPort()) return null;
-      const scope = rememberedAccountScope();
-      const origin = scope && URL.parse(scope.address)?.origin;
-      return scope && origin && relayOriginAllowed(origin) ? { address: origin, deployment: scope.deployment } : null;
+      const allowed = desktopPort() ? null : allowedAccountScope();
+      return allowed && { address: allowed.origin, deployment: allowed.deployment };
     },
     check: scope => browserShares().check(scope),
     changed: refreshOpenFileMenu

@@ -1,5 +1,6 @@
 import { paletteColor } from "../../core/document/person-colors.ts";
 import { cappedLongText } from "../../core/document/text-policy.ts";
+import { isPlainObject } from "../../core/document/plain-object.ts";
 import type { KeyValueStorage } from "../recovery/conflict-stash.ts";
 import { createHeldStorage } from "./held-storage.ts";
 import { parseAppDataTableColumnLayouts, TABLE_COLUMN_LAYOUTS_KEY } from "./table-column-layout.ts";
@@ -193,10 +194,6 @@ export function settingsAppData(): readonly AppDataPref[] {
     { name: "tableColumnLayouts", key: TABLE_COLUMN_LAYOUTS_KEY, valid: (value) => parseAppDataTableColumnLayouts(value) !== null },
     { name: "workspaceViews", key: WORKSPACE_VIEWS_KEY, valid: (value) => parseAppDataWorkspaceViews(value) !== null }
   ];
-}
-
-function isPlainObject(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
 }
 
 function ownAppData(): readonly AppDataPref[] {

@@ -57,7 +57,7 @@ function harness() {
     panels: { close: () => { log.push("closePanel"); } },
     imports: {
       parseProjectFileState: async () => { log.push("parse"); return { state: doc, kind: "splitpage", docIdEmbedded: true }; },
-      docxToRows: async () => ({ title: null, rows: [], looseText: "" }), csvToRows: () => [], detectTwoColumnFormat: () => null,
+      docxToRows: async () => ({ title: null, rows: [] }), csvToRows: () => [], detectTwoColumnFormat: () => null,
       parseImportRows: () => [], normalizeImportedRows: () => []
     },
     text: { sanitizeHtml: (html) => String(html) },
@@ -237,7 +237,7 @@ for (const stage of ["read", "parse", "text", "docx", "fallback text"] as const)
       ports = { ...ports, imports: { ...ports.imports, parseProjectFileState: async () => { h.log.push("parse"); return null; } } };
     } else if (stage === "docx") {
       ports = { ...ports, imports: { ...ports.imports, docxToRows: async () => {
-        h.log.push("docx"); await held(); return { title: "late", rows: [{ ...LATE_ROW }], looseText: "" };
+        h.log.push("docx"); await held(); return { title: "late", rows: [{ ...LATE_ROW }] };
       } } };
     }
     h.location.setHome(project ? "file" : "import", { name: file.name, handle: {}, format: stage === "docx" ? "docx" : "txt" });
@@ -283,7 +283,7 @@ for (const stage of ["parse", "last handle", "permission", "read", "dialog", "ro
       open = () => h.owner.openLocalFile();
     } else if (stage === "text" || stage === "docx") {
       const file = { ...h.file, name: "import." + (stage === "text" ? "txt" : "docx") };
-      ports = { ...ports, imports: { ...ports.imports, parseProjectFileState: async () => null, docxToRows: stage === "docx" ? async () => { await hold(); return { title: "late", rows: [], looseText: "" }; } : ports.imports.docxToRows }, files: { ...ports.files, text: async () => String(await hold()) } };
+      ports = { ...ports, imports: { ...ports.imports, parseProjectFileState: async () => null, docxToRows: stage === "docx" ? async () => { await hold(); return { title: "late", rows: [] }; } : ports.imports.docxToRows }, files: { ...ports.files, text: async () => String(await hold()) } };
       finish = stage === "text" ? "late import" : { title: "late", rows: [] };
       open = async () => { await h.owner.projectFileSource().open({ kind: "file", file }); };
     } else {
@@ -371,7 +371,7 @@ for (const name of ["Notes.txt", "Notes.md", "Notes.docx", "Notes.csv"]) test(na
     preferences: { defaultWpm: () => 200 },
     transitions: { open: (opening) => { opened.push(opening.from); return h.ports.transitions.open(opening); } },
     imports: { ...h.ports.imports, parseProjectFileState: async () => null, normalizeImportedRows: () => [{ ...row }],
-      csvToRows: () => [{ ...row }], docxToRows: async () => ({ title: null, rows: [{ ...row }], looseText: "" }) },
+      csvToRows: () => [{ ...row }], docxToRows: async () => ({ title: null, rows: [{ ...row }] }) },
     files: { ...h.ports.files, text: async () => "Words" } });
   try {
     await h.owner.projectFileSource().open({ kind: "file", file: { ...h.file, name } });

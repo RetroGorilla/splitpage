@@ -23,6 +23,7 @@ import { RelayBridge, RelaySignals, relayFrameType } from "./relay-harness.ts";
 import { NAME, ORIGIN, serverHarness } from "./server-harness.ts";
 import { journalProbe } from "./server-journal-probe.ts";
 import { seedSession, STORE_OPTIONS, typeAt } from "./local-store-fixture.ts";
+import { png } from "./helpers.ts";
 
 function frameType(frame: Buffer) {
   if (frame.length <= 1) return;
@@ -67,13 +68,14 @@ async function fixture(t: TestContext, prepare?: (directory: string) => void) {
   const bridge = new RelayBridge(`ws://127.0.0.1:${port}`, signals, ORIGIN);
   t.after(() => bridge.close());
   const url = await bridge.listen();
-  function copy(pictureEvidence?: NativeRelayOptions["pictureEvidence"], onEvent?: NativeRelayOptions["onEvent"]) {
+  function copy(pictureEvidence?: NativeRelayOptions["pictureEvidence"], onEvent?: NativeRelayOptions["onEvent"],
+    onPresence?: NativeRelayOptions["onPresence"]) {
     const sessionOptions = { actor: "writer", sanitize: (text: unknown) => typeof text === "string" ? text : "" };
     const session = openNativeSession({ kind: "empty" }, sessionOptions);
     session.subscribe(() => signals.notify());
     const events: NativeRelayEvent[] = [];
     const relay = openNativeRelay(session, {
-      url, name: NAME, token, sessionOptions, ...pictureEvidence && { pictureEvidence },
+      url, name: NAME, token, sessionOptions, ...pictureEvidence && { pictureEvidence }, ...onPresence && { onPresence },
       onEvent(event) { events.push(event); onEvent?.(event); signals.notify(); }
     });
     t.after(relay.close);
@@ -84,7 +86,7 @@ async function fixture(t: TestContext, prepare?: (directory: string) => void) {
 
 test("a held key with presence stays within the default message limit and confirms only after the last edit",
   { timeout: 20_000 }, async t => {
-    const { signals, bridge, port, token, url } = await fixture(t);
+    const { signals, bridge, port, token, copy } = await fixture(t);
     let barriers = 0;
     let holding = false;
     const held: (() => void)[] = [];
@@ -98,15 +100,7 @@ test("a held key with presence stays within the default message limit and confir
         else forward();
       };
     };
-    const sessionOptions = { actor: "writer", sanitize: (text: unknown) => typeof text === "string" ? text : "" };
-    const session = openNativeSession({ kind: "empty" }, sessionOptions);
-    session.subscribe(() => signals.notify());
-    const events: NativeRelayEvent[] = [];
-    const relay = openNativeRelay(session, {
-      url, name: NAME, token, sessionOptions, onPresence() {},
-      onEvent(event) { events.push(event); signals.notify(); }
-    });
-    t.after(relay.close);
+    const { session, relay, events } = copy(undefined, undefined, () => {});
     await signals.until(() => relay.status().serverSaved || undefined);
 
     const text = session.ydoc.getText("held-key");
@@ -614,9 +608,7 @@ test("a required picture refused with HTTP 413 blocks serverSaved after the docu
     using db = openWriter(directory);
     db.prepare("INSERT INTO script_pictures VALUES (?, ?, ?, ?)").run(NAME, "0".repeat(64), 200 * 1024 * 1024, "image/png");
   });
-  const bytes = Uint8Array.from(Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z7cAAAAASUVORK5CYII=", "base64"
-  ));
+  const bytes = png;
   const picture = imageRecordOf(bytes);
   assert.ok(picture);
   const store = createBlobStore({

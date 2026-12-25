@@ -34,6 +34,7 @@ import type { CreatedScript } from "../../../../collab-server/access.ts";
 import { DB_NAME } from "../../../../collab-server/storage.ts";
 import { desktopTestCipher, replicasAt } from "./desktop-local-store-fixture.ts";
 import { seedReplica, STORE_OPTIONS } from "./local-store-fixture.ts";
+import { png } from "./helpers.ts";
 import * as passwordPolicy from "../../../../shared/link-password.ts";
 import * as transfer from "../../../../shared/collaboration-transfer.ts";
 
@@ -50,22 +51,7 @@ async function hostedFixture(t: TestContext) {
   const port = await run.port();
   const json = (path: string, method: string, data: object, token?: string) =>
     run.owner(path, { method, headers: { Origin: ORIGIN }, body: JSON.stringify(data) }, token);
-  async function enrol() {
-    const account = await json("accounts", "POST", { displayName: "Hosted scripts" });
-    assert.equal(account.status, 201);
-    const { accountId } = await account.json() as { accountId: string };
-    const mint = await run.owner(`accounts/${accountId}/enrolments`, { method: "POST" });
-    assert.equal(mint.status, 201);
-    const { code } = await mint.json() as { code: string };
-    relay.redact(code);
-    const response = await run.owner("accounts/enrol", {
-      method: "POST", headers: { Origin: ORIGIN }, body: JSON.stringify({ code })
-    }, null);
-    assert.equal(response.status, 201);
-    const { token, deviceId } = await response.json() as { token: string; deviceId: string };
-    relay.redact(token);
-    return { accountId, token, deviceId };
-  }
+  const enrol = () => run.enrol("Hosted scripts");
   const setGrant = (accountId: string, grant: object, token?: string) => json(`accounts/${accountId}/hosting`, "PATCH", grant, token);
   const grant = (accountId: string, maxScripts: number) => setGrant(accountId, { canHost: true, maxScripts });
   const headers = (id: string, hash = contentHash(bytes)) => ({ "Idempotency-Key": id, "Splitpage-Content-SHA256": hash });
@@ -361,9 +347,6 @@ test("sharing uploads pictures from the original in the background and clears th
       relayUrl: "ws://" + new URL(created.address).host,
       created: { state, membership: { token: created.owner, role: "owner", guestLinkToken: created.guest }, complete }
     }, { owns, release }));
-    const png = Uint8Array.from(Buffer.from(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z7cAAAAASUVORK5CYII=", "base64"
-    ));
     const picture = intern(png);
     assert.ok(picture);
     assert.deepEqual(await persist([picture.sha256]), []);

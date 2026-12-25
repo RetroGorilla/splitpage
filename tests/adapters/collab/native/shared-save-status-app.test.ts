@@ -31,26 +31,15 @@ import { openingStatus } from "../../../../src/bootstrap/wiring/ports/transition
 import { documentEntry } from "../../../../src/bootstrap/wiring/ports/document-entry.ts";
 import { notices } from "../../../../src/bootstrap/wiring/ports/effects.ts";
 import { autoSavePolicy } from "../../../../src/bootstrap/wiring/save-owners.ts";
-import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
 import { currentDocument, sharedSession } from "../../../../src/bootstrap/wiring/session-owner.ts";
 import { leaveRunningSharedSession } from "../../../../src/bootstrap/wiring/shared-session.ts";
-import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/shared-session.ts";
 import { writerControls } from "../../../../src/bootstrap/wiring/writer.ts";
-import { REPLICAS, seedSession, typeAt, type OpenReplica } from "./local-store-fixture.ts";
+import { capture, REPLICAS, seedSession, typeAt } from "./local-store-fixture.ts";
+import { png } from "./helpers.ts";
+import { sharedHook as hook } from "./shared-hook.ts";
 import { eventResult } from "./indexeddb-fixture.ts";
 import { NAME, ORIGIN, serverHarness } from "./server-harness.ts";
 import { RelayBridge, RelaySignals } from "./relay-harness.ts";
-
-const png = Uint8Array.from(Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z7cAAAAASUVORK5CYII=", "base64"
-));
-
-function hook() {
-  return (window as unknown as { __sharedTest: {
-    enterRetained: (entry: RetainedSharedScript, signal?: AbortSignal) => Promise<SharedSwitchOutcome>;
-    leave: () => SharedSwitchOutcome | Promise<SharedSwitchOutcome>;
-  } }).__sharedTest;
-}
 
 function el(id: string): HTMLElement {
   return document.getElementById(id) as HTMLElement;
@@ -62,15 +51,6 @@ async function waitUntil(check: () => boolean, signal?: AbortSignal): Promise<vo
     await delay(10, undefined, { signal });
   }
   assert.fail("Timed out waiting for condition");
-}
-
-function capture() {
-  let replica: OpenReplica | undefined;
-  const connect: NonNullable<RetainedSharedScript["connect"]> = copy => {
-    replica = copy;
-    return () => {};
-  };
-  return { connect, replica() { assert.ok(replica); return replica; } };
 }
 
 function observeStateless(t: TestContext, receive: (payload: string, forward: () => void) => void) {
@@ -562,17 +542,8 @@ test("a removed member can export the local edit that the relay refused", { time
   const port = await run.port();
   const post = (path: string, data: object, token?: string) =>
     run.owner(path, { method: "POST", headers: { Origin: ORIGIN }, body: JSON.stringify(data) }, token);
-  const created = await post("accounts", { displayName: "Writer" });
-  assert.equal(created.status, 201);
-  const { accountId } = await created.json() as { accountId: string };
-  const minted = await post(`accounts/${accountId}/enrolments`, {});
-  assert.equal(minted.status, 201);
-  const { code } = await minted.json() as { code: string };
-  kit.redact(code);
-  const enrolled = await post("accounts/enrol", { code }, "");
-  assert.equal(enrolled.status, 201);
-  const device = await enrolled.json() as { token: string };
-  kit.redact(device.token);
+  const device = await run.enrol("Writer");
+  const { accountId } = device;
   const member = (role: "editor" | null) => run.owner(`scripts/${NAME}/sharing-people`, {
     method: "PATCH", body: JSON.stringify(["member", accountId, role])
   }, owner);

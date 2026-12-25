@@ -7,10 +7,10 @@ import { analyzeScript, resolveSpecifier } from "../../tools/dep-report.mjs";
 import { REPO, isScript, listRepoFiles } from "../../tools/source-scan.mjs";
 import { COMPOSITION_ROOT } from "./load-manifests.ts";
 
-const OUTSIDE_BOOTSTRAP = ["../adapters/storage/02d-gallery.ts"];
+const OUTSIDE_BOOTSTRAP: string[] = [];
 
 const MOUNT_ORDER = [
-  "mountScreenStateOwner", "mountPageEntry", "mountBeatStatusFeature", "mountHideShotFeature", "mountDocumentIdentityOwner", "mountBlobStore", "startGalleryStore",
+  "mountScreenStateOwner", "mountPageEntry", "mountBeatStatusFeature", "mountHideShotFeature", "mountDocumentIdentityOwner", "mountBlobStore",
   "mountSessionMergeOwner", "mountHistoryOwner", "mountScriptPlaceFeature", "mountRowsRenderFeature", "mountDraftEditFeature",
   "mountGalleryOverlayFeature", "mountRundownFeature", "mountCopyPasteFeature", "mountReadTimeFeature", "mountScriptZoomFeature", "mountCompactBeatsFeature",
   "mountTargetFeature", "mountGalleryVideoFeature", "mountGalleryFeature", "mountVideoFilesFeature", "mountBeatsFeature",

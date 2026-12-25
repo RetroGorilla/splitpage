@@ -1,7 +1,5 @@
 const HOOK_NAME = /__(?:[A-Za-z]+Test|splitpageFormats)\b/g;
 
-export const STILL_IN_RELEASE = Object.freeze([]);
-
 export const HISTORY_TEST_NAMES = Object.freeze([
   "bodyCount", "clearFaults", "docRecord", "dropBody", "failNext", "forceBackend", "hasBody",
   "importGateHit", "injectFault", "inspect", "listRaw", "prepareResetForTest", "releaseDelayedImport",
@@ -24,7 +22,7 @@ export function timingMarkNames(text) {
 }
 
 export function leakedHooks(text) {
-  return [...hookNames(text).filter((name) => !STILL_IN_RELEASE.includes(name)), ...historyTestNames(text), ...timingMarkNames(text)].sort();
+  return [...hookNames(text), ...historyTestNames(text), ...timingMarkNames(text)].sort();
 }
 
 const COLLABORATION_MARKERS = [

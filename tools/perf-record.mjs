@@ -477,15 +477,7 @@ export function suiteText(fixture, size) {
   if (fixture.startsWith("footprint")) return footprintSuite(fixture);
   if (fixture === "large") return largeSuite();
   if (fixture === "mixed") return mixedSuite({ start: LONG_DEMO_START, probes: [PROBE, MEMORY, SCALE], environment: ENVIRONMENT, size });
-  const lines = fixture === "long"
-    ? [
-      "open /index.html?newtab=1",
-      "viewport 1400 900",
-      "wait document.getElementById('newtab-page').hidden == false",
-      "click [data-newtab-action=\"long-demo\"]",
-      "wait document.querySelectorAll('#rows .row').length == 30"
-    ]
-    : ["open", "viewport 1400 900"];
+  const lines = fixture === "long" ? [...LONG_DEMO_START] : ["open", "viewport 1400 900"];
   lines.push(`eval ${oneLine(PROBE)}`, "sleep 2000", `eval ${oneLine(ENVIRONMENT)}`);
   lines.push(...typing(fixture), ...openTagTyping(fixture, false), ...openTagTyping(fixture, true), ...rowEdits(fixture), ...bulk(fixture), `eval ${oneLine(EXPORTS).replace("'export'", `'${fixture} export'`)}`);
   if (fixture === "long") lines.push(...redraws());
@@ -509,12 +501,6 @@ const IMAGE_CASES = [
   { label: "images load from IndexedDB", pictures: PICTURES, comments: undefined },
   { label: "images merge", pictures: 2 * PICTURES, comments: 2 * PICTURES }
 ];
-
-function middle(values) {
-  const sorted = [...values].sort((a, b) => a - b);
-  const n = sorted.length;
-  return n % 2 ? sorted[(n - 1) / 2] : (sorted[n / 2 - 1] + sorted[n / 2]) / 2;
-}
 
 export function imageProblems(trials) {
   const problems = [];
@@ -584,7 +570,7 @@ export function report(results, env, when) {
   const heaps = [...results.filter((r) => r.kind === "load").map((r) => ({ ...r, label: r.label.replace(" load", " heap after load") })), ...results.filter((r) => r.kind === "heap")];
   const footprints = results.filter((r) => r.kind === "footprint");
   const grouped = (list) => [...new Set(list.map((r) => r.label))].map((label) => list.filter((r) => r.label === label));
-  const mid = (list, key) => +middle(list.map((r) => r[key]).filter((v) => v !== null && v !== undefined)).toFixed(2);
+  const mid = (list, key) => +median(list.map((r) => r[key]).filter((v) => v !== null && v !== undefined)).toFixed(2);
   const fixtureLines = [
     beats("short") !== undefined ? `short is the seed script (${beats("short")} scenes)` : null,
     beats("long") !== undefined ? `long is the long demo (${beats("long")} scenes)` : null,

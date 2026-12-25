@@ -6,7 +6,7 @@ import type { DestinationPort, DocumentDestination, HistoryPort } from "../trans
 type SessionMergeCallable = (...args: never[]) => unknown;
 import { STATE_FIELDS } from "../../core/merge/state-fields.ts";
 import { mergeStates as mergeStatesWith } from "../../core/merge-states.ts";
-import { isDocumentObject } from "../../core/migrate.ts";
+import { isPlainObject } from "../../core/document/plain-object.ts";
 import { textMergeContext as coreTextMergeContext } from "../../core/merge/text-field.ts";
 import { cloneState } from "../../core/document/clone.ts";
 
@@ -123,7 +123,7 @@ function sessionMergePorts() {
   const api: SessionMergePorts = {
     states: mergeStates,
     entry: function (raw, lines) { return migrateRows(cloneState(raw), lines); },
-    isDocument: function (raw) { return isDocumentObject(raw); },
+    isDocument: function (raw) { return isPlainObject(raw); },
     cells: function (html) { return fromHtml(html, {}); },
     snapshot: function (label, doc) { return pushSnapshot(label, doc); },
     current: function () { return heldDocument(); },

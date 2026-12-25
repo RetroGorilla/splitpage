@@ -53,7 +53,7 @@ import { toPlainText } from "../../core/text/projections.ts";
 import { syncCommentAnchors } from "../../core/text/anchors.ts";
 import { brollIdsTaken, clipboardOfCell, freshBrollIds } from "./cell-clipboard.ts";
 import { SCHEMA_VERSION } from "../../core/document/fields.ts";
-import { cappedLongText } from "../../core/document/text-policy.ts";
+import { cappedLongText, escapeHtml } from "../../core/document/text-policy.ts";
 import { isBlankBeat } from "../../application/commands/rows.ts";
 import { scenesInOrder } from "../../core/document/scenes.ts";
 import type { GalleryOverflow, VideoLink } from "../../core/document/gallery.ts";
@@ -191,10 +191,6 @@ function beatsPlainText(rows: readonly DocumentRow[]) {
   }).join("\n\n");
 }
 
-function escAttr(s: unknown) {
-  return String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
-}
-
 function beatsTableHtml(rows: readonly DocumentRow[], payload: BeatWirePayload) {
   let marker = "";
   if (payload) {
@@ -202,7 +198,7 @@ function beatsTableHtml(rows: readonly DocumentRow[], payload: BeatWirePayload) 
       blobs: {},
       blobsLeftOut: Object.keys(payload.blobs || {}).concat(payload.blobsLeftOut || [])
     });
-    marker = " " + BEATS_ATTR + '="' + escAttr(JSON.stringify(lean)) + '"';
+    marker = " " + BEATS_ATTR + '="' + escapeHtml(JSON.stringify(lean)) + '"';
   }
   const cell = function (html: string | null | undefined) { return clipboardOfCell((ports as BeatClipPorts).text.cellOf(html || "")).html; };
   return '<table border="1" cellpadding="6" style="border-collapse:collapse"' + marker + ">" +

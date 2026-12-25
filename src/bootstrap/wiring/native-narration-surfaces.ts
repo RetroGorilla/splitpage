@@ -25,7 +25,8 @@ const SPLIT = '#rows .cell-editable[data-field="audioText"][data-id]';
 const WRITER = "#writer-doc";
 const MEDIA = Object.freeze({ media: true });
 
-function select(cell: HTMLElement, anchor: number, head: number): void {
+function focusAndSelect(cell: HTMLElement, _beat: string, anchor: number, head: number, scroll: boolean): void {
+  cell.focus({ preventScroll: !scroll });
   const from = posToDom(cell, anchor), to = anchor === head ? from : posToDom(cell, head);
   document.getSelection()?.setBaseAndExtent(from.node, from.offset, to.node, to.offset);
 }
@@ -39,10 +40,7 @@ export const splitNarration: NativeTextSurface = Object.freeze({
     if (active !== document.body && active !== old && !active?.matches(SPLIT)) return false;
     return !active?.matches(SPLIT) || active === fresh;
   },
-  place: (cell: HTMLElement, _beat: string, anchor: number, head: number, scroll: boolean) => {
-    cell.focus({ preventScroll: !scroll });
-    select(cell, anchor, head);
-  }
+  place: focusAndSelect
 });
 
 function beatOf(node: Node | null): Element | null {
@@ -93,10 +91,7 @@ export const visualTextSurface: NativeTextSurface = Object.freeze({
   painted: (cell: Element, row: ShownRow) => cell.closest("#rows") ? paintedFromRow(cell, "visualText", row)
     : cell.getAttribute("data-id") === row.id && JSON.stringify(domKeys(cell)) === JSON.stringify(editorKeys(fromHtml(row.visualText ?? "", MEDIA))),
   mayRestore: (old: Element, fresh: Element) => document.activeElement === document.body || document.activeElement === old || document.activeElement === fresh,
-  place: (cell: HTMLElement, _beat: string, anchor: number, head: number, scroll: boolean) => {
-    cell.focus({ preventScroll: !scroll });
-    select(cell, anchor, head);
-  }
+  place: focusAndSelect
 });
 
 export function cellForCaret(surface: NativeTextSurface, beat: string): HTMLElement | null {

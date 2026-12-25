@@ -15,7 +15,7 @@ import { toHtml } from "../../core/text/html.ts";
 import type { Run } from "../../core/text/runs.ts";
 import { exportServices } from "../../application/export/services.ts";
 import { legacyMdToHtml, safeImageSrc } from "../../core/document/text-policy.ts";
-import { isDocumentObject } from "../../core/migrate.ts";
+import { isPlainObject } from "../../core/document/plain-object.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
 import { findMarkdownDataBlock } from "../../../shared/video-embed.ts";
 import { missingInlineImages, queuePersist, rowImageDataUrl } from "../storage/02c-blobs.ts";
@@ -459,7 +459,7 @@ function stateDataFromRawText(text: string): Record<string, unknown> | null {
   if (data === null) return null;
   try {
     const parsed: unknown = JSON.parse(data.replace(/\r\n?/g, "\n"));
-    return isDocumentObject(parsed) ? parsed : null;
+    return isPlainObject(parsed) ? parsed : null;
   } catch {
     return null;
   }
@@ -489,7 +489,7 @@ export async function parseProjectFileState(file: ReadableFile, opts?: ProjectFi
       try { raw = JSON.parse((dataEl as InertElement).textContent as string); }
       catch { return { error: "not-splitpage" }; }
     }
-    if (!isDocumentObject(raw)) return { error: "not-splitpage" };
+    if (!isPlainObject(raw)) return { error: "not-splitpage" };
   } else {
     try { contents = readMarkdownContents(text); } catch { return null; }
     if (!contents) return null;

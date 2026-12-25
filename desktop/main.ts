@@ -611,8 +611,6 @@ function noteRecentDocumentAndPersist(absPath: unknown, title: string) {
   else persistShellState();
 }
 
-function primaryDesktopWindow(state: ReturnType<typeof desktopState.read>) { return state.windows[0]; }
-
 function shellStateAsV2() {
   const windows = [];
   for (const w of windowsById.values()) {
@@ -804,12 +802,9 @@ async function fetchPublishedChecksum(assets: Parameters<typeof findChecksumsAss
 
 let updateStatus: DesktopWireUpdateStatus = {
   version: readAppVersion(),
-  checkedAt: null,
   checking: !SKIP_UPDATE_CHECK,
   latest: null,
   updateAvailable: false,
-  pending: null,
-  justUpdated: null,
   desktop: true,
   canInstall: false,
   releaseUrl: null,
@@ -865,7 +860,6 @@ async function checkForUpdate() {
     updateAsset = newer ? pickUpdateAsset(updateAssets, { platform: process.platform, arch: process.arch, apiUrl, testMode: TEST_MODE }) : null;
     setUpdateStatus({
       version: current,
-      checkedAt: new Date().toISOString(),
       checking: false,
       latest,
       updateAvailable: newer,
@@ -882,7 +876,6 @@ async function checkForUpdate() {
       updateAvailable: false,
       canInstall: false,
       releaseUrl: null,
-      checkedAt: new Date().toISOString(),
       checking: false,
       error: ((timeout.signal.aborted ? timeout.signal.reason : err) as Error).message
     });
@@ -1170,17 +1163,13 @@ function onScreenBounds(b: Electron.Rectangle | null | undefined) {
   return reachableBounds(b, screen.getAllDisplays());
 }
 
-function savedBoundsOnScreen() {
-  return onScreenBounds((primaryDesktopWindow(desktopState.read()) as NonNullable<ReturnType<typeof primaryDesktopWindow>>).bounds);
-}
-
 function titleBarOverlayColors() {
   return titleBarOverlayFor(nativeTheme.shouldUseDarkColors, TITLEBAR_H);
 }
 
 function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof createDesktopStateStore>["read"]>["windows"][number], "windowId" | "bounds" | "maximized">> & Pick<Electron.BrowserWindowConstructorOptions, "x" | "y">): DesktopMainWindow {
   const spec = restoreSpec || {};
-  const saved = onScreenBounds(normalizeBounds(spec.bounds)) || (windowsById.size ? null : savedBoundsOnScreen());
+  const saved = onScreenBounds(normalizeBounds(spec.bounds)) || (windowsById.size ? null : onScreenBounds(desktopState.read().windows[0]?.bounds));
   const iconPath = app.isPackaged ? undefined : path.join(APP_ROOT, "installer", "icon.ico");
 
   const win = new BrowserWindow({
@@ -1217,7 +1206,6 @@ function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof
     win,
     tabIds: [],
     activeTabId: null,
-    lastFocusedAt: Date.now(),
     boundsSaveTimer: null,
     bounds: saved ? { x: saved.x, y: saved.y, width: saved.width, height: saved.height } : null,
     seenBounds: win.getBounds(),
@@ -1244,7 +1232,6 @@ function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof
 
   win.on("focus", () => {
     lastFocusedWindowId = windowId;
-    rec.lastFocusedAt = Date.now();
     setBehind(false);
   });
   win.on("blur", () => setBehind(true));
@@ -2538,7 +2525,7 @@ const { registerDocumentIpc } = createDocumentIpc({
   pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, deliverMenuCommand, restoreNotice,
   routeOpenPath, isFileCopy: absPath => !!fileCopies?.forPath(absPath), noticeRefusedFiles,
   draftStore: () => draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader,
-  draftsPreviousSession: () => draftsPreviousSession, pendingDraftFlushes, nativeReplicaForDevice, routeSharedRecent,
+  pendingDraftFlushes, nativeReplicaForDevice, routeSharedRecent,
   ...(sharedMediaForDevice && { sharedMediaForDevice }),
   ...(fileCopies && { canAttachFile(tab: DesktopMainTab, absPath: string) {
     if (!fileCopies.reserved(absPath)) return true;
@@ -2555,7 +2542,7 @@ const { registerHistoryBlobIpc } = createHistoryBlobIpc({
 const { registerTestModeIpc } = createTestModeIpc({
   testMode: TEST_MODE, app, BrowserWindow, Menu, contextMenus, tabOf, tabs, windowsById, requestCloseTab,
   draftStore: () => draftStore, draftsPreviousSession: () => draftsPreviousSession, chooseDuplicateLoser,
-  shellStateForWindow, createTab, activateTab, reorderTab, createTabWindow, moveTabToWindow, liveWindows,
+  createTab, activateTab, createTabWindow, moveTabToWindow, liveWindows,
   testExternalOpens, testVideoOpens, testPathReveals, windowReveals: windowReveal.shown, prompterShare: voice.prompterShare,
   voiceHelperInstance: voice.voiceHelperInstance
 });

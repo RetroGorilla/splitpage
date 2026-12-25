@@ -25,10 +25,6 @@ export function parseLoadManifest(area: string, text: string): LoadManifest {
   return { area, loadOnly: value.loadOnly, expectedLoads: value.expectedLoads };
 }
 
-export function manifestTargets(manifest: LoadManifest): readonly string[] {
-  return manifest.loadOnly;
-}
-
 export function validateManifestNames(areas: readonly string[], names: readonly string[]): void {
   assert.ok(areas.length > 0, "the load-only area catalog is not empty");
   assert.equal(new Set(areas).size, areas.length, "the area catalog has no duplicates");
@@ -40,7 +36,7 @@ export function validateManifestCoverage(manifests: readonly LoadManifest[], sou
   const files = new Set(sourceFiles);
   const targets: string[] = [];
   for (const manifest of manifests) {
-    const owned = manifestTargets(manifest);
+    const owned = manifest.loadOnly;
     assert.equal(owned.length, manifest.expectedLoads, manifest.area + ": pinned load-only coverage");
     for (const target of owned) {
       assert.ok(files.has(target), manifest.area + ": target exists: " + target);

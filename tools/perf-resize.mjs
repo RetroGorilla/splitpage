@@ -4,7 +4,7 @@ import { cpus, freemem, release, totalmem } from "node:os";
 import { join, resolve } from "node:path";
 import { isMain } from "./main-module.mjs";
 import { attribute } from "./perf-split.mjs";
-import { median } from "./perf-stats.mjs";
+import { median, nearestRank } from "./perf-stats.mjs";
 import { REPO } from "./source-scan.mjs";
 import { VARIANTS, beatId, busyPercent, openLab, outDir } from "./split-lab.mjs";
 
@@ -69,15 +69,13 @@ export function dragWidth(ms) {
   return Math.round(WIDE - (WIDE - NARROW) * share);
 }
 
-const quantile = (values, q) => { const sorted = [...values].sort((a, b) => a - b); return sorted[Math.min(sorted.length - 1, Math.ceil(sorted.length * q) - 1)]; };
-
 export function dragStats({ frames, resizes, final, exact }) {
   const from = resizes[0][0], to = resizes.at(-1)[0];
   const during = frames.filter((t) => t >= from - FRAME_MS && t <= to + FRAME_MS * 2);
   const gaps = during.slice(1).map((t, i) => t - during[i]);
   const missed = gaps.reduce((sum, gap) => sum + Math.max(0, Math.round(gap / FRAME_MS) - 1), 0);
   const rest = Math.max(0, ...frames.slice(1).map((t, i) => t > to + FRAME_MS * 2 ? t - frames[i] : 0));
-  return { interval: median(gaps), p95: quantile(gaps, 0.95), worst: Math.max(...gaps), dropped: 100 * missed / (gaps.length + missed), sizes: resizes.length, final, exact, rest };
+  return { interval: median(gaps), p95: nearestRank(gaps, 0.95), worst: Math.max(...gaps), dropped: 100 * missed / (gaps.length + missed), sizes: resizes.length, final, exact, rest };
 }
 
 async function run({ port, variant, beats, trace, page, windowed }) {
@@ -171,7 +169,7 @@ export function summarise(runs) {
     const perRun = mine.map((r) => r.samples.filter((s) => s.label === label).map((s) => s.value)).filter((list) => list.length);
     if (!perRun.length) continue;
     const parts = mine.flatMap((r) => r.parts.filter((p) => p.label === label));
-    rows.push({ beats, label, name, value: median(perRun.map(median)), p95: median(perRun.map((list) => quantile(list, 0.95))), runs: perRun.map(median),
+    rows.push({ beats, label, name, value: median(perRun.map(median)), p95: median(perRun.map((list) => nearestRank(list, 0.95))), runs: perRun.map(median),
       ...Object.fromEntries(["script", "style", "layout", "paint", "gc", "other"].map((part) => [part, parts.length ? median(parts.map((p) => p[part])) : null])) });
   }
   return rows;
