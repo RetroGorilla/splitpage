@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
 import type { TransferOffer, TransferOfferStatus, TransferRefusal } from "../shared/collaboration-ownership.ts";
-import { hostingCreator } from "./access.ts";
+import { hostingCreator, transaction } from "./access.ts";
 import type { scriptAccess } from "./access.ts";
 
 export const TRANSFER_OFFER_MS = 7 * 86_400_000;
@@ -41,18 +41,6 @@ export function ownershipTransfers(db: DatabaseSync, access: Access) {
     WHERE script = ?1 AND revoked = 0 AND (access_level = 'owner' OR account_id IN (?2, ?3)
       OR parent_link IN (${owners}) OR account_grant IN (${owners}))`);
 
-  function transaction<T>(run: () => T): T {
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      const result = run();
-      db.exec("COMMIT");
-      return result;
-    } catch (error) {
-      db.exec("ROLLBACK");
-      throw error;
-    }
-  }
-
   function offer(row: Record<string, unknown>, now = Date.now()): TransferOffer {
     const stored = row.status as TransferOfferStatus;
     return {
@@ -87,7 +75,7 @@ export function ownershipTransfers(db: DatabaseSync, access: Access) {
       return received.all(accountId).map(row => offer(row, now));
     },
     create(name: string, token: string | null, recipient: string): TransferOffer | OfferChange {
-      return transaction(() => {
+      return transaction(db, () => {
         if (!access.manages(name, token)) return "forbidden";
         const current = script.get(name);
         if (current?.status !== "active") return "inactive";
@@ -107,7 +95,7 @@ export function ownershipTransfers(db: DatabaseSync, access: Access) {
       });
     },
     cancel(name: string, token: string | null): "cancelled" | "none" | "forbidden" | "inactive" {
-      return transaction(() => {
+      return transaction(db, () => {
         if (!access.manages(name, token)) return "forbidden";
         if (script.get(name)?.status !== "active") return "inactive";
         const now = Date.now();

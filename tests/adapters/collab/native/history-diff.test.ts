@@ -313,9 +313,10 @@ test("aligned narration uses Yjs paired delta identity for repeated characters",
   ]);
 });
 
+const picture = imageRecordOf(png);
+assert.ok(picture);
+
 test("title, picture and unpaired legacy comparisons report their changes accurately", () => {
-  const picture = imageRecordOf(png);
-  assert.ok(picture);
   const diff = runCase(null, session => {
     const titleRange = session.commands.anchorText({ beat: "", cell: "title" }, 9);
     assert.equal(titleRange.kind, "anchored");
@@ -425,8 +426,6 @@ test("adjacent moves disambiguate the mover from its neighbor in both directions
 });
 
 test("mixed rich content stays intact alongside inline edits", () => {
-  const picture = imageRecordOf(png);
-  assert.ok(picture);
   let tagId = "";
   const diff = runCase(
     session => {

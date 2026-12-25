@@ -1,7 +1,6 @@
 {
   "entries": [
-    {"file":"collab-server/access.ts","lines":810},
-    {"file":"collab-server/access.ts","function":"scriptAccess","lines":727},
+    {"file":"collab-server/access.ts","function":"scriptAccess","lines":656},
 
     {"file":"collab-server/owner-http.ts","function":"ownerRequests","lines":319},
 

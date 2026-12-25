@@ -23,12 +23,6 @@ import { startEffects } from "../../../src/bootstrap/wiring/effects-owner.ts";
 const STANDALONE = createSessionCapabilities("standalone", { edit: () => ({ allowed: true }), comment: () => ({ allowed: true }) });
 const SHARED = createSessionCapabilities("shared", { edit: () => ({ allowed: true }), comment: () => ({ allowed: true }) });
 
-function deferred<T>() {
-  let resolve: (value: T) => void = () => {};
-  const promise = new Promise<T>(done => { resolve = done; });
-  return { promise, resolve };
-}
-
 function harness(t: TestContext, mode: "assets" | "picker" | "bundle" | "failure" | "conflict" | "queued conflict" = "assets", source: CapabilityPort = STANDALONE) {
   const clock = fakeClock();
   const effects: string[] = [];
@@ -37,8 +31,8 @@ function harness(t: TestContext, mode: "assets" | "picker" | "bundle" | "failure
   const remembered: string[] = [];
   const captured: string[] = [];
   const notices = fakeNotices();
-  const gate = deferred<undefined>();
-  const entered = deferred<undefined>();
+  const gate = Promise.withResolvers<undefined>();
+  const entered = Promise.withResolvers<undefined>();
   let replacement = false;
   let nextCapability = source;
   const doc = (text: string, id: string) => migrateRows({ docId: id, title: "Pilot", rows: [{ id: "r1", audioText: text, visualText: "" }] }, fakeMigration().ports);

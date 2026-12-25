@@ -13,7 +13,8 @@ import { createExportRegistry } from "../../src/application/export/registry.ts";
 import type { ExportRegistry } from "../../src/application/export/registry.ts";
 import { exportServicesStarted, installExportServices } from "../../src/application/export/services.ts";
 import type { CommandOutcome, Replay } from "../../src/application/session/document-session.ts";
-import type { StampPorts, TimerPort } from "../../src/application/session/ports.ts";
+import type { StampPorts } from "../../src/application/session/ports.ts";
+import { fakeClock, type FakeClock } from "../application/session-fakes.ts";
 import { WIRING_STEPS, WiringError, legacySessionPorts, wireApp } from "../../src/bootstrap/wiring.ts";
 import { legacyExportServices } from "../../src/bootstrap/export-services.ts";
 import { wireExportKit } from "../../src/bootstrap/wiring/export-kit.ts";
@@ -101,33 +102,6 @@ function only(...owners: Owner[]): Started {
 const NOTHING = only();
 const EVERYTHING = only(...OWNERS);
 
-class FakeTimers implements TimerPort {
-  private clock = 0;
-  private next = 1;
-  readonly pending = new Map<number, { at: number; run: () => void }>();
-
-  now = (): number => this.clock;
-
-  start = (run: () => void, ms: number): unknown => {
-    const id = this.next++;
-    this.pending.set(id, { at: this.clock + ms, run });
-    return id;
-  };
-
-  stop = (handle: unknown): void => {
-    this.pending.delete(handle as number);
-  };
-
-  advance(ms: number): void {
-    this.clock += ms;
-    for (const [id, t] of [...this.pending].sort((a, b) => a[1].at - b[1].at)) {
-      if (t.at > this.clock) continue;
-      this.pending.delete(id);
-      t.run();
-    }
-  }
-}
-
 const NO_DOCUMENT = { kind: "none" };
 
 function transitionPorts(): TransitionDeps {
@@ -171,7 +145,7 @@ interface Fakes {
   readonly log: (readonly [string, Started])[];
   readonly held: { run: SessionReplayRunner | null };
   readonly live: { exporters: number; undo: number };
-  readonly timers: FakeTimers;
+  readonly timers: FakeClock;
   readonly refreshed: string[];
   readonly deps: WiringDeps;
 }
@@ -180,7 +154,7 @@ function fakes(): Fakes {
   const log: (readonly [string, Started])[] = [];
   const held: Fakes["held"] = { run: null };
   const counts = { exporters: 0, undo: 0 };
-  const timers = new FakeTimers();
+  const timers = fakeClock();
   const refreshed: string[] = [];
   const note = (what: string): void => { log.push([what, started()]); };
   const undo: SessionUndoPorts = {
@@ -574,11 +548,12 @@ test("cleanup: wire and dispose three times leaves no timer or subscriber, empty
     let heard = 0;
     liveSession().subscribe(() => { heard++; });
     requestRefresh("probe");
-    assert.ok(f.timers.pending.size > 0, "the refresh arms a timer");
+    assert.ok(f.timers.armed() > 0, "the refresh arms a timer");
     const registries: [ActionRegistry, ExportRegistry] = [wiring.actions, wiring.exports];
     wiring.dispose();
+    assert.equal(f.timers.armed(), 0, "round " + round + ": dispose stops every timer");
     f.timers.advance(60_000);
-    assert.equal(f.timers.pending.size, 0, "round " + round + ": no session timer is left");
+    assert.equal(f.timers.armed(), 0, "round " + round + ": no session timer is left");
     assert.deepEqual(f.refreshed, [], "round " + round + ": a disposed session runs no refresh");
     assert.equal(heard, 0);
     assert.deepEqual(registries[0].list(), [], "the action registry is empty");
