@@ -13,7 +13,7 @@ import {
   isDurableSync,
   persist,
   recordFor,
-  revokeObjectUrls,
+  blobStore,
   setBackend,
   urlForSync,
   backendInfo,
@@ -179,7 +179,7 @@ test("urlForSync makes one object URL per blob and revokeObjectUrls lets it go",
     assert.equal(u, "blob:test/" + made.length);
     assert.equal(made[made.length - 1].type, "image/png");
     assert.equal(urlForSync(rec.sha256), u, "reused, not re-made");
-    revokeObjectUrls();
+    blobStore.revokeUrls();
     assert.ok(revoked.includes(u));
     assert.notEqual(urlForSync(rec.sha256), u, "a new URL after a revoke");
     assert.equal(urlForSync("f".repeat(64)), null, "bytes not held");

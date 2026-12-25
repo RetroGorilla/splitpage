@@ -48,7 +48,6 @@ export function has(sha: unknown) { return blobStore.has(sha); }
 export function recordFor(sha: unknown) { return blobStore.recordFor(sha); }
 export function bytesForSync(sha: unknown) { return blobStore.bytesFor(sha); }
 export function urlForSync(sha: unknown) { return blobStore.urlFor(sha); }
-export function revokeObjectUrls() { blobStore.revokeUrls(); }
 export function dataUrlForSync(sha: unknown) { return blobStore.dataUrlFor(sha); }
 export function isDurableSync(sha: unknown) { return blobStore.isDurable(sha); }
 export function queuePersist(shas: unknown) { blobStore.queuePersist(shas); }
@@ -57,12 +56,6 @@ export function ensureBytes(shas: unknown, options?: { strict?: boolean }) { ret
 export function setBackend(backend: BlobBackend | null | undefined) { blobStore.setBackend(backend); }
 export function backendInfo() { return blobStore.backendInfo(); }
 export const createMemoryBackend = createMemoryBlobBackend;
-
-export function rowImageUrl(row: unknown) {
-  const img = rowImage(row);
-  if (!img) return null;
-  return img.dataUrl || urlForSync((img.ref as NonNullable<typeof img.ref>).sha256);
-}
 
 export function rowImageDataUrl(row: unknown) {
   const img = rowImage(row);
@@ -278,7 +271,7 @@ function scheduleHydrate(imgs: Element[]) {
   });
 }
 
-function startBlobHydrator() {
+export function startBlobs() {
   if (hydrateObserver || typeof MutationObserver !== "function" || !document.documentElement) return;
   hydrateObserver = new MutationObserver(function (records) {
     const imgs: Element[] = [];
@@ -297,10 +290,6 @@ function startBlobHydrator() {
   if (initial.length) scheduleHydrate(initial);
 }
 
-export function startBlobs() {
-  startBlobHydrator();
-}
-
 export function blobsTestControls() {
   return {
     intern: function (bytes: ArrayLike<number> | ArrayBuffer | null | undefined) { return intern(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || [])); },
@@ -314,7 +303,6 @@ export function blobsTestControls() {
     ensureBytes: ensureBytes,
     persist: persist,
     rowImage: rowImage,
-    rowImageUrl: rowImageUrl,
     hydrate: hydrateBlobImages,
     backendInfo: function () {
       return blobStore.resolveBackend().then(function () { return backendInfo(); });

@@ -4,38 +4,24 @@ import type { DesktopIpcResult } from "../../../shared/desktop-contract.d.ts";
 import type { DraftPayload } from "../../application/recovery/draft-origin.ts";
 import type { DesktopFileEntry, DesktopPort, DesktopTakenDraft, DesktopTestPort } from "./desktop-port.ts";
 
-type FlushHandler = Parameters<DesktopPort["onDraftFlush"]>[0];
-
 type FakeExtras = Pick<DesktopPort, "listRecents"> & {
   _cancelNextSave?: boolean;
   _routeMissing?: boolean;
   _lastRoute?: unknown;
-  _routeAnswer?: NonNullable<Awaited<ReturnType<DesktopPort["routeOpen"]>>>;
   _externalOpens?: unknown[];
-  _heldSaveFiles?: string[];
-  _releasedSavePicks?: string[];
   _videoGrants?: Record<string, unknown>;
   _videoOpens?: unknown[];
   _videoPaths?: Record<string, string>;
   _videoPathOpens?: string[];
-  _videoPathAnswer?: Awaited<ReturnType<DesktopPort["openVideoPath"]>>;
   _bundleCalls?: { token: string; job: string }[];
-  _bundleAnswer?: Awaited<ReturnType<DesktopPort["bundleVideoFile"]>>;  _bundleCarry?: Parameters<DesktopPort["onBundleCarry"]>[0];
   _bundleCancels?: string[];
-  _moveCalls?: { token: string; job: string }[];
-  _moveAnswer?: Awaited<ReturnType<DesktopPort["moveVideoFile"]>>;
   _bundledOpens?: string[];
-  _printed?: string[];
-  _printAnswer?: Awaited<ReturnType<DesktopPort["printToPdf"]>>;
   _thumbCalls?: [string, string][];
   _thumbAnswer?: Awaited<ReturnType<DesktopPort["videoThumbnail"]>>;
   _prompterCalls?: number;
-  _chromiumCalls?: number;
   _lastDocState?: unknown;
   _prompterDocState?: unknown;
-  _chromiumDocState?: unknown;
   _prompterAnswer?: NonNullable<Awaited<ReturnType<DesktopPort["openPrompterInBrowser"]>>>;
-  _chromiumAnswer?: NonNullable<Awaited<ReturnType<DesktopPort["openPrompterInChromium"]>>>;
 };
 
 type MutablePort<K extends keyof DesktopPort> = { -readonly [P in K]?: DesktopPort[P] };
@@ -50,17 +36,14 @@ type FakeVoiceBackend = Pick<DesktopPort, "platform" | "appVersion" | "tabId" | 
   _voiceCalls?: { status: number; start: number; stop: number; microphones: number };
   _voiceStartArgs?: unknown[][];
   _voiceMicrophones?: { id: string; name: string }[];
-  _voiceMicrophonesAnswer?: Awaited<ReturnType<DesktopPort["voiceMicrophones"]>>;
   _voiceAvailable?: boolean;
   _voiceSession?: number;
-  _voiceRunning?: boolean;
   _voiceStartAnswer?: Awaited<ReturnType<DesktopPort["voiceStart"]>>;
   _voiceEmit?: (event: Omit<Parameters<Parameters<DesktopPort["onVoiceEvent"]>[0]>[0], "session">) => void;
 };
 
 type FakeSanitizedMeta = ReturnType<typeof sanitizeHistoryMeta>;
 type FakeMalformedCoreReplies = {
-  getSessionInfo: () => Promise<Omit<DesktopIpcResult<"splitpage:get-session-info">, "testDialogsSeen">>;
   openPrompterInBrowser: () => Promise<DesktopIpcResult<"splitpage:prompter-open-in-browser"> | Omit<Extract<DesktopIpcResult<"splitpage:prompter-open-in-browser">, { ok: true }>, "voice">>;
 };
 type FakeMalformedHistoryReplies = {
@@ -70,8 +53,6 @@ type FakeMalformedHistoryReplies = {
 type FakeHistoryStoreBoundary = ReturnType<typeof createHistoryStore<ReturnType<typeof createMemoryHistoryTestBackend>>>;
 type FakeHistoryBackend = Pick<DesktopPort, "platform" | "appVersion" | "tabId" | "windowId"> & Pick<DesktopTestPort, "historyPut" | "historyCopy" | "historyTouch" | "historyListDocs"> & FakeMalformedHistoryReplies & {
   _historyDump?: () => Record<string, unknown[]>;
-  _historyStore?: FakeHistoryStoreBoundary;
-  _historyBackend?: ReturnType<typeof createMemoryHistoryTestBackend>;
 };
 
 type FakeQueryFields = { [K in keyof Parameters<HistoryOwner["getHistorySnapshot"]>[0] | keyof NonNullable<Parameters<DesktopPort["historyPut"]>[3]>]?: unknown };
@@ -94,7 +75,6 @@ export function makeFakeDesktopBackend(opts?: FakeOptions) {
   let recents: FakeRecent[] = [];
   let nextId = 1;
   let openHandler: Parameters<DesktopPort["onOpenFile"]>[0] | null = null;
-  let menuHandler: Parameters<DesktopPort["onMenuCommand"]>[0] | null = null;
   let restoreNoticeHandler: Parameters<DesktopPort["onRestoreNotice"]>[0] | null = null;
   let reassignDocIdHandler: Parameters<DesktopPort["onReassignDocId"]>[0] | null = null;
   function newId() { return "fake" + (nextId++); }
@@ -102,7 +82,6 @@ export function makeFakeDesktopBackend(opts?: FakeOptions) {
   const draftStore: { floor: number; current: { header: unknown; stateJson: string } | null; previous: { header: unknown; stateJson: string } | null; base: unknown; writes: number; failures: number } = { floor: -Infinity, current: null, previous: null, base: null, writes: 0, failures: 0 };
   const draftLog: Record<string, unknown>[] = [];
   let draftTaken: DesktopTakenDraft | null = null;
-  let flushHandler: FlushHandler | null = null;
   let draftFailNext: { code: string; count: number } | null = null;
   function draftFail(code: string): ReturnType<DesktopPort["writeDraft"]> {
     if (code !== "HELD" && code !== "NEED_BASE" && code !== "STALE_SEQ" && code !== "DISCARDED") draftStore.failures++;
@@ -157,15 +136,15 @@ export function makeFakeDesktopBackend(opts?: FakeOptions) {
     sameFile: function (a: string, b: string) {
       return Promise.resolve(!!files[a] && files[a] === files[b]);
     },
-    holdSaveFile: function (id: string) { (this._heldSaveFiles = this._heldSaveFiles || []).push(id); },
-    releaseSavePick: function (id: string) { (this._releasedSavePicks = this._releasedSavePicks || []).push(id); },
+    holdSaveFile: function () { },
+    releaseSavePick: function () { },
     routeOpen: function (p: Partial<Parameters<DesktopPort["routeOpen"]>[0]> | null) {
       if (!p || p.kind !== "file") return Promise.reject(new Error("route-open: unknown kind"));
       const held = files[p.fileId as string];
       if (!held) return Promise.reject(new Error("ENOENT: unknown file id"));
       if (this._routeMissing || !held.onDisk) return Promise.reject(new Error("ENOENT: file is not readable"));
       this._lastRoute = p ? JSON.parse(JSON.stringify(p)) : null;
-      return Promise.resolve(this._routeAnswer || { where: "this-tab" });
+      return Promise.resolve({ where: "this-tab" });
     },
 
     listRecents: function () { return Promise.resolve(recents.map(function (r) { return { fileId: r.fileId, name: r.name, title: r.title, at: r.at }; })); },
@@ -184,11 +163,8 @@ export function makeFakeDesktopBackend(opts?: FakeOptions) {
     onOpenFileFailed: function () { },
     onRestoreNotice: function (cb: Parameters<DesktopPort["onRestoreNotice"]>[0]) { restoreNoticeHandler = cb; },
     onReassignDocId: function (cb: Parameters<DesktopPort["onReassignDocId"]>[0]) { reassignDocIdHandler = cb; },
-    onMenuCommand: function (cb: Parameters<DesktopPort["onMenuCommand"]>[0]) { menuHandler = cb; },
+    onMenuCommand: function () { },
     setDocumentState: function (s: Parameters<DesktopPort["setDocumentState"]>[0]) { this._lastDocState = s; },
-    getSessionInfo: function () {
-      return Promise.resolve({ library: false, hosting: false, port: null, lanUrls: [], pin: "" });
-    },
     openExternal: function (url: unknown) { (this._externalOpens = this._externalOpens || []).push(url); },
     grantVideoFile: function (file: unknown) {
       this._videoGrants = this._videoGrants || {};
@@ -209,7 +185,7 @@ export function makeFakeDesktopBackend(opts?: FakeOptions) {
     },
     openVideoPath: function (storedPath: string) {
       (this._videoPathOpens = this._videoPathOpens || []).push(storedPath);
-      return Promise.resolve(this._videoPathAnswer || { ok: true });
+      return Promise.resolve({ ok: true });
     },
     revealPath: () => Promise.resolve({ ok: false, code: "UNAVAILABLE" }),
     pickAssetPath: () => Promise.resolve(null),
@@ -218,26 +194,24 @@ export function makeFakeDesktopBackend(opts?: FakeOptions) {
       const name = this._videoGrants && this._videoGrants[token];
       if (typeof name !== "string") return Promise.resolve({ ok: false, code: "UNKNOWN" });
       if (onProgress) onProgress({ done: 1, total: 1 });
-      return Promise.resolve(this._bundleAnswer || { ok: true, name: name });
+      return Promise.resolve({ ok: true, name: name });
     },
     moveVideoFile: function (token: string, job: string, onProgress?: Parameters<DesktopPort["moveVideoFile"]>[2]) {
-      (this._moveCalls = this._moveCalls || []).push({ token, job });
       const name = this._videoGrants && this._videoGrants[token];
       if (typeof name !== "string") return Promise.resolve({ ok: false, code: "UNKNOWN" });
       if (onProgress) onProgress({ done: 1, total: 1 });
-      return Promise.resolve(this._moveAnswer || { ok: true, name: name, outcome: "moved" as const });
+      return Promise.resolve({ ok: true, name: name, outcome: "moved" as const });
     },
     planCreateBundle: function () { return Promise.resolve({ ok: true as const, plan: { files: [], bundled: [], missing: 0 } }); },
     bundlePath: function () { return Promise.resolve({ ok: false as const, code: "UNAVAILABLE" }); },
-    onBundleCarry: function (cb: Parameters<DesktopPort["onBundleCarry"]>[0]) { this._bundleCarry = cb; },
+    onBundleCarry: function () { },
     cancelBundle: function (job: string) { (this._bundleCancels = this._bundleCancels || []).push(job); },
     openBundledFile: function (name: string) {
       (this._bundledOpens = this._bundledOpens || []).push(name);
       return Promise.resolve({ ok: true });
     },
-    printToPdf: function (html: string) {
-      (this._printed = this._printed || []).push(html);
-      return Promise.resolve(this._printAnswer || { bytes: strBytes("%PDF-1.7\n%fake desktop print\n"), unavailablePictures: 0 });
+    printToPdf: function () {
+      return Promise.resolve({ bytes: strBytes("%PDF-1.7\n%fake desktop print\n"), unavailablePictures: 0 });
     },
     videoThumbnail: function (host: string, ref: string) {
       (this._thumbCalls = this._thumbCalls || []).push([host, ref]);
@@ -249,9 +223,7 @@ export function makeFakeDesktopBackend(opts?: FakeOptions) {
       return Promise.resolve(this._prompterAnswer || { ok: true, kind: "file" });
     },
     openPrompterInChromium: function () {
-      this._chromiumCalls = (this._chromiumCalls || 0) + 1;
-      this._chromiumDocState = this._lastDocState || null;
-      return Promise.resolve(this._chromiumAnswer || { ok: true, kind: "file", voice: "browser", browser: "Microsoft Edge" });
+      return Promise.resolve({ ok: true, kind: "file", voice: "browser", browser: "Microsoft Edge" });
     },
 
     writeDraft: function (payload: unknown) {
@@ -287,7 +259,7 @@ export function makeFakeDesktopBackend(opts?: FakeOptions) {
       return Promise.resolve(draftTaken);
     },
     draftRestoreDone: function (outcome: unknown) { draftLog.push({ op: "restore-done", outcome: outcome }); },
-    onDraftFlush: function (cb: Parameters<DesktopPort["onDraftFlush"]>[0]) { flushHandler = cb; },
+    onDraftFlush: function () { },
 
     _drafts: draftStore,
     _draftLog: draftLog,
@@ -295,7 +267,6 @@ export function makeFakeDesktopBackend(opts?: FakeOptions) {
     _failNextDraftWrites: function (code: string | null, count: number | null | undefined) {
       draftFailNext = code ? { code: code, count: count == null ? 1 : count } : null;
     },
-    _fireDraftFlush: function () { return flushHandler ? (flushHandler as () => ReturnType<FlushHandler>)() : null; },
     _addFile: function (name: string, text: string) {
       const id = newId();
       files[id] = { name: name, bytes: strBytes(text), lastModified: Date.now() + nextId, onDisk: true };
@@ -313,7 +284,6 @@ export function makeFakeDesktopBackend(opts?: FakeOptions) {
       const f = files[id];
       if (openHandler && f) openHandler({ id: id, name: f.name, lastModified: f.lastModified, size: f.bytes.length, bytes: f.bytes });
     },
-    _fireMenuCommand: function (cmd: string) { if (menuHandler) menuHandler(cmd); },
     _fireRestoreNotice: function (notice: Parameters<Parameters<DesktopPort["onRestoreNotice"]>[0]>[0]) { if (restoreNoticeHandler) restoreNoticeHandler(notice); },
     _fireReassignDocId: function (msg: Parameters<Parameters<DesktopPort["onReassignDocId"]>[0]>[0]) { if (reassignDocIdHandler) reassignDocIdHandler(msg); }
   } satisfies Partial<Omit<DesktopPort, keyof FakeMalformedCoreReplies>> & FakeMalformedCoreReplies & Record<string, unknown> & ThisType<FakeExtras>;
@@ -330,14 +300,12 @@ function addFakeDesktopVoice(backend: FakeVoiceBackend) {
   backend._voiceMicrophones = [];
   backend._voiceAvailable = true;
   backend._voiceSession = 0;
-  backend._voiceRunning = false;
   backend.voiceStatus = function () {
     (backend._voiceCalls as NonNullable<FakeVoiceBackend["_voiceCalls"]>).status++;
     return Promise.resolve({ available: backend._voiceAvailable as boolean });
   };
   backend.voiceMicrophones = function () {
     (backend._voiceCalls as NonNullable<FakeVoiceBackend["_voiceCalls"]>).microphones++;
-    if (backend._voiceMicrophonesAnswer) return Promise.resolve(backend._voiceMicrophonesAnswer);
     return Promise.resolve({ ok: true, microphones: (backend._voiceMicrophones as { id: string; name: string }[]).slice() });
   };
   backend.voiceStart = function (...args: unknown[]) {
@@ -345,12 +313,10 @@ function addFakeDesktopVoice(backend: FakeVoiceBackend) {
     (backend._voiceCalls as NonNullable<FakeVoiceBackend["_voiceCalls"]>).start++;
     if (backend._voiceStartAnswer) return Promise.resolve(backend._voiceStartAnswer);
     (backend._voiceSession as number)++;
-    backend._voiceRunning = true;
     return Promise.resolve({ ok: true, session: backend._voiceSession as number });
   };
-  backend.voiceStop = function (session?: number) {
+  backend.voiceStop = function () {
     (backend._voiceCalls as NonNullable<FakeVoiceBackend["_voiceCalls"]>).stop++;
-    if (session === undefined || session === backend._voiceSession) backend._voiceRunning = false;
     return Promise.resolve({ ok: true });
   };
   backend.onVoiceEvent = function (cb: Parameters<NonNullable<FakeVoiceBackend["onVoiceEvent"]>>[0]) { handler = cb; };
@@ -490,6 +456,4 @@ function addFakeDesktopHistory(backend: FakeHistoryBackend) {
     });
     return out;
   };
-  backend._historyStore = store;
-  backend._historyBackend = mem;
 }

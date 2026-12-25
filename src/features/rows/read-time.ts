@@ -13,7 +13,6 @@ interface ReadTimeEditor {
  btn: HTMLElement;
  input: HTMLInputElement;
  prefill: string;
- wasSet: boolean;
  was: number | null;
 }
 type ReadTimeDocument = Pick<DocumentView, "rows">;
@@ -71,7 +70,7 @@ function openReadTimeEditor(btn: HTMLElement | null) {
   (btn.parentNode as ParentNode).insertBefore(input, btn.nextSibling);
   const rowEl = btn.closest(".row");
   if (rowEl) rowEl.classList.add("is-setting-length");
-  editing = { rowId: rowId, btn: btn, input: input, prefill: prefill, wasSet: wasSet, was: storedLength(rowId) };
+  editing = { rowId: rowId, btn: btn, input: input, prefill: prefill, was: storedLength(rowId) };
   input.addEventListener("keydown", onEditorKeydown);
   input.addEventListener("blur", onEditorBlur);
   input.focus();

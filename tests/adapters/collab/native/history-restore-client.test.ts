@@ -152,7 +152,7 @@ test("a relay that only accepts the earlier restore route cannot commit through 
   await assert.rejects(source.restore(1, "Owner", t.signal), { message: "This relay does not support shared version restore." });
   assert.deepEqual(requests, [history]);
   const client = sharedHistoryHttp(origin, "script", "owner");
-  assert.deepEqual(await client.list(t.signal), { canName: true, canRestore: true, restoreSupported: false, cuts: [] });
+  assert.deepEqual(await client.list(t.signal), { canName: true, canRestore: false, restoreSupported: false, cuts: [] });
   assert.equal(await client.restore(1, { expectedSnapshot: Uint8Array.of(1), update: null }, "Owner", t.signal), "unknown");
   assert.equal(requests.length, 3);
   assert.equal(requests.includes(`${history}/1/restore`), false);
