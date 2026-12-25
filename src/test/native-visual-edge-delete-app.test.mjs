@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
-import { openSolo, splitCell } from "./_solo-format4.mjs";
-import { migrateRows } from "../bootstrap/document-ports.ts";
-import { notices } from "../bootstrap/wiring/ports/effects.ts";
-import { adoptReplacement, currentDocument } from "../bootstrap/wiring/session-owner.ts";
+import { captureNotices, openEditor, splitCell } from "./_solo-format4.mjs";
+import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
 import { undoOwner } from "../bootstrap/wiring/undo.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
@@ -17,7 +15,6 @@ localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, 
 await bootApp();
 after(closeApp);
 
-const shared = window.__sharedTest;
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const pairs = () => currentDocument().rows.map(row => [row.audioText, row.visualText]);
 const ROWS = [
@@ -36,16 +33,9 @@ async function settle(mode) {
 
 async function open(t, mode) {
   const source = { schema: 5, title: "Edges", paragraphsDecided: true, rows: ROWS.map(row => ({ status: "todo", paragraphStart: true, ...row })) };
-  if (mode !== "shared") openSolo(t, source, { format4: mode === "solo" });
-  else {
-    adoptReplacement(migrateRows(source));
-    assert.deepEqual(await shared.enter(), { ok: true });
-    t.after(() => assert.deepEqual(shared.leave(), { ok: true }));
-  }
+  await openEditor(t, mode, source);
   await settle(mode);
-  const told = [];
-  t.mock.method(notices, "show", (...args) => { told.push(args); });
-  return told;
+  return captureNotices(t);
 }
 
 function deleteAt(id, at, key, inputType, targets) {

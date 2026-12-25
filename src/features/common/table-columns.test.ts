@@ -26,26 +26,11 @@ function makeTable(tableId = "prod", order: readonly string[] = DEFS.map((d) => 
   const thead = document.createElement("thead");
   const tr = document.createElement("tr");
   const tbody = document.createElement("tbody");
-  const bodyTr = document.createElement("tr");
-  const byId = new Map(DEFS.map((d) => [d.id, d]));
-
-  for (const id of order) {
-    const def = must(byId.get(id));
-    const th = document.createElement("th");
-    th.dataset["colTbl"] = tableId;
-    th.dataset["colId"] = def.id;
-    th.textContent = def.label;
-    tr.appendChild(th);
-
-    const td = document.createElement("td");
-    td.dataset["colId"] = def.id;
-    td.textContent = `val-${def.id}`;
-    bodyTr.appendChild(td);
-  }
   thead.appendChild(tr);
-  tbody.appendChild(bodyTr);
+  tbody.appendChild(document.createElement("tr"));
   table.appendChild(thead);
   table.appendChild(tbody);
+  rerenderTableOrder(table, tableId, order);
   document.body.appendChild(table);
   return table;
 }
