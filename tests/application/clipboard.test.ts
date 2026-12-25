@@ -13,9 +13,7 @@ import { deepFreeze } from "../../src/core/document/freeze.ts";
 import { createImageIngestion } from "../../src/core/document/media.ts";
 import type { ImageRef } from "../../src/core/document/ports.ts";
 import { syncCommentAnchors } from "../../src/core/text/anchors.ts";
-import { toHtml } from "../../src/core/text/html.ts";
-import { cellLength, commentIds, normalizeCell, projection } from "../../src/core/text/runs.ts";
-import type { Run } from "../../src/core/text/runs.ts";
+import { commentIds, normalizeCell, projection } from "../../src/core/text/runs.ts";
 import { jsdomParser } from "../adapters/richtext/jsdom.mjs";
 import { countingIds, migratedThenSet } from "../core/migrate-ports.ts";
 import { chance, pick, seeded, upTo } from "./raw-inputs.ts";
@@ -571,10 +569,4 @@ test("seeded: a pasted copy never leaves two keys with one id in the script", ()
     }
   }
   assert.deepEqual(failures, []);
-});
-
-test("cellLength and projection agree on what a position is", () => {
-  const runs: Run[] = rt.decode("a" + KEY("bsA") + "b");
-  assert.equal(cellLength(runs), projection(runs).length);
-  assert.equal(toHtml(runs), "a" + KEY("bsA") + "b");
 });

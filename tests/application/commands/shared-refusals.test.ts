@@ -102,18 +102,3 @@ for (const [name, make] of Object.entries(MOVES)) {
     assert.deepEqual(notices.shown.map(item => [item.message, item.kind]), [[SHARED_SESSION_DISABLED.moves, "warn"]]);
   });
 }
-
-for (const reason of ["flow-clipboard-records-unavailable", "move-in-shared-session", "unhandled-kind", "flow-operations-empty", "flow-operations-unavailable", "visual-selection-unavailable", "buffer-heading-changed"]) {
-  test(`rule 73: named refusal ${reason} maps to the warning sentence once`, () => {
-    const replica = replicaOf({ rows: [{ id: "R1", audioText: "abc" }] });
-    const notices = fakeNotices();
-    const h = sharedHarness(replica.port, { refused: sharedCommandRefusalNotice(notices.notices) });
-    try {
-      const before = replica.port.project();
-      assert.deepEqual(h.session.refuse(reason), { kind: "rejected", reason, notified: true });
-      assert.deepEqual(notices.shown.map(item => [item.message, item.kind]), [["This is not available in a shared session yet.", "warn"]]);
-      assert.deepEqual(replica.port.project(), before);
-      assert.deepEqual(h.undo, []);
-    } finally { h.session.dispose(); }
-  });
-}

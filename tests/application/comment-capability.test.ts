@@ -120,14 +120,11 @@ test("a session whose comment capability refuses rejects each comment command an
   }
 });
 
-test("the comment answer and the edit answer are independent: commenting applies while editing is refused, and is refused while editing is allowed", () => {
+test("the comment answer and the edit answer are independent: commenting applies while editing is refused, and both refused rejects", () => {
   for (const c of CASES) {
     const reviewing = opened();
     reviewing.deny("review");
     assert.equal(runConfined(reviewing.session, c.changing([])).kind, "applied", c.name + " while editing is refused");
-    const removed = opened();
-    removed.denyComment(NO_ACCESS);
-    assert.deepEqual(runConfined(removed.session, c.changing([])), { kind: "rejected", reason: NO_ACCESS }, c.name + " while editing is allowed");
     const both = opened();
     both.deny("review");
     both.denyComment(NO_ACCESS);

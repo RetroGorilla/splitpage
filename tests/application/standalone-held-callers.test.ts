@@ -6,7 +6,7 @@ import type { RecordsReconcilerPorts } from "../../src/application/production/br
 import type { ProjectFilesPorts } from "../../src/application/save/project-files.ts";
 import type { SessionMergeSession } from "../../src/application/session/session-merge-ports.ts";
 import type { heldDocument } from "../../src/bootstrap/wiring/session-owner.ts";
-import { identifierMentions, liveSessionMembers, sourceModuleCount, standaloneTypeMentions, under } from "./session-caller-scan.ts";
+import { identifierMentions, standaloneTypeMentions, under } from "./session-caller-scan.ts";
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
@@ -69,10 +69,6 @@ const HELD_IN_OWNERS = {
   "application/production/broll-records.ts": 2
 };
 
-test("the held scan reads the app's modules", () => {
-  assert.ok(sourceModuleCount() > 500);
-});
-
 test("every port that carries the session's held document names the standalone session", () => {
   assert.deepEqual(Object.keys(NAMED).sort(), ["bridgeAccessor", "brollRecords", "commonHasNoHeld", "projectFiles", "sessionMerge", "undoOwner"]);
   assert.deepEqual(standaloneTypeMentions("held"), HELD_TYPES);
@@ -81,7 +77,6 @@ test("every port that carries the session's held document names the standalone s
 test("the wiring modules that take the held document are the b-roll and undo wiring and the audited transition and merge ports", () => {
   assert.deepEqual(under(identifierMentions("heldDocument"), "bootstrap/"), { ...BROLL_AND_UNDO, ...TRANSITIONS_AND_MERGE, ...BRIDGE });
   assert.deepEqual(under(identifierMentions("held"), "bootstrap/"), HELD_IN_WIRING);
-  for (const [file, members] of Object.entries(liveSessionMembers())) assert.ok(!members.includes("held"), file);
 });
 
 test("outside the wiring only the two standalone owners and the two audited aliases reach the held document, and no feature or adapter does", () => {

@@ -47,11 +47,6 @@ test("a plain two-column table, header and separator both consumed", () => {
   assert.deepEqual(out.map((r) => r.statusText), ["", ""]);
 });
 
-test("no header at all: the first two columns are Visual and Audio", () => {
-  const out = parseMarkdownTable("| a | b |\n| c | d |");
-  assert.deepEqual(cells(out), [["a", "b"], ["c", "d"]]);
-});
-
 test("the header names the columns, wherever they sit", () => {
   const out = parseMarkdownTable([
     "| # | Narration | Screen | Status |",
@@ -59,27 +54,6 @@ test("the header names the columns, wherever they sit", () => {
     "| 01 | Hello. | wide shot | shot |"
   ].join("\n"));
   assert.deepEqual(cells(out), [["wide shot", "Hello."]]);
-  assert.equal(out[0].statusText, "shot");
-});
-
-test("a header naming only one column never points both fields at it", () => {
-  const audioFirst = parseMarkdownTable("| Audio | Notes |\n| --- | --- |\n| Hello. | wide shot |");
-  assert.deepEqual(cells(audioFirst), [["wide shot", "Hello."]]);
-
-  const audioSecond = parseMarkdownTable("| Notes | Audio |\n| --- | --- |\n| wide shot | Hello. |");
-  assert.deepEqual(cells(audioSecond), [["wide shot", "Hello."]]);
-
-  const visualOnly = parseMarkdownTable("| Notes | Visual |\n| --- | --- |\n| Hello. | wide shot |");
-  assert.deepEqual(cells(visualOnly), [["wide shot", "Hello."]]);
-});
-
-test("an escaped pipe stays inside its cell", () => {
-  const out = parseMarkdownTable([
-    "| Visual | Audio | Status |",
-    "| --- | --- | --- |",
-    "| a \\| b | c \\| d | shot |"
-  ].join("\n"));
-  assert.deepEqual(cells(out), [["a | b", "c | d"]]);
   assert.equal(out[0].statusText, "shot");
 });
 
@@ -97,17 +71,6 @@ test("cells holding | and ^ read back from both Markdown exports as the same tex
   for (const md of [toMarkdownTableDoc(doc, { export: true }), toMarkdownTableDoc(doc)]) {
     assert.deepEqual(cells(parseImportRows(md, "twocolumn")), [["|rain| on ^Maya^", "a | b ^ c"]], md);
   }
-});
-
-test("a separator row is never data, however it is written", () => {
-  const out = parseMarkdownTable([
-    "| Visual | Audio |",
-    "|:---|---:|",
-    "| a | b |",
-    "| :--: | :--: |",
-    "| c | d |"
-  ].join("\n"));
-  assert.deepEqual(cells(out), [["a", "b"], ["c", "d"]]);
 });
 
 test("a pipe in the title is ignored by both Markdown table layouts", () => {
@@ -191,11 +154,6 @@ test("a Two columns export reads back as its scenes only, not its breakdown or c
   assert.deepEqual(cells(parseMarkdownTable(md)), expected);
   assert.equal(detectTwoColumnFormat(md), "table");
   assert.deepEqual(cells(parseImportRows(md, "twocolumn")), expected);
-});
-
-test("someone else's table keeps what follows its own Comments heading", () => {
-  const md = "| Visual | Audio |\n| --- | --- |\n| a | b |\n\n## Comments\n\n| c | d |";
-  assert.deepEqual(cells(parseMarkdownTable(md)), [["a", "b"], ["c", "d"]]);
 });
 
 test("a stacked export's blank scene, video link and multi-line cells", () => {

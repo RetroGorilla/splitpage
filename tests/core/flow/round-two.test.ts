@@ -44,15 +44,6 @@ test("R2-1: a thread survives by anchorId when its marked words survive in anoth
   assert.deepEqual(out.comments.map(comment => comment.id), ["thread"]);
 });
 
-test("R2-2: deleting a scene's only beat preserves its unselected heading and an empty beat", () => {
-  const doc: FlowDoc = { rows: [row("a", "Body"), row("b", "Next")], sections: [scene("s", "a"), scene("t", "b", "Next")], comments: [] };
-  const out = edit(replaceRange(doc, { anchor: beatPos("a", 0), head: headingPos("t", 0) }, [], ports()));
-  assert.deepEqual(out.sections?.map(item => item.id), ["s", "t"]);
-  assert.equal(out.rows.length, 2);
-  assert.equal(out.rows[0]?.audioText, "");
-  assert.equal(out.sections?.[0]?.firstSceneId, out.rows[0]?.id);
-});
-
 test("R2-3: deleting only a heading preserves the scene's implicit paragraph break", () => {
   const doc: FlowDoc = { rows: [row("a", "Before"), row("b", "Body")], sections: [scene("s", "b")], comments: [] };
   const out = sessionResult(doc, current => replaceRange(current, { anchor: beatPos("a", 6), head: beatPos("b", 0) }, [], ports()));

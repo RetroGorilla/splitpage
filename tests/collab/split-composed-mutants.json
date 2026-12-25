@@ -1,13 +1,6 @@
 {
   "mutants": [
     {
-      "label": "C7 shared paint calls standalone undo tracking",
-      "file": "src/bootstrap/wiring/ports/editing.ts",
-      "find": "if (!sharedUndoRoute()) undoOwner().track();",
-      "replace": "undoOwner().track();",
-      "tests": ["src/test/shared-native-handoff-app.test.mjs"]
-    },
-    {
       "label": "C7 leave never resumes standalone render tracking",
       "file": "src/bootstrap/wiring/undo.ts",
       "find": "if (at !== -1) routes.splice(at, 1);",

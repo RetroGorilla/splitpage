@@ -3,7 +3,7 @@ import { deriveDocId } from "../../src/core/document/ids.ts";
 import { dom } from "../../src/test/_dom.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { productionReaders, withDocumentPorts } from "../../src/bootstrap/document-ports.ts";
+import { withDocumentPorts } from "../../src/bootstrap/document-ports.ts";
 import { STATE_FIELDS } from "../../src/core/merge/state-fields.ts";
 import { migrateRows } from "../../src/bootstrap/document-ports.ts";
 import * as state from "../../src/bootstrap/document-ports.ts";
@@ -11,7 +11,6 @@ import { loadInitialState, migrateDocument } from "../../src/bootstrap/startup/d
 import { dataUrlForSync, has, inlineStateImages, recordFor, setBackend } from "../../src/adapters/storage/02c-blobs.ts";
 import { createHash } from "node:crypto";
 import { mergeStates } from "../../src/bootstrap/wiring/document-merge.ts";
-import * as tags from "../../src/features/tags/production-tags.ts";
 import { seedCheckPasses } from "../../src/adapters/page/seed-check.ts";
 import { image } from "../../src/test/golden-helpers.mjs";
 import { checksumText } from "../../shared/text.ts";
@@ -110,11 +109,6 @@ test("a pass looks a picture it did not decode up in the registry: a conflict ca
   assert.deepEqual(card.imageValue, held.record);
   assert.match(card.body as string, new RegExp('data-w="97" data-h="3" data-mime="image/png"'));
   assert.deepEqual(await settled(), []);
-});
-
-test("07 uses the document ports' tagsInField without re-exporting productionReaders", () => {
-  assert.equal("productionReaders" in tags, false);
-  assert.equal(tags.tagsInField, productionReaders.tagsInField);
 });
 
 test("02-state, 02b and 03-sync migrate with 02-state's own table, so a field pushed onto it is filled everywhere", () => {

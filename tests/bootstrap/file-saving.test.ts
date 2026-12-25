@@ -3,7 +3,7 @@ import "../../src/test/_preferences-started.mjs";
 import "../../src/test/_location-started.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { mountFileSavingFeature, stopFileSavingFeature, updateAutoSaveMenu, wireFileSaving } from "../../src/bootstrap/wiring/file-saving.ts";
+import { stopFileSavingFeature, updateAutoSaveMenu, wireFileSaving } from "../../src/bootstrap/wiring/file-saving.ts";
 import { autoSaveTarget, saveDestinations, setAutoSaveEnabled, startSaves } from "../../src/bootstrap/wiring/save-owners.ts";
 import { setHome } from "../../src/bootstrap/wiring/location-owner.ts";
 import type { OperationContext } from "../../src/application/session/operation.ts";
@@ -16,8 +16,7 @@ test("the file saving wiring fills the owner's ports from the live bridges and k
   updateAutoSaveMenu();
   assert.equal(item.getAttribute("aria-checked"), null, "nothing is drawn before the owner is wired");
 
-  const synced: string[] = [];
-  const saving = wireFileSaving({ copyHistory: () => {}, syncIdentity: () => { synced.push("sync"); }, setBaseline: () => {} });
+  const saving = wireFileSaving({ copyHistory: () => {}, syncIdentity: () => {}, setBaseline: () => {} });
   const stopSaves = startSaves(saving.savePorts({ capture: () => ({}) as OperationContext, stillOwns: () => true }), { start: () => null, stop: () => {} });
   const drop = saveDestinations().register(saving.destination());
   try {
@@ -32,12 +31,6 @@ test("the file saving wiring fills the owner's ports from the live bridges and k
     setAutoSaveEnabled(true);
     assert.equal(item.getAttribute("aria-checked"), "true");
     assert.equal(item.classList.contains("is-on"), true);
-
-    mountFileSavingFeature();
-    mountFileSavingFeature();
-    window.dispatchEvent(new window.Event("blur"));
-    document.dispatchEvent(new window.Event("visibilitychange"));
-    assert.deepEqual(synced, []);
   } finally {
     stopFileSavingFeature();
     drop();

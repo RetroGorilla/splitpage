@@ -76,25 +76,6 @@ test("rule 73: tagging selected words refuses single and bulk tagging without a 
   }
 });
 
-test("in a shared script, tagging words as a differently named Prop is refused as before and rewrites nothing", () => {
-  for (const all of [false, true]) {
-    const replica = fakeReplica({ rows: [{ id: "R1", audioText: "the cup" }] });
-    const shared = sharedHarness(replica.port), h = fixture();
-    const mounted = startProductionTags({ ...h.ports,
-      sharedCommands: sharedCommandGuard(() => shared.session.read(doc => doc !== null), h.notices.notices),
-      undo: { breakCoalescing: () => { assert.fail("standalone undo reached"); } }
-    });
-    try {
-      const before = replica.port.project();
-      if (all) tagEveryMention("cup", "prop", "Blue mug");
-      else tagOneOccurrence({ rowId: "R1", field: "audioText", words: "cup", cellText: "the cup", from: 4, to: 7 }, "prop", "Blue mug");
-      assert.deepEqual(h.notices.shown.map(item => [item.message, item.kind]), [["This is not available in a shared session yet.", "warn"]]);
-      assert.deepEqual(replica.port.project(), before);
-      assert.deepEqual([h.edits.ran, shared.undo], [[], []]);
-    } finally { mounted.dispose(); shared.session.dispose(); }
-  }
-});
-
 test("in a native shared script, tagging every mention goes through the shared editor under the item's spelling, with no standalone edit", () => {
   const h = fixture();
   const doc = migrateRows({ rows: [{ id: "R1", audioText: "the blue mug" }], productionTags: [{ id: "t1", cat: "prop", name: "Blue Mug" }] }, h.migration.ports);

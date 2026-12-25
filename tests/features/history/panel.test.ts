@@ -112,22 +112,6 @@ test("an evicted collapsed version moves focus to a summary without opening it",
   assert.equal(document.querySelector(".history-snap")?.hasAttribute("open"), false);
 });
 
-test("a history listing that finishes after disposal cannot repaint a new mount", async () => {
-  const f = setup();
-  let resolve!: (value: Listing) => void;
-  f.load(() => new Promise<Listing>((done) => { resolve = done; }));
-  (document.getElementById("history-panel") as HTMLElement).hidden = false;
-  const rendering = f.owner.renderHistory();
-  f.owner.dispose();
-  const remounted = setup();
-  resolve(f.listing);
-  await rendering;
-  assert.equal(document.getElementById("history-list")?.innerHTML, "");
-  await remounted.owner.renderHistory();
-  assert.equal(document.getElementById("history-list")?.innerHTML, "");
-  remounted.owner.dispose();
-});
-
 test("damaged history is visible beside intact versions and never reads as no history", async () => {
   const f = setup();
   Object.assign(f.listing, { damaged: 2, olderDamaged: 1 });

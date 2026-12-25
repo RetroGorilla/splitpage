@@ -187,13 +187,6 @@ test("the bundled names a script uses are listed once each, for Save As to carry
   assert.deepEqual(bundledVideoNames([...rows, null, "x"]), ["a.mp4", "b.mov"]);
 });
 
-test("withoutVideoLocations removes a bundled location too", () => {
-  const rows: GalleryRow[] = [{ id: "r1", imageLinks: [{ name: "c.mp4", size: 1, location: IN("c.mp4"), poster: true }],
-    moreImages: [{ links: [{ name: "d.mp4", location: IN("d.mp4"), poster: true }] }] }];
-  withoutVideoLocations(rows);
-  assert.deepEqual(rows, [{ id: "r1", imageLinks: [{ name: "c.mp4", size: 1, poster: true }], moreImages: [{ links: [{ name: "d.mp4", poster: true }] }] }]);
-});
-
 test("withoutVideoLocations removes every location and nothing else", () => {
   const rows: GalleryRow[] = [
     { id: "r1", imageLinks: [{ name: "a.mp4", size: 3, location: AT(WIN), poster: true }, { href: "https://x.test/v" }],

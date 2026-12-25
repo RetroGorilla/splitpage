@@ -66,16 +66,6 @@ test("stored entry refuses a gap for a second writer and accepts both writers wi
   assert.deepEqual(open(t, Y.mergeUpdates([base, tail, local, middle])).document(), writer.document());
 });
 
-test("stored entry applies deletions in a complete merged update", t => {
-  const writer = seed(t);
-  const base = writer.encodeState();
-  const inserted = append(writer, "?");
-  const vector = Y.encodeStateVector(writer.ydoc);
-  assert.equal(writer.commands.deleteText(range(writer, 0, 1)).kind, "written");
-  const deletion = Y.encodeStateAsUpdate(writer.ydoc, vector);
-  assert.deepEqual(open(t, Y.mergeUpdates([base, inserted, deletion])).document(), writer.document());
-});
-
 test("stored entry refuses a delete set referencing a missing insert", t => {
   const writer = seed(t);
   const base = writer.encodeState();

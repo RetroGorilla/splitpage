@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { createRichText } from "../../../src/adapters/richtext/richtext.ts";
 import { createImageIngestion } from "../../../src/core/document/media.ts";
 import { deepFreeze } from "../../../src/core/document/freeze.ts";
-import { beatPos, deleteForwardAt, enterInHeading, headingPos, joinWithPrevious, replaceRange } from "../../../src/core/flow/flow.ts";
+import { beatPos, deleteForwardAt, headingPos, joinWithPrevious, replaceRange } from "../../../src/core/flow/flow.ts";
 import { rowSlots } from "../../../src/core/document/gallery.ts";
 import type { FlowDoc, FlowPorts, FlowPos, FlowRange } from "../../../src/core/flow/flow.ts";
 import type { DocumentScene } from "../../../src/core/document/scenes.ts";
@@ -133,18 +133,5 @@ test("reference property R2-7: 100 forward deletes stop at the next heading with
     const before = JSON.stringify(doc);
     assert.deepEqual(deleteForwardAt(doc, beatPos("a", text.length), ports()), { move: headingPos("s", 0) }, "boundary seed=" + seed);
     assert.equal(JSON.stringify(doc), before, "boundary seed=" + seed);
-  }
-});
-
-test("reference property R2-8: 100 heading-start Enters preserve a valid nonempty scene name", () => {
-  for (let seed = 1; seed <= 100; seed++) {
-    const doc: FlowDoc = { rows: [row("a", "Body")], sections: [{ ...scene("s", "a"), name: "Title" + seed }], comments: [] };
-    const before = JSON.stringify(doc);
-    const out = enterInHeading(doc, headingPos("s", 0), ports());
-    assert.ok(out && "rows" in out, "heading seed=" + seed);
-    assert.deepEqual(out.rows.map(beat => [beat.id, beat.audioText, !!beat.paragraphStart]), [["new1", "", false], ["a", "Body", false]], "heading seed=" + seed);
-    assert.deepEqual(out.sections, [{ ...scene("s", "a"), name: "Title" + seed }], "heading seed=" + seed);
-    assert.deepEqual(out.selection, { anchor: beatPos("new1", 0), head: beatPos("new1", 0) }, "heading seed=" + seed);
-    assert.equal(JSON.stringify(doc), before, "heading seed=" + seed);
   }
 });

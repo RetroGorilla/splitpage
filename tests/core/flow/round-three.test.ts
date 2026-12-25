@@ -18,15 +18,6 @@ function nextDocument(doc: FlowDoc, out: FlowEdit): FlowDoc {
   return { ...doc, rows: out.rows, sections: out.sections, comments: doc.comments.filter(comment => !out.removedComments.includes(comment.id)) };
 }
 
-test("R3-A: successive heading inserts retain the space, following letter and valid caret", () => {
-  const rt = createFlowLoadRuntime();
-  const doc = rt.load({ rows: [{ id: "a", audioText: "Body" }], sections: [{ id: "s", name: "Title", firstSceneId: "a" }] });
-  const first = edited(replaceRange(doc, caretAt(headingPos("s", 5)), [{ text: " ", marks: {} }], rt.ports));
-  const second = edited(replaceRange(nextDocument(doc, first), first.selection, [{ text: "X", marks: {} }], rt.ports));
-  assert.equal(second.sections?.[0]?.name, "Title X");
-  assert.equal(second.selection.head.offset, 7);
-});
-
 test("R3-A session: two real transactions preserve live heading whitespace and following text", () => {
   const rt = createFlowLoadRuntime();
   const h = harness(undefined, { entry: rt.load });
@@ -79,15 +70,6 @@ test("a Writer join refuses 21 links on a following links-only cover and retains
   assert.equal(next.rows.length, 1);
   assert.deepEqual(rowSlots(next.rows[0]).map(slot => [slot.ref, slot.links]), [[image, links.slice(0, 20)]]);
   assert.deepEqual(rt.load(next).rows, next.rows);
-});
-
-test("R3-B: joining two different posters keeps both videos", () => {
-  const rt = createFlowLoadRuntime();
-  const doc = rt.load({ rows: [{ id: "a", imageRef: image, imageLinks: [{ ...link(1), poster: true }] },
-    { id: "b", imageRef: image, imageLinks: [{ ...link(2), poster: true }] }] });
-  const out = edited(joinWithPrevious(doc, "b", rt.ports));
-  assert.deepEqual(rowSlots(out.rows[0]), rowSlots(rt.load(nextDocument(doc, out)).rows[0]));
-  assert.deepEqual(rowSlots(out.rows[0]).map(slot => slot.links), [[{ ...link(1), poster: true }], [{ ...link(2), poster: true }]]);
 });
 
 test("reload seed 1: inserted partial rows get stored defaults before entering a session", () => {

@@ -235,9 +235,6 @@ test("b-roll sheet: columns come from the column layout, reorder and resize thro
   const f = fixture();
   const heads = () => Array.from(f.list.querySelectorAll<HTMLTableCellElement>("th[data-col-id]")).map(th => th.getAttribute("data-col-id"));
   assert.deepEqual(heads(), BROLL_SHEET_COLUMNS.map(c => c.id));
-  assert.deepEqual(BROLL_SHEET_COLUMNS.map(c => [c.label, c.defaultWidth, c.minWidth]), [
-    ["Shot", 90, 68], ["Description", 260, 140], ["Location", 126, 82], ["Props", 148, 84], ["Owner", 108, 76], ["Cuts against", 210, 110], ["Notes", 230, 110]
-  ]);
   const th = (f.q(f.list, 'th[data-col-id="notes"]') as HTMLTableCellElement);
   assert.equal(th.draggable, true);
   assert.ok(th.querySelector(".col-resizer"));

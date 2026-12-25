@@ -279,8 +279,7 @@ runtime (milestone 3, decisions D2 and D3).
   seal added, the prose edit and the heals throw. The core and adapter tests
   build their readers with `deepFreeze`, and each cache's own test writes
   into its value and expects a `TypeError`. `tests/core/document/freeze.test.ts`
-  shows a sloppy write into a `deepFreeze`d value being lost and every kind
-  of write into a `deepLock`ed one throwing. In the browser,
+  shows every kind of write into a `deepLock`ed value throwing. In the browser,
   `380-frozen-caches.txt` checks that the page's query carries the flag
   exactly when the driver says it is a freeze run, that the cell reader, two
   readers and the index are frozen exactly then, and that the bundle's own
@@ -560,9 +559,7 @@ every `node:assert` failure carries. Nothing else counts: not an error merely
 named `AssertionError`, and not an error whose `cause` is an assertion, since
 the code that wrapped it decided to throw something else. A plain `Error` given
 `code: "ERR_ASSERTION"` does count, so test helpers should fail through
-`node:assert` rather than set that code by hand. The one exception is the
-Stage 1 oracle checker (`tests/collab/checker.ts`), which may load no module at
-all, `node:assert` included, and so sets the code on its mismatch itself.
+`node:assert` rather than set that code by hand.
 
 Tests marked `skip` or `todo` count for nothing: they are not among "every
 chosen test" above, a skipped body never runs, and a failing `todo` test does
