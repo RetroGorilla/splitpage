@@ -3,7 +3,7 @@ import test, { type TestContext } from "node:test";
 import * as Y from "yjs";
 import { attachNativeLocalStore } from "../../../../src/adapters/collab/native/local-store.ts";
 import { applyNativePeerUpdate } from "../../../../src/adapters/collab/native/peer-update.ts";
-import { hasNativeFormat, openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
+import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { cells } from "./helpers.ts";
 import { structureScript } from "./structure-harness.ts";
 

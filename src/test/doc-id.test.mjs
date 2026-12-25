@@ -121,19 +121,6 @@ test("migrateDocument keeps an id the file already carries", () => {
   assert.equal(out.docId, ID_A);
 });
 
-test("migrateDocument's server origin: the known id wins, then the derived one", () => {
-  const known = migrateDocument({ title: "T", rows: [] },
-    { kind: "server", serverId: "srv-1", fallbackId: ID_B });
-  assert.equal(known.docId, ID_B);
-
-  const derived = migrateDocument({ title: "T", rows: [] }, { kind: "server", serverId: "srv-1" });
-  assert.equal(derived.docId, deriveDocId("splitpage-server-doc", "srv-1"));
-
-  const nothing = migrateDocument({ title: "T", rows: [] }, { kind: "server" });
-  assert.match(nothing.docId, /^d[0-9a-f]{32}$/);
-  assert.notEqual(nothing.docId, deriveDocId("splitpage-server-doc", ""));
-});
-
 test("migrateDocument with nothing to derive from keeps migrateRows' random id", () => {
   const a = migrateDocument({ title: "T", rows: [] }, { kind: "fresh" });
   const b = migrateDocument({ title: "T", rows: [] }, { kind: "fresh" });

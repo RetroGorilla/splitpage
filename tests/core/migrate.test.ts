@@ -381,7 +381,7 @@ test("odd shapes: no document, lists that are not lists, and members that are no
   assert.deepEqual(list(out, "brollShots").map((b) => [b.name, b.status, b.reshoot, b.origin, b.owner]), [["Keep", "unshot", false, "script", ""]]);
 });
 
-test("migrateDocument: an embedded docId stays, a file derives one from its text, the server's comes from its id", () => {
+test("migrateDocument: an embedded docId stays and a file derives one from its text", () => {
   const embedded = "d" + "1".repeat(32);
   assert.equal(migrateDocument({ docId: embedded, rows: [] }, { kind: "file" }, fakeMigration().ports).docId, embedded);
 
@@ -389,9 +389,6 @@ test("migrateDocument: an embedded docId stays, a file derives one from its text
   const seed = JSON.stringify(raw);
   assert.equal(migrateDocument(raw, { kind: "file" }, fakeMigration().ports).docId, deriveDocId("splitpage-file", seed));
 
-  const fallback = "d" + "2".repeat(32);
-  assert.equal(migrateDocument({ rows: [] }, { kind: "server", serverId: 42, fallbackId: fallback }, fakeMigration().ports).docId, fallback);
-  assert.equal(migrateDocument({ rows: [] }, { kind: "server", serverId: 42, fallbackId: "bad" }, fakeMigration().ports).docId, deriveDocId("splitpage-server-doc", "42"));
   assert.equal(migrateDocument({ rows: [] }, null, fakeMigration().ports).docId, MINTED_DOC_ID);
 });
 

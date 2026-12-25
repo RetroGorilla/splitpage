@@ -322,7 +322,6 @@ for (const sc of SCENARIOS) results.push([sc.name, await runScenario(sc)]);
 const seedRaw = () => JSON.parse(SEED_TEXT);
 const docIds = {
   "seed, opened as a file": migrateDocument(seedRaw(), { kind: "file" }).docId,
-  "seed, opened from the server": migrateDocument(seedRaw(), { kind: "server", serverId: "srv-1" }).docId,
   "legacy file with a picture, opened as a file": migrateDocument(legacyFileWithPicture(), { kind: "file" }).docId
 };
 
@@ -432,7 +431,6 @@ test("golden: migrateDocument's docIds", () => {
 
 test("#82: a file's docId is derived from its JSON as read, before migration interns its pictures", () => {
   assert.equal(docIds["seed, opened as a file"], deriveDocId("splitpage-file", JSON.stringify(seedRaw())));
-  assert.equal(docIds["seed, opened from the server"], deriveDocId("splitpage-server-doc", "srv-1"));
   assert.equal(docIds["legacy file with a picture, opened as a file"], deriveDocId("splitpage-file", JSON.stringify(legacyFileWithPicture())));
   const migrated = migrateRows(legacyFileWithPicture());
   delete migrated.docId;

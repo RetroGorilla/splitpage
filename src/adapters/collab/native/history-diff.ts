@@ -6,7 +6,7 @@ import type {
 } from "../../../application/collaboration/history-changes.ts";
 import type { TagName } from "../../../core/document/tags.ts";
 import { toHtml } from "../../../core/text/html.ts";
-import { defaultTagOf, normalizeCell } from "../../../core/text/runs.ts";
+import { tagNameOf, normalizeCell } from "../../../core/text/runs.ts";
 import type { AtomRun, Run } from "../../../core/text/runs.ts";
 import { nativeBlockOf, nativeItemLength, nativeRunsOf } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
@@ -590,8 +590,8 @@ export function diffNativeSnapshots(
   const before = projectCut(beforeDoc);
   const after = projectCut(afterDoc);
   const beforeVisuals = before.visuals, afterVisuals = after.visuals;
-  const beforeTagOf = (id: string): TagName | null => before.tags[id] ?? defaultTagOf(id);
-  const afterTagOf = (id: string): TagName | null => after.tags[id] ?? defaultTagOf(id);
+  const beforeTagOf = (id: string): TagName | null => before.tags[id] ?? tagNameOf(id);
+  const afterTagOf = (id: string): TagName | null => after.tags[id] ?? tagNameOf(id);
   const sourceSegments = paired ? declareNativeRoots(paired.source).segments : null;
   const cachedSegments = new Map<string, ReadonlyMap<string, PairedDelta>>();
   const segmentDelta = paired && sourceSegments ? (segment: string) => {

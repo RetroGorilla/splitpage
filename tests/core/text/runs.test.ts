@@ -8,8 +8,6 @@ import {
   cleanMarks,
   cleanText,
   commentIds,
-  defaultTagId,
-  defaultTagOf,
   namedTagId,
   normalizeCell,
   orderedMarks,
@@ -150,9 +148,9 @@ test("sameCell compares canonical forms", () => {
 
 test("the default tag id names the category and the tag; anything else names no tag", () => {
   assert.equal(namedTagId("prop", "Red mug"), "t:prop:Red mug");
-  assert.equal(defaultTagId("vfx", "Smoke: thick"), "t:vfx:Smoke: thick");
+  assert.equal(namedTagId("vfx", "Smoke: thick"), "t:vfx:Smoke: thick");
   assert.deepEqual(tagNameOf("t:vfx:Smoke: thick"), { cat: "vfx", name: "Smoke: thick" });
-  assert.deepEqual(defaultTagOf("t:cast:A\nB"), { cat: "cast", name: "A\nB" });
+  assert.deepEqual(tagNameOf("t:cast:A\nB"), { cat: "cast", name: "A\nB" });
   for (const id of ["t_abc", "t:Prop:x", "t:prop:", "", null, undefined, 7]) assert.equal(tagNameOf(id), null, String(id));
 });
 

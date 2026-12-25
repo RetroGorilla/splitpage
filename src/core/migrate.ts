@@ -66,19 +66,17 @@ export interface MigratePorts {
 
 export interface DocumentOrigin {
   kind: string;
-  serverId?: unknown;
-  fallbackId?: unknown;
   readingSpeed?: number | undefined;
 }
 
 type Bag = Record<string, unknown>;
 
-function isObject(v: unknown): v is Bag {
+export function isDocumentObject(v: unknown): v is Bag {
   return !!v && typeof v === "object" && !Array.isArray(v);
 }
 
 function objectsIn(value: unknown): Bag[] {
-  return Array.isArray(value) ? (value as unknown[]).filter(isObject) : [];
+  return Array.isArray(value) ? (value as unknown[]).filter(isDocumentObject) : [];
 }
 
 function reservedIds(s: Bag, ports: MigratePorts): Set<string> {
@@ -99,10 +97,6 @@ function reservedIds(s: Bag, ports: MigratePorts): Set<string> {
   return reserved;
 }
 
-export function isDocumentObject(raw: unknown): raw is Record<string, unknown> {
-  return isObject(raw);
-}
-
 function stampOrNull(v: unknown): string | null {
   return typeof v === "string" ? v : null;
 }
@@ -120,34 +114,30 @@ function textOfName(item: Bag): string {
   return typedText(item.name);
 }
 
-function nameKey(name: string): string {
-  return normalizeTagName(name);
-}
-
 function cueRenamesFor(tags: readonly Bag[], rows: readonly ProductionRow[], readers: ProductionReaders): (string | undefined)[] | undefined {
   if (!tags.some(function (t) { return t.cat === "sound"; })) return undefined;
   const renames = cueCutRenames(rows, readers);
   const claimed: Record<string, boolean> = Object.create(null), used: Record<string, boolean> = Object.create(null);
   tags.forEach(function (t) {
     if (t.cat !== "sound") return;
-    claimed[nameKey(textOfName(t))] = true;
-    claimed[nameKey(cappedText(t.name, 80))] = true;
+    claimed[normalizeTagName(textOfName(t))] = true;
+    claimed[normalizeTagName(cappedText(t.name, 80))] = true;
   });
   const first: boolean[] = [];
   const wanted = tags.map(function (t) {
-    const key = t.cat === "sound" ? nameKey(textOfName(t)) : "";
+    const key = t.cat === "sound" ? normalizeTagName(textOfName(t)) : "";
     first.push(!!key && !used[key]);
     if (!key || used[key]) return undefined;
     used[key] = true;
     const name = renames.byOldCut[key];
-    if (name) claimed[nameKey(name)] = true;
+    if (name) claimed[normalizeTagName(name)] = true;
     return name;
   });
   return wanted.map(function (name, at) {
     if (name || !first[at]) return name;
     const text = textOfName(tags[at] as Bag);
-    const hit = renames.long.find(function (n) { return !claimed[nameKey(n)] && brokenCutOf(text, n, 80); });
-    if (hit) claimed[nameKey(hit)] = true;
+    const hit = renames.long.find(function (n) { return !claimed[normalizeTagName(n)] && brokenCutOf(text, n, 80); });
+    if (hit) claimed[normalizeTagName(hit)] = true;
     return hit;
   });
 }
@@ -157,11 +147,11 @@ function soundRenames(tags: readonly Bag[], names: readonly string[], wanted: re
   const kept: Record<string, boolean> = Object.create(null), out: Record<string, string> = Object.create(null);
   let any = false;
   tags.forEach(function (t, at) {
-    if (t.cat === "sound" && names[at]) kept[nameKey(names[at] as string)] = true;
+    if (t.cat === "sound" && names[at]) kept[normalizeTagName(names[at] as string)] = true;
   });
   wanted.forEach(function (name, at) {
     if (!name || names[at] !== name) return;
-    const old = nameKey(cappedText((tags[at] as Bag).name, 80));
+    const old = normalizeTagName(cappedText((tags[at] as Bag).name, 80));
     if (kept[old]) return;
     out[old] = name;
     any = true;
@@ -185,15 +175,15 @@ function shotRenamesFor(shots: readonly Bag[], rows: readonly ProductionRow[], r
   const wanted: (string | undefined)[] = shots.map(function () { return undefined; });
   const texts = shots.map(textOfName), named: Record<string, boolean> = Object.create(null);
   texts.forEach(function (text) {
-    named[nameKey(text)] = true;
-    named[nameKey(cappedName(text, 200))] = true;
+    named[normalizeTagName(text)] = true;
+    named[normalizeTagName(cappedName(text, 200))] = true;
   });
   renames.lines.forEach(function (line) {
-    const free = !named[nameKey(line.name)];
+    const free = !named[normalizeTagName(line.name)];
     for (let at = 0; at < shots.length; at++) {
       const text = texts[at] as string;
       if (wanted[at] || renames.held[(shots[at] as Bag).id as string]) continue;
-      if (!(line.key && nameKey(text) === line.key) && !(free && brokenCutOf(text, line.name, 200))) continue;
+      if (!(line.key && normalizeTagName(text) === line.key) && !(free && brokenCutOf(text, line.name, 200))) continue;
       wanted[at] = line.name;
       return;
     }
@@ -269,9 +259,9 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
   });
 
   if (!Array.isArray(s.rows)) s.rows = [];
-  s.rows = (s.rows as unknown[]).filter(isObject);
+  s.rows = (s.rows as unknown[]).filter(isDocumentObject);
   const liveCount = (s.rows as Bag[]).length;
-  if (Array.isArray(s.archivedBeats)) s.rows = (s.rows as Bag[]).concat(s.archivedBeats.filter(isObject));
+  if (Array.isArray(s.archivedBeats)) s.rows = (s.rows as Bag[]).concat(s.archivedBeats.filter(isDocumentObject));
   delete s.archivedBeats;
   const originalRowIds = (s.rows as Bag[]).map(function (r) { return cleanId(r.id); });
   const loadIds = createLoadIds(function () { return s; }, function () { return reservedIds(s, ports); });
@@ -324,7 +314,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
   });
 
   if (!Array.isArray(s.comments)) s.comments = [];
-  s.comments = (s.comments as unknown[]).filter(isObject);
+  s.comments = (s.comments as unknown[]).filter(isDocumentObject);
   (s.comments as Bag[]).forEach(function (c) {
     c.id = cleanId(c.id) || loadIds.id("c");
   });
@@ -347,7 +337,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
       c.field = (c.field === "visualText" || c.field === "visualImage") ? c.field : "audioText";
     }
     if (!Array.isArray(c.replies)) c.replies = [];
-    c.replies = (c.replies as unknown[]).filter(isObject);
+    c.replies = (c.replies as unknown[]).filter(isDocumentObject);
     (c.replies as Bag[]).forEach(function (rep) {
       rep.id = cleanId(rep.id) || loadIds.id("rp");
       rep.body = sanitize(textOf(rep.body || ""));
@@ -382,11 +372,11 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
   syncCommentAnchors(s as ValidatedDocument, ports.readers.cellOf);
 
   if (!Array.isArray(s.people)) s.people = [];
-  s.people = (s.people as unknown[]).filter(isObject);
+  s.people = (s.people as unknown[]).filter(isDocumentObject);
   (s.people as Bag[]).forEach(function (p) {
     p.id = cleanId(p.id) || loadIds.id("p");
   });
-  const peopleNames = settledNames((s.people as Bag[]).map(textOfName), 60, nameKey);
+  const peopleNames = settledNames((s.people as Bag[]).map(textOfName), 60, normalizeTagName);
   (s.people as Bag[]).forEach(function (p, at) { p.name = peopleNames[at]; });
   s.people = (s.people as Bag[]).filter(function (p) { return p.name; });
   const knownPeople: Record<string, boolean> = Object.create(null);
@@ -397,7 +387,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
       return { cat: t.catId, name: t.name };
     });
   }
-  s.productionTags = (s.productionTags as unknown[]).filter(isObject);
+  s.productionTags = (s.productionTags as unknown[]).filter(isDocumentObject);
   const tags = s.productionTags as Bag[];
   tags.forEach(function (t) { t.cat = tagCategoryId(t.cat) || TAG_CATEGORY_IDS[0]; });
   const cueWanted = cueRenamesFor(tags, s.rows as ProductionRow[], ports.readers);
@@ -435,10 +425,10 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
   ensureTagIds(s.productionTags as TagRecord[]);
 
   if (!Array.isArray(s.brollShots)) s.brollShots = [];
-  s.brollShots = (s.brollShots as unknown[]).filter(isObject);
+  s.brollShots = (s.brollShots as unknown[]).filter(isDocumentObject);
   const shots = s.brollShots as Bag[];
   shots.forEach(function (b) { b.id = cleanId(b.id) || loadIds.id("bs"); });
-  const shotNames = settledNames(shots.map(textOfName), 200, nameKey, shotRenamesFor(shots, s.rows as ProductionRow[], ports.readers));
+  const shotNames = settledNames(shots.map(textOfName), 200, normalizeTagName, shotRenamesFor(shots, s.rows as ProductionRow[], ports.readers));
   shots.forEach(function (b, at) {
     b.name = shotNames[at];
     reportCutNote("note", b.name, b.notes);
@@ -485,10 +475,10 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
     return markupInText ? plainText(words) : words;
   }, null, ports.brollLines, ports.brollLines ? function () { return loadIds.id("bs"); } : undefined));
 
-  if (isObject(s.packaging)) readPackaging(s.packaging, ports.images, loadIds.id, loadIds.reserved);
+  if (isDocumentObject(s.packaging)) readPackaging(s.packaging, ports.images, loadIds.id, loadIds.reserved);
 
   if (duplicateRowIds.size && Array.isArray(s.sections)) {
-    s.sections.filter(isObject).forEach(function (scene) {
+    s.sections.filter(isDocumentObject).forEach(function (scene) {
       const firstSceneId = cleanId(scene.firstSceneId);
       if (duplicateRowIds.has(firstSceneId)) scene.firstSceneId = firstSceneId;
     });
@@ -528,11 +518,6 @@ export function migrateDocument(raw: unknown, origin: DocumentOrigin | null | un
   if (embedded) return s;
   if (from.kind === "file") {
     s.docId = deriveDocId("splitpage-file", seed);
-  } else if (from.kind === "server") {
-    const serverId = from.serverId == null ? "" : String(from.serverId);
-    const fallback = normalizeDocId(from.fallbackId);
-    if (fallback) s.docId = fallback;
-    else if (serverId) s.docId = deriveDocId("splitpage-server-doc", serverId);
   }
   return s;
 }

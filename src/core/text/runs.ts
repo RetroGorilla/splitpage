@@ -53,19 +53,11 @@ export type NormalizeOptions = {
   hasComment?: ((id: string) => boolean) | undefined;
 };
 
-export function defaultTagId(cat: string, name: string): string { return "t:" + cat + ":" + name; }
-
-export function defaultTagOf(id: unknown): TagName | null {
-  const m = /^t:([a-z]+):([\s\S]+)$/.exec(String(id));
-  return m ? { cat: m[1] as string, name: m[2] as string } : null;
-}
+export function namedTagId(cat: string, name: string): string { return "t:" + cat + ":" + name; }
 
 export function tagNameOf(id: unknown): TagName | null {
-  return defaultTagOf(id);
-}
-
-export function namedTagId(cat: string, name: string): string {
-  return defaultTagId(cat, name);
+  const m = /^t:([a-z]+):([\s\S]+)$/.exec(String(id));
+  return m ? { cat: m[1] as string, name: m[2] as string } : null;
 }
 
 export function tagStack(marks: Marks): readonly string[] {
