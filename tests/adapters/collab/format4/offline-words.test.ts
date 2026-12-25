@@ -551,7 +551,7 @@ test("words undone offline, and edits that leave the text alone, are not listed"
   COMMENT.write(ann, "Ann's words");
   written(ann.commands.undo());
   written(ann.commands.resolveComment({ comment: comment(ann) }, { by: "Ann", at: AT }));
-  written(ann.commands.changeRegistry({ kind: "cycleTagStatus", ids: [item(ann)] }));
+  written(ann.commands.changeRegistry({ kind: "set", collection: "tags", ids: [item(ann)], fields: { status: "sourcing" } }));
   removeComment(ben);
   removeItem(ben);
   meet(ann, ben);

@@ -15,16 +15,13 @@ function fixture(t: TestContext) {
 
   let kind: WorkspaceKind | null = "production";
   let customColumns = false;
-  let filterSummary: string | null = null;
   let context: WorkspaceRenderContext | undefined;
   const ids = { production: "items", post: "items", packaging: "board" };
   const rendered: string[] = [];
   const viewChanges: [WorkspaceKind, string][] = [];
   const exportCalls: [string, WorkspaceKind, string][] = [];
-  const filterAnchors: HTMLElement[] = [];
   const selectExits: string[] = [];
   let resets = 0;
-  let filterClears = 0;
 
   function makeView(id: string, label: string): WorkspaceView {
     return {
@@ -52,10 +49,7 @@ function fixture(t: TestContext) {
     resetCols: () => { resets++; customColumns = false; },
     supportsSelect: true,
     onExitSelect: () => { selectExits.push("production"); },
-    renderBulkBar: (bar) => { bar.textContent = "1 selected"; },
-    filterSummary: () => filterSummary,
-    onOpenFilter: (anchor) => { filterAnchors.push(anchor); },
-    onClearFilters: () => { filterClears++; filterSummary = null; }
+    renderBulkBar: (bar) => { bar.textContent = "1 selected"; }
   };
 
   const postItems = { ...items, label: "Post items", onExitSelect: () => { selectExits.push("post"); } };
@@ -105,13 +99,11 @@ function fixture(t: TestContext) {
 
   t.after(() => window.close());
   return {
-    document, window, host, ports, items, ids, rendered, viewChanges, exportCalls, filterAnchors, selectExits,
+    document, window, host, ports, items, ids, rendered, viewChanges, exportCalls, selectExits,
     find, button, mount, key, input,
     setKind: (value: WorkspaceKind | null) => { kind = value; },
     customizeColumns: () => { customColumns = true; },
-    setFilter: (value: string) => { filterSummary = value; },
     resets: () => resets,
-    filterClears: () => filterClears,
     context: () => { assert.ok(context); return context; }
   };
 }
@@ -489,32 +481,20 @@ test("bulk actions can end selection once and retained callbacks cannot end a ne
   assert.deepEqual(f.selectExits, ["production"]);
 });
 
-test("routes CSV, Print and Filter to the current view and clears active search and filters", (t) => {
+test("routes CSV and Print to the current view and clears the active search", (t) => {
   const f = fixture(t);
   const shell = f.mount();
-  const filter = f.button("Filter");
-  const dot = f.find(".sheet-filter-dot");
-  assert.equal(dot.hidden, true);
-  filter.click();
-  assert.deepEqual(f.filterAnchors, [filter]);
-  f.setFilter("Assigned to Sam");
-  shell.render();
-  assert.equal(dot.hidden, false);
   f.input("cable");
-  assert.match(f.find(".active-bar").textContent ?? "", /cable.+Assigned to Sam/);
+  assert.match(f.find(".active-bar").textContent ?? "", /cable/);
   f.button("Clear search").click();
-  assert.equal(f.filterClears(), 0);
-  assert.equal(dot.hidden, false);
+  assert.equal(f.context().query, "");
   f.input("adapter");
   f.button("Clear search and filters").click();
-  assert.equal(f.filterClears(), 1);
   assert.equal(f.context().query, "");
   assert.equal(f.find(".active-bar").hidden, true);
-  assert.equal(dot.hidden, true);
 
   f.button("CSV").click();
   f.button("Shoot").click();
-  assert.equal(filter.hidden, true);
   f.button("Print").click();
   f.setKind("post");
   shell.render();

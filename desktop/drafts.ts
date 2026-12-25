@@ -116,6 +116,27 @@ function writeFileDurableSync(file: string, text: unknown) {
   durableWriteSync(require("fs") as typeof NodeFs, require("path") as typeof NodePath, require("crypto") as typeof NodeCrypto, file, text);
 }
 
+async function writeFileDurable(fsp: Pick<typeof NodeFs.promises, "open">, file: string, buffers: Buffer[], injectCode: string | null) {
+  const fh = await fsp.open(file, "wx");
+  let closed = false;
+  try {
+    if (injectCode) throw Object.assign(new Error(`injected ${injectCode}`), { code: injectCode });
+    for (const b of buffers) {
+      let off = 0;
+      while (off < b.length) {
+        const { bytesWritten } = await fh.write(b, off, b.length - off, null);
+        off += bytesWritten;
+      }
+    }
+    await fh.sync();
+    closed = true;
+    await fh.close();
+  } catch (err) {
+    if (!closed) await fh.close().catch(() => {});
+    throw err;
+  }
+}
+
 function createDraftStore(o: DraftStoreOptions) {
   const { dir, fs, fsp, path, crypto } = o;
   const appVersion = typeof o.appVersion === "string" ? o.appVersion : "";
@@ -395,27 +416,6 @@ function createDraftStore(o: DraftStoreOptions) {
     return failNextCode;
   }
 
-  async function writeFileDurable(file: string, buffers: Buffer[], injectCode: string | null) {
-    const fh = await fsp.open(file, "wx");
-    let closed = false;
-    try {
-      if (injectCode) throw Object.assign(new Error(`injected ${injectCode}`), { code: injectCode });
-      for (const b of buffers) {
-        let off = 0;
-        while (off < b.length) {
-          const { bytesWritten } = await fh.write(b, off, b.length - off, null);
-          off += bytesWritten;
-        }
-      }
-      await fh.sync();
-      closed = true;
-      await fh.close();
-    } catch (err) {
-      if (!closed) await fh.close().catch(noop);
-      throw err;
-    }
-  }
-
   function previousBaseRefs(folder: string, tabId: string, headerThatBecamePrevious: DesktopDraftReadHeader | null, currentExisted: boolean) {
     if (currentExisted && headerThatBecamePrevious) {
       return headerThatBecamePrevious.base ? [headerThatBecamePrevious.base.file] : [];
@@ -505,11 +505,11 @@ function createDraftStore(o: DraftStoreOptions) {
     try {
       fs.mkdirSync(dir, { recursive: true });
       pendingTmps.push(stateTmp);
-      await writeFileDurable(stateTmp, [Buffer.from(headerLine + "\n", "utf8"), stateBuf], consumeInjectedFailure());
+      await writeFileDurable(fsp, stateTmp, [Buffer.from(headerLine + "\n", "utf8"), stateBuf], consumeInjectedFailure());
       if (baseTmp) {
         pendingTmps.push(baseTmp);
         const meta = { format: BASE_FORMAT, formatVersion: FORMAT_VERSION, bytes: baseRef.bytes, sha256: baseRef.sha256 };
-        await writeFileDurable(baseTmp, [Buffer.from(JSON.stringify(meta) + "\n", "utf8"), baseBuf as Buffer], null);
+        await writeFileDurable(fsp, baseTmp, [Buffer.from(JSON.stringify(meta) + "\n", "utf8"), baseBuf as Buffer], null);
       }
       if (hooks && Number.isFinite(hooks.writeDelayMs) && (hooks.writeDelayMs as number) > 0) await delay(hooks.writeDelayMs as number);
 
@@ -836,6 +836,6 @@ function restoreDoneAction(outcome: unknown) {
   return "release";
 }
 
-export type { createDraftStore, restoreDoneAction, writeFileDurableSync, TAB_ID_RE, MAX_BODY_BYTES };
+export type { createDraftStore, restoreDoneAction, writeFileDurable, writeFileDurableSync, TAB_ID_RE, MAX_BODY_BYTES };
 
-module.exports = { createDraftStore, restoreDoneAction, writeFileDurableSync, TAB_ID_RE, MAX_BODY_BYTES };
+module.exports = { createDraftStore, restoreDoneAction, writeFileDurable, writeFileDurableSync, TAB_ID_RE, MAX_BODY_BYTES };

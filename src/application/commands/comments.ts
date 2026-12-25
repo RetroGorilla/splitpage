@@ -1,3 +1,4 @@
+import { cloneState } from "../../core/document/clone.ts";
 import { setRowSlots } from "../../core/document/gallery.ts";
 import type { GalleryRow } from "../../core/document/gallery.ts";
 import { conflictRecordOf, conflictRecordValue, putConflictRecordValue } from "../../core/document/record-conflict.ts";
@@ -44,10 +45,6 @@ function postedChange(): ChangeSet {
   return changeSet({ docFields: ["comments"] });
 }
 
-function copied<T>(value: T): T {
-  return JSON.parse(JSON.stringify(value)) as T;
-}
-
 function commentAt(doc: DocumentView | ValidatedDocument, id: string): number {
   return doc.comments.findIndex(function (c) { return c.id === id; });
 }
@@ -68,7 +65,7 @@ export function addCommentCommand(comment: DocumentComment): Command {
       if (commentAt(doc, comment.id) !== -1) return null;
       return {
         changes: postedChange(),
-        apply: function (live) { live.comments.push(copied(comment)); }
+        apply: function (live) { live.comments.push(cloneState(comment)); }
       };
     }
   };
@@ -88,7 +85,7 @@ export function addReplyCommand(commentId: string, reply: DocumentReply, clock: 
         apply: function (live) {
           const c = liveComment(live, commentId);
           if (!Array.isArray(c.replies)) c.replies = [];
-          c.replies.push(copied(reply));
+          c.replies.push(cloneState(reply));
           c.updatedAt = clock.nowIso();
         }
       };

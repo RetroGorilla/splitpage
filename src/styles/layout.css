@@ -20,7 +20,6 @@
 }
 .topbar {
   margin: 0 -20px;
-  background: var(--bg);
 }
 .topbar-row {
   display: grid;
@@ -46,9 +45,6 @@
   min-width: 0;
 }
 .toolbar > .btn { flex: none; }
-.toolbar.is-width-jump .btn,
-.toolbar.is-width-jump .btn::before,
-.toolbar.is-width-jump .btn-label { transition: none !important; }
 @media (min-width: 761px) {
   /* why: the row keeps one width whether the page's scroll bar shows or not, so views never shift it sideways */
   .topbar-row { padding-right: calc(var(--space-20) + max(0px, var(--scrollbar-size, 0px) - (100vw - 100%))); }

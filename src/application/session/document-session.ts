@@ -2,10 +2,12 @@ import type { DocumentShape, ValidatedDocument } from "../../core/document/valid
 import type { ReportGalleryOverflow } from "../../core/document/gallery.ts";
 import type { FlowRange, FlowSelectionPair } from "../../core/flow/flow.ts";
 import { isPlainObject } from "../../core/document/plain-object.ts";
+import { cloneState } from "../../core/document/clone.ts";
 import { WHOLE_DOCUMENT, changeSet, combined, isEmpty, needsReconciliation } from "./change-set.ts";
 import type { ChangeSet, SessionChange, TransactionKind } from "./change-set.ts";
 import { attempt, createEffectScheduler } from "./effects.ts";
 import type { RefreshTiming } from "./effects.ts";
+import { addListener } from "../listeners.ts";
 import type { CapabilityPort, DocumentEntry, EffectPort, ReconcilePort, RecordsPlan, ReportPort, TextInsertion, TimerPort, UndoPort } from "./ports.ts";
 
 export type DeepReadonly<T> =
@@ -141,17 +143,13 @@ export const DISPOSED = "disposed";
 type Restore = () => void;
 type Bag = Record<string, unknown>;
 
-function copied(value: unknown): unknown {
-  return value === undefined ? undefined : JSON.parse(JSON.stringify(value));
-}
-
 function owns(owner: Bag, key: string | null): boolean {
   return Object.prototype.hasOwnProperty.call(owner, key as string);
 }
 
 function keepField(owner: Bag, key: string | null): Restore {
   const had = owns(owner, key);
-  const value = copied(owner[key as string]);
+  const value = cloneState(owner[key as string]);
   const keys = Object.keys(owner);
   const later = had ? keys.slice(keys.indexOf(key as string) + 1) : [];
   return function () {
@@ -312,7 +310,7 @@ export function createDocumentSession(ports: SessionPorts): DocumentSession {
   function absorbReload(content: ReloadedContent, onGalleryOverflow?: ReportGalleryOverflow): ValidatedDocument | null {
     const doc = document;
     if (!doc) return null;
-    const next = ports.entry(copied({ ...doc, title: content.title, rows: content.rows }), onGalleryOverflow);
+    const next = ports.entry(cloneState({ ...doc, title: content.title, rows: content.rows }), onGalleryOverflow);
     takeInPlace(doc, next);
     ports.undo.absorbReload();
     announce(changeOf("reload", WHOLE_DOCUMENT));
@@ -478,11 +476,7 @@ export function createDocumentSession(ports: SessionPorts): DocumentSession {
     cancelRefresh: function (jobs) { scheduler.cancelRefresh(jobs); },
     subscribe: function (listener) {
       if (disposed) return function () {};
-      listeners.push(listener);
-      return function () {
-        const at = listeners.indexOf(listener);
-        if (at !== -1) listeners.splice(at, 1);
-      };
+      return addListener(listeners, listener);
     },
     dispose: dispose
   };

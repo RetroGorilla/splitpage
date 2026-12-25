@@ -1,5 +1,6 @@
 import type { DocumentRow, ValidatedDocument } from "../../core/document/validated.ts";
 import { scenesInOrder, writeScenes } from "../../core/document/scenes.ts";
+import { cloneState } from "../../core/document/clone.ts";
 import { changeSet } from "../session/change-set.ts";
 import type { Command, Plan } from "../session/document-session.ts";
 import type { StampPorts } from "../session/ports.ts";
@@ -23,10 +24,6 @@ export interface ReportedImport {
   readonly report: () => ImportReport;
 }
 
-function copied(row: DocumentRow): DocumentRow {
-  return JSON.parse(JSON.stringify(row)) as DocumentRow;
-}
-
 export function importRowsCommand(request: ImportRequest, ports: StampPorts): ReportedImport {
   let found = "";
   const command: Command = {
@@ -48,7 +45,7 @@ export function importRowsCommand(request: ImportRequest, ports: StampPorts): Re
           const at = ports.clock.nowIso();
           const by = ports.editor.name();
           const added = request.rows.map(function (row) {
-            const made = copied(row);
+            const made = cloneState(row);
             delete made.paragraphStart;
             made.updatedAt = at;
             made.updatedBy = by;

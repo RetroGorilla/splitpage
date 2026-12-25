@@ -1166,6 +1166,18 @@ function titleBarOverlayColors() {
   return titleBarOverlayFor(nativeTheme.shouldUseDarkColors, TITLEBAR_H);
 }
 
+function keepToOrigin(contents: Electron.WebContents, prefix: string) {
+  contents.setWindowOpenHandler(({ url }) => {
+    if (/^(https?|mailto):/i.test(url)) shell.openExternal(url);
+    return { action: "deny" };
+  });
+  contents.on("will-navigate", (event, url) => {
+    if (url.startsWith(prefix)) return;
+    event.preventDefault();
+    if (/^https?:/i.test(url)) shell.openExternal(url);
+  });
+}
+
 function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof createDesktopStateStore>["read"]>["windows"][number], "windowId" | "bounds" | "maximized">> & Pick<Electron.BrowserWindowConstructorOptions, "x" | "y">): DesktopMainWindow {
   const spec = restoreSpec || {};
   const saved = onScreenBounds(normalizeBounds(spec.bounds)) || (windowsById.size ? null : onScreenBounds(desktopState.read().windows[0]?.bounds));
@@ -1219,15 +1231,7 @@ function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof
 
   win.loadURL("splitpage://tabstrip/index.html");
 
-  win.webContents.setWindowOpenHandler(({ url }) => {
-    if (/^(https?|mailto):/i.test(url)) shell.openExternal(url);
-    return { action: "deny" };
-  });
-  win.webContents.on("will-navigate", (event, url) => {
-    if (url.startsWith("splitpage://tabstrip/")) return;
-    event.preventDefault();
-    if (/^https?:/i.test(url)) shell.openExternal(url);
-  });
+  keepToOrigin(win.webContents, "splitpage://tabstrip/");
 
   win.on("focus", () => {
     lastFocusedWindowId = windowId;
@@ -1403,16 +1407,7 @@ function wireTabView(tab: DesktopMainTab, view: Electron.WebContentsView) {
   contents.on("enter-html-full-screen", () => pageFullScreen.entered(tab, contents));
   contents.on("leave-html-full-screen", () => pageFullScreen.exited(tabId));
 
-  contents.setWindowOpenHandler(({ url }) => {
-    if (/^(https?|mailto):/i.test(url)) shell.openExternal(url);
-    return { action: "deny" };
-  });
-
-  contents.on("will-navigate", (event, url) => {
-    if (url.startsWith("splitpage://app/")) return;
-    event.preventDefault();
-    if (/^https?:/i.test(url)) shell.openExternal(url);
-  });
+  keepToOrigin(contents, "splitpage://app/");
 
   contents.on("context-menu", (event, params) => {
     contextMenus.popup(pageMenuTemplate(contents, params), windowsById.get(tab.windowId)?.win);

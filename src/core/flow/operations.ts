@@ -1,4 +1,4 @@
-import type { SharedContentRef, SharedOperation, SharedTextAddress, SharedInsertionChunk, SharedJsonFields, SharedMarkValue, SharedJsonValue } from "./operation-types.ts";
+import type { SharedContentRef, SharedOperation, SharedTextAddress, SharedInsertionChunk, SharedJsonFields, SharedMarkValue } from "./operation-types.ts";
 import { flowBaseReference } from "../collab/base-reference.ts";
 import { clamp, clampRange, explode } from "../text/edits.ts";
 import { cellLength, normalizeCell, projection, tagStack } from "../text/runs.ts";
@@ -26,7 +26,6 @@ export const flowIdentity = (id: string): SharedContentRef => id as SharedConten
 
 export class FlowOperationTrace {
   readonly ops: SharedOperation[] = [];
-  readonly moving = new Set<string>();
   private readonly created = new Map<string, TraceRow>();
   private readonly offsets = new Map<string, FlowObservedOffset[]>();
   private readonly base: TraceDoc;
@@ -151,16 +150,6 @@ export class FlowOperationTrace {
     }
     for (const { mark, offsets } of changes.values()) this.emit({ kind: "mark", target: this.target(owner),
       observed: offsets.flatMap(offset => this.span(owner, offset, offset + 1)), mark });
-  }
-  normalizedMove(row: TraceRow): void {
-    const original = this.base.rows.find(item => item.id === row.id);
-    if (!original) return;
-    for (const field of new Set([...Object.keys(original), ...Object.keys(row)])) {
-      if (field === "id" || field === "paragraphStart" || JSON.stringify(original[field]) === JSON.stringify(row[field])
-        && Object.hasOwn(original, field) === Object.hasOwn(row, field)) continue;
-      this.emit({ kind: "scalar", target: { scope: "beat", record: flowIdentity(row.id) }, field,
-        ...(Object.hasOwn(row, field) ? { value: row[field] as SharedJsonValue } : { clear: true }) });
-    }
   }
   removedComments(since: number, comments: readonly string[]): void {
     for (let i = since; i < this.ops.length; i++) {

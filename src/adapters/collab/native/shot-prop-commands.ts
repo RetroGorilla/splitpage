@@ -50,21 +50,6 @@ export function prepareNativeShotProps(shot: Y.Map<unknown>, tags: DocumentShape
     if (entry) plan(writes, members(entry).map(key => map => { propRecord(map, key).set("removed", true); }));
   }
 
-  function move(writes: Write[], ref: string, before: string | null): "missing" | "value" | null {
-    const moving = byRef.get(canonical(ref)), right = before === null ? undefined : byRef.get(canonical(before));
-    if (!moving || before !== null && !right) return "missing";
-    const at = shown.findIndex(entry => entry.key === moving.key);
-    if (moving === right || shown[at + 1] === right) return null;
-    const memberKeys = new Set(members(moving));
-    const order = active.filter(entry => !memberKeys.has(entry.key));
-    const lastShown = shown.at(-1);
-    const drop = right ? order.findIndex(entry => entry.key === right.key) : order.findIndex(entry => entry.key === lastShown?.key) + 1;
-    const placement = dropRank(moving.key, order[drop - 1], order[drop]);
-    if (!placement) return "value";
-    plan(writes, [...memberKeys].map(key => map => { writeRank(propRecord(map, key), placement.rank); }));
-    return null;
-  }
-
   function replace(writes: Write[], props: readonly BrollProp[]): void {
     const desired = props.map(prop => {
       const key = byRef.get(brollPropKey(prop.id, prop.name))?.key ?? nativeShotPropKey(prop);
@@ -101,7 +86,7 @@ export function prepareNativeShotProps(shot: Y.Map<unknown>, tags: DocumentShape
 
   return { distinctCount: shown.length, damaged: bad.size > 0,
     hasName: (name: string) => shown.some(({ prop }) => normalizeTagName(prop.name) === name),
-    add, remove, move, replace };
+    add, remove, replace };
 }
 
 function after(entry: Drop, lower: Drop | undefined): boolean {

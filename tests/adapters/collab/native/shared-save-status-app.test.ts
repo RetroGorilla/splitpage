@@ -68,7 +68,6 @@ function observeStateless(t: TestContext, receive: (payload: string, forward: ()
 
 function assertSaveLabels(label: string) {
   assert.equal(el("btn-save").textContent, label);
-  assert.equal(el("writer-collab-status").querySelector(".writer-collab-label")?.textContent, label);
   assert.equal(el("fm-card-meta").textContent, label + " · Shared script");
 }
 
@@ -413,13 +412,12 @@ test("local write failure is visible and recoverable by Try again from inside Wr
   assert.equal(el("btn-save").getAttribute("data-state"), "warn");
   assert.equal(el("btn-save").getAttribute("data-actionable"), "true");
   assert.equal((el("btn-save") as HTMLButtonElement).disabled, false);
-  assert.equal(el("writer-collab-status").querySelector(".writer-collab-label")?.textContent, "Could not save on this device");
   assert.equal(el("save-error-banner").hidden, false);
   assert.equal(el("writer").contains(el("save-error-banner")), true);
 
   el("save-error-dismiss").click();
   assert.equal(el("save-error-banner").hidden, true);
-  el("writer-collab-status").click();
+  el("btn-save").click();
   assert.equal(el("save-error-banner").hidden, false);
   assert.equal(el("writer").contains(el("save-error-banner")), true);
 
@@ -514,7 +512,6 @@ test("access removed stops syncing, shows banner inside Writer, keeps copy expor
   assert.deepEqual(collaborationState().snapshot().pictures, { checking: 0, uploading: 0, downloading: 0 });
   assert.equal(el("btn-save").getAttribute("data-state"), "warn");
   assert.equal(el("btn-save").getAttribute("data-actionable"), "true");
-  assert.equal(el("writer-collab-status").querySelector(".writer-collab-label")?.textContent, "Access removed · local work kept");
   assert.equal(el("collab-access-banner").hidden, false);
   assert.equal(el("writer").contains(el("collab-access-banner")), true);
 
@@ -530,7 +527,7 @@ test("access removed stops syncing, shows banner inside Writer, keeps copy expor
   el("collab-access-leave").click();
   await waitUntil(() => !sharedSession(), t.signal);
   assert.equal(el("collab-access-banner").hidden, true);
-  assert.equal(el("writer-collab-status").hidden, true);
+  assert.equal(el("btn-save").hasAttribute("data-shared"), false);
   writerControls()?.closeWriter();
 });
 

@@ -20,7 +20,6 @@ export function createSharedBanners(window: Window, ports: SharedBannersPorts): 
   const saveErrorBanner = byId("save-error-banner");
   const accessBanner = byId("collab-access-banner");
   const sizeBanner = byId("collab-size-banner");
-  const writerStatus = byId("writer-collab-status");
   let refreshButton: HTMLButtonElement | undefined;
   if (!ports.isDesktop && accessBanner) {
     refreshButton = document.createElement("button");
@@ -239,7 +238,6 @@ export function createSharedBanners(window: Window, ports: SharedBannersPorts): 
     }
   }
 
-  if (writerStatus) life.listen(writerStatus, "click", openRecovery);
   const accessExport = byId("collab-access-export");
   if (accessExport) life.listen(accessExport, "click", () => { ports.exportCopy(); });
   const accessLeave = byId("collab-access-leave");

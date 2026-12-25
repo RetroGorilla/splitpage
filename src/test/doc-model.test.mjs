@@ -7,10 +7,9 @@ import { applySteps, invertSteps } from "../core/text/steps.ts";
 import { cellLength, tagNameOf, commentIds, namedTagId, normalizeCell, projection, sameCell, tagIds } from "../core/text/runs.ts";
 import { cellOf, fromHtml } from "../bootstrap/richtext.ts";
 import { mergeCells } from "../core/merge/cells.ts";
-import { toDocxRuns, toMarkdown, toPlainText } from "../core/text/projections.ts";
+import { toMarkdown, toPlainText } from "../core/text/projections.ts";
 import { toHtml } from "../core/text/html.ts";
-import { htmlToMarkdown, inertBody, sanitizeHtml } from "../bootstrap/richtext.ts";
-import { htmlToRuns } from "../adapters/formats/html-runs.ts";
+import { htmlToMarkdown, sanitizeHtml } from "../bootstrap/richtext.ts";
 import { htmlToPlainText } from "../bootstrap/plain-text.ts";
 
 const T = (text, marks) => ({ text, marks: marks || {} });
@@ -139,12 +138,11 @@ test("a cell keeps the words the stored HTML shows", () => {
   }
 });
 
-test("the plain-text and Word readers agree with the HTML readers they replace", () => {
+test("the plain-text reader agrees with the HTML reader it replaces", () => {
   const cells = FIXTURES.map((h) => fromHtml(h)).concat(RANDOM);
   for (const cell of cells) {
     const html = toHtml(cell);
     assert.equal(toPlainText(cell), htmlToPlainText(html), html);
-    assert.deepEqual(toDocxRuns(cell), htmlToRuns(html, inertBody), html);
   }
 });
 

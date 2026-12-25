@@ -2,7 +2,7 @@
   "entries": [
     {"file":"collab-server/access.ts","function":"scriptAccess","lines":656},
 
-    {"file":"collab-server/owner-http.ts","function":"ownerRequests","lines":319},
+    {"file":"collab-server/owner-http.ts","function":"ownerRequests","lines":308},
 
     {"file":"collab-server/relay.ts","function":"startRelay","lines":576},
 

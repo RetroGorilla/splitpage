@@ -645,7 +645,6 @@
   "tests/adapters/formats/docx-from-word.test.mjs": 2295,
   "tests/adapters/formats/docx-round-trip.test.mjs": 2807,
   "tests/adapters/formats/export-tables.test.mjs": 3018,
-  "tests/adapters/formats/html-runs.test.mjs": 801,
   "tests/adapters/formats/list-print.test.mjs": 2336,
   "tests/adapters/formats/markdown-table-edges.test.mjs": 255,
   "tests/adapters/formats/markdown-table-roundtrip.test.mjs": 2845,
