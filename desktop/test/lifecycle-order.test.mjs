@@ -2447,8 +2447,9 @@ test("the tab strip and a tab page open no window, send only links outside and s
     const stays = (url) => { const event = makeEvent(); contents.emit("will-navigate", event, url); return !event.prevented; };
     assert.equal(stays(own), true, own);
     const others = pages.map(([, url]) => url).filter((url) => url !== own);
-    for (const url of ["http://example.com/", "mailto:someone@example.com", "file:///secret", ...others]) assert.equal(stays(url), false, url);
-    assert.deepEqual(w.external, ["http://example.com/"]);
+    const lookalikes = ["splitpage://app.evil/", "splitpage://tabstrip.evil/", "https://x/?splitpage://app/"];
+    for (const url of ["http://example.com/", "mailto:someone@example.com", "file:///secret", ...lookalikes, ...others]) assert.equal(stays(url), false, url);
+    assert.deepEqual(w.external, ["http://example.com/", "https://x/?splitpage://app/"]);
   }
 });
 
