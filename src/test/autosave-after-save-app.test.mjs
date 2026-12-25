@@ -16,11 +16,7 @@ import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { appActions } from "../bootstrap/wiring/ports/actions.ts";
 
 globalThis.SPLITPAGE_COLLAB_UI = true;
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-window.Range.prototype.getClientRects = () => [];
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 mock.timers.enable({ apis: ["setTimeout", "setInterval", "Date"], now: 1_700_000_000_000 });
 after(() => { delete globalThis.SPLITPAGE_COLLAB_UI; mock.timers.reset(); return closeApp(); });
 

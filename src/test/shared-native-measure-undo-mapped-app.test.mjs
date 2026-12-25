@@ -27,11 +27,8 @@ import { captureExportDocument } from "../bootstrap/wiring/export-capture.ts";
 import { enterNativeShared, forceLeaveToStandby, nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 import { render, renderRow } from "../features/rows/render.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 const listenerCounts = trackGlobalListeners();
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const hook = window.__sharedTest;

@@ -10,10 +10,7 @@ import { paintWriterForScreen, repaintWriterAfterPublish, writerControls } from 
 import { onPainted } from "../features/rows/render.ts";
 import { setTimeout as delay } from "node:timers/promises";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const hook = window.__sharedTest;

@@ -26,11 +26,7 @@ import { localFilesOwner } from "../bootstrap/wiring/local-files.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
 
 globalThis.SPLITPAGE_COLLAB_UI = true;
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-window.Range.prototype.getClientRects = () => [];
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(() => { delete globalThis.SPLITPAGE_COLLAB_UI; closeApp(); });
 
 const LINE = "B-roll: drone";

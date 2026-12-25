@@ -15,12 +15,8 @@ import { currentDocument, sharedSession } from "../bootstrap/wiring/session-owne
 import { leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-window.Range.prototype.getClientRects = () => [];
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 const listenerInventory = trackGlobalListeners();
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const WARNING = ["This is not available in a shared session yet.", "warn"];

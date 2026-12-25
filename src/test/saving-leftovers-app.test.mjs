@@ -21,11 +21,7 @@ import { currentDocument, noteAbsorbedDirty, sharedSession } from "../bootstrap/
 import { sharedEntry } from "../bootstrap/wiring/shared-entry.ts";
 import { documentTransitions, keepSnapshot, openDocument } from "../bootstrap/wiring/transition-owners.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-window.Range.prototype.getClientRects = () => [];
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 let ids = 0;

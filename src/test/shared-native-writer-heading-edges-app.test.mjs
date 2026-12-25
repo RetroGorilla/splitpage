@@ -20,12 +20,8 @@ import { leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { createFlowLoadRuntime } from "../../tests/core/flow/load.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-window.Range.prototype.getClientRects = () => [];
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 const listenerInventory = trackGlobalListeners();
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const app = () => currentDocument();

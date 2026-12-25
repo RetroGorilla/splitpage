@@ -16,10 +16,7 @@ import { leaveToStandby, nativeEntrySwitchFixture as entrySwitchFixture } from "
 import { setTimeout as delay } from "node:timers/promises";
 import { compareIDs, compareRelativePositions, createRelativePositionFromTypeIndex, Text as YText } from "yjs";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const source = [

@@ -26,10 +26,7 @@ import { setTimeout as delay } from "node:timers/promises";
 import { Doc, encodeStateAsUpdate } from "yjs";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const hook = window.__sharedTest;
