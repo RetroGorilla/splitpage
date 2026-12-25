@@ -1,7 +1,6 @@
 import { cloneState } from "../../core/document/clone.ts";
 import { galleryOverflowNotice } from "../effects/gallery-overflow.ts";
 import type { OpenedProjectState } from "../formats/project-file-services.ts";
-import { createAdoptionCompletion } from "../save/save-completion.ts";
 import { createFileImport } from "./file-import.ts";
 import { OPENING_ASKED, createOpeningWaits, createProjectRead, createReadNotices } from "./opening-waits.ts";
 import type { OpeningAsk } from "./opening-waits.ts";
@@ -14,8 +13,7 @@ type FileOptions = NonNullable<LocalFileOpening["options"]>;
 function startLocalFiles(ports: LocalFilesOwnerPorts) {
   let active = true;
   const { begin: reading, end: endReads } = createReadNotices(ports.notices.busy);
-  const completion = createAdoptionCompletion(ports);
-  const loadFileIntoEditor = createFileImport(ports, { active: () => active, reading, completion });
+  const loadFileIntoEditor = createFileImport(ports, { active: () => active, reading });
   const { afterWritesTo, watchRead, end: endWaits } = createOpeningWaits(ports, { active: () => active, reading });
   function reloadUnchanged(protection: OpeningProtection): boolean {
     const refusal = protection();
@@ -133,7 +131,7 @@ function adoptProjectState(project: OpenedProjectState, file: LocalFileData | nu
   });
 
   if (!active) return false;
-  completion.projectOpened();
+  ports.saving.confirmSavedNow();
   if (!active) return false;
   const current = ports.document.current();
   if (!current) return false;

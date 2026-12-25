@@ -34,17 +34,11 @@ function harness() {
   return { owner, ports, log, imported, state, job };
 }
 
-function deferred<T>() {
-  let resolve: (value: T) => void = () => {};
-  const promise = new Promise<T>((done) => { resolve = done; });
-  return { promise, resolve };
-}
-
 for (const stage of ["build", "conflict", "writable", "write", "close", "metadata"]) {
   test("writeback stopped during " + stage + " performs only safe writable cleanup", async () => {
     const h = harness();
-    const entered = deferred<undefined>();
-    const gate = deferred<undefined>();
+    const entered = Promise.withResolvers<undefined>();
+    const gate = Promise.withResolvers<undefined>();
     const hold = async () => { entered.resolve(undefined); await gate.promise; };
     const ports: ImportSavingPorts = {
       ...h.ports,
@@ -79,7 +73,7 @@ for (const stage of ["build", "conflict", "writable", "write", "close", "metadat
 
 test("requestSave completion after teardown never amends the old or replacement home", async () => {
   const h = harness();
-  const completion = deferred<Awaited<ReturnType<ImportSavingPorts["saving"]["request"]>>>();
+  const completion = Promise.withResolvers<Awaited<ReturnType<ImportSavingPorts["saving"]["request"]>>>();
   const stop = h.owner.startImportSaving({ ...h.ports, saving: { ...h.ports.saving, request: () => completion.promise } });
   const pending = h.owner.saveBackToFile();
   stop();
@@ -92,8 +86,8 @@ test("requestSave completion after teardown never amends the old or replacement 
 
 test("a stale buffered writable without abort is never closed or delivered", async () => {
   const h = harness();
-  const entered = deferred<undefined>();
-  const gate = deferred<undefined>();
+  const entered = Promise.withResolvers<undefined>();
+  const gate = Promise.withResolvers<undefined>();
   const stop = h.owner.startImportSaving({ ...h.ports, files: { ...h.ports.files, createWritable: async () => { entered.resolve(undefined); await gate.promise; return { write: async () => { h.log.push("write"); }, close: async () => { h.log.push("close"); } }; } } });
   const pending = h.owner.writeBackToFile(h.job);
   await entered.promise;

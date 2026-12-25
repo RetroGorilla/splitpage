@@ -1,25 +1,19 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { beatPos, caretAt, enterInHeading, finalizeHeading, headingPos, inlineMarkdown } from "../../../src/core/flow/flow.ts";
-import type { FlowDoc, FlowEdit, FlowOutcome, FlowPorts, FlowRow } from "../../../src/core/flow/flow.ts";
+import type { FlowDoc, FlowRow } from "../../../src/core/flow/flow.ts";
 import { createRichText } from "../../../src/adapters/richtext/richtext.ts";
 import { createImageIngestion } from "../../../src/core/document/media.ts";
 import { projection } from "../../../src/core/text/runs.ts";
 import { jsdomParser } from "../../adapters/richtext/jsdom.mjs";
 import { countingIds } from "../migrate-ports.ts";
+import { edited as edit, flowPorts } from "./load.ts";
 
 const rich = createRichText({ DOMParser: jsdomParser(), images: createImageIngestion(() => null), ids: countingIds() });
 const cells = (html: string | null | undefined) => rich.decode(html ?? "", { media: true });
 const row = (id: string, audioText: string, extra: Partial<FlowRow> = {}): FlowRow => ({ id, audioText, visualText: "", ...extra });
 const doc = (rows: readonly FlowRow[], sections?: unknown): FlowDoc => ({ rows, sections, comments: [] });
-function ports(): FlowPorts {
-  let next = 0;
-  return { cells, newId: () => "new" + ++next, hasVisual: beat => !!beat.visualText || !!beat.imageRef };
-}
-function edit(out: FlowOutcome): FlowEdit {
-  assert.ok(out && "rows" in out, JSON.stringify(out));
-  return out;
-}
+const ports = () => flowPorts(cells);
 
 test("a converted beat without a visual goes away even at the script end or before another scene", () => {
   for (const rows of [[row("a", "# Title")], [row("a", "# Title"), row("b", "Next")]]) {

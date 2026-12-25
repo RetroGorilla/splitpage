@@ -37,13 +37,11 @@ test("the shared entry refuses what is not a projected document", () => {
   }
 });
 
-test("D2: the change set and the row report name a row the same way, also an id the standalone loader would clean", () => {
-  const replica = fakeReplica(), h = sharedHarness(replica.port), told: unknown[] = [];
-  h.session.subscribeRows(rows => { told.push(rows); });
+test("D2: the change set names a row by its own id, also an id the standalone loader would clean", () => {
+  const replica = fakeReplica(), h = sharedHarness(replica.port);
   replica.write("hydration", projection());
   replica.write("remote", { ...projection(), rows: [{ id: "R:1", status: "ready", audioText: "ab", visualText: "B-roll: drone" }, { id: "R2", status: "todo", audioText: "cd" }] });
   const change = h.published.at(-1);
   assert.deepEqual(change?.changes.cells, [{ rowId: "R:1", field: "status" }]);
-  assert.deepEqual(told.at(-1), { whole: false, added: [], removed: [], moved: [], changed: [{ id: "R:1", fields: ["status"] }], fields: [] });
   assert.deepEqual(h.session.read(doc => doc?.rows.map(row => row.id)), ["R:1", "R2"]);
 });

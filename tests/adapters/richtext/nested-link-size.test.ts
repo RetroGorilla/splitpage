@@ -1,39 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { adapterWith, fakePorts } from "./fakes.ts";
-import { jsdomParser } from "./jsdom.mjs";
 import { prng } from "../../../src/test/_paste-gen.mjs";
+import { expectedText, fixedPointOf, linkCount, nestedLinks } from "./link-helpers.ts";
 
 const rt = adapterWith(fakePorts());
-const Parser: new () => DOMParser = jsdomParser();
-
-function linkCount(html: string): number {
-  return Array.from(html.matchAll(/<a[\s>]/g)).length;
-}
-
-function nestedLinks(html: string): number {
-  let depth = 0, nested = 0;
-  for (const m of html.matchAll(/<(\/?)a[\s>]/g)) {
-    depth += m[1] ? -1 : 1;
-    if (depth > 1) nested++;
-  }
-  return nested;
-}
+const assertFixedPoint = fixedPointOf(rt);
 
 function textOf(html: string): string {
   return html.replace(/<a class="video-embed-card"[^>]*>.*?<\/a>/g, "").replace(/<[^>]*>/g, "");
-}
-
-function expectedText(html: string): string {
-  const doc = new Parser().parseFromString("<!doctype html><body>" + html, "text/html");
-  doc.body.querySelectorAll("a.video-embed-card").forEach((c) => { c.remove(); });
-  return doc.body.textContent ?? "";
-}
-
-function assertFixedPoint(html: string): string {
-  const once = rt.sanitize(html);
-  assert.equal(rt.sanitize(once), once);
-  return once;
 }
 
 const OUTER = '<a href="https://one.test/">';

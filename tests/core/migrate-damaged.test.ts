@@ -16,7 +16,6 @@ function assertStable(out: unknown) {
 }
 
 test("a repeated packaging id keeps both records", () => {
-  const imageRef = { sha256: "a".repeat(64), width: 4, height: 4, mime: "image/png" };
   const out = read({ packaging: {
     titles: [{ id: "k", text: "Ann" }, { id: "k", text: "Bob" }],
     thumbnails: [{ id: "h", imageRef, name: "Cy" }, { id: "h", imageRef, name: "Di" }],

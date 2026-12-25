@@ -8,7 +8,7 @@ import { isScriptToken, LINK_PASSWORD_MAX, PASSWORD_SHARE_TYPE, validLinkPasswor
 import { HostedScriptLimit, hostingCreator } from "./access.ts";
 import type { InvitationRole, IssuedInvitation, scriptAccess } from "./access.ts";
 import type { relayAccounts } from "./accounts.ts";
-import { accountDeviceBearer } from "./account-http.ts";
+import { accountDeviceBearer, respond } from "./account-http.ts";
 import { RelayError } from "./config.ts";
 import { mayAccessScript } from "./policy.ts";
 import { managementAuthorizer } from "./management-auth.ts";
@@ -172,11 +172,7 @@ export function ownerRequests(secret: string | undefined, limit: number, command
     const invitation = /^\/api\/invitations\/([a-zA-Z0-9_-]{1,128})$/.exec(path);
     const creation = /^\/api\/creations\/([a-zA-Z0-9_-]{1,128})$/.exec(path);
     if (path !== "/api/scripts" && path !== "/api/purge" && !script && !invitation && !creation) return false;
-    function reply(status: number, data?: unknown): void {
-      if (!request.complete) response.setHeader("Connection", "close");
-      response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-      response.end(data === undefined ? undefined : JSON.stringify(data));
-    }
+    const reply = (status: number, data?: unknown): void => respond(request, response, status, data);
     try {
       const method = request.method;
       const name = script?.[1];

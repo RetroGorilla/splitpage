@@ -3,7 +3,9 @@ import assert from "node:assert/strict";
 import { addBeatCommand, deleteBeatCommand, moveBeatCommand, swapBeatsCommand } from "../../src/application/commands/rows.ts";
 import { pasteBeatsCommand, removeBeatsCommand } from "../../src/application/commands/beats.ts";
 import { addSceneCommand, removeSceneCommand, moveSceneCommand } from "../../src/application/commands/scenes.ts";
-import { joinBeatsCommand, splitBeatCommand, textCut } from "../../src/application/commands/split-join.ts";
+import { splitBeatCommand, textCut } from "../../src/application/commands/split-join.ts";
+import { standaloneFlowCommand } from "../../src/application/commands/flow.ts";
+import { joinWithPrevious } from "../../src/core/flow/flow.ts";
 import { importRowsCommand } from "../../src/application/commands/import-rows.ts";
 import { createUndo } from "../../src/application/editing/undo/undo.ts";
 import { scenesInOrder } from "../../src/core/document/scenes.ts";
@@ -15,9 +17,18 @@ import type { Harness } from "./session-fakes.ts";
 
 const ports = {
   clock: { nowIso: () => "2030-01-01T00:00:00.000Z" }, editor: { name: () => "Editor" },
-  cells: (html: string) => html ? [{ text: html, marks: {} }] : [],
-  plainText: (html: string | null | undefined) => html || ""
+  cells: (html: string) => html ? [{ text: html, marks: {} }] : []
 };
+
+const flowPorts = {
+  cells: (html: string | null | undefined) => ports.cells(html ?? ""),
+  newId: () => "",
+  hasVisual: (row: { readonly visualText?: unknown }) => !!row.visualText
+};
+
+function writerJoin(lowerId: string): Command {
+  return standaloneFlowCommand("flow-join", current => joinWithPrevious(current, lowerId, flowPorts), ports);
+}
 
 function opened(flags: string[] = [], sections: string[] = []): Harness {
   const h = harness();
@@ -133,7 +144,7 @@ test("paragraph-only command changes preserve attribution forward, on undo and o
 
 test("content edits still stamp a beat when it also carries a paragraph flag", () => {
   const h = opened(["b"]), undo = undoFor(h);
-  runConfined(h.session, joinBeatsCommand("b", ports));
+  runConfined(h.session, writerJoin("c"));
   assert.equal(snapshot(h).rows.find(row => row.id === "b")?.updatedBy, "Editor");
   undo.noteEdit(); undo.flush();
   for (const replay of [undo.undo, undo.redo]) {
@@ -148,7 +159,7 @@ test("one undo entry holding a paragraph flag and a content edit preserves the e
   const h = opened([], ["b"]), undo = undoFor(h);
   const row = (id: string) => snapshot(h).rows.find(item => item.id === id);
   runConfined(h.session, removeSceneCommand("sb"));
-  runConfined(h.session, joinBeatsCommand("b", ports));
+  runConfined(h.session, writerJoin("c"));
   assert.equal(row("b")?.paragraphStart, true);
   undo.noteEdit(); undo.flush();
   for (const replay of [undo.undo, undo.redo]) {
@@ -207,7 +218,7 @@ test("join keeps the first beat's flag, leaves the follower untouched when combi
   for (const sourceFlags of [["b"], ["c"], ["b", "c", "d"]]) {
     const h = opened(sourceFlags);
     const before = snapshot(h);
-    runConfined(h.session, joinBeatsCommand("b", ports));
+    runConfined(h.session, writerJoin("c"));
     assert.equal(snapshot(h).rows.find(row => row.id === "b")?.paragraphStart, before.rows[1]?.paragraphStart);
     assert.deepEqual(snapshot(h).rows.find(row => row.id === "d"), before.rows[3]);
   }
@@ -218,7 +229,7 @@ test("join keeps the first beat's flag, leaves the follower untouched when combi
   before.rows[1].visualText = "two";
   const untouched = cloneState(before.rows.slice(2));
   h.session.adopt(before);
-  assert.equal(runConfined(h.session, joinBeatsCommand("a", ports)).kind, "applied");
+  assert.equal(runConfined(h.session, writerJoin("b")).kind, "applied");
   const joined = snapshot(h);
   assert.deepEqual(joined.rows.map(row => row.id), ["a", "c", "d", "e", "f"]);
   assert.equal(joined.rows[0]?.audioText, "a b");
@@ -287,7 +298,7 @@ test("seeded command sequences preserve untouched partners and attribution, none
         case 2: command = moveBeatCommand(id ?? "", target ?? "", !!pick(2)); touched.add(id ?? ""); break;
         case 3: command = swapBeatsCommand(id ?? "", pick(2) ? 1 : -1); touched.add(id ?? ""); break;
         case 4:
-          command = joinBeatsCommand(id ?? "", ports);
+          command = writerJoin(before.rows[at + 1]?.id ?? "missing");
           touchParagraph(id); touchParagraph(before.rows[at + 1]?.id); break;
         case 5:
           command = paste(id ?? null, [{ id: fresh }, { id: fresh + "b", ...(pick(2) ? { paragraphStart: true } : {}) }]);

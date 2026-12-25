@@ -218,12 +218,6 @@ test("revoking the creating device while the request body is incomplete prevents
   } finally { upload.destroy(); }
 });
 
-function deferred() {
-  let resolve!: () => void;
-  const ready = new Promise<void>(done => { resolve = done; });
-  return { ready, resolve };
-}
-
 async function fixture(t: TestContext, enter?: ShareAttemptPorts["enter"]) {
   const relay = serverHarness(t);
   const secret = randomBytes(32).toString("base64url");
@@ -234,7 +228,7 @@ async function fixture(t: TestContext, enter?: ShareAttemptPorts["enter"]) {
   t.after(() => rm(directory, { recursive: true, force: true }));
   const keystore = desktopTestCipher(randomBytes(32));
   let offline = false, loseReply = false, mismatchPassword = false;
-  let responseGate: { received: ReturnType<typeof deferred>; release: ReturnType<typeof deferred> } | undefined;
+  let responseGate: { received: PromiseWithResolvers<void>; release: PromiseWithResolvers<void> } | undefined;
   const creates: { id: string; hash: string; scriptId: string; owner: string | undefined; guest: string | undefined }[] = [];
   const abandons: { id: string; status: number }[] = [];
   const owner = createRelayOwner(directory, {
@@ -253,7 +247,7 @@ async function fixture(t: TestContext, enter?: ShareAttemptPorts["enter"]) {
       creates.push({ id, hash, scriptId, owner: owner?.token, guest: guest?.token });
       if (responseGate) {
         responseGate.received.resolve();
-        await responseGate.release.ready;
+        await responseGate.release.promise;
       }
       if (loseReply) {
         await response.body?.cancel();
@@ -327,14 +321,14 @@ async function fixture(t: TestContext, enter?: ShareAttemptPorts["enter"]) {
     edit() { appendText(source, "Revised ", 0); generation++; },
     switchDocument() { epoch++; },
     pauseReply() {
-      const previous = responseGate = { received: deferred(), release: deferred() };
-      return { received: previous.received.ready, release() { responseGate = undefined; previous.release.resolve(); } };
+      const previous = responseGate = { received: Promise.withResolvers(), release: Promise.withResolvers() };
+      return { received: previous.received.promise, release() { responseGate = undefined; previous.release.resolve(); } };
     }
   };
 }
 
 test("sharing uploads pictures from the original in the background and clears the save status", { timeout: 20_000 }, async t => {
-  const releasePut = deferred();
+  const releasePut: PromiseWithResolvers<void> = Promise.withResolvers();
   Reflect.set(globalThis, "SPLITPAGE_COLLAB_UI", true);
   try {
     await bootApp();
@@ -359,7 +353,7 @@ test("sharing uploads pictures from the original in the background and clears th
     t.mock.method(globalThis, "fetch", async (input: string | URL | Request, init?: RequestInit) => {
       if (init?.method === "PUT" && String(input).endsWith("/pictures/" + picture.sha256)) {
         putStarted = true;
-        await releasePut.ready;
+        await releasePut.promise;
       }
       return realFetch(input, init);
     });

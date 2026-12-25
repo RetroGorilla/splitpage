@@ -1,11 +1,8 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
-import { openSolo, splitCell } from "./_solo-format4.mjs";
-import { migrateRows } from "../bootstrap/document-ports.ts";
-import { notices } from "../bootstrap/wiring/ports/effects.ts";
-import { adoptReplacement, currentDocument } from "../bootstrap/wiring/session-owner.ts";
-import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
+import { captureNotices, openEditor, settle, splitCell } from "./_solo-format4.mjs";
+import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { breakUndoGroup, sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 
@@ -17,28 +14,15 @@ localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, 
 await bootApp();
 after(closeApp);
 
-const shared = window.__sharedTest;
 const KEPT_BOTH = ["Joined the beats and kept both visuals.", "ok"];
-const tick = () => new Promise(resolve => setImmediate(resolve));
 const pairs = () => currentDocument().rows.map(row => [row.audioText, row.visualText]);
-
-async function settle() {
-  for (let i = 0; i < 3; i++) { settleBeforeCapture(); await tick(); }
-}
 
 async function open(t, mode, rows) {
   const source = { schema: 5, title: "Joins", paragraphsDecided: true, rows: rows.map(row => ({ status: "todo", paragraphStart: true, ...row })) };
-  if (mode === "solo") openSolo(t, source);
-  else {
-    adoptReplacement(migrateRows(source));
-    assert.deepEqual(await shared.enter(), { ok: true });
-    t.after(() => assert.deepEqual(shared.leave(), { ok: true }));
-  }
+  await openEditor(t, mode, source);
   await settle();
   breakUndoGroup();
-  const told = [];
-  t.mock.method(notices, "show", (...args) => { told.push(args); });
-  return told;
+  return captureNotices(t);
 }
 
 function press(key, id, at) {

@@ -82,7 +82,7 @@ function assertStatusPayload(raw: string, expected: ExpectedStatusValues, sensit
   const valid = isPlainObject(parsed) &&
     hasExactKeys(parsed, [
       "connections", "uploadsInFlight", "storedBytes", "pictureBytes", "lastStorageFailure",
-      "versionBytes", "lastVersionFailure", "lastBackupAt", "headBytes", "snapshotBytes", "backupGrowthBytes", "updateQuarantine",
+      "versionBytes", "lastBackupAt", "headBytes", "snapshotBytes", "backupGrowthBytes", "updateQuarantine",
       "inventory", "capacity"
     ]) &&
     isPlainObject(parsed.capacity) &&
@@ -113,7 +113,6 @@ function assertStatusPayload(raw: string, expected: ExpectedStatusValues, sensit
     parsed.pictureBytes === expected.pictureBytes &&
     parsed.lastStorageFailure === null &&
     isNonNegativeInteger(parsed.versionBytes) &&
-    parsed.lastVersionFailure === null &&
     Array.isArray(parsed.updateQuarantine) &&
     parsed.updateQuarantine.length === 0 &&
     parsed.lastBackupAt === null;
@@ -505,7 +504,6 @@ test("rotation failure diagnostics redact secrets while preserving static payloa
     pictureBytes: 42,
     lastStorageFailure: null,
     versionBytes: 0,
-    lastVersionFailure: null,
     lastBackupAt: null,
     updateQuarantine: [],
     inventory: { scripts: [], ownerUsage: { accounts: [], unclaimed: { live: emptyOwnerUsage, deleted: emptyOwnerUsage } },

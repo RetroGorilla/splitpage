@@ -282,9 +282,6 @@ function createShellIpc({
     ipcHandle("splitpage:prompter-open-in-browser", async (event) => {
       return openPrompterInBrowser(tabOf(event));
     });
-    ipcHandle("splitpage:prompter-open-in-chromium", async (event) => {
-      return openPrompterInBrowser(tabOf(event), { chromium: true });
-    });
 
     ipcHandle("splitpage:voice-status", async () => {
       return { available: voiceHelperInstance().available() };

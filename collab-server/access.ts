@@ -81,6 +81,18 @@ function creationKey(id: string, accountId?: string): string {
   return accountId === undefined ? id : `account:${accountId}:${id}`;
 }
 
+export function transaction<T>(db: DatabaseSync, run: () => T): T {
+  db.exec("BEGIN IMMEDIATE");
+  try {
+    const result = run();
+    db.exec("COMMIT");
+    return result;
+  } catch (error) {
+    db.exec("ROLLBACK");
+    throw error;
+  }
+}
+
 export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => boolean = () => false) {
   function principal(row: { access_level?: unknown; kind?: unknown }) {
     return { level: row.access_level as ScriptAccessLevel, kind: row.kind as ScriptCredentialKind };
@@ -215,18 +227,6 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
     VALUES (?, ?, ?, ?, ?, 'editor', 'pending', ?, ?)`);
   const resolveRequest = db.prepare(`UPDATE join_requests SET status = ?, resolved_at = ?, approved_invitation_id = ?, approved_access_level = ? WHERE id = ?`);
   const activeParent = db.prepare("SELECT 1 FROM invitations WHERE id = ? AND script = ? AND kind = 'link' AND revoked = 0");
-
-  function transaction<T>(run: () => T): T {
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      const result = run();
-      db.exec("COMMIT");
-      return result;
-    } catch (error) {
-      db.exec("ROLLBACK");
-      throw error;
-    }
-  }
 
   function makeDeviceRoom(name: string): boolean {
     const devices = deviceRows.all(name);
@@ -452,7 +452,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
     membershipLevel,
     joinStatus: (name: string, token: string) => joinStatus(name, tokenHash(token)),
     submitJoin: (name: string, token: string, applicant: { token: string; displayName: string }) =>
-      transaction(() => readPassword(name) ? { kind: "stale-password" } as const : requestJoin(name, token, applicant)),
+      transaction(db, () => readPassword(name) ? { kind: "stale-password" } as const : requestJoin(name, token, applicant)),
     sharingPeople(name: string): SharingPeople {
       return {
         policy: joinPolicy(name),
@@ -463,7 +463,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
       };
     },
     changeSharing(name: string, token: string | null, change: SharingChange): boolean {
-      return transaction(() => {
+      return transaction(db, () => {
         const script = state.get(name);
         const allowed = token === null ? mayAccessScript("operator", "sharing:manage")
           : canManage(match.get(tokenHash(token), name), "sharing:manage");
@@ -501,7 +501,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
       let salt = (known && readPassword(known.script)?.salt) ?? randomBytes(32);
       for (;;) {
         const key = value === undefined ? undefined : await passwordKey(value, salt);
-        const result = transaction(() => {
+        const result = transaction(db, () => {
           const creator = resolveCreator?.();
           const ownerAccountId = creator?.accountId ?? null;
           const id = creationKey(creationId, creator?.accountId);
@@ -534,7 +534,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
       }
     },
     abandon(creationId: string, creatorAccount?: () => string): AbandonResult {
-      return transaction(() => {
+      return transaction(db, () => {
         const accountId = creatorAccount?.();
         const row = creation.get(creationKey(creationId, accountId));
         if (!row || typeof row.script !== "string") return "not-found";
@@ -568,10 +568,9 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
       register.run(name, status, 0, null);
     },
     authenticate(name: string, token: string, markUsed = true, action = "connect"): AuthenticatedInvitation {
-      let result: AuthenticatedInvitation | undefined;
-      let failure: { reason: string } | undefined;
-      db.exec("BEGIN IMMEDIATE");
-      try {
+      const { result, failure } = transaction(db, () => {
+        let result: AuthenticatedInvitation | undefined;
+        let failure: { reason: string } | undefined;
         const script = state.get(name);
         const status = script?.status;
         if (!script || status !== "active") {
@@ -605,18 +604,14 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
             }
           }
         }
-        db.exec("COMMIT");
-      } catch (error) {
-        db.exec("ROLLBACK");
-        throw error;
-      }
+        return { result, failure };
+      });
       if (failure || !result) throw failure ?? { reason: "permission-denied" };
       return result;
     },
     authorizeOwner(name: string, token: string, allowDeleted: boolean): OwnerAuthResult {
-      let outcome: OwnerAuthResult;
-      db.exec("BEGIN IMMEDIATE");
-      try {
+      return transaction(db, () => {
+        let outcome: OwnerAuthResult;
         const invitation = match.get(tokenHash(token), name);
         if (!invitation) {
           outcome = "unknown";
@@ -633,12 +628,8 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
             outcome = "inactive";
           }
         }
-        db.exec("COMMIT");
-      } catch (error) {
-        db.exec("ROLLBACK");
-        throw error;
-      }
-      return outcome;
+        return outcome;
+      });
     },
     refusal,
     activeLink(name: string, token: string): boolean {
@@ -649,7 +640,7 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
       return typeof stored === "string" ? stored : null;
     },
     registerLink(name: string, token: string | null, link: string): boolean {
-      return transaction(() => {
+      return transaction(db, () => {
         const allowed = token === null ? mayAccessScript("operator", "owner:manage") : canManage(match.get(tokenHash(token), name));
         const active = allowed ? activeLinkId(name, link) : null;
         return active !== null && keepLinkToken.run(link, active).changes === 1;
@@ -661,44 +652,29 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
     async exchange(name: string, token: string, value: string, stored: LinkPasswordKey,
       applicant?: { token: string; displayName: string }) {
       const key = await passwordKey(value, stored.salt);
-      db.exec("BEGIN IMMEDIATE");
-      try {
+      return transaction(db, () => {
         const parent = activeLinkId(name, token);
         const samePassword = parent && hashesMatch(readPassword(name)?.salt, stored.salt);
         if (!samePassword || !timingSafeEqual(stored.key, key)) {
-          db.exec("COMMIT");
           return { kind: parent ? samePassword ? "wrong-password" : "stale-password" : "invalid-link" } as const;
         }
         const policy = joinPolicy(name);
         if (policy !== "link") {
-          const result = policy === "members" ? { kind: "invalid-link" } as const
+          return policy === "members" ? { kind: "invalid-link" } as const
             : applicant ? requestJoin(name, token, applicant) : { kind: "approval-required" } as const;
-          db.exec("COMMIT");
-          return result;
         }
-        if (applicant) {
-          db.exec("COMMIT");
-          return { kind: "invalid-link" } as const;
-        }
-        if (!makeDeviceRoom(name)) {
-          db.exec("COMMIT");
-          return { kind: "device-limit" } as const;
-        }
+        if (applicant) return { kind: "invalid-link" } as const;
+        if (!makeDeviceRoom(name)) return { kind: "device-limit" } as const;
         clearUntouched.run(name);
         const device = mintInvitation(name, "Guest device", "guest", null, "device", parent);
-        db.exec("COMMIT");
         return { kind: "exchanged", token: device.token } as const;
-      } catch (error) {
-        db.exec("ROLLBACK");
-        throw error;
-      }
+      });
     },
     readPassword,
     async changePassword(name: string, token: string | null, value: string | null): Promise<boolean> {
       const salt = randomBytes(32);
       const key = value === null ? null : await passwordKey(value, salt);
-      db.exec("BEGIN IMMEDIATE");
-      try {
+      return transaction(db, () => {
         const invitation = token === null ? null : match.get(tokenHash(token), name);
         const allowed = state.get(name)?.status === "active"
           && (token === null ? mayAccessScript("operator", "owner:manage") : canManage(invitation ?? undefined));
@@ -710,16 +686,12 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
           revokeLinkGrants.run(name, name);
           clearUntouched.run(name);
         }
-        db.exec("COMMIT");
         return allowed;
-      } catch (error) {
-        db.exec("ROLLBACK");
-        throw error;
-      }
+      });
     },
     permissions,
     setPermissions(name: string, token: string | null, change: Partial<ScriptPermissions>): boolean {
-      return transaction(() => {
+      return transaction(db, () => {
         const invitation = token === null ? null : match.get(tokenHash(token), name);
         const permitted = state.get(name)?.status === "active"
           && (token === null ? mayAccessScript("operator", "owner:manage") : canManage(invitation ?? undefined));
@@ -736,60 +708,34 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
     },
     hasHostingSlot,
     issue(name: string, label: string, role: InvitationRole): IssuedInvitation {
-      let issued: IssuedInvitation | undefined;
-      let inactive = false;
-      db.exec("BEGIN IMMEDIATE");
-      try {
+      return transaction(db, () => {
         const script = state.get(name);
-        if (script?.status !== "active") {
-          inactive = true;
-        } else {
-          if (role === "owner" && script.owner_account_id !== null) throw new RelayError("Script already has an owner account.");
-          clearUntouched.run(name);
-          issued = mintInvitation(name, label, role, null);
-        }
-        db.exec("COMMIT");
-      } catch (error) {
-        db.exec("ROLLBACK");
-        throw error;
-      }
-      if (inactive || !issued) throw new RelayError("Script is not active.");
-      return issued;
+        if (script?.status !== "active") throw new RelayError("Script is not active.");
+        if (role === "owner" && script.owner_account_id !== null) throw new RelayError("Script already has an owner account.");
+        clearUntouched.run(name);
+        return mintInvitation(name, label, role, null);
+      });
     },
     resetGuests(name: string): IssuedInvitation | undefined {
-      let issued: IssuedInvitation | undefined;
-      let inactive = false;
-      db.exec("BEGIN IMMEDIATE");
-      try {
+      return transaction(db, () => {
         const row = state.get(name);
-        if (row) {
-          if (row.status !== "active") {
-            inactive = true;
-          } else {
-            expireRequests.run(Date.now(), name);
-            revokeGuests.run(name);
-            clearUntouched.run(name);
-            issued = mintInvitation(name, "Guest", "guest", null, "link");
-          }
-        }
-        db.exec("COMMIT");
-      } catch (error) {
-        db.exec("ROLLBACK");
-        throw error;
-      }
-      if (inactive) throw new RelayError("Script is not active.");
-      return issued;
+        if (!row) return undefined;
+        if (row.status !== "active") throw new RelayError("Script is not active.");
+        expireRequests.run(Date.now(), name);
+        revokeGuests.run(name);
+        clearUntouched.run(name);
+        return mintInvitation(name, "Guest", "guest", null, "link");
+      });
     },
     revoke(id: string): boolean {
-      return transaction(() => {
+      return transaction(db, () => {
         db.prepare(`UPDATE join_requests SET status = 'expired', resolved_at = ?
           WHERE link_invitation_id = ? AND status = 'pending'`).run(Date.now(), id);
         return revoke.run(id, id, id, id).changes !== 0;
       });
     },
     deleteScript(name: string): boolean {
-      db.exec("BEGIN IMMEDIATE");
-      try {
+      return transaction(db, () => {
         const changed = remove.run(Date.now(), name).changes !== 0;
         if (changed) {
           expireRequests.run(Date.now(), name);
@@ -798,13 +744,8 @@ export function scriptAccess(db: DatabaseSync, isConnected: (id: string) => bool
           clearLinkTokens.run(name);
           retireVersions.run(name);
         }
-        const deleted = changed || state.get(name)?.status === "deleted";
-        db.exec("COMMIT");
-        return deleted;
-      } catch (error) {
-        db.exec("ROLLBACK");
-        throw error;
-      }
+        return changed || state.get(name)?.status === "deleted";
+      });
     }
   };
 }

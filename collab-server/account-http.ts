@@ -47,14 +47,15 @@ function label(value: unknown): string {
   return value.trim();
 }
 
+export function respond(request: IncomingMessage, response: ServerResponse, status: number, data?: unknown): void {
+  if (!request.complete) response.setHeader("Connection", "close");
+  response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
+  response.end(data === undefined ? undefined : JSON.stringify(data));
+}
+
 export function accountRequests(secret: string | undefined, origins: ReadonlySet<string>,
   accounts: ReturnType<typeof relayAccounts>, closeRemovedAccess: () => void) {
   const managementAllowed = managementAuthorizer(secret);
-  function respond(request: IncomingMessage, response: ServerResponse, status: number, data?: unknown): void {
-    if (!request.complete) response.setHeader("Connection", "close");
-    response.writeHead(status, { "Content-Type": "application/json", "Cache-Control": "no-store" });
-    response.end(data === undefined ? undefined : JSON.stringify(data));
-  }
 
   function hostedCreation(request: IncomingMessage, response: ServerResponse, creating: boolean): boolean {
     const origin = request.headers.origin;

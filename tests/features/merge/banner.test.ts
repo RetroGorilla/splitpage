@@ -113,12 +113,9 @@ test("show fills the banner, marks conflicted rows and offers Review conflicts o
   m.banner.dispose();
 });
 
-test("undo: false hides the button; by default it shows with the default title", () => {
+test("with an undo point, the Undo button shows with the default title", () => {
   const win = page();
   const m = mount(win, { undo: { id: "s1", docId: "d1", source: "stash" } });
-  m.banner.show(report({ rowsFromMe: 1 }), { undo: false });
-  assert.equal(el(win, "merge-undo").hidden, true);
-  assert.equal(el(win, "merge-undo").title, DEFAULT_TITLE);
   m.banner.show(report({ rowsFromMe: 1 }));
   assert.equal(el(win, "merge-undo").hidden, false);
   assert.equal(el(win, "merge-undo").title, DEFAULT_TITLE);

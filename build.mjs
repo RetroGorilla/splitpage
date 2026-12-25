@@ -5,7 +5,7 @@ import { dirname, join } from "node:path";
 import { appCss, cssInputs } from "./tools/css-inputs.mjs";
 import { cssSheets } from "./tools/css-sheets.mjs";
 import { isMain } from "./tools/main-module.mjs";
-import { helpMarkdown, leakedHooks, missingCollaboration, testRelayAllowances } from "./tools/release-hooks.mjs";
+import { leakedHooks, missingCollaboration, testRelayAllowances } from "./tools/release-hooks.mjs";
 import { writeDesktopBuild } from "./tools/build-preload.mjs";
 import { SCRIPT_TOKEN } from "./shared/link-password.ts";
 import { checksumText } from "./shared/text.ts";
@@ -23,20 +23,20 @@ const src = (name) => readFileSync(join(ROOT, "src", name), "utf8");
 
 const chomp = (text) => (text.endsWith("\n") ? text.slice(0, -1) : text);
 
-export function appJs(testHooks, collabUi = true) {
+export function appJs(testHooks) {
   const result = esbuild.buildSync({
     entryPoints: [join(ROOT, "src", "bootstrap", "main.ts")],
     bundle: true,
     format: "iife",
-    banner: { js: collabUi ? '"use strict";\n' + scrubInvitationFragment : '"use strict";' },
+    banner: { js: '"use strict";\n' + scrubInvitationFragment },
     minify: true,
     charset: "utf8",
     legalComments: "none",
     absWorkingDir: ROOT,
     logLevel: "warning",
     define: {
-      SPLITPAGE_TEST_HOOKS: String(testHooks), SPLITPAGE_COLLAB_UI: String(collabUi),
-      SPLITPAGE_HISTORY_WORKER: collabUi ? JSON.stringify(historyWorkerJs()) : "undefined"
+      SPLITPAGE_TEST_HOOKS: String(testHooks), SPLITPAGE_COLLAB_UI: "true",
+      SPLITPAGE_HISTORY_WORKER: JSON.stringify(historyWorkerJs())
     },
     write: false
   });
@@ -250,8 +250,8 @@ function mdToHtml(markdown) {
   return { html: out.join("\n"), toc: tocHtml };
 }
 
-function helpHtml(collabUi) {
-  const markdown = helpMarkdown(readFileSync(join(ROOT, "docs", "help.md"), "utf8"), collabUi);
+function helpHtml() {
+  const markdown = readFileSync(join(ROOT, "docs", "help.md"), "utf8");
   return mdToHtml(markdown.replace("](collaboration/relay-setup.md)",
     "](https://github.com/RetroGorilla/splitpage/blob/main/docs/collaboration/relay-setup.md)"));
 }
@@ -268,7 +268,7 @@ const PARTS = [
   ["{{SEED_STATE}}", () => src("seed-state.json")]
 ];
 
-const CSP_DIRECTIVES = (scriptHash, testBuild, collabUi) => [
+const CSP_DIRECTIVES = (scriptHash, testBuild) => [
   "default-src 'self'",
   `script-src 'self' 'sha256-${scriptHash}'`,
   "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
@@ -278,7 +278,7 @@ const CSP_DIRECTIVES = (scriptHash, testBuild, collabUi) => [
   "connect-src 'self' https: http: wss:" + (testBuild ? " ws://127.0.0.1:*" : ""),
   "object-src 'none'",
   "frame-src 'self' https://www.youtube-nocookie.com https://player.vimeo.com",
-  "worker-src 'self'" + (collabUi ? " blob:" : ""),
+  "worker-src 'self' blob:",
   "base-uri 'self'",
   "form-action 'none'"
 ];
@@ -298,9 +298,9 @@ export function inlineScriptBody(html) {
   return html.slice(from, j);
 }
 
-export function buildCsp(html, testBuild = false, collabUi = true) {
+export function buildCsp(html, testBuild = false) {
   const hash = createHash("sha256").update(asParsed(inlineScriptBody(html)), "utf8").digest("base64");
-  return CSP_DIRECTIVES(hash, testBuild, collabUi).join("; ");
+  return CSP_DIRECTIVES(hash, testBuild).join("; ");
 }
 
 const SW_CACHE_LINE = /^var CACHE = "(splitpage-[^"]*)";$/m;
@@ -320,18 +320,18 @@ function stripHtmlComments(shell) {
     .replace(/<!--[\s\S]*?-->/g, "");
 }
 
-export function build(testHooks = TEST_BUILD, collabUi = true) {
+export function build(testHooks = TEST_BUILD) {
   let html = stripHtmlComments(src("page.html"));
-  const help = helpHtml(collabUi);
+  const help = helpHtml();
   for (const [marker, load] of [...PARTS,
-    ["/*{{APP_CSS}}*/", () => cssSheets(chomp(appCss(collabUi ? cssInputs : cssInputs.filter(path => path !== "src/features/collaboration/styles.css")))).join("\n</style>\n<style>\n")],
+    ["/*{{APP_CSS}}*/", () => cssSheets(chomp(appCss(cssInputs))).join("\n</style>\n<style>\n")],
     ["{{HELP_TOC}}", () => help.toc], ["{{HELP_HTML}}", () => help.html],
-    ["//{{APP_JS}}", () => appJs(testHooks, collabUi)]]) {
+    ["//{{APP_JS}}", () => appJs(testHooks)]]) {
     if (!html.includes(marker)) throw new Error(`marker ${marker} missing from src/page.html`);
     html = html.split(marker).join(chomp(load()));
   }
   if (!html.includes("{{CSP}}")) throw new Error("marker {{CSP}} missing from src/page.html");
-  return html.split("{{CSP}}").join(buildCsp(html, testHooks, collabUi));
+  return html.split("{{CSP}}").join(buildCsp(html, testHooks));
 }
 
 function main() {

@@ -21,13 +21,6 @@ import { anchor, open, seed, written } from "../adapters/collab/native/restore-h
 import { seedSession } from "../adapters/collab/native/local-store-fixture.ts";
 import { fakeNotices } from "../features/fakes.ts";
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
-  return { promise, resolve, reject };
-}
-
 function flush() {
   return new Promise<void>(resolve => setTimeout(resolve, 25));
 }
@@ -165,7 +158,7 @@ test("Back during an outstanding comparison or need-base fetch lets the next ver
     throw new Error("Unexpected fetch: " + url);
   });
 
-  let heldBase: ReturnType<typeof deferred<Uint8Array>> | undefined;
+  let heldBase: PromiseWithResolvers<Uint8Array> | undefined;
   const baseSignals: AbortSignal[] = [];
   const lifetime = new AbortController();
   t.after(() => lifetime.abort());
@@ -215,7 +208,7 @@ test("Back during an outstanding comparison or need-base fetch lets the next ver
   assert.ok(created[1]?.posted.some(req => req.kind === "snapshot"));
 
   workerMode = "need-base";
-  const firstBase = deferred<Uint8Array>();
+  const firstBase = Promise.withResolvers<Uint8Array>();
   heldBase = firstBase;
   click('[data-shared-history="back"]');
   await flush();
@@ -233,7 +226,7 @@ test("Back during an outstanding comparison or need-base fetch lets the next ver
   assert.ok(list.querySelector(".shared-history-preview"));
   assert.equal(list.querySelector("h3")?.textContent, "Cut 2");
 
-  const compareBase = deferred<Uint8Array>();
+  const compareBase = Promise.withResolvers<Uint8Array>();
   heldBase = compareBase;
   workerMode = "need-base";
   click('[data-shared-history="back"]');
@@ -243,7 +236,7 @@ test("Back during an outstanding comparison or need-base fetch lets the next ver
   assert.equal(baseSignals.length, 2);
   compareBase.resolve(new Uint8Array([4, 5, 6]));
   await flush();
-  const secondCompareBase = deferred<Uint8Array>();
+  const secondCompareBase = Promise.withResolvers<Uint8Array>();
   heldBase = secondCompareBase;
   click('[data-shared-history="changes"]');
   await flush();
@@ -452,7 +445,7 @@ test("snapshot-to-legacy boundary compares cleanly across a need-base worker ret
 
 for (const alreadyJoined of [false, true]) test(`comparison follows a surviving link in a ${alreadyJoined ? "previously" : "newly"} joined row`, { timeout: 10_000 }, async t => {
   document.body.innerHTML = '<div id="history-panel"><div id="history-list"></div></div>';
-  const comparisonReady = deferred<() => void>();
+  const comparisonReady = Promise.withResolvers<() => void>();
   installRealHistoryWorker(t, (reply, send) => {
     if (reply.kind === "compared") comparisonReady.resolve(send);
     else send();

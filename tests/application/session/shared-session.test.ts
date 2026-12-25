@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { REENTERED, WHOLE_PROJECTION } from "../../../src/application/session/shared-session.ts";
-import type { ReplicaOrigin, SharedRecoveryEntry } from "../../../src/application/session/shared-session.ts";
+import { REENTERED } from "../../../src/application/session/shared-session.ts";
+import type { ReplicaOrigin } from "../../../src/application/session/shared-session.ts";
 import { DISPOSED } from "../../../src/application/session/document-session.ts";
 import type { CommandOutcome } from "../../../src/application/session/document-session.ts";
 import { UNSUPPORTED, fakeReplica, sharedCommand, sharedHarness } from "./shared-session-support.ts";
@@ -290,49 +290,38 @@ test("refresh jobs coalesce in the idle window and can be cancelled, as in a sta
   assert.deepEqual(h.refreshes, [["production"]]);
 });
 
-test("recovery and the held revision stay paired across a failed projection and disposal", () => {
+test("the held document and revision stay paired across a failed projection and disposal", () => {
   const replica = fakeReplica(script());
-  let entries: readonly SharedRecoveryEntry[] = [];
-  const h = sharedHarness({ ...replica.port, recovery: () => entries });
-  const removed = (id: string, audioText: string): SharedRecoveryEntry =>
-    ({ kind: "removed-beat", row: { id, audioText }, members: [id] });
-  const held = () => [h.session.readAt((doc, revision) => [revision, doc?.rows.map(row => row.id)]), h.session.recovery()];
+  const h = sharedHarness(replica.port);
+  const held = () => h.session.readAt((doc, revision) => [revision, doc?.rows.map(row => row.id)]);
   try {
-    assert.deepEqual(held(), [[1, ["R1", "R2"]], []]);
-    const first = removed("R1", "ab");
-    entries = Object.freeze([first]);
+    assert.deepEqual(held(), [1, ["R1", "R2"]]);
     replica.write("remote", script({ rows: [{ id: "R2", audioText: "cd" }] }));
-    assert.deepEqual(held(), [[2, ["R2"]], [first]]);
-    assert.equal(Object.isFrozen(h.session.recovery()), true);
+    assert.deepEqual(held(), [2, ["R2"]]);
 
     const error = new Error("projection");
-    const second = removed("R2", "cd");
-    entries = Object.freeze([first, second]);
     replica.fail(error);
     replica.write("remote", script({ rows: [] }));
-    assert.deepEqual(held(), [[2, ["R2"]], [first]]);
+    assert.deepEqual(held(), [2, ["R2"]]);
     assert.deepEqual(h.reported, [error]);
 
     replica.fail(null);
     replica.write("remote", script({ rows: [] }));
-    assert.deepEqual(held(), [[4, []], [first, second]]);
+    assert.deepEqual(held(), [4, []]);
     h.session.dispose();
-    assert.deepEqual([h.session.read(doc => doc), h.session.recovery()], [null, []]);
+    assert.equal(h.session.read(doc => doc), null);
   } finally { h.session.dispose(); }
 });
 
-test("a local write whose projection had to retry publishes once, reports its error and marks the rows whole", () => {
+test("a local write whose projection had to retry publishes once and reports its error", () => {
   const replica = fakeReplica(timed(3)), h = sharedHarness(replica.port);
-  const broken = new Error("retry projection"), rows: unknown[] = [];
-  h.session.subscribeRows(changed => { rows.push(changed); });
+  const broken = new Error("retry projection");
   replica.write("local-command", timed(7), { error: broken });
   assert.deepEqual(h.published, [{ kind: "edit", epoch: 1, generation: 1, changes: LENGTH_CELL }]);
   assert.deepEqual(h.reported, [broken]);
-  assert.deepEqual(rows, [WHOLE_PROJECTION]);
   assert.equal(h.session.read(doc => doc?.rows[0]?.lengthSeconds), 7);
   assert.equal(h.undo.length, 1);
   replica.write("remote", timed(8));
-  assert.deepEqual(rows, [WHOLE_PROJECTION, { whole: false, added: [], removed: [], moved: [], changed: [{ id: "R1", fields: ["lengthSeconds"] }], fields: [] }]);
   assert.equal(h.published.length, 2);
   h.session.dispose();
 });

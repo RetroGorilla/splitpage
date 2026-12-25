@@ -12,7 +12,6 @@ export interface DraftOrigin {
   fileKind: unknown;
   importName: unknown;
   baseLastModified: unknown;
-  baseSize: number | null;
 }
 
 export interface DraftPayload {
@@ -27,7 +26,6 @@ export interface DraftPayload {
   fileKind: unknown;
   importName: unknown;
   baseLastModified: unknown;
-  baseSize: number | null;
   stateJson: string;
   baseJson: string | null;
 }
@@ -44,7 +42,7 @@ export interface DraftPayloadInput {
 
 export type DraftRefusal = "stop" | "pause" | "retry";
 
-function fieldOf(value: unknown, name: string): unknown {
+export function fieldOf(value: unknown, name: string): unknown {
   const field: unknown = Reflect.get(Object(value), name);
   return field;
 }
@@ -52,7 +50,7 @@ function fieldOf(value: unknown, name: string): unknown {
 function untitledOrigin(): DraftOrigin {
   return {
     kind: "untitled", fileId: null, fileKind: null, importName: null,
-    baseLastModified: null, baseSize: null
+    baseLastModified: null
   };
 }
 
@@ -98,7 +96,6 @@ export function draftPayloadFor(input: DraftPayloadInput): DraftPayload {
     fileKind: origin.fileKind,
     importName: origin.importName,
     baseLastModified: origin.baseLastModified,
-    baseSize: origin.baseSize,
     stateJson: input.stateJson,
     baseJson: input.baseJson
   };
