@@ -37,7 +37,7 @@ is missing here has not been shown to be useless.
 | [`tests/adapters/collab/native/bulk-tags.test.ts`](../../tests/adapters/collab/native/bulk-tags.test.ts) | Bulk labelling did nothing for a phrase with a picture in the middle | `f971d1b41` |
 | [`tests/adapters/collab/native/server-history-snapshots.test.ts`](../../tests/adapters/collab/native/server-history-snapshots.test.ts) | The relay status report exposed a private detail | `b7d104cd5` |
 | [`tests/adapters/collab/native/server-limits-status.test.ts`](../../tests/adapters/collab/native/server-limits-status.test.ts) | The relay's private status output exposed script identifiers | `b7d104cd5` |
-| [`tests/adapters/collab/native/session-size.test.ts`](../../tests/adapters/collab/native/session-size.test.ts) | Sessions with no size limit threw a `RangeError` on opening | `b7d104cd5` |
+| [`tests/adapters/collab/native/session-size.test.ts`](../../tests/adapters/collab/native/session-size.test.ts) | Ordinary sessions threw a `RangeError` on opening | `b7d104cd5` |
 | [`tests/adapters/desktop/desktop-contract-types.test.mjs`](../../tests/adapters/desktop/desktop-contract-types.test.mjs) | `migrate.ts` had a type error after a merge | `6675393ce` (branch) |
 | [`tests/adapters/formats/printed-layout.test.mjs`](../../tests/adapters/formats/printed-layout.test.mjs) | The packing list's Back heading wrapped onto two lines in the PDF | `879b48e4e` |
 | [`tests/application/owners-construct-nothing.test.ts`](../../tests/application/owners-construct-nothing.test.ts) | Application modules did work while loading | `6295a4d76` |

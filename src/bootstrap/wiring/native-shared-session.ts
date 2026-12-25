@@ -190,7 +190,6 @@ export function bindNativeEditor(ports: SharedSwitchPorts, native: ReturnType<ty
   }
   const stop = native.subscribe(event => {
     try {
-      if (event.kind === "size") return;
       if (event.kind === "changed") {
         publishHeld();
       } else {

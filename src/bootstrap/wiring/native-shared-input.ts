@@ -282,7 +282,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   let insertMenuSelection: ReturnType<typeof captureInsertMenuSelection> | null = null;
   let lastWriterEnterRefusal: string | null = null;
   let imeTarget: Element | null = null;
-  let compositionRefused = false, fullRefused = false;
+  let compositionRefused = false;
   let refusedJoinComposition: (Pick<Draft, "cell" | "selection" | "html"> & { readonly revision: number | null }) | null = null;
   let composingInside: Pick<Draft, "cell" | "selection" | "html" | "word"> | null = null;
   let composingText = "";
@@ -333,8 +333,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     clearTitleTrack();
     titleTrack = { input, paint: native.trackTitlePaint() };
   }
-  const stopSize = native.subscribe(event => {
-    if (event.kind === "size" && event.state !== "full") fullRefused = false;
+  const stopBrollSteps = native.subscribe(event => {
     if (event.kind !== "changed" || !brollSteps.size && !heldBroll.size) return;
     const waiting = native.undoMarks.redoEntries();
     for (const entry of waiting) {
@@ -531,10 +530,6 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       if (compositionRefused) return;
       compositionRefused = true;
     }
-    if (reason === "full") {
-      if (fullRefused) return;
-      fullRefused = true;
-    }
     session.refuse(reason);
   }
 
@@ -545,10 +540,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     clearMovePaint();
     stopped = reason;
     dropEmptiedHeadings();
-    if (!quiet) {
-      if (reason === "full") refuseCommand(reason);
-      else session.refuse(reason);
-    }
+    if (!quiet) session.refuse(reason);
     return reason;
   }
 
@@ -3203,7 +3195,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     try {
       if (native.isClosingOrClosed()) return;
       if (stopped && (bufferedTarget || heading || writer)) {
-        if (stopped !== "full" && (narration || titleInput) && !splitting && !joining && !moving && !mark && !line && !adding
+        if ((narration || titleInput) && !splitting && !joining && !moving && !mark && !line && !adding
           && event.type !== "paste" && !inputType?.startsWith("delete")) session.refuse(stopped);
         return;
       }
@@ -3691,7 +3683,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       () => { closeLink?.(); },
       () => { stopPaint(); },
       () => { restingSelection.dispose(); },
-      () => { stopSize(); },
+      () => { stopBrollSteps(); },
       () => { stopUnload?.(); },
       () => { window.removeEventListener("pagehide", pageHide); },
       textDrag.dispose,

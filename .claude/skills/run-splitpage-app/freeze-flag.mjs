@@ -10,10 +10,10 @@ export function frozenWrites(consoleLines) {
   return consoleLines.filter((l) => l.startsWith("exception: ") && FROZEN_WRITE.test(l));
 }
 
-export function withFreezeFlag(url) {
+export function withFlag(url, name) {
   const hash = url.indexOf("#");
   const head = hash === -1 ? url : url.slice(0, hash);
   const tail = hash === -1 ? "" : url.slice(hash);
-  if (/[?&]freeze-caches=/.test(head)) return url;
-  return head + (head.includes("?") ? "&" : "?") + "freeze-caches=1" + tail;
+  if (new RegExp(`[?&]${name}=`).test(head)) return url;
+  return head + (head.includes("?") ? "&" : "?") + `${name}=1` + tail;
 }

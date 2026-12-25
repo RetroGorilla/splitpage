@@ -19,9 +19,7 @@ import { scriptCellOf, sanitizeHtml } from "../bootstrap/richtext.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { enterSharedSession } from "../bootstrap/wiring/shared-session.ts";
 import { bindNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
-import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
 import { leaveToStandby, nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
-import { Doc, encodeStateAsUpdate } from "yjs";
 import { breakUndoGroup } from "../bootstrap/wiring/undo.ts";
 import { mountNativeSharedInput } from "../bootstrap/wiring/native-shared-input.ts";
 import { appActions } from "../bootstrap/wiring/ports/actions.ts";
@@ -4516,7 +4514,7 @@ test("Writer: moving between beats shows no notice, and a beat sync that changes
   assert.deepEqual([peer(0), peer(1)], ["Hello", "World"]);
 });
 
-async function openFixture(t) {
+async function openFixture(t, bound = session => session) {
   const fixture = entrySwitchFixture(), refused = t.mock.fn();
   const ports = { ...fixture.ports, commandRefused: refused };
   let native;
@@ -4524,8 +4522,8 @@ async function openFixture(t) {
     const actor = ports.editor();
     native = openNativeSession({ kind: "document", document: doc,
       conversion: { cells: scriptCellOf, creation: doc.docId, at: new Date(ports.now()).toISOString(), by: actor }
-    }, { actor, sanitize: sanitizeHtml, noticeJournal: true, sizeLimit: 4096, sizeMinimumStep: 64 });
-    return bindNativeEditor(ports, native, failed).backend;
+    }, { actor, sanitize: sanitizeHtml, noticeJournal: true });
+    return bindNativeEditor(ports, bound(native), failed).backend;
   }), { ok: true });
   t.after(cleanSession);
   return { native, refused };
@@ -4559,9 +4557,8 @@ for (const [name, kind] of Object.entries(fixtureViews)) {
     assert.equal(kind.host().textContent.replace(/\u200b/g, ""), "Captured words");
   });
 
-  test(name + ": retries share a single refusal during composition and at the size ceiling", async t => {
-    const { native, refused } = await openFixture(t), view = kind.open(t), filler = new Doc();
-    t.after(() => filler.destroy());
+  test(name + ": retries during composition share a single refusal", async t => {
+    const { refused } = await openFixture(t), view = kind.open(t);
     search(t, "Captured", "New");
     const replace = () => document.getElementById("find-replace-all").click();
     const line = () => press(kind.surface(), "Enter", { ctrlKey: false, shiftKey: true });
@@ -4570,20 +4567,6 @@ for (const [name, kind] of Object.entries(fixtureViews)) {
     for (let i = 0; i < 2; i++) { replace(); assert.equal(line(), true); }
     assert.deepEqual(refused.mock.calls.map(call => call.arguments), [["native-input-pending"]]);
     assert.equal(compose(kind.surface(), "end", ""), false);
-    filler.getMap("sizeFixture").set("payload", "x".repeat(Math.ceil(native.sizeLimits.limit * 1.06)));
-    assert.equal(applyNativePeerUpdate(native, encodeStateAsUpdate(filler)), true);
-    await Promise.resolve();
-    assert.equal(native.size, "full");
-    kind.caret(view, 4);
-    const revision = native.revision();
-    for (let i = 0; i < 2; i++) { replace(); assert.equal(line(), true); }
-    assert.equal(native.revision(), revision);
-    assert.equal(kind.host().textContent, "Captured words");
-    assert.deepEqual(refused.mock.calls.map(call => call.arguments), [["native-input-pending"], ["full"]]);
-    typeKeys(kind.surface(), "  x");
-    assert.equal(native.revision(), revision);
-    assert.equal(kind.host().textContent, "Capt ured words");
-    assert.deepEqual(refused.mock.calls.map(call => call.arguments), [["native-input-pending"], ["full"]]);
   });
 
   test(name + ": closed editor and Find retries stay quiet without reading the native projection", async t => {
@@ -4606,17 +4589,16 @@ for (const [name, kind] of Object.entries(fixtureViews)) {
     } finally { reads.mock.restore(); }
   });
 
-  test(name + ": an undo press at the size ceiling with a letter buffered is silent and keeps the letter on screen", async t => {
-    const { native, refused } = await openFixture(t), view = kind.open(t), filler = new Doc();
-    t.after(() => filler.destroy());
+  test(name + ": an undo press whose buffered letter is refused is silent and keeps the letter on screen", async t => {
+    const write = t.mock.fn(() => ({ result: { kind: "refused", reason: "text" }, recordAfter: assert.fail }));
+    const typeText = Object.assign(() => assert.fail("a write without a recorded selection"), { withSelection: write });
+    const { native, refused } = await openFixture(t, session => ({ ...session, commands: { ...session.commands, typeText } }));
+    const view = kind.open(t);
     kind.caret(view, 8);
     assert.equal(beforeInput(kind.surface(), "insertText", "!"), true);
-    filler.getMap("sizeFixture").set("payload", "x".repeat(native.sizeLimits.limit));
-    assert.equal(applyNativePeerUpdate(native, encodeStateAsUpdate(filler)), true);
-    await Promise.resolve();
-    assert.equal(native.size, "full");
     const revision = native.revision();
     assert.equal(press(kind.surface(), "z"), true);
+    assert.equal(write.mock.callCount(), 1);
     assert.equal(native.revision(), revision);
     assert.equal(native.narrationHtml("R1"), "Captured words");
     assert.equal(kind.host().textContent.replace(/\u200b/g, ""), "Captured! words");

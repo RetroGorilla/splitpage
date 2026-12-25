@@ -239,7 +239,7 @@ runtime (milestone 3, decisions D2 and D3).
   `driver.mjs` and `tools/run-suites.mjs` add the flag to every
   page a suite opens with `open` or `goto`, and set
   `window.__splitpageFreezeRun` on every page the driver's browser loads. In
-  that mode each driver ends every suite that asserted anything with one more
+  that mode the driver ends every suite that asserted anything with one more
   check: no uncaught page exception was a write into a locked value
   (`Cannot assign to read only property`, `Cannot delete property`,
   `Cannot define property`, `object is not extensible` and their kin). The
@@ -366,7 +366,7 @@ the guard.
 - **The runs.** `SPLITPAGE_DOCUMENT_GUARD=1` makes `run-tests.ps1`,
   `driver.mjs` and `tools/run-suites.mjs` add the flag to every
   page a suite opens with `open` or `goto`, and set
-  `window.__splitpageGuardRun` on every page. In that mode each driver ends
+  `window.__splitpageGuardRun` on every page. In that mode the driver ends
   every suite that asserted anything with one more check: no console line
   names a `DocumentWriteError`, whether the app caught it or not.
   `381-document-guard.txt` checks, in either mode, that the flag reaches the

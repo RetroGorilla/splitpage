@@ -26,9 +26,9 @@ export function copyArgument<T>(read: () => T): { value: T } | null {
 }
 
 export function transactRecord<T, R extends NativeRecordOutcome>(
-  script: NativeEditingScript, copy: () => { value: T } | null, write: (input: T) => R, adds?: (input: T | undefined) => boolean
+  script: NativeEditingScript, copy: () => { value: T } | null, write: (input: T) => R
 ): R | Extract<NativeRecordOutcome, { kind: "refused" }> {
-  const input = copy(), unavailable = nativeAvailability(script) ?? script.sizeRefusal?.(adds?.(input?.value));
+  const input = copy(), unavailable = nativeAvailability(script);
   if (unavailable) return refuseRecord(unavailable);
   if (!input) return refuseRecord("value");
   return transactNativeCommand(script, () => {

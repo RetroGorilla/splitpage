@@ -7,8 +7,8 @@ import { fileURLToPath } from "node:url";
 import { spawn, execFileSync } from "node:child_process";
 import { createInterface } from "node:readline";
 import { randomBytes } from "node:crypto";
-import { freezeAsked, frozenWrites, withFreezeFlag } from "./freeze-flag.mjs";
-import { guardAsked, guardedWrites, withGuardFlag } from "./guard-flag.mjs";
+import { freezeAsked, frozenWrites, withFlag } from "./freeze-flag.mjs";
+import { guardAsked, guardedWrites } from "./guard-flag.mjs";
 import { browserEnv } from "./browser-env.mjs";
 
 const HERE = path.dirname(fileURLToPath(import.meta.url));
@@ -413,6 +413,18 @@ async function expectThat(rest) {
   out1(`FAIL ${expr}  (got ${formatVal(got)})`);
 }
 
+async function writeCheck(refusedWrites, passed, failed) {
+  try { await js("0"); } catch {}
+  checks++;
+  const hits = refusedWrites(consoleLines);
+  if (hits.length === 0) out1(`PASS ${passed}`);
+  else {
+    failures++;
+    out1(`FAIL ${failed}`);
+    for (const h of hits.slice(0, 5)) out1(`     ${h}`);
+  }
+}
+
 async function waitFor(expr, timeoutMs = 15000) {
   const until = Date.now() + timeoutMs;
   while (Date.now() < until) {
@@ -445,8 +457,8 @@ async function go(target) {
   const local = absolute ? target
     : target.startsWith("/") ? `http://localhost:${opts.port}${target}`
     : `http://localhost:${opts.port}/${target}`;
-  const frozen = opts.freezeCaches && !absolute ? withFreezeFlag(local) : local;
-  const url = opts.documentGuard && !absolute ? withGuardFlag(frozen) : frozen;
+  const frozen = opts.freezeCaches && !absolute ? withFlag(local, "freeze-caches") : local;
+  const url = opts.documentGuard && !absolute ? withFlag(frozen, "document-guard") : frozen;
   await send("Page.navigate", { url });
   await waitFor('document.readyState === "complete"', 30000);
   out1(`at ${url}`);
@@ -801,26 +813,10 @@ async function main() {
       out1("WARNING: no expect/wait assertions ran - this proved nothing.");
     }
     if (opts.freezeCaches && ws && (checks > 0 || failures > 0)) {
-      try { await js("0"); } catch {}
-      checks++;
-      const hits = frozenWrites(consoleLines);
-      if (hits.length === 0) out1("PASS no write into a frozen cache value threw");
-      else {
-        failures++;
-        out1("FAIL a write into a frozen cache value threw");
-        for (const h of hits.slice(0, 5)) out1(`     ${h}`);
-      }
+      await writeCheck(frozenWrites, "no write into a frozen cache value threw", "a write into a frozen cache value threw");
     }
     if (opts.documentGuard && ws && (checks > 0 || failures > 0)) {
-      try { await js("0"); } catch {}
-      checks++;
-      const hits = guardedWrites(consoleLines);
-      if (hits.length === 0) out1("PASS no write into the guarded document was refused");
-      else {
-        failures++;
-        out1("FAIL a write into the guarded document was refused");
-        for (const h of hits.slice(0, 5)) out1(`     ${h}`);
-      }
+      await writeCheck(guardedWrites, "no write into the guarded document was refused", "a write into the guarded document was refused");
     }
     const total = Math.max(checks, failures);
     let summary = `RESULT: ${total - failures}/${total} checks passed`;
