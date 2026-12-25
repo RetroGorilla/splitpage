@@ -111,11 +111,10 @@ function target(root: Root, id: string, removed = false): RecordMap | Refused {
   return map;
 }
 
-export function slots(root: Root, keepRemoved: boolean): Slot[] | null {
+export function slots(root: Root): Slot[] | null {
   const entries: Slot[] = [];
   for (const [id, map] of root) {
     if (!(map instanceof Y.Map)) return null;
-    if (map.get("removed") === true && !keepRemoved) continue;
     let rank: string | null = null;
     if (map.has("rank")) {
       const value = map.get("rank");
@@ -240,7 +239,7 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
     if (requested && (!nativeRecordId(requested.id) || !lines[requested.ordinal] || lines[requested.ordinal]?.marker.key
       || found[requested.ordinal]?.name !== requested.name)) return refuseRecord("anchor");
     const { readers, plainTextOf } = nativeRegistryProduction(rows);
-    const row = rows.find(row => row.id === beat), order = slots(root, true);
+    const row = rows.find(row => row.id === beat), order = slots(root);
     if (!order) return refuseRecord("stored");
     let rank = order.at(-1)?.rank ?? null;
     const writes: Write[] = [], splices: Write[] = [], names: Write[] = [], named: string[] = [];
@@ -330,7 +329,7 @@ export function closeNativeBroll(script: NativeEditingScript, beat: string, stam
 }
 
 function planNew(script: NativeEditingScript, writes: Write[], collection: Collection, fields: Fields): string | Refused {
-  const root = script.roots[collection], order = slots(root, true);
+  const root = script.roots[collection], order = slots(root);
   if (!order) return refuseRecord("stored");
   const id = collection === "tags" ? mintNativeTagId(script.doc) : mintNativeId(script.doc, collection === "people" ? "p" : "bs");
   if (root.has(id)) return refuseRecord("taken");
@@ -363,7 +362,7 @@ function tagAppender(script: NativeEditingScript, writes: Write[], last: string 
 }
 
 function createMentioned(script: NativeEditingScript, { cat, name }: DocumentTag, entries: Write[]): string | Refused {
-  const order = slots(script.roots.tags, true);
+  const order = slots(script.roots.tags);
   if (!order) return refuseRecord("stored");
   return tagAppender(script, entries, order.at(-1)?.rank ?? null, entries.length)({ ...defaults("tags"), cat, name });
 }
@@ -444,9 +443,9 @@ export function planNativePastedProduction(script: NativeEditingScript, input: N
   const existing = script.reader.document(), roots = script.roots;
   const document = { ...existing, people: [...existing.people], productionTags: [...existing.productionTags] };
   const owners = new Map<string, string>(), tags = new Map<string, string>(), shots = new Map<string, string>();
-  const peopleOrder = input.people.length ? slots(roots.people, true) : [];
-  const tagOrder = input.tags.length ? slots(roots.tags, true) : [];
-  const shotOrder = input.shots.length ? slots(roots.shots, true) : [];
+  const peopleOrder = input.people.length ? slots(roots.people) : [];
+  const tagOrder = input.tags.length ? slots(roots.tags) : [];
+  const shotOrder = input.shots.length ? slots(roots.shots) : [];
   if (!peopleOrder || !tagOrder || !shotOrder) return null;
   let rank = peopleOrder.at(-1)?.rank ?? null;
   const personPrefix = mintNativeId(script.doc, "p");
@@ -648,7 +647,7 @@ function planMergedFields(script: NativeEditingScript, from: DocumentTag | undef
     if (refusal) return refusal;
     keepUnmerged(into.id);
   } else if (Object.keys(fields).length || unmergedEdits.length || shots.length) {
-    const order = slots(script.roots.tags, true);
+    const order = slots(script.roots.tags);
     if (!order) return refuseRecord("stored");
     const created = tagAppender(script, entries, order.at(-1)?.rank ?? null)({ ...defaults("tags"), cat: into.cat, name: into.name });
     if (typeof created !== "string") return created;
@@ -781,7 +780,7 @@ function updateTags(script: NativeEditingScript, tags: unknown, fields: unknown,
       continue;
     }
     if (!add) {
-      const order = slots(root, true);
+      const order = slots(root);
       if (!order) return refuseRecord("stored");
       add = tagAppender(script, entries, order.at(-1)?.rank ?? null);
     }
@@ -835,7 +834,7 @@ function updatePlaces(script: NativeEditingScript, change: Fields, entries: Writ
   if ("kind" in owned) return owned as Refused;
   const rest = updateTags(script, whole, fields, undefined, cycle, entries);
   if (!("writes" in rest) && rest.kind === "refused") return rest;
-  const order = slots(script.roots.tags, true);
+  const order = slots(script.roots.tags);
   if (!order) return refuseRecord("stored");
   const add = tagAppender(script, writes, order.at(-1)?.rank ?? null, entries.length);
   for (const { place: { cat, name, rowId, visual }, name: next, rekey } of splits) {
@@ -952,7 +951,7 @@ function changeProp(script: NativeEditingScript, id: string, prop: string, kind:
 function gear(script: NativeEditingScript, names: readonly string[], entries: Write[]): RegistryPlan {
   const refs = new Set(names.map(normalizeTagName));
   if (refs.size !== names.length) return refuseRecord("value");
-  const root = script.roots.tags, order = slots(root, true);
+  const root = script.roots.tags, order = slots(root);
   if (!order) return refuseRecord("stored");
   const document = script.reader.document(), used = nativeTagNamesInRows(script.reader.rows()), writes: Write[] = [];
   for (const tag of document.productionTags) {
