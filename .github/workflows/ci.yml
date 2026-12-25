@@ -206,7 +206,7 @@ jobs:
     name: Tests (${{ matrix.shard }}/10)
     needs: changes
     if: needs.changes.outputs.root_due == 'true'
-    runs-on: ${{ contains(github.event.pull_request.labels.*.name, 'ci-github') && 'ubuntu-latest' || vars.CI_RUNNER || 'ubuntu-latest' }}
+    runs-on: ubuntu-24.04-arm
     timeout-minutes: 25
     env:
       SPLITPAGE_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage
