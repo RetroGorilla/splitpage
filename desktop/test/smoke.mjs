@@ -324,13 +324,9 @@ function readDraftDirs(userDataDir) {
     if (!ent.isDirectory()) continue;
     if (ent.name === "corrupt" || ent.name.indexOf(".trash-") === 0 || ent.name.indexOf(".tmp-") === 0) continue;
     const tabDir = path.join(draftsRoot, ent.name);
-    let files;
-    try { files = fs.readdirSync(tabDir); } catch { continue; }
     out[ent.name] = {
       dir: tabDir,
-      current: parseDraftFile(path.join(tabDir, "current.draft")),
-      previous: parseDraftFile(path.join(tabDir, "previous.draft")),
-      baseFiles: files.filter((f) => /^base-[0-9a-f]{12}\.json$/.test(f))
+      current: parseDraftFile(path.join(tabDir, "current.draft"))
     };
   }
   return out;
@@ -643,7 +639,6 @@ async function spawnAttempt(target, opts, userDataDir, port) {
   else env.SPLITPAGE_NO_UPDATE_CHECK = "1";
   if (opts.updateApi) env.SPLITPAGE_UPDATE_API = opts.updateApi;
   if (opts.env) Object.assign(env, opts.env);
-  env.SPLITPAGE_TEST = "1";
 
   let dialogsPath = null;
   if (opts.dialogs) {
@@ -675,10 +670,8 @@ async function spawnAttempt(target, opts, userDataDir, port) {
 async function launchApp(target, opts) {
   opts = opts || {};
   const userDataDir = opts.userDataDir || fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-smoke-"));
-  if (!opts.userDataDir) fs.mkdirSync(userDataDir, { recursive: true });
 
   const maxAttempts = opts.skipCdp ? 1 : 2;
-  let lastErr = null;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const port = await freePort();
     const { proc, dialogsPath, getStdout, getStderr } = await spawnAttempt(target, opts, userDataDir, port);
@@ -686,7 +679,7 @@ async function launchApp(target, opts) {
     if (opts.skipCdp) {
       return {
         target, proc, port, userDataDir, dialogsPath, cdp: null, browserWsUrl: null,
-        label: opts.label || "launch", getStdout, getStderr
+        getStdout, getStderr
       };
     }
 
@@ -697,19 +690,16 @@ async function launchApp(target, opts) {
       return {
         target, proc, port, userDataDir, dialogsPath, cdp,
         browserWsUrl: verInfo.webSocketDebuggerUrl,
-        label: opts.label || "launch",
         getStdout, getStderr
       };
     } catch (e) {
-      lastErr = e;
       killPid(proc.pid);
       await waitForExit(proc, 10000);
       if (attempt >= maxAttempts) {
-        throw new Error("launchApp: CDP never came up after " + attempt + " attempt(s) on " + target.name + ": " + (lastErr && lastErr.message || lastErr), { cause: e });
+        throw new Error("launchApp: CDP never came up after " + attempt + " attempt(s) on " + target.name + ": " + (e && e.message || e), { cause: e });
       }
     }
   }
-  throw lastErr || new Error("launchApp: exhausted attempts with no error recorded");
 }
 
 function waitForExit(proc, timeoutMs) {
@@ -1159,7 +1149,6 @@ async function caseOpenSaveConflictExport(target, fixturesDir) {
   let app = null;
   try {
     app = await launchApp(target, {
-      label: "open+save",
       fixtures: [fixturePath],
       dialogs: [newSplitpagePath, null, exportMdPath]
     });
@@ -1501,7 +1490,6 @@ async function caseSecondInstance(target, fixturesDir) {
     if (secondTabCdp) { try { secondTabCdp.close(); } catch {} }
     if (second) {
       if (second.proc.exitCode === null) killPid(second.proc.pid);
-      try { second.cdp.close(); } catch {}
     }
     if (first) {
       await teardown(first, tag);
@@ -7605,7 +7593,6 @@ async function caseTeleprompterVoiceDesktop(target, fixturesDir) {
   let app = null;
   try {
     app = await launchApp(target, {
-      label: "prompter-voice",
       fixtures: [fixturePath],
       env: {
         SPLITPAGE_TEST_VOICE_HELPER: path.join(__dirname, "fake-voice-helper.mjs"),
@@ -7741,7 +7728,6 @@ async function caseTeleprompterVoiceRelay(target, fixturesDir) {
   let app = null;
   try {
     app = await launchApp(target, {
-      label: "prompter-relay",
       fixtures: [fixturePath],
       env: {
         SPLITPAGE_TEST_VOICE_HELPER: path.join(__dirname, "fake-voice-helper.mjs"),
@@ -7920,7 +7906,7 @@ function casePackageVariant(target) {
     return;
   }
   if (target.variant === "release") {
-    record(target.name + ": the package is a release build (no hook outside the release list)", leaked.length === 0, leaked.join(", "));
+    record(target.name + ": the package is a release build (no hook)", leaked.length === 0, leaked.join(", "));
   } else {
     record(target.name + ": the package is a test build (it has the hooks a release build leaves out)", leaked.length > 0, leaked.length ? leaked.join(", ") : "none found");
   }

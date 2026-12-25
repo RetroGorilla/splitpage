@@ -31,8 +31,6 @@ export const REQUIRED_MARKERS = {
   "src/page.html": ["/*{{APP_CSS}}*/", "//{{APP_JS}}"]
 };
 
-export const DIRECTIVES = {};
-
 const DOC_LINK = /docs\/[^\s#]+\.md#([\p{L}\p{N}_-]+)/gu;
 export const REASON_MAX = 120;
 
@@ -102,19 +100,16 @@ export function canScan(path) {
   return configKind(path) !== null || commentsIn(path, "") !== null;
 }
 
-export function scanFile(path, text, markers = REQUIRED_MARKERS, directives = DIRECTIVES, reasons = reasonResolver()) {
+export function scanFile(path, text, markers = REQUIRED_MARKERS, reasons = reasonResolver()) {
   const found = commentsFor(path, text);
   if (found === null) return null;
   const allowed = [...(markers[path] ?? [])];
-  const allowedDirectives = [...(directives[path] ?? [])];
   const comments = [];
   const lines = text.split(/\r?\n/);
   let previousReason = null;
   for (const c of found) {
     const line = c.line ?? lineOf(text, c.start);
     const form = reasonForm(path, c);
-    const d = c.directive ? allowedDirectives.indexOf(c.text) : -1;
-    if (d !== -1) { allowedDirectives.splice(d, 1); previousReason = null; continue; }
     const i = c.directive ? -1 : allowed.indexOf(c.text);
     if (i !== -1) { allowed.splice(i, 1); previousReason = null; continue; }
     if (!c.directive && validReasonLine(c.text, form, true, reasons)) {
@@ -132,12 +127,12 @@ export function scanFile(path, text, markers = REQUIRED_MARKERS, directives = DI
   return comments;
 }
 
-export function checkComments(files, baseline, markers = REQUIRED_MARKERS, directives = DIRECTIVES, reasons = reasonResolver()) {
+export function checkComments(files, baseline, markers = REQUIRED_MARKERS, reasons = reasonResolver()) {
   const added = [];
   const current = {};
   const known = baseline.files ?? {};
   for (const { path, text } of files) {
-    const comments = scanFile(path, text, markers, directives, reasons);
+    const comments = scanFile(path, text, markers, reasons);
     if (!comments || comments.length === 0) continue;
     current[path] = comments.map((c) => c.text).sort();
     const remaining = commentFree(path) ? [] : [...(known[path] ?? [])];
@@ -185,7 +180,7 @@ export function run({ repo = REPO, baselinePath = BASELINE_PATH, mode = "check",
   const baseline = readBaseline(baselinePath);
   let result;
   try {
-    result = checkComments(files, baseline, REQUIRED_MARKERS, DIRECTIVES, reasonResolver(repo));
+    result = checkComments(files, baseline, REQUIRED_MARKERS, reasonResolver(repo));
   } catch (error) {
     printError(`comment-gate: FAILED — ${error.message}`);
     return 1;

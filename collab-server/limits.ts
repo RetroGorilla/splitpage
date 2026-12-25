@@ -103,9 +103,7 @@ export function createRelayLimits(config: RelayLimitsConfig, now = () => perform
     hasConnectedInvitation(invitationId: string): boolean {
       return connectedByInvitation.has(invitationId);
     },
-    releaseInvitation(reservationId: string): void {
-      releaseReservation(reservationId);
-    },
+    releaseInvitation: releaseReservation,
     allowMessage(socketId: string): boolean {
       const timestamp = now();
       const cutoff = timestamp - 1000;

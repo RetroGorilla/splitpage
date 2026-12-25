@@ -60,12 +60,11 @@ if (location.origin === "splitpage://app") {
       () => reply({ ok: !1 })
     );
   });
-  const appVersion = sendSync("splitpage:get-app-version-sync"), boot = sendSync("splitpage:tab-boot-sync") || {}, tabId = typeof boot.tabId == "string" ? boot.tabId : null, windowId = typeof boot.windowId == "string" ? boot.windowId : null, launchIntent = boot.launchIntent && typeof boot.launchIntent == "object" ? { type: String(boot.launchIntent.type || "blank") } : { type: "blank" }, hadPriorSession = boot.hadPriorSession === !0, firstTabOfLaunch = boot.firstTabOfLaunch === !0, hasDraftToRestore = boot.hasDraftToRestore === !0, testMode = sendSync("splitpage:is-test-mode-sync"), bridge = {
+  const appVersion = sendSync("splitpage:get-app-version-sync"), boot = sendSync("splitpage:tab-boot-sync") || {}, tabId = typeof boot.tabId == "string" ? boot.tabId : null, launchIntent = boot.launchIntent && typeof boot.launchIntent == "object" ? { type: String(boot.launchIntent.type || "blank") } : { type: "blank" }, hadPriorSession = boot.hadPriorSession === !0, firstTabOfLaunch = boot.firstTabOfLaunch === !0, hasDraftToRestore = boot.hasDraftToRestore === !0, testMode = sendSync("splitpage:is-test-mode-sync"), bridge = {
     isDesktop: !0,
     platform: process.platform,
     appVersion,
     tabId,
-    windowId,
     launchIntent,
     hadPriorSession,
     firstTabOfLaunch,

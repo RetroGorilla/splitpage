@@ -9,7 +9,6 @@ function fakeDesktop(hasDraftToRestore) {
     platform: "test",
     appVersion: "0.0.0-test",
     tabId: "f".repeat(32),
-    windowId: "w".repeat(32),
     launchIntent: { type: "blank" },
     hadPriorSession: false,
     firstTabOfLaunch: true,
