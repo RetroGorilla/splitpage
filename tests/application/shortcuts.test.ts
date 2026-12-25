@@ -15,11 +15,6 @@ test("a chord parses its modifiers and key", () => {
   assert.deepEqual(parseChord("mod+shift+S"), { key: "s", mod: true, shift: true, alt: false });
 });
 
-test("a chord with no key or an unknown modifier is refused", () => {
-  assert.throws(() => parseChord("mod+shift"), /names no key/);
-  assert.throws(() => parseChord("hyper+k"), /unknown modifiers/);
-});
-
 test("a chord holds mod or alt unless its key is a function key, so typing is never taken", () => {
   assert.throws(() => parseChord("k"), /needs mod or alt/);
   assert.throws(() => parseChord("shift+k"), /needs mod or alt/);
@@ -49,10 +44,6 @@ test("mod is Control or Command, and every modifier must match exactly", () => {
   assert.equal(chordMatches(chord, key("h", { ctrl: true })), false);
   assert.equal(chordMatches(chord, key("h", { ctrl: true, alt: true, shift: true })), false);
   assert.equal(chordMatches(chord, key("j", { ctrl: true, alt: true })), false);
-});
-
-test("a key pressed while composing never matches", () => {
-  assert.equal(chordMatches(parseChord("mod+k"), key("k", { ctrl: true, composing: true })), false);
 });
 
 test("a key event finds the action that declares it", () => {

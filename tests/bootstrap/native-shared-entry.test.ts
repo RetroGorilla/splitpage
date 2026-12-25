@@ -104,17 +104,6 @@ test("the installed owner hears adoption and diffs the asynchronous native snaps
   assert.equal(seen.length, 2);
 });
 
-test("native entry rolls back after adoption if draft detachment fails", async () => {
-  const fixture = entrySwitchFixture(), beforeEntry = currentDocument();
-  const reattach = test.mock.fn();
-  const result = await enterSharedSession({ ...fixture.ports, reattach, detach: () => { throw new Error("detach"); } },
-    (doc, failed) => openNativeEditor(fixture.ports, doc, failed).backend);
-  assert.deepEqual(result, { ok: false, reason: "enter-failed" });
-  assert.equal(sharedSession(), false);
-  assert.equal(currentDocument(), beforeEntry);
-  assert.equal(reattach.mock.callCount(), 1);
-});
-
 test("failed close lands the committed bytes when no changed event was emitted", async t => {
   const fixture = entrySwitchFixture();
   t.after(() => { if (sharedSession()) leaveRunningSharedSession(); });

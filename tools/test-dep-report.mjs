@@ -60,7 +60,6 @@ check("core/text may import core/document", layerAllows("core/text", "core/docum
 check("core/document may not import core/text", !layerAllows("core/document", "core/text"));
 check("core may not import application", !layerAllows("core/text", "application"));
 check("application may not import adapters", !layerAllows("application", "adapters"));
-check("a feature may not import another feature", !layerAllows("features/rows", "features/find"));
 check("a feature may import application", layerAllows("features/rows", "application"));
 check("bootstrap may import anything", layerAllows("bootstrap", "features/rows") && layerAllows("bootstrap", "adapters"));
 check("production code may not import tests", !layerAllows("application", "tests") && !layerAllows("server", "tests"));

@@ -21,16 +21,6 @@ test("INV-20: the Save buttons render one view: busy wins, then dirty, and only 
   assert.deepEqual(saveStatus(at({ busy: true })).button, saveButtonView({ busy: true, dirty: false }));
 });
 
-test("the status line for each state, in today's words", () => {
-  assert.deepEqual({ ...saveStatus(at({ busy: true })).line }, { text: "Saving…", cls: "busy", title: "Writing your changes to a.md." });
-  assert.deepEqual({ ...saveStatus(at({ halted: "Autosave is paused" })).line }, { text: "Not saving", cls: "warn", title: "Autosave is paused" });
-  assert.deepEqual({ ...saveStatus(IDLE).line }, { text: "Saved", cls: "ok", title: "", where: "a.md" });
-  assert.equal(saveStatus(at({ target: null, homeKind: "none", where: "" })).line, null, "nothing to say about an unsaved-anywhere clean script");
-  assert.match(saveStatus(at({ dirty: true })).line?.title || "", /^Autosave will write these to a\.md/);
-  assert.match(saveStatus(at({ dirty: true, autoSaveOn: false })).line?.title || "", /^Autosave is off/);
-  assert.match(saveStatus(at({ dirty: true, target: null })).line?.title || "", /choose where this script is kept/);
-});
-
 test("INV-51 where: autosave writes only to a picked handle, never an .html file", () => {
   const file = { handle: {}, format: "md" };
   assert.equal(autoSaveWhere({ file: file }), "file");

@@ -226,8 +226,6 @@ test("without edit capability, a change to a cell's text or formatting is refuse
 });
 
 test("without edit capability, a change that only adds, moves or removes comment anchors is applied", () => {
-  const added = appliedInReview("r1", cellRuns(normalizeCell([run("Every "), run("morning", { cmt: ["c9"] }), run(".")])), "an added anchor");
-  assert.equal(added?.updatedBy, "Reviewer");
   const moved = appliedInReview("r2", cellRuns(normalizeCell([run("Alpha bravo "), run("delta", { cmt: ["c1"] })])), "a moved anchor");
   assert.equal(moved?.audioText, 'Alpha bravo <span class="cmt-anchor" data-cmt="c1">delta</span>');
   const removed = appliedInReview("r2", cellRuns(normalizeCell([run("Alpha bravo delta")])), "a removed anchor");

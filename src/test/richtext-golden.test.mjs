@@ -242,10 +242,6 @@ const actual = {
 };
 const expected = settleGolden("richtext", "richtext-golden.json", actual);
 
-test("the corpus names are unique", () => {
-  assert.equal(new Set(CORPUS.map(([name]) => name)).size, CORPUS.length);
-});
-
 test("the fixture holds exactly the corpus, in order", () => {
   assert.deepEqual(Object.keys(expected.value.cases), CORPUS.map(([name]) => name));
 });

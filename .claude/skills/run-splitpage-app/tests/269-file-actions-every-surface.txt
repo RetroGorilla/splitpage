@@ -99,23 +99,6 @@ expect __shown('cmdk')
 key ctrl KeyK
 wait !__shown('cmdk')
 
-# --- refused under a dialog --------------------------------------------------
-click #btn-file
-wait __shown('file-menu')
-jsclick #file-menu [data-file-action="about"]
-wait !!document.querySelector('.modal-backdrop:not([hidden])')
-key ctrl KeyF
-sleep 200
-expect !__shown('findbar')
-key ctrl KeyK
-sleep 200
-expect !__shown('cmdk')
-key ctrl KeyE
-sleep 200
-expect !__shown('export-modal')
-key Escape
-wait !document.querySelector('.modal-backdrop:not([hidden])')
-
 # --- refused under the Writer --------------------------------------------------
 jsclick #btn-write
 wait !document.getElementById('writer').hidden

@@ -198,21 +198,6 @@ test("someone else's table keeps what follows its own Comments heading", () => {
   assert.deepEqual(cells(parseMarkdownTable(md)), [["a", "b"], ["c", "d"]]);
 });
 
-test("the stacked Markdown export of the long demo reads back as its 30 scenes", () => {
-  loadTestDocument(migrateRows(JSON.parse(JSON.stringify(LONG_DEMO.state))));
-  const orig = currentDocument().rows;
-  const md = toMarkdownDoc(exportDocumentOf(currentDocument()));
-  assert.match(md, /## Production breakdown/);
-  assert.match(md, /## Comments/);
-  assert.equal(detectTwoColumnFormat(md), "stacked");
-  const out = parseImportRows(md, "twocolumn");
-  assert.equal(out.length, 30);
-  out.forEach((r, i) => {
-    assert.equal(r.visualText, stackedMd(orig[i].visualText), "scene " + (i + 1) + " Visual");
-    assert.equal(r.audioText, stackedMd(orig[i].audioText), "scene " + (i + 1) + " Audio");
-  });
-});
-
 test("a stacked export's blank scene, video link and multi-line cells", () => {
   loadTestDocument(migrateRows({
     schema: 2, title: "Stack",

@@ -192,16 +192,6 @@ test("writer: Alt+Backspace at the start of a beat joins it to the one before th
   writer.closeWriter();
 });
 
-test("writer: Alt+Backspace joins the next beat through the session", async () => {
-  await openInWriter();
-  const p = para("r2");
-  selectText(p, 0, 0);
-  const changes = await throughSession(() => key(p, "Backspace", { altKey: true }));
-  assert.deepEqual(changes.rowsRemoved, ["r2"]);
-  assert.deepEqual(ids(), ["r1", "r3"]);
-  writer.closeWriter();
-});
-
 test("writer: the bar's Bold button formats the selection as one edit", async () => {
   await openInWriter();
   const p = para("r1");

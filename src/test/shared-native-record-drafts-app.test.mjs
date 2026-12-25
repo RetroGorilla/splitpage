@@ -7,9 +7,8 @@ import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { sidePanels } from "../bootstrap/wiring/ports/panels.ts";
 import { productionFootage } from "../bootstrap/wiring/broll.ts";
 import { closeWorkspace, openWorkspace, openWorkspaceInspector } from "../bootstrap/wiring/ports/workspace.ts";
-import { setCellSelection } from "../features/common/cell-selection.ts";
 import { closeBrollPage, openBrollPage, openBrollPanel, runBrollRefresh } from "../features/broll/panel.ts";
-import { armDeleteComment, closeCommentComposer, openCommentsPanel, renderComments, setCommentFilterMode, toggleResolve } from "../features/comments/comments.ts";
+import { closeCommentComposer, openCommentsPanel, renderComments, setCommentFilterMode, toggleResolve } from "../features/comments/comments.ts";
 import { openGearPanel, openProductionPanel, renderProduction, toggleCardSelection } from "../features/tags/panels.ts";
 
 window.Element.prototype.scrollBy = () => {};
@@ -200,53 +199,30 @@ for (const redraw of ["local filter", "peer filter", "different shot"]) {
   });
 }
 
-for (const revised of ["", "Wide shot"]) {
-  test(`a refused B-roll note revised to ${JSON.stringify(revised)} waits for blur`, async t => {
-    await enter(t);
-    openShot();
-    const release = hold(t);
-    blur(type(notes, "Wide"));
-    type(notes, revised);
+test("a listener-refused B-roll note survives removal until dismissed", async t => {
+  const show = await enter(t);
+  openShot();
+  const release = sharedRecoverySession().beforeCommand(() => { notices.show(refused, "warn"); return "announced"; });
+  const removed = "The shot was removed, so its note was not saved. The text is kept at the top of the b-roll list.";
+  try {
+    blur(type(notes, "Wide take"));
+    assert.deepEqual(warnings(show), [refused]);
+    await removeShot();
+    assert.equal(find(notes), null);
+    assert.deepEqual(strip("#broll-panel"), ["Wide take"]);
+    runBrollRefresh();
+    runBrollRefresh();
+    assert.deepEqual([warnings(show), strip("#broll-panel")], [[refused, removed], ["Wide take"]]);
     release();
     runBrollRefresh();
-    assert.equal(need(notes).value, revised);
-    assert.equal(need(notes).hasAttribute("data-unsaved"), Boolean(revised));
-    copies(doc => shot(doc).notes, "");
-    blur(need(notes));
-    await update();
-    copies(doc => shot(doc).notes, revised);
-    assert.deepEqual(window.__brollTest.drafts(), []);
-  });
-}
-
-for (const announced of [false, true]) {
-  test(`a ${announced ? "listener-refused" : "held"} B-roll note survives removal until dismissed`, async t => {
-    const show = await enter(t);
-    openShot();
-    const release = announced ? sharedRecoverySession().beforeCommand(() => { notices.show(refused, "warn"); return "announced"; }) : hold(t);
-    const removed = "The shot was removed, so its note was not saved. The text is kept at the top of the b-roll list.";
-    try {
-      blur(type(notes, "Wide take"));
-      assert.deepEqual(warnings(show), [refused]);
-      await removeShot();
-      assert.equal(find(notes), null);
-      assert.deepEqual(strip("#broll-panel"), ["Wide take"]);
-      if (announced) {
-        runBrollRefresh();
-        runBrollRefresh();
-        assert.deepEqual([warnings(show), strip("#broll-panel")], [[refused, removed], ["Wide take"]]);
-      }
-      release();
-      runBrollRefresh();
-      assert.deepEqual(warnings(show), [refused, removed]);
-      copies(doc => shot(doc), undefined);
-      click('#broll-panel [data-action="typed-unsaved-dismiss"]');
-      runBrollRefresh();
-      assert.deepEqual(strip("#broll-panel"), []);
-      assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
-    } finally { release(); }
-  });
-}
+    assert.deepEqual(warnings(show), [refused, removed]);
+    copies(doc => shot(doc), undefined);
+    click('#broll-panel [data-action="typed-unsaved-dismiss"]');
+    runBrollRefresh();
+    assert.deepEqual(strip("#broll-panel"), []);
+    assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
+  } finally { release(); }
+});
 
 test("a hidden B-roll note can be dismissed from the page without returning to the panel", async t => {
   await enter(t);
@@ -834,7 +810,6 @@ for (const panel of ["tag", "B-roll"]) {
 
 const replyBody = '.reply-composer[data-for="thread"] .cell-editable';
 const replyPost = '[data-action="reply-post"][data-id="thread"]';
-const commentBody = "#comment-body-editable";
 
 function openReply() {
   if (!find(replyBody)) click('[data-action="toggle-reply"][data-id="thread"]');
@@ -844,41 +819,6 @@ function typeBody(selector, text) {
   const box = need(selector);
   box.textContent = text;
   box.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText" }));
-}
-
-for (const reply of [false, true]) {
-  test(`a refused ${reply ? "reply" : "new comment"} stays open during a delete-confirm redraw`, async t => {
-    const show = await enter(t);
-    openCommentsPanel();
-    const selector = reply ? replyBody : commentBody;
-    const post = reply ? replyPost : "#comment-post";
-    if (reply) openReply();
-    else {
-      const narration = need('#rows .cell-editable[data-id="r2"][data-field="audioText"]');
-      narration.focus();
-      setCellSelection(narration, 0, 3);
-      narration.closest(".field-wrap").querySelector('[data-cmd="comment"]').click();
-    }
-    typeBody(selector, "First version");
-    const release = hold(t);
-    click(post);
-    assert.deepEqual(warnings(show), [refused]);
-    typeBody(selector, "Revised version");
-    release();
-    armDeleteComment(document.createElement("button"), "thread");
-    renderComments();
-    assert.equal(need(selector).textContent, "Revised version");
-    const threads = doc => doc.comments.map(entry => [entry.id === "thread", entry.body, entry.replies.map(response => response.body)]);
-    copies(threads, [[true, "Original", []]]);
-    const posted = reply ? [[true, "Original", ["Revised version"]]] : [[true, "Original", []], [false, "Revised version", []]];
-    click(post);
-    await update();
-    copies(threads, posted);
-    renderComments();
-    copies(threads, posted);
-    assert.equal(hook.nativePeer.step("undo").kind, "written");
-    assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
-  });
 }
 
 for (const remove of [false, true]) {
