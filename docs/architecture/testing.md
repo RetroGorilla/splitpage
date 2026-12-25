@@ -93,7 +93,11 @@ second estimate; stale table entries are ignored. A shard runs the files of ever
 estimate for them is the larger of the longest file and a third of their total.
 A file listed in `POOL_PLACES` in `tools/run-tests.mjs` counts in that total as
 that many of the three: `module-load.test.ts` runs four child processes at once
-and takes 1.7 to 1.8 places on CI, so it counts as two.
+and counts as 1.4 places. With the shared compile cache, its shard's pool took
+5.6 to 8.5 seconds longer than a third of the summed pool file times. Divide
+three times that excess by the file's duration and add one to get 1.32 to 1.39
+places across four samples. Exclude sequential scripts from both times.
+The first printed PDF test on each shard adds 11 seconds for Chromium setup.
 Desktop and tool scripts run after the pool, one at a time, and count in full.
 An unsharded run keeps one `node --test` run per group.
 
@@ -111,6 +115,10 @@ time and the runner records each script's elapsed time. The generator refuses
 an incomplete run, averages repeated samples, and discards stale entries.
 Review the generated table and benchmark the resulting shard balance before
 committing it; timings vary with runner load.
+
+The current weights average the three cached samples in
+[51852748531](https://github.com/RetroGorilla/splitpage/actions/runs/51852748531)
+and the cached run [51859858619](https://github.com/RetroGorilla/splitpage/actions/runs/51859858619).
 
 | Change | Run while working |
 | --- | --- |

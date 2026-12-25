@@ -228,11 +228,16 @@ check("shards cannot hide partial coverage behind --only", Boolean(parseArgs(["-
   const grouped = [{ group: { name: "parallel", runner: "node-test" }, files: ["a", "c"] }, { group, files: ["b", "d"] }];
   eq("parallel files share a group load and scripts add sequential time", assignShards(grouped, 2, { a: 10000, b: 9000, c: 8000, d: 7000 }), [["a", "d"], ["b", "c"]]);
   const heavy = "tests/bootstrap/module-load.test.ts";
-  const others = Array.from({ length: 12 }, (_, i) => `z${String(i).padStart(2, "0")}`);
+  const others = Array.from({ length: 69 }, (_, i) => `z${String(i).padStart(2, "0")}`);
   const crowded = [{ group: { name: "parallel", runner: "node-test" }, files: [heavy, ...others] }];
-  const shares = assignShards(crowded, 2, Object.fromEntries([heavy, ...others].map((file) => [file, 3000])));
-  eq("a file that takes two of the pool's places leaves its shard room for two files fewer", shares.map((files) => [files.includes(heavy), files.length]), [[true, 6], [false, 7]]);
+  const shares = assignShards(crowded, 2, { [heavy]: 10000 });
+  eq("ten seconds of module loading count as fourteen seconds in the pool", shares.map((files) => [files.includes(heavy), files.length]), [[true, 29], [false, 41]]);
   eq("every file counted as more than one place is a discovered test", Object.keys(POOL_PLACES).filter((file) => !all.includes(file)), []);
+  const print = "tests/adapters/formats/printed-layout.test.mjs";
+  const scene = "tests/adapters/formats/scene-printed-layout.test.mjs";
+  const printing = [{ group: grouped[0].group, files: [print, scene] }, { group, files: ["a", "b", "c"] }];
+  eq("Chromium setup counts once per shard outside the pool",
+    assignShards(printing, 2, { a: 19000, [print]: 6000, [scene]: 5000, b: 4000, c: 3000 }), [["a", "c"], ["b", print, scene]]);
   const pools = ["one", "two"].map((name) => ({ name, set: "unit", runner: "node-test", matches: (p) => p.startsWith(`${name}/`), requiredWhen: () => true }));
   const script = { name: "script", set: "tools", runner: "script", matches: (p) => p.startsWith("script/"), requiredWhen: () => true };
   const poolRun = (status) => {
