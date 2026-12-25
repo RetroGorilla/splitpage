@@ -32,6 +32,13 @@ eq("a comment is found wherever it sits beside code that has none", texts("a.js"
   "const more = [5, 6, { seven: 8 }];",
   "/* last */"
 ].join("\r\n")), ["/* in */", "// after a tab", "// after a brace", "/* only */", "/* one */", "/* two */", "/* last */"]);
+for (const code of [0x0b, 0x0c, 0x85, 0xa0, 0x1680, 0x2003, 0x200b, 0x2028, 0x2029, 0x202f, 0x205f, 0x3000, 0xfeff]) {
+  const space = String.fromCharCode(code);
+  eq(`a comment is found after white space U+${code.toString(16)}`, texts("a.js", `const x = 1;\nconst a = 1;${space}// c\nconst b = 2;${space}/* d */`), ["// c", "/* d */"]);
+}
+eq("a JSDoc block alone after a line break is found", texts("a.js", "\n/** prose */"), ["/** prose */"]);
+eq("a JSDoc block alone after an interpreter directive is found", texts("a.mjs", "#!/usr/bin/env node\n/** doc */"), ["/** doc */"]);
+eq("a JSDoc block alone in an inline script is found", texts("a.html", "<script>\n  /** doc */\n</script>"), ["/** doc */"]);
 eq("strings, URLs, regexes and templates are not comments", texts("a.js", [
   'const u = "https://example.test/a";',
   "const s = '/* not */';",

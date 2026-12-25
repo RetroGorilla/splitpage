@@ -51,6 +51,8 @@ function tokensOf(node, sf, near, out) {
 function commentStarts(text) {
   const starts = [...text.matchAll(/\/(?=[/*])/g)].map((m) => m.index);
   return (from, to) => {
+    // why: a leading JSDoc block in a script without statements belongs only to the empty list at 0
+    if (from === 0) return true;
     let low = 0;
     let high = starts.length;
     while (low < high) {
@@ -59,7 +61,7 @@ function commentStarts(text) {
       else high = middle;
     }
     // why: a comment after a token on its line belongs to that token, so look past the spaces that follow it
-    while (text[to] === " " || text[to] === "\t") to++;
+    while (to < text.length && ts.isWhiteSpaceLike(text.charCodeAt(to))) to++;
     return low < starts.length && starts[low] <= to;
   };
 }
