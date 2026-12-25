@@ -9,7 +9,7 @@ const fixture = "tests/__desktop__/fixture.ts";
 const setup = 'import type { DesktopPort, DesktopTestPort } from "../../src/adapters/desktop/desktop-port.ts";\nimport type { DesktopAnswer } from "../../src/application/desktop/shell.ts";\nimport { useDesktopForTest } from "../../src/adapters/desktop/desktop-port.ts";\nimport { makeFakeDesktopBackend } from "../../src/adapters/desktop/fake-desktop.ts";\ndeclare const port: DesktopPort;\n';
 
 function errors(source) {
-  return ts.getPreEmitDiagnostics(compileFixtures({ [fixture]: setup + source }).program);
+  return compileFixtures({ [fixture]: setup + source }).diagnostics();
 }
 
 test("the desktop port keeps the wire result shapes and nullable paths", () => {
@@ -119,7 +119,7 @@ test("the history wrapper preserves the actual call's result", () => {
   const original = readFileSync(new URL("../../../" + path, import.meta.url), "utf8");
   const source = original.replace('desktopPort().historyList(docId || null)', 'desktopPort().historyTouch(docId || "", "")');
   assert.notEqual(source, original);
-  const found = ts.getPreEmitDiagnostics(compileFixtures({ [path]: source }).program);
+  const found = compileFixtures({ [path]: source }).diagnostics();
   const fields = ["entries", "older", "entries", "older", "olderExpiresAt", "olderExpiresAt", "damaged", "damaged", "olderDamaged", "olderDamaged", "usage"];
   assert.equal(found.length, fields.length);
   let offset = source.indexOf("const desktopHistoryBackend");
@@ -139,7 +139,7 @@ test("the reusable fake checks its native read reply", () => {
   const original = readFileSync(new URL("../../../" + path, import.meta.url), "utf8");
   const source = original.replace('return Promise.resolve({ id: id, name: f.name, lastModified: f.lastModified, size: f.bytes.length, bytes: f.bytes });', 'return Promise.resolve({});');
   assert.notEqual(source, original);
-  const found = ts.getPreEmitDiagnostics(compileFixtures({ [path]: source }).program);
+  const found = compileFixtures({ [path]: source }).diagnostics();
   assert.equal(found.length, 1);
   const error = found[0];
   assert.ok(error.file?.fileName.replaceAll("\\", "/").endsWith("/" + path));

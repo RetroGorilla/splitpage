@@ -82,10 +82,12 @@ npm run typecheck                         # about 30 s
 npm run check:deps                        # about 7 s
 npm run check:comments
 npm run check:size                        # big files and functions may only shrink
-npm run lint                              # about 45 s
+npm run lint:changed                      # the files you changed, about 5 s; npm run lint does all, 45 s and 4 GB
 npm run check:mutants                     # each mutation entry still applies
 node tools/code-map.mjs                   # prints the feature map; fails on duplicate type names
 ```
+
+Send the output of a slow command (typecheck, lint, browser suites) to a file and read the file; do not run it again to see more of the output, or again with no edit in between to be sure. Start a long run in the background and wait for its completion notice instead of a sleep loop.
 
 When those pass, push. CI is the full run: it runs the same gates and every unit, desktop and tool test, and a PR merges only when CI is green on its head commit. Do not run `npm run verify` or the whole test suite on your own machine as a routine step; it takes about 10 minutes and CI repeats it.
 

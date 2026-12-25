@@ -1,1 +1,2 @@
-await import("./open-boxes-app.test.mjs?half=1");
+process.env.OPEN_BOXES_HALF = "1";
+await import("./open-boxes-app.test.mjs");

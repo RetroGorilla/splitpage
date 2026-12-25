@@ -27,13 +27,7 @@ declare const gone: DesktopMainTab[];
 `;
 
 function diagnostics(source) {
-  const host = ts.createCompilerHost(config.options);
-  const read = host.getSourceFile.bind(host);
-  host.getSourceFile = (name, languageVersion, onError, shouldCreateNewSourceFile) => name === fixture
-    ? ts.createSourceFile(name, prelude + source, languageVersion)
-    : read(name, languageVersion, onError, shouldCreateNewSourceFile);
-  const program = ts.createProgram({ rootNames: [fixture], options: config.options, host });
-  return ts.getPreEmitDiagnostics(program);
+  return compileFixtures({ "desktop/ipc-contract-check.ts": prelude + source }, { config: "tsconfig.desktop.json", declarations: false }).diagnostics();
 }
 
 const valid = `wrappers.ipcHandle("splitpage:read-file", async (_event, id) => ({ id, name: "a", bytes: new Uint8Array(), lastModified: 1, size: 0 }));
@@ -219,7 +213,7 @@ for (const expected of CASES) {
 const preloadPath = "desktop/preload.ts";
 const preloadSource = readFileSync(new URL("../preload.ts", import.meta.url), "utf8");
 function preloadDiagnostics(source) {
-  return ts.getPreEmitDiagnostics(compileFixtures({ [preloadPath]: source }, { config: "tsconfig.desktop.json" }).program);
+  return compileFixtures({ [preloadPath]: source }, { config: "tsconfig.desktop.json" }).diagnostics();
 }
 assert.deepEqual(preloadDiagnostics(preloadSource).map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n")), []);
 const brokenReviver = preloadSource.replace('entry = { ...entry, bytes: new Uint8Array(entry.bytes) };', 'entry = { ...entry, bytes: "wrong" };');
@@ -236,7 +230,7 @@ assert.ok(ts.flattenDiagnosticMessageText(reviverError.messageText, " ").include
 const tabstripPath = "desktop/tabstrip-preload.ts";
 const tabstripSource = readFileSync(new URL("../tabstrip-preload.ts", import.meta.url), "utf8");
 function tabstripDiagnostics(source) {
-  return ts.getPreEmitDiagnostics(compileFixtures({ [tabstripPath]: source }, { config: "tsconfig.desktop.json" }).program);
+  return compileFixtures({ [tabstripPath]: source }, { config: "tsconfig.desktop.json" }).diagnostics();
 }
 assert.deepEqual(tabstripDiagnostics(tabstripSource).map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n")), []);
 const brokenTabId = tabstripSource.replace('send("splitpage:tabstrip-activate", tabId);', 'send("splitpage:tabstrip-activate", 123);');
@@ -256,7 +250,7 @@ for (const name of ["reorderTab", "moveTabHere"]) {
   const original = `.${name}(tabId, dropIndex)`;
   const broken = tabstripPageSource.replace(original, `.${name}(123, dropIndex)`);
   assert.notEqual(broken, tabstripPageSource);
-  const errors = ts.getPreEmitDiagnostics(compileFixtures({ [tabstripPagePath]: broken }, { config: "tsconfig.desktop.json" }).program);
+  const errors = compileFixtures({ [tabstripPagePath]: broken }, { config: "tsconfig.desktop.json" }).diagnostics();
   assert.equal(errors.length, 1);
   const error = errors[0];
   assert.ok(error.file?.fileName.replaceAll("\\", "/").endsWith("/" + tabstripPagePath));

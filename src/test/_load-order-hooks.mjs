@@ -116,15 +116,15 @@ export function spied(file, source) {
 
 let target = null;
 
-export function initialize(data) {
-  target = (data && data.target) || null;
+export function loadTarget(url) {
+  target = url;
 }
 
-export async function load(url, context, nextLoad) {
+export function load(url, context, nextLoad) {
   if (target && url === new URL("_load-order-target.mjs", import.meta.url).href) {
     return { format: "module", source: "import " + JSON.stringify(target) + ";\n", shortCircuit: true };
   }
-  const result = await nextLoad(url, context);
+  const result = nextLoad(url, context);
   if (!url.startsWith("file:")) return result;
   const file = relative(REPO, fileURLToPath(url)).split("\\").join("/");
   if (!CONFIGURATION[file]) return result;

@@ -7,6 +7,7 @@ import { blobImgHtml, has, setBackend } from "../../src/adapters/storage/02c-blo
 
 import { captureOperation, stillOwns } from "../../src/bootstrap/wiring/transition-owners.ts";
 import { image } from "../../src/test/golden-helpers.mjs";
+import { fakeOwnership, fakePictures } from "../features/fakes.ts";
 
 function recordingBackend(puts: string[]) {
   return {
@@ -49,4 +50,20 @@ test("the picture store interns, reads, renders and persists through the blob st
   } finally {
     setBackend(null);
   }
+});
+
+test("the fakes keep the ports' shape: a replaced document ends ownership, a forgotten picture is missing", async () => {
+  const owned = fakeOwnership();
+  const ctx = owned.ownership.capture();
+  assert.equal(owned.ownership.stillOwns(ctx), true);
+  owned.replace();
+  assert.equal(owned.ownership.stillOwns(ctx), false);
+  const store = fakePictures();
+  const ref = store.pictures.intern(new Uint8Array([1, 2]));
+  assert.ok(ref);
+  assert.equal(store.pictures.recordFor(ref.sha256), ref);
+  store.forget(ref.sha256);
+  assert.deepEqual(await store.pictures.ensureBytes([ref.sha256]), [ref.sha256]);
+  await store.pictures.persist([ref.sha256]);
+  assert.equal(store.pictures.isDurable(ref.sha256), true);
 });

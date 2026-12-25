@@ -38,7 +38,7 @@ import { openCommentsPanel, setCommentFilterMode } from "../features/comments/co
 import { openGearPanel, openProductionPanel, renderProduction } from "../features/tags/panels.ts";
 
 // why: one process took four minutes, longer than a whole CI shard, so two each run one half, in the order written.
-const half = Number(new URL(import.meta.url).searchParams.get("half") ?? 0);
+const half = Number(process.env.OPEN_BOXES_HALF ?? 0);
 assert.ok(existsSync(new URL("./open-boxes-app-second-half.test.mjs", import.meta.url)), "the other half of these cases has no file");
 let part = 0;
 const test = (...args) => { if (part === half) nodeTest(...args); };

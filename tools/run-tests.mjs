@@ -1,5 +1,6 @@
 import { spawnSync } from "node:child_process";
 import { existsSync, readFileSync } from "node:fs";
+import { availableParallelism, freemem } from "node:os";
 import { join } from "node:path";
 import { REPO, listRepoFiles } from "./source-scan.mjs";
 import { isMain } from "./main-module.mjs";
@@ -149,12 +150,29 @@ function poolGroups(entries) {
   return [pool, ...entries.filter((e) => !pooled.includes(e))];
 }
 
-function runGroup(entry, { repo, node, print, spawn }) {
+const GB = 1024 ** 3;
+const RESERVED_MEMORY = 4 * GB;
+const MEMORY_PER_FILE = GB / 4;
+
+export function testConcurrency({ env = process.env, cores = availableParallelism(), free = freemem() } = {}) {
+  const asked = env.SPLITPAGE_TEST_CONCURRENCY;
+  if (asked) {
+    if (!/^[1-9]\d{0,2}$/.test(asked)) throw new Error(`SPLITPAGE_TEST_CONCURRENCY must be a whole number from 1 to 999, got ${JSON.stringify(asked)}`);
+    return Number(asked);
+  }
+  if (env.CI) return null;
+  // why: a workstation runs several checkouts' tests at once, and past half its threads more files mostly add waiting.
+  const byMemory = Math.floor((free - RESERVED_MEMORY) / MEMORY_PER_FILE);
+  return Math.max(Math.min(2, cores), Math.min(Math.floor(cores / 2), byMemory));
+}
+
+function runGroup(entry, { repo, node, print, spawn, concurrency }) {
   const { group } = entry;
   const files = entry.selected;
   if (group.runner === "node-test") {
-    print(`\n[${group.name}] node --test ${files.length} files`);
-    const r = spawn(node, ["--test", "--test-reporter=spec", "--test-reporter-destination=stdout", `--test-reporter=${new URL("./timing-reporter.mjs", import.meta.url).href}`, "--test-reporter-destination=stdout", ...files], { cwd: repo, stdio: "inherit" });
+    const limit = concurrency ? [`--test-concurrency=${concurrency}`] : [];
+    print(`\n[${group.name}] node --test ${files.length} files${concurrency ? `, at most ${concurrency} at once` : ""}`);
+    const r = spawn(node, ["--test", ...limit, "--test-reporter=spec", "--test-reporter-destination=stdout", `--test-reporter=${new URL("./timing-reporter.mjs", import.meta.url).href}`, "--test-reporter-destination=stdout", ...files], { cwd: repo, stdio: "inherit" });
     return { executed: files.length, ok: r.status === 0, status: r.status ?? r.signal ?? r.error?.message };
   }
   let executed = 0;
@@ -183,7 +201,8 @@ export function runTests({
   only = [],
   shard = null,
   env = process.env,
-  nodeError = null
+  nodeError = null,
+  concurrency = null
 } = {}) {
   if (shard !== null && (!validShard(shard) || only.length)) {
     printError("run-tests: --shard needs an index/total with 1 <= index <= total and cannot be combined with --only");
@@ -250,7 +269,7 @@ export function runTests({
     const extra = focused || shard ? ` (${e.files.length} discovered)` : "";
     if (e.files.length === 0) { summary.push(`${e.group.name}: no files`); continue; }
     if (e.selected.length === 0) { summary.push(`${e.group.name}: none selected${extra}`); continue; }
-    const r = runGroup(e, { repo, node, print, spawn });
+    const r = runGroup(e, { repo, node, print, spawn, concurrency });
     summary.push(`${e.group.name}: ${r.executed} of ${e.selected.length} ${focused || shard ? "selected " : ""}files executed${extra}, ${r.ok ? "passed" : "FAILED"}`);
     if (!r.ok || r.executed !== e.selected.length) failed = true;
   }
@@ -333,6 +352,6 @@ if (isMain(import.meta.url)) {
   } else {
     const warning = nodeVersionWarning();
     if (warning) console.error(warning);
-    process.exitCode = runTests({ ...parsed, nodeError: unsupportedNodeError() });
+    process.exitCode = runTests({ ...parsed, nodeError: unsupportedNodeError(), concurrency: testConcurrency() });
   }
 }

@@ -1,5 +1,3 @@
-import type { MalformedDesktopReply } from "../../../src/adapters/desktop/desktop-port.ts";
-import type { DesktopDraftStore } from "../../../src/application/recovery/ports.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
@@ -8,129 +6,19 @@ import path from "node:path";
 import os from "node:os";
 import crypto from "node:crypto";
 import { createRequire } from "node:module";
-import { inspect } from "node:util";
 import type { createDraftStore as draftStoreFactory } from "../../../desktop/drafts.ts";
 import type {
   checkFileGone as checkGone, copyKept as keptCopy, holdKeep as keepHold, runCloseCheck as closeCheck, CloseCheckIo
 } from "../../../desktop/close-keep.ts";
 import type { DesktopMainTab } from "../../../desktop/main-types.d.ts";
-import { startDrafts } from "../../../src/application/recovery/drafts.ts";
 import type { DraftsMount, DraftsPorts } from "../../../src/application/recovery/drafts-ports.ts";
-import { createDraftResume } from "../../../src/application/recovery/draft-resume.ts";
-type IncompleteDraftWriteFixture = { ok: boolean; code?: string };
 import { NO_DESTINATION } from "../../../src/application/transitions/ports.ts";
-import { createSessionCapabilities } from "../../../src/application/session/capabilities.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration, pngDataUrl } from "../../core/migrate-ports.ts";
-
-interface Timer { run: () => void; ms: number; live: boolean }
-
-const COMMON = { edit: () => ({ allowed: true }) as const, comment: () => ({ allowed: true }) as const };
-const MODES = { standalone: createSessionCapabilities("standalone", COMMON), shared: createSessionCapabilities("shared", COMMON) };
-
-function harness(start: { running?: boolean; unsaved?: boolean; hasDraft?: boolean; writes?: IncompleteDraftWriteFixture[] } = {}) {
-  const timers: Timer[] = [];
-  const log: string[] = [];
-  const written: Record<string, unknown>[] = [];
-  const discarded: number[] = [];
-  const toasts: { message: string; kind: string | undefined; sticky: boolean | undefined; dismissed: boolean }[] = [];
-  const recovered: unknown[] = [];
-  const restoreDone: string[] = [];
-  const answers = [...(start.writes ?? [])];
-  const resume = createDraftResume();
-  const doc = migrateRows({ title: "Pilot", docId: "d0123456789abcdef0123456789abcdef", rows: [] }, fakeMigration().ports);
-  const state = { unsaved: start.unsaved ?? true, editSeq: 1, now: 1000, base: null as unknown, current: doc, mode: "standalone" as keyof typeof MODES };
-  const desktop = {
-    writable: () => true,
-    canDiscard: () => true,
-    write: (payload: unknown) => {
-      written.push(payload as Record<string, unknown>);
-      return Promise.resolve((answers.shift() ?? { ok: true }) as MalformedDesktopReply<Awaited<ReturnType<DesktopDraftStore["write"]>>>);
-    },
-    discard: (seq: number) => { discarded.push(seq); return Promise.resolve({ ok: true } as const); },
-    taker: (): ReturnType<DesktopDraftStore["taker"]> => () => Promise.resolve(null),
-    restoreDone: (outcome: string) => { restoreDone.push(outcome); },
-    hasDraftToRestore: () => start.hasDraft ?? false
-  };
-  const ports: DraftsPorts = {
-    capability: { drafts: () => MODES[state.mode].drafts() },
-    entryCapability: { drafts: () => MODES[state.mode].drafts() },
-    running: () => start.running ?? true,
-    clock: { now: () => state.now },
-    timers: {
-      set: (run, ms) => { const t = { run, ms, live: true }; timers.push(t); return t; },
-      clear: (handle) => { (handle as Timer).live = false; }
-    },
-    report: (error) => { log.push("report:" + String(error)); },
-    document: { current: () => state.current },
-    session: { mergeBase: () => state.base, noteAbsorbedDirty: (reason) => { log.push("absorbed:" + reason); state.editSeq++; } },
-    place: {
-      fileHome: () => null,
-      importHome: () => null,
-      writtenOut: () => false
-    },
-    markWrittenOut: (on) => { log.push("writtenOut:" + on); },
-    saves: { unsaved: () => state.unsaved, editSeq: () => state.editSeq },
-    notices: {
-      show: (message, kind, sticky) => {
-        const toast = { message, kind, sticky, dismissed: false };
-        toasts.push(toast);
-        return { isConnected: true, dismiss: () => { toast.dismissed = true; }, addEventListener: () => {}, removeEventListener: () => {} };
-      }
-    },
-    entry: { migrate: (raw) => migrateRows(raw, fakeMigration().ports), cell: () => [] },
-    identity: { copyHistory: (fromId, toId) => { log.push("copy:" + fromId + ">" + toId); }, sync: () => { log.push("sync"); } },
-    history: { keep: () => null },
-    transitions: {
-      recover: (recovery) => {
-        recovered.push(recovery);
-        log.push("recover");
-        assert.ok("document" in recovery.from);
-        state.current = recovery.from.document;
-        return { document: state.current, forkedFrom: null, kept: Promise.resolve(false) };
-      },
-      restore: () => ({ document: doc, forkedFrom: null, kept: Promise.resolve(false) })
-    },
-    documents: { open: () => Promise.resolve(true) },
-    writeOpenBoxes: () => true,
-    openBoxNames: () => ["the length of beat 1"],
-    resetProductionPanel: () => { log.push("resetPanel"); },
-    pictures: { persist: () => Promise.resolve([]), inline: (json) => json },
-    files: { handle: () => ({ getFile: () => Promise.reject(new Error("no file")) }), parse: () => Promise.resolve(null) },
-    recovery: {
-      draftResume: () => resume,
-      desktopDrafts: () => desktop,
-      protectOpening: () => {
-        const edits = state.editSeq;
-        return () => edits !== state.editSeq ? "edited" : null;
-      },
-      bytesRead: () => ({ signal: new AbortController().signal }),
-      applyStashedWork: () => { throw new Error("no stash"); }
-    },
-    documentState: { notify: () => { log.push("notify"); } }
-  };
-  return { ports, timers, log, written, discarded, toasts, recovered, restoreDone, resume, state, desktop };
-}
-
-async function settle() {
-  for (let i = 0; i < 12; i++) await Promise.resolve();
-}
-
-function fireDue(timers: Timer[]) {
-  const due = timers.filter((t) => t.live);
-  for (const t of due) { t.live = false; t.run(); }
-}
-
-function mount(ports: DraftsPorts): DraftsMount {
-  return startDrafts(ports) as DraftsMount;
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: Error) => void;
-  const promise = new Promise<T>((yes, no) => { resolve = yes; reject = no; });
-  return { promise, resolve, reject };
-}
+import { once } from "node:events";
+import { Worker } from "node:worker_threads";
+import { deferred, fireDue, harness, mount, restoreVersion, settle } from "./drafts-harness.ts";
+import type { HeldWrite, TakenWire, Timer } from "./drafts-harness.ts";
 
 for (const stage of ["capture", "write"] as const) {
   test("dispose before the queued " + stage + " leaves no work running (#814)", async () => {
@@ -1026,7 +914,6 @@ test("detach and resume are idempotent, a resume without a detach changes nothin
   assert.deepEqual(h.discarded, []);
 });
 
-type HeldWrite = { payload: Record<string, unknown>; answer: (reply: unknown) => void; fail: (error: Error) => void };
 type HeldDiscard = { seq: number; answer: () => void; fail: (error: Error) => void };
 
 function holdStore(h: ReturnType<typeof harness>) {
@@ -1040,12 +927,6 @@ function holdStore(h: ReturnType<typeof harness>) {
     held.discards.push({ seq, answer: () => { resolve({ ok: true } as const); }, fail: reject });
   });
   return held;
-}
-
-const RESTORE_DOC_ID = "d0123456789abcdef0123456789abcdef";
-
-function restoreVersion(title: string) {
-  return migrateRows({ title, docId: RESTORE_DOC_ID, rows: [] }, fakeMigration().ports);
 }
 
 function takenFileDraft() {
@@ -1452,7 +1333,6 @@ test("with no draft store there is nothing to settle, so the detach succeeds at 
   }
 });
 
-type TakenWire = Awaited<ReturnType<NonNullable<ReturnType<DesktopDraftStore["taker"]>>>>;
 const titleOf = (payload: Record<string, unknown> | undefined) => (JSON.parse(String(payload?.["stateJson"])) as { title: string }).title;
 
 test("a keep flush over a stored A whose capture skipped while the store was gone does not answer kept for B", async () => {
@@ -1669,107 +1549,9 @@ test("a file draft is kept when words that cannot be written are typed while its
   } finally { drafts.dispose(); }
 });
 
-const SEQUENCE_OPS = ["edit", "noteChange", "flush", "flushKeep", "fireTimers", "writeOk", "writeFails", "storeLost", "storeBack",
-  "takeStart", "takeStartApplying", "takeAnswers", "applyTake", "applyNull", "detach", "resume", "settle"] as const;
-type SequenceOp = typeof SEQUENCE_OPS[number];
-const SEQUENCE_STARTS = ["no draft", "a draft to restore", "a take obtained and another restore done", "copy A stored"] as const;
-type SequenceStart = typeof SEQUENCE_STARTS[number];
-const SEQUENCE_LENGTH = 4;
-const SEQUENCE_TAKEN = { header: { origin: { kind: "untitled" }, docIdWrittenOut: false }, stateJson: JSON.stringify(restoreVersion("Recovered")) } as unknown as TakenWire;
-
-async function runSequence(ops: readonly SequenceOp[], start: SequenceStart): Promise<string | null> {
-  const h = harness({ hasDraft: start === "a draft to restore" || start === "a take obtained and another restore done" });
-  const gate = deferred<TakenWire>();
-  h.desktop.taker = () => () => gate.promise;
-  const writes: HeldWrite[] = [];
-  let stored: string | null = null;
-  h.desktop.write = (payload) => new Promise((resolve, reject) => {
-    writes.push({ payload: payload as Record<string, unknown>, answer: resolve as (reply: unknown) => void, fail: reject });
-  });
-  const flushes: { answer: Promise<unknown>; matched: boolean | null }[] = [];
-  const matches = () => stored === JSON.stringify(h.state.current);
-  const freeze = () => {
-    for (const f of flushes) if (f.matched === null && !inspect(f.answer).includes("<pending>")) f.matched = matches();
-  };
-  const drafts = mount({ ...h.ports, transitions: { ...h.ports.transitions, recover: (recovery) => { freeze(); return h.ports.transitions.recover(recovery); } } });
-  const take = drafts.taker();
-  let taking: Promise<unknown> | null = null, answeredTake = false;
-  let delivered = null as { value: unknown } | null;
-  let detachedAt: string | null = null, version = 0, failure: string | null = null;
-  const owned = () => h.recovered.length + ":" + h.restoreDone.length;
-  const watchFlush = (answer: Promise<{ ok?: boolean }>) => {
-    const watched = { answer: answer as Promise<unknown>, matched: null as boolean | null };
-    flushes.push(watched);
-    void answer.then((value) => {
-      if (value.ok === true && !(watched.matched ?? matches())) failure ??= "I1: a flush answered ok while the store holds another copy";
-    });
-  };
-  const checkSettled = () => {
-    if (drafts.detachRefusal() === "pending" && !h.timers.some((t) => t.live) && writes.length === 0) failure ??= "I3: pending with no wake-up";
-  };
-  try {
-    if (start === "a take obtained and another restore done") await drafts.applyTaken(null);
-    if (start === "copy A stored" || start === "a take obtained and another restore done") {
-      void drafts.flush();
-      await settle();
-      const first = writes.shift();
-      assert.ok(first);
-      stored = String(first.payload["stateJson"]);
-      first.answer({ ok: true, seq: first.payload["seq"], bytes: 1 });
-    }
-    await settle();
-    for (const op of ops) {
-      freeze();
-      if (op === "edit") { h.state.current = { ...h.state.current, title: "v" + ++version } as typeof h.state.current; h.state.editSeq++; }
-      else if (op === "noteChange") drafts.noteChange();
-      else if (op === "flush" || op === "flushKeep") watchFlush(drafts.flush(op === "flushKeep" ? { keep: true } : null));
-      else if (op === "fireTimers") { if (!h.timers.some((t) => t.live)) return null; fireDue(h.timers); }
-      else if (op === "writeOk" || op === "writeFails") {
-        const write = writes.shift();
-        if (!write) return null;
-        if (op === "writeFails") write.fail(new Error("test: write failed"));
-        else { stored = String(write.payload["stateJson"]); write.answer({ ok: true, seq: write.payload["seq"], bytes: 1 }); }
-      } else if (op === "storeLost" || op === "storeBack") {
-        const writable = op === "storeBack";
-        if (h.desktop.writable() === writable) return null;
-        h.desktop.writable = () => writable;
-      } else if (op === "takeStart" || op === "takeStartApplying") {
-        if (!take || taking) return null;
-        taking = take();
-        if (op === "takeStart") void taking.then((value) => { delivered = { value }; });
-        else void taking.then((value) => drafts.applyTaken(value));
-      } else if (op === "takeAnswers") { if (!taking || answeredTake) return null; answeredTake = true; gate.resolve(SEQUENCE_TAKEN); }
-      else if (op === "applyTake") { if (!delivered) return null; const value = delivered.value; delivered = null; void drafts.applyTaken(value); }
-      else if (op === "applyNull") void drafts.applyTaken(null);
-      else if (op === "detach") { if (drafts.detachSource().ok) detachedAt = owned(); }
-      else if (op === "resume") { if (drafts.resumeWriting()) detachedAt = null; }
-      if (op === "settle") await settle();
-      else await Promise.resolve();
-      if (detachedAt !== null && owned() !== detachedAt) failure ??= "I2: a restore changed the document or reported while detached";
-      if (op === "settle") checkSettled();
-      if (failure) return failure;
-    }
-    await settle();
-    if (detachedAt !== null && owned() !== detachedAt) failure ??= "I2: a restore changed the document or reported while detached";
-    checkSettled();
-    return failure;
-  } finally {
-    await settle();
-    drafts.dispose();
-  }
-}
-
+// why: node:test tracks every promise with async hooks, which cost several times the sequences; a worker has none
 test("every sequence of draft operations up to the fixed length, one reaction apart, keeps kept, restore and wake-up invariants", async () => {
-  const sequences: SequenceOp[][] = [[]];
-  for (let length = 0; length < SEQUENCE_LENGTH; length++) {
-    for (const prefix of sequences.filter((s) => s.length === length)) for (const op of SEQUENCE_OPS) sequences.push([...prefix, op]);
-  }
-  const failures: string[] = [];
-  for (const start of SEQUENCE_STARTS) for (const ops of sequences) {
-    const failure = await runSequence(ops, start);
-    if (failure) failures.push(`${start}: ${ops.join(", ")}: ${failure}`);
-  }
-  assert.deepEqual(failures.slice(0, 5), []);
+  const worker = new Worker(new URL("./drafts-sequences.ts", import.meta.url));
+  const [[report]] = await Promise.all([once(worker, "message"), once(worker, "exit")]);
+  assert.deepEqual(report, { ran: 4 * (1 + 17 + 17 ** 2 + 17 ** 3 + 17 ** 4), failures: [] });
 });
-
-

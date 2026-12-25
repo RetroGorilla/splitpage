@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, symlinkSync, unlin
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { REPO, listRepoFiles } from "./source-scan.mjs";
-import { discover, runTests, parseArgs, assignShards, unweightedFiles, nodeVersionWarning, unsupportedNodeError, SETS } from "./run-tests.mjs";
+import { discover, runTests, parseArgs, assignShards, unweightedFiles, nodeVersionWarning, unsupportedNodeError, testConcurrency, SETS } from "./run-tests.mjs";
 import { typecheck, CONFIGS } from "./typecheck.mjs";
 
 let passed = 0;
@@ -285,6 +285,28 @@ console.log("\nshard weights:\n");
   );
 }
 
+console.log("\ntestConcurrency():\n");
+
+{
+  const gb = 1024 ** 3;
+  const at = (cores, freeGb, env = {}) => testConcurrency({ env, cores, free: freeGb * gb });
+  eq("half the threads when memory is plentiful", at(32, 20), 16);
+  eq("fewer when memory is short", at(32, 6), 8);
+  eq("never fewer than two", at(32, 0.5), 2);
+  eq("one on a single-thread machine", at(1, 20), 1);
+  eq("CI keeps Node's own default", at(4, 16, { CI: "true" }), null);
+  eq("the environment can ask for a number", at(32, 0.5, { SPLITPAGE_TEST_CONCURRENCY: "24", CI: "true" }), 24);
+  let refused = null;
+  try { at(32, 20, { SPLITPAGE_TEST_CONCURRENCY: "0" }); } catch (error) { refused = error.message; }
+  check("a number that cannot be used is refused", !!refused?.includes("SPLITPAGE_TEST_CONCURRENCY"), refused);
+
+  const calls = [];
+  const out = [];
+  runTests({ repo: REPO, sets: SETS, files: ["src/test/a.test.mjs", "desktop/test/d.test.mjs", "tools/test-x.mjs"], concurrency: 8, print: (l) => out.push(l), printError: () => {}, spawn: (cmd, args) => { calls.push(args); return { status: 0 }; } });
+  eq("node --test gets the limit", calls[0].slice(0, 2), ["--test", "--test-concurrency=8"]);
+  eq("scripts that run one at a time do not", calls.slice(1), [["desktop/test/d.test.mjs"], ["tools/test-x.mjs"]]);
+  check("the run says the limit", out.some((l) => l.includes("at most 8 at once")), out.join("\n"));
+}
 console.log("\na stray GOLDEN_UPDATE:\n");
 
 {
