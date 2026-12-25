@@ -39,10 +39,9 @@ test("editableCellHtml: a read-only cell is not editable but stays focusable", (
 });
 
 test("editableCellHtml: script toolbar wraps the cell with formatting buttons and a hidden link popover", () => {
-  const host = parse(editableCellHtml({ toolbar: "script", wrapStyle: "width:50%", value: "x" }));
+  const host = parse(editableCellHtml({ toolbar: "script", value: "x" }));
   const wrap = host.firstElementChild as HTMLElement;
   assert.equal(wrap.className, "field-wrap");
-  assert.equal(wrap.getAttribute("style"), "width:50%");
   const bar = wrap.querySelector(".mini-toolbar") as HTMLElement;
   assert.equal(bar.getAttribute("role"), "toolbar");
   assert.equal(bar.getAttribute("aria-label"), "Text formatting");

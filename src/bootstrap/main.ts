@@ -2,7 +2,6 @@ import { wireLegacyApp } from "./wiring.ts";
 import { startAppWhenReady } from "./app.ts";
 import { migrateRows } from "./document-ports.ts";
 import { mountBlobStore } from "./wiring/blobs.ts";
-import { startGalleryStore } from "../adapters/storage/02d-gallery.ts";
 import { mountPageEntry } from "./startup/page-entry.ts";
 import { mountDocumentIdentityOwner } from "./wiring/document-identity.ts";
 import { mountSessionMergeOwner } from "./wiring/session-merge.ts";
@@ -83,7 +82,6 @@ function mountAndStart(wiring: ReturnType<typeof wireLegacyApp>): void {
   mountHideShotFeature();
   mountDocumentIdentityOwner();
   mountBlobStore();
-  startGalleryStore();
   const sessionMerge = mountSessionMergeOwner(settleBeforeCapture);
   mountHistoryOwner();
   mountScriptPlaceFeature();

@@ -4,6 +4,7 @@ import type { Frozen } from "../document/freeze.ts";
 import { normalizeTagName } from "../document/tags.ts";
 import { brollSortedForList } from "./broll.ts";
 import { tagStatus } from "./looks.ts";
+import { personById } from "./records.ts";
 import { formatTimecode } from "./timing.ts";
 
 type Shot = Frozen<ExportShotEntry>;
@@ -72,14 +73,6 @@ export function pageSummaryText(entries: readonly Shot[]): string {
   return n.shot + " of " + n.all + " filmed" + (n.flagged ? " · " + n.flagged + " flagged" : "");
 }
 
-export function personIn(people: readonly Person[], id: string): Person | null {
-  if (!id) return null;
-  for (const person of people) {
-    if (person.id === id) return person;
-  }
-  return null;
-}
-
 export function beatLabel(e: Shot): string {
   return e.beatNumber ?? "";
 }
@@ -89,7 +82,7 @@ export function startOf(e: Shot, starts: Readonly<Record<string, number>>): stri
 }
 
 export function shotRecordForFile(e: Shot, people: readonly Person[]): ShotRecord {
-  const who = personIn(people, e.owner);
+  const who = personById({ people }, e.owner);
   return {
     beat: e.rowId ? beatLabel(e) : "",
     name: (e.shotNumber ? e.shotNumber + " " : "") + (e.name || "Untitled shot"),
@@ -155,7 +148,7 @@ export function brollGroups(entries: readonly Shot[], by: string, from: { rows: 
       key = e.location ? "l:" + normalizeTagName(e.location) : "none";
       label = e.location || "No location";
     } else {
-      const who = personIn(people, e.owner);
+      const who = personById({ people }, e.owner);
       key = who ? "p:" + who.id : "none";
       label = who ? who.name : "Unassigned";
     }

@@ -5,7 +5,6 @@ import {
   addGalleryPicture,
   addGalleryVideo,
   bundleVideoLinks,
-  bundledVideoNames,
   galleryFieldKey,
   isOtherFileLink,
   mergeGalleryField,
@@ -97,7 +96,6 @@ test("bundling, carrying, merging and SplitShare treat a file link like a video 
   const from = (row.imageLinks as VideoLink[])[0] as VideoLink;
   assert.equal(bundleVideoLinks([row], from, "brief.pdf"), true);
   assert.deepEqual((row.imageLinks as VideoLink[])[0]?.location, { kind: "bundled", name: "brief.pdf" });
-  assert.deepEqual(bundledVideoNames([row]), ["brief.pdf"]);
   assert.equal(bundleVideoLinks([row], from, "setup.exe"), false, "a program name is never written as a bundled location");
   const base = { imageLinks: [{ name: "brief.pdf", size: 9 }] };
   const mine = { imageLinks: [{ name: "brief.pdf", size: 9, location: { kind: "bundled" as const, name: "brief.pdf" } }] };

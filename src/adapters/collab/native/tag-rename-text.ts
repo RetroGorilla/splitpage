@@ -94,16 +94,7 @@ function sameChar(a: Char | undefined, b: Char | undefined): boolean {
 }
 
 function regionsOf(chars: readonly Char[], moved: (marks: Marks) => boolean): Span[] {
-  const out: Span[] = [];
-  const inside = (c: Char | undefined) => !!c && !c.atom && moved(c.marks);
-  for (let at = 0; at < chars.length; at++) {
-    if (!inside(chars[at])) continue;
-    let end = at + 1;
-    while (inside(chars[end])) end++;
-    out.push({ from: at, to: end });
-    at = end - 1;
-  }
-  return out;
+  return stretches(chars.length, k => { const c = chars[k]; return !!c && !c.atom && moved(c.marks); });
 }
 
 function pairedRegions(before: readonly Char[], after: readonly Char[], moved: (marks: Marks) => boolean): [Span, Span][] | null {
