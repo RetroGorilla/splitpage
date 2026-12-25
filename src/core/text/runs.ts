@@ -228,7 +228,7 @@ export function normalizeCell(cell: CellInput, opts?: NormalizeOptions | null): 
     }
     const t = cellChars(r.text);
     if (!t) return;
-    let m = cleanMarks(r.marks, false);
+    const m = cleanMarks(r.marks, false);
     if (opts.hasComment && m.cmt) {
       m.cmt = m.cmt.filter(opts.hasComment);
       if (!m.cmt.length) delete m.cmt;
