@@ -15,15 +15,14 @@ import { beatOffsets, galleryCase, referenceCase, seededDocument, typingCase } f
 
 const rt = createFlowLoadRuntime(), cells = rt.ports.cells;
 
-type StructuralCase = { name: string; seed: string; doc: FlowDoc; range: FlowRange; pos: FlowPos; tick?: "delete" | "join"; end?: number | null };
-const names = ["enterAt", "startParagraph", "lineBreakAt","backspaceAt", "deleteForwardAt", "joinWithPrevious", "enterInHeading", "finalizeHeading", "removeEmptyHeading"] as const;
+type StructuralCase = { name: string; seed: string; doc: FlowDoc; range: FlowRange; pos: FlowPos; end?: number | null };
+const names = ["enterAt", "lineBreakAt", "backspaceAt", "deleteForwardAt", "joinWithPrevious", "enterInHeading", "finalizeHeading", "removeEmptyHeading"] as const;
 function run(input: StructuralCase, ports: FlowPorts): FlowOutcome {
   const { name, doc, range, pos } = input, id = pos.kind === "beat" ? pos.rowId : pos.sceneId;
   switch (name) {
     case "enterAt": return flow.enterAt(doc, range, ports);
-    case "startParagraph": return flow.startParagraph(doc, pos, ports);
     case "lineBreakAt": return flow.lineBreakAt(doc, range, ports);
-    case "backspaceAt": return flow.backspaceAt(doc, pos, ports, { tick: input.tick ?? "delete" });
+    case "backspaceAt": return flow.backspaceAt(doc, pos, ports);
     case "deleteForwardAt": return flow.deleteForwardAt(doc, pos, ports);
     case "joinWithPrevious": return flow.joinWithPrevious(doc, id, ports);
     case "enterInHeading": return flow.enterInHeading(doc, pos, ports);
@@ -91,8 +90,8 @@ test("structural flow operations reproduce exact rows, sections and comment remo
     } catch (cause) { throw new Error("seed=" + input.seed + " row=" + name + " minimized=" + JSON.stringify(minimized(input)), { cause }); }
   }
   function exercise(doc: FlowDoc, positions: FlowPos[], range: FlowRange, seed: string): void {
-    for (const name of names) for (const pos of positions) for (const tick of name === "backspaceAt" ? ["delete", "join"] as const : ["delete"] as const) {
-      const input = { name, doc, pos, range: name === "enterAt" || name === "lineBreakAt" ? range : flow.caretAt(pos), seed, tick };
+    for (const name of names) for (const pos of positions) {
+      const input = { name, doc, pos, range: name === "enterAt" || name === "lineBreakAt" ? range : flow.caretAt(pos), seed };
       counted(input);
     }
   }
@@ -155,7 +154,7 @@ test("structural flow operations reproduce exact rows, sections and comment remo
       counted({ name: operation, doc, range: flow.caretAt(pos), pos, seed: "heading-edge:" + prefix.length });
     }
   }
-  const changingFloors = { enterAt: 11000, startParagraph: 9000, lineBreakAt: 11100, backspaceAt: 5100,
+  const changingFloors = { enterAt: 11000, lineBreakAt: 11100, backspaceAt: 2550,
     deleteForwardAt: 2100, joinWithPrevious: 5100, enterInHeading: 950, finalizeHeading: 800, removeEmptyHeading: 1400 };
   for (const name of names) {
     const row = flowOperationCoverage.find(item => item[0] === name);

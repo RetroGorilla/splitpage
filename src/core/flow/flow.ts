@@ -400,34 +400,6 @@ export function setMarkAcross(doc: FlowDoc, range: FlowRange, mark: MarkName, po
   return edit(doc, rows, range);
 }
 
-export function startParagraph(doc: FlowDoc, pos: FlowPos, ports: FlowPorts): FlowOutcome {
-  if (ports.operations) return describeFlow(doc, ports, traced => startParagraph(doc, pos, traced));
-  if (pos.kind !== "beat") return null;
-  const index = indexOfRow(doc, pos.rowId);
-  const row = doc.rows[index];
-  if (!row) return null;
-  const cell = ports.cells(row.audioText);
-  const len = cellLength(cell);
-  if (!len && !ports.hasVisual(row)) return null;
-  const nextRow = doc.rows[index + 1];
-  const nextInParagraph = nextRow && !startsParagraph(doc, index + 1) ? nextRow : null;
-  if (pos.offset >= len) {
-    if (nextInParagraph) {
-      const rows = doc.rows.slice();
-      rows[index + 1] = withFlag(nextInParagraph);
-      return edit(doc, rows, caretAt(beatPos(nextInParagraph.id, 0)));
-    }
-    return blankAfter(doc, index, ports, true);
-  }
-  if (pos.offset === 0) {
-    if (startsParagraph(doc, index)) return blankBefore(doc, index, pos, ports, withFlag);
-    const rows = doc.rows.slice();
-    rows[index] = withFlag(row);
-    return edit(doc, rows, caretAt(pos));
-  }
-  return splitBeat(doc, index, pos.offset, true, ports);
-}
-
 function splitBeat(doc: FlowDoc, index: number, offset: number, flag: boolean, ports: FlowPorts): FlowEdit {
   const row = doc.rows[index] as FlowRow;
   const halves = splitCell(ports.cells(row.audioText), offset);
@@ -439,19 +411,19 @@ function splitBeat(doc: FlowDoc, index: number, offset: number, flag: boolean, p
   return edit(doc, rows, caretAt(beatPos(fresh.id, 0)));
 }
 
-function blankAfter(doc: FlowDoc, index: number, ports: FlowPorts, flag = false): FlowEdit {
-  const fresh = blankRow(ports.newId(), flag);
+function blankAfter(doc: FlowDoc, index: number, ports: FlowPorts): FlowEdit {
+  const fresh = blankRow(ports.newId(), false);
   const rows = doc.rows.slice();
   rows.splice(index + 1, 0, fresh);
   ports.trace?.create(fresh, rows, index + 1, doc.sections);
   return edit(doc, rows, caretAt(beatPos(fresh.id, 0)));
 }
 
-function blankBefore(doc: FlowDoc, index: number, pos: FlowPos, ports: FlowPorts, mark = withoutFlag): FlowEdit {
+function blankBefore(doc: FlowDoc, index: number, pos: FlowPos, ports: FlowPorts): FlowEdit {
   const row = doc.rows[index] as FlowRow;
   const fresh = blankRow(ports.newId(), !!row.paragraphStart);
   const rows = doc.rows.slice();
-  rows[index] = mark(row);
+  rows[index] = withoutFlag(row);
   rows.splice(index, 0, fresh);
   const sections = scenesOf(doc).map(scene => scene.firstSceneId === row.id ? withSceneFirstBeat(scene, fresh.id) : scene);
   ports.trace?.create(fresh, rows, index, sections);
@@ -560,10 +532,6 @@ function removeHeader(doc: FlowDoc, scene: DocumentScene, ports: FlowPorts): Flo
   return edit(doc, rows, caretAt(beatPos(fresh.id, 0)), { sections: sections.length ? sections : undefined });
 }
 
-export interface BackspaceOptions {
-  readonly tick: "delete" | "join";
-}
-
 function removeRow(doc: FlowDoc, index: number, selection: FlowPos, ports: FlowPorts): FlowEdit {
   const row = doc.rows[index] as FlowRow;
   const rows = doc.rows.slice();
@@ -577,8 +545,8 @@ function removeRow(doc: FlowDoc, index: number, selection: FlowPos, ports: FlowP
   return edit(doc, rows, caretAt(selection), { sections });
 }
 
-export function backspaceAt(doc: FlowDoc, pos: FlowPos, ports: FlowPorts, options: BackspaceOptions): FlowOutcome {
-  if (ports.operations) return describeFlow(doc, ports, traced => backspaceAt(doc, pos, traced, options));
+export function backspaceAt(doc: FlowDoc, pos: FlowPos, ports: FlowPorts): FlowOutcome {
+  if (ports.operations) return describeFlow(doc, ports, traced => backspaceAt(doc, pos, traced));
   if (pos.kind === "heading") {
     if (pos.offset > 0) return null;
     const scene = scenesOf(doc).find(item => item.id === pos.sceneId);
@@ -603,7 +571,6 @@ export function backspaceAt(doc: FlowDoc, pos: FlowPos, ports: FlowPorts, option
     if (ports.hasVisual(prev)) return { move: beatPos(prev.id, 0) };
     return removeRow(doc, index - 1, pos, ports);
   }
-  if (options.tick === "join") return joinWithPrevious(doc, row.id, ports);
   const cell = ports.cells(prev.audioText);
   const rows = doc.rows.slice();
   const { from } = wholeTags(cell, prevLength - 1, prevLength);
