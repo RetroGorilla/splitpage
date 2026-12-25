@@ -60,6 +60,7 @@ cache layout. No new schedule or runner routing is introduced.
 | `desktop-smoke` job, step `Install desktop dependencies` | Runs `npm ci` without an architecture override. Architecture selection is confined to the subsequent Electron binary fetch; desktop/.npmrc has been removed. |
 | `desktop-smoke` job, step `Fetch the dev Electron binary` | Runs `npm run fetch-electron`. `desktop/electron-arch.mjs` selects the machine architecture, detecting native Windows ARM64 even under x64 Node emulation, then sets `npm_config_arch` for Electron's installer. Explicit `npm_config_arch` or `ELECTRON_ARCH` wins, in that order; unknown values fail. Electron 45 has no postinstall. |
 | `desktop-smoke` job, step `Desktop smoke (dev target)` | Xvfb is started by hand because `xvfb-run` intermittently returns its own cleanup failure as the exit status. The `grep` on Xvfb's stderr drops xkbcomp's harmless unknown-keysym warnings, about 1,700 lines a run. |
+| `changes` job, `filter: blob:none`, `sparse-checkout: tools`, no `setup-node` and no `npm ci` | Every other job waits for this one. The diff needs commits and trees, not file contents, and both scripts import only Node built-ins and each other, so they run on the runner's own Node with nothing installed. A step here that needs a package or the pinned Node must add the install back. `tools/test-ci-changes.mjs` runs both scripts from a copy of `tools/` alone. A diff that cannot be read still runs every check. |
 
 ## `.github/workflows/nightly.yml`
 

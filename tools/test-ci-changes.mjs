@@ -1,11 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, readFileSync, renameSync, writeFileSync, rmSync } from "node:fs";
+import { cpSync, mkdtempSync, mkdirSync, readFileSync, renameSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { needsChecks, needsAppChecks, needsDesktopChecks, needsRelayChecks, changedFiles } from "./ci-changes.mjs";
 import { isScanned, canScan } from "./comment-gate.mjs";
 import { listRepoFiles } from "./source-scan.mjs";
-import { eq, finish } from "./checks.mjs";
+import { check, eq, finish } from "./checks.mjs";
 
 console.log("\nneedsChecks():\n");
 
@@ -102,5 +102,24 @@ eq("a rename keeps both the removed and added paths", moved, ["b.js", "tests/b.t
 eq("moving production code into a test folder still runs app checks", needsAppChecks(moved), true);
 
 rmSync(repo, { recursive: true, force: true });
+
+console.log("\nthe changes job's scripts, from tools/ alone with nothing installed:\n");
+
+const bare = mkdtempSync(join(tmpdir(), "splitpage-ci-bare-"));
+cpSync(new URL(".", import.meta.url), join(bare, "tools"), { recursive: true });
+const inBare = (...args) => spawnSync("git", ["-c", "user.name=t", "-c", "user.email=t@t", ...args], { cwd: bare, encoding: "utf8" }).stdout.trim();
+inBare("init", "-q");
+inBare("add", ".");
+inBare("commit", "-qm", "one");
+const before = inBare("rev-parse", "HEAD");
+writeFileSync(join(bare, "c.js"), "c\n");
+inBare("add", ".");
+inBare("commit", "-qm", "two");
+const runBare = (...args) => spawnSync(process.execPath, args, { cwd: bare, encoding: "utf8", env: { ...process.env, GITHUB_OUTPUT: "", NODE_PATH: "" } });
+const classified = runBare("tools/ci-changes.mjs", before, inBare("rev-parse", "HEAD"));
+check("the classifier reads the diff", classified.status === 0 && classified.stdout.includes("ci-changes: 1 files changed"), classified.stderr);
+const tree = runBare("tools/ci-tested-tree.mjs");
+check("the tree lookup names the tree", tree.status === 0 && tree.stdout.includes(`tree=${inBare("rev-parse", "HEAD^{tree}")}`), tree.stderr);
+rmSync(bare, { recursive: true, force: true });
 
 finish();
