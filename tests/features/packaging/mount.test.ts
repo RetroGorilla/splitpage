@@ -614,6 +614,93 @@ test("markup Done writes nothing once the document it was opened on is no longer
   assert.deepEqual(s.f.notices.shown.map((n) => n.message), ["The script was replaced while you were marking it up, so your marks weren’t saved."]);
 });
 
+function undownloaded(t: TestContext, shared = true) {
+  win.document.body.replaceChildren();
+  const f = fakePackagingPorts(win, sample());
+  if (shared) f.collaboration.enter();
+  const arrived = new Set<string>();
+  const listeners = new Set<() => void>();
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const mounted = startPackaging({ ...f.ports, pictures: { ...f.ports.pictures,
+    urlFor: (sha: string) => (arrived.has(sha) ? "blob:" + sha : null),
+    ensureBytes: (shas: readonly string[]) => Promise.resolve(shas.filter((sha) => !arrived.has(sha))),
+    onArrived: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } } });
+  const host = win.document.createElement("section");
+  win.document.body.append(host);
+  mounted.view.render(host);
+  t.after(() => { mounted.dispose(); });
+  const q = (selector: string): HTMLElement => {
+    const found = win.document.querySelector<HTMLElement>(selector);
+    assert.ok(found, selector);
+    return found;
+  };
+  const note = (): HTMLTextAreaElement => q(".pk-markup-note") as HTMLTextAreaElement;
+  const done = (): HTMLButtonElement => q('.pk-markup [data-aact="done"]') as HTMLButtonElement;
+  const flush = async (): Promise<void> => { for (let i = 0; i < 5; i++) await Promise.resolve(); };
+  return {
+    f, listeners, q, note, done, flush,
+    open: async (): Promise<void> => { q('.pk-tile[data-id="K2"] [data-act="markup"]').click(); await flush(); },
+    arrive: (): void => { arrived.add("b".repeat(64)); for (const announce of [...listeners]) announce(); },
+    modal: () => q(".pk-markup"),
+    src: () => q(".pk-markup .annotate-img").getAttribute("src"),
+    messages: () => f.notices.shown.map((n) => n.message)
+  };
+}
+
+const UNAVAILABLE = "This thumbnail’s picture isn’t available here, so it can’t be marked up right now.";
+
+test("markup on a shared picture that is still downloading waits for it and then loads it", async (t) => {
+  const s = undownloaded(t);
+  const before = s.listeners.size;
+  await s.open();
+  assert.equal(s.modal().hidden, false);
+  assert.deepEqual(s.messages(), []);
+  assert.equal(s.done().disabled, true);
+  assert.equal(s.note().readOnly, true, "nothing can be typed that a give-up would lose");
+  s.f.pictures.pictures.internDataUrl("data:image/jpeg;base64,AQ==");
+  for (const announce of s.listeners) announce();
+  assert.equal(s.src(), null, "another picture's arrival is not this one");
+  s.arrive();
+  assert.equal(s.src(), "blob:" + "b".repeat(64));
+  assert.equal(s.note().readOnly, false);
+  assert.equal(s.listeners.size, before, "the wait ends once the picture is here");
+  t.mock.timers.tick(60_000);
+  assert.equal(s.modal().hidden, false);
+  assert.deepEqual(s.messages(), []);
+});
+
+test("markup gives up on a shared picture that never downloads", async (t) => {
+  const s = undownloaded(t);
+  const before = s.listeners.size;
+  await s.open();
+  t.mock.timers.tick(29_999);
+  assert.equal(s.modal().hidden, false);
+  t.mock.timers.tick(1);
+  assert.equal(s.modal().hidden, true);
+  assert.deepEqual(s.messages(), [UNAVAILABLE]);
+  assert.equal(s.listeners.size, before);
+});
+
+test("markup does not wait for a picture that nothing can download", async (t) => {
+  const s = undownloaded(t, false);
+  await s.open();
+  assert.equal(s.modal().hidden, true);
+  assert.deepEqual(s.messages(), [UNAVAILABLE]);
+});
+
+test("closing the markup window while it waits for the picture stops the wait", async (t) => {
+  const s = undownloaded(t);
+  const before = s.listeners.size;
+  await s.open();
+  s.q('.pk-markup [data-aact="cancel"]').click();
+  assert.equal(s.modal().hidden, true);
+  assert.equal(s.listeners.size, before);
+  s.arrive();
+  t.mock.timers.tick(60_000);
+  assert.equal(s.src(), null);
+  assert.deepEqual(s.messages(), []);
+});
+
 test("a paste while the markup editor is open is left to the editor", (t) => {
   const s = setup(t);
   s.tile("K1").querySelector<HTMLButtonElement>('[data-act="markup"]')?.click();
