@@ -4,7 +4,10 @@ import type * as NodeFs from "node:fs";
 import type * as NodePath from "node:path";
 import type * as NodeCrypto from "node:crypto";
 import type { SharedHistoryIndex, SharedHistoryTransaction, projectHistoryBucket as ProjectHistoryBucket } from "../shared/history-store.ts";
-import type { createBlobStore as CreateBlobStore, isSha256 as IsSha256 } from "./blob-store.ts";
+import type {
+  createBlobStore as CreateBlobStore, isSha256 as IsSha256, renameRetry as RenameRetry, fsyncDirBestEffort as FsyncDirBestEffort
+} from "./blob-store.ts";
+import type { writeFileDurable as WriteFileDurable } from "./drafts.ts";
 import type { createHistoryWaitingList as CreateHistoryWaitingList } from "./history-waiting-list.ts";
 
 type HistoryFsFields = Record<string, unknown>;
@@ -19,10 +22,13 @@ type HistoryFsOptions = {
 type HistoryFsIndexRead = { doc: HistoryFsDocument; bad?: undefined; missing?: undefined } |
   { doc?: undefined; bad?: true; missing?: true };
 
-const { createBlobStore, isSha256 }: {
+const { createBlobStore, isSha256, renameRetry, fsyncDirBestEffort }: {
   createBlobStore: typeof CreateBlobStore;
   isSha256: typeof IsSha256;
+  renameRetry: typeof RenameRetry;
+  fsyncDirBestEffort: typeof FsyncDirBestEffort;
 } = require("./blob-store.ts");
+const { writeFileDurable }: { writeFileDurable: typeof WriteFileDurable } = require("./drafts.ts");
 const { createHistoryWaitingList }: { createHistoryWaitingList: typeof CreateHistoryWaitingList } = require("./history-waiting-list.ts");
 
 const FORMAT_VERSION = 2;
@@ -31,10 +37,6 @@ const PREV_FILE = "index.prev.json";
 const BODIES_DIR = "bodies";
 
 const MAX_BODY_BYTES = 256 * 1024 * 1024;
-
-const RENAME_RETRY_CODES = new Set<string | undefined>(["EPERM", "EACCES", "EBUSY"]);
-const RENAME_ATTEMPTS = 5;
-const RENAME_RETRY_MS = 20;
 
 function noop() {}
 
@@ -114,31 +116,6 @@ function createHistoryFsBackend(o: HistoryFsOptions) {
     }
   }
 
-  function sleep(ms: number) { return new Promise<void>((r) => setTimeout(r, ms)); }
-
-  async function renameRetry(from: string, to: string) {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        await fsp.rename(from, to);
-        return;
-      } catch (err) {
-        if (attempt >= RENAME_ATTEMPTS || !err || !RENAME_RETRY_CODES.has((err as NodeJS.ErrnoException).code)) throw err;
-        await sleep(RENAME_RETRY_MS);
-      }
-    }
-  }
-
-  async function fsyncDirBestEffort(d: string) {
-    let fh = null;
-    try {
-      fh = await fsp.open(d, "r");
-      await fh.sync();
-    } catch (_) {
-    } finally {
-      if (fh) { try { await fh.close(); } catch (_) { } }
-    }
-  }
-
   async function exists(p: string) {
     try { await fsp.lstat(p); return true; } catch (err) {
       if (err && (err as NodeJS.ErrnoException).code === "ENOENT") return false;
@@ -150,52 +127,33 @@ function createHistoryFsBackend(o: HistoryFsOptions) {
     return path.join(dir, `.tmp-${crypto.randomBytes(6).toString("hex")}-${base}`);
   }
 
-  async function writeTmpDurable(tmp: string, text: string) {
-    const buf = Buffer.from(text, "utf8");
-    const fh = await fsp.open(tmp, "wx");
-    let closed = false;
-    try {
-      let off = 0;
-      while (off < buf.length) {
-        const { bytesWritten } = await fh.write(buf, off, buf.length - off, null);
-        off += bytesWritten;
-      }
-      await fh.sync();
-      closed = true;
-      await fh.close();
-    } catch (err) {
-      if (!closed) await fh.close().catch(noop);
-      throw err;
-    }
-  }
-
   async function writeGeneration(next: HistoryFsDocument) {
     const text = JSON.stringify(next);
     const tmp = tmpName(INDEX_FILE);
     try {
-      await writeTmpDurable(tmp, text);
+      await writeFileDurable(fsp, tmp, [Buffer.from(text, "utf8")], null);
       await hook("afterIndexTmp", tmp);
-      if (await exists(indexPath)) await renameRetry(indexPath, prevPath);
+      if (await exists(indexPath)) await renameRetry(fsp, indexPath, prevPath);
       await hook("afterIndexRotate");
-      await renameRetry(tmp, indexPath);
+      await renameRetry(fsp, tmp, indexPath);
     } catch (err) {
       if (dead) throw err;
       await fsp.unlink(tmp).catch(noop);
       throw err;
     }
-    await fsyncDirBestEffort(dir);
+    await fsyncDirBestEffort(fsp, dir);
   }
 
   async function writeSmallDurable(file: string, text: string) {
     const tmp = tmpName(path.basename(file));
     try {
-      await writeTmpDurable(tmp, text);
-      await renameRetry(tmp, file);
+      await writeFileDurable(fsp, tmp, [Buffer.from(text, "utf8")], null);
+      await renameRetry(fsp, tmp, file);
     } catch (err) {
       await fsp.unlink(tmp).catch(noop);
       throw err;
     }
-    await fsyncDirBestEffort(dir);
+    await fsyncDirBestEffort(fsp, dir);
   }
 
   async function readIndexFile(file: string): Promise<HistoryFsIndexRead> {
@@ -216,7 +174,7 @@ function createHistoryFsBackend(o: HistoryFsOptions) {
     if (readOnly) return;
     let dest = `${file}.corrupt-${now()}`;
     for (let n = 1; await exists(dest); n++) dest = `${file}.corrupt-${now()}-${n}`;
-    await renameRetry(file, dest).catch(noop);
+    await renameRetry(fsp, file, dest).catch(noop);
   }
 
   async function readFormat() {
@@ -250,8 +208,8 @@ function createHistoryFsBackend(o: HistoryFsOptions) {
   async function doOpen() {
     state = "opening";
     await fsp.mkdir(dir, { recursive: true });
-    let fmt = await readFormat();
-    let n = fmt == null ? null : parseInt(fmt, 10);
+    const fmt = await readFormat();
+    const n = fmt == null ? null : parseInt(fmt, 10);
     readOnly = Number.isFinite(n) && (n as number) > FORMAT_VERSION;
     if (!readOnly) {
       await sweepTemps();
@@ -259,10 +217,8 @@ function createHistoryFsBackend(o: HistoryFsOptions) {
     }
     doc = await loadIndex();
     if (Number(doc.formatVersion) > FORMAT_VERSION) readOnly = true;
-    if (!readOnly) {
-      fmt = await readFormat();
-      n = fmt == null ? null : parseInt(fmt, 10);
-      if (!(Number.isFinite(n) && (n as number) >= FORMAT_VERSION)) await writeSmallDurable(formatPath, FORMAT_VERSION + "\n");
+    if (!readOnly && !(Number.isFinite(n) && (n as number) >= FORMAT_VERSION)) {
+      await writeSmallDurable(formatPath, FORMAT_VERSION + "\n");
     }
     state = "ready";
   }
