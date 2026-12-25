@@ -94,9 +94,11 @@ estimate for them is the larger of the longest file and a third of their total.
 Desktop and tool scripts run after the pool, one at a time, and count in full.
 An unsharded run keeps one `node --test` run per group.
 
-No shard can finish before its longest file. `open-boxes-app` took four minutes
-in one process, so `open-boxes-app-second-half.test.mjs` runs the cases
-after the line `part = 1`; `--only src/test/open-boxes-app` selects both.
+No shard can finish before its longest file. Split a file that takes over about
+a minute on CI by moving whole tests into sibling files, with the shared setup
+in a `_`-prefixed module beside them, as the
+`open-boxes-*app.test.mjs` files share `_open-boxes.mjs`.
+`--only src/test/open-boxes` selects all of them.
 
 To refresh weights, run CI on a GitHub-hosted runner with all shards enabled,
 then run `gh run view <run-id> --log | node tools/update-test-weights.mjs > test-weights.new.json`
