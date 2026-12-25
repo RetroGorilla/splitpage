@@ -4,13 +4,11 @@ import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
-import { productionReaders } from "../../../src/bootstrap/document-ports.ts";
-import { cellOf } from "../../../src/bootstrap/richtext.ts";
 import { paintTargetOverlay, startTarget, targetOverlayParts } from "../../../src/features/rundown/target.ts";
 import { renderRundown, rundownLayout, startRundown } from "../../../src/features/rundown/rundown.ts";
 import { rundownTicks } from "../../../src/features/rundown/ticks.ts";
-import type { RundownPorts } from "../../../src/features/rundown/ports.ts";
-import { fakeActions, fakeDocument, fakeEdits, fakePreferenceChanges } from "../fakes.ts";
+import { fakeDocument, fakeEdits } from "../fakes.ts";
+import { fakeRundownPorts } from "./support.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 
 Object.assign(globalThis, { requestAnimationFrame: () => 1, cancelAnimationFrame: () => {} });
@@ -47,16 +45,7 @@ function setup(t: TestContext, doc: ValidatedDocument, labelShown = true) {
   });
   t.after(() => { if (original) Object.defineProperty(HTMLElement.prototype, "offsetWidth", original); else Reflect.deleteProperty(HTMLElement.prototype, "offsetWidth"); });
   const source = fakeDocument(doc);
-  const ports: RundownPorts = {
-    document: source.document,
-    text: { cellOf, productionReaders, cacheSeal: ((value: unknown) => value) as RundownPorts["text"]["cacheSeal"] },
-    rowDrag: { dragging: () => null, end: () => {} },
-    cells: { moveRow: () => {} },
-    actions: fakeActions().actions,
-    minimized: { rundownMin: () => false, setRundownMin: () => {} },
-    changes: fakePreferenceChanges().changes
-  };
-  const owner = startRundown(ports);
+  const owner = startRundown(fakeRundownPorts(source.document));
   const target = startTarget({ document: source.document, edits: fakeEdits().edits, documentSetting: () => null });
   t.after(() => { target.dispose(); owner.dispose(); });
   const resize = (next: number): void => { width = next; renderRundown(); paintTargetOverlay(); };

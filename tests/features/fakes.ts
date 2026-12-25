@@ -1,3 +1,4 @@
+import assert from "node:assert/strict";
 import { swapBeatsCommand } from "../../src/application/commands/rows.ts";
 import { createNumberingReader } from "../../src/application/session/numbering.ts";
 import type { OnboardingPorts } from "../../src/features/onboarding/ports.ts";
@@ -43,6 +44,36 @@ import { migrateRows } from "../../src/core/migrate.ts";
 import { fakeMigration } from "../core/migrate-ports.ts";
 import type { Packaging } from "../../src/core/document/packaging.ts";
 import type { PackagingPorts, PackagingWriters } from "../../src/features/packaging/ports.ts";
+
+interface RecordedListener {
+  target: EventTarget;
+  type: string;
+  fn: EventListenerOrEventListenerObject | null;
+  options: boolean | AddEventListenerOptions | undefined;
+}
+
+export function recordListeners(targets: readonly EventTarget[], only?: ReadonlySet<string>) {
+  const added: RecordedListener[] = [];
+  const removed: RecordedListener[] = [];
+  const record = (list: RecordedListener[], entry: RecordedListener): void => {
+    if (only && !only.has(entry.type)) return;
+    assert.ok(entry.fn);
+    list.push(entry);
+  };
+  for (const target of targets) {
+    const add = target.addEventListener.bind(target);
+    const remove = target.removeEventListener.bind(target);
+    target.addEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions): void => {
+      record(added, { target, type, fn, options });
+      add(type, fn, options);
+    };
+    target.removeEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions): void => {
+      record(removed, { target, type, fn, options });
+      remove(type, fn, options);
+    };
+  }
+  return { added, removed };
+}
 
 export function fakeCollaboration(): Pick<CollaborationReads, "snapshot"> {
   return { snapshot: () => IDLE_COLLABORATION_SNAPSHOT };
@@ -817,6 +848,7 @@ export function fakePackagingPorts(window: Window & typeof globalThis, packaging
       internDataUrl: pictures.pictures.internDataUrl,
       urlFor: (sha) => "blob:" + sha,
       ensureBytes: () => Promise.resolve([]),
+      onArrived: () => () => {},
       store: (picture) => { pictures.persisted.push(picture.sha256); return Promise.resolve(picture); }
     },
     compress: (file, maxDim, quality) => {

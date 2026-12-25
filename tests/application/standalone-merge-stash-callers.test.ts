@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { capabilityPortCallers } from "./capability-caller-scan.ts";
+import { capabilityPortCallers, testAuditedCallers } from "./capability-caller-scan.ts";
 
 const MERGE = {
   "application/session/document-merge.ts#createDocumentMerge": { "bootstrap/wiring/document-merge.ts": 1 },
@@ -105,18 +105,7 @@ const RELOAD = {
   "features/file-menu/mount.ts#ConflictsPorts.reloadFileFromDisk": { "features/file-menu/mount.ts": 1 }
 };
 
-let inventory: ReturnType<typeof capabilityPortCallers> | null = null;
-
-function current() {
-  inventory ??= capabilityPortCallers([...Object.keys(MERGE), ...Object.keys(STASH), ...Object.keys(RELOAD)], undefined, { references: true });
-  return inventory;
-}
-
-for (const [family, expected] of [["merge", MERGE], ["stash", STASH], ["reload", RELOAD]] as const) {
-  test(family + " callers stay at the audited capability boundaries regardless of receiver spelling", () => {
-    assert.deepEqual(Object.fromEntries(Object.keys(expected).map(key => [key, current()[key]])), expected);
-  });
-}
+testAuditedCallers({ merge: MERGE, stash: STASH, reload: RELOAD }, " callers stay at the audited capability boundaries regardless of receiver spelling", { references: true });
 
 const APPLY = "application/session/document-merge.ts#DocumentMerge.apply";
 const STASH_SAVE = "application/recovery/conflict-stash.ts#ConflictStash.save";

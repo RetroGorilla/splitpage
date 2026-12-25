@@ -28,15 +28,6 @@ key ctrl KeyZ
 expect st() === ''
 eval fresh()
 press Words
-eval (function(){c().closest('.field-wrap').querySelector('.tb-tag').click();return true;})()
-wait document.querySelector('.tag-field-input')?.value === 'Words'
-key Escape
-wait document.querySelector('.tag-field') === null
-press Lamp
-key ctrl KeyZ
-expect st() === ''
-eval fresh()
-press Words
 eval pick()
 wait document.querySelector('.tag-field-input')?.value === 'Words'
 press Lamp

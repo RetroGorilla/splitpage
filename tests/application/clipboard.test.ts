@@ -18,7 +18,7 @@ import { jsdomParser } from "../adapters/richtext/jsdom.mjs";
 import { countingIds, migratedThenSet } from "../core/migrate-ports.ts";
 import { chance, pick, seeded, upTo } from "./raw-inputs.ts";
 import type { Random } from "./raw-inputs.ts";
-import { harness, runConfined } from "./session-fakes.ts";
+import { harness, runConfined, rowOf, snapshot } from "./session-fakes.ts";
 
 const STAMP = "2026-10-08T12:00:00.000Z";
 const OLD = "2026-01-01T00:00:00.000Z";
@@ -89,19 +89,8 @@ function opened(reconciles = true): ReturnType<typeof harness> {
 
 type Held = ReturnType<typeof harness>;
 
-function rowOf(h: Held, rowId: string): Record<string, unknown> | null {
-  return h.session.read(function (doc) {
-    const row = doc && doc.rows.find(function (r) { return r.id === rowId; });
-    return row ? JSON.parse(JSON.stringify(row)) as Record<string, unknown> : null;
-  });
-}
-
 function shotIds(h: Held): string[] {
   return h.session.read(function (doc) { return doc ? doc.brollShots.map(function (s) { return s.id; }) : []; });
-}
-
-function snapshot(h: Held): string {
-  return h.session.read(function (doc) { return JSON.stringify(doc); });
 }
 
 function anchorsOf(h: Held): unknown[] {
@@ -438,7 +427,6 @@ test("takenBrollIds counts every key in the script and the records unless a cut 
   assert.deepEqual(out.minted, ["m1", "m2"]);
   assert.deepEqual(out.cell.filter((r) => r.atom).map((r) => r.atom === "broll" && r.id), ["m1", "bsZ", "m2"]);
 });
-
 
 const PRIOR = ["", "a", "ab", "ab cd", "Hello there", "x y z", "one<br>two"];
 const WORDS = ["", "q", "kilo", "kilo lima", "two words", "a b c d e", "tail."];

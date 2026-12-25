@@ -4,6 +4,7 @@ import { blobStore, repaintSharedPictures, showSharedPicturePending } from "../.
 import type { NativeLocalStoreOpen } from "../../adapters/collab/native/local-store.ts";
 import { refusedPictureMessage, type PictureRefusal } from "../../application/collaboration/state.ts";
 import { notices } from "./ports/effects.ts";
+import { pictureArrivals } from "./ports/pictures.ts";
 
 type Copy = Pick<Extract<NativeLocalStoreOpen, { kind: "opened" }>, "session"> &
   Partial<Pick<Extract<NativeLocalStoreOpen, { kind: "opened" }>, "flush">>;
@@ -45,7 +46,8 @@ export function bindSharedPictures(copy: Copy, origin: string, script: string, t
     if (typeof document !== "undefined") repaintSharedPictures();
     changed?.();
     evidenceChanged?.();
-  }, progress, available, readOnly, (sha, reason) => tellRefused(origin + "/" + script + "/" + sha, reason));
+  }, progress, () => { pictureArrivals.announce(); available?.(); }, readOnly,
+  (sha, reason) => tellRefused(origin + "/" + script + "/" + sha, reason));
 
   function scan() {
     clearTimeout(scheduled);

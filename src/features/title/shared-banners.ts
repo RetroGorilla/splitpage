@@ -113,7 +113,7 @@ export function createSharedBanners(window: Window, ports: SharedBannersPorts): 
     const hadFocus = banner.contains(document.activeElement);
     banner.hidden = true;
     if (typeof SPLITPAGE_COLLAB_UI !== "undefined" && SPLITPAGE_COLLAB_UI && hadFocus) {
-      restoreDialogFocus(document, lastWriterOpen ? writerStatus : byId("shared-pill"));
+      restoreDialogFocus(document, byId("shared-pill"));
     }
   }
 

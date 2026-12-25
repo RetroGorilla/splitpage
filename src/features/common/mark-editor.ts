@@ -345,7 +345,7 @@ export function createMarkEditor(el: MarkEditorElements, options: MarkEditorOpti
   }
 
   function undoMark() {
-    if ((s as Session).saving) return;
+    if ((s as Session).saving || (s as Session).gesture) return;
     commitText();
     const e = s as Session;
     if (!e.undo.length) return;
@@ -356,7 +356,7 @@ export function createMarkEditor(el: MarkEditorElements, options: MarkEditorOpti
   }
 
   function redoMark() {
-    if ((s as Session).saving) return;
+    if ((s as Session).saving || (s as Session).gesture) return;
     commitText();
     const e = s as Session;
     if (!e.redo.length) return;
@@ -367,7 +367,7 @@ export function createMarkEditor(el: MarkEditorElements, options: MarkEditorOpti
   }
 
   function clearAll() {
-    if ((s as Session).saving) return;
+    if ((s as Session).saving || (s as Session).gesture) return;
     commitText();
     const e = s as Session;
     if (!e.marks.length) return;

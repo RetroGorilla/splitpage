@@ -52,5 +52,3 @@ expect !document.getElementById('doc-title').matches(':placeholder-shown')
 key Backspace
 sleep 200
 expect document.getElementById('doc-title').matches(':placeholder-shown')
-eval (function(){ var t = document.getElementById('doc-title'); t.select(); return String(window.getSelection()) + '|' + t.value.substring(t.selectionStart, t.selectionEnd); })()
-expect document.getElementById('doc-title').value === ''

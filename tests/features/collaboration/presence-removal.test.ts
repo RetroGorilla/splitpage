@@ -5,7 +5,7 @@ import { mountPresenceView } from "../../../src/features/collaboration/presence.
 import { cssAttr } from "../../../src/features/common/dom.ts";
 import { mountCellReach } from "../../../src/features/editing/cell-reach.ts";
 import { fakePresenceView } from "../fakes.ts";
-import { viewHarness } from "../view-harness.ts";
+import { installViewGlobals, viewHarness } from "../view-harness.ts";
 
 function subscribers<T>() {
   const listeners = new Set<(value: T) => void>();
@@ -21,16 +21,7 @@ function subscribers<T>() {
 
 function editor(t: TestContext) {
   const { window, document, el } = viewHarness();
-  const original = Object.getOwnPropertyDescriptors(globalThis);
-  Object.assign(globalThis, { window, document, CSS: { escape: cssAttr } });
-  t.after(() => {
-    for (const key of ["window", "document", "CSS"] as const) {
-      const descriptor = original[key];
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-    window.close();
-  });
+  installViewGlobals(t, { window, document }, cssAttr);
   t.mock.timers.enable({ apis: ["setTimeout"] });
   el("rows").innerHTML = ["A", "B", "C"].map(beat =>
     `<div class="row"><div class="cell"><div class="field-wrap"><div class="cell-editable" tabindex="0" data-id="${beat}" data-field="audioText">Beat ${beat}</div></div></div></div>`).join("");

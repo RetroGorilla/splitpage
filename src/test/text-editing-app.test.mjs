@@ -5,6 +5,7 @@ import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { saveChanges, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { caretAt, clip, input, lastText, pressKey as key, selectAll, typeChar } from "./_cell-dom.mjs";
 
 window.Element.prototype.scrollBy = function () {};
 window.Element.prototype.scrollIntoView = function () {};
@@ -64,22 +65,6 @@ const row = (id) => currentDocument().rows.find((r) => r.id === id);
 const cellOf = (id, field, root) => document.querySelector((root || "#rows") + ' .cell-editable[data-id="' + id + '"][data-field="' + field + '"]');
 const anchors = () => currentDocument().comments.map((c) => [c.id, c.rowId, c.field]);
 
-function lastText(el) {
-  const walker = document.createTreeWalker(el, 4);
-  let last = null;
-  while (walker.nextNode()) last = walker.currentNode;
-  return last;
-}
-
-function caretAt(node, offset) {
-  const r = document.createRange();
-  r.setStart(node, offset);
-  r.collapse(true);
-  const sel = window.getSelection();
-  sel.removeAllRanges();
-  sel.addRange(r);
-}
-
 function caretTextOffset(el) {
   const sel = window.getSelection();
   if (!sel.rangeCount) return null;
@@ -91,40 +76,12 @@ function caretTextOffset(el) {
   return pre.toString().split(ZW).join("").length;
 }
 
-function input(el, data, extra) {
-  el.dispatchEvent(new window.InputEvent("input", Object.assign({ bubbles: true, inputType: "insertText", data }, extra || {})));
-}
-
-function typeChar(el, ch, extra) {
-  (el.matches(".wr-beat") ? document.getElementById("writer-doc") : el).focus();
-  const node = lastText(el);
-  node.data += ch;
-  caretAt(node, node.data.length);
-  input(el, ch, extra);
-}
-
 async function typeWord(el, text, gap) {
   for (const ch of text) {
     clock += gap;
     typeChar(el, ch);
     await settle();
   }
-}
-
-function key(el, name, mods) {
-  const ev = new window.KeyboardEvent("keydown", Object.assign({ key: name, bubbles: true, cancelable: true }, mods || {}));
-  el.dispatchEvent(ev);
-  return ev;
-}
-
-function clip(type, el, data) {
-  const store = Object.assign({}, data || {});
-  const ev = new window.Event(type, { bubbles: true, cancelable: true });
-  Object.defineProperty(ev, "clipboardData", {
-    value: { getData: (t) => store[t] || "", setData: (t, v) => { store[t] = v; }, files: [], types: Object.keys(store) }
-  });
-  el.dispatchEvent(ev);
-  return store;
 }
 
 function selectText(el, from, to) {
@@ -348,14 +305,6 @@ function record(run) {
   const top = lastUndoEntry();
   const steps = top && top !== top0 ? top.steps.map((s) => s.op + ":" + (s.op === "rowField" ? s.rowId + "." + s.key : s.op === "docField" ? s.key : s.row ? s.row.id : "")) : [];
   return { seq, render, undo: undoSizes().undo - undo0, steps };
-}
-
-function selectAll(el) {
-  const r = document.createRange();
-  r.selectNodeContents(el);
-  const sel = window.getSelection();
-  sel.removeAllRanges();
-  sel.addRange(r);
 }
 
 const para = (id) => document.querySelector('#writer-doc .wr-beat[data-id="' + id + '"]');

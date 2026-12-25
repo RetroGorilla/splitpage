@@ -4,6 +4,7 @@ import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { saveChanges, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { selectAll } from "./_cell-dom.mjs";
 
 window.Element.prototype.scrollBy = function () {};
 window.Element.prototype.scrollIntoView = function () {};
@@ -100,14 +101,6 @@ function selectText(el, from, to) {
   const r = document.createRange();
   r.setStart(start[0], start[1]);
   r.setEnd(end[0], end[1]);
-  const sel = window.getSelection();
-  sel.removeAllRanges();
-  sel.addRange(r);
-}
-
-function selectAll(el) {
-  const r = document.createRange();
-  r.selectNodeContents(el);
   const sel = window.getSelection();
   sel.removeAllRanges();
   sel.addRange(r);

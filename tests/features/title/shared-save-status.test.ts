@@ -339,6 +339,27 @@ test("save failure, access removed, and merge-too-large banners open, dismiss, r
   }
 });
 
+test("dismissing a banner in Writer puts focus on the Shared button, not on the status in Writer's hidden bar", () => {
+  Reflect.set(globalThis, "SPLITPAGE_COLLAB_UI", true);
+  const h = setup();
+  try {
+    const pill = h.document.createElement("button");
+    pill.id = "shared-pill";
+    h.document.body.append(pill);
+    h.collab.enter({ relay: { connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false } });
+    h.el("writer").hidden = false;
+    h.banners.sync();
+    h.collab.setRefusal("invitation-revoked");
+    const dismiss = h.el("collab-access-dismiss");
+    dismiss.focus();
+    h.fire(dismiss, "click");
+    assert.equal(h.document.activeElement, pill);
+  } finally {
+    h.cleanup();
+    Reflect.deleteProperty(globalThis, "SPLITPAGE_COLLAB_UI");
+  }
+});
+
 test("entering shared mode hides any stale standalone save-error banner and derived view deduplicates unchanged repaints", () => {
   const h = setup();
   try {

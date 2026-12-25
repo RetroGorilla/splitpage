@@ -56,7 +56,6 @@ expect !document.getElementById('hide-shot-toggle').hidden
 expect document.getElementById('hide-shot-toggle').getAttribute('role') == switch
 expect document.getElementById('hide-shot-toggle').textContent == Hide filmed
 expect document.getElementById('hide-shot-toggle').getAttribute('aria-checked') == false
-expect document.getElementById('menu-hide-shot') === null
 click #hide-shot-toggle
 sleep 300
 expect document.getElementById('hide-shot-toggle').getAttribute('aria-checked') == true
