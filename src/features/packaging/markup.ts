@@ -4,6 +4,7 @@ import { createMarkEditor, drawMarks } from "../common/mark-editor.ts";
 import type { MarkEditor, MarkToolMemory } from "../common/mark-editor.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { boxName, showStored, startTyping, touched } from "../common/open-boxes.ts";
+import { loadMarkupPicture } from "./markup-picture.ts";
 import { markupWindow } from "./markup-window.ts";
 import { forgetNote, noteToSave, unwrittenNote } from "../common/same-box.ts";
 import { letterFor } from "./parts.ts";
@@ -27,6 +28,7 @@ interface MarkupSession {
   readonly person: string;
   armed: boolean;
   armTimer: ReturnType<typeof setTimeout> | null;
+  stopPicture: (() => void) | null;
   readonly returnFocus: Element | null;
 }
 
@@ -89,13 +91,13 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     if (!ed) return;
     const back = ed.returnFocus;
     if (ed.armTimer) clearTimeout(ed.armTimer);
+    ed.stopPicture?.();
     ed = null;
     pointers.clear();
     labelsPending = false;
     ink.close();
     modal.hidden = true;
     disarm();
-    img.onload = img.onerror = null;
     img.removeAttribute("src");
     if (back instanceof window.HTMLElement && back.isConnected && back !== document.body) back.focus({ preventScroll: true });
   }
@@ -170,7 +172,7 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     if (ed || !thumb) return;
     const person = ports.person();
     const mine = thumb.layers[layerKey(person)];
-    ed = { id, owner: ports.ownership.capture(), restoredAt: ports.collaboration.snapshot().restoredSequence, person, armed: false, armTimer: null, returnFocus: document.activeElement };
+    ed = { id, owner: ports.ownership.capture(), restoredAt: ports.collaboration.snapshot().restoredSequence, person, armed: false, armTimer: null, stopPicture: null, returnFocus: document.activeElement };
     ink.open(mine ? mine.marks : []);
     showLabels(thumb, index, person);
     note.defaultValue = note.value = thumb.note;
@@ -184,30 +186,20 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     ink.focusTool();
     const session = ed;
     const sha = thumb.imageRef.sha256;
-    ports.pictures.ensureBytes([sha]).then(function (missing) {
-      if (ed !== session) return;
-      const url = missing.length ? null : ports.pictures.urlFor(sha);
-      if (!url) {
-        close();
-        ports.notices.show("This thumbnail’s picture isn’t available here, so it can’t be marked up right now.", "warn");
-        return;
-      }
-      img.onload = function () {
-        img.onload = img.onerror = null;
-        if (ed !== session) return;
+    session.stopPicture = loadMarkupPicture(ports, sha, {
+      img,
+      note,
+      loaded: function () {
         frame.style.visibility = "";
         ink.setStatus("");
         ink.ready();
         paintOthers();
         ink.fontsReady().then(function () { if (ed === session) { ink.redraw(); paintOthers(); } });
-      };
-      img.onerror = function () {
-        img.onload = img.onerror = null;
-        if (ed !== session) return;
+      },
+      failed: function (why) {
         close();
-        ports.notices.show("This thumbnail’s picture couldn’t be opened for marking up.", "warn");
-      };
-      img.src = url;
+        ports.notices.show(why, "warn");
+      }
     });
   }
 
