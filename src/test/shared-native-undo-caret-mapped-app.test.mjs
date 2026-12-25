@@ -2,8 +2,8 @@ import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { send, written } from "./_shared-writer.mjs";
 import { trackGlobalListeners } from "./_global-listener-inventory.mjs";
-import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { beatPos } from "../core/flow/flow.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
@@ -31,15 +31,6 @@ const flush = () => window.dispatchEvent(new window.Event("pagehide"));
 const app = () => currentDocument();
 const rowsOf = doc => doc.rows.map(({ id, audioText, visualText }) => [id, audioText, visualText]);
 const plainText = node => node.textContent.replace(/\u200b/g, "");
-
-function written(result) {
-  assert.equal(result.kind, "written");
-  return result;
-}
-
-function send(from, to) {
-  assert.equal(applyNativePeerUpdate(to, from.encodeState()), true);
-}
 
 function exchange(f) {
   send(f.peer, f.native);

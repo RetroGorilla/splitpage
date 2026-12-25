@@ -5,7 +5,7 @@ import { adoptReplacement, onSessionChange } from "../bootstrap/wiring/session-o
 import { updateTagGhost } from "../features/tags/production-tags.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
-import { leaveToStandby } from "../../tests/bootstrap/native-entry-switch-support.ts";
+import { cleanSession } from "./_native-input.mjs";
 import { paintWriterForScreen, repaintWriterAfterPublish, writerControls } from "../bootstrap/wiring/writer.ts";
 import { onPainted } from "../features/rows/render.ts";
 import { setTimeout as delay } from "node:timers/promises";
@@ -17,10 +17,6 @@ await bootApp();
 after(closeApp);
 
 const hook = window.__sharedTest;
-
-function cleanSession() {
-  leaveToStandby(() => hook.leave());
-}
 
 async function openSharedWriter(t, rows = [
   { id: "r1", audioText: "Hello", visualText: "Look" }, { id: "r2", audioText: "There", visualText: "" }

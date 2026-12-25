@@ -1,19 +1,16 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp, need } from "./_app-boot.mjs";
+import { sharedAppPorts } from "./_shared-app-ports.mjs";
 import { openSolo } from "./_solo-format4.mjs";
-import { migrateRows } from "../bootstrap/document-ports.ts";
 import { fromHtml } from "../bootstrap/richtext.ts";
 import { tagPlaceName } from "../core/document/tags.ts";
-import { currentCapabilities, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { enterSharedSession, leaveRunningSharedSession, nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 import { createNativeEditorRecords } from "../bootstrap/wiring/native-shared-records.ts";
 import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
-import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
-import { notices } from "../bootstrap/wiring/ports/effects.ts";
-import { openingStatus } from "../bootstrap/wiring/ports/transitions.ts";
 import { closeWorkspace, openWorkspace, openWorkspaceInspector } from "../bootstrap/wiring/ports/workspace.ts";
 import { registryKey } from "../core/document/tags.ts";
 import { openProductionPanel } from "../features/tags/panels.ts";
@@ -34,15 +31,7 @@ const source = (cat = "vfx") => ({
 });
 
 async function share(t) {
-  const capabilities = currentCapabilities(), errors = [];
-  let serial = 0;
-  const ports = {
-    opening: openingStatus, commandRefused: sharedCommandRefusalNotice(notices), refusal: () => null, settle: () => {}, detach: () => {},
-    bindings: { enter: () => {}, settle: () => null, leave: () => {} },
-    common: { edit: capabilities.edit, comment: capabilities.edit }, standalone: capabilities, migrate: migrateRows,
-    docId: () => "d" + String(++serial).padStart(32, "0"), editor: () => "Editor", structure: { cells: fromHtml },
-    report: error => errors.push(error), timers: { now: Date.now, start: setTimeout, stop: clearTimeout }, now: Date.now
-  };
+  const { ports, errors } = sharedAppPorts();
   assert.deepEqual(await enterSharedSession(ports, (doc, failed) => openNativeEditor(ports, doc, failed).backend), { ok: true });
   t.after(() => {
     closeWorkspace();

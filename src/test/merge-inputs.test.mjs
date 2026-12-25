@@ -1,13 +1,10 @@
 import "./_dom.mjs";
-import "./_preferences-started.mjs";
+import { saveAuthorName } from "./_preferences-started.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { mergeStates } from "../bootstrap/wiring/document-merge.ts";
 import "./_merge-started.mjs";
 
-import { saveAuthorName as saveAuthorNameWith } from "../application/comment-author.ts";
-import { preferences as commentPreferences } from "../bootstrap/wiring/preferences-owner.ts";
-function saveAuthorName(name) { saveAuthorNameWith(commentPreferences(), name); }
 import { deepFreeze } from "../core/document/freeze.ts";
 import { freezeClockAndRandom, jsonCopy } from "./golden-helpers.mjs";
 import { mergeCorpus, mergeGoldenInputs } from "./_merge-corpus.mjs";

@@ -1,7 +1,7 @@
 import "./_dom.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createHash } from "node:crypto";
+import { DOC_A, DOC_B, DOC_C, body, ids, meta, sha } from "./_history-fixtures.mjs";
 import { IDBFactory, IDBObjectStore } from "fake-indexeddb";
 import { createMemoryHistoryTestBackend, createIdbHistoryTestBackend } from "../adapters/storage/history-backend-testing.ts";
 import { createHistoryStore } from "../../shared/history-store.ts";
@@ -11,18 +11,6 @@ import {
   HISTORY_IDB_VERSION,
   hashText
 } from "../adapters/storage/03c-history-idb.ts";
-
-const DOC_A = "d" + "a".repeat(32);
-const DOC_B = "d" + "b".repeat(32);
-const DOC_C = "d" + "c".repeat(32);
-
-const sha = (text) => createHash("sha256").update(text, "utf8").digest("hex");
-const meta = (id, atMs, over = {}) => ({ id, atMs, label: "L " + id, title: "T", ...over });
-const body = (tag, pad = 0) => JSON.stringify({ rows: [], tag, pad: "x".repeat(pad) });
-
-async function ids(store, docId) {
-  return (await store.list(docId)).entries.map((m) => m.id);
-}
 
 function req(r) {
   return new Promise((resolve, reject) => {

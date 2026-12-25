@@ -1,4 +1,5 @@
 import test from "node:test";
+import zlib from "node:zlib";
 
 const CASE_TIMEOUT = Number(process.env.SPLITPAGE_M4_CASE_TIMEOUT_MS) || 20000;
 
@@ -252,6 +253,29 @@ export function createHeldDesktop(backend, ports) {
     arrivedAt: function (op, count) { return gates.arrived("desktop." + op, count); },
     releaseOp: function (op) { gates.release("desktop." + op); }
   };
+}
+
+export function pngDataUrl(red, green, blue) {
+  const chunk = (type, data) => {
+    const length = Buffer.alloc(4);
+    length.writeUInt32BE(data.length);
+    const body = Buffer.concat([Buffer.from(type), data]);
+    const crc = Buffer.alloc(4);
+    crc.writeUInt32BE(zlib.crc32(body));
+    return Buffer.concat([length, body, crc]);
+  };
+  const header = Buffer.alloc(13);
+  header.writeUInt32BE(1, 0);
+  header.writeUInt32BE(1, 4);
+  header[8] = 8;
+  header[9] = 2;
+  const png = Buffer.concat([
+    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
+    chunk("IHDR", header),
+    chunk("IDAT", zlib.deflateSync(Buffer.from([0, red, green, blue]))),
+    chunk("IEND", Buffer.alloc(0))
+  ]);
+  return "data:image/png;base64," + png.toString("base64");
 }
 
 export function createHeldImageDecode(ports) {

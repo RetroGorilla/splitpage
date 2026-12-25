@@ -2,6 +2,7 @@ import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { send, written } from "./_shared-writer.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { adoptReplacement, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { enterSharedSession, leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
@@ -32,15 +33,6 @@ const discarded = "native-removed-typing";
 const tick = () => Promise.resolve();
 const text = node => node.textContent.replace(/\u200b/g, "");
 const shape = doc => doc.rows.map(({ id, audioText, visualText }) => [id, audioText, visualText]);
-
-function written(result) {
-  assert.equal(result.kind, "written");
-  return result;
-}
-
-function send(from, to) {
-  assert.equal(applyNativePeerUpdate(to, from.encodeState()), true);
-}
 
 function clone(native, t) {
   const peer = openNativeSession({ kind: "state", state: native.encodeState() }, { actor: "Peer", sanitize: sanitizeHtml });

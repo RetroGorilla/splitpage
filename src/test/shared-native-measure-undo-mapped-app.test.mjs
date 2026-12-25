@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { encodeStateAsUpdate, encodeStateVector } from "yjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { written } from "./_shared-writer.mjs";
 import { trackGlobalListeners } from "./_global-listener-inventory.mjs";
 import { sharedUndoRoute, undoOwner } from "../bootstrap/wiring/undo.ts";
 import { adoptReplacement, currentDocument, onSessionChange, sharedSession } from "../bootstrap/wiring/session-owner.ts";
@@ -143,11 +144,6 @@ async function agreed(expected) {
   assert.deepEqual(snapshot(app), expected, "editor");
   assert.deepEqual(snapshot(peer), expected, "peer");
   assert.deepEqual(app, peer);
-}
-
-function written(result) {
-  assert.equal(result.kind, "written");
-  return result;
 }
 
 function type(native, beatId, offset, text) {

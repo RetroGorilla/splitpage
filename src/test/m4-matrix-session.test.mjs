@@ -65,9 +65,8 @@ const { PERSON_COLORS } = await import("../core/document/person-colors.ts");
 const { preferences } = await import("../bootstrap/wiring/preferences-owner.ts");
 
 import { saveAuthorName as saveAuthorNameWith } from "../application/comment-author.ts";
-import { preferences as commentPreferences } from "../bootstrap/wiring/preferences-owner.ts";
 const flushEdits = () => undoOwner().flush();
-function saveAuthorName(name) { saveAuthorNameWith(commentPreferences(), name); }
+function saveAuthorName(name) { saveAuthorNameWith(preferences(), name); }
 const { beatStatusCommand } = await import("../application/commands/beat-status.ts");
 const { startNewScript } = await import("../bootstrap/wiring/file-menu-controls.ts");
 const { parseProjectFileState } = await import("../adapters/formats/project-file.ts");

@@ -4,7 +4,7 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import { convertJoinHead } from "../adapters/collab/native/convert-joins.ts";
 import { seed } from "../../tests/adapters/collab/native/restore-harness.ts";
 import { trackGlobalListeners } from "./_global-listener-inventory.mjs";
-import { agree, caret, enter as enterWriter, root, send, shape as scriptShape, standalone as standaloneWriter }
+import { agree, caret, enter as enterWriter, root, send, shape as scriptShape, standalone as standaloneWriter, written }
   from "./_shared-writer.mjs";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { archiveAt } from "../core/document/archive.ts";
@@ -54,11 +54,6 @@ const shape = doc => scriptShape(doc, ["comments", "productionTags", "brollShots
 function assertJoined(shared, standalone) {
   assert.deepEqual(standalone.comments.map(comment => comment.rowId), ["r1"]);
   assert.deepEqual(shared, standalone);
-}
-
-function written(result) {
-  assert.equal(result.kind, "written");
-  return result;
 }
 
 function keydown(target, key, modifiers = {}) {

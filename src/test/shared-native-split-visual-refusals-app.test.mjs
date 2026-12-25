@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { compose, startPreedit, typePQ } from "./_split-peer.mjs";
 import { trackGlobalListeners } from "./_global-listener-inventory.mjs";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
@@ -64,27 +65,6 @@ function input(node, inputType, data = null) {
   return event;
 }
 
-function compose(node, stage, data = "") {
-  node.dispatchEvent(new window.CompositionEvent("composition" + stage, { bubbles: true, data }));
-}
-
-function preview(node) {
-  compose(node, "start");
-  compose(node, "update", "X");
-  const range = document.getSelection().getRangeAt(0);
-  const before = new window.InputEvent("beforeinput", {
-    bubbles: true, cancelable: false, inputType: "insertCompositionText", data: "X", isComposing: true
-  });
-  Object.defineProperty(before, "getTargetRanges", { value: () => [range.cloneRange()] });
-  assert.equal(node.dispatchEvent(before), true);
-  const inserted = document.createTextNode("X");
-  range.insertNode(inserted);
-  document.getSelection().collapse(inserted, 1);
-  node.dispatchEvent(new window.InputEvent("input", {
-    bubbles: true, inputType: "insertCompositionText", data: "X", isComposing: true
-  }));
-}
-
 function dispatch(route, target, accesses) {
   if (route.type === "beforeinput") return input(target, route.inputType);
   const event = route.type === "keydown"
@@ -117,14 +97,7 @@ async function enter(order, mention, up) {
   const native = await enterNativeShared(ports);
   writer.closeWriter();
   const peer = openNativeSession({ kind: "state", state: native.encodeState() }, { actor: "Peer" });
-  const packets = [];
-  const unsubscribe = peer.subscribeLocalUpdates(bytes => packets.push(bytes));
-  for (const [offset, letter] of [[0, "P"], [1, "Q"]]) {
-    const at = peer.commands.anchorText({ beat: "r2", cell: "narration" }, offset);
-    assert.equal(at.kind, "anchored");
-    assert.equal(peer.commands.typeText(at.range, letter, {}).kind, "written");
-  }
-  unsubscribe();
+  const packets = typePQ(peer);
   assert.equal(packets.length, 2);
   for (const bytes of order === "reverse" ? packets.toReversed() : packets) {
     assert.equal(applyNativePeerUpdate(native, bytes), true);
@@ -283,7 +256,7 @@ for (const order of ["forward", "reverse"]) {
           assert.equal(document.getElementById("who-list").hidden, false);
         }
         place(node, state === "selection" ? 2 : 3, state === "selection" ? 4 : 3);
-        if (state === "composition") preview(node);
+        if (state === "composition") startPreedit(node, "X");
         if (state === "typed") {
           assert.equal(input(node, "insertText", "X").defaultPrevented, true);
           await tick();

@@ -7,8 +7,7 @@ import { currentDocument, projectedSession } from "../bootstrap/wiring/session-o
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { after } from "node:test";
 import assert from "node:assert/strict";
-import zlib from "node:zlib";
-import { createHeldFetch, createHeldImageDecode, rightToday } from "./_m4-matrix.mjs";
+import { createHeldFetch, createHeldImageDecode, pngDataUrl, rightToday } from "./_m4-matrix.mjs";
 import { unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 
 window.Element.prototype.scrollBy = function () {};
@@ -33,29 +32,6 @@ const { openDocument } = await import("../bootstrap/wiring/transition-owners.ts"
 const { pictures } = await import("../bootstrap/wiring/ports/pictures.ts");
 
 const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
-function pngDataUrl(red, green, blue) {
-  const chunk = (type, data) => {
-    const length = Buffer.alloc(4);
-    length.writeUInt32BE(data.length);
-    const body = Buffer.concat([Buffer.from(type), data]);
-    const crc = Buffer.alloc(4);
-    crc.writeUInt32BE(zlib.crc32(body));
-    return Buffer.concat([length, body, crc]);
-  };
-  const header = Buffer.alloc(13);
-  header.writeUInt32BE(1, 0);
-  header.writeUInt32BE(1, 4);
-  header[8] = 8;
-  header[9] = 2;
-  const png = Buffer.concat([
-    Buffer.from([137, 80, 78, 71, 13, 10, 26, 10]),
-    chunk("IHDR", header),
-    chunk("IDAT", zlib.deflateSync(Buffer.from([0, red, green, blue]))),
-    chunk("IEND", Buffer.alloc(0))
-  ]);
-  return "data:image/png;base64," + png.toString("base64");
-}
-
 const session = liveSession();
 const decode = createHeldImageDecode({ dataUrl: PNG, encodedDataUrl: pngDataUrl(229, 56, 59) });
 const uninstallDecode = decode.install();

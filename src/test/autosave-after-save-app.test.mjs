@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, mock, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
+import { autosaveTurns as turns, wait } from "./_save-turns.mjs";
 import { openSolo, splitCell, typeAt } from "./_solo-format4.mjs";
 import { restoreDesktop, useDesktopForTest } from "../adapters/desktop/desktop-port.ts";
 import { makeFakeDesktopBackend } from "../adapters/desktop/fake-desktop.ts";
@@ -10,7 +11,7 @@ import { migrateRows } from "../bootstrap/document-ports.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
 import { currentHome, setHome } from "../bootstrap/wiring/location-owner.ts";
-import { autoSavePolicy, fileConflicts, requestSave, resumeAutoSave, saveBusy, saveDoc, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { autoSavePolicy, fileConflicts, requestSave, resumeAutoSave, saveDoc, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { appActions } from "../bootstrap/wiring/ports/actions.ts";
 
@@ -32,18 +33,6 @@ const source = (title) => ({
 const newFile = (name) => createHeldFileHandle({ name, lastModified: 1000 });
 const written = (file) => JSON.parse(file.text()).rows[0].audioText;
 const type = (text) => typeAt(splitCell(currentDocument().rows[0].id), 0, text);
-
-async function turns(count = 60) {
-  for (let turn = 0; turn < count; turn++) await new Promise((resolve) => { setImmediate(resolve); });
-}
-
-async function wait(ms) {
-  for (let left = ms; left > 0; left -= 500) {
-    mock.timers.tick(Math.min(500, left));
-    await turns(20);
-    for (let turn = 0; turn < 50 && saveBusy(); turn++) await turns(1);
-  }
-}
 
 function untitled(t, format4, { autosave = true } = {}) {
   openSolo(t, source("A script"), { format4 });

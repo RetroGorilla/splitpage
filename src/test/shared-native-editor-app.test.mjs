@@ -20,7 +20,8 @@ import { openCommentsPanel } from "../features/comments/comments.ts";
 import { addGalleryPicture, moveGallerySlot, replaceGalleryPicture } from "../core/document/gallery.ts";
 import { enterSharedSession, nativeEditorActive, nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 import { bindNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
-import { leaveToStandby, nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
+import { nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
+import { beforeInput, cleanSession, compose } from "./_native-input.mjs";
 import { setTimeout as delay } from "node:timers/promises";
 import { Doc, encodeStateAsUpdate } from "yjs";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
@@ -35,15 +36,6 @@ const hook = window.__sharedTest;
 const cell = field => document.querySelector('#rows .cell-editable[data-id="r1"][data-field="' + field + '"]');
 const text = () => hook.read().app.rows[0].audioText;
 const flushed = () => delay(55);
-function cleanSession() {
-  leaveToStandby(() => hook.leave());
-}
-function beforeInput(target, inputType, data, extra = {}) {
-  const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType, data, ...extra });
-  target.dispatchEvent(event);
-  return event.defaultPrevented;
-}
-
 function deleteRange(target, from, to, direction = "Backward") {
   const range = document.createRange();
   range.setStart(target.firstChild, from);
@@ -56,12 +48,6 @@ function deleteRange(target, from, to, direction = "Backward") {
 
 function bound(run) {
   return Object.assign((...args) => run(...args), { withSelection: (_before, ...args) => ({ result: run(...args), recordAfter() {} }) });
-}
-
-function compose(target, type, data) {
-  const event = new window.CompositionEvent("composition" + type, { bubbles: true, cancelable: true, data });
-  target.dispatchEvent(event);
-  return event.defaultPrevented;
 }
 
 async function enter(t, rows = [{ id: "r1", audioText: "Hello", visualText: "Look" }]) {

@@ -4,6 +4,7 @@ import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
 import { openSolo, splitCell, textOf, typeAt } from "./_solo-format4.mjs";
+import { historyHolds, turns } from "./_save-turns.mjs";
 import { restoreDesktop, useDesktopForTest } from "../adapters/desktop/desktop-port.ts";
 import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
@@ -37,24 +38,9 @@ const bytesOf = (title, text, docId) => buildSplitpageFile(exportDocumentOf(migr
 const fileOf = (name, title, text) => createHeldFileHandle({ name, text: bytesOf(title, text), lastModified: 1000 });
 const written = (file) => JSON.parse(file.text()).rows[0].audioText;
 
-async function turns(count = 40) {
-  for (let round = 0; round < 2; round++) {
-    for (let turn = 0; turn < count; turn++) await new Promise((resolve) => { setImmediate(resolve); });
-    await window.__historyTest.idle();
-  }
-}
-
 const open = async (handle) => openDocument({ kind: "file", file: await handle.getFile(), handle, options: { silent: true } });
 const ctrlS = () => document.activeElement.dispatchEvent(new window.KeyboardEvent("keydown", { key: "s", code: "KeyS", ctrlKey: true, bubbles: true, cancelable: true }));
 const firstRow = () => currentDocument().rows[0].id;
-
-async function historyHolds(docId, text) {
-  for (const entry of (await historyOwner().listDocHistory(docId)).entries) {
-    const stored = await historyOwner().getHistorySnapshot({ docId, id: entry.id });
-    if (stored?.stateJson.includes(text)) return true;
-  }
-  return false;
-}
 
 async function opened(t, format4) {
   openSolo(t, source("Standby", "Standby."), { format4 });
@@ -270,11 +256,7 @@ for (const format4 of [false, true]) {
   });
 
   for (const fails of [false, true]) beat("joining a shared script writes the armed autosave to the file being left" + (fails ? ", or keeps the words when that fails" : ""), async (t) => {
-    openSolo(t, source("Standby", "Standby."), { format4 });
-    typeAt(splitCell("r1"), 0, "Shared. ");
-    assert.deepEqual(await window.__sharedTest.enter(), { ok: true });
-    const state = window.__sharedTest.snapshot();
-    assert.deepEqual(await window.__sharedTest.leave(), { ok: true });
+    const state = await sharedState(t, format4);
     const pilot = await opened(t, format4);
     const docId = currentDocument().docId;
     setAutoSaveEnabled(true);
@@ -294,11 +276,7 @@ for (const format4 of [false, true]) {
   });
 
   beat("joining a shared script during a slow save does not wait, and that file still gets the last words", async (t) => {
-    openSolo(t, source("Standby", "Standby."), { format4 });
-    typeAt(splitCell("r1"), 0, "Shared. ");
-    assert.deepEqual(await window.__sharedTest.enter(), { ok: true });
-    const state = window.__sharedTest.snapshot();
-    assert.deepEqual(await window.__sharedTest.leave(), { ok: true });
+    const state = await sharedState(t, format4);
     const { pilot, save } = await savingInPlace(t, format4);
     setAutoSaveEnabled(true);
     typeAt(splitCell("r1"), 0, "Typed later. ");

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { trackGlobalListeners } from "./_global-listener-inventory.mjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { send, written } from "./_shared-writer.mjs";
 import { menuItem } from "./_row-menu.mjs";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
@@ -54,19 +55,10 @@ const cells = doc => doc.rows.map(({ id, audioText, visualText }) => [id, audioT
 const text = node => node.textContent.replace(/\u200b/g, "");
 const flush = () => window.dispatchEvent(new window.Event("pagehide"));
 
-function written(result) {
-  assert.equal(result.kind, "written");
-  return result;
-}
-
 function openCopy(t, state, actor = "Peer") {
   const copy = openNativeSession({ kind: "state", state }, { actor, sanitize: sanitizeHtml });
   t.after(copy.close);
   return copy;
-}
-
-function send(from, to) {
-  assert.equal(applyNativePeerUpdate(to, from.encodeState()), true);
 }
 
 function delivery(to, order, ...updates) {

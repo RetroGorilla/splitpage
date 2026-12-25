@@ -12,6 +12,7 @@ import { startTestSession } from "./_session.mjs";
 import { appSessionDeps } from "./_app-session.mjs";
 import { loadTestDocument } from "./_document.mjs";
 import { prng as rng } from "./_paste-gen.mjs";
+import { clone, person, tag } from "./_crew-undo.mjs";
 const flushEdits = () => undoOwner().flush();
 const noteEdit = () => undoOwner().noteEdit();
 const redo = () => undoOwner().redo();
@@ -19,9 +20,6 @@ const undo = () => undoOwner().undo();
 
 startTestSession(appSessionDeps());
 
-const clone = (v) => JSON.parse(JSON.stringify(v));
-const person = (id, name) => ({ id, name });
-const tag = (id, name, owner) => ({ id, cat: "prop", name, owner: owner || "", notes: "", status: "needed" });
 const shot = (id, name, owner) => ({ id, name, owner: owner || "" });
 const ownerOf = (list, name) => (list.find((e) => e.name === name) || {}).owner;
 
