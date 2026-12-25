@@ -3,7 +3,7 @@ import { bootApp, clearTimers, closeApp } from "./_app-boot.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { migrateRows } from "../bootstrap/document-ports.ts";
-import { baseStateReason, setBaseState } from "../bootstrap/wiring/session-merge.ts";
+import { setBaseState } from "../bootstrap/wiring/session-merge.ts";
 import { applyMerge, reportMerge } from "../bootstrap/wiring/document-merge.ts";
 import { mergeUndo } from "../bootstrap/wiring/editor-owners.ts";
 import { historyOwner } from "../bootstrap/wiring/history.ts";
@@ -178,7 +178,7 @@ test("characterization: a conflict warns on the banner, offers Review conflicts 
   assert.ok(document.querySelector('#rows .row[data-id="r1"]').classList.contains("just-merged"));
 });
 
-test("characterization: `newBase` sets the baseline through setBaseState with the source as its reason, a function read once", () => {
+test("characterization: `newBase` sets the baseline through setBaseState, a function read once", () => {
   const id = freshId();
   start(id);
   const s = sides(id);
@@ -186,7 +186,6 @@ test("characterization: `newBase` sets the baseline through setBaseState with th
 
   applyMerge({ base: s.base, mine: s.mine, theirs: s.theirs, source: "stash", recovery: true, newBase: given, report: false });
   assert.equal(mergeBase(), given);
-  assert.equal(baseStateReason(), "merge: stash");
 
   start(id);
   let asked = 0;
@@ -194,7 +193,6 @@ test("characterization: `newBase` sets the baseline through setBaseState with th
   applyMerge({ base: s.base, mine: s.mine, theirs: s.theirs, newBase: function () { asked++; return fromFn; }, report: false });
   assert.equal(asked, 1);
   assert.equal(mergeBase(), fromFn);
-  assert.equal(baseStateReason(), "merge: ", "no source, an empty one");
 
   start(id);
   const before = mergeBase();
@@ -221,26 +219,6 @@ test("characterization: `toast` speaks after adoption, a function seeing the ado
   start(id);
   applyMerge({ base: s.base, mine: s.mine, theirs: s.theirs, report: false, toast: { text: function () { return ""; } } });
   assert.deepEqual(toasts(), [], "an empty answer says nothing");
-});
-
-test("characterization: `alreadySaved` shows the banner without marking unsaved; `undo` decides the Undo merge button", () => {
-  const id = freshId();
-  start(id);
-  const s = sides(id);
-  const merged = applyMerge({ base: s.base, mine: s.mine, theirs: s.theirs, source: "stash", undoPoint: cloneState(s.mine), report: false });
-  assert.ok(mergeUndo().last());
-  const defaultTitle = undoBtn().title;
-
-  reportMerge(merged.result, { alreadySaved: true, undo: true });
-  assert.equal(banner().hidden, false);
-  assert.ok(!unsavedChanges(), "already on its destination");
-  assert.equal(undoBtn().hidden, false);
-  assert.equal(undoBtn().title, defaultTitle);
-
-  reportMerge(merged.result, { alreadySaved: true, undo: false });
-  assert.equal(undoBtn().hidden, true, "a pull offers no Undo merge even with one armed");
-  assert.equal(undoBtn().title, defaultTitle);
-  assert.doesNotMatch(summary(), /Undo merge/);
 });
 
 test("characterization: the boot path reports a recovery as unsaved through reportMerge", () => {

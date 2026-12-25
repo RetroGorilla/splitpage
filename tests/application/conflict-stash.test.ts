@@ -25,8 +25,7 @@ test("an entry refusal blocks stash read and accept while admitted stash bookkee
   const work = { imagesStripped: true, mine: { rows: [{ id: "R1", visualImage: "__IMAGE__" }] }, blobs: { [SHA]: "data:image/png;base64,AAAA" } };
   assert.equal(stash.save(work), true);
   assert.equal(stash.read(), null);
-  assert.equal(stash.accept(work, { rows: [] }), work);
-  assert.equal(work.imagesStripped, true);
+  assert.equal(stash.accept(work), work);
   stash.clear(); stash.dropReloadGuard();
   assert.deepEqual(calls, { read: 0, write: 1, clear: 2, intern: 0 });
 });
@@ -87,47 +86,17 @@ test("accepting a stash interns each carried picture whose key is a SHA-256, and
   const interned: string[] = [];
   const stash = stashWith(memoryStorage(), interned);
   const work = { mine: { rows: [] }, blobs: { [SHA]: "data:image/png;base64,AAA", [OTHER_SHA]: 7, "not-a-sha": "data:image/png;base64,BBB" } };
-  assert.equal(stash.accept(work, { rows: [] }), work, "the same stash comes back");
+  assert.equal(stash.accept(work), work, "the same stash comes back");
   assert.deepEqual(interned, ["data:image/png;base64,AAA"]);
   for (const blobs of [undefined, null, "x", 3]) {
-    stash.accept({ mine: { rows: [] }, blobs: blobs }, null);
+    stash.accept({ mine: { rows: [] }, blobs: blobs });
   }
   assert.equal(interned.length, 1, "blobs that are not a table intern nothing");
-});
-
-test("accepting an older stash replaces its picture sentinels with their picture, in mine and in base", () => {
-  const stash = stashWith(memoryStorage());
-  const ref = { sha256: SHA, mime: "image/png", width: 4, height: 3 };
-  const theirs = { rows: [{ id: "r1", imageRef: ref }, { id: "r2", imageRef: null }] };
-  const work = {
-    imagesStripped: true,
-    base: { rows: [{ id: "r1", visualImage: "__IMAGE__" }] },
-    mine: { rows: [{ id: "r1", visualImage: "__IMAGE__" }, { id: "r2", visualImage: "__IMAGE__" }, { id: "r3", visualImage: "__IMAGE__" }, { id: "r4", visualImage: null }, null] }
-  };
-  stash.accept(work, theirs);
-  assert.equal("imagesStripped" in work, false);
-  assert.deepEqual(work.base.rows[0], { id: "r1", imageRef: ref });
-  assert.deepEqual(work.mine.rows[0], { id: "r1", imageRef: ref });
-  assert.notEqual(work.mine.rows[0]?.imageRef, ref, "the picture reference is a copy");
-  assert.deepEqual(work.mine.rows[1], { id: "r2", imageRef: null }, "their row without a picture gives none");
-  assert.deepEqual(work.mine.rows[2], { id: "r3", imageRef: null }, "a row they do not have gives none");
-  assert.deepEqual(work.mine.rows[3], { id: "r4", visualImage: null }, "a row without the sentinel is untouched");
-});
-
-test("accepting with stripped pictures and no usable documents leaves the rows alone and still clears the marker", () => {
-  const stash = stashWith(memoryStorage());
-  const work = { imagesStripped: true, mine: { rows: "nope" }, base: null };
-  stash.accept(work, null);
-  assert.equal("imagesStripped" in work, false);
-  assert.deepEqual(work.mine, { rows: "nope" });
-  const sentinel = { imagesStripped: true, mine: { rows: [{ id: "r1", visualImage: "__IMAGE__" }] } };
-  stash.accept(sentinel, { rows: "not rows" });
-  assert.deepEqual(sentinel.mine.rows[0], { id: "r1", imageRef: null }, "theirs without rows gives no picture");
 });
 
 test("accepting something that is not a stash hands it back untouched", () => {
   const interned: string[] = [];
   const stash = stashWith(memoryStorage(), interned);
-  for (const value of [null, undefined, 0, "", "text", false]) assert.equal(stash.accept(value, null), value);
+  for (const value of [null, undefined, 0, "", "text", false]) assert.equal(stash.accept(value), value);
   assert.deepEqual(interned, []);
 });

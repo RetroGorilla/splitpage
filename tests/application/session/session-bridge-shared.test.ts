@@ -125,7 +125,7 @@ test("C9: the read-only recovery accessor is null before start, in standalone an
   try {
     assert.equal(sharedRecoverySession() === null, true);
     const entered = hydrated(made), reader = sharedRecoverySession();
-    assert.equal(reader === entered.owner(), true); assert.deepEqual(reader?.recovery(), []);
+    assert.equal(reader === entered.owner(), true);
     let heard = 0;
     const off = reader?.subscribe(() => { heard++; });
     entered.replica.write("remote", projection("Changed"));

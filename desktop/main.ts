@@ -523,8 +523,7 @@ function buildDraftHeader(tab: DesktopMainTab, p: Record<string, unknown>) {
       fileName: filePath ? path.basename(filePath) : null,
       fileKind: DRAFT_FILE_KINDS.has(p.fileKind) ? p.fileKind as string : null,
       importName: draftScalarString(p.importName, DRAFT_NAME_MAX),
-      baseLastModified: draftFiniteNumber(p.baseLastModified),
-      baseSize: draftFiniteNumber(p.baseSize)
+      baseLastModified: draftFiniteNumber(p.baseLastModified)
     },
     placement: { windowKey: tab.windowId, index: index >= 0 ? index : 0, active: !!(w && w.activeTabId === tab.id) }
   };

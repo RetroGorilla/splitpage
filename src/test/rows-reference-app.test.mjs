@@ -1,13 +1,14 @@
 import assert from "node:assert/strict";
 import test, { after } from "node:test";
 import { deleteBeatCommand } from "../application/commands/rows.ts";
-import { joinBeatsCommand } from "../application/commands/split-join.ts";
+import { standaloneFlowCommand } from "../application/commands/flow.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
-import { inertBody, scriptCellOf } from "../bootstrap/richtext.ts";
 import { setHideShotBeats } from "../bootstrap/wiring/hide-shot.ts";
 import { moveRow } from "../bootstrap/wiring/rows.ts";
 import { currentDocument, liveSession, projectedSession, sessionStamps, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { sharedUndoRoute, undoOwner } from "../bootstrap/wiring/undo.ts";
+import { writerFlowPorts } from "../bootstrap/wiring/writer.ts";
+import { joinWithPrevious } from "../core/flow/flow.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 import { fillCellToolbar } from "../features/common/editable-cell.ts";
 import { bootApp, closeApp } from "./_app-boot.mjs";
@@ -195,9 +196,7 @@ function join() {
   if (projectedSession()) {
     key("r50", 0, "Backspace");
   } else {
-    const result = liveSession().run(joinBeatsCommand("r49", {
-      ...sessionStamps, cells: scriptCellOf, plainText: html => inertBody(html).textContent
-    }));
+    const result = liveSession().run(standaloneFlowCommand("flow-join", current => joinWithPrevious(current, "r50", writerFlowPorts), sessionStamps));
     assert.equal(result.kind, "applied");
   }
 }
