@@ -288,25 +288,6 @@ export function setLayerMarks(id: string, person: string, marks: unknown): Packa
   };
 }
 
-export function clearLayer(id: string, person: string): PackagingEdit {
-  return function (p) {
-    const t = thumbnailIn(p, id), key = layerKey(person);
-    if (!t || !layerShown(t, key)) return false;
-    t.cleared = Object.assign({}, t.cleared, { [key]: (t.layers[key] as PackagingLayer).rev });
-    return true;
-  };
-}
-
-export function unclearLayer(id: string, person: string): PackagingEdit {
-  return function (p) {
-    const t = thumbnailIn(p, id), key = layerKey(person);
-    if (!t || !key || !t.cleared || !Object.prototype.hasOwnProperty.call(t.cleared, key)) return false;
-    Reflect.deleteProperty(t.cleared, key);
-    if (!Object.keys(t.cleared).length) delete t.cleared;
-    return true;
-  };
-}
-
 export function addTitle(id: string, text: unknown): PackagingEdit {
   return function (p) {
     const clean = titleText(text);

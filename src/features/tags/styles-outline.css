@@ -217,11 +217,6 @@
 }
 .prep-film input {
   margin: 0;
-  width: 13px;
-  height: 13px;
-  accent-color: var(--status-have);
-}
-.prep-film input {
   appearance: none;
   width: 14px;
   height: 14px;
@@ -469,12 +464,6 @@
 .production-outline .prep-ready-fold { display:inline-flex; align-items:center; gap:4px; padding:7px 0; color:var(--text-dim); font-size:11px; }
 .prep-untagged {
   margin: 0;
-}
-#production-panel .prep-resource-detail .tag-entity-detail {
-  margin: 0;
-  padding: 4px 0;
-  background: transparent;
-  border: 0;
 }
 .prep-footage {
   border-top: 1px solid var(--border);

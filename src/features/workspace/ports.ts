@@ -35,9 +35,6 @@ export interface WorkspaceView {
   supportsSelect?: boolean;
   onExitSelect?: () => void;
   renderBulkBar?: (host: HTMLElement, ctx: { readonly exitSelect: () => void }) => void;
-  filterSummary?: () => string | null;
-  onOpenFilter?: (anchor: HTMLElement) => void;
-  onClearFilters?: () => void;
 }
 
 export interface WorkspaceShellPorts {

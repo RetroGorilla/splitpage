@@ -10,7 +10,6 @@
   .sidekick-tab[aria-selected="true"] { color: var(--text); font-weight: 700; cursor: default; }
   .sidekick-tab[aria-selected="true"]::after { content: ""; position: absolute; left: 0; right: 0; bottom: 0; height: 2px; background: var(--text); }
   .sidekick-tab:focus-visible { outline: 2px solid var(--focus-ring); outline-offset: -2px; }
-  .sidekick-tab .sidekick-comment-count[hidden] { display: none; }
   .sidekick-body { flex: 1 1 auto; min-height: 0; overflow-y: auto; padding: 0 0 var(--space-20); }
   .writer-flow-open #beat-panel { top: var(--writer-topbar-bottom, 52px); z-index: 145; width: min(var(--panel-width, 488px), 45vw); }
   @media (max-width: 760px) {

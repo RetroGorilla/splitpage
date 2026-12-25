@@ -403,18 +403,11 @@ export function walkSanitize(srcParent: Node, destParent: Node, ctx: SanitizeCon
       destParent.appendChild(anchorSpan);
       return;
     }
-    if (tag === "SPAN" && hasClass(el, "stage-dir")) {
-      const dirSpan = doc.createElement("span");
-      dirSpan.className = "stage-dir";
-      walkSanitize(el, dirSpan, ctx);
-      destParent.appendChild(dirSpan);
-      return;
-    }
-    if (tag === "SPAN" && hasClass(el, "audio-cue")) {
-      const cueSpan = doc.createElement("span");
-      cueSpan.className = "audio-cue";
-      walkSanitize(el, cueSpan, ctx);
-      destParent.appendChild(cueSpan);
+    if (tag === "SPAN" && (hasClass(el, "stage-dir") || hasClass(el, "audio-cue"))) {
+      const markSpan = doc.createElement("span");
+      markSpan.className = hasClass(el, "stage-dir") ? "stage-dir" : "audio-cue";
+      walkSanitize(el, markSpan, ctx);
+      destParent.appendChild(markSpan);
       return;
     }
     if (tag === "A") {

@@ -118,6 +118,18 @@ test("Word runs carry formatting; annotated, they carry the tag, comments and b-
   assert.deepEqual(toDocxRuns([T(NBSP)]), [{ ...base, text: " " }]);
 });
 
+test("Word runs keep every outer format on the pieces nested inside it", () => {
+  const base = { b: false, i: false, u: false, s: false, mark: false, href: null };
+  const every = { b: true, i: true, u: true, s: true, hl: true } as const;
+  const full = { b: true, i: true, u: true, s: true, mark: true };
+  const cell = [T("a", every), T("b", { ...every, href: "https://e.x/" }), T("c" + NBSP + "d" + NBSP + "e")];
+  assert.deepEqual(toDocxRuns(cell), [
+    { ...base, ...full, text: "a" },
+    { ...base, ...full, text: "b", href: "https://e.x/" },
+    { ...base, text: "c d e" }
+  ]);
+});
+
 test("nested labels export words once with the innermost tag colour", () => {
   const cell = [T("rain on ", { tag: "t:sound:Rain" }),
     T("umbrella", { tag: "t:sound:Rain", innerTags: ["t:prop:Umbrella"] })];

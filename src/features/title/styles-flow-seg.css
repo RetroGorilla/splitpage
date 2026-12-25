@@ -40,7 +40,6 @@
     font-variant-numeric: tabular-nums;
   }
   .flow-seg .btn.flow-step[aria-pressed="true"] .comments-badge { color: var(--text-dim); }
-  .flow-legacy[hidden] { display: none; }
   .flow-tools { display: inline-flex; align-items: center; gap: 10px; flex: none; }
   .flow-tools .hide-shot-switch { margin-left: 0; }
   body[data-flow-step]:not([data-flow-step="split"]) .flow-tools .hide-shot-switch { display: none; }

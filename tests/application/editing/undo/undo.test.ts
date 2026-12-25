@@ -3,6 +3,8 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createUndo } from "../../../../src/application/editing/undo/undo.ts";
 import type { UndoPorts } from "../../../../src/application/editing/undo/undo.ts";
+import { planSteps } from "../../../../src/application/editing/undo/history.ts";
+import type { UndoState } from "../../../../src/application/editing/undo/history.ts";
 import type { ValidatedDocument } from "../../../../src/core/document/validated.ts";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { cellRuns } from "../../../../src/test/_cell-runs.mjs";
@@ -385,5 +387,13 @@ test("a reported insertion inside a protected name or a surrogate pair never ove
     typeInto(doc(), to);
     owner.noteEdit(undefined, insertion);
     assert.equal(owner.last()?.insertionStart, undefined);
+  }
+});
+
+test("a changed document field with no list merger is not replayed, even one named like an object member", () => {
+  for (const key of ["toString", "constructor"]) {
+    const state = { rows: [], [key]: "changed" } as unknown as UndoState;
+    const planned = planSteps(cellRuns, state, [{ op: "docField", key, before: "was", after: "set" }]);
+    assert.deepEqual(planned, { ok: false, reason: "it has changed since" });
   }
 });

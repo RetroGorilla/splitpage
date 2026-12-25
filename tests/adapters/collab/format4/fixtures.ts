@@ -2,6 +2,56 @@ import assert from "node:assert/strict";
 import * as Y from "yjs";
 import * as f from "../../../../src/adapters/collab/format4/index.ts";
 import { openFormat4LiveSession } from "../../../../src/adapters/collab/format4/live-session.ts";
+import { allocate } from "../../../../src/adapters/collab/format4/commands.ts";
+import { beatKey, headingKey } from "../../../../src/adapters/collab/format4/order.ts";
+import { get, visible } from "../../../../src/adapters/collab/format4/reader.ts";
+import { partition, put, size } from "../../../../src/adapters/collab/format4/strand-spans.ts";
+import { structure } from "../../../../src/adapters/collab/format4/undo-guard.ts";
+
+const set = (s: f.Format4Session, key: string, value: unknown) => { s.roots.fields.set(key, value); };
+function rescue(s: f.Format4Session, id: string) {
+  if (get(s, beatKey(id), "removed")) set(s, beatKey(id) + "/removed", false);
+}
+
+export function assignVisual(s: f.Format4Session, id: string, from: number, to: number, label: string, newId: () => string) {
+  const slot = s.order.winner.get(beatKey(id)), row = f.readSingleBeat(s, id), spans = s.spans.get(id), length = size(spans);
+  assert(slot && row);
+  if (!from && to === length) return structure(s, () => {
+    const visual = s.roots.visuals.get(id);
+    assert(visual);
+    if (visual.length) visual.delete(0, visual.length);
+    put(visual, 0, label);
+    rescue(s, id);
+  });
+  const chosen = newId(), ids = [chosen], cuts: { offset: number; id: string }[] = [];
+  if (from) cuts.push({ offset: from, id: chosen });
+  if (to < length) {
+    const tail = from ? newId() : id;
+    if (from) ids.push(tail);
+    cuts.push({ offset: to, id: tail });
+  }
+  allocate(s, { index: slot.index + Number(from > 0) }, ids, false, slot);
+  return structure(s, () => {
+    partition(spans, from ? id : chosen, cuts);
+    if (!from && row.paraStart) {
+      set(s, beatKey(chosen) + "/paraStart", true);
+      set(s, beatKey(id) + "/paraStart", false);
+    }
+    const visual = s.roots.visuals.get(chosen);
+    assert(visual);
+    put(visual, 0, label);
+    for (const key of [id, ...ids]) rescue(s, key);
+  });
+}
+
+export function renameHeading(s: f.Format4Session, id: string, name: string) {
+  const heading = s.roots.headings.get(id);
+  if (!heading || !visible(s, headingKey(id)) || heading.toString() === name) return false;
+  return structure(s, () => {
+    heading.delete(0, heading.length);
+    put(heading, 0, name);
+  });
+}
 
 export function openLive(state: Uint8Array, client: number) {
   const session = openFormat4LiveSession({ kind: "state", state }, { actor: "Ann", sanitize: value => String(value), noticeJournal: true });

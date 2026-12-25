@@ -1,5 +1,6 @@
 import type { ViewFlags } from "./preferences/view-flags.ts";
 import type { TimerPort } from "./session/ports.ts";
+import { addListener } from "./listeners.ts";
 
 export const SHOT_HIDE_GRACE_MS = 1400;
 
@@ -168,11 +169,7 @@ export function createShotHiding(ports: ShotHidingPorts): ShotHiding {
       announce();
     },
     onHiding: function (listener: (elsewhere: boolean) => void): () => void {
-      listeners.push(listener);
-      return function () {
-        const at = listeners.indexOf(listener);
-        if (at !== -1) listeners.splice(at, 1);
-      };
+      return addListener(listeners, listener);
     },
     dispose: function (): void {
       Array.from(timers.keys()).forEach(stopTimer);

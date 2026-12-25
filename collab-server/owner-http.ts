@@ -352,14 +352,7 @@ export function ownerRequests(secret: string | undefined, limit: number, command
         return true;
       }
       if (script?.[1] && script[2] === "reset" && method === "POST") {
-        if (!isManager) {
-          const token = bearerToken(request);
-          if (!token) throw new RequestError(401);
-          const check = commands.authorizeOwner(script[1], token, false);
-          if (check === "unknown") throw new RequestError(401);
-          if (check === "forbidden") throw new RequestError(403);
-          if (check === "inactive") throw new RequestError(409);
-        }
+        ownerToken(script[1]);
         const issued = commands.resetGuests(script[1]);
         if (!issued) throw new RequestError(404);
         reply(200, issued);

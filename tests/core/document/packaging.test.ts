@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { MAX_MARKS } from "../../../src/core/document/gallery.ts";
 import {
   LAYER_REV_MAX, MAX_THUMBNAILS, STORED_THUMBNAILS_MAX, THUMBNAIL_NAME_MAX, THUMBNAIL_NOTE_MAX, TITLE_MAX,
-  clearLayer, editPackaging, layerShown, normalizePackaging, setLayerMarks, unclearLayer
+  editPackaging, layerShown, normalizePackaging, setLayerMarks
 } from "../../../src/core/document/packaging.ts";
 import type { Packaging } from "../../../src/core/document/packaging.ts";
 import { mergePackaging } from "../../../src/core/merge/packaging.ts";
@@ -348,8 +348,8 @@ test("commands: rename, note, favourite and reorder a thumbnail", () => {
   noop(h, renameThumbnailCommand("k9", "Nobody"));
 });
 
-test("commands: one person's layer, cleared and uncleared; a mark after a clear shows again", () => {
-  const h = opened({ thumbnails: [thumb("k1")] });
+test("commands: one person's layer; a mark after a stored clear shows again", () => {
+  let h = opened({ thumbnails: [thumb("k1")] });
   applies(h, setLayerMarksCommand("k1", "Ada", [pen()]));
   const layer = () => (packagingOf(h) as Packaging).thumbnails[0];
   assert.deepEqual(layer()?.layers, { ada: { by: "Ada", rev: 1, marks: [pen()] } });
@@ -357,27 +357,18 @@ test("commands: one person's layer, cleared and uncleared; a mark after a clear 
   applies(h, setLayerMarksCommand("k1", " ADA ", [pen(), pen(0.4)]));
   assert.equal(layer()?.layers.ada?.rev, 2);
   assert.equal(layer()?.layers.ada?.by, "ADA");
-  const cleared = editPackaging(packagingOf(h), clearLayer("k1", "Ada"))?.value as Packaging;
-  assert.deepEqual(cleared.thumbnails[0]?.cleared, { ada: 2 });
-  assert.equal(layerShown(cleared.thumbnails[0], "ada"), false);
-  assert.equal(editPackaging(cleared, clearLayer("k1", "Ada")), null);
-  assert.equal(editPackaging(cleared, clearLayer("k1", "Bo")), null);
-  const uncleared = editPackaging(cleared, unclearLayer("k1", "Ada"))?.value as Packaging;
-  assert.equal(uncleared.thumbnails[0]?.cleared, undefined);
-  assert.equal(editPackaging(uncleared, unclearLayer("k1", "Ada")), null);
-
-  const later = opened(cleared);
-  const again = () => (packagingOf(later) as Packaging).thumbnails[0];
-  applies(later, setLayerMarksCommand("k1", "Ada", [pen(0.7)]));
-  assert.equal(again()?.layers.ada?.rev, 3);
-  assert.equal(layerShown(again() as Packaging["thumbnails"][number], "ada"), true);
-  applies(later, setLayerMarksCommand("k1", "Ada", []));
-  assert.deepEqual(again()?.layers, {}, "erasing every mark removes the layer");
-  applies(later, setLayerMarksCommand("k1", "Ada", [pen()]));
-  assert.equal(again()?.layers.ada?.rev, 3, "a new layer starts above the stored clear");
-  assert.equal(layerShown(again() as Packaging["thumbnails"][number], "ada"), true);
-  noop(later, setLayerMarksCommand("k1", "", [pen()]));
-  noop(later, setLayerMarksCommand("k9", "Ada", [pen()]));
+  h = opened({ thumbnails: [{ ...layer(), cleared: { ada: 2 } }] });
+  assert.equal(layerShown(layer() as Packaging["thumbnails"][number], "ada"), false);
+  applies(h, setLayerMarksCommand("k1", "Ada", [pen(0.7)]));
+  assert.equal(layer()?.layers.ada?.rev, 3);
+  assert.equal(layerShown(layer() as Packaging["thumbnails"][number], "ada"), true);
+  applies(h, setLayerMarksCommand("k1", "Ada", []));
+  assert.deepEqual(layer()?.layers, {}, "erasing every mark removes the layer");
+  applies(h, setLayerMarksCommand("k1", "Ada", [pen()]));
+  assert.equal(layer()?.layers.ada?.rev, 3, "a new layer starts above the stored clear");
+  assert.equal(layerShown(layer() as Packaging["thumbnails"][number], "ada"), true);
+  noop(h, setLayerMarksCommand("k1", "", [pen()]));
+  noop(h, setLayerMarksCommand("k9", "Ada", [pen()]));
 });
 
 test("commands: titles are added, edited, reordered and removed; a blank or overlong one is refused or capped", () => {

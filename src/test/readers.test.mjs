@@ -3,10 +3,8 @@ import "./_dom.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { cellOf } from "../bootstrap/richtext.ts";
-import { toDocxRuns, toMarkdown, toPlainText } from "../core/text/projections.ts";
+import { toMarkdown, toPlainText } from "../core/text/projections.ts";
 import { htmlToMarkdown, inertBody, sanitizeHtml } from "../bootstrap/richtext.ts";
-
-import { htmlToRuns } from "../adapters/formats/html-runs.ts";
 import { htmlToPlainText } from "../bootstrap/plain-text.ts";
 import { prompterBeatHtml, trimPrompterCell } from "../features/prompter/prompter.ts";
 import { STORED, tagSpan } from "./_stored-cells.mjs";
@@ -22,29 +20,6 @@ test("plain text: where the model reads differently, by design (D7, §3)", () =>
   assert.equal(htmlToPlainText("a\nb"), "a\nb");
   assert.equal(toPlainText(cellOf("a\nb")), "a b");
   assert.equal(toPlainText(cellOf("a\u200Bb")), "ab");
-});
-
-function coalesce(runs) {
-  const out = [];
-  for (const r of runs) {
-    const last = out[out.length - 1];
-    const same = last && r.text !== "\n" && last.text !== "\n" &&
-      ["b", "i", "u", "s", "mark", "href"].every((k) => (last[k] || null) === (r[k] || null));
-    if (same) last.text += r.text; else out.push(Object.assign({}, r));
-  }
-  return out;
-}
-
-test("docx/pdf runs: the same text in the same formats as htmlToRuns, for every stored cell", () => {
-  let merged = 0;
-  for (const html of STORED) {
-    const before = htmlToRuns(html, inertBody);
-    const after = toDocxRuns(cellOf(html));
-    assert.deepEqual(coalesce(after), coalesce(before), html);
-    assert.ok(after.length <= before.length, html);
-    if (after.length !== before.length) merged++;
-  }
-  assert.ok(merged > 0, "the random cells do exercise neighbouring same-format elements");
 });
 
 function oldPrompterBeat(html) {

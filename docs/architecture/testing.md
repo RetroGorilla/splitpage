@@ -490,7 +490,8 @@ test in one area's folder does not cover another.
 without running anything.
 
 `--only <path-or-substring>` narrows a run to the discovered files whose path
-contains it (repeatable; `\` and `/` alike): `npm test -- --only
+contains it (several after one `--only`, or repeated; `\` and `/` alike; one
+that matches nothing is an error): `npm test -- --only
 src/test/formats`, `npm run test:all -- --only tools/test-comment-gate`.
 Discovery and its orphan, overlap and empty-group checks still run over
 everything, the selected files are listed, and the run says it is not the
@@ -691,12 +692,11 @@ plus a type-only brand keyed by an unexported `unique symbol`. Only
 `src/core/migrate.ts` produces it: `migrateRows` and `migrateDocument`, and
 through them `mergeStates`. `mergeStates`, `mergeStateFields`,
 `syncCommentAnchors`, `deriveProductionIndex`, `planRegistryHealing`,
-`planQuickAdd`, `brollEntries` and `planBrollAnchors` take only that type. The
+`planQuickAdd` and `brollEntries` take only that type. The
 brand changes no bytes; `checkJs` is off, so it constrains `.ts` callers only.
-`planBrollAnchorsInState` and `planBrollRecordsInState` are the unguarded bodies
-of `planBrollAnchors` and `planBrollRecords`. They take the rows and shots alone,
-for callers such as `nativeShotLinePlan` that plan on shared rows, not on a
-migrated document.
+`planBrollAnchorsInState` and `planBrollRecordsInState`, the unguarded body of
+`planBrollRecords`, take the rows and shots alone, for callers such as
+`nativeShotLinePlan` that plan on shared rows, not on a migrated document.
 
 A type carries the brand when the brand's property or its `unique symbol` key
 is reachable from it, directly or through an alias, a union, an intersection,
