@@ -17,6 +17,15 @@ import { countingIds } from "./merge/fakes.ts";
 export { countingIds };
 
 export type PortLog = string[];
+export type Doc = Record<string, unknown>;
+export type Item = Record<string, unknown>;
+
+export const REF_A = { sha256: "a".repeat(64), width: 4, height: 4, mime: "image/png" };
+export const REF_B = { sha256: "b".repeat(64), width: 4, height: 4, mime: "image/png" };
+
+export function list(doc: Doc, key: string): Item[] {
+  return doc[key] as Item[];
+}
 
 export type FakeMigration = {
   ports: MigratePorts;

@@ -47,6 +47,7 @@ import { inheritOpenedTags } from "../common/clipboard-tags.ts";
 import { pastedTagRemovalNotice, pastedTagWords } from "../../core/production/tag-rename.ts";
 import type { PastedTagRemoval } from "../../core/production/tag-rename.ts";
 import { flattenDirections } from "../../core/text/directions.ts";
+import { isSelectionField } from "../../core/text/selection.ts";
 import { autoLinkCell } from "../../core/text/links.ts";
 import { toHtml } from "../../core/text/html.ts";
 import {
@@ -267,10 +268,6 @@ function clipboardPorts(): ClipboardPorts {
 
 let cutNonce: string | null = null;
 
-function isTextField(field: string | null): field is "visualText" | "audioText" {
-  return field === "visualText" || field === "audioText";
-}
-
 function holdsDocument() {
   return (ports as CellClipboardPorts).document.read(function (doc) { return !!doc; });
 }
@@ -329,7 +326,7 @@ function outsideSelection(cellEl: Element) {
 export function copyFromCell(e: Pick<ClipboardEvent, "clipboardData" | "preventDefault">, cellEl: Element, cut: boolean) {
   const cd = e.clipboardData;
   const field = cellEl.getAttribute("data-field");
-  if (!cd || !holdsDocument() || !isTextField(field) || (ports as CellClipboardPorts).document.read(function (doc) { return rowIndexOf(doc, cellEl.getAttribute("data-id")); }) === -1) return false;
+  if (!cd || !holdsDocument() || !isSelectionField(field) || (ports as CellClipboardPorts).document.read(function (doc) { return rowIndexOf(doc, cellEl.getAttribute("data-id")); }) === -1) return false;
   const html = liveCellHtml(cellEl);
   if (/<img|video-embed-card/.test(html)) return false;
   const sel = (ports as CellClipboardPorts).selection(cellEl);

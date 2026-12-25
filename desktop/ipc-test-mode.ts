@@ -4,7 +4,7 @@ import type * as Electron from "electron";
 import type { EventEmitter } from "node:events";
 import type { createDraftStore } from "./drafts.ts";
 
-import type { DesktopIpcArgs, DesktopWireTestShellResult } from "../shared/desktop-contract.d.ts";
+import type { DesktopWireTestShellResult } from "../shared/desktop-contract.d.ts";
 
 import type { DesktopTestModeIpcDependencies, DesktopRegisterIpcGroup } from "./ipc-boundaries.d.ts";
 import type { TAB_OR_WINDOW_ID_RE as DesktopStateIdPattern } from "./desktop-state.ts";
@@ -15,8 +15,8 @@ type TestTargetTab = Extract<DesktopWireTestShellResult, { windows: unknown }>["
 
 function createTestModeIpc({
   testMode: TEST_MODE, app, BrowserWindow, Menu, contextMenus, tabOf, tabs, windowsById, requestCloseTab, draftStore,
-  draftsPreviousSession, chooseDuplicateLoser, createTab, activateTab,
-  createTabWindow, moveTabToWindow, liveWindows, testExternalOpens, testChromiumLaunches, testVideoOpens, testPathReveals,
+  draftsPreviousSession, createTab, activateTab,
+  createTabWindow, moveTabToWindow, liveWindows, testExternalOpens, testVideoOpens, testPathReveals,
   windowReveals, prompterShare, voiceHelperInstance
 }: DesktopTestModeIpcDependencies) {
   function registerTestModeIpc({ ipcHandle, ipcOn }: Parameters<DesktopRegisterIpcGroup>[0]) {
@@ -52,17 +52,6 @@ function createTestModeIpc({
 
       ipcOn("splitpage:test-crash-renderer", (event) => {
         event.sender.forcefullyCrashRenderer();
-      });
-
-      ipcHandle("splitpage:test-dup-loser", async (event, a, b) => {
-        const claim = (c: DesktopIpcArgs<"splitpage:test-dup-loser">[0]) => ({
-          docId: String((c && c.docId) || ""),
-          homeKey: String((c && c.homeKey) || ""),
-          seq: Number((c && c.seq) || 0)
-        });
-        const ca = claim(a), cb = claim(b);
-        const loser = chooseDuplicateLoser(ca, cb);
-        return loser === ca ? "a" : loser === cb ? "b" : null;
       });
 
       ipcHandle("splitpage:test-shell", async (event, op, args) => {
@@ -155,8 +144,6 @@ function createTestModeIpc({
             return true;
           case "externalOpens":
             return testExternalOpens.slice();
-          case "chromiumLaunches":
-            return testChromiumLaunches.slice();
           case "videoFileOpens":
             return testVideoOpens.slice();
           case "pathReveals":

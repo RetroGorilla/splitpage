@@ -17,7 +17,8 @@ import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration, pngDataUrl } from "../../core/migrate-ports.ts";
 import { once } from "node:events";
 import { Worker } from "node:worker_threads";
-import { RESTORE_DOC_ID, deferred, fireDue, harness, mount, restoreVersion, settle } from "./drafts-harness.ts";
+import { startDrafts as mount } from "../../../src/application/recovery/drafts.ts";
+import { RESTORE_DOC_ID, deferred, fireDue, harness, restoreVersion, settle } from "./drafts-harness.ts";
 import type { HeldWrite, TakenWire, Timer } from "./drafts-harness.ts";
 
 for (const stage of ["capture", "write"] as const) {
@@ -118,7 +119,7 @@ test("dispose during a keep flush cancels quit and retains the older on-disk dra
     assert.equal((await store.write(tabId, {
       title: "Pilot", docId: h.state.current.docId, docIdWrittenOut: false, schema: h.state.current.schema, editSeq: 1,
       origin: { kind: "untitled", filePath: null, fileName: null, fileKind: null, importName: null,
-        baseLastModified: null, baseSize: null },
+        baseLastModified: null },
       placement: { windowKey: "test", index: 0, active: true }
     }, stateJson, "null", 1)).ok, true);
     h.desktop.hasDraftToRestore = () => store.hasDraft(tabId);
@@ -533,9 +534,9 @@ for (const answer of ["merged", "refused"] as const) {
         ...h.ports.recovery,
         applyStashedWork: (state, _override, options) => {
           asked.push(options?.recovery);
-          return Promise.resolve(answer === "refused"
+          return answer === "refused"
             ? { state, report: null, snapshot: null, reason: "Local merge is not available in a shared session." }
-            : { state, report: null, snapshot: null });
+            : { state, report: null, snapshot: null };
         }
       }
     };
@@ -583,7 +584,7 @@ function undoPointWorld(meanwhile: (h: ReturnType<typeof harness>) => void = () 
         return () => owned ? protect() : "superseded";
       },
       applyStashedWork: (state, _override, options) => {
-        calls.push("merge:" + String((options?.["undoPointKept"] as { id?: string } | null | undefined)?.id) + ":" + String(options?.["awaitUndoPoint"]));
+        calls.push("merge:" + String((options?.["undoPointKept"] as { id?: string } | null | undefined)?.id));
         return { state, report: null, snapshot: null };
       }
     }
@@ -610,7 +611,7 @@ test("a file draft merge stores its undo point before the file opens, then opens
     assert.deepEqual(w.calls, ["keep:Before merging your unsaved changes:Disk", "keep:Your unsaved changes, recovered:Mine"]);
     w.store();
     assert.equal(await outcome, "merged");
-    assert.deepEqual(w.calls.slice(2), ["open", "merge:s1:undefined"]);
+    assert.deepEqual(w.calls.slice(2), ["open", "merge:s1"]);
     assert.deepEqual(w.h.restoreDone, ["merged"]);
   } finally {
     drafts.dispose();
@@ -701,7 +702,7 @@ test("a file draft whose session becomes shared while the file is read opens not
       parse: () => { calls.push("parse"); return Promise.resolve({ state: restoreVersion("Disk"), kind: "splitpage", docIdEmbedded: true }); }
     },
     documents: { open: () => { calls.push("open"); return Promise.resolve(true); } },
-    recovery: { ...h.ports.recovery, applyStashedWork: () => { calls.push("merge"); return Promise.reject(new Error("merge")); } }
+    recovery: { ...h.ports.recovery, applyStashedWork: () => { calls.push("merge"); throw new Error("merge"); } }
   };
   const drafts = mount(ports);
   try {
@@ -909,10 +910,10 @@ function takenFileDraft() {
   };
 }
 
-type RestoreGates = { [K in "take" | "file" | "parse" | "open" | "merge"]: ReturnType<typeof deferred<undefined>> };
+type RestoreGates = { [K in "take" | "file" | "parse" | "undo" | "open"]: ReturnType<typeof deferred<undefined>> };
 
 function restoreGates(): RestoreGates {
-  return { take: deferred(), file: deferred(), parse: deferred(), open: deferred(), merge: deferred() };
+  return { take: deferred(), file: deferred(), parse: deferred(), undo: deferred(), open: deferred() };
 }
 
 function restorePorts(h: ReturnType<typeof harness>, gates: RestoreGates, hold: keyof RestoreGates): Partial<DraftsPorts> {
@@ -924,7 +925,8 @@ function restorePorts(h: ReturnType<typeof harness>, gates: RestoreGates, hold: 
       parse: () => gate("parse").then(() => ({ state: restoreVersion(hold === "open" ? "Mine" : "Disk"), kind: "splitpage", docIdEmbedded: true }))
     } as DraftsPorts["files"],
     documents: { open: () => gate("open").then(() => true) },
-    recovery: { ...h.ports.recovery, applyStashedWork: (state) => gate("merge").then(() => ({ state, report: null, snapshot: null })) }
+    history: { ...h.ports.history, keep: () => ({ id: "s1", docId: RESTORE_DOC_ID, done: gate("undo") }) },
+    recovery: { ...h.ports.recovery, applyStashedWork: (state) => ({ state, report: null, snapshot: null }) }
   };
 }
 
@@ -1016,7 +1018,7 @@ const YIELD_POINTS: YieldPoint[] = [
   { name: "a file draft restore awaiting its file read", reason: "restoring", hold: "file", reach: restoreFrom },
   { name: "a file draft restore awaiting the parse", reason: "restoring", hold: "parse", reach: restoreFrom },
   { name: "a file draft restore that answered while the document it opened is still opening", reason: "restoring", hold: "open", reach: restoreFrom },
-  { name: "a file draft restore awaiting the merge and its undo point", reason: "restoring", hold: "merge", reach: restoreFrom },
+  { name: "a file draft restore awaiting its undo point", reason: "restoring", hold: "undo", reach: restoreFrom },
   { name: "a second NEED_BASE, ending in a scheduled retry", reason: "retrying", reach: async (h, drafts, held) => {
     void drafts.flush(); await settle();
     held.writes.splice(0)[0]?.answer({ ok: false, code: "NEED_BASE" }); await settle();

@@ -1,10 +1,8 @@
 import "../../src/test/_dom.mjs";
 import "../../src/test/_project-file-services-started.mjs";
 import assert from "node:assert/strict";
-import test, { type TestContext } from "node:test";
-import { Worker as Thread } from "node:worker_threads";
+import test from "node:test";
 import * as Y from "yjs";
-import { historyWorkerJs } from "../../build.mjs";
 import { createSharedHistory } from "../../src/bootstrap/wiring/shared-history.ts";
 import { createSharedHistoryPanel } from "../../src/features/history/shared-panel.ts";
 import type { HistoryWorkerReply, HistoryWorkerRequest } from "../../src/adapters/collab/native/history-worker-entry.ts";
@@ -18,16 +16,10 @@ import { startExportKit } from "../../src/bootstrap/wiring/export-capture.ts";
 import { fileDelivery } from "../../src/bootstrap/wiring/ports/files.ts";
 import { pictureArrivals, pictures } from "../../src/bootstrap/wiring/ports/pictures.ts";
 import { image } from "../../src/test/golden-helpers.mjs";
+import { installRealHistoryWorker } from "../adapters/collab/native/history-worker-harness.ts";
 import { anchor, open, seed, written } from "../adapters/collab/native/restore-harness.ts";
 import { seedSession } from "../adapters/collab/native/local-store-fixture.ts";
 import { fakeNotices } from "../features/fakes.ts";
-
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (error: unknown) => void;
-  const promise = new Promise<T>((res, rej) => { resolve = res; reject = rej; });
-  return { promise, resolve, reject };
-}
 
 function flush() {
   return new Promise<void>(resolve => setTimeout(resolve, 25));
@@ -166,7 +158,7 @@ test("Back during an outstanding comparison or need-base fetch lets the next ver
     throw new Error("Unexpected fetch: " + url);
   });
 
-  let heldBase: ReturnType<typeof deferred<Uint8Array>> | undefined;
+  let heldBase: PromiseWithResolvers<Uint8Array> | undefined;
   const baseSignals: AbortSignal[] = [];
   const lifetime = new AbortController();
   t.after(() => lifetime.abort());
@@ -216,7 +208,7 @@ test("Back during an outstanding comparison or need-base fetch lets the next ver
   assert.ok(created[1]?.posted.some(req => req.kind === "snapshot"));
 
   workerMode = "need-base";
-  const firstBase = deferred<Uint8Array>();
+  const firstBase = Promise.withResolvers<Uint8Array>();
   heldBase = firstBase;
   click('[data-shared-history="back"]');
   await flush();
@@ -234,7 +226,7 @@ test("Back during an outstanding comparison or need-base fetch lets the next ver
   assert.ok(list.querySelector(".shared-history-preview"));
   assert.equal(list.querySelector("h3")?.textContent, "Cut 2");
 
-  const compareBase = deferred<Uint8Array>();
+  const compareBase = Promise.withResolvers<Uint8Array>();
   heldBase = compareBase;
   workerMode = "need-base";
   click('[data-shared-history="back"]');
@@ -244,7 +236,7 @@ test("Back during an outstanding comparison or need-base fetch lets the next ver
   assert.equal(baseSignals.length, 2);
   compareBase.resolve(new Uint8Array([4, 5, 6]));
   await flush();
-  const secondCompareBase = deferred<Uint8Array>();
+  const secondCompareBase = Promise.withResolvers<Uint8Array>();
   heldBase = secondCompareBase;
   click('[data-shared-history="changes"]');
   await flush();
@@ -260,41 +252,6 @@ test("Back during an outstanding comparison or need-base fetch lets the next ver
   assert.ok(list.querySelector(".shared-history-preview"));
   assert.equal(list.querySelector("h3")?.textContent, "Cut 3");
 });
-
-function installRealHistoryWorker(t: TestContext, deliver?: (reply: HistoryWorkerReply, send: () => void) => void) {
-  const bundle = historyWorkerJs();
-  Reflect.set(globalThis, "SPLITPAGE_HISTORY_WORKER", bundle);
-  const threads = new Set<Thread>();
-  class RealWorker {
-    onmessage?: (event: { data: HistoryWorkerReply }) => void;
-    onerror?: (error: Error) => void;
-    readonly thread = new Thread(`
-      const { parentPort } = require("node:worker_threads");
-      globalThis.postMessage = data => parentPort.postMessage(data);
-      ${bundle}
-      parentPort.on("message", data => globalThis.onmessage({data}));
-    `, { eval: true });
-    constructor() {
-      threads.add(this.thread);
-      this.thread.on("message", (data: HistoryWorkerReply) => {
-        const send = () => this.onmessage?.({ data });
-        if (deliver) deliver(data, send);
-        else send();
-      });
-      this.thread.on("error", (error: Error) => this.onerror?.(error));
-    }
-    postMessage(value: unknown) { this.thread.postMessage(value); }
-    terminate() { void this.thread.terminate(); }
-  }
-  Reflect.set(globalThis, "Worker", RealWorker);
-  t.mock.method(URL, "createObjectURL", () => "blob:https://splitpage.test/real-worker");
-  t.mock.method(URL, "revokeObjectURL", () => {});
-  t.after(async () => {
-    await Promise.all([...threads].map(thread => thread.terminate()));
-    Reflect.deleteProperty(globalThis, "Worker");
-    Reflect.deleteProperty(globalThis, "SPLITPAGE_HISTORY_WORKER");
-  });
-}
 
 test("history reads both sides of conversion, saves a Format 4 copy and puts a beat back", async t => {
   installRealHistoryWorker(t);
@@ -488,7 +445,7 @@ test("snapshot-to-legacy boundary compares cleanly across a need-base worker ret
 
 for (const alreadyJoined of [false, true]) test(`comparison follows a surviving link in a ${alreadyJoined ? "previously" : "newly"} joined row`, { timeout: 10_000 }, async t => {
   document.body.innerHTML = '<div id="history-panel"><div id="history-list"></div></div>';
-  const comparisonReady = deferred<() => void>();
+  const comparisonReady = Promise.withResolvers<() => void>();
   installRealHistoryWorker(t, (reply, send) => {
     if (reply.kind === "compared") comparisonReady.resolve(send);
     else send();

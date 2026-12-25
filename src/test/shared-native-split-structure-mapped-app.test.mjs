@@ -7,13 +7,12 @@ import { migrateRows } from "../bootstrap/document-ports.ts";
 import { sanitizeHtml } from "../bootstrap/richtext.ts";
 import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
-import { enterSharedSession, leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
-import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
+import { leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
 import { setCellSelection, cellSelection } from "../features/common/cell-selection.ts";
 import { BEATS_MIME, buildBeatPayload } from "../features/clipboard/beat-clip.ts";
-import { nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
+import { enterNativeShared, nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -74,12 +73,7 @@ for (const { label, offset, narration } of scenarios) for (const order of ["loca
     }));
     const baseline = listeners();
     toastHost().replaceChildren();
-    let native;
-    assert.deepEqual(await enterSharedSession(ports, (doc, failed) => {
-      const opened = openNativeEditor(ports, doc, failed);
-      native = opened.native;
-      return opened.backend;
-    }), { ok: true });
+    const native = await enterNativeShared(ports);
     const peer = replica(native);
     t.after(() => {
       peer.close();

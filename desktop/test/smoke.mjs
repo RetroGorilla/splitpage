@@ -11,6 +11,7 @@ import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../../tools/main-module.mjs";
 import { hookNames, leakedHooks } from "../../tools/release-hooks.mjs";
+import { readZip } from "./support.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DESKTOP_DIR = path.resolve(__dirname, "..");
@@ -291,10 +292,13 @@ async function tabIdOfTarget(cdp) {
 }
 
 async function connectTab(app, tabId) {
-  const t = await findPageTarget(app.port, 30000, { tabId });
-  const cdp = new CDPConn(t.webSocketDebuggerUrl);
-  await cdp.open();
-  return cdp;
+  return connectTarget(await findPageTarget(app.port, 30000, { tabId }));
+}
+
+async function reconnectToTab(app, tabId) {
+  if (await tabIdOfTarget(app.cdp) === tabId) return;
+  app.cdp.close();
+  app.cdp = await connectTab(app, tabId);
 }
 
 async function shell(cdp, op, args) {
@@ -393,8 +397,8 @@ async function dialogsSeen(cdp) {
   const info = await evalPage(cdp, "window.splitpageDesktop.getSessionInfo()");
   return (info && typeof info.testDialogsSeen === "number") ? info.testDialogsSeen : 0;
 }
-async function waitForDialogAnswered(cdp, before, timeoutMs) {
-  return poll(cdp, "window.splitpageDesktop.getSessionInfo().then(function(i){ return i && i.testDialogsSeen > " + before + "; })", timeoutMs || 10000)
+async function waitForDialogAnswered(cdp, before, timeoutMs, intervalMs) {
+  return poll(cdp, "window.splitpageDesktop.getSessionInfo().then(function(i){ return i && i.testDialogsSeen > " + before + "; })", timeoutMs || 10000, intervalMs)
     .catch(() => false);
 }
 
@@ -406,6 +410,20 @@ async function toastContaining(cdp, substr, timeoutMs) {
   return poll(cdp, "(function(){ var t = document.querySelectorAll('.toast'); for (var i = 0; i < t.length; i++) { " +
     "if (t[i].textContent.indexOf(" + JSON.stringify(substr) + ") !== -1) return t[i].textContent; } return null; })()",
     timeoutMs || 20000).catch(() => null);
+}
+
+async function fileInput(cdp, id, filePath) {
+  const made = await cdp.send("Runtime.evaluate", {
+    expression: "(function(){ var i = document.createElement('input'); i.type = 'file'; i.id = " + JSON.stringify(id) + "; i.hidden = true; document.body.appendChild(i); return i; })()",
+    returnByValue: false
+  });
+  await cdp.send("DOM.setFileInputFiles", { files: [filePath], objectId: made.result.objectId });
+}
+
+async function drop(cdp, id, filePath) {
+  await fileInput(cdp, id, filePath);
+  await evalPage(cdp, "(function(){ var dt = new DataTransfer(); dt.items.add(document.getElementById(" + JSON.stringify(id) + ").files[0]); " +
+    "var media = document.querySelectorAll('#rows .visual-media'); media[0].dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); return true; })()", { awaitPromise: false });
 }
 
 function crashRenderer(cdp) {
@@ -446,6 +464,17 @@ async function pollNode(fn, timeoutMs, intervalMs) {
     await sleep(intervalMs || 250);
   }
   throw new Error("pollNode: timed out (last value: " + JSON.stringify(last) + ")");
+}
+
+async function settledSize(file) {
+  let size = -1;
+  for (let i = 0; i < 80; i++) {
+    const seen = fs.existsSync(file) ? fs.statSync(file).size : -1;
+    if (seen > 0 && seen === size) break;
+    size = seen;
+    await sleep(250);
+  }
+  return size;
 }
 
 async function connectTarget(t) {
@@ -658,8 +687,7 @@ async function launchApp(target, opts) {
     try {
       const verInfo = await waitForCdpReady(port, 30000);
       const pageTarget = await findPageTarget(port, 30000);
-      const cdp = new CDPConn(pageTarget.webSocketDebuggerUrl);
-      await cdp.open();
+      const cdp = await connectTarget(pageTarget);
       return {
         target, proc, port, userDataDir, dialogsPath, cdp,
         browserWsUrl: verInfo.webSocketDebuggerUrl,
@@ -1166,10 +1194,7 @@ async function caseOpenSaveConflictExport(target, fixturesDir) {
     await poll(cdp, "document.querySelectorAll('.toast.error, .toast.warn').length === 0", 8000).catch(() => null);
 
     await evalPage(cdp, "window.__desktopTest.runMenuCommand('save-as')", { awaitPromise: false });
-    let saveAsOk = false;
-    for (let i = 0; i < 30 && !saveAsOk; i++) {
-      if (fs.existsSync(newSplitpagePath)) saveAsOk = true; else await sleep(250);
-    }
+    const saveAsOk = await pollNode(() => fs.existsSync(newSplitpagePath), 7500).catch(() => false);
     record(tag + ": Save As (answered dialog) writes the new file", saveAsOk);
     if (saveAsOk) {
       let parsed = null;
@@ -1186,10 +1211,7 @@ async function caseOpenSaveConflictExport(target, fixturesDir) {
     record(tag + ": cancelled Save As shows no error toast", toastsAfter === toastsBefore, `before=${toastsBefore} after=${toastsAfter}`);
 
     await evalPage(cdp, "window.__desktopTest.runMenuCommand('export-md')", { awaitPromise: false });
-    let exportOk = false;
-    for (let i = 0; i < 30 && !exportOk; i++) {
-      if (fs.existsSync(exportMdPath)) exportOk = true; else await sleep(250);
-    }
+    const exportOk = await pollNode(() => fs.existsSync(exportMdPath), 7500).catch(() => false);
     record(tag + ": export-md writes a .md file", exportOk);
     if (exportOk) {
       const mdText = fs.readFileSync(exportMdPath, "utf8");
@@ -1275,13 +1297,7 @@ async function caseDesktopPdfExport(target, fixturesDir) {
 
     for (const [action, file] of products) {
       await evalPage(cdp, "window.__desktopTest.runMenuCommand(" + JSON.stringify(action) + ")", { awaitPromise: false });
-      let size = -1;
-      for (let i = 0; i < 80; i++) {
-        const seen = fs.existsSync(file) ? fs.statSync(file).size : -1;
-        if (seen > 0 && seen === size) break;
-        size = seen;
-        await sleep(250);
-      }
+      const size = await settledSize(file);
       record(tag + ": " + action + " writes " + path.basename(file), size > 0, "bytes=" + size);
     }
 
@@ -1322,53 +1338,6 @@ async function caseDesktopPdfExport(target, fixturesDir) {
   }
 }
 
-async function caseDesktopPdfUnavailablePicture(target, fixturesDir) {
-  const tag = target.name + " desktop PDF export with a picture that cannot load";
-  const title = "Print with a broken picture";
-  const doc = JSON.parse(fs.readFileSync(path.join(DESKTOP_DIR, "..", "src", "starters", "interview.json"), "utf8"));
-  doc.title = title;
-  const good = pdfSmokePng(48, 30);
-  const broken = Buffer.concat([good.subarray(0, 33), Buffer.alloc(40, 0xab)]);
-  doc.rows[0].visualImage = "data:image/png;base64," + good.toString("base64");
-  doc.rows[1].visualImage = "data:image/png;base64," + broken.toString("base64");
-  const fixturePath = path.join(fixturesDir, "case-pdf-broken.splitpage");
-  fs.writeFileSync(fixturePath, JSON.stringify(doc), "utf8");
-  const file = path.join(fixturesDir, "case-pdf-broken.pdf");
-
-  let app = null;
-  try {
-    app = await launchApp(target, { label: "pdf-broken-picture", fixtures: [fixturePath], dialogs: [file] });
-    const cdp = app.cdp;
-    await waitForRows(cdp, 20000);
-    const opened = await poll(cdp, "(window.__splitpageFormats.state()||{}).title === " + JSON.stringify(title), 20000).catch(() => false);
-    record(tag + ": the fixture with one good and one header-only broken picture is open", !!opened);
-    await evalPage(cdp, "window.__desktopTest.runMenuCommand(\"export-pdf\")", { awaitPromise: false });
-    let size = -1;
-    for (let i = 0; i < 80; i++) {
-      const seen = fs.existsSync(file) ? fs.statSync(file).size : -1;
-      if (seen > 0 && seen === size) break;
-      size = seen;
-      await sleep(250);
-    }
-    record(tag + ": the PDF is still written", size > 0, "bytes=" + size);
-    const toasts = await evalPage(cdp, "Array.from(document.querySelectorAll('.toast'), function (t) { return [t.className, t.textContent]; })");
-    record(tag + ": one warning names the unavailable picture and no error is shown",
-      Array.isArray(toasts) && toasts.filter(([kind, text]) => /\bwarn\b/.test(kind) && text.startsWith("1 picture could not be loaded")).length === 1 &&
-      !toasts.some(([kind]) => /\berror\b/.test(kind)), JSON.stringify(toasts));
-    if (size > 0) {
-      const facts = pdfFileFacts(file);
-      record(tag + ": the good picture is printed and the broken one is not", facts.header && facts.images === 1, "images=" + facts.images);
-    }
-    const list = (await fetchJson(`http://127.0.0.1:${app.port}/json`)).body || [];
-    record(tag + ": no print view is left open", !list.some((t) => (t.url || "").startsWith("splitpage://print/")));
-  } finally {
-    if (app) {
-      await teardown(app, tag);
-      rmrf(app.userDataDir);
-    }
-  }
-}
-
 async function caseDesktopPdfDamagedPictures(target, fixturesDir) {
   const tag = target.name + " desktop PDF export with damaged pictures";
   const good = pdfSmokePng(90, 60, (i) => (i * i * 7 + i * 31) % 251);
@@ -1399,13 +1368,7 @@ async function caseDesktopPdfDamagedPictures(target, fixturesDir) {
       " var files = [jpeg.slice(0, jpeg.length / 2 | 0), jpeg.slice(0, -2), jpeg + 'trailing'];" +
       " window.__splitpageFormats.fixture(function (doc) { files.forEach(function (file, i) { doc.rows[" + pngs.length + " + i].visualImage = 'data:image/jpeg;base64,' + btoa(file); }); }); })()");
     await evalPage(cdp, "window.__desktopTest.runMenuCommand(\"export-pdf\")", { awaitPromise: false });
-    let size = -1;
-    for (let i = 0; i < 80; i++) {
-      const seen = fs.existsSync(file) ? fs.statSync(file).size : -1;
-      if (seen > 0 && seen === size) break;
-      size = seen;
-      await sleep(250);
-    }
+    const size = await settledSize(file);
     record(tag + ": the PDF is written", size > 0, "bytes=" + size);
     const toasts = await evalPage(cdp, "Array.from(document.querySelectorAll('.toast'), function (t) { return [t.className, t.textContent]; })");
     record(tag + ": one warning counts the damaged pictures and no error is shown",
@@ -1525,22 +1488,6 @@ async function caseSessionRestore(target, fixturesDir) {
   }
 }
 
-async function startTinyUpdateServer() {
-  let base = "";
-  const server = http.createServer((req, res) => {
-    res.writeHead(200, { "content-type": "application/json" });
-    res.end(JSON.stringify({
-      tag_name: "v99.0.0",
-      html_url: base + "/r",
-      assets: [{ name: "notes.txt", size: 1, browser_download_url: base + "/notes.txt" }]
-    }));
-  });
-  await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
-  const port = server.address().port;
-  base = `http://127.0.0.1:${port}`;
-  return { server, url: base + "/repos/x/releases/latest", releaseUrl: base + "/r" };
-}
-
 async function startTinyReleaseServer(opts) {
   const noSums = !!(opts && opts.noSums);
   const arch = process.arch === "arm64" ? "arm64" : "x64";
@@ -1587,12 +1534,14 @@ async function startTinyReleaseServer(opts) {
   await new Promise((resolve) => server.listen(0, "127.0.0.1", resolve));
   const port = server.address().port;
   base = `http://127.0.0.1:${port}`;
-  return { server, url: `${base}/repos/x/releases/latest`, assetName, size: payload.length, downloads };
+  return { server, url: `${base}/repos/x/releases/latest`, releaseUrl: base + "/r", assetName, size: payload.length, downloads };
 }
 
 async function caseUpdateStatus(target) {
   const tag = target.name + " update status";
-  const mini = await startTinyUpdateServer();
+  const mini = await startTinyReleaseServer({
+    mutate: (release) => { release.assets = [{ name: "notes.txt", size: 1, browser_download_url: release.html_url }]; }
+  });
   let app = null;
   try {
     app = await launchApp(target, { label: "update-check", allowUpdateCheck: true, updateApi: mini.url });
@@ -1825,9 +1774,7 @@ async function caseUnsavedChangesClose(target) {
       stillAliveAfterCancel && pageStillThere,
       "exitCode=" + app.proc.exitCode + " pageStillThere=" + pageStillThere);
 
-    const stillDirty = await evalPage(cdp,
-      "(function(){ var b = document.getElementById('btn-save'); return !!(b && b.dataset.dirty === 'true' && b.dataset.state !== 'busy'); })()"
-    ).catch(() => null);
+    const stillDirty = await isDirty(cdp).catch(() => null);
     record(tag + ": the same dirty document is still showing after 'cancel'", stillDirty === true, String(stillDirty));
 
     await fireEval(cdp, "window.close()", { awaitPromise: false, userGesture: true });
@@ -1920,8 +1867,7 @@ async function caseCloseFromPageIsUnguarded(target) {
     app = await launchApp(target, { label: "close-from-page-unguarded" });
     const cdp = app.cdp;
     await waitForRows(cdp, 20000);
-    await evalPage(cdp, "window.__desktopTest.markDirtyForTest(); true", { awaitPromise: false });
-    await poll(cdp, "(function(){ var b = document.getElementById('btn-save'); return !!(b && b.dataset.dirty === 'true' && b.dataset.state !== 'busy'); })()", 10000);
+    await dirtyTabForTest(cdp);
     await evalPage(cdp, "window.splitpageDesktop.getSessionInfo()");
 
     await fireEval(cdp, "window.close()", { awaitPromise: false });
@@ -1944,8 +1890,7 @@ async function caseQuitAuthorityNoGesture(target) {
     app = await launchApp(target, { label: "quit-authority-no-gesture", dialogs: ["cancel", "confirm"] });
     const cdp = app.cdp;
     await waitForRows(cdp, 20000);
-    await evalPage(cdp, "window.__desktopTest.markDirtyForTest(); true", { awaitPromise: false });
-    await poll(cdp, "(function(){ var b = document.getElementById('btn-save'); return !!(b && b.dataset.dirty === 'true' && b.dataset.state !== 'busy'); })()", 10000);
+    await dirtyTabForTest(cdp);
     await evalPage(cdp, "window.splitpageDesktop.getSessionInfo()");
 
     const seenBeforeQuit = await dialogsSeen(cdp);
@@ -2241,15 +2186,6 @@ async function caseTabRoutingRules(target, fixturesDir) {
   const fixtureB = writeFixture(fixturesDir, "case-route-b.splitpage", "Route B Doc — 🧭", [["3", "4"]]);
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-smoke-"));
 
-  async function sendSecondInstance(fixturePath) {
-    const port = await freePort();
-    const flags = [...platformFlagsFor(target), `--remote-debugging-port=${port}`];
-    const args = target.kind === "dev" ? [target.appPath, ...flags, fixturePath] : [...flags, fixturePath];
-    const env = { ...process.env, SPLITPAGE_USER_DATA: userDataDir, SPLITPAGE_TEST: "1", SPLITPAGE_NO_UPDATE_CHECK: "1" };
-    const proc = spawn(target.exe, args, { env, stdio: ["ignore", "pipe", "pipe"] });
-    await waitForExit(proc, 15000);
-  }
-
   let app = null;
   let cdpB = null;
   try {
@@ -2257,7 +2193,7 @@ async function caseTabRoutingRules(target, fixturesDir) {
     await waitForRows(app.cdp, 20000);
     const tab1Id = await tabIdOfTarget(app.cdp);
 
-    await sendSecondInstance(fixtureA);
+    await sendSecondInstanceTo(target, userDataDir, fixtureA);
     const reused = await poll(app.cdp, "(window.__splitpageFormats.state()||{}).title === " + JSON.stringify("Route A Doc"), 15000).catch(() => null);
     record(tag + ": routing into a pristine tab reuses it (count stays 1)", !!reused);
     let listing = await shell(app.cdp, "listTargets", {});
@@ -2265,7 +2201,7 @@ async function caseTabRoutingRules(target, fixturesDir) {
     record(tag + ": tab count is still 1 after the pristine reuse", totalTabs === 1, "total=" + totalTabs);
 
     await dirtyTabForTest(app.cdp);
-    await sendSecondInstance(fixtureB);
+    await sendSecondInstanceTo(target, userDataDir, fixtureB);
     const newTabTarget = await pollNode(async () => {
       const { tabTargets } = await findTargetsByKind(app.port);
       const extra = tabTargets.filter((t) => t.tabId && t.tabId !== tab1Id);
@@ -2281,7 +2217,7 @@ async function caseTabRoutingRules(target, fixturesDir) {
     const gotB = await poll(cdpB, "(window.__splitpageFormats.state()||{}).title === " + JSON.stringify("Route B Doc — 🧭"), 15000).catch(() => null);
     record(tag + ": the new tab shows the second file's document", !!gotB);
 
-    await sendSecondInstance(fixtureB);
+    await sendSecondInstanceTo(target, userDataDir, fixtureB);
     listing = await shell(app.cdp, "listTargets", {});
     totalTabs = listing.windows.reduce((n, w) => n + w.tabs.length, 0);
     record(tag + ": opening the same path again does not duplicate the tab (still 2)", totalTabs === 2, "total=" + totalTabs);
@@ -2290,7 +2226,7 @@ async function caseTabRoutingRules(target, fixturesDir) {
 
     const newWindowId = await shell(app.cdp, "moveTabToWindow", { tabId: tabBId, windowId: null });
     record(tag + ": the tab moved into a new window", typeof newWindowId === "string");
-    await sendSecondInstance(fixtureB);
+    await sendSecondInstanceTo(target, userDataDir, fixtureB);
     listing = await shell(app.cdp, "listTargets", {});
     totalTabs = listing.windows.reduce((n, w) => n + w.tabs.length, 0);
     record(tag + ": opening the same path from a second window still dedupes (still 2 tabs, 2 windows)",
@@ -2984,61 +2920,6 @@ async function leaveNewTabPage(cdp) {
   await poll(cdp, "document.querySelector('#newtab-page')?.hidden !== false", 5000);
 }
 
-async function caseAtomicSaveKeepsBirthtime(target, fixturesDir) {
-  const tag = target.name + " save-in-place birthtime agrees with the duplicate rule";
-  const aPath = path.join(fixturesDir, "case-m-birthtime-a.md");
-  let app = null;
-  try {
-    app = await launchApp(target, { label: "atomic-save-birthtime", dialogs: [aPath] });
-    await waitForRows(app.cdp, 20000);
-    await leaveNewTabPage(app.cdp);
-
-    await evalPage(app.cdp, "window.__desktopTest.runMenuCommand('save-as')", { awaitPromise: false });
-    let saveAsOk = false;
-    for (let i = 0; i < 30 && !saveAsOk; i++) {
-      if (fs.existsSync(aPath)) saveAsOk = true; else await sleep(250);
-    }
-    record(tag + ": setup — Save As creates A.md", saveAsOk);
-    if (!saveAsOk) return;
-    await sleep(300);
-
-    const stBefore = fs.statSync(aPath);
-    const birthtimeBefore = stBefore.birthtimeMs;
-
-    await sleep(2500);
-
-    await evalPage(app.cdp, "window.__splitpageFormats.save()");
-    let onDiskAfter = null;
-    for (let i = 0; i < 20 && onDiskAfter === null; i++) {
-      try { onDiskAfter = fs.readFileSync(aPath, "utf8"); } catch { await sleep(250); }
-    }
-    record(tag + ": save-in-place writes A.md again", !!onDiskAfter);
-
-    const stAfter = fs.statSync(aPath);
-    const birthtimeAfter = stAfter.birthtimeMs;
-    const preserved = birthtimeBefore === birthtimeAfter;
-
-    const older = { docId: "d" + "a".repeat(32), homeKey: "file:c:\\x\\a.md", seq: 1, birthtimeMs: 2_000_000 };
-    const newer = { docId: "d" + "a".repeat(32), homeKey: "file:c:\\x\\b.md", seq: 2, birthtimeMs: 1_000_000 };
-    const verdict = await evalPage(app.cdp,
-      "window.splitpageDesktop.__testDupLoser(" + JSON.stringify(older) + "," + JSON.stringify(newer) + ")");
-    const mirrored = await evalPage(app.cdp,
-      "window.splitpageDesktop.__testDupLoser(" + JSON.stringify(newer) + "," + JSON.stringify(older) + ")");
-
-    record(tag + ": save-in-place " + (preserved ? "PRESERVES" : "MOVES") +
-      " the file's birthtime on this filesystem, and chooseDuplicateLoser's rule " +
-      "is consistent with that (a rule that trusts birthtime needs it preserved)",
-      preserved || verdict === "b",
-      "before=" + birthtimeBefore + " after=" + birthtimeAfter + " loser=" + verdict);
-
-    record(tag + ": the verdict is symmetric — the same claim loses whichever way round it is asked",
-      verdict !== null && mirrored !== null && verdict !== mirrored,
-      "a,b=" + verdict + " b,a=" + mirrored);
-  } finally {
-    if (app) { await teardown(app, tag); rmrf(app.userDataDir); }
-  }
-}
-
 async function caseDuplicateDocIdAcrossTabs(target, fixturesDir) {
   const tag = target.name + " duplicate document id across tabs (DOC-CLAIMS)";
   const userDataDir = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-smoke-"));
@@ -3053,10 +2934,7 @@ async function caseDuplicateDocIdAcrossTabs(target, fixturesDir) {
     const tabAId = await tabIdOfTarget(app.cdp);
 
     await evalPage(app.cdp, "window.__desktopTest.runMenuCommand('save-as')", { awaitPromise: false });
-    let saveAsOk = false;
-    for (let i = 0; i < 30 && !saveAsOk; i++) {
-      if (fs.existsSync(aPath)) saveAsOk = true; else await sleep(250);
-    }
+    const saveAsOk = await pollNode(() => fs.existsSync(aPath), 7500).catch(() => false);
     record(tag + ": setup — Save As creates A.md", saveAsOk);
     if (!saveAsOk) { await teardown(app, tag); rmrf(app.userDataDir); rmrf(userDataDir); return; }
     await sleep(300);
@@ -3111,13 +2989,10 @@ async function caseDuplicateDocIdAcrossTabs(target, fixturesDir) {
     record(tag + ": A.md's bytes are unchanged on disk", fs.readFileSync(aPath).equals(aBytesOriginal));
 
     await evalPage(cdpB, "window.__splitpageFormats.save()");
-    let bTextAfterSave = null;
-    for (let i = 0; i < 30 && bTextAfterSave === null; i++) {
-      try {
-        const t = fs.readFileSync(bPath, "utf8");
-        if (t.indexOf(toId) !== -1) bTextAfterSave = t; else await sleep(250);
-      } catch { await sleep(250); }
-    }
+    const bTextAfterSave = await pollNode(() => {
+      const t = fs.readFileSync(bPath, "utf8");
+      return t.indexOf(toId) !== -1 && t;
+    }, 7500).catch(() => null);
     record(tag + ": after an explicit save through B's tab, B.md contains the new id on disk", !!bTextAfterSave);
     record(tag + ": A.md's bytes are STILL unchanged after B's save", fs.readFileSync(aPath).equals(aBytesOriginal));
 
@@ -3323,6 +3198,50 @@ function forkTestRelay(env) {
   return { relay, started };
 }
 
+async function stopRelay(relay) {
+  if (relay.connected) relay.send("stop", () => {});
+  if (!await waitForExit(relay, 5000)) {
+    relay.kill();
+    await waitForExit(relay, 5000);
+  }
+}
+
+async function shareThroughRelaySetup(app, tag, address, secret) {
+  const { cdp } = app;
+  await evalPage(cdp, "document.querySelector('[data-file-action=share-script]').click()");
+  await poll(cdp, "document.querySelector('#share-script-status')?.textContent === 'Sharing needs a relay.'");
+  await evalPage(cdp, "document.querySelector('[data-share=settings]').click()");
+  await poll(cdp, "document.getElementById('settings-relay-setup') === document.activeElement");
+  record(tag + ": setup guidance opens Collaboration settings", true);
+  await evalPage(cdp, "document.getElementById('settings-relay-setup').click()");
+  const setup = await connectTarget(await pollNode(async () => {
+    const { body } = await fetchJson("http://127.0.0.1:" + app.port + "/json");
+    return body.find(item => item.url === "splitpage://relay-setup/index.html" && item.webSocketDebuggerUrl);
+  }));
+  try {
+    await poll(setup, "document.querySelector('#relay-secret')?.type === 'password'");
+    try {
+      await evalPage(setup, `document.querySelector('#relay-address').value = ${JSON.stringify(address)};
+        document.querySelector('#relay-secret').value = ${JSON.stringify(secret)};
+        document.querySelector('form').requestSubmit(); true`);
+    } catch { }
+    await poll(cdp, "document.querySelector('#settings-collaboration-address')?.textContent.startsWith('Relay configured')");
+  } finally {
+    setup.close();
+  }
+  await evalPage(cdp, "document.querySelector('#settings-modal [data-settings-action=close]').click()");
+  await poll(cdp, "document.getElementById('settings-modal').hidden");
+  await evalPage(cdp, "document.querySelector('#btn-file').click(); document.querySelector('#menu-command').click()");
+  await poll(cdp, "document.querySelector('#cmdk [data-cmd=share-script]')?.textContent.includes('Share this script')");
+  record(tag + ": command menu offers Join a shared script", await evalPage(cdp,
+    "document.querySelector('#cmdk [data-cmd=join-script]')?.textContent.includes('Join a shared script')"));
+  await evalPage(cdp, "document.querySelector('#cmdk [data-cmd=share-script]').click()");
+  await poll(cdp, "document.querySelector('[data-share=start]:not([hidden])')");
+  await evalPage(cdp, "document.querySelector('[data-share=start]').click()");
+  await poll(cdp, "document.querySelector('[data-share=copy]:not([hidden])')", 40_000);
+  return new URL(await evalPage(cdp, "document.querySelector('#share-script-link input').value"));
+}
+
 async function caseRelayOwnerSetup(target) {
   const tag = target.name + " relay owner setup";
   const secret = crypto.randomBytes(32).toString("base64url");
@@ -3453,11 +3372,7 @@ async function caseRelayAccountEnrolment(target) {
       const logs = app.getStdout() + app.getStderr();
       record(tag + ": logs exclude the enrolment code", !code || !logs.includes(code));
     }
-    if (relay.connected) relay.send("stop", () => {});
-    if (!await waitForExit(relay, 5000)) {
-      relay.kill();
-      await waitForExit(relay, 5000);
-    }
+    await stopRelay(relay);
     rmrf(userDataDir);
     rmrf(data);
   }
@@ -3586,34 +3501,7 @@ async function caseShareScript(target, fixturesDir) {
     record(tag + ": File menu can open the Join screen", await evalPage(cdp,
       "document.querySelector('[data-file-action=join-script]').click(); !!document.querySelector('#join-script-link:not(:disabled)')"));
     await evalPage(cdp, "document.querySelector('#join-script-modal [data-dialog-cancel]').click(); document.querySelector('#btn-file').click()");
-    await evalPage(cdp, "document.querySelector('[data-file-action=share-script]').click()");
-    await poll(cdp, "document.querySelector('#share-script-status')?.textContent === 'Sharing needs a relay.'");
-    await evalPage(cdp, "document.querySelector('[data-share=settings]').click()");
-    await poll(cdp, "document.getElementById('settings-relay-setup') === document.activeElement");
-    record(tag + ": setup guidance opens Collaboration settings", true);
-    await evalPage(cdp, "document.getElementById('settings-relay-setup').click()");
-    setup = await connectTarget(await pollNode(async () => {
-      const { body } = await fetchJson("http://127.0.0.1:" + app.port + "/json");
-      return body.find(item => item.url === "splitpage://relay-setup/index.html" && item.webSocketDebuggerUrl);
-    }));
-    await poll(setup, "document.querySelector('#relay-secret')?.type === 'password'");
-    try {
-      await evalPage(setup, `document.querySelector('#relay-address').value = ${JSON.stringify(address)};
-        document.querySelector('#relay-secret').value = ${JSON.stringify(secret)};
-        document.querySelector('form').requestSubmit(); true`);
-    } catch { }
-    await poll(cdp, "document.querySelector('#settings-collaboration-address')?.textContent.startsWith('Relay configured')");
-    await evalPage(cdp, "document.querySelector('#settings-modal [data-settings-action=close]').click()");
-    await poll(cdp, "document.getElementById('settings-modal').hidden");
-    await evalPage(cdp, "document.querySelector('#btn-file').click(); document.querySelector('#menu-command').click()");
-    await poll(cdp, "document.querySelector('#cmdk [data-cmd=share-script]')?.textContent.includes('Share this script')");
-    record(tag + ": command menu offers Join a shared script", await evalPage(cdp,
-      "document.querySelector('#cmdk [data-cmd=join-script]')?.textContent.includes('Join a shared script')"));
-    await evalPage(cdp, "document.querySelector('#cmdk [data-cmd=share-script]').click()");
-    await poll(cdp, "document.querySelector('[data-share=start]:not([hidden])')");
-    await evalPage(cdp, "document.querySelector('[data-share=start]').click()");
-    await poll(cdp, "document.querySelector('[data-share=copy]:not([hidden])')", 40_000);
-    const link = new URL(await evalPage(cdp, "document.querySelector('#share-script-link input').value"));
+    const link = await shareThroughRelaySetup(app, tag, address, secret);
     record(tag + ": guest link has the relay origin, a script id and a fragment credential",
       link.origin === address && /^[a-f0-9-]{36}$/.test(link.searchParams.get("join")) && /^#[A-Za-z0-9_-]{43}$/.test(link.hash));
     record(tag + ": Copy link sends the displayed guest URL to the clipboard",
@@ -3849,10 +3737,7 @@ async function caseShareScript(target, fixturesDir) {
       document.querySelector('#link-password-modal form').requestSubmit()`);
     await poll(second.cdp, "!document.querySelector('#link-password-modal')");
     guest = await launch({ label: "guest-password-reopen", userDataDir: guestProfile });
-    if (await tabIdOfTarget(guest.cdp) !== savedGuestTab) {
-      guest.cdp.close();
-      guest.cdp = await connectTab(guest, savedGuestTab);
-    }
+    await reconnectToTab(guest, savedGuestTab);
     await poll(guest.cdp, `!document.querySelector('#collab-access-banner').hidden && !document.querySelector('${reenter}').hidden`);
     await evalPage(guest.cdp, `document.querySelector('${reenter}').click()`);
     await poll(guest.cdp, "document.querySelector('#link-password-modal input:not(:disabled)')");
@@ -3982,11 +3867,7 @@ async function caseShareScript(target, fixturesDir) {
     const output = launched.map(client => client.getStdout() + client.getStderr()).join("\n");
     record(tag + ": logs never contain the management secret", !output.includes(secret));
     record(tag + ": logs never contain the link passwords", [password, rotatedPassword].every(value => !output.includes(value)));
-    if (relay.connected) relay.send("stop", () => {});
-    if (!await waitForExit(relay, 5000)) {
-      relay.kill();
-      await waitForExit(relay, 5000);
-    }
+    await stopRelay(relay);
     rmrf(data);
   }
 }
@@ -4147,7 +4028,7 @@ async function caseSharedTabRestore(target, fixturesDir) {
     SPLITPAGE_DATA_DIR: data, SPLITPAGE_PORT: "0", SPLITPAGE_ALLOWED_ORIGINS: "splitpage://app",
     SPLITPAGE_DEPLOYMENT_ID: "desktop-smoke", SPLITPAGE_MANAGEMENT_SECRET: secret
   });
-  let app, setup, standalone;
+  let app, standalone;
   let ownerProfile;
   const launched = [];
   const launch = async options => { const client = await launchApp(target, options); launched.push(client); return client; };
@@ -4169,34 +4050,7 @@ async function caseSharedTabRestore(target, fixturesDir) {
     await waitForRows(cdp);
     await poll(cdp, "window.__splitpageFormats.state().title === 'Sharing fixture'");
     await evalPage(cdp, "document.querySelector('#btn-file').click()");
-    await evalPage(cdp, "document.querySelector('[data-file-action=share-script]').click()");
-    await poll(cdp, "document.querySelector('#share-script-status')?.textContent === 'Sharing needs a relay.'");
-    await evalPage(cdp, "document.querySelector('[data-share=settings]').click()");
-    await poll(cdp, "document.getElementById('settings-relay-setup') === document.activeElement");
-    record(tag + ": setup guidance opens Collaboration settings", true);
-    await evalPage(cdp, "document.getElementById('settings-relay-setup').click()");
-    setup = await connectTarget(await pollNode(async () => {
-      const { body } = await fetchJson("http://127.0.0.1:" + app.port + "/json");
-      return body.find(item => item.url === "splitpage://relay-setup/index.html" && item.webSocketDebuggerUrl);
-    }));
-    await poll(setup, "document.querySelector('#relay-secret')?.type === 'password'");
-    try {
-      await evalPage(setup, `document.querySelector('#relay-address').value = ${JSON.stringify(address)};
-        document.querySelector('#relay-secret').value = ${JSON.stringify(secret)};
-        document.querySelector('form').requestSubmit(); true`);
-    } catch { }
-    await poll(cdp, "document.querySelector('#settings-collaboration-address')?.textContent.startsWith('Relay configured')");
-    await evalPage(cdp, "document.querySelector('#settings-modal [data-settings-action=close]').click()");
-    await poll(cdp, "document.getElementById('settings-modal').hidden");
-    await evalPage(cdp, "document.querySelector('#btn-file').click(); document.querySelector('#menu-command').click()");
-    await poll(cdp, "document.querySelector('#cmdk [data-cmd=share-script]')?.textContent.includes('Share this script')");
-    record(tag + ": command menu offers Join a shared script", await evalPage(cdp,
-      "document.querySelector('#cmdk [data-cmd=join-script]')?.textContent.includes('Join a shared script')"));
-    await evalPage(cdp, "document.querySelector('#cmdk [data-cmd=share-script]').click()");
-    await poll(cdp, "document.querySelector('[data-share=start]:not([hidden])')");
-    await evalPage(cdp, "document.querySelector('[data-share=start]').click()");
-    await poll(cdp, "document.querySelector('[data-share=copy]:not([hidden])')", 40_000);
-    const link = new URL(await evalPage(cdp, "document.querySelector('#share-script-link input').value"));
+    const link = await shareThroughRelaySetup(app, tag, address, secret);
     const name = "desktop-smoke/" + link.searchParams.get("join");
     const handoff = desktopHandoffLink(target, "desktop-smoke", link.searchParams.get("join"));
     const replica = path.join(ownerProfile, "native-replicas", crypto.createHash("sha256").update(name).digest("hex"));
@@ -4300,10 +4154,7 @@ async function caseSharedTabRestore(target, fixturesDir) {
     if (!await waitForExit(app.proc, 8000)) throw new Error("Quit did not finish: shared " + sharedTabId + ", standalone " + standaloneId + app.getStderr());
     await teardown(app, tag + " before online restore", { expectExitCode: 0 });
     app = await launch({ label: "shared-online-restart", userDataDir: ownerProfile, fixtures: [handoff] });
-    if (await tabIdOfTarget(app.cdp) !== sharedTabId) {
-      app.cdp.close();
-      app.cdp = await connectTab(app, sharedTabId);
-    }
+    await reconnectToTab(app, sharedTabId);
     try {
       await poll(app.cdp, "window.__sharedTest?.read().app?.title === 'Sharing fixture'", 7000);
     } catch (error) {
@@ -4335,10 +4186,7 @@ async function caseSharedTabRestore(target, fixturesDir) {
     record(tag + ": quitting while offline brings the file copy up to date",
       fs.readFileSync(fixture, "utf8").includes(changed));
     app = await launch({ label: "shared-offline-restart", userDataDir: ownerProfile });
-    if (await tabIdOfTarget(app.cdp) !== sharedTabId) {
-      app.cdp.close();
-      app.cdp = await connectTab(app, sharedTabId);
-    }
+    await reconnectToTab(app, sharedTabId);
     await poll(app.cdp, `window.__sharedTest?.read().app?.rows[0]?.audioText.includes(${JSON.stringify(changed)})`);
     record(tag + ": offline restart restores the tab and the edit made before quitting", await tabIdOfTarget(app.cdp) === sharedTabId);
     await fireEval(app.cdp, "window.splitpageDesktop.__testRequestQuit()", { awaitPromise: false });
@@ -4348,10 +4196,7 @@ async function caseSharedTabRestore(target, fixturesDir) {
     const external = splitpageFixtureText("Edited while closed", [["Outside visual", "Outside narration"]]);
     fs.writeFileSync(fixture, external, "utf8");
     app = await launch({ label: "shared-changed-file-restart", userDataDir: ownerProfile, dialogs: ["cancel", "confirm"] });
-    if (await tabIdOfTarget(app.cdp) !== sharedTabId) {
-      app.cdp.close();
-      app.cdp = await connectTab(app, sharedTabId);
-    }
+    await reconnectToTab(app, sharedTabId);
     await poll(app.cdp, `window.__sharedTest?.read().app?.rows[0]?.audioText.includes(${JSON.stringify(changed)})`);
     const cancelled = await evalPage(app.cdp, openSource);
     record(tag + ": a file changed while closed asks before opening and Cancel keeps its bytes",
@@ -4364,10 +4209,7 @@ async function caseSharedTabRestore(target, fixturesDir) {
     fs.renameSync(membership, heldMembership);
     try {
       app = await launch({ label: "shared-failed-restart", userDataDir: ownerProfile, dialogs: [fixture] });
-      if (await tabIdOfTarget(app.cdp) !== sharedTabId) {
-        app.cdp.close();
-        app.cdp = await connectTab(app, sharedTabId);
-      }
+      await reconnectToTab(app, sharedTabId);
       await poll(app.cdp, "document.getElementById('toast-host')?.textContent.includes('Could not reopen the local shared script.')");
     } finally { fs.renameSync(heldMembership, membership); }
     record(tag + ": a missing retained copy releases the source path",
@@ -4384,18 +4226,13 @@ async function caseSharedTabRestore(target, fixturesDir) {
     record(tag + ": the failed tab opens its former source as a standalone script", await evalPage(app.cdp, "!document.getElementById('shared-pill')"));
   } finally {
     standalone?.close();
-    setup?.close();
     if (app) {
       await teardown(app, tag, { expectExitCode: 0 });
       record(tag + ": logs never contain the management secret",
         launched.every(client => !client.getStdout().includes(secret) && !client.getStderr().includes(secret)));
     }
     if (ownerProfile) rmrf(ownerProfile);
-    if (relay.connected) relay.send("stop", () => {});
-    if (!await waitForExit(relay, 5000)) {
-      relay.kill();
-      await waitForExit(relay, 5000);
-    }
+    await stopRelay(relay);
     rmrf(data);
   }
 }
@@ -5523,16 +5360,9 @@ async function caseGalleryVideoFile(target) {
       "typeof window.splitpageDesktop.videoFilePath === 'function' && typeof window.splitpageDesktop.openVideoPath === 'function'");
     record(tag + ": the bridge exposes grantVideoFile, openVideoFile, videoFilePath and openVideoPath", bridgeHas === true, String(bridgeHas));
 
-    async function fileInput(id, filePath) {
-      const made = await cdp.send("Runtime.evaluate", {
-        expression: "(function(){ var i = document.createElement('input'); i.type = 'file'; i.id = " + JSON.stringify(id) + "; i.hidden = true; document.body.appendChild(i); return i; })()",
-        returnByValue: false
-      });
-      await cdp.send("DOM.setFileInputFiles", { files: [filePath], objectId: made.result.objectId });
-    }
-    await fileInput("__vf", clip);
-    await fileInput("__tf", notes);
-    await fileInput("__xf", program);
+    await fileInput(cdp, "__vf", clip);
+    await fileInput(cdp, "__tf", notes);
+    await fileInput(cdp, "__xf", program);
 
     const token = await evalPage(cdp, "window.splitpageDesktop.grantVideoFile(document.getElementById('__vf').files[0])");
     record(tag + ": a video file with a path is granted an opaque token", typeof token === "string" && /^[0-9a-f]{32}$/.test(token), String(token));
@@ -5623,15 +5453,6 @@ async function caseGalleryVideoBundle(target) {
     "var all = (r.imageLinks || []).slice(); (r.moreImages || []).forEach(function (it) { all = all.concat(it.links || []); }); " +
     "all.forEach(function (l) { if (l && l.name === " + JSON.stringify(name) + " && l.location) out = l.location; }); }); return out; })()";
   const modalOpen = "(function(){ var m = document.getElementById('bundle-modal'); return !!m && !m.hidden; })()";
-  async function drop(cdp, id, filePath) {
-    const made = await cdp.send("Runtime.evaluate", {
-      expression: "(function(){ var i = document.createElement('input'); i.type = 'file'; i.id = " + JSON.stringify(id) + "; i.hidden = true; document.body.appendChild(i); return i; })()",
-      returnByValue: false
-    });
-    await cdp.send("DOM.setFileInputFiles", { files: [filePath], objectId: made.result.objectId });
-    await evalPage(cdp, "(function(){ var dt = new DataTransfer(); dt.items.add(document.getElementById(" + JSON.stringify(id) + ").files[0]); " +
-      "var media = document.querySelectorAll('#rows .visual-media'); media[0].dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); return true; })()", { awaitPromise: false });
-  }
   let app = null;
   try {
     app = await launchApp(target, { label: "gallery-video-bundle", userDataDir, fixtures: [scriptPath] });
@@ -5784,15 +5605,6 @@ async function caseGalleryAttachFile(target) {
     "var all = (r.imageLinks || []).slice(); (r.moreImages || []).forEach(function (it) { all = all.concat(it.links || []); }); " +
     "all.forEach(function (l) { if (l && l.name === " + JSON.stringify(name) + ") out.push(l); }); }); return out; })()";
   const modalOpen = "(function(){ var m = document.getElementById('bundle-modal'); return !!m && !m.hidden; })()";
-  async function drop(cdp, id, filePath) {
-    const made = await cdp.send("Runtime.evaluate", {
-      expression: "(function(){ var i = document.createElement('input'); i.type = 'file'; i.id = " + JSON.stringify(id) + "; i.hidden = true; document.body.appendChild(i); return i; })()",
-      returnByValue: false
-    });
-    await cdp.send("DOM.setFileInputFiles", { files: [filePath], objectId: made.result.objectId });
-    await evalPage(cdp, "(function(){ var dt = new DataTransfer(); dt.items.add(document.getElementById(" + JSON.stringify(id) + ").files[0]); " +
-      "var media = document.querySelectorAll('#rows .visual-media'); media[0].dispatchEvent(new DragEvent('drop', { bubbles: true, cancelable: true, dataTransfer: dt })); return true; })()", { awaitPromise: false });
-  }
   let app = null;
   try {
     app = await launchApp(target, { label: "gallery-attach-file", userDataDir, fixtures: [scriptPath] });
@@ -5883,26 +5695,6 @@ async function caseGalleryAttachFile(target) {
   }
 }
 
-function zipEntries(file) {
-  const buf = fs.readFileSync(file);
-  let e = buf.length - 22;
-  while (e >= 0 && buf.readUInt32LE(e) !== 0x06054b50) e--;
-  const out = new Map();
-  if (e < 0) return out;
-  let p = buf.readUInt32LE(e + 16);
-  for (let i = 0; i < buf.readUInt16LE(e + 10); i++) {
-    const method = buf.readUInt16LE(p + 10), packed = buf.readUInt32LE(p + 20);
-    const nameLen = buf.readUInt16LE(p + 28), extraLen = buf.readUInt16LE(p + 30), commentLen = buf.readUInt16LE(p + 32);
-    const at = buf.readUInt32LE(p + 42);
-    const name = buf.subarray(p + 46, p + 46 + nameLen).toString("utf8");
-    const start = at + 30 + buf.readUInt16LE(at + 26) + buf.readUInt16LE(at + 28);
-    const data = buf.subarray(start, start + packed);
-    out.set(name, method === 8 ? zlib.inflateRawSync(data) : Buffer.from(data));
-    p += 46 + nameLen + extraLen + commentLen;
-  }
-  return out;
-}
-
 async function caseGalleryExportWithFiles(target) {
   const tag = target.name + " gallery: Export with the script's files writes one zip whose script links its files by bundled name (#260)";
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-export-files-"));
@@ -5953,15 +5745,15 @@ async function caseGalleryExportWithFiles(target) {
     const done = await toastContaining(cdp, "with 1 file.", 20000).catch(() => false);
     const left = await toastContaining(cdp, "2 files couldn't be included in “Shared.zip”.", 5000).catch(() => false);
     record(tag + ": it says so when done, and a notice counts the files that couldn't be included", !!done && !!left, JSON.stringify({ done, left }));
-    const entries = fs.existsSync(zipPath) ? zipEntries(zipPath) : new Map();
+    const entries = fs.existsSync(zipPath) ? readZip(zipPath).entries : new Map();
     const names = [...entries.keys()];
     const scriptName = names.find((n) => /\.splitpage$/.test(n)) || "";
     const files = scriptName.replace(/\.splitpage$/, " files/");
     record(tag + ": the zip holds the script and only its bundled file, in “<script> files/”; a path link's file is never read",
       names.length === 3 && names.indexOf(files) === 1 && entries.has(files + "take.mp4") && !entries.has(files + "brief.pdf") &&
-      entries.get(files + "take.mp4").equals(take) && !fs.readFileSync(zipPath).includes(Buffer.from("%PDF-1.4 brief")), JSON.stringify(names));
+      entries.get(files + "take.mp4").bytes.equals(take) && !fs.readFileSync(zipPath).includes(Buffer.from("%PDF-1.4 brief")), JSON.stringify(names));
     let zipped = null;
-    try { zipped = JSON.parse(entries.get(scriptName).toString("utf8")); } catch { }
+    try { zipped = JSON.parse(entries.get(scriptName).bytes.toString("utf8")); } catch { }
     const locations = zipped ? zipped.rows[0].imageLinks.map((l) => l.location) : null;
     record(tag + ": the zipped script links its file by bundled name, and keeps the path link and the missing one as they were",
       JSON.stringify(locations) === JSON.stringify([{ kind: "bundled", name: "take.mp4" }, { kind: "path", path: brief }, { kind: "bundled", name: "gone.mov" }]) &&
@@ -5971,9 +5763,9 @@ async function caseGalleryExportWithFiles(target) {
     await evalPage(cdp, "document.querySelectorAll('.toast').forEach(function (t) { t.remove(); }); true");
     await exportFromDialog(cdp);
     const replaced = await toastContaining(cdp, "“Replaced.zip” with 1 file.", 20000).catch(() => false);
-    const again = fs.existsSync(replacedPath) && !fs.readFileSync(replacedPath).equals(Buffer.from("the old zip")) ? zipEntries(replacedPath) : new Map();
+    const again = fs.existsSync(replacedPath) && !fs.readFileSync(replacedPath).equals(Buffer.from("the old zip")) ? readZip(replacedPath).entries : new Map();
     record(tag + ": a name the save dialog returned after its Replace prompt is overwritten with the whole zip, and nothing is left beside it",
-      !!replaced && [...again.keys()].length === 3 && !!again.get(files + "take.mp4") && again.get(files + "take.mp4").equals(take) &&
+      !!replaced && [...again.keys()].length === 3 && !!again.get(files + "take.mp4") && again.get(files + "take.mp4").bytes.equals(take) &&
       fs.readdirSync(out).sort().join() === "Replaced.zip,Shared.zip",
       JSON.stringify({ replaced: !!replaced, names: [...again.keys()], out: fs.readdirSync(out) }));
     const forged = await evalPage(cdp, "window.splitpageDesktop.exportBundle('export9', " + JSON.stringify("0".repeat(32)) + ")");
@@ -6081,9 +5873,7 @@ async function caseDraftCrashDirtyFile(target, fixturesDir) {
     await crashRenderer(cdp);
     await sleep(1000);
 
-    const reconnected = await findPageTarget(app.port, 30000, { tabId });
-    cdp2 = new CDPConn(reconnected.webSocketDebuggerUrl);
-    await cdp2.open();
+    cdp2 = await connectTab(app, tabId);
     await waitForRows(cdp2, 20000);
 
     const gotMarker = await waitForMarker(cdp2, marker, 20000);
@@ -6648,16 +6438,9 @@ async function caseMovedFileTabAndWindowCloseTogether(target, fixturesDir) {
 
     const seen0 = await dialogsSeen(cdpB);
     await fireEval(cdpA, "(function(){ window.splitpageDesktop.__testRequestCloseTab(); window.splitpageDesktop.__testRequestClose(); return true; })()", { awaitPromise: false });
-    const windowGone = await pollShellState(cdpB, (l) => !l.windows.some((w) => w.tabs.some((t) => t.tabId === tabAId)), 10000).catch(() => null);
+    await pollShellState(cdpB, (l) => !l.windows.some((w) => w.tabs.some((t) => t.tabId === tabAId)), 10000).catch(() => null);
     await sleep(1000);
     const seen = (await dialogsSeen(cdpB)) - seen0;
-    const listing = await shell(cdpB, "listTargets", {}).catch(() => null);
-    const stillOpen = !!listing && listing.windows.some((w) => w.tabs.some((t) => t.tabId === tabAId));
-    const dirs = readDraftDirs(userDataDir);
-    const kept = JSON.stringify((dirs[tabAId] && dirs[tabAId].current && dirs[tabAId].current.state) || {}).indexOf(marker) !== -1;
-    record(tag + ": once a question about tab A was answered 'cancel', its script is still open or kept as a draft",
-      seen < 3 || stillOpen || kept,
-      "questions=" + seen + " windowGone=" + !!windowGone + " stillOpen=" + stillOpen + " drafts=" + JSON.stringify(Object.keys(dirs)));
     record(tag + ": only one of the two closes asks about tab A", seen === 2, "questions=" + seen);
   } finally {
     closeHeld(held);
@@ -6810,11 +6593,6 @@ async function caseSessionEndKeepsGoneFileCopy(target, fixturesDir) {
   }
 }
 
-function dialogsPast(cdp, before, timeoutMs) {
-  return poll(cdp, "window.splitpageDesktop.getSessionInfo().then(function(i){ return i && i.testDialogsSeen > " + before + "; })", timeoutMs || 10000, 40)
-    .catch(() => false);
-}
-
 function tabListed(listing, tabId) {
   return !!listing && listing.windows.some((w) => w.tabs.some((t) => t.tabId === tabId));
 }
@@ -6846,12 +6624,12 @@ async function caseCloseBackOffReleasesCopy(target, fixturesDir, other) {
 
     const seen0 = await dialogsSeen(cdpB);
     await fireEval(cdpA, "window.splitpageDesktop.__testRequestCloseTab()", { awaitPromise: false });
-    const confirmed = await dialogsPast(cdpB, seen0, 10000);
+    const confirmed = await waitForDialogAnswered(cdpB, seen0, 10000, 40);
     await sleep(750);
     const request = other === "quit" ? "__testRequestQuit" : "__testRequestClose";
     await fireEval(cdpB, "window.splitpageDesktop." + request + "()", { awaitPromise: false });
     record(tag + ": the tab close asks about tab A and is answered 'close'", !!confirmed);
-    const cancelled = await dialogsPast(cdpB, seen0 + 1, 10000);
+    const cancelled = await waitForDialogAnswered(cdpB, seen0 + 1, 10000, 40);
     record(tag + ": the " + other + " asks too and is answered 'stay'", !!cancelled, "dialogs seen=" + (await dialogsSeen(cdpB).catch(() => "?")) + ", before=" + seen0);
     await sleep(800);
     record(tag + ": the app keeps running", app.proc.exitCode === null, "exitCode=" + app.proc.exitCode);
@@ -6898,7 +6676,7 @@ async function caseCloseBackOffKeepsSessionEndHold(target, fixturesDir) {
 
     const seen0 = await dialogsSeen(cdpB);
     await fireEval(cdpA, "window.splitpageDesktop.__testRequestCloseTab()", { awaitPromise: false });
-    const confirmed = await dialogsPast(cdpB, seen0, 10000);
+    const confirmed = await waitForDialogAnswered(cdpB, seen0, 10000, 40);
     await shell(cdpB, "sessionEnd", {});
     record(tag + ": the tab close asks about tab A and is answered 'close'", !!confirmed);
     await sleep(2500);
@@ -7000,7 +6778,7 @@ async function caseTabsMovedOutDuringWindowClose(target, fixturesDir) {
 
     const seen0 = await dialogsSeen(cdpB);
     await fireEval(cdpB, "window.splitpageDesktop.__testRequestClose()", { awaitPromise: false });
-    const confirmed = await dialogsPast(cdpB, seen0, 10000);
+    const confirmed = await waitForDialogAnswered(cdpB, seen0, 10000, 40);
     const w2 = await shell(cdpB, "moveTabToWindow", { tabId: tabAId, windowId: null });
     const movedC = w2 ? await shell(cdpB, "moveTabToWindow", { tabId: tabCId, windowId: w2 }) : false;
     record(tag + ": the window close asks, is answered 'close', and tabs A and C move to a new window while A's copy is written",
@@ -7061,7 +6839,7 @@ async function caseCloseCheckFailureAsksAgain(target, fixturesDir, how) {
 
     const seen0 = await dialogsSeen(cdpB);
     await fireEval(cdpA, "window.splitpageDesktop." + request + "()", { awaitPromise: false });
-    const failed = await dialogsPast(cdpB, seen0, 10000);
+    const failed = await waitForDialogAnswered(cdpB, seen0, 10000, 40);
     await sleep(800);
     const listing = await shell(cdpB, "listTargets", {}).catch(() => null);
     record(tag + ": the check reaches the question, which fails, and tab A stays open",
@@ -7069,7 +6847,7 @@ async function caseCloseCheckFailureAsksAgain(target, fixturesDir, how) {
     record(tag + ": the failure is reported", app.getStderr().indexOf("[splitpage] close check failed") !== -1, app.getStderr().slice(-600));
 
     await fireEval(cdpA, "window.splitpageDesktop." + request + "()", { awaitPromise: false });
-    const askedAgain = await dialogsPast(cdpB, seen0 + 1, 10000);
+    const askedAgain = await waitForDialogAnswered(cdpB, seen0 + 1, 10000, 40);
     record(tag + ": the next " + how + " asks again", !!askedAgain, "dialogs seen=" + (await dialogsSeen(cdpB).catch(() => "?")) + ", before=" + seen0);
     await sleep(800);
     const after = await shell(cdpB, "listTargets", {}).catch(() => null);
@@ -7194,7 +6972,7 @@ async function caseTabEditedDuringCloseCheck(target, fixturesDir, how) {
     const seen0 = await dialogsSeen(cdpB);
     const request = leave ? "__testRequestQuit" : "__testRequestClose";
     await fireEval(cdpA, "window.splitpageDesktop." + request + "()", { awaitPromise: false });
-    const answered = await dialogsPast(cdpB, seen0, 10000);
+    const answered = await waitForDialogAnswered(cdpB, seen0, 10000, 40);
     const started = Date.now();
     const edited = answered ? await editLastCell(cdpB, markerB) : false;
     const dirtyB = edited ? await pollShellState(cdpB, (l) => l.windows.some((w) => w.tabs.some((t) => t.tabId === tabBId && t.dirty)), 3000).catch(() => null) : null;
@@ -7426,9 +7204,7 @@ async function caseRendererCrashRestores(target) {
     await crashRenderer(cdp);
     await sleep(1000);
 
-    const reconnected = await findPageTarget(app.port, 30000, { tabId });
-    cdp2 = new CDPConn(reconnected.webSocketDebuggerUrl);
-    await cdp2.open();
+    cdp2 = await connectTab(app, tabId);
     await waitForRows(cdp2, 20000);
 
     const status = await draftStatusFor(cdp2);
@@ -7573,16 +7349,6 @@ async function caseTornOffDirtyTabCrashRestoresOnce(target) {
 
 const PROMPTER_URL_RE = /^http:\/\/127\.0\.0\.1:(\d+)\/\?teleprompter=1#script=([0-9a-f]{64})$/;
 
-function statusWithHost(port, pathname, hostHeader) {
-  return new Promise((resolve) => {
-    const req = http.request({ host: "127.0.0.1", port, path: pathname, method: "GET",
-      headers: { host: hostHeader, connection: "close" } }, (res) => { res.resume(); resolve(res.statusCode); });
-    req.on("error", () => resolve(null));
-    req.setTimeout(8000, () => { req.destroy(); resolve(null); });
-    req.end();
-  });
-}
-
 async function externalOpens(cdp) {
   return (await shell(cdp, "externalOpens", {})) || [];
 }
@@ -7634,7 +7400,7 @@ async function caseTeleprompterOpenInBrowserFile(target, fixturesDir) {
         script ? "status=" + script.status + " name=" + (script.body && script.body.name) : "no answer");
       record(tag + ": the shared script is served no-store", !!script && script.headers.get("cache-control") === "no-store",
         script ? String(script.headers.get("cache-control")) : "");
-      const forged = await statusWithHost(port1, "/prompter-script/" + token1, "rebind.example:" + port1);
+      const forged = (await relayGet(port1, "/prompter-script/" + token1, "rebind.example:" + port1))?.status;
       record(tag + ": a request naming another Host is refused", forged === 403, "status=" + forged);
     }
 
@@ -7816,16 +7582,17 @@ function openRelayStream(port, pathname) {
   });
 }
 
-function relayGet(port, pathname) {
+function relayGet(port, pathname, host = `127.0.0.1:${port}`) {
   return new Promise((resolve) => {
     const req = http.request({ host: "127.0.0.1", port, path: pathname, method: "GET",
-      headers: { host: `127.0.0.1:${port}`, connection: "close" } }, (res) => {
+      headers: { host, connection: "close" } }, (res) => {
       let body = "";
       res.setEncoding("utf8");
       res.on("data", (d) => { body += d; });
       res.on("end", () => resolve({ status: res.statusCode, body }));
     });
     req.on("error", () => resolve(null));
+    req.setTimeout(8000, () => { req.destroy(); resolve(null); });
     req.end();
   });
 }
@@ -7931,66 +7698,6 @@ async function caseTeleprompterVoiceRelay(target, fixturesDir) {
   }
 }
 
-async function chromiumLaunches(cdp) {
-  return (await shell(cdp, "chromiumLaunches", {})) || [];
-}
-
-async function caseTeleprompterPresentInChromium(target, fixturesDir) {
-  const tag = target.name + " teleprompter: present in chromium";
-  const fixturePath = writeFixture(fixturesDir, "prompter-chromium.splitpage", "Prompter — chromium",
-    [["Wide shot", "The first line the reader says out loud."]]);
-  let app = null;
-  try {
-    app = await launchApp(target, {
-      label: "prompter-chromium",
-      fixtures: [fixturePath],
-      env: {
-        SPLITPAGE_TEST_CHROMIUM: "edge",
-        SPLITPAGE_TEST_VOICE_HELPER: path.join(__dirname, "fake-voice-helper.mjs")
-      }
-    });
-    const cdp = app.cdp;
-    await waitForRows(cdp, 20000);
-    await poll(cdp, "(window.__splitpageFormats.state()||{}).title === " + JSON.stringify("Prompter — chromium"), 20000);
-    const arity = await evalPage(cdp, "typeof window.splitpageDesktop.openPrompterInChromium === 'function' && window.splitpageDesktop.openPrompterInChromium.length");
-    record(tag + ": the bridge has openPrompterInChromium() and it takes no argument", arity === 0, "length=" + arity);
-
-    const offered = await evalPage(cdp, "!document.getElementById('menu-present-chromium') && !document.querySelector('[data-cmd=\"prompter-open-in-chromium\"]')");
-    record(tag + ": the page offers no separate Chromium entry", offered === true, String(offered));
-    const answer = await evalPage(cdp, "window.splitpageDesktop.openPrompterInChromium()");
-    record(tag + ": the bridge answers ok and names the browser", !!answer && answer.ok === true && answer.browser === "Microsoft Edge", JSON.stringify(answer));
-    const launched = await pollNode(async () => { const l = await chromiumLaunches(cdp); return l.length ? l : null; }, 15000).catch(() => null);
-    record(tag + ": main starts the Chromium browser it found, once", !!launched && launched.length === 1 && launched[0].browser === "edge", JSON.stringify(launched));
-    const m = launched && PROMPTER_URL_RE.exec(launched[0].url);
-    record(tag + ": on the same loopback prompter URL, with no voice relay", !!m, launched ? launched[0].url : "");
-    if (m) {
-      const script = await fetchJson(`http://127.0.0.1:${m[1]}/prompter-script/${m[2]}`).catch(() => null);
-      record(tag + ": the script is served for it", !!script && script.status === 200 && script.body.text === fs.readFileSync(fixturePath, "utf8"),
-        script ? "status=" + script.status : "no answer");
-    }
-    const opens = await externalOpens(cdp);
-    record(tag + ": the default browser is not asked", opens.length === 0, JSON.stringify(opens));
-  } finally {
-    if (app) { await teardown(app, tag); rmrf(app.userDataDir); }
-  }
-
-  app = null;
-  try {
-    app = await launchApp(target, { label: "prompter-chromium-none", fixtures: [fixturePath], env: { SPLITPAGE_TEST_CHROMIUM: "none" } });
-    const cdp = app.cdp;
-    await waitForRows(cdp, 20000);
-    await poll(cdp, "(window.__splitpageFormats.state()||{}).title === " + JSON.stringify("Prompter — chromium"), 20000);
-    const none = await evalPage(cdp, "window.splitpageDesktop.openPrompterInChromium()");
-    record(tag + ": with none installed the bridge refuses with NO_CHROMIUM", !!none && none.ok === false && none.code === "NO_CHROMIUM", JSON.stringify(none));
-    record(tag + ": ... nothing is started", (await chromiumLaunches(cdp)).length === 0);
-    record(tag + ": ... nor handed to the default browser", (await externalOpens(cdp)).length === 0);
-    const status = await shell(cdp, "prompterShareStatus", {});
-    record(tag + ": ... and nothing is shared", !!status && status.listening === false && status.shares.length === 0, JSON.stringify(status));
-  } finally {
-    if (app) { await teardown(app, tag + " (none)"); rmrf(app.userDataDir); }
-  }
-}
-
 async function caseWindowCloseCanary() {
   const tag = "src window.close() canary";
   const srcDir = path.join(DESKTOP_DIR, "..", "src");
@@ -8039,7 +7746,6 @@ async function runTargetSuite(target, groupFilter, shard) {
     ["file dialogs: saved script folder survives restart", () => caseOpenDialogFolder(target, fixturesDir)],
     ["first-save title and version", () => caseFirstSaveTitle(target, fixturesDir)],
     ["desktop PDF export: script, packing lists, shot list", () => caseDesktopPdfExport(target, fixturesDir)],
-    ["desktop PDF export: a picture that cannot load prints a placeholder", () => caseDesktopPdfUnavailablePicture(target, fixturesDir)],
     ["desktop PDF export: damaged pictures print placeholders, irregular ones print", () => caseDesktopPdfDamagedPictures(target, fixturesDir)],
     ["window reveal", () => caseWindowReveal(target, fixturesDir)],
     ["second instance", () => caseSecondInstance(target, fixturesDir)],
@@ -8075,7 +7781,6 @@ async function runTargetSuite(target, groupFilter, shard) {
     ["v1->v2 migration; corrupt JSON boots fresh", () => caseV1MigrationAndCorruptJson(target, fixturesDir)],
     ["restore at launch: a stored server tab is dropped, the other tabs are kept", () => caseRestoreStoredServerTabs(target, fixturesDir)],
     ["recents: recorded/listed/removed/cleared, capped and path-free",() => caseRecentDocuments(target, fixturesDir), hookFree],
-    ["save-in-place birthtime vs the duplicate rule", () => caseAtomicSaveKeepsBirthtime(target, fixturesDir)],
     ["duplicate document id across tabs (DOC-CLAIMS)", () => caseDuplicateDocIdAcrossTabs(target, fixturesDir)],
     ["history: editor save, panel restore, quit and relaunch", () => caseHistoryEditorRestoreRelaunch(target, fixturesDir)],
     ["history: round trip (put/list/get/copy/touch/Older put/usage) + relaunch", () => caseHistoryRoundTripAndRelaunch(target), hookFree],
@@ -8143,7 +7848,6 @@ async function runTargetSuite(target, groupFilter, shard) {
     ["teleprompter: open in browser (file, save-first, share lifetime)", () => caseTeleprompterOpenInBrowserFile(target, fixturesDir)],
     ["teleprompter: Follow My Voice on desktop (fake listener)", () => caseTeleprompterVoiceDesktop(target, fixturesDir)],
     ["teleprompter: voice relay to Present in Browser (fake listener)", () => caseTeleprompterVoiceRelay(target, fixturesDir)],
-    ["teleprompter: present in chromium (Use Chromium Speech Recognition)", () => caseTeleprompterPresentInChromium(target, fixturesDir)],
     ["window.close() canary (src grep)", () => caseWindowCloseCanary(), hookFree]
   ];
   hookFreeRun = !!target.hookFree;

@@ -5,12 +5,11 @@ import type { StateField } from "../../src/core/document/fields.ts";
 import { deriveDocId, mediaCommentId } from "../../src/core/document/ids.ts";
 import { storedImageHtml } from "../../src/core/document/text-policy.ts";
 import { DEFAULT_WPM } from "../../src/core/document/timing.ts";
-import { isDocumentObject, migrateDocument, migrateRows } from "../../src/core/migrate.ts";
+import { migrateDocument, migrateRows } from "../../src/core/migrate.ts";
+import { isPlainObject } from "../../src/core/document/plain-object.ts";
 import { T } from "./text/cells.ts";
-import { fakeMigration, jsonCopy, pngDataUrl } from "./migrate-ports.ts";
-
-type Doc = Record<string, unknown>;
-type Item = Record<string, unknown>;
+import { fakeMigration, jsonCopy, list, pngDataUrl, REF_A, REF_B } from "./migrate-ports.ts";
+import type { Doc, Item } from "./migrate-ports.ts";
 
 const MINTED_DOC_ID = "d" + "f".repeat(32);
 
@@ -154,10 +153,6 @@ test("#1049 review: a complete document with markup and matched b-roll never sca
   assert.deepEqual(doc.brollShots.map(b => b.id), ["bs1"]);
   assert.deepEqual(f.ids.minted, []);
 });
-
-function list(doc: Doc, key: string): Item[] {
-  return doc[key] as Item[];
-}
 
 function tagged(cat: string, name: string) {
   return T(name, { tag: "t:" + cat + ":" + name });
@@ -381,7 +376,7 @@ test("odd shapes: no document, lists that are not lists, and members that are no
   assert.deepEqual(list(out, "brollShots").map((b) => [b.name, b.status, b.reshoot, b.origin, b.owner]), [["Keep", "unshot", false, "script", ""]]);
 });
 
-test("migrateDocument: an embedded docId stays, a file derives one from its text, the server's comes from its id", () => {
+test("migrateDocument: an embedded docId stays and a file derives one from its text", () => {
   const embedded = "d" + "1".repeat(32);
   assert.equal(migrateDocument({ docId: embedded, rows: [] }, { kind: "file" }, fakeMigration().ports).docId, embedded);
 
@@ -389,9 +384,6 @@ test("migrateDocument: an embedded docId stays, a file derives one from its text
   const seed = JSON.stringify(raw);
   assert.equal(migrateDocument(raw, { kind: "file" }, fakeMigration().ports).docId, deriveDocId("splitpage-file", seed));
 
-  const fallback = "d" + "2".repeat(32);
-  assert.equal(migrateDocument({ rows: [] }, { kind: "server", serverId: 42, fallbackId: fallback }, fakeMigration().ports).docId, fallback);
-  assert.equal(migrateDocument({ rows: [] }, { kind: "server", serverId: 42, fallbackId: "bad" }, fakeMigration().ports).docId, deriveDocId("splitpage-server-doc", "42"));
   assert.equal(migrateDocument({ rows: [] }, null, fakeMigration().ports).docId, MINTED_DOC_ID);
 });
 
@@ -402,9 +394,6 @@ function cutAt(cap: number): string {
 function keptAt(cap: number): string {
   return "n".repeat(cap - 1);
 }
-
-const REF_A = { sha256: "a".repeat(64), width: 4, height: 4, mime: "image/png" };
-const REF_B = { sha256: "b".repeat(64), width: 4, height: 4, mime: "image/png" };
 
 function cappedDocument(f: ReturnType<typeof fakeMigration>, name: (cap: number) => string): Doc {
   return {
@@ -535,11 +524,11 @@ test("a name that would heal into another name of its kind keeps its record, sto
 
 test("only a plain object is a document: an array, null and every primitive are refused like no document (#407)", () => {
   for (const raw of [[], [{ id: "r1", audioText: "x" }], null, undefined, 0, 1, "doc", true, false]) {
-    assert.equal(isDocumentObject(raw), false, JSON.stringify(raw));
+    assert.equal(isPlainObject(raw), false, JSON.stringify(raw));
   }
-  assert.equal(isDocumentObject({}), true);
-  assert.equal(isDocumentObject({ rows: [] }), true);
-  assert.equal(isDocumentObject(JSON.parse('{"__proto__":[]}')), true);
+  assert.equal(isPlainObject({}), true);
+  assert.equal(isPlainObject({ rows: [] }), true);
+  assert.equal(isPlainObject(JSON.parse('{"__proto__":[]}')), true);
   const top = migrateRows([{ id: "r1", audioText: "x" }], fakeMigration().ports);
   assert.deepEqual([Array.isArray(top), top.title, top.rows], [false, "Untitled Script", []], "migrateRows itself stays total; the entries refuse before they call it");
 });

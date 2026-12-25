@@ -114,7 +114,6 @@ export interface DesktopDraftWriteHeader {
     fileKind: string | null;
     importName: string | null;
     baseLastModified: number | null;
-    baseSize: number | null;
   };
   placement: { windowKey: string; index: number; active: boolean };
   state: { bytes: number; sha256: string };
@@ -227,7 +226,7 @@ export interface DesktopWireUpdateStatus {
 
 export type DesktopWireDownload = { ok: true; state: "ready" } | { ok: false; error: string; message?: string };
 export type DesktopWireInstall = { ok: true; testMode?: true; quitting?: true } | { ok: false; error: string; message?: string };
-export type DesktopWirePrompter = { ok: true; kind: "file"; voice: "relay" | "browser"; browser?: string } | DesktopWireFailure;
+export type DesktopWirePrompter = { ok: true; kind: "file"; voice: "relay" | "browser" } | DesktopWireFailure;
 export type DesktopWireVoiceStart = { ok: true; session: number } | DesktopWireFailure;
 export interface DesktopWireMicrophone {
   id: string;
@@ -365,7 +364,6 @@ export interface DesktopIpcContract {
   "splitpage:update-download": DesktopChannelCall<[], DesktopWireDownload>;
   "splitpage:update-install": DesktopChannelCall<[], DesktopWireInstall>;
   "splitpage:prompter-open-in-browser": DesktopChannelCall<[], DesktopWirePrompter>;
-  "splitpage:prompter-open-in-chromium": DesktopChannelCall<[], DesktopWirePrompter>;
   "splitpage:voice-status": DesktopChannelCall<[], { available: boolean }>;
   "splitpage:voice-start": DesktopChannelCall<[microphone?: string], DesktopWireVoiceStart>;
   "splitpage:voice-microphones": DesktopChannelCall<[], DesktopWireMicrophones>;
@@ -413,7 +411,6 @@ export interface DesktopIpcContract {
   "splitpage:test-request-quit": DesktopChannelCall<[], void>;
   "splitpage:test-crash-renderer": DesktopChannelCall<[], void>;
   "splitpage:test-draft-status": DesktopChannelCall<[string?], DesktopWireDraftStatus>;
-  "splitpage:test-dup-loser": DesktopChannelCall<[{ docId?: unknown; homeKey?: unknown; seq?: unknown }, { docId?: unknown; homeKey?: unknown; seq?: unknown }], "a" | "b" | null>;
   "splitpage:test-shell": DesktopChannelCall<[string, DesktopWireTestShellArgs | null], DesktopWireTestShellResult>;
   "splitpage:native-replica": DesktopChannelCall<[NativeReplicaRequest], NativeReplicaReply>;
   "splitpage:relay-account": DesktopChannelCall<[string, string, RelayAccountOperation], RelayAccountReply>;

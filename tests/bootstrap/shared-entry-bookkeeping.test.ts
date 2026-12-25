@@ -7,39 +7,16 @@ import { currentDocument, runCommand } from "../../src/bootstrap/wiring/session-
 import { confirmSavedNow, unsavedChanges, autoSavePolicy } from "../../src/bootstrap/wiring/save-owners.ts";
 import { setHome } from "../../src/bootstrap/wiring/location-owner.ts";
 import { documentTransitions } from "../../src/bootstrap/wiring/transition-owners.ts";
-import { applyMerge } from "../../src/bootstrap/wiring/document-merge.ts";
-import { historyOwner } from "../../src/bootstrap/wiring/history.ts";
 import { flushDraftNow } from "../../src/bootstrap/wiring/recovery-owners.ts";
 import { draftsTesting } from "../../src/bootstrap/wiring/drafts.ts";
 import { useDesktopForTest, restoreDesktop } from "../../src/adapters/desktop/desktop-port.ts";
 import { createAutoSavePolicy } from "../../src/application/save/autosave.ts";
 import { capabilities } from "../../src/bootstrap/wiring/ports/capabilities.ts";
 import { titleCommand } from "../../src/application/commands/title.ts";
-import { migrateRows } from "../../src/bootstrap/document-ports.ts";
 import { fakeClock } from "../application/session-fakes.ts";
 
 before(bootNativeEntrySwitchFixture);
 after(stopNativeEntrySwitchFixture);
-
-test("C8 an admitted asynchronous merge keeps dirty accounting when enter later refuses", async () => {
-  const f = nativeEntrySwitchFixture(), history = historyOwner(), capture = history.captureSnapshot;
-  const base = migrateRows(structuredClone(currentDocument()));
-  const theirs = migrateRows({ ...structuredClone(base), rows: [{ ...base.rows[0], audioText: "Landed merge" }] });
-  confirmSavedNow();
-  const banner = document.getElementById("merge-banner"); assert.ok(banner); banner.hidden = true;
-  Object.assign(history, { captureSnapshot: () => ({ id: "snapshot", docId: base.docId, done: Promise.resolve({ stored: true }) }) });
-  let checks = 0;
-  try {
-    const merging = applyMerge({ base, mine: base, theirs, undoPoint: base, awaitUndoPoint: true });
-    const ports = { ...f.ports, refusal: () => ++checks === 1 ? null : "later-refusal" };
-    const entering = enterSharedSession(ports, (doc, failed) => openNativeEditor(ports, doc, failed).backend);
-    await merging;
-    assert.deepEqual(await entering, { ok: false, reason: "later-refusal" });
-    assert.equal(currentDocument()?.rows[0]?.audioText, "Landed merge");
-    assert.equal(unsavedChanges(), true);
-    assert.equal(banner.hidden, false);
-  } finally { Object.assign(history, { captureSnapshot: capture }); f.close(); }
-});
 
 test("C8 an edit admitted during settlement leaves an autosave timer when settlement fails", async () => {
   const f = nativeEntrySwitchFixture();

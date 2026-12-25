@@ -40,11 +40,7 @@ export function directionToggleRange(cell: CellInput, from: number, to: number):
   return { from: from, to: to, off: false };
 }
 
-export function directionShortcutAt(cell: CellInput, pos: number): DirectionShortcut | null {
-  return findDirectionShortcut(cell, pos);
-}
-
-function findDirectionShortcut(cell: CellInput, pos: number, balancedOpen?: number): DirectionShortcut | null {
+export function directionShortcutAt(cell: CellInput, pos: number, balancedOpen?: number): DirectionShortcut | null {
   const chars = explode(cell);
   pos = clamp(cell, pos);
   const p = projection(cell);
@@ -69,7 +65,7 @@ export function directionShortcut(cell: CellInput, pos: number): EditedCell | nu
 }
 
 function applyDirectionShortcut(cell: CellInput, pos: number, balancedOpen?: number): EditedCell | null {
-  const at = findDirectionShortcut(cell, pos, balancedOpen);
+  const at = directionShortcutAt(cell, pos, balancedOpen);
   if (!at) return null;
   // why: the CSV writer separates the opening delimiter from an opening parenthesis in the direction.
   const openingSize = balancedOpen !== undefined && projection(cell).startsWith("(( (", at.open) ? 3 : 2;

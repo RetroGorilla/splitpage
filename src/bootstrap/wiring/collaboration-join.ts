@@ -146,9 +146,7 @@ function openJoinScreen(request: Extract<JoinRequest, { kind: "browser" | "accou
         const { deployment } = identity;
         const desktop = desktopPort();
         if (desktop && await focusDesktopSharedScript(desktop.nativeReplica, deployment, script)) return { kind: "focused" };
-        const endpoint = new URL("/", origin);
-        endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
-        const relayUrl = endpoint.href;
+        const relayUrl = relaySocketUrl(origin) as string;
         const member = !approval && password === undefined ? await invoke?.(origin, deployment, ["membership", script]) : undefined;
         signal.throwIfAborted();
         const target = { deployment, script, relayUrl };

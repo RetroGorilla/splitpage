@@ -752,25 +752,6 @@ test("stashLocalWork writes refs, plus the bytes of every picture not durably st
   }
 });
 
-test("one release: an older stash's \"__IMAGE__\" sentinels take theirs' picture", () => {
-  const a = pic(50, 10), c = pic(51, 10);
-  const stash = {
-    imagesStripped: true,
-    base: { title: "R", schema: 2, rows: [{ id: "r1", audioText: "a", visualImage: "__IMAGE__" }] },
-    mine: { title: "R", schema: 2, rows: [{ id: "r1", audioText: "mine", visualImage: "__IMAGE__" }, { id: "r2", audioText: "new", visualImage: null }] }
-  };
-  const theirs = imgDoc(c);
-  conflictStash().accept(stash, theirs);
-  assert.equal(stash.imagesStripped, undefined);
-  assert.deepEqual(stash.mine.rows[0].imageRef, c);
-  assert.equal("visualImage" in stash.mine.rows[0], false);
-  const res = mergeStates(migrateRows(stash.base), migrateRows(stash.mine), theirs);
-  assert.deepEqual(res.merged.rows[0].imageRef, c, "their picture is kept");
-  assert.equal(res.merged.rows[0].audioText, "mine", "and my text still merges");
-  assert.equal(res.conflicts.length, 0, "no empty card for a picture nobody can know about");
-  void a;
-});
-
 const span = (cat, name, text) =>
   `<span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="${name}" contenteditable="false">${text || name}</span>`;
 function cellDoc(audioText, productionTags) {

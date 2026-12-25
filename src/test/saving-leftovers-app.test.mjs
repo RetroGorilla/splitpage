@@ -227,7 +227,10 @@ for (const format4 of [false, true]) {
       else await open(picked.handle);
       window.showSaveFilePicker = async () => picked.handle;
       typeAt(splitCell(firstRow()), 0, "Mine. ");
+      picked.holdOp("close");
       ctrlS();
+      await picked.arrivedAt("close");
+      picked.releaseOp("close");
       await turns();
       assert.equal(picked.commits.length, 1, "it did not wait for the previous file");
       assert.equal(unsavedChanges(), false);

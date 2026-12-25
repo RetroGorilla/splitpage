@@ -1,4 +1,5 @@
 import type { KeyValueStorage } from "../recovery/conflict-stash.ts";
+import { isPlainObject } from "../../core/document/plain-object.ts";
 
 export const TABLE_COLUMN_LAYOUTS_KEY = "splitpage-table-column-layouts";
 export const TABLE_COLUMN_WIDTH_MAX = 1200;
@@ -26,10 +27,6 @@ export interface TableColumnLayouts {
   readonly reset: (tableId: string, defs: readonly TableColumnDef[]) => TableColumnLayout;
 }
 
-function isPlainRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
-
 function setOwn<T>(target: Record<string, T>, key: string, value: T): void {
   Object.defineProperty(target, key, {
     value,
@@ -46,16 +43,16 @@ export function parseAppDataTableColumnLayouts(value: string): Record<string, Pa
   } catch {
     return null;
   }
-  if (!isPlainRecord(raw)) return null;
+  if (!isPlainObject(raw)) return null;
 
   const layouts: Record<string, Partial<TableColumnLayout>> = {};
   for (const [tableId, entry] of Object.entries(raw)) {
-    if (!isPlainRecord(entry)) continue;
+    if (!isPlainObject(entry)) continue;
     const order = Array.isArray(entry["order"])
       ? entry["order"].filter((item): item is string => typeof item === "string")
       : [];
     const widths: Record<string, number> = {};
-    if (isPlainRecord(entry["widths"])) {
+    if (isPlainObject(entry["widths"])) {
       for (const [columnId, width] of Object.entries(entry["widths"])) {
         if (typeof width === "number" && Number.isFinite(width) && width > 0 && width <= TABLE_COLUMN_WIDTH_MAX) {
           setOwn(widths, columnId, width);
@@ -110,7 +107,7 @@ export function normalizeTableColumnLayout(raw: unknown, defs: readonly TableCol
 
   const seen = new Set<string>();
   const order: string[] = [];
-  if (isPlainRecord(raw) && Array.isArray(raw["order"])) {
+  if (isPlainObject(raw) && Array.isArray(raw["order"])) {
     for (const item of raw["order"]) {
       if (typeof item !== "string" || !defMap.has(item) || seen.has(item)) continue;
       seen.add(item);
@@ -124,7 +121,7 @@ export function normalizeTableColumnLayout(raw: unknown, defs: readonly TableCol
     }
   }
 
-  const rawWidths = isPlainRecord(raw) && isPlainRecord(raw["widths"]) ? raw["widths"] : null;
+  const rawWidths = isPlainObject(raw) && isPlainObject(raw["widths"]) ? raw["widths"] : null;
   const widths: Record<string, number> = {};
   for (const def of defs) {
     const candidate = rawWidths && Object.prototype.hasOwnProperty.call(rawWidths, def.id)
@@ -154,7 +151,7 @@ export function createTableColumnLayouts(ports: TableColumnLayoutPorts): TableCo
       const raw = ports.storage()?.getItem(TABLE_COLUMN_LAYOUTS_KEY);
       if (typeof raw !== "string" || !raw) return {};
       const parsed: unknown = JSON.parse(raw);
-      return isPlainRecord(parsed) ? copyRecord(parsed) : {};
+      return isPlainObject(parsed) ? copyRecord(parsed) : {};
     } catch {
       return {};
     }

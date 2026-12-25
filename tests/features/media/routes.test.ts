@@ -48,12 +48,6 @@ function harness(p: ReturnType<typeof page>) {
   return { state, calls, counts, mount };
 }
 
-function click(p: ReturnType<typeof page>, target: Element): MouseEvent {
-  const e = new p.win.MouseEvent("click", { bubbles: true, cancelable: true });
-  target.dispatchEvent(e);
-  return e;
-}
-
 function routeClick(p: ReturnType<typeof page>, routes: MediaRoutes, target: Element): { picker: boolean; link: boolean; e: MouseEvent } {
   const e = new p.win.MouseEvent("click", { bubbles: true, cancelable: true });
   let picker = false, link = false;
@@ -184,5 +178,4 @@ test("dispose removes the file-input listener and turns the click routes off; a 
   pick(p, "now.png");
   assert.deepEqual(h.calls, ["add r1 now.png undefined"], "one handler: the file is added once");
   second.dispose();
-  click(p, p.byId("inner"));
 });

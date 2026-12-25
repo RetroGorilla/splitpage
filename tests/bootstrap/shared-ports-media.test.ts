@@ -6,21 +6,8 @@ import assert from "node:assert/strict";
 import { blobImgHtml, has, setBackend } from "../../src/adapters/storage/02c-blobs.ts";
 
 import { captureOperation, stillOwns } from "../../src/bootstrap/wiring/transition-owners.ts";
-import { image } from "../../src/test/golden-helpers.mjs";
+import { image, recordingBackend } from "../../src/test/golden-helpers.mjs";
 import { fakeOwnership, fakePictures } from "../features/fakes.ts";
-
-function recordingBackend(puts: string[]) {
-  return {
-    name: "recorder",
-    persistent: true,
-    get: () => Promise.resolve(null),
-    put: (sha: string) => {
-      puts.push(sha);
-      return Promise.resolve();
-    },
-    missing: (shas: string[]) => Promise.resolve(shas.slice())
-  };
-}
 
 test("operation ownership is the transition bridge's capture and stillOwns", () => {
   const ownership = portOwnership;
@@ -32,7 +19,7 @@ test("the picture store interns, reads, renders and persists through the blob st
   const pictures = portPictures;
   const pic = image("png", 23, 17);
   const puts: string[] = [];
-  setBackend(recordingBackend(puts));
+  setBackend(recordingBackend((sha: string) => { puts.push(sha); }));
   try {
     assert.equal(has(pic.sha256), false);
     const ref = pictures.intern(pic.bytes as Uint8Array);

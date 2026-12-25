@@ -7,7 +7,7 @@ import { fileURLToPath } from "node:url";
 import vm from "node:vm";
 import {
   DESKTOP_PORT_MEMBERS, UNUSED_DESKTOP_MEMBERS, attachDesktop, canOpenPrompterInBrowser, desktopPort, onDesktopChange,
-  pickAssetPath, restoreDesktop, revealPath, runningOnDesktop, useDesktopForTest
+  restoreDesktop, runningOnDesktop, useDesktopForTest
 } from "../../../src/adapters/desktop/desktop-port.ts";
 import type { DesktopMember, DesktopPort } from "../../../src/adapters/desktop/desktop-port.ts";
 
@@ -163,7 +163,6 @@ const CALLS: Partial<Record<DesktopMember, Call>> = {
   downloadUpdate: { args: [], direction: "invoke", channel: "splitpage:update-download" },
   installUpdate: { args: [], direction: "invoke", channel: "splitpage:update-install" },
   openPrompterInBrowser: { args: [], direction: "invoke", channel: "splitpage:prompter-open-in-browser" },
-  openPrompterInChromium: { args: [], direction: "invoke", channel: "splitpage:prompter-open-in-chromium" },
   voiceStatus: { args: [], direction: "invoke", channel: "splitpage:voice-status" },
   voiceStart: { args: ["{0.0.1.00000000}.{411c2754-d926-4a65-a6a6-702e8deb86e0}"], direction: "invoke", channel: "splitpage:voice-start" },
   voiceMicrophones: { args: [], direction: "invoke", channel: "splitpage:voice-microphones" },
@@ -193,25 +192,6 @@ const VALUES: readonly DesktopMember[] = [
 ];
 
 const LOCAL: readonly DesktopMember[] = ["videoFilePath"];
-
-test("Post asset path actions are unavailable without the desktop bridge and delegate when attached", async () => {
-  try {
-    useDesktopForTest(null);
-    assert.deepEqual(await revealPath("sound.wav"), { ok: false, code: "UNAVAILABLE" });
-    assert.equal(await pickAssetPath(), null);
-    useDesktopForTest({
-      revealPath: async (storedPath) => {
-        assert.equal(storedPath, "sound.wav");
-        return { ok: true };
-      },
-      pickAssetPath: async () => "edit/gfx/title-card.mogrt"
-    });
-    assert.deepEqual(await revealPath("sound.wav"), { ok: true });
-    assert.equal(await pickAssetPath(), "edit/gfx/title-card.mogrt");
-  } finally {
-    restoreDesktop();
-  }
-});
 
 test("every port member is a value, a call, a listener or a local read, and the tables name only port members", () => {
   const covered = [...VALUES, ...Object.keys(CALLS), ...Object.keys(LISTENERS), ...LOCAL];
@@ -324,7 +304,7 @@ test("the prompter can open in a browser only when the attached desktop app offe
   assert.equal(canOpenPrompterInBrowser(), false);
   useDesktopForTest({ openPrompterInBrowser: () => Promise.resolve(null as unknown as MalformedDesktopReply) });
   assert.equal(canOpenPrompterInBrowser(), true);
-  useDesktopForTest({ openPrompterInChromium: () => Promise.resolve(null as unknown as MalformedDesktopReply) });
+  useDesktopForTest({ readFile: () => new Promise<never>(() => {}) });
   assert.equal(canOpenPrompterInBrowser(), false);
   restoreDesktop();
 });

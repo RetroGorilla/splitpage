@@ -744,7 +744,7 @@ function deepFreeze<T>(v: T): Readonly<T> {
 
 function plainCopy<T>(v: T): T { return v == null ? v : JSON.parse(JSON.stringify(v)) as T; }
 
-function codedError(code: string, message: string, name?: string) {
+export function codedError(code: string, message: string, name?: string) {
   const e: Error & { code: string } = new Error(message) as Error & { code: string };
   e.code = code;
   if (name) e.name = name;

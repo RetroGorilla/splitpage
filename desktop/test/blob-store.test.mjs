@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { after, test } from "node:test";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -8,13 +9,15 @@ import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { compileFixtures } from "../../tools/ts-fixtures.mjs";
+import { walk } from "./support.mjs";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const {
-  createBlobStore, sniffImageMime, imageBlobRefusal, isSha256,
+  createBlobStore, imageBlobRefusal, isSha256,
   MAX_IMAGE_BLOB_BYTES, MAX_MISSING_QUERY, FORMAT_VERSION
 } = require(path.join(here, "..", "blob-store.ts"));
+const { sniffImageMime } = require(path.join(here, "..", "..", "shared", "blob-policy.ts"));
 
 const ROOT = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-blobs-test-"));
 
@@ -37,24 +40,7 @@ const jpeg = () => Buffer.concat([Buffer.from([0xff, 0xd8, 0xff, 0xe0]), crypto.
 const gif = () => Buffer.concat([Buffer.from("GIF89a", "latin1"), crypto.randomBytes(32)]);
 const webp = () => Buffer.concat([Buffer.from("RIFF"), Buffer.from([0, 0, 0, 0]), Buffer.from("WEBPVP8 "), crypto.randomBytes(32)]);
 
-function walk(dir) {
-  const out = [];
-  (function go(d) {
-    let names;
-    try { names = fs.readdirSync(d); } catch { return; }
-    for (const n of names) {
-      const p = path.join(d, n);
-      out.push(path.relative(dir, p));
-      if (fs.statSync(p).isDirectory()) go(p);
-    }
-  })(dir);
-  return out.sort();
-}
-
-const cases = [];
-function test(name, fn) {
-  cases.push({ name, fn });
-}
+after(() => { try { fs.rmSync(ROOT, { recursive: true, force: true }); } catch { } });
 
 test("init creates FORMAT \"1\" and sha256/, and is repeatable", () => {
   const dir = freshDir();
@@ -269,37 +255,21 @@ test("a get racing a put of the same sha never loses the good copy", async () =>
   assert.ok((await s.get(h)).equals(bytes));
 });
 
-test("sniffImageMime knows PNG, JPEG, GIF and WebP by their magic, and nothing else", () => {
-  assert.equal(sniffImageMime(png()), "image/png");
-  assert.equal(sniffImageMime(jpeg()), "image/jpeg");
-  assert.equal(sniffImageMime(gif()), "image/gif");
-  assert.equal(sniffImageMime(Buffer.concat([Buffer.from("GIF87a"), crypto.randomBytes(8)])), "image/gif");
-  assert.equal(sniffImageMime(webp()), "image/webp");
-  assert.equal(sniffImageMime(new Uint8Array(png())), "image/png", "a plain Uint8Array too");
-  const svg = Buffer.from('<svg xmlns="http://www.w3.org/2000/svg"><script>alert(1)</script></svg>');
-  assert.equal(sniffImageMime(svg), null, "SVG is never an image here");
-  assert.equal(sniffImageMime(Buffer.from('<?xml version="1.0"?><svg/>')), null);
-  assert.equal(sniffImageMime(Buffer.from("<html><body>hi</body></html>")), null);
-  assert.equal(sniffImageMime(Buffer.from("RIFF\0\0\0\0WAVEfmt ")), null, "a RIFF that is not WebP");
-  assert.equal(sniffImageMime(Buffer.from([0x89, 0x50, 0x4e, 0x47])), null, "a truncated PNG signature");
-  assert.equal(sniffImageMime(Buffer.alloc(0)), null);
-  assert.equal(sniffImageMime(null), null);
-});
-
 test("imageBlobRefusal: empty, over 16 MiB, or not an image is refused; a real image passes", () => {
   assert.equal(MAX_IMAGE_BLOB_BYTES, 16 * 1024 * 1024);
-  assert.equal(imageBlobRefusal(png()), null);
-  assert.equal(imageBlobRefusal(webp()), null);
-  assert.equal(imageBlobRefusal(Buffer.alloc(0)), "EMPTY");
-  assert.equal(imageBlobRefusal(null), "EMPTY");
-  assert.equal(imageBlobRefusal(Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>")), "NOT_AN_IMAGE");
-  assert.equal(imageBlobRefusal(Buffer.from("plain text")), "NOT_AN_IMAGE");
+  const refusal = (bytes) => imageBlobRefusal(bytes, sniffImageMime);
+  assert.equal(refusal(png()), null);
+  assert.equal(refusal(webp()), null);
+  assert.equal(refusal(Buffer.alloc(0)), "EMPTY");
+  assert.equal(refusal(null), "EMPTY");
+  assert.equal(refusal(Buffer.from("<svg xmlns='http://www.w3.org/2000/svg'/>")), "NOT_AN_IMAGE");
+  assert.equal(refusal(Buffer.from("plain text")), "NOT_AN_IMAGE");
   const atCap = Buffer.alloc(MAX_IMAGE_BLOB_BYTES);
   Buffer.from(PNG_MAGIC).copy(atCap);
-  assert.equal(imageBlobRefusal(atCap), null, "exactly 16 MiB is allowed");
+  assert.equal(refusal(atCap), null, "exactly 16 MiB is allowed");
   const over = Buffer.alloc(MAX_IMAGE_BLOB_BYTES + 1);
   Buffer.from(PNG_MAGIC).copy(over);
-  assert.equal(imageBlobRefusal(over), "TOO_LARGE");
+  assert.equal(refusal(over), "TOO_LARGE");
 });
 
 test("the store itself stores any bytes: the image rule is the IPC layer's, not the layout's", async () => {
@@ -345,22 +315,3 @@ test("a transient body read error rejects without deleting the stored image", as
   assert.ok((await fsp.readFile(blocked)).equals(bytes));
   assert.equal(await s.get("f".repeat(64)), null);
 });
-
-const failures = [];
-for (const c of cases) {
-  try {
-    await c.fn();
-    console.log(`ok   - ${c.name}`);
-  } catch (err) {
-    failures.push(c.name);
-    console.log(`FAIL - ${c.name}\n       ${String((err && err.stack) || err).split("\n").slice(0, 8).join("\n       ")}`);
-  }
-}
-
-try { fs.rmSync(ROOT, { recursive: true, force: true }); } catch { }
-
-if (failures.length) {
-  console.log(`\n${failures.length} FAILED of ${cases.length}`);
-  process.exit(1);
-}
-console.log(`\nALL PASS (${cases.length} cases)`);

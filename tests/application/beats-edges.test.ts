@@ -2,7 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { BEAT_PASTE_FIELDS, pasteBeatsCommand, removeBeatsCommand } from "../../src/application/commands/beats.ts";
 import type { BeatPaste } from "../../src/application/commands/beats.ts";
-import { MAY_EDIT, idsIn, liveOf, planOf, rowsOf, viewOf } from "./plan-views.ts";
+import { MAY_EDIT, idsIn, docOf as liveOf, planOf, rowsOf, docOf as viewOf } from "./plan-views.ts";
 
 function paste(replaced: string | null): BeatPaste {
   return {

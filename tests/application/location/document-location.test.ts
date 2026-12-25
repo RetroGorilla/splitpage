@@ -2,7 +2,7 @@ import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { HOME_KINDS, createDocumentLocation } from "../../../src/application/location/document-location.ts";
+import { createDocumentLocation } from "../../../src/application/location/document-location.ts";
 import type { Home, LocationChange } from "../../../src/application/location/document-location.ts";
 
 test("a document starts out with nowhere to live", () => {
@@ -11,10 +11,6 @@ test("a document starts out with nowhere to live", () => {
   assert.equal(loc.fileHome(), null);
   assert.equal(loc.importHome(), null);
   assert.equal(loc.writtenOut(), false);
-});
-
-test("the three kinds are none, file and import", () => {
-  assert.deepEqual(HOME_KINDS.slice().sort(), ["file", "import", "none"]);
 });
 
 test("setHome builds a record with exactly its kind's fields, defaulted", () => {

@@ -106,7 +106,6 @@ export interface DesktopPort extends HistoryDesktopPort {
   readonly installUpdate: DesktopCall<"splitpage:update-install">;
   readonly onUpdateStatus: (cb: Listener<DesktopIpcReceiveArgs<"splitpage:update-status">[0]> | null) => void;
   readonly openPrompterInBrowser: DesktopCall<"splitpage:prompter-open-in-browser">;
-  readonly openPrompterInChromium: DesktopCall<"splitpage:prompter-open-in-chromium">;
   readonly voiceStatus: DesktopCall<"splitpage:voice-status">;
   readonly voiceStart: DesktopCall<"splitpage:voice-start">;
   readonly voiceMicrophones: DesktopCall<"splitpage:voice-microphones">;
@@ -140,13 +139,13 @@ export const DESKTOP_PORT_MEMBERS = [
   "bundleVideoFile", "moveVideoFile", "planCreateBundle", "bundlePath", "onBundleCarry", "cancelBundle", "openBundledFile", "planBundleSave", "chooseBundleSave",
   "planBundleExport", "exportBundle", "videoThumbnail",
   "getUpdateStatus", "checkForUpdate", "downloadUpdate", "installUpdate", "onUpdateStatus",
-  "openPrompterInBrowser", "openPrompterInChromium",
+  "openPrompterInBrowser",
   "voiceStatus", "voiceStart", "voiceMicrophones", "voiceStop", "onVoiceEvent"
 ] as const satisfies readonly DesktopMember[];
 
 export const UNUSED_DESKTOP_MEMBERS = [
   "__testRequestClose", "__testRequestQuit", "__testRequestCloseTab", "__testShell",
-  "__testDupLoser", "__testDraftStatus", "__testCrashRenderer"
+  "__testDraftStatus", "__testCrashRenderer"
 ] as const;
 
 let attached: DesktopPort | null = null;
@@ -174,12 +173,6 @@ export function attachDesktop(bridge: DesktopPort | null | undefined): void {
 export function desktopPort(): DesktopPort | null {
   return current;
 }
-
-export const revealPath: DesktopPort["revealPath"] = (storedPath) =>
-  current?.revealPath?.(storedPath) ?? Promise.resolve({ ok: false, code: "UNAVAILABLE" });
-
-export const pickAssetPath: DesktopPort["pickAssetPath"] = () =>
-  current?.pickAssetPath?.() ?? Promise.resolve(null);
 
 export function runningOnDesktop(): boolean {
   return current !== null;

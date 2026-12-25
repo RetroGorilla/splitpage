@@ -278,9 +278,6 @@ if (location.origin === "splitpage://app") {
     openPrompterInBrowser() {
       return invoke("splitpage:prompter-open-in-browser");
     },
-    openPrompterInChromium() {
-      return invoke("splitpage:prompter-open-in-chromium");
-    },
     voiceStatus() {
       return invoke("splitpage:voice-status");
     },
@@ -297,5 +294,5 @@ if (location.origin === "splitpage://app") {
       voiceEventCallback = cb;
     }
   };
-  testMode && (bridge.__testRequestClose = () => send("splitpage:test-request-close"), bridge.__testRequestQuit = () => send("splitpage:test-request-quit"), bridge.__testRequestCloseTab = () => send("splitpage:test-request-close-tab"), bridge.__testShell = (op, args) => invoke("splitpage:test-shell", op, args), bridge.__testDupLoser = (a, b) => invoke("splitpage:test-dup-loser", a, b), bridge.__testDraftStatus = (tabId2) => invoke("splitpage:test-draft-status", tabId2), bridge.__testCrashRenderer = () => send("splitpage:test-crash-renderer")), contextBridge.exposeInMainWorld("splitpageDesktop", bridge);
+  testMode && (bridge.__testRequestClose = () => send("splitpage:test-request-close"), bridge.__testRequestQuit = () => send("splitpage:test-request-quit"), bridge.__testRequestCloseTab = () => send("splitpage:test-request-close-tab"), bridge.__testShell = (op, args) => invoke("splitpage:test-shell", op, args), bridge.__testDraftStatus = (tabId2) => invoke("splitpage:test-draft-status", tabId2), bridge.__testCrashRenderer = () => send("splitpage:test-crash-renderer")), contextBridge.exposeInMainWorld("splitpageDesktop", bridge);
 }

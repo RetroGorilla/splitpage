@@ -1,7 +1,7 @@
 import "./_dom.mjs";
 import { soloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
 import { nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
-import { replaceNarration as edit, runOnBothEditors } from "./_m4-solo.mjs";
+import { replaceNarration as edit, runOnBothEditors, script, splitpageFile, useDocument } from "./_m4-solo.mjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -13,8 +13,8 @@ import {
   mockClock,
   rightToday
 } from "./_m4-matrix.mjs";
-import { documentLocation } from "../bootstrap/wiring/location-owner.ts";
-import { adoptReplacement, mergeBase, currentDocument, projectedSession } from "../bootstrap/wiring/session-owner.ts";
+import { documentLocation, setHome } from "../bootstrap/wiring/location-owner.ts";
+import { mergeBase, currentDocument } from "../bootstrap/wiring/session-owner.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -22,7 +22,6 @@ window.Range.prototype.getClientRects = () => [];
 localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 await bootApp();
 
-const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { exportAssetsNow } = await import("../adapters/formats/export-assets.ts");
 const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts");
 const { buildDocx } = await import("../adapters/formats/docx.ts");
@@ -31,8 +30,6 @@ const { zipRead } = await import("../adapters/formats/zip.ts");
 const { createMemoryBackend, setBackend: setBlobBackend } = await import("../adapters/storage/02c-blobs.ts");
 const { noteSessionEdit } = await import("../bootstrap/wiring/session-owner.ts");
 const { autoSavePolicy, confirmSavedNow, fileConflicts, requestSave, saveDoc, savesWaiting, setAutoSaveEnabled } = await import("../bootstrap/wiring/save-owners.ts");
-const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
-const flushEdits = () => undoOwner().flush();
 const { buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
 const { localFileMenuControls, localFilesOwner, importSavingOwner } = await import("../bootstrap/wiring/local-files.ts");
 const homeModule = await import("../bootstrap/wiring/location-owner.ts");
@@ -49,30 +46,8 @@ after(closeApp);
 
 const ID = (letter) => "d" + letter.repeat(32);
 
-function script(title, extra) {
-  return migrateRows(Object.assign({
-    schema: 5, title: title, docId: ID("4"),
-    rows: [
-      { id: "r1", visualText: "Wide", audioText: "One.", status: "todo" },
-      { id: "r2", visualText: "Close", audioText: "Two.", status: "todo" }
-    ]
-  }, extra || {}));
-}
-
-function splitpageFile(doc, name) {
-  return new File([buildSplitpageFile(exportDocumentOf(doc))], name || "m4.splitpage", { lastModified: 1 });
-}
-
 function heldFile(doc, name) {
   return createHeldFileHandle({ name: name || "held.splitpage", text: buildSplitpageFile(exportDocumentOf(doc)), lastModified: 1000 });
-}
-
-function useDocument(doc) {
-  adoptReplacement(doc);
-  assert.equal(projectedSession(), soloFormat4Enabled());
-  flushEdits();
-  confirmSavedNow();
-  return doc;
 }
 
 async function openFrom(target) {
@@ -145,10 +120,6 @@ function beat(run) {
       setHome("none");
     }
   });
-}
-
-function setHome(kind, fields) {
-  return homeModule.setHome(kind, fields);
 }
 
 function homeRecord() {

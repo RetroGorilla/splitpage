@@ -1,12 +1,11 @@
 import "./_legacy-solo.mjs";
-import { bothEditors, renameScript, replaceNarration } from "./_m4-solo.mjs";
+import { bothEditors, renameScript, replaceNarration, script, splitpageFile, useDocument, withHeldDesktop }
+  from "./_m4-solo.mjs";
 import { soloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
-import { adoptReplacement, projectedSession } from "../bootstrap/wiring/session-owner.ts";
 import { bootApp, closeApp, rewireRunningApp } from "./_app-boot.mjs";
 import { after } from "node:test";
 import assert from "node:assert/strict";
 import {
-  createHeldDesktop,
   createHeldFileHandle,
   firstWriteBeforeAdoption,
   mockClock,
@@ -56,7 +55,7 @@ const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { adoptRestoredState, migrateDocument } = await import("../bootstrap/startup/document-entry.ts");
 const { standaloneHtmlFor } = await import("../adapters/page/standalone-html.ts");
 const { restoreSnapshotFromCard } = await import("../bootstrap/wiring/history-panel.ts");
-const { confirmSavedNow, saveDoc, setAutoSaveEnabled } = await import("../bootstrap/wiring/save-owners.ts");
+const { saveDoc, setAutoSaveEnabled } = await import("../bootstrap/wiring/save-owners.ts");
 const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
 const { exportMetaLine, toMarkdownDoc } = await import("../adapters/formats/export-text.ts");
 const { captureExportDocument, exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts");
@@ -104,30 +103,8 @@ function assertAdoptedAtOnce(events, epochBefore) {
   assert.equal(late, null, "the session already held the document at every write that follows its assignment: " + JSON.stringify(late));
 }
 
-function script(title, extra) {
-  return migrateRows(Object.assign({
-    schema: 5, title: title, docId: "d" + "4".repeat(32),
-    rows: [
-      { id: "r1", visualText: "Wide", audioText: "One.", status: "todo" },
-      { id: "r2", visualText: "Close", audioText: "Two.", status: "todo" }
-    ]
-  }, extra || {}));
-}
-
-function splitpageFile(doc, name) {
-  return new File([buildSplitpageFile(exportDocumentOf(doc))], name || "m4.splitpage", { lastModified: 1 });
-}
-
 function demo() {
   return migrateRows(JSON.parse(JSON.stringify(LONG_DEMO.state)));
-}
-
-function useDocument(doc) {
-  adoptReplacement(doc);
-  assert.equal(projectedSession(), soloFormat4Enabled());
-  flushEdits();
-  confirmSavedNow();
-  return doc;
 }
 
 function mutateLive() {
@@ -321,13 +298,6 @@ bothEditors("T2e", "a restored history version opens its epoch at the transition
   const events = await traced(async () => { assert.equal(await restoreSnapshotFromCard(button), "restored"); });
   assertAdoptedAtOnce(events, epoch);
 });
-
-function withHeldDesktop() {
-  const fake = window.__desktopTest.makeFakeBackend();
-  const held = createHeldDesktop(fake);
-  window.__desktopTest.setBackend(held.desktop);
-  return { fake: fake, held: held, restore: () => window.__desktopTest.restoreBackend() };
-}
 
 bothEditors("T1", "Save As and detached recovery fork the id; open, restore and a same-id reopen keep it", async () => {
   const idOf = (letter) => "d" + letter.repeat(32);
