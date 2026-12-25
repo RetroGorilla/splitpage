@@ -19,7 +19,7 @@ The rollout assumes all collaborating clients run the updated editor. Edits may 
 
 ## Clipboard and selection checks
 
-The mounted comparisons in [shared-native-undo-app.test.mjs](../../src/test/shared-native-undo-app.test.mjs) use the same gestures on standalone and shared documents.
+The mounted comparisons in the `shared-native-undo*-app.test.mjs` files under `src/test/` use the same gestures on standalone and shared documents.
 
 - Drop a formatted link into Split narration or a Visual. Keep its full address, including the query and fragment. Pasting into a Writer Visual also keeps the address. Pasting into Split applies the existing tracking parameter cleanup. Undo and Redo should replay the same markup on both copies.
 - Cut all the linked words of a comment in a Visual, switch views and paste twice. The first paste moves the comment. The second keeps the link and formatting without another anchor. Replay each paste separately. A clipboard write failure must leave the words and selection intact.
@@ -30,7 +30,7 @@ The mounted comparisons in [shared-native-undo-app.test.mjs](../../src/test/shar
 
 ## Joined editing checks on upgraded copies
 
-- Join two Visuals so the second line starts with an italic, underlined `C`. Press Home on that line and type `XY`. Both letters should inherit both marks. Repeat with Ctrl+I before typing. In Writer the letters keep only underline. In Split they take only italic. The [mounted tests](../../src/test/shared-native-undo-app.test.mjs) also check Ctrl+B, Ctrl+U, toggling italic twice, and the shared caret on Undo and Redo.
+- Join two Visuals so the second line starts with an italic, underlined `C`. Press Home on that line and type `XY`. Both letters should inherit both marks. Repeat with Ctrl+I before typing. In Writer the letters keep only underline. In Split they take only italic. The [mounted tests](../../src/test/shared-native-undo-structure-app.test.mjs) also check Ctrl+B, Ctrl+U, toggling italic twice, and the shared caret on Undo and Redo.
 - Press Ctrl+I at that same caret, then let a peer make `C` bold before typing `X`. Split keeps `X` italic only. Writer makes it bold and underlined. Undoing the insertion leaves the peer's formatting intact. In Split narration, moving the caret before the peer update cancels the pending shortcut.
 - In Split Audio and Visual, press Ctrl+I between `A` and `B` in `ABCD`. If a peer types before `A`, types after `B` or deletes `C`, the caret stays between `A` and `B` and the next letter is italic. If the peer inserts a different letter between them or removes `B`, the changed neighbors cancel the pending shortcut. Undo and Redo must preserve the peer's edit.
 - After assigning a Visual to the first words, rejoin the remainder and replace the separator. Split and Writer Enter should leave the Visuals above the cut. Assigning another Visual to the first words should leave the existing Visuals below it. The mounted checks in `src/test/shared-native-undo-app.test.mjs` use the Visual editor, Alt+Backspace, paste and both split shortcuts. They check both copies and the selection after Undo and Redo.

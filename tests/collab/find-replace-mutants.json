@@ -6,7 +6,7 @@
       "find": "  const read = cellReader();\n  (rows || []).forEach",
       "replace": "  const read = (ports as FindPorts).text.cellOf;\n  (rows || []).forEach",
       "tests": [
-        "src/test/shared-native-undo-app.test.mjs"
+        "src/test/shared-native-undo-joins-app.test.mjs"
       ]
     },
     {
@@ -15,7 +15,7 @@
       "find": "  const model = cellReader()(html);",
       "replace": "  const model = (ports as FindPorts).text.cellOf(html);",
       "tests": [
-        "src/test/shared-native-undo-app.test.mjs"
+        "src/test/shared-native-undo-joins-app.test.mjs"
       ]
     },
     {
@@ -24,7 +24,7 @@
       "find": "reason === REWRITE_CELL_CHANGED ? \"This line changed. Try replacing again.\"",
       "replace": "false ? \"This line changed. Try replacing again.\"",
       "tests": [
-        "src/test/shared-native-undo-app.test.mjs"
+        "src/test/shared-native-undo-structure-app.test.mjs"
       ]
     }
   ]
