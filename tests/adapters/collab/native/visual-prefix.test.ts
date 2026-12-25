@@ -40,10 +40,13 @@ function exchange(a: RestoreTestSession, b: RestoreTestSession) {
   receive(a, right);
   receive(b, left);
   receive(a, right);
+  receive(b, left);
   assert.deepEqual(a.document(), b.document());
-  const copy = open(a.encodeState(), 1544);
-  try { assert.deepEqual(copy.document(), a.document()); }
-  finally { copy.close(); }
+  for (const session of [a, b]) {
+    const copy = open(session.encodeState(), 1544);
+    try { assert.deepEqual(copy.document(), session.document()); }
+    finally { copy.close(); }
+  }
   return a.document().rows.filter(row => row.id !== "Z").map(row => [row.audioText, row.visualText || ""]);
 }
 
@@ -2491,14 +2494,14 @@ for (const writer of [true, false]) test("After Enter, Unjoin and rejoin keep bo
   const [a, b] = setup(t, false, ["abc", "def"], " ", ["VA", "VB"]);
   if (writer) assign(a, "A", 1, "Enter", 1);
   else written(a.commands.splitRow(anchor(a, 1)));
-  const before = [["a", "VA<br>VB"], ["bc def", ""]];
+  const first = ["a", "VA<br>VB"], before = [first, ["bc def", ""]];
   assert.deepEqual(exchange(a, b), before);
   const tail = a.document().rows[1]?.id;
   assert.ok(tail);
   const part = a.readRow(tail)?.members[1];
   assert.ok(part);
   written(a.commands.unjoinRow(part));
-  const separated = [before[0], ["bc", ""], [" def", ""]];
+  const separated = [first, ["bc", ""], [" def", ""]];
   assert.deepEqual(exchange(a, b), separated);
   written(b.commands.joinRow(part, tail, ""));
   replayJoined(b, a, separated, before);
@@ -2775,7 +2778,7 @@ for (const writer of [true, false]) for (const move of [true, false]) {
   });
 }
 
-function replayJoined(a: RestoreTestSession, b: RestoreTestSession, before: ReturnType<typeof exchange>, after: string[][]) {
+function replayJoined(a: RestoreTestSession, b: RestoreTestSession, before: ReturnType<typeof exchange>, after: ReturnType<typeof exchange>) {
   assert.deepEqual(exchange(a, b), after);
   written(a.commands.undo());
   assert.deepEqual(exchange(a, b), before);
