@@ -1,9 +1,8 @@
 # Teleprompter Mirror/Flip (issue #27): a glass beam-splitter needs the text
 # flipped left-right, a monitor mounted upside-down needs it flipped
 # top-bottom, and some rigs need both at once. Both toggles live in
-# localStorage (per device, like the writer's remembered text size — see
-# 11-comments-sort-persist.txt for the same pattern) rather than the
-# document, and must never trip the dirty/save-state indicator.
+# localStorage (per device, like the writer's remembered text size)
+# rather than the document, and must never trip the dirty/save-state indicator.
 
 open
 

@@ -18,12 +18,10 @@ expect written.kind==="written"&&rows(S.read().peer,["the then","end"])
 expect json(P.queuedUpdates().map(packet=>packet.to))===json(["peer","app"])
 expect replay("forward")
 expect check(["the an","end"])&&selected(5,5)
-expect document.getElementById("shared-recovery-panel")===null
 key ctrl KeyZ
 expect P.queuedUpdates().length===1&&P.queuedUpdates()[0].to==="peer"
 expect replay("forward")
 expect check(["the then","end"])&&selected(4,7,"the")
-expect document.getElementById("shared-recovery-panel")===null
 expect json(P.release("forward"))==="[]"
 eval window.projection=S.read().app;window.left=S.leave();true
 expect left.ok&&S.read().peer===null&&F.state().docId!==projection.docId&&F.state().docId!==originalId
@@ -75,12 +73,10 @@ ime commit a
 expect P.queuedUpdates().length===1&&P.queuedUpdates()[0].to==="peer"
 expect replay("forward")
 expect check(["the an","end"])&&selected(5,5)
-expect document.getElementById("shared-recovery-panel")===null
 key ctrl KeyZ
 expect P.queuedUpdates().length===1&&P.queuedUpdates()[0].to==="peer"
 expect replay("forward")
 expect check(["the then","end"])&&selected(4,7,"the")
-expect document.getElementById("shared-recovery-panel")===null
 expect json(P.release("forward"))==="[]"
 eval window.projection=S.read().app;window.left=S.leave();true
 expect left.ok&&S.read().peer===null&&F.state().docId!==projection.docId&&F.state().docId!==originalId

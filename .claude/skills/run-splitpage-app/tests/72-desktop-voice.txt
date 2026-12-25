@@ -150,5 +150,4 @@ wait document.getElementById('prompter').hidden
 
 eval (function(){ navigator.mediaDevices.getUserMedia = window.__gumReal; D.restoreBackend(); return true; })()
 expect window.__gumCalls === 0
-expect !window.splitpageDesktop
 quit

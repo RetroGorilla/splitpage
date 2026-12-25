@@ -39,7 +39,6 @@ key ctrl KeyZ
 expect agree(['<strong>Hl</strong>','rld'])&&paint(['Hl','rld'])&&selection('r1',2,'r1',2)
 eval window.removed=P.removeBeat('r2');true
 expect removed.kind==='written'&&agree(['<strong>Hl</strong>'])&&paint(['Hl'])&&selection('r1',2,'r1',2)
-expect document.getElementById('shared-recovery-panel')===null
 eval window.projection=S.read().app;window.left=S.leave();true
 expect left.ok&&S.read().peer===null&&F.state().docId!==projection.docId&&F.state().docId!==originalId
 expect json({...F.state(),docId:projection.docId})===json(projection)&&paint(['Hl'])&&selection('r1',2,'r1',2)

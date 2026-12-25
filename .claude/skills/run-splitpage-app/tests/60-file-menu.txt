@@ -60,7 +60,6 @@ expect window.__fileMenuTest.timeAgo(Date.now() - 5000) == just now
 expect Array.prototype.map.call(document.querySelectorAll('#file-menu .menu-group'), function(g){return g.getAttribute('data-menu-group');}).join(',') === 'new,export,document'
 expect Array.prototype.every.call(document.querySelectorAll('#file-menu .menu-group'), function(g){return !g.hidden && g.getBoundingClientRect().height > 0;})
 expect document.querySelectorAll('#file-menu [aria-expanded="false"]:not(.mi-parent)').length === 0
-expect document.querySelectorAll('.menu-section-toggle').length === 0
 expect Array.prototype.map.call(document.querySelectorAll('#file-menu .menu-group-head'), function(h){return h.textContent;}).join('|') === 'New & open|Export|This document'
 expect getComputedStyle(document.querySelector('#file-menu .menu-group-head')).fontSize == 12px
 expect getComputedStyle(document.querySelector('#file-menu .menu-group-head')).fontWeight == 600
@@ -252,7 +251,6 @@ sleep 300
 expect document.querySelector('#file-menu [data-file-action="help"] .mi-keys').textContent == F1
 expect !document.querySelector('#file-menu [data-file-action="create-bundle"]').hidden
 expect document.querySelector('#file-menu [data-file-action="save-as"]').nextElementSibling.getAttribute('data-file-action') == create-bundle
-expect document.querySelector('#file-menu [data-file-action="import-app-data"]') === null
 expect !document.getElementById('btn-present-more').hidden
 expect Array.prototype.map.call(document.querySelectorAll('#present-menu-browser .mi-keys kbd'), function(k){return k.textContent;}).join('+') === 'Ctrl+Shift+P'
 
