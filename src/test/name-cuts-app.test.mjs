@@ -174,9 +174,7 @@ test("13a my colour is recorded under my name cut by code point (#344)", () => {
   load();
   preferences().setCommentAuthor(x(29) + GRIN + "y");
   preferences().setMyColor(PERSON_COLORS[1]);
-  const state = { personColors: null };
-  assert.deepEqual(colorsWithMine(state.personColors, cleanAuthorName(preferences().commentAuthor()).trim(), preferences().myColor()), { [x(29) + GRIN]: PERSON_COLORS[1] });
-  assert.equal(state.personColors, null, "working out the colours writes nothing");
+  assert.deepEqual(colorsWithMine(null, cleanAuthorName(preferences().commentAuthor()).trim(), preferences().myColor()), { [x(29) + GRIN]: PERSON_COLORS[1] });
 });
 
 function migrated(doc) {

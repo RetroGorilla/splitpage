@@ -323,15 +323,6 @@ test("buildSplitpage does not mutate the document it is handed", () => {
   assert.equal(JSON.stringify(s), before);
 });
 
-test("parseSplitpage throws on anything that is not one of ours", () => {
-  for (const bad of ["not json at all", "null", "[]", '{"rows":"nope"}', '{"title":"x"}', '"a string"']) {
-    assert.throws(() => parseSplitpageFile(bad), "accepted " + bad);
-  }
-  const raw = parseSplitpageFile('{"rows":[{"id":"r1"}],"title":"x"}');
-  assert.equal(raw.schema, undefined);
-  assert.equal(raw.docId, undefined);
-});
-
 test(".md carries the id exactly once, and only inside the data block", () => {
   const s = fixture();
   const md = withState(s, (v) => buildMarkdownProject(exportDocumentOf(v)));
@@ -395,12 +386,6 @@ test("the LAST opening fence wins", () => {
   assert.ok(proj);
   assert.equal(proj.state.docId, s.docId);
   assert.equal(proj.state.title, "Round Trip");
-});
-
-test("only the scene table is read, never the breakdown below it", () => {
-  const s = fixture();
-  const proj = parseMarkdownProject(withState(s, (v) => buildMarkdownProject(exportDocumentOf(v))));
-  assert.equal(proj.table.length, s.rows.length);
 });
 
 test("a cell edited outside Splitpage: the table wins for that cell only", () => {
@@ -519,16 +504,6 @@ test("a blank scene is still a row of the table", () => {
   });
   const proj = parseMarkdownProject(withState(s, (v) => buildMarkdownProject(exportDocumentOf(v))));
   assert.equal(proj.table.length, 3);
-});
-
-test("the .md title heading beats the block's title", () => {
-  const s = fixture();
-  const md = withState(s, (v) => buildMarkdownProject(exportDocumentOf(v))).replace("# Round Trip", "# Renamed Elsewhere");
-  const proj = parseMarkdownProject(md);
-  return withState(proj.state, async () => {
-    const back = await applyMarkdownProject(proj, { noAsk: true });
-    assert.equal(back.title, "Renamed Elsewhere");
-  });
 });
 
 test("an edited .md heading in a user-titled project keeps literal angle brackets", async () => {

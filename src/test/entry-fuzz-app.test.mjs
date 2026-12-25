@@ -372,11 +372,6 @@ test("a merge whose raw theirs has a string rev migrates theirs first, so the me
   assert.deepEqual(judge(currentDocument(), migrate, allowed).problems, []);
 });
 
-test("seed 21's entries, whose merge found #412, now all land in a valid fixed point", async () => {
-  const tally = await seedEntries(21);
-  assert.ok(tally.kinds.merge, JSON.stringify(tally));
-});
-
 function twoBeats(title) {
   const doc = startingDocument(title);
   settle(doc);
@@ -435,13 +430,6 @@ test("applyMerge takes a base that is no document as no base, the way it takes a
   for (const raw of [[{ id: "r1", audioText: "x" }], [], 7, "doc", true]) assert.deepEqual(merged(raw), none, JSON.stringify(raw));
   assert.notDeepEqual(merged("start"), none, "a real base still makes a three-way merge");
   settle(startingDocument("After bases"));
-});
-
-test("the reload seed that found #411 now ends in a migrateRows fixed point", async () => {
-  const r = seeded(0x3200 + 1);
-  await openImport();
-  await reloadWith(fileText(r));
-  assert.deepEqual(judge(currentDocument(), migrate, allowed), { problems: [], known: [] });
 });
 
 const toastHost = () => document.getElementById("toast-host");

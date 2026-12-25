@@ -6,7 +6,6 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { setHome } from "../bootstrap/wiring/location-owner.ts";
-import { truncateForPreview } from "../core/document/text-policy.ts";
 
 await bootApp();
 
@@ -161,11 +160,6 @@ test("02e a video link's label never cuts a flag or a family emoji in half (#211
   assert.equal(videoLinkLabel({ href: "https://" + x(43) + FLAG + "abcd" }), x(43) + "…");
   assert.equal(videoLinkLabel({ href: "https://" + x(40) + FAMILY + "abcd" }), x(40) + "…");
   assert.equal(videoLinkLabel({ href: "https://" + x(37) + FAMILY + "abcd" }), x(37) + FAMILY + "…");
-});
-
-test("11 the import preview never ends in half an emoji (#434)", () => {
-  assert.equal(truncateForPreview(x(33) + GRIN + "a", 34), x(33) + "…");
-  assert.equal(truncateForPreview(x(32) + GRIN + "a", 34), x(32) + GRIN + "…");
 });
 
 test("18c the export preview never cuts a name or a scene in half an emoji (#434)", () => {

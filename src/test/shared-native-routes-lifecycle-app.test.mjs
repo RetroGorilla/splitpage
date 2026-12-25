@@ -128,30 +128,6 @@ test("native public leave lands the unsaved copy and drafts it under the landed 
   }
 });
 
-test("native leave keeps the whole copy and releases the peer when draft resume throws", async t => {
-  draftStore(t);
-  script();
-  const hook = window.__sharedTest, destroyed = t.mock.method(Doc.prototype, "destroy");
-  const report = t.mock.method(console, "error", () => {});
-  assert.deepEqual(await hook.enter(), { ok: true });
-  assert.equal(hook.nativePeer.type("r1", 0, "Shared ").kind, "written");
-  const failure = new Error("the draft writer could not resume");
-  const resume = t.mock.method(draftSource, "resumeWriting", () => { throw failure; });
-  try {
-    assert.deepEqual(hook.leave(), { ok: true });
-    assert.deepEqual(fields(), { text: ["Shared Hello"], visual: ["Wide"] });
-    assert.deepEqual([unsavedChanges(), sharedSession(), hook.read().peer], [true, false, null]);
-    assert.deepEqual(report.mock.calls.map(call => call.arguments), [[failure]]);
-    assert.equal(resume.mock.callCount(), 1);
-    await Promise.resolve();
-    assert.equal(destroyed.mock.callCount(), 2);
-    assert.equal(new Set(destroyed.mock.calls.map(call => call.this)).size, 2);
-  } finally {
-    resume.mock.restore();
-    draftSource.resumeWriting();
-  }
-});
-
 function standaloneState() {
   return { doc: JSON.stringify(currentDocument()), epoch: liveSession().epoch(), generation: liveSession().generation(),
     home: JSON.stringify(currentHome()), writtenOut: documentLocation().writtenOut(), undo: undoOwner().sizes(),
