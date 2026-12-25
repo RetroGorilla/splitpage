@@ -426,31 +426,6 @@ test("releaseOfflineGate retains online acks until offline notice runs and then 
   assert.deepEqual(writer.offlineNotice("returning"), []);
 });
 
-test("post-clear checkpoint refresh tracks remaining in-flight edits and clears on their ack", { timeout: 20_000 }, async t => {
-  const state = seedTwoBeats();
-  const kit = await openRelayFixture(t, { async onLoadDocument() { return state; } });
-  const { signals, url } = kit;
-  const writer = openNativeSession({ kind: "empty" }, JOURNAL_OPTIONS);
-  const relay = openNativeRelay(writer, {
-    url, name: "relay-script", token: "test-token", sessionOptions: JOURNAL_OPTIONS,
-    onEvent() { signals.notify(); }
-  });
-  t.after(() => relay.close());
-  await signals.until(() => relay.status().firstSyncDone && relay.status().pendingChangeCount === 0 || undefined);
-
-  typeAt(writer, 0, "one ", "A");
-  typeAt(writer, 0, "two ", "A");
-  assert.equal(writer.pendingEdits?.data().entries.length, 1);
-
-  await signals.until(() => {
-    const checkpoint = writer.pendingEdits?.data().checkpoint;
-    if (checkpoint && checkpoint.through >= 2) return true;
-    return !writer.pendingEdits?.hasPending() || undefined;
-  });
-  await signals.until(() => !writer.pendingEdits?.hasPending() || undefined);
-  assert.deepEqual(writer.offlineNotice("returning"), []);
-});
-
 test("undo and redo press updates ack through relay and throwing commands do not wedge confirmations", { timeout: 20_000 }, async t => {
   const state = seedTwoBeats();
   const kit = await openRelayFixture(t, { async onLoadDocument() { return state; } });

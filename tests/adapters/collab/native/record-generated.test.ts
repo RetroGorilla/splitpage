@@ -15,7 +15,7 @@ import { edit } from "./helpers.ts";
 import type { Delivery } from "./helpers.ts";
 import {
   AUTHOR, COMMENT, IMAGE, REPLY, beatField, beatStep, checkRecordStep, fileKey, freshRecordRead, fullUpdate, headingField, recordCopies,
-  recordRead, recordSnapshot, recordUndo, replyId, setNativeCommentBody, threadSteps, unchangedRecord
+  recordRead, recordSnapshot, recordUndo, replyId, setNativeCommentBody, threadSteps, unchangedRecord, recordScript
 } from "./record-harness.ts";
 import type { RecordStep } from "./record-harness.ts";
 import { caret, split } from "./structure-harness.ts";
@@ -424,8 +424,7 @@ test("control: muting each individual record write in a generated history fails 
 });
 
 test("control: a delete after a refusal leaves the vector unchanged and fails the full-update check", () => {
-  const { scripts: [script] } = recordCopies([5]);
-  assert.ok(script);
+  const script = recordScript(5);
   try {
     const vector = Y.encodeStateVector(script.doc);
     assert.throws(() => unchangedRecord(script, () => {

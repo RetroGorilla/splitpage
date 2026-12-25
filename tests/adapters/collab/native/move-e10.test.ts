@@ -12,7 +12,7 @@ import type { NativeScript } from "../../../../src/adapters/collab/native/script
 import { anchorNativeText, typeNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { ScriptNet, joinedScript } from "./helpers.ts";
 import type { Delivery } from "./helpers.ts";
-import { caret, join, press, remove, split } from "./structure-harness.ts";
+import { caret, join, press, remove, split, beat, heading } from "./structure-harness.ts";
 import { testNativeUndo } from "./undo-harness.ts";
 import type { TestNativeUndo } from "./undo-harness.ts";
 
@@ -21,8 +21,6 @@ after(() => { dom.window.close(); });
 const DELIVERIES: readonly Delivery[] = ["forward", "reverse", "twice"];
 const TWO_CLIENTS: readonly (readonly number[])[] = [[2, 3], [3, 2]];
 const THREE_CLIENTS: readonly (readonly number[])[] = [[2, 3, 4], [4, 3, 2]];
-const beat = (id: string): NativeMoveBlock => ({ kind: "beat", id });
-const heading = (id: string): NativeMoveBlock => ({ kind: "heading", id });
 
 interface E10World {
   readonly net: ScriptNet;

@@ -6,8 +6,8 @@ import {
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import type { Delivery } from "./helpers.ts";
 import {
-  AUTHOR, COMMENT, RESOLUTION, fileKey, freshRecordRead, recordCopies, recordRead, recordSnapshot, recordUndo, setNativeCommentBody,
-  unchangedRecord
+  AUTHOR, COMMENT, RESOLUTION, fileKey, recordUndo, setNativeCommentBody,
+  unchangedRecord, agree, copies
 } from "./record-harness.ts";
 
 const WRITTEN = { kind: "written" };
@@ -15,22 +15,6 @@ const orders: readonly Delivery[] = ["forward", "reverse", "twice", "shuffled", 
 
 function assigneeOf(script: NativeScript): unknown {
   return script.reader.document().comments.find(comment => comment.id === COMMENT.comment)?.assignee;
-}
-
-function copies(ids: readonly number[] = [4, 9]) {
-  const { scripts, net } = recordCopies(ids), [left, right] = scripts;
-  assert.ok(left && right);
-  return { left, right, scripts, net, close: () => { for (const script of scripts) script.doc.destroy(); } };
-}
-
-function agree(scripts: readonly NativeScript[]): void {
-  const [first] = scripts;
-  assert.ok(first);
-  for (const script of scripts) {
-    assert.deepEqual(recordSnapshot(script), recordSnapshot(first));
-    assert.deepEqual(recordRead(script), recordRead(first));
-    assert.deepEqual(recordRead(script), freshRecordRead(script));
-  }
 }
 
 test("an assignment writes the converted comment's assignee key on both copies, and clearing it stores an empty name", () => {
