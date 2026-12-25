@@ -113,7 +113,7 @@ function moveWrites(order: Slot[], id: string, to: number): Write[] | null {
   const rest = order.filter((_, index) => index !== at);
   const left = rest[to - 1]?.rank ?? null, right = rest[to]?.rank ?? null, atDrop = rest[to];
   if (atDrop && atDrop.rank === left) {
-    // why: equal ranks leave no string between them, so the tie after the drop is re-ranked as a registry move does
+    // why: equal ranks leave no string between them, so the drop re-ranks itself and every tied entry after it
     let rank = left;
     const tail = rest.slice(to).findIndex(entry => entry.rank !== left), end = tail < 0 ? rest.length : to + tail;
     const after = rest[end]?.rank ?? null;

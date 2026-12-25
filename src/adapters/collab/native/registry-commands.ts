@@ -141,7 +141,7 @@ function runWrites(writes: readonly Write[]): void {
 }
 
 // why: one place's own item has no use without its words, so Undo takes both; any other new entry stays for peers
-export function writeNativeTagRecord(script: NativeEditingScript, name: string, write: () => RecordMap | undefined): void {
+export function writeNativeTagRecord(script: NativeEditingScript, name: string, write: () => void): void {
   if (isTagPlaceName(name)) write();
   else writeAtomicNativeTagEntry(script, write);
 }
@@ -476,7 +476,7 @@ export function planNativePastedProduction(script: NativeEditingScript, input: N
     const entries: Write[] = [];
     appendTag(script, entries, fresh, { ...defaults("tags"), cat, name }, rank);
     if ("strandCells" in script && script.standalone) writes.push(...entries);
-    else writes.push(() => writeNativeTagRecord(script, name, () => { runWrites(entries); return roots.tags.get(fresh); }));
+    else writes.push(() => writeNativeTagRecord(script, name, () => { runWrites(entries); }));
     planCreatedTagFields(writes, roots.tags, fresh, fields);
     document.productionTags.push(tag);
   }
@@ -869,7 +869,7 @@ export function nativePlaceTagName(script: NativeEditingScript, cat: string, nam
   return tagPlaceName(cat, prior.name, mintNativeId(script.doc, "t"));
 }
 
-export function planNativeProductionTag(script: NativeEditingScript, cat: string, name: string, like = name): (() => RecordMap | undefined) | Refused | null {
+export function planNativeProductionTag(script: NativeEditingScript, cat: string, name: string, like = name): (() => void) | Refused | null {
   if (!tagCategoryId(cat) || !trimmed(name, 80)) return refuseRecord("value");
   const prior = namedTag(script.reader.document(), cat, name);
   const existing = prior?.id ? script.roots.tags.get(prior.id) : undefined;
@@ -881,7 +881,7 @@ export function planNativeProductionTag(script: NativeEditingScript, cat: string
   const id = planNew(script, writes, "tags", { ...defaults("tags"), cat, name });
   if (typeof id !== "string") return id;
   if (source) planCreatedTagFields(writes, script.roots.tags, id, { owner: source.owner ?? "", notes: source.notes ?? "", ...(source.path ? { path: source.path } : {}) });
-  return () => { runWrites(writes); return script.roots.tags.get(id); };
+  return () => { runWrites(writes); };
 }
 
 function removeRecords(script: NativeEditingScript, collection: Collection, ids: readonly string[]): RegistryPlan {
