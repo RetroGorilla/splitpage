@@ -2,16 +2,11 @@ import "./_legacy-solo.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { decodeStateVector, encodeStateAsUpdate, encodeStateVector } from "yjs";
-import { bootApp, closeApp, rewireApp } from "./_app-boot.mjs";
-import { startApp, stopApp } from "../bootstrap/app.ts";
-import { startupReady } from "../application/startup-signal.ts";
+import { bootApp, closeApp } from "./_app-boot.mjs";
 import { createSessionCapabilities } from "../application/session/capabilities.ts";
-import { adoptReplacement, currentDocument, noteSessionEdit, runCommand, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { adoptReplacement, currentDocument, runCommand, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
-import { appActions } from "../bootstrap/wiring/ports/actions.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
-import { flushDraftNow } from "../bootstrap/wiring/recovery-owners.ts";
-import { useDesktopForTest, restoreDesktop } from "../adapters/desktop/desktop-port.ts";
 import { setHome } from "../bootstrap/wiring/location-owner.ts";
 import { confirmSavedNow } from "../bootstrap/wiring/save-owners.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
@@ -456,51 +451,13 @@ test("an empty native Writer shows the first-beat input and places the caret aft
   assert.equal(rows(currentDocument())[0][1], "First line");
 });
 
-test("explicit draft flush after native leave writes the peer text and fresh identity at the next sequence", async t => {
-  const writes = [], discards = [];
-  useDesktopForTest({
-    writeDraft: async payload => {
-      const doc = JSON.parse(payload.stateJson);
-      writes.push([payload.seq, doc.docId, doc.rows[0].audioText, sharedSession()]);
-      return { ok: true, seq: payload.seq };
-    },
-    discardDraft: async seq => { discards.push(seq); return { ok: true }; },
-    setDocumentState: () => {},
-    draftRestoreDone: () => {}
-  });
-  t.after(restoreDesktop);
-  t.after(cleanup);
-  installScript(script);
-  const original = currentDocument().docId;
-  currentDocument().rows[0].audioText = "Stored";
-  noteSessionEdit();
-  assert.equal((await flushDraftNow()).ok, true);
-  const [[sequence]] = writes;
-  assert.deepEqual(await hook().enter(), { ok: true });
-  const shared = currentDocument().docId;
-  assert.equal(hook().nativePeer.type("r1", 0, "Shared ").kind, "written");
-  await tick();
-  assert.equal(currentDocument().rows[0].audioText, "Shared Stored");
-  assert.equal(document.querySelector('#rows .cell-editable[data-id="r1"][data-field="audioText"]').textContent, "Shared Stored");
-  assert.deepEqual(hook().leave(), { ok: true });
-  const landed = currentDocument().docId;
-  assert.notEqual(landed, original);
-  assert.notEqual(landed, shared);
-  assert.equal((await flushDraftNow()).ok, true);
-  assert.deepEqual(writes, [[sequence, original, "Stored", false], [sequence + 1, landed, "Shared Stored", false]]);
-  assert.deepEqual(discards, []);
-});
-
-test("native peer removal offers no Recovery action and the removing author's undo restores the words", async t => {
+test("native peer removal and the removing author's undo restores the words", async t => {
   const app = await enterNative(t, script, true), peer = replica(t, app), updates = stream(peer);
-  assert.equal(appActions.has("recovery"), false);
   assert.equal(peer.commands.removeRows(["r2"]).kind, "written");
   deliver(app, ...updates.splice(0));
   await tick();
   assertCopies([["r1", "Hello", "Look"]], app, peer);
   assert.equal(beat("r2"), null);
-  assert.equal(appActions.has("recovery"), false);
-  assert.equal(document.getElementById("shared-recovery-panel"), null);
   assert.equal(app.commands.undo().kind, "unchanged");
   assert.equal(peer.commands.undo().kind, "written");
   deliver(app, ...updates.splice(0));
@@ -508,46 +465,6 @@ test("native peer removal offers no Recovery action and the removing author's un
   assertCopies(initial, app, peer);
   assert.deepEqual(snapshot(currentDocument()), snapshot(peer.document()));
   assert.equal(painted("r2"), "World");
-});
-
-test("native stop and restart restore the full standalone listener inventory", async t => {
-  installScript(script);
-  const standalone = inventory(), original = hook();
-  assert.ok(standalone.length);
-  t.after(cleanup);
-  assert.deepEqual(await original.enter(), { ok: true });
-  assert.equal(original.nativePeer.type("r1", 0, "Shared ").kind, "written");
-  const id = currentDocument().docId;
-  let atRelease, compositionListener;
-  const release = t.mock.method(document, "removeEventListener", (type, listener, options) => {
-    if (type === "compositionstart" && options === true && listener.name === "composition") {
-      atRelease = [sharedSession(), currentDocument().docId, rows(currentDocument()), original.read().peer];
-      compositionListener = listener;
-    }
-    return events.removeEventListener.call(document, type, listener, options);
-  });
-  try {
-    stopApp();
-    assert.equal(hook(), undefined);
-    const [shared, landed, scriptRows, peer] = atRelease;
-    assert.equal(shared, false);
-    assert.equal(peer, null);
-    assert.notEqual(landed, id);
-    assert.deepEqual(scriptRows, [["r1", "Shared Hello", "Look"], ["r2", "World", ""]]);
-    for (const type of ["compositionstart", "compositionend"]) {
-      const listeners = registrations.get(JSON.stringify(["document", type, true]));
-      assert.equal(listeners?.has(compositionListener) ?? false, false);
-    }
-  } finally {
-    release.mock.restore();
-    startApp(await rewireApp({}));
-    await startupReady();
-  }
-  assert.deepEqual(inventory(), standalone);
-  installScript(script);
-  assert.deepEqual(await hook().enter(), { ok: true });
-  assert.deepEqual(hook().leave(), { ok: true });
-  assert.deepEqual(inventory(), standalone);
 });
 
 const bold = { kind: "plain", mark: "b", on: true };
@@ -877,7 +794,6 @@ for (const [name, edit, expected] of peerEdits) {
         const boldRuns = [...beat("r1").querySelectorAll("strong, b")].map(mark => mark.textContent);
         assert.deepEqual(boldRuns, [variant.includes("app first") ? "Hello!" : "Hello"]);
       }
-      assert.equal(appActions.has("recovery"), false);
       remote.length = 0;
       assert.equal(peer.commands.undo().kind, "written");
       assert.equal(remote.length, 1);

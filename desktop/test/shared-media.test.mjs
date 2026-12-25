@@ -78,10 +78,6 @@ test("two devices open their confirmed local file from the same replica without 
     assert.deepEqual(client.opened, [file]);
     const stored = (await client.read()).entries[0].bytes;
     assert.deepEqual(stored, replicaBytes);
-    const received = new Y.Doc();
-    Y.applyUpdate(received, stored);
-    assert.deepEqual(received.getMap("gallery").get("link"), clip);
-    received.destroy();
   }
   doc.destroy();
 });

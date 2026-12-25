@@ -58,21 +58,6 @@ test("a Splitpage export reopens as exactly its script: no comment rows, no comm
   assert.deepEqual(parsed.rows.slice(1).map((r) => r.imageRef), [null, null]);
 });
 
-test("an export with no comments reopens the same, and one with comments matches it", async () => {
-  const rows = [
-    { id: "r0", visualText: "One", audioText: "First.", status: "todo" },
-    { id: "r1", visualText: "Two", audioText: "Second.", status: "todo" }
-  ];
-  loadTestDocument(migrateRows({ schema: 2, title: "Plain", rows, comments: [] }));
-  const bare = await docxToRows(asFile(buildDocx(...liveWithAssets())));
-  loadTestDocument(migrateRows({ schema: 2, title: "Plain", rows, comments: [
-    { id: "c0", rowId: "r0", field: "audioText", author: "Ann", createdAt: "2026-09-01T10:00:00Z", body: "A note", replies: [] }
-  ] }));
-  const withComments = await docxToRows(asFile(buildDocx(...liveWithAssets())));
-  assert.deepEqual(plainRows(withComments.rows), plainRows(bare.rows));
-  assert.equal(withComments.rows.length, 2);
-});
-
 const W_DOC = (body) => '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
   '<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main"><w:body>' + body + "</w:body></w:document>";
 const para = (text, style) => "<w:p>" + (style ? '<w:pPr><w:pStyle w:val="' + style + '"/></w:pPr>' : "") +

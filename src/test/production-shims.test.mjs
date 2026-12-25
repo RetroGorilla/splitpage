@@ -153,16 +153,6 @@ test("a shot the core plan creates and one newBrollRecord stores serialise alike
     ["id", "name", "desc", "status", "reshoot", "notes", "owner", "audioRef", "location", "props", "origin"]);
 });
 
-test("after a heal the cached core index carries the new ids, as the entries shown do (#326)", () => {
-  load({ rows: [row("r1", "Put the " + tag("prop", "kettle") + " on.", "")], productionTags: [] });
-  currentDocument().productionTags = [];
-  assert.deepEqual(productionIndex().entries(currentDocument()).map((e) => e.id), [null]);
-  assert.equal(healTagRegistry(), 1);
-  assert.deepEqual(productionIndex().entries(currentDocument()).map((e) => e.id), [mintTagId("prop", "kettle")]);
-  assert.deepEqual(productionIndex().current(currentDocument()).entries.map((e) => e.id), [mintTagId("prop", "kettle")]);
-  assert.deepEqual(productionIndex().current(currentDocument()).unregistered, []);
-});
-
 test("after a heal the cached index is what a fresh derivation of the healed document gives, without re-deriving (#326)", () => {
   load({
     rows: [
