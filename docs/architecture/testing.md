@@ -640,10 +640,9 @@ no pull request waits on them. A test helper outside `tests/collab/` that a
 named test imports is run by the unit test shards, and the next nightly run
 runs the mutants against it.
 
-When you add a mutants file under `tests/collab/`, the nightly run picks it up by name; list
-its mutants in `tests/collab/mutants.md` as before. A survivor needs a test, or
-the entry is removed with the reason it cannot be caught (unreachable or
-equivalent), recorded in the pull request.
+When you add a mutants file under `tests/collab/`, the nightly run picks it up
+by name. A survivor needs a test, or the entry is removed with the reason it
+cannot be caught (unreachable or equivalent), recorded in the pull request.
 
 ## TypeScript
 

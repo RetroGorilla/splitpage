@@ -14,7 +14,7 @@ export const LARGE_BEATS = 900;
 
 // why: the prototype's cost fixture: 30 beats per segment, a heading at the head of every third segment,
 // 120 letters of narration and 48 of visual per beat
-export function largeDocument(beats = LARGE_BEATS): ValidatedDocument {
+function largeDocument(beats = LARGE_BEATS): ValidatedDocument {
   const rows = Array.from({ length: beats }, (_, index) => ({ id: "B" + index, status: "ready", audioText: "n".repeat(120), visualText: "v".repeat(48) }));
   const sections = rows.filter((_, index) => index % 90 === 0).map(row => ({ id: "H" + row.id.slice(1), name: "Scene " + row.id.slice(1), firstSceneId: row.id }));
   return migrateRows({ schema: 2, title: "Large", docId: "doc-large", rev: 0, rows, sections, comments: [], people: [], productionTags: [], brollShots: [] });
