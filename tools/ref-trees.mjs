@@ -1,7 +1,45 @@
 import { execFile, spawnSync } from "node:child_process";
-import { existsSync, mkdtempSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
+import { existsSync, mkdtempSync, readFileSync, rmSync, symlinkSync, unlinkSync } from "node:fs";
 import { tmpdir } from "node:os";
-import { join } from "node:path";
+import { join, resolve } from "node:path";
+
+const REMOVE_ATTEMPTS = 5;
+const REMOVE_WAIT_MS = 100;
+
+const wait = (ms) => new Promise((resolvePromise) => setTimeout(resolvePromise, ms));
+
+function worktreeRecord(dir) {
+  const gitFile = join(dir, ".git");
+  if (!existsSync(gitFile)) return null;
+  try {
+    const match = /^gitdir:\s*(.+)$/m.exec(readFileSync(gitFile, "utf8"));
+    return match ? resolve(dir, match[1].trim()) : null;
+  } catch {
+    return null;
+  }
+}
+
+export async function removeRefTree(dir, run, {
+  record = worktreeRecord(dir),
+  attempts = REMOVE_ATTEMPTS,
+  waitMs = REMOVE_WAIT_MS,
+  exists = existsSync,
+  sleep = wait
+} = {}) {
+  const remaining = () => exists(dir) || Boolean(record && exists(record));
+  let lastError;
+  for (let attempt = 1; attempt <= attempts && remaining(); attempt++) {
+    try {
+      await run("git", ["worktree", "remove", "--force", dir]);
+      return;
+    } catch (error) {
+      lastError = error;
+      if (!remaining()) break;
+      if (attempt < attempts) await sleep(waitMs);
+    }
+  }
+  if (lastError) throw lastError;
+}
 
 export async function withRefTrees(repo, label, refs, work) {
   let scratch;
@@ -42,9 +80,11 @@ export async function withRefTrees(repo, label, refs, work) {
     const dirs = {};
     for (const [side] of refs) {
       const dir = join(scratch, side);
-      trees.push(dir);
+      const entry = { dir, record: null };
+      trees.push(entry);
       console.error(`${label}: preparing ${side} ${shas[side]}`);
       await run("git", ["worktree", "add", "--detach", dir, shas[side]]);
+      entry.record = worktreeRecord(dir);
       symlinkSync(join(repo, "node_modules"), join(dir, "node_modules"), process.platform === "win32" ? "junction" : "dir");
       dirs[side] = dir;
     }
@@ -55,10 +95,10 @@ export async function withRefTrees(repo, label, refs, work) {
   } finally {
     cleaning = true;
     let cleaned = true;
-    for (const dir of trees.reverse()) {
+    for (const { dir, record } of trees.reverse()) {
       try {
         if (existsSync(join(dir, "node_modules"))) unlinkSync(join(dir, "node_modules"));
-        if (existsSync(dir)) await run("git", ["worktree", "remove", "--force", dir]);
+        await removeRefTree(dir, run, { record: record ?? worktreeRecord(dir) });
       } catch (error) {
         cleaned = false;
         console.error(`${label}: cleanup failed: ${error.message}`);
