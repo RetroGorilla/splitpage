@@ -17,7 +17,7 @@ test("a width query that flips on the desktop shares a sheet only with the same 
     const queries = new Set(topLevelRules(sheet).filter((rule) => rule.trim()).map(desktopWidthQuery));
     assert.equal(queries.size, 1, [...queries].join(" | "));
   }
-  assert.ok(sheets.some((sheet) => /max-width: 1299px/.test(desktopWidthQuery(sheet) ?? "")));
+  assert.ok(sheets.some((sheet) => /max-width: 1179px/.test(desktopWidthQuery(sheet) ?? "")));
 });
 
 test("phone-only and other queries stay with the rules around them", () => {
