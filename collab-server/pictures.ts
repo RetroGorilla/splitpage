@@ -157,7 +157,6 @@ export function pictureApi(
       return true;
     }
     const origin = request.headers.origin;
-    response.setHeader("Cache-Control", "no-store");
     response.setHeader("Vary", "Origin");
     if (origin && origins.has(origin)) response.setHeader("Access-Control-Allow-Origin", origin);
     if (request.method === "OPTIONS") {
@@ -210,13 +209,12 @@ export function pictureApi(
           response.setHeader("Content-Type", String(picture.mime));
           const length = Number(picture.bytes);
           response.setHeader("Content-Length", length);
-          const name = script;
           const unwatch = access.watchTransfer(invitation, "pictures:read", () => response.destroy());
           try {
             let sent = 0;
             await pipeline(createReadStream(join(pictures, sha)), async function* (source: AsyncIterable<Buffer>) {
               for await (const chunk of source) {
-                if (access.refusal(invitation, "pictures:read", name)) throw new Error("Picture access removed.");
+                if (access.refusal(invitation, "pictures:read", script)) throw new Error("Picture access removed.");
                 yield chunk;
                 sent += chunk.length;
                 // why: after the last byte the client may reuse this keep-alive socket, so a revoke must not reset it

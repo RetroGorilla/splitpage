@@ -23,7 +23,7 @@ const { LAST_KNOWN_TITLE_MAX }: { LAST_KNOWN_TITLE_MAX: typeof DesktopTitleLimit
 function createDocumentIpc({
   tabOf, tabs, pathToTabId, tabOnFile, fileKeys, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
   pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, deliverMenuCommand, restoreNotice,
-  routeOpenPath, isFileCopy, noticeRefusedFiles, draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader, draftsPreviousSession,
+  routeOpenPath, isFileCopy, noticeRefusedFiles, draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader,
   pendingDraftFlushes, nativeReplicaForDevice, sharedMediaForDevice, routeSharedRecent, canAttachFile, documentStateChanged, contentShown
 }: DesktopDocumentIpcDependencies) {
   const draftTakes = new WeakMap<DesktopMainTab, { key: string | null }>();
@@ -207,8 +207,6 @@ function createDocumentIpc({
             settle();
           }
         }
-        if (typeof taken.previousSession !== "string") taken.previousSession = draftsPreviousSession();
-        if (!("ageMs" in taken)) taken.ageMs = null;
         return taken;
       } finally {
         if (draftTakes.get(tab) === take) draftTakes.delete(tab);

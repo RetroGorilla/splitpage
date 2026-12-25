@@ -405,5 +405,5 @@ What `repaint()` does today, against the plan's section 4:
 
 - [WRITER-FLOW-PLAN.md](../../WRITER-FLOW-PLAN.md) says the old writer depends on `joinBeatsCommand`; it has no app caller, only tests.
 - WRITER-FLOW-PLAN.md says `paintWriterDraw` replaces all of `#writer-doc`; it calls `flowWriter.repaint()`, which patches only changed beats.
-- [HANDOFF.md](../../HANDOFF.md) section 3.10 and [DOCUMENT-MODEL.md](../../DOCUMENT-MODEL.md) name `splitRowFieldCore(cellEl)`; the code has `splitField` in `src/features/rows/beats.ts`.
+- `HANDOFF.md` (since removed) section 3.10 and [DOCUMENT-MODEL.md](../../DOCUMENT-MODEL.md) name `splitRowFieldCore(cellEl)`; the code has `splitField` in `src/features/rows/beats.ts`.
 - [COLLABORATION-PLAN.md](../../COLLABORATION-PLAN.md) section 4 calls the surface's last painted HTML "already an editor base"; `syncBeatEl` overwrites it after every sync and never reads it, so today it is a paint cache.
