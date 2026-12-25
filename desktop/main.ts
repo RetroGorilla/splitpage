@@ -2541,7 +2541,7 @@ const { registerHistoryBlobIpc } = createHistoryBlobIpc({
 
 const { registerTestModeIpc } = createTestModeIpc({
   testMode: TEST_MODE, app, BrowserWindow, Menu, contextMenus, tabOf, tabs, windowsById, requestCloseTab,
-  draftStore: () => draftStore, draftsPreviousSession: () => draftsPreviousSession, chooseDuplicateLoser,
+  draftStore: () => draftStore, draftsPreviousSession: () => draftsPreviousSession,
   createTab, activateTab, createTabWindow, moveTabToWindow, liveWindows,
   testExternalOpens, testVideoOpens, testPathReveals, windowReveals: windowReveal.shown, prompterShare: voice.prompterShare,
   voiceHelperInstance: voice.voiceHelperInstance

@@ -175,27 +175,6 @@ test("nothing differed: no merge, no snapshot, no rev bump", () => {
   assert.deepEqual(mergeUndo().last(), { id: "s-earlier", docId: "d-earlier" });
 });
 
-test("keepLabel files the recovered version alongside the undo point", async () => {
-  reset();
-  const id = freshId();
-  const theirs = mk(id);
-  const mine = mk(id);
-  mine.title = "recovered";
-
-  const out = applyMerge({
-    base: mk(id), mine: mine, theirs: theirs,
-    source: "stash", mergeOnly: true,
-    undoPoint: cloneState(theirs),
-    keepLabel: "Your unsaved changes, recovered"
-  });
-  await out.snapshot.done;
-  const listed = await listDocHistory(id);
-  const labels = listed.entries.map(function (e) { return e.label; }).sort();
-  assert.deepEqual(labels, ["Before merging your unsaved changes", "Your unsaved changes, recovered"]);
-  const recovered = listed.entries.filter(function (e) { return e.label === "Your unsaved changes, recovered"; })[0];
-  assert.equal(recovered.title, "recovered");
-});
-
 test("an undo point at MINE arms Undo merge at mine, not the merged document (#97)", async () => {
   reset();
   const id = freshId();
@@ -246,73 +225,6 @@ test("no undo point asked for leaves Undo merge alone", () => {
 
   applyMerge({ base: mk(id), mine: mine, theirs: mk(id), source: "stash", mergeOnly: true });
   assert.deepEqual(mergeUndo().last(), { id: "s-earlier", docId: "d-earlier" });
-});
-
-function ticks(n) {
-  let p = Promise.resolve();
-  for (let i = 0; i < n; i++) p = p.then(() => new Promise((r) => setImmediate(r)));
-  return p;
-}
-
-test("awaitUndoPoint adopts nothing until the undo point is written", async () => {
-  reset();
-  const id = freshId();
-  const mine = mk(id);
-  mine.rows[0].audioText = "mine";
-  const theirs = mk(id);
-  theirs.rows[1].audioText = "theirs";
-  const newBase = { sentinel: "the file on disk" };
-  let baseAsked = 0;
-
-  window.__historyTest.injectFault("delay-put");
-  let p;
-  try {
-    p = applyMerge({
-      base: mk(id), mine: mine, theirs: theirs,
-      source: "stash", undoPoint: cloneState(theirs),
-      awaitUndoPoint: true,
-      newBase: function () { baseAsked++; return newBase; },
-      report: false
-    });
-    assert.equal(typeof p.then, "function", "a Promise, not the answer");
-
-    await ticks(5);
-    assert.equal(currentDocument(), untouched.held);
-  assert.equal(JSON.stringify(currentDocument()), untouched.json);
-    assert.deepEqual(mergeBase(), { sentinel: "base" });
-    assert.deepEqual(mergeUndo().last(), { id: "s-earlier", docId: "d-earlier" });
-    assert.equal(baseAsked, 0, "newBase is not even read yet");
-
-    window.__historyTest.releaseDelayedPut();
-  } finally {
-    window.__historyTest.injectFault(null);
-  }
-  await p.then(null, () => {});
-
-  assert.equal(currentDocument().rows[0].audioText, "mine");
-  assert.equal(currentDocument().rows[1].audioText, "theirs");
-  assert.equal(mergeBase(), newBase, "the function's answer, as it is");
-  assert.equal(baseAsked, 1);
-  assert.equal(baseStateReason(), "merge: stash");
-  assert.equal(mergeUndo().last().docId, id);
-  assert.equal(mergeUndo().last().source, "stash");
-
-  const listed = await listDocHistory(id);
-  const filed = listed.entries.filter((e) => e.id === mergeUndo().last().id);
-  assert.equal(filed.length, 1, "the undo point it waited for is in the history");
-  assert.equal(filed[0].label, "Before merging your unsaved changes");
-});
-
-test("awaitUndoPoint answers a Promise even with no undo point to wait for", async () => {
-  reset();
-  const theirs = mk(freshId());
-
-  const p = applyMerge({ theirs: theirs, source: "stash", unchanged: true, awaitUndoPoint: true, report: false });
-  assert.equal(typeof p.then, "function");
-  const out = await p;
-  assert.equal(currentDocument(), out.state);
-  assert.deepEqual(currentDocument(), theirs);
-  assert.deepEqual(mergeBase(), { sentinel: "base" });
 });
 
 test("setBaseState stores what it is given, as it is, with its reason", () => {

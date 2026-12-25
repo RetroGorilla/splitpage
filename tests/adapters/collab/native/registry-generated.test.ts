@@ -7,18 +7,11 @@ import { readNativeOnce } from "../../../../src/adapters/collab/native/reader.ts
 import { changeNativeRegistry } from "../../../../src/adapters/collab/native/registry-commands.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { joinNativeRow, removeNativeRows, splitNativeRow } from "../../../../src/adapters/collab/native/structure-commands.ts";
-import { anchorNativeText, typeNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
-import type { NativeTextTarget } from "../../../../src/adapters/collab/native/text-commands.ts";
+import { typeNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
 import { cellLength, namedTagId } from "../../../../src/core/text/runs.ts";
-import { convertedScript, edit, joinedScript } from "./helpers.ts";
+import { convertedScript, edit, joinedScript, range } from "./helpers.ts";
 import { registryReload, registrySource } from "./registry-harness.ts";
-
-function range(script: NativeScript, target: NativeTextTarget, from: number, to = from) {
-  const result = anchorNativeText(script, target, from, to);
-  assert.equal(result.kind, "anchored");
-  return result.range;
-}
 
 type Command = () => { readonly kind: string };
 type Action = readonly [NativeScript, Command];

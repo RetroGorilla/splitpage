@@ -10,6 +10,7 @@ import type { NativeTextRange } from "../../../../src/adapters/collab/native/tex
 import { ScriptNet, convertedScript, joinedScript } from "./helpers.ts";
 import { testNativeUndo } from "./undo-harness.ts";
 import type { TestNativeUndo } from "./undo-harness.ts";
+import type { NativeMoveBlock } from "../../../../src/adapters/collab/native/move-commands.ts";
 
 export interface Section { readonly id: string; readonly name: string; readonly before: string }
 
@@ -20,6 +21,27 @@ export function structureScript(rows: Record<string, string>, visuals: Record<st
     ...sections.length ? { sections: sections.map(section => ({ id: section.id, name: section.name, firstSceneId: section.before })) } : {},
     comments: [], people: [], productionTags: [{ id: "t:prop:lamp", cat: "prop", name: "lamp" }], brollShots: []
   });
+}
+
+export const beat = (id: string): NativeMoveBlock => ({ kind: "beat", id });
+export const heading = (id: string): NativeMoveBlock => ({ kind: "heading", id });
+
+export function outlineIds(script: NativeScript): string[] {
+  return script.reader.outline().map(entry => (entry.kind === "heading" ? "#" : "") + entry.id);
+}
+
+// why: decision 7: a caret in the own piece splits there, in a recovered piece before it at its start, after it at its
+// end
+export function splitCut(row: { readonly pieces: readonly string[]; readonly own: number }, offset: number): number {
+  let start = 0, caret = -1;
+  const starts = row.pieces.map(piece => { const at = start; start += piece.length; return at; });
+  for (const [index, piece] of row.pieces.entries()) if (offset <= (starts[index] ?? 0) + piece.length) { caret = index; break; }
+  const ownStart = starts[row.own] ?? 0, ownEnd = ownStart + (row.pieces[row.own]?.length ?? 0);
+  return caret === row.own ? offset : caret < row.own ? ownStart : ownEnd;
+}
+
+export function storedLetters(script: NativeScript): string[] {
+  return [...script.roots.segments.values()].flatMap(segment => (nativeSegmentSpans(segment) ?? []).flatMap(span => span.items.flatMap(item => typeof item.insert === "string" ? [...item.insert] : [])));
 }
 
 export interface Copies { readonly net: ScriptNet; readonly all: NativeScript[]; readonly undo: TestNativeUndo[] }
