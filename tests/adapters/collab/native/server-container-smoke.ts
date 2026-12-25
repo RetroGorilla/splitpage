@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { EventEmitter, once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -35,6 +35,13 @@ function docker(args: string[], options: { cwd?: string; input?: string } = {}):
     input: options.input,
     stdio: ["pipe", "pipe", "pipe"]
   }).trim();
+}
+
+// why: docker logs replays the container's stderr, where the relay reports failures, on its own stderr
+function containerLogs(name: string): string {
+  const run = spawnSync("docker", ["logs", name], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  assert.equal(run.status, 0, run.stderr);
+  return run.stdout + run.stderr;
 }
 
 async function waitFor<T>(label: string, read: () => Promise<T | undefined> | T | undefined, timeoutMs = 20_000): Promise<T> {
@@ -442,7 +449,7 @@ async function main(): Promise<void> {
     assert.equal(docker(["inspect", containerB, "--format", "{{.State.ExitCode}}"]), "0");
 
     for (const name of [containerA, containerB]) {
-      const logs = docker(["logs", name]);
+      const logs = containerLogs(name);
       for (const secretValue of [managementSecret, wrongSecret, firstInvite.token, secondInvite.token, smokePngB.sha, "private-unauth-", "Smoke One", "word container"]) {
         assert.equal(logs.includes(secretValue), false);
       }

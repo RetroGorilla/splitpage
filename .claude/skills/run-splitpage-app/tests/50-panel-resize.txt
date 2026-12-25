@@ -28,7 +28,6 @@ goto /index.html
 sleep 500
 
 eval (function(){window.__panelWidth=function(id){return parseFloat(getComputedStyle(document.getElementById(id)).getPropertyValue('--panel-width'));};window.__rootPadding=function(){return parseFloat(getComputedStyle(document.getElementById('root')).paddingRight);};window.__dragHandle=function(handleId,startX,endX){var handle=document.getElementById(handleId);var down=new MouseEvent('mousedown',{bubbles:true,cancelable:true,clientX:startX,clientY:220});handle.dispatchEvent(down);document.dispatchEvent(new MouseEvent('mousemove',{bubbles:true,cancelable:true,clientX:endX,clientY:220}));document.dispatchEvent(new MouseEvent('mouseup',{bubbles:true,cancelable:true,clientX:endX,clientY:220}));return down.defaultPrevented;};return true;})()
-expect true
 
 # =============================================================================
 # legacy splitpage-comments-panel-width is honoured as Comments' OWN initial

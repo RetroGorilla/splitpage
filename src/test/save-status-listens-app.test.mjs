@@ -6,6 +6,7 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
+import { typeChar as typeInCell } from "./_cell-dom.mjs";
 
 window.Element.prototype.scrollBy = function () {};
 window.Element.prototype.scrollIntoView = function () {};
@@ -144,25 +145,9 @@ testOnBothEditors("the open file menu refreshes from the changes it shows, and a
   toggleFileMenu(false);
 });
 
-function lastText(cell) {
-  const walker = document.createTreeWalker(cell, 4);
-  let last = null;
-  while (walker.nextNode()) last = walker.currentNode;
-  return last;
-}
-
 function typeChar(cell, ch) {
   if (soloFormat4Enabled()) return typeAt(cell, cell.textContent.length, ch);
-  cell.focus();
-  const node = lastText(cell);
-  node.data += ch;
-  const range = document.createRange();
-  range.setStart(node, node.data.length);
-  range.collapse(true);
-  const selection = window.getSelection();
-  selection.removeAllRanges();
-  selection.addRange(range);
-  cell.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: ch }));
+  typeInCell(cell, ch);
 }
 
 function countWrites(el, name, noted) {

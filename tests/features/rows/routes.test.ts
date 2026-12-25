@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { BEAT_DRAG_MIME, mountRowRoutes } from "../../../src/features/rows/routes.ts";
 import type { RowRoutes } from "../../../src/features/rows/routes.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
+import { recordListeners } from "../fakes.ts";
 
 type Realm = Window & typeof globalThis;
 
@@ -23,15 +24,6 @@ function page() {
   const byId = (id: string): HTMLElement => win.document.getElementById(id) as HTMLElement;
   const row = (id: string): HTMLElement => win.document.querySelector('.row[data-id="' + id + '"]') as HTMLElement;
   return { win, doc: win.document, byId, row };
-}
-
-function counted(target: EventTarget) {
-  const tally = { added: 0, removed: 0 };
-  const add = target.addEventListener.bind(target);
-  const remove = target.removeEventListener.bind(target);
-  target.addEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, opts?: boolean | AddEventListenerOptions) => { if (ROUTED.has(type)) tally.added++; add(type, fn, opts); };
-  target.removeEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, opts?: boolean | EventListenerOptions) => { if (ROUTED.has(type)) tally.removed++; remove(type, fn, opts); };
-  return tally;
 }
 
 function harness(p: ReturnType<typeof page>, mac = false, copyLink?: (rowId: string) => void) {
@@ -291,15 +283,15 @@ test("row routes: jump to scene reveals it, scrolls it to the centre and flashes
 
 test("row routes: dispose removes every registration it made and stops the routes; a remount has one of each", () => {
   const p = page();
-  const rowsTally = counted(p.byId("rows"));
-  const docTally = counted(p.doc);
-  const winTally = counted(p.win);
+  const rowsTally = recordListeners([p.byId("rows")], ROUTED);
+  const docTally = recordListeners([p.doc], ROUTED);
+  const winTally = recordListeners([p.win], ROUTED);
   const h = harness(p);
   const first = h.mount();
-  assert.deepEqual([rowsTally.added, docTally.added, winTally.added], [3, 1, 1]);
+  assert.deepEqual([rowsTally.added.length, docTally.added.length, winTally.added.length], [3, 1, 1]);
   first.dispose();
   first.dispose();
-  assert.deepEqual([rowsTally.removed, docTally.removed, winTally.removed], [3, 1, 1], "symmetric, and a second dispose does nothing");
+  assert.deepEqual([rowsTally.removed.length, docTally.removed.length, winTally.removed.length], [3, 1, 1], "symmetric, and a second dispose does nothing");
   p.row("r1").setAttribute("draggable", "true");
   h.state.dragging = null;
   fire(p.win, p.byId("grip-r1"), "dragstart");

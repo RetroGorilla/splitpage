@@ -5,21 +5,9 @@ import { tmpdir } from "node:os";
 import { REPO, listRepoFiles } from "./source-scan.mjs";
 import { discover, runTests, parseArgs, assignShards, unweightedFiles, nodeVersionWarning, unsupportedNodeError, testConcurrency, SETS } from "./run-tests.mjs";
 import { typecheck, CONFIGS } from "./typecheck.mjs";
+import { check, eq, finish, skipped, tempRepo } from "./checks.mjs";
 
-let passed = 0;
-const failures = [];
-const skipped = [];
 const links = [];
-
-function check(name, ok, detail) {
-  if (ok) { passed++; console.log("  ok   " + name); return; }
-  failures.push(name + (detail ? " — " + detail : ""));
-  console.log("  FAIL " + name + (detail ? " — " + detail : ""));
-}
-
-function eq(name, actual, expected) {
-  check(name, JSON.stringify(actual) === JSON.stringify(expected), `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
-}
 
 const groupFiles = (found, name) => found.groups.find((g) => g.group.name === name).files;
 const groupRequired = (found, name) => found.groups.find((g) => g.group.name === name).required;
@@ -98,15 +86,7 @@ console.log("\nevery migrated area has a test:\n");
 
 const work = mkdtempSync(join(tmpdir(), "splitpage-run-tests-"));
 
-function repoWith(files) {
-  const repo = mkdtempSync(join(work, "repo-"));
-  spawnSync("git", ["init", "-q"], { cwd: repo });
-  for (const [path, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(repo, path)), { recursive: true });
-    writeFileSync(join(repo, path), text);
-  }
-  return repo;
-}
+const repoWith = (files) => tempRepo(work, files);
 
 function runIn(repo, extra = {}) {
   const out = [];
@@ -440,9 +420,4 @@ if (typed.problem && process.platform === "win32" && !process.env.CI) {
 for (const link of links) unlinkSync(link);
 rmSync(work, { recursive: true, force: true });
 
-console.log(`\n${passed} passed, ${failures.length} failed, ${skipped.length} skipped\n`);
-for (const s of skipped) console.log("  SKIP " + s);
-if (failures.length) {
-  for (const f of failures) console.log("  " + f);
-  process.exit(1);
-}
+finish();

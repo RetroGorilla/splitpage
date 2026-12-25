@@ -2,16 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { LEGACY_SNAPSHOTS_KEY, createLegacySnapshots } from "../../src/application/recovery/legacy-snapshots.ts";
 import type { KeyValueStorage } from "../../src/application/recovery/conflict-stash.ts";
-
-function memoryStorage(): KeyValueStorage & { readonly items: Map<string, string> } {
-  const items = new Map<string, string>();
-  return {
-    items: items,
-    getItem: function (key: string): string | null { return items.has(key) ? items.get(key) as string : null; },
-    setItem: function (key: string, value: string): void { items.set(key, value); },
-    removeItem: function (key: string): void { items.delete(key); }
-  };
-}
+import { memoryStorage } from "./memory-storage.ts";
 
 test("the legacy snapshots live under the 3.x local storage key", () => {
   assert.equal(LEGACY_SNAPSHOTS_KEY, "splitpage-snapshots");

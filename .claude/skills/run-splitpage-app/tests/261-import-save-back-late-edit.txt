@@ -15,8 +15,7 @@
 # src/test/m4-matrix-files.test.mjs). Every `eval` is one physical line.
 
 open
-eval (function(){window.F=window.__splitpageFormats; window.D=window.__desktopTest; window.FM=window.__fileMenuTest; window.__state=function(){return document.getElementById('btn-save').getAttribute('data-state');}; window.__writes=0; return !!(F && D && FM);})()
-expect true
+expect (function(){window.F=window.__splitpageFormats; window.D=window.__desktopTest; window.FM=window.__fileMenuTest; window.__state=function(){return document.getElementById('btn-save').getAttribute('data-state');}; window.__writes=0; return !!(F && D && FM);})()
 
 # --- an import with a writable handle: nothing offers to write it ---------
 eval (function(){window.__h={name:'late.txt', createWritable: async function(){window.__writes++; return {write: async function(){}, close: async function(){}};}, getFile: async function(){return new File(['one\n\ntwo'],'late.txt',{type:'text/plain', lastModified: 1000});}}; return F.openFile(new File(['one\n\ntwo'],'late.txt',{type:'text/plain', lastModified: 1000}), window.__h);})()

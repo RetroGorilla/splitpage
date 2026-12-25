@@ -185,7 +185,7 @@ expect window.__ids.indexOf(window.__splitpageFormats.state().docId) === -1
 expect window.__splitpageFormats.docFile().kind === null && document.getElementById('file-chip').hidden
 expect window.__splitpageFormats.docFile().name === null
 expect document.getElementById('file-chip').hidden == true
-expect document.getElementById('btn-save').classList.contains('is-dirty') == false
+expect document.getElementById('btn-save').dataset.dirty === 'false'
 # the features it is there to show: tags of every kind, b-roll, statuses
 expect document.querySelectorAll('#rows .tag-anchor[data-tag-cat="prop"]').length > 0
 expect document.querySelectorAll('#rows .tag-anchor[data-tag-cat="location"]').length > 0
@@ -195,7 +195,7 @@ expect window.__splitpageFormats.state().rows.filter(function(r){return r.status
 expect document.getElementById('production-badge').hidden == false
 sleep 1500
 expect window.__canon(window.__splitpageFormats.state()) === window.__canon(window.__newTab.starterState('to-camera'))
-expect document.getElementById('btn-save').classList.contains('is-dirty') == false
+expect document.getElementById('btn-save').dataset.dirty === 'false'
 eval (function(){ window.__ids.push(window.__splitpageFormats.state().docId); return window.__ids.length; })()
 
 # --- Esc over a starter leaves it exactly as it is ------------------------
@@ -219,7 +219,7 @@ expect document.querySelectorAll('#rows .row').length == 6
 expect document.getElementById('doc-title').value == Meet the Baker — Crumb & Co.
 expect window.__ids.indexOf(window.__splitpageFormats.state().docId) === -1
 expect window.__splitpageFormats.docFile().kind === null && document.getElementById('file-chip').hidden
-expect document.getElementById('btn-save').classList.contains('is-dirty') == false
+expect document.getElementById('btn-save').dataset.dirty === 'false'
 # questions on the right, cutaways on the left
 expect document.querySelectorAll('#rows .audio-cell .cell-editable')[1].textContent.indexOf('Q1.') === 0
 expect document.querySelectorAll('#rows .tag-anchor[data-tag-cat="cast"]').length > 0
@@ -236,7 +236,7 @@ expect document.querySelectorAll('#rows .row').length == 6
 expect document.getElementById('doc-title').value == Keepwarm Travel Mug — 30s
 expect window.__ids.indexOf(window.__splitpageFormats.state().docId) === -1
 expect window.__splitpageFormats.docFile().kind === null && document.getElementById('file-chip').hidden
-expect document.getElementById('btn-save').classList.contains('is-dirty') == false
+expect document.getElementById('btn-save').dataset.dirty === 'false'
 # six timed beats, the last one the packshot
 expect document.querySelectorAll('#rows .visual-cell .cell-editable')[0].textContent.indexOf('0:00–0:05') === 0
 expect document.querySelectorAll('#rows .visual-cell .cell-editable')[5].textContent.indexOf('Packshot') !== -1

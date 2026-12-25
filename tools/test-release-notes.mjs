@@ -5,16 +5,7 @@ import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { parse } from "yaml";
 import { NOTES_LIMIT, changelogSection, releaseNotes, unwrap } from "./release-notes.mjs";
-
-let passed = 0;
-const failures = [];
-
-function eq(name, actual, expected) {
-  if (JSON.stringify(actual) === JSON.stringify(expected)) { passed++; console.log("  ok   " + name); return; }
-  const detail = `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`;
-  failures.push(`${name} — ${detail}`);
-  console.log(`  FAIL ${name} — ${detail}`);
-}
+import { eq, finish } from "./checks.mjs";
 
 const DASH = "—";
 const SHA = "c".repeat(40);
@@ -200,8 +191,4 @@ console.log("\nrelease workflow:\n");
   eq("every action is pinned to a full commit sha", Object.values(workflow.jobs).flatMap((job) => job.steps).filter((step) => step.uses).every((step) => /@[0-9a-f]{40}$/.test(step.uses)), true);
 }
 
-console.log(`\n${passed} passed, ${failures.length} failed\n`);
-if (failures.length) {
-  for (const f of failures) console.log("  " + f);
-  process.exit(1);
-}
+finish();

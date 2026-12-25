@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mountTags, mountTagEntityContainer } from "../../../src/features/tags/mount.ts";
 import type { TagsPorts, TagsRoutes } from "../../../src/features/tags/mount.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
+import { recordListeners } from "../fakes.ts";
 
 type Realm = Window & typeof globalThis;
 const targets: Record<string, readonly string[]> = {
@@ -296,22 +297,7 @@ for (const work of ["card", "touch"] as const) {
 
 test("tags: disposal removes every listener newest first and silences retained callbacks", () => {
   const h = harness();
-  const added: { target: EventTarget; type: string; fn: EventListenerOrEventListenerObject | null; options: boolean | AddEventListenerOptions | undefined }[] = [];
-  const removed: typeof added = [];
-  for (const target of Object.keys(targets).map((id) => id === "window" ? h.win : h.el(id))) {
-    const add = target.addEventListener.bind(target);
-    const remove = target.removeEventListener.bind(target);
-    target.addEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions): void => {
-      added.push({ target, type, fn, options });
-      assert.ok(fn);
-      add(type, fn, options);
-    };
-    target.removeEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions): void => {
-      removed.push({ target, type, fn, options });
-      assert.ok(fn);
-      remove(type, fn, options);
-    };
-  }
+  const { added, removed } = recordListeners(Object.keys(targets).map((id) => id === "window" ? h.win : h.el(id)));
   const owner = h.mount();
   try {
     assert.equal(added.length, 33);
