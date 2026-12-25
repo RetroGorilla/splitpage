@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, renameSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, renameSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { needsChecks, needsAppChecks, needsDesktopChecks, needsRelayChecks, changedFiles } from "./ci-changes.mjs";
@@ -71,11 +71,15 @@ for (const files of [
 ]) {
   eq(`the relay container smoke runs for ${JSON.stringify(files)}`, needsRelayChecks(files), true);
 }
+const relayShared = readFileSync(new URL("../collab-server/Dockerfile", import.meta.url), "utf8").match(/(?<=^COPY )shared\/\S+/gm) ?? [];
+eq("the relay Dockerfile names shared files", relayShared.length > 1, true);
+eq("a change to any shared file the relay image copies runs the container smoke",
+  relayShared.filter((file) => !needsRelayChecks([file.endsWith("/") ? file + "new.ts" : file])), []);
 for (const files of [["README.md"], ["src/features/rows/view.ts"], ["tests/core/a.test.ts"], ["desktop/main.ts"]]) {
   eq(`the relay container smoke skips ${JSON.stringify(files)}`, needsRelayChecks(files), false);
 }
 
-for (const path of ["tests/collab/fixtures/projection-reference.json", "tests/collab/fixtures/projection/supplement.splitpage", "tests/collab/fixtures/projection/experiment-reference.json"]) {
+for (const path of ["tests/collab/fixtures/projection-reference.json", "tests/collab/fixtures/projection/supplement.splitpage", "tests/collab/fixtures/projection/special-keys.splitpage"]) {
   eq(`shared projection fixture ${path} runs root tests and skips app checks`, [needsChecks([path]), needsAppChecks([path])], [true, false]);
 }
 

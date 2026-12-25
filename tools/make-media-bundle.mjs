@@ -1,10 +1,11 @@
 import { spawn, spawnSync } from "node:child_process";
 import { mkdir, readFile, realpath, stat, writeFile } from "node:fs/promises";
+import { tmpdir } from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 
 const repo = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "..");
-const defaultOutput = "D:\\vibecoding\\Splitpage\\scratch\\media-bundle";
+const defaultOutput = path.join(tmpdir(), "splitpage-media-bundle");
 
 export function planMedia(photos, videos, beats = 150) {
   const items = [];
@@ -17,7 +18,7 @@ export function planMedia(photos, videos, beats = 150) {
   return items;
 }
 
-function parseArgs(args) {
+export function parseArgs(args) {
   let output = null, photos = 300, videos = 60;
   for (let i = 0; i < args.length; i++) {
     const arg = args[i];

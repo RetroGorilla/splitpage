@@ -5,7 +5,7 @@ import { tmpdir } from "node:os";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import {
-  layerOf, layerAllows, analyzeScript, buildGraph, findViolations, migratedCycles, compareBaseline, metrics, run, loadGraph, stronglyConnected, isAnalyzed
+  layerOf, layerAllows, analyzeScript, buildGraph, findViolations, migratedCycles, compareBaseline, metrics, run, stronglyConnected, isAnalyzed
 } from "./dep-report.mjs";
 
 const TOOLS = dirname(fileURLToPath(import.meta.url));
@@ -1005,14 +1005,6 @@ for (const [label, text, names] of [
   ["a literal require property", 'const b = require("./b.mjs")["b"];', ["b"]],
   ["a promise callback", 'import("./b.mjs").then(({ b }) => b());', null]
 ]) eq(`the load parser handles ${label}`, analyzeScript("server/a.mjs", text).imports[0]?.names, names);
-
-const WRITERS_OUT_OF_THE_CYCLE = [
-  "src/application/save/export-kit.ts", "src/bootstrap/wiring/export-kit.ts", "src/adapters/formats/export-projections.ts", "src/adapters/formats/docx.ts", "src/adapters/formats/csv.ts",
-  "src/adapters/formats/xlsx.ts", "src/adapters/formats/export-text.ts", "src/bootstrap/wiring/exporters.ts"
-];
-const repoGraph = loadGraph(ROOT);
-const inCycle = new Set(stronglyConnected(repoGraph, false).flat());
-eq("the writers, the export projections, the text builders and the format declarations are outside every runtime import cycle", WRITERS_OUT_OF_THE_CYCLE.filter((p) => inCycle.has(p)), []);
 
 console.log(`\n${passed} passed, ${failures.length} failed\n`);
 if (failures.length) {

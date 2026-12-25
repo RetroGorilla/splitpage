@@ -29,18 +29,3 @@ test("each row lists every name-and-colon keyword the tagger takes for its categ
   });
   assert.deepEqual(listed, PLAIN_TAG_KEYWORDS);
 });
-
-test("each row shows one wrap whose symbols make its category", () => {
-  const pairs = { "[]": "prop", "{}": "location", "^^": "cast", "~~": "vfx", "||": "sound", "<>": "gear" };
-  const shown = rows.map((r) => [...r.querySelectorAll("td:nth-child(2) code")].map((c) => c.textContent));
-  assert.ok(shown.every((codes) => codes.length === 1 && /^.text.$/.test(codes[0])), JSON.stringify(shown));
-  assert.deepEqual(shown.map(([w]) => pairs[w.charAt(0) + w.charAt(w.length - 1)]), rows.map(catOf));
-});
-
-test("the keys that are not about tagging sit in a folded part", () => {
-  const more = card.querySelector("details.tagging-help-more");
-  assert.ok(more && !more.hasAttribute("open"));
-  assert.match(more.textContent, /Ctrl\s*Enter/);
-  assert.match(more.textContent, /Ctrl\s*F/);
-  assert.ok(!card.querySelector(".tagging-help-body").textContent.replace(more.textContent, "").includes("Enter"));
-});

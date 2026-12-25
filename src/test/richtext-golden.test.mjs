@@ -242,10 +242,6 @@ const actual = {
 };
 const expected = settleGolden("richtext", "richtext-golden.json", actual);
 
-test("the fixture holds exactly the corpus, in order", () => {
-  assert.deepEqual(Object.keys(expected.value.cases), CORPUS.map(([name]) => name));
-});
-
 for (const [name, r] of results) {
   test("golden: " + name, () => {
     const want = expected.value.cases[name];

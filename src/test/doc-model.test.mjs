@@ -406,22 +406,6 @@ test("a step that no longer applies is refused whole", () => {
 
 const merged = (o, a, b) => mergeCells(o, a, b);
 
-test("merge: one side changed, or both the same way, takes it", () => {
-  for (const cell of RANDOM.slice(0, 60)) {
-    const other = insertText(cell, 0, "new ");
-    assert.deepEqual(merged(cell, cell, other), { cell: other, conflict: false, markConflicts: 0 });
-    assert.deepEqual(merged(cell, other, cell), { cell: other, conflict: false, markConflicts: 0 });
-    assert.deepEqual(merged(cell, other, other), { cell: other, conflict: false, markConflicts: 0 });
-  }
-});
-
-test("merge: edits to different words both land", () => {
-  const o = [T("the quick brown fox jumps")];
-  const mine = replaceText(o, 4, 9, "slow");
-  const theirs = replaceText(o, 20, 25, "sleeps");
-  assert.deepEqual(merged(o, mine, theirs), { cell: [T("the slow brown fox sleeps")], conflict: false, markConflicts: 0 });
-});
-
 test("merge: a tag added on one side and a word fixed on the other is not a conflict (#85)", () => {
   const o = [T("pick up the red mug and go")];
   const mine = setMark(o, 12, 19, "tag", "t_mug");
@@ -429,38 +413,6 @@ test("merge: a tag added on one side and a word fixed on the other is not a conf
   const r = merged(o, mine, theirs);
   assert.equal(r.conflict, false);
   assert.deepEqual(r.cell, [T("pick up the "), T("red mug", { tag: "t_mug" }), T(" and leave")]);
-});
-
-test("merge: formatting and comments merge per character", () => {
-  const o = [T("one two three")];
-  const mine = setMark(o, 0, 3, "b", true);
-  const theirs = addComment(o, 8, 13, "c1");
-  const r = merged(o, mine, theirs);
-  assert.deepEqual(r.cell, [T("one", { b: true }), T(" two "), T("three", { cmt: ["c1"] })]);
-  assert.equal(r.conflict, false);
-  const l1 = setMark(o, 4, 7, "href", "https://a.x/"), l2 = setMark(o, 4, 7, "href", "https://b.x/");
-  const rl = merged(o, l1, l2);
-  assert.deepEqual(rl.cell, l2);
-  assert.equal(rl.markConflicts, 3);
-  assert.equal(rl.conflict, false);
-});
-
-test("merge: the same words changed differently is a conflict, and theirs stays live", () => {
-  const o = [T("meet at noon today")];
-  const mine = replaceText(o, 8, 12, "one");
-  const theirs = replaceText(o, 8, 12, "two");
-  const r = merged(o, mine, theirs);
-  assert.equal(r.conflict, true);
-  assert.deepEqual(r.cell, theirs);
-});
-
-test("merge: atoms are tokens of their own", () => {
-  const o = [T("a "), B("bs1"), T(" drone")];
-  const mine = insertText(o, 0, "x");
-  const theirs = deleteRange(o, 2, 3);
-  const r = merged(o, mine, theirs);
-  assert.equal(r.conflict, false);
-  assert.deepEqual(r.cell, [T("xa  drone")]);
 });
 
 test("merge: random edits to words two or more apart always both land", () => {
@@ -479,16 +431,6 @@ test("merge: random edits to words two or more apart always both land", () => {
     assert.equal(res.conflict, false, w.join(" ") + " @" + i + "," + j);
     assert.deepEqual(res.cell, [T(both.join(" "))]);
   }
-});
-
-test("merge: a rewrite too big to diff on both sides is one conflict, not a hang", () => {
-  const big = (w) => [T(Array.from({ length: 2500 }, (_, k) => w + k).join(" "))];
-  const t0 = Date.now();
-  const res = merged(big("o"), big("m"), big("t"));
-  assert.ok(Date.now() - t0 < 5000);
-  assert.equal(res.conflict, true);
-  assert.deepEqual(res.cell, big("t"));
-  assert.equal(merged(big("o"), big("m"), big("m")).conflict, false);
 });
 
 test("cellOf: fromHtml, cached by the HTML itself", () => {

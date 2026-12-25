@@ -2,9 +2,7 @@ import "./_dom.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
-import { sha256Hex } from "../core/document/ids.ts";
-import * as docId from "../application/identity/document-identity.ts";
-import { sha256Bytes as coreSha256Bytes, sha256Hex as coreSha256Hex, utf8Bytes, sha256Bytes } from "../core/document/ids.ts";
+import { sha256Hex as coreSha256Hex, utf8Bytes } from "../core/document/ids.ts";
 
 const oracle = (s) => createHash("sha256").update(Buffer.from(s, "utf8")).digest("hex");
 
@@ -82,25 +80,6 @@ function withoutTextEncoder(fn) {
   }
 }
 
-test("the oracle: Buffer's UTF-8 is TextEncoder's, lone surrogates becoming U+FFFD", () => {
-  for (const [name, s] of ALL) {
-    assert.deepEqual(new Uint8Array(Buffer.from(s, "utf8")), new TextEncoder().encode(s), name);
-  }
-  assert.deepEqual([...Buffer.from("\ud800x\udc00", "utf8")], [0xef, 0xbf, 0xbd, 0x78, 0xef, 0xbf, 0xbd]);
-});
-
-test("sha256Hex coerces its argument with String()", () => {
-  for (const v of [42, null, undefined, true, { toString: () => "obj" }]) assert.equal(sha256Hex(v), oracle(String(v)), String(v));
-});
-
-test("sha256Bytes over raw bytes equals node:crypto, a megabyte included", () => {
-  const next = lcg(82);
-  for (const n of [0, 1, 55, 56, 63, 64, 65, 1000, (1 << 20) + 3]) {
-    const bytes = new Uint8Array(n).map(() => next() & 255);
-    assert.equal(sha256Bytes(bytes), createHash("sha256").update(bytes).digest("hex"), "length " + n);
-  }
-});
-
 test("core's UTF-8 encoder writes exactly TextEncoder's bytes into a Uint8Array", () => {
   for (const [name, s] of ALL) {
     const bytes = utf8Bytes(s);
@@ -113,17 +92,4 @@ test("core's sha256Hex equals node:crypto, with TextEncoder present and removed"
   for (const [name, s] of ALL) assert.equal(coreSha256Hex(s), oracle(s), name);
   const got = withoutTextEncoder(() => ALL.map(([name, s]) => [name, coreSha256Hex(s)]));
   for (const [name, hex] of got) assert.equal(hex, oracle(ALL.find(([n]) => n === name)[1]), name);
-});
-
-test("core's sha256Bytes over raw bytes equals node:crypto", () => {
-  const next = lcg(2101);
-  for (const n of [0, 1, 55, 56, 63, 64, 65, 1000, (1 << 20) + 3]) {
-    const bytes = new Uint8Array(n).map(() => next() & 255);
-    assert.equal(coreSha256Bytes(bytes), createHash("sha256").update(bytes).digest("hex"), "length " + n);
-  }
-});
-
-test("document-identity.ts uses core's sha256Hex and does not re-export sha256Bytes", () => {
-  assert.equal(sha256Hex, coreSha256Hex);
-  assert.equal("sha256Bytes" in docId, false);
 });

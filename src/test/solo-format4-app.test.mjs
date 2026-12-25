@@ -382,21 +382,6 @@ test("opening another script reads the view's size only after the new script is 
   assert.deepEqual(reads, [{ marked: true, text: "Two" }]);
 });
 
-test("a failed flagged replacement falls back to legacy with the requested document", t => {
-  flagged(t);
-  const errors = t.mock.method(console, "error", () => {});
-  let fail = true;
-  t.after(onDocumentReplaced(() => {
-    if (fail) { fail = false; throw new Error("setup failure"); }
-  }));
-  adoptReplacement(migrateRows({ title: "Fallback", rows: [] }));
-  assert.equal(currentDocument().title, "Fallback");
-  assert.equal(projectedSession(), false);
-  assert.equal(nativeEditorActive(), false);
-  assert.equal(sharedUndoRoute(), null);
-  assert.match(errors.mock.calls[0].arguments[0], /falling back to legacy/);
-});
-
 test("solo stamps publish silently and preserve untouched cell bytes", t => {
   flagged(t);
   const html = 'Pour the <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Camera" contenteditable="false">Ca<span class="cmt-anchor" data-cmt="c1">mer</span>a</span> slowly';

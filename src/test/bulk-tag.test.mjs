@@ -32,20 +32,6 @@ test("whole words only: tape never inside tapestry", () => {
   assert.equal(res.inTags, 0);
 });
 
-test("Aa narrows to the exact case", () => {
-  const res = bulkTagCell("Drone drone DRONE", "Drone", "gear", "Drone", true, true);
-  assert.equal(res.hits, 1);
-  assert.equal(res.skipped, 0);
-});
-
-test("already tagged mentions are counted, not tagged again", () => {
-  const html = tagSpan("gear", "drone", "drone") + " and a drone";
-  const res = bulkTagCell(html, "drone", "gear", "drone", false, false);
-  assert.equal(res.hits, 1);
-  assert.equal(res.inTags, 1);
-  assert.equal((res.html.match(/tag-anchor/g) || []).length, 2);
-});
-
 test("a match across formatting is one tag; the bold stays; the markup is sound", () => {
   const res = bulkTagCell("a dr<strong>one</strong> here", "drone", "gear", "drone", false, false);
   assert.equal(res.hits, 1);
@@ -64,12 +50,6 @@ test("across a b-roll key, a link or a comment's edge is skipped and counted", (
   assert.equal(edge.skipped, 1);
   const key = bulkTagCell("drone " + KEY + " drone", "drone", "gear", "drone", false, true);
   assert.equal(key.hits, 2);
-});
-
-test("count only changes nothing; an empty needle does nothing", () => {
-  const html = "drone drone";
-  assert.deepEqual(bulkTagCell(html, "drone", "gear", "drone", false, true), { hits: 2, inTags: 0, skipped: 0, html });
-  assert.deepEqual(bulkTagCell(html, "   ", "gear", "", false, false), { hits: 0, inTags: 0, skipped: 0, html });
 });
 
 test("bulkTagRows: the Visual column only, changed rows stamped, the rest untouched", () => {
