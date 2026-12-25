@@ -14,6 +14,7 @@ const { beatFacts, breakdownRows, brollTable } = await import("../adapters/forma
 const { moveBeatCommand } = await import("../application/commands/rows.ts");
 const { moveSceneCommand } = await import("../application/commands/scenes.ts");
 import { soloUndo } from "./_solo-undo.mjs";
+import { testOnBothEditors } from "./_m4-solo.mjs";
 const { renderRundown } = await import("../features/rundown/rundown.ts");
 const { openBrollPanel } = await import("../features/broll/panel.ts");
 const { openProductionPanel } = await import("../features/tags/panels.ts");
@@ -121,6 +122,23 @@ test("Remove scene header acts immediately, retains beats, and undoes the first 
   soloUndo.undo();
   assert.deepEqual(currentDocument(), before);
   assert.equal(document.querySelector('#rows [data-section-id="first"] .section-letter').textContent, "A");
+});
+
+testOnBothEditors("a removed scene header leaves no name behind, and its first beat still starts a paragraph", async t => {
+  await open(JSON.stringify({ title: "Remove second", paragraphsDecided: true,
+    rows: [{ id: "r1", audioText: "First." }, { id: "r2", audioText: "Second." }, { id: "r3", audioText: "Third." }],
+    sections: [{ id: "one", name: "Kitchen", firstSceneId: "r1" }, { id: "two", name: "Harbour", firstSceneId: "r2" }] }), "two.splitpage");
+  const shown = () => document.getElementById("rows").textContent;
+  assert.match(shown(), /Harbour/);
+  document.querySelector('#rows [data-section-id="two"] [data-section-action="remove"]').click();
+  assert.deepEqual(currentDocument().sections.map(scene => [scene.name, scene.firstSceneId]), [["Kitchen", "r1"]]);
+  assert.deepEqual(currentDocument().rows.map(row => [row.id, row.audioText, !!row.paragraphStart]),
+    [["r1", "First.", false], ["r2", "Second.", true], ["r3", "Third.", false]]);
+  assert.doesNotMatch(shown(), /Harbour/);
+  writer.openWriter();
+  t.after(() => writer.closeWriter());
+  assert.deepEqual(Array.from(document.querySelectorAll("#writer-doc .wr-heading"), el => el.textContent), ["Kitchen"]);
+  assert.doesNotMatch(document.getElementById("writer-doc").textContent, /Harbour/);
 });
 
 test("grouped production beats keep full accessible numbers and filmed links", async () => {

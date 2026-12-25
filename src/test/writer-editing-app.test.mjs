@@ -2,7 +2,8 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { currentDocument, projectedSession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
-import { setSoloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
+import { setSoloFormat4Enabled, soloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
+import { testOnBothEditors } from "./_m4-solo.mjs";
 import { activeBackend, forceLeaveSharedSession } from "../bootstrap/wiring/shared-session.ts";
 import { documentTransitions } from "../bootstrap/wiring/transition-owners.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
@@ -81,6 +82,41 @@ async function type(words) {
   for (const data of words) assert.equal(input("insertText", data).defaultPrevented, true, "the editor takes the letter");
   await settle();
 }
+
+const layout = () => currentDocument().rows.map(row => [row.audioText, !!row.paragraphStart]);
+const scenes = () => currentDocument().sections.map(scene => [scene.name,
+  currentDocument().rows.findIndex(row => row.id === scene.firstSceneId)]);
+
+async function enterAtStartOf(rowId) {
+  select(point(rowId, 0));
+  assert.equal(input("insertParagraph").defaultPrevented, true, "the editor takes Enter");
+  await settle();
+}
+
+async function pushDownParagraphAndScene(t, format4, shared) {
+  setSoloFormat4Enabled(format4);
+  documentTransitions().open({ reason: "writer-editing", from: { raw: { schema: 5, title: "Pushed down", paragraphsDecided: true,
+    rows: [{ id: "r1", audioText: "One" }, { id: "r2", audioText: "Two", paragraphStart: true }, { id: "r3", audioText: "Three" }],
+    sections: [{ id: "s1", name: "Park", firstSceneId: "r3" }] } } });
+  render();
+  if (shared) assert.deepEqual(await window.__sharedTest.enter(), { ok: true });
+  assert.equal(sharedSession(), shared);
+  writerControls().openWriter();
+  t.after(() => {
+    writerControls().closeWriter();
+    if (sharedSession()) { window.__sharedTest.leave(); forceLeaveSharedSession(); }
+  });
+  await enterAtStartOf("r2");
+  assert.deepEqual(layout(), [["One", false], ["", true], ["Two", false], ["Three", false]]);
+  assert.deepEqual(scenes(), [["Park", 3]]);
+  await enterAtStartOf("r3");
+  assert.deepEqual(layout(), [["One", false], ["", true], ["Two", false], ["", false], ["Three", false]]);
+  assert.deepEqual(scenes(), [["Park", 3]]);
+}
+
+const PUSHED_DOWN = "Enter at the start of a paragraph or scene adds an empty beat above, and the words stay in their paragraph";
+testOnBothEditors(PUSHED_DOWN, t => pushDownParagraphAndScene(t, soloFormat4Enabled(), false));
+test("shared: " + PUSHED_DOWN, t => { t.after(() => setSoloFormat4Enabled(null)); return pushDownParagraphAndScene(t, true, true); });
 
 both("typing after pasting whole beats keeps the pasted beats", async (t, mode) => {
   await open(t, mode, [{ id: "r1", audioText: "One" }, { id: "r2", audioText: "Two" }, { id: "r3", audioText: "Three" }]);

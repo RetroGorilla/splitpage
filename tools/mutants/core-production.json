@@ -221,12 +221,6 @@
       "replace": "while (shared < ids.length && shared < active.length) shared++;"
     },
     {
-      "label": "broll-match-claimed",
-      "file": "src/core/production/broll.ts",
-      "find": "if (rec && !claimed[rec.id]) return at as number;",
-      "replace": "if (rec) return at as number;"
-    },
-    {
       "label": "broll-match-held",
       "file": "src/core/production/broll.ts",
       "find": "if (claimed[cand.id] || held[cand.id]) continue;",

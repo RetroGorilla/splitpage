@@ -243,6 +243,21 @@ test("the export tail: the breakdown by category, the b-roll shot list as task l
   }
 });
 
+test("the export tail keeps a typed note inside its table cell and its task, with its HTML dead", () => {
+  const note = "a | b\n<img src=x onerror=alert(1)>";
+  loadTestDocument(migrateRows({
+    schema: 3, title: "Notes",
+    rows: [{ id: "r1", visualText: "Wide", audioText: "Hello.", status: "todo" }],
+    productionTags: [{ id: "t1", cat: "prop", name: "Mug", notes: note, status: "needed" }],
+    brollShots: [{ id: "b1", name: "Gulls", notes: note, status: "unshot", origin: "list" }]
+  }));
+  for (const md of [toMarkdownDoc(exportDocumentOf(currentDocument())), toMarkdownTableDoc(exportDocumentOf(currentDocument()), { export: true })]) {
+    assert.ok(md.includes("| Mug | Needed | not in script | — | a \\| b &lt;img src=x onerror=alert(1)> |"), md);
+    assert.ok(md.includes("Note: a | b  \n  &lt;img src=x onerror=alert(1)>"), md);
+    assert.ok(!md.includes("<img"), md);
+  }
+});
+
 test("the new stacked export reads back as exactly its scenes, and nothing round them", () => {
   const s = demo();
   const md = toMarkdownDoc(exportDocumentOf(currentDocument()));
