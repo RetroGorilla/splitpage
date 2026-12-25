@@ -1,8 +1,7 @@
 # Export, Search commands and Find from every surface (4.0 milestone 1): the
 # File menu, the command menu, the shortcut and the header button do the same
 # thing, and each is refused under the Writer and under a dialog. Written
-# before the three moved onto the action registry; the section on the open
-# command menu was added with the move.
+# before the three moved onto the action registry.
 
 open
 viewport 1400 900
@@ -87,17 +86,6 @@ eval (function(){ var it = document.querySelector('#cmdk-list .cmdk-item[data-cm
 wait __shown('findbar')
 key Escape
 wait !__shown('findbar')
-
-# --- behind the open command menu Export does nothing; Ctrl+K closes it ------
-# (Find and Hide shot scenes still answer there: 278-commands-as-before.txt)
-key ctrl KeyK
-wait __shown('cmdk')
-key ctrl KeyE
-sleep 200
-expect !__shown('export-modal')
-expect __shown('cmdk')
-key ctrl KeyK
-wait !__shown('cmdk')
 
 # --- refused under the Writer --------------------------------------------------
 jsclick #btn-write

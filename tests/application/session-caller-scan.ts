@@ -3,6 +3,7 @@ import { join, relative } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { shareSourceFiles } from "../../tools/ts-fixtures.mjs";
+import { SCAN_OPTIONS, finiteKeys, literalName, sourceModules } from "./scan-shared.ts";
 
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const SOURCE = "src";
@@ -124,11 +125,6 @@ export function untypedStandaloneAccesses(probe?: string): Record<string, string
   if (!common || !standalone) throw new Error("Session interfaces were not loaded");
   const commonType = checker.getTypeAtLocation(common);
   const members = new Set(checker.getPropertiesOfType(checker.getTypeAtLocation(standalone)).map((member) => member.name));
-  function literalName(node: ts.Node): string | null {
-    if (ts.isIdentifier(node) || ts.isStringLiteralLike(node)) return node.text;
-    if (ts.isComputedPropertyName(node) && ts.isStringLiteralLike(node.expression)) return node.expression.text;
-    return null;
-  }
   function nestedType(from: ts.Type, name: string, at: ts.Node): ts.Type | null {
     const property = checker.getPropertyOfType(from, name);
     return property ? checker.getTypeOfSymbolAtLocation(property, at) : null;
@@ -185,13 +181,6 @@ export function untypedStandaloneAccesses(probe?: string): Record<string, string
 }
 
 export function typedStandaloneInventory(probes?: Readonly<Record<string, string>>) {
-  function modules(path: string): string[] {
-    return readdirSync(join(REPO, path), { withFileTypes: true }).flatMap(entry => {
-      const inner = path + "/" + entry.name;
-      if (entry.isDirectory()) return inner === SOURCE + "/test" ? [] : modules(inner);
-      return /\.(?:ts|js|mjs)$/.test(entry.name) && !/\.(?:test|d)\.(?:ts|js|mjs)$/.test(entry.name) ? [inner] : [];
-    });
-  }
   const names = ["stamp", "amend", "noteEdit", "held"] as const;
   const declarations = [
     ["application/production/broll-records.ts", "RecordsReconcilerPorts", "held"],
@@ -199,23 +188,18 @@ export function typedStandaloneInventory(probes?: Readonly<Record<string, string
     ["application/save/project-files.ts", "ProjectFilesPorts", "heldDocument"],
     ["application/session/session-merge-ports.ts", "SessionMergeSession", "held"]
   ] as const;
-  const paths = probes ? Object.keys(probes).sort() : modules(SOURCE).sort().map(path => path.slice(SOURCE.length + 1));
+  const paths = probes ? Object.keys(probes).sort() : sourceModules().sort();
   const absolute = (path: string): string => join(REPO, SOURCE, path);
   const canonical = (path: string): string => ts.sys.useCaseSensitiveFileNames ? path.split("\\").join("/") : path.split("\\").join("/").toLowerCase();
   const overrides = new Map(Object.entries(probes ?? {}).map(([path, source]) => [canonical(absolute(path)), source]));
-  const options: ts.CompilerOptions = {
-    allowJs: true, noEmit: true, strict: true, skipLibCheck: true, types: [], resolveJsonModule: true,
-    target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext,
-    allowImportingTsExtensions: true
-  };
-  const host = ts.createCompilerHost(options);
-  shareSourceFiles(host, options);
+  const host = ts.createCompilerHost(SCAN_OPTIONS);
+  shareSourceFiles(host, SCAN_OPTIONS);
   const read = host.readFile;
   const exists = host.fileExists;
   host.readFile = path => overrides.get(canonical(path)) ?? read(path);
   host.fileExists = path => overrides.has(canonical(path)) || exists(path);
   const roots = [...new Set([...paths, "application/session/document-session.ts", ...declarations.map(([path]) => path)])];
-  const program = ts.createProgram(roots.map(absolute), options, host);
+  const program = ts.createProgram(roots.map(absolute), SCAN_OPTIONS, host);
   const checker = program.getTypeChecker();
   const contract = program.getSourceFile(absolute("application/session/document-session.ts"));
   const standalone = contract?.statements.find((node): node is ts.InterfaceDeclaration => ts.isInterfaceDeclaration(node) && node.name.text === STANDALONE);
@@ -240,31 +224,10 @@ export function typedStandaloneInventory(probes?: Readonly<Record<string, string
     if (type.isUnionOrIntersection()) return type.types.some(part => carries(part, seen));
     return checker.getPropertiesOfType(type).some(symbol => checker.getRootSymbols(symbol).some(root => symbols.has(root)));
   }
-  function literalName(node: ts.Node): string | null {
-    if (ts.isIdentifier(node) || ts.isStringLiteralLike(node)) return node.text;
-    if (ts.isComputedPropertyName(node) && ts.isStringLiteralLike(node.expression)) return node.expression.text;
-    return null;
-  }
-  function finiteKeys(type: ts.Type, seen = new Set<ts.Type>()): readonly string[] | null {
-    if (type.isStringLiteral()) return [type.value];
-    if (seen.has(type)) return null;
-    seen.add(type);
-    if (type.isUnion()) {
-      const keys: string[] = [];
-      for (const part of type.types) {
-        const found = finiteKeys(part, new Set(seen));
-        if (found === null) return null;
-        keys.push(...found);
-      }
-      return [...new Set(keys)];
-    }
-    const constraint = checker.getBaseConstraintOfType(type);
-    return constraint && constraint !== type ? finiteKeys(constraint, seen) : null;
-  }
   function propertyNames(node: ts.Node): readonly string[] | null {
     const name = literalName(node);
     if (name !== null) return [name];
-    return ts.isComputedPropertyName(node) ? finiteKeys(checker.getTypeAtLocation(node.expression)) : null;
+    return ts.isComputedPropertyName(node) ? finiteKeys(checker, checker.getTypeAtLocation(node.expression)) : null;
   }
   function standaloneReceiver(type: ts.Type, at: ts.Node): boolean {
     if (carries(type)) return true;
@@ -323,7 +286,7 @@ export function typedStandaloneInventory(probes?: Readonly<Record<string, string
       if (ts.isPropertyAccessExpression(node) || ts.isElementAccessExpression(node)) {
         const from = checker.getTypeAtLocation(node.expression);
         count(from);
-        const names = ts.isPropertyAccessExpression(node) ? [node.name.text] : finiteKeys(checker.getTypeAtLocation(node.argumentExpression));
+        const names = ts.isPropertyAccessExpression(node) ? [node.name.text] : finiteKeys(checker, checker.getTypeAtLocation(node.argumentExpression));
         if (names === null) dynamic(from, node);
         else for (const name of names) property(from, name, node);
       }

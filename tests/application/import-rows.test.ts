@@ -7,7 +7,7 @@ import type { ImportScan } from "../../src/application/commands/import-rows.ts";
 import type { StampPorts } from "../../src/application/session/ports.ts";
 import type { DocumentRow, ValidatedDocument } from "../../src/core/document/validated.ts";
 import { migratedThenSet } from "../core/migrate-ports.ts";
-import { harness, runConfined } from "./session-fakes.ts";
+import { harness, runConfined, snapshot } from "./session-fakes.ts";
 
 const STAMP = "2026-10-14T12:00:00.000Z";
 const OLD = "2026-01-01T00:00:00.000Z";
@@ -50,10 +50,6 @@ const NO_SCAN: ImportScan = function () { return ""; };
 
 function rowsOf(h: ReturnType<typeof harness>): Record<string, unknown>[] {
   return h.session.read(function (doc) { return doc ? JSON.parse(JSON.stringify(doc.rows)) as Record<string, unknown>[] : []; });
-}
-
-function snapshot(h: ReturnType<typeof harness>): string {
-  return h.session.read(function (doc) { return JSON.stringify(doc); });
 }
 
 const COMMIT = ["reconcile", "undo.record", "dirty:1", "draft:1", "save:1", "publish:edit"];

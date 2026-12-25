@@ -3,6 +3,7 @@ import { seedCheck as portSeedCheck } from "../../../src/bootstrap/wiring/ports/
 import assert from "node:assert/strict";
 import { seedCheckMatches } from "../../../src/application/preferences/seed-check.ts";
 import { checksumText } from "../../../shared/text.ts";
+import { seedCheckValue } from "../../../build.mjs";
 import "../../../src/test/_dom.mjs";
 
 test("the shared seed check reads the page again on every call", () => {
@@ -28,6 +29,13 @@ test("the shared seed check reads the page again on every call", () => {
     meta.remove();
     state.remove();
   }
+});
+
+test("the build stamps a seed whose hash starts with a zero the way the page computes it", () => {
+  const seeds = Array.from({ length: 200 }, (_, i) => JSON.stringify({ title: "Seed " + i, rows: [] }));
+  const low = seeds.find((seed) => checksumText("\n" + seed + "\n").length < 8);
+  assert.ok(low, "setup: one of these seeds hashes below 0x10000000");
+  assert.equal(seedCheckMatches(seedCheckValue(low), "\n" + low + "\n"), true);
 });
 
 test("the seed check fails when the state text changed, or when either part of the page is missing", () => {
