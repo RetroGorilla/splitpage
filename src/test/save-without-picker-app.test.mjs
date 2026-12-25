@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
+import { turns } from "./_save-turns.mjs";
 import { openSolo, splitCell, typeAt } from "./_solo-format4.mjs";
 import { buildMarkdownProject, buildSplitpageFile } from "../adapters/formats/project-file.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
@@ -32,13 +33,6 @@ const FORMATS = {
 function fileIn(format, title = "Pilot") {
   const name = "pilot" + (format === ".splitpage" ? ".splitpage" : ".md");
   return new File([FORMATS[format](exportDocumentOf(migrateRows(source(title, "One."))))], name, { lastModified: 1000 });
-}
-
-async function turns(count = 40) {
-  for (let round = 0; round < 2; round++) {
-    for (let turn = 0; turn < count; turn++) await new Promise((resolve) => { setImmediate(resolve); });
-    await window.__historyTest.idle();
-  }
 }
 
 const toasts = () => [...document.querySelectorAll("#toast-host .toast:not(.is-leaving)")].map((toast) => toast.textContent);

@@ -70,8 +70,7 @@ export function createNativeEditorRecords(
   const selections = new Map<string, readonly NativeTextRange[]>();
 
   function refuse(reason: string, owner: Admission | null, beat = false): RecordCommandRun {
-    if (reason === "full") notices.show("This shared script is full. Export a copy to keep working.", "warn");
-    else if (beat && reason === "missing") notices.show(STALE_BEAT, "warn");
+    if (beat && reason === "missing") notices.show(STALE_BEAT, "warn");
     else if (owner) owner.refuse(reason);
     else notices.show("This is not available in a shared session yet.", "warn");
     return RECORD_REFUSED;

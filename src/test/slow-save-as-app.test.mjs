@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { after } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
+import { historyHolds, turns } from "./_save-turns.mjs";
 import { openSoloDocument, replaceNarration as edit, testOnBothEditors } from "./_m4-solo.mjs";
 import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
@@ -10,7 +11,6 @@ import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { sharedEntry } from "../bootstrap/wiring/shared-entry.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { startNewScript } from "../bootstrap/wiring/file-menu-controls.ts";
-import { historyOwner } from "../bootstrap/wiring/history.ts";
 import { currentHome, documentLocation, setHome } from "../bootstrap/wiring/location-owner.ts";
 import { autoSavePolicy, confirmSavedNow, requestSave, savesWriting, canQueueSave, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
@@ -30,20 +30,6 @@ const bytes = (doc) => buildSplitpageFile(exportDocumentOf(doc));
 const words = (file) => file.text() && JSON.parse(file.text()).rows[0].audioText;
 const told = () => Array.from(document.querySelectorAll("#toast-host .toast")).map((el) => el.textContent);
 const open = async (file) => openDocument({ kind: "file", file: await file.handle.getFile(), handle: file.handle, options: { silent: true } });
-
-async function turns(count = 40) {
-  for (let round = 0; round < 2; round++) {
-    for (let turn = 0; turn < count; turn++) await new Promise((resolve) => { setImmediate(resolve); });
-    await window.__historyTest.idle();
-  }
-}
-
-async function historyHolds(docId, text) {
-  for (const entry of (await historyOwner().listDocHistory(docId)).entries) {
-    if ((await historyOwner().getHistorySnapshot({ docId, id: entry.id }))?.stateJson.includes(text)) return true;
-  }
-  return false;
-}
 
 function heldCopy(t, name, stage) {
   const copy = createHeldFileHandle({ name });

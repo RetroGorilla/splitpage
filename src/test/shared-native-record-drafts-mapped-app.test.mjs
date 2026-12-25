@@ -1,18 +1,17 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp, need } from "./_app-boot.mjs";
+import { sharedAppPorts } from "./_shared-app-ports.mjs";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { fromHtml, sanitizeHtml } from "../bootstrap/richtext.ts";
-import { adoptReplacement, currentCapabilities, currentDocument, sharedRecoverySession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { adoptReplacement, currentDocument, sharedRecoverySession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
 import { enterNativeShared } from "../../tests/bootstrap/native-entry-switch-support.ts";
 import { closeWorkspace, openWorkspace, openWorkspaceInspector } from "../bootstrap/wiring/ports/workspace.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { ids } from "../bootstrap/wiring/ports/identity.ts";
-import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
-import { openingStatus } from "../bootstrap/wiring/ports/transitions.ts";
 import { commentRange } from "../core/text/edits.ts";
 import { closeBrollPage, openBrollPage, openBrollPanel, runBrollRefresh } from "../features/broll/panel.ts";
 import { armDeleteComment, closeCommentComposer, openCommentsPanel, renderComments } from "../features/comments/comments.ts";
@@ -57,16 +56,7 @@ const commands = () => sharedRecoverySession();
 async function enter(t) {
   adoptReplacement(migrateRows(structuredClone(source)));
   const show = t.mock.method(notices, "show", () => {});
-  const standalone = currentCapabilities(), errors = [];
-  let serial = 0;
-  const ports = {
-    opening: openingStatus, commandRefused: sharedCommandRefusalNotice(notices),
-    refusal: () => null, settle: () => {}, detach: () => {},
-    bindings: { enter: () => {}, settle: () => null, leave: () => {} },
-    common: { edit: standalone.edit, comment: standalone.edit }, standalone, migrate: migrateRows,
-    docId: () => "d" + String(++serial).padStart(32, "0"), editor: () => "Editor", structure: { cells: fromHtml },
-    report: error => errors.push(error), timers: { now: Date.now, start: setTimeout, stop: clearTimeout }, now: Date.now
-  };
+  const { ports, errors } = sharedAppPorts();
   const local = await enterNativeShared(ports);
   const peer = openNativeSession({ kind: "state", state: local.encodeState() }, { actor: "Peer", sanitize: sanitizeHtml });
   t.after(() => {

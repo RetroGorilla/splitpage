@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { written } from "./_shared-writer.mjs";
 import { menuItem } from "./_row-menu.mjs";
 import { adoptReplacement, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
@@ -28,11 +29,6 @@ const rows = (first = "abcdef") => [
 const read = () => hook.read().app.rows;
 const narration = () => read().map(row => row.audioText);
 const ids = () => read().map(row => row.id);
-
-function written(result) {
-  assert.equal(result.kind, "written");
-  return result;
-}
 
 async function enter(t, view, initial = rows()) {
   adoptReplacement(migrateRows({ schema: 2, title: "Pending structure", paragraphsDecided: true, rows: initial }));

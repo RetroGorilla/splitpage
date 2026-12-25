@@ -3,7 +3,6 @@ import test from "node:test";
 import type { NativePendingEditsData } from "../../../../src/adapters/collab/native/pending-edits.ts";
 import { NativeScriptReader, readNativeOnce } from "../../../../src/adapters/collab/native/reader.ts";
 import { declareNativeRoots } from "../../../../src/adapters/collab/native/roots.ts";
-import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { tagStack } from "../../../../src/core/text/runs.ts";
 import { base, sole } from "./notice-histories.ts";
 import { noticeCopy, noticeDeliver, noticeRange, noticeSeed } from "./notice-harness.ts";
@@ -80,25 +79,6 @@ test("a command with selection is journaled once and recording the after selecti
     assert.deepEqual(redo.selection, { anchor: point, head: point });
     assert.equal(journal.data().through, 3);
   } finally { writer.close(); }
-});
-
-test("a full session refuses a field write and put-back without changing its bytes or journal", () => {
-  const state = noticeSeed(base);
-  const copy = openNativeSession({ kind: "state", state }, {
-    actor: "writer", sanitize: html => String(html), noticeJournal: true,
-    sizeLimit: state.byteLength, sizeCeilingRatio: 2
-  });
-  try {
-    assert.equal(copy.size, "full");
-    const bytes = copy.encodeState(), before = copy.pendingEdits?.data();
-    assert.deepEqual(copy.commands.setField({ kind: "beat", id: "B", field: "notes" }, "new"), { kind: "refused", reason: "full" });
-    assert.deepEqual(copy.commands.putBack({
-      id: "B", narration: [{ text: "new", marks: {} }], visual: [], fields: {},
-      placement: { scene: null, left: "A", right: "C", sceneOrder: ["A", "B", "C"] }
-    }), { kind: "refused", reason: "full" });
-    assert.deepEqual(copy.encodeState(), bytes);
-    assert.deepEqual(copy.pendingEdits?.data(), before);
-  } finally { copy.close(); }
 });
 
 function reopenNoticeCopy(copy: ReturnType<typeof noticeCopy>, client: number) {

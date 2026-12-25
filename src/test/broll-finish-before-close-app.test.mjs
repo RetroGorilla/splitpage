@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { after, test } from "node:test";
 import { bootApp, closeApp, rewireRunningApp, until } from "./_app-boot.mjs";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
+import { turns } from "./_save-turns.mjs";
 import { openSolo, splitCell, typeAt } from "./_solo-format4.mjs";
 import { format4ToDocument } from "../adapters/collab/format4/convert.ts";
 import { createFormat4Session } from "../adapters/collab/format4/session.ts";
@@ -41,13 +42,6 @@ const source = (title) => ({ schema: 5, title, docId: freshId(), rows: [
 const fileOf = (name, title) => createHeldFileHandle({ name, text: buildSplitpageFile(exportDocumentOf(migrateRows(source(title)))), lastModified: 1000 });
 const openFile = async (handle) => openDocument({ kind: "file", file: await handle.getFile(), handle, options: {} });
 const otherFile = () => openFile(fileOf("other.splitpage", "Other").handle);
-
-async function turns(count = 40) {
-  for (let round = 0; round < 2; round++) {
-    for (let turn = 0; turn < count; turn++) await new Promise((resolve) => { setImmediate(resolve); });
-    await window.__historyTest.idle();
-  }
-}
 
 const cellOf = () => splitCell("r1", "visualText");
 const wordsOf = (cell) => cell.textContent.replace(/\u200b/g, "");

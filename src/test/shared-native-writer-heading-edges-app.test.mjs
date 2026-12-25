@@ -363,7 +363,7 @@ for (const [change, from, to, text, undone] of [
 
 function peerConverts(f) {
   const { ports } = createFlowLoadRuntime(), doc = f.peer.document(), at = headingPos("s1", 0), range = { anchor: at, head: at };
-  const outcome = backspaceAt(doc, at, { ...ports, newId: () => "peerbeat", operations: { id: "peer", by: "peer" } }, { tick: "delete" });
+  const outcome = backspaceAt(doc, at, { ...ports, newId: () => "peerbeat", operations: { id: "peer", by: "peer" } });
   const before = f.peer.commands.anchorText({ beat: "s1", cell: "name" }, 0);
   assert.equal(before.kind, "anchored");
   const step = f.peer.commands.writerEdit.withSelection(before.range, writerEditPlan(doc, outcome, range, ports),

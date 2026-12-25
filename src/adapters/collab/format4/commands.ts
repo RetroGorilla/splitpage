@@ -157,11 +157,8 @@ export function formatRange(
 ) {
   return len > 0 && edit(s, id, index, len, field, (t, i, n) => t.format(i, n, { ...attrs }));
 }
-function validIds(s: Format4Session, ids: readonly string[]) {
-  return (
-    ids.every((id) => nativeWellFormed(id) && id && !s.roots.visuals.has(id)) &&
-    new Set(ids).size === ids.length
-  );
+function freshId(s: Format4Session, id: string) {
+  return !!id && nativeWellFormed(id) && !s.roots.visuals.has(id);
 }
 export function splitBeat(s: Format4Session, id: string, at: number, next: string, para = false, until = at, status?: string) {
   const slot = s.order.winner.get(beatKey(id));
@@ -169,7 +166,7 @@ export function splitBeat(s: Format4Session, id: string, at: number, next: strin
   if (
     !slot ||
     !readSingleBeat(s, id) ||
-    !validIds(s, [next]) ||
+    !freshId(s, next) ||
     !Number.isInteger(at) ||
     at < 0 ||
     !Number.isInteger(until) || until < at || until > size(spans) || !validCut(delta(spans), until) ||
@@ -362,7 +359,7 @@ function headingsWithBeats(rows: readonly string[]) {
 
 export function createBeat(s: Format4Session, id: string, target: Block | null = null) {
   const before = target === null ? null : blockKey(s, target);
-  if (!validIds(s, [id]) || (before !== null && !visible(s, before))) return false;
+  if (!freshId(s, id) || (before !== null && !visible(s, before))) return false;
   allocate(s, beforeBlock(s, before), [id], true);
   return structure(s, () => rescue(s, id));
 }

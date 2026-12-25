@@ -524,18 +524,16 @@ function planFlow(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEdi
     writes.push(() => { if (start) record.set("paragraphStart", encodeNativeValue(true)); else record.delete("paragraphStart"); });
   }
   for (const id of edit.stamped) writes.push(() => writeNativeEditStamp(script, id, encoded));
-  let titleChanged = false;
   if (edit.title !== undefined) {
     const title = roots.meta.get("title");
     if (!(title instanceof Y.Text) || typeof edit.title !== "string" || !nativeWellFormed(edit.title)
         || /[\r\n]/.test(edit.title) || normalizeDocumentTitle(edit.title, "user") !== edit.title) return null;
     if (title.toString() !== edit.title) {
       const nextTitle = edit.title;
-      titleChanged = true;
       writes.push(() => { title.delete(0, title.length); title.insert(0, nextTitle); });
     }
   }
-  return { writes, caption, pictures, videos, gallery: media ? edit.pastedInto ?? edit.stamped[0] : undefined, adds: media || edit.create.length > 0 || edit.splices.some(change => change.insert.some(chunk => chunk.runs.length > 0)) || edit.marks.length > 0 || titleChanged };
+  return { writes, caption, pictures, videos, gallery: media ? edit.pastedInto ?? edit.stamped[0] : undefined };
 }
 
 export function applyNativeWriterEdit(script: NativeScript, edit: NativeWriterEdit, stamp: NativeEditStamp, body?: NativeCommentBodyPorts) {
@@ -555,5 +553,5 @@ export function applyNativeWriterEdit(script: NativeScript, edit: NativeWriterEd
     }
     for (const write of plan.writes) write();
     return { kind: plan.writes.length ? "written" : "unchanged" } as const;
-  }, refuse, plan => plan?.adds ?? false, true);
+  }, () => refuse("closed"));
 }

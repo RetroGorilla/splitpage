@@ -3,6 +3,7 @@ import { randomBytes } from "node:crypto";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
+import { turns } from "./_save-turns.mjs";
 import { openSolo, splitCell, textOf, typeAt } from "./_solo-format4.mjs";
 import { restoreDesktop, useDesktopForTest } from "../adapters/desktop/desktop-port.ts";
 import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
@@ -35,13 +36,6 @@ const source = (title, text, docId = freshId()) => ({
 });
 const bytesOf = (...given) => buildSplitpageFile(exportDocumentOf(migrateRows(source(...given))));
 const fileOf = (name, ...given) => createHeldFileHandle({ name, text: bytesOf(...given), lastModified: 1000 });
-
-async function turns(count = 40) {
-  for (let round = 0; round < 2; round++) {
-    for (let turn = 0; turn < count; turn++) await new Promise((resolve) => { setImmediate(resolve); });
-    await window.__historyTest.idle();
-  }
-}
 
 const toasts = () => [...document.querySelectorAll("#toast-host .toast:not(.is-leaving)")];
 const said = (pattern) => toasts().some((toast) => pattern.test(toast.textContent));

@@ -158,7 +158,7 @@ export function openEditingUndo(
   }
 
   function press(direction: "undo" | "redo"): NativeUndoOutcome {
-    const unavailable = nativeAvailability(script) ?? (disposed ? "closed" : script.sizeRefusal?.());
+    const unavailable = nativeAvailability(script) ?? (disposed ? "closed" : null);
     if (unavailable) return Object.freeze({ kind: "refused", reason: unavailable });
     pending = null;
     manager.stopCapturing();

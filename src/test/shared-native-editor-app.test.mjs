@@ -20,7 +20,8 @@ import { openCommentsPanel } from "../features/comments/comments.ts";
 import { addGalleryPicture, moveGallerySlot, replaceGalleryPicture } from "../core/document/gallery.ts";
 import { enterSharedSession, nativeEditorActive, nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 import { bindNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
-import { leaveToStandby, nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
+import { nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
+import { beforeInput, cleanSession, compose } from "./_native-input.mjs";
 import { setTimeout as delay } from "node:timers/promises";
 import { Doc, encodeStateAsUpdate } from "yjs";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
@@ -35,15 +36,6 @@ const hook = window.__sharedTest;
 const cell = field => document.querySelector('#rows .cell-editable[data-id="r1"][data-field="' + field + '"]');
 const text = () => hook.read().app.rows[0].audioText;
 const flushed = () => delay(55);
-function cleanSession() {
-  leaveToStandby(() => hook.leave());
-}
-function beforeInput(target, inputType, data, extra = {}) {
-  const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType, data, ...extra });
-  target.dispatchEvent(event);
-  return event.defaultPrevented;
-}
-
 function deleteRange(target, from, to, direction = "Backward") {
   const range = document.createRange();
   range.setStart(target.firstChild, from);
@@ -56,12 +48,6 @@ function deleteRange(target, from, to, direction = "Backward") {
 
 function bound(run) {
   return Object.assign((...args) => run(...args), { withSelection: (_before, ...args) => ({ result: run(...args), recordAfter() {} }) });
-}
-
-function compose(target, type, data) {
-  const event = new window.CompositionEvent("composition" + type, { bubbles: true, cancelable: true, data });
-  target.dispatchEvent(event);
-  return event.defaultPrevented;
 }
 
 async function enter(t, rows = [{ id: "r1", audioText: "Hello", visualText: "Look" }]) {
@@ -747,7 +733,7 @@ async function openDirect(t) {
     const actor = ports.editor();
     native = openNativeSession({ kind: "document", document: doc,
       conversion: { cells: scriptCellOf, creation: doc.docId, at: new Date(ports.now()).toISOString(), by: actor }
-    }, { actor, sanitize: sanitizeHtml, noticeJournal: true, sizeLimit: 4096, sizeMinimumStep: 64 });
+    }, { actor, sanitize: sanitizeHtml, noticeJournal: true });
     const opened = bindNativeEditor(ports, native, failed);
     backend = opened.backend;
     return { ...opened.backend, bind: session => { binding = session; opened.backend.bind(session); } };
@@ -865,24 +851,6 @@ test("the paint is not current while buffered typing holds back a peer update, a
   await flushed();
   assert.equal(text(), "Captured! words");
   assert.equal(backend.paintIsCurrent(), true);
-});
-
-test("the size event leaves the session active and its full refusal keeps the buffered text", async t => {
-  const { native, refused, target } = await openDirect(t), peer = new Doc();
-  t.after(() => peer.destroy());
-  const events = t.mock.fn();
-  t.after(native.subscribe(events));
-  assert.equal(beforeInput(target, "insertText", "!"), true);
-  peer.getMap("sizeFixture").set("payload", "x".repeat(native.sizeLimits.limit));
-  assert.equal(applyNativePeerUpdate(native, encodeStateAsUpdate(peer)), true);
-  await Promise.resolve();
-  assert.equal(sharedSession(), true);
-  assert.equal(native.size, "full");
-  assert.deepEqual(events.mock.calls.map(call => call.arguments[0].kind), ["changed", "size"]);
-  assert.deepEqual(hook.leave(), { ok: false, reason: "full" });
-  assert.equal(target.textContent, "Captured! words");
-  assert.equal(native.narrationHtml("R1"), "Captured words");
-  assert.deepEqual(refused.mock.calls.map(call => call.arguments), [["full"]]);
 });
 
 test("failed close reopens from terminal bytes and settles a queued keystroke into the copy", async t => {

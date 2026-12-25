@@ -2,9 +2,10 @@ import assert from "node:assert/strict";
 import { after, mock, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
+import { wait } from "./_save-turns.mjs";
 import { openSolo, splitCell, typeAt } from "./_solo-format4.mjs";
 import { setHome } from "../bootstrap/wiring/location-owner.ts";
-import { autoSavePolicy, confirmSavedNow, fileConflicts, haltAutoSave, resumeAutoSave, saveBusy, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { autoSavePolicy, confirmSavedNow, fileConflicts, haltAutoSave, resumeAutoSave, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { closeSettings, openSettings } from "../features/settings/settings.ts";
 
@@ -21,18 +22,6 @@ let ids = 0;
 const written = (file) => JSON.parse(file.text()).rows[0].audioText;
 const type = (text) => typeAt(splitCell(currentDocument().rows[0].id), 0, text);
 const status = () => document.getElementById("save-status").textContent;
-
-async function turns(count = 60) {
-  for (let turn = 0; turn < count; turn++) await new Promise((resolve) => { setImmediate(resolve); });
-}
-
-async function wait(ms) {
-  for (let left = ms; left > 0; left -= 500) {
-    mock.timers.tick(Math.min(500, left));
-    await turns(20);
-    for (let turn = 0; turn < 50 && saveBusy(); turn++) await turns(1);
-  }
-}
 
 function otherTab(value) {
   if (value === null) localStorage.removeItem(KEY);

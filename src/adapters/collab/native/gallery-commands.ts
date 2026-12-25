@@ -528,7 +528,7 @@ export function openNativeGalleryCommands(script: NativeScript, undo: { readonly
       if (next === display.fields) return RECORD_UNCHANGED;
       undo.stopCapturing();
       return writePlan(display, next);
-    }, input => !["remove", "unlink", "clear", "location"].includes(input?.action.kind ?? ""));
+    });
     if (result.kind === "written") undo.stopCapturing();
     if (result.kind === "refused") return result;
     return { ...result, ...(effects.indices.length && { indices: effects.indices }),

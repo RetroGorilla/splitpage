@@ -383,7 +383,7 @@ export function restoreNativeConflict(script: NativeEditingScript, comment: stri
   if ("title" in input) {
     const anchored = anchorNativeCell(script, { beat: "", cell: "title" });
     if (anchored.kind === "refused") return anchored;
-    const written = editNativeTitle(script, anchored.range, input.title, resolve, input.title !== "");
+    const written = editNativeTitle(script, anchored.range, input.title, resolve);
     if (written.kind === "unchanged") return removeNativeComment(script, { comment: input.comment });
     return written.kind === "written" ? RECORD_WRITTEN : refuseRecord(written.reason);
   }

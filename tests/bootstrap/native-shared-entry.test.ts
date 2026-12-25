@@ -261,7 +261,7 @@ test("permissions, held admissions and admission failures stop a native command 
   assert.deepEqual(fixture.errors, [error]);
 });
 
-test("a full script refuses additions with a notice but still takes gallery removals and field clears", async t => {
+test("editor records take a picture and a length, then remove the picture and clear the field", async t => {
   const fixture = entrySwitchFixture();
   t.after(() => { if (sharedSession()) leaveRunningSharedSession(); });
   const native = await nativeEntry(fixture);
@@ -271,24 +271,15 @@ test("a full script refuses additions with a notice but still takes gallery remo
   assert.equal(records.beatField("R1", "lengthSeconds", 22).changed, true);
   assert.equal(records.gallery("R1", "Added", row => { addGalleryPicture(row, ref, "Picture"); return true; }).changed, true);
   await Promise.resolve();
-  const state = native.encodeState(), limited = openNativeSession({ kind: "state", state }, {
-    actor: "Editor", sanitize: sanitizeHtml, sizeLimit: Math.floor(state.byteLength * 0.8), sizeCeilingRatio: 2
-  });
-  t.after(limited.close);
-  assert.equal(limited.size, "full");
-  const show = t.mock.method(notices, "show", () => {});
-  const edits = createNativeEditorRecords(limited, () => ({
+  const reopened = openNativeSession({ kind: "state", state: native.encodeState() }, { actor: "Editor", sanitize: sanitizeHtml });
+  t.after(reopened.close);
+  const edits = createNativeEditorRecords(reopened, () => ({
     admit: () => null, refuse: reason => ({ kind: "rejected", reason })
   }), "Editor", () => 0, fixture.ports.report);
-  assert.deepEqual(edits.beatField("R1", "lengthSeconds", 42), { changed: false, held: true });
-  assert.deepEqual(edits.gallery("R1", "Added", row => { addGalleryPicture(row, { ...ref, sha256: "b".repeat(64) }, "Another"); return true; }),
-    { changed: false, held: true });
-  const fullNotice = ["This shared script is full. Export a copy to keep working.", "warn"];
-  assert.deepEqual(show.mock.calls.map(call => call.arguments), [fullNotice, fullNotice]);
   assert.equal(edits.gallery("R1", "Removed", row => removeGallerySlot(row, 0)).changed, true);
   assert.equal(edits.beatField("R1", "lengthSeconds", null).changed, true);
-  assert.equal(limited.document().rows[0]?.imageRef, null);
-  assert.equal(limited.document().rows[0]?.lengthSeconds, undefined);
+  assert.equal(reopened.document().rows[0]?.imageRef, null);
+  assert.equal(reopened.document().rows[0]?.lengthSeconds, undefined);
 });
 
 test("the native command guard refuses before planning and calls the refusal port once", async t => {

@@ -84,6 +84,16 @@ test("Enter at the start of a run-on beat starts a paragraph there", () => {
   assert.deepEqual(flagged(edit), ["b"]);
 });
 
+test("Enter at the start of a paragraph puts a blank beat before it that takes the break and the scene", () => {
+  const doc = script([beat("a", "One."), beat("b", "Two.", { paragraphStart: true })], [{ id: "s", name: "Middle", firstSceneId: "b" }]);
+  const edit = edited(enterAt(doc, caretAt(beatPos("b", 0)), makePorts()));
+  assert.deepEqual(ids(edit), ["a", "new1", "b"]);
+  assert.deepEqual(words(edit), ["One.", "", "Two."]);
+  assert.deepEqual(flagged(edit), ["new1"]);
+  assert.deepEqual(edit.sections, [{ id: "s", name: "Middle", firstSceneId: "new1" }]);
+  assert.deepEqual(edit.selection.head, beatPos("b", 0));
+});
+
 test("Enter on a visual with no narration adds a beat after it", () => {
   const doc = script([beat("a", "", { visualText: "Street b-roll" })]);
   const edit = edited(enterAt(doc, caretAt(beatPos("a", 0)), makePorts()));
@@ -91,13 +101,13 @@ test("Enter on a visual with no narration adds a beat after it", () => {
 });
 
 test("Backspace at a tick deletes a character and keeps both beats", () => {
-  const edit = edited(backspaceAt(script([beat("a", "One."), beat("b", "Two.")]), beatPos("b", 0), makePorts(), { tick: "delete" }));
+  const edit = edited(backspaceAt(script([beat("a", "One."), beat("b", "Two.")]), beatPos("b", 0), makePorts()));
   assert.deepEqual(words(edit), ["One", "Two."]);
   assert.deepEqual(edit.selection.head, beatPos("a", 3));
 });
 
-test("Backspace at a tick joins instead when asked to", () => {
-  const edit = edited(backspaceAt(script([beat("a", "One."), beat("b", "Two.")]), beatPos("b", 0), makePorts(), { tick: "join" }));
+test("Joining puts one space between the two narrations and the caret after it", () => {
+  const edit = edited(joinWithPrevious(script([beat("a", "One."), beat("b", "Two.")]), "b", makePorts()));
   assert.deepEqual(words(edit), ["One. Two."]);
   assert.deepEqual(edit.selection.head, beatPos("a", 5));
 });
@@ -121,7 +131,7 @@ test("A beat can't join across a scene header", () => {
 });
 
 test("Backspace at the start of a paragraph only removes the paragraph break", () => {
-  const edit = edited(backspaceAt(script([beat("a", "One."), beat("b", "Two.", { paragraphStart: true })]), beatPos("b", 0), makePorts(), { tick: "delete" }));
+  const edit = edited(backspaceAt(script([beat("a", "One."), beat("b", "Two.", { paragraphStart: true })]), beatPos("b", 0), makePorts()));
   assert.deepEqual(words(edit), ["One.", "Two."]);
   assert.deepEqual(flagged(edit), []);
   assert.deepEqual(edit.selection.head, beatPos("b", 0));
@@ -129,7 +139,7 @@ test("Backspace at the start of a paragraph only removes the paragraph break", (
 
 test("Backspace on a blank beat removes it, and its paragraph break passes to the next beat", () => {
   const doc = script([beat("a", "One."), beat("n", "", { paragraphStart: true }), beat("b", "Two.")]);
-  const edit = edited(backspaceAt(doc, beatPos("n", 0), makePorts(), { tick: "delete" }));
+  const edit = edited(backspaceAt(doc, beatPos("n", 0), makePorts()));
   assert.deepEqual(ids(edit), ["a", "b"]);
   assert.deepEqual(flagged(edit), ["b"]);
   assert.deepEqual(edit.selection.head, beatPos("a", 4));
@@ -137,16 +147,16 @@ test("Backspace on a blank beat removes it, and its paragraph break passes to th
 
 test("Backspace at the first beat of a scene moves into the heading and deletes nothing", () => {
   const doc = script([beat("a", "One."), beat("b", "Two."), beat("c", "Three.")], SCENES);
-  assert.deepEqual(backspaceAt(doc, beatPos("c", 0), makePorts(), { tick: "delete" }), { move: headingPos("s2", 6) });
+  assert.deepEqual(backspaceAt(doc, beatPos("c", 0), makePorts()), { move: headingPos("s2", 6) });
 });
 
 test("Backspace at the very start of a script with no scenes does nothing", () => {
-  assert.equal(backspaceAt(script([beat("a", "One.")]), beatPos("a", 0), makePorts(), { tick: "delete" }), null);
+  assert.equal(backspaceAt(script([beat("a", "One.")]), beatPos("a", 0), makePorts()), null);
 });
 
 test("Backspace after a visual with no narration lands on it and keeps the visual", () => {
   const doc = script([beat("a", "", { visualText: "Street b-roll" }), beat("b", "Two.")]);
-  assert.deepEqual(backspaceAt(doc, beatPos("b", 0), makePorts(), { tick: "delete" }), { move: beatPos("a", 0) });
+  assert.deepEqual(backspaceAt(doc, beatPos("b", 0), makePorts()), { move: beatPos("a", 0) });
 });
 
 test("Delete at the end of a paragraph only removes the break after it", () => {
@@ -168,9 +178,9 @@ test("Backspace removes a beat holding only line breaks, unless a comment is anc
     cells: html => (!html ? [] : html.startsWith("note:") ? [{ text: html.slice(5), marks: { cmt: ["c1"] } }] : [{ text: html, marks: {} }])
   };
   for (const breaks of ["\n", "\n\n"]) {
-    const removed = edited(backspaceAt(script([beat("a", "One"), beat("b", breaks)]), beatPos("b", 0), ports, { tick: "delete" }));
+    const removed = edited(backspaceAt(script([beat("a", "One"), beat("b", breaks)]), beatPos("b", 0), ports));
     assert.deepEqual(ids(removed), ["a"]);
-    const kept = edited(backspaceAt(script([beat("a", "One"), beat("b", "note:" + breaks)]), beatPos("b", 0), ports, { tick: "delete" }));
+    const kept = edited(backspaceAt(script([beat("a", "One"), beat("b", "note:" + breaks)]), beatPos("b", 0), ports));
     assert.deepEqual(ids(kept), ["a", "b"]);
     assert.equal(kept.rows[1]?.audioText, "note:" + breaks);
   }

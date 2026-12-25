@@ -809,7 +809,7 @@ export function createSurface(ports: SurfacePorts): Surface {
         removeEmptyHeading(range.head.sceneId, range, "above");
         return;
       }
-      apply("backspace", doc => backspaceAt(doc, range.head, ports.flow, { tick: "delete" }), range);
+      apply("backspace", doc => backspaceAt(doc, range.head, ports.flow), range);
       return;
     }
     if (atBoundary && isCollapsed(range) && type === "deleteContentForward") {
@@ -828,7 +828,7 @@ export function createSurface(ports: SurfacePorts): Surface {
           removeEmptyHeading(effective.head.sceneId, range, "above");
           return;
         }
-        apply("backspace", doc => backspaceAt(doc, effective.head, ports.flow, { tick: "delete" }), range);
+        apply("backspace", doc => backspaceAt(doc, effective.head, ports.flow), range);
       }
       return;
     }
@@ -839,7 +839,7 @@ export function createSurface(ports: SurfacePorts): Surface {
     if (isCollapsed(resolved)) {
       event.preventDefault();
       apply(backward ? "backspace" : "delete", doc => backward
-        ? backspaceAt(doc, range.head, ports.flow, { tick: "delete" })
+        ? backspaceAt(doc, range.head, ports.flow)
         : deleteForwardAt(doc, range.head, ports.flow), range);
       return;
     }

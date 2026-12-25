@@ -1,7 +1,6 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
-import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import type { NativeTextRange } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { compoundSeed, settleCompound } from "./compound-harness.ts";
 import { noticeCopy, noticeDeliver, noticeRange } from "./notice-harness.ts";
@@ -94,18 +93,6 @@ test("delete and split leaves a peer-erased selection unchanged in both delivery
     assert.deepEqual(writer.commands.undo(), { kind: "unchanged" });
     settleCompound(writer, peer, ["aef", "next!"]);
   }
-});
-
-test("a full session refuses the entire delete and split before a transaction starts", t => {
-  const copy = openNativeSession({ kind: "state", state: compound }, { actor: "writer", sanitize: String, sizeLimit: compound.length });
-  t.after(copy.close);
-  assert.equal(copy.size, "full");
-  const selection = at(copy, 1, 4), state = copy.encodeState();
-  let transactions = 0;
-  copy.ydoc.on("beforeTransaction", () => { transactions++; });
-  assert.deepEqual(copy.commands.deleteAndSplit(selection), { kind: "refused", reason: "full" });
-  assert.equal(transactions, 0);
-  assert.deepEqual(copy.encodeState(), state);
 });
 
 for (const reverse of [false, true]) {
