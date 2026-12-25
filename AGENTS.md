@@ -78,7 +78,7 @@ While you work, run only what covers your change. It takes seconds:
 
 ```
 npm test -- --only src/features/find      # a folder or file
-npm run typecheck                         # about 30 s
+npm run typecheck                         # about 10 s after an edit, 40 s when a core type changed
 npm run check:deps                        # about 7 s
 npm run check:comments
 npm run check:size                        # big files and functions may only shrink

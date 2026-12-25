@@ -1250,6 +1250,7 @@
   "tools/test-frozen-types.mjs": 1126,
   "tools/test-gates.mjs": 300,
   "tools/test-lint-changed.mjs": 402,
+  "tools/test-typecheck-cache.mjs": 4000,
   "tools/test-lint-ignores.mjs": 556,
   "tools/test-main-module.mjs": 4151,
   "tools/test-make-media-bundle.mjs": 44,
