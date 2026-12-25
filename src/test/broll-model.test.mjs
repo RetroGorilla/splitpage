@@ -531,6 +531,7 @@ function propsDoc() {
   }));
   return currentDocument();
 }
+
 test("addBrollProp: an existing prop by any spelling, or a new registry entry for a new name", () => {
   const s = propsDoc();
   const kettle = s.productionTags.find((t) => t.name === "Kettle");

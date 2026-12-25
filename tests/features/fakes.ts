@@ -194,7 +194,7 @@ import type { TextServices } from "../../src/application/text/services.ts";
 import type { PrompterFeaturePorts } from "../../src/features/prompter/ports.ts";
 import type { FindPorts } from "../../src/features/find/ports.ts";
 import type { WriterFindAccess } from "../../src/features/common/writer-find.ts";
-import type { FlowWriterPorts, WriterFeaturePorts } from "../../src/features/writer/ports.ts";
+import type { WriterFeaturePorts } from "../../src/features/writer/ports.ts";
 import { createFlowWriter } from "../../src/features/writer/flow-writer.ts";
 import { createWholeFieldTextCommit } from "../../src/application/editing/whole-field-text.ts";
 import { createPaintGuard } from "../../src/application/editing/paint-guard.ts";
@@ -223,19 +223,6 @@ export function fakeCapabilities(overrides: Partial<CapabilityPort> = {}): Capab
   return { ...defaults, ...overrides };
 }
 
-export function fakeFlowCommandEffects() {
-  const notices: string[] = [];
-  const effects: Pick<FlowWriterPorts, "moveBeat" | "undo" | "caretAfterStep" | "replayPlacement" | "notice" | "changed" | "selectionPlaced" | "selectionMoved" | "plainVisual" | "beatInput" | "typeAtBeatEdge" | "beatKeydown" | "beatSelection" | "leaveBeat" | "newCommentId" | "openComment"> = {
-    moveBeat: swapBeatsCommand,
-    undo: { step: () => {}, flush: () => {}, breakCoalescing: () => {}, last: () => null, nextRedo: () => null },
-    caretAfterStep: () => 0, replayPlacement: () => null, notice: text => { notices.push(text); }, changed: () => {},
-    selectionPlaced: () => {}, selectionMoved: () => {},
-    plainVisual: () => "", beatInput: () => {}, typeAtBeatEdge: () => false, beatKeydown: () => false,
-    beatSelection: () => {}, leaveBeat: () => {}, newCommentId: () => "comment", openComment: () => {}
-  };
-  return { effects, notices };
-}
-
 export function fakePrintDialog() {
   const pages: string[] = [];
   let closed = 0;
@@ -245,11 +232,6 @@ export function fakePrintDialog() {
     close: () => { closed++; }
   }) };
   return { printDialog, pages, closed: () => closed };
-}
-
-export function fakeTagCategories() {
-  const selected: (string | null)[] = [];
-  return { selected, renderCategories: (category: string | null) => { selected.push(category); } };
 }
 
 export function fakePdfPrinter() {

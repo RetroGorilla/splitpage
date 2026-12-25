@@ -4,7 +4,6 @@ import type { SharedUndoOutcome } from "../../application/editing/undo/shared-un
 import { sharedUndoNotice } from "../../application/editing/undo/shared-undo-notice.ts";
 import type { UndoDirection } from "../../application/editing/undo/undo.ts";
 import type { SharedDocumentSession } from "../../application/session/shared-session.ts";
-import { timingMarks } from "../../../shared/timing-marks.ts";
 import { stopNativeCaretWait, waitForNativeCaret } from "./native-switch-caret.ts";
 import { documentReader } from "./ports/document.ts";
 import { undoOwner } from "./undo.ts";
@@ -30,8 +29,6 @@ interface NativePress {
   readonly selection?: NativeUndoSelection;
   readonly narrationPlacementLost?: true;
 }
-
-declare const SPLITPAGE_TEST_HOOKS: boolean | undefined;
 
 const NOTHING: SharedUndoOutcome = Object.freeze({ ok: false, empty: true });
 
@@ -90,19 +87,15 @@ export function nativeUndoRoute({ native, standalone, admission, input, publish,
       return (native.undoMarks as NonNullable<typeof native.undoMarks>).hold();
     } }),
     replay: (direction: UndoDirection) => {
-      if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:input-command:start");
-      let notice: string | null;
-      try {
-        const writerFocused = document.activeElement?.id === "writer-doc";
-        const { outcome, selection, narrationPlacementLost } = press(direction);
-        notice = sharedUndoNotice(outcome, direction);
-        if (selection) {
-          input()?.show(selection);
-        } else if (writerFocused && narrationPlacementLost) {
-          if (documentReader.current()?.rows.length) waitForNativeCaret("writer");
-          else stopNativeCaretWait("writer");
-        }
-      } finally { if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:input-command:end"); }
+      const writerFocused = document.activeElement?.id === "writer-doc";
+      const { outcome, selection, narrationPlacementLost } = press(direction);
+      const notice = sharedUndoNotice(outcome, direction);
+      if (selection) {
+        input()?.show(selection);
+      } else if (writerFocused && narrationPlacementLost) {
+        if (documentReader.current()?.rows.length) waitForNativeCaret("writer");
+        else stopNativeCaretWait("writer");
+      }
       if (notice) warn(notice);
     }
   });

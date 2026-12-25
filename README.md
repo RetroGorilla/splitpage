@@ -90,7 +90,6 @@ see [Contributing](CONTRIBUTING.md#sending-a-change).
 ## Project
 
 [Development guide](docs/DEVELOPING.md) ·
-[Handoff](docs/HANDOFF.md) ·
 [Contributing](CONTRIBUTING.md) ·
 [Security](SECURITY.md) ·
 [Changelog](CHANGELOG.md) ·

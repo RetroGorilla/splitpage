@@ -2,83 +2,9 @@
   "tests": [
     "src/test/shared-native-entry-gap-app.test.mjs",
     "src/test/shared-native-measure-undo-mapped-app.test.mjs",
-    "tests/bootstrap/shared-test-release.test.ts",
-    "tests/bootstrap/timing-marks-release.test.ts",
-    "tests/collab/measure/mark-parts.test.mjs"
+    "tests/bootstrap/shared-test-release.test.ts"
   ],
   "mutants": [
-    {
-      "label": "release build keeps the render mark",
-      "file": "src/bootstrap/wiring/session-owner.ts",
-      "find": "      if ((typeof SPLITPAGE_TEST_HOOKS === \"undefined\" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark(\"measure:render:start\");",
-      "replace": "      if (timingMarks.marksOn) performance.mark(\"measure:render:start\");",
-      "tests": [
-        "tests/bootstrap/timing-marks-release.test.ts"
-      ]
-    },
-    {
-      "label": "the parts count each seam's whole span",
-      "file": "tests/collab/measure/mark-parts.mjs",
-      "find": "duration - span.nested;",
-      "replace": "duration;",
-      "tests": [
-        "tests/collab/measure/mark-parts.test.mjs"
-      ]
-    },
-    {
-      "label": "the cell refresh counts as input instead of rendering",
-      "file": "tests/collab/measure/mark-parts.mjs",
-      "find": "  rendering: Object.freeze([\"render\", \"cell-refresh\"]),\n  input: Object.freeze([\"input-handler\", \"input-command\", \"input-write\"])",
-      "replace": "  rendering: Object.freeze([\"render\"]),\n  input: Object.freeze([\"input-handler\", \"input-command\", \"input-write\", \"cell-refresh\"])",
-      "tests": [
-        "tests/collab/measure/mark-parts.test.mjs"
-      ]
-    },
-    {
-      "label": "the outer total counts only the parts inside it",
-      "file": "tests/collab/measure/mark-parts.mjs",
-      "find": "      if (!opened) outer += duration;",
-      "replace": "      if (!opened) outer += span.nested;",
-      "tests": [
-        "tests/collab/measure/mark-parts.test.mjs"
-      ]
-    },
-    {
-      "label": "unattributed time is reported as zero",
-      "file": "tests/collab/measure/mark-parts.mjs",
-      "find": "unattributed: outer - attributed",
-      "replace": "unattributed: 0",
-      "tests": [
-        "tests/collab/measure/mark-parts.test.mjs"
-      ]
-    },
-    {
-      "label": "an outer span nested in a part counts as that part's nested time",
-      "file": "tests/collab/measure/mark-parts.mjs",
-      "find": "      if (parent) parent.nested += span.nested;",
-      "replace": "      if (parent) parent.nested += duration;",
-      "tests": [
-        "tests/collab/measure/mark-parts.test.mjs"
-      ]
-    },
-    {
-      "label": "a part outside every outer span is accepted",
-      "file": "tests/collab/measure/mark-parts.mjs",
-      "find": "      if (!bounding && !opened) throw new Error(\"Timing mark outside every outer span: \" + name);\n",
-      "replace": "",
-      "tests": [
-        "tests/collab/measure/mark-parts.test.mjs"
-      ]
-    },
-    {
-      "label": "nested outer spans each add to the outer total",
-      "file": "tests/collab/measure/mark-parts.mjs",
-      "find": "      if (!opened) outer += duration;",
-      "replace": "      outer += duration;",
-      "tests": [
-        "tests/collab/measure/mark-parts.test.mjs"
-      ]
-    },
     {
       "label": "entering from a stored state enters the open script instead",
       "file": "src/bootstrap/wiring/shared-test.ts",
@@ -118,8 +44,8 @@
     {
       "label": "native history changes the script without replaying selection",
       "file": "src/bootstrap/wiring/native-shared-undo.ts",
-      "find": "          input()?.show(selection);",
-      "replace": "          void selection;",
+      "find": "        input()?.show(selection);",
+      "replace": "        void selection;",
       "tests": [
         "src/test/shared-native-measure-undo-mapped-app.test.mjs"
       ]

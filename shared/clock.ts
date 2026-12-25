@@ -15,11 +15,7 @@ function clockCycle(mode?: string): Intl.DateTimeFormatOptions {
 }
 
 function withCycle(opts: Intl.DateTimeFormatOptions, mode?: string): Intl.DateTimeFormatOptions {
-  const cycle = clockCycle(mode);
-  const out: Record<string, Intl.DateTimeFormatOptions[keyof Intl.DateTimeFormatOptions]> = {};
-  Object.keys(opts).forEach(function (k) { out[k] = opts[k as keyof Intl.DateTimeFormatOptions]; });
-  Object.keys(cycle).forEach(function (k) { out[k] = cycle[k as keyof Intl.DateTimeFormatOptions]; });
-  return out;
+  return { ...opts, ...clockCycle(mode) };
 }
 
 let kept: Map<string, Intl.DateTimeFormat> | null = null;

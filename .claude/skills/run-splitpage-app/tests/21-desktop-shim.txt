@@ -15,8 +15,7 @@
 
 open
 
-eval (function(){window.D = window.__desktopTest; window.F = window.__splitpageFormats; return !!(D && D.makeHandle && D.runMenuCommand && F);})()
-expect true
+expect (function(){window.D = window.__desktopTest; window.F = window.__splitpageFormats; return !!(D && D.makeHandle && D.runMenuCommand && F);})()
 
 # ---- a desktop handle round-trips non-ASCII text byte-exactly ------------
 eval (function(){window.fake1 = D.makeFakeBackend(); D.setBackend(window.fake1); return true;})()
@@ -99,8 +98,7 @@ wait document.getElementById('comments-panel').hidden
 # closure and is not exposed. Opening a foreign file now starts a NEW
 # document (issue #7), so the snapshot lands under the document that was on
 # screen when it was taken, and the one that replaces it has a new id.
-eval (function(){window.H = window.__historyTest; window.fakeH = D.makeFakeBackend({history:true}); D.setBackend(window.fakeH); return typeof window.fakeH.historyPut === 'function' && typeof window.fakeH._historyDump === 'function';})()
-expect true
+expect (function(){window.H = window.__historyTest; window.fakeH = D.makeFakeBackend({history:true}); D.setBackend(window.fakeH); return typeof window.fakeH.historyPut === 'function' && typeof window.fakeH._historyDump === 'function';})()
 eval (function(){ D.markDirtyForTest(); window.__hDocId = F.state().docId; window.__hTitle = F.state().title; window.__hRows = F.state().rows.length; return window.__hDocId;})()
 eval (async function(){ await F.openFile(new File(['A plain paragraph of text.'], 'history-shim.txt')); await H.idle(); return true; })()
 wait F.state().title === 'history-shim'
@@ -172,8 +170,7 @@ expect !window.splitpageDesktop
 # importText is called directly, the same way a real file's text would reach
 # it after FileReader.
 #
-eval (function(){window.fakeI = D.makeFakeBackend({history:true}); D.setBackend(window.fakeI); return typeof window.fakeI.historyPut === 'function' && typeof window.fakeI._historyDump === 'function';})()
-expect true
+expect (function(){window.fakeI = D.makeFakeBackend({history:true}); D.setBackend(window.fakeI); return typeof window.fakeI.historyPut === 'function' && typeof window.fakeI._historyDump === 'function';})()
 eval (async function(){ await H.forceBackend('idb'); window.__idbBodyBefore = await H.bodyCount(null); await H.forceBackend(null); return window.__idbBodyBefore; })()
 eval (function(){ window.__impId = 'd' + 'b'.repeat(32); window.__impBundle = { format:'splitpage-app-data', version:1, exportedAt:new Date().toISOString(), appVersion:'', history:{ docs:[{ docId: window.__impId, title:'Shim Import', snapshots:[{ meta:{ id:'simp1', label:'Shim Snap', at:new Date(1000).toISOString(), atMs:1000, by:'X', rows:1, title:'Shim Import', kind:'snapshot' }, stateJson: JSON.stringify({rows:[{id:'r1',audioText:'shim-import'}], title:'Shim Import', docId: window.__impId}) }] }], older:[] }, bookmarks:[], prefs:{} }; return window.__impBundle; })()
 eval (async function(){ window.__impResult = await window.__appDataTest.importText(JSON.stringify(window.__impBundle)); return window.__impResult; })()
@@ -196,8 +193,7 @@ expect !window.splitpageDesktop
 # every one of its snapshots as failed rather than guessing and risking a
 # genuine local snapshot getting trimmed away. __historyTest.setDesktopTimeout
 # shortens the 30s real timeout so this does not hang the suite.
-eval (function(){window.fakeT = D.makeFakeBackend({history:true}); fakeT.historyList = function(){ return new Promise(function(){}); }; D.setBackend(fakeT); return typeof fakeT.historyPut === 'function';})()
-expect true
+expect (function(){window.fakeT = D.makeFakeBackend({history:true}); fakeT.historyList = function(){ return new Promise(function(){}); }; D.setBackend(fakeT); return typeof fakeT.historyPut === 'function';})()
 eval (function(){ H.setDesktopTimeout(200); return true; })()
 eval (function(){ window.__toId = 'd' + 'c'.repeat(32); window.__toDoc = { docId: window.__toId, title: 'Timeout Doc', snapshots: [{ meta: { id:'stimeout1', label:'Timeout Snap', at:new Date(1000).toISOString(), atMs:1000, by:'X', rows:1, title:'Timeout Doc', kind:'snapshot' }, stateJson: JSON.stringify({rows:[{id:'r1',audioText:'timeout-data'}], title:'Timeout Doc', docId: window.__toId}) }] }; return window.__toDoc; })()
 eval (async function(){ window.__toResult = await H.importBundle({ docs: [window.__toDoc], older: [] }); return window.__toResult; })()

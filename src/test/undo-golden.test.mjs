@@ -13,10 +13,7 @@ import { ids } from "../bootstrap/wiring/ports/identity.ts";
 import { updateTagsCommand } from "../application/commands/production-records.ts";
 import { addTitleCommand, editTitleCommand } from "../application/commands/packaging.ts";
 const flushEdits = () => undoOwner().flush();
-const lastUndoEntry = () => undoOwner().last();
-const noteEdit = () => undoOwner().noteEdit();
 const undo = () => undoOwner().undo();
-const undoSizes = () => undoOwner().sizes();
 
 const at = (day) => "2026-04-" + String(day).padStart(2, "0") + "T09:00:00.000Z";
 
@@ -80,10 +77,10 @@ test("undo golden: state-fields", () => {
     const before = jsonCopy(currentDocument());
     edit(currentDocument());
     const touched = changedBetween(before, currentDocument());
-    noteEdit();
+    undoOwner().noteEdit();
     flushEdits();
-    const entry = lastUndoEntry();
-    const entries = undoSizes().undo;
+    const entry = undoOwner().last();
+    const entries = undoOwner().sizes().undo;
     const r = undo();
     const after = currentDocument();
     return {

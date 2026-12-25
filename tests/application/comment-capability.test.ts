@@ -6,7 +6,7 @@ import type { CellRewrite } from "../../src/application/commands/document-edit.t
 import { addCommentCommand, addReplyCommand, unwrapCommentAnchorCommand } from "../../src/application/commands/comments.ts";
 import { rawScript, runConfined, snapshot, adopted } from "./session-fakes.ts";
 import type { Harness } from "./session-fakes.ts";
-import { viewOf } from "./plan-views.ts";
+import { docOf as viewOf } from "./plan-views.ts";
 import { createSessionCapabilities } from "../../src/application/session/capabilities.ts";
 
 const CLOCK = { nowIso: function () { return "2026-11-11T12:00:00.000Z"; } };

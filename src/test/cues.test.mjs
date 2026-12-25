@@ -19,7 +19,6 @@ import { fromHtml } from "../bootstrap/richtext.ts";
 import { mergeCells } from "../core/merge/cells.ts";
 import { spokenText, toDocxRuns, toMarkdown, toPlainText } from "../core/text/projections.ts";
 import { toHtml } from "../core/text/html.ts";
-import { mountProductionTagsFeature as initTags } from "../bootstrap/wiring/production-tags.ts";
 import { healTagRegistry } from "../features/tags/production-tags.ts";
 
 import { removeTag, renameTag } from "../application/commands/production-actions.ts";
@@ -37,8 +36,6 @@ import { buildDocx, buildNarrationText } from "../adapters/formats/docx.ts";
 import { audioDirectionsHtml } from "../adapters/formats/audio-import.ts";
 import { prompterBeatHtml, trimPrompterCell } from "../features/prompter/prompter.ts";
 import { loadTestDocument } from "./_document.mjs";
-
-initTags();
 
 const T = (text, marks) => ({ text, marks: marks || {} });
 const C = (text, marks) => ({ text, marks: Object.assign({ cue: true }, marks || {}) });

@@ -1,5 +1,7 @@
 "use strict";
 
+import { historyUtf8Length } from "./history-policy.ts";
+
 function driveFormatSize(bytes: unknown) {
   const n = Number(bytes);
   if (!n) return "";
@@ -24,15 +26,6 @@ const SLUG_BASE = /^[\p{L}\p{N}]/u;
 const SLUG_KEPT = /[\p{L}\p{N}\p{M}\u200C\u200D]/u;
 const SLUG_FORMAT = /(?![\u200C\u200D])\p{Cf}/gu;
 
-function utf8Length(text: string) {
-  let bytes = 0;
-  for (const ch of text) {
-    const code = ch.codePointAt(0) as number;
-    bytes += code < 0x80 ? 1 : code < 0x800 ? 2 : code < 0x10000 ? 3 : 4;
-  }
-  return bytes;
-}
-
 function* slugSegments(text: string, segmenter: Intl.Segmenter | undefined) {
   if (segmenter) {
     for (const { segment } of segmenter.segment(text)) yield segment;
@@ -55,7 +48,7 @@ function slugify(s: unknown) {
   const joined = marked.replace(/[-\u200C\u200D]*-[-\u200C\u200D]*/g, "-").replace(/^[-\u200C\u200D]+/, "");
   let bytes = 0, cut = "";
   for (const segment of slugSegments(joined, segmenter)) {
-    bytes += utf8Length(segment);
+    bytes += historyUtf8Length(segment);
     if (bytes > SLUG_MAX_BYTES) break;
     cut += segment;
   }
