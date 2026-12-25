@@ -8,8 +8,7 @@
 
 open
 
-eval (function(){window.F=window.__splitpageFormats;window.A=F.autosave;return typeof A.target === 'function';})()
-expect true
+expect (function(){window.F=window.__splitpageFormats;window.A=F.autosave;return typeof A.target === 'function';})()
 
 # --- before a file exists, nothing writes by itself ------------------------
 # The gate that keeps a keystroke from popping a native Save dialog.
