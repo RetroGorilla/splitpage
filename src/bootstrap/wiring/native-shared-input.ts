@@ -303,7 +303,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     document: { current: () => enterSharedDocument(native.document()) },
     text: textServices,
     surface: visualTextSurface,
-    anchorKeyword: (beat, from, to) => cellRange("visual", beat, from, to),
+    anchorKeyword: (beat, from, to) => nativeRange("visual", beat, from, to),
     resolveKeyword: anchor => {
       const row = native.visualPoint(anchor.target.beat, 0)?.row;
       return row ? shownVisualSelection(native.resolveTextSelection(anchor), row) : null;
@@ -510,7 +510,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     };
   }
 
-  function cellRange(column: "visual" | "narration", beat: string, from: number, to = from): NativeTextRange | null {
+  function nativeRange(column: "visual" | "narration", beat: string, from: number, to = from): NativeTextRange | null {
     const caret = column === "visual" ? native.visualCaret : native.narrationCaret;
     const start = caret(beat, from, from !== to), end = to === from ? start : caret(beat, to);
     if (!start || !end || start.beat !== end.beat) return null;
@@ -708,7 +708,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const span = autoLinkBefore(scriptCellOf(html), offset);
     if (!span) return;
     const column = visual ? "visual" : "narration";
-    const range = cellRange(column, beat, span.from, span.to), caret = cellRange(column, beat, offset, offset);
+    const range = nativeRange(column, beat, span.from, span.to), caret = nativeRange(column, beat, offset, offset);
     if (!range || !caret) return;
     // why: the first Undo removes the automatic link and leaves the typed URL text in place
     const step = native.commands.formatText.withSelection(caret, range, { kind: "link", href: span.href });
@@ -723,9 +723,9 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     const gone = !native.readRow(beat) || !native.hasBeatMarker(range.target.beat);
     const start = native.narrationPlace(range.from, gone), end = range.to === range.from ? start : native.narrationPlace(range.to, gone);
     if (!start || !end || start.row === beat || end.row !== start.row || end.offset < start.offset) return waiting;
-    const { row } = start, there = cellRange("narration", row, start.offset, end.offset);
+    const { row } = start, there = nativeRange("narration", row, start.offset, end.offset);
     if (!there) return waiting;
-    const after = waiting.after && cellRange("narration", row, end.offset, end.offset), head = cellRange("narration", row, start.offset, start.offset);
+    const after = waiting.after && nativeRange("narration", row, end.offset, end.offset), head = nativeRange("narration", row, start.offset, start.offset);
     const before = deletion ? deletion.direction === -1 ? after : head
       : waiting.before && "anchor" in waiting.before && after && head ? { anchor: after, head } : there;
     return { ...waiting, beat: row, moved: { focused: document.activeElement === waiting.cell }, range: there, before, after };
@@ -1531,11 +1531,11 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   }
 
   function labelVisual(beat: string, from: number, to: number, label: NativeVisualLabel, landing: number, before: NativeUndoSelectionInput): boolean {
-    const range = cellRange("visual", beat, from, to);
+    const range = nativeRange("visual", beat, from, to);
     if (!range) { refuseCommand(UNSUPPORTED); return false; }
     const step = native.commands.labelVisual.withSelection(before, range, label);
     if (step.result.kind === "refused") { refuseCommand(step.result.reason); return false; }
-    const after = cellRange("visual", beat, landing);
+    const after = nativeRange("visual", beat, landing);
     if (after) step.recordAfter(after);
     publish();
     const updated = visualTextSurface.cell(beat);
@@ -1684,7 +1684,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       const completion = outcome === "rewrite" ? shown : null;
       const landing = labelFrom + (completion ?? words).length;
       if (range) {
-        labelVisual(beat, labelFrom, labelTo, { cat: pick.cat, name: shown, words, completion }, landing, cellRange("visual", beat, labelTo) ?? range);
+        labelVisual(beat, labelFrom, labelTo, { cat: pick.cat, name: shown, words, completion }, landing, nativeRange("visual", beat, labelTo) ?? range);
         return true;
       }
       if (tagOneOccurrence({ rowId: beat, field: "visualText", words, cellText: projection(current), from: labelFrom, to: labelTo }, pick.cat, name)) {
@@ -1808,7 +1808,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
       if (input && maybeAutoTagShortcut(input, cell)) return;
       updateTagGhost(cell, previous && { ...previous, cellEl: cell });
       const caret = tagGhost?.cellEl === cell && readCellSelection(cell);
-      if (caret) visualListCaret = cellRange("visual", beat, caret.to);
+      if (caret) visualListCaret = nativeRange("visual", beat, caret.to);
     } else hideTagGhost();
   }
 
@@ -2879,7 +2879,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
   }
 
   function liveRange(field: Draft["field"], beat: string, from: number, to: number): NativeTextRange | null {
-    if (field !== "title") return cellRange(field === "visualText" ? "visual" : "narration", beat, from, to);
+    if (field !== "title") return nativeRange(field === "visualText" ? "visual" : "narration", beat, from, to);
     const anchored = native.commands.anchorText({ beat: "", cell: "title" }, from, to);
     return anchored.kind === "anchored" ? anchored.range : null;
   }
