@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mountWriterRoutes } from "../../../src/features/writer/routes.ts";
 import type { WriterRoutes } from "../../../src/features/writer/routes.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
+import { recordListeners } from "../fakes.ts";
 
 type Realm = Window & typeof globalThis;
 
@@ -16,15 +17,6 @@ function page() {
     '<div id="writer-doc"><div class="wr-beat" id="p1" data-id="r1" data-field="audioText" contenteditable="true">One</div></div></div>';
   const byId = (id: string): HTMLElement => win.document.getElementById(id) as HTMLElement;
   return { win, byId };
-}
-
-function counted(target: EventTarget) {
-  const tally = { added: 0, removed: 0 };
-  const add = target.addEventListener.bind(target);
-  const remove = target.removeEventListener.bind(target);
-  target.addEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, opts?: boolean | AddEventListenerOptions) => { if (ROUTED.has(type)) tally.added++; add(type, fn, opts); };
-  target.removeEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, opts?: boolean | EventListenerOptions) => { if (ROUTED.has(type)) tally.removed++; remove(type, fn, opts); };
-  return tally;
 }
 
 function harness(p: ReturnType<typeof page>) {
@@ -56,16 +48,16 @@ test("writer routes: the bar routes formatting only", () => {
 
 test("writer routes: dispose removes every registration, and a remount handles each event once", () => {
   const p = page();
-  const doc = counted(p.byId("writer-doc"));
-  const bar = counted(p.win.document.querySelector(".writer-bar") as Element);
+  const doc = recordListeners([p.byId("writer-doc")], ROUTED);
+  const bar = recordListeners([p.win.document.querySelector(".writer-bar") as Element], ROUTED);
   const h = harness(p);
   const first = h.mount();
-  assert.equal(doc.added, 0);
-  assert.equal(bar.added, 1);
+  assert.equal(doc.added.length, 0);
+  assert.equal(bar.added.length, 1);
   first.dispose();
   first.dispose();
-  assert.equal(doc.removed, 0);
-  assert.equal(bar.removed, 1);
+  assert.equal(doc.removed.length, 0);
+  assert.equal(bar.removed.length, 1);
   fire(p, "p1", "input");
   fire(p, "p1", "keydown");
   fire(p, "bold", "click");

@@ -11,18 +11,9 @@ import type { TagSheetRenderContext } from "../../../src/features/tags/sheet-tab
 import { fakeMigration } from "../../core/migrate-ports.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
 import { fakeDocument } from "../fakes.ts";
+import { memoryStorage } from "../../application/memory-storage.ts";
 
 export type SheetCall = readonly unknown[];
-
-function memoryStorage() {
-  const map = new Map<string, string>();
-  return {
-    getItem: (key: string) => map.get(key) ?? null,
-    setItem: (key: string, value: string) => { map.set(key, value); },
-    removeItem: (key: string) => { map.delete(key); },
-    map
-  };
-}
 
 export function sheetFixture(options: { canPick?: boolean; picked?: string | null; shots?: readonly BrollEntry[] } = {}) {
   const win = jsdomWindow() as unknown as Window & typeof globalThis;

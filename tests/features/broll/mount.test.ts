@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mountBroll } from "../../../src/features/broll/mount.ts";
 import type { BrollPorts } from "../../../src/features/broll/mount.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
-import { fakeScreen } from "../fakes.ts";
+import { fakeScreen, recordListeners } from "../fakes.ts";
 
 type Realm = Window & typeof globalThis;
 const targets: Record<string, string[]> = {
@@ -200,20 +200,7 @@ test("b-roll: an absent panel installs no resources and an absent page omits onl
 
 test("broll: disposal removes every listener newest first and silences retained callbacks", () => {
   const h = harness();
-  const added: { target: EventTarget; type: string; fn: EventListenerOrEventListenerObject | null; options: boolean | AddEventListenerOptions | undefined }[] = [];
-  const removed: typeof added = [];
-  for (const target of h.records.map((record) => record.target)) {
-    const add = target.addEventListener.bind(target);
-    const remove = target.removeEventListener.bind(target);
-    target.addEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions): void => {
-      added.push({ target, type, fn, options });
-      add(type, fn, options);
-    };
-    target.removeEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions): void => {
-      removed.push({ target, type, fn, options });
-      remove(type, fn, options);
-    };
-  }
+  const { added, removed } = recordListeners(h.records.map((record) => record.target));
   const owner = h.mount();
   try {
     assert.equal(added.length, 23);

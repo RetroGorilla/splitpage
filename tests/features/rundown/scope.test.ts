@@ -5,7 +5,8 @@ import { migrateRows } from "../../../src/core/migrate.ts";
 import type { WorkspaceScope } from "../../../src/features/common/workspace-scope.ts";
 import type { RundownPorts, RundownScopePort } from "../../../src/features/rundown/ports.ts";
 import { startRundown as mountRundown } from "../../../src/features/rundown/rundown.ts";
-import { fakeActions, fakeDocument, fakePreferenceChanges } from "../fakes.ts";
+import { fakeActions, fakeDocument } from "../fakes.ts";
+import { fakeRundownPorts } from "./support.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 
 function setup(open: boolean) {
@@ -27,21 +28,15 @@ function setup(open: boolean) {
     selected: () => state.selected,
     onChange: (listener) => { listeners.add(listener); return () => { listeners.delete(listener); }; }
   };
-  const ports: RundownPorts = {
+  const owner = mountRundown(fakeRundownPorts(fakeDocument(doc).document, {
     scope,
-    document: fakeDocument(doc).document,
     text: {
       cellOf: () => Object.freeze([]),
       productionReaders: {} as RundownPorts["text"]["productionReaders"],
       cacheSeal: ((value: unknown) => value) as RundownPorts["text"]["cacheSeal"]
     },
-    rowDrag: { dragging: () => null, end: () => {} },
-    cells: { moveRow: () => {} },
-    actions: actions.actions,
-    minimized: { rundownMin: () => false, setRundownMin: () => {} },
-    changes: fakePreferenceChanges().changes
-  };
-  const owner = mountRundown(ports);
+    actions: actions.actions
+  }));
   const row = document.querySelector<HTMLElement>("#rows .row");
   if (row) row.scrollIntoView = () => {};
   function change(next: Partial<typeof state>): void {

@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mountClipboardRoutes } from "../../../src/features/clipboard/routes.ts";
 import type { ClipboardRoutes } from "../../../src/features/clipboard/routes.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
+import { recordListeners } from "../fakes.ts";
 
 type Realm = Window & typeof globalThis;
 
@@ -21,15 +22,6 @@ function page() {
   const doc = win.document;
   const byId = (id: string): HTMLElement => doc.getElementById(id) as HTMLElement;
   return { win, doc, byId, roots: [byId("rows"), byId("writer-doc")] };
-}
-
-function counted(target: EventTarget) {
-  const tally = { added: 0, removed: 0 };
-  const add = target.addEventListener.bind(target);
-  const remove = target.removeEventListener.bind(target);
-  target.addEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, opts?: boolean | AddEventListenerOptions) => { if (ROUTED.has(type)) tally.added++; add(type, fn, opts); };
-  target.removeEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, opts?: boolean | EventListenerOptions) => { if (ROUTED.has(type)) tally.removed++; remove(type, fn, opts); };
-  return tally;
 }
 
 interface Held {
@@ -253,14 +245,14 @@ test("a media paste whose cell is gone with nowhere to land does nothing", async
 
 test("dispose removes every registration, and a held media paste completing after dispose or a remount reaches nothing", async () => {
   const p = page();
-  const tallies = p.roots.map(counted);
+  const tallies = p.roots.map((root) => recordListeners([root], ROUTED));
   const h = harness(p);
   const first = h.mount();
-  assert.deepEqual(tallies.map((t) => t.added), [3, 3]);
+  assert.deepEqual(tallies.map((t) => t.added.length), [3, 3]);
   clip(p, "paste", p.byId("rows-script"), { text: "a", files: [new p.win.File(["x"], "a.png", { type: "image/png" })] });
   first.dispose();
   first.dispose();
-  assert.deepEqual(tallies.map((t) => t.removed), [3, 3]);
+  assert.deepEqual(tallies.map((t) => t.removed.length), [3, 3]);
   release(h.held, 0, { media: "stale" });
   await settle();
   assert.deepEqual(h.calls, ["scenes:rows-script", "capture", "place:rows-script"], "the stale completion asks nothing and inserts nothing");
@@ -286,5 +278,5 @@ test("dispose removes every registration, and a held media paste completing afte
   await settle();
   assert.deepEqual(h.calls, ["scenes:rows-script", "capture", "place:rows-script", "owns:3", "restore:rows-script:place-rows-script", "insert:rows-script::c:control"], "a normal completion as the control");
   third.dispose();
-  assert.deepEqual(tallies.map((t) => [t.added, t.removed]), [[9, 9], [9, 9]]);
+  assert.deepEqual(tallies.map((t) => [t.added.length, t.removed.length]), [[9, 9], [9, 9]]);
 });
