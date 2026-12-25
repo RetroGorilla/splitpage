@@ -39,12 +39,12 @@ type FakeExtras = Pick<DesktopPort, "listRecents"> & {
 };
 
 type MutablePort<K extends keyof DesktopPort> = { -readonly [P in K]?: DesktopPort[P] };
-type FakeBlobBackend = Pick<DesktopPort, "platform" | "appVersion" | "tabId" | "windowId"> & MutablePort<"blobPut" | "blobGet" | "blobMissing"> & {
+type FakeBlobBackend = Pick<DesktopPort, "platform" | "appVersion" | "tabId"> & MutablePort<"blobPut" | "blobGet" | "blobMissing"> & {
   _blobs?: Record<string, { bytes: Uint8Array; mime: string }>;
   _blobCalls?: Record<string, unknown>[];
   _blobFailNext?: { code: string } | null;
 };
-type FakeVoiceBackend = Pick<DesktopPort, "platform" | "appVersion" | "tabId" | "windowId"> & Pick<DesktopTestPort, "voiceStart" | "voiceStop" | "voiceMicrophones"> & {
+type FakeVoiceBackend = Pick<DesktopPort, "platform" | "appVersion" | "tabId"> & Pick<DesktopTestPort, "voiceStart" | "voiceStop" | "voiceMicrophones"> & {
   voiceStatus?: DesktopTestPort["voiceStatus"];
   onVoiceEvent?: DesktopPort["onVoiceEvent"];
   _voiceCalls?: { status: number; start: number; stop: number; microphones: number };
@@ -68,7 +68,7 @@ type FakeMalformedHistoryReplies = {
   historyGet?: (...args: Parameters<DesktopPort["historyGet"]>) => Promise<(Omit<NonNullable<DesktopIpcResult<"splitpage:history-get">>, "meta"> & { meta: FakeSanitizedMeta }) | null>;
 };
 type FakeHistoryStoreBoundary = ReturnType<typeof createHistoryStore<ReturnType<typeof createMemoryHistoryTestBackend>>>;
-type FakeHistoryBackend = Pick<DesktopPort, "platform" | "appVersion" | "tabId" | "windowId"> & Pick<DesktopTestPort, "historyPut" | "historyCopy" | "historyTouch" | "historyListDocs"> & FakeMalformedHistoryReplies & {
+type FakeHistoryBackend = Pick<DesktopPort, "platform" | "appVersion" | "tabId"> & Pick<DesktopTestPort, "historyPut" | "historyCopy" | "historyTouch" | "historyListDocs"> & FakeMalformedHistoryReplies & {
   _historyDump?: () => Record<string, unknown[]>;
   _historyStore?: FakeHistoryStoreBoundary;
   _historyBackend?: ReturnType<typeof createMemoryHistoryTestBackend>;
@@ -116,7 +116,6 @@ export function makeFakeDesktopBackend(opts?: FakeOptions) {
     appVersion: "0.0.0-test",
 
     tabId: "f".repeat(32),
-    windowId: "w".repeat(32),
     launchIntent: { type: "blank" },
     hadPriorSession: false,
     firstTabOfLaunch: true,

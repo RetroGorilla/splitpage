@@ -13,8 +13,7 @@ const AREAS = [
   { root: "application", perFolder: false },
   { root: "adapters", perFolder: false },
   { root: "features", perFolder: true },
-  { root: "bootstrap", perFolder: false },
-  { root: "legacy", perFolder: false }
+  { root: "bootstrap", perFolder: false }
 ];
 
 function areaOf(path) {

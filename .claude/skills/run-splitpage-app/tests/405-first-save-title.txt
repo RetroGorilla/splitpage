@@ -5,7 +5,7 @@ expect !F.writtenOut()
 eval window.__name='Headset ad V3.md'; window.__files={}; window.__picker=window.showSaveFilePicker=async function(){var name=window.__name; return {name:name,createWritable:async function(){var staged='';return {write:async function(body){staged=body;},close:async function(){window.__files[name]=staged;return {lastModified:1000};}};},getFile:async function(){return new File([window.__files[name]||''],name,{lastModified:1000});}};}; true
 click #btn-save
 wait F.state().title === 'Headset ad'
-wait !document.getElementById('btn-save').classList.contains('is-dirty')
+wait document.getElementById('btn-save').dataset.dirty === 'false'
 expect document.getElementById('doc-title').value === 'Headset ad'
 expect document.getElementById('doc-version').textContent === 'v3'
 expect document.getElementById('doc-version').hidden === false

@@ -6,8 +6,7 @@ expect exportBundle.history.omittedSnapshots === 1
 expect exportBundle.blobs[exportImage.sha256].b64 === exportImageUrl.split(',')[1]
 expect JSON.stringify(exportBundle.missingBlobs) === '[]'
 
-eval (async function(){ return JSON.stringify(await H.inspect()) === exportBefore; })()
-expect true
+expect (async function(){ return JSON.stringify(await H.inspect()) === exportBefore; })()
 
 eval (async function(){ await A.exportFile(); window.exportResult = A.exportSummary(); return exportResult; })()
 expect exportResult.ok === true

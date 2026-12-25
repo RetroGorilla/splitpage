@@ -34,10 +34,10 @@ sleep 300
 expect cellA(0).querySelector('.audio-cue').textContent.replace(/ /g, ' ') == SFX: door slam
 expect aud(0).replace(/&nbsp;/g, ' ') == Welcome back.<br><span class="audio-cue">SFX: door slam</span>
 # shown small, in the Music/SFX colour, after a note
-eval (function(){ window.__cue = getComputedStyle(cellA(0).querySelector('.audio-cue')); window.__cell = getComputedStyle(cellA(0)); return true; })()
+eval (function(){ window.__cue = getComputedStyle(cellA(0).querySelector('.audio-cue')); window.__cell = getComputedStyle(cellA(0)); var probe = document.body.appendChild(document.createElement('span')); probe.style.color = 'var(--tag-sound)'; window.__sound = getComputedStyle(probe).color; probe.remove(); return true; })()
 expect parseFloat(window.__cue.fontSize) < parseFloat(window.__cell.fontSize)
 expect window.__cue.color !== window.__cell.color
-expect window.__cue.color === getComputedStyle(document.documentElement).getPropertyValue('--tag-sound').trim() || window.__cue.color.indexOf('rgb') === 0
+expect window.__cue.color === window.__sound
 expect getComputedStyle(cellA(0).querySelector('.audio-cue'), '::before').content.indexOf('♪') !== -1
 shot 219-cue-editor
 

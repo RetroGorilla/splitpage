@@ -89,7 +89,6 @@ function createBundleJobs(options: {
   pathOf: (fileId: string) => string | null;
   namesInProject: (text: string) => string[];
   exporter?: ReturnType<typeof createBundleExporter> | null;
-  foldCase?: boolean;
   quitGraceMs?: number;
 }) {
   const { copier, allow, scriptOfTab, pathOf, namesInProject } = options;
@@ -97,7 +96,7 @@ function createBundleJobs(options: {
   const quitGraceMs = typeof options.quitGraceMs === "number" ? options.quitGraceMs : QUIT_GRACE_MS;
   const exportPlans = new Map<string, ExportPlan>();
   const exportTargets = new Map<string, { readonly tabId: string; readonly key: string; readonly token: string; readonly replace: boolean }>();
-  const foldCase = typeof options.foldCase === "boolean" ? options.foldCase : process.platform === "win32";
+  const foldCase = process.platform === "win32";
   const queue: BundleJob[] = [];
   const byKey = new Map<string, BundleJob>();
   const saveTargets = new Map<string, SaveTarget>();

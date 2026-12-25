@@ -129,7 +129,7 @@ for (const [route, again] of Object.entries(ROUTES)) for (const typed of [true, 
   const file = disk();
   assert.equal(await open(await file.handle.getFile(), file.handle), true);
   replaceNarration("Typed before opening");
-  await historyOwner().idle?.();
+  await window.__historyTest.idle();
   const read = holdDigest(t);
   const opening = again(file.again, t);
   await read.arrived;

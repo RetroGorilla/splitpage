@@ -359,12 +359,7 @@ test("shared history reads and compares relay versions, saves copies and enforce
   click("#history-close");
   assert.deepEqual(await hook.leave(), { ok: true });
   assert.equal(banner?.hidden, true);
-  const issued = await run.owner(`scripts/${scriptId}/invitations`, {
-    method: "POST", body: JSON.stringify({ role: "viewer", label: "Screening" })
-  });
-  assert.equal(issued.status, 201);
-  const { token: viewerToken } = await issued.json() as { token: string };
-  kit.redact(viewerToken);
+  const { token: viewerToken } = await run.inviteViewer(scriptId);
   const editorCopy = await createBrowserNativeLocalStore().open("history-viewer/" + scriptId, { ...STORE_OPTIONS, noticeJournal: true });
   assert.equal(editorCopy.kind, "opened");
   try {

@@ -228,18 +228,12 @@
     ],
     "start.bat": [
       "rem",
-      "rem",
-      "rem Fallback for portable copies with per-arch runtimes",
       "rem PowerShell (start.ps1), for a machine with no Node at all. It was a third",
-      "rem Prefers the Node that ships inside the app (runtime\\node.exe), so an",
       "rem Splitpage on Windows: a thin wrapper around start.mjs.",
       "rem There used to be a fourth branch here: a static file server written in",
       "rem Without Node, open index.html directly - that still writes and exports.",
-      "rem carrying both architectures, then a Node on PATH.",
       "rem implementation of this app's HTTP serving, it could not host a shared",
-      "rem installed copy needs nothing else on the machine - including for hosting a",
-      "rem session, and it was deleted with the rest of the surplus packaging (#75).",
-      "rem shared session. Falls back to per-arch runtimes for portable copies"
+      "rem session, and it was deleted with the rest of the surplus packaging (#75)."
     ],
     "start.sh": [
       "# A bundled runtime wins, same as on Windows.",
