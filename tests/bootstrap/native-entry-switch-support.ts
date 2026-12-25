@@ -57,7 +57,8 @@ export async function enterNativeShared(ports: SharedSwitchPorts,
     return editor.backend;
   });
   assert.deepEqual(outcome, { ok: true }, errors?.length ? errors.map(String).join("\n") : undefined);
-  return opened.native!;
+  assert.ok(opened.native);
+  return opened.native;
 }
 
 export function nativeEntrySwitchFixture() {
