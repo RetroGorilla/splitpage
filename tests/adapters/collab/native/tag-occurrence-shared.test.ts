@@ -11,16 +11,12 @@ import type { TagRenameOccurrence } from "../../../../src/application/commands/t
 import { text } from "../../../../src/bootstrap/wiring/ports/text.ts";
 import type { DocumentShape, ValidatedDocument } from "../../../../src/core/document/validated.ts";
 import { toHtml } from "../../../../src/core/text/html.ts";
-import { namedTagId, projection, tagStack } from "../../../../src/core/text/runs.ts";
+import { namedTagId, projection } from "../../../../src/core/text/runs.ts";
 import type { Run } from "../../../../src/core/text/runs.ts";
 import { cells, edit, joinedScript } from "./helpers.ts";
-import { registryCopies, registryReload, registrySource } from "./registry-harness.ts";
+import { registryCopies, registryReload, registrySource, cellOf, labels, span, words } from "./registry-harness.ts";
 
 const TIMEOUT = { timeout: 20000 };
-
-function span(cat: string, name: string, words: string): string {
-  return `<span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="${name}">${words}</span>`;
-}
 
 const HAT_ROWS = [
   { id: "H1", audioText: "Wear " + span("prop", "Hat", "Hat") + " now",
@@ -56,19 +52,6 @@ function keep(script: NativeScript, cat: string, name: string, occurred: TagRena
 
 function written(result: { readonly kind: string }): void {
   assert.equal(result.kind, "written", JSON.stringify(result));
-}
-
-function cellOf(script: NativeScript, row: string, visual = true): readonly Run[] {
-  const read = script.reader.row(row);
-  return (visual ? read?.visual : read?.narration) ?? [];
-}
-
-function words(script: NativeScript, row: string, visual = true): string {
-  return projection(cellOf(script, row, visual));
-}
-
-function labels(script: NativeScript, row: string, visual = true): [string, string][] {
-  return cellOf(script, row, visual).flatMap(run => run.atom || !run.marks.tag ? [] : [[run.text, tagStack(run.marks).join(" > ")] as [string, string]]);
 }
 
 function item(script: NativeScript, id: string) {
