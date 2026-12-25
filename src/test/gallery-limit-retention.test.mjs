@@ -1,10 +1,6 @@
-import "./_dom.mjs";
-import "./_preferences-started.mjs";
-import "./_export-services-started.mjs";
-import "./_project-file-services-started.mjs";
-import "./_merge-started.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { seededCase, expectedGallery, load, edit, assertGallery, reopen, links, picture, hrefs, raw, pictures, shas } from "./_gallery-limit.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { migrateDocument } from "../bootstrap/startup/document-entry.ts";
 import { mergeStates } from "../bootstrap/wiring/document-merge.ts";
@@ -12,17 +8,8 @@ import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
 import { parseSplitpageFile } from "../adapters/formats/splitpage-file.ts";
 import { projectSharedGroupGallery } from "../core/collab/projection/gallery.ts";
-import { addGalleryPicture, rowSlots, setRowSlots } from "../core/document/gallery.ts";
+import { rowSlots } from "../core/document/gallery.ts";
 import { image } from "./golden-helpers.mjs";
-
-const picture = n => ({ sha256: n.toString(16).padStart(64, "0"), width: 1, height: 1, mime: "image/png" });
-const pictures = (first, length) => Array.from({ length }, (_, i) => ({ imageRef: picture(first + i) }));
-const links = (first, length) => Array.from({ length }, (_, i) => ({ href: "https://example.test/" + (first + i) }));
-const raw = row => ({ schema: 5, docId: "d" + "1".repeat(32), rows: [{ id: "r1", ...row }] });
-const load = row => migrateRows(raw(row));
-const reopen = doc => migrateDocument(parseSplitpageFile(buildSplitpageFile(exportDocumentOf(doc))), { kind: "file" });
-const hrefs = (doc, index) => rowSlots(doc.rows[0])[index].links.map(link => link.href).sort();
-const shas = doc => rowSlots(doc.rows[0]).map(slot => slot.ref.sha256).sort();
 
 test("L3: opening and reopening a gallery keeps all 25 extra links", () => {
   const extra = links(0, 25);
@@ -101,52 +88,6 @@ test("malformed gallery arrays still have a safety ceiling and report all entrie
   assert.deepEqual(reopen(opened), opened);
 });
 
-function random(seed) {
-  let state = (seed * 2654435761) >>> 0 || 1;
-  return n => {
-    state = (Math.imul(state, 1103515245) + 12345) >>> 0;
-    return Math.floor((state >>> 8) / 16777216 * n);
-  };
-}
-
-function seededCase(seed) {
-  const pick = random(seed);
-  const crowded = pick(2) === 0;
-  const itemCount = crowded ? 54 + pick(4) : pick(8);
-  const linkCount = crowded ? 16 + pick(4) : pick(4);
-  return {
-    row: { imageRef: picture(0), moreImages: pictures(1, itemCount), imageLinks: links(0, linkCount) },
-    mine: { items: pictures(101, 1 + pick(3)), links: links(101, 1 + pick(Math.min(7, 20 - linkCount))) },
-    theirs: { items: pictures(201, 1 + pick(3)), links: links(201, 1 + pick(Math.min(7, 20 - linkCount))) }
-  };
-}
-
-function edit(base, additions, skip) {
-  const doc = structuredClone(base);
-  const row = doc.rows[0];
-  if (skip !== "picture") {
-    for (const { imageRef } of additions.items) addGalleryPicture(row, imageRef, "");
-  }
-  if (skip !== "link") {
-    const slots = rowSlots(row);
-    slots[0].links = slots[0].links.concat(additions.links);
-    setRowSlots(row, slots);
-  }
-  return doc;
-}
-
-function expectedGallery({ row, mine, theirs }) {
-  return {
-    pictures: [{ imageRef: row.imageRef }, ...row.moreImages, ...mine.items, ...theirs.items].map(item => item.imageRef.sha256).sort(),
-    links: [...row.imageLinks, ...mine.links, ...theirs.links].map(link => link.href).sort()
-  };
-}
-
-function assertGallery(doc, expected, seed) {
-  assert.deepEqual(shas(doc), expected.pictures, "pictures, seed " + seed);
-  assert.deepEqual(hrefs(doc, 0), expected.links, "links, seed " + seed);
-}
-
 test("A5 and A7: 1,500 gallery inputs keep all their pictures and links through a .splitpage reopen", () => {
   for (let seed = 1; seed <= 1500; seed++) {
     const c = seededCase(seed);
@@ -159,27 +100,6 @@ test("A5 and A7: 1,500 gallery inputs keep all their pictures and links through 
     assertGallery(doc, expected, seed);
     assert.deepEqual(reopen(doc), doc, "file fixpoint, seed " + seed);
   }
-});
-
-test("A5 and A7: 3,000 seeded pairs keep both copies' additions and reach a migration and file fixpoint", () => {
-  let full = 0, fullLinks = 0;
-  for (let seed = 1; seed <= 3000; seed++) {
-    const c = seededCase(seed);
-    const expected = expectedGallery(c);
-    if (expected.pictures.length >= 61) full++;
-    if (expected.links.length >= 20) fullLinks++;
-    const base = load(c.row), mine = edit(base, c.mine), theirs = edit(base, c.theirs);
-    for (const ancestor of [base, null]) {
-      for (const [left, right] of [[mine, theirs], [theirs, mine]]) {
-        const { merged } = mergeStates(ancestor, left, right);
-        assertGallery(merged, expected, seed);
-        assert.deepEqual(migrateRows(structuredClone(merged)), merged, "migration fixpoint, seed " + seed);
-        assert.deepEqual(reopen(merged), merged, "file fixpoint, seed " + seed);
-      }
-    }
-  }
-  assert.ok(full >= 100, full + " galleries reached the item limit");
-  assert.ok(fullLinks >= 100, fullLinks + " galleries reached the link limit");
 });
 
 for (const [skipped, expectedFailure] of [["picture", /pictures, seed 1/], ["link", /links, seed 1/]]) {

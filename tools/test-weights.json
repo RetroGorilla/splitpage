@@ -170,7 +170,7 @@
   "src/test/formats.test.mjs": 13742,
   "src/test/gallery-annotate.test.mjs": 1749,
   "src/test/gallery-full-app.test.mjs": 2938,
-  "src/test/gallery-limit-retention.test.mjs": 54379,
+  "src/test/gallery-limit-retention.test.mjs": 5000,
   "src/test/gallery-undo-hold-app.test.mjs": 4297,
   "src/test/gallery.test.mjs": 2355,
   "src/test/gear-rename-app.test.mjs": 2545,
@@ -1252,5 +1252,6 @@
   "src/test/open-boxes-markup-app.test.mjs": 48757,
   "src/test/shared-native-production-tag-field-app.test.mjs": 35237,
   "src/test/tag-wraps-unicode-app.test.mjs": 46462,
-  "tests/bootstrap/module-load-second-half.test.ts": 49927
+  "tests/bootstrap/module-load-second-half.test.ts": 49927,
+  "src/test/gallery-limit-retention-pairs.test.mjs": 61000
 }
