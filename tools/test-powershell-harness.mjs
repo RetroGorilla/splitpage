@@ -636,7 +636,7 @@ function sweepTagChecks() {
   writeFileSync(file, [
     importParts(join(SKILL, "run-tests.ps1"), ["Clear-SplitpageEdge"], []),
     "$leaves = @{ 1 = 'aaaa1111s10'; 2 = 'aaaa1111s100'; 3 = 'aaaa1111s109'; 4 = 'bbbb2222s10' }",
-    "function Get-CimInstance { foreach ($k in 1..4) { [pscustomobject]@{ ProcessId = $k; CommandLine = ('msedge.exe --user-data-dir=C:\\t\\splitpage-edge-' + $leaves[$k] + '-0000ffff') } } }",
+    "function Get-CimInstance { foreach ($k in 1..4) { [pscustomobject]@{ ProcessId = $k; CommandLine = ('msedge.exe --user-' + 'data-dir=C:\\t\\splitpage-edge-' + $leaves[$k] + '-0000ffff') } } }",
     "function Stop-Process { param($Id, [switch]$Force, $ErrorAction) $script:stopped += $Id }",
     "function Wait-Process { param($Id, $Timeout, $ErrorAction) }",
     "foreach ($tag in 'aaaa1111s10', 'aaaa1111') { $script:stopped = @(); Clear-SplitpageEdge $tag; Emit @{ stopped = @($script:stopped) } }",
@@ -647,7 +647,15 @@ function sweepTagChecks() {
   eq("the run's last clean-up takes every suite of its own run and none of another's", run.records[1]?.stopped, [1, 2, 3]);
 }
 
-function twinRun(folder, name, args = []) {
+function skillCopy(folder, suites) {
+  mkdirSync(join(folder, "tests"), { recursive: true });
+  for (const name of readdirSync(SKILL).filter((f) => /\.(ps1|mjs)$/.test(f))) copyFileSync(join(SKILL, name), join(folder, name));
+  for (const name of suites) writeFileSync(join(folder, "tests", name), "sleep 120000\n");
+}
+
+const pickedBases = (run) => /auto-picked port bases: Port=(\d+) CdpPort=(\d+)/.exec(run.out);
+
+function startRunner(folder, name, args = []) {
   const child = spawn("powershell", [
     "-NoProfile", "-ExecutionPolicy", "Bypass", "-File", join(folder, "run-tests.ps1"), "-Parallel", "1", "-LogDir", join(work, `twin-logs-${name}`), ...args
   ], { windowsHide: true, env: driverEnv(), stdio: ["ignore", "pipe", "pipe"] });
@@ -659,8 +667,8 @@ function twinRun(folder, name, args = []) {
   return run;
 }
 
-async function until(done, what) {
-  const deadline = Date.now() + 60000;
+async function until(done, what, limit = 60000) {
+  const deadline = Date.now() + limit;
   while (!done()) {
     if (Date.now() > deadline) throw new Error(`timed out waiting for ${what}`);
     await new Promise((r) => setTimeout(r, 200));
@@ -670,24 +678,46 @@ async function until(done, what) {
 async function twinRunChecks() {
   console.log("\ntwo run-tests.ps1 runs from one folder:\n");
   const folder = join(siteRoot(true), ".claude", "skills", "run-splitpage-app");
-  mkdirSync(join(folder, "tests"), { recursive: true });
-  for (const name of readdirSync(SKILL).filter((f) => /\.(ps1|mjs)$/.test(f))) copyFileSync(join(SKILL, name), join(folder, name));
-  writeFileSync(join(folder, "tests", "wait.txt"), "sleep 120000\n");
-  const bases = (run) => /auto-picked port bases: Port=(\d+) CdpPort=(\d+)/.exec(run.out);
-  const runs = [twinRun(folder, "a")];
+  skillCopy(folder, ["wait.txt"]);
+  const runs = [startRunner(folder, "a")];
   try {
-    await until(() => bases(runs[0]), "the first run's ports");
-    runs.push(twinRun(folder, "b"));
-    await until(() => bases(runs[1]), "the second run's ports");
-    const [, port, cdp] = bases(runs[0]);
-    const [, otherPort, otherCdp] = bases(runs[1]);
+    await until(() => pickedBases(runs[0]), "the first run's ports");
+    runs.push(startRunner(folder, "b"));
+    await until(() => pickedBases(runs[1]), "the second run's ports");
+    const [, port, cdp] = pickedBases(runs[0]);
+    const [, otherPort, otherCdp] = pickedBases(runs[1]);
     check("a second run takes other ports while the first has bound none of its own", port !== otherPort && cdp !== otherCdp, `${port}/${cdp} and ${otherPort}/${otherCdp}`);
-    runs.push(twinRun(folder, "c", ["-Port", port, "-CdpPort", cdp, "-TimeoutSec", "5"]));
+    runs.push(startRunner(folder, "c", ["-Port", port, "-CdpPort", cdp, "-TimeoutSec", "5"]));
     await until(() => runs[2].status !== null, "the run given the first run's ports");
     eq("a run given another run's ports refuses and starts nothing",
       [runs[2].status, /nothing was started/.test(runs[2].out), runs[2].out.includes("(started)")], [1, true, false]);
   } finally {
     for (const run of runs) stop(run.child);
+  }
+}
+
+async function closeRangeChecks() {
+  console.log("\nrun-tests.ps1 in a folder whose two port ranges start close together:\n");
+  const search = join(work, "close-ranges.ps1");
+  writeFileSync(search, [
+    importParts(join(SKILL, "run-tests.ps1"), ["Get-StableSeed"], []),
+    `$stem = '${join(work, "close-").replace(/'/g, "''")}'`,
+    "foreach ($n in 1..200000) {",
+    "  $folder = $stem + $n + '\\.claude\\skills\\run-splitpage-app'",
+    "  $seed = Get-StableSeed $folder",
+    "  if ([int]($seed % 100) -eq 99 -and [int](($seed / 100) % 100) -eq 1) { Emit @{ folder = $folder }; break }",
+    "}",
+    "[Environment]::Exit(0)"
+  ].join("\n"));
+  const folder = powershell(search).records[0]?.folder;
+  skillCopy(folder, Array.from({ length: 201 }, (_, i) => `${String(i + 1).padStart(3, "0")}.txt`));
+  const run = startRunner(folder, "close");
+  try {
+    await until(() => pickedBases(run) || run.status !== null, "ports for 201 suites", 180000);
+    const [, port, cdp] = (pickedBases(run) ?? []).map(Number);
+    check("ranges that start 200 apart are moved further apart than 201 suites", port >= 29900 && cdp - port >= 201, run.out);
+  } finally {
+    stop(run.child);
   }
 }
 
@@ -741,6 +771,7 @@ try {
   sweepTagChecks();
   leftoverFolderChecks();
   await twinRunChecks();
+  await closeRangeChecks();
   await edgeNameChecks();
   await serverChecks();
   await resultChecks();

@@ -137,18 +137,20 @@ if (-not $autoPort) { $pinned += $numbers | ForEach-Object { $Port + $_ } }
 if (-not $autoCdp)  { $pinned += $numbers | ForEach-Object { $CdpPort + $_ } }
 $claims = Request-Ports @($pinned | Sort-Object -Unique)
 if ($null -eq $claims) {
-  Write-Host "another run-tests.ps1 holds one of the ports given by -Port/-CdpPort; nothing was started"
+  Write-Host "a port given by -Port/-CdpPort could not be held, most often because another run-tests.ps1 has it; nothing was started"
   exit 1
 }
 if ($autoPort -or $autoCdp) {
   $seed     = Get-StableSeed $here
   $portBase = 20000 + ([int]($seed % 100)) * 100         # 20000..29900
   $cdpBase  = 30000 + ([int](($seed / 100) % 100)) * 100 # 30000..39900
+  # why: the bases step together, so ranges that start closer than the suite count would share a port in every block
+  while ($cdpBase - $portBase -lt $numbers.Count) { $cdpBase += 100 }
   while ($true) {
     $wanted = @()
     if ($autoPort) { $wanted += $numbers | ForEach-Object { $portBase + $_ } }
     if ($autoCdp)  { $wanted += $numbers | ForEach-Object { $cdpBase + $_ } }
-    if (($wanted | Measure-Object -Maximum).Maximum -gt 65535) { throw 'no block of ports is free for this run' }
+    if (($wanted | Measure-Object -Maximum).Maximum -gt 65535) { throw 'no block of ports could be held for this run' }
     if (-not ($wanted | Where-Object { -not (Test-PortFree $_) })) {
       $picked = Request-Ports $wanted
       if ($null -ne $picked) { $claims += $picked; break }
