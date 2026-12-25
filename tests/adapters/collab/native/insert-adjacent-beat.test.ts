@@ -215,6 +215,22 @@ test("insert below a joined row keeps its members together", t => {
   assert.equal(writer.document().rows[0]?.audioText, "Alpha Beta");
 });
 
+test("a beat pushed down by an empty one stays in that beat's paragraph, and Undo gives it its start back", t => {
+  const paragraphs = structureScript({ A: "Alpha", B: "Beta", C: "Gamma" });
+  assert.ok(paragraphs.rows[1]);
+  paragraphs.rows[1].paragraphStart = true;
+  const script = convertedScript(paragraphs);
+  const writer = noticeCopy(Y.encodeStateAsUpdate(script.doc), 2);
+  script.doc.destroy();
+  t.after(writer.close);
+  const starts = () => writer.document().rows.map(row => [row.id, row.paragraphStart === true]);
+  const inserted = writer.commands.insertAdjacentBeat("B", "above", stamp, true);
+  assert.equal(inserted.kind, "written");
+  assert.deepEqual(starts(), [["A", false], [inserted.created, true], ["B", false], ["C", false]]);
+  assert.equal(writer.commands.undo().kind, "written");
+  assert.deepEqual(starts(), [["A", false], ["B", true], ["C", false]]);
+});
+
 test("insert beside leading unranked beats preserves the gap and restores their rankless state on undo", t => {
   const writer = noticeCopy(bytes, 2), { commands } = writer;
   t.after(writer.close);

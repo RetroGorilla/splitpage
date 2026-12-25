@@ -178,6 +178,23 @@ testOnBothEditors("a handle whose permission is withdrawn fails the save with an
   assert.equal(homeModule.currentHome().lastModified, target.lastModified(), "the home holds the stamp of that write");
   assertSavedCleanly("after the retry");
 }));
+testOnBothEditors("autosave writes a typed change 2 seconds after it, and not before", beat(async (t, clock) => {
+  const target = createHeldFileHandle({
+    name: "waits.splitpage", text: buildSplitpageFile(exportDocumentOf(script("Waiting", { docId: ID("7") }))), lastModified: 1000
+  });
+  await openFrom(target.handle);
+  setAutoSaveEnabled(true);
+  edit("Typed, then left alone.");
+
+  clock.tick(1999);
+  await turns();
+  assert.equal(target.calls.includes("createWritable"), false, "no write has started before 2 seconds");
+  clock.tick(1);
+  await turns();
+  assert.equal(target.commits.length, 1, "the file is written at 2 seconds");
+  assert.ok(target.text().includes("Typed, then left alone."), "with the typed words");
+}));
+
 testOnBothEditors("a failed automatic save pauses autosave and keeps the work, and a manual save writes, clears the pause and the dirty state", beat(async (t, clock) => {
   const target = createHeldFileHandle({
     name: "auto.splitpage", text: buildSplitpageFile(exportDocumentOf(script("Automatic", { docId: ID("3") }))), lastModified: 1000
