@@ -440,6 +440,44 @@ test("a cleared installer slot during quit never invokes a native installer", as
   }
 });
 
+function runningFromUpdates(flow, name) {
+  const updates = path.join(flow.dir, "updates"), mount = path.join(flow.dir, "mount");
+  for (const folder of [updates, mount]) fs.mkdirSync(folder);
+  const image = path.join(updates, name), execPath = path.join(mount, "splitpage");
+  fs.writeFileSync(image, "old");
+  fs.writeFileSync(path.join(updates, "leftover"), "");
+  fs.writeFileSync(execPath, "");
+  flow.context.app.isPackaged = true;
+  Object.assign(flow.context.process.env, { APPIMAGE: image, APPDIR: mount });
+  flow.context.process.execPath = execPath;
+  return { updates, image };
+}
+
+for (const fails of [false, true]) {
+  test("an AppImage run from the download folder survives a download that " + (fails ? "fails" : "succeeds"), async () => {
+    const flow = updateFlow(releaseBody(), "win32", {}, { readError: fails });
+    try {
+      const { updates, image } = runningFromUpdates(flow, "Splitpage-0.9.AppImage");
+      await flow.context.checkForUpdate();
+      assert.equal((await flow.context.downloadUpdate()).ok, !fails);
+      assert.equal(fs.readFileSync(image, "utf8"), "old");
+      assert.deepEqual(fs.readdirSync(updates).sort(), ["Splitpage-0.9.AppImage", ...(fails ? [] : ["setup-x64.exe"])]);
+    } finally { flow.cleanup(); }
+  });
+}
+
+test("a download with the running AppImage's name makes a new file and does not write into it", async () => {
+  const flow = updateFlow(releaseBody());
+  try {
+    const { image } = runningFromUpdates(flow, "setup-x64.exe");
+    fs.linkSync(image, path.join(flow.dir, "witness"));
+    await flow.context.checkForUpdate();
+    assert.equal((await flow.context.downloadUpdate()).ok, true);
+    assert.deepEqual(fs.readFileSync(image), PAYLOAD);
+    assert.equal(fs.readFileSync(path.join(flow.dir, "witness"), "utf8"), "old");
+  } finally { flow.cleanup(); }
+});
+
 test("an installer macOS cannot open is reported before the app quits", async () => {
   const flow = updateFlow(releaseBody(), "darwin");
   const steps = [];

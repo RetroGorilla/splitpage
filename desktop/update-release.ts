@@ -1,6 +1,7 @@
 "use strict";
 
 import type * as NodePath from "node:path";
+import type * as NodeFsPromises from "node:fs/promises";
 import type { createQuitFiles } from "./quit-files.ts";
 
 const path: typeof NodePath = require("node:path");
@@ -193,38 +194,89 @@ type InstallerChild = {
   };
   unref: () => void;
 };
+type AppImageFiles = Pick<typeof NodeFsPromises, "realpath" | "stat" | "readdir" | "copyFile" | "open" | "chmod" | "rename" | "rm">;
+type RunningProgram = { env: Readonly<Record<string, string | undefined>>; execPath: string };
 type InstallerStart = {
-  app: OpenWhileQuitting["app"];
+  app: OpenWhileQuitting["app"] & { isPackaged: boolean };
   shell: OpenWhileQuitting["shell"];
   dialog: OpenWhileQuitting["dialog"] & {
     showMessageBox: (options: { type: "error"; buttons: string[]; title: string; message: string; detail: string; signal: AbortSignal }) => Promise<unknown>;
   };
   handover: QuitHandover;
   spawn: (file: string, args: readonly string[], options: { detached: boolean; stdio: "ignore"; windowsHide?: boolean }) => InstallerChild;
-  chmod: (file: string, mode: number) => void;
+  files: AppImageFiles;
+  running: RunningProgram;
 };
 
 // why: the single-instance lock stays held here, since a second copy that opens the profile now can erase what is in it
-function reportThenQuit({ app, dialog, handover }: InstallerStart, failure: string, installer: string) {
+function reportThenQuit({ app, dialog, handover }: InstallerStart, message: string, detail: string) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   // why: every window is gone by now, so a box nobody answers must not keep the app running
   const outOfTime = new Promise<void>((resolve) => { timer = setTimeout(resolve, REPORT_WAIT_MS); });
   const box = new AbortController();
   const startedAgain = new Promise<void>((resolve) => { handover.onSecondStart(() => { box.abort(); resolve(); }); });
-  const answered = dialog.showMessageBox({
-    type: "error", buttons: ["OK"], title: "Splitpage", message: "Could not start the update",
-    detail: failure + "\n\nThe downloaded installer is at:\n" + installer, signal: box.signal
-  });
+  const answered = dialog.showMessageBox({ type: "error", buttons: ["OK"], title: "Splitpage", message, detail, signal: box.signal });
   void Promise.race([answered, outOfTime, startedAgain]).catch(() => {}).then(() => {
     clearTimeout(timer);
     setImmediate(() => app.quit());
   });
 }
 
-function startAppImage({ spawn, chmod }: InstallerStart, installer: string, files: readonly string[]) {
+// why: another AppImage's variables are inherited by what it starts, so this program must be inside the mount they name
+async function runningAppImage(packaged: boolean, { env, execPath }: RunningProgram, files: AppImageFiles): Promise<string> {
+  const image = env.APPIMAGE, mount = env.APPDIR;
+  const unusable = "Splitpage was not started from an AppImage that it can replace.";
+  if (!packaged || !image || !mount || !path.isAbsolute(image) || !path.isAbsolute(mount)) throw new Error(unusable);
+  const target = await files.realpath(image);
+  const inside = path.relative(await files.realpath(mount), await files.realpath(execPath));
+  if (inside.split(path.sep)[0] === ".." || path.isAbsolute(inside) || !(await files.stat(target)).isFile()) throw new Error(unusable);
+  return target;
+}
+
+// why: an older version started the AppImage in the download folder, and clearing that must not remove it
+async function clearUpdates(dir: string, running: string | null, downloading: string, files: AppImageFiles): Promise<void> {
+  const inside = !!running && path.dirname(running) === await files.realpath(dir).catch(() => "");
+  const kept = inside && path.basename(running as string) !== downloading ? path.basename(running as string) : null;
+  if (!kept) return files.rm(dir, { recursive: true, force: true });
+  for (const name of await files.readdir(dir)) {
+    if (name !== kept) await files.rm(path.join(dir, name), { recursive: true, force: true });
+  }
+}
+
+const REPLACE_WAIT_MS = 120000;
+
+// why: the running AppImage is mounted and is the user's working copy, so only a rename of a finished file touches it
+async function replaceAppImage(source: string, { app, running, files }: InstallerStart): Promise<string> {
+  let temporary = "";
+  let tooLate = false;
+  const discard = async () => { if (temporary) await files.rm(temporary, { force: true }).catch(() => {}); };
+  const slow = new Error("Copying it took too long.");
+  const wanted = () => { if (tooLate) throw slow; };
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  // why: every window is gone by now, and a drive that stopped answering must not keep the app running
+  const outOfTime = new Promise<never>((_resolve, reject) => {
+    timer = setTimeout(() => { tooLate = true; void discard(); reject(slow); }, REPLACE_WAIT_MS);
+  });
+  const replaced = (async () => {
+    const target = await runningAppImage(app.isPackaged, running, files);
+    const { mode } = await files.stat(target);
+    temporary = path.join(path.dirname(target), "." + path.basename(target) + ".update-" + process.pid);
+    await discard();
+    wanted();
+    await files.copyFile(source, temporary);
+    const copy = await files.open(temporary, "r+");
+    try { await copy.sync(); } finally { await copy.close(); }
+    await files.chmod(temporary, (mode & 0o777) | 0o100);
+    wanted();
+    await files.rename(temporary, target);
+    return target;
+  })().catch(async (error: unknown) => { await discard(); throw error; });
+  return Promise.race([replaced, outOfTime]).finally(() => clearTimeout(timer));
+}
+
+function startAppImage({ spawn }: InstallerStart, image: string, args: readonly string[]) {
   return new Promise<string>((resolve) => {
-    chmod(installer, 0o755);
-    const child = spawn(installer, files, { detached: true, stdio: "ignore" });
+    const child = spawn(image, args, { detached: true, stdio: "ignore" });
     child.on("spawn", () => resolve(""));
     child.on("error", (error) => resolve(error.message));
     child.unref();
@@ -239,17 +291,23 @@ function installWhileQuitting(event: { preventDefault: () => void }, deps: Insta
     } catch (error) {
       const { message } = error as Error;
       event.preventDefault();
-      reportThenQuit(deps, message, installer);
+      reportThenQuit(deps, "Could not start the update", message + "\n\nThe downloaded installer is at:\n" + installer);
       return { ok: false, error: "could-not-run", message };
     }
   } else if (platform === "linux") {
     event.preventDefault();
-    const files = deps.handover.files();
-    void startAppImage(deps, installer, files).then((failure) => {
-      if (failure) return reportThenQuit(deps, failure, installer);
-      deps.handover.started(files.length);
+    void replaceAppImage(installer, deps).then(async (image) => {
+      const passed = deps.handover.files();
+      const failure = await startAppImage(deps, image, passed);
+      if (failure) return reportThenQuit(deps, "Could not start the update", failure + "\n\nThe update is installed at:\n" + image);
+      deps.handover.started(passed.length);
       // why: the new copy quits if it finds the lock taken, and the quit may be ignored until will-quit has returned
       setImmediate(() => { deps.app.releaseSingleInstanceLock(); deps.app.quit(); });
+    }, async (error: unknown) => {
+      // why: the user may move the download themselves, and an AppImage has to be executable to be started
+      await deps.files.chmod(installer, 0o755).catch(() => {});
+      reportThenQuit(deps, "Could not install the update", "The new version could not be put in place: "
+        + (error as Error).message + "\n\nYou can move it yourself. The downloaded file is at:\n" + installer);
     });
   } else {
     openWhileQuitting(event, deps, installer);
@@ -257,7 +315,7 @@ function installWhileQuitting(event: { preventDefault: () => void }, deps: Insta
   return { ok: true };
 }
 
-export type { installWhileQuitting, openWhileQuitting, startDetached, DEFAULT_UPDATE_API, hasReleaseAssets, compareVersions, isAllowedDownloadHost, isAllowedDownloadHop, isAllowedReleaseUrl, pickUpdateAsset, findChecksumsAsset, checksumFor };
+export type { runningAppImage, clearUpdates, installWhileQuitting, openWhileQuitting, startDetached, DEFAULT_UPDATE_API, hasReleaseAssets, compareVersions, isAllowedDownloadHost, isAllowedDownloadHop, isAllowedReleaseUrl, pickUpdateAsset, findChecksumsAsset, checksumFor };
 
 module.exports = {
   DEFAULT_UPDATE_API,
@@ -271,5 +329,7 @@ module.exports = {
   checksumFor,
   startDetached,
   openWhileQuitting,
-  installWhileQuitting
+  installWhileQuitting,
+  runningAppImage,
+  clearUpdates
 };

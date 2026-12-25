@@ -138,8 +138,8 @@ const {
   normalizeBounds, normalizeTabSource, normalizeSharedReference, createDesktopStateStore
 }: { DESKTOP_STATE_VERSION: typeof DesktopState.DESKTOP_STATE_VERSION; normalizeBounds: typeof DesktopState.normalizeBounds; normalizeTabSource: typeof DesktopState.normalizeTabSource; normalizeSharedReference: typeof DesktopState.normalizeSharedReference; createDesktopStateStore: typeof DesktopState.createDesktopStateStore } = require("./desktop-state.ts");
 const {
-  DEFAULT_UPDATE_API, hasReleaseAssets, compareVersions, isAllowedDownloadHost, isAllowedDownloadHop, isAllowedReleaseUrl, pickUpdateAsset, findChecksumsAsset, checksumFor, installWhileQuitting
-}: { DEFAULT_UPDATE_API: typeof UpdateRelease.DEFAULT_UPDATE_API; hasReleaseAssets: typeof UpdateRelease.hasReleaseAssets; compareVersions: typeof UpdateRelease.compareVersions; isAllowedDownloadHost: typeof UpdateRelease.isAllowedDownloadHost; isAllowedDownloadHop: typeof UpdateRelease.isAllowedDownloadHop; isAllowedReleaseUrl: typeof UpdateRelease.isAllowedReleaseUrl; pickUpdateAsset: typeof UpdateRelease.pickUpdateAsset; findChecksumsAsset: typeof UpdateRelease.findChecksumsAsset; checksumFor: typeof UpdateRelease.checksumFor; installWhileQuitting: typeof UpdateRelease.installWhileQuitting } = require("./update-release.ts");
+  DEFAULT_UPDATE_API, hasReleaseAssets, compareVersions, isAllowedDownloadHost, isAllowedDownloadHop, isAllowedReleaseUrl, pickUpdateAsset, findChecksumsAsset, checksumFor, installWhileQuitting, runningAppImage, clearUpdates
+}: { DEFAULT_UPDATE_API: typeof UpdateRelease.DEFAULT_UPDATE_API; hasReleaseAssets: typeof UpdateRelease.hasReleaseAssets; compareVersions: typeof UpdateRelease.compareVersions; isAllowedDownloadHost: typeof UpdateRelease.isAllowedDownloadHost; isAllowedDownloadHop: typeof UpdateRelease.isAllowedDownloadHop; isAllowedReleaseUrl: typeof UpdateRelease.isAllowedReleaseUrl; pickUpdateAsset: typeof UpdateRelease.pickUpdateAsset; findChecksumsAsset: typeof UpdateRelease.findChecksumsAsset; checksumFor: typeof UpdateRelease.checksumFor; installWhileQuitting: typeof UpdateRelease.installWhileQuitting; runningAppImage: typeof UpdateRelease.runningAppImage; clearUpdates: typeof UpdateRelease.clearUpdates } = require("./update-release.ts");
 const { createIpcSetup }: { createIpcSetup: typeof IpcSetup.createIpcSetup } = require("./ipc-setup.ts");
 const { createFileIpc }: { createFileIpc: typeof IpcFiles.createFileIpc } = require("./ipc-files.ts");
 const { createSavePicks }: { createSavePicks: typeof SavePicks.createSavePicks } = require("./save-picks.ts");
@@ -883,6 +883,11 @@ async function checkForUpdate() {
   }
 }
 
+async function clearUpdateDir(downloading: string) {
+  const running = await runningAppImage(app.isPackaged, { env: process.env, execPath: process.execPath }, fsp).catch(() => null);
+  await clearUpdates(updateDir(), running, downloading, fsp);
+}
+
 function downloadUpdate(): Promise<DesktopIpcResult<"splitpage:update-download">> {
   if (updateDownloadPromise) return updateDownloadPromise;
   if (updateStatus.download.state === "ready" && updateFile) {
@@ -903,7 +908,7 @@ function downloadUpdate(): Promise<DesktopIpcResult<"splitpage:update-download">
   updateDownloadPromise = (async (): Promise<DesktopIpcResult<"splitpage:update-download">> => {
     const dir = updateDir();
     const target = path.join(dir, asset.name);
-    await fsp.rm(dir, { recursive: true, force: true });
+    await clearUpdateDir(asset.name);
     await fsp.mkdir(dir, { recursive: true });
     if (path.dirname(path.resolve(target)) !== path.resolve(dir)) throw new Error("bad asset name");
 
@@ -980,7 +985,7 @@ function downloadUpdate(): Promise<DesktopIpcResult<"splitpage:update-download">
   })().catch(async (err): Promise<DesktopIpcResult<"splitpage:update-download">> => {
     const message = ((stalled.signal.aborted ? stalled.signal.reason : err) as Error).message;
     updateFile = null;
-    await fsp.rm(updateDir(), { recursive: true, force: true }).catch(() => {});
+    await clearUpdateDir(asset.name).catch(() => {});
     setDownloadState({ state: "failed", error: message });
     return { ok: false, error: "download-failed", message };
   }).finally(() => {
@@ -994,7 +999,8 @@ function downloadUpdate(): Promise<DesktopIpcResult<"splitpage:update-download">
 function startInstallerNow(event: { preventDefault: () => void }, handover: DesktopQuitHandover): DesktopIpcResult<"splitpage:update-install"> {
   const installer = updateFile;
   if (!installer) { handover.noInstaller(); return { ok: false, error: "not-downloaded" }; }
-  return installWhileQuitting(event, { app, shell, dialog, spawn, chmod: fs.chmodSync, handover }, installer, process.platform);
+  const running = { env: process.env, execPath: process.execPath };
+  return installWhileQuitting(event, { app, shell, dialog, spawn, files: fsp, running, handover }, installer, process.platform);
 }
 
 function runUpdateInstaller(): Promise<DesktopIpcResult<"splitpage:update-install">> {
