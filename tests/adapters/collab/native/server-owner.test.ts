@@ -12,7 +12,7 @@ import type { InvitationRole } from "../../../../collab-server/access.ts";
 import { backupRelay } from "../../../../collab-server/backup.ts";
 import { DB_NAME, openWriter, verifyDatabase } from "../../../../collab-server/storage.ts";
 import { seedRelaySession } from "./relay-harness.ts";
-import { appendText, contentHash, ORIGIN, serverHarness, storedState, storedText } from "./server-harness.ts";
+import { appendText, contentHash, makePng, ORIGIN, serverHarness, storedState, storedText } from "./server-harness.ts";
 import { RELAY_MAX_PAYLOAD_BYTES } from "../../../../shared/collaboration-transfer.ts";
 
 interface ExpectedInvitationEntry {
@@ -333,11 +333,7 @@ test("rotating the management secret across relay restart rejects the retired se
   assert.equal(replacementSecret !== initialSecret, true, "replacement secret must differ from initial secret");
   kit.redact(initialSecret, replacementSecret);
 
-  const picture = Buffer.concat([
-    Buffer.from("89504e470d0a1a0a0000000d494844520000000100000001", "hex"),
-    Buffer.from("secret-rotation-picture", "utf8")
-  ]);
-  const pictureSha = createHash("sha256").update(picture).digest("hex");
+  const { bytes: picture, sha: pictureSha } = makePng("secret-rotation-picture");
   const secretValues: string[] = [initialSecret, replacementSecret];
   const privateNonLabelValues = () => [...secretValues, "Retired Attempt", pictureSha, "before-rotation", "after-rotation"];
   const allSensitiveValues = () => [...privateNonLabelValues(), "Before Rotation", "After Rotation"];
@@ -754,11 +750,7 @@ for (const version of [1, 2, 3] as const) {
     const tokenHash = createHash("sha256").update(token).digest();
     const creationId = randomUUID();
     const createdScript = version >= 2 ? randomUUID() : undefined;
-    const pictureBytes = Buffer.concat([
-      Buffer.from("89504e470d0a1a0a0000000d494844520000000100000001", "hex"),
-      Buffer.from("upgrade-v" + version, "utf8")
-    ]);
-    const pictureSha = createHash("sha256").update(pictureBytes).digest("hex");
+    const { bytes: pictureBytes, sha: pictureSha } = makePng("upgrade-v" + version);
     const legacyDir = join(kit.directory, "legacy-v" + version);
     mkdirSync(legacyDir, { recursive: true });
     seedLegacyDatabase(legacyDir, version, {
@@ -937,11 +929,7 @@ test("guest refusal, reset link preserving two owners, old/new guest tokens, own
       guestConn1.relay.status().firstSyncDone && guestConn1.text() === "word"
     ) || undefined);
 
-    const picture = Buffer.concat([
-      Buffer.from("89504e470d0a1a0a0000000d494844520000000100000001", "hex"),
-      Buffer.from("reset-pic", "utf8")
-    ]);
-    const pictureSha = createHash("sha256").update(picture).digest("hex");
+    const { bytes: picture, sha: pictureSha } = makePng("reset-pic");
     const picturePath = `scripts/${scriptId}/pictures/${pictureSha}`;
     assert.equal((await run.owner(picturePath, { method: "PUT", headers: { "Content-Type": "image/png" }, body: picture }, created.guest.token)).status, 201);
 

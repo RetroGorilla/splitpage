@@ -4,12 +4,11 @@ import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
-import { productionReaders } from "../../../src/bootstrap/document-ports.ts";
-import { cellOf } from "../../../src/bootstrap/richtext.ts";
 import { renderRundown, startRundown } from "../../../src/features/rundown/rundown.ts";
-import type { RundownPorts, RundownScopePort } from "../../../src/features/rundown/ports.ts";
+import type { RundownScopePort } from "../../../src/features/rundown/ports.ts";
 import type { WorkspaceScope } from "../../../src/features/common/workspace-scope.ts";
-import { fakeActions, fakeDocument, fakePreferenceChanges } from "../fakes.ts";
+import { fakeDocument, fakePreferenceChanges } from "../fakes.ts";
+import { fakeRundownPorts } from "./support.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 
 Object.assign(globalThis, { requestAnimationFrame: () => 1, cancelAnimationFrame: () => {} });
@@ -35,17 +34,11 @@ function setup(t: TestContext, scope?: RundownScopePort) {
   const source = fakeDocument<ValidatedDocument>(script([beat("other")]));
   const changes = fakePreferenceChanges();
   let minimized = false;
-  const ports: RundownPorts = {
+  const owner = startRundown(fakeRundownPorts(source.document, {
     ...(scope && { scope }),
-    document: source.document,
-    text: { cellOf, productionReaders, cacheSeal: ((value: unknown) => value) as RundownPorts["text"]["cacheSeal"] },
-    rowDrag: { dragging: () => null, end: () => {} },
-    cells: { moveRow: () => {} },
-    actions: fakeActions().actions,
     minimized: { rundownMin: () => minimized, setRundownMin: () => {} },
     changes: changes.changes
-  };
-  const owner = startRundown(ports);
+  }));
   t.after(() => { owner.dispose(); });
   const show = (doc: ValidatedDocument): void => { source.edit(doc); renderRundown(); };
   const minimize = (on: boolean): void => {

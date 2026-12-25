@@ -4,6 +4,7 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { confirmSavedNow, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { click, pressKey as key } from "./_cell-dom.mjs";
 
 window.Element.prototype.scrollBy = function () {};
 window.Element.prototype.scrollIntoView = function () {};
@@ -93,21 +94,10 @@ function typeChar(el, ch) {
   el.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: ch }));
 }
 
-function key(el, name, mods) {
-  const ev = new window.KeyboardEvent("keydown", Object.assign({ key: name, bubbles: true, cancelable: true }, mods || {}));
-  el.dispatchEvent(ev);
-  return ev;
-}
-
 function typeTitle(input, value) {
   input.focus();
   input.value = value;
   input.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: value.slice(-1) }));
-}
-
-function click(el) {
-  assert.ok(el, "the control is on the page");
-  el.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
 }
 
 async function throughSession(gesture) {

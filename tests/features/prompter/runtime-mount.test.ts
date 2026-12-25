@@ -254,6 +254,14 @@ for (const skipFilmed of [false, true]) {
   });
 }
 
+class FakeRecognition {
+  onstart: (() => void) | null = null;
+  onresult: ((event: { resultIndex: number; results: { isFinal: boolean; 0: { transcript: string } }[] }) => void) | null = null;
+  stopped = 0;
+  start() { this.onstart?.(); }
+  stop() { this.stopped++; }
+}
+
 function liveBeatHarness(
   t: TestContext,
   initial: { id: string; audioText: string; status?: string }[],
@@ -278,15 +286,11 @@ function liveBeatHarness(
     hear = listener;
     return () => { hear = null; };
   } } });
-  const insert = (beat: (typeof initial)[number], list: typeof initial): void => {
-    h.reader.replace(rows(list));
-    hear?.({ kind: "remote", epoch: 0, generation: 0, changes: { ...NO_CHANGES, rowsInserted: [beat.id] } });
-  };
   const change = (list: typeof initial, part: Partial<ChangeSet>): void => {
     h.reader.replace(rows(list));
     hear?.({ kind: "remote", epoch: 0, generation: 0, changes: { ...NO_CHANGES, ...part } });
   };
-  return { runtime, scroller, words, insert, change };
+  return { runtime, scroller, words, change };
 }
 
 test("Present shows a peer's rewrite of a beat and keeps the word on the reading line", (t) => {
@@ -500,13 +504,7 @@ test("A peer edit in the cued beat keeps the word on the reading line", { timeou
 
 test("Follow My Voice keeps the highlighted word when a peer adds words before it", { timeout: 5000 }, async (t) => {
   const beat = { id: "a", audioText: "Once we reach this point we stop." };
-  class Recognition {
-    onstart: (() => void) | null = null;
-    onresult: ((event: { resultIndex: number; results: { isFinal: boolean; 0: { transcript: string } }[] }) => void) | null = null;
-    start() { this.onstart?.(); }
-    stop() {}
-  }
-  const recognition = new Recognition();
+  const recognition = new FakeRecognition();
   const { runtime, scroller, change } = liveBeatHarness(t, [beat], true, {
     available: () => true, hasRelay: () => true, createRelay: () => recognition
   });
@@ -588,11 +586,11 @@ test("Beat mode pauses where the beat's last word is after the text reflows, not
 test("Present stays at the end when a peer restores a long beat above it", (t) => {
   const initial = [{ id: "a", audioText: "First." }, { id: "b", audioText: "Last." }];
   const restored = { id: "restored", audioText: "A long restored beat with enough words to move the ending down." };
-  const { runtime, scroller, insert } = liveBeatHarness(t, initial, false);
+  const { runtime, scroller, change } = liveBeatHarness(t, initial, false);
   try {
     runtime.openPrompter();
     scroller.scrollTop = scroller.scrollHeight - scroller.clientHeight;
-    insert(restored, [restored, ...initial]);
+    change([restored, ...initial], { rowsInserted: [restored.id] });
     assert.equal(scroller.scrollTop, 1400);
   } finally { runtime.dispose(); }
 });
@@ -600,7 +598,7 @@ test("Present stays at the end when a peer restores a long beat above it", (t) =
 test("Beat mode keeps the extra reading line from Find when a peer inserts another beat", (t) => {
   const initial = [{ id: "a", audioText: "First." }, { id: "b", audioText: "Find last." }, { id: "c", audioText: "Next." }];
   const added = { id: "added", audioText: "Added." };
-  const { runtime, words, insert } = liveBeatHarness(t, initial, true);
+  const { runtime, words, change } = liveBeatHarness(t, initial, true);
   const frame = t.mock.method(globalThis, "requestAnimationFrame", () => 1);
   const readout = () => document.getElementById("pp-scene-readout")?.textContent;
   try {
@@ -613,7 +611,7 @@ test("Beat mode keeps the extra reading line from Find when a peer inserts anoth
     range.getClientRects = () => [] as unknown as DOMRectList;
     runtime.jumpToFind(range);
     runtime.setSearching(false);
-    insert(added, [added, ...initial]);
+    change([added, ...initial], { rowsInserted: [added.id] });
     assert.equal(readout(), "Beat A.3 of 4");
 
     runtime.setPrompterPlaying(true);
@@ -712,11 +710,7 @@ test("Follow My Voice starts matching where the reader scrolled before clicking 
 });
 
 test("The timeline keys seek while following voice and the next phrase matches at the new beat", async t => {
-  const recognition = {
-    onstart: null as (() => void) | null,
-    onresult: null as ((event: { resultIndex: number; results: { isFinal: boolean; 0: { transcript: string } }[] }) => void) | null,
-    start() { this.onstart?.(); }, stop() {}
-  };
+  const recognition = new FakeRecognition();
   const { runtime, scroller } = liveBeatHarness(t, [
     { id: "first", audioText: Array.from({ length: 100 }, (_, i) => "word" + i).join(" ") + "." },
     { id: "last", audioText: "Start reading here again." }
@@ -751,16 +745,9 @@ test("Find pauses voice and playback, cues the matched scene, and resumes voice 
   const doc = migrateRows({ rows: [{ id: "r1", audioText: words.slice(0, 110).join(" ") + "." }, { id: "r2", audioText: words.slice(110).join(" ") + "." }] }, fakeMigration().ports);
   const h = fakePrompterPorts(doc);
   h.flags.prompterSceneMode = true;
-  class Recognition {
-    onstart: (() => void) | null = null;
-    onresult: ((event: { resultIndex: number; results: { isFinal: boolean; 0: { transcript: string } }[] }) => void) | null = null;
-    stopped = 0;
-    start() { this.onstart?.(); }
-    stop() { this.stopped++; }
-  }
-  const recognitions: Recognition[] = [];
+  const recognitions: FakeRecognition[] = [];
   const runtime = startPrompter({ ...h.ports, voice: { ...h.ports.voice, available: () => true, hasRelay: () => true, createRelay: () => {
-    const recognition = new Recognition(); recognitions.push(recognition); return recognition;
+    const recognition = new FakeRecognition(); recognitions.push(recognition); return recognition;
   } } });
   const scroller = document.getElementById("prompter-scroll") as HTMLElement;
   scroller.scrollTo = () => {};
@@ -1195,13 +1182,7 @@ test("voice restart after a trailing stage direction stays at the final spoken p
   harness();
   const words = Array.from({ length: 220 }, (_, i) => "word" + i);
   const h = fakePrompterPorts(migrateRows({ rows: [{ id: "r1", audioText: "script" }] }, fakeMigration().ports));
-  class Recognition {
-    onstart: (() => void) | null = null;
-    onresult: ((event: { resultIndex: number; results: { isFinal: boolean; 0: { transcript: string } }[] }) => void) | null = null;
-    start() { this.onstart?.(); }
-    stop() {}
-  }
-  const recognition = new Recognition();
+  const recognition = new FakeRecognition();
   const runtime = startPrompter({ ...h.ports,
     text: { ...h.ports.text, cellOf: () => [{ text: words.join(" ") + "\n", marks: {} }, { text: "hold still", marks: { dir: true } }] },
     voice: { ...h.ports.voice, available: () => true, hasRelay: () => true, createRelay: () => recognition }
@@ -1514,14 +1495,11 @@ for (const outcome of ["reject", "resolve"] as const) {
         start() { this.onstart?.(); }
         stop() {}
       }
-      const mediaDevices = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
-      Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
-        getUserMedia: (options: unknown) => {
-          assert.deepEqual(options, { audio: true });
-          requests++;
-          return requests === 1 ? oldPermission : requests === 2 ? newPermission : Promise.resolve(newStream);
-        }
-      } });
+      const restoreMicrophones = installMicrophones((options) => {
+        assert.deepEqual(options, { audio: true });
+        requests++;
+        return requests === 1 ? oldPermission : requests === 2 ? newPermission : Promise.resolve(newStream);
+      });
       const runtime = startPrompter({ ...h.ports, voice: { ...h.ports.voice, browserRecognition: () => Recognition } });
       let current = runtime;
       let next = h;
@@ -1574,8 +1552,7 @@ for (const outcome of ["reject", "resolve"] as const) {
         await starting.catch(() => {});
         await replacementStarting?.catch(() => {});
         current.dispose();
-        if (mediaDevices) Object.defineProperty(navigator, "mediaDevices", mediaDevices);
-        else Reflect.deleteProperty(navigator, "mediaDevices");
+        restoreMicrophones();
       }
     });
   }
@@ -1584,10 +1561,7 @@ for (const outcome of ["reject", "resolve"] as const) {
 for (const name of ["NotAllowedError", "NotFoundError"] as const) {
   test("an active microphone rejection keeps the existing " + name + " message", async () => {
     const h = harness();
-    const mediaDevices = Object.getOwnPropertyDescriptor(navigator, "mediaDevices");
-    Object.defineProperty(navigator, "mediaDevices", { configurable: true, value: {
-      getUserMedia: async () => { throw Object.assign(new Error("permission refused"), { name }); }
-    } });
+    const restoreMicrophones = installMicrophones(async () => { throw Object.assign(new Error("permission refused"), { name }); });
     class Recognition { start() {} stop() {} }
     const runtime = startPrompter({ ...h.ports, voice: { ...h.ports.voice, browserRecognition: () => Recognition } });
     try {
@@ -1597,8 +1571,7 @@ for (const name of ["NotAllowedError", "NotFoundError"] as const) {
       assert.equal(h.state.voice, false);
     } finally {
       runtime.dispose();
-      if (mediaDevices) Object.defineProperty(navigator, "mediaDevices", mediaDevices);
-      else Reflect.deleteProperty(navigator, "mediaDevices");
+      restoreMicrophones();
     }
   });
 }

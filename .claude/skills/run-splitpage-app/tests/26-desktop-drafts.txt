@@ -16,8 +16,7 @@
 
 open
 
-eval (function(){window.F = window.__splitpageFormats; window.D = window.__desktopTest; window.H = window.__historyTest; window.mkId = function(ch){ return 'd' + String(ch).repeat(32); }; return !!(F && D && H && D.drafts && typeof D.drafts.applyForTest === 'function');})()
-expect true
+expect (function(){window.F = window.__splitpageFormats; window.D = window.__desktopTest; window.H = window.__historyTest; window.mkId = function(ch){ return 'd' + String(ch).repeat(32); }; return !!(F && D && H && D.drafts && typeof D.drafts.applyForTest === 'function');})()
 
 # =============================================================================
 # applyStashedWork's NO-OVERRIDE path (the ordinary lapsed-stash reload,
@@ -28,8 +27,7 @@ expect true
 # =============================================================================
 eval (async function(){ await H.resetForTest(); var base = F.clone(F.state()); base.docId = mkId('1'); var mine = F.clone(base); mine.rows[0].audioText = 'STASH-CONSUMED-EDIT'; sessionStorage.setItem('splitpage-conflict-stash', JSON.stringify({ at: new Date().toISOString(), by: 'Tester', base: base, mine: mine })); return true; })()
 goto /index.html
-eval (function(){window.F = window.__splitpageFormats; window.D = window.__desktopTest; window.H = window.__historyTest; window.mkId = function(ch){ return 'd' + String(ch).repeat(32); }; window.__markToasts = function(){ document.querySelectorAll('.toast').forEach(function(t){ t.setAttribute('data-seen', ''); }); }; window.__newToasts = function(){ return Array.from(document.querySelectorAll('.toast.warn.is-sticky:not([data-seen])'), function(t){ return t.textContent; }).join(' | '); }; return !!(F && D);})()
-expect true
+expect (function(){window.F = window.__splitpageFormats; window.D = window.__desktopTest; window.H = window.__historyTest; window.mkId = function(ch){ return 'd' + String(ch).repeat(32); }; window.__markToasts = function(){ document.querySelectorAll('.toast').forEach(function(t){ t.setAttribute('data-seen', ''); }); }; window.__newToasts = function(){ return Array.from(document.querySelectorAll('.toast.warn.is-sticky:not([data-seen])'), function(t){ return t.textContent; }).join(' | '); }; return !!(F && D);})()
 wait F.docId() === mkId('1')
 wait !document.getElementById('merge-banner').hidden
 expect F.state().rows[0].audioText.indexOf('STASH-CONSUMED-EDIT') !== -1
@@ -252,8 +250,7 @@ expect JSON.stringify(F.state()).indexOf('data:image') === -1
 # anything — the same guarantee every other suite in this harness relies on
 # without ever mentioning drafts.
 # =============================================================================
-eval (function(){ D.restoreBackend(); return !window.splitpageDesktop; })()
-expect true
+expect (function(){ D.restoreBackend(); return !window.splitpageDesktop; })()
 eval (async function(){ D.markDirtyForTest(); window.__inertFlush = await D.drafts.flushNow(); return true; })()
 expect window.__inertFlush.ok === true
 expect D.drafts.status().restorePending === false

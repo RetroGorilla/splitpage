@@ -13,8 +13,7 @@
 
 open
 
-eval (function(){window.F=window.__splitpageFormats;return typeof F.save === 'function';})()
-expect true
+expect (function(){window.F=window.__splitpageFormats;return typeof F.save === 'function';})()
 
 # --- a project file, opened through a handle whose mtime we can move ------
 eval (function(){var s = F.clone(F.state());s.comments.push({id:'c-merge-note',rowId:s.rows[0].id,field:'audioText',anchorId:'c-merge-note',author:'Ann',body:'First note',resolved:false,createdAt:'2026-01-01T00:00:00.000Z',replies:[]});window.__md = F.buildMarkdown(s);window.__t0 = Date.now() - 100000;window.__written = 0;window.__fakeHandle = {name:'merge.md',_mtime: window.__t0,_body: window.__md,createWritable: async function(){window.__written++;var staged = '';return {write: async function(b){staged = b;}, close: async function(){window.__fakeHandle._body = staged;window.__fakeHandle._mtime = Date.now();}};},getFile: async function(){return new File([window.__fakeHandle._body],'merge.md',{type:'text/markdown', lastModified: window.__fakeHandle._mtime});}};return true;})()

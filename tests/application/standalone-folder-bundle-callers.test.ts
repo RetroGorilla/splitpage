@@ -1,6 +1,4 @@
-import { test } from "node:test";
-import assert from "node:assert/strict";
-import { capabilityPortCallers } from "./capability-caller-scan.ts";
+import { testAuditedCallers } from "./capability-caller-scan.ts";
 
 const DESKTOP = "application/media/desktop-video.ts#DesktopVideo.";
 const PORTS = "features/gallery/ports.ts#";
@@ -43,15 +41,4 @@ const BUNDLES = {
   "bootstrap/wiring/gallery.ts#exportScriptWithFiles": { "bootstrap/wiring/ports/local-files.ts": 1 }
 };
 
-let inventory: ReturnType<typeof capabilityPortCallers> | null = null;
-
-function current() {
-  inventory ??= capabilityPortCallers([...Object.keys(FOLDERS), ...Object.keys(BUNDLES)], undefined, { references: true });
-  return inventory;
-}
-
-for (const [family, expected] of [["folders", FOLDERS], ["bundles", BUNDLES]] as const) {
-  test(family + " writers stay at the audited capability boundaries", () => {
-    assert.deepEqual(Object.fromEntries(Object.keys(expected).map(key => [key, current()[key]])), expected);
-  });
-}
+testAuditedCallers({ folders: FOLDERS, bundles: BUNDLES }, " writers stay at the audited capability boundaries", { references: true });

@@ -1,19 +1,3 @@
-; electron-builder NSIS customization for Splitpage
-;
-; electron-builder calls this after reading standard nsis config.
-; We add a second Start Menu shortcut for --host mode (shared session).
-;
-; Documentation:
-; - electron-builder macro reference:
-;   https://www.electron.build/configuration/nsis
-; - NSIS reference:
-;   https://nsis.sourceforge.io/Reference
-;
-; Note: electron-builder provides these for us:
-;   $INSTDIR          = installation directory
-;   ${APP_EXECUTABLE_FILENAME}  = Splitpage.exe
-;   $SMPROGRAMS       = Start Menu Programs folder
-
 ; This file is included in the script header, before electron-builder's own
 ; templates pull LogicLib in (multiUser.nsh -> UAC.nsh). LogicLib guards
 ; itself, so including it here as well is harmless.

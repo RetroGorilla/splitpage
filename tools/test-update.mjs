@@ -2,23 +2,11 @@ import { mkdtempSync, copyFileSync, rmSync, writeFileSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { fileURLToPath, pathToFileURL } from "node:url";
 import { tmpdir } from "node:os";
+import { check, finish, same as eq } from "./checks.mjs";
 
 const REAL_ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const DEFAULT_API = "https://api.github.com/repos/RetroGorilla/splitpage/releases/latest";
 const OTHER_API = "https://api.github.com/repos/someone-else/splitpage-fork/releases/latest";
-
-let passed = 0;
-const failures = [];
-
-function check(name, ok, detail) {
-  if (ok) { passed++; console.log("  ok   " + name); return; }
-  failures.push(name + (detail ? " — " + detail : ""));
-  console.log("  FAIL " + name + (detail ? " — " + detail : ""));
-}
-
-function eq(name, actual, expected) {
-  check(name, actual === expected, `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
-}
 
 console.log("\nupdateApiUrl() resolution:\n");
 
@@ -119,10 +107,4 @@ eq("rc is newer than beta", compareVersions("3.0.0-rc.1", "3.0.0-beta.3"), 1);
 eq("beta.1 is newer than plain beta", compareVersions("3.0.0-beta.1", "3.0.0-beta"), 1);
 eq("10 sorts above 9, not below it", compareVersions("1.10.0", "1.9.0"), 1);
 
-console.log(`\n${passed} passed`);
-if (failures.length > 0) {
-  console.error(`\n${failures.length} failed:\n`);
-  failures.forEach((f) => console.error(`  - ${f}`));
-  process.exit(1);
-}
-console.log("All tests passed!\n");
+finish();

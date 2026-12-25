@@ -1,14 +1,10 @@
-import { cpSync, existsSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
-import { freemem } from "node:os";
+import { cpSync, mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { REPO } from "./source-scan.mjs";
 import { isMain } from "./main-module.mjs";
 import { buildArgs, parsePerf } from "./perf-record.mjs";
 import { median } from "./perf-stats.mjs";
 import { withRefTrees } from "./ref-trees.mjs";
-
-const MEMORY_POLL_MS = 30000;
-const MEMORY_WAIT_MS = 30 * 60 * 1000;
 
 const wholeNumber = (raw, what) => {
   if (!/^[1-9]\d*$/.test(raw) || !Number.isSafeInteger(Number(raw))) throw new Error(`${what} needs a positive whole number`);
@@ -42,36 +38,8 @@ export function parseArgs(argv) {
   return { base: refs[0], head: refs[1] ?? "HEAD", rounds: rounds ?? 3, only, ...(raw && { raw }) };
 }
 
-export function writeRecord(path, record) {
-  let kept = {};
-  if (existsSync(path)) {
-    const old = JSON.parse(readFileSync(path, "utf8"));
-    if (!old || typeof old !== "object" || Array.isArray(old)) throw new Error("the results file does not hold a results object");
-    kept = old;
-  }
-  writeFileSync(path, JSON.stringify({ ...kept, [record.kind]: record }, null, 2) + "\n");
-}
-
-export async function toolRevision(run, paths, dryRun) {
-  const changed = (await run("git", ["status", "--porcelain", "--", ...paths])).trim();
-  if (changed && !dryRun) throw new Error(`commit the measuring tools before a real run; changed: ${changed.split("\n").length} path(s) under ${paths.join(", ")}`);
-  return { commit: (await run("git", ["rev-parse", "HEAD"])).trim(), changed: changed.length > 0 };
-}
-
 export function abbaOrder(round) {
   return round % 2 === 1 ? ["base", "head"] : ["head", "base"];
-}
-
-export async function waitForMemory(minMb, { free = () => freemem() / 2 ** 20, sleep = (ms) => new Promise((r) => setTimeout(r, ms)), pollMs = MEMORY_POLL_MS, waitMs = MEMORY_WAIT_MS } = {}) {
-  let waited = 0;
-  for (;;) {
-    const now = Math.round(free());
-    if (now >= minMb) return now;
-    if (waited >= waitMs) throw new Error(`free memory stayed under ${minMb} MB (${now} MB) for ${Math.round(waitMs / 60000)} minutes`);
-    console.error(`perf-ab: ${now} MB free, waiting for ${minMb} MB`);
-    await sleep(pollMs);
-    waited += pollMs;
-  }
 }
 
 export function measurements(text) {

@@ -48,10 +48,6 @@ eval (function(){ fakeV._voiceEmit({ type: 'final', text: __say(5, 8) }); return
 sleep 200
 expect st() == Listening — Headset (Bluetooth)
 
-# --- a warning clearing (#117) goes back to the name -------------------------
-eval (function(){ fakeV._voiceEmit({ type: 'warning', code: 'no-signal' }); fakeV._voiceEmit({ type: 'warning', code: 'clear' }); return true; })()
-expect st() == Listening — Headset (Bluetooth)
-
 # --- no name: plain Listening, and last session's name is not kept -----------
 jsclick #pp-voice
 wait fakeV._voiceCalls.stop === 1

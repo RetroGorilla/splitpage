@@ -30,18 +30,12 @@ import { scriptZoomActions } from "../../src/bootstrap/wiring/script-zoom.ts";
 import { findActions, mountFindFeature, stopFindFeature } from "../../src/bootstrap/wiring/find.ts";
 import { fileMenuExportActions, mountFileMenuExportFeature, stopFileMenuExportFeature } from "../../src/bootstrap/wiring/file-menu-export.ts";
 import { startTestSession, unwiredSessionDeps } from "../../src/test/_session.mjs";
+import { installHighlightStubs } from "./highlight-stubs.ts";
 
 
 function appRegistry(): { registry: ActionRegistry; dispose: () => void } {
   const stopSession = startTestSession(unwiredSessionDeps().deps);
-  const globals = [window, globalThis].flatMap((target) =>
-    ["CSS", "Highlight"].map((name) => ({ target, name, descriptor: Object.getOwnPropertyDescriptor(target, name) })));
-  const css = { highlights: new Map() };
-  class Highlight extends Set {}
-  for (const target of [window, globalThis]) {
-    Object.defineProperty(target, "CSS", { configurable: true, writable: true, value: css });
-    Object.defineProperty(target, "Highlight", { configurable: true, writable: true, value: Highlight });
-  }
+  const restoreHighlights = installHighlightStubs();
   const registry = createActionRegistry();
   const stopProductionEditing = startProductionEditing({ start: () => 0, stop: () => {} });
   mountTagPanelsFeature();
@@ -64,10 +58,7 @@ function appRegistry(): { registry: ActionRegistry; dispose: () => void } {
     try {
       for (const d of disposers) d();
     } finally {
-      for (const { target, name, descriptor } of globals) {
-        if (descriptor) Object.defineProperty(target, name, descriptor);
-        else Reflect.deleteProperty(target, name);
-      }
+      restoreHighlights();
     }
   } };
 }

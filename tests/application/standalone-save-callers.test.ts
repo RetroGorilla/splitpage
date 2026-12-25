@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { capabilityPortCallers } from "./capability-caller-scan.ts";
+import { capabilityPortCallers, testAuditedCallers } from "./capability-caller-scan.ts";
 
 const DESTINATIONS = {
   "application/save/destinations.ts#createSaveDestinations": { "bootstrap/wiring/save-owners.ts": 1 },
@@ -80,20 +80,7 @@ const AUTOSAVE = {
   "features/file-menu/ports.ts#AutosaveActionPorts.autosave.toggle": { "features/file-menu/actions.ts": 1 }
 };
 
-let inventory: ReturnType<typeof capabilityPortCallers> | null = null;
-
-function current() {
-  inventory ??= capabilityPortCallers([...Object.keys(DESTINATIONS), ...Object.keys(AUTOSAVE)]);
-  return inventory;
-}
-
-test("save destination callers stay at the audited capability boundaries regardless of receiver spelling", () => {
-  assert.deepEqual(Object.fromEntries(Object.keys(DESTINATIONS).map(key => [key, current()[key]])), DESTINATIONS);
-});
-
-test("autosave callers stay at the audited capability boundaries regardless of receiver spelling", () => {
-  assert.deepEqual(Object.fromEntries(Object.keys(AUTOSAVE).map(key => [key, current()[key]])), AUTOSAVE);
-});
+testAuditedCallers({ "save destination": DESTINATIONS, autosave: AUTOSAVE }, " callers stay at the audited capability boundaries regardless of receiver spelling");
 
 const WRITE = "application/save/file-saving-ports.ts#FileSaveTargets.write";
 const IMPORTS = `import type { FileSavingPorts } from "../application/save/file-saving-ports.ts";`;

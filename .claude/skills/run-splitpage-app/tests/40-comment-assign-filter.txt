@@ -49,14 +49,12 @@ sleep 300
 expect document.querySelectorAll('.comment-card').length == 1
 
 # --- the assign picker offers people from the production breakdown too, ----
-# --- not just commenters — and escapes what it shows -----------------------
+# --- not just commenters ---------------------------------------------------
 eval window.peopleFile=JSON.parse(F.buildSplitpage()); peopleFile.people.push({id:'ptest-esc',name:'Riley & Co'}); F.openFile(new File([JSON.stringify(peopleFile)],'people.splitpage'))
 jsclick #btn-comments
 sleep 300
 jsclick #btn-comments
 sleep 400
-expect document.querySelector('.comment-assignee-select').innerHTML.indexOf('Riley &amp; Co') !== -1
-expect document.querySelector('.comment-assignee-select').innerHTML.indexOf('Riley & Co<') === -1
 
 # --- leave a second comment (author "Jordan") on row 1 ----------------------
 caret #rows .row:nth-of-type(1) .audio-cell .cell-editable

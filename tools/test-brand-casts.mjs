@@ -6,19 +6,7 @@ import { importsOf } from "./code-map.mjs";
 import { REPO } from "./source-scan.mjs";
 import { compileFixtures } from "./ts-fixtures.mjs";
 import { typecheck } from "./typecheck.mjs";
-
-let passed = 0;
-const failures = [];
-
-function check(name, ok, detail) {
-  if (ok) { passed++; console.log("  ok   " + name); return; }
-  failures.push(name + (detail ? " - " + detail : ""));
-  console.log("  FAIL " + name + (detail ? " - " + detail : ""));
-}
-
-function eq(name, actual, expected) {
-  check(name, JSON.stringify(actual) === JSON.stringify(expected), `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
-}
+import { check, eq, finish } from "./checks.mjs";
 
 const FIXTURE = "tests/__brand__/fixture.ts";
 
@@ -295,8 +283,4 @@ try {
   rmSync(work, { recursive: true, force: true });
 }
 
-console.log(`\n${passed} passed, ${failures.length} failed\n`);
-if (failures.length) {
-  for (const f of failures) console.log("  " + f);
-  process.exit(1);
-}
+finish();

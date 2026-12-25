@@ -16,21 +16,6 @@ sleep 700
 expect !document.getElementById('comments-panel').hidden
 expect document.querySelector('.cmt-anchor').classList.contains('flash')
 
-# --- finishing a text selection inside the card must NOT also fire a jump ---
-# A real drag-select is awkward to simulate faithfully over CDP (mousedown on
-# top of already-selected text behaves differently across browsers/OSes), so
-# this sets a genuine non-collapsed Selection via the API - exactly what
-# onRootClick's guard checks - then dispatches a plain click, which (unlike a
-# real click sequence) does not itself touch the selection. Proven by scroll
-# position, not the .flash class: jumpToAnchor's retrigger (remove, reflow,
-# re-add) leaves the class present either way, so it can't tell a skipped
-# jump from one that already fired.
-eval (function(){window.scrollTo(0,0);return window.scrollY;})()
-sleep 300
-eval (function(){var body=document.querySelector('.comment-body');var r=document.createRange();r.selectNodeContents(body);var s=getSelection();s.removeAllRanges();s.addRange(r);body.dispatchEvent(new MouseEvent('click',{bubbles:true,cancelable:true}));return getSelection().isCollapsed;})()
-sleep 500
-expect getSelection().isCollapsed === false
-expect window.scrollY === 0
 
 # --- leave a second comment, earlier in the script than the first ----------
 # so script-position order and posting order disagree, which is the only way

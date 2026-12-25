@@ -1,6 +1,4 @@
-import { test } from "node:test";
-import assert from "node:assert/strict";
-import { capabilityPortCallers } from "./capability-caller-scan.ts";
+import { testAuditedCallers } from "./capability-caller-scan.ts";
 
 const DRAFTS = {
   "application/recovery/ports.ts#DesktopDraftStore.write": { "application/recovery/drafts.ts": 1 },
@@ -57,15 +55,4 @@ const HISTORY = {
   "features/gallery/mount.ts#HistoryGalleryPorts.restore": { "features/gallery/mount.ts": 1 }
 };
 
-let inventory: ReturnType<typeof capabilityPortCallers> | null = null;
-
-function current() {
-  inventory ??= capabilityPortCallers([...Object.keys(DRAFTS), ...Object.keys(HISTORY)], undefined, { references: true });
-  return inventory;
-}
-
-for (const [family, expected] of [["drafts", DRAFTS], ["history", HISTORY]] as const) {
-  test(family + " writers and restore paths stay at the audited capability boundaries", () => {
-    assert.deepEqual(Object.fromEntries(Object.keys(expected).map(key => [key, current()[key]])), expected);
-  });
-}
+testAuditedCallers({ drafts: DRAFTS, history: HISTORY }, " writers and restore paths stay at the audited capability boundaries", { references: true });

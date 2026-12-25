@@ -208,8 +208,7 @@ for (const field of ["paragraphStart", "lengthSeconds"] as const) {
           assert.match(el("merge-review-detail").textContent ?? "", /^2 fields differ/);
           assert.match(el("merge-review-list").textContent ?? "", editedSide === "mine" ? /your version stays/ : /it comes back/);
           const migration = fakeMigration();
-          const merged = mergeStates(base, mine, theirs, { migrate: migration.ports, ids: migration.ids, decode,
-            clock: { nowIso: () => "2030-01-01T00:00:00.000Z" }, editor: () => "Bob" });
+          const merged = realMerge(base, mine, theirs);
           assert.deepEqual(merged.merged.rows, migrateRows(copy(changed), migration.ports).rows);
         } finally {
           merge.dispose();
@@ -241,9 +240,7 @@ test("merge review: a beat deleted on one side while the other only renamed a ta
         assert.equal(note, deletedSide === "mine"
           ? (goes ? "You deleted this beat — it stays deleted." : "You deleted this beat, but it changed on disk — it comes back.")
           : (goes ? "Deleted in the file on disk — it goes." : "Deleted in the file on disk, but you changed it — your version stays."));
-        const migration = fakeMigration();
-        const merged = mergeStates(base, mine, theirs, { migrate: migration.ports, ids: migration.ids, decode: tagDecode,
-          clock: { nowIso: () => "2030-01-01T00:00:00.000Z" }, editor: () => "Bob" });
+        const merged = realMerge(base, mine, theirs, tagDecode);
         assert.deepEqual(merged.merged.rows.map((r) => r.id), goes ? ["r0"] : ["r0", "r1"]);
       } finally {
         merge.dispose();
@@ -284,9 +281,7 @@ test("merge review: a deleted beat whose other copy renamed a tag beside another
         assert.equal(win.document.querySelector(".merge-group-note")?.textContent, deletedSide === "mine"
           ? "You deleted this beat, but it changed on disk — it comes back."
           : "Deleted in the file on disk, but you changed it — your version stays.", what + ", deleted in " + deletedSide);
-        const migration = fakeMigration();
-        const merged = mergeStates(base, mine, theirs, { migrate: migration.ports, ids: migration.ids, decode: tagDecode,
-          clock: { nowIso: () => "2030-01-01T00:00:00.000Z" }, editor: () => "Bob" });
+        const merged = realMerge(base, mine, theirs, tagDecode);
         assert.deepEqual(merged.merged.rows.map((r) => r.id), ["r0", "r1"], what + ", deleted in " + deletedSide);
       } finally {
         merge.dispose();
@@ -322,9 +317,7 @@ test("merge review lists a beat length, a comment and a target length the merge 
       assert.equal(entry.getAttribute("data-outcome"), c.outcome);
       const sides = Array.from(entry.querySelectorAll(".merge-side-body"), (s) => s.textContent);
       assert.deepEqual(sides, [c.mine, c.disk], c.label);
-      const migration = fakeMigration();
-      const merged = mergeStates(base, mine, c.theirs, { migrate: migration.ports, ids: migration.ids, decode,
-        clock: { nowIso: () => "2030-01-01T00:00:00.000Z" }, editor: () => "Bob" }).merged as unknown as Doc;
+      const merged = realMerge(base, mine, c.theirs).merged as unknown as Doc;
       const shown = (d: Doc) => [d.rows[0]?.lengthSeconds, d.targetSeconds,
         (d.comments as { id: string; body: string; resolved: boolean; replies: unknown[] }[]).map((k) => [k.id, k.body, k.resolved, k.replies])];
       assert.deepEqual(shown(merged), shown(c.theirs), "the merge takes what the review says: " + c.label);
@@ -359,9 +352,7 @@ test("merge review shows a folded beat coming back, as the merge does", { timeou
       await merge.offer(file(), { kind: "file", diskBase: base } as Home);
       merge.open();
       assert.equal(win.document.querySelector(".merge-group-note")?.textContent, expected);
-      const migration = fakeMigration();
-      const merged = mergeStates(base, mine, theirs, { migrate: migration.ports, ids: migration.ids, decode: tagDecode,
-        clock: { nowIso: () => "2030-01-01T00:00:00.000Z" }, editor: () => "Bob" });
+      const merged = realMerge(base, mine, theirs, tagDecode);
       assert.deepEqual(merged.merged.rows.map((r) => r.id), ["r0", "r1"]);
     } finally {
       merge.dispose();

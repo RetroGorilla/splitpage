@@ -127,7 +127,6 @@ if (location.origin === "splitpage://app") {
 
   const boot: Partial<NonNullable<DesktopIpcResult<"splitpage:tab-boot-sync">>> = sendSync("splitpage:tab-boot-sync") || {};
   const tabId = typeof boot.tabId === "string" ? boot.tabId : null;
-  const windowId = typeof boot.windowId === "string" ? boot.windowId : null;
   const launchIntent = boot.launchIntent && typeof boot.launchIntent === "object"
     ? { type: String(boot.launchIntent.type || "blank") }
     : { type: "blank" };
@@ -143,7 +142,6 @@ if (location.origin === "splitpage://app") {
     appVersion,
 
     tabId,
-    windowId,
     launchIntent,
     hadPriorSession,
     firstTabOfLaunch,

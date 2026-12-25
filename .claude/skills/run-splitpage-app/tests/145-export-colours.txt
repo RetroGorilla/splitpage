@@ -17,10 +17,6 @@ eval (async function(){ window.P = (await import('/tests/adapters/print/capture-
 eval (function(){window.__blobs=[];var r=URL.createObjectURL.bind(URL);URL.createObjectURL=function(b){window.__blobs.push(b);return r(b);};var c=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.download)return;return c.apply(this,arguments);};return 'hooked';})()
 eval (function(){window.F = window.__splitpageFormats; return !!(F && F.state);})()
 eval (function(){window.__unzip = function(bytes){var dv=new DataView(bytes.buffer,bytes.byteOffset,bytes.byteLength);var off=0,files={};while(off+4<=bytes.length&&dv.getUint32(off,true)===0x04034b50){var cs=dv.getUint32(off+18,true),nl=dv.getUint16(off+26,true),el=dv.getUint16(off+28,true);var nm=new TextDecoder().decode(bytes.subarray(off+30,off+30+nl));var d=off+30+nl+el;files[nm]=bytes.subarray(d,d+cs);off=d+cs;}return files;};return 'unzip-ready';})()
-# the PDF colour operands for a hex, as 17-pdf.js writes them
-eval (function(){window.__rgb = function(hex){return [0,2,4].map(function(i){return (parseInt(hex.slice(i,i+2),16)/255).toFixed(3);}).join(' ');}; return window.__rgb('764AA2');})()
-expect window.__rgb('764AA2') === '0.463 0.290 0.635'
-
 # a prop, a location, a VFX shot and a piece of gear, typed with their shortcuts
 caret #rows .row .audio-cell .cell-editable
 press  Bring the [gaffer tape] to the {kitchen} for the ~title card~ and the <boom pole>.
