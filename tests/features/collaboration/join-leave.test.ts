@@ -114,7 +114,10 @@ test("closing the Share dialog with its page cancels the upload", async t => {
   t.after(dispose);
   await Promise.resolve();
   document.querySelector<HTMLButtonElement>("[data-share=start]")?.click();
-  dispose();
+  assert.equal(upload?.aborted, false);
+  const view = document.defaultView;
+  assert.ok(view);
+  view.dispatchEvent(new view.Event("pagehide"));
   assert.equal(upload?.aborted, true);
   assert.equal(document.querySelector("#share-script-modal"), null);
 });
