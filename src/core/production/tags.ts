@@ -164,21 +164,6 @@ export function missingRegistryTags(
     have[key] = true;
     out.push(tag);
   });
-  (rows || []).forEach(function (row) {
-    TAG_FIELDS.forEach(function (field) {
-      tagIds(readers.cellOf(row[field] || "")).forEach(function (id) {
-        const tag = tagNameOf(id);
-        const cat = tag && tagCategoryId(tag.cat);
-        if (!tag || !cat) return;
-        const record = missingRegistryTag(cat, tag.name);
-        if (!record) return;
-        const key = registryKey(record.cat, record.name);
-        if (have[key]) return;
-        have[key] = true;
-        out.push(record);
-      });
-    });
-  });
   return out;
 }
 
