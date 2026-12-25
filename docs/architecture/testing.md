@@ -476,6 +476,11 @@ them, and prints how many ran in each group.
 | `desktop` | `desktop/test/*.test.mjs` | `node --test-timeout=60000 <file>`, one at a time | always |
 | `tools` | `tools/test-*.mjs` | `node <file>`, one at a time | always |
 
+Each `node --test` run gives its test processes one empty
+`NODE_COMPILE_CACHE` folder, so a module that one test file loaded is not
+stripped of types and compiled again for the next. The folder is removed at the
+end of the run; nothing is kept between runs.
+
 A file named like a test that no group runs (`src/test/x.test.ts`,
 `server/x.test.mjs`) fails the run, as does a file two groups claim.
 
