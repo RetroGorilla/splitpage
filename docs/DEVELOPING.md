@@ -198,8 +198,8 @@ Chrome, Edge, and other Chromium-based browsers get true in-place saving.
 
 **Notes**
 
-- `docs/architecture/` — the current design, including `invariants.md`: the rules
-  that keep the document from corrupting. Read those before changing anything in
-  `src/`.
+- `docs/architecture/` — the current design. Read `invariants.md`, the rules that
+  keep the document from corrupting, before changing anything in `src/`.
+  `document-format.md` holds the saved fields and how each one merges.
 - `.github/workflows/ci.yml` — path classification, code checks, eight test
   shards, app browser suites and desktop smoke as described above.
