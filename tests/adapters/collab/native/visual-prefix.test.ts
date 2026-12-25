@@ -77,11 +77,7 @@ for (const reverse of [false, true]) {
         assert.ok(point);
         written(a.commands.splitRow(anchor(a, point.offset, point.offset, point.beat)));
         const split = [["", "Window"], [text.slice(0, end), ""], [text.slice(end), ""]];
-        assert.deepEqual(exchange(a, b), split);
-        written(a.commands.undo());
-        assert.deepEqual(exchange(a, b), remaining);
-        written(a.commands.redo());
-        assert.deepEqual(exchange(a, b), split);
+        replayJoined(a, b, remaining, split);
       } finally { a.close(); b.close(); }
     });
   }
@@ -240,11 +236,7 @@ for (const middle of [false, true]) test("Reassigning a moved Visual with a conc
   assign(a, "Desk1", middle ? 2 : 3, "Next", middle ? 1 : 0);
   const parts = middle ? [[" ", "Desk"], ["/", "Next"], ["bc", ""]] : [[" /b", "Next"], ["c", "Desk"]];
   const after = [...parts, ...tail];
-  assert.deepEqual(exchange(a, b), after);
-  written(a.commands.undo());
-  assert.deepEqual(exchange(a, b), before);
-  written(a.commands.redo());
-  assert.deepEqual(exchange(a, b), after);
+  replayJoined(a, b, before, after);
 });
 
 for (const join of [false, true]) test(`A split after Undo of a competing Visual stays by its source, join=${join}`, t => {
@@ -263,19 +255,13 @@ for (const join of [false, true]) test(`A split after Undo of a competing Visual
   assert.deepEqual(exchange(a, b), before);
   assign(b, "Top1", 1, "Split", 1);
   if (join) {
-    const end = a.readRow("Top1")?.members.at(-1);
-    assert.ok(end);
-    written(a.commands.joinRow("Desk1", end, " "));
+    joinBelow(a, "Top1", "Desk1");
     assert.deepEqual(exchange(a, b), [["  a ", "Top<br>Desk<br>Wide"], ["b", ""], ["c / def", ""], ["ghi", ""]]);
     compareJoin(a, b, "C");
     return;
   }
   const after = [[" ", "Top"], ["c / def", ""], ...lower];
-  assert.deepEqual(exchange(a, b), after);
-  written(b.commands.undo());
-  assert.deepEqual(exchange(a, b), before);
-  written(b.commands.redo());
-  assert.deepEqual(exchange(a, b), after);
+  replayJoined(b, a, before, after);
 });
 
 test("Reassigning joined sibling splits keeps the inherited Visuals above both cuts", t => {
@@ -290,19 +276,13 @@ test("Reassigning joined sibling splits keeps the inherited Visuals above both c
   assign(a, "B", 1, "Split", 1);
   exchange(a, b);
   written(b.commands.joinRow("Split1", "First1", " "));
-  const last = b.readRow("B")?.members.at(-1);
-  assert.ok(last);
-  written(b.commands.joinRow("Wide1", last, " "));
+  joinBelow(b, "B", "Wide1");
   const label = "First<br>Wide<br>Short", lower = [[" ", ""], ["g", ""], ["hi", ""]];
   const before = [["abc", ""], ["d e f", label], ...lower];
   assert.deepEqual(exchange(a, b), before);
   assign(a, "B", 3, "New", 1);
   const after = [["abc", ""], ["d", label], [" e", "New"], [" f", ""], ...lower];
-  assert.deepEqual(exchange(a, b), after);
-  written(a.commands.undo());
-  assert.deepEqual(exchange(a, b), before);
-  written(a.commands.redo());
-  assert.deepEqual(exchange(a, b), after);
+  replayJoined(a, b, before, after);
 });
 
 test("Reassigning a competing Visual keeps both halves with the original row", t => {
@@ -316,11 +296,7 @@ test("Reassigning a competing Visual keeps both halves with the original row", t
   assert.deepEqual(exchange(a, b), before);
   assign(b, "Wide1", 1, "Desk");
   const after = [["", "Small"], ["a", "Desk"], ["b", "Wide"], [" c / def", "Top"]];
-  assert.deepEqual(exchange(a, b), after);
-  written(b.commands.undo());
-  assert.deepEqual(exchange(a, b), before);
-  written(b.commands.redo());
-  assert.deepEqual(exchange(a, b), after);
+  replayJoined(b, a, before, after);
 });
 
 test("Splitting a Visual that overlaps another author's cut retains the entire separator", t => {
@@ -337,11 +313,7 @@ test("Splitting a Visual that overlaps another author's cut retains the entire s
   assert.deepEqual(exchange(a, b), before);
   assign(b, "New1", 1, "Next", 1);
   const after = [...upper, ["b", "New"], ["c /", ""], ...lower];
-  assert.deepEqual(exchange(a, b), after);
-  written(b.commands.undo());
-  assert.deepEqual(exchange(a, b), before);
-  written(b.commands.redo());
-  assert.deepEqual(exchange(a, b), after);
+  replayJoined(b, a, before, after);
 });
 
 test("Joining the second of two Visuals preserves the first one's links", t => {
@@ -353,9 +325,7 @@ test("Joining the second of two Visuals preserves the first one's links", t => {
   assign(b, "Top2", 1, "Left");
   exchange(a, b);
   assign(b, "Top2", 1, "Desk");
-  const end = b.readRow("Top2")?.members.at(-1);
-  assert.ok(end);
-  written(b.commands.joinRow("Middle2", end, ""));
+  joinBelow(b, "Top2", "Middle2", "");
   written(b.commands.joinRow("Middle1", "Left1", ""));
   compareJoin(a, b, "Top2");
 });
@@ -372,11 +342,7 @@ function compareJoin(a: RestoreTestSession, b: RestoreTestSession, id: string) {
   assert.ok(join);
   const after = result.rows.map(row => [row.audioText || "", row.visualText || ""]);
   written(a.commands.joinRow(id, into, join.glue));
-  assert.deepEqual(exchange(a, b), after);
-  written(a.commands.undo());
-  assert.deepEqual(exchange(a, b), before);
-  written(a.commands.redo());
-  assert.deepEqual(exchange(a, b), after);
+  replayJoined(a, b, before, after);
 }
 
 for (const format of [1, 2] as const) test("A peer's empty split between two cuts leaves the remaining narration movable after upgrading format " + format, t => {
@@ -497,11 +463,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), before);
     assign(b, "A", 3, "New", 1);
     const after = [["g", ""], ["hi", "New"], [" d", ""], lower];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
 
   check("Enter above an interrupted rejoin takes both empty members with the suffix", t => {
@@ -519,11 +481,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), before);
     assign(b, "A", 2, "End", 2);
     const after = [["ab", ""], ["c ", ""], ...rest];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
   check("Splitting the separator after a rejoin keeps both cuts above the owner's earlier Visual", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
@@ -536,11 +494,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), before);
     assign(b, "First1", 2, "Space", 1);
     const after = [["a", "First"], [" ", "Space"], ["b", ""], ...rest];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
 
   check("Rejoining an earlier Visual leaves a moved tail separated after peer Undo", t => {
@@ -560,29 +514,19 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), before);
     written(a.commands.joinRow("Mark1", "First1", " "));
     const after = [["abc ", ""], ["/   ", "First<br>Mark"], ...rest];
-    assert.deepEqual(exchange(a, b), after);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(a, b, before, after);
   });
   check("Assigning a Visual beside a rejoined separator keeps its label with the upper text", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
     written(a.commands.joinRow("C", "B", " "));
     assign(a, "A", 3, "Split", 3);
     assign(a, "Split1", 3, "One", 2);
-    const last = a.readRow("Split1")?.members.at(-1);
-    assert.ok(last);
-    written(a.commands.joinRow("One1", last, " "));
+    joinBelow(a, "Split1", "One1");
     const before = [["abc", ""], [" /  ", "One"], ["def ghi", ""]];
     assert.deepEqual(exchange(a, b), before);
     assign(b, "Split1", 2, "Last", 1);
     const after = [["abc", ""], [" ", "One"], ["/", "Last"], ["  ", ""], ["def ghi", ""]];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
 
   check("An empty joined member stays with its split when a different row moved across its rank", t => {
@@ -595,11 +539,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), before);
     assign(b, "A", 3, "New", 1);
     const after = [["g", ""], ["hi", "New"], [" a", ""], ...rest];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
   check("Reassigning a rejoined row keeps the next moved Visual below it", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi", "jkl"]);
@@ -612,19 +552,13 @@ for (const rev of [false, true]) {
     written(a.commands.moveBlocks([{ kind: "beat", id: "First1" }], { kind: "beat", id: "A" }));
     exchange(a, b);
     assign(b, "B", 4, "Prefix");
-    const last = b.readRow("Prefix1")?.members.at(-1);
-    assert.ok(last);
-    written(b.commands.joinRow("B", last, ""));
+    joinBelow(b, "Prefix1", "B", "");
     const top = ["b", "Second"], rest = [["a", "First"], ["c", ""], ["jkl", ""]];
     const before = [top, ["def ghi", "Prefix"], ...rest];
     assert.deepEqual(exchange(a, b), before);
     assign(b, "Prefix1", 6, "Last", 3);
     const after = [top, ["def", "Prefix"], [" gh", "Last"], ["i", ""], ...rest];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
   check("Enter stays below a moved row with an older cut at a lower rank", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi", "jkl"]);
@@ -640,11 +574,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), before);
     assign(a, "A", 1, "New", 1);
     const after = [...top, ["", ""], ["jkl", ""]];
-    assert.deepEqual(exchange(a, b), after);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(a, b, before, after);
   });
 
   check("Enter between two overlapping Visuals after peer Undo stays at the visible boundary", t => {
@@ -675,9 +605,7 @@ for (const rev of [false, true]) {
   check("Enter below a displaced cut follows the cut at its owner's moved position", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi", "jkl"], " / ");
     assign(a, "A", 1, "First");
-    const last = a.readRow("A")?.members.at(-1);
-    assert.ok(last);
-    written(a.commands.joinRow("C", last, " "));
+    joinBelow(a, "A", "C");
     written(b.commands.joinRow("C", "B", " "));
     assign(b, "A", 5, "Second");
     written(b.commands.moveBlocks([{ kind: "beat", id: "A" }], null));
@@ -698,24 +626,19 @@ for (const rev of [false, true]) {
   });
   for (const prefix of [false, true]) check("A Visual ending at a joined carrier leaves the previous labels above, prefix=" + prefix, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
-    function joinBelow(upper: string, lower: string) {
-      const last = a.readRow(upper)?.members.at(-1);
-      assert.ok(last);
-      written(a.commands.joinRow(lower, last, " "));
-    }
     if (prefix) {
-      joinBelow("A", "C");
+      joinBelow(a, "A", "C");
       assign(a, "A", 1, "First");
       assign(a, "A", 6, "Split", 6);
       assign(a, "A", 6, "Blank", 6);
       assign(a, "A", 4, "Next", 2);
-      joinBelow("Next1", "Next2");
-      joinBelow("First1", "A");
-      joinBelow("First1", "Next1");
+      joinBelow(a, "Next1", "Next2");
+      joinBelow(a, "First1", "A");
+      joinBelow(a, "First1", "Next1");
     } else {
       assign(a, "A", 3, "End", 3);
       assign(a, "A", 1, "Start", 1);
-      joinBelow("Start1", "End1");
+      joinBelow(a, "Start1", "End1");
     }
     const before = prefix ? [["a bc  /  d", "First<br>Next"], ["", ""], ["ef ghi", ""]]
       : [["a", ""], ["bc  / def", ""], ["ghi", ""]];
@@ -723,11 +646,7 @@ for (const rev of [false, true]) {
     assign(b, prefix ? "First1" : "Start1", prefix ? 4 : 2, "New", 1);
     const after = prefix ? [["a", "First<br>Next"], [" bc", "New"], ["  /  d", ""], ["", ""], ["ef ghi", ""]]
       : [["a", ""], ["b", ""], ["c", "New"], ["  / def", ""], ["ghi", ""]];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
   for (const from of [0, 1]) check("An earlier Visual joined elsewhere leaves the new selection in place, from=" + from, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi", "end"], " / ");
@@ -768,9 +687,7 @@ for (const rev of [false, true]) {
     assign(a, "A", 1, "Split", 1);
     const after = [["a", "Desk"], ["bc d e", ""], ...below];
     assert.deepEqual(exchange(a, b), after);
-    const point = b.anchorProjectedCaret("Desk2", false, 1);
-    assert.ok(point);
-    written(b.commands.typeText(point, "X", {}));
+    typeAt(b, "Desk2", 1, "X");
     const edited = visual ? [["fX", ""], [" ", "Space"], ["ghi", ""]] : [["fX ghi", ""]];
     assert.deepEqual(exchange(a, b), [...after.slice(0, 2), ...edited]);
     written(a.commands.undo());
@@ -794,11 +711,7 @@ for (const rev of [false, true]) {
     assign(a, "Lamp1", to, "Desk", 1);
     const suffix = to === 1 ? [["bcd", ""]] : to === 3 ? [["bc", "Desk"], ["d", ""]] : [["bcd", "Desk"]];
     const after = [["a", "Lamp"], ...suffix, ...below];
-    assert.deepEqual(exchange(a, b), after);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(a, b, before, after);
     written(b.commands.undo());
     assert.deepEqual(exchange(a, b), [["a ef", "Lamp"], ...suffix, ["xyz", ""], ["mno", ""]]);
     written(b.commands.redo());
@@ -817,11 +730,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), before);
     assign(a, "A", 3, "Next", 1);
     const after = order([["b", ""], ["c ", "Next"], ["/ def", ""]]);
-    assert.deepEqual(exchange(a, b), after);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(a, b, before, after);
   });
   check("Moving a split past its sibling keeps the next assignment together after rejoining", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
@@ -832,18 +741,12 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), [...upper, ["c", ""], [" / def ghi", ""]]);
     written(a.commands.moveBlocks([{ kind: "beat", id: "Next2" }], null));
     assert.deepEqual(exchange(a, b), [...upper, [" / def ghi", ""], ["c", ""]]);
-    const last = b.readRow("Split1")?.members.at(-1);
-    assert.ok(last);
-    written(b.commands.joinRow("Next2", last, " "));
+    joinBelow(b, "Split1", "Next2");
     const before = [...upper, [" / def ghi c", ""]];
     assert.deepEqual(exchange(a, b), before);
     assign(a, "Split1", 8, "Last", 5);
     const after = [...upper, [" / de", ""], ["f g", "Last"], ["hi c", ""]];
-    assert.deepEqual(exchange(a, b), after);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(a, b, before, after);
   });
 
   for (const seam of [2, 4, 6]) for (const above of [false, true]) {
@@ -853,9 +756,7 @@ for (const rev of [false, true]) {
       assign(a, "A", seam, "Split", seam);
       exchange(a, b);
       assign(b, "Split1", 8 - seam, "Tail", 8 - seam);
-      const last = a.readRow("A")?.members.at(-1);
-      assert.ok(last);
-      written(a.commands.joinRow("Split1", last, seam === 2 ? " " : ""));
+      joinBelow(a, "A", "Split1", seam === 2 ? " " : "");
       exchange(a, b);
       assign(b, "A", 2, "Next", 1);
       const top = [["a", ""], ["b", "Next"]], middle = [seam === 2 ? " c / de" : "c / de", ""], end = ["f ghi", ""];
@@ -863,11 +764,7 @@ for (const rev of [false, true]) {
       assert.deepEqual(exchange(a, b), before);
       written(a.commands.moveBlocks([{ kind: "beat", id: "Next2" }], above ? { kind: "beat", id: "A" } : null));
       const after = above ? [middle, ...top, end] : [...top, end, middle];
-      assert.deepEqual(exchange(a, b), after);
-      written(a.commands.undo());
-      assert.deepEqual(exchange(a, b), before);
-      written(a.commands.redo());
-      assert.deepEqual(exchange(a, b), after);
+      replayJoined(a, b, before, after);
     });
   }
   check("Typing at the same boundary as Enter survives both writers' history", t => {
@@ -885,11 +782,7 @@ for (const rev of [false, true]) {
     written(a.commands.undo());
     assert.deepEqual(exchange(a, b), [["aX", ""], ...rest]);
     written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), both);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), [["a", ""], ["", ""], ...rest]);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), both);
+    replayJoined(b, a, [["a", ""], ["", ""], ...rest], both);
   });
   check("Enter below a new Visual when a peer has moved its rejoined owner", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
@@ -904,11 +797,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), [...top, ...rest]);
     assign(a, "Second1", 1, "Blank", 1);
     const after = [...top, ["", ""], ...rest];
-    assert.deepEqual(exchange(a, b), after);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), [...top, ...rest]);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(a, b, [...top, ...rest], after);
   });
   check("Rejoining above another Visual keeps a blank between the two split tails", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
@@ -925,11 +814,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), before);
     written(b.commands.joinRow("A", "First1", " "));
     const after = [["a bc", "First"], ...rest];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
   for (const to of [1, 3]) check("Divide plain text before a rejoined Visual, end=" + to, t => {
     const [a, b] = setup(t, rev, ["abc", "def"]);
@@ -937,17 +822,11 @@ for (const rev of [false, true]) {
     written(a.commands.joinRow("B", "Desk1", " "));
     written(a.commands.joinRow("Desk1", "A", " "));
     assert.deepEqual(exchange(a, b), [["abc d ef", "Desk"]]);
-    const point = b.anchorProjectedCaret("A", false, 8);
-    assert.ok(point);
-    written(b.commands.typeText(point, "X", {}));
+    typeAt(b, "A", 8, "X");
     assign(a, "A", to, "Screen", 1);
     const after = (suffix: string) => to === 1 ? [["a", "Desk"], ["bc d ef" + suffix, ""]]
       : [["a", "Desk"], ["bc", "Screen"], [" d ef" + suffix, ""]];
-    assert.deepEqual(exchange(a, b), after("X"));
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), [["abc d efX", "Desk"]]);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), after("X"));
+    replayJoined(a, b, [["abc d efX", "Desk"]], after("X"));
     written(b.commands.undo());
     assert.deepEqual(exchange(a, b), after(""));
     written(b.commands.redo());
@@ -964,17 +843,11 @@ for (const rev of [false, true]) {
     const before = middle ? "ef abc gh i" : "ef g hi";
     const door = ["d", "Door"];
     assert.deepEqual(exchange(a, b), [door, [before, "Desk"]]);
-    const point = b.anchorProjectedCaret("A", false, before.length);
-    assert.ok(point);
-    written(b.commands.typeText(point, "X", {}));
+    typeAt(b, "A", before.length, "X");
     assign(a, "A", middle ? 2 : 1, "Screen", 1);
     const after = (suffix: string) => middle ? [door, ["e", "Desk"], ["f", "Screen"], [" abc gh i" + suffix, ""]]
       : [door, ["e", "Desk"], ["f g hi" + suffix, ""]];
-    assert.deepEqual(exchange(a, b), after("X"));
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), [door, [before + "X", "Desk"]]);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), after("X"));
+    replayJoined(a, b, [door, [before + "X", "Desk"]], after("X"));
     written(b.commands.undo());
     assert.deepEqual(exchange(a, b), after(""));
     written(b.commands.redo());
@@ -1005,11 +878,7 @@ for (const rev of [false, true]) {
     const after = [end, upper, [text.slice(at, at + 1), ""], [text.slice(at + 1, -2), "Window"], ["hi", ""]];
     assert.deepEqual(exchange(a, b), after);
     written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), split);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), [end, [text, "Desk"]]);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), split);
+    replayJoined(a, b, [end, [text, "Desk"]], split);
     written(b.commands.redo());
     assert.deepEqual(exchange(a, b), after);
   });
@@ -1086,11 +955,7 @@ for (const rev of [false, true]) {
       const after = [upper, door, ["de", ""], ["f g", "Window"], [" h", ""], last, blank];
       assert.deepEqual(exchange(a, b), after);
       written(b.commands.undo());
-      assert.deepEqual(exchange(a, b), moved);
-      written(a.commands.undo());
-      assert.deepEqual(exchange(a, b), before);
-      written(a.commands.redo());
-      assert.deepEqual(exchange(a, b), moved);
+      replayJoined(a, b, before, moved);
       written(b.commands.redo());
       assert.deepEqual(exchange(a, b), after);
     }
@@ -1118,9 +983,7 @@ for (const rev of [false, true]) {
     const roots = declareNativeRoots(a.ydoc);
     const ranks = () => members.slice(0, -1).map(id => roots.beats.get(id)?.get("rank"));
     const original = ranks();
-    const point = b.anchorProjectedCaret(target, false, 2);
-    assert.ok(point);
-    written(b.commands.typeText(point, "X", {}));
+    typeAt(b, target, 2, "X");
     written(a.commands.moveBlocks([{ kind: "beat", id: "Desk1" }], { kind: "beat", id: target }));
     assert.deepEqual(exchange(a, b), after("X"));
     assert.deepEqual(a.readRow(target)?.members, members);
@@ -1128,11 +991,7 @@ for (const rev of [false, true]) {
     written(a.commands.undo());
     assert.deepEqual(exchange(a, b), before("X"));
     written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), after("X"));
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), after(""));
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after("X"));
+    replayJoined(b, a, after(""), after("X"));
   });
   for (const direct of [false, true]) check("Insert a blank before a rejoined Visual remainder, direct=" + direct, t => {
     const [a, b] = setup(t, rev, ["abc", "def"]);
@@ -1144,9 +1003,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), [upper, lower]);
     const order = () => ["Door1", "A"].map(id => a.readRow(id)?.members);
     const before = order();
-    const point = b.anchorProjectedCaret("A", false, 1);
-    assert.ok(point);
-    written(b.commands.typeText(point, "X", {}));
+    typeAt(b, "A", 1, "X");
     if (direct) written(a.commands.insertAdjacentBeat("A", "above"));
     else assign(a, "Door1", 6, "Blank", 6);
     const edited = ["eXf", "Desk"], blank = ["", ""];
@@ -1155,11 +1012,7 @@ for (const rev of [false, true]) {
     written(a.commands.undo());
     assert.deepEqual(exchange(a, b), [upper, edited]);
     written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), [upper, blank, edited]);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), [upper, blank, lower]);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), [upper, blank, edited]);
+    replayJoined(b, a, [upper, blank, lower], [upper, blank, edited]);
     const id = a.document().rows[1]?.id;
     const at = id && a.anchorProjectedCaret(id, false, 0);
     assert.ok(at);
@@ -1174,18 +1027,12 @@ for (const rev of [false, true]) {
     written(a.commands.joinRow("Desk1", "A", " "));
     const before = prefix ? "abc d ef" : "abc de f";
     assert.deepEqual(exchange(a, b), [[before, "Desk"]]);
-    const point = b.anchorProjectedCaret("A", false, before.length);
-    assert.ok(point);
-    written(b.commands.typeText(point, "X", {}));
+    typeAt(b, "A", before.length, "X");
     if (prefix) assign(a, "A", 6, "Screen");
     else assign(a, "A", 5, "Screen", 3);
     const after = (suffix: string) => prefix ? [["abc d ", "Screen"], ["ef" + suffix, "Desk"]]
       : [["abc", "Desk"], [" d", "Screen"], ["e f" + suffix, ""]];
-    assert.deepEqual(exchange(a, b), after("X"));
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), [[before + "X", "Desk"]]);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), after("X"));
+    replayJoined(a, b, [[before + "X", "Desk"]], after("X"));
     written(b.commands.undo());
     assert.deepEqual(exchange(a, b), after(""));
     written(b.commands.redo());
@@ -1202,11 +1049,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), before);
     assign(b, "Screen2", 2, "Window", 1);
     const after = [...upper, ["d", ""], ["e", "Window"], [" fgh", ""]];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
   for (const label of ["", "Window"]) check("Keep the entire rejoined separator on the new row, Visual=" + label, t => {
     const [a, b] = setup(t, rev, ["def", "ghi"]);
@@ -1220,9 +1063,7 @@ for (const rev of [false, true]) {
     const bytes = a.encodeState();
     assert.deepEqual(tryAssignment(a, "Door1", 5, "Window", 0), { kind: "refused", reason: "range" });
     assert.deepEqual(a.encodeState(), bytes);
-    const point = b.anchorProjectedCaret("Door1", false, 8);
-    assert.ok(point);
-    written(b.commands.typeText(point, "X", {}));
+    typeAt(b, "Door1", 8, "X");
     assign(a, "Door1", label ? 8 : 5, label || "Split", 5);
     const after = (suffix: string) => [["d", ""], ["e f g", "Door<br>Desk"], [" hi" + suffix, label]];
     assert.deepEqual(exchange(a, b), after("X"));
@@ -1254,11 +1095,7 @@ for (const rev of [false, true]) {
     const lower = [" / hi", ""], split = [start, ["def g", "Desk"], lower, end];
     assert.deepEqual(exchange(a, b), split);
     written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), split);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), split);
+    replayJoined(a, b, before, split);
     assign(a, "B", 1, "Next", 1);
     assert.deepEqual(exchange(a, b), [start, ["d", "Desk"], ["ef g", ""], lower, end]);
     written(a.commands.undo());
@@ -1317,15 +1154,9 @@ for (const rev of [false, true]) {
     else assign(a, "Desk1", 1, "Blank", 1);
     const visual = ["a", "Desk"], blank = ["", ""], rest = ["bc def", ""], edited = ["bc dXef", ""];
     assert.deepEqual(exchange(a, b), [visual, blank, rest]);
-    const point = b.anchorProjectedCaret("A", false, 4);
-    assert.ok(point);
-    written(b.commands.typeText(point, "X", {}));
+    typeAt(b, "A", 4, "X");
     written(a.commands.moveBlocks([{ kind: "beat", id: "Desk1" }], { kind: "beat", id: "A" }));
-    assert.deepEqual(exchange(a, b), [blank, visual, edited]);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), [visual, blank, edited]);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), [blank, visual, edited]);
+    replayJoined(a, b, [visual, blank, edited], [blank, visual, edited]);
     written(b.commands.undo());
     assert.deepEqual(exchange(a, b), [blank, visual, rest]);
     written(b.commands.redo());
@@ -1344,16 +1175,10 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), [visual, empty, rest]);
     written(a.commands.moveBlocks([blank], null));
     assert.deepEqual(exchange(a, b), [visual, rest, empty]);
-    const point = b.anchorProjectedCaret("A", false, 1);
-    assert.ok(point);
-    written(b.commands.typeText(point, "X", {}));
+    typeAt(b, "A", 1, "X");
     written(a.commands.moveBlocks([blank], owner));
     const edited = ["bXc ghi", ""];
-    assert.deepEqual(exchange(a, b), [visual, empty, edited]);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), [visual, edited, empty]);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), [visual, empty, edited]);
+    replayJoined(a, b, [visual, edited, empty], [visual, empty, edited]);
     written(b.commands.undo());
     assert.deepEqual(exchange(a, b), [visual, empty, rest]);
     written(b.commands.redo());
@@ -1368,9 +1193,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), initial);
     if (peer === "swap") written(b.commands.moveBlocks([{ kind: "beat", id: "A" }], { kind: "beat", id: "Desk1" }));
     else {
-      const point = b.anchorProjectedCaret("Desk1", false, 1);
-      assert.ok(point);
-      written(b.commands.typeText(point, "X", {}));
+      typeAt(b, "Desk1", 1, "X");
     }
     written(a.commands.moveBlocks([{ kind: "beat", id: "Desk1" }], null));
     assert.deepEqual(a.document().rows.map(row => [row.audioText, row.visualText || ""]), moved);
@@ -1380,11 +1203,7 @@ for (const rev of [false, true]) {
       written(a.commands.undo());
       assert.deepEqual(exchange(a, b), [first, edited, last]);
       written(a.commands.redo());
-      assert.deepEqual(exchange(a, b), merged);
-      written(b.commands.undo());
-      assert.deepEqual(exchange(a, b), moved);
-      written(b.commands.redo());
-      assert.deepEqual(exchange(a, b), merged);
+      replayJoined(b, a, moved, merged);
     }
   });
   for (const prefix of [false, true]) for (const direct of [false, true]) {
@@ -1395,9 +1214,7 @@ for (const rev of [false, true]) {
         assign(a, "A", 1, "First");
         written(a.commands.joinRow("A", "First1", " "));
       }
-      const tail = a.readRow("Start1")?.members.at(-1);
-      assert.ok(tail);
-      written(a.commands.joinRow("C", tail, " "));
+      joinBelow(a, "Start1", "C");
       assign(a, "Start1", 5, "Desk", 4);
       const top = [prefix ? ["a b", "First"] : ["ab", ""], ["c / ", ""]];
       const desk = ["d", "Desk"], rest = ["ef g", ""], blank = ["", ""];
@@ -1407,11 +1224,7 @@ for (const rev of [false, true]) {
       else assign(a, "Start1", 4, "Blank", 4);
       const local = [...top, blank, desk, rest], merged = [...top, blank, rest, desk];
       assert.deepEqual(a.document().rows.map(row => [row.audioText, row.visualText || ""]), local);
-      assert.deepEqual(exchange(a, b), merged);
-      written(a.commands.undo());
-      assert.deepEqual(exchange(a, b), [...top, rest, desk]);
-      written(a.commands.redo());
-      assert.deepEqual(exchange(a, b), merged);
+      replayJoined(a, b, [...top, rest, desk], merged);
       written(b.commands.undo());
       assert.deepEqual(exchange(a, b), local);
       written(b.commands.redo());
@@ -1429,11 +1242,7 @@ for (const rev of [false, true]) {
     else assign(a, "A", 1, "New", 1);
     assert.deepEqual(a.document().rows.map(row => [row.audioText, row.visualText || ""]), [first, blank, visual, rest]);
     const moved = [first, blank, rest, visual];
-    assert.deepEqual(exchange(a, b), moved);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), [first, rest, visual]);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), moved);
+    replayJoined(a, b, [first, rest, visual], moved);
     written(b.commands.undo());
     assert.deepEqual(exchange(a, b), [first, blank, visual, rest]);
     written(b.commands.redo());
@@ -1444,9 +1253,7 @@ for (const rev of [false, true]) {
     assign(b, "A", 1, "First");
     written(b.commands.moveBlocks([{ kind: "beat", id: "First1" }], { kind: "beat", id: "B" }));
     assign(b, "A", 1, "Desk");
-    const remainder = b.readRow("A")?.members.at(-1);
-    assert.ok(remainder);
-    written(b.commands.joinRow("First1", remainder, " "));
+    joinBelow(b, "A", "First1");
     written(b.commands.joinRow("A", "Desk1", " "));
     assign(b, "Desk1", 1, "Top");
     written(b.commands.joinRow("Desk1", "Top1", " "));
@@ -1455,11 +1262,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), before);
     assign(a, "Top1", 1, "New", 1);
     const after = [["b", label], ["  c a", ""], ["def", ""]];
-    assert.deepEqual(exchange(a, b), after);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(a, b, before, after);
   });
   check("Joining the earlier split leaves the peer's remaining boundaries in order", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
@@ -1487,11 +1290,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), before);
     assign(b, "C", 6, "New", 4);
     const after = [["ghi ", label], ["ab", "New"], [end, ""], ...suffix];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
   for (const from of [0, 2]) check(`Assigning across a rejoined Visual after peer moves, from=${from}`, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " ");
@@ -1504,11 +1303,7 @@ for (const rev of [false, true]) {
     assign(b, "Desk1", from ? 4 : 5, "Part", from);
     const parts = from ? [["ab", "Desk"], ["c ", "Part"], [" def", ""]] : [["abc  ", "Part"], ["def", "Desk"]];
     const after = [["ghi", ""], ...parts];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
   check("Splitting a rejoin after Undo of simultaneous moves preserves the preceding row", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
@@ -1524,11 +1319,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), before);
     assign(b, "First1", 3, "Split", 3);
     const after = [["abc", ""], ["ghi", ""], ["d e", "First"], ["f", ""]];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
   for (const direct of [false, true]) check(`Splitting the last part of a nested Visual stays above its owner, direct=${direct}`, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
@@ -1546,11 +1337,7 @@ for (const rev of [false, true]) {
       written(b.commands.splitRow(point));
     } else assign(b, "Top1", 1, "Split", 1);
     const after = [["a", "Top"], [" ", ""], ...lower];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
   check("Joining below a split cannot change the earlier Visuals or their text", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
@@ -1562,9 +1349,7 @@ for (const rev of [false, true]) {
     written(a.commands.moveBlocks([{ kind: "beat", id: "A" }], { kind: "beat", id: "Long2" }));
     written(b.commands.joinRow("A", "First1", " "));
     written(a.commands.insertAdjacentBeat("First1", "below"));
-    const last = b.readRow("Short1")?.members.at(-1);
-    assert.ok(last);
-    written(b.commands.joinRow("Short2", last, " "));
+    joinBelow(b, "Short1", "Short2");
     exchange(a, b);
     written(a.commands.joinRow("Short1", "Long1", ""));
     compareJoin(a, b, "C");
@@ -1611,11 +1396,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), before);
     written(a.commands.joinRow(middle ? "B" : "C", middle ? "Mid1" : "End1", " "));
     const after = [...upper, middle ? ["d ef", "Mid"] : ["bc / def gh i", "End"], ...lower];
-    assert.deepEqual(exchange(a, b), after);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(a, b, before, after);
   });
   for (const to of [1, 2, 3]) check(`A blank above the remainder keeps its rejoined neighbour intact at cut ${to}`, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
@@ -1638,18 +1419,12 @@ for (const rev of [false, true]) {
     assign(a, "Mid1", to, "Desk", 1);
     const assigned = to === 1 ? [] : [["/ d e".slice(1, to), "Desk"]];
     const after = [...upper, ["/", visual], ...assigned, ["/ d e".slice(to), ""], ...lower];
-    assert.deepEqual(exchange(a, b), after);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(a, b, before, after);
   });
   check("Successive Visuals after a move retain all empty members of the split", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
     assign(a, "A", 1, "Top");
-    const end = a.readRow("A")?.members.at(-1);
-    assert.ok(end);
-    written(a.commands.joinRow("B", end, " "));
+    joinBelow(a, "A", "B");
     written(a.commands.joinRow("C", "B", " "));
     assign(a, "A", 2, "Low", 2);
     assign(a, "A", 1, "High", 1);
@@ -1675,9 +1450,7 @@ for (const rev of [false, true]) {
     assign(a, "A", 8, "First");
     exchange(a, b);
     assign(a, "First1", 7, "Part", 4);
-    const above = b.readRow("First1")?.members.at(-1);
-    assert.ok(above);
-    written(b.commands.joinRow("A", above, " "));
+    joinBelow(b, "First1", "A");
     exchange(a, b);
     assign(a, "Part1", 2, "Edge");
     assign(b, "First1", 4, "Top", 2);
@@ -1689,11 +1462,7 @@ for (const rev of [false, true]) {
     else assign(b, "Edge1", edit === "suffix" ? 2 : 1, "New", edit === "prefix" ? 0 : 1);
     const parts = edit === "prefix" ? [["/", "New"], [" ", "Edge"]] : [["/", "Edge"], [" ", edit === "suffix" ? "New" : ""]];
     const after = [...upper, ...parts, ...lower];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
   for (const middle of [false, true]) check(`Editing a rejoined split keeps its attached Visual, middle=${middle}`, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
@@ -1709,11 +1478,7 @@ for (const rev of [false, true]) {
     assign(b, "Mid1", middle ? 6 : 2, "New", middle ? 1 : 2);
     const edited = middle ? [[" ", "Scene"], ["/ de ", "New"], ["f", ""]] : [[" /", "Scene"], [" de f", ""]];
     const after = [...upper, ...edited, [" ghi", ""]];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
   check("Splitting a rejoined pair after moving a blank retains the separator above the split", t => {
     const [a, b] = setup(t, rev, ["abc", "def"], " / ");
@@ -1727,11 +1492,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), before);
     assign(b, "High1", 2, "Cut", 2);
     const after = [["a", ""], ["", ""], ["b ", ""], ["c", ""], [" / def", ""]];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
   for (const adjacent of [false, true]) check(`Enter keeps a blank above the moved remainder, adjacent=${adjacent}`, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
@@ -1742,11 +1503,7 @@ for (const rev of [false, true]) {
     if (adjacent) written(a.commands.insertAdjacentBeat("First1", "below"));
     else assign(a, "First1", 2, "Blank", 2);
     const after = [["ab", "First"], ["", ""], ["c", ""], ["def", ""], ["ghi", ""]];
-    assert.deepEqual(exchange(a, b), after);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(a, b, before, after);
   });
   for (const at of [0, 3]) check(`Enter on row ${at} keeps both concurrent cuts of rejoined Visuals`, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
@@ -1765,11 +1522,7 @@ for (const rev of [false, true]) {
     assign(a, row.id, end, "Blank", end);
     const after = before.slice();
     after.splice(at + 1, 0, ["", ""]);
-    assert.deepEqual(exchange(a, b), after);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(a, b, before, after);
   });
   check("Joining the remainder after a peer move leaves the earlier Visual and all its words above it", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
@@ -1783,18 +1536,12 @@ for (const rev of [false, true]) {
     assign(a, "Tail1", 1, "Right");
     const first = ["  ghi", "Right"];
     assert.deepEqual(exchange(a, b), [first, ["a", "Left"], ["bc", ""], ["def", ""]]);
-    const into = b.readRow("A")?.members.at(-1);
-    assert.ok(into);
-    written(b.commands.joinRow("Tail1", into, " "));
+    joinBelow(b, "A", "Tail1");
     const before = [first, ["a", "Left"], ["bc def", ""]];
     assert.deepEqual(exchange(a, b), before);
     written(b.commands.joinRow("A", "Left1", " "));
     const after = [first, ["a bc def", "Left"]];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
   check("Writer Enter starts a paragraph across an interrupted join and Undo restores the join", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi", "jkl", ""]);
@@ -1826,18 +1573,12 @@ for (const rev of [false, true]) {
   for (const from of [1, 2, 3]) check(`A Visual from ${from} through the first separator space stays above the suffix`, t => {
     const [a, b] = setup(t, rev, ["abc", "def"], " / ");
     assign(a, "A", 4, "First");
-    const last = a.readRow("First1")?.members.at(-1);
-    assert.ok(last);
-    written(a.commands.joinRow("A", last, ""));
+    joinBelow(a, "First1", "A", "");
     const before = [["abc / def", "First"]];
     assert.deepEqual(exchange(a, b), before);
     assign(b, "First1", 4, "Next", from);
     const after = [["abc".slice(0, from), "First"], ["abc ".slice(from), "Next"], ["/ def", ""]];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
   for (const extra of [false, true]) check(`Rejoining the cut of a moved Visual stays below the first letter, extra=${extra}`, t => {
     const [a, b] = setup(t, rev, ["abc", "def"], " / ");
@@ -1845,9 +1586,7 @@ for (const rev of [false, true]) {
     exchange(a, b);
     assign(a, "Top1", 5, "Gap", 2);
     assign(b, "A", 1, "Blank", 1);
-    const last = a.readRow("Top1")?.members.at(-1);
-    assert.ok(last);
-    written(a.commands.joinRow("Gap1", last, " "));
+    joinBelow(a, "Top1", "Gap1");
     exchange(a, b);
     assign(b, "Top1", 1, "Letter");
     written(a.commands.undo());
@@ -1864,11 +1603,7 @@ for (const rev of [false, true]) {
     const removed = joined.slice();
     removed.splice(lower, 1);
     assign(b, "Top1", 0, "Next", 0);
-    assert.deepEqual(exchange(a, b), removed);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), joined);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), removed);
+    replayJoined(b, a, joined, removed);
   });
   for (const extra of [false, true]) check(`Typing into an empty remainder with a split tail stays in that row, extra=${extra}`, t => {
     const [a, b] = setup(t, rev, ["abc", "def"], " / ");
@@ -1876,9 +1611,7 @@ for (const rev of [false, true]) {
     exchange(a, b);
     assign(a, "Top1", 5, "Gap", 2);
     assign(b, "A", 1, "Blank", 1);
-    const last = a.readRow("Top1")?.members.at(-1);
-    assert.ok(last);
-    written(a.commands.joinRow("Gap1", last, " "));
+    joinBelow(a, "Top1", "Gap1");
     exchange(a, b);
     assign(b, "Top1", 1, "Letter");
     written(a.commands.undo());
@@ -1890,9 +1623,7 @@ for (const rev of [false, true]) {
     written(a.commands.joinRow(cut.id, "Letter1", " "));
     const joined = exchange(a, b);
     assert.deepEqual(joined.slice(0, 4), [["", ""], ["a", ""], ["b c", "Letter"], ["", ""]]);
-    const caret = a.anchorProjectedCaret("Top1", false, 0);
-    assert.ok(caret);
-    written(a.commands.typeText(caret, "X", {}));
+    typeAt(a, "Top1", 0, "X");
     const typed = joined.slice();
     typed[3] = ["X", ""];
     assert.deepEqual(a.document().rows.map(row => [row.audioText, row.visualText]), typed);
@@ -1913,9 +1644,7 @@ for (const rev of [false, true]) {
   check("Nested Visual inside a moved prefix keeps its earlier-ranked cut below intervening rows", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi", "jkl"], " / ");
     assign(a, "A", 4, "Gap", 3);
-    const last = a.readRow("Gap2")?.members.at(-1);
-    assert.ok(last);
-    written(a.commands.joinRow("C", last, " "));
+    joinBelow(a, "Gap2", "C");
     exchange(a, b);
     assign(a, "Gap2", 2, "First");
     written(b.commands.moveBlocks([{ kind: "beat", id: "Gap2" }], null));
@@ -1952,11 +1681,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(before, [["g hi", "Upper"], ["a b c", "Lower<br>Later"], ["", ""], [" def", ""]]);
     assign(a, "Upper1", 3, "Mid", 2);
     const after = [["g ", "Upper"], ["h", "Mid"], ["i", ""], ["a b c", "Lower<br>Later"], ["", ""], [" def", ""]];
-    assert.deepEqual(exchange(a, b), after);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(a, b, before, after);
   });
   check("Splitting the lower tail of a rejoined Visual keeps it below earlier sibling rows", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
@@ -1968,11 +1693,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(before, [["ab c ", "First"], ["/", "Mid"], [" def ghi", ""]]);
     assign(a, "Mid2", 2, "Inner", 1);
     const after = [["ab c ", "First"], ["/", "Mid"], [" ", ""], ["d", "Inner"], ["ef ghi", ""]];
-    assert.deepEqual(exchange(a, b), after);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(a, b, before, after);
   });
   check("Assigning a leading Visual on a rejoined prefix keeps the inner owner label with the remainder", t => {
     const [a, b] = setup(t, rev, ["ghi"]);
@@ -1983,18 +1704,12 @@ for (const rev of [false, true]) {
     assert.deepEqual(before, [["g h", "Inner<br>Outer"], ["i", ""]]);
     assign(a, "Inner1", 1, "Lead");
     const after = [["g", "Lead"], [" h", "Inner<br>Outer"], ["i", ""]];
-    assert.deepEqual(exchange(a, b), after);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(a, b, before, after);
   });
   check("Nested leading Visual on a second consecutive prefix stays after the first prefix", t => {
     const [a, b] = setup(t, rev, ["abc", "def"], " / ");
     assign(a, "A", 4, "First");
-    const last = a.readRow("First1")?.members.at(-1);
-    assert.ok(last);
-    written(a.commands.joinRow("A", last, " "));
+    joinBelow(a, "First1", "A");
     assign(a, "First1", 6, "Slash", 5);
     assign(a, "Slash2", 1, "Space");
     assign(a, "Slash2", 2, "Pair");
@@ -2002,11 +1717,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(before, [["abc  ", "First"], ["/", "Slash"], [" ", "Space"], ["de", "Pair"], ["f", ""]]);
     assign(a, "Pair1", 1, "Lead");
     const after = [["abc  ", "First"], ["/", "Slash"], [" ", "Space"], ["d", "Lead"], ["e", "Pair"], ["f", ""]];
-    assert.deepEqual(exchange(a, b), after);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(a, b, before, after);
   });
   check("Splitting a moved rejoined Visual below a blank keeps the blank above it", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi", ""]);
@@ -2020,11 +1731,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(before, [["abc d", "First"], ["ghi", ""], ["", ""], ["e f", "Second"]]);
     assign(a, "Second1", 1, "Cut", 1);
     const after = [["abc d", "First"], ["ghi", ""], ["", ""], ["e", "Second"], [" f", ""]];
-    assert.deepEqual(exchange(a, b), after);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(a, b, before, after);
   });
   check("A competing split tail stays in the joined narration when a peer rejoins the Visual", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
@@ -2033,9 +1740,7 @@ for (const rev of [false, true]) {
     exchange(a, b);
     assign(a, "A", 1, "Split", 1);
     assign(b, "A", 1, "Start");
-    const last = a.readRow("Split1")?.members.at(-1);
-    assert.ok(last);
-    written(a.commands.joinRow("End1", last, " "));
+    joinBelow(a, "Split1", "End1");
     written(b.commands.joinRow("A", "Start1", " "));
     const expected = rev ? [["a ", "Start"], ["bc / def g h", "End"], ["i", ""]]
       : [["a bc / def g", "Start"], [" h", "End"], ["i", ""]];
@@ -2068,11 +1773,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), before);
     assign(b, "Two1", end, "Next");
     const after = [["a", "One"], [text.slice(0, end), "Next"], [text.slice(end), "Two"], ...rest];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
   check("Moving a concurrent split after its source keeps the peer's joined narration", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi", ""], " / ");
@@ -2097,9 +1798,7 @@ for (const rev of [false, true]) {
     assign(b, "A", 2, "Peer", 2);
     exchange(a, b);
     const filled = rev ? "Desk1" : "Peer1", empty = rev ? "Peer1" : "Desk1";
-    const last = b.readRow(filled)?.members.at(-1);
-    assert.ok(last);
-    written(b.commands.joinRow("Desk2", last, ""));
+    joinBelow(b, filled, "Desk2", "");
     const before = exchange(a, b), members = b.readRow(filled)?.members;
     written(b.commands.moveBlocks([{ kind: "beat", id: empty }], { kind: "beat", id: "A" }));
     assert.deepEqual(exchange(a, b), [["", rev ? "" : "Desk"], ["ab", ""], ["c / def", rev ? "Desk" : ""], ["ghi", ""], ["", ""]]);
@@ -2124,11 +1823,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), before);
     assign(a, "A", end, "Next", 1);
     const after = [["c", "Wide"], ["a", ""], ["b", end === 1 ? "" : "Next"], ...lower];
-    assert.deepEqual(exchange(a, b), after);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(a, b, before, after);
   });
   for (const end of [1, 2, 3]) check(`A split ending at ${end} leaves the displaced narration and its separator intact`, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi", ""]);
@@ -2139,9 +1834,7 @@ for (const rev of [false, true]) {
     exchange(a, b);
     assign(b, "Low1", 1, "Blank", 1);
     written(a.commands.joinRow("Upper1", "C", " "));
-    const last = b.readRow("Upper1")?.members.at(-1);
-    assert.ok(last);
-    written(b.commands.joinRow("Low1", last, " "));
+    joinBelow(b, "Upper1", "Low1");
     exchange(a, b);
     written(a.commands.moveBlocks([{ kind: "beat", id: "A" }], { kind: "beat", id: "D" }));
     written(a.commands.moveBlocks([{ kind: "beat", id: "A" }], { kind: "beat", id: "Blank1" }));
@@ -2154,11 +1847,7 @@ for (const rev of [false, true]) {
     if (end > 1) after.push(["abc".slice(1, end), "Next"]);
     if (end < 3) after.push(["abc".slice(end), ""]);
     after.push(...lower);
-    assert.deepEqual(exchange(a, b), after);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(a, b, before, after);
   });
   for (const from of [1, 2, 3, 4]) check(`Selecting from ${from} before two sibling tails keeps both with their rejoin`, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi", ""], " / ");
@@ -2201,11 +1890,7 @@ for (const rev of [false, true]) {
       if (from !== to) after.push([text.slice(from, to), "Next"]);
       if (to < text.length) after.push([text.slice(to), ""]);
       after.push(...lower);
-      assert.deepEqual(exchange(a, b), after);
-      written(a.commands.undo());
-      assert.deepEqual(exchange(a, b), before);
-      written(a.commands.redo());
-      assert.deepEqual(exchange(a, b), after);
+      replayJoined(a, b, before, after);
     });
   }
   for (const end of [1, 2, 3]) check(`A Visual on a split moved above its source leaves the lower join intact at ${end}`, t => {
@@ -2247,11 +1932,7 @@ for (const rev of [false, true]) {
     assign(a, "First1", end, "Next");
     const suffix = [[text.slice(0, end), "Next"], [text.slice(end), "First"]];
     const after = [first, second, ...suffix];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), [["ab", "Left"], ...suffix]);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, [["ab", "Left"], ...suffix], after);
     written(a.commands.undo());
     assert.deepEqual(exchange(a, b), before);
     written(a.commands.redo());
@@ -2272,11 +1953,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), before);
     assign(b, label + "1", 1, "Next");
     const after = [empty, ["a", "Next"], [text.slice(1, end), label], tail];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
   for (const [cut, second, at] of [[1, "", 2], [1, "", 4], [2, " ", 4]] as const) {
     check(`Concurrent Enter at 1 and ${at} divides a rejoined separator at both carets, cut=${cut}`, t => {
@@ -2284,9 +1961,7 @@ for (const rev of [false, true]) {
       assign(a, "A", 1, "First");
       written(a.commands.joinRow("A", "First1", " / "));
       assign(a, "First1", cut, "Second");
-      const into = a.readRow("Second1")?.members.at(-1);
-      assert.ok(into);
-      written(a.commands.joinRow("First1", into, second));
+      joinBelow(a, "Second1", "First1", second);
       const text = second ? "g  / hij" : "g / hij", label = "Second<br>First";
       const before = [[text, label]];
       assert.deepEqual(exchange(a, b), before);
@@ -2310,20 +1985,14 @@ for (const rev of [false, true]) {
       assign(a, "A", 1, "First");
       written(a.commands.joinRow("A", "First1", glue));
       assign(a, "First1", cut, "Second");
-      const into = a.readRow("Second1")?.members.at(-1);
-      assert.ok(into);
-      written(a.commands.joinRow("First1", into, second));
+      joinBelow(a, "Second1", "First1", second);
       const first = "g" + glue + "hij", text = first.slice(0, cut) + second + first.slice(cut);
       const before = [[text, "Second<br>First"]];
       assert.deepEqual(exchange(a, b), before);
       assign(b, "Second1", end, "Third", 1);
       const after = [["g", "Second<br>First"], [text.slice(end), ""]];
       if (end > 1) after.splice(1, 0, [text.slice(1, end), "Third"]);
-      assert.deepEqual(exchange(a, b), after);
-      written(b.commands.undo());
-      assert.deepEqual(exchange(a, b), before);
-      written(b.commands.redo());
-      assert.deepEqual(exchange(a, b), after);
+      replayJoined(b, a, before, after);
     });
   }
   for (const end of [1, 3]) check(`A new prefix above two rejoined Visuals stays first, end=${end}`, t => {
@@ -2332,27 +2001,19 @@ for (const rev of [false, true]) {
     written(a.commands.joinRow("A", "First1", " "));
     assert.deepEqual(exchange(a, b), [["g hi", "First"]]);
     assign(b, "First1", end, "Second");
-    const into = b.readRow("Second1")?.members.at(-1);
-    assert.ok(into);
-    written(b.commands.joinRow("First1", into, end === 1 ? "" : " "));
+    joinBelow(b, "Second1", "First1", end === 1 ? "" : " ");
     const rest = end === 1 ? " hi" : " h i";
     const before = [["g" + rest, "Second<br>First"]];
     assert.deepEqual(exchange(a, b), before);
     assign(a, "Second1", 1, "Third");
     const after = [["g", "Third"], [rest, "Second<br>First"]];
-    assert.deepEqual(exchange(a, b), after);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(a, b, before, after);
   });
   for (const moved of [false, true]) check(`Rejoining a split keeps its later Visual below it, moved=${moved}`, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi", ""], " / ");
     written(a.commands.joinRow("C", "B", " "));
     assign(a, "A", 4, "First");
-    const into = a.readRow("First1")?.members.at(-1);
-    assert.ok(into);
-    written(a.commands.joinRow("A", into, ""));
+    joinBelow(a, "First1", "A", "");
     assign(a, "First1", 4, "Mid", 2);
     if (moved) written(a.commands.moveBlocks([{ kind: "beat", id: "First1" }], { kind: "beat", id: "D" }));
     assign(a, "Mid2", 5, "Last", 4);
@@ -2362,38 +2023,23 @@ for (const rev of [false, true]) {
     ];
     const before = rows(["c ", "Mid"], ["/ de", ""]);
     assert.deepEqual(exchange(a, b), before);
-    const tail = b.readRow("Mid1")?.members.at(-1);
-    assert.ok(tail);
-    written(b.commands.joinRow("Mid2", tail, ""));
+    joinBelow(b, "Mid1", "Mid2", "");
     const after = rows(["c / de", "Mid"]);
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
   for (const [start, end] of [[1, 2], [3, 4], [5, 9]] as const) {
     check(`Assigning ${start} to ${end} inside a twice rejoined Visual keeps the selected words in order`, t => {
       const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
-      const join = (upper: string, lower: string, glue: string) => {
-        const into = a.readRow(upper)?.members.at(-1);
-        assert.ok(into);
-        written(a.commands.joinRow(lower, into, glue));
-      };
       assign(a, "A", 4, "First");
-      join("First1", "A", "");
-      join("First1", "C", " ");
+      joinBelow(a, "First1", "A", "");
+      joinBelow(a, "First1", "C");
       assign(a, "First1", 10, "Next", 1);
-      join("Next1", "Next2", "");
+      joinBelow(a, "Next1", "Next2", "");
       const rest = "bc / def ghi", before = [["a", "First"], [rest, "Next"]];
       assert.deepEqual(exchange(a, b), before);
       assign(b, "Next1", end, "Third", start);
       const after = [["a", "First"], [rest.slice(0, start), "Next"], [rest.slice(start, end), "Third"], [rest.slice(end), ""]];
-      assert.deepEqual(exchange(a, b), after);
-      written(b.commands.undo());
-      assert.deepEqual(exchange(a, b), before);
-      written(b.commands.redo());
-      assert.deepEqual(exchange(a, b), after);
+      replayJoined(b, a, before, after);
     });
   }
   for (const seam of [2, 4]) check(`Assigning above a concurrent split and rejoin at ${seam} leaves its suffix intact`, t => {
@@ -2410,26 +2056,17 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), before);
     assign(b, "A", 2, "Next", 1);
     const after = [["a", ""], ["b", "Next"], [rest, ""], ["f ghi", ""]];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
   for (const seam of [3, 4]) check(`Joining the remainders of overlapping assignments at ${seam} leaves the preceding Visuals in place`, t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
-    const join = (session: RestoreTestSession, upper: string, lower: string, glue = " ") => {
-      const into = session.readRow(upper)?.members.at(-1);
-      assert.ok(into);
-      written(session.commands.joinRow(lower, into, glue));
-    };
-    join(a, "A", "B");
-    join(a, "A", "C");
+    joinBelow(a, "A", "B");
+    joinBelow(a, "A", "C");
     const upper = "abc def ghi".slice(0, seam), tail = "abc def ghi".slice(seam);
     assign(a, "A", seam, "Split", seam);
     assert.deepEqual(exchange(a, b), [[upper, ""], [tail, ""]]);
     const glue = upper.endsWith(" ") ? "" : " ";
-    join(b, "A", "Split1", glue);
+    joinBelow(b, "A", "Split1", glue);
     written(a.commands.moveBlocks([{ kind: "beat", id: "Split1" }], { kind: "beat", id: "A" }));
     assert.deepEqual(exchange(a, b), [[tail, ""], [upper, ""]]);
     written(b.commands.moveBlocks([{ kind: "beat", id: "Split1" }], null));
@@ -2440,14 +2077,10 @@ for (const rev of [false, true]) {
     assert.deepEqual(before.slice(1, 4), [["a", "Lamp"], [upper.slice(1), ""], [rest, ""]]);
     const lower = b.document().rows[3];
     assert.ok(lower);
-    join(b, "A", lower.id, glue);
+    joinBelow(b, "A", lower.id, glue);
     const after = before.slice();
     after.splice(2, 2, ["bc " + rest, ""]);
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
   for (const end of [1, 2]) check(`A middle Visual stays above the neighbour after a peer moves the owner of a ${end}-letter prefix`, t => {
     const [a, b] = setup(t, rev, ["abc", "keep", "ghi"]);
@@ -2461,11 +2094,7 @@ for (const rev of [false, true]) {
     const first = [["a", "Desk"], ["abc".slice(1, end) + " ", "Next"]];
     const tail = ["abc".slice(end), ""];
     const after = [...first, tail, ["keep", ""], ["ghi", ""]];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
     written(a.commands.moveBlocks([{ kind: "beat", id: "Next2" }], { kind: "beat", id: "C" }));
     assert.deepEqual(exchange(a, b), [...first, ["keep", ""], tail, ["ghi", ""]]);
     written(a.commands.undo());
@@ -2489,11 +2118,7 @@ for (const rev of [false, true]) {
     if (enter) assign(b, "A", 1, "New", 1);
     else assign(b, "A", 4, "New", 2);
     const upper = enter ? [["a", ""], ["bc de", ""]] : [["ab", ""], ["c ", "New"], ["de", ""]];
-    assert.deepEqual(exchange(a, b), [...upper, ...lower]);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), [...upper, ...lower]);
+    replayJoined(b, a, before, [...upper, ...lower]);
   });
   check("A later Visual on the first letter keeps both tails of an earlier middle assignment in order", t => {
     const [a, b] = setup(t, rev, ["abc", "def"], " / ");
@@ -2507,11 +2132,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), before);
     assign(b, "Desk1", 1, "New");
     const after = [["a", "New"], ["b", "Desk"], ["c ", "Lamp"], ["/ de f", ""]];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
   for (const from of [1, 2]) check(`A cut from ${from} in the second rejoined Visual stays below the first`, t => {
     const [a, b] = setup(t, rev, ["abcdef"]);
@@ -2525,11 +2146,7 @@ for (const rev of [false, true]) {
     assign(b, "Desk1", 2, "New", from);
     const after = from === 2 ? [["a", "First"], ["b ", "Desk"], ["cdef", ""]]
       : [["a", "First"], ["b", "Desk"], [" ", "New"], ["cdef", ""]];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
   check("A Visual across a rejoin keeps a later joined member's Visual above the cut", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ", ["VA", "VB", "VC"]);
@@ -2544,11 +2161,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), before);
     assign(b, "Desk1", 7, "Lamp", 3);
     const after = [["a b", visuals], ["c / ", "Lamp"], ["def ghi", ""]];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
   check("Splitting a second assigned Visual keeps its new tail below both Visuals", t => {
     const [a, b] = setup(t, rev, ["abc", "def", "ghi"], " / ");
@@ -2564,11 +2177,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), before);
     assign(b, "Second1", 1, "Enter", 1);
     const after = [["abc ", "First"], ["/", "Second"], [" ", ""], [" def ghi", "Desk"]];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
   for (const joined of [false, true]) for (const width of [1, 2]) {
     check(`Repeated Visuals on a rejoin keep the assigned words in order, joined ${joined}, width ${width}`, t => {
@@ -2614,11 +2223,7 @@ for (const rev of [false, true]) {
       } else assign(b, "Desk1", 4, "New", action === "Enter" ? 4 : 2);
       const upper = action === "Visual" ? [["ab", "Desk"], ["c ", "New"], [" f", ""]]
         : action === "Split" ? [["abc  ", "Desk"], ["f", ""]] : [["abc ", "Desk"], [" f", ""]];
-      assert.deepEqual(exchange(a, b), [...upper, ...lower]);
-      written(b.commands.undo());
-      assert.deepEqual(exchange(a, b), joined);
-      written(b.commands.redo());
-      assert.deepEqual(exchange(a, b), [...upper, ...lower]);
+      replayJoined(b, a, joined, [...upper, ...lower]);
     });
   }
   check("A middle Visual after a rejoined beat was split keeps the earlier suffix below it", t => {
@@ -2632,11 +2237,7 @@ for (const rev of [false, true]) {
     assert.deepEqual(exchange(a, b), before);
     assign(b, "Desk1", 7, "Lamp", 4);
     const after = [["abc ", "Desk"], ["/ d", "Lamp"], ["e ", ""], ["f", ""]];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
   for (const from of [0, 1]) check(`A Visual from ${from} after simultaneous middle cuts leaves no extra row`, t => {
     const [a, b] = setup(t, rev, ["abc", "def"], " / ", ["VA", "VB"]);
@@ -2649,11 +2250,7 @@ for (const rev of [false, true]) {
     assign(b, full + "1", 2, "Lamp", from);
     const middle = from ? [["b", full], ["c", "Lamp"], [" ", ""]] : [["bc", "Lamp"], [" ", full]];
     const divided = [...head, ...middle, ...tail];
-    assert.deepEqual(exchange(a, b), divided);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), both);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), divided);
+    replayJoined(b, a, both, divided);
   });
   for (const glue of ["", " ", " / "]) for (const third of [false, true]) {
     check(`A middle Visual ending before a join keeps the original Visuals together, glue ${JSON.stringify(glue)}, third ${third}`, t => {
@@ -2667,15 +2264,9 @@ for (const rev of [false, true]) {
       assign(a, "A", 1 + middle.length, "Desk", 1);
       const divided = (suffix: string) => [["a", visuals], [middle, "Desk"], [glue + suffix, ""]];
       assert.deepEqual(a.document().rows.map(row => [row.audioText, row.visualText || ""]), divided(last));
-      const point = b.anchorProjectedCaret("A", false, 1 + middle.length + glue.length + 1);
-      assert.ok(point);
-      written(b.commands.typeText(point, "X", {}));
+      typeAt(b, "A", 1 + middle.length + glue.length + 1, "X");
       const typed = last.slice(0, 1) + "X" + last.slice(1);
-      assert.deepEqual(exchange(a, b), divided(typed));
-      written(a.commands.undo());
-      assert.deepEqual(exchange(a, b), [["a" + middle + glue + typed, visuals]]);
-      written(a.commands.redo());
-      assert.deepEqual(exchange(a, b), divided(typed));
+      replayJoined(a, b, [["a" + middle + glue + typed, visuals]], divided(typed));
       written(b.commands.undo());
       assert.deepEqual(exchange(a, b), divided(last));
     });
@@ -2698,15 +2289,9 @@ for (const rev of [false, true]) {
       assert.deepEqual(exchange(a, b), divided("  g"));
       written(a.commands.undo());
       assert.deepEqual(exchange(a, b), before);
-      const point = b.anchorProjectedCaret("A", false, end + 2);
-      assert.ok(point);
-      written(b.commands.typeText(point, "X", {}));
+      typeAt(b, "A", end + 2, "X");
       written(a.commands.redo());
-      assert.deepEqual(exchange(a, b), divided("  Xg"));
-      written(b.commands.undo());
-      assert.deepEqual(exchange(a, b), divided("  g"));
-      written(b.commands.redo());
-      assert.deepEqual(exchange(a, b), divided("  Xg"));
+      replayJoined(b, a, divided("  g"), divided("  Xg"));
     });
   }
   check("Moving the rejoined row during a Visual assignment keeps its label with the moved words", t => {
@@ -2795,11 +2380,7 @@ for (const rev of [false, true]) {
     const original = a.readRow("A");
     assert.ok(original);
     written(a.commands.removeRows(original.members));
-    assert.deepEqual(exchange(a, b), expected);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), expected);
+    replayJoined(a, b, before, expected);
   });
   for (const undo of [true, false]) check("Rejoin after separator replacement and " + (undo ? "Undo" : "Unjoin"), t => {
     const [a, b] = setup(t, rev, ["ab", "cd"]);
@@ -2828,11 +2409,7 @@ for (const rev of [false, true]) {
     assert.ok(desk);
     written(b.commands.moveBlocks([{ kind: "beat", id: "C" }], { kind: "beat", id: desk.id }));
     const moved = [["ghi", ""], ["a", "Desk"], ["bc", ""], ["def", ""]];
-    assert.deepEqual(exchange(a, b), moved);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), moved);
+    replayJoined(b, a, before, moved);
   });
 }
 
@@ -2862,11 +2439,7 @@ for (const removeSpace of [false, true]) for (const end of [1, 2, 3]) {
     assign(a, "A", end, "Desk", end === 1 ? 1 : 0);
     const expected = end === 1 ? [["a", "V1<br>V2"], ["bcd", ""]] :
       [["abcd".slice(0, end), "Desk"], ["abcd".slice(end), "V1<br>V2"]];
-    assert.deepEqual(exchange(a, b), expected);
-    written(a.commands.undo());
-    assert.deepEqual(exchange(a, b), original);
-    written(a.commands.redo());
-    assert.deepEqual(exchange(a, b), expected);
+    replayJoined(a, b, original, expected);
   });
 }
 
@@ -2903,9 +2476,7 @@ for (const action of ["type", "enter"]) test("An emptied Visual remainder accept
   assert.deepEqual(exchange(a, b), empty);
   if (action === "type") {
     for (const [offset, letter] of ["Y", "Z"].entries()) {
-      const range = b.anchorProjectedCaret("A", false, offset);
-      assert.ok(range);
-      written(b.commands.typeText(range, letter, {}));
+      typeAt(b, "A", offset, letter);
       assert.deepEqual(exchange(a, b), [["abc", "Desk"], ["YZ".slice(0, offset + 1), "Orig"]]);
     }
   } else {
@@ -2930,11 +2501,7 @@ for (const writer of [true, false]) test("After Enter, Unjoin and rejoin keep bo
   const separated = [before[0], ["bc", ""], [" def", ""]];
   assert.deepEqual(exchange(a, b), separated);
   written(b.commands.joinRow(part, tail, ""));
-  assert.deepEqual(exchange(a, b), before);
-  written(b.commands.undo());
-  assert.deepEqual(exchange(a, b), separated);
-  written(b.commands.redo());
-  assert.deepEqual(exchange(a, b), before);
+  replayJoined(b, a, separated, before);
 });
 
 for (const reversed of [false, true]) for (const [desk, window] of [[1, 2], [3, 5]] as const) {
@@ -3152,15 +2719,9 @@ for (const reverse of [false, true]) {
     assert.deepEqual(exchange(a, b), [["a", ""], ["b ", "Desk"], ["*  / cd", ""]]);
     written(a.commands.unjoinRow("B"));
     const before = exchange(a, b);
-    const above = b.readRow("Desk1")?.members.at(-1);
-    assert.ok(above);
-    written(b.commands.joinRow("B", above, " "));
+    joinBelow(b, "Desk1", "B");
     const after = [["a", ""], ["b", "Desk"], [" ", ""], ["*  / cd", ""]];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
 
   test("Split the emptied beat after a concurrent rejoin and join it again, reverse " + reverse, t => {
@@ -3178,11 +2739,7 @@ for (const reverse of [false, true]) {
     assert.deepEqual(before, [["a", ""], ["b", ""], ["", ""], ["", ""], [" / cd", ""]]);
     written(b.commands.joinRow("B", above, " "));
     const after = [["a", ""], ["b", ""], ["", ""], [" / cd", ""]];
-    assert.deepEqual(exchange(a, b), after);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), after);
+    replayJoined(b, a, before, after);
   });
 
   for (const split of [true, false]) test(`A concurrent rejoin stays after the upper words, split ${split}, reverse ${reverse}`, t => {
@@ -3214,11 +2771,7 @@ for (const writer of [true, false]) for (const move of [true, false]) {
     if (move) written(b.commands.moveBlocks([{ kind: "beat", id: part }], { kind: "beat", id: "A" }));
     else written(b.commands.removeRows([part]));
     const expected = [...(move ? [[" def", ""]] : []), ["a", "VA<br>VB"], ["bc", ""]];
-    assert.deepEqual(exchange(a, b), expected);
-    written(b.commands.undo());
-    assert.deepEqual(exchange(a, b), before);
-    written(b.commands.redo());
-    assert.deepEqual(exchange(a, b), expected);
+    replayJoined(b, a, before, expected);
   });
 }
 
@@ -3228,6 +2781,18 @@ function replayJoined(a: RestoreTestSession, b: RestoreTestSession, before: Retu
   assert.deepEqual(exchange(a, b), before);
   written(a.commands.redo());
   assert.deepEqual(exchange(a, b), after);
+}
+
+function joinBelow(writer: RestoreTestSession, upper: string, lower: string, glue = " ") {
+  const last = writer.readRow(upper)?.members.at(-1);
+  assert.ok(last);
+  written(writer.commands.joinRow(lower, last, glue));
+}
+
+function typeAt(writer: RestoreTestSession, id: string, offset: number, text: string) {
+  const point = writer.anchorProjectedCaret(id, false, offset);
+  assert.ok(point);
+  written(writer.commands.typeText(point, text, {}));
 }
 
 for (const reverse of [false, true]) {
@@ -3385,9 +2950,7 @@ for (const reverse of [false, true]) {
   test("Replacing a later separator on a multi-member Visual keeps its suffix below it, reverse " + reverse, t => {
     const [a, b] = setup(t, reverse, ["abc", "def"], " / ", ["VA", "VB"]);
     assign(a, "A", 7, "Desk");
-    const last = a.readRow("Desk1")?.members.at(-1);
-    assert.ok(last);
-    written(a.commands.joinRow("A", last, " * "));
+    joinBelow(a, "Desk1", "A", " * ");
     const before = exchange(a, b);
     assert.deepEqual(before, [["abc / d * ef", "Desk<br>VA<br>VB"]]);
     written(b.commands.replaceText(anchor(b, 0, 3), [{ text: " - ", marks: {} }]));
@@ -3519,9 +3082,7 @@ function rejoinedDesk(t: TestContext, reverse: boolean, replace: boolean) {
 
 function rejoinDesk(a: RestoreTestSession, replace: boolean) {
   assign(a, "A", 7, "Desk");
-  const last = a.readRow("Desk1")?.members.at(-1);
-  assert.ok(last);
-  written(a.commands.joinRow("A", last, " * "));
+  joinBelow(a, "Desk1", "A", " * ");
   if (replace) written(a.commands.replaceText(anchor(a, 0, 3), [{ text: "here", marks: {} }]));
 }
 
@@ -3852,9 +3413,7 @@ for (const reverse of [false, true]) {
   test("Undo of a multiline paste across a rejoin keeps typing in the suffix, reverse " + reverse, t => {
     const [a, b] = rejoinedDesk(t, reverse, true);
     exchange(a, b);
-    const point = b.anchorProjectedCaret("Desk1", false, 12);
-    assert.ok(point);
-    written(b.commands.typeText(point, "X", {}));
+    typeAt(b, "Desk1", 12, "X");
     assert.deepEqual(editAcrossRejoin(a, 9, 1, ["one", "two"]), { kind: "written" });
     replayJoined(a, b, [["abc / dhereeXf", deskVisuals]], [["aone", deskVisuals], ["tworeeXf", ""]]);
   });
@@ -3882,11 +3441,7 @@ test("A detached suffix cannot authorize a split of the rejoined words", t => {
   assert.deepEqual(a.encodeState(), bytes);
   assert.deepEqual(editAcrossRejoin(a, 9, 1, ["one", "two", "three"]), { kind: "refused", reason: "range" });
   assert.deepEqual(a.encodeState(), bytes);
-  assert.deepEqual(exchange(a, b), before);
-  written(a.commands.undo());
-  assert.deepEqual(exchange(a, b), [["abc / dhereef", deskVisuals]]);
-  written(a.commands.redo());
-  assert.deepEqual(exchange(a, b), before);
+  replayJoined(a, b, [["abc / dhereef", deskVisuals]], before);
 });
 
 for (const reverse of [false, true]) for (const displaced of [false, true]) {
