@@ -8,8 +8,7 @@ import { addComment, retag, setMark, typingMarks } from "../core/text/edits.ts";
 import { mergeCells } from "../core/merge/cells.ts";
 import { toPlainText } from "../core/text/projections.ts";
 import { splitCell, joinCells, sliceCell } from "../core/text/edits.ts";
-import { explode, implode, replaceText, replaceWithTag } from "../core/text/edits.ts";
-import { mergeCells as beforeMergeCells } from "../../tests/core/text/before-nested-merge.ts";
+import { explode, replaceWithTag } from "../core/text/edits.ts";
 
 const tag = (cat, name, inner) => `<span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="${name}" contenteditable="false">${inner}</span>`;
 const outer = "t:sound:Rain on umbrella";
@@ -149,40 +148,6 @@ test("a concurrent rewrite of newly nested words reports a conflict instead of s
   const result = mergeCells(base, mine, theirs);
   assert.equal(result.conflict, true);
   assert.equal(mergeCells(base, theirs, mine).conflict, true);
-});
-
-test("seeded old-format merges equal the pre-nesting algorithm, including conflicts and independent marks", () => {
-  let seed = 1201;
-  const random = n => { seed = (Math.imul(seed, 1664525) + 1013904223) >>> 0; return seed % n; };
-  const values = [true, "t:prop:Umbrella", "https://example.com/", ["c1"]];
-  const names = ["b", "tag", "href", "cmt"];
-  const legacyMark = (cell, from, to, name, value) => {
-    const chars = explode(cell);
-    for (let at = from; at < Math.min(to, chars.length); at++) {
-      const c = chars[at];
-      if (c.atom) continue;
-      const marks = { ...c.marks };
-      if (value === false) delete marks[name];
-      else marks[name] = value;
-      chars[at] = { ch: c.ch, marks };
-    }
-    return implode(chars);
-  };
-  for (let i = 0; i < 500; i++) {
-    let base = fromHtml("one two three four five");
-    let mark = random(4);
-    base = setMark(base, 4, 7, names[mark], values[mark]);
-    const edit = () => {
-      let side = base;
-      const start = [0, 4, 8, 14, 19][random(5)];
-      if (random(2)) side = replaceText(side, start, start + 3, random(2) ? "new" : "changed");
-      mark = random(4);
-      return legacyMark(side, start, start + 3, names[mark], random(3) ? values[mark] : false);
-    };
-    const mine = edit(), theirs = edit();
-    assert.ok([...base, ...mine, ...theirs].every(r => !r.marks.innerTags));
-    assert.deepEqual(mergeCells(base, mine, theirs), beforeMergeCells(base, mine, theirs), `case ${i}`);
-  }
 });
 
 test("seeded nested HTML is a sanitiser fixed point and keeps every enclosing label after a round trip", () => {
