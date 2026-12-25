@@ -23,6 +23,15 @@ const texts = (path, text) => commentsIn(path, text).map((c) => c.text);
 
 console.log("\nscripts:\n");
 
+eq("a comment is found wherever it sits beside code that has none", texts("a.js", [
+  "const plain = [1, 2, { three: 4 }];",
+  "const a = f(1 /* in */, 2)\t // after a tab",
+  "if (a) { } // after a brace",
+  "const b = [ /* only */ ];",
+  "const url = \"https://example.test\"; /* one */ /* two */",
+  "const more = [5, 6, { seven: 8 }];",
+  "/* last */"
+].join("\r\n")), ["/* in */", "// after a tab", "// after a brace", "/* only */", "/* one */", "/* two */", "/* last */"]);
 eq("strings, URLs, regexes and templates are not comments", texts("a.js", [
   'const u = "https://example.test/a";',
   "const s = '/* not */';",
