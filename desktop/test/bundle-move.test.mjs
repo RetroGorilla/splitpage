@@ -357,6 +357,20 @@ test("a second move leaves the placeholder of a running one alone, so an empty o
   } finally { release(); s.done(); }
 });
 
+for (const [label, moveFile, standing] of [
+  ["a rename that happened and then reported an error", async (from, to) => { await fsp.rename(from, to); throw new Error("reported late"); }, (s) => s.bytes],
+  ["a failed rename with another program's file now at the target", async (from, to) => { fs.rmSync(to); fs.writeFileSync(to, "theirs"); await busy(); },
+    () => Buffer.from("theirs")]
+]) {
+  test(label + ": the clean-up removes only its own empty placeholder", async () => {
+    const s = scratch();
+    try {
+      await move(copierWith({ moveFile }), s.clip, s.script);
+      assert.deepEqual(fs.readFileSync(path.join(s.folder, "take one.mp4")), standing(s));
+    } finally { s.done(); }
+  });
+}
+
 test("a move refuses a link, a folder, a blocked type and a file that is gone, before anything is written", async () => {
   const s = scratch();
   try {
