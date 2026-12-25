@@ -47,29 +47,16 @@ export type NoticeFixtureDeleteCommand =
   | { op: "unjoin"; id: string }
   | { op: "create"; above: string; id: string; value: string };
 
-export interface NoticeFixtureExpectedBlock extends NoticeFixtureMarker { segment: string; from: number; to: number; text: string }
 export function need<T>(value: T | undefined, description: string): T {
   if (value === undefined) throw new Error(`Missing ${description}`);
   return value;
 }
 
-export function blocks(stored: NoticeFixtureStoredReading): NoticeFixtureExpectedBlock[] {
-  const result: NoticeFixtureExpectedBlock[] = [];
-  for (const segment of stored.order) {
+export function blocks(stored: NoticeFixtureStoredReading): NoticeFixtureMarker[] {
+  return stored.order.flatMap(segment => {
     const { head, units } = need(stored.segments[segment], segment);
-    let open: NoticeFixtureExpectedBlock | undefined;
-    const begin = (marker: NoticeFixtureMarker, index: number): void => {
-      if (open) open.to = index - 1;
-      open = { ...marker, segment, from: index, to: units.length, text: "" };
-      result.push(open);
-    };
-    if (head) begin(head, 0);
-    for (const [index, unit] of units.entries()) {
-      if (typeof unit !== "string") begin(unit, index + 1);
-      else if (open) open.text += unit;
-    }
-  }
-  return result;
+    return [...(head ? [head] : []), ...units.filter(unit => typeof unit !== "string")];
+  });
 }
 
 interface DeleteHistory {
@@ -136,7 +123,7 @@ const audioRanges = [[0, 1], [0, 2], [0, 3], [1, 2], [1, 3], [2, 3]] as const;
 export const tagSweepCases = [...audioRanges.map(range => ({ field: "audio" as const, range })),
   { field: "visual" as const, range: [0, 1] as const }];
 
-export type NoticeHistoryCommand = NoticeFixtureDeleteCommand | { op: "undo" | "redo" } | { op: "move"; id: string; after: string } |
+export type NoticeHistoryCommand = NoticeFixtureDeleteCommand | { op: "undo" } | { op: "move"; id: string; after: string } |
   { op: "detail"; id: string; key: string; value: unknown };
 export type NoticeFixtureStep =
   | { person: number; command: NoticeHistoryCommand; effect: NoticeHistoryEffect }

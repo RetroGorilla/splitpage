@@ -1205,7 +1205,6 @@ function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof
     win,
     tabIds: [],
     activeTabId: null,
-    lastFocusedAt: Date.now(),
     boundsSaveTimer: null,
     bounds: saved ? { x: saved.x, y: saved.y, width: saved.width, height: saved.height } : null,
     seenBounds: win.getBounds(),
@@ -1232,7 +1231,6 @@ function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof
 
   win.on("focus", () => {
     lastFocusedWindowId = windowId;
-    rec.lastFocusedAt = Date.now();
     setBehind(false);
   });
   win.on("blur", () => setBehind(true));

@@ -19,7 +19,7 @@ import { importSaveDestination, projectFileSource, stopLocalFilesFeature } from 
 import { wireFileSaving } from "./wiring/file-saving.ts";
 import type { BulkTagPorts } from "../application/commands/bulk-tags.ts";
 import { registerBuiltInExporters } from "./wiring/exporters.ts";
-import { wireProductionEditing } from "./wiring/production-editing.ts";
+import { startProductionEditing } from "./wiring/production-editing-owners.ts";
 import type { ActionRegistry } from "../application/actions.ts";
 import { createExportRegistry } from "../application/export/registry.ts";
 import type { ExportRegistry } from "../application/export/registry.ts";
@@ -272,7 +272,7 @@ export function wireApp(deps: WiringDeps): Wiring {
   disposers.push(stopSessionMergeOwner);
   disposers.push(stopLocalFilesFeature);
   build("editor", () => startEditor(liveDocumentPort), (stop) => stop);
-  build("production editing", () => wireProductionEditing(deps.timers ?? SYSTEM_TIMERS), (stop) => stop);
+  build("production editing", () => startProductionEditing(deps.timers ?? SYSTEM_TIMERS), (stop) => stop);
   build("preferences", () => startPreferences(), (stop) => stop);
   build("shot hiding", () => startShotHiding(shotHidingPorts(deps.timers ?? SYSTEM_TIMERS)), (stop) => stop);
   const capture = build("export capture", () => wireExportKit(deps.entry), (built) => built.stop);

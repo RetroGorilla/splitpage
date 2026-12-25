@@ -21,7 +21,7 @@ export interface MergeOutcomeView {
   readonly toast: (text: string, tone: NoticeKind, sticky: boolean) => void;
 }
 
-export interface DocumentMergePorts<Ctx> extends Omit<ApplyMergePorts<Ctx, ValidatedDocument, ValidatedDocument, ValidatedDocument | null>, "merge" | "view"> {
+export interface DocumentMergePorts extends Omit<ApplyMergePorts<ValidatedDocument, ValidatedDocument, ValidatedDocument | null>, "merge" | "view"> {
   readonly capability: Pick<CapabilityPort, "merge">;
   readonly entryCapability: Pick<CapabilityPort, "merge">;
   readonly states: MergeIncomingPorts["merge"];
@@ -32,11 +32,11 @@ export interface DocumentMergePorts<Ctx> extends Omit<ApplyMergePorts<Ctx, Valid
 
 export interface DocumentMerge {
   readonly states: (base: ValidatedDocument | null, mine: ValidatedDocument, theirs: ValidatedDocument) => MergedStates;
-  readonly apply: <T extends ValidatedDocument | null>(opts?: ApplyMergeOptions<T, ValidatedDocument> | null) => MergeOutcome<ValidatedDocument | T> | Promise<MergeOutcome<ValidatedDocument | T>>;
+  readonly apply: <T extends ValidatedDocument | null>(opts?: ApplyMergeOptions<T, ValidatedDocument> | null) => MergeOutcome<ValidatedDocument | T>;
   readonly report: (result: MergedStates, opts?: MergeReportOptions | null) => void;
 }
 
-export function createDocumentMerge<Ctx>(ports: DocumentMergePorts<Ctx>): DocumentMerge {
+export function createDocumentMerge(ports: DocumentMergePorts): DocumentMerge {
   function report(result: MergedStates, opts?: MergeReportOptions | null): void {
     if (!ports.capability.merge().allowed) return;
     const o = opts || {};
@@ -45,7 +45,7 @@ export function createDocumentMerge<Ctx>(ports: DocumentMergePorts<Ctx>): Docume
     ports.view.autoSave(!!o.noAutoSave);
   }
 
-  const applying: ApplyMergePorts<Ctx, ValidatedDocument, ValidatedDocument, ValidatedDocument | null> = {
+  const applying: ApplyMergePorts<ValidatedDocument, ValidatedDocument, ValidatedDocument | null> = {
     ...ports,
     merge: function (input) {
       return mergeIncoming(input, ports.isDocument, { entry: ports.entry, cells: ports.cells, merge: ports.states });
@@ -63,7 +63,7 @@ export function createDocumentMerge<Ctx>(ports: DocumentMergePorts<Ctx>): Docume
       if (!can.allowed) throw new Error(can.reason);
       return ports.states(base, mine, theirs);
     },
-    apply: function <T extends ValidatedDocument | null>(opts?: ApplyMergeOptions<T, ValidatedDocument> | null): MergeOutcome<ValidatedDocument | T> | Promise<MergeOutcome<ValidatedDocument | T>> {
+    apply: function <T extends ValidatedDocument | null>(opts?: ApplyMergeOptions<T, ValidatedDocument> | null): MergeOutcome<ValidatedDocument | T> {
       const can = ports.entryCapability.merge();
       if (!can.allowed) return { state: null, result: null, snapshot: null, reason: can.reason };
       if (!opts) return { state: applying.current(), result: null, snapshot: null };

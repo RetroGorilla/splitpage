@@ -1,7 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createLocalWorkStash, createStashedWork } from "../../src/application/recovery/stashed-work.ts";
-import type { StashMerged } from "../../src/application/recovery/stashed-work.ts";
 import type { ConflictStash, StashedWork } from "../../src/application/recovery/conflict-stash.ts";
 import { MAY_EDIT } from "./plan-views.ts";
 
@@ -23,7 +22,7 @@ interface World {
   readonly apply: ReturnType<typeof createStashedWork<Doc, string>>;
 }
 
-function world(stashed: StashedWork | null, options: { merged?: (request: Readonly<Record<string, unknown>>) => StashMerged<Doc, string> | Promise<StashMerged<Doc, string>> } = {}): World {
+function world(stashed: StashedWork | null): World {
   const calls: string[] = [];
   const merges: Readonly<Record<string, unknown>>[] = [];
   const stash: ConflictStash = {
@@ -41,7 +40,7 @@ function world(stashed: StashedWork | null, options: { merged?: (request: Readon
     merge: (request) => {
       calls.push("merge");
       merges.push(request);
-      return options.merged ? options.merged(request) : { state: doc("Merged"), result: "report", snapshot: "snap", replaced: true };
+      return { state: doc("Merged"), result: "report", snapshot: "snap" };
     }
   });
   return { calls, merges, apply };
@@ -63,7 +62,7 @@ test("a stash read at startup takes the stash's id, marks it written out, clears
   const w = world({ mine: mine, base: base });
   const loaded = doc("Loaded");
   const out = w.apply(loaded, null);
-  assert.deepEqual(out, { state: doc("Merged"), report: "report", snapshot: "snap", replaced: true });
+  assert.deepEqual(out, { state: doc("Merged"), report: "report", snapshot: "snap" });
   assert.equal(loaded.docId, MINE_ID);
   assert.deepEqual(w.calls, ["read", "dropReloadGuard", "accept", "markWrittenOut", "clear", "merge"]);
   assert.deepEqual(w.merges, [{ theirs: loaded, source: "stash", mergeOnly: true, base: base, mine: mine, undoPoint: { ...loaded, title: "Loaded (copy)" } }]);
@@ -92,13 +91,6 @@ test("stashed work that equals the loaded document merges as unchanged, with no 
   const w = world(null);
   w.apply(loaded, { mine: { ...loaded } }, { recovery: true });
   assert.deepEqual(w.merges, [{ theirs: loaded, source: "stash", mergeOnly: false, unchanged: true, recovery: true }]);
-});
-
-test("a merge that waits answers a promise of the same answer", async () => {
-  const w = world(null, { merged: () => Promise.resolve({ state: doc("Later"), result: null, snapshot: null }) });
-  const out = w.apply(doc("Loaded"), { mine: doc("Mine", MINE_ID) }, { awaitUndoPoint: true });
-  assert.ok(out instanceof Promise);
-  assert.deepEqual(await out, { state: doc("Later"), report: null, snapshot: null, replaced: false });
 });
 
 function localStash(mine: Record<string, unknown> | null, base: Record<string, unknown> | null, durable: readonly string[] = []): { readonly saved: StashedWork[]; readonly stashLocal: () => boolean } {

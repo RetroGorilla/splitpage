@@ -5,9 +5,8 @@ import { createRichText } from "../../../src/adapters/richtext/richtext.ts";
 import { createImageIngestion } from "../../../src/core/document/media.ts";
 import { deepFreeze } from "../../../src/core/document/freeze.ts";
 import { scenesInOrder } from "../../../src/core/document/scenes.ts";
-import { toHtml } from "../../../src/core/text/html.ts";
 import { cellLength, projection } from "../../../src/core/text/runs.ts";
-import type { Run } from "../../../src/core/text/runs.ts";
+import { beatOffsets, seededDocument } from "./operation-cases.ts";
 import {
   backspaceAt, beatPos, caretAt, comparePos, deleteForwardAt, enterAt, enterInHeading, flowOf, headingPos, insertBeats,
   joinWithPrevious, lineBreakAt, moveBeats, pasteText, replaceMatch, replaceRange,
@@ -25,27 +24,9 @@ const rich = createRichText({ DOMParser: jsdomParser(), images: createImageInges
 const cells = rich.createCellReader(deepFreeze, { media: true });
 const stamps = { clock: { nowIso: () => "2026-11-04T12:00:00.000Z" }, editor: { name: () => "Editor" } };
 
-function random(seed: number): (limit: number) => number {
-  let state = seed;
-  return limit => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return state % limit; };
-}
-
 function fixture(seed: number): { doc: FlowDoc; pick: (limit: number) => number; ports: FlowPorts } {
-  const pick = random(seed);
-  const rows: FlowRow[] = [];
-  const comments: { id: string; rowId: string; field: string; body: string; kind: string; anchorId: string }[] = [];
-  for (let i = 0, count = 1 + pick(10); i < count; i++) {
-    const id = "r" + i, cmt = "c" + i;
-    const text = ["", "Alpha beta.", "Two words", "Third!", "x\ny", " leading ", "A😀B?"][pick(7)] as string;
-    const runs: Run[] = text ? [{ text, marks: { ...(pick(2) ? { b: true } : {}), ...(pick(2) ? { cmt: [cmt] } : {}) } }] : [];
-    const audioText = toHtml(runs);
-    rows.push({ id, audioText, visualText: pick(2) ? "Street" : "", status: ["todo", "ready", "shot"][pick(3)],
-      ...(pick(3) === 0 ? { paragraphStart: true } : {}) });
-    comments.push({ id: cmt, rowId: id, field: "audioText", body: "Keep", kind: "anchor", anchorId: cmt });
-  }
-  const sections = rows.filter((_, i) => i === 0 || pick(4) === 0).map((row, i) => ({ id: "s" + i, name: "Scene " + i, firstSceneId: row.id }));
   let next = 0;
-  return { doc: { rows, sections: pick(2) ? sections : undefined, comments }, pick,
+  return { ...seededDocument(seed),
     ports: { cells, newId: () => "n" + seed + "-" + (++next), hasVisual: row => !!row.visualText || !!row.imageRef } };
 }
 
@@ -74,11 +55,7 @@ function content(value: unknown): unknown {
   return JSON.parse(JSON.stringify(value, (key, item: unknown) => key === "updatedAt" || key === "updatedBy" ? undefined : item)) as unknown;
 }
 
-function offsets(row: FlowRow): number[] {
-  const out = [0];
-  for (const point of projection(cells(row.audioText))) out.push((out[out.length - 1] as number) + point.length);
-  return out;
-}
+const offsets = (row: FlowRow) => beatOffsets(row, cells);
 
 test("seeded flow: 240 documents × 16 operations preserve structure, outside text and real session undo", t => {
   const started = performance.now();

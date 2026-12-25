@@ -1,15 +1,14 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
-import { nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
+import { enterNativeShared, nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 import { assertReplicasAgree } from "../../tests/collab/agreement.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { fromHtml, sanitizeHtml, scriptCellOf } from "../bootstrap/richtext.ts";
 import { adoptReplacement, currentDocument, sharedRecoverySession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
-import { enterSharedSession, leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
-import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
+import { leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
 import { commentRange } from "../core/text/edits.ts";
@@ -64,12 +63,7 @@ async function enter(t, fields = {}) {
   const seed = { ...source, ...fields };
   adoptReplacement(migrateRows(structuredClone(seed)));
   const show = t.mock.method(notices, "show", () => {});
-  let native;
-  assert.deepEqual(await enterSharedSession(ports, (doc, failed) => {
-    const opened = openNativeEditor(ports, doc, failed);
-    native = opened.native;
-    return opened.backend;
-  }), { ok: true });
+  const native = await enterNativeShared(ports);
   t.after(() => {
     closeBrollPage();
     closeCommentComposer(true);

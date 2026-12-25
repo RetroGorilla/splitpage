@@ -1,7 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { createEditorSelection, createSelectionModel } from "../../../src/application/editing/selection.ts";
-import { cellKeys } from "../../../src/core/text/selection.ts";
+import { editorKeys } from "../../../src/core/text/selection.ts";
 import type { SelectionField } from "../../../src/core/text/selection.ts";
 import { beatPos, headingPos } from "../../../src/core/flow/flow.ts";
 
@@ -18,7 +18,7 @@ function fakeDocument() {
     order: () => doc.rows.map((r) => r.id),
     keys: (rowId: string, field: SelectionField) => {
       const row = doc.rows.find((r) => r.id === rowId);
-      return row ? cellKeys([{ text: row[field], marks: {} }]) : null;
+      return row ? editorKeys([{ text: row[field], marks: {} }]) : null;
     }
   });
   return { doc, model };
@@ -32,7 +32,7 @@ const taken = (rowId: string, anchor: number, head: number, text: string, epoch 
   anchor: anchor,
   head: head,
   affinity: "backward" as const,
-  keys: cellKeys([{ text: text, marks: {} }])
+  keys: editorKeys([{ text: text, marks: {} }])
 });
 
 test("a remembered selection carries the document epoch and resolves against the document as it is now", () => {
@@ -85,7 +85,7 @@ function fakeEditor() {
     order: () => doc.rows.map((r) => r.id),
     keys: (rowId: string, field: SelectionField) => {
       const row = doc.rows.find((r) => r.id === rowId);
-      return row && field === "audioText" ? cellKeys([{ text: row.audioText, marks: {} }]) : null;
+      return row && field === "audioText" ? editorKeys([{ text: row.audioText, marks: {} }]) : null;
     }
   });
   return { doc, editor };

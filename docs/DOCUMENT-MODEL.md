@@ -451,8 +451,7 @@ the app's sanitiser in `src/bootstrap/richtext.ts`:
   the registry, comments; `insertRow` / `deleteRow` / `moveRow`. One step
   list is one undo entry. `applySteps(state, steps)` returns a new state
   and refuses (throws, changing nothing) a step whose `before` is not what
-  the state holds. `invertSteps` gives undo; `touchedCells` gives the cells
-  a list touches, for D4.
+  the state holds. `invertSteps` gives undo.
 
 Invariant #10 ("sanitise anything reconstructed") becomes "anything entering
 the document goes through `fromHtml` or an edit function". Both can only

@@ -4,7 +4,7 @@ import { splitBeatCommand, textCut } from "../../src/application/commands/split-
 import type { CellTextPorts } from "../../src/application/session/ports.ts";
 import { deepFreeze } from "../../src/core/document/freeze.ts";
 import type { Run } from "../../src/core/text/runs.ts";
-import { idsIn, liveOf, planOf, viewOf } from "./plan-views.ts";
+import { idsIn, docOf as liveOf, planOf, docOf as viewOf } from "./plan-views.ts";
 
 const ports: CellTextPorts = {
   clock: { nowIso: function () { return "2026-10-30T10:00:00.000Z"; } },

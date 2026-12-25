@@ -25,6 +25,10 @@ export function fixture(name: string): ValidatedDocument {
   return migrateRows(structuredClone(found.document));
 }
 
+export const png = Uint8Array.from(Buffer.from(
+  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z7cAAAAASUVORK5CYII=", "base64"
+));
+
 export function cells(html: string): readonly Run[] {
   return scriptCellOf(html);
 }

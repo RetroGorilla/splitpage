@@ -47,7 +47,7 @@ import {
   startSessionBridge
 } from "../../src/bootstrap/wiring/session-owner.ts";
 import type { SessionReplayRunner, SessionUndoPorts } from "../../src/bootstrap/wiring/session-owner.ts";
-import { captureOperation, documentSources, documentTransitions, openDocument, startTransitions } from "../../src/bootstrap/wiring/transition-owners.ts";
+import { documentSources,documentTransitions, openDocument, startTransitions } from "../../src/bootstrap/wiring/transition-owners.ts";
 import { beatLengthCommand } from "../../src/application/commands/beat-length.ts";
 import { addCommentCommand, addReplyCommand, unwrapCommentAnchorCommand } from "../../src/application/commands/comments.ts";
 import { migrateRows } from "../../src/bootstrap/document-ports.ts";
@@ -152,9 +152,7 @@ function mergePorts(): LegacyMergePorts {
     documentId: () => null,
     noteHistoryFrom: () => {},
     armUndo: () => {},
-    setBase: () => {},
-    capture: () => captureOperation(),
-    stillOwns: () => true
+    setBase: () => {}
   };
 }
 

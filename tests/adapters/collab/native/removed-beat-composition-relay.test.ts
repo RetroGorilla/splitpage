@@ -3,8 +3,6 @@ import { after, before, test } from "node:test";
 import type { TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import type { DocumentShape } from "../../../../src/core/document/validated.ts";
-import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
-import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/shared-session.ts";
 import { openFormat4LiveSession } from "../../../../src/adapters/collab/format4/live-session.ts";
 import { openFormat4Relay } from "../../../../src/adapters/collab/format4/relay.ts";
 import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
@@ -12,12 +10,12 @@ import { sharedHistoryHttp } from "../../../../src/adapters/collab/native/versio
 import { openWriter } from "../../../../collab-server/storage.ts";
 import { clientSocketFrom } from "./relay-harness.ts";
 import { NAME, ORIGIN, serverHarness } from "./server-harness.ts";
+import { finishStartup, sharedHook as hook } from "./shared-hook.ts";
 
 Object.assign(globalThis, { SPLITPAGE_COLLAB_UI: true });
 const { bootApp, closeApp } = await import("../../../../src/test/_app-boot.mjs");
 const { currentDocument } = await import("../../../../src/bootstrap/wiring/session-owner.ts");
 const { collaborationSnapshot } = await import("../../../../src/bootstrap/wiring/collaboration-owner.ts");
-const { localFilesOwner } = await import("../../../../src/bootstrap/wiring/local-files.ts");
 const { notices } = await import("../../../../src/bootstrap/wiring/ports/effects.ts");
 const { setCellSelection } = await import("../../../../src/features/common/cell-selection.ts");
 const { migrateRows } = await import("../../../../src/bootstrap/document-ports.ts");
@@ -25,10 +23,6 @@ const { sanitizeHtml, scriptCellOf } = await import("../../../../src/bootstrap/r
 
 const OPTIONS = { actor: "Peer", sanitize: sanitizeHtml };
 const REMOVED = "Typing was discarded because a peer removed this beat.";
-const hook = () => (window as unknown as { __sharedTest: {
-  enterRetained: (entry: RetainedSharedScript) => Promise<SharedSwitchOutcome>;
-  leave: () => SharedSwitchOutcome | Promise<SharedSwitchOutcome>;
-} }).__sharedTest;
 const words = (doc: Pick<DocumentShape, "rows"> | null | undefined) => (doc?.rows ?? []).map(row => row.audioText ?? "");
 
 before(async () => {
@@ -36,7 +30,7 @@ before(async () => {
   window.Element.prototype.scrollIntoView = () => {};
   localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
   await bootApp();
-  await localFilesOwner().tryResumeLastProject();
+  await finishStartup();
 });
 after(closeApp);
 

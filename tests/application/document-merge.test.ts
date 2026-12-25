@@ -10,7 +10,7 @@ import { migrateRows } from "../../src/bootstrap/document-ports.ts";
 import { MAY_EDIT } from "./plan-views.ts";
 
 interface World {
-  readonly ports: DocumentMergePorts<number>;
+  readonly ports: DocumentMergePorts;
   readonly seen: string[];
   held: ValidatedDocument;
 }
@@ -44,8 +44,6 @@ function world(): World {
       noteHistoryFrom: () => {},
       armUndo: () => {},
       setBase: () => {},
-      capture: () => 1,
-      stillOwns: () => true,
       view: {
         banner: result => { seen.push("banner " + result.merged.title); },
         absorbed: (kind) => { seen.push("absorbed " + kind); },

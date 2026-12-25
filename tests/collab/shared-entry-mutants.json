@@ -513,7 +513,7 @@
       "find": "if (!ports.capability.merge().allowed) return;",
       "replace": "if (!ports.entryCapability.merge().allowed) return;",
       "tests": [
-        "tests/bootstrap/shared-entry-bookkeeping.test.ts"
+        "tests/bootstrap/shared-entry-callers.test.ts"
       ]
     },
     {
@@ -630,7 +630,7 @@
       "find": "if (!ports.capability.merge().allowed) return false;",
       "replace": "if (!ports.entryCapability.merge().allowed) return false;",
       "tests": [
-        "tests/bootstrap/shared-entry-bookkeeping.test.ts"
+        "tests/bootstrap/shared-entry-callers.test.ts"
       ]
     },
     {

@@ -8,7 +8,7 @@ import type { TagName } from "../../core/document/tags.ts";
 import { escapeHtml, storedImageMarkup } from "../../core/document/text-policy.ts";
 import { normalizeImageRef } from "../../../shared/blob-policy.ts";
 import { toHtml } from "../../core/text/html.ts";
-import { defaultTagOf, OBJ } from "../../core/text/runs.ts";
+import { tagNameOf, OBJ } from "../../core/text/runs.ts";
 import { handleDialogKey, restoreDialogFocus } from "../common/dialog-focus.ts";
 import { SHARED_RESTORE_SAYS } from "./panel-words.ts";
 import { renderSharedHistoryGroups, sharedHistoryCard } from "./shared-groups.ts";
@@ -419,7 +419,7 @@ export function createSharedHistoryPanel(ports: SharedHistoryPanelPort, formatTi
     const previous = previousVersion;
     const activeDiff = showingChanges ? comparison?.diff : undefined;
     const diffTags = activeDiff?.tags;
-    const tagOf = (id: string): TagName | null => diffTags?.[id] ?? defaultTagOf(id);
+    const tagOf = (id: string): TagName | null => diffTags?.[id] ?? tagNameOf(id);
     const titleHtml = activeDiff?.title.changed && activeDiff.title.parts
       ? renderTextParts(activeDiff.title.parts) : escapeHtml(opened.title);
     const changesButton = previous

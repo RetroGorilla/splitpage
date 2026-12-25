@@ -3,7 +3,7 @@ import type { StoredImageRef } from "../../../core/document/text-policy.ts";
 import { isTagPlaceName, isTagSplitFrom, sameTagPlaceStem } from "../../../core/document/tags.ts";
 import { OBJ, cleanMarks, cleanText, normalizeCell, orderedMarks, sameMarks, tagNameOf, tagStack, withTagStack } from "../../../core/text/runs.ts";
 import type { Marks, Run } from "../../../core/text/runs.ts";
-import { decodeNativeValue, nativeFieldKey, nativeWellFormed } from "./values.ts";
+import { decodeNativeValue, nativeClock, nativeFieldKey, nativeWellFormed } from "./values.ts";
 
 export type NativeAttributes = Record<string, true>;
 
@@ -197,21 +197,13 @@ export function prepareNativeRuns(runs: readonly Run[]): NativePreparedRun[] | n
   return prepared;
 }
 
-function clockOf(doc: Y.Doc): number {
-  return Y.decodeStateVector(Y.encodeStateVector(doc)).get(doc.clientID) ?? 0;
-}
-
 // why: design decision 3: a fresh key per tag application, named by its writer and that writer's clock
-function mintKey(doc: Y.Doc, id: string): string {
-  return "t:" + id + APPLICATION + doc.clientID.toString(36) + "." + clockOf(doc).toString(36);
+export function nativeTagKey(doc: Y.Doc, id: string): string {
+  return "t:" + id + APPLICATION + doc.clientID.toString(36) + "." + nativeClock(doc).toString(36);
 }
 
 function chain(marks: Marks, depth: number): string {
   return JSON.stringify([marks.cue ?? false, marks.cmt ?? [], marks.dir ?? false, marks.href ?? "", tagStack(marks).slice(0, depth + 1)]);
-}
-
-export function nativeTagKey(doc: Y.Doc, id: string): string {
-  return mintKey(doc, id);
 }
 
 // why: an application continues only where the cell's HTML keeps that tag element open, so nesting round-trips;
@@ -226,11 +218,11 @@ export function writeNativeRuns(doc: Y.Doc, text: Y.Text, index: number, runs: r
     const fresh = run.stack.slice(keys.length), minted: string[] = [], attributes: Record<string, true> = { ...run.plain };
     for (const key of keys) attributes[key] = true;
     const innermost = fresh.at(-1);
-    if (innermost !== undefined) { const key = mintKey(doc, innermost); minted.unshift(key); attributes[key] = true; }
+    if (innermost !== undefined) { const key = nativeTagKey(doc, innermost); minted.unshift(key); attributes[key] = true; }
     if (typeof run.insert === "string") text.insert(at, run.insert, attributes);
     else text.insertEmbed(at, run.insert, attributes);
     for (let depth = fresh.length - 2; depth >= 0; depth--) {
-      const key = mintKey(doc, fresh[depth] as string);
+      const key = nativeTagKey(doc, fresh[depth] as string);
       minted.unshift(key);
       text.format(at, run.length, { [key]: true });
     }

@@ -51,10 +51,6 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
       if (refused || !current()) return false;
       newTitle = parsed.title;
       newRows = parsed.rows;
-      if (!newRows.length && parsed.looseText) {
-        const looseMode = detectTwoColumnFormat(parsed.looseText) ? "twocolumn" : "paragraph";
-        newRows = normalizeImportedRows(parseImportRows(parsed.looseText, looseMode), sanitizeHtml);
-      }
     } else if (kind === "csv") {
       const csvText = await ports.files.text(file as LocalFileData);
       if (!active()) return false;

@@ -12,8 +12,10 @@ import { historyStorage } from "../../../../collab-server/history-storage.ts";
 import { openWriter } from "../../../../collab-server/storage.ts";
 import { updateJournal } from "../../../../collab-server/update-journal.ts";
 import { documentToFormat4, upgradeNativeToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
-import { joinFormat4Relay, openFormat4Relay } from "../../../../src/adapters/collab/format4/relay.ts";
+import { openFormat4Relay } from "../../../../src/adapters/collab/format4/relay.ts";
 import { openFormat4LiveSession } from "../../../../src/adapters/collab/format4/live-session.ts";
+import { returningNativeCopyToFormat4 } from "../../../../src/adapters/collab/format4/upgrade.ts";
+import { readInvitationSeed } from "../../../../src/adapters/collab/native/invitation-snapshot.ts";
 import { convertJoinHead } from "../../../../src/adapters/collab/native/convert-joins.ts";
 import { convertGalleryHead } from "../../../../src/adapters/collab/native/convert-gallery.ts";
 import type { HistoryWorkerRequest, HistoryWorkerReply } from "../../../../src/adapters/collab/native/history-worker-entry.ts";
@@ -38,6 +40,12 @@ function settings(port: number, name: string, token: string) {
       } } };
 }
 
+async function join(options: ReturnType<typeof settings>["options"], signal: AbortSignal) {
+  const invitation = await readInvitationSeed(options.url, options.name, options.token, signal);
+  const session = openFormat4LiveSession({ kind: "stored-script", state: invitation.state }, options.sessionOptions);
+  return { seed: invitation.state, relay: openFormat4Relay(session, options) };
+}
+
 test("new Format 4 scripts accept their own generation and refuse missing, duplicate, stale and mixed IDs", { timeout }, async t => {
   const kit = serverHarness(t), run = kit.launch(), port = await run.port();
   const old = open(seed());
@@ -46,8 +54,7 @@ test("new Format 4 scripts accept their own generation and refuse missing, dupli
   const { owner, scriptId } = await run.createScriptWithCredentials(randomUUID(), state);
   assert.ok(owner);
   const a = settings(port, scriptId, owner.token);
-  const fresh = await joinFormat4Relay(a.options, undefined, t.signal);
-  assert.equal(fresh.kind, "joined");
+  const fresh = await join(a.options, t.signal);
   t.after(fresh.relay.close);
   await a.synced;
   const s = fresh.relay.session();
@@ -75,8 +82,7 @@ test("new Format 4 scripts accept their own generation and refuse missing, dupli
   }
   assert.deepEqual(storedState(kit.directory, scriptId), state);
   const bPeer = settings(port, scriptId, owner.token);
-  const peer = await joinFormat4Relay(bPeer.options, undefined, t.signal);
-  assert.equal(peer.kind, "joined");
+  const peer = await join(bPeer.options, t.signal);
   t.after(peer.relay.close);
   await bPeer.synced;
   const end = s.commands.anchorText({ beat: "A", cell: "narration" }, 5);
@@ -143,8 +149,8 @@ test("writer lock upgrades once after journal replay and every old format remain
   assert.throws(upgrade, /Another relay already owns this data directory/);
   for (const device of [first, second, third]) {
     const a = settings(port, NAME, token);
-    const joined = await joinFormat4Relay(a.options, device, t.signal);
-    assert.equal(joined.kind, "covered");
+    const joined = await join(a.options, t.signal);
+    assert.equal(returningNativeCopyToFormat4(joined.seed, device).kind, "covered");
     await a.synced;
     const s = joined.relay.session();
     assert.equal(s.narrationHtml("A"), "Journal alpha");
@@ -155,43 +161,4 @@ test("writer lock upgrades once after journal replay and every old format remain
   await run.stop("clean");
   assert.deepEqual(upgrade(), { kind: "current", generation: result.generation });
   assert.equal(count, 1);
-});
-
-test("divergent and invalid return paths keep device bytes and never publish to the new generation", { timeout }, async t => {
-  const kit = serverHarness(t), { token } = kit.provision(NAME);
-  const first = seed(), second = convertGalleryHead(first, []).state, third = convertJoinHead(second).state;
-  {
-    using db = openWriter(kit.directory);
-    db.prepare("INSERT INTO documents(name,state) VALUES (?,?)").run(NAME, third);
-  }
-  upgradeRelayScript(kit.directory, NAME, upgradeNativeToFormat4);
-  const before = storedState(kit.directory), port = await kit.launch().port();
-  const { options } = settings(port, NAME, token);
-  const files: string[] = [];
-  const saveJoinRecovery = async (file: string) => { files.push(file); return true; };
-  for (const source of [first, second, third]) {
-    const old = open(source);
-    written(old.commands.typeText(anchor(old, 0), "Private ", {}));
-    const bytes = old.encodeState();
-    old.close();
-    const result = await joinFormat4Relay({ ...options, saveJoinRecovery }, bytes, t.signal);
-    assert.equal(result.kind, "recovery");
-    assert.equal(result.saved, true);
-    assert.deepEqual(result.original, bytes);
-    assert.match(result.file, /Private alpha/);
-    assert.equal(Object.hasOwn(JSON.parse(result.file) as Record<string, unknown>, "docId"), false);
-    const failed = await joinFormat4Relay({ ...options, saveJoinRecovery: async () => false }, bytes, t.signal);
-    assert.equal(failed.kind, "recovery");
-    assert.equal(failed.saved, false);
-    assert.deepEqual(failed.original, bytes);
-  }
-  for (const device of [seed({ docId: "other" }), Uint8Array.of(9, 4, 8), new Uint8Array()]) {
-    const copy = device.slice();
-    const result = await joinFormat4Relay({ ...options, saveJoinRecovery }, device, t.signal);
-    assert.equal(result.kind, "invalid");
-    assert.deepEqual(result.original, copy);
-    assert.deepEqual(device, copy);
-  }
-  assert.equal(files.length, 3);
-  assert.deepEqual(storedState(kit.directory), before);
 });

@@ -123,24 +123,8 @@ process.on("message", message => {
     process.send?.("traffic-armed");
   }
   if (typeof message === "object" && message !== null && "refuseDecode" in message) {
-    const candidate = (message as { refuseDecode?: unknown }).refuseDecode;
-    if (
-      typeof candidate === "object" && candidate !== null &&
-      "stage" in candidate && (candidate.stage === "beforeHandleMessage" || candidate.stage === "beforeSync") &&
-      "invitationId" in candidate && typeof candidate.invitationId === "string" &&
-      "detail" in candidate && typeof candidate.detail === "string"
-    ) {
-      const syncType = "syncType" in candidate && typeof candidate.syncType === "number" ? candidate.syncType : undefined;
-      const skipEmptyPayload = "skipEmptyPayload" in candidate && candidate.skipEmptyPayload === true;
-      decoderRefusal = {
-        stage: candidate.stage,
-        invitationId: candidate.invitationId,
-        detail: candidate.detail,
-        ...(syncType === undefined ? {} : { syncType }),
-        ...(skipEmptyPayload ? { skipEmptyPayload: true } : {})
-      };
-      process.send?.("decoder-refusal-armed");
-    }
+    decoderRefusal = (message as { refuseDecode: DecoderRefusalRule }).refuseDecode;
+    process.send?.("decoder-refusal-armed");
   }
   if (message === "release-traffic") {
     releaseTraffic?.();

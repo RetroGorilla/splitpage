@@ -5,7 +5,7 @@ import { nativeSavedRecords } from "./beat-records.ts";
 import { addNoticeEffects,currentNoticeEffects, noticeEffects } from "./notice-effects.ts";
 import type { NativeNoticePeriods } from "./notice-effects.ts";
 import type { NativeReadBeat, NativeScriptReader } from "./reader.ts";
-import { deepFrozen, sameNativeValue } from "./values.ts";
+import { deepFrozen, recordBag, sameNativeValue, wholeNumber } from "./values.ts";
 import { isNativeWordEdit, openNativeWordEdits } from "./word-edits.ts";
 import type { NativeWordEdit } from "./word-edits.ts";
 
@@ -62,20 +62,12 @@ export interface NativePendingEditsData {
 const textEncoder = new TextEncoder();
 const textDecoder = new TextDecoder("utf-8", { fatal: true });
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
-
-function isNonNegativeInt(value: unknown): value is number {
-  return typeof value === "number" && Number.isSafeInteger(value) && value >= 0;
-}
-
 function isNullableString(value: unknown): value is string | null {
   return value === null || typeof value === "string";
 }
 
 function isReadJoin(value: unknown): boolean {
-  return value === null || isRecord(value)
+  return value === null || recordBag(value)
     && typeof value.into === "string" && typeof value.glue === "string"
     && (value.visualGlue === undefined || typeof value.visualGlue === "string");
 }
@@ -88,52 +80,52 @@ function isStrings(value: unknown): boolean {
 // so it stays readable and restorable and the other saved edits still load
 function keepCleanMarks(run: Record<string, unknown>): true {
   const clean = orderedMarks(cleanMarks(run.marks, false));
-  if (!isRecord(run.marks) || !sameMarks(clean, orderedMarks(run.marks as Marks))) run.marks = clean;
+  if (!recordBag(run.marks) || !sameMarks(clean, orderedMarks(run.marks as Marks))) run.marks = clean;
   return true;
 }
 
 function isRuns(value: unknown): boolean {
-  return Array.isArray(value) && value.every(run => isRecord(run) && typeof run.text === "string" && keepCleanMarks(run));
+  return Array.isArray(value) && value.every(run => recordBag(run) && typeof run.text === "string" && keepCleanMarks(run));
 }
 
 function isReadBeat(value: unknown): value is NativeReadBeat {
-  return isRecord(value)
+  return recordBag(value)
     && typeof value.id === "string"
     && typeof value.row === "string"
     && isRuns(value.narration)
     && isRuns(value.visual)
-    && isRecord(value.fields)
+    && recordBag(value.fields)
     && isReadJoin(value.joined);
 }
 
 function isCounts(value: unknown): boolean {
   return Array.isArray(value) && value.every(pair => Array.isArray(pair) && pair.length === 2
-    && typeof pair[0] === "string" && isRecord(pair[1])
-    && Number.isSafeInteger(pair[1].delta) && isNonNegativeInt(pair[1].wanted));
+    && typeof pair[0] === "string" && recordBag(pair[1])
+    && Number.isSafeInteger(pair[1].delta) && wholeNumber(pair[1].wanted));
 }
 
 function isOrderChange(value: unknown): boolean {
-  return value === undefined || isRecord(value) && isStrings(value.before) && isStrings(value.after);
+  return value === undefined || recordBag(value) && isStrings(value.before) && isStrings(value.after);
 }
 
 function isCellEffect(value: unknown): boolean {
-  return value === undefined || isRecord(value)
+  return value === undefined || recordBag(value)
     && isCounts(value.text) && isCounts(value.marks)
     && isOrderChange(value.order) && isOrderChange(value.markOrder)
     && isRuns(value.reading);
 }
 
 function isNoticeEffects(value: unknown): boolean {
-  return isRecord(value)
+  return recordBag(value)
     && isCellEffect(value.narration)
     && isCellEffect(value.visual)
     && (value.fields === undefined || Array.isArray(value.fields) && value.fields.every(pair =>
-      Array.isArray(pair) && pair.length === 2 && typeof pair[0] === "string" && isRecord(pair[1])))
-    && (value.join === undefined || isRecord(value.join) && isReadJoin(value.join.before) && isReadJoin(value.join.after));
+      Array.isArray(pair) && pair.length === 2 && typeof pair[0] === "string" && recordBag(pair[1])))
+    && (value.join === undefined || recordBag(value.join) && isReadJoin(value.join.before) && isReadJoin(value.join.after));
 }
 
 function isPeriods(value: unknown): value is NativeNoticePeriods {
-  return isRecord(value)
+  return recordBag(value)
     && (value.start === null || isReadBeat(value.start))
     && isNoticeEffects(value.settled)
     && (value.prefix === undefined || isNoticeEffects(value.prefix))
@@ -141,11 +133,11 @@ function isPeriods(value: unknown): value is NativeNoticePeriods {
 }
 
 function isEncodedPlacement(value: unknown, orderCount: number): boolean {
-  return isRecord(value)
+  return recordBag(value)
     && isNullableString(value.scene)
     && isNullableString(value.left)
     && isNullableString(value.right)
-    && isNonNegativeInt(value.order)
+    && wholeNumber(value.order)
     && value.order < orderCount;
 }
 
@@ -163,7 +155,7 @@ export function readNativeReplicaJournal(bytes: Uint8Array) {
   let parsed: unknown;
   try { parsed = JSON.parse(textDecoder.decode(bytes)); }
   catch { throw new TypeError("Invalid pending edits journal"); }
-  if (!isRecord(parsed) || !isNonNegativeInt(parsed.version) || parsed.version < 1) {
+  if (!recordBag(parsed) || !wholeNumber(parsed.version) || parsed.version < 1) {
     throw new TypeError("Invalid pending edits journal");
   }
   if (parsed.version !== NATIVE_PENDING_EDITS_SCHEMA_VERSION) {
@@ -171,14 +163,14 @@ export function readNativeReplicaJournal(bytes: Uint8Array) {
   }
   const { data, lastRestore, unconfirmed } = parsed;
   return {
-    lastRestore: isNonNegativeInt(lastRestore) ? lastRestore : 0,
+    lastRestore: wholeNumber(lastRestore) ? lastRestore : 0,
     unconfirmed: typeof unconfirmed === "boolean" ? unconfirmed : undefined,
     decodeEdits: () => decodeNativePendingEditsData(data)
   };
 }
 
 function decodeNativePendingEditsData(data: unknown): NativePendingEditsData {
-  if (!isRecord(data) || !isNonNegativeInt(data.through) || !Array.isArray(data.entries)) {
+  if (!recordBag(data) || !wholeNumber(data.through) || !Array.isArray(data.entries)) {
     throw new TypeError("Invalid pending edits journal");
   }
   if (data.orders !== undefined && (!Array.isArray(data.orders)
@@ -187,22 +179,22 @@ function decodeNativePendingEditsData(data: unknown): NativePendingEditsData {
   }
   const orderCount = Array.isArray(data.orders) ? data.orders.length : 0;
   for (const entry of data.entries) {
-    if (!isRecord(entry) || typeof entry.id !== "string" || !isNonNegativeInt(entry.first)
-      || !isNonNegativeInt(entry.last) || typeof entry.peer !== "boolean"
+    if (!recordBag(entry) || typeof entry.id !== "string" || !wholeNumber(entry.first)
+      || !wholeNumber(entry.last) || typeof entry.peer !== "boolean"
       || (entry.before !== null && !isReadBeat(entry.before))
-      || (entry.after !== null && (!isRecord(entry.after) || !isEncodedPlacement(entry.after["placement"], orderCount) || !isReadBeat(entry.after)))
+      || (entry.after !== null && (!recordBag(entry.after) || !isEncodedPlacement(entry.after["placement"], orderCount) || !isReadBeat(entry.after)))
       || (entry.landing !== null && !isReadBeat(entry.landing))
-      || (entry.split !== undefined && (!isRecord(entry.split) || typeof entry.split.parent !== "string"
-        || !isNonNegativeInt(entry.split.at)))
-      || (entry.created !== undefined && !isNonNegativeInt(entry.created))
-      || (entry.restored !== undefined && !isNonNegativeInt(entry.restored))
+      || (entry.split !== undefined && (!recordBag(entry.split) || typeof entry.split.parent !== "string"
+        || !wholeNumber(entry.split.at)))
+      || (entry.created !== undefined && !wholeNumber(entry.created))
+      || (entry.restored !== undefined && !wholeNumber(entry.restored))
       || (entry.landingId !== undefined && typeof entry.landingId !== "string")
       || (entry.heading !== undefined && entry.heading !== true)
       || (entry.periods !== undefined && !isPeriods(entry.periods))) {
       throw new TypeError("Invalid pending edits journal");
     }
   }
-  if (data.checkpoint !== undefined && (!isRecord(data.checkpoint) || !isNonNegativeInt(data.checkpoint.through)
+  if (data.checkpoint !== undefined && (!recordBag(data.checkpoint) || !wholeNumber(data.checkpoint.through)
     || !Array.isArray(data.checkpoint.beats)
     || data.checkpoint.beats.some(pair => !Array.isArray(pair) || pair.length !== 2
       || typeof pair[0] !== "string" || (pair[1] !== null && !isReadBeat(pair[1]))))) {
