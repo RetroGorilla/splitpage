@@ -43,8 +43,44 @@ export function parseShard(value) {
   return shard;
 }
 
-export function inShard(position, shard) {
-  return !shard || position % shard.total === shard.index - 1;
+// why: seconds per group from CI's TIME lines (Windows-only groups from the Windows run), so shards end together.
+export const GROUP_SECONDS = {
+  "inactive local tab suspension": 15,
+  "duplicate document id across tabs (DOC-CLAIMS)": 15,
+  "history: a raw v1 tree is left dormant, history starts fresh": 12,
+  "draft: clean tabs write nothing, even after idle": 9,
+  "draft: a third renderer crash offers Reload": 8,
+  "draft: ENOSPC pauses writes, one sticky toast, then resumes": 7,
+  "draft: moved file, quit asks again when the copy can't be kept (#496)": 7,
+  "open/save/conflict/save-as/export": 6,
+  "draft: session end keeps a copy of a clean tab whose file is gone (#492)": 5,
+  "close check: a tab close backing off for a cancelled quit stops holding its copy (#507)": 5,
+  "close check: a tab close backing off for a cancelled window close stops holding its copy (#507)": 5,
+  "close check: tabs moved out during a window close's check stay as they were, and the saved layout follows them (#509, #531)": 5,
+  "draft: renderer crash of a dirty file tab (F1F2-01)": 5,
+  "close check: a tab edited during a window close's copy wait is asked about again (#532)": 4,
+  "draft: crash-recovery of an untitled document": 4,
+  "open/boot/security": 4,
+  "gallery: a dropped video is copied beside the script and opens from there after a restart (#259)": 4,
+  "desktop PDF export: script, packing lists, shot list": 4,
+  "history: 3.0.0's v1-backup/ is deleted at launch, v2 history intact": 4,
+  "sharing a script": 50,
+  "native replica OS key store": 6
+};
+const OTHER_GROUP_SECONDS = 2.5;
+
+// why: longest first onto the lightest shard. Every shard computes the same split, so each group runs exactly once.
+export function shardPositions(groups, shard, windows) {
+  if (!shard) return new Set(groups.keys());
+  const seconds = groups.map(([name, , opts]) => (opts?.windowsOnly && !windows ? 0 : GROUP_SECONDS[name] ?? OTHER_GROUP_SECONDS));
+  const load = new Array(shard.total).fill(0);
+  const mine = new Set();
+  for (const position of [...seconds.keys()].sort((a, b) => seconds[b] - seconds[a] || a - b)) {
+    const lightest = load.indexOf(Math.min(...load));
+    load[lightest] += seconds[position];
+    if (lightest === shard.index - 1) mine.add(position);
+  }
+  return mine;
 }
 
 const IS_WINDOWS = process.platform === "win32";
@@ -2111,7 +2147,7 @@ async function caseEmptySpaceMenu(target, fixturesDir) {
     await cdp.send("Input.dispatchKeyEvent", { type: "keyUp", key: "Escape", code: "Escape", windowsVirtualKeyCode: 27 });
     await poll(cdp, "document.getElementById('cmdk').hidden", 5000);
   } finally {
-    if (app) { await teardown(app, tag); rmrf(app.userDataDir); }
+    if (app) { await teardown(app, tag, { expectForceKill: ENDS_DIRTY }); rmrf(app.userDataDir); }
   }
 }
 
@@ -6577,9 +6613,9 @@ async function caseSessionEndKeepsGoneFileCopy(target, fixturesDir) {
 
     app = await launchApp(target, { label: "session-end-gone-relaunch", userDataDir });
     await waitForRows(app.cdp, 20000);
+    // why: asked for one marker at a time, tabsHolding waits its whole timeout on the tab that holds the other one.
+    found = await tabsHolding(app, [markerB, marker], 8000);
     for (const [name, m] of [["the untitled tab's edit", markerB], ["the moved file's script", marker]]) {
-      closeHeld(found);
-      found = await tabsHolding(app, [m], 8000);
       const cdp = found[m] && found[m].cdp;
       record(tag + ": the relaunch brings back " + name + " as an unsaved copy", !!cdp && !!(await isDirty(cdp)), JSON.stringify(Object.keys(found)));
     }
@@ -7733,13 +7769,9 @@ function casePackageVariant(target) {
   }
 }
 
-async function runTargetSuite(target, groupFilter, shard) {
-  console.log(`\n==== target: ${target.name} (${target.exe})${target.hookFree ? " — hook-free groups only" : ""} ====`);
-  if (target.variant) casePackageVariant(target);
-  // why: main records paths through the native realpath, which expands 8.3 short names such as RUNNER~1.
-  const fixturesDir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-smoke-fixtures-")));
+export function smokeGroups(target, fixturesDir) {
   const hookFree = { hookFree: true };
-  const groups = [
+  return [
     ["open/boot/security", () => caseBootAndSecurity(target), hookFree],
     ["incomplete link warning", () => caseIncompleteLink(target, fixturesDir), hookFree],
     ["open/save/conflict/save-as/export", () => caseOpenSaveConflictExport(target, fixturesDir)],
@@ -7850,13 +7882,22 @@ async function runTargetSuite(target, groupFilter, shard) {
     ["teleprompter: voice relay to Present in Browser (fake listener)", () => caseTeleprompterVoiceRelay(target, fixturesDir)],
     ["window.close() canary (src grep)", () => caseWindowCloseCanary(), hookFree]
   ];
+}
+
+async function runTargetSuite(target, groupFilter, shard) {
+  console.log(`\n==== target: ${target.name} (${target.exe})${target.hookFree ? " — hook-free groups only" : ""} ====`);
+  if (target.variant) casePackageVariant(target);
+  // why: main records paths through the native realpath, which expands 8.3 short names such as RUNNER~1.
+  const fixturesDir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-smoke-fixtures-")));
+  const groups = smokeGroups(target, fixturesDir);
+  const mine = shardPositions(groups, shard, IS_WINDOWS);
   hookFreeRun = !!target.hookFree;
   try {
     groups.forEach(([name]) => groupNames.add(name));
     groupsRegistered += groups.length;
     for (const [position, [name, fn, opts]] of groups.entries()) {
       if (groupFilter && !name.toLowerCase().includes(groupFilter)) continue;
-      if (!inShard(position, shard)) continue;
+      if (!mine.has(position)) continue;
       groupsRun++;
       if (opts && opts.windowsOnly && !IS_WINDOWS) {
         groupsSkipped++;
@@ -7871,11 +7912,13 @@ async function runTargetSuite(target, groupFilter, shard) {
       groupsStarted++;
       currentGroup = target.name + ": " + name;
       const checksBefore = totalChecks;
+      const startedAt = Date.now();
       try {
         await fn();
       } catch (e) {
         record(target.name + ": " + name + " (group)", false, "uncaught exception: " + (e && e.message ? e.message : String(e)));
       }
+      console.log("TIME - " + ((Date.now() - startedAt) / 1000).toFixed(1) + " s - " + currentGroup);
       if (totalChecks === checksBefore) groupsWithoutChecks.push(currentGroup);
       currentGroup = null;
     }

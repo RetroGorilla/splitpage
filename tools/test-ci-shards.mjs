@@ -6,7 +6,7 @@ import { join, resolve } from "node:path";
 import { parse } from "yaml";
 import { REPO, listRepoFiles } from "./source-scan.mjs";
 import { loadGraph } from "./dep-report.mjs";
-import { inShard, parseShard } from "../desktop/test/smoke.mjs";
+import { GROUP_SECONDS, parseShard, shardPositions, smokeGroups } from "../desktop/test/smoke.mjs";
 import { assignShards, discover, rootTestNeedsChromium, unweightedFiles } from "./run-tests.mjs";
 
 const workflow = parse(readFileSync(join(REPO, ".github/workflows/ci.yml"), "utf8"));
@@ -27,8 +27,19 @@ assert.deepEqual(smoke.strategy.matrix.shard, Array.from({ length: smokeCount },
 assert.equal(smoke.strategy["fail-fast"], false);
 assert.equal(smoke.name, `Desktop smoke (\${{ matrix.shard }}/${smokeCount})`);
 assert.ok(smoke.steps.at(-1).run.includes(`--shard "\${{ matrix.shard }}/${smokeCount}"`));
-for (let position = 0; position < 200; position++) {
-  assert.equal(smoke.strategy.matrix.shard.filter((index) => inShard(position, { index, total: smokeCount })).length, 1);
+const groups = smokeGroups({ name: "dev" }, "");
+const names = groups.map(([name]) => name);
+assert.equal(new Set(names).size, names.length);
+assert.deepEqual(Object.keys(GROUP_SECONDS).filter((name) => !names.includes(name)), []);
+const everyPosition = [...groups.keys()];
+const added = [...groups, ["a group nobody has timed", () => {}]];
+for (const windows of [false, true]) {
+  assert.deepEqual([...shardPositions(groups, null, windows)], everyPosition);
+  for (const [list, total] of [[groups, smokeCount], [added, smokeCount], [groups, 2], [groups, 3], [groups, 7]]) {
+    const shards = Array.from({ length: total }, (_, index) => [...shardPositions(list, { index: index + 1, total }, windows)]);
+    assert.ok(shards.every((positions) => positions.length > 0));
+    assert.deepEqual(shards.flat().sort((a, b) => a - b), [...list.keys()]);
+  }
 }
 for (const bad of ["0/3", "4/3", "1", "", undefined]) assert.throws(() => parseShard(bad));
 assert.equal(smoke.if, "needs.changes.outputs.desktop == 'true' && needs.changes.outputs.tested != 'true'");
