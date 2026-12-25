@@ -12,13 +12,6 @@ import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 import { fakeDocument, fakeNotices } from "../fakes.ts";
 
-function deferred<T>() {
-  let resolve: (value: T) => void = () => {};
-  let reject: (reason: unknown) => void = () => {};
-  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
-  return { promise, resolve, reject };
-}
-
 const assets: ExportAssets = { shas: [], missing: [], picture: () => null };
 
 function harness(label: string) {
@@ -97,8 +90,8 @@ for (const stage of ["assets", "build", "failed assets"]) {
   test("export stopped during " + stage + " neither delivers nor reports through a replacement", async () => {
     const old = harness("old");
     const fresh = harness("fresh");
-    const entered = deferred<undefined>();
-    const gate = deferred<undefined>();
+    const entered = Promise.withResolvers<undefined>();
+    const gate = Promise.withResolvers<undefined>();
     let ports = old.ports;
     if (stage === "build") {
       const formats = createExportRegistry();
@@ -152,8 +145,8 @@ for (const route of ["file", "files zip"]) {
       const withFiles = route === "files zip" ? { scriptName: "script.splitpage" } : undefined;
       formats.register({ id: "txt", fileName: (base) => base + ".txt",
         build: async () => ({ data: "x", diagnostics: { imagesLeftOut: 2, cellsCut: 1 }, ...(withFiles && { withFiles }) }) });
-      const entered = deferred<undefined>();
-      const answer = deferred<boolean>();
+      const entered = Promise.withResolvers<undefined>();
+      const answer = Promise.withResolvers<boolean>();
       const save = async () => { entered.resolve(undefined); return answer.promise; };
       const unexpected = async (): Promise<boolean> => { throw new Error("the other save route was used"); };
       const mounted: LocalFileMenuControls = startLocalFileMenu({ ...h.ports, formats,
@@ -182,7 +175,7 @@ test("a retired conflict probe cannot reveal the replacement modal", async () =>
     '<button type="button" class="btn btn-accent" id="file-conflict-overwrite">Overwrite it</button>' +
     '</div>';
   const h = harness("old");
-  const probe = deferred<undefined>();
+  const probe = Promise.withResolvers<undefined>();
   const old: LocalFileMenuControls = startLocalFileMenu({ ...h.ports, merge: { offer: () => probe.promise, reset: () => {} } });
   old.showFileConflictView({ kind: "project", fileName: "old.md", current: { lastModified: 1 } });
   old.dispose();
@@ -225,8 +218,8 @@ test("the files export names the script its bytes were captured from, even when 
   const h = harness("live");
   const handle = { kind: "file" as const, name: "script.splitpage" };
   h.place.setHome("file", { handle, format: "splitpage", name: "script.splitpage" });
-  const entered = deferred<undefined>();
-  const gate = deferred<undefined>();
+  const entered = Promise.withResolvers<undefined>();
+  const gate = Promise.withResolvers<undefined>();
   const formats = createExportRegistry();
   formats.register({ id: "splitpage", fileName: (base) => base + " (with files).zip",
     build: async () => { entered.resolve(undefined); await gate.promise; return { data: "{}", withFiles: { scriptName: "script.splitpage" } }; } });

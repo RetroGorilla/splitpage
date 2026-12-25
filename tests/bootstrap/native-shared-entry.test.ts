@@ -67,14 +67,10 @@ test("native hydration consumes the revision already included in its first paint
 });
 
 async function nativeEntry(fixture: ReturnType<typeof entrySwitchFixture>) {
-  const opened: { value?: ReturnType<typeof openNativeEditor> } = {};
-  const result = await enterSharedSession(fixture.ports, (doc, failed) => {
-    opened.value = openNativeEditor(fixture.ports, doc, failed);
-    return opened.value.backend;
-  });
-  assert.deepEqual(result, { ok: true });
-  assert.ok(opened.value);
-  return opened.value.native;
+  const { outcome, opened } = await fixture.enterNative(fixture.ports);
+  assert.deepEqual(outcome, { ok: true });
+  assert.ok(opened);
+  return opened.native;
 }
 
 test("preflight refuses before selecting a backend and retry opens the native backend", async t => {
@@ -468,12 +464,8 @@ test("native unbind unsubscribes the duration repaint separately from editor inp
 
 test("leaving unsubscribes the bridge before the queued update and closes the native adapter", async () => {
   const fixture = entrySwitchFixture();
-  const captured: { value?: ReturnType<typeof openNativeEditor> } = {};
-  assert.deepEqual(await enterSharedSession(fixture.ports, (doc, failed) => {
-    captured.value = openNativeEditor(fixture.ports, doc, failed);
-    return captured.value.backend;
-  }), { ok: true });
-  const opened = captured.value;
+  const { outcome, opened } = await fixture.enterNative(fixture.ports);
+  assert.deepEqual(outcome, { ok: true });
   assert.ok(opened);
   const { native, backend } = opened, revision = backend.replica.revision();
   const at = native.commands.anchorText({ beat: "R1", cell: "narration" }, 0);
