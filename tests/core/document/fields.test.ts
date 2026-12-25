@@ -6,11 +6,11 @@ import {
   ROW_FIELDS,
   SCHEMA_VERSION,
   STATE_FIELDS,
-  STRATEGY_IDS,
-  missingStateFields
+  STRATEGY_IDS
 } from "../../../src/core/document/fields.ts";
 import type { StateField } from "../../../src/core/document/fields.ts";
 import { DEFAULT_WPM } from "../../../src/core/document/timing.ts";
+import { missingStateFields } from "../merge/missing-state-fields.ts";
 
 interface UndoGolden {
   notUndone: string[];
@@ -119,7 +119,7 @@ test("missingStateFields names the defaulted fields a document lacks", () => {
   assert.throws(() => missingStateFields("a string"), TypeError);
 });
 
-test("missingStateFields reads the table it is given, core's by default", () => {
+test("missingStateFields reads the table it is given, the merge table by default", () => {
   const probe: StateField = { key: "probe", def: () => 0, merge: "constant", undo: false };
   const plain: StateField = { key: "plain", merge: "constant", undo: false };
   const table = [...STATE_FIELDS, probe, plain];

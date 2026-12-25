@@ -5,9 +5,8 @@ import type { ChangeSet } from "../../session/change-set.ts";
 import { NO_UNDO_KEYS, STATE_FIELDS } from "../../../core/document/fields.ts";
 import { idMap } from "../../../core/document/id-map.ts";
 import { mergeCells } from "../../../core/merge/cells.ts";
-import { personIdRemap, personSurvives, repointOwners } from "../../../core/merge/lists.ts";
+import { LIST_MERGERS, personIdRemap, personSurvives, repointOwners } from "../../../core/merge/lists.ts";
 import type { ListMerger, PersonList, PersonSurvives } from "../../../core/merge/lists.ts";
-import { FIELD_LIST_MERGERS } from "../../../core/merge/state-fields.ts";
 import { deleteRange, sliceCell } from "../../../core/text/edits.ts";
 import { toHtml } from "../../../core/text/html.ts";
 import { commentIds, normalizeCell, sameMarks } from "../../../core/text/runs.ts";
@@ -264,7 +263,7 @@ export function diffStates(before: UndoDocument, after: UndoDocument, opts?: Dif
 }
 
 function listMergeFor(key: string): ListMerger | null {
-  return FIELD_LIST_MERGERS[key] || null;
+  return Object.prototype.hasOwnProperty.call(LIST_MERGERS, key) ? LIST_MERGERS[key] as ListMerger : null;
 }
 
 function resolveCell(runs: HtmlRunDecoder, live: unknown, step: { before: unknown; after: unknown }): { value: unknown } | null {

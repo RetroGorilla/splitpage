@@ -25,7 +25,6 @@
     {"label":"text-mine-changed","file":"src/core/merge/text-field.ts","find":"const mineChanged = mv !== bv && !sameCell(M.cell, O.cell);","replace":"const mineChanged = mv !== bv;"},
     {"label":"text-theirs-changed","file":"src/core/merge/text-field.ts","find":"const theirsChanged = tv !== bv && !sameCell(T.cell, O.cell);","replace":"const theirsChanged = tv !== bv;"},
     {"label":"text-result-mine","file":"src/core/merge/text-field.ts","find":": sameCell(r.cell, M.cell) ? { html: refitCell(mv, \"mine\", ctx), outcome: \"mine\" }","replace":": sameCell(r.cell, M.cell) ? { html: refitCell(mv, \"mine\", ctx), outcome: \"theirs\" }"},
-    {"label":"fields-merge-list","file":"src/core/merge/state-fields.ts","find":"if (LIST_MERGERS[f.key]) entry.mergeList = LIST_MERGERS[f.key];","replace":""},
     {"label":"title-both-changed-needs-theirs-unchanged","file":"src/core/merge/scalars.ts","find":"mine.title !== base.title && theirs.title === base.title","replace":"mine.title !== base.title || theirs.title === base.title"},
     {"label":"scalar-changed-side-or","file":"src/core/merge/scalars.ts","find":"t === base[f.key] && m !== base[f.key]","replace":"t === base[f.key] || m !== base[f.key]"},
     {"label":"max-plus-zero","file":"src/core/merge/scalars.ts","find":"(mine[key] || 0) as number) + 1","replace":"(mine[key] || 0) as number) + 0"},
