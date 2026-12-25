@@ -2409,8 +2409,6 @@ test("a pick answered after its page navigated away is not kept for the tab", as
   assert.equal(await picks.claim(picks.ticket(other.id), file, true, () => "free"), "free");
 });
 
-const saved = { test: process.env.SPLITPAGE_TEST, noUpdate: process.env.SPLITPAGE_NO_UPDATE_CHECK, userData: process.env.SPLITPAGE_USER_DATA };
-const restoreEnv = (name, value) => { if (value === undefined) delete process.env[name]; else process.env[name] = value; };
 const failures = [];
 test("several files handed over at once each open in a tab of their own", async (w) => {
   const rec = w.window();
@@ -2447,9 +2445,6 @@ for (const c of cases) {
     world.dispose();
   }
 }
-restoreEnv("SPLITPAGE_TEST", saved.test);
-restoreEnv("SPLITPAGE_NO_UPDATE_CHECK", saved.noUpdate);
-restoreEnv("SPLITPAGE_USER_DATA", saved.userData);
 
 if (failures.length) {
   console.log(`\n${failures.length} FAILED of ${cases.length}`);

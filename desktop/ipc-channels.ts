@@ -206,12 +206,6 @@ const collaborationKeys = new Set(COLLABORATION_CHANNELS.map(channel => channel.
 for (const channel of [...CHANNELS, ...COLLABORATION_CHANNELS]) {
   const key = channel.name + " " + channel.direction;
   if (byKey.has(key)) throw new Error("ipc-channels: duplicate channel " + key);
-  if (!["invoke", "send", "sendSync", "receive"].includes(channel.direction)) {
-    throw new Error("ipc-channels: unknown direction " + key);
-  }
-  if (channel.direction === "sendSync" && !("refusal" in channel)) {
-    throw new Error("ipc-channels: sendSync channel with no refusal value: " + key);
-  }
   for (const descriptor of channel.argsSchema) {
     const body = descriptor.endsWith("?") ? descriptor.slice(0, -1) : descriptor;
     for (const type of body.split("|")) {

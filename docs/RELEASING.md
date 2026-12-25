@@ -80,8 +80,8 @@ binary that no x64 PC could start: IExpress stamps the architecture of the
 `iexpress.exe` that built it.
 
 `verify-dist.mjs` also fails a package whose `resources/splitpage/index.html`
-exposes a test hook outside the release list in `tools/release-hooks.mjs`, so
-a test build cannot be published by mistake.
+exposes a test hook (as `tools/release-hooks.mjs` finds them), so a test build
+cannot be published by mistake.
 
 ### The packaged smoke at a release gate
 
@@ -95,8 +95,8 @@ the packaged check runs twice (Adam, on #974):
   built by `release.yml`, and `verify-dist.mjs` refuses it.
 - **The release package, the hook-free groups.** `desktop/test/smoke.mjs`
   runs the groups marked `hookFree` against `dist/win-unpacked/` and
-  `dist/win-arm64-unpacked/`, checks that their `index.html` exposes no hook
-  outside the release list, and lists every other group as a skip.
+  `dist/win-arm64-unpacked/`, checks that their `index.html` exposes no hook,
+  and lists every other group as a skip.
 
 The commands, and the rebuild of the dev target that follows `dist:win`, are
 in [WINDOWS-CHECKS.md, Before you start](WINDOWS-CHECKS.md#before-you-start).
@@ -119,7 +119,7 @@ Since the tabs build, the title-bar tab strip (`desktop/tabstrip/`: `index.html`
 `stage.mjs`, and `main.ts` resolves that same path (vs. `__dirname/tabstrip`
 in dev) so both layouts serve identical files under the same allowlist. Run
 `npm ci` followed by `npm run fetch-electron` in `desktop/` to fetch the
-machine's dev Electron (see HANDOFF.md §2). The script detects native ARM64
+machine's dev Electron. The script detects native ARM64
 on Windows even under x64 Node emulation, so dev smoke runs, including the
 tabs cases, use native Electron. Explicit `npm_config_arch` or `ELECTRON_ARCH`
 overrides detection, in that order; unknown values fail.
