@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { bootApp, closeApp } from "./_app-boot.mjs";
+import { bootApp, closeApp, until } from "./_app-boot.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { adoptReplacement, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
@@ -14,11 +14,6 @@ after(closeApp);
 
 const hook = window.__sharedTest;
 const find = selector => document.querySelector(selector);
-
-async function until(predicate, message) {
-  for (let turn = 0; turn < 200 && !predicate(); turn++) await new Promise(resolve => setTimeout(resolve, 5));
-  assert.ok(predicate(), message);
-}
 
 const image = { sha256: "a".repeat(64), mime: "image/png", bytes: 3, width: 1, height: 1 };
 

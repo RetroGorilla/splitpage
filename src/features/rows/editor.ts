@@ -89,11 +89,7 @@ export function mountRowsEditor(mount: RowsEditorMount): RowsEditor {
   }
 
   function copyEffect(e: DragEvent): void {
-    try {
-      if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
-    } catch {
-      return;
-    }
+    if (e.dataTransfer) e.dataTransfer.dropEffect = "copy";
   }
 
   function onClick(e: Event): void {

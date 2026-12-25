@@ -2,13 +2,12 @@ import type { TargetPorts } from "./ports.ts";
 import { targetLengthOf } from "../../core/document/timing.ts";
 import { formatDuration } from "../../core/production/timing.ts";
 import { onRundownPaint, rundownLayout } from "./rundown.ts";
+import { tenth } from "./ticks.ts";
 import { targetLengthCommand, targetLengthSetting } from "../../application/commands/document-settings.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 
 let ports: TargetPorts | null = null;
 
-
-function tenth(v: number) { return Math.round(v * 10) / 10; }
 
 export function targetOverlayParts(total: number, target: number | null, scale: number | ((seconds: number) => number)) {
   const at = typeof scale === "function" ? scale : scale > 0 ? function (s: number) { return s * scale; } : null;

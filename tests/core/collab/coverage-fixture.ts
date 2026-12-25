@@ -355,24 +355,5 @@ export const flowOperationCoverage = [
     ["middle of destination beat or heading", ["split"]],
     ["retained row paragraph flags at insertion boundaries", ["scalar"]],
     ["before/after/empty affinity and derived anchors; empty/duplicate/missing guards", []]
-  ]],
-  ["startBeat", "known-unused", "split,segment-create", [
-    ["middle split", ["split"]],
-    ["end creates a blank", ["segment-create"]],
-    ["start/empty/non-beat/missing guards", []]
-  ]],
-  ["moveBeats", "known-unused", "segment-move,split,scalar,heading-remove | move-in-shared-session", [
-    ["move whole source segments before/after destination", ["segment-move"]],
-    ["middle of destination beat or heading", ["split"]],
-    ["retained source/follower/destination flags and moved-row normalization", ["scalar"]],
-    ["source scene loses its last anchor", ["heading-remove"]],
-    ["source occupies part of segment", ["move-in-shared-session"]],
-    ["empty-beat affinity / derived anchors / missing/self/nonconsecutive guards", []]
-  ]],
-  ["replaceAll", "known-unused", "text-insert,text-delete,heading-remove,scalar", [
-    ["replace narration matches, keeping all rows including emptied ones", ["text-insert", "text-delete"]],
-    ["replace a match inside one heading with an empty name", ["heading-remove"]],
-    ["empty heading protects its first surviving paragraph", ["scalar"]],
-    ["reverse matches / no matches/refusal", []]
   ]]
 ] as const;

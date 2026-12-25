@@ -89,6 +89,13 @@ function pastePlain(target, text) {
   return event.defaultPrevented;
 }
 
+function openLink(wrap) {
+  wrap.querySelector('[data-cmd="link"]').click();
+  const input = wrap.querySelector(".link-popover input");
+  assert.equal(document.activeElement === input, true);
+  return input;
+}
+
 function nativeBytes(doc, command) {
   const native = openNativeSession({ kind: "document", document: doc, conversion: {
     cells: scriptCellOf, creation: doc.docId, at: "2026-11-20", by: "Writer"
@@ -376,21 +383,21 @@ async function rejoinedWriter(t) {
   assert.equal(pastePlain(root(), "here"), true);
   const before = [["abc / dhereef", visuals]];
   assert.deepEqual(rows(), before);
-  return { view, id, rows, before, visuals, show };
-}
-
-test("Writer: multiline paste across a rejoin restores the backwards selection in one Undo", async t => {
-  const { view, id, rows, before, visuals } = await rejoinedWriter(t);
-  view.caret(id, 9, 1);
-  assert.equal(pastePlain(root(), "one\r\n\r\ntwo"), true);
-  const last = hook.read().app.rows.at(-1).id;
-  const after = [["aone", visuals], ["tworeef", ""]];
   async function check(expected, selection) {
     await Promise.resolve();
     assert.deepEqual(rows(), expected);
     assert.deepEqual(hook.read().peer, hook.read().app);
     assert.deepEqual(view.at(), selection);
   }
+  return { view, id, rows, before, visuals, show, check };
+}
+
+test("Writer: multiline paste across a rejoin restores the backwards selection in one Undo", async t => {
+  const { view, id, before, visuals, check } = await rejoinedWriter(t);
+  view.caret(id, 9, 1);
+  assert.equal(pastePlain(root(), "one\r\n\r\ntwo"), true);
+  const last = hook.read().app.rows.at(-1).id;
+  const after = [["aone", visuals], ["tworeef", ""]];
   await check(after, [last, 3, 3]);
   assert.equal(press(root(), "z"), true);
   await check(before, [id, 9, 1]);
@@ -400,18 +407,12 @@ test("Writer: multiline paste across a rejoin restores the backwards selection i
 
 for (const [from, to] of [[0, 1], [9, 1], [9, 13]]) {
   test("Writer: assigning another Visual after a rejoin restores the directed selection " + from + " to " + to, async t => {
-    const { view, id, rows, before, visuals } = await rejoinedWriter(t);
+    const { view, id, before, visuals, check } = await rejoinedWriter(t);
     view.caret(id, from, to);
     assignWriterVisual("Again");
     const created = hook.read().app.rows.find(row => row.visualText === "Again").id;
     const after = from === 0 ? [["a", "Again"], ["bc / dhereef", visuals]] :
       to === 1 ? [["a", visuals], ["bc / dhe", "Again"], ["reef", ""]] : [["abc / dhe", visuals], ["reef", "Again"]];
-    async function check(expected, selection) {
-      await Promise.resolve();
-      assert.deepEqual(rows(), expected);
-      assert.deepEqual(hook.read().peer, hook.read().app);
-      assert.deepEqual(view.at(), selection);
-    }
     await check(after, [created, 0, Math.abs(to - from)]);
     root().focus();
     assert.equal(press(root(), "z"), true);
@@ -1637,9 +1638,7 @@ for (const unjoin of [true, false]) test("Split: a link in a later Visual checks
   visual().focus();
   setCellSelection(visual(), 9, 11);
   const wrap = visual().closest(".field-wrap");
-  wrap.querySelector('[data-cmd="link"]').click();
-  const input = wrap.querySelector(".link-popover input");
-  assert.equal(document.activeElement === input, true);
+  const input = openLink(wrap);
   input.value = "example.org/script";
   if (unjoin) assert.equal(hook.nativePeer.unjoin("r2").kind, "written");
   await flushed();
@@ -1673,9 +1672,7 @@ test("Split: links across a joined Visual retain the line break", async t => {
   visual().focus();
   setCellSelection(visual(), 4, 11);
   const wrap = visual().closest(".field-wrap");
-  wrap.querySelector('[data-cmd="link"]').click();
-  const input = wrap.querySelector(".link-popover input");
-  assert.equal(document.activeElement === input, true);
+  const input = openLink(wrap);
   input.value = "example.org/script";
   assert.equal(press(input, "Enter", { ctrlKey: false }), true);
   await flushed();
@@ -1744,9 +1741,7 @@ for (const [name, kind] of Object.entries(views)) {
     const start = posToDom(kind.host("r1"), 9), end = posToDom(kind.host("r1"), 11);
     document.getSelection().setBaseAndExtent(end.node, end.offset, start.node, start.offset);
     const wrap = name === "Writer" ? document.querySelector(".writer-bar") : kind.surface().closest(".field-wrap");
-    wrap.querySelector('[data-cmd="link"]').click();
-    const input = wrap.querySelector(".link-popover input");
-    assert.equal(document.activeElement === input, true);
+    const input = openLink(wrap);
     input.value = "example.org/script";
     const prefix = action === "prefix" ? "Now " : "";
     if (prefix) assert.equal(hook.nativePeer.type("r1", 0, prefix).kind, "written");
@@ -1795,9 +1790,7 @@ for (const [name, kind] of Object.entries(views)) {
     assert.equal(app(), original);
     kind.caret(view, "r1", 4, end);
     const wrap = name === "Writer" ? document.querySelector(".writer-bar") : kind.surface().closest(".field-wrap");
-    wrap.querySelector('[data-cmd="link"]').click();
-    const input = wrap.querySelector(".link-popover input");
-    assert.equal(document.activeElement === input, true);
+    const input = openLink(wrap);
     input.value = "example.org/script";
     assert.equal(press(input, "Enter", { ctrlKey: false }), true);
     await flushed();
@@ -1825,9 +1818,7 @@ for (const [name, kind] of Object.entries(views)) {
     const view = kind.open(t);
     kind.caret(view, "r1", 4, 11);
     const wrap = name === "Writer" ? document.querySelector(".writer-bar") : kind.surface().closest(".field-wrap");
-    wrap.querySelector('[data-cmd="link"]').click();
-    const input = wrap.querySelector(".link-popover input");
-    assert.equal(document.activeElement === input, true);
+    const input = openLink(wrap);
     input.value = "example.org/script";
     if (action === "prefix") assert.equal(hook.nativePeer.type("r1", 0, "Now ").kind, "written");
     if (action === "unjoin") assert.equal(hook.nativePeer.unjoin("r2").kind, "written");

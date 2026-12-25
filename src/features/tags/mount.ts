@@ -1,6 +1,6 @@
 import type { ButtonActions } from "../../application/actions.ts";
 import type { RecordCommandRun } from "../../application/commands/shared-records.ts";
-import { jumpBehavior } from "../common/motion.ts";
+import { jumpBehavior, restartAnimation } from "../common/motion.ts";
 import { createViewLifetime } from "../common/view-lifetime.ts";
 import { prepContext } from "./outline.ts";
 
@@ -440,9 +440,7 @@ export function mountTags(mount: { window: Window; ports: TagsPorts }): TagsRout
           const card = doc.querySelector<HTMLElement>('.tag-entity[data-key="' + ports.cssAttr(key) + '"]');
           if (card) {
             card.scrollIntoView({ behavior: jumpBehavior(realm), block: "center" });
-            card.classList.remove("flash");
-            void card.offsetWidth;
-            card.classList.add("flash");
+            restartAnimation(card, "flash");
           }
         }, 30);
         timers.add(timer);

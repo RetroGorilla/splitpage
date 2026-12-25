@@ -175,6 +175,14 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
     }
     if (restoreFocus && returnTo?.isConnected && !motion) returnTo.focus();
   }
+  function addScene(beatId: string) {
+    return (name: string, focus: boolean): void => {
+      const created = ports.ids.id("section");
+      ports.edits.run(addSceneCommand(beatId, created, name));
+      if (focus) header(created)?.querySelector<HTMLButtonElement>(".section-name")?.focus();
+    };
+  }
+
   function nameAt(parent: Element, sceneId: string | null, beatId: string, value: string, save: (name: string, focus: boolean) => void, stay = false): void {
     if (!parent.isConnected) return;
     cancelName();
@@ -313,22 +321,14 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
       beat?.querySelector<HTMLElement>(".row-more")?.focus();
       const existing = sceneBeforeBeat(state, row.id);
       if (existing) { const parent = header(existing.id); if (parent) rename(existing.id, parent); return; }
-      nameAt(beat ?? add.parentElement ?? add, null, row.id, "", (name, focus) => {
-        const created = ports.ids.id("section");
-        ports.edits.run(addSceneCommand(row.id, created, name));
-        if (focus) header(created)?.querySelector<HTMLButtonElement>(".section-name")?.focus();
-      });
+      nameAt(beat ?? add.parentElement ?? add, null, row.id, "", addScene(row.id));
       return;
     }
     if (action === "name-automatic" && divider) {
       const automatic = ports.document.numbering().scenes.find(scene => scene.id === null);
       const first = automatic && state.rows[automatic.start];
       if (!first) return;
-      nameAt(divider, null, first.id, "", (name, focus) => {
-        const created = ports.ids.id("section");
-        ports.edits.run(addSceneCommand(first.id, created, name));
-        if (focus) header(created)?.querySelector<HTMLButtonElement>(".section-name")?.focus();
-      });
+      nameAt(divider, null, first.id, "", addScene(first.id));
       return;
     }
     if (!id || !divider) return;

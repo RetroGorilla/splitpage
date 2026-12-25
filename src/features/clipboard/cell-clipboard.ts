@@ -1,5 +1,6 @@
 import type { CellClipboardPorts } from "./ports.ts";
-import type { Attachment, AttachedCount, BrollScope, ClipboardPorts, OtherFileAttachment, PasteRequest, Pasted, TextRange, VideoFileAttachment } from "../../application/commands/clipboard.ts";
+import { htmlWithoutSpots } from "../common/dom.ts";
+import type { Attachment, AttachedCount, BrollScope, ClipboardPorts, OtherFileAttachment, PasteRequest, Pasted, VideoFileAttachment } from "../../application/commands/clipboard.ts";
 import { ATTACHABLE_FILE, VIDEO_FILE_EXT } from "../../../shared/video-path.ts";
 import type { CellInput, NormalizeOptions, Run } from "../../core/text/runs.ts";
 import type { VideoFiles, VideoPosterFrame } from "../../application/media/video-files.ts";
@@ -51,7 +52,6 @@ import { isSelectionField } from "../../core/text/selection.ts";
 import { autoLinkCell } from "../../core/text/links.ts";
 import { toHtml } from "../../core/text/html.ts";
 import {
-  attachToGallery,
   cutCommand,
   freshBrollIds as freshIds,
   pasteCommand,
@@ -59,8 +59,6 @@ import {
 } from "../../application/commands/clipboard.ts";
 import { safeHref } from "../../core/document/text-policy.ts";
 import { normalizeVideoLink } from "../../core/document/gallery.ts";
-
-export { attachToGallery };
 
 const CUT_ATTR = "data-splitpage-cut";
 
@@ -310,9 +308,7 @@ export function visualPasteComments(html: string, runs: readonly Run[], rowId: s
 }
 
 function liveCellHtml(cellEl: Element) {
-  let html = cellEl.innerHTML;
-  if (html.indexOf("\u200B") !== -1) html = html.replace(/\u200B/g, "");
-  return (ports as CellClipboardPorts).text.storedHtmlFromDom(html);
+  return (ports as CellClipboardPorts).text.storedHtmlFromDom(htmlWithoutSpots(cellEl));
 }
 
 function outsideSelection(cellEl: Element) {
@@ -368,10 +364,6 @@ function cutShown(cellEl: Element) {
   (ports as CellClipboardPorts).cells.close(cellEl, storedField(open.rowId, open.field), caretOf(cut.report().caret));
 }
 
-function pasteRequest(rowId: PasteRequest["rowId"], field: PasteRequest["field"], range: TextRange | null, pasted: Pasted | null, got: Pick<PasteRequest, "fromCut" | "comments">, attach: Attachment[]): PasteRequest {
-  return { rowId: rowId, field: field, range: range, pasted: pasted, fromCut: got.fromCut, comments: got.comments, attach: attach };
-}
-
 export function pasteIntoCell(cellEl: Element, html: unknown, text: unknown, extra?: ClipboardMediaInput | null, cleanLinks = true) {
   return (ports as CellClipboardPorts).paintGuard.whileShown(function () { return pasteShown(cellEl, html, text, extra, cleanLinks); });
 }
@@ -389,7 +381,7 @@ function pasteShown(cellEl: Element, html: unknown, text: unknown, extra?: Clipb
   if (!cellLength(got.cell)) {
     if (!attach.length || result.rowIndex === -1) return result;
     (ports as CellClipboardPorts).undo.breakCoalescing();
-    const gallery = pasteCommand(pasteRequest(rowId, field, null, null, got, attach), clipboardPorts());
+    const gallery = pasteCommand({ rowId: rowId, field: field, range: null, pasted: null, fromCut: got.fromCut, comments: got.comments, attach: attach }, clipboardPorts());
     const galleryOutcome = (ports as CellClipboardPorts).edits.run(gallery.command);
     if (galleryOutcome.kind === "failed") throw galleryOutcome.error;
     result.attached = gallery.report().attached;
@@ -406,7 +398,7 @@ function pasteShown(cellEl: Element, html: unknown, text: unknown, extra?: Clipb
   const named = (ports as CellClipboardPorts).document.read(function (doc) { return doc ? pastedTagWords(got.cell, doc.productionTags, taken) : got.cell; });
   const piece = inheritOpenedTags(cellEl, open.sel, named);
   const pasted: Pasted = got.text !== null && piece === got.cell ? { kind: "text", text: got.text, runs: piece.some(run => run.marks.href) ? piece : undefined } : { kind: "cell", runs: piece, lines: got.lines ?? undefined };
-  const paste = pasteCommand(pasteRequest(rowId, field, open.sel, pasted, got, attach), clipboardPorts());
+  const paste = pasteCommand({ rowId: rowId, field: field, range: open.sel, pasted: pasted, fromCut: got.fromCut, comments: got.comments, attach: attach }, clipboardPorts());
   const outcome = (ports as CellClipboardPorts).edits.run(paste.command);
   if (outcome.kind === "failed") throw outcome.error;
   if (outcome.kind === "rejected") {

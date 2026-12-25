@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { jsdomWindow } from "../editing/jsdom.mjs";
-import { startProductionTags, findOrAddPerson, registerProductionTag, scheduleProductionRefresh, scheduleUntaggedScan, tagsInField, onTagged, announceTagged, tagEveryMention, tagOneOccurrence, changeTagOccurrence, healTagRegistry } from "../../../src/features/tags/production-tags.ts";
+import { startProductionTags, findOrAddPerson, registerProductionTag, scheduleProductionRefresh, scheduleUntaggedScan, onTagged, announceTagged, tagEveryMention, tagOneOccurrence, changeTagOccurrence, healTagRegistry } from "../../../src/features/tags/production-tags.ts";
 import { createRichText } from "../../../src/adapters/richtext/richtext.ts";
 import { changeSet } from "../../../src/application/session/change-set.ts";
 import { createSessionCapabilities } from "../../../src/application/session/capabilities.ts";
@@ -117,7 +117,6 @@ test("production tags mount with fake ports and keep reader identity, edit comma
   const mounted = startProductionTags(h.ports);
   try {
     assert.equal(document.querySelectorAll("#tag-icon-style").length, 1);
-    assert.equal(tagsInField, h.ports.text.productionReaders.tagsInField);
     scheduleProductionRefresh();
     scheduleUntaggedScan();
     assert.deepEqual(h.jobs, ["production", "untagged"]);
@@ -173,7 +172,6 @@ test("a failed timer cancellation still clears injected ports and disconnects re
   const mounted = startProductionTags({ ...h.ports, refresh: { ...h.ports.refresh, cancel: () => { throw failure; } } });
   assert.throws(() => mounted.dispose(), (error) => error === failure);
   assert.equal(document.getElementById("tag-icon-style"), null);
-  assert.equal(tagsInField, null);
   assert.doesNotThrow(() => mounted.refresh(new Set(["untagged"])));
   assert.doesNotThrow(() => mounted.dispose());
 });
@@ -231,7 +229,6 @@ for (const remount of [false, true]) {
       current = null;
       first.dispose();
       const afterDispose = reads;
-      assert.equal(tagsInField, null);
       assert.equal(highlights.has("splitpage-untagged"), false);
       assert.equal(clock.armed(), 0);
       if (remount) {

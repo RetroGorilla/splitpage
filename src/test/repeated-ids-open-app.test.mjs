@@ -46,14 +46,7 @@ test("a file with repeated ids opens on the native editor without a write, and s
   assert.equal(writes.length, 0);
   assert.ok(!unsavedChanges(), "not marked edited");
   assert.equal(currentDocument().people.length, 2);
-  document.querySelector("#rows .cell-editable[data-field=\"audioText\"]").focus();
-  const cell = document.activeElement;
-  setCellSelection(cell, 0, 0);
-  const range = document.getSelection().getRangeAt(0).cloneRange();
-  const typed = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: "Z" });
-  Object.defineProperty(typed, "getTargetRanges", { value: () => [range] });
-  cell.dispatchEvent(typed);
-  settleBeforeCapture();
+  typeZ();
   assert.ok(unsavedChanges(), "the edit marks it edited");
   assert.equal(currentDocument().rows[0].audioText, "Zone");
   const saved = buildSplitpageFile(exportDocumentOf(currentDocument()));

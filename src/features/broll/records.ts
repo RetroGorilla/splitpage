@@ -5,11 +5,9 @@ import { rewriteCellsCommand } from "../../application/commands/document-edit.ts
 import type { CellRewrite } from "../../application/commands/document-edit.ts";
 import { brollSeedOf } from "../../application/production/broll-records.ts";
 import type { DocumentView } from "../../application/session/document-session.ts";
-import { BROLL_CLOSERS, BROLL_MARKER_RE, BROLL_NAME_MAX, BROLL_STATUS_IDS, brollMarkerOffset } from "../../core/document/broll.ts";
-import type { BrollStatusId } from "../../core/document/broll.ts";
+import { BROLL_CLOSERS, BROLL_MARKER_RE, BROLL_NAME_MAX, brollMarkerOffset } from "../../core/document/broll.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
-import { normalizeTagName } from "../../core/document/tags.ts";
-import { brollEntries as readBrollEntries, brollFullName, brollMarkerLines, brollNameJoins, brollSortedForList, inlineBrollNames } from "../../core/production/broll.ts";
+import { brollEntries as readBrollEntries, brollFullName, brollMarkerLines, brollNameJoins, inlineBrollNames } from "../../core/production/broll.ts";
 import type { BrollEntry } from "../../core/production/broll.ts";
 import { renameBrollCell } from "../../core/production/broll-rename.ts";
 import { replaceWithBrollKey } from "../../core/text/edits.ts";
@@ -19,29 +17,6 @@ import { isInsideTagOrLink } from "../common/dom.ts";
 import { createShotLines } from "./shot-lines.ts";
 import type { ShotLineWords } from "./shot-lines.ts";
 import type { BrollRecordsMount, BrollRecordsPorts } from "./ports.ts";
-
-interface BrollStatusLook {
-  readonly id: BrollStatusId;
-  readonly label: string;
-  readonly color: string;
-}
-
-const BROLL_STATUS_LOOKS: Record<BrollStatusId, { readonly label: string; readonly color: string }> = {
-  unshot: { label: "To film", color: "var(--text-dim)" },
-  shot: { label: "Filmed", color: "var(--ok)" }
-};
-
-export const BROLL_STATUSES: readonly BrollStatusLook[] = BROLL_STATUS_IDS.map(function (id) {
-  const look = BROLL_STATUS_LOOKS[id];
-  return { id: id, label: look.label, color: look.color };
-});
-
-export function brollStatus(id: unknown): BrollStatusLook | null {
-  for (let i = 0; i < BROLL_STATUSES.length; i++) {
-    if (BROLL_STATUSES[i]?.id === id) return BROLL_STATUSES[i] ?? null;
-  }
-  return null;
-}
 
 export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount {
   ports.anchoring.reset();
@@ -110,18 +85,6 @@ export function createBrollRecords(ports: BrollRecordsPorts): BrollRecordsMount 
     addBrollProp: function (shotId, rawName) {
       return ports.shared.native?.()?.addShotProp(shotId, rawName)
         ?? recordCommandRun(ports.edits, addShotPropCommand(shotId, rawName));
-    },
-    brollShotsByProp: function () {
-      const out: Record<string, string[]> = Object.create(null);
-      if (!ports.document.current()?.brollShots) return out;
-      brollSortedForList(brollEntries()).forEach(function (e) {
-        e.props.forEach(function (p) {
-          const k = "prop " + normalizeTagName(p.name);
-          if (!out[k]) out[k] = [];
-          out[k].push((e.shotNumber ? e.shotNumber + " " : "") + (e.name || "Untitled shot"));
-        });
-      });
-      return out;
     },
     maybeCaptureBroll: function (e, cellEl) {
       if (e.inputType !== "insertText" || !e.data) return;

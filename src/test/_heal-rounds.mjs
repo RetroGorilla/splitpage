@@ -75,5 +75,9 @@ export function seededHealRounds(seed, rounds) {
     if (productionIndex().entries(currentDocument()).some((e, i) => handed[i] && handed[i].key === e.key && handed[i].id !== e.id)) idsMoved++;
     check(handed, handedIds, label + " second heal");
   }
-  return { healedRounds, retitledRounds, idsMoved, refusedRounds, reorderedHeals };
+  assert.ok(healedRounds >= 30, "only " + healedRounds + " rounds healed anything");
+  assert.ok(retitledRounds >= 10, "only " + retitledRounds + " rounds retitled a cue");
+  assert.ok(idsMoved >= 10, "only " + idsMoved + " second heals gave an entry a new id");
+  assert.ok(refusedRounds >= 30, "only " + refusedRounds + " rounds kept a name the registry refuses");
+  assert.ok(reorderedHeals >= 30, "only " + reorderedHeals + " heals moved a refused name after the names they took in");
 }

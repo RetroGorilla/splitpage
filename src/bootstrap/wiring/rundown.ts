@@ -4,7 +4,6 @@ import { text as portText } from "./ports/text.ts";
 import { actions as portActions } from "./ports/actions.ts";
 import { changes as portChanges } from "./ports/preferences.ts";
 import { edits as portEdits } from "./ports/editing.ts";
-import { notices as portNotices } from "./ports/effects.ts";
 import { screen as portScreen } from "./ports/screen.ts";
 import { nativeDocumentSetting } from "./ports/shared-commands.ts";
 import { workspaceScopePort } from "./ports/workspace.ts";
@@ -46,7 +45,6 @@ export function mountTargetFeature(): TargetMount {
     const ports: TargetPorts = {
       document: portDocument,
       edits: portEdits,
-      notices: portNotices,
       documentSetting: nativeDocumentSetting
     };
     const mounted: TargetMount = mountTarget(ports);

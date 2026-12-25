@@ -20,6 +20,7 @@ import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
 import { createFlowVisualBox } from "./flow-visual-box.ts";
 import { createFindReturn } from "./find-return.ts";
 import { ensureCaretSpots } from "../common/dom.ts";
+import { restartAnimation } from "../common/motion.ts";
 import { clipboardContent, clipboardEndsInBlock, clipboardInlineSpaces, layoutClipboardBlocks } from "../common/clipboard-blocks.ts";
 import { tidyClipboardHtml } from "../common/clipboard-html.ts";
 import { inheritOpenedTags } from "../common/clipboard-tags.ts";
@@ -283,9 +284,7 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
           caret(row.id, offset);
           const anchor = root.querySelector<HTMLElement>('.wr-beat[data-id="' + CSS.escape(row.id) + '"] .cmt-anchor[data-cmt="' + CSS.escape(id) + '"]');
           if (anchor) {
-            anchor.classList.remove("flash");
-            void anchor.offsetWidth;
-            anchor.classList.add("flash");
+            restartAnimation(anchor, "flash");
           }
           return;
         }

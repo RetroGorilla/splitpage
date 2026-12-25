@@ -2,6 +2,7 @@ import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
 import { clipboardEndsInBlock, layoutClipboardBlocks, withoutBlockEnd } from "../common/clipboard-blocks.ts";
 import { tidyClipboardHtml } from "../common/clipboard-html.ts";
 import { isDraftBox } from "./cell-page.ts";
+import { htmlWithoutSpots } from "../common/dom.ts";
 import { clamp, clampRange, deleteRange, insertCell, insertOnOwnLines, insertText, markThroughout, setMark } from "../../core/text/edits.ts";
 import type { PasteLines } from "../../core/text/edits.ts";
 import { toHtml } from "../../core/text/html.ts";
@@ -178,9 +179,7 @@ const timers = new Map<Element, ReturnType<typeof setTimeout>>();
 let composing = new WeakSet<Element>();
 
 function boxHtml(box: Element) {
-  let html = box.innerHTML;
-  if (html.indexOf("\u200B") !== -1) html = html.replace(/\u200B/g, "");
-  return (ports as DraftEditPorts).text.storedHtmlFromDom(html);
+  return (ports as DraftEditPorts).text.storedHtmlFromDom(htmlWithoutSpots(box));
 }
 
 function snapshot(box: Element) {

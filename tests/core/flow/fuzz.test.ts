@@ -9,8 +9,8 @@ import { cellLength, projection } from "../../../src/core/text/runs.ts";
 import { beatOffsets, seededDocument } from "./operation-cases.ts";
 import {
   backspaceAt, beatPos, caretAt, comparePos, deleteForwardAt, enterAt, enterInHeading, flowOf, headingPos, insertBeats,
-  joinWithPrevious, lineBreakAt, moveBeats, pasteText, replaceMatch, replaceRange,
-  selectionToOwnBeat, setMarkAcross, startBeat, startParagraph, typeWithMarks
+  joinWithPrevious, lineBreakAt, pasteText, replaceMatch, replaceRange,
+  selectionToOwnBeat, setMarkAcross, startParagraph, typeWithMarks
 } from "../../../src/core/flow/flow.ts";
 import type { FlowDoc, FlowOutcome, FlowPorts, FlowPos, FlowRow } from "../../../src/core/flow/flow.ts";
 import { standaloneFlowCommand } from "../../../src/application/commands/flow.ts";
@@ -57,11 +57,11 @@ function content(value: unknown): unknown {
 
 const offsets = (row: FlowRow) => beatOffsets(row, cells);
 
-test("seeded flow: 240 documents × 16 operations preserve structure, outside text and real session undo", t => {
+test("seeded flow: 240 documents × 14 operations preserve structure, outside text and real session undo", t => {
   const started = performance.now();
   let cases = 0;
   for (let seed = 1; seed <= 240; seed++) {
-    for (let operation = 0; operation < 16; operation++) {
+    for (let operation = 0; operation < 14; operation++) {
       try {
         const { doc, pick, ports } = fixture(seed);
         const a = pick(doc.rows.length), b = a + pick(doc.rows.length - a);
@@ -77,7 +77,6 @@ test("seeded flow: 240 documents × 16 operations preserve structure, outside te
           current => replaceRange(current, range, [{ text: "Q\u200b", marks: {} }], ports),
           current => setMarkAcross(current, range, "i", ports),
           current => startParagraph(current, pos, ports),
-          current => startBeat(current, pos, ports),
           current => enterAt(current, caretAt(pos), ports),
           current => lineBreakAt(current, range, ports),
           current => pasteText(current, range, ["First", "Second"], ports),
@@ -87,7 +86,6 @@ test("seeded flow: 240 documents × 16 operations preserve structure, outside te
           current => deleteForwardAt(current, beatPos(first.id, cellLength(cells(first.audioText))), ports),
           current => replaceMatch(current, range, "Q", ports),
           current => insertBeats(current, pos, [{ id: "inserted", audioText: "New", visualText: "Visual" }], ports),
-          current => moveBeats(current, [last.id], pos, ports),
           current => typeWithMarks(current, pos, "Q\u200b", { u: true }, ports),
           current => replaceRange(current, range, [], ports)
         ];
@@ -99,22 +97,19 @@ test("seeded flow: 240 documents × 16 operations preserve structure, outside te
         structural(next);
         if (result && "rows" in result) {
           const rows = new Map(result.rows.map(row => [row.id, row]));
-          if ([0, 1, 5, 6, 11, 15].includes(operation)) {
+          if ([0, 1, 4, 5, 10, 13].includes(operation)) {
             for (let i = 0; i < doc.rows.length; i++) {
               const old = doc.rows[i] as FlowRow;
               if (i < a || i > b) assert.equal(rows.get(old.id)?.audioText, old.audioText, "outside range and id");
             }
             if (rows.has(first.id)) assert.equal(projection(cells(rows.get(first.id)?.audioText)).slice(0, from), projection(cells(first.audioText)).slice(0, from));
-            if (rows.has(last.id) && ![5, 6].includes(operation)) assert.ok(projection(cells(rows.get(last.id)?.audioText)).endsWith(projection(cells(last.audioText)).slice(to)));
+            if (rows.has(last.id) && ![4, 5].includes(operation)) assert.ok(projection(cells(rows.get(last.id)?.audioText)).endsWith(projection(cells(last.audioText)).slice(to)));
           }
-          if ([0, 15].includes(operation)) {
+          if ([0, 13].includes(operation)) {
             const expected = referenceReplacement(doc, range, operation === 0 ? "Q" : "", ports);
             assert.deepEqual(observedFlowContent(next, doc, ports), expected, "independent replacement model");
-          } else if ([1, 11, 14].includes(operation)) {
+          } else if ([1, 10, 12].includes(operation)) {
             assert.deepEqual(next.rows.map(row => row.id), doc.rows.map(row => row.id));
-          } else if (operation === 13) {
-            assert.deepEqual(next.rows.filter(row => doc.rows.some(old => old.id === row.id)).map(row => row.id).sort(), doc.rows.map(row => row.id).sort());
-            assert.ok(next.rows.length <= doc.rows.length + 1, "only the destination split adds a beat");
           }
         }
         const h = harness(undefined, { entry: () => migratedThenSet(doc), reconcile: live => syncCommentAnchors(live, cells),
@@ -162,7 +157,7 @@ test("seed 51 regression: pasted paragraphs cannot insert into the next unselect
   assert.deepEqual(next.rows.map(row => projection(cells(row.audioText))), ["First", "Second", "After"]);
 });
 
-test("seeded headings and block moves: 1200 ranges preserve raw scene anchors and outside words", t => {
+test("seeded headings: 960 ranges preserve raw scene anchors and outside words", t => {
   const started = performance.now();
   for (let seed = 1; seed <= 240; seed++) {
     const { doc, pick, ports } = fixture(seed);
@@ -172,13 +167,11 @@ test("seeded headings and block moves: 1200 ranges preserve raw scene anchors an
     }
     const anchor = positions[pick(positions.length)] as FlowPos, head = positions[pick(positions.length)] as FlowPos;
     const range = { anchor, head };
-    const a = pick(doc.rows.length), b = a + pick(doc.rows.length - a);
     const operations = [
       () => replaceRange(doc, range, [], ports),
       () => replaceRange(doc, range, [{ text: "New", marks: {} }], ports),
       () => pasteText(doc, caretAt(anchor), ["First", "Second"], ports),
-      () => enterInHeading(doc, anchor, ports),
-      () => moveBeats(doc, doc.rows.slice(a, b + 1).map(row => row.id), head, ports)
+      () => enterInHeading(doc, anchor, ports)
     ];
     for (let operation = 0; operation < operations.length; operation++) {
       try {
@@ -198,5 +191,5 @@ test("seeded headings and block moves: 1200 ranges preserve raw scene anchors an
       }
     }
   }
-  t.diagnostic("1200 heading/block cases in " + (performance.now() - started).toFixed(0) + " ms; seeds 1..240");
+  t.diagnostic("960 heading cases in "+ (performance.now() - started).toFixed(0) + " ms; seeds 1..240");
 });

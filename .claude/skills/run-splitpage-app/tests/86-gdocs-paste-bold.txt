@@ -4,7 +4,7 @@
 # <span style="font-weight:700"> / <span style="font-style:italic"> spans
 # inside it. The sanitiser (04-richtext.js) must let that inline style
 # cancel the tag's own boldness rather than reading <b> alone as bold.
-# Run:  driver.ps1 -Script .claude/skills/run-splitpage-app/tests/86-gdocs-paste-bold.txt
+# Run:  node .claude/skills/run-splitpage-app/driver.mjs --script .claude/skills/run-splitpage-app/tests/86-gdocs-paste-bold.txt
 
 open
 wait document.querySelectorAll('#rows .row').length > 0

@@ -3,7 +3,7 @@ import { test } from "node:test";
 import * as Y from "yjs";
 import * as f from "../../../../src/adapters/collab/format4/index.ts";
 import { archivedBeats } from "../../../../src/core/document/archive.ts";
-import { beats, pair, seed, sync } from "./fixtures.ts";
+import { assignVisual, beats, pair, renameHeading, seed, sync } from "./fixtures.ts";
 
 const order = (s: f.Format4Session) => f.readRows(s).map((r) => r.id);
 const words = (s: f.Format4Session) => beats(s).map((r) => r.audioText).join("");
@@ -20,8 +20,8 @@ for (const client of clients)
       const [a, b] = pair(seed(["abc", "def"]), client);
       assert(f.joinBeats(a, "A", "B", " "));
       sync(a, b);
-      assert(f.assignVisual(a, "A", 0, 3, "Desk", () => "D"));
-      assert(f.assignVisual(b, "A", 4, 7, "Lamp", () => "L"));
+      assert(assignVisual(a, "A", 0, 3, "Desk", () => "D"));
+      assert(assignVisual(b, "A", 4, 7, "Lamp", () => "L"));
       const merged = [["D", "abc", "Desk"], ["A", " ", ""], ["L", "def", "Lamp"]];
       assert.deepEqual(sync(a, b).map((r) => [r.id, r.audioText, r.visualText]), merged);
       const [x, y] = later ? [b, a] : [a, b];
@@ -42,10 +42,10 @@ test("nested prefix, middle and whole Visuals on a rejoined beat undo to the ori
   assert(f.joinBeats(a, "A", "B", " "));
   assert(f.joinBeats(a, "A", "C", " "));
   let n = 0;
-  assert(f.assignVisual(a, "A", 0, 7, "Wide", () => "W"));
-  assert(f.assignVisual(a, "W", 4, 7, "Close", () => "M" + ++n));
-  assert(f.assignVisual(a, "W", 0, 2, "Tight", () => "M" + ++n));
-  assert(f.assignVisual(a, "A", 0, 4, "Last", () => assert.fail()));
+  assert(assignVisual(a, "A", 0, 7, "Wide", () => "W"));
+  assert(assignVisual(a, "W", 4, 7, "Close", () => "M" + ++n));
+  assert(assignVisual(a, "W", 0, 2, "Tight", () => "M" + ++n));
+  assert(assignVisual(a, "A", 0, 4, "Last", () => assert.fail()));
   const end = f.format4ToDocument(a);
   assert.deepEqual(sync(a, b).map((r) => [r.id, r.audioText, r.visualText]), [
     ["M2", "ab", "Tight"],
@@ -66,10 +66,10 @@ test("nested prefix, middle and whole Visuals on a rejoined beat undo to the ori
 for (const client of clients)
   test(`a moved prefix Visual keeps its words while a peer reassigns the remainder and types, client ${client}`, () => {
     const [a, b] = pair(seed(["abcdef", "xyz"]), client);
-    assert(f.assignVisual(a, "A", 0, 2, "Desk", () => "D"));
+    assert(assignVisual(a, "A", 0, 2, "Desk", () => "D"));
     sync(a, b);
     assert(f.moveBlocks(a, ["D"], null));
-    assert(f.assignVisual(b, "A", 0, 4, "Lamp", () => assert.fail()));
+    assert(assignVisual(b, "A", 0, 4, "Lamp", () => assert.fail()));
     assert(f.insertText(b, "D", 2, "!"));
     assert.deepEqual(sync(a, b).map((r) => [r.id, r.audioText, r.visualText]), [
       ["A", "cdef", "Lamp"],
@@ -93,8 +93,8 @@ for (const client of clients)
     test(`overlapping prefix and middle Visuals keep every word in reading order through both Undo orders, client ${client}, later ${later}`, () => {
       const [a, b] = pair(seed(["abcdefghi"]), client);
       let n = 0;
-      assert(f.assignVisual(a, "A", 2, 5, "Desk", () => "M" + ++n));
-      assert(f.assignVisual(b, "A", 0, 4, "Window", () => "W"));
+      assert(assignVisual(a, "A", 2, 5, "Desk", () => "M" + ++n));
+      assert(assignVisual(b, "A", 0, 4, "Window", () => "W"));
       const rows = sync(a, b);
       const merged = [["W", "ab"], ["M1", "cd"], ["A", "e"], ["M2", "fghi"]];
       assert.deepEqual(rows.map((r) => [r.id, r.audioText]), merged);
@@ -338,11 +338,11 @@ for (const client of clients)
     assert.deepEqual(order(a), ["A", "B", "H"]);
     sync(a, b);
     assert(f.moveBlocks(a, ["H"], "A"));
-    assert(f.renameHeading(a, "H", "Start"));
+    assert(renameHeading(a, "H", "Start"));
     assert(f.removeHeading(b, "H"));
     assert.deepEqual(sync(a, b).map((r) => r.id), ["A", "B"]);
     assert.deepEqual(order(a), ["A", "B"]);
-    assert.equal(f.renameHeading(a, "H", "Again"), false);
+    assert.equal(renameHeading(a, "H", "Again"), false);
     written(b.undo());
     sync(a, b);
     assert.deepEqual(f.readRows(a)[0], { kind: "heading", id: "H", name: "Start" });
@@ -358,7 +358,6 @@ test("archived beats refuse every edit without writing", () => {
   assert.equal(f.deleteText(a, "B", 0, 1), false);
   assert.equal(f.formatRange(a, "B", 0, 1, { b: true }), false);
   assert.equal(f.splitBeat(a, "B", 0, "S"), false);
-  assert.equal(f.assignVisual(a, "B", 0, 1, "x", () => "P"), false);
   assert.equal(f.deleteBeat(a, "B"), false);
   assert.equal(f.joinBeats(a, "A", "B"), false);
   assert.equal(f.addGallery(a, "B", "pic", { name: "x", ref: null, links: [] }), false);
@@ -384,7 +383,7 @@ for (const client of clients)
     assert.deepEqual(sync(a, b).map((r) => r.id), ["A", "E", "C"]);
     written(a.undo());
     sync(a, b);
-    assert(f.assignVisual(a, "C", 0, 1, "Desk", () => "D"));
+    assert(assignVisual(a, "C", 0, 1, "Desk", () => "D"));
     assert.deepEqual(sync(a, b).map((r) => r.id), ["A", "D", "C", "E"]);
     assert(f.joinBeats(a, "C", "E"));
     assert.deepEqual(sync(a, b).map((r) => r.audioText), ["ab", "c", "def"]);

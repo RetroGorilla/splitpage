@@ -56,7 +56,6 @@ type PrompterTestHooks = {
   checkSceneBoundaryNow: () => boolean;
   simulateVoiceWordCursor: (idx: number) => boolean;
   launchFromScript: (token: string) => Promise<boolean>;
-  updateStatus: () => void;
 };
 
 interface PrompterState {
@@ -530,10 +529,6 @@ function applyControlsHidden(on: boolean): void {
   else if (!on && focusOnShow) document.getElementById("pp-play")?.focus({ preventScroll: true });
 }
 
-function beatPastReadingLine(scrollTop: number, wordTop: number, guideTop: number): boolean {
-  return (wordTop - scrollTop) <= guideTop;
-}
-
 function findRangeTop(scroller: HTMLElement, range: Range): number {
   const rect = range.getClientRects()[0];
   if (!rect) return 0;
@@ -591,13 +586,9 @@ export function followPrompterLayout(): void {
   } else updatePrompterStatus();
 }
 
-function beatEndPassed(scroller: HTMLElement): boolean {
-  return beatEndPassedAt(scroller.scrollTop);
-}
-
 function beatEndPassedAt(scrollTop: number): boolean {
   const end = state.promptBeatEnd;
-  return !!state.promptBeatMode && end !== null && beatPastReadingLine(scrollTop, end.wordTop, end.guideTop);
+  return !!state.promptBeatMode && end !== null && end.wordTop - scrollTop <= end.guideTop;
 }
 
 export function updateBeatReadout(): void {
@@ -1603,10 +1594,6 @@ function startPrompterLaunch(launch: PrompterLaunch): void {
   });
 }
 
-export function wireTagEntityContainer(id: string, rootClick: (event: MouseEvent) => void): () => void {
-  return ports.installTagEntityContainer(id, rootClick);
-}
-
 function readPrompterSwitches(): void {
   prompterMirror = ports.preferences.prompterFlag("prompterMirror");
   prompterFlip = ports.preferences.prompterFlag("prompterFlip");
@@ -1628,7 +1615,7 @@ export function startPrompter(nextPorts: PrompterFeaturePorts): PrompterRuntime 
   exposeTestHook("__prompterTest", (): PrompterTestHooks => ({
     checkSceneBoundaryNow: function () {
       const scroller = document.getElementById("prompter-scroll") as HTMLElement;
-      if (!beatEndPassed(scroller)) return false;
+      if (!beatEndPassedAt(scroller.scrollTop)) return false;
       setPrompterPlaying(false);
       advanceBeatAfterAutoPause();
       return true;
@@ -1640,8 +1627,7 @@ export function startPrompter(nextPorts: PrompterFeaturePorts): PrompterRuntime 
       advanceBeatAfterAutoPause();
       return true;
     },
-    launchFromScript: launchPrompterFromScript,
-    updateStatus: updatePrompterStatus
+    launchFromScript: launchPrompterFromScript
   }), (withdraw) => { withdrawHook = withdraw; });
 
   const stopDocumentChanges = ports.document.onChange(function (change) {
@@ -1702,7 +1688,7 @@ export function startPrompter(nextPorts: PrompterFeaturePorts): PrompterRuntime 
     setPrompterPlaying, setPrompterSpeed, applyPrompterSize, stepPrompterSpeed, stepPrompterSize,
     updatePrompterStatus, updatePrompterLayout, followPrompterLayout, buildPrompterContent, updateVoiceAvailability,
     cueBeatForCurrentPosition, updateBeatReadout, setPrompterMirror, setPrompterFlip,
-    setPrompterBeatMode, setPrompterControlsHidden, seekBeat, stepBeat, acquireWakeLock, wireTagEntityContainer,
+    setPrompterBeatMode, setPrompterControlsHidden, seekBeat, stepBeat, acquireWakeLock,
     disposeRuntime,
     voiceActive: function () { return ports.state.voiceFollowing(); },
     playing: function () { return ports.state.isPlaying(); },

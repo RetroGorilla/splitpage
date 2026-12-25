@@ -1,5 +1,6 @@
 import { cssDurationMs } from "../common/css-duration.ts";
 import { endRowSlide, slideBeats, slideFold } from "./row-slide.ts";
+import { listMotionOK } from "../common/list-motion.ts";
 
 export function rowMotionKey(el: Partial<Element> | null | undefined) {
   if (!el || !el.classList) return null;
@@ -21,15 +22,6 @@ const ROW_MOTION_MAX_ROWS = 200;
 const ROW_MOTION_MAX_ENTER = 4;
 const ROW_MOTION_MAX_EXIT = 12;
 const ROW_MOTION_MAX_BLOCK_PX = 400;
-
-function rowMotionEnabled() {
-  try {
-    if (typeof Element === "undefined" || !Element.prototype.animate) return false;
-    if (document.hidden) return false;
-    if (window.matchMedia && window.matchMedia("(prefers-reduced-motion: reduce)").matches) return false;
-  } catch (e) { return false; }
-  return true;
-}
 
 function measureRowMotion(rowsEl: Element) {
   const out: RowMotionMeasurement = { keys: [], rect: Object.create(null), node: Object.create(null) };
@@ -77,7 +69,7 @@ export function withFoldMotion(sceneId: string, toggle: () => void): void {
 
 export function withBeatSlide(rowsEl: Element | null, change: () => Element | null): void {
   endRowSlide();
-  if (!rowsEl || !rowMotionEnabled()) { change(); return; }
+  if (!rowsEl || !listMotionOK(window)) { change(); return; }
   endGlides();
   slideBeats(rowsEl, change);
 }
@@ -86,12 +78,12 @@ export function withRowMotion(rowsEl: Element | null, paint: () => void, still =
   endRowSlide();
   const toggled = folding;
   folding = null;
-  if (rowsEl && toggled !== null && !still && rowMotionEnabled()) {
+  if (rowsEl && toggled !== null && !still && listMotionOK(window)) {
     endGlides();
     slideFold(rowsEl, toggled, paint);
     return;
   }
-  if (!rowsEl || still || !rowMotionEnabled() || rowsEl.children.length > ROW_MOTION_MAX_ROWS) {
+  if (!rowsEl || still || !listMotionOK(window) || rowsEl.children.length > ROW_MOTION_MAX_ROWS) {
     paint();
     return;
   }

@@ -5,66 +5,63 @@ import type { PastePlace, BeatMedia, BeatMediaPorts } from "./ports.ts";
 import type { CellRange } from "../../application/editing/cell-editing.ts";
 
 import type { VideoPosterFrame } from "../../application/media/video-files.ts";
-interface BeatMediaPortUse extends Omit<BeatMediaPorts, "document"> {
- readonly document: Pick<BeatMediaPorts["document"], "read" | "numbering">;
-}
 let ports: BeatMediaPorts | null = null;
 
 function capturePastePlace(cellEl: Element) {
-  return { html: (ports as BeatMediaPortUse).text.storedHtmlFromDom(cellEl.innerHTML), sel: (ports as BeatMediaPortUse).selection.of(cellEl) };
+  return { html: (ports as BeatMediaPorts).text.storedHtmlFromDom(cellEl.innerHTML), sel: (ports as BeatMediaPorts).selection.of(cellEl) };
 }
 
 function restorePastePlace(cellEl: Element, place: PastePlace) {
-  const unchanged = place.sel && (ports as BeatMediaPortUse).text.storedHtmlFromDom(cellEl.innerHTML) === place.html;
-  (ports as BeatMediaPortUse).selection.set(cellEl, unchanged ? (place.sel as CellRange).from : Infinity, unchanged ? (place.sel as CellRange).to : Infinity);
+  const unchanged = place.sel && (ports as BeatMediaPorts).text.storedHtmlFromDom(cellEl.innerHTML) === place.html;
+  (ports as BeatMediaPorts).selection.set(cellEl, unchanged ? (place.sel as CellRange).from : Infinity, unchanged ? (place.sel as CellRange).to : Infinity);
 }
 
 function showPictureNotAdded() {
-  (ports as BeatMediaPortUse).notices.show("The picture finished loading after the script changed, so it was not added.", "warn");
+  (ports as BeatMediaPorts).notices.show("The picture finished loading after the script changed, so it was not added.", "warn");
 }
 
 function addPicture(rowId: string, file: File, slot?: number) {
-  const ctx = (ports as BeatMediaPortUse).ownership.capture();
+  const ctx = (ports as BeatMediaPorts).ownership.capture();
   const replacing = typeof slot === "number";
-  const gallery = () => (ports as BeatMediaPortUse).document.read(doc => JSON.stringify(rowSlots(doc?.rows[rowIndexOf(doc, rowId)])));
+  const gallery = () => (ports as BeatMediaPorts).document.read(doc => JSON.stringify(rowSlots(doc?.rows[rowIndexOf(doc, rowId)])));
   const before = replacing ? gallery() : null;
-  (ports as BeatMediaPortUse).compressPicture(file).then(function (dataUrl) {
-    if (!(ports as BeatMediaPortUse).ownership.stillOwns(ctx)) { showPictureNotAdded(); return; }
-    const idx = (ports as BeatMediaPortUse).document.read(function (doc) { return rowIndexOf(doc, rowId); });
+  (ports as BeatMediaPorts).compressPicture(file).then(function (dataUrl) {
+    if (!(ports as BeatMediaPorts).ownership.stillOwns(ctx)) { showPictureNotAdded(); return; }
+    const idx = (ports as BeatMediaPorts).document.read(function (doc) { return rowIndexOf(doc, rowId); });
     if (idx === -1) return;
     if (replacing && gallery() !== before) {
-      (ports as BeatMediaPortUse).notices.show("The gallery changed while the picture was loading. Choose Replace again.", "warn");
+      (ports as BeatMediaPorts).notices.show("The gallery changed while the picture was loading. Choose Replace again.", "warn");
       return;
     }
-    const rec = (ports as BeatMediaPortUse).pictures.internDataUrl(dataUrl);
+    const rec = (ports as BeatMediaPorts).pictures.internDataUrl(dataUrl);
     if (!rec) throw new Error("not a picture the registry takes");
-    (ports as BeatMediaPortUse).pictures.persist([rec.sha256]);
-    const number = (ports as BeatMediaPortUse).document.numbering().beats[rowId]?.full ?? "";
+    (ports as BeatMediaPorts).pictures.persist([rec.sha256]);
+    const number = (ports as BeatMediaPorts).document.numbering().beats[rowId]?.full ?? "";
     let full = false;
-    (ports as BeatMediaPortUse).cells.editGallery(rowId, "Picture " + (replacing ? "replaced in" : "added to") + " beat " + number, function (row) {
+    (ports as BeatMediaPorts).cells.editGallery(rowId, "Picture " + (replacing ? "replaced in" : "added to") + " beat " + number, function (row) {
       if (replacing) return replaceGalleryPicture(row, slot, rec, file.name);
       full = addGalleryPicture(row, rec, file.name) === -1;
       return !full;
     });
     if (full) {
-      const row = (ports as BeatMediaPortUse).document.read(doc => doc?.rows[idx]);
-      (ports as BeatMediaPortUse).notices.show(galleryFullText(number, row), "warn");
+      const row = (ports as BeatMediaPorts).document.read(doc => doc?.rows[idx]);
+      (ports as BeatMediaPorts).notices.show(galleryFullText(number, row), "warn");
     }
-  }).catch(function () { (ports as BeatMediaPortUse).notices.show("Could not use that image.", "error"); });
+  }).catch(function () { (ports as BeatMediaPorts).notices.show("Could not use that image.", "error"); });
 }
 
 function removePicture(rowId: string, slot?: number) {
-  (ports as BeatMediaPortUse).cells.editGallery(rowId, "Picture removed", function (row) {
+  (ports as BeatMediaPorts).cells.editGallery(rowId, "Picture removed", function (row) {
     return removeGallerySlot(row, slot || 0);
   });
 }
 
 function removeLink(rowId: string, slot: number, key: string) {
-  const file = (ports as BeatMediaPortUse).document.read(function (doc) {
+  const file = (ports as BeatMediaPorts).document.read(function (doc) {
     const s = doc ? rowSlots(doc.rows[rowIndexOf(doc, rowId)])[slot] : undefined;
     return !!s && s.links.some(function (l) { return videoLinkKey(l) === key && isOtherFileLink(l); });
   });
-  (ports as BeatMediaPortUse).cells.editGallery(rowId, (file ? "File" : "Video") + " link removed", function (row) { return removeGalleryLink(row, slot, key); });
+  (ports as BeatMediaPorts).cells.editGallery(rowId, (file ? "File" : "Video") + " link removed", function (row) { return removeGalleryLink(row, slot, key); });
 }
 
 export function videoFirstFrame(file: Blob): Promise<VideoPosterFrame | null> {

@@ -19,13 +19,14 @@ import { fromHtml } from "../bootstrap/richtext.ts";
 import { mergeCells } from "../core/merge/cells.ts";
 import { spokenText, toDocxRuns, toMarkdown, toPlainText } from "../core/text/projections.ts";
 import { toHtml } from "../core/text/html.ts";
-import { healTagRegistry, tagsInField } from "../features/tags/production-tags.ts";
+import { healTagRegistry } from "../features/tags/production-tags.ts";
 
 import { removeTag, renameTag } from "../application/commands/production-actions.ts";
 import { runDocumentEdit, sessionStamps, readSession, currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { renameRewrites, retagRewrites as planRetagRewrites, retagMentions as countRetagMentions } from "../application/commands/tag-rewrites.ts";
 
 const retagText = portText;
+const { tagsInField } = productionReaders;
 const retagRewrites = (tags, toName) => planRetagRewrites(retagText, tags, toName);
 const tagRenames = (tag, toName) => renameRewrites(retagText, tag, toName);
 const retagMentions = (doc, tags) => countRetagMentions(retagText, doc, tags);
@@ -34,17 +35,11 @@ import { zipRead } from "../adapters/formats/zip.ts";
 import { buildDocx, buildNarrationText } from "../adapters/formats/docx.ts";
 import { audioDirectionsHtml } from "../adapters/formats/audio-import.ts";
 import { prompterBeatHtml, trimPrompterCell } from "../features/prompter/prompter.ts";
-import { loadTestDocument } from "./_document.mjs";
+import { withState } from "./_document.mjs";
 
 const T = (text, marks) => ({ text, marks: marks || {} });
 const C = (text, marks) => ({ text, marks: Object.assign({ cue: true }, marks || {}) });
 const CUE = (inner) => `<span class="audio-cue">${inner}</span>`;
-
-function withState(s, fn) {
-  const was = currentDocument();
-  loadTestDocument(s);
-  try { return fn(s); } finally { loadTestDocument(was); }
-}
 
 function cueDoc() {
   return migrateRows({ schema: 2, title: "Cues", wordsPerMinute: 150, rows: [

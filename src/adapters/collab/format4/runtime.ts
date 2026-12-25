@@ -12,16 +12,10 @@ export function format4Extras(value: unknown): Record<string, unknown> {
     : typeof value === "string" ? JSON.parse(value) as Record<string, unknown> : {};
 }
 
-export function createFormat4Text(value?: string) {
-  return new Y.Text(value);
-}
 export function createFormat4Doc(clientId?: number) {
   const doc = new Y.Doc({ gc: false });
   if (clientId != null) doc.clientID = clientId;
   return doc;
-}
-export function loadFormat4Update(doc: Y.Doc, bytes: Uint8Array) {
-  Y.applyUpdate(doc, bytes);
 }
 export function trackFormat4Changes(doc: Y.Doc, scope: ConstructorParameters<typeof Y.UndoManager>[0], origin: unknown) {
   const allowsBrollUndo = nativeBrollUndoFilter(doc), allowsTagUndo = nativeTagEntryUndoFilter(doc);

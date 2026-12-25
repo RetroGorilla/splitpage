@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
 import * as f from "../../../../src/adapters/collab/format4/index.ts";
-import { beats, seed, pair, sync } from "./fixtures.ts";
+import { assignVisual, beats, pair, seed, sync } from "./fixtures.ts";
 import { prng as rng } from "../../../../src/test/_paste-gen.mjs";
 
 function plain(s: f.Format4Session) {
@@ -65,7 +65,7 @@ function sweep(bytes: Uint8Array, randomSeed: number, turn: boolean) {
         const to = 1 + Math.floor(rand() * text.length),
           from = Math.floor(rand() * to);
         let n = 0;
-        assert(f.assignVisual(s, r.id, from, to, id, () => id + ++n));
+        assert(assignVisual(s, r.id, from, to, id, () => id + ++n));
         if (!from && to === text.length) r.visualText = id;
         else {
           const chosen = { id: id + "1", audioText: text.slice(from, to), visualText: id };
