@@ -127,11 +127,6 @@ test("prompter runtime uses fake document, preferences, panels and tag container
     runtime.setPrompterFlip(true);
     assert.equal(h.flags.prompterFlip, true);
     assert.equal(document.getElementById("prompter-scroll")?.classList.contains("flip"), true);
-    const click = (): void => {};
-    const stop = runtime.wireTagEntityContainer("production-panel", click);
-    assert.deepEqual(h.calls.at(-1), ["installTagEntityContainer", "production-panel", click]);
-    stop();
-    assert.deepEqual(h.calls.at(-1), ["removeTagEntityContainer", "production-panel"]);
     runtime.closePrompter();
     assert.equal(h.state.open, false);
     assert.equal(document.getElementById("prompter")?.hidden, true);

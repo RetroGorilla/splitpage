@@ -1300,37 +1300,15 @@ export function startRowsRender(given: Ports, referenceInteractions?: () => Rows
   }, (withdraw) => { withdrawHook = withdraw; });
   STALE_EVENTS.forEach(function (type) { window.addEventListener(type, refuseOnStaleScreen, true); });
   return {
-    paintRowTimes: paintRowTimes,
-    gallerySlotPictureHtml: gallerySlotPictureHtml,
-    galleryBadgeHtml: galleryBadgeHtml,
-    galleryVideoLinks: galleryVideoLinks,
-    renderRow: renderRow,
-    noteFieldPainted: noteFieldPainted,
-    syncPageTitle: syncPageTitle,
     render: render,
     onPainted: onPainted,
-    paintingScreen: paintingScreen,
     screenIsStale: screenIsStale,
-    renderAbsorbed: renderAbsorbed,
     renderFirstDraw: renderFirstDraw,
     screenListeners: screenListeners,
-    forgetStalePendingMarks: forgetStalePendingMarks,
-    typePendingMarks: typePendingMarks,
     toggleCellFormat: toggleCellFormat,
-    isDirectionCell: isDirectionCell,
-    toggleCellDirection: toggleCellDirection,
-    maybeDirectionShortcut: maybeDirectionShortcut,
-    maybeCueShortcut: maybeCueShortcut,
-    maybeLinkShortcut: maybeLinkShortcut,
-    typeAtAnnotationEdge: typeAtAnnotationEdge,
-    cellFormatState: cellFormatState,
-    insertLineBreak: insertLineBreak,
-    updateToolbarState: updateToolbarState,
     handleToolbarCmd: handleToolbarCmd,
     confirmLink: confirmLink,
     cancelLink: cancelLink,
-    confirmVideo: confirmVideo,
-    cancelVideo: cancelVideo,
     dispose: function () {
       if (disposed) return;
       disposed = true;

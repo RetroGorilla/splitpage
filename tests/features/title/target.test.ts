@@ -15,7 +15,7 @@ function setup(targetSeconds: number | null = null, shared = false) {
   const edits = fakeEdits();
   const notices = fakeNotices();
   const settings: DocumentSetting[] = [];
-  const ports: TargetPorts = {
+  const ports: TargetPorts & Parameters<typeof mountTarget>[0] = {
     document: fakeDocument(doc).document,
     edits: edits.edits,
     notices: notices.notices,

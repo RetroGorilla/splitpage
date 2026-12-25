@@ -35,7 +35,7 @@ const stored = storedDecoder();
 const readers = createProductionReaders(stored.decode, deepFreeze);
 const NO_MEDIA: MediaTagWriter = function () { throw new Error("no golden document cell holds media"); };
 const MINTED_SHOT = /\bbs[0-9a-z]{6,}\b/g;
-const PRESENTATION_ONLY = ["demoSha256", "byCategory", "shotsByProp"];
+const PRESENTATION_ONLY = ["demoSha256", "byCategory"];
 
 function fixture(name: string): Out {
   return JSON.parse(readFileSync(new URL("../../../src/test/fixtures/golden/production-" + name + ".json", import.meta.url), "utf8")) as Out;

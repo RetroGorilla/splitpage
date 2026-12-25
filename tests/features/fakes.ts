@@ -360,8 +360,7 @@ export function fakePrompterPorts(initial: DocumentView | null = null) {
       setPlaying: (value) => { state.playing = value; calls.push(["setPlaying", value]); },
       setSkipShot: (value) => { state.skipShot = value; }, setVoiceFollowing: (value) => { state.voice = value; }
     },
-    files: { parse: async (file) => { calls.push(["parse", file]); return { state: initial, kind: "splitpage", docIdEmbedded: true }; } },
-    installTagEntityContainer: (id, rootClick) => { calls.push(["installTagEntityContainer", id, rootClick]); return () => { calls.push(["removeTagEntityContainer", id]); }; }
+    files: { parse: async (file) => { calls.push(["parse", file]); return { state: initial, kind: "splitpage", docIdEmbedded: true }; } }
   };
   return { ports, reader, notices, calls, state, flags };
 }

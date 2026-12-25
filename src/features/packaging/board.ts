@@ -12,7 +12,6 @@ import { holdTiles } from "./tile-motion.ts";
 export interface PackagingBoard {
   readonly root: HTMLElement;
   readonly render: () => void;
-  readonly paintMarks: () => void;
   readonly redrawAll: () => void;
   readonly boxes: OpenBoxGroup;
   readonly clear: () => void;
@@ -341,7 +340,6 @@ export function createPackagingBoard(ctx: PackagingContext): PackagingBoard {
   return {
     root,
     render,
-    paintMarks,
     redrawAll: function () { listed = null; render(); },
     boxes,
     clear: function () { for (const box of grid.querySelectorAll<TextBox>("input, textarea")) box.value = box.defaultValue; },

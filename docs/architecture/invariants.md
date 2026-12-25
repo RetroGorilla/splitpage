@@ -233,7 +233,7 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
 
 ### INV-25 — Tag cards have one event path
 
-- **Behaviour:** Every panel showing `tagEntityHtml()` cards gets their behaviour from one wiring (`wireTagEntityContainer()`). No panel adds its own handlers for these cards.
+- **Behaviour:** Every panel showing `tagEntityHtml()` cards gets their behaviour from one wiring (`createTagEntityContainer()`). No panel adds its own handlers for these cards.
 - **Tests:** browser `12-gear.txt` (the Gear panel's cards work through the shared wiring).
 - **Owner:** `src/features/tags` · **Milestone:** 6 · **Class:** absorb
 - **Replacement:** the tag-card view owns its bindings through mount and dispose (M6). A new panel mounts the card list instead of wiring events.

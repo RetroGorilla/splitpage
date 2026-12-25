@@ -56,7 +56,6 @@ type PrompterTestHooks = {
   checkSceneBoundaryNow: () => boolean;
   simulateVoiceWordCursor: (idx: number) => boolean;
   launchFromScript: (token: string) => Promise<boolean>;
-  updateStatus: () => void;
 };
 
 interface PrompterState {
@@ -1603,10 +1602,6 @@ function startPrompterLaunch(launch: PrompterLaunch): void {
   });
 }
 
-export function wireTagEntityContainer(id: string, rootClick: (event: MouseEvent) => void): () => void {
-  return ports.installTagEntityContainer(id, rootClick);
-}
-
 function readPrompterSwitches(): void {
   prompterMirror = ports.preferences.prompterFlag("prompterMirror");
   prompterFlip = ports.preferences.prompterFlag("prompterFlip");
@@ -1640,8 +1635,7 @@ export function startPrompter(nextPorts: PrompterFeaturePorts): PrompterRuntime 
       advanceBeatAfterAutoPause();
       return true;
     },
-    launchFromScript: launchPrompterFromScript,
-    updateStatus: updatePrompterStatus
+    launchFromScript: launchPrompterFromScript
   }), (withdraw) => { withdrawHook = withdraw; });
 
   const stopDocumentChanges = ports.document.onChange(function (change) {
@@ -1702,7 +1696,7 @@ export function startPrompter(nextPorts: PrompterFeaturePorts): PrompterRuntime 
     setPrompterPlaying, setPrompterSpeed, applyPrompterSize, stepPrompterSpeed, stepPrompterSize,
     updatePrompterStatus, updatePrompterLayout, followPrompterLayout, buildPrompterContent, updateVoiceAvailability,
     cueBeatForCurrentPosition, updateBeatReadout, setPrompterMirror, setPrompterFlip,
-    setPrompterBeatMode, setPrompterControlsHidden, seekBeat, stepBeat, acquireWakeLock, wireTagEntityContainer,
+    setPrompterBeatMode, setPrompterControlsHidden, seekBeat, stepBeat, acquireWakeLock,
     disposeRuntime,
     voiceActive: function () { return ports.state.voiceFollowing(); },
     playing: function () { return ports.state.isPlaying(); },

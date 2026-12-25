@@ -442,7 +442,7 @@ one matching `.tag-anchor[data-tag-cat="gear"]` CSS rule (invariant 14;
 since #143 also its `--tag-gear` tokens) —
 everything else already iterates `TAG_CATEGORIES` generically. `#gear-panel`
 reuses `tagEntityHtml()` cards filtered by `gearEntries()`.
-**`wireTagEntityContainer(id)`** is `#production-panel`'s event wiring
+**`createTagEntityContainer(id)`** is `#production-panel`'s event wiring
 pulled out so `#gear-panel` gets it by a second call; **`renderProduction()`**
 is a two-line dispatcher so every existing call site refreshes both panels
 for free. `applyGearQuickAdd()` diffs the textarea against `gearEntries()`:

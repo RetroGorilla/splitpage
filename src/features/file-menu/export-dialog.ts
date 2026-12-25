@@ -747,9 +747,6 @@ export function startExportDialog(given: FileMenuExportPorts): FileMenuExportMou
 
   exposeTestHook("__exportTest", function () {
     return {
-      formats: exportFormatList,
-      name: exportActionName,
-      last: lastExportAction,
       reason: exportActionReason,
       fileName: exportFileNameFor,
       chosen: chosenAction
