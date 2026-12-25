@@ -13,7 +13,7 @@ import {
   mockClock,
   rightToday
 } from "./_m4-matrix.mjs";
-import { documentLocation } from "../bootstrap/wiring/location-owner.ts";
+import { documentLocation, setHome } from "../bootstrap/wiring/location-owner.ts";
 import { adoptReplacement, mergeBase, currentDocument, projectedSession } from "../bootstrap/wiring/session-owner.ts";
 
 window.Element.prototype.scrollBy = () => {};
@@ -145,10 +145,6 @@ function beat(run) {
       setHome("none");
     }
   });
-}
-
-function setHome(kind, fields) {
-  return homeModule.setHome(kind, fields);
 }
 
 function homeRecord() {

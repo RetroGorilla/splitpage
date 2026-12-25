@@ -1,12 +1,13 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
+import { deriveDocumentNumbering } from "../../../src/core/document/numbering.ts";
 import { beatTabHtml, beatView } from "../../../src/features/sidekick/beat-tab.ts";
 import { inspectorHtml, steppedPlace } from "../../../src/features/sidekick/inspector.ts";
-import { SIDEKICK_ENTRIES, SIDEKICK_SHOTS, numberingOf, plainText, sidekickDocument } from "./fixtures.ts";
+import { SIDEKICK_ENTRIES, SIDEKICK_SHOTS, plainText, sidekickDocument } from "./fixtures.ts";
 
 function view(rowId: string | null) {
   const doc = sidekickDocument();
-  const built = beatView({ doc, numbering: numberingOf(doc), rowId, entries: SIDEKICK_ENTRIES, shots: SIDEKICK_SHOTS, plain: plainText });
+  const built = beatView({ doc, numbering: deriveDocumentNumbering(doc), rowId, entries: SIDEKICK_ENTRIES, shots: SIDEKICK_SHOTS, plain: plainText });
   assert.ok(built);
   return built;
 }
@@ -88,9 +89,9 @@ test("a beat lists its own VFX tags by the words in the script, one line for eac
   const mention = (rowId: string, rowIndex: number, text: string) => ({ rowId, rowIndex, field: "visualText", text });
   const entries = [{ ...price, key: "vfx:zoom", name: "zoom ~abcdefgh1", mentions: [mention("a", 0, "zoom in"), mention("a", 0, "zoom out"), mention("b", 1, "zoom past")] }] as unknown as typeof SIDEKICK_ENTRIES;
   const doc = sidekickDocument();
-  const post = (rowId: string) => beatView({ doc, numbering: numberingOf(doc), rowId, entries, shots: [], plain: plainText })?.sections.find(({ id }) => id === "post");
+  const post = (rowId: string) => beatView({ doc, numbering: deriveDocumentNumbering(doc), rowId, entries, shots: [], plain: plainText })?.sections.find(({ id }) => id === "post");
   const html = (rowId: string) => {
-    const built = beatView({ doc, numbering: numberingOf(doc), rowId, entries, shots: [], plain: plainText });
+    const built = beatView({ doc, numbering: deriveDocumentNumbering(doc), rowId, entries, shots: [], plain: plainText });
     assert.ok(built);
     return beatTabHtml(built).replace(/ data-[a-z-]+="[^"]*"/g, "");
   };

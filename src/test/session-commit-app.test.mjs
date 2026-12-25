@@ -18,13 +18,11 @@ const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
 const { PERSON_COLORS } = await import("../core/document/person-colors.ts");
 const { preferences } = await import("../bootstrap/wiring/preferences-owner.ts");
 
-import { saveAuthorName as saveAuthorNameWith } from "../application/comment-author.ts";
-import { preferences as commentPreferences } from "../bootstrap/wiring/preferences-owner.ts";
+import { saveAuthorName } from "../application/comment-author.ts";
 const flushEdits = () => undoOwner().flush();
 const lastUndoEntry = () => undoOwner().last();
 const undo = () => undoOwner().undo();
 const undoSizes = () => undoOwner().sizes();
-function saveAuthorName(name) { saveAuthorNameWith(commentPreferences(), name); }
 const NAME_KEY = "splitpage-comment-author";
 const { loadTestDocument } = await import("./_document.mjs");
 
@@ -34,7 +32,7 @@ const NAME = "Sam Ortega";
 const COLOR = PERSON_COLORS[2];
 
 function named() {
-  saveAuthorName(NAME);
+  saveAuthorName(preferences(), NAME);
   preferences().setMyColor(COLOR);
 }
 

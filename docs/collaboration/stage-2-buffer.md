@@ -138,10 +138,8 @@ it. There is no timeout or focus-return commit.
 beforeinput, failed acquisition, rule 27, a full queue and another surface; it
 checks each composition request followed by the final `你` replacement. Existing
 ordinary command/clipboard tests now hold a pending non-composition native input
-instead of treating preedit as ordinary typing. `standalone-native-cases.ts`
-extends the 138 key/lifecycle comparisons with 108 clipboard, focus and non-text
-beforeinput cases against main, comparing document, DOM, selection and event
-outcomes byte for byte. Standalone listener functions remain unchanged.
+instead of treating preedit as ordinary typing. Standalone listener functions
+remain unchanged.
 
 ## The rule 29 recovery write
 

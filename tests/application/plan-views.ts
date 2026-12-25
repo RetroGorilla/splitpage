@@ -25,14 +25,6 @@ export function docOf(fields: Bag): ValidatedDocument {
   return migratedThenSet({ title: "Plan", docId: "d" + "7".repeat(32), rows: [], comments: [], productionTags: [], brollShots: [], ...fields });
 }
 
-export function viewOf(fields: Bag): DocumentView {
-  return docOf(fields);
-}
-
-export function liveOf(fields: Bag): ValidatedDocument {
-  return docOf(fields);
-}
-
 export function planOf(command: Command, doc: DocumentView, capability: CapabilityPort = MAY_EDIT): Plan {
   const planned = command.plan(doc, capability);
   assert.ok(planned && !("refused" in planned), "expected " + command.name + " to plan an edit");

@@ -3,7 +3,7 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, rmSync } from "nod
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { commentsIn } from "./source-scan.mjs";
-import { checkComments, scanFile, run, commentsFor, commentFree, isScanned, headingAnchors, REQUIRED_MARKERS, DIRECTIVES } from "./comment-gate.mjs";
+import { checkComments, scanFile, run, commentsFor, commentFree, isScanned, headingAnchors, REQUIRED_MARKERS } from "./comment-gate.mjs";
 import { configKind } from "./config-comments.mjs";
 import { check, eq, finish, tempRepo } from "./checks.mjs";
 
@@ -388,9 +388,6 @@ console.log("\nDockerfiles:\n");
     "11 # health",
     "15 # in a RUN heredoc"
   ]);
-  eq("a directive passes only where it is configured for that file", scanFile("Dockerfile", "# syntax=docker/dockerfile:1\nFROM x\n", REQUIRED_MARKERS, { Dockerfile: ["# syntax=docker/dockerfile:1"] }), []);
-  eq("and not for another file", scanFile("Dockerfile.prebuilt", "# syntax=docker/dockerfile:1\nFROM x\n", REQUIRED_MARKERS, { Dockerfile: ["# syntax=docker/dockerfile:1"] }).length, 1);
-  eq("the same text further down is a comment even when configured", scanFile("Dockerfile", "FROM x\n# syntax=docker/dockerfile:1\n", REQUIRED_MARKERS, { Dockerfile: ["# syntax=docker/dockerfile:1"] }).length, 1);
   eq("a RUN after SHELL [\"node\", ...] is read as JavaScript", found("Dockerfile", 'FROM node:22\nSHELL ["node", "-e"]\nRUN console.log("# not") // js\n'), ["// js"]);
   eq("Dockerfile.prebuilt and x.dockerfile are Dockerfiles", [found("Dockerfile.prebuilt", "# a\nFROM x\n"), found("web.dockerfile", "# b\nFROM x\n")], [["# a"], ["# b"]]);
 }
@@ -452,7 +449,7 @@ console.log("\nreason comments:\n");
   ].join("\n");
   eq("headings become GitHub anchors, duplicates numbered, fenced lines skipped", [...headingAnchors(doc)].sort(), ["4-the-save-coordinator", "flakes-seen", "flakes-seen-1", "inv-12", "saving"]);
   const known = (d, a) => d === "docs/saving.md" && headingAnchors(doc).has(a);
-  const scan = (path, text) => scanFile(path, text, REQUIRED_MARKERS, DIRECTIVES, known).map((c) => c.text);
+  const scan = (path, text) => scanFile(path, text, REQUIRED_MARKERS, known).map((c) => c.text);
   eq("a reason comment that names an existing heading passes", scan("src/core/a.ts", "x(); // why: docs/saving.md#4-the-save-coordinator\n"), []);
   eq("it may carry a short reason", scan("src/features/a.js", "// why: docs/saving.md#inv-12 order matters\nx();\n"), []);
   eq("punctuation after a link is not part of the anchor", scan("src/core/a.ts", "// why: see docs/saving.md#saving.\n"), []);
@@ -471,7 +468,7 @@ console.log("\nreason comments:\n");
   eq("a workflow run reason passes", scan(".github/workflows/a.yml", "jobs:\n  a:\n    runs-on: ubuntu-latest\n    steps:\n      - run: |\n          # why: order matters\n          # because saves can race\n          make\n"), []);
   eq("plain comments still fail", scan("src/core/a.ts", "// narration\n"), ["// narration"]);
   eq("a broken anchor in a continuation fails", scan("a.sh", "# why: order matters\n# see docs/saving.md#nope\n"), ["# see docs/saving.md#nope"]);
-  eq("a reason never enters the baseline", checkComments([{ path: "src/test/a.js", text: "// why: docs/saving.md#saving\n" }], { files: {} }, REQUIRED_MARKERS, DIRECTIVES, known).current, {});
+  eq("a reason never enters the baseline", checkComments([{ path: "src/test/a.js", text: "// why: docs/saving.md#saving\n" }], { files: {} }, REQUIRED_MARKERS, known).current, {});
 }
 
 console.log("\ncheckComments():\n");

@@ -44,14 +44,12 @@ export function storedLetters(script: NativeScript): string[] {
   return [...script.roots.segments.values()].flatMap(segment => (nativeSegmentSpans(segment) ?? []).flatMap(span => span.items.flatMap(item => typeof item.insert === "string" ? [...item.insert] : [])));
 }
 
-export function undoOf(script: NativeScript): TestNativeUndo { return testNativeUndo(script); }
-
 export interface Copies { readonly net: ScriptNet; readonly all: NativeScript[]; readonly undo: TestNativeUndo[] }
 
 export function copiesOf(source: ValidatedDocument, clients: readonly number[] = [2, 3]): Copies {
   const seed = convertedScript(source, 1), all = clients.map(client => joinedScript(seed, client));
   seed.close();
-  return { net: new ScriptNet(all), all, undo: all.map(undoOf) };
+  return { net: new ScriptNet(all), all, undo: all.map(testNativeUndo) };
 }
 
 export function caret(script: NativeScript, beat: string, at: number): NativeTextRange {

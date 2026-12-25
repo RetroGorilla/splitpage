@@ -18,6 +18,7 @@ import { DB_NAME, openWriter, verifyDurability } from "../../../../collab-server
 import { readInvitationSnapshot } from "../../../../src/adapters/collab/native/invitation-snapshot.ts";
 import { RELAY_MAX_PAYLOAD_BYTES } from "../../../../shared/collaboration-transfer.ts";
 import { NAME, ORIGIN, serverHarness, storedState } from "./server-harness.ts";
+import type { RelayRun } from "./server-harness.ts";
 
 const MAIN = new URL("../../../../collab-server/main.ts", import.meta.url);
 
@@ -49,6 +50,40 @@ function provider(t: TestContext, url: string, token: string, doc = new Doc(), p
     while (!predicate()) await once(events, "change", { signal: t.signal });
   }
   return { client, until, closeReason: () => closeReason };
+}
+
+async function assertRefusalLeftNoTrace(t: TestContext, { kit, run, url, peer, token, storedBefore, storesBefore, healthy, privateValues }: {
+  kit: ReturnType<typeof serverHarness>; run: RelayRun; url: string; peer: ReturnType<typeof provider>; token: string;
+  storedBefore: Uint8Array; storesBefore: number; healthy: readonly [string, string]; privateValues: readonly string[];
+}): Promise<void> {
+  const [key, value] = healthy;
+  const assertNothingRefused = (doc: Doc) => {
+    assert.equal(doc.getMap("fixture").has("refused"), false);
+    assert.equal(doc.getMap("fixture").has("queued-after-refusal"), false);
+  };
+  assertNothingRefused(peer.client.document);
+  assert.equal(run.messages.filter(message => message === `store-started:${NAME}`).length, storesBefore);
+  assert.equal(Buffer.from(storedState(kit.directory, NAME)).equals(Buffer.from(storedBefore)), true);
+
+  const storesBeforeHealthy = run.messages.filter(message => message === `stored:${NAME}`).length;
+  peer.client.document.getMap("fixture").set(key, value);
+  await peer.until(() => peer.client.unsyncedChanges === 0);
+  await kit.until(() => run.messages.filter(message => message === `stored:${NAME}`).length > storesBeforeHealthy || undefined);
+
+  const fresh = provider(t, url, token);
+  await fresh.until(() => fresh.client.synced && fresh.client.document.getMap("fixture").get(key) === value);
+  assertNothingRefused(fresh.client.document);
+
+  assert.deepEqual(await run.stop("clean"), { code: 0, exitSignal: null });
+  const persisted = new Doc();
+  t.after(() => persisted.destroy());
+  applyUpdate(persisted, storedState(kit.directory, NAME));
+  assert.equal(persisted.getMap("fixture").get(key), value);
+  assertNothingRefused(persisted);
+
+  const logs = run.output() + run.errors();
+  assert.match(run.errors(), /Relay library error/);
+  for (const privateValue of privateValues) assert.equal(logs.includes(privateValue), false);
 }
 
 test("only listed origins can upgrade, and only a valid invitation can load a script", { timeout: 30_000 }, async t => {
@@ -491,34 +526,9 @@ test("synthetic beforeHandleMessage throw resets the connection, preserves multi
 
     peer.client.document.off("update", countPeerUpdates);
     assert.equal(peerUpdatesDuringRefusal, 0);
-    assert.equal(peer.client.document.getMap("fixture").has("refused"), false);
-    assert.equal(peer.client.document.getMap("fixture").has("queued-after-refusal"), false);
-    assert.equal(run.messages.filter(message => message === `store-started:${NAME}`).length, storesBefore);
-    assert.equal(Buffer.from(storedState(kit.directory, NAME)).equals(Buffer.from(storedBefore)), true);
-
-    const storesBeforeHealthy = run.messages.filter(message => message === `stored:${NAME}`).length;
-    peer.client.document.getMap("fixture").set("healthy-after", "accepted");
-    await peer.until(() => peer.client.unsyncedChanges === 0);
-    await kit.until(() => run.messages.filter(message => message === `stored:${NAME}`).length > storesBeforeHealthy || undefined);
-
-    const fresh = provider(t, url, failing.token);
-    await fresh.until(() => fresh.client.synced && fresh.client.document.getMap("fixture").get("healthy-after") === "accepted");
-    assert.equal(fresh.client.document.getMap("fixture").has("refused"), false);
-    assert.equal(fresh.client.document.getMap("fixture").has("queued-after-refusal"), false);
-
-    assert.deepEqual(await run.stop("clean"), { code: 0, exitSignal: null });
-    const persisted = new Doc();
-    t.after(() => persisted.destroy());
-    applyUpdate(persisted, storedState(kit.directory, NAME));
-    assert.equal(persisted.getMap("fixture").get("healthy-after"), "accepted");
-    assert.equal(persisted.getMap("fixture").has("refused"), false);
-    assert.equal(persisted.getMap("fixture").has("queued-after-refusal"), false);
-
-    const logs = run.output() + run.errors();
-    assert.match(run.errors(), /Relay library error/);
-    for (const privateValue of [failing.token, healthyToken, siblingInvite.token, siblingPeerToken, NAME, "sibling-script", refusedValue, errorDetail]) {
-      assert.equal(logs.includes(privateValue), false);
-    }
+    await assertRefusalLeftNoTrace(t, { kit, run, url, peer, token: failing.token, storedBefore, storesBefore,
+      healthy: ["healthy-after", "accepted"],
+      privateValues: [failing.token, healthyToken, siblingInvite.token, siblingPeerToken, NAME, "sibling-script", refusedValue, errorDetail] });
   }
 );
 
@@ -596,34 +606,8 @@ for (const mode of ["update", "returning-sync"] as const) {
 
       peer.client.document.off("update", countPeerUpdates);
       assert.equal(peerUpdatesDuringRefusal, 0);
-      assert.equal(peer.client.document.getMap("fixture").has("refused"), false);
-      assert.equal(peer.client.document.getMap("fixture").has("queued-after-refusal"), false);
-      assert.equal(run.messages.filter(message => message === `store-started:${NAME}`).length, storesBefore);
-      assert.equal(Buffer.from(storedState(kit.directory, NAME)).equals(Buffer.from(storedBefore)), true);
-
-      const storesBeforeHealthy = run.messages.filter(message => message === `stored:${NAME}`).length;
-      peer.client.document.getMap("fixture").set("after-refusal", mode);
-      await peer.until(() => peer.client.unsyncedChanges === 0);
-      await kit.until(() => run.messages.filter(message => message === `stored:${NAME}`).length > storesBeforeHealthy || undefined);
-
-      const fresh = provider(t, url, failing.token);
-      await fresh.until(() => fresh.client.synced && fresh.client.document.getMap("fixture").get("after-refusal") === mode);
-      assert.equal(fresh.client.document.getMap("fixture").has("refused"), false);
-      assert.equal(fresh.client.document.getMap("fixture").has("queued-after-refusal"), false);
-
-      assert.deepEqual(await run.stop("clean"), { code: 0, exitSignal: null });
-      const persisted = new Doc();
-      t.after(() => persisted.destroy());
-      applyUpdate(persisted, storedState(kit.directory, NAME));
-      assert.equal(persisted.getMap("fixture").get("after-refusal"), mode);
-      assert.equal(persisted.getMap("fixture").has("refused"), false);
-      assert.equal(persisted.getMap("fixture").has("queued-after-refusal"), false);
-
-      const logs = run.output() + run.errors();
-      assert.match(run.errors(), /Relay library error/);
-      for (const privateValue of [failing.token, healthyToken, NAME, refusedValue, errorDetail]) {
-        assert.equal(logs.includes(privateValue), false);
-      }
+      await assertRefusalLeftNoTrace(t, { kit, run, url, peer, token: failing.token, storedBefore, storesBefore,
+        healthy: ["after-refusal", mode], privateValues: [failing.token, healthyToken, NAME, refusedValue, errorDetail] });
     }
   );
 }

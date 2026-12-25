@@ -12,7 +12,7 @@ import { normalizePersonColors } from "../core/document/person-colors.ts";
 import { normalizeBeatLength, normalizeTargetLength } from "../core/document/timing.ts";
 import { migrateGallery } from "../adapters/storage/02d-gallery.ts";
 import { normalizeMarks, normalizePictureName, normalizeVideoLink, normalizeVideoLinks } from "../core/document/gallery.ts";
-import { assertGolden, goldenNames, mintedId, updatingGoldens } from "./golden-helpers.mjs";
+import { assertGolden, goldenNames, mintedId, goldenUpdating } from "./golden-helpers.mjs";
 
 const SUMMARY_OVER = 24;
 
@@ -492,7 +492,7 @@ TABLES["broll-props"] = () => {
 };
 
 test("the fixture set is exactly the tables", () => {
-  if (updatingGoldens("normalisers")) return;
+  if (goldenUpdating("normalisers")) return;
   assert.deepEqual(goldenNames("normalisers-"), Object.keys(TABLES).map((k) => "normalisers-" + k).sort());
 });
 

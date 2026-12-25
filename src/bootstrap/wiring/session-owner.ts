@@ -17,9 +17,6 @@ import { cellOf, scriptCellOf } from "../richtext.ts";
 import { documentGuardOn, documentView, unwrapped } from "../../application/identity/document-guard.ts";
 import { createNumberingReader } from "../../application/session/numbering.ts";
 import type { DocumentNumberingReader } from "../../application/session/numbering.ts";
-import { timingMarks } from "../../../shared/timing-marks.ts";
-
-declare const SPLITPAGE_TEST_HOOKS: boolean | undefined;
 
 export type SessionReplayRunner = StandaloneDocumentSession["replay"];
 
@@ -107,11 +104,7 @@ const stampListeners: ((changes: ChangeSet) => void)[] = [];
 
 function hearing(entry: Hearing): SessionListener {
   return function (change) {
-    if (entry.on) {
-      if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:render:start");
-      try { entry.listener(change); }
-      finally { if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:render:end"); }
-    }
+    if (entry.on) entry.listener(change);
   };
 }
 
@@ -371,15 +364,11 @@ const session: DocumentSession = {
   },
   settle: function (kind: AbsorbedKind) { (soloOwner()?.settle ?? standalone("settle").settle)(kind); },
   run: function (command: Command) {
-    if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:input-command:start");
-    try {
-      const refused = heldOutcome();
-      if (refused) return refused;
-      const now = running();
-      if (now.current.engine === "legacy") now.ports.prepareCommand?.();
-      return swept(owner().run(command));
-    }
-    finally { if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:input-command:end"); }
+    const refused = heldOutcome();
+    if (refused) return refused;
+    const now = running();
+    if (now.current.engine === "legacy") now.ports.prepareCommand?.();
+    return swept(owner().run(command));
   },
   replay: function (task: Replay) { return refusedWhileProjected("replay") ?? swept(standalone("replay").replay(task)); },
   amend: function (task: Replay) { return refusedWhileProjected("amend") ?? swept(standalone("amend").amend(task)); },
@@ -507,12 +496,9 @@ function buildProjected(now: Started, kind: Owner["kind"], build: (ports: Shared
     : { dirty: () => {}, draft: () => {}, save: () => {}, refresh: refreshed(now.ports) };
   const made = build({
     entry: function (raw) {
-      if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:document-entry:start");
-      try {
-        const doc = enterSharedDocument(raw);
-        entered.set(doc, doc);
-        return doc;
-      } finally { if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:document-entry:end"); }
+      const doc = enterSharedDocument(raw);
+      entered.set(doc, doc);
+      return doc;
     },
     capability: given.capability,
     after: given.after,

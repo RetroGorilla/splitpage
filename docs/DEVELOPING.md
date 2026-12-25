@@ -2,8 +2,8 @@
 
 Build setup, release commands and the map of the source tree. For what the
 app does and how to get it, see the [project overview](../README.md) and
-[user guide](help.md). Read [HANDOFF.md](HANDOFF.md) before changing the
-application.
+[user guide](help.md). Read [the invariants](architecture/invariants.md) before
+changing the application.
 
 ## Working on the code
 
@@ -198,8 +198,8 @@ Chrome, Edge, and other Chromium-based browsers get true in-place saving.
 
 **Notes**
 
-- `docs/HANDOFF.md` — developer notes: architecture, the invariants that keep the
-  document from corrupting, how to test, and what is still unverified. Read it
-  before changing anything in `src/`.
+- `docs/architecture/` — the current design. Read `invariants.md`, the rules that
+  keep the document from corrupting, before changing anything in `src/`.
+  `document-format.md` holds the saved fields and how each one merges.
 - `.github/workflows/ci.yml` — path classification, code checks, eight test
   shards, app browser suites and desktop smoke as described above.
