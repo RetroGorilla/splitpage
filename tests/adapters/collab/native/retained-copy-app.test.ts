@@ -247,6 +247,7 @@ test("joining from a relay invitation clears old Undo when a restore lands befor
 });
 
 async function currentText() {
+  const { currentDocument } = await import("../../../../src/bootstrap/wiring/session-owner.ts");
   return currentDocument()?.rows[0]?.audioText ?? "";
 }
 
