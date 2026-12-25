@@ -7,7 +7,8 @@ import {
 } from "../../src/application/commands/beats.ts";
 import type { BeatPaste, BeatPastePlan } from "../../src/application/commands/beats.ts";
 import type { DocumentRow, ValidatedDocument } from "../../src/core/document/validated.ts";
-import { harness, runConfined } from "./session-fakes.ts";
+import { runConfined, order, snapshot, adopted } from "./session-fakes.ts";
+import type { Harness } from "./session-fakes.ts";
 
 function script(): Record<string, unknown> {
   return {
@@ -20,20 +21,8 @@ function script(): Record<string, unknown> {
   };
 }
 
-function opened(): ReturnType<typeof harness> {
-  const h = harness();
-  h.session.adopt(script());
-  h.log.length = 0;
-  h.published.length = 0;
-  return h;
-}
-
-function order(h: ReturnType<typeof harness>): string[] {
-  return h.session.read(function (doc) { return doc ? doc.rows.map(function (r) { return r.id; }) : []; });
-}
-
-function snapshot(h: ReturnType<typeof harness>): string {
-  return h.session.read(function (doc) { return JSON.stringify(doc); });
+function opened(): Harness {
+  return adopted(script());
 }
 
 function beat(id: string): DocumentRow {
@@ -134,4 +123,3 @@ test("scenes: a cut or delete removes the scenes still there in one transaction,
   assert.deepEqual(h.log, ["reconcile"].concat(ONE_EDIT));
   assert.deepEqual(order(h), ["r2"]);
 });
-

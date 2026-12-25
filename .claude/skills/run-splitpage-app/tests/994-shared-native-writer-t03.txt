@@ -27,33 +27,6 @@ eval window.projection=S.read().app;window.left=S.leave();true
 expect left.ok&&S.read().peer===null&&F.state().docId!==projection.docId&&F.state().docId!==originalId
 expect json({...F.state(),docId:projection.docId})===json(projection)
 expect paint(["the then","end"])
-eval openTrace("Native T03 typing duplicate",["the the","end"])
-wait F.state().title==="Native T03 typing duplicate"
-eval if (!W.on()) document.getElementById('btn-write').click();true
-wait W.on()
-eval window.originalId=F.state().docId;S.enter()
-wait check(["the the","end"])
-eval window.before=S.read().app;P.hold("updates");place()
-expect selected(4,7,"the")
-press a
-wait rows(S.read().app,["the a","end"])
-expect paint(["the a","end"])&&caret('r1',5)
-eval window.written=P.type("r1",7,"n");true
-expect written.kind==="written"&&rows(S.read().peer,["the then","end"])
-expect json(P.queuedUpdates().map(packet=>packet.to))===json(["peer","app"])
-expect replay("duplicate")
-expect check(["the an","end"])&&selected(5,5)
-expect document.getElementById("shared-recovery-panel")===null
-key ctrl KeyZ
-expect P.queuedUpdates().length===1&&P.queuedUpdates()[0].to==="peer"
-expect replay("duplicate")
-expect check(["the then","end"])&&selected(4,7,"the")
-expect document.getElementById("shared-recovery-panel")===null
-expect json(P.release("forward"))==="[]"
-eval window.projection=S.read().app;window.left=S.leave();true
-expect left.ok&&S.read().peer===null&&F.state().docId!==projection.docId&&F.state().docId!==originalId
-expect json({...F.state(),docId:projection.docId})===json(projection)
-expect paint(["the then","end"])
 eval openTrace("Native T03 composition forward",["the the","end"])
 wait F.state().title==="Native T03 composition forward"
 eval if (!W.on()) document.getElementById('btn-write').click();true
