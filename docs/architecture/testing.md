@@ -507,8 +507,8 @@ full gate. A filter that matches nothing exits 2. It is for local feedback
 only. The pull request, push to `main` and nightly root matrices cover the full set.
 
 `--shard <index/total>` balances files using the recorded timing weights
-described above. PR CI and the nightly run both use `--shard 1/10` through
-`--shard 10/10`, and each covers every discovered root test. Full discovery, area coverage,
+described above. PR CI uses `--shard 1/13` through `13/13` and the nightly run
+`1/10` through `10/10`, and each covers every discovered root test. Full discovery, area coverage,
 orphan, overlap, required-group and golden-update guards still run in each
 shard. A group can have no files assigned to one shard, but a shard with no
 assigned files at all fails. Invalid shard coordinates and combining `--shard`
@@ -847,7 +847,7 @@ to `main` or a `hotfix/` branch. Its jobs call the scripts above and nothing els
 | `changes` | `tools/ci-changes.mjs`: does the diff touch anything but prose? On a push to `main`, `tools/ci-tested-tree.mjs`: did another run already pass this exact tree? ([ci.md](ci.md)) |
 | `checks` | Node from `.nvmrc`: the preload check, lint, typecheck, check:deps, check:comments, check:size and check:mutants, for non-prose changes requiring a fresh run |
 | `browser-suites` | For app-affecting changes requiring a fresh run: build, check the `sw.js` stamp, run browser suites 01 and 52, then 21 suites covering save, typing, undo, export, writer position and typing work on four lanes (the list and the reason for each are in [ci.md](ci.md)), and upload the built app |
-| `tests` | Ten root shards, `--shard 1/10` through `10/10`, on code-changing PRs and hotfix pushes. Every push to `main` runs them unless the merged PR already passed them on the exact pushed tree. |
+| `tests` | Thirteen root shards, `--shard 1/13` through `13/13`, on code-changing PRs and hotfix pushes. Every push to `main` runs them unless the merged PR already passed them on the exact pushed tree. |
 | `gate` | Checks expected job results and each required matrix leg before uploading the passed-tree marker. See [CI configuration](ci.md#githubworkflowsciyml). |
 | `desktop-smoke` | Electron dev-target smoke on `ubuntu-24.04` under Xvfb, on pull requests and pushes to `main` when `tools/ci-changes.mjs` reports `desktop=true`; four shards, `smoke.mjs --shard 1/4` through `4/4`, in parallel with the other jobs. Check groups are split by the seconds `GROUP_SECONDS` in `smoke.mjs` records, not by their order; each run prints a `TIME -` line per group to refresh them from |
 
