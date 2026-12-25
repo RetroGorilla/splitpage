@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, writeFileSync, copyFileSync, symlinkSync, unlinkSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync, mkdirSync, readdirSync, writeFileSync, copyFileSync, symlinkSync, unlinkSync, rmSync } from "node:fs";
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { REPO, listRepoFiles } from "./source-scan.mjs";
@@ -291,9 +291,14 @@ console.log("\ntestConcurrency():\n");
 
   const calls = [];
   const out = [];
-  runTests({ repo: REPO, sets: SETS, files: ["src/test/a.test.mjs", "desktop/test/d.test.mjs", "tools/test-x.mjs"], concurrency: 8, print: (l) => out.push(l), printError: () => {}, spawn: (cmd, args) => { calls.push(args); return { status: 0 }; } });
+  const caches = [];
+  const runAll = () => runTests({ repo: REPO, sets: SETS, files: ["src/test/a.test.mjs", "desktop/test/d.test.mjs", "tools/test-x.mjs"], concurrency: 8, print: (l) => out.push(l), printError: () => {}, spawn: (cmd, args, { env }) => { calls.push(args); if (env) caches.push([env.NODE_COMPILE_CACHE, readdirSync(env.NODE_COMPILE_CACHE).length]); return { status: 0 }; } });
+  runAll();
   eq("node --test gets the limit", calls[0].slice(0, 2), ["--test", "--test-concurrency=8"]);
   eq("scripts that run one at a time do not", calls.slice(1), [["--test-timeout=60000", "desktop/test/d.test.mjs"], ["tools/test-x.mjs"]]);
+  runAll();
+  eq("each run starts with its own empty compile cache", [caches.map(([, files]) => files), new Set(caches.map(([folder]) => folder)).size], [[0, 0], 2]);
+  eq("and removes it at the end", caches.filter(([folder]) => existsSync(folder)), []);
   check("the run says the limit", out.some((l) => l.includes("at most 8 at once")), out.join("\n"));
 }
 console.log("\na stray GOLDEN_UPDATE:\n");
