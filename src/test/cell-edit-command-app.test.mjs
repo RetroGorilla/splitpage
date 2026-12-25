@@ -3,6 +3,7 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { saveChanges } from "../bootstrap/wiring/save-owners.ts";
+import { lastText, select, watch } from "./_cell-dom.mjs";
 
 window.Element.prototype.scrollBy = function () {};
 window.Element.prototype.scrollIntoView = function () {};
@@ -53,29 +54,6 @@ async function open() {
 const settle = () => new Promise((r) => setImmediate(r));
 const row = (id) => currentDocument().rows.find((r) => r.id === id);
 const cellOf = (id, field) => document.querySelector('#rows .cell-editable[data-id="' + id + '"][data-field="' + field + '"]');
-
-function lastText(el) {
-  const walker = document.createTreeWalker(el, 4);
-  let last = null;
-  while (walker.nextNode()) last = walker.currentNode;
-  return last;
-}
-
-function select(el, from, to) {
-  el.focus();
-  const text = lastText(el);
-  const r = document.createRange();
-  r.setStart(text, from);
-  r.setEnd(text, to);
-  window.getSelection().removeAllRanges();
-  window.getSelection().addRange(r);
-}
-
-function watch() {
-  const seen = [];
-  const stop = liveSession().subscribe((c) => seen.push(c));
-  return { seen, stop };
-}
 
 function bold(cell, sel) {
   return { cell: setMark(cell, sel.from, sel.to, "b", true), sel: sel };

@@ -5,17 +5,15 @@ import { galleryCommand } from "../../src/application/commands/gallery.ts";
 import type { StampPorts } from "../../src/application/session/ports.ts";
 import { addGalleryVideo, removeGallerySlot, rowSlots } from "../../src/core/document/gallery.ts";
 import type { DocumentRow } from "../../src/core/document/validated.ts";
-import { harness, rawScript, runConfined } from "./session-fakes.ts";
+import { rawScript, runConfined, rowOf, snapshot, stampsAt, adopted } from "./session-fakes.ts";
+import type { Harness } from "./session-fakes.ts";
 
 const STAMP = "2026-10-15T12:00:00.000Z";
 const OLD = "2026-01-01T00:00:00.000Z";
 const VIDEO = "https://youtu.be/abc";
 
 function stamps(name = "Adam"): StampPorts {
-  return {
-    clock: { nowIso: function () { return STAMP; } },
-    editor: { name: function () { return name; } }
-  };
+  return stampsAt(STAMP, name);
 }
 
 function scripted(): Record<string, unknown> {
@@ -26,23 +24,8 @@ function scripted(): Record<string, unknown> {
   return raw;
 }
 
-function opened(): ReturnType<typeof harness> {
-  const h = harness();
-  h.session.adopt(scripted());
-  h.log.length = 0;
-  h.published.length = 0;
-  return h;
-}
-
-function rowOf(h: ReturnType<typeof harness>, rowId: string): Record<string, unknown> | null {
-  return h.session.read(function (doc) {
-    const row = doc && doc.rows.find(function (r) { return r.id === rowId; });
-    return row ? JSON.parse(JSON.stringify(row)) as Record<string, unknown> : null;
-  });
-}
-
-function snapshot(h: ReturnType<typeof harness>): string {
-  return h.session.read(function (doc) { return JSON.stringify(doc); });
+function opened(): Harness {
+  return adopted(scripted());
 }
 
 function galleryChanges(rowId: string, fields: string[]) {

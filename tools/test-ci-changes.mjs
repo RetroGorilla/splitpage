@@ -5,16 +5,7 @@ import { tmpdir } from "node:os";
 import { needsChecks, needsAppChecks, needsDesktopChecks, needsRelayChecks, changedFiles } from "./ci-changes.mjs";
 import { isScanned, canScan } from "./comment-gate.mjs";
 import { listRepoFiles } from "./source-scan.mjs";
-
-let passed = 0;
-const failures = [];
-
-function eq(name, actual, expected) {
-  if (JSON.stringify(actual) === JSON.stringify(expected)) { passed++; console.log("  ok   " + name); return; }
-  const detail = `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`;
-  failures.push(`${name} — ${detail}`);
-  console.log(`  FAIL ${name} — ${detail}`);
-}
+import { eq, finish } from "./checks.mjs";
 
 console.log("\nneedsChecks():\n");
 
@@ -112,8 +103,4 @@ eq("moving production code into a test folder still runs app checks", needsAppCh
 
 rmSync(repo, { recursive: true, force: true });
 
-console.log(`\n${passed} passed, ${failures.length} failed\n`);
-if (failures.length) {
-  for (const f of failures) console.log("  " + f);
-  process.exit(1);
-}
+finish();

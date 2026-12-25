@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { adapterWith, fakePorts } from "./fakes.ts";
 import { jsdomParser } from "./jsdom.mjs";
+import { prng } from "../../../src/test/_paste-gen.mjs";
 
 const rt = adapterWith(fakePorts());
 const Parser: new () => DOMParser = jsdomParser();
@@ -360,17 +361,6 @@ test("what an inner link spent before its outer link unwraps stays spent (#355)"
   assert.equal(linkCount(assertFixedPoint(onTheEdge(0, build))), 802);
   assert.equal(linkCount(assertFixedPoint(onTheEdge(1, build))), 2);
 });
-
-function prng(seed: number): () => number {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6D2B79F5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 const COUNT = Number(process.env["NESTED_LINK_SIZE_FUZZ"] || 120);
 const POOL: readonly Mark[] = [STRONG, EM, ["<u>", "</u>"], ["<s>", "</s>"], ["<mark>", "</mark>"],

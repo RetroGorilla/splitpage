@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { mountOverlay } from "../../../src/features/overlay/mount.ts";
 import type { OverlayPorts, OverlayMount } from "../../../src/features/overlay/mount.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
-import { fakeScreen } from "../fakes.ts";
+import { fakeScreen, recordListeners } from "../fakes.ts";
 
 type Realm = Window & typeof globalThis;
 const expectedOrder = ["document:mousedown/C", "toolbar:mousedown/B", "window:keydown/B", "document:focusout/B", "writer-bar:mousedown/B", "document:focusin/B", "window:keydown/B"];
@@ -330,22 +330,7 @@ test("overlay: every row acts once after remount and retained handlers stop at d
 
 test("overlay: disposal removes every listener newest first", () => {
   const h = harness();
-  const added: { target: EventTarget; type: string; fn: EventListenerOrEventListenerObject | null; options: boolean | AddEventListenerOptions | undefined }[] = [];
-  const removed: typeof added = [];
-  for (const target of [h.doc, h.win, h.el("toolbar"), h.el("writer-bar")]) {
-    const add = target.addEventListener.bind(target);
-    const remove = target.removeEventListener.bind(target);
-    target.addEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions): void => {
-      added.push({ target, type, fn, options });
-      assert.ok(fn);
-      add(type, fn, options);
-    };
-    target.removeEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions): void => {
-      removed.push({ target, type, fn, options });
-      assert.ok(fn);
-      remove(type, fn, options);
-    };
-  }
+  const { added, removed } = recordListeners([h.doc, h.win, h.el("toolbar"), h.el("writer-bar")]);
   const owner = h.mount();
   try {
     assert.equal(added.length, 7);

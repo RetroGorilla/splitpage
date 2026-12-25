@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import * as Y from "yjs";
 import { dom } from "../../../../src/test/_dom.mjs";
+import { prng as random } from "../../../../src/test/_paste-gen.mjs";
 import { tagStack } from "../../../../src/core/text/runs.ts";
 import type { NativeMarkChange } from "../../../../src/adapters/collab/native/format-commands.ts";
 import type { NativeDeltaItem } from "../../../../src/adapters/collab/native/inline.ts";
@@ -15,16 +16,6 @@ after(() => { dom.window.close(); });
 const SEEDS = 30, STEPS = 80, CONTROL_SEEDS = 3;
 const TARGETS: readonly NativeTextTarget[] = [{ beat: "one", cell: "narration" }, { beat: "one", cell: "visual" }];
 const TAGS = ["t:prop:lamp", "t:prop:rope"];
-
-function random(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 type Fault = "format(value)" | "format(null)";
 interface Call { readonly command: number; readonly slot: number; readonly fault: Fault }
