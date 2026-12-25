@@ -5,8 +5,7 @@ jsclick #file-menu [data-file-action="history"]
 wait document.getElementById('history-list').textContent.includes('1 damaged snapshot could not be listed')
 expect document.querySelectorAll('#history-list [data-action="restore-snapshot"]').length === 1
 expect !document.getElementById('history-list').textContent.includes('No snapshots')
-eval (async function(){ return JSON.stringify(await H.inspect()) === damageBefore; })()
-expect true
+expect (async function(){ return JSON.stringify(await H.inspect()) === damageBefore; })()
 jsclick #history-list [data-action="restore-snapshot"]
 wait F.state().title === 'Intact version'
 wait document.getElementById('history-panel').hidden
