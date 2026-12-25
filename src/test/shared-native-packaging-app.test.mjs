@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { fakeImageDecoder } from "./_fake-image.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { adoptReplacement, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
@@ -17,25 +18,12 @@ after(closeApp);
 
 const hook = window.__sharedTest;
 const find = selector => document.querySelector(selector);
-const png = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==";
 const settle = () => new Promise(resolve => setImmediate(resolve));
 const both = pick => Object.values(hook.read()).map(copy => pick(copy.packaging));
 
 async function until(predicate, message = "the expected update reached the copies") {
   for (let tick = 0; tick < 60 && !predicate(); tick++) await settle();
   assert.ok(predicate(), message);
-}
-
-function fakeImageDecoder(t) {
-  const ImageBefore = globalThis.Image;
-  globalThis.Image = class {
-    width = 1;
-    height = 1;
-    set src(value) { if (value) queueMicrotask(() => this.onload()); }
-  };
-  t.after(() => { globalThis.Image = ImageBefore; });
-  t.mock.method(window.HTMLCanvasElement.prototype, "getContext", () => ({ drawImage() {}, clearRect() {}, save() {}, restore() {}, beginPath() {}, moveTo() {}, lineTo() {}, stroke() {}, fillText() {}, strokeText() {} }));
-  t.mock.method(window.HTMLCanvasElement.prototype, "toDataURL", () => png);
 }
 
 async function enter(t) {

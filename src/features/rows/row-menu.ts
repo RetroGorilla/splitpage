@@ -1,4 +1,5 @@
 import { escapeHtml } from "../../core/document/text-policy.ts";
+import { stepMenuFocus } from "../common/menu-keys.ts";
 import { closeOnDemand } from "../common/on-demand.ts";
 import { visibleView } from "../common/visible-view.ts";
 import { armDeleteButton } from "./delete-button.ts";
@@ -102,20 +103,8 @@ export function rowMenuKeydown(e: KeyboardEvent, armed?: BeatArmed, linkable?: B
   }
   const menu = t.closest<HTMLElement>(".row-menu");
   if (!menu || menu.hidden) return false;
-  const items = Array.prototype.slice.call(menu.querySelectorAll(".row-menu-item")) as HTMLElement[];
-  const i = items.indexOf(t);
+  if (stepMenuFocus(e, Array.from(menu.querySelectorAll<HTMLElement>(".row-menu-item")))) return true;
   const btn = (menu.parentNode as ParentNode).querySelector<HTMLElement>(".row-more");
-  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-    e.preventDefault();
-    const step = e.key === "ArrowDown" ? 1 : -1;
-    (items[(i + step + items.length) % items.length] as HTMLElement).focus();
-    return true;
-  }
-  if (e.key === "Home" || e.key === "End") {
-    e.preventDefault();
-    (items[e.key === "Home" ? 0 : items.length - 1] as HTMLElement).focus();
-    return true;
-  }
   if (e.key === "Escape") {
     e.preventDefault();
     e.stopPropagation();

@@ -91,10 +91,6 @@ test("anchoring in a beat that lost its narration gives it one, outside Undo and
   assert.equal(s.narrationHtml("B"), "");
   const broken = s.encodeState(), entry = s.latestUndoEntry(), updates: Uint8Array[] = [];
   s.subscribeLocalUpdates(bytes => updates.push(bytes));
-  const full = openFormat4LiveSession({ kind: "state", state: broken }, { ...options, sizeLimit: broken.length });
-  t.after(full.close);
-  assert.deepEqual(full.commands.anchorText({ beat: "B", cell: "narration" }, 0), { kind: "refused", reason: "missing" });
-  assert.deepEqual(full.encodeState(), broken);
   anchor(s, 0, 0, "B");
   anchor(s, 0, 0, "B");
   assert.equal(updates.length, 1);
@@ -191,7 +187,7 @@ for (const operation of ["split", "prefix"]) test("beat-end caret stays with the
   assert.equal(s.narrationHtml("A"), operation === "split" ? "alpha!" : "pha!");
 });
 
-test("people, tags, shots, props, moves, removal, restoration and packaging persist", t => {
+test("people, tags, shots, props, removal, its undo and packaging persist", t => {
   const s = live(t), { changeRegistry: edit, changePackaging: pack } = s.commands;
   function created(result: ReturnType<typeof edit> | ReturnType<typeof pack>) {
     assert(result.kind === "written" && "created" in result);
@@ -205,10 +201,9 @@ test("people, tags, shots, props, moves, removal, restoration and packaging pers
   written(edit({ kind: "addProp", id: shot, prop: "Desk" }));
   const desk = s.document().brollShots[0]?.props?.[1]?.id;
   assert.ok(desk);
-  written(edit({ kind: "moveProp", id: shot, prop: desk, before: tag }));
   written(edit({ kind: "removeProp", id: shot, prop: desk }));
   written(edit({ kind: "remove", collection: "people", ids: [owner] }));
-  written(edit({ kind: "restore", collection: "people", ids: [owner] }));
+  written(s.commands.undo());
   const title = created(pack({ kind: "addTitle", text: "Opening" }));
   const thumb = created(pack({ kind: "addThumbnail", imageRef: image, name: "Cover" }));
   created(pack({ kind: "addPair", title, thumb }));

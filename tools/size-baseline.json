@@ -2,7 +2,7 @@
   "entries": [
     {"file":"collab-server/access.ts","function":"scriptAccess","lines":656},
 
-    {"file":"collab-server/owner-http.ts","function":"ownerRequests","lines":319},
+    {"file":"collab-server/owner-http.ts","function":"ownerRequests","lines":308},
 
     {"file":"collab-server/relay.ts","function":"startRelay","lines":576},
 
@@ -26,7 +26,6 @@
 
     {"file":"src/adapters/collab/format4/live-reader.ts","function":"liveReader","lines":387},
 
-    {"file":"src/adapters/collab/native/editing-session.ts","lines":821},
     {"file":"src/adapters/collab/native/editing-session.ts","function":"openEditingSession","lines":686},
 
     {"file":"src/adapters/collab/native/local-store.ts","function":"attachNativeLocalStore","lines":339},

@@ -3,62 +3,9 @@ import { readFileSync } from "node:fs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { startupReady } from "../application/startup-signal.ts";
+import { trackAllListeners } from "./_global-listener-inventory.mjs";
 
-const live = new Map();
-const proto = window.EventTarget.prototype;
-const realAdd = proto.addEventListener;
-const realRemove = proto.removeEventListener;
-const captureOf = (options) => (typeof options === "boolean" ? options : !!(options && options.capture));
-
-proto.addEventListener = function (type, listener, options) {
-  if (listener) {
-    let entries = live.get(this);
-    if (!entries) live.set(this, entries = []);
-    const capture = captureOf(options);
-    if (!entries.some((e) => e.type === type && e.capture === capture && e.listener === listener)) entries.push({ type, capture, listener });
-  }
-  return realAdd.call(this, type, listener, options);
-};
-proto.removeEventListener = function (type, listener, options) {
-  const entries = live.get(this);
-  if (entries) {
-    const capture = captureOf(options);
-    const at = entries.findIndex((e) => e.type === type && e.capture === capture && e.listener === listener);
-    if (at >= 0) entries.splice(at, 1);
-  }
-  return realRemove.call(this, type, listener, options);
-};
-
-function labelOf(target) {
-  if (target === window) return "window";
-  if (target === document) return "document";
-  if (target.id) return "#" + target.id;
-  if (target.tagName) {
-    const classes = typeof target.className === "string" ? target.className.trim().split(/\s+/).filter(Boolean) : [];
-    return target.tagName.toLowerCase() + classes.map((c) => "." + c).join("");
-  }
-  return target.constructor.name;
-}
-
-function snapshot() {
-  const counts = new Map();
-  for (const [target, entries] of live) {
-    for (const e of entries) {
-      const key = `${labelOf(target)} ${e.type}/${e.capture ? "C" : "B"}`;
-      counts.set(key, (counts.get(key) ?? 0) + 1);
-    }
-  }
-  return counts;
-}
-
-function minus(a, b) {
-  const out = {};
-  for (const key of new Set([...a.keys(), ...b.keys()])) {
-    const d = (a.get(key) ?? 0) - (b.get(key) ?? 0);
-    if (d) out[key] = d;
-  }
-  return out;
-}
+const { snapshot, minus } = trackAllListeners();
 
 const LEDGER = readFileSync(new URL("./fixtures/events-21-ledger.md", import.meta.url), "utf8");
 const CLASS_TARGETS = { ".add-row-bar": "div.add-row-bar", ".toolbar": "div.toolbar", ".writer-bar": "div.writer-bar" };
@@ -126,9 +73,6 @@ const RESOURCE_ROWS = {
   fileConflictChoices: ["#file-menu splitpage:file-conflict-choice/B", "#rows splitpage:file-conflict-choice/B"],
   topbar: [
     "#btn-split click/B", "#btn-flow-present click/B", "#btn-post click/B", "#btn-packaging click/B",
-    "#btn-gear pointerenter/B", "#btn-gear focus/B", "#btn-gear pointerleave/B",
-    "#btn-broll pointerenter/B", "#btn-broll focus/B", "#btn-broll pointerleave/B",
-    "#btn-comments pointerenter/B", "#btn-comments focus/B", "#btn-comments pointerleave/B",
     "#doc-title mouseenter/B", "window resize/B", "window resize/B", "window scroll/B"
   ],
   cellReach: ["#rows mousedown/B"],
@@ -155,8 +99,7 @@ const RESOURCE_ROWS = {
   sharedBanners: [
     "#collab-access-refresh click/B",
     "#collab-access-dismiss click/B", "#collab-access-export click/B", "#collab-access-leave click/B",
-    "#collab-size-dismiss click/B", "#collab-size-export click/B", "#collab-size-leave click/B",
-    "#writer-collab-status click/B"
+    "#collab-size-dismiss click/B", "#collab-size-export click/B", "#collab-size-leave click/B"
   ],
   offlineReview: [
     "#collab-offline-review click/B", "#collab-offline-dismiss click/B", "#offline-review-close click/B",
@@ -184,11 +127,7 @@ const app = await import("../bootstrap/app.ts");
 const { rootRoutesTaken } = await import("../bootstrap/wiring/editor.ts");
 const { ROOT_CLICK_ORDER, ROOT_MOUSEDOWN_ORDER } = await import("../features/routing/root-router.ts");
 
-after(() => {
-  proto.addEventListener = realAdd;
-  proto.removeEventListener = realRemove;
-  closeApp();
-});
+after(closeApp);
 
 app.stopApp();
 const stopped = snapshot();

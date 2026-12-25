@@ -391,7 +391,7 @@ export function splitNativeVisual(script: NativeScript, beat: string, expected: 
     apply(result.created);
     if (encoded) writeNativeEditStamp(script, beat, encoded);
     return result;
-  }, refused, () => true, true);
+  }, () => refused("closed"));
 }
 
 export function insertNativeBeatAdjacent(script: NativeScript, beat: string, side: "above" | "below", stamp?: NativeEditStamp,
@@ -411,7 +411,7 @@ export function insertNativeBeatAdjacent(script: NativeScript, beat: string, sid
     const outcome = insertBeat(script, blankBeat(audio, paragraphStart ? true : undefined), place, encoded);
     if (outcome.kind === "written" && paragraphStart) record?.delete("paragraphStart");
     return outcome;
-  }, refused, () => true, true);
+  }, () => refused("closed"));
 }
 
 export function putBackNativeBeat(script: NativeScript, saved: NativePutBackBeat | null): NativePutBackOutcome {
@@ -419,7 +419,7 @@ export function putBackNativeBeat(script: NativeScript, saved: NativePutBackBeat
   if (unavailable) return refused(unavailable);
   if (!saved) return refused("missing");
   return transactPreparedNativeCommand(script, () => prepare(saved, script), plan =>
-    plan ? insertBeat(script, plan, () => ({ rank: gap(script.reader.rankedOrder(), plan) })) : refused("text"), refused);
+    plan ? insertBeat(script, plan, () => ({ rank: gap(script.reader.rankedOrder(), plan) })) : refused("text"));
 }
 
 export function createFirstNativeBeat(script: NativeScript, narration = "", stamp?: NativeEditStamp): NativePutBackOutcome | { readonly kind: "unchanged" } {
@@ -434,5 +434,5 @@ export function createFirstNativeBeat(script: NativeScript, narration = "", stam
     if (order.some(block => block.kind === "beat" && block.head === block.id && script.reader.row(block.id)?.fields.beatArchived !== true)) return Object.freeze({ kind: "unchanged" });
     const plan = { ...blankBeat(audio), scene: null, old: [] };
     return insertBeat(script, plan, () => ({ rank: gap(order, plan) }), encoded);
-  }, refused, () => true, true);
+  }, () => refused("closed"));
 }

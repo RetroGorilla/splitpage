@@ -18,13 +18,11 @@ import { cellSelection, setCellSelection } from "../features/common/cell-selecti
 import { openCommentsPanel, restoreConflictValue } from "../features/comments/comments.ts";
 import { blobStore, createMemoryBackend, setBackend } from "../adapters/storage/02c-blobs.ts";
 import { createHeldFetch, createHeldImageDecode } from "./_m4-matrix.mjs";
+import { fakeImageDecoder } from "./_fake-image.mjs";
 import { openSolo } from "./_solo-format4.mjs";
 import { galleryFullText, MAX_MORE, moveGallerySlot, rowSlots } from "../core/document/gallery.ts";
 import { closeAnnotator, openAnnotator } from "../features/gallery/annotate.ts";
 import { closeGalleryOverlay, openGalleryOverlay } from "../features/gallery/overlay.ts";
-import { createNativeEditorRecords } from "../bootstrap/wiring/native-shared-records.ts";
-import { openNativeSession } from "../adapters/collab/native/session.ts";
-import { sanitizeHtml } from "../bootstrap/richtext.ts";
 import { collaborationState } from "../bootstrap/wiring/collaboration-owner.ts";
 import { documentReader } from "../bootstrap/wiring/ports/document.ts";
 import { sharedPresence } from "../bootstrap/wiring/ports/presence.ts";
@@ -214,18 +212,6 @@ function transfer(type, target, files, html = "") {
   });
   target.dispatchEvent(event);
   return event;
-}
-
-function fakeImageDecoder(t) {
-  const ImageBefore = globalThis.Image;
-  globalThis.Image = class {
-    width = 1;
-    height = 1;
-    set src(value) { if (value) queueMicrotask(() => this.onload()); }
-  };
-  t.after(() => { globalThis.Image = ImageBefore; });
-  t.mock.method(window.HTMLCanvasElement.prototype, "getContext", () => ({ drawImage() {} }));
-  t.mock.method(window.HTMLCanvasElement.prototype, "toDataURL", () => png);
 }
 
 function trackPresence(t) {
@@ -1226,23 +1212,6 @@ test("registry commands wait for active composition and leave its draft in the e
   await Promise.resolve();
   assert.equal(hook.read().app.rows[0].audioText, "Hexllo");
   assert.equal(registry.addPerson("Cam").run.changed, true);
-});
-
-test("a registry command at the size limit uses the shared full notice and writes nothing", async t => {
-  const { fixture, native } = await enterWithNative(t);
-  const state = native.encodeState();
-  const limited = openNativeSession({ kind: "state", state }, {
-    actor: "Editor", sanitize: sanitizeHtml, sizeLimit: Math.floor(state.byteLength * 0.8), sizeCeilingRatio: 2
-  });
-  t.after(limited.close);
-  assert.equal(limited.size, "full");
-  const show = t.mock.method(notices, "show", () => {});
-  const refuse = t.mock.fn(reason => ({ kind: "rejected", reason }));
-  const records = createNativeEditorRecords(limited, () => ({ admit: () => null, refuse }), "Editor", () => 0, fixture.ports.report);
-  assert.deepEqual(records.registry.addShot("Wide"), { run: { changed: false, held: true }, id: "" });
-  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["This shared script is full. Export a copy to keep working.", "warn"]]);
-  assert.equal(refuse.mock.callCount(), 0);
-  assert.deepEqual(limited.encodeState(), state);
 });
 
 test("an interrupted registry write lands the committed bytes in the recovered copy", async t => {

@@ -268,8 +268,6 @@ export function tagNativeRanges(script: NativeEditingScript, receipt: NativeTagR
     if (!tagCategoryId(cat) || request?.doc !== script.doc || encoded === null || !nativeWellFormed(clean) || isBlankTagName(clean)) {
       return refuseRecord("value");
     }
-    const size = script.sizeRefusal?.(true);
-    if (size) return refuseRecord(size);
     const ranges = rewrittenRanges(planRanges(script, request, namedTagId(cat, clean)), cat, clean);
     if (!ranges.length) return { kind: "unchanged" } as const;
     const stored = nativePlaceTagName(script, cat, clean), id = namedTagId(cat, stored);

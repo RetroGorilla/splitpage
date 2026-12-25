@@ -239,7 +239,7 @@ runtime (milestone 3, decisions D2 and D3).
   `driver.mjs` and `tools/run-suites.mjs` add the flag to every
   page a suite opens with `open` or `goto`, and set
   `window.__splitpageFreezeRun` on every page the driver's browser loads. In
-  that mode each driver ends every suite that asserted anything with one more
+  that mode the driver ends every suite that asserted anything with one more
   check: no uncaught page exception was a write into a locked value
   (`Cannot assign to read only property`, `Cannot delete property`,
   `Cannot define property`, `object is not extensible` and their kin). The
@@ -366,7 +366,7 @@ the guard.
 - **The runs.** `SPLITPAGE_DOCUMENT_GUARD=1` makes `run-tests.ps1`,
   `driver.mjs` and `tools/run-suites.mjs` add the flag to every
   page a suite opens with `open` or `goto`, and set
-  `window.__splitpageGuardRun` on every page. In that mode each driver ends
+  `window.__splitpageGuardRun` on every page. In that mode the driver ends
   every suite that asserted anything with one more check: no console line
   names a `DocumentWriteError`, whether the app caught it or not.
   `381-document-guard.txt` checks, in either mode, that the flag reaches the
@@ -692,12 +692,11 @@ plus a type-only brand keyed by an unexported `unique symbol`. Only
 `src/core/migrate.ts` produces it: `migrateRows` and `migrateDocument`, and
 through them `mergeStates`. `mergeStates`, `mergeStateFields`,
 `syncCommentAnchors`, `deriveProductionIndex`, `planRegistryHealing`,
-`planQuickAdd`, `brollEntries` and `planBrollAnchors` take only that type. The
+`planQuickAdd` and `brollEntries` take only that type. The
 brand changes no bytes; `checkJs` is off, so it constrains `.ts` callers only.
-`planBrollAnchorsInState` and `planBrollRecordsInState` are the unguarded bodies
-of `planBrollAnchors` and `planBrollRecords`. They take the rows and shots alone,
-for callers such as `nativeShotLinePlan` that plan on shared rows, not on a
-migrated document.
+`planBrollAnchorsInState` and `planBrollRecordsInState`, the unguarded body of
+`planBrollRecords`, take the rows and shots alone, for callers such as
+`nativeShotLinePlan` that plan on shared rows, not on a migrated document.
 
 A type carries the brand when the brand's property or its `unique symbol` key
 is reachable from it, directly or through an alias, a union, an intersection,

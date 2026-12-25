@@ -6,7 +6,7 @@ import { archiveAt } from "../core/document/archive.ts";
 import { SCHEMA_VERSION } from "../core/document/fields.ts";
 import { STATE_FIELDS } from "../core/merge/state-fields.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
-import { mergeBrollShots, mergePeople, mergeProductionTags } from "../core/merge/lists.ts";
+import { LIST_MERGERS as FIELD_MERGERS, mergeBrollShots, mergePeople, mergeProductionTags } from "../core/merge/lists.ts";
 import { mergeStates } from "../bootstrap/wiring/document-merge.ts";
 import "./_merge-started.mjs";
 
@@ -948,7 +948,7 @@ test("merge golden: list-mergers", () => {
 
 test("merge golden: state-fields", () => {
   assertGolden("merge-state-fields", STATE_FIELDS.map((f) => ({
-    key: f.key, merge: f.merge, default: f.def ? f.def() : null, listMerger: typeof f.mergeList === "function"
+    key: f.key, merge: f.merge, default: f.def ? f.def() : null, listMerger: Object.hasOwn(FIELD_MERGERS, f.key)
   })));
 });
 

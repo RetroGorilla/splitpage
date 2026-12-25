@@ -181,3 +181,9 @@ export async function rewireRunningApp(overrides) {
   app.startApp(await rewireApp(overrides));
   await startupReady();
 }
+
+export function need(selector) {
+  const found = document.querySelector(selector);
+  assert.ok(found, selector);
+  return found;
+}

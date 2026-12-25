@@ -138,8 +138,8 @@
     {
       "label": "runs-has-comment-empty",
       "file": "src/core/text/runs.ts",
-      "find": "      m.cmt = m.cmt.filter(opts.hasComment);\n      if (!m.cmt.length) delete m.cmt;",
-      "replace": "      m.cmt = m.cmt.filter(opts.hasComment);"
+      "find": "    marks.cmt = marks.cmt.filter(opts.hasComment);\n    if (!marks.cmt.length) delete marks.cmt;",
+      "replace": "    marks.cmt = marks.cmt.filter(opts.hasComment);"
     },
     {
       "label": "runs-tag-merge-href",

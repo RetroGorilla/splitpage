@@ -5,7 +5,7 @@ import { NativeRankError, isValidNativeRank, nativeEndBound, nativeRankBetween }
 import type { NativeRankedBlock } from "./reader.ts";
 import { transactNativeCommand } from "./script.ts";
 import type { NativeScript } from "./script.ts";
-import { nativeWriteAvailability } from "./text-commands.ts";
+import { nativeAvailability } from "./text-commands.ts";
 import { nativeWellFormed } from "./values.ts";
 import { VISUAL_PREFIX, visualPrefixOf } from "./visual-prefix.ts";
 
@@ -14,7 +14,7 @@ export interface NativeMoveBlock {
   readonly id: string;
 }
 
-export type NativeMoveRefusal = "missing" | "drop" | "list" | "stored" | "range" | "busy" | "closed" | "full";
+export type NativeMoveRefusal = "missing" | "drop" | "list" | "stored" | "range" | "busy" | "closed";
 
 export type NativeMoveOutcome =
   | { readonly kind: "written" }
@@ -155,7 +155,7 @@ function matchesExpected(
 // why: design section 2 and decision 9: a move writes ranks only, carrying a joined row's members together without
 // changing `joined`, pinning rankless drop neighbours and followers (rule (e)), and previewing via the reader's ranking
 export function moveNativeBlocks(script: NativeScript, blocks: readonly NativeMoveBlock[], drop: NativeMoveBlock | null): NativeMoveOutcome {
-  const rawBlocks = readRawBlocks(blocks), rawDrop = readRawDrop(drop), unavailable = nativeWriteAvailability(script);
+  const rawBlocks = readRawBlocks(blocks), rawDrop = readRawDrop(drop), unavailable = nativeAvailability(script);
   if (unavailable) return refused(unavailable);
   const copiedBlocks = validateBlocks(rawBlocks);
   if (!copiedBlocks) return refused("list");
@@ -171,7 +171,7 @@ export function moveNativeBlocks(script: NativeScript, blocks: readonly NativeMo
 
 // why: the scene is read inside the transaction, so a beat a peer added to it before this press moves with it
 export function moveNativeHeading(script: NativeScript, id: string, drop: NativeMoveBlock | null, openingId?: string): NativeMoveOutcome {
-  const rawDrop = readRawDrop(drop), unavailable = nativeWriteAvailability(script);
+  const rawDrop = readRawDrop(drop), unavailable = nativeAvailability(script);
   if (unavailable) return refused(unavailable);
   if (!nativeWellFormed(id) || !id) return refused("list");
   const copiedDrop = validateDrop(rawDrop);

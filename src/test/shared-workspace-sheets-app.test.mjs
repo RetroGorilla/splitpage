@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { bootApp, closeApp } from "./_app-boot.mjs";
+import { bootApp, closeApp, need } from "./_app-boot.mjs";
 import { sharedAppPorts } from "./_shared-app-ports.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { adoptReplacement, currentDocument, sharedRecoverySession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
@@ -31,11 +31,6 @@ const source = {
 };
 const refused = "This is not available in a shared session yet.";
 const find = selector => document.querySelector(selector);
-function need(selector) {
-  const target = find(selector);
-  assert.ok(target, selector);
-  return target;
-}
 const click = selector => need(selector).click();
 const sheetNote = '#workspace .broll-sheet-notes-input[data-id="b1"]';
 const note = doc => doc.brollShots.find(record => record.id === "b1").notes;

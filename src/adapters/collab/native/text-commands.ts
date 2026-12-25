@@ -65,7 +65,7 @@ export interface NativeUndoAnchor {
   readonly head: UndoEndpoint;
 }
 
-export type NativeRefusal = "missing" | "range" | "text" | "busy" | "closed" | "full" | typeof FLOW_REFUSALS.sceneName;
+export type NativeRefusal = "missing" | "range" | "text" | "busy" | "closed" | typeof FLOW_REFUSALS.sceneName;
 
 export type NativeAnchoring =
   | { readonly kind: "anchored"; readonly range: NativeTextRange }
@@ -113,10 +113,6 @@ export function nativeAvailability(script: NativeEditingScript): "busy" | "close
   if (script.busy()) return "busy";
   throwNativeFailures(script);
   return script.closed() || script.reader.isClosed() ? "closed" : null;
-}
-
-export function nativeWriteAvailability(script: NativeEditingScript): "busy" | "closed" | "full" | null {
-  return nativeAvailability(script) ?? script.sizeRefusal?.() ?? null;
 }
 
 function isPlainCell(cell: NativeTextTarget["cell"]): boolean {
@@ -507,6 +503,15 @@ function* rangeUnitIds(range: NativeLiveRange) {
   }
 }
 
+function sameUnits(ids: readonly (Y.ID | null)[], range: NativeLiveRange): boolean {
+  let index = 0;
+  for (const id of rangeUnitIds(range)) {
+    const expected = ids[index++];
+    if (!expected || !id || expected.client !== id.client || expected.clock !== id.clock) return false;
+  }
+  return index === ids.length;
+}
+
 interface SeparatorEdit {
   readonly join: NativeJoinValue;
   readonly visual: boolean;
@@ -624,12 +629,7 @@ export function captureNativeJoinedRange(script: NativeEditingScript, row: strin
       if (end <= start || JSON.stringify(edges(seamsAt(start, end))) !== origin) return null;
       const pieces = nativeFlowPieces(script, row, false, start, end, visual), first = pieces?.[0];
       if (!pieces || !first) return null;
-      let index = 0;
-      for (const id of rangeUnitIds({ ...first, pieces })) {
-        const expected = ids[index++];
-        if (!expected || !id || expected.client !== id.client || expected.clock !== id.clock) return null;
-      }
-      return index === ids.length ? { start, end } : null;
+      return sameUnits(ids, { ...first, pieces }) ? { start, end } : null;
     }
   };
 }
@@ -644,13 +644,7 @@ export function captureNativeTextIdentity(script: NativeEditingScript, range: Na
   if (!ids.length || ids.some(id => !id)) return null;
   return () => {
     const after = nativeLiveRange(script, checked);
-    if (typeof after === "string") return false;
-    let index = 0;
-    for (const id of rangeUnitIds(after)) {
-      const expected = ids[index++];
-      if (!expected || !id || expected.client !== id.client || expected.clock !== id.clock) return false;
-    }
-    return index === ids.length;
+    return typeof after !== "string" && sameUnits(ids, after);
   };
 }
 
@@ -802,7 +796,7 @@ function dormantCuePieces(script: NativeEditingScript, beat: string, live: Nativ
 // why: a command called while another transaction is open refuses, since that transaction's changes are not yet
 // observed
 export function replaceNativeText(script: NativeEditingScript, range: NativeTextRange, runs: readonly Run[], stamp?: NativeEditStamp,
-  beforeWrite?: (target: NativeTextTarget, live: NativeLiveRange) => void, adds?: boolean, afterWrite?: (anchor: NativeUndoAnchor) => void,
+  beforeWrite?: (target: NativeTextTarget, live: NativeLiveRange) => void, afterWrite?: (anchor: NativeUndoAnchor) => void,
   placement?: NativeTextPlacement, typing = false, find = false): NativeCommitOutcome {
   const unavailable = nativeAvailability(script);
   if (unavailable) return refuse(unavailable, runs);
@@ -849,7 +843,7 @@ export function replaceNativeText(script: NativeEditingScript, range: NativeText
     const at = (offset: number | null, assoc: 0 | -1) => offset === null ? null
       : Y.createRelativePositionFromTypeIndex(live.text, live.from + Math.max(0, Math.min(added, offset)), assoc);
     return { kind: "written", caret, selection: [at(points[0], 0), at(points[1], -1)] };
-  }, reason => refuse(reason, runs), ({ prepared }) => adds ?? prepared?.length !== 0);
+  });
   if (result.kind === "written" && visualBeat && "strandCells" in script) script.updateShotNamesAfterReplace?.([visualBeat]);
   return result;
 }
@@ -880,7 +874,7 @@ export function replaceNativeRowCell(script: NativeEditingScript, row: string, v
       for (const write of glue) write();
       if (encoded) writeNativeEditStamp(script, row, encoded);
       return WRITTEN;
-    }, reason => refuse(reason, runs), ({ prepared }) => prepared?.length !== 0);
+    });
 }
 
 function capturePlacement(placement: NativeTextPlacement | undefined): NativeTextPlacement | null {
@@ -893,11 +887,11 @@ function capturePlacement(placement: NativeTextPlacement | undefined): NativeTex
 export function typeNativeText(script: NativeEditingScript, range: NativeTextRange, text: string, marks: Marks, stamp?: NativeEditStamp,
   beforeWrite?: (target: NativeTextTarget) => void, afterWrite?: (anchor: NativeUndoAnchor) => void,
   placement?: NativeTextPlacement): NativeCommitOutcome {
-  return replaceNativeText(script, range, text ? [{ text, marks }] : [], stamp, beforeWrite, text !== "", afterWrite, placement, true);
+  return replaceNativeText(script, range, text ? [{ text, marks }] : [], stamp, beforeWrite, afterWrite, placement, true);
 }
 
 export function deleteNativeText(script: NativeEditingScript, range: NativeTextRange, stamp?: NativeEditStamp, placement?: NativeTextPlacement): NativeCommitOutcome {
-  return replaceNativeText(script, range, [], stamp, undefined, false, undefined, placement);
+  return replaceNativeText(script, range, [], stamp, undefined, undefined, placement);
 }
 
 export function editNativeTitle(
@@ -905,7 +899,6 @@ export function editNativeTitle(
   range: NativeTextRange,
   text: string,
   beforeWrite?: (target: NativeTextTarget, live: NativeLiveRange) => void,
-  adds?: boolean,
   afterWrite?: (anchor: NativeUndoAnchor) => void,
   placement?: NativeTextPlacement
 ): NativeTitleOutcome {
@@ -934,7 +927,7 @@ export function editNativeTitle(
     const at = (offset: number | null, assoc: 0 | -1) => offset === null ? null
       : Y.createRelativePositionFromTypeIndex(live.text, live.from + Math.max(0, Math.min(text.length, offset)), assoc);
     return { kind: "written", caret, selection: [at(points[0], 0), at(points[1], -1)] };
-  }, reason => Object.freeze({ kind: "refused", reason }), () => adds ?? text !== "");
+  });
 }
 
 type ReplaceAllOutcome = typeof WRITTEN | typeof UNCHANGED
@@ -1097,7 +1090,7 @@ export function replaceAllNativeText(script: NativeEditingScript, ranges: readon
     if (changed && "strandCells" in script && script.updateShotNamesAfterReplace) visualBeats = ranges.filter(range => range.cell === "visual").map(range => range.row);
     if (changed && stamp) for (const row of new Set(ranges.filter(range => range.projected).map(range => range.row))) writeNativeEditStamp(script, row, stamp);
     return changed ? WRITTEN : UNCHANGED;
-  }, refuseReplaceAll, ({ ranges, validText }) => !!ranges?.length && validText && !!replacement, true);
+  }, () => refuseReplaceAll("closed"));
   if (visualBeats.length && "strandCells" in script) script.updateShotNamesAfterReplace?.(visualBeats);
   return result;
 }

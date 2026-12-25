@@ -60,7 +60,6 @@ type PaintListener = (layout: LayoutView) => void;
 type LengthPlace = { width: number; left: number | null; fit: number; pinned: boolean };
 type LensOpts = { readonly minWidth?: number; readonly reach?: number };
 type KeepLabels = { number: boolean; length: boolean };
-type KnotBlock = { left: number; width: number };
 type LensSource = "pointer" | "drag" | "focus";
 type StripBase = {
   blocks: RundownBlock[];
@@ -136,26 +135,6 @@ export function rundownSpan(totalSeconds: number | null | undefined, extraSecond
 
 export function rundownScale(totalSeconds: number | null | undefined, extraSeconds: number | null | undefined, widthPx: number): number {
   return widthPx > 0 ? widthPx / rundownSpan(totalSeconds, extraSeconds) : 0;
-}
-
-export function rundownBlocks(beats: readonly RundownBeat[], pxPerSecond: number): RundownBlock[] {
-  let t = 0;
-  return beats.map(function (sc, i) {
-    const secs = Math.max(0, sc.seconds || 0);
-    const width = Math.max(BLOCK_MIN_PX, tenth(secs * pxPerSecond - BLOCK_GAP_PX));
-    const shot = sc.status === "shot";
-    const block = {
-      index: i,
-      start: t,
-      seconds: secs,
-      left: tenth(t * pxPerSecond),
-      width: width,
-      showNumber: width >= LABEL_NUMBER_PX,
-      showLength: width >= (shot ? LABEL_LENGTH_SHOT_PX : LABEL_LENGTH_PX)
-    };
-    t += secs;
-    return block;
-  });
 }
 
 export const REST_MIN_PX = 5;
@@ -323,14 +302,6 @@ export function rundownKeepLabels(rest: Pick<RundownBlock, "index" | "showNumber
     number: !!rest.showNumber && width >= numberPx,
     length: !!rest.showLength && width >= (shot ? KEEP_LENGTH_SHOT_PX : KEEP_LENGTH_PX)
   };
-}
-
-export function knotBlocks(knots: readonly number[]): KnotBlock[] {
-  const out: KnotBlock[] = [];
-  for (let i = 0; i < knots.length - 2; i++) {
-    out.push({ left: tenth(knots[i] as number), width: Math.max(BLOCK_MIN_PX, tenth((knots[i + 1] as number) - (knots[i] as number) - BLOCK_GAP_PX)) });
-  }
-  return out;
 }
 
 export function rundownDropGap(knots: readonly number[], x: number, from: number, hitPx: number): number {

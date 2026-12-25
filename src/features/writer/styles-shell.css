@@ -5,4 +5,3 @@
     display: flex;
     flex-direction: column;
   }
-  .writer[hidden] { display: none; }

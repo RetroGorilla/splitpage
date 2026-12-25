@@ -179,7 +179,6 @@
     position: fixed; inset: 0; z-index: 1; overflow: hidden;
     background: var(--media-zoom-scrim); color: var(--media-ink); outline: none;
   }
-  .scene-gallery-zoom[hidden] { display: none; }
   .scene-gallery-zoom-stage { position: absolute; inset: 0; touch-action: none; }
   .scene-gallery-zoom-img {
     position: absolute; left: 0; top: 0; max-width: none; max-height: none;

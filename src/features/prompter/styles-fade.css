@@ -3,10 +3,6 @@
     transition: opacity var(--dur-enter) var(--ease-enter);
   }
   .prompter[hidden], .writer[hidden] { opacity: 0; pointer-events: none; }
-  .writer[hidden] {
-    transition: opacity var(--dur-exit) var(--ease-exit),
-                display var(--dur-exit) allow-discrete;
-  }
   .prompter { --pp-lift: calc(var(--dur-exit) * 2.25); --pp-lift-ease: cubic-bezier(0.5, 0, 0.2, 1); }
   .prompter[hidden] {
     transition: opacity var(--pp-lift) var(--pp-lift-ease),

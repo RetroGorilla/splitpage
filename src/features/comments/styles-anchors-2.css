@@ -31,7 +31,6 @@
     font-style: normal;
     vertical-align: 0.55em;
   }
-  .cmt-anchor.flash { animation: cmt-flash var(--dur-flash) var(--ease-standard); }
   @keyframes cmt-flash {
     0%, 100% { box-shadow: none; }
     30% { box-shadow: 0 0 0 3px var(--accent); }

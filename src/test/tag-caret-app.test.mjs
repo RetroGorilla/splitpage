@@ -9,7 +9,7 @@ import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { beatPos } from "../core/flow/flow.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
 import { render } from "../features/rows/render.ts";
-import { soloUndo } from "./_solo-undo.mjs";
+import { press, settled, type } from "./_solo-undo.mjs";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -70,26 +70,6 @@ function place(surface, from, to = from) {
 function caretAt(surface, offset, what) {
   assert.equal(document.activeElement, hostOf(surface), what + ": the focus is in the " + surface);
   assert.deepEqual(cellSelection(cellOf(surface)), { from: offset, to: offset }, what + ": the caret");
-}
-
-function press(key, init = {}) {
-  document.activeElement.dispatchEvent(new window.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true, ...init }));
-}
-
-async function type(text) {
-  for (const data of text) {
-    const range = document.getSelection().getRangeAt(0).cloneRange();
-    const node = range.startContainer.nodeType === 1 ? range.startContainer : range.startContainer.parentElement;
-    const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data });
-    Object.defineProperty(event, "getTargetRanges", { value: () => [range] });
-    assert.equal(node.dispatchEvent(event), false, "the editor takes the letter");
-  }
-  await settled();
-}
-
-async function settled() {
-  soloUndo.flush();
-  for (let i = 0; i < 6; i++) await Promise.resolve();
 }
 
 async function undoTo(surface, html, offset, key = "z") {

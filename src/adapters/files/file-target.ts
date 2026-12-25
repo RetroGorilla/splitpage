@@ -1,4 +1,5 @@
 import { sha256Bytes } from "../../core/document/ids.ts";
+import { closedStamp } from "../../application/save/save-completion.ts";
 import { lockFile } from "./file-lock.ts";
 
 export interface FileWritable {
@@ -70,12 +71,6 @@ export async function pickTarget<H extends FileHandle>(dialogs: SaveDialogs<H>):
   return DOWNLOAD;
 }
 
-function stampOf(closed: unknown): number | null {
-  if (!closed || typeof closed !== "object") return null;
-  const stamp = (closed as { lastModified?: unknown }).lastModified;
-  return typeof stamp === "number" && Number.isFinite(stamp) ? stamp : null;
-}
-
 async function abandonWrite(writable: FileWritable): Promise<null> {
   try { await writable.abort?.(); } catch {}
   return null;
@@ -107,7 +102,7 @@ export async function writeToHandle(handle: FileHandle, body: unknown, stillSavi
     }
     if (unchanged && (!(await unchanged()) || stillSaving?.() === false)) return await abandonWrite(writable);
     closing?.();
-    const stamped = stampOf(await unaborted(writable.close()));
+    const stamped = closedStamp(await unaborted(writable.close()));
     if (stamped !== null) return Object.freeze({ lastModified: stamped });
     try {
       // why: read under the lock, or another tab's write could give its stamp to this one

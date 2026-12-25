@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { bootApp, closeApp } from "./_app-boot.mjs";
+import { bootApp, closeApp, need } from "./_app-boot.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { adoptReplacement, currentDocument, projectedSession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { setSoloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
@@ -18,7 +18,6 @@ after(() => { setSoloFormat4Enabled(null); });
 
 const hook = window.__sharedTest;
 const settle = async () => { for (let i = 0; i < 4; i++) await new Promise(resolve => setImmediate(resolve)); };
-const need = selector => { const el = document.querySelector(selector); assert.ok(el, selector); return el; };
 const anchor = (id, text) => `<span class="cmt-anchor" data-cmt="${id}">${text}</span>`;
 const thread = (id, rowId, body, replies = []) => ({ id, author: getEditorName(), createdAt: "2026-11-13T10:00:00.000Z", rowId, field: "audioText", anchorId: id, body,
   quotedText: "bc", resolved: false, resolvedAt: null, resolvedBy: null, replies });

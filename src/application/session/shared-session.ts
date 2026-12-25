@@ -7,6 +7,7 @@ import { attempt, createEffectScheduler } from "./effects.ts";
 import type { RefreshTiming } from "./effects.ts";
 import type { DocumentEntry, EffectPort, ReportPort, TimerPort, UndoPort } from "./ports.ts";
 import { changesBetween } from "./projection-changes.ts";
+import { addListener } from "../listeners.ts";
 
 export type ReplicaOrigin = "local" | "local-command" | "local-undo" | "hydration" | "remote" | "cleanup";
 
@@ -230,11 +231,7 @@ function createProjection(ports: SharedSessionPorts, initialKind: AbsorbedKind =
     cancelRefresh: function (jobs) { scheduler.cancelRefresh(jobs); },
     subscribe: function (listener) {
       if (disposed) return function () {};
-      listeners.push(listener);
-      return function () {
-        const at = listeners.indexOf(listener);
-        if (at !== -1) listeners.splice(at, 1);
-      };
+      return addListener(listeners, listener);
     },
     dispose: function () {
       if (disposed) return;

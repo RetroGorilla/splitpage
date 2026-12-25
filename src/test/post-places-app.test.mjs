@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { bootApp, closeApp } from "./_app-boot.mjs";
+import { bootApp, closeApp, need } from "./_app-boot.mjs";
 import { sharedAppPorts } from "./_shared-app-ports.mjs";
 import { openSolo } from "./_solo-format4.mjs";
 import { fromHtml } from "../bootstrap/richtext.ts";
@@ -49,11 +49,6 @@ async function shows(id, expected) {
 }
 
 const click = (row, selector) => rows()[row].querySelector(selector).click();
-const need = selector => {
-  const found = document.querySelector(selector);
-  assert.ok(found, selector);
-  return found;
-};
 const undo = () => assert.equal(sharedUndoRoute().actions.undo().ok, true);
 
 function typeInto(selector, value) {

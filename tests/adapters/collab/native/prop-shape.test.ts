@@ -47,10 +47,15 @@ function write(script: NativeScript, operation: NativeRegistryChange): void {
 function command(initial: readonly BrollProp[], edit: TrialEdit): NativeRegistryChange {
   if (edit.kind === "add") return { kind: "addProp", id: "shot", prop: edit.name };
   if (edit.kind === "remove") return { kind: "removeProp", id: "shot", prop: edit.id };
-  if (edit.kind === "move") return { kind: "moveProp", id: "shot", prop: edit.id, before: null };
+  if (edit.kind === "move") return { kind: "set", collection: "shots", ids: ["shot"],
+    fields: { props: initial.toSorted((one, two) => Number(one.id === edit.id) - Number(two.id === edit.id)) } };
   assert.ok("name" in edit);
   return { kind: "set", collection: "shots", ids: ["shot"],
     fields: { props: initial.map(prop => prop.id === edit.id ? { id: edit.id, name: edit.name } : prop) } };
+}
+
+function listed(initial: readonly BrollProp[], order: readonly number[]): NativeRegistryChange {
+  return { kind: "set", collection: "shots", ids: ["shot"], fields: { props: order.map(at => initial[at - 1] as BrollProp) } };
 }
 
 function expected(initial: readonly BrollProp[], pending: readonly TrialEdit[]): BrollProp[] {
@@ -166,8 +171,7 @@ test("targeted prop commands leave a shot without a prop map untouched", () => {
       assert.deepEqual(read(copy), []);
       for (const command of [
         { kind: "addProp", id: "shot", prop: name },
-        { kind: "removeProp", id: "shot", prop: "t_seed1" },
-        { kind: "moveProp", id: "shot", prop: "t_seed1", before: null }
+        { kind: "removeProp", id: "shot", prop: "t_seed1" }
       ] as const) assert.deepEqual(changeNativeRegistry(copy, command), { kind: "refused", reason: "stored" });
       assert.deepEqual(Y.encodeStateAsUpdate(copy.doc), before);
     }
@@ -396,8 +400,8 @@ test("concurrent reorders preserve different ranks and the winner's undo follows
     const undo = openNativeUndo(right);
     const ids = (copy: NativeScript) => read(copy)?.map(prop => prop?.id);
     try {
-      write(left, { kind: "moveProp", id: "shot", prop: same ? "t_seed2" : "t_seed1", before: same ? "t_seed4" : null });
-      write(right, { kind: "moveProp", id: "shot", prop: "t_seed2", before: null });
+      write(left, listed(initial, same ? [1, 3, 2, 4] : [2, 3, 4, 1]));
+      write(right, listed(initial, [1, 3, 4, 2]));
       const merged = same ? ["t_seed1", "t_seed3", "t_seed4", "t_seed2"] : ["t_seed3", "t_seed4", "t_seed1", "t_seed2"];
       const undone = same ? ["t_seed2", "t_seed1", "t_seed3", "t_seed4"] : ["t_seed2", "t_seed3", "t_seed4", "t_seed1"];
       settle();
@@ -422,8 +426,8 @@ test("the losing move's undo and redo leave the winning rank in place", () => {
     const ids = (copy: NativeScript) => read(copy)?.map(prop => prop?.id);
     const winning = ["t_seed1", "t_seed3", "t_seed4", moving];
     try {
-      write(left, { kind: "moveProp", id: "shot", prop: moving, before: "t_seed4" });
-      write(right, { kind: "moveProp", id: "shot", prop: moving, before: null });
+      write(left, listed(initial, [1, 3, 2, 4]));
+      write(right, listed(initial, [1, 3, 4, 2]));
       assert.deepEqual(ids(left), ["t_seed1", "t_seed3", moving, "t_seed4"]);
       settle();
       assert.deepEqual(ids(left), winning);
