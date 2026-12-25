@@ -85,9 +85,9 @@ test("an interrupted first load pauses relay status and shows a connection banne
   owner.setRelay({ connected: true, firstSyncDone: true, pendingChangeCount: 0, serverSaved: false });
   assert.equal(owner.snapshot().relay.connected, false);
   const view = sharedSaveStatus(owner.snapshot());
-  assert.deepEqual([view.label, view.state, view.banner, view.bannerMessage],
+  assert.deepEqual([view.label, view.state, view.banner, view.title],
     ["Offline · local work kept", "warn", "connection", FIRST_LOAD_INTERRUPTED_MESSAGE]);
-  assert.doesNotMatch(view.bannerMessage, FORBIDDEN_SERVER_CLAIM);
+  assert.doesNotMatch(view.title, FORBIDDEN_SERVER_CLAIM);
   owner.setRefusal("access-removed");
   assert.equal(sharedSaveStatus(owner.snapshot()).banner, "access-removed");
   owner.leave();
@@ -247,7 +247,6 @@ test("sharedSaveStatus reserves the server claim for a confirmed local copy with
     assert.equal(claimsServerSave, row.label === "Saved to server", row.name + " label");
     if (claimsServerSave) assert.equal(owner.snapshot().relay.serverSaved, true);
     assert.equal(FORBIDDEN_SERVER_CLAIM.test(view.title), false, row.name + " title");
-    assert.equal(FORBIDDEN_SERVER_CLAIM.test(view.bannerMessage), false, row.name + " banner");
   }
 });
 
@@ -263,8 +262,8 @@ test("every permanent refusal produces Access removed and stops showing offline 
     assert.equal(view.state, "warn");
     assert.equal(view.actionable, true);
     assert.equal(view.banner, "access-removed");
-    assert.equal(view.bannerMessage, accessRemovedMessage(reason));
-    assert.equal(FORBIDDEN_SERVER_CLAIM.test(view.bannerMessage), false);
+    assert.equal(view.title, accessRemovedMessage(reason));
+    assert.equal(FORBIDDEN_SERVER_CLAIM.test(view.title), false);
     owner.setRelay({ connected: false, firstSyncDone: false, pendingChangeCount: 0, serverSaved: false });
     assert.equal(sharedSaveStatus(owner.snapshot()).label, "Access removed · local work kept");
   }

@@ -5,7 +5,6 @@ import type { ValidatedDocument } from "../../core/document/validated.ts";
 import type { MergedStates } from "../../core/merge-states.ts";
 import { connectStartup } from "../../application/startup-signal.ts";
 import { documentOpenings, documentTransitions } from "./transition-owners.ts";
-import { suppressUnloadWarning } from "../startup/page-entry.ts";
 import { updateHideShotSwitch } from "./hide-shot.ts";
 import { documentIdentity } from "./ports/document-identity-controls.ts";
 import { loadInitialState } from "../startup/document-entry.ts";
@@ -73,7 +72,7 @@ export function startupPorts(): StartupPorts<unknown, ValidatedDocument, Validat
     page: {
       window: window,
       snapshotKey: LEGACY_SNAPSHOTS_KEY,
-      unsaved: function () { return !suppressUnloadWarning && (saves.unsaved() || (!presence.running() && (saves.busy() || leftWordsUnstored()))); }
+      unsaved: function () { return saves.unsaved() || (!presence.running() && (saves.busy() || leftWordsUnstored())); }
     },
     startDesktop: startDesktopShell
   };

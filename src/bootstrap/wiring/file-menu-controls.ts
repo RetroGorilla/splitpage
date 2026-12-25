@@ -1,10 +1,7 @@
 import type { FileMenuDropdownMount } from "../../features/file-menu/ports.ts";
 import { owned } from "../../features/routing/owned.ts";
-import type { Owned } from "../../features/routing/owned.ts";
 
-const ownFileMenu: () => Owned<FileMenuDropdownMount> = owned;
-
-export const fileMenu = ownFileMenu();
+export const fileMenu = owned<FileMenuDropdownMount>();
 
 function current(): FileMenuDropdownMount {
   const owner = fileMenu.owner();

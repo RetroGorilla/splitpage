@@ -40,7 +40,6 @@ const MERGE = {
   "application/session/session-merge-ports.ts#SessionMergeSession.noteRecovery": { "application/session/session-merge.ts": 1 },
   "application/session/session-merge-ports.ts#SessionMergeSession.noteDiskUpdate": { "application/session/session-merge.ts": 1 },
   "bootstrap/wiring/document-merge.ts#startMerge": { "bootstrap/wiring.ts": 1 },
-  "bootstrap/wiring/document-merge.ts#documentMerge": {},
   "bootstrap/wiring/document-merge.ts#mergeStates": { "bootstrap/wiring/merge-review.ts": 1 },
   "bootstrap/wiring/document-merge.ts#applyMerge": { "bootstrap/wiring/drafts.ts": 1 },
   "bootstrap/wiring/document-merge.ts#reportMerge": { "bootstrap/wiring/startup.ts": 1 },

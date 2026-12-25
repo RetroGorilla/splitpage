@@ -1093,11 +1093,11 @@ function exportTailStart(blocks: readonly Element[]): number {
   return blocks.length;
 }
 
-export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer> }, afterRead?: () => boolean): Promise<{ title: string | null; rows: ImportedRow[]; looseText: string }> {
+export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer> }, afterRead?: () => boolean): Promise<{ title: string | null; rows: ImportedRow[] }> {
   const zip = await zipRead(await file.arrayBuffer());
   if (!zip.names.includes("word/document.xml")) throw new Error("no-document-xml");
   // why: unpacking takes time, so the opening takes its place in the order before it, once this is known to be Word
-  if (afterRead?.() === false) return { title: null, rows: [], looseText: "" };
+  if (afterRead?.() === false) return { title: null, rows: [] };
   const docBytes = await zip.get("word/document.xml");
   if (!docBytes) throw new Error("no-document-xml");
   const xml = new DOMParser().parseFromString(new TextDecoder().decode(docBytes), "application/xml");
@@ -1319,7 +1319,7 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
     row.visualText = noDirectionsHtml(row.visualText);
   }
 
-  return { title: title, rows: rows, looseText: "" };
+  return { title: title, rows: rows };
 }
 
 function stylesXml(literalParens: boolean): string {

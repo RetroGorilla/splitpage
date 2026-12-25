@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import { jsdomWindow } from "../editing/jsdom.mjs";
 import { createTagOccurrenceEditor } from "../../../src/features/tags/occurrence-editor.ts";
-import { isInsideProtectedTagOrLink, isInsideTagOrLink } from "../../../src/features/common/dom.ts";
+import { isInsideTagOrLink, protectedTagAt } from "../../../src/features/common/dom.ts";
 
 const win = jsdomWindow() as unknown as Window & typeof globalThis;
 const realm = globalThis as unknown as Record<string, unknown>;
@@ -32,9 +32,9 @@ test("Edit tag opens one occurrence, keeps completed children protected, and Don
     h.activate();
     assert.equal(outer.getAttribute("contenteditable"), "true");
     assert.equal(other.getAttribute("contenteditable"), "false");
-    assert.equal(isInsideProtectedTagOrLink(outer), false);
+    assert.equal(protectedTagAt(outer), null);
     assert.equal(isInsideTagOrLink(outer), true);
-    assert.equal(isInsideProtectedTagOrLink(child), true);
+    assert.equal(protectedTagAt(child), child);
     assert.equal(h.editor.finish(), true);
     assert.equal(h.cell.innerHTML, before);
     assert.equal(h.settled(), 1);
@@ -64,14 +64,12 @@ test("a model repaint restores only the same occurrence and a removed occurrence
   } finally { h.editor.dispose(); }
 });
 
-test("an opened inner occurrence keeps link restrictions and disposal protects it again", () => {
+test("an opened inner occurrence is unprotected and disposal protects it again", () => {
   const h = fixture();
   const child = h.tags[1] as HTMLElement;
   h.select(child);
   h.activate();
-  assert.equal(isInsideProtectedTagOrLink(child), false);
-  child.innerHTML = '<a href="https://example.com/">umbrella</a>';
-  assert.equal(isInsideProtectedTagOrLink(child.firstElementChild), true);
+  assert.equal(protectedTagAt(child), null);
   h.editor.dispose();
   assert.equal(h.settled(), 0);
   assert.equal(child.getAttribute("contenteditable"), "false");
