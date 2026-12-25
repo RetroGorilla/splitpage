@@ -1,5 +1,6 @@
 import { appJs } from "../build.mjs";
 import { HISTORY_TEST_NAMES, STILL_IN_RELEASE, historyTestNames, hookNames, leakedHooks, timingMarkNames } from "./release-hooks.mjs";
+import { check, eq, finish } from "./checks.mjs";
 
 const APPROVED = Object.freeze([]);
 
@@ -54,19 +55,6 @@ const SHARED_ENTRY_NOTICES = Object.freeze([
 const timingMarks = (seams) => seams.flatMap((seam) => [`measure:${seam}:start`, `measure:${seam}:end`]);
 const TIMING_MARKS = Object.freeze(timingMarks(["document-entry", "render", "input-command"]));
 
-let passed = 0;
-const failures = [];
-
-function check(name, ok, detail) {
-  if (ok) { passed++; console.log("  ok   " + name); return; }
-  failures.push(name + (detail ? " — " + detail : ""));
-  console.log("  FAIL " + name + (detail ? " — " + detail : ""));
-}
-
-function eq(name, actual, expected) {
-  check(name, JSON.stringify(actual) === JSON.stringify(expected), `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
-}
-
 console.log("\nthe hook scan:\n");
 
 eq("names are found once each and sorted", hookNames("window.__bTest=1;a.__aTest;window.__bTest"), ["__aTest", "__bTest"]);
@@ -107,8 +95,4 @@ eq("it keeps the native shared session hook, its peer and their notices", [...SH
 eq("it keeps the remaining timing marks", [...TIMING_MARKS, "marksOn"].filter((mark) => !testBuild.includes(mark)), []);
 eq("the shared leak check reports its timing marks", TIMING_MARKS.filter((mark) => !leakedHooks(testBuild).includes(mark)), []);
 
-console.log(`\n${passed} passed, ${failures.length} failed\n`);
-if (failures.length) {
-  for (const f of failures) console.log("  " + f);
-  process.exit(1);
-}
+finish();

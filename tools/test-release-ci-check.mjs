@@ -2,16 +2,7 @@ import { readFileSync } from "node:fs";
 import { parse } from "yaml";
 import { markerName, WORKFLOW } from "./ci-tested-tree.mjs";
 import { checkRelease, describe, gateRun } from "./release-ci-check.mjs";
-
-let passed = 0;
-const failures = [];
-
-function eq(name, actual, expected) {
-  if (JSON.stringify(actual) === JSON.stringify(expected)) { passed++; console.log("  ok   " + name); return; }
-  const detail = `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`;
-  failures.push(`${name} — ${detail}`);
-  console.log(`  FAIL ${name} — ${detail}`);
-}
+import { eq, finish } from "./checks.mjs";
 
 const workflow = parse(readFileSync(new URL("../.github/workflows/release.yml", import.meta.url), "utf8"));
 const draft = workflow.jobs.draft;
@@ -162,8 +153,4 @@ console.log("\nmessages and exit codes:\n");
   eq("a manual run's pass is not a warning", describe({ result: { ok: true, via: "x", problems: [] }, sha: SHA, dispatch: true }).lines.length, 1);
 }
 
-console.log(`\n${passed} passed, ${failures.length} failed\n`);
-if (failures.length) {
-  for (const f of failures) console.log("  " + f);
-  process.exit(1);
-}
+finish();
