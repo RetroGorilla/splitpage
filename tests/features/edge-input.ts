@@ -6,7 +6,6 @@ export type EdgeInput = ReturnType<typeof edgeInput>;
 
 interface Modifiers {
   readonly ctrlKey?: boolean;
-  readonly shiftKey?: boolean;
 }
 
 export function edgeInput(current: () => HTMLInputElement) {
@@ -20,7 +19,6 @@ export function edgeInput(current: () => HTMLInputElement) {
   const composition = (field: HTMLInputElement, type: string, data: string) => {
     field.dispatchEvent(new window.CompositionEvent(type, { bubbles: true, cancelable: true, data }));
   };
-  let copied = "";
   const clipboard = (field: HTMLInputElement, type: "cut" | "paste", text = "") => {
     const event = new window.Event(type, { bubbles: true, cancelable: true });
     Object.defineProperty(event, "clipboardData", { value: { getData: (format: string) => format === "text/plain" ? text : "" } });
@@ -88,7 +86,6 @@ export function edgeInput(current: () => HTMLInputElement) {
   let composed: { readonly from: number; length: number } | null = null;
   return {
     select: (from: number, to = from, direction: Direction = "none") => { current().setSelectionRange(from, to, direction); },
-    selectAll: () => chord("a", { ctrlKey: true }, field => { field.select(); return true; }),
     press: (name: string) => chord(name, {}, field => {
       const [from, to] = span(field);
       if (name === "ArrowLeft") field.setSelectionRange(from === to ? Math.max(0, from - 1) : from, from === to ? Math.max(0, from - 1) : from);
@@ -96,18 +93,6 @@ export function edgeInput(current: () => HTMLInputElement) {
       return false;
     }),
     type: (text: string, during?: () => void) => character(text, text, {}, during),
-    shiftType: (text: string) => {
-      const field = current();
-      key(field, "keydown", "Shift", { shiftKey: true });
-      const done = character(text, text, { shiftKey: true });
-      key(field, "keyup", "Shift");
-      return done;
-    },
-    deadType: (text: string) => {
-      const field = current();
-      key(field, "keydown", "Dead"); key(field, "keyup", "Dead");
-      return character(text, text, {});
-    },
     backspace: () => erase("Backspace"),
     delete: () => erase("Delete"),
     hold: held,
@@ -116,16 +101,13 @@ export function edgeInput(current: () => HTMLInputElement) {
       field.form?.requestSubmit();
       return true;
     }),
-    escape: () => chord("Escape", {}, () => false),
     cut: () => chord("x", { ctrlKey: true }, field => {
       const [from, to] = span(field);
       if (!clipboard(field, "cut") || from === to) return false;
-      copied = field.value.slice(from, to);
       if (!before(field, "deleteByCut", null)) return false;
       replace(field, from, to, ""); after(field, "deleteByCut", null);
       return true;
     }),
-    copied: () => copied,
     paste: (text: string, during?: () => void) => chord("v", { ctrlKey: true }, field => {
       const native = text.replace(/\r\n|\r|\n/g, "\r\n");
       if (!clipboard(field, "paste", native) || !before(field, "insertFromPaste", native || null)) return false;
@@ -144,11 +126,6 @@ export function edgeInput(current: () => HTMLInputElement) {
       replace(field, from, to, put); field.setSelectionRange(from, from + put.length, "forward");
       after(field, "insertFromDrop", put);
       return true;
-    },
-    blur: () => { current().blur(); },
-    selectNode: (node: Node) => {
-      document.getSelection()?.selectAllChildren(node);
-      document.dispatchEvent(new window.Event("selectionchange"));
     },
     imeSet: (text: string) => {
       const field = current();

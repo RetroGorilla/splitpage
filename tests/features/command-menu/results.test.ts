@@ -29,22 +29,8 @@ interface Listed {
   readonly why: string;
 }
 
-interface ResultItem {
-  readonly cmd: { readonly id: string };
-  readonly view: { readonly label: string; readonly why: string };
-}
-
-interface ResultGroup {
-  readonly group: string;
-  readonly items: readonly ResultItem[];
-}
-
-function results(query: string): readonly ResultGroup[] {
-  return commandResults(query);
-}
-
 function listed(query: string): Listed[] {
-  return results(query).flatMap((g) => g.items.map((it) => ({ group: g.group, id: it.cmd.id, label: it.view.label, why: it.view.why })));
+  return commandResults(query).flatMap((g) => g.items.map((it) => ({ group: g.group, id: it.cmd.id, label: it.view.label, why: it.view.why })));
 }
 
 test("an action registered anywhere is listed under its group, with no change to the command menu", () => {
@@ -64,7 +50,7 @@ test("a group the command menu does not know yet is listed after the ones it doe
     appActions.register({ id: "test-guide", label: "Zebra guide", group: "Help", run: () => {} })
   ];
   try {
-    assert.deepEqual(results("").map((g) => g.group), ["Export", "Help", "Zebras"]);
+    assert.deepEqual(commandResults("").map((g) => g.group), ["Export", "Help", "Zebras"]);
   } finally {
     for (const off of offs) off();
   }
@@ -78,12 +64,12 @@ test("an alias counts as the label, so the user guide comes first for help", () 
     appActions.register({ id: "test-settings", label: "Settings", group: "Help", run: () => {} })
   ];
   try {
-    const help = results("help");
+    const help = commandResults("help");
     assert.equal(help[0]?.group, "Help");
     assert.equal(help[0]?.items[0]?.cmd.id, "help");
     assert.equal(help[0]?.items[0]?.view.label, "User guide");
     assert.deepEqual(help.map((g) => g.group), ["Help", "Tags"]);
-    assert.equal(results("user guide")[0]?.items[0]?.cmd.id, "help");
+    assert.equal(commandResults("user guide")[0]?.items[0]?.cmd.id, "help");
   } finally {
     for (const off of offs) off();
   }

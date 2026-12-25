@@ -21,7 +21,7 @@ import { imageRecordOf } from "../../../../src/core/document/media.ts";
 import { createMemoryBackend, intern, persist, setBackend } from "../../../../src/adapters/storage/02c-blobs.ts";
 import { localFileMenuControls } from "../../../../src/bootstrap/wiring/local-files.ts";
 import { notices } from "../../../../src/bootstrap/wiring/ports/effects.ts";
-import { currentDocument } from "../../../../src/bootstrap/wiring/session-owner.ts";
+import { currentDocument, sessionEntryRefusal } from "../../../../src/bootstrap/wiring/session-owner.ts";
 import { collaborationSnapshot, retrySharedLocalWrite } from "../../../../src/bootstrap/wiring/collaboration-owner.ts";
 import { actions } from "../../../../src/bootstrap/wiring/ports/actions.ts";
 import { sharedUndoRoute } from "../../../../src/bootstrap/wiring/undo.ts";
@@ -765,7 +765,6 @@ test("a refused entry leaves storage untouched and an interrupted membership tra
 test("a competing opening settles an invitation while draft flush is held", { timeout: 5000 }, async t => {
   const { draftRecoveryPorts } = await import("../../../../src/bootstrap/wiring/drafts.ts");
   const { documentSources, openDocument } = await import("../../../../src/bootstrap/wiring/transition-owners.ts");
-  const { sessionEntryRefusal } = await import("../../../../src/bootstrap/wiring/session-owner.ts");
   const reached = eventResult<undefined>(), release = eventResult<{ ok: true }>();
   const flush = t.mock.method(draftRecoveryPorts().drafts, "flush", () => {
     reached.resolve(undefined);
@@ -952,7 +951,6 @@ for (const target of ["browser", "desktop"] as const) {
   test("persistent " + target + " storage failure keeps editing, switch and close safe", async t => {
     const opened = capture(), credential = invitation();
     const entry = identity(target + "-quota");
-    const { useDesktopForTest, restoreDesktop } = await import("../../../../src/adapters/desktop/desktop-port.ts");
     let fail = false;
     const desktopStates: boolean[] = [];
     const draftBodies: string[] = [];
