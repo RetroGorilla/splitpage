@@ -19,7 +19,7 @@ import { toHtml } from "../../../../src/core/text/html.ts";
 import { namedTagId, projection, tagNameOf, tagStack, withTagStack } from "../../../../src/core/text/runs.ts";
 import type { Marks, Run } from "../../../../src/core/text/runs.ts";
 import { convertedScript, joinedScript } from "./helpers.ts";
-import { registryCopies, registrySource } from "./registry-harness.ts";
+import { registryCopies, registrySource, names } from "./registry-harness.ts";
 
 const TIMEOUT = { timeout: 20000 };
 type Cell = "visual" | "narration";
@@ -42,10 +42,6 @@ function shown(script: NativeScript, cell: Cell = "visual"): string {
 
 function labels(script: NativeScript, cell: Cell = "visual"): [string, string][] {
   return cellOf(script, cell).flatMap(run => run.atom || !run.marks.tag ? [] : [[run.text, tagStack(run.marks).join(" > ")] as [string, string]]);
-}
-
-function names(script: NativeScript): string[] {
-  return script.reader.document().productionTags.flatMap(entry => entry ? [entry.cat + ":" + entry.name] : []).sort();
 }
 
 type TagPick = Omit<NativeTagChange, "start" | "end" | "depth"> & { readonly depth?: number };

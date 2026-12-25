@@ -9,22 +9,16 @@ import { nativeSegmentSpans } from "../../../../src/adapters/collab/native/reade
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { anchorNativeText, typeNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import type { Delivery } from "./helpers.ts";
-import { caret, copiesOf, join, press, remove, rowsOf, split, stateOf, storedOf, structureScript } from "./structure-harness.ts";
+import { caret, copiesOf, join, press, remove, rowsOf, split, stateOf, storedOf, structureScript, beat, heading, outlineIds } from "./structure-harness.ts";
 
 after(() => { dom.window.close(); });
 
 const CLIENTS: readonly (readonly number[])[] = [[2, 3], [3, 2]];
 const ORDERS: readonly Delivery[] = ["forward", "reverse", "twice", "shuffled", "state"];
-const beat = (id: string): NativeMoveBlock => ({ kind: "beat", id });
-const heading = (id: string): NativeMoveBlock => ({ kind: "heading", id });
 
 function move(script: NativeScript, blocks: readonly NativeMoveBlock[], drop: NativeMoveBlock | null): void {
   assert.deepEqual(moveNativeBlocks(script, blocks, drop), { kind: "written" });
   script.reader.refresh();
-}
-
-function outlineIds(script: NativeScript): string[] {
-  return script.reader.outline().map(entry => (entry.kind === "heading" ? "#" : "") + entry.id);
 }
 
 function beatSegments(script: NativeScript): Map<string, Set<string>> {

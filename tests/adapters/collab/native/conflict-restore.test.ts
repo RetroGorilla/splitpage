@@ -7,7 +7,7 @@ import type { NativeScript } from "../../../../src/adapters/collab/native/script
 import { joinNativeRow, removeNativeRows } from "../../../../src/adapters/collab/native/structure-commands.ts";
 import type { Delivery } from "./helpers.ts";
 import { cells, convertedScript, edit, joinedScript, ScriptNet } from "./helpers.ts";
-import { freshRecordRead, recordRead, recordSnapshot, recordUndo, unchangedRecord } from "./record-harness.ts";
+import { recordUndo, unchangedRecord, agree } from "./record-harness.ts";
 
 const AT = "2026-12-11T10:00:00.000Z";
 const STAMP = { by: "Alice", at: AT };
@@ -42,16 +42,6 @@ function copies(ids: readonly number[] = [4, 9]) {
 const text = (html: string) => ({ kind: "text", runs: cells(html) }) as const;
 const row = (script: NativeScript, id: string) => script.reader.document().rows.find(item => item.id === id);
 const ids = (script: NativeScript) => script.reader.document().comments.map(comment => comment.id);
-
-function agree(scripts: readonly NativeScript[]): void {
-  const [first] = scripts;
-  assert.ok(first);
-  for (const script of scripts) {
-    assert.deepEqual(recordSnapshot(script), recordSnapshot(first));
-    assert.deepEqual(recordRead(script), recordRead(first));
-    assert.deepEqual(recordRead(script), freshRecordRead(script));
-  }
-}
 
 test("Use my version writes the person's cell with its formatting and tags and removes the card on every copy", () => {
   const { scripts, net, close } = copies();
