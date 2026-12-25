@@ -1172,7 +1172,7 @@ function keepToOrigin(contents: Electron.WebContents, prefix: string) {
 function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof createDesktopStateStore>["read"]>["windows"][number], "windowId" | "bounds" | "maximized">> & Pick<Electron.BrowserWindowConstructorOptions, "x" | "y">): DesktopMainWindow {
   const spec = restoreSpec || {};
   const saved = onScreenBounds(normalizeBounds(spec.bounds)) || (windowsById.size ? null : onScreenBounds(desktopState.read().windows[0]?.bounds));
-  const iconPath = app.isPackaged ? undefined : path.join(APP_ROOT, "installer", "icon.ico");
+  const iconPath = app.isPackaged ? undefined : path.join(__dirname, "build", "icon.ico");
 
   const win = new BrowserWindow({
     width: saved ? saved.width : 1400,

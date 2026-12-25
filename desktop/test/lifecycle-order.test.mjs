@@ -74,8 +74,9 @@ function loadMain(world) {
     world.main.persistShellState();
   }
 
-  function BrowserWindow() {
+  function BrowserWindow(options) {
     const win = emitterOf(loose({}));
+    win.icon = options.icon;
     win.tag = "W" + (windows.length + 1);
     win.destroyed = false;
     win.webContents = makeContents();
@@ -304,6 +305,11 @@ async function sharedFileTab(world, absPath = world.existing) {
   assert.equal(saved?.reserved, true);
   return { window, tab, event, saved, record };
 }
+
+test("a development run gives its window an icon file that exists", (world) => {
+  const { win } = world.window();
+  assert.ok(fs.existsSync(win.icon), win.icon);
+});
 
 for (const attached of [false, true]) {
   test(`stale recovery cleanup keeps the file copy and a newer ${attached ? "attached" : "starting"} recovery`, async world => {
