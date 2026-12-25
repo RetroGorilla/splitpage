@@ -379,7 +379,6 @@ Targets are relative to `src/adapters/collab/`. This inventory includes type imp
 | `tests/bootstrap/shared-entry-inventory.ts` | `state.ts` |
 | `tests/bootstrap/shared-entry-paths.test.ts` | `document.ts`, `state.ts` |
 | `tests/bootstrap/shared-entry-refusals.test.ts` | `document.ts` |
-| `tests/bootstrap/shared-entry-switch-leave-new.test.ts` | `state.ts` |
 | `tests/bootstrap/shared-entry-switch-leave-open.test.ts` | `state.ts` |
 | `tests/bootstrap/shared-entry-switch-support.ts` | `document.ts`, `state.ts` |
 | `tests/bootstrap/shared-long-row.test.ts` | `state.ts` |

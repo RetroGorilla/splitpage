@@ -77,6 +77,19 @@ export function createIdMasker(from, to, derived = () => false) {
   return { id, html, minted };
 }
 
+export function recordingBackend(put) {
+  return {
+    name: "recorder",
+    persistent: true,
+    get: () => Promise.resolve(null),
+    put: (sha, bytes) => {
+      put(sha, bytes);
+      return Promise.resolve();
+    },
+    missing: (shas) => Promise.resolve(shas.slice())
+  };
+}
+
 export const FIXED_NOW = Date.UTC(2030, 0, 2, 3, 4, 5, 678);
 export const FIXED_ISO = new Date(FIXED_NOW).toISOString();
 

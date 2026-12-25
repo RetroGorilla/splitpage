@@ -157,7 +157,7 @@ export function convertJoinHead(bytes: Uint8Array, markers: Iterable<Uint8Array>
   }
 }
 
-function sameBytes(left: Uint8Array, right: Uint8Array) {
+export function sameBytes(left: Uint8Array, right: Uint8Array) {
   return left.length === right.length && left.every((byte, index) => byte === right[index]);
 }
 

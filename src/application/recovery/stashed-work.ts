@@ -51,7 +51,7 @@ export function createStashedWork<D extends { docId: string }, R>(ports: Stashed
     const stash = override || ports.stash.read();
     if (!override) ports.stash.dropReloadGuard();
     if (!stash || !stash.mine || !Array.isArray(rowsOf(stash.mine))) return { state: loaded, report: null, snapshot: null };
-    ports.stash.accept(stash, loaded);
+    ports.stash.accept(stash);
     if (!override) {
       const stashId = normalizeDocId(docIdOf(stash.mine));
       if (stashId) {

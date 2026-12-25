@@ -119,6 +119,25 @@ function fixture(t: TestContext) {
   };
 }
 
+function sheetScreen(t: TestContext, extra: readonly WorkspaceView[] = []) {
+  const h = sheetFixture();
+  const host = h.win.document.createElement("section");
+  h.win.document.body.append(host);
+  const saved = new Map<WorkspaceId, string>();
+  const workspace = createWorkspace({
+    writerOpen: () => false, onWriterChange: () => () => {}, readView: (of) => saved.get(of) ?? null, saveView: (of, id) => { saved.set(of, id); }
+  });
+  const set = createProductionSheetViews(h.ports);
+  const ordered = extra.length ? orderedViews([...set.views, ...extra], PRODUCTION_VIEW_ORDER) : null;
+  const screen = createWorkspaceScreen({
+    host, workspace, document: h.document.document, scopeChanged() {}, views: () => ordered ?? set.views,
+    closeFind() {}, keepScriptPlace: () => () => {}, panels: { closeAll() {} }, writer: { isOpen: () => false, close() {} },
+    exportCsv() {}, print() {}, shell: createWorkspaceShell
+  });
+  t.after(() => { screen.dispose(); set.dispose(); workspace.dispose(); h.win.close(); });
+  return { h, host, saved, screen };
+}
+
 test("the views come in the approved tab order, whatever order the features hand them over", (t) => {
   const f = fixture(t);
   f.screen.open("production");
@@ -129,21 +148,7 @@ test("the views come in the approved tab order, whatever order the features hand
 });
 
 test("Production lands on Overview, first in the tabs, until another view is chosen and remembered", (t) => {
-  const h = sheetFixture();
-  const host = h.win.document.createElement("section");
-  h.win.document.body.append(host);
-  const saved = new Map<WorkspaceId, string>();
-  const workspace = createWorkspace({
-    writerOpen: () => false, onWriterChange: () => () => {}, readView: (of) => saved.get(of) ?? null, saveView: (of, id) => { saved.set(of, id); }
-  });
-  const set = createProductionSheetViews(h.ports);
-  const views = orderedViews([...set.views, view("broll", "B-roll")], PRODUCTION_VIEW_ORDER);
-  const screen = createWorkspaceScreen({
-    host, workspace, document: h.document.document, scopeChanged() {}, views: () => views,
-    closeFind() {}, keepScriptPlace: () => () => {}, panels: { closeAll() {} }, writer: { isOpen: () => false, close() {} },
-    exportCsv() {}, print() {}, shell: createWorkspaceShell
-  });
-  t.after(() => { screen.dispose(); set.dispose(); workspace.dispose(); h.win.close(); });
+  const { host, saved, screen } = sheetScreen(t, [view("broll", "B-roll")]);
   const tabs = () => [...host.querySelectorAll(".sheet-tab")].map((tab) => tab.firstChild?.textContent ?? "").join("|");
   const selected = () => host.querySelector('.sheet-tab[aria-selected="true"]')?.getAttribute("data-view-id");
   screen.open("production");
@@ -408,20 +413,7 @@ test("leaving the workspace or replacing the document drops the filter", (t) => 
 });
 
 test("replacing an open script clears sheet selection and disarms a same-named item", { timeout: 5000 }, (t) => {
-  const h = sheetFixture();
-  const host = h.win.document.createElement("section");
-  h.win.document.body.append(host);
-  const saved = new Map<WorkspaceId, string>();
-  const workspace = createWorkspace({
-    writerOpen: () => false, onWriterChange: () => () => {}, readView: (of) => saved.get(of) ?? null, saveView: (of, id) => { saved.set(of, id); }
-  });
-  const set = createProductionSheetViews(h.ports);
-  const screen = createWorkspaceScreen({
-    host, workspace, document: h.document.document, scopeChanged() {}, views: () => set.views,
-    closeFind() {}, keepScriptPlace: () => () => {}, panels: { closeAll() {} }, writer: { isOpen: () => false, close() {} },
-    exportCsv() {}, print() {}, shell: createWorkspaceShell
-  });
-  t.after(() => { screen.dispose(); set.dispose(); workspace.dispose(); h.win.close(); });
+  const { h, host, screen } = sheetScreen(t);
   const button = (label: string) => [...host.querySelectorAll(".sheet-bar button")].find(el => el.textContent === label);
   const remove = () => host.querySelector('[data-act="remove"]');
   screen.open("production", "items");

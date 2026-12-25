@@ -15,12 +15,6 @@ import { cssAttr } from "../../../src/features/common/dom.ts";
 import { fakePresenceView, fakeSharedPopover } from "../fakes.ts";
 import { viewHarness } from "../view-harness.ts";
 
-function deferred<T>() {
-  let resolve: (value: T) => void = () => {};
-  const promise = new Promise<T>(settle => { resolve = settle; });
-  return { promise, resolve };
-}
-
 function setup(t: TestContext, overrides: Partial<SharedPopoverPorts> = {}) {
   const h = viewHarness();
   const realm = globalThis as unknown as Record<string, unknown>;
@@ -371,7 +365,7 @@ test("an editor is told to ask the owner when the relay has no link, and sees a 
 
 for (const change of ["access removed", "now a viewer", "left the script", "disposed", "menu closed"] as const) {
   test(`a link that arrives after the click is ${change === "menu closed" ? "still" : "not"} copied: ${change}`, async t => {
-    const read = deferred<string | null>();
+    const read = Promise.withResolvers<string | null>();
     const copied: string[] = [];
     let role: "guest" | "viewer" = "guest";
     let started = false;
@@ -413,7 +407,7 @@ test("an owner without a link sees the reset hint and cannot stop sharing offlin
 
 test("double-click while reset is in flight runs one request", async t => {
   const requests: string[] = [];
-  const pending = deferred<undefined>();
+  const pending = Promise.withResolvers<undefined>();
   const h = setup(t, {
     membership: () => ({ role: "owner", link: null }),
     async manage(operation) {
@@ -567,10 +561,10 @@ for (const failure of ["check-naming", "check-link"] as const) {
 }
 
 test("promotion availability starts hidden on every open and ignores an earlier check", async t => {
-  const checks: ReturnType<typeof deferred<boolean>>[] = [];
+  const checks: PromiseWithResolvers<boolean>[] = [];
   const h = setup(t, {
     membership: () => ({ role: "guest", link: null }),
-    canManage() { const check = deferred<boolean>(); checks.push(check); return check.promise; }
+    canManage() { const check = Promise.withResolvers<boolean>(); checks.push(check); return check.promise; }
   });
   h.popover.open();
   checks[0]?.resolve(true);

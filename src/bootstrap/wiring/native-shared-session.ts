@@ -7,7 +7,6 @@ import { openNativeSession } from "../../adapters/collab/native/session.ts";
 import type { NativeJoinedRowPaint } from "../../adapters/collab/native/reader.ts";
 import type { CommandOutcome } from "../../application/session/document-session.ts";
 import type { ReplicaOrigin, ReplicaPort } from "../../application/session/shared-session.ts";
-import { WHOLE_PROJECTION } from "../../application/session/shared-session.ts";
 import { changesBetween } from "../../application/session/projection-changes.ts";
 import { enterSharedDocument } from "../../core/migrate.ts";
 import type { DocumentShape, ValidatedDocument } from "../../core/document/validated.ts";
@@ -52,8 +51,6 @@ export function nativePublication() {
     saveNow: () => saveNow,
     isPeerProjection: () => peerProjection,
     project: () => document,
-    changes: () => WHOLE_PROJECTION,
-    recovery: () => [],
     observe: listener => { observe = listener; return () => { observe = null; }; }
   };
   return {

@@ -103,7 +103,6 @@ const CHANNELS = [
   { name: "splitpage:update-install", direction: "invoke", argsSchema: NONE, allowedOrigins: APP },
 
   { name: "splitpage:prompter-open-in-browser", direction: "invoke", argsSchema: NONE, allowedOrigins: APP },
-  { name: "splitpage:prompter-open-in-chromium", direction: "invoke", argsSchema: NONE, allowedOrigins: APP },
 
   { name: "splitpage:voice-status", direction: "invoke", argsSchema: NONE, allowedOrigins: APP },
   { name: "splitpage:voice-start", direction: "invoke", argsSchema: ["microphoneId?"], allowedOrigins: APP },

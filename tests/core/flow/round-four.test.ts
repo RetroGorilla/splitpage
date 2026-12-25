@@ -2,19 +2,14 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { standaloneFlowCommand } from "../../../src/application/commands/flow.ts";
 import { beatPos, caretAt, headingPos, insertBeats, joinWithPrevious, renameHeading, replaceRange } from "../../../src/core/flow/flow.ts";
-import type { FlowEdit, FlowOutcome } from "../../../src/core/flow/flow.ts";
 import { rowSlots } from "../../../src/core/document/gallery.ts";
 import { slotPoster } from "../../../src/features/common/gallery.ts";
 import { harness, runConfined } from "../../application/session-fakes.ts";
-import { createFlowLoadRuntime } from "./load.ts";
+import { createFlowLoadRuntime, edited } from "./load.ts";
 
 const stamps = { clock: { nowIso: () => "2026-11-04T12:00:00Z" }, editor: { name: () => "Editor" } };
 const image = { sha256: "a".repeat(64), width: 1, height: 1, mime: "image/png" };
 const href = "https://example.com/video";
-function edited(out: FlowOutcome): FlowEdit {
-  assert.ok(out && "rows" in out, JSON.stringify(out));
-  return out;
-}
 
 test("R4-1: a whitespace-only heading rename is a no-op before further input", () => {
   const rt = createFlowLoadRuntime();

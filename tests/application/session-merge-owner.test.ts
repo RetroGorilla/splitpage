@@ -11,12 +11,6 @@ import { createSessionCapabilities } from "../../src/application/session/capabil
 const COMMON = { edit: () => ({ allowed: true }) as const, comment: () => ({ allowed: true }) as const };
 const MODES = { standalone: createSessionCapabilities("standalone", COMMON), shared: createSessionCapabilities("shared", COMMON) };
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => { resolve = done; });
-  return { promise, resolve };
-}
-
 function setup() {
   const log: string[] = [];
   const migration = fakeMigration().ports;
@@ -85,8 +79,8 @@ function setup() {
     change: () => { changes++; },
     changeDuringBackup: () => { backup = () => { changes++; return Promise.resolve({ stored: true }); }; },
     answerRead: (value: "unreadable" | null) => { reading = Promise.resolve(value); },
-    holdRead: () => { const pending = deferred<HistorySnapshotRead | null>(); reading = pending.promise; return () => { pending.resolve(snapshot); }; },
-    holdBackup: () => { const pending = deferred<HistoryWriteResult>(); backup = () => pending.promise; return () => { pending.resolve({ stored: true }); }; }
+    holdRead: () => { const pending = Promise.withResolvers<HistorySnapshotRead | null>(); reading = pending.promise; return () => { pending.resolve(snapshot); }; },
+    holdBackup: () => { const pending = Promise.withResolvers<HistoryWriteResult>(); backup = () => pending.promise; return () => { pending.resolve({ stored: true }); }; }
   };
 }
 
@@ -102,17 +96,15 @@ test("session merge refuses before start and after teardown, including captured 
   f.owner.stampRow(row);
   assert.deepEqual(row, { updatedAt: "2026-01-01T00:00:00.000Z", updatedBy: "Ann" });
   stop();
-  assert.throws(() => f.owner.baseStateReason(), /not started/);
   assert.throws(() => f.owner.documentHistoryPort.keep("backup"), /not started/);
   assert.throws(() => merge.current(), /not started/);
 });
 
-test("the merge base confirms before holding it and retains the caller's reason", () => {
+test("the merge base confirms before holding it", () => {
   const f = setup();
   const stop = f.start();
   const doc = f.document();
   assert.equal(f.owner.setBaseState(doc, "server"), doc);
-  assert.equal(f.owner.baseStateReason(), "server");
   assert.deepEqual(f.log, ["confirm", "hold"]);
   stop();
 });

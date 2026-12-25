@@ -3,42 +3,16 @@ import assert from "node:assert/strict";
 import { mergeGalleryField, videoLinkKey } from "../../../src/core/document/gallery.ts";
 import type { GallerySide, VideoLink, VideoLocation } from "../../../src/core/document/gallery.ts";
 import { mergeGalleryMoves, mergeGallerySummary } from "../../../src/core/merge/review.ts";
+import { copy, locationKey, mergeSet, seeded } from "./video-merge-frozen.ts";
 
 type Item = { links?: VideoLink[] };
 type Side = { imageLinks?: VideoLink[]; moreImages?: Item[] };
 type Field = "imageLinks" | "moreImages";
 
-function copy<T>(v: T): T { return JSON.parse(JSON.stringify(v)) as T; }
-
-function baseMergeSet<T>(base: readonly T[] | null | undefined, mine: readonly T[] | null | undefined, theirs: readonly T[] | null | undefined, key: (x: T) => string, both?: (b: T | undefined, m: T, t: T) => T): T[] {
-  const b: Record<string, T> = {}, m: Record<string, T> = {}, t: Record<string, T> = {};
-  (base || []).forEach(function (x) { b[key(x)] = x; });
-  (mine || []).forEach(function (x) { m[key(x)] = x; });
-  (theirs || []).forEach(function (x) { t[key(x)] = x; });
-  const out: T[] = [];
-  (theirs || []).forEach(function (x) {
-    const k = key(x);
-    const mk = m[k];
-    if (!mk) { if (b[k]) return; out.push(copy(x)); return; }
-    out.push(both ? both(b[k], mk, x) : copy(x));
-  });
-  (mine || []).forEach(function (x) {
-    const k = key(x);
-    if (t[k] || b[k]) return;
-    out.push(copy(x));
-  });
-  return out;
-}
-
-function baseLocationKey(l: VideoLink | null | undefined): string {
-  if (!l || !l.location) return "";
-  return "@" + l.location.kind + ":" + (l.location.kind === "path" ? l.location.path : l.location.name);
-}
-
 function baseMergeLink(b: VideoLink | undefined, m: VideoLink, t: VideoLink): VideoLink {
   const out = copy(t);
   if (!m.location) return out;
-  if (!t.location || (baseLocationKey(t) === baseLocationKey(b) && baseLocationKey(m) !== baseLocationKey(b))) out.location = copy(m.location);
+  if (!t.location || (locationKey(t) === locationKey(b) && locationKey(m) !== locationKey(b))) out.location = copy(m.location);
   return out;
 }
 
@@ -51,24 +25,16 @@ function baseItemKey(it: Item | null | undefined): string {
 function baseMergeGalleryField(f: Field, b: Side | null, m: Side, t: Side): VideoLink[] | Item[] | undefined {
   let list: VideoLink[] | Item[];
   if (f === "imageLinks") {
-    list = baseMergeSet(b && b.imageLinks, m.imageLinks, t.imageLinks, videoLinkKey, baseMergeLink);
+    list = mergeSet(b && b.imageLinks, m.imageLinks, t.imageLinks, videoLinkKey, baseMergeLink);
   } else {
-    list = baseMergeSet(b && b.moreImages, m.moreImages, t.moreImages, baseItemKey, function (bi, mi, ti) {
+    list = mergeSet(b && b.moreImages, m.moreImages, t.moreImages, baseItemKey, function (bi, mi, ti) {
       const out = copy(ti);
-      const links = baseMergeSet(bi && bi.links, mi.links, ti.links, videoLinkKey, baseMergeLink);
+      const links = mergeSet(bi && bi.links, mi.links, ti.links, videoLinkKey, baseMergeLink);
       if (links.length) out.links = links; else delete out.links;
       return out;
     });
   }
   return list.length ? list : undefined;
-}
-
-function seeded(seed: number): () => number {
-  let s = (seed * 2654435761) >>> 0 || 1;
-  return () => {
-    s = (Math.imul(s, 1103515245) + 12345) >>> 0;
-    return (s >>> 8) / 16777216;
-  };
 }
 
 const pick = <T>(r: () => number, list: readonly T[]): T => list[Math.floor(r() * list.length)] as T;

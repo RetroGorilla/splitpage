@@ -12,12 +12,11 @@ import type { DesktopMainTab, DesktopMainWindow } from "./main-types.d.ts";
 import type { DesktopWireInstall } from "../shared/desktop-contract.d.ts";
 
 const fsp: DesktopNativeFsPromises = require("node:fs/promises");
-const { checkFileGone, copyKept, holdKeep, runCloseCheck, lastWindowClose, FILE_CHECK_TIMEOUT_MS }: {
+const { checkFileGone, copyKept, holdKeep, runCloseCheck, FILE_CHECK_TIMEOUT_MS }: {
   checkFileGone: typeof CloseKeep.checkFileGone;
   copyKept: typeof CloseKeep.copyKept;
   holdKeep: typeof CloseKeep.holdKeep;
   runCloseCheck: typeof CloseKeep.runCloseCheck;
-  lastWindowClose: typeof CloseKeep.lastWindowClose;
   FILE_CHECK_TIMEOUT_MS: typeof CloseKeep.FILE_CHECK_TIMEOUT_MS;
 } = require("./close-keep.ts");
 const { createQuitFiles }: { createQuitFiles: typeof QuitFiles.createQuitFiles } = require("./quit-files.ts");
@@ -237,9 +236,8 @@ function createCloseQuit({
       const tabIds = rec.tabIds.slice();
       const confirmClose = (closing: (string | undefined)[]) => {
         const othersOpen = liveWindows().some((w) => w.win !== win);
-        const { freezeSession } = lastWindowClose(othersOpen);
         settleDraftsForClose(closing, true, "close-without-saving");
-        if (freezeSession) sessionWritesFrozen = true;
+        if (!othersOpen) sessionWritesFrozen = true;
         closeConfirmedWindows.add(win);
       };
 

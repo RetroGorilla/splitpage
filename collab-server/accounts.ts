@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from "node:crypto";
 import type { DatabaseSync } from "node:sqlite";
-import { tokenHash } from "./access.ts";
+import { tokenHash, transaction } from "./access.ts";
 import type { scriptAccess } from "./access.ts";
 import { ownershipTransfers } from "./transfer.ts";
 
@@ -47,18 +47,6 @@ export function relayAccounts(
   const revokeDeviceScripts = db.prepare(`UPDATE invitations SET revoked = 1, revocation_reason = 'access-removed'
     WHERE account_id = ? AND account_device_id = ? AND revoked = 0`);
 
-  function transaction<T>(run: () => T): T {
-    db.exec("BEGIN IMMEDIATE");
-    try {
-      const result = run();
-      db.exec("COMMIT");
-      return result;
-    } catch (error) {
-      db.exec("ROLLBACK");
-      throw error;
-    }
-  }
-
   function authenticate(token: string) {
     const row = findDevice.get(tokenHash(token));
     if (!row) return;
@@ -85,7 +73,7 @@ export function relayAccounts(
     authenticate,
     hostingDevice,
     claim(token: string, script: string, proof: string) {
-      return transaction(() => {
+      return transaction(db, () => {
         const device = hostingDevice(token);
         if (!device) return;
         const claimed = access.claimLegacy(script, proof, token, device);
@@ -98,7 +86,7 @@ export function relayAccounts(
       return device?.accountId === accountId ? transfers.received(accountId) : undefined;
     },
     acceptTransfer(token: string, accountId: string, offerId: string) {
-      return transaction(() => {
+      return transaction(db, () => {
         const device = hostingDevice(token);
         if (device?.accountId !== accountId) return;
         const accepted = transfers.accept(offerId, token, device);
@@ -107,7 +95,7 @@ export function relayAccounts(
       });
     },
     declineTransfer(token: string, accountId: string, offerId: string) {
-      return transaction(() => {
+      return transaction(db, () => {
         const device = authenticate(token);
         return device?.accountId === accountId ? transfers.decline(offerId, accountId) : undefined;
       });
@@ -128,7 +116,7 @@ export function relayAccounts(
       return updateHosting.run(canHost ? 1 : 0, maxScripts, accountId).changes ? "updated" : "not-found";
     },
     setEnabled(accountId: string, enabled: boolean) {
-      return transaction(() => {
+      return transaction(db, () => {
         const now = Date.now();
         if (!updateStatus.run(enabled ? "active" : "disabled", enabled ? null : now, accountId).changes) return false;
         if (!enabled) {
@@ -139,7 +127,7 @@ export function relayAccounts(
       });
     },
     mintEnrolment(accountId: string, deviceId: string | null) {
-      return transaction(() => {
+      return transaction(db, () => {
         if (accountStatus.get(accountId)?.status !== "active") return;
         const now = Date.now();
         pruneCodes.run(accountId, now);
@@ -151,7 +139,7 @@ export function relayAccounts(
       });
     },
     enrol(code: string, label: string) {
-      return transaction(() => {
+      return transaction(db, () => {
         const now = Date.now();
         const enrolment = findEnrolment.get(tokenHash(code), now);
         if (!enrolment) return;
@@ -167,14 +155,14 @@ export function relayAccounts(
       return accountStatus.get(accountId) && listDevices.all(accountId);
     },
     revoke(accountId: string, deviceId: string) {
-      return transaction(() => {
+      return transaction(db, () => {
         if (!revokeDevice.run(Date.now(), accountId, deviceId).changes) return false;
         invalidateDevice(accountId, deviceId);
         return true;
       });
     },
     rotate(accountId: string, deviceId: string) {
-      return transaction(() => {
+      return transaction(db, () => {
         const token = "ad_" + randomBytes(32).toString("base64url");
         if (!rotateDevice.run(tokenHash(token), accountId, deviceId).changes) return;
         invalidateDevice(accountId, deviceId);
@@ -182,7 +170,7 @@ export function relayAccounts(
       });
     },
     exchange(token: string, script: string, proof?: string) {
-      return transaction(() => {
+      return transaction(db, () => {
         const account = authenticate(token);
         if (!account) return;
         return access.issueForAccount(script, proof, token, account) ?? (proof === undefined ? "not-member" as const : undefined);
