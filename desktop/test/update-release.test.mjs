@@ -138,7 +138,7 @@ function updateFlow(body, platform = "win32", redirects = {}, options = {}) {
     }) },
     spawn: options.spawn ?? ((...args) => { launches.push(args); return { pid: 1, on() {}, unref() {} }; }),
     shell: { openPath: (...args) => { launches.push(args); } },
-    quitToInstall: () => new Promise((resolve) => { finishQuit = () => resolve(context.startInstallerNow({ preventDefault() {} })); })
+    quitToInstall: () => new Promise((resolve) => { finishQuit = () => resolve(context.startInstallerNow({ preventDefault() {} }, () => {})); })
   };
   vm.createContext(context);
   vm.runInContext(source + "\nfunction status() { return updateStatus; }", context);

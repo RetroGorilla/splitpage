@@ -180,13 +180,12 @@ function openWhileQuitting(event: { preventDefault: () => void }, { app, shell, 
 }
 
 const REPORT_WAIT_MS = 60000;
-const START_WATCH_MS = 2000;
 
 type InstallerChild = {
   pid?: number | undefined;
   on: {
     (event: "error", listener: (error: Error) => void): unknown;
-    (event: "exit", listener: (code: number | null, signal: string | null) => void): unknown;
+    (event: "spawn", listener: () => void): unknown;
   };
   unref: () => void;
 };
@@ -194,21 +193,25 @@ type InstallerStart = {
   app: OpenWhileQuitting["app"];
   shell: OpenWhileQuitting["shell"];
   dialog: OpenWhileQuitting["dialog"] & {
-    showMessageBox: (options: { type: "error"; buttons: string[]; title: string; message: string; detail: string }) => Promise<unknown>;
+    showMessageBox: (options: { type: "error"; buttons: string[]; title: string; message: string; detail: string; signal: AbortSignal }) => Promise<unknown>;
   };
+  onSecondStart: (then: () => void) => void;
   spawn: (file: string, args: readonly string[], options: { detached: boolean; stdio: "ignore"; windowsHide?: boolean }) => InstallerChild;
   chmod: (file: string, mode: number) => void;
 };
 
-function reportThenQuit({ app, dialog }: InstallerStart, failure: string, installer: string) {
+// why: the single-instance lock stays held here, since a second copy that opens the profile now can erase what is in it
+function reportThenQuit({ app, dialog, onSecondStart }: InstallerStart, failure: string, installer: string) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   // why: every window is gone by now, so a box nobody answers must not keep the app running
   const outOfTime = new Promise<void>((resolve) => { timer = setTimeout(resolve, REPORT_WAIT_MS); });
+  const box = new AbortController();
+  const startedAgain = new Promise<void>((resolve) => { onSecondStart(() => { box.abort(); resolve(); }); });
   const answered = dialog.showMessageBox({
     type: "error", buttons: ["OK"], title: "Splitpage", message: "Could not start the update",
-    detail: failure + "\n\nThe downloaded installer is at:\n" + installer
+    detail: failure + "\n\nThe downloaded installer is at:\n" + installer, signal: box.signal
   });
-  void Promise.race([answered, outOfTime]).catch(() => {}).then(() => {
+  void Promise.race([answered, outOfTime, startedAgain]).catch(() => {}).then(() => {
     clearTimeout(timer);
     setImmediate(() => app.quit());
   });
@@ -218,12 +221,8 @@ function startAppImage({ spawn, chmod }: InstallerStart, installer: string) {
   return new Promise<string>((resolve) => {
     chmod(installer, 0o755);
     const child = spawn(installer, [], { detached: true, stdio: "ignore" });
-    // why: a missing library or a blocked sandbox shows only as the new process ending at once
-    const timer = setTimeout(() => resolve(""), START_WATCH_MS);
-    const ended = (failure: string) => { clearTimeout(timer); resolve(failure); };
-    child.on("error", (error) => ended(error.message));
-    child.on("exit", (code, signal) => ended(code === 0 ? ""
-      : "It closed right after starting (" + (signal ?? "exit code " + code) + "). Starting it from a terminal shows why."));
+    child.on("spawn", () => resolve(""));
+    child.on("error", (error) => resolve(error.message));
     child.unref();
   }).catch((error: unknown) => (error as Error).message);
 }
@@ -236,16 +235,15 @@ function installWhileQuitting(event: { preventDefault: () => void }, deps: Insta
     } catch (error) {
       const { message } = error as Error;
       event.preventDefault();
-      deps.app.releaseSingleInstanceLock();
       reportThenQuit(deps, message, installer);
       return { ok: false, error: "could-not-run", message };
     }
   } else if (platform === "linux") {
     event.preventDefault();
-    deps.app.releaseSingleInstanceLock();
     void startAppImage(deps, installer).then((failure) => {
-      if (failure) reportThenQuit(deps, failure, installer);
-      else setImmediate(() => deps.app.quit());
+      if (failure) return reportThenQuit(deps, failure, installer);
+      // why: the new copy quits if it finds the lock taken, and the quit may be ignored until will-quit has returned
+      setImmediate(() => { deps.app.releaseSingleInstanceLock(); deps.app.quit(); });
     });
   } else {
     openWhileQuitting(event, deps, installer);

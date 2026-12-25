@@ -991,10 +991,10 @@ function downloadUpdate(): Promise<DesktopIpcResult<"splitpage:update-download">
   return updateDownloadPromise;
 }
 
-function startInstallerNow(event: { preventDefault: () => void }): DesktopIpcResult<"splitpage:update-install"> {
+function startInstallerNow(event: { preventDefault: () => void }, onSecondStart: (then: () => void) => void): DesktopIpcResult<"splitpage:update-install"> {
   const installer = updateFile;
   if (!installer) return { ok: false, error: "not-downloaded" };
-  return installWhileQuitting(event, { app, shell, dialog, spawn, chmod: fs.chmodSync }, installer, process.platform);
+  return installWhileQuitting(event, { app, shell, dialog, spawn, chmod: fs.chmodSync, onSecondStart }, installer, process.platform);
 }
 
 function runUpdateInstaller(): Promise<DesktopIpcResult<"splitpage:update-install">> {
