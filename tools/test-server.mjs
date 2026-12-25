@@ -4,22 +4,10 @@ import { mkdtempSync, mkdirSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
+import { check, finish, same as eq } from "./checks.mjs";
 
 const ROOT = dirname(dirname(fileURLToPath(import.meta.url)));
 const SERVER = join(ROOT, "server", "server.ts");
-
-let passed = 0;
-const failures = [];
-
-function check(name, ok, detail) {
-  if (ok) { passed++; console.log("  ok   " + name); return; }
-  failures.push(name + (detail ? " — " + detail : ""));
-  console.log("  FAIL " + name + (detail ? " — " + detail : ""));
-}
-
-function eq(name, actual, expected) {
-  check(name, actual === expected, "expected " + JSON.stringify(expected) + ", got " + JSON.stringify(actual));
-}
 
 function freePort() {
   return new Promise((resolve, reject) => {
@@ -179,11 +167,5 @@ try {
   rmSync(outside, { recursive: true, force: true });
 }
 
-console.log("");
-if (failures.length) {
-  console.log("FAILED " + failures.length + " of " + (passed + failures.length) + " checks:");
-  for (const f of failures) console.log("  - " + f);
-  process.exit(1);
-}
-console.log("ALL PASS - " + passed + "/" + passed + " server checks");
+finish();
 process.exit(0);
