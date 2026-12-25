@@ -59,6 +59,35 @@ test("topbar: dispose removes listeners and cancels pending frames, animations a
   assert.equal(frames.size, 0);
 });
 
+for (const observing of [true, false]) {
+  test("topbar: a resized header refreshes the Writer chrome " + (observing ? "from its observer" : "from the window"), (t) => {
+    const h = viewHarness();
+    t.after(() => h.window.close());
+    const resized: (() => void)[] = [];
+    class Observer implements ResizeObserver {
+      constructor(callback: ResizeObserverCallback) { resized.push(() => callback([], this)); }
+      observe(): void {}
+      unobserve(): void {}
+      disconnect(): void {}
+    }
+    const descriptor = Object.getOwnPropertyDescriptor(globalThis, "ResizeObserver");
+    Object.defineProperty(globalThis, "ResizeObserver", { configurable: true, value: observing ? Observer : undefined });
+    t.after(() => { if (descriptor) Object.defineProperty(globalThis, "ResizeObserver", descriptor); else Reflect.deleteProperty(globalThis, "ResizeObserver"); });
+    const row = h.document.querySelector<HTMLElement>(".topbar-row");
+    assert.ok(row);
+    let height = 48;
+    t.mock.method(row, "getBoundingClientRect", (): DOMRect => new h.window.DOMRect(0, 0, 800, height));
+    const below = (): string => h.document.body.style.getPropertyValue("--writer-topbar-bottom");
+    const owner = mountTopbar({ window: h.window });
+    t.after(owner.dispose);
+    assert.equal(below(), "48px");
+    height = 96;
+    if (observing) resized.forEach(run => run());
+    else h.fire(h.window, "resize");
+    assert.equal(below(), "96px");
+  });
+}
+
 test("topbar: dispose disconnects resize observation and ignores a held observer callback", (t) => {
   const h = viewHarness();
   t.after(() => h.window.close());
