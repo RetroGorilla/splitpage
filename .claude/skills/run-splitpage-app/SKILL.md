@@ -45,7 +45,7 @@ booted browser, which is why several suites still open a page to assert
 something that is really just arithmetic over an object.
 
 ```bash
-npm test -- --only src/features/find   # one folder or file; leave out --only for all of them
+npm test -- --only src/features/find   # folders or files, one or more; leave out --only for all of them
 node build.mjs --test && node .claude/skills/run-splitpage-app/driver.mjs --script .claude/skills/run-splitpage-app/tests/01-core.txt
 ```
 

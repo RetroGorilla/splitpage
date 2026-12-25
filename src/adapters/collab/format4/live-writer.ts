@@ -20,7 +20,6 @@ import { allocate, beforeBlock } from "./commands.ts";
 import { replaceGallery } from "./live-fields.ts";
 import { beatKey, headingKey, orderEntry } from "./order.ts";
 import { visible } from "./reader.ts";
-import { createFormat4Text } from "./runtime.ts";
 import type { Format4Text } from "./runtime.ts";
 import type { Format4Session } from "./session.ts";
 import { partition } from "./strand-spans.ts";
@@ -155,7 +154,7 @@ function plan(s: Format4Session, script: StrandEditingScript, edit: NativeWriter
     if (name !== undefined) {
       allocations.push(() => doc.transact(() => {
         const { index, preceding } = beforeBlock(s, before);
-        roots.headings.set(id, createFormat4Text(name));
+        roots.headings.set(id, new Y.Text(name));
         roots.fields.set(key + "/removed", true);
         roots.order.insert(index, [...preceding, orderEntry(key)]);
       }, ALLOC));

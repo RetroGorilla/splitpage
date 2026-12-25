@@ -1,5 +1,5 @@
-import type * as Y from "yjs";
-import { createFormat4Doc, loadFormat4Update, trackFormat4Changes } from "./runtime.ts";
+import * as Y from "yjs";
+import { createFormat4Doc, trackFormat4Changes } from "./runtime.ts";
 import type { Format4Doc } from "./runtime.ts";
 import { declareFormat4Roots, FORMAT4_VERSION } from "./roots.ts";
 import { strandIndex } from "./strand-spans.ts";
@@ -24,7 +24,7 @@ export interface Format4Session {
 export function createFormat4Session(bytes?: Uint8Array | null, clientId?: number): Format4Session {
   const doc = createFormat4Doc(clientId);
   const roots = declareFormat4Roots(doc);
-  if (bytes) loadFormat4Update(doc, bytes);
+  if (bytes) Y.applyUpdate(doc, bytes);
   else doc.transact(() => {
     roots.meta.set("format", FORMAT4_VERSION);
     roots.meta.set("generation", crypto.randomUUID());

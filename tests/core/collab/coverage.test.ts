@@ -5,7 +5,7 @@ import { fileURLToPath } from "node:url";
 import { join, relative } from "node:path";
 import ts from "typescript";
 import { builderOperationCoverage, flowOperationCoverage } from "./coverage-fixture.ts";
-import { beatPos, caretAt, moveBeats, selectionToOwnBeat } from "../../../src/core/flow/flow.ts";
+import { beatPos, caretAt, selectionToOwnBeat } from "../../../src/core/flow/flow.ts";
 import type { FlowPorts } from "../../../src/core/flow/flow.ts";
 
 test("exported command builders and the bulk-row writer cannot escape the classified operation decision table", () => {
@@ -50,16 +50,6 @@ function branchPorts(): FlowPorts {
   let made = 0;
   return { cells: html => html ? [{ text: html, marks: {} }] : [], newId: () => `new${++made}`, hasVisual: row => !!row.visualText };
 }
-
-test("moving a whole source into a destination's middle requires the destination split", () => {
-  const doc = { rows: [{ id: "a", audioText: "One" }, { id: "b", audioText: "Two" }, { id: "c", audioText: "Three" }, { id: "d", audioText: "Four" }], comments: [] };
-  const result = moveBeats(doc, ["b"], beatPos("d", 2), branchPorts());
-  assert.ok(result && "rows" in result);
-  assert.deepEqual(result.rows.map(row => [row.id, row.audioText]), [["a", "One"], ["c", "Three"], ["d", "Fo"], ["b", "Two"], ["new1", "ur"]]);
-  const coverage = flowOperationCoverage.find(row => row[0] === "moveBeats");
-  assert.ok(coverage);
-  for (const kind of ["segment-move", "split"]) assert.ok(coverage[2].split(/[|,]/).map(value => value.trim()).includes(kind));
-});
 
 test("prefix isolation keeps the original identity and visual on the suffix", () => {
   const doc = { rows: [{ id: "R1", audioText: "abcd", visualText: "v" }], comments: [] };

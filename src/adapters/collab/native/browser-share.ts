@@ -2,7 +2,7 @@ import type { ShareHost, ShareHostScope } from "../../../application/collaborati
 import type { ShareRelay, ShareRelayCreation } from "../../../application/collaboration/share.ts";
 import { RELAY_MAX_PAYLOAD_BYTES, transferWindowMs } from "../../../../shared/collaboration-transfer.ts";
 import { readJoinDeployment } from "../../../../shared/join-http.ts";
-import { isScriptToken, PASSWORD_SHARE_TYPE, validLinkPassword } from "../../../../shared/link-password.ts";
+import { decodeCreation, PASSWORD_SHARE_TYPE, validLinkPassword } from "../../../../shared/link-password.ts";
 import type { StoredRelayAccount } from "../../../../shared/relay-account.ts";
 
 const ID = /^[A-Za-z0-9_-]{1,64}(?![\s\S])/;
@@ -49,18 +49,6 @@ function readEntry(value: unknown): ShareEntry | null {
       (abandoning !== undefined && abandoning !== true)) return null;
   return { creationId, contentHash, origin, deployment, accountId, deviceId,
     ...(replica !== undefined && { replica }), ...(abandoning && { abandoning }) };
-}
-
-function decodeCreation(data: unknown, address: string, deployment: string): ShareRelayCreation {
-  if (!data || typeof data !== "object") return { kind: "failed" };
-  const { scriptId, owner, guest, passwordRequired } = data as {
-    scriptId?: unknown; owner?: { token?: unknown }; guest?: { token?: unknown }; passwordRequired?: unknown
-  };
-  if (typeof scriptId !== "string" || !ID.test(scriptId)) return { kind: "failed" };
-  if (owner === undefined && guest === undefined) return { kind: "already-used" };
-  if (!isScriptToken(owner?.token) || !isScriptToken(guest?.token)) return { kind: "failed" };
-  return { kind: "created", address, deployment, scriptId, owner: owner.token, guest: guest.token,
-    ...(passwordRequired === true && { passwordRequired }) };
 }
 
 export function createBrowserShares(ports: BrowserSharePorts) {
