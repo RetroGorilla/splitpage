@@ -8,7 +8,6 @@ import { connectStartup, startupReady } from "../application/startup-signal.ts";
 
 test("the startup signal forwards the current ready result unchanged across connections", () => {
   const startup: StartupSignal = portStartup;
-  assert.equal(portStartup, startup);
   assert.equal(startup.ready(), null);
   for (const promise of [Promise.resolve("first"), Promise.resolve("second")]) {
     let ready: Promise<unknown> | null = null;

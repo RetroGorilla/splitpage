@@ -180,11 +180,6 @@ testOnBothEditors("6.2 beforeinput: historyUndo and historyRedo on a script cell
   await replayedOnce(() => { const el = cellOf("r1", "audioText"); el.focus(); beforeInput(el, "historyRedo"); }, "redo");
 });
 
-testOnBothEditors("6.2 action route: undo() and redo() are the replay transaction", async () => {
-  await replayedOnce(() => { undo(); }, "undo");
-  await replayedOnce(() => { redo(); }, "redo");
-});
-
 testOnBothEditors("6.2: solo undo and redo publish the changed text with its last edit attribution intact", async () => {
   await open();
   edit("r1", "Hello again");

@@ -30,7 +30,6 @@ test("the last file port forwards to the legacy loader for stored handles, empty
   }
 
   const lastFile: LastFile = portLastFile;
-  assert.equal(portLastFile, lastFile);
   assert.equal(lastFile.load, loadLastFileHandle);
   assert.equal(await lastFile.load(), null);
 

@@ -451,8 +451,7 @@ fixture left without a case fails the fixture-set test, so remove it by hand.
 function is core's (`src/core/document/ids.ts`), which always encodes UTF-8 by
 hand into a `Uint8Array` because `TextEncoder` is a platform global core may
 not use; the test checks the encoder's bytes against `TextEncoder`'s, the hash
-with `TextEncoder` present and removed, and that `02b-doc-id.js` hands out the
-core function.
+with `TextEncoder` present and removed.
 
 ## Test discovery
 

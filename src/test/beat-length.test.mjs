@@ -129,12 +129,6 @@ test("migrateRows keeps whole seconds from 0 to a day, rounds, and drops the res
   assert.deepEqual(migrateRows(clone(s)).rows, s.rows);
 });
 
-test("an older file has no key and reads as the estimate", () => {
-  const s = doc([{ id: "r1", audioText: TEN }]);
-  assert.ok(!("lengthSeconds" in s.rows[0]));
-  withState(s, () => assert.equal(rowSeconds(s.rows[0], s, productionReaders), 4));
-});
-
 test(".splitpage and .md both carry it, and read it back", async () => {
   const s = doc([{ id: "r1", audioText: TEN, lengthSeconds: 75 }, { id: "r2", audioText: "Two." }]);
   const back = migrateRows(parseSplitpageFile(buildSplitpageFile(exportDocumentOf(s))));

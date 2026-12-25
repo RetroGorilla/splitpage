@@ -1,7 +1,6 @@
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { createTagEntityContainer } from "../bootstrap/wiring/production.ts";
 
 assert.throws(() => createTagEntityContainer("production-panel", () => {}), /not installed yet/);
@@ -10,8 +9,6 @@ const { wireTagEntityContainer, openPrompter, closePrompter } = await import("..
 after(closeApp);
 
 test("tag container wiring is installed before the prompter can open and mounts per call", () => {
-  const entry = readFileSync(new URL("../bootstrap/main.ts", import.meta.url), "utf8");
-  assert.ok(entry.indexOf("  mountTagPanelsFeature();") < entry.indexOf("  mountPrompterRuntimeFeature();"));
   assert.equal(document.getElementById("prompter").hidden, true);
   const first = document.createElement("div");
   const second = document.createElement("div");

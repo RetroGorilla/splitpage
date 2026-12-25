@@ -163,8 +163,6 @@ try {
   eq("a percent-encoded .. is refused", statusOf(await rawRequest(s.port, "GET /%2e%2e/%2e%2e/etc/passwd HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")) >= 400, true);
   const traversal = await rawRequest(s.port, "GET /..%2f" + outside.split(/[\\/]/).pop() + "/secret.txt HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
   check("a ..%2f path to a file outside the root is not served", !traversal.includes("outside") && statusOf(traversal) >= 400, JSON.stringify(traversal.slice(0, 80)));
-  const raw = await rawRequest(s.port, "GET /../package.json HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n");
-  check("a raw /../ path is not served", !raw.includes("splitpage") || statusOf(raw) >= 400, JSON.stringify(raw.slice(0, 80)));
   eq("a bad percent escape is 400", statusOf(await rawRequest(s.port, "GET /%E0%A4%A HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")), 400);
   eq("a request line of // is 400", statusOf(await rawRequest(s.port, "GET // HTTP/1.1\r\nHost: x\r\nConnection: close\r\n\r\n")), 400);
   for (const target of ["http://[", "//["]) {

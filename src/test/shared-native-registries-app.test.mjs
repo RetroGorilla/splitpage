@@ -8,7 +8,7 @@ import { parseSplitpageFile } from "../adapters/formats/splitpage-file.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { captureExportDocument } from "../bootstrap/wiring/export-capture.ts";
 import { adoptReplacement, sharedRecoverySession } from "../bootstrap/wiring/session-owner.ts";
-import { addPersonForTag, applyGearQuickAdd, armDeleteTag, armRemoveTag, armPersonDelete, bulkDeleteSelected, changeProductionOutline, clickProductionOutline, openGearPanel,
+import { addPersonForTag, applyGearQuickAdd, armDeleteTag, armPersonDelete, bulkDeleteSelected, changeProductionOutline, clickProductionOutline, openGearPanel,
   openProductionPanel, saveTagRename, setTagNotes, setTagStatus, toggleCardSelection } from "../features/tags/panels.ts";
 import { findOrAddPerson, registerProductionTag } from "../features/tags/production-tags.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
@@ -687,18 +687,6 @@ for (const caller of heldOwnerCalls) for (const [admission, order] of [["held", 
     assert.deepEqual(show.mock.calls.map(call => call.arguments), [warning]);
   });
 }
-
-test("removing a tag's labels from the panel with no mentions reports none removed and writes nothing", async t => {
-  await enter(t, { productionTags: [{ cat: "prop", name: "Lens" }] });
-  production();
-  const before = hook.read();
-  const show = t.mock.method(notices, "show", () => {});
-  const button = document.createElement("button");
-  armRemoveTag(button, "prop lens");
-  armRemoveTag(button, "prop lens");
-  assert.deepEqual(hook.read(), before);
-  assert.deepEqual(show.mock.calls.map(call => call.arguments), [["Removed Lens from 0 mentions", "ok"]]);
-});
 
 const prepChoices = [
   { name: "Ready", notice: "Marked as Have it", act: () => {

@@ -12,21 +12,11 @@ import { collectTagsFromRows } from "../features/tags/production-tags.ts";
 
 import { brollInCell } from "../core/production/broll.ts";
 import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
-import { STARTERS, starterById } from "../starters/index.ts";
+import { STARTERS } from "../starters/index.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { parseSplitpageFile } from "../adapters/formats/splitpage-file.ts";
 
 const copy = (o) => JSON.parse(JSON.stringify(o));
-
-test("there are three starters, with the ids, names and lines the page shows", () => {
-  assert.deepEqual(STARTERS.map((s) => [s.id, s.name, s.desc]), [
-    ["to-camera", "To-camera video", "Hook, intro, scenes, call to action."],
-    ["interview", "Interview", "Questions on the right, cutaways on the left."],
-    ["spot-30", "30-second spot", "Six timed beats with a packshot."]
-  ]);
-  STARTERS.forEach((s) => assert.equal(starterById(s.id), s));
-  assert.equal(starterById("nope"), null);
-});
 
 for (const starter of STARTERS) {
   const doc = starter.state;

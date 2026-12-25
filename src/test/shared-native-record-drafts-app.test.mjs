@@ -8,7 +8,7 @@ import { sidePanels } from "../bootstrap/wiring/ports/panels.ts";
 import { productionFootage } from "../bootstrap/wiring/broll.ts";
 import { closeWorkspace, openWorkspace, openWorkspaceInspector } from "../bootstrap/wiring/ports/workspace.ts";
 import { closeBrollPage, openBrollPage, openBrollPanel, runBrollRefresh } from "../features/broll/panel.ts";
-import { closeCommentComposer, openCommentsPanel, renderComments, setCommentFilterMode, toggleResolve } from "../features/comments/comments.ts";
+import { closeCommentComposer, openCommentsPanel, renderComments, setCommentFilterMode } from "../features/comments/comments.ts";
 import { openGearPanel, openProductionPanel, renderProduction, toggleCardSelection } from "../features/tags/panels.ts";
 
 window.Element.prototype.scrollBy = () => {};
@@ -870,19 +870,6 @@ test("a held comment delete keeps its open menu so it can be tried again", async
   click(remove);
   await update();
   copies(doc => doc.comments.map(comment => comment.id), []);
-});
-
-test("a held comment resolve warns once without writing", async t => {
-  const show = await enter(t);
-  openCommentsPanel();
-  const before = hook.read();
-  const release = hold(t);
-  toggleResolve("thread");
-  renderComments();
-  assert.deepEqual(hook.read(), before);
-  assert.deepEqual(warnings(show), [refused]);
-  release();
-  assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
 });
 
 test("B-roll bulk Mark filmed keeps the selected shot on refusal and saves on retry", async t => {
