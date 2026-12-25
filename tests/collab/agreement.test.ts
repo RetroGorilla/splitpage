@@ -3,6 +3,26 @@ import { test } from "node:test";
 import { assertReplicasAgree } from "./agreement.ts";
 import type { ReplicaReading } from "./agreement.ts";
 
+test("a reader that takes the first map entry is caught, and the message names the replica and order that differ", () => {
+  assert.throws(() => assertReplicasAgree("status", [
+    { order: "D1", replica: "A", output: "ready" },
+    { order: "D1", replica: "B", output: "shot" },
+    { order: "rev", replica: "A", output: "ready" },
+    { order: "rev", replica: "B", output: "shot" },
+    { order: "late-C", replica: "C", output: "shot" }
+  ]), /^AssertionError \[ERR_ASSERTION\]: status: replica B after D1 differs from replica A after D1 at status: "ready" against "shot"$/);
+});
+
+test("a reader with an order independent of delivery agrees across orders and the late joiner", () => {
+  assertReplicasAgree("status", [
+    { order: "D1", replica: "A", output: "ready" },
+    { order: "D1", replica: "B", output: "ready" },
+    { order: "rev", replica: "A", output: "ready" },
+    { order: "rev", replica: "B", output: "ready" },
+    { order: "late-C", replica: "C", output: "ready" }
+  ]);
+});
+
 test("a difference only in key order or map entry order is a disagreement", () => {
   assert.throws(() => assertReplicasAgree("fields", [
     { order: "D1", replica: "A", output: { a: 1, b: 2 } },

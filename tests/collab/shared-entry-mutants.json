@@ -467,7 +467,8 @@
       "find": "  opts = opts || {};\n  if (historyRefused()) return \"refused\";",
       "replace": "  opts = opts || {};",
       "tests": [
-        "tests/bootstrap/shared-entry-inventory-enter.test.ts"
+        "tests/bootstrap/shared-entry-inventory-enter.test.ts",
+        "tests/bootstrap/shared-entry-refusals.test.ts"
       ]
     },
     {

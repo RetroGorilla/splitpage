@@ -92,7 +92,7 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
 ### INV-09 — Markdown table cells are escaped
 
 - **Behaviour:** Text written into a Markdown table cell goes through `mdCell()`, so a `|` or a line break in the text cannot split the row.
-- **Tests:** `src/test/formats.test.mjs` (".md round-trips the whole document…", whose fixture has a `|` in a cell; "a saved .md project is byte for byte what it was before the exports changed", with pipes and line breaks); `tests/adapters/formats/markdown-table.test.mjs` ("an escaped pipe stays inside its cell", reader side).
+- **Tests:** `src/test/formats.test.mjs` (".md round-trips the whole document…", whose fixture has a `|` in a cell; "a saved .md project is byte for byte what it was before the exports changed", with pipes and line breaks); `tests/adapters/formats/markdown-table-edges.test.mjs` ("a backslash only escapes a pipe", reader side).
 - **Owner:** `src/adapters/formats` · **Milestone:** 5 · **Class:** keep
 - **Replacement:** —
 - **Acceptance:** the named tests pass against the Markdown codec in the format registry.

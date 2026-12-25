@@ -328,7 +328,7 @@ test("overlay: every row acts once after remount and retained handlers stop at d
   } finally { owner.dispose(); h.win.close(); }
 });
 
-test("overlay: disposal removes every listener newest first and silences retained callbacks", () => {
+test("overlay: disposal removes every listener newest first", () => {
   const h = harness();
   const added: { target: EventTarget; type: string; fn: EventListenerOrEventListenerObject | null; options: boolean | AddEventListenerOptions | undefined }[] = [];
   const removed: typeof added = [];
