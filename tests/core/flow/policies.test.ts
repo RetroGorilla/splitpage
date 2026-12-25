@@ -6,7 +6,7 @@ import {
   selectionToOwnBeat, sentenceParagraphs, setMarkAcross
 } from "../../../src/core/flow/flow.ts";
 import { replaceFlowMatches } from "../../../src/core/flow/find-replace.ts";
-import type { FlowDoc, FlowEdit, FlowOutcome, FlowPorts, FlowRow } from "../../../src/core/flow/flow.ts";
+import type { FlowDoc, FlowEdit, FlowRow } from "../../../src/core/flow/flow.ts";
 import { createRichText } from "../../../src/adapters/richtext/richtext.ts";
 import { createImageIngestion } from "../../../src/core/document/media.ts";
 import { deepFreeze } from "../../../src/core/document/freeze.ts";
@@ -14,19 +14,13 @@ import { MAX_MORE } from "../../../src/core/document/gallery.ts";
 import { projection } from "../../../src/core/text/runs.ts";
 import { jsdomParser } from "../../adapters/richtext/jsdom.mjs";
 import { countingIds } from "../migrate-ports.ts";
+import { edited as edit, flowPorts } from "./load.ts";
 
 const rich = createRichText({ DOMParser: jsdomParser(), images: createImageIngestion(() => null), ids: countingIds() });
 const cells = rich.createCellReader(deepFreeze, { media: true });
 const row = (id: string, audioText = "", extra: Partial<FlowRow> = {}): FlowRow => ({ id, audioText, visualText: "", ...extra });
 const doc = (rows: readonly FlowRow[], sections?: unknown): FlowDoc => ({ rows, sections, comments: [] });
-function ports(): FlowPorts {
-  let next = 0;
-  return { cells, newId: () => "new" + ++next, hasVisual: beat => !!beat.visualText || !!beat.imageRef };
-}
-function edit(out: FlowOutcome): FlowEdit {
-  assert.ok(out && "rows" in out, JSON.stringify(out));
-  return out;
-}
+const ports = () => flowPorts(cells);
 const ids = (out: FlowEdit) => out.rows.map(beat => beat.id);
 const words = (out: FlowEdit) => out.rows.map(beat => projection(cells(beat.audioText)));
 

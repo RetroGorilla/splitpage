@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { toHtml } from "../../../src/core/text/html.ts";
 import { adapterWith, fakePorts } from "./fakes.ts";
+import { seeded } from "../formats/fixtures/stacked-cells.mjs";
 
 const rt = adapterWith(fakePorts());
 
@@ -9,11 +10,6 @@ const tagged = (inner: string): string =>
   `<span class="tag-anchor" data-tag-cat="prop" data-tag-name="Lamp" contenteditable="false">${inner}</span>`;
 const cmt = (id: string, inner: string): string => `<span class="cmt-anchor" data-cmt="${id}">${inner}</span>`;
 const broll = (id: string): string => `<span class="broll-key" data-broll-id="${id}" contenteditable="false">B-roll:</span>`;
-
-function rng(seed: number): () => number {
-  let s = seed >>> 0;
-  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-}
 
 test("a span that is both a comment anchor and a tag keeps both, the comment outside the tag (#280)", () => {
   for (const classes of ["cmt-anchor tag-anchor", "tag-anchor cmt-anchor", "x-paste tag-anchor cmt-anchor"]) {
@@ -137,7 +133,7 @@ test("seeded fuzz: every combination of comment, tag, key, direction and cue, in
   const formats = ["", "", "strong", "em", "u", "s", "mark"];
   const hostile = ' onclick="alert(1)" style="x:y" id="i" href="javascript:alert(1)"';
   for (let seed = 1; seed <= 1500; seed++) {
-    const r = rng(seed);
+    const r = seeded(seed).next;
     const pick = <T>(list: readonly T[]): T => list[Math.floor(r() * list.length)] as T;
     let html = "";
     const ids: string[] = [];
