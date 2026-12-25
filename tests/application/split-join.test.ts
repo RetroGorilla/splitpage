@@ -2,8 +2,12 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { NO_DOCUMENT } from "../../src/application/session/document-session.ts";
 import { changeSet } from "../../src/application/session/change-set.ts";
-import { cellHtml, joinBeatsCommand, splitBeatCommand, textCut } from "../../src/application/commands/split-join.ts";
-import type { JoinPorts } from "../../src/application/commands/split-join.ts";
+import { splitBeatCommand, textCut } from "../../src/application/commands/split-join.ts";
+import { standaloneFlowCommand } from "../../src/application/commands/flow.ts";
+import type { CellTextPorts } from "../../src/application/session/ports.ts";
+import { gallerySize } from "../../src/core/document/gallery.ts";
+import { joinWithPrevious } from "../../src/core/flow/flow.ts";
+import type { FlowPorts } from "../../src/core/flow/flow.ts";
 import { syncCommentAnchors } from "../../src/core/text/anchors.ts";
 import { clampRange } from "../../src/core/text/edits.ts";
 import { createRichText } from "../../src/adapters/richtext/richtext.ts";
@@ -19,7 +23,6 @@ import { harness, runConfined } from "./session-fakes.ts";
 
 const STAMP = "2026-10-08T12:00:00.000Z";
 const OLD = "2026-01-01T00:00:00.000Z";
-const LINKS = [{ href: "https://youtu.be/abc" }];
 const CARD = '<a class="video-embed-card" href="https://youtu.be/abc" contenteditable="false">Watch</a>';
 const VIDEO: Run = { atom: "video", href: "https://youtu.be/abc", host: "youtu.be", text: "", marks: {} };
 const STORED_CARD = toHtml([VIDEO]);
@@ -31,16 +34,21 @@ function html(runs: readonly Run[]): string {
   return toHtml(normalizeCell(runs));
 }
 
-function plainText(h: string | null | undefined): string {
-  if (!h) return "";
-  return (rt.inertBody(String(h).replace(/<br\s*\/?>/gi, "\n")).textContent || "").split(String.fromCharCode(0xa0)).join(" ").trim();
+const flowPorts: FlowPorts = {
+  cells: h => cellsOf(h ?? ""),
+  newId: () => "",
+  hasVisual: row => !!projection(cellsOf(String(row.visualText ?? ""))) || !!gallerySize(row)
+};
+
+function writerJoin(lowerId: string) {
+  return standaloneFlowCommand("flow-join", current => joinWithPrevious(current, lowerId, flowPorts), ports());
 }
 
 function run(text: string, marks: Marks = {}): Run {
   return { text: text, marks: marks };
 }
 
-interface Counting extends JoinPorts {
+interface Counting extends CellTextPorts {
   asked: () => number;
 }
 
@@ -56,8 +64,7 @@ function ports(name = "Adam", failOn = 0): Counting {
       }
     },
     editor: { name: function () { return name; } },
-    cells: cellsOf,
-    plainText: plainText
+    cells: cellsOf
   };
 }
 
@@ -216,21 +223,18 @@ test("E3: a scene that is gone, a field that is not a script field, and no docum
   assert.equal(h.session.generation(), 0);
   const empty = harness();
   assert.deepEqual(runConfined(empty.session, splitBeatCommand("r1", "audioText", textCut(1, 1), "n", ports())), { kind: "rejected", reason: NO_DOCUMENT });
-  assert.deepEqual(runConfined(empty.session, joinBeatsCommand("r1", ports())), { kind: "rejected", reason: NO_DOCUMENT });
 });
 
-test("both commands ask for edit capability: a denied session rejects them before they plan and changes nothing", () => {
+test("a split asks for edit capability: a denied session rejects it before it plans and changes nothing", () => {
   const h = opened();
   const before = snapshot(h);
   h.deny("review");
   assert.deepEqual(runConfined(h.session, splitBeatCommand("r3", "audioText", textCut(2, 2), "n", ports())), { kind: "rejected", reason: "review" });
-  assert.deepEqual(runConfined(h.session, joinBeatsCommand("r3", ports())), { kind: "rejected", reason: "review" });
   assert.equal(snapshot(h), before);
   assert.deepEqual(h.log, []);
   assert.equal(h.session.generation(), 0);
   h.deny(null);
   assert.equal(runConfined(h.session, splitBeatCommand("r3", "audioText", textCut(2, 2), "n", ports())).kind, "applied");
-  assert.equal(runConfined(h.session, joinBeatsCommand("r3", ports())).kind, "applied");
 });
 
 test("E3: a stamp that throws part-way fails the split, takes the inserted scene out again and leaves the document byte-identical", () => {
@@ -267,44 +271,16 @@ test("E9: a split through a commented phrase leaves the comment on the first hal
   assert.deepEqual(places(over), ["c1@r2/audioText"]);
 });
 
+function beat(id: string, audio: string, extra: Row = {}): Row {
+  return Object.assign({ id: id, visualText: "", audioText: audio, status: "todo", updatedAt: OLD, updatedBy: "Sam" }, extra);
+}
+
 function joinOf(a: Row, b: Row): Fixture {
   const doc = fixture();
   doc.rows = [a, b, { id: "z", visualText: "", audioText: "Last.", status: "todo" }];
   doc.comments = [];
   return doc;
 }
-
-function beat(id: string, audio: string, extra: Row = {}): Row {
-  return Object.assign({ id: id, visualText: "", audioText: audio, status: "todo", updatedAt: OLD, updatedBy: "Sam" }, extra);
-}
-
-test("E2: a join is one generation, one reconciliation, one undo record and one effect pass; the earlier scene is stamped and the later one is gone", () => {
-  const h = opened(() => joinOf(beat("a", "One."), beat("b", "Two.", { status: "ready" })));
-  const p = ports();
-  const out = runConfined(h.session, joinBeatsCommand("a", p));
-  assert.deepEqual(out, {
-    kind: "applied",
-    generation: 1,
-    changes: changeSet({
-      cells: [
-        { rowId: "a", field: "audioText" }, { rowId: "a", field: "updatedAt" }, { rowId: "a", field: "updatedBy" }, { rowId: "a", field: "status" }
-      ],
-      rowsRemoved: ["b"],
-      derive: ["production", "broll"]
-    })
-  });
-  assert.deepEqual(h.log, COMMIT);
-  assert.deepEqual(idsOf(h), ["a", "z"]);
-  assert.equal(rowOf(h, "a")?.audioText, "One. Two.");
-  assert.equal(rowOf(h, "a")?.status, "ready");
-  assert.equal(rowOf(h, "a")?.updatedAt, STAMP);
-  assert.equal(rowOf(h, "a")?.updatedBy, "Adam");
-  assert.equal(rowOf(h, "z")?.updatedAt, undefined);
-  assert.equal(h.published[0]?.changes.saveNow, false);
-  h.clock.advance(180);
-  assert.deepEqual(h.refreshes, [["broll", "production"]], "the derivations run once, on the idle refresh");
-  assert.equal(h.clock.armed(), 0);
-});
 
 test("a join keeps the further status by rank, and a status outside the ranks counts as the lowest", () => {
   const statuses = ["todo", "ready", "shot", "bespoke", undefined];
@@ -316,7 +292,7 @@ test("a join keeps the further status by rank, and a status outside the ranks co
       if (a === undefined) delete first.status; else first.status = a;
       if (b === undefined) delete second.status; else second.status = b;
       const h = opened(() => joinOf(first, second));
-      assert.equal(runConfined(h.session, joinBeatsCommand("a", ports())).kind, "applied", String(a) + " + " + String(b));
+      assert.equal(runConfined(h.session, writerJoin("b")).kind, "applied", String(a) + " + " + String(b));
       assert.equal(rowOf(h, "a")?.status, rank(b) > rank(a) ? b : a, String(a) + " + " + String(b));
     });
   });
@@ -332,7 +308,7 @@ test("a join glues with a space only when both sides have text and the earlier o
   ];
   cases.forEach(function (c) {
     const h = opened(() => joinOf(beat("a", c[0]), beat("b", c[1])));
-    assert.equal(runConfined(h.session, joinBeatsCommand("a", ports())).kind, "applied");
+    assert.equal(runConfined(h.session, writerJoin("b")).kind, "applied");
     assert.equal(rowOf(h, "a")?.audioText, c[2], JSON.stringify(c));
   });
 });
@@ -341,7 +317,7 @@ test("a join glues a space inside a commented phrase the cut split, so the phras
   const first = html([run("Alpha "), run("bra", { cmt: ["c1"] })]);
   const second = html([run("vo charlie", { cmt: ["c1"] }), run(" delta")]);
   const h = opened(() => joinOf(beat("a", first), beat("b", second)));
-  assert.equal(runConfined(h.session, joinBeatsCommand("a", ports())).kind, "applied");
+  assert.equal(runConfined(h.session, writerJoin("b")).kind, "applied");
   assert.equal(rowOf(h, "a")?.audioText, html([run("Alpha "), run("bra vo charlie", { cmt: ["c1"] }), run(" delta")]));
 });
 
@@ -356,97 +332,9 @@ test("a join where either audio holds media joins the runs, with a space unless 
   ];
   cases.forEach(function (c) {
     const h = opened(() => joinOf(beat("a", c[0]), beat("b", c[1])));
-    assert.equal(runConfined(h.session, joinBeatsCommand("a", ports())).kind, "applied");
+    assert.equal(runConfined(h.session, writerJoin("b")).kind, "applied");
     assert.equal(rowOf(h, "a")?.audioText, c[2], JSON.stringify(c));
   });
-});
-
-test("a join into a scene with no visual takes the later scene's visual text and gallery slot, and declares every field the slot can write", () => {
-  const h = opened(() => joinOf(beat("a", "One."), beat("b", "Two.", { visualText: "Drone", imageLinks: LINKS, imageName: "gone", visualImage: "old" })));
-  const out = runConfined(h.session, joinBeatsCommand("a", ports()));
-  assert.equal(out.kind, "applied");
-  const a = rowOf(h, "a");
-  assert.equal(a?.visualText, "Drone");
-  assert.deepEqual(a?.imageLinks, LINKS);
-  assert.equal(a?.imageRef, null);
-  assert.equal(a?.visualImage, undefined);
-  assert.equal(a?.imageName, undefined, "a name belongs to a picture, and this slot has none");
-  const fields = out.kind === "applied" ? out.changes.cells.map(function (c) { return c.field; }) : [];
-  ["visualText", "visualImage", "imageRef", "imageName", "imageLinks", "imageAnnotation", "moreImages"].forEach(function (f) {
-    assert.ok(fields.indexOf(f) !== -1, f);
-  });
-});
-
-test("a join takes a whole gallery of pictures: the first picture, its name and annotation, and the further ones", () => {
-  const ref = (c: string) => ({ sha256: c.repeat(64), width: 10, height: 8, mime: "image/png" });
-  const marks = [{ kind: "pen", color: "#e5383b", width: 0.01, points: [0.1, 0.2, 0.7, 0.8] }];
-  const h = opened(() => joinOf(beat("a", "One."), beat("b", "Two.", {
-    imageRef: ref("a"), imageName: "first", imageAnnotation: { imageRef: ref("c"), marks: marks },
-    moreImages: [{ imageRef: ref("b"), name: "second" }]
-  })));
-  const out = runConfined(h.session, joinBeatsCommand("a", ports()));
-  assert.equal(out.kind, "applied");
-  const a = rowOf(h, "a");
-  assert.deepEqual(a?.imageRef, ref("a"));
-  assert.equal(a?.imageName, "first");
-  assert.deepEqual(a?.imageAnnotation, { imageRef: ref("c"), marks: marks });
-  assert.deepEqual(a?.moreImages, [{ imageRef: ref("b"), name: "second" }]);
-});
-
-test("a join into a scene that has the visual keeps it, and does not declare the visual cells", () => {
-  const h = opened(() => joinOf(beat("a", "One.", { visualText: "Keep", imageLinks: LINKS }), beat("b", "Two.")));
-  const out = runConfined(h.session, joinBeatsCommand("a", ports()));
-  assert.equal(out.kind, "applied");
-  assert.equal(rowOf(h, "a")?.visualText, "Keep");
-  assert.deepEqual(rowOf(h, "a")?.imageLinks, LINKS);
-  const fields = out.kind === "applied" ? out.changes.cells.map(function (c) { return c.field; }) : [];
-  assert.deepEqual(fields, ["audioText", "updatedAt", "updatedBy"]);
-});
-
-
-
-test("E3: joining two visuals keeps their words and pictures in order", () => {
-  const shapes: [string, Row, Row][] = [
-    ["text and text", { visualText: "One" }, { visualText: "Two" }],
-    ["gallery and text", { imageLinks: LINKS }, { visualText: "Two" }],
-    ["text and gallery", { visualText: "One" }, { imageLinks: LINKS }],
-    ["gallery and gallery", { imageLinks: LINKS }, { imageLinks: LINKS }]
-  ];
-  shapes.forEach(function (s) {
-    const h = opened(() => joinOf(beat("a", "One.", s[1]), beat("b", "Two.", s[2])));
-    const p = ports();
-    assert.equal(runConfined(h.session, joinBeatsCommand("a", p)).kind, "applied", s[0]);
-    assert.deepEqual(idsOf(h), ["a", "z"], s[0]);
-    assert.equal(rowOf(h, "a")?.visualText, s[0] === "text and text" ? "One<br>Two" : s[0] === "text and gallery" ? "One" : s[0] === "gallery and text" ? "Two" : "", s[0]);
-    assert.equal(rowOf(h, "a")?.audioText, "One. Two.", s[0]);
-    assert.deepEqual(rowOf(h, "a")?.imageLinks ?? [], s[0] === "text and text" ? [] : LINKS, s[0]);
-    assert.equal(h.session.generation(), 1, s[0]);
-  });
-});
-
-test("E3: joining the last scene, an unknown scene or a scene with no one after it is a no-op", () => {
-  const h = opened();
-  const before = snapshot(h);
-  assert.deepEqual(runConfined(h.session, joinBeatsCommand("r4", ports())), { kind: "noop" });
-  assert.deepEqual(runConfined(h.session, joinBeatsCommand("gone", ports())), { kind: "noop" });
-  assert.equal(snapshot(h), before);
-  assert.deepEqual(h.log, []);
-});
-
-test("E3: a stamp that throws part-way fails the join and puts the later scene, the earlier text, status and visual back in place", () => {
-  const make = () => joinOf(
-    beat("a", "One.", { imageName: "keep-me" }),
-    beat("b", "Two.", { status: "shot", visualText: "Drone", imageLinks: LINKS, visualImage: "old" })
-  );
-  const h = opened(make);
-  const before = snapshot(h);
-  assert.equal(runConfined(h.session, joinBeatsCommand("a", ports("Adam", 1))).kind, "failed");
-  assert.equal(snapshot(h), before);
-  const broken: JoinPorts = { ...ports(), editor: { name: function () { throw new Error("no editor"); } } };
-  assert.equal(runConfined(h.session, joinBeatsCommand("a", broken)).kind, "failed");
-  assert.equal(snapshot(h), before);
-  assert.equal(h.session.generation(), 0);
-  assert.deepEqual(h.log, []);
 });
 
 test("E9: a join brings the later scene's comments to the earlier scene inside the transaction, in one undo record", () => {
@@ -461,7 +349,7 @@ test("E9: a join brings the later scene's comments to the earlier scene inside t
     { id: "c3", anchorId: "c3", kind: "anchor", rowId: "b", field: "visualText", body: "", replies: [] }
   ];
   const h = opened(() => doc);
-  assert.equal(runConfined(h.session, joinBeatsCommand("a", ports())).kind, "applied");
+  assert.equal(runConfined(h.session, writerJoin("b")).kind, "applied");
   assert.deepEqual(places(h), ["c2@a/audioText", "c3@a/visualText"]);
   assert.deepEqual(h.log, COMMIT);
   assert.equal(h.log.filter(function (l) { return l === "undo.record"; }).length, 1);
@@ -534,7 +422,7 @@ test("E9 (seeded): split and join leave every comment where reconciliation would
         const from = Math.floor(r() * (length + 2)), to = r() < 0.5 ? from : Math.floor(r() * (length + 2));
         command = splitBeatCommand(id, field, textCut(from, to), "n" + seed + "-" + step, ports());
       } else {
-        command = joinBeatsCommand(pick(r, ids), ports());
+        command = writerJoin(pick(r, ids));
       }
       const out = runConfined(h.session, command);
       const after = h.log.filter(function (l) { return l === "undo.record"; }).length;
@@ -570,12 +458,4 @@ test("the halves a text cut makes are exactly the cell split at the cut with its
     assert.equal(projection(cellsOf(String(rowOf(h, "a")?.audioText))), text.slice(0, cut.from), "seed " + seed + ": the first half");
     assert.equal(projection(cellsOf(String(rowOf(h, "n")?.audioText))), text.slice(cut.to), "seed " + seed + ": the second half");
   }
-});
-
-test("cellHtml reads the stored HTML of a scene's field, or null when the scene is gone", () => {
-  const h = opened();
-  assert.equal(h.session.read(cellHtml("r1", "audioText")), PLAIN);
-  assert.equal(h.session.read(cellHtml("r3", "nothing")), "");
-  assert.equal(h.session.read(cellHtml("gone", "audioText")), null);
-  assert.equal(harness().session.read(cellHtml("r1", "audioText")), null);
 });
