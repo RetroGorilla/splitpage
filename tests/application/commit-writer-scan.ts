@@ -1,8 +1,8 @@
-import { readdirSync } from "node:fs";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
 import { shareSourceFiles } from "../../tools/ts-fixtures.mjs";
+import { SCAN_OPTIONS, finiteKeys, sourceModules } from "./scan-shared.ts";
 
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 const SOURCE = "src";
@@ -31,14 +31,6 @@ export interface WriterInventory {
   readonly modules: number;
 }
 
-function modulesUnder(path: string): string[] {
-  return readdirSync(join(REPO, path), { withFileTypes: true }).flatMap(entry => {
-    const inner = path + "/" + entry.name;
-    if (entry.isDirectory()) return inner === SOURCE + "/test" ? [] : modulesUnder(inner);
-    return /\.(?:ts|js|mjs)$/.test(entry.name) && !/\.(?:test|d)\.(?:ts|js|mjs)$/.test(entry.name) ? [inner] : [];
-  });
-}
-
 function tally(into: Map<string, Map<string, number>>, site: string, name: string): void {
   const at = into.get(site) ?? new Map<string, number>();
   at.set(name, (at.get(name) ?? 0) + 1);
@@ -54,25 +46,20 @@ function written(found: Map<string, Map<string, number>>): WriterSites {
 type GenericWriter = { readonly targets: readonly number[]; readonly key: number | null };
 
 export function commitWriterInventory(rules: WriterScanRules, probes?: Readonly<Record<string, string>>): WriterInventory {
-  const paths = probes ? Object.keys(probes).sort() : modulesUnder(SOURCE).sort().map(path => path.slice(SOURCE.length + 1));
+  const paths = probes ? Object.keys(probes).sort() : sourceModules().sort();
   const absolute = (path: string): string => join(REPO, SOURCE, path);
   const canonical = (path: string): string => ts.sys.useCaseSensitiveFileNames ? path.split("\\").join("/") : path.split("\\").join("/").toLowerCase();
   const root = canonical(join(REPO, SOURCE)) + "/";
   const overrides = new Map(Object.entries(probes ?? {}).map(([path, source]) => [canonical(absolute(path)), source]));
-  const options: ts.CompilerOptions = {
-    allowJs: true, noEmit: true, strict: true, skipLibCheck: true, types: [], resolveJsonModule: true,
-    target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext,
-    allowImportingTsExtensions: true
-  };
-  const host = ts.createCompilerHost(options);
-  shareSourceFiles(host, options);
+  const host = ts.createCompilerHost(SCAN_OPTIONS);
+  shareSourceFiles(host, SCAN_OPTIONS);
   const read = host.readFile;
   const exists = host.fileExists;
   host.readFile = path => overrides.get(canonical(path)) ?? read(path);
   host.fileExists = path => overrides.has(canonical(path)) || exists(path);
   const engineModules = rules.engines.map(engine => engine.slice(0, engine.indexOf("#")));
   const roots = [...new Set([...paths, DOCUMENT, ...engineModules])];
-  const program = ts.createProgram(roots.map(absolute), options, host);
+  const program = ts.createProgram(roots.map(absolute), SCAN_OPTIONS, host);
   const checker = program.getTypeChecker();
 
   const contract = program.getSourceFile(absolute(DOCUMENT));
@@ -134,22 +121,6 @@ export function commitWriterInventory(rules: WriterScanRules, probes?: Readonly<
     }
     return null;
   }
-  function finiteKeys(type: ts.Type, seen = new Set<ts.Type>()): readonly string[] | null {
-    if (type.isStringLiteral()) return [type.value];
-    if (seen.has(type)) return null;
-    seen.add(type);
-    if (type.isUnion()) {
-      const keys: string[] = [];
-      for (const part of type.types) {
-        const found = finiteKeys(part, new Set(seen));
-        if (found === null) return null;
-        keys.push(...found);
-      }
-      return [...new Set(keys)];
-    }
-    const constraint = checker.getBaseConstraintOfType(type);
-    return constraint && constraint !== type ? finiteKeys(constraint, seen) : null;
-  }
   function numeric(type: ts.Type): boolean {
     return type.isUnion() ? type.types.every(numeric) : (type.flags & ts.TypeFlags.NumberLike) !== 0;
   }
@@ -158,7 +129,7 @@ export function commitWriterInventory(rules: WriterScanRules, probes?: Readonly<
     if (!ts.isElementAccessExpression(node)) return null;
     const type = checker.getTypeAtLocation(node.argumentExpression);
     if (numeric(type)) return "index";
-    return finiteKeys(type) ?? "computed";
+    return finiteKeys(checker, type) ?? "computed";
   }
   function bare(node: ts.Expression): ts.Expression {
     let inner = node;
@@ -357,7 +328,7 @@ export function commitWriterInventory(rules: WriterScanRules, probes?: Readonly<
         if (!ts.isPropertyAssignment(property) && !ts.isShorthandPropertyAssignment(property) && !ts.isMethodDeclaration(property)) continue;
         const name = property.name;
         const keys = ts.isIdentifier(name) || ts.isStringLiteralLike(name) ? [name.text]
-          : ts.isComputedPropertyName(name) ? finiteKeys(checker.getTypeAtLocation(name.expression)) ?? [] : [];
+          : ts.isComputedPropertyName(name) ? finiteKeys(checker, checker.getTypeAtLocation(name.expression)) ?? [] : [];
         const flag = ts.isPropertyAssignment(property) && property.initializer.kind === ts.SyntaxKind.TrueKeyword;
         for (const key of flag ? [] : keys) {
           if (fields.has(key) || ((merged || kind !== null) && watchedName(key, kind))) tally(fieldWrites, site(node), key);
@@ -389,7 +360,7 @@ export function commitWriterInventory(rules: WriterScanRules, probes?: Readonly<
         const writer = genericWriter(declaration);
         if (!writer) continue;
         const keyArgument = writer.key === null ? undefined : node.arguments[writer.key];
-        const keys = keyArgument ? finiteKeys(checker.getTypeAtLocation(keyArgument)) : null;
+        const keys = keyArgument ? finiteKeys(checker, checker.getTypeAtLocation(keyArgument)) : null;
         for (const index of writer.targets) {
           const argument = node.arguments[index];
           if (!argument) continue;
@@ -445,7 +416,7 @@ export function commitWriterInventory(rules: WriterScanRules, probes?: Readonly<
         }
       }
       if (ts.isElementAccessExpression(node)) {
-        const keys = finiteKeys(checker.getTypeAtLocation(node.argumentExpression));
+        const keys = finiteKeys(checker, checker.getTypeAtLocation(node.argumentExpression));
         for (const key of keys ?? []) {
           const engine = member(checker.getTypeAtLocation(node.expression), key);
           if (engine) tally(engineUses, site(node), engine.slice(engine.indexOf("#") + 1));

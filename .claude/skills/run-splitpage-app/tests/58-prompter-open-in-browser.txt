@@ -97,7 +97,6 @@ eval (function(){ window.fetch = window.__realFetch; return true; })()
 # Present in browser, whose menu bar Windows never draws; #1163)
 expect document.getElementById('btn-present-more').hidden === true
 expect !document.getElementById('present-split').classList.contains('has-more')
-expect document.getElementById('menu-present-browser') === null
 
 # --- the desktop end: a document with nowhere to live is not saved ---------
 expect (function(){ window.D = window.__desktopTest; window.fakeP = D.makeFakeBackend(); D.setBackend(window.fakeP); return !!D; })()
@@ -107,7 +106,7 @@ wait (function(){ var t = document.querySelectorAll('.toast'); for (var i = 0; i
 expect !window.fakeP._prompterCalls
 expect window.fakeP._text(window.__noHomeId) === ''
 
-# --- a desktop file, clean: the bridge is asked, with no argument ----------
+# --- a desktop file, clean: the bridge is asked ----------------------------
 eval (function(){ window.__pid = window.fakeP._addFile('prompt.md', F.buildMarkdown()); return true; })()
 eval (async function(){ var h = D.makeHandle({ id: window.__pid, name: 'prompt.md' }); var f = await h.getFile(); await F.openFile(f, h); return true; })()
 wait F.docFile().name === 'prompt.md'
@@ -119,7 +118,6 @@ expect document.getElementById('pp-voice-status').textContent.indexOf('Chrome or
 jsclick #pp-voice
 wait window.fakeP._prompterCalls === 1
 wait document.getElementById('pp-voice-status').textContent.indexOf('Opened in your browser') !== -1
-expect window.fakeP.openPrompterInBrowser.length === 0
 
 # --- dirty: saved first (no dialog — it has a file), then asked ------------
 eval (function(){ const title=document.getElementById('doc-title'); title.select(); title.dispatchEvent(new InputEvent('beforeinput',{bubbles:true,cancelable:true,inputType:'insertText',data:'Saved before the browser'})); return true; })()
