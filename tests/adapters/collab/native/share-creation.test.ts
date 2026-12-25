@@ -34,6 +34,7 @@ import type { CreatedScript } from "../../../../collab-server/access.ts";
 import { DB_NAME } from "../../../../collab-server/storage.ts";
 import { desktopTestCipher, replicasAt } from "./desktop-local-store-fixture.ts";
 import { seedReplica, STORE_OPTIONS } from "./local-store-fixture.ts";
+import { png } from "./helpers.ts";
 import * as passwordPolicy from "../../../../shared/link-password.ts";
 import * as transfer from "../../../../shared/collaboration-transfer.ts";
 
@@ -346,9 +347,6 @@ test("sharing uploads pictures from the original in the background and clears th
       relayUrl: "ws://" + new URL(created.address).host,
       created: { state, membership: { token: created.owner, role: "owner", guestLinkToken: created.guest }, complete }
     }, { owns, release }));
-    const png = Uint8Array.from(Buffer.from(
-      "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z7cAAAAASUVORK5CYII=", "base64"
-    ));
     const picture = intern(png);
     assert.ok(picture);
     assert.deepEqual(await persist([picture.sha256]), []);

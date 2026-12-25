@@ -7,14 +7,13 @@ import { WebSocketServer } from "ws";
 import { scriptAccess } from "../../../../collab-server/access.ts";
 import { refsIn } from "../../../../shared/blob-policy.ts";
 import { bootApp, closeApp, rewireRunningApp } from "../../../../src/test/_app-boot.mjs";
-import { DB_NAME, REPLICAS, seedSession, STORE_OPTIONS, storedEntries, typeAt, type OpenReplica } from "./local-store-fixture.ts";
+import { capture, DB_NAME, invitation, REPLICAS, seedSession, STORE_OPTIONS, storedEntries, typeAt } from "./local-store-fixture.ts";
+import { finishStartup, sharedHook as hook } from "./shared-hook.ts";
 import { eventResult, idbResult } from "./indexeddb-fixture.ts";
 import { openWriter } from "../../../../collab-server/storage.ts";
 import { convertJoinHead } from "../../../../src/adapters/collab/native/convert-joins.ts";
 import { upgradeNativeToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/native/browser-local-store.ts";
-import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
-import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/shared-session.ts";
 import type { DraftPayload } from "../../../../src/application/recovery/draft-origin.ts";
 import { desktopFixture, desktopTestCipher, replicaFileFaults, replicasAt } from "./desktop-local-store-fixture.ts";
 import { imageRecordOf } from "../../../../src/core/document/media.ts";
@@ -37,32 +36,21 @@ import { StateFirstProvider } from "../../../../src/adapters/collab/native/state
 import { printDialog } from "../../../../src/bootstrap/wiring/ports/printing.ts";
 import { restoreDesktop, useDesktopForTest } from "../../../../src/adapters/desktop/desktop-port.ts";
 
-function hook() {
-  return (window as unknown as { __sharedTest: {
-    enterRetained: (entry: RetainedSharedScript, signal?: AbortSignal) => Promise<SharedSwitchOutcome>;
-    leave: () => SharedSwitchOutcome | Promise<SharedSwitchOutcome>;
-  } }).__sharedTest;
-}
-
-function invitation() {
-  const source = seedSession({ A: "Retained narration" });
-  try { return { token: randomBytes(32).toString("base64url"), state: source.encodeState() }; }
-  finally { source.close(); }
-}
-
-function capture() {
-  let replica: OpenReplica | undefined;
-  const connect: NonNullable<RetainedSharedScript["connect"]> = copy => {
-    replica = copy;
-    return () => {};
-  };
-  return { connect, replica() { assert.ok(replica); return replica; } };
-}
-
 const identity = (script: string) => ({ deployment: "local-fixture", script });
 const scope = (script: string) => "local-fixture/" + script;
 const ok = { ok: true };
 const abandonedPicture = { sha256: "f".repeat(64), width: 1, height: 1, mime: "image/png" };
+
+type Signal = ReturnType<typeof eventResult<undefined>>;
+
+function holdComplete(tx: IDBTransaction, reached: Signal, release: Signal) {
+  tx.addEventListener("complete", event => {
+    const complete = tx.oncomplete;
+    tx.oncomplete = null;
+    reached.resolve(undefined);
+    void release.promise.then(() => { complete?.call(tx, event); });
+  });
+}
 
 test("join uses the current picture references and export lists a later missing picture", { timeout: 10_000 }, async t => {
   const source = seedSession({ A: "Retained narration" });
@@ -188,11 +176,6 @@ test("join uses the current picture references and export lists a later missing 
   assert.equal(pendingDownload.aborted, true);
 });
 
-async function finishStartup() {
-  const { localFilesOwner } = await import("../../../../src/bootstrap/wiring/local-files.ts");
-  await localFilesOwner().tryResumeLastProject();
-}
-
 before(async () => {
   localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
   await bootApp();
@@ -298,12 +281,7 @@ for (const result of ["delayed", "failed", "cancelled"] as const) {
       if (this.name !== REPLICAS) return add.call(this, value, key);
       if (result === "failed") throw new DOMException("Fixture write failure", "QuotaExceededError");
       const tx = this.transaction;
-      tx.addEventListener("complete", event => {
-        const complete = tx.oncomplete;
-        tx.oncomplete = null;
-        reached.resolve(undefined);
-        void release.promise.then(() => { complete?.call(tx, event); });
-      });
+      holdComplete(tx, reached, release);
       return add.call(this, value, key);
     });
     const token = kit.invitation().token;
@@ -857,12 +835,7 @@ test("a cancelled invitation waiting for the previous writer to close leaves tha
     const request = add.call(this, value, key);
     if (this.name === REPLICAS) {
       const tx = this.transaction;
-      tx.addEventListener("complete", event => {
-        const complete = tx.oncomplete;
-        tx.oncomplete = null;
-        reached.resolve(undefined);
-        void release.promise.then(() => { complete?.call(tx, event); });
-      });
+      holdComplete(tx, reached, release);
     }
     return request;
   });
@@ -913,12 +886,7 @@ for (const retained of [false, true]) {
       const request = get.call(this, key);
       if (this.name === "invitations" && key === name) {
         const tx = this.transaction;
-        tx.addEventListener("complete", event => {
-          const complete = tx.oncomplete;
-          tx.oncomplete = null;
-          reached.resolve(undefined);
-          void release.promise.then(() => { complete?.call(tx, event); });
-        });
+        holdComplete(tx, reached, release);
       }
       return request;
     });
