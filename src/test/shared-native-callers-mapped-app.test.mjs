@@ -1206,7 +1206,7 @@ for (const mode of ["hold", "capability", "at admission", "at final typing admis
 
 test("Split: script beat paste refuses without consuming pending text", async t => {
   const f = await enter(t);
-  const { json, text: payload } = buildBeatPayload(app(), ["r2"], {});
+  const payload = buildBeatPayload(app(), ["r2"], {});
   const node = f.place("r1", 3);
   assert.equal(input(node, "insertText", "X"), true);
   f.place("r1", 2, 6);
@@ -1214,13 +1214,7 @@ test("Split: script beat paste refuses without consuming pending text", async t 
   edit(f.peer, "r1", 4, 4, "Z");
   send(f.peer, f.native);
   const bytes = f.native.encodeState();
-  const event = new window.Event("paste", { bubbles: true, cancelable: true });
-  Object.defineProperty(event, "clipboardData", { value: {
-    types: [BEATS_MIME, "text/plain"],
-    getData: type => type === BEATS_MIME ? json : type === "text/plain" ? payload : ""
-  } });
-  node.dispatchEvent(event);
-  assert.equal(event.defaultPrevented, true);
+  pasteClippedBeats(node, payload);
   assert.deepEqual(f.notices(), [warning]);
   assert.deepEqual(selectionSnapshot(node), before);
   assert.deepEqual(f.native.encodeState(), bytes);
@@ -1243,16 +1237,7 @@ for (const command of ["delete", "cut"]) for (const route of ["keyboard", "menu"
       const f = await enter(t);
       const before = structuredClone(app()), native = f.native.encodeState(), peer = f.peer.encodeState();
       const standalone = undoOwner().sizes(), action = t.mock.method(notices, "showAction");
-      const clipboard = new Map();
-      const exec = Object.getOwnPropertyDescriptor(document, "execCommand");
-      Object.defineProperty(document, "execCommand", { configurable: true, value: name => {
-        assert.equal(name, "copy");
-        const event = new window.Event("copy", { bubbles: true, cancelable: true });
-        Object.defineProperty(event, "clipboardData", { value: { setData: (type, content) => clipboard.set(type, content) } });
-        document.body.dispatchEvent(event);
-        return event.defaultPrevented;
-      } });
-      t.after(() => { if (exec) Object.defineProperty(document, "execCommand", exec); else delete document.execCommand; });
+      const clipboard = captureCopy(t);
       document.activeElement?.blur();
       selectBeats("r2", "r3");
       assert.equal(document.body.classList.contains("has-scene-selection"), true);
@@ -2589,16 +2574,6 @@ const mergedText = {
 };
 const splitText = { before: ["aXb", "gh"], inside: ["ab", "gh"], after: ["ab", "gXh"] };
 
-function pasteSettled(f, payload) {
-  const event = new window.Event("paste", { bubbles: true, cancelable: true });
-  Object.defineProperty(event, "clipboardData", { value: {
-    types: [BEATS_MIME, "text/plain"],
-    getData: type => type === BEATS_MIME ? payload.json : type === "text/plain" ? payload.text : ""
-  } });
-  f.cell().dispatchEvent(event);
-  assert.equal(event.defaultPrevented, true);
-}
-
 for (const order of exchanges) for (const [typed, offsets] of Object.entries(typedOffsets)) {
   for (const [index, [peer, offset]] of Object.entries(peerOffsets).entries()) for (const caller of ["Alt+Enter", "Ctrl+Enter", "beat paste"]) {
     test(`Split settled offsets: ${caller}, typing ${typed}, peer ${peer}, ${order}`, async t => {
@@ -2617,7 +2592,7 @@ for (const order of exchanges) for (const [typed, offsets] of Object.entries(typ
       if (refused) {
         const selection = selectionSnapshot(f.cell());
         const bytes = f.native.encodeState();
-        pasteSettled(f, payload);
+        pasteClippedBeats(f.cell(), payload);
         assert.deepEqual(f.notices(), [warning]);
         assert.deepEqual(selectionSnapshot(f.cell()), selection);
         assert.equal(text(f.cell()), draft);

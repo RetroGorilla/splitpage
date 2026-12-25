@@ -318,19 +318,8 @@ rightToday("F2-other", "control: opening a different file while a save is writin
 
 rightToday("F2-restore", "a file save that lands after a history restore records its own write, so the next save is not a conflict and the merge base is what it wrote", beat(async () => {
   const target = heldFile(script("Restored", { docId: ID("3") }));
-  await openFrom(target);
-  const ticket = keepSnapshot("A point to go back to", cloneState(currentDocument()));
-  await ticket.done;
-  edit("A line the restore takes away.");
-  target.holdOp("close");
-  const saving = saveDoc();
-  await target.arrivedAt("close");
-  const card = document.createElement("button");
-  card.setAttribute("data-id", ticket.id);
-  assert.equal(await restoreSnapshotFromCard(card), "restored", "setup: the history version was restored while the save was writing");
-  assert.equal(currentDocument().rows[0].audioText, "One.", "setup: the restore took the line away");
-  const home = homeModule.currentHome();
-  target.releaseOp("close");
+  const { saving, home } = await restoreWhileSaving(target,
+    () => assert.equal(currentDocument().rows[0].audioText, "One.", "setup: the restore took the line away"));
   await saving;
   assert.ok(target.text().includes("A line the restore takes away."), "setup: the save wrote the version it captured");
   assert.equal(homeModule.currentHome(), home, "the restore kept the home record");

@@ -21,7 +21,7 @@ import { applyMarkdownProject, buildMarkdownProject, buildSplitpageFile, fileIma
 import { STORED } from "./_stored-cells.mjs";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { parseSplitpageFile } from "../adapters/formats/splitpage-file.ts";
-import { loadTestDocument } from "./_document.mjs";
+import { withState } from "./_document.mjs";
 import { projectFileServices } from "../application/formats/project-file-services.ts";
 import { buildCsv, buildBreakdownCsv, buildBrollCsv } from "../adapters/formats/csv.ts";
 import { buildDocx, buildNarrationDocx, buildNarrationText } from "../adapters/formats/docx.ts";
@@ -184,12 +184,6 @@ function sortAll(v) {
     return o;
   }
   return v;
-}
-
-function withState(s, fn) {
-  const was = currentDocument();
-  loadTestDocument(s);
-  try { return fn(s); } finally { loadTestDocument(was); }
 }
 
 test("sections round-trip in both project formats while the legacy scene table stays unchanged", () => {

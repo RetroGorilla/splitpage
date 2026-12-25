@@ -140,6 +140,7 @@ async function openOnDesktop(rowId, link) {
   const asked = [];
   useDesktopForTest({
     openVideoFile: (token) => { asked.push("token:" + token); return Promise.resolve({ ok: true }); },
+    openBundledFile: (name) => { asked.push("bundled:" + name); return Promise.resolve({ ok: true }); },
     openVideoPath: (path) => { asked.push(path); return Promise.resolve({ ok: true }); }
   });
   try {
@@ -256,17 +257,7 @@ test("a link to a copy beside the script survives a save and a reopen, and opens
   await open(script([{ id: "r1", visualText: "Wide", audioText: "One.", status: "todo", imageLinks: [bundled] }]));
   await reopenSaved();
   assert.deepEqual(links("r1"), [bundled]);
-  const asked = [];
-  useDesktopForTest({
-    openVideoFile: (token) => { asked.push("token:" + token); return Promise.resolve({ ok: true }); },
-    openBundledFile: (name) => { asked.push("bundled:" + name); return Promise.resolve({ ok: true }); },
-    openVideoPath: (path) => { asked.push(path); return Promise.resolve({ ok: true }); }
-  });
-  try {
-    videoFiles.openGallery("r1", 0, videoLinkKey(bundled));
-    await settle();
-  } finally { restoreDesktop(); }
-  assert.deepEqual(asked, ["bundled:take one (2).mp4"], "main is sent the copy's name only, never a path");
+  assert.deepEqual(await openOnDesktop("r1", bundled), ["bundled:take one (2).mp4"], "main is sent the copy's name only, never a path");
 });
 
 const KINDS = [
@@ -315,47 +306,34 @@ test("no export names where a video file is, and the saved formats keep it", asy
   assert.equal(links("r1").filter((l) => l.location).length, 2, "exporting left the live document's paths alone");
 });
 
-function playerSource(rowId) {
-  const create = URL.createObjectURL, revoke = URL.revokeObjectURL;
-  URL.createObjectURL = () => "blob:clip";
-  URL.revokeObjectURL = () => {};
-  openGalleryOverlay(rowId, 0);
-  try {
-    document.querySelector('#gallery-body [data-gact="play"]')?.dispatchEvent(
-      new window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
-    return document.querySelector("#gallery-body video")?.getAttribute("src") ?? null;
-  } finally {
-    closeGalleryOverlay();
-    URL.createObjectURL = create;
-    URL.revokeObjectURL = revoke;
-  }
-}
-
 const pathless = (id, name) => ({ id, audioText: id, imageLinks: [{ name, size: 9, poster: true }] });
 
 test("a video dropped from a network share plays in the gallery", async () => {
   await open(script());
-  dropVideo("r1", clip("share take.mp4", 9), { "share take.mp4": "\\\\NAS\\footage\\share take.mp4" });
+  const file = clip("share take.mp4", 9);
+  dropVideo("r1", file, { "share take.mp4": "\\\\NAS\\footage\\share take.mp4" });
   await until(() => links("r1").length === 1, "the dropped video's link");
   assert.equal(links("r1")[0].location, undefined, "setup: a share path is not kept");
-  assert.equal(playerSource("r1"), "blob:clip");
+  assert.equal(playsHere("r1", file).source, "blob:dropped");
 });
 
 test("a pathless link still plays a file dropped with a path after Undo takes the path off", async () => {
   await open(script([pathless("r1", "undone take.mp4")]));
-  dropVideo("r1", clip("undone take.mp4", 9), { "undone take.mp4": MOVED });
+  const file = clip("undone take.mp4", 9);
+  dropVideo("r1", file, { "undone take.mp4": MOVED });
   await until(() => links("r1")[0].location, "the recorded path");
   flush();
   soloUndo.undo();
   assert.equal(links("r1")[0].location, undefined);
-  assert.equal(playerSource("r1"), "blob:clip");
+  assert.equal(playsHere("r1", file).source, "blob:dropped");
 });
 
 test("a second beat with the same pathless clip plays the file dropped with a path on the first", async () => {
   await open(script([pathless("r1", "twice take.mp4"), pathless("r2", "twice take.mp4")]));
-  dropVideo("r1", clip("twice take.mp4", 9), { "twice take.mp4": MOVED });
+  const file = clip("twice take.mp4", 9);
+  dropVideo("r1", file, { "twice take.mp4": MOVED });
   await until(() => links("r1")[0].location, "the recorded path");
-  assert.equal(playerSource("r2"), "blob:clip");
+  assert.equal(playsHere("r2", file).source, "blob:dropped");
 });
 
 function playsHere(rowId, file) {
