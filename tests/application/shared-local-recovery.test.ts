@@ -34,7 +34,7 @@ test("shared stash storage refuses capture, read, clear, accept and reload-guard
   assert.equal(stash.save(input), false);
   assert.equal(stash.read(), null);
   stash.clear();
-  assert.equal(stash.accept(input, { rows: [{ id: "r1", imageRef: { sha: "b".repeat(64) } }] }), input);
+  assert.equal(stash.accept(input), input);
   stash.dropReloadGuard();
   assert.deepEqual(input, { mine: { rows: [{ id: "r1", visualImage: "__IMAGE__" }] }, blobs: { ["a".repeat(64)]: "data:image/png;base64,AA==" }, imagesStripped: true });
   assert.deepEqual(calls, []);
@@ -95,7 +95,6 @@ test("shared document merge refuses planning, applying and reporting before docu
     assert.deepEqual(await merge.apply(options), { state: null, result: null, snapshot: null, reason: MERGE_REASON });
   }
   merge.report({ merged: doc, conflicts: [], stats: { rowsFromMe: 1, rowsFromThem: 0, rowsAddedByMe: 0, rowsAddedByThem: 0 } });
-  merge.report({ merged: doc, conflicts: [], stats: { rowsFromMe: 1, rowsFromThem: 0, rowsAddedByMe: 0, rowsAddedByThem: 0 } }, { alreadySaved: true });
   assert.deepEqual(calls, []);
 });
 

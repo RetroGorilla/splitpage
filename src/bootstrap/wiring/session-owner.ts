@@ -601,7 +601,7 @@ export function sharedPeerProjection(): boolean {
   return started?.current.kind === "shared" && started.current.session.isPeerProjection();
 }
 
-export function sharedRecoverySession(): Pick<SharedDocumentSession, "recovery" | "subscribe"> | null {
+export function sharedRecoverySession(): Pick<SharedDocumentSession, "subscribe"> | null {
   return started?.current.kind === "shared" ? started.current.session : null;
 }
 

@@ -32,7 +32,6 @@ export function stopSessionMergeOwner(): void {
 
 export const stampRow: SessionMergeOwner["stampRow"] = (row) => { sessionMergeOwner().stampRow(row); };
 export const setBaseState: SessionMergeOwner["setBaseState"] = (next, why) => sessionMergeOwner().setBaseState(next, why);
-export const baseStateReason = (): string => sessionMergeOwner().baseStateReason();
 export const textMergeContext: SessionMergeOwner["textMergeContext"] = (...args) => sessionMergeOwner().textMergeContext(...args);
 export const restoreMergeSnapshot: SessionMergeOwner["restoreMergeSnapshot"] = (...args) => sessionMergeOwner().restoreMergeSnapshot(...args);
 

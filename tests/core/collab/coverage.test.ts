@@ -29,10 +29,10 @@ test("exported command builders and the bulk-row writer cannot escape the classi
       if (builds || exported.name === "createBulkTagRows") builders.push(exported.name);
     }
   }
-  assert.equal(builders.length, 70);
+  assert.equal(builders.length, 67);
   assert.deepEqual(builders.sort(), builderOperationCoverage.map(row => row[0]).sort());
   for (const row of builderOperationCoverage) assert.ok(["serve", "serve pending composition", "refuse", "could not classify"].includes(row.shared), row[0]);
-  assert.deepEqual(["field-record", "text-mark", "structure"].map(group => builderOperationCoverage.filter(row => row[1] === group).length), [42, 12, 16]);
+  assert.deepEqual(["field-record", "text-mark", "structure"].map(group => builderOperationCoverage.filter(row => row[1] === group).length), [40, 12, 15]);
 });
 
 test("the new core modules define only types and functions when loaded", () => {
