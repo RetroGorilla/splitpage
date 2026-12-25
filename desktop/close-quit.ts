@@ -35,8 +35,24 @@ function untilUnwanted(stillWanted: () => boolean) {
   return { wanted: () => !(cancelled ||= !stillWanted()), cancel: () => { cancelled = true; } };
 }
 
+type QuitCleanup = Pick<DesktopCloseQuitDependencies, "prompterShare" | "voiceHelper" | "bundleCopies" | "draftStore">;
+
+function createQuitCleanup({ prompterShare, voiceHelper, bundleCopies, draftStore }: QuitCleanup) {
+  let done = false;
+  // why: a quit held to open an installer passes will-quit again, after a new copy may have marked itself running
+  return () => {
+    if (done) return;
+    done = true;
+    if (prompterShare()) (prompterShare() as NonNullable<ReturnType<typeof prompterShare>>).closeAll();
+    if (voiceHelper()) (voiceHelper() as NonNullable<ReturnType<typeof voiceHelper>>).stopAll();
+    const copies = bundleCopies();
+    if (copies && copies.busy()) void copies.abortAll();
+    if (draftStore()) { try { (draftStore() as NonNullable<ReturnType<typeof draftStore>>).markCleanExit(); } catch { } }
+  };
+}
+
 function createCloseQuit({
-  app, dialog, testMode: TEST_MODE, tabs, windowsById, liveWindows, tabHasFile, tabIsUnsaved, draftsHasDraft,
+  app, dialog,testMode: TEST_MODE, tabs, windowsById, liveWindows, tabHasFile, tabIsUnsaved, draftsHasDraft,
   requestDraftFlush, draftFlushBudgetMs: DRAFT_FLUSH_BUDGET_MS, draftStore, draftsList,
   draftsDiscardForUserDecision, draftsDiscardClean, consumeTestDialogAnswer, activateTab, focusWindow,
   destroyTabView, startInstallerNow, prompterShare, voiceHelper, bundleCopies, filesLanding, hasSharedFileCopy, chooseSharedFileCopy, closeAsked, closeCancelled
@@ -45,6 +61,7 @@ function createCloseQuit({
   let holdingForCopies = false;
   let copiesForced = false;
   const quitFiles = createQuitFiles(app, filesLanding);
+  const cleanUpForQuit = createQuitCleanup({ prompterShare, voiceHelper, bundleCopies, draftStore });
   const sessionEndKeep = { holder: "session-end" };
   let sessionWritesFrozen = false;
   let sessionEnding = false;
@@ -383,11 +400,7 @@ function createCloseQuit({
           installQuitWatcher = null;
         }
       }
-      if (prompterShare()) (prompterShare() as NonNullable<ReturnType<typeof prompterShare>>).closeAll();
-      if (voiceHelper()) (voiceHelper() as NonNullable<ReturnType<typeof voiceHelper>>).stopAll();
-      const copies = bundleCopies();
-      if (copies && copies.busy()) void copies.abortAll();
-      if (draftStore()) { try { (draftStore() as NonNullable<ReturnType<typeof draftStore>>).markCleanExit(); } catch { } }
+      cleanUpForQuit();
     });
   }
 

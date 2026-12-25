@@ -445,11 +445,15 @@ test("an installer macOS or Linux cannot open is reported before the app quits",
     flow.context.fs = { ...fs, existsSync: () => true };
     flow.context.shell = { openPath: async () => "no application is set to open it" };
     flow.context.dialog = { showErrorBox: (title, detail) => steps.push(detail) };
-    flow.context.app = { quit: () => steps.push("quit"), releaseSingleInstanceLock: () => steps.push("release") };
+    let inWillQuit = false;
+    flow.context.app = { quit: () => { if (!inWillQuit) steps.push("quit"); }, releaseSingleInstanceLock: () => steps.push("release") };
     const installing = flow.context.runUpdateInstaller();
+    // why: Electron runs microtasks before it leaves will-quit, and ignores a quit asked for until then
+    queueMicrotask(() => { inWillQuit = true; });
+    setImmediate(() => { inWillQuit = false; });
     flow.finishQuit();
     await installing;
-    await new Promise(setImmediate);
+    for (let turn = 0; turn < 3; turn++) await new Promise(setImmediate);
     assert.equal(steps.length, 3);
     assert.equal(steps[0], "release");
     assert.match(steps[1], /no application is set to open it[\s\S]*Splitpage\.AppImage/);

@@ -171,8 +171,11 @@ function openWhileQuitting(event: { preventDefault: () => void }, { app, shell, 
   const outOfTime = new Promise<string>((resolve) => { timer = setTimeout(() => resolve(""), 5000); });
   void Promise.race([shell.openPath(installer), outOfTime]).catch((error: unknown) => String(error)).then((failure) => {
     clearTimeout(timer);
-    if (failure) dialog.showErrorBox("Could not open the update", failure + "\n\nThe downloaded installer is at:\n" + installer);
-    app.quit();
+    // why: the answer can come while Electron is still inside will-quit, where it ignores a quit
+    setImmediate(() => {
+      if (failure) dialog.showErrorBox("Could not open the update", failure + "\n\nThe downloaded installer is at:\n" + installer);
+      app.quit();
+    });
   });
 }
 
