@@ -225,12 +225,7 @@ async function handleImportFile(file: LocalFileOpening["file"]) {
       if (kind === "csv") {
         rows = csvToRows(await fileText(file));
       } else {
-        const parsed = await docxToRows(file);
-        rows = parsed.rows;
-        if ((!rows || !(rows as NonNullable<typeof rows>).length) && parsed.looseText) {
-          rows = normalizeImportedRows(parseImportRows(parsed.looseText,
-            detectTwoColumnFormat(parsed.looseText) ? "twocolumn" : "paragraph"), sanitizeHtml);
-        }
+        rows = (await docxToRows(file)).rows;
       }
     } catch (err) {
       if (stillAsked(asked)) showToast(importFileErrorMessage(err), "error");

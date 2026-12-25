@@ -1,9 +1,4 @@
 import type { HistorySnapshotMeta, HistorySnapshotRead, HistorySnapshotReply, HistoryWriteResult } from "../../application/recovery/history-ports.ts";
-import type { SharedHistoryBucket, SharedHistoryIndex, SharedHistoryTransaction } from "../../../shared/history-store.ts";
-
-export type HistoryIndexRecord = SharedHistoryBucket;
-export type HistoryIndex = SharedHistoryIndex;
-export type HistoryBackendTransaction = SharedHistoryTransaction;
 
 export interface HistoryFaultBackend {
   readonly failNext: (op: "put" | "commit", code: string, times?: number) => void;

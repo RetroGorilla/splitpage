@@ -2,12 +2,13 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import * as Y from "yjs";
 import { dom } from "../../../../src/test/_dom.mjs";
-import { openFormat4LiveSession } from "../../../../src/adapters/collab/format4/live-session.ts";
+import type { openFormat4LiveSession } from "../../../../src/adapters/collab/format4/live-session.ts";
 import { upgradeNativeToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import { isTagPlaceName } from "../../../../src/core/document/tags.ts";
 import { namedTagId, tagNameOf, tagStack } from "../../../../src/core/text/runs.ts";
 import { cells } from "../native/helpers.ts";
 import { seed, written } from "../native/restore-harness.ts";
+import { openLive } from "./fixtures.ts";
 
 after(() => { dom.window.close(); });
 
@@ -52,12 +53,7 @@ function effects(session: Session, beat: string): string[] {
 const items = (session: Session) => session.document().productionTags.filter(tag => tag?.cat === "vfx");
 
 function pair(state: Uint8Array, run: (writer: Session, peer: Session, deliver: () => void) => void): void {
-  const open = (client: number) => {
-    const session = openFormat4LiveSession({ kind: "state", state }, { actor: "Ann", sanitize: value => String(value), noticeJournal: true });
-    session.ydoc.clientID = client;
-    return session;
-  };
-  const writer = open(4), peer = open(9);
+  const writer = openLive(state, 4), peer = openLive(state, 9);
   try {
     run(writer, peer, () => {
       Y.applyUpdate(peer.ydoc, writer.encodeState(), "peer");

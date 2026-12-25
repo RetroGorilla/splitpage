@@ -24,12 +24,6 @@ export function workspace(): Workspace {
   return started;
 }
 
-export function stopWorkspace(): void {
-  const stopping = started;
-  started = null;
-  stopping?.dispose();
-}
-
 let screen: WorkspaceScreen | null = null;
 
 export function startWorkspaceScreen(next: WorkspaceScreen): () => void {

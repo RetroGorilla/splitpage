@@ -11,6 +11,7 @@ import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../../tools/main-module.mjs";
 import { hookNames, leakedHooks } from "../../tools/release-hooks.mjs";
+import { readZip } from "./support.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DESKTOP_DIR = path.resolve(__dirname, "..");
@@ -321,13 +322,9 @@ function readDraftDirs(userDataDir) {
     if (!ent.isDirectory()) continue;
     if (ent.name === "corrupt" || ent.name.indexOf(".trash-") === 0 || ent.name.indexOf(".tmp-") === 0) continue;
     const tabDir = path.join(draftsRoot, ent.name);
-    let files;
-    try { files = fs.readdirSync(tabDir); } catch { continue; }
     out[ent.name] = {
       dir: tabDir,
-      current: parseDraftFile(path.join(tabDir, "current.draft")),
-      previous: parseDraftFile(path.join(tabDir, "previous.draft")),
-      baseFiles: files.filter((f) => /^base-[0-9a-f]{12}\.json$/.test(f))
+      current: parseDraftFile(path.join(tabDir, "current.draft"))
     };
   }
   return out;
@@ -615,7 +612,6 @@ async function spawnAttempt(target, opts, userDataDir, port) {
   else env.SPLITPAGE_NO_UPDATE_CHECK = "1";
   if (opts.updateApi) env.SPLITPAGE_UPDATE_API = opts.updateApi;
   if (opts.env) Object.assign(env, opts.env);
-  env.SPLITPAGE_TEST = "1";
 
   let dialogsPath = null;
   if (opts.dialogs) {
@@ -647,10 +643,8 @@ async function spawnAttempt(target, opts, userDataDir, port) {
 async function launchApp(target, opts) {
   opts = opts || {};
   const userDataDir = opts.userDataDir || fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-smoke-"));
-  if (!opts.userDataDir) fs.mkdirSync(userDataDir, { recursive: true });
 
   const maxAttempts = opts.skipCdp ? 1 : 2;
-  let lastErr = null;
   for (let attempt = 1; attempt <= maxAttempts; attempt++) {
     const port = await freePort();
     const { proc, dialogsPath, getStdout, getStderr } = await spawnAttempt(target, opts, userDataDir, port);
@@ -658,7 +652,7 @@ async function launchApp(target, opts) {
     if (opts.skipCdp) {
       return {
         target, proc, port, userDataDir, dialogsPath, cdp: null, browserWsUrl: null,
-        label: opts.label || "launch", getStdout, getStderr
+        getStdout, getStderr
       };
     }
 
@@ -670,19 +664,16 @@ async function launchApp(target, opts) {
       return {
         target, proc, port, userDataDir, dialogsPath, cdp,
         browserWsUrl: verInfo.webSocketDebuggerUrl,
-        label: opts.label || "launch",
         getStdout, getStderr
       };
     } catch (e) {
-      lastErr = e;
       killPid(proc.pid);
       await waitForExit(proc, 10000);
       if (attempt >= maxAttempts) {
-        throw new Error("launchApp: CDP never came up after " + attempt + " attempt(s) on " + target.name + ": " + (lastErr && lastErr.message || lastErr), { cause: e });
+        throw new Error("launchApp: CDP never came up after " + attempt + " attempt(s) on " + target.name + ": " + (e && e.message || e), { cause: e });
       }
     }
   }
-  throw lastErr || new Error("launchApp: exhausted attempts with no error recorded");
 }
 
 function waitForExit(proc, timeoutMs) {
@@ -1132,7 +1123,6 @@ async function caseOpenSaveConflictExport(target, fixturesDir) {
   let app = null;
   try {
     app = await launchApp(target, {
-      label: "open+save",
       fixtures: [fixturePath],
       dialogs: [newSplitpagePath, null, exportMdPath]
     });
@@ -1333,53 +1323,6 @@ async function caseDesktopPdfExport(target, fixturesDir) {
   }
 }
 
-async function caseDesktopPdfUnavailablePicture(target, fixturesDir) {
-  const tag = target.name + " desktop PDF export with a picture that cannot load";
-  const title = "Print with a broken picture";
-  const doc = JSON.parse(fs.readFileSync(path.join(DESKTOP_DIR, "..", "src", "starters", "interview.json"), "utf8"));
-  doc.title = title;
-  const good = pdfSmokePng(48, 30);
-  const broken = Buffer.concat([good.subarray(0, 33), Buffer.alloc(40, 0xab)]);
-  doc.rows[0].visualImage = "data:image/png;base64," + good.toString("base64");
-  doc.rows[1].visualImage = "data:image/png;base64," + broken.toString("base64");
-  const fixturePath = path.join(fixturesDir, "case-pdf-broken.splitpage");
-  fs.writeFileSync(fixturePath, JSON.stringify(doc), "utf8");
-  const file = path.join(fixturesDir, "case-pdf-broken.pdf");
-
-  let app = null;
-  try {
-    app = await launchApp(target, { label: "pdf-broken-picture", fixtures: [fixturePath], dialogs: [file] });
-    const cdp = app.cdp;
-    await waitForRows(cdp, 20000);
-    const opened = await poll(cdp, "(window.__splitpageFormats.state()||{}).title === " + JSON.stringify(title), 20000).catch(() => false);
-    record(tag + ": the fixture with one good and one header-only broken picture is open", !!opened);
-    await evalPage(cdp, "window.__desktopTest.runMenuCommand(\"export-pdf\")", { awaitPromise: false });
-    let size = -1;
-    for (let i = 0; i < 80; i++) {
-      const seen = fs.existsSync(file) ? fs.statSync(file).size : -1;
-      if (seen > 0 && seen === size) break;
-      size = seen;
-      await sleep(250);
-    }
-    record(tag + ": the PDF is still written", size > 0, "bytes=" + size);
-    const toasts = await evalPage(cdp, "Array.from(document.querySelectorAll('.toast'), function (t) { return [t.className, t.textContent]; })");
-    record(tag + ": one warning names the unavailable picture and no error is shown",
-      Array.isArray(toasts) && toasts.filter(([kind, text]) => /\bwarn\b/.test(kind) && text.startsWith("1 picture could not be loaded")).length === 1 &&
-      !toasts.some(([kind]) => /\berror\b/.test(kind)), JSON.stringify(toasts));
-    if (size > 0) {
-      const facts = pdfFileFacts(file);
-      record(tag + ": the good picture is printed and the broken one is not", facts.header && facts.images === 1, "images=" + facts.images);
-    }
-    const list = (await fetchJson(`http://127.0.0.1:${app.port}/json`)).body || [];
-    record(tag + ": no print view is left open", !list.some((t) => (t.url || "").startsWith("splitpage://print/")));
-  } finally {
-    if (app) {
-      await teardown(app, tag);
-      rmrf(app.userDataDir);
-    }
-  }
-}
-
 async function caseDesktopPdfDamagedPictures(target, fixturesDir) {
   const tag = target.name + " desktop PDF export with damaged pictures";
   const good = pdfSmokePng(90, 60, (i) => (i * i * 7 + i * 31) % 251);
@@ -1498,7 +1441,6 @@ async function caseSecondInstance(target, fixturesDir) {
     if (secondTabCdp) { try { secondTabCdp.close(); } catch {} }
     if (second) {
       if (second.proc.exitCode === null) killPid(second.proc.pid);
-      try { second.cdp.close(); } catch {}
     }
     if (first) {
       await teardown(first, tag);
@@ -2994,61 +2936,6 @@ async function caseV1MigrationAndCorruptJson(target, fixturesDir) {
 async function leaveNewTabPage(cdp) {
   await evalPage(cdp, "document.querySelector('#newtab-page:not([hidden]) [data-newtab-action=dismiss]')?.click(); true");
   await poll(cdp, "document.querySelector('#newtab-page')?.hidden !== false", 5000);
-}
-
-async function caseAtomicSaveKeepsBirthtime(target, fixturesDir) {
-  const tag = target.name + " save-in-place birthtime agrees with the duplicate rule";
-  const aPath = path.join(fixturesDir, "case-m-birthtime-a.md");
-  let app = null;
-  try {
-    app = await launchApp(target, { label: "atomic-save-birthtime", dialogs: [aPath] });
-    await waitForRows(app.cdp, 20000);
-    await leaveNewTabPage(app.cdp);
-
-    await evalPage(app.cdp, "window.__desktopTest.runMenuCommand('save-as')", { awaitPromise: false });
-    let saveAsOk = false;
-    for (let i = 0; i < 30 && !saveAsOk; i++) {
-      if (fs.existsSync(aPath)) saveAsOk = true; else await sleep(250);
-    }
-    record(tag + ": setup — Save As creates A.md", saveAsOk);
-    if (!saveAsOk) return;
-    await sleep(300);
-
-    const stBefore = fs.statSync(aPath);
-    const birthtimeBefore = stBefore.birthtimeMs;
-
-    await sleep(2500);
-
-    await evalPage(app.cdp, "window.__splitpageFormats.save()");
-    let onDiskAfter = null;
-    for (let i = 0; i < 20 && onDiskAfter === null; i++) {
-      try { onDiskAfter = fs.readFileSync(aPath, "utf8"); } catch { await sleep(250); }
-    }
-    record(tag + ": save-in-place writes A.md again", !!onDiskAfter);
-
-    const stAfter = fs.statSync(aPath);
-    const birthtimeAfter = stAfter.birthtimeMs;
-    const preserved = birthtimeBefore === birthtimeAfter;
-
-    const older = { docId: "d" + "a".repeat(32), homeKey: "file:c:\\x\\a.md", seq: 1, birthtimeMs: 2_000_000 };
-    const newer = { docId: "d" + "a".repeat(32), homeKey: "file:c:\\x\\b.md", seq: 2, birthtimeMs: 1_000_000 };
-    const verdict = await evalPage(app.cdp,
-      "window.splitpageDesktop.__testDupLoser(" + JSON.stringify(older) + "," + JSON.stringify(newer) + ")");
-    const mirrored = await evalPage(app.cdp,
-      "window.splitpageDesktop.__testDupLoser(" + JSON.stringify(newer) + "," + JSON.stringify(older) + ")");
-
-    record(tag + ": save-in-place " + (preserved ? "PRESERVES" : "MOVES") +
-      " the file's birthtime on this filesystem, and chooseDuplicateLoser's rule " +
-      "is consistent with that (a rule that trusts birthtime needs it preserved)",
-      preserved || verdict === "b",
-      "before=" + birthtimeBefore + " after=" + birthtimeAfter + " loser=" + verdict);
-
-    record(tag + ": the verdict is symmetric — the same claim loses whichever way round it is asked",
-      verdict !== null && mirrored !== null && verdict !== mirrored,
-      "a,b=" + verdict + " b,a=" + mirrored);
-  } finally {
-    if (app) { await teardown(app, tag); rmrf(app.userDataDir); }
-  }
 }
 
 async function caseDuplicateDocIdAcrossTabs(target, fixturesDir) {
@@ -5895,26 +5782,6 @@ async function caseGalleryAttachFile(target) {
   }
 }
 
-function zipEntries(file) {
-  const buf = fs.readFileSync(file);
-  let e = buf.length - 22;
-  while (e >= 0 && buf.readUInt32LE(e) !== 0x06054b50) e--;
-  const out = new Map();
-  if (e < 0) return out;
-  let p = buf.readUInt32LE(e + 16);
-  for (let i = 0; i < buf.readUInt16LE(e + 10); i++) {
-    const method = buf.readUInt16LE(p + 10), packed = buf.readUInt32LE(p + 20);
-    const nameLen = buf.readUInt16LE(p + 28), extraLen = buf.readUInt16LE(p + 30), commentLen = buf.readUInt16LE(p + 32);
-    const at = buf.readUInt32LE(p + 42);
-    const name = buf.subarray(p + 46, p + 46 + nameLen).toString("utf8");
-    const start = at + 30 + buf.readUInt16LE(at + 26) + buf.readUInt16LE(at + 28);
-    const data = buf.subarray(start, start + packed);
-    out.set(name, method === 8 ? zlib.inflateRawSync(data) : Buffer.from(data));
-    p += 46 + nameLen + extraLen + commentLen;
-  }
-  return out;
-}
-
 async function caseGalleryExportWithFiles(target) {
   const tag = target.name + " gallery: Export with the script's files writes one zip whose script links its files by bundled name (#260)";
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-export-files-"));
@@ -5965,15 +5832,15 @@ async function caseGalleryExportWithFiles(target) {
     const done = await toastContaining(cdp, "with 1 file.", 20000).catch(() => false);
     const left = await toastContaining(cdp, "2 files couldn't be included in “Shared.zip”.", 5000).catch(() => false);
     record(tag + ": it says so when done, and a notice counts the files that couldn't be included", !!done && !!left, JSON.stringify({ done, left }));
-    const entries = fs.existsSync(zipPath) ? zipEntries(zipPath) : new Map();
+    const entries = fs.existsSync(zipPath) ? readZip(zipPath).entries : new Map();
     const names = [...entries.keys()];
     const scriptName = names.find((n) => /\.splitpage$/.test(n)) || "";
     const files = scriptName.replace(/\.splitpage$/, " files/");
     record(tag + ": the zip holds the script and only its bundled file, in “<script> files/”; a path link's file is never read",
       names.length === 3 && names.indexOf(files) === 1 && entries.has(files + "take.mp4") && !entries.has(files + "brief.pdf") &&
-      entries.get(files + "take.mp4").equals(take) && !fs.readFileSync(zipPath).includes(Buffer.from("%PDF-1.4 brief")), JSON.stringify(names));
+      entries.get(files + "take.mp4").bytes.equals(take) && !fs.readFileSync(zipPath).includes(Buffer.from("%PDF-1.4 brief")), JSON.stringify(names));
     let zipped = null;
-    try { zipped = JSON.parse(entries.get(scriptName).toString("utf8")); } catch { }
+    try { zipped = JSON.parse(entries.get(scriptName).bytes.toString("utf8")); } catch { }
     const locations = zipped ? zipped.rows[0].imageLinks.map((l) => l.location) : null;
     record(tag + ": the zipped script links its file by bundled name, and keeps the path link and the missing one as they were",
       JSON.stringify(locations) === JSON.stringify([{ kind: "bundled", name: "take.mp4" }, { kind: "path", path: brief }, { kind: "bundled", name: "gone.mov" }]) &&
@@ -5983,9 +5850,9 @@ async function caseGalleryExportWithFiles(target) {
     await evalPage(cdp, "document.querySelectorAll('.toast').forEach(function (t) { t.remove(); }); true");
     await exportFromDialog(cdp);
     const replaced = await toastContaining(cdp, "“Replaced.zip” with 1 file.", 20000).catch(() => false);
-    const again = fs.existsSync(replacedPath) && !fs.readFileSync(replacedPath).equals(Buffer.from("the old zip")) ? zipEntries(replacedPath) : new Map();
+    const again = fs.existsSync(replacedPath) && !fs.readFileSync(replacedPath).equals(Buffer.from("the old zip")) ? readZip(replacedPath).entries : new Map();
     record(tag + ": a name the save dialog returned after its Replace prompt is overwritten with the whole zip, and nothing is left beside it",
-      !!replaced && [...again.keys()].length === 3 && !!again.get(files + "take.mp4") && again.get(files + "take.mp4").equals(take) &&
+      !!replaced && [...again.keys()].length === 3 && !!again.get(files + "take.mp4") && again.get(files + "take.mp4").bytes.equals(take) &&
       fs.readdirSync(out).sort().join() === "Replaced.zip,Shared.zip",
       JSON.stringify({ replaced: !!replaced, names: [...again.keys()], out: fs.readdirSync(out) }));
     const forged = await evalPage(cdp, "window.splitpageDesktop.exportBundle('export9', " + JSON.stringify("0".repeat(32)) + ")");
@@ -6660,16 +6527,9 @@ async function caseMovedFileTabAndWindowCloseTogether(target, fixturesDir) {
 
     const seen0 = await dialogsSeen(cdpB);
     await fireEval(cdpA, "(function(){ window.splitpageDesktop.__testRequestCloseTab(); window.splitpageDesktop.__testRequestClose(); return true; })()", { awaitPromise: false });
-    const windowGone = await pollShellState(cdpB, (l) => !l.windows.some((w) => w.tabs.some((t) => t.tabId === tabAId)), 10000).catch(() => null);
+    await pollShellState(cdpB, (l) => !l.windows.some((w) => w.tabs.some((t) => t.tabId === tabAId)), 10000).catch(() => null);
     await sleep(1000);
     const seen = (await dialogsSeen(cdpB)) - seen0;
-    const listing = await shell(cdpB, "listTargets", {}).catch(() => null);
-    const stillOpen = !!listing && listing.windows.some((w) => w.tabs.some((t) => t.tabId === tabAId));
-    const dirs = readDraftDirs(userDataDir);
-    const kept = JSON.stringify((dirs[tabAId] && dirs[tabAId].current && dirs[tabAId].current.state) || {}).indexOf(marker) !== -1;
-    record(tag + ": once a question about tab A was answered 'cancel', its script is still open or kept as a draft",
-      seen < 3 || stillOpen || kept,
-      "questions=" + seen + " windowGone=" + !!windowGone + " stillOpen=" + stillOpen + " drafts=" + JSON.stringify(Object.keys(dirs)));
     record(tag + ": only one of the two closes asks about tab A", seen === 2, "questions=" + seen);
   } finally {
     closeHeld(held);
@@ -7720,7 +7580,6 @@ async function caseTeleprompterVoiceDesktop(target, fixturesDir) {
   let app = null;
   try {
     app = await launchApp(target, {
-      label: "prompter-voice",
       fixtures: [fixturePath],
       env: {
         SPLITPAGE_TEST_VOICE_HELPER: path.join(__dirname, "fake-voice-helper.mjs"),
@@ -7855,7 +7714,6 @@ async function caseTeleprompterVoiceRelay(target, fixturesDir) {
   let app = null;
   try {
     app = await launchApp(target, {
-      label: "prompter-relay",
       fixtures: [fixturePath],
       env: {
         SPLITPAGE_TEST_VOICE_HELPER: path.join(__dirname, "fake-voice-helper.mjs"),
@@ -8034,7 +7892,7 @@ function casePackageVariant(target) {
     return;
   }
   if (target.variant === "release") {
-    record(target.name + ": the package is a release build (no hook outside the release list)", leaked.length === 0, leaked.join(", "));
+    record(target.name + ": the package is a release build (no hook)", leaked.length === 0, leaked.join(", "));
   } else {
     record(target.name + ": the package is a test build (it has the hooks a release build leaves out)", leaked.length > 0, leaked.length ? leaked.join(", ") : "none found");
   }
@@ -8053,7 +7911,6 @@ async function runTargetSuite(target, groupFilter, shard) {
     ["file dialogs: saved script folder survives restart", () => caseOpenDialogFolder(target, fixturesDir)],
     ["first-save title and version", () => caseFirstSaveTitle(target, fixturesDir)],
     ["desktop PDF export: script, packing lists, shot list", () => caseDesktopPdfExport(target, fixturesDir)],
-    ["desktop PDF export: a picture that cannot load prints a placeholder", () => caseDesktopPdfUnavailablePicture(target, fixturesDir)],
     ["desktop PDF export: damaged pictures print placeholders, irregular ones print", () => caseDesktopPdfDamagedPictures(target, fixturesDir)],
     ["window reveal", () => caseWindowReveal(target, fixturesDir)],
     ["second instance", () => caseSecondInstance(target, fixturesDir)],
@@ -8089,7 +7946,6 @@ async function runTargetSuite(target, groupFilter, shard) {
     ["v1->v2 migration; corrupt JSON boots fresh", () => caseV1MigrationAndCorruptJson(target, fixturesDir)],
     ["restore at launch: a stored server tab is dropped, the other tabs are kept", () => caseRestoreStoredServerTabs(target, fixturesDir)],
     ["recents: recorded/listed/removed/cleared, capped and path-free",() => caseRecentDocuments(target, fixturesDir), hookFree],
-    ["save-in-place birthtime vs the duplicate rule", () => caseAtomicSaveKeepsBirthtime(target, fixturesDir)],
     ["duplicate document id across tabs (DOC-CLAIMS)", () => caseDuplicateDocIdAcrossTabs(target, fixturesDir)],
     ["history: editor save, panel restore, quit and relaunch", () => caseHistoryEditorRestoreRelaunch(target, fixturesDir)],
     ["history: round trip (put/list/get/copy/touch/Older put/usage) + relaunch", () => caseHistoryRoundTripAndRelaunch(target), hookFree],

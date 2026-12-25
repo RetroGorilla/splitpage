@@ -6,7 +6,7 @@ import type { CellTextPorts } from "../../src/application/session/ports.ts";
 import { deepFreeze } from "../../src/core/document/freeze.ts";
 import { toHtml } from "../../src/core/text/html.ts";
 import type { Marks, Run } from "../../src/core/text/runs.ts";
-import { REVIEW_ONLY, liveOf, planOf, rowsOf, viewOf } from "./plan-views.ts";
+import { REVIEW_ONLY, docOf as liveOf, planOf, rowsOf, docOf as viewOf } from "./plan-views.ts";
 
 function run(text: string, marks: Marks = {}): Run {
   return { text: text, marks: marks };

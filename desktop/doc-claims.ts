@@ -3,7 +3,6 @@
 import type * as NodeCrypto from "node:crypto";
 import type { WebContents } from "electron";
 import type * as DocIdPolicy from "../shared/doc-id-policy.ts";
-import type { DesktopTestModeIpcDependencies } from "./ipc-boundaries.d.ts";
 import type { DesktopMainTab } from "./main-types.d.ts";
 import type { DesktopIpcArgs } from "../shared/desktop-contract.d.ts";
 
@@ -18,9 +17,7 @@ type DesktopDocumentClaim = {
 };
 
 function createDocClaims({ policy, homeKeyOf, contentsFor, askToReassign }: {
-  policy: Pick<typeof DocIdPolicy, "DOC_ID_RE" | "docIdFromSha256Hex" | "duplicateReplacementInput"> & {
-    chooseDuplicateLoser: DesktopTestModeIpcDependencies["chooseDuplicateLoser"];
-  };
+  policy: Pick<typeof DocIdPolicy, "DOC_ID_RE" | "chooseDuplicateLoser" | "docIdFromSha256Hex" | "duplicateReplacementInput">;
   homeKeyOf: (tab: DesktopMainTab) => string | null;
   contentsFor: (id: number) => WebContents | null;
   askToReassign: (contents: WebContents, payload: DesktopIpcArgs<"splitpage:reassign-doc-id">[0]) => void;

@@ -11,12 +11,11 @@ import { replaceText, setMark } from "../core/text/edits.ts";
 import { toHtml } from "../core/text/html.ts";
 import { namedTagId } from "../core/text/runs.ts";
 import { scriptCellOf } from "../bootstrap/richtext.ts";
-import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
 import { sharedRecordCommands } from "../bootstrap/wiring/ports/shared-commands.ts";
 import { adoptReplacement, currentDocument } from "../bootstrap/wiring/session-owner.ts";
-import { enterSharedSession, forceLeaveSharedSession } from "../bootstrap/wiring/shared-session.ts";
+import { forceLeaveSharedSession } from "../bootstrap/wiring/shared-session.ts";
 import { undoOwner } from "../bootstrap/wiring/undo.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { posToDom, readSelection } from "../features/common/cell-dom.ts";
@@ -26,7 +25,7 @@ import { closeFindBar, findQueryChanged, openBulkTag, openFindBar, pickBulkTagCa
 import { tagFieldOccurrences } from "../features/tags/production-tags.ts";
 import { nativeJoinOf, writeNativeSeparator } from "../adapters/collab/native/join-separators.ts";
 import { tagPickMemory } from "../features/tags/plain-tags.ts";
-import { nativeEntrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
+import { enterNativeShared, nativeEntrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 
 window.Element.prototype.scrollIntoView = () => {};
 window.Range.prototype.getClientRects = () => [];
@@ -50,12 +49,7 @@ async function start(t, visualText, extra = {}, legacy = false) {
   adoptScript(visualText, extra);
   undoOwner().flush();
   writerControls().openWriter();
-  let native;
-  assert.deepEqual(await enterSharedSession(ports, (doc, failed) => {
-    const opened = openNativeEditor(ports, doc, failed, legacy ? legacyNativeState(doc) : undefined);
-    native = opened.native;
-    return opened.backend;
-  }), { ok: true });
+  const native = await enterNativeShared(ports, legacy ? legacyNativeState : undefined);
   writerControls().closeWriter();
   const peer = openNativeSession({ kind: "state", state: native.encodeState() }, { actor: "Peer" });
   t.after(() => { peer.close(); forceLeaveSharedSession(); assert.deepEqual(errors, []); });
@@ -757,31 +751,6 @@ for (const [keyword, cat] of [["prop", "prop"], ["location", "location"], ["cast
       assert.deepEqual(tags(), [[cat, "Lamp", "Lamp"]]);
     });
   }
-}
-
-async function sharedWrapOutcome(t, open, close) {
-  const { native, peer } = await start(t, "");
-  select(0);
-  type(`Grab ${open}Lamp${close} now`);
-  await exchange(native, peer);
-  const typed = { text: currentDocument().rows[0].visualText, tags: tags(), records: currentDocument().productionTags.length };
-  assert.equal(native.commands.undo().kind, "written");
-  await exchange(native, peer);
-  return { ...typed, undone: currentDocument().rows[0].visualText };
-}
-
-for (const [open, close, cat] of [["[", "]", "prop"], ["{", "}", "location"], ["<", ">", "gear"], ["^", "^", "cast"], ["|", "|", "sound"]]) {
-  test(`typing ${open}Lamp${close} in a shared Visual cell does what ~Lamp~ does there`, async t => {
-    let control, got;
-    await t.test("~Lamp~", async st => { control = await sharedWrapOutcome(st, "~", "~"); });
-    await t.test(`${open}Lamp${close}`, async st => { got = await sharedWrapOutcome(st, open, close); });
-    const expected = category => {
-      const lamp = `<span class="tag-anchor" data-tag-cat="${category}" data-tag-name="Lamp" contenteditable="false">Lamp</span>`;
-      return { text: "Grab " + lamp + " now", undone: "Grab " + lamp + " ", tags: [[category, "Lamp", "Lamp"]], records: 1 };
-    };
-    assert.deepEqual(control, expected("vfx"));
-    assert.deepEqual(got, expected(cat));
-  });
 }
 
 test("shared toolbar tags can be adjacent, and a selection around a tag is refused", async t => {

@@ -62,7 +62,7 @@ export function captureNotices(t) {
   return told;
 }
 
-export const textOf =(id = "r1", field = "audioText") => currentDocument().rows.find(row => row.id === id)[field];
+export const textOf = (id = "r1", field = "audioText") => currentDocument().rows.find(row => row.id === id)[field];
 
 export function splitCell(id = "r1", field = "audioText") {
   const cell = document.querySelector(`#rows .cell-editable[data-id="${id}"][data-field="${field}"]`);

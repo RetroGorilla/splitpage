@@ -22,7 +22,7 @@
 | Lane models | Historical, for the milestone run: Sonnet by default; Opus for the areas listed in section 2; every review Opus (Adam, 2026-10-07). [review.md](architecture/review.md#4-review) has the current review rule |
 | Milestones 4–7 | Re-scoped and approved by Adam, 2026-10-07: milestone 5 in full with the registry, milestone 6 with the bounded CSS split, milestone 7 narrowed to explicit wiring and the named legacy initializer shim (sections 1, 5, 7 and 8); the approved page is [milestones-4-7-rescope.md](https://github.com/RetroGorilla/splitpage/blob/d84f28bd/docs/architecture/milestones-4-7-rescope.md) |
 | ARM64 | A Windows ARM64 device is available; native ARM64 runtime checks run on it at the 4.0 release gate and the release row stands as written |
-| Invariants | Ledger in `docs/architecture/invariants.md`; `docs/HANDOFF.md` section 5 stays in step with it (milestone 0) |
+| Invariants | Ledger in `docs/architecture/invariants.md` (milestone 0) |
 
 ## 1. Outcome and release boundaries
 
@@ -48,7 +48,7 @@ No UI framework replacement, editor-engine replacement, persisted document schem
 
 ### Branches and small changes
 
-1. Read applicable repository instructions, `docs/help.md`, `docs/HANDOFF.md` section 5, build/packaging scripts and tests for the area being changed. Resolve stale prose against executable source and fixtures.
+1. Read applicable repository instructions, `docs/help.md`, `docs/architecture/invariants.md`, build/packaging scripts and tests for the area being changed. Resolve stale prose against executable source and fixtures.
 2. Branch from the latest `main`. Preserve unrelated working changes; use a clean worktree where necessary.
 3. Keep PRs focused on one ownership boundary. Separate a demonstrated behavioral repair from a broad extraction. Keep the application runnable after each PR.
 4. Bug fixes go to `main`, the only long-lived branch, as [review.md](architecture/review.md#2-where-bugs-get-fixed) describes. A bug in code that a pending step is moving is fixed after that move lands, in the module that now owns it, with its regression test. Do not restore deleted implementations or maintain two competing paths. Historical defect dispositions are in [pinned-defects.md](architecture/pinned-defects.md); check each issue's current state before starting.

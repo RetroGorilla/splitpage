@@ -4,7 +4,7 @@ import type * as Electron from "electron";
 import type { EventEmitter } from "node:events";
 import type { createDraftStore } from "./drafts.ts";
 
-import type { DesktopIpcArgs, DesktopWireTestShellResult } from "../shared/desktop-contract.d.ts";
+import type { DesktopWireTestShellResult } from "../shared/desktop-contract.d.ts";
 
 import type { DesktopTestModeIpcDependencies, DesktopRegisterIpcGroup } from "./ipc-boundaries.d.ts";
 import type { TAB_OR_WINDOW_ID_RE as DesktopStateIdPattern } from "./desktop-state.ts";
@@ -15,7 +15,7 @@ type TestTargetTab = Extract<DesktopWireTestShellResult, { windows: unknown }>["
 
 function createTestModeIpc({
   testMode: TEST_MODE, app, BrowserWindow, Menu, contextMenus, tabOf, tabs, windowsById, requestCloseTab, draftStore,
-  draftsPreviousSession, chooseDuplicateLoser, shellStateForWindow, createTab, activateTab, reorderTab,
+  draftsPreviousSession, createTab, activateTab,
   createTabWindow, moveTabToWindow, liveWindows, testExternalOpens, testChromiumLaunches, testVideoOpens, testPathReveals,
   windowReveals, prompterShare, voiceHelperInstance
 }: DesktopTestModeIpcDependencies) {
@@ -54,17 +54,6 @@ function createTestModeIpc({
         event.sender.forcefullyCrashRenderer();
       });
 
-      ipcHandle("splitpage:test-dup-loser", async (event, a, b) => {
-        const claim = (c: DesktopIpcArgs<"splitpage:test-dup-loser">[0]) => ({
-          docId: String((c && c.docId) || ""),
-          homeKey: String((c && c.homeKey) || ""),
-          seq: Number((c && c.seq) || 0)
-        });
-        const ca = claim(a), cb = claim(b);
-        const loser = chooseDuplicateLoser(ca, cb);
-        return loser === ca ? "a" : loser === cb ? "b" : null;
-      });
-
       ipcHandle("splitpage:test-shell", async (event, op, args) => {
         const caller = tabOf(event);
         const a = args || {};
@@ -86,10 +75,6 @@ function createTestModeIpc({
         });
 
         switch (op) {
-          case "getShellState": {
-            const w = caller ? windowsById.get(caller.windowId) : null;
-            return w ? shellStateForWindow(w.id) : null;
-          }
           case "createTab": {
             const w = (a.windowId && windowsById.get(a.windowId)) || (caller && windowsById.get(caller.windowId));
             if (!w) throw new Error("test-shell: no such window");
@@ -104,8 +89,6 @@ function createTestModeIpc({
             if (!tabs.has(a.tabId)) throw new Error("test-shell: no such tab");
             requestCloseTab(a.tabId);
             return true;
-          case "reorderTab":
-            return reorderTab(a.tabId, a.index);
           case "moveTabToWindow": {
             const tab = tabs.get(a.tabId);
             if (!tab) throw new Error("test-shell: no such tab");

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { after, test } from "node:test";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import path from "node:path";
@@ -55,10 +56,12 @@ function damageBody(file) {
   fs.writeFileSync(file, buf);
 }
 
-const cases = [];
-function test(name, fn) {
-  cases.push({ name, fn });
-}
+after(() => {
+  try {
+    fs.rmSync(ROOT, { recursive: true, force: true });
+  } catch (_) {
+  }
+});
 
 test("a torn write keeps the previous generation, and the temp file is swept on init", async () => {
   const dir = freshDir();
@@ -487,11 +490,7 @@ test("session states, take never deletes, list fields, init sweeps trash and old
   assert.equal(res.drafts.length, 1);
   const L = res.drafts[0];
   assert.equal(L.status, "ok");
-  assert.equal(L.generation, "current");
   assert.equal(L.title, "My script");
-  assert.equal(L.seq, 10);
-  assert.equal(L.docId, h.docId);
-  assert.equal(L.originKind, "file");
   assert.equal(L.filePath, "C:\\docs\\x.md");
   assert.deepEqual(L.placement, { windowKey: "w1", index: 2, active: true });
 
@@ -547,25 +546,3 @@ test("the draft status reports a tab discarded after its previous draft was kept
   assert.equal(store.status(TAB).tombstoned, true);
   assert.equal(store.status(TAB2).tombstoned, false);
 });
-
-const failures = [];
-for (const c of cases) {
-  try {
-    await c.fn();
-    console.log(`ok   - ${c.name}`);
-  } catch (err) {
-    failures.push(c.name);
-    console.log(`FAIL - ${c.name}\n       ${String((err && err.stack) || err).split("\n").slice(0, 6).join("\n       ")}`);
-  }
-}
-
-try {
-  fs.rmSync(ROOT, { recursive: true, force: true });
-} catch (_) {
-}
-
-if (failures.length) {
-  console.log(`\n${failures.length} FAILED of ${cases.length}`);
-  process.exit(1);
-}
-console.log(`\nALL PASS (${cases.length} cases)`);

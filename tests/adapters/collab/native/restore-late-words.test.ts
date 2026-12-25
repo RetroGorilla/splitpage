@@ -21,6 +21,7 @@ import { cells } from "./helpers.ts";
 import { BODY_PORTS } from "./record-harness.ts";
 import { RelayBridge, RelaySignals } from "./relay-harness.ts";
 import { ORIGIN, serverHarness } from "./server-harness.ts";
+import { written } from "./restore-harness.ts";
 
 after(() => { dom.window.close(); });
 
@@ -345,26 +346,22 @@ test("older words in a split half are not offered when only its visual was typed
 
 const NOTE = { author: "w", createdAt: "2026-12-24T00:00:00.000Z" };
 
-function done(result: { readonly kind: string }) {
-  assert.equal(result.kind, "written", JSON.stringify(result));
-}
-
 async function records(place: Awaited<ReturnType<typeof room>>) {
   const { ben, ann, settled } = place, { commands } = ben.session;
   const at = commands.anchorText({ beat: "B", cell: "narration" }, 0, 0), quote = commands.anchorText({ beat: "A", cell: "narration" }, 0, 5);
   assert.ok(at.kind === "anchored" && quote.kind === "anchored");
-  done(commands.createHeading(at.range, "H", "Scene"));
-  done(commands.createComment({ ...NOTE, body: "body", field: "audioText", rowId: "A", anchorId: "c", quotedText: "first", range: quote.range }));
-  done(commands.changeRegistry({ kind: "create", collection: "tags", fields: { name: "Lamp", cat: "prop", notes: "note" } }));
+  written(commands.createHeading(at.range, "H", "Scene"));
+  written(commands.createComment({ ...NOTE, body: "body", field: "audioText", rowId: "A", anchorId: "c", quotedText: "first", range: quote.range }));
+  written(commands.changeRegistry({ kind: "create", collection: "tags", fields: { name: "Lamp", cat: "prop", notes: "note" } }));
   await settled();
   const item = ann.session.document().productionTags.find(tag => tag?.name === "Lamp")?.id, comment = ann.session.document().comments[0]?.id;
   assert.ok(item && comment);
   return (words: string) => {
     const name = ann.session.commands.anchorText({ beat: "H", cell: "name" }, 0, 5);
     assert.equal(name.kind, "anchored");
-    done(ann.session.commands.renameHeading(name.range, words));
-    done(ann.session.commands.setCommentBody({ comment }, words));
-    done(ann.session.commands.changeRegistry({ kind: "set", collection: "tags", ids: [item], fields: { notes: words } }));
+    written(ann.session.commands.renameHeading(name.range, words));
+    written(ann.session.commands.setCommentBody({ comment }, words));
+    written(ann.session.commands.changeRegistry({ kind: "set", collection: "tags", ids: [item], fields: { notes: words } }));
   };
 }
 const LATE = ["heading", "comment", "item"].map(record => ["restore", record, "late words"]);

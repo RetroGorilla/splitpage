@@ -2,6 +2,7 @@ import type { TextInsertion } from "../session/ports.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { storesSameText, toHtml } from "../../core/text/html.ts";
 import { holdsMedia } from "../../core/text/runs.ts";
+import { isSelectionField } from "../../core/text/selection.ts";
 import type { Run } from "../../core/text/runs.ts";
 import { cellRuns, cellTextCommand } from "../commands/cell-text.ts";
 import type { CellRecords } from "../commands/cell-text.ts";
@@ -88,10 +89,6 @@ export interface CellEditing<E, Html = never> {
   readonly moveRows: (rowIds: readonly string[], targetId: string, after: boolean) => void;
 }
 
-function isTextField(field: string | null): field is "visualText" | "audioText" {
-  return field === "visualText" || field === "audioText";
-}
-
 function took(outcome: CommandOutcome): boolean {
   if (outcome.kind === "failed") throw outcome.error;
   return outcome.kind === "applied" || outcome.kind === "committed";
@@ -119,7 +116,7 @@ export function createCellEditing<E, Html = never>(ports: CellEditingPorts<E, Ht
     const field = at.field as string;
     const runs = ports.decode.withMedia(page.html(cell));
     // why: leaving a cell with nothing typed stores nothing, even if its markup is not yet the model's form
-    if (!leaving || !isTextField(field) || !storesSameText(ports.document()?.rows[idx]?.[field], runs, ports.decode.withMedia)) {
+    if (!leaving || !isSelectionField(field) || !storesSameText(ports.document()?.rows[idx]?.[field], runs, ports.decode.withMedia)) {
       took(ports.wholeFieldText.commit(rowId, field, runs, insertion));
     }
     const doc = ports.document();
@@ -130,7 +127,7 @@ export function createCellEditing<E, Html = never>(ports: CellEditingPorts<E, Ht
     if (ports.stale()) return null;
     const at = page.address(cell);
     const idx = rowIndexOf(ports.document(), at.rowId);
-    if (idx === -1 || !isTextField(at.field)) return null;
+    if (idx === -1 || !isSelectionField(at.field)) return null;
     sync(cell);
     const doc = ports.document();
     const row = doc ? doc.rows[idx] : undefined;

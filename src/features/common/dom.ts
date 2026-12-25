@@ -6,12 +6,6 @@ export function isInsideTagOrLink(el: Element | null | undefined): boolean {
   return !!el?.closest(".tag-anchor, .who-anchor, a");
 }
 
-export function isInsideProtectedTagOrLink(el: Element | null | undefined): boolean {
-  if (!el?.closest) return false;
-  if (el.closest(".who-anchor, a")) return true;
-  return !!protectedTagAt(el);
-}
-
 export function protectedTagAt(el: Element | null): Element | null {
   let protectedTag: Element | null = null;
   for (let tag = el?.closest(".tag-anchor"); tag; tag = tag.parentElement?.closest(".tag-anchor")) {

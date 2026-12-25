@@ -11,21 +11,15 @@ import type { NativeScript } from "../../../../src/adapters/collab/native/script
 import { removeNativeRows } from "../../../../src/adapters/collab/native/structure-commands.ts";
 import { anchorNativeText, typeNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { freshlyShown, shown } from "./helpers.ts";
-import { caret, copiesOf, join, press, remove, rowsOf, split, stateOf, storedOf, structureScript } from "./structure-harness.ts";
+import { caret, copiesOf, join, press, remove, rowsOf, split, stateOf, storedOf, structureScript, beat, heading, outlineIds } from "./structure-harness.ts";
 
 after(() => { dom.window.close(); });
 
-const beat = (id: string): NativeMoveBlock => ({ kind: "beat", id });
-const heading = (id: string): NativeMoveBlock => ({ kind: "heading", id });
 
 function one(rows: Record<string, string>, visuals: Record<string, string> = {}, sections: readonly { readonly id: string; readonly name: string; readonly before: string }[] = []): NativeScript {
   const { all: [copy] } = copiesOf(structureScript(rows, visuals, sections), [2]);
   assert.ok(copy);
   return copy;
-}
-
-function outlineIds(script: NativeScript): string[] {
-  return script.reader.outline().map(entry => (entry.kind === "heading" ? "#" : "") + entry.id);
 }
 
 test("moving a single beat forward, backward, to the start and to the end writes only its rank in one transaction", () => {

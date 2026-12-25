@@ -1,7 +1,7 @@
 import type { DesktopPort } from "./desktop-port.ts";
 import type { PrompterRecognition } from "../../application/prompter-services.ts";
 
-type DesktopRecognition = PrompterRecognition & {
+export type VoiceRecognizer = PrompterRecognition & {
   continuous: boolean;
   interimResults: boolean;
   lang: string;
@@ -15,13 +15,16 @@ type DesktopRecognition = PrompterRecognition & {
   _listened: boolean;
   _failed: boolean;
   _startTimer: ReturnType<typeof setTimeout> | null;
-  _session: number | null;
-  _early: Record<string, unknown>[];
   _fire: (name: string, arg?: unknown) => void;
   _finish: () => void;
-  _handle: (event: Record<string, unknown>) => void;
   abort?: () => void;
   [key: string]: unknown;
+};
+
+type DesktopRecognition = VoiceRecognizer & {
+  _session: number | null;
+  _early: Record<string, unknown>[];
+  _handle: (event: Record<string, unknown>) => void;
 };
 
 import { desktopPort } from "./desktop-port.ts";

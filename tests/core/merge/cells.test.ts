@@ -31,6 +31,19 @@ test("when only one side changed, or both the same way, the merge is that side",
   }
 });
 
+test("a swapped video or picture stays when the other side only adds a word", () => {
+  const video = (href: string): Run => ({ atom: "video", href, host: "youtu.be", text: "", marks: {} });
+  const picture = (digit: string): Run => ({ atom: "image", ref: { sha256: digit.repeat(64) }, text: "", marks: {} });
+  for (const [before, after] of [[video("https://youtu.be/old"), video("https://youtu.be/new")], [picture("a"), picture("b")]] as const) {
+    const base = [T("see "), before, T(" at night")];
+    const swapped = [T("see "), after, T(" at night")];
+    const added = [T("see "), before, T(" at night now")];
+    const merged = { cell: [T("see "), after, T(" at night now")], conflict: false, markConflicts: 0 };
+    assert.deepEqual(mergeCells(base, swapped, added), merged);
+    assert.deepEqual(mergeCells(base, added, swapped), merged);
+  }
+});
+
 test("edits to different words both land, whatever script the words are in", () => {
   const words = ["alpha", GRIN, COMBINED_E, TECHNOLOGIST, THUMB, SHALOM, "golf", "hotel"];
   const o = [T(words.join(" "))];

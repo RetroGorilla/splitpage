@@ -79,7 +79,6 @@ export const CONFIGURATION = Object.freeze({
   "src/bootstrap/wiring/exporters.ts": { functions: ["registerBuiltInExporters"] },
   "src/bootstrap/wiring.ts": { functions: ["wireApp"] },
   "src/bootstrap/wiring/editor.ts": { functions: ["routeRootClick", "routeRootMouseDown", "onRootClick", "onRootMouseDown", "onRootInput", "onRootPaste", "onRootKeydown"] },
-  "src/bootstrap/wiring/production-editing.ts": { functions: ["wireProductionEditing"] },
   "src/bootstrap/wiring/production.ts": { functions: ["mountTagsFeature"] },
   "src/bootstrap/wiring/comments.ts": { functions: ["mountCommentsFeature", "mountCommentsLogicFeature"] },
   "src/bootstrap/wiring/views.ts": { functions: ["mountTopbarFeature", "mountCellReachFeature", "mountPhoneBarFeature", "mountAppearanceFeature", "mountNoticesFeature", "mountPrompterVisibilityFeature", "mountIdentityFeature", "mountHistoryFeature", "mountSaveRecoveryFeature", "mountConflictsFeature", "mountPanelsFeature", "mountSaveFeature", "mountPrompterOpenFeature", "mountFileMenuFeature", "mountImportsFeature", "mountGdocFeature", "mountPrompterFeature", "mountWriterOpenFeature", "mountWriterNavigationFeature", "mountWriterCloseFeature", "mountHistoryGalleryFeature"] },

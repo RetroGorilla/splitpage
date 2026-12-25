@@ -4,7 +4,7 @@ import { setNativeMeta } from "../../../../src/adapters/collab/native/meta-comma
 import type { DocumentSetting } from "../../../../src/application/commands/document-settings.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import type { Delivery } from "./helpers.ts";
-import { beatField, freshRecordRead, recordCopies, recordRead, recordSnapshot, recordUndo, unchangedRecord } from "./record-harness.ts";
+import { beatField, recordUndo, unchangedRecord, agree, copies } from "./record-harness.ts";
 import { setNativeField } from "../../../../src/adapters/collab/native/record-commands.ts";
 
 const WRITTEN = { kind: "written" };
@@ -13,22 +13,6 @@ const orders: readonly Delivery[] = ["forward", "reverse", "twice", "shuffled", 
 function settings(script: NativeScript) {
   const { targetSeconds, wordsPerMinute } = script.reader.document();
   return { targetSeconds, wordsPerMinute };
-}
-
-function agree(scripts: readonly NativeScript[]): void {
-  const [first] = scripts;
-  assert.ok(first);
-  for (const script of scripts) {
-    assert.deepEqual(recordSnapshot(script), recordSnapshot(first));
-    assert.deepEqual(recordRead(script), recordRead(first));
-    assert.deepEqual(recordRead(script), freshRecordRead(script));
-  }
-}
-
-function copies(ids: readonly number[] = [4, 9]) {
-  const { scripts, net } = recordCopies(ids), [left, right] = scripts;
-  assert.ok(left && right);
-  return { left, right, scripts, net, close: () => { for (const script of scripts) script.doc.destroy(); } };
 }
 
 test("target length and words per minute reach every copy, and clearing the target removes its key", () => {

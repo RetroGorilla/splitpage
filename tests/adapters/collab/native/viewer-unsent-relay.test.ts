@@ -46,10 +46,7 @@ for (const [who, before] of [["an editor who became a viewer", true], ["someone 
     assert.ok(store);
     assert.equal(store.unconfirmed(), before);
     const { scriptId } = await run.createScriptWithCredentials(randomUUID(), session.encodeState());
-    const issued = await run.owner(`scripts/${scriptId}/invitations`, { method: "POST", body: '{"role":"viewer","label":"Screening"}' });
-    assert.equal(issued.status, 201);
-    const { token } = await issued.json() as { token: string };
-    kit.redact(token);
+    const { token } = await run.inviteViewer(scriptId);
     let changed = () => {}, stored = false;
     const relay = openNativeRelay(session, {
       url: `ws://127.0.0.1:${port}`, name: scriptId, token, readOnly: true, sessionOptions: OPTIONS, reopen: replica.reopen,
@@ -80,10 +77,7 @@ for (const [what, unsent, edit] of offlineEdits) {
     const store = nativeStoreSession(session);
     assert.equal(store?.unconfirmed(), true, "setup: an editor's change was never confirmed");
     const { scriptId } = await run.createScriptWithCredentials(randomUUID(), session.encodeState());
-    const issued = await run.owner(`scripts/${scriptId}/invitations`, { method: "POST", body: '{"role":"viewer","label":"Screening"}' });
-    assert.equal(issued.status, 201);
-    const { token } = await issued.json() as { token: string };
-    kit.redact(token);
+    const { token } = await run.inviteViewer(scriptId);
     edit(session);
     let changed = () => {};
     const relay = openNativeRelay(session, {
@@ -105,10 +99,7 @@ for (const [what, unsent, edit] of offlineEdits) {
     source.close();
     const { scriptId, guest } = await run.createScriptWithCredentials(randomUUID(), state);
     assert.ok(guest);
-    const issued = await run.owner(`scripts/${scriptId}/invitations`, { method: "POST", body: '{"role":"viewer","label":"Screening"}' });
-    assert.equal(issued.status, 201);
-    const { token: viewer } = await issued.json() as { token: string };
-    kit.redact(viewer);
+    const { token: viewer } = await run.inviteViewer(scriptId);
 
     const session = openNativeSession({ kind: "state", state }, OPTIONS);
     edit(session);

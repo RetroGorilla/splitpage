@@ -116,11 +116,8 @@ function writeFileDurableSync(file: string, text: unknown) {
   durableWriteSync(require("fs") as typeof NodeFs, require("path") as typeof NodePath, require("crypto") as typeof NodeCrypto, file, text);
 }
 
-function createDraftStore(opts?: DraftStoreOptions | null) {
-  const o = opts || ({} as DraftStoreOptions);
+function createDraftStore(o: DraftStoreOptions) {
   const { dir, fs, fsp, path, crypto } = o;
-  if (typeof dir !== "string" || !dir) throw new TypeError("createDraftStore: dir is required");
-  if (!fs || !fsp || !path || !crypto) throw new TypeError("createDraftStore: fs, fsp, path and crypto are required");
   const appVersion = typeof o.appVersion === "string" ? o.appVersion : "";
   const hooks = o.testHooks && typeof o.testHooks === "object" ? o.testHooks : null;
 
@@ -659,13 +656,11 @@ function createDraftStore(opts?: DraftStoreOptions | null) {
     const folder = tabDir(tabId);
     const cur = readHeaderSync(path.join(folder, "current.draft"), tabId);
     let chosen = null;
-    let generation = null;
     let status;
     if (cur.unsupported) {
       status = "unsupported";
     } else if (cur.header) {
       chosen = cur.header;
-      generation = "current";
       status = "ok";
     } else {
       const prev = readHeaderSync(path.join(folder, "previous.draft"), tabId);
@@ -673,7 +668,6 @@ function createDraftStore(opts?: DraftStoreOptions | null) {
         status = "unsupported";
       } else if (prev.header) {
         chosen = prev.header;
-        generation = "previous";
         status = "ok";
       } else if (cur.missing && prev.missing) {
         return null;
@@ -686,13 +680,8 @@ function createDraftStore(opts?: DraftStoreOptions | null) {
     return {
       tabId,
       status,
-      generation,
-      header: chosen,
       title: typeof h.title === "string" ? h.title : "",
       writtenAt: Number.isFinite(h.writtenAt) ? h.writtenAt as number : null,
-      seq: Number.isFinite(h.seq) ? h.seq as number : null,
-      docId: typeof h.docId === "string" ? h.docId : null,
-      originKind: origin && typeof origin.kind === "string" ? origin.kind : null,
       filePath: origin && typeof origin.filePath === "string" ? origin.filePath : null,
       placement: isPlainObject(h.placement) ? h.placement : null,
     };
@@ -772,13 +761,8 @@ function createDraftStore(opts?: DraftStoreOptions | null) {
       appVersion,
       discardedTabIds: Array.from(tombstones),
     };
-    let sessionWritten = true;
-    try {
-      persistSession();
-    } catch (_) {
-      sessionWritten = false;
-    }
-    return { previousSession, drafts: list(), sessionWritten };
+    try { persistSession(); } catch (_) { }
+    return { previousSession, drafts: list() };
   }
 
   function markSession(state: string) {

@@ -125,18 +125,21 @@ for (const stage of ["assets", "build", "failed assets"]) {
   });
 }
 
-for (const [count, expected] of [[3, ["3 characters can't be shown in PDF"]], [1, ["1 character can't be shown in PDF"]], [0, []], [null, []]] as const) {
-  test("a build reporting " + String(count) + " characters not shown warns once the export is saved, not while it is built", async () => {
+const cutIn = (lead: string, name: string) => lead + " longer than Excel allows (32,767 characters) and cut short in " + name + ".";
+
+for (const [count, lead] of [[3, "3 cells were"], [1, "1 cell was"], [0, ""], [null, ""]] as const) {
+  test("a build reporting " + String(count) + " cut cells warns once the export is saved, not while it is built", async () => {
     const h = harness("live");
     const formats = createExportRegistry();
-    const diagnostics = count === null ? { imagesLeftOut: 0 } : { imagesLeftOut: 0, unshownCharacters: count };
+    const diagnostics = count === null ? { imagesLeftOut: 0 } : { imagesLeftOut: 0, cellsCut: count };
     formats.register({ id: "txt", fileName: (base) => base + ".txt", build: async () => ({ data: "x", diagnostics }) });
     const mounted: LocalFileMenuControls = startLocalFileMenu({ ...h.ports, formats });
+    const said = (name: string) => lead ? [cutIn(lead, name)] : [];
     try {
-      assert.deepEqual((await mounted.buildFileData("txt", "script")).warnings, expected);
+      assert.deepEqual((await mounted.buildFileData("txt", "script")).warnings, said("script.txt"));
       assert.equal(h.notices.shown.length, 0);
       await mounted.exportAs("txt");
-      assert.deepEqual(h.notices.shown.map((n) => [n.message, n.kind]), expected.map((message) => [message, "warn"]));
+      assert.deepEqual(h.notices.shown.map((n) => [n.message, n.kind]), said("live.txt").map((message) => [message, "warn"]));
     } finally { mounted.dispose(); }
   });
 }
@@ -148,7 +151,7 @@ for (const route of ["file", "files zip"]) {
       const formats = createExportRegistry();
       const withFiles = route === "files zip" ? { scriptName: "script.splitpage" } : undefined;
       formats.register({ id: "txt", fileName: (base) => base + ".txt",
-        build: async () => ({ data: "x", diagnostics: { imagesLeftOut: 2, unshownCharacters: 1 }, ...(withFiles && { withFiles }) }) });
+        build: async () => ({ data: "x", diagnostics: { imagesLeftOut: 2, cellsCut: 1 }, ...(withFiles && { withFiles }) }) });
       const entered = deferred<undefined>();
       const answer = deferred<boolean>();
       const save = async () => { entered.resolve(undefined); return answer.promise; };
@@ -164,7 +167,7 @@ for (const route of ["file", "files zip"]) {
         await exporting;
         assert.deepEqual(h.notices.shown.map((n) => [n.message, n.kind]), outcome === "cancelled or failed" ? [] : [
           ["2 images could not be included in live.txt — the pictures were not available on this computer.", "warn"],
-          ["1 character can't be shown in PDF", "warn"]
+          [cutIn("1 cell was", "live.txt"), "warn"]
         ]);
       } finally { mounted.dispose(); }
     });

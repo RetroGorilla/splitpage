@@ -33,7 +33,7 @@ type PanelNullableArgs<A extends readonly unknown[], K extends keyof A> = { [P i
 type PanelNullableCall<F extends (...args: never[]) => unknown, K extends keyof Parameters<F>> =
   (...args: PanelNullableArgs<Parameters<F>, K>) => ReturnType<F>;
 import { tagStatusLampHtml } from "../common/tag-status.ts";
-import { nextTagStatus, normalizeTagName, tagKey, tagPlaceName } from "../../core/document/tags.ts";
+import { nextTagStatus, normalizeTagName, registryKey, tagPlaceName } from "../../core/document/tags.ts";
 import { formatDuration, rowSeconds } from "../../core/production/timing.ts";
 import { ROW_STATUSES, rowStatus, TAG_CATEGORIES, TAG_STATUSES, groupTagsByCategory, tagStatus } from "../../core/production/looks.ts";
 import { cssAttr } from "../common/dom.ts";
@@ -1707,7 +1707,7 @@ export function setTagPath(key: string | null, text: string, resubmit = false, b
 export function addTagItem(cat: TagCategoryId, name: string, path: string): RecordCommandRun {
   const typedName = cappedText(name, 80);
   if (!typedName) return NOTHING_RAN;
-  const p = ports as TagPanelPorts, known = findTagByKey(tagKey(cat, typedName));
+  const p = ports as TagPanelPorts, known = findTagByKey(registryKey(cat, typedName));
   const placed = !!known && isPlacedItem(cat, known);
   if (known && !placed) {
     p.notices.show(typedName + " is already in the list", "warn");
@@ -1783,7 +1783,7 @@ function dropNewPerson(): void {
 }
 
 function nameTaken(item: PresentedProductionEntry | null | undefined, renamed: string): boolean {
-  const other = item ? findTagByKey(tagKey(item.cat.id, cappedText(renamed, 80))) : null;
+  const other = item ? findTagByKey(registryKey(item.cat.id, cappedText(renamed, 80))) : null;
   if (!other || other.key === item?.key) return false;
   (ports as TagPanelPorts).notices.show("There is already an item called " + shownName(other) + ". Press Enter to merge the two.", "warn");
   return true;
@@ -1842,7 +1842,7 @@ function renameOnce(key: string | null, renamed: string, quiet: boolean): { read
   const typedName = cappedText(renamed, 80);
   // why: a hidden key shows only its words, and saving them unchanged must not merge the item into a namesake
   const clean = typedName === shownName(item) ? item.name : typedName;
-  const nextKey = clean ? tagKey(item.cat.id, clean) : key;
+  const nextKey = clean ? registryKey(item.cat.id, clean) : key;
   if (previousExpanded === key) p.view.setTagExpanded(nextKey);
   const prep = p.view.prep();
   const notes = prep.current().notes;
@@ -1899,7 +1899,7 @@ function runTagRename(
   if (changed) {
     const prep = p.view.prep();
     for (const step of [{ cat: item.cat.id, from: item.name, to: clean }, ...cascade]) {
-      const key = tagKey(step.cat, step.from), nextKey = tagKey(step.cat, step.to);
+      const key = registryKey(step.cat, step.from), nextKey = registryKey(step.cat, step.to);
       const notes = prep.current().notes;
       const moved = notes === null ? null : renamedNotes(notes, key, nextKey);
       if (notes !== null && moved !== null) prep.renameNotes(notes, moved);

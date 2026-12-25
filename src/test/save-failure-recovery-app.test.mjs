@@ -189,7 +189,7 @@ testOnBothEditors("a failed automatic save pauses autosave and keeps the work, a
   const before = observed();
 
   target.failNext("write", new DOMException("There is not enough space on the disk.", "QuotaExceededError"));
-  clock.tick(autoSavePolicy().idleFor());
+  clock.tick(autoSavePolicy().timing.idle);
   await turns();
   assert.equal(target.calls.includes("createWritable"), true, "the autosave timer ran a save");
   assert.equal(target.commits.length, 0, "nothing was committed");

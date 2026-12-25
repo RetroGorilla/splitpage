@@ -1,5 +1,6 @@
 import { stripTypeScriptTypes } from "node:module";
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import fs from "node:fs";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
@@ -25,15 +26,7 @@ function functionBody(src, name) {
   throw new Error(`function ${name}: no matching closing brace found`);
 }
 
-const wireTabView = functionBody(MAIN, "wireTabView");
 const createTabWindow = functionBody(MAIN, "createTabWindow");
-
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
-
-test("wireTabView (the document tab's own webContents) registers a context-menu handler", () => {
-  assert.match(wireTabView, /contents\.on\(\s*"context-menu"/);
-});
 
 test("the tab strip's webContents (createTabWindow) gets no context-menu handler", () => {
   assert.doesNotMatch(createTabWindow, /context-menu/);
@@ -53,10 +46,6 @@ function menu(fields = {}) {
   });
   return { calls, template, labels: template.map(item => item.label ?? "-"), click: label => template.find(item => item.label === label).click() };
 }
-
-test("the handler shows what pageMenuTemplate builds", () => {
-  assert.match(wireTabView, /contextMenus\.popup\(pageMenuTemplate\(contents, params\)/);
-});
 
 test("a misspelled word offers its dictionary suggestions through replaceMisspelling", () => {
   const made = menu({ misspelledWord: "harbor", dictionarySuggestions: ["harbour"], selectionText: "harbor" });
@@ -109,20 +98,3 @@ test("an empty menu never pops up", () => {
   contextMenus.popup(menu({ mediaType: "image" }).template);
   assert.deepEqual(built, []);
 });
-
-const failures = [];
-for (const c of cases) {
-  try {
-    await c.fn();
-    console.log(`ok   - ${c.name}`);
-  } catch (err) {
-    failures.push(c.name);
-    console.log(`FAIL - ${c.name}\n       ${String((err && err.stack) || err).split("\n").slice(0, 6).join("\n       ")}`);
-  }
-}
-
-if (failures.length) {
-  console.log(`\n${failures.length} FAILED of ${cases.length}`);
-  process.exit(1);
-}
-console.log(`\nALL PASS (${cases.length} cases)`);

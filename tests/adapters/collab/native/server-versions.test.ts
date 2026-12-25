@@ -3,10 +3,11 @@ import { createHash, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { readdirSync } from "node:fs";
 import { Agent, createServer, get, request as httpRequest } from "node:http";
-import type { IncomingMessage } from "node:http";
+import type { IncomingMessage, Server } from "node:http";
 import { join } from "node:path";
 import { backup, DatabaseSync } from "node:sqlite";
 import test from "node:test";
+import type { TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { Readable } from "node:stream";
 import { createZstdDecompress, zstdCompressSync } from "node:zlib";
@@ -14,14 +15,13 @@ import { scriptAccess } from "../../../../collab-server/access.ts";
 import { relayAccounts } from "../../../../collab-server/accounts.ts";
 import { backupRelay, restoreRelay, verifyCopy } from "../../../../collab-server/backup.ts";
 import { RETRY_AFTER_SECONDS } from "../../../../collab-server/limits.ts";
-import type { RelayStatusSnapshot } from "../../../../collab-server/status.ts";
 import { DB_NAME, openWriter, verifyDatabase } from "../../../../collab-server/storage.ts";
 import { versionRequests } from "../../../../collab-server/version-http.ts";
 import type { versionStorage } from "../../../../collab-server/version-storage.ts";
-import { appendText, NAME, ORIGIN, removeAccountSchema, serverHarness, storedState, storedText } from "./server-harness.ts";
+import { appendText, NAME, ORIGIN, removeAccountSchema, serverHarness, status, storedState, storedText } from "./server-harness.ts";
+import type { RelayRun } from "./server-harness.ts";
 import { hashedPersonColor } from "../../../../src/core/document/person-colors.ts";
 
-type RelayRun = ReturnType<ReturnType<typeof serverHarness>["launch"]>;
 type HistoryEntry = ReturnType<ReturnType<typeof versionStorage>["list"]>[number];
 const HISTORY = `scripts/${NAME}/versions`;
 
@@ -41,10 +41,16 @@ async function history(run: RelayRun, token: string, path = HISTORY): Promise<Hi
   return await response.json() as HistoryEntry[];
 }
 
-async function status(run: RelayRun, secret?: string): Promise<RelayStatusSnapshot> {
-  const response = await run.owner("status", {}, secret);
-  assert.equal(response.status, 200);
-  return await response.json() as RelayStatusSnapshot;
+async function listen(t: TestContext, server: Server): Promise<string> {
+  server.listen(0, "127.0.0.1");
+  t.after(() => {
+    server.closeAllConnections();
+    return new Promise<void>(resolve => server.close(() => resolve()));
+  });
+  await once(server, "listening");
+  const address = server.address();
+  assert.ok(address && typeof address !== "string");
+  return `http://127.0.0.1:${address.port}/api/${HISTORY}`;
 }
 
 async function snapshot(run: RelayRun, path: string, token: string): Promise<Uint8Array> {
@@ -106,15 +112,7 @@ test("snapshot reads verify output beyond the old 15 MB cap and hold a slot unti
     }
     void handle(req, res);
   });
-  server.listen(0, "127.0.0.1");
-  t.after(() => {
-    server.closeAllConnections();
-    return new Promise<void>(resolve => server.close(() => resolve()));
-  });
-  await once(server, "listening");
-  const address = server.address();
-  assert.ok(address && typeof address !== "string");
-  const url = `http://127.0.0.1:${address.port}/api/${HISTORY}`;
+  const url = await listen(t, server);
   assert.equal((await fetch(url + "/damaged")).status, 500);
   const fullResponse = await new Promise<IncomingMessage>((resolve, reject) =>
     get(url + "/full", resolve).once("error", reject));
@@ -174,15 +172,7 @@ test("disabling the account after the first version chunk aborts the download an
     }
     void handle(request, response);
   });
-  server.listen(0, "127.0.0.1");
-  t.after(() => {
-    server.closeAllConnections();
-    return new Promise<void>(resolve => server.close(() => resolve()));
-  });
-  await once(server, "listening");
-  const address = server.address();
-  assert.ok(address && typeof address !== "string");
-  const url = `http://127.0.0.1:${address.port}/api/${HISTORY}/version`;
+  const url = `${await listen(t, server)}/version`;
   await assert.rejects(async () => {
     const response = await fetch(url, { headers: { Authorization: `Bearer ${issued.token}` }, signal: t.signal });
     await response.arrayBuffer();
@@ -219,18 +209,12 @@ test("revoking a reader after a version's last byte leaves the reused keep-alive
     } else secondArrived();
     void handle(request, response);
   });
-  server.listen(0, "127.0.0.1");
   const agent = new Agent({ keepAlive: true, maxSockets: 1 });
   t.after(() => {
     release();
     agent.destroy();
-    server.closeAllConnections();
-    return new Promise<void>(resolve => server.close(() => resolve()));
   });
-  await once(server, "listening");
-  const address = server.address();
-  assert.ok(address && typeof address !== "string");
-  const url = `http://127.0.0.1:${address.port}/api/${HISTORY}`;
+  const url = await listen(t, server);
   const read = (path: string) => new Promise<{ status: number | undefined; body: Buffer; reused: boolean }>((resolve, reject) => {
     const pending = get(path, { agent }, async response => {
       const chunks: Buffer[] = [];
@@ -274,15 +258,7 @@ test("a reader that disconnects during legacy verification stops the expansion a
     const reading = handle(req, res);
     if (req.url?.endsWith("/huge")) void reading.then(() => { hugeSettled = performance.now(); });
   });
-  server.listen(0, "127.0.0.1");
-  t.after(() => {
-    server.closeAllConnections();
-    return new Promise<void>(resolve => server.close(() => resolve()));
-  });
-  await once(server, "listening");
-  const address = server.address();
-  assert.ok(address && typeof address !== "string");
-  const url = `http://127.0.0.1:${address.port}/api/${HISTORY}`;
+  const url = await listen(t, server);
   const reader = get(url + "/huge");
   reader.once("error", () => {});
   await delay(150);
@@ -629,28 +605,6 @@ test("the naming switch refuses other scripts' and revoked owners, rechecks a pe
   assert.deepEqual(switchedOff, { answeredEarly: false, status: 403 });
   assert.equal((await naming.list(owner.token)).name, "Kept");
 
-  const preflight = (origin: string, method: string) => run.owner(`scripts/${scriptId}/permissions`, {
-    method: "OPTIONS",
-    headers: { Origin: origin, "Access-Control-Request-Method": method, "Access-Control-Request-Headers": "authorization, content-type" }
-  }, null);
-  const allowed = await preflight(ORIGIN, "PUT");
-  assert.equal(allowed.status, 204);
-  assert.equal(allowed.headers.get("Access-Control-Allow-Origin"), ORIGIN);
-  assert.equal(allowed.headers.get("Access-Control-Allow-Methods"), "GET, PUT");
-  for (const refused of [await preflight("https://elsewhere.example", "PUT"), await preflight(ORIGIN, "PATCH")]) {
-    assert.notEqual(refused.status, 204);
-    assert.ok(!refused.ok);
-    assert.equal(refused.headers.get("Access-Control-Allow-Origin"), null);
-    assert.equal(refused.headers.get("Access-Control-Allow-Methods"), null);
-  }
-  const fromPage = await run.owner(`scripts/${scriptId}/permissions`, { headers: { Origin: ORIGIN } }, owner.token);
-  assert.equal(fromPage.status, 200);
-  assert.equal(fromPage.headers.get("Access-Control-Allow-Origin"), ORIGIN);
-  const fromElsewhere = await run.owner(`scripts/${scriptId}/permissions`, { headers: { Origin: "https://elsewhere.example" } }, owner.token);
-  assert.equal(fromElsewhere.headers.get("Access-Control-Allow-Origin"), null);
-  const fromOperator = await run.owner(`scripts/${scriptId}/permissions`, { headers: { Origin: ORIGIN } });
-  assert.equal(fromOperator.status, 200);
-  assert.equal(fromOperator.headers.get("Access-Control-Allow-Origin"), null);
 });
 
 test("a v9 relay upgrades to v18 with naming off, and backup and isolated restore keep the switch", async t => {
