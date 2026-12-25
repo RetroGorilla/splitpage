@@ -22,11 +22,8 @@ import { openingStatus } from "../bootstrap/wiring/ports/transitions.ts";
 import { waitForNativeCaret } from "../bootstrap/wiring/native-switch-caret.ts";
 import { forceLeaveSharedSession, nativeEditorActive } from "../bootstrap/wiring/shared-session.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 const listenerCounts = trackGlobalListeners();
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const rows = [{ id: "r1", audioText: "Hello", visualText: "Wide" }];

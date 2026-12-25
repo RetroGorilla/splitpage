@@ -14,11 +14,8 @@ import { setCellSelection, cellSelection } from "../features/common/cell-selecti
 import { BEATS_MIME, buildBeatPayload } from "../features/clipboard/beat-clip.ts";
 import { enterNativeShared, nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 const listeners = trackGlobalListeners();
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const cell = id => document.querySelector('#rows .cell-editable[data-id="' + id + '"][data-field="audioText"]');

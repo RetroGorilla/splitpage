@@ -11,11 +11,8 @@ import { cellSelection, setCellSelection } from "../features/common/cell-selecti
 import { render } from "../features/rows/render.ts";
 import { press, settled, type } from "./_solo-undo.mjs";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
 window.Range.prototype.getClientRects = () => [{ left: 0, right: 4, top: 0, bottom: 10, width: 4, height: 10 }];
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(() => { setSoloFormat4Enabled(null); closeApp(); });
 
 const MODES = ["solo", "shared", "older engine"];

@@ -39,14 +39,10 @@ import { addPersonForTag, addTagItem, applyGearQuickAdd, armDeleteTag, armPerson
   openGearPanel, openProductionPanel, saveTagRename, setTagNotes, setTagOwner, setTagPath, setTagStatus, tagAllMentions, toggleCardSelection } from "../features/tags/panels.ts";
 import { findOrAddPerson, registerProductionTag, tagEveryMention, tagOneOccurrence } from "../features/tags/production-tags.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-window.Range.prototype.getClientRects = () => [];
 window.scrollTo = () => {};
 window.HTMLDialogElement.prototype.showModal = function () { this.open = true; };
 window.HTMLDialogElement.prototype.close = function () { this.open = false; this.dispatchEvent(new window.Event("close")); };
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const REFUSALS = [/not available in a shared session/i, /not available here yet/i, /native-command-unavailable/, /legacy session only/];

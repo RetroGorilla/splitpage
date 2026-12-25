@@ -11,10 +11,7 @@ import { showFlowStep } from "../bootstrap/wiring/flow.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const find = selector => document.querySelector(selector);

@@ -17,11 +17,8 @@ import { breakUndoGroup } from "../bootstrap/wiring/undo.ts";
 import { enterNativeShared, nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 import { HELD, THREE, fixture, sceneMoveDriver } from "./_scene-selection-move.mjs";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 const listeners = trackGlobalListeners();
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const d = sceneMoveDriver({ currentDocument, cellEditing, breakUndoGroup });

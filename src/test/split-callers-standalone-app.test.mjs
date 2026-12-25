@@ -12,10 +12,7 @@ import { setTargetLength } from "../features/rundown/target.ts";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { posToDom, domToPos } from "../features/common/cell-dom.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const toastHost = () => { const host = document.getElementById("toast-host"); assert.ok(host); return host; };
