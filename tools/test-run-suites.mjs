@@ -4,8 +4,8 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, exist
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
-import { frozenWrites, withFreezeFlag } from "../.claude/skills/run-splitpage-app/freeze-flag.mjs";
-import { guardedWrites, withGuardFlag } from "../.claude/skills/run-splitpage-app/guard-flag.mjs";
+import { frozenWrites, withFlag } from "../.claude/skills/run-splitpage-app/freeze-flag.mjs";
+import { guardedWrites } from "../.claude/skills/run-splitpage-app/guard-flag.mjs";
 import { browserEnv } from "../.claude/skills/run-splitpage-app/browser-env.mjs";
 import { check, finish, same as eq, skip } from "./checks.mjs";
 
@@ -460,12 +460,13 @@ function unitChecks() {
   eq("the runner asks for a held CDP proxy once", command({}).filter((a) => a === "--cdp-proxy").length, 1);
   eq("with freezing on, the driver gets --freeze-caches once", command({ SPLITPAGE_FREEZE_CACHES: "1" }).filter((a) => a === "--freeze-caches").length, 1);
   eq("with it off, the driver's arguments are as before", command({}).includes("--freeze-caches"), false);
-  eq("the flag goes into the query", withFreezeFlag("http://localhost:1/index.html"), "http://localhost:1/index.html?freeze-caches=1");
-  eq("after a query the page already has", withFreezeFlag("http://localhost:1/index.html?wizard=1&teleprompter=1"), "http://localhost:1/index.html?wizard=1&teleprompter=1&freeze-caches=1");
-  eq("and before the fragment", withFreezeFlag("http://localhost:1/index.html?teleprompter=1#script=ab&voice=1"), "http://localhost:1/index.html?teleprompter=1&freeze-caches=1#script=ab&voice=1");
-  eq("a fragment with no query", withFreezeFlag("http://localhost:1/index.html#review=abc"), "http://localhost:1/index.html?freeze-caches=1#review=abc");
-  eq("a page that names the flag itself is left as it is", withFreezeFlag("http://localhost:1/index.html?freeze-caches=0"), "http://localhost:1/index.html?freeze-caches=0");
-  eq("a question mark inside the fragment is not a query", withFreezeFlag("http://localhost:1/index.html#a?b"), "http://localhost:1/index.html?freeze-caches=1#a?b");
+  const frozen = (url) => withFlag(url, "freeze-caches");
+  eq("the flag goes into the query", frozen("http://localhost:1/index.html"), "http://localhost:1/index.html?freeze-caches=1");
+  eq("after a query the page already has", frozen("http://localhost:1/index.html?wizard=1&teleprompter=1"), "http://localhost:1/index.html?wizard=1&teleprompter=1&freeze-caches=1");
+  eq("and before the fragment", frozen("http://localhost:1/index.html?teleprompter=1#script=ab&voice=1"), "http://localhost:1/index.html?teleprompter=1&freeze-caches=1#script=ab&voice=1");
+  eq("a fragment with no query", frozen("http://localhost:1/index.html#review=abc"), "http://localhost:1/index.html?freeze-caches=1#review=abc");
+  eq("a page that names the flag itself is left as it is", frozen("http://localhost:1/index.html?freeze-caches=0"), "http://localhost:1/index.html?freeze-caches=0");
+  eq("a question mark inside the fragment is not a query", frozen("http://localhost:1/index.html#a?b"), "http://localhost:1/index.html?freeze-caches=1#a?b");
   eq("only page exceptions that write into a frozen value are frozen writes", JSON.stringify(frozenWrites([
     "log: fine",
     "error: Cannot assign to read only property 'id' of object",
@@ -486,12 +487,7 @@ function unitChecks() {
   eq("with the guard on, the driver gets --document-guard once", command({ SPLITPAGE_DOCUMENT_GUARD: "1" }).filter((a) => a === "--document-guard").length, 1);
   eq("with it off, the driver's arguments are as before", command({}).includes("--document-guard"), false);
   eq("both switches together hand the driver both flags", ["--freeze-caches", "--document-guard"].map((f) => command({ SPLITPAGE_FREEZE_CACHES: "1", SPLITPAGE_DOCUMENT_GUARD: "1" }).includes(f)).join(), "true,true");
-  eq("the guard flag goes into the query", withGuardFlag("http://localhost:1/index.html"), "http://localhost:1/index.html?document-guard=1");
-  eq("after a query the page already has", withGuardFlag("http://localhost:1/index.html?freeze-caches=1"), "http://localhost:1/index.html?freeze-caches=1&document-guard=1");
-  eq("and before the fragment", withGuardFlag("http://localhost:1/index.html?teleprompter=1#script=ab&voice=1"), "http://localhost:1/index.html?teleprompter=1&document-guard=1#script=ab&voice=1");
-  eq("a fragment with no query", withGuardFlag("http://localhost:1/index.html#review=abc"), "http://localhost:1/index.html?document-guard=1#review=abc");
-  eq("a page that names the flag itself is left as it is", withGuardFlag("http://localhost:1/index.html?document-guard=0"), "http://localhost:1/index.html?document-guard=0");
-  eq("a question mark inside the fragment is not a query", withGuardFlag("http://localhost:1/index.html#a?b"), "http://localhost:1/index.html?document-guard=1#a?b");
+  eq("the guard flag joins the freeze flag", withFlag("http://localhost:1/index.html?freeze-caches=1", "document-guard"), "http://localhost:1/index.html?freeze-caches=1&document-guard=1");
   eq("any console line that names a refused document write counts, caught or not", JSON.stringify(guardedWrites([
     "log: fine",
     "error: DocumentWriteError: The document is read-only outside a session command: a write to title was refused",
