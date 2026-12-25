@@ -171,8 +171,8 @@ sets `window.__splitpageGuardRun`. `S.state` then hands out a read-only view of
 the session's document, and each suite that asserted anything ends with one
 more check: no console line names a `DocumentWriteError`, caught or not. Both
 variables can be set together. `381-document-guard.txt` checks, in either
-mode, that the flag reaches the page and writes through the view are refused
-exactly in a guard run. Details in
+mode, that the flag reaches the page and what refuses a write through the
+view on each editor engine. Details in
 [testing.md](../../../docs/architecture/testing.md#document-guard).
 
 At the end of every run `tools/failure-digest.mjs` writes `digest.txt` next to
