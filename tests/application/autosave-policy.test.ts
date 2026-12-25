@@ -74,7 +74,6 @@ test("the start-up preference decides whether autosave is on, and nothing is arm
 test("timing: a local file waits the idle, under the max", () => {
   const p = bench().policy;
   assert.deepEqual({ ...p.timing }, { idle: 2000, max: 15000 });
-  assert.equal(p.idleFor(), 2000);
   assert.ok(p.timing.idle < p.timing.max);
   assert.ok(Object.isFrozen(DEFAULT_AUTOSAVE_TIMING));
 });
@@ -82,10 +81,9 @@ test("timing: a local file waits the idle, under the max", () => {
 test("timing: the policy's timing stays live, which the browser suite relies on, and each policy has its own", () => {
   const b = bench();
   b.policy.timing.idle = 7;
-  assert.equal(b.policy.idleFor(), 7);
   b.policy.schedule("file");
   assert.deepEqual(live(b), [7, 15000]);
-  assert.equal(bench().policy.idleFor(), 2000, "a new policy starts from the defaults");
+  assert.equal(bench().policy.timing.idle, 2000, "a new policy starts from the defaults");
 });
 
 test("schedule arms the idle and max timers once each; another schedule re-arms only the idle", () => {

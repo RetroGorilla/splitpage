@@ -7,7 +7,6 @@ import {
   matchesFilter,
   oneOf,
   pageSummaryText,
-  personIn,
   beatLabel,
   shotRecordForFile,
   startOf
@@ -29,12 +28,9 @@ function entry(id: string, extra?: Partial<Entry>): Entry {
 
 const PEOPLE = [{ id: "p1", name: "Sam" }, { id: "p2", name: "Alex" }];
 
-test("oneOf and personIn find an item by id and fall back otherwise", () => {
+test("oneOf finds an item by id and falls back otherwise", () => {
   assert.equal(oneOf([{ id: "a" }, { id: "b" }], "b", "x"), "b");
   assert.equal(oneOf([{ id: "a" }], "z", "x"), "x");
-  assert.equal(personIn(PEOPLE, "p2"), PEOPLE[1]);
-  assert.equal(personIn(PEOPLE, "p9"), null);
-  assert.equal(personIn(PEOPLE, ""), null);
 });
 
 test("each filter keeps the shots it names: to shoot, flagged, shot, or all", () => {

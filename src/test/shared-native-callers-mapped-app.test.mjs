@@ -6,7 +6,6 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import { menuItem } from "./_row-menu.mjs";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
-import { createSessionCapabilities } from "../application/session/capabilities.ts";
 import { SHARED_ADMISSION_ANNOUNCED } from "../application/session/shared-session.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { sanitizeHtml } from "../bootstrap/richtext.ts";
@@ -25,12 +24,12 @@ import { undoOwner } from "../bootstrap/wiring/undo.ts";
 import { sharedRecordCommands } from "../bootstrap/wiring/ports/shared-commands.ts";
 import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
 import { adoptReplacement, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
-import { enterSharedSession, forceLeaveSharedSession, leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
+import { enterSharedSession, leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
 import { currentWhoList } from "../bootstrap/wiring/who-list.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
 import { BEATS_MIME, buildBeatPayload, parseBeatPayload } from "../features/clipboard/beat-clip.ts";
-import { nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
+import { leaveToStandby, nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -168,12 +167,7 @@ async function enter(t, { rows = source, people = [], sections = [], comments = 
     try {
       assert.deepEqual(fixture.errors, []);
     } finally {
-      if (sharedSession() && !leaveRunningSharedSession().ok) {
-        forceLeaveSharedSession();
-        const allowed = () => ({ allowed: true });
-        adoptReplacement(migrateRows({ title: "Standby", rows: [] }),
-          createSessionCapabilities("standalone", { edit: allowed, comment: allowed }));
-      }
+      leaveToStandby();
       writer.closeWriter();
     }
   });

@@ -223,7 +223,7 @@
     {
       "label": "Split measures the undo caret with the Writer's media decoder",
       "file": "src/bootstrap/wiring/editor.ts",
-      "find": "  return caretAfterStep(decodeCell, step);",
+      "find": "  return caretAfterStep(fromHtml, step);",
       "replace": "  return caretAfterStep(html => fromHtml(html, { media: true }), step);",
       "tests": [
         "src/test/undo-caret-parity-selection.test.mjs"

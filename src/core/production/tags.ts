@@ -8,7 +8,6 @@ import {
   normalizeTagName,
   registryKey,
   tagCategoryId,
-  tagKey,
   tagStatusId
 } from "../document/tags.ts";
 import type { TagCategoryId, TagName, TagStatusId } from "../document/tags.ts";
@@ -125,7 +124,7 @@ export function collectTagsFromRows(rows: readonly ProductionRow[] | null | unde
       readers.tagsInField(row[field]).forEach(function (found) {
         const catId = tagCategoryId(found.catId);
         if (!catId) return;
-        const key = tagKey(catId, found.name);
+        const key = registryKey(catId, found.name);
         if (!groups[key]) {
           groups[key] = { key: key, catId: catId, name: found.name, mentions: [] };
           order.push(key);

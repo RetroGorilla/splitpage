@@ -6,15 +6,14 @@ import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts"
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { sanitizeHtml } from "../bootstrap/richtext.ts";
-import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
 import { adoptReplacement, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
-import { enterSharedSession, forceLeaveSharedSession, leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
+import { forceLeaveSharedSession, leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
 import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { beatPos, headingPos } from "../core/flow/flow.ts";
-import { nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
+import { enterNativeShared, nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -149,12 +148,7 @@ async function open(t, mode, source) {
   const fixture = entrySwitchFixture();
   adoptReplacement(migrateRows(structuredClone(source)));
   const ports = { ...fixture.ports, commandRefused: sharedCommandRefusalNotice(notices) };
-  let local;
-  assert.deepEqual(await enterSharedSession(ports, (doc, failed) => {
-    const opened = openNativeEditor(ports, doc, failed);
-    local = opened.native;
-    return opened.backend;
-  }), { ok: true });
+  const local = await enterNativeShared(ports);
   const peer = openNativeSession({ kind: "state", state: local.encodeState() }, { actor: "Bob", sanitize: sanitizeHtml });
   t.after(() => {
     writerControls().closeWriter();

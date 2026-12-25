@@ -1,5 +1,6 @@
 import type { BlobBackend } from "./blob-store.ts";
 import type { ImageRef } from "../../core/document/ports.ts";
+import { escapeHtml } from "../../core/document/text-policy.ts";
 import {
   createBlobStore,
   createIdbBlobBackend,
@@ -48,7 +49,6 @@ export function has(sha: unknown) { return blobStore.has(sha); }
 export function recordFor(sha: unknown) { return blobStore.recordFor(sha); }
 export function bytesForSync(sha: unknown) { return blobStore.bytesFor(sha); }
 export function urlForSync(sha: unknown) { return blobStore.urlFor(sha); }
-export function revokeObjectUrls() { blobStore.revokeUrls(); }
 export function dataUrlForSync(sha: unknown) { return blobStore.dataUrlFor(sha); }
 export function isDurableSync(sha: unknown) { return blobStore.isDurable(sha); }
 export function queuePersist(shas: unknown) { blobStore.queuePersist(shas); }
@@ -58,26 +58,10 @@ export function setBackend(backend: BlobBackend | null | undefined) { blobStore.
 export function backendInfo() { return blobStore.backendInfo(); }
 export const createMemoryBackend = createMemoryBlobBackend;
 
-export function rowImageUrl(row: unknown) {
-  const img = rowImage(row);
-  if (!img) return null;
-  return img.dataUrl || urlForSync((img.ref as NonNullable<typeof img.ref>).sha256);
-}
-
 export function rowImageDataUrl(row: unknown) {
   const img = rowImage(row);
   if (!img) return null;
   return img.dataUrl || dataUrlForSync((img.ref as NonNullable<typeof img.ref>).sha256);
-}
-
-export function rowImageBytes(row: unknown) {
-  const img = rowImage(row);
-  if (!img) return null;
-  if (img.ref) {
-    const held = bytesForSync((img.ref as NonNullable<typeof img.ref>).sha256);
-    return held ? { bytes: held, mime: img.ref.mime, width: img.ref.width, height: img.ref.height } : null;
-  }
-  return dataUrlPicture(img.dataUrl);
 }
 
 export function dataUrlPicture(dataUrl: unknown) {
@@ -96,13 +80,9 @@ export function dataUrlPicture(dataUrl: unknown) {
 
 export function blobImgHtml(ref: ImageRef, cls?: string) {
   const url = urlForSync(ref.sha256);
-  return '<img' + (cls ? ' class="' + blobAttr(cls) + '"' : '') +
-    ' data-blob="' + blobAttr(ref.sha256) + '" width="' + (ref.width | 0) + '" height="' + (ref.height | 0) + '" alt=""' +
-    (url ? ' src="' + blobAttr(url) + '"' : '') + '>';
-}
-
-function blobAttr(s: unknown) {
-  return String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return '<img' + (cls ? ' class="' + escapeHtml(cls) + '"' : '') +
+    ' data-blob="' + escapeHtml(ref.sha256) + '" width="' + (ref.width | 0) + '" height="' + (ref.height | 0) + '" alt=""' +
+    (url ? ' src="' + escapeHtml(url) + '"' : '') + '>';
 }
 
 export function inlineStateImages(s: unknown, only?: readonly string[] | null, urlOf?: ((sha: string) => string | null) | null) {
@@ -288,7 +268,7 @@ function scheduleHydrate(imgs: Element[]) {
   });
 }
 
-function startBlobHydrator() {
+export function startBlobs() {
   if (hydrateObserver || typeof MutationObserver !== "function" || !document.documentElement) return;
   hydrateObserver = new MutationObserver(function (records) {
     const imgs: Element[] = [];
@@ -307,10 +287,6 @@ function startBlobHydrator() {
   if (initial.length) scheduleHydrate(initial);
 }
 
-export function startBlobs() {
-  startBlobHydrator();
-}
-
 export function blobsTestControls() {
   return {
     intern: function (bytes: ArrayLike<number> | ArrayBuffer | null | undefined) { return intern(bytes instanceof Uint8Array ? bytes : new Uint8Array(bytes || [])); },
@@ -324,7 +300,6 @@ export function blobsTestControls() {
     ensureBytes: ensureBytes,
     persist: persist,
     rowImage: rowImage,
-    rowImageUrl: rowImageUrl,
     hydrate: hydrateBlobImages,
     backendInfo: function () {
       return blobStore.resolveBackend().then(function () { return backendInfo(); });

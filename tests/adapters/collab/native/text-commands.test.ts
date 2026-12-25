@@ -17,7 +17,7 @@ import { anchorNativeText, deleteNativeText, replaceNativeText, typeNativeText }
 import type { NativeTextRange, NativeTextTarget } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { closeNativeScript, openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
-import { ScriptNet, convertedScript, edit, joinedScript, shown } from "./helpers.ts";
+import { ScriptNet, convertedScript, edit, joinedScript, shown, range } from "./helpers.ts";
 
 after(() => { dom.window.close(); });
 
@@ -46,12 +46,6 @@ function one(rows: Record<string, string>, visuals: Record<string, string> = {})
 
 function narration(copy: NativeScript, beat: string): string {
   return (copy.reader.row(beat)?.narration ?? []).map(run => run.atom ? "￼" : run.text).join("");
-}
-
-function range(copy: NativeScript, target: NativeTextTarget, from: number, to = from): NativeTextRange {
-  const anchored = anchorNativeText(copy, target, from, to);
-  assert.equal(anchored.kind, "anchored");
-  return (anchored as { range: NativeTextRange }).range;
 }
 
 function type(copy: NativeScript, beat: string, at: number, text: string, marks: Marks = {}): void {

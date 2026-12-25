@@ -61,8 +61,7 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
     }
   }
 
-  function emitStorageError(): void {
-    const failed = !authorized.aborted && unstored.size > 0;
+  function emitStorageError(failed = !authorized.aborted && unstored.size > 0): void {
     if (failed === lastStorageFailed) return;
     lastStorageFailed = failed;
     for (const listener of [...storageListeners]) {
@@ -260,16 +259,6 @@ export function startSharedPictures(http: PictureHttp, store: Pick<BlobStore, "h
       for (const sha of unstored) {
         const item = pending.get(sha);
         if (item) item.due = 0;
-      }
-      if (lastStorageFailed) {
-        lastStorageFailed = false;
-        for (const listener of [...storageListeners]) {
-          try {
-            listener(false);
-          } catch {
-            continue;
-          }
-        }
       }
       schedule();
     },

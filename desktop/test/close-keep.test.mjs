@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { EventEmitter } from "node:events";
 import { fileURLToPath } from "node:url";
+import { cleanUp } from "./support.mjs";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -13,8 +15,7 @@ const { createCloseQuit } = require(path.join(here, "..", "close-quit.ts"));
 const { filesLanding, writeFileEntry } = require(path.join(here, "..", "file-service.ts"));
 const { openWhileQuitting } = require(path.join(here, "..", "update-release.ts"));
 
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
+cleanUp(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-close-keep-"));
 const file = path.join(dir, "script.splitpage");
@@ -760,11 +761,3 @@ test("closing window: only a window still the last one at 'close' freezes the se
   assert.deepEqual(lastWindowClose(false), { freezeSession: true });
   assert.deepEqual(lastWindowClose(true), { freezeSession: false });
 });
-
-let failed = 0;
-for (const c of cases) {
-  try { await c.fn(); console.log("ok   " + c.name); } catch (e) { failed++; console.log("FAIL " + c.name + "\n     " + (e && e.stack || e)); }
-}
-fs.rmSync(dir, { recursive: true, force: true });
-if (failed) { console.log(failed + " FAILED"); process.exit(1); }
-console.log("ALL PASS (" + cases.length + ")");

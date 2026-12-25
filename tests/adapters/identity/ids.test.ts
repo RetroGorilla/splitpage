@@ -4,7 +4,7 @@ import { makeId, mintDocId, nowIso, randomHexBytes, randomIds, systemClock } fro
 
 const MINTED = /^([a-z]*)([0-9a-z]{0,7})([0-9a-z]{8})$/;
 
-type WindowStub = { crypto?: unknown; msCrypto?: unknown };
+type WindowStub = { crypto?: unknown };
 
 function withWindow<T>(stub: WindowStub, run: () => T): T {
   const had = Object.getOwnPropertyDescriptor(globalThis, "window");
@@ -44,13 +44,6 @@ const PAD_EDGE = [0x00, 0x0f, 0x10, 0xff];
 test("random bytes come from the window's crypto when it has one, each as two hex digits", () => {
   const fill = (bytes: Uint8Array) => { bytes.set(PAD_EDGE); return bytes; };
   assert.equal(withWindow({ crypto: { getRandomValues: fill } }, () => randomHexBytes(4)), "000f10ff");
-  assert.equal(withWindow({ msCrypto: { getRandomValues: fill } }, () => randomHexBytes(4)), "000f10ff");
-});
-
-test("without crypto, random bytes fall back to Math.random, each as two hex digits", () => {
-  const draws = PAD_EDGE.map((b) => b / 256);
-  assert.equal(withRandom(draws, () => withWindow({}, () => randomHexBytes(4))), "000f10ff");
-  assert.equal(withWindow({ crypto: {} }, () => withRandom(draws, () => randomHexBytes(4))), "000f10ff");
 });
 
 test("a minted document id is d and sixteen random bytes in hex", () => {

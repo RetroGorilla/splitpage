@@ -12,7 +12,7 @@ import { anchorNativeText, typeNativeText } from "../../../../src/adapters/colla
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
 import { projection, tagStack } from "../../../../src/core/text/runs.ts";
 import type { Run } from "../../../../src/core/text/runs.ts";
-import { registryCopies, registrySource } from "./registry-harness.ts";
+import { registryCopies, registrySource, names } from "./registry-harness.ts";
 
 const TIMEOUT = { timeout: 20000 };
 const ROWS = [{ id: "R1", audioText: "Narration", visualText: "Grab the mugs here" }];
@@ -31,10 +31,6 @@ function words(script: NativeScript): string {
 
 function labels(script: NativeScript): [string, string][] {
   return cellOf(script).flatMap(run => run.atom || !run.marks.tag ? [] : [[run.text, tagStack(run.marks).join(" > ")] as [string, string]]);
-}
-
-function names(script: NativeScript): string[] {
-  return script.reader.document().productionTags.flatMap(tag => tag ? [tag.cat + ":" + tag.name] : []).sort();
 }
 
 function label(script: NativeScript, from: number, to: number, value: NativeVisualLabel) {

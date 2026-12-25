@@ -223,13 +223,10 @@ test("migrateDocument: a docId that is not one is replaced, whatever the origin"
   assert.equal(migrateRows({ docId: "bad", rows: [] }, fakeMigration().ports).docId, MINTED_DOC_ID);
 });
 
-test("migrateDocument: only a file or a server document gets a docId from where it came from", () => {
-  const fallback = "d" + "2".repeat(32);
-  for (const kind of ["fresh", "recovered", "paste"]) {
-    assert.equal(migrateDocument({ rows: [] }, { kind: kind, serverId: 42, fallbackId: fallback }, fakeMigration().ports).docId, MINTED_DOC_ID, kind);
+test("migrateDocument: only a file gets a docId from where it came from", () => {
+  for (const kind of ["fresh", "recovered", "paste", "server"]) {
+    assert.equal(migrateDocument({ rows: [] }, { kind: kind }, fakeMigration().ports).docId, MINTED_DOC_ID, kind);
   }
-  assert.equal(migrateDocument({ rows: [] }, { kind: "server", serverId: undefined }, fakeMigration().ports).docId, MINTED_DOC_ID);
-  assert.equal(migrateDocument({ rows: [] }, { kind: "server", serverId: 0 }, fakeMigration().ports).docId, deriveDocId("splitpage-server-doc", "0"));
 });
 
 test("migrateDocument: a file that cannot be written out still gets a docId, from nothing", () => {

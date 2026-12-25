@@ -13,7 +13,7 @@ import type { ImportsPorts, GdocPorts } from "../../features/imports/mount.ts";
 import type { WriterOpenPorts, WriterNavigationPorts } from "../../features/writer/mount.ts";
 import type { HistoryGalleryPorts } from "../../features/gallery/mount.ts";
 import { owned } from "../../features/routing/owned.ts";
-import { runFromButton, saveFromButton } from "./ports/actions.ts";
+import { runFromButton } from "./ports/actions.ts";
 import { onPrompterOfferChange, prompterDesktop } from "./ports/desktop.ts";
 import { mountNotices } from "../../features/notices/mount.ts";
 import { mountPrompterVisibility, mountPrompterOpen, mountPrompter } from "../../features/prompter/mount.ts";
@@ -299,7 +299,7 @@ export function mountSaveFeature(): ReturnType<typeof mountSave> {
     const ports: SavePorts = {
       saveFromButton: () => {
         if (collaboration.snapshot().active) openSharedRecoveryBanner();
-        else saveFromButton();
+        else runFromButton("save");
       },
       updateSaveStatus: updateSaveStatus
     };

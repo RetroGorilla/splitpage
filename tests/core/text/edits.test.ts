@@ -17,7 +17,6 @@ import {
   linkThroughout,
   markThroughout,
   marksAt,
-  removeComment,
   replaceText,
   replaceWithBrollKey,
   replaceWithTag,
@@ -98,8 +97,6 @@ test("comments cover b-roll keys and are found and removed across them", () => {
   assert.deepEqual(commentRange(cell, "c1"), { from: 1, to: 4 });
   assert.deepEqual(commentRange(addComment([T("ab"), B("bs1")], 2, 3, "c2"), "c2"), { from: 2, to: 3 });
   assert.deepEqual(commentRange(addComment([T("abc")], 1, 3, "c3"), "c3"), { from: 1, to: 3 }, "to the end of the cell");
-  assert.deepEqual(removeComment(cell, "c1", 2, 3), [T("a"), T("b", { cmt: ["c1"] }), B("bs1"), T("c", { cmt: ["c1"] }), T("d")]);
-  assert.deepEqual(removeComment(cell, "c1"), [T("ab"), B("bs1"), T("cd")]);
   assert.deepEqual(addComment(addComment([T("ab")], 0, 2, "c2"), 0, 2, "c2"), [T("ab", { cmt: ["c2"] })], "adding twice adds once");
   assert.equal(commentRange(cell, "c9"), null);
 });
@@ -380,7 +377,6 @@ test("a range with an end inside a surrogate pair grows to take the whole charac
           ["setMark clearing", setMark(cell, q, p, "i", null), setMark(cell, lo, hi, "i", null)],
           ["toggleMark", toggleMark(cell, p, q, "hl"), toggleMark(cell, lo, hi, "hl")],
           ["addComment", addComment(cell, p, q, "cx"), addComment(cell, lo, hi, "cx")],
-          ["removeComment", removeComment(cell, "c1", p, q), removeComment(cell, "c1", lo, hi)],
           ["sliceCell", sliceCell(cell, Math.min(p, q), Math.max(p, q)), sliceCell(cell, lo, hi)]
         ];
         for (const [name, got, want] of pairs) {

@@ -2,7 +2,6 @@ import { createImportCompletion } from "./save-completion.ts";
 import type { LocalFileHandle, LocalFileWritable } from "../files/local-file-access.ts";
 import type { Home } from "../location/document-location.ts";
 import type { SaveJob, WriterResult } from "./coordinator.ts";
-import type { SaveDestination } from "./destinations.ts";
 import type { BuiltLocalFile, ImportSaveItem, ImportSaveRequest, ImportSavingOwner, ImportSavingPorts } from "./import-saving-ports.ts";
 
 type StartedImportSaving = Omit<ImportSavingOwner, "startImportSaving"> & { readonly dispose: () => void };
@@ -119,19 +118,7 @@ async function writeBackToFile(job: SaveJob<ImportSaveRequest>): Promise<WriterR
   return ok ? WRITTEN_BACK : WRITEBACK_FAILED;
 }
 
-const IMPORT_KINDS: readonly string[] = ["writeback", "writebackForce"];
-
-function importSaveDestination(): SaveDestination<ImportSaveRequest> {
-  return {
-    id: "import",
-    takes: function (request) { return IMPORT_KINDS.indexOf(request.kind) !== -1; },
-    autoSaveTarget: function () { return null; },
-    write: writeBackToFile
-  };
-}
-
-
-  return { saveBackItemState, saveBackToFile, writeBackToFile, importSaveDestination, dispose: function () { active = false; } };
+  return { saveBackItemState, saveBackToFile, writeBackToFile, dispose: function () { active = false; } };
 }
 
 export function createImportSavingOwner(): ImportSavingOwner {
@@ -149,11 +136,6 @@ export function createImportSavingOwner(): ImportSavingOwner {
     },
     saveBackItemState: function (...args: Parameters<StartedImportSaving["saveBackItemState"]>) { return running().saveBackItemState(...args); },
     saveBackToFile: function (...args: Parameters<StartedImportSaving["saveBackToFile"]>) { return running().saveBackToFile(...args); },
-    writeBackToFile: function (...args: Parameters<StartedImportSaving["writeBackToFile"]>) { return running().writeBackToFile(...args); },
-    importSaveDestination: function (...args: Parameters<StartedImportSaving["importSaveDestination"]>) {
-      const mine = running();
-      const destination = mine.importSaveDestination(...args);
-      return { id: destination.id, takes: function (...args: Parameters<typeof destination.takes>) { if (started !== mine) throw new Error("The import saving is not started yet"); return destination.takes(...args); }, autoSaveTarget: function (...args: Parameters<typeof destination.autoSaveTarget>) { if (started !== mine) throw new Error("The import saving is not started yet"); return destination.autoSaveTarget(...args); }, write: function (...args: Parameters<typeof destination.write>) { if (started !== mine) throw new Error("The import saving is not started yet"); return destination.write(...args); } };
-    }
+    writeBackToFile: function (...args: Parameters<StartedImportSaving["writeBackToFile"]>) { return running().writeBackToFile(...args); }
   };
 }

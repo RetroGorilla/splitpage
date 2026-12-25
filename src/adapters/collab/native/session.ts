@@ -14,18 +14,6 @@ function applyStoredState(doc: Y.Doc, bytes: Uint8Array): void {
   }
 }
 
-export function hasNativeFormat(bytes: Uint8Array): boolean {
-  const doc = new Y.Doc();
-  try {
-    const meta = doc.getMap("meta");
-    applyStoredState(doc, bytes);
-    return typeof meta.get("format") === "number" && meta.get("title") instanceof Y.Text
-      && (meta.get("format") === FORMAT4_VERSION || doc.getMap("births").size > 0);
-  } catch {
-    return false;
-  } finally { doc.destroy(); }
-}
-
 export function openNativeSession(source: NativeSessionSource, options: NativeSessionOptions): ReturnType<typeof openFormat4LiveSession> {
   resolveNativeSizeOptions(options);
   const doc = new Y.Doc({ gc: false });

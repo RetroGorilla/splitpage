@@ -69,15 +69,3 @@ export function wireTargetSection(ports: TargetSectionPorts, wrap: HTMLElement, 
     });
   });
 }
-
-
-export function startTargetSection(ports: TargetSectionPorts) {
-  let disposed = false;
-  return {
-    section: {
-      html: function () { return disposed ? "" : targetSectionHtml(ports); },
-      wire: function (wrap: HTMLElement, close: () => void) { if (!disposed) wireTargetSection(ports, wrap, close); }
-    },
-    dispose: function () { disposed = true; }
-  };
-}

@@ -8,9 +8,9 @@ import type { DocumentScene } from "../../../src/core/document/scenes.ts";
 import { slotPoster } from "../../../src/features/common/gallery.ts";
 import { harness, runConfined } from "../../application/session-fakes.ts";
 import { createFlowLoadRuntime, edited, expectedHeadingWhitespaceOnReload } from "./load.ts";
+import { galleryCase } from "./operation-cases.ts";
 
 const stamps = { clock: { nowIso: () => "2026-11-04T12:00:00Z" }, editor: { name: () => "Editor" } };
-const image = { sha256: "a".repeat(64), width: 1, height: 1, mime: "image/png" };
 
 test("named reload normalization: only heading edge whitespace is trimmed on the expected side", () => {
   const rt = createFlowLoadRuntime();
@@ -64,15 +64,8 @@ test("R4 property 2: 140 gallery joins keep videos distinct, fold equal items, a
   const rt = createFlowLoadRuntime();
   const covered = new Set<string>();
   for (let seed = 1; seed <= 140; seed++) {
-    const mode = (seed - 1) % 7, count = 1 + Math.floor((seed - 1) / 7);
+    const { mode, count, links, second, doc } = galleryCase(seed, rt.load);
     covered.add(mode + ":" + count);
-    const same = mode < 4;
-    const secondHref = "https://example.com/" + (same ? mode === 3 ? 1 : 0 : count);
-    const firstPoster = mode !== 1 && mode !== 4 && mode !== 6;
-    const secondPoster = mode !== 0 && mode !== 6;
-    const links = Array.from({ length: count }, (_, i) => ({ href: "https://example.com/" + i, ...(i === 0 && firstPoster ? { poster: true } : {}) }));
-    const second = { href: secondHref, ...(secondPoster ? { poster: true } : {}) };
-    const doc = rt.load({ rows: [{ id: "a", imageRef: image, imageLinks: links }, { id: "b", imageRef: image, imageLinks: [second] }] });
     const firstVideo = links.find(link => link.poster)?.href, secondVideo = second.poster ? second.href : undefined;
     const ids = [...new Set(links.concat([second]).map(link => link.href))];
     const before = structuredClone(doc);

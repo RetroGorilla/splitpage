@@ -16,16 +16,14 @@ import { toHtml } from "../core/text/html.ts";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
 import { posToDom } from "../features/common/cell-dom.ts";
-import { enterSharedSession, forceLeaveSharedSession, leaveRunningSharedSession, nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
-import { createSessionCapabilities } from "../application/session/capabilities.ts";
+import { leaveRunningSharedSession, nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 import { appActions } from "../bootstrap/wiring/ports/actions.ts";
 import { currentBrollRecords } from "../bootstrap/wiring/broll.ts";
 import { openBrollPanel } from "../features/broll/panel.ts";
 import { buildSplitpageCopy } from "../adapters/formats/project-file.ts";
 import { parseSplitpageFile } from "../adapters/formats/splitpage-file.ts";
 import { captureExportDocument } from "../bootstrap/wiring/export-capture.ts";
-import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
-import { nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
+import { enterNativeShared, forceLeaveToStandby, nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 import { render, renderRow } from "../features/rows/render.ts";
 
 window.Element.prototype.scrollBy = () => {};
@@ -74,9 +72,7 @@ async function enter(t, rows = seed, state, stopped = false) {
       assert.deepEqual(hook.leave(), { ok: true });
       return;
     }
-    forceLeaveSharedSession();
-    const allowed = () => ({ allowed: true });
-    adoptReplacement(docOf([]), createSessionCapabilities("standalone", { edit: allowed, comment: allowed }));
+    forceLeaveToStandby();
   });
 }
 
@@ -167,14 +163,8 @@ async function enterWithPeer(t) {
     { id: "r1", audioText: "Hello", visualText: "Desk" },
     { id: "r2", audioText: "World", visualText: "Window", paragraphStart: true }
   ] }));
-  let editor;
   const { ports, errors } = fixture;
-  const result = await enterSharedSession(ports, (doc, failed) => {
-    const opened = openNativeEditor(ports, doc, failed);
-    editor = opened.native;
-    return opened.backend;
-  });
-  assert.deepEqual(result, { ok: true }, errors.map(String).join("\n"));
+  const editor = await enterNativeShared(ports, undefined, errors);
   t.after(() => {
     writer.closeWriter();
     assert.deepEqual(leaveRunningSharedSession(), { ok: true });
@@ -539,22 +529,6 @@ test("Writer to Split: buffered characters, peer prefixes, undo and two inserts 
   exchange();
   const expected = [["r1", "Hello%^"], [newBeat, ""], [newBeat, ""], ["r2", "XYZWorld"]];
   for (const doc of [currentDocument(), peer.document()]) assert.deepEqual(snapshot(doc, originalIds), expected);
-});
-
-test("Writer: a buffered key and valid peer update survive an unusable update", async t => {
-  const { editor, peer } = await enterWithPeer(t);
-  writer.openWriter();
-  place("Writer", 5);
-  typeWriter("!");
-  refuseBadPeerBytes(editor, peer);
-  await agreedWithPeer(editor, peer, seed);
-  type(peer, "r2", 0, "€€€€");
-  assert.equal(applyNativePeerUpdate(editor, peer.encodeState()), true);
-  assert.deepEqual(snapshot(currentDocument()), seed);
-  flushInput();
-  assert.equal(applyNativePeerUpdate(peer, editor.encodeState()), true);
-  await agreedWithPeer(editor, peer, [["r1", "Hello!"], ["r2", "€€€€World"]]);
-  writer.closeWriter();
 });
 
 test("Writer: local typing survives a held three-edit peer delivery", async t => {

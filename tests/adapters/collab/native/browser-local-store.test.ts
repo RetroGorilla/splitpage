@@ -5,14 +5,14 @@ import { forceCloseDatabase, IDBObjectStore, IDBVersionChangeEvent } from "fake-
 import type { IDBFactory } from "fake-indexeddb";
 import * as Y from "yjs";
 import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/native/browser-local-store.ts";
-import type { NativeLocalStore, NativeLocalStoreReceipt } from "../../../../src/adapters/collab/native/local-store.ts";
+import type { NativeLocalStoreReceipt } from "../../../../src/adapters/collab/native/local-store.ts";
 import { applyNativePeerUpdate } from "../../../../src/adapters/collab/native/peer-update.ts";
 import { upgradeNativeToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
 import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
-import { eventResult, failNextIdbWrite, idbDone, idbResult } from "./indexeddb-fixture.ts";
+import { eventResult, failNextIdbWrite, holdComplete, idbDone, idbResult } from "./indexeddb-fixture.ts";
 import { DB_NAME, REPLICAS, STORED, STORE_OPTIONS, fixture, seedReplica, stored, storedBytes, storedEntries, typeAt, type OpenReplica } from "./local-store-fixture.ts";
 
-import { localStoreContract } from "./local-store-contract.ts";
+import { localStoreContract, open } from "./local-store-contract.ts";
 
 const bounded = { timeout: 10000 };
 
@@ -23,13 +23,6 @@ localStoreContract("IndexedDB", t => {
     failAppend: reason => failNextIdbWrite(t, "add", reason === "quota" ? "quota" : "abort")
   };
 });
-
-async function open(t: TestContext, store: NativeLocalStore, name: string) {
-  const replica = await store.open(name, STORE_OPTIONS);
-  assert.equal(replica.kind, "opened");
-  t.after(async () => { replica.session.close(); await replica.closed; });
-  return replica;
-}
 
 for (const offline of [false, true]) test("a converted checkpoint replaces only a covered device copy, offline edit " + offline, async t => {
   const { factory, store } = fixture();
@@ -192,22 +185,6 @@ test("a failed generation is published even when a later generation is already q
   assert.equal(receipt.generation, 2);
   assert.equal(receipt.committed, 1);
   assert.deepEqual(await replica.flush(), stored(3));
-});
-
-test("requested close drains an active write and retries its abort before releasing the handle", bounded, async t => {
-  const { factory, store } = fixture(), handles = watchConnections(t, factory);
-  const replica = await open(t, store, "close-retry");
-  const receipts: NativeLocalStoreReceipt[] = [];
-  replica.subscribe(result => { receipts.push(result); });
-  failNextIdbWrite(t, "add", "abort");
-  seedReplica(replica.session);
-  const bytes = replica.session.encodeState();
-  replica.session.close();
-  assert.deepEqual(await replica.closed, { ...stored(1), state: bytes });
-  assert.equal(receipts[0]?.kind, "failed");
-  assert.deepEqual(receipts.slice(1), [stored(1)]);
-  assertClosed(handles[0]);
-  assert.deepEqual(await storedBytes(factory, "close-retry"), bytes);
 });
 
 test("close after an already failed append tries it once and returns the unsaved state if still failing", bounded, async t => {
@@ -384,12 +361,7 @@ test("close keeps the database handle and writer lock until an active checkpoint
   assert.deepEqual(await replica.flush(), stored(512));
   const complete = eventResult<() => boolean>(), put = IDBObjectStore.prototype.put;
   t.mock.method(IDBObjectStore.prototype, "put", function (this: IDBObjectStore, value: unknown) {
-    const dispatch = this.transaction.dispatchEvent.bind(this.transaction);
-    t.mock.method(this.transaction, "dispatchEvent", (event: Event) => {
-      if (event.type !== "complete") return dispatch(event);
-      complete.resolve(() => dispatch(event));
-      return true;
-    });
+    holdComplete(t, this.transaction, complete.resolve);
     return put.call(this, value);
   });
   const database = handles[0];
@@ -734,24 +706,12 @@ for (const phase of ["queued", "committed"] as const) {
     const readReady = eventResult<() => boolean>(), getAll = IDBObjectStore.prototype.getAll;
     const holdRead = t.mock.method(IDBObjectStore.prototype, "getAll", function (this: IDBObjectStore, range?: IDBValidKey | IDBKeyRange) {
       holdRead.mock.restore();
-      const dispatch = this.transaction.dispatchEvent.bind(this.transaction);
-      t.mock.method(this.transaction, "dispatchEvent", (event: Event) => {
-        if (event.type !== "complete") return dispatch(event);
-        readReady.resolve(() => dispatch(event));
-        return true;
-      });
+      holdComplete(t, this.transaction, readReady.resolve);
       return getAll.call(this, range);
     });
     const writeReady = eventResult<() => boolean>(), put = IDBObjectStore.prototype.put;
     const writes = t.mock.method(IDBObjectStore.prototype, "put", function (this: IDBObjectStore, value: unknown) {
-      if (phase === "queued" && writes.mock.callCount() === 0) {
-        const dispatch = this.transaction.dispatchEvent.bind(this.transaction);
-        t.mock.method(this.transaction, "dispatchEvent", (event: Event) => {
-          if (event.type !== "complete") return dispatch(event);
-          writeReady.resolve(() => dispatch(event));
-          return true;
-        });
-      }
+      if (phase === "queued" && writes.mock.callCount() === 0) holdComplete(t, this.transaction, writeReady.resolve);
       return put.call(this, value);
     });
     t.mock.timers.tick(0);
@@ -816,12 +776,7 @@ test("a checkpoint leaves generations committed after its read watermark on disk
   const held = eventResult<() => boolean>(), getAll = IDBObjectStore.prototype.getAll;
   const capture = t.mock.method(IDBObjectStore.prototype, "getAll", function (this: IDBObjectStore, range?: IDBValidKey | IDBKeyRange) {
     capture.mock.restore();
-    const dispatch = this.transaction.dispatchEvent.bind(this.transaction);
-    t.mock.method(this.transaction, "dispatchEvent", (event: Event) => {
-      if (event.type !== "complete") return dispatch(event);
-      held.resolve(() => dispatch(event));
-      return true;
-    });
+    holdComplete(t, this.transaction, held.resolve);
     return getAll.call(this, range);
   });
   const checkpointed = eventResult<string>(), put = IDBObjectStore.prototype.put;

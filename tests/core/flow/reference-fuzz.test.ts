@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { beatPos, deleteForwardAt, headingPos, joinWithPrevious, replaceRange } from "../../../src/core/flow/flow.ts";
 import { rowSlots } from "../../../src/core/document/gallery.ts";
 import type { FlowDoc, FlowPorts, FlowPos, FlowRange } from "../../../src/core/flow/flow.ts";
-import type { DocumentScene } from "../../../src/core/document/scenes.ts";
+import { marked, referenceCase, row, scene } from "./operation-cases.ts";
 import type { Run } from "../../../src/core/text/runs.ts";
 import { standaloneFlowCommand } from "../../../src/application/commands/flow.ts";
 import { createUndo } from "../../../src/application/editing/undo/undo.ts";
@@ -19,9 +19,6 @@ function ports(): FlowPorts {
   return { cells, newId: () => "new" + ++made, hasVisual: row => !!row.visualText || !!row.imageRef };
 }
 const stamps = { clock: { nowIso: () => "2026-11-04T12:00:00Z" }, editor: { name: () => "Editor" } };
-const row = (id: string, audioText: string, visualText = "") => ({ id, audioText, visualText });
-const scene = (id: string, firstSceneId: string, name = "Title") => ({ id, firstSceneId, name });
-const marked = (word: string) => '<span class="cmt-anchor" data-cmt="quote">' + word + "</span>";
 
 const reviewShapes: { finding: number; doc: FlowDoc; range: FlowRange; text: string }[] = [
   { finding: 1, doc: { rows: [row("a", "Before"), row("b", marked("Alpha")), row("c", marked("Bravo"))], comments: [{ id: "thread", anchorId: "quote", rowId: "b" }] }, range: { anchor: beatPos("a", 6), head: beatPos("c", 0) }, text: "" },
@@ -57,20 +54,7 @@ test("reference formatting: replacements preserve independent per-character mark
 test("seeded reference: 1800 replacements compare headings, text, beat identities, visuals, flags and comments", t => {
   const started = performance.now();
   for (let seed = 1; seed <= 300; seed++) {
-    let state = seed;
-    const pick = (limit: number): number => { state = (Math.imul(state, 1664525) + 1013904223) >>> 0; return Math.floor(state / 65536) % limit; };
-    const rows = Array.from({ length: 1 + pick(6) }, (_, i) => ({ ...row("r" + i, ["", "Alpha", "<strong>Body</strong>", marked("Quote")][pick(4)] as string, ["", "Visual", marked("Visual")][pick(3)] as string),
-      ...(pick(3) === 0 ? { paragraphStart: true } : {}), ...(pick(5) === 0 ? { imageRef: { sha256: "a".repeat(64), width: 1, height: 1, mime: "image/png" }, imageName: "Picture" } : {}) }));
-    const names = ["Opening " + seed, "Room (night)", "Two  words", "Caf\u00e9", "Scene's end"];
-    const sections: DocumentScene[] = rows.filter((_, i) => i === 0 ? !!pick(2) : pick(3) === 0).map((beat, i) => scene("s" + i, beat.id, names[(seed + i) % names.length] as string));
-    const comment = { id: "thread", anchorId: "quote", rowId: rows[pick(rows.length)]?.id, kind: "anchor", field: "audioText", body: "<em>Keep " + seed + "</em>",
-      author: "Adam", resolved: !!(seed % 2), createdAt: "2026-11-01T00:00:00Z", replies: [{ id: "reply", body: "Reply " + seed, author: "Sam" }] };
-    const doc: FlowDoc = { rows, sections, comments: [comment] };
-    const positions: FlowPos[] = rows.flatMap(beat => {
-      const length = cells(beat.audioText).reduce((n, run) => n + run.text.length, 0);
-      return [beatPos(beat.id, 0), beatPos(beat.id, Math.floor(length / 2)), beatPos(beat.id, length)];
-    });
-    for (const section of sections) positions.push(headingPos(section.id, 0), headingPos(section.id, Math.floor(section.name.length / 2)), headingPos(section.id, section.name.length));
+    const { doc, positions, pick } = referenceCase(seed, cells);
     for (let operation = 0; operation < 6; operation++) {
       const range = { anchor: positions[pick(positions.length)] as FlowPos, head: positions[pick(positions.length)] as FlowPos };
       const piece: Run[] = [{ text: ["", "X", " ", "word ", " next", "  "][operation] as string,
