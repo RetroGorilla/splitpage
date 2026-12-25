@@ -1,23 +1,10 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, copyFileSync, readdirSync, symlinkSync, unlinkSync, writeFileSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, copyFileSync, readdirSync, symlinkSync, unlinkSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
 import { REPO } from "./source-scan.mjs";
-
-let passed = 0;
-const failures = [];
-const skipped = [];
-
-function check(name, ok, detail) {
-  if (ok) { passed++; console.log("  ok   " + name); return; }
-  failures.push(name + (detail ? " — " + detail : ""));
-  console.log("  FAIL " + name + (detail ? " — " + detail : ""));
-}
-
-function eq(name, actual, expected) {
-  check(name, JSON.stringify(actual) === JSON.stringify(expected), `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
-}
+import { check, eq, finish, skip } from "./checks.mjs";
 
 const work = mkdtempSync(join(tmpdir(), "splitpage-main-module-"));
 
@@ -62,29 +49,24 @@ const CASES = [
 ];
 
 if (problem && process.platform === "win32" && !process.env.CI) {
-  skipped.push(`scripts run through a linked folder — the link could not be made (${problem})`);
-  console.log("  SKIP scripts run through a linked folder — the link could not be made: " + problem);
+  skip("scripts run through a linked folder", `the link could not be made (${problem})`);
 } else if (problem) {
   check("a linked folder can be made (a skip is allowed only on Windows outside CI)", false, problem);
 } else {
   console.log("\nisMain():\n");
 
   const helper = join(REPO, "tools", "main-module.mjs");
-  if (!existsSync(helper)) {
-    check("tools/main-module.mjs exists", false, helper);
-  } else {
-    const fixture = join(work, "fixture");
-    mkdirSync(fixture);
-    const url = JSON.stringify(pathToFileURL(helper).href);
-    writeFileSync(join(fixture, "lib.mjs"), `import { isMain } from ${url};\nconsole.log("lib:" + isMain(import.meta.url));\n`);
-    writeFileSync(join(fixture, "main.mjs"), `import { isMain } from ${url};\nimport "./lib.mjs";\nconsole.log("main:" + isMain(import.meta.url));\n`);
-    const linkedFixture = join(work, "linked-fixture");
-    const fixtureProblem = link(fixture, linkedFixture);
-    eq("run directly, the entry is main and its import is not", node(work, [join(fixture, "main.mjs")]).out.split(/\r?\n/).filter(Boolean), ["lib:false", "main:true"]);
-    if (fixtureProblem) check("the fixture can be linked", false, fixtureProblem);
-    else eq("run through a linked folder, the same", node(work, [join(linkedFixture, "main.mjs")]).out.split(/\r?\n/).filter(Boolean), ["lib:false", "main:true"]);
-    eq("a relative entry path through the link is main", node(work, [join("linked-fixture", "main.mjs")]).out.split(/\r?\n/).filter(Boolean), ["lib:false", "main:true"]);
-  }
+  const fixture = join(work, "fixture");
+  mkdirSync(fixture);
+  const url = JSON.stringify(pathToFileURL(helper).href);
+  writeFileSync(join(fixture, "lib.mjs"), `import { isMain } from ${url};\nconsole.log("lib:" + isMain(import.meta.url));\n`);
+  writeFileSync(join(fixture, "main.mjs"), `import { isMain } from ${url};\nimport "./lib.mjs";\nconsole.log("main:" + isMain(import.meta.url));\n`);
+  const linkedFixture = join(work, "linked-fixture");
+  const fixtureProblem = link(fixture, linkedFixture);
+  eq("run directly, the entry is main and its import is not", node(work, [join(fixture, "main.mjs")]).out.split(/\r?\n/).filter(Boolean), ["lib:false", "main:true"]);
+  if (fixtureProblem) check("the fixture can be linked", false, fixtureProblem);
+  else eq("run through a linked folder, the same", node(work, [join(linkedFixture, "main.mjs")]).out.split(/\r?\n/).filter(Boolean), ["lib:false", "main:true"]);
+  eq("a relative entry path through the link is main", node(work, [join("linked-fixture", "main.mjs")]).out.split(/\r?\n/).filter(Boolean), ["lib:false", "main:true"]);
 
   console.log("\nevery tool runs when started through a linked folder:\n");
 
@@ -114,9 +96,4 @@ if (problem && process.platform === "win32" && !process.env.CI) {
 for (const path of links) unlinkSync(path);
 rmSync(work, { recursive: true, force: true });
 
-console.log(`\n${passed} passed, ${failures.length} failed, ${skipped.length} skipped\n`);
-for (const s of skipped) console.log("  SKIP " + s);
-if (failures.length) {
-  for (const f of failures) console.log("  " + f);
-  process.exit(1);
-}
+finish();

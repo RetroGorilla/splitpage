@@ -15,8 +15,7 @@
 #   * one that writes makes the project file the home, and the imported
 #     file's handle is never written.
 open
-eval (function(){window.F=window.__splitpageFormats; window.D=window.__desktopTest; window.FM=window.__fileMenuTest; return !!(F && D && FM);})()
-expect true
+expect (function(){window.F=window.__splitpageFormats; window.D=window.__desktopTest; window.FM=window.__fileMenuTest; return !!(F && D && FM);})()
 expect F.docFile().kind === null && document.getElementById('file-chip').hidden === true
 
 # --- a foreign .txt opens with no home and no chip ------------------------

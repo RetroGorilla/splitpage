@@ -151,6 +151,18 @@ function selectedIds(): string[] {
   return (window as unknown as { __sceneSelectTest: { ids: () => string[] } }).__sceneSelectTest.ids();
 }
 
+function mountPlainBeatClip(): ReturnType<typeof mountBeatClip> {
+  return mountBeatClip({
+    ids: { id: (prefix) => prefix + "1" },
+    pictures: fakePictures().pictures,
+    text: { cellOf: () => [], fromHtml: () => [], inertBody: () => document.createElement("body") },
+    migrate: (doc) => migrateRows(doc, fakeMigration().ports),
+    tagsInRows: () => [],
+    recordPastedBroll: () => {},
+    sharedScript: () => false
+  });
+}
+
 test("beat selection: a plain click places the cursor and selects no beat", () => {
   const { owner } = beatSelect(paintedRows());
   assert.equal(pressOn(cellOf("r1")), false);
@@ -174,15 +186,7 @@ test("beat selection: Ctrl+click adds and removes beats, and selected beats need
 test("beat selection: copied beats are not pasted while another screen, such as Packaging, owns paste", () => {
   let elsewhere = false;
   const { owner, edits } = beatSelect(paintedRows(), CLEAR_SCREEN, () => elsewhere);
-  const clipOwner = mountBeatClip({
-    ids: { id: (prefix) => prefix + "1" },
-    pictures: fakePictures().pictures,
-    text: { cellOf: () => [], fromHtml: () => [], inertBody: () => document.createElement("body") },
-    migrate: (doc) => migrateRows(doc, fakeMigration().ports),
-    tagsInRows: () => [],
-    recordPastedBroll: () => {},
-    sharedScript: () => false
-  });
+  const clipOwner = mountPlainBeatClip();
   edits.answer(APPLIED);
   selectBeats("r1", "r1");
   const payload = JSON.stringify({ format: "splitpage-scenes", version: 1, rows: [{ id: "r9", visualText: "Hello", audioText: "" }] });
@@ -436,15 +440,7 @@ test("scene selection: a Delete whose removal changes nothing keeps the selectio
 
 test("scene clipboard: a fallback cut that finishes after the document has gone removes nothing and throws nothing", async () => {
   const { owner, edits, held } = beatSelect();
-  const clip = mountBeatClip({
-    ids: { id: (prefix) => prefix + "1" },
-    pictures: fakePictures().pictures,
-    text: { cellOf: () => [], fromHtml: () => [], inertBody: () => document.createElement("body") },
-    migrate: (doc) => migrateRows(doc, fakeMigration().ports),
-    tagsInRows: () => [],
-    recordPastedBroll: () => {},
-    sharedScript: () => false
-  });
+  const clip = mountPlainBeatClip();
   let finish: () => void = () => {};
   const clipboard = { writeText: () => { return new Promise<void>((resolve) => { finish = resolve; }); } };
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: clipboard });
@@ -470,15 +466,7 @@ test("scene clipboard: a fallback cut that finishes after the document has gone 
 async function fallbackCut(replaceWith: "none" | "same-ids" | "disk-merge" | "save-as") {
   const { owner, edits, held, calls } = beatSelect();
   edits.answer(APPLIED);
-  const clip = mountBeatClip({
-    ids: { id: (prefix) => prefix + "1" },
-    pictures: fakePictures().pictures,
-    text: { cellOf: () => [], fromHtml: () => [], inertBody: () => document.createElement("body") },
-    migrate: (doc) => migrateRows(doc, fakeMigration().ports),
-    tagsInRows: () => [],
-    recordPastedBroll: () => {},
-    sharedScript: () => false
-  });
+  const clip = mountPlainBeatClip();
   let finish: () => void = () => {};
   const clipboard = { writeText: () => { return new Promise<void>((resolve) => { finish = resolve; }); } };
   Object.defineProperty(navigator, "clipboard", { configurable: true, value: clipboard });

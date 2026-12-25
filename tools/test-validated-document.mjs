@@ -1,14 +1,6 @@
 import { compileFixtures } from "./ts-fixtures.mjs";
 import { CONFIGS } from "./typecheck.mjs";
-
-let passed = 0;
-const failures = [];
-
-function check(name, ok, detail) {
-  if (ok) { passed++; console.log("  ok   " + name); return; }
-  failures.push(name + (detail ? " - " + detail : ""));
-  console.log("  FAIL " + name + (detail ? " - " + detail : ""));
-}
+import { check, finish } from "./checks.mjs";
 
 const FIXTURE = "tests/__validated__/fixture.ts";
 
@@ -93,8 +85,4 @@ for (const config of CONFIGS) {
   }
 }
 
-console.log(`\n${passed} passed, ${failures.length} failed\n`);
-if (failures.length) {
-  for (const f of failures) console.log("  " + f);
-  process.exit(1);
-}
+finish();

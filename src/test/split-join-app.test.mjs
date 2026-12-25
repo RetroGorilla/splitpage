@@ -4,6 +4,7 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { saveChanges, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { lastText } from "./_cell-dom.mjs";
 
 window.Element.prototype.scrollBy = function () {};
 window.Element.prototype.scrollIntoView = function () {};
@@ -66,13 +67,6 @@ const para = (id) => document.querySelector('#writer-doc .wr-beat[data-id="' + i
 const anchors = () => currentDocument().comments.map((c) => [c.id, c.rowId, c.field]);
 const toasts = () => Array.from(document.querySelectorAll("#toast-host .toast")).map((t) => t.textContent);
 const settle = () => new Promise((r) => setImmediate(r));
-
-function lastText(el) {
-  const walker = document.createTreeWalker(el, 4);
-  let last = null;
-  while (walker.nextNode()) last = walker.currentNode;
-  return last;
-}
 
 function textNodeAt(el, offset) {
   const point = testDomPoint(el, offset);

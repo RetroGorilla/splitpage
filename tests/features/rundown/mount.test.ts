@@ -10,6 +10,7 @@ import type { RundownControls } from "../../../src/features/rundown/actions.ts";
 import type { RundownPorts } from "../../../src/features/rundown/ports.ts";
 import { startRundown as mountRundown, isRundownMinimized, toggleRundownMinimized } from "../../../src/features/rundown/rundown.ts";
 import { fakeActions, fakeDocument, fakePreferenceChanges, fakeScreen } from "../fakes.ts";
+import { fakeRundownPorts } from "./support.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 
 function setup(initial: DocumentView | null = null) {
@@ -21,8 +22,7 @@ function setup(initial: DocumentView | null = null) {
   const changes = fakePreferenceChanges();
   const actions = fakeActions();
   const source = fakeDocument(initial);
-  const ports: RundownPorts = {
-    document: source.document,
+  const ports = fakeRundownPorts(source.document, {
     text: {
       cellOf: () => Object.freeze([]),
       productionReaders: {} as RundownPorts["text"]["productionReaders"],
@@ -33,7 +33,7 @@ function setup(initial: DocumentView | null = null) {
     actions: actions.actions,
     minimized: { rundownMin: () => minimized, setRundownMin: (on) => { minimized = on; stored.push(on); } },
     changes: changes.changes
-  };
+  });
   return { stored, drag, rowDrag, changes, actions, source, store: (on: boolean) => { minimized = on; }, owner: mountRundown(ports) };
 }
 

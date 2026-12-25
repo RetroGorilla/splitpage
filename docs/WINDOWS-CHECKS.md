@@ -134,14 +134,14 @@ package in `dist/` (`npm run dist:win`) is a release build: it has none of the
 hooks the release build leaves out (the `CONVERTED` list in
 `tools/test-release-hooks.mjs`, among them `__historyTest`, `__desktopTest`
 with its fake backend and `__splitpageFormats`). The smoke treats `packaged-x64` and `packaged-arm64` as
-release packages: it checks that their `index.html` exposes no hook outside the
-release list, runs only the groups marked `hookFree` in `runTargetSuite`, and
+release packages: it checks that their `index.html` exposes no hook, runs only
+the groups marked `hookFree` in `runTargetSuite`, and
 lists every other group as a `SKIP`. The full smoke runs on a test package
 instead: `npm run dist:win:test` stages `node build.mjs --test` and packages it,
 unpacked only, into `dist-test/` (`test-packaged-x64`, `test-packaged-arm64`).
 That package is never published: it has no installer, `release.yml` never
 builds it, and `verify-dist.mjs` fails any package whose `index.html` exposes a
-hook outside the release list. A packaged check builds both, then restores the
+hook. A packaged check builds both, then restores the
 test build at the root for the dev target:
 
 ```
@@ -327,7 +327,7 @@ It stays listed because every change to `stage.mjs`, `electron-builder.yml` or
   `desktop/` and would land it at a different require path than dev uses.
 - `node tools/package.mjs` (portable zip) runs clean here and produces 14 entries
   including `docs/help.md`. Windows run 1 unzipped and started it. `start.bat` was rewritten as a thin wrapper when `start.ps1` was
-  deleted (#75): bundled runtime, then per-arch runtime, then Node on PATH,
+  deleted (#75): bundled runtime, then Node on PATH,
   then an error.
 - `desktop/build/installer.nsh` still calls `uninstall.ps1`. That is
   deliberate — it runs against the copy on a 1.0.x machine, not a repo file

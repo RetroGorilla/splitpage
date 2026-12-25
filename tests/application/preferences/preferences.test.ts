@@ -4,16 +4,7 @@ import { createPreferences, settingsAppData } from "../../../src/application/pre
 import type { AppDataPref, PreferenceChange } from "../../../src/application/preferences/preferences.ts";
 import { TABLE_COLUMN_LAYOUTS_KEY, TABLE_COLUMN_WIDTH_MAX } from "../../../src/application/preferences/table-column-layout.ts";
 import type { KeyValueStorage } from "../../../src/application/recovery/conflict-stash.ts";
-
-function memoryStorage(): KeyValueStorage & { readonly items: Map<string, string> } {
-  const items = new Map<string, string>();
-  return {
-    items: items,
-    getItem: function (key: string): string | null { return items.has(key) ? items.get(key) as string : null; },
-    setItem: function (key: string, value: string): void { items.set(key, value); },
-    removeItem: function (key: string): void { items.delete(key); }
-  };
-}
+import { memoryStorage } from "../memory-storage.ts";
 
 function setup() {
   const storage = memoryStorage();

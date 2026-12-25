@@ -6,6 +6,7 @@ import assert from "node:assert/strict";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { cloneState } from "../core/document/clone.ts";
 import { saveChanges, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
+import { textNodeAt } from "./_cell-dom.mjs";
 
 window.Element.prototype.scrollBy = function () {};
 window.Element.prototype.scrollIntoView = function () {};
@@ -143,17 +144,6 @@ for (const remaining of [["r1", "r2"], ["r2"], []]) {
 const para = (id) => document.querySelector('#writer-doc .wr-beat[data-id="' + id + '"]');
 const gridCell = (id, field) => document.querySelector('#rows .cell-editable[data-id="' + id + '"][data-field="' + (field || "audioText") + '"]');
 const audio = (id) => currentDocument().rows.find((r) => r.id === id).audioText;
-
-function textNodeAt(el, offset) {
-  const walker = document.createTreeWalker(el, 4);
-  let at = 0;
-  while (walker.nextNode()) {
-    const n = walker.currentNode;
-    if (offset <= at + n.data.length) return [n, offset - at];
-    at += n.data.length;
-  }
-  return null;
-}
 
 function caretAt(el, offset) {
   (el.matches(".wr-beat") ? document.getElementById("writer-doc") : el).focus();

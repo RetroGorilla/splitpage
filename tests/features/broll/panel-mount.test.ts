@@ -230,13 +230,7 @@ test("renaming a multi-prop shot from its second group form saves the edited nam
     ...h.ports,
     document: fakeDocument(doc).document,
     preferences: { panelGrouping: () => "prop", setPanelGrouping: () => {} },
-    records: {
-      brollEntries: () => [shot],
-      brollNameFits: () => true,
-      settledId: id => id,
-      renameBrollInScript: (entry, name) => { renamed.push([entry.id, name]); return { changed: true, held: false }; },
-      updateBrollBadge: () => {}
-    }
+    records: { ...h.ports.records, brollEntries: () => [shot], renameBrollInScript: (entry, name) => { renamed.push([entry.id, name]); return { changed: true, held: false }; } }
   });
   const mounted = mountBrollPanel({ exportAs: () => {} });
   state.openBrollPanel();
@@ -280,13 +274,7 @@ test("clearing a rename draft in the second prop group is not resurrected by the
     document: fakeDocument(doc).document,
     shared,
     preferences: { panelGrouping: () => "prop", setPanelGrouping: () => {} },
-    records: {
-      brollEntries: () => [shot],
-      brollNameFits: () => true,
-      settledId: id => id,
-      renameBrollInScript: () => ({ changed: false, held: true }),
-      updateBrollBadge: () => {}
-    }
+    records: { ...h.ports.records, brollEntries: () => [shot], renameBrollInScript: () => ({ changed: false, held: true }) }
   });
   const mounted = mountBrollPanel({ exportAs: () => {} });
   state.openBrollPanel();
@@ -345,13 +333,7 @@ test("shift-clicking across a duplicate shot in its second prop group selects on
     ...h.ports,
     document: fakeDocument(doc).document,
     preferences: { panelGrouping: () => "prop", setPanelGrouping: () => {} },
-    records: {
-      brollEntries: () => entries,
-      brollNameFits: () => true,
-      settledId: id => id,
-      renameBrollInScript: () => ({ changed: false, held: false }),
-      updateBrollBadge: () => {}
-    }
+    records: { ...h.ports.records, brollEntries: () => entries }
   });
   const mounted = mountBrollPanel({ exportAs: () => {} });
   state.openBrollPanel();

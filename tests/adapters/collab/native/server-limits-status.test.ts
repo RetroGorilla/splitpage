@@ -1,6 +1,6 @@
 import { COLLABORATION_SCHEMA } from "../../../../shared/collaboration-schema.ts";
 import assert from "node:assert/strict";
-import { createHash, randomBytes, randomUUID } from "node:crypto";
+import { randomBytes, randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdirSync, readdirSync, statSync, writeFileSync } from "node:fs";
 import { request as httpRequest } from "node:http";
@@ -20,15 +20,9 @@ import { backupRelay } from "../../../../collab-server/backup.ts";
 import { relayConfig } from "../../../../collab-server/config.ts";
 import type { RelayStatusSnapshot } from "../../../../collab-server/status.ts";
 import { DB_NAME, openWriter } from "../../../../collab-server/storage.ts";
-import { appendText, NAME, ORIGIN, serverHarness, storedText } from "./server-harness.ts";
+import { appendText, makePng, NAME, ORIGIN, serverHarness, storedText } from "./server-harness.ts";
 
 const BACKUP = new URL("../../../../collab-server/backup-command.ts", import.meta.url);
-
-function makePng(tag: string): { bytes: Buffer; sha: string } {
-  const header = Buffer.from("89504e470d0a1a0a0000000d494844520000000100000001", "hex");
-  const bytes = Buffer.concat([header, Buffer.from(tag, "utf8")]);
-  return { bytes, sha: createHash("sha256").update(bytes).digest("hex") };
-}
 
 function connectSocket(t: TestContext, port: number, origin = ORIGIN) {
   const ws = new WebSocket(`ws://127.0.0.1:${port}`, { origin });
@@ -77,6 +71,37 @@ async function openChunkingProxy(t: TestContext, targetPort: number, chunkSize: 
     await new Promise<void>(resolve => { server.close(() => resolve()); });
   });
   return { port: (server.address() as AddressInfo).port, chunksForwarded: () => chunks };
+}
+
+async function sharedSocketPair(t: TestContext, port: number, firstToken: string, secondToken: string) {
+  const sharedSocket = new HocuspocusProviderWebsocket({ url: `ws://127.0.0.1:${port}?wire=1&schema=${COLLABORATION_SCHEMA}` });
+  const events = new EventTarget();
+  const closed: { first?: string; second?: string } = {};
+  const changed = () => { events.dispatchEvent(new Event("change")); };
+  const docA = new Doc();
+  const docB = new Doc();
+  const providerA = new HocuspocusProvider({
+    websocketProvider: sharedSocket, name: NAME, token: firstToken, document: docA, awareness: null,
+    onSynced: changed,
+    onClose({ event }) { closed.first = event.reason; changed(); }
+  });
+  const providerB = new HocuspocusProvider({
+    websocketProvider: sharedSocket, name: "second-script", token: secondToken, document: docB, awareness: null,
+    onSynced: changed,
+    onUnsyncedChanges: changed,
+    onClose({ event }) { closed.second = event.reason; changed(); }
+  });
+  providerA.attach();
+  providerB.attach();
+  t.after(() => {
+    providerA.destroy();
+    providerB.destroy();
+    sharedSocket.destroy();
+    docA.destroy();
+    docB.destroy();
+  });
+  while (!providerA.synced || !providerB.synced) await once(events, "change", { signal: t.signal });
+  return { events, closed, docA, docB, providerA, providerB };
 }
 
 test("total connection limit refuses excess WebSockets at upgrade with 503 and recovers when a slot frees",
@@ -150,46 +175,19 @@ test("document revocation preserves other logical documents on the same multiple
     const run = kit.launch();
     const port = await run.port();
 
-    const sharedSocket = new HocuspocusProviderWebsocket({ url: `ws://127.0.0.1:${port}?wire=1&schema=${COLLABORATION_SCHEMA}` });
-    const events = new EventTarget();
-    let firstClosedReason: string | undefined;
-    let secondClosed = false;
-    const docA = new Doc();
-    const docB = new Doc();
-    const providerA = new HocuspocusProvider({
-      websocketProvider: sharedSocket, name: NAME, token: firstInvite.token, document: docA, awareness: null,
-      onSynced() { events.dispatchEvent(new Event("change")); },
-      onClose({ event }) { firstClosedReason = event.reason; events.dispatchEvent(new Event("change")); }
-    });
-    const providerB = new HocuspocusProvider({
-      websocketProvider: sharedSocket, name: "second-script", token: secondInvite.token, document: docB, awareness: null,
-      onSynced() { events.dispatchEvent(new Event("change")); },
-      onUnsyncedChanges() { events.dispatchEvent(new Event("change")); },
-      onClose() { secondClosed = true; events.dispatchEvent(new Event("change")); }
-    });
-    providerA.attach();
-    providerB.attach();
-    t.after(() => {
-      providerA.destroy();
-      providerB.destroy();
-      sharedSocket.destroy();
-      docA.destroy();
-      docB.destroy();
-    });
-
-    while (!providerA.synced || !providerB.synced) await once(events, "change", { signal: t.signal });
+    const { events, closed, docB, providerB } = await sharedSocketPair(t, port, firstInvite.token, secondInvite.token);
     const peerB = kit.copy(port, undefined, "second-script", secondInvite.token);
     await kit.until(() => (peerB.relay.status().firstSyncDone && peerB.text() === "word") || undefined);
 
     run.send(`revoke:${firstInvite.id}`);
-    while (firstClosedReason === undefined) await once(events, "change", { signal: t.signal });
-    assert.equal(firstClosedReason, "access-removed");
-    assert.equal(secondClosed, false);
+    while (closed.first === undefined) await once(events, "change", { signal: t.signal });
+    assert.equal(closed.first, "access-removed");
+    assert.equal(closed.second, undefined);
     assert.equal(providerB.isAuthenticated, true);
 
     docB.getText("mux-check").insert(0, "still-alive");
     await kit.until(() => peerB.session.ydoc.getText("mux-check").toString() === "still-alive" || undefined);
-    assert.equal(secondClosed, false);
+    assert.equal(closed.second, undefined);
     assert.deepEqual(await run.stop("clean"), { code: 0, exitSignal: null });
   }
 );
@@ -212,31 +210,7 @@ test("disconnecting one multiplexed document preserves sibling continuity and sh
     });
     const port = await run.port();
 
-    const sharedSocket = new HocuspocusProviderWebsocket({ url: `ws://127.0.0.1:${port}?wire=1&schema=${COLLABORATION_SCHEMA}` });
-    const events = new EventTarget();
-    let secondClosedReason: string | undefined;
-    const docA = new Doc();
-    const docB = new Doc();
-    const providerA = new HocuspocusProvider({
-      websocketProvider: sharedSocket, name: NAME, token: firstInvite.token, document: docA, awareness: null,
-      onSynced() { events.dispatchEvent(new Event("change")); }
-    });
-    const providerB = new HocuspocusProvider({
-      websocketProvider: sharedSocket, name: "second-script", token: secondInvite.token, document: docB, awareness: null,
-      onSynced() { events.dispatchEvent(new Event("change")); },
-      onClose({ event }) { secondClosedReason = event.reason; events.dispatchEvent(new Event("change")); }
-    });
-    providerA.attach();
-    providerB.attach();
-    t.after(() => {
-      providerA.destroy();
-      providerB.destroy();
-      sharedSocket.destroy();
-      docA.destroy();
-      docB.destroy();
-    });
-
-    while (!providerA.synced || !providerB.synced) await once(events, "change", { signal: t.signal });
+    const { events, closed, docA, docB, providerA, providerB } = await sharedSocketPair(t, port, firstInvite.token, secondInvite.token);
     const peerB = kit.copy(port, undefined, "second-script", peerBInvite.token);
     await kit.until(() => (peerB.relay.status().firstSyncDone && peerB.text() === "word") || undefined);
 
@@ -249,12 +223,12 @@ test("disconnecting one multiplexed document preserves sibling continuity and sh
 
     docB.getText("sibling-live").insert(0, "kept");
     await kit.until(() => peerB.session.ydoc.getText("sibling-live").toString() === "kept" || undefined);
-    assert.equal(secondClosedReason, undefined);
+    assert.equal(closed.second, undefined);
     assert.equal(providerB.isAuthenticated, true);
 
     for (let i = 0; i < 8; i++) docB.getArray("mux-b").push([i]);
-    while (secondClosedReason === undefined) await once(events, "change", { signal: t.signal });
-    assert.equal(secondClosedReason, "rate-limited");
+    while (closed.second === undefined) await once(events, "change", { signal: t.signal });
+    assert.equal(closed.second, "rate-limited");
 
     const replacementA = kit.copy(port, undefined, NAME, firstInvite.token);
     await kit.until(() => (replacementA.relay.status().firstSyncDone && replacementA.text() === "word") || undefined);

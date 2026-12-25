@@ -4,21 +4,12 @@ import * as Y from "yjs";
 import { nativeInitialRank } from "../../../../src/adapters/collab/native/convert.ts";
 import { nativeRankBetween } from "../../../../src/adapters/collab/native/rank.ts";
 import { openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
+import { prng as mulberry32 } from "../../../../src/test/_paste-gen.mjs";
 
 const VALID_RANK = /^[0-9A-Za-z]*[1-9A-Za-z]$/;
 
 function readerCompare(left: string, right: string): number {
   return left < right ? -1 : left > right ? 1 : 0;
-}
-
-function mulberry32(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6D2B79F5) >>> 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 function runGeneratedInsertions(
