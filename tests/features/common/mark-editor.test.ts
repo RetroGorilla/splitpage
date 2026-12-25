@@ -220,6 +220,42 @@ test("the text tool places a label, commits it, and moves an existing one by dra
   assert.equal(h.editor.snapshot()?.undo, 2);
 });
 
+test("undo waits while a label is held, so the release still opens it", (t) => {
+  const h = opened(t);
+  h.editor.setTool("text");
+  pointer(h.frame, "pointerdown", 20, 50);
+  pointer(h.frame, "pointerup", 20, 50);
+  const box = h.frame.querySelector<HTMLTextAreaElement>(".annotate-textbox");
+  assert.ok(box);
+  box.value = "Hold";
+  h.editor.commitText();
+  const placed = h.editor.marks()[0];
+  assert.ok(placed && placed.kind === "text");
+  pointer(h.frame, "pointerdown", 21, placed.y * 100 + 1);
+  assert.equal(keydown(h.editor, { key: "z", ctrlKey: true }).defaultPrevented, true);
+  assert.equal(h.editor.marks().length, 1);
+  pointer(h.frame, "pointerup", 21, placed.y * 100 + 1);
+  assert.equal(h.frame.querySelector<HTMLTextAreaElement>(".annotate-textbox")?.value, "Hold");
+});
+
+test("clear waits while a label is held, so the release still opens it", (t) => {
+  const h = opened(t);
+  h.editor.setTool("text");
+  pointer(h.frame, "pointerdown", 20, 50);
+  pointer(h.frame, "pointerup", 20, 50);
+  const box = h.frame.querySelector<HTMLTextAreaElement>(".annotate-textbox");
+  assert.ok(box);
+  box.value = "Hold";
+  h.editor.commitText();
+  const placed = h.editor.marks()[0];
+  assert.ok(placed && placed.kind === "text");
+  pointer(h.frame, "pointerdown", 21, placed.y * 100 + 1);
+  h.editor.clear();
+  assert.equal(h.editor.marks().length, 1);
+  pointer(h.frame, "pointerup", 21, placed.y * 100 + 1);
+  assert.equal(h.frame.querySelector<HTMLTextAreaElement>(".annotate-textbox")?.value, "Hold");
+});
+
 test("while saving, drawing, history and tool changes are refused and onPaint reports the state", (t) => {
   const h = opened(t);
   pointer(h.frame, "pointerdown", 10);

@@ -63,8 +63,11 @@ export function mountShareDialog(ports: ShareDialogPorts) {
   let address: string | null = null;
   let active: AbortController | undefined;
   let switching = false;
+  let closed = false;
 
   function dispose(): void {
+    if (closed) return;
+    closed = true;
     active?.abort();
     password.value = "";
     window.removeEventListener("pagehide", dispose);

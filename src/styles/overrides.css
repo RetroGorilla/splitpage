@@ -216,6 +216,10 @@
   padding-top: 7px;
   padding-bottom: 7px;
 }
+@media (max-width: 760px) {
+  #rundown { --rundown-toggle-w: 84px; padding-right: calc(var(--rundown-toggle-w) + var(--space-10)); }
+  #rundown.is-min { --rundown-toggle-w: 124px; }
+}
 .rundown-toggle {
   position: absolute;
   top: 0;
