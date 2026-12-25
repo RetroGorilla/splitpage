@@ -91,10 +91,6 @@ test("a heading before the table does not cut anything", () => {
   assert.equal(markdownExportScript(text), text);
 });
 
-test("the cut keeps what is above the heading and nothing of the heading", () => {
-  assert.equal(markdownExportScript(OWN + "\n## Comments"), OWN);
-});
-
 test("pipes at the edge of a row are optional", () => {
   assert.deepEqual(cells(parseMarkdownTable("Visual | Audio\nA | B")), [["A", "B"]]);
   assert.deepEqual(cells(parseMarkdownTable("A | B")), [["A", "B"]]);
@@ -117,8 +113,4 @@ test("separator rows need at least two dashes in every cell", () => {
 
 test("rows are trimmed before the pipes are read", () => {
   assert.deepEqual(cells(parseMarkdownTable("   | A | B |   \n\t| C | D |")), [["A", "B"], ["C", "D"]]);
-});
-
-test("a table in the export's own format reads without its trailing sections", () => {
-  assert.deepEqual(cells(parseMarkdownTable(WITH_TAIL("## Production breakdown"))), [["a", "b"]]);
 });

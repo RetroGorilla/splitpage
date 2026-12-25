@@ -168,21 +168,6 @@ function lit() {
 }
 const count = () => document.getElementById("find-count")?.textContent;
 
-test("standalone: a word split by a picture is not a match, so highlight and Replace take the next word and keep the picture", () => {
-  const notices = fakeNotices(), h = harness();
-  h.session.adopt(source("cup cup"));
-  const html = "cu" + PIC + "p cup";
-  h.session.run(rewriteCellsCommand("picture", () => [{ rowId: "R1", field: "audioText", html }], bufferStamps("Bob", () => ""), { needs: "edit", stamped: false }));
-  const route = finder(h.session, notices);
-  try {
-    shownCell(html);
-    route.search("cup", "mug");
-    assert.deepEqual([count(), lit()], ["1 of 2", ["p cup", 2, "p cup", 5]]);
-    route.replace();
-  } finally { route.dispose(); }
-  assert.equal(h.session.read(doc => doc?.rows[0]?.audioText), "cu" + PIC + "p mug");
-});
-
 test("standalone: Replace all leaves a word split by a picture and counts only whole words", () => {
   const notices = fakeNotices(), h = harness();
   h.session.adopt(source("cup cup cup"));

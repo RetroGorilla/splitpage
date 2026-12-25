@@ -48,16 +48,5 @@ export function writerFor(rowCount = 2, sections?: readonly Record<string, unkno
     beatKeydown: () => false, beatSelection: () => {}, leaveBeat: () => {},
     newCommentId: () => "c", openComment: () => {}
   });
-  function session(): string[] {
-    writer.repaint();
-    writer.caret("a", 5);
-    const beat = root.querySelector<HTMLElement>('.wr-beat[data-id="a"]');
-    assert.ok(beat);
-    typeInto(root, beat, "s");
-    writer.caret("a", 2);
-    root.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Enter", ctrlKey: true, shiftKey: true, bubbles: true, cancelable: true }));
-    writer.repaint();
-    return doc.rows.map(row => row.id + "=" + (row.audioText ?? ""));
-  }
-  return { writer, session, doc, root };
+  return { writer, doc, root };
 }

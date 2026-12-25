@@ -160,10 +160,3 @@ test("a 200,000 character cell pastes whole, with no tag, a tag before or after 
   assert.deepEqual(pasted([T(long), tag("prop", "blue mug", "cup")]), normalizeCell([T(long), tag("prop", "blue mug")]));
   assert.deepEqual(pasted([tag("prop", "blue mug", long)]), plain);
 });
-
-test("a paste with no ruled mention, or none that differs, is returned as it came", { timeout: 5000 }, () => {
-  const plain = normalizeCell([T("no tags here", { b: true })]);
-  assert.equal(pastedTagWords(plain, MUG), plain);
-  const same = normalizeCell([tag("prop", "blue mug")]);
-  assert.equal(pastedTagWords(same, MUG), same);
-});

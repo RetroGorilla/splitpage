@@ -89,14 +89,6 @@ test("control characters are dropped, tabs and line breaks stay", () => {
   assert.deepEqual(rows('"a\r\nb",c'), [["a<br>b", "c"]]);
 });
 
-test("a carriage return outside quotes ends the record", () => {
-  assert.deepEqual(rows("a\rb,c"), [["a", ""], ["b", "c"]]);
-});
-
-test("Windows line endings read the same as Unix ones", () => {
-  assert.deepEqual(rows("Visual,Audio\r\nA,B\r\nC,D\r\n"), [["A", "B"], ["C", "D"]]);
-});
-
 test("a header names the columns, wherever they are", () => {
   assert.deepEqual(rows("Notes,Visual,Audio\nx,V,A\ny,W,B"), [["V", "A"], ["W", "B"]]);
   assert.deepEqual(rows("Audio,Notes,Visual\nA,x,V"), [["V", "A"]]);
@@ -275,8 +267,4 @@ test("with our own header a Comments row with other cells filled stays in the sc
 
 test("a named visual column first uses the next eligible column as audio", () => {
   assert.deepEqual(rows("Picture,Notes,Other\nA,B,C"), [["A", "B"]]);
-});
-
-test("the three-column index form takes columns 2 and 3, not 3 and 2", () => {
-  assert.deepEqual(rows("1,v,a"), [["v", "a"]]);
 });

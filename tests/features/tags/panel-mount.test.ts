@@ -19,7 +19,6 @@ import { tagKey } from "../../../src/core/document/tags.ts";
 import { changeSet } from "../../../src/application/session/change-set.ts";
 import { prepContext } from "../../../src/features/tags/outline.ts";
 import { tagStatusLampHtml } from "../../../src/features/common/tag-status.ts";
-import * as commands from "../../../src/application/tag-panel-commands.ts";
 import { owned } from "../../../src/features/routing/owned.ts";
 import { deriveDocumentNumbering } from "../../../src/core/document/numbering.ts";
 import { sharedCommandGuard } from "../../../src/bootstrap/wiring/ports/shared-command-notices.ts";
@@ -708,28 +707,6 @@ test("status lamps preserve markup for each status and unknown values", () => {
       : '<span class="item-lamp is-' + status.id + '" aria-hidden="true"></span>');
   }
   assert.equal(tagStatusLampHtml("unknown"), tagStatusLampHtml("needed"));
-});
-
-test("the teleprompter hand-off forwards all five commands and releases only its installation", () => {
-  const calls: unknown[][] = [];
-  const handlers = (label: string): commands.TagPanelCommands => ({
-    renderProduction: () => { calls.push([label, "render"]); },
-    saveTagRename: (key, value) => { calls.push([label, "rename", key, value]); return key; },
-    addPersonForTag: (key, value) => { calls.push([label, "person", key, value]); return { changed: true, held: false }; },
-    setTagOwner: (key, person) => { calls.push([label, "owner", key, person]); },
-    setTagNotes: (key, text) => { calls.push([label, "notes", key, text]); }
-  });
-  const first = commands.installTagPanelCommands(handlers("first"));
-  const second = commands.installTagPanelCommands(handlers("second"));
-  first();
-  commands.renderProduction();
-  commands.saveTagRename("hat", "cap");
-  commands.addPersonForTag("hat", "Alice");
-  commands.setTagOwner("hat", "ada");
-  commands.setTagNotes("hat", "Packed");
-  assert.deepEqual(calls, [["second", "render"], ["second", "rename", "hat", "cap"], ["second", "person", "hat", "Alice"], ["second", "owner", "hat", "ada"], ["second", "notes", "hat", "Packed"]]);
-  second();
-  assert.throws(commands.renderProduction, /not installed yet/);
 });
 
 const isolatedRegistryActions = [

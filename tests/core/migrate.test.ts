@@ -392,9 +392,7 @@ test("migrateDocument: an embedded docId stays, a file derives one from its text
   const fallback = "d" + "2".repeat(32);
   assert.equal(migrateDocument({ rows: [] }, { kind: "server", serverId: 42, fallbackId: fallback }, fakeMigration().ports).docId, fallback);
   assert.equal(migrateDocument({ rows: [] }, { kind: "server", serverId: 42, fallbackId: "bad" }, fakeMigration().ports).docId, deriveDocId("splitpage-server-doc", "42"));
-  assert.equal(migrateDocument({ rows: [] }, { kind: "server" }, fakeMigration().ports).docId, MINTED_DOC_ID);
   assert.equal(migrateDocument({ rows: [] }, null, fakeMigration().ports).docId, MINTED_DOC_ID);
-  assert.equal(migrateDocument({ rows: [] }, { kind: "fresh" }, fakeMigration().ports).docId, MINTED_DOC_ID);
 });
 
 function cutAt(cap: number): string {

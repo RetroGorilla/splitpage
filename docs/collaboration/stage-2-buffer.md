@@ -100,8 +100,8 @@ literal owner/offset and a further native character, and an encoded late joiner.
 The surface's composition flag is the sole in-progress flag used by both native
 bindings. Shared key dispatch admits no command while it is set or a key carries
 `isComposing` or key code 229. The paired shared/standalone composition tests
-keep the final replacement across Enter, boundary Backspace/Delete, Tab, undo,
-redo, status, movement, join, heading and formatting chords.
+keep the final replacement across Enter, status, movement, join, heading and
+formatting chords.
 
 A native mutation requires this surface's open edit. Open refusal or throw
 prevents the mutation and reports through the existing port; another surface's

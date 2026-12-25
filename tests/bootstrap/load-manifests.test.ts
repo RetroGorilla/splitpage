@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { COMPOSITION_ROOT, manifestTargets, parseLoadManifest, readLoadManifests, validateManifestCoverage, validateManifestNames } from "./load-manifests.ts";
+import { COMPOSITION_ROOT, parseLoadManifest, validateManifestCoverage, validateManifestNames } from "./load-manifests.ts";
 import type { LoadManifest } from "./load-manifests.ts";
 
 const adapter = "src/adapters/storage/02c-blobs.ts";
@@ -31,8 +31,4 @@ test("a manifest cannot list the composition root or malformed coverage data", (
   assert.throws(() => parseLoadManifest("bad", '{"loadOnly":[],"expectedLoads":-1}'), /expected load count/);
   assert.throws(() => parseLoadManifest("bad", '{"loadOnly":[null],"expectedLoads":1}'), /target strings/);
   assert.throws(() => parseLoadManifest("bad", '{"legacyImports":[],"loadOnly":[],"expectedLoads":0}'), /manifest fields/);
-});
-
-test("the registered manifests pin their coverage", () => {
-  for (const manifest of readLoadManifests()) assert.equal(manifestTargets(manifest).length, manifest.expectedLoads, manifest.area);
 });

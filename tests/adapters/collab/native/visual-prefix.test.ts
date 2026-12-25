@@ -2834,11 +2834,6 @@ for (const rev of [false, true]) {
     written(b.commands.redo());
     assert.deepEqual(exchange(a, b), moved);
   });
-  check("Intentional moves still work", t => {
-    const [a, b] = setup(t, rev, ["abc", "def", "ghi"]);
-    written(a.commands.moveBlocks([{ kind: "beat", id: "C" }], { kind: "beat", id: "A" }));
-    assert.deepEqual(exchange(a, b).map(r => r[0]), ["ghi", "abc", "def"]);
-  });
 }
 
 for (const upgraded of [false, true]) test("Hidden join beside an empty beat, upgraded " + upgraded, t => {

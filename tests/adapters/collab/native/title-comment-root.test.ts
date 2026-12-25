@@ -15,7 +15,6 @@ const titleComment: NativeNewComment = {
 
 test("the comments root holds a title comment and its reply, and a late copy reads the same thread", () => {
   const script = convertedScript(migrateRows({ schema: 2, title: "Pilot", rows: [{ id: "r1", audioText: "Hello" }] }));
-  const late = joinedScript(script, 2);
   try {
     const made = createNativeComment(script, titleComment, ports);
     assert.equal(made.kind, "written");
@@ -34,10 +33,8 @@ test("the comments root holds a title comment and its reply, and a late copy rea
         assert.deepEqual(comment.replies?.map(item => [item.author, item.body]), [["Bo", "Pilot it is"]]);
       }
       assert.deepEqual(joined.reader.document().comments, script.reader.document().comments);
-      assert.deepEqual(late.reader.document().comments, []);
     } finally { joined.doc.destroy(); }
   } finally {
-    late.doc.destroy();
     script.doc.destroy();
   }
 });

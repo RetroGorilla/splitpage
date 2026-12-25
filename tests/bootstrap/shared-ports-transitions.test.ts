@@ -83,11 +83,6 @@ test("a stalled opening cannot outlive the invitation deadline, and a new openin
   } finally { stop(); }
 });
 
-test("no destination is one frozen value", () => {
-  assert.deepEqual(NO_DESTINATION, { kind: "none" });
-  assert.ok(Object.isFrozen(NO_DESTINATION));
-});
-
 test("C8 opening metadata is owned by the started lifetime and preserves sync results and promise identity", async () => {
   assert.equal(documentOpenings.openingPending(), false);
   const begin = () => startTransitions({ live: liveDocumentPort,

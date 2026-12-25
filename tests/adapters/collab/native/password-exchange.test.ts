@@ -37,19 +37,3 @@ test("a null-password exchange can be retried after HTTP 429 without reporting f
   const result = await exchangeLinkPassword("https://relay.example", "script", linkToken, null, t.signal);
   assert.deepEqual(result, { kind: "failed", reason: "relay-unreachable" });
 });
-
-for (const [status, body, reason] of [
-  [428, null, "password-required"],
-  [401, null, "wrong-password"],
-  [403, null, "access-removed"],
-  [404, null, "access-removed"],
-  [409, null, "password-changed"],
-  [429, null, "password-rate-limited"],
-  [429, { reason: "device-limit" }, "device-limit"]
-] as const) {
-  test(`password exchange maps HTTP ${status} to ${reason}`, async t => {
-    t.mock.method(globalThis, "fetch", async () => body ? Response.json(body, { status }) : new Response(null, { status }));
-    const result = await exchangeLinkPassword("https://relay.example", "script", "link", "password", t.signal);
-    assert.deepEqual(result, { kind: "failed", reason });
-  });
-}

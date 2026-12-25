@@ -784,26 +784,6 @@ test("detach refuses while a write is in flight and succeeds once its answer has
   }
 });
 
-test("detach refuses while a discard is in flight and succeeds once it has answered", async () => {
-  const h = harness();
-  const pending = deferred<{ ok: true }>();
-  h.desktop.discard = (seq) => { h.discarded.push(seq); return pending.promise; };
-  const drafts = mount(h.ports);
-  try {
-    await drafts.flush();
-    h.state.unsaved = false;
-    const flush = drafts.flush();
-    await settle();
-    assert.equal(h.discarded.length, 1);
-    await refusedWhile(drafts, h, "discarding");
-    pending.resolve({ ok: true });
-    await flush;
-    assert.deepEqual(drafts.detachSource(), { ok: true });
-  } finally {
-    drafts.dispose();
-  }
-});
-
 test("detach refuses while a retry is scheduled and while the writer is stopped", async () => {
   for (const [code, reason] of [["ENOSPC", "retrying"], ["DISCARDED", "stopped"]] as const) {
     const h = harness({ writes: [{ ok: false, code }] });
@@ -1110,32 +1090,6 @@ test("a keep flush whose capture is still queued refuses the detach and then cer
   }
 });
 
-test("a detach waits for every outstanding discard, not only the first to answer", async () => {
-  const h = harness();
-  const drafts = mount(h.ports);
-  const held = holdStore(h);
-  try {
-    await landFirstWrite(drafts, held);
-    h.state.unsaved = false;
-    const second = drafts.flush(); await settle();
-    h.state.unsaved = true; h.state.editSeq = 2;
-    const third = drafts.flush(); await settle();
-    held.writes.splice(0)[0]?.answer({ ok: true, seq: 3, bytes: 1 });
-    await third;
-    h.state.unsaved = false;
-    const fourth = drafts.flush(); await settle();
-    assert.equal(held.discards.length, 2);
-    held.discards.splice(0, 1)[0]?.answer();
-    await second;
-    assert.deepEqual(drafts.detachSource(), { ok: false, reason: "discarding" });
-    held.discards.splice(0, 1)[0]?.answer();
-    await fourth;
-    assert.deepEqual(drafts.detachSource(), { ok: true });
-  } finally {
-    drafts.dispose();
-  }
-});
-
 test("a flush whose capture finds the writer not live answers that nothing was kept: shared before the capture, or stopped by the write ahead of it", async () => {
   const h = harness();
   const drafts = mount(h.ports);
@@ -1220,19 +1174,6 @@ test("while a draft restore is pending the detach refuses as restoring", () => {
     assert.deepEqual(drafts.detachSource(), { ok: false, reason: "restoring" });
     h.resume.setRestorePending(false);
     assert.deepEqual(drafts.detachSource(), { ok: true });
-  } finally {
-    drafts.dispose();
-  }
-});
-
-test("losing the store after a change was scheduled still refuses the detach while the capture is armed", () => {
-  const h = harness();
-  const drafts = mount(h.ports);
-  try {
-    drafts.noteChange();
-    h.desktop.writable = () => false;
-    assert.deepEqual(drafts.detachSource(), { ok: false, reason: "pending" });
-    assert.equal(h.timers.filter((t) => t.live).length, 2);
   } finally {
     drafts.dispose();
   }

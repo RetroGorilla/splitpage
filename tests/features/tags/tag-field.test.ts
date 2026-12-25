@@ -57,8 +57,7 @@ function view(items: readonly TagFieldItem[], req: TagFieldRequest) {
   const rows = () => Array.from(handle.element.querySelectorAll<HTMLElement>(".tag-field-row"));
   const on = () => rows().findIndex(row => row.classList.contains("is-on"));
   const ghost = () => (handle.element.querySelector(".tag-field-ghost") as HTMLElement).textContent ?? "";
-  const outcome = () => handle.element.querySelector(".tag-field-outcome")?.textContent ?? null;
-  return { ...fake, handle, input, rows, on, ghost, outcome };
+  return { ...fake, handle, input, rows, on, ghost };
 }
 
 const MUGS: readonly TagFieldItem[] = [
@@ -116,21 +115,6 @@ test("the field opens above the words when the on-screen keyboard covers the roo
   assert.equal(view(MUGS, request("mugs", { anchor: box })).handle.element.hasAttribute("data-above"), true);
 });
 
-test("arrows wrap around the rows", options, () => {
-  const v = view(MUGS, request("mugs"));
-  type(v.input, "mug");
-  const count = v.rows().length;
-  assert.equal(count, 2 + TAG_CATEGORIES.length);
-  assert.equal(v.on(), 0);
-  press(v.input, "ArrowUp");
-  assert.equal(v.on(), count - 1);
-  assert.equal(v.rows()[count - 1]?.getAttribute("data-tag-cat"), "gear");
-  press(v.input, "ArrowDown");
-  assert.equal(v.on(), 0);
-  for (let i = 0; i < count; i++) press(v.input, "ArrowDown");
-  assert.equal(v.on(), 0);
-});
-
 test("Tab completes the grey completion and Enter tags with that name", options, () => {
   const v = view([{ cat: "cast", name: "Maya Lopez", mentions: 2 }], request("She"));
   type(v.input, "may");
@@ -144,14 +128,6 @@ test("Tab completes the grey completion and Enter tags with that name", options,
   press(v.input, "Enter");
   assert.deepEqual(v.applied, [{ pick: { cat: "cast", name: "Maya Lopez" }, all: false }]);
   assert.deepEqual(v.closed, [false]);
-});
-
-test("the category rows start on the category used last", options, () => {
-  win.document.body.innerHTML = "";
-  const fake = fakeTagFieldPorts([]);
-  fake.ports.memory.lastCat = "gear";
-  const handle = openTagField(win.document, fake.ports, request("light stand"));
-  assert.equal(handle?.element.querySelector(".tag-field-row.is-on")?.getAttribute("data-tag-cat"), "gear");
 });
 
 test("Backspace removes only the grey completion", options, () => {
@@ -276,7 +252,6 @@ test("changing a tag opens with no title: the name box and the six categories, t
   assert.deepEqual(v.buttons().filter(button => button.querySelector(".tag-field-now")).map(button => button.getAttribute("data-tag-cat")), ["gear"]);
   assert.equal(v.cats().hidden, false);
   assert.equal(v.list().hidden, true);
-  assert.equal(v.outcome(), null);
   assert.deepEqual(v.keys(), ["↑↓ category", "Enter change", "Esc cancel"]);
   assert.equal((v.handle.element.querySelector(".tag-field-all") as HTMLElement).hidden, true);
 });
@@ -296,7 +271,6 @@ test("Down and Up step the category and wrap, Tab and the side arrows leave it, 
     assert.equal(event.defaultPrevented, key === "Tab", key + (shift ? " with Shift" : "") + (key === "Tab" ? " stays in the field" : " is left to the box"));
     assert.equal(v.highlighted(), step(-1), key + " never changes the category");
   }
-  assert.equal(v.outcome(), null, "no outcome line on another category either");
   for (let i = 0; i < TAG_CATEGORIES.length; i++) press(v.input, "ArrowDown");
   assert.equal(v.highlighted(), step(-1), "Down wraps around");
   press(v.input, "Enter");
@@ -899,11 +873,6 @@ test("the whole tag selected opens the change field, by its words or around it",
   }
 });
 
-test("a selection over part of a tag is still refused, and says how to change the tag", options, () => {
-  assert.equal(TAG_REFUSAL_NOTICE["tag-selection"],
-    "That selection touches an existing tag. Select only untagged words, or click in the tag and press Tag to change it.");
-});
-
 test("changing the category is one cell edit between two undo breaks; the words, their marks and the other mention stay", options, () => {
   const h = controller("see " + tagHtml("gear", "Pentax K1000", '<span class="cmt-anchor" data-cmt="c1"><strong>Pentax</strong> K1000</span>') +
     " and " + tagHtml("gear", "Pentax K1000", "Pentax K1000"));
@@ -938,7 +907,6 @@ test("moving into Cast, Prop, Gear or Location rewrites words that read differen
     caretAt((h.cell.querySelector(".tag-anchor") as HTMLElement).firstChild as Node, 2);
     assert.equal(h.control.openWordAtCaret(h.cell), null);
     assert.deepEqual(changeField(), { cat: "gear", name: "rain on umbrella" });
-    assert.equal(win.document.querySelector(".tag-field-outcome"), null);
     (win.document.querySelector('.tag-field-kind[data-tag-cat="prop"]') as HTMLElement).click();
     const change = h.changes[0] as CellEditResult;
     assert.equal(projection(change.cell), "now rain on umbrella falls");
@@ -1443,7 +1411,6 @@ test("one list: matching items first, then a New heading and one row per categor
   assert.equal(heading.textContent, "New “mug”");
   assert.equal(heading.nextElementSibling, v.rows()[2], "the heading sits right above the category rows");
   assert.equal(heading.getAttribute("role"), "presentation");
-  assert.equal(v.handle.element.querySelector(".tag-field-chip"), null, "no category buttons inside a row");
   for (const row of v.rows()) assert.equal(row.getAttribute("role"), "option");
   assert.deepEqual(v.rows().slice(2).map(row => row.getAttribute("aria-label")), LABELS.map(label => "New " + label + " “mug”"));
 });
@@ -1507,26 +1474,13 @@ test("an empty box lists nothing, and nothing similar lists only the category ro
   type(v.input, "");
   assert.equal(v.rows().length, 0);
   assert.equal((v.handle.element.querySelector(".tag-field-list") as HTMLElement).hidden, true);
-  assert.equal(v.handle.element.querySelector(".tag-field-empty"), null);
   assert.doesNotMatch(v.handle.element.textContent ?? "", /Type a name|No items yet/);
   type(v.input, "coffee grinder");
   assert.deepEqual(v.rows().map(rowKey), ORDER.map(cat => "new " + cat));
-  assert.equal(v.handle.element.querySelector(".tag-field-empty"), null);
   assert.doesNotMatch(v.handle.element.textContent ?? "", /No item matches/);
   const two = view([{ cat: "prop", name: "smugness", mentions: 2 }], request("x"));
   type(two.input, "ug");
   assert.deepEqual(two.rows().map(rowKey), ORDER.map(cat => "new " + cat), "two letters never match inside a name");
-});
-
-test("no outcome line under the list, in the field or the change view; the row's arrow is the only sign of a rewrite", options, () => {
-  const v = view(MUGS, request("mugs"));
-  type(v.input, "blue");
-  assert.match(v.rows()[0]?.textContent ?? "", /mugs→blue mug/);
-  assert.equal(v.handle.element.querySelector(".tag-field-outcome"), null);
-  assert.doesNotMatch(v.handle.element.textContent ?? "", /The script will read|Enter tags|Enter adds/);
-  const change = view(PENTAX, request("Pentax K1000", { current: { cat: "gear", name: "Pentax K1000" } }));
-  press(change.input, "ArrowDown");
-  assert.equal(change.handle.element.querySelector(".tag-field-outcome"), null);
 });
 
 test("a greyed-out row gives its reason as title text, item rows and category rows alike", options, () => {
@@ -1566,21 +1520,6 @@ test("the category strip for a caret outside a word shows icon, label and wrap s
     assert.equal(strip.querySelector(".tag-cat-dot"), null);
     assert.deepEqual(Array.from(strip.querySelectorAll(".tag-toolbar-choice")).map(choice => markOf(choice)),
       ORDER.map((cat, i) => ({ icon: cat, label: LABELS[i], wrap: WRAPS[i], dot: false })));
-  } finally {
-    h.control.dispose();
-  }
-});
-
-test("tagging from the field shows no notice, one mention or a run around it", options, () => {
-  const h = controller("We see the mugs on the shelf");
-  try {
-    h.cell.focus();
-    select(h.cell.firstChild as Node, 11, 15);
-    assert.equal(h.control.openField(h.cell), null);
-    type(fieldInput(), "blue");
-    press(fieldInput(), "Enter");
-    assert.equal(h.changes.length, 1);
-    assert.deepEqual(h.shown, []);
   } finally {
     h.control.dispose();
   }

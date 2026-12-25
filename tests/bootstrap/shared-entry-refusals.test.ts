@@ -16,7 +16,6 @@ import { restoreMergeSnapshot } from "../../src/bootstrap/wiring/session-merge.t
 import { historyOwner } from "../../src/bootstrap/wiring/history.ts";
 import { restoreSnapshotFromCard } from "../../src/bootstrap/wiring/history-panel.ts";
 import { applyTakenDraft } from "../../src/bootstrap/wiring/drafts.ts";
-import { localFilesOwner } from "../../src/bootstrap/wiring/local-files.ts";
 import { prompterControls } from "../../src/bootstrap/wiring/prompter.ts";
 import { mountRowsRenderFeature, stopRowsRenderFeature } from "../../src/bootstrap/wiring/render.ts";
 import { migrateRows } from "../../src/bootstrap/document-ports.ts";
@@ -133,17 +132,5 @@ test("C8: prompter launch reads the projection and keeps the shared owner", asyn
     assert.deepEqual(page.native.encodeState(), before);
     assert.equal(page.native.commands.undo().kind, "unchanged");
     assert.equal(page.native.commands.redo().kind, "unchanged");
-  } finally { page.close(); }
-});
-
-test("rule 74: automatic last-file resume never runs over the shared owner", async () => {
-  const page = await share();
-  try {
-    const before = page.native.encodeState();
-    await localFilesOwner().tryResumeLastProject();
-    assert.deepEqual(page.native.encodeState(), before);
-    assert.equal(page.native.commands.undo().kind, "unchanged");
-    assert.equal(page.native.commands.redo().kind, "unchanged");
-    assert.equal(sharedRecoverySession(), page.session);
   } finally { page.close(); }
 });

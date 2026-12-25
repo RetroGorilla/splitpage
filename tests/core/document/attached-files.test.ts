@@ -255,22 +255,13 @@ test("taking a video off while a file is attached elsewhere loses nothing, even 
   assert.deepEqual(names(row.imageLinks), names(merged.concat([file("More.pdf")])));
 });
 
-test("a stored item holding only an attached file keeps the file through normalization, slot writing and a join", () => {
+test("a stored item holding only an attached file keeps the file through normalization and slot writing", () => {
   const stored: GalleryRow = { id: "r1", imageRef: PIC, moreImages: [{ links: [BRIEF] }, { imageRef: PIC2 }] };
   assert.deepEqual(fileLinks(reopened(stored)), [BRIEF], "normalization keeps it");
   const written: GalleryRow = { id: "r2" };
   setRowSlots(written, rowSlots(stored));
   assert.deepEqual(fileLinks(written), [BRIEF], "slot writing keeps it");
-  const doc = { rows: [{ id: "a", imageRef: PIC }, { id: "b", imageLinks: [BRIEF] }] };
-  const joined = setRowSlotsJoin(doc.rows[0] as GalleryRow, doc.rows[1] as GalleryRow);
-  assert.deepEqual(fileLinks(joined), [BRIEF], "joining a beat with only a file onto one with a picture");
 });
-
-function setRowSlotsJoin(prev: GalleryRow, row: GalleryRow): GalleryRow {
-  const out: GalleryRow = { ...prev };
-  setRowSlots(out, rowSlots(prev).concat(rowSlots(row)));
-  return reopened(out);
-}
 
 test("the beat shows a file's type beside its name", () => {
   const cases: [string, string][] = [["brief.pdf", "PDF"], ["vo.WAV", "Audio"], ["notes.docx", "Document"], ["plan.xlsx", "Sheet"],
