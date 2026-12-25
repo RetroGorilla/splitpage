@@ -408,7 +408,7 @@ test("a kept pair shows its thumbnail and is ticked ready for approval, filtered
   assert.deepEqual(s.all(".pk-pair").map((el) => el.dataset.id), ["P1", "P2"]);
 });
 
-test("a kept pair's thumbnail fills in when its picture arrives after the tab opened", async (t) => {
+function latePicture(t: TestContext) {
   win.document.body.replaceChildren();
   const f = fakePackagingPorts(win, sample());
   const arrived = new Set<string>();
@@ -421,6 +421,11 @@ test("a kept pair's thumbnail fills in when its picture arrives after the tab op
   mounted.view.render(host);
   t.after(() => { mounted.dispose(); });
   const thumb = () => win.document.querySelector<HTMLImageElement>('.pk-pair[data-id="P1"] .pk-pair-thumb');
+  return { mounted, host, thumb, deliver: (): void => { deliver(); } };
+}
+
+test("a kept pair's thumbnail fills in when its picture arrives after the tab opened", async (t) => {
+  const { thumb, deliver } = latePicture(t);
   assert.equal(thumb()?.hidden, true);
   deliver();
   await settle();
@@ -429,18 +434,7 @@ test("a kept pair's thumbnail fills in when its picture arrives after the tab op
 });
 
 test("a kept pair's thumbnail that arrived while the tab was hidden shows when it opens again", async (t) => {
-  win.document.body.replaceChildren();
-  const f = fakePackagingPorts(win, sample());
-  const arrived = new Set<string>();
-  let deliver: () => void = () => {};
-  const mounted = startPackaging({ ...f.ports, pictures: { ...f.ports.pictures,
-    urlFor: (sha: string) => (arrived.has(sha) ? "blob:" + sha : null),
-    ensureBytes: (shas: readonly string[]) => new Promise((resolve) => { deliver = () => { shas.forEach((sha) => arrived.add(sha)); resolve([]); }; }) } });
-  const host = win.document.createElement("section");
-  win.document.body.append(host);
-  mounted.view.render(host);
-  t.after(() => { mounted.dispose(); });
-  const thumb = () => win.document.querySelector<HTMLImageElement>('.pk-pair[data-id="P1"] .pk-pair-thumb');
+  const { mounted, host, thumb, deliver } = latePicture(t);
   host.hidden = true;
   deliver();
   await settle();
@@ -519,9 +513,7 @@ test("markup opens on the person's own layer and Cancel with no edits just close
   const s = setup(t, sample({
     thumbnails: [{ id: "K1", imageRef: picture("a"), name: "", note: "", layers: { ada: { by: "Ada", rev: 2, marks: [pen(0.1), pen(0.4)] }, ben: { by: "Ben", rev: 1, marks: [pen(0.2)] } } }]
   }));
-  s.tile("K1").querySelector<HTMLButtonElement>('[data-act="markup"]')?.click();
-  await settle();
-  frame(s, t);
+  await openMarkup(s, t, "K1");
   const cancel = s.q('.pk-markup [data-aact="cancel"]');
   cancel.click();
   assert.equal(s.q(".pk-markup").hidden, true);
@@ -546,9 +538,7 @@ test("Cancel after drawing asks once before discarding, and Escape does the same
 
 test("a thumbnail removed while it is being marked up closes the editor with a notice", async (t) => {
   const s = setup(t);
-  s.tile("K1").querySelector<HTMLButtonElement>('[data-act="markup"]')?.click();
-  await settle();
-  frame(s, t);
+  await openMarkup(s, t, "K1");
   s.f.ports.writers.removeThumbnail("K1");
   assert.equal(s.q(".pk-markup").hidden, true);
   assert.deepEqual(s.f.notices.shown.map((n) => n.message), ["This thumbnail was removed while you were marking it up, so your marks weren’t saved."]);

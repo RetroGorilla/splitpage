@@ -196,7 +196,7 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
 ### INV-20 — One shared save status, one save state
 
 - **Behaviour:** Both modes use the same header save control and File menu. `flowSaveStatus` renders quiet status, actionable for a new script, Autosave off or a save problem. A failed retry keeps its problem until a successful save or clean document clears it. Ctrl+S and menus retain the existing coordinator and destination queues.
-- **Tests:** `tests/features/title/save-status.test.ts`, `flow-save-retry.test.ts`, `src/test/save-label-late-app.test.mjs`, browser `283-save-status-by-destination.txt`, `285-save-buttons-one-state.txt`, `363-writer-flow-save-status.txt` and `588-writer-flow-save-retry.txt`.
+- **Tests:** `tests/features/title/save-status.test.ts`, `src/test/save-label-late-app.test.mjs`, browser `283-save-status-by-destination.txt`, `285-save-buttons-one-state.txt`, `363-writer-flow-save-status.txt` and `588-writer-flow-save-retry.txt`.
 - **Owner:** `src/application/save`, `src/features/title/save-status.ts`.
 - **Acceptance:** Running saves cannot be submitted again through the shared control. A late completion paints the current document's state, and a failed retry remains actionable.
 

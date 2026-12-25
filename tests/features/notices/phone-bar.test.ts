@@ -1,16 +1,21 @@
 import test from "node:test";
+import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { mountPhoneBar } from "../../../src/features/notices/phone-bar.ts";
 import { heldTimers, viewHarness } from "../view-harness.ts";
 
-test("the Script tab gives up its current state to an open Beat panel and closes it when tapped", { timeout: 5000 }, async t => {
-  const h = viewHarness();
-  t.after(() => h.window.close());
-  for (const [name, value] of Object.entries({ Element: h.window.Element, MutationObserver: h.window.MutationObserver })) {
+function installDom(t: TestContext, window: Window & typeof globalThis, observer: unknown = window.MutationObserver): void {
+  for (const [name, value] of Object.entries({ Element: window.Element, MutationObserver: observer })) {
     const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
     Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
     t.after(() => { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); });
   }
+}
+
+test("the Script tab gives up its current state to an open Beat panel and closes it when tapped", { timeout: 5000 }, async t => {
+  const h = viewHarness();
+  t.after(() => h.window.close());
+  installDom(t, h.window);
   const owner = mountPhoneBar({ window: h.window });
   t.after(owner.dispose);
   const script = h.document.querySelector<HTMLElement>('.phone-tab[data-for="script"]');
@@ -32,11 +37,7 @@ test("the Script tab gives up its current state to an open Beat panel and closes
 test("Write is a step of the phone bar: Script leaves it, a panel tab leaves it first, and a writer that stays open keeps its tab", { timeout: 5000 }, async t => {
   const h = viewHarness();
   t.after(() => h.window.close());
-  for (const [name, value] of Object.entries({ Element: h.window.Element, MutationObserver: h.window.MutationObserver })) {
-    const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
-    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
-    t.after(() => { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); });
-  }
+  installDom(t, h.window);
   const owner = mountPhoneBar({ window: h.window });
   t.after(owner.dispose);
   const tab = (name: string): HTMLElement => {
@@ -95,11 +96,7 @@ test("phone bar: dispose removes the listener, disconnects the observer and leav
     observe(node: Node): void { observed.push(node); }
     disconnect(): void { disconnected++; }
   }
-  for (const [name, value] of Object.entries({ Element: h.window.Element, MutationObserver: Observer })) {
-    const descriptor = Object.getOwnPropertyDescriptor(globalThis, name);
-    Object.defineProperty(globalThis, name, { configurable: true, writable: true, value });
-    t.after(() => { if (descriptor) Object.defineProperty(globalThis, name, descriptor); else Reflect.deleteProperty(globalThis, name); });
-  }
+  installDom(t, h.window, Observer);
   const timers = heldTimers(h.window, 180);
   t.after(() => timers.dispose());
   const owner = mountPhoneBar({ window: h.window });

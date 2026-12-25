@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mountComments } from "../../../src/features/comments/mount.ts";
 import type { CommentsMount, CommentsPorts } from "../../../src/features/comments/mount.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
+import { recordListeners } from "../fakes.ts";
 
 type Realm = Window & typeof globalThis;
 const rootEvents = ["click", "mousedown", "input", "focusout", "paste", "keydown", "focusin", "beforeinput", "compositionstart", "compositionend", "dragstart", "dragend", "drop"];
@@ -324,20 +325,7 @@ test("comments: stale image rejection is silent, live rejection reports once, an
 
 test("comments: disposal removes every listener newest first and silences retained callbacks", () => {
   const h = harness();
-  const added: { target: EventTarget; type: string; fn: EventListenerOrEventListenerObject | null; options: boolean | AddEventListenerOptions | undefined }[] = [];
-  const removed: typeof added = [];
-  for (const target of h.records.map((record) => record.target)) {
-    const add = target.addEventListener.bind(target);
-    const remove = target.removeEventListener.bind(target);
-    target.addEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, options?: boolean | AddEventListenerOptions): void => {
-      added.push({ target, type, fn, options });
-      add(type, fn, options);
-    };
-    target.removeEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, options?: boolean | EventListenerOptions): void => {
-      removed.push({ target, type, fn, options });
-      remove(type, fn, options);
-    };
-  }
+  const { added, removed } = recordListeners(h.records.map((record) => record.target));
   const owner = h.mount();
   try {
     assert.equal(added.length, 42);
