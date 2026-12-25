@@ -12,10 +12,6 @@ const steps = ci.jobs.checks.steps;
 const appSteps = ["Build index.html and stamp sw.js", "sw.js is committed with the current VERSION stamp", "Select persistent Chromium cache", "Install Chromium", "Pick this runner's port block", "Browser suites 01 (core) and 52 (content security policy)", "Browser suites for save, typing, undo and export"];
 assert.equal(ci.jobs.changes.outputs.app, "${{ steps.classify.outputs.app }}");
 assert.equal(ci.jobs.changes.outputs.code, "${{ steps.classify.outputs.code }}");
-const classifier = ci.jobs.changes.steps;
-assert.deepEqual(classifier.map((s) => s.uses ?? s.id), ["actions/checkout@v7", "classify", "tested"]);
-assert.deepEqual(classifier[0].with, { "fetch-depth": 0, filter: "blob:none", "sparse-checkout": "tools" });
-for (const step of classifier) assert.equal(step["continue-on-error"], undefined);
 for (const name of appSteps) assert.equal(steps.find((s) => s.name === name)?.if, "needs.changes.outputs.app == 'true'", name);
 assert.equal(steps.find((s) => s.name === "Upload the built app")?.if, "needs.changes.outputs.app == 'true' && github.event_name == 'push'");
 for (const name of ["Lint and types", "Layers and dependencies", "No new comments", "No growing files or functions"]) {
@@ -79,5 +75,10 @@ try {
 } finally {
   rmSync(work, { recursive: true, force: true });
 }
+
+const classifier = ci.jobs.changes.steps;
+assert.deepEqual(classifier.map((s) => s.uses ?? s.id), ["actions/checkout@v7", "classify", "tested"]);
+assert.deepEqual(classifier[0].with, { "fetch-depth": 0, filter: "blob:none", "sparse-checkout": "tools" });
+for (const step of classifier) assert.equal(step["continue-on-error"], undefined);
 
 console.log("CI filtering preserves required checks; persistent versioned browser cache works with spaces");
