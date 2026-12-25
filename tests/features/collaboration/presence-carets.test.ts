@@ -5,7 +5,7 @@ import type { PresenceCaret, PresencePeer } from "../../../src/application/colla
 import type { CellEnds } from "../../../src/core/text/selection.ts";
 import { flagGoesBelow, mountPresenceCarets, peerMarks } from "../../../src/features/collaboration/presence-carets.ts";
 import { fakePresenceCarets } from "../fakes.ts";
-import { viewHarness } from "../view-harness.ts";
+import { installViewGlobals, viewHarness } from "../view-harness.ts";
 
 const caret: PresenceCaret = {
   anchor: { type: { client: 9, clock: 1 }, item: { client: 9, clock: 4 }, assoc: 0 },
@@ -22,7 +22,6 @@ function harness(t: TestContext) {
   const frames: FrameRequestCallback[] = [];
   const observed: Element[] = [];
   const resizes: (() => void)[] = [];
-  const original = Object.getOwnPropertyDescriptors(globalThis);
   window.requestAnimationFrame = (callback: FrameRequestCallback) => frames.push(callback);
   window.cancelAnimationFrame = id => { frames.splice(id - 1, 1, () => {}); };
   window.ResizeObserver = class {
@@ -46,15 +45,7 @@ function harness(t: TestContext) {
     const code = ch.charCodeAt(0);
     return code < 32 || code === 127 ? "\\" + code.toString(16) + " " : ch === '"' || ch === "\\" ? "\\" + ch : ch;
   }).join("");
-  Object.assign(globalThis, { window, document, CSS: { escape } });
-  t.after(() => {
-    for (const key of ["window", "document", "CSS"] as const) {
-      const descriptor = original[key];
-      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
-      else Reflect.deleteProperty(globalThis, key);
-    }
-    window.close();
-  });
+  installViewGlobals(t, h, escape);
   h.el("rows").innerHTML = '<div class="row" data-id="r1"><div class="cell-editable" data-id="r1" data-field="audioText" contenteditable="true">Hello world</div>' +
     '<div class="cell-editable" data-id="r1" data-field="visualText" contenteditable="true">Wide</div></div>';
   h.el("writer-doc").innerHTML = '<div class="wr-beat" data-id="r1" data-field="audioText">Hello world</div>';

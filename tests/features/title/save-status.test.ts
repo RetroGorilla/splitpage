@@ -305,3 +305,32 @@ test("each save state has its own icon", () => {
   assert.equal(sharedSaveIcon({ label: "Offline · saved on this device", state: "warn" }), "offline");
   assert.equal(sharedSaveIcon({ label: "Could not save on this device", state: "warn" }), "alert");
 });
+
+test("a failed retry keeps the actionable save problem", () => {
+  const { mount, save, state } = mounted({ unsaved: true });
+  state.halted = "Permission denied. Press Save to try again.";
+  const button = byId("btn-save") as HTMLButtonElement;
+  try {
+    mount.listeners().paint();
+    assert.equal(button.getAttribute("data-state"), "warn");
+    state.halted = "";
+    save.state.busy = true;
+    mount.listeners().save("running");
+    assert.equal(button.getAttribute("data-state"), "busy");
+    save.state.busy = false;
+    mount.listeners().save("running");
+    assert.equal(button.disabled, false);
+    assert.equal(button.getAttribute("data-status"), "Not saving");
+    assert.equal(button.getAttribute("data-state"), "warn");
+    assert.equal(button.title.includes("Permission denied"), true);
+    save.state.unsaved = false;
+    mount.listeners().save("running");
+    assert.equal(button.getAttribute("data-state"), "ok");
+    assert.equal(button.title.includes("Permission denied"), false);
+    save.state.unsaved = true;
+    mount.listeners().save("change");
+    assert.equal(button.getAttribute("data-status"), "Unsaved changes");
+  } finally {
+    mount.dispose();
+  }
+});

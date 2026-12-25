@@ -1,17 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { SIDE_PANEL_IDS, createPanelWidths, sidekickCap } from "../../../src/application/preferences/panel-widths.ts";
-import type { KeyValueStorage } from "../../../src/application/recovery/conflict-stash.ts";
-
-function memoryStorage(): KeyValueStorage & { readonly items: Map<string, string> } {
-  const items = new Map<string, string>();
-  return {
-    items: items,
-    getItem: function (key: string): string | null { return items.has(key) ? items.get(key) as string : null; },
-    setItem: function (key: string, value: string): void { items.set(key, value); },
-    removeItem: function (key: string): void { items.delete(key); }
-  };
-}
+import { memoryStorage } from "../memory-storage.ts";
 
 test("the side panels are the six the app has, in the order it closes them", () => {
   assert.deepEqual([...SIDE_PANEL_IDS], ["comments-panel", "production-panel", "gear-panel", "broll-panel", "history-panel", "beat-panel"]);

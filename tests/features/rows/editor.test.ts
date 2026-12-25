@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mountRowsEditor } from "../../../src/features/rows/editor.ts";
 import type { RowsEditor } from "../../../src/features/rows/editor.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
+import { recordListeners } from "../fakes.ts";
 
 type Realm = Window & typeof globalThis;
 
@@ -39,14 +40,7 @@ function dragEvent(win: Realm, type: string, drag: Drag | null, init: MouseEvent
   return e;
 }
 
-function counted(target: EventTarget) {
-  const tally = { added: [] as string[], removed: [] as string[] };
-  const add = target.addEventListener.bind(target);
-  const remove = target.removeEventListener.bind(target);
-  target.addEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, opts?: boolean | AddEventListenerOptions) => { if (ROUTED.has(type)) tally.added.push(type); add(type, fn, opts); };
-  target.removeEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, opts?: boolean | EventListenerOptions) => { if (ROUTED.has(type)) tally.removed.push(type); remove(type, fn, opts); };
-  return tally;
-}
+const typesOf = (entries: readonly { type: string }[]): string[] => entries.map((entry) => entry.type);
 
 function harness(p: ReturnType<typeof page>) {
   const state = { dragging: false, rowOver: false, rowDrop: false };
@@ -218,16 +212,16 @@ test("rows editor: a drop on a script cell inserts there after the scene move de
 
 test("rows editor: dispose removes all eight registrations and stops every route; a remount has one of each", () => {
   const p = page();
-  const rows = counted(p.byId("rows"));
-  const bar = counted(p.byId("bar"));
+  const rows = recordListeners([p.byId("rows")], ROUTED);
+  const bar = recordListeners([p.byId("bar")], ROUTED);
   const h = harness(p);
   const first = h.mount();
-  assert.deepEqual(rows.added, ["click", "mousedown", "input", "keydown", "dragover", "dragleave", "drop"]);
-  assert.deepEqual(bar.added, ["click"]);
+  assert.deepEqual(typesOf(rows.added), ["click", "mousedown", "input", "keydown", "dragover", "dragleave", "drop"]);
+  assert.deepEqual(typesOf(bar.added), ["click"]);
   first.dispose();
   first.dispose();
-  assert.deepEqual(rows.removed, rows.added, "symmetric, and a second dispose does nothing");
-  assert.deepEqual(bar.removed, ["click"]);
+  assert.deepEqual(typesOf(rows.removed), typesOf(rows.added), "symmetric, and a second dispose does nothing");
+  assert.deepEqual(typesOf(bar.removed), ["click"]);
   p.byId("add").dispatchEvent(new p.win.MouseEvent("click", { bubbles: true }));
   p.byId("acell").dispatchEvent(dragEvent(p.win, "drop", { types: ["text/plain"], text: "x" }));
   assert.deepEqual(h.calls, [], "nothing reacts after dispose");

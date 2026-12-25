@@ -4,13 +4,12 @@ import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
-import { productionReaders } from "../../../src/bootstrap/document-ports.ts";
-import { cellOf } from "../../../src/bootstrap/richtext.ts";
 import { STRETCH_SETTLE_MS, renderRundown, rundownLayout, startRundown } from "../../../src/features/rundown/rundown.ts";
 import { rundownTicks } from "../../../src/features/rundown/ticks.ts";
 import { createRowDrag } from "../../../src/application/editing/row-drag.ts";
 import type { RundownPorts } from "../../../src/features/rundown/ports.ts";
-import { fakeActions, fakeDocument, fakePreferenceChanges } from "../fakes.ts";
+import { fakeDocument } from "../fakes.ts";
+import { fakeRundownPorts } from "./support.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 
 Object.assign(globalThis, { requestAnimationFrame: () => 1, cancelAnimationFrame: () => {} });
@@ -21,16 +20,7 @@ function setup(t: TestContext, doc: ValidatedDocument, rowDrag: RundownPorts["ro
   let width = 333;
   Object.defineProperty(document.querySelector(".rundown-track"), "clientWidth", { configurable: true, get: () => width });
   const source = fakeDocument(doc);
-  const ports: RundownPorts = {
-    document: source.document,
-    text: { cellOf, productionReaders, cacheSeal: ((value: unknown) => value) as RundownPorts["text"]["cacheSeal"] },
-    rowDrag,
-    cells: { moveRow: () => {} },
-    actions: fakeActions().actions,
-    minimized: { rundownMin: () => false, setRundownMin: () => {} },
-    changes: fakePreferenceChanges().changes
-  };
-  const owner = startRundown(ports);
+  const owner = startRundown(fakeRundownPorts(source.document, { rowDrag }));
   t.after(() => { owner.dispose(); });
   renderRundown();
   const resize = (next: number): void => { width = next; renderRundown(); };

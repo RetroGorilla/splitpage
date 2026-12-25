@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
+import type { TestContext } from "node:test";
 import { jsdomWindow } from "./editing/jsdom.mjs";
 
 export type Registration = readonly [target: string, event: string, phase?: "C" | "B", passive?: boolean];
@@ -31,6 +32,19 @@ export function heldTimers(window: Window, delay: number) {
     advance(): void { const jobs = [...pending.values()]; pending.clear(); jobs.forEach((job) => job()); },
     dispose(): void { window.setTimeout = set; window.clearTimeout = clear; }
   };
+}
+
+export function installViewGlobals(t: TestContext, h: Pick<ReturnType<typeof viewHarness>, "window" | "document">, escape: (value: string) => string): void {
+  const original = Object.getOwnPropertyDescriptors(globalThis);
+  Object.assign(globalThis, { window: h.window, document: h.document, CSS: { escape } });
+  t.after(() => {
+    for (const key of ["window", "document", "CSS"] as const) {
+      const descriptor = original[key];
+      if (descriptor) Object.defineProperty(globalThis, key, descriptor);
+      else Reflect.deleteProperty(globalThis, key);
+    }
+    h.window.close();
+  });
 }
 
 export function viewHarness() {

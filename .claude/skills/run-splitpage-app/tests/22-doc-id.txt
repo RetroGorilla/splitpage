@@ -16,20 +16,18 @@
 
 open
 
-eval (function(){window.F = window.__splitpageFormats; window.D = window.__desktopTest; return !!(F && D && D.makeHandle && D.makeFakeBackend && typeof F.reassignDocId === 'function');})()
-expect true
+expect (function(){window.F = window.__splitpageFormats; window.D = window.__desktopTest; return !!(F && D && D.makeHandle && D.makeFakeBackend && typeof F.reassignDocId === 'function');})()
 
 # ---- boot mints a valid id ------------------------------------------------
 expect /^d[0-9a-f]{32}$/.test(F.docId())
 expect JSON.parse(document.getElementById('state-data').textContent).docId === undefined
-expect !document.getElementById('btn-save').classList.contains('is-dirty')
+expect document.getElementById('btn-save').dataset.dirty === 'false'
 expect !F.writtenOut()
 
 # ---- reassignDocId (orchestrator overrides.md #1) -------------------------
 # Runs on the fresh boot doc, while it is provably not dirty, so "it never
 # writes the user's file" is actually checked, not assumed.
-eval (function(){window.__rBefore = F.state().docId; window.__rEvBefore = F.docIdEvents().length; window.__rToastBefore = document.querySelectorAll('.toast.warn.is-sticky').length; return !document.getElementById('btn-save').classList.contains('is-dirty');})()
-expect true
+expect (function(){window.__rBefore = F.state().docId; window.__rEvBefore = F.docIdEvents().length; window.__rToastBefore = document.querySelectorAll('.toast.warn.is-sticky').length; return document.getElementById('btn-save').dataset.dirty === 'false';})()
 
 # an invalid toId is refused
 eval (function(){window.__r1 = F.reassignDocId('not-an-id', {fromId: window.__rBefore, otherTitle: 'Other Script'}); return window.__r1;})()
@@ -53,7 +51,7 @@ eval (function(){window.__rNew = 'd'+'7'.repeat(32); window.__r4 = F.reassignDoc
 expect window.__r4 === true
 expect F.state().docId === window.__rNew
 expect !F.writtenOut()
-expect !document.getElementById('btn-save').classList.contains('is-dirty')
+expect document.getElementById('btn-save').dataset.dirty === 'false'
 eval (function(){var evs = F.docIdEvents(); window.__rLastEv = evs[evs.length-1]; return evs.length;})()
 expect F.docIdEvents().length === window.__rEvBefore + 1
 expect window.__rLastEv.type === 'copy'
@@ -64,8 +62,7 @@ expect document.querySelectorAll('.toast.warn.is-sticky').length === window.__rT
 # ---- Save As through the fake backend: forks only once the id is out ------
 # reassignDocId above just reset docIdWrittenOut to false, so this document's
 # id has never left the page yet — the same setup as a fresh Save As.
-eval (function(){window.fakeA = D.makeFakeBackend(); D.setBackend(window.fakeA); window.__idBeforeSaveAs = F.state().docId; return !F.writtenOut();})()
-expect true
+expect (function(){window.fakeA = D.makeFakeBackend(); D.setBackend(window.fakeA); window.__idBeforeSaveAs = F.state().docId; return !F.writtenOut();})()
 eval (async function(){ await F.save({saveAs: true}); return true; })()
 expect F.writtenOut()
 expect F.state().docId === window.__idBeforeSaveAs
@@ -140,8 +137,7 @@ expect window.__raceLastEv.to !== window.__raceIdB
 expect window.fakeF._text(window.__raceCopy).indexOf(window.__raceLastEv.to) !== -1
 expect window.fakeF._text(window.__raceFileB).indexOf(window.__raceIdB) !== -1
 
-eval (function(){ D.restoreBackend(); return !window.splitpageDesktop; })()
-expect true
+expect (function(){ D.restoreBackend(); return !window.splitpageDesktop; })()
 
 # ---- typing adds no identity event -----------------------------------------
 eval (function(){window.__typeIdBefore = F.docId(); window.__typeEvBefore = F.docIdEvents().length; return true;})()
@@ -191,16 +187,13 @@ eval (function(){F.openFile(new File([window.__legSp],'legacy1.splitpage')); ret
 wait F.docFile().kind === 'splitpage'
 eval (function(){window.__legSpId1 = F.docId(); return window.__legSpId1;})()
 expect /^d[0-9a-f]{32}$/.test(window.__legSpId1)
-expect !document.getElementById('btn-save').classList.contains('is-dirty')
-eval (function(){F.openFile(new File([window.__legSp],'legacy2.splitpage')); return true;})()
-wait F.docFile().kind === 'splitpage'
+expect document.getElementById('btn-save').dataset.dirty === 'false'
+expect F.openFile(new File([window.__legSp],'legacy2.splitpage')).then(function(ok){ return ok === true; })
 expect F.docId() === window.__legSpId1
 
 # a one-character change in the file gives a different derived id
-eval (function(){var raw = JSON.parse(window.__legSp); raw.title = raw.title + 'X'; window.__legSp2 = JSON.stringify(raw); return window.__legSp2 !== window.__legSp;})()
-expect true
-eval (function(){F.openFile(new File([window.__legSp2],'legacy3.splitpage')); return true;})()
-wait F.docFile().kind === 'splitpage'
+expect (function(){var raw = JSON.parse(window.__legSp); raw.title = raw.title + 'X'; window.__legSp2 = JSON.stringify(raw); return window.__legSp2 !== window.__legSp;})()
+expect F.openFile(new File([window.__legSp2],'legacy3.splitpage')).then(function(ok){ return ok === true; })
 expect F.docId() !== window.__legSpId1
 expect /^d[0-9a-f]{32}$/.test(F.docId())
 
@@ -209,26 +202,21 @@ expect /^d[0-9a-f]{32}$/.test(F.docId())
 # adds it fresh, after every field the seed already had), so it may have no
 # trailing comma of its own — then it is the line ABOVE it that needs its
 # comma removed instead, or the JSON is left with an illegal trailing comma.
-eval (function(){var mdRaw = F.buildMarkdown(); var withTrailingComma = mdRaw.replace(/\n\s*"docId":\s*"[^"]*",/, ''); window.__legMd = (withTrailingComma !== mdRaw) ? withTrailingComma : mdRaw.replace(/,(\s*\n\s*)"docId":\s*"[^"]*"/, '$1'); return window.__legMd.indexOf('"docId"') === -1;})()
-expect true
+expect (function(){var mdRaw = F.buildMarkdown(); var withTrailingComma = mdRaw.replace(/\n\s*"docId":\s*"[^"]*",/, ''); window.__legMd = (withTrailingComma !== mdRaw) ? withTrailingComma : mdRaw.replace(/,(\s*\n\s*)"docId":\s*"[^"]*"/, '$1'); return window.__legMd.indexOf('"docId"') === -1;})()
 expect F.parseMarkdown(window.__legMd) !== null
-eval (function(){F.openFile(new File([window.__legMd],'legacy.md')); return true;})()
+expect F.openFile(new File([window.__legMd],'legacy.md')).then(function(ok){ return ok === true; })
 wait F.docFile().kind === 'md'
 eval (function(){window.__legMdId1 = F.docId(); return window.__legMdId1;})()
 expect /^d[0-9a-f]{32}$/.test(window.__legMdId1)
 
 # editing only the human-readable table (outside the data block) keeps it
-eval (function(){window.__legMdTableEdited = window.__legMd.replace(/^(\| 01 \|.*)\| (todo|ready|shot) \|$/m, function(m, head, st){ return head + 'edited only in the table | ' + st + ' |'; }); return window.__legMdTableEdited !== window.__legMd;})()
-expect true
-eval (function(){F.openFile(new File([window.__legMdTableEdited],'legacy-table-edit.md')); return true;})()
-wait F.docFile().kind === 'md'
+expect (function(){window.__legMdTableEdited = window.__legMd.replace(/^(\| 01 \|.*)\| (todo|ready|shot) \|$/m, function(m, head, st){ return head + 'edited only in the table | ' + st + ' |'; }); return window.__legMdTableEdited !== window.__legMd;})()
+expect F.openFile(new File([window.__legMdTableEdited],'legacy-table-edit.md')).then(function(ok){ return ok === true; })
 expect F.docId() === window.__legMdId1
 
 # editing the data block changes it
-eval (function(){window.__legMdBlockEdited = window.__legMd.replace('"wordsPerMinute"', '"wordsPerMinuteX"'); return window.__legMdBlockEdited !== window.__legMd;})()
-expect true
-eval (function(){F.openFile(new File([window.__legMdBlockEdited],'legacy-block-edit.md')); return true;})()
-wait F.docFile().kind === 'md'
+expect (function(){window.__legMdBlockEdited = window.__legMd.replace('"wordsPerMinute"', '"wordsPerMinuteX"'); return window.__legMdBlockEdited !== window.__legMd;})()
+expect F.openFile(new File([window.__legMdBlockEdited],'legacy-block-edit.md')).then(function(ok){ return ok === true; })
 expect F.docId() !== window.__legMdId1
 
 # ---- adoptRestoredState keeps the id, whatever the snapshot carries -------
@@ -238,10 +226,9 @@ expect F.docId() === window.__arBefore
 expect F.state().title.indexOf('(restored)') !== -1
 
 # ---- the fake-channel reassignment: a duplicate claim makes this tab lose -
-eval (function(){window.__dupSrc = F.buildMarkdown(); F.openFile(new File([window.__dupSrc],'dup-test.md')); return true;})()
+expect (function(){window.__dupSrc = F.buildMarkdown(); return F.openFile(new File([window.__dupSrc],'dup-test.md')).then(function(ok){ return ok === true; });})()
 wait F.docFile().kind === 'md'
-eval (function(){window.__dupId = F.docId(); window.__sentMsgs = []; window.__fakeCh = {postMessage:function(m){window.__sentMsgs.push(m);}, onmessage:null, close:function(){}}; window.__ch = F.initDocIdentityChannel(function(){return window.__fakeCh;}); return window.__ch === window.__fakeCh;})()
-expect true
+expect (function(){window.__dupId = F.docId(); window.__sentMsgs = []; window.__fakeCh = {postMessage:function(m){window.__sentMsgs.push(m);}, onmessage:null, close:function(){}}; window.__ch = F.initDocIdentityChannel(function(){return window.__fakeCh;}); return window.__ch === window.__fakeCh;})()
 expect window.__sentMsgs.length === 1
 expect window.__sentMsgs[0].type === 'claim'
 expect window.__sentMsgs[0].docId === window.__dupId
@@ -249,7 +236,7 @@ expect window.__sentMsgs[0].home.indexOf('file:') === 0
 eval (function(){window.__dupToastBefore = document.querySelectorAll('.toast.warn.is-sticky').length; window.__myHome = window.__sentMsgs[0].home; window.__theirAt = window.__sentMsgs[0].at - 5000; window.__fakeCh.onmessage({data:{type:'claim', docId:window.__dupId, home:'file:other-copy.md', at:window.__theirAt, nonce:'deadbeefdeadbeefdeadbeefdeadbeef', title:'Other Copy'}}); return true;})()
 expect F.docId() !== window.__dupId
 expect F.docId() === F.deriveDocId('splitpage-dup', window.__dupId + '\n' + window.__myHome)
-expect !document.getElementById('btn-save').classList.contains('is-dirty')
+expect document.getElementById('btn-save').dataset.dirty === 'false'
 expect document.querySelectorAll('.toast.warn.is-sticky').length === window.__dupToastBefore + 1
 eval (function(){var toasts = document.querySelectorAll('.toast.warn.is-sticky'); window.__dupToastText = toasts[toasts.length-1].textContent; return window.__dupToastText;})()
 expect window.__dupToastText.indexOf('Other Copy') !== -1

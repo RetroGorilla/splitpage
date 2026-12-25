@@ -3,11 +3,9 @@ import { test } from "node:test";
 import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { migrateRows } from "../../../src/core/migrate.ts";
-import { productionReaders } from "../../../src/bootstrap/document-ports.ts";
-import { cellOf } from "../../../src/bootstrap/richtext.ts";
 import { renderRundown, startRundown } from "../../../src/features/rundown/rundown.ts";
-import type { RundownPorts } from "../../../src/features/rundown/ports.ts";
-import { fakeActions, fakeDocument, fakePreferenceChanges } from "../fakes.ts";
+import { fakeDocument } from "../fakes.ts";
+import { fakeRundownPorts } from "./support.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 
 const FAMILY = "\u{1F468}‍\u{1F469}‍\u{1F467}";
@@ -17,16 +15,7 @@ function snippetsOf(t: TestContext, audio: readonly string[]): string[] {
   const track = document.querySelector<HTMLElement>(".rundown-track") as HTMLElement;
   Object.defineProperty(track, "clientWidth", { configurable: true, get: () => 800 });
   const doc = migrateRows({ rows: audio.map((text, i) => ({ id: "s" + i, audioText: text })) }, fakeMigration().ports);
-  const ports: RundownPorts = {
-    document: fakeDocument(doc).document,
-    text: { cellOf, productionReaders, cacheSeal: ((value: unknown) => value) as RundownPorts["text"]["cacheSeal"] },
-    rowDrag: { dragging: () => null, end: () => {} },
-    cells: { moveRow: () => {} },
-    actions: fakeActions().actions,
-    minimized: { rundownMin: () => false, setRundownMin: () => {} },
-    changes: fakePreferenceChanges().changes
-  };
-  const owner = startRundown(ports);
+  const owner = startRundown(fakeRundownPorts(fakeDocument(doc).document));
   t.after(() => { owner.dispose(); });
   renderRundown();
   return [...document.querySelectorAll(".rd-block")].map((block) => block.querySelector(".rd-snip")?.textContent ?? "");

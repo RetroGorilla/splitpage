@@ -8,7 +8,7 @@ _*.html
 *.splitpage.html
 
 # Session hand-off notes — per-session scratch, not project documentation.
-# The durable equivalents are README.md, docs/help.md, docs/RELEASING.md, docs/HANDOFF.md.
+# The durable equivalents are README.md, docs/help.md, docs/RELEASING.md, docs/architecture/.
 .claude/handoff/
 
 # OS / editor noise

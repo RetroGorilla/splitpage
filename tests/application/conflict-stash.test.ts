@@ -3,19 +3,10 @@ import assert from "node:assert/strict";
 import { createConflictStash } from "../../src/application/recovery/conflict-stash.ts";
 import { MAY_EDIT } from "./plan-views.ts";
 import type { KeyValueStorage, StashedWork } from "../../src/application/recovery/conflict-stash.ts";
+import { memoryStorage } from "./memory-storage.ts";
 
 const SHA = "a".repeat(64);
 const OTHER_SHA = "b".repeat(64);
-
-function memoryStorage(): KeyValueStorage & { readonly items: Map<string, string> } {
-  const items = new Map<string, string>();
-  return {
-    items: items,
-    getItem: function (key: string): string | null { return items.has(key) ? items.get(key) as string : null; },
-    setItem: function (key: string, value: string): void { items.set(key, value); },
-    removeItem: function (key: string): void { items.delete(key); }
-  };
-}
 
 function failingStorage(): KeyValueStorage {
   const fail = function (): never { throw new Error("storage is off"); };
