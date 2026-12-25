@@ -82,16 +82,16 @@ test("a merge that refuses stashed work leaves the loaded document as the answer
 test("shared document merge refuses planning, applying and reporting before document, migration, history, undo, autosave, banner or toast ports", async () => {
   const calls: unknown[][] = [];
   const unused = recorder(calls);
-  const ports: DocumentMergePorts<unknown> = {
+  const ports: DocumentMergePorts = {
     capability: SHARED, entryCapability: SHARED, states: unused("states"), entry: unused("entry"), isDocument: unused("validate"), cells: unused("cells"), snapshot: unused("snapshot"),
     current: unused("current"), adopt: unused("adopt"), documentId: unused("id"), noteHistoryFrom: unused("history"), armUndo: unused("undo"),
-    setBase: unused("base"), capture: unused("capture"), stillOwns: unused("owns"),
+    setBase: unused("base"),
     view: { banner: unused("banner"), absorbed: unused("absorbed"), autoSave: unused("autosave"), toast: unused("toast") }
   };
   const merge = createDocumentMerge(ports);
   const doc = document();
   assert.throws(() => merge.states(null, doc, doc), { message: MERGE_REASON });
-  for (const options of [undefined, null, { theirs: doc, mine: doc }, { theirs: doc, unchanged: true }, { theirs: doc, mergeOnly: true }, { theirs: doc, mine: doc, awaitUndoPoint: true }]) {
+  for (const options of [undefined, null, { theirs: doc, mine: doc }, { theirs: doc, unchanged: true }, { theirs: doc, mergeOnly: true }]) {
     assert.deepEqual(await merge.apply(options), { state: null, result: null, snapshot: null, reason: MERGE_REASON });
   }
   merge.report({ merged: doc, conflicts: [], stats: { rowsFromMe: 1, rowsFromThem: 0, rowsAddedByMe: 0, rowsAddedByThem: 0 } });

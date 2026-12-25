@@ -54,8 +54,6 @@ export function sessionMergePorts(): SessionMergePorts {
     documentId: (...args) => sessionMergeOwner().sessionMergePorts().documentId(...args),
     noteHistoryFrom: (...args) => sessionMergeOwner().sessionMergePorts().noteHistoryFrom(...args),
     armUndo: (...args) => sessionMergeOwner().sessionMergePorts().armUndo(...args),
-    setBase: (...args) => sessionMergeOwner().sessionMergePorts().setBase(...args),
-    capture: (...args) => sessionMergeOwner().sessionMergePorts().capture(...args),
-    stillOwns: (...args) => sessionMergeOwner().sessionMergePorts().stillOwns(...args)
+    setBase: (...args) => sessionMergeOwner().sessionMergePorts().setBase(...args)
   };
 }
