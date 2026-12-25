@@ -5,17 +5,16 @@ import { trackGlobalListeners } from "./_global-listener-inventory.mjs";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
-import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
 import { adoptReplacement, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
-import { enterSharedSession, forceLeaveSharedSession, leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
+import { forceLeaveSharedSession, leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
 import { undoOwner } from "../bootstrap/wiring/undo.ts";
 import { currentWhoList } from "../bootstrap/wiring/who-list.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { posToDom } from "../features/common/cell-dom.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
-import { nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
+import { enterNativeShared, nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -105,12 +104,7 @@ async function openShared(order, visualText = "") {
   const writer = writerControls();
   writer.openWriter();
   const ports = { ...fixture.ports, commandRefused: sharedCommandRefusalNotice(notices) };
-  let native;
-  assert.deepEqual(await enterSharedSession(ports, (doc, failed) => {
-    const opened = openNativeEditor(ports, doc, failed);
-    native = opened.native;
-    return opened.backend;
-  }), { ok: true });
+  const native = await enterNativeShared(ports);
   writer.closeWriter();
   const peer = openNativeSession({ kind: "state", state: native.encodeState() }, { actor: "Peer" });
   const packets = [];

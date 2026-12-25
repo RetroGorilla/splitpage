@@ -5,7 +5,7 @@ import { after, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { menuItem } from "./_row-menu.mjs";
-import { adoptReplacement, liveSession, onSessionChange, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { adoptReplacement, liveSession, onSessionChange } from "../bootstrap/wiring/session-owner.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { focusMemory } from "../bootstrap/wiring/editor-owners.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
@@ -17,14 +17,13 @@ import { NativeScriptReader } from "../adapters/collab/native/reader.ts";
 import { bytesForSync } from "../adapters/storage/02c-blobs.ts";
 import { scriptCellOf, sanitizeHtml } from "../bootstrap/richtext.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
-import { enterSharedSession, forceLeaveSharedSession } from "../bootstrap/wiring/shared-session.ts";
+import { enterSharedSession } from "../bootstrap/wiring/shared-session.ts";
 import { bindNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
-import { nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
+import { leaveToStandby, nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 import { Doc, encodeStateAsUpdate } from "yjs";
 import { breakUndoGroup } from "../bootstrap/wiring/undo.ts";
 import { mountNativeSharedInput } from "../bootstrap/wiring/native-shared-input.ts";
-import { createSessionCapabilities } from "../application/session/capabilities.ts";
 import { appActions } from "../bootstrap/wiring/ports/actions.ts";
 import { documentReader } from "../bootstrap/wiring/ports/document.ts";
 import { selectBeats } from "../features/clipboard/beat-select.ts";
@@ -48,10 +47,7 @@ const peer = (index = 0) => hook.read().peer.rows[index].audioText;
 const flushed = () => delay(55);
 
 function cleanSession() {
-  if (!sharedSession() || hook.leave().ok) return;
-  forceLeaveSharedSession();
-  const allowed = () => ({ allowed: true });
-  adoptReplacement(migrateRows({ title: "Standby", rows: [] }), createSessionCapabilities("standalone", { edit: allowed, comment: allowed }));
+  leaveToStandby(() => hook.leave());
 }
 
 function beforeInput(target, inputType, data, extra = {}) {

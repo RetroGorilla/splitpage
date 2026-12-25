@@ -1,29 +1,22 @@
 import type { SharingOwnershipPorts, OwnershipActionResult } from "../../features/collaboration/ports.ts";
 import type { TransferOffer } from "../../../shared/collaboration-ownership.ts";
 import { retainedSharingControls } from "./retained-shared-script.ts";
-import { rememberedAccountScope } from "./share-capability.ts";
-import { relayOriginAllowed } from "./relay-address.ts";
+import { allowedAccountScope } from "./share-capability.ts";
 import { relayAccountsPort } from "./ports/relay-accounts.ts";
 import { documentReader } from "./ports/document.ts";
 import { sharedEntry } from "./shared-entry.ts";
 import { captureDocumentOpeningLifetime } from "./transition-owners.ts";
 import { sharedSession } from "./session-owner.ts";
 
-function rememberedScope() {
-  const scope = rememberedAccountScope();
-  const origin = scope && URL.parse(scope.address)?.origin;
-  return scope && origin && relayOriginAllowed(origin) ? { origin, deployment: scope.deployment } : null;
-}
-
 export function sharingOwnershipPorts(): SharingOwnershipPorts {
   const account = relayAccountsPort();
   const unavailable = { reason: "unavailable" } as const;
   const accepted = "accepted" as const;
   return {
-    accountScopeAvailable: () => !!rememberedScope() && !!account,
+    accountScopeAvailable: () => !!allowedAccountScope() && !!account,
     async read(people) {
       const active = retainedSharingControls()?.ownership;
-      const scope = active ?? rememberedScope();
+      const scope = active ?? allowedAccountScope();
       const claimed = people?.members.some(member => member.level === "owner");
       const owner = active?.owner;
       const title = documentReader.current()?.title ?? "";
@@ -43,7 +36,7 @@ export function sharingOwnershipPorts(): SharingOwnershipPorts {
     },
     async change(action): Promise<OwnershipActionResult> {
       const active = retainedSharingControls()?.ownership;
-      const scope = active ?? rememberedScope();
+      const scope = active ?? allowedAccountScope();
       const [kind, value] = action;
       if (kind === "restore-permission") {
         if (!active?.owner) return unavailable;

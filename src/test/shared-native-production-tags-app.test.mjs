@@ -11,12 +11,11 @@ import { replaceText, setMark } from "../core/text/edits.ts";
 import { toHtml } from "../core/text/html.ts";
 import { namedTagId } from "../core/text/runs.ts";
 import { scriptCellOf } from "../bootstrap/richtext.ts";
-import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
 import { sharedRecordCommands } from "../bootstrap/wiring/ports/shared-commands.ts";
 import { adoptReplacement, currentDocument } from "../bootstrap/wiring/session-owner.ts";
-import { enterSharedSession, forceLeaveSharedSession } from "../bootstrap/wiring/shared-session.ts";
+import { forceLeaveSharedSession } from "../bootstrap/wiring/shared-session.ts";
 import { undoOwner } from "../bootstrap/wiring/undo.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { posToDom, readSelection } from "../features/common/cell-dom.ts";
@@ -26,7 +25,7 @@ import { closeFindBar, findQueryChanged, openBulkTag, openFindBar, pickBulkTagCa
 import { tagFieldOccurrences } from "../features/tags/production-tags.ts";
 import { nativeJoinOf, writeNativeSeparator } from "../adapters/collab/native/join-separators.ts";
 import { tagPickMemory } from "../features/tags/plain-tags.ts";
-import { nativeEntrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
+import { enterNativeShared, nativeEntrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 
 window.Element.prototype.scrollIntoView = () => {};
 window.Range.prototype.getClientRects = () => [];
@@ -50,12 +49,7 @@ async function start(t, visualText, extra = {}, legacy = false) {
   adoptScript(visualText, extra);
   undoOwner().flush();
   writerControls().openWriter();
-  let native;
-  assert.deepEqual(await enterSharedSession(ports, (doc, failed) => {
-    const opened = openNativeEditor(ports, doc, failed, legacy ? legacyNativeState(doc) : undefined);
-    native = opened.native;
-    return opened.backend;
-  }), { ok: true });
+  const native = await enterNativeShared(ports, legacy ? legacyNativeState : undefined);
   writerControls().closeWriter();
   const peer = openNativeSession({ kind: "state", state: native.encodeState() }, { actor: "Peer" });
   t.after(() => { peer.close(); forceLeaveSharedSession(); assert.deepEqual(errors, []); });

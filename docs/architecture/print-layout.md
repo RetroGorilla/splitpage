@@ -407,9 +407,7 @@ refuses a print-only kind; its other callers, import write-back and "save a
 separate copy", only ask for an imported file's own kind (`.docx`, `.md`,
 `.txt`, `.csv`). The export dialog's `printWorkflow` still reads the desktop
 presence, for wording only: the browser says "Print dialog · choose Save as
-PDF", the desktop shows the file name it saves. The unshown-character
-diagnostic (`ExportDiagnostics.unshownCharacters`) stays in the registry and
-`buildFileData`, but no built-in exporter reports it any more.
+PDF", the desktop shows the file name it saves.
 
 Adam approved the AQ-44 test inventory on 2026-10-31: 43 cases deleted with
 replacement coverage, 49 deleted because they no longer apply, three mixed
