@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { open, need, put, type, headerSays, ctrlS, hook, pressEnter, elsewhere, click, find, redrawn, box, SHARED, FIELDS, nextTurn, saveNow, byX, panelX, shotOf, tagOf, production, peerSet, scriptShotName, PEER_NAMES } from "./_open-boxes.mjs";
+import { open, openWithClock, need, put, type, headerSays, ctrlS, hook, pressEnter, elsewhere, click, find, redrawn, box, SHARED, FIELDS, nextTurn, saveNow, byX, panelX, shotOf, tagOf, production, peerSet, scriptShotName, PEER_NAMES } from "./_open-boxes.mjs";
 import { productionFootage } from "../bootstrap/wiring/broll.ts";
 import { unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { currentDocument, sharedRecoverySession } from "../bootstrap/wiring/session-owner.ts";
@@ -27,7 +27,7 @@ const ALSO_STORED = [
 for (const c of ALSO_STORED) for (const refused of [false, true]) for (const [where, go] of [["still in the box", () => {}], ["out of the box", c.leave],
   ["in a closed panel", () => { elsewhere.focus(); c.close(); }]]) if (refused || where !== "in a closed panel") {
   test(`words ${refused ? "a shared script refused from" : "typed in"} ${c.name} that a co-writer stored too are not written over a later change, with the writer ${where}`, async t => {
-    const opened = await open(t, SHARED);
+    const opened = await openWithClock(t, SHARED);
     c.show();
     put(need(c.box));
     const release = refused ? sharedRecoverySession().hold("test-hold") : () => {};
@@ -60,7 +60,7 @@ for (const c of ALSO_STORED) for (const refused of [false, true]) for (const [wh
 
 for (const c of [...PEER_NAMES, ...FIELDS.filter(field => !field.live)]) for (const typed of c.named ? ["", "Zed"] : ["Zed"]) {
   test(`${c.name} ${typed ? "holding words a co-writer stored too" : "that nobody typed in"} never writes over a co-writer's next words`, async t => {
-    const opened = await open(t, SHARED);
+    const opened = await openWithClock(t, SHARED);
     const store = async text => { c.peer(text); await nextTurn(); await redrawn(); };
     await c.show();
     put(need(c.box));

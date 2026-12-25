@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ENGINES, open, need, type, settle, find, press, redrawn, chosenVersion, eraseTo, shotOf, tagOf, twins, HELD_PLACES, leaveRefused, SHOTS, ITEMS } from "./_open-boxes.mjs";
+import { ENGINES, openWithClock, need, type, settle, find, press, redrawn, chosenVersion, eraseTo, shotOf, tagOf, twins, HELD_PLACES, leaveRefused, SHOTS, ITEMS } from "./_open-boxes.mjs";
 import { historyPanelControls } from "../bootstrap/wiring/history-panel.ts";
 import { openBoxNames, writeOpenBoxes } from "../bootstrap/wiring/ports/open-boxes.ts";
 import { notifiedUndo } from "../bootstrap/wiring/ports/editing.ts";
@@ -50,7 +50,7 @@ const HELD_ENDS = [
 for (const engine of ENGINES) for (const place of HELD_PLACES) {
   for (const [how, end, removed] of HELD_ENDS) if (engine.shared || !how.includes("co-writer")) {
     test(`a name refused in ${place.name} and ${how} stops no restore, in ${engine.name}`, async t => {
-      const opened = await open(t, engine, heldNames()), [thing] = place.things;
+      const opened = await openWithClock(t, engine, heldNames()), [thing] = place.things;
       const offered = t.mock.method(notices, "showAction", () => {});
       if (!engine.shared) await chosenVersion();
       await leaveRefused(place, thing);
@@ -73,7 +73,7 @@ for (const engine of ENGINES) for (const place of HELD_PLACES) {
     });
   }
   test(`two names refused in ${place.name} both wait and can both be reached, in ${engine.name}`, async t => {
-    await open(t, engine, heldNames());
+    await openWithClock(t, engine, heldNames());
     if (!engine.shared) await chosenVersion();
     for (const thing of place.things) await leaveRefused(place, thing);
     historyPanelControls().openHistoryPanel();
@@ -92,7 +92,7 @@ for (const engine of ENGINES) for (const place of HELD_PLACES) {
 }
 
 for (const engine of ENGINES) test(`an item with a refused name that is deleted, put back, refused again and deleted again gives its name both times, in ${engine.name}`, async t => {
-  await open(t, engine, heldNames());
+  await openWithClock(t, engine, heldNames());
   const offered = t.mock.method(notices, "showAction", () => {}), copied = t.mock.method(clipboard, "copyText", async () => true);
   const [place] = HELD_PLACES, [thing, other] = ITEMS;
   for (const typed of ["Lens", "LENS"]) {

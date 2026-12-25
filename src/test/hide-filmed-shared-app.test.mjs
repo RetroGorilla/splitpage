@@ -2,11 +2,10 @@ import { legacyNativeState } from "./_legacy-native-state.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { enterPeerTyping, written } from "./_peer-typing.mjs";
-import { SHOT_HIDE_GRACE_MS } from "../application/shot-hiding.ts";
+import { filmedClock } from "./_hide-filmed.mjs";
 import { setHideShotBeats } from "../bootstrap/wiring/hide-shot.ts";
 import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
 
-const settled = () => new Promise(done => { setTimeout(done, SHOT_HIDE_GRACE_MS + 200); });
 const shown = () => [...document.querySelectorAll("#rows > .row, #rows > .hidden-shot-strip")].map(el =>
   el.classList.contains("row") ? el.dataset.id : "[" + el.dataset.ids + "]").join(" ");
 
@@ -19,6 +18,7 @@ async function filmed(f, id) {
 
 test("Hide filmed, shared: a co-writer marking the beat you type in Filmed does not collapse it until you leave", async t => {
   const f = await enterPeerTyping(t, "Split", [["r1", "one"], ["r2", "two"], ["r3", "three"]]);
+  const settled = filmedClock(t.mock.timers);
   setHideShotBeats(true);
   t.after(() => { setHideShotBeats(false); });
   f.place("r2", 3);
@@ -39,6 +39,7 @@ test("Hide filmed, shared: a co-writer marking the beat you type in Filmed does 
 
 test("Hide filmed, shared: a beat marked Filmed by a co-writer collapses after you leave it, with no other change", async t => {
   const f = await enterPeerTyping(t, "Split", [["r1", "one"], ["r2", "two"]]);
+  const settled = filmedClock(t.mock.timers);
   setHideShotBeats(true);
   t.after(() => { setHideShotBeats(false); });
   f.place("r1", 1);
@@ -54,6 +55,7 @@ test("Hide filmed, shared: a beat marked Filmed by a co-writer collapses after y
 test("Hide filmed, shared: a join, yours or a co-writer's, that takes the beat you type in keeps the beat it went into open", async t => {
   for (const mine of [true, false]) await t.test(mine ? "yours" : "a co-writer's", async t => {
     const f = await enterPeerTyping(t, "Split", [["r1", "one"], ["r2", "two"], ["r3", "three"]]);
+    const settled = filmedClock(t.mock.timers);
     setHideShotBeats(true);
     t.after(() => { setHideShotBeats(false); });
     f.place("r2", mine ? 0 : 1);
@@ -94,6 +96,7 @@ test("Hide filmed, shared: a co-writer joining your beat into one that is alread
 for (const [format, stored] of [["Format 4", undefined], ["an earlier format", legacyNativeState]]) {
   test("Hide filmed, shared, " + format + ": undo and redo open the hidden beat they put the caret in", async t => {
     const f = await enterPeerTyping(t, "Split", [["r1", "one"], ["r2", "two"], ["r3", "three"]], stored);
+    const settled = filmedClock(t.mock.timers);
     const press = direction => { sharedUndoRoute().replay(direction); };
     setHideShotBeats(true);
     t.after(() => { setHideShotBeats(false); });
