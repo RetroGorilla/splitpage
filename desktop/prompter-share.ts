@@ -55,7 +55,6 @@ const MAX_SCRIPT_BYTES = 64 * 1024 * 1024;
 
 const SHAREABLE_EXTENSIONS = [".splitpage", ".md", ".html", ".htm"];
 
-const TOKEN_RE = /^[0-9a-f]{64}$/;
 const SCRIPT_PATH_RE = /^\/prompter-script\/([0-9a-f]{64})$/;
 const VOICE_PATH_RE = /^\/prompter-voice\/([0-9a-f]{64})$/;
 const MICROPHONES_PATH_RE = /^\/prompter-voice\/([0-9a-f]{64})\/microphones$/;
@@ -434,14 +433,11 @@ function createPrompterShare(options?: DesktopPrompterShareOptions) {
   };
 }
 
-export type { createPrompterShare, isShareableName, MAX_SCRIPT_BYTES, PREFERRED_PORT, SHARE_TTL_MS, TOKEN_RE, VOICE_START_TIMEOUT_MS };
+export type { createPrompterShare, isShareableName, MAX_SCRIPT_BYTES, VOICE_START_TIMEOUT_MS };
 
 module.exports = {
   createPrompterShare,
   isShareableName,
   MAX_SCRIPT_BYTES,
-  PREFERRED_PORT,
-  SHARE_TTL_MS,
-  TOKEN_RE,
   VOICE_START_TIMEOUT_MS
 };

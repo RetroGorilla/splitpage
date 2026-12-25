@@ -215,12 +215,9 @@ export interface DesktopWireHistoryDoc {
 
 export interface DesktopWireUpdateStatus {
   version: string;
-  checkedAt: string | null;
   checking: boolean;
   latest: string | null;
   updateAvailable: boolean;
-  pending: null;
-  justUpdated: null;
   desktop: boolean;
   canInstall: boolean;
   releaseUrl: unknown;
@@ -267,7 +264,7 @@ export interface DesktopWirePathReveal {
   kind: "file" | "dir";
 }
 
-export type DesktopWireTestShellResult = DesktopWireShellState | string | boolean | null | string[] | DesktopWirePathReveal[] |
+export type DesktopWireTestShellResult = string | boolean | null | string[] | DesktopWirePathReveal[] |
   { browser: string; url: string }[] | { window: number; reason: string }[] | { label: string; enabled: boolean }[] |
   { windows: { windowId: string; activeTabId: string | null; tabs: { tabId: string; title: string; dirty: boolean; pristine: boolean; path: unknown }[] }[] } |
   { listening: boolean; port: number | null; shares: string[]; voiceStreams?: number } |

@@ -10,7 +10,6 @@ const commentFree = [
   "src/adapters/**",
   "src/features/**",
   "src/bootstrap/**",
-  "src/legacy/**",
   "collab-server/**",
   "tests/**"
 ];
@@ -47,14 +46,6 @@ export default [
   },
 
   {
-    files: ["src/features/**/*.js", "src/adapters/**/*.js", "src/bootstrap/**/*.js"],
-    languageOptions: {
-      sourceType: "module",
-      globals: globals.browser
-    }
-  },
-
-  {
     files: ["src/features/find/find.ts", "src/features/common/find-dom.ts"],
     rules: { "no-control-regex": "off" }
   },
@@ -64,21 +55,6 @@ export default [
     languageOptions: {
       sourceType: "module",
       globals: { ...globals.node, ...globals.browser }
-    }
-  },
-
-  {
-    files: ["shared/**/*.js"],
-    languageOptions: {
-      sourceType: "module"
-    }
-  },
-
-  {
-    files: ["server/**/*.js"],
-    languageOptions: {
-      sourceType: "commonjs",
-      globals: globals.node
     }
   },
 

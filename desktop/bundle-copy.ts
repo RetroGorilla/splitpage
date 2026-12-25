@@ -47,8 +47,6 @@ const COMPARE_CHUNK = 1024 * 1024;
 function createBundleCopier(options: {
   bundleFiles: Pick<typeof VideoEmbed, "bundleFolderOf" | "bundleableName" | "missingFile" | "numberedName" | "openableVideoPath" | "realBundleFolder" |
     "resolveBundledFile" | "samePath">;
-  foldCase?: boolean;
-  pathStyle?: "win32" | "posix";
   progressEveryMs?: number;
   link?: typeof fsp.link;
   openTarget?: (target: string) => Promise<NodeFsPromises.FileHandle>;
@@ -61,8 +59,8 @@ function createBundleCopier(options: {
   const {
     bundleFolderOf, bundleableName, missingFile, numberedName, openableVideoPath, realBundleFolder, resolveBundledFile, samePath
   } = options.bundleFiles;
-  const pathStyle = options.pathStyle || (process.platform === "win32" ? "win32" : "posix");
-  const foldCase = typeof options.foldCase === "boolean" ? options.foldCase : process.platform === "win32";
+  const pathStyle = process.platform === "win32" ? "win32" : "posix";
+  const foldCase = process.platform === "win32";
   const every = typeof options.progressEveryMs === "number" ? options.progressEveryMs : 100;
 
   const linkFile = options.link || fsp.link;

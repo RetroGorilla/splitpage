@@ -90,20 +90,13 @@ function writeStatus(extra) {
   const latest = extra.latest !== undefined ? extra.latest : (previous.latest ?? null);
   const status = {
     ...previous,
-    pending: null,
-    justUpdated: null,
     version,
-    checkedAt: new Date().toISOString(),
     latest,
     updateAvailable: !!latest && !!version && updater
       ? updater.compareVersions(latest, version) > 0
       : false,
-    ...extra,
-    ...(extra.updateAvailable === undefined ? {} : { updateAvailable: extra.updateAvailable })
+    ...extra
   };
-  if (status.latest && version && updater && updater.compareVersions(status.latest, version) <= 0) {
-    status.updateAvailable = false;
-  }
   try { writeFileSync(STATUS_FILE, JSON.stringify(status, null, 2) + "\n"); } catch { }
 }
 
