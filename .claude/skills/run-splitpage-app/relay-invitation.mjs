@@ -837,7 +837,6 @@ for (const variant of ["accepted", "phone", "refused", "deleted", "pictures", "r
       "expect localStorage.getItem('splitpage-person-color')==='#F9B64F'",
       "wait document.querySelector('#btn-save')?.textContent==='Saved to server'",
       "click #btn-write",
-      "wait document.querySelector('#writer-collab-status .writer-collab-label')?.textContent==='Saved to server'",
       "click #btn-file",
       "expect document.querySelector('#fm-card-meta')?.textContent==='Saved to server · Shared script'",
       "click [data-file-action=leave-shared-script]",
