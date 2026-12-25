@@ -22,8 +22,18 @@ export function flattenBraces(glob) {
 
 const nested = glob => /\{[^}]*\{/.test(glob);
 
+function isList(glob) {
+  let depth = 0;
+  for (const c of glob) {
+    if (c === "{") depth++;
+    else if (c === "}") depth--;
+    else if (depth === 0 && /[\s,]/.test(c)) return true;
+  }
+  return false;
+}
+
 export function helpSearch(input) {
-  if (typeof input.glob !== "string" || !nested(input.glob) || /\s/.test(input.glob)) return null;
+  if (typeof input.glob !== "string" || !nested(input.glob) || isList(input.glob)) return null;
   const not = input.glob.startsWith("!") ? "!" : "";
   const flat = flattenBraces(input.glob.slice(not.length));
   return flat.length > 1 ? { updatedInput: { ...input, glob: `${not}{${flat.join(",")}}` } } : null;

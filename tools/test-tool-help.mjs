@@ -13,6 +13,7 @@ eq("a flat glob is left alone", grep("*.{ts,mjs}"), null);
 eq("two flat groups are left alone", grep("{a,b}/*.{ts,mjs}"), null);
 eq("a leading ! stays outside the braces", grep("!{docs/{a,b}.md,src/**}").updatedInput.glob, "!{docs/a.md,docs/b.md,src/**}");
 eq("a list of globs with spaces is left alone", grep("*.md {src/{a,b}/*.ts,x}"), null);
+eq("a list of globs with commas is left alone", [grep("!src/**,{docs/{a,b}/*.md,x}"), grep("{src/{a,b}/*.ts,x},!y")], [null, null]);
 eq("a brace that never closes is left as it is", flattenBraces("{a,{b}"), ["{a,{b}"]);
 
 console.log("\nbig reads:\n");
