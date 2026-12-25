@@ -474,6 +474,16 @@ them, and prints how many ran in each group.
 | `desktop` | `desktop/test/*.test.mjs` | `node --test-timeout=60000 <file>`, one at a time | always |
 | `tools` | `tools/test-*.mjs` | `node <file>`, one at a time | always |
 
+The `node --test` groups start each test process with `tools/test-loader.mjs`,
+which only saves loading time. It serves `jsdom` from one file instead of about
+900, and it resolves a relative import of an existing `.ts` or `.mjs` file
+without Node's further disk lookups. Everything else goes to Node's own
+resolver. `tools/bundle-jsdom.mjs` builds that file from the installed jsdom at
+the start of every run, with no source changes except the path of its
+synchronous-request worker, and stops if jsdom no longer looks that worker up
+the same way. `tools/test-test-loader.mjs` compares the loader with plain Node.
+Running one test file directly with `node <file>` uses the installed jsdom.
+
 A file named like a test that no group runs (`src/test/x.test.ts`,
 `server/x.test.mjs`) fails the run, as does a file two groups claim.
 

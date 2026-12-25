@@ -4,6 +4,7 @@ import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { REPO, listRepoFiles } from "./source-scan.mjs";
 import { discover, runTests, parseArgs, assignShards, unweightedFiles, nodeVersionWarning, unsupportedNodeError, testConcurrency, SETS } from "./run-tests.mjs";
+import { testLoaderArgs } from "./bundle-jsdom.mjs";
 import { typecheck, CONFIGS } from "./typecheck.mjs";
 import { check, eq, finish, skipped, tempRepo } from "./checks.mjs";
 
@@ -160,7 +161,7 @@ check("an unknown flag is a usage error", Boolean(parseArgs(["--changed"]).error
   };
 
   const one = focusedRun(["src/test/b"]);
-  eq("only the matching file runs", one.calls, [["--test", "--test-reporter=spec", "--test-reporter-destination=stdout", `--test-reporter=${new URL("./timing-reporter.mjs", import.meta.url).href}`, "--test-reporter-destination=stdout", "src/test/b.test.mjs"]]);
+  eq("only the matching file runs", one.calls, [["--test", ...testLoaderArgs(), "--test-reporter=spec", "--test-reporter-destination=stdout", `--test-reporter=${new URL("./timing-reporter.mjs", import.meta.url).href}`, "--test-reporter-destination=stdout", "src/test/b.test.mjs"]]);
   eq("and the run passes", one.code, 0);
   check("the whole discovery is still printed", one.out.includes("discovered frontend: 2 files") && one.out.includes("  tools/test-y.mjs"), one.out);
   check("the selected scope is printed", one.out.includes("focused run: --only src/test/b selects 1 of 5 discovered test files in unit, desktop, tools"), one.out);
@@ -171,7 +172,7 @@ check("an unknown flag is a usage error", Boolean(parseArgs(["--changed"]).error
   eq("a Windows path selects the same files", windows.calls, [["tools/test-x.mjs"], ["tools/test-y.mjs"]]);
 
   const several = focusedRun(["a.test", "d.test"]);
-  eq("several --only values select their union", several.calls, [["--test", "--test-reporter=spec", "--test-reporter-destination=stdout", `--test-reporter=${new URL("./timing-reporter.mjs", import.meta.url).href}`, "--test-reporter-destination=stdout", "src/test/a.test.mjs"], ["--test-timeout=60000", "desktop/test/d.test.mjs"]]);
+  eq("several --only values select their union", several.calls, [["--test", ...testLoaderArgs(), "--test-reporter=spec", "--test-reporter-destination=stdout", `--test-reporter=${new URL("./timing-reporter.mjs", import.meta.url).href}`, "--test-reporter-destination=stdout", "src/test/a.test.mjs"], ["--test-timeout=60000", "desktop/test/d.test.mjs"]]);
 
   const halfWrong = focusedRun(["a.test", "no-such-test"]);
   eq("one path that matches nothing fails the run beside one that does", [halfWrong.code, halfWrong.calls.length], [2, 0]);

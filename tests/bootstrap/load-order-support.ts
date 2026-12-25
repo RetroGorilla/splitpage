@@ -15,7 +15,8 @@ export const NOTHING_STARTED = { session: false, saves: false, recovery: false, 
 const run = promisify(execFile);
 
 export async function loadAlone(target: string): Promise<LoadReport> {
-  const { stdout } = await run(process.execPath, [join(REPO, "src/test/_load-order-probe.mjs"), target], { cwd: REPO, maxBuffer: 1 << 24 });
+  const loader = process.execArgv.filter((arg) => arg.startsWith("--import=")).slice(0, 1);
+  const { stdout } = await run(process.execPath, [...loader, join(REPO, "src/test/_load-order-probe.mjs"), target], { cwd: REPO, maxBuffer: 1 << 24 });
   return JSON.parse(stdout.trim().split("\n").pop() ?? "") as LoadReport;
 }
 

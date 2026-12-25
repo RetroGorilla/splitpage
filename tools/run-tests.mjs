@@ -4,6 +4,7 @@ import { availableParallelism, freemem } from "node:os";
 import { join } from "node:path";
 import { REPO, listRepoFiles } from "./source-scan.mjs";
 import { isMain } from "./main-module.mjs";
+import { testLoaderArgs } from "./bundle-jsdom.mjs";
 
 const TS_SOURCE = /\.(?:ts|mts|cts)$/;
 const DECLARATION = /\.d\.(?:ts|mts|cts)$/;
@@ -167,13 +168,13 @@ export function testConcurrency({ env = process.env, cores = availableParallelis
   return Math.max(Math.min(2, cores), Math.min(Math.floor(cores / 2), byMemory));
 }
 
-function runGroup(entry, { repo, node, print, spawn, concurrency }) {
+function runGroup(entry, { repo, node, print, spawn, concurrency, loaderArgs }) {
   const { group } = entry;
   const files = entry.selected;
   if (group.runner === "node-test") {
     const limit = concurrency ? [`--test-concurrency=${concurrency}`] : [];
     print(`\n[${group.name}] node --test ${files.length} files${concurrency ? `, at most ${concurrency} at once` : ""}`);
-    const r = spawn(node, ["--test", ...limit, "--test-reporter=spec", "--test-reporter-destination=stdout", `--test-reporter=${new URL("./timing-reporter.mjs", import.meta.url).href}`, "--test-reporter-destination=stdout", ...files], { cwd: repo, stdio: "inherit" });
+    const r = spawn(node, ["--test", ...limit, ...loaderArgs(), "--test-reporter=spec", "--test-reporter-destination=stdout", `--test-reporter=${new URL("./timing-reporter.mjs", import.meta.url).href}`, "--test-reporter-destination=stdout", ...files], { cwd: repo, stdio: "inherit" });
     return { executed: files.length, ok: r.status === 0, status: r.status ?? r.signal ?? r.error?.message };
   }
   let executed = 0;
@@ -204,7 +205,8 @@ export function runTests({
   shard = null,
   env = process.env,
   nodeError = null,
-  concurrency = null
+  concurrency = null,
+  loaderArgs = testLoaderArgs
 } = {}) {
   if (shard !== null && (!validShard(shard) || only.length)) {
     printError("run-tests: --shard needs an index/total with 1 <= index <= total and cannot be combined with --only");
@@ -276,7 +278,7 @@ export function runTests({
     const extra = focused || shard ? ` (${e.files.length} discovered)` : "";
     if (e.files.length === 0) { summary.push(`${e.group.name}: no files`); continue; }
     if (e.selected.length === 0) { summary.push(`${e.group.name}: none selected${extra}`); continue; }
-    const r = runGroup(e, { repo, node, print, spawn, concurrency });
+    const r = runGroup(e, { repo, node, print, spawn, concurrency, loaderArgs });
     summary.push(`${e.group.name}: ${r.executed} of ${e.selected.length} ${focused || shard ? "selected " : ""}files executed${extra}, ${r.ok ? "passed" : "FAILED"}`);
     if (!r.ok || r.executed !== e.selected.length) failed = true;
   }
