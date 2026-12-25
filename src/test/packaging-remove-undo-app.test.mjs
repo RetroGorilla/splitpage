@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { bootApp, closeApp } from "./_app-boot.mjs";
+import { bootApp, closeApp, until } from "./_app-boot.mjs";
 import { openSoloDocument, testOnBothEditors } from "./_m4-solo.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { adoptReplacement, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
@@ -18,11 +18,6 @@ const hook = window.__sharedTest;
 const find = selector => document.querySelector(selector);
 const all = selector => [...document.querySelectorAll(selector)];
 const OWN = "Something else has changed since — Ctrl+Z undoes one step at a time.";
-
-async function until(predicate, message) {
-  for (let turn = 0; turn < 200 && !predicate(); turn++) await new Promise(resolve => setTimeout(resolve, 5));
-  assert.ok(predicate(), message);
-}
 
 const image = letter => ({ sha256: letter.repeat(64), mime: "image/png", bytes: 3, width: 1, height: 1 });
 const script = () => migrateRows({ title: "Removals", rows: [{ id: "r1", audioText: "Hello", visualText: "Look" }], packaging: {

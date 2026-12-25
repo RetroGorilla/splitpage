@@ -2,6 +2,7 @@ import "./_dom.mjs";
 import { getEditorName } from "../bootstrap/wiring/preferences-owner.ts";
 import "fake-indexeddb/auto";
 import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
 import { checksumText } from "../../shared/text.ts";
 import { startupReady } from "../application/startup-signal.ts";
 import { currentDocument, projectedSession, onDocumentReplaced } from "../bootstrap/wiring/session-owner.ts";
@@ -55,6 +56,24 @@ export const SEED_TEXT = read("../seed-state.json");
 
 function stateDataText(html) {
   return new window.DOMParser().parseFromString(html, "text/html").getElementById("state-data").textContent;
+}
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+// why: a limit at or over the 2 s autosave pause lets autosave meet a wait that a broken immediate save should fail
+export async function until(check, what = check, ms = 1000) {
+  const end = performance.now() + ms;
+  for (;;) {
+    const value = check();
+    if (value) return value;
+    if (performance.now() >= end) assert.fail("Timed out waiting for " + what);
+    await sleep(1);
+  }
+}
+
+export async function untilSettled(check) {
+  await until(check, check, 3000);
+  await sleep(50);
 }
 
 export async function bootApp(stateData, opts) {
