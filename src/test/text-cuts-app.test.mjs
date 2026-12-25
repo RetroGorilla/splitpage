@@ -29,8 +29,6 @@ const { loadTestDocument } = await import("./_document.mjs");
 
 after(closeApp);
 
-if (!window.Element.prototype.scrollIntoView) window.Element.prototype.scrollIntoView = function () {};
-
 const GRIN = String.fromCodePoint(0x1F600);
 const FAMILY = String.fromCodePoint(0x1F468, 0x200D, 0x1F469, 0x200D, 0x1F467);
 const FLAG = String.fromCodePoint(0x1F1F3, 0x1F1F4);

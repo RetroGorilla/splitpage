@@ -9,10 +9,7 @@ import { getEditorName, preferences } from "../bootstrap/wiring/preferences-owne
 import { render } from "../features/rows/render.ts";
 import { openCommentComposer, openCommentsPanel, renderComments, setCommentAssignee } from "../features/comments/comments.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const el = id => document.getElementById(id);

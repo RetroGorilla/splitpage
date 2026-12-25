@@ -12,10 +12,7 @@ import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
 import { parseSplitpageFile } from "../adapters/formats/splitpage-file.ts";
 import { captureExportDocument } from "../bootstrap/wiring/export-capture.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const cellOf = (field, rowId = "r1") => {

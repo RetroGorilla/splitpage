@@ -5,11 +5,7 @@ import { openSolo, splitCell, textOf, typeAt } from "./_solo-format4.mjs";
 import { soloUndo } from "./_solo-undo.mjs";
 import { undoOwner, undoPorts } from "../bootstrap/wiring/undo.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-window.Range.prototype.getClientRects = () => [];
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const source = () => ({ title: "Solo", rows: [{ id: "r1", audioText: "Hello", visualText: "" }, { id: "r2", audioText: "There", visualText: "" }] });

@@ -15,13 +15,9 @@ import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { domToPos } from "../features/common/cell-dom.ts";
 import { cellSelection, setCellSelection } from "../features/common/cell-selection.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-window.Range.prototype.getClientRects = () => [];
 window.Range.prototype.getBoundingClientRect = () => ({ left: 0, right: 4, top: 0, bottom: 10, width: 4, height: 10 });
 window.scrollTo = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const shared = window.__sharedTest;

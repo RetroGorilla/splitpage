@@ -16,10 +16,7 @@ import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { posToDom, readSelection } from "../features/common/cell-dom.ts";
 import { armDeleteTag, bulkAddPerson, openGearPanel, openProductionPanel, renderProduction, saveTagRename, setTagStatus } from "../features/tags/panels.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 after(() => { setSoloFormat4Enabled(null); });
 

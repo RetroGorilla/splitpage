@@ -7,8 +7,6 @@ import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { saveChanges, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { caretAt, clip, input, lastText, pressKey as key, selectAll, typeChar } from "./_cell-dom.mjs";
 
-window.Element.prototype.scrollBy = function () {};
-window.Element.prototype.scrollIntoView = function () {};
 await bootApp();
 
 const { migrateRows } = await import("../bootstrap/document-ports.ts");

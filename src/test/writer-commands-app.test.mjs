@@ -7,8 +7,6 @@ import { confirmSavedNow, unsavedChanges } from "../bootstrap/wiring/save-owners
 import { click, pressKey as key } from "./_cell-dom.mjs";
 import { throughSession as exactEdit } from "./_through-session.mjs";
 
-window.Element.prototype.scrollBy = function () {};
-window.Element.prototype.scrollIntoView = function () {};
 await bootApp();
 
 const { migrateRows } = await import("../bootstrap/document-ports.ts");

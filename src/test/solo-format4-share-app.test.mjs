@@ -11,10 +11,7 @@ import { bootApp, closeApp, until } from "./_app-boot.mjs";
 import { openSolo, splitCell, typeAt } from "./_solo-format4.mjs";
 
 globalThis.SPLITPAGE_COLLAB_UI = true;
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(() => { delete globalThis.SPLITPAGE_COLLAB_UI; closeApp(); });
 
 async function share(t, typeWords) {
