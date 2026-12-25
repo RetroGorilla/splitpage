@@ -107,7 +107,6 @@ export interface DesktopPort extends HistoryDesktopPort {
   readonly installUpdate: DesktopCall<"splitpage:update-install">;
   readonly onUpdateStatus: (cb: Listener<DesktopIpcReceiveArgs<"splitpage:update-status">[0]> | null) => void;
   readonly openPrompterInBrowser: DesktopCall<"splitpage:prompter-open-in-browser">;
-  readonly openPrompterInChromium: DesktopCall<"splitpage:prompter-open-in-chromium">;
   readonly voiceStatus: DesktopCall<"splitpage:voice-status">;
   readonly voiceStart: DesktopCall<"splitpage:voice-start">;
   readonly voiceMicrophones: DesktopCall<"splitpage:voice-microphones">;
@@ -141,7 +140,7 @@ export const DESKTOP_PORT_MEMBERS = [
   "bundleVideoFile", "moveVideoFile", "planCreateBundle", "bundlePath", "onBundleCarry", "cancelBundle", "openBundledFile", "planBundleSave", "chooseBundleSave",
   "planBundleExport", "exportBundle", "videoThumbnail",
   "getUpdateStatus", "checkForUpdate", "downloadUpdate", "installUpdate", "onUpdateStatus",
-  "openPrompterInBrowser", "openPrompterInChromium",
+  "openPrompterInBrowser",
   "voiceStatus", "voiceStart", "voiceMicrophones", "voiceStop", "onVoiceEvent"
 ] as const satisfies readonly DesktopMember[];
 

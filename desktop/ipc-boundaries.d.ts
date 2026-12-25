@@ -11,6 +11,7 @@ import type {
 import type { createDraftStore } from "./drafts.ts";
 import type { createHistoryStore } from "../shared/history-store.ts";
 import type * as importHistoryPolicy from "../shared/history-policy.ts";
+import type { sniffImageMime as importSniffImageMime } from "../shared/blob-policy.ts";
 import type { openableVideoPath } from "../shared/video-embed.ts";
 import type { createBundleJobs } from "./bundle-jobs.ts";
 import type { BundleMoveGrant } from "./bundle-copy.ts";
@@ -131,7 +132,7 @@ export interface DesktopShellIpcDependencies extends Pick<DesktopMainCommon, "ta
   checkForUpdate: () => Promise<void>;
   downloadUpdate: () => Promise<DesktopIpcResult<"splitpage:update-download">>;
   runUpdateInstaller: () => Promise<DesktopIpcResult<"splitpage:update-install">>;
-  openPrompterInBrowser: (tab: DesktopMainTab | null, options?: { chromium: boolean }) => Promise<DesktopIpcResult<"splitpage:prompter-open-in-browser">>;
+  openPrompterInBrowser: (tab: DesktopMainTab | null) =>Promise<DesktopIpcResult<"splitpage:prompter-open-in-browser">>;
   voiceHelperInstance: ReturnType<typeof createVoiceComposition>["voiceHelperInstance"];
 }
 
@@ -144,6 +145,7 @@ export interface DesktopHistoryBlobIpcDependencies {
   historyWireMeta: <M extends DesktopWireHistoryMeta | null | undefined>(meta: M) => M extends DesktopWireHistoryMeta ? DesktopWireHistoryMeta : M;
   blobStore: () => ReturnType<typeof createBlobStore> | null;
   historyPolicy: Pick<typeof importHistoryPolicy, "HISTORY_OLDER_KEY" | "HISTORY_SNAP_ID_RE" | "historyUtf8Length" | "sanitizeHistoryMeta">;
+  sniffImageMime: typeof importSniffImageMime;
   DOC_ID_RE: RegExp;
 }
 
@@ -163,7 +165,6 @@ export interface DesktopTestModeIpcDependencies extends Pick<DesktopMainCommon, 
   createTabWindow: (options: object) => DesktopMainWindow;
   liveWindows: () => DesktopMainWindow[];
   testExternalOpens: string[];
-  testChromiumLaunches: { browser: string; url: string }[];
   testVideoOpens: string[];
   windowReveals: () => { window: number; reason: string }[];
   prompterShare: ReturnType<typeof createVoiceComposition>["prompterShare"];

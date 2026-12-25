@@ -7940,66 +7940,6 @@ async function caseTeleprompterVoiceRelay(target, fixturesDir) {
   }
 }
 
-async function chromiumLaunches(cdp) {
-  return (await shell(cdp, "chromiumLaunches", {})) || [];
-}
-
-async function caseTeleprompterPresentInChromium(target, fixturesDir) {
-  const tag = target.name + " teleprompter: present in chromium";
-  const fixturePath = writeFixture(fixturesDir, "prompter-chromium.splitpage", "Prompter — chromium",
-    [["Wide shot", "The first line the reader says out loud."]]);
-  let app = null;
-  try {
-    app = await launchApp(target, {
-      label: "prompter-chromium",
-      fixtures: [fixturePath],
-      env: {
-        SPLITPAGE_TEST_CHROMIUM: "edge",
-        SPLITPAGE_TEST_VOICE_HELPER: path.join(__dirname, "fake-voice-helper.mjs")
-      }
-    });
-    const cdp = app.cdp;
-    await waitForRows(cdp, 20000);
-    await poll(cdp, "(window.__splitpageFormats.state()||{}).title === " + JSON.stringify("Prompter — chromium"), 20000);
-    const arity = await evalPage(cdp, "typeof window.splitpageDesktop.openPrompterInChromium === 'function' && window.splitpageDesktop.openPrompterInChromium.length");
-    record(tag + ": the bridge has openPrompterInChromium() and it takes no argument", arity === 0, "length=" + arity);
-
-    const offered = await evalPage(cdp, "!document.getElementById('menu-present-chromium') && !document.querySelector('[data-cmd=\"prompter-open-in-chromium\"]')");
-    record(tag + ": the page offers no separate Chromium entry", offered === true, String(offered));
-    const answer = await evalPage(cdp, "window.splitpageDesktop.openPrompterInChromium()");
-    record(tag + ": the bridge answers ok and names the browser", !!answer && answer.ok === true && answer.browser === "Microsoft Edge", JSON.stringify(answer));
-    const launched = await pollNode(async () => { const l = await chromiumLaunches(cdp); return l.length ? l : null; }, 15000).catch(() => null);
-    record(tag + ": main starts the Chromium browser it found, once", !!launched && launched.length === 1 && launched[0].browser === "edge", JSON.stringify(launched));
-    const m = launched && PROMPTER_URL_RE.exec(launched[0].url);
-    record(tag + ": on the same loopback prompter URL, with no voice relay", !!m, launched ? launched[0].url : "");
-    if (m) {
-      const script = await fetchJson(`http://127.0.0.1:${m[1]}/prompter-script/${m[2]}`).catch(() => null);
-      record(tag + ": the script is served for it", !!script && script.status === 200 && script.body.text === fs.readFileSync(fixturePath, "utf8"),
-        script ? "status=" + script.status : "no answer");
-    }
-    const opens = await externalOpens(cdp);
-    record(tag + ": the default browser is not asked", opens.length === 0, JSON.stringify(opens));
-  } finally {
-    if (app) { await teardown(app, tag); rmrf(app.userDataDir); }
-  }
-
-  app = null;
-  try {
-    app = await launchApp(target, { label: "prompter-chromium-none", fixtures: [fixturePath], env: { SPLITPAGE_TEST_CHROMIUM: "none" } });
-    const cdp = app.cdp;
-    await waitForRows(cdp, 20000);
-    await poll(cdp, "(window.__splitpageFormats.state()||{}).title === " + JSON.stringify("Prompter — chromium"), 20000);
-    const none = await evalPage(cdp, "window.splitpageDesktop.openPrompterInChromium()");
-    record(tag + ": with none installed the bridge refuses with NO_CHROMIUM", !!none && none.ok === false && none.code === "NO_CHROMIUM", JSON.stringify(none));
-    record(tag + ": ... nothing is started", (await chromiumLaunches(cdp)).length === 0);
-    record(tag + ": ... nor handed to the default browser", (await externalOpens(cdp)).length === 0);
-    const status = await shell(cdp, "prompterShareStatus", {});
-    record(tag + ": ... and nothing is shared", !!status && status.listening === false && status.shares.length === 0, JSON.stringify(status));
-  } finally {
-    if (app) { await teardown(app, tag + " (none)"); rmrf(app.userDataDir); }
-  }
-}
-
 async function caseWindowCloseCanary() {
   const tag = "src window.close() canary";
   const srcDir = path.join(DESKTOP_DIR, "..", "src");
@@ -8152,7 +8092,6 @@ async function runTargetSuite(target, groupFilter, shard) {
     ["teleprompter: open in browser (file, save-first, share lifetime)", () => caseTeleprompterOpenInBrowserFile(target, fixturesDir)],
     ["teleprompter: Follow My Voice on desktop (fake listener)", () => caseTeleprompterVoiceDesktop(target, fixturesDir)],
     ["teleprompter: voice relay to Present in Browser (fake listener)", () => caseTeleprompterVoiceRelay(target, fixturesDir)],
-    ["teleprompter: present in chromium (Use Chromium Speech Recognition)", () => caseTeleprompterPresentInChromium(target, fixturesDir)],
     ["window.close() canary (src grep)", () => caseWindowCloseCanary(), hookFree]
   ];
   hookFreeRun = !!target.hookFree;

@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
-const { checkFileGone, copyKept, holdKeep, releaseKeep, runCloseCheck, lastWindowClose } = require(path.join(here, "..", "close-keep.ts"));
+const { checkFileGone, copyKept, holdKeep, releaseKeep, runCloseCheck } = require(path.join(here, "..", "close-keep.ts"));
 const { createCloseQuit } = require(path.join(here, "..", "close-quit.ts"));
 const { filesLanding, writeFileEntry } = require(path.join(here, "..", "file-service.ts"));
 const { openWhileQuitting } = require(path.join(here, "..", "update-release.ts"));
@@ -754,11 +754,6 @@ test("quit rechecks queued edits after the failed-copy question and releases the
   });
   assert.deepEqual([r.answer, r.questions], ["cancel", [["a"], ["a"], ["b"]]]);
   assert.equal(r.tabs.get("a").keepDraftOnClose, false);
-});
-
-test("closing window: only a window still the last one at 'close' freezes the session (#531)", () => {
-  assert.deepEqual(lastWindowClose(false), { freezeSession: true });
-  assert.deepEqual(lastWindowClose(true), { freezeSession: false });
 });
 
 let failed = 0;

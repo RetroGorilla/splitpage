@@ -30,12 +30,9 @@ type FakeExtras = Pick<DesktopPort, "listRecents"> & {
   _thumbCalls?: [string, string][];
   _thumbAnswer?: Awaited<ReturnType<DesktopPort["videoThumbnail"]>>;
   _prompterCalls?: number;
-  _chromiumCalls?: number;
   _lastDocState?: unknown;
   _prompterDocState?: unknown;
-  _chromiumDocState?: unknown;
   _prompterAnswer?: NonNullable<Awaited<ReturnType<DesktopPort["openPrompterInBrowser"]>>>;
-  _chromiumAnswer?: NonNullable<Awaited<ReturnType<DesktopPort["openPrompterInChromium"]>>>;
 };
 
 type MutablePort<K extends keyof DesktopPort> = { -readonly [P in K]?: DesktopPort[P] };
@@ -247,11 +244,6 @@ export function makeFakeDesktopBackend(opts?: FakeOptions) {
       this._prompterCalls = (this._prompterCalls || 0) + 1;
       this._prompterDocState = this._lastDocState || null;
       return Promise.resolve(this._prompterAnswer || { ok: true, kind: "file" });
-    },
-    openPrompterInChromium: function () {
-      this._chromiumCalls = (this._chromiumCalls || 0) + 1;
-      this._chromiumDocState = this._lastDocState || null;
-      return Promise.resolve(this._chromiumAnswer || { ok: true, kind: "file", voice: "browser", browser: "Microsoft Edge" });
     },
 
     writeDraft: function (payload: unknown) {

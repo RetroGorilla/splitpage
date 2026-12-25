@@ -427,10 +427,6 @@ if (location.origin === "splitpage://app") {
       return invoke("splitpage:prompter-open-in-browser");
     },
 
-    openPrompterInChromium() {
-      return invoke("splitpage:prompter-open-in-chromium");
-    },
-
     voiceStatus() {
       return invoke("splitpage:voice-status");
     },

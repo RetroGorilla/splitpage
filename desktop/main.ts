@@ -3,7 +3,7 @@
 import type { DesktopNativePath, DesktopNativeFsPromises, DesktopNativeFs } from "./native-inputs.d.ts";
 
 import type { DesktopMainTab, DesktopMainWindow } from "./main-types.d.ts";
-import type { DesktopIpcEvent, DesktopFileIpcDependencies, DesktopShellIpcDependencies, VideoFileGrant } from "./ipc-boundaries.d.ts";
+import type { DesktopIpcEvent, DesktopFileIpcDependencies, DesktopShellIpcDependencies, DesktopHistoryBlobIpcDependencies, VideoFileGrant } from "./ipc-boundaries.d.ts";
 
 import type { DesktopWireHistoryMeta, DesktopWireUpdateStatus, DesktopIpcArgs, DesktopIpcReceiveArgs, DesktopIpcResult } from "../shared/desktop-contract.d.ts";
 
@@ -207,7 +207,6 @@ function consumeTestDialogAnswer() {
 const SKIP_UPDATE_CHECK = process.env.SPLITPAGE_NO_UPDATE_CHECK === "1";
 
 const testExternalOpens: string[] = [];
-const testChromiumLaunches: { browser: string; url: string }[] = [];
 const testVideoOpens: string[] = [];
 const testPathReveals: DesktopShellIpcDependencies["testPathReveals"] = [];
 const videoFileGrants = new Map<string, VideoFileGrant>();
@@ -271,6 +270,7 @@ const { readNativeMembership }: { readNativeMembership: typeof ReadNativeMembers
 const historyPolicy: typeof HistoryPolicy = require(path.join(SHARED_ROOT, "history-policy.ts"));
 const { HISTORY_OLDER_KEY, HISTORY_SNAP_ID_RE } = historyPolicy;
 const { createHistoryStore, projectHistoryBucket }: typeof HistoryStore = require(path.join(SHARED_ROOT, "history-store.ts"));
+const { sniffImageMime }: Pick<DesktopHistoryBlobIpcDependencies, "sniffImageMime"> = require(path.join(SHARED_ROOT, "blob-policy.ts"));
 const {
   DOC_ID_RE, chooseDuplicateLoser, docIdFromSha256Hex, duplicateReplacementInput
 }: typeof DocIdPolicy = require(path.join(SHARED_ROOT, "doc-id-policy.ts"));
@@ -361,7 +361,7 @@ const voice = createVoiceComposition({
   isPackaged: app.isPackaged, appRoot: APP_ROOT, testMode: TEST_MODE, tabs,
   staticAllowlist: STATIC_ALLOWLIST, cspHeader: readAppCsp
 });
-const openPrompterInBrowser = createPrompterBrowser({ tabs, voice, shell, testMode: TEST_MODE, testChromiumLaunches });
+const openPrompterInBrowser = createPrompterBrowser({ tabs, voice, shell, testMode: TEST_MODE });
 
 const closeConfirmedTabViews = new WeakSet<Electron.WebContentsView>();
 const pageFullScreen = createPageFullScreen({ windowsById });
@@ -2549,14 +2549,14 @@ const { registerDocumentIpc } = createDocumentIpc({
 
 const { registerHistoryBlobIpc } = createHistoryBlobIpc({
   historyStore: () => historyStore, historyHolds, historyProtectList, historyWireMeta,
-  blobStore: () => blobStore, historyPolicy, DOC_ID_RE
+  blobStore: () => blobStore, historyPolicy, sniffImageMime, DOC_ID_RE
 });
 
 const { registerTestModeIpc } = createTestModeIpc({
   testMode: TEST_MODE, app, BrowserWindow, Menu, contextMenus, tabOf, tabs, windowsById, requestCloseTab,
   draftStore: () => draftStore, draftsPreviousSession: () => draftsPreviousSession, chooseDuplicateLoser,
   shellStateForWindow, createTab, activateTab, reorderTab, createTabWindow, moveTabToWindow, liveWindows,
-  testExternalOpens, testChromiumLaunches, testVideoOpens, testPathReveals, windowReveals: windowReveal.shown, prompterShare: voice.prompterShare,
+  testExternalOpens, testVideoOpens, testPathReveals, windowReveals: windowReveal.shown, prompterShare: voice.prompterShare,
   voiceHelperInstance: voice.voiceHelperInstance
 });
 

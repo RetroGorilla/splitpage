@@ -17,6 +17,7 @@ import { exportServices } from "../../application/export/services.ts";
 import { legacyMdToHtml, safeImageSrc } from "../../core/document/text-policy.ts";
 import { isDocumentObject } from "../../core/migrate.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
+import { findMarkdownDataBlock } from "../../../shared/video-embed.ts";
 import { missingInlineImages, queuePersist, rowImageDataUrl } from "../storage/02c-blobs.ts";
 import { inlineExportImages } from "./export-assets.ts";
 import { audioDirectionsHtml } from "./audio-import.ts";
@@ -108,25 +109,6 @@ export function buildMarkdownProject(doc: ExportDocument, services: ProjectFileS
   const fence = splitpageDataFence(json);
   return toMarkdownTableDoc(doc) + "\n" + MD_DATA_NOTE + "\n" +
     fence + MD_DATA_INFO + "\n" + json + "\n" + fence + "\n";
-}
-
-function findMarkdownDataBlock(text: unknown): { readonly json: string; readonly before: string } | null {
-  const lines = String(text || "").replace(/\r\n|\r/g, "\n").split("\n");
-  let openAt = -1, fenceLen = 0;
-  for (let i = 0; i < lines.length; i++) {
-    const m = /^(~{3,})\s*splitpage\s*$/.exec(lines[i] ?? "");
-    if (m) { openAt = i; fenceLen = (m[1] ?? "").length; }
-  }
-  if (openAt === -1) return null;
-  const closeRe = new RegExp("^~{" + fenceLen + ",}\\s*$");
-  let closeAt = -1;
-  for (let i = openAt + 1; i < lines.length; i++) {
-    if (closeRe.test(lines[i] ?? "")) { closeAt = i; break; }
-  }
-  return {
-    json: lines.slice(openAt + 1, closeAt === -1 ? lines.length : closeAt).join("\n"),
-    before: lines.slice(0, openAt).join("\n")
-  };
 }
 
 function readMarkdownContents(text: unknown) {

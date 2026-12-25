@@ -470,7 +470,7 @@ tabs**.
   second privileged origin for the title-bar strip, own preload, own
   allowlist, no file/draft/history bridge methods (#43).
 - `preload.js` exposes `window.splitpageDesktop` only on `splitpage://app`;
-  every `ipcMain` handler re-checks the sender frame (`isTrustedSender` /
+  every `ipcMain` handler re-checks the sender frame (`senderOriginOf` and
   `isTrustedTabStripSender` in `ipc-setup.ts`). Renderer never
   sends file paths to main (#34) — main keeps an id → path registry; writes
   are atomic (temp+rename).

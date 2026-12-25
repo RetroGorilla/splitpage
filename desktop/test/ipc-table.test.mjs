@@ -75,7 +75,7 @@ const REGISTERED_BEFORE_SPLIT = [
   "splitpage:bundle-create-plan invoke", "splitpage:bundle-path invoke", "splitpage:bundled-file-open invoke",
   "splitpage:video-thumbnail invoke", "splitpage:update-status invoke",
   "splitpage:update-check invoke", "splitpage:update-download invoke", "splitpage:update-install invoke",
-  "splitpage:prompter-open-in-browser invoke", "splitpage:prompter-open-in-chromium invoke",
+  "splitpage:prompter-open-in-browser invoke",
   "splitpage:voice-status invoke", "splitpage:voice-start invoke", "splitpage:voice-microphones invoke", "splitpage:voice-stop invoke",
   "splitpage:native-replica invoke", "splitpage:set-document-state send", "splitpage:renderer-ready send", "splitpage:route-open invoke",
   "splitpage:draft-write invoke", "splitpage:draft-discard invoke", "splitpage:draft-take invoke",
@@ -393,7 +393,7 @@ test("the relay account channel is app-only and carries a relay scope and typed 
 test("outside test mode, main.ts's real groups register the same pairs in order, minus every test-only channel", () => {
   const seen = registerThroughMain({ testMode: false });
   const expected = [...REGISTERED_BEFORE_SPLIT, ...REGISTERED_AFTER_SPLIT].filter((pair) => !pair.startsWith("splitpage:test-"));
-  assert.equal(expected.length, 73);
+  assert.equal(expected.length, 72);
   assert.deepEqual(seen, expected);
   for (const pair of seen) {
     const [name, direction] = pair.split(" ");
@@ -560,17 +560,6 @@ test("the teleprompter's Open in browser takes no argument, from the app page on
   assert.ok(checkArgs(row.argsSchema, ["http://evil.example/"]), "a URL");
   assert.ok(checkArgs(row.argsSchema, ["C:\\Users\\me\\script.md"]), "a path");
   assert.ok(checkArgs(row.argsSchema, [{ doc: "abc" }]), "a document id");
-  assert.ok(!channelsForOrigin(TABSTRIP_ORIGIN).some((c) => c.name === row.name), "never the tab strip's");
-});
-
-test("Use Chromium Speech Recognition takes no argument, from the app page only", () => {
-  const row = channelFor("splitpage:prompter-open-in-chromium", "invoke");
-  assert.ok(row, "declared");
-  assert.deepEqual([...row.argsSchema], []);
-  assert.deepEqual([...row.allowedOrigins], [APP_ORIGIN]);
-  assert.equal(checkArgs(row.argsSchema, []), null);
-  assert.ok(checkArgs(row.argsSchema, ["C:\\Windows\\System32\\calc.exe"]), "a path");
-  assert.ok(checkArgs(row.argsSchema, ["http://evil.example/"]), "a URL");
   assert.ok(!channelsForOrigin(TABSTRIP_ORIGIN).some((c) => c.name === row.name), "never the tab strip's");
 });
 

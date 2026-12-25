@@ -46,7 +46,6 @@ files:
   - blob-store.ts
   - voice-composition.ts
   - voice-helper.ts
-  - chromium-browsers.ts
   - prompter-browser.ts
   - history-fs-backend.ts
   - history-waiting-list.ts

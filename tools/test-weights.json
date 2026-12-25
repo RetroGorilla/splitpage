@@ -6,7 +6,6 @@
   "desktop/test/bundle-export.test.mjs": 2617,
   "desktop/test/bundle-ipc.test.mjs": 5917,
   "desktop/test/bundle-move.test.mjs": 433,
-  "desktop/test/chromium-browsers.test.mjs": 78,
   "desktop/test/close-keep.test.mjs": 371,
   "desktop/test/crashed-tabs.test.mjs": 83,
   "desktop/test/desktop-handoff.test.mjs": 96,
