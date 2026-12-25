@@ -8,8 +8,6 @@ import {
   cleanMarks,
   cleanText,
   commentIds,
-  defaultTagId,
-  defaultTagOf,
   namedTagId,
   normalizeCell,
   orderedMarks,
@@ -52,11 +50,11 @@ test("marks that are not exactly true, unsafe links, empty ids and junk runs are
   assert.deepEqual(normalizeCell(undefined), []);
 });
 
-test("a tag or comment the document does not know is removed", () => {
-  const known = (id: string) => id === "t_ok" || id === "c_ok";
+test("a comment the document does not know is removed", () => {
+  const known = (id: string) => id === "c_ok";
   assert.deepEqual(
-    normalizeCell([T("a", { tag: "t_gone", cmt: ["c_gone", "c_ok"] }), T("b", { tag: "t_ok", cmt: ["c_gone"] }), B("bs1", "B-roll:", { cmt: ["c_gone"] })],
-      { hasTag: known, hasComment: known }),
+    normalizeCell([T("a", { cmt: ["c_gone", "c_ok"] }), T("b", { tag: "t_ok", cmt: ["c_gone"] }), B("bs1", "B-roll:", { cmt: ["c_gone"] })],
+      { hasComment: known }),
     [T("a", { cmt: ["c_ok"] }), T("b", { tag: "t_ok" }), B("bs1")]
   );
 });
@@ -150,9 +148,9 @@ test("sameCell compares canonical forms", () => {
 
 test("the default tag id names the category and the tag; anything else names no tag", () => {
   assert.equal(namedTagId("prop", "Red mug"), "t:prop:Red mug");
-  assert.equal(defaultTagId("vfx", "Smoke: thick"), "t:vfx:Smoke: thick");
+  assert.equal(namedTagId("vfx", "Smoke: thick"), "t:vfx:Smoke: thick");
   assert.deepEqual(tagNameOf("t:vfx:Smoke: thick"), { cat: "vfx", name: "Smoke: thick" });
-  assert.deepEqual(defaultTagOf("t:cast:A\nB"), { cat: "cast", name: "A\nB" });
+  assert.deepEqual(tagNameOf("t:cast:A\nB"), { cat: "cast", name: "A\nB" });
   for (const id of ["t_abc", "t:Prop:x", "t:prop:", "", null, undefined, 7]) assert.equal(tagNameOf(id), null, String(id));
 });
 

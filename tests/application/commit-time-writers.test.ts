@@ -49,10 +49,6 @@ const WRITERS = {
     family: "attribution", shared: "operation",
     reason: "A command that changes a beat writes who and when (updatedAt, updatedBy). Shared: one scalar `stamp` {at, by} for that beat in the command's list, or the fields of the operation that creates the beat; once per typing group (decided 2026-11-09), built for Writer typing as one stamp per buffered commit. A stamp replaces the stamps its copy has seen."
   },
-  "beat-stamp-read": {
-    family: "attribution", shared: "derivation",
-    reason: "The projection turns the stored `stamp` into updatedAt and updatedBy; of stamps written without seeing each other it shows the later time, then the later name."
-  },
   "undo-stamp": {
     family: "attribution", shared: "not applicable",
     reason: "Solo undo and redo preserve attribution. A new edit folded into an existing entry stamps changed beat fields except paragraphStart. Shared: undo leaves the stamp as it is; the executor leaves stamp scalars out of the undo record (assumed rule 35)."
@@ -60,10 +56,6 @@ const WRITERS = {
   "comment-stamp": {
     family: "attribution", shared: "operation",
     reason: "Who and when on a comment or reply (createdAt, updatedAt, the resolution) are fields of the comment command's own record operations; createdAt is written once with the record. A resolve or reopen is a stamp {at, by, resolution} that replaces the ones its copy has seen (assumed rule 49); neither it nor updatedAt enters the undo record (assumed rule 35)."
-  },
-  "comment-stamp-read": {
-    family: "attribution", shared: "derivation",
-    reason: "The projection shows a comment's stored resolution as resolved, resolvedAt and resolvedBy; of resolutions written without seeing each other it shows the later time, then the later name."
   },
   "save-stamp": {
     family: "attribution", shared: "not applicable",
@@ -241,8 +233,6 @@ const FIELDS: readonly Site[] = [
   ["application/session/session-merge.ts#startSessionMerge", "updatedAt 1, updatedBy 1", "beat-stamp", "local-merge"],
   ["application/transitions/transitions.ts#createTransitions", "docId 2", "document-id"],
   ["bootstrap/wiring/native-shared-comments.ts#createNativeCommentWriter", "anchorId 1, createdAt 2", "record-stated", "comment-stamp"],
-  ["core/collab/projection/fields.ts#projectSharedBeatFields", "updatedAt 1, updatedBy 1", "beat-stamp-read"],
-  ["core/collab/projection/text.ts#projectSharedCommentAnchors", "field 1, rowId 1", "anchor-repair"],
   ["core/document/broll.ts#newBrollShot", "desc 1, name 1, owner 1", "record-stated", "shot-from-line"],
   ["core/document/media.ts#mediaComments", "anchorId 1, createdAt 1, resolvedAt 1, resolvedBy 1, updatedAt 1", "file-entry"],
   ["core/document/packaging.ts#normalizeLayers", "rev 1", "packaging-layer-rev"],
@@ -255,7 +245,7 @@ const FIELDS: readonly Site[] = [
   ["core/merge/rows.ts#conflictComment", "anchorId 1, createdAt 1, updatedAt 1", "local-merge"],
   ["core/merge/rows.ts#mergeComments", "resolvedAt 5, resolvedBy 5", "local-merge"],
   ["core/merge/rows.ts#mergeRows", "paragraphStart 2, updatedAt 1, updatedBy 1", "local-merge"],
-  ["core/migrate.ts#migrateDocument", "docId 3", "file-entry"],
+  ["core/migrate.ts#migrateDocument", "docId 1", "file-entry"],
   ["core/migrate.ts#migrateRows", "anchorId 2, createdAt 2, field 1, paragraphStart 1, resolvedAt 2, resolvedBy 2, rev 1, rowId 2, updatedAt 2, updatedBy 1", "file-entry"],
   ["core/production/broll.ts#applyBrollRecords", "desc 1, name 1", "shot-name-from-line"],
   ["core/production/owners.ts#applyOwnerSync", "owner 2", "owner-from-name"],
@@ -299,7 +289,6 @@ const RECORDS: readonly Site[] = [
   ["application/recovery/competing-threads.ts#keepCompetingThreadText", "replies 1", "local-merge"],
   ["application/recovery/identity-replacement.ts#prepareIdentityReplacement", "comments 1", "local-merge"],
   ["application/session/document-session.ts#anchorPoint", "comments 1", "rollback"],
-  ["core/collab/projection/fields.ts#projectSharedCommentFields", "replies 1", "stored-read"],
   ["core/merge/rows.ts#mergeComments", "replies 2", "local-merge"],
   ["core/merge/shape.ts#listShapedSide", "comments 1", "local-merge"],
   ["core/migrate.ts#migrateRows", "brollShots 3, comments 3, people 3, productionTags 4, replies 2", "file-entry"],
@@ -327,13 +316,10 @@ const COMPUTED: readonly Site[] = [
   ["application/commands/split-join.ts#splitBeatCommand", "rows 2", "stated-write"],
   ["application/editing/undo/history.ts#repointLists", "open 1", "standalone-door"],
   ["application/editing/undo/history.ts#writePlanned", "open 2", "standalone-door"],
-  ["core/collab/projection/fields.ts#projectSharedBeatFields", "open 1", "stored-read"],
-  ["core/collab/projection/fields.ts#projectSharedCommentFields", "open 1", "comment-stamp-read", "stored-read"],
   ["core/collab/projection/fields.ts#projectSharedGalleryFields", "open 2", "stored-read"],
-  ["core/collab/projection/fields.ts#projectSharedGallerySlots", "open 2", "stored-read"],
+  ["core/collab/projection/fields.ts#projectSharedGallerySlots", "open 1", "stored-read"],
   ["core/collab/projection/gallery.ts#projectSharedGroupGallery", "open 2", "stored-read"],
   ["core/collab/projection/joins.ts#projectSharedJoinedFields", "open 1", "stored-read"],
-  ["core/collab/projection/joins.ts#projectSharedSections", "open 1", "stored-read"],
   ["core/collab/projection/packaging.ts#thumbnailOf", "open 2", "stored-read"],
   ["core/document/broll.ts#newBrollShot", "brollShots 1", "record-stated"],
   ["core/text/steps.ts#applyStep", "open 2", "standalone-door"],

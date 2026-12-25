@@ -3,7 +3,7 @@ import { enterSharedDocument } from "../../../core/migrate.ts";
 import type { SessionMergeOwnerPorts } from "../../../application/session/session-merge-ports.ts";
 import { settleSoloInput, projectedSession, sharedSession, heldDocument, holdMergeBase, noteAbsorbedDirty, noteDiskUpdate, noteMerged, noteRecovery } from "../session-owner.ts";
 import { migrateRows, withDocumentPorts } from "../../document-ports.ts";
-import { captureRestore, stillRestoring } from "../recovery-owners.ts";
+import { ownership } from "./saving.ts";
 import { autoSavePolicy, confirmBaseline, saveChanges } from "../save-owners.ts";
 import { mergeUndo } from "../editor-owners.ts";
 import { setHome } from "../location-owner.ts";
@@ -41,7 +41,7 @@ export function sessionMergeOwnerPorts(settleInput: SessionMergeOwnerPorts["sett
     identity: { adoptRestoredState, noteMergedDocId: (previous) => { documentIdentityOwner().noteMergedDocId(previous); } },
     writeOpenBoxes,
     settleInput,
-    recovery: { capture: captureRestore, stillOwns: stillRestoring },
+    recovery: ownership,
     saving: { changes: saveChanges, confirmBaseline },
     autoSave: { dueNow: () => { autoSavePolicy().dueNow(); } },
     location: { setHome },

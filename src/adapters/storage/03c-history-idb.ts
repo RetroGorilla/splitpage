@@ -1,8 +1,7 @@
-import type { HistoryBackendTransaction, HistoryIndex, HistoryIndexRecord } from "./history-backend-types.ts";
-import type { SharedHistoryBucketReader } from "../../../shared/history-store.ts";
+import type { SharedHistoryBucket, SharedHistoryBucketReader, SharedHistoryIndex, SharedHistoryTransaction } from "../../../shared/history-store.ts";
 
 type IdbHistoryError = { name?: string; code?: string | number; cause?: unknown };
-type IdbHistoryRow = HistoryIndexRecord & { bucket: string };
+type IdbHistoryRow = SharedHistoryBucket & { bucket: string };
 
 import { DOC_ID_RE } from "../../../shared/doc-id-policy.ts";
 import { HISTORY_OLDER_KEY } from "../../../shared/history-policy.ts";
@@ -51,7 +50,7 @@ function isBucket(v: unknown) {
 }
 
 function recordOf(row: IdbHistoryRow) {
-  const out = {} as HistoryIndexRecord;
+  const out = {} as SharedHistoryBucket;
   Object.keys(row).forEach(function (k) { if (k !== "bucket") out[k] = row[k]; });
   return out;
 }
@@ -96,8 +95,8 @@ export interface HistoryIdbInspectionAccess {
   readonly transaction: (stores: string[], mode: IDBTransactionMode) => Promise<IDBTransaction>;
   readonly runIn: <T>(tx: IDBTransaction, body: (tx: IDBTransaction) => T | PromiseLike<T>) => Promise<T>;
   readonly request: <T>(req: IDBRequest<T>) => Promise<T>;
-  readonly record: (row: IdbHistoryRow) => HistoryIndexRecord;
-  readonly row: (bucket: string, record: HistoryIndexRecord) => IdbHistoryRow;
+  readonly record: (row: IdbHistoryRow) => SharedHistoryBucket;
+  readonly row: (bucket: string, record: SharedHistoryBucket) => IdbHistoryRow;
 }
 
 export function createIdbHistoryBackend(o?: { indexedDB?: IDBFactory | null; name?: string; before?: (op: "put" | "commit") => void; observe?: (op: "exclusive" | "put" | "commit") => void; extend?: (access: HistoryIdbInspectionAccess) => object }) {
@@ -213,7 +212,7 @@ export function createIdbHistoryBackend(o?: { indexedDB?: IDBFactory | null; nam
     });
   }
 
-  function makeTx(t: IDBTransaction, write: boolean): HistoryBackendTransaction {
+  function makeTx(t: IDBTransaction, write: boolean): SharedHistoryTransaction {
     const index = t.objectStore(INDEX_STORE);
     const bodies = t.objectStore(BODY_STORE);
     let committed = false;
@@ -224,7 +223,7 @@ export function createIdbHistoryBackend(o?: { indexedDB?: IDBFactory | null; nam
     return {
       list: function () {
         return idbReq(index.getAll()).then(function (rows) {
-          const out: HistoryIndex = {};
+          const out: SharedHistoryIndex = {};
           (rows as IdbHistoryRow[] || []).forEach(function (row) { if (row && isBucket(row.bucket)) out[row.bucket] = recordOf(row); });
           return out;
         });
@@ -247,7 +246,7 @@ export function createIdbHistoryBackend(o?: { indexedDB?: IDBFactory | null; nam
           return idbReq(bodies.put({ sha: sha, stateJson: text })).then(noop);
         });
       },
-      commit: function (changes: Parameters<HistoryBackendTransaction["commit"]>[0], dropped: string[]) {
+      commit: function (changes: Parameters<SharedHistoryTransaction["commit"]>[0], dropped: string[]) {
         try {
           mustWrite();
           if (committed) throw codedError("io", "history: commit called twice in one transaction");
@@ -269,7 +268,7 @@ export function createIdbHistoryBackend(o?: { indexedDB?: IDBFactory | null; nam
     };
   }
 
-  function runTx<T>(fn: (tx: HistoryBackendTransaction) => T | PromiseLike<T>, write: boolean) {
+  function runTx<T>(fn: (tx: SharedHistoryTransaction) => T | PromiseLike<T>, write: boolean) {
     const mode: IDBTransactionMode = write && !readOnly ? "readwrite" : "readonly";
     return transaction([INDEX_STORE, BODY_STORE], mode).then(function (t) {
       return runIn(t, function () { return fn(makeTx(t, write)); });
@@ -287,7 +286,7 @@ export function createIdbHistoryBackend(o?: { indexedDB?: IDBFactory | null; nam
     persistent: true,
     get readOnly() { return readOnly; },
 
-    exclusive: function <T>(fn: (tx: HistoryBackendTransaction) => T | PromiseLike<T>, xo?: { write?: boolean }) {
+    exclusive: function <T>(fn: (tx: SharedHistoryTransaction) => T | PromiseLike<T>, xo?: { write?: boolean }) {
       const write = !(xo && xo.write === false);
       observe("exclusive");
       return enqueue(function () { return runTx(fn, write); }).then(null, function (e) { throw historyIdbError(e); });

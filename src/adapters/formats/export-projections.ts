@@ -19,14 +19,13 @@ import {
   tagCategory,
   tagStatus
 } from "../../core/production/looks.ts";
+import { personById } from "../../core/production/records.ts";
 import { formatDuration, formatTimecode, pad2, rowSeconds as rowSecondsIn } from "../../core/production/timing.ts";
 
 export type TableCell = string | number;
 export interface BeatFacts {
-  index: number;
   number: string;
   start: string;
-  startSeconds: number;
   seconds: number;
   read: string;
   readSet: boolean;
@@ -98,15 +97,13 @@ function text(value: unknown): string { return typeof value === "string" ? value
 
 export function beatFacts(doc: ExportDocument, services: ExportServices = exportServices()): BeatFacts[] {
   let at = 0;
-  return (doc.beats || []).map(function (r, i) {
+  return (doc.beats || []).map(function (r) {
     const sec = rowSecondsIn(r, doc.document, services.productionReaders);
     const st = rowStatus(r.status) || rowStatus("todo");
     if (!st) throw new Error("Missing row status");
     const out = {
-      index: i,
       number: doc.numbering.beats[r.id]?.full ?? "",
       start: formatTimecode(at),
-      startSeconds: at,
       seconds: sec,
       read: formatDuration(sec),
       readSet: hasSetLength({ lengthSeconds: r.lengthSeconds }),
@@ -144,14 +141,6 @@ function capturedShotsByProp(doc: ExportDocument): Record<string, string[]> {
   return out;
 }
 
-function capturedPerson(doc: ExportDocument, id: string) {
-  if (!id) return null;
-  for (const person of doc.people) {
-    if (person.id === id) return person;
-  }
-  return null;
-}
-
 export function breakdownRows(doc: ExportDocument, project = false): BreakdownRow[] {
   const out: BreakdownRow[] = [];
   const shotsFor = capturedShotsByProp(doc);
@@ -167,7 +156,7 @@ export function breakdownRows(doc: ExportDocument, project = false): BreakdownRo
         seen[m.rowIndex] = true;
         beats.push(project ? pad2(m.rowIndex + 1) : doc.numbering.beats[m.rowId]?.full ?? "");
       });
-      const owner = capturedPerson(doc, item.owner);
+      const owner = personById({ people: doc.people }, item.owner);
       const st = tagStatus(item.status) || tagStatus("needed");
       if (!st) throw new Error("Missing tag status");
       out.push({

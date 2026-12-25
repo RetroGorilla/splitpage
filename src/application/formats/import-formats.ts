@@ -22,7 +22,7 @@ export interface ImportFormats {
   readonly detect: (text: string) => string | null;
   readonly normalize: (rows: readonly ImportTextRow[] | null, sanitize: (html: string) => string) => ImportedRow[];
   readonly csv: (text: string) => DocumentRow[];
-  readonly docx: (file: { arrayBuffer: () => Promise<ArrayBuffer> }) => Promise<{ title: string | null; rows: ImportedRow[]; looseText: string }>;
+  readonly docx: (file: { arrayBuffer: () => Promise<ArrayBuffer> }) => Promise<{ title: string | null; rows: ImportedRow[] }>;
   readonly anchorBroll: (doc: ValidatedDocument, rows: readonly DocumentRow[]) => number;
   readonly declineBroll: (rows: readonly DocumentRow[]) => void;
 }

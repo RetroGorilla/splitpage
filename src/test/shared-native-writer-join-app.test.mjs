@@ -4,20 +4,16 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import { convertJoinHead } from "../adapters/collab/native/convert-joins.ts";
 import { seed } from "../../tests/adapters/collab/native/restore-harness.ts";
 import { trackGlobalListeners } from "./_global-listener-inventory.mjs";
-import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
+import { agree, caret, enter as enterWriter, root, send, shape as scriptShape, standalone as standaloneWriter }
+  from "./_shared-writer.mjs";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
-import { createSessionCapabilities } from "../application/session/capabilities.ts";
 import { archiveAt } from "../core/document/archive.ts";
 import { beatPos } from "../core/flow/flow.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { sanitizeHtml } from "../bootstrap/richtext.ts";
-import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
-import { notices } from "../bootstrap/wiring/ports/effects.ts";
-import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
-import { adoptReplacement, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
-import { enterSharedSession, forceLeaveSharedSession, leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
+import { currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
-import { nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -53,28 +49,11 @@ const SOURCE = {
     props: [], origin: "script" }]
 };
 
-function shape(doc) {
-  return structuredClone({
-    rows: doc.rows.map(row => {
-      const fields = { ...row };
-      delete fields.updatedAt;
-      delete fields.updatedBy;
-      return fields;
-    }),
-    sections: doc.sections ?? [],
-    comments: doc.comments,
-    productionTags: doc.productionTags,
-    brollShots: doc.brollShots
-  });
-}
+const shape = doc => scriptShape(doc, ["comments", "productionTags", "brollShots"]);
 
 function assertJoined(shared, standalone) {
   assert.deepEqual(standalone.comments.map(comment => comment.rowId), ["r1"]);
   assert.deepEqual(shared, standalone);
-}
-
-function send(from, to) {
-  assert.equal(applyNativePeerUpdate(to, from.encodeState()), true);
 }
 
 function written(result) {
@@ -88,7 +67,6 @@ function keydown(target, key, modifiers = {}) {
   return event.defaultPrevented;
 }
 
-const root = () => document.getElementById("writer-doc");
 const beat = id => {
   const element = document.querySelector(`#writer-doc .wr-beat[data-id="${id}"]`);
   assert.ok(element, "Writer shows " + id);
@@ -99,11 +77,6 @@ function place(id, offset) {
   root().focus();
   writerControls().writerFlowControl().place({ anchor: beatPos(id, offset), head: beatPos(id, offset) });
   document.dispatchEvent(new window.Event("selectionchange"));
-}
-
-function caret() {
-  const range = writerControls().writerFlowControl().selection();
-  return range && [range.anchor.kind, range.anchor.rowId ?? range.anchor.sceneId, range.anchor.offset, range.head.offset];
 }
 
 function menuJoin(id, action) {
@@ -151,68 +124,10 @@ function select(id, anchor, head) {
   document.dispatchEvent(new window.Event("selectionchange"));
 }
 
-function standalone(source, run) {
-  const writer = writerControls();
-  writer.closeWriter();
-  adoptReplacement(migrateRows(structuredClone(source)));
-  writer.openWriter();
-  const show = [];
-  const actual = notices.show;
-  notices.show = (...args) => { show.push(args); };
-  try {
-    const before = shape(app());
-    run();
-    return { before, after: shape(app()), caret: caret(), notices: show };
-  } finally {
-    notices.show = actual;
-    writer.closeWriter();
-  }
-}
+const standalone = (source, run) => standaloneWriter(source, run, shape);
 
-async function enter(t, source = SOURCE, upgraded = false) {
-  const writer = writerControls();
-  writer.closeWriter();
-  const fixture = entrySwitchFixture();
-  adoptReplacement(migrateRows(structuredClone(source)));
-  const show = t.mock.method(notices, "show", () => {});
-  let editRefused = false;
-  const ports = { ...fixture.ports, common: { ...fixture.ports.common,
-    edit: () => editRefused ? { allowed: false, reason: "Editing is paused." } : fixture.ports.common.edit()
-  }, commandRefused: sharedCommandRefusalNotice(notices) };
-  let native;
-  const baseline = listenerInventory();
-  assert.deepEqual(await enterSharedSession(ports, (script, failed) => {
-    const opened = openNativeEditor(ports, script, failed, upgraded ? convertJoinHead(seed(script)).state : seed(script));
-    native = opened.native;
-    return opened.backend;
-  }), { ok: true });
-  t.after(() => {
-    try {
-      assert.deepEqual(fixture.errors, []);
-    } finally {
-      if (sharedSession() && !leaveRunningSharedSession().ok) {
-        forceLeaveSharedSession();
-        const allowed = () => ({ allowed: true });
-        adoptReplacement(migrateRows({ title: "Standby", rows: [] }),
-          createSessionCapabilities("standalone", { edit: allowed, comment: allowed }));
-      }
-      writer.closeWriter();
-    }
-  });
-  const peer = openNativeSession({ kind: "state", state: native.encodeState() }, { actor: "Peer", sanitize: sanitizeHtml });
-  t.after(peer.close);
-  writer.openWriter();
-  return { native, peer, writer, baseline, notices: () => show.mock.calls.map(call => call.arguments),
-    refuseEdit: () => { editRefused = true; return () => { editRefused = false; }; } };
-}
-
-async function agree(f) {
-  send(f.peer, f.native);
-  send(f.native, f.peer);
-  await Promise.resolve();
-  assert.deepEqual(f.native.document(), app());
-  assert.deepEqual(f.peer.document(), app());
-}
+const enter = (t, source = SOURCE, upgraded = false) => enterWriter(t, source, { listeners: listenerInventory,
+  stored: script => upgraded ? convertJoinHead(seed(script)).state : seed(script) });
 
 function land(f) {
   const snapshot = structuredClone(app());

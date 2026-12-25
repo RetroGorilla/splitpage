@@ -242,14 +242,6 @@ export function fakePdfPrinter() {
   return { pdfPrinter, pages, pdf, unavailable: (count: number) => { unavailablePictures = count; } };
 }
 
-export function fakeWriterBufferEffects() {
-  const reports: CommandOutcome[] = [], missing: string[] = [], recovered: string[] = [];
-  const effects = {
-    missingBase: (rowId: string) => { missing.push(rowId); }, recovered: (rowId: string) => { recovered.push(rowId); }, report: (outcome: CommandOutcome) => { reports.push(outcome); }
-  };
-  return { effects, reports, missing, recovered };
-}
-
 export function fakeWriterPorts(initial: DocumentView) {
   const reader = fakeDocument(initial);
   const notices = fakeNotices();

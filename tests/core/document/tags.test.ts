@@ -11,7 +11,6 @@ import {
   registryKey,
   registryTagHooks,
   tagCategoryId,
-  tagKey,
   tagStatusId,
   tagStatusRank
 } from "../../../src/core/document/tags.ts";
@@ -47,7 +46,6 @@ test("a tag name normalises case and white space; keys join the category to it",
   assert.equal(normalizeTagName(null), "");
   assert.equal(normalizeTagName(undefined), "");
   assert.equal(normalizeTagName(42), "42");
-  assert.equal(tagKey("prop", " Red  Mug "), "prop red mug");
   assert.equal(registryKey("prop", " Red  Mug "), "prop red mug");
   assert.equal(registryKey("location", "Red mug"), "location red mug");
 });

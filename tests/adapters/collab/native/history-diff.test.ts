@@ -9,7 +9,7 @@ import { toHtml } from "../../../../src/core/text/html.ts";
 import type { Run } from "../../../../src/core/text/runs.ts";
 import { imageRecordOf } from "../../../../src/core/document/media.ts";
 import type { SharedHistoryBeatDiff } from "../../../../src/application/collaboration/history-changes.ts";
-import { convertedScript } from "./helpers.ts";
+import { convertedScript, png } from "./helpers.ts";
 import { BODY_PORTS } from "./record-harness.ts";
 import { open, written } from "./restore-harness.ts";
 
@@ -314,9 +314,6 @@ test("aligned narration uses Yjs paired delta identity for repeated characters",
 });
 
 test("title, picture and unpaired legacy comparisons report their changes accurately", () => {
-  const png = Uint8Array.from(Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z7cAAAAASUVORK5CYII=", "base64"
-  ));
   const picture = imageRecordOf(png);
   assert.ok(picture);
   const diff = runCase(null, session => {
@@ -428,9 +425,6 @@ test("adjacent moves disambiguate the mover from its neighbor in both directions
 });
 
 test("mixed rich content stays intact alongside inline edits", () => {
-  const png = Uint8Array.from(Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z7cAAAAASUVORK5CYII=", "base64"
-  ));
   const picture = imageRecordOf(png);
   assert.ok(picture);
   let tagId = "";

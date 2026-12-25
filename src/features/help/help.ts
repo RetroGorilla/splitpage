@@ -142,10 +142,6 @@ let tourResizeHandler: EventListener | null = null;
 let tourTaggingHelpWasHidden: boolean | "until-found" = true;
 let tourSuspendedAt = -1;
 
-export function tourShowing() {
-  return tourStepIndex >= 0;
-}
-
 function markTourDone() {
   (ports as HelpPortUse).preferences.tourFinished();
 }

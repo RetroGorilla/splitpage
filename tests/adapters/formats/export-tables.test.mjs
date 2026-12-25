@@ -21,6 +21,7 @@ import {
   commentEntries,
   beatFacts
 } from "../../../src/adapters/formats/export-projections.ts";
+import { formatTimecode } from "../../../src/core/production/timing.ts";
 
 initTags();
 
@@ -177,11 +178,11 @@ test("scene facts: start times add up, read times are the formatted seconds, an 
   const beats = beatFacts(doc);
   let at = 0;
   for (const s of beats) {
-    assert.equal(s.startSeconds, at);
+    assert.equal(s.start, formatTimecode(at));
     assert.ok(s.seconds > 0);
     at += s.seconds;
   }
-  assert.equal(beats[1].startSeconds, beats[0].seconds);
+  assert.equal(beats[1].start, formatTimecode(beats[0].seconds));
   assert.equal(beats[0].read, Math.floor(beats[0].seconds / 60) + ":" + String(Math.round(beats[0].seconds % 60)).padStart(2, "0"));
   const todo = beatFacts({ ...doc, beats: [{ ...doc.beats[0], status: "todo" }] })[0];
   const odd = beatFacts({ ...doc, beats: [{ ...doc.beats[0], status: "no such status" }] })[0];

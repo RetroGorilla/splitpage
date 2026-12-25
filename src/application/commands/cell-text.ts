@@ -16,8 +16,6 @@ export interface CellRuns {
   readonly runs: readonly Run[];
 }
 
-export type CellText = CellRuns;
-
 export interface TagToRecord {
   readonly cat: string;
   readonly name: string;
@@ -44,10 +42,6 @@ export function cellRuns(runs: readonly Run[], insertion?: TextInsertion): CellR
   return Object.freeze({ kind: "runs", runs: runs, ...(insertion ? { insertion } : {}) });
 }
 
-function storedForm(text: CellText): string {
-  return toHtml(text.runs);
-}
-
 function idsInHtml(html: unknown, cells: CellDecoder): readonly string[] {
   if (typeof html !== "string" || html.indexOf(ANCHOR) === -1) return [];
   return commentIds(cells(html));
@@ -71,7 +65,7 @@ function withoutComments(runs: readonly Run[]): string {
   })));
 }
 
-function onlyAnchorsDiffer(before: unknown, after: string, text: CellText, cells: CellDecoder): boolean {
+function onlyAnchorsDiffer(before: unknown, after: string, text: CellRuns, cells: CellDecoder): boolean {
   if (typeof before !== "string" || text.runs.some(isMediaRun)) return false;
   const was = cells(before);
   if (was.some(isMediaRun)) return false;
@@ -115,7 +109,7 @@ function textChanges(rowId: string, field: string, runsMoved: boolean, docFields
   });
 }
 
-export function cellTextCommand(rowId: string, field: string, text: CellText, ports: CellTextPorts, records: CellRecords = NO_RECORDS): Command {
+export function cellTextCommand(rowId: string, field: string, text: CellRuns, ports: CellTextPorts, records: CellRecords = NO_RECORDS): Command {
   return {
     name: "set-cell-text",
     needs: "nothing",
@@ -123,7 +117,7 @@ export function cellTextCommand(rowId: string, field: string, text: CellText, po
       const row = doc.rows.find(function (r) { return r.id === rowId; });
       if (!row) return null;
       const before = row[field];
-      const after = storedForm(text);
+      const after = toHtml(text.runs);
       if (before === after || matchesLegacyAttributeAngles(before, after)) return null;
       const tags = newTags(doc, records.tags || []);
       const shots = newShots(doc, records.shots || []);

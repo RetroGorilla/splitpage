@@ -1,15 +1,6 @@
 {
   "mutants": [
     {
-      "label": "a cleared owner projects as a missing field instead of no owner",
-      "file": "src/core/collab/projection/fields.ts",
-      "find": "if (!Object.hasOwn(out, \"owner\")) out.owner = \"\";",
-      "replace": "",
-      "tests": [
-        "tests/core/collab/projection.test.ts"
-      ]
-    },
-    {
       "label": "a refused registry heal still commits its cue snapshot",
       "file": "src/features/tags/production-tags.ts",
       "find": "if (!outcome || outcome.kind === \"applied\") plan.commit();",

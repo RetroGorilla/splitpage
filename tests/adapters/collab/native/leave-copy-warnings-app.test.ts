@@ -2,9 +2,8 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
-import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
-import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/shared-session.ts";
 import { seedSession, type OpenReplica } from "./local-store-fixture.ts";
+import { sharedHook } from "./shared-hook.ts";
 
 Object.assign(globalThis, { SPLITPAGE_COLLAB_UI: true });
 const { bootApp, closeApp } = await import("../../../../src/test/_app-boot.mjs");
@@ -30,9 +29,7 @@ test("Save a copy first warns about a left-out picture once the copy is written,
   source.close();
   assert.ok(row);
   t.mock.method(globalThis, "fetch", () => Promise.resolve(new Response(null, { status: 404 })));
-  const { enterRetained } = (window as unknown as { __sharedTest: {
-    enterRetained: (entry: RetainedSharedScript) => Promise<SharedSwitchOutcome>;
-  } }).__sharedTest;
+  const { enterRetained } = sharedHook();
   let replica: OpenReplica | undefined;
   assert.deepEqual(await enterRetained({
     deployment: "local-fixture", script: "leave-copy", pictureOrigin: window.location.origin,
@@ -84,9 +81,7 @@ test("Save a copy, from the menu and before leaving, writes the words still in a
   const source = seedSession({ A: "Narration" });
   const state = source.encodeState();
   source.close();
-  const { enterRetained } = (window as unknown as { __sharedTest: {
-    enterRetained: (entry: RetainedSharedScript) => Promise<SharedSwitchOutcome>;
-  } }).__sharedTest;
+  const { enterRetained } = sharedHook();
   assert.deepEqual(await enterRetained({
     deployment: "local-fixture", script: "leave-copy-open-box", pictureOrigin: window.location.origin, connect: () => () => {},
     invitation: { state, token: randomBytes(32).toString("base64url") }

@@ -15,7 +15,7 @@ interface ContractFixture {
 const bounded = { timeout: 10000 };
 const locked = { kind: "failed", reason: "locked" };
 
-async function open(t: TestContext, store: NativeLocalStore, name: string) {
+export async function open(t: TestContext, store: NativeLocalStore, name: string) {
   const replica = await store.open(name, STORE_OPTIONS);
   assert.equal(replica.kind, "opened");
   t.after(async () => { replica.session.close(); await replica.closed; });
