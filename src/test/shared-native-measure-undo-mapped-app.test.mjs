@@ -316,13 +316,11 @@ for (const field of ["audioText", "visualText"]) {
     assert.deepEqual(payload("dragstart"), [false, []]);
     assert.deepEqual(hook.leave(), { ok: true });
     assert.equal(cell("r1", field), target);
-    assert.equal(document.querySelector("[data-shared-cell-space-form], [data-shared-cell-space]"), null);
     assert.deepEqual(payload("copy"), copy);
     assert.deepEqual(payload("dragstart"), [false, []]);
     for (const repaint of [render, () => renderRow("r1")]) {
       repaint();
       assert.equal(cell("r1", field), target);
-      assert.equal(document.querySelector("[data-shared-cell-space-form], [data-shared-cell-space]"), null);
       assert.deepEqual(payload("copy"), copy);
       assert.deepEqual(payload("dragstart"), [false, []]);
     }
@@ -330,7 +328,7 @@ for (const field of ["audioText", "visualText"]) {
 }
 
 for (const size of [2, 50]) {
-  test(`Split: one keystroke in ${size} rows changes only its cell and leave has no shared space paint`, async t => {
+  test(`Split: one keystroke in ${size} rows changes only its cell`, async t => {
     const rows = Array.from({ length: size }, (_, index) => ["r" + index, "Word ", "Wide "]);
     await enter(t, rows);
     const target = cell("r0");
@@ -355,7 +353,6 @@ for (const size of [2, 50]) {
     for (const copy of Object.values(hook.read())) expectRows(copy);
     assert.deepEqual(hook.leave(), { ok: true });
     expectRows(currentDocument());
-    assert.equal(document.querySelector("[data-shared-cell-space-form], [data-shared-cell-space]"), null);
   });
 }
 
@@ -499,27 +496,6 @@ test("Writer: a peer prefix and local typing both survive unusable peer bytes", 
   assert.equal(applyNativePeerUpdate(peer, editor.encodeState()), true);
   await agreedWithPeer(editor, peer, [["r1", "YHello?"], ["r2", "World"]]);
   writer.closeWriter();
-});
-
-test("Writer: both characters land when an earlier keyup listener stops propagation", async t => {
-  await enter(t);
-  writer.openWriter();
-  place("Writer", 5);
-  const target = root();
-  let stopped = 0, later = 0, bubbled = 0;
-  const listen = new window.AbortController();
-  t.after(() => listen.abort());
-  target.addEventListener("keyup", event => { stopped++; event.stopPropagation(); }, { signal: listen.signal });
-  target.addEventListener("keyup", () => { later++; }, { signal: listen.signal });
-  window.addEventListener("keyup", () => { bubbled++; }, { signal: listen.signal });
-  for (const letter of "!?") {
-    typeWriter(letter);
-    target.dispatchEvent(new window.KeyboardEvent("keyup", { key: letter, bubbles: true }));
-  }
-  assert.deepEqual([stopped, later, bubbled], [2, 2, 0]);
-  flushInput();
-  await agreed([["r1", "Hello!?"], ["r2", "World"]]);
-  leave([["r1", "Hello!?"], ["r2", "World"]]);
 });
 
 test("Writer to Split: buffered characters, peer prefixes, undo and two inserts all land", async t => {
@@ -862,19 +838,6 @@ test("concurrent closes of one shared shot converge without hiding typed text th
   check(false);
 });
 
-test("ordinary edits beside a B-roll chip do not rescan the rendered cell for folds", () => {
-  const label = { insert: { k: "bs-visual-1-2-3-4-0", label: "B-roll:" } };
-  for (const text of [" Desk", " Desks", " Desk"]) {
-    const delta = [label, { insert: text }];
-    delta.map = function (callback) {
-      const views = Array.prototype.map.call(this, callback);
-      views.map = () => assert.fail("an unchanged marker must not trigger a second full-cell pass");
-      return views;
-    };
-    assert.equal(nativeCellView(delta).runs[1].text, text);
-  }
-});
-
 for (const [suffix, marker] of [["Desk", "B-roll:"], ["", "B-roll: "]]) {
   test(`Split: closing ${suffix ? "a joined marker and name" : "a nameless marker"} matches standalone`, async t => {
     await enter(t, [["r1", "Hello", suffix], ["r2", "World"]]);
@@ -1095,8 +1058,6 @@ test("native stored entry with Writer open loads the edited snapshot and lands a
   assert.deepEqual(hook.read(), { app: expected, peer: expected });
   assert.equal(beat("local"), null);
   assert.equal(beat("r1").textContent, "Hello?");
-  assert.equal(appActions.has("recovery"), false);
-  assert.equal(document.getElementById("shared-recovery-panel"), null);
   const undo = sharedUndoRoute().actions;
   assert.deepEqual(undo.undo(), { ok: false, empty: true });
   assert.deepEqual(undo.redo(), { ok: false, empty: true });

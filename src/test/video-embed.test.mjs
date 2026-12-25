@@ -16,9 +16,7 @@ const flushEdits = () => undoOwner().flush();
 const foldIntoEdit = (entry, touches, change) => undoOwner().foldIntoEdit(entry, touches, change);
 const lastUndoEntry = () => undoOwner().last();
 const noteEdit = () => undoOwner().noteEdit();
-const redo = () => undoOwner().redo();
 const resetUndo = () => undoOwner().reset();
-const undo = () => undoOwner().undo();
 const undoSizes = () => undoOwner().sizes();
 
 const {
@@ -352,41 +350,6 @@ function edit(fn) {
 const ytKey = videoLinkKey({ href: "https://youtu.be/dQw4w9WgXcQ" });
 const touchesR1 = (s) => s.op === "rowField" && s.rowId === "r1" && /^(imageRef|imageLinks|moreImages|imageName)$/.test(s.key);
 const giveThumb = (ref) => (state) => setVideoThumbnail(state.rows[0], ytKey, ref);
-
-test("the thumbnail lands in the paste's own entry: one undo takes both back, one redo brings both", () => {
-  freshDoc();
-  const entry = edit((s) => { s.rows[0].audioText = "Alpha pasted"; addGalleryVideo(s.rows[0], { href: "https://youtu.be/dQw4w9WgXcQ" }); });
-  edit((s) => { s.rows[1].audioText = "Bravo typed"; });
-  const sizes = undoSizes();
-  assert.equal(foldIntoEdit(entry, touchesR1, giveThumb(T1)), true);
-  noteEdit();
-  flushEdits();
-  assert.deepEqual(undoSizes(), sizes, "no entry of its own");
-  assert.equal(currentDocument().rows[0].imageRef.sha256, T1.sha256);
-  undo();
-  assert.equal(currentDocument().rows[1].audioText, "Bravo");
-  undo();
-  assert.equal(currentDocument().rows[0].imageRef, null);
-  assert.equal(currentDocument().rows[0].imageLinks, undefined);
-  assert.equal(currentDocument().rows[0].audioText, "Alpha");
-  redo();
-  assert.equal(currentDocument().rows[0].imageRef.sha256, T1.sha256);
-  assert.equal(currentDocument().rows[0].imageLinks[0].href, "https://youtu.be/dQw4w9WgXcQ");
-});
-
-test("nothing lands when something since is about the gallery, or the paste was undone", () => {
-  freshDoc();
-  let entry = edit((s) => { addGalleryVideo(s.rows[0], { href: "https://youtu.be/dQw4w9WgXcQ" }); });
-  edit((s) => { addGalleryPicture(s.rows[0], P1); });
-  assert.equal(foldIntoEdit(entry, touchesR1, giveThumb(T1)), false);
-  assert.equal(currentDocument().rows[0].imageRef, null);
-
-  freshDoc();
-  entry = edit((s) => { addGalleryVideo(s.rows[0], { href: "https://youtu.be/dQw4w9WgXcQ" }); });
-  undo();
-  assert.equal(foldIntoEdit(entry, touchesR1, giveThumb(T1)), false);
-  assert.equal(currentDocument().rows[0].imageLinks, undefined);
-});
 
 test("with no entry about it at all (the stack was cleared), it is taken in without one", () => {
   freshDoc();

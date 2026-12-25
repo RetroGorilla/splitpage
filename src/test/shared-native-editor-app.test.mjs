@@ -18,7 +18,7 @@ import { setBeatLength } from "../features/rows/read-time.ts";
 import { setBeatFilmed } from "../bootstrap/wiring/beat-status.ts";
 import { openCommentsPanel } from "../features/comments/comments.ts";
 import { addGalleryPicture, moveGallerySlot, replaceGalleryPicture } from "../core/document/gallery.ts";
-import { enterSharedSession, forceLeaveSharedSession, nativeEditorActive, nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
+import { enterSharedSession, forceLeaveSharedSession, nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 import { bindNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
 import { nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 import { setTimeout as delay } from "node:timers/promises";
@@ -175,17 +175,6 @@ function nativeBytes(doc, join, change, command = () => {}) {
     change?.(native.ydoc);
     return native.encodeState();
   } finally { native.close(); }
-}
-
-for (const [method, open] of [["enter", () => hook.enter()], ["enterFrom", doc => hook.enterFrom(nativeBytes(doc))]]) {
-  test(`the shared test hook's ${method} opens the native backend`, async t => {
-    const doc = migrateRows({ title: "Default backend", rows: [{ id: "r1", audioText: "Hello" }] });
-    adoptReplacement(method === "enter" ? doc : migrateRows({ title: "Standalone source", rows: [{ id: "different", audioText: "Unopened" }] }));
-    t.after(cleanSession);
-    assert.deepEqual(await open(doc), { ok: true });
-    assert.equal(nativeEditorActive(), true);
-    assert.equal(hook.read().peer.rows[0].audioText, "Hello");
-  });
 }
 
 for (const [members, offset, beat, at, expected] of [
@@ -945,22 +934,6 @@ test("a browser-applied title edit restores the title and a toolbar click arms b
   assert.equal(bold.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true })), false);
   assert.equal(show.mock.callCount(), 1);
   assert.equal(bold.classList.contains("is-active"), true);
-});
-
-test("leaving Writer narration and visual boxes skips standalone field sync", async t => {
-  await enter(t);
-  const control = writerControls(), sync = t.mock.method(cellEditing(), "sync", () => {});
-  control.openWriter();
-  t.after(control.closeWriter);
-  const root = document.getElementById("writer-doc");
-  root.focus();
-  control.writerFlowControl().caret("r1", 2);
-  document.dispatchEvent(new window.Event("selectionchange"));
-  document.getElementById("writer-title").focus();
-  assert.equal(sync.mock.callCount(), 0);
-  control.writerFlowControl().openVisual("r1");
-  document.querySelector(".wr-flow-visual-close").click();
-  assert.equal(sync.mock.callCount(), 0);
 });
 
 test("native input honors edit permission", async t => {

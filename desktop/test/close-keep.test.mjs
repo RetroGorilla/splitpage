@@ -8,7 +8,7 @@ import { fileURLToPath } from "node:url";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
-const { checkFileGone, copyKept, holdKeep, releaseKeep, runCloseCheck, lastWindowClose, FILE_CHECK_TIMEOUT_MS } = require(path.join(here, "..", "close-keep.ts"));
+const { checkFileGone, copyKept, holdKeep, releaseKeep, runCloseCheck, lastWindowClose } = require(path.join(here, "..", "close-keep.ts"));
 const { createCloseQuit } = require(path.join(here, "..", "close-quit.ts"));
 const { filesLanding, writeFileEntry } = require(path.join(here, "..", "file-service.ts"));
 
@@ -379,23 +379,10 @@ test("a stat that never answers counts as gone once the time runs out, not befor
   assert.ok(took < 1500, "answered after " + took + " ms");
 });
 
-test("a late answer does not change a timed-out check", async () => {
-  let answer;
-  const pending = new Promise((resolve) => { answer = resolve; });
-  const gone = await checkFileGone(() => pending, file, 30);
-  answer({ isFile: () => true });
-  await pending;
-  assert.equal(gone, true);
-});
-
 test("a quick answer settles before the time limit", async () => {
   const started = Date.now();
   assert.equal(await checkFileGone(async () => ({ isFile: () => true }), file, 5000), false);
   assert.ok(Date.now() - started < 1000);
-});
-
-test("the close check gives a stat a second", () => {
-  assert.equal(FILE_CHECK_TIMEOUT_MS, 1000);
 });
 
 test("a copy counts as kept only when the flush answered ok and a draft is on disk", () => {

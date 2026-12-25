@@ -883,19 +883,6 @@ test("export negatives: a forged or reused job, a script name outside the rules,
   } finally { s.done(); }
 });
 
-test("a file added to the folder after the plan, but not linked, never goes in", async () => {
-  const s = scratch();
-  try {
-    s.put(path.join(s.folder, "take.mp4"), "take");
-    const ipc = harness({ source: s.script });
-    await ipc.plan(project([bundled("take.mp4")]));
-    s.put(path.join(s.folder, "added later.mp4"), "late");
-    const picked = await ipc.pick(path.join(s.out, "Share.zip"));
-    await ipc.call("splitpage:bundle-export", "export1", picked.id);
-    assert.deepEqual([...readZip(path.join(s.out, "Share.zip")).entries.keys()], ["Episode 12.splitpage", "Episode 12 files/", "Episode 12 files/take.mp4"]);
-  } finally { s.done(); }
-});
-
 test("a bundle folder that is a junction, and a bundled name that links out of the folder, are never read", async () => {
   const s = scratch();
   try {

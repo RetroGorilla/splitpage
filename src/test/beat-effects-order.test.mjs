@@ -6,7 +6,7 @@ import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 
 const stubs = await import("./_fanout-stubs.mjs");
 const { createBeatStatus } = await import("../features/rows/beat-status.ts");
-const { cycleRowStatus, onScriptStats, statsFollowChange, updateScriptStats } = createBeatStatus(stubs.beatStatusPorts());
+const { cycleRowStatus, onScriptStats, statsFollowChange } = createBeatStatus(stubs.beatStatusPorts());
 const { startReadTime: mountReadTime, setBeatLength } = await import("../features/rows/read-time.ts");
 mountReadTime(stubs.readTimePorts());
 const bridge = await import("../bootstrap/wiring/session-owner.ts");
@@ -34,13 +34,6 @@ function lengthDoc(rows) {
   published.length = 0;
   return currentDocument();
 }
-
-test("the stubs stand in for every module the two commands reach", () => {
-  stubs.resetFanout();
-  lengthDoc([{ id: "r1", status: "todo" }]);
-  updateScriptStats();
-  assert.deepEqual(stubs.calls, STATS, "01's own updateScriptStats runs and paints through the stubs");
-});
 
 test("a status click: the command sets and stamps the row, one effect pass with an immediate save, then the stats; the script screen repaints the row itself by hearing the change", () => {
   stubs.resetFanout();

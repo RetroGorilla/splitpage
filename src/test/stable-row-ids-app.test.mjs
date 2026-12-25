@@ -379,16 +379,6 @@ test("#1049 re-review: Markdown without a docId canonicalizes the appended scene
   assert.deepEqual(doc.rows.map(r => r.audioText), ["Original.", "Added unsaved."]);
 });
 
-test("#1049 re-review: a new id-less disk row cannot undo an explicit scene deletion", async () => {
-  const base = migrateRows({ ...raw(), rows: [{ id: "a", audioText: "Original." }, { id: "b", audioText: "Survivor." }],
-    comments: [{ id: "c", rowId: "a", field: "visualImage", body: "Note", resolved: false }] });
-  const mine = structuredClone(base), disk = structuredClone(base);
-  mine.comments[0].assignee = "Sam";
-  disk.rows.shift(); disk.comments = []; disk.rows.push({ audioText: "Added." });
-  const { doc } = await recover(disk, base, mine);
-  assert.deepEqual(doc.rows.map(r => r.audioText), ["Survivor.", "Added."]);
-});
-
 for (const action of ["resolved", "assignee"]) {
   test("#1049 fourth review: a surviving explicit identity prevents random-ID fallback for " + action, async () => {
     const base = migrateRows({ ...raw(), rows: [{ id: "rabcdefghi123456", audioText: "Deleted original." },

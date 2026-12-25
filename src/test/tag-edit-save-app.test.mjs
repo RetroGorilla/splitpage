@@ -186,7 +186,7 @@ for (const surface of [SPLIT, WRITER]) for (const engine of ENGINES) {
   });
 
   test("Save writes the name when the focus has left the cell" + where, async t => {
-    const file = await open(t, surface, engine);
+    await open(t, surface, engine);
     edit(surface);
     write("cup");
     document.activeElement.blur();
@@ -195,7 +195,6 @@ for (const surface of [SPLIT, WRITER]) for (const engine of ENGINES) {
     await settle();
     assert.equal(openTag(), null);
     assert.deepEqual(names(), ["cup"]);
-    assert.ok(file !== undefined);
   });
 
   test("Save does not delete a tag whose name is emptied" + where, async t => {
@@ -222,7 +221,7 @@ for (const surface of [SPLIT, WRITER]) for (const engine of ENGINES) {
   });
 
   test("a click on the header's Save ends Edit tag with the same result" + where, async t => {
-    const file = await open(t, surface, engine);
+    await open(t, surface, engine);
     edit(surface);
     write("cup");
     const button = document.getElementById("btn-save");
@@ -233,7 +232,6 @@ for (const surface of [SPLIT, WRITER]) for (const engine of ENGINES) {
     assert.equal(openTag(), null);
     assert.deepEqual(names(), ["cup"]);
     assert.equal(openBoxes.open(), false);
-    assert.ok(file !== undefined);
   });
 
   test("a character still being composed in Edit tag is not broken off" + where, async t => {
