@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { bootApp, closeApp } from "./_app-boot.mjs";
+import { bootApp, closeApp, until } from "./_app-boot.mjs";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
 import { openSolo, splitCell, typeAt } from "./_solo-format4.mjs";
 import { restoreDesktop, useDesktopForTest } from "../adapters/desktop/desktop-port.ts";
@@ -86,13 +86,6 @@ for (const format4 of [true, false]) {
     const asked = [];
     t.after(onSessionChange(({ changes }) => { asked.push(changes.saveNow); }));
     const settle = async () => { for (let i = 0; i < 10; i++) await Promise.resolve(); };
-    const waitFor = async (check) => {
-      for (let i = 0; i < 200; i++) {
-        if (check()) return;
-        await new Promise(resolve => setTimeout(resolve, 10));
-      }
-      assert.ok(check(), "condition settled in time");
-    };
     const before = file.commits.length;
     const oldIdle = autoSavePolicy().timing.idle;
     autoSavePolicy().timing.idle = 5000;
@@ -129,14 +122,14 @@ for (const format4 of [true, false]) {
     assert.equal(unsavedChanges(), true);
     assert.equal(window.dispatchEvent(new window.Event("beforeunload", { cancelable: true })), false);
     pathBox().blur();
-    await waitFor(() => file.commits.length === before + 2);
+    await until(() => file.commits.length === before + 2);
     assert.equal(JSON.parse(file.text()).productionTags[0].path, "edit/a.movx");
 
     asked.length = 0;
     const browse = document.querySelector('#workspace .tag-insp [data-act="browse"]');
     assert.ok(browse);
     browse.click();
-    await waitFor(() => file.commits.length === before + 3);
+    await until(() => file.commits.length === before + 3);
     assert.ok(asked.length, "picking a file published an edit");
     assert.equal(asked.includes(true), true, "picking a file saves at once");
     assert.equal(JSON.parse(file.text()).productionTags[0].path, "D:/media/zoom.mov");

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import { after, test } from "node:test";
-import { bootApp, closeApp, rewireRunningApp } from "./_app-boot.mjs";
+import { bootApp, closeApp, rewireRunningApp, until } from "./_app-boot.mjs";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
 import { openSolo, splitCell, typeAt } from "./_solo-format4.mjs";
 import { format4ToDocument } from "../adapters/collab/format4/convert.ts";
@@ -47,14 +47,6 @@ async function turns(count = 40) {
     for (let turn = 0; turn < count; turn++) await new Promise((resolve) => { setImmediate(resolve); });
     await window.__historyTest.idle();
   }
-}
-
-async function until(check) {
-  for (let round = 0; round < 400; round++) {
-    if (check()) return;
-    await new Promise((resolve) => { setTimeout(resolve, 5); });
-  }
-  assert.fail("Timed out waiting for " + check);
 }
 
 const cellOf = () => splitCell("r1", "visualText");

@@ -2,6 +2,7 @@ import "./_dom.mjs";
 import { getEditorName } from "../bootstrap/wiring/preferences-owner.ts";
 import "fake-indexeddb/auto";
 import { readFileSync } from "node:fs";
+import assert from "node:assert/strict";
 import { checksumText } from "../../shared/text.ts";
 import { startupReady } from "../application/startup-signal.ts";
 import { currentDocument, projectedSession, onDocumentReplaced } from "../bootstrap/wiring/session-owner.ts";
@@ -55,6 +56,22 @@ export const SEED_TEXT = read("../seed-state.json");
 
 function stateDataText(html) {
   return new window.DOMParser().parseFromString(html, "text/html").getElementById("state-data").textContent;
+}
+
+const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
+
+export async function until(check, what = check) {
+  for (let round = 0; round < 3000; round++) {
+    const value = check();
+    if (value) return value;
+    await sleep(1);
+  }
+  assert.fail("Timed out waiting for " + what);
+}
+
+export async function untilSettled(check) {
+  await until(check);
+  await sleep(50);
 }
 
 export async function bootApp(stateData, opts) {

@@ -7,7 +7,7 @@ import { makeFakeDesktopBackend } from "../adapters/desktop/fake-desktop.ts";
 import { appActions } from "../bootstrap/wiring/ports/actions.ts";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { openBrollPanel } from "../features/broll/panel.ts";
-import { bootApp, closeApp } from "./_app-boot.mjs";
+import { bootApp, closeApp, until } from "./_app-boot.mjs";
 import { openSolo, splitCell, typeAt } from "./_solo-format4.mjs";
 
 globalThis.SPLITPAGE_COLLAB_UI = true;
@@ -16,15 +16,6 @@ window.Element.prototype.scrollIntoView = () => {};
 localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 await bootApp();
 after(() => { delete globalThis.SPLITPAGE_COLLAB_UI; closeApp(); });
-
-async function until(check) {
-  for (let round = 0; round < 400; round++) {
-    const value = check();
-    if (value) return value;
-    await new Promise(resolve => setTimeout(resolve, 5));
-  }
-  assert.fail("Timed out waiting for " + check);
-}
 
 async function share(t, typeWords) {
   openSolo(t, { title: "Solo", rows: [

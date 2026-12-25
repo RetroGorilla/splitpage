@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { after, test as nodeTest } from "node:test";
-import { bootApp, closeApp, rewireRunningApp } from "./_app-boot.mjs";
+import { bootApp, closeApp, rewireRunningApp, until } from "./_app-boot.mjs";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
 import { menuItem } from "./_row-menu.mjs";
 import { restoreDesktop, useDesktopForTest } from "../adapters/desktop/desktop-port.ts";
@@ -58,11 +58,6 @@ const settle = async () => { for (let i = 0; i < 4; i++) await new Promise(resol
 const find = selector => document.querySelector(selector);
 const need = selector => { const el = find(selector); assert.ok(el, selector); return el; };
 const click = selector => need(selector).click();
-async function until(done, what) {
-  for (let i = 0; i < 400 && !done(); i++) await new Promise(resolve => setTimeout(resolve, 2));
-  assert.ok(done(), what);
-}
-
 const label = (cat, name) => `<span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="${name}" contenteditable="false">${name}</span>`;
 const script = title => ({ schema: 2, title, paragraphsDecided: true,
   rows: [

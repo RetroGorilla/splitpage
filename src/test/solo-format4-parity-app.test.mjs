@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { restoreDesktop, useDesktopForTest } from "../adapters/desktop/desktop-port.ts";
 import { currentWhoList } from "../bootstrap/wiring/who-list.ts";
-import { bootApp, closeApp } from "./_app-boot.mjs";
+import { bootApp, closeApp, until } from "./_app-boot.mjs";
 import { menuItem } from "./_row-menu.mjs";
 import { createHeldFetch } from "./_m4-matrix.mjs";
 import { testOnBothEditors } from "./_m4-solo.mjs";
@@ -164,7 +164,6 @@ const clipEvent = (type, target, clipboardData) => {
   return event;
 };
 const fill = (box, value, type = "input") => { box.focus(); box.value = value; box.dispatchEvent(new window.Event(type, { bubbles: true })); };
-const until = async (done, what) => { for (let round = 0; round < 80 && !done(); round++) await tick(); assert.ok(done(), what); };
 
 function writer() {
   const controls = writerControls();
