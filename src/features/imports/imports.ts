@@ -4,7 +4,6 @@ import type { ImportDialogControls, ImportDialogOptions, ImportDialogPorts, Impo
 import type { DocumentRow, ValidatedDocument } from "../../core/document/validated.ts";
 import { importRowsCommand } from "../../application/commands/import-rows.ts";
 import { escapeHtml, truncateForPreview } from "../../core/document/text-policy.ts";
-import { cssAttr } from "../common/dom.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
 import { holdFocus, returnHeldFocus } from "../common/held-focus.ts";
 import type { HeldFocus } from "../common/held-focus.ts";
@@ -30,74 +29,36 @@ function showToast(message: string, kind?: Parameters<ImportDialogPorts["notices
 function runningOnDesktop() { return (ports as ImportDialogPorts).desktop.running(); }
 function desktopPort() { return (ports as ImportDialogPorts).desktop; }
 
-const IMPORT_SCANS = [
-  {
-    id: "broll",
-    label: "Look for B-roll lines and track them",
-    hint: "A line starting “B-roll:” becomes a shot on the b-roll list, and keeps its status when the line is reworded.",
-    apply: function (rows: readonly DocumentRow[], doc: ValidatedDocument) { return (ports as ImportDialogPorts).formats.anchorBroll(doc, rows); },
-    decline: function (rows: readonly DocumentRow[]) { (ports as ImportDialogPorts).formats.declineBroll(rows); },
-    found: function (n: number) {
-      return n + " B-roll line" + (n === 1 ? "" : "s") + " found and tracked.";
-    }
-  }
-];
-
 const IMPORT_SCAN_KEY = "splitpage-import-scans";
 
-function importScanPrefs() {
+function brollScanEnabled() {
   let saved;
   try { saved = JSON.parse((window as Window).localStorage.getItem(IMPORT_SCAN_KEY) || "{}"); } catch (e) { saved = null; }
-  return saved && typeof saved === "object" ? saved as Record<string, unknown> : {};
+  return !saved || typeof saved !== "object" || (saved as Record<string, unknown>).broll !== false;
 }
 
-function importScanEnabled(id: string) {
-  return importScanPrefs()[id] !== false;
+function brollScanBox() {
+  return (document as Document).querySelector<HTMLInputElement>('[data-import-scan="broll"]');
 }
 
-function importScanBox(id: string) {
-  return (document as Document).querySelector<HTMLInputElement>('[data-import-scan="' + cssAttr(id) + '"]');
-}
-
-function renderImportScanOptions() {
+function renderImportScanOption() {
   const host = (document as Document).getElementById("import-scan-options");
   if (!host) return;
-  host.innerHTML = IMPORT_SCANS.map(function (scan) {
-    return '<label class="import-scan-toggle">' +
-      '<input type="checkbox" data-import-scan="' + escapeHtml(scan.id) + '"' +
-        (importScanEnabled(scan.id) ? ' checked' : '') + '>' +
-      '<span>' + escapeHtml(scan.label) + '</span>' +
-      '<span class="import-scan-hint">' + escapeHtml(scan.hint) + '</span>' +
-    '</label>';
-  }).join("");
-}
-
-function saveImportScanPrefs() {
-  const saved: Record<string, boolean> = {};
-  IMPORT_SCANS.forEach(function (scan) {
-    const box = importScanBox(scan.id);
-    saved[scan.id] = box ? !!box.checked : importScanEnabled(scan.id);
-  });
-  try { (window as Window).localStorage.setItem(IMPORT_SCAN_KEY, JSON.stringify(saved)); } catch (e) {}
+  host.innerHTML = '<label class="import-scan-toggle">' +
+    '<input type="checkbox" data-import-scan="broll"' + (brollScanEnabled() ? ' checked' : '') + '>' +
+    '<span>Look for B-roll lines and track them</span>' +
+    '<span class="import-scan-hint">A line starting “B-roll:” becomes a shot on the b-roll list, and keeps its status when the line is reworded.</span>' +
+  '</label>';
 }
 
 function chosenImportScan() {
-  const chosen = IMPORT_SCANS.filter(function (scan) {
-    const box = importScanBox(scan.id);
-    return box ? box.checked : importScanEnabled(scan.id);
-  });
-  saveImportScanPrefs();
+  const box = brollScanBox();
+  const chosen = box ? box.checked : brollScanEnabled();
+  try { (window as Window).localStorage.setItem(IMPORT_SCAN_KEY, JSON.stringify({ broll: chosen })); } catch (e) {}
   return function (doc: ValidatedDocument, rows: readonly DocumentRow[]) {
-    const notes: string[] = [];
-    IMPORT_SCANS.forEach(function (scan) {
-      if (chosen.indexOf(scan) === -1) {
-        if (scan.decline) scan.decline(rows);
-        return;
-      }
-      const n = scan.apply(rows, doc);
-      if (n) notes.push(scan.found(n));
-    });
-    return notes.join(" ");
+    if (!chosen) { (ports as ImportDialogPorts).formats.declineBroll(rows); return ""; }
+    const n = (ports as ImportDialogPorts).formats.anchorBroll(doc, rows);
+    return n ? n + " B-roll line" + (n === 1 ? "" : "s") + " found and tracked." : "";
   };
 }
 
@@ -176,7 +137,7 @@ function openImportModal(opts?: ImportDialogOptions) {
   pendingFileName = "";
   const paragraphRadio = (document as Document).querySelector<HTMLInputElement>('input[name="import-split"][value="paragraph"]');
   if (paragraphRadio) paragraphRadio.checked = true;
-  renderImportScanOptions();
+  renderImportScanOption();
   updateImportPreview();
   ((document as Document).getElementById("import-modal") as HTMLElement).hidden = false;
   ((document as Document).getElementById("import-textarea") as HTMLTextAreaElement).focus();

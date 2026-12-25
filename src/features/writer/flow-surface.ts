@@ -4,7 +4,7 @@ import type { TextInsertion } from "../../application/session/ports.ts";
 import {
   backspaceAt, beatPos, caretAt, comparePos, deleteForwardAt, enterAt, enterInHeading, finalizeHeading, flowOf, HEADING_MARKER, headingPos, inlineMarkdown,
   isCollapsed, isPendingHeading, joinWithPrevious, lineBreakAt, logicalText, orderedRange, pasteText, renameHeading, replaceRange,
-  setMarkAcross, selectionToOwnBeat, startParagraph, stepFrom, typeWithMarks, withinOneBeat
+  setMarkAcross, selectionToOwnBeat, stepFrom, typeWithMarks, withinOneBeat
 } from "../../core/flow/flow.ts";
 import { removeEmptyHeading as emptyHeadingEdit } from "../../core/flow/remove-empty-heading.ts";
 import type { FlowDoc, FlowEdit, FlowOutcome, FlowPorts, FlowPos, FlowRange, FlowRow } from "../../core/flow/flow.ts";
@@ -56,7 +56,6 @@ export interface SurfacePorts {
   readonly changed: () => void;
   readonly selectionPlaced?: () => void;
   readonly selectionMoved: (range: FlowRange | null) => void;
-  readonly settings: () => SurfaceSettings;
   readonly openFind: () => void;
   readonly plainVisual: (row: FlowRow) => string;
   readonly beatInput?: (event: InputEvent, beat: HTMLElement) => void;
@@ -66,13 +65,6 @@ export interface SurfacePorts {
   readonly leaveBeat?: (beat: HTMLElement) => void;
   readonly openVisual?: (rowId: string) => void;
   readonly beatLink?: { readonly available: (rowId: string) => boolean; readonly copy: (rowId: string) => void };
-}
-
-export interface SurfaceSettings {
-  readonly enter: "single" | "double";
-  readonly tick: "delete" | "join";
-  readonly gapTyping: "before" | "here";
-  readonly markdown: boolean;
 }
 
 export interface Surface {
@@ -608,7 +600,6 @@ export function createSurface(ports: SurfacePorts): Surface {
   }
 
   function maybeInlineMarkdown(): void {
-    if (!ports.settings().markdown) return;
     const range = selection();
     if (!range || !isCollapsed(range) || range.head.kind !== "beat") return;
     const row = currentBeatRow(range);
@@ -761,8 +752,7 @@ export function createSurface(ports: SurfacePorts): Surface {
       const data = input.data ?? input.dataTransfer?.getData("text/plain") ?? "";
       const target = range0(input) ?? range;
       if (type === "insertText" && data && isCollapsed(range) && isCollapsed(target) &&
-          range.head.kind === "beat" && comparePos(ports.doc(), range.head, target.head) !== 0 &&
-          ports.settings().gapTyping === "here") {
+          range.head.kind === "beat" && comparePos(ports.doc(), range.head, target.head) !== 0) {
         const row = currentBeatRow(range);
         const beat = beatEl(range.head.rowId);
         if (row && beat) {
@@ -809,17 +799,6 @@ export function createSurface(ports: SurfacePorts): Surface {
         apply("replace-selection", doc => replaceRange(doc, target, data ? [{ text: data, marks: acrossBeatsMarks(target, doc) }] : [], ports.flow, true), range);
         return;
       }
-      if (ports.settings().gapTyping === "before" && isCollapsed(range) && range.head.kind === "beat" && range.head.offset === 0 && beatLength(range.head.rowId)) {
-        const redirect = caretBeforeTick(range.head.rowId);
-        if (redirect) {
-          event.preventDefault();
-          apply("type", doc => {
-            const row = doc.rows.find(item => item.id === redirect.rowId);
-            return row ? typeWithMarks(doc, beatPos(redirect.rowId, redirect.offset), input.data ?? "", typingMarks(cellOf(row), redirect.offset), ports.flow) : null;
-          }, null);
-          return;
-        }
-      }
       return;
     }
     const backward = type.endsWith("Backward") || type === "deleteContentBackward";
@@ -833,7 +812,7 @@ export function createSurface(ports: SurfacePorts): Surface {
         removeEmptyHeading(range.head.sceneId, range, "above");
         return;
       }
-      apply("backspace", doc => backspaceAt(doc, range.head, ports.flow, { tick: ports.settings().tick }), range);
+      apply("backspace", doc => backspaceAt(doc, range.head, ports.flow, { tick: "delete" }), range);
       return;
     }
     if (atBoundary && isCollapsed(range) && type === "deleteContentForward") {
@@ -852,7 +831,7 @@ export function createSurface(ports: SurfacePorts): Surface {
           removeEmptyHeading(effective.head.sceneId, range, "above");
           return;
         }
-        apply("backspace", doc => backspaceAt(doc, effective.head, ports.flow, { tick: ports.settings().tick }), range);
+        apply("backspace", doc => backspaceAt(doc, effective.head, ports.flow, { tick: "delete" }), range);
       }
       return;
     }
@@ -863,7 +842,7 @@ export function createSurface(ports: SurfacePorts): Surface {
     if (isCollapsed(resolved)) {
       event.preventDefault();
       apply(backward ? "backspace" : "delete", doc => backward
-        ? backspaceAt(doc, range.head, ports.flow, { tick: ports.settings().tick })
+        ? backspaceAt(doc, range.head, ports.flow, { tick: "delete" })
         : deleteForwardAt(doc, range.head, ports.flow), range);
       return;
     }
@@ -884,16 +863,6 @@ export function createSurface(ports: SurfacePorts): Surface {
     return marks;
   }
 
-  function caretBeforeTick(rowId: string): { rowId: string; offset: number } | null {
-    const doc = ports.doc();
-    const el = beatEl(rowId);
-    const prevEl = el?.previousElementSibling as HTMLElement | null;
-    if (!prevEl || !prevEl.classList.contains("wr-beat") || prevEl.classList.contains("is-empty")) return null;
-    const index = doc.rows.findIndex(row => row.id === rowId);
-    const prev = doc.rows[index - 1];
-    return prev ? { rowId: prev.id, offset: cellLength(cellOf(prev)) } : null;
-  }
-
   function onEnter(event: KeyboardEvent, range: FlowRange): void {
     event.preventDefault();
     if (event.altKey) return;
@@ -909,32 +878,22 @@ export function createSurface(ports: SurfacePorts): Surface {
       removeEmptyHeading(range.head.sceneId, range, "below");
       return;
     }
-    if (!isCollapsed(range) && ports.settings().enter === "double") {
+    if (!isCollapsed(range)) {
       apply("enter", doc => enterAt(doc, range, ports.flow), range);
       return;
     }
-    let caret = range;
-    if (!isCollapsed(range)) {
-      const cleared = apply("delete-selection", doc => replaceRange(doc, range, [], ports.flow), range);
-      if (!cleared || !("selection" in cleared)) return;
-      caret = cleared.selection;
-    }
-    const pos = caret.head;
+    const pos = range.head;
     if (pos.kind === "heading") {
-      apply("enter-heading", doc => enterInHeading(doc, pos, ports.flow), caret);
+      apply("enter-heading", doc => enterInHeading(doc, pos, ports.flow), range);
       return;
     }
     if (pendingHeading && pendingHeading === pos.rowId) {
       const row = pos.rowId;
       pendingHeading = null;
-      apply("make-heading", doc => finalizeHeading(doc, row, pos.offset, null, ports.flow), caret);
+      apply("make-heading", doc => finalizeHeading(doc, row, pos.offset, null, ports.flow), range);
       return;
     }
-    if (ports.settings().enter === "double") {
-      apply("enter", doc => enterAt(doc, caret, ports.flow), caret);
-      return;
-    }
-    apply("start-paragraph", doc => startParagraph(doc, pos, ports.flow), caret);
+    apply("enter", doc => enterAt(doc, range, ports.flow), range);
   }
 
   function format(mark: MarkName, target?: FlowRange | null): void {

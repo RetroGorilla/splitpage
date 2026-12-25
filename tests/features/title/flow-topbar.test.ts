@@ -58,25 +58,6 @@ test("the shared header restores the existing controls when it unmounts", async 
   assert.equal(h.document.body.classList.contains("writer-flow-bar"), false);
 });
 
-test("without the production flow segment the writer still moves Write and Split view beside the title", async (t) => {
-  const h = viewHarness();
-  t.after(() => h.window.close());
-  const mode = h.document.getElementById("btn-write") as HTMLElement;
-  const close = h.document.getElementById("wr-close") as HTMLElement;
-  const seg = h.document.querySelector(".flow-seg") as HTMLElement;
-  seg.before(mode);
-  seg.remove();
-  const mounted = mountFlowTopbar(h.window);
-  t.after(mounted.dispose);
-  (h.document.getElementById("writer") as HTMLElement).hidden = false;
-  mounted.refresh();
-  await Promise.resolve();
-  assert.equal(h.document.body.classList.contains("flow-seg-bar"), false);
-  assert.ok(close.closest(".topbar-row"));
-  assert.equal(close.textContent, "Split view");
-  assert.equal(mode.nextElementSibling, close);
-});
-
 test("a refresh writes the writer's top only when the header's bottom moved", (t) => {
   const h = viewHarness();
   t.after(() => h.window.close());

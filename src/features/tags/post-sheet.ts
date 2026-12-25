@@ -10,10 +10,8 @@ import { mentionsInScope, scopeEmptyText } from "../common/workspace-scope.ts";
 import type { TagSheetPorts } from "./ports.ts";
 import { createPostPlaces, isPlaceEntry } from "./post-places.ts";
 import { createTagSheetInspector } from "./sheet-inspector.ts";
-import {
-  POST_CATEGORIES, beatRefsText, createTagSheetTable, itemNameHtml, matchesSheetQuery, ownerCellHtml, pathCellHtml,
-  renderSheetBulkBar, sheetIconHtml, statusButtonHtml, toPrepCount
-} from "./sheet-table.ts";
+import { createAddDraft } from "./add-draft.ts";
+import { POST_CATEGORIES, createTagSheetTable, matchesSheetQuery, renderSheetBulkBar, sheetCellHtml, sheetIconHtml, toPrepCount } from "./sheet-table.ts";
 import type { TagSheetGroup, TagSheetRenderContext, TagSheetView, TagSheetViewSet } from "./sheet-table.ts";
 
 export const POST_SHEET_COLUMNS: readonly TableColumnDef[] = Object.freeze([
@@ -60,19 +58,7 @@ export function createPostSheetViews(given: TagSheetPorts): TagSheetViewSet {
   const boxes: OpenBoxGroup[] = [inspector.boxes];
   const stopAssetReplacement = ports.document.onReplaced(places.forget);
 
-  function cell(colId: string, item: PresentedProductionEntry): string {
-    switch (colId) {
-      case "element": return itemNameHtml(item);
-      case "status": return statusButtonHtml(item);
-      case "path": return '<span class="td-path" data-path-cell="' + escapeHtml(item.key) + '">' + pathCellHtml(item.path) + '</span>';
-      case "beats": return '<span class="td-refs">' + escapeHtml(beatRefsText(ports, item)) + '</span>';
-      case "owner": return ownerCellHtml(ports, item);
-      case "notes": return '<span class="td-note" data-note-cell="' + escapeHtml(item.key) + '">' + escapeHtml(item.notes) + '</span>';
-      default: return "";
-    }
-  }
-
-  const sheet = createTagSheetTable(ports, { tableId: "post", defs: POST_SHEET_COLUMNS, label: "Post", cell });
+  const sheet = createTagSheetTable(ports, { tableId: "post", defs: POST_SHEET_COLUMNS, label: "Post", cell: (colId, item) => sheetCellHtml(ports, colId, item) });
 
   function groups(spec: PostViewSpec, items: readonly PresentedProductionEntry[]): TagSheetGroup[] {
     if (spec.id === "assets") return [{ label: null, items }];
@@ -106,8 +92,8 @@ export function createPostSheetViews(given: TagSheetPorts): TagSheetViewSet {
   }
 
   function view(spec: PostViewSpec): TagSheetView {
-    let draft: { docId: string | null; form: HTMLFormElement | null } | null = null;
-    clearDrafts.push(() => { draft = null; });
+    const draft = createAddDraft(() => ports.sessions.switching());
+    clearDrafts.push(draft.clear);
     const add = (form: HTMLFormElement): boolean => {
       const name = value(form, "name").trim();
       if (name) return !ports.writers.addItem(value(form, "cat") === "sound" ? "sound" : "vfx", name, value(form, "path")).held;
@@ -115,7 +101,7 @@ export function createPostSheetViews(given: TagSheetPorts): TagSheetViewSet {
       form.querySelector<HTMLInputElement>('[name="name"]')?.focus();
       return false;
     };
-    boxes.push(addFormBoxes("the new item in Post", () => draft?.form, add));
+    boxes.push(addFormBoxes("the new item in Post", draft.form, add));
     const pool = (): PresentedProductionEntry[] => postItems().filter(spec.keep);
     const isAssets = spec.id === "assets";
     let shown: ReadonlySet<string> | null = null;
@@ -128,10 +114,7 @@ export function createPostSheetViews(given: TagSheetPorts): TagSheetViewSet {
       render(host, ctx) {
         lastCtx = ctx;
         const doc = ports.document.current();
-        if (draft && draft.docId !== (doc?.docId ?? null)) {
-          if (ports.sessions.switching()) draft.docId = doc?.docId ?? null;
-          else draft = null;
-        }
+        draft.settle(doc?.docId ?? null);
         const all = postItems();
         const items = all.filter(item => (isAssets && item.key === ctx.inspectedId) ||
           (spec.keep(item) && mentionsInScope(ctx.scope, item) && matchesSheetQuery(doc, item, ctx.query)));
@@ -142,36 +125,14 @@ export function createPostSheetViews(given: TagSheetPorts): TagSheetViewSet {
         root.className = "tag-sheet tag-sheet-post-" + spec.id;
         host.replaceChildren(root);
         root.innerHTML = (items.length ? sheet.html(groups(spec, items), ctx) : '<div class="sec-empty">' + escapeHtml(empty) + '</div>') +
-          '<div class="inline-add">' + addHtml(spec, draft !== null) + '</div>';
-        if (draft) {
-          const form = root.querySelector<HTMLFormElement>("[data-add-form]");
-          if (draft.form && form) form.replaceWith(draft.form);
-          else draft.form = form;
-        }
+          '<div class="inline-add">' + addHtml(spec, draft.adding()) + '</div>';
+        draft.attach(root);
         sheet.bind(root, ctx);
         life?.dispose();
         const win = root.ownerDocument.defaultView;
         if (!win) return;
         life = createViewLifetime(win, () => true);
-        life.listen(root, "click", event => {
-          const act = (event.target as Element).closest<HTMLElement>("[data-add]")?.dataset["add"];
-          if (act === "start") {
-            draft = { docId: doc?.docId ?? null, form: null };
-            ctx.render();
-            root.ownerDocument.querySelector<HTMLElement>(".tag-sheet [data-add-first]")?.focus();
-          } else if (act === "cancel") {
-            draft = null;
-            ctx.render();
-          }
-        });
-        life.listen(root, "submit", event => {
-          const form = event.target as unknown as HTMLFormElement;
-          if (!form.matches("[data-add-form]")) return;
-          event.preventDefault();
-          if (!add(form)) return;
-          draft = null;
-          ctx.render();
-        });
+        draft.listen(life, root, doc?.docId ?? null, ctx.render, add);
       },
       hasItem: (key, scope) => pool().some(item => item.key === key && mentionsInScope(scope, item)),
       inspectorRecord: inspector.record,

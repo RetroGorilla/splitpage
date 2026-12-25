@@ -4,7 +4,7 @@ import { brollSortedForList } from "../../core/production/broll.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 import { BROLL_EDIT_FIELDS, BROLL_NAME_MAX } from "../../core/document/broll.ts";
 import { tagCategory, tagStatus } from "../../core/production/looks.ts";
-import { normalizeTagName } from "../../core/document/tags.ts";
+import { knownLocations, knownProps } from "./sheet-choices.ts";
 import { formatTimecode, rowSeconds } from "../../core/production/timing.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { cssAttr } from "../common/dom.ts";
@@ -76,10 +76,6 @@ function typed(): TypedDrafts {
 
 function goneDraft(draft: TypedDraft): void {
   (ports as PanelPortUse).notices.show(unsavedLabel(draft, brollRecord(draft.record)?.name) + SHOT_TEXT_KEPT, "warn");
-}
-
-function productionEntries() {
-  return ((ports as PanelPortUse).production.entries as (doc: ReturnType<PanelPortUse["document"]["current"]>) => ReturnType<BrollPanelPorts["production"]["entries"]>)((ports as PanelPortUse).document.current());
 }
 
 function setFilter(id: unknown) {
@@ -162,15 +158,6 @@ function itemLampHtml(st: NonNullable<ReturnType<typeof tagStatus>>, cls: string
   return '<span class="item-lamp is-' + escapeHtml(st.id) + extra + '"' + named + '></span>';
 }
 
-function propOptionsHtml() {
-  const seen: Record<string, boolean> = Object.create(null);
-  return productionEntries().filter(function (t) { return t.cat.id === "prop"; })
-    .map(function (t) { return t.name; })
-    .sort(function (a, b) { return a.localeCompare(b); })
-    .filter(function (n) { const k = normalizeTagName(n); if (seen[k]) return false; seen[k] = true; return true; })
-    .map(function (n) { return '<option value="' + escapeHtml(n) + '"></option>'; }).join("");
-}
-
 function propStatusDot(p: PanelShot["props"][number]) {
   const st = tagStatus(p.status);
   if (!st) return "";
@@ -207,25 +194,13 @@ function propsEditHtml(e: PanelShot) {
     '</div>';
 }
 
-function knownLocations() {
-  const seen: Record<string, boolean> = Object.create(null), out: string[] = [];
-  function add(name: string | undefined) {
-    const clean = String(name || "").trim();
-    const k = normalizeTagName(clean);
-    if (!clean || seen[k]) return;
-    seen[k] = true;
-    out.push(clean);
-  }
-  productionEntries().forEach(function (t) { if (t.cat.id === "location") add(t.name); });
-  ((ports as PanelPortUse).document.current()?.brollShots || []).forEach(function (r) { add(r.location); });
-  return out.sort(function (a, b) { return a.localeCompare(b); });
+function optionsHtml(names: readonly string[]) {
+  return names.map(n => '<option value="' + escapeHtml(n) + '"></option>').join("");
 }
 
 function datalistsHtml() {
-  return '<datalist id="broll-prop-options">' + propOptionsHtml() + '</datalist>' +
-    '<datalist id="broll-loc-options">' + knownLocations().map(function (n) {
-      return '<option value="' + escapeHtml(n) + '"></option>';
-    }).join("") + '</datalist>';
+  return '<datalist id="broll-prop-options">' + optionsHtml(knownProps(ports as PanelPortUse)) + '</datalist>' +
+    '<datalist id="broll-loc-options">' + optionsHtml(knownLocations(ports as PanelPortUse)) + '</datalist>';
 }
 
 function progressBarHtml(entries: readonly PanelShot[]) {
@@ -542,7 +517,7 @@ function bulkBarHtml(entries: readonly PanelShot[], shown: readonly PanelShot[])
       '<select class="broll-bulk-select ui-select" id="broll-bulk-location" aria-label="Set the location of the selected shots">' +
         '<option value="__none__" selected>Location</option>' +
         '<option value="">No location</option>' +
-        knownLocations().map(function (n) {
+        knownLocations(ports as PanelPortUse).map(function (n) {
           return '<option value="' + escapeHtml(n) + '">' + escapeHtml(n) + '</option>';
         }).join("") +
         '<option value="__new__">New location…</option>' +

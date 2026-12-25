@@ -5,7 +5,7 @@ import type { BrollEntry } from "../../core/production/broll.ts";
 import { brollGroups } from "../../core/production/broll-view.ts";
 import { personById } from "../../core/production/records.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
-import { cssAttr } from "../common/dom.ts";
+import { cssAttr, isTag } from "../common/dom.ts";
 import { followInPage, removedShotText, SHOT_TEXT_KEPT, wordsOfRemovedShots } from "./follow-shots.ts";
 import { renderSheetBulkBar } from "./sheet-bulk-bar.ts";
 import { boxName, createPausedNotes, holdBox, onScreen, returnBox, typedFrom } from "../common/open-boxes.ts";
@@ -88,10 +88,6 @@ type SheetGroup = typeof BROLL_SHEET_GROUPS[number]["id"];
 
 function plural(n: number, one: string, many: string): string {
   return n + " " + (n === 1 ? one : many);
-}
-
-function isTag<K extends keyof HTMLElementTagNameMap>(el: Element, tag: K): el is HTMLElementTagNameMap[K] {
-  return el.tagName.toLowerCase() === tag;
 }
 
 function emptyHtml(all: readonly BrollEntry[], scope: WorkspaceScope | null | undefined): string {

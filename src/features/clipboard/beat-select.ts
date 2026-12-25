@@ -510,12 +510,6 @@ function announceCut(w: BeatPayload, entry: ReturnType<BeatSelectPorts["undo"]["
   else offerUndo(msg + ".", entry);
 }
 
-function runBeatCommand(command: Command) {
-  const outcome = (ports as BeatSelectPorts).edits.run(command);
-  if (outcome.kind === "failed") throw outcome.error;
-  return outcome.kind === "applied" || outcome.kind === "committed";
-}
-
 function takeOut(ids: string[], stage?: BeatRemovalStage) {
   const given = ports as BeatSelectPorts;
   given.undo.breakCoalescing();
@@ -576,7 +570,7 @@ function pasteClip(clip: NonNullable<ReturnType<typeof parseBeatPayload>>, after
   // why: shared Undo retains the removed beat records, so even a cut needs fresh row IDs on paste
   const paste = beatPaste(clip, { afterRowId, title: opts.title, freshRows: shared,
     stamp: (ports as BeatSelectPorts).stampRow, nameMentions: opts.nameMentions });
-  if (!runBeatCommand(pasteBeatsCommand(paste, shared ? afterRowId : null))) return null;
+  if (!(ports as BeatSelectPorts).edits.edit(pasteBeatsCommand(paste, shared ? afterRowId : null))) return null;
   if (shared) paste.rememberMove();
   opts.pictures?.forEach(save => save());
   const res = paste.result();

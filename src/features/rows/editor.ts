@@ -1,5 +1,5 @@
 import { domKeys, domToPos, readSelection } from "../common/cell-dom.ts";
-import { protectedTagAt } from "../common/dom.ts";
+import { isFileDrag, protectedTagAt, targetOf } from "../common/dom.ts";
 import type { UndoControl } from "../../application/editing/undo-control.ts";
 import { beginInsertion } from "../common/insertion.ts";
 import type { InsertionSession, PendingInsertion } from "../common/insertion.ts";
@@ -70,20 +70,9 @@ export function mountRowsEditor(mount: RowsEditorMount): RowsEditor {
   const addBar = mount.addBar;
   let open = true;
 
-  function targetOf(e: Event): Element | null {
-    return e.target instanceof realm.Element ? e.target : null;
-  }
-
-  function isFileDrag(e: DragEvent): boolean {
-    const types = e.dataTransfer && e.dataTransfer.types;
-    if (!types) return false;
-    for (let i = 0; i < types.length; i++) if (types[i] === "Files") return true;
-    return false;
-  }
-
   function imageDropTarget(e: DragEvent): Element | null {
     if (ports.rowDragging() || !isFileDrag(e)) return null;
-    const target = targetOf(e);
+    const target = targetOf(realm, e);
     const cell = target ? target.closest(".visual-cell") : null;
     return cell ? cell.querySelector(".visual-media") : null;
   }
@@ -99,7 +88,7 @@ export function mountRowsEditor(mount: RowsEditorMount): RowsEditor {
   function onClick(e: Event): void {
     if (!open) return;
     const click = e as MouseEvent;
-    const trigger = click.detail > 0 ? targetOf(click)?.closest<HTMLButtonElement>("button.row-more") : null;
+    const trigger = click.detail > 0 ? targetOf(realm, click)?.closest<HTMLButtonElement>("button.row-more") : null;
     ports.click(click);
     if (trigger?.isConnected && !trigger.disabled) trigger.focus({ preventScroll: true });
   }
@@ -110,7 +99,7 @@ export function mountRowsEditor(mount: RowsEditorMount): RowsEditor {
     const press = e as MouseEvent;
     ports.mousedown(press);
     if (press.defaultPrevented || press.button !== 0) return;
-    const trigger = targetOf(press)?.closest<HTMLButtonElement>("button.row-more");
+    const trigger = targetOf(realm, press)?.closest<HTMLButtonElement>("button.row-more");
     if (!trigger || trigger.disabled) return;
     // why: Leaving the cell can shift the menu trigger before the pointer is released.
     press.preventDefault();
@@ -121,7 +110,7 @@ export function mountRowsEditor(mount: RowsEditorMount): RowsEditor {
   let previous: { epoch: number; generation: number; type: string; at: number } | undefined;
 
   function onBeforeInput(e: Event): void {
-    const cell = targetOf(e)?.closest(".cell-editable");
+    const cell = targetOf(realm, e)?.closest(".cell-editable");
     pending = undefined;
     deletion = undefined;
     if (!cell || !ports.scriptCell(cell)) return;
@@ -163,7 +152,7 @@ export function mountRowsEditor(mount: RowsEditorMount): RowsEditor {
     if (!open || e.defaultPrevented) return;
     const input = e as InputEvent;
     const correction = input.inputType === "insertReplacementText" && !input.isComposing;
-    const cell = (take || before || last || correction) && targetOf(e)?.closest(".cell-editable");
+    const cell = (take || before || last || correction) && targetOf(realm, e)?.closest(".cell-editable");
     if (correction && cell && ports.scriptCell(cell) && ports.insertionSession?.()) {
       ports.undo.breakCoalescing();
       ports.input(e);
@@ -217,7 +206,7 @@ export function mountRowsEditor(mount: RowsEditorMount): RowsEditor {
       return;
     }
     if (ports.rowDragOver(e)) return;
-    const target = targetOf(e);
+    const target = targetOf(realm, e);
     if (target && target.closest(".cell-editable")) {
       e.preventDefault();
       copyEffect(e);
@@ -227,7 +216,7 @@ export function mountRowsEditor(mount: RowsEditorMount): RowsEditor {
   function onDragLeave(ev: Event): void {
     if (!open) return;
     const e = ev as DragEvent;
-    const target = targetOf(e);
+    const target = targetOf(realm, e);
     const cell = target ? target.closest(".visual-cell") : null;
     const related = e.relatedTarget instanceof realm.Node ? e.relatedTarget : null;
     if (cell && !cell.contains(related)) cell.classList.remove("drag-over");
@@ -241,7 +230,7 @@ export function mountRowsEditor(mount: RowsEditorMount): RowsEditor {
     const mediaDrop = !!drop && ports.hasMedia(files);
     const visual = drop ? drop.closest(".visual-cell") : null;
     if (visual) visual.classList.remove("drag-over");
-    const target = targetOf(e);
+    const target = targetOf(realm, e);
     const cell = target ? target.closest(".cell-editable") : null;
     if (drop && !mediaDrop) {
       e.preventDefault();

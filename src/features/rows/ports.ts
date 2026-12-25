@@ -32,7 +32,7 @@ export interface BeatPorts {
   readonly capability: Pick<CapabilityPort, "edit">;
   readonly settleBeforeDelete: () => boolean;
   readonly document: Pick<DocumentReader, "current" | "read">;
-  readonly edits: Pick<DocumentEdits, "run" | "stamps" | "text">;
+  readonly edits: Pick<DocumentEdits, "run" | "edit" | "stamps" | "text">;
   readonly notices: Pick<NoticePort, "show">;
   readonly ids: Pick<IdSource, "id">;
   readonly text: Pick<TextServices<HTMLElement>, "cellOf">;

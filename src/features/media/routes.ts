@@ -1,3 +1,5 @@
+import { closestTarget, idOf } from "../common/dom.ts";
+
 export interface MediaRoutePorts {
   readonly choose: () => void;
   readonly addPicture: (rowId: string, file: File, slot: number | undefined) => void;
@@ -32,15 +34,6 @@ export function mountMediaRoutes(mount: MediaRoutesMount): MediaRoutes {
   let pendingSlot: number | undefined;
   let open = true;
 
-  function closest(e: Event, selector: string): Element | null {
-    const target = e.target;
-    return target instanceof realm.Element ? target.closest(selector) : null;
-  }
-
-  function idOf(el: Element): string {
-    return el.getAttribute("data-id") || "";
-  }
-
   function slotOf(el: Element): number {
     return Number(el.getAttribute("data-slot")) || 0;
   }
@@ -63,7 +56,7 @@ export function mountMediaRoutes(mount: MediaRoutesMount): MediaRoutes {
   return {
     pickerClick(e: MouseEvent): boolean {
       if (!open) return false;
-      const add = closest(e, PICKER);
+      const add = closestTarget(realm, e, PICKER);
       if (add) {
         pendingRow = idOf(add);
         pendingSlot = add.getAttribute("data-action") === "image-replace" ? slotOf(add) : undefined;
@@ -71,15 +64,15 @@ export function mountMediaRoutes(mount: MediaRoutesMount): MediaRoutes {
         ports.choose();
         return true;
       }
-      const remove = closest(e, '[data-action="image-remove"]');
+      const remove = closestTarget(realm, e, '[data-action="image-remove"]');
       if (remove) { ports.removePicture(idOf(remove), slotOf(remove)); return true; }
       return false;
     },
     linkClick(e: MouseEvent): boolean {
       if (!open) return false;
-      const off = closest(e, '[data-action="gallery-link-remove"]');
+      const off = closestTarget(realm, e, '[data-action="gallery-link-remove"]');
       if (off) { ports.removeLink(idOf(off), slotOf(off), off.getAttribute("data-key") || ""); return true; }
-      const link = closest(e, '[data-action="gallery-link"]');
+      const link = closestTarget(realm, e, '[data-action="gallery-link"]');
       if (link) {
         e.preventDefault();
         ports.openLink(idOf(link), slotOf(link), link.getAttribute("data-key") || "");

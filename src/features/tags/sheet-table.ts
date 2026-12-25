@@ -143,6 +143,19 @@ export function itemNameHtml(item: PresentedProductionEntry): string {
     (item.unmergedEdits?.length ? '<span class="sheet-warn">Unmerged</span>' : "") + '</span>';
 }
 
+export function sheetCellHtml(ports: Pick<TagSheetPorts, "document" | "personColors">, colId: string, item: PresentedProductionEntry): string {
+  switch (colId) {
+    case "item":
+    case "element": return itemNameHtml(item);
+    case "status": return statusButtonHtml(item);
+    case "path": return '<span class="td-path" data-path-cell="' + escapeHtml(item.key) + '">' + pathCellHtml(item.path) + '</span>';
+    case "beats": return '<span class="td-refs">' + escapeHtml(beatRefsText(ports, item)) + '</span>';
+    case "owner": return ownerCellHtml(ports, item);
+    case "notes": return '<span class="td-note" data-note-cell="' + escapeHtml(item.key) + '">' + escapeHtml(item.notes) + '</span>';
+    default: return "";
+  }
+}
+
 export interface TagSheetTableOptions {
   readonly tableId: string;
   readonly defs: readonly TableColumnDef[];

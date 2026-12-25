@@ -26,7 +26,6 @@ import { inheritOpenedTags } from "../common/clipboard-tags.ts";
 
 const MARK_OF: Readonly<Record<string, MarkName>> = { bold: "b", italic: "i", underline: "u", strikeThrough: "s", highlight: "hl", direction: "dir" };
 const SHOWN_TAGS: Readonly<Record<string, string>> = { bold: "strong", italic: "em", underline: "u", strikeThrough: "s", highlight: "mark", direction: ".stage-dir" };
-const SETTINGS = { enter: "double", tick: "delete", gapTyping: "here", markdown: true } as const;
 
 export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
   const root = ports.root;
@@ -114,7 +113,6 @@ export function createFlowWriter(ports: FlowWriterPorts): FlowWriter {
     changed: ports.changed,
     ...(ports.selectionPlaced ? { selectionPlaced: ports.selectionPlaced } : {}),
     selectionMoved: () => { ports.selectionMoved(); visual?.refresh(); },
-    settings: () => SETTINGS,
     openFind: () => { ports.openFind?.(); },
     plainVisual: ports.plainVisual,
     beatInput: (event, beat) => { if (isCurrent()) ports.beatInput(event, beat); },

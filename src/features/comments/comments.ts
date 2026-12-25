@@ -1,4 +1,5 @@
 import { numberHtml } from "../common/number-html.ts";
+import { menuKeydown } from "../common/menu-keys.ts";
 import { commentAnchorQuotes } from "./anchor-quotes.ts";
 import { groupItemsByScene } from "../../core/document/scene-items.ts";
 import type { IdSource } from "../../core/document/ports.ts";
@@ -1104,23 +1105,7 @@ function onCommentMenuKeydown(e: CommentMenuEvent) {
   }
   const menu = t.closest("#comments-list .comment-menu");
   if (!menu) return;
-  const items: HTMLElement[] = Array.prototype.slice.call(menu.querySelectorAll(".comment-menu-item"));
-  const i = items.indexOf(t);
-  if (e.key === "ArrowDown" || e.key === "ArrowUp") {
-    e.preventDefault();
-    e.stopPropagation();
-    if (items.length) (items[(i + (e.key === "ArrowDown" ? 1 : -1) + items.length) % items.length] as HTMLElement).focus();
-  } else if (e.key === "Home" || e.key === "End") {
-    e.preventDefault();
-    e.stopPropagation();
-    if (items.length) (items[e.key === "Home" ? 0 : items.length - 1] as HTMLElement).focus();
-  } else if (e.key === "Escape") {
-    e.preventDefault();
-    e.stopPropagation();
-    closeCommentMenu(true);
-  } else if (e.key === "Tab") {
-    closeCommentMenu(false);
-  }
+  menuKeydown(e, Array.from(menu.querySelectorAll<HTMLElement>(".comment-menu-item")), closeCommentMenu);
 }
 
 function commentResolvedNoteHtml(c: CommentRenderRecord) {

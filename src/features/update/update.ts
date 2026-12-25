@@ -1,5 +1,5 @@
 import type { UpdateFeaturePorts, UpdateMount, UpdateStatus } from "./ports.ts";
-import { handleDialogKey } from "../common/dialog-focus.ts";
+import { canTakeFocus, handleDialogKey } from "../common/dialog-focus.ts";
 import { addListener } from "../common/listeners.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
 
@@ -332,14 +332,7 @@ function closeAboutDialog() {
   const origin = aboutReturnFocus;
   aboutReturnFocus = null;
   const candidates = [origin, ...document.querySelectorAll<HTMLElement>('#rows .cell-editable[contenteditable="true"]')];
-  const back = candidates.find((el): el is HTMLElement => {
-    if (!el?.isConnected || el === document.body || el.closest('[hidden], [inert]') || el.matches(':disabled')) return false;
-    for (let parent: HTMLElement | null = el; parent; parent = parent.parentElement) {
-      const style = window.getComputedStyle(parent);
-      if (style.display === "none" || style.visibility === "hidden" || style.visibility === "collapse") return false;
-    }
-    return true;
-  });
+  const back = candidates.find((el): el is HTMLElement => canTakeFocus(el, "[hidden], [inert]"));
   back?.focus({ preventScroll: true });
 }
 

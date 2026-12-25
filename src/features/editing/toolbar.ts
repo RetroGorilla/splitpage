@@ -1,3 +1,5 @@
+import { targetOf } from "../common/dom.ts";
+
 export type FormatCommand = "bold" | "italic" | "underline";
 
 export interface EditorToolbarPorts {
@@ -35,14 +37,10 @@ export function mountEditorToolbar(mount: EditorToolbarMount): EditorToolbarRout
   const realm = mount.window as Realm;
   let open = true;
 
-  function targetOf(e: Event): Element | null {
-    return e.target instanceof realm.Element ? e.target : null;
-  }
-
   return {
     click(e: MouseEvent): boolean {
       if (!open) return false;
-      const target = targetOf(e);
+      const target = targetOf(realm, e);
       if (!target) return false;
       const button = target.closest(".mini-toolbar button[data-cmd]");
       if (button) { ports.command(button); return true; }
@@ -54,7 +52,7 @@ export function mountEditorToolbar(mount: EditorToolbarMount): EditorToolbarRout
     },
     keydown(e: KeyboardEvent): boolean {
       if (!open) return false;
-      const target = targetOf(e);
+      const target = targetOf(realm, e);
       if (!target || !target.matches(".link-popover input")) return false;
       if (e.key === "Enter") {
         e.preventDefault();

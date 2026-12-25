@@ -1,3 +1,5 @@
+import { closestTarget } from "../common/dom.ts";
+
 export interface WriterRoutePorts {
   readonly format: (button: Element) => void;
 }
@@ -20,13 +22,8 @@ export function mountWriterRoutes(mount: WriterRoutesMount): WriterRoutes {
   const realm = mount.window as Realm;
   let open = true;
 
-  function closest(e: Event, selector: string): Element | null {
-    const target = e.target;
-    return target instanceof realm.Element ? target.closest(selector) : null;
-  }
-
   function onBarClick(e: Event): void {
-    const fmt = closest(e, ".wr-fmt");
+    const fmt = closestTarget(realm, e, ".wr-fmt");
     if (fmt) { ports.format(fmt); return; }
   }
 

@@ -1,3 +1,4 @@
+import { highlightsSupported } from "../common/dom.ts";
 import { topBeside, topFitting } from "../common/visible-view.ts";
 import type { ProductionTagPorts, TagOccurrenceChange, TagOccurrenceTarget } from "./ports.ts";
 import type { TagCategoryLook } from "../../core/production/looks.ts";
@@ -509,10 +510,6 @@ const UNTAGGED_HL = "splitpage-untagged";
 let untaggedList: UntaggedMention[] = [];
 export let untaggedSuggestion: UntaggedMention | null = null;
 
-function highlightApiOk() {
-  return !!(window.CSS && CSS.highlights && window.Highlight);
-}
-
 function buildUntaggedIndex(entries: readonly TagCompletion[]): UntaggedIndex | null {
   const names: string[] = [], byName: Record<string, TagCompletion> = Object.create(null);
   entries.forEach(function (e) {
@@ -577,7 +574,7 @@ function collectUntaggedInCell(cellEl: Element, index: UntaggedIndex, out: Untag
 }
 
 function paintUntagged() {
-  if (!highlightApiOk()) return;
+  if (!highlightsSupported()) return;
   try {
     if (!untaggedList.length) { CSS.highlights.delete(UNTAGGED_HL); return; }
     const hl = new Highlight();

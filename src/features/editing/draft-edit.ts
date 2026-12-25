@@ -1,3 +1,4 @@
+import { placeCaretAtEdge } from "../common/caret.ts";
 import { cellSelection, setCellSelection } from "../common/cell-selection.ts";
 import { clipboardEndsInBlock, layoutClipboardBlocks, withoutBlockEnd } from "../common/clipboard-blocks.ts";
 import { tidyClipboardHtml } from "../common/clipboard-html.ts";
@@ -242,14 +243,7 @@ function restore(box: Element, snap: DraftSnapshot) {
   box.innerHTML = snap.html;
   (box as HTMLElement).focus({ preventScroll: true });
   if (snap.sel) setCellSelection(box, snap.sel.from, snap.sel.to);
-  else {
-    const r = document.createRange();
-    r.selectNodeContents(box);
-    r.collapse(false);
-    const s = window.getSelection();
-    (s as Selection).removeAllRanges();
-    (s as Selection).addRange(r);
-  }
+  else placeCaretAtEdge(box, "end");
 }
 
 export function draftUndo(box: Element) {

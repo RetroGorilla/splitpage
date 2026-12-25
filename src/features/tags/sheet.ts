@@ -13,9 +13,10 @@ import { createOverviewView } from "./overview.ts";
 import type { TagSheetPorts } from "./ports.ts";
 import { createTagSheetInspector } from "./sheet-inspector.ts";
 import type { TagSheetInspector } from "./sheet-inspector.ts";
+import { createAddDraft } from "./add-draft.ts";
 import {
-  ON_SET_CATEGORIES, beatRefsText, createTagSheetTable, inCategories, itemNameHtml, matchesSheetQuery, ownerCellHtml,
-  renderSheetBulkBar, sheetEntries, sheetIconHtml, statusButtonHtml, toPrepCount
+  ON_SET_CATEGORIES, createTagSheetTable, inCategories, itemNameHtml, matchesSheetQuery, ownerCellHtml,
+  renderSheetBulkBar, sheetCellHtml, sheetEntries, sheetIconHtml, statusButtonHtml, toPrepCount
 } from "./sheet-table.ts";
 import type { TagSheetGroup, TagSheetRenderContext, TagSheetTable, TagSheetView, TagSheetViewSet } from "./sheet-table.ts";
 
@@ -61,20 +62,9 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
   });
   const onSet = inCategories(ON_SET_CATEGORIES);
 
-  function cell(colId: string, item: PresentedProductionEntry): string {
-    switch (colId) {
-      case "item": return itemNameHtml(item);
-      case "status": return statusButtonHtml(item);
-      case "beats": return '<span class="td-refs">' + escapeHtml(beatRefsText(ports, item)) + '</span>';
-      case "owner": return ownerCellHtml(ports, item);
-      case "notes": return '<span class="td-note" data-note-cell="' + escapeHtml(item.key) + '">' + escapeHtml(item.notes) + '</span>';
-      default: return "";
-    }
-  }
-
   const tables: TagSheetTable[] = [];
   function table(label: string): TagSheetTable {
-    const made = createTagSheetTable(ports, { tableId: "prod", defs: PRODUCTION_SHEET_COLUMNS, label, cell });
+    const made = createTagSheetTable(ports, { tableId: "prod", defs: PRODUCTION_SHEET_COLUMNS, label, cell: (colId, item) => sheetCellHtml(ports, colId, item) });
     tables.push(made);
     return made;
   }
@@ -116,10 +106,10 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
   }): TagSheetView {
     const sheet = table(label);
     let shown: ReadonlySet<string> | null = null;
-    let draft: { docId: string | null; form: HTMLFormElement | null } | null = null;
+    const draft = createAddDraft(() => ports.sessions.switching());
     if (opts.add) {
-      clearDrafts.push(() => { draft = null; });
-      boxes.push(addFormBoxes("the new " + (id === "people" ? "person" : "item") + " in " + label, () => draft?.form, opts.add));
+      clearDrafts.push(draft.clear);
+      boxes.push(addFormBoxes("the new " + (id === "people" ? "person" : "item") + " in " + label, draft.form, opts.add));
     }
     return {
       id, label,
@@ -128,45 +118,19 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
       render(host, ctx) {
         lastCtx = ctx;
         const docId = ports.document.current()?.docId ?? null;
-        if (draft && draft.docId !== docId) {
-          if (ports.sessions.switching()) draft.docId = docId;
-          else draft = null;
-        }
+        draft.settle(docId);
         const items = visible(ctx, opts.pool());
         const groups = opts.groups(items, ctx);
         shown = new Set(items.map(item => item.key));
         const root = freshRoot(host, "tag-sheet-" + id);
         root.innerHTML = (groups.length ? sheet.html(groups, ctx) : '<div class="sec-empty">' +
           escapeHtml(emptyText(ctx, opts.noun, opts.empty, "No matching production items.")) + '</div>') +
-          (opts.addHtml ? '<div class="inline-add">' + opts.addHtml(draft !== null) + '</div>' : "");
-        if (draft) {
-          const form = root.querySelector<HTMLFormElement>("[data-add-form]");
-          if (draft.form && form) form.replaceWith(draft.form);
-          else draft.form = form;
-        }
+          (opts.addHtml ? '<div class="inline-add">' + opts.addHtml(draft.adding()) + '</div>' : "");
+        draft.attach(root);
         sheet.bind(root, ctx);
         const life = scoped(root);
         if (!life || !opts.add) return;
-        life.listen(root, "click", event => {
-          const act = (event.target as Element).closest<HTMLElement>("[data-add]")?.dataset["add"];
-          if (act === "start") {
-            draft = { docId, form: null };
-            ctx.render();
-            root.ownerDocument.querySelector<HTMLElement>(".tag-sheet [data-add-first]")?.focus();
-          } else if (act === "cancel") {
-            draft = null;
-            if (id === "people") ports.writers.dropNewPerson();
-            ctx.render();
-          }
-        });
-        life.listen(root, "submit", event => {
-          const form = event.target as unknown as HTMLFormElement;
-          if (!form.matches("[data-add-form]")) return;
-          event.preventDefault();
-          if (!opts.add?.(form)) return;
-          draft = null;
-          ctx.render();
-        });
+        draft.listen(life, root, docId, ctx.render, opts.add, id === "people" ? () => { ports.writers.dropNewPerson(); } : undefined);
       },
       hasItem: (key, scope) => scopedHas(opts.pool(), key, scope),
       ...inspectorIdentity,
