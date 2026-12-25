@@ -1,5 +1,6 @@
 import type { BlobBackend } from "./blob-store.ts";
 import type { ImageRef } from "../../core/document/ports.ts";
+import { escapeHtml } from "../../core/document/text-policy.ts";
 import {
   createBlobStore,
   createIdbBlobBackend,
@@ -79,13 +80,9 @@ export function dataUrlPicture(dataUrl: unknown) {
 
 export function blobImgHtml(ref: ImageRef, cls?: string) {
   const url = urlForSync(ref.sha256);
-  return '<img' + (cls ? ' class="' + blobAttr(cls) + '"' : '') +
-    ' data-blob="' + blobAttr(ref.sha256) + '" width="' + (ref.width | 0) + '" height="' + (ref.height | 0) + '" alt=""' +
-    (url ? ' src="' + blobAttr(url) + '"' : '') + '>';
-}
-
-function blobAttr(s: unknown) {
-  return String(s).replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  return '<img' + (cls ? ' class="' + escapeHtml(cls) + '"' : '') +
+    ' data-blob="' + escapeHtml(ref.sha256) + '" width="' + (ref.width | 0) + '" height="' + (ref.height | 0) + '" alt=""' +
+    (url ? ' src="' + escapeHtml(url) + '"' : '') + '>';
 }
 
 export function inlineStateImages(s: unknown, only?: readonly string[] | null, urlOf?: ((sha: string) => string | null) | null) {

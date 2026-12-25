@@ -9,7 +9,8 @@ import type { SharedDocumentSession } from "../../application/session/shared-ses
 import type { EditorFallbackFailure, EditorFallbackRoute } from "../../application/session/editor-fallbacks.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import { cloneState } from "../../core/document/clone.ts";
-import { isDocumentObject, enterSharedDocument } from "../../core/migrate.ts";
+import { enterSharedDocument } from "../../core/migrate.ts";
+import { isPlainObject } from "../../core/document/plain-object.ts";
 import type { LiveDocumentPort } from "../../application/transitions/ports.ts";
 import { syncCommentAnchors } from "../../core/text/anchors.ts";
 import { systemClock } from "../../adapters/identity/ids.ts";
@@ -329,7 +330,7 @@ function absorbSolo(kind: Exclude<AbsorbedKind, "adopt">, raw: unknown, overflow
     const content = raw as ReloadedContent;
     raw = { ...previous, title: content.title, rows: content.rows };
   }
-  if (raw != null && !isDocumentObject(raw)) return previous;
+  if (raw != null && !isPlainObject(raw)) return previous;
   const next = raw == null ? null : now.ports.entry(cloneState(raw), overflow);
   const capability = now.standaloneCapability;
   const attempted = next ? now.ports.openSolo?.(next, capability, true, "session", kind) : undefined;

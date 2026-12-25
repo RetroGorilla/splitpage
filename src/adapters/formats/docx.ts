@@ -31,7 +31,7 @@ import { beatFacts, scriptSceneFacts } from "./export-projections.ts";
 import { strBytes } from "./bytes.ts";
 import { audioDirectionsHtml, LITERAL_CLOSE_PAREN_HTML, LITERAL_OPEN_PAREN_HTML, noDirectionsHtml } from "./audio-import.ts";
 import { xmlEscape } from "./xml.ts";
-import { beatPictureSize, jpegSize, safeAspect } from "./docx-picture-size.ts";
+import { beatPictureSize, safeAspect } from "./docx-picture-size.ts";
 import { mapTableColumns, scriptCells } from "./docx-table-columns.ts";
 import type { DocxTableCell } from "./docx-table-columns.ts";
 import { zipRead, zipWrite } from "./zip.ts";
@@ -470,25 +470,20 @@ export function buildDocx(doc: ExportDocument, assets?: ExportAssets | null): Ui
     const rowPic = rowImage(row);
     const pic = rowPic && capturedRowPicture(assets, row);
     if (pic) {
-      try {
-        const bytes = pic.bytes;
-        const dim = safeAspect(rowPic?.ref ? { w: pic.width, h: pic.height } : jpegSize(bytes));
-        const img = rels.addImage(bytes, pic.mime);
-        const { cx, cy } = beatPictureSize(dim, COL_VISUAL);
-        visual += cellParaXml(docxDrawingRun(img, media.length, cx, cy), { after: 80 });
-        if (rowPic?.ref) pictureParts[rowPic.ref.sha256] = { rid: img.rid, name: img.name, w: dim.w, h: dim.h };
-      } catch (e) { }
+      const dim = safeAspect({ w: pic.width, h: pic.height });
+      const img = rels.addImage(pic.bytes, pic.mime);
+      const { cx, cy } = beatPictureSize(dim, COL_VISUAL);
+      visual += cellParaXml(docxDrawingRun(img, media.length, cx, cy), { after: 80 });
+      if (rowPic?.ref) pictureParts[rowPic.ref.sha256] = { rid: img.rid, name: img.name, w: dim.w, h: dim.h };
     }
     morePictureRefs(row).forEach(function (ref) {
       const more = capturedPicture(assets, ref);
       if (!more) return;
-      try {
-        const mdim = safeAspect({ w: more.width, h: more.height });
-        const mimg = rels.addImage(more.bytes, more.mime);
-        const size = beatPictureSize(mdim, COL_VISUAL);
-        visual += cellParaXml(docxDrawingRun(mimg, media.length, size.cx, size.cy), { after: 80 });
-        pictureParts[ref.sha256] = { rid: mimg.rid, name: mimg.name, w: mdim.w, h: mdim.h };
-      } catch (e) { }
+      const mdim = safeAspect({ w: more.width, h: more.height });
+      const mimg = rels.addImage(more.bytes, more.mime);
+      const size = beatPictureSize(mdim, COL_VISUAL);
+      visual += cellParaXml(docxDrawingRun(mimg, media.length, size.cx, size.cy), { after: 80 });
+      pictureParts[ref.sha256] = { rid: mimg.rid, name: mimg.name, w: mdim.w, h: mdim.h };
     });
     visual += docxVideoLinksXml(rowVideoLinks(row), rels);
     visual += docxRunsXml(row.visualText, rels, { annotate: ann, sz: VISUAL_SZ, pPr: '<w:spacing w:after="0"/>' });

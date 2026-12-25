@@ -1,5 +1,6 @@
 import { normalizeImageRef } from "../../shared/blob-policy.ts";
 import { normalizeDocId } from "../../shared/doc-id-policy.ts";
+import { isPlainObject, plainObjectsIn } from "./document/plain-object.ts";
 import { BROLL_STATUS_IDS, BROLL_TEXT_MAX, brollStatusId, normalizeBrollProps } from "./document/broll.ts";
 import { HTML_CELLS_SCHEMA, SCHEMA_VERSION, STATE_FIELDS, TYPED_TEXT_SCHEMA } from "./document/fields.ts";
 import { stripSavedMarkup } from "./document/saved-markup.ts";
@@ -71,17 +72,9 @@ export interface DocumentOrigin {
 
 type Bag = Record<string, unknown>;
 
-export function isDocumentObject(v: unknown): v is Bag {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
-function objectsIn(value: unknown): Bag[] {
-  return Array.isArray(value) ? (value as unknown[]).filter(isDocumentObject) : [];
-}
-
 function reservedIds(s: Bag, ports: MigratePorts): Set<string> {
-  const records = [s.rows, s.comments, s.people, s.productionTags, s.brollShots, s.sections].flatMap(objectsIn);
-  const replies = objectsIn(s.comments).flatMap(c => objectsIn(c.replies));
+  const records = [s.rows, s.comments, s.people, s.productionTags, s.brollShots, s.sections].flatMap(plainObjectsIn);
+  const replies = plainObjectsIn(s.comments).flatMap(c => plainObjectsIn(c.replies));
   const all = records.concat(replies);
   const reserved = new Set(all.map(r => cleanId(r.id)).filter(Boolean));
   if (ports.htmlIds) {
@@ -213,7 +206,7 @@ function separateIds(items: Bag[], reserved: () => Set<string>): void {
 // why: a repaired heading must not take a beat from a heading that was readable before the repair.
 function repairSceneIds(s: Bag, rows: readonly Bag[], mint: (prefix: string) => string): void {
   const beats = new Set(rows.map(row => row.id));
-  const shown = objectsIn(s.sections).filter(scene => cappedText(scene.name, 200) && beats.has(scene.firstSceneId));
+  const shown = plainObjectsIn(s.sections).filter(scene => cappedText(scene.name, 200) && beats.has(scene.firstSceneId));
   const used = new Set<string>(), held = new Set<unknown>();
   const broken = shown.filter(function (scene) {
     const id = scene.id;
@@ -230,21 +223,21 @@ function repairSceneIds(s: Bag, rows: readonly Bag[], mint: (prefix: string) => 
 }
 
 function readPackaging(p: Bag, images: ImageSource, mint: (prefix: string) => string, reserved: () => Set<string>): void {
-  objectsIn(p.thumbnails).forEach(function (t) {
+  plainObjectsIn(p.thumbnails).forEach(function (t) {
     const legacy = safeImageSrc(t.visualImage);
     const ref = legacy ? images.fromDataUrl(legacy) : null;
     if (ref) t.imageRef = ref;
     delete t.visualImage;
     if (!cleanId(t.id)) t.id = mint("pk");
   });
-  objectsIn(p.titles).forEach(function (t) { if (!cleanId(t.id)) t.id = mint("pt"); });
-  objectsIn(p.pairs).forEach(function (t) { if (!cleanId(t.id)) t.id = mint("pp"); });
-  separateIds(objectsIn(p.thumbnails).filter(t => normalizeImageRef(t.imageRef)), reserved);
-  separateIds(objectsIn(p.titles).filter(t => titleText(t.text)), reserved);
+  plainObjectsIn(p.titles).forEach(function (t) { if (!cleanId(t.id)) t.id = mint("pt"); });
+  plainObjectsIn(p.pairs).forEach(function (t) { if (!cleanId(t.id)) t.id = mint("pp"); });
+  separateIds(plainObjectsIn(p.thumbnails).filter(t => normalizeImageRef(t.imageRef)), reserved);
+  separateIds(plainObjectsIn(p.titles).filter(t => titleText(t.text)), reserved);
 }
 
 export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedGallery = !!ports.onGalleryOverflow): ValidatedDocument {
-  const s: Bag = isDocumentObject(input) ? input : { title: "Untitled Script", rows: [], comments: [] };
+  const s: Bag = isPlainObject(input) ? input : { title: "Untitled Script", rows: [], comments: [] };
   const fields = ports.fields || STATE_FIELDS;
   const ids = ports.ids;
   const legacy = typeof s.schema !== "number" || s.schema < HTML_CELLS_SCHEMA;
@@ -259,9 +252,9 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
   });
 
   if (!Array.isArray(s.rows)) s.rows = [];
-  s.rows = (s.rows as unknown[]).filter(isDocumentObject);
+  s.rows = (s.rows as unknown[]).filter(isPlainObject);
   const liveCount = (s.rows as Bag[]).length;
-  if (Array.isArray(s.archivedBeats)) s.rows = (s.rows as Bag[]).concat(s.archivedBeats.filter(isDocumentObject));
+  if (Array.isArray(s.archivedBeats)) s.rows = (s.rows as Bag[]).concat(s.archivedBeats.filter(isPlainObject));
   delete s.archivedBeats;
   const originalRowIds = (s.rows as Bag[]).map(function (r) { return cleanId(r.id); });
   const loadIds = createLoadIds(function () { return s; }, function () { return reservedIds(s, ports); });
@@ -314,7 +307,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
   });
 
   if (!Array.isArray(s.comments)) s.comments = [];
-  s.comments = (s.comments as unknown[]).filter(isDocumentObject);
+  s.comments = (s.comments as unknown[]).filter(isPlainObject);
   (s.comments as Bag[]).forEach(function (c) {
     c.id = cleanId(c.id) || loadIds.id("c");
   });
@@ -337,7 +330,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
       c.field = (c.field === "visualText" || c.field === "visualImage") ? c.field : "audioText";
     }
     if (!Array.isArray(c.replies)) c.replies = [];
-    c.replies = (c.replies as unknown[]).filter(isDocumentObject);
+    c.replies = (c.replies as unknown[]).filter(isPlainObject);
     (c.replies as Bag[]).forEach(function (rep) {
       rep.id = cleanId(rep.id) || loadIds.id("rp");
       rep.body = sanitize(textOf(rep.body || ""));
@@ -372,7 +365,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
   syncCommentAnchors(s as ValidatedDocument, ports.readers.cellOf);
 
   if (!Array.isArray(s.people)) s.people = [];
-  s.people = (s.people as unknown[]).filter(isDocumentObject);
+  s.people = (s.people as unknown[]).filter(isPlainObject);
   (s.people as Bag[]).forEach(function (p) {
     p.id = cleanId(p.id) || loadIds.id("p");
   });
@@ -387,7 +380,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
       return { cat: t.catId, name: t.name };
     });
   }
-  s.productionTags = (s.productionTags as unknown[]).filter(isDocumentObject);
+  s.productionTags = (s.productionTags as unknown[]).filter(isPlainObject);
   const tags = s.productionTags as Bag[];
   tags.forEach(function (t) { t.cat = tagCategoryId(t.cat) || TAG_CATEGORY_IDS[0]; });
   const cueWanted = cueRenamesFor(tags, s.rows as ProductionRow[], ports.readers);
@@ -425,7 +418,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
   ensureTagIds(s.productionTags as TagRecord[]);
 
   if (!Array.isArray(s.brollShots)) s.brollShots = [];
-  s.brollShots = (s.brollShots as unknown[]).filter(isDocumentObject);
+  s.brollShots = (s.brollShots as unknown[]).filter(isPlainObject);
   const shots = s.brollShots as Bag[];
   shots.forEach(function (b) { b.id = cleanId(b.id) || loadIds.id("bs"); });
   const shotNames = settledNames(shots.map(textOfName), 200, normalizeTagName, shotRenamesFor(shots, s.rows as ProductionRow[], ports.readers));
@@ -475,10 +468,10 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
     return markupInText ? plainText(words) : words;
   }, null, ports.brollLines, ports.brollLines ? function () { return loadIds.id("bs"); } : undefined));
 
-  if (isDocumentObject(s.packaging)) readPackaging(s.packaging, ports.images, loadIds.id, loadIds.reserved);
+  if (isPlainObject(s.packaging)) readPackaging(s.packaging, ports.images, loadIds.id, loadIds.reserved);
 
   if (duplicateRowIds.size && Array.isArray(s.sections)) {
-    s.sections.filter(isDocumentObject).forEach(function (scene) {
+    s.sections.filter(isPlainObject).forEach(function (scene) {
       const firstSceneId = cleanId(scene.firstSceneId);
       if (duplicateRowIds.has(firstSceneId)) scene.firstSceneId = firstSceneId;
     });
@@ -502,7 +495,7 @@ export function migrateRows(input: unknown, ports: MigratePorts, limitMalformedG
 }
 
 export function enterSharedDocument(projected: unknown): ValidatedDocument {
-  if (!isDocumentObject(projected) || !Array.isArray(projected.rows)) throw new TypeError("A shared session enters only a projected document");
+  if (!isPlainObject(projected) || !Array.isArray(projected.rows)) throw new TypeError("A shared session enters only a projected document");
   return projected as ValidatedDocument;
 }
 

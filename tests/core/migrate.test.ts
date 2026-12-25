@@ -5,7 +5,8 @@ import type { StateField } from "../../src/core/document/fields.ts";
 import { deriveDocId, mediaCommentId } from "../../src/core/document/ids.ts";
 import { storedImageHtml } from "../../src/core/document/text-policy.ts";
 import { DEFAULT_WPM } from "../../src/core/document/timing.ts";
-import { isDocumentObject, migrateDocument, migrateRows } from "../../src/core/migrate.ts";
+import { migrateDocument, migrateRows } from "../../src/core/migrate.ts";
+import { isPlainObject } from "../../src/core/document/plain-object.ts";
 import { T } from "./text/cells.ts";
 import { fakeMigration, jsonCopy, pngDataUrl } from "./migrate-ports.ts";
 
@@ -532,11 +533,11 @@ test("a name that would heal into another name of its kind keeps its record, sto
 
 test("only a plain object is a document: an array, null and every primitive are refused like no document (#407)", () => {
   for (const raw of [[], [{ id: "r1", audioText: "x" }], null, undefined, 0, 1, "doc", true, false]) {
-    assert.equal(isDocumentObject(raw), false, JSON.stringify(raw));
+    assert.equal(isPlainObject(raw), false, JSON.stringify(raw));
   }
-  assert.equal(isDocumentObject({}), true);
-  assert.equal(isDocumentObject({ rows: [] }), true);
-  assert.equal(isDocumentObject(JSON.parse('{"__proto__":[]}')), true);
+  assert.equal(isPlainObject({}), true);
+  assert.equal(isPlainObject({ rows: [] }), true);
+  assert.equal(isPlainObject(JSON.parse('{"__proto__":[]}')), true);
   const top = migrateRows([{ id: "r1", audioText: "x" }], fakeMigration().ports);
   assert.deepEqual([Array.isArray(top), top.title, top.rows], [false, "Untitled Script", []], "migrateRows itself stays total; the entries refuse before they call it");
 });
