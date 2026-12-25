@@ -52,10 +52,12 @@ runs:
       if: steps.chromium.outputs.required == 'true'
       shell: bash
       run: |
-        npx --yes playwright@${PLAYWRIGHT_VERSION} install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
+        npx --yes playwright@${PLAYWRIGHT_VERSION} install chromium
         exe=$(find "$PLAYWRIGHT_BROWSERS_PATH" -maxdepth 3 -type f -path '*/chromium-*/*' -name chrome -print -quit)
         if [ -z "$exe" ]; then
           echo "::error::no Chromium under $PLAYWRIGHT_BROWSERS_PATH"
           exit 1
         fi
+        missing=$(ldd "$exe" | grep 'not found' || true)
+        [ -z "$missing" ] || npx --yes playwright@${PLAYWRIGHT_VERSION} install-deps chromium
         echo "SPLITPAGE_CHROME=$exe" >> "$GITHUB_ENV"

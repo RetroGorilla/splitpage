@@ -146,13 +146,15 @@ jobs:
       - name: Install Chromium
         if: needs.changes.outputs.app == 'true'
         run: |
-          npx --yes playwright@${PLAYWRIGHT_VERSION} install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
+          npx --yes playwright@${PLAYWRIGHT_VERSION} install chromium
           exe=$(find "$PLAYWRIGHT_BROWSERS_PATH" -maxdepth 3 -type f -path '*/chromium-*/*' -name chrome -print -quit)
           if [ -z "$exe" ]; then
             echo "::error::no Chromium under $PLAYWRIGHT_BROWSERS_PATH"
             ls -R "$PLAYWRIGHT_BROWSERS_PATH" | head -60
             exit 1
           fi
+          missing=$(ldd "$exe" | grep 'not found' || true)
+          [ -z "$missing" ] || npx --yes playwright@${PLAYWRIGHT_VERSION} install-deps chromium
           echo "SPLITPAGE_CHROME=$exe" >> "$GITHUB_ENV"
 
       - name: Pick this runner's port block
@@ -385,9 +387,12 @@ jobs:
 
       - name: Xvfb and Chromium's shared libraries
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb
-          npx --yes playwright@${PLAYWRIGHT_VERSION} install-deps chromium
+          missing=$(ldd desktop/node_modules/electron/dist/electron | grep 'not found' || true)
+          if [ -n "$missing" ] || ! command -v Xvfb; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends xvfb
+            npx --yes playwright@${PLAYWRIGHT_VERSION} install-deps chromium
+          fi
 
       - name: Desktop smoke (dev target)
         working-directory: desktop

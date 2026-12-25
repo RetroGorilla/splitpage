@@ -36,10 +36,8 @@ if (existsSync(join(REPO, ".github/workflows/nightly.yml"))) {
 assert.ok(cache.run.includes("$RUNNER_TOOL_CACHE/splitpage-playwright/$PLAYWRIGHT_VERSION"));
 assert.ok(!cache.run.includes("github.workspace"));
 assert.ok(steps.findIndex((s) => s.name === cache.name) < steps.findIndex((s) => s.name === "Install Chromium"));
-assert.ok(steps.find((s) => s.name === "Install Chromium").run.includes("--with-deps"));
 const testSteps = parse(readFileSync(join(REPO, ".github/actions/root-test-setup/action.yml"), "utf8")).runs.steps;
 assert.equal(testSteps.find((s) => s.name === cache.name)?.run, cache.run);
-assert.ok(testSteps.find((s) => s.name === "Install Chromium")?.run.includes("--with-deps"));
 assert.ok(testSteps.findIndex((s) => s.name === cache.name) < testSteps.findIndex((s) => s.name === "Install Chromium"));
 for (const job of [ci.jobs.tests, readWorkflow("nightly").jobs["root-tests"]]) {
   assert.equal(job.steps[1].uses, "./.github/actions/root-test-setup");
@@ -56,6 +54,15 @@ try {
     const run = spawnSync(bash, ["-e", "-c", fake + lintAndTypes], { env: { ...process.env, RUNNER_TEMP: work.replaceAll("\\", "/") }, encoding: "utf8" });
     assert.equal(run.status === 0, expected === 0, `lint ${lint}, typecheck ${types}: ${run.stderr}`);
     assert.ok(run.stdout.includes("typecheck-output"));
+  }
+  const smokeLibraries = ci.jobs["desktop-smoke"].steps.find((s) => s.name === "Xvfb and Chromium's shared libraries").run;
+  for (const [name, script] of [["checks", steps.find((s) => s.name === "Install Chromium").run], ["root tests", testSteps.find((s) => s.name === "Install Chromium").run], ["desktop smoke", smokeLibraries]]) {
+    for (const missing of [false, true]) {
+      const fake = `npx() { echo "npx $*"; }\nsudo() { :; }\nfind() { echo /browser/chrome; }\nXvfb() { :; }\nldd() { echo "libnss3.so => ${missing ? "not found" : "/lib/libnss3.so"}"; }\n`;
+      const run = spawnSync(bash, ["-eo", "pipefail", "-c", fake + script], { env: { ...process.env, PLAYWRIGHT_VERSION: "1.63.0", PLAYWRIGHT_BROWSERS_PATH: "/browser", GITHUB_ENV: join(work, "chromium-env").replaceAll("\\", "/") }, encoding: "utf8" });
+      assert.equal(run.status, 0, `${name}: ${run.stderr}`);
+      assert.equal(run.stdout.includes("install-deps chromium"), missing, `${name} installs system libraries only when one is missing`);
+    }
   }
   const output = join(work, "github-env");
   const toolCache = join(work, "tool cache").replaceAll("\\", "/");
