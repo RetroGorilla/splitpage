@@ -138,6 +138,8 @@ they are skipped without failing:
 - the flush-failure tests in
   `tests/adapters/collab/native/desktop-local-store-faults.test.ts`
 - the Windows part of `tools/test-powershell-harness.mjs`
+- the comparison with PowerShell's own tokenizer in
+  `tools/test-comment-gate.mjs`
 
 `nightly-windows.yml` runs the desktop smoke only, so a change these cover is
 checked only when someone runs them on Windows.
