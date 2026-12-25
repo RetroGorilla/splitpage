@@ -6,7 +6,19 @@ Read this first. It is the short version of the rules; the linked documents hold
 
 - Node 24.22.1 (`.nvmrc`). The test runner warns on other versions and refuses versions outside `package.json`'s `engines`: 22.22.0, for one, decodes some text differently. Install the pinned version before anything else.
 - `npm ci && npm ci --prefix desktop && npm ci --prefix collab-server` (in Windows PowerShell 5.1, separate them with `;`). The type check and parts of the test suite need all three.
+- A new worktree or clone has no `node_modules`. Run those installs before the first `npm test`, `npm run ...` or `node tools/...`, `code-map.mjs` included; without them the tool stops with `ERR_MODULE_NOT_FOUND`.
 - Branch from `main`, and open pull requests against `main`. It is the only long-lived branch; a release is a tag on it.
+
+## Shell and search traps
+
+- **Not installed on the maintainer's Windows machines:** `rg`, Python, `jq`, `sed`, `awk`. Do not probe for them. Search with your search tool or `git grep`; write anything longer as a small Node script.
+- **Search tool:** it is ripgrep. It has no look-ahead or look-behind (`(?!...)`, `(?<=...)`) and no braces inside braces in a glob. To leave something out, search wide and filter the result; for several places, run one search for each.
+- **Double quotes in `gh --jq`:** Windows PowerShell 5.1 drops them on the way to the program. Write filters without any, such as `--jq '.files[] | [.path, .additions] | @tsv'`, or take `--json` and use `ConvertFrom-Json`.
+- **CI logs:** read one job with `gh run view --job <job id> --log`. `gh api .../logs` refuses coloured output.
+- **Line history:** quote the range: `git log -L '100,130:src/file.ts'`. PowerShell splits it at the comma otherwise.
+- **Throwaway scripts:** create the file with your file-writing tool, then run it. A script typed into the command itself is blocked when it holds `../` paths.
+
+`.claude/hooks/tool-help.mjs` helps Claude Code with these: it flattens nested braces in a search glob, shortens a read that is over the size limit, and says at the start when packages are missing.
 
 ## Where code lives
 
@@ -77,7 +89,7 @@ These come from the maintainer. Each one has been broken by an agent before.
 While you work, run only what covers your change. It takes seconds:
 
 ```
-npm test -- --only src/features/find      # a folder or file
+npm test -- --only src/features/find tests/features/find   # files or folders, one or more
 npm run typecheck                         # about 10 s after an edit, 40 s when a core type changed
 npm run check:deps                        # about 7 s
 npm run check:comments
@@ -88,7 +100,16 @@ node tools/code-map.mjs                   # prints the feature map; fails on dup
 npm run gates                             # all of the above except npm test, at once; prints only what failed
 ```
 
-Send the output of a slow command (typecheck, lint, browser suites) to a file and read the file; do not run it again to see more of the output, or again with no edit in between to be sure. Start a long run in the background and wait for its completion notice instead of a sleep loop.
+Send the output of a slow command (typecheck, lint, browser suites) to a file and read the file; do not run it again to see more of the output, or again with no edit in between to be sure. Never pipe one straight into `Select-Object`, `Select-String`, `tail` or `grep`: what the filter drops is lost. In PowerShell: `npm run typecheck *> "$env:TEMP\typecheck.log"; "exit $LASTEXITCODE"; Get-Content "$env:TEMP\typecheck.log" -Tail 20`. Start a long run in the background and wait for its completion notice instead of a sleep loop.
+
+Some tests hold a list that a new thing must be added to. They sit outside the folder you changed, so a focused run misses them:
+
+| You added | Add it to |
+| --- | --- |
+| A module under `src/core/` | `tests/core/environment.test.ts` |
+| A text box | `tests/features/common/typed-drafts-inventory.test.ts` |
+| An action | `tests/bootstrap/action-order.test.ts` |
+| A mount in `main.ts` | `tests/bootstrap/composition-root.test.ts` |
 
 Before a push, use `npm run gates` instead of running the gates one after another. When it and your tests pass, push. CI is the full run: it runs the same gates and every unit, desktop and tool test, and a PR merges only when CI is green on its head commit. Do not run `npm run verify` or the whole test suite on your own machine as a routine step; it takes about 10 minutes and CI repeats it.
 
