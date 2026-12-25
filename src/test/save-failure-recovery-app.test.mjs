@@ -1,5 +1,5 @@
 import "./_dom.mjs";
-import { openSoloDocument, replaceNarration as edit, testOnBothEditors } from "./_m4-solo.mjs";
+import { openSoloDocument, replaceNarration as edit, script as matrixScript, testOnBothEditors } from "./_m4-solo.mjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -11,7 +11,6 @@ import { currentDocument, mergeBase } from "../bootstrap/wiring/session-owner.ts
 localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 await bootApp();
 
-const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts");
 const { buildMarkdownProject, buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
 const { makeDesktopHandle } = await import("../adapters/desktop/desktop-handle.ts");
@@ -22,15 +21,7 @@ after(closeApp);
 
 const ID = (letter) => "d" + letter.repeat(32);
 
-function script(title, extra) {
-  return migrateRows(Object.assign({
-    schema: 5, title: title, docId: ID("6"),
-    rows: [
-      { id: "r1", visualText: "Wide", audioText: "One.", status: "todo" },
-      { id: "r2", visualText: "Close", audioText: "Two.", status: "todo" }
-    ]
-  }, extra || {}));
-}
+const script = (title, extra) => matrixScript(title, { docId: ID("6"), ...extra });
 
 function useDocument(doc) {
   openSoloDocument(doc);

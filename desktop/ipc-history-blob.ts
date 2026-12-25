@@ -5,20 +5,19 @@ import type { DesktopWireHistoryPut } from "../shared/desktop-contract.d.ts";
 import type { DesktopHistoryStoreBoundary, DesktopHistoryBlobIpcDependencies, DesktopRegisterIpcGroup } from "./ipc-boundaries.d.ts";
 import type { DesktopFileService } from "./file-service.ts";
 import type {
-  imageBlobRefusal as BlobImageRefusal, sniffImageMime as BlobMimeSniff,
+  imageBlobRefusal as BlobImageRefusal,
   isSha256 as BlobShaCheck, MAX_MISSING_QUERY as BlobMissingLimit
 } from "./blob-store.ts";
 
 const { toBuffer }: DesktopFileService = require("./file-service.ts");
-const { imageBlobRefusal, sniffImageMime, isSha256, MAX_MISSING_QUERY }: {
+const { imageBlobRefusal, isSha256, MAX_MISSING_QUERY }: {
   imageBlobRefusal: typeof BlobImageRefusal;
-  sniffImageMime: typeof BlobMimeSniff;
   isSha256: typeof BlobShaCheck;
   MAX_MISSING_QUERY: typeof BlobMissingLimit;
 } = require("./blob-store.ts");
 
 function createHistoryBlobIpc({
-  historyStore, historyHolds, historyProtectList, historyWireMeta, blobStore, historyPolicy, DOC_ID_RE
+  historyStore, historyHolds, historyProtectList, historyWireMeta, blobStore, historyPolicy, sniffImageMime, DOC_ID_RE
 }: DesktopHistoryBlobIpcDependencies) {
   const { HISTORY_OLDER_KEY, HISTORY_SNAP_ID_RE, historyUtf8Length, sanitizeHistoryMeta } = historyPolicy;
   function registerHistoryBlobIpc({ ipcHandle }: Parameters<DesktopRegisterIpcGroup>[0]) {
@@ -102,7 +101,7 @@ function createHistoryBlobIpc({
       if (typeof bytes === "string") return { ok: false, code: "BAD_BYTES" };
       let buf;
       try { buf = toBuffer(bytes); } catch { return { ok: false, code: "BAD_BYTES" }; }
-      const refusal = imageBlobRefusal(buf);
+      const refusal = imageBlobRefusal(buf, sniffImageMime);
       if (refusal) return { ok: false, code: refusal };
       if (!blobStore()) return { ok: false, code: "UNAVAILABLE" };
       return (blobStore() as NonNullable<ReturnType<typeof blobStore>>).put(sha, buf);

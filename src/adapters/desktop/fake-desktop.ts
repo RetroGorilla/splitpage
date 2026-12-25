@@ -221,9 +221,6 @@ export function makeFakeDesktopBackend(opts?: FakeOptions) {
       this._prompterDocState = this._lastDocState || null;
       return Promise.resolve(this._prompterAnswer || { ok: true, kind: "file" });
     },
-    openPrompterInChromium: function () {
-      return Promise.resolve({ ok: true, kind: "file", voice: "browser", browser: "Microsoft Edge" });
-    },
 
     writeDraft: function (payload: unknown) {
       draftLog.push({ op: "write", seq: payload && (payload as FakeDraft).seq, editSeq: payload && (payload as FakeDraft).editSeq,

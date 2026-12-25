@@ -1,13 +1,12 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
-import { openSolo, splitCell, typeAt } from "./_solo-format4.mjs";
+import { openEditor, settle, splitCell, typeAt } from "./_solo-format4.mjs";
 import { openSoloDocument, testOnBothEditors } from "./_m4-solo.mjs";
 import { fixture, HELD, sceneMoveDriver, THREE } from "./_scene-selection-move.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { cellEditing } from "../bootstrap/wiring/editor-owners.ts";
-import { adoptReplacement, currentDocument } from "../bootstrap/wiring/session-owner.ts";
-import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
+import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { breakUndoGroup, sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
@@ -21,25 +20,14 @@ await bootApp();
 after(closeApp);
 
 const shared = window.__sharedTest;
-const tick = () => new Promise(resolve => setImmediate(resolve));
 const d = sceneMoveDriver({ currentDocument, cellEditing, breakUndoGroup });
 const BEFORE = { rows: ["r1", "r2", "r3", "r4"], scenes: ["Alpha:r1", "Bravo:r3", "Charlie:r4"] };
 const UP = { rows: ["r1", "r3", "r2", "r4"], scenes: ["Alpha:r1", "Charlie:r4"] };
 const DOWN = { rows: ["r1", "r2", "r4", "r3"], scenes: ["Alpha:r1", "Charlie:r4"] };
 
-async function settle() {
-  for (let i = 0; i < 3; i++) { settleBeforeCapture(); await tick(); }
-}
-
 async function open(t, mode) {
   window.__sceneSelectTest.clear();
-  const source = fixture(4, THREE);
-  if (mode === "solo") openSolo(t, source);
-  else {
-    adoptReplacement(migrateRows(source));
-    assert.deepEqual(await shared.enter(), { ok: true });
-    t.after(() => assert.deepEqual(shared.leave(), { ok: true }));
-  }
+  await openEditor(t, mode, fixture(4, THREE));
   await settle();
   breakUndoGroup();
 }

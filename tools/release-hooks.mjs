@@ -1,12 +1,5 @@
 const HOOK_NAME = /__(?:[A-Za-z]+Test|splitpageFormats)\b/g;
 
-export function helpMarkdown(markdown, collabUi) {
-  if (collabUi) return markdown;
-  return markdown.split(/(?=^## )/m)
-    .filter(section => !/^## (?:Collaboration|What's new in 0\.5\.0)\r?\n/.test(section))
-    .join("");
-}
-
 export const HISTORY_TEST_NAMES = Object.freeze([
   "bodyCount", "clearFaults", "docRecord", "dropBody", "failNext", "forceBackend", "hasBody",
   "importGateHit", "injectFault", "inspect", "listRaw", "prepareResetForTest", "releaseDelayedImport",

@@ -1,5 +1,6 @@
 import "./_dom.mjs";
-import { bothEditors, renameScript, replaceNarration as typeInto } from "./_m4-solo.mjs";
+import { bothEditors, renameScript, replaceNarration as typeInto, script, splitpageFile, useDocument, withHeldDesktop }
+  from "./_m4-solo.mjs";
 import { nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 import { soloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
 import { bootApp, closeApp } from "./_app-boot.mjs";
@@ -10,7 +11,7 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
-import { adoptReplacement, currentDocument, projectedSession } from "../bootstrap/wiring/session-owner.ts";
+import { currentDocument, projectedSession } from "../bootstrap/wiring/session-owner.ts";
 import {
   createGates,
   createHeldDesktop,
@@ -27,8 +28,6 @@ const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts
 const { restoreSnapshotFromCard } = await import("../bootstrap/wiring/history-panel.ts");
 const { noteSessionEdit } = await import("../bootstrap/wiring/session-owner.ts");
 const { confirmSavedNow, setAutoSaveEnabled } = await import("../bootstrap/wiring/save-owners.ts");
-const { undoOwner } = await import("../bootstrap/wiring/undo.ts");
-const flushEdits = () => undoOwner().flush();
 const { buildSplitpageFile } = await import("../adapters/formats/project-file.ts");
 const { startNewScript } = await import("../bootstrap/wiring/file-menu-controls.ts");
 const { applyTakenDraft, draftTaker } = await import("../bootstrap/wiring/drafts.ts");
@@ -54,28 +53,6 @@ const pause = () => new Promise((resolve) => setImmediate(resolve));
 
 async function settleIo(turns = 80) {
   for (let turn = 0; turn < turns; turn++) await pause();
-}
-
-function script(title, extra) {
-  return migrateRows(Object.assign({
-    schema: 5, title: title, docId: idOf("4"),
-    rows: [
-      { id: "r1", visualText: "Wide", audioText: "One.", status: "todo" },
-      { id: "r2", visualText: "Close", audioText: "Two.", status: "todo" }
-    ]
-  }, extra || {}));
-}
-
-function splitpageFile(doc, name) {
-  return new File([buildSplitpageFile(exportDocumentOf(doc))], name || "m4.splitpage", { lastModified: 1 });
-}
-
-function useDocument(doc) {
-  adoptReplacement(doc);
-  assert.equal(projectedSession(), soloFormat4Enabled());
-  flushEdits();
-  confirmSavedNow();
-  return doc;
 }
 
 function addPicture(rec, name) {
@@ -231,13 +208,6 @@ bothEditors("B11", "after a restart, the unsaved work left by the closed session
     await endCase();
   }
 });
-
-function withHeldDesktop() {
-  const fake = window.__desktopTest.makeFakeBackend();
-  const held = createHeldDesktop(fake);
-  window.__desktopTest.setBackend(held.desktop);
-  return { fake: fake, held: held, restore: () => window.__desktopTest.restoreBackend() };
-}
 
 bothEditors("K1", "a desktop file-draft restore whose document is replaced across its awaits does not overwrite the replacement", async () => {
   useDocument(script("Before the restore"));
