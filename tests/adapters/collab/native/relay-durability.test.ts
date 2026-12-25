@@ -23,6 +23,7 @@ import { RelayBridge, RelaySignals, relayFrameType } from "./relay-harness.ts";
 import { NAME, ORIGIN, serverHarness } from "./server-harness.ts";
 import { journalProbe } from "./server-journal-probe.ts";
 import { seedSession, STORE_OPTIONS, typeAt } from "./local-store-fixture.ts";
+import { png } from "./helpers.ts";
 
 function frameType(frame: Buffer) {
   if (frame.length <= 1) return;
@@ -614,9 +615,7 @@ test("a required picture refused with HTTP 413 blocks serverSaved after the docu
     using db = openWriter(directory);
     db.prepare("INSERT INTO script_pictures VALUES (?, ?, ?, ?)").run(NAME, "0".repeat(64), 200 * 1024 * 1024, "image/png");
   });
-  const bytes = Uint8Array.from(Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z7cAAAAASUVORK5CYII=", "base64"
-  ));
+  const bytes = png;
   const picture = imageRecordOf(bytes);
   assert.ok(picture);
   const store = createBlobStore({
