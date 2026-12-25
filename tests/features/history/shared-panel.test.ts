@@ -19,13 +19,6 @@ const emptyDiff = {
   loadPictures: async () => {}
 };
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  let reject!: (reason: Error) => void;
-  const promise = new Promise<T>((done, fail) => { resolve = done; reject = fail; });
-  return { promise, resolve, reject };
-}
-
 function setup(fields: Partial<SharedHistorySource> = {}) {
   document.body.innerHTML = '<section id="shared-restore-banner" hidden><button id="shared-restore-before">Before restore</button>' +
     '<button id="shared-restore-dismiss">Dismiss</button></section><section id="history-panel"><div class="history-scroll"><div id="history-list"></div></div></section>';
@@ -68,7 +61,7 @@ function setup(fields: Partial<SharedHistorySource> = {}) {
 }
 
 test("version notifications cannot overtake View Before Restore", async t => {
-  const held = deferred<ReturnType<typeof listed>>();
+  const held = Promise.withResolvers<ReturnType<typeof listed>>();
   const signals: AbortSignal[] = [];
   const backup: SharedHistoryVersion = {
     ...version, id: "3", sequence: 3,
@@ -89,7 +82,7 @@ test("version notifications cannot overtake View Before Restore", async t => {
 
 test("a background list failure keeps the old list and a focused open group is left alone", async t => {
   const cuts = [otherVersion, version, { ...version, id: "earlier", at: 0 }];
-  const held = deferred<ReturnType<typeof listed>>();
+  const held = Promise.withResolvers<ReturnType<typeof listed>>();
   let calls = 0;
   const next = { ...otherVersion, id: "next", at: 3 };
   const h = setup({ list: () => {
@@ -120,8 +113,8 @@ test("a background list failure keeps the old list and a focused open group is l
 });
 
 test("waiting notifications fold into one silent list refresh and keep the scroll position", async t => {
-  const foreground = deferred<ReturnType<typeof listed>>();
-  const background = deferred<ReturnType<typeof listed>>();
+  const foreground = Promise.withResolvers<ReturnType<typeof listed>>();
+  const background = Promise.withResolvers<ReturnType<typeof listed>>();
   let calls = 0;
   const h = setup({ list: () => ++calls === 1 ? foreground.promise : background.promise });
   t.after(h.panel.dispose);
@@ -231,7 +224,7 @@ test("shared history restores focus to the chosen version and to the panel trigg
 });
 
 test("a late version list cannot replace the versions for a different script", async t => {
-  const held = deferred<Awaited<ReturnType<SharedHistorySource["list"]>>>();
+  const held = Promise.withResolvers<Awaited<ReturnType<SharedHistorySource["list"]>>>();
   const { panel, list, replace } = setup({ list: () => held.promise });
   t.after(panel.dispose);
   const rendering = panel.render();
@@ -245,7 +238,7 @@ test("a late version list cannot replace the versions for a different script", a
 
 for (const result of ["success", "failure"]) {
   test("a late version open " + result + " cannot repaint after the script changes", async t => {
-    const held = deferred<SharedHistoryPreview>();
+    const held = Promise.withResolvers<SharedHistoryPreview>();
     const { panel, list, click, replace } = setup({ read: () => held.promise });
     t.after(panel.dispose);
     await panel.render();
@@ -394,7 +387,7 @@ test("Show changes reports no changes and recovers when comparison fails or is s
     { id: "1", sequence: 1, at: 1000, names: [], kind: "store", name: null }
   ];
   let mode: "empty" | "fail" | "hold" = "empty";
-  const held = deferred<Awaited<ReturnType<SharedHistorySource["compare"]>>>();
+  const held = Promise.withResolvers<Awaited<ReturnType<SharedHistorySource["compare"]>>>();
   const { panel, list, click, notices } = setup({
     list: async () => listed(...cuts),
     compare: async () => {
@@ -469,8 +462,8 @@ test("Save a copy survives comparison toggles, blocks double delivery across com
   let saveCalls = 0;
   let lastSaveSignal: AbortSignal | undefined;
   let lastCompareSignal: AbortSignal | undefined;
-  let holdSave = deferred<boolean>();
-  let holdCompare = deferred<Awaited<ReturnType<SharedHistorySource["compare"]>>>();
+  let holdSave = Promise.withResolvers<boolean>();
+  let holdCompare = Promise.withResolvers<Awaited<ReturnType<SharedHistorySource["compare"]>>>();
   const { panel, list, click } = setup({
     list: async () => listed(...cuts),
     read: async version => ({
@@ -513,8 +506,8 @@ test("Save a copy survives comparison toggles, blocks double delivery across com
   await settle();
   click('[data-shared-version="2"]');
   await settle();
-  holdSave = deferred<boolean>();
-  holdCompare = deferred<Awaited<ReturnType<SharedHistorySource["compare"]>>>();
+  holdSave = Promise.withResolvers<boolean>();
+  holdCompare = Promise.withResolvers<Awaited<ReturnType<SharedHistorySource["compare"]>>>();
   click('[data-shared-history="changes"]');
   const saveButton = list.querySelector<HTMLButtonElement>('[data-shared-history="save"]');
   assert.ok(saveButton);
@@ -534,8 +527,8 @@ test("Save a copy survives comparison toggles, blocks double delivery across com
   await settle();
   click('[data-shared-version="2"]');
   await settle();
-  holdSave = deferred<boolean>();
-  holdCompare = deferred<Awaited<ReturnType<SharedHistorySource["compare"]>>>();
+  holdSave = Promise.withResolvers<boolean>();
+  holdCompare = Promise.withResolvers<Awaited<ReturnType<SharedHistorySource["compare"]>>>();
   click('[data-shared-history="save"]');
   click('[data-shared-history="changes"]');
   assert.equal(lastSaveSignal?.aborted, false);
@@ -642,7 +635,7 @@ test("keyboard focus stays on the equivalent surviving inline link across compar
     { id: "2", sequence: 2, at: 2000, names: ["Ada"], kind: "store", name: null },
     { id: "1", sequence: 1, at: 1000, names: ["Ada"], kind: "store", name: null }
   ];
-  const held = deferred<Awaited<ReturnType<SharedHistorySource["compare"]>>>();
+  const held = Promise.withResolvers<Awaited<ReturnType<SharedHistorySource["compare"]>>>();
   const { panel, list, click } = setup({
     list: async () => listed(...cuts),
     read: async () => ({
@@ -759,7 +752,7 @@ test("rich before and after views label both cuts and restore focus only to sele
 });
 
 test("focus follows the second same-URL link when comparison splits both links into fragments", async t => {
-  const held = deferred<Awaited<ReturnType<SharedHistorySource["compare"]>>>();
+  const held = Promise.withResolvers<Awaited<ReturnType<SharedHistorySource["compare"]>>>();
   const href = "https://example.com/same";
   const linked = (text: string) => ({ text, marks: { href } });
   const space = { text: " ", marks: {} };
@@ -1007,7 +1000,7 @@ test("only confirmation dispatches once, acknowledges the selected cut and repor
     ["restore-limit", "This shared script has reached its restore limit. You can still save the version as a separate copy."],
     ["forbidden", "You don’t have permission to restore for everyone."]
   ] as const) {
-    const response = deferred<typeof outcome>();
+    const response = Promise.withResolvers<typeof outcome>();
     const requests: [number, string][] = [];
     const { panel, click, notices } = setup({
       list: async () => ({ cuts: [restoreCut], canName: true, canRestore: true, restoreSupported: true }),

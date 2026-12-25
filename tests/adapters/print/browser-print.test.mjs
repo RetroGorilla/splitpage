@@ -4,18 +4,12 @@ import { JSDOM } from "jsdom";
 import { browserPrintDialog } from "../../../src/adapters/print/browser-print.ts";
 import { buildPrintPage } from "../../../src/adapters/formats/print-page.ts";
 
-function deferred() {
-  let resolve;
-  const promise = new Promise((done) => { resolve = done; });
-  return { promise, resolve };
-}
-
 function harness() {
   const dom = new JSDOM("<!doctype html><html><body></body></html>");
   const popup = new globalThis.EventTarget();
   const host = new globalThis.EventTarget();
-  const fonts = deferred();
-  const image = deferred();
+  const fonts = Promise.withResolvers();
+  const image = Promise.withResolvers();
   const timers = new Map();
   const intervals = new Map();
   let prints = 0;

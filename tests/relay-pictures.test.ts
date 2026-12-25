@@ -8,7 +8,7 @@ import { Agent, request, ServerResponse } from "node:http";
 import { syncBuiltinESMExports } from "node:module";
 import { tmpdir } from "node:os";
 import { basename, join } from "node:path";
-import { test } from "node:test";
+import { test, type TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { backupRelay, restoreRelay } from "../collab-server/backup.ts";
 import { fileURLToPath } from "node:url";
@@ -193,12 +193,8 @@ async function waitForStagedBytes(directory: string, slot: number, bytes: number
 
 test("interrupted uploads release temporary storage and can be retried", async () => {
   await using f = await fixture();
-  const partial = request(f.url(), {
-    method: "PUT",
-    headers: { authorization: "Bearer " + f.first.token, "content-type": "image/png", "content-length": png.length }
-  });
+  const partial = partialUpload(f.url(), f.first.token);
   partial.on("error", () => {});
-  partial.write(png.subarray(0, 12));
   try {
     await waitForStagedBytes(f.pictures, 0, 12);
   } finally {
@@ -423,11 +419,7 @@ test("revoking access during an incomplete picture upload releases its staging s
   }
 });
 
-test("an inactive staging slot is reclaimed after a transient cleanup failure", async (t) => {
-  await using f = await fixture();
-  const active = partialUpload(f.url(), f.first.token);
-  const response = once(active, "response");
-  const dirty = join(f.pictures, "upload-1");
+function blockSlotCleanup(t: TestContext, dirty: string) {
   const original = fs.rmSync;
   let cleanupFailed!: () => void;
   const failed = new Promise<void>(resolve => { cleanupFailed = resolve; });
@@ -440,14 +432,27 @@ test("an inactive staging slot is reclaimed after a transient cleanup failure", 
     original(path, options);
   });
   syncBuiltinESMExports();
+  return {
+    failed,
+    unblock: () => { blocked = false; },
+    restore: () => { cleanup.mock.restore(); syncBuiltinESMExports(); }
+  };
+}
+
+test("an inactive staging slot is reclaimed after a transient cleanup failure", async (t) => {
+  await using f = await fixture();
+  const active = partialUpload(f.url(), f.first.token);
+  const response = once(active, "response");
+  const dirty = join(f.pictures, "upload-1");
+  const slot = blockSlotCleanup(t, dirty);
   try {
     await waitForStagedBytes(f.pictures, 0, 12);
     assert.equal((await f.put(png, "a".repeat(64))).status, 422);
-    await failed;
+    await slot.failed;
     assert.deepEqual(await readFile(dirty), png);
     assert.equal((await f.put(png, "b".repeat(64))).status, 422);
     assert.deepEqual(await readFile(dirty), png);
-    blocked = false;
+    slot.unblock();
     assert.equal((await f.put(png)).status, 201);
     assert.equal((await stat(join(f.pictures, "upload-0"))).size, 12);
     await assert.rejects(stat(dirty), { code: "ENOENT" });
@@ -456,8 +461,7 @@ test("an inactive staging slot is reclaimed after a transient cleanup failure", 
     assert.equal(result.statusCode, 204);
     result.resume();
   } finally {
-    cleanup.mock.restore();
-    syncBuiltinESMExports();
+    slot.restore();
     active.destroy();
   }
 });
@@ -477,22 +481,11 @@ test("a slot awaiting cleanup stays counted in upload limits and status until cl
   const active = partialUpload(f.url(), f.first.token);
   const response = once(active, "response");
   const dirty = join(f.pictures, "upload-1");
-  const original = fs.rmSync;
-  let cleanupFailed!: () => void;
-  const failed = new Promise<void>(resolve => { cleanupFailed = resolve; });
-  let blocked = true;
-  const cleanup = t.mock.method(fs, "rmSync", (path: fs.PathLike, options?: fs.RmOptions) => {
-    if (path === dirty && blocked) {
-      cleanupFailed();
-      throw Object.assign(new Error(), { code: "EBUSY" });
-    }
-    original(path, options);
-  });
-  syncBuiltinESMExports();
+  const slot = blockSlotCleanup(t, dirty);
   try {
     await waitForStagedBytes(f.pictures, 0, 12);
     assert.equal((await f.put(png, "a".repeat(64))).status, 422);
-    await failed;
+    await slot.failed;
     assert.equal((await readStatus()).uploadsInFlight, 2);
 
     const refused = await f.put(png, "b".repeat(64));
@@ -500,7 +493,7 @@ test("a slot awaiting cleanup stays counted in upload limits and status until cl
     assert.equal(refused.headers.get("retry-after"), "5");
     assert.equal(refused.headers.get("cache-control"), "no-store");
 
-    blocked = false;
+    slot.unblock();
     assert.equal((await f.put(png)).status, 201);
     const afterCommit = await readStatus();
     assert.equal(afterCommit.uploadsInFlight, 1);
@@ -512,8 +505,7 @@ test("a slot awaiting cleanup stays counted in upload limits and status until cl
     result.resume();
     assert.equal((await readStatus()).uploadsInFlight, 0);
   } finally {
-    cleanup.mock.restore();
-    syncBuiltinESMExports();
+    slot.restore();
     active.destroy();
   }
 });
