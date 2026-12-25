@@ -11,10 +11,7 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import { openSoloDocument, testOnBothEditors } from "./_m4-solo.mjs";
 import { settleRows } from "./_rows-reference.mjs";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const list = document.getElementById("comments-list"), badge = document.getElementById("comments-badge");

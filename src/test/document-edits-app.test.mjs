@@ -5,8 +5,6 @@ import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { confirmSavedNow, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 
-window.Element.prototype.scrollBy = function () {};
-window.Element.prototype.scrollIntoView = function () {};
 await bootApp();
 
 const { migrateRows } = await import("../bootstrap/document-ports.ts");

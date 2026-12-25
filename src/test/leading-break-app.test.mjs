@@ -18,8 +18,6 @@ const { loadTestDocument } = await import("./_document.mjs");
 
 after(closeApp);
 
-if (!window.Element.prototype.scrollIntoView) window.Element.prototype.scrollIntoView = function () {};
-
 const LEAD = "\nSecond line first.";
 
 function load() {

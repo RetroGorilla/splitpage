@@ -3,7 +3,6 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 
-window.Element.prototype.scrollIntoView = function () {};
 await bootApp();
 const { mountImportsFeature } = await import("../bootstrap/wiring/views.ts");
 const { documentTransitions } = await import("../bootstrap/wiring/transition-owners.ts");

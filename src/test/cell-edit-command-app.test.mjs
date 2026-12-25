@@ -5,8 +5,6 @@ import assert from "node:assert/strict";
 import { saveChanges } from "../bootstrap/wiring/save-owners.ts";
 import { lastText, select, watch } from "./_cell-dom.mjs";
 
-window.Element.prototype.scrollBy = function () {};
-window.Element.prototype.scrollIntoView = function () {};
 await bootApp();
 
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
