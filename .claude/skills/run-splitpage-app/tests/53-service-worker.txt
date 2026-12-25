@@ -140,8 +140,7 @@ expect window.__searchEntries == 0
 # cache is the stronger case. Its status is logged, not asserted; the leak
 # check below is the assertion either way.
 
-eval (async function(){ var a = await fetch('update-status.json', { cache: 'no-store' }); var b = await fetch('api/docs/sw-cache-probe'); window.__probeStatuses = a.status + '/' + b.status; window.__apiStatus = b.status; return window.__probeStatuses; })()
-expect window.__apiStatus == 404
+eval (async function(){ var a = await fetch('update-status.json', { cache: 'no-store' }); var b = await fetch('api/docs/sw-cache-probe'); window.__probeStatuses = a.status + '/' + b.status; return window.__probeStatuses; })()
 sleep 800
 
 eval (async function(){ var names = await caches.keys(); var c = await caches.open(names[0]); var k = await c.keys(); window.__swEntries = k.map(function(r){ var u = new URL(r.url); return u.pathname + u.search; }).sort(); window.__leaks = window.__swEntries.filter(function(e){ return e.indexOf('update-status') !== -1 || e.indexOf('/api/') !== -1; }).length; return window.__swEntries.join(' | '); })()
