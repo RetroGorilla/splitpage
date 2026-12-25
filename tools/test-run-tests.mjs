@@ -143,6 +143,7 @@ console.log("\nfocused runs (--only):\n");
 eq("--only takes a value in either spelling, and several", parseArgs(["unit", "--only", "src/test/a", "--only=b.test"]), { sets: ["unit"], listOnly: false, only: ["src/test/a", "b.test"] });
 eq("--only takes several paths after it, or a comma list", [["--only", "src/a", "tests/b"], ["--only", "src/a,tests/b"], ["--only=src/a", "tests/b"]].map((args) => parseArgs(["unit", ...args])), Array(3).fill({ sets: ["unit"], listOnly: false, only: ["src/a", "tests/b"] }));
 eq("a set named after --only is still a set", parseArgs(["--only", "src/a", "desktop"]), { sets: ["desktop"], listOnly: false, only: ["src/a"] });
+check("a comma alone after --only is a usage error", Boolean(parseArgs(["--only", ","]).error));
 check("an unknown set before --only is still a usage error", Boolean(parseArgs(["unti", "--only", "src/a"]).error));
 eq("no set with --only means every set", parseArgs(["--only", "x"]).sets, SETS);
 check("--only with no value is a usage error", Boolean(parseArgs(["--only"]).error) && Boolean(parseArgs(["--only", "--list"]).error));
@@ -171,6 +172,10 @@ check("an unknown flag is a usage error", Boolean(parseArgs(["--changed"]).error
 
   const several = focusedRun(["a.test", "d.test"]);
   eq("several --only values select their union", several.calls, [["--test", "--test-reporter=spec", "--test-reporter-destination=stdout", `--test-reporter=${new URL("./timing-reporter.mjs", import.meta.url).href}`, "--test-reporter-destination=stdout", "src/test/a.test.mjs"], ["--test-timeout=60000", "desktop/test/d.test.mjs"]]);
+
+  const halfWrong = focusedRun(["a.test", "no-such-test"]);
+  eq("one path that matches nothing fails the run beside one that does", [halfWrong.code, halfWrong.calls.length], [2, 0]);
+  check("and names only that path", halfWrong.err.includes("--only no-such-test matched no discovered test file"), halfWrong.err);
 
   const none = focusedRun(["no-such-test"]);
   eq("a filter that matches nothing is an error, not a pass", none.code, 2);

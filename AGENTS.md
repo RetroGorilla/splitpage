@@ -107,7 +107,7 @@ Some tests hold a list that a new thing must be added to. They sit outside the f
 | You added | Add it to |
 | --- | --- |
 | A module under `src/core/` | `tests/core/environment.test.ts` |
-| A text box | `tests/features/common/typed-drafts-inventory.test.ts` |
+| A text box in the B-roll, comments, gallery or tags folder | `tests/features/common/typed-drafts-inventory.test.ts` |
 | An action | `tests/bootstrap/action-order.test.ts` |
 | A mount in `main.ts` | `tests/bootstrap/composition-root.test.ts` |
 

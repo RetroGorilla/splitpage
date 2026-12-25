@@ -490,7 +490,8 @@ test in one area's folder does not cover another.
 without running anything.
 
 `--only <path-or-substring>` narrows a run to the discovered files whose path
-contains it (repeatable; `\` and `/` alike): `npm test -- --only
+contains it (several after one `--only`, or repeated; `\` and `/` alike; one
+that matches nothing is an error): `npm test -- --only
 src/test/formats`, `npm run test:all -- --only tools/test-comment-gate`.
 Discovery and its orphan, overlap and empty-group checks still run over
 everything, the selected files are listed, and the run says it is not the

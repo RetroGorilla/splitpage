@@ -4,6 +4,7 @@ import { isMain } from "../../tools/main-module.mjs";
 
 const READ_LIMIT = 256 * 1024;
 const FIRST_LINES = 400;
+const COUNT_LINES_UP_TO = 32 * 1024 * 1024;
 
 export function flattenBraces(glob) {
   const open = glob.indexOf("{");
@@ -22,38 +23,39 @@ export function flattenBraces(glob) {
 const nested = glob => /\{[^}]*\{/.test(glob);
 
 export function helpSearch(input) {
-  if (typeof input.glob !== "string" || !nested(input.glob)) return null;
-  const flat = flattenBraces(input.glob);
-  return { updatedInput: { ...input, glob: `{${flat.join(",")}}` } };
+  if (typeof input.glob !== "string" || !nested(input.glob) || /\s/.test(input.glob)) return null;
+  const not = input.glob.startsWith("!") ? "!" : "";
+  const flat = flattenBraces(input.glob.slice(not.length));
+  return flat.length > 1 ? { updatedInput: { ...input, glob: `${not}{${flat.join(",")}}` } } : null;
 }
 
 export function helpRead(input, cwd) {
-  if (input.limit || input.pages || typeof input.file_path !== "string") return null;
+  if (input.limit || input.pages || input.allow_large || typeof input.file_path !== "string") return null;
   if (/\.(png|jpe?g|gif|webp|pdf|ipynb)$/i.test(input.file_path)) return null;
   const file = resolve(cwd, input.file_path);
   if (!existsSync(file)) return null;
   const { size } = statSync(file);
   if (size <= READ_LIMIT) return null;
-  const lines = readFileSync(file, "utf8").split("\n").length;
+  const lines = size > COUNT_LINES_UP_TO ? "" : `, ${readFileSync(file, "utf8").split("\n").length} lines`;
   const from = input.offset ?? 1;
   return {
     updatedInput: { ...input, limit: FIRST_LINES },
-    additionalContext: `${input.file_path} is too big to read at once (${Math.round(size / 1024)} KB, ${lines} lines). This read shows only ${FIRST_LINES} lines from line ${from}. Search the file for the rest, or read on with offset and limit.`
+    additionalContext: `${input.file_path} is too big to read at once (${Math.round(size / 1024)} KB${lines}). This read shows only ${FIRST_LINES} lines from line ${from}. Search the file for the rest, read on with offset and limit, or set allow_large when you need all of it.`
   };
 }
 
-export function startNotes(cwd) {
+export function startNotes(root) {
   const notes = ["Search patterns go to ripgrep: no look-ahead or look-behind such as (?!...). To leave lines out, search for what you want, or filter with a small Node script."];
-  const missing = [".", "desktop", "collab-server"].filter(d => existsSync(join(cwd, d, "package.json")) && !existsSync(join(cwd, d, "node_modules")));
+  const missing = [".", "desktop", "collab-server"].filter(d => existsSync(join(root, d, "package.json")) && !existsSync(join(root, d, "node_modules")));
   if (missing.length) {
     const commands = missing.map(d => (d === "." ? "npm ci" : `npm ci --prefix ${d}`)).join("; ");
-    notes.push(`This checkout has no installed packages in: ${missing.map(d => (d === "." ? "the root" : d)).join(", ")}. Every npm script, test and most node tools/*.mjs, code-map.mjs included, stop with ERR_MODULE_NOT_FOUND until you run: ${commands}. Reading and searching code needs no install.`);
+    notes.push(`Packages are not installed in ${missing.map(d => (d === "." ? "the root folder" : d)).join(", ")}. Before the first npm script, test or node tools/*.mjs that needs them (code-map.mjs needs the root ones), run: ${commands}. Otherwise it stops with ERR_MODULE_NOT_FOUND. Reading and searching code needs no install.`);
   }
   return notes.join("\n");
 }
 
 export function help({ hook_event_name: event, tool_name: tool, tool_input: input = {}, cwd = process.cwd() }) {
-  if (event === "SessionStart") return { additionalContext: startNotes(cwd) };
+  if (event === "SessionStart") return { additionalContext: startNotes(process.env.CLAUDE_PROJECT_DIR ?? cwd) };
   if (tool === "Grep") return helpSearch(input);
   if (tool === "Read") return helpRead(input, cwd);
   return null;
