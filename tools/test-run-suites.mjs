@@ -4,15 +4,16 @@ import { mkdtempSync, mkdirSync, writeFileSync, readFileSync, readdirSync, exist
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { parse as parseYaml } from "yaml";
 import { frozenWrites, withFlag } from "../.claude/skills/run-splitpage-app/freeze-flag.mjs";
 import { guardedWrites } from "../.claude/skills/run-splitpage-app/guard-flag.mjs";
 import { browserEnv } from "../.claude/skills/run-splitpage-app/browser-env.mjs";
-import { check, finish, same as eq, skip } from "./checks.mjs";
+import { check, eq as deepEq, finish, same as eq, skip } from "./checks.mjs";
 
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)));
 const RUNNER = join(REPO, "tools", "run-suites.mjs");
 const DRIVER = join(REPO, ".claude", "skills", "run-splitpage-app", "driver.mjs");
-const { classify, STATUS, EXIT, parseArgs, portPlan, driverCommand, ConfigError } = await import(pathToFileURL(RUNNER).href);
+const { classify, STATUS, EXIT, parseArgs, portPlan, driverCommand, discoverSuites, ConfigError } = await import(pathToFileURL(RUNNER).href);
 
 const POSIX = process.platform !== "win32";
 const BAD_RESULT = "BAD-RESULT";
@@ -448,6 +449,35 @@ function unitChecks() {
   const sampled = Array.from({ length: 200 }, randomPortBase);
   check("random port bases are multiples of 10 inside the range", sampled.every((b) => b % 10 === 0 && b >= FIRST_FREE_BASE_TENS * 10 && b <= LAST_BASE_TENS * 10), sampled.join());
 
+  console.log("\nshards:\n");
+
+  eq("there is no shard by default", parsed(["o"], {}).shard, null);
+  deepEq("--shard reads index/total", parsed(["o", "--shard", "2/3"]).shard, { index: 2, total: 3 });
+  for (const bad of ["0/3", "4/3", "1", "1/0", "a/3", "1/3x", "-1/3"]) {
+    check(`--shard ${bad} is a config error`, argsError(["o", `--shard=${bad}`]), null);
+  }
+  const real = join(REPO, ".claude", "skills", "run-splitpage-app", "tests");
+  const all = discoverSuites(real, null);
+  check("the repository has browser suites to shard", all.length > 100, `${all.length} suites`);
+  for (const total of [1, 2, 3, 4, 7]) {
+    const shards = Array.from({ length: total }, (_, i) => discoverSuites(real, null, { index: i + 1, total }));
+    deepEq(`${total} shards hold every suite exactly once`, shards.flat().sort((a, b) => a.localeCompare(b)), all);
+    const sizes = shards.map((s) => s.length);
+    check(`${total} shards differ by at most one suite`, Math.max(...sizes) - Math.min(...sizes) <= 1, sizes.join());
+  }
+  deepEq("a shard divides what the filter matched", discoverSuites(suites, /^(crlf|pass|split)\.txt$/, { index: 2, total: 2 }), ["pass.txt"]);
+
+  const job = parseYaml(readFileSync(join(REPO, ".github", "workflows", "nightly.yml"), "utf8")).jobs.suites;
+  const total = job.strategy.matrix.shard.length;
+  deepEq("the nightly matrix lists every shard", job.strategy.matrix.shard, Array.from({ length: total }, (_, i) => i + 1));
+  eq("one failing nightly shard does not cancel the others", job.strategy["fail-fast"], false);
+  deepEq("each nightly shard runs its share of every suite, with no filter",
+    job.steps.map((s) => s.run ?? "").filter((r) => r.includes(`"$RUNNER_TEMP/suites" `)),
+    [`node tools/run-suites.mjs "$RUNNER_TEMP/suites" --shard "\${{ matrix.shard }}/${total}" --lanes 4 --port-base "$PORT_BASE"`]);
+  deepEq("each nightly shard uploads its failures under its own name",
+    job.steps.filter((s) => s.uses?.startsWith("actions/upload-artifact@")).map((s) => s.with.name),
+    ["nightly-failures-${{ matrix.shard }}"]);
+
   console.log("\ncache freezing:\n");
 
   eq("caches are not frozen by default", parsed(["o"], {}).freezeCaches, false);
@@ -816,6 +846,13 @@ async function processChecks() {
   {
     const r = run(["^(pass|fail)\\.txt$", "--lanes", "1"]);
     eq("a single lane runs every suite", r.summary?.length, 2);
+  }
+
+  {
+    const r = run(["^(crlf|pass|split)\\.txt$", "--shard", "2/2", "--lanes", "1"]);
+    deepEq("a shard runs only its own suites", spawnedKinds(r.state).map((line) => line.split(" ")[0]), ["pass"]);
+    const none = run(["^pass", "--shard", "2/2"]);
+    eq("a shard with no suite in it exits 2", none.status, EXIT.CONFIG);
   }
 }
 

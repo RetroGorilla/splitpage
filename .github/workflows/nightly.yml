@@ -106,10 +106,15 @@ jobs:
         run: npm run test:all -- --shard "${{ matrix.shard }}/10"
 
   suites:
+    name: Browser suites (${{ matrix.shard }}/3)
     runs-on: ${{ vars.CI_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 180
     env:
       SPLITPAGE_CHROME_ARGS: --no-sandbox --disable-dev-shm-usage
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
 
@@ -144,8 +149,8 @@ jobs:
           case "$n" in ''|*[!0-9]*|?????*) n=1 ;; esac
           echo "PORT_BASE=$(( (10#$n + 9) % 10 * 100 ))" >> "$GITHUB_ENV"
 
-      - name: All browser suites
-        run: node tools/run-suites.mjs "$RUNNER_TEMP/suites" --lanes 4 --port-base "$PORT_BASE"
+      - name: This shard's browser suites
+        run: node tools/run-suites.mjs "$RUNNER_TEMP/suites" --shard "${{ matrix.shard }}/3" --lanes 4 --port-base "$PORT_BASE"
 
       - name: Run the failing suites again one at a time
         if: failure()
@@ -182,7 +187,7 @@ jobs:
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: nightly-failures
+          name: nightly-failures-${{ matrix.shard }}
           path: ${{ runner.temp }}/nightly-failures
           if-no-files-found: ignore
           retention-days: 3

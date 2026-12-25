@@ -16,7 +16,7 @@ const HTTP_BASE = 18100;
 const CDP_BASE = 19300;
 const PORT_MAX = 65535;
 const TIMEOUT_MAX = 86400;
-const FLAGS = ["lanes", "port-base", "timeout", "suites", "driver", "node"];
+const FLAGS = ["lanes", "port-base", "shard", "timeout", "suites", "driver", "node"];
 const FREEZE_ENV = "SPLITPAGE_FREEZE_CACHES";
 const GUARD_ENV = "SPLITPAGE_DOCUMENT_GUARD";
 const SUMMARY = /^RESULT: (0|-?[1-9]\d{0,8})\/(0|[1-9]\d{0,8}) checks passed(?: - ([1-9]\d{0,8}) FAILED)?$/;
@@ -33,7 +33,9 @@ export const USAGE = `usage: node tools/run-suites.mjs [out-dir] [filter] [optio
   --port-base N    a multiple of 10 (default 0; env PORT_BASE). Lane n uses HTTP 18100+N+10n and
                    CDP 19300+N+10n, forwarded to Chromium's bound port. CDP and both ports + 1
                    stay held for the whole run
-  --timeout S      seconds per suite, 1 to 86400 (default 600; env SUITE_TIMEOUT)
+  --shard I/N      of the matched suites in name order, run the Ith and every Nth after it;
+                   shards 1/N to N/N run each suite once
+  --timeout S     seconds per suite, 1 to 86400 (default 600; env SUITE_TIMEOUT)
   --suites DIR     the suite folder (env SPLITPAGE_SUITE_DIR)
   --driver FILE    the driver script (env SPLITPAGE_SUITE_DRIVER)
   --node FILE      the Node executable (env SPLITPAGE_SUITE_NODE)
@@ -100,6 +102,17 @@ export function portPlan(portBase, lanes) {
   return plan;
 }
 
+function parseShard(raw) {
+  if (raw === undefined) return null;
+  const match = /^(\d+)\/(\d+)$/.exec(raw);
+  const index = Number(match?.[1]);
+  const total = Number(match?.[2]);
+  if (!Number.isSafeInteger(total) || !(index >= 1 && index <= total)) {
+    throw new ConfigError(`--shard needs index/total with 1 <= index <= total, got ${JSON.stringify(raw)}`);
+  }
+  return { index, total };
+}
+
 export function parseArgs(argv, env = {}) {
   const end = argv.indexOf("--");
   const options = end === -1 ? argv : argv.slice(0, end);
@@ -144,6 +157,7 @@ export function parseArgs(argv, env = {}) {
     filter,
     lanes,
     portBase,
+    shard: parseShard(flags.shard),
     timeoutMs: timeoutSec * 1000,
     suiteDir: resolve(flags.suites ?? env.SPLITPAGE_SUITE_DIR ?? join(SKILL_DIR, "tests")),
     driver: resolve(flags.driver ?? env.SPLITPAGE_SUITE_DRIVER ?? join(SKILL_DIR, "driver.mjs")),
@@ -153,11 +167,12 @@ export function parseArgs(argv, env = {}) {
   };
 }
 
-export function discoverSuites(suiteDir, filter) {
+export function discoverSuites(suiteDir, filter, shard = null) {
   if (!existsSync(suiteDir)) throw new ConfigError(`suite directory not found: ${suiteDir}`);
-  return readdirSync(suiteDir)
+  const matched = readdirSync(suiteDir)
     .filter((f) => f.endsWith(".txt") && (!filter || filter.test(f)))
     .sort((a, b) => a.localeCompare(b));
+  return shard ? matched.filter((_, i) => i % shard.total === shard.index - 1) : matched;
 }
 
 export function driverCommand(config, file, lane) {
@@ -527,7 +542,7 @@ export async function main(argv, env) {
   try {
     const config = parseArgs(argv, env);
     if (config.help) { console.log(USAGE); return EXIT.OK; }
-    const files = discoverSuites(config.suiteDir, config.filter);
+    const files = discoverSuites(config.suiteDir, config.filter, config.shard);
     const { exitCode } = await runSuites(config, files, { owned: OWNED });
     return exitCode;
   } catch (e) {
