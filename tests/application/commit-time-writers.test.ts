@@ -245,7 +245,7 @@ const FIELDS: readonly Site[] = [
   ["core/merge/rows.ts#conflictComment", "anchorId 1, createdAt 1, updatedAt 1", "local-merge"],
   ["core/merge/rows.ts#mergeComments", "resolvedAt 5, resolvedBy 5", "local-merge"],
   ["core/merge/rows.ts#mergeRows", "paragraphStart 2, updatedAt 1, updatedBy 1", "local-merge"],
-  ["core/migrate.ts#migrateDocument", "docId 3", "file-entry"],
+  ["core/migrate.ts#migrateDocument", "docId 1", "file-entry"],
   ["core/migrate.ts#migrateRows", "anchorId 2, createdAt 2, field 1, paragraphStart 1, resolvedAt 2, resolvedBy 2, rev 1, rowId 2, updatedAt 2, updatedBy 1", "file-entry"],
   ["core/production/broll.ts#applyBrollRecords", "desc 1, name 1", "shot-name-from-line"],
   ["core/production/owners.ts#applyOwnerSync", "owner 2", "owner-from-name"],

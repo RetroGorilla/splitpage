@@ -30,6 +30,7 @@ const modules: Record<string, Record<string, unknown>> = {
   "document/numbering.ts": await import("../../src/core/document/numbering.ts"),
   "document/packaging.ts": await import("../../src/core/document/packaging.ts"),
   "document/people.ts": await import("../../src/core/document/people.ts"),
+  "document/plain-object.ts": await import("../../src/core/document/plain-object.ts"),
   "document/record-conflict.ts": await import("../../src/core/document/record-conflict.ts"),
   "document/person-colors.ts": await import("../../src/core/document/person-colors.ts"),
   "document/ports.ts": await import("../../src/core/document/ports.ts"),
