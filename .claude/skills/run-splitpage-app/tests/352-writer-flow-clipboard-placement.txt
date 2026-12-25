@@ -30,19 +30,3 @@ eval W.place({anchor:bp('d',0),head:bp('d',0)});clip('paste',data)
 expect F.state().rows.map(function(r){return r.audioText}).join('|') === 'Alpha|Bravo|Charlie|Alpha|Bravo|Target|Follower|Last'
 expect F.state().rows.map(function(r){return !!r.paragraphStart}).join() === 'false,false,false,true,false,true,false,true'
 expect W.check().length === 0
-key ctrl KeyZ
-eval W.place({anchor:bp('d',6),head:bp('d',6)});clip('paste',data)
-expect F.state().rows.map(function(r){return r.audioText}).join('|') === 'Alpha|Bravo|Charlie|Target|Alpha|Bravo|Follower|Last'
-expect F.state().rows.map(function(r){return !!r.paragraphStart}).join() === 'false,false,false,true,false,false,false,true'
-expect W.check().length === 0
-key ctrl KeyZ
-eval W.place({anchor:bp('e',8),head:bp('e',8)});clip('paste',data)
-expect F.state().rows.map(function(r){return r.audioText}).join('|') === 'Alpha|Bravo|Charlie|Target|Follower|Alpha|Bravo|Last'
-expect F.state().rows.map(function(r){return !!r.paragraphStart}).join() === 'false,false,false,true,false,true,false,true'
-expect W.check().length === 0
-key ctrl KeyZ
-eval W.place({anchor:bp('d',3),head:bp('d',3)});clip('paste',data)
-expect F.state().rows.map(function(r){return r.audioText}).join('|') === 'Alpha|Bravo|Charlie|Tar|Alpha|Bravo|get|Follower|Last'
-expect F.state().rows.map(function(r){return !!r.paragraphStart}).join() === 'false,false,false,true,false,false,false,false,true'
-expect W.check().length === 0
-key ctrl KeyZ

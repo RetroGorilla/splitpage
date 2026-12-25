@@ -218,15 +218,15 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
 ### INV-23 — Ending a selection never fires a click action
 
 - **Behaviour:** A click that finishes a text selection inside a comment card does not also jump to the anchored text. The card acts only when the selection is collapsed.
-- **Tests:** browser `10-comments-panel.txt` ("finishing a text selection inside the card must NOT also fire a jump").
+- **Tests:** unit `tests/features/comments/mount.test.ts` ("comments: B08-B16 controls return early and B18 excludes drafts, links and expanded selections").
 - **Owner:** `src/features/comments` · **Milestone:** 6 · **Class:** keep
 - **Replacement:** — (M6 preserves the priority of selection completion).
-- **Acceptance:** `10-comments-panel.txt` passes once comment-card bindings move to the comments feature.
+- **Acceptance:** `tests/features/comments/mount.test.ts` passes once comment-card bindings move to the comments feature.
 
 ### INV-24 — Export comment order ignores the panel's sort
 
 - **Behaviour:** Exports always order comments by `commentPositionCompare()` in `src/features/comments/comments.ts`, which passes a row-index lookup (`rowIndexOf`) to `compareCommentPositions` in `src/core/document/comments.ts`: row, then Visual before Audio, then post time. The panel's sort mode is a reader preference kept in `localStorage`, not document data, and never changes an export.
-- **Tests:** partial. Browser `11-comments-sort-persist.txt` (the sort is a reader preference). No test checks export order under a non-default panel sort.
+- **Tests:** partial. Browser `1170a-scene-panels.txt` (the sort is a reader preference). No test checks export order under a non-default panel sort.
 - **Owner:** `src/core/document` (comment read model), consumed by `src/adapters/formats` · **Milestone:** 5 · **Class:** absorb
 - **Replacement:** one frozen `ExportDocument` projection built from the session and the export options. Writers cannot read live UI state such as the panel's sort (M5).
 - **Acceptance:** unit test: the `ExportDocument`'s comment order is the same with the panel sort set to `position` and to `recent`, and it matches `compareCommentPositions`.
