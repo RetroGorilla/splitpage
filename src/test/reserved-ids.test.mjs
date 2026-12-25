@@ -10,7 +10,8 @@ import { mergeStates } from "../bootstrap/wiring/document-merge.ts";
 import "./_merge-started.mjs";
 import { mountProductionTagsFeature as initTags } from "../bootstrap/wiring/production-tags.ts";
 import { PROTOTYPE_IDS } from "../core/document/id-map.ts";
-import { mergeCase, renameIds, seededRandom, settleMerge, unrenameIds } from "./merge-corpus.mjs";
+import { mergeCase, renameIds, settleMerge, unrenameIds } from "./merge-corpus.mjs";
+import { prng as seededRandom } from "./_paste-gen.mjs";
 
 initTags();
 

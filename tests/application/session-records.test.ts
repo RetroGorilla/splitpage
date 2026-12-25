@@ -5,8 +5,8 @@ import { cellEdit, changeSet } from "../../src/application/session/change-set.ts
 import type { ChangeSet } from "../../src/application/session/change-set.ts";
 import type { RecordsPlan } from "../../src/application/session/ports.ts";
 import type { ValidatedDocument } from "../../src/core/document/validated.ts";
-import { harness, rawScript, runConfined } from "./session-fakes.ts";
-import type { HarnessHooks } from "./session-fakes.ts";
+import { rawScript, runConfined, snapshot, adopted } from "./session-fakes.ts";
+import type { Harness, HarnessHooks } from "./session-fakes.ts";
 
 function setAudio(rowId: string, text: string, changes: ChangeSet = cellEdit(rowId, "audioText", ["production"])): Command {
   return {
@@ -59,19 +59,11 @@ function shotsFor(seen: ChangeSet[], fail: "plan" | "apply" | null = null): (doc
   };
 }
 
-function opened(hooks: HarnessHooks = {}): ReturnType<typeof harness> {
-  const h = harness(undefined, hooks);
-  h.session.adopt(rawScript("Harbour"));
-  h.log.length = 0;
-  h.published.length = 0;
-  return h;
+function opened(hooks: HarnessHooks = {}): Harness {
+  return adopted(rawScript("Harbour"), hooks);
 }
 
-function textOf(h: ReturnType<typeof harness>): string {
-  return h.session.read(function (doc) { return JSON.stringify(doc); });
-}
-
-function shotNames(h: ReturnType<typeof harness>): string[] {
+function shotNames(h: Harness): string[] {
   return h.session.read(function (doc) {
     return doc && Array.isArray(doc.brollShots) ? doc.brollShots.map(function (s) { return String((s as { name?: unknown }).name); }) : [];
   });
@@ -112,10 +104,10 @@ test("6.5: an edit whose records are already right declares nothing more", () =>
 for (const fail of ["plan", "apply"] as const) {
   test("6.5: records that throw while they " + (fail === "plan" ? "plan" : "write") + " fail the edit and roll back the edit and the records before anything commits", () => {
     const h = opened({ records: shotsFor([], fail) });
-    const before = textOf(h);
+    const before = snapshot(h);
     const out = h.session.run(setAudio("r1", "Steam rises."));
     assert.equal(out.kind, "failed");
-    assert.equal(textOf(h), before);
+    assert.equal(snapshot(h), before);
     assert.equal(h.session.generation(), 0);
     assert.deepEqual(h.published, []);
     assert.equal(h.log.indexOf("undo.record"), -1);
@@ -124,10 +116,10 @@ for (const fail of ["plan", "apply"] as const) {
 
 test("6.5: a throw after the records are written (the anchor reconcile) rolls the records back too", () => {
   const h = opened({ records: shotsFor([]), reconcile: function () { throw new Error("anchors broke"); } });
-  const before = textOf(h);
+  const before = snapshot(h);
   const out = h.session.run(setAudio("r1", "Steam rises.", changeSet({ cells: [{ rowId: "r1", field: "audioText" }], runsMoved: true })));
   assert.equal(out.kind, "failed");
-  assert.equal(textOf(h), before);
+  assert.equal(snapshot(h), before);
   assert.equal(h.session.generation(), 0);
 });
 
@@ -171,11 +163,11 @@ test("6.5 follow-up: a legacy edit whose records throw partway leaves none of th
       };
     }
   });
-  const before = textOf(h);
+  const before = snapshot(h);
   h.session.noteEdit(changeSet({ cells: [{ rowId: "r1", field: "audioText" }] }));
   assert.equal(h.session.generation(), 1, "the legacy edit still commits");
   assert.equal(h.reported.length, 1);
-  assert.equal(textOf(h), before, "the half-written records are taken back");
+  assert.equal(snapshot(h), before, "the half-written records are taken back");
   assert.deepEqual(h.published.map(function (c) { return c.changes.docFields; }), [[]]);
 });
 

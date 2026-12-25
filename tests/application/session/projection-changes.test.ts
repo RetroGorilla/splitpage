@@ -2,6 +2,7 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { changesBetween } from "../../../src/application/session/projection-changes.ts";
 import type { DocumentShape } from "../../../src/core/document/validated.ts";
+import { deepFreeze } from "../../../src/core/document/freeze.ts";
 import { writesOutside } from "../session-fakes.ts";
 import { namesUnchanged } from "./change-set-checks.ts";
 
@@ -87,13 +88,7 @@ function copyOf(doc: DocumentShape): Bag {
   return JSON.parse(JSON.stringify(doc)) as Bag;
 }
 
-function frozen<T>(value: T): T {
-  if (value && typeof value === "object" && !Object.isFrozen(value)) {
-    for (const key of Reflect.ownKeys(value)) frozen((value as Record<string | symbol, unknown>)[key]);
-    Object.freeze(value);
-  }
-  return value;
-}
+const frozen = <T>(value: T): T => { deepFreeze(value); return value; };
 
 function shared(before: DocumentShape, parts: Partial<DocumentShape>): DocumentShape {
   return frozen({ ...before, ...parts });

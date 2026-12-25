@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import * as Y from "yjs";
 import { dom } from "../../../../src/test/_dom.mjs";
+import { prng as random } from "../../../../src/test/_paste-gen.mjs";
 import { migrateRows } from "../../../../src/bootstrap/document-ports.ts";
 import { formatNativeText } from "../../../../src/adapters/collab/native/format-commands.ts";
 import type { NativeMarkChange } from "../../../../src/adapters/collab/native/format-commands.ts";
@@ -17,16 +18,6 @@ after(() => { dom.window.close(); });
 
 const SEEDS = 24, STEPS = 160;
 const BEATS = ["R1", "R2", "R3", "R4", "R5", "R6", "R7", "R8"], HEADINGS = ["H4", "H9"], JOINED = ["R1|b:R2", "R2|b:R3", "R5|b:R6"];
-
-function random(seed: number): () => number {
-  let state = seed >>> 0;
-  return () => {
-    state = (state + 0x6d2b79f5) >>> 0;
-    let mixed = Math.imul(state ^ (state >>> 15), 1 | state);
-    mixed = (mixed + Math.imul(mixed ^ (mixed >>> 7), 61 | mixed)) ^ mixed;
-    return ((mixed ^ (mixed >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 interface Reading { readonly shown: string[]; readonly document: string; readonly recovery: ReturnType<NativeScriptReader["recovery"]> }
 

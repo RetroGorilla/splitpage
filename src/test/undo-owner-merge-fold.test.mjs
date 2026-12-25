@@ -11,6 +11,7 @@ import { undoOwner } from "../bootstrap/wiring/undo.ts";
 import { startTestSession } from "./_session.mjs";
 import { appSessionDeps } from "./_app-session.mjs";
 import { loadTestDocument } from "./_document.mjs";
+import { prng as rng } from "./_paste-gen.mjs";
 const flushEdits = () => undoOwner().flush();
 const noteEdit = () => undoOwner().noteEdit();
 const redo = () => undoOwner().redo();
@@ -68,17 +69,6 @@ test("redo through two entries after a fold assigns the surviving person, then c
   assert.equal(undo().ok, true);
   assert.equal(ownerOf(currentDocument().brollShots, "Pier"), "pT");
 });
-
-function rng(seed) {
-  let a = seed >>> 0;
-  return () => {
-    a = (a + 0x6d2b79f5) >>> 0;
-    let t = a;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 const NAMES = ["Ada", "Bo", "Cy"];
 const ITEMS = [["productionTags", "Kettle"], ["productionTags", "Lamp"], ["brollShots", "Pier"], ["brollShots", "Dock"]];
