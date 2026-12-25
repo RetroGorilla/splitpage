@@ -45,6 +45,16 @@ test("a link check still succeeds when the relay never stores, refuses or fails 
   }
 });
 
+test("a password change counts only when the relay answers 204", async () => {
+  const membership = { role: "owner", token: TOKEN } as const;
+  for (const [operation, linkPasswordRequired] of [["set-password", true], ["remove-password", false]] as const) {
+    const manage = (status: number) => createBrowserOwnerSharing(relay(204, status))(
+      operation, "dep/script1", ORIGIN, membership, "Link password");
+    assert.deepEqual(await manage(204), { ...membership, linkPasswordRequired });
+    for (const status of [201, 202, 205]) await assert.rejects(manage(status), /Could not change link password/);
+  }
+});
+
 for (const [label, membership, guestStatus, passwordStatus, expected] of cases) {
   test("checking the link for " + label + " keeps who can name versions", async () => {
     const manage = createBrowserOwnerSharing(relay(guestStatus, passwordStatus));
