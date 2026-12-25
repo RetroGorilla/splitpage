@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { externalLinks } from "../bootstrap/wiring/ports/desktop.ts";
 import { IS_MAC } from "../features/common/key-chips.ts";
 
-window.Element.prototype.scrollIntoView = function () {};
 await bootApp(JSON.stringify({ schema: 2, title: "Link gestures", rows: [1, 2, 3, 4].map((n) => ({
   id: "r" + n, visualText: "Visual", status: "todo",
   audioText: n === 2 ? '<a href="https://example.com/beat"><strong>Link</strong></a>' : "Words"

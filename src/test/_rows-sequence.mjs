@@ -20,10 +20,7 @@ import { checkRowsReference } from "./_rows-reference.mjs";
 import { splitCell, typeAt } from "./_solo-format4.mjs";
 import { soloUndo } from "./_solo-undo.mjs";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const HAT = 'Wide <span class="tag-anchor" data-tag-cat="prop" data-tag-name="Hat" contenteditable="false">Hat</span>';

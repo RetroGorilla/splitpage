@@ -16,11 +16,7 @@ import {
 import { documentLocation, setHome } from "../bootstrap/wiring/location-owner.ts";
 import { mergeBase, currentDocument } from "../bootstrap/wiring/session-owner.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-window.Range.prototype.getClientRects = () => [];
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 
 const { exportAssetsNow } = await import("../adapters/formats/export-assets.ts");
 const { exportDocumentOf } = await import("../bootstrap/wiring/export-capture.ts");

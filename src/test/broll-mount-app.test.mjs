@@ -3,7 +3,6 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 
-window.Element.prototype.scrollIntoView = function () {};
 await bootApp();
 const { openBrollPanel, openBrollPage } = await import("../features/broll/panel.ts");
 const { mountBrollEventsFeature: mountBrollFeature } = await import("../bootstrap/wiring/production.ts");

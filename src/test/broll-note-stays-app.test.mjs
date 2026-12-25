@@ -10,10 +10,7 @@ import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.t
 import { posToDom } from "../features/common/cell-dom.ts";
 import { places, refreshed } from "./_broll-places.mjs";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const hook = window.__sharedTest;

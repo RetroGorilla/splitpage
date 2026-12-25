@@ -6,8 +6,6 @@ import { readFileSync } from "node:fs";
 import { saveChanges, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
 import { clipEvent as clip, selectAll, selectText } from "./_cell-dom.mjs";
 
-window.Element.prototype.scrollBy = function () {};
-window.Element.prototype.scrollIntoView = function () {};
 window.__splitpageNoRemote = true;
 await bootApp();
 

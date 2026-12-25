@@ -9,10 +9,7 @@ import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { galleryOverflowNotice } from "../application/effects/gallery-overflow.ts";
 import { openProductionPanel } from "../features/tags/panels.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const settled = () => new Promise(setImmediate);

@@ -10,11 +10,8 @@ import { closeWorkspace, openWorkspace } from "../bootstrap/wiring/ports/workspa
 import { closeBrollPage, openBrollPanel } from "../features/broll/panel.ts";
 import { openProductionPanel, toggleCardSelection } from "../features/tags/panels.ts";
 
-window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollTo = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const hook = window.__sharedTest;

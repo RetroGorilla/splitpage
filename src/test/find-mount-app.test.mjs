@@ -7,8 +7,6 @@ import { migrateRows } from "../bootstrap/document-ports.ts";
 import { appActions } from "../bootstrap/wiring/ports/actions.ts";
 
 window.scrollTo = function () {};
-window.Element.prototype.scrollBy = function () {};
-window.Element.prototype.scrollIntoView = function () {};
 await bootApp();
 after(closeApp);
 

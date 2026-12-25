@@ -25,11 +25,7 @@ import { documentTransitions, openDocument, settleLiveInput } from "../bootstrap
 import { sharedUndoRoute, undoOwner } from "../bootstrap/wiring/undo.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-window.Range.prototype.getClientRects = () => [];
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 setAutoSaveEnabled(false);
 after(() => { setSoloFormat4Enabled(null); });

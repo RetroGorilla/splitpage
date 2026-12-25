@@ -8,10 +8,7 @@ import { sharedUndoRoute, undoOwner } from "../bootstrap/wiring/undo.ts";
 import { openBrollPanel } from "../features/broll/panel.ts";
 import { openCommentsPanel, renderComments, setCommentAssigneeFilter } from "../features/comments/comments.ts";
 
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-window.Element.prototype.scrollIntoView = () => {};
-window.Element.prototype.scrollBy = () => {};
-await bootApp();
+await bootApp(undefined, { onboarded: true });
 after(closeApp);
 
 const wait = ms => new Promise(resolve => setTimeout(resolve, ms));
