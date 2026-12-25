@@ -1,8 +1,6 @@
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import { checkCounts, evalPage, fireEval, setHookFreeRun } from "./smoke.mjs";
-
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
 
 function fakeCdp() {
   const sent = [];
@@ -58,11 +56,3 @@ test("outside a hook-free run a hook is evaluated as before", async () => {
   assert.deepEqual(cdp.sent, ["window.__desktopTest.tabId"]);
   assert.deepEqual(checkCounts(), before);
 });
-
-let failed = 0;
-for (const c of cases) {
-  try { await c.fn(); console.log("ok   " + c.name); } catch (e) { failed++; console.log("FAIL " + c.name + "\n     " + (e && e.message || e)); }
-}
-setHookFreeRun(false);
-if (failed) { console.log(failed + " FAILED"); process.exit(1); }
-console.log("ALL PASS (" + cases.length + ")");

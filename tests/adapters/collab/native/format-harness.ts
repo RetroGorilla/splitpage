@@ -6,9 +6,9 @@ import type { NativeDeltaItem } from "../../../../src/adapters/collab/native/inl
 import { nativeSegmentSpans } from "../../../../src/adapters/collab/native/reader.ts";
 import { openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
-import { anchorNativeText, replaceNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
+import { replaceNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import type { NativeTextTarget } from "../../../../src/adapters/collab/native/text-commands.ts";
-import { convertedScript, shown } from "./helpers.ts";
+import { convertedScript, shown, range } from "./helpers.ts";
 import { testNativeUndo } from "./undo-harness.ts";
 import type { TestNativeUndo } from "./undo-harness.ts";
 
@@ -124,22 +124,16 @@ export class RaceWorld {
   close(): void { for (const writer of this.writers) { writer.undo.destroy(); writer.script.close(); } }
 }
 
-function anchored(writer: RaceWriter, cell: NativeTextTarget, from: number, to: number) {
-  const result = anchorNativeText(writer.script, cell, from, to);
-  if (result.kind !== "anchored") throw new Error("Could not anchor: " + result.reason);
-  return result.range;
-}
-
 export function formatRange(writer: RaceWriter, cell: NativeTextTarget, from: number, to: number, change: NativeMarkChange): string {
-  return formatNativeText(writer.script, anchored(writer, cell, from, to), change).kind;
+  return formatNativeText(writer.script, range(writer.script, cell, from, to), change).kind;
 }
 
 export function typeAt(writer: RaceWriter, cell: NativeTextTarget, at: number, text: string): string {
-  return replaceNativeText(writer.script, anchored(writer, cell, at, at), [{ text, marks: {} }]).kind;
+  return replaceNativeText(writer.script, range(writer.script, cell, at, at), [{ text, marks: {} }]).kind;
 }
 
 export function deleteRange(writer: RaceWriter, cell: NativeTextTarget, from: number, to: number): string {
-  return replaceNativeText(writer.script, anchored(writer, cell, from, to), []).kind;
+  return replaceNativeText(writer.script, range(writer.script, cell, from, to), []).kind;
 }
 
 export function countUpdates(writer: RaceWriter, act: () => void): number {

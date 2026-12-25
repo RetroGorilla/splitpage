@@ -517,7 +517,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
         sticky: true
       }
     });
-    if (merged && (merged.replaced || merged.reason !== undefined)) return keptDraft.forNextLaunch();
+    if (merged && merged.reason !== undefined) return keptDraft.forNextLaunch();
     documentLocation().markWrittenOut(!!t.header.docIdWrittenOut);
     return "merged";
   }

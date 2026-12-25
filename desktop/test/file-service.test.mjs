@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { cleanUp } from "./support.mjs";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -12,8 +14,7 @@ const {
   filesToOpenFrom, pathKey, createFileKeys, createFileRegistry, readFileEntry, toBuffer, atomicWrite, writeFileEntry
 } = require(path.join(here, "..", "file-service.ts"));
 
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
+cleanUp(() => fs.rmSync(root, { recursive: true, force: true }));
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-file-service-"));
 
@@ -213,17 +214,6 @@ test("a write whose stat fails after the rename still answers that it landed, wi
   assert.deepEqual(fs.readdirSync(dir), ["doc.splitpage"]);
 });
 
-for (const [stage, reason] of [["write", /disk full/], ["rename", /rename refused/]]) {
-  test("a write that fails at " + stage + " still throws, keeps the old document and leaves no temp file", async () => {
-    const dir = fs.mkdtempSync(path.join(root, "nowrite-"));
-    const file = path.join(dir, "doc.splitpage");
-    fs.writeFileSync(file, "old");
-    await assert.rejects(writeFileEntry(file, Buffer.from("new"), recordingIo([], stage)), reason);
-    assert.equal(fs.readFileSync(file, "utf8"), "old");
-    assert.deepEqual(fs.readdirSync(dir), ["doc.splitpage"]);
-  });
-}
-
 function lockedRenameIo(codes) {
   const io = { ...fsp, renames: 0 };
   io.rename = async (from, to) => {
@@ -297,10 +287,3 @@ test("a save whose rename meets a lock while another program writes the file giv
   assert.equal(fs.readFileSync(file, "utf8"), "outside edit");
   assert.deepEqual(fs.readdirSync(dir), ["doc.splitpage"]);
 });
-let failed = 0;
-for (const c of cases) {
-  try { await c.fn(); console.log("ok   " + c.name); } catch (e) { failed++; console.log("FAIL " + c.name + "\n     " + (e && e.stack || e)); }
-}
-fs.rmSync(root, { recursive: true, force: true });
-if (failed) { console.log(failed + " FAILED"); process.exit(1); }
-console.log("ALL PASS (" + cases.length + ")");

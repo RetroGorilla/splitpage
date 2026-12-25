@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -150,9 +151,6 @@ Object.keys(consentScenarios).forEach((k, i) => {
 
 const tagged = (tag) => (lines.find((line) => line.startsWith(tag + ":")) || "").slice(tag.length + 1);
 
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
-
 test("staying silent after starting shows nothing for the whole grace period", () => {
   assert.deepEqual(got.silentStart.slice(0, 5), ["-", "-", "-", "-", "-"]);
 });
@@ -245,20 +243,3 @@ test("the capture microphones are listed by endpoint id without opening any, and
   console.log("       capture microphones listed: " + count);
   assert.equal(tagged("missing"), "null");
 });
-
-const failures = [];
-for (const c of cases) {
-  try {
-    await c.fn();
-    console.log("ok   - " + c.name);
-  } catch (err) {
-    failures.push(c.name);
-    console.log("FAIL - " + c.name + "\n       " + (err && err.stack || err));
-  }
-}
-console.log("");
-if (failures.length) {
-  console.log(`FAILURES (${failures.length} of ${cases.length})`);
-  process.exit(1);
-}
-console.log(`ALL PASS (${cases.length} cases)`);

@@ -23,7 +23,6 @@ interface PreloadTestHooks {
   __testRequestQuit: () => void;
   __testRequestCloseTab: () => void;
   __testShell: (...args: DesktopIpcArgs<"splitpage:test-shell">) => Promise<DesktopIpcResult<"splitpage:test-shell">>;
-  __testDupLoser: (...args: DesktopIpcArgs<"splitpage:test-dup-loser">) => Promise<DesktopIpcResult<"splitpage:test-dup-loser">>;
   __testDraftStatus: (...args: DesktopIpcArgs<"splitpage:test-draft-status">) => Promise<DesktopIpcResult<"splitpage:test-draft-status">>;
   __testCrashRenderer: () => void;
 }
@@ -455,7 +454,6 @@ if (location.origin === "splitpage://app") {
     bridge.__testRequestQuit = () => send("splitpage:test-request-quit");
     bridge.__testRequestCloseTab = () => send("splitpage:test-request-close-tab");
     bridge.__testShell = (op, args) => invoke("splitpage:test-shell", op, args);
-    bridge.__testDupLoser = (a, b) => invoke("splitpage:test-dup-loser", a, b);
     bridge.__testDraftStatus = (tabId) => invoke("splitpage:test-draft-status", tabId);
     bridge.__testCrashRenderer = () => send("splitpage:test-crash-renderer");
   }

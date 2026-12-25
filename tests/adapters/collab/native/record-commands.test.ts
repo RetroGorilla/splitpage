@@ -12,7 +12,7 @@ import { joinNativeRow, removeNativeRows, unjoinNativeRow } from "../../../../sr
 import {
   AT, AUTHOR, BODY_PORTS, COMMENT, IMAGE, REPLY, RESOLUTION, beatField, beatStep, checkRecordStep, commentInput, fullUpdate, headingField,
   createNativeComment, createNativeReply, expectedMint, fileKey, recordCopies, recordRead, recordSnapshot, recordUndo, replyId, replyInput, setNativeCommentBody,
-  threadSteps, unchangedRecord
+  threadSteps, unchangedRecord, recordScript
 } from "./record-harness.ts";
 import type { RecordStep, RecordTestRead } from "./record-harness.ts";
 import { anchorNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
@@ -20,8 +20,7 @@ import { anchorNativeText } from "../../../../src/adapters/collab/native/text-co
 const WRITTEN = { kind: "written" };
 
 test("a native join refuses when two galleries union to 21 links on one video", () => {
-  const { scripts: [script] } = recordCopies([7]);
-  assert.ok(script);
+  const script = recordScript(7);
   try {
     const poster = { href: "https://example.test/watch", poster: true };
     for (const id of ["A", "B"]) {
@@ -35,8 +34,7 @@ test("a native join refuses when two galleries union to 21 links on one video", 
 });
 
 test("an editor status updates the joined members and refuses a duration, status or gallery write aimed at a hidden member", () => {
-  const { scripts: [script] } = recordCopies([7]);
-  assert.ok(script);
+  const script = recordScript(7);
   try {
     assert.deepEqual(setNativeField(script, beatField("B", "status"), "shot"), WRITTEN);
     assert.deepEqual(setNativeField(script, beatField("B", "lengthSeconds"), 42), WRITTEN);
@@ -55,8 +53,7 @@ test("an editor status updates the joined members and refuses a duration, status
 });
 
 test("whole gallery writes refuse noncanonical inputs and corrupt stored values, and leave equal values alone", () => {
-  const { scripts: [script] } = recordCopies([7]);
-  assert.ok(script);
+  const script = recordScript(7);
   try {
     const target = { kind: "gallery", id: "A" } as const;
     assert.deepEqual(setNativeField(script, target, { imageRef: IMAGE }), WRITTEN);
@@ -70,8 +67,7 @@ test("whole gallery writes refuse noncanonical inputs and corrupt stored values,
 });
 
 for (const stage of ["before", "after"]) test(`whole gallery checks the joined projection ${stage} an edit independently`, () => {
-  const { scripts: [script] } = recordCopies([7]);
-  assert.ok(script);
+  const script = recordScript(7);
   try {
     const other = stage === "before" ? { ...IMAGE, sha256: "b".repeat(64) } : IMAGE;
     assert.deepEqual(setNativeField(script, beatField("A", "imageRef"), IMAGE), WRITTEN);
@@ -91,8 +87,7 @@ for (const stage of ["before", "after"]) test(`whole gallery checks the joined p
 });
 
 test("a joined gallery accepts only the added pictures and leaves the original members intact", () => {
-  const { scripts: [script] } = recordCopies([7]);
-  assert.ok(script);
+  const script = recordScript(7);
   try {
     const target = { kind: "gallery", id: "A" } as const;
     const other = { ...IMAGE, sha256: "b".repeat(64) };
@@ -120,8 +115,7 @@ test("a joined gallery accepts only the added pictures and leaves the original m
 });
 
 test("adding a joined picture preserves a cover file and the next member's ordinary link", () => {
-  const { scripts: [script] } = recordCopies([7]);
-  assert.ok(script);
+  const script = recordScript(7);
   try {
     const target = { kind: "gallery", id: "A" } as const;
     const extra = { ...IMAGE, sha256: "c".repeat(64) };
@@ -143,8 +137,7 @@ test("adding a joined picture preserves a cover file and the next member's ordin
 });
 
 test("a lower member's file stays with its picture when a joined album grows", () => {
-  const { scripts: [script] } = recordCopies([7]);
-  assert.ok(script);
+  const script = recordScript(7);
   try {
     const target = { kind: "gallery", id: "A" } as const;
     const other = { ...IMAGE, sha256: "b".repeat(64) };
@@ -166,8 +159,7 @@ test("a lower member's file stays with its picture when a joined album grows", (
 });
 
 test("a comment range must name the same beat and cell as the comment", () => {
-  const { scripts: [script] } = recordCopies([7]);
-  assert.ok(script);
+  const script = recordScript(7);
   try {
     const anchored = anchorNativeText(script, { beat: "A", cell: "narration" }, 0, 3);
     assert.equal(anchored.kind, "anchored");
@@ -218,8 +210,7 @@ test("every record and thread command changes precisely its stored keys and its 
 });
 
 test("equal values and absent clears emit no update, including reordered objects", () => {
-  const { scripts: [script] } = recordCopies([5]);
-  assert.ok(script);
+  const script = recordScript(5);
   const target = beatField("A", "custom");
   assert.deepEqual(setNativeField(script, target, { a: 1, b: [2, { c: true, d: null }] }), WRITTEN);
   unchangedRecord(script, () => setNativeField(script, target, { b: [2, { d: null, c: true }], a: 1 }));
@@ -239,8 +230,7 @@ test("equal values and absent clears emit no update, including reordered objects
 });
 
 test("malformed values, reserved fields and stale rows or headings refuse without changing the full update", () => {
-  const { scripts: [script] } = recordCopies([7]);
-  assert.ok(script);
+  const script = recordScript(7);
   const cyclic: Record<string, unknown> = {};
   cyclic.self = cyclic;
   const invalid: readonly (readonly [string, unknown])[] = [
@@ -271,8 +261,7 @@ test("malformed values, reserved fields and stale rows or headings refuse withou
 });
 
 test("joined fields address one member and keep the reader's head, status and gallery projection", () => {
-  const { scripts: [script] } = recordCopies([7]);
-  assert.ok(script);
+  const script = recordScript(7);
   assert.deepEqual(joinNativeRow(script, "B", "A", " "), WRITTEN);
   const set = (id: string, field: string, value: unknown) => assert.deepEqual(setNativeField(script, beatField(id, field), value), WRITTEN);
   set("A", "status", "ready");
@@ -295,8 +284,7 @@ test("joined fields address one member and keep the reader's head, status and ga
 });
 
 test("body edits require the stored author and thread mutations refuse invalid or removed targets", () => {
-  const { scripts: [script] } = recordCopies([5]);
-  assert.ok(script);
+  const script = recordScript(5);
   for (const target of [COMMENT, REPLY]) {
     unchangedRecord(script, () => setNativeCommentBody(script, target, "Bob", "foreign"), "author");
     unchangedRecord(script, () => setNativeCommentBody(script, target, AUTHOR, "\ud800"), "value");
@@ -316,8 +304,7 @@ test("body edits require the stored author and thread mutations refuse invalid o
 });
 
 test("caller objects and nested arrays are read once by index, including inherited slots, without calling iterators", () => {
-  const { scripts: [script] } = recordCopies([5]);
-  assert.ok(script);
+  const script = recordScript(5);
   const reads: string[] = [], read = <T>(key: string, value: T): T => { reads.push(key); return value; };
   class Links extends Array<unknown> {
     [Symbol.iterator](): ArrayIterator<unknown> { throw new Error("caller iterator"); }
@@ -356,8 +343,7 @@ test("caller objects and nested arrays are read once by index, including inherit
 });
 
 test("throwing accessors refuse and reentrant accessors run before the command's checks", () => {
-  const { scripts: [script] } = recordCopies([5]);
-  assert.ok(script);
+  const script = recordScript(5);
   const fail = (): never => { throw new Error("accessor"); };
   unchangedRecord(script, () => setNativeField(script, beatField("A", "custom"), { get nested() { return fail(); } }), "value");
   unchangedRecord(script, () => createNativeComment(script, { ...commentInput("throw"), get quotedText() { return fail(); } }), "value");
@@ -403,8 +389,7 @@ test("busy and closed, including closure by a later accessor or beforeTransactio
 });
 
 test("record targeting rejects invalid kinds, nonplain targets and identities the core would rewrite", () => {
-  const { scripts: [script] } = recordCopies([5]);
-  assert.ok(script);
+  const script = recordScript(5);
   const field = beatField("A", "note"), array = Object.assign([], field), callable = Object.assign(() => null, field);
   for (const invalid of [array, callable]) unchangedRecord(script, () => setNativeField(script, invalid, "value"), "value");
   const badKind = { ...beatField("A", "note"), kind: "other" } as unknown as typeof field;
@@ -420,8 +405,7 @@ test("record targeting rejects invalid kinds, nonplain targets and identities th
 });
 
 test("body commands keep only bodies that survive core reload unchanged", () => {
-  const { scripts: [script] } = recordCopies([5]);
-  assert.ok(script);
+  const script = recordScript(5);
   const refused = [
     "a & b", "<b>bold</b>", "x<y", "<p>para</p>", "<script>alert(1)</script>",
     '<img src="bad" onerror="alert(1)">', '<a href="javascript:alert(1)">link</a>', "nul\u0000x"
@@ -446,8 +430,7 @@ test("body commands keep only bodies that survive core reload unchanged", () => 
 });
 
 test("new comments must name the first projected location of an existing inline anchor", () => {
-  const { scripts: [script] } = recordCopies([5]);
-  assert.ok(script);
+  const script = recordScript(5);
   try {
     assert.equal(script.reader.commentAnchor("thread"), null);
     assert.deepEqual(edit(script, { beat: "A", cell: "narration" }, 0, 0, [{ text: "a", marks: { cmt: ["thread"] } }]), WRITTEN);
@@ -469,8 +452,7 @@ test("new comments must name the first projected location of an existing inline 
 });
 
 test("invalid field names, standalone absent clears and nonfinite numbers are checked independently", () => {
-  const { scripts: [script] } = recordCopies([5]);
-  assert.ok(script);
+  const script = recordScript(5);
   for (const value of [NaN, Infinity]) unchangedRecord(script, () => setNativeField(script, beatField("A", "customNumber"), value), "value");
   unchangedRecord(script, () => setNativeField(script, beatField("A", "payload"), { ["\ud800"]: true }), "value");
   unchangedRecord(script, () => setNativeField(script, beatField("A", ""), "value"), "value");
@@ -495,8 +477,7 @@ test("a noncanonical target id refuses even when its record, visual and boundary
 });
 
 test("thread arguments refuse nonplain inputs and values normalized by the core", () => {
-  const { scripts: [script] } = recordCopies([5]);
-  assert.ok(script);
+  const script = recordScript(5);
   const input = commentInput("anchor");
   for (const invalid of [
     { ...input, author: " Alice " }, { ...input, quotedText: "\ud800" }, { ...input, quotedText: "quote\u0007" },
@@ -518,8 +499,7 @@ test("thread arguments refuse nonplain inputs and values normalized by the core"
 });
 
 test("the core gallery rules refuse excess links, duplicate pictures and legacy visualImage writes", () => {
-  const { scripts: [script] } = recordCopies([5]);
-  assert.ok(script);
+  const script = recordScript(5);
   const links = Array.from({ length: 21 }, (_, index) => ({ href: "https://example.test/" + index }));
   unchangedRecord(script, () => setNativeField(script, beatField("A", "imageLinks"), links), "value");
   assert.deepEqual(setNativeField(script, beatField("A", "imageRef"), IMAGE), WRITTEN);
@@ -560,8 +540,7 @@ test("shared gallery writes refuse a new picture when the beat has 20 links", ()
 });
 
 test("a gallery write replaces malformed stored values with a valid gallery", () => {
-  const { scripts: [script] } = recordCopies([5]);
-  assert.ok(script);
+  const script = recordScript(5);
   const record = script.roots.beats.get("A");
   assert.ok(record);
   for (const raw of ["{bad", "[]", "null", '{"imageRef":null,"unknown":1}', '{"imageRef":17}', '{"imageName":"Orphan"}']) {
@@ -598,8 +577,7 @@ test("conversion and commands encode the same gallery, and undo and redo restore
 });
 
 test("a joined beat projects a non-poster link onto its cover and keeps a video in its own slot", () => {
-  const { scripts: [script] } = recordCopies([5]);
-  assert.ok(script);
+  const script = recordScript(5);
   const links = beatField("B", "imageLinks"), link = { href: "https://example.test/video" };
   assert.deepEqual(setNativeField(script, beatField("A", "imageRef"), IMAGE), WRITTEN);
   assert.deepEqual(joinNativeRow(script, "B", "A", " "), WRITTEN);
@@ -616,8 +594,7 @@ test("a joined beat projects a non-poster link onto its cover and keeps a video 
 });
 
 test("the depth and expanded size bounds refuse plain file values before encoding", () => {
-  const { scripts: [script] } = recordCopies([5]);
-  assert.ok(script);
+  const script = recordScript(5);
   let deep: unknown = "leaf", wide: unknown = "leaf";
   for (let index = 0; index < 4800; index++) deep = [deep];
   for (let index = 0; index < 24; index++) wide = [wide, wide];
@@ -627,8 +604,7 @@ test("the depth and expanded size bounds refuse plain file values before encodin
 });
 
 test("copying a second argument still runs its accessors when the first throws", () => {
-  const { scripts: [script] } = recordCopies([5]);
-  assert.ok(script);
+  const script = recordScript(5);
   const fail = (): never => { throw new Error("accessor"); }, reads: string[] = [];
   unchangedRecord(script, () => resolveNativeComment(script, { get comment() { return fail(); } }, {
     get by() { reads.push("by"); return "Bob"; },
@@ -642,8 +618,7 @@ test("copying a second argument still runs its accessors when the first throws",
 });
 
 test("creation refuses invalid input, noncanonical stamps, title placement and corrupt sibling ranks", () => {
-  const { scripts: [script] } = recordCopies([5]);
-  assert.ok(script);
+  const script = recordScript(5);
   const input = commentInput("anchor");
   unchangedRecord(script, () => createNativeComment(script, { ...input, body: "\ud800" }), "value");
   unchangedRecord(script, () => createNativeComment(script, { ...input, createdAt: "12" }), "value");
@@ -661,8 +636,7 @@ test("creation refuses invalid input, noncanonical stamps, title placement and c
 });
 
 test("malformed stored extras and removed or mismatched reply records refuse", () => {
-  const { scripts: [script] } = recordCopies([5]);
-  assert.ok(script);
+  const script = recordScript(5);
   const record = script.roots.beats.get("A");
   assert.ok(record);
   record.set(fileKey("note"), "{bad");
@@ -687,8 +661,7 @@ test("malformed stored extras and removed or mismatched reply records refuse", (
 });
 
 test("closing only the reader at transaction entry refuses an unwritten record command", () => {
-  const { scripts: [script] } = recordCopies([5]);
-  assert.ok(script);
+  const script = recordScript(5);
   script.doc.once("beforeTransaction", () => script.reader.close());
   unchangedRecord(script, () => setNativeField(script, beatField("A", "note"), "value"), "closed");
   assert.equal(script.closed(), false);
@@ -696,8 +669,7 @@ test("closing only the reader at transaction entry refuses an unwritten record c
 });
 
 test("clearing a missing field on a beat with no gallery leaves even the gallery key absent", () => {
-  const { scripts: [script] } = recordCopies([5]);
-  assert.ok(script);
+  const script = recordScript(5);
   const record = script.roots.beats.get("A");
   assert.ok(record);
   record.delete("gallery");
@@ -796,8 +768,7 @@ test("gallery validation sees a peer's image clear that arrives at transaction e
 });
 
 test("removing a comment hides its inline mark in projections and keeps the original anchor", () => {
-  const { scripts: [script] } = recordCopies([5]);
-  assert.ok(script);
+  const script = recordScript(5);
   try {
     assert.deepEqual(edit(script, { beat: "A", cell: "narration" }, 0, 5, [{ text: "alpha", marks: { cmt: ["thread"] } }]), WRITTEN);
     assert.deepEqual(edit(script, { beat: "B", cell: "visual" }, 0, 0, [{ text: "note", marks: { cmt: ["vis-anchor"] } }]), WRITTEN);
@@ -829,8 +800,7 @@ test("removing a comment hides its inline mark in projections and keeps the orig
 });
 
 test("shared gallery writes never send a directory in a display name", () => {
-  const { scripts: [script] } = recordCopies([7]);
-  assert.ok(script);
+  const script = recordScript(7);
   try {
     const gallery = {
       imageRef: IMAGE, imageName: "C:/private/cover.jpg",

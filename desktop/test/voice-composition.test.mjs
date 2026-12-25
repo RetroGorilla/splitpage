@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import fs from "node:fs";
 import http from "node:http";
 import os from "node:os";
@@ -13,9 +14,6 @@ const { createVoiceComposition, VOICE_RELAY_PREFIX } = require(path.join(desktop
 const { createCloseQuit } = require(path.join(desktop, "close-quit.ts"));
 const FAKE = path.join(here, "fake-voice-helper.mjs");
 const STATIC = { "/index.html": { file: "index.html", type: "text/html; charset=utf-8" } };
-
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
 
 const tick = (ms) => new Promise((r) => setTimeout(r, ms || 20));
 async function until(fn, ms = 5000) {
@@ -273,23 +271,3 @@ test("outside test mode: the PowerShell listener in development, resources/split
     assert.equal(packaged.sent.find((s) => s.event.type === "final").event.text, script);
   } finally { helper.stopAll(); }
 });
-
-const saved = process.env.SPLITPAGE_TEST_VOICE_HELPER;
-const failures = [];
-for (const c of cases) {
-  try {
-    await c.fn();
-    console.log("ok   - " + c.name);
-  } catch (err) {
-    failures.push(c.name);
-    console.log("FAIL - " + c.name + "\n       " + (err && err.stack || err));
-  }
-}
-if (saved === undefined) delete process.env.SPLITPAGE_TEST_VOICE_HELPER;
-else process.env.SPLITPAGE_TEST_VOICE_HELPER = saved;
-console.log("");
-if (failures.length) {
-  console.log(`FAILURES (${failures.length} of ${cases.length})`);
-  process.exit(1);
-}
-console.log(`ALL PASS (${cases.length} cases)`);

@@ -167,7 +167,7 @@ check("an unknown flag is a usage error", Boolean(parseArgs(["--changed"]).error
   eq("a Windows path selects the same files", windows.calls, [["tools/test-x.mjs"], ["tools/test-y.mjs"]]);
 
   const several = focusedRun(["a.test", "d.test"]);
-  eq("several --only values select their union", several.calls, [["--test", "--test-reporter=spec", "--test-reporter-destination=stdout", `--test-reporter=${new URL("./timing-reporter.mjs", import.meta.url).href}`, "--test-reporter-destination=stdout", "src/test/a.test.mjs"], ["desktop/test/d.test.mjs"]]);
+  eq("several --only values select their union", several.calls, [["--test", "--test-reporter=spec", "--test-reporter-destination=stdout", `--test-reporter=${new URL("./timing-reporter.mjs", import.meta.url).href}`, "--test-reporter-destination=stdout", "src/test/a.test.mjs"], ["--test-timeout=60000", "desktop/test/d.test.mjs"]]);
 
   const none = focusedRun(["no-such-test"]);
   eq("a filter that matches nothing is an error, not a pass", none.code, 2);
@@ -284,7 +284,7 @@ console.log("\ntestConcurrency():\n");
   const out = [];
   runTests({ repo: REPO, sets: SETS, files: ["src/test/a.test.mjs", "desktop/test/d.test.mjs", "tools/test-x.mjs"], concurrency: 8, print: (l) => out.push(l), printError: () => {}, spawn: (cmd, args) => { calls.push(args); return { status: 0 }; } });
   eq("node --test gets the limit", calls[0].slice(0, 2), ["--test", "--test-concurrency=8"]);
-  eq("scripts that run one at a time do not", calls.slice(1), [["desktop/test/d.test.mjs"], ["tools/test-x.mjs"]]);
+  eq("scripts that run one at a time do not", calls.slice(1), [["--test-timeout=60000", "desktop/test/d.test.mjs"], ["tools/test-x.mjs"]]);
   check("the run says the limit", out.some((l) => l.includes("at most 8 at once")), out.join("\n"));
 }
 console.log("\na stray GOLDEN_UPDATE:\n");
