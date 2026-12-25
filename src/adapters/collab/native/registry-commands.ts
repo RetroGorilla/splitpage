@@ -69,13 +69,10 @@ export type NativeRegistryChange =
   | { readonly kind: "updatePlaces"; readonly places: readonly TagPlaceRef[]; readonly tags: readonly { readonly cat: string; readonly name: string }[];
       readonly fields: Fields; readonly ownerName?: string; readonly cycle?: true }
   | { readonly kind: "untagPlace"; readonly place: TagPlaceRef; readonly attribution?: NativeEditStamp }
-  | { readonly kind: "cycleTagStatus"; readonly ids: readonly string[] }
-  | { readonly kind: "remove" | "restore"; readonly collection: Collection; readonly ids: readonly string[] }
+  | { readonly kind: "remove"; readonly collection: Collection; readonly ids: readonly string[] }
   | { readonly kind: "untag"; readonly tags: readonly { readonly cat: string; readonly name: string }[]; readonly ids: readonly string[];
       readonly attribution?: NativeEditStamp; readonly cuesOnly?: true }
-  | { readonly kind: "move"; readonly collection: Collection; readonly id: string; readonly before: string | null }
   | { readonly kind: "addProp" | "removeProp"; readonly id: string; readonly prop: string }
-  | { readonly kind: "moveProp"; readonly id: string; readonly prop: string; readonly before: string | null }
   | { readonly kind: "renameScriptShot"; readonly id: string; readonly rowId: string; readonly previous: string; readonly name: string; readonly unkeyed?: number }
   | { readonly kind: "gear"; readonly names: readonly string[] };
 
@@ -706,7 +703,7 @@ function planTagFields(script: NativeEditingScript, id: string, fields: Fields, 
   return null;
 }
 
-function set(script: NativeEditingScript, collection: Collection, ids: readonly string[], request: Fields, entries: Write[], ownerName?: unknown, cycle = false,
+function set(script: NativeEditingScript, collection: Collection, ids: readonly string[], request: Fields, entries: Write[], ownerName?: unknown,
   occurrence: TagRenameOccurrence | null = null, attribution?: unknown): RegistryPlan {
   const document = script.reader.document(), writes: Write[] = [];
   if (!allowed(script, collection, request, document, false) || collection === "people" && ownerName !== undefined) return refuseRecord("value");
@@ -733,10 +730,10 @@ function set(script: NativeEditingScript, collection: Collection, ids: readonly 
         if (Object.hasOwn(owned, "name") && !rename) return refuseRecord("value");
         const created = createMentioned(script, mentioned, entries);
         if (typeof created !== "string") return created;
-        planCreatedTagFields(writes, script.roots.tags, created, { ...owned, ...(cycle ? { status: nextTagStatus(mentioned.status ?? "needed") } : {}) });
+        planCreatedTagFields(writes, script.roots.tags, created, owned);
         continue;
       }
-      const refusal = planTagFields(script, id, owned, cycle, document, writes);
+      const refusal = planTagFields(script, id, owned, false, document, writes);
       if (refusal) return refusal;
     }
     return renamed && writes.length ? { writes, result: Object.freeze({ kind: "written", renamed }) } : planWrites(writes);
@@ -895,26 +892,14 @@ export function planNativeProductionTag(script: NativeEditingScript, cat: string
   return () => { runWrites(writes); return script.roots.tags.get(id); };
 }
 
-function removeOrRestore(script: NativeEditingScript, collection: Collection, ids: readonly string[], restore: boolean): RegistryPlan {
+function removeRecords(script: NativeEditingScript, collection: Collection, ids: readonly string[]): RegistryPlan {
   const writes: Write[] = [];
-  const root = script.roots[collection];
-  const names = restore && collection === "people" ? new Set([...root.values()].flatMap(map =>
-    map instanceof Y.Map && map.get("removed") !== true ? [normalizeTagName(stored(map, "name"))] : [])) : null;
-  const targets = restore ? ids : collection === "tags" ? tagTargets(script, ids) : collection === "shots" ? shotTargets(script, ids) : ids;
+  const targets = collection === "tags" ? tagTargets(script, ids) : collection === "shots" ? shotTargets(script, ids) : ids;
   for (const id of targets) {
-    if (collection === "tags" && !restore && recordlessTag(script, script.reader.document(), id)) continue;
-    const map = target(script.roots[collection], id, restore);
+    if (collection === "tags" && recordlessTag(script, script.reader.document(), id)) continue;
+    const map = target(script.roots[collection], id);
     if (!(map instanceof Y.Map)) return map;
-    if (names) {
-      const name = stored(map, "name", "");
-      if (typeof name !== "string") return refuseRecord("stored");
-      const key = normalizeTagName(name);
-      if (key) {
-        if (names.has(key)) return refuseRecord("value");
-        names.add(key);
-      }
-    }
-    writes.push(() => { if (restore) map.delete("removed"); else map.set("removed", true); });
+    writes.push(() => { map.set("removed", true); });
   }
   return planWrites(writes);
 }
@@ -925,7 +910,7 @@ function untag(script: NativeEditingScript, tags: unknown, ids: unknown, attribu
     ? [{ cat: String(tag.cat), name: tag.name }] : []) : [];
   const removed = listOf(ids, nativeRecordId), encoded = attribution === undefined ? undefined : encodeNativeEditStamp(attribution as NativeEditStamp);
   if (!items.length || items.length !== (tags as unknown[]).length || !removed || encoded === null) return refuseRecord("value");
-  const removal = removed.length ? removeOrRestore(script, "tags", removed, false) : planWrites([]);
+  const removal = removed.length ? removeRecords(script, "tags", removed) : planWrites([]);
   if (!("writes" in removal)) return removal;
   const text = planNativeUntagText(script, items, cuesOnly === true);
   const stamps = encoded ? text.rows.map(row => () => writeNativeEditStamp(script, row, encoded)) : [];
@@ -934,42 +919,7 @@ function untag(script: NativeEditingScript, tags: unknown, ids: unknown, attribu
   return planWrites(writes);
 }
 
-function move(root: Root, id: string, before: string | null, canonical?: (id: string) => string): RegistryPlan {
-  const stored = slots(root, false);
-  const order = canonical ? stored?.filter(entry => entry.id === canonical(entry.id)) : stored;
-  if (!order) return refuseRecord("stored");
-  if (canonical) {
-    id = canonical(id);
-    before = before === null ? null : canonical(before);
-  }
-  const at = order.findIndex(entry => entry.id === id);
-  if (at < 0) return refuseRecord("missing");
-  const moving = order[at] as Slot;
-  const next = order[at + 1]?.id ?? null, drop = before === id ? next : before;
-  if (moving.rank !== null && drop === next) return RECORD_UNCHANGED;
-  order.splice(at, 1);
-  const to = drop === null ? order.length : order.findIndex(entry => entry.id === drop);
-  if (to < 0) return refuseRecord("missing");
-  const left = order[to - 1]?.rank ?? null, right = order[to]?.rank ?? null;
-  const writes: Write[] = [];
-  const atDrop = order[to];
-  if (atDrop && atDrop.rank === left) {
-    let rank = left;
-    const tail = order.slice(to).findIndex(entry => entry.rank !== left), end = tail < 0 ? order.length : to + tail;
-    const after = order[end]?.rank ?? null;
-    for (const entry of [moving, ...order.slice(to, end)]) {
-      rank = nativeRankBetween(rank, after);
-      const next = rank;
-      writes.push(() => { entry.map.set("rank", next); });
-    }
-  } else {
-    const rank = nativeRankBetween(left, right);
-    writes.push(() => { moving.map.set("rank", rank); });
-  }
-  return planWrites(writes);
-}
-
-function changeProp(script: NativeEditingScript, id: string, prop: string, kind: "addProp" | "removeProp" | "moveProp", before: string | null,
+function changeProp(script: NativeEditingScript, id: string, prop: string, kind: "addProp" | "removeProp",
   entries: Write[]): RegistryPlan {
   const document = script.reader.document(), writes: Write[] = [];
   const targets = shotTargets(script, [id]), lists: NonNullable<ReturnType<typeof prepareNativeShotProps>>[] = [];
@@ -993,13 +943,8 @@ function changeProp(script: NativeEditingScript, id: string, prop: string, kind:
     if (typeof tagId !== "string") return tagId;
     if (!isTagId(tagId)) return refuseRecord("stored");
     for (const props of missing) props.add(writes, { id: tagId, name: tag?.name ?? prop });
-  } else if (kind === "removeProp") {
-    for (const props of lists) props.remove(writes, prop);
   } else {
-    for (const [index, props] of lists.entries()) {
-      const refusal = props.move(writes, prop, before);
-      if (refusal && (index === 0 || refusal !== "missing")) return refuseRecord(refusal);
-    }
+    for (const props of lists) props.remove(writes, prop);
   }
   return planWrites(writes);
 }
@@ -1060,8 +1005,8 @@ function renameScriptShot(script: NativeEditingScript, id: string, rowId: string
   return planWrites(writes);
 }
 
-function isPropChange(kind: unknown): kind is "addProp" | "removeProp" | "moveProp" {
-  return kind === "addProp" || kind === "removeProp" || kind === "moveProp";
+function isPropChange(kind: unknown): kind is "addProp" | "removeProp" {
+  return kind === "addProp" || kind === "removeProp";
 }
 
 function copyRegistryChange(change: NativeRegistryChange): unknown {
@@ -1072,13 +1017,12 @@ function copyRegistryChange(change: NativeRegistryChange): unknown {
 }
 
 function applyChange(script: NativeEditingScript, change: Fields, entries: Write[]): RegistryPlan {
-  const { kind, collection: rawCollection, fields, ownerName, id, before, prop } = change;
+  const { kind, collection: rawCollection, fields, ownerName, id, prop } = change;
   const collection = collectionOf(rawCollection);
   if (isPropChange(kind)) {
     if (!nativeRecordId(id)) return refuseRecord("missing");
     if (typeof prop !== "string" || !(kind === "addProp" ? trimmed(prop.trim(), BROLL_PROP_NAME_MAX) : prop.length > 0)) return refuseRecord("value");
-    if (kind === "moveProp" && before !== null && (typeof before !== "string" || !before)) return refuseRecord("value");
-    return changeProp(script, id, prop, kind, typeof before === "string" ? before : null, entries);
+    return changeProp(script, id, prop, kind, entries);
   }
   if (kind === "renameScriptShot") {
     const { rowId, previous, name } = change;
@@ -1104,20 +1048,15 @@ function applyChange(script: NativeEditingScript, change: Fields, entries: Write
     return typeof writes === "string" ? refuseRecord(writes) : planWrites(writes);
   }
   if (kind === "create") return collection && recordBag(fields) ? create(script, collection, fields, ownerName, entries) : refuseRecord("value");
-  if (kind === "move") {
-    if (!collection || !nativeRecordId(id) || before !== null && !nativeRecordId(before)) return refuseRecord("value");
-    return move(script.roots[collection], id, before, collection === "tags" ? id => script.reader.tagGroup(id)?.[0] ?? id : undefined);
-  }
   const ids = listOf(change.ids, nativeRecordId);
   if (!ids) return refuseRecord("value");
-  if (kind === "cycleTagStatus") return set(script, "tags", ids, {}, entries, undefined, true);
   if (!collection) return refuseRecord("value");
   if (kind === "set") {
     const occurrence = change.occurrence === undefined ? null : occurrenceOf(change.occurrence);
     if (change.occurrence !== undefined && !occurrence) return refuseRecord("value");
-    return recordBag(fields) ? set(script, collection, ids, fields, entries, ownerName, false, occurrence, change.attribution) : refuseRecord("value");
+    return recordBag(fields) ? set(script, collection, ids, fields, entries, ownerName, occurrence, change.attribution) : refuseRecord("value");
   }
-  if (kind === "remove" || kind === "restore") return removeOrRestore(script, collection, ids, kind === "restore");
+  if (kind === "remove") return removeRecords(script, collection, ids);
   return refuseRecord("value");
 }
 
@@ -1136,7 +1075,7 @@ export function changeNativeRegistry(script: NativeEditingScript, change: Native
   if (unavailable) return refuseRecord(unavailable);
   return withNativeCommand(script, () => {
     const input = copyArgument(() => copyRegistryChange(change))?.value;
-    const size = script.sizeRefusal?.(recordBag(input) && input.kind !== "remove" && input.kind !== "restore" && input.kind !== "removeProp"
+    const size = script.sizeRefusal?.(recordBag(input) && input.kind !== "remove" && input.kind !== "removeProp"
       && input.kind !== "untag" && input.kind !== "untagPlace");
     if (size) return refuseRecord(size);
     if (script.closed() || script.reader.isClosed()) return refuseRecord("closed");

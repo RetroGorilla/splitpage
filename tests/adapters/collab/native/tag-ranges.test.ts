@@ -990,7 +990,7 @@ test("a co-writer's Undo of their own tag still works after another writer remov
 });
 
 for (const route of ["Tag all mentions", "Find"]) {
-  test(route + ": undoing a move then a bulk tag preserves the created entry's position on both copies", t => {
+  test(route + ": undo and redo of a bulk tag preserve the created entry's position on both copies", t => {
     const tags = ["Alpha", "Zulu"].map(name => ({ id: "t_" + name.toLowerCase(), cat: "prop", name, status: "needed", owner: "", notes: "" }));
     const [writer, peer] = pair([{ id: "a", visualText: "Lamp", audioText: "" }], tags);
     t.after(() => { writer.close(); peer.close(); });
@@ -999,24 +999,16 @@ for (const route of ["Tag all mentions", "Find"]) {
       assert.deepEqual(writer.document().productionTags.map(entry => entry?.name), order);
       assert.deepEqual(peer.document(), writer.document());
     };
-    const initial = ["Alpha", "Zulu", "Lamp"], moved = ["Lamp", "Alpha", "Zulu"];
+    const initial = ["Alpha", "Zulu", "Lamp"];
     const receipt = route === "Find" ? writer.captureBulkTags(writer.document().rows, "Lamp", false)
       : writer.captureTagRanges(mentions(writer, "Lamp"), phraseCheck("Lamp"));
     assert.ok(receipt);
     assert.equal(writer.commands.tagRanges(receipt, "prop", "Lamp").kind, "written");
-    check(initial);
-    const id = writer.document().productionTags[2]?.id;
-    assert.ok(id);
-    assert.equal(writer.commands.changeRegistry({ kind: "move", collection: "tags", id, before: "t_alpha" }).kind, "written");
-    check(moved);
-    assert.equal(writer.commands.undo().kind, "written");
     check(initial);
     assert.equal(writer.commands.undo().kind, "written");
     check(initial);
     assert.equal(writer.document().rows[0]?.visualText, "Lamp");
     assert.equal(writer.commands.redo().kind, "written");
     check(initial);
-    assert.equal(writer.commands.redo().kind, "written");
-    check(moved);
   });
 }

@@ -63,38 +63,17 @@ function edits(side: "left" | "right"): NativeRegistryChange[] {
     set("tags", t, { name: "Changed " + side, notes: "Tag note " + side }),
     { kind: "updateTags", tags: [{ cat: "prop", name: left ? "Lamp" : "Rope" }, { cat: "location", name: "Place " + side }], fields: { status: "have" } },
     set("shots", s, { notes: "Shot note " + side, reshoot: true }),
-    { kind: "cycleTagStatus", ids: [t] },
-    { kind: "move", collection: "people", id: p, before: null },
-    { kind: "move", collection: "tags", id: t, before: null },
-    { kind: "move", collection: "shots", id: s, before: null },
     { kind: "remove", collection: "people", ids: [p] },
     { kind: "remove", collection: "tags", ids: [t] },
     { kind: "remove", collection: "shots", ids: [s] },
-    { kind: "restore", collection: "people", ids: ["hidden-person-" + side] },
-    { kind: "restore", collection: "tags", ids: [left ? "t_hidden1" : "t_hidden2"] },
-    { kind: "restore", collection: "shots", ids: ["hidden-shot-" + side] },
     { kind: "addProp", id: s, prop: "New prop " + side },
     { kind: "removeProp", id: s, prop: left ? "t_lamp" : "t_case" },
     { kind: "gear", names: ["Gear " + side] }
   ];
 }
 
-const hiddenEntries = [
-    ["people", "hidden-person-left", { name: "Hidden Left" }], ["people", "hidden-person-right", { name: "Hidden Right" }],
-    ["tags", "t_hidden1", { cat: "prop", name: "Hidden Left" }], ["tags", "t_hidden2", { cat: "prop", name: "Hidden Right" }],
-    ["shots", "hidden-shot-left", { name: "Hidden Left" }], ["shots", "hidden-shot-right", { name: "Hidden Right" }]
-] as const;
-
 function prepareIndependent(seed: NativeScript): void {
   write(seed, set("shots", "bs2", { props: [{ id: "t_case", name: "Case" }] }));
-  for (const [collection, id, fields] of hiddenEntries) {
-    const added = changeNativeRegistry(seed, { kind: "create", collection, fields });
-    assert.ok("created" in added);
-    const root = seed.roots[collection], made = root.get(added.created);
-    assert.ok(made);
-    const copy = made.clone();
-    seed.doc.transact(() => { root.delete(added.created); root.set(id, copy); copy.set("removed", true); });
-  }
 }
 
 function entries(document: DocumentShape): Map<string, Fields> {
@@ -113,7 +92,6 @@ function expectCommand(script: NativeScript, change: NativeRegistryChange, run: 
   const key = (collection: Registry, id: string) => fieldsOf[collection] + "/" + id;
   const add = (collection: Registry, id: string, fields: Fields) => expected.set(key(collection, id), expectedRecord(collection, id, fields));
   const patch = (collection: Registry, id: string, fields: Fields) => expected.set(key(collection, id), { ...expected.get(key(collection, id)), ...fields });
-  let order: string[] | undefined;
   switch (change.kind) {
     case "create": {
       const id = change.collection === "tags" ? mintNativeTagId(script.doc) : mintNativeId(script.doc, change.collection === "people" ? "p" : "bs");
@@ -137,27 +115,12 @@ function expectCommand(script: NativeScript, change: NativeRegistryChange, run: 
         else add("tags", mintNativeTagId(script.doc), { ...ref, ...change.fields });
       }
       break;
-    case "cycleTagStatus":
-      for (const id of change.ids) patch("tags", id, { status: "sourcing" });
-      break;
-    case "move": {
-      order = base[fieldsOf[change.collection]].flatMap(entry => entry?.id && entry.id !== change.id ? [entry.id] : []);
-      order.splice(change.before === null ? order.length : order.indexOf(change.before), 0, change.id);
-      break;
-    }
     case "remove":
       for (const id of change.ids) {
         expected.delete(key(change.collection, id));
         if (change.collection === "people") for (const [recordKey, record] of expected) {
           if (record.owner === id) expected.set(recordKey, { ...record, owner: "" });
         }
-      }
-      break;
-    case "restore":
-      for (const id of change.ids) {
-        const entry = hiddenEntries.find(([, hiddenId]) => hiddenId === id);
-        assert.ok(entry);
-        add(change.collection, id, entry[2]);
       }
       break;
     case "addProp": {
@@ -179,7 +142,6 @@ function expectCommand(script: NativeScript, change: NativeRegistryChange, run: 
   const message = `Command effect for ${JSON.stringify(change)}`;
   assert.equal(run(script, change).kind, "written", message);
   assert.deepEqual(entries(script.reader.document()), expected, message);
-  if (change.kind === "move") assert.deepEqual(read(script, change.collection).map(entry => entry?.id), order, message);
   return expected;
 }
 
@@ -207,7 +169,7 @@ test("every registry operation can meet an independent operation without losing 
       assert.deepEqual(entries(left.reader.document()), expected, JSON.stringify([first, second]));
     }, prepareIndependent);
   }
-  assert.equal(leftEdits.length * rightEdits.length * 2, 800);
+  assert.equal(leftEdits.length * rightEdits.length * 2, 338);
 });
 
 test("the command oracle catches a muted write for every registry command kind", () => {
@@ -225,7 +187,7 @@ test("the command oracle catches a muted write for every registry command kind",
     };
     assert.throws(() => expectCommand(left, change, muted), /Command effect/);
   }, prepareIndependent);
-  assert.equal(kinds.size, 10);
+  assert.equal(kinds.size, 7);
 });
 
 const fieldPairs: { collection: Registry; id: string; values: readonly (readonly [string, unknown, unknown])[] }[] = [
@@ -254,13 +216,17 @@ test("each pair of writable registry fields keeps distinct keys and converges on
   }
 });
 
-test("each field edit racing removal stays in the kept record and returns with restore", () => {
+function unremove(script: NativeScript, collection: Registry, id: string): void {
+  script.doc.transact(() => script.roots[collection].get(id)?.delete("removed"));
+}
+
+test("each field edit racing removal stays in the kept record and returns with it", () => {
   for (const { collection, id, values } of fieldPairs) for (const [field, value] of values) registryCopies((left, right, settle) => {
     write(left, set(collection, id, { [field]: value }));
     write(right, { kind: "remove", collection, ids: [id] });
     settle();
     assert.equal(record(left, collection, id), null);
-    write(right, { kind: "restore", collection, ids: [id] });
+    unremove(right, collection, id);
     settle();
     assert.deepEqual(record(left, collection, id)?.[field], value);
   });
@@ -272,7 +238,7 @@ test("ownership set concurrently with person removal reads empty and returns wit
     write(right, { kind: "remove", collection: "people", ids: ["p2"] });
     settle();
     assert.equal(record(left, collection, id)?.owner, "");
-    write(right, { kind: "restore", collection: "people", ids: ["p2"] });
+    unremove(right, "people", "p2");
     settle();
     assert.equal(record(left, collection, id)?.owner, "p2");
   });
@@ -483,48 +449,12 @@ test("three independent same-name creations converge through a reload without re
   }
 });
 
-test("simultaneous status writes, moves, removals and restores follow their own stored keys", () => {
+test("simultaneous status writes follow their own stored keys", () => {
   registryCopies((left, right, settle) => {
-    write(left, { kind: "cycleTagStatus", ids: ["t_lamp"] });
+    write(left, { kind: "updateTags", tags: [{ cat: "prop", name: "Lamp" }], fields: {}, cycle: true });
     write(right, set("tags", "t_lamp", { status: "returned" }));
     settle();
     assert.equal(record(left, "tags", "t_lamp")?.status, "returned");
-  });
-  for (const [collection, head, second] of [["people", "p1", "p2"], ["tags", "t_lamp", "t_rope"], ["shots", "bs1", "bs2"]] as const) {
-    registryCopies((left, right, settle) => {
-      write(left, { kind: "move", collection, id: second, before: head });
-      write(right, { kind: "move", collection, id: second, before: null });
-      settle();
-      assert.equal(read(left, collection).at(-1)?.id, second);
-    });
-    registryCopies((left, right, settle) => {
-      write(left, { kind: "move", collection, id: head, before: null });
-      write(right, { kind: "remove", collection, ids: [head] });
-      settle();
-      assert.equal(record(left, collection, head), null);
-      write(left, { kind: "restore", collection, ids: [head] });
-      write(right, { kind: "restore", collection, ids: [head] });
-      settle();
-      assert.equal(read(right, collection).at(-1)?.id, head);
-      for (const script of [left, right]) write(script, { kind: "remove", collection, ids: [head] });
-      settle();
-      assert.equal(record(right, collection, head), null);
-    });
-  }
-});
-
-test("a tied drop reranks the right peers and one no-op leaves every byte alone", () => {
-  registryCopies((left, right, settle) => {
-    write(left, { kind: "move", collection: "people", id: "p1", before: null });
-    write(right, { kind: "move", collection: "people", id: "p2", before: null });
-    settle();
-    assert.deepEqual(read(left, "people").map(entry => entry?.id), ["p3", "p1", "p2"]);
-    const before = Y.encodeStateAsUpdate(right.doc);
-    assert.deepEqual(changeNativeRegistry(right, { kind: "move", collection: "people", id: "p2", before: null }), { kind: "unchanged" });
-    assert.deepEqual(Y.encodeStateAsUpdate(right.doc), before);
-    write(left, { kind: "move", collection: "people", id: "p3", before: "p2" });
-    settle();
-    assert.deepEqual(read(right, "people").map(entry => entry?.id), ["p1", "p3", "p2"]);
   });
 });
 
@@ -571,7 +501,7 @@ test("readding a displayed prop is a no-op across projected tags and same-name t
     settle();
     const [prop] = left.reader.document().brollShots.find(shot => shot.id === "bs2")?.props ?? [];
     assert.ok(prop?.id && prop.id !== projection.id && left.roots.tags.has(prop.id));
-    write(right, { kind: "restore", collection: "tags", ids: ["t_lamp"] });
+    unremove(right, "tags", "t_lamp");
     settle();
     for (const copy of [left, right]) {
       const before = Y.encodeStateAsUpdate(copy.doc);
@@ -604,70 +534,6 @@ test("readding a displayed prop is a no-op across projected tags and same-name t
   });
 });
 
-test("a restore that saw one removal is hidden by an unseen removal and fields stay recoverable", () => {
-  for (const [collection, id] of [["people", "p1"], ["tags", "t_lamp"], ["shots", "bs1"]] as const) registryCopies((left, right, settle) => {
-    const remove = { kind: "remove", collection, ids: [id] } as const, restore = { ...remove, kind: "restore" } as const;
-    write(left, set(collection, id, { name: "Updated" }));
-    write(left, remove);
-    write(right, remove);
-    write(left, restore);
-    assert.equal(record(left, collection, id)?.name, "Updated");
-    settle();
-    assert.equal(record(left, collection, id), null);
-    assert.equal(record(right, collection, id), null);
-    write(left, restore);
-    settle();
-    assert.equal(record(left, collection, id)?.name, "Updated");
-  });
-});
-
-test("a move race and the winner's undo leave a usable rankless list in each registry", () => {
-  for (const [collection, first, second, third, fields, prefix] of [
-    ["people", "p1", "p2", "p3", { name: "New person" }, "p"],
-    ["tags", "t_lamp", "t_rope", "t_case", { name: "New tag", cat: "gear" }, "t_"],
-    ["shots", "bs1", "bs2", "bs3", { name: "New shot" }, "bs"]
-  ] as const) registryUndoCopies((left, right, settle) => {
-    const undo = openNativeUndo(right), move = { kind: "move", collection, id: first, before: null } as const;
-    try {
-      const original = read(left, collection).map(entry => entry?.id);
-      for (const script of [left, right]) write(script, move);
-      settle();
-      assert.deepEqual(read(left, collection).map(entry => entry?.id), [...original.slice(1), first]);
-      assert.equal(undo.undo().kind, "written");
-      settle();
-      for (const script of [left, right]) assert.equal(script.roots[collection].get(first)?.has("rank"), false);
-      assert.deepEqual(read(left, collection).map(entry => entry?.id), original);
-      const id = collection === "tags" ? mintNativeTagId(left.doc) : mintNativeId(left.doc, prefix);
-      assert.deepEqual(changeNativeRegistry(left, { kind: "create", collection, fields }), { kind: "written", created: id });
-      write(left, { ...move, id: third, before: second });
-      settle();
-      const reordered = [first, third, second, ...original.slice(3), id];
-      assert.deepEqual(read(left, collection).map(entry => entry?.id), reordered);
-      assert.equal(left.roots[collection].get(first)?.has("rank"), false);
-      write(right, { ...move, before: third });
-      settle();
-      assert.equal(left.roots[collection].get(first)?.has("rank"), true);
-      assert.deepEqual(read(left, collection).map(entry => entry?.id), reordered);
-    } finally { undo.destroy(); }
-  });
-});
-
-test("a move before a rankless anchor keeps the visible order", () => {
-  registryUndoCopies((left, right, settle) => {
-    const undo = openNativeUndo(right), move = { kind: "move", collection: "people", id: "p1", before: null } as const;
-    try {
-      for (const script of [left, right]) write(script, move);
-      settle();
-      assert.equal(undo.undo().kind, "written");
-      settle();
-      assert.equal(left.roots.people.get("p1")?.has("rank"), false);
-      write(left, { ...move, id: "p2", before: "p1" });
-      settle();
-      assert.deepEqual(read(left, "people").map(entry => entry?.id), ["p2", "p1", "p3"]);
-    } finally { undo.destroy(); }
-  });
-});
-
 test("a name race and undo hide the nameless person like reload and still allow restore and rename", () => {
   registryUndoCopies((left, right, settle) => {
     const undo = openNativeUndo(right);
@@ -683,7 +549,7 @@ test("a name race and undo hide the nameless person like reload and still allow 
       assert.equal(record(left, "tags", "t_lamp")?.owner, "");
       const remove = { kind: "remove", collection: "people", ids: ["p1"] } as const;
       write(left, remove);
-      write(left, { ...remove, kind: "restore" });
+      unremove(left, "people", "p1");
       settle();
       assert.equal(record(left, "people", "p1"), null);
       write(right, set("people", "p1", { name: "Recovered name" }));
@@ -725,11 +591,9 @@ test("undo of one concurrent prop addition preserves the other addition and the 
   });
 });
 
-test("a tag status race and undo default to needed for both status cycle commands", () => {
-  for (const cycle of [
-    { kind: "cycleTagStatus", ids: ["t_lamp"] },
-    { kind: "updateTags", tags: [{ cat: "prop", name: "Lamp" }], fields: {}, cycle: true }
-  ] as const) registryUndoCopies((left, right, settle) => {
+test("a tag status race and undo default to needed for the status cycle", () => {
+  const cycle = { kind: "updateTags", tags: [{ cat: "prop", name: "Lamp" }], fields: {}, cycle: true } as const;
+  registryUndoCopies((left, right, settle) => {
     const undo = openNativeUndo(right);
     try {
       write(left, set("tags", "t_lamp", { status: "sourcing" }));
