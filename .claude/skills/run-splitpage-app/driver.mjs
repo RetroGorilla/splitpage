@@ -241,20 +241,23 @@ async function startBrowser() {
 
 function sweepBrowsers(dir) {
   if (process.platform !== "win32" || !dir) return;
+  // why: a killed browser can take 20 s to exit on a busy machine and holds its folder and name until then
   const ps = [
     "$d = $env:SPLITPAGE_SWEEP_DIR",
-    "for ($i = 0; $i -lt 3; $i++) {",
+    "$until = (Get-Date).AddSeconds(45)",
+    "do {",
     "  $p = @(Get-CimInstance Win32_Process -Filter \"Name='msedge.exe'\" -ErrorAction Stop |",
     "    Where-Object { $_.CommandLine -and $_.CommandLine.Contains($d) })",
     "  if ($p.Count -eq 0) { . $env:SPLITPAGE_EDGE_NAMES; Remove-EdgeProfileName $d; break }",
     "  $p | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }",
+    "  Wait-Process -Id $p.ProcessId -Timeout 5 -ErrorAction SilentlyContinue",
     "  Start-Sleep -Milliseconds 300",
-    "}",
+    "} while ((Get-Date) -lt $until)",
   ].join("\n");
   try {
     const enc = Buffer.from(ps, "utf16le").toString("base64");
     execFileSync("powershell.exe", ["-NoProfile", "-NonInteractive", "-ExecutionPolicy", "Bypass", "-EncodedCommand", enc], {
-      stdio: "ignore", timeout: 30000, windowsHide: true,
+      stdio: "ignore", timeout: 60000, windowsHide: true,
       env: { ...process.env, SPLITPAGE_SWEEP_DIR: path.basename(dir), SPLITPAGE_EDGE_NAMES: path.join(HERE, "edge-names.ps1") },
     });
   } catch (e) {
@@ -271,9 +274,11 @@ const capturedConsole = [];
 async function connectCdp() {
   if (ws) return;
   let wsUrl = null;
-  for (let i = 0; i < 60; i++) {
+  // why: a refused connection returns at once in Node, so counting tries gave a busy machine only 18 s to start Edge
+  const deadline = Date.now() + 138000;
+  while (Date.now() < deadline) {
     try {
-      const r = await fetch(`http://127.0.0.1:${opts.cdpPort}/json/list`);
+      const r = await fetch(`http://127.0.0.1:${opts.cdpPort}/json/list`, { signal: AbortSignal.timeout(2000) });
       const list = await r.json();
       const page = list.find((t) => t.type === "page");
       if (page) { wsUrl = page.webSocketDebuggerUrl; break; }

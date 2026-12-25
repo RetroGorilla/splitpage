@@ -534,7 +534,7 @@ function Add($leaf) { [bool][T.Atom]::GlobalAddAtomW((Get-EdgeProfileName $leaf)
 function atomScript(name, lines) {
   const file = join(work, `atoms-${name}.ps1`);
   writeFileSync(file, [
-    importParts(join(SKILL, "run-tests.ps1"), ["Clear-SplitpageEdge"], []),
+    importParts(join(SKILL, "run-tests.ps1"), ["Clear-SplitpageEdge", "Remove-RunProfiles"], []),
     `. '${join(SKILL, "edge-names.ps1").replace(/'/g, "''")}'`,
     ATOMS,
     ...lines,
@@ -607,19 +607,27 @@ async function edgeNameChecks() {
     r[0]?.own === false && r[0]?.other === true, JSON.stringify(r) + run.out + run.err);
   eq("a name is removed by its profile folder", r[1]?.other, false);
 
-  const killedTag = newTag() + "s03";
+  const killedRun = newTag();
+  const killedTag = killedRun + "s03";
   const killedLog = await killedDriver(killedTag);
   const killedFile = join(work, "killed.err.txt");
   writeFileSync(killedFile, killedLog.join("\n"), "ascii");
   const leaf = profileOf(killedLog) ?? "";
   const swept = atomScript("killed", [
-    `$leaf = '${leaf}'; $null = Add $leaf`,
+    `$env:TEMP = '${join(work, "driver-temp").replace(/'/g, "''")}'; $leaf = '${leaf}'; $null = Add $leaf`,
+    "$folder = Join-Path $env:TEMP $leaf",
+    `$other = Join-Path $env:TEMP 'splitpage-edge-${newTag()}s01-0000ffff'; $null = New-Item -ItemType Directory -Force $other`,
+    "Emit @{ folder = (Test-Path $folder) }",
     `Clear-SplitpageEdge '${killedTag}' '${killedFile.replace(/'/g, "''")}'`,
-    `$left = @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like "*splitpage-edge-${killedTag}*" })`,
-    "Emit @{ browsers = $left.Count; has = (Has $leaf) }"
+    "$deadline = (Get-Date).AddSeconds(60)",
+    `do { $left = @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like "*splitpage-edge-${killedTag}-*" }); if ($left) { Start-Sleep -Seconds 1 } } while ($left -and (Get-Date) -lt $deadline)`,
+    `Remove-RunProfiles '${killedRun}'`,
+    "Emit @{ browsers = $left.Count; has = (Has $leaf); folder = (Test-Path $folder); other = (Test-Path $other) }"
   ]);
-  eq("after a driver is killed, the lane's clean-up leaves neither its browser nor its profile's name",
-    [leaf !== "", swept.records[0]?.browsers, swept.records[0]?.has], [true, 0, false]);
+  const [before, cleared] = swept.records;
+  eq("after a driver is killed, the runner's clean-up leaves neither its browser, its profile's name nor its folder",
+    [leaf !== "", before?.folder, cleared?.browsers, cleared?.has, cleared?.folder], [true, true, 0, false, false]);
+  eq("and it leaves another run's profile folder alone", cleared?.other, true);
 }
 
 function defaultLaneChecks() {

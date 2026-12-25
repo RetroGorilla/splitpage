@@ -96,6 +96,17 @@ function Clear-SplitpageEdge([string]$Tag, [string]$DriverLog) {
   } catch { Write-Host "    browser clean-up failed for ${Tag}: $($_.Exception.Message)" }
 }
 
+# why: a killed browser holds its profile folder until it exits, which can take 20 s on a busy machine
+function Remove-RunProfiles([string]$Id) {
+  $deadline = (Get-Date).AddSeconds(60)
+  do {
+    $left = @(Get-ChildItem -LiteralPath $env:TEMP -Directory -Filter "splitpage-edge-${Id}s*" -ErrorAction SilentlyContinue)
+    $left | Remove-Item -Recurse -Force -ErrorAction SilentlyContinue
+    $left = @($left | Where-Object { Test-Path -LiteralPath $_.FullName })
+    if ($left) { Start-Sleep -Seconds 1 }
+  } while ($left -and (Get-Date) -lt $deadline)
+}
+
 $RunId = [guid]::NewGuid().ToString('N').Substring(0, 8)
 Clear-SplitpageEdge $RunId
 
@@ -301,6 +312,7 @@ while ($pending.Count -gt 0 -or $active.Count -gt 0) {
 }
 
 Clear-SplitpageEdge $RunId
+Remove-RunProfiles $RunId
 
 function Write-Verdict([int]$SuiteCount) {
   Write-Host ''
