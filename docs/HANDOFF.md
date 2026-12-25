@@ -135,7 +135,7 @@ only exits non-zero for a command that throws, so read its `RESULT:` line.
 **CI** (`.github/workflows/ci.yml`) classifies paths before running code checks.
 Markdown prose skips them except `docs/help.md`, an app build input. Code changes
 run lint, types, the dependency and comment gates, generated-file checks and
-eight root test shards, on pull requests and pushes to `main`. App changes also
+ten root test shards, on pull requests and pushes to `main`. App changes also
 run core/CSP and the selected save, typing, undo, export and Writer suites.
 [docs/architecture/testing.md](architecture/testing.md#ci) lists the
 jobs. A separate job, `desktop-smoke`, runs `desktop/test/smoke.mjs
@@ -183,6 +183,7 @@ app directly.
 $env:PATH = "...\.cache\node-win-x64;" + $env:PATH
 node test/smoke.mjs                    # dev + every packaged exe in dist/ and dist-test/
 node test/smoke.mjs --only-target dev  # dev only, fastest loop
+node test/smoke.mjs --only-target dev --shard 1/3  # a third of the groups, as each CI leg runs
 ```
 
 The release packages in `dist/` run only the hook-free groups; the full

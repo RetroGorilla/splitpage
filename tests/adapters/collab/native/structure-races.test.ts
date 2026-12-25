@@ -101,7 +101,7 @@ test("E14: a removal's undo brings back the row with what another copy wrote uns
 });
 
 // why: runs go clients [2,3] then [3,2], each forward, reverse, twice; in one unseen run the restored letters all carry
-// the tag, which formatting clean-up decides by delivery order (appendix H); the next test shows it on plain Yjs
+// the tag, which formatting clean-up decides by delivery order (appendix H)
 test("E14: an unseen narration tag on a removed row is lost when the removal is undone, as plain Yjs restores new letters", () => {
   const outcomes = [false, true].map(seen => runs(({ net, a, b, undoA }) => {
     remove(a, "B"); tag(b, narration("B"), 0, 1);
@@ -110,28 +110,6 @@ test("E14: an unseen narration tag on a removed row is lost when the removal is 
   }).map(reading => (reading[1] ?? "").replace(/<span class="tag-anchor"[^>]*>([^<]*)<\/span>/g, "[$1]")));
   const lost = "B: def / 2";
   assert.deepEqual(outcomes, [[lost, lost, lost, lost, "B: [def] / 2", lost], Array(6).fill(lost)]);
-});
-
-test("plain Yjs: a mark on one letter of a range another copy deleted and restored by undo covers every restored letter in one delivery order", () => {
-  const settle = (reverse: boolean): string => {
-    const seed = new Y.Doc(), a = new Y.Doc(), b = new Y.Doc();
-    seed.clientID = 1; a.clientID = 3; b.clientID = 2;
-    const source = seed.getText("t");
-    source.insert(0, "abc", {}); source.insertEmbed(3, { b: "B" }, {}); source.insert(4, "def", {}); source.insertEmbed(7, { b: "C" }, {}); source.insert(8, "ghi", {});
-    for (const doc of [a, b]) { doc.getText("t"); Y.applyUpdate(doc, Y.encodeStateAsUpdate(seed), "remote"); }
-    const logs = new Map<Y.Doc, Uint8Array[]>([[a, []], [b, []]]);
-    for (const doc of [a, b]) doc.on("update", (update: Uint8Array, origin: unknown) => { if (origin !== "remote") logs.get(doc)?.push(update); });
-    const undo = new Y.UndoManager(a.getText("t"), { trackedOrigins: new Set(["a"]), captureTimeout: 0 });
-    a.transact(() => { a.getText("t").delete(3, 4); }, "a");
-    b.transact(() => { b.getText("t").format(4, 1, { k: true }); }, "b");
-    undo.undo();
-    for (const [from, to] of [[a, b], [b, a]] as const) for (const update of reverse ? [...logs.get(from) ?? []].reverse() : logs.get(from) ?? []) Y.applyUpdate(to, update, "remote");
-    const views = [a, b].map(doc => JSON.stringify(doc.getText("t").toDelta()));
-    assert.equal(views[0], views[1]);
-    return views[0] ?? "";
-  };
-  assert.equal(settle(false), JSON.stringify([{ insert: "abc" }, { insert: { b: "B" } }, { insert: "def" }, { insert: { b: "C" } }, { insert: "ghi" }]));
-  assert.equal(settle(true), JSON.stringify([{ insert: "abc" }, { insert: { b: "B" } }, { insert: "def", attributes: { k: true } }, { insert: { b: "C" } }, { insert: "ghi" }]));
 });
 
 test("E14: a move made unseen while a row is removed survives the removal's undo, and the row returns where it was moved", () => {

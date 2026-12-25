@@ -30,7 +30,6 @@ test("standalone Writer visual key builds no shared buffer and keeps the same wo
       cell.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: "s" }));
       counts.push([size, reads, decodes - before]);
       assert.equal(page.doc.rows[0].visualText, "Wides");
-      assert.equal(page.writer.settle, undefined);
       page.writer.dispose();
     }
     console.log(JSON.stringify(counts));

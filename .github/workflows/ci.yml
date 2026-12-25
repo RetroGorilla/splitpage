@@ -59,7 +59,7 @@ jobs:
 
   npm-cache:
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
-    runs-on: ubuntu-latest
+    runs-on: ${{ vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@v7
@@ -75,6 +75,9 @@ jobs:
 
       - name: Download every locked package into the npm cache
         run: npm ci --ignore-scripts && npm ci --ignore-scripts --prefix desktop && npm ci --ignore-scripts --prefix collab-server
+
+      - name: Keep the printed page fonts in the cache
+        uses: ./.github/actions/print-fonts
 
   checks:
     needs: changes
@@ -100,15 +103,18 @@ jobs:
       - name: Install tooling
         run: npm ci && npm ci --prefix desktop && npm ci --prefix collab-server
 
-
       - name: Desktop browser scripts are generated from their checked sources
         run: node tools/build-preload.mjs && node tools/check-preload.mjs
 
-      - name: Lint
-        run: npm run lint
-
-      - name: Types
-        run: npm run typecheck
+      - name: Lint and types
+        run: |
+          npm run typecheck > "$RUNNER_TEMP/typecheck.log" 2>&1 &
+          types=$!
+          lint_status=0; npm run lint || lint_status=$?
+          types_status=0; wait "$types" || types_status=$?
+          cat "$RUNNER_TEMP/typecheck.log"
+          echo "lint exited $lint_status, typecheck exited $types_status"
+          [ "$lint_status" = 0 ] && [ "$types_status" = 0 ]
 
       - name: Layers and dependencies
         run: npm run check:deps
@@ -143,13 +149,15 @@ jobs:
       - name: Install Chromium
         if: needs.changes.outputs.app == 'true'
         run: |
-          npx --yes playwright@${PLAYWRIGHT_VERSION} install ${{ runner.environment == 'github-hosted' && '--with-deps' || '' }} chromium
+          npx --yes playwright@${PLAYWRIGHT_VERSION} install chromium
           exe=$(find "$PLAYWRIGHT_BROWSERS_PATH" -maxdepth 3 -type f -path '*/chromium-*/*' -name chrome -print -quit)
           if [ -z "$exe" ]; then
             echo "::error::no Chromium under $PLAYWRIGHT_BROWSERS_PATH"
             ls -R "$PLAYWRIGHT_BROWSERS_PATH" | head -60
             exit 1
           fi
+          missing=$(ldd "$exe" | grep 'not found' || true)
+          [ -z "$missing" ] || npx --yes playwright@${PLAYWRIGHT_VERSION} install-deps chromium
           echo "SPLITPAGE_CHROME=$exe" >> "$GITHUB_ENV"
 
       - name: Pick this runner's port block
@@ -195,7 +203,7 @@ jobs:
           retention-days: 30
 
   tests:
-    name: Tests (${{ matrix.shard }}/8)
+    name: Tests (${{ matrix.shard }}/10)
     needs: changes
     if: needs.changes.outputs.root_due == 'true'
     runs-on: ${{ contains(github.event.pull_request.labels.*.name, 'ci-github') && 'ubuntu-latest' || vars.CI_RUNNER || 'ubuntu-latest' }}
@@ -205,16 +213,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10]
     steps:
       - uses: actions/checkout@v7
 
       - uses: ./.github/actions/root-test-setup
         with:
-          shard: ${{ matrix.shard }}/8
+          shard: ${{ matrix.shard }}/10
 
       - name: Unit, desktop and tool test shard
-        run: npm run test:all -- --shard "${{ matrix.shard }}/8"
+        run: npm run test:all -- --shard "${{ matrix.shard }}/10"
 
   gate:
     needs: [changes, checks, tests, desktop-smoke, relay-container-smoke]
@@ -280,6 +288,10 @@ jobs:
             # why: this call once came back empty and failed; a failed read is read again and its output is never trusted.
             if jobs=$(gh api --paginate "repos/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID/jobs?filter=all&per_page=100" --jq '.jobs[] | [.name, .run_attempt, .conclusion] | @tsv'); then
               problem=$(scan_shards "Tests" "$ROOT_SHARDS")
+              if [ "$SMOKE_DUE" = true ]; then
+                smoke_problem=$(scan_shards "Desktop smoke" "$SMOKE_SHARDS")
+                case "$problem" in final\|*) ;; *) case "$smoke_problem" in final\|*) problem=$smoke_problem ;; *) problem=${problem:-$smoke_problem} ;; esac ;; esac
+              fi
               [ -n "$problem" ] || exit 0
             else
               problem=unread
@@ -300,7 +312,9 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ROOT_TESTS: ${{ needs.changes.outputs.root_due }}
-          ROOT_SHARDS: '8'
+          ROOT_SHARDS: '10'
+          SMOKE_DUE: ${{ needs.desktop-smoke.result != 'skipped' }}
+          SMOKE_SHARDS: '3'
 
       - name: Write the passed tree's marker
         if: needs.checks.result == 'success' && needs.tests.result == 'success' && (needs.desktop-smoke.result == 'success' || needs.desktop-smoke.result == 'skipped') && (needs.relay-container-smoke.result == 'success' || needs.relay-container-smoke.result == 'skipped') && needs.changes.outputs.tree != ''
@@ -340,10 +354,15 @@ jobs:
         run: node tests/adapters/collab/native/server-container-smoke.ts
 
   desktop-smoke:
+    name: Desktop smoke (${{ matrix.shard }}/3)
     needs: changes
     if: needs.changes.outputs.desktop == 'true' && needs.changes.outputs.tested != 'true'
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
 
@@ -371,9 +390,12 @@ jobs:
 
       - name: Xvfb and Chromium's shared libraries
         run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends xvfb
-          npx --yes playwright@${PLAYWRIGHT_VERSION} install-deps chromium
+          missing=$(ldd desktop/node_modules/electron/dist/electron | grep 'not found' || true)
+          if [ -n "$missing" ] || ! command -v Xvfb; then
+            sudo apt-get update
+            sudo apt-get install -y --no-install-recommends xvfb
+            npx --yes playwright@${PLAYWRIGHT_VERSION} install-deps chromium
+          fi
 
       - name: Desktop smoke (dev target)
         working-directory: desktop
@@ -382,4 +404,4 @@ jobs:
             2> >(grep --line-buffered -vE 'Could not resolve keysym|XKEYBOARD keymap compiler|Errors from xkbcomp are not fatal' >&2) &
           for _ in $(seq 1 30); do [ -e /tmp/.X11-unix/X99 ] && break; sleep 1; done
           [ -e /tmp/.X11-unix/X99 ] || { echo "::error::Xvfb never came up"; exit 1; }
-          DISPLAY=:99 node test/smoke.mjs --only-target dev
+          DISPLAY=:99 node test/smoke.mjs --only-target dev --shard "${{ matrix.shard }}/3"

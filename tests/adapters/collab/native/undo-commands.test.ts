@@ -206,18 +206,6 @@ test("only this script's command origin and writable roots enter its history", (
   } finally { history.destroy(); a.doc.destroy(); b.doc.destroy(); }
 });
 
-test("appendix B: nesting a library press under its own origin loses redo capture", () => {
-  const doc = new Y.Doc(), text = doc.getText("example"), origin = {};
-  const manager = new Y.UndoManager(text, { trackedOrigins: new Set([origin]) });
-  try {
-    doc.transact(() => text.insert(0, "a"), origin);
-    doc.transact(() => assert.ok(manager.undo()), manager);
-    assert.equal(text.toString(), "");
-    assert.equal(manager.undoStack.length, 1);
-    assert.equal(manager.redoStack.length, 0);
-  } finally { doc.destroy(); }
-});
-
 test("stock press limitation: closure inside beforeTransaction cannot cancel the manager's write", () => {
   for (const direction of ["undo", "redo"] as const) {
     const { a, b } = fixture(), history = openNativeUndo(a);

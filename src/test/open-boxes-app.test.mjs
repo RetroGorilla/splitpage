@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { existsSync } from "node:fs";
+import { after, test as nodeTest } from "node:test";
 import { bootApp, closeApp, rewireRunningApp } from "./_app-boot.mjs";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
 import { menuItem } from "./_row-menu.mjs";
@@ -35,6 +36,12 @@ import { setSoloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
 import { closeBrollPage, openBrollPage, openBrollPanel } from "../features/broll/panel.ts";
 import { openCommentsPanel, setCommentFilterMode } from "../features/comments/comments.ts";
 import { openGearPanel, openProductionPanel, renderProduction } from "../features/tags/panels.ts";
+
+// why: one process took four minutes, longer than a whole CI shard, so two each run one half, in the order written.
+const half = Number(process.env.OPEN_BOXES_HALF ?? 0);
+assert.ok(existsSync(new URL("./open-boxes-app-second-half.test.mjs", import.meta.url)), "the other half of these cases has no file");
+let part = 0;
+const test = (...args) => { if (part === half) nodeTest(...args); };
 
 window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
@@ -1795,6 +1802,8 @@ const ALSO_STORED = [
     read: doc => tagOf(doc, "t_mug").notes, store: text => { peerSet("tags", "t_mug", { notes: text }); }, leave: leaveBox, close: panelX("production") },
   ...FIELDS.filter(field => field.name.includes("File path")).map(field => ({ ...field, store: field.peer, leave: leaveBox, close: byX }))
 ];
+
+part = 1;
 
 for (const c of ALSO_STORED) for (const refused of [false, true]) for (const [where, go] of [["still in the box", () => {}], ["out of the box", c.leave],
   ["in a closed panel", () => { elsewhere.focus(); c.close(); }]]) if (refused || where !== "in a closed panel") {

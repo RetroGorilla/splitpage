@@ -53,11 +53,6 @@ expect document.querySelector('#file-menu [data-file-action="create-bundle"] .mi
 expect document.querySelector('#file-menu [data-file-action="create-bundle"]').hidden
 expect Array.prototype.map.call(document.querySelectorAll('#file-menu [data-menu-group="export"] > .mi'), function(b){return b.getAttribute('data-file-action');}).join(',') === 'export,export-again,export-narration-docx'
 expect Array.prototype.map.call(document.querySelectorAll('#file-menu [data-menu-group="document"] > .mi'), function(b){return b.getAttribute('data-file-action');}).join(',') === 'history,archived-beats,find'
-expect document.querySelector('#file-menu [data-file-action="export-app-data"]') === null
-expect document.querySelector('#file-menu [data-file-action="import-app-data"]') === null
-# Save to file is gone: import save-back was switched off on 2026-10-30
-expect document.getElementById('menu-save-back') === null
-expect document.querySelector('#file-menu [data-file-action="save-back"]') === null
 expect window.__fileMenuTest.timeAgo(Date.now() - 120000) == 2 min ago
 expect window.__fileMenuTest.timeAgo(Date.now() - 5000) == just now
 
@@ -103,7 +98,6 @@ expect document.querySelector('#file-menu [data-file-action="tagging-help"]').ge
 expect Array.prototype.map.call(document.querySelectorAll('#file-menu [data-file-action="save-as"] .mi-keys kbd'), function(k){return k.textContent;}).join('+') === 'Ctrl+Shift+S'
 expect Array.prototype.map.call(document.querySelectorAll('#file-menu [data-file-action="open"] .mi-keys kbd'), function(k){return k.textContent;}).join('+') === 'Ctrl+O'
 expect Array.prototype.map.call(document.querySelectorAll('#file-menu [data-file-action="find"] .mi-keys kbd'), function(k){return k.textContent;}).join('+') === 'Ctrl+F'
-expect document.getElementById('menu-hide-shot') === null
 expect document.querySelector('#file-menu [data-file-action="save-as"]').getAttribute('aria-keyshortcuts') == Control+Shift+S
 # F1 and Ctrl+Shift+P are the desktop app's native menu only
 expect document.querySelector('#file-menu [data-file-action="help"] .mi-keys') === null

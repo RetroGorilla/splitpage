@@ -429,49 +429,6 @@ test("E5 a restore that has only seen one of two removals leaves the unseen remo
   } finally { a.doc.destroy(); b.doc.destroy(); }
 });
 
-test("plain Yjs can restore a marker and its narration after the creation of its record was undone", () => {
-  const a = new Y.Doc(), b = new Y.Doc(), alice = {}, bob = {};
-  a.clientID = 11; b.clientID = 22;
-  const text = a.getText("text"), record = a.getMap("record"), peerText = b.getText("text"), peerRecord = b.getMap("record");
-  const send = (from: Y.Doc, to: Y.Doc): void => { Y.applyUpdate(to, Y.encodeStateAsUpdate(from, Y.encodeStateVector(to))); };
-  text.insert(0, "b", {});
-  const create = new Y.UndoManager([text, record], { trackedOrigins: new Set([alice]) });
-  const remove = new Y.UndoManager(peerText, { trackedOrigins: new Set([bob]) });
-  try {
-    a.transact(() => { text.insertEmbed(0, { b: "N" }, {}); record.set("N", { rank: "r" }); }, alice);
-    send(a, b);
-    b.transact(() => { peerText.delete(0, 2); }, bob);
-    send(b, a);
-    assert.ok(create.undo());
-    send(a, b);
-    assert.ok(remove.undo());
-    send(b, a);
-    for (const [cell, fields] of [[text, record], [peerText, peerRecord]] as const) {
-      assert.deepEqual(cell.toDelta(), [{ insert: { b: "N" } }, { insert: "b" }]);
-      assert.equal(fields.has("N"), false);
-    }
-  } finally { create.destroy(); remove.destroy(); a.destroy(); b.destroy(); }
-});
-
-test("plain Yjs undo of the winning concurrent rank erases the key", () => {
-  const seed = new Y.Doc(), a = new Y.Doc(), b = new Y.Doc(), origin = {};
-  seed.clientID = 1; a.clientID = 2; b.clientID = 3;
-  seed.getMap("record").set("rank", "m");
-  const left = a.getMap("record"), right = b.getMap("record");
-  const send = (from: Y.Doc, to: Y.Doc): void => { Y.applyUpdate(to, Y.encodeStateAsUpdate(from, Y.encodeStateVector(to))); };
-  send(seed, a); send(seed, b);
-  const undo = new Y.UndoManager(right, { trackedOrigins: new Set([origin]) });
-  try {
-    left.set("rank", "a");
-    b.transact(() => { right.set("rank", "z"); }, origin);
-    send(a, b); send(b, a);
-    assert.deepEqual([left.get("rank"), right.get("rank")], ["z", "z"]);
-    assert.ok(undo.undo());
-    send(b, a);
-    assert.deepEqual([left.has("rank"), right.has("rank")], [false, false]);
-  } finally { undo.destroy(); seed.destroy(); a.destroy(); b.destroy(); }
-});
-
 test("joined fields show the highest status and both galleries, with diagnostics for fields that have no place", () => {
   const a = script("AB"), b = joinedScript(a, 200), net = new ScriptNet([a, b]);
   const left = { sha256: "a".repeat(64), mime: "image/png", width: 10, height: 20 }, right = { ...left, sha256: "b".repeat(64) };

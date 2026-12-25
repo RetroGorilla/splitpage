@@ -24,14 +24,26 @@ function modalShownExpr(id) {
 }
 
 function parseCliArgs(argv) {
-  const out = { exe: null, onlyTarget: null, onlyGroup: null, hookFree: false };
+  const out = { exe: null, onlyTarget: null, onlyGroup: null, shard: null, hookFree: false };
   for (let i = 0; i < argv.length; i++) {
     if (argv[i] === "--exe") out.exe = argv[++i];
     if (argv[i] === "--hook-free") out.hookFree = true;
     if (argv[i] === "--only-target") out.onlyTarget = argv[++i];
     if (argv[i] === "--only-group") out.onlyGroup = argv[++i];
+    if (argv[i] === "--shard") out.shard = parseShard(argv[++i]);
   }
   return out;
+}
+
+export function parseShard(value) {
+  const m = /^(\d+)\/(\d+)$/.exec(value || "");
+  const shard = m && { index: Number(m[1]), total: Number(m[2]) };
+  if (!shard || shard.index < 1 || shard.index > shard.total) throw new Error("--shard needs an index/total with 1 <= index <= total");
+  return shard;
+}
+
+export function inShard(position, shard) {
+  return !shard || position % shard.total === shard.index - 1;
 }
 
 const IS_WINDOWS = process.platform === "win32";
@@ -8037,7 +8049,7 @@ function casePackageVariant(target) {
   }
 }
 
-async function runTargetSuite(target, groupFilter) {
+async function runTargetSuite(target, groupFilter, shard) {
   console.log(`\n==== target: ${target.name} (${target.exe})${target.hookFree ? " — hook-free groups only" : ""} ====`);
   if (target.variant) casePackageVariant(target);
   // why: main records paths through the native realpath, which expands 8.3 short names such as RUNNER~1.
@@ -8161,8 +8173,9 @@ async function runTargetSuite(target, groupFilter) {
   try {
     groups.forEach(([name]) => groupNames.add(name));
     groupsRegistered += groups.length;
-    for (const [name, fn, opts] of groups) {
+    for (const [position, [name, fn, opts]] of groups.entries()) {
       if (groupFilter && !name.toLowerCase().includes(groupFilter)) continue;
+      if (!inShard(position, shard)) continue;
       groupsRun++;
       if (opts && opts.windowsOnly && !IS_WINDOWS) {
         groupsSkipped++;
@@ -8192,7 +8205,7 @@ async function runTargetSuite(target, groupFilter) {
 }
 
 async function main() {
-  const { exe, onlyTarget, onlyGroup, hookFree } = parseCliArgs(process.argv.slice(2));
+  const { exe, onlyTarget, onlyGroup, shard, hookFree } = parseCliArgs(process.argv.slice(2));
   const groupFilter = onlyGroup ? onlyGroup.toLowerCase() : null;
   // why: every finished run ends in process.exit, so an emptied event loop means a step awaited something that died.
   process.once("beforeExit", () => {
@@ -8231,7 +8244,7 @@ async function main() {
       continue;
     }
     try {
-      await runTargetSuite(target, groupFilter);
+      await runTargetSuite(target, groupFilter, shard);
     } catch (e) {
       record(target.name + ": target suite", false, "uncaught exception: " + (e && e.stack || e));
     }
@@ -8267,11 +8280,12 @@ async function main() {
     console.log("");
   }
   console.log(`GROUPS - ${groupsStarted} of ${groupsRegistered} ran, ${groupsSkipped} skipped` +
-    (groupFilter ? `, ${groupsRegistered - groupsRun} left out by --only-group` : "") +
+    (groupFilter || shard ? `, ${groupsRegistered - groupsRun} left out by ${groupFilter ? "--only-group" : "--shard"}` : "") +
     `, ${groupsWithoutChecks.length} recorded no check`);
   const groupNote = ` in ${groupsStarted} of ${groupsRegistered} groups`;
   const skipNote = (skippedLines.length ? `, ${skippedLines.length} skipped` : "") +
-    (groupFilter ? ` — PARTIAL RUN, --only-group ${JSON.stringify(onlyGroup)}` : "");
+    (groupFilter ? ` — PARTIAL RUN, --only-group ${JSON.stringify(onlyGroup)}` : "") +
+    (shard ? ` — SHARD ${shard.index}/${shard.total}, every shard is required` : "");
   if (passedChecks === totalChecks) {
     console.log(`ALL PASS - ${passedChecks}/${totalChecks} desktop checks${groupNote}${skipNote}`);
     process.exit(0);

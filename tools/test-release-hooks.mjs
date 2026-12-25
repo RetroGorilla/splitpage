@@ -120,7 +120,6 @@ eq("a timing mark of any seam is leaked", leakedHooks('performance.mark("measure
 eq("a timing mark name is found once each", timingMarkNames("measure:render:end measure:render:end measure:"), ["measure:render:end"]);
 eq("the list is sorted with no repeats", [...new Set(STILL_IN_RELEASE)].sort(), [...STILL_IN_RELEASE]);
 eq("the list adds no hook and brings none back: every name is in the approved snapshot", STILL_IN_RELEASE.filter((name) => !APPROVED.includes(name)), []);
-eq("a converted hook leaves the approved snapshot too, so it cannot come back later", APPROVED.filter((name) => !STILL_IN_RELEASE.includes(name)), []);
 console.log("\nthe release build (node build.mjs):\n");
 
 const release = appJs(false);

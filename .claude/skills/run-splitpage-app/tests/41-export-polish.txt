@@ -12,7 +12,6 @@ eval (async function(){ window.P = (await import('/tests/adapters/print/capture-
 
 eval (function(){window.__blobs=[];var r=URL.createObjectURL.bind(URL);URL.createObjectURL=function(b){window.__blobs.push(b);return r(b);};var c=HTMLAnchorElement.prototype.click;HTMLAnchorElement.prototype.click=function(){if(this.download)return;return c.apply(this,arguments);};return 'hooked';})()
 eval (function(){window.F = window.__splitpageFormats; return !!(F && F.state);})()
-expect true
 
 # the seed ships with a sample comment thread — clear it so the round trip
 # below tests the scene table alone (reopening an export WITH comments is
@@ -335,7 +334,6 @@ expect __dxCsv.split('\r\n').filter(function(l){ return /,\[image\]$/.test(l); }
 eval (function(){ window.__txtBody = null; window.__txtH = { name: 'dx.txt', createWritable: async function(){ return { write: async function(b){ window.__txtBody = b; }, close: async function(){} }; }, getFile: async function(){ return new File(['one\n\ntwo'], 'dx.txt', { type: 'text/plain', lastModified: 1000 }); } }; return F.openFile(new File(['one\n\ntwo'], 'dx.txt', { type: 'text/plain', lastModified: 1000 }), window.__txtH); })()
 wait F.state().title === 'dx'
 expect document.getElementById('file-chip').hidden === true
-expect document.querySelector('#file-menu [data-file-action="save-back"]') === null
 expect window.__txtBody === null
 
 # =============================================================================

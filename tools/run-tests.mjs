@@ -112,18 +112,20 @@ function validShard(shard) {
 
 const WEIGHTS = JSON.parse(readFileSync(join(REPO, "tools", "test-weights.json"), "utf8"));
 const DEFAULT_WEIGHT = 1000;
+// why: node --test runs one file fewer at once than the CI machine has cores, which is four.
+const POOL_WORKERS = 3;
 
 export function assignShards(entries, total, weights = WEIGHTS) {
-  const shards = Array.from({ length: total }, () => ({ groups: new Map(), files: [] }));
+  const shards = Array.from({ length: total }, () => ({ pool: { sum: 0, max: 0 }, scripts: 0, files: [] }));
   const files = entries.flatMap(({ group, files: paths }) => paths.map((file) => ({ group, file, weight: weights[file] > 0 ? weights[file] : DEFAULT_WEIGHT })));
   files.sort((a, b) => b.weight - a.weight || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
-  const cost = (shard) => [...shard.groups.values()].reduce((sum, group) => sum + (group.parallel ? Math.max(group.max, group.sum / 2) : group.sum), 0);
+  const cost = ({ pool, scripts }) => Math.max(pool.max, pool.sum / POOL_WORKERS) + scripts;
   for (const { group, file, weight } of files) {
     const target = shards.reduce((best, candidate) => cost(candidate) < cost(best) ? candidate : best);
-    const load = target.groups.get(group.name) ?? { sum: 0, max: 0, parallel: group.runner === "node-test" };
-    load.sum += weight;
-    load.max = Math.max(load.max, weight);
-    target.groups.set(group.name, load);
+    if (group.runner === "node-test") {
+      target.pool.sum += weight;
+      target.pool.max = Math.max(target.pool.max, weight);
+    } else target.scripts += weight;
     target.files.push(file);
   }
   return shards.map((s) => s.files.sort());
@@ -135,6 +137,17 @@ export function unweightedFiles(files, weights = WEIGHTS) {
 
 export function rootTestNeedsChromium(file) {
   return /^tests\/adapters\/formats\/[^/]*printed-layout\.test\.mjs$/.test(file);
+}
+
+function poolGroups(entries) {
+  const pooled = entries.filter((e) => e.group.runner === "node-test" && e.selected.length);
+  if (pooled.length < 2) return entries;
+  const pool = {
+    group: { ...pooled[0].group, name: pooled.map((e) => e.group.name).join(" + ") },
+    files: pooled.flatMap((e) => e.files),
+    selected: pooled.flatMap((e) => e.selected)
+  };
+  return [pool, ...entries.filter((e) => !pooled.includes(e))];
 }
 
 const GB = 1024 ** 3;
@@ -251,7 +264,8 @@ export function runTests({
   }
 
   const summary = [];
-  for (const e of chosen) {
+  // why: a pool per group left most cores idle while each group's slowest file finished.
+  for (const e of shard ? poolGroups(chosen) : chosen) {
     const extra = focused || shard ? ` (${e.files.length} discovered)` : "";
     if (e.files.length === 0) { summary.push(`${e.group.name}: no files`); continue; }
     if (e.selected.length === 0) { summary.push(`${e.group.name}: none selected${extra}`); continue; }

@@ -239,6 +239,16 @@ check("shards cannot hide partial coverage behind --only", Boolean(parseArgs(["-
   eq("largest weights go to the lightest shard; missing weights use a default and stale entries are ignored", assignShards(sample, 2, { a: 8000, b: 7000, c: 3000, stale: 999999 }), [["a", "d"], ["b", "c"]]);
   const grouped = [{ group: { name: "parallel", runner: "node-test" }, files: ["a", "c"] }, { group, files: ["b", "d"] }];
   eq("parallel files share a group load and scripts add sequential time", assignShards(grouped, 2, { a: 10000, b: 9000, c: 8000, d: 7000 }), [["a", "d"], ["b", "c"]]);
+  const pools = ["one", "two"].map((name) => ({ name, set: "unit", runner: "node-test", matches: (p) => p.startsWith(`${name}/`), requiredWhen: () => true }));
+  const script = { name: "script", set: "tools", runner: "script", matches: (p) => p.startsWith("script/"), requiredWhen: () => true };
+  const poolRun = (status) => {
+    const calls = [], out = [];
+    const code = runTests({ repo: REPO, sets: ["unit", "tools"], files: ["one/a.test.mjs", "two/b.test.mjs", "script/c.mjs"], groups: [...pools, script], shard: { index: 1, total: 1 }, print: (l) => out.push(l), printError: () => {}, spawn: (cmd, args) => { calls.push(args.filter((a) => !a.startsWith("--"))); return { status }; } });
+    return { calls, code, out: out.join("\n") };
+  };
+  eq("a shard runs every node --test group in one pool and its scripts after it", poolRun(0).calls, [["one/a.test.mjs", "two/b.test.mjs"], ["script/c.mjs"]]);
+  check("the pool's summary counts the files of all its groups", poolRun(0).out.includes("one + two: 2 of 2 selected files executed (2 discovered), passed"), poolRun(0).out);
+  eq("a failing pool fails the shard", poolRun(1).code, 1);
 
   const repo = repoWith({
     "src/test/a.test.mjs": passingFrontend,

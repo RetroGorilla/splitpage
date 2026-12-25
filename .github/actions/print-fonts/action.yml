@@ -1,0 +1,25 @@
+name: Fonts for printed pages
+description: Provide the fonts the printed PDF tests need, from the cache when it has them
+runs:
+  using: composite
+  steps:
+    - name: Restore the fonts
+      id: fonts
+      uses: actions/cache@v6
+      with:
+        path: ~/.local/share/fonts/splitpage
+        key: print-fonts-ubuntu-24.04-${{ hashFiles('.github/actions/print-fonts/action.yml') }}
+
+    - name: Download the fonts
+      if: steps.fonts.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        fonts="fonts-freefont-ttf fonts-ipafont-gothic fonts-tlwg-loma-otf fonts-unifont fonts-wqy-zenhei"
+        sudo apt-get update
+        sudo apt-get install -y --no-install-recommends $fonts
+        mkdir -p ~/.local/share/fonts/splitpage
+        dpkg -L $fonts | grep -E '\.(ttf|ttc|otf)$' | xargs -d '\n' cp -L -t ~/.local/share/fonts/splitpage
+
+    - name: Index the fonts
+      shell: bash
+      run: fc-cache -f

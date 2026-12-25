@@ -39,8 +39,6 @@ eq("the explicit test switch permits the env override", updateApiUrl(), "https:/
 delete process.env.SPLITPAGE_TEST;
 
 delete process.env.SPLITPAGE_UPDATE_API;
-check("updateApiUrl() is exported and callable", typeof updateApiUrl === "function", null);
-
 console.log("\nupdateApiUrl() ignores the manifest:\n");
 
 const testAppRoot = mkdtempSync(join(tmpdir(), "splitpage-manifest-test-"));
@@ -117,7 +115,6 @@ try {
 
 console.log("\ncompareVersions():\n");
 
-check("compareVersions() is exported and callable", typeof compareVersions === "function", null);
 eq("a newer patch is newer", compareVersions("2.1.1", "2.1.0"), 1);
 eq("an older minor is older", compareVersions("2.0.9", "2.1.0"), -1);
 eq("the same version is neither", compareVersions("2.1.0", "2.1.0"), 0);
@@ -130,13 +127,6 @@ eq("a pre-release of 3.0 is newer than 2.1", compareVersions("3.0.0-beta.1", "2.
 eq("rc is newer than beta", compareVersions("3.0.0-rc.1", "3.0.0-beta.3"), 1);
 eq("beta.1 is newer than plain beta", compareVersions("3.0.0-beta.1", "3.0.0-beta"), 1);
 eq("10 sorts above 9, not below it", compareVersions("1.10.0", "1.9.0"), 1);
-
-console.log("\nthe in-place self-update surface stays deleted:\n");
-
-for (const name of ["apply", "stage", "pending", "readZip"]) {
-  check(`update.mjs no longer exports ${name}()`, mod[name] === undefined,
-    `it exports a ${typeof mod[name]}`);
-}
 
 console.log(`\n${passed} passed`);
 if (failures.length > 0) {

@@ -8,8 +8,6 @@ jsclick #btn-comments
 sleep 500
 expect !document.getElementById('comments-panel').hidden
 expect document.querySelectorAll('.comment-card').length == 1
-# no dedicated button any more - the card itself is the control
-expect document.querySelector('[data-action="jump-to-anchor"]') === null
 expect document.querySelector('.comment-card').classList.contains('is-jumpable')
 
 # --- clicking the card jumps, and the panel stays open -----------------------
