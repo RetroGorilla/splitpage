@@ -66,7 +66,7 @@ try {
   writeFileSync(join(fake, "node_modules/jsdom/package.json"), JSON.stringify({ name: "jsdom", version: "2.0.0", main: "lib/api.js" }));
   check("a new jsdom version gives a bundle named after it", basename(bundleJsdom(fake)).startsWith("jsdom-2.0.0-"), bundleJsdom(fake));
 
-  const loaderFile = new URL("./test-loader.mjs", import.meta.url).href;
+  const loaderFile = new URL("./unit-loader.mjs", import.meta.url).href;
   const gone = join(work, `jsdom-${require("jsdom/package.json").version}-gone.cjs`);
   for (const [label, url] of [["another version's bundle", pathToFileURL(second).href], ["a missing bundle", pathToFileURL(gone).href], ["no bundle", null]]) {
     const refused = run("refused.mjs", 'console.log("ran");\n', [`--import=${loaderFile}${url ? `?jsdom=${encodeURIComponent(url)}` : ""}`]);
@@ -121,7 +121,7 @@ for (const missing of ["./gone.mjs", "./gone.ts", "./leaf", "not-a-package"]) {
 console.log(JSON.stringify({ url, same: again.url === url && absolute === again, queried: queried.url, count: globalThis.count, failures }));
 `);
 
-  const probe = join(REPO, ".test-loader-probe");
+  const probe = join(REPO, ".unit-loader-probe");
   check("the repository probe folder is free", !existsSync(probe));
   mkdirSync(probe);
   try {

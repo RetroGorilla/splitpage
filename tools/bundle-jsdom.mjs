@@ -54,7 +54,7 @@ export function bundleJsdom(repo = REPO) {
 }
 
 export function testLoaderArgs(repo = REPO) {
-  const loader = new URL("./test-loader.mjs", import.meta.url);
+  const loader = new URL("./unit-loader.mjs", import.meta.url);
   loader.searchParams.set("jsdom", pathToFileURL(bundleJsdom(repo)).href);
   return [`--import=${loader.href}`];
 }

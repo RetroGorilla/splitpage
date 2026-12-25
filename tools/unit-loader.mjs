@@ -5,7 +5,7 @@ const REPO = new URL("../", import.meta.url).href;
 const JSDOM = new URL(import.meta.url).searchParams.get("jsdom");
 const { version: INSTALLED } = JSON.parse(readFileSync(new URL("node_modules/jsdom/package.json", REPO), "utf8"));
 if (!JSDOM || !new URL(JSDOM).pathname.split("/").pop().startsWith(`jsdom-${INSTALLED}-`) || !existsSync(new URL(JSDOM))) {
-  throw new Error(`test-loader: ${JSDOM ?? "no jsdom bundle"} is not a bundle of the installed jsdom ${INSTALLED}; start the tests with tools/run-tests.mjs, which builds it`);
+  throw new Error(`unit-loader:${JSDOM ?? "no jsdom bundle"} is not a bundle of the installed jsdom ${INSTALLED}; start the tests with tools/run-tests.mjs, which builds it`);
 }
 const FORMATS = { ts: "module-typescript", mjs: "module" };
 const RELATIVE_FILE = /^\.\.?\/[^?#%\\]+\.(ts|mjs)$/;
