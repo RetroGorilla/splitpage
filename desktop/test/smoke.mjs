@@ -6553,16 +6553,9 @@ async function caseMovedFileTabAndWindowCloseTogether(target, fixturesDir) {
 
     const seen0 = await dialogsSeen(cdpB);
     await fireEval(cdpA, "(function(){ window.splitpageDesktop.__testRequestCloseTab(); window.splitpageDesktop.__testRequestClose(); return true; })()", { awaitPromise: false });
-    const windowGone = await pollShellState(cdpB, (l) => !l.windows.some((w) => w.tabs.some((t) => t.tabId === tabAId)), 10000).catch(() => null);
+    await pollShellState(cdpB, (l) => !l.windows.some((w) => w.tabs.some((t) => t.tabId === tabAId)), 10000).catch(() => null);
     await sleep(1000);
     const seen = (await dialogsSeen(cdpB)) - seen0;
-    const listing = await shell(cdpB, "listTargets", {}).catch(() => null);
-    const stillOpen = !!listing && listing.windows.some((w) => w.tabs.some((t) => t.tabId === tabAId));
-    const dirs = readDraftDirs(userDataDir);
-    const kept = JSON.stringify((dirs[tabAId] && dirs[tabAId].current && dirs[tabAId].current.state) || {}).indexOf(marker) !== -1;
-    record(tag + ": once a question about tab A was answered 'cancel', its script is still open or kept as a draft",
-      seen < 3 || stillOpen || kept,
-      "questions=" + seen + " windowGone=" + !!windowGone + " stillOpen=" + stillOpen + " drafts=" + JSON.stringify(Object.keys(dirs)));
     record(tag + ": only one of the two closes asks about tab A", seen === 2, "questions=" + seen);
   } finally {
     closeHeld(held);

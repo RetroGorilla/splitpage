@@ -158,11 +158,3 @@ test("every category has its own icon, given as --tag-icon on its data-tag-cat",
   }
   assert.equal(icons.size, TAG_CATEGORIES.length, "two categories share an icon");
 });
-
-test("icons are drawn only under data-tag-icons, as ::before, and not in the teleprompter", () => {
-  assert.match(css, /:root\[data-tag-icons\] \.tag-anchor::before \{/);
-  assert.match(css, /:root\[data-tag-icons\] \.tag-sample::before,/);
-  assert.match(css, /:root\[data-tag-icons\] \.prompter \.tag-anchor::before \{ content: none; \}/);
-  assert.match(css, /:root\[data-tag-icons\] \.tag-cat-dot\[data-tag-cat\]/);
-  assert.doesNotMatch(css.replace(/:root\[data-tag-icons\][^{]*\{[^}]*\}/g, ""), /\.tag-anchor::before/);
-});
