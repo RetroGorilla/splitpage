@@ -843,8 +843,7 @@ to `main` or a `hotfix/` branch. Its jobs call the scripts above and nothing els
 | Job | Runs |
 | --- | --- |
 | `changes` | `tools/ci-changes.mjs`: does the diff touch anything but prose? On a push to `main`, `tools/ci-tested-tree.mjs`: did another run already pass this exact tree? ([ci.md](ci.md)) |
-| `lint` | Node from `.nvmrc`: lint, for non-prose changes requiring a fresh run |
-| `types` | The preload check, typecheck, check:deps, check:comments, check:size and check:mutants, for the same changes |
+| `checks` | Node from `.nvmrc`: the preload check, lint, typecheck, check:deps, check:comments, check:size and check:mutants, for non-prose changes requiring a fresh run |
 | `browser-suites` | For app-affecting changes requiring a fresh run: build, check the `sw.js` stamp, run browser suites 01 and 52, then 21 suites covering save, typing, undo, export, writer position and typing work on four lanes (the list and the reason for each are in [ci.md](ci.md)), and upload the built app |
 | `tests` | Ten root shards, `--shard 1/10` through `10/10`, on code-changing PRs and hotfix pushes. Every push to `main` runs them unless the merged PR already passed them on the exact pushed tree. |
 | `gate` | Checks expected job results and each required matrix leg before uploading the passed-tree marker. See [CI configuration](ci.md#githubworkflowsciyml). |
