@@ -8,7 +8,6 @@ runs the fast gates in the order CI does.
 | `npm run lint` | eslint over every source tree, `.ts` included; any warning fails |
 | `npm run lint:changed` | The same rules over the scripts that differ from `origin/main`, for use while you work; lints everything when the lint, package or type configuration changed. A type changed in one file can break a rule in a file you did not touch, which only the full lint in CI reports |
 | `npm run typecheck` | `tsc` rules for each `tsconfig.*.json`; fails on a `.ts` file no config covers, and on a cast to the validated document brand ([below](#the-validated-document-brand)) |
-| `npm run gates` | typecheck, lint:changed, check:deps, check:comments, check:size, check:mutants and the feature map side by side, as many as free memory allows. Prints one line for a gate that passes and the whole output of one that fails |
 | `npm run check:deps` | Layer, platform and cycle rules ([dependencies.md](dependencies.md)) |
 | `npm run check:comments` | The no-comment gate ([dependencies.md](dependencies.md#comment-gate)) |
 | `npm run check:size` | Files over 800 lines and functions over 300 may only shrink ([dependencies.md](dependencies.md#size-gate)) |
@@ -19,6 +18,7 @@ runs the fast gates in the order CI does.
 | `npm run test:tools` | `tools/test-*.mjs` (server, updater, suite runner, gates, discovery, CI change classes, each tool's entry check) |
 | `npm run test:all` | All three sets |
 | `npm run verify` | lint, typecheck, check:deps, check:comments, check:size, check:mutants, app and preload builds, the `sw.js` stamp (`git diff --exit-code -- sw.js` after the build, as CI does), `check-preload`, test:all |
+| `npm run gates` | typecheck, lint:changed, check:deps, check:comments, check:size, check:mutants and the feature map side by side, as many as free memory allows. Prints one line for a gate that passes and the whole output of one that fails |
 
 The full browser regression and the desktop smoke run by hand at milestone
 and release gates, after `node build.mjs --test`: `node tools/run-suites.mjs <out-dir> [regex]` on
