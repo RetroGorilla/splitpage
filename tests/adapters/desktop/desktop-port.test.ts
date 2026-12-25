@@ -32,7 +32,6 @@ interface Loaded {
 
 const BOOT = {
   tabId: "tab-1",
-  windowId: "win-1",
   launchIntent: { type: "open-file" },
   hadPriorSession: true,
   firstTabOfLaunch: true,
@@ -96,7 +95,6 @@ test("the port's values come from the tab's boot answer", () => {
   assert.equal(b.platform, "testos");
   assert.equal(b.appVersion, "4.1.0-test");
   assert.equal(b.tabId, "tab-1");
-  assert.equal(b.windowId, "win-1");
   assert.deepEqual({ ...b.launchIntent }, { type: "open-file" });
   assert.equal(b.hadPriorSession, true);
   assert.equal(b.firstTabOfLaunch, true);
@@ -190,7 +188,7 @@ const LISTENERS: Partial<Record<DesktopMember, { readonly channel: string; reado
 };
 
 const VALUES: readonly DesktopMember[] = [
-  "isDesktop", "platform", "appVersion", "tabId", "windowId", "launchIntent",
+  "isDesktop", "platform", "appVersion", "tabId", "launchIntent",
   "hadPriorSession", "firstTabOfLaunch", "hasDraftToRestore"
 ];
 

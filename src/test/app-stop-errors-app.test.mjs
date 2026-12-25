@@ -63,11 +63,7 @@ const { ROOT_CLICK_ORDER, ROOT_MOUSEDOWN_ORDER } = await import("../features/rou
 
 async function restart() {
   app.startApp(await rewireApp());
-  await settled();
-}
-
-function settled() {
-  return startupReady();
+  await startupReady();
 }
 
 after(() => {
@@ -108,7 +104,7 @@ test("one throwing disposer does not stop the rest: every other mount is release
 
   const wiring = await rewireApp();
   assert.doesNotThrow(() => app.startApp(wiring), "the app is not left marked as running");
-  await settled();
+  await startupReady();
   assert.deepEqual(rootRoutesTaken(), { click: [...ROOT_CLICK_ORDER], mousedown: [...ROOT_MOUSEDOWN_ORDER] });
 });
 
@@ -159,5 +155,5 @@ test("two throwing disposers are both reported, each cuts only its own feature s
 
   const wiring = await rewireApp();
   assert.doesNotThrow(() => app.startApp(wiring), "the app is not left marked as running");
-  await settled();
+  await startupReady();
 });

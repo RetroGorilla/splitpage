@@ -5034,26 +5034,21 @@ for (const legacy of [false, true]) test("Writer: refusing a beat with a conflic
   assert.deepEqual(bytesForSync(sha), new Uint8Array(bytes));
 });
 
-const outOfScope = [
-  ["formatting a selection across two beats", () => crossBeatSelection(false), () => press(root(), "b"), { legacy: true }]
-];
-for (const [situation, place, act, options] of outOfScope) {
-  test("Writer: " + situation + " is refused with the notice and loses nothing", async t => {
-    const show = await enter(t, twoBeats, undefined, undefined, false, options), view = writer(t);
-    view.caret("r1", 5);
-    typeKeys(root(), "!");
-    await flushed();
-    place(view);
-    const before = show.mock.callCount();
-    assert.equal(act(), true);
-    await flushed();
-    assert.deepEqual(show.mock.calls.slice(before).map(call => call.arguments), [UNAVAILABLE]);
-    assert.deepEqual([app(0), app(1)], ["Hello!", "World"]);
-    assert.deepEqual([beat("r1").textContent, beat("r2").textContent].map(text => text.replace(/\u200b/g, "")), ["Hello!", "World"]);
-    await Promise.resolve();
-    assert.deepEqual([peer(0), peer(1)], ["Hello!", "World"]);
-  });
-}
+test("Writer: formatting a selection across two beats is refused with the notice and loses nothing", async t => {
+  const show = await enter(t, twoBeats, undefined, undefined, false, { legacy: true }), view = writer(t);
+  view.caret("r1", 5);
+  typeKeys(root(), "!");
+  await flushed();
+  crossBeatSelection(false);
+  const before = show.mock.callCount();
+  assert.equal(press(root(), "b"), true);
+  await flushed();
+  assert.deepEqual(show.mock.calls.slice(before).map(call => call.arguments), [UNAVAILABLE]);
+  assert.deepEqual([app(0), app(1)], ["Hello!", "World"]);
+  assert.deepEqual([beat("r1").textContent, beat("r2").textContent].map(text => text.replace(/\u200b/g, "")), ["Hello!", "World"]);
+  await Promise.resolve();
+  assert.deepEqual([peer(0), peer(1)], ["Hello!", "World"]);
+});
 
 test("Writer: an HTML-only paste goes in with its formatting and undoes in one step", async t => {
   const show = await enter(t, twoBeats), view = writer(t);
