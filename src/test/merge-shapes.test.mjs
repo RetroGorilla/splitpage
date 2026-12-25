@@ -9,7 +9,8 @@ import { saveAuthorName as saveAuthorNameWith } from "../application/comment-aut
 import { preferences as commentPreferences } from "../bootstrap/wiring/preferences-owner.ts";
 function saveAuthorName(name) { saveAuthorNameWith(commentPreferences(), name); }
 import { freezeClockAndRandom, jsonCopy } from "./golden-helpers.mjs";
-import { mergeCorpus, seededRandom } from "./_merge-corpus.mjs";
+import { mergeCorpus } from "./_merge-corpus.mjs";
+import { prng as seededRandom } from "./_paste-gen.mjs";
 
 saveAuthorName("Merge Editor");
 

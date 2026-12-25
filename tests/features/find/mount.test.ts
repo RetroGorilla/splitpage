@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mountFind } from "../../../src/features/find/mount.ts";
 import type { FindBarEvents } from "../../../src/features/find/mount.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
+import { recordListeners } from "../fakes.ts";
 
 type Realm = Window & typeof globalThis;
 const targets: Record<string, string> = {
@@ -178,20 +179,7 @@ test("find: Escape closes bulk tagging and returns focus before leaving the matc
 
 test("find: disposal removes every listener newest first and silences retained callbacks", () => {
   const h = harness();
-  const added: { target: EventTarget; type: string; fn: EventListenerOrEventListenerObject | null; options: boolean | AddEventListenerOptions | undefined }[] = [];
-  const removed: typeof added = [];
-  for (const target of Object.keys(targets).map((id) => h.el(id))) {
-    const add = target.addEventListener.bind(target);
-    const remove = target.removeEventListener.bind(target);
-    target.addEventListener = (type: string, fn: EventListenerOrEventListenerObject, options?: boolean | AddEventListenerOptions): void => {
-      added.push({ target, type, fn, options });
-      add(type, fn, options);
-    };
-    target.removeEventListener = (type: string, fn: EventListenerOrEventListenerObject, options?: boolean | EventListenerOptions): void => {
-      removed.push({ target, type, fn, options });
-      remove(type, fn, options);
-    };
-  }
+  const { added, removed } = recordListeners(Object.keys(targets).map((id) => h.el(id)));
   const owner = h.mount();
   try {
     assert.equal(added.length, 12);

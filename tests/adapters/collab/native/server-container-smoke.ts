@@ -1,5 +1,5 @@
 import assert from "node:assert/strict";
-import { execFileSync } from "node:child_process";
+import { execFileSync, spawnSync } from "node:child_process";
 import { createHash, randomBytes, randomUUID } from "node:crypto";
 import { EventEmitter, once } from "node:events";
 import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
@@ -35,6 +35,13 @@ function docker(args: string[], options: { cwd?: string; input?: string } = {}):
     input: options.input,
     stdio: ["pipe", "pipe", "pipe"]
   }).trim();
+}
+
+// why: docker logs replays the container's stderr, where the relay reports failures, on its own stderr
+function containerLogs(name: string): string {
+  const run = spawnSync("docker", ["logs", name], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
+  assert.equal(run.status, 0, run.stderr);
+  return run.stdout + run.stderr;
 }
 
 async function waitFor<T>(label: string, read: () => Promise<T | undefined> | T | undefined, timeoutMs = 20_000): Promise<T> {
@@ -238,17 +245,16 @@ async function main(): Promise<void> {
       relays.push(relay);
       return { session, events, relay, text: () => session.document().rows[0]?.audioText };
     }
+    const refusalOf = (copy: ReturnType<typeof openCopy>, label: string) => waitFor(label, () =>
+      copy.events.find((event): event is Extract<NativeRelayEvent, { kind: "authentication-failed" }> =>
+        event.kind === "authentication-failed"));
 
     const wrong = openCopy(wsUrlA, scriptId, randomBytes(32).toString("base64url"));
-    const wrongEvent = await waitFor("wrong token refusal", () =>
-      wrong.events.find((event): event is Extract<NativeRelayEvent, { kind: "authentication-failed" }> =>
-        event.kind === "authentication-failed"));
+    const wrongEvent = await refusalOf(wrong, "wrong token refusal");
     assert.equal(wrongEvent.reason, "permission-denied");
 
     const unknown = openCopy(wsUrlA, "unknown-script", firstInvite.token);
-    const unknownEvent = await waitFor("unknown script refusal", () =>
-      unknown.events.find((event): event is Extract<NativeRelayEvent, { kind: "authentication-failed" }> =>
-        event.kind === "authentication-failed"));
+    const unknownEvent = await refusalOf(unknown, "unknown script refusal");
     assert.equal(unknownEvent.reason, "script-unknown");
 
     const badVersionEvents = new EventTarget();
@@ -400,9 +406,7 @@ async function main(): Promise<void> {
     }
 
     assert.equal((await ownerFetch(baseHttpA, `invitations/${firstInvite.id}`, { method: "DELETE" })).status, 204);
-    const revokedEvent = await waitFor("live revocation", () =>
-      second.events.find((event): event is Extract<NativeRelayEvent, { kind: "authentication-failed" }> =>
-        event.kind === "authentication-failed"));
+    const revokedEvent = await refusalOf(second, "live revocation");
     assert.equal(revokedEvent.reason, "access-removed");
 
     for (const relay of relays.splice(0)) relay.close();
@@ -425,9 +429,7 @@ async function main(): Promise<void> {
     assert.deepEqual(Buffer.from(await downloadedB.arrayBuffer()), smokePngB.bytes);
 
     const revokedAfterRestart = openCopy(wsUrlB, scriptId, firstInvite.token);
-    const revokedAfterRestartEvent = await waitFor("revoked refusal after restart", () =>
-      revokedAfterRestart.events.find((event): event is Extract<NativeRelayEvent, { kind: "authentication-failed" }> =>
-        event.kind === "authentication-failed"));
+    const revokedAfterRestartEvent = await refusalOf(revokedAfterRestart, "revoked refusal after restart");
     assert.equal(revokedAfterRestartEvent.reason, "invitation-revoked");
 
     const survivor = openCopy(wsUrlB, scriptId, secondInvite.token);
@@ -435,15 +437,11 @@ async function main(): Promise<void> {
       (survivor.relay.status().firstSyncDone && survivor.text() === "word container") || undefined);
 
     assert.equal((await ownerFetch(baseHttpB, `scripts/${scriptId}`, { method: "DELETE" })).status, 204);
-    const deletedLive = await waitFor("delete closes active connection", () =>
-      survivor.events.find((event): event is Extract<NativeRelayEvent, { kind: "authentication-failed" }> =>
-        event.kind === "authentication-failed"));
+    const deletedLive = await refusalOf(survivor, "delete closes active connection");
     assert.equal(deletedLive.reason, "access-removed");
 
     const afterDelete = openCopy(wsUrlB, scriptId, secondInvite.token);
-    const deletedRefusal = await waitFor("deleted script refusal", () =>
-      afterDelete.events.find((event): event is Extract<NativeRelayEvent, { kind: "authentication-failed" }> =>
-        event.kind === "authentication-failed"));
+    const deletedRefusal = await refusalOf(afterDelete, "deleted script refusal");
     assert.equal(deletedRefusal.reason, "script-deleted");
 
     for (const relay of relays.splice(0)) relay.close();
@@ -451,7 +449,7 @@ async function main(): Promise<void> {
     assert.equal(docker(["inspect", containerB, "--format", "{{.State.ExitCode}}"]), "0");
 
     for (const name of [containerA, containerB]) {
-      const logs = docker(["logs", name]);
+      const logs = containerLogs(name);
       for (const secretValue of [managementSecret, wrongSecret, firstInvite.token, secondInvite.token, smokePngB.sha, "private-unauth-", "Smoke One", "word container"]) {
         assert.equal(logs.includes(secretValue), false);
       }

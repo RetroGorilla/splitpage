@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import { after, before, test } from "node:test";
+import type { TestContext } from "node:test";
 import { setTimeout as delay } from "node:timers/promises";
 import { bootApp, closeApp, rewireRunningApp } from "../../../../src/test/_app-boot.mjs";
 import { createBrowserRelayAccount } from "../../../../src/adapters/collab/native/browser-local-store.ts";
@@ -23,6 +24,16 @@ function hook() {
 async function finishStartup() {
   const { localFilesOwner } = await import("../../../../src/bootstrap/wiring/local-files.ts");
   await localFilesOwner().tryResumeLastProject();
+}
+
+function waiter(t: TestContext, timeout: number) {
+  return async function waitFor(check: () => boolean | undefined, message: string) {
+    const signal = AbortSignal.any([t.signal, AbortSignal.timeout(timeout)]);
+    while (!check()) {
+      await delay(10, undefined, { signal })
+        .catch(() => assert.fail(`${message}: ${JSON.stringify(collaborationSnapshot())}`));
+    }
+  };
 }
 
 const ok = { ok: true };
@@ -48,13 +59,7 @@ for (const outcome of ["denied", "busy", "offline", "viewer", "viewer promoted t
   test(`account access recovery handles ${outcome} without showing a removal while it checks`, { timeout: 15_000 }, async t => {
     const { retainedSharingControls } = await import("../../../../src/bootstrap/wiring/retained-shared-script.ts");
     t.after(async () => { await hook().leave(); });
-    async function waitFor(check: () => boolean | undefined, message: string) {
-      const signal = AbortSignal.any([t.signal, AbortSignal.timeout(4_000)]);
-      while (!check()) {
-        await delay(10, undefined, { signal })
-          .catch(() => assert.fail(`${message}: ${JSON.stringify(collaborationSnapshot())}`));
-      }
-    }
+    const waitFor = waiter(t, 4_000);
     const kit = serverHarness(t, 10_000);
     const deployment = `account-recovery-${outcome.replaceAll(" ", "-")}`;
     const run = kit.launch({ SPLITPAGE_DEPLOYMENT_ID: deployment });
@@ -64,13 +69,7 @@ for (const outcome of ["denied", "busy", "offline", "viewer", "viewer promoted t
     assert.ok(owner && guest);
     const promoted = outcome === "viewer promoted to editor";
     const viewer = outcome === "viewer" || promoted;
-    const created = await run.owner("accounts", { method: "POST", body: '{"displayName":"Test account"}' });
-    assert.equal(created.status, 201);
-    const { accountId } = await created.json() as { accountId: string };
-    const minted = await run.owner(`accounts/${accountId}/enrolments`, { method: "POST" });
-    assert.equal(minted.status, 201);
-    const { code } = await minted.json() as { code: string };
-    kit.redact(code);
+    const { accountId, code } = await run.account("Test account");
     const request = globalThis.fetch;
     const signedIn = createBrowserRelayAccount({ request: (input, init) => {
       const headers = new Headers(init?.headers);
@@ -180,23 +179,14 @@ for (const when of ["connected", "closed"] as const) {
   test(`an account editor changed to viewer while ${when} keeps a read-only copy that reopens`, { timeout: 20_000 }, async t => {
     const { retainedSharingControls } = await import("../../../../src/bootstrap/wiring/retained-shared-script.ts");
     t.after(async () => { await hook().leave(); });
-    async function waitFor(check: () => boolean | undefined, message: string) {
-      const signal = AbortSignal.any([t.signal, AbortSignal.timeout(6_000)]);
-      while (!check()) {
-        await delay(10, undefined, { signal })
-          .catch(() => assert.fail(`${message}: ${JSON.stringify(collaborationSnapshot())}`));
-      }
-    }
+    const waitFor = waiter(t, 6_000);
     const kit = serverHarness(t, 15_000);
     const deployment = `account-demotion-${when}`;
     const run = kit.launch({ SPLITPAGE_DEPLOYMENT_ID: deployment });
     const port = await run.port();
     const origin = `http://127.0.0.1:${port}`;
     const { scriptId } = await run.createScriptWithCredentials(randomUUID(), kit.seed());
-    const { accountId } = await (await run.owner("accounts",
-      { method: "POST", body: '{"displayName":"Test account"}' })).json() as { accountId: string };
-    const { code } = await (await run.owner(`accounts/${accountId}/enrolments`, { method: "POST" })).json() as { code: string };
-    kit.redact(code);
+    const { accountId, code } = await run.account("Test account");
     const request = globalThis.fetch;
     const withOrigin = (input: RequestInfo | URL, init?: RequestInit) => {
       const headers = new Headers(init?.headers);

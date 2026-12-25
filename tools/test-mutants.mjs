@@ -4,19 +4,7 @@ import { tmpdir } from "node:os";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { applyEdit, confinedPath, exitCode, formatTable, killTree, loadMutantFiles, loadMutants, main, makeScratch, parseArgs, resolveTests, runChild, runMutant, shardOf, summarize, verdict } from "./mutants.mjs";
-
-let passed = 0;
-const failures = [];
-
-function check(name, ok, detail) {
-  if (ok) { passed++; console.log("  ok   " + name); return; }
-  failures.push(name + (detail ? " â€” " + detail : ""));
-  console.log("  FAIL " + name + (detail ? " â€” " + detail : ""));
-}
-
-function eq(name, actual, expected) {
-  check(name, actual === expected, `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
-}
+import { check, finish, same as eq } from "./checks.mjs";
 
 function throws(fn) {
   try { fn(); return false; } catch { return true; }
@@ -322,8 +310,4 @@ if (process.platform === "win32") {
 }
 rmSync(work, { recursive: true, force: true });
 
-console.log(`\n${passed} passed, ${failures.length} failed\n`);
-if (failures.length) {
-  for (const f of failures) console.log("  " + f);
-  process.exit(1);
-}
+finish();

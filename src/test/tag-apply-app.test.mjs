@@ -10,6 +10,7 @@ const { currentDocument, liveSession } = await import("../bootstrap/wiring/sessi
 const { migrateRows, productionReaders } = await import("../bootstrap/document-ports.ts");
 const { loadTestDocument } = await import("./_document.mjs");
 import { soloUndo } from "./_solo-undo.mjs";
+import { prng as seeded } from "./_paste-gen.mjs";
 const { currentPlainTags } = await import("../bootstrap/wiring/plain-tags.ts");
 const { openWriter, closeWriter } = await import("../features/writer/writer.ts");
 const { openBulkTag, closeBulkTag, runBulkTag } = await import("../features/find/find.ts");
@@ -425,17 +426,6 @@ test("the Visual column's tag field joins the item of the same name on an untouc
   });
   assert.deepEqual(labels(currentDocument().rows[0].visualText), [["prop", "Cup", "cup"]]);
 });
-
-function seeded(seed) {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
-}
 
 const ITEMS = [["prop", "Blue mug"], ["prop", "kettle"], ["cast", "Maya Lopez"], ["location", "Pier"], ["gear", "Drone"], ["sound", "Rain"], ["vfx", "Glow"]];
 const WORDS = ["cup", "mug", "blue mug", "BLUE MUG", "Kettle", "maya", "pier", "rain", "drone", "glow", "the"];

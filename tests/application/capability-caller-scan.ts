@@ -1,34 +1,23 @@
-import { readdirSync } from "node:fs";
+import { test } from "node:test";
+import assert from "node:assert/strict";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import ts from "typescript";
+import { SCAN_OPTIONS, finiteKeys, literalName, sourceModules } from "./scan-shared.ts";
 import type { Counts } from "./session-caller-scan.ts";
 
 const REPO = fileURLToPath(new URL("../../", import.meta.url));
 
-function modules(path = ""): string[] {
-  return readdirSync(join(REPO, "src", path), { withFileTypes: true }).flatMap(entry => {
-    const inner = path ? path + "/" + entry.name : entry.name;
-    if (entry.isDirectory()) return inner === "test" ? [] : modules(inner);
-    return /\.(?:ts|js|mjs)$/.test(inner) && !/\.(?:test|d)\.(?:ts|js|mjs)$/.test(inner) ? [inner] : [];
-  });
-}
-
-const OPTIONS: ts.CompilerOptions = {
-  allowJs: true, noEmit: true, strict: true, skipLibCheck: true, types: [], resolveJsonModule: true,
-  target: ts.ScriptTarget.ESNext, module: ts.ModuleKind.NodeNext, moduleResolution: ts.ModuleResolutionKind.NodeNext,
-  allowImportingTsExtensions: true
-};
 const parsed = new Map<string, ts.SourceFile | undefined>();
 const declaredPoints = { plain: new WeakMap<ts.SourceFile, readonly string[]>(), references: new WeakMap<ts.SourceFile, readonly string[]>() };
 let previous: ts.Program | undefined;
 
 export function capabilityPortCallers(targets: readonly string[], probe?: { readonly path: string; readonly source: string }, mode: { readonly references?: boolean } = {}) {
-  const paths = modules().sort();
+  const paths = sourceModules().sort();
   if (probe && !paths.includes(probe.path)) paths.push(probe.path);
   const absolute = (path: string): string => join(REPO, "src", path);
   const canonical = (path: string): string => path.split("\\").join("/");
-  const host = ts.createCompilerHost(OPTIONS);
+  const host = ts.createCompilerHost(SCAN_OPTIONS);
   const read = host.readFile;
   const load = host.getSourceFile;
   const probed = (path: string): boolean => !!probe && canonical(path) === canonical(absolute(probe.path));
@@ -39,35 +28,14 @@ export function capabilityPortCallers(targets: readonly string[], probe?: { read
     if (!parsed.has(path)) parsed.set(path, load(path, language, onError, fresh));
     return parsed.get(path);
   };
-  const program = ts.createProgram(paths.map(absolute), OPTIONS, host, previous);
+  const program = ts.createProgram(paths.map(absolute), SCAN_OPTIONS, host, previous);
   previous = program;
   const checker = program.getTypeChecker();
   const wanted = new Set(targets);
   const declared = new Set<string>();
   const found: Record<string, Counts> = Object.fromEntries(targets.map(point => [point, {}]));
-  function literalName(node: ts.Node): string | null {
-    if (ts.isIdentifier(node) || ts.isStringLiteralLike(node)) return node.text;
-    if (ts.isComputedPropertyName(node) && ts.isStringLiteralLike(node.expression)) return node.expression.text;
-    return null;
-  }
-  function finiteKeys(type: ts.Type, seen = new Set<ts.Type>()): readonly string[] | null {
-    if (type.isStringLiteral()) return [type.value];
-    if (seen.has(type)) return null;
-    seen.add(type);
-    if (type.isUnion()) {
-      const keys: string[] = [];
-      for (const part of type.types) {
-        const found = finiteKeys(part, new Set(seen));
-        if (found === null) return null;
-        keys.push(...found);
-      }
-      return [...new Set(keys)];
-    }
-    const constraint = checker.getBaseConstraintOfType(type);
-    return constraint && constraint !== type ? finiteKeys(constraint, seen) : null;
-  }
   function keys(from: ts.Type, expression: ts.Expression): readonly string[] {
-    return finiteKeys(checker.getTypeAtLocation(expression)) ?? checker.getPropertiesOfType(checker.getNonNullableType(from)).map(symbol => symbol.name);
+    return finiteKeys(checker, checker.getTypeAtLocation(expression)) ?? checker.getPropertiesOfType(checker.getNonNullableType(from)).map(symbol => symbol.name);
   }
   function bindingNames(from: ts.Type, name: ts.Node): readonly string[] {
     const literal = literalName(name);
@@ -185,4 +153,14 @@ export function capabilityPortCallers(targets: readonly string[], probe?: { read
   }
   for (const target of targets) if (!declared.has(target)) throw new Error("Capability inventory names a missing declaration: " + target);
   return found;
+}
+
+export function testAuditedCallers(families: Readonly<Record<string, Readonly<Record<string, Counts>>>>, suffix: string, mode: { readonly references?: boolean } = {}): void {
+  let inventory: ReturnType<typeof capabilityPortCallers> | null = null;
+  for (const [family, expected] of Object.entries(families)) {
+    test(family + suffix, () => {
+      inventory ??= capabilityPortCallers(Object.values(families).flatMap(table => Object.keys(table)), undefined, mode);
+      assert.deepEqual(Object.fromEntries(Object.keys(expected).map(key => [key, inventory?.[key]])), expected);
+    });
+  }
 }

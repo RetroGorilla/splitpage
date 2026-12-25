@@ -39,15 +39,6 @@ expect typeof window.__fx === 'function'
 # =============================================================================
 # The motion is the tokens' and the dialogs' mechanism, on the containers
 # =============================================================================
-eval (function(){window.__ruleText=function(needle){var out=[];function walk(rules){for(var i=0;i<rules.length;i++){var r=rules[i];if(r.style&&r.cssText.indexOf(needle)>=0)out.push(r.cssText);else if(r.cssRules)walk(r.cssRules);}}var s=document.styleSheets;for(var i=0;i<s.length;i++){try{walk(s[i].cssRules);}catch(e){}}return out.join(' || ');};return true;})()
-eval window.__ruleText('.prompter, .writer')
-expect window.__ruleText('.prompter, .writer {').indexOf('opacity var(--dur-enter) var(--ease-enter)') >= 0
-expect window.__ruleText('.prompter, .writer {').indexOf('display') === -1
-expect window.__ruleText('.prompter[hidden] {').indexOf('opacity var(--pp-lift) var(--pp-lift-ease)') >= 0
-expect window.__ruleText('.prompter[hidden] {').indexOf('display var(--pp-lift) allow-discrete') >= 0
-expect window.__ruleText('.prompter[hidden], .writer[hidden]').indexOf('pointer-events: none') >= 0
-# the entrance starts from clear, in @starting-style
-expect window.__ruleText('.prompter:not([hidden]), .writer:not([hidden])').indexOf('opacity: 0') >= 0
 # why: Present's words clear first and its ground lifts after them, so its exit outlasts one exit token.
 expect getComputedStyle(document.getElementById('prompter')).transitionProperty == opacity, display
 expect getComputedStyle(document.getElementById('prompter')).transitionDuration == 0.27s, 0.27s

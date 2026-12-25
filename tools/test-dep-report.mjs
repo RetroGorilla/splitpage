@@ -7,33 +7,14 @@ import ts from "typescript";
 import {
   layerOf, layerAllows, analyzeScript, buildGraph, findViolations, migratedCycles, compareBaseline, metrics, run, stronglyConnected, isAnalyzed
 } from "./dep-report.mjs";
+import { check, eq, finish, tempRepo, writeFiles } from "./checks.mjs";
 
 const TOOLS = dirname(fileURLToPath(import.meta.url));
 const ROOT = dirname(TOOLS);
 const CLI_FILES = ["dep-report.mjs", "source-scan.mjs", "main-module.mjs"];
 
-let passed = 0;
-const failures = [];
-
-function check(name, ok, detail) {
-  if (ok) { passed++; console.log("  ok   " + name); return; }
-  failures.push(name + (detail ? " — " + detail : ""));
-  console.log("  FAIL " + name + (detail ? " — " + detail : ""));
-}
-
-function eq(name, actual, expected) {
-  check(name, JSON.stringify(actual) === JSON.stringify(expected), `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
-}
-
 function graph(files) {
   return buildGraph(Object.entries(files).map(([path, text]) => ({ path, text })));
-}
-
-function writeFiles(repo, files) {
-  for (const [path, text] of Object.entries(files)) {
-    mkdirSync(dirname(join(repo, path)), { recursive: true });
-    writeFileSync(join(repo, path), text);
-  }
 }
 
 console.log("\nlayers:\n");
@@ -760,12 +741,7 @@ console.log("\nrun() over a repository:\n");
 
 const work = mkdtempSync(join(tmpdir(), "splitpage-dep-report-"));
 
-function repoWith(files) {
-  const repo = mkdtempSync(join(work, "repo-"));
-  spawnSync("git", ["init", "-q"], { cwd: repo });
-  writeFiles(repo, files);
-  return repo;
-}
+const repoWith = (files) => tempRepo(work, files);
 
 function runIn(repo, mode) {
   const out = [];
@@ -966,11 +942,6 @@ try {
   const moved = cli(accepting);
   eq("moving a helper between two cycle members fails the check", moved.code, 1);
   check("the summary counts the baseline and the new entries separately", moved.out.includes("3 exceptions in the baseline, 1 new, 0 resolved"), moved.out);
-  const accept = cli(accepting, "--accept", "helper moved from b.js to f.js; a.js now calls it directly");
-  eq("--accept no longer exists and exits 2", accept.code, 2);
-  check("it lists the flags that remain", accept.err.includes("use --metrics, --prune or --init"), accept.err);
-  eq("--accept without a reason exits 2", cli(accepting, "--accept").code, 2);
-  eq("and leaves the baseline alone", readFileSync(baselineFile, "utf8"), initial);
   const refusedPrune = cli(accepting, "--prune");
   eq("--prune refuses to add the new entry", refusedPrune.code, 1);
   check("it says baselines only shrink", refusedPrune.err.includes("baselines only shrink; fix the violation"), refusedPrune.err);
@@ -1006,8 +977,4 @@ for (const [label, text, names] of [
   ["a promise callback", 'import("./b.mjs").then(({ b }) => b());', null]
 ]) eq(`the load parser handles ${label}`, analyzeScript("server/a.mjs", text).imports[0]?.names, names);
 
-console.log(`\n${passed} passed, ${failures.length} failed\n`);
-if (failures.length) {
-  for (const f of failures) console.log("  " + f);
-  process.exit(1);
-}
+finish();

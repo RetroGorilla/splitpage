@@ -4,15 +4,12 @@ import { NO_DOCUMENT } from "../../src/application/session/document-session.ts";
 import { changeSet } from "../../src/application/session/change-set.ts";
 import { BEAT_LENGTH_DERIVES, beatAt, beatLengthCommand } from "../../src/application/commands/beat-length.ts";
 import type { StampPorts } from "../../src/application/session/ports.ts";
-import { harness, rawScript, runConfined } from "./session-fakes.ts";
+import { harness, rawScript, runConfined, rowOf, snapshot, stampsAt, adopted } from "./session-fakes.ts";
 
 const STAMP = "2026-10-07T12:00:00.000Z";
 
 function stamps(name = "Adam"): StampPorts {
-  return {
-    clock: { nowIso: function () { return STAMP; } },
-    editor: { name: function () { return name; } }
-  };
+  return stampsAt(STAMP, name);
 }
 
 function scripted(): Record<string, unknown> {
@@ -25,22 +22,7 @@ function scripted(): Record<string, unknown> {
 }
 
 function opened(): ReturnType<typeof harness> {
-  const h = harness();
-  h.session.adopt(scripted());
-  h.log.length = 0;
-  h.published.length = 0;
-  return h;
-}
-
-function rowOf(h: ReturnType<typeof harness>, rowId: string): Record<string, unknown> | null {
-  return h.session.read(function (doc) {
-    const row = doc && doc.rows.find(function (r) { return r.id === rowId; });
-    return row ? JSON.parse(JSON.stringify(row)) as Record<string, unknown> : null;
-  });
-}
-
-function snapshot(h: ReturnType<typeof harness>): string {
-  return h.session.read(function (doc) { return JSON.stringify(doc); });
+  return adopted(scripted());
 }
 
 const LENGTH_CHANGES = function (rowId: string) {

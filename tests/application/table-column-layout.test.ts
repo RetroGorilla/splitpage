@@ -10,23 +10,14 @@ import {
   normalizeTableColumnLayout,
   type TableColumnDef
 } from "../../src/application/preferences/table-column-layout.ts";
-import type { KeyValueStorage } from "../../src/application/recovery/conflict-stash.ts";
 import type { PreferenceChange } from "../../src/application/preferences/preferences.ts";
+import { memoryStorage } from "./memory-storage.ts";
 
 const DEFS: readonly TableColumnDef[] = [
   { id: "shot", label: "Shot", defaultWidth: 80, minWidth: 50 },
   { id: "scene", label: "Scene", defaultWidth: 160, minWidth: 90 },
   { id: "notes", label: "Notes", defaultWidth: 240, minWidth: 120 }
 ];
-
-function memoryStorage(): KeyValueStorage {
-  const data = new Map<string, string>();
-  return {
-    getItem: (key) => data.get(key) ?? null,
-    setItem: (key, value) => { data.set(key, value); },
-    removeItem: (key) => { data.delete(key); }
-  };
-}
 
 test("normalizeTableColumnLayout drops unknown IDs, deduplicates, appends missing defaults, and clamps widths", () => {
   const layout = normalizeTableColumnLayout({

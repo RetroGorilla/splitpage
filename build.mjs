@@ -1,4 +1,4 @@
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync, writeFileSync } from "node:fs";
 import { createHash } from "node:crypto";
 import { fileURLToPath } from "node:url";
 import { dirname, join } from "node:path";
@@ -8,6 +8,7 @@ import { isMain } from "./tools/main-module.mjs";
 import { helpMarkdown, leakedHooks, missingCollaboration, testRelayAllowances } from "./tools/release-hooks.mjs";
 import { writeDesktopBuild } from "./tools/build-preload.mjs";
 import { SCRIPT_TOKEN } from "./shared/link-password.ts";
+import { checksumText } from "./shared/text.ts";
 
 let esbuild;
 try {
@@ -88,21 +89,12 @@ function slugify(text) {
     .replace(/^-+|-+$/g, "");
 }
 
-function checksumText(str) {
-  let h = 0x811c9dc5;
-  for (let i = 0; i < str.length; i++) {
-    h ^= str.charCodeAt(i);
-    h = Math.imul(h, 0x01000193);
-  }
-  return (h >>> 0).toString(16).padStart(8, "0");
-}
-
-function seedCheckValue() {
-  const seed = JSON.parse(src("seed-state.json"));
+export function seedCheckValue(seedJson = src("seed-state.json")) {
+  const seed = JSON.parse(seedJson);
   if (seed && typeof seed === "object" && Object.prototype.hasOwnProperty.call(seed, "docId")) {
     throw new Error("seed-state.json must not contain docId — every fresh copy of the app would share one document identity");
   }
-  const text = "\n" + chomp(src("seed-state.json")) + "\n";
+  const text = "\n" + chomp(seedJson) + "\n";
   return text.length + "-" + checksumText(text);
 }
 
@@ -388,7 +380,6 @@ function main() {
     process.exit(stale ? 1 : 0);
   }
 
-  rmSync(join(ROOT, "_legacy-shared-tests.html"), { force: true });
   writeFileSync(out, built);
   writeDesktopBuild(join(ROOT, "desktop", ".build"), true, TEST_BUILD);
   console.log("wrote index.html (" + VARIANT + ", " + Buffer.byteLength(built) + " bytes)");

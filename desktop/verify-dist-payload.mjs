@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { readdirSync, readFileSync, statSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, readdirSync, readFileSync, statSync, mkdtempSync, rmSync } from "node:fs";
 import { join, extname, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { createRequire } from "node:module";
@@ -8,15 +8,6 @@ import { pathToFileURL } from "node:url";
 const require = createRequire(import.meta.url);
 
 const PAYLOAD_BASENAME = { x64: "app-64", arm64: "app-arm64", ia32: "app-32" };
-
-function existsSyncSafe(p) {
-  try {
-    statSync(p);
-    return true;
-  } catch {
-    return false;
-  }
-}
 
 function resolveNsisCapable7z() {
   let pkgJson;
@@ -29,7 +20,7 @@ function resolveNsisCapable7z() {
     );
   }
   const exe = join(dirname(pkgJson), "vendor", "7z.exe");
-  if (!existsSyncSafe(exe)) {
+  if (!existsSync(exe)) {
     throw new Error(`electron-winstaller is installed but ${exe} is missing`);
   }
   return exe;
@@ -61,7 +52,7 @@ export function extractNsisEmbeddedPayload(setupExe, destDir, arch) {
     tried.push(entry);
     const result = run(nsis7z, ["e", setupExe, `-o${destDir}`, entry, "-y"]);
     const outFile = join(destDir, `${base}.${ext}`);
-    if (result.status === 0 && existsSyncSafe(outFile)) {
+    if (result.status === 0 && existsSync(outFile)) {
       return outFile;
     }
   }
@@ -150,5 +141,5 @@ export function requiredSharedFiles(desktopDir, sharedDir) {
 }
 
 export function missingSharedFiles(packagedSharedDir, required) {
-  return required.filter((name) => !existsSyncSafe(join(packagedSharedDir, name)));
+  return required.filter((name) => !existsSync(join(packagedSharedDir, name)));
 }

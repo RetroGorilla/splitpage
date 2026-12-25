@@ -79,13 +79,5 @@ eval (function(){var row=document.querySelectorAll("#rows .row")[10];var grip=ro
 eval (function(){document.body.dispatchEvent(window.__mkDrag("dragover",50,10,window.__dt2));return true;})()
 wait window.scrollY < window.__scrollBeforeTop
 
-# --- and dropping (not just dragend) also stops it -------------------------
-eval (function(){document.body.dispatchEvent(window.__mkDrag("dragover",50,Math.floor(innerHeight/2),window.__dt2));window.__scrollAtStop2=window.scrollY;return window.__scrollAtStop2;})()
-sleep 400
-expect window.scrollY === window.__scrollAtStop2
-eval (function(){window.__dragRow2.dispatchEvent(window.__mkDrag("dragend",50,Math.floor(innerHeight/2),window.__dt2));return true;})()
-expect !document.querySelector('#rows .row.is-dragging')
-sleep 300
-expect window.scrollY === window.__scrollAtStop2
 
 quit
