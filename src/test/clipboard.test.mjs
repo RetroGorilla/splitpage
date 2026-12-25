@@ -2,8 +2,9 @@ import "./_dom.mjs";
 import "./_copy-paste-mounted.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
+import { attachToGallery } from "../application/commands/clipboard.ts";
 import {
-  attachToGallery, brollIdsTaken, cellFromClipboard, clipboardOfCell, cutNonceIn, freshBrollIds, stripComments,
+  brollIdsTaken, cellFromClipboard, clipboardOfCell, cutNonceIn, freshBrollIds, stripComments,
   videoLink, videoLinksInText
 } from "../features/clipboard/cell-clipboard.ts";
 import { commentIds, projection } from "../core/text/runs.ts";

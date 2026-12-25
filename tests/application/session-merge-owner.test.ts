@@ -11,12 +11,6 @@ import { createSessionCapabilities } from "../../src/application/session/capabil
 const COMMON = { edit: () => ({ allowed: true }) as const, comment: () => ({ allowed: true }) as const };
 const MODES = { standalone: createSessionCapabilities("standalone", COMMON), shared: createSessionCapabilities("shared", COMMON) };
 
-function deferred<T>() {
-  let resolve!: (value: T) => void;
-  const promise = new Promise<T>((done) => { resolve = done; });
-  return { promise, resolve };
-}
-
 function setup() {
   const log: string[] = [];
   const migration = fakeMigration().ports;
@@ -85,8 +79,8 @@ function setup() {
     change: () => { changes++; },
     changeDuringBackup: () => { backup = () => { changes++; return Promise.resolve({ stored: true }); }; },
     answerRead: (value: "unreadable" | null) => { reading = Promise.resolve(value); },
-    holdRead: () => { const pending = deferred<HistorySnapshotRead | null>(); reading = pending.promise; return () => { pending.resolve(snapshot); }; },
-    holdBackup: () => { const pending = deferred<HistoryWriteResult>(); backup = () => pending.promise; return () => { pending.resolve({ stored: true }); }; }
+    holdRead: () => { const pending = Promise.withResolvers<HistorySnapshotRead | null>(); reading = pending.promise; return () => { pending.resolve(snapshot); }; },
+    holdBackup: () => { const pending = Promise.withResolvers<HistoryWriteResult>(); backup = () => pending.promise; return () => { pending.resolve({ stored: true }); }; }
   };
 }
 

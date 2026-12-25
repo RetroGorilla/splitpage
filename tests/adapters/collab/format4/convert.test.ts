@@ -18,7 +18,7 @@ import { convertJoinHead } from "../../../../src/adapters/collab/native/convert-
 import { cells } from "../native/helpers.ts";
 import { open, seed, written } from "../native/restore-harness.ts";
 import * as f from "../../../../src/adapters/collab/format4/index.ts";
-import { pair, sync } from "./fixtures.ts";
+import { assignVisual, pair, sync } from "./fixtures.ts";
 
 after(() => { dom.window.close(); });
 
@@ -151,7 +151,7 @@ test("upgraded peers edit, undo, redo, synchronize and reopen", () => {
     assert.ok(f.joinBeats(a, "A", "D", "-"));
     assert.ok(f.moveBlocks(a, ["C"], "A"));
     const before = f.format4ToDocument(a);
-    assert.ok(f.assignVisual(a, "A", 0, 2, "Desk", () => "E"));
+    assert.ok(assignVisual(a, "A", 0, 2, "Desk", () => "E"));
     const afterEdit = f.format4ToDocument(a);
     assert.equal(a.undo().kind, "written");
     assert.deepEqual(f.format4ToDocument(a), before);

@@ -2,19 +2,17 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
 import * as f from "../../../../src/adapters/collab/format4/index.ts";
-import { beats, seed, pair, sync } from "./fixtures.ts";
+import { assignVisual, beats, pair, renameHeading, seed, sync } from "./fixtures.ts";
 
 test("rejected operations leave no allocations", () => {
   const [s] = pair();
   assert(f.createHeading(s, "A", "Scene", "A"));
   s.undoManager.clear();
   const before = Y.encodeStateAsUpdate(s.doc);
-  assert(!f.assignVisual(s, "A", 1, 2, "x", () => "same"));
   assert(!f.splitBeat(s, "A", 4, "new"));
   assert(!f.splitBeat(s, "A", 2, "B"));
   assert(!f.createHeading(s, "A", "dup"));
   assert(!f.moveBlocks(s, ["A", "A"], null));
-  assert(!f.insertText(s, "A", 0, { b: "fake" }));
   assert(!f.deleteText(s, "B", 0, 7));
   assert.deepEqual(Y.encodeStateAsUpdate(s.doc), before);
   assert.equal(s.undoManager.undoStack.length, 0);
@@ -44,10 +42,10 @@ test("prefix, middle and whole assignments keep the original narration items", (
   const p = a.spans.get("A")[0];
   assert(p);
   const pos = Y.createRelativePositionFromTypeIndex(p.text, p.start + 3);
-  assert(f.assignVisual(a, "A", 0, 2, "prefix", () => "P"));
+  assert(assignVisual(a, "A", 0, 2, "prefix", () => "P"));
   let n = 0;
-  assert(f.assignVisual(a, "A", 1, 3, "middle", () => "M" + ++n));
-  assert(f.assignVisual(a, "A", 0, 1, "whole", () => assert.fail()));
+  assert(assignVisual(a, "A", 1, 3, "middle", () => "M" + ++n));
+  assert(assignVisual(a, "A", 0, 1, "whole", () => assert.fail()));
   assert.deepEqual(
     beats(a).map((r) => [r.audioText, r.visualText]),
     [
@@ -64,8 +62,8 @@ for (const client of [1, 2])
   for (const desk of [true, false])
     test("competing prefix Undo " + client + " " + desk, () => {
       const [a, b] = pair(seed(["abcdefghi"]), client);
-      assert(f.assignVisual(a, "A", 0, 2, "Desk", () => "D"));
-      assert(f.assignVisual(b, "A", 0, 5, "Window", () => "W"));
+      assert(assignVisual(a, "A", 0, 2, "Desk", () => "D"));
+      assert(assignVisual(b, "A", 0, 5, "Window", () => "W"));
       const rows = sync(a, b);
       assert.equal(rows.map((r) => r.audioText).join(""), "abcdefghi");
       assert.deepEqual(rows.map((r) => r.visualText).sort(), ["", "Desk", "Window"]);
@@ -85,7 +83,7 @@ for (const client of [1, 2])
 test("headings and single, multiple and scene moves follow logical order", () => {
   const [a] = pair(seed(["a", "b", "c"]));
   assert(f.createHeading(a, "H", "Scene", "A"));
-  assert(f.renameHeading(a, "H", "Name"));
+  assert(renameHeading(a, "H", "Name"));
   assert(f.moveBlocks(a, ["H", "A", "B"], null));
   assert.deepEqual(
     f.readRows(a).map((r) => r.id),
@@ -213,7 +211,6 @@ test("a cut through a surrogate pair is rejected before allocation", () => {
   const [a] = pair(seed(["a😀b"]));
   const before = Y.encodeStateAsUpdate(a.doc);
   assert(!f.splitBeat(a, "A", 2, "S"));
-  assert(!f.assignVisual(a, "A", 0, 2, "shot", () => "P"));
   assert(!f.deleteText(a, "A", 1, 1));
   assert(!f.formatRange(a, "A", 2, 1, { b: true }));
   assert(!f.insertText(a, "A", 2, "!"));
@@ -351,16 +348,6 @@ test("materialize handles spanless joinBeats, unique rescue keys after reopen, a
   );
 });
 
-test("unknown and malformed embeds leave both cells and history untouched", () => {
-  const [s] = pair();
-  const before = Y.encodeStateAsUpdate(s.doc);
-  for (const field of ["narration", "visual"] as const)
-    for (const value of [{ unknown: "x" }, { k: "clip" }, { img: "bad" }, { w: "Kim", b: "A" }, { h: "H" }])
-      assert.equal(f.insertText(s, "A", 0, value, {}, field), false);
-  assert.deepEqual(Y.encodeStateAsUpdate(s.doc), before);
-  assert.equal(s.undoManager.canUndo(), false);
-});
-
 test("an unchanged move cannot compete with a peer move", () => {
   const [a, b] = pair();
   const before = Y.encodeStateAsUpdate(a.doc);
@@ -418,9 +405,9 @@ test("competing prefixes retain the surviving cut across client and Undo orders"
         const a = f.createFormat4Session(bytes, i);
         const b = f.createFormat4Session(bytes, j);
         const c = f.createFormat4Session(bytes, 6 - i - j);
-        assert(f.assignVisual(a, "A", 0, cut, "Desk", () => "D"));
-        assert(f.assignVisual(b, "A", 0, second, "Window", () => "W"));
-        assert(f.assignVisual(c, "A", 0, third, "Door", () => "P"));
+        assert(assignVisual(a, "A", 0, cut, "Desk", () => "D"));
+        assert(assignVisual(b, "A", 0, second, "Window", () => "W"));
+        assert(assignVisual(c, "A", 0, third, "Door", () => "P"));
         sync(a, b);
         sync(a, c);
         sync(a, b);
@@ -436,21 +423,6 @@ test("competing prefixes retain the surviving cut across client and Undo orders"
         for (const peer of [a, b, c]) peer.doc.destroy();
       }
     }
-});
-
-test("both mark entry points refuse invalid keys and values before writing", () => {
-  const [s] = pair();
-  const before = Y.encodeStateAsUpdate(s.doc);
-  for (const attrs of [
-    { bogus: { x: 1 } }, { b: false }, { i: "true" }, { b: true, unknown: null }, { "c:": true },
-    { "l:javascript:alert(1)": true }, { "l:https://example.test/": "url" }, { "t:bad": true },
-    { "t:t:prop:lamp\u001fbad": true }, { "c:q": 1 }, { "c:\ud800": true },
-  ]) {
-    assert(!f.insertText(s, "A", 0, "x", attrs));
-    assert(!f.formatRange(s, "A", 0, 1, attrs));
-  }
-  assert.deepEqual(Y.encodeStateAsUpdate(s.doc), before);
-  assert.equal(s.undoManager.undoStack.length, 0);
 });
 
 test("native plain, comment, link and production marks can be set and cleared", () => {

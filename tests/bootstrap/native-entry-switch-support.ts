@@ -24,12 +24,16 @@ export async function bootNativeEntrySwitchFixture() {
   stopRowsRenderFeature();
 }
 
+function leaveOrForceLeave() {
+  if (sharedSession()) {
+    const left = leaveRunningSharedSession();
+    if (!left.ok) forceLeaveSharedSession();
+  }
+}
+
 export function stopNativeEntrySwitchFixture() {
   try {
-    if (sharedSession()) {
-      const left = leaveRunningSharedSession();
-      if (!left.ok) forceLeaveSharedSession();
-    }
+    leaveOrForceLeave();
   } finally {
     stopApp();
     closeApp();
@@ -83,12 +87,7 @@ export function nativeEntrySwitchFixture() {
         return wrap ? wrap(opened.value.backend) : opened.value.backend;
       }).then(outcome => ({ outcome, opened: opened.value }));
     },
-    close: () => {
-      if (sharedSession()) {
-        const left = leaveRunningSharedSession();
-        if (!left.ok) forceLeaveSharedSession();
-      }
-    }
+    close: leaveOrForceLeave
   };
 }
 

@@ -78,10 +78,6 @@ export function startGalleryVideo(ports: GalleryVideoPorts): GalleryVideoMount {
     return { src: noRemote() && !testHooks.bases ? "about:blank" : real, real: real };
   }
 
-  function thumbnailsAllowed() {
-    return ports.thumbnailsAllowed();
-  }
-
   function thumbnailSource(href: unknown) {
     const v = parseThumbnailLink(href);
     // why: Dropbox sends its pictures without CORS headers, so only the desktop app can read them.
@@ -119,7 +115,7 @@ export function startGalleryVideo(ports: GalleryVideoPorts): GalleryVideoMount {
   }
 
   function thumbnailsAfterPaste(rowId: string | null, hrefs: readonly unknown[] | null | undefined, entry: unknown) {
-    if (!hrefs?.length || !thumbnailsAllowed() || !slotsWithThumbnailRoom(rowId).length) return;
+    if (!hrefs?.length || !ports.thumbnailsAllowed() || !slotsWithThumbnailRoom(rowId).length) return;
     const ctx = ports.ownership.capture();
     hrefs.forEach(function (href) {
       const link = normalizeVideoLink({ href: href });
@@ -139,7 +135,7 @@ export function startGalleryVideo(ports: GalleryVideoPorts): GalleryVideoMount {
   const inFlightKeys = new Set<string>();
 
   function thumbnailsOnBeatClick(rowId: string | null) {
-    if (!rowId || !thumbnailsAllowed() || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
+    if (!rowId || !ports.thumbnailsAllowed() || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
     const wanted: VideoLink[] = [];
     slotsWithThumbnailRoom(rowId).forEach(function (slot) {
       const poster = slotPoster(slot);
@@ -174,7 +170,7 @@ export function startGalleryVideo(ports: GalleryVideoPorts): GalleryVideoMount {
   return {
     embedRefusal: embedRefusal,
     playerSrc: playerSrc,
-    thumbnailsAllowed: thumbnailsAllowed,
+    thumbnailsAllowed: ports.thumbnailsAllowed,
     canFetchThumbnail: function (href) { return thumbnailSource(href) !== null; },
     fetchThumbnail: fetchThumbnailRecord,
     thumbnailsAfterPaste: thumbnailsAfterPaste,

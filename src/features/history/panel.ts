@@ -7,6 +7,7 @@ import { driveFormatSize } from "../../../shared/text.ts";
 import { formatClock } from "../../../shared/clock.ts";
 import { wordsLeftNotice } from "../../application/editing/open-boxes.ts";
 import { formatTimestamp } from "../common/comment-time.ts";
+import { initials } from "../common/initials.ts";
 import { HISTORY_SUBTITLES, HISTORY_SUBTITLE_DEFAULT, RESTORE_STOPPED } from "./panel-words.ts";
 import { createSharedHistoryPanel } from "./shared-panel.ts";
 import { retainHistoryCardFocus } from "./card-focus.ts";
@@ -179,19 +180,11 @@ function historySizeHtml(bytes: unknown) {
   return parts ? historyFig(parts[1] as string) + " " + escapeHtml(parts[2] as string) : escapeHtml(text);
 }
 
-function historyInitials(name: string) {
-  const words = String(name || "").trim().split(/\s+/).filter(Boolean);
-  if (!words.length) return "?";
-  const first = Array.from(words[0] as string)[0] || "";
-  const last = words.length > 1 ? (Array.from(words[words.length - 1] as string)[0] || "") : "";
-  return (first + last).toUpperCase();
-}
-
 function historyPersonHtml(name: string) {
   name = String(name || "").trim();
   if (!name) return '<span class="history-none">—</span>';
   return '<span class="person-avatar" style="--size: 20px; --presence: ' + escapeHtml(personColors.personColor(name)) + '" aria-hidden="true">' +
-      escapeHtml(historyInitials(name)) + '</span>' +
+      escapeHtml(initials(name)) + '</span>' +
     '<span class="history-person">' + escapeHtml(name) + '</span>';
 }
 

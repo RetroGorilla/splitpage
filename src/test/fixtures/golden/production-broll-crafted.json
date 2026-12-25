@@ -649,20 +649,6 @@
       "origin": "list"
     }
   ],
-  "shotsByProp": {
-    "prop kettle": [
-      "A.1.3 kettle steam rising",
-      "A.4.2 fresh name",
-      "pickup from the list"
-    ],
-    "prop tripod": [
-      "A.2.2 The Harbour",
-      "A.4.2 fresh name"
-    ],
-    "prop boat hook": [
-      "A.2.2 The Harbour"
-    ]
-  },
   "readsWroteNothing": true,
   "healed": 0,
   "registryAfterHeal": "unchanged",

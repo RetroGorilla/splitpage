@@ -16,12 +16,12 @@ type TagGhostState = {
   cat: TagCategoryId; rows: readonly TypedTagRow<TagListItem>[]; hi: number; caret: DOMRect
 };
 type UntaggedMention = { cellEl: Element; range: Range; entry: TagCompletion; text: string };
-type UntaggedIndex = { re: RegExp; byName: Record<string, TagCompletion>; boundedInPattern: boolean };
+type UntaggedIndex = { re: RegExp; byName: Record<string, TagCompletion> };
 type TagProductionOwner = ReturnType<ProductionTagPorts["production"]>;
 type TagReadonlyArgs<A extends readonly unknown[]> = { [K in keyof A]: DeepReadonly<A[K]> };
 type TagProductionRead<K extends "entries" | "current" | "recordsPlan"> =
   (...args: TagReadonlyArgs<Parameters<TagProductionOwner[K]>>) => ReturnType<TagProductionOwner[K]>;
-import { plainTagOpen, tagPickMemory } from "./plain-tags.ts";
+import { highlightApiOk, plainTagOpen, tagPickMemory } from "./plain-tags.ts";
 import { tagListItemHtml, tagListMentions, tagListNameHtml, tagListNewHtml } from "./tag-field.ts";
 import { TAG_SHORTCUTS } from "./category-mark.ts";
 import type { TagShortcut } from "./category-mark.ts";
@@ -80,7 +80,6 @@ function editRecords(command: Command) {
 
 function safeId(id: unknown, prefix: string) { return safeIdFrom(id, prefix, (randomIds as NonNullable<typeof randomIds>)); }
 
-let TAG_SHORTCUT_CHARS: string | null;
 
 
 export function tagIconSvg(cat: Pick<TagCategoryLook, "icon">) {
@@ -97,6 +96,7 @@ export function tagIconCss() {
 
 const TAG_SHORTCUT_BY_CLOSE = new Map(TAG_SHORTCUTS.map(r => [r.close, r]));
 const TAG_SHORTCUT_BY_OPEN = new Map(TAG_SHORTCUTS.map(r => [r.open, r]));
+const TAG_SHORTCUT_CHARS = TAG_SHORTCUTS.filter(r => !r.inner).map(r => r.open + r.close).join("");
 
 const WORD_CHAR = /[\p{L}\p{N}]/u;
 const SPACE_CHAR = /\s/;
@@ -168,7 +168,7 @@ function insideOpenWrap(data: string, before: number, offset: number) {
   const stop = Math.max(0, offset - AUTO_TAG_MAX_LEN - 1);
   for (let i = before; i >= stop; i--) {
     const c = data.charAt(i);
-    if ((TAG_SHORTCUT_CHARS as NonNullable<typeof TAG_SHORTCUT_CHARS>).indexOf(c) === -1) continue;
+    if (TAG_SHORTCUT_CHARS.indexOf(c) === -1) continue;
     const rule = TAG_SHORTCUT_BY_OPEN.get(c);
     return !!rule && !(rule.open === rule.close && data.charAt(i - 1) === c);
   }
@@ -177,13 +177,11 @@ function insideOpenWrap(data: string, before: number, offset: number) {
 
 function hasShortcutChar(s: string) {
   for (let i = 0; i < s.length; i++) {
-    if ((TAG_SHORTCUT_CHARS as NonNullable<typeof TAG_SHORTCUT_CHARS>).indexOf(s.charAt(i)) !== -1) return true;
+    if (TAG_SHORTCUT_CHARS.indexOf(s.charAt(i)) !== -1) return true;
   }
   return false;
 }
 
-
-export let tagsInField: ProductionTagPorts["text"]["productionReaders"]["tagsInField"] | null;
 
 export function collectTagsFromRows(rows: readonly ProductionRow[] | null | undefined) {
   return collectTagGroups(rows, (productionReaders as NonNullable<typeof productionReaders>)).map(function (g) {
@@ -509,10 +507,6 @@ const UNTAGGED_HL = "splitpage-untagged";
 let untaggedList: UntaggedMention[] = [];
 export let untaggedSuggestion: UntaggedMention | null = null;
 
-function highlightApiOk() {
-  return !!(window.CSS && CSS.highlights && window.Highlight);
-}
-
 function buildUntaggedIndex(entries: readonly TagCompletion[]): UntaggedIndex | null {
   const names: string[] = [], byName: Record<string, TagCompletion> = Object.create(null);
   entries.forEach(function (e) {
@@ -531,15 +525,10 @@ function buildUntaggedIndex(entries: readonly TagCompletion[]): UntaggedIndex | 
     .map(function (n) { return n.replace(/[.*+?^${}()|[\]\\]/g, "\\$&"); })
     .join("|");
 
-  try {
-    return {
-      re: new RegExp("(?<![\\p{L}\\p{N}])(" + alt + ")(?![\\p{L}\\p{N}])", "giu"),
-      byName: byName,
-      boundedInPattern: true
-    };
-  } catch (e) {
-    return { re: new RegExp("(" + alt + ")", "gi"), byName: byName, boundedInPattern: false };
-  }
+  return {
+    re: new RegExp("(?<![\\p{L}\\p{N}])(" + alt + ")(?![\\p{L}\\p{N}])", "giu"),
+    byName: byName
+  };
 }
 
 function eachPlainTextNode(root: Node, fn: (node: Text) => void) {
@@ -561,11 +550,6 @@ function collectUntaggedInCell(cellEl: Element, index: UntaggedIndex, out: Untag
     let m;
     while ((m = index.re.exec(text))) {
       const start = m.index, len = m[0].length;
-      if (!index.boundedInPattern) {
-        const before = start === 0 ? "" : text.charAt(start - 1);
-        const after = text.charAt(start + len);
-        if (/[A-Za-z0-9]/.test(before) || /[A-Za-z0-9]/.test(after)) continue;
-      }
       const entry = index.byName[m[0].toLowerCase()];
       if (!entry) continue;
       const range = document.createRange();
@@ -820,7 +804,6 @@ export function startProductionTags(ports: ProductionTagPorts) {
   sanitizeHtml = ports.text.sanitizeHtml;
   productionReaders = ports.text.productionReaders;
   tagReaders = { cellOf: productionReaders.cellOf, scriptCellOf: ports.text.scriptCellOf };
-  tagsInField = (productionReaders as NonNullable<typeof productionReaders>).tagsInField;
   productionIndex = ports.production;
   cellEditing = ports.editing.cells;
   focusMemory = ports.editing.focus;
@@ -829,15 +812,6 @@ export function startProductionTags(ports: ProductionTagPorts) {
   showToast = ports.notices.show;
   randomIds = ports.ids;
   recordEdits = ports;
-  TAG_SHORTCUT_CHARS = (function () {
-    let s = "";
-    TAG_SHORTCUTS.forEach(function (r) {
-      if (r.inner) return;
-      if (s.indexOf(r.open) === -1) s += r.open;
-      if (s.indexOf(r.close) === -1) s += r.close;
-    });
-    return s;
-  })();
 
   const iconStyle = document.createElement("style");
   iconStyle.id = "tag-icon-style";
@@ -892,7 +866,7 @@ export function startProductionTags(ports: ProductionTagPorts) {
         sharedCommands = null;
         cellOf = inertBody = sanitizeHtml = productionReaders = tagReaders = null;
         productionIndex = cellEditing = focusMemory = breakUndoCoalescing = viewFlags = showToast = randomIds = recordEdits = null;
-        tagsInField = TAG_SHORTCUT_CHARS = cancelRefresh = null;
+        cancelRefresh = null;
       }
     }
   };

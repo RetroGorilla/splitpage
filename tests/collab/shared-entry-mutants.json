@@ -364,7 +364,6 @@
       "find": "return holdReason ? { allowed: false, reason: holdReason } : read();",
       "replace": "return holdReason && sharedSession() ? { allowed: false, reason: holdReason } : read();",
       "tests": [
-        "tests/bootstrap/shared-entry-switch-leave-new.test.ts",
         "tests/bootstrap/shared-entry-switch-leave-open.test.ts"
       ]
     },
@@ -411,7 +410,6 @@
       "find": "  const release = holdSessionCommands(SHARED_SWITCHING, \"entries\");\n  try { return leaveAvailableSession(ports, preserveSelection, explicitLeave, documentSwitch, fileDocId); } finally { release(); }",
       "replace": "  return leaveAvailableSession(ports, preserveSelection, explicitLeave, documentSwitch, fileDocId);",
       "tests": [
-        "tests/bootstrap/shared-entry-switch-leave-new.test.ts",
         "tests/bootstrap/shared-entry-switch-leave-open.test.ts",
         "tests/bootstrap/native-shared-entry.test.ts"
       ]

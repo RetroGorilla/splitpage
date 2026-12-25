@@ -2,6 +2,7 @@ import type { MergeUndoRecord } from "../../application/session/apply-merge.ts";
 import type { CapabilityPort } from "../../application/session/ports.ts";
 import type { OpenBoxNames } from "../../application/editing/open-boxes.ts";
 import { wordsLeftNotice } from "../../application/editing/open-boxes.ts";
+import { plural } from "../../../shared/text.ts";
 
 export interface MergeReportStats {
   readonly rowsFromMe?: number;
@@ -58,10 +59,6 @@ const RESTORE_SAYS: Readonly<Record<string, string>> = {
   "changed": "A different document was opened while undoing, so nothing was undone.",
   "editing": "There are edits still being made. Finish typing and try undoing the merge again."
 };
-
-function plural(n: number, one: string): string {
-  return n + " " + one + (n === 1 ? "" : "s");
-}
 
 export function mergeSummary(result: MergeReport): string | null {
   const s = result.stats;

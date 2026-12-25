@@ -7,7 +7,8 @@ import type { DocumentShape, DocumentRow } from "../../../core/document/validate
 import { toHtml } from "../../../core/text/html.ts";
 import { commentIds } from "../../../core/text/runs.ts";
 import type { Run } from "../../../core/text/runs.ts";
-import { createFormat4Doc, createFormat4Text } from "./runtime.ts";
+import * as Y from "yjs";
+import { createFormat4Doc } from "./runtime.ts";
 import type { Format4Doc, Format4Text } from "./runtime.ts";
 import { useNativeWriterClientId } from "../native/client-id.ts";
 import { nativeFileRun, prepareNativeFileRuns } from "../native/convert.ts";
@@ -45,7 +46,7 @@ function write(doc: Format4Doc, roots: Format4Roots, source: DocumentShape, cell
   const archived = new Set(archivedBeats(source).map(row => row.id));
   source = expandArchived(source);
   roots.meta.set("format", FORMAT4_VERSION);
-  roots.meta.set("title", createFormat4Text(source.title));
+  roots.meta.set("title", new Y.Text(source.title));
   for (const key of namedMeta) if (source[key] !== undefined) roots.meta.set(key, encodeNativeValue(source[key]));
   roots.meta.set("extra", encodeNativeValue(extras(source, collections)));
   writeRecords(roots, source);
@@ -66,7 +67,7 @@ function write(doc: Format4Doc, roots: Format4Roots, source: DocumentShape, cell
   function addHeading(id: string, name: string) {
     const key = headingKey(identity(id));
     place(key);
-    roots.headings.set(id, createFormat4Text(name));
+    roots.headings.set(id, new Y.Text(name));
     const section = sections.get(id);
     if (section) roots.fields.set(key + "/extra", encodeNativeValue(extras(section, new Set(["id", "name", "firstSceneId"]))));
   }
@@ -87,13 +88,13 @@ function write(doc: Format4Doc, roots: Format4Roots, source: DocumentShape, cell
     }
     if (!outline) place(beatKey(id));
     if (!strand || index % 60 === 0) {
-      strand = createFormat4Text();
+      strand = new Y.Text();
       roots.narration.set("strand/" + id, strand);
     }
     const runs = cells(row);
     strand.insertEmbed(strand.length, { b: id }, {});
     append(doc, strand, runs.narration);
-    const visual = createFormat4Text();
+    const visual = new Y.Text();
     roots.visuals.set(id, visual);
     append(doc, visual, runs.visual);
     const set = (key: string, value: unknown) => {

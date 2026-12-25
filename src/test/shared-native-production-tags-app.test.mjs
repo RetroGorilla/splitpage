@@ -67,9 +67,7 @@ function panelCard(t, panel, mode, key) {
 }
 
 async function peerTypesInAudio(native, peer) {
-  const at = peer.commands.anchorText({ beat: "r1", cell: "narration" }, 0, 0);
-  assert.equal(at.kind, "anchored");
-  assert.equal(peer.commands.typeText(at.range, "Now ", {}).kind, "written");
+  peerWrites(peer, "narration", 0, 0, "Now ");
   await exchange(native, peer);
 }
 
@@ -120,9 +118,7 @@ test("shared tag menu and confirmation stay with their scene when an earlier cop
   const remove = '[data-action="tag-remove"]';
   card(remove, 1).focus();
   card(remove, 1).click();
-  const range = peer.commands.anchorText(target, 0, 4);
-  assert.equal(range.kind, "anchored");
-  assert.equal(peer.commands.deleteText(range.range).kind, "written");
+  peerWrites(peer, "visual", 0, 4);
   await exchange(native, peer);
   assert.equal(card(".tag-more-btn", 1), undefined);
   assert.equal(card(".tag-menu").hidden, false);
@@ -426,9 +422,7 @@ test("a peer edit beside a shared sound cue being edited keeps the drafted words
   const { native, peer } = await start(t, 'Hear <span class="tag-anchor" data-tag-cat="sound" data-tag-name="Weather">rain</span>');
   const show = t.mock.method(notices, "show", () => {});
   editMention(0, "thunder");
-  const at = peer.commands.anchorText(target, 0, 0);
-  assert.equal(at.kind, "anchored");
-  assert.equal(peer.commands.typeText(at.range, "Now ", {}).kind, "written");
+  peerWrites(peer, "visual", 0, 0, "Now ");
   await exchange(native, peer);
   assert.equal(shownVisual(), "Now Hear thunder");
   assert.equal(visual().querySelector("[data-tag-editing]").textContent, "thunder");
@@ -449,9 +443,7 @@ test("a peer's same-cell edit beside a prop being edited keeps the peer text and
   assert.equal(tag.getAttribute("contenteditable"), "true");
   tag.textContent = "Cap";
   tag.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: "Cap" }));
-  const at = peer.commands.anchorText(target, 0, 0);
-  assert.equal(at.kind, "anchored");
-  assert.equal(peer.commands.typeText(at.range, "Now ", {}).kind, "written");
+  peerWrites(peer, "visual", 0, 0, "Now ");
   await exchange(native, peer);
   assert.equal(shownVisual(), "Now Bring Cap");
   assert.equal(visual().querySelector("[data-tag-editing]").textContent, "Cap");
@@ -1094,9 +1086,7 @@ test("a shared change field is greyed out where the local one is, and a co-write
   prop.click();
   assert.ok(document.querySelector(".tag-field"), "a greyed pick does nothing");
   assert.deepEqual(native.encodeState(), before);
-  const at = peer.commands.anchorText(target, 0);
-  assert.equal(at.kind, "anchored");
-  assert.equal(peer.commands.typeText(at.range, "We ", {}).kind, "written");
+  peerWrites(peer, "visual", 0, 0, "We ");
   await exchange(native, peer);
   const updates = [];
   const stop = native.subscribeLocalUpdates(bytes => updates.push(bytes));
@@ -1677,9 +1667,7 @@ test("a co-writer's edit inside the selected words before Enter is refused with 
   const show = t.mock.method(notices, "show", () => {});
   select(0, 4);
   tagButton();
-  const at = peer.commands.anchorText(target, 2);
-  assert.equal(at.kind, "anchored");
-  assert.equal(peer.commands.typeText(at.range, "X", {}).kind, "written");
+  peerWrites(peer, "visual", 2, 2, "X");
   await exchange(native, peer);
   assert.ok(document.querySelector(".tag-field"), "the field stays open through the co-writer's paint");
   const updates = [];
@@ -1862,8 +1850,7 @@ test("Tag stays expanded while a peer changes the selected words under the open 
   select(0, 4);
   tagButton();
   const input = fieldInput();
-  const at = peer.commands.anchorText(target, 2);
-  assert.equal(peer.commands.typeText(at.range, "X", {}).kind, "written");
+  peerWrites(peer, "visual", 2, 2, "X");
   await exchange(native, peer);
   assert.equal(document.activeElement, input);
   const trigger = visual().closest(".field-wrap").querySelector(".tb-tag");
@@ -1877,9 +1864,7 @@ test("the tag field follows its untouched selection when peer typing repaints th
   select(0, 4);
   tagButton();
   const input = fieldInput();
-  const at = peer.commands.anchorText(target, 12);
-  assert.equal(at.kind, "anchored");
-  assert.equal(peer.commands.typeText(at.range, "!", {}).kind, "written");
+  peerWrites(peer, "visual", 12, 12, "!");
   await exchange(native, peer);
   assert.equal(fieldInput(), input, "peer repaint keeps the live field open");
   assert.equal(document.activeElement, input);
@@ -1943,11 +1928,7 @@ test("Writer Enter immediately after typing accepts the Audio tag before the bat
   const root = document.getElementById("writer-doc");
   root.focus();
   writer.writerFlowControl().caret("r1", "end");
-  for (const data of "[Cam") {
-    const input = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data });
-    Object.defineProperty(input, "getTargetRanges", { value: () => [document.getSelection().getRangeAt(0).cloneRange()] });
-    assert.equal(root.dispatchEvent(input), false);
-  }
+  type("[Cam", () => root);
   assert.equal(root.dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "Enter" })), false);
   await exchange(native, peer);
   const audio = () => currentDocument().rows.map(row => row.audioText);
@@ -1978,8 +1959,7 @@ test("shared Visual wrap suggestions keep the chosen item over a peer repaint an
   assert.equal(choice(), "Camera");
   assert.equal(keydown("ArrowDown"), false);
   assert.equal(choice(), "Camper");
-  const at = peer.commands.anchorText(target, 0);
-  assert.equal(peer.commands.typeText(at.range, "Look: ", {}).kind, "written");
+  peerWrites(peer, "visual", 0, 0, "Look: ");
   await exchange(native, peer);
   assert.equal(choice(), "Camper");
   assert.equal(keydown("Enter"), false);
@@ -2058,8 +2038,7 @@ test("a Writer Visual keyword follows a peer prefix during an in-place repaint",
   type("prop: Cam", () => box);
   await exchange(native, peer);
   assert.equal(document.getElementById("tag-open-hint").dataset.name, "Camera");
-  const at = peer.commands.anchorText(target, 0);
-  assert.equal(peer.commands.typeText(at.range, "Now ", {}).kind, "written");
+  peerWrites(peer, "visual", 0, 0, "Now ");
   await exchange(native, peer);
   assert.equal(document.activeElement, box);
   assert.deepEqual(cellSelection(box), { from: 19, to: 19 });
@@ -2079,9 +2058,7 @@ test("a typed tag and its caret follow peer typing before the keyword", async t 
   type("prop: L");
   await exchange(native, peer);
   const previous = visual();
-  const at = peer.commands.anchorText(target, 0);
-  assert.equal(at.kind, "anchored");
-  assert.equal(peer.commands.typeText(at.range, "Look: ", {}).kind, "written");
+  peerWrites(peer, "visual", 0, 0, "Look: ");
   await exchange(native, peer);
   assert.notEqual(visual(), previous);
   assert.equal(document.activeElement, visual());
@@ -2116,9 +2093,7 @@ for (const backward of [false, true]) {
     await exchange(native, peer);
     const anchor = posToDom(visual(), backward ? 15 : 0), head = posToDom(visual(), backward ? 0 : 15);
     document.getSelection().setBaseAndExtent(anchor.node, anchor.offset, head.node, head.offset);
-    const at = peer.commands.anchorText(target, 0);
-    assert.equal(at.kind, "anchored");
-    assert.equal(peer.commands.typeText(at.range, "Look: ", {}).kind, "written");
+    peerWrites(peer, "visual", 0, 0, "Look: ");
     await exchange(native, peer);
     assert.equal(document.activeElement, visual());
     const restored = readSelection(visual(), document.getSelection());
@@ -2135,9 +2110,7 @@ test("removing the keyword boundary from a peer closes the draft and Tab leaves 
   select(5);
   type("prop: Lamp");
   await exchange(native, peer);
-  const space = peer.commands.anchorText(target, 4, 5);
-  assert.equal(space.kind, "anchored");
-  assert.equal(peer.commands.deleteText(space.range).kind, "written");
+  peerWrites(peer, "visual", 4, 5);
   await exchange(native, peer);
   assert.equal(document.getElementById("tag-open-hint").classList.contains("is-visible"), false);
   assert.equal(tab(), true);

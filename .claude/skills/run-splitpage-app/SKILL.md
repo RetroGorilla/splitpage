@@ -45,7 +45,7 @@ booted browser, which is why several suites still open a page to assert
 something that is really just arithmetic over an object.
 
 ```bash
-npm test -- --only src/features/find   # one folder or file; leave out --only for all of them
+npm test -- --only src/features/find   # folders or files, one or more; leave out --only for all of them
 node build.mjs --test && node .claude/skills/run-splitpage-app/driver.mjs --script .claude/skills/run-splitpage-app/tests/01-core.txt
 ```
 
@@ -55,20 +55,17 @@ spec-compliant DOM (jsdom, a devDependency, never shipped) rather than
 stub one. A module that needs a *page* — `#rows`, `#state-data`, a modal —
 does not belong there.
 
-There are **two drivers and one set of scripts**. They read the same
-`tests/*.txt`, take the same commands, and print the same lines — pick by
-where you are, never by what you are testing:
+There is **one driver**, `driver.mjs`, on every platform. It reads the
+`tests/*.txt` scripts; what differs by platform is the runner that starts it
+and the browser:
 
-| | `driver.ps1` | `driver.mjs` |
+| | Windows | Linux / macOS |
 | --- | --- | --- |
-| Runs on | Windows only | anywhere with Node 24 + a Chromium |
-| Built from | PowerShell 5.1 + .NET + `msedge.exe` | Node built-ins + Playwright's Chromium |
 | Suite runner | `run-tests.ps1` (parallel lanes) | `tools/run-suites.mjs` (parallel lanes; see "Driving it from the cloud") |
+| Browser | Edge | Playwright's Chromium, or `chromium` on `PATH` |
 
-`driver.ps1` is the original; the Windows half of the full regression runs
-under it and the Linux half under `driver.mjs`. `driver.mjs` also lets a
-source change be driven from the Linux cloud container, which has no
-PowerShell and no Edge, and it is what CI runs.
+The Windows half of the full regression runs under `run-tests.ps1` and the Linux
+half under `run-suites.mjs`, which is what CI runs.
 
 Building needs Node 22 (22.22.2 or later), 24 (24.15.0 or later) or 26+, per
 `package.json`'s `engines`; `.nvmrc` pins Node 24.22.1, the one CI uses. The Linux
@@ -126,9 +123,9 @@ other's live browser either) — see "Two `run-tests.ps1` invocations at once"
 under Gotchas.
 
 A suite whose static server will not come up is retried twice more, each time
-on a fresh port the operating system hands out. A listener that answers with
-an HTTP error, such as a 404 because `index.html` has not been built, is
-reported as that and not retried. If all three attempts fail,
+on a fresh port the operating system hands out. A root with no `index.html`,
+because it has not been built, is reported as that and not retried. If all three
+attempts fail,
 the driver prints `NOT STARTED:` with each attempt's reason and stops, and
 the suite counts as one failed check, so it stays in the run's totals. The
 summary also lists the suites that never started. A suite that times out or
@@ -139,9 +136,8 @@ Logs land in `%TEMP%\splitpage-testlogs\`, screenshots in
 other's logs and verdicts unless each passes its own `-LogDir`.
 
 **Frozen caches.** With `SPLITPAGE_FREEZE_CACHES=1` in the environment,
-`run-tests.ps1` passes `-FreezeCaches` to every `driver.ps1`, and
-`tools/run-suites.mjs` passes `--freeze-caches` to every `driver.mjs`; either
-driver also reads the variable itself. The driver then adds `freeze-caches=1`
+`run-tests.ps1` and `tools/run-suites.mjs` pass `--freeze-caches` to every
+`driver.mjs`, which also reads the variable itself. The driver then adds `freeze-caches=1`
 to the query of every page it opens with `open`/`goto` (before any `#`
 fragment; a page that already names the flag, and an absolute `http(s)://`
 target, are left alone) and sets `window.__splitpageFreezeRun` on every page.
@@ -167,8 +163,8 @@ samples are locked, and sloppy writes into them throw, exactly then. What the
 flag locks is in [testing.md](../../../docs/architecture/testing.md#frozen-caches).
 
 **Document guard.** `SPLITPAGE_DOCUMENT_GUARD=1` works the same way:
-`run-tests.ps1` passes `-DocumentGuard`, `tools/run-suites.mjs` passes
-`--document-guard`, and either driver reads the variable itself, adds
+`run-tests.ps1` and `tools/run-suites.mjs` pass `--document-guard`, and the
+driver reads the variable itself, adds
 `document-guard=1` to the query of every page it opens with `open`/`goto` and
 sets `window.__splitpageGuardRun`. `S.state` then hands out a read-only view of
 the session's document, and each suite that asserted anything ends with one
@@ -195,12 +191,12 @@ console output. If the digest tool refused the run's verdicts, the runner says
 `digest not written: failure-digest.mjs exited with code N (see stderr)` on
 stdout, in yellow, and the reason is on stderr.
 
-`run-tests.ps1` gives every suite's `driver.ps1` a fresh `-ResultToken`, which
+`run-tests.ps1` gives every suite's `driver.mjs` a fresh `--result-token`, which
 the driver appends to its own last line as `RESULT: n/m checks passed [run
 <token>]`. The runner takes as a suite's verdict only a `RESULT:` line that
 ends with that token, so a `RESULT:` line printed by the page or an `eval` can
 neither end a suite early nor pass for its verdict. A driver started without
-`-ResultToken` prints the plain line. The runner records that line, with the
+`--result-token` prints the plain line. The runner records that line, with the
 token stripped, as `result` in `verdicts.json`, and the digest takes each failed
 suite's headline from it (and treats a suite with no such line as one that died,
 so the `.err.txt` tail is shown) instead of reading the log again.
@@ -469,41 +465,38 @@ the browser runs against a local relay are listed in
 
 ## Driving it from the cloud
 
-`driver.mjs` is the same driver in Node. Use it in the Linux cloud container,
-where PowerShell and Edge do not exist:
+`driver.mjs` needs no PowerShell and no Edge, so it also runs in the Linux cloud
+container:
 
 ```bash
 node build.mjs --test
 node .claude/skills/run-splitpage-app/driver.mjs --script .claude/skills/run-splitpage-app/tests/01-core.txt
 ```
 
-Flags mirror `driver.ps1`'s parameters (`--port`, `--cdp-port`, `--root`,
-`--shot-dir`, `--script`, `--headed`), and a single dash is accepted too so a
-command line copied from this file works against either driver. It finds a
-browser in this order: `--chrome`, `$SPLITPAGE_CHROME`, Playwright's Chromium
-under `$PLAYWRIGHT_BROWSERS_PATH` (`/opt/pw-browsers` in the container), Edge
-on Windows, then `chromium`/`google-chrome` on `PATH`. Running as root it adds
-`--no-sandbox` on its own, because Chromium's sandbox refuses to start there.
-`--headed` needs a display — `xvfb-run node ... --headed` in a container.
+Flags are `--port`, `--cdp-port`, `--root`, `--shot-dir`, `--script`,
+`--headed`, `--run-id` and `--result-token` (`--help` lists them all), and a
+single dash is accepted too. It finds a browser in this order: `--chrome`,
+`$SPLITPAGE_CHROME`, Edge on Windows, Playwright's Chromium under
+`$PLAYWRIGHT_BROWSERS_PATH` (`/opt/pw-browsers` in the container), then
+`chromium`/`google-chrome` on `PATH`. Running as root it adds `--no-sandbox` on
+its own, because Chromium's sandbox refuses to start there. `--headed` needs a
+display — `xvfb-run node ... --headed` in a container.
 
-Everything the suites depend on is deliberately identical: the onboarding
-suppression injected before every navigation, `text=`/`text*=` selector
-resolution, the key map, the pass/fail wording, and the `RESULT: n/m checks
-passed` line (`driver.ps1` adds ` [run <token>]` to it when `run-tests.ps1` hands
-it a `-ResultToken`; `driver.mjs` never does). Two quirks are ported rather than fixed, because ~120 existing
-assertions are written against them:
+Suites depend on the onboarding suppression injected before every navigation,
+`text=`/`text*=` selector resolution, the key map, the pass/fail wording and the
+`RESULT: n/m checks passed` line. Two quirks come from the PowerShell driver the
+suites were first written for, and stay because ~120 assertions are written
+against them:
 
-- **A literal comparison is case-insensitive.** PowerShell prints a bool as
-  `True` and its `-eq` ignores case, which is the only reason
-  `expect ... == false` ever passed. `driver.mjs` lowercases both sides.
+- **A literal comparison is case-insensitive.** A bool used to print as `True`,
+  and `expect ... == false` passed only because the comparison ignored case.
+  The driver lowercases both sides.
 - **`expect` truthiness is PowerShell's, not JavaScript's** — an empty array
   is false, a one-element array is its element.
 
-**Read the `RESULT:` line — and `driver.mjs` now agrees with it.** A failed
-assertion, or a suite that asserted nothing at all, exits 1 as well as saying
-so on that line, so CI can gate on the exit code. `driver.ps1` still only
-exits non-zero for a command that throws, which is why `run-tests.ps1` greps
-for `RESULT:` and why CI runs the Node driver.
+**Read the `RESULT:` line.** A failed assertion, or a suite that asserted
+nothing at all, exits 1 as well as saying so on that line, so CI can gate on the
+exit code.
 
 **The Linux/macOS suite runner is `tools/run-suites.mjs`.** It runs every
 suite through `driver.mjs`, several lanes at once, each lane on its own
@@ -582,18 +575,17 @@ measuring instead of trusting it: a `"Chivo"` span and a `"NoSuchFamily"`
 span render the same width when the fonts did *not* load.
 
 A `favicon.ico` 404 in `logs` is the browser asking for a file the repo has
-never had. It means nothing, on either driver.
+never had. It means nothing.
 
 ## Ad-hoc driving
 
 For one-off exploration, write a script and run the driver directly:
 
 ```bash
-powershell -NoProfile -ExecutionPolicy Bypass -File .claude/skills/run-splitpage-app/driver.ps1 -Script mytest.txt -Port 8795 -CdpPort 9337
 node .claude/skills/run-splitpage-app/driver.mjs --script mytest.txt --port 8795 --cdp-port 9337
 ```
 
-Always pass `-Script`/`--script`. Piping to stdin works but the parent shell can sit on a
+Always pass `--script`. Piping to stdin works but the parent shell can sit on a
 buffered pipeline long after the driver has exited, which looks like a hang.
 
 ## Commands
@@ -614,13 +606,13 @@ buffered pipeline long after the driver has exited, which looks like a hang.
 | `caret <sel> [start]` | focus a contenteditable **and place the caret** |
 | `press <text>` | per-character key events |
 | `type <text>` | one `insertText` for the whole string |
-| `ime set <text>` / `ime commit <text>` / `ime cancel` | an IME composition through CDP: `set` is `Input.imeSetComposition` (the marked text so far, caret at its end; Edge fires compositionstart/update and `insertCompositionText` input events), `commit` is `Input.insertText` while composing (compositionend), `cancel` sets an empty composition. No keydown 229 is sent (289). `driver.ps1` matches the subcommand case-insensitively (`ime SET x` works), `driver.mjs` only in lower case; `ime cancel` ignores any text after it; `ime set` with no text sends an empty composition, the same as `cancel` |
+| `ime set <text>` / `ime commit <text>` / `ime cancel` | an IME composition through CDP: `set` is `Input.imeSetComposition` (the marked text so far, caret at its end; Edge fires compositionstart/update and `insertCompositionText` input events), `commit` is `Input.insertText` while composing (compositionend), `cancel` sets an empty composition. No keydown 229 is sent (289). The subcommand is lower case; `ime cancel` ignores any text after it; `ime set` with no text sends an empty composition, the same as `cancel` |
 | `key [mods] <Name>` | `Enter Tab Escape Backspace Delete Home End ArrowUp ArrowDown ArrowLeft ArrowRight KeyA KeyB KeyI KeyU KeyZ KeyY KeyF KeyM KeyH KeyS KeyO KeyE KeyK KeyC KeyX KeyV`, mods `ctrl shift alt` (combine as one token, e.g. `ctrl+alt`) |
 | `viewport <w> <h> [mobile]` / `viewport reset` | device metrics; `mobile` also enables touch |
 | `count <sel>` / `text <sel>` / `sel <sel>` | inspect |
 | `shot <name>` | screenshot to `%TEMP%\splitpage-shots\<name>.png` |
 | `logs` | dump collected console output |
-| `trace start <categories>` / `trace stop <file>` | `driver.mjs` only: records a browser trace (`Tracing.start` with the comma-separated categories, events reported back) until `stop`, which writes the events as one JSON array to `<file>`. One trace at a time. |
+| `trace start <categories>` / `trace stop <file>` | records a browser trace (`Tracing.start` with the comma-separated categories, events reported back) until `stop`, which writes the events as one JSON array to `<file>`. One trace at a time. |
 | `sleep <ms>`, `quit` | |
 
 Selectors are CSS, or `text=Exact Label` / `text*=Contains`. Prefer `text*=`
@@ -657,8 +649,8 @@ the app.
   `"loading"`, and the console is clean. The topbar being visible therefore
   proves nothing — it is markup. Assert on `#rows` having children.
 
-- **No suite touches the network, and the drivers see to it.** Both drivers
-  set `window.__splitpageNoRemote` before any page script runs (#141,
+- **No suite touches the network, and the driver sees to it.** It
+  sets `window.__splitpageNoRemote` before any page script runs (#141,
   #168): a pasted YouTube or Vimeo link's thumbnail fetch then fails at once
   (so 91 and 92 paste real-looking YouTube links and still see
   placeholders), and the gallery's player frame loads `about:blank` with
@@ -697,7 +689,7 @@ the app.
   `elementFromPoint` at the computed coordinates a moment apart: `.topbar` is
   `position: sticky` and condenses on scroll through
   a scroll listener that is deliberately `requestAnimationFrame`-coalesced,
-  i.e. asynchronous. Both drivers' old `click` called
+  i.e. asynchronous. The old `click` called
   `el.scrollIntoView({block:'center'})` unconditionally before measuring —
   and calling `scrollIntoView` on an element that is already fully visible
   inside a sticky ancestor is its own trap: the browser computes the target
@@ -706,7 +698,7 @@ the app.
   un-condense threshold a frame later, moving the button out from under the
   coordinates already computed for the two `Input.dispatchMouseEvent` calls.
   `jsclick` never noticed because `el.click()` doesn't hit-test the page at
-  all. Fixed in both drivers' `click` (not `jsclick`, which was always
+  all. Fixed in `click` (not `jsclick`, which was always
   immune): skip the scroll when the target is already fully in the
   viewport, wait two animation frames for a pending layout class toggle to
   land, and confirm with `elementFromPoint` that the point about to be
@@ -733,8 +725,8 @@ the app.
   over (`__snapMid` in that suite). A fade that never runs then still fails
   the suite. A value that is already displaced at t=0, such as a FLIP
   transform or a fade-in from 0, has no such gap.
-- **Every suite runs in the light theme.** Both drivers pin
-  `prefers-color-scheme: light` when they connect (#169). Headless Edge
+- **Every suite runs in the light theme.** The driver pins
+  `prefers-color-scheme: light` when it connects (#169). Headless Edge
   otherwise takes the colour scheme from Windows, so on a machine in dark
   mode every suite that reads a colour back failed against the light
   values it was written for. A suite that wants the dark theme sets
@@ -784,8 +776,8 @@ the app.
   registration failures. Don't chase them.
 - **Two `run-tests.ps1` invocations at once (two worktrees, two agents) are
   now safe.** Each invocation mints its own runId and hands it to every
-  `driver.ps1` it spawns via `-RunId`; `driver.ps1` folds that id into its
-  Edge profile directory name (`splitpage-edge-<runId>-<guid8>`), and the
+  `driver.mjs` it spawns via `--run-id`; `driver.mjs` folds that id into its
+  Edge profile directory name (`splitpage-edge-<runId>...-<8 hex digits>`), and the
   leftover-browser sweep in both files matches only
   `*splitpage-edge-<runId>-*` — its own run's orphans, never another run's
   live browser. That used to be a bare `splitpage-edge-*` glob: a second run
@@ -795,36 +787,32 @@ the app.
   exactly like a real failure (02-production and 07-untagged both "failed"
   this way during Phase 3 and both passed clean when re-run alone). Separate
   ports were never enough on their own; the run-id scoping is what actually
-  fixed it. `driver.ps1` run standalone (no `-RunId` given) mints its own, so
+  fixed it. `driver.mjs` run standalone (no `--run-id` given) mints its own, so
   it stays self-contained too. If an aborted suite still turns up, re-run it
   with `-Only` before suspecting the app — that now points at something else,
   since run collisions are ruled out.
 
-- **Orphaned browsers.** `Start-Process` hands back Edge's launcher, which
-  spawns the real browser tree and exits, so killing it alone left a browser
-  behind per suite. Twenty of them piled up over one full run until a later
-  suite's CDP socket timed out on its first command — a suite that passed
-  alone and failed in the full run. Both the driver and the runner now sweep
-  by the `splitpage-edge-*` profile directory (never by process name — that
-  would close the browser you are reading this in). If you see
+- **Orphaned browsers.** Edge's launcher spawns the real browser tree and
+  exits, so killing the process that was started leaves a browser behind per
+  suite. Twenty of them piled up over one full run until a later suite's CDP
+  socket timed out on its first command — a suite that passed alone and failed
+  in the full run. Both the driver and the runner sweep by the
+  `splitpage-edge-*` profile directory (never by process name — that would
+  close the browser you are reading this in). If you see
   `The WebSocket is in an invalid state ('Aborted')` on the *first* command of
   a suite, check for leftovers before suspecting the app.
 
   Each test browser also leaves a name in Windows' global atom table, which
   holds 16,384 until sign-out and breaks copying to the clipboard when full, so
-  both drivers and the runner delete their own browsers' names (`edge-names.ps1`).
+  the driver and the runner delete their own browsers' names (`edge-names.ps1`).
 
-  `driver.mjs` on Windows had the same leak: `browserProc.kill("SIGKILL")`
-  does not reach Edge's real process tree, which kept holding
-  `--remote-debugging-port`. The next run on that `--cdp-port` attached to the
-  OLD browser and every command timed out (`CDP Page.navigate timed out after
-  30000ms`, `FAIL (timeout) document.querySelectorAll('#rows .row').length > 0`).
-  It now does what `driver.ps1` does: after the kill, on win32 only, it stops
-  every `msedge.exe` whose command line contains its own
-  `splitpage-edge-<runId>-<rand>` profile directory, then deletes the
-  directory. On every platform it also checks `--cdp-port` before launching
-  the browser and stops with `ERROR: CDP port <n> is already in use` if
-  anything is listening there, rather than attaching to a stranger. That error
+  A leftover browser keeps holding `--remote-debugging-port`, and a next run
+  that attached to it would time out on every command. So on Windows the driver,
+  after killing what it started, stops every `msedge.exe` whose command line
+  contains its own `splitpage-edge-<runId>-<rand>` profile directory, then
+  deletes the directory. On every platform it also checks `--cdp-port` before
+  launching the browser and stops with `ERROR: CDP port <n> is already in use`
+  if anything is listening there, rather than attaching to a stranger. That error
   means a leftover browser (a driver killed before its cleanup ran, such as by
   Ctrl+C or a closed pipe, can still leave one) or another run on the same
   port: pick another `--cdp-port`, or count the leftovers:

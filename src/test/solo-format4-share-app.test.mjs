@@ -7,7 +7,7 @@ import { makeFakeDesktopBackend } from "../adapters/desktop/fake-desktop.ts";
 import { appActions } from "../bootstrap/wiring/ports/actions.ts";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { openBrollPanel } from "../features/broll/panel.ts";
-import { bootApp, closeApp } from "./_app-boot.mjs";
+import { bootApp, closeApp, until } from "./_app-boot.mjs";
 import { openSolo, splitCell, typeAt } from "./_solo-format4.mjs";
 
 globalThis.SPLITPAGE_COLLAB_UI = true;
@@ -16,15 +16,6 @@ window.Element.prototype.scrollIntoView = () => {};
 localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 await bootApp();
 after(() => { delete globalThis.SPLITPAGE_COLLAB_UI; closeApp(); });
-
-async function until(check) {
-  for (let round = 0; round < 400; round++) {
-    const value = check();
-    if (value) return value;
-    await new Promise(resolve => setTimeout(resolve, 5));
-  }
-  assert.fail("Timed out waiting for " + check);
-}
 
 async function share(t, typeWords) {
   openSolo(t, { title: "Solo", rows: [
@@ -46,10 +37,10 @@ async function share(t, typeWords) {
   const dialog = document.getElementById("share-script-modal");
   t.after(() => dialog.querySelector("[data-share=close]").click());
   const start = dialog.querySelector("[data-share=start]");
-  await until(() => !start.hidden);
+  await until(() => !start.hidden, undefined, 2000);
   const before = JSON.stringify(currentDocument());
   start.click();
-  await until(() => !start.hidden);
+  await until(() => !start.hidden, undefined, 2000);
 
   assert.equal(dialog.querySelector("[role=status]").textContent, "Could not reach the relay. Try again when it’s available.");
   assert.equal(uploads.length, 1);

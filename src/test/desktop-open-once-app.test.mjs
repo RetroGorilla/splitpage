@@ -1,4 +1,4 @@
-import { bootApp, closeApp, rewireRunningApp } from "./_app-boot.mjs";
+import { bootApp, closeApp, rewireRunningApp, untilSettled as until } from "./_app-boot.mjs";
 import { replaceNarration, testOnBothEditors } from "./_m4-solo.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
@@ -40,15 +40,6 @@ async function blankDesktopTab(digit) {
   setHome("none");
   document.querySelectorAll("#toast-host .toast").forEach((el) => el.remove());
   return { fake, id, docId };
-}
-
-async function until(check) {
-  const end = Date.now() + 3000;
-  while (!check()) {
-    if (Date.now() > end) assert.fail("timed out");
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  await new Promise((resolve) => setTimeout(resolve, 50));
 }
 
 async function assertOpenedOnce(docId) {

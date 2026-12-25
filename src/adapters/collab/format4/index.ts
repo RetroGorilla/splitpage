@@ -11,11 +11,9 @@ export {
   formatRange,
   splitBeat,
   joinBeats,
-  assignVisual,
   moveBlocks,
   deleteBeat,
   createHeading,
-  renameHeading,
   removeHeading,
   addGallery,
 } from "./commands.ts";

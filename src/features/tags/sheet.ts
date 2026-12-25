@@ -53,7 +53,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
     scope: () => lastCtx?.scope ?? null
   };
   const inspector: TagSheetInspector = createTagSheetInspector(ports, nav);
-  const inspectorIdentity = { inspectorRecord: inspector.record, inspectorKey: inspector.keyFor, inspectorRemoved: inspector.removed, inspectorClosed: inspector.closed };
+  const inspectorIdentity = { inspectorRecord: inspector.record, inspectorKey: inspector.keyFor, inspectorRemoved: inspector.removed, inspectorClosed: inspector.closed, inspectItem: inspector.inspectItem, refreshInspector: inspector.refresh };
   const boxes: OpenBoxGroup[] = [inspector.boxes];
   const stopReplaced = ports.document.onReplaced(() => {
     while (lifetimes.length) lifetimes.pop()?.dispose();
@@ -170,8 +170,6 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
       },
       hasItem: (key, scope) => scopedHas(opts.pool(), key, scope),
       ...inspectorIdentity,
-      inspectItem: (host, key) => { inspector.inspectItem(host, key); },
-      refreshInspector: (host, key) => { inspector.refresh(host, key); },
       isColsCustom: () => sheet.isCustom(),
       resetCols: () => { sheet.reset(); },
       onExitSelect: () => { sheet.clearSelection(); },
@@ -330,8 +328,6 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
     },
     hasItem: (key, scope) => scopedHas(onSetItems(), key, scope),
     ...inspectorIdentity,
-    inspectItem: (host, key) => { inspector.inspectItem(host, key); },
-    refreshInspector: (host, key) => { inspector.refresh(host, key); }
   };
 
   function beatHtml(row: DocumentRowView, needs: readonly PresentedProductionEntry[], ctx: TagSheetRenderContext): string {
@@ -381,8 +377,6 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
     },
     hasItem: (key, scope) => scopedHas(onSetItems(), key, scope),
     ...inspectorIdentity,
-    inspectItem: (host, key) => { inspector.inspectItem(host, key); },
-    refreshInspector: (host, key) => { inspector.refresh(host, key); }
   };
 
   const overview = createOverviewView(ports, {

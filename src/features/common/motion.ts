@@ -12,6 +12,12 @@ export function whenFaded(target: Element, done: () => void): void {
   void Promise.allSettled(running.map((animation) => animation.finished)).then(done);
 }
 
+export function restartAnimation(el: HTMLElement, name: string): void {
+  el.classList.remove(name);
+  void el.offsetWidth;
+  el.classList.add(name);
+}
+
 export function jumpBehavior(window: Window): ScrollBehavior {
   return prefersReducedMotion(window) ? "instant" : "smooth";
 }

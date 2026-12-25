@@ -1102,7 +1102,6 @@
       "origin": "script"
     }
   ],
-  "shotsByProp": {},
   "readsWroteNothing": true,
   "healed": 0,
   "registryAfterHeal": "unchanged",

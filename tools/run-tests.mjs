@@ -252,6 +252,11 @@ export function runTests({
     printError(`run-tests: --only ${scope} matched no discovered test file in ${sets.join(", ")}`);
     return 2;
   }
+  const unmatched = only.filter((pattern) => !chosen.some((e) => selectFiles(e.selected, [pattern]).length));
+  if (unmatched.length) {
+    printError(`run-tests: --only ${unmatched.map(normalizePattern).join(", ")} matched no discovered test file in ${sets.join(", ")}`);
+    return 2;
+  }
   if (shard && picked === 0) {
     printError(`run-tests: shard ${shard.index}/${shard.total} matched no discovered test file`);
     return 2;
@@ -329,7 +334,9 @@ export function parseArgs(args) {
     else if (a === "--only" || a.startsWith("--only=")) {
       const value = a === "--only" ? args[++i] : a.slice("--only=".length);
       if (!value || value.startsWith("--")) return { error: "--only needs a path or a substring of one" };
-      only.push(value);
+      const paths = value.split(",").filter(Boolean);
+      if (!paths.length) return { error: "--only needs a path or a substring of one" };
+      only.push(...paths);
     } else if (a === "--shard" || a.startsWith("--shard=")) {
       if (shard) return { error: "--shard may only be specified once" };
       const value = a === "--shard" ? args[++i] : a.slice("--shard=".length);
@@ -337,6 +344,7 @@ export function parseArgs(args) {
       shard = match ? { index: Number(match[1]), total: Number(match[2]) } : null;
       if (!validShard(shard)) return { error: "--shard needs an index/total with 1 <= index <= total" };
     } else if (a.startsWith("--")) return { error: `unknown flag ${a}; use --list, --shard <index/total> or --only <path-or-substring>` };
+    else if (only.length && !SETS.includes(a) && a !== "all") only.push(a);
     else named.push(a);
   }
   const unknown = named.filter((a) => !SETS.includes(a) && a !== "all");

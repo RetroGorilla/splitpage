@@ -161,12 +161,10 @@ export function updateWriterFormatState() {
   });
   if (flowWriter) updateWriterSelectionCount();
   const model = flowWriter?.marks();
-  ["bold", "italic", "underline", "strikeThrough", "direction"].forEach(function (cmd) {
+  ["bold", "italic", "underline", "strikeThrough", "direction", "highlight"].forEach(function (cmd) {
     const btn = document.querySelector<HTMLElement>('.writer-bar .wr-fmt[data-cmd="' + cmd + '"]');
     if (btn) btn.classList.toggle("is-active", !!(model && (model as Record<string, unknown>)[cmd]));
   });
-  const hi = document.querySelector<HTMLElement>('.writer-bar .wr-fmt[data-cmd="highlight"]');
-  if (hi) hi.classList.toggle("is-active", !!(model && (model as Record<string, unknown>).highlight));
 }
 
 export function readWriterSize() {

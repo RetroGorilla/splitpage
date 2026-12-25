@@ -12,7 +12,7 @@ import { dataUrlForSync, has, inlineStateImages, recordFor, setBackend } from ".
 import { createHash } from "node:crypto";
 import { mergeStates } from "../../src/bootstrap/wiring/document-merge.ts";
 import { seedCheckPasses } from "../../src/adapters/page/seed-check.ts";
-import { image } from "../../src/test/golden-helpers.mjs";
+import { image, recordingBackend } from "../../src/test/golden-helpers.mjs";
 import { checksumText } from "../../shared/text.ts";
 import { documentLocation } from "../../src/bootstrap/wiring/location-owner.ts";
 import "../../src/test/_location-started.mjs";
@@ -23,16 +23,7 @@ type Doc = Record<string, unknown>;
 type Item = Record<string, unknown>;
 
 const puts: Put[] = [];
-setBackend({
-  name: "recorder",
-  persistent: true,
-  get: () => Promise.resolve(null),
-  put: (sha: string) => {
-    puts.push({ sha, interned: has(sha) });
-    return Promise.resolve();
-  },
-  missing: (shas: string[]) => Promise.resolve(shas.slice())
-});
+setBackend(recordingBackend((sha: string) => { puts.push({ sha, interned: has(sha) }); }));
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
 

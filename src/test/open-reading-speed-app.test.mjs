@@ -1,4 +1,4 @@
-import { bootApp, closeApp, rewireRunningApp } from "./_app-boot.mjs";
+import { bootApp, closeApp, rewireRunningApp, untilSettled as until } from "./_app-boot.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 
@@ -37,15 +37,6 @@ async function desktopWith(name, text) {
   await rewireRunningApp({});
   preferences().setDefaultWpm(SETTINGS_SPEED);
   return { fake, id };
-}
-
-async function until(check) {
-  const end = Date.now() + 3000;
-  while (!check()) {
-    if (Date.now() > end) assert.fail("timed out");
-    await new Promise((resolve) => setTimeout(resolve, 10));
-  }
-  await new Promise((resolve) => setTimeout(resolve, 50));
 }
 
 test("#2118: a .splitpage file with no reading speed, handed over by the desktop shell, opens at the Settings speed and unchanged", async () => {
