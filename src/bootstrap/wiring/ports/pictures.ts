@@ -9,7 +9,13 @@ export const pictureArrivals = {
     return () => { arrivalListeners.delete(listener); };
   },
   announce(): void {
-    for (const listener of arrivalListeners) listener();
+    for (const listener of arrivalListeners) {
+      try {
+        listener();
+      } catch {
+        continue;
+      }
+    }
   }
 };
 

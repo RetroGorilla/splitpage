@@ -16,6 +16,8 @@ import { buildExportDocument } from "../../src/core/document/export-document.ts"
 import { migrateRows } from "../../src/bootstrap/document-ports.ts";
 import { startExportKit } from "../../src/bootstrap/wiring/export-capture.ts";
 import { fileDelivery } from "../../src/bootstrap/wiring/ports/files.ts";
+import { pictureArrivals, pictures } from "../../src/bootstrap/wiring/ports/pictures.ts";
+import { image } from "../../src/test/golden-helpers.mjs";
 import { anchor, open, seed, written } from "../adapters/collab/native/restore-harness.ts";
 import { seedSession } from "../adapters/collab/native/local-store-fixture.ts";
 import { fakeNotices } from "../features/fakes.ts";
@@ -65,6 +67,40 @@ function compareReply(): HistoryWorkerReply {
     hashes: []
   };
 }
+
+test("a picture that version history downloads is announced, past a listener that throws", { timeout: 10_000 }, async t => {
+  const wanted = image("png", 37, 23);
+  class ComparedWorker {
+    onmessage?: (event: { data: HistoryWorkerReply }) => void;
+    postMessage() {
+      const diff = { hasChanges: false, title: { changed: false, text: "V2" }, entries: [] };
+      queueMicrotask(() => this.onmessage?.({ data: { kind: "compared", diff, hashes: [wanted.sha256] } }));
+    }
+    terminate() {}
+  }
+  Reflect.set(globalThis, "SPLITPAGE_HISTORY_WORKER", "/* test worker */");
+  Reflect.set(globalThis, "Worker", ComparedWorker);
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, "Worker");
+    Reflect.deleteProperty(globalThis, "SPLITPAGE_HISTORY_WORKER");
+  });
+  t.mock.method(URL, "createObjectURL", () => "blob:https://splitpage.test/picture");
+  t.mock.method(URL, "revokeObjectURL", () => {});
+  t.mock.method(globalThis, "fetch", async (input: URL | string | Request) =>
+    responseBytes(String(input).endsWith("/pictures/" + wanted.sha256) ? Uint8Array.from(wanted.bytes) : new Uint8Array([1, 2, 3])));
+
+  const lifetime = new AbortController();
+  t.after(() => lifetime.abort());
+  const source = createSharedHistory("https://relay.test", "pictured", lifetime.signal, () => "token", () => true,
+    () => true, async () => new Uint8Array([9]));
+  const heard: boolean[] = [];
+  t.after(pictureArrivals.subscribe(() => { throw new Error("a view that fails to redraw"); }));
+  t.after(pictureArrivals.subscribe(() => { heard.push(pictures.has(wanted.sha256)); }));
+  const version = { id: "2", sequence: 2, at: 2000, names: ["Ada"], kind: "store" as const, name: null };
+  const compared = await source.compare(version, version, lifetime.signal);
+  await compared.loadPictures(lifetime.signal);
+  assert.deepEqual(heard, [true]);
+});
 
 test("Back during an outstanding comparison or need-base fetch lets the next version open despite late completions", async t => {
   document.body.innerHTML = `

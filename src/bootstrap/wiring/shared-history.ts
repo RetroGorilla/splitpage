@@ -12,6 +12,7 @@ import type { SharedHistorySource, SharedHistoryVersion } from "../../features/h
 import { waitDuringLifetime } from "../startup/page-lifetime.ts";
 import { exportDocumentOf } from "./export-capture.ts";
 import { fileDelivery } from "./ports/files.ts";
+import { pictureArrivals } from "./ports/pictures.ts";
 
 const RESTORE_RETRY_MS = 3_000;
 const RESTORE_RETRY_DELAY_MS = 150;
@@ -144,7 +145,7 @@ export function createSharedHistory(origin: string, script: string, lifetime: Ab
     return async (signal: AbortSignal) => {
       const active = connection(signal);
       const pictures = startSharedPictures(sharedPictureHttp(origin, script, token()), blobStore, () => {},
-        undefined, repaintSharedPictures);
+        undefined, () => { repaintSharedPictures(); pictureArrivals.announce(); });
       active.addEventListener("abort", pictures.stop, { once: true });
       try {
         await pictures.prepareExport(hashes);

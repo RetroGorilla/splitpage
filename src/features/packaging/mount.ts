@@ -86,8 +86,9 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
   }
 
   function showArrived(): void {
+    if (disposed) return;
     const found = Array.from(requested).filter(function (sha) { return !!ports.pictures.urlFor(sha); });
-    if (disposed || !found.length) return;
+    if (!found.length) return;
     found.forEach(function (sha) { requested.delete(sha); });
     if (!shown()) { arrivedUnseen = true; return; }
     board.redrawAll();
