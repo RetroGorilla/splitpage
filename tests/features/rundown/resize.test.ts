@@ -7,7 +7,7 @@ import type { ValidatedDocument } from "../../../src/core/document/validated.ts"
 import { paintTargetOverlay, startTarget, targetOverlayParts } from "../../../src/features/rundown/target.ts";
 import { renderRundown, rundownLayout, startRundown } from "../../../src/features/rundown/rundown.ts";
 import { rundownTicks } from "../../../src/features/rundown/ticks.ts";
-import { fakeDocument, fakeEdits, fakeNotices } from "../fakes.ts";
+import { fakeDocument, fakeEdits } from "../fakes.ts";
 import { fakeRundownPorts } from "./support.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 
@@ -46,7 +46,7 @@ function setup(t: TestContext, doc: ValidatedDocument, labelShown = true) {
   t.after(() => { if (original) Object.defineProperty(HTMLElement.prototype, "offsetWidth", original); else Reflect.deleteProperty(HTMLElement.prototype, "offsetWidth"); });
   const source = fakeDocument(doc);
   const owner = startRundown(fakeRundownPorts(source.document));
-  const target = startTarget({ document: source.document, edits: fakeEdits().edits, notices: fakeNotices().notices, documentSetting: () => null });
+  const target = startTarget({ document: source.document, edits: fakeEdits().edits, documentSetting: () => null });
   t.after(() => { target.dispose(); owner.dispose(); });
   const resize = (next: number): void => { width = next; renderRundown(); paintTargetOverlay(); };
   width = 333;

@@ -12,13 +12,6 @@ import type { MarkEditor, MarkToolMemory } from "../common/mark-editor.ts";
 
 type AnnotatorDocument = Pick<DocumentView, "rows">;
 
-interface AnnotatorPortUse extends Omit<GalleryPorts, "document"> {
-  readonly document: {
-    readonly current: (...args: Parameters<GalleryPorts["document"]["current"]>) => AnnotatorDocument | Extract<ReturnType<GalleryPorts["document"]["current"]>, null | undefined>;
-    readonly read: GalleryPorts["document"]["read"];
-  };
-}
-
 interface AnnotatorState {
   rowId: string;
   at: number;
@@ -48,10 +41,10 @@ function ink() { return editor as MarkEditor; }
 export function annotatorOpen() { return !!ed; }
 
 export function openAnnotator(rowId: string, at: number) {
-  if (ed || !(ports as AnnotatorPortUse).document.current()) return false;
-  const idx = (ports as AnnotatorPortUse).document.read(function (doc) { return rowIndexOf(doc, rowId); });
+  if (ed || !(ports as GalleryPorts).document.current()) return false;
+  const idx = (ports as GalleryPorts).document.read(function (doc) { return rowIndexOf(doc, rowId); });
   if (idx === -1) return false;
-  const slot = rowSlots(((ports as AnnotatorPortUse).document.current() as AnnotatorDocument).rows[idx])[at];
+  const slot = rowSlots(((ports as GalleryPorts).document.current() as AnnotatorDocument).rows[idx])[at];
   if (!slot || !slot.ref || slotPoster(slot)) return false;
   const original = slotOriginal(slot);
   const marks = slot.annotation ? normalizeMarks(slot.annotation.marks) : [];
@@ -84,12 +77,12 @@ export function openAnnotator(rowId: string, at: number) {
 function loadOriginal() {
   const sha = (ed as AnnotatorState).original.sha256;
   const mine = ed;
-  (ports as AnnotatorPortUse).pictures.ensureBytes([sha]).then(function (missing) {
+  (ports as GalleryPorts).pictures.ensureBytes([sha]).then(function (missing) {
     if (ed !== mine) return;
-    const url = missing.length ? null : (ports as AnnotatorPortUse).pictures.urlFor(sha);
+    const url = missing.length ? null : (ports as GalleryPorts).pictures.urlFor(sha);
     if (!url) {
       closeAnnotator();
-      (ports as AnnotatorPortUse).notices.show("The original of this picture isn’t available here, so it can’t be annotated right now.", "warn");
+      (ports as GalleryPorts).notices.show("The original of this picture isn’t available here, so it can’t be annotated right now.", "warn");
       return;
     }
     const img = imgEl();
@@ -105,7 +98,7 @@ function loadOriginal() {
       img.onload = img.onerror = null;
       if (ed !== mine) return;
       closeAnnotator();
-      (ports as AnnotatorPortUse).notices.show("This picture couldn’t be opened for annotating.", "warn");
+      (ports as GalleryPorts).notices.show("This picture couldn’t be opened for annotating.", "warn");
     };
     img.src = url;
   });
@@ -130,9 +123,9 @@ export function closeAnnotator() {
 }
 
 function locate() {
-  const idx = (ports as AnnotatorPortUse).document.read(function (doc) { return rowIndexOf(doc, (ed as AnnotatorState).rowId); });
+  const idx = (ports as GalleryPorts).document.read(function (doc) { return rowIndexOf(doc, (ed as AnnotatorState).rowId); });
   if (idx === -1) return -1;
-  const slots = rowSlots(((ports as AnnotatorPortUse).document.current() as AnnotatorDocument).rows[idx]);
+  const slots = rowSlots(((ports as GalleryPorts).document.current() as AnnotatorDocument).rows[idx]);
   const s = slots[(ed as AnnotatorState).at];
   if (s && s.ref && s.ref.sha256 === (ed as AnnotatorState).sha && !slotPoster(s)) return (ed as AnnotatorState).at;
   for (let i = 0; i < slots.length; i++) {
@@ -148,7 +141,7 @@ export function refreshAnnotator() {
 
 function lost() {
   closeAnnotator();
-  (ports as AnnotatorPortUse).notices.show("This picture was changed or removed while you were drawing on it, so your marks weren’t saved.", "warn");
+  (ports as GalleryPorts).notices.show("This picture was changed or removed while you were drawing on it, so your marks weren’t saved.", "warn");
 }
 
 function paintDone(state: { readonly ready: boolean; readonly saving: boolean }) {
@@ -186,20 +179,20 @@ function done() {
   if (locate() === -1) { lost(); return; }
   if (!marks.length) { save(null, marks); return; }
   const mine = ed;
-  const ctx = (ports as AnnotatorPortUse).ownership.capture();
+  const ctx = (ports as GalleryPorts).ownership.capture();
   pen.setSaving(true);
   pen.setStatus("Saving…");
   pen.paint();
   flatten(marks).then(function (rec) {
     if (ed !== mine) return;
     pen.setSaving(false);
-    if (!(ports as AnnotatorPortUse).ownership.stillOwns(ctx)) {
+    if (!(ports as GalleryPorts).ownership.stillOwns(ctx)) {
       closeAnnotator();
-      (ports as AnnotatorPortUse).notices.show("The annotations were not saved because the script changed.", "warn");
+      (ports as GalleryPorts).notices.show("The annotations were not saved because the script changed.", "warn");
       return;
     }
     pen.paint();
-    if (!rec) { (ports as AnnotatorPortUse).notices.show("Could not save the annotated picture — it may be too large for this browser.", "warn"); return; }
+    if (!rec) { (ports as GalleryPorts).notices.show("Could not save the annotated picture — it may be too large for this browser.", "warn"); return; }
     save(rec, marks);
   });
 }
@@ -209,14 +202,14 @@ function save(rec: ImageRef | null, marks: Mark[]) {
   if (at === -1) { lost(); return; }
   const original = (ed as AnnotatorState).original;
   (ed as AnnotatorState).committing = true;
-  const run = (ports as AnnotatorPortUse).cells.editGallery((ed as AnnotatorState).rowId, marks.length ? "Picture annotated" : "Annotations removed", function (row) {
+  const run = (ports as GalleryPorts).cells.editGallery((ed as AnnotatorState).rowId, marks.length ? "Picture annotated" : "Annotations removed", function (row) {
     return annotateGallerySlot(row, at, rec, original, marks);
   });
   if (!ed) return;
   ed.committing = false;
   if (run.held) return;
   if (!run.changed) {
-    (ports as AnnotatorPortUse).notices.show("Could not save the annotations to this picture.", "warn");
+    (ports as GalleryPorts).notices.show("Could not save the annotations to this picture.", "warn");
     return;
   }
   closeAnnotator();
@@ -224,7 +217,7 @@ function save(rec: ImageRef | null, marks: Mark[]) {
 
 function flatten(marks: Mark[]): Promise<ImageRef | null> {
   const img = imgEl();
-  const pictures = (ports as AnnotatorPortUse).pictures;
+  const pictures = (ports as GalleryPorts).pictures;
   const pen = ink();
   return pen.fontsReady().then(function () {
     const w = img.naturalWidth, h = img.naturalHeight;

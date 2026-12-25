@@ -12,7 +12,7 @@ import { boxName, createPausedNotes, holdBox, onScreen, returnBox, typedFrom } f
 import { bindTableColumns } from "../common/table-columns.ts";
 import type { TableColumnController } from "../common/table-columns.ts";
 import type { BrollSheetPorts } from "./ports.ts";
-import { createBrollShotInspector } from "./sheet-inspector.ts";
+import { createBrollShotInspector, isTag } from "./sheet-inspector.ts";
 import type { BrollShotInspector } from "./sheet-inspector.ts";
 import { sheetTableHtml } from "./sheet-table.ts";
 import { createCutsClamp } from "./cuts-clamp.ts";
@@ -22,6 +22,7 @@ import { createTypedDrafts, heldWrite, isHeld, typedOrphansHtml } from "../commo
 import type { TypedDraft, TypedSave, TypedWrite } from "../common/typed-drafts.ts";
 import { inWorkspaceScope, scopeEmptyText } from "../common/workspace-scope.ts";
 import type { WorkspaceScope } from "../common/workspace-scope.ts";
+import { plural } from "../../../shared/text.ts";
 
 export interface BrollSheetRenderContext {
   readonly query: string;
@@ -85,14 +86,6 @@ interface NoteFocus {
 }
 
 type SheetGroup = typeof BROLL_SHEET_GROUPS[number]["id"];
-
-function plural(n: number, one: string, many: string): string {
-  return n + " " + (n === 1 ? one : many);
-}
-
-function isTag<K extends keyof HTMLElementTagNameMap>(el: Element, tag: K): el is HTMLElementTagNameMap[K] {
-  return el.tagName.toLowerCase() === tag;
-}
 
 function emptyHtml(all: readonly BrollEntry[], scope: WorkspaceScope | null | undefined): string {
   const text = scope && all.length ? scopeEmptyText(scope, "shots")
@@ -395,7 +388,7 @@ export function createBrollSheetView(ports: BrollSheetPorts): BrollSheetView {
       const dismiss = target.closest('[data-action="typed-unsaved-dismiss"]');
       if (dismiss) {
         const box = dismiss.getAttribute("data-box") ?? "", record = dismiss.getAttribute("data-record") ?? "";
-        (SHEET_BOXES.includes(box) ? drafts : inspector).dismiss(box, record);
+        (SHEET_BOXES.includes(box) ? drafts : inspector).drop(box, record);
         c.render();
         return;
       }

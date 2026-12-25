@@ -10,7 +10,7 @@ test("draft presentation never writes, hidden editors retain text, and dismissal
   assert.equal(writes, 1);
   assert.deepEqual(drafts.hidden(() => true, () => true), []);
   assert.equal(drafts.draft("notes", "T1"), "Wide");
-  drafts.dismiss("notes", "T1");
+  drafts.drop("notes", "T1");
   assert.deepEqual(drafts.held(), []);
 });
 
@@ -33,7 +33,7 @@ test("a draft is refused from the write that was kept until it is written, taken
   assert.equal(refused(), true);
   for (const end of [
     () => { drafts.submit("name", "T1", "Mug", () => "saved"); }, () => { drafts.revise("name", "T1", "", ""); },
-    () => { drafts.drop("name", "T1"); }, () => { drafts.dismiss("name", "T1"); }, () => { drafts.clear(); }
+    () => { drafts.drop("name", "T1"); }, () => { drafts.clear(); }
   ]) {
     drafts.submit("name", "T1", "Mug", () => "kept");
     end();
@@ -58,7 +58,6 @@ test("every end or change of a draft is told once, with the words that are now h
   tells(() => { drafts.submit("name", "T1", "Mug", () => { drafts.revise("name", "T1", "Mu", ""); return "saved"; }); }, null);
   tells(() => { assert.throws(() => drafts.submit("name", "T1", "Mug", () => { throw new Error("no"); })); }, null);
   tells(() => { drafts.drop("name", "T1"); }, null);
-  tells(() => { drafts.dismiss("name", "T1"); }, null);
 });
 
 test("drafts whose words the script already has end, and the others stay held", () => {

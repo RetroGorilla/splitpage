@@ -9,7 +9,7 @@ import { onboardingActions } from "./wiring/onboarding.ts";
 import { commentsPanelActions, commentsHelpActions, commentsOpenActions } from "./wiring/comments.ts";
 import type { ActionRegistry, ActionSource, Refusal } from "../application/actions.ts";
 import { registerAll } from "../application/actions.ts";
-import { mountShortcuts } from "../features/shortcuts/mount.ts";
+import { bindShortcuts } from "../features/shortcuts/bind-shortcuts.ts";
 import { showRefusal } from "./wiring/save-status.ts";
 import { runMenuCommandsWith } from "../application/desktop/menu-commands.ts";
 import { editorOpenActions } from "../features/gallery/actions.ts";
@@ -63,14 +63,11 @@ export function startActions(registry: ActionRegistry, keyTarget: EventTarget): 
       return registerAll(registry, [...autosaveActions(), ...file.slice(4, 6), ...importActions(), ...fileMenuExportActions().slice(1), ...targetActions(), ...desktopActions()]);
     },
     () => registerAll(registry, scriptZoomActions()),
-    () => {
-      const openers = editorOpenActions(videoFiles.openGallery);
-      return registerAll(registry, [...rundownBeatActions(), ...galleryActions(), ...openers.slice(0, 1), ...commentsOpenActions(), ...tagComposerActions()]);
-    },
+    () => registerAll(registry, [...rundownBeatActions(), ...galleryActions(), ...editorOpenActions(videoFiles.openGallery), ...commentsOpenActions(), ...tagComposerActions()]),
     () => registerAll(registry, rowsActions()),
     () => registerCollaborationActions(registry),
     () => runMenuCommandsWith(nativeMenuRunner(registry, presentRefusal, () => { toggleFileMenu(false); })),
-    () => mountShortcuts({ target: keyTarget, registry })
+    () => bindShortcuts(keyTarget, registry)
   ];
   const disposers: (() => void)[] = [];
   const undo = (): void => {

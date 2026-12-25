@@ -19,13 +19,14 @@ import { fromHtml } from "../bootstrap/richtext.ts";
 import { mergeCells } from "../core/merge/cells.ts";
 import { spokenText, toDocxRuns, toMarkdown, toPlainText } from "../core/text/projections.ts";
 import { toHtml } from "../core/text/html.ts";
-import { healTagRegistry, tagsInField } from "../features/tags/production-tags.ts";
+import { healTagRegistry } from "../features/tags/production-tags.ts";
 
 import { removeTag, renameTag } from "../application/commands/production-actions.ts";
 import { runDocumentEdit, sessionStamps, readSession, currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { renameRewrites, retagRewrites as planRetagRewrites, retagMentions as countRetagMentions } from "../application/commands/tag-rewrites.ts";
 
 const retagText = portText;
+const { tagsInField } = productionReaders;
 const retagRewrites = (tags, toName) => planRetagRewrites(retagText, tags, toName);
 const tagRenames = (tag, toName) => renameRewrites(retagText, tag, toName);
 const retagMentions = (doc, tags) => countRetagMentions(retagText, doc, tags);

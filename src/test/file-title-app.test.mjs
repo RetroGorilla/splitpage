@@ -38,10 +38,8 @@ test("first save names the live title and shared tag, stays clean, and undoes as
   assert.equal(unsavedChanges(), false);
   assert.equal(soloUndo.sizes().undo, before + 1);
   assert.equal(document.getElementById("doc-title").value, "Headset ad");
-  for (const id of ["doc-version"]) {
-    assert.equal(document.getElementById(id)?.textContent, "v3");
-    assert.equal(document.getElementById(id)?.hidden, false);
-  }
+  assert.equal(document.getElementById("doc-version")?.textContent, "v3");
+  assert.equal(document.getElementById("doc-version")?.hidden, false);
   const home = currentHome();
   soloUndo.undo();
   assert.equal(currentDocument().title, "Untitled Script");

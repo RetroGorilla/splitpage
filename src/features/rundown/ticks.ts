@@ -12,7 +12,7 @@ const LABEL_MIN_GAP_PX = 56;
 const TICK_MIN_GAP_PX = 6;
 const LABEL_ROOM_PX = 34;
 
-function tenth(v: number): number { return Math.round(v * 10) / 10; }
+export function tenth(v: number): number { return Math.round(v * 10) / 10; }
 
 function tickStepFits(step: TickStep, pxPerSecond: number): boolean {
   return step[1] * pxPerSecond >= LABEL_MIN_GAP_PX && step[0] * pxPerSecond >= TICK_MIN_GAP_PX;

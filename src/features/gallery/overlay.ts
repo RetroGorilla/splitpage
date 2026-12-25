@@ -3,7 +3,7 @@ import { rowIndexOf } from "../../core/document/rows.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { cssAttr } from "../common/dom.ts";
 import { localFileLabel, LOCAL_FILE_BROWSER_GUIDANCE, sharedMediaLink, slotPoster } from "../common/gallery.ts";
-import { formatVideoLength } from "../../../shared/text.ts";
+import { formatVideoLength, plural } from "../../../shared/text.ts";
 import { embeddableVideo } from "../../../shared/video-embed.ts";
 
 import type { UndoHold } from "../../application/editing/undo-control.ts";
@@ -17,13 +17,6 @@ import type { DocumentView } from "../../application/session/document-session.ts
 import type { SharedMediaOperation } from "../../../shared/shared-media.d.ts";
 
 type OverlayDocument = Pick<DocumentView, "rows">;
-interface OverlayPortUse extends Omit<GalleryOverlayPorts, "document"> {
-  readonly document: {
-    readonly current: (...args: Parameters<GalleryOverlayPorts["document"]["current"]>) => OverlayDocument | Extract<ReturnType<GalleryOverlayPorts["document"]["current"]>, null | undefined>;
-    readonly read: GalleryOverlayPorts["document"]["read"];
-    readonly numbering: GalleryOverlayPorts["document"]["numbering"];
-  };
-}
 interface GalleryView {
   rowId: string;
   sel: number;
@@ -63,8 +56,8 @@ function itemKey(slot: Slot): string {
 function modal() { return document.getElementById("gallery-modal") as HTMLElement; }
 
 function rowOf(rowId: string | null) {
-  const idx = (ports as OverlayPortUse).document.read(function (doc) { return rowIndexOf(doc, rowId); });
-  return idx === -1 ? null : { row: ((ports as OverlayPortUse).document.current() as OverlayDocument).rows[idx], index: idx };
+  const idx = (ports as GalleryOverlayPorts).document.read(function (doc) { return rowIndexOf(doc, rowId); });
+  return idx === -1 ? null : { row: ((ports as GalleryOverlayPorts).document.current() as OverlayDocument).rows[idx], index: idx };
 }
 
 function shownSlots(slots: Slot[]) {
@@ -85,7 +78,7 @@ export function openGalleryOverlay(rowId: string | null, slot?: number, videosOn
   (document.getElementById("gallery-body") as HTMLElement).innerHTML = painted = paintedSummary = "";
   setShown(modal(), true);
   hold?.release();
-  hold = (ports as OverlayPortUse).undo.hold();
+  hold = (ports as GalleryOverlayPorts).undo.hold();
   paint();
   const picked = modal().querySelector<HTMLElement>(".scene-gallery-grid-tile.is-selected");
   if (picked) picked.focus({ preventScroll: true });
@@ -139,8 +132,6 @@ function shownAtOrBefore(shown: readonly number[], sel: number): number {
   return at;
 }
 
-function plural(n: number, one: string) { return n + " " + one + (n === 1 ? "" : "s"); }
-
 function paint(followSelection = false) {
   const active = view as GalleryView;
   const got = rowOf(active.rowId);
@@ -159,7 +150,7 @@ function paint(followSelection = false) {
   let videos = 0;
   slots.forEach(function (s) { videos += s.links.length; });
 
-  const beat = (ports as OverlayPortUse).document.numbering().beats[(view as GalleryView).rowId]?.full ?? "";
+  const beat = (ports as GalleryOverlayPorts).document.numbering().beats[(view as GalleryView).rowId]?.full ?? "";
   const limitNotice = galleryLimitNotice(beat, slots);
   (document.getElementById("gallery-title") as HTMLElement).textContent = "Beat " + beat + " · Visual";
   const summary = [];
@@ -193,7 +184,7 @@ function paint(followSelection = false) {
   if (playing) {
     inner = playerHtml(poster as VideoLink, play as GalleryPlay, slot);
   } else {
-    inner = (ports as OverlayPortUse).render.slotPictureHtml(slot) +
+    inner = (ports as GalleryOverlayPorts).render.slotPictureHtml(slot) +
       (poster && !still && !(play && (play.note || play.can)) ? '<svg class="scene-gallery-preview-none" aria-hidden="true"><use href="#i-camera"/></svg>' : '') +
       '<span class="scene-gallery-position">' + (pos + 1) + ' / ' + shown.length + '</span>' +
       (poster ? '<span class="scene-gallery-kind"><svg aria-hidden="true"><use href="#i-play"/></svg>' +
@@ -226,12 +217,12 @@ function paint(followSelection = false) {
   const caption = slot.links.length
     ? slot.links.map(function (l) {
         if (sharedFile(l)) return sharedFileHtml(l);
-        return '<div class="scene-gallery-line"><span class="scene-gallery-host">' + escapeHtml((ports as OverlayPortUse).video.hostLabel(l)) + '</span>' +
+        return '<div class="scene-gallery-line"><span class="scene-gallery-host">' + escapeHtml((ports as GalleryOverlayPorts).video.hostLabel(l)) + '</span>' +
           '<button type="button" class="scene-gallery-link' + (l.href ? '' : ' is-file') + '" data-gact="link" data-key="' +
           escapeHtml(videoLinkKey(l)) + '" title="' + escapeHtml(l.href || l.name) + '">' + escapeHtml(videoLinkLabel(l)) + '</button></div>';
       }).join("")
     : '<div class="scene-gallery-line is-name">' + escapeHtml(slot.name || (poster ? "" : "Picture " + (sel + 1))) + '</div>';
-  const retry = poster && !still && !galleryAtAddLimit(slots) && (ports as OverlayPortUse).video.canFetchThumbnail(poster.href) && (ports as OverlayPortUse).video.thumbnailsAllowed()
+  const retry = poster && !still && !galleryAtAddLimit(slots) && (ports as GalleryOverlayPorts).video.canFetchThumbnail(poster.href) && (ports as GalleryOverlayPorts).video.thumbnailsAllowed()
     ? '<button type="button" class="btn-outline" data-gact="retry-thumb" data-key="' + escapeHtml(videoLinkKey(poster)) + '"' +
       ((view as GalleryView).fetching === videoLinkKey(poster) ? ' disabled aria-busy="true"' : '') + '>Retry thumbnail</button>'
     : '';
@@ -242,7 +233,7 @@ function paint(followSelection = false) {
   const fixed = fixedGalleryCover(slots[0]);
   const buttons =
     (openLink && !sharedFile(openLink) ? openButtonHtml(openLink) : '') +
-    (slot.links.some(link => sharedFile(link) && sharedMediaLink(link)) && (ports as OverlayPortUse).sharedMedia.request()
+    (slot.links.some(link => sharedFile(link) && sharedMediaLink(link)) && (ports as GalleryOverlayPorts).sharedMedia.request()
       ? '<button type="button" class="btn-outline" data-gact="media-folder">Choose media folder…</button>' : '') + retry + annotate +
     '<button type="button" class="btn-outline" data-gact="cover"' + (sel === 0 || fixed ? ' disabled' : '') + '>' + COVER_ICON + 'Make cover</button>' +
     '<button type="button" class="scene-gallery-remove" data-gact="remove">Remove</button>';
@@ -260,7 +251,7 @@ function paint(followSelection = false) {
       '" data-gact="pick" data-slot="' + i + '" draggable="' + !!(i || !fixed) + '"' +
       ' aria-label="' + escapeHtml((p ? "Video " : "Picture ") + (i + 1) + (p ? ": " + videoLinkLabel(p) : (s as Slot).name ? ": " + (s as Slot).name : "")) + '"' +
       (i === sel ? ' aria-current="true"' : '') + '>' +
-      (ports as OverlayPortUse).render.slotPictureHtml(s) + (p ? (ports as OverlayPortUse).render.badgeHtml(false) : '') + '<span class="scene-gallery-num">' + (i + 1) + '</span></button></li>';
+      (ports as GalleryOverlayPorts).render.slotPictureHtml(s) + (p ? (ports as GalleryOverlayPorts).render.badgeHtml(false) : '') + '<span class="scene-gallery-num">' + (i + 1) + '</span></button></li>';
     if (!(view as GalleryView).videos && n > 4 && k === 2) {
       grid += '<li class="scene-gallery-divider" aria-hidden="true"><span>behind</span> ' +
         '<span class="scene-gallery-divider-count">+' + (n - 3) + '</span></li>';
@@ -301,7 +292,7 @@ function sharedFile(link: VideoLink): boolean {
 
 function sharedFileHtml(link: VideoLink): string {
   const label = escapeHtml(localFileLabel(link));
-  const request = (ports as OverlayPortUse).sharedMedia.request();
+  const request = (ports as GalleryOverlayPorts).sharedMedia.request();
   const status = !request ? LOCAL_FILE_BROWSER_GUIDANCE
     : sharedMediaLink(link) ? '<span data-media-status>Checking this device…</span>' : " — local file details unavailable.";
   return '<div class="scene-gallery-line is-local-file"><span>' + label + '</span>' + status + '</div>';
@@ -369,7 +360,7 @@ const PEN_ICON = '<svg aria-hidden="true"><use href="#i-pen"/></svg>';
 
 function openButtonHtml(l: VideoLink) {
   const title = l.href
-    ? "Opens " + videoLinkLabel(l) + ((ports as OverlayPortUse).desktop() ? " in your web browser" : " in a new tab")
+    ? "Opens " + videoLinkLabel(l) + ((ports as GalleryOverlayPorts).desktop() ? " in your web browser" : " in a new tab")
     : "Plays " + l.name + " in your computer’s video player (desktop app)";
   return '<button type="button" class="btn-outline" data-gact="open" data-key="' + escapeHtml(videoLinkKey(l)) +
     '" title="' + escapeHtml(title) + '">' + OPEN_ICON + (l.href ? "Open link" : "Open file") + '</button>';
@@ -390,11 +381,11 @@ function playState(poster: VideoLink | null | undefined, slot: Slot): GalleryPla
   if (poster.href) {
     const v = embeddableVideo(poster);
     if (!v) return null;
-    const why = (view as GalleryView).refused === key ? "The player couldn’t load here." : (ports as OverlayPortUse).video.embedRefusal(v);
+    const why = (view as GalleryView).refused === key ? "The player couldn’t load here." : (ports as GalleryOverlayPorts).video.embedRefusal(v);
     return why ? { note: why } : { can: true, embed: v };
   }
   if (sharedFile(poster)) return null;
-  if ((ports as OverlayPortUse).sessionVideos.has(poster, clipScope(slot))) return { can: true, file: true };
+  if ((ports as GalleryOverlayPorts).sessionVideos.has(poster, clipScope(slot))) return { can: true, file: true };
   return { note: "Only this video’s name is kept, so it can’t play here. Drop the file on this beat again to play it." };
 }
 
@@ -412,11 +403,11 @@ function playButtonHtml(poster: VideoLink, play: GalleryPlay) {
 
 function playerHtml(poster: VideoLink, play: GalleryPlay, slot: Slot) {
   if (play.file) {
-    const url = (ports as OverlayPortUse).sessionVideos.url(poster, clipScope(slot));
+    const url = (ports as GalleryOverlayPorts).sessionVideos.url(poster, clipScope(slot));
     return url ? '<video class="scene-gallery-player" src="' + escapeHtml(url) + '" controls autoplay playsinline></video>'
       : noteHtml(poster, "This video couldn’t be read here.");
   }
-  const p = (ports as OverlayPortUse).video.playerSrc(play.embed);
+  const p = (ports as GalleryOverlayPorts).video.playerSrc(play.embed);
   if (!p) return noteHtml(poster, "The player couldn’t load here.");
   return '<iframe class="scene-gallery-player" src="' + escapeHtml(p.src) + '" data-src="' + escapeHtml(p.real) + '"' +
     ' title="' + escapeHtml(hostName(play) + " player: " + videoLinkLabel(poster)) + '"' +
@@ -455,17 +446,17 @@ function retryThumbnail() {
   const poster = slot && slotPoster(slot as Slot);
   if (!poster || !poster.href) return;
   const key = videoLinkKey(poster);
-  const ctx = (ports as OverlayPortUse).ownership.capture();
+  const ctx = (ports as GalleryOverlayPorts).ownership.capture();
   (view as GalleryView).fetching = key;
   paint();
-  (ports as OverlayPortUse).video.fetchThumbnail(poster.href).then(function (rec) {
+  (ports as GalleryOverlayPorts).video.fetchThumbnail(poster.href).then(function (rec) {
     if (view && (view as GalleryView).fetching === key) (view as GalleryView).fetching = null;
-    if (!(ports as OverlayPortUse).ownership.stillOwns(ctx)) {
+    if (!(ports as GalleryOverlayPorts).ownership.stillOwns(ctx)) {
       if (view) refreshGalleryOverlay();
       return;
     }
-    const run = rec && rowOf(rowId) ? (ports as OverlayPortUse).cells.editGallery(rowId, "Thumbnail added", function (row) { return setVideoThumbnail(row, key, rec); }) : null;
-    if (!run?.held && !run?.changed && !hasThumbnail(rowId, key)) (ports as OverlayPortUse).notices.show("Could not get this video’s thumbnail — you may be offline, or the video is private or gone.", "warn");
+    const run = rec && rowOf(rowId) ? (ports as GalleryOverlayPorts).cells.editGallery(rowId, "Thumbnail added", function (row) { return setVideoThumbnail(row, key, rec); }) : null;
+    if (!run?.held && !run?.changed && !hasThumbnail(rowId, key)) (ports as GalleryOverlayPorts).notices.show("Could not get this video’s thumbnail — you may be offline, or the video is private or gone.", "warn");
     if (view && (view as GalleryView).rowId === rowId) refreshGalleryOverlay();
   });
 }
@@ -481,18 +472,18 @@ function revealPicked(grid: Element | null) {
 }
 
 export function announceGalleryEdit(msg: string, before: unknown) {
-  const entry = (ports as OverlayPortUse).undo.last();
-  (ports as OverlayPortUse).undo.breakCoalescing();
-  if (!entry || entry === before) (ports as OverlayPortUse).notices.show(msg, "ok");
+  const entry = (ports as GalleryOverlayPorts).undo.last();
+  (ports as GalleryOverlayPorts).undo.breakCoalescing();
+  if (!entry || entry === before) (ports as GalleryOverlayPorts).notices.show(msg, "ok");
   else offerGalleryUndo(msg, entry);
 }
 
 export function offerGalleryUndo(msg: string, entry: unknown) {
   const edited = view ? { rowId: view.rowId, sel: view.sel } : null;
-  (ports as OverlayPortUse).notices.showAction(msg, "ok", "Undo", function () {
-    const undone = (ports as OverlayPortUse).undo.last() === entry;
-    if (undone) (ports as OverlayPortUse).undo.undo();
-    else (ports as OverlayPortUse).notices.show("Something else has changed since — Ctrl+Z undoes one step at a time.", "warn");
+  (ports as GalleryOverlayPorts).notices.showAction(msg, "ok", "Undo", function () {
+    const undone = (ports as GalleryOverlayPorts).undo.last() === entry;
+    if (undone) (ports as GalleryOverlayPorts).undo.undo();
+    else (ports as GalleryOverlayPorts).notices.show("Something else has changed since — Ctrl+Z undoes one step at a time.", "warn");
     focusAfterToast(undone ? edited : null);
   });
 }
@@ -529,7 +520,7 @@ function moveTo(from: number, to: number) {
   if (from === to) return;
   const rowId = (view as GalleryView).rowId;
   const slot = rowSlots(rowOf(rowId)?.row)[from];
-  if (slot && (ports as OverlayPortUse).cells.editGallery(rowId, "Moved to " + (to + 1), function (row) { return moveGallerySlot(row, from, to); }).changed) {
+  if (slot && (ports as GalleryOverlayPorts).cells.editGallery(rowId, "Moved to " + (to + 1), function (row) { return moveGallerySlot(row, from, to); }).changed) {
     (view as GalleryView).selectedKey = itemKey(slot);
     refreshGalleryOverlay();
   }
@@ -539,7 +530,7 @@ function makeCover() {
   const { rowId, selectedKey } = view as GalleryView;
   const from = rowSlots(rowOf(rowId)?.row).findIndex(slot => itemKey(slot) === selectedKey);
   if (from <= 0) return;
-  if ((ports as OverlayPortUse).cells.editGallery(rowId, "Made the cover", function (row) { return moveGallerySlot(row, from, 0); }).changed) {
+  if ((ports as GalleryOverlayPorts).cells.editGallery(rowId, "Made the cover", function (row) { return moveGallerySlot(row, from, 0); }).changed) {
     refreshGalleryOverlay();
   }
 }
@@ -551,7 +542,7 @@ function removeSelected() {
   const slot = slots[at];
   if (!slot) { refreshGalleryOverlay(); return; }
   const what = slotPoster(slot) ? "Video" : "Picture";
-  if ((ports as OverlayPortUse).cells.editGallery(rowId, what + " removed", function (row) { return removeGallerySlot(row, at); }).held) return;
+  if ((ports as GalleryOverlayPorts).cells.editGallery(rowId, what + " removed", function (row) { return removeGallerySlot(row, at); }).held) return;
   if (view) {
     const slots = rowSlots(rowOf(rowId)?.row);
     const neighbour = slots[shownAtOrBefore(shownSlots(slots), Math.max(0, at - 1))];
@@ -568,10 +559,10 @@ function removeAnnotations() {
   const slot = slots[at];
   if (!slot || !slot.annotation) { refreshGalleryOverlay(); return; }
   const original = slot.annotation.imageRef;
-  const run = (ports as OverlayPortUse).cells.editGallery(rowId, "Annotations removed", function (row) { return annotateGallerySlot(row, at, null, original, []); });
+  const run = (ports as GalleryOverlayPorts).cells.editGallery(rowId, "Annotations removed", function (row) { return annotateGallerySlot(row, at, null, original, []); });
   if (run.held) return;
   if (!run.changed) {
-    (ports as OverlayPortUse).notices.show("Could not go back to the original — the gallery already shows that picture.", "warn");
+    (ports as GalleryOverlayPorts).notices.show("Could not go back to the original — the gallery already shows that picture.", "warn");
     refreshGalleryOverlay();
     return;
   }
@@ -594,7 +585,7 @@ function onClick(e: MouseEvent) {
   else if (act === "pick") pick(Number(el.getAttribute("data-slot")));
   else if (act === "cover") makeCover();
   else if (act === "remove") removeSelected();
-  else if (act === "annotate") (ports as OverlayPortUse).actions.invoke("annotate-picture", "button", { rowId: (view as GalleryView).rowId, slot: (view as GalleryView).sel });
+  else if (act === "annotate") (ports as GalleryOverlayPorts).actions.invoke("annotate-picture", "button", { rowId: (view as GalleryView).rowId, slot: (view as GalleryView).sel });
   else if (act === "unannotate") removeAnnotations();
   else if (act === "all") { (view as GalleryView).videos = false; paint(); }
   else if (act === "play") startPlaying();
@@ -602,8 +593,8 @@ function onClick(e: MouseEvent) {
   else if (act === "retry-thumb") retryThumbnail();
   else if (act === "media-open" || act === "media-locate" || act === "media-folder")
     void useSharedMedia(act === "media-open" ? "open" : act === "media-locate" ? "locate" : "folder", el.getAttribute("data-key"));
-  else if (act === "open" || act === "link") (ports as OverlayPortUse).actions.invoke("open-picture-link", "button", { rowId: (view as GalleryView).rowId, slot: (view as GalleryView).sel, key: el.getAttribute("data-key") });
-  else if (act === "add") (ports as OverlayPortUse).pickPicture((view as GalleryView).rowId);
+  else if (act === "open" || act === "link") (ports as GalleryOverlayPorts).actions.invoke("open-picture-link", "button", { rowId: (view as GalleryView).rowId, slot: (view as GalleryView).sel, key: el.getAttribute("data-key") });
+  else if (act === "add") (ports as GalleryOverlayPorts).pickPicture((view as GalleryView).rowId);
 }
 
 function onKeydown(e: KeyboardEvent) {
@@ -712,7 +703,7 @@ export function startGalleryOverlay(given: GalleryOverlayPorts): GalleryOverlayM
       const slots = rowSlots(got.row);
       return { slots, shown: shownSlots(slots), selected: view.sel };
     },
-    pictureHtml: (slot) => (ports as OverlayPortUse).render.slotPictureHtml(slot),
+    pictureHtml: (slot) => (ports as GalleryOverlayPorts).render.slotPictureHtml(slot),
     select: (slotIndex) => {
       (view as GalleryView).sel = slotIndex;
       paint();
@@ -730,7 +721,7 @@ export function startGalleryOverlay(given: GalleryOverlayPorts): GalleryOverlayM
     (view as GalleryView).playing = null;
     paint();
   });
-  offs.push((ports as OverlayPortUse).changes.onChange(function (change) {
+  offs.push((ports as GalleryOverlayPorts).changes.onChange(function (change) {
     if (change.name === "videoThumbs") refreshGalleryOverlay();
   }, { elsewhere: false }));
   return owner;

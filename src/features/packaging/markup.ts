@@ -1,6 +1,5 @@
-import { THUMBNAIL_NOTE_MAX, layerKey, layerShown } from "../../core/document/packaging.ts";
+import { THUMBNAIL_NOTE_MAX, layerKey } from "../../core/document/packaging.ts";
 import type { PackagingThumbnail } from "../../core/document/packaging.ts";
-import type { Mark } from "../../core/document/gallery.ts";
 import { createMarkEditor, drawMarks } from "../common/mark-editor.ts";
 import type { MarkEditor, MarkToolMemory } from "../common/mark-editor.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
@@ -8,6 +7,7 @@ import { boxName, showStored, startTyping, touched } from "../common/open-boxes.
 import { markupWindow } from "./markup-window.ts";
 import { forgetNote, noteToSave, unwrittenNote } from "../common/same-box.ts";
 import { letterFor } from "./parts.ts";
+import { shownLayers } from "./board.ts";
 import type { PackagingContext } from "./parts.ts";
 
 export interface PackagingMarkup {
@@ -31,17 +31,6 @@ interface MarkupSession {
 }
 
 const ARM_MS = 2800;
-
-function others(thumb: PackagingThumbnail, mine: string): { readonly names: string[]; readonly marks: Mark[] } {
-  const names: string[] = [], marks: Mark[] = [];
-  Object.keys(thumb.layers).forEach(function (key) {
-    const layer = thumb.layers[key];
-    if (!layer || key === mine || !layerShown(thumb, key)) return;
-    names.push(layer.by);
-    marks.push(...layer.marks);
-  });
-  return { names, marks };
-}
 
 export function markupBoxes(markup: () => PackagingMarkup | null): OpenBoxGroup {
   const names = (): string[] => {
@@ -82,7 +71,7 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     if (!draw) return;
     draw.clearRect(0, 0, under.width, under.height);
     if (!thumb || !ed) return;
-    drawMarks(draw, others(thumb, layerKey(ed.person)).marks, under.width, under.height, ink.fontFamily());
+    drawMarks(draw, shownLayers(thumb, layerKey(ed.person)).marks, under.width, under.height, ink.fontFamily());
   }
 
   function layout(): void {
@@ -143,7 +132,7 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     const heading = "Mark up thumbnail " + letter;
     if (title.textContent !== heading) title.textContent = heading;
     img.alt = thumb.name || "Thumbnail " + letter;
-    const names = others(thumb, layerKey(person)).names;
+    const names = shownLayers(thumb, layerKey(person)).names;
     const byline = names.length ? "Also showing marks by " + names.join(", ") + "." : "";
     if (othersLine.textContent !== byline) othersLine.textContent = byline;
     othersLine.hidden = !names.length;

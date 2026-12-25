@@ -12,34 +12,24 @@ export interface WriterRoutes {
   readonly dispose: () => void;
 }
 
-type Realm = Window & typeof globalThis;
-type Listener = (e: Event) => void;
-
 export function mountWriterRoutes(mount: WriterRoutesMount): WriterRoutes {
   const ports = mount.ports;
-  const realm = mount.window as Realm;
+  const realm = mount.window as Window & typeof globalThis;
   let open = true;
 
-  function closest(e: Event, selector: string): Element | null {
-    const target = e.target;
-    return target instanceof realm.Element ? target.closest(selector) : null;
-  }
-
   function onBarClick(e: Event): void {
-    const fmt = closest(e, ".wr-fmt");
-    if (fmt) { ports.format(fmt); return; }
+    const target = e.target;
+    const fmt = target instanceof realm.Element ? target.closest(".wr-fmt") : null;
+    if (fmt) ports.format(fmt);
   }
 
-  const bindings: ReadonlyArray<readonly [EventTarget, string, Listener, boolean]> = [
-    [mount.bar, "click", onBarClick, false]
-  ];
-  bindings.forEach(([target, type, fn, capture]) => { target.addEventListener(type, fn, capture); });
+  mount.bar.addEventListener("click", onBarClick);
 
   return {
     dispose(): void {
       if (!open) return;
       open = false;
-      bindings.forEach(([target, type, fn, capture]) => { target.removeEventListener(type, fn, capture); });
+      mount.bar.removeEventListener("click", onBarClick);
     }
   };
 }

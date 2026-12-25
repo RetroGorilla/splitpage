@@ -1,15 +1,6 @@
-import type { ActionDefinition, Availability } from "../../application/actions.ts";
+import type { ActionDefinition } from "../../application/actions.ts";
 import type { WriterActionPorts } from "./ports.ts";
 import { availableUnless, everyOverlayBut } from "../../application/screen.ts";
-
-function shownButton(id: string): boolean {
-  const button = document.getElementById(id);
-  return button !== null && !button.hidden;
-}
-
-function withButton(id: string, availability: Availability): Availability {
-  return shownButton(id) ? availability : { ...availability, visible: false };
-}
 
 export function writerActions(owner: () => { readonly openWriter: (keepMark?: number) => void } | null, ports: WriterActionPorts): ActionDefinition[] {
   const definitions: ActionDefinition[] = [
@@ -22,7 +13,8 @@ export function writerActions(owner: () => { readonly openWriter: (keepMark?: nu
       availability: () => {
         const screen = availableUnless(["loading", ...everyOverlayBut("writer")], ports.screen());
         const mounted = owner() ? screen : { ...screen, enabled: false };
-        return withButton("btn-write", mounted);
+        const button = document.getElementById("btn-write");
+        return button !== null && !button.hidden ? mounted : { ...mounted, visible: false };
       },
       run: () => { owner()?.openWriter(); }
     }

@@ -1,4 +1,4 @@
-import { element } from "./parts.ts";
+import { element, icon } from "./parts.ts";
 
 const TOOLS: readonly [string, string, string, string][] = [
   ["pen", "i-pen", "Pen", "P"],
@@ -6,15 +6,6 @@ const TOOLS: readonly [string, string, string, string][] = [
   ["text", "i-text", "Text", "T"],
   ["eraser", "i-eraser", "Eraser", "E"]
 ];
-
-function svgUse(document: Document, id: string): SVGSVGElement {
-  const svg = document.createElementNS("http://www.w3.org/2000/svg", "svg");
-  svg.setAttribute("aria-hidden", "true");
-  const use = document.createElementNS("http://www.w3.org/2000/svg", "use");
-  use.setAttribute("href", "#" + id);
-  svg.append(use);
-  return svg;
-}
 
 function toolButton(document: Document, act: string, label: string, extra: Record<string, string>, content: Node | string): HTMLButtonElement {
   const button = element(document, "button", "annotate-btn");
@@ -47,7 +38,7 @@ export function markupWindow(document: Document) {
   const tools = element(document, "div", "annotate-tools");
   const toolGroup = group(document, "Tool");
   TOOLS.forEach(function ([tool, iconId, label, key]) {
-    const b = toolButton(document, "tool", label, { "data-tool": tool, "aria-pressed": tool === "pen" ? "true" : "false", "aria-keyshortcuts": key }, svgUse(document, iconId));
+    const b = toolButton(document, "tool", label, { "data-tool": tool, "aria-pressed": tool === "pen" ? "true" : "false", "aria-keyshortcuts": key }, icon(document, iconId, ""));
     b.title = label + " (" + key + ")";
     toolGroup.append(b);
   });
@@ -60,8 +51,8 @@ export function markupWindow(document: Document) {
   });
   const history = group(document, "History");
   history.append(
-    toolButton(document, "undo", "Undo", {}, svgUse(document, "i-undo")),
-    toolButton(document, "redo", "Redo", {}, svgUse(document, "i-redo")),
+    toolButton(document, "undo", "Undo", {}, icon(document, "i-undo", "")),
+    toolButton(document, "redo", "Redo", {}, icon(document, "i-redo", "")),
     toolButton(document, "clear", "Take every mark of yours away", {}, "Clear all"));
   history.lastElementChild?.classList.add("annotate-clear");
   tools.append(toolGroup, swatches, sizes, history);

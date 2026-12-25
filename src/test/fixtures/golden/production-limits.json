@@ -327,44 +327,6 @@
       ]
     }
   ],
-  "brollStatuses": [
-    "unshot",
-    "shot"
-  ],
-  "brollStatus": [
-    {
-      "id": "unshot",
-      "brollStatus": "unshot"
-    },
-    {
-      "id": "shot",
-      "brollStatus": "shot"
-    },
-    {
-      "id": "Shot",
-      "brollStatus": null
-    },
-    {
-      "id": "",
-      "brollStatus": null
-    },
-    {
-      "id": null,
-      "brollStatus": null
-    },
-    {
-      "id": "(undefined)",
-      "brollStatus": null
-    },
-    {
-      "id": "bogus",
-      "brollStatus": null
-    },
-    {
-      "id": "constructor",
-      "brollStatus": null
-    }
-  ],
   "brollLimits": {
     "BROLL_NAME_MAX": 200,
     "BROLL_TEXT_MAX": 2000,

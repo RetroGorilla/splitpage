@@ -1,6 +1,6 @@
 import type { FileMenuDropdownPorts, FileMenuDropdownMount } from "./ports.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
-import { IS_MAC, keyChipWords, keyChipsHtml } from "../common/key-chips.ts";
+import { IS_MAC, keyChipsHtml } from "../common/key-chips.ts";
 import { savedStatusText, savedWhenText } from "../../../shared/clock.ts";
 import { sharedSaveStatus } from "../../application/save/status.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
@@ -442,7 +442,6 @@ function wireMenu(holdTestHook: Parameters<typeof exposeTestHook>[2]) {
     return {
       cardView: fileCardView,
       timeAgo: timeAgo,
-      keyChipWords: keyChipWords,
       navigable: function () { return navigableItems().map(function (b) { return b.getAttribute("data-file-action") || b.getAttribute("data-submenu") || b.getAttribute("data-recent-id") || ""; }); }
     };
   }, holdTestHook);
