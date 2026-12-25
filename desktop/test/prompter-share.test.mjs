@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import http from "node:http";
 import net from "node:net";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { cleanUp } from "./support.mjs";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -19,7 +20,7 @@ const STATIC = {
 const FILES = { "index.html": "<!doctype html><title>app</title>", "icon.svg": "<svg/>", "sw.js": "// worker" };
 
 const shares = [];
-after(() => { for (const share of shares) share.closeAll(); });
+cleanUp(() => { for (const share of shares) share.closeAll(); });
 
 function makeShare(extra) {
   const share = createPrompterShare(Object.assign({

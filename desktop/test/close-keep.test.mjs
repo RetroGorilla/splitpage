@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { EventEmitter } from "node:events";
 import { fileURLToPath } from "node:url";
+import { cleanUp } from "./support.mjs";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -14,7 +15,7 @@ const { createCloseQuit } = require(path.join(here, "..", "close-quit.ts"));
 const { filesLanding, writeFileEntry } = require(path.join(here, "..", "file-service.ts"));
 const { openWhileQuitting } = require(path.join(here, "..", "update-release.ts"));
 
-after(() => fs.rmSync(dir, { recursive: true, force: true }));
+cleanUp(() => fs.rmSync(dir, { recursive: true, force: true }));
 
 const dir = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-close-keep-"));
 const file = path.join(dir, "script.splitpage");

@@ -1,9 +1,10 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import { spawn } from "node:child_process";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { cleanUp } from "./support.mjs";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -11,7 +12,7 @@ const { createVoiceHelper, parseHelperLine, parseMicrophonesLine } = require(pat
 const FAKE = path.join(here, "fake-voice-helper.mjs");
 
 const helpers = [];
-after(() => { for (const helper of helpers) helper.stopAll(); });
+cleanUp(() => { for (const helper of helpers) helper.stopAll(); });
 
 function makeHelper(mode, extra) {
   const events = [];

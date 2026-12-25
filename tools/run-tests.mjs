@@ -69,6 +69,8 @@ export const GROUPS = [
     name: "desktop",
     set: "desktop",
     runner: "script",
+    // why: node:test waits for ever on a promise that never settles; the slowest desktop test takes about 12 s.
+    flags: ["--test-timeout=60000"],
     matches: (p) => /^desktop\/(?:test\/)?[^/]+\.test\.mjs$/.test(p),
     requiredWhen: () => true
   },
@@ -177,10 +179,11 @@ function runGroup(entry, { repo, node, print, spawn, concurrency }) {
   }
   let executed = 0;
   let ok = true;
+  const flags = group.flags ?? [];
   for (const file of files) {
-    print(`\n[${group.name}] node ${file}`);
+    print(`\n[${group.name}] node ${[...flags, file].join(" ")}`);
     const started = Date.now();
-    const r = spawn(node, [file], { cwd: repo, stdio: "inherit" });
+    const r = spawn(node, [...flags, file], { cwd: repo, stdio: "inherit" });
     print(`FILE_TIMING ${JSON.stringify([file, Date.now() - started])}`);
     executed++;
     if (r.status !== 0) { ok = false; print(`[${group.name}] ${file} exited ${r.status ?? r.signal ?? r.error?.message}`); }

@@ -1,11 +1,12 @@
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
+import { test } from "node:test";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath, pathToFileURL } from "node:url";
+import { cleanUp } from "./support.mjs";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -13,7 +14,7 @@ const {
   filesToOpenFrom, pathKey, createFileKeys, createFileRegistry, readFileEntry, toBuffer, atomicWrite, writeFileEntry
 } = require(path.join(here, "..", "file-service.ts"));
 
-after(() => fs.rmSync(root, { recursive: true, force: true }));
+cleanUp(() => fs.rmSync(root, { recursive: true, force: true }));
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-file-service-"));
 

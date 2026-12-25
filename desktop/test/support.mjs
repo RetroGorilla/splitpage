@@ -1,9 +1,17 @@
 import assert from "node:assert/strict";
+import { after } from "node:test";
 import fs from "node:fs";
 import path from "node:path";
 import zlib from "node:zlib";
 
 export const NO_SYMLINKS = "  (file symlinks need a privilege this account lacks; the link case runs where they don't)";
+
+// why: run as a script, a test file prints a failed top-level after() and still exits 0.
+export function cleanUp(fn) {
+  after(async () => {
+    try { await fn(); } catch (e) { process.exitCode = 1; throw e; }
+  });
+}
 
 export function gate() {
   let open = () => {};
