@@ -9,6 +9,7 @@ import type { FlowDoc, FlowPorts, FlowRange, FlowPos, FlowClipboardSlice, FlowOu
 import type { Marks, MarkName, Run } from "../../../src/core/text/runs.ts";
 import { cellLength } from "../../../src/core/text/runs.ts";
 import { toHtml } from "../../../src/core/text/html.ts";
+import { normalizeScenes } from "../../../src/core/document/scenes.ts";
 import { findInCell } from "../../../src/core/text/search.ts";
 import { createFlowLoadRuntime } from "./load.ts";
 import { beatOffsets, galleryCase, referenceCase, seededDocument, typingCase } from "./operation-cases.ts";
@@ -51,7 +52,7 @@ function runRange(input: RangeOperationCase, ports: FlowPorts): FlowOutcome {
     case "insertBeats": return flow.insertBeats(doc, pos, input.clip.rows, ports);
     case "sentenceParagraphs": {
       const rows = flow.sentenceParagraphs(doc, ports);
-      return { rows: rows.slice(), sections: flow.normalizedSections(doc.sections), removedComments: [], selection: range, ...(rows.ops ? { ops: rows.ops } : {}) };
+      return { rows: rows.slice(), sections: normalizeScenes(doc.sections), removedComments: [], selection: range, ...(rows.ops ? { ops: rows.ops } : {}) };
     }
   }
 }

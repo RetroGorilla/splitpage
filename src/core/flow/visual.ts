@@ -1,7 +1,8 @@
 import { describeFlow } from "./operations.ts";
 import { cellLength } from "../text/runs.ts";
 import { toHtml } from "../text/html.ts";
-import { isCollapsed, normalizedSections, selectionToOwnBeat, withinOneBeat } from "./flow.ts";
+import { normalizeScenes } from "../document/scenes.ts";
+import { isCollapsed, selectionToOwnBeat, withinOneBeat } from "./flow.ts";
 import type { FlowDoc, FlowOutcome, FlowPorts, FlowRange } from "./flow.ts";
 
 export function setVisualForRange(doc: FlowDoc, range: FlowRange, html: string, ports: FlowPorts): FlowOutcome {
@@ -19,5 +20,5 @@ export function setVisualForRange(doc: FlowDoc, range: FlowRange, html: string, 
     if (original && toHtml(cell) !== toHtml(piece)) ports.trace.replace(rowId, cell, 0, cellLength(cell), piece, "visualText");
   }
   const rows = (isolated?.rows ?? doc.rows).map(row => row.id === rowId ? { ...row, visualText: html } : row);
-  return isolated ? { ...isolated, rows } : { rows, sections: normalizedSections(doc.sections), removedComments: [], selection: selected };
+  return isolated ? { ...isolated, rows } : { rows, sections: normalizeScenes(doc.sections), removedComments: [], selection: selected };
 }

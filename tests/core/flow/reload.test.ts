@@ -91,7 +91,7 @@ test("reload stability: all 18 flow transformations retain complete documents th
   };
   assert.equal(Object.keys(operations).length, 18);
   const readers = ["beatPos", "headingPos", "caretAt", "flowOf", "startsParagraph", "comparePos", "orderedRange", "isCollapsed", "withinOneBeat",
-    "isPendingHeading", "logicalText", "findInFlow", "normalizedSections", "stepFrom"];
+    "isPendingHeading", "logicalText", "findInFlow", "stepFrom"];
   assert.deepEqual(Object.keys(flow).filter(name => typeof flow[name as keyof typeof flow] === "function").sort(), Object.keys(operations).concat(readers, ["copyFlowRange", "pasteFlowRange"]).sort());
   const applied = new Set<string>();
   for (const [name, run] of Object.entries(operations)) {

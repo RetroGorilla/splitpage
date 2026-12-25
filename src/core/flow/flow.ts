@@ -914,10 +914,6 @@ export function replaceMatch(doc: FlowDoc, range: FlowRange, text: string, ports
   return edit(doc, rows, caretAt(beatPos(from.rowId, from.offset + text.length)));
 }
 
-export function normalizedSections(value: unknown): readonly DocumentScene[] | undefined {
-  return normalizeScenes(value);
-}
-
 export function stepFrom(doc: FlowDoc, rowId: string, forward: boolean, ports: FlowPorts): FlowPos | null {
   const index = indexOfRow(doc, rowId);
   const shape = { rows: doc.rows, sections: doc.sections };
@@ -1044,7 +1040,7 @@ export function selectionToOwnBeat(doc: FlowDoc, range: FlowRange, ports: FlowPo
 
 export function sentenceParagraphs(doc: FlowDoc, ports: FlowPorts): readonly FlowRow[] & { readonly ops?: readonly SharedOperation[] } {
   if (ports.operations) {
-    const described = describeFlow(doc, ports, traced => ({ rows: sentenceParagraphs(doc, traced), sections: normalizedSections(doc.sections), ops: [] as readonly SharedOperation[] }));
+    const described = describeFlow(doc, ports, traced => ({ rows: sentenceParagraphs(doc, traced), sections: normalizeScenes(doc.sections), ops: [] as readonly SharedOperation[] }));
     return Object.assign(described.rows.slice(), { ops: described.ops });
   }
   if (doc.rows.some(row => row.paragraphStart)) return doc.rows;
