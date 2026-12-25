@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { mountComposition } from "../../../src/features/editing/composition.ts";
 import type { CompositionCell, CompositionOwner } from "../../../src/features/editing/composition.ts";
 import { jsdomWindow } from "./jsdom.mjs";
+import { recordListeners } from "../fakes.ts";
 
 interface Mark { readonly n: number; readonly cell: string }
 
@@ -62,15 +63,6 @@ function input(inputType: string): Event {
   return e;
 }
 
-function counted(target: EventTarget) {
-  const tally = { added: 0, removed: 0 };
-  const add = target.addEventListener.bind(target);
-  const remove = target.removeEventListener.bind(target);
-  target.addEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, opts?: boolean | AddEventListenerOptions) => { tally.added++; add(type, fn, opts); };
-  target.removeEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, opts?: boolean | EventListenerOptions) => { tally.removed++; remove(type, fn, opts); };
-  return tally;
-}
-
 function mount(h: ReturnType<typeof harness>, roots: EventTarget[]): CompositionOwner {
   return mountComposition<Mark>({ roots: roots, ports: h.ports });
 }
@@ -119,12 +111,12 @@ test("an end outside a script cell, or in another cell than the start, drops not
 test("dispose and reopen while a composition is held: the old mount drops nothing, and the new one has exactly one listener of each", () => {
   const h = harness();
   const el = root();
-  const tally = counted(el);
+  const tally = recordListeners([el]);
   const first = mount(h, [el]);
-  assert.equal(tally.added, 3);
+  assert.equal(tally.added.length, 3);
   compose(cell(el, "r1"), "compositionstart");
   first.dispose();
-  assert.equal(tally.removed, 3);
+  assert.equal(tally.removed.length, 3);
   assert.equal(first.composing(), false);
   const second = mount(h, [el]);
   compose(cell(el, "r1"), "compositionend", "");
@@ -133,7 +125,7 @@ test("dispose and reopen while a composition is held: the old mount drops nothin
   compose(cell(el, "r1"), "compositionend", "x");
   assert.deepEqual(h.drops, [{ mark: 2, cancelled: false }], "one handler: one drop per end");
   first.dispose();
-  assert.equal(tally.removed, 3, "a second dispose removes nothing");
+  assert.equal(tally.removed.length, 3, "a second dispose removes nothing");
   second.dispose();
   el.remove();
 });

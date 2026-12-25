@@ -61,7 +61,7 @@ For native solo opening and replacement, see [`solo-format4-lifecycle-app.test.m
 | Transaction kinds | `TransactionKind`: `edit`, `replay`, `amend`, `disk`, `reload`, `recovery`, `adopt`, `remote`; `replay` and `amend` advance generation and run effects without recording undo. `remote` is a change another person made to a shared document; this session never publishes it |
 | Capability | Whether an edit is allowed, and separately whether commenting is, asked of the `CapabilityPort` before a command plans |
 | Change sets | `ChangeSet`: what a transaction touched, published as a `SessionChange` |
-| Selectors | `read(select)` hands a function the live document typed as a deep-readonly `DocumentView`, or `null`; the type is compile-time only. The selector functions themselves (`sceneAt`, `sceneStatus`, `cellHtml`, `bothScenesHaveVisual`) live in the command modules, not in `document-session.ts` as the milestone's layout says |
+| Selectors | `read(select)` hands a function the live document typed as a deep-readonly `DocumentView`, or `null`; the type is compile-time only. The selector functions themselves (`sceneAt`, `sceneStatus`, `bothScenesHaveVisual`) live in the command modules, not in `document-session.ts` as the milestone's layout says |
 
 It does not own these yet:
 

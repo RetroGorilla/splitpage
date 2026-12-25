@@ -4,6 +4,7 @@ import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { createHeldFetch, createHeldImageDecode } from "./_m4-matrix.mjs";
+import { click, watch } from "./_cell-dom.mjs";
 
 window.Element.prototype.scrollBy = function () {};
 window.Element.prototype.scrollIntoView = function () {};
@@ -69,11 +70,6 @@ function thumbnailFetch() {
   return held;
 }
 
-function click(el) {
-  assert.ok(el, "the control is on the page");
-  el.dispatchEvent(new window.MouseEvent("click", { bubbles: true, cancelable: true, detail: 1 }));
-}
-
 function key(target, k) {
   const e = new window.KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true });
   target.dispatchEvent(e);
@@ -82,12 +78,6 @@ function key(target, k) {
 
 async function drained() {
   for (let i = 0; i < 10; i++) await settle();
-}
-
-function watch() {
-  const seen = [];
-  const stop = liveSession().subscribe((c) => seen.push(c));
-  return { seen, stop };
 }
 
 beforeEach(() => { clock += 10_000; });

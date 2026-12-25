@@ -19,8 +19,7 @@
 
 open
 
-eval (function(){window.F = window.__splitpageFormats; window.D = window.__desktopTest; window.H = window.__historyTest; window.did = function(tag){ return 'd' + (tag + tag + tag + tag + tag + tag + tag + tag + tag + tag + tag + tag + tag + tag + tag + tag).slice(0, 32); }; return !!(F && D && H && F.openFile && H.resetForTest);})()
-expect true
+expect (function(){window.F = window.__splitpageFormats; window.D = window.__desktopTest; window.H = window.__historyTest; window.did = function(tag){ return 'd' + (tag + tag + tag + tag + tag + tag + tag + tag + tag + tag + tag + tag + tag + tag + tag + tag).slice(0, 32); }; return !!(F && D && H && F.openFile && H.resetForTest);})()
 
 # openFixture(id, title): serialize the CURRENT document under a chosen id
 # and title, then reopen it as a .splitpage project — the home becomes a
@@ -391,9 +390,9 @@ eval (function(){window.__skNow = window.__skRaw.map(function(m, i){ return m.la
 expect window.__skNow === '47:sk-now-0,48:sk-now-1,49:sk-now-2'
 
 # =============================================================================
-# eviction order with large (~200KB) data: URI-shaped content, under a
-# 1.5MB cap: the Older bucket goes first, then the least-recently-opened
-# document, and a document's newest snapshot is never touched.
+# eviction order with large (~200KB) data: URI-shaped content, under a cap
+# why: the cap is set from the stored size, so the last capture has to free the whole Older bucket and then
+# some of the least recently opened document; a document's newest snapshot is never touched
 # =============================================================================
 eval (function(){window.__bigChunk = 'data:image/png;base64,' + new Array(14000).join('AB'); return window.__bigChunk.length;})()
 eval (async function(){ await H.resetForTest(); H.setCapOverride(1500000); var legacy = [{id:'leg1', at:new Date(1000).toISOString(), label:'Legacy 1', by:'X', state:{rows:[{id:'r1', audioText: window.__bigChunk}], title:'Legacy'}}, {id:'leg2', at:new Date(2000).toISOString(), label:'Legacy 2', by:'X', state:{rows:[{id:'r1', audioText: window.__bigChunk}], title:'Legacy'}}]; localStorage.setItem('splitpage-snapshots', JSON.stringify(legacy)); await H.migrate(); return true; })()
@@ -403,21 +402,15 @@ expect window.__evOlderBefore.count === 2
 eval (async function(){ H.setNow(1000000); window.__evA = await openFixture(did('cf'), 'Ev Doc A'); F.fixture(doc=>{doc.rows[0].audioText = window.__bigChunk;}); await pushForeign('evA-1.txt'); F.fixture(doc=>{doc.rows[0].audioText = window.__bigChunk;}); await pushForeign('evA-2.txt'); await H.idle(); return true; })()
 eval (async function(){ H.setNow(2000000); window.__evB = await openFixture(did('d0'), 'Ev Doc B'); F.fixture(doc=>{doc.rows[0].audioText = window.__bigChunk;}); await pushForeign('evB-1.txt'); F.fixture(doc=>{doc.rows[0].audioText = window.__bigChunk;}); await pushForeign('evB-2.txt'); await H.idle(); return true; })()
 eval (async function(){ window.__evRawA1 = await H.listRaw(__evA); window.__evRawB1 = await H.listRaw(__evB); window.__evOlderMid = await H.docRecord('older'); return [window.__evRawA1.length, window.__evRawB1.length, window.__evOlderMid.count]; })()
+eval (async function(){ var idx = await H.rawIndex(); window.__evBytes = Object.keys(idx).reduce(function(sum, k){ return sum + idx[k].snapshots.reduce(function(n, s){ return n + s.sizeBytes; }, 0); }, 0); return H.setCapOverride(window.__evBytes - 14000); })()
 eval (async function(){ H.setNow(3000000); F.fixture(doc=>{doc.rows[0].audioText = window.__bigChunk + window.__bigChunk;}); await pushForeign('evB-3.txt'); await H.idle(); return true; })()
 eval (async function(){ window.__evOlderAfter = await H.docRecord('older'); window.__evRawA2 = await H.listRaw(__evA); window.__evRawB2 = await H.listRaw(__evB); return [window.__evOlderAfter ? window.__evOlderAfter.count : 0, window.__evRawA2.length, window.__evRawB2.length]; })()
+expect (window.__evOlderAfter ? window.__evOlderAfter.count : 0) === 0
+expect window.__evRawA2.length < window.__evRawA1.length
+expect window.__evRawB2.length === window.__evRawB1.length + 1
 expect window.__evRawA2[window.__evRawA2.length - 1].label.indexOf('evA-2.txt') !== -1
 expect window.__evRawB2[window.__evRawB2.length - 1].label.indexOf('evB-3.txt') !== -1
 eval (function(){H.setCapOverride(null); H.setNow(null); return true;})()
-
-# =============================================================================
-# planHistoryEviction's own fixtures (a)-(g) used to sit here, driven through
-# window.__historyTest.planEviction even though the planner is pure and needs
-# no backend at all. They are src/test/history-eviction.test.mjs now (#67).
-# The hook is gone too (#76): it only survived for desktop/test/smoke.mjs's
-# caseHistoryPlannerTwin, which held main.js's line-for-line copy of the
-# planner against the renderer's. There is one copy now — shared/history-
-# policy.js, which both builds import — so there is nothing left to compare.
-# =============================================================================
 
 # =============================================================================
 # two same-origin instances (a hidden iframe) racing 20+20 puts on the same

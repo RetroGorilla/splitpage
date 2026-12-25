@@ -17,6 +17,24 @@ const MODAL = '<div id="gallery-modal" hidden><h2 id="gallery-title"></h2><p id=
 
 const standaloneMedia: GalleryOverlayPorts["sharedMedia"] = { active: () => false, request: () => null };
 
+function basePorts(doc: ReturnType<typeof migrateRows>, video: Partial<GalleryOverlayPorts["video"]> = {}): GalleryOverlayPorts {
+  return {
+    document: fakeDocument(doc).document,
+    notices: fakeNotices().notices,
+    ownership: fakeOwnership().ownership,
+    cells: { editGallery: () => ({ changed: true, held: false }) },
+    undo: { hold: () => ({ allows: () => false, release: () => {} }), breakCoalescing: () => {}, last: () => null, undo: () => {} },
+    actions: fakeActions().actions,
+    changes: fakePreferenceChanges().changes,
+    pickPicture: () => {},
+    render: { slotPictureHtml: () => "", badgeHtml: () => "" },
+    video: { embedRefusal: () => "", playerSrc: () => null, thumbnailsAllowed: () => false, canFetchThumbnail: () => false, fetchThumbnail: () => Promise.resolve(null), hostLabel: () => "Link", ...video },
+    sessionVideos: { has: () => false, url: () => null },
+    sharedMedia: standaloneMedia,
+    desktop: () => false
+  };
+}
+
 function setup(desktop = false, sharedMedia = standaloneMedia, links: unknown[] = [{ href: "https://example.com/clip", poster: true }]) {
   document.body.innerHTML = MODAL;
   const doc = migrateRows({ title: "Gallery", rows: [{ id: "r1", visualText: "", audioText: "", imageLinks: links }] }, fakeMigration().ports);
@@ -24,17 +42,10 @@ function setup(desktop = false, sharedMedia = standaloneMedia, links: unknown[] 
   const edits: string[] = [];
   const picked: string[] = [];
   const ports: GalleryOverlayPorts = {
-    document: fakeDocument(doc).document,
-    notices: fakeNotices().notices,
-    ownership: fakeOwnership().ownership,
+    ...basePorts(doc),
     cells: { editGallery: (rowId, label) => { edits.push(rowId + ": " + label); return { changed: true, held: false }; } },
-    undo: { hold: () => ({ allows: () => false, release: () => {} }), breakCoalescing: () => {}, last: () => null, undo: () => {} },
-    actions: fakeActions().actions,
     changes: changes.changes,
     pickPicture: (rowId) => { picked.push(rowId); },
-    render: { slotPictureHtml: () => "", badgeHtml: () => "" },
-    video: { embedRefusal: () => "", playerSrc: () => null, thumbnailsAllowed: () => false, canFetchThumbnail: () => false, fetchThumbnail: () => Promise.resolve(null), hostLabel: () => "Link" },
-    sessionVideos: { has: () => false, url: () => null },
     sharedMedia,
     desktop: () => desktop
   };
@@ -123,19 +134,9 @@ function retrySetup(fetchThumbnail: (href: string) => Promise<ImageRef | null>, 
   const doc = migrateRows({ title: "Gallery", rows: [{ id: "r1", visualText: "", audioText: "", ...row }] }, fakeMigration({ [PICTURE.sha256]: PICTURE }).ports);
   const notes = fakeNotices();
   const ports: GalleryOverlayPorts = {
-    document: fakeDocument(doc).document,
+    ...basePorts(doc, { thumbnailsAllowed: () => true, canFetchThumbnail: () => canFetch, fetchThumbnail, hostLabel: () => "YouTube" }),
     notices: notes.notices,
-    ownership: fakeOwnership().ownership,
-    cells: { editGallery: (rowId, _label, edit) => { const row = doc.rows.find((r) => r.id === rowId); return { changed: !!row && !!edit(row), held: false }; } },
-    undo: { hold: () => ({ allows: () => false, release: () => {} }), breakCoalescing: () => {}, last: () => null, undo: () => {} },
-    actions: fakeActions().actions,
-    changes: fakePreferenceChanges().changes,
-    pickPicture: () => {},
-    render: { slotPictureHtml: () => "", badgeHtml: () => "" },
-    video: { embedRefusal: () => "", playerSrc: () => null, thumbnailsAllowed: () => true, canFetchThumbnail: () => canFetch, fetchThumbnail, hostLabel: () => "YouTube" },
-    sessionVideos: { has: () => false, url: () => null },
-    sharedMedia: standaloneMedia,
-    desktop: () => false
+    cells: { editGallery: (rowId, _label, edit) => { const row = doc.rows.find((r) => r.id === rowId); return { changed: !!row && !!edit(row), held: false }; } }
   };
   return { owner: mountOverlay(ports), doc, shown: notes.shown };
 }
@@ -236,19 +237,9 @@ function heldSetup(row: Record<string, unknown>) {
   const notes = fakeNotices();
   const edits: string[] = [];
   const ports: GalleryOverlayPorts = {
-    document: fakeDocument(doc).document,
+    ...basePorts(doc, { thumbnailsAllowed: () => true, canFetchThumbnail: () => true, fetchThumbnail: () => Promise.resolve(PICTURE), hostLabel: () => "YouTube" }),
     notices: notes.notices,
-    ownership: fakeOwnership().ownership,
-    cells: { editGallery: (rowId, label) => { edits.push(rowId + ": " + label); return { changed: false, held: true }; } },
-    undo: { hold: () => ({ allows: () => false, release: () => {} }), breakCoalescing: () => {}, last: () => null, undo: () => {} },
-    actions: fakeActions().actions,
-    changes: fakePreferenceChanges().changes,
-    pickPicture: () => {},
-    render: { slotPictureHtml: () => "", badgeHtml: () => "" },
-    video: { embedRefusal: () => "", playerSrc: () => null, thumbnailsAllowed: () => true, canFetchThumbnail: () => true, fetchThumbnail: () => Promise.resolve(PICTURE), hostLabel: () => "YouTube" },
-    sessionVideos: { has: () => false, url: () => null },
-    sharedMedia: standaloneMedia,
-    desktop: () => false
+    cells: { editGallery: (rowId, label) => { edits.push(rowId + ": " + label); return { changed: false, held: true }; } }
   };
   return { owner: mountOverlay(ports), shown: notes.shown, edits };
 }
@@ -334,23 +325,12 @@ function mixedSetup() {
   const row = doc.rows[0] as unknown as Record<string, unknown>;
   const edits: string[] = [];
   const ports: GalleryOverlayPorts = {
-    document: fakeDocument(doc).document,
-    notices: fakeNotices().notices,
-    ownership: fakeOwnership().ownership,
+    ...basePorts(doc, { canFetchThumbnail: () => true, hostLabel: () => "Vimeo" }),
     cells: { editGallery: (_rowId, label, edit) => {
       const changed = !!edit(row as unknown as Parameters<typeof edit>[0]);
       if (changed) edits.push(label);
       return { changed, held: false };
-    } },
-    undo: { hold: () => ({ allows: () => false, release: () => {} }), breakCoalescing: () => {}, last: () => null, undo: () => {} },
-    actions: fakeActions().actions,
-    changes: fakePreferenceChanges().changes,
-    pickPicture: () => {},
-    render: { slotPictureHtml: () => "", badgeHtml: () => "" },
-    video: { embedRefusal: () => "", playerSrc: () => null, thumbnailsAllowed: () => false, canFetchThumbnail: () => true, fetchThumbnail: () => Promise.resolve(null), hostLabel: () => "Vimeo" },
-    sessionVideos: { has: () => false, url: () => null },
-    sharedMedia: standaloneMedia,
-    desktop: () => false
+    } }
   };
   return { owner: mountOverlay(ports), row, edits };
 }
@@ -447,9 +427,8 @@ function undoableSetup(videosOnly = false) {
   const entries: { readonly before: string }[] = [];
   const notes = fakeNotices();
   const ports: GalleryOverlayPorts = {
-    document: fakeDocument(doc).document,
+    ...basePorts(doc, { canFetchThumbnail: () => true, hostLabel: () => "Vimeo" }),
     notices: notes.notices,
-    ownership: fakeOwnership().ownership,
     cells: { editGallery: (_rowId, label, edit) => {
       const before = entries[entries.length - 1];
       const saved = JSON.stringify(row);
@@ -463,15 +442,7 @@ function undoableSetup(videosOnly = false) {
       if (!entry) return;
       for (const key of Object.keys(row)) Reflect.deleteProperty(row, key);
       Object.assign(row, JSON.parse(entry.before));
-    } },
-    actions: fakeActions().actions,
-    changes: fakePreferenceChanges().changes,
-    pickPicture: () => {},
-    render: { slotPictureHtml: () => "", badgeHtml: () => "" },
-    video: { embedRefusal: () => "", playerSrc: () => null, thumbnailsAllowed: () => false, canFetchThumbnail: () => true, fetchThumbnail: () => Promise.resolve(null), hostLabel: () => "Vimeo" },
-    sessionVideos: { has: () => false, url: () => null },
-    sharedMedia: standaloneMedia,
-    desktop: () => false
+    } }
   };
   const owner = mountOverlay(ports);
   openGalleryOverlay("r1", videosOnly ? 2 : 0, videosOnly);
@@ -539,24 +510,14 @@ function annotatedSetup(refreshOnEdit = false) {
   const notes = fakeNotices();
   const edits: string[] = [];
   const ports: GalleryOverlayPorts = {
-    document: fakeDocument(doc).document,
+    ...basePorts(doc),
     notices: notes.notices,
-    ownership: fakeOwnership().ownership,
     cells: { editGallery: (_rowId, label, edit) => {
       const changed = !!edit(row as unknown as Parameters<typeof edit>[0]);
       if (changed) edits.push(label);
       if (changed && refreshOnEdit) refreshGalleryOverlay();
       return { changed, held: false };
-    } },
-    undo: { hold: () => ({ allows: () => false, release: () => {} }), breakCoalescing: () => {}, last: () => null, undo: () => {} },
-    actions: fakeActions().actions,
-    changes: fakePreferenceChanges().changes,
-    pickPicture: () => {},
-    render: { slotPictureHtml: () => "", badgeHtml: () => "" },
-    video: { embedRefusal: () => "", playerSrc: () => null, thumbnailsAllowed: () => false, canFetchThumbnail: () => false, fetchThumbnail: () => Promise.resolve(null), hostLabel: () => "Link" },
-    sessionVideos: { has: () => false, url: () => null },
-    sharedMedia: standaloneMedia,
-    desktop: () => false
+    } }
   };
   return { owner: mountOverlay(ports), row, edits, shown: notes.shown };
 }
@@ -653,19 +614,9 @@ function pictureSetup(sharedMedia = standaloneMedia, links: unknown[] = []) {
   const doc = migrateRows({ title: "Gallery", rows: [{ id: "r1", visualText: "", audioText: "", ...pictures }] },
   fakeMigration(Object.fromEntries(big.map((p) => [p.sha256, p]))).ports);
   const ports: GalleryOverlayPorts = {
-    document: fakeDocument(doc).document,
-    notices: fakeNotices().notices,
-    ownership: fakeOwnership().ownership,
-    cells: { editGallery: () => ({ changed: true, held: false }) },
-    undo: { hold: () => ({ allows: () => false, release: () => {} }), breakCoalescing: () => {}, last: () => null, undo: () => {} },
-    actions: fakeActions().actions,
-    changes: fakePreferenceChanges().changes,
-    pickPicture: () => {},
+    ...basePorts(doc),
     render: { slotPictureHtml: (slot) => slot.ref ? '<img data-sha="' + slot.ref.sha256 + '">' : "", badgeHtml: () => "" },
-    video: { embedRefusal: () => "", playerSrc: () => null, thumbnailsAllowed: () => false, canFetchThumbnail: () => false, fetchThumbnail: () => Promise.resolve(null), hostLabel: () => "Link" },
-    sessionVideos: { has: () => false, url: () => null },
-    sharedMedia,
-    desktop: () => false
+    sharedMedia
   };
   return { owner: mountOverlay(ports), row: doc.rows[0] as unknown as Record<string, unknown> };
 }

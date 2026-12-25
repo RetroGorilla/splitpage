@@ -48,9 +48,10 @@ function toItem(input: HTMLInputElement, name: string): void {
   assert.equal(sample(), name, "Up reaches " + name);
 }
 
-function view(items: readonly TagFieldItem[], req: TagFieldRequest) {
+function view(items: readonly TagFieldItem[], req: TagFieldRequest, lastCat?: TagFieldItem["cat"]) {
   win.document.body.innerHTML = "";
   const fake = fakeTagFieldPorts(items);
+  if (lastCat) fake.ports.memory.lastCat = lastCat;
   const handle = openTagField(win.document, fake.ports, req);
   assert.ok(handle);
   const input = handle.element.querySelector(".tag-field-input") as HTMLInputElement;
@@ -1390,18 +1391,6 @@ function markOf(el: Element | null): { icon: string | null; label: string; wrap:
   return { icon, label, wrap, dot: !!el?.querySelector(".tag-cat-dot") };
 }
 
-function openWith(items: readonly TagFieldItem[], req: TagFieldRequest, lastCat: TagFieldItem["cat"]) {
-  win.document.body.innerHTML = "";
-  const fake = fakeTagFieldPorts(items);
-  fake.ports.memory.lastCat = lastCat;
-  const handle = openTagField(win.document, fake.ports, req);
-  assert.ok(handle);
-  const input = handle.element.querySelector(".tag-field-input") as HTMLInputElement;
-  const rows = () => Array.from(handle.element.querySelectorAll<HTMLElement>(".tag-field-row"));
-  const on = () => rows().find(row => row.classList.contains("is-on"));
-  return { ...fake, handle, input, rows, on };
-}
-
 test("one list: matching items first, then a New heading and one row per category, Prop to Gear", options, () => {
   const v = view(MUGS, request("mugs"));
   type(v.input, "mug");
@@ -1416,13 +1405,13 @@ test("one list: matching items first, then a New heading and one row per categor
 });
 
 test("with no exact match the highlight starts on the category row used last", options, () => {
-  const v = openWith([{ cat: "cast", name: "light stand operator", mentions: 1 }], request("light stand"), "gear");
-  assert.equal(rowKey(v.on() as Element), "new gear");
-  assert.equal(v.input.getAttribute("aria-activedescendant"), (v.on() as HTMLElement).id);
+  const v = view([{ cat: "cast", name: "light stand operator", mentions: 1 }], request("light stand"), "gear");
+  assert.equal(rowKey(v.rows()[v.on()] as Element), "new gear");
+  assert.equal(v.input.getAttribute("aria-activedescendant"), (v.rows()[v.on()] as HTMLElement).id);
   press(v.input, "Enter");
   assert.deepEqual(v.applied, [{ pick: { cat: "gear", name: "light stand" }, all: false }]);
-  const exact = openWith([{ cat: "gear", name: "Light stand", mentions: 1 }], request("light stand"), "prop");
-  assert.equal(rowKey(exact.on() as Element), "Light stand", "an exact name wins over the last category");
+  const exact = view([{ cat: "gear", name: "Light stand", mentions: 1 }], request("light stand"), "prop");
+  assert.equal(rowKey(exact.rows()[exact.on()] as Element), "Light stand", "an exact name wins over the last category");
 });
 
 test("Up and Down move through items and category rows and wrap; Left and Right stay in the text box", options, () => {
@@ -1527,10 +1516,10 @@ test("the category strip for a caret outside a word shows icon, label and wrap s
 
 test("the highlight starts on the category used last even when that row is greyed, and Enter there tags nothing", options, () => {
   const refuses = (pick: { cat: string }) => pick.cat === "prop" ? "would change the Location around it" : null;
-  const v = openWith([], request("umbrella", { refuses }), "prop");
+  const v = view([], request("umbrella", { refuses }), "prop");
   for (const typed of ["umbrella", "camera phone"]) {
     if (typed !== "umbrella") type(v.input, typed);
-    const on = v.on() as HTMLElement;
+    const on = v.rows()[v.on()] as HTMLElement;
     assert.equal(rowKey(on), "new prop", typed + ": the highlight never moves to another category on its own");
     assert.ok(on.classList.contains("is-blocked"));
     assert.equal(on.title, "This would change the Location around it.");
@@ -1543,35 +1532,35 @@ test("the highlight starts on the category used last even when that row is greye
 });
 
 test("with no exact name the highlight stays on the last category on every keystroke, similar items above it; Up reaches them", options, () => {
-  const v = openWith([{ cat: "prop", name: "tripod", mentions: 2 }], request("stand"), "prop");
+  const v = view([{ cat: "prop", name: "tripod", mentions: 2 }], request("stand"), "prop");
   for (const typed of ["r", "ri", "rip", "trip"]) {
     type(v.input, typed);
-    assert.equal(rowKey(v.on() as Element), "new prop", "typing “" + typed + "”");
+    assert.equal(rowKey(v.rows()[v.on()] as Element), "new prop", "typing “" + typed + "”");
   }
   assert.equal(rowKey(v.rows()[0] as Element), "tripod", "the similar item is listed above");
   type(v.input, "rip");
   press(v.input, "ArrowUp");
-  assert.equal(rowKey(v.on() as Element), "tripod");
+  assert.equal(rowKey(v.rows()[v.on()] as Element), "tripod");
   press(v.input, "ArrowDown");
   press(v.input, "Enter");
   assert.deepEqual(v.applied, [{ pick: { cat: "prop", name: "rip" }, all: false }], "Enter tags with the name as typed");
   for (const typed of ["tripod", "TriPod"]) {
-    const exact = openWith([{ cat: "prop", name: "tripod", mentions: 2 }], request("stand"), "gear");
+    const exact = view([{ cat: "prop", name: "tripod", mentions: 2 }], request("stand"), "gear");
     type(exact.input, typed);
-    assert.equal(rowKey(exact.on() as Element), "tripod", "an exact name, case aside, is highlighted: " + typed);
+    assert.equal(rowKey(exact.rows()[exact.on()] as Element), "tripod", "an exact name, case aside, is highlighted: " + typed);
   }
 });
 
 test("Shift+Tab does nothing, on an item row or a category row, and keeps focus in the field", options, () => {
-  const v = openWith([{ cat: "cast", name: "Maya Lopez", mentions: 2 }], request("She"), "prop");
+  const v = view([{ cat: "cast", name: "Maya Lopez", mentions: 2 }], request("She"), "prop");
   win.document.body.appendChild(win.document.createElement("button"));
   type(v.input, "may");
   press(v.input, "ArrowUp");
-  assert.equal(rowKey(v.on() as Element), "Maya Lopez");
+  assert.equal(rowKey(v.rows()[v.on()] as Element), "Maya Lopez");
   const back = press(v.input, "Tab", true);
   assert.equal(back.defaultPrevented, true, "focus stays in the field");
   assert.equal(v.input.value, "may", "Shift+Tab fills in nothing");
-  assert.equal(rowKey(v.on() as Element), "Maya Lopez");
+  assert.equal(rowKey(v.rows()[v.on()] as Element), "Maya Lopez");
   press(v.input, "Tab");
   assert.equal(v.input.value, "Maya Lopez", "Tab still fills the name in");
 });

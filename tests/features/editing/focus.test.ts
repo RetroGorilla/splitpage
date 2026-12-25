@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { editorBlur, mountEditorFocus } from "../../../src/features/editing/focus.ts";
 import type { EditorFocusPorts } from "../../../src/features/editing/focus.ts";
 import { jsdomWindow } from "./jsdom.mjs";
+import { recordListeners } from "../fakes.ts";
 
 const win = jsdomWindow() as unknown as Window & typeof globalThis;
 const doc: Document = win.document;
@@ -54,17 +55,6 @@ function beforeinput(target: Element, data: string, composing = false): Event {
   Object.defineProperty(e, "isComposing", { value: composing });
   target.dispatchEvent(e);
   return e;
-}
-
-function counted(targets: EventTarget[]) {
-  const tally = { added: 0, removed: 0 };
-  targets.forEach((t) => {
-    const add = t.addEventListener.bind(t);
-    const remove = t.removeEventListener.bind(t);
-    t.addEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, o?: boolean | AddEventListenerOptions) => { tally.added++; add(type, fn, o); };
-    t.removeEventListener = (type: string, fn: EventListenerOrEventListenerObject | null, o?: boolean | EventListenerOptions) => { tally.removed++; remove(type, fn, o); };
-  });
-  return tally;
 }
 
 test("a blur syncs its cell unless a paint or an undo is running, or the focus stays in the same field", () => {
@@ -141,12 +131,12 @@ test("a box outside the script, such as the comment box, does not take over the 
 
 test("dispose and remount leave exactly one handler per row: four bindings, all removed, one call per event", () => {
   const s = surfaces();
-  const tally = counted([s.rows, s.writer, doc]);
+  const tally = recordListeners([s.rows, s.writer, doc]);
   const h = harness();
   const first = mountEditorFocus({ rows: s.rows, doc: doc, ports: h.ports });
-  assert.equal(tally.added, 4);
+  assert.equal(tally.added.length, 4);
   first();
-  assert.equal(tally.removed, 4);
+  assert.equal(tally.removed.length, 4);
   focusout(s.gridCell);
   focusin(s.para);
   doc.dispatchEvent(new win.Event("selectionchange"));
@@ -156,9 +146,9 @@ test("dispose and remount leave exactly one handler per row: four bindings, all 
   focusin(s.para);
   assert.deepEqual(h.calls, ["left", "blurred:r1", "row:r1"], "one handler each after remount");
   first();
-  assert.equal(tally.removed, 4, "a second dispose removes nothing");
+  assert.equal(tally.removed.length, 4, "a second dispose removes nothing");
   second();
-  assert.equal(tally.removed, 8);
+  assert.equal(tally.removed.length, 8);
 });
 
 test("the shared blur handler serves other roots without a mount", () => {
