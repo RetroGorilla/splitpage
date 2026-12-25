@@ -18,6 +18,7 @@ runs the fast gates in the order CI does.
 | `npm run test:tools` | `tools/test-*.mjs` (server, updater, suite runner, gates, discovery, CI change classes, each tool's entry check) |
 | `npm run test:all` | All three sets |
 | `npm run verify` | lint, typecheck, check:deps, check:comments, check:size, check:mutants, app and preload builds, the `sw.js` stamp (`git diff --exit-code -- sw.js` after the build, as CI does), `check-preload`, test:all |
+| `npm run gates` | typecheck, lint:changed, check:deps, check:comments, check:size, check:mutants and the feature map side by side, as many as free memory allows. Prints one line for a gate that passes and the whole output of one that fails |
 
 The full browser regression and the desktop smoke run by hand at milestone
 and release gates, after `node build.mjs --test`: `node tools/run-suites.mjs <out-dir> [regex]` on
