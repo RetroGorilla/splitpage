@@ -200,6 +200,40 @@ for (const scenario of ["dispose and reopen", "same-ID document replacement", "s
   });
 }
 
+test("comments app: the thread menu opens with the arrow keys and closes on Escape or Tab", () => {
+  open();
+  const owner = mount();
+  try {
+    openCommentsPanel();
+    const button = () => document.querySelector('[data-action="comment-menu"][data-id="c_one"]');
+    const item = () => document.querySelector(".comment-menu-item");
+    const press = key => fire(document.activeElement, "keydown", { key });
+    for (const arrow of ["ArrowDown", "ArrowUp"]) {
+      button().focus();
+      assert.equal(press(arrow).defaultPrevented, true, arrow);
+      assert.equal(document.activeElement, item(), arrow + " opens the menu on its item");
+      assert.equal(press(arrow).defaultPrevented, true, arrow + " does not scroll the list");
+      assert.equal(document.activeElement, item());
+
+      assert.equal(press("Escape").defaultPrevented, true);
+      assert.equal(item(), null);
+      assert.equal(document.activeElement, button(), "Escape returns to the button");
+      assert.equal(document.getElementById("comments-panel").hidden, false, "and leaves the panel open");
+    }
+
+    press("ArrowDown");
+    button().focus();
+    assert.equal(press("Escape").defaultPrevented, true);
+    assert.equal(item(), null, "Escape on the button closes the menu too");
+    assert.equal(document.getElementById("comments-panel").hidden, false);
+
+    press("ArrowDown");
+    assert.equal(press("Tab").defaultPrevented, false, "Tab moves on as usual");
+    assert.equal(item(), null);
+    assert.equal(button().getAttribute("aria-expanded"), "false");
+  } finally { owner.dispose(); }
+});
+
 test("comments app: remount posts and replies once and dispose clears menus, drafts and armed deletion", () => {
   open();
   let owner = mount();

@@ -609,6 +609,56 @@ test("production panels mount with fake ports and remove both menu listeners on 
   assert.equal(menu.hidden, true);
 });
 
+test("the tag menu moves with the arrow keys and closes on Escape or Tab", () => {
+  const h = fixture();
+  const mounted = startTagPanels(h.ports);
+  const escaped: string[] = [];
+  const beyond = (event: KeyboardEvent): void => { if (event.key === "Escape") escaped.push("escaped"); };
+  win.addEventListener("keydown", beyond);
+  try {
+    const button = win.document.getElementById("menu-button") as HTMLButtonElement;
+    const menu = win.document.querySelector(".tag-menu") as HTMLElement;
+    menu.innerHTML = '<button class="tag-menu-item">One</button><button class="tag-menu-item is-active">Two</button>' +
+      '<button class="tag-menu-item" disabled>Off</button><button class="tag-menu-item">Three</button>';
+    const press = (key: string): boolean => {
+      const event = new win.KeyboardEvent("keydown", { key, bubbles: true, cancelable: true });
+      (win.document.activeElement as Element).dispatchEvent(event);
+      return event.defaultPrevented;
+    };
+    const at = (): string | null | undefined => win.document.activeElement?.textContent;
+    const open = (arrow = "ArrowDown"): void => {
+      button.focus();
+      assert.equal(press(arrow), true);
+      assert.equal(menu.hidden, false);
+      assert.equal(at(), "Two", arrow + " opens on the active choice");
+    };
+
+    open("ArrowUp");
+    open();
+    for (const [key, item] of [["ArrowDown", "Three"], ["ArrowDown", "One"], ["ArrowUp", "Three"], ["ArrowUp", "Two"]] as const) {
+      assert.equal(press(key), true);
+      assert.equal(at(), item, key);
+    }
+
+    assert.equal(press("Escape"), true);
+    assert.equal(menu.hidden, true);
+    assert.equal(win.document.activeElement, button, "Escape returns to the button");
+    assert.equal(button.getAttribute("aria-expanded"), "false");
+
+    open();
+    button.focus();
+    assert.equal(press("Escape"), true);
+    assert.equal(menu.hidden, true, "Escape on the button closes the menu too");
+    assert.deepEqual(escaped, [], "an Escape that closed the menu goes no further");
+
+    open();
+    assert.equal(press("Tab"), false, "Tab moves on as usual");
+    assert.equal(menu.hidden, true);
+    assert.equal(button.getAttribute("aria-expanded"), "false");
+    assert.notEqual(win.document.activeElement, button);
+  } finally { win.removeEventListener("keydown", beyond); mounted.dispose(); }
+});
+
 test("production panel commands use the document, edit and panel ports", () => {
   const h = fixture();
   const mounted = startTagPanels(h.ports);

@@ -4,7 +4,10 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import { openSoloDocument, testOnBothEditors } from "./_m4-solo.mjs";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
+import { splitCell } from "./_solo-format4.mjs";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
+import { activeBackend } from "../bootstrap/wiring/shared-session.ts";
+import { soloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
 import { getEditorName, preferences } from "../bootstrap/wiring/preferences-owner.ts";
 import { render } from "../features/rows/render.ts";
 import { openCommentComposer, openCommentsPanel, renderComments, setCommentAssignee } from "../features/comments/comments.ts";
@@ -35,6 +38,52 @@ testOnBothEditors("a comment keeps angle brackets in its name, quote, words and 
   renderComments();
   assert.ok(document.body.textContent.includes(AUTHOR), "the name is on screen");
   assert.equal(document.querySelectorAll("dp, b-cam").length, 0);
+});
+
+function typeAtEndOf(cell, selector, text) {
+  cell.focus();
+  const words = document.createTreeWalker(selector ? cell.querySelector(selector) : cell, NodeFilter.SHOW_TEXT);
+  let last = null;
+  while (words.nextNode()) last = words.currentNode;
+  getSelection().collapse(last, last.length);
+  const range = getSelection().getRangeAt(0).cloneRange();
+  const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType: "insertText", data: text });
+  Object.defineProperty(event, "getTargetRanges", { value: () => [range.cloneRange()] });
+  if (!cell.dispatchEvent(event)) return;
+  last.appendData(text);
+  getSelection().collapse(last, last.length);
+  cell.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: text }));
+}
+
+function storedNarration() {
+  assert.equal(activeBackend()?.flushForCapture() ?? null, null);
+  const holder = document.createElement("div");
+  holder.innerHTML = currentDocument().rows[0].audioText;
+  return holder;
+}
+
+for (const [what, selector, html] of [
+  ["comment", ".cmt-anchor", '<strong>Say <span class="cmt-anchor" data-cmt="c1">cat</span></strong>'],
+  ["stage direction", ".stage-dir", '<strong>Say <span class="stage-dir">cat</span></strong>']
+]) testOnBothEditors(`typing at the end of a ${what} keeps the formatting and the last space`, async () => {
+  const open = () => {
+    document.activeElement?.blur();
+    openSoloDocument(migrateRows({ schema: 2, title: "Edges", rows: [{ id: "r1", audioText: html, visualText: "", status: "todo" }],
+      comments: what === "comment" ? [{ id: "c1", rowId: "r1", field: "audioText", anchorId: "c1", quotedText: "cat", author: "Ann", body: "Why?" }] : [] }));
+    render();
+  };
+  const bold = now => [...now.querySelectorAll("strong, b")].map(part => part.textContent).join("");
+  open();
+  typeAtEndOf(splitCell("r1"), selector, "s");
+  let now = storedNarration();
+  assert.equal(now.querySelector(selector).textContent, "cat", "the new letter is outside");
+  assert.equal(bold(now), "Say cats", "and keeps the bold");
+  open();
+  typeAtEndOf(splitCell("r1"), selector, " ");
+  now = storedNarration();
+  assert.equal(now.querySelector(selector).textContent, "cat", "the space is outside");
+  // why: only the old engine paints the cell without pre-wrap, where a plain last space would not show
+  assert.equal(bold(now), "Say cat" + (soloFormat4Enabled() ? " " : "\u00a0"), "the last space is kept, in bold");
 });
 
 function caretToEnd(box) {

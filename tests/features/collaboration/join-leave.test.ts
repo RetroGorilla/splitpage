@@ -69,6 +69,56 @@ test("disposing a closed Share dialog again leaves focus where the writer moved 
   assert.equal(document.activeElement, cell);
 });
 
+for (const [how, press] of [
+  ["Cancel", () => { document.querySelector<HTMLButtonElement>("[data-share=close]")?.click(); }],
+  ["Escape", () => {
+    const view = document.defaultView;
+    assert.ok(view);
+    document.activeElement?.dispatchEvent(new view.KeyboardEvent("keydown", { key: "Escape", bubbles: true, cancelable: true }));
+  }]
+] as const) {
+  test(how + " during a Share upload cancels it and keeps the dialog until it has stopped", async t => {
+    let upload: AbortSignal | undefined;
+    let stop: () => void = () => {};
+    const dispose = mountShareDialog({
+      address: async () => "ws://relay.example", copy: async () => {}, settings() {},
+      share: (_address, signal) => {
+        upload = signal;
+        return new Promise(resolve => { stop = () => resolve({ kind: "cancelled" }); });
+      }
+    });
+    t.after(dispose);
+    await Promise.resolve();
+    document.querySelector<HTMLButtonElement>("[data-share=start]")?.click();
+    assert.equal(upload?.aborted, false);
+    press();
+    assert.equal(upload?.aborted, true);
+    assert.ok(document.querySelector("#share-script-modal"), "the dialog waits for the upload to stop");
+    assert.equal(document.querySelector("#share-script-status")?.textContent, "Cancelling upload…");
+    assert.equal(document.querySelector<HTMLButtonElement>("[data-share=close]")?.disabled, true);
+    stop();
+    await new Promise(setImmediate);
+    assert.equal(document.querySelector("#share-script-modal"), null);
+  });
+}
+
+test("closing the Share dialog with its page cancels the upload", async t => {
+  let upload: AbortSignal | undefined;
+  const dispose = mountShareDialog({
+    address: async () => "ws://relay.example", copy: async () => {}, settings() {},
+    share: (_address, signal) => {
+      upload = signal;
+      return new Promise(() => {});
+    }
+  });
+  t.after(dispose);
+  await Promise.resolve();
+  document.querySelector<HTMLButtonElement>("[data-share=start]")?.click();
+  dispose();
+  assert.equal(upload?.aborted, true);
+  assert.equal(document.querySelector("#share-script-modal"), null);
+});
+
 test("the Join screen shows the preview, saves identity and cancels the active download", async t => {
   const names: string[] = [], colours: (string | null)[] = [];
   let cancelled = false;
