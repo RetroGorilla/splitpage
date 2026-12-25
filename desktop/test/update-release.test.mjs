@@ -129,7 +129,8 @@ function updateFlow(body, platform = "win32", redirects = {}, options = {}) {
     clearTimeout: (id) => { clock.timers.delete(id); },
     APP_ROOT: dir, TEST_MODE: false, SKIP_UPDATE_CHECK: false,
     process: { platform, arch: "x64", env: { SPLITPAGE_UPDATE_API: LOCAL_API } },
-    app: { getVersion: () => "0", getPath: () => dir }, tabs: new Map(),
+    app: { getVersion: () => "0", getPath: () => dir, quit() {}, releaseSingleInstanceLock() {} }, tabs: new Map(),
+    dialog: { showErrorBox() {} },
     net: { fetch: (url, init) => follow(url, null, init) },
     session: { fromPartition: () => ({
       webRequest: { onBeforeRequest: (fn) => { guard = fn; } },
@@ -137,7 +138,7 @@ function updateFlow(body, platform = "win32", redirects = {}, options = {}) {
     }) },
     spawn: options.spawn ?? ((...args) => { launches.push(args); return { pid: 1, on() {}, unref() {} }; }),
     shell: { openPath: (...args) => { launches.push(args); } },
-    quitToInstall: () => new Promise((resolve) => { finishQuit = () => resolve(context.startInstallerNow()); })
+    quitToInstall: () => new Promise((resolve) => { finishQuit = () => resolve(context.startInstallerNow({ preventDefault() {} })); })
   };
   vm.createContext(context);
   vm.runInContext(source + "\nfunction status() { return updateStatus; }", context);
@@ -434,6 +435,26 @@ test("a cleared installer slot during quit never invokes a native installer", as
       assert.deepEqual(flow.launches, []);
     } finally { flow.cleanup(); }
   }
+});
+
+test("an installer macOS or Linux cannot open is reported before the app quits", async () => {
+  const flow = updateFlow(releaseBody(), "linux");
+  const steps = [];
+  try {
+    vm.runInContext('updateFile = "Splitpage.AppImage"; updateStatus.download.state = "ready";', flow.context);
+    flow.context.fs = { ...fs, existsSync: () => true };
+    flow.context.shell = { openPath: async () => "no application is set to open it" };
+    flow.context.dialog = { showErrorBox: (title, detail) => steps.push(detail) };
+    flow.context.app = { quit: () => steps.push("quit"), releaseSingleInstanceLock: () => steps.push("release") };
+    const installing = flow.context.runUpdateInstaller();
+    flow.finishQuit();
+    await installing;
+    await new Promise(setImmediate);
+    assert.equal(steps.length, 3);
+    assert.equal(steps[0], "release");
+    assert.match(steps[1], /no application is set to open it[\s\S]*Splitpage\.AppImage/);
+    assert.equal(steps[2], "quit");
+  } finally { flow.cleanup(); }
 });
 
 test("an installer that cannot start answers could-not-run and raises nothing later", async () => {

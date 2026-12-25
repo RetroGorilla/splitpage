@@ -11,6 +11,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const { checkFileGone, copyKept, holdKeep, releaseKeep, runCloseCheck, lastWindowClose, FILE_CHECK_TIMEOUT_MS } = require(path.join(here, "..", "close-keep.ts"));
 const { createCloseQuit } = require(path.join(here, "..", "close-quit.ts"));
 const { filesLanding, writeFileEntry } = require(path.join(here, "..", "file-service.ts"));
+const { openWhileQuitting } = require(path.join(here, "..", "update-release.ts"));
 
 const cases = [];
 const test = (name, fn) => cases.push({ name, fn });
@@ -207,8 +208,9 @@ test("a window close that a quit overtook stays off when that quit is called off
   assert.deepEqual([w.asked, w.closed, w.window.closeKeepingDrafts], [[], [], false]);
 });
 
-function quittingApp() {
+function quittingApp(install = () => {}) {
   const app = new EventEmitter();
+  app.releaseSingleInstanceLock = () => {};
   const state = { quits: 0, exited: false, stopped: 0, installs: 0 };
   app.quit = () => {
     state.quits++;
@@ -220,7 +222,7 @@ function quittingApp() {
   };
   const closes = createCloseQuit({
     app, tabs: new Map(), windowsById: new Map(), liveWindows: () => [], bundleCopies: () => undefined, filesLanding,
-    startInstallerNow() { state.installs++; return { ok: true }; },
+    startInstallerNow(event) { state.installs++; install(app, event); return { ok: true }; },
     draftStore: () => null, prompterShare: () => null, voiceHelper: () => ({ stopAll() { state.stopped++; } })
   });
   closes.registerQuitHandlers();
@@ -303,6 +305,20 @@ test("an update install waits for the file too, and is not called off after thre
   assert.deepEqual(await result, { ok: true, quitting: true });
   assert.deepEqual([state.installs, state.exited, cancelled], [1, true, 0]);
   assert.equal(fs.readFileSync(write.target, "utf8"), "new");
+});
+
+test("opening the installer holds the quit until the system answers, and five seconds at most", async () => {
+  for (const answers of [true, false]) {
+    const shell = { openPath: () => answers ? Promise.resolve("") : new Promise(() => {}) };
+    const { state, quitToInstall } = quittingApp((app, event) =>
+      openWhileQuitting(event, { app, shell, dialog: { showErrorBox: () => assert.fail("nothing to report") } }, "installer.dmg"));
+    const { waits, result } = heldTimers(() => quitToInstall(() => {}));
+    assert.deepEqual(await result, { ok: true, quitting: true });
+    assert.equal(state.exited, false, "setup: the quit is held");
+    if (!answers) waits.find(wait => wait.ms === 5000).fire();
+    await new Promise(resolve => setImmediate(resolve));
+    assert.deepEqual([state.installs, state.exited], [1, true]);
+  }
 });
 
 for (const updating of [false, true]) {

@@ -376,7 +376,7 @@ function createCloseQuit({
       quitFiles.relaunch(installOnQuit);
       if (installOnQuit) {
         installOnQuit = false;
-        const started = startInstallerNow();
+        const started = startInstallerNow(event);
         if (installQuitWatchdog) { installQuitWatchdog.stop(); installQuitWatchdog = null; }
         if (installQuitWatcher) {
           installQuitWatcher(started.ok ? { ok: true, quitting: true } : started);
