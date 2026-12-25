@@ -14,9 +14,13 @@ permissions:
 
 jobs:
   smoke:
-    name: Desktop smoke (Windows, dev target)
+    name: Desktop smoke (Windows, dev target, ${{ matrix.shard }}/3)
     runs-on: windows-latest
     timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        shard: [1, 2, 3]
     steps:
       - uses: actions/checkout@v7
 
@@ -52,13 +56,13 @@ jobs:
         shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/windows-smoke"
-          node test/smoke.mjs --only-target dev 2>&1 | tee "$RUNNER_TEMP/windows-smoke/smoke.log"
+          node test/smoke.mjs --only-target dev --shard "${{ matrix.shard }}/3" 2>&1 | tee "$RUNNER_TEMP/windows-smoke/smoke.log"
 
       - name: Upload the smoke log
         if: failure()
         uses: actions/upload-artifact@v7
         with:
-          name: windows-smoke
+          name: windows-smoke-${{ matrix.shard }}
           path: ${{ runner.temp }}/windows-smoke
           if-no-files-found: ignore
           retention-days: 3
@@ -80,7 +84,7 @@ jobs:
         run: |
           title="Nightly Windows desktop smoke failed"
           body="$RUNNER_TEMP/nightly-windows-smoke-issue.md"
-          printf 'Run: %s/%s/actions/runs/%s\nDate: %s\n\nThe desktop smoke (dev target) failed on windows-latest. The failing checks are listed at the end of the smoke step log; the windows-smoke artifact holds the whole log.\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$(date -u +%Y-%m-%d)" > "$body"
+          printf 'Run: %s/%s/actions/runs/%s\nDate: %s\n\nThe desktop smoke (dev target) failed on windows-latest. The failing checks are listed at the end of the smoke step log of each failed shard; its windows-smoke-<shard> artifact holds the whole log.\n' "$GITHUB_SERVER_URL" "$GITHUB_REPOSITORY" "$GITHUB_RUN_ID" "$(date -u +%Y-%m-%d)" > "$body"
           issue=$(gh issue list --state open --search "\"$title\" in:title" --limit 100 --json number,title --jq '.[] | select(.title == "Nightly Windows desktop smoke failed") | .number' | head -n 1)
           if [ -n "$issue" ]; then
             gh issue comment "$issue" --body-file "$body"

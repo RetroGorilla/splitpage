@@ -78,7 +78,7 @@ The PR, push to `main` and nightly root matrices cover every discovered root tes
 `--only` selects files for local feedback.
 
 App-affecting changes also require the dev desktop smoke. Test-only changes
-outside desktop do not build the app in the checks job; desktop test changes
+outside desktop do not build the app or run the browser suite job; desktop test changes
 still run the smoke. On a push to `main`, the root matrix can reuse a passed run
 of the exact tree from the pull request that introduced the pushed merge commit.
 The authoritative suite lists and conditions live in
@@ -94,9 +94,11 @@ estimate for them is the larger of the longest file and a third of their total.
 Desktop and tool scripts run after the pool, one at a time, and count in full.
 An unsharded run keeps one `node --test` run per group.
 
-No shard can finish before its longest file. `open-boxes-app` took four minutes
-in one process, so `open-boxes-app-second-half.test.mjs` runs the cases
-after the line `part = 1`; `--only src/test/open-boxes-app` selects both.
+No shard can finish before its longest file. Split a file that takes over about
+a minute on CI by moving whole tests into sibling files, with the shared setup
+in a `_`-prefixed module beside them, as the
+`open-boxes-*app.test.mjs` files share `_open-boxes.mjs`.
+`--only src/test/open-boxes` selects all of them.
 
 To refresh weights, run CI on a GitHub-hosted runner with all shards enabled,
 then run `gh run view <run-id> --log | node tools/update-test-weights.mjs > test-weights.new.json`
@@ -843,7 +845,8 @@ to `main` or a `hotfix/` branch. Its jobs call the scripts above and nothing els
 | Job | Runs |
 | --- | --- |
 | `changes` | `tools/ci-changes.mjs`: does the diff touch anything but prose? On a push to `main`, `tools/ci-tested-tree.mjs`: did another run already pass this exact tree? ([ci.md](ci.md)) |
-| `checks` | Node from `.nvmrc`: lint, typecheck, check:deps, check:comments and check:size for non-prose changes requiring a fresh run; for app-affecting changes, also build, check the `sw.js` stamp, run browser suites 01 and 52, then 21 suites covering save, typing, undo, export, writer position and typing work (the list and the reason for each are in [ci.md](ci.md); about 75 s), and upload the built app |
+| `checks` | Node from `.nvmrc`: the preload check, lint, typecheck, check:deps, check:comments, check:size and check:mutants, for non-prose changes requiring a fresh run |
+| `browser-suites` | For app-affecting changes requiring a fresh run: build, check the `sw.js` stamp, run browser suites 01 and 52, then 21 suites covering save, typing, undo, export, writer position and typing work on four lanes (the list and the reason for each are in [ci.md](ci.md)), and upload the built app |
 | `tests` | Ten root shards, `--shard 1/10` through `10/10`, on code-changing PRs and hotfix pushes. Every push to `main` runs them unless the merged PR already passed them on the exact pushed tree. |
 | `gate` | Checks expected job results and each required matrix leg before uploading the passed-tree marker. See [CI configuration](ci.md#githubworkflowsciyml). |
 | `desktop-smoke` | Electron dev-target smoke on `ubuntu-24.04` under Xvfb, on pull requests and pushes to `main` when `tools/ci-changes.mjs` reports `desktop=true`; four shards, `smoke.mjs --shard 1/4` through `4/4`, in parallel with the other jobs. Check groups are split by the seconds `GROUP_SECONDS` in `smoke.mjs` records, not by their order; each run prints a `TIME -` line per group to refresh them from |

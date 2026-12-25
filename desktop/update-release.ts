@@ -1,9 +1,12 @@
 "use strict";
 
 import type * as NodePath from "node:path";
+import type * as NodeFsPromises from "node:fs/promises";
+import type { createQuitFiles } from "./quit-files.ts";
 
 const path: typeof NodePath = require("node:path");
 
+type QuitHandover = ReturnType<typeof createQuitFiles>["handover"];
 type DesktopReleaseAsset = { name: string; browser_download_url: string; size?: unknown; digest?: unknown };
 
 const SAFE_ASSET_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,120}$/;
@@ -160,9 +163,10 @@ type OpenWhileQuitting = {
   app: { quit: () => void; releaseSingleInstanceLock: () => void };
   shell: { openPath: (file: string) => Promise<string> };
   dialog: { showErrorBox: (title: string, content: string) => void };
+  handover?: Pick<QuitHandover, "started">;
 };
 
-function openWhileQuitting(event: { preventDefault: () => void }, { app, shell, dialog }: OpenWhileQuitting, installer: string) {
+function openWhileQuitting(event: { preventDefault: () => void }, { app, shell, dialog, handover }: OpenWhileQuitting, installer: string) {
   event.preventDefault();
   // why: a new copy opened while this app holds the single-instance lock would find it taken and quit
   app.releaseSingleInstanceLock();
@@ -174,6 +178,7 @@ function openWhileQuitting(event: { preventDefault: () => void }, { app, shell, 
     // why: the answer can come while Electron is still inside will-quit, where it ignores a quit
     setImmediate(() => {
       if (failure) dialog.showErrorBox("Could not open the update", failure + "\n\nThe downloaded installer is at:\n" + installer);
+      else handover?.started();
       app.quit();
     });
   });
@@ -183,44 +188,125 @@ const REPORT_WAIT_MS = 60000;
 
 type InstallerChild = {
   pid?: number | undefined;
+  stderr?: { on: (event: "data", listener: (chunk: unknown) => void) => unknown; destroy: () => void } | null;
+  kill: (signal: "SIGKILL") => unknown;
   on: {
     (event: "error", listener: (error: Error) => void): unknown;
     (event: "spawn", listener: () => void): unknown;
+    (event: "close", listener: (code: number | null) => void): unknown;
   };
   unref: () => void;
 };
+type AppImageFiles = Pick<typeof NodeFsPromises, "realpath" | "stat" | "readdir" | "rename" | "rm">;
+type RunningProgram = { env: Readonly<Record<string, string | undefined>>; execPath: string };
 type InstallerStart = {
-  app: OpenWhileQuitting["app"];
+  app: OpenWhileQuitting["app"] & { isPackaged: boolean };
   shell: OpenWhileQuitting["shell"];
   dialog: OpenWhileQuitting["dialog"] & {
     showMessageBox: (options: { type: "error"; buttons: string[]; title: string; message: string; detail: string; signal: AbortSignal }) => Promise<unknown>;
   };
-  onSecondStart: (then: () => void) => void;
-  spawn: (file: string, args: readonly string[], options: { detached: boolean; stdio: "ignore"; windowsHide?: boolean }) => InstallerChild;
-  chmod: (file: string, mode: number) => void;
+  handover: QuitHandover;
+  spawn: (file: string, args: readonly string[], options: { detached: boolean; stdio: "ignore" | ["ignore", "ignore", "pipe"]; windowsHide?: boolean }) => InstallerChild;
+  files: AppImageFiles;
+  running: RunningProgram;
 };
 
 // why: the single-instance lock stays held here, since a second copy that opens the profile now can erase what is in it
-function reportThenQuit({ app, dialog, onSecondStart }: InstallerStart, failure: string, installer: string) {
+function reportThenQuit({ app, dialog, handover }: InstallerStart, message: string, detail: string) {
   let timer: ReturnType<typeof setTimeout> | undefined;
   // why: every window is gone by now, so a box nobody answers must not keep the app running
   const outOfTime = new Promise<void>((resolve) => { timer = setTimeout(resolve, REPORT_WAIT_MS); });
   const box = new AbortController();
-  const startedAgain = new Promise<void>((resolve) => { onSecondStart(() => { box.abort(); resolve(); }); });
-  const answered = dialog.showMessageBox({
-    type: "error", buttons: ["OK"], title: "Splitpage", message: "Could not start the update",
-    detail: failure + "\n\nThe downloaded installer is at:\n" + installer, signal: box.signal
-  });
+  const startedAgain = new Promise<void>((resolve) => { handover.onSecondStart(() => { box.abort(); resolve(); }); });
+  const answered = dialog.showMessageBox({ type: "error", buttons: ["OK"], title: "Splitpage", message, detail, signal: box.signal });
   void Promise.race([answered, outOfTime, startedAgain]).catch(() => {}).then(() => {
     clearTimeout(timer);
     setImmediate(() => app.quit());
   });
 }
 
-function startAppImage({ spawn, chmod }: InstallerStart, installer: string) {
+// why: another AppImage's variables are inherited by what it starts, so this program must be inside the mount they name
+async function runningAppImage(packaged: boolean, { env, execPath }: RunningProgram, files: AppImageFiles): Promise<string> {
+  const image = env.APPIMAGE, mount = env.APPDIR;
+  const unusable = "Splitpage was not started from an AppImage that it can replace.";
+  if (!packaged || !image || !mount || !path.isAbsolute(image) || !path.isAbsolute(mount)) throw new Error(unusable);
+  const target = await files.realpath(image);
+  const inside = path.relative(await files.realpath(mount), await files.realpath(execPath));
+  if (inside.split(path.sep)[0] === ".." || path.isAbsolute(inside) || !(await files.stat(target)).isFile()) throw new Error(unusable);
+  return target;
+}
+
+// why: an older version started the AppImage in the download folder, and clearing that must not remove it
+async function clearUpdates(dir: string, running: string | null, downloading: string, files: AppImageFiles): Promise<void> {
+  const inside = !!running && path.dirname(running) === await files.realpath(dir).catch(() => "");
+  const kept = inside && path.basename(running as string) !== downloading ? path.basename(running as string) : null;
+  if (!kept) return files.rm(dir, { recursive: true, force: true });
+  for (const name of await files.readdir(dir)) {
+    if (name !== kept) await files.rm(path.join(dir, name), { recursive: true, force: true });
+  }
+}
+
+const REPLACE_WAIT_MS = 120000;
+const TOOL_END_WAIT_MS = 2000;
+const tooSlow = () => new Error("Copying it took too long.");
+
+// why: Electron's exit waits for a file call still stuck in Node's thread pool, so slow work runs in a program to kill
+function runTool({ spawn }: InstallerStart, file: string, args: readonly string[], limit: number): Promise<void> {
+  return new Promise((resolve, reject) => {
+    if (limit <= 0) return reject(tooSlow());
+    const child = spawn(file, args, { detached: false, stdio: ["ignore", "ignore", "pipe"] });
+    let said = "";
+    let late = false;
+    let unkillable: ReturnType<typeof setTimeout> | undefined;
+    const done = (error?: Error) => {
+      clearTimeout(timer);
+      clearTimeout(unkillable);
+      child.stderr?.destroy();
+      child.unref();
+      if (error) reject(error); else resolve();
+    };
+    const timer = setTimeout(() => {
+      late = true;
+      child.kill("SIGKILL");
+      // why: a program stuck on a dead drive may not end even when killed, and that must not hold the quit either
+      unkillable = setTimeout(() => done(tooSlow()), TOOL_END_WAIT_MS);
+    }, limit);
+    child.stderr?.on("data", (chunk) => { said = (said + String(chunk)).slice(-500); });
+    child.on("error", done);
+    child.on("close", (code) => done(late ? tooSlow() : code === 0 ? undefined : new Error(said.trim() || file + " failed")));
+  });
+}
+
+// why: the running AppImage is mounted and is the user's working copy, so only a rename of a finished file touches it
+async function replaceAppImage(source: string, deps: InstallerStart): Promise<string> {
+  const { app, running, files } = deps;
+  const deadline = Date.now() + REPLACE_WAIT_MS;
+  const tool = (file: string, args: readonly string[]) => runTool(deps, file, args, deadline - Date.now());
+  // why: the checks below run in this process, so a drive that has stopped answering is met by a program first
+  if (running.env.APPIMAGE) await tool("/bin/sh", ["-c", 'test -e "$0" || :', running.env.APPIMAGE]);
+  const target = await runningAppImage(app.isPackaged, running, files);
+  const { mode } = await files.stat(target);
+  const ours = path.join(path.dirname(target), "." + path.basename(target) + ".update-");
+  const temporary = ours + process.pid;
+  try {
+    // why: a logout during an earlier copy leaves a file as large as the update, under that process's number
+    await tool("/bin/sh", ["-c", 'exec /bin/rm -f -- "$0"*', ours]).catch(() => {});
+    // why: excl refuses a link or folder waiting at that name, so nothing is written through it
+    await tool("/bin/dd", ["if=" + source, "of=" + temporary, "bs=4M", "conv=excl,fsync", "status=none"]);
+    await tool("/bin/chmod", [((mode & 0o777) | 0o100).toString(8), temporary]);
+    if (Date.now() >= deadline) throw tooSlow();
+    // why: not timed, since quitting while a rename is still stuck would leave this process without its lock
+    await files.rename(temporary, target);
+  } catch (error) {
+    await runTool(deps, "/bin/rm", ["-f", "--", temporary], TOOL_END_WAIT_MS).catch(() => {});
+    throw error;
+  }
+  return target;
+}
+
+function startAppImage({ spawn }: InstallerStart, image: string, args: readonly string[]) {
   return new Promise<string>((resolve) => {
-    chmod(installer, 0o755);
-    const child = spawn(installer, [], { detached: true, stdio: "ignore" });
+    const child = spawn(image, args, { detached: true, stdio: "ignore" });
     child.on("spawn", () => resolve(""));
     child.on("error", (error) => resolve(error.message));
     child.unref();
@@ -235,15 +321,23 @@ function installWhileQuitting(event: { preventDefault: () => void }, deps: Insta
     } catch (error) {
       const { message } = error as Error;
       event.preventDefault();
-      reportThenQuit(deps, message, installer);
+      reportThenQuit(deps, "Could not start the update", message + "\n\nThe downloaded installer is at:\n" + installer);
       return { ok: false, error: "could-not-run", message };
     }
   } else if (platform === "linux") {
     event.preventDefault();
-    void startAppImage(deps, installer).then((failure) => {
-      if (failure) return reportThenQuit(deps, failure, installer);
+    void replaceAppImage(installer, deps).then(async (image) => {
+      const passed = deps.handover.files();
+      const failure = await startAppImage(deps, image, passed);
+      if (failure) return reportThenQuit(deps, "Could not start the update", failure + "\n\nThe update is installed at:\n" + image);
+      deps.handover.started(passed.length);
       // why: the new copy quits if it finds the lock taken, and the quit may be ignored until will-quit has returned
       setImmediate(() => { deps.app.releaseSingleInstanceLock(); deps.app.quit(); });
+    }, async (error: unknown) => {
+      // why: the user may move the download themselves, and an AppImage has to be executable to be started
+      await runTool(deps, "/bin/chmod", ["755", installer], TOOL_END_WAIT_MS).catch(() => {});
+      reportThenQuit(deps, "Could not install the update", "The new version could not be put in place: "
+        + (error as Error).message + "\n\nYou can move it yourself. The downloaded file is at:\n" + installer);
     });
   } else {
     openWhileQuitting(event, deps, installer);
@@ -251,7 +345,7 @@ function installWhileQuitting(event: { preventDefault: () => void }, deps: Insta
   return { ok: true };
 }
 
-export type { installWhileQuitting, openWhileQuitting, startDetached, DEFAULT_UPDATE_API, hasReleaseAssets, compareVersions, isAllowedDownloadHost, isAllowedDownloadHop, isAllowedReleaseUrl, pickUpdateAsset, findChecksumsAsset, checksumFor };
+export type { runningAppImage, clearUpdates, installWhileQuitting, openWhileQuitting, startDetached, DEFAULT_UPDATE_API, hasReleaseAssets, compareVersions, isAllowedDownloadHost, isAllowedDownloadHop, isAllowedReleaseUrl, pickUpdateAsset, findChecksumsAsset, checksumFor };
 
 module.exports = {
   DEFAULT_UPDATE_API,
@@ -265,5 +359,7 @@ module.exports = {
   checksumFor,
   startDetached,
   openWhileQuitting,
-  installWhileQuitting
+  installWhileQuitting,
+  runningAppImage,
+  clearUpdates
 };

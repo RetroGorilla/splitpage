@@ -43,6 +43,8 @@ function updateFlow(body, platform = "win32", redirects = {}, options = {}) {
   const main = fs.readFileSync(path.join(here, "..", "main.ts"), "utf8");
   const source = stripTypeScriptTypes(main.slice(main.indexOf("function readAppVersion()"), main.indexOf("const videoEmbed: typeof VideoEmbed")));
   const requests = [], launches = [], served = [];
+  let noInstaller = 0;
+  const handover = { onSecondStart() {}, files: () => [], started() {}, noInstaller() { noInstaller++; } };
   const writes = [];
   let reads = 0, cancelled = false, locked = false, writeCalls = 0, installers = 0;
   const clock = { now: 0, next: 1, timers: new Map() };
@@ -138,11 +140,11 @@ function updateFlow(body, platform = "win32", redirects = {}, options = {}) {
     }) },
     spawn: options.spawn ?? ((...args) => { launches.push(args); return { pid: 1, on() {}, unref() {} }; }),
     shell: { openPath: (...args) => { launches.push(args); } },
-    quitToInstall: () => new Promise((resolve) => { finishQuit = () => resolve(context.startInstallerNow({ preventDefault() {} }, () => {})); })
+    quitToInstall: () => new Promise((resolve) => { finishQuit = () => resolve(context.startInstallerNow({ preventDefault() {} }, handover)); })
   };
   vm.createContext(context);
   vm.runInContext(source + "\nfunction status() { return updateStatus; }", context);
-  return { context, requests, launches, served, writes, dir, advance,
+  return { context, requests, launches, served, writes, dir, advance, noInstaller: () => noInstaller,
     stream: () => ({ reads, cancelled }), finishQuit: () => finishQuit(),
     readerLocked: () => locked,
     cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
@@ -432,9 +434,48 @@ test("a cleared installer slot during quit never invokes a native installer", as
       const result = await installing;
       assert.equal(result.ok, false);
       assert.equal(result.error, "not-downloaded");
+      assert.equal(flow.noInstaller(), 1, "files handed over would be dropped");
       assert.deepEqual(flow.launches, []);
     } finally { flow.cleanup(); }
   }
+});
+
+function runningFromUpdates(flow, name) {
+  const updates = path.join(flow.dir, "updates"), mount = path.join(flow.dir, "mount");
+  for (const folder of [updates, mount]) fs.mkdirSync(folder);
+  const image = path.join(updates, name), execPath = path.join(mount, "splitpage");
+  fs.writeFileSync(image, "old");
+  fs.writeFileSync(path.join(updates, "leftover"), "");
+  fs.writeFileSync(execPath, "");
+  flow.context.app.isPackaged = true;
+  Object.assign(flow.context.process.env, { APPIMAGE: image, APPDIR: mount });
+  flow.context.process.execPath = execPath;
+  return { updates, image };
+}
+
+for (const fails of [false, true]) {
+  test("an AppImage run from the download folder survives a download that " + (fails ? "fails" : "succeeds"), async () => {
+    const flow = updateFlow(releaseBody(), "win32", {}, { readError: fails });
+    try {
+      const { updates, image } = runningFromUpdates(flow, "Splitpage-0.9.AppImage");
+      await flow.context.checkForUpdate();
+      assert.equal((await flow.context.downloadUpdate()).ok, !fails);
+      assert.equal(fs.readFileSync(image, "utf8"), "old");
+      assert.deepEqual(fs.readdirSync(updates).sort(), ["Splitpage-0.9.AppImage", ...(fails ? [] : ["setup-x64.exe"])]);
+    } finally { flow.cleanup(); }
+  });
+}
+
+test("a download with the running AppImage's name makes a new file and does not write into it", async () => {
+  const flow = updateFlow(releaseBody());
+  try {
+    const { image } = runningFromUpdates(flow, "setup-x64.exe");
+    fs.linkSync(image, path.join(flow.dir, "witness"));
+    await flow.context.checkForUpdate();
+    assert.equal((await flow.context.downloadUpdate()).ok, true);
+    assert.deepEqual(fs.readFileSync(image), PAYLOAD);
+    assert.equal(fs.readFileSync(path.join(flow.dir, "witness"), "utf8"), "old");
+  } finally { flow.cleanup(); }
 });
 
 test("an installer macOS cannot open is reported before the app quits", async () => {

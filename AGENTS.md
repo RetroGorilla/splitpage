@@ -11,7 +11,7 @@ Read this first. It is the short version of the rules; the linked documents hold
 
 ## Shell and search traps
 
-- **Not installed on the maintainer's Windows machines:** `rg`, Python, `jq`, `sed`, `awk`. Do not probe for them. Search with your search tool or `git grep`; write anything longer as a small Node script.
+- **Do not count on `rg`, Python, `jq`, `sed` or `awk`:** the maintainer's Windows machines differ. One has none of them, and on another `python` only opens the Microsoft Store notice. Do not probe for them. Search with your search tool or `git grep`; write anything longer as a small Node script.
 - **Search tool:** it is ripgrep. It has no look-ahead or look-behind (`(?!...)`, `(?<=...)`) and no braces inside braces in a glob. To leave something out, search wide and filter the result; for several places, run one search for each.
 - **Double quotes in `gh --jq`:** Windows PowerShell 5.1 drops them on the way to the program. Write filters without any, such as `--jq '.files[] | [.path, .additions] | @tsv'`, or take `--json` and use `ConvertFrom-Json`.
 - **CI logs:** read one job with `gh run view --job <job id> --log`. `gh api .../logs` refuses coloured output.

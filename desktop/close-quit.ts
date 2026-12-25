@@ -54,12 +54,12 @@ function createCloseQuit({
   app, dialog,testMode: TEST_MODE, tabs, windowsById, liveWindows, tabHasFile, tabIsUnsaved, draftsHasDraft,
   requestDraftFlush, draftFlushBudgetMs: DRAFT_FLUSH_BUDGET_MS, draftStore, draftsList,
   draftsDiscardForUserDecision, draftsDiscardClean, consumeTestDialogAnswer, activateTab, focusWindow,
-  destroyTabView, startInstallerNow, prompterShare, voiceHelper, bundleCopies, filesLanding, hasSharedFileCopy, chooseSharedFileCopy, closeAsked, closeCancelled
+  destroyTabView, startInstallerNow, spawn, prompterShare, voiceHelper, bundleCopies, filesLanding, hasSharedFileCopy, chooseSharedFileCopy, closeAsked, closeCancelled
 }: DesktopCloseQuitDependencies) {
   let quitConfirmed = false;
   let holdingForCopies = false;
   let copiesForced = false;
-  const quitFiles = createQuitFiles(app, filesLanding);
+  const quitFiles = createQuitFiles(app, filesLanding, spawn);
   const cleanUpForQuit = createQuitCleanup({ prompterShare, voiceHelper, bundleCopies, draftStore });
   const sessionEndKeep = { holder: "session-end" };
   let sessionWritesFrozen = false;
@@ -391,7 +391,7 @@ function createCloseQuit({
       quitFiles.relaunch(installOnQuit);
       if (installOnQuit) {
         installOnQuit = false;
-        const started = startInstallerNow(event, quitFiles.takeSecondStart);
+        const started = startInstallerNow(event, quitFiles.handover);
         if (installQuitWatchdog) { installQuitWatchdog.stop(); installQuitWatchdog = null; }
         if (installQuitWatcher) {
           installQuitWatcher(started.ok ? { ok: true, quitting: true } : started);
