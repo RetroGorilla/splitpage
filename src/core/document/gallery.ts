@@ -210,20 +210,23 @@ function locationKey(l: VideoLink | null | undefined): string {
   return "@" + l.location.kind + ":" + (l.location.kind === "path" ? l.location.path : l.location.name);
 }
 
-export function bundledVideoNames(rows: readonly unknown[]): string[] {
-  const out = new Set<string>();
-  function collect(links: unknown): void {
-    (Array.isArray(links) ? links as unknown[] : []).forEach(function (l) {
-      const at = l && typeof l === "object" ? normalizeVideoLocation((l as VideoLinkInput).location) : null;
-      if (at && at.kind === "bundled") out.add(at.name);
-    });
-  }
+function forEachLinkList(rows: readonly unknown[], visit: (links: unknown) => void): void {
   rows.forEach(function (row) {
     if (!row || typeof row !== "object") return;
     const r = row as GalleryRow;
-    collect(r.imageLinks);
+    visit(r.imageLinks);
     (Array.isArray(r.moreImages) ? r.moreImages as unknown[] : []).forEach(function (it) {
-      if (it && typeof it === "object") collect((it as GalleryItemInput).links);
+      if (it && typeof it === "object") visit((it as GalleryItemInput).links);
+    });
+  });
+}
+
+export function bundledVideoNames(rows: readonly unknown[]): string[] {
+  const out = new Set<string>();
+  forEachLinkList(rows, function (links) {
+    (Array.isArray(links) ? links as unknown[] : []).forEach(function (l) {
+      const at = l && typeof l === "object" ? normalizeVideoLocation((l as VideoLinkInput).location) : null;
+      if (at && at.kind === "bundled") out.add(at.name);
     });
   });
   return Array.from(out);
@@ -233,19 +236,11 @@ export function bundleVideoLinks(rows: readonly unknown[], from: VideoLink, name
   const key = locatedVideoKey(from);
   if (!normalizeVideoLocation({ kind: "bundled", name: name })) return false;
   let changed = false;
-  function relink(links: unknown): void {
+  forEachLinkList(rows, function (links) {
     (Array.isArray(links) ? links as VideoLink[] : []).forEach(function (l) {
       if (!l || typeof l !== "object" || l.href || locatedVideoKey(l) !== key) return;
       l.location = { kind: "bundled", name: name };
       changed = true;
-    });
-  }
-  rows.forEach(function (row) {
-    if (!row || typeof row !== "object") return;
-    const r = row as GalleryRow;
-    relink(r.imageLinks);
-    (Array.isArray(r.moreImages) ? r.moreImages as unknown[] : []).forEach(function (it) {
-      if (it && typeof it === "object") relink((it as GalleryItemInput).links);
     });
   });
   return changed;
@@ -262,21 +257,13 @@ export function pathVideoLinks(rows: readonly unknown[], links: readonly Bundled
     if (l && typeof l.name === "string" && normalizeVideoLocation({ kind: "path", path: l.path })) to.set(l.name, l.path);
   });
   let changed = false;
-  function relink(list: unknown): void {
+  forEachLinkList(rows, function (list) {
     (Array.isArray(list) ? list as VideoLink[] : []).forEach(function (l) {
       const at = l && typeof l === "object" && !l.href ? l.location : undefined;
       const path = at && at.kind === "bundled" ? to.get(at.name) : undefined;
       if (path === undefined) return;
       l.location = { kind: "path", path: path };
       changed = true;
-    });
-  }
-  rows.forEach(function (row) {
-    if (!row || typeof row !== "object") return;
-    const r = row as GalleryRow;
-    relink(r.imageLinks);
-    (Array.isArray(r.moreImages) ? r.moreImages as unknown[] : []).forEach(function (it) {
-      if (it && typeof it === "object") relink((it as GalleryItemInput).links);
     });
   });
   return changed;
@@ -287,17 +274,9 @@ export function locatedVideoKey(l: VideoLink | null | undefined): string {
 }
 
 export function withoutVideoLocations(rows: readonly unknown[]): void {
-  function strip(links: unknown): void {
+  forEachLinkList(rows, function (links) {
     (Array.isArray(links) ? links as unknown[] : []).forEach(function (l) {
       if (l && typeof l === "object") Reflect.deleteProperty(l, "location");
-    });
-  }
-  rows.forEach(function (row) {
-    if (!row || typeof row !== "object") return;
-    const r = row as GalleryRow;
-    strip(r.imageLinks);
-    (Array.isArray(r.moreImages) ? r.moreImages as unknown[] : []).forEach(function (it) {
-      if (it && typeof it === "object") strip((it as GalleryItemInput).links);
     });
   });
 }
