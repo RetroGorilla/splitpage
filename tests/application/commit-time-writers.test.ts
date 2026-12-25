@@ -317,7 +317,7 @@ const COMPUTED: readonly Site[] = [
   ["application/editing/undo/history.ts#repointLists", "open 1", "standalone-door"],
   ["application/editing/undo/history.ts#writePlanned", "open 2", "standalone-door"],
   ["core/collab/projection/fields.ts#projectSharedGalleryFields", "open 2", "stored-read"],
-  ["core/collab/projection/fields.ts#projectSharedGallerySlots", "open 2", "stored-read"],
+  ["core/collab/projection/fields.ts#projectSharedGallerySlots", "open 1", "stored-read"],
   ["core/collab/projection/gallery.ts#projectSharedGroupGallery", "open 2", "stored-read"],
   ["core/collab/projection/joins.ts#projectSharedJoinedFields", "open 1", "stored-read"],
   ["core/collab/projection/packaging.ts#thumbnailOf", "open 2", "stored-read"],
