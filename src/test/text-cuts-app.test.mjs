@@ -189,6 +189,17 @@ test("18d the export preview never cuts a family emoji in a name or a scene in h
   assert.ok(seen["export-pdf"].indexOf(x(144) + "…") !== -1, seen["export-pdf"]);
 });
 
+test("the packing list preview shows markup typed in a note as text (#2763)", () => {
+  load();
+  const note = "<img src=x onerror=alert(1)>";
+  currentDocument().productionTags[0].notes = note;
+  assert.ok(openExportDialog({ action: "export-packing-prop" }));
+  const preview = document.getElementById("export-preview");
+  assert.ok(preview.textContent.includes(note), preview.textContent);
+  assert.equal(preview.querySelector("img"), null);
+  closeExportDialog();
+});
+
 test("05f a scene's rundown snippet never ends in half an emoji (#434)", () => {
   load();
   currentDocument().rows[1].audioText = x(89) + GRIN + "y";
