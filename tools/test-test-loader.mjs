@@ -1,11 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
-import { join, relative } from "node:path";
+import { basename, join, relative } from "node:path";
 import { pathToFileURL } from "node:url";
 import { buildJsdom, bundleJsdom, testLoaderArgs, withWorkerPath } from "./bundle-jsdom.mjs";
 import { REPO } from "./source-scan.mjs";
-import { check, eq, finish } from "./checks.mjs";
+import { check, eq, finish, tempRepo } from "./checks.mjs";
 
 const require = createRequire(import.meta.url);
 const loader = testLoaderArgs();
@@ -47,9 +47,34 @@ for (const [label, code] of [["no worker lookup", "x"], ["two worker lookups", '
   check(`a jsdom with ${label} is refused`, !!refused?.includes("xhr-sync-worker"), refused);
 }
 
-console.log("\nthe same page under stock jsdom and the bundle:\n");
+console.log("\na stale or wrong bundle:\n");
 
 try {
+  const fake = tempRepo(work, {
+    "package.json": "{}",
+    "node_modules/jsdom/package.json": JSON.stringify({ name: "jsdom", version: "1.0.0", main: "lib/api.js" }),
+    "node_modules/jsdom/lib/api.js": 'exports.made = "first"; exports.worker = require.resolve("./xhr-sync-worker.js");\n',
+    "node_modules/jsdom/lib/jsdom/living/xhr/xhr-sync-worker.js": ""
+  });
+  const first = bundleJsdom(fake);
+  eq("the bundle holds the installed code", require(first).made, "first");
+  writeFileSync(first, 'exports.made = "tampered";\n');
+  eq("a damaged bundle is written again under the same name", [bundleJsdom(fake) === first, readFileSync(first, "utf8").includes('"first"')], [true, true]);
+  writeFileSync(join(fake, "node_modules/jsdom/lib/api.js"), 'exports.made = "second"; exports.worker = require.resolve("./xhr-sync-worker.js");\n');
+  const second = bundleJsdom(fake);
+  eq("changed jsdom code gives a new bundle even at the same version", [second !== first, require(second).made], [true, "second"]);
+  writeFileSync(join(fake, "node_modules/jsdom/package.json"), JSON.stringify({ name: "jsdom", version: "2.0.0", main: "lib/api.js" }));
+  check("a new jsdom version gives a bundle named after it", basename(bundleJsdom(fake)).startsWith("jsdom-2.0.0-"), bundleJsdom(fake));
+
+  const loaderFile = new URL("./test-loader.mjs", import.meta.url).href;
+  const gone = join(work, `jsdom-${require("jsdom/package.json").version}-gone.cjs`);
+  for (const [label, url] of [["another version's bundle", pathToFileURL(second).href], ["a missing bundle", pathToFileURL(gone).href], ["no bundle", null]]) {
+    const refused = run("refused.mjs", 'console.log("ran");\n', [`--import=${loaderFile}${url ? `?jsdom=${encodeURIComponent(url)}` : ""}`]);
+    check(`${label} stops the test process before it runs anything`, !refused.ok && refused.out === "" && refused.err.includes("is not a bundle of the installed jsdom"), refused.out + refused.err);
+  }
+
+  console.log("\nthe same page under stock jsdom and the bundle:\n");
+
   const page = both("page.mjs", `
 import { JSDOM, VirtualConsole } from "jsdom";
 const seen = [];

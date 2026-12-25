@@ -1,6 +1,6 @@
 import { buildSync } from "esbuild";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, renameSync, writeFileSync } from "node:fs";
+import { existsSync, mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { createRequire } from "node:module";
 import { join } from "node:path";
 import { pathToFileURL } from "node:url";
@@ -41,9 +41,11 @@ export function buildJsdom(repo = REPO) {
 
 export function bundleJsdom(repo = REPO) {
   const { code } = buildJsdom(repo);
+  const { version } = JSON.parse(readFileSync(join(repo, "node_modules", "jsdom", "package.json"), "utf8"));
   const folder = join(repo, "node_modules", ".cache", "splitpage-tests");
-  const file = join(folder, `jsdom-${createHash("sha256").update(code).digest("hex").slice(0, 16)}.cjs`);
-  if (existsSync(file)) return file;
+  const file = join(folder, `jsdom-${version}-${createHash("sha256").update(code).digest("hex").slice(0, 16)}.cjs`);
+  // why: the name comes from a fresh build, but a file left by an earlier run may be cut short or edited.
+  if (existsSync(file) && readFileSync(file, "utf8") === code) return file;
   mkdirSync(folder, { recursive: true });
   const partial = `${file}.${process.pid}`;
   writeFileSync(partial, code);
