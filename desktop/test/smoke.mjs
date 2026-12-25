@@ -11,6 +11,7 @@ import zlib from "node:zlib";
 import { fileURLToPath } from "node:url";
 import { isMain } from "../../tools/main-module.mjs";
 import { hookNames, leakedHooks } from "../../tools/release-hooks.mjs";
+import { readZip } from "./support.mjs";
 
 const __dirname = path.dirname(fileURLToPath(import.meta.url));
 const DESKTOP_DIR = path.resolve(__dirname, "..");
@@ -5781,26 +5782,6 @@ async function caseGalleryAttachFile(target) {
   }
 }
 
-function zipEntries(file) {
-  const buf = fs.readFileSync(file);
-  let e = buf.length - 22;
-  while (e >= 0 && buf.readUInt32LE(e) !== 0x06054b50) e--;
-  const out = new Map();
-  if (e < 0) return out;
-  let p = buf.readUInt32LE(e + 16);
-  for (let i = 0; i < buf.readUInt16LE(e + 10); i++) {
-    const method = buf.readUInt16LE(p + 10), packed = buf.readUInt32LE(p + 20);
-    const nameLen = buf.readUInt16LE(p + 28), extraLen = buf.readUInt16LE(p + 30), commentLen = buf.readUInt16LE(p + 32);
-    const at = buf.readUInt32LE(p + 42);
-    const name = buf.subarray(p + 46, p + 46 + nameLen).toString("utf8");
-    const start = at + 30 + buf.readUInt16LE(at + 26) + buf.readUInt16LE(at + 28);
-    const data = buf.subarray(start, start + packed);
-    out.set(name, method === 8 ? zlib.inflateRawSync(data) : Buffer.from(data));
-    p += 46 + nameLen + extraLen + commentLen;
-  }
-  return out;
-}
-
 async function caseGalleryExportWithFiles(target) {
   const tag = target.name + " gallery: Export with the script's files writes one zip whose script links its files by bundled name (#260)";
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-export-files-"));
@@ -5851,15 +5832,15 @@ async function caseGalleryExportWithFiles(target) {
     const done = await toastContaining(cdp, "with 1 file.", 20000).catch(() => false);
     const left = await toastContaining(cdp, "2 files couldn't be included in “Shared.zip”.", 5000).catch(() => false);
     record(tag + ": it says so when done, and a notice counts the files that couldn't be included", !!done && !!left, JSON.stringify({ done, left }));
-    const entries = fs.existsSync(zipPath) ? zipEntries(zipPath) : new Map();
+    const entries = fs.existsSync(zipPath) ? readZip(zipPath).entries : new Map();
     const names = [...entries.keys()];
     const scriptName = names.find((n) => /\.splitpage$/.test(n)) || "";
     const files = scriptName.replace(/\.splitpage$/, " files/");
     record(tag + ": the zip holds the script and only its bundled file, in “<script> files/”; a path link's file is never read",
       names.length === 3 && names.indexOf(files) === 1 && entries.has(files + "take.mp4") && !entries.has(files + "brief.pdf") &&
-      entries.get(files + "take.mp4").equals(take) && !fs.readFileSync(zipPath).includes(Buffer.from("%PDF-1.4 brief")), JSON.stringify(names));
+      entries.get(files + "take.mp4").bytes.equals(take) && !fs.readFileSync(zipPath).includes(Buffer.from("%PDF-1.4 brief")), JSON.stringify(names));
     let zipped = null;
-    try { zipped = JSON.parse(entries.get(scriptName).toString("utf8")); } catch { }
+    try { zipped = JSON.parse(entries.get(scriptName).bytes.toString("utf8")); } catch { }
     const locations = zipped ? zipped.rows[0].imageLinks.map((l) => l.location) : null;
     record(tag + ": the zipped script links its file by bundled name, and keeps the path link and the missing one as they were",
       JSON.stringify(locations) === JSON.stringify([{ kind: "bundled", name: "take.mp4" }, { kind: "path", path: brief }, { kind: "bundled", name: "gone.mov" }]) &&
@@ -5869,9 +5850,9 @@ async function caseGalleryExportWithFiles(target) {
     await evalPage(cdp, "document.querySelectorAll('.toast').forEach(function (t) { t.remove(); }); true");
     await exportFromDialog(cdp);
     const replaced = await toastContaining(cdp, "“Replaced.zip” with 1 file.", 20000).catch(() => false);
-    const again = fs.existsSync(replacedPath) && !fs.readFileSync(replacedPath).equals(Buffer.from("the old zip")) ? zipEntries(replacedPath) : new Map();
+    const again = fs.existsSync(replacedPath) && !fs.readFileSync(replacedPath).equals(Buffer.from("the old zip")) ? readZip(replacedPath).entries : new Map();
     record(tag + ": a name the save dialog returned after its Replace prompt is overwritten with the whole zip, and nothing is left beside it",
-      !!replaced && [...again.keys()].length === 3 && !!again.get(files + "take.mp4") && again.get(files + "take.mp4").equals(take) &&
+      !!replaced && [...again.keys()].length === 3 && !!again.get(files + "take.mp4") && again.get(files + "take.mp4").bytes.equals(take) &&
       fs.readdirSync(out).sort().join() === "Replaced.zip,Shared.zip",
       JSON.stringify({ replaced: !!replaced, names: [...again.keys()], out: fs.readdirSync(out) }));
     const forged = await evalPage(cdp, "window.splitpageDesktop.exportBundle('export9', " + JSON.stringify("0".repeat(32)) + ")");

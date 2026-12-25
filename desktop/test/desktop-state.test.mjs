@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { cleanUp } from "./support.mjs";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -12,8 +14,7 @@ const {
   normalizeDesktopStateV2, createDesktopStateStore
 } = require(path.join(here, "..", "desktop-state.ts"));
 
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
+cleanUp(() => fs.rmSync(root, { recursive: true, force: true }));
 
 const root = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-desktop-state-"));
 let dirCount = 0;
@@ -258,11 +259,3 @@ test("the temp-file sweep removes only the store's own leftover temp files", () 
 test("the temp-file sweep of a missing folder removes nothing", () => {
   assert.equal(store().s.sweepTempFiles(), 0);
 });
-
-let failed = 0;
-for (const c of cases) {
-  try { await c.fn(); console.log("ok   " + c.name); } catch (e) { failed++; console.log("FAIL " + c.name + "\n     " + (e && e.stack || e)); }
-}
-fs.rmSync(root, { recursive: true, force: true });
-if (failed) { console.log(failed + " FAILED"); process.exit(1); }
-console.log("ALL PASS (" + cases.length + ")");
