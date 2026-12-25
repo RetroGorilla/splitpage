@@ -65,6 +65,26 @@ async function enter(t, comments = [], rows = [
   return show;
 }
 
+test("a held native gallery removal keeps the selected picture", async t => {
+  const show = await enter(t, [], [{ id: "r1", audioText: "Hello", imageRef: ref("a"), moreImages: [{ imageRef: ref("b") }] }]);
+  t.after(closeGalleryOverlay);
+  openGalleryOverlay("r1", 1);
+  const remove = find(".scene-gallery-remove");
+  assert.ok(remove);
+  remove.focus();
+  const selected = () => find(".scene-gallery-grid-tile.is-selected")?.getAttribute("data-slot");
+  assert.equal(selected(), "1");
+  const before = hook.read();
+  const release = sharedRecoverySession().hold("record-edit-held");
+  try { remove.click(); } finally { release(); }
+  assert.equal(selected(), "1");
+  assert.equal(document.activeElement, remove);
+  assert.equal(remove.closest("[hidden]"), null);
+  assert.deepEqual(hook.read(), before);
+  assert.deepEqual(show.mock.calls.map(call => call.arguments[1]), ["warn"]);
+  assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
+});
+
 test("a native gallery no-op writes nothing and makes no notice", async t => {
   const show = await enter(t, [], [{ id: "r1", audioText: "Hello", imageRef: ref("a") }]);
   const before = hook.read();
