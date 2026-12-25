@@ -9,6 +9,7 @@ import { attempt, createEffectScheduler } from "./effects.ts";
 import type { RefreshTiming } from "./effects.ts";
 import type { DocumentEntry, EffectPort, ReportPort, TimerPort, UndoPort } from "./ports.ts";
 import { changesBetween } from "./projection-changes.ts";
+import { addListener } from "../listeners.ts";
 
 export interface SharedProjectionRowChange {
   readonly id: string;
@@ -319,19 +320,11 @@ function createProjection(ports: SharedSessionPorts, initialKind: AbsorbedKind =
     cancelRefresh: function (jobs) { scheduler.cancelRefresh(jobs); },
     subscribe: function (listener) {
       if (disposed) return function () {};
-      listeners.push(listener);
-      return function () {
-        const at = listeners.indexOf(listener);
-        if (at !== -1) listeners.splice(at, 1);
-      };
+      return addListener(listeners, listener);
     },
     subscribeRows: function (listener) {
       if (disposed) return function () {};
-      rowListeners.push(listener);
-      return function () {
-        const at = rowListeners.indexOf(listener);
-        if (at !== -1) rowListeners.splice(at, 1);
-      };
+      return addListener(rowListeners, listener);
     },
     dispose: function () {
       if (disposed) return;

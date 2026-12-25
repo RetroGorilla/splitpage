@@ -17,6 +17,7 @@ import { cellOf, scriptCellOf } from "../richtext.ts";
 import { documentGuardOn, documentView, unwrapped } from "../../application/identity/document-guard.ts";
 import { createNumberingReader } from "../../application/session/numbering.ts";
 import type { DocumentNumberingReader } from "../../application/session/numbering.ts";
+import { addListener } from "../../application/listeners.ts";
 
 export type SessionReplayRunner = StandaloneDocumentSession["replay"];
 
@@ -215,11 +216,7 @@ export function onDocumentReplaced(listener: () => void, only?: ReplacementKind)
   const notify = (kind: Announcement): void => {
     if (kind === "other-script" ? only === "document" : only === undefined || only === kind) listener();
   };
-  replacedListeners.push(notify);
-  return function () {
-    const at = replacedListeners.indexOf(notify);
-    if (at !== -1) replacedListeners.splice(at, 1);
-  };
+  return addListener(replacedListeners, notify);
 }
 
 // why: a joined script replaces the session first; whoever keeps words for one file has to hear of the other script too
@@ -233,19 +230,11 @@ export function onBeatsRemoving(listener: (ids: readonly string[]) => void): () 
 }
 
 export function onRefresh(listener: (jobs: ReadonlySet<string>) => void): () => void {
-  refreshListeners.push(listener);
-  return function () {
-    const at = refreshListeners.indexOf(listener);
-    if (at !== -1) refreshListeners.splice(at, 1);
-  };
+  return addListener(refreshListeners, listener);
 }
 
 export function onStamped(listener: (changes: ChangeSet) => void): () => void {
-  stampListeners.push(listener);
-  return function () {
-    const at = stampListeners.indexOf(listener);
-    if (at !== -1) stampListeners.splice(at, 1);
-  };
+  return addListener(stampListeners, listener);
 }
 
 export function onSessionChange(listener: SessionListener): () => void {

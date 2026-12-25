@@ -6,6 +6,7 @@ import { WHOLE_DOCUMENT, changeSet, combined, isEmpty, needsReconciliation } fro
 import type { ChangeSet, SessionChange, TransactionKind } from "./change-set.ts";
 import { attempt, createEffectScheduler } from "./effects.ts";
 import type { RefreshTiming } from "./effects.ts";
+import { addListener } from "../listeners.ts";
 import type { CapabilityPort, DocumentEntry, EffectPort, ReconcilePort, RecordsPlan, ReportPort, TextInsertion, TimerPort, UndoPort } from "./ports.ts";
 
 export type DeepReadonly<T> =
@@ -478,11 +479,7 @@ export function createDocumentSession(ports: SessionPorts): DocumentSession {
     cancelRefresh: function (jobs) { scheduler.cancelRefresh(jobs); },
     subscribe: function (listener) {
       if (disposed) return function () {};
-      listeners.push(listener);
-      return function () {
-        const at = listeners.indexOf(listener);
-        if (at !== -1) listeners.splice(at, 1);
-      };
+      return addListener(listeners, listener);
     },
     dispose: dispose
   };

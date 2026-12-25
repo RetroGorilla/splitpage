@@ -30,6 +30,7 @@ import type { CellRange } from "../../application/editing/cell-editing.ts";
 import { hintEl, hintPlaceAt, writeHint } from "./plain-tag-hint.ts";
 import { applyPlainTag, blockText, existingPlainTagEnd, matchPlainTagKeyword, PLAIN_TAG_KEYWORDS, plainTagKeywordAtCaret, plainTagPhrase, ZWSP, ZWSP_RE } from "./plain-tag-text.ts";
 import { createTagDraft } from "./tag-draft.ts";
+import { addListener } from "../../application/listeners.ts";
 
 interface PlainTagState {
   cellEl: Element;
@@ -898,11 +899,7 @@ export function maybeOpenPlainTag(e: { inputType?: string; data?: string | null 
 const plainTaggedListeners: (() => void)[] = [];
 
 function onPlainTagged(listener: () => void) {
-  plainTaggedListeners.push(listener);
-  return function () {
-    const at = plainTaggedListeners.indexOf(listener);
-    if (at !== -1) plainTaggedListeners.splice(at, 1);
-  };
+  return addListener(plainTaggedListeners, listener);
 }
 
 function completedInnerTag(o: OpenPlainTag, caret: Range): boolean {

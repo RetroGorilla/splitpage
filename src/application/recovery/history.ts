@@ -1,5 +1,6 @@
 import type { HistoryInstrumentation, HistoryPendingSnapshot } from "./history-instrumentation.ts";
 import type { HistoryOwner, HistoryOwnerPorts, HistorySnapshotMeta, HistorySnapshotRead, HistoryWriteResult, HistoryResolvedBackend, HistoryImportResult } from "./history-ports.ts";
+import { addListener } from "../listeners.ts";
 
 
 type HistoryAddress = { id?: string; docId?: string | null; older?: boolean };
@@ -124,11 +125,7 @@ function historyLocalEntries(docId?: string | null, status?: string) {
 let historyChangeListeners: (() => void)[] = [];
 
 function onHistoryChange(listener: () => void) {
-  historyChangeListeners.push(listener);
-  return function () {
-    const at = historyChangeListeners.indexOf(listener);
-    if (at !== -1) historyChangeListeners.splice(at, 1);
-  };
+  return addListener(historyChangeListeners, listener);
 }
 
 function historyChanged() {

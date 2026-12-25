@@ -1,4 +1,5 @@
 import type { ExportPrintRequest } from "./print-dialog.ts";
+import { addListener } from "../listeners.ts";
 
 export type ExportGroup = "whole" | "part";
 
@@ -169,13 +170,7 @@ export function createExportRegistry<Request = unknown, Doc = unknown>(): Export
     byId: (id) => entries.find((e) => e.id === id),
     byAction: (action) => entries.find((e) => e.action === action),
     isAction: (action): boolean => typeof action === "string" && action !== "" && entries.some((e) => e.action === action),
-    onChange: (listener) => {
-      listeners.push(listener);
-      return () => {
-        const at = listeners.indexOf(listener);
-        if (at !== -1) listeners.splice(at, 1);
-      };
-    }
+    onChange: (listener) => addListener(listeners, listener)
   };
 }
 
