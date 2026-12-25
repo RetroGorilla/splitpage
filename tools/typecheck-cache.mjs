@@ -54,10 +54,45 @@ export function reachesEveryFile(sf) {
   if (isJson(sf)) return false;
   if (!sf.externalModuleIndicator && !sf.commonJsModuleIndicator) return true;
   if (sf.moduleAugmentations?.length) return true;
-  return /\.[cm]?js$/.test(sf.fileName) && sf.text.includes("globalThis");
+  return Boolean(sf.jsGlobalAugmentations?.size);
+}
+
+function symbolsIn(table) {
+  return [...(table?.values() ?? [])].flatMap((symbol) => [symbol, ...symbolsIn(symbol.exports)]);
+}
+
+function setsGlobalsFromImports(sf) {
+  const nodes = new Set(symbolsIn(sf.jsGlobalAugmentations).flatMap((symbol) => symbol.declarations ?? [])
+    .map((node) => ts.findAncestor(node, ts.isStatement) ?? sf));
+  let found = false;
+  const visit = (node) => {
+    if (node.kind === ts.SyntaxKind.ImportKeyword || ts.isImportTypeNode(node)) found = true;
+    if (ts.isIdentifier(node)) {
+      const symbol = sf.locals?.get(node.escapedText);
+      if (symbol && symbol.flags & ts.SymbolFlags.Alias) found = true;
+      for (const declaration of symbol?.declarations ?? []) nodes.add(ts.findAncestor(declaration, ts.isStatement) ?? declaration);
+    }
+    if (!found) ts.forEachChild(node, visit);
+  };
+  for (const node of nodes) { if (found) break; visit(node); }
+  return found;
+}
+
+function givesItsImportsToEveryFile(sf) {
+  if (!reachesEveryFile(sf)) return false;
+  // why: a script's globals take their types from its imports only when an assigned value leads back to one
+  return sf.jsGlobalAugmentations?.size ? setsGlobalsFromImports(sf) : true;
+}
+
+function closure(start, imports) {
+  const reached = new Set(start);
+  for (const next of reached) for (const target of imports.get(next)) reached.add(target);
+  return reached;
 }
 
 export function fileKeys(program, repo, salt) {
+  // why: TypeScript records the globals a script sets only once a checker exists
+  program.getTypeChecker();
   const files = program.getSourceFiles();
   const own = new Map();
   const imports = new Map();
@@ -68,7 +103,7 @@ export function fileKeys(program, repo, salt) {
     own.set(sf, text);
     if (isInstalled(sf) || reachesEveryFile(sf)) everywhere.push(text);
     const targets = new Set();
-    for (const specifier of sf.imports ?? []) {
+    for (const specifier of [...(sf.imports ?? []), ...(sf.moduleAugmentations ?? []).filter(ts.isStringLiteral)]) {
       const found = program.getResolvedModuleFromModuleSpecifier(specifier, sf)?.resolvedModule?.resolvedFileName;
       const target = found && program.getSourceFile(found);
       if (target) targets.add(target);
@@ -80,12 +115,11 @@ export function fileKeys(program, repo, salt) {
     }
     imports.set(sf, targets);
   }
+  for (const sf of closure(files.filter(givesItsImportsToEveryFile), imports)) everywhere.push(own.get(sf));
   const shared = digest(salt, ...everywhere.sort());
   const keys = new Map();
   for (const sf of files) {
-    const reached = new Set([sf]);
-    for (const next of reached) for (const target of imports.get(next)) reached.add(target);
-    keys.set(sf, digest(shared, own.get(sf), ...[...reached].map((s) => own.get(s)).sort()));
+    keys.set(sf, digest(shared, own.get(sf), ...[...closure([sf], imports)].map((s) => own.get(s)).sort()));
   }
   return keys;
 }
@@ -95,6 +129,7 @@ export function openCache({ repo, folder = cacheFolder(repo), repoFiles, now = D
   const rules = digest(ts.version, process.version, ...RULES.map((f) => textOr(join(HERE, f), "missing")));
   const installed = digest(...INSTALLED.map((f) => textOr(join(repo, f), "missing")));
   const names = digest(...repoFiles.filter((f) => existsSync(join(repo, f))));
+  const packages = digest(...repoFiles.filter((f) => /(^|\/)package\.json$/.test(f)).map((f) => digest(f, textOr(join(repo, f), "missing"))));
   const today = Math.floor(now / DAY);
 
   return {
@@ -104,13 +139,13 @@ export function openCache({ repo, folder = cacheFolder(repo), repoFiles, now = D
       const wholePath = join(folder, `whole-${digest(resolve(repo))}-${slug}`);
       const salt = digest(rules, installed, name, JSON.stringify(options, (key, value) =>
         typeof value === "string" && isAbsolute(value) ? relative(repo, value).split("\\").join("/") : value));
-      const roots = digest(names, ...rootNames.map((f) => relative(repo, f)));
-      const wholeKey = (paths) => digest(salt, roots, ...paths.map((p) => digest(p, textOr(join(repo, p), "missing"))));
+      const roots = digest(names, packages, ...rootNames.map((f) => relative(repo, f)));
+      const wholeKey = (sources) => digest(salt, roots, ...sources.map(([path, text]) => digest(path, text ?? "missing")));
       let keys = null;
       return {
         unchanged() {
           const last = readJson(wholePath, {});
-          return Array.isArray(last.paths) && last.key === wholeKey(last.paths);
+          return Array.isArray(last.paths) && last.key === wholeKey(last.paths.map((p) => [p, ts.sys.readFile(resolve(repo, p))]));
         },
         stale(program) {
           keys = fileKeys(program, repo, salt);
@@ -123,8 +158,9 @@ export function openCache({ repo, folder = cacheFolder(repo), repoFiles, now = D
           const kept = Object.entries(clean).filter(([, day]) => today - day <= MAX_AGE_DAYS).sort((a, b) => b[1] - a[1]).slice(0, MAX_KEYS);
           writeJson(cleanPath, Object.fromEntries(kept));
           if (failed.size) return;
-          const paths = program.getSourceFiles().map((sf) => relative(repo, sf.fileName).split("\\").join("/"));
-          writeJson(wholePath, { paths, key: wholeKey(paths) });
+          // why: a file saved during the check was not checked, so record the text the program read, not the disk
+          const sources = program.getSourceFiles().map((sf) => [relative(repo, sf.fileName).split("\\").join("/"), sf.text]);
+          writeJson(wholePath, { paths: sources.map(([path]) => path), key: wholeKey(sources) });
         }
       };
     }

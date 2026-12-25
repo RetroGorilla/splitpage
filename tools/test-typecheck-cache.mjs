@@ -26,12 +26,12 @@ function drop(path) {
   files.delete(path);
   rmSync(join(repo, path));
 }
-function run(cache, at = repo) {
+function run(cache, at = repo, onPrint = () => {}) {
   const out = [];
   const err = [];
   const names = [...files.keys()].sort();
   const code = typecheck({
-    repo: at, configs: [config], files: names, print: (l) => out.push(l), printError: (l) => err.push(l.replaceAll("\r", "")),
+    repo: at, configs: [config], files: names, print: (l) => { out.push(l); onPrint(); }, printError: (l) => err.push(l.replaceAll("\r", "")),
     cache: cache ? openCache({ repo: at, folder, repoFiles: names }) : null
   });
   return { code, out: out.join("\n"), err: err.join("\n") };
@@ -106,6 +106,69 @@ try {
   same("a stricter option", 1);
   put(config, configText());
   same("the option is off again", 0);
+
+  put("src/alone.ts", "export const alone: number = 2;\n");
+  const saved = run(true, repo, () => put("src/alone.ts", "export const alone: number = \"late\";\n"));
+  check("the text a file had when the check began passes", saved.code === 0, saved.err);
+  same("an error saved while the check was running", 1);
+  put("src/alone.ts", "export const alone = 1;\n");
+  same("and is taken out", 0);
+
+  put("src/by-name.ts", 'import { alone } from "#alone";\nexport const n: number = alone;\n');
+  put("src/text.ts", 'export const alone = "text";\n');
+  put("package.json", '{ "type": "module", "imports": { "#alone": "./src/alone.ts" } }\n');
+  same("an import through package.json", 0);
+  put("package.json", '{ "type": "module", "imports": { "#alone": "./src/text.ts" } }\n');
+  same("only package.json changed", 1);
+  drop("src/by-name.ts");
+  drop("src/text.ts");
+  put("package.json", '{ "type": "module" }\n');
+
+  const A = "export interface Part { a: number }\n";
+  const B = "export interface Part { b: number }\n";
+  for (const [name, path, text, user] of [
+    ["a global augmentation", "src/global.ts", 'import type { Part } from "./part.ts";\ndeclare global { interface Whole { part: Part } }\n', "export const p = (w: Whole): number => w.part.a;\n"],
+    ["an ambient declaration", "types/global.d.ts", 'interface Whole { part: import("../src/part.ts").Part }\n', "export const p = (w: Whole): number => w.part.a;\n"],
+    ["an ambient module", "types/virtual.d.ts", 'declare module "virtual" { export const part: import("../src/part.ts").Part }\n', 'import { part } from "virtual";\nexport const p: number = part.a;\n']
+  ]) {
+    put("src/part.ts", A);
+    put(path, text);
+    put("src/user.ts", user);
+    same(`${name} over an imported type`, 0);
+    put("src/part.ts", B);
+    same(`the type behind ${name} changed`, 1);
+    drop(path);
+  }
+  drop("src/user.ts");
+
+  put("src/value.js", "export const part = { a: 1 };\n");
+  put("src/sets.js", 'import { part } from "./value.js";\nglobalThis.whole = part;\n');
+  put("src/loads.ts", 'import "./sets.js";\n');
+  put("src/user.ts", "export const p: number = globalThis.whole.a;\n");
+  same("a global set in JavaScript to an imported value", 0);
+  put("src/value.js", "export const part = { b: 1 };\n");
+  same("the value behind it changed", 1);
+  put("src/value.js", "export const part = { a: 1 };\n");
+  put("src/sets.js", 'import { part } from "./value.js";\nconst held = part;\nfunction give() { return held; }\nwindow.whole = 1;\nglobalThis.whole = give();\n');
+  same("the same through local names", 0);
+  put("src/value.js", "export const part = { b: 1 };\n");
+  same("and the value behind those changed", 1);
+  put("src/value.js", "export const part = { a: 1 };\n");
+  put("src/sets.js", 'import { part } from "./value.js";\nexport const seen = part;\nglobalThis.whole = { a: 1 };\n');
+  same("a global that owes nothing to an import", 0);
+  put("src/value.js", "export const part = { a: 1, c: 2 };\n");
+  const few = run(true).out;
+  check("then an edit behind that import rechecks only its importers", few.includes("(3 of "), few);
+  for (const path of ["src/value.js", "src/sets.js", "src/loads.ts", "src/user.ts"]) drop(path);
+
+  put("src/part.ts", A);
+  put("src/adds.ts", 'export {};\ndeclare module "./part.ts" { interface Part { more: string } }\n');
+  same("a module augmented by name", 0);
+  put("src/part.ts", "export interface Part { a: number; more: number }\n");
+  same("the augmented module now disagrees", 1);
+  drop("src/adds.ts");
+  drop("src/part.ts");
+  same("the globals and augmentations are gone", 0);
 
   const BRAND = "src/core/document/validated.ts";
   put(BRAND, "declare const validated: unique symbol;\nexport interface ValidatedDocument { readonly [validated]: true }\n");
