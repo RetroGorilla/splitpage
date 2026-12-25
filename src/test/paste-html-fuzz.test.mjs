@@ -4,6 +4,7 @@ import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { prng, genPaste } from "./_paste-gen.mjs";
+import { clip } from "./_cell-dom.mjs";
 
 window.Element.prototype.scrollBy = function () {};
 window.Element.prototype.scrollIntoView = function () {};
@@ -124,16 +125,6 @@ async function open() {
 }
 
 const cellOf = (id, field) => document.querySelector('#rows .cell-editable[data-id="' + id + '"][data-field="' + field + '"]');
-
-function clip(type, el, data) {
-  const store = Object.assign({}, data || {});
-  const ev = new window.Event(type, { bubbles: true, cancelable: true });
-  Object.defineProperty(ev, "clipboardData", {
-    value: { getData: (t) => store[t] || "", setData: (t, v) => { store[t] = v; }, files: [], types: Object.keys(store) }
-  });
-  el.dispatchEvent(ev);
-  return store;
-}
 
 function selectBetween(el, a, b) {
   const walker = document.createTreeWalker(el, 4);
