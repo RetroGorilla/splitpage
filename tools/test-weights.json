@@ -435,6 +435,7 @@
   "src/test/typed-comment-app.test.mjs": 3117,
   "src/test/typed-markup.test.mjs": 1823,
   "src/test/typing-keeps-cursor-app.test.mjs": 18094,
+  "src/test/undo-adapter-differential.test.mjs": 4033,
   "src/test/undo-cancel-redo.test.mjs": 795,
   "src/test/undo-caret-parity-long.test.mjs": 4029,
   "src/test/undo-caret-parity-selection.test.mjs": 1677,
