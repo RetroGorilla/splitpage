@@ -1,12 +1,10 @@
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { after } from "node:test";
 import assert from "node:assert/strict";
-import { openSoloDocument, testOnBothEditors } from "./_m4-solo.mjs";
+import { openSoloDocument, replay, testOnBothEditors } from "./_m4-solo.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { appActions } from "../bootstrap/wiring/ports/actions.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
-import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
-import { undoControl } from "../bootstrap/wiring/ports/editing.ts";
 import { currentDocument, projectedSession } from "../bootstrap/wiring/session-owner.ts";
 import { readSelection } from "../features/common/cell-dom.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
@@ -147,12 +145,6 @@ testOnBothEditors("Writer Find: Esc on a match still selects the match", t => {
   escape();
   assert.deepEqual(flow().selection(), { anchor: beatPos("r4", 0), head: beatPos("r4", 4) });
 });
-
-function replay(direction) {
-  const native = sharedUndoRoute();
-  if (native) native.replay(direction);
-  else undoControl[direction]();
-}
 
 function replaceAll(words, value) {
   search(words);

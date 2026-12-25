@@ -3,6 +3,7 @@ import { openSoloDocument, replaceNarration, runOnBothEditors, testOnBothEditors
 import { soloUndo } from "./_solo-undo.mjs";
 import { cellEditing } from "../bootstrap/wiring/editor-owners.ts";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { fakeImageDecoder } from "./_fake-image.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { confirmSavedNow, saveDoc, setAutoSaveEnabled, unsavedChanges } from "../bootstrap/wiring/save-owners.ts";
@@ -343,16 +344,8 @@ testOnBothEditors("a mixed drop offers to move only the video and PDF still link
     moved.push(path);
     return { ok: true, name: path.split("\\").pop(), outcome: "moved" };
   };
-  const image = globalThis.Image;
-  globalThis.Image = class {
-    width = 20;
-    height = 20;
-    set src(value) { if (value) queueMicrotask(() => this.onload()); }
-  };
-  t.after(() => { globalThis.Image = image; });
-  t.mock.method(window.HTMLCanvasElement.prototype, "getContext", () => ({ drawImage() {} }));
   const jpeg = new Uint8Array([0xFF, 0xD8, 0xFF, 0xC0, 0, 17, 8, 0, 20, 0, 20, 3, 1, 0x22, 0, 2, 0x11, 1, 3, 0x11, 1, 0xFF, 0xD9]);
-  t.mock.method(window.HTMLCanvasElement.prototype, "toDataURL", () => "data:image/jpeg;base64," + Buffer.from(jpeg).toString("base64"));
+  fakeImageDecoder(t, "data:image/jpeg;base64," + Buffer.from(jpeg).toString("base64"), 20);
   const sha = (i) => ({ sha256: (i + 1).toString(16).padStart(64, "0"), width: 1, height: 1, mime: "image/png" });
   const nearlyFull = migrateRows({ schema: 5, title: "Mixed drop", docId: ID("9"), rows: [{
     id: "r1", visualText: "Wide", audioText: "One.", status: "todo", imageRef: sha(0),

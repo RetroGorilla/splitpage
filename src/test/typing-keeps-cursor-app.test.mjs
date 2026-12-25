@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { bootApp, closeApp } from "./_app-boot.mjs";
+import { bootApp, closeApp, need } from "./_app-boot.mjs";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { setHome } from "../bootstrap/wiring/location-owner.ts";
@@ -26,8 +26,6 @@ after(() => { setSoloFormat4Enabled(null); });
 const hook = window.__sharedTest;
 const settle = async () => { for (let i = 0; i < 4; i++) await new Promise(resolve => setImmediate(resolve)); };
 const label = (cat, name) => `<span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="${name}" contenteditable="false">${name}</span>`;
-const need = selector => { const el = document.querySelector(selector); assert.ok(el, selector); return el; };
-
 const script = (title, tags = []) => ({ schema: 2, title, paragraphsDecided: true,
   rows: [
     { id: "r1", audioText: "One", visualText: `A ${label("prop", "Mug")} ${label("gear", "Lens")}`, status: "todo" },
