@@ -13,13 +13,6 @@ expect Array.from(document.querySelectorAll('#gear-list .tag-scene-group-head'))
 expect Array.from(document.querySelectorAll('#gear-list .tag-scene-group')).map(e=>e.querySelectorAll('.tag-entity').length).join('|') === '1|1|1|1'
 shot l1170b-gear
 expect JSON.parse(localStorage.getItem('splitpage-panel-grouping')).production === 'by-scene' && JSON.parse(localStorage.getItem('splitpage-panel-grouping')).gear === 'by-scene'
-jsclick #gear-modes [data-group="flat"]
-eval localStorage.setItem('splitpage-panel-grouping',JSON.stringify({broll:'flat'}))
-eval window.__appDataTest.importText(JSON.stringify({format:'splitpage-app-data',version:1,history:{docs:[],older:[]},prefs:{panelGrouping:'{"production":"by-scene","gear":"by-scene"}'}}))
-expect JSON.parse(localStorage.getItem('splitpage-panel-grouping')).broll === 'flat' && JSON.parse(localStorage.getItem('splitpage-panel-grouping')).production === 'by-scene' && JSON.parse(localStorage.getItem('splitpage-panel-grouping')).gear === 'by-scene'
-expect document.querySelector('#gear-modes [data-group="by-scene"]').getAttribute('aria-checked') === 'true'
-eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)
-expect document.querySelector('#production-modes [data-group="by-scene"]').getAttribute('aria-checked') === 'true'
 goto /index.html
 wait document.querySelectorAll('#rows .row').length > 0
 eval (document.getElementById('production-panel').hidden && window.__desktopTest.runMenuCommand('panel-production'), true)

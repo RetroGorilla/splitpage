@@ -35,7 +35,6 @@ expect document.getElementById('menu-export-again').hidden
 click #menu-export
 wait !document.getElementById('export-modal').hidden
 wait __settled()
-expect !document.getElementById('export-modal').hidden
 expect document.getElementById('file-menu').hidden
 expect document.querySelector('#export-modal .export-panel').getAttribute('role') == dialog
 expect Math.round(document.querySelector('#export-modal .export-panel').getBoundingClientRect().width) == 940
@@ -64,30 +63,21 @@ shot 98-export-dialog
 # --- a format with nothing to export says so, and cannot be pressed --------
 jsclick .export-card[data-format="packing"]
 wait document.querySelector('input[name="export-format"]:checked').value === 'packing' && !document.getElementById('export-why').hidden && document.getElementById('export-go').disabled === true
-expect document.querySelector('input[name="export-format"]:checked').value == packing
 expect Array.prototype.map.call(document.querySelectorAll('#export-options label'), function(l){return l.textContent;}).join('|') === 'Gear|Props'
-expect !document.getElementById('export-why').hidden
 expect document.getElementById('export-why').textContent == Nothing tagged Gear yet — nothing to pack
-expect document.getElementById('export-go').disabled === true
 expect X.reason('export-packing-gear') !== ''
 # the b-roll shot list, a PDF (landscape, so its sketch is) or either
 # spreadsheet, with no b-roll in the script yet
 jsclick .export-card[data-format="broll"]
 wait document.querySelector('input[name="export-format"]:checked').value === 'broll' && document.getElementById('export-preview').classList.contains('is-landscape') && document.getElementById('export-go').disabled === true
-expect document.querySelector('input[name="export-format"]:checked').value == broll
 expect Array.prototype.map.call(document.querySelectorAll('#export-options label'), function(l){return l.textContent;}).join('|') === 'PDF|Excel (.xlsx)|CSV (.csv)'
 expect document.getElementById('export-why').textContent == No b-roll yet — start a Visual line with "B-roll:"
-expect document.getElementById('export-go').disabled === true
-expect document.getElementById('export-preview').classList.contains('is-landscape')
 jsclick .export-card[data-format="packing"]
 wait !document.getElementById('export-preview').classList.contains('is-landscape')
-expect !document.getElementById('export-preview').classList.contains('is-landscape')
 
 # --- Esc closes it and hands the focus back ---------------------------------
 key Escape
 wait document.getElementById('export-modal').hidden && document.activeElement.id === 'btn-file'
-expect document.getElementById('export-modal').hidden
-expect document.activeElement.id == btn-file
 # nothing was exported, so nothing is remembered
 expect localStorage.getItem('splitpage-last-export') === null
 expect window.__files.length === 0
@@ -112,7 +102,6 @@ wait !document.getElementById('export-modal').hidden
 wait __settled()
 jsclick .export-card[data-format="pdf"] input
 wait /^2 beats · \d+:\d\d running time · 0 of 2 filmed · /.test(document.querySelector('#export-preview .pv-meta').textContent)
-expect /^2 beats · \d+:\d\d running time · 0 of 2 filmed · /.test(document.querySelector('#export-preview .pv-meta').textContent)
 expect document.querySelectorAll('#export-preview .pv-rundown .pv-rd').length === 2
 expect Array.prototype.map.call(document.querySelectorAll('#export-preview .pv-sc .pv-gut b'), function(b){return b.textContent;}).join(',') === 'A.1,A.2'
 expect document.querySelector('#export-preview .pv-sc .pv-tc').textContent === '00:00' && !!document.querySelector('#export-preview .pv-sc .pv-lamp-todo')
@@ -127,7 +116,6 @@ eval window.__writerFlowTest.outsideVisual(window.__splitpageFormats.state().row
 expect window.__splitpageFormats.state().rows[1].visualText === window.__v1
 jsclick .export-card[data-format="pdf"] input
 wait !!document.querySelector('#export-preview .pv-foot') && document.querySelector('#export-preview .pv-sh').textContent.indexOf('Read') !== -1
-expect !!document.querySelector('#export-preview .pv-foot') && document.querySelector('#export-preview .pv-sh').textContent.indexOf('Read') !== -1
 expect document.querySelector('#export-preview .pv-sh').textContent == BeatVisualAudioRead
 expect document.getElementById('export-summary').textContent == 2 beats with timecodes, status and read times · breakdown and numbered comments at the end
 jsclick .export-card[data-format="md"] input
@@ -135,43 +123,33 @@ jsclick .export-seg input[value="stacked"]
 wait document.getElementById('export-preview').textContent.indexOf('### Beat A.1 · 00:00') !== -1 && /\*\*To do\*\* · Read \d+:\d\d/.test(document.getElementById('export-preview').textContent)
 jsclick .export-seg input[value="table"]
 wait document.getElementById('export-preview').textContent.indexOf('| # | Start | Status | Visual | Audio | Read |') !== -1
-expect document.getElementById('export-preview').textContent.indexOf('| # | Start | Status | Visual | Audio | Read |') !== -1
 jsclick .export-seg input[value="stacked"]
 jsclick .export-card[data-format="csv"] input
 wait !!document.querySelector('#export-preview .pv-sheets') && document.querySelector('input[name="export-choice"]:checked').value === 'xlsx'
 # Excel first and picked (2026-09-28); the CSV the second click, as it was
 expect Array.prototype.map.call(document.querySelectorAll('#export-options label'), function(l){return l.textContent;}).join('|') === 'Excel (.xlsx)|CSV (.csv)'
-expect document.querySelector('input[name="export-choice"]:checked').value == xlsx
-expect !!document.querySelector('#export-preview .pv-sheets')
 jsclick .export-seg input[value="csv"]
 wait !document.querySelector('#export-preview .pv-sheets') && !!document.querySelector('#export-preview .pv-gh')
-expect !document.querySelector('#export-preview .pv-sheets')
 expect document.querySelector('#export-preview .pv-gh').textContent == BeatStartStatusReadVisualAudio
 expect document.querySelector('#export-preview .pv-total').textContent.indexOf('Total') === 0
 expect document.getElementById('export-summary').textContent == 2 beats, with start and read times, tags and b-roll · comments below · pictures not included
 jsclick .export-card[data-format="html"] input
 wait !!document.querySelector('#export-preview .pv-tab') && document.querySelector('#export-preview .pv-tab').textContent === 'Untitled Script — SplitShare'
-expect document.querySelector('#export-preview .pv-tab').textContent == Untitled Script — SplitShare
 expect document.querySelector('.export-card[data-format="html"] .export-card-name').textContent == SplitShare
 expect document.getElementById('export-summary').textContent.indexOf('the whole app built in') !== -1
 jsclick .export-card[data-format="narration"] input
 jsclick .export-seg input[value="docx"]
 wait !!document.querySelector('#export-preview .pv-margin') && document.querySelector('#export-preview .pv-margin').textContent === 'A.1' && document.getElementById('export-summary').textContent.indexOf('2 beats of narration · beat numbers in the margin · ') === 0
-expect document.querySelector('#export-preview .pv-margin').textContent === 'A.1'
-expect document.getElementById('export-summary').textContent.indexOf('2 beats of narration · beat numbers in the margin · ') === 0
 jsclick .export-seg input[value="txt"]
 wait document.getElementById('export-summary').textContent.indexOf('margin') === -1 && !document.querySelector('#export-preview .pv-margin')
-expect document.getElementById('export-summary').textContent.indexOf('margin') === -1 && !document.querySelector('#export-preview .pv-margin')
 jsclick .export-seg input[value="docx"]
 jsclick .export-card[data-format="breakdown"] input
 jsclick .export-seg input[value="csv"]
 wait !!document.querySelector('#export-preview .pv-gh') && document.querySelector('#export-preview .pv-gh').textContent.indexOf('First at') !== -1
-expect document.querySelector('#export-preview .pv-gh').textContent.indexOf('First at') !== -1
 expect document.getElementById('export-summary').textContent == 3 tagged items · category, status, owner, beats and where each first appears
 jsclick .export-card[data-format="packing"] input
 jsclick .export-seg input[value="gear"]
 wait !!document.querySelector('#export-preview .pv-pack-head') && document.querySelector('#export-preview .pv-pack-head').textContent === 'Gear'
-expect document.querySelector('#export-preview .pv-pack-head').textContent == Gear
 expect document.querySelectorAll('#export-preview .pv-pack-row .pv-box').length === 2 && !!document.querySelector('#export-preview .pv-sign')
 expect document.getElementById('export-summary').textContent == 1 item to pack · 1 not in hand yet
 # the document's text goes in escaped, the title included
@@ -179,12 +157,10 @@ eval (function(){ window.__title0 = window.__splitpageFormats.state().title; win
 expect window.__splitpageFormats.state().title === '<img src=x class=pv-evil>'
 jsclick .export-card[data-format="pdf"] input
 wait document.querySelectorAll('#export-preview img, #export-preview .pv-evil').length === 0 && !!document.querySelector('#export-preview .pv-title') && document.querySelector('#export-preview .pv-title').textContent === '<img src=x class=pv-evil>'
-expect document.querySelectorAll('#export-preview img, #export-preview .pv-evil').length === 0 && document.querySelector('#export-preview .pv-title').textContent === '<img src=x class=pv-evil>'
 eval __setTitle(window.__title0)
 expect window.__splitpageFormats.state().title === window.__title0
 key Escape
 wait document.getElementById('export-modal').hidden
-expect document.getElementById('export-modal').hidden
 expect window.__files.length === 0
 
 # --- a b-roll line, for the shot list's two files ----------------------------
@@ -194,7 +170,6 @@ eval (function(){var c=document.querySelector('#rows .row:nth-of-type(2) .visual
 press B-roll: steam off the kettle
 eval document.activeElement.blur()
 wait document.querySelectorAll('#rows .broll-key').length === 1
-expect document.querySelectorAll('#rows .broll-key').length === 1
 expect X.reason('export-broll-pdf') === '' && X.reason('export-broll-csv') === ''
 
 # --- every card makes exactly what the old action made -----------------------
@@ -228,7 +203,6 @@ wait localStorage.getItem('splitpage-last-export') === 'export-md-table'
 expect JSON.stringify(window.__splitpageFormats.state()).indexOf('last-export') === -1
 jsclick #btn-file
 wait !document.getElementById('menu-export-again').hidden
-expect !document.getElementById('menu-export-again').hidden
 expect document.querySelector('#menu-export-again .mi-label').textContent == Export again as Markdown, two columns
 eval (function(){window.__n=window.__files.length;return true;})()
 jsclick #menu-export-again
@@ -238,7 +212,6 @@ expect document.getElementById('export-modal').hidden
 key ctrl KeyE
 wait !document.getElementById('export-modal').hidden
 wait __settled()
-expect !document.getElementById('export-modal').hidden
 expect document.querySelector('input[name="export-format"]:checked').value == md
 expect document.querySelector('input[name="export-choice"]:checked').value == table
 expect document.getElementById('export-go').textContent == Export Markdown, two columns
@@ -246,10 +219,8 @@ expect document.getElementById('export-filename').textContent == untitled-script
 
 # --- the keyboard: arrows move between cards, Enter exports ------------------
 key ArrowDown
-wait document.querySelector('input[name="export-format"]:checked').value === 'csv' && document.getElementById('export-go').textContent === 'Export CSV'
-expect document.querySelector('input[name="export-format"]:checked').value == csv
 # the card keeps the choice last made on it this session: CSV, the pairs' last
-expect document.getElementById('export-go').textContent == Export CSV
+wait document.querySelector('input[name="export-format"]:checked').value === 'csv' && document.getElementById('export-go').textContent === 'Export CSV'
 eval (function(){window.__n=window.__files.length;return true;})()
 key Enter
 wait window.__files.length === window.__n + 1
@@ -274,11 +245,9 @@ wait window.__files.length === window.__n + 1
 expect window.__lastFile().name == untitled-script - breakdown.csv
 eval D.runMenuCommand('export')
 wait !document.getElementById('export-modal').hidden
-expect !document.getElementById('export-modal').hidden
 expect document.querySelector('input[name="export-format"]:checked').value == breakdown
 jsclick #export-cancel
 wait document.getElementById('export-modal').hidden
-expect document.getElementById('export-modal').hidden
 
 # --- none of it is an edit of the document -----------------------------------
 eval (function(){var rows=window.__splitpageFormats.state().rows.length;return rows;})()
