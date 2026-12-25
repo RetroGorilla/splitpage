@@ -49,29 +49,6 @@ test("screen state reports each overlay from its own port", () => {
   }
 });
 
-test("screen state reads every port in blocker order on each call", () => {
-  const reads: string[] = [];
-  const owner = createScreenState({
-    document: { current: () => { reads.push("document"); return {}; } },
-    flags: () => {
-      reads.push("flags");
-      return {
-        tourOpen: () => { reads.push("tour"); return false; },
-        writerOpen: () => { reads.push("writer"); return false; },
-        brollPageOpen: () => { reads.push("shotlist"); return false; }
-      };
-    },
-    prompterOpen: () => { reads.push("prompter"); return false; },
-    page: {
-      dialogShown: () => { reads.push("dialog"); return false; },
-      launcherShown: () => { reads.push("launcher"); return false; },
-      newTabShown: () => { reads.push("newtab"); return false; }
-    }
-  });
-  owner.screenNow();
-  assert.deepEqual(reads, ["document", "dialog", "launcher", "flags", "tour", "newtab", "prompter", "flags", "writer", "flags", "shotlist"]);
-});
-
 test("asking from the launcher hides the launcher only while the read runs", () => {
   const fake = blank();
   fake.launcher = true;

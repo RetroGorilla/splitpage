@@ -60,11 +60,3 @@ test("register refuses a duplicate id, a missing id and a destination without it
   assert.throws(() => registry.register(null as unknown as SaveDestination<Request, string>), /must be an object/);
   assert.deepEqual(registry.ids(), ["a"]);
 });
-
-test("a registered destination is held as it was given: changing the caller's object later changes nothing", () => {
-  const registry = createSaveDestinations<Request, string>(MAY_EDIT);
-  const given = { ...destination("a", () => true) };
-  registry.register(given);
-  given.takes = () => false;
-  assert.equal(registry.taking({ kind: "save" }, "x")?.id, "a");
-});

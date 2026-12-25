@@ -38,19 +38,39 @@ export function parseScript(path, text) {
   return ts.createSourceFile(path, text, ts.ScriptTarget.Latest, true, kind);
 }
 
-function tokensOf(node, sf, out) {
+function tokensOf(node, sf, near, out) {
+  if (!near(node.pos, node.end)) return;
   const children = node.getChildren(sf);
   if (children.length === 0) {
     out.push(node);
     return;
   }
-  for (const child of children) tokensOf(child, sf, out);
+  for (const child of children) tokensOf(child, sf, near, out);
+}
+
+function commentStarts(text) {
+  const starts = [...text.matchAll(/\/(?=[/*])/g)].map((m) => m.index);
+  return (from, to) => {
+    // why: a leading JSDoc block in a script without statements belongs only to the empty list at 0
+    if (from === 0) return true;
+    let low = 0;
+    let high = starts.length;
+    while (low < high) {
+      const middle = (low + high) >> 1;
+      if (starts[middle] < from) low = middle + 1;
+      else high = middle;
+    }
+    // why: a comment after a token on its line belongs to that token, so look past the spaces that follow it
+    while (to < text.length && ts.isWhiteSpaceLike(text.charCodeAt(to))) to++;
+    return low < starts.length && starts[low] <= to;
+  };
 }
 
 export function scriptComments(path, text) {
+  if (!/\/[/*]/.test(text)) return [];
   const sf = parseScript(path, text);
   const tokens = [];
-  tokensOf(sf, sf, tokens);
+  tokensOf(sf, sf, commentStarts(text), tokens);
   const seen = new Set();
   const comments = [];
   for (const token of tokens) {

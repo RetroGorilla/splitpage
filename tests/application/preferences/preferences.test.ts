@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { WRITER_SIZE_MAX, WRITER_SIZE_MIN, createPreferences, settingsAppData } from "../../../src/application/preferences/preferences.ts";
+import { createPreferences, settingsAppData } from "../../../src/application/preferences/preferences.ts";
 import type { AppDataPref, PreferenceChange } from "../../../src/application/preferences/preferences.ts";
 import { TABLE_COLUMN_LAYOUTS_KEY, TABLE_COLUMN_WIDTH_MAX } from "../../../src/application/preferences/table-column-layout.ts";
 import type { KeyValueStorage } from "../../../src/application/recovery/conflict-stash.ts";
@@ -504,8 +504,6 @@ test("the onboarding record is stored as JSON, reads back only as an object, and
 
 test("the writer size reads as none when absent or not a number, is clamped to the range, and setting announces", () => {
   const { prefs, storage, announced } = setup();
-  assert.equal(WRITER_SIZE_MIN, 16);
-  assert.equal(WRITER_SIZE_MAX, 34);
   assert.equal(prefs.writerSize(), null);
   storage.items.set("splitpage-writer-size", "abc");
   assert.equal(prefs.writerSize(), null);

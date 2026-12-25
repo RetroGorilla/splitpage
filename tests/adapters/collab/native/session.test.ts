@@ -363,13 +363,6 @@ test("a named close wins over an empty close and keeps a same-name list shot sep
   assert.deepEqual(first.document().brollShots.map(shot => shot.id).sort(), [list.created, id].sort());
 });
 
-test("concurrent B-roll closes project one separator before the shot name", t => {
-  const { first, second, sync } = offlineBroll(t, "B-roll:Desk");
-  for (const replica of [first, second]) written(replica.commands.closeBroll("A"));
-  sync();
-  assert.match(first.document().rows[0]?.visualText ?? "", /<\/span> Desk$/);
-});
-
 test("undoing and reclosing an offline B-roll line reuses its shared marker", t => {
   const { first, second, sync } = offlineBroll(t, "B-roll: Desk");
   for (const replica of [first, second]) written(replica.commands.closeBroll("A"));

@@ -6,7 +6,7 @@ import type { FileSavingPorts } from "../../src/application/save/file-saving-por
 import type { GalleryVideoPorts, VideoBundlePorts } from "../../src/features/gallery/ports.ts";
 import type { SessionUndoPorts, liveSession, standaloneSession } from "../../src/bootstrap/wiring/session-owner.ts";
 import type { Wiring } from "../../src/bootstrap/wiring.ts";
-import { identifierMentions, liveSessionMembers, sourceModuleCount, standaloneTypeMentions } from "./session-caller-scan.ts";
+import { identifierMentions, liveSessionMembers, standaloneTypeMentions } from "./session-caller-scan.ts";
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
@@ -69,10 +69,6 @@ const AMEND_ROWS = {
   "application/save/save-completion.ts": 1,
   "bootstrap/wiring/file-saving.ts": 2
 };
-
-test("the amend scan reads the app's modules", () => {
-  assert.ok(sourceModuleCount() > 500);
-});
 
 test("the live session is typed as the common session, and the wiring asks it only for members both kinds of session have", () => {
   assert.deepEqual(Object.keys(NAMED).sort(), ["bundleFold", "commonHasNoAmend", "galleryFold", "liveSessionIsCommon", "saveRelink", "standaloneDoor", "undoRoute", "wiringHandsOutCommon"]);

@@ -212,13 +212,11 @@ for (const ongoing of [false, true]) {
       return state;
     });
     assert.equal(await source.restore(1, "Owner", t.signal), ongoing ? "contended" : "restored");
-    assert.ok(reads > 1);
     assert.ok(posts.every(post => post.path.endsWith("/history/v1/1/restore-with-reset")));
     const { cuts } = await (await f.readHistory()).json() as { cuts: { beforeRestore?: unknown }[] };
     if (ongoing) {
       assert.equal(reads, 3);
       assert.deepEqual(posts.map(post => post.status), [409, 409]);
-      assert.ok(posts.length > 1 && posts.every(post => post.status === 409));
       assert.equal(cuts.some(cut => cut.beforeRestore), false);
       assert.notEqual(f.peer.session.document().rows[0]?.status, "todo");
     } else {

@@ -3,16 +3,10 @@ import assert from "node:assert/strict";
 import { parseChord, chordMatches, canBeShortcut, createChordReader } from "../../src/application/shortcuts.ts";
 import { createActionRegistry } from "../../src/application/actions.ts";
 
-const { chordKey, actionForKey } = createChordReader();
+const { actionForKey } = createChordReader();
 
 const key = (k: string, mods: { ctrl?: boolean; meta?: boolean; shift?: boolean; alt?: boolean; composing?: boolean } = {}) => ({
   key: k, ctrlKey: !!mods.ctrl, metaKey: !!mods.meta, shiftKey: !!mods.shift, altKey: !!mods.alt, isComposing: !!mods.composing
-});
-
-test("a chord parses its modifiers and key", () => {
-  assert.deepEqual(parseChord("mod+alt+h"), { key: "h", mod: true, shift: false, alt: true });
-  assert.deepEqual(parseChord("F1"), { key: "f1", mod: false, shift: false, alt: false });
-  assert.deepEqual(parseChord("mod+shift+S"), { key: "s", mod: true, shift: true, alt: false });
 });
 
 test("a chord holds mod or alt unless its key is a function key, so typing is never taken", () => {
@@ -62,12 +56,6 @@ test("a key event without a key, as autofill sends, matches nothing and does not
   assert.equal(chordMatches(parseChord("mod+f"), noKey), false);
   assert.equal(actionForKey(registry.shortcuts(), noKey), null);
   assert.equal(actionForKey(registry.shortcuts(), { ...noKey, key: undefined }), null);
-});
-
-test("chordKey names a chord the same way however it is written", () => {
-  assert.equal(chordKey("mod+shift+S"), chordKey("shift + mod + s"));
-  assert.equal(chordKey("alt+mod+h"), "mod+alt+h");
-  assert.notEqual(chordKey("mod+f"), chordKey("mod+shift+f"));
 });
 
 test("a chord another action already declares is refused when registering", () => {

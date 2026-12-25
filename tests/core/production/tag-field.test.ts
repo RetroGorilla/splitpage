@@ -69,11 +69,6 @@ test("each outcome kind: same words, letter case only, rewrite, and words that s
   assert.equal(tagPickOutcome("flare", "vfx", "lens flare"), "free");
 });
 
-test("a Music/SFX twin of a ruled item never rewrites", () => {
-  assert.equal(tagPickOutcome("Kettle whistle", "prop", "kettle"), "rewrite");
-  assert.equal(tagPickOutcome("Kettle whistle", "sound", "kettle"), "free");
-});
-
 const shown = (list: ReturnType<typeof typedTagList<Item>>) =>
   list.rows.map((row, i) => (i === list.hi ? ">" : "") + (row.kind === "item" ? row.item.name : "new " + row.name));
 

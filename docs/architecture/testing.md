@@ -7,7 +7,7 @@ runs the fast gates in the order CI does.
 | --- | --- |
 | `npm run lint` | eslint over every source tree, `.ts` included; any warning fails |
 | `npm run lint:changed` | The same rules over the scripts that differ from `origin/main`, for use while you work; lints everything when the lint, package or type configuration changed. A type changed in one file can break a rule in a file you did not touch, which only the full lint in CI reports |
-| `npm run typecheck` | `tsc` rules for each `tsconfig.*.json`; fails on a `.ts` file no config covers, and on a cast to the validated document brand ([below](#the-validated-document-brand)) |
+| `npm run typecheck` | `tsc` rules for each `tsconfig.*.json`; fails on a `.ts` file no config covers, and on a cast to the validated document brand ([below](#the-validated-document-brand)). On a workstation it checks only files that changed, or that import something that changed, since they last passed in any checkout; `-- --fresh` checks everything, as CI and `npm run verify` do. Use it after editing something inside `node_modules` by hand, or adding a git-ignored `.d.ts` beside a script: neither is noticed |
 | `npm run check:deps` | Layer, platform and cycle rules ([dependencies.md](dependencies.md)) |
 | `npm run check:comments` | The no-comment gate ([dependencies.md](dependencies.md#comment-gate)) |
 | `npm run check:size` | Files over 800 lines and functions over 300 may only shrink ([dependencies.md](dependencies.md#size-gate)) |
@@ -18,6 +18,7 @@ runs the fast gates in the order CI does.
 | `npm run test:tools` | `tools/test-*.mjs` (server, updater, suite runner, gates, discovery, CI change classes, each tool's entry check) |
 | `npm run test:all` | All three sets |
 | `npm run verify` | lint, typecheck, check:deps, check:comments, check:size, check:mutants, app and preload builds, the `sw.js` stamp (`git diff --exit-code -- sw.js` after the build, as CI does), `check-preload`, test:all |
+| `npm run gates` | typecheck, lint:changed, check:deps, check:comments, check:size, check:mutants and the feature map side by side, as many as free memory allows. Prints one line for a gate that passes and the whole output of one that fails |
 
 The full browser regression and the desktop smoke run by hand at milestone
 and release gates, after `node build.mjs --test`: `node tools/run-suites.mjs <out-dir> [regex]` on
@@ -290,8 +291,7 @@ runtime (milestone 3, decisions D2 and D3).
   seal added, the prose edit and the heals throw. The core and adapter tests
   build their readers with `deepFreeze`, and each cache's own test writes
   into its value and expects a `TypeError`. `tests/core/document/freeze.test.ts`
-  shows a sloppy write into a `deepFreeze`d value being lost and every kind
-  of write into a `deepLock`ed one throwing. In the browser,
+  shows every kind of write into a `deepLock`ed value throwing. In the browser,
   `380-frozen-caches.txt` checks that the page's query carries the flag
   exactly when the driver says it is a freeze run, that the cell reader, two
   readers and the index are frozen exactly then, and that the bundle's own
@@ -572,9 +572,7 @@ every `node:assert` failure carries. Nothing else counts: not an error merely
 named `AssertionError`, and not an error whose `cause` is an assertion, since
 the code that wrapped it decided to throw something else. A plain `Error` given
 `code: "ERR_ASSERTION"` does count, so test helpers should fail through
-`node:assert` rather than set that code by hand. The one exception is the
-Stage 1 oracle checker (`tests/collab/checker.ts`), which may load no module at
-all, `node:assert` included, and so sets the code on its mismatch itself.
+`node:assert` rather than set that code by hand.
 
 Tests marked `skip` or `todo` count for nothing: they are not among "every
 chosen test" above, a skipped body never runs, and a failing `todo` test does
@@ -660,10 +658,9 @@ no pull request waits on them. A test helper outside `tests/collab/` that a
 named test imports is run by the unit test shards, and the next nightly run
 runs the mutants against it.
 
-When you add a mutants file under `tests/collab/`, the nightly run picks it up by name; list
-its mutants in `tests/collab/mutants.md` as before. A survivor needs a test, or
-the entry is removed with the reason it cannot be caught (unreachable or
-equivalent), recorded in the pull request.
+When you add a mutants file under `tests/collab/`, the nightly run picks it up
+by name. A survivor needs a test, or the entry is removed with the reason it
+cannot be caught (unreachable or equivalent), recorded in the pull request.
 
 ## TypeScript
 

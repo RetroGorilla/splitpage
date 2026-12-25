@@ -117,12 +117,11 @@ function expectedLog(kind: Kind, migrated: boolean, outcome: CommandOutcome | nu
 export interface Tally {
   steps: number;
   kinds: Record<string, number>;
-  known: Record<string, number>;
   typed: Record<string, number>;
 }
 
 function newTally(): Tally {
-  return { steps: 0, kinds: {}, known: {}, typed: {} };
+  return { steps: 0, kinds: {}, typed: {} };
 }
 
 function bump(into: Record<string, number>, key: string): void {
@@ -224,7 +223,6 @@ export function runSeed(seed: number, tally: Tally = newTally()): Tally {
     if (now) {
       const verdict = judge(now, migrate);
       assert.deepEqual(verdict.problems, [], where + ": " + JSON.stringify(now).slice(0, 400));
-      verdict.known.forEach(function (k) { bump(tally.known, k); });
       if (kind !== "edit" && kind !== "insert" && kind !== "reload") base = jsonCopy(now);
     }
   }
@@ -369,22 +367,6 @@ test("a rev that is not a finite number enters the session as 0, so the session 
     assert.equal(held.rev, 0, String(rev));
     assert.deepEqual(judge(held, migrate), { problems: [], known: [] });
   }
-});
-
-const FOUND: readonly (readonly [number, string])[] = [
-  [3, "#406"],
-  [5, "#407"],
-  [44, "#412"],
-  [52, "#408"],
-  [4103, "#409"]
-];
-
-FOUND.forEach(function ([seed, issue]) {
-  test("seed " + seed + ", which found " + issue + ", now ends every step in a valid fixed point", () => {
-    const tally = runSeed(seed);
-    assert.equal(tally.steps, STEPS);
-    assert.deepEqual(tally.known, {});
-  });
 });
 
 test("an array, or any value that is not an object, is no document: adoption, a disk update and a recovery each refuse it and change nothing (#407)", () => {

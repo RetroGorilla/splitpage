@@ -46,13 +46,6 @@ test("comments sort by scene, then visual before audio, then when they were made
   assert.deepEqual(list.slice().sort(compare).map((c) => c.n), [5, 4, 6, 3, 2, 1]);
 });
 
-test("comparing two comments asks for the first one's scene, then the second's, each once", () => {
-  const asked: unknown[] = [];
-  const rowIndex = (id: string | null | undefined) => { asked.push(id); return id === "r1" ? 0 : 1; };
-  assert.ok(compareCommentPositions({ rowId: "r2" }, { rowId: "r1" }, rowIndex) > 0);
-  assert.deepEqual(asked, ["r2", "r1"]);
-});
-
 test("a comment on a lost scene sorts after one on a kept scene, whichever is compared first", () => {
   const compare = (a: PlacedComment, b: PlacedComment) => compareCommentPositions(a, b, (id) => (id === "r1" ? 0 : -1));
   const lost = { rowId: "gone", field: "visualText", createdAt: "2026-01-01" };

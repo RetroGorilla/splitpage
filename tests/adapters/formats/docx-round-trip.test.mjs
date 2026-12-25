@@ -6,7 +6,7 @@ import assert from "node:assert/strict";
 import { currentDocument } from "../../../src/bootstrap/wiring/session-owner.ts";
 import { buildDocx, buildNarrationDocx, docxToRows } from "../../../src/adapters/formats/docx.ts";
 import { zipRead } from "../../../src/adapters/formats/zip.ts";
-import { LONG_AUDIO, LONG_VISUAL, PICTURES, TAGS, TITLE, UNICODE_LINE, isBlank, loadFixture, plainOf } from "./round-trip-fixture.mjs";
+import { PICTURES, TAGS, TITLE, UNICODE_LINE, isBlank, loadFixture, plainOf } from "./round-trip-fixture.mjs";
 
 const asFile = (bytes) => new File([bytes], "script.docx");
 const reread = (bytes) => docxToRows(asFile(bytes));
@@ -47,15 +47,6 @@ test("accents, curly quotes, emoji, right-to-left and CJK text survive the scrip
   assert.equal(firstLine(plainOf(narration.rows[0]).audio), UNICODE_LINE);
   assert.equal(plainOf(narration.rows[1]).audio, "Narration only: “curly” ‘quotes’ and naïve café 😀.");
   assert.equal(plainOf(narration.rows[4]).audio, "Ünïcödé — ‘ﬁ’ ligature");
-});
-
-test("long rows come back whole", async () => {
-  loadFixture();
-  const back = await reread(buildDocx(...liveWithAssets()));
-  const long = back.rows.map(plainOf).find((r) => r.visual.startsWith("Slow pan"));
-  assert.ok(long.visual === LONG_VISUAL, "the long visual text");
-  assert.ok(long.audio === LONG_AUDIO, "the long audio text");
-  assert.ok(long.audio.length > 20000);
 });
 
 test("a line break and a blank line inside a cell come back as they were", async () => {

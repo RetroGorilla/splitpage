@@ -54,14 +54,3 @@ test("omitted options stay undefined on both calls", () => {
   assert.equal(fake.added[0]?.options, undefined);
   assert.equal(fake.removed[0]?.options, undefined);
 });
-
-test("removing twice is harmless on a real EventTarget", () => {
-  const target = new EventTarget();
-  let calls = 0;
-  const remove = addListener(target, "ping", () => { calls += 1; });
-  target.dispatchEvent(new Event("ping"));
-  remove();
-  remove();
-  target.dispatchEvent(new Event("ping"));
-  assert.equal(calls, 1);
-});

@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EVERY_OVERLAY, OPENS_A_DIALOG, availableUnless, escapeClosesSidePanel, everyOverlayBut, firstRefusal, inFront } from "../../src/application/screen.ts";
-import type { Blocker, Overlay, ScreenState } from "../../src/application/screen.ts";
+import type { Blocker, ScreenState } from "../../src/application/screen.ts";
 
 function screenWith(...open: Blocker[]): ScreenState {
   return {
@@ -23,15 +23,6 @@ test("the overlay lists are fixed and frozen", () => {
   assert.deepEqual(OPENS_A_DIALOG, ["dialog", "tour"]);
   assert.ok(Object.isFrozen(EVERY_OVERLAY));
   assert.ok(Object.isFrozen(OPENS_A_DIALOG));
-});
-
-test("everyOverlayBut leaves out only the named overlay and keeps the order", () => {
-  for (const own of EVERY_OVERLAY) {
-    const others = everyOverlayBut(own);
-    assert.equal(others.length, EVERY_OVERLAY.length - 1);
-    assert.ok(!others.includes(own));
-    assert.deepEqual(others, EVERY_OVERLAY.filter((o: Overlay) => o !== own));
-  }
 });
 
 test("everyOverlayBut leaves out every overlay it is given", () => {

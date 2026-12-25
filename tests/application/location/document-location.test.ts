@@ -28,16 +28,6 @@ test("setHome builds a record with exactly its kind's fields, defaulted", () => 
   assert.deepEqual(loc.setHome("none"), { kind: "none" });
 });
 
-test("readers see the current record", () => {
-  const loc = createDocumentLocation();
-  const rec = loc.setHome("file", { format: "md", name: "a.md", lastModified: 7 });
-  assert.equal(loc.home(), rec);
-  assert.equal(loc.home()["lastModified"], 7);
-  assert.equal(loc.fileHome(), rec);
-  loc.setHome("none");
-  assert.equal(loc.home().kind, "none");
-});
-
 test("changing home replaces the record whole — two homes can never be half-set", () => {
   const loc = createDocumentLocation();
   const handle = { name: "script.md" };

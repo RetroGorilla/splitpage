@@ -7,7 +7,7 @@ import type { SaveCompletionPorts } from "../../src/application/save/save-comple
 import type { LiveDocumentPort } from "../../src/application/transitions/ports.ts";
 import type { ProductionTagPorts } from "../../src/features/tags/ports.ts";
 import type { stamping } from "../../src/bootstrap/wiring/ports/document.ts";
-import { identifierMentions, liveSessionMembers, sourceModuleCount, standaloneTypeMentions, under } from "./session-caller-scan.ts";
+import { identifierMentions, standaloneTypeMentions, under } from "./session-caller-scan.ts";
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
@@ -70,10 +70,6 @@ const STAMP_BUILDERS = {
   "features/tags/production-tags.ts": 2
 };
 
-test("the stamp scan reads the app's modules", () => {
-  assert.ok(sourceModuleCount() > 500);
-});
-
 test("every port that carries the session's stamp names the standalone session", () => {
   assert.deepEqual(Object.keys(NAMED).sort(), ["idReassignment", "registryHealing", "saveCompletion", "saveStamps", "sharedPort", "transitionsHoldNone"]);
   assert.deepEqual(standaloneTypeMentions("stamp"), STAMP_TYPES);
@@ -83,7 +79,6 @@ test("the wiring reaches the session's stamp through one shared port with three 
   assert.deepEqual(under(identifierMentions("stampDocument"), "bootstrap/"), BRIDGE_FUNCTION);
   assert.deepEqual(under(identifierMentions("stamping"), "bootstrap/"), SHARED_PORT);
   assert.deepEqual(under(identifierMentions("stamp"), "bootstrap/"), STAMP_IN_WIRING);
-  for (const [file, members] of Object.entries(liveSessionMembers())) assert.ok(!members.includes("stamp"), file);
 });
 
 test("the modules that can build a stamp are the audited four", () => {

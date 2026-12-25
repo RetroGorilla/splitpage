@@ -11,8 +11,7 @@ import { healTagRegistry, productionIndexStats, registerProductionTag } from "..
 import { renameTag, newBrollRecord } from "../application/commands/production-actions.ts";
 import { renameRewrites } from "../application/commands/tag-rewrites.ts";
 
-const retagText = portText;
-const tagRenames = (tag, toName) => renameRewrites(retagText, tag, toName);
+const tagRenames = (tag, toName) => renameRewrites(portText, tag, toName);
 import { sessionStamps } from "../bootstrap/wiring/session-owner.ts";
 import { randomIds } from "../adapters/identity/ids.ts";
 import { productionIndex } from "../application/production/index-owner.ts";
@@ -20,7 +19,6 @@ import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { deriveProductionIndex } from "../core/production/tags.ts";
 import { broll } from "./_broll-mounted.mjs";
 const { brollEntries, updateBrollBadge } = broll;
-import "./_broll-mounted.mjs";
 import { htmlToPlainText } from "../bootstrap/plain-text.ts";
 import { planBrollRecords } from "../core/production/broll.ts";
 import { seededHealRounds } from "./_heal-rounds.mjs";

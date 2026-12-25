@@ -20,13 +20,13 @@ Recorded 2026-11-13 on the Windows PC, between 05:15 and 05:37 local time.
 | Machine | The Windows PC of [7-performance-baseline.md](stage-0/7-performance-baseline.md) section 1: 16 cores, 32 threads, 31 GB, Windows 11 Pro 10.0.26300 x64 |
 | Node | v24.22.1 (repository pin) |
 | Browser | Microsoft Edge 157.0.4341.46, headless, started by `driver.mjs` (which passes `--disable-features=...,msImplicitSignin`) |
-| Dependencies | `npm ci` in the worktree at head; `perf-ab` and `export-ab` link those `node_modules` into their base checkouts |
+| Dependencies | `npm ci` in the worktree at head; `perf-ab` and `export-ab` (now in git history) link those `node_modules` into their base checkouts |
 | Locks | Each browser run held the machine's `smoke` lock through its lock wrapper (part 3 held `perf` and `smoke`), so no other browser suite, smoke or timing ran at the same time. Other agent sessions were running on the PC |
 | Before part 3 | 9.4 GB free memory, no `msedge` process, no PC hold active |
 
 ## Part 1: export bytes
 
-Command, from the head worktree, with `TEMP` and `TMP` set to a path without spaces:
+Command, from the head worktree, with `TEMP` and `TMP` set to a path without spaces (`tools/export-ab.mjs` is now in git history):
 
 ```
 node tools/export-ab.mjs 2e8e5c70c6369059d446b17a4ceec7cb33cad04d 1bcd949f1fa66d089886aedbde0b4ac8028b1a8d

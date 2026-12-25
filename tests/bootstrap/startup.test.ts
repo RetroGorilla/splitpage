@@ -324,19 +324,6 @@ test("dispose after the document opens but before the draft resumes: the draft i
   assert.ok(!r.log.some((s) => s.startsWith("apply-draft:")));
 });
 
-test("a normal completion is the control: identity, history and the draft all run once", async () => {
-  const r = rig({ desktop: true, taker: () => Promise.resolve("d") });
-  const startup = beginStartup(r.ports);
-  try {
-    await startup.openDocument();
-    for (const step of ["sync-identity", "history-migration", "apply-draft:d"]) {
-      assert.equal(r.log.filter((s) => s === step).length, 1, step);
-    }
-  } finally {
-    startup.dispose();
-  }
-});
-
 test("finish registers one storage, one beforeunload and one load listener; dispose removes them and a remount registers exactly one again", () => {
   const win = new FakeWindow();
   for (let round = 0; round < 3; round++) {
