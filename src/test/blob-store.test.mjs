@@ -88,7 +88,6 @@ test("bytesForSync hands out bytes the caller owns: writing into them leaves the
   assert.notEqual(again, first, "a fresh array each read");
   assert.deepEqual(again, original);
   assert.equal(sha(again), rec.sha256);
-  const row = { imageRef: rec };
   assert.equal(sha(Buffer.from(dataUrlForSync(rec.sha256).split(",")[1], "base64")), rec.sha256);
 });
 

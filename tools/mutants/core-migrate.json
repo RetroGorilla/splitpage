@@ -1,7 +1,7 @@
 {
   "tests": ["tests/core/migrate.test.ts","tests/core/migrate-cuts.test.ts","tests/core/migrate-fields.test.ts","tests/core/document/text-cuts.test.ts"],
   "mutants": [
-    {"label":"is-object-array","file":"src/core/migrate.ts","find":" && !Array.isArray(v);","replace":";"},
+    {"label":"is-object-array","file":"src/core/document/plain-object.ts","find":" && !Array.isArray(v);","replace":";"},
     {"label":"stamp-or-null-missing","file":"src/core/migrate.ts","find":"return typeof v === \"string\" ? v : null;","replace":"return v === undefined ? null : (v as string);"},
     {"label":"media-fields-audio","file":"src/core/migrate.ts","find":"= [\"visualText\", \"audioText\"];","replace":"= [\"visualText\"];"},
     {"label":"media-fields-visual","file":"src/core/migrate.ts","find":"= [\"visualText\", \"audioText\"];","replace":"= [\"audioText\"];"},
