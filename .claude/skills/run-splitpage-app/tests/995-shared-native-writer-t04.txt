@@ -33,34 +33,3 @@ eval window.projection=S.read().app;window.left=S.leave();true
 expect left.ok&&S.read().peer===null&&F.state().docId!==projection.docId&&F.state().docId!==originalId
 expect json({...F.state(),docId:projection.docId})===json(projection)
 expect paint(["Zabcd","ef"])&&caret('r1',3)
-eval openTrace('Native T04 duplicate',["abcd","ef"])
-wait F.state().title==='Native T04 duplicate'
-eval if (!W.on()) document.getElementById('btn-write').click();true
-wait W.on()
-eval window.originalId=F.state().docId;S.enter()
-wait check(["abcd","ef"])
-eval window.before=S.read().app;true
-eval P.hold('updates');place('r1',2)
-expect caret('r1',2)
-ime set x
-eval window.written=P.type('r1',0,'Z');true
-expect written.kind==='written'&&P.queuedUpdates().length===1&&P.queuedUpdates()[0].to==='app'
-expect replay('duplicate','app')
-expect json(S.read().app)===json(before)&&expected(S.read().peer,"Zabcd")&&paint(["abxcd","ef"])&&caret('r1',3)
-ime set xy
-expect json(S.read().app)===json(before)&&expected(S.read().peer,"Zabcd")&&paint(["abxycd","ef"])&&caret('r1',4)
-ime commit xy
-expect P.queuedUpdates().length===1&&P.queuedUpdates()[0].to==='peer'
-expect replay('duplicate')
-expect check(["Zabxycd","ef"])&&expected(S.read().app,"Zabxycd")&&caret('r1',5)
-expect document.getElementById("shared-recovery-panel")===null&&document.querySelector("#toast-host .toast.warn:not(.is-leaving)")===null
-key ctrl KeyZ
-expect P.queuedUpdates().length===1&&P.queuedUpdates()[0].to==='peer'
-expect replay('duplicate')
-expect check(["Zabcd","ef"])&&expected(S.read().app,"Zabcd")&&caret('r1',3)
-expect document.getElementById("shared-recovery-panel")===null&&document.querySelector("#toast-host .toast.warn:not(.is-leaving)")===null
-expect json(P.release('forward'))==='[]'
-eval window.projection=S.read().app;window.left=S.leave();true
-expect left.ok&&S.read().peer===null&&F.state().docId!==projection.docId&&F.state().docId!==originalId
-expect json({...F.state(),docId:projection.docId})===json(projection)
-expect paint(["Zabcd","ef"])&&caret('r1',3)

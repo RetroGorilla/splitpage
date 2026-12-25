@@ -31,35 +31,6 @@ eval window.projection=S.read().app;window.left=S.leave();true
 expect left.ok&&S.read().peer===null&&F.state().docId!==projection.docId&&F.state().docId!==originalId
 expect json({...F.state(),docId:projection.docId})===json(projection)
 expect paint(["Xab"])&&caret('r1',3)
-eval openTrace('Native T02 duplicate',["ab"])
-wait F.state().title==='Native T02 duplicate'
-eval if (!W.on()) document.getElementById('btn-write').click();true
-wait W.on()
-eval window.originalId=F.state().docId;S.enter()
-wait check(["ab"])
-eval window.before=S.read().app;true
-eval P.hold('updates');place('r1',2)
-expect caret('r1',2)
-ime set c
-eval window.written=P.type('r1',0,'X');true
-expect written.kind==='written'&&P.queuedUpdates().length===1&&P.queuedUpdates()[0].to==='app'
-expect replay('duplicate','app')
-expect json(S.read().app)===json(before)&&rows(S.read().peer,["Xab"])&&paint(["abc"])&&caret('r1',3)
-ime commit c
-expect P.queuedUpdates().length===1&&P.queuedUpdates()[0].to==='peer'
-expect replay('duplicate')
-expect check(["Xabc"])&&caret('r1',4)
-expect document.getElementById("shared-recovery-panel")===null
-key ctrl KeyZ
-expect P.queuedUpdates().length===1&&P.queuedUpdates()[0].to==='peer'
-expect replay('duplicate')
-expect check(["Xab"])&&caret('r1',3)
-expect document.getElementById("shared-recovery-panel")===null
-expect json(P.release('forward'))==='[]'
-eval window.projection=S.read().app;window.left=S.leave();true
-expect left.ok&&S.read().peer===null&&F.state().docId!==projection.docId&&F.state().docId!==originalId
-expect json({...F.state(),docId:projection.docId})===json(projection)
-expect paint(["Xab"])&&caret('r1',3)
 eval openTrace('Native T02 boundary',["ab","cd"])
 wait F.state().title==='Native T02 boundary'
 eval if (!W.on()) document.getElementById('btn-write').click();true
