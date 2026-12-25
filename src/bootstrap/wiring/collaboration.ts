@@ -16,7 +16,7 @@ import { notices } from "./ports/effects.ts";
 import { fileDelivery } from "./ports/files.ts";
 import { localFileMenuControls } from "./local-files.ts";
 import { openDesktopJoin } from "./collaboration-join.ts";
-import { relayOriginAllowed } from "./relay-address.ts";
+import { relayOriginAllowed, relaySocketUrl } from "./relay-address.ts";
 import { retainedSharedScriptActive, retainedSharingControls } from "./retained-shared-script.ts";
 import { screen } from "./ports/screen.ts";
 import { getEditorName, onPreferenceChange, preferences } from "./preferences-owner.ts";
@@ -156,14 +156,13 @@ function registerCollaboration(registry: Pick<ActionRegistry, "invoke" | "regist
           return link.href;
         },
         async enter(created, state, owns, release, complete) {
-          const endpoint = new URL("/", created.address);
-          endpoint.protocol = endpoint.protocol === "https:" ? "wss:" : "ws:";
+          const relayUrl = relaySocketUrl(created.address) as string;
           const publish = holdDesktopDocumentPublication();
           try {
             return await enterCreatedSharedScript({
               deployment: created.deployment,
               script: created.scriptId,
-              relayUrl: endpoint.href,
+              relayUrl,
               created: { state, membership: { token: created.owner, role: "owner", guestLinkToken: created.guest,
                 ...(created.passwordRequired && { linkPasswordRequired: true }) }, complete }
             }, { owns, release });

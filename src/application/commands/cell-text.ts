@@ -52,7 +52,7 @@ function idsInRuns(runs: readonly Run[]): readonly string[] {
 }
 
 
-function sameIds(a: readonly string[], b: readonly string[]): boolean {
+export function sameIds(a: readonly string[], b: readonly string[]): boolean {
   return a.length === b.length && a.every(function (id, i) { return id === b[i]; });
 }
 

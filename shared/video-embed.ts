@@ -365,20 +365,30 @@ async function resolveBundledFile(scriptPath: string, name: unknown, allow: RegE
   return isFile ? { ok: true, path: real } : { ok: false, code: "REFUSED" };
 }
 
+function findMarkdownDataBlock(text: unknown): { readonly json: string; readonly before: string } | null {
+  const lines = String(text || "").replace(/\r\n|\r/g, "\n").split("\n");
+  let openAt = -1, fenceLen = 0;
+  for (let i = 0; i < lines.length; i++) {
+    const m = /^(~{3,})\s*splitpage\s*$/.exec(lines[i] ?? "");
+    if (m) { openAt = i; fenceLen = (m[1] ?? "").length; }
+  }
+  if (openAt === -1) return null;
+  const closeRe = new RegExp("^~{" + fenceLen + ",}\\s*$");
+  let closeAt = -1;
+  for (let i = openAt + 1; i < lines.length; i++) {
+    if (closeRe.test(lines[i] ?? "")) { closeAt = i; break; }
+  }
+  return {
+    json: lines.slice(openAt + 1, closeAt === -1 ? lines.length : closeAt).join("\n"),
+    before: lines.slice(0, openAt).join("\n")
+  };
+}
+
 function projectRecord(text: string): unknown {
   try { return JSON.parse(text); } catch { }
-  const lines = text.replace(/\r\n|\r/g, "\n").split("\n");
-  let openAt = -1, fence = 0;
-  lines.forEach(function (line, i) {
-    const m = /^(~{3,})\s*splitpage\s*$/.exec(line);
-    if (m) { openAt = i; fence = (m[1] as string).length; }
-  });
-  if (openAt === -1) return null;
-  let closeAt = lines.length;
-  for (let i = openAt + 1; i < lines.length; i++) {
-    if (new RegExp("^~{" + fence + ",}\\s*$").test(lines[i] as string)) { closeAt = i; break; }
-  }
-  try { return JSON.parse(lines.slice(openAt + 1, closeAt).join("\n")); } catch { return null; }
+  const block = findMarkdownDataBlock(text);
+  if (!block) return null;
+  try { return JSON.parse(block.json); } catch { return null; }
 }
 
 type FileLocation = { kind: "bundled"; name: string } | { kind: "path"; path: string };
@@ -413,6 +423,7 @@ export {
   bundledNamesInProject,
   bundleableName,
   fileLinksIn,
+  findMarkdownDataBlock,
   missingFile,
   numberedName,
   projectRecord,

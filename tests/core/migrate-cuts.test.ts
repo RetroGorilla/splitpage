@@ -4,17 +4,11 @@ import { migrateRows } from "../../src/core/migrate.ts";
 import { toHtml } from "../../src/core/text/html.ts";
 import { B, T } from "./text/cells.ts";
 import { cue, tag } from "./production/cells.ts";
-import { fakeMigration } from "./migrate-ports.ts";
-
-type Doc = Record<string, unknown>;
-type Item = Record<string, unknown>;
+import { fakeMigration, list } from "./migrate-ports.ts";
+import type { Doc, Item } from "./migrate-ports.ts";
 
 const GRIN = "\u{1F600}";
 const x = (n: number): string => "x".repeat(n);
-
-function list(doc: Doc, key: string): Item[] {
-  return doc[key] as Item[];
-}
 
 function run(f: ReturnType<typeof fakeMigration>, doc: Doc): Doc {
   return migrateRows(Object.assign({ schema: 2, comments: [], people: [{ id: "p1", name: "Ann" }], productionTags: [], brollShots: [] }, doc), f.ports);

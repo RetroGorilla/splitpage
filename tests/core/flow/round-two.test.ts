@@ -1,29 +1,18 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createRichText } from "../../../src/adapters/richtext/richtext.ts";
-import { createImageIngestion } from "../../../src/core/document/media.ts";
-import { deepFreeze } from "../../../src/core/document/freeze.ts";
 import { rowSlots } from "../../../src/core/document/gallery.ts";
 import { normalizeScenes } from "../../../src/core/document/scenes.ts";
 import { beatPos, caretAt, deleteForwardAt, enterInHeading, headingPos, joinWithPrevious, replaceRange } from "../../../src/core/flow/flow.ts";
-import type { FlowDoc, FlowEdit, FlowOutcome, FlowPorts } from "../../../src/core/flow/flow.ts";
+import type { FlowDoc, FlowOutcome } from "../../../src/core/flow/flow.ts";
 import { standaloneFlowCommand } from "../../../src/application/commands/flow.ts";
-import { jsdomParser } from "../../adapters/richtext/jsdom.mjs";
-import { countingIds, migratedThenSet } from "../migrate-ports.ts";
+import { migratedThenSet } from "../migrate-ports.ts";
 import { harness, runConfined } from "../../application/session-fakes.ts";
+import { createFlowLoadRuntime, edited as edit, flowPorts } from "./load.ts";
 
-const rich = createRichText({ DOMParser: jsdomParser(), images: createImageIngestion(() => null), ids: countingIds() });
-const cells = rich.createCellReader(deepFreeze, { media: true });
+const { cells } = createFlowLoadRuntime();
 const scene = (id: string, firstSceneId: string, name = "Title") => ({ id, firstSceneId, name });
 const row = (id: string, audioText: string, visualText = "") => ({ id, audioText, visualText });
-function ports(): FlowPorts {
-  let made = 0;
-  return { cells, newId: () => "new" + ++made, hasVisual: beat => !!beat.visualText || !!beat.imageRef };
-}
-function edit(out: FlowOutcome): FlowEdit {
-  assert.ok(out && "rows" in out);
-  return out;
-}
+const ports = () => flowPorts(cells);
 const stamps = { clock: { nowIso: () => "2026-11-04T12:00:00Z" }, editor: { name: () => "Editor" } };
 
 function sessionResult(doc: FlowDoc, operation: (current: FlowDoc) => FlowOutcome): FlowDoc {

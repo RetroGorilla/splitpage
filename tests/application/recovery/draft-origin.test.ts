@@ -17,7 +17,7 @@ function doc(fields: Record<string, unknown> = {}) {
 
 test("draft origin: a draft with no file and no import is untitled, with nothing else set", () => {
   assert.deepEqual(desktopDraftOrigin(null, () => null), {
-    kind: "untitled", fileId: null, fileKind: null, importName: null, baseLastModified: null, baseSize: null
+    kind: "untitled", fileId: null, fileKind: null, importName: null, baseLastModified: null
   });
 });
 
@@ -51,11 +51,11 @@ test("draft origin: the payload carries the capture, the origin and the schema",
   const payload = draftPayloadFor({ seq: 4, editSeq: 9, doc: doc(), writtenOut: true, origin, stateJson: "{}", baseJson: null });
   assert.deepEqual(payload, {
     seq: 4, editSeq: 9, title: "Pilot", docId: ID, docIdWrittenOut: true, schema: SCHEMA_VERSION,
-    originKind: "file", fileId: "f1", fileKind: "splitpage", importName: null, baseLastModified: null, baseSize: null,
+    originKind: "file", fileId: "f1", fileKind: "splitpage", importName: null, baseLastModified: null,
     stateJson: "{}", baseJson: null
   });
   assert.deepEqual(Object.keys(payload), ["seq", "editSeq", "title", "docId", "docIdWrittenOut", "schema", "originKind", "fileId", "fileKind",
-    "importName", "baseLastModified", "baseSize", "stateJson", "baseJson"]);
+    "importName", "baseLastModified", "stateJson", "baseJson"]);
   const bare = draftPayloadFor({ seq: 1, editSeq: 0, doc: doc({ title: "", docId: "not-an-id" }), writtenOut: false, origin, stateJson: "s", baseJson: "b" });
   assert.equal(bare.title, "");
   assert.equal(bare.baseJson, "b");

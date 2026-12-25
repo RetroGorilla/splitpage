@@ -5,18 +5,10 @@ import { storedImageHtml } from "../../src/core/document/text-policy.ts";
 import { migrateDocument, migrateRows } from "../../src/core/migrate.ts";
 import type { MigratePorts } from "../../src/core/migrate.ts";
 import { T } from "./text/cells.ts";
-import { fakeMigration, pngDataUrl } from "./migrate-ports.ts";
-
-type Doc = Record<string, unknown>;
-type Item = Record<string, unknown>;
+import { fakeMigration, list, pngDataUrl, REF_A, REF_B } from "./migrate-ports.ts";
+import type { Doc, Item } from "./migrate-ports.ts";
 
 const MINTED_DOC_ID = "d" + "f".repeat(32);
-const REF_A = { sha256: "a".repeat(64), width: 4, height: 4, mime: "image/png" };
-const REF_B = { sha256: "b".repeat(64), width: 4, height: 4, mime: "image/png" };
-
-function list(doc: Doc, key: string): Item[] {
-  return doc[key] as Item[];
-}
 
 function only(items: Item[], key: string): unknown[] {
   return items.map((i) => i[key]);

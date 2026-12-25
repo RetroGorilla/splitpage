@@ -1,5 +1,7 @@
 import { normalizeDocId } from "../../../shared/doc-id-policy.ts";
 import { cloneState } from "../../core/document/clone.ts";
+import { canonicalSourceJson } from "../../core/document/load-ids.ts";
+import { fieldOf } from "./draft-origin.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import type { AfterProjectRead } from "../formats/project-file-services.ts";
 import type { DocumentView } from "../session/document-session.ts";
@@ -71,11 +73,6 @@ export const EDITED_WHILE_RESTORING_NOTICE = "The script was edited while the ch
 
 export const RESTORE_FAILED_NOTICE = "Could not restore the changes from the last session — they have been kept for the next launch.";
 
-function fieldOf(value: unknown, name: string): unknown {
-  const field: unknown = Reflect.get(Object(value), name);
-  return field;
-}
-
 function draftParse(json: unknown): unknown {
   if (typeof json !== "string") return null;
   try {
@@ -90,19 +87,6 @@ export function draftMigrate(json: unknown, migrate: DraftMigrate): ValidatedDoc
   return migrate(raw);
 }
 
-function draftStableJson(v: unknown): string {
-  if (v === null || typeof v !== "object") return JSON.stringify(v === undefined ? null : v);
-  if (Array.isArray(v)) {
-    const items = v.map(function (x: unknown) { return draftStableJson(x); });
-    return "[" + items.join(",") + "]";
-  }
-  const keys = Object.keys(v).sort();
-  const parts = keys.map(function (k) {
-    return JSON.stringify(k) + ":" + draftStableJson(fieldOf(v, k));
-  });
-  return "{" + parts.join(",") + "}";
-}
-
 export function sameDocContent(a: DocumentView | null | undefined, b: DocumentView | null | undefined, migrate: DraftMigrate): boolean {
   if (!a || !b) return false;
   function normalized(s: DocumentView): string {
@@ -111,7 +95,7 @@ export function sameDocContent(a: DocumentView | null | undefined, b: DocumentVi
     c.lastEditedBy = "";
     c.lastEditedAt = "";
     c.docId = "";
-    return draftStableJson(c);
+    return canonicalSourceJson(c);
   }
   try {
     return normalized(a) === normalized(b);

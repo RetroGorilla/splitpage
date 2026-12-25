@@ -1,10 +1,8 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
-import { openSolo, splitCell } from "./_solo-format4.mjs";
-import { migrateRows } from "../bootstrap/document-ports.ts";
-import { adoptReplacement, currentDocument } from "../bootstrap/wiring/session-owner.ts";
-import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
+import { openEditor, openSolo, settle, splitCell } from "./_solo-format4.mjs";
+import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { beatPos } from "../core/flow/flow.ts";
 import { breakUndoGroup, sharedUndoRoute, undoOwner } from "../bootstrap/wiring/undo.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
@@ -21,26 +19,13 @@ after(closeApp);
 const shared = window.__sharedTest;
 const link = text => '<a href="https://e.test/" target="_blank" rel="noopener">' + text + "</a>";
 const MID = "Gamma " + link("three") + " end";
-const tick = () => new Promise(resolve => setImmediate(resolve));
 const shown = html => html.replace(/&nbsp;|\u00a0/g, " ");
 const audio = () => currentDocument().rows.find(row => row.id === "r1").audioText;
-
-async function settle() {
-  for (let i = 0; i < 3; i++) { settleBeforeCapture(); await tick(); }
-}
 
 async function open(t, mode, audioText) {
   const source = { schema: 5, title: "Links", paragraphsDecided: true,
     rows: [{ id: "r1", audioText, visualText: "Wide", status: "todo", paragraphStart: true }, { id: "r2", audioText: "Next", status: "todo" }] };
-  if (mode === "solo") openSolo(t, source);
-  else {
-    adoptReplacement(migrateRows(source));
-    assert.deepEqual(await shared.enter(), { ok: true });
-    t.after(() => {
-      writerControls().closeWriter();
-      assert.deepEqual(shared.leave(), { ok: true });
-    });
-  }
+  await openEditor(t, mode, source, { beforeLeave: () => writerControls().closeWriter() });
   await settle();
   breakUndoGroup();
 }

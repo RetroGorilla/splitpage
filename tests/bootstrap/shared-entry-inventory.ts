@@ -74,7 +74,7 @@ function setupEntry() {
   let incoming: ((entry: DesktopOpenedFile) => void) | null = null;
   const desktop: DesktopPorts = { entry: documentEntry, opening: documentOpenings, running: () => true,
     shell: () => ({ onOpenFile: callback => { incoming = callback; }, onRestoreNotice: () => {}, onReassignDocId: () => {}, onMenuCommand: () => {},
-      openPrompterInBrowser: async () => ({ ok: false, code: "OPEN_FAILED" }), openPrompterInChromium: async () => ({ ok: false, code: "OPEN_FAILED" }) }),
+      openPrompterInBrowser: async () => ({ ok: false, code: "OPEN_FAILED" }) }),
     canOpenPrompterInBrowser: () => false, sharedScript: () => false, makeHandle: () => handle, wireBlobs: () => {},
     document: { current: currentDocument }, place: { fileHome: () => null }, notices: fakeNotices().notices, documents: { open: openDocument },
     saves: { unsaved: () => false, save: async () => {} }, startup: { ready: () => null }, flushDraft: () => {}, reassignDocId: () => false,

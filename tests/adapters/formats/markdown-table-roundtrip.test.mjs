@@ -17,6 +17,7 @@ import { escapeHtml } from "../../../src/core/document/text-policy.ts";
 import { loadTestDocument } from "../../../src/test/_document.mjs";
 import { intern } from "../../../src/adapters/storage/02c-blobs.ts";
 import { signedAsTableCommonMark } from "../../../src/adapters/formats/stacked-markdown.ts";
+import { prng } from "../../../src/test/_paste-gen.mjs";
 
 mountProductionTagsFeature();
 
@@ -86,14 +87,8 @@ test("a saved .md read as text gives its beats and nothing from the data block, 
 });
 
 function generator(seed) {
-  let s = seed >>> 0;
-  return function next(n) {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return (((t ^ (t >>> 14)) >>> 0) / 4294967296 * n) | 0;
-  };
+  const next = prng(seed);
+  return (n) => (next() * n) | 0;
 }
 
 const PIECES = ["<", ">", "&", "|", "\\", "`", "*", "_", "~", "[", "]", "(", ")", "#", "!", "-", "+", ".", ":", "a", "b", "x", " ",

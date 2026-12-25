@@ -3,9 +3,42 @@ import assert from "node:assert/strict";
 import { setSoloFormat4Enabled, soloFormat4Enabled } from "../bootstrap/wiring/solo-format4.ts";
 import { adoptReplacement, currentDocument, noteSessionEdit, projectedSession } from "../bootstrap/wiring/session-owner.ts";
 import { activeBackend } from "../bootstrap/wiring/shared-session.ts";
+import { migrateRows } from "../bootstrap/document-ports.ts";
+import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
+import { confirmSavedNow } from "../bootstrap/wiring/save-owners.ts";
+import { undoOwner } from "../bootstrap/wiring/undo.ts";
+import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
 import { splitCell } from "./_solo-format4.mjs";
-import { rightToday } from "./_m4-matrix.mjs";
+import { createHeldDesktop, rightToday } from "./_m4-matrix.mjs";
+
+export function script(title, extra) {
+  return migrateRows(Object.assign({
+    schema: 5, title: title, docId: "d" + "4".repeat(32),
+    rows: [
+      { id: "r1", visualText: "Wide", audioText: "One.", status: "todo" },
+      { id: "r2", visualText: "Close", audioText: "Two.", status: "todo" }
+    ]
+  }, extra || {}));
+}
+
+export function splitpageFile(doc, name) {
+  return new File([buildSplitpageFile(exportDocumentOf(doc))], name || "m4.splitpage", { lastModified: 1 });
+}
+
+export function useDocument(doc) {
+  openSoloDocument(doc);
+  undoOwner().flush();
+  confirmSavedNow();
+  return doc;
+}
+
+export function withHeldDesktop() {
+  const fake = window.__desktopTest.makeFakeBackend();
+  const held = createHeldDesktop(fake);
+  window.__desktopTest.setBackend(held.desktop);
+  return { fake: fake, held: held, restore: () => window.__desktopTest.restoreBackend() };
+}
 
 export function testOnBothEditors(title, run) {
   test(title, runOnBothEditors(run));

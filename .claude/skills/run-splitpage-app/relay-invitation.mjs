@@ -30,13 +30,7 @@ test("two signed-in browsers claim and transfer ownership, then use the editor r
     SPLITPAGE_DEPLOYMENT_ID: deployment, SPLITPAGE_APP_DIR: kit.directory });
 
   async function enrol(name, file) {
-    const created = await relay.owner("accounts", { method: "POST", body: JSON.stringify({ displayName: name }) });
-    assert.equal(created.status, 201);
-    const { accountId } = await created.json();
-    const minted = await relay.owner(`accounts/${accountId}/enrolments`, { method: "POST" });
-    assert.equal(minted.status, 201);
-    const { code } = await minted.json();
-    kit.redact(code);
+    const { accountId, code } = await createAccount(kit, relay, name);
     const grant = await relay.owner(`accounts/${accountId}/hosting`, { method: "PATCH", body: '{"canHost":true,"maxScripts":2}' });
     assert.equal(grant.status, 204);
     await writeFile(join(kit.directory, file), `<!doctype html><a id="enrol" href="${origin}/?enrol#${code}">Enrol</a>`);
@@ -163,12 +157,7 @@ test("browser enrolment strips the link fragment before confirmation and stores 
     SPLITPAGE_PORT: new URL(origin).port, SPLITPAGE_ALLOWED_ORIGINS: origin,
     SPLITPAGE_DEPLOYMENT_ID: deployment, SPLITPAGE_APP_DIR: kit.directory
   });
-  const created = await relay.owner("accounts", { method: "POST", body: JSON.stringify({ displayName: "Browser account" }) });
-  assert.equal(created.status, 201);
-  const { accountId } = await created.json();
-  const minted = await relay.owner(`accounts/${accountId}/enrolments`, { method: "POST" });
-  assert.equal(minted.status, 201);
-  const { code } = await minted.json();
+  const { code } = await createAccount(kit, relay, "Browser account");
   await writeFile(join(kit.directory, "account-link.html"), `<!doctype html><a id="enrol" href="${origin}/?enrol#${code}">Open enrolment</a>`);
   const signedIn = "document.querySelector('#settings-account-name')?.textContent==='Signed in as Browser account'";
   const settings = ["click #btn-file", "click #file-menu [data-file-action=settings]", "wait " + signedIn];
@@ -405,13 +394,7 @@ test("Link policy prefers a signed-in viewer's role and still admits a signed-in
     SPLITPAGE_PORT: new URL(origin).port, SPLITPAGE_ALLOWED_ORIGINS: origin,
     SPLITPAGE_DEPLOYMENT_ID: deployment, SPLITPAGE_APP_DIR: kit.directory
   });
-  const created = await relay.owner("accounts", { method: "POST", body: JSON.stringify({ displayName: "Verified reader" }) });
-  assert.equal(created.status, 201);
-  const { accountId } = await created.json();
-  const minted = await relay.owner(`accounts/${accountId}/enrolments`, { method: "POST" });
-  assert.equal(minted.status, 201);
-  const { code } = await minted.json();
-  kit.redact(code);
+  const { accountId, code } = await createAccount(kit, relay, "Verified reader");
   const scripts = await Promise.all([true, false, true].map(async (isMember, index) => {
     const { scriptId, owner, guest } = await relay.createScriptWithCredentials(randomUUID(), state);
     assert.ok(owner && guest);
@@ -500,6 +483,32 @@ test("Link policy prefers a signed-in viewer's role and still admits a signed-in
   }
   t.diagnostic(stdout.match(/RESULT: \d+\/\d+ checks passed/)[0]);
 });
+
+async function createAccount(kit, relay, displayName) {
+  const created = await relay.owner("accounts", { method: "POST", body: JSON.stringify({ displayName }) });
+  assert.equal(created.status, 201);
+  const { accountId } = await created.json();
+  const minted = await relay.owner(`accounts/${accountId}/enrolments`, { method: "POST" });
+  assert.equal(minted.status, 201);
+  const { code } = await minted.json();
+  kit.redact(code);
+  return { accountId, code };
+}
+
+function actOnMarkers(child, actions, failed) {
+  let seen = "";
+  let work = Promise.resolve();
+  child.stdout.on("data", chunk => {
+    seen += chunk;
+    for (const [marker, action] of actions) {
+      if (!seen.split(/\r?\n/).includes(marker)) continue;
+      actions.delete(marker);
+      work = work.then(action);
+      void work.catch(error => { failed(error); child.kill(); });
+    }
+  });
+  return () => work;
+}
 
 // why: without a manifest the relay answers 503, which the browser logs against the page address, fragment included
 async function writeShell(directory) {
@@ -934,19 +943,9 @@ for (const variant of ["accepted", "phone", "refused", "deleted", "pictures", "r
     const running = exec(process.execPath, [driver, "--script", suite, "--port", "0", "--cdp-port", String(await freePort()),
       "--root", fixture, "--shot-dir", kit.directory, "--log-console"],
     { timeout: 55_000, signal: t.signal });
-    let updates = Promise.resolve();
-    let seen = "";
-    running.child.stdout.on("data", chunk => {
-      seen += chunk;
-      for (const [marker, action] of actions) {
-        if (!seen.split(/\r?\n/).includes(marker)) continue;
-        actions.delete(marker);
-        updates = updates.then(action);
-        void updates.catch(error => { actionFailure = error; running.child.kill(); });
-      }
-    });
+    const acted = actOnMarkers(running.child, actions, error => { actionFailure = error; });
     result = await running;
-    await updates;
+    await acted();
     assert.equal(actions.size, 0);
   } catch (error) {
     result = error;
@@ -1055,20 +1054,10 @@ test("a browser joins a passworded relay, re-enters after a live change and a re
   ]);
   const running = exec(process.execPath, [driver, "--script", suite, "--port", "0", "--cdp-port", String(await freePort()),
     "--root", kit.directory, "--shot-dir", kit.directory, "--log-console"], { timeout: 45_000, signal: t.signal });
-  let seen = "";
-  let work = Promise.resolve();
   let actionFailure;
-  running.child.stdout.on("data", chunk => {
-    seen += chunk;
-    for (const [marker, action] of actions) {
-      if (!seen.split(/\r?\n/).includes(marker)) continue;
-      actions.delete(marker);
-      work = work.then(action);
-      void work.catch(error => { actionFailure = error; running.child.kill(); });
-    }
-  });
+  const acted = actOnMarkers(running.child, actions, error => { actionFailure = error; });
   const result = await running.catch(error => error);
-  await work;
+  await acted();
   await run.stop("clean");
   const logs = [result.stdout, result.stderr, run.output(), run.errors()].join("\n");
   for (const secret of [...passwords, guest.token, owner.token]) {
@@ -1090,12 +1079,7 @@ test("a signed-in browser account shares only with a relay grant, cleans up inte
     SPLITPAGE_PORT: new URL(origin).port, SPLITPAGE_ALLOWED_ORIGINS: origin,
     SPLITPAGE_DEPLOYMENT_ID: deployment, SPLITPAGE_APP_DIR: kit.directory
   });
-  const created = await relay.owner("accounts", { method: "POST", body: JSON.stringify({ displayName: "Browser host" }) });
-  assert.equal(created.status, 201);
-  const { accountId } = await created.json();
-  const minted = await relay.owner(`accounts/${accountId}/enrolments`, { method: "POST" });
-  const { code } = await minted.json();
-  kit.redact(code);
+  const { accountId, code } = await createAccount(kit, relay, "Browser host");
   await writeFile(join(kit.directory, "host-enrol.html"), `<!doctype html><a id="enrol" href="${origin}/?enrol#${code}">Enrol</a>`);
   let link = "";
   const probe = createHttpServer(async (request, response) => {
@@ -1284,11 +1268,7 @@ test("a browser owner on another origin shares and manages sharing through the r
   const deployment = randomUUID();
   await writeFile(join(kit.directory, "index.html"), build(true));
   const relay = kit.launch({ SPLITPAGE_PORT: new URL(relayOrigin).port, SPLITPAGE_ALLOWED_ORIGINS: appOrigin, SPLITPAGE_DEPLOYMENT_ID: deployment });
-  const created = await relay.owner("accounts", { method: "POST", body: JSON.stringify({ displayName: "Cross-origin owner" }) });
-  const { accountId } = await created.json();
-  const minted = await relay.owner(`accounts/${accountId}/enrolments`, { method: "POST" });
-  const { code } = await minted.json();
-  kit.redact(code);
+  const { accountId, code } = await createAccount(kit, relay, "Cross-origin owner");
   const enrolled = await relay.owner("accounts/enrol", { method: "POST", headers: { Origin: appOrigin }, body: JSON.stringify({ code }) }, null);
   assert.equal(enrolled.status, 201);
   const account = await enrolled.json();

@@ -2,19 +2,15 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { standaloneFlowCommand } from "../../../src/application/commands/flow.ts";
 import { beatPos, caretAt, headingPos, insertBeats, joinWithPrevious, renameHeading, replaceRange } from "../../../src/core/flow/flow.ts";
-import type { FlowDoc, FlowEdit, FlowOutcome, FlowRow } from "../../../src/core/flow/flow.ts";
+import type { FlowDoc, FlowRow } from "../../../src/core/flow/flow.ts";
 import { rowSlots } from "../../../src/core/document/gallery.ts";
 import type { DocumentScene } from "../../../src/core/document/scenes.ts";
 import { slotPoster } from "../../../src/features/common/gallery.ts";
 import { harness, runConfined } from "../../application/session-fakes.ts";
-import { createFlowLoadRuntime, expectedHeadingWhitespaceOnReload } from "./load.ts";
+import { createFlowLoadRuntime, edited, expectedHeadingWhitespaceOnReload } from "./load.ts";
 import { galleryCase } from "./operation-cases.ts";
 
 const stamps = { clock: { nowIso: () => "2026-11-04T12:00:00Z" }, editor: { name: () => "Editor" } };
-function edited(out: FlowOutcome): FlowEdit {
-  assert.ok(out && "rows" in out, JSON.stringify(out));
-  return out;
-}
 
 test("named reload normalization: only heading edge whitespace is trimmed on the expected side", () => {
   const rt = createFlowLoadRuntime();

@@ -1,12 +1,10 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
-import { openSolo, splitCell } from "./_solo-format4.mjs";
+import { captureNotices, openEditor, settle, splitCell } from "./_solo-format4.mjs";
 import { openSoloDocument, testOnBothEditors } from "./_m4-solo.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
-import { notices } from "../bootstrap/wiring/ports/effects.ts";
-import { adoptReplacement, currentDocument } from "../bootstrap/wiring/session-owner.ts";
-import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
+import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { breakUndoGroup, sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
 import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
@@ -20,7 +18,6 @@ await bootApp();
 after(closeApp);
 
 const shared = window.__sharedTest;
-const tick = () => new Promise(resolve => setImmediate(resolve));
 const ROWS = [
   { id: "r1", audioText: "One", visualText: "Wide" },
   { id: "r2", audioText: "Two", visualText: "Close" },
@@ -37,24 +34,13 @@ const unheaded = { rows: whole.rows, scenes: [] };
 const hint = () => document.querySelector('#rows [data-section-id="s2"] .section-hint')?.textContent ?? "";
 const held = key => `Press ${key} again to remove the scene header`;
 
-async function settle() {
-  for (let i = 0; i < 3; i++) { settleBeforeCapture(); await tick(); }
-}
-
 async function open(t, mode, { rows = ROWS, sections = SCENES } = {}) {
   const source = { schema: 5, title: "Edges", paragraphsDecided: true,
     rows: rows.map(row => ({ status: "todo", paragraphStart: true, ...row })), sections };
-  if (mode === "solo") openSolo(t, source);
-  else {
-    adoptReplacement(migrateRows(source));
-    assert.deepEqual(await shared.enter(), { ok: true });
-    t.after(() => assert.deepEqual(shared.leave(), { ok: true }));
-  }
+  await openEditor(t, mode, source);
   await settle();
   breakUndoGroup();
-  const told = [];
-  t.mock.method(notices, "show", (...args) => { told.push(args); });
-  return told;
+  return captureNotices(t);
 }
 
 function press(key, id, at, options = {}, field = "audioText") {

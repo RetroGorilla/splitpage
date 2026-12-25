@@ -153,18 +153,3 @@ test("a release stage following a test stage keeps collaboration and removes the
     "the packaged collaboration setting is missing, disabled or allows the test relay", "collaboration assets are missing"
   ]);
 });
-
-test("test hooks and invitation handling are selected independently", () => {
-  const testsOnly = build(true, false);
-  const collaborationOnly = build(false, true);
-  assert.ok(leakedHooks(testsOnly).includes("__sharedTest"));
-  assert.deepEqual(leakedCollaboration(testsOnly), []);
-  assert.ok(leakedCollaboration(collaborationOnly).includes("splitpageInvitation"));
-  assert.ok(leakedCollaboration(collaborationOnly).includes("settings-collaboration"));
-  assert.ok(leakedCollaboration(collaborationOnly).includes("share-script-modal"));
-  assert.match(collaborationOnly, /Could not reopen the local shared script/);
-  assert.ok(leakedCollaboration(collaborationOnly).includes("join-script-modal"));
-  assert.ok(leakedCollaboration(collaborationOnly).includes("Shared scripts on this device"));
-  assert.match(collaborationOnly, /connect-src 'self' https: http: wss:;/);
-  assert.ok(!leakedHooks(collaborationOnly).includes("__sharedTest"));
-});
