@@ -906,7 +906,6 @@
   "tests/core/collab/projection-records.test.ts": 371,
   "tests/core/collab/projection-text.test.ts": 349,
   "tests/core/collab/projection.test.ts": 185,
-  "tests/core/collab/recovery-entries.test.ts": 2068,
   "tests/core/document/attached-files.test.ts": 362,
   "tests/core/document/broll.test.ts": 187,
   "tests/core/document/clone.test.ts": 137,

@@ -21,28 +21,10 @@
     {
       "label": "two changes for one transaction",
       "file": "src/application/session/shared-session.ts",
-      "find": "deliver(kind, changes, kind === \"adopt\" ? WHOLE_PROJECTION : step.rows, failure);",
-      "replace": "deliver(kind, changes, step.rows, failure); deliver(kind, changes, kind === \"adopt\" ? WHOLE_PROJECTION : step.rows, failure);",
+      "find": "deliver(kind, changes, failure);",
+      "replace": "deliver(kind, changes, failure); deliver(kind, changes, failure);",
       "tests": [
         "tests/application/session/shared-session.test.ts"
-      ]
-    },
-    {
-      "label": "row report of a missed publication handed on as exact",
-      "file": "src/application/session/shared-session.ts",
-      "find": "previous && !missed ? ports.replica.changes()",
-      "replace": "previous ? ports.replica.changes()",
-      "tests": [
-        "tests/application/session/shared-session-rows.test.ts"
-      ]
-    },
-    {
-      "label": "adoption hands on the replica's row report",
-      "file": "src/application/session/shared-session.ts",
-      "find": "kind === \"adopt\" ? WHOLE_PROJECTION : step.rows, failure);",
-      "replace": "step.rows, failure);",
-      "tests": [
-        "tests/application/session/shared-session-rows.test.ts"
       ]
     },
     {
@@ -52,24 +34,6 @@
       "replace": "const errors: unknown[] = [];",
       "tests": [
         "tests/application/session/shared-session.test.ts"
-      ]
-    },
-    {
-      "label": "rows after a failed publication reported as exact",
-      "file": "src/application/session/shared-session.ts",
-      "find": "if (failure) missed = true;",
-      "replace": "if (failure) missed = false;",
-      "tests": [
-        "tests/application/session/shared-session.test.ts"
-      ]
-    },
-    {
-      "label": "row subscriber added mid-delivery told at once",
-      "file": "src/application/session/shared-session.ts",
-      "find": "toldRows = rowListeners.slice();",
-      "replace": "toldRows = rowListeners;",
-      "tests": [
-        "tests/application/session/shared-session-rows.test.ts"
       ]
     },
     {
@@ -113,15 +77,6 @@
       "file": "src/application/session/shared-session.ts",
       "find": "return select(document, revision);",
       "replace": "return select(document, ports.replica.revision());",
-      "tests": [
-        "tests/application/session/shared-session.test.ts"
-      ]
-    },
-    {
-      "label": "recovery list read from the replica instead of with the held document",
-      "file": "src/application/session/shared-session.ts",
-      "find": "recovery: function () { return recovery; },",
-      "replace": "recovery: function () { return ports.replica.recovery(); },",
       "tests": [
         "tests/application/session/shared-session.test.ts"
       ]
