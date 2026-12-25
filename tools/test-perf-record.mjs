@@ -3,24 +3,15 @@ import { createRequire } from "node:module";
 import vm from "node:vm";
 import { crc32, inflateSync } from "node:zlib";
 import { IMAGES, BEATS, MEMORY, SCALE, buildArgs, busyPercent, imageProblems, imageRows, loadProbe, parseArgs, parsePerf, parsePortBase, parseTrials, report, suiteText } from "./perf-record.mjs";
+import { eq, finish } from "./checks.mjs";
 
 const { imageDims, sniffImageMime } = createRequire(import.meta.url)("../shared/blob-policy.ts");
-
-let passed = 0;
-const failures = [];
 
 function boot(code) {
   const formats = { clone: (x) => JSON.parse(JSON.stringify(x)), state: () => ({ rows: [{ id: "r1" }], comments: [] }) };
   const window = { __splitpageFormats: formats, __blobsTest: {} };
   vm.runInNewContext(code, { window, btoa, File, performance, setTimeout, requestAnimationFrame: (f) => setTimeout(f, 0) });
   return window.__perfImg;
-}
-
-function eq(name, actual, expected) {
-  if (JSON.stringify(actual) === JSON.stringify(expected)) { passed++; console.log("  ok   " + name); return; }
-  const detail = `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`;
-  failures.push(`${name} — ${detail}`);
-  console.log(`  FAIL ${name} — ${detail}`);
 }
 
 const trial = (label, ms, extra) => ({ label, ms, pictures: 10, comments: 10, held: 10, durable: true, inline: false, known: 0, ...extra });
@@ -280,8 +271,4 @@ eq("the chunks run IHDR, a private chunk, IDAT, IEND", first.map((c) => c.type),
 eq("every chunk checksum holds", first.every((c) => c.crcOk), true);
 eq("the pixel data inflates to one RGB pixel", inflateSync(first[2].data).length, 4);
 
-console.log(`\n${passed} passed, ${failures.length} failed\n`);
-if (failures.length) {
-  for (const f of failures) console.log("  " + f);
-  process.exit(1);
-}
+finish();

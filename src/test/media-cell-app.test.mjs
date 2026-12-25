@@ -2,6 +2,7 @@ import "./_legacy-solo.mjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
+import { caretAt, pressKey as key, textNodeAt, watch } from "./_cell-dom.mjs";
 import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { saveChanges } from "../bootstrap/wiring/save-owners.ts";
 
@@ -76,38 +77,6 @@ function store(el, html) {
   (el.matches(".wr-beat") ? document.getElementById("writer-doc") : el).focus();
   el.innerHTML = html;
   el.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: "" }));
-}
-
-function textNodeAt(el, offset) {
-  const walker = document.createTreeWalker(el, 4);
-  let at = 0;
-  while (walker.nextNode()) {
-    const n = walker.currentNode;
-    if (offset <= at + n.data.length) return [n, offset - at];
-    at += n.data.length;
-  }
-  return null;
-}
-
-function caretAt(node, offset) {
-  const r = document.createRange();
-  r.setStart(node, offset);
-  r.collapse(true);
-  const sel = window.getSelection();
-  sel.removeAllRanges();
-  sel.addRange(r);
-}
-
-function key(el, name, mods) {
-  const ev = new window.KeyboardEvent("keydown", Object.assign({ key: name, bubbles: true, cancelable: true }, mods || {}));
-  el.dispatchEvent(ev);
-  return ev;
-}
-
-function watch() {
-  const seen = [];
-  const stop = liveSession().subscribe((c) => seen.push(c));
-  return { seen, stop };
 }
 
 beforeEach(() => { clock += 10_000; });

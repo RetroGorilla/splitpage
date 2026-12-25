@@ -174,9 +174,7 @@ test("paste scans its migrated document before adoption and dropped files keep t
     assert.deepEqual(h.calls.map((call) => call[0]), ["migrateRows", "scan", "resetProductionPanelState", "startNew", "confirmSavedNow", "syncDocIdentity"]);
     assert.deepEqual(h.calls[0], ["migrateRows", { schema: 3, title: "Untitled Script", rows: [{ id: "p", audioText: "Pasted" }], wordsPerMinute: 180 }]);
     const file = new win.File(["Document"], "Doc.txt");
-    const drop = new win.Event("drop", { bubbles: true, cancelable: true });
-    Object.defineProperty(drop, "dataTransfer", { value: { types: ["Files"], files: [file] } });
-    win.document.getElementById("newtab-page")?.dispatchEvent(drop);
+    dropOn({ files: [file] });
     assert.deepEqual(h.calls.at(-1), ["openDocument", { kind: "file", file, handle: null }]);
   } finally { mounted.dispose(); }
 });

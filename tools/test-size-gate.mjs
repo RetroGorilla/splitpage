@@ -4,19 +4,7 @@ import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { BASELINE_FILE, FILE_LIMIT, FUNCTION_LIMIT, compareSizes, formatBaseline, functionSizes, isMeasured, lineCount, run } from "./size-gate.mjs";
 import { REPO } from "./source-scan.mjs";
-
-let passed = 0;
-const failures = [];
-
-function check(name, ok, detail) {
-  if (ok) { passed++; console.log("  ok   " + name); return; }
-  failures.push(name + (detail ? " — " + detail : ""));
-  console.log("  FAIL " + name + (detail ? " — " + detail : ""));
-}
-
-function eq(name, actual, expected) {
-  check(name, JSON.stringify(actual) === JSON.stringify(expected), `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`);
-}
+import { check, eq, finish } from "./checks.mjs";
 
 const sizes = (text, path = "src/a.ts") => functionSizes(path, text).map((f) => `${f.function} ${f.lines}`);
 
@@ -279,8 +267,4 @@ console.log("\nthe command:\n");
 
 rmSync(work, { recursive: true, force: true });
 
-console.log(`\n${passed} passed, ${failures.length} failed\n`);
-if (failures.length) {
-  for (const f of failures) console.log("  " + f);
-  process.exit(1);
-}
+finish();

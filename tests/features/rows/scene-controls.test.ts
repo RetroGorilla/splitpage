@@ -2,10 +2,9 @@ import "../../../src/test/_dom.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mountSceneControls } from "../../../src/features/rows/scene-controls.ts";
-import { createSceneView } from "../../../src/application/editing/scene-view.ts";
-import { harness, runConfined } from "../../application/session-fakes.ts";
+import { harness } from "../../application/session-fakes.ts";
 import { toggleRowMenu } from "../../../src/features/rows/row-menu.ts";
-import { fakeNotices } from "../fakes.ts";
+import { sceneControlsPorts } from "./scene-ports.ts";
 import { scenesInOrder } from "../../../src/core/document/scenes.ts";
 import { deriveDocumentNumbering } from "../../../src/core/document/numbering.ts";
 
@@ -17,16 +16,11 @@ function fixture(existing = false, moving: string | null = null) {
     '<div class="row" data-id="r2"><button class="row-more" data-id="r2"></button><div class="row-menu" hidden>' +
     '<button class="row-menu-item" data-action="add-section" data-id="r2"><span>Add Section Header</span></button></div></div></div>';
   let allowed = true;
+  const ports = sceneControlsPorts(h.session);
   const controls = mountSceneControls(window, {
-    document: { current: () => h.session.read(doc => doc), numbering: () => h.session.read(doc => deriveDocumentNumbering(doc ?? { rows: [] })) },
-    edits: { allowed: () => allowed, run: command => runConfined(h.session, command) },
-    scenes: createSceneView(),
-    focus: { focusedRow: () => {} },
-    drag: { dragging: () => moving, end: () => { moving = null; } },
-    ids: { id: () => "created" },
-    notices: fakeNotices().notices,
-    clipboard: { copyText: async () => true },
-    scroll: () => {}, stopScroll: () => {}
+    ...ports,
+    edits: { ...ports.edits, allowed: () => allowed },
+    drag: { dragging: () => moving, end: () => { moving = null; } }
   });
   const more = document.querySelector<HTMLButtonElement>(".row-more");
   assert.ok(more);

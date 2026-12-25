@@ -599,11 +599,7 @@ test("b-roll inspector: a note typed and restored by hand stops overriding the s
 
 test("b-roll sheet in the workspace shell: saving Notes as the box loses focus keeps the next row and Filmed box under the pointer", async () => {
   const f = fixture();
-  const host = win.document.createElement("section");
-  win.document.body.append(host);
-  const shell = createWorkspaceShell({ host, getKind: () => "production", getViewId: () => "broll", setViewId: () => {}, getViews: () => [f.view] });
-  const settle = (): Promise<void> => new Promise(resolve => { win.setTimeout(resolve, 0); });
-  const row = (id: string): HTMLTableRowElement => f.q(host, 'tr.srow[data-id="' + id + '"]') as HTMLTableRowElement;
+  const { host, row, settle, close } = shelled(f);
   try {
     row("gulls").click();
     const notes = f.q(host, '.broll-insp-notes[data-id="gulls"]') as HTMLTextAreaElement;
@@ -631,8 +627,7 @@ test("b-roll sheet in the workspace shell: saving Notes as the box loses focus k
     assert.equal(f.stored("kite").notes, "Wait for wind");
     assert.equal(f.stored("extra").status, "shot");
   } finally {
-    shell.dispose();
-    host.remove();
+    close();
   }
 });
 
@@ -726,11 +721,7 @@ test("b-roll sheet: an inline note and the open inspector stay in step, Enter sa
 
 test("b-roll sheet in the workspace shell: an inline note saves as it loses focus and the pressed row and Filmed box still take the click", async () => {
   const f = fixture();
-  const host = win.document.createElement("section");
-  win.document.body.append(host);
-  const shell = createWorkspaceShell({ host, getKind: () => "production", getViewId: () => "broll", setViewId: () => {}, getViews: () => [f.view] });
-  const settle = (): Promise<void> => new Promise(resolve => { win.setTimeout(resolve, 0); });
-  const row = (id: string): HTMLTableRowElement => f.q(host, 'tr.srow[data-id="' + id + '"]') as HTMLTableRowElement;
+  const { host, row, settle, close } = shelled(f);
   try {
     const box = f.q(row("gulls"), ".broll-sheet-notes-input") as HTMLTextAreaElement;
     f.fire(box, "pointerdown");
@@ -765,15 +756,12 @@ test("b-roll sheet in the workspace shell: an inline note saves as it loses focu
     await settle();
     assert.equal((f.q(row("extra"), ".broll-sheet-notes-input") as HTMLTextAreaElement).value, "Pickup at noon");
   } finally {
-    shell.dispose();
-    host.remove();
+    close();
   }
 });
 test("b-roll sheet in the workspace shell: a redraw that removes the focused box keeps the unsaved note, the caret and the add form", () => {
   const f = fixture();
-  const host = win.document.createElement("section");
-  win.document.body.append(host);
-  const shell = createWorkspaceShell({ host, getKind: () => "production", getViewId: () => "broll", setViewId: () => {}, getViews: () => [f.view] });
+  const { host, shell, box, close } = shelled(f);
   const list = f.q(host, ".sheet-list");
   const clear = list.replaceChildren.bind(list);
   list.replaceChildren = (...nodes: (Node | string)[]) => {
@@ -784,7 +772,6 @@ test("b-roll sheet in the workspace shell: a redraw that removes the focused box
     }
     clear(...nodes);
   };
-  const box = (id: string): HTMLTextAreaElement => f.q(host, '.broll-sheet-notes-input[data-id="' + id + '"]') as HTMLTextAreaElement;
   try {
     box("gulls").focus();
     f.type(box("gulls"), "Wide lens, low tide");
@@ -828,8 +815,7 @@ test("b-roll sheet in the workspace shell: a redraw that removes the focused box
     (f.q(host, ".typed-unsaved-dismiss") as HTMLButtonElement).click();
     assert.equal(host.querySelector(".typed-unsaved"), null);
   } finally {
-    shell.dispose();
-    host.remove();
+    close();
   }
 });
 
@@ -877,10 +863,7 @@ test("b-roll sheet in the workspace shell: a note whose shot moves to another gr
 
 test("b-roll sheet in the workspace shell: a note whose save throws as a redraw settles it stays held, marked unsaved, and saves on the next try", () => {
   const f = fixture();
-  const host = win.document.createElement("section");
-  win.document.body.append(host);
-  const shell = createWorkspaceShell({ host, getKind: () => "production", getViewId: () => "broll", setViewId: () => {}, getViews: () => [f.view] });
-  const box = (id: string): HTMLTextAreaElement => f.q(host, '.broll-sheet-notes-input[data-id="' + id + '"]') as HTMLTextAreaElement;
+  const { host, shell, box, close } = shelled(f);
   const search = f.q(host, ".sheet-search input") as HTMLInputElement;
   const errors: unknown[] = [];
   const heard = (event: ErrorEvent): void => { errors.push(event.error); event.preventDefault(); };
@@ -907,8 +890,7 @@ test("b-roll sheet in the workspace shell: a note whose save throws as a redraw 
     assert.equal(f.stored("gulls").notes, "Keep this draft");
   } finally {
     win.removeEventListener("error", heard);
-    shell.dispose();
-    host.remove();
+    close();
   }
 });
 
@@ -941,6 +923,8 @@ function shelled(f: ReturnType<typeof fixture>) {
   return {
     host, shell, find,
     box: (id: string): HTMLTextAreaElement => find('.broll-sheet-notes-input[data-id="' + id + '"]') as HTMLTextAreaElement,
+    row: (id: string): HTMLTableRowElement => find('tr.srow[data-id="' + id + '"]') as HTMLTableRowElement,
+    settle: (): Promise<void> => new Promise(resolve => { win.setTimeout(resolve, 0); }),
     close: (): void => { shell.dispose(); host.remove(); }
   };
 }
