@@ -58,14 +58,13 @@ test("reference sequences: 60 varied headings retain six successive inserts, whi
   t.diagnostic("360 successive edits and reloads in " + (performance.now() - started).toFixed(0) + " ms; seeds 1..60");
 });
 
-test("reload stability: all 21 flow transformations retain complete documents through the real load path", async t => {
+test("reload stability: all 18 flow transformations retain complete documents through the real load path", async t => {
   const started = performance.now();
   const rt = createFlowLoadRuntime();
   const operations: Record<string, (doc: FlowDoc, range: FlowRange) => FlowOutcome> = {
     replaceRange: (doc, range) => flow.replaceRange(doc, range, [{ text: "Word", marks: { i: true } }], rt.ports),
     setMarkAcross: (doc, range) => flow.setMarkAcross(doc, range, "u", rt.ports),
     startParagraph: doc => flow.startParagraph(doc, flow.beatPos("a", 2), rt.ports),
-    startBeat: doc => flow.startBeat(doc, flow.beatPos("a", 2), rt.ports),
     enterAt: doc => flow.enterAt(doc, flow.caretAt(flow.beatPos("a", 2)), rt.ports),
     joinWithPrevious: doc => flow.joinWithPrevious(doc, "b", rt.ports),
     backspaceAt: doc => flow.backspaceAt(doc, flow.beatPos("b", 0), rt.ports, { tick: "delete" }),
@@ -81,10 +80,8 @@ test("reload stability: all 21 flow transformations retain complete documents th
     typeWithMarks: doc => flow.typeWithMarks(doc, flow.beatPos("a", 2), "Bold", { b: true }, rt.ports),
     selectionToOwnBeat: doc => flow.selectionToOwnBeat(doc, { anchor: flow.beatPos("a", 1), head: flow.beatPos("a", 3) }, rt.ports),
     replaceMatch: (doc, range) => flow.replaceMatch(doc, range, "Word", rt.ports),
-    replaceAll: doc => flow.replaceAll(doc, "o", "oo", false, rt.ports),
     insertBeats: doc => flow.insertBeats(doc, flow.beatPos("a", 2), [{ id: "inserted", audioText: "New", visualText: "" },
       { id: "tail", audioText: "Tail", paragraphStart: [false, true, 0, 1, "true", null, {}, []][Number(doc.rows[0]?.["renameCase"] ?? 0)] }] as unknown as flow.FlowRow[], rt.ports),
-    moveBeats: doc => flow.moveBeats(doc, ["a"], flow.beatPos("c", 0), rt.ports),
     sentenceParagraphs: doc => ({ rows: flow.sentenceParagraphs(doc, rt.ports), sections: doc.sections as DocumentScene[], removedComments: [], selection: flow.caretAt(flow.beatPos("a", 0)) }),
     inlineMarkdown: doc => {
       const result = flow.inlineMarkdown(rt.cells("**Text**"), 8);
@@ -92,7 +89,7 @@ test("reload stability: all 21 flow transformations retain complete documents th
       return flow.replaceRange(doc, flow.caretAt(flow.beatPos("a", 2)), result.cell, rt.ports);
     }
   };
-  assert.equal(Object.keys(operations).length, 21);
+  assert.equal(Object.keys(operations).length, 18);
   const readers = ["beatPos", "headingPos", "caretAt", "flowOf", "startsParagraph", "comparePos", "orderedRange", "isCollapsed", "withinOneBeat",
     "isPendingHeading", "logicalText", "findInFlow", "normalizedSections", "stepFrom"];
   assert.deepEqual(Object.keys(flow).filter(name => typeof flow[name as keyof typeof flow] === "function").sort(), Object.keys(operations).concat(readers, ["copyFlowRange", "pasteFlowRange"]).sort());

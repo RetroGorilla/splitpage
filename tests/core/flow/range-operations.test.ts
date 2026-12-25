@@ -17,7 +17,7 @@ import { flowOperationCoverage } from "../collab/coverage-fixture.ts";
 import { readOperation } from "./read-operation.ts";
 
 const rt = createFlowLoadRuntime(), cells = rt.ports.cells;
-const names = ["replaceRange", "typeWithMarks", "pasteText", "pasteFlowRange", "replaceFlowMatches", "replaceAll", "setMarkAcross", "setVisualForRange", "selectionToOwnBeat", "insertBeats", "moveBeats", "sentenceParagraphs"] as const;
+const names = ["replaceRange", "typeWithMarks", "pasteText", "pasteFlowRange", "replaceFlowMatches", "setMarkAcross", "setVisualForRange", "selectionToOwnBeat", "insertBeats", "sentenceParagraphs"] as const;
 type RangeOperationName = typeof names[number];
 interface RangeOperationCase {
   name: RangeOperationName;
@@ -30,10 +30,8 @@ interface RangeOperationCase {
   marks: Marks;
   clip: FlowClipboardSlice;
   matches: readonly FlowReplacementMatch[];
-  needle: string;
   whole: boolean;
   mark?: MarkName;
-  rowIds?: readonly string[];
 }
 function ports(record: boolean): FlowPorts {
   let next = 0;
@@ -51,12 +49,10 @@ function runRange(input: RangeOperationCase, ports: FlowPorts): FlowOutcome {
     case "setVisualForRange": return setVisualForRange(doc, range, toHtml(cells(toHtml(input.piece))), ports);
     case "selectionToOwnBeat": return flow.selectionToOwnBeat(doc, range, ports);
     case "insertBeats": return flow.insertBeats(doc, pos, input.clip.rows, ports);
-    case "moveBeats": return flow.moveBeats(doc, input.rowIds ?? doc.rows.slice(0, 1).map(row => row.id), pos, ports);
     case "sentenceParagraphs": {
       const rows = flow.sentenceParagraphs(doc, ports);
       return { rows: rows.slice(), sections: flow.normalizedSections(doc.sections), removedComments: [], selection: range, ...(rows.ops ? { ops: rows.ops } : {}) };
     }
-    case "replaceAll": return flow.replaceAll(doc, input.needle, text, false, ports);
   }
 }
 function checkRange(input: RangeOperationCase): { kinds: string[]; changed: boolean } {
@@ -100,7 +96,7 @@ function rangeCase(doc: FlowDoc, range: FlowRange, seed: string, index: number):
   const needle = ["a", "Alpha", " ", "😀", "red"][index % 5] as string;
   const matches: FlowReplacementMatch[] = flow.findInFlow(doc, needle, false, ports(false)).map(hit => ({ kind: "narration", range: hit.range }));
   for (const row of doc.rows) for (const hit of findInCell(cells(row.visualText), needle, false)) matches.push({ kind: "visual", rowId: row.id, ...hit });
-  return { name: "replaceRange", seed, doc, range, pos: range.head, text, marks, piece: text ? [{ text, marks }] : [], clip, matches, needle, whole: !!(index % 2) };
+  return { name: "replaceRange", seed, doc, range, pos: range.head, text, marks, piece: text ? [{ text, marks }] : [], clip, matches, whole: !!(index % 2) };
 }
 
 test("range operations reproduce rows, sections and removed comments over retained generators", t => {
@@ -177,23 +173,20 @@ test("range operations reproduce rows, sections and removed comments over retain
     ] } });
   const rawDoc: FlowDoc = { rows: [{ id: "a", audioText: "<b>Bold</b>" }], comments: [] };
   counted({ ...rangeCase(rawDoc, flow.caretAt(flow.beatPos("a", 0)), "empty-typing-serialization", 0), name: "typeWithMarks", text: "\u200b" });
-  const moveDoc: FlowDoc = { rows: [{ id: "a", audioText: "One", paragraphStart: true }, { id: "b", audioText: "Two" }, { id: "c", audioText: "Destination" }], comments: [] };
-  counted({ ...rangeCase(moveDoc, flow.caretAt(flow.beatPos("c", 2)), "move-consecutive", 1), name: "moveBeats", rowIds: ["a", "b"] });
-  counted({ ...rangeCase(moveDoc, flow.caretAt(flow.beatPos("b", 0)), "move-nonconsecutive", 1), name: "moveBeats", rowIds: ["a", "c"] });
   const markedDoc: FlowDoc = { rows: [{ id: "a", audioText: toHtml([{ text: "tag", marks: { tag: "t:props:Box", innerTags: ["t:props:Red"], cmt: ["one", "two"], href: "https://example.com/" } }]) }], comments: [] };
   const markedRange = { anchor: flow.beatPos("a", 0), head: flow.beatPos("a", 3) };
   for (const mark of ["tag", "cmt", "href"] as const) counted({ ...rangeCase(markedDoc, markedRange, "clear-identity:" + mark, 1), name: "setMarkAcross", mark });
   const headingDoc: FlowDoc = { rows: [{ id: "a", audioText: "Title" }], sections: [{ id: "s", name: "Title", firstSceneId: "a" }], comments: [] };
   const headingRange = { anchor: flow.headingPos("s", 0), head: flow.headingPos("s", 5) };
-  for (const name of names) counted({ ...rangeCase(headingDoc, headingRange, "empty-heading", 0), name, needle: "Title",
+  for (const name of names) counted({ ...rangeCase(headingDoc, headingRange, "empty-heading", 0), name,
     matches: [{ kind: "narration", range: headingRange }] });
-  const floors = { replaceRange: 2360, typeWithMarks: 1560, pasteText: 2360, pasteFlowRange: 2400, replaceFlowMatches: 1120, replaceAll: 930, setMarkAcross: 1590, setVisualForRange: 500, selectionToOwnBeat: 230, insertBeats: 1600, moveBeats: 1630, sentenceParagraphs: 400 };
+  const floors = { replaceRange: 2360, typeWithMarks: 1560, pasteText: 2360, pasteFlowRange: 2400, replaceFlowMatches: 1120, setMarkAcross: 1590, setVisualForRange: 500, selectionToOwnBeat: 230, insertBeats: 1600, sentenceParagraphs: 400 };
   for (const name of names) {
     const row = flowOperationCoverage.find(row => row[0] === name);
     assert.ok(row);
     assert.deepEqual([...kinds.get(name) ?? []].sort(), row[2].split(" | ").filter(part => part !== "whole-field today, needs package 9" && part !== "move-in-shared-session").flatMap(part => part.split(",")).sort(), name + " exact kinds");
     assert.ok((edits.get(name) ?? 0) >= floors[name], name + " changing edit floor");
-    assert.equal(counts.get(name), name === "replaceFlowMatches" ? 2502 : name === "setMarkAcross" ? 2435 : name === "pasteFlowRange" ? 2427 : name === "typeWithMarks" ? 2423 : name === "moveBeats" ? 2424 : name === "insertBeats" ? 2423 : 2422, name + " call count");
+    assert.equal(counts.get(name), name === "replaceFlowMatches" ? 2502 : name === "setMarkAcross" ? 2435 : name === "pasteFlowRange" ? 2427 : name === "typeWithMarks" ? 2423 : name === "insertBeats" ? 2423 : 2422, name + " call count");
     t.diagnostic(name + ": " + counts.get(name) + " calls, " + edits.get(name) + " changing edits, 0 mismatches");
   }
 });

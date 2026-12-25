@@ -2,9 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import {
   beatPos, caretAt, enterInHeading, finalizeHeading, findInFlow, flowOf, headingPos, insertBeats,
-  joinWithPrevious, logicalText, moveBeats, pasteText, renameHeading, replaceAll, replaceMatch, replaceRange,
+  joinWithPrevious, logicalText, pasteText, renameHeading, replaceMatch, replaceRange,
   selectionToOwnBeat, sentenceParagraphs, setMarkAcross
 } from "../../../src/core/flow/flow.ts";
+import { replaceFlowMatches } from "../../../src/core/flow/find-replace.ts";
 import type { FlowDoc, FlowEdit, FlowOutcome, FlowPorts, FlowRow } from "../../../src/core/flow/flow.ts";
 import { createRichText } from "../../../src/adapters/richtext/richtext.ts";
 import { createImageIngestion } from "../../../src/core/document/media.ts";
@@ -45,21 +46,6 @@ test("inserting at either paragraph edge preserves separate paragraphs and scene
     assert.equal(out.rows.find(beat => beat.id === "b")?.paragraphStart, true);
     assert.equal(out.sections?.[0]?.firstSceneId, pos.offset === 0 ? "c" : "a");
   }
-});
-
-test("moving an implicit whole paragraph keeps it separate and preserves every row id", () => {
-  const original = doc([row("a", "One"), row("b", "Two"), row("c", "Three", { paragraphStart: true }), row("d", "Four", { paragraphStart: true })]);
-  const out = edit(moveBeats(original, ["a", "b"], beatPos("d", 0), ports()));
-  assert.deepEqual(ids(out), ["c", "a", "b", "d"]);
-  assert.equal(out.rows[1]?.paragraphStart, true);
-  assert.equal(out.rows[3]?.paragraphStart, true);
-});
-
-test("moving a paragraph's first beat passes its start to the survivor and flows in mid-paragraph", () => {
-  const out = edit(moveBeats(doc([row("a", "One"), row("b", "Two", { paragraphStart: true }), row("c", "Three"), row("d", "Four")]), ["b"], beatPos("d", 2), ports()));
-  assert.equal(out.rows.find(beat => beat.id === "c")?.paragraphStart, true);
-  assert.ok(!out.rows.find(beat => beat.id === "b")?.paragraphStart);
-  assert.deepEqual(words(out), ["One", "Three", "Fo", "Two", "ur"]);
 });
 
 test("heading positions support insertion before a header and inside its words", () => {
@@ -128,7 +114,9 @@ test("scene header, picture limit and 201-character scene name refusals leave th
 test("Replace All refuses atomically when one scene name would exceed its limit", () => {
   const original = doc([row("a", "x"), row("b", "x")], [{ id: "s", name: "x" + "a".repeat(199), firstSceneId: "b" }]);
   const before = JSON.stringify(original);
-  assert.ok("refused" in (replaceAll(original, "x", "long", false, ports()) as object));
+  const matches = findInFlow(original, "x", false, ports()).map(hit => ({ kind: "narration" as const, range: hit.range }));
+  assert.equal(matches.length, 3);
+  assert.ok("refused" in (replaceFlowMatches(original, matches, "long", ports()) as object));
   assert.equal(JSON.stringify(original), before);
 });
 
@@ -142,13 +130,6 @@ test("headings, own-beat cuts and full deletion leave real nonempty scene member
   const entered = edit(enterInHeading({ ...original, rows: cut.rows, sections: cut.sections }, headingPos(headed.sections?.[0]?.id ?? "", 4), ports()));
   assert.ok(entered.rows.length);
   assert.ok(flowOf({ ...original, rows: entered.rows, sections: entered.sections }).length);
-});
-
-test("moving a block crossing a paragraph start preserves the source's surviving paragraph", () => {
-  const original = doc([row("a", "A"), row("b", "B"), row("c", "C", { paragraphStart: true }), row("d", "D"), row("e", "E", { paragraphStart: true })]);
-  const out = edit(moveBeats(original, ["b", "c"], beatPos("e", 1), ports()));
-  assert.equal(out.rows.find(beat => beat.id === "d")?.paragraphStart, true);
-  assert.deepEqual(ids(out), ["a", "d", "e", "b", "c"]);
 });
 
 test("pasting several paragraphs at a heading end retains every paragraph and the original body", () => {
