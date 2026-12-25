@@ -4,133 +4,131 @@
 
     {"file":"collab-server/owner-http.ts","function":"ownerRequests","lines":308},
 
-    {"file":"collab-server/relay.ts","function":"startRelay","lines":576},
+    {"file":"collab-server/relay.ts","function":"startRelay","lines":574},
 
-    {"file":"desktop/bundle-copy.ts","function":"createBundleCopier","lines":438},
+    {"file":"desktop/bundle-copy.ts","function":"createBundleCopier","lines":436},
 
-    {"file":"desktop/bundle-jobs.ts","function":"createBundleJobs","lines":425},
+    {"file":"desktop/bundle-jobs.ts","function":"createBundleJobs","lines":424},
 
-    {"file":"desktop/close-quit.ts","function":"createCloseQuit","lines":376},
+    {"file":"desktop/close-quit.ts","function":"createCloseQuit","lines":372},
 
-    {"file":"desktop/drafts.ts","lines":857},
-    {"file":"desktop/drafts.ts","function":"createDraftStore","lines":728},
+    {"file":"desktop/drafts.ts","lines":841},
+    {"file":"desktop/drafts.ts","function":"createDraftStore","lines":691},
 
-    {"file":"desktop/history-fs-backend.ts","function":"createHistoryFsBackend","lines":345},
-
-    {"file":"desktop/main.ts","lines":2682},
+    {"file":"desktop/main.ts","lines":2663},
 
     {"file":"desktop/prompter-share.ts","function":"createPrompterShare","lines":350},
 
-    {"file":"shared/history-store.ts","lines":894},
+    {"file":"shared/history-store.ts","lines":886},
     {"file":"shared/history-store.ts","function":"createHistoryStore","lines":473},
 
     {"file":"src/adapters/collab/format4/live-reader.ts","function":"liveReader","lines":387},
 
-    {"file":"src/adapters/collab/native/editing-session.ts","function":"openEditingSession","lines":686},
+    {"file":"src/adapters/collab/native/editing-session.ts","function":"openEditingSession","lines":653},
 
     {"file":"src/adapters/collab/native/local-store.ts","function":"attachNativeLocalStore","lines":339},
 
-    {"file":"src/adapters/collab/native/reader.ts","lines":1846},
+    {"file":"src/adapters/collab/native/reader.ts","lines":1841},
 
-    {"file":"src/adapters/collab/native/registry-commands.ts","lines":1195},
+    {"file":"src/adapters/collab/native/registry-commands.ts","lines":1088},
 
-    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay","lines":544},
-    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay > attach","lines":404},
+    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay","lines":515},
+    {"file":"src/adapters/collab/native/relay.ts","function":"openEditingRelay > attach","lines":375},
 
-    {"file":"src/adapters/collab/native/text-commands.ts","lines":1216},
+    {"file":"src/adapters/collab/native/text-commands.ts","lines":1096},
 
     {"file":"src/adapters/collab/native/visual-prefix.ts","lines":1331},
     {"file":"src/adapters/collab/native/visual-prefix.ts","function":"orderVisualPrefixes","lines":615},
 
-    {"file":"src/adapters/collab/native/writer-edit.ts","function":"planFlow","lines":459},
+    {"file":"src/adapters/collab/native/writer-edit.ts","function":"planFlow","lines":457},
 
-    {"file":"src/adapters/formats/docx.ts","lines":1391},
+    {"file":"src/adapters/formats/docx.ts","lines":1385},
 
-    {"file":"src/adapters/storage/history-backends.ts","function":"createHistoryBackends","lines":414},
+    {"file":"src/adapters/storage/history-backends.ts","function":"createHistoryBackends","lines":405},
 
-    {"file":"src/application/editing/undo/history.ts","lines":1014},
+    {"file":"src/application/editing/undo/history.ts","lines":1008},
     {"file":"src/application/editing/undo/history.ts","function":"createUndoHistory","lines":352},
 
     {"file":"src/application/editing/undo/undo.ts","function":"createUndo","lines":320},
 
-    {"file":"src/application/recovery/drafts.ts","function":"startDrafts","lines":618},
+    {"file":"src/application/recovery/drafts.ts","function":"startDrafts","lines":600},
 
-    {"file":"src/application/recovery/history.ts","lines":882},
-    {"file":"src/application/recovery/history.ts","function":"startHistory","lines":827},
+    {"file":"src/application/recovery/history.ts","lines":848},
+    {"file":"src/application/recovery/history.ts","function":"startHistory","lines":787},
 
-    {"file":"src/bootstrap/wiring/editor.ts","lines":1009},
+    {"file":"src/bootstrap/wiring/editor.ts","lines":928},
 
-    {"file":"src/bootstrap/wiring/native-shared-input.ts","lines":3837},
-    {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput","lines":3564},
+    {"file":"src/bootstrap/wiring/native-shared-input.ts","lines":3778},
+    {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput","lines":3498},
     {"file":"src/bootstrap/wiring/native-shared-input.ts","function":"mountNativeSharedInput > intercept","lines":470},
 
     {"file":"src/bootstrap/wiring/retained-shared-script.ts","lines":1113},
     {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript","lines":808},
     {"file":"src/bootstrap/wiring/retained-shared-script.ts","function":"enterRetainedSharedScript > outcome > (callback of enterSharedSession)","lines":573},
 
-    {"file":"src/core/document/gallery.ts","lines":1147},
+    {"file":"src/core/document/gallery.ts","lines":1110},
 
-    {"file":"src/core/flow/flow.ts","lines":1311},
+    {"file":"src/core/flow/flow.ts","lines":1190},
 
-    {"file":"src/features/broll/panel.ts","lines":1765},
+    {"file":"src/features/broll/panel.ts","lines":1729},
 
-    {"file":"src/features/broll/sheet-inspector.ts","function":"createBrollShotInspector","lines":534},
+    {"file":"src/features/broll/sheet-inspector.ts","function":"createBrollShotInspector","lines":532},
 
-    {"file":"src/features/broll/sheet.ts","function":"createBrollSheetView","lines":522},
+    {"file":"src/features/broll/sheet.ts","function":"createBrollSheetView","lines":501},
 
-    {"file":"src/features/clipboard/beat-select.ts","lines":864},
+    {"file":"src/features/clipboard/beat-select.ts","lines":858},
 
     {"file":"src/features/collaboration/shared-popover.ts","function":"mountSharedPopover","lines":425},
 
-    {"file":"src/features/comments/comments.ts","lines":1407},
+    {"file":"src/features/comments/comments.ts","lines":1359},
 
-    {"file":"src/features/common/mark-editor.ts","function":"createMarkEditor","lines":513},
+    {"file":"src/features/common/mark-editor.ts","function":"createMarkEditor","lines":510},
 
-    {"file":"src/features/find/find.ts","lines":877},
+    {"file":"src/features/find/find.ts","lines":834},
 
     {"file":"src/features/gallery/video-bundles.ts","function":"startVideoBundles","lines":431},
 
-    {"file":"src/features/history/panel.ts","function":"startHistoryPanel","lines":404},
+    {"file":"src/features/history/panel.ts","function":"startHistoryPanel","lines":385},
 
-    {"file":"src/features/history/shared-panel.ts","function":"createSharedHistoryPanel","lines":676},
+    {"file":"src/features/history/shared-panel.ts","function":"createSharedHistoryPanel","lines":671},
 
-    {"file":"src/features/packaging/board.ts","function":"createPackagingBoard","lines":308},
+    {"file":"src/features/packaging/board.ts","function":"createPackagingBoard","lines":306},
 
-    {"file":"src/features/prompter/prompter.ts","lines":1732},
+    {"file":"src/features/prompter/prompter.ts","lines":1712},
 
-    {"file":"src/features/rows/render.ts","lines":1349},
+    {"file":"src/features/rows/render.ts","lines":1305},
 
     {"file":"src/features/rows/scene-controls.ts","function":"mountSceneControls","lines":387},
 
-    {"file":"src/features/rundown/rundown.ts","lines":1474},
+    {"file":"src/features/rundown/rundown.ts","lines":1406},
 
-    {"file":"src/features/settings/app-data.ts","function":"mountAppData","lines":435},
+    {"file":"src/features/settings/app-data.ts","function":"mountAppData","lines":384},
 
-    {"file":"src/features/tags/mount.ts","function":"mountTags","lines":307},
+    {"file":"src/features/tags/mount.ts","function":"mountTags","lines":305},
 
     {"file":"src/features/tags/occurrence-editor.ts","function":"createTagOccurrenceEditor","lines":356},
 
-    {"file":"src/features/tags/outline.ts","function":"renderProductionOutline","lines":338},
+    {"file":"src/features/tags/outline.ts","function":"renderProductionOutline","lines":335},
 
-    {"file":"src/features/tags/panels.ts","lines":2174},
+    {"file":"src/features/tags/panels.ts","lines":2137},
 
-    {"file":"src/features/tags/plain-tags.ts","lines":1047},
+    {"file":"src/features/tags/plain-tags.ts","lines":1032},
 
-    {"file":"src/features/tags/production-tags.ts","lines":901},
+    {"file":"src/features/tags/production-tags.ts","lines":874},
 
-    {"file":"src/features/tags/sheet-inspector.ts","function":"createTagSheetInspector","lines":432},
+    {"file":"src/features/tags/sheet-inspector.ts","function":"createTagSheetInspector","lines":431},
 
-    {"file":"src/features/tags/sheet.ts","function":"createProductionSheetViews","lines":363},
+    {"file":"src/features/tags/sheet.ts","function":"createProductionSheetViews","lines":319},
 
-    {"file":"src/features/tags/tag-field.ts","function":"openTagField","lines":318},
+    {"file":"src/features/tags/tag-field.ts","function":"openTagField","lines":317},
 
-    {"file":"src/features/workspace/shell.ts","function":"createWorkspaceShell","lines":395},
+    {"file":"src/features/workspace/shell.ts","function":"createWorkspaceShell","lines":384},
 
-    {"file":"src/features/writer/flow-surface.ts","lines":1448},
-    {"file":"src/features/writer/flow-surface.ts","function":"createSurface","lines":1323},
+    {"file":"src/features/writer/flow-surface.ts","lines":1391},
+    {"file":"src/features/writer/flow-surface.ts","function":"createSurface","lines":1274},
 
-    {"file":"src/features/writer/flow-visual-box.ts","function":"createFlowVisualBox","lines":326},
+    {"file":"src/features/writer/flow-visual-box.ts","function":"createFlowVisualBox","lines":323},
 
-    {"file":"src/features/writer/flow-writer.ts","function":"createFlowWriter","lines":368}
+    {"file":"src/features/writer/flow-writer.ts","function":"createFlowWriter","lines":364}
   ]
 }
