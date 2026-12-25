@@ -1,6 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { planMedia } from "./make-media-bundle.mjs";
+import { tmpdir } from "node:os";
+import path from "node:path";
+import { parseArgs, planMedia } from "./make-media-bundle.mjs";
+
+test("with no output folder the bundle goes into the system temp folder", () => {
+  assert.equal(path.dirname(parseArgs(["--small"]).output), path.resolve(tmpdir()));
+});
 
 test("media plan is deterministic, unique and unevenly distributed", () => {
   const plan = planMedia(300, 60, 150);

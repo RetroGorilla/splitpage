@@ -18,7 +18,6 @@ goto /index.html
 wait document.querySelectorAll('#rows .row').length > 0
 sleep 500
 eval (function(){ window.__hits = function(el){ var r = el.getBoundingClientRect(); var h = document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2); return !!h && el.contains(h); }; return true; })()
-expect true
 
 # =============================================================================
 # the command menu's close button

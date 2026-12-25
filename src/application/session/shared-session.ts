@@ -1,5 +1,4 @@
 import type { SharedProjectionGalleryOverflow } from "../../core/collab/projection/gallery.ts";
-import type { SharedTagProjectionRejection } from "../../core/collab/projection/tag-extents.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import { WHOLE_DOCUMENT, changeSet } from "./change-set.ts";
 import type { ChangeSet, SessionChange, TransactionKind } from "./change-set.ts";
@@ -32,6 +31,15 @@ export interface SharedBufferRecoveryMetadata {
 }
 
 export interface SharedRemovalBufferSource { readonly beat: string; readonly metadata: SharedBufferRecoveryMetadata }
+
+export interface SharedTagProjectionRejection {
+  readonly kind: "crossing-tag" | "deleted-tag";
+  readonly occurrence: string;
+  readonly tag: string;
+  readonly from: number;
+  readonly to: number;
+  readonly words: string;
+}
 
 export interface SharedRecoveryRemoval {
   readonly ids: readonly string[];

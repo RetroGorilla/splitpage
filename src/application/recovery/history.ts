@@ -18,6 +18,12 @@ import { createHistoryPictures, historyImportKept, historyRefsInJson } from "./h
 import { historyAddUnstored, historyBlobCost, historyFlattenForExport } from "./history-export.ts";
 import type { HistoryExportBundle, HistoryExportDoc, HistoryExportSnapshot, HistoryImageData } from "./history-export.ts";
 
+export function historyStripMeta(m: unknown) {
+  const out: HistorySnapshotMeta | null = sanitizeHistoryMeta(m);
+  if (out && m && typeof (m as { docId?: unknown }).docId === "string") out.docId = (m as { docId: string }).docId;
+  return out;
+}
+
 function startHistory(ports: HistoryOwnerPorts, instrumentation?: HistoryInstrumentation) {
   let active = true;
   const currentDocument = ports.document.current;
@@ -64,13 +70,6 @@ function historyIdle(): Promise<boolean> {
 
 function historyNow() {
   return instrumentation ? instrumentation.clock(ports.now) : ports.now();
-}
-
-
-function historyStripMeta(m: unknown) {
-  const out: HistorySnapshotMeta | null = sanitizeHistoryMeta(m);
-  if (out && m && typeof (m as { docId?: unknown }).docId === "string") out.docId = (m as { docId: string }).docId;
-  return out;
 }
 
 

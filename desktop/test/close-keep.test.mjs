@@ -11,6 +11,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const { checkFileGone, copyKept, holdKeep, releaseKeep, runCloseCheck, lastWindowClose } = require(path.join(here, "..", "close-keep.ts"));
 const { createCloseQuit } = require(path.join(here, "..", "close-quit.ts"));
 const { filesLanding, writeFileEntry } = require(path.join(here, "..", "file-service.ts"));
+const { openWhileQuitting } = require(path.join(here, "..", "update-release.ts"));
 
 const cases = [];
 const test = (name, fn) => cases.push({ name, fn });
@@ -207,21 +208,33 @@ test("a window close that a quit overtook stays off when that quit is called off
   assert.deepEqual([w.asked, w.closed, w.window.closeKeepingDrafts], [[], [], false]);
 });
 
-function quittingApp() {
+function quittingApp(install = () => {}) {
   const app = new EventEmitter();
-  const state = { quits: 0, exited: false, stopped: 0, installs: 0 };
+  app.releaseSingleInstanceLock = () => {};
+  const state = { quits: 0, exited: false, stopped: 0, installs: 0, markedClean: 0 };
+  let emitting = false;
+  let draining = false;
   app.quit = () => {
+    if (emitting || draining) return;
     state.quits++;
     let prevented = false;
     const event = { preventDefault() { prevented = true; } };
     app.emit("before-quit", event);
-    if (!prevented) app.emit("will-quit", event);
+    if (!prevented) {
+      // why: Electron runs microtasks before it leaves will-quit, and ignores a quit asked for until then
+      queueMicrotask(() => { draining = true; });
+      setImmediate(() => { draining = false; });
+      emitting = true;
+      app.emit("will-quit", event);
+      emitting = false;
+    }
     state.exited = !prevented;
   };
   const closes = createCloseQuit({
     app, tabs: new Map(), windowsById: new Map(), liveWindows: () => [], bundleCopies: () => undefined, filesLanding,
-    startInstallerNow() { state.installs++; return { ok: true }; },
-    draftStore: () => null, prompterShare: () => null, voiceHelper: () => ({ stopAll() { state.stopped++; } })
+    startInstallerNow(event) { state.installs++; install(app, event); return { ok: true }; },
+    draftStore: () => ({ markCleanExit() { state.markedClean++; } }),
+    prompterShare: () => null, voiceHelper: () => ({ stopAll() { state.stopped++; } })
   });
   closes.registerQuitHandlers();
   return { app, state, quitToInstall: closes.quitToInstall, onSecondInstance: closes.onSecondInstance };
@@ -281,6 +294,7 @@ test("a write that never settles holds the quit for five seconds at most", async
   const { waits } = heldTimers(() => app.quit());
   assert.deepEqual(waits.map(wait => wait.ms), [5000]);
   assert.equal(state.exited, false);
+  await new Promise(resolve => setImmediate(resolve));
   waits[0].fire();
   await new Promise(resolve => setImmediate(resolve));
   assert.deepEqual([state.quits, state.exited, state.stopped], [2, true, 1]);
@@ -303,6 +317,44 @@ test("an update install waits for the file too, and is not called off after thre
   assert.deepEqual(await result, { ok: true, quitting: true });
   assert.deepEqual([state.installs, state.exited, cancelled], [1, true, 0]);
   assert.equal(fs.readFileSync(write.target, "utf8"), "new");
+});
+
+function openingInstaller(openPath, report = () => assert.fail("nothing to report")) {
+  return quittingApp((app, event) =>
+    openWhileQuitting(event, { app, shell: { openPath }, dialog: { showErrorBox: report } }, "installer.dmg"));
+}
+
+async function nextTasks() {
+  for (let turn = 0; turn < 3; turn++) await new Promise(resolve => setImmediate(resolve));
+}
+
+test("opening the installer holds the quit until the system answers, and five seconds at most", async () => {
+  for (const answers of [true, false]) {
+    const { state, quitToInstall } = openingInstaller(() => answers ? Promise.resolve("") : new Promise(() => {}));
+    const { waits, result } = heldTimers(() => quitToInstall(() => {}));
+    assert.deepEqual(await result, { ok: true, quitting: true });
+    assert.equal(state.exited, false, "setup: the quit is held");
+    if (!answers) waits.find(wait => wait.ms === 5000).fire();
+    await nextTasks();
+    assert.deepEqual([state.installs, state.exited], [1, true]);
+  }
+});
+
+test("an installer that fails to open at once is reported and the app still exits", async () => {
+  const reports = [];
+  const { state, quitToInstall } = openingInstaller(
+    () => Promise.resolve("nothing can open it"), (title) => reports.push(title));
+  await quitToInstall(() => {});
+  await nextTasks();
+  assert.deepEqual([reports.length, state.exited], [1, true]);
+});
+
+test("the quit that opening the installer held does not clean up a second time", async () => {
+  const { state, quitToInstall } = openingInstaller(() => new Promise(resolve => setTimeout(() => resolve(""), 20)));
+  await quitToInstall(() => {});
+  assert.deepEqual([state.markedClean, state.stopped], [1, 1]);
+  await new Promise(resolve => setTimeout(resolve, 60));
+  assert.deepEqual([state.exited, state.markedClean, state.stopped], [true, 1, 1]);
 });
 
 for (const updating of [false, true]) {

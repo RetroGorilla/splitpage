@@ -85,12 +85,11 @@ eval (function(){ F.fixture(({rows}) => { rows[0].imageRef = RP; rows[1].imageRe
 expect sync0.blob === P && sync0.src === B.urlForSync(P) && sync0.src.indexOf('blob:') === 0 && sync0.w === '37' && sync0.h === '23'
 expect sync1.blob === W && sync1.src === null
 expect sync2.blob === 'e'.repeat(64) && sync2.src === null
-expect B.rowImageUrl(F.state().rows[0]) === B.urlForSync(P) && B.rowImageUrl(F.state().rows[2]) === null && B.rowImageUrl(legacyRow) === LEGACY
 # the legacy row's picture is the same <img> it always was — since #135
 # inside the gallery's tile, a button that opens the scene's gallery
 eval window.legacyMedia = new DOMParser().parseFromString(R.rowMediaHtml(legacyRow), 'text/html'); true
 expect legacyMedia.querySelector('.image-thumb-wrap .scene-gallery-tile').innerHTML.indexOf('<img src="' + LEGACY + '" alt="">') === 0
-expect B.dataUrlForSync(F.state().rows[3].imageRef.sha256) === LEGACY && imgOf(3).getAttribute('src') === B.rowImageUrl(F.state().rows[3])
+expect B.dataUrlForSync(F.state().rows[3].imageRef.sha256) === LEGACY && imgOf(3).getAttribute('src') === B.urlForSync(F.state().rows[3].imageRef.sha256)
 wait imgOf(3).complete && imgOf(3).naturalWidth === 29 && imgOf(3).naturalHeight === 17
 # the hydrator fetches W from IndexedDB and fills its src; P's shows
 wait (function(){ var b = imgOf(1); return b && (b.getAttribute('src') || '').indexOf('blob:') === 0 && b.complete && b.naturalWidth === 37; })()

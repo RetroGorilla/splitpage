@@ -1,6 +1,6 @@
 # Invariant ledger
 
-This ledger keeps the original numbers from `docs/HANDOFF.md` §5 and assigns the next number to each new invariant. The behaviour tests of a rule absorbed into code stay. Update a row in the same PR that changes its tests, owner or class.
+This ledger keeps the original numbers from the removed `docs/HANDOFF.md`, so an older note or comment citing "HANDOFF invariant #N" means `INV-N` here. It assigns the next number to each new invariant. The behaviour tests of a rule absorbed into code stay. Update a row in the same PR that changes its tests, owner or class.
 
 Milestone numbers, replacement plans and “As built” entries record the completed refactor, not a future work queue. The rules and their explicit exceptions still apply. Current work is tracked in GitHub; [ROADMAP.md](../ROADMAP.md) links to it. An unresolved manual check or owner decision is not proved by a merged PR or release tag.
 
@@ -196,7 +196,7 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
 ### INV-20 — One shared save status, one save state
 
 - **Behaviour:** Both modes use the same header save control and File menu. `flowSaveStatus` renders quiet status, actionable for a new script, Autosave off or a save problem. A failed retry keeps its problem until a successful save or clean document clears it. Ctrl+S and menus retain the existing coordinator and destination queues.
-- **Tests:** `tests/features/title/save-status.test.ts`, `flow-save-retry.test.ts`, `src/test/save-label-late-app.test.mjs`, browser `283-save-status-by-destination.txt`, `285-save-buttons-one-state.txt`, `363-writer-flow-save-status.txt` and `588-writer-flow-save-retry.txt`.
+- **Tests:** `tests/features/title/save-status.test.ts`, `src/test/save-label-late-app.test.mjs`, browser `283-save-status-by-destination.txt`, `285-save-buttons-one-state.txt`, `363-writer-flow-save-status.txt` and `588-writer-flow-save-retry.txt`.
 - **Owner:** `src/application/save`, `src/features/title/save-status.ts`.
 - **Acceptance:** Running saves cannot be submitted again through the shared control. A late completion paints the current document's state, and a failed retry remains actionable.
 
@@ -218,15 +218,15 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
 ### INV-23 — Ending a selection never fires a click action
 
 - **Behaviour:** A click that finishes a text selection inside a comment card does not also jump to the anchored text. The card acts only when the selection is collapsed.
-- **Tests:** browser `10-comments-panel.txt` ("finishing a text selection inside the card must NOT also fire a jump").
+- **Tests:** unit `tests/features/comments/mount.test.ts` ("comments: B08-B16 controls return early and B18 excludes drafts, links and expanded selections").
 - **Owner:** `src/features/comments` · **Milestone:** 6 · **Class:** keep
 - **Replacement:** — (M6 preserves the priority of selection completion).
-- **Acceptance:** `10-comments-panel.txt` passes once comment-card bindings move to the comments feature.
+- **Acceptance:** `tests/features/comments/mount.test.ts` passes once comment-card bindings move to the comments feature.
 
 ### INV-24 — Export comment order ignores the panel's sort
 
 - **Behaviour:** Exports always order comments by `commentPositionCompare()` in `src/features/comments/comments.ts`, which passes a row-index lookup (`rowIndexOf`) to `compareCommentPositions` in `src/core/document/comments.ts`: row, then Visual before Audio, then post time. The panel's sort mode is a reader preference kept in `localStorage`, not document data, and never changes an export.
-- **Tests:** partial. Browser `11-comments-sort-persist.txt` (the sort is a reader preference). No test checks export order under a non-default panel sort.
+- **Tests:** partial. Browser `1170a-scene-panels.txt` (the sort is a reader preference). No test checks export order under a non-default panel sort.
 - **Owner:** `src/core/document` (comment read model), consumed by `src/adapters/formats` · **Milestone:** 5 · **Class:** absorb
 - **Replacement:** one frozen `ExportDocument` projection built from the session and the export options. Writers cannot read live UI state such as the panel's sort (M5).
 - **Acceptance:** unit test: the `ExportDocument`'s comment order is the same with the panel sort set to `position` and to `recent`, and it matches `compareCommentPositions`.
@@ -252,7 +252,7 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
 - **Behaviour:** When a `jsclick`-driven browser test seems to show a corrupted registry, check `document.activeElement` first. `jsclick` does not blur the focused cell, and that cell's late blur can sync stale content back.
 - **Tests:** not applicable.
 - **Owner:** practice · **Milestone:** — · **Class:** practice
-- **Replacement:** `.claude/skills/run-splitpage-app/SKILL.md` ("`jsclick` doesn't blur what `caret`/`press` focused") and `docs/HANDOFF.md` §2, "The test harness lies to you".
+- **Replacement:** `.claude/skills/run-splitpage-app/SKILL.md` ("`jsclick` doesn't blur what `caret`/`press` focused").
 - **Acceptance:** —
 
 ### INV-28 — Native entry points take the least they need
@@ -289,7 +289,7 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
 - **Acceptance:** application test: serialising a shared session yields no token or key.
 - **Old server part (join PIN, session and launch tokens, the server transport, the authority model):** Retired 2026-10-28: feature removed.
 - **Milestone 4 (4.22):** held. `captureExportDocument` carries no connection, token, link key, handle or path (E15: `src/test/export-capture-app.test.mjs`, "a capture taken with a file home holds no file name or handle"). The old server transport and authority model tests (`src/test/server-transport.test.mjs`, `src/test/collaboration-authority.test.mjs`) were removed with the old server.
-- **Stage 3 collaboration relay and invitation boundary:** Shared script invitation credentials are held under [INV-62](#inv-62--shared-script-invitations-stay-in-device-credential-storage), never in script content, replicas, drafts or exports. In test builds (`node build.mjs --test`) and, since Stage 4 Part 16, release builds (`node build.mjs`), the inline bootstrap strips `#<token>` from the address and history entry before logging (`tests/adapters/collab/native/server-app-shell.test.mjs`, nightly browser `954-invite-fragment.txt`, local browser `.claude/skills/run-splitpage-app/relay-invitation.mjs`). Release builds accept only HTTPS relays; the loopback HTTP relay stays in test builds (`desktop/test/relay-release.test.mjs`, `tests/bootstrap/shared-test-release.test.ts`). The management secret stays outside the app bundle and links, and relay logs and `/api/status` exclude tokens, management secrets and script content (`tests/adapters/collab/native/server-admission.test.ts`, `tests/adapters/collab/native/server-owner.test.ts`, `tests/adapters/collab/native/server-limits-status.test.ts`, `tests/relay-pictures.test.ts`, `tests/adapters/collab/native/server-container-smoke.ts`; HTTP endpoints are tested directly while `collab-server/owner-command.ts` has no automated test). Still no test covers `update-status.json` or statically served files under `server/`. `docs/HANDOFF.md` §5.29 points here.
+- **Stage 3 collaboration relay and invitation boundary:** Shared script invitation credentials are held under [INV-62](#inv-62--shared-script-invitations-stay-in-device-credential-storage), never in script content, replicas, drafts or exports. In test builds (`node build.mjs --test`) and, since Stage 4 Part 16, release builds (`node build.mjs`), the inline bootstrap strips `#<token>` from the address and history entry before logging (`tests/adapters/collab/native/server-app-shell.test.mjs`, nightly browser `954-invite-fragment.txt`, local browser `.claude/skills/run-splitpage-app/relay-invitation.mjs`). Release builds accept only HTTPS relays; the loopback HTTP relay stays in test builds (`desktop/test/relay-release.test.mjs`, `tests/bootstrap/shared-test-release.test.ts`). The management secret stays outside the app bundle and links, and relay logs and `/api/status` exclude tokens, management secrets and script content (`tests/adapters/collab/native/server-admission.test.ts`, `tests/adapters/collab/native/server-owner.test.ts`, `tests/adapters/collab/native/server-limits-status.test.ts`, `tests/relay-pictures.test.ts`, `tests/adapters/collab/native/server-container-smoke.ts`; HTTP endpoints are tested directly while `collab-server/owner-command.ts` has no automated test). Still no test covers `update-status.json` or statically served files under `server/`.
 
 ### INV-30 — The setup wizard appears only over a pristine copy
 
@@ -352,8 +352,7 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
   - A failed or cancelled Save As leaves both the id and the destination unchanged.
   - No history copy happens before the write is confirmed.
 - **As built:** desktop tab sources are now only `file` and `blank` (`normalizeTabSource` in `desktop/desktop-state.ts`); open-file deduplication uses the path.
-- **Milestone 4 (4.22):** done. `createTransitions` (`src/application/transitions/`, 4.8) is the one writer of `docId` for open, new, restore, recover and publish, and every app caller uses it (saving.md §3). The file writer forks the id only when the write landed and the save still owns its document (4.11), and the history copy runs after a landed write. Tests: `tests/application/transitions.test.ts` ("INV-36: …"), matrix T1, T2*, F1 to F3, F9 and C1 in `src/test/m4-matrix-*.test.mjs`. `docs/HANDOFF.md` §5.36 now points here.
-- **A script with no file:** nothing opens its id again once it is replaced, so its text must stay reachable another way, through any number of replacements: carried into the next unsaved script's Version history, or offered as a new script. Joining or reopening a shared script counts as a replacement. An opened file's Version history never receives it (#2055), and neither does a shared script's. The replacement never waits for this, and a text that could not be stored is said to be so (saving.md section 5, "A script with no file stays within reach"). Tests: `src/test/m4-matrix-never-saved.test.mjs`.
+- **Milestone 4 (4.22):** done. `createTransitions` (`src/application/transitions/`, 4.8) is the one writer of `docId` for open, new, restore, recover and publish, and every app caller uses it (saving.md §3). The file writer forks the id only when the write landed and the save still owns its document (4.11), and the history copy runs after a landed write. Tests: `tests/application/transitions.test.ts` ("INV-36: …"), matrix T1, T2*, F1 to F3, F9 and C1 in `src/test/m4-matrix-*.test.mjs`.- **A script with no file:** nothing opens its id again once it is replaced, so its text must stay reachable another way, through any number of replacements: carried into the next unsaved script's Version history, or offered as a new script. Joining or reopening a shared script counts as a replacement. An opened file's Version history never receives it (#2055), and neither does a shared script's. The replacement never waits for this, and a text that could not be stored is said to be so (saving.md section 5, "A script with no file stays within reach"). Tests: `src/test/m4-matrix-never-saved.test.mjs`.
 
 ### INV-37 — `sha256Hex` and `deriveDocId` are frozen
 
@@ -380,7 +379,7 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
 - **Owner:** `src/application` (effect scheduler, save coordinator) · **Milestone:** 4 · **Class:** keep
 - **Replacement:** —
 - **Acceptance:** application test with a history port that never resolves: a save still completes, and a later edit does not change the captured snapshot. If the backup is refused, the restore does not overwrite without the second confirmation.
-- **Milestone 4 (4.22):** held, and now covered. Matrix case F9 (`src/test/m4-matrix-files.test.mjs`): no history copy happens before the write is confirmed, and a save never waits on a history copy that does not resolve. The "Before restoring" backup rule is unchanged (`restoreSnapshot` checks ownership after each await, 4.18; case H1). Still no direct test of `pushSnapshot()`'s synchronous capture. `docs/HANDOFF.md` §5.39 points here.
+- **Milestone 4 (4.22):** held, and now covered. Matrix case F9 (`src/test/m4-matrix-files.test.mjs`): no history copy happens before the write is confirmed, and a save never waits on a history copy that does not resolve. The "Before restoring" backup rule is unchanged (`restoreSnapshot` checks ownership after each await, 4.18; case H1). Still no direct test of `pushSnapshot()`'s synchronous capture.
 
 ### INV-40 — A crash draft is removed only when clean or by the user
 
@@ -399,7 +398,7 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
 - **Owner:** `src/application` (recovery writer ownership), `desktop/` · **Milestone:** 4 · **Class:** keep
 - **Replacement:** — (plan §6: recovery preserves source work through failed adoption, writer conflict or revoked access).
 - **Acceptance:** the M4 gate's recovery tests pass (multi-tab ownership, revoked links, restart), and a writer discards only the draft generation acknowledged to it.
-- **Milestone 4 (4.22):** held, with the recovery split of 4.17 and 4.18: the draft writer discarded only the generation acknowledged to it (B1, B7; the browser writer was removed later, and on the desktop main's `STALE_SEQ` check holds B7), `capture-schedule.ts` owns the timers and backoff (B4, B4b), and `restore-policy.ts`, since removed, held the ownership check (K1, H1). A superseded desktop file-draft restore keeps its draft (outcome `kept`, `restoreDoneAction` in `desktop/drafts.ts`); the one way to lose it is the user answering "Don't save" for the script that replaced it (the same as the unreadable-draft path; saving.md §7). If typing interrupted the restore backup, the desktop keeps the original draft in its own slot. Saving or discarding the active tab affects only its new slot. Tests: `src/test/m4-matrix-recovery.test.mjs`, `tests/application/capture-schedule.test.ts`, `desktop/test/drafts.test.mjs`. The desktop recovery groups run at the gate. `docs/HANDOFF.md` §5.40 points here.
+- **Milestone 4 (4.22):** held, with the recovery split of 4.17 and 4.18: the draft writer discarded only the generation acknowledged to it (B1, B7; the browser writer was removed later, and on the desktop main's `STALE_SEQ` check holds B7), `capture-schedule.ts` owns the timers and backoff (B4, B4b), and `restore-policy.ts`, since removed, held the ownership check (K1, H1). A superseded desktop file-draft restore keeps its draft (outcome `kept`, `restoreDoneAction` in `desktop/drafts.ts`); the one way to lose it is the user answering "Don't save" for the script that replaced it (the same as the unreadable-draft path; saving.md §7). If typing interrupted the restore backup, the desktop keeps the original draft in its own slot. Saving or discarding the active tab affects only its new slot. Tests: `src/test/m4-matrix-recovery.test.mjs`, `tests/application/capture-schedule.test.ts`, `desktop/test/drafts.test.mjs`. The desktop recovery groups run at the gate.
 
 ### INV-41 — Restoring a draft never writes the user's file
 
@@ -408,7 +407,7 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
 - **Owner:** `src/application` (restore and adoption policy), `desktop/` · **Milestone:** 4 · **Class:** keep
 - **Replacement:** — (plan §6: restoration does not silently save a user file).
 - **Acceptance:** application test: adopting a restored draft leaves the destination's confirmed generation and baseline unchanged and schedules no save.
-- **Milestone 4 (4.22):** held, and now an application rule. A recovery settle arms no autosave (`createSessionEffects().save` in `src/application/save/session-effects.ts`, which skips `recovery` changes; the draft merge path also sets `noAutoSave` in `src/application/recovery/drafts.ts`), and the restores go through `transitions.restore` and `transitions.recover`, which leave the destination's confirmed generation and baseline as they were. Tests: matrix T5, T5-merge, T6, B8, B11 and K1 (`src/test/m4-matrix-*.test.mjs`), `tests/application/session-merge-owner.test.ts` ("history restore waits for its backup and keeps replacement, effects and autosave in order", "a refused backup preserves the live document; a forced local restore does not autosave"), replacing the removed `tests/application/restore-policy.test.ts`. "Undo merge" passes `local: false`; `restoreSnapshot` calls the autosave policy's `dueNow` for that history restore ([saving section 7](saving.md#7-restore-and-adoption-417-418)). `docs/HANDOFF.md` §5.41 points here.
+- **Milestone 4 (4.22):** held, and now an application rule. A recovery settle arms no autosave (`createSessionEffects().save` in `src/application/save/session-effects.ts`, which skips `recovery` changes; the draft merge path also sets `noAutoSave` in `src/application/recovery/drafts.ts`), and the restores go through `transitions.restore` and `transitions.recover`, which leave the destination's confirmed generation and baseline as they were. Tests: matrix T5, T5-merge, T6, B8, B11 and K1 (`src/test/m4-matrix-*.test.mjs`), `tests/application/session-merge-owner.test.ts` ("history restore waits for its backup and keeps replacement, effects and autosave in order", "a refused backup preserves the live document; a forced local restore does not autosave"), replacing the removed `tests/application/restore-policy.test.ts`. "Undo merge" passes `local: false`; `restoreSnapshot` calls the autosave policy's `dueNow` for that history restore ([saving section 7](saving.md#7-restore-and-adoption-417-418)).
 
 ### INV-42 — Main is the authority on tabs
 
@@ -508,7 +507,7 @@ No test coverage found: INV-08, INV-50. Partial coverage: INV-05, INV-11, INV-12
 - **Owner:** `src/application` (save coordinator) · **Milestone:** 4 · **Class:** keep
 - **Replacement:** —
 - **Acceptance:** the suites pass. Application test with a fake clock: after a recovery adoption or a `noAutoSave` merge, no automatic write is scheduled until an explicit Save; with autosave off, none is scheduled at all.
-- **Milestone 4 (4.22):** held. `autoSaveWhere` and `autoSaveMay` (`src/application/save/autosave.ts`) are pure and tested (`tests/application/save-status.test.ts`, "INV-51 where…"), and a restore schedules no automatic write (T5). The halt state and the idle and max timers are in `createAutoSavePolicy()` (`src/application/save/autosave.ts`, `schedule()` at line 114); `src/bootstrap/wiring/save-owners.ts` builds it with its timer port (saving.md §8). `docs/HANDOFF.md` §5.51 points here.
+- **Milestone 4 (4.22):** held. `autoSaveWhere` and `autoSaveMay` (`src/application/save/autosave.ts`) are pure and tested (`tests/application/save-status.test.ts`, "INV-51 where…"), and a restore schedules no automatic write (T5). The halt state and the idle and max timers are in `createAutoSavePolicy()` (`src/application/save/autosave.ts`, `schedule()` at line 114); `src/bootstrap/wiring/save-owners.ts` builds it with its timer port (saving.md §8).
 
 ### INV-52 — Persist local pictures before writing their references
 

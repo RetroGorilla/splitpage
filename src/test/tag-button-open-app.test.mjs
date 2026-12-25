@@ -10,6 +10,7 @@ const { currentDocument } = await import("../bootstrap/wiring/session-owner.ts")
 const { migrateRows } = await import("../bootstrap/document-ports.ts");
 const { loadTestDocument } = await import("./_document.mjs");
 import { soloUndo } from "./_solo-undo.mjs";
+import { prng as seeded } from "./_paste-gen.mjs";
 const { currentPlainTags } = await import("../bootstrap/wiring/plain-tags.ts");
 const { tagPickMemory } = await import("../features/tags/plain-tags.ts");
 const { notices } = await import("../bootstrap/wiring/ports/effects.ts");
@@ -1291,17 +1292,6 @@ for (const [name, audio, pick] of [
     assert.equal((html.match(/video-embed-card/g) || []).length, (audio.match(/video-embed-card/g) || []).length);
     assert.equal((html.match(/<img/g) || []).length, (audio.match(/<img/g) || []).length);
   });
-}
-
-function seeded(seed) {
-  let s = seed >>> 0;
-  return () => {
-    s = (s + 0x6d2b79f5) >>> 0;
-    let t = s;
-    t = Math.imul(t ^ (t >>> 15), t | 1);
-    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
-    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
-  };
 }
 
 test("Audio: a generated whole-word selection is labelled exactly where it is, or nowhere", () => {

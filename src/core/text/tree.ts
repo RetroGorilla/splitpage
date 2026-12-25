@@ -1,4 +1,4 @@
-import { FORMAT_MARKS, defaultTagOf, normalizeCell, tagStack, withTagStack } from "./runs.ts";
+import { FORMAT_MARKS, tagNameOf, normalizeCell, tagStack, withTagStack } from "./runs.ts";
 import type { AtomRun, CellInput, FormatMark, Marks } from "./runs.ts";
 import type { TagName } from "../document/tags.ts";
 
@@ -37,7 +37,7 @@ function elementKeys(marks: Marks, isAtom: boolean): ElementKey[] {
 }
 
 export function buildTree(cell: CellInput, opts?: TreeOptions | null): CellTree {
-  const tagOf = (opts && opts.tagOf) || defaultTagOf;
+  const tagOf = (opts && opts.tagOf) || tagNameOf;
   const root: TreeParent = { kids: [] };
   const stack: TreeParent[] = [root];
   const open: ElementKey[] = [];

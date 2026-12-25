@@ -117,7 +117,6 @@ interface PlannedRange {
   readonly whole: boolean;
   readonly marks: Marks;
   readonly left: NativeLeft | null;
-  readonly glued: boolean;
   readonly seams: readonly GlueWrite[];
 }
 
@@ -175,7 +174,7 @@ function planJoined(script: NativeEditingScript, target: JoinedTarget, check: Na
   for (const { text, from } of points) taken.push({ text, from, until: from });
   return { row: target.row, cell: target.cell, field: target.cell + ":" + target.row, pieces, shown: [start, end], selected,
     words: projection(selected.filter(run => !isMediaRun(run))), whole: !selected.some(run => run.atom), marks: marksAt(runs, start + 1),
-    left: nativeLeftAt(nativeCellView(first.items), first.from - first.start), glued: seams.length > 0, seams };
+    left: nativeLeftAt(nativeCellView(first.items), first.from - first.start), seams };
 }
 
 const COUNTING_TAG = namedTagId("prop", "counting");
@@ -211,7 +210,7 @@ function planTarget(script: NativeEditingScript, target: Target, check: NativeTa
   if (!pieces || !claim(taken, pieces)) return null;
   return { row: target.row, cell: target.cell, field: key, pieces, shown, selected, words: projection(selected.filter(run => !isMediaRun(run))),
     whole: live.until - live.from === span[1] - span[0] && !selected.some(run => run.atom), marks: marksAt(view.runs, span[0] + 1),
-    left: nativeLeftAt(view, live.from - live.start), glued: false, seams: [] };
+    left: nativeLeftAt(view, live.from - live.start), seams: [] };
 }
 
 function planRanges(script: NativeEditingScript, request: Request, tag: string): PlannedRange[] {

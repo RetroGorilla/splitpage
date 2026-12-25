@@ -1,20 +1,11 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, renameSync, writeFileSync, rmSync } from "node:fs";
+import { mkdtempSync, mkdirSync, readFileSync, renameSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { needsChecks, needsAppChecks, needsDesktopChecks, needsRelayChecks, changedFiles } from "./ci-changes.mjs";
 import { isScanned, canScan } from "./comment-gate.mjs";
 import { listRepoFiles } from "./source-scan.mjs";
-
-let passed = 0;
-const failures = [];
-
-function eq(name, actual, expected) {
-  if (JSON.stringify(actual) === JSON.stringify(expected)) { passed++; console.log("  ok   " + name); return; }
-  const detail = `expected ${JSON.stringify(expected)}, got ${JSON.stringify(actual)}`;
-  failures.push(`${name} — ${detail}`);
-  console.log(`  FAIL ${name} — ${detail}`);
-}
+import { eq, finish } from "./checks.mjs";
 
 console.log("\nneedsChecks():\n");
 
@@ -71,6 +62,10 @@ for (const files of [
 ]) {
   eq(`the relay container smoke runs for ${JSON.stringify(files)}`, needsRelayChecks(files), true);
 }
+const relayShared = readFileSync(new URL("../collab-server/Dockerfile", import.meta.url), "utf8").match(/(?<=^COPY )shared\/\S+/gm) ?? [];
+eq("the relay Dockerfile names shared files", relayShared.length > 1, true);
+eq("a change to any shared file the relay image copies runs the container smoke",
+  relayShared.filter((file) => !needsRelayChecks([file.endsWith("/") ? file + "new.ts" : file])), []);
 for (const files of [["README.md"], ["src/features/rows/view.ts"], ["tests/core/a.test.ts"], ["desktop/main.ts"]]) {
   eq(`the relay container smoke skips ${JSON.stringify(files)}`, needsRelayChecks(files), false);
 }
@@ -108,8 +103,4 @@ eq("moving production code into a test folder still runs app checks", needsAppCh
 
 rmSync(repo, { recursive: true, force: true });
 
-console.log(`\n${passed} passed, ${failures.length} failed\n`);
-if (failures.length) {
-  for (const f of failures) console.log("  " + f);
-  process.exit(1);
-}
+finish();

@@ -57,12 +57,7 @@ test("a viewer can read history and pictures but cannot change either or manage 
   const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), state);
   assert.ok(owner && guest);
   const script = `scripts/${scriptId}`;
-  const issued = await run.owner(script + "/invitations", {
-    method: "POST", body: JSON.stringify({ role: "viewer", label: "Screening" })
-  });
-  assert.equal(issued.status, 201);
-  const viewer = await issued.json() as { role: string; token: string };
-  kit.redact(viewer.token);
+  const viewer = await run.inviteViewer(scriptId);
   assert.equal(viewer.role, "viewer");
   const picture = Uint8Array.from(Buffer.from("89504e470d0a1a0a0000000d494844520000000100000001", "hex"));
   const picturePath = `/pictures/${contentHash(picture)}`;
@@ -106,12 +101,7 @@ test("old clients can sync as owner or editor, and a viewer's live and reconnect
   const run = kit.launch();
   const { scriptId, owner, guest } = await run.createScriptWithCredentials(randomUUID(), kit.seed());
   assert.ok(owner && guest);
-  const response = await run.owner(`scripts/${scriptId}/invitations`, {
-    method: "POST", body: JSON.stringify({ role: "viewer", label: "Screening" })
-  });
-  assert.equal(response.status, 201);
-  const { token } = await response.json() as { token: string };
-  kit.redact(token);
+  const { token } = await run.inviteViewer(scriptId);
   const url = `ws://127.0.0.1:${await run.port()}`;
   const legacy = url + "?wire=1&schema=" + COLLABORATION_SCHEMA;
   const modern = legacy + "&roles=1";
@@ -195,12 +185,7 @@ test("a v10 relay upgrades its grants and a v18 backup and isolated restore keep
   const listing = await upgraded.owner(script + "/history/v1", {}, guest.token);
   assert.equal(listing.status, 200);
   assert.equal((await listing.json() as { canName: boolean }).canName, true);
-  const issued = await upgraded.owner(script + "/invitations", {
-    method: "POST", body: JSON.stringify({ role: "viewer", label: "Screening" })
-  });
-  assert.equal(issued.status, 201);
-  const viewer = await issued.json() as { id: string; token: string };
-  kit.redact(viewer.token);
+  const viewer = await upgraded.inviteViewer(scriptId);
   const archive = join(kit.directory, "backups", await backupRelay({ SPLITPAGE_DATA_DIR: kit.directory }));
   const target = join(kit.directory, "isolated");
   await restoreRelay(archive, target);

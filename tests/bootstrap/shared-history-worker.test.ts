@@ -1,10 +1,8 @@
 import "../../src/test/_dom.mjs";
 import "../../src/test/_project-file-services-started.mjs";
 import assert from "node:assert/strict";
-import test, { type TestContext } from "node:test";
-import { Worker as Thread } from "node:worker_threads";
+import test from "node:test";
 import * as Y from "yjs";
-import { historyWorkerJs } from "../../build.mjs";
 import { createSharedHistory } from "../../src/bootstrap/wiring/shared-history.ts";
 import { createSharedHistoryPanel } from "../../src/features/history/shared-panel.ts";
 import type { HistoryWorkerReply, HistoryWorkerRequest } from "../../src/adapters/collab/native/history-worker-entry.ts";
@@ -16,6 +14,9 @@ import { buildExportDocument } from "../../src/core/document/export-document.ts"
 import { migrateRows } from "../../src/bootstrap/document-ports.ts";
 import { startExportKit } from "../../src/bootstrap/wiring/export-capture.ts";
 import { fileDelivery } from "../../src/bootstrap/wiring/ports/files.ts";
+import { pictureArrivals, pictures } from "../../src/bootstrap/wiring/ports/pictures.ts";
+import { image } from "../../src/test/golden-helpers.mjs";
+import { installRealHistoryWorker } from "../adapters/collab/native/history-worker-harness.ts";
 import { anchor, open, seed, written } from "../adapters/collab/native/restore-harness.ts";
 import { seedSession } from "../adapters/collab/native/local-store-fixture.ts";
 import { fakeNotices } from "../features/fakes.ts";
@@ -65,6 +66,40 @@ function compareReply(): HistoryWorkerReply {
     hashes: []
   };
 }
+
+test("a picture that version history downloads is announced, past a listener that throws", { timeout: 10_000 }, async t => {
+  const wanted = image("png", 37, 23);
+  class ComparedWorker {
+    onmessage?: (event: { data: HistoryWorkerReply }) => void;
+    postMessage() {
+      const diff = { hasChanges: false, title: { changed: false, text: "V2" }, entries: [] };
+      queueMicrotask(() => this.onmessage?.({ data: { kind: "compared", diff, hashes: [wanted.sha256] } }));
+    }
+    terminate() {}
+  }
+  Reflect.set(globalThis, "SPLITPAGE_HISTORY_WORKER", "/* test worker */");
+  Reflect.set(globalThis, "Worker", ComparedWorker);
+  t.after(() => {
+    Reflect.deleteProperty(globalThis, "Worker");
+    Reflect.deleteProperty(globalThis, "SPLITPAGE_HISTORY_WORKER");
+  });
+  t.mock.method(URL, "createObjectURL", () => "blob:https://splitpage.test/picture");
+  t.mock.method(URL, "revokeObjectURL", () => {});
+  t.mock.method(globalThis, "fetch", async (input: URL | string | Request) =>
+    responseBytes(String(input).endsWith("/pictures/" + wanted.sha256) ? Uint8Array.from(wanted.bytes) : new Uint8Array([1, 2, 3])));
+
+  const lifetime = new AbortController();
+  t.after(() => lifetime.abort());
+  const source = createSharedHistory("https://relay.test", "pictured", lifetime.signal, () => "token", () => true,
+    () => true, async () => new Uint8Array([9]));
+  const heard: boolean[] = [];
+  t.after(pictureArrivals.subscribe(() => { throw new Error("a view that fails to redraw"); }));
+  t.after(pictureArrivals.subscribe(() => { heard.push(pictures.has(wanted.sha256)); }));
+  const version = { id: "2", sequence: 2, at: 2000, names: ["Ada"], kind: "store" as const, name: null };
+  const compared = await source.compare(version, version, lifetime.signal);
+  await compared.loadPictures(lifetime.signal);
+  assert.deepEqual(heard, [true]);
+});
 
 test("Back during an outstanding comparison or need-base fetch lets the next version open despite late completions", async t => {
   document.body.innerHTML = `
@@ -224,41 +259,6 @@ test("Back during an outstanding comparison or need-base fetch lets the next ver
   assert.ok(list.querySelector(".shared-history-preview"));
   assert.equal(list.querySelector("h3")?.textContent, "Cut 3");
 });
-
-function installRealHistoryWorker(t: TestContext, deliver?: (reply: HistoryWorkerReply, send: () => void) => void) {
-  const bundle = historyWorkerJs();
-  Reflect.set(globalThis, "SPLITPAGE_HISTORY_WORKER", bundle);
-  const threads = new Set<Thread>();
-  class RealWorker {
-    onmessage?: (event: { data: HistoryWorkerReply }) => void;
-    onerror?: (error: Error) => void;
-    readonly thread = new Thread(`
-      const { parentPort } = require("node:worker_threads");
-      globalThis.postMessage = data => parentPort.postMessage(data);
-      ${bundle}
-      parentPort.on("message", data => globalThis.onmessage({data}));
-    `, { eval: true });
-    constructor() {
-      threads.add(this.thread);
-      this.thread.on("message", (data: HistoryWorkerReply) => {
-        const send = () => this.onmessage?.({ data });
-        if (deliver) deliver(data, send);
-        else send();
-      });
-      this.thread.on("error", (error: Error) => this.onerror?.(error));
-    }
-    postMessage(value: unknown) { this.thread.postMessage(value); }
-    terminate() { void this.thread.terminate(); }
-  }
-  Reflect.set(globalThis, "Worker", RealWorker);
-  t.mock.method(URL, "createObjectURL", () => "blob:https://splitpage.test/real-worker");
-  t.mock.method(URL, "revokeObjectURL", () => {});
-  t.after(async () => {
-    await Promise.all([...threads].map(thread => thread.terminate()));
-    Reflect.deleteProperty(globalThis, "Worker");
-    Reflect.deleteProperty(globalThis, "SPLITPAGE_HISTORY_WORKER");
-  });
-}
 
 test("history reads both sides of conversion, saves a Format 4 copy and puts a beat back", async t => {
   installRealHistoryWorker(t);

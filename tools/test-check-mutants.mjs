@@ -63,4 +63,7 @@ try {
   rmSync(work, { recursive: true, force: true });
 }
 
+for (const file of ["tools/mutants-example.json", "tests/features/find/shared-refusal-mutants.json"]) {
+  assert.ok(mutantManifestFiles().includes(file), `${file} is checked`);
+}
 console.log("check-mutants tests passed");

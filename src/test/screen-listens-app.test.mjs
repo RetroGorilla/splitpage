@@ -2,6 +2,7 @@ import "./_legacy-solo.mjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import { lastText, typeChar } from "./_cell-dom.mjs";
 
 window.Element.prototype.scrollBy = function () {};
 window.Element.prototype.scrollIntoView = function () {};
@@ -54,26 +55,6 @@ function open() {
   adoptReplacement(script());
   flushEdits();
   reset();
-}
-
-function lastText(el) {
-  const walker = document.createTreeWalker(el, 4);
-  let last = null;
-  while (walker.nextNode()) last = walker.currentNode;
-  return last;
-}
-
-function typeChar(el, ch) {
-  el.focus();
-  const node = lastText(el);
-  node.data += ch;
-  const r = document.createRange();
-  r.setStart(node, node.data.length);
-  r.collapse(true);
-  const sel = window.getSelection();
-  sel.removeAllRanges();
-  sel.addRange(r);
-  el.dispatchEvent(new window.InputEvent("input", { bubbles: true, inputType: "insertText", data: ch }));
 }
 
 test("a document that arrives repaints the whole screen once, before the arrival returns", () => {

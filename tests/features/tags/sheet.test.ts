@@ -1,21 +1,15 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createProductionPrepState } from "../../../src/application/production/prep-state.ts";
-import { createDeleteConfirm } from "../../../src/application/editing/delete-confirm.ts";
-import { createProductionSelection } from "../../../src/application/editing/production-selection.ts";
-import { createProductionIndex } from "../../../src/application/production/production-index.ts";
 import { createSessionCapabilities } from "../../../src/application/session/capabilities.ts";
-import { deepFreeze } from "../../../src/core/document/freeze.ts";
-import { tagKey } from "../../../src/core/document/tags.ts";
+import { registryKey } from "../../../src/core/document/tags.ts";
 import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import type { WorkspaceView } from "../../../src/features/workspace/ports.ts";
 import { startTagPanels } from "../../../src/features/tags/panels.ts";
-import type { TagPanelPorts } from "../../../src/features/tags/ports.ts";
 import { PRODUCTION_SHEET_COLUMNS, createProductionSheetViews } from "../../../src/features/tags/sheet.ts";
-import { fakeMigration } from "../../core/migrate-ports.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
-import { fakeDocument, fakeEdits, fakeNotices, fakeSharedCommands, fakeStandaloneRecords } from "../fakes.ts";
+import { fakeNotices } from "../fakes.ts";
+import { tagPanelFixture } from "./panel-ports.ts";
 import { beatScope, click, rowKeys, sheetFixture } from "./sheet-support.ts";
 
 function views(h: ReturnType<typeof sheetFixture>) {
@@ -43,7 +37,7 @@ test("Items lists only on-set categories, grouped by category, with the movable 
   const items = byId("items");
   items.render(h.list, h.ctx);
   const keys = rowKeys(h.list);
-  assert.deepEqual(keys, [tagKey("prop", "Hat"), tagKey("location", "Beach"), tagKey("cast", "Ada"), tagKey("gear", "Drone"), tagKey("gear", "Tripod")]);
+  assert.deepEqual(keys, [registryKey("prop", "Hat"), registryKey("location", "Beach"), registryKey("cast", "Ada"), registryKey("gear", "Drone"), registryKey("gear", "Tripod")]);
   assert.ok(!keys.some(key => key.startsWith("vfx ") || key.startsWith("sound ")));
   assert.equal(items.count?.(), 5);
   const heads = [...h.list.querySelectorAll<HTMLElement>("th[data-col-tbl]")];
@@ -60,7 +54,7 @@ test("search narrows the rows and a row click opens the inspector, while the sta
   const { set, byId } = views(h);
   h.shell.query = "ada";
   byId("items").render(h.list, h.ctx);
-  assert.deepEqual(rowKeys(h.list), [tagKey("prop", "Hat"), tagKey("cast", "Ada")]);
+  assert.deepEqual(rowKeys(h.list), [registryKey("prop", "Hat"), registryKey("cast", "Ada")]);
   click(h.list.querySelector('tr.srow[data-key="cast ada"] [data-status-key]'));
   assert.deepEqual(h.calls, [["status", "cast ada", null]]);
   assert.deepEqual(h.shell.opened, []);
@@ -89,7 +83,7 @@ test("column moves and resizes are stored under prod, and resetCols clears them"
   assert.equal(h.shell.renders, 2);
   items.resetCols?.();
   assert.equal(items.isColsCustom?.(), false);
-  assert.equal(h.storage.map.size, 0);
+  assert.equal(h.storage.items.size, 0);
   set.dispose();
 });
 
@@ -138,7 +132,7 @@ test("a pick the search hides is counted as not shown in the bar, and the bulk a
   click(h.list.querySelector('[data-select-key="gear drone"]'));
   h.shell.query = "drone";
   assert.equal(bulkCount(h, items), "2 selected, 1 not shown");
-  assert.deepEqual(rowKeys(h.list), [tagKey("gear", "Drone")]);
+  assert.deepEqual(rowKeys(h.list), [registryKey("gear", "Drone")]);
   click(h.bulkHost.querySelector('[data-bulk="have"]'));
   assert.deepEqual(h.calls.at(-1), ["status-of", ["prop hat", "gear drone"], "have"]);
   assert.deepEqual(h.notShown, [1]);
@@ -463,49 +457,7 @@ function panelFixture() {
   realm.window = win;
   realm.document = win.document;
   win.document.body.innerHTML = '<div id="production-panel" hidden></div><div id="gear-panel" hidden></div>';
-  const migration = fakeMigration();
-  const doc = migrateRows({ schema: 2, rows: [], productionTags: [{ id: "t_fx", cat: "vfx", name: "Glow" }] }, migration.ports);
-  const document = fakeDocument(doc);
-  const edits = fakeEdits();
-  const ports: TagPanelPorts = {
-    sharedCommands: fakeSharedCommands(),
-    preferences: { panelGrouping: () => null },
-    changes: { onChange: () => () => {} },
-    focus: { lastRow: () => null },
-    beats: { setFilmed: () => {}, reveal: () => {} },
-    footage: { entries: () => [], open: () => {} },
-    view: {
-      prep: () => createProductionPrepState(),
-      gearGroupBy: () => "flat", productionGroupBy: () => "cat",
-      setGearGroupBy: () => {}, setProductionGroupBy: () => {},
-      setTagAddingPerson: () => {}, setTagRenaming: () => {},
-      tagAddingPersonKey: () => null, tagRenamingKey: () => null,
-      tagExpandedKey: () => null, setTagExpanded: () => {}
-    },
-    document: document.document,
-    lifetime: document.lifetime,
-    edits: edits.edits,
-    shared: fakeStandaloneRecords(),
-    production: createProductionIndex(migration.ports.readers, deepFreeze),
-    text: {
-      productionReaders: migration.ports.readers,
-      cellOf: () => deepFreeze([]),
-      scriptCellOf: () => deepFreeze([]),
-      inertBody: (html) => { const body = win.document.createElement("div"); body.innerHTML = String(html ?? ""); return body; },
-      retagBody: (body) => body.innerHTML,
-      sanitizeHtml: (html) => String(html ?? "")
-    },
-    deletion: createDeleteConfirm({ start: () => 0, stop: () => {} }),
-    selection: createProductionSelection({ start: () => 0, stop: () => {} }),
-    shotHiding: { reveal: () => {} },
-    panels: { open: () => {} },
-    personColors: { personColor: () => "blue" },
-    undo: { undo: () => {}, last: () => null, breakCoalescing: () => {} },
-    notices: fakeNotices().notices,
-    ids: migration.ids,
-    bulkTag: () => ({ hits: 0, inTags: 0, skipped: 0 })
-  };
-  return { doc, edits, ports, document, migration };
+  return tagPanelFixture(win, { id: "t_fx", cat: "vfx", name: "Glow" });
 }
 
 function applied(h: ReturnType<typeof panelFixture>, doc: ValidatedDocument): ValidatedDocument {
@@ -522,18 +474,18 @@ test("setTagPath writes the path through the shared tag writer, and an empty pat
   const h = panelFixture();
   const mounted = startTagPanels(h.ports);
   try {
-    mounted.sheet.setPath(tagKey("vfx", "Glow"), "  edit/gfx/glow.mov ");
+    mounted.sheet.setPath(registryKey("vfx", "Glow"), "  edit/gfx/glow.mov ");
     assert.equal(h.edits.ran.length, 1);
     assert.equal(h.edits.ran[0]?.name, "update-tags");
     const withPath = applied(h, h.doc);
     assert.equal(withPath.productionTags.find(tag => tag?.name === "Glow")?.path, "edit/gfx/glow.mov");
     h.document.replace(withPath);
     h.edits.ran.length = 0;
-    mounted.sheet.setPath(tagKey("vfx", "Glow"), "");
+    mounted.sheet.setPath(registryKey("vfx", "Glow"), "");
     assert.equal(h.edits.ran.length, 1);
     const cleared = applied(h, withPath);
     assert.equal(cleared.productionTags.find(tag => tag?.name === "Glow")?.path, undefined);
-    assert.equal(mounted.sheet.draft("path", tagKey("vfx", "Glow")), null);
+    assert.equal(mounted.sheet.draft("path", registryKey("vfx", "Glow")), null);
   } finally { mounted.dispose(); }
 });
 
@@ -546,7 +498,7 @@ test("addItem registers a new post asset with its path; disposed writers do noth
   assert.deepEqual([added?.cat, added?.path], ["sound", "https://example.com/theme"]);
   mounted.dispose();
   h.edits.ran.length = 0;
-  mounted.sheet.setPath(tagKey("vfx", "Glow"), "x");
+  mounted.sheet.setPath(registryKey("vfx", "Glow"), "x");
   assert.equal(h.edits.ran.length, 0);
 });
 
@@ -567,8 +519,8 @@ test("the bulk status notice counts the marked items the sheet does not show, an
   const notices = fakeNotices();
   const mounted = startTagPanels({ ...h.ports, notices: notices.notices });
   try {
-    mounted.sheet.setStatusOf([tagKey("vfx", "Glow")], "have", 1);
-    mounted.sheet.setStatusOf([tagKey("vfx", "Glow")], "needed", 0);
+    mounted.sheet.setStatusOf([registryKey("vfx", "Glow")], "have", 1);
+    mounted.sheet.setStatusOf([registryKey("vfx", "Glow")], "needed", 0);
     assert.deepEqual(notices.shown.map(item => [item.message, item.kind]),
       [["Marked 1 item Have it, 1 not shown", "ok"], ["Marked 1 item Needed", "ok"]]);
   } finally { mounted.dispose(); }
@@ -615,18 +567,18 @@ test("a beat or scene filter keeps only the items that beat needs, on every prod
   const { set, byId } = views(h);
   h.shell.scope = beatScope("Beat A.2", "r2");
   byId("items").render(h.list, h.ctx);
-  assert.deepEqual(rowKeys(h.list), [tagKey("location", "Beach"), tagKey("cast", "Ada")]);
+  assert.deepEqual(rowKeys(h.list), [registryKey("location", "Beach"), registryKey("cast", "Ada")]);
   assert.equal(byId("items").hasItem?.("prop hat", h.shell.scope), false);
   assert.equal(byId("items").hasItem?.("prop hat", null), true);
   assert.equal(byId("items").hasItem?.("cast ada", h.shell.scope), true);
   byId("people").render(h.list, h.ctx);
-  assert.deepEqual(rowKeys(h.list), [tagKey("location", "Beach"), tagKey("cast", "Ada")]);
+  assert.deepEqual(rowKeys(h.list), [registryKey("location", "Beach"), registryKey("cast", "Ada")]);
   h.shell.scope = beatScope("Beat A.3", "r3");
   byId("packing").render(h.list, h.ctx);
-  assert.deepEqual(rowKeys(h.list), [tagKey("gear", "Drone")]);
+  assert.deepEqual(rowKeys(h.list), [registryKey("gear", "Drone")]);
   h.shell.scope = beatScope("Scene A", "r1", "r2");
   byId("items").render(h.list, h.ctx);
-  assert.deepEqual(rowKeys(h.list), [tagKey("prop", "Hat"), tagKey("location", "Beach"), tagKey("cast", "Ada")]);
+  assert.deepEqual(rowKeys(h.list), [registryKey("prop", "Hat"), registryKey("location", "Beach"), registryKey("cast", "Ada")]);
   set.dispose();
 });
 

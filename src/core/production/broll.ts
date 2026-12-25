@@ -16,7 +16,7 @@ import type { DocumentNumbering } from "../document/numbering.ts";
 import { canShareLoadId } from "../document/load-ids.ts";
 import type { Frozen } from "../document/freeze.ts";
 import { cappedLongText, cappedName, typedText, unitCutName } from "../document/text-policy.ts";
-import type { ValidatedDocument } from "../document/validated.ts";
+import type { DocumentShot, ValidatedDocument } from "../document/validated.ts";
 import { TAG_STATUS_IDS, normalizeTagName, tagStatusId } from "../document/tags.ts";
 import { addComment, deleteRange, insertBrollKey, insertText, replaceWithBrollKey, sliceCell } from "../text/edits.ts";
 import { commentIds, projection, tagNameOf, tagStack } from "../text/runs.ts";
@@ -45,18 +45,8 @@ type BrollFound = {
 
 type BrollPropRef = { id?: string | undefined; name?: string | undefined };
 
-export type BrollShot = {
-  id: string;
-  name?: string | undefined;
-  desc?: string | undefined;
-  status?: unknown;
-  reshoot?: unknown;
-  notes?: string | undefined;
-  owner?: string | undefined;
-  audioRef?: string | undefined;
-  location?: string | undefined;
+export type BrollShot = Pick<DocumentShot, "id" | "name" | "desc" | "status" | "reshoot" | "notes" | "owner" | "audioRef" | "location" | "origin"> & {
   props?: readonly (BrollPropRef | null | undefined)[] | undefined;
-  origin?: string | undefined;
 };
 
 type BrollSeedFields = { id: string; name: string; desc: string; audioRef: string; location: string };

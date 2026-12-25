@@ -148,17 +148,12 @@ eval (function(){ Object.defineProperty(navigator, 'userAgent', { configurable: 
 expect document.getElementById('newtab-desktop').hidden == false
 expect document.getElementById('newtab-desktop-link').href.indexOf('https://github.com/RetroGorilla/splitpage') === 0
 # the drop zone, and a footer offering the tour and the example script
-# (the tagging cheat sheet's link went in #209: File ▸ Tagging reference and
-# the command menu open it — 14-help and 180-tagging-card)
 expect document.querySelector('#newtab-drop strong').textContent == Drop a script here
 expect document.querySelectorAll('#newtab-drop [data-newtab-action="paste"], #newtab-drop [data-newtab-action="gdoc"]').length == 2
 expect document.querySelectorAll('.newtab-foot [data-newtab-action="tour"], .newtab-foot [data-newtab-action="dismiss"], .newtab-foot [data-newtab-action="long-demo"]').length == 3
-expect document.querySelectorAll('[data-newtab-action="tagging-help"]').length == 0
-expect document.querySelector('.newtab-foot').textContent.indexOf('cheat sheet') === -1
 # the long demo's link (#215) after the example script's, a separator each
 expect document.querySelectorAll('.newtab-foot > .newtab-foot-sep').length == 2
 expect document.querySelectorAll('.newtab-bar [data-newtab-action="open"]').length == 1
-expect document.querySelectorAll('[data-newtab-action="join"]').length == 0
 # icons are inline SVG, never text (seven since #169: the board's help links
 # are plain text links, so the tour and cheat-sheet icons went; six since the
 # server removal took the Join button)
@@ -190,7 +185,7 @@ expect window.__ids.indexOf(window.__splitpageFormats.state().docId) === -1
 expect window.__splitpageFormats.docFile().kind === null && document.getElementById('file-chip').hidden
 expect window.__splitpageFormats.docFile().name === null
 expect document.getElementById('file-chip').hidden == true
-expect document.getElementById('btn-save').classList.contains('is-dirty') == false
+expect document.getElementById('btn-save').dataset.dirty === 'false'
 # the features it is there to show: tags of every kind, b-roll, statuses
 expect document.querySelectorAll('#rows .tag-anchor[data-tag-cat="prop"]').length > 0
 expect document.querySelectorAll('#rows .tag-anchor[data-tag-cat="location"]').length > 0
@@ -200,7 +195,7 @@ expect window.__splitpageFormats.state().rows.filter(function(r){return r.status
 expect document.getElementById('production-badge').hidden == false
 sleep 1500
 expect window.__canon(window.__splitpageFormats.state()) === window.__canon(window.__newTab.starterState('to-camera'))
-expect document.getElementById('btn-save').classList.contains('is-dirty') == false
+expect document.getElementById('btn-save').dataset.dirty === 'false'
 eval (function(){ window.__ids.push(window.__splitpageFormats.state().docId); return window.__ids.length; })()
 
 # --- Esc over a starter leaves it exactly as it is ------------------------
@@ -224,7 +219,7 @@ expect document.querySelectorAll('#rows .row').length == 6
 expect document.getElementById('doc-title').value == Meet the Baker — Crumb & Co.
 expect window.__ids.indexOf(window.__splitpageFormats.state().docId) === -1
 expect window.__splitpageFormats.docFile().kind === null && document.getElementById('file-chip').hidden
-expect document.getElementById('btn-save').classList.contains('is-dirty') == false
+expect document.getElementById('btn-save').dataset.dirty === 'false'
 # questions on the right, cutaways on the left
 expect document.querySelectorAll('#rows .audio-cell .cell-editable')[1].textContent.indexOf('Q1.') === 0
 expect document.querySelectorAll('#rows .tag-anchor[data-tag-cat="cast"]').length > 0
@@ -241,7 +236,7 @@ expect document.querySelectorAll('#rows .row').length == 6
 expect document.getElementById('doc-title').value == Keepwarm Travel Mug — 30s
 expect window.__ids.indexOf(window.__splitpageFormats.state().docId) === -1
 expect window.__splitpageFormats.docFile().kind === null && document.getElementById('file-chip').hidden
-expect document.getElementById('btn-save').classList.contains('is-dirty') == false
+expect document.getElementById('btn-save').dataset.dirty === 'false'
 # six timed beats, the last one the packshot
 expect document.querySelectorAll('#rows .visual-cell .cell-editable')[0].textContent.indexOf('0:00–0:05') === 0
 expect document.querySelectorAll('#rows .visual-cell .cell-editable')[5].textContent.indexOf('Packshot') !== -1

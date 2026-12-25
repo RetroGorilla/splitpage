@@ -7,8 +7,6 @@ import { undoOwner } from "../bootstrap/wiring/undo.ts";
 import { loadTestDocument } from "./_document.mjs";
 const absorbRemoteChange = () => undoOwner().absorbRemote();
 const flushEdits = () => undoOwner().flush();
-const lastUndoEntry = () => undoOwner().last();
-const noteEdit = () => undoOwner().noteEdit();
 const noteRemoteChange = (next) => undoOwner().noteRemote(next);
 const redo = () => undoOwner().redo();
 const resetUndo = () => undoOwner().reset();
@@ -32,7 +30,7 @@ function open(state) {
 
 function edit(fn) {
   fn(currentDocument());
-  noteEdit();
+  undoOwner().noteEdit();
   flushEdits();
 }
 
@@ -56,7 +54,7 @@ test("the history's lifetime moves on with every reset: a new document, the same
   open(again);
   life = moved(life, "the same document id opened again");
   assert.deepEqual(undoSizes(), { undo: 0, redo: 0 });
-  assert.equal(lastUndoEntry(), null);
+  assert.equal(undoOwner().last(), null);
 
   loadTestDocument(doc("Third"));
   flushEdits();

@@ -39,7 +39,7 @@ export function mountTopbar({ window, steps }: { window: Window; steps?: FlowSeg
     function settleReach(btn: HTMLElement) {
       const label = btn.querySelector(".btn-label");
       if (!label) return;
-      const growsRight = btn.id === "btn-production" || btn.id === "btn-gear";
+      const growsRight = btn.id === "btn-gear";
       const own = closedBox(btn);
       const text = parseFloat(btn.style.getPropertyValue("--label-w")) || 0;
       const reach = text + (btn.classList.contains("btn-mode") ? 6 : 5);

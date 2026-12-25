@@ -1,7 +1,8 @@
 import assert from "node:assert/strict";
 import { inspect } from "node:util";
 import { parentPort } from "node:worker_threads";
-import { deferred, fireDue, harness, mount, restoreVersion, settle } from "./drafts-harness.ts";
+import { startDrafts as mount } from "../../../src/application/recovery/drafts.ts";
+import { deferred, fireDue, harness, restoreVersion, settle } from "./drafts-harness.ts";
 import type { HeldWrite, TakenWire } from "./drafts-harness.ts";
 
 const SEQUENCE_OPS = ["edit", "noteChange", "flush", "flushKeep", "fireTimers", "writeOk", "writeFails", "storeLost", "storeBack",

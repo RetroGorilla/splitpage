@@ -23,6 +23,14 @@ export function seeded(seed: number): Random {
   };
 }
 
+export function seededCongruential(seed: number): Random {
+  let s = (Math.imul(seed, 2654435761) >>> 0) || 1;
+  return function () {
+    s = (Math.imul(s, 1103515245) + 12345) >>> 0;
+    return (s >>> 8) / 16777216;
+  };
+}
+
 export function pick<T>(r: Random, list: readonly T[]): T {
   return list[Math.floor(r() * list.length)] as T;
 }

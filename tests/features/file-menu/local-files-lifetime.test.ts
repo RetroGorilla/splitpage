@@ -47,6 +47,30 @@ function harness(label: string) {
   return { ports, place, formats, builds, deliveries, notices, zips };
 }
 
+test("local file menu mounts with named fakes, paints the chip, announces choices and manages resume", () => {
+  document.body.innerHTML = '<div id="file-chip"><span id="file-chip-name"></span><span id="file-chip-state"></span></div><div id="readonly-banner"></div><div id="resume-banner" hidden><span id="resume-banner-text"></span></div>';
+  const { ports, place } = harness("mount");
+  place.setHome("import", { name: "draft.txt", dirty: true });
+  const mounted = startLocalFileMenu(ports);
+  mounted.updateFileChip();
+  assert.equal(document.getElementById("file-chip-name")?.textContent, "draft.txt");
+  assert.equal(document.getElementById("file-chip-state")?.textContent, "· unsaved changes");
+  const choices: (string | null)[] = [];
+  const unsubscribe = mounted.onFileMenuChoice((action: string | null) => choices.push(action));
+  mounted.noteFileMenuChoice("save");
+  unsubscribe();
+  mounted.noteFileMenuChoice("open");
+  assert.deepEqual(choices, ["save"]);
+  const handle = { name: "script.md" };
+  mounted.showResumeBanner(handle);
+  assert.equal(mounted.pendingHandle(), handle);
+  assert.equal(document.getElementById("resume-banner-text")?.textContent, " script.md needs a click to reopen.");
+  mounted.hideResumeBanner();
+  assert.equal(mounted.pendingHandle(), null);
+  mounted.dispose();
+  document.body.innerHTML = "";
+});
+
 test("retired controls and repeated disposal cannot affect a replacement menu", () => {
   document.body.innerHTML = '<div id="resume-banner" hidden><span id="resume-banner-text"></span></div>';
   const old: LocalFileMenuControls = startLocalFileMenu(harness("old").ports);

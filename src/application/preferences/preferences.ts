@@ -1,8 +1,9 @@
 import { paletteColor } from "../../core/document/person-colors.ts";
 import { cappedLongText } from "../../core/document/text-policy.ts";
+import { isPlainObject } from "../../core/document/plain-object.ts";
 import type { KeyValueStorage } from "../recovery/conflict-stash.ts";
 import { createHeldStorage } from "./held-storage.ts";
-import { isPlainRecord as isPlainObject, parseAppDataTableColumnLayouts, TABLE_COLUMN_LAYOUTS_KEY } from "./table-column-layout.ts";
+import { parseAppDataTableColumnLayouts, TABLE_COLUMN_LAYOUTS_KEY } from "./table-column-layout.ts";
 import { parseAppDataWorkspaceViews, WORKSPACE_VIEWS_KEY } from "./workspace.ts";
 
 export const WRITER_SIZE_MIN = 16;

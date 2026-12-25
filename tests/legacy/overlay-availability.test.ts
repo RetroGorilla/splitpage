@@ -33,16 +33,10 @@ import { writerActions } from "../../src/features/writer/actions.ts";
 import { viewFlags } from "../../src/bootstrap/wiring/preferences-owner.ts";
 import { findActions, mountFindFeature, stopFindFeature } from "../../src/bootstrap/wiring/find.ts";
 import { fileMenuExportActions, mountFileMenuExportFeature, stopFileMenuExportFeature } from "../../src/bootstrap/wiring/file-menu-export.ts";
+import { installHighlightStubs } from "./highlight-stubs.ts";
 
 function loadedRegistry(): { registry: ActionRegistry; restore: () => void } {
-  const globals = [window, globalThis].flatMap((target) =>
-    ["CSS", "Highlight"].map((name) => ({ target, name, descriptor: Object.getOwnPropertyDescriptor(target, name) })));
-  const css = { highlights: new Map() };
-  class Highlight extends Set {}
-  for (const target of [window, globalThis]) {
-    Object.defineProperty(target, "CSS", { configurable: true, writable: true, value: css });
-    Object.defineProperty(target, "Highlight", { configurable: true, writable: true, value: Highlight });
-  }
+  const restoreHighlights = installHighlightStubs();
   mountLocalFilesFeature();
   mountHelpFeature();
   mountOnboardingFeature();
@@ -71,10 +65,7 @@ function loadedRegistry(): { registry: ActionRegistry; restore: () => void } {
       try {
         for (const dispose of disposers) dispose();
       } finally {
-        for (const { target, name, descriptor } of globals) {
-          if (descriptor) Object.defineProperty(target, name, descriptor);
-          else Reflect.deleteProperty(target, name);
-        }
+        restoreHighlights();
       }
     }
   };

@@ -114,7 +114,7 @@ for (const arch of ARCHS) {
 
     const appIndex = join(unpacked, "resources", "splitpage", "index.html");
     const leaked = existsSync(appIndex) ? leakedHooks(readFileSync(appIndex, "utf8")) : null;
-    check(leaked !== null && leaked.length === 0, `${arch}: the packaged app is a release build, with no test hook outside the release list`,
+    check(leaked !== null && leaked.length === 0, `${arch}: the packaged app is a release build, with no test hook`,
       leaked === null ? "resources/splitpage/index.html missing" : leaked.join(", "));
     const collaboration = collaborationProblems(join(unpacked, "resources"));
     check(collaboration.length === 0, `${arch}: the packaged release ships collaboration without the test relay`, collaboration.join("; "));

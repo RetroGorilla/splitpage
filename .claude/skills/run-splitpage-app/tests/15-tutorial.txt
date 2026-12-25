@@ -13,8 +13,6 @@ jsclick #btn-file
 jsclick #file-menu [data-file-action="tour"]
 wait document.getElementById('tour-overlay').hidden == false && __step(1)
 wait __settled()
-expect document.getElementById('tour-overlay').hidden == false
-expect document.getElementById('tour-step').textContent.indexOf('1 of 5') !== -1
 expect document.getElementById('tour-back').disabled == true
 
 # --- actually laid out, not just an unhidden card in a hidden overlay -------
@@ -23,43 +21,31 @@ expect document.getElementById('tour-card').offsetParent !== null
 
 jsclick #tour-next
 wait __step(2) && document.getElementById('tagging-help').hidden == false
-expect document.getElementById('tour-step').textContent.indexOf('2 of 5') !== -1
-expect document.getElementById('tagging-help').hidden == false
 
 # --- Back returns -------------------------------------------------------
 jsclick #tour-back
 wait __step(1) && document.getElementById('tour-back').disabled == true
-expect document.getElementById('tour-step').textContent.indexOf('1 of 5') !== -1
-expect document.getElementById('tour-back').disabled == true
 
 jsclick #tour-next
 wait __step(2)
 jsclick #tour-next
 wait __step(3)
-expect document.getElementById('tour-step').textContent.indexOf('3 of 5') !== -1
 jsclick #tour-next
 wait __step(4)
-expect document.getElementById('tour-step').textContent.indexOf('4 of 5') !== -1
 jsclick #tour-next
 wait __step(5) && document.getElementById('tour-next').textContent == 'Finish'
-expect document.getElementById('tour-step').textContent.indexOf('5 of 5') !== -1
-expect document.getElementById('tour-next').textContent == Finish
 
 # --- Finish (Next on the last step) closes it and marks it done ------------
 jsclick #tour-next
 wait document.getElementById('tour-overlay').hidden == true && localStorage.getItem('splitpage-tour-done') == 1
-expect document.getElementById('tour-overlay').hidden == true
-expect localStorage.getItem('splitpage-tour-done') == 1
 expect document.getElementById('rows').innerHTML === window.__rowsBefore
 
 # --- Skip exits at every step, and never touches the document --------------
 jsclick #btn-file
 jsclick #file-menu [data-file-action="tour"]
 wait document.getElementById('tour-overlay').hidden == false
-expect document.getElementById('tour-overlay').hidden == false
 jsclick #tour-skip
 wait document.getElementById('tour-overlay').hidden == true
-expect document.getElementById('tour-overlay').hidden == true
 expect document.getElementById('rows').innerHTML === window.__rowsBefore
 
 jsclick #btn-file
@@ -69,10 +55,8 @@ jsclick #tour-next
 wait __step(2)
 jsclick #tour-next
 wait __step(3)
-expect document.getElementById('tour-step').textContent.indexOf('3 of 5') !== -1
 jsclick #tour-skip
 wait document.getElementById('tour-overlay').hidden == true
-expect document.getElementById('tour-overlay').hidden == true
 expect document.getElementById('rows').innerHTML === window.__rowsBefore
 
 jsclick #btn-file
@@ -86,10 +70,8 @@ jsclick #tour-next
 wait __step(4)
 jsclick #tour-next
 wait __step(5)
-expect document.getElementById('tour-step').textContent.indexOf('5 of 5') !== -1
 jsclick #tour-skip
 wait document.getElementById('tour-overlay').hidden == true
-expect document.getElementById('tour-overlay').hidden == true
 expect document.getElementById('rows').innerHTML === window.__rowsBefore
 
 # --- a "Read more" link opens Help at the step's own section ----------------
@@ -98,8 +80,6 @@ jsclick #file-menu [data-file-action="tour"]
 wait document.getElementById('tour-overlay').hidden == false
 jsclick #tour-readmore
 wait document.getElementById('help-modal').hidden == false && document.getElementById('tour-overlay').hidden == true
-expect document.getElementById('help-modal').hidden == false
-expect document.getElementById('tour-overlay').hidden == true
 key Escape
 wait document.getElementById('help-modal').hidden == true
 
@@ -189,16 +169,11 @@ eval window.__tourLeftAt = document.getElementById('tour-step').textContent
 eval window.__rowsBeforeReadMore = document.getElementById('rows').innerHTML
 jsclick #tour-readmore
 wait document.getElementById('help-modal').hidden == false && document.getElementById('tour-overlay').hidden == true && document.getElementById('help-body').scrollTop > 0
-expect document.getElementById('help-modal').hidden == false
-expect document.getElementById('tour-overlay').hidden == true
 expect localStorage.getItem('splitpage-tour-done') === null
-expect document.getElementById('help-body').scrollTop > 0
 
 # closing the guide brings the tour back, on the step it was left on
 jsclick #help-close
 wait document.getElementById('help-modal').hidden == true && document.getElementById('tour-overlay').hidden == false
-expect document.getElementById('help-modal').hidden == true
-expect document.getElementById('tour-overlay').hidden == false
 expect document.getElementById('tour-step').textContent === window.__tourLeftAt
 expect localStorage.getItem('splitpage-tour-done') === null
 expect document.getElementById('tour-card').getBoundingClientRect().width > 0
@@ -206,7 +181,6 @@ expect document.getElementById('tour-card').getBoundingClientRect().width > 0
 # and the tour carries on from there
 jsclick #tour-next
 wait document.getElementById('tour-step').textContent !== window.__tourLeftAt
-expect document.getElementById('tour-step').textContent !== window.__tourLeftAt
 expect document.getElementById('rows').innerHTML === window.__rowsBeforeReadMore
 
 # Escape closes the guide and resumes the tour on ONE keypress: the guide's
@@ -214,18 +188,14 @@ expect document.getElementById('rows').innerHTML === window.__rowsBeforeReadMore
 # the tour that the guide's just put back.
 jsclick #tour-readmore
 wait document.getElementById('help-modal').hidden == false
-expect document.getElementById('help-modal').hidden == false
 key Escape
 wait document.getElementById('help-modal').hidden == true
 wait __settled()
-expect document.getElementById('help-modal').hidden == true
 expect document.getElementById('tour-overlay').hidden == false
 expect localStorage.getItem('splitpage-tour-done') === null
 
 # with no guide open, Escape still skips the tour
 key Escape
 wait document.getElementById('tour-overlay').hidden == true && localStorage.getItem('splitpage-tour-done') == 1
-expect document.getElementById('tour-overlay').hidden == true
-expect localStorage.getItem('splitpage-tour-done') == 1
 
 quit

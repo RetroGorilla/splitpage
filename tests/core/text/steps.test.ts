@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { applySteps, invertSteps, touchedCells } from "../../../src/core/text/steps.ts";
+import { applySteps, invertSteps } from "../../../src/core/text/steps.ts";
 import type { Step, StepRow, StepState } from "../../../src/core/text/steps.ts";
 import { addComment, deleteRange, insertText, setMark } from "../../../src/core/text/edits.ts";
 import { cellLength, normalizeCell } from "../../../src/core/text/runs.ts";
@@ -354,17 +354,4 @@ test("a field set to undefined is removed, and the inverse puts it back", () => 
   const after = applySteps(state, steps);
   assert.deepEqual(after, { rows: [{ id: "r1", text: "a" }] });
   assert.deepEqual(applySteps(after, invertSteps(steps)), state);
-});
-
-test("the cells a list of steps touches, once each, in order", () => {
-  assert.deepEqual(touchedCells([
-    { op: "rowField", rowId: "r1", key: "audioText", before: "a", after: "b" },
-    { op: "rowField", rowId: "r1", key: "status", before: "a", after: "b" },
-    { op: "insertRow", index: 0, row: { id: "r9" } },
-    { op: "rowField", rowId: "r1", key: "audioText", before: "b", after: "c" },
-    { op: "deleteRow", index: 0, row: { id: "r9" } },
-    { op: "docField", key: "title", before: "a", after: "b" },
-    { op: "moveRow", from: 0, to: 1 }
-  ]), ["r1\u{0}audioText", "r9\u{0}visualText", "r9\u{0}audioText"]);
-  assert.deepEqual(touchedCells(undefined), []);
 });

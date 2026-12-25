@@ -55,6 +55,20 @@ for (const [name, mount, first, last] of [
   });
 }
 
+test("disposing a closed Share dialog again leaves focus where the writer moved it", t => {
+  const trigger = document.createElement("button"), cell = document.createElement("textarea");
+  document.body.append(trigger, cell);
+  t.after(() => { trigger.remove(); cell.remove(); });
+  trigger.focus();
+  const dispose = mountShareDialog({
+    address: async () => null, share: async () => ({ kind: "not-configured" }), copy: async () => {}, settings() {}
+  });
+  dispose();
+  cell.focus();
+  dispose();
+  assert.equal(document.activeElement, cell);
+});
+
 test("the Join screen shows the preview, saves identity and cancels the active download", async t => {
   const names: string[] = [], colours: (string | null)[] = [];
   let cancelled = false;

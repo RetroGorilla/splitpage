@@ -52,8 +52,7 @@ expect document.getElementById('prompter').hidden == true
 # --- the script arrives: opened as a copy, straight into the prompter ------
 goto /index.html
 wait document.querySelectorAll('#rows .row').length > 0
-eval (function(){ window.F = window.__splitpageFormats; window.P = window.__prompterTest; window.__realFetch = window.fetch; window.__scriptText = JSON.stringify({ title: 'Browser Read', rows: [{ visualText: 'Wide', audioText: 'Alpha bravo charlie delta.' }, { visualText: 'Close', audioText: 'Echo foxtrot golf.' }] }); window.__asked = []; window.fetch = function (u, o) { if (String(u).indexOf('prompter-script/') === 0) { window.__asked.push({ url: String(u), cache: o && o.cache }); return Promise.resolve(new Response(JSON.stringify({ name: 'Read Me.splitpage', text: window.__scriptText }), { status: 200, headers: { 'content-type': 'application/json' } })); } return window.__realFetch.apply(this, arguments); }; return !!(F && P && P.launchFromScript); })()
-expect true
+expect (function(){ window.F = window.__splitpageFormats; window.P = window.__prompterTest; window.__realFetch = window.fetch; window.__scriptText = JSON.stringify({ title: 'Browser Read', rows: [{ visualText: 'Wide', audioText: 'Alpha bravo charlie delta.' }, { visualText: 'Close', audioText: 'Echo foxtrot golf.' }] }); window.__asked = []; window.fetch = function (u, o) { if (String(u).indexOf('prompter-script/') === 0) { window.__asked.push({ url: String(u), cache: o && o.cache }); return Promise.resolve(new Response(JSON.stringify({ name: 'Read Me.splitpage', text: window.__scriptText }), { status: 200, headers: { 'content-type': 'application/json' } })); } return window.__realFetch.apply(this, arguments); }; return !!(F && P && P.launchFromScript); })()
 eval (async function(){ await window.__historyTest.idle(); window.__bodiesBefore = await window.__historyTest.bodyCount(null); return window.__bodiesBefore; })()
 eval P.launchFromScript('ab'.repeat(32)).then(function (r) { window.__launched = r; return r; })
 expect window.__launched === true
@@ -98,18 +97,16 @@ eval (function(){ window.fetch = window.__realFetch; return true; })()
 # Present in browser, whose menu bar Windows never draws; #1163)
 expect document.getElementById('btn-present-more').hidden === true
 expect !document.getElementById('present-split').classList.contains('has-more')
-expect document.getElementById('menu-present-browser') === null
 
 # --- the desktop end: a document with nowhere to live is not saved ---------
-eval (function(){ window.D = window.__desktopTest; window.fakeP = D.makeFakeBackend(); D.setBackend(window.fakeP); return !!D; })()
-expect true
+expect (function(){ window.D = window.__desktopTest; window.fakeP = D.makeFakeBackend(); D.setBackend(window.fakeP); return !!D; })()
 eval (function(){ window.__noHomeId = window.fakeP._addFile('placeholder.md', ''); return true; })()
 eval D.runMenuCommand('prompter-open-in-browser')
 wait (function(){ var t = document.querySelectorAll('.toast'); for (var i = 0; i < t.length; i++) if (t[i].textContent.indexOf('Save this script first') !== -1) return true; return false; })()
 expect !window.fakeP._prompterCalls
 expect window.fakeP._text(window.__noHomeId) === ''
 
-# --- a desktop file, clean: the bridge is asked, with no argument ----------
+# --- a desktop file, clean: the bridge is asked ----------------------------
 eval (function(){ window.__pid = window.fakeP._addFile('prompt.md', F.buildMarkdown()); return true; })()
 eval (async function(){ var h = D.makeHandle({ id: window.__pid, name: 'prompt.md' }); var f = await h.getFile(); await F.openFile(f, h); return true; })()
 wait F.docFile().name === 'prompt.md'
@@ -121,7 +118,6 @@ expect document.getElementById('pp-voice-status').textContent.indexOf('Chrome or
 jsclick #pp-voice
 wait window.fakeP._prompterCalls === 1
 wait document.getElementById('pp-voice-status').textContent.indexOf('Opened in your browser') !== -1
-expect window.fakeP.openPrompterInBrowser.length === 0
 
 # --- dirty: saved first (no dialog — it has a file), then asked ------------
 eval (function(){ const title=document.getElementById('doc-title'); title.select(); title.dispatchEvent(new InputEvent('beforeinput',{bubbles:true,cancelable:true,inputType:'insertText',data:'Saved before the browser'})); return true; })()

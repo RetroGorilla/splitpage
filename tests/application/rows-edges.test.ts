@@ -7,7 +7,7 @@ import { createImageIngestion } from "../../src/core/document/media.ts";
 import { deepFreeze } from "../../src/core/document/freeze.ts";
 import { jsdomParser } from "../adapters/richtext/jsdom.mjs";
 import { countingIds } from "../core/migrate-ports.ts";
-import { idsIn, liveOf, planOf, rowsOf, viewOf } from "./plan-views.ts";
+import { idsIn, docOf as liveOf, planOf, rowsOf, docOf as viewOf } from "./plan-views.ts";
 
 const stamps: StampPorts = {
   clock: { nowIso: function () { return "2026-10-30T10:00:00.000Z"; } },

@@ -1,11 +1,14 @@
 "use strict";
 
-import * as policy from "./history-policy.ts";
+import {
+  HISTORY_OLDER_KEY, HISTORY_OLDER_TTL_MS, HISTORY_PER_DOC, HISTORY_SNAP_ID_RE, historyClip, historyOlderExpired,
+  historyStampAfter, historyUtf8Length, planHistoryEviction, sanitizeHistoryMeta
+} from "./history-policy.ts";
 import { DOC_ID_RE } from "./doc-id-policy.ts";
 import { createHistoryRoom, errorCode, isNoRoom, textsSize } from "./history-room.ts";
 import type { HistoryRoomResult } from "./history-room.ts";
 
-type HistoryStoreMeta = NonNullable<ReturnType<typeof policy.sanitizeHistoryMeta>>;
+type HistoryStoreMeta = NonNullable<ReturnType<typeof sanitizeHistoryMeta>>;
 type HistoryStoreEntry = HistoryStoreMeta & { sha: string };
 type HistoryStorePublicMeta = HistoryStoreMeta & { docId: string };
 type HistoryStoreFields = Record<string, unknown>;
@@ -58,17 +61,6 @@ type HistoryMemoryOptions<E extends object> = {
   readOnly?: boolean; extend?: (access: HistoryMemoryAccess) => E;
 };
 type HistoryMemoryBackend = SharedHistoryBackend & { persistent: boolean; readOnly: boolean };
-
-const HISTORY_OLDER_KEY = policy.HISTORY_OLDER_KEY;
-const HISTORY_OLDER_TTL_MS = policy.HISTORY_OLDER_TTL_MS;
-const HISTORY_PER_DOC = policy.HISTORY_PER_DOC;
-const HISTORY_SNAP_ID_RE = policy.HISTORY_SNAP_ID_RE;
-const historyClip = policy.historyClip;
-const historyOlderExpired = policy.historyOlderExpired;
-const historyStampAfter = policy.historyStampAfter;
-const historyUtf8Length = policy.historyUtf8Length;
-const planHistoryEviction = policy.planHistoryEviction;
-const sanitizeHistoryMeta = policy.sanitizeHistoryMeta;
 
 function noop() {}
 

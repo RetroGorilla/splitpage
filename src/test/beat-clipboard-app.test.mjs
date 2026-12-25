@@ -3,6 +3,7 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 import { saveChanges } from "../bootstrap/wiring/save-owners.ts";
+import { watch } from "./_cell-dom.mjs";
 
 window.Element.prototype.scrollBy = function () {};
 window.Element.prototype.scrollIntoView = function () {};
@@ -76,12 +77,6 @@ function clipboardWith(data) {
 function copiedBeats(rowIds) {
   const out = buildBeatPayload(currentDocument(), rowIds);
   return clipboardWith({ [BEATS_MIME]: out.json, "text/html": out.html, "text/plain": out.text });
-}
-
-function watch() {
-  const seen = [];
-  const stop = liveSession().subscribe((c) => seen.push(c));
-  return { seen, stop };
 }
 
 function counters() {

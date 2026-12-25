@@ -12,7 +12,7 @@ import type { Marks, Run } from "../../src/core/text/runs.ts";
 import { deepFreeze } from "../../src/core/document/freeze.ts";
 import type { Frozen } from "../../src/core/document/freeze.ts";
 import { migratedThenSet } from "../core/migrate-ports.ts";
-import { harness, runConfined } from "./session-fakes.ts";
+import { harness, runConfined, rowOf, snapshot } from "./session-fakes.ts";
 
 const STAMP = "2026-10-07T12:00:00.000Z";
 const OLD = "2026-01-01T00:00:00.000Z";
@@ -83,17 +83,6 @@ function opened(reconcile?: () => number): ReturnType<typeof harness> {
   h.log.length = 0;
   h.published.length = 0;
   return h;
-}
-
-function rowOf(h: ReturnType<typeof harness>, rowId: string): Record<string, unknown> | null {
-  return h.session.read(function (doc) {
-    const row = doc && doc.rows.find(function (r) { return r.id === rowId; });
-    return row ? JSON.parse(JSON.stringify(row)) as Record<string, unknown> : null;
-  });
-}
-
-function snapshot(h: ReturnType<typeof harness>): string {
-  return h.session.read(function (doc) { return JSON.stringify(doc); });
 }
 
 function textChanges(rowId: string, field: string, runsMoved = false) {

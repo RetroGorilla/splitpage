@@ -71,19 +71,8 @@ async function fixture(t: TestContext) {
   return { kit, run, state, scriptId, owner, guest, call, link, register, issue, reset, stored, forget, replaceToken };
 }
 
-async function enrolAccount(f: Awaited<ReturnType<typeof fixture>>, displayName: string) {
-  const created = await f.run.owner("accounts", { method: "POST", body: JSON.stringify({ displayName }) });
-  const { accountId } = await created.json() as { accountId: string };
-  const minted = await f.run.owner(`accounts/${accountId}/enrolments`, { method: "POST" });
-  const { code } = await minted.json() as { code: string };
-  const enrolled = await f.run.owner("accounts/enrol", { method: "POST", headers: { Origin: ORIGIN }, body: JSON.stringify({ code }) }, null);
-  const { token } = await enrolled.json() as { token: string };
-  f.kit.redact(code, token);
-  return { accountId, token };
-}
-
 async function accountEditor(f: Awaited<ReturnType<typeof fixture>>, level: "editor" | "viewer"): Promise<string> {
-  const { accountId, token } = await enrolAccount(f, level);
+  const { accountId, token } = await f.run.enrol(level);
   assert.equal((await f.call("/sharing-people", "PATCH", f.owner.token, ["member", accountId, level])).status, 200);
   const exchanged = await f.call("/account-credential", "POST", token, {});
   assert.equal(exchanged.status, 201);
@@ -192,7 +181,7 @@ test("a 22-character link token works at every relay entry point, and the relay 
   const open = await f.call("/password-exchange", "POST", SHORT_TOKEN, { password: null });
   assert.deepEqual([open.status, await open.json()], [200, { token: SHORT_TOKEN }]);
 
-  const account = await enrolAccount(f, "guest account");
+  const account = await f.run.enrol("guest account");
   const exchange = (proof: string) => f.call("/account-credential", "POST", account.token, { proof });
   const exchanged = await exchange(SHORT_TOKEN);
   assert.equal(exchanged.status, 201);

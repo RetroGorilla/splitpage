@@ -153,9 +153,6 @@ import { nativeEditorActive, nativeEditorRecords } from "./shared-session.ts";
 import { connectWriter, stepWriterHistory } from "./writer.ts";
 import { mountSceneHeaders } from "./scene-headers.ts";
 import { sceneView } from "./editor-owners.ts";
-import { timingMarks } from "../../../shared/timing-marks.ts";
-
-declare const SPLITPAGE_TEST_HOOKS: boolean | undefined;
 
 function inactiveWriter(): void {}
 function skipWriterUndo(): boolean { return false; }
@@ -594,13 +591,6 @@ export function onRootInput(e: RootInput, insertion?: TextInsertion): void {
 }
 
 function afterScriptCellChange(cellEl: Element): void {
-  if (!((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn)) { refreshScriptCell(cellEl); return; }
-  if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:cell-refresh:start");
-  try { refreshScriptCell(cellEl); }
-  finally { if ((typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) && timingMarks.marksOn) performance.mark("measure:cell-refresh:end"); }
-}
-
-function refreshScriptCell(cellEl: Element): void {
   keepCaretInView(cellEl);
   scheduleProductionRefresh();
   scheduleBrollRefresh();

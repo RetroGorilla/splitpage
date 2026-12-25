@@ -12,7 +12,7 @@ import { findOrAddPerson, registerProductionTag } from "../features/tags/product
 import { armRemoveTag, openProductionPanel, saveTagRename } from "../features/tags/panels.ts";
 import { closeCommentComposer, toggleResolve } from "../features/comments/comments.ts";
 import { moveGallerySlot, removeGallerySlot } from "../core/document/gallery.ts";
-import { tagKey } from "../core/document/tags.ts";
+import { registryKey } from "../core/document/tags.ts";
 import { toastHost, warnings, clearWarnings, SOURCE, shape, brollOpen, twice, post, $, typeIn, FIRE, B1, NOOPS, noopOnce, tidyStandalone } from "./_standalone-records.mjs";
 
 for (const noop of NOOPS) test("C7 record no-op: " + noop.name + ", native and standalone alike, with nothing written and no warning", async () => {
@@ -59,8 +59,8 @@ test("C7 record standalone: the record, picture and comment callers read no shar
   toggleResolve("C1");
   post("Bob");
   openProductionPanel();
-  assert.equal(saveTagRename(tagKey("gear", "Drone"), "Crane"), tagKey("gear", "Crane"));
-  twice(armRemoveTag, tagKey("prop", "Mug"));
+  assert.equal(saveTagRename(registryKey("gear", "Drone"), "Crane"), registryKey("gear", "Crane"));
+  twice(armRemoveTag, registryKey("prop", "Mug"));
   brollOpen("b1"); typeIn(`#broll-panel .broll-prop-input${B1}`, "Rope", [4, 4]); FIRE.enter($(`#broll-panel .broll-prop-input${B1}`));
   assert.deepEqual([$(`#broll-panel .broll-prop-input${B1}`).value, document.activeElement === $(`#broll-panel .broll-prop-input${B1}`)], ["", true]);
   document.activeElement.blur();

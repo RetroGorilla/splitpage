@@ -15,8 +15,6 @@ import { openDocument } from "../../../../src/bootstrap/wiring/transition-owners
 import { openBoxes } from "../../../../src/bootstrap/wiring/save-owners.ts";
 import { toggleFileMenu } from "../../../../src/bootstrap/wiring/file-menu-controls.ts";
 import { exportDocumentOf } from "../../../../src/bootstrap/wiring/export-capture.ts";
-import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
-import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/shared-session.ts";
 import { buildSplitpageFile } from "../../../../src/adapters/formats/project-file.ts";
 import { createMemoryBackend, has, setBackend } from "../../../../src/adapters/storage/02c-blobs.ts";
 import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/native/browser-local-store.ts";
@@ -26,13 +24,11 @@ import { sharedHistoryHttp } from "../../../../src/adapters/collab/native/versio
 import { prepareNativeHistoryRestore } from "../../../../src/adapters/collab/native/restore.ts";
 import type { HistoryWorkerReply } from "../../../../src/adapters/collab/native/history-worker-entry.ts";
 import { seedSession, STORE_OPTIONS, typeAt } from "./local-store-fixture.ts";
+import { png } from "./helpers.ts";
 import { imageRecordOf } from "../../../../src/core/document/media.ts";
 import { eventResult } from "./indexeddb-fixture.ts";
 import { serverHarness } from "./server-harness.ts";
-
-const png = Uint8Array.from(Buffer.from(
-  "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z7cAAAAASUVORK5CYII=", "base64"
-));
+import { sharedHook } from "./shared-hook.ts";
 
 function click(selector: string) {
   const button = document.querySelector<HTMLButtonElement>(selector);
@@ -89,10 +85,7 @@ test("shared history reads and compares relay versions, saves copies and enforce
     configurable: true, get(this: HTMLElement) { return this.parentElement; }
   });
   setBackend({ ...createMemoryBackend(), persistent: true });
-  const hook = (window as unknown as { __sharedTest: {
-    enterRetained: (entry: RetainedSharedScript) => Promise<SharedSwitchOutcome>;
-    leave: () => Promise<SharedSwitchOutcome>;
-  } }).__sharedTest;
+  const hook = sharedHook();
   const kit = serverHarness(t);
   let requestedPicture = false;
   const releasePicture = eventResult<undefined>();
@@ -366,12 +359,7 @@ test("shared history reads and compares relay versions, saves copies and enforce
   click("#history-close");
   assert.deepEqual(await hook.leave(), { ok: true });
   assert.equal(banner?.hidden, true);
-  const issued = await run.owner(`scripts/${scriptId}/invitations`, {
-    method: "POST", body: JSON.stringify({ role: "viewer", label: "Screening" })
-  });
-  assert.equal(issued.status, 201);
-  const { token: viewerToken } = await issued.json() as { token: string };
-  kit.redact(viewerToken);
+  const { token: viewerToken } = await run.inviteViewer(scriptId);
   const editorCopy = await createBrowserNativeLocalStore().open("history-viewer/" + scriptId, { ...STORE_OPTIONS, noticeJournal: true });
   assert.equal(editorCopy.kind, "opened");
   try {

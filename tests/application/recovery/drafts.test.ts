@@ -17,7 +17,8 @@ import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration, pngDataUrl } from "../../core/migrate-ports.ts";
 import { once } from "node:events";
 import { Worker } from "node:worker_threads";
-import { deferred, fireDue, harness, mount, restoreVersion, settle } from "./drafts-harness.ts";
+import { startDrafts as mount } from "../../../src/application/recovery/drafts.ts";
+import { RESTORE_DOC_ID, deferred, fireDue, harness, restoreVersion, settle } from "./drafts-harness.ts";
 import type { HeldWrite, TakenWire, Timer } from "./drafts-harness.ts";
 
 for (const stage of ["capture", "write"] as const) {
@@ -202,10 +203,7 @@ test("a change is captured after the idle wait and written as the same desktop d
   try {
     drafts.noteChange();
     assert.deepEqual(h.timers.filter((t) => t.live).map((t) => t.ms).sort((a, b) => a - b), [1500, 5000]);
-    const idle = h.timers.find((t) => t.live && t.ms === 1500);
-    assert.ok(idle);
-    idle.live = false;
-    idle.run();
+    fireIdle(h.timers);
     await settle();
     assert.equal(h.timers.some((t) => t.live), false, "the idle capture cancels the maximum wait");
     assert.equal(h.written.length, 1);
@@ -524,9 +522,7 @@ test("each start owns its own writer state, timing and counts, and an old mount'
 for (const answer of ["merged", "refused"] as const) {
   test("a file draft whose merge is " + answer + (answer === "refused" ? " for a reason stays kept for the next launch" : " reports merged and marks the written-out state"), async () => {
     const h = harness();
-    const docId = "d0123456789abcdef0123456789abcdef";
-    const version = (title: string) => migrateRows({ title, docId, rows: [] }, fakeMigration().ports);
-    const disk = version("Disk");
+    const disk = restoreVersion("Disk");
     const asked: unknown[] = [];
     const ports: DraftsPorts = {
       ...h.ports,
@@ -549,8 +545,8 @@ for (const answer of ["merged", "refused"] as const) {
       const outcome = await drafts.applyTaken({
         header: { origin: { kind: "file" }, docIdWrittenOut: true },
         file: { id: "f1", name: "pilot.splitpage" },
-        stateJson: JSON.stringify(version("Mine")),
-        baseJson: JSON.stringify(version("Base"))
+        stateJson: JSON.stringify(restoreVersion("Mine")),
+        baseJson: JSON.stringify(restoreVersion("Base"))
       });
       assert.deepEqual(asked, [true]);
       assert.equal(outcome, answer === "refused" ? "kept" : "merged");
@@ -565,8 +561,6 @@ for (const answer of ["merged", "refused"] as const) {
 
 function undoPointWorld(meanwhile: (h: ReturnType<typeof harness>) => void = () => {}) {
   const h = harness();
-  const docId = "d0123456789abcdef0123456789abcdef";
-  const version = (title: string) => migrateRows({ title, docId, rows: [] }, fakeMigration().ports);
   const calls: string[] = [];
   const stored = deferred<unknown>();
   let owned = true;
@@ -574,12 +568,12 @@ function undoPointWorld(meanwhile: (h: ReturnType<typeof harness>) => void = () 
     ...h.ports,
     files: {
       handle: () => ({ getFile: () => Promise.resolve({ name: "pilot.splitpage" }) }),
-      parse: () => Promise.resolve({ state: version("Disk"), kind: "splitpage", docIdEmbedded: true })
+      parse: () => Promise.resolve({ state: restoreVersion("Disk"), kind: "splitpage", docIdEmbedded: true })
     },
     history: {
       keep: (label, doc) => {
         calls.push("keep:" + label + ":" + String((doc as { title?: string } | null | undefined)?.title));
-        return label === "Before merging your unsaved changes" ? { id: "s1", docId, done: stored.promise } : null;
+        return label === "Before merging your unsaved changes" ? { id: "s1", docId: RESTORE_DOC_ID, done: stored.promise } : null;
       }
     },
     documents: { open: () => { calls.push("open"); return Promise.resolve(true); } },
@@ -598,8 +592,8 @@ function undoPointWorld(meanwhile: (h: ReturnType<typeof harness>) => void = () 
   const taken = {
     header: { origin: { kind: "file" }, docIdWrittenOut: true },
     file: { id: "f1", name: "pilot.splitpage" },
-    stateJson: JSON.stringify(version("Mine")),
-    baseJson: JSON.stringify(version("Base"))
+    stateJson: JSON.stringify(restoreVersion("Mine")),
+    baseJson: JSON.stringify(restoreVersion("Base"))
   };
   return {
     h, calls, ports, taken,
@@ -700,14 +694,12 @@ test("a shared session takes no draft, and a draft already taken is kept for the
 
 test("a file draft whose session becomes shared while the file is read opens nothing, merges nothing and says nothing", async () => {
   const h = harness();
-  const docId = "d0123456789abcdef0123456789abcdef";
-  const version = (title: string) => migrateRows({ title, docId, rows: [] }, fakeMigration().ports);
   const calls: string[] = [];
   const ports: DraftsPorts = {
     ...h.ports,
     files: {
       handle: () => ({ getFile: () => { h.state.mode = "shared"; return Promise.resolve({ name: "pilot.splitpage" }); } }),
-      parse: () => { calls.push("parse"); return Promise.resolve({ state: version("Disk"), kind: "splitpage", docIdEmbedded: true }); }
+      parse: () => { calls.push("parse"); return Promise.resolve({ state: restoreVersion("Disk"), kind: "splitpage", docIdEmbedded: true }); }
     },
     documents: { open: () => { calls.push("open"); return Promise.resolve(true); } },
     recovery: { ...h.ports.recovery, applyStashedWork: () => { calls.push("merge"); return Promise.reject(new Error("merge")); } }
@@ -717,8 +709,8 @@ test("a file draft whose session becomes shared while the file is read opens not
     const outcome = await drafts.applyTaken({
       header: { origin: { kind: "file" }, docIdWrittenOut: true },
       file: { id: "f1", name: "pilot.splitpage" },
-      stateJson: JSON.stringify(version("Mine")),
-      baseJson: JSON.stringify(version("Base"))
+      stateJson: JSON.stringify(restoreVersion("Mine")),
+      baseJson: JSON.stringify(restoreVersion("Base"))
     });
     assert.equal(outcome, "kept");
     assert.deepEqual(calls, ["parse"]);

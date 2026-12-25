@@ -8,14 +8,13 @@ import { createSessionCapabilities } from "../../../src/application/session/capa
 import type { TagPanelPorts } from "../../../src/features/tags/ports.ts";
 import { createProductionSelection } from "../../../src/application/editing/production-selection.ts";
 import { createDeleteConfirm } from "../../../src/application/editing/delete-confirm.ts";
-import { createProductionIndex } from "../../../src/application/production/production-index.ts";
 import { deepFreeze } from "../../../src/core/document/freeze.ts";
 import { migrateRows } from "../../../src/core/migrate.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
-import { fakeDocument, fakeEdits, fakeNotices, fakeScreen, fakeSharedCommands, fakeStandaloneRecords } from "../fakes.ts";
+import { fakeNotices, fakeScreen, fakeStandaloneRecords } from "../fakes.ts";
 import { tagPanelActions } from "../../../src/features/tags/actions.ts";
 import { TAG_STATUSES } from "../../../src/core/production/looks.ts";
-import { tagKey } from "../../../src/core/document/tags.ts";
+import { registryKey } from "../../../src/core/document/tags.ts";
 import { changeSet } from "../../../src/application/session/change-set.ts";
 import { prepContext } from "../../../src/features/tags/outline.ts";
 import { tagStatusLampHtml } from "../../../src/features/common/tag-status.ts";
@@ -26,6 +25,7 @@ import { fakeReplica, sharedHarness } from "../../application/session/shared-ses
 import { RECORD_CHANGED, RECORD_REFUSED } from "../../../src/application/commands/shared-records.ts";
 import type { RegistryEditor } from "../../../src/application/commands/registry-editor.ts";
 import type { Run } from "../../../src/core/text/runs.ts";
+import { tagPanelFixture } from "./panel-ports.ts";
 
 const win = jsdomWindow() as unknown as Window & typeof globalThis;
 const realm = globalThis as unknown as Record<string, unknown>;
@@ -37,9 +37,7 @@ function fixture(cat = "prop", migration = fakeMigration()) {
     '<div id="production-panel" hidden></div><div id="gear-panel" hidden></div>' +
     '<div class="tag-entity"><div><button id="menu-button" class="tag-menu-btn" aria-expanded="false"></button>' +
     '<div class="tag-menu" hidden><button class="tag-menu-item">Pick</button></div></div></div>';
-  const doc = migrateRows({ schema: 2, rows: [], productionTags: [{ id: "t_hat", cat, name: "Hat" }] }, migration.ports);
-  const document = fakeDocument(doc);
-  const edits = fakeEdits();
+  const base = tagPanelFixture(win, { id: "t_hat", cat, name: "Hat" }, migration);
   const calls: string[] = [];
   let renaming: string | null = null;
   let addingPerson: string | null = null;
@@ -54,12 +52,7 @@ function fixture(cat = "prop", migration = fakeMigration()) {
   const selection = createProductionSelection(timers);
   const prep = createProductionPrepState();
   const ports: TagPanelPorts = {
-    sharedCommands: fakeSharedCommands(),
-    preferences: { panelGrouping: () => null },
-    changes: { onChange: () => () => {} },
-    focus: { lastRow: () => null },
-    beats: { setFilmed: () => {}, reveal: () => {} },
-    footage: { entries: () => [], open: () => {} },
+    ...base.ports,
     view: {
       prep: () => prep,
       gearGroupBy: () => "flat", productionGroupBy: () => "cat",
@@ -69,30 +62,13 @@ function fixture(cat = "prop", migration = fakeMigration()) {
       tagAddingPersonKey: () => addingPerson, tagRenamingKey: () => renaming,
       tagExpandedKey: () => expanded, setTagExpanded: (key) => { expanded = key; }
     },
-    document: document.document,
-    lifetime: document.lifetime,
-    edits: edits.edits,
-    shared: fakeStandaloneRecords(),
-    production: createProductionIndex(migration.ports.readers, deepFreeze),
-    text: {
-      productionReaders: migration.ports.readers,
-      cellOf: () => deepFreeze([]),
-      scriptCellOf: () => deepFreeze([]),
-      inertBody: (html) => { const body = win.document.createElement("div"); body.innerHTML = String(html ?? ""); return body; },
-      retagBody: (body) => body.innerHTML,
-      sanitizeHtml: (html) => String(html ?? "")
-    },
     deletion,
     selection,
     shotHiding: { reveal: (id) => { calls.push(id); } },
     panels: { open: (id) => { calls.push(id); } },
-    personColors: { personColor: () => "blue" },
-    undo: { undo: () => {}, last: () => null, breakCoalescing: () => { calls.push("undo"); } },
-    notices: fakeNotices().notices,
-    ids: migration.ids,
-    bulkTag: () => ({ hits: 0, inTags: 0, skipped: 0 })
+    undo: { undo: () => {}, last: () => null, breakCoalescing: () => { calls.push("undo"); } }
   };
-  return { ports, calls, edits, doc, document, pending, deletion, selection };
+  return { ports, calls, edits: base.edits, doc: base.doc, document: base.document, pending, deletion, selection };
 }
 
 test("rule 88: bulk tagging from Production refuses once before scanning, editing or standalone undo", () => {
@@ -106,7 +82,7 @@ test("rule 88: bulk tagging from Production refuses once before scanning, editin
   });
   try {
     const before = replica.port.project();
-    tagAllMentions(tagKey("prop", "Hat"));
+    tagAllMentions(registryKey("prop", "Hat"));
     assert.deepEqual(notices.shown.map(item => [item.message, item.kind]), [["This is not available in a shared session yet.", "warn"]]);
     assert.deepEqual(replica.port.project(), before);
     assert.deepEqual([h.calls, h.edits.ran, shared.undo], [[], [], []]);
@@ -137,7 +113,7 @@ function renameFixture(rows: readonly (readonly Run[])[], tags: readonly { cat: 
     shared: { ...fakeStandaloneRecords(), native: () => native }
   };
   const mounted = startTagPanels(ports);
-  const keyOf = (cat: string, name: string) => tagKey(cat, name);
+  const keyOf = (cat: string, name: string) => registryKey(cat, name);
   return { doc, notices, ran, mounted, keyOf, prep: ports.view.prep, shown: () => notices.shown.map(item => [item.message, item.kind]) };
 }
 
@@ -483,9 +459,9 @@ test("Scene prep rename moves the open detail to the item's new key", () => {
     const open = h.ports.view.prep().current().notes;
     assert.ok(open);
     h.edits.answer({ kind: "applied", generation: 1, changes: changeSet({}) });
-    assert.equal(saveTagRename(item.key, "Cap"), tagKey("prop", "Cap"));
+    assert.equal(saveTagRename(item.key, "Cap"), registryKey("prop", "Cap"));
     const [container] = JSON.parse(open) as [string];
-    assert.equal(h.ports.view.prep().current().notes, prepContext(container, tagKey("prop", "Cap")));
+    assert.equal(h.ports.view.prep().current().notes, prepContext(container, registryKey("prop", "Cap")));
   } finally { h.mounted.dispose(); }
 });
 
