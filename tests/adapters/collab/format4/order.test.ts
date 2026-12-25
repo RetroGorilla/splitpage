@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as f from "../../../../src/adapters/collab/format4/index.ts";
-import { pair, seed, sync } from "./fixtures.ts";
+import { assignVisual, pair, seed, sync } from "./fixtures.ts";
 
 for (const client of [1, 2]) {
   for (const moved of [false, true]) {
@@ -34,7 +34,7 @@ for (const client of [1, 2]) {
             expected.splice(1, 1);
             expected.push("X:efg");
           } else if (action === "prefix") {
-            assert(f.assignVisual(a, "Y", 0, 1, "shot", () => "Z"));
+            assert(assignVisual(a, "Y", 0, 1, "shot", () => "Z"));
             expected.splice(2, 1, "Z:h", "Y:i");
           } else {
             const before = action.endsWith("X") ? "X" : "Y";

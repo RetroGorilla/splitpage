@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { test } from "node:test";
 import * as Y from "yjs";
 import * as f from "../../../../src/adapters/collab/format4/index.ts";
-import { beats, seed, pair, sync } from "./fixtures.ts";
+import { assignVisual, beats, pair, seed, sync } from "./fixtures.ts";
 import { size, delta, locate, range, plain } from "../../../../src/adapters/collab/format4/strand-spans.ts";
 for (const client of [1, 2]) {
   test("dual Undo leaves editable spans and join collapses both markers, client " + client, () => {
@@ -35,7 +35,7 @@ for (const client of [1, 2]) {
   for (const id of ["A", "B"])
     test("prefix cut races offset zero on " + id + " client " + client, () => {
       const [a, b] = pair(seed(), client);
-      assert(f.assignVisual(a, id, 0, 2, "shot", () => "X"));
+      assert(assignVisual(a, id, 0, 2, "shot", () => "X"));
       assert(f.insertText(b, id, 0, "HELLO"));
       assert.deepEqual(
         sync(a, b).map((r) => r.audioText),
