@@ -13,6 +13,7 @@ function createQuitFiles(app: Pick<App, "on" | "quit" | "relaunch" | "isPackaged
   let wait: "none" | "waiting" | "over" = "none";
   let handed: string[] | null = null;
   let checking: { mayStop: () => boolean } | null = null;
+  let secondStart: (() => void) | null = null;
 
   // why: a check that was called off may still wait for a drive when the next quit starts one of its own
   function startCheck(mayStop: () => boolean) {
@@ -49,19 +50,28 @@ function createQuitFiles(app: Pick<App, "on" | "quit" | "relaunch" | "isPackaged
 
   function onSecondInstance(open: SecondInstance): void {
     app.on("second-instance", (event, argv, cwd) => {
-      if (wait === "none") { open(event, argv, cwd); return; }
+      if (wait === "none" && !secondStart) { open(event, argv, cwd); return; }
       // why: the windows are gone, so what a second start hands over is opened by the app started after this one
       const asked = argv.slice(app.isPackaged ? 1 : 2).filter((arg) => !arg.startsWith("-"));
       handed = (handed ?? []).concat(asked.map((arg) => /^[a-z][a-z0-9+.-]+:/i.test(arg) ? arg : path.resolve(cwd, arg)));
+      secondStart?.();
     });
   }
 
+  function takeSecondStart(then: () => void): void {
+    secondStart = then;
+  }
+
   function relaunch(updating: boolean): void {
-    if (handed && !updating) app.relaunch({ args: process.argv.slice(1, app.isPackaged ? 1 : 2).concat(handed) });
+    if (handed && !updating) {
+      // why: the program an AppImage runs is inside a mount that goes away with this process
+      const image = app.isPackaged ? process.env.APPIMAGE : undefined;
+      app.relaunch({ args: process.argv.slice(1, app.isPackaged ? 1 : 2).concat(handed), ...(image ? { execPath: image } : {}) });
+    }
     handed = null;
   }
 
-  return { hold, onSecondInstance, relaunch, startCheck, callOffCheck, checking: () => !!checking, waiting: () => wait === "waiting" };
+  return { hold, onSecondInstance, takeSecondStart, relaunch, startCheck, callOffCheck, checking: () => !!checking, waiting: () => wait === "waiting" };
 }
 
 export type { createQuitFiles };

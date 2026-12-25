@@ -194,7 +194,7 @@ export interface DesktopCloseQuitDependencies extends Pick<DesktopMainCommon, "t
   destroyTabView: (id: string | undefined) => void;
   closeAsked?: (tabIds: readonly string[]) => void;
   closeCancelled?: (tabIds: readonly string[]) => void;
-  startInstallerNow: (event: { preventDefault: () => void }) => DesktopIpcResult<"splitpage:update-install">;
+  startInstallerNow: (event: { preventDefault: () => void }, onSecondStart: (then: () => void) => void) => DesktopIpcResult<"splitpage:update-install">;
   prompterShare: DesktopTestModeIpcDependencies["prompterShare"];
   voiceHelper: () => Pick<ReturnType<DesktopTestModeIpcDependencies["voiceHelperInstance"]>, "stopAll"> | null;
   bundleCopies: () => Pick<ReturnType<typeof createBundleJobs>, "abortAll" | "busy" | "idle"> | null;
