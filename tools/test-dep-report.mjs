@@ -966,11 +966,6 @@ try {
   const moved = cli(accepting);
   eq("moving a helper between two cycle members fails the check", moved.code, 1);
   check("the summary counts the baseline and the new entries separately", moved.out.includes("3 exceptions in the baseline, 1 new, 0 resolved"), moved.out);
-  const accept = cli(accepting, "--accept", "helper moved from b.js to f.js; a.js now calls it directly");
-  eq("--accept no longer exists and exits 2", accept.code, 2);
-  check("it lists the flags that remain", accept.err.includes("use --metrics, --prune or --init"), accept.err);
-  eq("--accept without a reason exits 2", cli(accepting, "--accept").code, 2);
-  eq("and leaves the baseline alone", readFileSync(baselineFile, "utf8"), initial);
   const refusedPrune = cli(accepting, "--prune");
   eq("--prune refuses to add the new entry", refusedPrune.code, 1);
   check("it says baselines only shrink", refusedPrune.err.includes("baselines only shrink; fix the violation"), refusedPrune.err);

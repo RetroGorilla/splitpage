@@ -79,7 +79,6 @@ export async function runOwnerCommand(
     }
     path = "/api/purge";
     method = "POST";
-    headers["Content-Type"] = "application/json";
   } else if (command === "issue") {
     const [id, role, label, ...extra] = rest;
     if (!validId(id) || (role !== "owner" && role !== "guest" && role !== "viewer") || !label?.trim() || extra.length) throw new Error(usage);
@@ -87,7 +86,6 @@ export async function runOwnerCommand(
     issuedRole = role;
     path = `/api/scripts/${id}/invitations`;
     method = "POST";
-    headers["Content-Type"] = "application/json";
     body = JSON.stringify({ role, label: label.trim() });
   } else if (command === "list" || command === "reset" || command === "revoke" || command === "delete") {
     const [id, ...extra] = rest;

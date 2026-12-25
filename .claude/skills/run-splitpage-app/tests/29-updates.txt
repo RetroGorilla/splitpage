@@ -40,10 +40,10 @@ expect window.__updateTest.bar().text.indexOf('Unzip') >= 0
 expect window.__updateTest.bar().buttonHidden == false
 expect window.__updateTest.bar().buttonLabel == Open release page
 
-# `pending` is what the staged-and-waiting bar used to be driven by. The
-# launcher writes it as null now and always (start.mjs, writeStatus), and a
-# stale one left in an old update-status.json must not bring back a "restart
-# to finish installing it" line about an install that can no longer happen.
+# `pending` is what the staged-and-waiting bar used to be driven by. Nothing
+# writes it now, and a stale one left in an old update-status.json must not
+# bring back a "restart to finish installing it" line about an install that can
+# no longer happen.
 eval window.__updateTest.applyStatus({ version: "2.0.0", latest: "2.1.0", updateAvailable: true, checking: false, pending: { to: "2.1.0" } })
 expect window.__updateTest.bar().text.indexOf('restart') < 0
 expect window.__updateTest.bar().buttonLabel == Open release page

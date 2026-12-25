@@ -194,8 +194,8 @@ the build produced and fails the build on a mismatch (docs/RELEASING.md §2).
 | Setting | Why |
 | --- | --- |
 | `useZip: true` with `differentialPackage: false` | The app payload ships as a ZIP rather than a 7z archive. Differential packaging has to be off for that, because it forces 7z back on whatever `useZip` says: app-builder-lib's `NsisTarget.js` picks the format from `!isBuildDifferentialAware && options.useZip` (line 78 in electron-builder 26.15.3). See the 7z note below. |
-| `menuCategory: Splitpage` | Puts the main Start Menu shortcut in the same `Splitpage` subfolder where `installer.nsh`'s `customInstall` macro creates the "Splitpage (shared session)" shortcut. Otherwise the main shortcut lands loose at the Start Menu root, next to a `Splitpage` folder holding only the second shortcut, which is easy to miss or take for a duplicate. |
-| `include: build/installer.nsh` | The installer's own macros: removing a Splitpage 1.0 install first (`customInit`), the shared-session shortcut (`customInstall`, `customUnInstall`), and the check for a running app that never force-closes one showing an unsaved-changes question (`customCheckAppRunning`, #198). |
+| `menuCategory: Splitpage` | Puts the main Start Menu shortcut in a `Splitpage` subfolder. |
+| `include: build/installer.nsh` | The installer's own macros: removing a Splitpage 1.0 install first (`customInit`), deleting the old "Splitpage (shared session)" shortcut (`customInstall`, `customUnInstall`), and the check for a running app that never force-closes one showing an unsaved-changes question (`customCheckAppRunning`, #198). |
 
 Why 7z is a problem: 7-Zip applies an architecture-specific BCJ filter to
 executables. The differential path builds the archive non-solid (`dictSize` 1,

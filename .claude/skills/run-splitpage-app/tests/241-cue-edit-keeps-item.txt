@@ -26,7 +26,6 @@ press  piano
 sleep 1500
 press  intro
 sleep 1500
-eval names()
 expect names() == slow piano intro/needed
 expect document.getElementById('production-badge').hidden && document.getElementById('post-badge').textContent == 1
 
@@ -45,7 +44,6 @@ press s
 sleep 300
 eval document.activeElement.blur()
 sleep 1500
-eval names()
 expect names() == slow piano intros/have
 expect document.querySelectorAll('#production-list .tag-entity.is-orphaned').length === 0
 expect document.getElementById('production-badge').hidden && document.getElementById('post-badge').textContent == 1
@@ -54,7 +52,6 @@ expect document.getElementById('production-badge').hidden && document.getElement
 caret #rows .row:nth-of-type(2) .audio-cell .cell-editable
 key ctrl KeyZ
 sleep 1500
-eval names()
 expect names() == slow piano intro/have
 
 # --- two more cues in the cell; one deleted, the next edited, in one go (#282)
@@ -70,7 +67,6 @@ sleep 1500
 key Enter
 press Music: theme
 sleep 1500
-eval names()
 expect names() == door slam/needed | slow piano intro/have | theme/needed
 eval pill('door slam')
 sleep 300
@@ -83,7 +79,6 @@ eval (function(){ var cell = document.querySelector('#rows .row:nth-of-type(2) .
 sleep 300
 eval document.activeElement.blur()
 sleep 1500
-eval names()
 expect document.querySelectorAll('#rows .row:nth-of-type(2) .audio-cell .audio-cue').length === 2
 expect names() == door slam/sourcing | slow piano intro/have | themes/have
 expect Array.from(document.querySelectorAll('#production-list .tag-entity.is-orphaned .tag-entity-name')).map(function(e){ return e.textContent; }).sort().join() == door slam
@@ -113,7 +108,6 @@ eval (function(){ var cell = document.querySelector('#rows .row:nth-of-type(2) .
 sleep 300
 eval document.activeElement.blur()
 sleep 1500
-eval names()
 expect document.querySelectorAll('#rows .row:nth-of-type(2) .audio-cell .audio-cue').length === 4
 expect names() == door slam/sourcing | gate creak/sourcing | slow piano intro/have | themes/have | tunes/have | wind/needed
 expect Array.from(document.querySelectorAll('#production-list .tag-entity.is-orphaned .tag-entity-name')).map(function(e){ return e.textContent; }).sort().join() == door slam,gate creak

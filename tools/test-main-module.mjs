@@ -1,5 +1,5 @@
 import { spawnSync } from "node:child_process";
-import { mkdtempSync, mkdirSync, copyFileSync, readdirSync, symlinkSync, unlinkSync, writeFileSync, rmSync, existsSync } from "node:fs";
+import { mkdtempSync, mkdirSync, copyFileSync, readdirSync, symlinkSync, unlinkSync, writeFileSync, rmSync } from "node:fs";
 import { join } from "node:path";
 import { tmpdir } from "node:os";
 import { pathToFileURL } from "node:url";
@@ -70,21 +70,17 @@ if (problem && process.platform === "win32" && !process.env.CI) {
   console.log("\nisMain():\n");
 
   const helper = join(REPO, "tools", "main-module.mjs");
-  if (!existsSync(helper)) {
-    check("tools/main-module.mjs exists", false, helper);
-  } else {
-    const fixture = join(work, "fixture");
-    mkdirSync(fixture);
-    const url = JSON.stringify(pathToFileURL(helper).href);
-    writeFileSync(join(fixture, "lib.mjs"), `import { isMain } from ${url};\nconsole.log("lib:" + isMain(import.meta.url));\n`);
-    writeFileSync(join(fixture, "main.mjs"), `import { isMain } from ${url};\nimport "./lib.mjs";\nconsole.log("main:" + isMain(import.meta.url));\n`);
-    const linkedFixture = join(work, "linked-fixture");
-    const fixtureProblem = link(fixture, linkedFixture);
-    eq("run directly, the entry is main and its import is not", node(work, [join(fixture, "main.mjs")]).out.split(/\r?\n/).filter(Boolean), ["lib:false", "main:true"]);
-    if (fixtureProblem) check("the fixture can be linked", false, fixtureProblem);
-    else eq("run through a linked folder, the same", node(work, [join(linkedFixture, "main.mjs")]).out.split(/\r?\n/).filter(Boolean), ["lib:false", "main:true"]);
-    eq("a relative entry path through the link is main", node(work, [join("linked-fixture", "main.mjs")]).out.split(/\r?\n/).filter(Boolean), ["lib:false", "main:true"]);
-  }
+  const fixture = join(work, "fixture");
+  mkdirSync(fixture);
+  const url = JSON.stringify(pathToFileURL(helper).href);
+  writeFileSync(join(fixture, "lib.mjs"), `import { isMain } from ${url};\nconsole.log("lib:" + isMain(import.meta.url));\n`);
+  writeFileSync(join(fixture, "main.mjs"), `import { isMain } from ${url};\nimport "./lib.mjs";\nconsole.log("main:" + isMain(import.meta.url));\n`);
+  const linkedFixture = join(work, "linked-fixture");
+  const fixtureProblem = link(fixture, linkedFixture);
+  eq("run directly, the entry is main and its import is not", node(work, [join(fixture, "main.mjs")]).out.split(/\r?\n/).filter(Boolean), ["lib:false", "main:true"]);
+  if (fixtureProblem) check("the fixture can be linked", false, fixtureProblem);
+  else eq("run through a linked folder, the same", node(work, [join(linkedFixture, "main.mjs")]).out.split(/\r?\n/).filter(Boolean), ["lib:false", "main:true"]);
+  eq("a relative entry path through the link is main", node(work, [join("linked-fixture", "main.mjs")]).out.split(/\r?\n/).filter(Boolean), ["lib:false", "main:true"]);
 
   console.log("\nevery tool runs when started through a linked folder:\n");
 
