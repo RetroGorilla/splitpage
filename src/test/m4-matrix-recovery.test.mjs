@@ -697,11 +697,7 @@ bothEditors("K2", "a desktop draft write that lands after the tab navigated is r
   const store = createDraftStore({ dir: dir, fs: require("node:fs"), fsp: require("node:fs/promises"), path: require("node:path"), crypto: require("node:crypto"), appVersion: "test", testHooks: { writeDelayMs: 120 } });
   const TAB = "0123456789abcdef0123456789abcdef";
   const fake = window.__desktopTest.makeFakeBackend();
-  fake.writeDraft = (p) => store.write(TAB, {
-    title: p.title, docId: p.docId, docIdWrittenOut: p.docIdWrittenOut, schema: p.schema, editSeq: p.editSeq,
-    origin: { kind: p.originKind, filePath: null, fileName: null, fileKind: null, importName: null, baseLastModified: null, baseSize: null, server: null },
-    placement: null
-  }, p.stateJson, p.baseJson === undefined ? null : p.baseJson, p.seq);
+  fake.writeDraft = (p) => store.write(TAB, storeHeader(p), p.stateJson, p.baseJson === undefined ? null : p.baseJson, p.seq);
   window.__desktopTest.setBackend(fake);
   try {
     useDocument(script("Navigated"));

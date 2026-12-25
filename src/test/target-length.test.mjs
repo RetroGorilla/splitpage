@@ -5,7 +5,6 @@ import "./_project-file-services-started.mjs";
 import "./_preferences-started.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { targetClock } from "../core/production/timing.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { mergeStates } from "../bootstrap/wiring/document-merge.ts";
@@ -18,17 +17,11 @@ import { invertSteps } from "../core/text/steps.ts";
 import { applyMarkdownProject, buildMarkdownProject, buildSplitpageFile, parseMarkdownProject } from "../adapters/formats/project-file.ts";
 import { exportDocumentOf } from "../bootstrap/wiring/export-capture.ts";
 import { parseSplitpageFile } from "../adapters/formats/splitpage-file.ts";
-import { loadTestDocument } from "./_document.mjs";
+import { withState } from "./_document.mjs";
 
 initTags();
 
 const clone = (v) => JSON.parse(JSON.stringify(v));
-
-function withState(s, fn) {
-  const was = currentDocument();
-  loadTestDocument(s);
-  try { return fn(s); } finally { loadTestDocument(was); }
-}
 
 function doc(extra) {
   return migrateRows(Object.assign({

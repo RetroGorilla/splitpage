@@ -35,17 +35,11 @@ import { zipRead } from "../adapters/formats/zip.ts";
 import { buildDocx, buildNarrationText } from "../adapters/formats/docx.ts";
 import { audioDirectionsHtml } from "../adapters/formats/audio-import.ts";
 import { prompterBeatHtml, trimPrompterCell } from "../features/prompter/prompter.ts";
-import { loadTestDocument } from "./_document.mjs";
+import { withState } from "./_document.mjs";
 
 const T = (text, marks) => ({ text, marks: marks || {} });
 const C = (text, marks) => ({ text, marks: Object.assign({ cue: true }, marks || {}) });
 const CUE = (inner) => `<span class="audio-cue">${inner}</span>`;
-
-function withState(s, fn) {
-  const was = currentDocument();
-  loadTestDocument(s);
-  try { return fn(s); } finally { loadTestDocument(was); }
-}
 
 function cueDoc() {
   return migrateRows({ schema: 2, title: "Cues", wordsPerMinute: 150, rows: [

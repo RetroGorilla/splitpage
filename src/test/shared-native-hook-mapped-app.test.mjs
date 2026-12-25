@@ -3,6 +3,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { decodeStateVector, encodeStateAsUpdate, encodeStateVector } from "yjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { trackGlobalListeners } from "./_global-listener-inventory.mjs";
 import { adoptReplacement, currentDocument, runCommand } from "../bootstrap/wiring/session-owner.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
@@ -23,33 +24,10 @@ window.Element.prototype.scrollBy = () => {};
 window.Element.prototype.scrollIntoView = () => {};
 localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
 
-const registrations = new Map();
-const events = window.EventTarget.prototype;
-const add = events.addEventListener, remove = events.removeEventListener;
-const inventory = () => [...registrations].flatMap(([slot, listeners]) => listeners.size ? [[slot, listeners.size]] : []).sort();
-function observeListener(target, type, listener, options, adding) {
-  if ((target !== window && target !== document) || !listener) return;
-  const capture = typeof options === "boolean" ? options : Boolean(options?.capture);
-  const slot = JSON.stringify([target === window ? "window" : "document", type, capture]);
-  if (!registrations.has(slot)) registrations.set(slot, new Set());
-  if (adding) registrations.get(slot).add(listener);
-  else registrations.get(slot).delete(listener);
-}
-events.addEventListener = function (type, listener, options) {
-  observeListener(this, type, listener, options, true);
-  return add.call(this, type, listener, options);
-};
-events.removeEventListener = function (type, listener, options) {
-  observeListener(this, type, listener, options, false);
-  return remove.call(this, type, listener, options);
-};
+const inventory = trackGlobalListeners();
 
 await bootApp();
-after(() => {
-  closeApp();
-  events.addEventListener = add;
-  events.removeEventListener = remove;
-});
+after(closeApp);
 
 const hook = () => window.__sharedTest;
 const rows = doc => doc.rows.map(row => [row.id, row.audioText, row.visualText ?? ""]);

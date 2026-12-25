@@ -1,4 +1,5 @@
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { rng, tagSpan as span } from "./_stored-cells.mjs";
 import { text as portText } from "../bootstrap/wiring/ports/text.ts";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
@@ -44,10 +45,6 @@ test("B-roll locations follow a location rename and merge in one undo step each"
   const merged = await renamedOnce("location", "Old harbour", "pier");
   assert.deepEqual(merged.done.shots.map(shot => shot.location), ["Pier", "Beach"]);
 });
-
-function span(cat, name, inner) {
-  return '<span class="tag-anchor" data-tag-cat="' + cat + '" data-tag-name="' + name + '" contenteditable="false">' + inner + "</span>";
-}
 
 const VIDEO = '<a class="video-embed-card" href="https://youtu.be/abc" contenteditable="false">Watch</a>';
 
@@ -457,11 +454,6 @@ test("a cell holding a video card keeps the card through the rewrite and its und
   assert.match(held().rows[0].audioText, /video-embed-card/);
   assert.deepEqual(mentions("prop", "Cup"), ["Cup"]);
 });
-
-function rng(seed) {
-  let s = seed >>> 0;
-  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-}
 
 const ITEMS = [
   ["prop", "mug"], ["prop", "Blue mug"], ["prop", "kettle"], ["gear", "Drone"], ["cast", "Maya"], ["cast", "Tom"],
