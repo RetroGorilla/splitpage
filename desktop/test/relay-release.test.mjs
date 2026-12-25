@@ -19,6 +19,12 @@ const read = file => readFileSync(file, "utf8");
 const stageBuild = (...args) => execFileSync(process.execPath, [join(desktop, "stage.mjs"), ...args], { encoding: "utf8" });
 const { createSessionRestore } = createRequire(import.meta.url)("../session-restore.ts");
 
+test("main gates Recent and both desktop restore paths on the collaboration setting", () => {
+  const main = read(join(desktop, "main.ts"));
+  assert.match(main, /createRecents\(\{[^}]*shared: COLLAB_UI && sharedScriptKey\s*\}\)/);
+  assert.match(main, /createSessionRestore\(\{[^}]*restoreShared: COLLAB_UI,\s*canRestoreShared: source => COLLAB_UI && !!retainedSharedScript\(source\)/);
+});
+
 test("main accepts a loopback relay address only when the build setting allows the test relay", () => {
   const main = read(join(desktop, "main.ts"));
   assert.match(main, /const TEST_RELAY = COLLAB_UI && COLLABORATION_SETTING\?\.testRelay === true;/);

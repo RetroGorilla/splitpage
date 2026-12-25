@@ -132,6 +132,7 @@ test("a pick the search hides is counted as not shown in the bar, and the bulk a
   click(h.list.querySelector('[data-select-key="gear drone"]'));
   h.shell.query = "drone";
   assert.equal(bulkCount(h, items), "2 selected, 1 not shown");
+  assert.deepEqual([...h.bulkHost.querySelectorAll("[data-bulk]")].map(button => button.textContent), ["Mark Have it", "Needed", "Done"]);
   assert.deepEqual(rowKeys(h.list), [tagKey("gear", "Drone")]);
   click(h.bulkHost.querySelector('[data-bulk="have"]'));
   assert.deepEqual(h.calls.at(-1), ["status-of", ["prop hat", "gear drone"], "have"]);
