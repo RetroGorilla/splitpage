@@ -5,6 +5,7 @@ type ExportSummary = { ok: boolean; images: number; missingBlobs: string[]; trun
 type ImportSummary = { ok: boolean; history: HistoryImport | null; blobs: HistoryImport["blobs"] | null; prefs: string[]; legacy: number | null; toast: string; warning: string | null };
 type DataError = Error & { code: string; secretKey?: string | null | undefined; canExportRest?: boolean };
 import type { AppDataPorts } from "./ports.ts";
+import { isPlainObject } from "../../core/document/plain-object.ts";
 import { LEGACY_SNAPSHOTS_KEY } from "../../application/recovery/legacy-snapshots.ts";
 import { settingsAppData } from "../../application/preferences/preferences.ts";
 import type { PreferenceName, PrompterFlag } from "../../application/preferences/preferences.ts";
@@ -62,7 +63,7 @@ async function buildAppDataBundle(allowOmissions = false) {
     const history = await ports.history.exportAll({ allowOmissions });
     if (!history || !Array.isArray(history.docs) || !Array.isArray(history.older)) throw new Error("Invalid history export");
     if (history.omittedSnapshots && !history.older.length && !history.docs.some(function (doc) {
-      return appDataIsPlainObject(doc) && Array.isArray(doc.snapshots) && doc.snapshots.length;
+      return isPlainObject(doc) && Array.isArray(doc.snapshots) && doc.snapshots.length;
     })) throw new Error("No readable history could be exported");
     bundle.history = history;
     bundle.blobs = history.blobs || {};
@@ -199,14 +200,10 @@ function appDataError(code: string, message: string) {
   return e;
 }
 
-function appDataIsPlainObject(v: unknown): v is Record<string, unknown> {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
 function appDataNormalizeHistory(h: unknown) {
-  if (!appDataIsPlainObject(h)) return null;
+  if (!isPlainObject(h)) return null;
   return {
-    docs: (Array.isArray(h.docs) ? h.docs : []).filter(appDataIsPlainObject).map(function (d) {
+    docs: (Array.isArray(h.docs) ? h.docs : []).filter(isPlainObject).map(function (d) {
       return {
         docId: d.docId,
         title: typeof d.title === "string" ? d.title : "",
@@ -220,20 +217,20 @@ function appDataNormalizeHistory(h: unknown) {
 }
 
 function appDataNormalizeBlobs(b: unknown) {
-  if (!appDataIsPlainObject(b)) return null;
+  if (!isPlainObject(b)) return null;
   const out: Record<string, unknown> = {};
   Object.keys(b).forEach(function (k) {
     if (k === "__proto__") return;
-    out[k] = appDataIsPlainObject(b[k]) ? b[k] : null;
+    out[k] = isPlainObject(b[k]) ? b[k] : null;
   });
   return out;
 }
 
 function appDataNormalizePrefs(p: unknown) {
-  if (!appDataIsPlainObject(p)) return {};
+  if (!isPlainObject(p)) return {};
   function str(v: unknown) { return typeof v === "string" ? v : null; }
   const out: Record<string, string | Record<string, unknown> | null> = {
-    onboarding: appDataIsPlainObject(p.onboarding) ? p.onboarding : null,
+    onboarding: isPlainObject(p.onboarding) ? p.onboarding : null,
     tourDone: str(p.tourDone),
     commentAuthor: str(p.commentAuthor),
     commentsSort: str(p.commentsSort),
@@ -257,7 +254,7 @@ function parseAppDataBundle(text: unknown) {
   try { raw = JSON.parse(text); } catch (e) {
     throw appDataError("not-json", "That file isn't Splitpage app data (it isn't valid JSON).");
   }
-  if (!appDataIsPlainObject(raw) || raw.format !== APPDATA_FORMAT ||
+  if (!isPlainObject(raw) || raw.format !== APPDATA_FORMAT ||
       typeof raw.version !== "number" || !isFinite(raw.version) || raw.version < 1) {
     throw appDataError("wrong-format", "That file isn't a Splitpage app data export.");
   }
@@ -297,7 +294,7 @@ function appDataMergePrefs(prefs: Parameters<AppDataPorts["preferences"]["appDat
       ports.commentSorting.choose(ports.preferences.commentsSort());
     }
     if (written.indexOf("writerSize") !== -1) ports.writer.setSize(ports.writer.size(), false);
-    appDataApplyPrefs(written, appDataIsPlainObject(prefs) ? prefs : {});
+    appDataApplyPrefs(written, isPlainObject(prefs) ? prefs : {});
   } catch (e) {}
   return written;
 }

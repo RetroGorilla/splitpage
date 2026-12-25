@@ -259,13 +259,9 @@ test("owner commands initialize, issue, list, revoke and delete a shared script"
       hostname: "127.0.0.1", port: ownerPort, path: "/api/scripts", method: "POST",
       headers: { ...create.headers, Authorization: `Bearer ${secret}`, "Content-Length": String(RELAY_MAX_PAYLOAD_BYTES + 1) },
       signal: t.signal
-    }, async response => {
-      try {
-        response.resume();
-        resolve({ status: response.statusCode, connection: response.headers.connection });
-      } catch (error) {
-        reject(error);
-      }
+    }, response => {
+      response.resume();
+      resolve({ status: response.statusCode, connection: response.headers.connection });
     });
     upload.on("error", reject);
     upload.flushHeaders();

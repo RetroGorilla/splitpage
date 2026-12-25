@@ -1,4 +1,4 @@
-import { isRuledTagCategory, tagKey } from "../../core/document/tags.ts";
+import { isRuledTagCategory, registryKey } from "../../core/document/tags.ts";
 import { occurrenceNameEdit } from "../../core/production/tag-rename.ts";
 import { registryEntryOf } from "../../core/production/records.ts";
 import { deleteRange, insertCell, sliceCell } from "../../core/text/edits.ts";
@@ -62,9 +62,9 @@ export function openOccurrenceDraft(ports: PlainTagPorts, cell: HTMLElement, tag
   const offset = domToPos(cell, tag, 0);
   const original = row[field];
   const before = ports.text.fromHtml(tag.innerHTML);
-  const key = tagKey(cat, name);
+  const key = registryKey(cat, name);
   const ordinal = [...cell.querySelectorAll<HTMLElement>(".tag-anchor")]
-    .filter(t => t.dataset.tagCat && tagKey(t.dataset.tagCat, t.dataset.tagName) === key).indexOf(tag);
+    .filter(t => t.dataset.tagCat && registryKey(t.dataset.tagCat, t.dataset.tagName) === key).indexOf(tag);
   const hadMedia = !!tag.querySelector(MEDIA);
   const stack: string[] = [];
   let inRuled = false;

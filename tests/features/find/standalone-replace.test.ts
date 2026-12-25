@@ -6,7 +6,7 @@ import { rewriteCellsCommand } from "../../../src/application/commands/document-
 import { findQueryChanged, mountFindEvents, startFind } from "../../../src/features/find/find.ts";
 import type { CommonDocumentSession } from "../../../src/application/session/document-session.ts";
 import { harness } from "../../application/session-fakes.ts";
-import { bufferStamps } from "../../collab/buffer-readers.ts";
+import type { StampPorts } from "../../../src/application/session/ports.ts";
 import { fakeFindSelection, fakeNotices } from "../fakes.ts";
 
 const FIND_AT = "2026-11-14T10:00:00.000Z";
@@ -15,6 +15,10 @@ const BAR = '<div id="findbar"><input id="find-input"><input id="replace-input">
 
 interface Reading { readonly read: CommonDocumentSession["read"]; readonly run: CommonDocumentSession["run"]; readonly subscribe: CommonDocumentSession["subscribe"] }
 type Notices = ReturnType<typeof fakeNotices>;
+
+function bufferStamps(name: string, at: () => string = () => "2026-11-12T10:00:00.000Z"): StampPorts {
+  return { clock: { nowIso: at }, editor: { name: () => name } };
+}
 
 function source(cell: string, visual = false): Record<string, unknown> {
   return { schema: 2, docId: "d00000000000000000000000000000000", title: "",

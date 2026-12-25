@@ -8,23 +8,10 @@ import { createBrowserRelayAccount } from "../../../../src/adapters/collab/nativ
 import { collaborationSnapshot } from "../../../../src/bootstrap/wiring/collaboration-owner.ts";
 import { setCellSelection } from "../../../../src/features/common/cell-selection.ts";
 import { sharedSaveStatus } from "../../../../src/application/save/status.ts";
-import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
-import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/shared-session.ts";
+import { finishStartup, sharedHook as hook } from "./shared-hook.ts";
 import { eventResult, idbResult } from "./indexeddb-fixture.ts";
 import { DB_NAME } from "./local-store-fixture.ts";
 import { ORIGIN, serverHarness } from "./server-harness.ts";
-
-function hook() {
-  return (window as unknown as { __sharedTest: {
-    enterRetained: (entry: RetainedSharedScript) => Promise<SharedSwitchOutcome>;
-    leave: () => SharedSwitchOutcome | Promise<SharedSwitchOutcome>;
-  } }).__sharedTest;
-}
-
-async function finishStartup() {
-  const { localFilesOwner } = await import("../../../../src/bootstrap/wiring/local-files.ts");
-  await localFilesOwner().tryResumeLastProject();
-}
 
 function waiter(t: TestContext, timeout: number) {
   return async function waitFor(check: () => boolean | undefined, message: string) {

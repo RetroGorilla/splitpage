@@ -84,10 +84,6 @@ function kindOf(name) {
   return name.split("-")[0];
 }
 
-export function updatingGoldens(kind) {
-  return goldenUpdating(kind);
-}
-
 export function freezeClockAndRandom(seed) {
   const RealDate = globalThis.Date;
   class FixedDate extends RealDate {

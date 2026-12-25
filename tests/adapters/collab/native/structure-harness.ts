@@ -22,14 +22,12 @@ export function structureScript(rows: Record<string, string>, visuals: Record<st
   });
 }
 
-export function undoOf(script: NativeScript): TestNativeUndo { return testNativeUndo(script); }
-
 export interface Copies { readonly net: ScriptNet; readonly all: NativeScript[]; readonly undo: TestNativeUndo[] }
 
 export function copiesOf(source: ValidatedDocument, clients: readonly number[] = [2, 3]): Copies {
   const seed = convertedScript(source, 1), all = clients.map(client => joinedScript(seed, client));
   seed.close();
-  return { net: new ScriptNet(all), all, undo: all.map(undoOf) };
+  return { net: new ScriptNet(all), all, undo: all.map(testNativeUndo) };
 }
 
 export function caret(script: NativeScript, beat: string, at: number): NativeTextRange {

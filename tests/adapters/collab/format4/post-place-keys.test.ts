@@ -8,6 +8,7 @@ import { tagPlaceName } from "../../../../src/core/document/tags.ts";
 import { projection, tagStack } from "../../../../src/core/text/runs.ts";
 import { cells } from "../native/helpers.ts";
 import { seed, written } from "../native/restore-harness.ts";
+import { openLive } from "./fixtures.ts";
 
 after(() => { dom.window.close(); });
 
@@ -72,19 +73,14 @@ function item(session: Session, name: string) {
 function race(details: Details, run: (left: Session, right: Session, settle: () => void) => void): void {
   for (const [one, two] of [[4, 9], [9, 4]] as const) {
     const state = source(details);
-    const open = (bytes: Uint8Array, client: number) => {
-      const session = openFormat4LiveSession({ kind: "state", state: bytes }, { actor: "Ann", sanitize: value => String(value), noticeJournal: true });
-      session.ydoc.clientID = client;
-      return session;
-    };
-    const left = open(state, one), right = open(state, two);
+    const left = openLive(state, one), right = openLive(state, two);
     try {
       run(left, right, () => {
         const a = left.encodeState(), b = right.encodeState();
         Y.applyUpdate(left.ydoc, b, "peer");
         Y.applyUpdate(right.ydoc, a, "peer");
         assert.deepEqual(right.document(), left.document(), "copies agree");
-        const late = open(left.encodeState(), 77);
+        const late = openLive(left.encodeState(), 77);
         try { assert.deepEqual(late.document(), left.document(), "a later join agrees"); } finally { late.close(); }
       });
     } finally { left.close(); right.close(); }
@@ -285,12 +281,7 @@ test("when two people split a repeat that already had a key of its own, one pers
     const old = tagPlaceName("vfx", OLD, "copy " + String(turn));
     const label = WORDS.replace(`"${OLD}"`, `"${old}"`);
     const state = upgradeNativeToFormat4(seedDocument(old, label));
-    const open = (client: number) => {
-      const session = openFormat4LiveSession({ kind: "state", state }, { actor: "Ann", sanitize: value => String(value), noticeJournal: true });
-      session.ydoc.clientID = client;
-      return session;
-    };
-    const left = open(turn % 2 ? 9 : 4), right = open(turn % 2 ? 4 : 9);
+    const left = openLive(state, turn % 2 ? 9 : 4), right = openLive(state, turn % 2 ? 4 : 9);
     try {
       const place = { ...at("A"), name: old };
       written(left.commands.changeRegistry({ kind: "updatePlaces", places: [place], tags: [], fields: { notes: "left" } }));

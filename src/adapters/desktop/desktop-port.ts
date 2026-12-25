@@ -175,12 +175,6 @@ export function desktopPort(): DesktopPort | null {
   return current;
 }
 
-export const revealPath: DesktopPort["revealPath"] = (storedPath) =>
-  current?.revealPath?.(storedPath) ?? Promise.resolve({ ok: false, code: "UNAVAILABLE" });
-
-export const pickAssetPath: DesktopPort["pickAssetPath"] = () =>
-  current?.pickAssetPath?.() ?? Promise.resolve(null);
-
 export function runningOnDesktop(): boolean {
   return current !== null;
 }

@@ -14,6 +14,7 @@ import type { NativeReplicaInvoke } from "../../../../shared/native-replica.d.ts
 import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
 import { desktopTestCipher, replicasAt } from "./desktop-local-store-fixture.ts";
 import { seedSession } from "./local-store-fixture.ts";
+import { finishStartup } from "./shared-hook.ts";
 
 const require = createRequire(import.meta.url);
 const { createSharedFileCopies }: { createSharedFileCopies: typeof CreateFileCopies } = require("../../../../desktop/shared-file-copy.ts");
@@ -30,11 +31,6 @@ before(async () => {
 });
 
 after(() => { Reflect.deleteProperty(globalThis, "SPLITPAGE_COLLAB_UI"); closeApp(); });
-
-async function finishStartup() {
-  const { localFilesOwner } = await import("../../../../src/bootstrap/wiring/local-files.ts");
-  await localFilesOwner().tryResumeLastProject();
-}
 
 async function harness(directory: string, failure: "changed" | "unavailable" | "missing", choice: "retry" | "new" | "continue" | "cancel",
   departure: "leave" | "stop", secondCheck = false, noteFails = false) {

@@ -1,6 +1,5 @@
 import type { HistoryIdbInspectionAccess } from "./03c-history-idb.ts";
-import type { HistoryIndex, HistoryIndexRecord } from "./history-backend-types.ts";
-import type { createMemoryHistoryBackend } from "../../../shared/history-store.ts";
+import type { createMemoryHistoryBackend, SharedHistoryBucket, SharedHistoryIndex } from "../../../shared/history-store.ts";
 
 type HistoryMemoryInspectionAccess = Parameters<NonNullable<NonNullable<Parameters<typeof createMemoryHistoryBackend>[0]>["extend"]>>[0];
 
@@ -14,9 +13,9 @@ export function historyMemoryInspection(access: HistoryMemoryInspectionAccess) {
       Object.keys(access.bodies).forEach((sha) => { bodies[sha] = access.bodies[sha] as string; });
       return { index: access.clone(Object.assign({}, access.index)), bodies };
     },
-    seed: (index: HistoryIndex, bodies: Record<string, string>) => {
-      access.index = Object.create(null) as HistoryIndex;
-      Object.keys(index || {}).forEach((bucket) => { access.index[bucket] = access.freeze(access.clone(index[bucket] as HistoryIndexRecord)); });
+    seed: (index: SharedHistoryIndex, bodies: Record<string, string>) => {
+      access.index = Object.create(null) as SharedHistoryIndex;
+      Object.keys(index || {}).forEach((bucket) => { access.index[bucket] = access.freeze(access.clone(index[bucket] as SharedHistoryBucket)); });
       access.bodies = Object.create(null) as Record<string, string>;
       Object.keys(bodies || {}).forEach((sha) => { access.bodies[sha] = bodies[sha] as string; });
     }
@@ -45,7 +44,7 @@ export function historyIdbInspection(access: HistoryIdbInspectionAccess) {
     inspect: function () {
       return peek([INDEX_STORE, BODY_STORE], function (t) {
         return Promise.all([idbReq(t.objectStore(INDEX_STORE).getAll()), idbReq(t.objectStore(BODY_STORE).getAll())]).then(function (res) {
-          const index: HistoryIndex = {}, bodies: Record<string, string> = {};
+          const index: SharedHistoryIndex = {}, bodies: Record<string, string> = {};
           (res[0] as IdbHistoryRow[]).forEach(function (row) { index[row.bucket] = recordOf(row); });
           (res[1] as { sha: string; stateJson: string }[]).forEach(function (row) { bodies[row.sha] = row.stateJson; });
           return { index: index, bodies: bodies };
@@ -59,14 +58,14 @@ export function historyIdbInspection(access: HistoryIdbInspectionAccess) {
         });
       });
     },
-    seed: function (idx: HistoryIndex, bods: Record<string, string>) {
+    seed: function (idx: SharedHistoryIndex, bods: Record<string, string>) {
       return enqueue(function () {
         return transaction([INDEX_STORE, BODY_STORE], "readwrite").then(function (t) {
           return runIn(t, function () {
             const index = t.objectStore(INDEX_STORE), bodies = t.objectStore(BODY_STORE);
             return Promise.all([idbReq(index.clear()), idbReq(bodies.clear())]).then(function () {
               const reqs: Promise<unknown>[] = [];
-              Object.keys(idx || {}).forEach(function (b) { reqs.push(idbReq(index.put(rowOf(b, idx[b] as HistoryIndexRecord)))); });
+              Object.keys(idx || {}).forEach(function (b) { reqs.push(idbReq(index.put(rowOf(b, idx[b] as SharedHistoryBucket)))); });
               Object.keys(bods || {}).forEach(function (sha) { reqs.push(idbReq(bodies.put({ sha: sha, stateJson: bods[sha] }))); });
               return Promise.all(reqs);
             });
