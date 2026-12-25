@@ -22,19 +22,6 @@ function sha256(value: string | Uint8Array): string {
   return createHash("sha256").update(value).digest("hex");
 }
 
-function decodeCreation(data: unknown, address: string, deployment: string | null,
-  isScriptToken: typeof LinkPassword.isScriptToken): ShareScriptCreation {
-  if (!data || typeof data !== "object" || !deployment || !ID.test(deployment)) return { kind: "failed" };
-  const { scriptId, owner, guest, passwordRequired } = data as {
-    scriptId?: string; owner?: { token?: string }; guest?: { token?: string }; passwordRequired?: unknown
-  };
-  if (typeof scriptId !== "string" || !ID.test(scriptId)) return { kind: "failed" };
-  if (owner === undefined && guest === undefined) return { kind: "already-used" };
-  if (!isScriptToken(owner?.token) || !isScriptToken(guest?.token)) return { kind: "failed" };
-  return { kind: "created", address, deployment, scriptId, owner: owner.token, guest: guest.token,
-    ...(passwordRequired === true && { passwordRequired }) };
-}
-
 async function invitationToken(response: Response, isScriptToken: typeof LinkPassword.isScriptToken): Promise<string> {
   const data = await response.json() as { token?: unknown } | null;
   if (!isScriptToken(data?.token)) throw new Error("Invalid relay invitation.");
@@ -346,8 +333,7 @@ function createShareCreations(userData: string, owner: ReturnType<typeof createR
         return { kind: response.status === 413 ? "too-large" : "failed" };
       }
       let created: ShareScriptCreation;
-      try { created = decodeCreation(await response.json(), address, response.headers.get("Splitpage-Deployment"),
-        owner.passwordPolicy.isScriptToken); }
+      try { created = owner.passwordPolicy.decodeCreation(await response.json(), address, response.headers.get("Splitpage-Deployment")); }
       catch { return { kind: "unreachable" }; }
       if (created.kind === "created") {
         if (!!created.passwordRequired !== (password !== undefined)) {
