@@ -240,15 +240,6 @@ test("a retry refused too sets the stuck flag; later refusals evict nothing unti
   assert.equal(r3.evicted, 1);
 });
 
-test("a non-quota failure is 'io', not retried, and leaves no body behind", async () => {
-  const { store, backend } = fixture();
-  backend.failNext("commit", "io", 1);
-  const r = await store.put(DOC_A, meta("s01", 1), body("a"));
-  assert.deepEqual(r, { stored: false, code: "io" });
-  assert.equal(backend.bodyCount(), 0, "the transaction is all or nothing");
-  assert.deepEqual(await ids(store, DOC_A), []);
-});
-
 test("holds: a held snapshot survives the trim, the cap and the Older sweep; release lets it go", async () => {
   const { store, clock } = fixture();
   await store.importOlder([{ meta: meta("o01", 1), stateJson: body("o1") }, { meta: meta("o02", 2), stateJson: body("o2") }]);

@@ -87,4 +87,4 @@ storage writers and the restore paths, using the scan's `references` mode. A new
 caller fails the table and names its file.
 
 Two deliberate defects for this area are in `tests/collab/disable-list-mutants.json`,
-each listed in `tests/collab/mutants.md` with the test that fails.
+each originally listed in `tests/collab/mutants.md` (now in git history) with the test that fails.

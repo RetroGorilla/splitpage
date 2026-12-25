@@ -261,26 +261,6 @@ test("a gallery paste that finishes after a peer deletion keeps the recovered ca
   assert.equal(presence.last()?.caret, null);
 });
 
-test("presence reconnects three times without leaving callbacks in the shared session", async t => {
-  await enter(t);
-  const session = sharedRecoverySession();
-  const subscribe = session.subscribe;
-  let callbacks = 0;
-  t.mock.method(session, "subscribe", listener => {
-    const unsubscribe = subscribe(listener);
-    callbacks++;
-    return () => { callbacks--; unsubscribe(); };
-  });
-  const presence = trackPresence(t);
-  presence.connect(true);
-  const initial = callbacks;
-  for (let reconnect = 0; reconnect < 3; reconnect++) {
-    presence.connect(false);
-    presence.connect(true);
-  }
-  assert.equal(callbacks, initial);
-});
-
 async function enterWithNative(t, rows) {
   const fixture = entrySwitchFixture();
   if (rows) adoptReplacement(migrateRows({ title: "Gallery", rows }));

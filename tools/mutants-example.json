@@ -6,6 +6,6 @@
     { "label": "status-wraps", "file": "src/core/document/timing.ts", "find": "ROW_STATUS_IDS[(i + 1) % ROW_STATUS_IDS.length]", "replace": "ROW_STATUS_IDS[(i + 1) % (ROW_STATUS_IDS.length - 1)]" },
     { "label": "href-blocks-data", "file": "src/core/document/text-policy.ts", "find": "if (probe.indexOf(\"data:\") === 0) return null;", "replace": "" },
     { "label": "href-allows-vbscript", "file": "src/core/document/text-policy.ts", "find": " || probe.indexOf(\"vbscript:\") === 0", "replace": "" },
-    { "label": "scene-length-max", "file": "src/core/document/timing.ts", "find": "v > SCENE_LENGTH_MAX) return undefined", "replace": "v >= SCENE_LENGTH_MAX) return undefined" }
+    { "label": "scene-length-max", "file": "src/core/document/timing.ts", "find": "v > BEAT_LENGTH_MAX) return undefined", "replace": "v >= BEAT_LENGTH_MAX) return undefined" }
   ]
 }

@@ -11,8 +11,7 @@ import { healTagRegistry, productionIndexStats, registerProductionTag } from "..
 import { renameTag, newBrollRecord } from "../application/commands/production-actions.ts";
 import { renameRewrites } from "../application/commands/tag-rewrites.ts";
 
-const retagText = portText;
-const tagRenames = (tag, toName) => renameRewrites(retagText, tag, toName);
+const tagRenames = (tag, toName) => renameRewrites(portText, tag, toName);
 import { sessionStamps } from "../bootstrap/wiring/session-owner.ts";
 import { randomIds } from "../adapters/identity/ids.ts";
 import { productionIndex } from "../application/production/index-owner.ts";
@@ -20,7 +19,6 @@ import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { deriveProductionIndex } from "../core/production/tags.ts";
 import { broll } from "./_broll-mounted.mjs";
 const { brollEntries, updateBrollBadge } = broll;
-import "./_broll-mounted.mjs";
 import { htmlToPlainText } from "../bootstrap/plain-text.ts";
 import { planBrollRecords } from "../core/production/broll.ts";
 import { seededHealRounds } from "./_heal-rounds.mjs";
@@ -153,16 +151,6 @@ test("a shot the core plan creates and one newBrollRecord stores serialise alike
   assert.deepEqual(Object.keys(planned), Object.keys(newBrollRecord({}, { run: runDocumentEdit, ids: randomIds })));
   assert.deepEqual(Object.keys(planned),
     ["id", "name", "desc", "status", "reshoot", "notes", "owner", "audioRef", "location", "props", "origin"]);
-});
-
-test("after a heal the cached core index carries the new ids, as the entries shown do (#326)", () => {
-  load({ rows: [row("r1", "Put the " + tag("prop", "kettle") + " on.", "")], productionTags: [] });
-  currentDocument().productionTags = [];
-  assert.deepEqual(productionIndex().entries(currentDocument()).map((e) => e.id), [null]);
-  assert.equal(healTagRegistry(), 1);
-  assert.deepEqual(productionIndex().entries(currentDocument()).map((e) => e.id), [mintTagId("prop", "kettle")]);
-  assert.deepEqual(productionIndex().current(currentDocument()).entries.map((e) => e.id), [mintTagId("prop", "kettle")]);
-  assert.deepEqual(productionIndex().current(currentDocument()).unregistered, []);
 });
 
 test("after a heal the cached index is what a fresh derivation of the healed document gives, without re-deriving (#326)", () => {

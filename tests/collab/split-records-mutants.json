@@ -165,7 +165,7 @@
     {
       "label": "removing a shared tag with no mentions omits the zero-count notice",
       "tests": [
-        "src/test/shared-native-registries-app.test.mjs"
+        "src/test/shared-native-record-refusal-parity-app.test.mjs"
       ],
       "file": "src/features/tags/panels.ts",
       "find": "  if (!n) return 0;\n  const run = native.untagMentions([tag], []);",

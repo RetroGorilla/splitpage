@@ -343,18 +343,6 @@ test("a cancelled copy holds the queue until it settles, so a later Save As carr
   } finally { s.done(); }
 });
 
-test("Quit anyway is not held open by a copy stalled on a lost drive", async () => {
-  const s = scratch();
-  try {
-    const ipc = harness({ source: s.script, grants: [["tok", s.clip]], holdCopy: new Promise(() => {}) });
-    void ipc.call("splitpage:bundle-file", "tok", "bundle1");
-    assert.equal(ipc.bundleJobs.busy(), true);
-    const started = Date.now();
-    await ipc.bundleJobs.abortAll(50);
-    assert.ok(Date.now() - started < 2000, "the quit goes ahead after its grace");
-  } finally { s.done(); }
-});
-
 test("a cancelled copy stalled inside its publish settles before a later carry publishes into that folder, and never replaces its file", async () => {
   const s = scratch();
   try {

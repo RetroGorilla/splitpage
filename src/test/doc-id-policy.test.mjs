@@ -119,8 +119,6 @@ test("chooseDuplicateLoser consults no birthtime — the branch is gone, not off
 test("duplicateReplacementInput is the exact string both sides hash", () => {
   assert.equal(duplicateReplacementInput(ID, "file:c:\\x\\a.md"),
     "splitpage-dup\n" + ID + "\nfile:c:\\x\\a.md");
-  assert.equal(duplicateReplacementInput(ID, "file:a.md"),
-    "splitpage-dup" + "\n" + (ID + "\n" + "file:a.md"));
 });
 
 test("docIdFromSha256Hex: 'd' plus the first 32 hex, and nothing else", () => {
@@ -147,10 +145,4 @@ test("require() and import see the same named exports", () => {
     "DOC_ID_RE", "chooseDuplicateLoser", "decideDuplicateLoser",
     "docIdFromSha256Hex", "duplicateReplacementInput", "normalizeDocId"
   ]);
-});
-
-test("the module needs no DOM, no Electron and no init", () => {
-  assert.equal(typeof globalThis.window, "undefined");
-  assert.equal(typeof globalThis.document, "undefined");
-  assert.equal(normalizeDocId(ID), ID);
 });

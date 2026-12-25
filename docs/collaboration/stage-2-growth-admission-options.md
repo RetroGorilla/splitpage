@@ -175,7 +175,7 @@ Existing `tests/adapters/collab/document.test.ts` pins truncated/random bytes, z
 
 The reference prototype uses the native client's contiguous stored clock range and the decoded incoming struct ranges. It reads no projected document and creates no native copy. Looking up dependencies can be done without a document scan, but that fact does not establish a complete validator. No additional arbitrary-update validator with the present acceptance policy and a proven document-size-independent cost was found. A restricted operation envelope could validate application commands before emitting native updates, but that changes the wire protocol and is not measured here.
 
-Machine-readable [byte and decoded-struct probes](stage-2-growth-admission-options-bytes.json) and [five-round timing/heap data](stage-2-growth-admission-options-results.json) retain the underlying values. They contain no full binary workload checkpoint.
+The machine-readable byte and decoded-struct probes (`stage-2-growth-admission-options-bytes.json`, now in git history) and five-round timing/heap data (`stage-2-growth-admission-options-results.json`, now in git history) retained the underlying values and contained no full binary workload checkpoint.
 
 ## Admission measurements
 

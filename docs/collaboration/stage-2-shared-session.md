@@ -242,5 +242,5 @@ and the entries left to it in
 [Shared sessions, drafts and version history](stage-2-disabled-drafts-history.md#limits)
 and [Shared sessions, the script's folder and file bundles](stage-2-disabled-folders-bundles.md#limits).
 
-`tests/collab/shared-session-mutants.json` holds twenty-two, each listed in
-`tests/collab/mutants.md` with the test that fails.
+`tests/collab/shared-session-mutants.json` holds twenty-two, each originally listed in
+`tests/collab/mutants.md` (now in git history) with the test that fails.

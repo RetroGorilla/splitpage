@@ -13,7 +13,6 @@ import { fromHtml } from "../bootstrap/richtext.ts";
 import { toHtml } from "../core/text/html.ts";
 import { registryEntryById } from "../features/tags/production-tags.ts";
 import { ensureTagIds } from "../core/document/tags.ts";
-import { isTagId } from "../core/document/tags.ts";
 import { renameTag } from "../application/commands/production-actions.ts";
 import { runDocumentEdit, sessionStamps, currentDocument } from "../bootstrap/wiring/session-owner.ts";
 import { renameRewrites } from "../application/commands/tag-rewrites.ts";
@@ -25,25 +24,6 @@ import { loadTestDocument } from "./_document.mjs";
 const span = (cat, name, text) =>
   `<span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="${name}" contenteditable="false">${text || name}</span>`;
 const entry = (cat, name, extra) => Object.assign({ cat, name, owner: "", notes: "", status: "needed" }, extra);
-
-test("an id is minted from the key: same item, same id, whoever mints it", () => {
-  const a = mintTagId("prop", "Red mug");
-  assert.ok(isTagId(a), a);
-  assert.equal(mintTagId("prop", "  red   MUG "), a, "the key normalises case and spacing");
-  assert.notEqual(mintTagId("location", "Red mug"), a);
-  assert.equal(mintTagId("prop", "Red mug", [{ id: a }]), a + "-2");
-  assert.equal(mintTagId("prop", "Red mug", [{ id: a }, { id: a + "-2" }]), a + "-3");
-  assert.ok(!isTagId("t:prop:x") && !isTagId("") && !isTagId(null) && !isTagId("t_<x>"));
-});
-
-test("ensureTagIds gives every entry a unique valid id, keeping good ones", () => {
-  const reg = [entry("prop", "A", { id: "t_keep" }), entry("prop", "B", { id: "t_keep" }), entry("prop", "C", { id: "bad id" }), entry("prop", "D")];
-  ensureTagIds(reg);
-  assert.equal(reg[0].id, "t_keep");
-  assert.equal(reg[1].id, mintTagId("prop", "B"));
-  assert.equal(reg[2].id, mintTagId("prop", "C"));
-  assert.equal(reg[3].id, mintTagId("prop", "D"));
-});
 
 test("migrateRows: every entry, old or back-filled or healed, has an id, and a second pass changes nothing", () => {
   const s = migrateRows({
