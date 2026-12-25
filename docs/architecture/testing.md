@@ -86,13 +86,19 @@ The authoritative suite lists and conditions live in
 undo, export and Writer flows, not the full nightly suite set.
 
 The shard allocator sorts discovered files by the measured milliseconds in
-`tools/test-weights.json`, heaviest first, and puts each on the currently
-lightest shard. Ties use file path and shard number. Missing files use a one
-second estimate; stale table entries are ignored. A shard runs the files of every
-`node --test` group in one pool, three at a time on CI's four cores, so the
-estimate for them is the larger of the longest file and a third of their total.
-Desktop and tool scripts run after the pool, one at a time, and count in full.
-An unsharded run keeps one `node --test` run per group.
+`tools/test-weights.json`, heaviest first, and puts each on the shard that would
+finish soonest with it. Ties go to the shard with less total time, then the lower
+shard number. Missing files use a one second estimate; stale table entries are
+ignored. A shard runs the files of every `node --test` group in one pool, three at
+a time on CI's four cores. `node --test` starts them in path order, so the
+estimate plays that schedule out: a long file late in the alphabet gets fewer
+files ahead of it. Desktop and tool scripts run after the pool, one at a time, and
+count in full. An unsharded run keeps one `node --test` run per group.
+
+Three at a time is deliberate. On 25 December 2026 every shard ran at 3, 4, 5, 6
+and 8 on the hosted four-core runner: all passed, the ten shards took 2,200,
+2,154, 2,195, 2,248 and 2,349 s together, and each file slowed by about as much as
+was added, so the runner is already full at three.
 
 No shard can finish before its longest file. `open-boxes-app` took four minutes
 in one process, so `open-boxes-app-second-half.test.mjs` runs the cases

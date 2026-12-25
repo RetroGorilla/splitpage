@@ -116,18 +116,29 @@ const DEFAULT_WEIGHT = 1000;
 // why: node --test runs one file fewer at once than the CI machine has cores, which is four.
 const POOL_WORKERS = 3;
 
+function poolTime(entries) {
+  const workers = Array(POOL_WORKERS).fill(0);
+  for (const { weight } of entries) workers[workers.indexOf(Math.min(...workers))] += weight;
+  return Math.max(...workers);
+}
+
+// why: node --test starts files in path order, so a long file late in that order can outlast the shard's average load.
 export function assignShards(entries, total, weights = WEIGHTS) {
-  const shards = Array.from({ length: total }, () => ({ pool: { sum: 0, max: 0 }, scripts: 0, files: [] }));
+  const shards = Array.from({ length: total }, () => ({ pool: [], scripts: 0, load: 0, files: [] }));
   const files = entries.flatMap(({ group, files: paths }) => paths.map((file) => ({ group, file, weight: weights[file] > 0 ? weights[file] : DEFAULT_WEIGHT })));
   files.sort((a, b) => b.weight - a.weight || (a.file < b.file ? -1 : a.file > b.file ? 1 : 0));
-  const cost = ({ pool, scripts }) => Math.max(pool.max, pool.sum / POOL_WORKERS) + scripts;
-  for (const { group, file, weight } of files) {
-    const target = shards.reduce((best, candidate) => cost(candidate) < cost(best) ? candidate : best);
-    if (group.runner === "node-test") {
-      target.pool.sum += weight;
-      target.pool.max = Math.max(target.pool.max, weight);
-    } else target.scripts += weight;
-    target.files.push(file);
+  for (const entry of files) {
+    const pooled = entry.group.runner === "node-test";
+    const options = shards.map((shard) => {
+      const after = shard.pool.findIndex((other) => other.file > entry.file);
+      const pool = pooled ? shard.pool.toSpliced(after < 0 ? shard.pool.length : after, 0, entry) : shard.pool;
+      return { shard, pool, cost: poolTime(pool) + shard.scripts + (pooled ? 0 : entry.weight) };
+    });
+    const { shard, pool } = options.reduce((best, next) => next.cost < best.cost || (next.cost === best.cost && next.shard.load < best.shard.load) ? next : best);
+    shard.pool = pool;
+    if (!pooled) shard.scripts += entry.weight;
+    shard.load += entry.weight;
+    shard.files.push(entry.file);
   }
   return shards.map((s) => s.files.sort());
 }

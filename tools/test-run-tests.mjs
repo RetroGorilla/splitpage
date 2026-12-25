@@ -226,7 +226,12 @@ check("shards cannot hide partial coverage behind --only", Boolean(parseArgs(["-
   const sample = [{ group, files: ["a", "b", "c", "d"] }];
   eq("largest weights go to the lightest shard; missing weights use a default and stale entries are ignored", assignShards(sample, 2, { a: 8000, b: 7000, c: 3000, stale: 999999 }), [["a", "d"], ["b", "c"]]);
   const grouped = [{ group: { name: "parallel", runner: "node-test" }, files: ["a", "c"] }, { group, files: ["b", "d"] }];
-  eq("parallel files share a group load and scripts add sequential time", assignShards(grouped, 2, { a: 10000, b: 9000, c: 8000, d: 7000 }), [["a", "d"], ["b", "c"]]);
+  eq("parallel files share a group load and scripts add sequential time", assignShards(grouped, 2, { a: 10000, b: 9000, c: 8000, d: 7000 }), [["a", "c"], ["b", "d"]]);
+  const late = [{ group: { name: "parallel", runner: "node-test" }, files: ["c", "d1", "d2", "d3", "d4", "d5", "x"] }];
+  eq("a long file that starts last gets no third file ahead of it", assignShards(late, 2, { c: 10000, x: 10000, d1: 4000, d2: 4000, d3: 4000, d4: 4000, d5: 4000 }), [["c", "d1", "d3", "d5"], ["d2", "d4", "x"]]);
+  const unordered = tempRepo(work, { "a.test.mjs": passingFrontend.replace('"frontend"', '"first by path"'), "b.test.mjs": passingFrontend.replace('"frontend"', '"second by path"') });
+  const started = spawnSync(process.execPath, ["--test", "--test-concurrency=1", "--test-reporter=spec", "b.test.mjs", "a.test.mjs"], { cwd: unordered, encoding: "utf8" });
+  check("node --test starts files in path order, which the split relies on", started.status === 0 && started.stdout.includes("second by path") && started.stdout.indexOf("first by path") < started.stdout.indexOf("second by path"), started.stdout);
   const pools = ["one", "two"].map((name) => ({ name, set: "unit", runner: "node-test", matches: (p) => p.startsWith(`${name}/`), requiredWhen: () => true }));
   const script = { name: "script", set: "tools", runner: "script", matches: (p) => p.startsWith("script/"), requiredWhen: () => true };
   const poolRun = (status) => {
