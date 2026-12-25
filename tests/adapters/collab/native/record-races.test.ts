@@ -12,7 +12,7 @@ import { convertedScript } from "./helpers.ts";
 import type { Delivery } from "./helpers.ts";
 import {
   AUTHOR, COMMENT, IMAGE, REPLY, RESOLUTION, beatField, commentInput, createNativeComment, createNativeReply, expectedMint,
-  freshRecordRead, recordCopies, recordRead, recordSnapshot, recordUndo, replyId, replyInput, setNativeCommentBody, unchangedRecord
+  freshRecordRead, recordCopies, recordRead, recordSnapshot, recordUndo, replyId, replyInput, setNativeCommentBody, unchangedRecord, recordScript
 } from "./record-harness.ts";
 import { split } from "./structure-harness.ts";
 
@@ -277,8 +277,7 @@ function checkRetainedSecondaryLink(script: NativeScript): void {
 }
 
 test("a write followed by a join keeps a links-only cover through core reload", () => {
-  const { scripts: [script] } = recordCopies([5]);
-  assert.ok(script);
+  const script = recordScript(5);
   assert.deepEqual(setNativeField(script, beatField("A", "imageRef"), IMAGE), WRITTEN);
   assert.deepEqual(setNativeField(script, beatField("B", "imageLinks"), HREF_ONLY), WRITTEN);
   assert.deepEqual(joinNativeRow(script, "B", "A", " "), WRITTEN);
@@ -290,8 +289,7 @@ test("a write followed by a join keeps a links-only cover through core reload", 
 });
 
 test("renaming the head image on a joined row preserves a member's cover links", () => {
-  const { scripts: [script] } = recordCopies([5]);
-  assert.ok(script);
+  const script = recordScript(5);
   try {
     assert.deepEqual(setNativeField(script, beatField("A", "imageRef"), IMAGE), WRITTEN);
     assert.deepEqual(setNativeField(script, beatField("B", "imageLinks"), HREF_ONLY), WRITTEN);
@@ -376,8 +374,7 @@ test("joined row galleries round-trip through core reload across links, attachme
   const pickGallery = (row: Readonly<Record<string, unknown>>): Record<string, unknown> =>
     Object.fromEntries(galleryKeys.filter(key => Object.hasOwn(row, key)).map(key => [key, row[key]]));
   for (const item of cases) {
-    const { scripts: [script] } = recordCopies([5]);
-    assert.ok(script);
+    const script = recordScript(5);
     try {
       item.setup(script);
       assert.deepEqual(joinNativeRow(script, "B", "A", " "), WRITTEN, item.name);

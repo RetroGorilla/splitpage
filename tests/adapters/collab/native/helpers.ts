@@ -11,7 +11,7 @@ import { readNativeOnce } from "../../../../src/adapters/collab/native/reader.ts
 import { openNativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { anchorNativeText, replaceNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
-import type { NativeCommitOutcome, NativeEditStamp, NativeTextTarget } from "../../../../src/adapters/collab/native/text-commands.ts";
+import type { NativeCommitOutcome, NativeEditStamp, NativeTextTarget, NativeTextRange } from "../../../../src/adapters/collab/native/text-commands.ts";
 
 export type Delivery = "forward" | "reverse" | "twice" | "shuffled" | "state";
 
@@ -36,6 +36,12 @@ export function cells(html: string): readonly Run[] {
 export function edit(script: NativeScript, target: NativeTextTarget, from: number, to: number, runs: readonly Run[], stamp?: NativeEditStamp): NativeCommitOutcome {
   const anchored = anchorNativeText(script, target, from, to);
   return anchored.kind === "anchored" ? replaceNativeText(script, anchored.range, runs, stamp) : { kind: "recovery", reason: anchored.reason, runs };
+}
+
+export function range(script: NativeScript, target: NativeTextTarget, from: number, to = from): NativeTextRange {
+  const result = anchorNativeText(script, target, from, to);
+  assert.equal(result.kind, "anchored", JSON.stringify(result));
+  return (result as { range: NativeTextRange }).range;
 }
 
 export function convertedScript(document: ValidatedDocument, clientID = 1): NativeScript {

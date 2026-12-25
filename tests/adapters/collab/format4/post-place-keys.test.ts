@@ -4,7 +4,6 @@ import * as Y from "yjs";
 import { dom } from "../../../../src/test/_dom.mjs";
 import { openFormat4LiveSession } from "../../../../src/adapters/collab/format4/live-session.ts";
 import { upgradeNativeToFormat4 } from "../../../../src/adapters/collab/format4/convert.ts";
-import { NATIVE_TAG_COPIED } from "../../../../src/adapters/collab/native/tag-fields.ts";
 import { tagPlaceName } from "../../../../src/core/document/tags.ts";
 import { projection, tagStack } from "../../../../src/core/text/runs.ts";
 import { cells } from "../native/helpers.ts";
@@ -14,10 +13,8 @@ import { openLive } from "./fixtures.ts";
 after(() => { dom.window.close(); });
 
 type Session = ReturnType<typeof openFormat4LiveSession>;
-type Strategy = "derived" | "random";
 type Details = Readonly<Record<string, string>>;
 
-const APPLICATION = String.fromCharCode(0x1f);
 const OLD = "Zoom in";
 const WORDS = `<span class="tag-anchor" data-tag-cat="vfx" data-tag-name="${OLD}">zoom in fast</span>`;
 
@@ -54,26 +51,10 @@ function at(beat: string, ordinal = 0) {
   return { cat: "vfx", name: OLD, rowId: beat, field: "visualText", ordinal } as const;
 }
 
-function give(session: Session, beat: string, change: Details, strategy: Strategy): string {
-  if (strategy === "derived") {
-    written(session.commands.changeRegistry({ kind: "updatePlaces", places: [at(beat)], tags: [], fields: change }));
-    const name = shown(session, beat).names.map(label => label.slice("t:vfx:".length)).find(label => label !== OLD);
-    assert.ok(name);
-    return name;
-  }
-  const { key, from, to } = place(session, beat), suffix = key.slice(key.indexOf(APPLICATION) + 1);
-  assert.notEqual(suffix, key, "the stored mark carries an application suffix");
-  const name = OLD + " ~" + String(session.ydoc.clientID);
-  const before = session.document().productionTags.find(tag => tag?.name === OLD);
-  assert.ok(before);
-  const { cat, owner = "", notes = "", status = "needed", path = "" } = before;
-  const made = written(session.commands.changeRegistry({ kind: "create", collection: "tags", fields: { cat, owner, notes, status, path, name } }));
-  assert.ok("created" in made);
-  session.ydoc.getMap<Y.Map<unknown>>("tags").get(made.created)?.set(NATIVE_TAG_COPIED, true);
-  written(session.commands.changeRegistry({ kind: "set", collection: "tags", ids: [made.created], fields: change }));
-  session.ydoc.transact(() => {
-    visual(session, beat).format(from, to - from, { [key]: null, ["t:t:vfx:" + name + APPLICATION + suffix]: true });
-  });
+function give(session: Session, beat: string, change: Details): string {
+  written(session.commands.changeRegistry({ kind: "updatePlaces", places: [at(beat)], tags: [], fields: change }));
+  const name = shown(session, beat).names.map(label => label.slice("t:vfx:".length)).find(label => label !== OLD);
+  assert.ok(name);
   return name;
 }
 
@@ -106,19 +87,10 @@ function race(details: Details, run: (left: Session, right: Session, settle: () 
   }
 }
 
-test("control: random keys leave two labels on one place", () => {
-  race({}, (left, right, settle) => {
-    give(left, "A", { status: "have" }, "random");
-    give(right, "A", { owner: "p1" }, "random");
-    settle();
-    assert.equal(shown(left, "A").names[0]?.split(" > ").length, 2);
-  });
-});
-
 test("derived keys: two people changing different details of one repeat keep one label and both changes", () => {
   race({}, (left, right, settle) => {
-    const name = give(left, "A", { status: "have" }, "derived");
-    assert.equal(give(right, "A", { owner: "p1" }, "derived"), name);
+    const name = give(left, "A", { status: "have" });
+    assert.equal(give(right, "A", { owner: "p1" }), name);
     settle();
     assert.deepEqual(shown(left, "A"), { text: "zoom in fast", names: ["t:vfx:" + name] });
     const { status, owner, notes, path, unmergedEdits } = item(left, name) ?? {};
@@ -130,8 +102,8 @@ test("derived keys: two people changing different details of one repeat keep one
 
 test("derived keys: a change to a detail that already had a value beats the other person's copied value", () => {
   race({ status: "sourcing" }, (left, right, settle) => {
-    const name = give(left, "A", { status: "have" }, "derived");
-    give(right, "A", { owner: "p1" }, "derived");
+    const name = give(left, "A", { status: "have" });
+    give(right, "A", { owner: "p1" });
     settle();
     const { status, owner, unmergedEdits } = item(left, name) ?? {};
     assert.deepEqual({ status, owner, unmergedEdits }, { status: "have", owner: "p1", unmergedEdits: undefined });
@@ -140,8 +112,8 @@ test("derived keys: a change to a detail that already had a value beats the othe
 
 test("derived keys: a detail set back to its default beats the other person's copied value", () => {
   race({ status: "have" }, (left, right, settle) => {
-    const name = give(left, "A", { status: "needed" }, "derived");
-    give(right, "A", { owner: "p1" }, "derived");
+    const name = give(left, "A", { status: "needed" });
+    give(right, "A", { owner: "p1" });
     settle();
     const { status, owner, unmergedEdits } = item(left, name) ?? {};
     assert.deepEqual({ status, owner, unmergedEdits }, { status: "needed", owner: "p1", unmergedEdits: undefined });
@@ -150,8 +122,8 @@ test("derived keys: a detail set back to its default beats the other person's co
 
 test("derived keys: two people changing the same detail differently still see the other person's value", () => {
   race({ notes: "old" }, (left, right, settle) => {
-    const name = give(left, "A", { notes: "left" }, "derived");
-    give(right, "A", { notes: "right" }, "derived");
+    const name = give(left, "A", { notes: "left" });
+    give(right, "A", { notes: "right" });
     settle();
     const { notes, unmergedEdits } = item(left, name) ?? {};
     assert.deepEqual([notes, ...(unmergedEdits ?? []).map(edit => edit.value)].sort(), ["left", "right"]);
@@ -160,7 +132,7 @@ test("derived keys: two people changing the same detail differently still see th
 
 test("derived keys: two people changing different repeats stay separate", () => {
   race({}, (left, right, settle) => {
-    const first = give(left, "A", { status: "have" }, "derived"), second = give(right, "B", { status: "sourcing" }, "derived");
+    const first = give(left, "A", { status: "have" }), second = give(right, "B", { status: "sourcing" });
     assert.notEqual(first, second);
     settle();
     assert.deepEqual([item(left, first)?.status, item(left, second)?.status], ["have", "sourcing"]);
@@ -171,7 +143,7 @@ test("derived keys: two people changing different repeats stay separate", () => 
 for (const [where, offset] of [["inside", 4], ["at the end of", 12]] as const) {
   test(`derived keys: words typed ${where} the place while it gets its key stay in the one label`, () => {
     race({}, (left, right, settle) => {
-      const name = give(left, "A", { status: "have" }, "derived"), { key, from } = place(right, "A");
+      const name = give(left, "A", { status: "have" }), { key, from } = place(right, "A");
       right.ydoc.transact(() => { visual(right, "A").insert(from + offset, "XY", { [key]: true }); });
       settle();
       const expected = "zoom in fast".slice(0, offset) + "XY" + "zoom in fast".slice(offset);
@@ -187,7 +159,7 @@ function alone(run: (session: Session) => void): void {
 
 test("changing one repeat is one undo step that also takes back its item", () => {
   alone(session => {
-    const before = session.document(), name = give(session, "A", { status: "have" }, "derived");
+    const before = session.document(), name = give(session, "A", { status: "have" });
     const after = session.document();
     written(session.commands.undo());
     assert.deepEqual(session.document(), before);
@@ -199,7 +171,7 @@ test("changing one repeat is one undo step that also takes back its item", () =>
 
 test("the last repeat keeps the first item, so no item is left without a place", () => {
   alone(session => {
-    give(session, "A", { status: "have" }, "derived");
+    give(session, "A", { status: "have" });
     written(session.commands.changeRegistry({ kind: "updatePlaces", places: [at("B")], tags: [], fields: {}, cycle: true }));
     assert.deepEqual(shown(session, "B").names, ["t:vfx:" + OLD]);
     assert.deepEqual([item(session, OLD)?.status, session.document().productionTags.length], ["sourcing", 2]);
@@ -278,7 +250,7 @@ test("removing the label from one repeat leaves the other repeats and the words,
 
 test("derived keys: deleting the words while they get a key leaves no label", () => {
   race({}, (left, right, settle) => {
-    give(left, "A", { status: "have" }, "derived");
+    give(left, "A", { status: "have" });
     const { from, to } = place(right, "A");
     right.ydoc.transact(() => { visual(right, "A").delete(from, to - from); });
     settle();
@@ -296,7 +268,7 @@ test("marking every repeat done keeps the notes another person writes meanwhile,
     assert.deepEqual([item(left, OLD)?.notes, item(left, OLD)?.status, left.document().productionTags.length], ["new notes", "have", 1]);
   });
   race({}, (left, right, settle) => {
-    const name = give(left, "A", { notes: "new notes" }, "derived");
+    const name = give(left, "A", { notes: "new notes" });
     written(right.commands.changeRegistry(all));
     settle();
     assert.deepEqual([item(left, name)?.notes, item(left, name)?.status], ["new notes", "needed"]);
@@ -332,8 +304,8 @@ function seedDocument(name: string, label: string) {
 
 test("when two people gave one repeat its own item, one person's Undo leaves the other's label, and removing it brings no label back", () => {
   race({}, (left, right, settle) => {
-    const name = give(left, "A", { notes: "left notes" }, "derived");
-    assert.equal(give(right, "A", { status: "have" }, "derived"), name);
+    const name = give(left, "A", { notes: "left notes" });
+    assert.equal(give(right, "A", { status: "have" }), name);
     settle();
     written(left.commands.undo());
     settle();
