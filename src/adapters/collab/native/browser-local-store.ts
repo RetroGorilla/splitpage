@@ -181,16 +181,10 @@ function replicaRange(name: string, through = Number.MAX_SAFE_INTEGER): IDBKeyRa
 
 function write(database: IDBDatabase, entry: ReplicaEntry): Promise<IDBValidKey> {
   const { journal, ...storedEntry } = entry;
-  if (journal) {
-    return transaction(database, [REPLICAS, JOURNALS], "readwrite", tx => {
-      const store = tx.objectStore(REPLICAS);
-      if (storedEntry.checkpoint) store.delete(replicaRange(storedEntry.name, storedEntry.generation));
-      tx.objectStore(JOURNALS).put(journal, storedEntry.name);
-      return storedEntry.checkpoint ? store.put(storedEntry) : store.add(storedEntry);
-    });
-  }
-  return transact(database, "readwrite", store => {
+  return transaction(database, journal ? [REPLICAS, JOURNALS] : [REPLICAS], "readwrite", tx => {
+    const store = tx.objectStore(REPLICAS);
     if (storedEntry.checkpoint) store.delete(replicaRange(storedEntry.name, storedEntry.generation));
+    if (journal) tx.objectStore(JOURNALS).put(journal, storedEntry.name);
     return storedEntry.checkpoint ? store.put(storedEntry) : store.add(storedEntry);
   });
 }
