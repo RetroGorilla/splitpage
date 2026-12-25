@@ -85,10 +85,6 @@ test("registry commands validate the copied request and every target before writ
     reject({ kind: "set", collection: "shots", ids: ["bs1"], fields: { origin: "script" } });
     reject({ kind: "set", collection: "tags", ids: ["t_lamp", "absent"], fields: { notes: "New" }, ownerName: "New person" }, "missing");
     reject({ kind: "remove", collection: "shots", ids: ["bs1", "absent"] }, "missing");
-    reject({ kind: "restore", collection: "shots", ids: ["bs1"] }, "missing");
-    reject({ kind: "move", collection: "shots", id: "bs1", before: "absent" }, "missing");
-    reject({ kind: "move", collection: "shots", id: "absent", before: null }, "missing");
-    reject({ kind: "move", collection: "shots", id: "bs1", before: 3 });
     reject({ kind: "addProp", id: "", prop: "Rope" }, "missing");
     reject({ kind: "addProp", id: "bs1", prop: "  Rope" });
     reject({ kind: "removeProp", id: "bs1", prop: "" });
@@ -107,8 +103,6 @@ test("registry commands validate the copied request and every target before writ
     unchanged(script, { kind: "set", collection: "tags", ids: [], fields: {}, ownerName: "New person" });
     unchanged(script, { kind: "create", collection: "people", fields: { name: "camera" } });
     unchanged(script, { kind: "create", collection: "tags", fields: { cat: "prop", name: "lamp" } });
-    unchanged(script, { kind: "move", collection: "shots", id: "bs1", before: "bs2" });
-    unchanged(script, { kind: "move", collection: "shots", id: "bs1", before: "bs1" });
     unchanged(script, { kind: "addProp", id: "bs1", prop: "Lamp" });
     unchanged(script, { kind: "addProp", id: "bs1", prop: " Lamp " });
     unchanged(script, { kind: "removeProp", id: "bs1", prop: "t_rope" });
@@ -216,7 +210,6 @@ test("prop commands reject accessors before a getter can write to the shot", () 
     let calls = 0;
     const getter = () => { calls++; lamp.set("removed", true); return undefined; };
     const commands = [
-      { kind: "moveProp", id: "bs1", prop: "t_lamp", before: null },
       { kind: "addProp", id: "bs1", prop: "Rope" },
       { kind: "removeProp", id: "bs1", prop: "t_lamp" }
     ] as const;
@@ -242,12 +235,9 @@ test("missing and damaged stored inputs refuse a whole registry command", () => 
     const mark = nativeFieldKey("name");
     person.set(mark, "broken JSON");
     unchanged(script, { kind: "set", collection: "people", ids: ["p1"], fields: { name: "New" } }, "stored");
-    person.set("removed", true);
-    unchanged(script, { kind: "restore", collection: "people", ids: ["p1"] }, "stored");
     person.set("removed", false);
     unchanged(script, { kind: "remove", collection: "people", ids: ["p1"] }, "stored");
     person.set("rank", "bad0");
-    unchanged(script, { kind: "move", collection: "people", id: "p2", before: "p1" }, "stored");
     unchanged(script, { kind: "create", collection: "people", fields: { name: "New" } }, "stored");
     const props = shot.get("props");
     assert.ok(props instanceof Y.Map);
@@ -256,7 +246,6 @@ test("missing and damaged stored inputs refuse a whole registry command", () => 
     lamp.set("name", "not JSON");
     unchanged(script, { kind: "addProp", id: "bs1", prop: "Rope" }, "stored");
     tag.set(nativeFieldKey("status"), encodeNativeValue("unknown"));
-    unchanged(script, { kind: "cycleTagStatus", ids: ["t_rope", "t_lamp"] }, "stored");
     unchanged(script, { kind: "updateTags", tags: [{ cat: "prop", name: "Rope" }, { cat: "prop", name: "Lamp" }], fields: {}, cycle: true }, "stored");
     tag.set(nativeFieldKey("cat"), encodeNativeValue("unknown"));
     unchanged(script, { kind: "set", collection: "tags", ids: ["t_lamp"], fields: { name: "Table lamp" } }, "stored");
@@ -283,17 +272,16 @@ test("prop commands refuse stored tag IDs the core would replace", () => {
   } finally { script.doc.destroy(); }
 });
 
-test("moves exclude tombstones and appends reserve their ranks for restoration", () => {
+test("appends rank after a removed record, which keeps its own place", () => {
   const script = convertedScript(registrySource());
   try {
     const remove = { kind: "remove", collection: "people", ids: ["p3"] } as const;
     assert.equal(changeNativeRegistry(script, remove).kind, "written");
-    unchanged(script, { kind: "move", collection: "people", id: "p1", before: "p3" }, "missing");
     const created = changeNativeRegistry(script, { kind: "create", collection: "people", fields: { name: "New" } });
     assert.ok("created" in created);
     const rank = (id: string) => String(script.roots.people.get(id)?.get("rank"));
     assert.ok(rank(created.created) > rank("p3"));
-    assert.equal(changeNativeRegistry(script, { ...remove, kind: "restore" }).kind, "written");
+    script.roots.people.get("p3")?.delete("removed");
     assert.deepEqual(script.reader.document().people.map(person => person.id), ["p1", "p2", "p3", created.created]);
   } finally { script.doc.destroy(); }
 });
@@ -401,13 +389,10 @@ test("used removals read back like core reload and a kept registry record restor
       productionTags: initial.productionTags.filter(tag => tag?.id !== "t_lamp"), brollShots: initial.brollShots.filter(shot => shot.id !== "bs1") });
     assert.deepEqual(script.reader.document(), expected);
     unchanged(script, { kind: "set", collection: "tags", ids: ["t_lamp"], fields: { notes: "Gone" } }, "missing");
-    change({ kind: "restore", collection: "shots", ids: ["bs1"] });
-    change({ kind: "restore", collection: "tags", ids: ["t_lamp"] });
-    change({ kind: "restore", collection: "people", ids: ["p1"] });
+    script.roots.shots.get("bs1")?.delete("removed");
+    script.roots.tags.get("t_lamp")?.delete("removed");
+    script.roots.people.get("p1")?.delete("removed");
     assert.deepEqual(script.reader.document(), initial);
-    change({ kind: "remove", collection: "people", ids: ["p1"] });
-    change({ kind: "set", collection: "people", ids: ["p3"], fields: { name: "camera" } });
-    unchanged(script, { kind: "restore", collection: "people", ids: ["p1"] }, "value");
   } finally { script.doc.destroy(); }
 });
 
@@ -422,7 +407,7 @@ test("removing a legacy name collision heals the visible name without changing i
     assert.deepEqual(document.people, [{ id: "p2", name: "Lamp" }]);
     assert.deepEqual(registryReload(document), document);
     assert.equal(script.roots.people.get("p2")?.get(nativeFieldKey("name")), encodeNativeValue(broken));
-    assert.equal(changeNativeRegistry(script, { ...remove, kind: "restore" }).kind, "written");
+    script.roots.people.get("p1")?.delete("removed");
     assert.deepEqual(script.reader.document().people, original.people);
   } finally { script.doc.destroy(); }
 });
@@ -495,14 +480,12 @@ test("whole-list prop edits and a targeted move only write the entries they chan
       changes.push(...events.map(event => [event.path, [...event.keys.keys()]]));
     });
     const list = (props: readonly unknown[]): NativeRegistryChange => ({ kind: "set", collection: "shots", ids: ["bs1"], fields: { props } });
-    const move = { kind: "moveProp", id: "bs1", prop: lamp.id, before: rope.id } as const;
     unchanged(script, list([lamp, rope, box]));
-    unchanged(script, move);
     assert.deepEqual(changes, []);
     assert.equal(changeNativeRegistry(script, list([rope, box, lamp])).kind, "written");
     assert.deepEqual(changes.splice(0), [[["bs1", "props", lamp.id], ["rank"]]]);
     assert.deepEqual(script.reader.document().brollShots[0]?.props, [rope, box, lamp]);
-    assert.equal(changeNativeRegistry(script, move).kind, "written");
+    assert.equal(changeNativeRegistry(script, list([lamp, rope, box])).kind, "written");
     assert.deepEqual(changes.splice(0), [[["bs1", "props", lamp.id], ["rank"]]]);
     assert.deepEqual(script.reader.document().brollShots[0]?.props, [lamp, rope, box]);
     assert.equal(changeNativeRegistry(script, list([lamp, box])).kind, "written");
@@ -552,14 +535,9 @@ test("registry operations each use one undo step and peer edits never enter the 
     { kind: "set", collection: "tags", ids: ["t_lamp", "t_rope"], fields: { notes: "New" }, ownerName: "New owner" },
     { kind: "set", collection: "shots", ids: ["bs1", "bs2"], fields: { status: "shot" } },
     { kind: "updateTags", tags: [{ cat: "prop", name: "Lamp" }, { cat: "prop", name: "New" }], fields: { status: "have" }, ownerName: "New owner" },
-    { kind: "cycleTagStatus", ids: ["t_lamp", "t_rope"] },
-    { kind: "move", collection: "shots", id: "bs1", before: null },
     { kind: "remove", collection: "people", ids: ["p1"] },
     { kind: "remove", collection: "tags", ids: ["t_lamp"] },
     { kind: "remove", collection: "shots", ids: ["bs1"] },
-    { kind: "restore", collection: "people", ids: ["p1"] },
-    { kind: "restore", collection: "tags", ids: ["t_lamp"] },
-    { kind: "restore", collection: "shots", ids: ["bs1"] },
     { kind: "addProp", id: "bs1", prop: "New prop" },
     { kind: "removeProp", id: "bs1", prop: "t_lamp" },
     { kind: "gear", names: ["Strap", "Tripod"] }
@@ -567,10 +545,6 @@ test("registry operations each use one undo step and peer edits never enter the 
   for (const action of actions) {
     const local = registrySession();
     try {
-      if (action.kind === "restore") {
-        const root = local.ydoc.getMap<Y.Map<unknown>>(action.collection);
-        local.ydoc.transact(() => root.get(action.ids[0] as string)?.set("removed", true), "peer");
-      }
       const initial = local.document();
       const initialIds = new Set(local.ydoc.getMap("tags").keys());
       assert.equal(local.commands.changeRegistry(action).kind, "written", JSON.stringify(action));

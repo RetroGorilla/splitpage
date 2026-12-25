@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
-import { bootApp, closeApp } from "./_app-boot.mjs";
+import { bootApp, closeApp, need } from "./_app-boot.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { adoptReplacement, currentDocument, onRefresh, sharedRecoverySession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
@@ -29,11 +29,6 @@ const source = {
 };
 const refused = "This is not available in a shared session yet.";
 const find = selector => document.querySelector(selector);
-function need(selector) {
-  const target = find(selector);
-  assert.ok(target, selector);
-  return target;
-}
 const click = selector => need(selector).click();
 const shotBox = field => `#broll-panel .broll-${field}-input[data-id="b1"]`;
 const shotAction = (action, id = "b1") => `#broll-panel [data-action="broll-${action}"][data-id="${id}"]`;

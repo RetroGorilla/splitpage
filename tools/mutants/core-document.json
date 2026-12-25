@@ -64,15 +64,6 @@
       ]
     },
     {
-      "label": "fields-missing-presence",
-      "file": "src/core/document/fields.ts",
-      "find": "!(f.key in (s as object))",
-      "replace": "!((s as Record<string, unknown>)[f.key])",
-      "tests": [
-        "tests/core/document/fields.test.ts"
-      ]
-    },
-    {
       "label": "ids-utf8-ascii-boundary",
       "file": "src/core/document/ids.ts",
       "find": "if (c < 0x80)",

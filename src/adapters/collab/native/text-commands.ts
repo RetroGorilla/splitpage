@@ -503,6 +503,15 @@ function* rangeUnitIds(range: NativeLiveRange) {
   }
 }
 
+function sameUnits(ids: readonly (Y.ID | null)[], range: NativeLiveRange): boolean {
+  let index = 0;
+  for (const id of rangeUnitIds(range)) {
+    const expected = ids[index++];
+    if (!expected || !id || expected.client !== id.client || expected.clock !== id.clock) return false;
+  }
+  return index === ids.length;
+}
+
 interface SeparatorEdit {
   readonly join: NativeJoinValue;
   readonly visual: boolean;
@@ -620,12 +629,7 @@ export function captureNativeJoinedRange(script: NativeEditingScript, row: strin
       if (end <= start || JSON.stringify(edges(seamsAt(start, end))) !== origin) return null;
       const pieces = nativeFlowPieces(script, row, false, start, end, visual), first = pieces?.[0];
       if (!pieces || !first) return null;
-      let index = 0;
-      for (const id of rangeUnitIds({ ...first, pieces })) {
-        const expected = ids[index++];
-        if (!expected || !id || expected.client !== id.client || expected.clock !== id.clock) return null;
-      }
-      return index === ids.length ? { start, end } : null;
+      return sameUnits(ids, { ...first, pieces }) ? { start, end } : null;
     }
   };
 }
@@ -640,13 +644,7 @@ export function captureNativeTextIdentity(script: NativeEditingScript, range: Na
   if (!ids.length || ids.some(id => !id)) return null;
   return () => {
     const after = nativeLiveRange(script, checked);
-    if (typeof after === "string") return false;
-    let index = 0;
-    for (const id of rangeUnitIds(after)) {
-      const expected = ids[index++];
-      if (!expected || !id || expected.client !== id.client || expected.clock !== id.clock) return false;
-    }
-    return index === ids.length;
+    return typeof after !== "string" && sameUnits(ids, after);
   };
 }
 

@@ -6,6 +6,7 @@ import { readNativeOnce } from "../../../../src/adapters/collab/native/reader.ts
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
 import { decodeNativeValue, encodeNativeValue } from "../../../../src/adapters/collab/native/values.ts";
+import { sharedPackagingClearedField, sharedPackagingKey } from "../../../../src/core/collab/projection/packaging.ts";
 import { layerShown } from "../../../../src/core/document/packaging.ts";
 import type { Packaging } from "../../../../src/core/document/packaging.ts";
 import { convertedScript, joinedScript } from "./helpers.ts";
@@ -148,9 +149,12 @@ test("two people marking the same thumbnail keep both layers", () => {
   }, undefined, source());
 });
 
-test("a clear racing a new mark leaves the new mark shown", () => {
+test("a stored clear racing a new mark leaves the new mark shown", () => {
   registryCopies((left, right, settle) => {
-    write(left, { kind: "clearLayer", id: "K1", person: "Ada" });
+    const record = left.roots.packaging.get(sharedPackagingKey("thumb", "K1"));
+    assert.ok(record);
+    record.set(sharedPackagingClearedField("ada"), encodeNativeValue(1));
+    assert.equal(layerShown(thumb(left, "K1"), "Ada"), false);
     write(right, { kind: "layerMarks", id: "K1", person: "Ada", marks: [pen(0.4)] });
     settle();
     const k1 = thumb(left, "K1");
@@ -238,8 +242,6 @@ test("undo and redo restore each packaging operation", () => {
     { kind: "favourite", id: "K1", on: false },
     { kind: "layerMarks", id: "K1", person: "Bo", marks: [pen(0.5)] },
     { kind: "layerMarks", id: "K1", person: "Bo", marks: [] },
-    { kind: "clearLayer", id: "K1", person: "Ada" },
-    { kind: "unclearLayer", id: "K1", person: "Ada" },
     { kind: "addTitle", text: "Three" },
     { kind: "editTitle", id: "T1", text: "Uno" },
     { kind: "removeTitle", id: "T2" },

@@ -9,9 +9,7 @@ import {
   LENS_REACH_BEATS,
   REST_MIN_PX,
   RUNDOWN_TAIL_SECONDS,
-  knotBlocks,
   knotMap,
-  rundownBlocks,
   rundownDropGap,
   rundownKeepLabels,
   rundownLengthPlace,
@@ -49,9 +47,11 @@ test("the scale is the strip's width over its span, and nothing when it has no w
   assert.equal(rundownScale(95, 0, -5), 0);
 });
 
+const blocksAt = (beats, widthPx) => rundownRestLayout(beats, undefined, 0, widthPx, 0).blocks;
+
 test("blocks are placed by start time and sized by read time, 2px apart", () => {
   const s = rundownScale(95, 0, 1400);
-  const blocks = rundownBlocks(BOARD, s);
+  const blocks = blocksAt(BOARD, 1400);
   assert.equal(blocks.length, 6);
   assert.deepEqual(blocks.map((b) => b.start), [0, 15, 31, 50, 64, 78]);
   blocks.forEach((b, i) => {
@@ -67,12 +67,12 @@ test("blocks are placed by start time and sized by read time, 2px apart", () => 
 });
 
 test("at the board's size every block shows its number and its read time", () => {
-  const blocks = rundownBlocks(BOARD, rundownScale(95, 0, 1400));
+  const blocks = blocksAt(BOARD, 1400);
   assert.ok(blocks.every((b) => b.showNumber && b.showLength));
 });
 
 test("one scene fills the strip but for the tail", () => {
-  const [b] = rundownBlocks([{ seconds: 20, status: "todo" }], rundownScale(20, 0, 900));
+  const [b] = blocksAt([{ seconds: 20, status: "todo" }], 900);
   assert.equal(b.left, 0);
   assert.ok(Math.abs(b.width - (900 * 20 / 30 - 2)) <= 0.05);
   assert.ok(b.showNumber && b.showLength);
@@ -81,9 +81,8 @@ test("one scene fills the strip but for the tail", () => {
 test("sixty scenes still fit, never under 2px, and a block too narrow for a label shows none", () => {
   const beats = [];
   for (let i = 0; i < 60; i++) beats.push({ seconds: i % 7 === 0 ? 0 : 3 + (i % 5) * 4, status: i % 3 === 0 ? "shot" : "todo" });
-  const total = beats.reduce((n, sc) => n + sc.seconds, 0);
   const width = 1400;
-  const blocks = rundownBlocks(beats, rundownScale(total, 0, width));
+  const blocks = blocksAt(beats, width);
   assert.equal(blocks.length, 60);
   assert.ok(blocks.every((b) => b.width >= 2), "every block at least 2px");
   const last = blocks[59];
@@ -95,15 +94,14 @@ test("sixty scenes still fit, never under 2px, and a block too narrow for a labe
 });
 
 test("an empty scene is a sliver, not nothing", () => {
-  const blocks = rundownBlocks([{ seconds: 0, status: "todo" }, { seconds: 10, status: "todo" }], rundownScale(10, 0, 400));
+  const blocks = blocksAt([{ seconds: 0, status: "todo" }, { seconds: 10, status: "todo" }], 400);
   assert.equal(blocks[0].width, 2);
   assert.equal(blocks[1].left, 0);
 });
 
 test("a shot block needs a little more room for its read time — the check sits between", () => {
-  const s = 5;
-  const [todo] = rundownBlocks([{ seconds: 14, status: "todo" }], s);
-  const [shot] = rundownBlocks([{ seconds: 14, status: "shot" }], s);
+  const [todo] = blocksAt([{ seconds: 14, status: "todo" }], 120);
+  const [shot] = blocksAt([{ seconds: 14, status: "shot" }], 120);
   assert.equal(todo.width, shot.width);
   assert.ok(todo.showLength);
   assert.ok(!shot.showLength && shot.showNumber);
@@ -210,7 +208,7 @@ test("a script that fills the strip puts its length at the track's right edge, a
   assert.equal(p.pinned, true);
   assert.equal(p.left, 1400 - 44);
   assert.equal(p.width, 1400 - 44 - LENGTH_GAP_PX);
-  const blocks = rundownBlocks([{ seconds: 600, status: "todo" }, { seconds: 600, status: "todo" }], rundownScale(1200, 0, p.width));
+  const blocks = blocksAt([{ seconds: 600, status: "todo" }, { seconds: 600, status: "todo" }], p.width);
   const last = blocks[1];
   assert.ok(last.left + last.width + LENGTH_GAP_PX <= p.left);
   const over = rundownLengthPlace(125, 90, 1400, [160, 40]);
@@ -265,6 +263,7 @@ function ordered(k) {
 }
 
 const slotW = (K, i) => K[i + 1] - K[i];
+const drawn = (K, i) => Math.max(2, slotW(K, i) - 2);
 
 test("the rest knots are each block's left, the script's end and the strip's edge", () => {
   const { blocks, X, width, total, s } = layout(BOARD, 1400);
@@ -273,10 +272,7 @@ test("the rest knots are each block's left, the script's end and the strip's edg
   assert.ok(Math.abs(X[BOARD.length] - total * s) < 1e-9, "the script ends where it does to scale");
   assert.equal(X[X.length - 1], width);
   assert.ok(ordered(X));
-  knotBlocks(X).forEach((kb, i) => {
-    assert.equal(kb.left, blocks[i].left);
-    assert.ok(Math.abs(kb.width - blocks[i].width) <= 0.1);
-  });
+  blocks.forEach((b, i) => assert.ok(Math.abs(drawn(X, i) - b.width) <= 0.1));
 });
 
 test("the rest floor: every block at least REST_MIN_PX, the room out of the longer scenes in proportion", () => {
@@ -315,10 +311,9 @@ test("a floor of 2px or less is exactly to scale", () => {
   const beats = longScript();
   for (const floor of [2, 0]) {
     const { blocks, X, s } = layout(beats, 1400, floor);
-    const scale = rundownBlocks(beats, s);
     blocks.forEach((b, i) => {
       assert.ok(Math.abs(X[i] - b.start * s) < 1e-9, "knot " + i);
-      assert.ok(Math.abs(b.left - scale[i].left) <= 0.1 && Math.abs(b.width - scale[i].width) <= 0.1, "block " + i);
+      assert.ok(Math.abs(b.left - b.start * s) <= 0.1 && Math.abs(b.width - Math.max(2, b.seconds * s - 2)) <= 0.1, "block " + i);
     });
   }
 });
@@ -431,11 +426,10 @@ test("the scene under the lens grows to LENS_MIN_PX, its number and read time sh
   const focus = mid(U, i);
   const Y = rundownLensIndex(U, lensIndexAt(U, focus), focus);
   assert.ok(ordered(Y));
-  const blocks = knotBlocks(Y);
-  assert.ok(Math.abs(blocks[i].width - (LENS_MIN_PX - 2)) <= 0.1, "the sliver is " + blocks[i].width + "px under the lens");
+  assert.ok(Math.abs(drawn(Y, i) - (LENS_MIN_PX - 2)) <= 0.1, "the sliver is " + drawn(Y, i) + "px under the lens");
   assert.ok(Math.abs(knotMap(U, Y, focus) - focus) < 1e-9);
-  assert.ok(blocks[i - 1].width > slotW(U, i - 1) && blocks[i - 1].width < blocks[i].width);
-  assert.ok(blocks[i + 1].width > slotW(U, i + 1) && blocks[i + 1].width < blocks[i].width);
+  assert.ok(drawn(Y, i - 1) > slotW(U, i - 1) && drawn(Y, i - 1) < drawn(Y, i));
+  assert.ok(drawn(Y, i + 1) > slotW(U, i + 1) && drawn(Y, i + 1) < drawn(Y, i));
 });
 
 test("distant blocks keep their rest width exactly: nothing away from the pointer shrinks", () => {
@@ -580,7 +574,7 @@ test("between very short scenes the gap nearest the pointer wins", () => {
 });
 
 test("the lens keeps a label a block showed at rest while it fits", () => {
-  const [a, b] = rundownBlocks([{ seconds: 30 }, { seconds: 4 }], 1);
+  const [a, b] = blocksAt([{ seconds: 30 }, { seconds: 4 }], 44);
   assert.equal(a.showNumber, true);
   assert.equal(a.showLength, false);
   assert.deepEqual(rundownKeepLabels(a, 20, false), { number: true, length: false });
@@ -590,7 +584,7 @@ test("the lens keeps a label a block showed at rest while it fits", () => {
 });
 
 test("the read time is kept down to the tight width, wider for a shot block", () => {
-  const [a] = rundownBlocks([{ seconds: 90 }], 1);
+  const [a] = blocksAt([{ seconds: 90 }], 100);
   assert.equal(a.showLength, true);
   assert.equal(rundownKeepLabels(a, 56, false).length, true);
   assert.equal(rundownKeepLabels(a, 55, false).length, false);

@@ -2,7 +2,7 @@ import { escapeHtml } from "../../core/document/text-policy.ts";
 import { ROW_STATUSES, rowStatus } from "../../core/production/looks.ts";
 import { formatTimestampAbsolute } from "../../../shared/clock.ts";
 import { formatEditAge } from "../common/comment-time.ts";
-import { setTextIfChanged } from "./row-times.ts";
+import { setTextIfChanged } from "../common/dom.ts";
 
 type Look = NonNullable<ReturnType<typeof rowStatus>>;
 

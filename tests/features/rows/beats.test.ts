@@ -49,6 +49,7 @@ function setup(moving: string | null = null, archive?: { edit: boolean }) {
     edits: {
       ...edits.edits,
       run: (command) => { order.push("run " + command.name); return edits.edits.run(command); },
+      edit: (command) => { order.push("run " + command.name); return edits.edits.edit(command); },
       text: { ...edits.edits.stamps, cells: (h: string) => deepFreeze(normalizeCell(h ? [{ text: h, marks: {} }] : [])) }
     },
     notices: notices.notices,

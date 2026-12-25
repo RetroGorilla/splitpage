@@ -3,6 +3,7 @@ import type { RelayOwnerControls, ShareScriptControls } from "../../../shared/de
 import type { DesktopDocumentState } from "../../application/desktop/document-state.ts";
 import type { DesktopIpcArgs, DesktopIpcContract, DesktopIpcReceiveArgs, DesktopIpcResult } from "../../../shared/desktop-contract.d.ts";
 import type { NativeReplicaInvoke } from "../../../shared/native-replica.d.ts";
+import { addListener } from "../../application/listeners.ts";
 
 export type Listener<T> = (value: T) => void;
 
@@ -158,11 +159,7 @@ function use(port: DesktopPort | null | undefined): void {
 }
 
 export function onDesktopChange(listener: () => void): () => void {
-  changeListeners.push(listener);
-  return () => {
-    const at = changeListeners.indexOf(listener);
-    if (at !== -1) changeListeners.splice(at, 1);
-  };
+  return addListener(changeListeners, listener);
 }
 
 export function attachDesktop(bridge: DesktopPort | null | undefined): void {

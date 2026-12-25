@@ -20,6 +20,7 @@ import type { MicrophoneChoice } from "../../application/microphones.ts";
 import type { PrompterFeaturePorts, PrompterRuntime, PrompterSeek } from "./ports.ts";
 import { jumpBehavior } from "../common/motion.ts";
 import { exposeTestHook } from "../common/test-hooks.ts";
+import { setTextIfChanged } from "../common/dom.ts";
 
 type PrompterSpeechResult = { readonly isFinal: boolean; readonly 0: { readonly transcript: string } };
 type VoiceRecognition = PrompterRecognition & {
@@ -386,10 +387,6 @@ function beatAtWord(pos: number): number {
   return lo;
 }
 
-function setText(el: HTMLElement | null, text: string): void {
-  if (el && el.textContent !== text) el.textContent = text;
-}
-
 export function updatePrompterStatus(): void {
   if (!ports.state.isOpen()) return;
   const scroller = document.getElementById("prompter-scroll") as HTMLElement;
@@ -408,18 +405,18 @@ export function updatePrompterStatus(): void {
   const numbered = ports.document.numbering().beats[state.beatRowIds[beat] ?? ""];
   const number = numbered?.full ?? "";
   if (posEl && posEl.textContent !== number) posEl.innerHTML = numberHtml(number);
-  setText(document.getElementById("pp-scene-pos-sr"), beat === -1 ? "" : "Beat " + number + ", " + state.beatRowIds.length + " beats");
-  setText(document.getElementById("pp-scene-start"), beat === -1 ? "" : formatTimecode(state.beatStartSec[beat] as number));
+  setTextIfChanged(document.getElementById("pp-scene-pos-sr"), beat === -1 ? "" : "Beat " + number + ", " + state.beatRowIds.length + " beats");
+  setTextIfChanged(document.getElementById("pp-scene-start"), beat === -1 ? "" : formatTimecode(state.beatStartSec[beat] as number));
   const sceneEl = document.getElementById("pp-section");
   const scene = numbered?.scene;
   const sceneName = scene ? scene.letter + (scene.name ? " " + scene.name : "") : "";
-  if (sceneEl) { setText(sceneEl, sceneName); sceneEl.hidden = !sceneName; sceneEl.title = sceneName; }
+  if (sceneEl) { setTextIfChanged(sceneEl, sceneName); sceneEl.hidden = !sceneName; sceneEl.title = sceneName; }
   const read = Math.round(elapsed);
   const total = Math.round(state.promptTotalSec);
   const readText = formatTimecode(read);
   const leftText = formatTimecode(Math.max(0, total - read));
-  setText(document.getElementById("pp-elapsed"), readText);
-  setText(document.getElementById("pp-remaining"), "−" + leftText);
+  setTextIfChanged(document.getElementById("pp-elapsed"), readText);
+  setTextIfChanged(document.getElementById("pp-remaining"), "−" + leftText);
   const clock = document.getElementById("pp-clock");
   if (clock) clock.setAttribute("aria-label", "Elapsed " + readText + ", " + leftText + " left");
   const bar = document.getElementById("pp-rundown");
@@ -966,7 +963,7 @@ export function applyPrompterSize(): void {
   const anchor = ports.state.isOpen() && state.promptWords.length ? readingAnchor(scroller, readingPosition(scroller)) : null;
   (document.getElementById("prompter") as HTMLElement).style.setProperty("--pp-size", size + "px");
   state.promptLinePx = size * 1.42;
-  setText(document.getElementById("pp-size-value"), String(size));
+  setTextIfChanged(document.getElementById("pp-size-value"), String(size));
   keepReadingPlace(anchor);
 }
 
@@ -1002,7 +999,7 @@ export function stepPrompterSpeed(dir: number): void {
 }
 
 function syncSpeedReadout(): void {
-  setText(document.getElementById("pp-speed-value"), (state.prompterSpeed / 10).toFixed(1) + "×");
+  setTextIfChanged(document.getElementById("pp-speed-value"), (state.prompterSpeed / 10).toFixed(1) + "×");
 }
 
 function setVoiceStatus(msg: string, kind: string): void {

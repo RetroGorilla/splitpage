@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { legacyNativeState } from "./_legacy-native-state.mjs";
-import { openSolo, splitCell, textOf } from "./_solo-format4.mjs";
+import { openSolo, put, splitCell, textOf } from "./_solo-format4.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
@@ -698,18 +698,6 @@ test("typing on after a tag keyword keeps the letters in order and the tag open"
   cell().focus();
   setCellSelection(cell(), 0, 0);
   document.dispatchEvent(new window.Event("selectionchange"));
-  const put = text => {
-    const range = document.getSelection().getRangeAt(0);
-    if (range.startContainer.nodeType === 3) {
-      const node = range.startContainer, at = range.startOffset;
-      node.insertData(at, text);
-      document.getSelection().collapse(node, at + text.length);
-    } else {
-      const node = document.createTextNode(text);
-      range.insertNode(node);
-      document.getSelection().collapse(node, text.length);
-    }
-  };
   const compose = async word => {
     fire(cell(), "CompositionEvent", "compositionstart", { cancelable: true, data: "" });
     for (let i = 1; i <= word.length; i++) {

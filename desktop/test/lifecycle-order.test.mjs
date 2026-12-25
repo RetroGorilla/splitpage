@@ -43,7 +43,7 @@ function loadMain(world) {
   function makeContents() {
     const wc = emitterOf({ id: ++viewCount, destroyed: false });
     wc.isDestroyed = () => wc.destroyed;
-    wc.setWindowOpenHandler = noop;
+    wc.setWindowOpenHandler = (handler) => { wc.openWindow = handler; };
     wc.loadURL = noop;
     wc.focus = () => { world.focused.push(wc); };
     wc.reload = noop;
@@ -160,7 +160,7 @@ function loadMain(world) {
 
   const electron = loose({
     app, BrowserWindow, WebContentsView, dialog,
-    ipcMain: loose({}), Menu: loose({ buildFromTemplate: (template) => { world.menu = template; return { popup() {} }; } }), protocol: loose({}), net: loose({}), shell: loose({}),
+    ipcMain: loose({}), Menu: loose({ buildFromTemplate: (template) => { world.menu = template; return { popup() {} }; } }), protocol: loose({}), net: loose({}), shell: loose({ openExternal: (url) => { world.external.push(url); } }),
     session: loose({}), nativeTheme: loose({ shouldUseDarkColors: false }),
     screen: loose({ getAllDisplays: () => [] })
   });
@@ -236,6 +236,7 @@ function makeWorld(collabUi = false, launchArgs = () => []) {
     entries: [],
     sent: [],
     views: [],
+    external: [],
     focused: [],
     unreadable: new Set(),
     reads: new Map(),
@@ -2430,6 +2431,25 @@ test("a window remembered as maximised with no remembered bounds opens maximised
   w.app.emit("second-instance", {}, ["electron", "app"], w.userData);
   assert.equal(maximised.win.maximizedCalls, 1);
   assert.equal(plain.win.maximizedCalls, 0);
+});
+
+test("the tab strip and a tab page open no window, send only links outside and stay on their own pages", async (w) => {
+  const rec = w.window();
+  const tab = w.tab(rec, "T1");
+  const pages = [[rec.win.webContents, "splitpage://tabstrip/index.html"], [tab.view.webContents, "splitpage://app/index.html"]];
+  for (const [contents, own] of pages) {
+    w.external.length = 0;
+    for (const url of ["https://example.com/", "mailto:someone@example.com", "file:///secret", "splitpage://app/"]) {
+      assert.deepEqual(contents.openWindow({ url }), { action: "deny" }, url);
+    }
+    assert.deepEqual(w.external, ["https://example.com/", "mailto:someone@example.com"]);
+    w.external.length = 0;
+    const stays = (url) => { const event = makeEvent(); contents.emit("will-navigate", event, url); return !event.prevented; };
+    assert.equal(stays(own), true, own);
+    const others = pages.map(([, url]) => url).filter((url) => url !== own);
+    for (const url of ["http://example.com/", "mailto:someone@example.com", "file:///secret", ...others]) assert.equal(stays(url), false, url);
+    assert.deepEqual(w.external, ["http://example.com/"]);
+  }
 });
 
 for (const c of cases) {

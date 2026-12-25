@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { select } from "./_shared-writer.mjs";
 import { convertJoinHead } from "../adapters/collab/native/convert-joins.ts";
 import { seed } from "../../tests/adapters/collab/native/restore-harness.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
@@ -37,12 +38,6 @@ async function openJoinedWriter(t, rows = [
   await Promise.resolve();
   writer.openWriter();
   return t.mock.method(notices, "show", () => {});
-}
-
-function select(anchor, head = anchor) {
-  root().focus();
-  writerControls().writerFlowControl().place({ anchor, head });
-  document.dispatchEvent(new window.Event("selectionchange"));
 }
 
 function clipboard(type, data) {

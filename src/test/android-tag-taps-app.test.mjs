@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
-import { openSolo, splitCell, textOf } from "./_solo-format4.mjs";
+import { openSolo, put, splitCell, textOf } from "./_solo-format4.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
@@ -55,19 +55,6 @@ function fire(cell, Kind, type, init) {
   }
   cell.dispatchEvent(event);
   return event;
-}
-
-function put(text) {
-  const range = document.getSelection().getRangeAt(0);
-  if (range.startContainer.nodeType === 3) {
-    const node = range.startContainer, at = range.startOffset;
-    node.insertData(at, text);
-    document.getSelection().collapse(node, at + text.length);
-    return;
-  }
-  const node = document.createTextNode(text);
-  range.insertNode(node);
-  document.getSelection().collapse(node, text.length);
 }
 
 async function type(cell, text) {

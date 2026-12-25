@@ -1,4 +1,5 @@
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { clipEvent as clip, selectText } from "./_cell-dom.mjs";
 import test, { after, beforeEach } from "node:test";
 import assert from "node:assert/strict";
 
@@ -57,32 +58,6 @@ async function open(tags) {
 const row = (id) => currentDocument().rows.find((r) => r.id === id);
 const cellOf = (id, field) => document.querySelector('#rows .cell-editable[data-id="' + id + '"][data-field="' + field + '"]');
 const items = () => JSON.stringify(currentDocument().productionTags);
-
-function clip(type, el, data) {
-  const store = Object.assign({}, data || {});
-  const ev = new window.Event(type, { bubbles: true, cancelable: true });
-  Object.defineProperty(ev, "clipboardData", {
-    value: { getData: (t) => store[t] || "", setData: (t, v) => { store[t] = v; }, files: [], types: Object.keys(store) }
-  });
-  el.dispatchEvent(ev);
-  return { store };
-}
-
-function selectText(el, from, to) {
-  const walker = document.createTreeWalker(el, 4);
-  let at = 0, start = null, end = null;
-  while (walker.nextNode()) {
-    const n = walker.currentNode, len = n.data.length;
-    if (!start && from <= at + len) start = [n, from - at];
-    if (!end && to <= at + len) { end = [n, to - at]; break; }
-    at += len;
-  }
-  const r = document.createRange();
-  r.setStart(start[0], start[1]);
-  r.setEnd(end[0], end[1]);
-  window.getSelection().removeAllRanges();
-  window.getSelection().addRange(r);
-}
 
 function pasteAtEnd(id, html, plain) {
   const el = cellOf(id, "audioText");

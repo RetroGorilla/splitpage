@@ -4514,7 +4514,7 @@ test("Writer: moving between beats shows no notice, and a beat sync that changes
   assert.deepEqual([peer(0), peer(1)], ["Hello", "World"]);
 });
 
-async function openFixture(t) {
+async function openFixture(t, bound = session => session) {
   const fixture = entrySwitchFixture(), refused = t.mock.fn();
   const ports = { ...fixture.ports, commandRefused: refused };
   let native;
@@ -4523,7 +4523,7 @@ async function openFixture(t) {
     native = openNativeSession({ kind: "document", document: doc,
       conversion: { cells: scriptCellOf, creation: doc.docId, at: new Date(ports.now()).toISOString(), by: actor }
     }, { actor, sanitize: sanitizeHtml, noticeJournal: true });
-    return bindNativeEditor(ports, native, failed).backend;
+    return bindNativeEditor(ports, bound(native), failed).backend;
   }), { ok: true });
   t.after(cleanSession);
   return { native, refused };
@@ -4587,6 +4587,22 @@ for (const [name, kind] of Object.entries(fixtureViews)) {
       assert.equal(kind.host().textContent, "Captured words");
       assert.equal(refused.mock.callCount(), 0);
     } finally { reads.mock.restore(); }
+  });
+
+  test(name + ": an undo press whose buffered letter is refused is silent and keeps the letter on screen", async t => {
+    const write = t.mock.fn(() => ({ result: { kind: "refused", reason: "text" }, recordAfter: assert.fail }));
+    const typeText = Object.assign(() => assert.fail("a write without a recorded selection"), { withSelection: write });
+    const { native, refused } = await openFixture(t, session => ({ ...session, commands: { ...session.commands, typeText } }));
+    const view = kind.open(t);
+    kind.caret(view, 8);
+    assert.equal(beforeInput(kind.surface(), "insertText", "!"), true);
+    const revision = native.revision();
+    assert.equal(press(kind.surface(), "z"), true);
+    assert.equal(write.mock.callCount(), 1);
+    assert.equal(native.revision(), revision);
+    assert.equal(native.narrationHtml("R1"), "Captured words");
+    assert.equal(kind.host().textContent.replace(/\u200b/g, ""), "Captured! words");
+    assert.deepEqual(refused.mock.calls.map(call => call.arguments), []);
   });
 
   test(name + ": an undo press after the session stopped during a composition adds nothing to the stop notice", async t => {

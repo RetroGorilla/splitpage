@@ -1,3 +1,5 @@
+import { addListener } from "../listeners.ts";
+
 export interface RowDrag {
   readonly dragging: () => string | null;
   readonly draggingIds: () => readonly string[];
@@ -23,11 +25,7 @@ export function createRowDrag(): RowDrag {
       for (const listener of ended.slice()) listener();
     },
     onEnd(listener: () => void): () => void {
-      ended.push(listener);
-      return () => {
-        const at = ended.indexOf(listener);
-        if (at !== -1) ended.splice(at, 1);
-      };
+      return addListener(ended, listener);
     }
   };
 }

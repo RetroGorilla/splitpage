@@ -25,6 +25,7 @@ import { autosaveStored } from "../../application/preferences/preferences.ts";
 import type { PreferenceChange } from "../../application/preferences/preferences.ts";
 import { showToast } from "./effects-owner.ts";
 import { preferences } from "./preferences-owner.ts";
+import { addListener } from "../../application/listeners.ts";
 
 export type LegacySaveKind = "save" | "auto" | "autosave" | "force" | "saveAs" | "writeback" | "writebackForce";
 
@@ -73,11 +74,7 @@ let started: Started | null = null;
 const changeListeners: ((change: SaveChange) => void)[] = [];
 
 export function onSaveChange(listener: (change: SaveChange) => void): () => void {
-  changeListeners.push(listener);
-  return function () {
-    const at = changeListeners.indexOf(listener);
-    if (at !== -1) changeListeners.splice(at, 1);
-  };
+  return addListener(changeListeners, listener);
 }
 
 function announce(change: SaveChange): void {

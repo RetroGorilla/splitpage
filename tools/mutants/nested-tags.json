@@ -61,9 +61,9 @@
     },
     {
       "label": "migration-drops-enclosing-record",
-      "file": "src/core/production/tags.ts",
-      "find": "tagIds(readers.cellOf(row[field] || \"\")).forEach(function (id) {",
-      "replace": "[].forEach(function (id) {"
+      "file": "src/core/production/readers.ts",
+      "find": "const ids = r.atom ? [] : tagStack(r.marks);",
+      "replace": "const ids = r.atom ? [] : tagStack(r.marks).slice(-1);"
     },
     {
       "label": "typing-carries-inner-path",

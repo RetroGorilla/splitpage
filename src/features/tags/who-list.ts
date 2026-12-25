@@ -10,6 +10,7 @@ import { insertWho, startsWho } from "../../core/text/who.ts";
 import { cellSelection } from "../common/cell-selection.ts";
 import { isInsideTagOrLink } from "../common/dom.ts";
 import type { WhoListMount, WhoListPorts } from "./ports.ts";
+import { addListener } from "../../application/listeners.ts";
 
 const ZWSP_RE = new RegExp(String.fromCharCode(0x200B), "g");
 const LIST_MAX = 8;
@@ -176,11 +177,7 @@ export function startWhoList(ports: WhoListPorts): WhoListMount {
     cancel: cancel,
     isOpen: function (cellEl) { return !!open && (!cellEl || open.cellEl === cellEl); },
     onPicked: function (listener) {
-      picked.push(listener);
-      return function () {
-        const at = picked.indexOf(listener);
-        if (at !== -1) picked.splice(at, 1);
-      };
+      return addListener(picked, listener);
     },
     dispose: function () {
       if (disposed) return;
