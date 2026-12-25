@@ -1,6 +1,18 @@
 import type { PictureStore } from "../../../application/media/picture-store.ts";
 import { blobImgHtml, bytesForSync, dataUrlForSync, ensureBytes, has, intern, internDataUrl, isDurableSync, persist, queuePersist, recordFor, urlForSync } from "../../../adapters/storage/02c-blobs.ts";
 
+const arrivalListeners = new Set<() => void>();
+
+export const pictureArrivals = {
+  subscribe(listener: () => void): () => void {
+    arrivalListeners.add(listener);
+    return () => { arrivalListeners.delete(listener); };
+  },
+  announce(): void {
+    for (const listener of arrivalListeners) listener();
+  }
+};
+
 export const pictures: PictureStore = {
   has,
   intern,
