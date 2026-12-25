@@ -1,6 +1,13 @@
 import assert from "node:assert/strict";
 import * as Y from "yjs";
 import * as f from "../../../../src/adapters/collab/format4/index.ts";
+import { openFormat4LiveSession } from "../../../../src/adapters/collab/format4/live-session.ts";
+
+export function openLive(state: Uint8Array, client: number) {
+  const session = openFormat4LiveSession({ kind: "state", state }, { actor: "Ann", sanitize: value => String(value), noticeJournal: true });
+  session.ydoc.clientID = client;
+  return session;
+}
 export function seed(words = ["abc", "defghi"], apart = false) {
   const s = f.createFormat4Session(null, 1001);
   let previous = "";

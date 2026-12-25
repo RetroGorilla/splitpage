@@ -192,17 +192,6 @@ export function rowImageKey(row: unknown): string | null {
   return img ? (img.ref ? img.ref.sha256 : img.dataUrl) : null;
 }
 
-export function rowImageShas(rows: unknown): string[] {
-  const out: string[] = [], seen: Record<string, boolean> = {};
-  (Array.isArray(rows) ? rows as unknown[] : []).forEach(function (row) {
-    const img = rowImage(row);
-    if (!img || !img.ref || seen[img.ref.sha256]) return;
-    seen[img.ref.sha256] = true;
-    out.push(img.ref.sha256);
-  });
-  return out;
-}
-
 const MEDIA_COMMENT_NOTE: Record<MediaField, string> = {
   visualText: "This was in the scene's visual column. Pictures and videos go in comments now:",
   audioText: "This was in the scene's audio column. Pictures and videos go in comments now:"

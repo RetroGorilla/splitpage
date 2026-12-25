@@ -13,7 +13,6 @@ The owner receives the existing document reader, notices, desktop-video and exte
 | `grantVideoFile` | `grant` |
 | `hasSessionVideo` | `has` |
 | `sessionVideoUrl` | `url` |
-| `releaseSessionVideoUrls` | `releaseUrls` |
 | `openVideoFile` | `openFile` |
 | `openGalleryLink` | `openGallery` |
 

@@ -11,6 +11,7 @@ import type { NativeUndoOutcome } from "../../../../src/adapters/collab/native/u
 import { cells, convertedScript } from "./helpers.ts";
 import { AT, beatField } from "./record-harness.ts";
 import { structureScript } from "./structure-harness.ts";
+import { written } from "./restore-harness.ts";
 
 type Session = ReturnType<typeof openNativeSession>;
 const options = { actor: "Writer", sanitize: (html: unknown) => String(html ?? "") };
@@ -34,11 +35,6 @@ function anchor(s: Session, field: NativeTextTarget, from: number, to = from) {
   const result = s.commands.anchorText(field, from, to);
   assert.equal(result.kind, "anchored");
   return result.range;
-}
-
-function written<T extends { kind: string }>(result: T): Extract<T, { kind: "written" }> {
-  assert.equal(result.kind, "written", JSON.stringify(result));
-  return result as Extract<T, { kind: "written" }>;
 }
 
 function selection(outcome: NativeUndoOutcome, field?: NativeTextTarget, from?: number, to = from,

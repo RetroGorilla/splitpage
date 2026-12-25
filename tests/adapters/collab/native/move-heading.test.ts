@@ -7,18 +7,12 @@ import type { NativeMoveBlock } from "../../../../src/adapters/collab/native/mov
 import type { NativeScript } from "../../../../src/adapters/collab/native/script.ts";
 import { typeNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { sceneFirstBeatId, scenesInOrder } from "../../../../src/core/document/scenes.ts";
-import { caret, copiesOf, join, press, split, stateOf, structureScript } from "./structure-harness.ts";
+import { caret, copiesOf, join, press, split, stateOf, structureScript, beat, heading, outlineIds } from "./structure-harness.ts";
 
 after(() => { dom.window.close(); });
 
-const heading = (id: string): NativeMoveBlock => ({ kind: "heading", id });
-const beat = (id: string): NativeMoveBlock => ({ kind: "beat", id });
 const rows = { A: "a", B: "b", C: "c", D: "d", E: "e", F: "f", G: "g" };
 const scenes = [{ id: "P", name: "One", before: "C" }, { id: "Q", name: "Two", before: "E" }, { id: "R", name: "Three", before: "G" }];
-
-function outlineIds(script: NativeScript): string[] {
-  return script.reader.outline().map(entry => (entry.kind === "heading" ? "#" : "") + entry.id);
-}
 
 function beatIds(script: NativeScript): string[] {
   return script.reader.outline().flatMap(entry => entry.kind === "row" ? script.reader.row(entry.id)?.members ?? [entry.id] : []);

@@ -13,7 +13,7 @@ const { render } = await import("../features/rows/render.ts");
 const { openProductionPanel, renderProduction, saveTagRename } = await import("../features/tags/panels.ts");
 const { prepContext } = await import("../features/tags/outline.ts");
 const { notices } = await import("../bootstrap/wiring/ports/effects.ts");
-const { tagKey } = await import("../core/document/tags.ts");
+const { registryKey } = await import("../core/document/tags.ts");
 const { selectedKeys, clearProductionSelection, tagPanelState } = await import("../bootstrap/wiring/production-editing-owners.ts");
 import { soloUndo } from "./_solo-undo.mjs";
 const { liveSession } = await import("../bootstrap/wiring/session-owner.ts");
@@ -327,8 +327,8 @@ for (const format4 of [true, false]) for (const view of ["prep", "cat"]) {
     document.querySelector('#production-modes [data-group="' + view + '"]').click();
     if (view === "prep") {
       document.querySelector('#production-list [data-prep="requirements"]').click();
-      tagPanelState().prep().toggleNotes(prepContext("beat:r1", tagKey("prop", "Hat")));
-    } else tagPanelState().setTagExpanded(tagKey("prop", "Hat"));
+      tagPanelState().prep().toggleNotes(prepContext("beat:r1", registryKey("prop", "Hat")));
+    } else tagPanelState().setTagExpanded(registryKey("prop", "Hat"));
     const openNotes = () => {
       renderProduction();
       assert.equal(document.getElementById("production-panel").hidden, false);
@@ -708,7 +708,7 @@ for (const work of ["card", "touch"]) {
         await Promise.resolve();
         assert.equal(scrolled, work === "card" && scenario === "normal completion" ? 1 : 0);
         assert.equal(card.classList.contains("flash"), work === "card" && scenario === "normal completion");
-        assert.deepEqual(selectedKeys(), work === "touch" && scenario === "normal completion" ? [tagKey("prop", "Hat")] : []);
+        assert.deepEqual(selectedKeys(), work === "touch" && scenario === "normal completion" ? [registryKey("prop", "Hat")] : []);
       } finally {
         owner.dispose();
         replacement?.dispose();
@@ -737,7 +737,7 @@ test("renaming a tag onto another merges their notes, and the notice says when t
     render();
     openProductionPanel();
     show.mock.resetCalls();
-    assert.equal(saveTagRename(tagKey("prop", "Cup"), "Mug"), tagKey("prop", "Mug"));
+    assert.equal(saveTagRename(registryKey("prop", "Cup"), "Mug"), registryKey("prop", "Mug"));
     assert.deepEqual(currentDocument().productionTags.map((entry) => entry.name), ["Mug"]);
     assert.equal(notesOf("Mug"), merged);
     assert.deepEqual(show.mock.calls.map((call) => call.arguments), [notice]);

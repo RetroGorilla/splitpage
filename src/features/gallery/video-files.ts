@@ -211,7 +211,7 @@ export function startVideoFiles(ports: VideoFilePorts): VideoFileMount {
   return {
     movedPath,
     grant: grantVideoFile, record: recordClip, has: hasSessionVideo, url: sessionVideoUrl,
-    releaseUrls: releaseSessionVideoUrls, openFile: openVideoFile, openGallery: openGalleryLink,
+    openFile: openVideoFile, openGallery: openGalleryLink,
     bundle: bundleVideoFile,
     move: moveVideoFile,
     cancelBundle: function (job: string): void { if (!disposed) ports.desktop.cancelBundle(job); },

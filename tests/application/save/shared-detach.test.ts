@@ -251,7 +251,7 @@ test("the import destination and its save-back actions refuse before reading, bu
   t.after(owner.startImportSaving(ports));
   assert.deepEqual(owner.saveBackItemState(), { hidden: false, disabled: true, reason: "Save destinations are not available in a shared session.", label: "Save to file" });
   for (const kind of ["writeback", "writebackForce"]) {
-    assert.deepEqual(await owner.importSaveDestination().write(job(kind, calls)), { kind: "refused", reason: "Save destinations are not available in a shared session." });
+    assert.deepEqual(await owner.writeBackToFile(job(kind, calls)),{ kind: "refused", reason: "Save destinations are not available in a shared session." });
   }
   await owner.saveBackToFile();
   await owner.saveBackToFile({ force: true });

@@ -14,14 +14,13 @@ import { joinNativeRow, removeNativeRows, splitNativeRow, unjoinNativeRow } from
 import { anchorNativeText, deleteNativeText, replaceNativeText, typeNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
 import {
-  AUTHOR, COMMENT, REPLY, RESOLUTION, beatField, commentInput, createNativeComment, createNativeReply, fileKey, recordCopies, replyInput,
-  setNativeCommentBody
+  AUTHOR, COMMENT, REPLY, RESOLUTION, beatField, commentInput, createNativeComment, createNativeReply, fileKey, replyInput,
+  setNativeCommentBody, recordScript
 } from "./record-harness.ts";
 import { caret, stateOf } from "./structure-harness.ts";
 
 function startingState(): Uint8Array {
-  const { scripts: [script] } = recordCopies([2]);
-  assert.ok(script);
+  const script = recordScript(2);
   try {
     assert.equal(setNativeField(script, beatField("A", "lengthSeconds"), 12).kind, "written");
     assert.equal(createNativeHeading(script, caret(script, "D", 0), "J", "Deleted").kind, "written");

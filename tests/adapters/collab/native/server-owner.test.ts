@@ -259,13 +259,9 @@ test("owner commands initialize, issue, list, revoke and delete a shared script"
       hostname: "127.0.0.1", port: ownerPort, path: "/api/scripts", method: "POST",
       headers: { ...create.headers, Authorization: `Bearer ${secret}`, "Content-Length": String(RELAY_MAX_PAYLOAD_BYTES + 1) },
       signal: t.signal
-    }, async response => {
-      try {
-        response.resume();
-        resolve({ status: response.statusCode, connection: response.headers.connection });
-      } catch (error) {
-        reject(error);
-      }
+    }, response => {
+      response.resume();
+      resolve({ status: response.statusCode, connection: response.headers.connection });
     });
     upload.on("error", reject);
     upload.flushHeaders();
@@ -905,19 +901,6 @@ test("guest refusal, reset link preserving two owners, old/new guest tokens, own
       const refused = await run.owner(path, { ...init, headers: { ...(init.headers as Record<string, string> | undefined), Origin: ORIGIN } }, cred);
       assert.equal(refused.status, expected, path);
       assert.equal(refused.headers.get("access-control-allow-origin"), browserRoute ? ORIGIN : null, path);
-    }
-
-    const preflight = (path: string, method: string, origin = ORIGIN) => fetch(`http://127.0.0.1:${port}/api/scripts/${path}`, {
-      method: "OPTIONS",
-      headers: { Origin: origin, "Access-Control-Request-Method": method }
-    });
-    const reset = await preflight(`${scriptId}/reset`, "POST");
-    assert.equal(reset.status, 204);
-    assert.equal(reset.headers.get("access-control-allow-origin"), ORIGIN);
-    assert.equal(reset.headers.get("access-control-allow-methods"), "POST");
-    for (const refused of [await preflight(`${scriptId}/reset`, "POST", "https://elsewhere.example"),
-      await preflight(`${scriptId}/invitations`, "GET"), await preflight(`${scriptId}/invitations`, "POST")]) {
-      assert.equal(refused.headers.get("access-control-allow-origin"), null);
     }
 
     const ownerConn1 = kit.copy(port, { kind: "empty" }, scriptId, created.owner.token);

@@ -18,6 +18,7 @@ import { join, remove } from "./structure-harness.ts";
 const image = (n: number) => ({ sha256: n.toString(16).padStart(64, "0"), width: 1, height: 1, mime: "image/png" });
 const picture = (n: number) => ({ imageRef: image(n) });
 const written = { kind: "written" };
+const marks = [{ kind: "text", color: "#111111", size: 0.1, x: 0.2, y: 0.3, text: "Here" }];
 
 type Copy = ReturnType<typeof open>;
 
@@ -133,7 +134,6 @@ for (const [left, right] of [[4, 9], [9, 4]] as const) {
         }
         assert.deepEqual(editor.edit(extra(), { kind: "replace", ref: image(3), name: "extra" }), written);
         if (annotated) {
-          const marks = [{ kind: "text", color: "#111111", size: 0.1, x: 0.2, y: 0.3, text: "Here" }];
           assert.deepEqual(editor.edit(extra(), { kind: "annotate", flat: image(20), marks }), written);
         }
         const primary = editor.items("A").find(item => item.links?.some(l => l.poster));
@@ -545,9 +545,7 @@ for (const ids of [[4, 9], [9, 4]] as const) for (const reverse of [false, true]
         }), written);
         else assert.equal(b.edit(b.view("B").append, { kind: "add", pictures: [{ ref: image(2), name: "" }] }).kind, "written");
         assert.equal(b.edit(b.view("B").append, { kind: "add", pictures: [{ ref: image(4), name: "" }] }).kind, "written");
-        const annotate = { kind: "annotate", flat: image(5), marks: [
-          { kind: "text", color: "#111111", size: 0.1, x: 0.2, y: 0.3, text: "Here" }
-        ] } as const;
+        const annotate = { kind: "annotate", flat: image(5), marks } as const;
         const { append, tiles } = b.view("B"), [first, second] = tiles;
         assert.ok(first && second && first.links[0]);
         switch (kind) {
@@ -883,7 +881,6 @@ test("mixed drops match paste counts, paths, duplicates and both limits", () => 
 
 test("a repeated media drop updates only the transferred videos and their pictures", () => {
   for (const filled of [false, true, "annotated"]) {
-    const marks = [{ kind: "text", color: "#111111", size: 0.1, x: 0.2, y: 0.3, text: "Here" }];
     const video = { ...(filled && picture(2)), imageLinks: [{ ...clip, poster: true }],
       ...(filled === "annotated" && { imageAnnotation: { imageRef: image(3), marks } }) };
     const initial = seed(video, video);
@@ -1095,7 +1092,6 @@ for (const [left, right] of [[4, 9], [9, 4]] as const) {
         assert.deepEqual(check.items("B"), [picture(3)]);
         assert.equal(check.undo.undo().kind, "written");
         const plain = check.view("B").tiles[0];
-        const marks = [{ kind: "text", color: "#111111", size: 0.1, x: 0.2, y: 0.3, text: "Here" }];
         assert.ok(plain);
         assert.deepEqual(check.edit(plain.target, { kind: "annotate", flat: image(8), marks }), written);
         const marked = check.view("B").tiles[0];
@@ -1224,7 +1220,6 @@ for (const [left, right] of [[4, 9], [9, 4]] as const) {
 }
 
 test("dropping an annotated video's original pixels preserves the standalone marks", () => {
-  const marks = [{ kind: "text", color: "#111111", size: 0.1, x: 0.2, y: 0.3, text: "Here" }];
   const initial = seed({ ...picture(1), imageAnnotation: { imageRef: image(2), marks }, imageLinks: [{ ...clip, poster: true }] });
   const a = open(initial, 4), b = open(initial, 9);
   try {

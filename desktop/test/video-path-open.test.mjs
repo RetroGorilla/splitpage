@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
 import path from "node:path";
@@ -9,9 +10,6 @@ const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { createShellIpc } = require(path.join(here, "..", "ipc-shell.ts"));
 const { ATTACHABLE_FILE, openableVideoPath } = require(path.join(here, "..", "..", "shared", "video-embed.ts"));
-
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
 
 function shellIpc(testMode) {
   const handlers = new Map();
@@ -88,16 +86,3 @@ test("in test mode the opened path is recorded instead of handed to the system",
     assert.deepEqual(ipc.testVideoOpens, [fs.realpathSync.native(s.clip)]);
   } finally { s.done(); }
 });
-
-const failures = [];
-for (const c of cases) {
-  try {
-    await c.fn();
-    console.log("ok   " + c.name);
-  } catch (e) {
-    failures.push(c.name);
-    console.log("FAIL " + c.name + "\n     " + (e && e.stack ? e.stack : e));
-  }
-}
-console.log("\n" + (cases.length - failures.length) + "/" + cases.length + " passed");
-if (failures.length) process.exitCode = 1;

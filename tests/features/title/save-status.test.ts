@@ -60,17 +60,13 @@ test("painting shows the buttons and the status line from the save state", () =>
   const { mount } = mounted({ unsaved: true });
   try {
     mount.listeners().paint();
-    for (const id of ["btn-save"]) {
-      assert.equal(byId(id).textContent, "Unsaved changes");
-      assert.equal(byId(id).getAttribute("data-actionable"), "false");
-      assert.equal((byId(id) as HTMLButtonElement).disabled, true);
-    }
-    for (const id of ["save-status"]) {
-      assert.equal(byId(id).hidden, false);
-      assert.equal(byId(id).textContent, "Unsaved changes");
-      assert.equal(byId(id).className, "save-status is-pending");
-      assert.equal(byId(id).title, "Autosave will write these to pilot.splitpage a moment after you stop typing.");
-    }
+    assert.equal(byId("btn-save").textContent, "Unsaved changes");
+    assert.equal(byId("btn-save").getAttribute("data-actionable"), "false");
+    assert.equal((byId("btn-save") as HTMLButtonElement).disabled, true);
+    assert.equal(byId("save-status").hidden, false);
+    assert.equal(byId("save-status").textContent, "Unsaved changes");
+    assert.equal(byId("save-status").className, "save-status is-pending");
+    assert.equal(byId("save-status").title, "Autosave will write these to pilot.splitpage a moment after you stop typing.");
     assert.equal(byId("btn-save").getAttribute("data-status"), "Unsaved changes");
     assert.equal(byId("btn-save").getAttribute("data-state"), "ok");
     assert.equal(byId("btn-save").getAttribute("aria-label"), "Unsaved changes");

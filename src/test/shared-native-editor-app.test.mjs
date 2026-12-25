@@ -18,9 +18,9 @@ import { setBeatLength } from "../features/rows/read-time.ts";
 import { setBeatFilmed } from "../bootstrap/wiring/beat-status.ts";
 import { openCommentsPanel } from "../features/comments/comments.ts";
 import { addGalleryPicture, moveGallerySlot, replaceGalleryPicture } from "../core/document/gallery.ts";
-import { enterSharedSession, forceLeaveSharedSession, nativeEditorActive, nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
+import { enterSharedSession, nativeEditorActive, nativeEditorRecords } from "../bootstrap/wiring/shared-session.ts";
 import { bindNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
-import { nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
+import { leaveToStandby, nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 import { setTimeout as delay } from "node:timers/promises";
 import { Doc, encodeStateAsUpdate } from "yjs";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
@@ -36,11 +36,7 @@ const cell = field => document.querySelector('#rows .cell-editable[data-id="r1"]
 const text = () => hook.read().app.rows[0].audioText;
 const flushed = () => delay(55);
 function cleanSession() {
-  if (!sharedSession() || hook.leave().ok) return;
-  forceLeaveSharedSession();
-  const allowed = () => ({ allowed: true });
-  adoptReplacement(migrateRows({ title: "Standby", rows: [] }),
-    createSessionCapabilities("standalone", { edit: allowed, comment: allowed }));
+  leaveToStandby(() => hook.leave());
 }
 function beforeInput(target, inputType, data, extra = {}) {
   const event = new window.InputEvent("beforeinput", { bubbles: true, cancelable: true, inputType, data, ...extra });

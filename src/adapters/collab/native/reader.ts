@@ -30,7 +30,7 @@ import type { NativeRoots } from "./roots.ts";
 import { NATIVE_SHOT_PROPS, OBSOLETE_SHOT_PROPS, nativeShotPropEntries } from "./shot-props.ts";
 import {
   NATIVE_BEAT_FIELDS, NATIVE_FIELD_PREFIX, NATIVE_GALLERY_FIELDS, NATIVE_GALLERY_KEY, decodeNativeValue, deepFrozen,
-  isNativeBeatExtra, isNativeBeatField, nativeFieldKey, nativeFieldName, nativeGalleryOf, sameNativeValue
+  isNativeBeatExtra, isNativeBeatField, nativeFieldKey, nativeFieldName, nativeGalleryOf, recordBag, sameNativeValue
 } from "./values.ts";
 
 type CommentCell = "visualText" | "audioText";
@@ -170,12 +170,8 @@ type Registries = Pick<DocumentShape, "people" | "productionTags" | "brollShots"
 const META_FIELDS = ["docId", "schema", "wordsPerMinute", "targetSeconds"];
 const PRIMARY_GALLERY_FIELDS = { imageRef: "imageRef", imageName: "name", imageAnnotation: "annotation", imageLinks: "links" };
 
-function fieldBag(value: unknown): value is Readonly<Record<string, unknown>> {
-  return !!value && typeof value === "object" && !Array.isArray(value);
-}
-
 function galleryLink(value: unknown): value is Readonly<Record<string, unknown>> {
-  return fieldBag(value) && (typeof value.href === "string" && !!value.href
+  return recordBag(value) && (typeof value.href === "string" && !!value.href
     || (!value.href && typeof value.name === "string" && (value.size == null || typeof value.size === "number")));
 }
 
@@ -185,7 +181,7 @@ function gallerySlots(fields: Readonly<Record<string, unknown>>): { readonly pat
   const slots = Object.keys(primary).length ? [{ path: "image", slot: primary }] : [];
   const more = fields.moreImages;
   if (Array.isArray(more)) more.forEach((value: unknown, index) => {
-    if (fieldBag(value)) slots.push({ path: "moreImages/" + index, slot: value });
+    if (recordBag(value)) slots.push({ path: "moreImages/" + index, slot: value });
   });
   return slots;
 }
@@ -205,7 +201,7 @@ function gallerySlotShown(source: Readonly<Record<string, unknown>>, output: Rea
   return Object.entries(source).every(([key, value]) => {
     if (key !== "links" || !Array.isArray(value)) return sameNativeValue(value, output[key]);
     const links = Array.isArray(output.links) ? output.links : [];
-    return value.every((link: unknown) => fieldBag(link) && links.some((shown: unknown) => fieldBag(shown)
+    return value.every((link: unknown) => recordBag(link) && links.some((shown: unknown) => recordBag(shown)
       && Object.entries(link).every(([name, field]) => sameNativeValue(field, shown[name]))));
   });
 }
@@ -360,7 +356,7 @@ function namedFields(record: Y.Map<unknown>, names: readonly string[], where: st
 function metaFields(record: Y.Map<unknown>, problems: Problems): Record<string, unknown> {
   const entries = namedFields(record, META_FIELDS, "meta", problems), extra = decoded(record, "extra", "meta", problems);
   if (extra) {
-    if (fieldBag(extra.value)) {
+    if (recordBag(extra.value)) {
       for (const entry of Object.entries(extra.value)) entries.push(entry);
     }
     else problems?.push({ kind: "bad-value", where: "meta/extra" });
@@ -1008,7 +1004,7 @@ export class NativeScriptReader {
           if (!NATIVE_GALLERY_FIELDS.has(key) && JSON.stringify(value) !== JSON.stringify(row[key])) problems.push({ kind: "joined-field-not-shown", where: where + key });
         }
         const more = member.fields.moreImages;
-        if (more !== undefined && (!Array.isArray(more) || more.some(value => !fieldBag(value)))) {
+        if (more !== undefined && (!Array.isArray(more) || more.some(value => !recordBag(value)))) {
           problems.push({ kind: "joined-field-not-shown", where: where + "moreImages" });
         }
         for (const { path, slot } of galleries[index] ?? []) {

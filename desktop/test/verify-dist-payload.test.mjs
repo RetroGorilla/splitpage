@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { after, test } from "node:test";
 import fs from "node:fs";
 import path from "node:path";
 import os from "node:os";
@@ -34,10 +35,12 @@ const REAL_BINARIES = [
   ["vulkan-1.dll", 128],
 ];
 
-const cases = [];
-function test(name, fn) {
-  cases.push({ name, fn });
-}
+after(() => {
+  try {
+    fs.rmSync(ROOT, { recursive: true, force: true });
+  } catch (_) {
+  }
+});
 
 test("identical top-level PE files, same sizes: no problems", () => {
   const unpacked = freshDir();
@@ -184,25 +187,3 @@ test("verify-dist fails a package whose shared/ files are missing, and passes on
   fs.rmSync(path.join(sharedOut, needed[0]));
   assert.match(verifyDist(dist), new RegExp("FAIL  " + label + "  \\(missing: " + needed[0].replace(".", "\\.")));
 });
-
-const failures = [];
-for (const c of cases) {
-  try {
-    await c.fn();
-    console.log(`ok   - ${c.name}`);
-  } catch (err) {
-    failures.push(c.name);
-    console.log(`FAIL - ${c.name}\n       ${String((err && err.stack) || err).split("\n").slice(0, 6).join("\n       ")}`);
-  }
-}
-
-try {
-  fs.rmSync(ROOT, { recursive: true, force: true });
-} catch (_) {
-}
-
-if (failures.length) {
-  console.log(`\n${failures.length} FAILED of ${cases.length}`);
-  process.exit(1);
-}
-console.log(`\nALL PASS (${cases.length} cases)`);

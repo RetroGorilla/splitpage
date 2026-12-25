@@ -4,8 +4,6 @@ import { capturePageShell } from "../../adapters/page/page-shell.ts";
 import { captureSpeechRecognition } from "../../adapters/page/speech-recognition.ts";
 import { mountStrayDropGuard } from "./stray-drops.ts";
 
-export const suppressUnloadWarning = false;
-
 export function mountPageEntry(): void {
   capturePageShell();
 

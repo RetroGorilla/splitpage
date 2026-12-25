@@ -42,21 +42,13 @@ export function unitKey(ch: string): string {
 
 export const MEDIA_KEY = atomKey("#media");
 
-function keysOf(cell: CellInput, mediaAsShown: boolean): string[] {
+export function editorKeys(cell: CellInput): string[] {
   const keys: string[] = [];
   normalizeCell(cell).forEach(function (r) {
-    if (r.atom) { keys.push(mediaAsShown && isMediaRun(r) ? MEDIA_KEY : atomKey(atomId(r))); return; }
+    if (r.atom) { keys.push(isMediaRun(r) ? MEDIA_KEY : atomKey(atomId(r))); return; }
     for (let i = 0; i < r.text.length; i++) keys.push(unitKey(r.text[i] as string));
   });
   return keys;
-}
-
-export function cellKeys(cell: CellInput): string[] {
-  return keysOf(cell, false);
-}
-
-export function editorKeys(cell: CellInput): string[] {
-  return keysOf(cell, true);
 }
 
 function isCollapsed(sel: { anchor: number; head: number }): boolean {

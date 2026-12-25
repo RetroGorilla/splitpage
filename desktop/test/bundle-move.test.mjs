@@ -1,10 +1,12 @@
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import fs from "node:fs";
 import fsp from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
+import { junction, makeSender } from "./support.mjs";
 
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
@@ -14,8 +16,6 @@ const { createShellIpc } = require(path.join(here, "..", "ipc-shell.ts"));
 const bundleFiles = require(path.join(here, "..", "..", "shared", "video-embed.ts"));
 const { ATTACHABLE_FILE, openableVideoPath } = bundleFiles;
 
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
 const live = () => new AbortController().signal;
 const SIZE = 64 * 1024;
 
@@ -42,10 +42,6 @@ const leftovers = (folder) => (fs.existsSync(folder) ? fs.readdirSync(folder).fi
 const touch = (p) => { const t = new Date(Date.now() + 60000); fs.utimesSync(p, t, t); };
 const move = async (copier, source, script, onProgress = () => {}, signal = live()) =>
   copier.moveIn(source, script, ATTACHABLE_FILE, onProgress, signal, await copier.moveGrantOf(source));
-
-function junction(target, at) {
-  try { fs.symlinkSync(target, at, "junction"); return true; } catch { return false; }
-}
 
 test("on the same drive a move is one rename into the folder: the same file, never two copies and never none", async () => {
   const s = scratch();
@@ -379,11 +375,6 @@ test("the missing-file fallback opens a file of the same name and size in the sc
 
 const MAIN = 7;
 
-function makeSender(id) {
-  const sent = [];
-  return { sent, sender: { id, isDestroyed: () => false, send: (channel, payload) => { sent.push([channel, payload]); } } };
-}
-
 function grantSync(p) {
   const st = fs.lstatSync(p, { bigint: true });
   const stamp = { size: st.size, mtime: st.mtimeNs, ctime: st.ctimeNs, ino: st.ino, dev: st.dev };
@@ -661,10 +652,3 @@ test("Create bundle uses the existing move, consumes its grant, and serializes p
     assert.deepEqual(ipc.attempts.slice(1), [["copy", fs.realpathSync.native(a)], ["copy", fs.realpathSync.native(b)]]);
   } finally { s.done(); }
 });
-
-let failed = 0;
-for (const { name, fn } of cases) {
-  try { await fn(); console.log("ok   " + name); } catch (e) { failed++; console.log("FAIL " + name + "\n     " + (e && e.stack || e)); }
-}
-console.log((cases.length - failed) + "/" + cases.length + " passed");
-if (failed) process.exit(1);
