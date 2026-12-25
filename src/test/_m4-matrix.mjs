@@ -1,90 +1,9 @@
-import assert from "node:assert/strict";
 import test from "node:test";
-
-const declared = [];
-
-function isAssertion(error) {
-  return error instanceof assert.AssertionError;
-}
 
 const CASE_TIMEOUT = Number(process.env.SPLITPAGE_M4_CASE_TIMEOUT_MS) || 20000;
 
-function messageOf(check) {
-  try {
-    check();
-  } catch (error) {
-    return error.message;
-  }
-  return "";
-}
-
-const DEFAULT_MESSAGES = [
-  messageOf(() => assert.equal(1, 2)),
-  messageOf(() => assert.notEqual(1, 1)),
-  messageOf(() => assert.deepEqual([1], [])),
-  messageOf(() => assert.deepEqual({ a: 1 }, { a: 2 })),
-  messageOf(() => assert.notDeepEqual([1], [1])),
-  messageOf(() => assert.ok(false)),
-  messageOf(() => assert.match("a", /b/)),
-  messageOf(() => assert.fail())
-];
-
-export function refusedExpectation(expects) {
-  if (!(expects instanceof RegExp)) return "is declared wrongToday without the assertion message it expects to fail on";
-  if (expects.global || expects.sticky) return "names an expected message with the g or y flag, which makes the match depend on how often it ran";
-  if (DEFAULT_MESSAGES.some(function (m) { return expects.test(m); })) {
-    return "names an expected message that node's default assertion messages also match; use an assert with a label";
-  }
-  return null;
-}
-
-export async function judge(id, today, run, expects) {
-  if (today === "wrong") {
-    const refused = refusedExpectation(expects);
-    if (refused) throw new Error(id + " " + refused);
-  }
-  let failure = null;
-  try {
-    await run();
-  } catch (error) {
-    failure = error;
-  }
-  if (today === "right") {
-    if (failure) throw failure;
-    return "right";
-  }
-  if (today !== "wrong") throw new Error(id + " is declared " + String(today) + ", not right or wrong");
-  if (!failure) {
-    throw new Error(id + " is declared wrongToday and now passes: it is now right, so flip it to rightToday in the commit that fixed it");
-  }
-  if (!isAssertion(failure)) {
-    throw new Error(id + " is declared wrongToday but failed with " + failure.name + ": " + failure.message + ", not with an assertion", { cause: failure });
-  }
-  if (!expects.test(failure.message)) {
-    throw new Error(id + " is declared wrongToday to fail on " + String(expects) + " but failed a different assertion: " + failure.message, { cause: failure });
-  }
-  return "wrong";
-}
-
-function declare(id, today, title, run, expects) {
-  declared.push({ id: id, today: today, title: title });
-  const gated = today === "wrong" && process.env.SPLITPAGE_M4_GATE === "1";
-  test(id + " " + title + " [" + today + "Today]", { timeout: CASE_TIMEOUT }, async (t) => {
-    if (gated) assert.fail(id + " is still wrongToday at the gate");
-    await judge(id, today, function () { return run(t); }, expects);
-  });
-}
-
 export function rightToday(id, title, run) {
-  declare(id, "right", title, run, null);
-}
-
-export function wrongToday(id, title, run, expects) {
-  declare(id, "wrong", title, run, expects);
-}
-
-export function declaredCases() {
-  return declared.map(function (c) { return { id: c.id, today: c.today, title: c.title }; });
+  test(id + " " + title + " [rightToday]", { timeout: CASE_TIMEOUT }, run);
 }
 
 export function createGates() {

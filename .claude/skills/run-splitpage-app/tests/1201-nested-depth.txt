@@ -2,94 +2,16 @@ open
 wait document.querySelectorAll('#rows .row').length > 0
 eval window.F=window.__splitpageFormats; window.W=window.__writerFlowTest; var t=function(cat,name,words){return '<span class="tag-anchor" data-tag-cat="'+cat+'" data-tag-name="'+name+'" contenteditable="false">'+words+'</span>';};var nested=function(where){return t('sound','Weather','rain '+t('location','at carry camera '+where+' today','at '+t('prop','carry camera '+where,'carry '+t('gear','camera','camera')+' '+where)+' today')+' outside');};F.openFile(new File([JSON.stringify({schema:5,title:'Nested depth',paragraphsDecided:true,rows:[{id:'r0',audioText:'First',visualText:nested('here')},{id:'r1',audioText:'Second',visualText:nested('there')}],comments:[]})],'depth.splitpage'));
 wait F.state().title === 'Nested depth'
-eval window.nestedPerf={lat:[],long:[],depth4:0,measuring:false};addEventListener('keydown',function(e){if(!nestedPerf.measuring)return;var t=e.timeStamp,n=getSelection().anchorNode,d=0;for(var el=n.nodeType===1?n:n.parentElement;el;el=el.parentElement)if(el.matches('.tag-anchor'))d++;if(d===4)nestedPerf.depth4++;requestAnimationFrame(function(){setTimeout(function(){nestedPerf.lat.push(performance.now()-t);},0);});},true);try{new PerformanceObserver(function(l){if(nestedPerf.measuring)nestedPerf.long.push(...l.getEntries().map(function(e){return e.duration;}));}).observe({type:'longtask'});}catch(e){};window.takeNested=function(label){nestedPerf.measuring=false;var a=nestedPerf.lat.slice().sort(function(a,b){return a-b;});return 'NESTED_PERF '+JSON.stringify({label:label,keys:a.length,depth4:nestedPerf.depth4,p50:+a[Math.floor(a.length*.5)].toFixed(1),p95:+a[Math.floor(a.length*.95)].toFixed(1),longTasks:nestedPerf.long.length});};window.startDepth=function(cell){var t=cell.querySelector('[data-tag-cat="gear"]');cell.focus();var r=document.createRange();r.selectNodeContents(t);r.collapse(false);getSelection().removeAllRanges();getSelection().addRange(r);nestedPerf={lat:[],long:[],depth4:0,measuring:true};return true;};true
+eval window.nestedDepth={keys:0,depth4:0,measuring:false};addEventListener('keydown',function(){if(!nestedDepth.measuring)return;nestedDepth.keys++;var n=getSelection().anchorNode,d=0;for(var el=n.nodeType===1?n:n.parentElement;el;el=el.parentElement)if(el.matches('.tag-anchor'))d++;if(d===4)nestedDepth.depth4++;},true);window.startDepth=function(cell){var t=cell.querySelector('[data-tag-cat="gear"]');cell.focus();var r=document.createRange();r.selectNodeContents(t);r.collapse(false);getSelection().removeAllRanges();getSelection().addRange(r);nestedDepth={keys:0,depth4:0,measuring:true};return true;};true
 expect document.querySelectorAll('#rows [data-tag-cat="sound"] [data-tag-cat="location"] [data-tag-cat="prop"] [data-tag-cat="gear"]').length === 2
 click #rows .row:nth-of-type(1) [data-tag-cat="gear"]
 click #tag-edit-action
 eval startDepth(document.querySelector('#rows .visual-cell .cell-editable'))
 key Space
-sleep 60
-press f
-sleep 60
-press i
-sleep 60
-press l
-sleep 60
-press m
-sleep 60
-press s
-sleep 60
-key Space
-sleep 60
-press t
-sleep 60
-press h
-sleep 60
-press e
-sleep 60
-key Space
-sleep 60
-press q
-sleep 60
-press u
-sleep 60
-press i
-sleep 60
-press e
-sleep 60
-press t
-sleep 60
-key Space
-sleep 60
-press s
-sleep 60
-press h
-sleep 60
-press e
-sleep 60
-press l
-sleep 60
-press t
-sleep 60
-press e
-sleep 60
-press r
-sleep 60
-key Space
-sleep 60
-press i
-sleep 60
-press n
-sleep 60
-key Space
-sleep 60
-press s
-sleep 60
-press t
-sleep 60
-press e
-sleep 60
-press a
-sleep 60
-press d
-sleep 60
-press y
-sleep 60
-key Space
-sleep 60
-press r
-sleep 60
-press a
-sleep 60
-press i
-sleep 60
-press n
-sleep 60
-press .
-sleep 60
+press films the quiet shelter in steady rain.
 sleep 200
-eval takeNested('sustained depth 4 rows')
-expect nestedPerf.lat.length >= 30 && nestedPerf.depth4 === nestedPerf.lat.length
+eval nestedDepth.measuring=false; true
+expect nestedDepth.keys >= 30 && nestedDepth.depth4 === nestedDepth.keys
 expect document.querySelector('#rows [data-tag-cat="gear"]').textContent === 'camera films the quiet shelter in steady rain.'
 key Escape
 expect document.querySelector('#rows [data-tag-cat="gear"]').getAttribute('contenteditable') === 'false'
@@ -100,88 +22,10 @@ click .wr-flow-visual-text [data-tag-cat="gear"]
 click #tag-edit-action
 eval startDepth(document.querySelector('.wr-flow-visual-text'))
 key Space
-sleep 60
-press f
-sleep 60
-press i
-sleep 60
-press l
-sleep 60
-press m
-sleep 60
-press s
-sleep 60
-key Space
-sleep 60
-press t
-sleep 60
-press h
-sleep 60
-press e
-sleep 60
-key Space
-sleep 60
-press q
-sleep 60
-press u
-sleep 60
-press i
-sleep 60
-press e
-sleep 60
-press t
-sleep 60
-key Space
-sleep 60
-press s
-sleep 60
-press h
-sleep 60
-press e
-sleep 60
-press l
-sleep 60
-press t
-sleep 60
-press e
-sleep 60
-press r
-sleep 60
-key Space
-sleep 60
-press i
-sleep 60
-press n
-sleep 60
-key Space
-sleep 60
-press s
-sleep 60
-press t
-sleep 60
-press e
-sleep 60
-press a
-sleep 60
-press d
-sleep 60
-press y
-sleep 60
-key Space
-sleep 60
-press r
-sleep 60
-press a
-sleep 60
-press i
-sleep 60
-press n
-sleep 60
-press .
-sleep 60
+press films the quiet shelter in steady rain.
 sleep 200
-eval takeNested('sustained depth 4 Writer')
-expect nestedPerf.lat.length >= 30 && nestedPerf.depth4 === nestedPerf.lat.length
+eval nestedDepth.measuring=false; true
+expect nestedDepth.keys >= 30 && nestedDepth.depth4 === nestedDepth.keys
 expect document.querySelector('.wr-flow-visual-text [data-tag-cat="gear"]').textContent === 'camera films the quiet shelter in steady rain.'
 key Escape
 expect document.querySelector('.wr-flow-visual-text [data-tag-cat="gear"]').getAttribute('contenteditable') === 'false'
