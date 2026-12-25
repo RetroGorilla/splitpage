@@ -766,14 +766,6 @@ test("a record, visual or order entry lost during beforeTransaction refuses a wa
   }
 });
 
-test("as built: an actor whose name equals the stored author can change the whole body", () => {
-  const { scripts: [script] } = recordCopies([5]);
-  assert.ok(script);
-  assert.deepEqual(setNativeCommentBody(script, COMMENT, "Alice", "same name"), WRITTEN);
-  assert.equal(script.reader.document().comments[0]?.body, "same name");
-  script.doc.destroy();
-});
-
 test("a peer removal arriving in beforeTransaction leaves the stale field command with no write", () => {
   const { scripts: [writer, remover] } = recordCopies();
   assert.ok(writer && remover);

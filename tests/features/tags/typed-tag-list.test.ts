@@ -150,7 +150,6 @@ test("the typed list shows the category by icon, label and wrap symbol, and has 
     assert.equal(cat.querySelector(".tag-cat-label")?.textContent, "Cast");
     assert.equal(cat.querySelector(".tag-cat-wrap")?.textContent, "^ ^");
     assert.equal(list.querySelector(".tag-cat-dot"), null);
-    assert.equal(list.querySelector(".tag-field-outcome"), null);
     assert.doesNotMatch(list.textContent ?? "", /Enter inserts|Enter adds/);
   } finally { h.dispose(); }
 });

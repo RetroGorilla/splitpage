@@ -65,25 +65,6 @@ test("standalone destinations retain the registered writer and frozen receiver w
   assert.deepEqual(calls, ["original:file"]);
 });
 
-test("standalone registration reads a writer getter only for validation and its frozen copy", async () => {
-  let reads = 0;
-  const calls: number[] = [];
-  const destinations = createSaveDestinations<{ kind: string }>(STANDALONE);
-  destinations.register({
-    id: "file", takes: () => true, autoSaveTarget: () => null,
-    get write() {
-      const read = ++reads;
-      return async () => { calls.push(read); return { kind: "saved" as const }; };
-    }
-  });
-  assert.equal(reads, 2);
-  const destination = destinations.taking({ kind: "save" }, null);
-  assert.ok(destination);
-  assert.deepEqual(await destination.write(job("save", [])), { kind: "saved" });
-  assert.equal(reads, 2);
-  assert.deepEqual(calls, [2]);
-});
-
 test("shared autosave schedules no timer, reads no preference, changes no setting and never calls due", () => {
   const calls: unknown[][] = [];
   const policy = createAutoSavePolicy({

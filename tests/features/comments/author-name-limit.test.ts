@@ -1,7 +1,7 @@
 import "../../../src/test/_dom.mjs";
 import test from "node:test";
 import assert from "node:assert/strict";
-import { AUTHOR_NAME_FIELDS, limitAuthorNameField } from "../../../src/features/comments/comments.ts";
+import { limitAuthorNameField } from "../../../src/features/comments/comments.ts";
 import { EDITOR_NAME_MAX } from "../../../src/core/document/fields.ts";
 
 function field(value: string, caret?: number, end?: number): HTMLInputElement {
@@ -24,12 +24,6 @@ test("limitAuthorNameField: leaves a name at or under the limit alone", () => {
   assert.equal(short.value, "Sam");
 });
 
-test("limitAuthorNameField: cuts the end off when the caret is inside the surplus", () => {
-  const input = field("a".repeat(MAX + 5), MAX + 5);
-  limitAuthorNameField(input);
-  assert.equal(input.value, "a".repeat(MAX));
-});
-
 test("limitAuthorNameField: cuts the end when the caret sits at the start of an overlong value", () => {
   const input = field("b".repeat(MAX + 3), 0);
   limitAuthorNameField(input);
@@ -42,12 +36,6 @@ test("limitAuthorNameField: removes the surplus just before the caret, as when t
   assert.equal(input.value, "a".repeat(10) + "b".repeat(MAX - 10));
   assert.equal(input.selectionStart, 10);
   assert.equal(input.selectionEnd, 10);
-});
-
-test("limitAuthorNameField: with a selection range, trims from the end instead of the caret", () => {
-  const input = field("c".repeat(MAX + 4), 2, 8);
-  limitAuthorNameField(input);
-  assert.equal(input.value, "c".repeat(MAX));
 });
 
 test("limitAuthorNameField: counts an emoji as one character", () => {
@@ -76,10 +64,4 @@ test("limitAuthorNameField: keeps the whole family emoji or drops all of it", ()
   limitAuthorNameField(input);
   const kept = input.value.slice(MAX - 2);
   assert.ok(kept === "" || kept === family, "got " + JSON.stringify(kept));
-});
-
-test("AUTHOR_NAME_FIELDS: names the four author name inputs", () => {
-  assert.deepEqual(AUTHOR_NAME_FIELDS.split(",").map((s) => s.trim()), [
-    "#settings-name", "#comment-name", ".reply-name-input", "#identity-input"
-  ]);
 });

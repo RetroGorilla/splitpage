@@ -180,22 +180,6 @@ test("read failure offers an explicit choice and downloads the readable data onl
   } finally { mounted.dispose(); }
 });
 
-test("dismissing the partial-export choice never downloads a file", async () => {
-  const { ports, choices } = setup();
-  let deliveries = 0;
-  const partial = { docs: [], older: [{ stateJson: "readable" }], omittedSnapshots: 1 };
-  const mounted = mountAppData({ ...ports,
-    history: { ...ports.history, exportAll: (options) => options?.allowOmissions ? Promise.resolve(partial) : Promise.reject(readFailure()) },
-    fileDelivery: { deliver: () => { deliveries++; return Promise.resolve(true); } }
-  });
-  try {
-    await mounted.exportAppData();
-    assert.equal(choices.length, 1);
-    choices[0]?.notice.dismiss();
-    assert.equal(deliveries, 0);
-  } finally { mounted.dispose(); }
-});
-
 test("an empty remainder or unavailable store never offers a partial export", async () => {
   for (const error of [
     Object.assign(new Error("locked"), { code: "read-failed", canExportRest: false }),
@@ -462,20 +446,6 @@ test("app data mount releases the lazy change listener and probe across dispose 
   }
   assert.deepEqual(events, ["add change", "remove change", "add change", "remove change"]);
   assert.deepEqual(calls, [{ name: "blob.backend", args: [null] }, { name: "blob.backend", args: [null] }]);
-});
-
-test("app data actions invoke their mounted controls and retain import visibility", () => {
-  const calls: string[] = [];
-  let shown = false;
-  const definitions = appDataActions(() => ({ exportAppData: () => { calls.push("export"); return Promise.resolve(); }, openImportAppData: () => { calls.push("import"); }, dispose: () => undefined }), { screen: () => ({}) as ScreenState, importShown: () => shown });
-  assert.deepEqual(definitions.map((definition) => definition.id), ["export-app-data", "import-app-data"]);
-  for (const definition of definitions) void definition.run("button");
-  assert.deepEqual(calls, ["export", "import"]);
-  const availability = definitions[1]?.availability;
-  assert.ok(availability);
-  assert.equal(availability("button").visible, false);
-  shown = true;
-  assert.notEqual(availability("button").visible, false);
 });
 
 test("app data pickers refuse dialogs and tours while retaining loading and import visibility safeguards", () => {

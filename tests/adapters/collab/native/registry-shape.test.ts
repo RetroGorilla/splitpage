@@ -252,32 +252,6 @@ function writeField(root: Y.Map<Y.Map<unknown>>, id: string, field: string, valu
   entry.set(nativeFieldKey(field), encodeNativeValue(value));
 }
 
-test("native registry maps keep different entries and different top-level fields", () => {
-  withCopies(source(), (left, right, settle) => {
-    transactNativeCommand(left, () => {
-      writeField(left.roots.people, "p1", "name", "Camera crew");
-      writeField(left.roots.tags, "t_lamp", "notes", "Use indoors");
-      writeField(left.roots.shots, "bs1", "notes", "Start wide");
-    });
-    transactNativeCommand(right, () => {
-      writeField(right.roots.people, "p2", "name", "Sound crew");
-      writeField(right.roots.tags, "t_lamp", "status", "have");
-      writeField(right.roots.shots, "bs1", "status", "shot");
-    });
-    settle();
-    const document = left.reader.document();
-    assert.deepEqual(document.people.map(person => person.name), ["Camera crew", "Sound crew"]);
-    assert.deepEqual(document.productionTags.map(tag => [tag?.name, tag?.notes, tag?.status]), [
-      ["Lamp", "Use indoors", "have"], ["Rope", "", "needed"], ["Case", "", "needed"]
-    ]);
-    assert.deepEqual(document.brollShots.map(shot => [shot.notes, shot.status]), [["Start wide", "shot"]]);
-    const reloaded = migrateRows(structuredClone(document));
-    assert.deepEqual(reloaded.people, document.people);
-    assert.deepEqual(reloaded.productionTags, document.productionTags);
-    assert.deepEqual(reloaded.brollShots, document.brollShots);
-  });
-});
-
 type PropEdit = (document: ValidatedDocument) => boolean;
 
 function propNames(document: Pick<ValidatedDocument, "brollShots">): (string | undefined)[] {

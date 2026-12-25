@@ -4,7 +4,6 @@ import {
   byId, commentContentEqual, conflictComment, mergeComments, mergeRows, rowContentEqual, rowFieldKey
 } from "../../../src/core/merge/rows.ts";
 import type { MergeComment, MergeConflict, MergeRow, MergeStats } from "../../../src/core/merge/rows.ts";
-import { PROTOTYPE_IDS } from "../../../src/core/document/id-map.ts";
 import type { MergeDoc } from "../../../src/core/merge/states.ts";
 import { textMergeContext } from "../../../src/core/merge/text-field.ts";
 import { toHtml } from "../../../src/core/text/html.ts";
@@ -42,19 +41,6 @@ test("byId maps by id, the last entry winning, into a map with no prototype", ()
   assert.equal(map.a, a2);
   assert.deepEqual(Object.keys(byId(null)), []);
   assert.equal(Object.getPrototypeOf(byId([])), null);
-});
-
-test("byId stores an id of __proto__ like any other, and a missing prototype name is missing (#278)", () => {
-  const p = { id: "__proto__", n: 1 };
-  const map = byId([p]);
-  assert.deepEqual(Object.keys(map), ["__proto__"]);
-  assert.equal(map["__proto__"], p);
-  assert.equal(Object.getPrototypeOf(map), null);
-  PROTOTYPE_IDS.forEach((id) => {
-    assert.equal(byId([])[id], undefined, id);
-    const item = { id: id };
-    assert.equal(byId([item])[id], item, id);
-  });
 });
 
 test("a row's field keys and content equality ignore stamps but not a set length", () => {

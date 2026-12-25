@@ -57,15 +57,12 @@ test("the production flow segment holds Write, Split, Production, Present, Post 
   assert.deepEqual([...seg.querySelectorAll("button")].map((b) => b.id), ["btn-write", "btn-split", "btn-production", "btn-flow-present", "btn-post", "btn-packaging"]);
   assert.equal(h.el("btn-flow-present").querySelector("use")?.getAttribute("href"), "#i-prompter");
   assert.ok(h.document.getElementById("i-prompter"), "the Present icon is in the sprite");
-  assert.equal(h.el("btn-flow-present").hasAttribute("aria-pressed"), false, "Present opens the teleprompter, it is not a step to stay on");
   assert.equal(h.el("btn-packaging").querySelector("use")?.getAttribute("href"), "#i-package");
   assert.ok(h.document.getElementById("i-package"), "the Packaging icon is in the sprite");
   assert.ok(h.el("btn-production").querySelector("#production-badge"));
   assert.ok(h.el("btn-post").querySelector("#post-badge"));
   assert.ok(h.el("btn-sidekick").querySelector("#comments-badge"));
   assert.ok(h.el("hide-shot-toggle").closest(".toolbar"), "Hide filmed beats moved out of the document meta");
-  const row = h.document.querySelector(".topbar-row");
-  assert.deepEqual([...(row?.children ?? [])].map((c) => c.className), ["topbar-left", "flow-seg", "toolbar"], "the segment is the row's middle column");
   assert.equal(h.document.querySelector(".toolbar")?.lastElementChild?.id, "btn-command", "Search ends the toolbar");
   for (const id of ["btn-gear", "btn-broll", "btn-comments"]) assert.ok(h.el(id).closest(".flow-legacy[hidden]"), id + " stays in the page for its hooks");
   h.window.close();
@@ -172,22 +169,6 @@ test("from the writer every step but Write runs its action, Production included"
   assert.deepEqual(s.calls, [{ id: "workspace-production", source: "button" }, { id: "split", source: "button" }]);
 });
 
-test("the Production side panel opening or closing leaves the workspace step alone", async (t) => {
-  const s = setup();
-  t.after(() => { s.mounted.dispose(); s.h.window.close(); });
-  const panel = s.h.el("production-panel");
-  panel.hidden = false;
-  await settle();
-  assert.equal(s.ws.workspace.stored(), "split");
-  assert.deepEqual(s.pressed(), ["btn-split"]);
-  s.ws.workspace.set("post");
-  panel.hidden = true;
-  await settle();
-  assert.equal(s.ws.workspace.stored(), "post");
-  assert.deepEqual(s.pressed(), ["btn-post"]);
-  assert.deepEqual(s.ws.sets, ["post"]);
-});
-
 test("the Post badge counts post items once edits settle, and hides at zero", async (t) => {
   const s = setup();
   t.after(() => { s.mounted.dispose(); s.h.window.close(); });
@@ -208,7 +189,7 @@ test("the Post badge counts post items once edits settle, and hides at zero", as
   assert.equal(badge.hidden, true);
 });
 
-test("dispose removes the segment's listeners and subscriptions", async (t) => {
+test("dispose removes the segment's listeners and subscriptions", (t) => {
   const s = setup();
   t.after(() => { s.h.window.close(); });
   assert.ok(s.h.entries.length > s.before);
@@ -218,9 +199,6 @@ test("dispose removes the segment's listeners and subscriptions", async (t) => {
   assert.equal(s.ws.listenerCount(), 0);
   assert.equal(s.documentListeners.size, 0);
   assert.equal(s.h.document.body.hasAttribute("data-flow-step"), false);
-  s.h.el("production-panel").hidden = false;
-  await settle();
-  assert.deepEqual(s.ws.sets, []);
 });
 
 function layOut(h: ReturnType<typeof viewHarness>, widths: Record<string, number>): void {

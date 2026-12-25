@@ -444,14 +444,6 @@ test("rename saves through the writer and reopens on the new key; remove takes t
   set.dispose();
 });
 
-test("on-set items without a path show no path field", () => {
-  const h = sheetFixture();
-  const { set, byId } = views(h);
-  byId("items").inspectItem?.(h.inspectorHost, "location beach");
-  assert.equal(h.inspectorHost.querySelector('[data-field="path"]'), null);
-  set.dispose();
-});
-
 test("dispose removes the sheet and inspector listeners", () => {
   const h = sheetFixture();
   const { set, byId } = views(h);

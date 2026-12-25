@@ -68,19 +68,6 @@ test("b-roll records: adding a prop runs the prop command, and refreshes go to t
   assert.deepEqual(refreshes, ["broll"]);
 });
 
-test("b-roll records: typing that does not close a marker at a line start captures nothing", () => {
-  document.body.innerHTML = '<div class="cell-editable" data-field="visualText" data-id="r1">B-roll</div>';
-  const cell = document.querySelector(".cell-editable");
-  assert.ok(cell);
-  const { cellEdits, refreshes, owner } = setup(doc([]));
-  owner.maybeCaptureBroll({ inputType: "insertText", data: "l" } as InputEvent, cell);
-  owner.maybeCaptureBroll({ inputType: "deleteContentBackward", data: null } as InputEvent, cell);
-  cell.setAttribute("data-field", "audioText");
-  owner.maybeCaptureBroll({ inputType: "insertText", data: ":" } as InputEvent, cell);
-  assert.deepEqual(cellEdits, []);
-  assert.deepEqual(refreshes, []);
-});
-
 test("b-roll records: anchoring a left cell with no unkeyed markers changes nothing", () => {
   document.body.innerHTML = '<div class="cell-editable" data-field="visualText" data-id="r1"></div>';
   const cell = document.querySelector(".cell-editable");

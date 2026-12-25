@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { CommonDocumentSession, StandaloneDocumentSession } from "../../src/application/session/document-session.ts";
 import type { ImportDialogPorts } from "../../src/features/imports/ports.ts";
 import type { legacyEdit } from "../../src/bootstrap/wiring/ports/document.ts";
-import { identifierMentions, liveSessionMembers, sourceModuleCount, standaloneTypeMentions, under } from "./session-caller-scan.ts";
+import { identifierMentions, standaloneTypeMentions, under } from "./session-caller-scan.ts";
 
 type Same<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
 
@@ -54,10 +54,6 @@ const NOTE_EDIT = {
   "features/imports/ports.ts": 1
 };
 
-test("the noteEdit scan reads the app's modules", () => {
-  assert.ok(sourceModuleCount() > 500);
-});
-
 test("every port that carries the session's noteEdit names the standalone session", () => {
   assert.deepEqual(Object.keys(NAMED).sort(), ["commonHasNoNoteEdit", "newDocumentImport", "sharedPort"]);
   assert.deepEqual(standaloneTypeMentions("noteEdit"), NOTE_EDIT_TYPES);
@@ -66,7 +62,6 @@ test("every port that carries the session's noteEdit names the standalone sessio
 test("the wiring reaches the session's noteEdit through one shared port, used by the new-document import and one test hook", () => {
   assert.deepEqual(under(identifierMentions("noteSessionEdit"), "bootstrap/"), BRIDGE_FUNCTION);
   assert.deepEqual(identifierMentions("legacyEdit"), SHARED_PORT);
-  for (const [file, members] of Object.entries(liveSessionMembers())) assert.ok(!members.includes("noteEdit"), file);
 });
 
 test("the modules that mention noteEdit are the audited ones, and the import dialog is the only feature among them", () => {

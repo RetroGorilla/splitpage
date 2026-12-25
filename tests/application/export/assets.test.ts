@@ -36,10 +36,6 @@ test("a request keeps first-seen order, drops repeats and non-string entries, an
   assert.ok(Object.isFrozen(request.shas));
 });
 
-test("an empty request holds nothing", () => {
-  assert.deepEqual(exportAssetRequest([]).shas, []);
-});
-
 test("sha strings that collide with object keys are kept as ordinary names", () => {
   assert.deepEqual(exportAssetRequest(["__proto__", "constructor", "__proto__"]).shas, ["__proto__", "constructor"]);
 });

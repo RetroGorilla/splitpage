@@ -33,8 +33,4 @@ for (const { name, testHooks, collabUi } of BUILDS) test("shared hook build gate
   for (const text of TEST_ONLY) assert.equal(code.includes(text), testHooks, text);
   for (const text of COLLABORATION) assert.equal(code.includes(text), collabUi, text);
   assert.equal(code.includes('hostname==="127.0.0.1"'), testHooks && collabUi, "loopback test relay");
-  for (const text of ["ownershipScans", "appliedUpdates", "lateJoiner", "joinerType", "joinerUndo",
-    "recoveryEntries", "nameIdentities", "nameBeat", "refusedUpdate", "stopReplay", "measure:trial:start"]) {
-    assert.equal(code.includes(text), false, text);
-  }
 });

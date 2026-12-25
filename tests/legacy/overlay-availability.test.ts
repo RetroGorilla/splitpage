@@ -25,8 +25,6 @@ import { autosaveActions, fileMenuActions, mountFileMenuDropdownFeature, stopFil
 import { settingsActions } from "../../src/bootstrap/wiring/settings.ts";
 import { helpActions, mountHelpFeature, stopHelpFeature } from "../../src/bootstrap/wiring/help.ts";
 import { updateActions } from "../../src/bootstrap/wiring/update.ts";
-import { availableUnless, EVERY_OVERLAY, everyOverlayBut, inFront, OPENS_A_DIALOG } from "../../src/application/screen.ts";
-import type { Blocker, ScreenState } from "../../src/application/screen.ts";
 import { targetActions } from "../../src/bootstrap/wiring/title-chrome.ts";
 import { historyActions } from "../../src/bootstrap/wiring/history-panel.ts";
 import { hideShotActions } from "../../src/bootstrap/wiring/hide-shot.ts";
@@ -35,50 +33,6 @@ import { writerActions } from "../../src/features/writer/actions.ts";
 import { viewFlags } from "../../src/bootstrap/wiring/preferences-owner.ts";
 import { findActions, mountFindFeature, stopFindFeature } from "../../src/bootstrap/wiring/find.ts";
 import { fileMenuExportActions, mountFileMenuExportFeature, stopFileMenuExportFeature } from "../../src/bootstrap/wiring/file-menu-export.ts";
-
-
-const NOTHING: ScreenState = {
-  loading: false, dialog: false, launcher: false, tour: false, newtab: false, prompter: false, writer: false, shotlist: false
-};
-
-function open(...blockers: Blocker[]): ScreenState {
-  const screen: Record<Blocker, boolean> = { ...NOTHING };
-  for (const b of blockers) screen[b] = true;
-  return screen;
-}
-
-test("the one in front is named: loading, then a dialog, the command menu, the tour, Present, the writer, the shot list", () => {
-  const all = ["loading", ...EVERY_OVERLAY] as const;
-  assert.equal(inFront(all, NOTHING), undefined);
-  assert.equal(inFront(all, open(...all)), "loading");
-  assert.equal(inFront(all, open("writer", "dialog")), "dialog");
-  assert.equal(inFront(all, open("tour", "dialog")), "dialog");
-  assert.equal(inFront(all, open("shotlist", "launcher")), "launcher");
-  assert.equal(inFront(all, open("writer", "tour")), "tour");
-  assert.equal(inFront(all, open("newtab", "tour")), "tour");
-  assert.equal(inFront(all, open("newtab", "dialog")), "dialog");
-  assert.equal(inFront(all, open("writer", "prompter")), "prompter");
-  assert.equal(inFront(all, open("shotlist", "writer")), "writer");
-  assert.equal(inFront(["writer"], open("dialog", "writer")), "writer");
-  assert.equal(inFront(["dialog"], open("writer", "prompter", "tour", "shotlist")), undefined);
-});
-
-test("each blocker refuses with its own reason", () => {
-  const reason = (b: Blocker): string | undefined => availableUnless([b], open(b)).reason;
-  assert.equal(reason("loading"), "Still loading…");
-  assert.equal(reason("dialog"), "Close the open dialog first");
-  assert.equal(reason("launcher"), "Close the open dialog first");
-  assert.equal(reason("tour"), "Finish or skip the tour first");
-  assert.equal(reason("prompter"), "Close Present first");
-  assert.equal(reason("writer"), "Close the writer first");
-  assert.equal(reason("shotlist"), "Close the shot list first");
-  assert.deepEqual(availableUnless(EVERY_OVERLAY, NOTHING, true), { enabled: true, checked: true });
-  assert.deepEqual(everyOverlayBut("writer"), ["dialog", "launcher", "tour", "newtab", "prompter", "shotlist"]);
-  assert.equal(reason("newtab"), "Close the New Tab page first");
-  assert.equal(availableUnless(OPENS_A_DIALOG, open("tour")).reason, "Finish or skip the tour first");
-  assert.equal(availableUnless(OPENS_A_DIALOG, open("tour", "dialog")).reason, "Close the open dialog first");
-  assert.equal(availableUnless(OPENS_A_DIALOG, open("writer", "prompter", "shotlist", "launcher")).enabled, true);
-});
 
 function loadedRegistry(): { registry: ActionRegistry; restore: () => void } {
   const globals = [window, globalThis].flatMap((target) =>

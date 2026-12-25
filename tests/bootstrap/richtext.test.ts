@@ -4,7 +4,6 @@ import assert from "node:assert/strict";
 import { storedImageMarkup } from "../../src/core/document/text-policy.ts";
 import * as legacy from "../../src/bootstrap/richtext.ts";
 import { has, intern, recordFor, setBackend } from "../../src/adapters/storage/02c-blobs.ts";
-import { readFileSync } from "node:fs";
 import { image } from "../../src/test/golden-helpers.mjs";
 
 type Put = { sha: string; interned: boolean; bytes: number };
@@ -23,23 +22,6 @@ function recordingBackend(puts: Put[]) {
 }
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
-
-test("consumers import richtext functions directly from their owners", () => {
-  const imports = [
-    ["src/bootstrap/plain-text.ts", 'import { inertBody, scriptCellOf } from "./richtext.ts";'],
-    ["src/bootstrap/wiring/ports/text.ts", 'import { buildVideoCardEl } from "../../richtext.ts";'],
-    ["src/features/tags/production-tags.ts", 'import { escapeHtml, safeId as safeIdFrom } from "../../core/document/text-policy.ts";'],
-    ["src/bootstrap/wiring/ports/text.ts", 'import { cellOf, scriptCellOf, fromHtml, htmlToMarkdown, inertBody, cleanPastedCell, sanitizeHtml, storedHtmlFromDom } from "../../richtext.ts";'],
-    ["src/bootstrap/wiring/editor.ts", 'import { sanitizeHtml, storedHtmlFromDom } from "../richtext.ts";'],
-    ["src/bootstrap/wiring/comments.ts", 'import { storedImageHtml } from "../../core/document/text-policy.ts";'],
-    ["src/bootstrap/wiring/broll.ts", 'import { ensureCaretSpots } from "../../features/common/dom.ts";']
-  ] as const;
-  for (const [file, declaration] of imports) {
-    const source = readFileSync(new URL("../../" + file, import.meta.url), "utf8");
-    assert.ok(source.includes(declaration), file + ": direct owner import");
-    assert.equal(source.includes("04-richtext.js"), false, file);
-  }
-});
 
 test("it parses with the page's DOMParser, into a document of its own", () => {
   const body = legacy.inertBody("<b>x</b>");

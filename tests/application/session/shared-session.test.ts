@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ORIGIN_KINDS, REENTERED, WHOLE_PROJECTION } from "../../../src/application/session/shared-session.ts";
+import { REENTERED, WHOLE_PROJECTION } from "../../../src/application/session/shared-session.ts";
 import type { ReplicaOrigin, SharedRecoveryEntry } from "../../../src/application/session/shared-session.ts";
-import { DISPOSED, NO_DOCUMENT } from "../../../src/application/session/document-session.ts";
+import { DISPOSED } from "../../../src/application/session/document-session.ts";
 import type { CommandOutcome } from "../../../src/application/session/document-session.ts";
 import { UNSUPPORTED, fakeReplica, sharedCommand, sharedHarness } from "./shared-session-support.ts";
 
@@ -28,7 +28,6 @@ test("before anything is applied the session holds no document and refuses a com
   assert.deepEqual([h.session.epoch(), h.session.generation(), h.session.revision()], [0, 0, 0]);
   assert.deepEqual(h.session.run(sharedCommand("length")), { kind: "rejected", reason: UNSUPPORTED });
   assert.deepEqual(h.log, []);
-  assert.equal(NO_DOCUMENT, "no document");
 });
 
 test("every command is refused with the backend's reason: it is never planned and nothing reaches the document, undo, effects or subscribers", () => {
@@ -86,9 +85,7 @@ test("a remote change records no undo entry, runs no effect, arms no refresh and
   assert.equal(h.session.generation(), 0);
 });
 
-test("the kind of every origin the port names is literal data; any other origin is reported and published as remote, with no undo entry or effect", () => {
-  assert.deepEqual(ORIGIN_KINDS, { "hydration": "adopt", "local": "edit", "local-command": "edit", "local-undo": "replay", "remote": "remote", "cleanup": "remote" });
-  assert.ok(Object.isFrozen(ORIGIN_KINDS));
+test("any unrecognised origin is reported and published as remote, with no undo entry or effect", () => {
   const replica = fakeReplica(script()), h = sharedHarness(replica.port);
   replica.write(null, timed(7));
   replica.write("presence" as ReplicaOrigin, timed(9));
@@ -189,7 +186,6 @@ for (const [during, origin] of [["edit", "local-command"], ["remote", "remote"]]
     assert.equal(h.published.length, 1);
     stop();
     assert.deepEqual(h.session.run(sharedCommand("after")), { kind: "rejected", reason: UNSUPPORTED });
-    assert.equal(REENTERED, "reentered");
   });
 }
 

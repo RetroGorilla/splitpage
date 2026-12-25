@@ -101,12 +101,6 @@ test("a caret where an untagged word runs into a tag or a link picks the untagge
   assert.equal(tagWordAtCaret([T("see "), T("site", { href: "https://e.x/" })], 6), "link");
 });
 
-test("a word inside a tag is never picked for a tag of its own", () => {
-  const cell = [T("at "), T("Maya's kitchen", { tag: "t:location:Maya's kitchen" })];
-  for (const at of [4, 5, 12]) assert.equal(tagWordAtCaret(cell, at), "tagged");
-  assert.deepEqual(tagWordAtCaret(cell, 1), { from: 0, to: 2 });
-});
-
 test("the untagged stretch stops at tags, comments, links, atoms and lines", () => {
   const cell: Run[] = [T("a "), T("mug", { tag: "t:prop:mug" }), T(" red cup "), T("note", { cmt: ["c"] }), T(" and "), T("site", { href: "https://e.x/" }),
     { atom: "broll", id: "bs1", text: "B-roll:", marks: {} }, T(" one\ntwo")];

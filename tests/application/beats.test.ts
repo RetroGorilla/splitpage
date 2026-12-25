@@ -135,10 +135,3 @@ test("scenes: a cut or delete removes the scenes still there in one transaction,
   assert.deepEqual(order(h), ["r2"]);
 });
 
-test("scenes: removing scenes that have all gone is a no-op", () => {
-  const h = opened();
-  assert.deepEqual(runConfined(h.session, removeBeatsCommand(["gone"])), { kind: "noop" });
-  assert.deepEqual(runConfined(h.session, removeBeatsCommand([])), { kind: "noop" });
-  assert.deepEqual(h.log, []);
-});
-

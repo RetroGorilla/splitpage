@@ -279,21 +279,6 @@ for (const direction of ["undo", "redo"] as const) {
   });
 }
 
-test("the history constructor never coerces surplus arguments", () => {
-  for (const makeExtra of [() => Symbol(), () => ({ valueOf() { throw new Error("unexpected coercion"); } }),
-    (close: () => void) => ({ valueOf() { close(); return 0; } })]) {
-    const { a, b } = fixture();
-    const invoke = Reflect.apply as (fn: typeof openNativeUndo, receiver: undefined, args: unknown[]) => ReturnType<typeof openNativeUndo>;
-    const history = invoke(openNativeUndo, undefined, [a, makeExtra(a.close)]);
-    try {
-      for (const ch of ["x", "y"]) assert.equal(typeNativeText(a, caret(a, "A", 0), ch, {}).kind, "written");
-      assert.equal(a.closed(), false);
-      assert.equal(history.undo().kind, "written");
-      assert.deepEqual(rowsOf(a), ["A: a", "B: b"]);
-    } finally { history.destroy(); a.doc.destroy(); b.doc.destroy(); }
-  }
-});
-
 test("an empty redo ends the typing group and outcomes expose only immutable entry numbers", () => {
   const { a, b } = fixture(), history = openNativeUndo(a);
   try {

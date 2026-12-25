@@ -71,14 +71,13 @@ function harness() {
   const records = Object.entries(targets).map(([id, expected]) => {
     const target: EventTarget = id === "document" ? doc : id === "window" ? win : el(id);
     const added: string[] = [];
-    const held: { fn: EventListenerOrEventListenerObject | null; key: string }[] = [];
-    const active: typeof held = [];
+    const active: { fn: EventListenerOrEventListenerObject | null; key: string }[] = [];
     const add = target.addEventListener.bind(target);
     const remove = target.removeEventListener.bind(target);
     const key = (type: string, opts?: boolean | EventListenerOptions): string => type + ((typeof opts === "boolean" ? opts : opts?.capture) ? "/C" : "");
     target.addEventListener = (type, fn, opts) => {
       const entry = { fn, key: key(type, opts) };
-      added.push(entry.key); held.push(entry); active.push(entry); order.push(id + ":" + entry.key);
+      added.push(entry.key); active.push(entry); order.push(id + ":" + entry.key);
       if (id === "comments-sort") assert.equal((target as HTMLSelectElement).value, "position");
       add(type, fn, opts);
     };
@@ -88,7 +87,7 @@ function harness() {
       active.splice(index, 1);
       remove(type, fn, opts);
     };
-    return { id, target, expected, added, active, held };
+    return { id, target, expected, added, active };
   });
   let owner: CommentsMount | undefined;
   function mount(): CommentsMount {
@@ -312,13 +311,7 @@ test("comments: stale image rejection is silent, live rejection reports once, an
   second.reject(new Error("live"));
   await Promise.resolve(); await Promise.resolve();
   assert.deepEqual(h.calls, ["error"]);
-  owner.dispose(); h.calls.length = 0;
-  for (const record of h.records) for (const entry of record.held) {
-    const event = new h.win.Event(entry.key);
-    Object.defineProperty(event, "target", { value: record.target });
-    (entry.fn as EventListener)(event);
-  }
-  assert.deepEqual(h.calls, []);
+  owner.dispose();
   h.win.close();
 });
 

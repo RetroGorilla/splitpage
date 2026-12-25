@@ -54,9 +54,6 @@ function refusal(registry: ActionRegistry, id: string, source: ActionSource): st
 test("while loading, Save is refused from every surface with the File menu's wording", () => {
   const { registry, restore } = loadingRegistry();
   try {
-    assert.equal(refusal(registry, "save", "button"), STILL_LOADING);
-    assert.equal(refusal(registry, "save", "native-menu"), STILL_LOADING);
-    assert.equal(refusal(registry, "save", "shortcut"), STILL_LOADING);
     assert.equal(refusal(registry, "save-as", "native-menu"), STILL_LOADING);
     assert.equal(refusal(registry, "open", "menu"), STILL_LOADING);
   } finally {

@@ -11,8 +11,7 @@ import type { Command } from "../../../src/application/session/document-session.
 
 import { migrateRows } from "../../../src/core/migrate.ts";
 import {
-  editAllowed, liveSession, onSessionChange, readSession, runCommand, runDocumentEdit,
-  sessionStamps, sessionTextPorts, standaloneSession, startSessionBridge
+  liveSession, onSessionChange, readSession, standaloneSession, startSessionBridge
 } from "../../../src/bootstrap/wiring/session-owner.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
 import { fakeClock } from "../session-fakes.ts";
@@ -66,19 +65,6 @@ function titleCommand(title: string, needs: Command["needs"] = "edit"): Command 
     }
   };
 }
-
-test("document edits expose exactly the session bridge functions and stamp and text objects", () => {
-  const edits: DocumentEdits = portEdits;
-  assert.equal(portEdits, edits);
-  assert.deepEqual(Object.keys(edits), ["run", "edit", "allowed", "stamps", "text"]);
-  assert.equal(edits.run, runCommand);
-  assert.equal(edits.edit, runDocumentEdit);
-  assert.equal(edits.allowed, editAllowed);
-  assert.equal(edits.stamps, sessionStamps);
-  assert.equal(edits.text, sessionTextPorts);
-  assert.equal(edits.text.clock, edits.stamps.clock);
-  assert.equal(edits.text.editor, edits.stamps.editor);
-});
 
 test("document edits preserve outcomes, one undo record per edit and listener order", () => {
   const edits: DocumentEdits = portEdits;

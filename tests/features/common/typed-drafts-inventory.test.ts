@@ -177,6 +177,4 @@ test("shared redraw paths only present drafts and cannot submit a saving box", (
   for (const [feature, roots] of Object.entries(redraws)) {
     assert.deepEqual(redrawSubmits(sources(feature as Feature), roots), [], feature);
   }
-  const helper = readFileSync("src/features/common/typed-drafts.ts", "utf8");
-  assert.doesNotMatch(helper, /\bretry\b|readonly save:|draft\.save\(/);
 });

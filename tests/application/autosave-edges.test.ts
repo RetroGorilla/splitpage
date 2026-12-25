@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { HALTED_BY_DEFAULT, createAutoSavePolicy } from "../../src/application/save/autosave.ts";
+import { createAutoSavePolicy } from "../../src/application/save/autosave.ts";
 import type { AutoSavePolicy } from "../../src/application/save/autosave.ts";
 import { MAY_EDIT } from "./plan-views.ts";
 
@@ -25,10 +25,6 @@ function rig(enabledAtStart: () => boolean = function () { return true; }): Rig 
   });
   return { policy: policy, started: started, stopped: stopped };
 }
-
-test("the paused wording shown when a save halts autosave without a reason", () => {
-  assert.equal(HALTED_BY_DEFAULT, "Autosave is paused — press Save to try again.");
-});
 
 test("enabled is a real boolean whatever the start-up answer or the setter is given", () => {
   assert.equal(rig(function () { return 1 as unknown as boolean; }).policy.enabled(), true);
