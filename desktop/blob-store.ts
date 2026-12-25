@@ -44,6 +44,29 @@ function imageBlobRefusal(bytes: ArrayLike<number> | null | undefined, sniffImag
   return null;
 }
 
+async function renameRetry(fsp: typeof NodeFsPromises, from: string, to: string) {
+  for (let attempt = 1; ; attempt++) {
+    try {
+      await fsp.rename(from, to);
+      return;
+    } catch (err) {
+      if (attempt >= RENAME_ATTEMPTS || !err || !RENAME_RETRY_CODES.has((err as NodeJS.ErrnoException).code)) throw err;
+      await new Promise((r) => setTimeout(r, RENAME_RETRY_MS));
+    }
+  }
+}
+
+async function fsyncDirBestEffort(fsp: typeof NodeFsPromises, d: string) {
+  let fh = null;
+  try {
+    fh = await fsp.open(d, "r");
+    await fh.sync();
+  } catch (_) {
+  } finally {
+    if (fh) { try { await fh.close(); } catch (_) { } }
+  }
+}
+
 function createBlobStore(opts: DesktopBlobStoreOptions) {
   const o = opts || {};
   const { dir, fs, fsp, path, crypto } = o;
@@ -84,33 +107,6 @@ function createBlobStore(opts: DesktopBlobStoreOptions) {
     if (bytes instanceof ArrayBuffer) return Buffer.from(bytes);
     if (ArrayBuffer.isView(bytes)) return Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength);
     return null;
-  }
-
-  function sleep(ms: number) {
-    return new Promise((r) => setTimeout(r, ms));
-  }
-
-  async function renameRetry(from: string, to: string) {
-    for (let attempt = 1; ; attempt++) {
-      try {
-        await fsp.rename(from, to);
-        return;
-      } catch (err) {
-        if (attempt >= RENAME_ATTEMPTS || !err || !RENAME_RETRY_CODES.has((err as NodeJS.ErrnoException).code)) throw err;
-        await sleep(RENAME_RETRY_MS);
-      }
-    }
-  }
-
-  async function fsyncDirBestEffort(d: string) {
-    let fh = null;
-    try {
-      fh = await fsp.open(d, "r");
-      await fh.sync();
-    } catch (_) {
-    } finally {
-      if (fh) { try { await fh.close(); } catch (_) { } }
-    }
   }
 
   function writeSmallDurableSync(file: string, text: string) {
@@ -209,7 +205,7 @@ function createBlobStore(opts: DesktopBlobStoreOptions) {
         await fh.close();
         fh = null;
         if (hooks && typeof hooks.beforeRename === "function") await hooks.beforeRename(tmp);
-        await renameRetry(tmp, target);
+        await renameRetry(fsp, tmp, target);
       } catch (err) {
         if (fh) { try { await fh.close(); } catch (_) { } }
         try { await fsp.unlink(tmp); } catch (_) { }
@@ -217,7 +213,7 @@ function createBlobStore(opts: DesktopBlobStoreOptions) {
         const code = err && WRITE_ERROR_CODES.has((err as NodeJS.ErrnoException).code) ? (err as NodeJS.ErrnoException).code as string : "WRITE_FAILED";
         return { ok: false, code };
       }
-      await fsyncDirBestEffort(shard);
+      await fsyncDirBestEffort(fsp, shard);
       return { ok: true, stored: true };
     });
   }
@@ -292,12 +288,14 @@ function createBlobStore(opts: DesktopBlobStoreOptions) {
 }
 
 export type {
-  createBlobStore, imageBlobRefusal, isSha256, SHA256_RE,
+  createBlobStore, imageBlobRefusal, isSha256, renameRetry, fsyncDirBestEffort, SHA256_RE,
   MAX_BLOB_BYTES, MAX_IMAGE_BLOB_BYTES, MAX_MISSING_QUERY, FORMAT_VERSION
 };
 
 module.exports = {
   createBlobStore,
+  renameRetry,
+  fsyncDirBestEffort,
   imageBlobRefusal,
   isSha256,
   SHA256_RE,
