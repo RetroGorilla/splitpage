@@ -282,6 +282,8 @@ for (const kind of ["browser", "desktop"] as const) {
       const text = afterClearRestart.session.ydoc.getText("filler");
       for (let index = 0; index < 515; index++) text.insert(index, "x");
       assert.equal((await afterClearRestart.flush()).kind, "stored");
+      const compactTrigger = afterClearRestart.session.pendingEdits;
+      assert.ok(compactTrigger);
       await new Promise(resolve => setTimeout(resolve, 25));
       afterClearRestart.session.close();
       await afterClearRestart.closed;

@@ -14,6 +14,7 @@ import { createFlowLoadRuntime } from "./load.ts";
 import { beatOffsets, galleryCase, referenceCase, seededDocument, typingCase } from "./operation-cases.ts";
 import { applyFlowOperations } from "./operation-applier.ts";
 import { flowOperationCoverage } from "../collab/coverage-fixture.ts";
+import { readOperation } from "./read-operation.ts";
 
 const rt = createFlowLoadRuntime(), cells = rt.ports.cells;
 const names = ["replaceRange", "typeWithMarks", "pasteText", "pasteFlowRange", "replaceFlowMatches", "replaceAll", "setMarkAcross", "setVisualForRange", "selectionToOwnBeat", "insertBeats", "moveBeats", "sentenceParagraphs"] as const;
@@ -70,6 +71,7 @@ function checkRange(input: RangeOperationCase): { kinds: string[]; changed: bool
   assert.ok(!plain || !("ops" in plain));
   assert.deepEqual(rest, plain, "recording-off result differs");
   assert.equal(new Set(ops.map(op => op.id)).size, ops.length);
+  for (const op of ops) assert.ok(readOperation(JSON.parse(JSON.stringify(op)) as unknown), "invalid operation " + JSON.stringify(op));
   assert.deepEqual(applyFlowOperations(input.doc, ops, cells), {
     rows: described.rows, sections: described.sections, removedComments: described.removedComments
   });

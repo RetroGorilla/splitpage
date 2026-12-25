@@ -9,6 +9,7 @@ import { cellLength } from "../../../src/core/text/runs.ts";
 import { flowOperationCoverage } from "../collab/coverage-fixture.ts";
 import { applyFlowOperations } from "./operation-applier.ts";
 import { flowBaseReference, readFlowBaseReference } from "../../../src/core/collab/base-reference.ts";
+import { readOperation } from "./read-operation.ts";
 import { cleanId } from "../../../src/core/document/text-policy.ts";
 import { beatOffsets, galleryCase, referenceCase, seededDocument, typingCase } from "./operation-cases.ts";
 
@@ -47,6 +48,7 @@ function check(input: StructuralCase): { kinds: readonly string[]; changed: bool
   assert.ok(!plain || !("ops" in plain), "off path has no operations field");
   assert.deepEqual(withoutOps, plain, "operation recording changes standalone result");
   assert.equal(new Set(ops.map(op => op.id)).size, ops.length, "operation ids must be distinct within a command");
+  for (const op of ops) assert.ok(readOperation(JSON.parse(JSON.stringify(op)) as unknown), "invalid wire operation " + op.kind);
   for (const op of ops) if (!["text-insert", "text-delete", "mark", "scalar", "status", "record-create", "record-set", "record-delete"].includes(op.kind)) {
     assert.equal(cleanId(op.id), op.id, "structural operation identity changes on load");
   }

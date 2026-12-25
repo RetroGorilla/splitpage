@@ -358,6 +358,13 @@ test("restarting the same owner resets its test clock and export capacity", asyn
   await stop();
 });
 
+test("a missing desktop history port still throws during backend resolution", () => {
+  for (const probe of [undefined, createHistoryBackendProbe()]) {
+    const storage = createHistoryBackends({ now: () => 1000, holds: () => [], desktop: () => null, runningOnDesktop: () => true }, probe);
+    assert.throws(() => storage.resolveHistoryBackend(), TypeError);
+  }
+});
+
 test("a shared session takes no snapshot, copies and touches no history, and still lists and reads what was kept", async () => {
   const h = await harness();
   const kept = h.owner.captureSnapshot("Before", document());

@@ -324,7 +324,9 @@ test("rotating the management secret across relay restart rejects the retired se
   const kit = serverHarness(t);
   const state = kit.seed();
   const initialSecret = randomBytes(32).toString("base64url");
-  const replacementSecret = randomBytes(32).toString("base64url");
+  let replacementSecret = randomBytes(32).toString("base64url");
+  while (replacementSecret === initialSecret) replacementSecret = randomBytes(32).toString("base64url");
+  assert.equal(replacementSecret !== initialSecret, true, "replacement secret must differ from initial secret");
   kit.redact(initialSecret, replacementSecret);
 
   const picture = Buffer.concat([
