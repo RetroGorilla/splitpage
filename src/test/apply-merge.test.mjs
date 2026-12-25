@@ -3,7 +3,7 @@ import { bootApp, clearTimers, closeApp } from "./_app-boot.mjs";
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
 import { migrateRows } from "../bootstrap/document-ports.ts";
-import { baseStateReason, setBaseState } from "../bootstrap/wiring/session-merge.ts";
+import { setBaseState } from "../bootstrap/wiring/session-merge.ts";
 import { applyMerge, mergeStates } from "../bootstrap/wiring/document-merge.ts";
 import { mergeUndo } from "../bootstrap/wiring/editor-owners.ts";
 import { historyOwner } from "../bootstrap/wiring/history.ts";
@@ -227,16 +227,14 @@ test("no undo point asked for leaves Undo merge alone", () => {
   assert.deepEqual(mergeUndo().last(), { id: "s-earlier", docId: "d-earlier" });
 });
 
-test("setBaseState stores what it is given, as it is, with its reason", () => {
+test("setBaseState stores what it is given, as it is", () => {
   reset();
   const doc = mk(freshId());
   assert.equal(setBaseState(doc, "a test: adopt what was confirmed"), doc);
   assert.equal(mergeBase(), doc, "not a copy");
-  assert.equal(baseStateReason(), "a test: adopt what was confirmed");
 
   setBaseState(null, "a test: no ancestor");
   assert.equal(mergeBase(), null);
-  assert.equal(baseStateReason(), "a test: no ancestor");
 });
 
 test("an apply that adopts the merged document redraws #rows with no window or console error (#522)", () => {

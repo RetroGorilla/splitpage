@@ -381,7 +381,7 @@ export function mountMergeBannerFeature(): ReturnType<typeof mountMergeBanner> {
         rowElement: function (rowId) { return document.querySelector('#rows .row[data-id="' + safeId(rowId, "r") + '"]'); },
         logError: function (e) { if (window.console) console.error(e); },
         install: function (banner) {
-          return installMergeBanner({ show: function (result, opts) { return banner.show(result as MergeReport, opts); } });
+          return installMergeBanner({ show: function (result) { return banner.show(result as MergeReport); } });
         }
       }
     });

@@ -205,7 +205,7 @@ test("an undo merge whose restore the session refuses for history says that reas
   } });
   t.after(() => { owner.dispose(); timers.dispose(); h.window.close(); });
   const shown: MergeReport = { stats: { rowsFromMe: 1 }, conflicts: [] };
-  assert.equal(owner.show(shown, { undo: true }), true);
+  assert.equal(owner.show(shown), true);
   owner.undoMerge();
   owner.undoMerge();
   await Promise.resolve();

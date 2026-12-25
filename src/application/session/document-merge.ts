@@ -12,12 +12,10 @@ import type { CapabilityPort } from "./ports.ts";
 export interface MergeReportOptions {
   readonly kind?: MergeKind | undefined;
   readonly noAutoSave?: boolean | undefined;
-  readonly alreadySaved?: boolean | undefined;
-  readonly undo?: boolean | undefined;
 }
 
 export interface MergeOutcomeView {
-  readonly banner: (result: MergedStates, undo: boolean | undefined) => void;
+  readonly banner: (result: MergedStates) => void;
   readonly absorbed: (kind: Extract<Parameters<StandaloneDocumentSession["settle"]>[0], MergeKind>) => void;
   readonly autoSave: (paused: boolean) => void;
   readonly toast: (text: string, tone: NoticeKind, sticky: boolean) => void;
@@ -42,8 +40,7 @@ export function createDocumentMerge(ports: DocumentMergePorts): DocumentMerge {
   function report(result: MergedStates, opts?: MergeReportOptions | null): void {
     if (!ports.capability.merge().allowed) return;
     const o = opts || {};
-    ports.view.banner(result, o.undo);
-    if (o.alreadySaved) return;
+    ports.view.banner(result);
     ports.view.absorbed(o.kind || "disk");
     ports.view.autoSave(!!o.noAutoSave);
   }

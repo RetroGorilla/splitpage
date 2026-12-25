@@ -10,7 +10,7 @@ import { noteAbsorbedDirty } from "./session-owner.ts";
 export type LegacyMergePorts = Omit<DocumentMergePorts, "view">;
 
 export interface MergeBannerView {
-  readonly show: (result: MergedStates, opts: { readonly undo?: boolean }) => unknown;
+  readonly show: (result: MergedStates) => unknown;
 }
 
 const PAUSED = "Autosave is paused — changes recovered for you are on screen but not in your file yet. " +
@@ -29,7 +29,7 @@ export function startMerge(ports: LegacyMergePorts): () => void {
   const mine = createDocumentMerge({
     ...ports,
     view: {
-      banner: function (result, undo) { if (banner) banner.show(result, undo === undefined ? {} : { undo: undo }); },
+      banner: function (result) { if (banner) banner.show(result); },
       absorbed: function (kind) { noteAbsorbedDirty(kind); },
       autoSave: function (paused) {
         if (paused) haltAutoSave(PAUSED);

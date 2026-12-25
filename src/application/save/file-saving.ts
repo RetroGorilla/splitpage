@@ -13,8 +13,7 @@ import type { BundledPathLink } from "../../core/document/gallery.ts";
 import type { ExportCaptureOptions, ExportDocument } from "../../core/document/export-document.ts";
 import type { NoticeKind } from "../effects/ports.ts";
 import type { FileSaveCheck } from "../files/local-file-access.ts";
-import type { DeliverOptions } from "../files/file-delivery.ts";
-import type { Home, HomeFields } from "../location/document-location.ts";
+import type { Home } from "../location/document-location.ts";
 import type { DocumentView } from "../session/document-session.ts";
 import type { Capability } from "../session/ports.ts";
 import type { Operations } from "../session/operation.ts";
@@ -25,7 +24,7 @@ import { FILE_CHANGED, previousNotSaved, previousStillSaving, replacedBeforeSave
 import { saveFailureReason } from "./save-failure.ts";
 import type { LandedWrite, SaveCompletion } from "./save-completion.ts";
 import type { NotSavedReason } from "../recovery/not-saved-offer.ts";
-import type { BundleSaveWindow, FileSaveDialogs, FileSaveHandle, FileSavePorts, FileSaveRequest, FileSaveTarget, FileSavingMount, FileSavingPorts } from "./file-saving-ports.ts";
+import type { BundleSaveWindow, FileSaveHandle, FileSavePorts, FileSaveRequest, FileSavingMount, FileSavingPorts } from "./file-saving-ports.ts";
 import type { AutoSaveTarget } from "./status.ts";
 
 interface WriteOptions {
@@ -74,7 +73,6 @@ function mountedCompletion(): FileSavingCompletion {
   return completion;
 }
 
-function mintDocId(): string { return mountedPorts().ids.docId(); }
 function nowIso(): string { return mountedPorts().clock.nowIso(); }
 function currentDocument(): DocumentView | null { return mountedPorts().document.current(); }
 function documentEpoch(): number { return mountedPorts().document.epoch(); }
@@ -86,20 +84,14 @@ function writableHome(): Home | null {
   const home = fileHome();
   return home?.handle ? home : null;
 }
-function setHome(kind: string, fields?: HomeFields | null): Home { return mountedPorts().location.setHome(kind, fields); }
-function rememberLastFileHandle(handle: FileSaveHandle): Promise<void> { return mountedPorts().lastFile.remember(handle); }
 function ensureBytes(shas: readonly string[]): Promise<unknown> { return mountedPorts().pictures.ensureBytes(shas); }
 function captureExportDocument(opts?: ExportCaptureOptions | null): ExportDocument { return mountedPorts().exports.captureExportDocument(opts); }
 function buildSplitpageFile(doc: ExportDocument, livePictures?: readonly string[]): string { return mountedPorts().formats.buildSplitpage(doc, livePictures); }
 function buildMarkdownProject(doc: ExportDocument, livePictures?: readonly string[]): string { return mountedPorts().formats.buildMarkdown(doc, livePictures); }
 function fileImagesMissing(doc: ExportDocument): readonly string[] { return mountedPorts().formats.imagesMissing(doc); }
-function saveDialogs(suggestedName: string, beside?: unknown): FileSaveDialogs { return mountedPorts().files.dialogs(suggestedName, beside); }
 function copyName(name: string): string {
   return name.replace(/\.[^.]*$/, "") + " copy" + (fileKindFromName(name) === "splitpage" ? ".splitpage" : ".md");
 }
-function pickTarget(dialogs: FileSaveDialogs): Promise<FileSaveTarget | { readonly kind: "cancelled" }> { return mountedPorts().files.pick(dialogs); }
-function existingTarget(handle: FileSaveHandle): FileSaveTarget { return mountedPorts().files.existing(handle); }
-function checkFileConflict(...args: Parameters<FileSavingPorts["files"]["checkConflict"]>): ReturnType<FileSavingPorts["files"]["checkConflict"]> { return mountedPorts().files.checkConflict(...args); }
 function writeToHandle(...args: Parameters<FileSavingPorts["files"]["write"]>): ReturnType<FileSavingPorts["files"]["write"]> { return mountedPorts().files.write(...args); }
 function holdsWrite(handle: FileSaveHandle, body: string, lastModified: number | null): Promise<boolean> { return mountedPorts().files.holds(handle, body, lastModified); }
 function sameFile(a: FileSaveHandle, b: FileSaveHandle): Promise<boolean> { return mountedPorts().files.same(a, b); }
@@ -136,11 +128,7 @@ async function savingInPlaceTo(handle: FileSaveHandle): Promise<boolean> {
 async function writesOwnFile(handle: FileSaveHandle, home: Home): Promise<boolean> {
   return !!home.handle && sameFile(handle, home.handle as FileSaveHandle);
 }
-function isAbort(error: unknown): boolean { return mountedPorts().files.isAbort(error); }
-function deliverFile(filename: string, data: unknown, opts?: DeliverOptions | null): Promise<boolean> { return mountedPorts().delivery.deliver(filename, data, opts); }
-function autoSavePolicy(): ReturnType<FileSavingPorts["saves"]["policy"]> { return mountedPorts().saves.policy(); }
 function haltAutoSave(reason: string): void { return mountedPorts().saves.halt(reason); }
-function resumeAutoSave(): void { return mountedPorts().saves.resume(); }
 function saveChanges(): number { return mountedPorts().saves.changes(); }
 function showToast(message: string, kind?: NoticeKind, sticky?: boolean): unknown { return mountedPorts().notices.show(message, kind, sticky); }
 function currentSavePermitted(report = true): boolean {
@@ -151,7 +139,6 @@ function currentSavePermitted(report = true): boolean {
 }
 function warnImagesLeftOut(count: number, name: string): void { return mountedPorts().notices.imagesLeftOut(count, name); }
 function getEditorName(): string { return mountedPorts().preferences.editorName(); }
-function preferences(): FileSavingPorts["preferences"] { return mountedPorts().preferences; }
 
 const SAVED: WriterResult = Object.freeze({ kind: "saved" });
 const CANCELLED: WriterResult = Object.freeze({ kind: "cancelled" });
@@ -165,7 +152,7 @@ interface PickedFile {
 }
 
 function publishHome(job: SaveJob<FileSaveRequest>, picked: PickedFile): Home {
-  const home = setHome("file", { handle: picked.handle, format: picked.format, name: picked.handle.name });
+  const home = mountedPorts().location.setHome("file", { handle: picked.handle, format: picked.format, name: picked.handle.name });
   job.moved();
   return home;
 }
@@ -182,7 +169,7 @@ function landedSave(job: SaveJob<FileSaveRequest>, captured: ExportDocument, pub
     obsolete: function () {
       // why: a history restore keeps the home but not the save; its stamp must be this write's or the next Save is a conflict
       if (late && job.alive()) recordLateLanding(late, published);
-      adoptSavedCopyDocId(forkDocId, docIdAtSave, false);
+      mountedCompletion().adoptSavedCopyDocId(forkDocId, docIdAtSave, false);
       mountedPorts().copies.saved(docIdAtSave, seqAtSave, epochAtSave);
     }
   };
@@ -199,7 +186,7 @@ async function writeDoc(opts: WriteOptions | null | undefined, job: SaveJob<File
   const saveAs = !!opts.saveAs || converting;
   const picking = saveAs || !writableHome();
   if (picking && !job.sameDocument()) return CANCELLED;
-  if (!auto) resumeAutoSave();
+  if (!auto) mountedPorts().saves.resume();
 
   if (converting) {
     showToast("Older .html projects are saved as Markdown from now on — choose where to keep it.", "ok");
@@ -298,7 +285,7 @@ function leftCopyFailed(name: string, why: string): string {
 async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, saveAs: boolean, picking: boolean, auto: boolean, bundles: BundleSaveWindow | null, can: Capability, canAuto: Capability | null): Promise<WriterResult> {
   if (!can.allowed) return { kind: "refused", reason: can.reason };
   if (canAuto && !canAuto.allowed) return { kind: "refused", reason: canAuto.reason };
-  const forkDocId = (saveAs && opts.saveAs && documentLocation().writtenOut()) ? mintDocId() : null;
+  const forkDocId = (saveAs && opts.saveAs && documentLocation().writtenOut()) ? mountedPorts().ids.docId() : null;
   const docIdAtSave = (currentDocument() as { readonly docId: string }).docId;
   const homeAtSave = currentHome();
   applySetAside(homeAtSave);
@@ -384,7 +371,8 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
   try {
     // why: this tab may open another script while the save runs, and its file must stay closed to other tabs until then
     if (reusing) mountedPorts().files.hold(reusing.handle as FileSaveHandle);
-    const target = reusing ? existingTarget(reusing.handle as FileSaveHandle) : await pickTarget(saveDialogs(copied ?? slug + ".md", copied ? homeAtSave.handle : null));
+    const target = reusing ? mountedPorts().files.existing(reusing.handle as FileSaveHandle)
+      : await mountedPorts().files.pick(mountedPorts().files.dialogs(copied ?? slug + ".md", copied ? homeAtSave.handle : null));
     if (target.kind === "cancelled") return CANCELLED;
     const browserTarget = target.kind === "handle" && !("holdSave" in target.handle);
     if (target.kind === "handle" && target.picked) {
@@ -412,7 +400,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       if (!job.alive()) return CANCELLED;
     }
     const stampCheck = reusing && !opts.force
-      ? (size?: number) => checkFileConflict(reusing.handle as FileSaveHandle, homeAtSave.lastModified as number | null | undefined, size) : null;
+      ? (size?: number) => mountedPorts().files.checkConflict(reusing.handle as FileSaveHandle, homeAtSave.lastModified as number | null | undefined, size) : null;
     const early = await stampCheck?.();
     if (early && !early.ok) return changedOnDisk(early, homeAtSave, auto);
     const fallbackFingerprint = reusing && browserTarget && (opts.force || !homeAtSave.lastModified)
@@ -490,7 +478,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
       job.landed(landedSave(job, captured, published, forkDocId, docIdAtSave, seqAtSave, epochAtSave, function () {
         return writtenTo && (writtenTo === reusing || currentHome() === writtenTo) && writtenTo.handle === handle ? { home: writtenTo, lastModified: landedOn.lastModified } : null;
       }, naming, links?.length ? links : null, retargeted, tied ? { home: homeAtSave, lastModified: landedOn.lastModified } : null, placed ? function () { writtenTo = publishHome(job, placed); } : null));
-      if (placed && writtenTo && currentHome() === writtenTo && currentSavePermitted()) rememberLastFileHandle(handle);
+      if (placed && writtenTo && currentHome() === writtenTo && currentSavePermitted()) mountedPorts().lastFile.remember(handle);
       if (departure.last && !job.owns()) {
         const last = { ...departure.last, capture: asInCopy(departure.last.capture, naming, links) };
         const finished = (tied || !!placed) && await finishLeavingWrite(job, {
@@ -514,7 +502,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
         if (displaced()) refusedThere = "not-downloaded";
         return CANCELLED;
       }
-      const ok = await deliverFile(filename, body, { savedMsg: "Downloaded " + filename });
+      const ok = await mountedPorts().delivery.deliver(filename, body, { savedMsg: "Downloaded " + filename });
       if (!ok) return CANCELLED;
       wrote = true;
       job.landed(landedSave(job, captured, published, forkDocId, docIdAtSave, seqAtSave, epochAtSave, function () { return null; }, null));
@@ -526,7 +514,7 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
     if (picking && !wrote) await settle();
     const name = picked?.handle.name ?? (reusing?.handle as FileSaveHandle | undefined)?.name ?? "the file";
     const why = err && (err as Error).message ? saveFailureReason((err as Error).message, name) : "please try again";
-    if ((picking && !wrote && !stillSaving()) || isAbort(err)) {
+    if ((picking && !wrote && !stillSaving()) || mountedPorts().files.isAbort(err)) {
       written = stopped(why);
     } else {
       if (!wrote && displaced()) refusedThere = { failed: why };
@@ -549,14 +537,6 @@ async function writeCaptured(opts: WriteOptions, job: SaveJob<FileSaveRequest>, 
   return written;
 }
 
-function adoptSavedCopyDocId(forkDocId: string | null, docIdAtSave: string, owned: boolean): void {
-  mountedCompletion().adoptSavedCopyDocId(forkDocId, docIdAtSave, owned);
-}
-
-function readAutoSavePref(): boolean {
-  return preferences().autosave();
-}
-
 function fileAutoSaveTarget(): AutoSaveTarget {
   const file = fileHome();
   return autoSaveWhere({
@@ -567,7 +547,7 @@ function fileAutoSaveTarget(): AutoSaveTarget {
 function updateAutoSaveMenu(): void {
   const item = mountedPorts().page.getElementById("menu-autosave");
   if (!item) return;
-  const on = autoSavePolicy().enabled();
+  const on = mountedPorts().saves.policy().enabled();
   item.setAttribute("aria-checked", on ? "true" : "false");
   item.classList.toggle("is-on", on);
 }
@@ -618,7 +598,7 @@ function savePorts(ownership: Operations): FileSavePorts {
     obsolete: reportObsoleteSave,
     ownership: ownership,
     autosave: {
-      enabledAtStart: readAutoSavePref,
+      enabledAtStart: () => mountedPorts().preferences.autosave(),
       changed: autoSaveChanged
     }
   };

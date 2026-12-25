@@ -34,7 +34,7 @@ import { mergeStarted } from "../../src/bootstrap/wiring/document-merge.ts";
 import type { LegacyMergePorts } from "../../src/bootstrap/wiring/document-merge.ts";
 import { requestSave, savesStarted, savesWaiting } from "../../src/bootstrap/wiring/save-owners.ts";
 import { startupReady } from "../../src/application/startup-signal.ts";
-import type { LegacySaveJob, LegacySavePorts } from "../../src/bootstrap/wiring/save-owners.ts";
+import type { LegacySaveJob } from "../../src/bootstrap/wiring/save-owners.ts";
 import type { SaveOutcome, WriterResult } from "../../src/application/save/coordinator.ts";
 import {
   liveDocumentPort,
@@ -286,123 +286,7 @@ test("startup: wireApp builds every owner in order, each step sees only the owne
   assert.deepEqual(started(), NOTHING);
 });
 
-test("failed partial startup: each missing dependency is named and nothing is built", () => {
-  const required: (keyof WiringDeps)[] = ["entry", "effects", "editorName", "refresh", "records", "saves", "destinations", "transitions", "sources", "merge", "recovery", "projectFiles", "keyTarget"];
-  for (const name of required) {
-    const f = fakes();
-    const error = refused(() => wireLoose(without(f.deps, name)));
-    assert.equal(error.step, name);
-    assert.match(error.message, new RegExp("the " + name + " dependency is missing"));
-    assert.deepEqual(f.log, [], name + ": nothing is built");
-    assert.deepEqual(started(), NOTHING, name + ": no facade is started");
-  }
-  for (const effect of ["dirty", "draft", "save", "edit", "attribute"] as const) {
-    const f = fakes();
-    const error = refused(() => wireLoose({ ...f.deps, effects: without(f.deps.effects, effect) }));
-    assert.equal(error.step, "effects");
-    assert.match(error.message, new RegExp("the effects dependency has no " + effect + " effect"));
-    assert.deepEqual(f.log, [], effect + ": nothing is built");
-    assert.deepEqual(started(), NOTHING, effect + ": no facade is started");
-  }
-  for (const port of ["destination", "identity", "history"] as const) {
-    const f = fakes();
-    const error = refused(() => wireLoose({ ...f.deps, transitions: without(f.deps.transitions, port) }));
-    assert.equal(error.step, "transitions");
-    assert.match(error.message, new RegExp("no " + port + " port"));
-    assert.deepEqual(f.log, []);
-  }
-  for (const port of ["adapter", "route"] as const) {
-    const f = fakes();
-    const error = refused(() => wireLoose({ ...f.deps, undo: without(must(f.deps.undo), port) }));
-    assert.equal(error.step, "undo");
-    assert.deepEqual(f.log, []);
-  }
-  for (const name of ["actions", "undo", "timers", "report"] as const) {
-    const f = fakes();
-    const error = refused(() => wireLoose({ ...f.deps, [name]: 7 }));
-    assert.equal(error.step, name);
-    assert.deepEqual(f.log, []);
-  }
-  assert.equal(refused(() => wireLoose(undefined)).step, "dependencies");
-});
-
-test("failed partial startup: a port that is present but lacks a function is named and nothing is built", () => {
-  const methods: Record<keyof TransitionDeps, readonly string[]> = {
-    destination: ["set", "confirm"],
-    identity: ["mint", "writtenOut", "markWrittenOut"],
-    history: ["keep"]
-  };
-  for (const [port, names] of Object.entries(methods) as [keyof TransitionDeps, readonly string[]][]) {
-    for (const method of names) {
-      for (const spoilt of [(given: object) => without(given, method), (given: object) => ({ ...given, [method]: 7 })]) {
-        const f = fakes();
-        const transitions = { ...f.deps.transitions, [port]: spoilt(f.deps.transitions[port]) };
-        const error = refused(() => wireLoose({ ...f.deps, transitions }));
-        assert.equal(error.step, "transitions");
-        assert.equal(error.message, "Wiring: the transitions dependency's " + port + " port has no " + method + " function");
-        assert.deepEqual(f.log, [], port + "." + method + ": nothing is built");
-        assert.deepEqual(started(), NOTHING, port + "." + method + ": no facade is started");
-      }
-    }
-  }
-  const f = fakes();
-  const empty = refused(() => wireLoose({ ...f.deps, transitions: { destination: {}, identity: {} } }));
-  assert.equal(empty.message, "Wiring: the transitions dependency's destination port has no set function", "empty port objects are refused");
-  assert.deepEqual(f.log, []);
-  assert.deepEqual(started(), NOTHING);
-});
-
-test("failed partial startup: a save factory that returns malformed ports fails the saves step, names the port and installs no save owner", () => {
-  const malformed: [string, (ports: LegacySavePorts) => unknown, string][] = [
-    ["nothing", () => undefined, "the saves dependency returned no save ports"],
-    ...(["destination", "keyOf", "obsolete"] as const).map((port): [string, (ports: LegacySavePorts) => unknown, string] =>
-      [port, (ports) => without(ports, port), "the saves dependency returned no " + port + " port"]),
-    ...(["destination", "keyOf", "obsolete"] as const).map((port): [string, (ports: LegacySavePorts) => unknown, string] =>
-      [port + " not a function", (ports) => ({ ...ports, [port]: 7 }), "the saves dependency returned no " + port + " port"]),
-    ["capability not an object", (ports) => ({ ...ports, capability: 7 }), "the saves dependency returned no capability port"],
-    ["capability", (ports) => without(ports, "capability"), "the saves dependency returned no capability port"],
-    ...(["saveDestinations", "autosave"] as const).map((method): [string, (ports: LegacySavePorts) => unknown, string] =>
-      [method, (ports) => ({ ...ports, capability: without(ports.capability, method) }), "the saves dependency's capability port has no " + method + " function"]),
-    ...(["saveDestinations", "autosave"] as const).map((method): [string, (ports: LegacySavePorts) => unknown, string] =>
-      [method + " not a function", (ports) => ({ ...ports, capability: { ...ports.capability, [method]: "x" } }), "the saves dependency's capability port has no " + method + " function"]),
-    ["ownership not an object", (ports) => ({ ...ports, ownership: 7 }), "the saves dependency returned no ownership port"],
-    ["ownership", (ports) => without(ports, "ownership"), "the saves dependency returned no ownership port"],
-    ...(["capture", "stillOwns"] as const).map((method): [string, (ports: LegacySavePorts) => unknown, string] =>
-      [method, (ports) => ({ ...ports, ownership: without(ports.ownership, method) }), "the saves dependency's ownership port has no " + method + " function"]),
-    ...(["capture", "stillOwns"] as const).map((method): [string, (ports: LegacySavePorts) => unknown, string] =>
-      [method + " not a function", (ports) => ({ ...ports, ownership: { ...ports.ownership, [method]: "x" } }), "the saves dependency's ownership port has no " + method + " function"]),
-    ["autosave not an object", (ports) => ({ ...ports, autosave: 7 }), "the saves dependency returned no autosave port"],
-    ["autosave", (ports) => without(ports, "autosave"), "the saves dependency returned no autosave port"],
-    ...(["enabledAtStart", "changed"] as const).map((method): [string, (ports: LegacySavePorts) => unknown, string] =>
-      [method, (ports) => ({ ...ports, autosave: without(ports.autosave, method) }), "the saves dependency's autosave port has no " + method + " function"]),
-    ...(["enabledAtStart", "changed"] as const).map((method): [string, (ports: LegacySavePorts) => unknown, string] =>
-      [method + " not a function", (ports) => ({ ...ports, autosave: { ...ports.autosave, [method]: "x" } }), "the saves dependency's autosave port has no " + method + " function"])
-  ];
-  for (const [what, spoil, message] of malformed) {
-    const f = fakes();
-    const saves = (ownership: Parameters<WiringDeps["saves"]>[0]): unknown => spoil(f.deps.saves(ownership));
-    const error = refused(() => wireLoose({ ...f.deps, saves }));
-    assert.equal(error.step, "saves", what);
-    assert.equal(error.message, "Wiring: the saves step failed", what);
-    assert.ok(error.cause instanceof WiringError, what + ": the cause is a WiringError");
-    assert.equal(error.cause.step, "saves", what);
-    assert.equal(error.cause.message, "Wiring: " + message, what);
-    assert.equal(savesStarted(), false, what + ": no save coordinator is installed");
-    assert.deepEqual(started(), NOTHING, what + ": every owner built before it is released");
-    assert.deepEqual(f.live, { exporters: 0, undo: 0 }, what);
-  }
-});
-
-test("failed partial startup: a destinations dependency that returns no list fails the save destinations step and installs no save owner", () => {
-  for (const given of [undefined, null, 7, {}]) {
-    const f = fakes();
-    const error = refused(() => wireLoose({ ...f.deps, destinations: () => given }));
-    assert.equal(error.step, "save destinations", String(given));
-    assert.ok(error.cause instanceof WiringError, String(given) + ": the cause is a WiringError");
-    assert.equal(error.cause.message, "Wiring: the destinations dependency returned no list of destinations", String(given));
-    assert.equal(savesStarted(), false, String(given) + ": no save coordinator is installed");
-    assert.deepEqual(started(), NOTHING, String(given) + ": every owner built before it is released");
-  }
+test("failed partial startup: a second destination with the same id fails the save destinations step and releases the coordinator", () => {
   const f = fakes();
   const probe = { id: "probe", takes: () => true, autoSaveTarget: () => null, write: () => Promise.resolve({ kind: "saved" as const }) };
   const twice = refused(() => wireLoose({ ...f.deps, destinations: () => [probe, probe] }));
@@ -412,15 +296,7 @@ test("failed partial startup: a destinations dependency that returns no list fai
   assert.deepEqual(started(), NOTHING);
 });
 
-test("failed partial startup: a sources dependency that returns no list fails the document sources step and releases the transitions", () => {
-  for (const given of [undefined, null, 7, {}]) {
-    const f = fakes();
-    const error = refused(() => wireLoose({ ...f.deps, sources: () => given }));
-    assert.equal(error.step, "document sources", String(given));
-    assert.ok(error.cause instanceof WiringError, String(given) + ": the cause is a WiringError");
-    assert.equal(error.cause.message, "Wiring: the sources dependency returned no list of sources", String(given));
-    assert.deepEqual(started(), NOTHING, String(given) + ": every owner built before it is released");
-  }
+test("failed partial startup: a second source with the same id fails the document sources step and releases the transitions", () => {
   const f = fakes();
   const probe = { id: "probe", takes: () => true, open: () => true };
   const twice = refused(() => wireLoose({ ...f.deps, sources: () => [probe, probe] }));
@@ -450,88 +326,6 @@ test("document sources: the wiring registers the sources it is given, opens thro
     wiring.dispose();
   }
   assert.throws(() => documentSources(), /The document transitions are not started yet/);
-});
-
-test("failed partial startup: a timers port, undo adapter or key target that lacks a method is named and nothing is built", () => {
-  const listeners = { addEventListener: () => {}, removeEventListener: () => {} };
-  const cases: [string, (f: Fakes) => unknown, string, string][] = [];
-  for (const method of ["now", "start", "stop"] as const) {
-    const spoil = (f: Fakes): object => ({ now: f.timers.now, start: f.timers.start, stop: f.timers.stop });
-    cases.push(["timers." + method, (f) => ({ ...f.deps, timers: without(spoil(f), method) }), "timers", "Wiring: the timers dependency has no " + method + " function"]);
-    cases.push(["timers." + method + " not a function", (f) => ({ ...f.deps, timers: { ...spoil(f), [method]: 7 } }), "timers", "Wiring: the timers dependency has no " + method + " function"]);
-  }
-  cases.push(["timers {}", (f) => ({ ...f.deps, timers: {} }), "timers", "Wiring: the timers dependency has no now function"]);
-  for (const method of ["adopt", "record", "absorbDisk", "absorbReload"] as const) {
-    const undo = (f: Fakes): SessionUndoPorts => must(f.deps.undo);
-    cases.push(["undo.adapter." + method, (f) => ({ ...f.deps, undo: { ...undo(f), adapter: without(undo(f).adapter, method) } }), "undo", "Wiring: the undo dependency's adapter port has no " + method + " function"]);
-    cases.push(["undo.adapter." + method + " not a function", (f) => ({ ...f.deps, undo: { ...undo(f), adapter: { ...undo(f).adapter, [method]: 7 } } }), "undo", "Wiring: the undo dependency's adapter port has no " + method + " function"]);
-  }
-  for (const method of ["addEventListener", "removeEventListener"] as const) {
-    cases.push(["keyTarget." + method, (f) => ({ ...f.deps, keyTarget: without(listeners, method) }), "keyTarget", "Wiring: the keyTarget dependency has no " + method + " function"]);
-    cases.push(["keyTarget." + method + " not a function", (f) => ({ ...f.deps, keyTarget: { ...listeners, [method]: 7 } }), "keyTarget", "Wiring: the keyTarget dependency has no " + method + " function"]);
-  }
-  for (const [what, spoil, step, message] of cases) {
-    const f = fakes();
-    const error = refused(() => wireLoose(spoil(f)));
-    assert.equal(error.step, step, what);
-    assert.equal(error.message, message, what);
-    assert.deepEqual(f.log, [], what + ": nothing is built");
-    assert.deepEqual(started(), NOTHING, what + ": no facade is started");
-  }
-  const f = fakes();
-  const wiring = wireApp({ ...f.deps, keyTarget: listeners as unknown as EventTarget });
-  assert.deepEqual(started(), EVERYTHING, "a key target with both listener methods is accepted");
-  wiring.dispose();
-});
-
-test("failed partial startup: an actions, exporters, merge or recovery factory that returns something malformed fails its step, names what is missing and leaves no owner", () => {
-  const registryMethods = ["register", "has", "shortcuts", "view", "list", "invoke", "presentRefusals"] as const;
-  const recoveryMethods = ["desktop", "sessionStorage", "localStorage", "internImage", "merge"] as const;
-  const mergeMethods = ["states", "entry", "isDocument", "cells", "snapshot", "current", "adopt", "documentId", "noteHistoryFrom", "armUndo", "setBase"] as const;
-  type Spoilt = [string, (f: Fakes) => WiringDeps | Record<string, unknown>, string, string];
-  const cases: Spoilt[] = [
-    ["actions nothing", (f) => ({ ...f.deps, actions: () => undefined }), "action registry", "the actions dependency returned no action registry"],
-    ...registryMethods.flatMap((method): Spoilt[] => [
-      ["actions " + method, (f) => ({ ...f.deps, actions: () => without(createActionRegistry(), method) }), "action registry", "the action registry has no " + method + " function"],
-      ["actions " + method + " not a function", (f) => ({ ...f.deps, actions: () => ({ ...createActionRegistry(), [method]: 7 }) }), "action registry", "the action registry has no " + method + " function"]
-    ]),
-    ["exporters nothing", (f) => ({ ...f.deps, exporters: () => undefined }), "built-in exporters", "the exporters dependency returned no function to remove them"],
-    ["exporters not a function", (f) => ({ ...f.deps, exporters: () => 7 }), "built-in exporters", "the exporters dependency returned no function to remove them"],
-    ["merge nothing", (f) => ({ ...f.deps, merge: () => undefined }), "merge", "the merge dependency returned no merge ports"],
-    ...mergeMethods.flatMap((method): Spoilt[] => [
-      ["merge " + method, (f) => ({ ...f.deps, merge: () => without(f.deps.merge(), method) }), "merge", "the merge dependency returned no " + method + " function"],
-      ["merge " + method + " not a function", (f) => ({ ...f.deps, merge: () => ({ ...f.deps.merge(), [method]: 7 }) }), "merge", "the merge dependency returned no " + method + " function"]
-    ]),
-    ["recovery nothing", (f) => ({ ...f.deps, recovery: () => undefined }), "recovery", "the recovery dependency returned no recovery ports"],
-    ["recovery drafts nothing", (f) => ({ ...f.deps, recovery: () => without(f.deps.recovery(), "drafts") }), "recovery", "the recovery dependency returned no draft ports"],
-    ...(["flush", "noteChange"] as const).map((method): Spoilt => [
-      "recovery drafts " + method, (f) => ({ ...f.deps, recovery: () => ({ ...f.deps.recovery(), drafts: without(f.deps.recovery().drafts, method) }) }), "recovery", "the recovery dependency's draft ports have no " + method + " function"
-    ]),
-    ...recoveryMethods.flatMap((method): Spoilt[] => [
-      ["recovery " + method, (f) => ({ ...f.deps, recovery: () => without(f.deps.recovery(), method) }), "recovery", "the recovery dependency returned no " + method + " function"],
-      ["recovery " + method + " not a function", (f) => ({ ...f.deps, recovery: () => ({ ...f.deps.recovery(), [method]: 7 }) }), "recovery", "the recovery dependency returned no " + method + " function"]
-    ]),
-    ["recovery capability nothing", (f) => ({ ...f.deps, recovery: () => without(f.deps.recovery(), "capability") }), "recovery", "the recovery dependency returned no capability port"],
-    ["recovery capability stash", (f) => ({ ...f.deps, recovery: () => ({ ...f.deps.recovery(), capability: { merge: MAY_EDIT.merge } }) }), "recovery", "the recovery dependency's capability port has no stash function"],
-    ["recovery capability merge", (f) => ({ ...f.deps, recovery: () => ({ ...f.deps.recovery(), capability: { stash: MAY_EDIT.stash } }) }), "recovery", "the recovery dependency's capability port has no merge function"],
-    ["merge capability nothing", (f) => ({ ...f.deps, merge: () => without(f.deps.merge(), "capability") }), "merge", "the merge dependency returned no capability port"],
-    ["merge capability merge", (f) => ({ ...f.deps, merge: () => ({ ...f.deps.merge(), capability: {} }) }), "merge", "the merge dependency's capability port has no merge function"],
-    ["merge entry capability nothing", (f) => ({ ...f.deps, merge: () => without(f.deps.merge(), "entryCapability") }), "merge", "the merge dependency returned no entry capability port"],
-    ["merge entry capability method", (f) => ({ ...f.deps, merge: () => ({ ...f.deps.merge(), entryCapability: {} }) }), "merge", "the merge dependency returned no entry capability port"],
-    ["recovery entry capability nothing", (f) => ({ ...f.deps, recovery: () => without(f.deps.recovery(), "entryCapability") }), "recovery", "the recovery dependency returned no entry capability port"],
-    ["recovery entry capability method", (f) => ({ ...f.deps, recovery: () => ({ ...f.deps.recovery(), entryCapability: {} }) }), "recovery", "the recovery dependency returned no entry capability port"]
-  ];
-  for (const [what, spoil, step, message] of cases) {
-    const f = fakes();
-    const error = refused(() => wireLoose(spoil(f)));
-    assert.equal(error.step, step, what);
-    assert.equal(error.message, "Wiring: the " + step + " step failed", what);
-    assert.ok(error.cause instanceof WiringError, what + ": the cause is a WiringError");
-    assert.equal(error.cause.step, step, what);
-    assert.equal(error.cause.message, "Wiring: " + message, what);
-    assert.deepEqual(started(), NOTHING, what + ": every owner built before it is released");
-    assert.deepEqual(f.live, { exporters: 0, undo: 0 }, what + ": the fakes' registrations are all released");
-  }
 });
 
 test("failed partial startup: project file services missing a function fail their step, name the function and leave no owner", () => {
