@@ -1,34 +1,19 @@
 import assert from "node:assert/strict";
-import { randomBytes } from "node:crypto";
 import { after, before, test } from "node:test";
 import { setImmediate as nextTurn } from "node:timers/promises";
 import { bootApp, closeApp } from "../../../../src/test/_app-boot.mjs";
-import { DB_NAME, seedSession } from "./local-store-fixture.ts";
+import { DB_NAME, invitation } from "./local-store-fixture.ts";
 import { eventResult } from "./indexeddb-fixture.ts";
-import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
+import { finishStartup, sharedHook as hook } from "./shared-hook.ts";
 import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/shared-session.ts";
 import { notices } from "../../../../src/bootstrap/wiring/ports/effects.ts";
 import { collaborationSnapshot } from "../../../../src/bootstrap/wiring/collaboration-owner.ts";
 import { draftRecoveryPorts } from "../../../../src/bootstrap/wiring/drafts.ts";
 
-function hook() {
-  return (window as unknown as { __sharedTest: {
-    enterRetained: (entry: RetainedSharedScript, signal?: AbortSignal) => Promise<SharedSwitchOutcome>;
-    leave: () => SharedSwitchOutcome | Promise<SharedSwitchOutcome>;
-  } }).__sharedTest;
-}
-
-function invitation() {
-  const source = seedSession({ A: "Retained narration" });
-  try { return { token: randomBytes(32).toString("base64url"), state: source.encodeState() }; }
-  finally { source.close(); }
-}
-
 before(async () => {
   localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
   await bootApp();
-  const { localFilesOwner } = await import("../../../../src/bootstrap/wiring/local-files.ts");
-  await localFilesOwner().tryResumeLastProject();
+  await finishStartup();
 });
 after(closeApp);
 

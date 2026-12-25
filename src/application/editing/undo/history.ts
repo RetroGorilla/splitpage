@@ -22,10 +22,6 @@ export type UndoDocument = { rows?: StepRow[]; [key: string]: unknown };
 
 export type UndoState = { rows: StepRow[]; [key: string]: unknown };
 
-export interface DiffOptions {
-  readonly skip?: Readonly<Record<string, boolean>>;
-}
-
 export interface Touched {
   readonly rowFields: Record<string, true>;
   structure: boolean;
@@ -214,8 +210,7 @@ function ownerNames(key: string, before: UndoDocument, after: UndoDocument): Rec
   return any ? out : null;
 }
 
-export function diffStates(before: UndoDocument, after: UndoDocument, opts?: DiffOptions | null): Step[] {
-  const skip = (opts && opts.skip) || {};
+export function diffStates(before: UndoDocument, after: UndoDocument): Step[] {
   const steps: Step[] = [];
   const bRows = rowsOf(before), aRows = rowsOf(after);
   const aById = idMap<StepRow>(), bById = idMap<StepRow>();
@@ -254,7 +249,7 @@ export function diffStates(before: UndoDocument, after: UndoDocument, opts?: Dif
     }
   }
   docKeys(before, after).forEach(function (k) {
-    if (skip[k] || same(before[k], after[k])) return;
+    if (same(before[k], after[k])) return;
     const step: DocFieldStep = { op: "docField", key: k, before: clone(before[k]), after: clone(after[k]) };
     const owners = ownerNames(k, before, after);
     if (owners) step.owners = owners;

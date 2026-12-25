@@ -3,7 +3,7 @@ import test, { type TestContext } from "node:test";
 import * as Y from "yjs";
 import { attachNativeLocalStore } from "../../../../src/adapters/collab/native/local-store.ts";
 import { applyNativePeerUpdate } from "../../../../src/adapters/collab/native/peer-update.ts";
-import { hasNativeFormat, openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
+import { openNativeSession } from "../../../../src/adapters/collab/native/session.ts";
 import { cells } from "./helpers.ts";
 import { structureScript } from "./structure-harness.ts";
 
@@ -48,9 +48,7 @@ test("stored entry refuses an update missing the same writer's middle edit", t =
   const tail = append(writer, "!");
   const gapped = Y.mergeUpdates([base, tail]);
   const complete = Y.mergeUpdates([base, tail, middle]);
-  assert.equal(hasNativeFormat(gapped), false);
   assert.throws(() => open(t, gapped), refusal);
-  assert.equal(hasNativeFormat(complete), true);
   assert.deepEqual(open(t, complete).document(), writer.document());
 });
 

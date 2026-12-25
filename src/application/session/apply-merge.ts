@@ -22,13 +22,11 @@ export interface ApplyMergeOptions<T = unknown, B = unknown> {
   readonly commentMerge?: MergeInput["commentMerge"];
   readonly undoPoint?: unknown;
   readonly undoPointKept?: UndoPointTicket | null;
-  readonly keepLabel?: string | null;
   readonly historyFrom?: string | null;
   readonly newBase?: B | null | (() => B | null) | undefined;
   readonly chips?: boolean;
   readonly report?: boolean;
   readonly noAutoSave?: boolean;
-  readonly awaitUndoPoint?: boolean;
   readonly toast?: MergeToast | null;
 }
 
@@ -54,7 +52,6 @@ export interface MergeOutcome<D = unknown> {
   readonly state: D | null;
   readonly result: MergedStates | null;
   readonly snapshot: UndoPointTicket | null;
-  readonly replaced?: true;
   readonly reason?: string;
 }
 
@@ -65,7 +62,7 @@ export interface MergeView {
   readonly toast: (text: string, tone: NoticeKind, sticky: boolean) => void;
 }
 
-export interface ApplyMergePorts<Ctx, D = unknown, B = unknown, T = unknown> {
+export interface ApplyMergePorts<D = unknown, B = unknown, T = unknown> {
   readonly isDocument: (raw: unknown) => boolean;
   readonly merge: (input: MergeInput) => MergedStates;
   readonly snapshot: (label: string | undefined, doc: unknown) => UndoPointTicket | null;
@@ -75,8 +72,6 @@ export interface ApplyMergePorts<Ctx, D = unknown, B = unknown, T = unknown> {
   readonly noteHistoryFrom: (prevDocId: string) => void;
   readonly armUndo: (record: MergeUndoRecord | null) => void;
   readonly setBase: (next: B | null, why: string) => void;
-  readonly capture: () => Ctx;
-  readonly stillOwns: (ctx: Ctx) => boolean;
   readonly view: MergeView;
 }
 
@@ -88,7 +83,7 @@ export function mergeKind(opts: ApplyMergeOptions): MergeKind {
   return opts.recovery ? "recovery" : "disk";
 }
 
-export function applyIncomingMerge<Ctx, D, T, B>(opts: ApplyMergeOptions<T, B>, ports: ApplyMergePorts<Ctx, D, B, T>): MergeOutcome<D | T | ValidatedDocument> | Promise<MergeOutcome<D | T | ValidatedDocument>> {
+export function applyIncomingMerge<D, T, B>(opts: ApplyMergeOptions<T, B>, ports: ApplyMergePorts<D, B, T>): MergeOutcome<D | T | ValidatedDocument> {
   if (!ports.isDocument(opts.theirs) || (!opts.unchanged && !ports.isDocument(opts.mine))) {
     return { state: ports.current(), result: null, snapshot: null };
   }
@@ -98,7 +93,6 @@ export function applyIncomingMerge<Ctx, D, T, B>(opts: ApplyMergeOptions<T, B>, 
   if (!opts.unchanged) {
     if (opts.undoPointKept !== undefined) snap = opts.undoPointKept;
     else if (opts.undoPoint) snap = ports.snapshot(UNDO_LABELS[opts.source ?? ""], opts.undoPoint);
-    if (opts.keepLabel) ports.snapshot(opts.keepLabel, opts.mine);
     result = ports.merge({
       base: opts.base, mine: opts.mine, theirs: opts.theirs,
       ...(opts.commentMerge && { commentMerge: opts.commentMerge })
@@ -138,11 +132,5 @@ export function applyIncomingMerge<Ctx, D, T, B>(opts: ApplyMergeOptions<T, B>, 
     return { state: next, result: result, snapshot: snap };
   }
 
-  if (!opts.awaitUndoPoint) return adopt();
-  const written = snap?.done ?? null;
-  const ctx = ports.capture();
-  return Promise.resolve(written).then(null, () => undefined).then((): MergeOutcome<D | T | ValidatedDocument> => {
-    if (!ports.stillOwns(ctx)) return { state: ports.current(), result: null, snapshot: snap, replaced: true };
-    return adopt();
-  });
+  return adopt();
 }

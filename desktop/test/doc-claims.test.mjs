@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import crypto from "node:crypto";
 import { EventEmitter } from "node:events";
 import path from "node:path";
@@ -9,9 +10,6 @@ const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { createDocClaims } = require(path.join(here, "..", "doc-claims.ts"));
 const policy = require(path.join(here, "..", "..", "shared", "doc-id-policy.ts"));
-
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
 
 const DOC = "d" + "1".repeat(32);
 const OTHER_DOC = "d" + "2".repeat(32);
@@ -131,10 +129,3 @@ test("a send that throws is swallowed", () => {
   assert.doesNotThrow(() => h.claims.record(b, { docId: DOC, home: "file:/two.splitpage", title: "Two" }));
   assert.deepEqual(h.sent, []);
 });
-
-let failed = 0;
-for (const c of cases) {
-  try { await c.fn(); console.log("ok   " + c.name); } catch (e) { failed++; console.log("FAIL " + c.name + "\n     " + (e && e.stack || e)); }
-}
-if (failed) { console.log(failed + " FAILED"); process.exit(1); }
-console.log("ALL PASS (" + cases.length + ")");

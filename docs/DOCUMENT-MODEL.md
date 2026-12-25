@@ -305,10 +305,9 @@ ledger's INV-18.
   rows does the same. **Built:** `splitSceneCommand`
   (`src/application/commands/split-join.ts`, run by `splitField` in
   `src/bootstrap/wiring/rows.ts`) is `splitCell` at the caret;
-  `joinBeatsCommand` (the same file) and the writer flow engine use
-  `joinCells`, whose glue space carries a comment (or link) the text on
-  both sides of it is in, so a phrase a split cut in two is one anchor
-  again when joined back.
+  the writer flow engine uses `joinCells`, whose glue space carries a
+  comment (or link) the text on both sides of it is in, so a phrase a split
+  cut in two is one anchor again when joined back.
 - **Copy** never copies a `cmt` mark. **Cut then paste** in the same tab
   moves it (D6).
   **Built** (`src/features/clipboard/cell-clipboard.ts`): a copy's clipboard HTML is the
@@ -452,8 +451,7 @@ the app's sanitiser in `src/bootstrap/richtext.ts`:
   the registry, comments; `insertRow` / `deleteRow` / `moveRow`. One step
   list is one undo entry. `applySteps(state, steps)` returns a new state
   and refuses (throws, changing nothing) a step whose `before` is not what
-  the state holds. `invertSteps` gives undo; `touchedCells` gives the cells
-  a list touches, for D4.
+  the state holds. `invertSteps` gives undo.
 
 Invariant #10 ("sanitise anything reconstructed") becomes "anything entering
 the document goes through `fromHtml` or an edit function". Both can only

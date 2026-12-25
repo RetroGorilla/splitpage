@@ -17,8 +17,6 @@ export function pngDataUrl(width, height, salt) {
   return "data:image/png;base64," + Buffer.from(bytes).toString("base64");
 }
 
-export const KEY_IDS = ["bsA", "bsB", "bsZ", "bsY"];
-
 const key = (id) => `<span class="broll-key" data-broll-id="${id}" contenteditable="false">B-roll:</span>`;
 const tag = (name) => `<span class="tag-anchor" data-tag-cat="prop" data-tag-name="${name}" contenteditable="false">${name}</span>`;
 const pic = (n) => `<img src="${pngDataUrl(3 + n, 2 + n, n)}">`;

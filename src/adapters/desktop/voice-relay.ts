@@ -1,27 +1,10 @@
-import type { PrompterRecognition } from "../../application/prompter-services.ts";
+import type { VoiceRecognizer } from "./desktop-voice.ts";
 import { isDesktopMicrophoneId, microphoneList } from "../../application/microphones.ts";
 import type { MicrophoneList } from "../../application/microphones.ts";
 
-type RelayVoice = PrompterRecognition & {
-  continuous: boolean;
-  interimResults: boolean;
-  lang: string;
-  onstart: ((event: unknown) => void) | null;
-  onresult: ((event: unknown) => void) | null;
-  onerror: ((event: unknown) => void) | null;
-  onend: ((event: unknown) => void) | null;
-  onwarning: ((event: unknown) => void) | null;
-  ondevice: ((event: unknown) => void) | null;
+type RelayVoice = VoiceRecognizer & {
   _source: EventSource | null;
-  _running: boolean;
-  _listened: boolean;
-  _failed: boolean;
-  _startTimer: ReturnType<typeof setTimeout> | null;
-  _fire: (name: string, arg?: unknown) => void;
-  _finish: () => void;
   _handle: (event: unknown) => void;
-  abort?: () => void;
-  [key: string]: unknown;
 };
 
 const RELAY_LISTEN_TIMEOUT_MS = 30000;

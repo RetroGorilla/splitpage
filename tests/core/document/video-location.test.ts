@@ -3,7 +3,6 @@ import assert from "node:assert/strict";
 import {
   addGalleryVideo,
   bundleVideoLinks,
-  bundledVideoNames,
   galleryFieldKey,
   mergeGalleryField,
   migrateGallery,
@@ -176,15 +175,6 @@ test("bundling relinks every link to that file at that path, wherever it is, and
   assert.deepEqual(rows[1]?.imageLinks, [{ name: "a.mp4", size: 4, location: AT(WIN), poster: true }, { name: "a.mp4", size: 3, poster: true }]);
   assert.equal(bundleVideoLinks(rows, from, "a (2).mp4"), false, "nothing left to relink");
   assert.equal(bundleVideoLinks(rows, { name: "a.mp4", size: 3, location: AT(MOVED) }, "..\\a.mp4"), false, "a bad name is never written");
-});
-
-test("the bundled names a script uses are listed once each, for Save As to carry", () => {
-  const rows: GalleryRow[] = [
-    { id: "r1", imageLinks: [{ name: "a.mp4", size: 3, location: IN("a.mp4"), poster: true }, { name: "p.mp4", location: AT(WIN) }],
-      moreImages: [{ links: [{ name: "b.mov", location: IN("b.mov"), poster: true }] }, { links: [{ name: "a.mp4", size: 3, location: IN("a.mp4") }] }] },
-    { id: "r2", imageLinks: [{ name: "x.mp4", location: IN("..\\x.mp4") } as VideoLink] }
-  ];
-  assert.deepEqual(bundledVideoNames([...rows, null, "x"]), ["a.mp4", "b.mov"]);
 });
 
 test("withoutVideoLocations removes every location and nothing else", () => {

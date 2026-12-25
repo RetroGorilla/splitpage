@@ -9,8 +9,7 @@ import { createBrowserNativeLocalStore } from "../../../../src/adapters/collab/n
 import { applyNativePeerUpdate } from "../../../../src/adapters/collab/native/peer-update.ts";
 import { collaborationSnapshot } from "../../../../src/bootstrap/wiring/collaboration-owner.ts";
 import { sharedSession } from "../../../../src/bootstrap/wiring/session-owner.ts";
-import type { RetainedSharedScript } from "../../../../src/bootstrap/wiring/retained-shared-script.ts";
-import type { SharedSwitchOutcome } from "../../../../src/bootstrap/wiring/shared-session.ts";
+import { sharedHook } from "./shared-hook.ts";
 import { bootApp, closeApp } from "../../../../src/test/_app-boot.mjs";
 import { STORE_OPTIONS } from "./local-store-fixture.ts";
 import { serverHarness } from "./server-harness.ts";
@@ -25,60 +24,6 @@ before(async () => {
 after(() => {
   Reflect.deleteProperty(globalThis, "SPLITPAGE_COLLAB_UI");
   closeApp();
-});
-
-test("approval after a password change restores the retained copy with the granted viewer role", { timeout: 15_000 }, async t => {
-  const kit = serverHarness(t, 14_000);
-  const run = kit.launch();
-  const state = kit.seed();
-  const { scriptId, guest, owner } = await run.createScriptWithCredentials(randomUUID(), state);
-  assert.ok(guest && owner);
-  const scope = `scripts/${scriptId}/sharing-people`;
-  const change = (value: unknown) => run.owner(scope, { method: "PATCH", body: JSON.stringify(value) }, owner.token);
-  const approve = async (level: "editor" | "viewer") => {
-    const response = await run.owner(scope, {}, owner.token);
-    assert.equal(response.status, 200);
-    const { requests } = await response.json() as { requests: { id: string }[] };
-    assert.equal(requests.length, 1);
-    const [request] = requests;
-    assert.ok(request);
-    assert.equal((await change(["request", request.id, level])).status, 200);
-  };
-  assert.equal((await change(["policy", "approval"])).status, 200);
-  const token = randomBytes(32).toString("base64url");
-  const initial = await run.owner(`scripts/${scriptId}/password-exchange`, {
-    method: "POST", body: JSON.stringify({ password: null, requestToken: token, displayName: "Guest" })
-  }, guest.token);
-  assert.equal(initial.status, 202);
-  await approve("editor");
-
-  const app = (window as unknown as { __sharedTest: {
-    enterRetained: (entry: RetainedSharedScript) => Promise<SharedSwitchOutcome>;
-    leave: () => SharedSwitchOutcome | Promise<SharedSwitchOutcome>;
-  } }).__sharedTest;
-  const { retainedSharingControls } = await import("../../../../src/bootstrap/wiring/retained-shared-script.ts");
-  const relayUrl = "ws://127.0.0.1:" + await run.port();
-  assert.deepEqual(await app.enterRetained({ deployment: "approval", script: scriptId, relayUrl,
-    invitation: { token, guestLinkToken: guest.token, state } }), { ok: true });
-  try {
-    const password = "Changed link password";
-    assert.equal((await run.owner(`scripts/${scriptId}/password`, {
-      method: "PUT", body: JSON.stringify({ password })
-    }, owner.token)).status, 204);
-    while (collaborationSnapshot().refusal !== "password-changed") await delay(10, undefined, { signal: t.signal });
-    let requested!: () => void;
-    const waiting = new Promise<void>(resolve => { requested = resolve; });
-    const controls = retainedSharingControls();
-    assert.ok(controls);
-    const reconnect = controls.reenter(password, t.signal, requested);
-    assert.equal(await Promise.race([waiting, reconnect]), undefined);
-    await approve("viewer");
-    assert.equal(await reconnect, null);
-    while (!collaborationSnapshot().relay.firstSyncDone) await delay(10, undefined, { signal: t.signal });
-    assert.equal(retainedSharingControls()?.role, "viewer");
-  } finally {
-    assert.deepEqual(await app.leave(), { ok: true });
-  }
 });
 
 for (const reopen of [false, true]) {
@@ -122,11 +67,7 @@ for (const reopen of [false, true]) {
       }, guest.token)).status, 202);
       await approve("editor");
 
-      const app = (window as unknown as { __sharedTest: {
-        enterRetained: (entry: RetainedSharedScript) => Promise<SharedSwitchOutcome>;
-        leave: () => SharedSwitchOutcome | Promise<SharedSwitchOutcome>;
-        read: () => { app: { title: string } | null };
-      } }).__sharedTest;
+      const app = sharedHook();
       const { retainedSharingControls } = await import("../../../../src/bootstrap/wiring/retained-shared-script.ts");
       const relayUrl = "ws://127.0.0.1:" + await run.port();
       const deployment = "approval-viewer-" + String(reopen);
@@ -219,10 +160,7 @@ test("an approved request token is used after a failed credential write once the
     method: "POST", body: JSON.stringify({ password: null, requestToken: token, displayName: "Guest" })
   }, guest.token)).status, 202);
   await approve();
-  const app = (window as unknown as { __sharedTest: {
-    enterRetained: (entry: RetainedSharedScript) => Promise<SharedSwitchOutcome>;
-    leave: () => SharedSwitchOutcome | Promise<SharedSwitchOutcome>;
-  } }).__sharedTest;
+  const app = sharedHook();
   const { retainedSharingControls } = await import("../../../../src/bootstrap/wiring/retained-shared-script.ts");
   assert.deepEqual(await app.enterRetained({ deployment: "approval-write", script: scriptId,
     relayUrl: "ws://127.0.0.1:" + await run.port(), invitation: { token, guestLinkToken: guest.token, state } }), { ok: true });
@@ -328,10 +266,7 @@ for (const [scenario, title] of [
       }
       return fetchFromRelay(input, init);
     });
-    const app = (window as unknown as { __sharedTest: {
-      enterRetained: (entry: RetainedSharedScript) => Promise<SharedSwitchOutcome>;
-      leave: () => SharedSwitchOutcome | Promise<SharedSwitchOutcome>;
-    } }).__sharedTest;
+    const app = sharedHook();
     assert.deepEqual(await app.enterRetained({ deployment, script: scriptId, relayUrl: "ws://127.0.0.1:" + await run.port() }), { ok: true });
     try {
       const reenter = document.querySelector<HTMLButtonElement>("#collab-access-reenter-password");

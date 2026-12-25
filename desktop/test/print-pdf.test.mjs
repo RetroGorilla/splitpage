@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import { EventEmitter } from "node:events";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -11,9 +12,6 @@ import { buildPrintPage } from "../../src/adapters/formats/print-page.ts";
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { createPdfPrinter, PDF_OPTIONS, PRINT_CSP, PRINT_ORIGIN, PRINT_PARTITION } = require(path.join(here, "..", "print-pdf.ts"));
-
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
 
 const PAGE = "<!doctype html><title>Script</title><h1>Script</h1>";
 const PDF = Buffer.from("%PDF-1.7 printed");
@@ -258,10 +256,3 @@ test("two prints at once each get their own view and page address", async () => 
   assert.equal(w.views[1].served.text, PAGE + "<p>2</p>");
   assert.equal(w.partitions.length, 1);
 });
-
-let failed = 0;
-for (const c of cases) {
-  try { await c.fn(); console.log("ok   " + c.name); } catch (e) { failed++; console.log("FAIL " + c.name + "\n     " + (e && e.stack || e)); }
-}
-if (failed) { console.log(failed + " FAILED"); process.exit(1); }
-console.log("ALL PASS (" + cases.length + ")");

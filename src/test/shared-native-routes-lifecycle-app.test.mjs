@@ -274,9 +274,6 @@ function splitInput(field, composing) {
 const stops = [
   { name: "after a peer commit", writer: true },
   { name: "while waiting for caret placement", writer: true, waiting: true },
-  { name: "with pending Split narration", field: "audioText" },
-  { name: "after a Split Visual edit", field: "visualText" },
-  { name: "during Split narration composition", field: "audioText", composing: true },
   { name: "during Split Visual composition", field: "visualText", composing: true },
   { name: "with an empty Writer", writer: true, empty: true },
   { name: "during empty Writer composition", writer: true, empty: true, composing: true }

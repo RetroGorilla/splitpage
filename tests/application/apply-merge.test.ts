@@ -27,13 +27,11 @@ function merged(v: string): MergedStates {
 function harness(start: Record<string, unknown> | null = doc("start")) {
   const calls: string[] = [];
   let current: unknown = start;
-  let owner = 1;
   let undo: MergeUndoRecord | null | "untouched" = "untouched";
   let base: unknown = "untouched";
-  let pending: ((v?: unknown) => void) | null = null;
   const tickets: UndoPointTicket[] = [];
   let merges = 0;
-  const ports: ApplyMergePorts<number> = {
+  const ports: ApplyMergePorts = {
     isDocument: (raw) => typeof raw === "object" && raw !== null && "rows" in raw,
     merge: (input: MergeInput) => {
       merges++;
@@ -42,7 +40,7 @@ function harness(start: Record<string, unknown> | null = doc("start")) {
     },
     snapshot: (label, d) => {
       calls.push("snapshot:" + label + ":" + String(titleOf(d)));
-      const t: UndoPointTicket = { id: "s" + tickets.length, docId: "d1", done: new Promise((r) => { pending = r; }) };
+      const t: UndoPointTicket = { id: "s" + tickets.length, docId: "d1" };
       tickets.push(t);
       return t;
     },
@@ -56,8 +54,6 @@ function harness(start: Record<string, unknown> | null = doc("start")) {
     noteHistoryFrom: (prev) => { calls.push("historyFrom:" + prev); },
     armUndo: (record) => { calls.push("armUndo"); undo = record; },
     setBase: (next, why) => { calls.push("setBase:" + why); base = next; },
-    capture: () => owner,
-    stillOwns: (ctx) => ctx === owner,
     view: {
       chips: () => { calls.push("chips"); },
       report: (_r, opts) => { calls.push("report:" + opts.kind + ":" + opts.noAutoSave); },
@@ -70,13 +66,11 @@ function harness(start: Record<string, unknown> | null = doc("start")) {
     get current() { return current; },
     get undo() { return undo; },
     get base() { return base; },
-    get merges() { return merges; },
-    release: () => { pending?.(); },
-    replace: () => { owner++; }
+    get merges() { return merges; }
   };
 }
 
-const sync = (out: MergeOutcome | Promise<MergeOutcome>): MergeOutcome => {
+const sync = (out: MergeOutcome): MergeOutcome => {
   if (out instanceof Promise) throw new Error("a synchronous answer was expected");
   return out;
 };
@@ -106,12 +100,12 @@ test("an adopted merge runs in the documented order: adopt, history, undo point,
   const h = harness();
   const opts: ApplyMergeOptions = {
     base: doc("b"), mine: doc("m"), theirs: doc("t"), source: "stash", recovery: true,
-    undoPoint: doc("t"), keepLabel: "Kept", historyFrom: "d0", newBase: "nb", chips: true,
+    undoPoint: doc("t"), historyFrom: "d0", newBase: "nb", chips: true,
     toast: { text: () => "said " + titleOf(h.current), tone: "warn", sticky: true }
   };
   const out = sync(applyIncomingMerge(opts, h.ports));
   assert.deepEqual(h.calls, [
-    "snapshot:Before merging your unsaved changes:t", "snapshot:Kept:m", "merge",
+    "snapshot:Before merging your unsaved changes:t", "merge",
     "adopt:recovery:true", "historyFrom:d0", "armUndo", "setBase:merge: stash",
     "chips", "report:recovery:false", "toast:said m+t:warn:true"
   ]);
@@ -181,44 +175,4 @@ test("a refused undo point clears Undo merge; none asked for leaves it alone", (
   const h2 = harness();
   sync(applyIncomingMerge({ mine: doc("m"), theirs: doc("t"), mergeOnly: true }, h2.ports));
   assert.equal(h2.undo, "untouched");
-});
-
-test("awaitUndoPoint adopts nothing until the undo point is written, then adopts", async () => {
-  const h = harness();
-  const p = applyIncomingMerge({ mine: doc("m"), theirs: doc("t"), undoPoint: doc("t"), source: "stash", awaitUndoPoint: true, newBase: () => "late", report: false }, h.ports);
-  assert.ok(p instanceof Promise, "a Promise, not the answer");
-  await new Promise((r) => setImmediate(r));
-  assert.deepEqual(h.calls, ["snapshot:Before merging your unsaved changes:t", "merge"]);
-  assert.equal(h.base, "untouched");
-  h.release();
-  const out = await p;
-  assert.equal(out.replaced, undefined);
-  assert.equal(titleOf(h.current), "m+t");
-  assert.equal(h.base, "late");
-});
-
-test("awaitUndoPoint: a document replaced while the undo point is written is left alone and answered as replaced", async () => {
-  const h = harness();
-  const p = applyIncomingMerge({ mine: doc("m"), theirs: doc("t"), undoPoint: doc("t"), source: "stash", awaitUndoPoint: true, report: false }, h.ports);
-  h.replace();
-  h.release();
-  const out = await p;
-  assert.equal(out.replaced, true);
-  assert.equal(out.result, null);
-  assert.equal(out.state, h.current);
-  assert.equal(titleOf(h.current), "start");
-  assert.ok(!h.calls.some((c) => c.startsWith("adopt") || c === "armUndo"));
-});
-
-test("awaitUndoPoint with no undo point still answers a promise, and a failed write still adopts", async () => {
-  const h = harness();
-  const p = applyIncomingMerge({ theirs: doc("t"), unchanged: true, awaitUndoPoint: true, report: false }, h.ports);
-  assert.ok(p instanceof Promise, "a Promise, not the answer");
-  await p;
-  assert.equal(titleOf(h.current), "t");
-
-  const h2 = harness();
-  const failing = { ...h2.ports, snapshot: (): UndoPointTicket => ({ id: "s9", docId: "d1", done: Promise.reject(new Error("quota")) }) };
-  const out = await applyIncomingMerge({ mine: doc("m"), theirs: doc("t"), undoPoint: doc("t"), awaitUndoPoint: true, report: false }, failing);
-  assert.equal(titleOf(out.state), "m+t");
 });

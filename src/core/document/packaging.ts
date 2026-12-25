@@ -4,6 +4,7 @@ import type { Mark } from "./gallery.ts";
 import { PERSON_NAME_MAX, personKey } from "./person-colors.ts";
 import type { ImageRef } from "./ports.ts";
 import { cappedLongText, cappedName, cappedText, cleanId, settledNames, typedText } from "./text-policy.ts";
+import { isPlainObject, plainObjectsIn } from "./plain-object.ts";
 
 export interface PackagingLayer {
   by: string;
@@ -51,14 +52,6 @@ type Keyed = { id: string };
 
 const RESERVED_KEYS = new Set(["__proto__", "constructor", "prototype"]);
 
-function isObject(v: unknown): v is Bag {
-  return !!v && typeof v === "object" && !Array.isArray(v);
-}
-
-function listOf(v: unknown): Bag[] {
-  return Array.isArray(v) ? (v as unknown[]).filter(isObject) : [];
-}
-
 function whole(v: unknown): number | null {
   return typeof v === "number" && isFinite(v) ? Math.max(0, Math.floor(v)) : null;
 }
@@ -91,10 +84,10 @@ export function layerName(v: unknown): string {
 
 function normalizeLayers(v: unknown): Record<string, PackagingLayer> {
   const out: Record<string, PackagingLayer> = {};
-  if (!isObject(v)) return out;
+  if (!isPlainObject(v)) return out;
   Object.keys(v).forEach(function (raw) {
     const key = layerKey(raw), layer = v[raw];
-    if (!key || !isObject(layer) || Object.prototype.hasOwnProperty.call(out, key)) return;
+    if (!key || !isPlainObject(layer) || Object.prototype.hasOwnProperty.call(out, key)) return;
     const marks = normalizeMarks(layer.marks);
     if (!marks.length) return;
     out[key] = { by: layerName(layer.by) || key, rev: whole(layer.rev) ?? 0, marks: marks };
@@ -103,7 +96,7 @@ function normalizeLayers(v: unknown): Record<string, PackagingLayer> {
 }
 
 function normalizeCleared(v: unknown): Record<string, number> | undefined {
-  if (!isObject(v)) return undefined;
+  if (!isPlainObject(v)) return undefined;
   const out: Record<string, number> = {};
   let any = false;
   Object.keys(v).forEach(function (raw) {
@@ -153,17 +146,17 @@ function uniqueById<T extends { id: string }>(items: readonly (T | null)[]): T[]
 }
 
 export function normalizePackaging(v: unknown): Packaging | undefined {
-  if (!isObject(v)) return undefined;
+  if (!isPlainObject(v)) return undefined;
   // why: MAX_THUMBNAILS limits adding only; a merge can go past it and must never drop someone's thumbnail.
-  const thumbnails = uniqueById(listOf(v.thumbnails).map(normalizeThumbnail)).slice(0, STORED_THUMBNAILS_MAX);
-  const titles = uniqueById(listOf(v.titles).map(function (t): PackagingTitle | null {
+  const thumbnails = uniqueById(plainObjectsIn(v.thumbnails).map(normalizeThumbnail)).slice(0, STORED_THUMBNAILS_MAX);
+  const titles = uniqueById(plainObjectsIn(v.titles).map(function (t): PackagingTitle | null {
     const id = cleanId(t.id), text = titleText(t.text);
     return id && text ? { id: id, text: text } : null;
   }));
   const thumbIds = new Set(thumbnails.map(function (t) { return t.id; }));
   const titleIds = new Set(titles.map(function (t) { return t.id; }));
   const pairKeys = new Map<string, PackagingPair>();
-  const pairs = uniqueById(listOf(v.pairs).map(function (p): PackagingPair | null {
+  const pairs = uniqueById(plainObjectsIn(v.pairs).map(function (p): PackagingPair | null {
     const id = cleanId(p.id), thumb = cleanId(p.thumb), title = cleanId(p.title);
     if (!id || !thumbIds.has(thumb) || !titleIds.has(title)) return null;
     const pair: PackagingPair = { id: id, thumb: thumb, title: title };

@@ -6,7 +6,7 @@ import type {
 } from "../../../application/collaboration/history-changes.ts";
 import type { TagName } from "../../../core/document/tags.ts";
 import { toHtml } from "../../../core/text/html.ts";
-import { defaultTagOf, normalizeCell } from "../../../core/text/runs.ts";
+import { tagNameOf, normalizeCell } from "../../../core/text/runs.ts";
 import type { AtomRun, Run } from "../../../core/text/runs.ts";
 import { nativeBlockOf, nativeItemLength, nativeRunsOf } from "./inline.ts";
 import type { NativeDeltaItem } from "./inline.ts";
@@ -72,27 +72,8 @@ function pushPart(parts: SharedHistoryTextPart[], kind: SharedHistoryTextPart["k
 }
 
 function lcsParts(before: readonly string[], after: readonly string[]): SharedHistoryTextPart[] {
-  const n = before.length, m = after.length, width = m + 1;
-  const table = new Int32Array((n + 1) * width);
-  for (let i = n - 1; i >= 0; i--) {
-    for (let j = m - 1; j >= 0; j--) {
-      table[i * width + j] = before[i] === after[j]
-        ? (table[(i + 1) * width + j + 1] ?? 0) + 1
-        : Math.max(table[(i + 1) * width + j] ?? 0, table[i * width + j + 1] ?? 0);
-    }
-  }
   const parts: SharedHistoryTextPart[] = [];
-  let i = 0, j = 0;
-  while (i < n && j < m) {
-    if (before[i] === after[j]) { pushPart(parts, "same", before[i] as string); i++; j++; }
-    else if ((table[(i + 1) * width + j] ?? 0) >= (table[i * width + j + 1] ?? 0)) {
-      pushPart(parts, "removed", before[i] as string); i++;
-    } else {
-      pushPart(parts, "added", after[j] as string); j++;
-    }
-  }
-  while (i < n) pushPart(parts, "removed", before[i++] as string);
-  while (j < m) pushPart(parts, "added", after[j++] as string);
+  for (const op of lcsOps(before, after)) pushPart(parts, op.kind, (op.kind === "added" ? after[op.right] : before[op.left]) as string);
   return parts;
 }
 
@@ -590,8 +571,8 @@ export function diffNativeSnapshots(
   const before = projectCut(beforeDoc);
   const after = projectCut(afterDoc);
   const beforeVisuals = before.visuals, afterVisuals = after.visuals;
-  const beforeTagOf = (id: string): TagName | null => before.tags[id] ?? defaultTagOf(id);
-  const afterTagOf = (id: string): TagName | null => after.tags[id] ?? defaultTagOf(id);
+  const beforeTagOf = (id: string): TagName | null => before.tags[id] ?? tagNameOf(id);
+  const afterTagOf = (id: string): TagName | null => after.tags[id] ?? tagNameOf(id);
   const sourceSegments = paired ? declareNativeRoots(paired.source).segments : null;
   const cachedSegments = new Map<string, ReadonlyMap<string, PairedDelta>>();
   const segmentDelta = paired && sourceSegments ? (segment: string) => {

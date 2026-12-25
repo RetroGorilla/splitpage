@@ -3,7 +3,6 @@ import type { GalleryOverflow } from "../../core/document/gallery.ts";
 import { fileKindFromName } from "../../../shared/file-names.ts";
 import { exportedTitle } from "../../core/text/markdown-name.ts";
 import { galleryOverflowNotice } from "../effects/gallery-overflow.ts";
-import type { createAdoptionCompletion } from "../save/save-completion.ts";
 import type { createProjectRead } from "./opening-waits.ts";
 import { NO_DESTINATION } from "./ports.ts";
 import type { LocalFileOpening, LocalFilesOwnerPorts } from "./local-files-ports.ts";
@@ -19,11 +18,10 @@ type FileOptions = NonNullable<LocalFileOpening["options"]>;
 export interface FileImportLifetime {
   readonly active: () => boolean;
   readonly reading: (label: string) => () => void;
-  readonly completion: Pick<ReturnType<typeof createAdoptionCompletion>, "importOpened">;
 }
 
 export function createFileImport(ports: LocalFilesOwnerPorts, lifetime: FileImportLifetime) {
-  const { active, reading, completion } = lifetime;
+  const { active, reading } = lifetime;
   const currentDocument = ports.document.current;
   const { noteAbsorbedDirty, noteReload } = ports.session;
   const { setHome, fileHome, importHome } = ports.location;
@@ -53,10 +51,6 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
       if (refused || !current()) return false;
       newTitle = parsed.title;
       newRows = parsed.rows;
-      if (!newRows.length && parsed.looseText) {
-        const looseMode = detectTwoColumnFormat(parsed.looseText) ? "twocolumn" : "paragraph";
-        newRows = normalizeImportedRows(parseImportRows(parsed.looseText, looseMode), sanitizeHtml);
-      }
     } else if (kind === "csv") {
       const csvText = await ports.files.text(file as LocalFileData);
       if (!active()) return false;
@@ -126,7 +120,7 @@ async function loadFileIntoEditor(file: LocalFileData | null | undefined, handle
 
   noteAbsorbedDirty(opts.reload ? "reload" : "adopt");
   if (!active()) return true;
-  if (imported) completion.importOpened(imported);
+  if (imported) ports.location.amendHome(imported, { dirty: false });
   ports.panels.close("newtab-page");
   if (typeof ports.syncIdentity === "function") ports.syncIdentity();
   const overflow = galleryOverflowNotice(currentDocument(), galleryOverflow);

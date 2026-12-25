@@ -118,10 +118,6 @@ export function packagingViews(): readonly PackagingMount["view"][] {
   return owner ? [owner.view] : [];
 }
 
-export function packagingShown(): boolean {
-  return packaging.owner()?.shown() ?? false;
-}
-
 export function packagingActions(): ActionDefinition[] {
   return packagingStepActions(() => { showFlowStep("packaging"); }, screen);
 }

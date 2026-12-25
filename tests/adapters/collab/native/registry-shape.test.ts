@@ -13,7 +13,8 @@ import type { NativeScript } from "../../../../src/adapters/collab/native/script
 import { removeNativeRows } from "../../../../src/adapters/collab/native/structure-commands.ts";
 import { anchorNativeText, typeNativeText } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { encodeNativeValue, mintNativeId, nativeFieldKey } from "../../../../src/adapters/collab/native/values.ts";
-import { cells, convertedScript, edit, joinedScript } from "./helpers.ts";
+import { cells, convertedScript, edit } from "./helpers.ts";
+import { registryCopies } from "./registry-harness.ts";
 
 function registries(count: number) {
   const productionTags = Array.from({ length: count }, (_, index) => ({ id: `t_p${index}`, cat: "prop", name: `Prop ${index}` }));
@@ -160,7 +161,7 @@ test("typing beside a removed shot's surviving key updates the shot and reuses t
 
 test("receiving a peer's nested prop edit invalidates the warm registry projection", () => {
   const initial = migrateRows({ ...source(), brollShots: [{ id: "bs1", name: "Wide", props: [{ id: "t_orphan", name: "Orphan" }] }] });
-  withCopies(initial, (left, right, settle) => {
+  registryCopies((left, right, settle) => {
     const before = right.reader.document();
     assert.equal(right.reader.document().brollShots, before.brollShots);
     const props = left.roots.shots.get("bs1")?.get("props");
@@ -176,7 +177,7 @@ test("receiving a peer's nested prop edit invalidates the warm registry projecti
     assert.deepEqual(after.brollShots[0]?.props, [{ id: "t_orphan", name: "Renamed" }]);
     assert.equal(right.reader.document().brollShots, after.brollShots);
     assert.deepEqual(after, migrateRows(structuredClone(after)));
-  });
+  }, undefined, initial);
 });
 
 test("a removed registry follows new inline tags and narration on a surviving keyed shot", () => {
@@ -212,7 +213,7 @@ test("a tag derived after concurrent removal and inline marking retains its save
   const unmergedEdits = [{ field: "notes", value: "Bring the spare" }];
   const initial = migrateRows({ ...source(), rows: [{ id: "r1", audioText: "Kettle" }],
     productionTags: [{ cat: "prop", name: "Kettle", id, notes: "For the close-up", unmergedEdits }] });
-  withCopies(initial, (left, right, settle) => {
+  registryCopies((left, right, settle) => {
     assert.equal(changeNativeRegistry(left, { kind: "remove", collection: "tags", ids: [id] }).kind, "written");
     assert.deepEqual(left.reader.document().productionTags, []);
     const selection = anchorNativeText(right, { beat: "r1", cell: "narration" }, 0, 6);
@@ -223,28 +224,8 @@ test("a tag derived after concurrent removal and inline marking retains its save
       assert.deepEqual(copy.reader.document().productionTags,
         [{ cat: "prop", name: "Kettle", id, notes: "", owner: "", status: "needed", unmergedEdits }]);
     }
-  });
+  }, undefined, initial);
 });
-
-function withCopies(document: ValidatedDocument, run: (left: NativeScript, right: NativeScript, settle: () => void) => void): void {
-  for (const reverse of [false, true]) {
-    const seed = convertedScript(document);
-    const left = joinedScript(seed, 4), right = joinedScript(seed, 9), replay = joinedScript(seed, 10);
-    const seen = Y.encodeStateVector(seed.doc);
-    try {
-      run(left, right, () => {
-        const first = Y.encodeStateAsUpdate(left.doc, seen), second = Y.encodeStateAsUpdate(right.doc, seen);
-        for (const update of reverse ? [second, first] : [first, second]) {
-          for (const copy of [left, right, replay]) Y.applyUpdate(copy.doc, update, "remote");
-        }
-        for (const copy of [right, replay]) {
-          assert.deepEqual(copy.reader.document(), left.reader.document());
-          assert.deepEqual(Y.encodeStateAsUpdate(copy.doc), Y.encodeStateAsUpdate(left.doc));
-        }
-      });
-    } finally { for (const copy of [seed, left, right, replay]) copy.doc.destroy(); }
-  }
-}
 
 function writeField(root: Y.Map<Y.Map<unknown>>, id: string, field: string, value: unknown): void {
   const entry = root.get(id);
@@ -279,13 +260,13 @@ test("concurrent whole-list commands keep both independent prop additions", () =
   assert.equal(addRope(combined), true);
   assert.equal(addCase(combined), true);
   assert.deepEqual(propNames(combined), ["Lamp", "Rope", "Case"]);
-  withCopies(source(), (left, right, settle) => {
+  registryCopies((left, right, settle) => {
     assert.deepEqual(editProps(left, addRope), ["Lamp", "Rope"]);
     const winner = editProps(right, addCase);
     assert.deepEqual(winner, ["Lamp", "Case"]);
     settle();
     assert.deepEqual(propNames(left.reader.document()), ["Lamp", "Case", "Rope"]);
-  });
+  }, undefined, source());
 });
 
 test("concurrent whole-list commands keep an addition and an independent removal", () => {
@@ -295,13 +276,13 @@ test("concurrent whole-list commands keep an addition and an independent removal
   assert.equal(removeLamp(combined), true);
   assert.equal(addCase(combined), true);
   assert.deepEqual(propNames(combined), ["Case"]);
-  withCopies(source(), (left, right, settle) => {
+  registryCopies((left, right, settle) => {
     assert.deepEqual(editProps(left, removeLamp), []);
     const winner = editProps(right, addCase);
     assert.deepEqual(winner, ["Lamp", "Case"]);
     settle();
     assert.deepEqual(propNames(left.reader.document()), ["Case"]);
-  });
+  }, undefined, source());
 });
 
 test("core reload replaces a native tag id whose base-36 clock contains a letter", () => {

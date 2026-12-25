@@ -1,65 +1,21 @@
 import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
-import { after, test } from "node:test";
-import { bootApp, closeApp } from "./_app-boot.mjs";
+import { test } from "node:test";
+import { enterPeerTyping, flush, replica, written } from "./_peer-typing.mjs";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
-import { openNativeSession } from "../adapters/collab/native/session.ts";
-import { createSessionCapabilities } from "../application/session/capabilities.ts";
-import { migrateRows } from "../bootstrap/document-ports.ts";
-import { sanitizeHtml } from "../bootstrap/richtext.ts";
-import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
-import { notices } from "../bootstrap/wiring/ports/effects.ts";
-import { sharedCommandRefusalNotice } from "../bootstrap/wiring/ports/shared-command-notices.ts";
-import { adoptReplacement, currentDocument, sharedSession } from "../bootstrap/wiring/session-owner.ts";
-import { enterSharedSession, forceLeaveSharedSession, leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
+import { currentDocument } from "../bootstrap/wiring/session-owner.ts";
+import { leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
 import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
-import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { setCellSelection } from "../features/common/cell-selection.ts";
-import { nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
-
-window.Element.prototype.scrollBy = () => {};
-window.Element.prototype.scrollIntoView = () => {};
-localStorage.setItem("splitpage-onboarding", JSON.stringify({ v: 1, done: true, skipped: true }));
-await bootApp();
-after(closeApp);
 
 const splitCell = id => document.querySelector(`#rows .cell-editable[data-id="${id}"][data-field="audioText"]`);
 const writerCell = id => document.querySelector(`#writer-doc .wr-beat[data-id="${id}"]`);
 const text = node => node?.textContent.replace(/\u200b/g, "");
 const shape = doc => doc.rows.map(row => [row.id, row.audioText]);
-const flush = () => window.dispatchEvent(new window.Event("pagehide"));
 const send = (from, to) => assert.equal(applyNativePeerUpdate(to, from.encodeState()), true);
-const written = outcome => assert.equal(outcome.kind, "written");
-
-function replica(source) {
-  return openNativeSession({ kind: "state", state: source.encodeState() }, { actor: "Reader", sanitize: sanitizeHtml });
-}
 
 async function enter(t, view, rows, legacy = false) {
-  const fixture = entrySwitchFixture(), show = t.mock.method(notices, "show", () => {});
-  const ports = { ...fixture.ports, commandRefused: sharedCommandRefusalNotice(notices) };
-  const writer = writerControls();
-  adoptReplacement(migrateRows({ title: "Concurrent typing", paragraphsDecided: true,
-    rows: rows.map(([id, audioText]) => ({ id, audioText })) }));
-  let local;
-  assert.deepEqual(await enterSharedSession(ports, (doc, failed) => {
-    const opened = openNativeEditor(ports, doc, failed, legacy ? legacyNativeState(doc) : undefined);
-    local = opened.native;
-    return opened.backend;
-  }), { ok: true });
-  const peer = replica(local);
-  t.after(() => {
-    if (sharedSession() && !leaveRunningSharedSession().ok) {
-      forceLeaveSharedSession();
-      const allowed = () => ({ allowed: true });
-      adoptReplacement(migrateRows({ title: "Standby", rows: [] }),
-        createSessionCapabilities("standalone", { edit: allowed, comment: allowed }));
-    }
-    peer.close();
-    writer.closeWriter();
-    assert.deepEqual(fixture.errors, []);
-  });
-  if (view === "Writer") writer.openWriter();
+  const { local, peer, show } = await enterPeerTyping(t, view, rows, legacy ? legacyNativeState : undefined);
   function type(id, offset, letter) {
     const host = (view === "Writer" ? writerCell : splitCell)(id);
     const target = view === "Writer" ? document.getElementById("writer-doc") : host;

@@ -523,8 +523,7 @@ function buildDraftHeader(tab: DesktopMainTab, p: Record<string, unknown>) {
       fileName: filePath ? path.basename(filePath) : null,
       fileKind: DRAFT_FILE_KINDS.has(p.fileKind) ? p.fileKind as string : null,
       importName: draftScalarString(p.importName, DRAFT_NAME_MAX),
-      baseLastModified: draftFiniteNumber(p.baseLastModified),
-      baseSize: draftFiniteNumber(p.baseSize)
+      baseLastModified: draftFiniteNumber(p.baseLastModified)
     },
     placement: { windowKey: tab.windowId, index: index >= 0 ? index : 0, active: !!(w && w.activeTabId === tab.id) }
   };
@@ -1206,7 +1205,6 @@ function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof
     win,
     tabIds: [],
     activeTabId: null,
-    lastFocusedAt: Date.now(),
     boundsSaveTimer: null,
     bounds: saved ? { x: saved.x, y: saved.y, width: saved.width, height: saved.height } : null,
     seenBounds: win.getBounds(),
@@ -1233,7 +1231,6 @@ function createTabWindow(restoreSpec?: Partial<Pick<ReturnType<ReturnType<typeof
 
   win.on("focus", () => {
     lastFocusedWindowId = windowId;
-    rec.lastFocusedAt = Date.now();
     setBehind(false);
   });
   win.on("blur", () => setBehind(true));
@@ -2543,7 +2540,7 @@ const { registerHistoryBlobIpc } = createHistoryBlobIpc({
 
 const { registerTestModeIpc } = createTestModeIpc({
   testMode: TEST_MODE, app, BrowserWindow, Menu, contextMenus, tabOf, tabs, windowsById, requestCloseTab,
-  draftStore: () => draftStore, draftsPreviousSession: () => draftsPreviousSession, chooseDuplicateLoser,
+  draftStore: () => draftStore, draftsPreviousSession: () => draftsPreviousSession,
   createTab, activateTab, createTabWindow, moveTabToWindow, liveWindows,
   testExternalOpens, testChromiumLaunches, testVideoOpens, testPathReveals, windowReveals: windowReveal.shown, prompterShare: voice.prompterShare,
   voiceHelperInstance: voice.voiceHelperInstance

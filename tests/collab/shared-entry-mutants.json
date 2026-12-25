@@ -513,7 +513,7 @@
       "find": "if (!ports.capability.merge().allowed) return;",
       "replace": "if (!ports.entryCapability.merge().allowed) return;",
       "tests": [
-        "tests/bootstrap/shared-entry-bookkeeping.test.ts"
+        "tests/bootstrap/shared-entry-callers.test.ts"
       ]
     },
     {
@@ -600,8 +600,8 @@
     {
       "label": "stash accept bypasses entry admission",
       "file": "src/application/recovery/conflict-stash.ts",
-      "find": "accept: function <T>(stash: T, theirs: unknown): T {\n      if (!ports.entryCapability.stash().allowed) return stash;",
-      "replace": "accept: function <T>(stash: T, theirs: unknown): T {",
+      "find": "accept: function <T>(stash: T): T {\n      if (!ports.entryCapability.stash().allowed) return stash;",
+      "replace": "accept: function <T>(stash: T): T {",
       "tests": [
         "tests/application/conflict-stash.test.ts"
       ]
@@ -625,30 +625,12 @@
       ]
     },
     {
-      "label": "merge wiring accepts a missing entry port",
-      "file": "src/bootstrap/wiring.ts",
-      "find": "  if (!present(ports.entryCapability, \"object\") || !present(ports.entryCapability.merge, \"function\")) throw new WiringError(\"merge\", \"Wiring: the merge dependency returned no entry capability port\");",
-      "replace": "",
-      "tests": [
-        "tests/bootstrap/wiring.test.ts"
-      ]
-    },
-    {
-      "label": "recovery wiring accepts a missing entry port",
-      "file": "src/bootstrap/wiring.ts",
-      "find": "  if (!present(ports.entryCapability, \"object\") || !present(ports.entryCapability.stash, \"function\") || !present(ports.entryCapability.merge, \"function\")) throw new WiringError(\"recovery\", \"Wiring: the recovery dependency returned no entry capability port\");",
-      "replace": "",
-      "tests": [
-        "tests/bootstrap/wiring.test.ts"
-      ]
-    },
-    {
       "label": "landed merge banner takes entry permission",
       "file": "src/features/merge/banner.ts",
       "find": "if (!ports.capability.merge().allowed) return false;",
       "replace": "if (!ports.entryCapability.merge().allowed) return false;",
       "tests": [
-        "tests/bootstrap/shared-entry-bookkeeping.test.ts"
+        "tests/bootstrap/shared-entry-callers.test.ts"
       ]
     },
     {

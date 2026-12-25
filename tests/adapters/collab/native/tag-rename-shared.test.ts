@@ -22,16 +22,10 @@ import { mintTagId, registryKey } from "../../../../src/core/document/tags.ts";
 import { renameRegistryTag } from "../../../../src/core/production/records.ts";
 import type { LiveRecords } from "../../../../src/core/production/records.ts";
 import { toHtml } from "../../../../src/core/text/html.ts";
-import { projection, tagStack } from "../../../../src/core/text/runs.ts";
-import type { Run } from "../../../../src/core/text/runs.ts";
 import { cells, convertedScript, edit, joinedScript } from "./helpers.ts";
-import { registryCopies, registryReload, registrySource } from "./registry-harness.ts";
+import { registryCopies, registryReload, registrySource, cellOf, labels, names, span, words } from "./registry-harness.ts";
 
 const TIMEOUT = { timeout: 20000 };
-
-function span(cat: string, name: string, words: string): string {
-  return `<span class="tag-anchor" data-tag-cat="${cat}" data-tag-name="${name}">${words}</span>`;
-}
 
 const EXTRA_TAGS = [
   { id: "t_rain", name: "Rain", cat: "sound" }, { id: "t_flare", name: "Flare", cat: "vfx" },
@@ -54,23 +48,6 @@ function rename(script: NativeScript, id: string, name: string) {
 
 function written(result: ReturnType<typeof rename>): void {
   assert.equal(result.kind, "written", JSON.stringify(result));
-}
-
-function cellOf(script: NativeScript, row: string, visual = true): readonly Run[] {
-  const read = script.reader.row(row);
-  return (visual ? read?.visual : read?.narration) ?? [];
-}
-
-function words(script: NativeScript, row: string, visual = true): string {
-  return projection(cellOf(script, row, visual));
-}
-
-function labels(script: NativeScript, row: string, visual = true): [string, string][] {
-  return cellOf(script, row, visual).flatMap(run => run.atom || !run.marks.tag ? [] : [[run.text, tagStack(run.marks).join(" > ")] as [string, string]]);
-}
-
-function names(script: NativeScript): string[] {
-  return script.reader.document().productionTags.flatMap(tag => tag ? [tag.cat + ":" + tag.name] : []).sort();
 }
 
 function stored(script: NativeScript, id: string): Readonly<Record<string, unknown>> | undefined {

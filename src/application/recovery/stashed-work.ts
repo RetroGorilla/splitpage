@@ -7,13 +7,12 @@ export interface StashMerged<D, R> {
   readonly state: D | null;
   readonly result?: R | null | undefined;
   readonly snapshot?: unknown;
-  readonly replaced?: boolean | undefined;
   readonly reason?: string | undefined;
 }
 
 export type StashMergeRequest<D> = Readonly<Record<string, unknown>> & { readonly theirs: D };
 
-export type StashMerge<D, R> = (request: StashMergeRequest<D>) => StashMerged<D, R> | PromiseLike<StashMerged<D, R>>;
+export type StashMerge<D, R> = (request: StashMergeRequest<D>) => StashMerged<D, R>;
 
 export interface StashedWorkPorts<D, R> {
   readonly capability: Pick<CapabilityPort, "stash" | "merge">;
@@ -27,7 +26,6 @@ export interface StashApplied<D, R> {
   readonly state: D | null;
   readonly report: R | null | undefined;
   readonly snapshot: unknown;
-  readonly replaced?: boolean;
   readonly reason?: string;
 }
 
@@ -35,7 +33,7 @@ export type ApplyStashedWork<D, R> = (
   loaded: D,
   override: StashedWork | null,
   apply?: Readonly<Record<string, unknown>> | null
-) => StashApplied<D, R> | Promise<StashApplied<D, R>>;
+) => StashApplied<D, R>;
 
 function rowsOf(doc: unknown): unknown {
   return doc && typeof doc === "object" ? (doc as { rows?: unknown }).rows : undefined;
@@ -53,7 +51,7 @@ export function createStashedWork<D extends { docId: string }, R>(ports: Stashed
     const stash = override || ports.stash.read();
     if (!override) ports.stash.dropReloadGuard();
     if (!stash || !stash.mine || !Array.isArray(rowsOf(stash.mine))) return { state: loaded, report: null, snapshot: null };
-    ports.stash.accept(stash, loaded);
+    ports.stash.accept(stash);
     if (!override) {
       const stashId = normalizeDocId(docIdOf(stash.mine));
       if (stashId) {
@@ -65,14 +63,11 @@ export function createStashedWork<D extends { docId: string }, R>(ports: Stashed
 
     function answer(out: StashMerged<D, R>): StashApplied<D, R> {
       if (out.reason !== undefined) return { state: loaded, report: null, snapshot: null, reason: out.reason };
-      return { state: out.state, report: out.result, snapshot: out.snapshot, replaced: !!out.replaced };
+      return { state: out.state, report: out.result, snapshot: out.snapshot };
     }
 
-    function through(extra: Readonly<Record<string, unknown>>): StashApplied<D, R> | Promise<StashApplied<D, R>> {
-      const out = ports.merge({ theirs: loaded, source: "stash", mergeOnly: !apply, ...extra, ...(apply || {}) });
-      return typeof (out as PromiseLike<StashMerged<D, R>>).then === "function"
-        ? Promise.resolve(out).then(answer)
-        : answer(out as StashMerged<D, R>);
+    function through(extra: Readonly<Record<string, unknown>>): StashApplied<D, R> {
+      return answer(ports.merge({ theirs: loaded, source: "stash", mergeOnly: !apply, ...extra, ...(apply || {}) }));
     }
 
     if (JSON.stringify(stash.mine) === JSON.stringify(loaded)) return through({ unchanged: true });

@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { test, type TestContext } from "node:test";
-import { tagKey } from "../../../src/core/document/tags.ts";
+import { registryKey } from "../../../src/core/document/tags.ts";
 import type { WorkspaceScope } from "../../../src/features/common/workspace-scope.ts";
 import { createPostSheetViews } from "../../../src/features/tags/post-sheet.ts";
 import { createProductionSheetViews } from "../../../src/features/tags/sheet.ts";
@@ -38,7 +38,7 @@ function fixture(t: TestContext, kind: "production" | "post" = "production", vie
   };
 }
 
-const hat = tagKey("prop", "Hat"), beach = tagKey("location", "Beach"), ada = tagKey("cast", "Ada");
+const hat = registryKey("prop", "Hat"), beach = registryKey("location", "Beach"), ada = registryKey("cast", "Ada");
 
 test("a redraw returns focus to the same control of the same row", (t) => {
   const f = fixture(t);
@@ -73,7 +73,7 @@ test("when the focused row goes, focus moves to the nearest row left, and to the
   f.narrow(null);
   f.focus(f.row(hat));
   f.narrow(beatScope("Beat 3", "r3"));
-  assert.equal(f.document.activeElement, f.find(f.row(tagKey("gear", "Drone"))));
+  assert.equal(f.document.activeElement, f.find(f.row(registryKey("gear", "Drone"))));
   f.narrow(beatScope("Beat 4", "r4"));
   assert.equal(f.document.activeElement, f.find(".sheet-list"));
 });
@@ -100,7 +100,7 @@ test("the bulk bar keeps the keyboard, and leaving Select leaves it on the list"
 
 test("Post sheets return focus the same way", (t) => {
   const f = fixture(t, "post", "all");
-  const status = 'tr.srow[data-key="' + tagKey("sound", "Boom") + '"] [data-status-key]';
+  const status = 'tr.srow[data-key="' + registryKey("sound", "Boom") + '"] [data-status-key]';
   f.focus(status);
   f.shell.render();
   assert.equal(f.document.activeElement, f.find(status));

@@ -60,10 +60,7 @@ export const prompterVoice: PrompterVoice = {
   createRelay: createRelayRecognition,
   hasRelay: hasVoiceRelay,
   setRelay: setVoiceRelay,
-  browserRecognition: () => {
-    const constructor: ReturnType<PrompterVoice["browserRecognition"]> = SpeechRecognitionCtor;
-    return constructor;
-  }
+  browserRecognition: () => SpeechRecognitionCtor
 };
 
 export const microphones: MicrophoneDevices = createMicrophoneDevices({ desktop: presence.running });

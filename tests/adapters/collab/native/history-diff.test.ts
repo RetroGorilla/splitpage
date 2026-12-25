@@ -9,8 +9,9 @@ import { toHtml } from "../../../../src/core/text/html.ts";
 import type { Run } from "../../../../src/core/text/runs.ts";
 import { imageRecordOf } from "../../../../src/core/document/media.ts";
 import type { SharedHistoryBeatDiff } from "../../../../src/application/collaboration/history-changes.ts";
-import { convertedScript } from "./helpers.ts";
+import { convertedScript, png } from "./helpers.ts";
 import { BODY_PORTS } from "./record-harness.ts";
+import { open, written } from "./restore-harness.ts";
 
 const seedDoc = migrateRows({
   schema: 2, title: "Synthetic", docId: "d0000000000000000000000000000001",
@@ -30,9 +31,16 @@ function anchor(session: ReturnType<typeof openNativeSession>, beat: string, fro
   return out.range;
 }
 
-function written<T extends { kind: string }>(out: T): T {
-  assert.equal(out.kind, "written");
-  return out;
+function separately(change: (session: ReturnType<typeof open>) => void): [Y.Doc, Y.Doc] {
+  const before = new Y.Doc({ gc: false }), after = new Y.Doc({ gc: false });
+  declareNativeRoots(before);
+  declareNativeRoots(after);
+  Y.applyUpdate(before, baseline);
+  const session = open(baseline);
+  change(session);
+  Y.applyUpdate(after, session.encodeState());
+  session.close();
+  return [before, after];
 }
 
 function cut(source: Y.Doc, marker: Y.Snapshot) {
@@ -280,16 +288,7 @@ test("a packaging-only change counts as a change and lists its thumbnail picture
     written(session.commands.changePackaging({ kind: "editTitle", id, text: "Second" }));
   });
   assert.equal(renamed.hasChanges, true);
-  const before = new Y.Doc({ gc: false }), after = new Y.Doc({ gc: false });
-  declareNativeRoots(before);
-  declareNativeRoots(after);
-  Y.applyUpdate(before, baseline);
-  const edit = openNativeSession({ kind: "state", state: baseline }, {
-    actor: "Fixture", sanitize: value => BODY_PORTS.sanitize(typeof value === "string" ? value : "")
-  });
-  written(edit.commands.changePackaging({ kind: "addThumbnail", imageRef: picture }));
-  Y.applyUpdate(after, edit.encodeState());
-  edit.close();
+  const [before, after] = separately(edit => { written(edit.commands.changePackaging({ kind: "addThumbnail", imageRef: picture })); });
   try { assert.deepEqual(diffNativeSnapshots(before, after).hashes, [picture.sha256]); }
   finally { before.destroy(); after.destroy(); }
 });
@@ -315,9 +314,6 @@ test("aligned narration uses Yjs paired delta identity for repeated characters",
 });
 
 test("title, picture and unpaired legacy comparisons report their changes accurately", () => {
-  const png = Uint8Array.from(Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z7cAAAAASUVORK5CYII=", "base64"
-  ));
   const picture = imageRecordOf(png);
   assert.ok(picture);
   const diff = runCase(null, session => {
@@ -337,17 +333,7 @@ test("title, picture and unpaired legacy comparisons report their changes accura
   assert.equal(beats[0]?.pictureChanged, true);
   assert.deepEqual(beats[0]?.imageRef, picture);
 
-  const before = new Y.Doc({ gc: false });
-  const after = new Y.Doc({ gc: false });
-  declareNativeRoots(before);
-  declareNativeRoots(after);
-  Y.applyUpdate(before, baseline);
-  const edit = openNativeSession({ kind: "state", state: baseline }, {
-    actor: "Fixture", sanitize: value => BODY_PORTS.sanitize(typeof value === "string" ? value : "")
-  });
-  written(edit.commands.typeText(anchor(edit, "B", 2), "Z", {}));
-  Y.applyUpdate(after, edit.encodeState());
-  edit.close();
+  const [before, after] = separately(edit => { written(edit.commands.typeText(anchor(edit, "B", 2), "Z", {})); });
   try {
     const legacy = diffNativeSnapshots(before, after).diff;
     assert.equal(legacy.hasChanges, true);
@@ -439,9 +425,6 @@ test("adjacent moves disambiguate the mover from its neighbor in both directions
 });
 
 test("mixed rich content stays intact alongside inline edits", () => {
-  const png = Uint8Array.from(Buffer.from(
-    "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+/Z7cAAAAASUVORK5CYII=", "base64"
-  ));
   const picture = imageRecordOf(png);
   assert.ok(picture);
   let tagId = "";

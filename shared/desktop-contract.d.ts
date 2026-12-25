@@ -114,7 +114,6 @@ export interface DesktopDraftWriteHeader {
     fileKind: string | null;
     importName: string | null;
     baseLastModified: number | null;
-    baseSize: number | null;
   };
   placement: { windowKey: string; index: number; active: boolean };
   state: { bytes: number; sha256: string };
@@ -413,7 +412,6 @@ export interface DesktopIpcContract {
   "splitpage:test-request-quit": DesktopChannelCall<[], void>;
   "splitpage:test-crash-renderer": DesktopChannelCall<[], void>;
   "splitpage:test-draft-status": DesktopChannelCall<[string?], DesktopWireDraftStatus>;
-  "splitpage:test-dup-loser": DesktopChannelCall<[{ docId?: unknown; homeKey?: unknown; seq?: unknown }, { docId?: unknown; homeKey?: unknown; seq?: unknown }], "a" | "b" | null>;
   "splitpage:test-shell": DesktopChannelCall<[string, DesktopWireTestShellArgs | null], DesktopWireTestShellResult>;
   "splitpage:native-replica": DesktopChannelCall<[NativeReplicaRequest], NativeReplicaReply>;
   "splitpage:relay-account": DesktopChannelCall<[string, string, RelayAccountOperation], RelayAccountReply>;

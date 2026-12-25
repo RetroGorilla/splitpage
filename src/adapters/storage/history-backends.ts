@@ -1,5 +1,5 @@
 import type { HistoryBackendOptions, HistoryTestingStorage, HistorySnapshotMeta, HistorySnapshotRead, HistoryDesktopPort } from "../../application/recovery/history-ports.ts";
-import type { HistoryBackendAdapter, HistoryBackendDoc, HistoryBackendList, HistoryIndex, HistoryOlderImportResult } from "./history-backend-types.ts";
+import type { HistoryBackendAdapter, HistoryBackendDoc, HistoryBackendList, HistoryOlderImportResult } from "./history-backend-types.ts";
 
 type HistoryStore = ReturnType<typeof createHistoryStore<HistoryBrowserBackend>>;
 type HistoryBrowserBackend = Pick<ReturnType<typeof createIdbHistoryBackend>, "name" | "persistent" | "exclusive">;
@@ -12,9 +12,10 @@ type HistoryReplyAlternatives<T, All = T> = T extends object ? T & {
   [K in Exclude<HistoryReplyKeys<All>, keyof T>]?: never;
 } : T;
 type HistoryDesktopDoc = Awaited<ReturnType<HistoryDesktopPort["historyListDocs"]>>[number];
+import { historyStripMeta } from "../../application/recovery/history.ts";
 import { normalizeDocId } from "../../../shared/doc-id-policy.ts";
 import { HISTORY_OLDER_KEY, historyOlderExpired, sanitizeHistoryMeta } from "../../../shared/history-policy.ts";
-import { createHistoryStore, createMemoryHistoryBackend, projectHistoryBucket } from "../../../shared/history-store.ts";
+import { createHistoryStore, createMemoryHistoryBackend, projectHistoryBucket, type SharedHistoryIndex } from "../../../shared/history-store.ts";
 import { createIdbHistoryBackend, hashText as historyHashText } from "./03c-history-idb.ts";
 
 export interface HistoryBackendProbe {
@@ -57,12 +58,6 @@ const HISTORY_MEMORY_CAP = 50 * 1024 * 1024;
 
 function historyNoop() {}
 
-function historyStripMeta(m: unknown) {
-  const out: HistorySnapshotMeta | null = sanitizeHistoryMeta(m);
-  if (out && m && typeof (m as { docId?: unknown }).docId === "string") out.docId = (m as { docId: string }).docId;
-  return out;
-}
-
 let historyEstimateCache: HistoryCapacityEstimate | null = null;
 
 function historyBrowserCap(historyBytes: number) {
@@ -103,7 +98,7 @@ function historyMakeStore(backend: HistoryBrowserBackend, capBytes: (lastTotal?:
   });
 }
 
-function historyRecordOf(index: HistoryIndex, bucket: string) {
+function historyRecordOf(index: SharedHistoryIndex, bucket: string) {
   const rec = index && index[bucket];
   if (!rec) return null;
   const readable = projectHistoryBucket(rec);
@@ -120,7 +115,7 @@ function historyRecordOf(index: HistoryIndex, bucket: string) {
   return out;
 }
 
-function historyMetasOf(index: HistoryIndex, bucket: string) {
+function historyMetasOf(index: SharedHistoryIndex, bucket: string) {
   const rec = index && index[bucket];
   if (bucket === HISTORY_OLDER_KEY && historyOlderExpired(rec, historyNow())) return [];
   return projectHistoryBucket(rec).entries.map(function (s) { return { ...s.meta, docId: bucket }; });

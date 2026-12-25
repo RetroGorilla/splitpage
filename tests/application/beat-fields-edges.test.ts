@@ -4,7 +4,7 @@ import { beatAt, beatLengthCommand } from "../../src/application/commands/beat-l
 import { beatStatusCommand, setBeatFilmedCommand } from "../../src/application/commands/beat-status.ts";
 import { targetLengthCommand, wordsPerMinuteCommand } from "../../src/application/commands/document-settings.ts";
 import type { StampPorts } from "../../src/application/session/ports.ts";
-import { MAY_EDIT, liveOf, planOf, rowsOf, viewOf } from "./plan-views.ts";
+import { MAY_EDIT, docOf as liveOf, planOf, rowsOf, docOf as viewOf } from "./plan-views.ts";
 
 const stamps: StampPorts = {
   clock: { nowIso: function () { return "2026-10-30T10:00:00.000Z"; } },

@@ -9,7 +9,6 @@ import type { OpeningProtection } from "../transitions/ports.ts";
 import type { Notice, NoticeKind } from "../effects/ports.ts";
 import type { ValidatedDocument } from "../../core/document/validated.ts";
 import type { CaptureSchedule, CaptureTiming } from "./capture-schedule.ts";
-import type { StashedWork } from "./conflict-stash.ts";
 import { UNDO_LABELS } from "../session/apply-merge.ts";
 import { undoPointTicket } from "../session/apply-merge.ts";
 import type { UndoPointTicket } from "../session/apply-merge.ts";
@@ -56,13 +55,9 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
   function importHome(): ReturnType<DraftsPorts["place"]["importHome"]> { return live().place.importHome(); }
   function documentLocation(): { readonly writtenOut: () => boolean; readonly markWrittenOut: (on: boolean) => void } { return { writtenOut: live().place.writtenOut, markWrittenOut: live().markWrittenOut }; }
   function migrateRows(raw: unknown): ValidatedDocument { return live().entry.migrate(raw); }
-  function persist(refs: readonly string[]): Promise<string[]> { return live().pictures.persist(refs); }
   function inlineStateJson(json: string, failed: readonly string[]): string { return live().pictures.inline(json, failed); }
   function keepSnapshot(label: string, doc: ValidatedDocument): UndoPointTicket | null { return undoPointTicket(live().history.keep(label, doc)); }
-  function syncDocIdentity(): void { live().identity.sync(); }
-  function resetProductionPanelState(): void { live().resetProductionPanel(); }
   function showToast(message: string, kind?: NoticeKind, sticky?: boolean): Notice { return live().notices.show(message, kind, sticky); }
-  function applyStashedWork(disk: ValidatedDocument, work: StashedWork | null, options?: Readonly<Record<string, unknown>> | null): ReturnType<DraftsPorts["recovery"]["applyStashedWork"]> { return live().recovery.applyStashedWork(disk, work, options); }
   function desktopDrafts(): ReturnType<DraftsPorts["recovery"]["desktopDrafts"]> { return live().recovery.desktopDrafts(); }
   function draftResume(): ReturnType<DraftsPorts["recovery"]["draftResume"]> { return live().recovery.draftResume(); }
   function documentTransitions(): DraftsPorts["transitions"] { return live().transitions; }
@@ -138,18 +133,6 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
   const draftStats: { writes: number; failures: number; discards: number; obsolete: number; lastCode: string | null } =
     { writes: 0, failures: 0, discards: 0, obsolete: 0, lastCode: null };
 
-  function draftBackendWrite(payload: DraftPayload): ReturnType<ReturnType<DraftsPorts["recovery"]["desktopDrafts"]>["write"]> {
-    return desktopDrafts().write(payload);
-  }
-
-  function draftBackendCanDiscard(): boolean {
-    return desktopDrafts().canDiscard();
-  }
-
-  function draftBackendDiscard(seq: number): ReturnType<ReturnType<DraftsPorts["recovery"]["desktopDrafts"]>["discard"]> {
-    return desktopDrafts().discard(seq);
-  }
-
   function draftWriterLive(): boolean {
     if (draftStopped || detached || !runningOnDesktop() || draftsRefused()) return false;
     return desktopDrafts().writable();
@@ -195,13 +178,13 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     const keepCleanFile = !unsaved && keepClean === true && draftOriginOf().kind === "file";
     if (!unsaved && !keepCleanFile) {
       schedule().dropPending();
-      if (!draftOnDisk || !draftBackendCanDiscard()) return Promise.resolve(null);
+      if (!draftOnDisk || !desktopDrafts().canDiscard()) return Promise.resolve(null);
       const discardSeq = ++draftSeq;
       draftOnDisk = false;
       draftStats.discards++;
       outstanding.discard++;
       return Promise.resolve().then(function () {
-        return draftBackendDiscard(discardSeq);
+        return desktopDrafts().discard(discardSeq);
       }).then(function (r) {
         try {
           if (r && r.ok === false) {
@@ -267,7 +250,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     let sent: ReturnType<typeof sendDraftPayload>;
     try {
       sent = draftRefs.length
-        ? persist(draftRefs).then(function (failed: string[]) {
+        ? live().pictures.persist(draftRefs).then(function (failed: string[]) {
             if (!ports) return null;
             if (failed.length) {
               inlineFailed = failed;
@@ -322,10 +305,10 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
     return draftInFlight;
   }
 
-  function sendDraftPayload(payload: DraftPayload, baseTextFor: () => string, retriedWithBase: boolean): Promise<Awaited<ReturnType<typeof draftBackendWrite>> | null> {
+  function sendDraftPayload(payload: DraftPayload, baseTextFor: () => string, retriedWithBase: boolean): Promise<Awaited<ReturnType<ReturnType<typeof desktopDrafts>["write"]>> | null> {
     return Promise.resolve().then(function () {
       if (!ports) return null;
-      return draftBackendWrite(payload);
+      return desktopDrafts().write(payload);
     }).then(function (r) {
       if (!ports) return null;
       if (r && r.ok === false && r.code === "NEED_BASE" && !retriedWithBase) {
@@ -503,7 +486,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
 
     void countRestore(openDocument(opening));
     const diskCopy = cloneState(disk);
-    const merged = await applyStashedWork(prepared.disk, { base: prepared.base, mine: prepared.mine }, {
+    const merged = await live().recovery.applyStashedWork(prepared.disk, { base: prepared.base, mine: prepared.mine }, {
       recovery: true,
       commentMerge: "prepared-draft",
       undoPointKept: undoPoint,
@@ -517,13 +500,13 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
         sticky: true
       }
     });
-    if (merged && (merged.replaced || merged.reason !== undefined)) return keptDraft.forNextLaunch();
+    if (merged && merged.reason !== undefined) return keptDraft.forNextLaunch();
     documentLocation().markWrittenOut(!!t.header.docIdWrittenOut);
     return "merged";
   }
 
   function adoptUntitledDraft(t: HeaderedDraft, mine: ValidatedDocument, base: ValidatedDocument | null): DraftRestoreOutcome {
-    resetProductionPanelState();
+    live().resetProductionPanel();
     documentTransitions().recover({
       from: { document: mine },
       reason: "adoptUntitledDraft: the draft's own base, if it had one",
@@ -532,7 +515,7 @@ export function startDrafts(given: DraftsPorts): DraftsMount {
       detached: false,
       writtenOut: !!t.header.docIdWrittenOut
     });
-    syncDocIdentity();
+    live().identity.sync();
     noteAbsorbedDirty("recovery");
     showToast(untitledRestoredNotice(t), "warn", true);
     return "applied";

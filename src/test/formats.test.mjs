@@ -347,7 +347,7 @@ test(".md's fence outgrows any run of tildes in the script", () => {
   assert.match(withState(plain, (v) => buildMarkdownProject(exportDocumentOf(v))), /\n~{4}splitpage\n/);
 });
 
-test(".md round-trips the whole document, including what the table cannot say", () => {
+test(".md round-trips the whole document, including what the table cannot say", async () => {
   const s = fixture();
   const md = withState(s, (v) => buildMarkdownProject(exportDocumentOf(v)));
   const proj = parseMarkdownProject(md);
@@ -356,17 +356,15 @@ test(".md round-trips the whole document, including what the table cannot say", 
   assert.equal(proj.title, "Round Trip");
   assert.equal(proj.table.length, s.rows.length);
 
-  return withState(proj.state, async () => {
-    const back = await applyMarkdownProject(proj, { noAsk: true });
-    assert.equal(norm(back), norm(s));
-    assert.equal(back.docId, s.docId);
-    assert.ok(back.rows[0].audioText.includes('data-tag-name="gaffer tape"'), "tags survived");
-    assert.ok(back.rows[0].audioText.includes('data-cmt="ctest1"'), "comment anchors survived");
-    assert.deepEqual(back.rows[0].imageRef, PNG_REF, "the image survived");
-    assert.equal(back.rows[0].status, "shot");
-    assert.equal(back.wordsPerMinute, 175);
-    assert.ok(back.people.some((p) => p.name === "Jordan"));
-  });
+  const back = await applyMarkdownProject(proj, { noAsk: true });
+  assert.equal(norm(back), norm(s));
+  assert.equal(back.docId, s.docId);
+  assert.ok(back.rows[0].audioText.includes('data-tag-name="gaffer tape"'), "tags survived");
+  assert.ok(back.rows[0].audioText.includes('data-cmt="ctest1"'), "comment anchors survived");
+  assert.deepEqual(back.rows[0].imageRef, PNG_REF, "the image survived");
+  assert.equal(back.rows[0].status, "shot");
+  assert.equal(back.wordsPerMinute, 175);
+  assert.ok(back.people.some((p) => p.name === "Jordan"));
 });
 
 test("Markdown that is not one of ours parses as null, not as an error", () => {
@@ -388,36 +386,32 @@ test("the LAST opening fence wins", () => {
   assert.equal(proj.state.title, "Round Trip");
 });
 
-test("a cell edited outside Splitpage: the table wins for that cell only", () => {
+test("a cell edited outside Splitpage: the table wins for that cell only", async () => {
   const s = fixture();
   const md = withState(s, (v) => buildMarkdownProject(exportDocumentOf(v)));
   const edited = md.replace(/^(\| 01 \|.*)\| (todo|ready|shot) \|$/m, (m, head, st) => head + "right now | " + st + " |");
   assert.notEqual(edited, md);
 
   const proj = parseMarkdownProject(edited);
-  return withState(proj.state, async () => {
-    const back = await applyMarkdownProject(proj, { noAsk: true });
-    assert.ok(back.rows[0].audioText.includes("right now"), back.rows[0].audioText);
-    assert.ok(back.rows[0].audioText.includes('data-tag-name="gaffer tape"'), back.rows[0].audioText);
-    assert.ok(!back.rows[0].audioText.includes("cmt-anchor"));
-    assert.ok(back.comments.some((c) => c.id === "ctest1" && c.quotedText === "gaffer tape"));
-    assert.deepEqual(back.rows[0].imageRef, PNG_REF);
-    assert.equal(back.rows[0].status, "shot");
-    assert.equal(back.wordsPerMinute, 175);
-    assert.equal(back.rows.length, s.rows.length);
-    assert.equal(back.rows[1].visualText, s.rows[1].visualText);
-  });
+  const back = await applyMarkdownProject(proj, { noAsk: true });
+  assert.ok(back.rows[0].audioText.includes("right now"), back.rows[0].audioText);
+  assert.ok(back.rows[0].audioText.includes('data-tag-name="gaffer tape"'), back.rows[0].audioText);
+  assert.ok(!back.rows[0].audioText.includes("cmt-anchor"));
+  assert.ok(back.comments.some((c) => c.id === "ctest1" && c.quotedText === "gaffer tape"));
+  assert.deepEqual(back.rows[0].imageRef, PNG_REF);
+  assert.equal(back.rows[0].status, "shot");
+  assert.equal(back.wordsPerMinute, 175);
+  assert.equal(back.rows.length, s.rows.length);
+  assert.equal(back.rows[1].visualText, s.rows[1].visualText);
 });
 
-test("a Visual cell's inline image travels in the table and comes back", () => {
+test("a Visual cell's inline image travels in the table and comes back", async () => {
   const s = fixture();
   const md = withState(s, (v) => buildMarkdownProject(exportDocumentOf(v)));
   assert.ok(md.includes("![visual for beat 01](" + PNG + ")"), "the image is in the human half too");
   const proj = parseMarkdownProject(md);
-  return withState(proj.state, async () => {
-    const back = await applyMarkdownProject(proj, { noAsk: true });
-    assert.deepEqual(back.rows[0].imageRef, PNG_REF);
-  });
+  const back = await applyMarkdownProject(proj, { noAsk: true });
+  assert.deepEqual(back.rows[0].imageRef, PNG_REF);
 });
 
 test(".splitpage carries its pictures inline; the page names them by imageRef", () => {
@@ -470,31 +464,27 @@ test("an image conflict card goes into the file with its picture in the body", (
   assert.equal(back.body, STORED_PNG, "back to the stored form, no data: in it");
 });
 
-test(".md: a cell an older client wrote with the picture spelled differently is unchanged", () => {
+test(".md: a cell an older client wrote with the picture spelled differently is unchanged", async () => {
   const s = fixture();
   const md = withState(s, (v) => buildMarkdownProject(exportDocumentOf(v)));
   const respelled = "data:image/jpg;base64," + PNG.slice(PNG.indexOf(",") + 1).replace(/=+$/, "");
   const older = md.split(PNG).join(respelled);
   assert.notEqual(older, md);
   const proj = parseMarkdownProject(older);
-  return withState(proj.state, async () => {
-    const back = await applyMarkdownProject(proj, { noAsk: true });
-    assert.deepEqual(back.rows[0].imageRef, PNG_REF);
-    assert.equal(back.rows[0].visualText, s.rows[0].visualText, "not rebuilt from the table");
-  });
+  const back = await applyMarkdownProject(proj, { noAsk: true });
+  assert.deepEqual(back.rows[0].imageRef, PNG_REF);
+  assert.equal(back.rows[0].visualText, s.rows[0].visualText, "not rebuilt from the table");
 });
 
-test("a scene added by hand is never adopted silently", () => {
+test("a scene added by hand is never adopted silently", async () => {
   const s = fixture();
   const md = withState(s, (v) => buildMarkdownProject(exportDocumentOf(v)));
   const added = md.replace(/^\| 01 \|.*$/m, (l) => l + "\n| 01b | extra visual | extra audio | todo |");
   const proj = parseMarkdownProject(added);
   assert.equal(proj.table.length, s.rows.length + 1);
-  return withState(proj.state, async () => {
-    const back = await applyMarkdownProject(proj, { noAsk: true });
-    assert.equal(back.rows.length, s.rows.length);
-    assert.equal(norm(back), norm(s));
-  });
+  const back = await applyMarkdownProject(proj, { noAsk: true });
+  assert.equal(back.rows.length, s.rows.length);
+  assert.equal(norm(back), norm(s));
 });
 
 test("a blank scene is still a row of the table", () => {
@@ -532,11 +522,9 @@ test(".md: stored-shape cells come back byte for byte, and a second save writes 
   const html = s.rows.map((r) => [r.visualText, r.audioText]);
   const md = withState(s, (v) => buildMarkdownProject(exportDocumentOf(v)));
   const proj = parseMarkdownProject(md);
-  await withState(proj.state, async () => {
-    const back = await applyMarkdownProject(proj, { noAsk: true });
-    assert.deepEqual(back.rows.map((r) => [r.visualText, r.audioText]), html, "no cell rebuilt from the table");
-    assert.equal(withState(back, (v) => buildMarkdownProject(exportDocumentOf(v))), md);
-  });
+  const back = await applyMarkdownProject(proj, { noAsk: true });
+  assert.deepEqual(back.rows.map((r) => [r.visualText, r.audioText]), html, "no cell rebuilt from the table");
+  assert.equal(withState(back, (v) => buildMarkdownProject(exportDocumentOf(v))), md);
 });
 
 test(".md: the table is htmlToMarkdown of the stored HTML, which is not the model's Markdown", () => {
@@ -563,16 +551,12 @@ test(".md: a table cell in the model's Markdown reads as unchanged", async () =>
   assert.equal(was, "**bo****ld** *x *gaffer tape");
   assert.equal(model, "**bold** *x* gaffer tape");
   const proj = parseMarkdownProject(md.replace("| " + was + " |", "| " + model + " |"));
-  await withState(proj.state, async () => {
-    const back = await applyMarkdownProject(proj, { noAsk: true });
-    assert.equal(back.rows[0].audioText, s.rows[0].audioText, "kept, anchor and tag and all");
-  });
+  const back = await applyMarkdownProject(proj, { noAsk: true });
+  assert.equal(back.rows[0].audioText, s.rows[0].audioText, "kept, anchor and tag and all");
   const edited = parseMarkdownProject(md.replace("| " + was + " |", "| " + model + " now |"));
-  await withState(edited.state, async () => {
-    const back = await applyMarkdownProject(edited, { noAsk: true });
-    assert.match(back.rows[0].audioText, /now/);
-    assert.doesNotMatch(back.rows[0].audioText, /cmt-anchor/);
-  });
+  const changed = await applyMarkdownProject(edited, { noAsk: true });
+  assert.match(changed.rows[0].audioText, /now/);
+  assert.doesNotMatch(changed.rows[0].audioText, /cmt-anchor/);
 });
 
 function withBrollProps() {
@@ -592,15 +576,13 @@ test(".splitpage carries a shot's props, id and name, and they come back the sam
   assert.deepEqual(back.brollShots[0].props, s.brollShots[0].props);
 });
 
-test(".md carries a shot's props in its data block, and they come back the same", () => {
+test(".md carries a shot's props in its data block, and they come back the same", async () => {
   const s = withBrollProps();
   const md = withState(s, (v) => buildMarkdownProject(exportDocumentOf(v)));
   const proj = parseMarkdownProject(md);
-  return withState(proj.state, async () => {
-    const back = await applyMarkdownProject(proj, { noAsk: true });
-    assert.equal(norm(back), norm(s));
-    assert.deepEqual(back.brollShots[0].props, s.brollShots[0].props);
-  });
+  const back = await applyMarkdownProject(proj, { noAsk: true });
+  assert.equal(norm(back), norm(s));
+  assert.deepEqual(back.brollShots[0].props, s.brollShots[0].props);
 });
 
 test("writing a .md lists shots without adding any to the list", () => {
@@ -713,11 +695,9 @@ test("packaging round-trips through .splitpage and .md, its picture inline and b
   const block = md.slice(md.indexOf("leave this block alone"));
   assert.ok(block.includes('"visualImage": "' + PNG + '"'));
   const proj = parseMarkdownProject(md);
-  await withState(proj.state, async () => {
-    const opened = await applyMarkdownProject(proj, { noAsk: true });
-    assert.deepEqual(opened.packaging, packagingOf(PNG_REF));
-    assert.equal(norm(opened), norm(s));
-  });
+  const opened = await applyMarkdownProject(proj, { noAsk: true });
+  assert.deepEqual(opened.packaging, packagingOf(PNG_REF));
+  assert.equal(norm(opened), norm(s));
 });
 
 test("a document without packaging saves no packaging key, the same bytes as an emptied one", () => {

@@ -90,16 +90,3 @@ export function invertSteps(steps: readonly Step[] | null | undefined): Step[] {
     throw stepRefused(s, "unknown op");
   });
 }
-
-export function touchedCells(steps: readonly Step[] | null | undefined): string[] {
-  const out: string[] = [];
-  function add(k: string): void { if (out.indexOf(k) === -1) out.push(k); }
-  (steps || []).forEach(function (s) {
-    if (s.op === "rowField" && (s.key === "visualText" || s.key === "audioText")) add(s.rowId + "\u0000" + s.key);
-    if ((s.op === "insertRow" || s.op === "deleteRow") && s.row) {
-      add(s.row.id + "\u0000visualText");
-      add(s.row.id + "\u0000audioText");
-    }
-  });
-  return out;
-}

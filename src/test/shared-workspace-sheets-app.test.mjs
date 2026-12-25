@@ -4,8 +4,8 @@ import { bootApp, closeApp } from "./_app-boot.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
 import { fromHtml } from "../bootstrap/richtext.ts";
 import { adoptReplacement, currentCapabilities, currentDocument, sharedRecoverySession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
-import { enterSharedSession, leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
-import { openNativeEditor } from "../bootstrap/wiring/native-shared-session.ts";
+import { leaveRunningSharedSession } from "../bootstrap/wiring/shared-session.ts";
+import { enterNativeShared } from "../../tests/bootstrap/native-entry-switch-support.ts";
 import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
 import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { sanitizeHtml } from "../bootstrap/richtext.ts";
@@ -58,12 +58,7 @@ async function enter(t) {
     docId: () => "d" + String(++serial).padStart(32, "0"), editor: () => "Editor", structure: { cells: fromHtml },
     report: error => errors.push(error), timers: { now: Date.now, start: setTimeout, stop: clearTimeout }, now: Date.now
   };
-  let native;
-  assert.deepEqual(await enterSharedSession(ports, (doc, failed) => {
-    const opened = openNativeEditor(ports, doc, failed);
-    native = opened.native;
-    return opened.backend;
-  }), { ok: true });
+  const native = await enterNativeShared(ports);
   t.after(() => {
     if (sharedSession()) assert.deepEqual(leaveRunningSharedSession(), { ok: true });
     document.activeElement?.blur();

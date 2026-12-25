@@ -15,7 +15,8 @@ function readerCompare(left: string, right: string): number {
 function runGeneratedInsertions(
   between: (before: string | null, after: string | null) => string,
   steps: number,
-  seed: number
+  seed: number,
+  choose = (random: () => number, length: number) => Math.floor(random() * (length + 1))
 ): void {
   const random = mulberry32(seed);
   const expected: string[] = [];
@@ -26,7 +27,7 @@ function runGeneratedInsertions(
     ranks.set(id, nativeInitialRank(i));
   }
   for (let step = 0; step < steps; step++) {
-    const pos = Math.floor(random() * (expected.length + 1));
+    const pos = choose(random, expected.length);
     const beforeId = pos > 0 ? expected[pos - 1] : undefined;
     const afterId = pos < expected.length ? expected[pos] : undefined;
     const before = beforeId === undefined ? null : ranks.get(beforeId) ?? null;
@@ -244,34 +245,10 @@ test("10,000 appends and 10,000 prepends keep strict order and compact sizes", t
 });
 
 test("seeded mixed appends, prepends and bounded insertions preserve strict order", () => {
-  const random = mulberry32(20261120);
-  const expected: string[] = [];
-  const ranks = new Map<string, string>();
-  for (let i = 0; i < 4; i++) {
-    const id = `init-${i}`;
-    expected.push(id);
-    ranks.set(id, nativeInitialRank(i));
-  }
-  for (let step = 0; step < 3_000; step++) {
+  runGeneratedInsertions(nativeRankBetween, 3_000, 20261120, (random, length) => {
     const draw = random();
-    const pos = draw < 0.3 ? 0 : draw < 0.6 ? expected.length : Math.floor(random() * (expected.length - 1)) + 1;
-    const beforeId = pos > 0 ? expected[pos - 1] : undefined;
-    const afterId = pos < expected.length ? expected[pos] : undefined;
-    const before = beforeId === undefined ? null : ranks.get(beforeId) ?? null;
-    const after = afterId === undefined ? null : ranks.get(afterId) ?? null;
-    const rank = nativeRankBetween(before, after);
-    assert.match(rank, VALID_RANK, `step ${step}: invalid rank "${rank}"`);
-    if (before !== null) assert.equal(readerCompare(before, rank), -1, `step ${step}: not after before`);
-    if (after !== null) assert.equal(readerCompare(rank, after), -1, `step ${step}: not before after`);
-    const id = `mix-${step}`;
-    expected.splice(pos, 0, id);
-    ranks.set(id, rank);
-  }
-  const sorted = [...ranks.keys()].sort((leftId, rightId) => {
-    const order = readerCompare(ranks.get(leftId) ?? "", ranks.get(rightId) ?? "");
-    return order !== 0 ? order : readerCompare(leftId, rightId);
+    return draw < 0.3 ? 0 : draw < 0.6 ? length : Math.floor(random() * (length - 1)) + 1;
   });
-  assert.deepEqual(sorted, expected);
 });
 
 test("seeded generated insertions match chosen positions, and the check catches wrong rank functions", () => {

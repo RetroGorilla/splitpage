@@ -462,18 +462,6 @@ test("restore keeps packaging like the registries: later records are kept and ma
   } finally { live.close(); }
 });
 
-test("restoring a version with no packaging hides the later records and keeps them for undo", () => {
-  const live = open(seed());
-  try {
-    const old = live.encodeState();
-    const added = written(live.commands.changePackaging({ kind: "addTitle", text: "Later" }));
-    assert.ok("created" in added);
-    receive(live, restore(old, live.ydoc));
-    assert.equal(live.document().packaging, undefined);
-    assert.equal(live.ydoc.getMap<Y.Map<unknown>>("packaging").get("title:" + added.created)?.get("removed"), true);
-  } finally { live.close(); }
-});
-
 test("after restoring a version with no packaging, a new title is created, edited, undone and redone", () => {
   const live = open(seed());
   try {

@@ -4,7 +4,7 @@ import { deleteRange, joinCells, setMark, splitCell } from "../../../src/core/te
 import { toHtml } from "../../../src/core/text/html.ts";
 import { atomId, cellLength, isMediaRun, normalizeCell, projection } from "../../../src/core/text/runs.ts";
 import type { ImageRun, Marks, VideoRun } from "../../../src/core/text/runs.ts";
-import { MEDIA_KEY, cellKeys, editorKeys } from "../../../src/core/text/selection.ts";
+import { MEDIA_KEY, editorKeys } from "../../../src/core/text/selection.ts";
 import { B, OBJ, T } from "./cells.ts";
 
 const SHA = "ab".repeat(32);
@@ -48,8 +48,9 @@ test("a media atom is one place: in the projection, the length, the selection ke
   const cell = normalizeCell([T("ab"), I(), V("https://youtu.be/abc"), B("bs1")]);
   assert.equal(projection(cell), "ab" + OBJ + OBJ + OBJ);
   assert.equal(cellLength(cell), 5);
-  assert.deepEqual(cellKeys(cell), ["a", "b", OBJ + "image:" + SHA, OBJ + "video:https://youtu.be/abc", OBJ + "bs1"]);
   assert.equal(atomId(B("bs1")), "bs1");
+  assert.equal(atomId(I() as ImageRun), "image:" + SHA);
+  assert.equal(atomId(V("https://youtu.be/abc")), "video:https://youtu.be/abc");
 });
 
 test("the editor's selection keys name every media atom as the DOM does, and keep b-roll ids", () => {
