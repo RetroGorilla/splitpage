@@ -1,6 +1,6 @@
 import { spawnSync } from "node:child_process";
-import { existsSync, readFileSync } from "node:fs";
-import { availableParallelism, freemem } from "node:os";
+import { existsSync, mkdtempSync, readFileSync, rmSync } from "node:fs";
+import { availableParallelism, freemem, tmpdir } from "node:os";
 import { join } from "node:path";
 import { REPO, listRepoFiles } from "./source-scan.mjs";
 import { isMain } from "./main-module.mjs";
@@ -175,8 +175,13 @@ function runGroup(entry, { repo, node, print, spawn, concurrency }) {
   if (group.runner === "node-test") {
     const limit = concurrency ? [`--test-concurrency=${concurrency}`] : [];
     print(`\n[${group.name}] node --test ${files.length} files${concurrency ? `, at most ${concurrency} at once` : ""}`);
-    const r = spawn(node, ["--test", ...limit, "--test-reporter=spec", "--test-reporter-destination=stdout", `--test-reporter=${new URL("./timing-reporter.mjs", import.meta.url).href}`, "--test-reporter-destination=stdout", ...files], { cwd: repo, stdio: "inherit" });
-    return { executed: files.length, ok: r.status === 0, status: r.status ?? r.signal ?? r.error?.message };
+    const compiled = mkdtempSync(join(tmpdir(), "splitpage-compiled-"));
+    try {
+      const r = spawn(node, ["--test", ...limit, "--test-reporter=spec", "--test-reporter-destination=stdout", `--test-reporter=${new URL("./timing-reporter.mjs", import.meta.url).href}`, "--test-reporter-destination=stdout", ...files], { cwd: repo, stdio: "inherit", env: { ...process.env, NODE_COMPILE_CACHE: compiled } });
+      return { executed: files.length, ok: r.status === 0, status: r.status ?? r.signal ?? r.error?.message };
+    } finally {
+      rmSync(compiled, { recursive: true, force: true, maxRetries: 3 });
+    }
   }
   let executed = 0;
   let ok = true;
