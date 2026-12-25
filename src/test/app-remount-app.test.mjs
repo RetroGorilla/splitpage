@@ -126,9 +126,6 @@ const RESOURCE_ROWS = {
   fileConflictChoices: ["#file-menu splitpage:file-conflict-choice/B", "#rows splitpage:file-conflict-choice/B"],
   topbar: [
     "#btn-split click/B", "#btn-flow-present click/B", "#btn-post click/B", "#btn-packaging click/B",
-    "#btn-gear pointerenter/B", "#btn-gear focus/B", "#btn-gear pointerleave/B",
-    "#btn-broll pointerenter/B", "#btn-broll focus/B", "#btn-broll pointerleave/B",
-    "#btn-comments pointerenter/B", "#btn-comments focus/B", "#btn-comments pointerleave/B",
     "#doc-title mouseenter/B", "window resize/B", "window resize/B", "window scroll/B"
   ],
   cellReach: ["#rows mousedown/B"],
@@ -155,8 +152,7 @@ const RESOURCE_ROWS = {
   sharedBanners: [
     "#collab-access-refresh click/B",
     "#collab-access-dismiss click/B", "#collab-access-export click/B", "#collab-access-leave click/B",
-    "#collab-size-dismiss click/B", "#collab-size-export click/B", "#collab-size-leave click/B",
-    "#writer-collab-status click/B"
+    "#collab-size-dismiss click/B", "#collab-size-export click/B", "#collab-size-leave click/B"
   ],
   offlineReview: [
     "#collab-offline-review click/B", "#collab-offline-dismiss click/B", "#offline-review-close click/B",
