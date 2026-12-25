@@ -5,6 +5,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { EventEmitter } from "node:events";
+import { spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import { cleanUp } from "./support.mjs";
 
@@ -13,7 +14,7 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const { checkFileGone, copyKept, holdKeep, releaseKeep, runCloseCheck } = require(path.join(here, "..", "close-keep.ts"));
 const { createCloseQuit } = require(path.join(here, "..", "close-quit.ts"));
 const { filesLanding, writeFileEntry } = require(path.join(here, "..", "file-service.ts"));
-const { openWhileQuitting } = require(path.join(here, "..", "update-release.ts"));
+const { openWhileQuitting, installWhileQuitting } = require(path.join(here, "..", "update-release.ts"));
 
 cleanUp(() => fs.rmSync(dir, { recursive: true, force: true }));
 
@@ -233,7 +234,7 @@ function quittingApp(install = () => {}) {
   };
   const closes = createCloseQuit({
     app, tabs: new Map(), windowsById: new Map(), liveWindows: () => [], bundleCopies: () => undefined, filesLanding,
-    startInstallerNow(event) { state.installs++; install(app, event); return { ok: true }; },
+    startInstallerNow(event) { state.installs++; return install(app, event) ?? { ok: true }; },
     draftStore: () => ({ markCleanExit() { state.markedClean++; } }),
     prompterShare: () => null, voiceHelper: () => ({ stopAll() { state.stopped++; } })
   });
@@ -349,6 +350,143 @@ test("an installer that fails to open at once is reported and the app still exit
   await nextTasks();
   assert.deepEqual([reports.length, state.exited], [1, true]);
 });
+
+function startingInstaller(platform, { spawn, chmod = () => {}, installer = "Splitpage.AppImage" } = {}) {
+  const calls = [], boxes = [];
+  let child;
+  const system = {
+    spawn: spawn ?? ((...args) => {
+      calls.push(["spawn", ...args]);
+      child = Object.assign(new EventEmitter(), { pid: 1, unref() {} });
+      return child;
+    }),
+    chmod: (...args) => { calls.push(["chmod", ...args]); chmod(...args); },
+    dialog: {
+      showErrorBox: () => assert.fail("a box that blocks can hold the quit for ever"),
+      showMessageBox: (options) => {
+        const answer = Promise.withResolvers();
+        boxes.push({ ...options, answer });
+        return answer.promise;
+      }
+    }
+  };
+  const flow = quittingApp((app, event) => {
+    app.releaseSingleInstanceLock = () => calls.push(["release"]);
+    return installWhileQuitting(event, { ...system, app, shell: {} }, installer, platform);
+  });
+  return { ...flow, calls, boxes, child: () => child };
+}
+
+async function reportedThenQuit(flow, failure) {
+  await nextTasks();
+  assert.equal(flow.boxes.length, 1);
+  assert.equal(flow.boxes[0].message, "Could not start the update");
+  assert.match(flow.boxes[0].detail, failure);
+  assert.match(flow.boxes[0].detail, /Splitpage\.AppImage$/);
+  assert.equal(flow.state.exited, false, "the app stays until the report is read");
+  flow.boxes[0].answer.resolve({ response: 0 });
+  await nextTasks();
+  assert.deepEqual([flow.state.exited, flow.state.markedClean, flow.state.stopped], [true, 1, 1]);
+}
+
+const unstartable = () => ({ pid: undefined, on() {}, unref() {} });
+
+test("a Windows installer that cannot start is reported, and the app still quits", async () => {
+  const flow = startingInstaller("win32", { spawn: unstartable });
+  const result = await flow.quitToInstall(() => {});
+  assert.deepEqual([result.ok, result.error], [false, "could-not-run"]);
+  assert.deepEqual(flow.calls, [["release"]]);
+  await reportedThenQuit(flow, /could not be started/);
+});
+
+test("a report nobody answers, or that cannot be shown, does not keep the app running", async () => {
+  for (const shown of [true, false]) {
+    const flow = startingInstaller("win32", { spawn: unstartable });
+    const { waits, result } = heldTimers(() => flow.quitToInstall(() => {}));
+    await result;
+    if (shown) waits.find(wait => wait.ms === 60000).fire();
+    else flow.boxes[0].answer.reject(new Error("no display"));
+    await nextTasks();
+    assert.equal(flow.state.exited, true);
+  }
+});
+
+test("a Windows installer that starts is not waited on", async () => {
+  const flow = startingInstaller("win32");
+  assert.deepEqual(await flow.quitToInstall(() => {}), { ok: true, quitting: true });
+  assert.deepEqual(flow.calls, [["spawn", "Splitpage.AppImage", [], { detached: true, stdio: "ignore", windowsHide: false }]]);
+  assert.deepEqual([flow.state.exited, flow.boxes.length], [true, 0]);
+});
+
+test("a Linux update is made executable, started directly and quit on once it keeps running", async () => {
+  const flow = startingInstaller("linux");
+  const { waits, result } = heldTimers(() => flow.quitToInstall(() => {}));
+  await result;
+  assert.deepEqual(flow.calls, [["release"], ["chmod", "Splitpage.AppImage", 0o755],
+    ["spawn", "Splitpage.AppImage", [], { detached: true, stdio: "ignore" }]]);
+  assert.equal(flow.state.exited, false, "setup: the quit is held while the new copy starts");
+  waits.find(wait => wait.ms === 2000).fire();
+  await nextTasks();
+  assert.deepEqual([flow.state.exited, flow.boxes.length], [true, 0]);
+});
+
+test("a Linux update that ends at once without an error is not reported", async () => {
+  const flow = startingInstaller("linux");
+  await flow.quitToInstall(() => {});
+  flow.child().emit("exit", 0, null);
+  await nextTasks();
+  assert.deepEqual([flow.state.exited, flow.boxes.length], [true, 0]);
+});
+
+for (const [how, fail, reported] of [
+  ["cannot be run", (child) => child.emit("error", new Error("spawn EACCES")), /spawn EACCES/],
+  ["exits with an error", (child) => child.emit("exit", 127, null), /exit code 127/],
+  ["crashes", (child) => child.emit("exit", null, "SIGTRAP"), /SIGTRAP/]
+]) {
+  test("a Linux update that " + how + " is reported before the app quits", async () => {
+    const flow = startingInstaller("linux");
+    await flow.quitToInstall(() => {});
+    fail(flow.child());
+    await reportedThenQuit(flow, reported);
+  });
+}
+
+for (const [how, system] of [
+  ["cannot be made executable", { chmod() { throw new Error("EROFS: read-only file system"); } }],
+  ["is not a program", { spawn() { throw new Error("spawn ENOEXEC"); } }]
+]) {
+  test("a Linux update that " + how + " is reported before the app quits", async () => {
+    const flow = startingInstaller("linux", system);
+    await flow.quitToInstall(() => {});
+    await reportedThenQuit(flow, /EROFS|ENOEXEC/);
+  });
+}
+
+test("a real file on Linux is made executable and started, and one that cannot run is reported",
+  { skip: process.platform !== "linux" && "starts real Linux programs" }, async () => {
+    const script = (name, body) => {
+      const at = path.join(dir, name);
+      fs.writeFileSync(at, body, { mode: 0o644 });
+      return at;
+    };
+    const starts = async (installer) => {
+      const flow = startingInstaller("linux", { spawn, chmod: fs.chmodSync, installer });
+      await flow.quitToInstall(() => {});
+      for (let waited = 0; waited < 500 && !flow.state.exited && !flow.boxes.length; waited++) {
+        await new Promise(resolve => setTimeout(resolve, 10));
+      }
+      flow.boxes[0]?.answer.resolve({ response: 0 });
+      await nextTasks();
+      assert.equal(flow.state.exited, true);
+      return flow.boxes.map(box => box.detail);
+    };
+    const ran = path.join(dir, "ran");
+    assert.deepEqual(await starts(script("Good.AppImage", "#!/bin/sh\necho yes > '" + ran + "'\n")), []);
+    assert.equal(fs.readFileSync(ran, "utf8"), "yes\n");
+    assert.match((await starts(script("Stops.AppImage", "#!/bin/sh\nexit 127\n")))[0], /exit code 127/);
+    // why: a file that is not a program is refused by the kernel or handed to the shell, which then exits
+    assert.match((await starts(script("Broken.AppImage", "not a program")))[0], /ENOEXEC|exit code 127/);
+  });
 
 test("the quit that opening the installer held does not clean up a second time", async () => {
   const { state, quitToInstall } = openingInstaller(() => new Promise(resolve => setTimeout(() => resolve(""), 20)));
