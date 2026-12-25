@@ -975,7 +975,6 @@
   "tests/core/production/asset-path.test.ts": 113,
   "tests/core/production/broll-view.test.ts": 286,
   "tests/core/production/broll.test.ts": 390,
-  "tests/core/production/golden.test.ts": 379,
   "tests/core/production/looks.test.ts": 192,
   "tests/core/production/name-cuts.test.ts": 263,
   "tests/core/production/owners.test.ts": 330,

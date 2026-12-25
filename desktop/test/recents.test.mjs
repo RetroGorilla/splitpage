@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import { sharedScriptKey } from "../../shared/shared-script.ts";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -9,9 +10,6 @@ const here = path.dirname(fileURLToPath(import.meta.url));
 const { createRecents } = require(path.join(here, "..", "recents.ts"));
 const { createFileRegistry } = require(path.join(here, "..", "file-service.ts"));
 const { LAST_KNOWN_TITLE_MAX, RECENTS_MAX } = require(path.join(here, "..", "desktop-state.ts"));
-
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
 
 const pathKey = (p) => p.toLowerCase();
 
@@ -146,10 +144,3 @@ test("noting a saved folder refuses missing and relative paths", async () => {
   assert.equal(h.recents.lastSavedFolder(), undefined);
   assert.equal(h.writes.length, 0);
 });
-
-let failed = 0;
-for (const c of cases) {
-  try { await c.fn(); console.log("ok   " + c.name); } catch (e) { failed++; console.log("FAIL " + c.name + "\n     " + (e && e.stack || e)); }
-}
-if (failed) { console.log(failed + " FAILED"); process.exit(1); }
-console.log("ALL PASS (" + cases.length + ")");

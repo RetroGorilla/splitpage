@@ -210,54 +210,44 @@ for (const expected of CASES) {
   assert.ok(ts.flattenDiagnosticMessageText(error.messageText, " ").includes(expected.about), expected.source);
 }
 
+function fileDiagnostics(file, source) {
+  return compileFixtures({ [file]: source }, { config: "tsconfig.desktop.json" }).diagnostics();
+}
+
+function assertCompiles(file, source) {
+  assert.deepEqual(fileDiagnostics(file, source).map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n")), []);
+}
+
+function assertOneError(file, source, from, to, code, marker, length, about, skip = 0) {
+  const broken = source.replace(from, to);
+  assert.notEqual(broken, source);
+  const errors = fileDiagnostics(file, broken);
+  assert.equal(errors.length, 1);
+  const error = errors[0];
+  assert.ok(error.file?.fileName.replaceAll("\\", "/").endsWith("/" + file));
+  assert.equal(error.code, code);
+  assert.equal(error.start, broken.indexOf(marker) + skip);
+  assert.equal(error.length, length);
+  assert.ok(ts.flattenDiagnosticMessageText(error.messageText, " ").includes(about));
+}
+
 const preloadPath = "desktop/preload.ts";
 const preloadSource = readFileSync(new URL("../preload.ts", import.meta.url), "utf8");
-function preloadDiagnostics(source) {
-  return compileFixtures({ [preloadPath]: source }, { config: "tsconfig.desktop.json" }).diagnostics();
-}
-assert.deepEqual(preloadDiagnostics(preloadSource).map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n")), []);
-const brokenReviver = preloadSource.replace('entry = { ...entry, bytes: new Uint8Array(entry.bytes) };', 'entry = { ...entry, bytes: "wrong" };');
-assert.notEqual(brokenReviver, preloadSource);
-const reviverErrors = preloadDiagnostics(brokenReviver);
-assert.equal(reviverErrors.length, 1);
-const reviverError = reviverErrors[0];
-assert.ok(reviverError.file?.fileName.replaceAll("\\", "/").endsWith("/" + preloadPath));
-assert.equal(reviverError.code, 2322);
-assert.equal(reviverError.start, brokenReviver.indexOf('bytes: "wrong"'));
-assert.equal(reviverError.length, "bytes".length);
-assert.ok(ts.flattenDiagnosticMessageText(reviverError.messageText, " ").includes("Uint8Array"));
+assertCompiles(preloadPath, preloadSource);
+assertOneError(preloadPath, preloadSource, 'entry = { ...entry, bytes: new Uint8Array(entry.bytes) };', 'entry = { ...entry, bytes: "wrong" };',
+  2322, 'bytes: "wrong"', "bytes".length, "Uint8Array");
 
 const tabstripPath = "desktop/tabstrip-preload.ts";
 const tabstripSource = readFileSync(new URL("../tabstrip-preload.ts", import.meta.url), "utf8");
-function tabstripDiagnostics(source) {
-  return compileFixtures({ [tabstripPath]: source }, { config: "tsconfig.desktop.json" }).diagnostics();
-}
-assert.deepEqual(tabstripDiagnostics(tabstripSource).map((d) => ts.flattenDiagnosticMessageText(d.messageText, "\n")), []);
-const brokenTabId = tabstripSource.replace('send("splitpage:tabstrip-activate", tabId);', 'send("splitpage:tabstrip-activate", 123);');
-assert.notEqual(brokenTabId, tabstripSource);
-const tabIdErrors = tabstripDiagnostics(brokenTabId);
-assert.equal(tabIdErrors.length, 1);
-const tabIdError = tabIdErrors[0];
-assert.ok(tabIdError.file?.fileName.replaceAll("\\", "/").endsWith("/" + tabstripPath));
-assert.equal(tabIdError.code, 2345);
-assert.equal(tabIdError.start, brokenTabId.indexOf('123);'));
-assert.equal(tabIdError.length, 3);
-assert.ok(ts.flattenDiagnosticMessageText(tabIdError.messageText, " ").includes("string"));
+assertCompiles(tabstripPath, tabstripSource);
+assertOneError(tabstripPath, tabstripSource, 'send("splitpage:tabstrip-activate", tabId);', 'send("splitpage:tabstrip-activate", 123);',
+  2345, '123);', 3, "string");
 
 const tabstripPagePath = "desktop/tabstrip/tabstrip.ts";
 const tabstripPageSource = readFileSync(new URL("../tabstrip/tabstrip.ts", import.meta.url), "utf8");
 for (const name of ["reorderTab", "moveTabHere"]) {
-  const original = `.${name}(tabId, dropIndex)`;
-  const broken = tabstripPageSource.replace(original, `.${name}(123, dropIndex)`);
-  assert.notEqual(broken, tabstripPageSource);
-  const errors = compileFixtures({ [tabstripPagePath]: broken }, { config: "tsconfig.desktop.json" }).diagnostics();
-  assert.equal(errors.length, 1);
-  const error = errors[0];
-  assert.ok(error.file?.fileName.replaceAll("\\", "/").endsWith("/" + tabstripPagePath));
-  assert.equal(error.code, 2345);
-  assert.equal(error.start, broken.indexOf(`.${name}(123, dropIndex)`) + name.length + 2);
-  assert.equal(error.length, 3);
-  assert.ok(ts.flattenDiagnosticMessageText(error.messageText, " ").includes("string"));
+  const broken = `.${name}(123, dropIndex)`;
+  assertOneError(tabstripPagePath, tabstripPageSource, `.${name}(tabId, dropIndex)`, broken, 2345, broken, 3, "string", name.length + 2);
 }
 
 console.log("ALL PASS (strict IPC arguments, results, directions, contract coverage and file revival)");

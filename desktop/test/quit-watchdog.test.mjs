@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { fileURLToPath } from "node:url";
@@ -6,9 +7,6 @@ import { fileURLToPath } from "node:url";
 const require = createRequire(import.meta.url);
 const here = path.dirname(fileURLToPath(import.meta.url));
 const { createQuitWatchdog } = require(path.join(here, "..", "quit-watchdog.ts"));
-
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
 
 function fakeClock() {
   let now = 0;
@@ -110,10 +108,3 @@ test("with the real timers it fires", async () => {
   await new Promise((r) => setTimeout(r, 80));
   assert.equal(expired, 1);
 });
-
-let failed = 0;
-for (const c of cases) {
-  try { await c.fn(); console.log("ok   " + c.name); } catch (e) { failed++; console.log("FAIL " + c.name + "\n     " + (e && e.stack || e)); }
-}
-if (failed) { console.log(failed + " FAILED"); process.exit(1); }
-console.log("ALL PASS (" + cases.length + ")");

@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import { test } from "node:test";
 import { EventEmitter } from "node:events";
 import path from "node:path";
 import { createRequire } from "node:module";
@@ -32,9 +33,6 @@ function win(files, reg) {
 }
 
 const USER_CHOICE = "HKCU\\Software\\Microsoft\\Windows\\Shell\\Associations\\UrlAssociations\\http\\UserChoice|ProgId";
-
-const cases = [];
-const test = (name, fn) => cases.push({ name, fn });
 
 test("Windows: Edge is found in its install folder, and leads when the default is not Chromium", async () => {
   const w = win([EDGE, CHROME], { [USER_CHOICE]: "FirefoxURL-308046B0AF4A39CB" });
@@ -105,20 +103,3 @@ test("launch starts the found path with the URL as its one argument, detached", 
   const failing = () => { const c = new EventEmitter(); setImmediate(() => c.emit("error", new Error("ENOENT"))); return c; };
   await assert.rejects(launchChromiumBrowser({ path: "C:\\nope.exe" }, "http://x/", failing), /ENOENT/);
 });
-
-const failures = [];
-for (const c of cases) {
-  try {
-    await c.fn();
-    console.log("ok   - " + c.name);
-  } catch (err) {
-    failures.push(c.name);
-    console.log("FAIL - " + c.name + "\n       " + (err && err.stack || err));
-  }
-}
-console.log("");
-if (failures.length) {
-  console.log(`FAILURES (${failures.length} of ${cases.length})`);
-  process.exit(1);
-}
-console.log(`ALL PASS (${cases.length} cases)`);

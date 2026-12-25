@@ -17,7 +17,7 @@ import { anchorNativeText, deleteNativeText, replaceNativeText, typeNativeText }
 import type { NativeTextRange, NativeTextTarget } from "../../../../src/adapters/collab/native/text-commands.ts";
 import { openNativeUndo } from "../../../../src/adapters/collab/native/undo-commands.ts";
 import { printCell, readCell } from "./format-harness.ts";
-import { ScriptNet, cells, convertedScript, joinedScript } from "./helpers.ts";
+import { ScriptNet, cells, convertedScript, joinedScript, range } from "./helpers.ts";
 
 after(() => { dom.window.close(); });
 
@@ -47,12 +47,6 @@ function pair(document: ValidatedDocument, seedClient = 1, clients: readonly num
   const { net, all: [a, b] } = copies(document, 2, seedClient, clients);
   assert.ok(a && b);
   return [net, a, b];
-}
-
-function range(copy: NativeScript, target: NativeTextTarget, from: number, to: number): NativeTextRange {
-  const anchored = anchorNativeText(copy, target, from, to);
-  assert.equal(anchored.kind, "anchored");
-  return (anchored as { range: NativeTextRange }).range;
 }
 
 function format(copy: NativeScript, target: NativeTextTarget, from: number, to: number, change: NativeMarkChange): NativeFormatOutcome["kind"] {
