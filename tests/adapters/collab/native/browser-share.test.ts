@@ -43,19 +43,7 @@ async function browserFixture(t: TestContext) {
     try { return await idbResult(action(db.transaction("credentials", mode).objectStore("credentials"))); }
     finally { db.close(); }
   };
-  async function enrol(displayName: string) {
-    const account = await run.owner("accounts", { method: "POST", body: JSON.stringify({ displayName }) });
-    assert.equal(account.status, 201);
-    const { accountId } = await account.json() as { accountId: string };
-    const mint = await run.owner(`accounts/${accountId}/enrolments`, { method: "POST" });
-    const { code } = await mint.json() as { code: string };
-    relay.redact(code);
-    const response = await run.owner("accounts/enrol", { method: "POST", headers: { Origin: ORIGIN }, body: JSON.stringify({ code }) }, null);
-    assert.equal(response.status, 201);
-    const record = await response.json() as { accountId: string; deviceId: string; displayName: string; token: string };
-    relay.redact(record.token);
-    return record;
-  }
+  const enrol = run.enrol;
   const signIn = (record: Awaited<ReturnType<typeof enrol>>) => accountStore("readwrite", store => store.put(record, key));
   const signOut = () => accountStore("readwrite", store => store.delete(key));
   const grant = (accountId: string, canHost: boolean, maxScripts: number | null) =>
