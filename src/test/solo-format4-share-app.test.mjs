@@ -37,10 +37,10 @@ async function share(t, typeWords) {
   const dialog = document.getElementById("share-script-modal");
   t.after(() => dialog.querySelector("[data-share=close]").click());
   const start = dialog.querySelector("[data-share=start]");
-  await until(() => !start.hidden);
+  await until(() => !start.hidden, undefined, 2000);
   const before = JSON.stringify(currentDocument());
   start.click();
-  await until(() => !start.hidden);
+  await until(() => !start.hidden, undefined, 2000);
 
   assert.equal(dialog.querySelector("[role=status]").textContent, "Could not reach the relay. Try again when it’s available.");
   assert.equal(uploads.length, 1);

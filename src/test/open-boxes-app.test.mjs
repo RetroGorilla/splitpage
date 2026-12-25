@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { existsSync } from "node:fs";
 import { after, test as nodeTest } from "node:test";
-import { bootApp, closeApp, rewireRunningApp, until } from "./_app-boot.mjs";
+import { bootApp, closeApp, rewireRunningApp, until as poll } from "./_app-boot.mjs";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
 import { menuItem } from "./_row-menu.mjs";
 import { restoreDesktop, useDesktopForTest } from "../adapters/desktop/desktop-port.ts";
@@ -55,6 +55,7 @@ const hook = window.__sharedTest;
 const elsewhere = document.body.appendChild(document.createElement("button"));
 const redrawn = () => new Promise(resolve => setTimeout(resolve, REFRESH_TIMING.idleMs + 20));
 const settle = async () => { for (let i = 0; i < 4; i++) await new Promise(resolve => setImmediate(resolve)); };
+const until = (done, what) => poll(done, what, 800);
 const find = selector => document.querySelector(selector);
 const need = selector => { const el = find(selector); assert.ok(el, selector); return el; };
 const click = selector => need(selector).click();

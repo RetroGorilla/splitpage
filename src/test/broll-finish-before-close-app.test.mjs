@@ -386,8 +386,8 @@ onBoth("starting to share uploads the finished line", async (t, format4) => {
   assert.equal(appActions.invoke("share-script", "menu").kind, "ran");
   const dialog = document.getElementById("share-script-modal"), start = dialog.querySelector("[data-share=start]");
   t.after(() => dialog.querySelector("[data-share=close]").click());
-  await until(() => !start.hidden);
+  await until(() => !start.hidden, undefined, 2000);
   start.click();
-  await until(() => uploads.length > 0);
+  await until(() => uploads.length > 0, undefined, 2000);
   marked(format4ToDocument(createFormat4Session(uploads[0])), "the upload");
 });

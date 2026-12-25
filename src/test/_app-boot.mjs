@@ -60,17 +60,19 @@ function stateDataText(html) {
 
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
-export async function until(check, what = check) {
-  for (let round = 0; round < 3000; round++) {
+// why: a limit at or over the 2 s autosave pause lets autosave meet a wait that a broken immediate save should fail
+export async function until(check, what = check, ms = 1000) {
+  const end = performance.now() + ms;
+  for (;;) {
     const value = check();
     if (value) return value;
+    if (performance.now() >= end) assert.fail("Timed out waiting for " + what);
     await sleep(1);
   }
-  assert.fail("Timed out waiting for " + what);
 }
 
 export async function untilSettled(check) {
-  await until(check);
+  await until(check, check, 3000);
   await sleep(50);
 }
 

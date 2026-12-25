@@ -122,14 +122,14 @@ for (const format4 of [true, false]) {
     assert.equal(unsavedChanges(), true);
     assert.equal(window.dispatchEvent(new window.Event("beforeunload", { cancelable: true })), false);
     pathBox().blur();
-    await until(() => file.commits.length === before + 2);
+    await until(() => file.commits.length === before + 2, undefined, 2000);
     assert.equal(JSON.parse(file.text()).productionTags[0].path, "edit/a.movx");
 
     asked.length = 0;
     const browse = document.querySelector('#workspace .tag-insp [data-act="browse"]');
     assert.ok(browse);
     browse.click();
-    await until(() => file.commits.length === before + 3);
+    await until(() => file.commits.length === before + 3, undefined, 2000);
     assert.ok(asked.length, "picking a file published an edit");
     assert.equal(asked.includes(true), true, "picking a file saves at once");
     assert.equal(JSON.parse(file.text()).productionTags[0].path, "D:/media/zoom.mov");
