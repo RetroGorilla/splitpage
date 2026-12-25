@@ -3,7 +3,7 @@ export interface IndexRef {
   readonly q: number;
 }
 
-function clamp(v: number, lo: number, hi: number): number { return v < lo ? lo : v > hi ? hi : v; }
+export function clamp(v: number, lo: number, hi: number): number { return v < lo ? lo : v > hi ? hi : v; }
 
 export function lensIndexAt(knots: readonly number[], x: number): number {
   const n = knots.length - 2;

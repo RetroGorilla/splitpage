@@ -180,10 +180,6 @@ function swapAdjacent(id: string | null, dir: number) {
   return (ports as BeatPortUse).edits.edit((swapBeatsCommand as BeatSwapCommand)(id, dir < 0 ? -1 : 1));
 }
 
-function moveRow(id: string, dir: number) {
-  swapAdjacent(id, dir);
-}
-
 function rowElement(id: string) {
   return document.querySelector<HTMLElement>('#rows .row[data-id="' + safeId(id, "r", (ports as BeatPortUse).ids as IdSource) + '"]');
 }
@@ -284,7 +280,6 @@ export function startBeatRows(next: BeatPorts): Beats {
     splitCellField: splitCellField,
     focusField: focusField,
     swapAdjacent: swapAdjacent,
-    moveRow: moveRow,
     armDelete: armDelete,
     clearDropMarkers: clearDropMarkers,
     setDropMarkerForRow: setDropMarkerForRow,

@@ -65,9 +65,14 @@ function checksumText(str: string) {
   return (h >>> 0).toString(16);
 }
 
+function plural(n: number, one: string, many?: string): string {
+  return n + " " + (n === 1 ? one : (many || one + "s"));
+}
+
 export {
   checksumText,
   driveFormatSize,
   formatVideoLength,
+  plural,
   slugify
 };

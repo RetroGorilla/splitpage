@@ -37,7 +37,7 @@ export interface BrollShotInspector {
   readonly letGoOfStored: () => void;
   readonly follow: (entries: readonly BrollEntry[]) => void;
   readonly unsaved: (live: ReadonlySet<string>) => readonly TypedDraft[];
-  readonly dismiss: (box: string, id: string) => void;
+  readonly drop: (box: string, id: string) => void;
   readonly boxes: OpenBoxGroup;
   readonly reset: () => void;
 }
@@ -600,7 +600,7 @@ export function createBrollShotInspector(ports: BrollSheetPorts, writers: BrollS
     letGoOfStored,
     follow,
     unsaved,
-    dismiss: drafts.dismiss,
+    drop: drafts.drop,
     boxes,
     reset() {
       release();

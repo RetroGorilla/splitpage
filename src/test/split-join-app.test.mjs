@@ -76,13 +76,8 @@ function textNodeAt(el, offset) {
 function selectText(el, from, to) {
   const start = textNodeAt(el, from), end = textNodeAt(el, to);
   const r = document.createRange();
-  if (start && end) {
-    r.setStart(start[0], start[1]);
-    r.setEnd(end[0], end[1]);
-  } else {
-    r.selectNodeContents(el);
-    r.collapse(true);
-  }
+  r.setStart(start[0], start[1]);
+  r.setEnd(end[0], end[1]);
   const sel = window.getSelection();
   sel.removeAllRanges();
   sel.addRange(r);
@@ -272,12 +267,7 @@ test("a split of a cell holding a video card cuts the live DOM and stores both s
   storeMedia(el, "Before " + CARD + " after");
   assert.match(row("r1").audioText, /^Before <a class="video-embed-card"/);
   flushEdits();
-  const at = textNodeAt(el, 3);
-  const r = document.createRange();
-  r.setStart(at[0], at[1]);
-  r.collapse(true);
-  window.getSelection().removeAllRanges();
-  window.getSelection().addRange(r);
+  selectText(el, 3, 3);
   const got = observe(() => key(el, "Enter", { altKey: true }));
   const created = currentDocument().rows[1].id;
   assert.deepEqual(got, { seq: 1, generation: 1, published: [DECLARED], refreshed: GRID_REFRESH, render: 1, undo: 1, steps: ["rowField:r1.audioText", "insertRow:" + created] });
@@ -291,12 +281,7 @@ test("a split of a visual cell holding a video card cuts the live DOM and stores
   storeMedia(el, "Before " + CARD + " after");
   assert.match(row("r1").visualText, /^Before <a class="video-embed-card"/);
   flushEdits();
-  const at = textNodeAt(el, 3);
-  const r = document.createRange();
-  r.setStart(at[0], at[1]);
-  r.collapse(true);
-  window.getSelection().removeAllRanges();
-  window.getSelection().addRange(r);
+  selectText(el, 3, 3);
   const got = observe(() => key(el, "Enter", { altKey: true }));
   const created = currentDocument().rows[1].id;
   assert.deepEqual(got, { seq: 1, generation: 1, published: [DECLARED], refreshed: GRID_REFRESH, render: 1, undo: 1, steps: ["rowField:r1.visualText", "insertRow:" + created] });

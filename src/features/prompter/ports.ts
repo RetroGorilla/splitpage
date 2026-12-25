@@ -88,7 +88,6 @@ export interface PrompterFeaturePorts {
   readonly focus: Pick<FocusMemory<HTMLElement>, "lastRow">;
   readonly state: PrompterState;
   readonly files: { readonly parse: (file: File) => Promise<unknown> };
-  readonly installTagEntityContainer: (id: string, rootClick: (event: MouseEvent) => void) => () => void;
 }
 
 export interface PrompterRuntime extends PrompterPorts {
@@ -98,7 +97,6 @@ export interface PrompterRuntime extends PrompterPorts {
   readonly openPrompter: () => void;
   readonly startVoiceFollow: () => Promise<void>;
   readonly acquireWakeLock: (owns?: () => boolean) => void;
-  readonly wireTagEntityContainer: PrompterFeaturePorts["installTagEntityContainer"];
   readonly dispose: () => void;
 }
 

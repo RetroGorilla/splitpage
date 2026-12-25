@@ -62,7 +62,7 @@ console.log("\nevery migrated area has a test:\n");
   eq("a test under tests/core/<folder> covers only that folder", untested(["src/core/text/a.ts", "src/core/merge/b.ts", "tests/core/text/x.test.ts"]), ["src/core/merge tests/core/merge/"]);
   eq("a test directly under tests/core covers no core folder", untested(["src/core/text/a.ts", "tests/core/x.test.ts"]), ["src/core/text tests/core/text/"]);
   eq("each feature folder is its own area", untested(["src/features/rows/v.ts", "src/features/menu/m.ts", "src/features/menu/m.test.ts", "tests/legacy/x.test.ts"]), ["src/features/rows tests/features/rows/"]);
-  eq("one feature's tests do not cover another feature", untested(["src/features/rows/view.ts", "src/features/shortcuts/mount.ts", "tests/features/shortcuts/mount.test.ts"]), ["src/features/rows tests/features/rows/"]);
+  eq("one feature's tests do not cover another feature", untested(["src/features/rows/view.ts", "src/features/title/flow-topbar.ts", "tests/features/title/flow-topbar.test.ts"]), ["src/features/rows tests/features/rows/"]);
   eq("tests/features/<folder> covers that feature", untested(["src/features/rows/v.ts", "tests/features/rows/v.test.ts"]), []);
   eq("a test directly under tests/features covers no feature", untested(["src/features/rows/v.ts", "tests/features/rows.test.ts"]), ["src/features/rows tests/features/rows/"]);
   eq("declaration files alone do not make an area", untested(["src/core/text/types.d.ts", "src/application/api.d.mts"]), []);

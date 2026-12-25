@@ -7,7 +7,7 @@ import type { CellEdit } from "../../../src/application/editing/cell-editing.ts"
 import { migrateRows } from "../../../src/core/migrate.ts";
 import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
 import type { BrollRecordsPorts } from "../../../src/features/broll/ports.ts";
-import { brollStatus, createBrollRecords } from "../../../src/features/broll/records.ts";
+import { createBrollRecords } from "../../../src/features/broll/records.ts";
 import { productionReaders } from "../../../src/bootstrap/document-ports.ts";
 import { htmlToPlainText } from "../../../src/bootstrap/plain-text.ts";
 import { cellOf } from "../../../src/bootstrap/richtext.ts";
@@ -43,12 +43,6 @@ function doc(shots: unknown[], visualText = ""): ValidatedDocument {
   return migrateRows({ title: "B-roll", rows: [{ id: "r1", visualText, audioText: "Over the harbour." }], brollShots: shots }, fakeMigration().ports);
 }
 
-test("b-roll records: statuses look up by id, and anything else is none", () => {
-  assert.equal(brollStatus("shot")?.label, "Filmed");
-  assert.equal(brollStatus("unshot")?.label, "To film");
-  assert.equal(brollStatus("bogus"), null);
-});
-
 test("b-roll records: the badge counts shots still to shoot, and hides at none", () => {
   document.body.innerHTML = '<span id="broll-badge" hidden></span>';
   const badge = document.getElementById("broll-badge");
@@ -79,10 +73,9 @@ test("b-roll records: anchoring a left cell with no unkeyed markers changes noth
   assert.equal(setup(null).owner.anchorBrollInLeftCell(cell), 0);
 });
 
-test("b-roll records: with no document there are no entries and nothing by prop", () => {
+test("b-roll records: with no document there are no entries", () => {
   const { owner } = setup(null);
   assert.deepEqual(owner.brollEntries(), []);
-  assert.deepEqual(Object.keys(owner.brollShotsByProp()), []);
 });
 
 test("adding a shot prop plans the shot and the tag registration through isolated feature ports", () => {

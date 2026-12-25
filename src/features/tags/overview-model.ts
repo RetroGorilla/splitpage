@@ -1,4 +1,5 @@
 import type { TagCategoryId, TagStatusId } from "../../core/document/tags.ts";
+import { plural } from "../../../shared/text.ts";
 
 export type OverviewRowId = "prop" | "location" | "cast" | "gear" | "broll";
 export type OverviewSegmentId = TagStatusId | "tofilm" | "filmed";
@@ -86,10 +87,6 @@ const TAG_ROWS: readonly { readonly id: Exclude<OverviewRowId, "broll">; readonl
   { id: "cast", label: "Cast", view: "items", viewLabel: "Items" },
   { id: "gear", label: "Gear", view: "packing", viewLabel: "Packing" }
 ];
-
-function plural(n: number, one: string, many: string): string {
-  return n + " " + (n === 1 ? one : many);
-}
 
 function open(item: OverviewItemInput): boolean {
   return item.status === "needed" || item.status === "sourcing";

@@ -1,5 +1,5 @@
 import { TAG_REFUSAL_NOTICE } from "./plain-tags.ts";
-import type { Availability, ActionDefinition } from "../../application/actions.ts";
+import type { ActionDefinition } from "../../application/actions.ts";
 import type { ScreenState } from "../../application/screen.ts";
 import { EVERY_OVERLAY, availableUnless, firstRefusal } from "../../application/screen.ts";
 import type { SidePanels } from "../../application/side-panels.ts";
@@ -38,32 +38,6 @@ export function tagPanelActions(current: () => TagPanelMount | null, screen: () 
   ];
 }
 
-const OPENED_FROM_ITS_VIEW: Availability = { enabled: true, visible: false };
-
-type Fields = Readonly<Record<string, unknown>>;
-
-function fields(id: string, input: unknown, strings: readonly string[], numbers: readonly string[] = []): Fields {
-  if (typeof input !== "object" || input === null) throw new TypeError(`${id} needs what to open`);
-  const record = input as Fields;
-  for (const key of strings) {
-    if (typeof record[key] !== "string") throw new TypeError(`${id} needs ${key} as text`);
-  }
-  for (const key of numbers) {
-    if (typeof record[key] !== "number") throw new TypeError(`${id} needs ${key} as a number`);
-  }
-  return record;
-}
-
-function opener(id: string, label: string, run: (input: unknown) => void): ActionDefinition {
-  return {
-    id,
-    label,
-    group: "Open",
-    availability: () => OPENED_FROM_ITS_VIEW,
-    run: (_source, input) => { run(input); }
-  };
-}
-
 const SELECTED_WORDS_CELL = "#rows .cell-editable, .wr-flow-visual-text, #writer-doc .wr-beat";
 
 function selectedWordsCell(): HTMLElement | null {
@@ -80,19 +54,25 @@ export function tagComposerActions(current: () => PlainTagControl | null, notice
     const refusal = owner && cell ? (caret ? owner.openWordAtCaret(cell) : owner.openField(cell)) : "elsewhere";
     if (refusal) notices.show(TAG_REFUSAL_NOTICE[refusal], "warn");
   }
-  return [opener("tag-selection", "Tag selection", (input) => {
-    if (typeof input === "object" && input !== null && "caret" in input) {
-      if (!(input.caret instanceof HTMLElement)) throw new TypeError("tag-selection needs a caret cell");
-      const marks = cleanMarks("marks" in input ? input.marks : {}, false);
-      const owner = current();
-      const refusal = owner ? owner.openAtCaret(input.caret, marks) : "elsewhere";
-      if (refusal) notices.show(TAG_REFUSAL_NOTICE[refusal], "warn");
-      return;
+  return [{
+    id: "tag-selection",
+    label: "Tag selection",
+    group: "Open",
+    availability: () => ({ enabled: true, visible: false }),
+    run: (_source, input) => {
+      if (typeof input === "object" && input !== null && "caret" in input) {
+        if (!(input.caret instanceof HTMLElement)) throw new TypeError("tag-selection needs a caret cell");
+        const marks = cleanMarks("marks" in input ? input.marks : {}, false);
+        const owner = current();
+        const refusal = owner ? owner.openAtCaret(input.caret, marks) : "elsewhere";
+        if (refusal) notices.show(TAG_REFUSAL_NOTICE[refusal], "warn");
+        return;
+      }
+      const cell = (input as { cell?: unknown } | null | undefined)?.cell;
+      if (!(cell instanceof HTMLElement)) throw new TypeError("tag-selection needs the cell of the selected words");
+      openField(cell);
     }
-    const cell = fields("tag-selection", input, []).cell;
-    if (!(cell instanceof HTMLElement)) throw new TypeError("tag-selection needs the cell of the selected words");
-    openField(cell);
-  }), {
+  }, {
     id: "tag-selected-words",
     label: "Tag the selected words",
     group: "Edit",

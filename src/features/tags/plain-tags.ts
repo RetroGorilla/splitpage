@@ -998,7 +998,6 @@ export function startPlainTags(given: PlainTagPorts): PlainTagMount {
     openWordAtCaret,
     openField: openTagFieldAt,
     openSharedChange: sharedTagChange,
-    chooseCategory,
     cancelCategory,
     maybeOpen: maybeOpenPlainTag,
     refresh: refreshPlainTag,

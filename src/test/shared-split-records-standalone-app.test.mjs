@@ -1,10 +1,8 @@
 import "./_legacy-solo.mjs";
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { migrateRows } from "../bootstrap/document-ports.ts";
-import { adoptReplacement, currentDocument, sharedRecoverySession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
+import { currentDocument, sharedRecoverySession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { undoOwner } from "../bootstrap/wiring/undo.ts";
-import { writerControls } from "../bootstrap/wiring/writer.ts";
 import { currentBrollRecords } from "../bootstrap/wiring/broll.ts";
 import { cellEditing } from "../bootstrap/wiring/editor-owners.ts";
 import { clearProductionSelection } from "../bootstrap/wiring/production-editing-owners.ts";
@@ -13,11 +11,10 @@ import { armRemoveTag, openProductionPanel, saveTagRename } from "../features/ta
 import { closeCommentComposer, toggleResolve } from "../features/comments/comments.ts";
 import { moveGallerySlot, removeGallerySlot } from "../core/document/gallery.ts";
 import { registryKey } from "../core/document/tags.ts";
-import { toastHost, warnings, clearWarnings, SOURCE, shape, brollOpen, twice, post, $, typeIn, FIRE, B1, NOOPS, noopOnce, tidyStandalone } from "./_standalone-records.mjs";
+import { toastHost, warnings, clearWarnings, SOURCE, shape, brollOpen, twice, post, $, typeIn, FIRE, B1, NOOPS, noopOnce, tidyStandalone, adopt } from "./_standalone-records.mjs";
 
 for (const noop of NOOPS) test("C7 record no-op: " + noop.name + ", native and standalone alike, with nothing written and no warning", async () => {
-  writerControls().closeWriter();
-  adoptReplacement(migrateRows(structuredClone(SOURCE)));
+  adopt(SOURCE);
   const hook = window.__sharedTest;
   assert.deepEqual(await hook.enter(), { ok: true });
   try {
@@ -30,24 +27,21 @@ for (const noop of NOOPS) test("C7 record no-op: " + noop.name + ", native and s
     tidyStandalone();
     assert.deepEqual(hook.leave(), { ok: true });
   }
-  writerControls().closeWriter();
-  adoptReplacement(migrateRows(structuredClone(SOURCE)));
+  adopt(SOURCE);
   try {
     noopOnce(noop.act, noop.cleaned, () => [undoOwner().sizes()]);
   } finally { closeCommentComposer(); clearProductionSelection(); }
 });
 
 test("a standalone gallery no-op writes nothing and makes no notice", () => {
-  writerControls().closeWriter();
-  adoptReplacement(migrateRows(structuredClone(SOURCE)));
+  adopt(SOURCE);
   noopOnce(() => {
     assert.deepEqual(cellEditing().editGallery("r1", "Made the cover", row => moveGallerySlot(row, 0, 0)), { changed: false, held: false });
   }, () => {}, () => undoOwner().sizes());
 });
 
 test("C7 record standalone: the record, picture and comment callers read no shared ports", () => {
-  writerControls().closeWriter();
-  adoptReplacement(migrateRows(structuredClone(SOURCE)));
+  adopt(SOURCE);
   assert.equal(sharedSession(), false);
   clearWarnings();
   assert.equal(registerProductionTag("location", "Park"), true);

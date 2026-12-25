@@ -37,10 +37,6 @@ const SHARED_PORT = {
   "bootstrap/wiring/ports/document.ts": 1
 };
 
-const IMPORT_DIALOG_WRAPPER = {
-  "features/imports/imports.ts": 2
-};
-
 const NOTE_EDIT = {
   "application/editing/undo/undo.ts": 4,
   "application/session/document-session.ts": 2,
@@ -66,7 +62,7 @@ test("the wiring reaches the session's noteEdit through one shared port, used by
 
 test("the modules that mention noteEdit are the audited ones, and the import dialog is the only feature among them", () => {
   assert.deepEqual(identifierMentions("noteEdit"), NOTE_EDIT);
-  assert.deepEqual(under(identifierMentions("noteSessionEdit"), "features/"), IMPORT_DIALOG_WRAPPER);
+  assert.deepEqual(under(identifierMentions("noteSessionEdit"), "features/"), {});
   assert.deepEqual(Object.keys(under(identifierMentions("noteEdit"), "features/")), ["features/imports/imports.ts", "features/imports/ports.ts"]);
   assert.deepEqual(under(identifierMentions("noteEdit"), "adapters/"), {});
 });

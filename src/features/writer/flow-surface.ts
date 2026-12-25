@@ -4,7 +4,7 @@ import type { TextInsertion } from "../../application/session/ports.ts";
 import {
   backspaceAt, beatPos, caretAt, comparePos, deleteForwardAt, enterAt, enterInHeading, finalizeHeading, flowOf, HEADING_MARKER, headingPos, inlineMarkdown,
   isCollapsed, isPendingHeading, joinWithPrevious, lineBreakAt, logicalText, orderedRange, pasteText, renameHeading, replaceRange,
-  setMarkAcross, selectionToOwnBeat, stepFrom, typeWithMarks, withinOneBeat
+  setMarkAcross, stepFrom, typeWithMarks, withinOneBeat
 } from "../../core/flow/flow.ts";
 import { removeEmptyHeading as emptyHeadingEdit } from "../../core/flow/remove-empty-heading.ts";
 import type { FlowDoc, FlowEdit, FlowOutcome, FlowPorts, FlowPos, FlowRange, FlowRow } from "../../core/flow/flow.ts";
@@ -69,7 +69,6 @@ export interface SurfacePorts {
 
 export interface Surface {
   readonly finish: () => FlowRange | null;
-  readonly paint: () => void;
   readonly repaint: (restore?: boolean) => void;
   readonly refreshBeat: (rowId: string) => void;
   readonly canKeepShownBeat: (rowId: string, el: HTMLElement, row: FlowRow) => boolean;
@@ -85,8 +84,6 @@ export interface Surface {
   readonly takeTypingMarks: (beat: string, offset: number) => Marks | null;
   readonly holdEmptyHeading: (id: string, name: string | null) => void;
   readonly heldEmptyHeadings: () => ReadonlyMap<string, string>;
-  readonly apply: (name: string, operation: (doc: FlowDoc) => FlowOutcome, before: FlowRange | null) => FlowOutcome;
-  readonly toOwnBeat: (range: FlowRange) => string | null;
   readonly domRange: (range: FlowRange) => Range | null;
   readonly domCheck: () => string[];
   readonly setSelectionListener: (active: boolean) => void;
@@ -1272,13 +1269,6 @@ export function createSurface(ports: SurfacePorts): Surface {
     if (document.activeElement === root) leaveEmptyHeadings();
   }
 
-  function toOwnBeat(range: FlowRange): string | null {
-    if (isCollapsed(range)) return range.head.kind === "beat" ? range.head.rowId : null;
-    if (!withinOneBeat(range) || range.head.kind !== "beat") return null;
-    const outcome = apply("own-beat", doc => selectionToOwnBeat(doc, range, ports.flow), range);
-    return outcome && "selection" in outcome && outcome.selection.head.kind === "beat" ? outcome.selection.head.rowId : range.head.rowId;
-  }
-
   function domRange(range: FlowRange): Range | null {
     const { from, to } = orderedRange(ports.doc(), range);
     const start = domPoint(from), end = domPoint(to);
@@ -1320,7 +1310,6 @@ export function createSurface(ports: SurfacePorts): Surface {
 
   return {
     finish,
-    paint,
     repaint,
     refreshBeat: rowId => {
       if (composing || syncingComposition) { repaintOwed = true; return; }
@@ -1386,8 +1375,6 @@ export function createSurface(ports: SurfacePorts): Surface {
       else heldHeadings.set(id, name);
     },
     heldEmptyHeadings: () => heldHeadings,
-    apply,
-    toOwnBeat,
     domRange,
     domCheck,
     setSelectionListener,

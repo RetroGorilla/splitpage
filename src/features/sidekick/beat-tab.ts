@@ -6,6 +6,7 @@ import type { BrollEntry } from "../../core/production/broll.ts";
 import type { PresentedProductionEntry } from "../../core/production/index.ts";
 import { tagStatus } from "../../core/production/looks.ts";
 import { placeRows } from "../../core/production/places.ts";
+import { plural } from "../../../shared/text.ts";
 
 const POST_CATEGORIES: readonly string[] = ["vfx", "sound"];
 
@@ -149,10 +150,6 @@ function commentItem(comment: DocumentView["comments"][number], plain: (html: st
   };
 }
 
-function count(n: number, one: string, many: string): string {
-  return n + " " + (n === 1 ? one : many);
-}
-
 export function beatView(sources: BeatSources): BeatView | null {
   const { doc, numbering, entries, shots, plain } = sources;
   if (!doc.rows.length) return null;
@@ -227,7 +224,7 @@ function itemRowHtml(section: SidekickSectionId, item: SidekickItem, at: number)
   return '<button' + attrs + '>' +
     '<span class="sk-name"><span class="sk-quote">' + escapeHtml(item.quote ? "“" + item.quote + "”" : "") + '</span> ' +
     '<span class="sk-body">' + escapeHtml(item.author + ": " + item.body) + '</span></span>' +
-    (item.replies ? '<span class="sk-meta">' + count(item.replies, "reply", "replies") + '</span>' : '') + '</button>';
+    (item.replies ? '<span class="sk-meta">' + plural(item.replies, "reply", "replies") + '</span>' : '') + '</button>';
 }
 
 function linkAttrs(link: SidekickLink): string {

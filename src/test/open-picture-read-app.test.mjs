@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { after } from "node:test";
-import { bootApp, closeApp } from "./_app-boot.mjs";
+import { bootApp, closeApp, until } from "./_app-boot.mjs";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
 import { openSoloDocument, replaceNarration, testOnBothEditors } from "./_m4-solo.mjs";
 import { image } from "./golden-helpers.mjs";
@@ -243,11 +243,6 @@ function mismatchedMarkdown(title, beats, picture = () => PNG) {
   const rows = Array.from({ length: beats }, (_, i) => `| ${i + 1} | ![](${picture(i)}) | ${title} ${i + 1} | todo |`);
   const header = `# ${title}\n\n| # | Visual | Audio | Status |\n| --- | --- | --- | --- |\n`;
   return new File([header, rows.join("\n"), "\n\n~~~~splitpage\n", JSON.stringify(script(title)), "\n~~~~\n"], title + ".md");
-}
-
-async function until(predicate) {
-  for (let turn = 0; turn < 1000 && !predicate(); turn++) await new Promise(resolve => setTimeout(resolve, 1));
-  assert.ok(predicate());
 }
 
 testOnBothEditors("replacing a Markdown prompt ends the first read and adopts only the second table", async t => {

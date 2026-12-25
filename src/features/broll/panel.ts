@@ -31,6 +31,8 @@ import type { Person } from "../../core/production/records.ts";
 import type { NewBrollPorts } from "../../application/commands/production-actions.ts";
 import type { ShotFields } from "../../application/commands/broll-records.ts";
 import type { OwnerChoice } from "../../application/commands/production-records.ts";
+import { initials } from "../common/initials.ts";
+import { plural } from "../../../shared/text.ts";
 
 interface PanelDocument extends Pick<NonNullable<ReturnType<BrollPanelPorts["document"]["current"]>>, "rows" | "brollShots" | "sections"> {
   readonly people?: readonly (Person & Record<string, unknown>)[];
@@ -105,21 +107,9 @@ function catColor(id: string) {
   return cat ? cat.color : "var(--text-dim)";
 }
 
-function initials(name: string) {
-  const words = String(name || "").trim().split(/\s+/).filter(Boolean);
-  if (!words.length) return "?";
-  const first = Array.from((words[0] as string))[0] || "";
-  const last = words.length > 1 ? (Array.from((words[words.length - 1] as string))[0] || "") : "";
-  return (first + last).toUpperCase();
-}
-
 function avatarHtml(person: Person) {
   return '<span class="person-avatar broll-avatar" aria-hidden="true" style="--presence:' +
     escapeHtml((ports as PanelPortUse).personColors.personColor(person.name)) + '">' + escapeHtml(initials(person.name)) + '</span>';
-}
-
-function plural(n: number, one: string, many: string) {
-  return n + " " + (n === 1 ? one : many);
 }
 
 function beatStarts() {
@@ -1213,7 +1203,7 @@ function onBrollClick(e: PanelEvent & Partial<MouseEvent>, root: HTMLElement, ex
     for (const root of document.querySelectorAll<HTMLElement>("#broll-panel, #broll-page")) {
       for (const box of draftBoxes(root, draft, true)) { box.value = box.defaultValue; box.removeAttribute("data-unsaved"); }
     }
-    typed().dismiss(draft.box, draft.record);
+    typed().drop(draft.box, draft.record);
     if (draft.box === "broll-rename-input") {
       renameDrafts.delete(draft.record);
       if (renameTarget?.id === draft.record) renameTarget = null;

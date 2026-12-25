@@ -51,6 +51,12 @@ async function harness(t, kind, snapshots = [good, bad], fields = {}, options = 
     await backend.store.backend.seed(buckets, { [sha]: stateJson });
     inspect = () => backend.store.backend.inspect();
   }
+  const owner = startOwner(t, storage, options.pictures || { intern: () => null, persist: async () => [], ensureBytes: async () => [],
+    recordFor: () => ({ mime: "image/png" }), dataUrlFor: () => "data:image/png;base64,aW1hZ2U=" }, bridge);
+  return { owner, backend, bridge, inspect, storage };
+}
+
+function startOwner(t, storage, pictures, bridge) {
   const owner = createHistoryOwner();
   const stop = owner.startHistory({
     capability: { history: () => ({ allowed: true }) },
@@ -58,13 +64,13 @@ async function harness(t, kind, snapshots = [good, bad], fields = {}, options = 
     location: { home: () => ({ kind: "none" }) }, preferences: { editorName: () => "Adam" },
     saving: { changes: () => 0, unsaved: () => false }, recovery: { readRaw: () => null, remove: () => true },
     effects: { show() {} },
-    pictures: options.pictures || { intern: () => null, persist: async () => [], ensureBytes: async () => [], recordFor: () => ({ mime: "image/png" }), dataUrlFor: () => "data:image/png;base64,aW1hZ2U=" },
+    pictures,
     inlinePictures: (json) => json, ids: { id: () => "snapshot", docId: () => docId }, seed: { passes: () => true },
     logger: { error() {}, warn() {} }, now: () => 2000, decodeBase64: atob, yield: async () => {},
     desktop: { history: () => bridge, running: () => !!bridge }, storage: () => storage
   });
   t.after(async () => { await stop(); await storage.close(); });
-  return { owner, backend, bridge, inspect, storage };
+  return owner;
 }
 
 function appHarness(t, owner) {
@@ -90,19 +96,8 @@ function productionHarness(t, indexedDB) {
   Object.defineProperty(window, "indexedDB", { configurable: true, value: indexedDB });
   t.after(() => { if (previous) Object.defineProperty(window, "indexedDB", previous); else Reflect.deleteProperty(window, "indexedDB"); });
   const storage = createHistoryBackends({ now: () => 2000, holds: () => [], desktop: () => null, runningOnDesktop: () => false });
-  const owner = createHistoryOwner();
-  const stop = owner.startHistory({
-    capability: { history: () => ({ allowed: true }) },
-    document: { current: () => ({ docId, title: "Current", rows: [] }) },
-    location: { home: () => ({ kind: "none" }) }, preferences: { editorName: () => "Adam" },
-    saving: { changes: () => 0, unsaved: () => false }, recovery: { readRaw: () => null, remove: () => true },
-    effects: { show() {} },
-    pictures: { intern: () => null, persist: async () => [], ensureBytes: async () => [], recordFor: () => null, dataUrlFor: () => null },
-    inlinePictures: (json) => json, ids: { id: () => "snapshot", docId: () => docId }, seed: { passes: () => true },
-    logger: { error() {}, warn() {} }, now: () => 2000, decodeBase64: atob, yield: async () => {},
-    desktop: { history: () => null, running: () => false }, storage: () => storage
-  });
-  t.after(async () => { await stop(); await storage.close(); });
+  const owner = startOwner(t, storage, { intern: () => null, persist: async () => [], ensureBytes: async () => [],
+    recordFor: () => null, dataUrlFor: () => null }, null);
   return { owner, storage };
 }
 

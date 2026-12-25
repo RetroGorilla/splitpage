@@ -82,6 +82,21 @@ test("an unavailable action leaves the key to the browser", () => {
   assert.deepEqual(outcomes, [{ kind: "unavailable", id: "hide", reason: "Still loading…" }]);
 });
 
+test("a disposed binding hears no more keys, and binding again runs each action once", () => {
+  const { registry, runs, target } = setup();
+  const first = bindShortcuts(target, registry);
+  first();
+  target.dispatchEvent(keydown({ key: "h", ctrlKey: true, altKey: true }));
+  assert.deepEqual(runs, []);
+  const second = bindShortcuts(target, registry);
+  first();
+  target.dispatchEvent(keydown({ key: "h", ctrlKey: true, altKey: true }));
+  assert.deepEqual(runs, ["shortcut"]);
+  second();
+  target.dispatchEvent(keydown({ key: "h", ctrlKey: true, altKey: true }));
+  assert.deepEqual(runs, ["shortcut"]);
+});
+
 test("keys no action declares are ignored", () => {
   const { registry, runs, target } = setup();
   bindShortcuts(target, registry);

@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 const REPO = dirname(dirname(fileURLToPath(import.meta.url)));
 const SKILL = process.env.PS_HARNESS_SKILL_DIR ?? join(REPO, ".claude", "skills", "run-splitpage-app");
 const WINDOWS = process.platform === "win32";
+const DRIVER = join(SKILL, "driver.mjs");
 
 let passed = 0;
 let skipped = 0;
@@ -25,7 +26,7 @@ function eq(name, actual, expected) {
 
 if (!WINDOWS) {
   skipped++;
-  console.log("  SKIP the PowerShell driver and runner checks — they need Windows PowerShell 5.1 and http.sys");
+  console.log("  SKIP the Windows runner and driver checks — they need Windows PowerShell 5.1, http.sys and Edge");
   console.log(`\n${passed} passed, ${failures.length} failed, ${skipped} skipped on ${process.platform}\n`);
   process.exit(0);
 }
@@ -91,271 +92,181 @@ function stop(child) {
   if (child.pid) spawnSync("taskkill", ["/pid", String(child.pid), "/T", "/F"], { stdio: "ignore", windowsHide: true });
 }
 
-function serverHarness(root, port, scenario) {
-  const file = join(work, `server-${scenario}-${port}.ps1`);
-  const lines = [
-    importParts(join(SKILL, "driver.ps1"), ["Get-FreePort", "Stop-ServerAttempt", "Get-ServerFailure", "Start-ServerOnce", "Start-Server"], ["$ServerAttempts", "$script:ServerPs", "$script:ServerState"]),
-    "$script:Logs = @()",
-    "function Log($m) { $script:Logs += [string]$m }",
-    `$Root = '${root.replace(/'/g, "''")}'`,
-    `$Port = ${port}`,
-    `$first = $Port`
-  ];
-  if (scenario === "fake-probe") lines.push("function Invoke-WebRequest { [pscustomobject]@{ StatusCode = 200 } }");
-  if (scenario === "exhaust") lines.push("function Get-FreePort { return $first }");
-  lines.push(String.raw`
-$thrown = $null
-try { Start-Server } catch { $thrown = $_.Exception }
-$body = $null
-if (-not $thrown -and ${scenario === "fake-probe" ? "$false" : "$true"}) {
-  try { $body = (Invoke-WebRequest "http://localhost:$Port/index.html" -UseBasicParsing -TimeoutSec 5).Content } catch { $body = 'ERROR ' + $_.Exception.Message }
-}
-$loopbackBody = $null
-$headStatus = $null
-$headLength = $null
-$headDeployment = $null
-$headMissingStatus = $null
-if (-not $thrown -and ${scenario === "clean" ? "$true" : "$false"}) {
-  try { $loopbackBody = (Invoke-WebRequest "http://127.0.0.1:$Port/index.html" -UseBasicParsing -TimeoutSec 5).Content } catch { $loopbackBody = 'ERROR ' + $_.Exception.Message }
-  try {
-    $h = Invoke-WebRequest "http://127.0.0.1:$Port/index.html" -Method Head -UseBasicParsing -TimeoutSec 5
-    $headStatus = [int]$h.StatusCode
-    $headLength = [string]$h.Headers['Content-Length']
-    $headDeployment = $h.Headers['Splitpage-Deployment']
-  } catch { $headStatus = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { 'ERROR ' + $_.Exception.Message } }
-  try {
-    $m = Invoke-WebRequest "http://127.0.0.1:$Port/api/deployment" -Method Head -UseBasicParsing -TimeoutSec 5
-    $headMissingStatus = [int]$m.StatusCode
-  } catch { $headMissingStatus = if ($_.Exception.Response) { [int]$_.Exception.Response.StatusCode } else { 'ERROR ' + $_.Exception.Message } }
-}
-$running = $false
-if ($script:ServerPs) { $running = ($script:ServerPs.InvocationStateInfo.State -eq 'Running') }
-Emit @{ first = $first; port = $Port; body = $body; loopbackBody = $loopbackBody; headStatus = $headStatus; headLength = $headLength; headDeployment = $headDeployment; headMissingStatus = $headMissingStatus; message = $(if ($thrown) { $thrown.Message } else { $null }); notStarted = $(if ($thrown) { [bool]$thrown.Data['notStarted'] } else { $false }); logs = @($script:Logs); running = $running }
-Stop-ServerAttempt
-exit 0
-`);
-  writeFileSync(file, lines.join("\n"));
-  return file;
-}
-
-function siteRoot(withIndex) {
+function siteRoot(withIndex, page = "<!doctype html><meta charset=\"utf-8\"><body>ours</body>") {
   const root = mkdtempSync(join(work, "root-"));
-  if (withIndex) writeFileSync(join(root, "index.html"), "ours");
+  if (withIndex) writeFileSync(join(root, "index.html"), page);
   return root;
 }
 
+function driverEnv() {
+  const temp = join(work, "driver-temp");
+  const playwright = join(work, "playwright");
+  mkdirSync(temp, { recursive: true });
+  mkdirSync(join(playwright, "chromium-1", "chrome-win"), { recursive: true });
+  writeFileSync(join(playwright, "chromium-1", "chrome-win", "chrome.exe"), "");
+  const env = { ...process.env, TEMP: temp, TMP: temp, PLAYWRIGHT_BROWSERS_PATH: playwright };
+  for (const name of ["SPLITPAGE_CHROME", "SPLITPAGE_CHROME_ARGS", "SPLITPAGE_FREEZE_CACHES", "SPLITPAGE_DOCUMENT_GUARD"]) delete env[name];
+  return env;
+}
+
+function scriptFile(lines) {
+  const file = join(work, `script-${Math.random().toString(16).slice(2, 10)}.txt`);
+  writeFileSync(file, lines.join("\n"), "utf8");
+  return file;
+}
+
+async function drive(lines, { root = siteRoot(true), port, args = [] } = {}) {
+  const r = spawnSync(process.execPath, [
+    DRIVER, "--script", scriptFile(lines), "--root", root,
+    "--port", String(port ?? await freePort()), "--cdp-port", String(await freePort()), ...args
+  ], { encoding: "utf8", timeout: 150000, windowsHide: true, env: driverEnv() });
+  const out = (r.stdout ?? "").split(/\r?\n/).filter((l) => l !== "");
+  const err = (r.stderr ?? "").split(/\r?\n/).filter((l) => l !== "");
+  return { status: r.status, out, err, result: out.filter((l) => l.startsWith("RESULT:")).at(-1), failedStarts: err.filter((l) => l.includes("static server attempt")) };
+}
+
 async function serverChecks() {
-  console.log("\ndriver.ps1's static server start:\n");
+  console.log("\ndriver.mjs's static server start:\n");
 
   const free = await freePort();
-  const alone = powershell(serverHarness(siteRoot(true), free, "clean"))?.records[0];
-  eq("a free port comes up on that port on the first attempt", [alone?.port, alone?.logs?.length, alone?.body], [free, 1, "ours"]);
-  check("it logs the server being up", /server up on http:\/\/localhost:\d+\//.test(alone?.logs?.[0] ?? ""), JSON.stringify(alone));
-  eq("the same server answers on the numeric loopback address", alone?.loopbackBody, "ours");
-  eq("HEAD /index.html returns 200 with Content-Length and no deployment header", [alone?.headStatus, alone?.headLength, alone?.headDeployment], [200, "4", null]);
-  eq("HEAD /api/deployment returns 404", alone?.headMissingStatus, 404);
+  const head = "(async () => { const r = await fetch('PATH', { method: 'HEAD' }); return [r.status, r.headers.get('content-length'), r.headers.get('splitpage-deployment')].join('|'); })()";
+  const alone = await drive([
+    "open",
+    "eval location.port + ' ' + document.body.textContent",
+    `goto http://127.0.0.1:${free}/index.html`,
+    "eval document.body.textContent",
+    "eval " + head.replace("PATH", "/index.html"),
+    "eval " + head.replace("PATH", "/api/deployment")
+  ], { port: free });
+  const size = String(readFileSync(join(siteRoot(true), "index.html")).length);
+  eq("a free port comes up on that port on the first attempt", [alone.out[1], alone.failedStarts.length], [`${free} ours`, 0]);
+  check("it logs the server being up", alone.err.some((l) => l.includes(`server up on http://localhost:${free}/`)), alone.err.join(" / "));
+  eq("the same server answers on the numeric loopback address", alone.out[3], "ours");
+  eq("HEAD /index.html returns 200 with Content-Length and no deployment header", alone.out[4], `200|${size}|`);
+  eq("HEAD /api/deployment returns 404", alone.out[5]?.split("|")[0], "404");
 
   const held = await freePort();
   const foreign = await foreignListener(held);
   try {
-    const r = powershell(serverHarness(siteRoot(true), held, "foreign")).records[0];
-    check("a port held by a foreign listener is retried on a different port", r && r.port !== held, JSON.stringify(r));
-    eq("the server that comes up is ours, not the foreign one", r?.body, "ours");
-    check("the first attempt's failure names the conflict", /attempt 1 of 3 failed: port \d+: .*(conflicts|existing registration)/s.test(r?.logs?.[0] ?? ""), r?.logs?.[0]);
-    eq("one failed attempt, then the server up", [r?.logs?.length, r?.running], [2, true]);
-
-    const fake = powershell(serverHarness(siteRoot(true), held, "fake-probe")).records[0];
-    check("a probe that always answers 200 cannot make a foreign port pass for ours", fake && fake.port !== held, JSON.stringify(fake));
-    eq("and the server is running on the fresh port", fake?.running, true);
-
-    const dead = powershell(serverHarness(siteRoot(true), held, "exhaust")).records[0];
-    eq("three failed attempts on the same port throw NOT STARTED material", [dead?.notStarted, dead?.logs?.length, dead?.running], [true, 3, false]);
-    check("the message says three attempts and carries every reason", /did not come up after 3 attempts \(port \d+: .*; port \d+: .*; port \d+: .*\)/s.test(dead?.message ?? ""), dead?.message);
+    const r = await drive(["open", "eval document.body.textContent", "eval location.port"], { port: held });
+    check("a port held by a foreign listener is retried on a different port", /^\d+$/.test(r.out[2] ?? "") && r.out[2] !== String(held), r.out.join(" / ") + r.err.join(" / "));
+    eq("the server that comes up is ours, not the foreign one", r.out[1], "ours");
+    check("the first attempt's failure names the conflict", /attempt 1 of 3 failed: port \d+: (EACCES|EADDRINUSE)/.test(r.failedStarts[0] ?? ""), r.failedStarts[0]);
+    eq("one failed attempt, then the server up", [r.failedStarts.length, r.err.filter((l) => l.includes("server up on")).length], [1, 1]);
   } finally {
     stop(foreign);
   }
 
-  const missing = powershell(serverHarness(siteRoot(false), await freePort(), "missing")).records[0];
-  eq("a listener that answers HTTP 404 is not retried", [missing?.notStarted, missing?.logs?.length, missing?.port === missing?.first], [true, 1, true]);
-  check("the reason says it was an HTTP 404 and points at index.html", /HTTP 404/.test(missing?.message ?? "") && /index\.html/.test(missing?.message ?? ""), missing?.message);
-  check("it does not claim three attempts", !/after 3 attempts/.test(missing?.message ?? ""), missing?.message);
+  const dead = await drive(["open", "bogus"], { args: ["--bind", "192.0.2.1"] });
+  eq("three failed attempts count one failed check, print NOT STARTED and stop the script",
+    [dead.out.filter((l) => l.startsWith("NOT STARTED:")).length, dead.out.filter((l) => l.startsWith("ERROR:")).length, dead.failedStarts.length, dead.result],
+    [1, 0, 3, "RESULT: 0/1 checks passed - 1 FAILED"]);
+  check("the message says three attempts and carries every reason", /did not come up after 3 attempts \(port \d+: \w+; a fresh port: \w+; a fresh port: \w+\)/.test(dead.out[0] ?? ""), dead.out[0]);
+
+  const missing = await drive(["open", "bogus"], { root: siteRoot(false) });
+  eq("a root with no index.html never starts, and is not retried", [missing.out[0]?.startsWith("NOT STARTED:"), missing.failedStarts.length, missing.result], [true, 0, "RESULT: 0/1 checks passed - 1 FAILED"]);
+  check("the reason points at index.html", /index\.html/.test(missing.out[0] ?? ""), missing.out[0]);
+  check("it does not claim three attempts", !/after 3 attempts/.test(missing.out[0] ?? ""), missing.out[0]);
 }
 
-function resultHarness() {
-  const file = join(work, "result.ps1");
+async function resultChecks() {
+  console.log("\ndriver.mjs's error report and result line:\n");
+  const pass = "expect true", fail = "expect false";
+  eq("all passing is n/n", (await drive(["open", pass, pass, pass, pass])).result, "RESULT: 4/4 checks passed");
+  eq("one failure in three is 2/3 with the failed count", (await drive(["open", pass, fail, pass])).result, "RESULT: 2/3 checks passed - 1 FAILED");
+  eq("more failures than checks never goes negative", (await drive(["open", fail, fail, "bogus", "bogus", "bogus"])).result, "RESULT: 0/5 checks passed - 5 FAILED");
+  eq("nothing ran is 0/0", (await drive(["sleep 1"])).result, "RESULT: 0/0 checks passed");
+  const error = await drive(["open", pass, "bogus", pass]);
+  eq("an ordinary error counts a failure, prints ERROR and does not stop the script",
+    [error.out.filter((l) => l.startsWith("ERROR:")), error.result], [["ERROR: unknown command: bogus"], "RESULT: 1/2 checks passed - 1 FAILED"]);
+  const token = ["--result-token", "abc123"];
+  eq("with a run token the result line ends with it",
+    [(await drive(["open", pass], { args: token })).result, (await drive(["open", pass, fail], { args: token })).result],
+    ["RESULT: 1/1 checks passed [run abc123]", "RESULT: 1/2 checks passed - 1 FAILED [run abc123]"]);
+}
+
+async function imeChecks() {
+  console.log("\ndriver.mjs's ime verb:\n");
+  const root = siteRoot(true, "<!doctype html><meta charset=\"utf-8\"><textarea id=\"t\"></textarea><script>window.seen=[];for(const k of ['compositionupdate','compositionend'])document.getElementById('t').addEventListener(k,e=>seen.push(k))</script>");
+  const state = "eval JSON.stringify([t.value, t.selectionStart, t.selectionEnd, seen.splice(0)])";
+  const reset = "eval (t.value = '', seen.length = 0, true)";
+  const r = await drive([
+    "open", "focus #t",
+    "ime set か", state,
+    "ime set かな", state,
+    "ime commit かな", state,
+    reset, "ime set ab", "ime cancel", "eval JSON.stringify(t.value)",
+    reset, "ime set  two words ", "eval JSON.stringify(t.value)",
+    "ime commit", "eval JSON.stringify(t.value)",
+    reset, "ime nonsense", "ime", state
+  ], { root });
+  const values = r.out.filter((l) => l.startsWith("[") && !l.startsWith("[run") || l.startsWith("\""));
+  eq("ime set marks the text with the caret at its end", values[0], JSON.stringify(["か", 1, 1, ["compositionupdate"]]));
+  eq("a longer composition replaces the marked text, it is not inserted", values[1], JSON.stringify(["かな", 2, 2, ["compositionupdate"]]));
+  eq("ime commit sends the text through and ends the composition", values[2], JSON.stringify(["かな", 2, 2, ["compositionupdate", "compositionend"]]));
+  eq("ime cancel sets an empty composition", values[3], "\"\"");
+  eq("the text after `set ` keeps its leading space; the script line's trailing space is trimmed", values[4], "\" two words\"");
+  eq("ime commit with no text commits an empty string", values[5], "\"\"");
+  eq("each call says what it sent", r.out.filter((l) => /^ime (set 1|commit 2|cancel 0) chars$/.test(l)), ["ime set 1 chars", "ime commit 2 chars", "ime cancel 0 chars"]);
+  eq("an unknown ime form throws and sends nothing", [r.out.filter((l) => l.startsWith("ERROR:")), values[6]],
+    [["ERROR: ime needs: set <text> | commit <text> | cancel", "ERROR: ime needs: set <text> | commit <text> | cancel"], JSON.stringify(["", 0, 0, []])]);
+}
+
+function driverArgsHarness(flag) {
+  const file = join(work, `args-${flag}.ps1`);
   writeFileSync(file, [
-    importParts(join(SKILL, "driver.ps1"), ["Report-Error", "Get-ResultLine"], []),
-    "$script:Out = @()",
-    "function Out1($m) { $script:Out += [string]$m }",
-    "function Case($checks, $failures, $ex) {",
-    "  $script:Checks = $checks; $script:Failures = $failures; $script:Out = @()",
-    "  $stop = $null",
-    "  if ($ex) { $stop = Report-Error $ex }",
-    "  Emit @{ stop = $stop; checks = $script:Checks; failures = $script:Failures; out = @($script:Out); line = (Get-ResultLine) }",
-    "}",
-    "$notStarted = New-Object System.Exception 'static server did not come up after 3 attempts (x)'",
-    "$notStarted.Data['notStarted'] = $true",
-    "$ResultToken = ''",
-    "Case 4 0 $null",
-    "Case 3 1 $null",
-    "Case 2 5 $null",
-    "Case 0 0 $null",
-    "Case 6 0 (New-Object System.Exception 'boom')",
-    "Case 0 0 $notStarted",
-    "$ResultToken = 'abc123'",
-    "Case 4 0 $null",
-    "Case 3 1 $null",
-    "[Environment]::Exit(0)"
-  ].join("\n"));
-  return file;
-}
-
-function driverStateChecks() {
-  console.log("\ndriver.ps1's error report and result line:\n");
-  const r = powershell(resultHarness()).records;
-  eq("all passing is n/n", r[0]?.line, "RESULT: 4/4 checks passed");
-  eq("one failure in three is 2/3 with the failed count", r[1]?.line, "RESULT: 2/3 checks passed - 1 FAILED");
-  eq("more failures than checks never goes negative", r[2]?.line, "RESULT: 0/5 checks passed - 5 FAILED");
-  eq("nothing ran is 0/0", r[3]?.line, "RESULT: 0/0 checks passed");
-  eq("an ordinary error counts a failure, prints ERROR and does not stop the script", [r[4]?.stop, r[4]?.checks, r[4]?.failures, r[4]?.out], [false, 6, 1, ["ERROR: boom"]]);
-  eq("a NOT STARTED error counts one failed check, prints NOT STARTED and stops the script", [r[5]?.stop, r[5]?.checks, r[5]?.failures, r[5]?.out, r[5]?.line], [true, 1, 1, ["NOT STARTED: static server did not come up after 3 attempts (x)"], "RESULT: 0/1 checks passed - 1 FAILED"]);
-  eq("with a run token the result line ends with it", [r[6]?.line, r[7]?.line], ["RESULT: 4/4 checks passed [run abc123]", "RESULT: 2/3 checks passed - 1 FAILED [run abc123]"]);
-}
-
-function imeHarness() {
-  const file = join(work, "ime.ps1");
-  writeFileSync(file, "﻿" + [
-    importParts(join(SKILL, "driver.ps1"), ["Ime-Input", "Invoke-Line"], []),
-    "[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false",
-    "$script:Sent = @()",
-    "$script:Out = @()",
-    "function Send-Cdp($method, $params) { $script:Sent += ,@{ method = $method; params = $params }; return $null }",
-    "function Out1($m) { $script:Out += [string]$m }",
-    "function Case($line) {",
-    "  $script:Sent = @(); $script:Out = @(); $err = $null",
-    "  try { $null = Invoke-Line $line } catch { $err = $_.Exception.Message }",
-    "  Emit @{ sent = @($script:Sent); out = @($script:Out); err = $err }",
-    "}",
-    "Case 'ime set か'",
-    "Case 'ime set かな'",
-    "Case 'ime commit かな'",
-    "Case 'ime cancel'",
-    "Case 'ime set  two words '",
-    "Case 'ime commit'",
-    "Case 'ime nonsense'",
-    "Case 'ime'",
-    "[Environment]::Exit(0)"
-  ].join("\n"), "utf8");
-  return file;
-}
-
-function imeChecks() {
-  console.log("\ndriver.ps1's ime verb:\n");
-  const r = powershell(imeHarness()).records.map((rec) => ({
-    ...rec,
-    sent: (rec.sent ?? []).map((s) => ({ method: s.method, params: Object.fromEntries(Object.entries(s.params ?? {}).sort(([a], [b]) => a.localeCompare(b))) }))
-  }));
-  const set = (text) => ({ method: "Input.imeSetComposition", params: { selectionEnd: text.length, selectionStart: text.length, text } });
-  eq("ime set sends one imeSetComposition with the caret at the end of the marked text", r[0]?.sent, [set("か")]);
-  eq("a longer composition is one more imeSetComposition, not an insert", r[1]?.sent, [set("かな")]);
-  eq("ime commit sends the text through insertText", r[2]?.sent, [{ method: "Input.insertText", params: { text: "かな" } }]);
-  eq("ime cancel sets an empty composition", r[3]?.sent, [set("")]);
-  eq("the text after `set ` keeps its leading space; the script line's trailing space is trimmed", r[4]?.sent, [set(" two words")]);
-  eq("ime commit with no text commits an empty string", r[5]?.sent, [{ method: "Input.insertText", params: { text: "" } }]);
-  eq("each call says what it sent", [r[0]?.out, r[2]?.out, r[3]?.out], [["ime set 1 chars"], ["ime commit 2 chars"], ["ime cancel 0 chars"]]);
-  eq("an unknown ime form throws and sends nothing", [r[6]?.err, r[6]?.sent, r[7]?.err, r[7]?.sent],
-    ["ime needs: set <text> | commit <text> | cancel", [], "ime needs: set <text> | commit <text> | cancel", []]);
-}
-
-function freezeHarness() {
-  const file = join(work, "freeze.ps1");
-  writeFileSync(file, [
-    importParts(join(SKILL, "driver.ps1"), ["Add-FreezeFlag", "Test-FrozenWrites"], []),
     importParts(join(SKILL, "run-tests.ps1"), ["Get-DriverArgs"], []),
-    "function Out1($m) { $script:Out += [string]$m }",
-    "function Writes($lines) { $script:Console = @($lines); $script:Checks = 0; $script:Failures = 0; $script:Out = @(); Test-FrozenWrites; Emit @{ checks = $script:Checks; failures = $script:Failures; out = @($script:Out) } }",
-    "Writes @('log: fine', 'error: Cannot assign to read only property ''id'' of object')",
-    "Writes @('log: fine', 'exception: TypeError: Cannot assign to read only property ''id'' of object ''#<Object>''', 'exception: TypeError: Cannot add property 3, object is not extensible', 'exception: ReferenceError: x is not defined')",
     "$here = 'C:\\skill'; $Port = 100; $CdpPort = 200; $Headed = $false",
     "$lane = [pscustomobject]@{ Index = 3; Tag = 'abc'; Token = 'tok'; File = [pscustomobject]@{ FullName = 'C:\\s\\x.txt' } }",
-    "foreach ($u in @('http://localhost:1/index.html', 'http://localhost:1/index.html?wizard=1&teleprompter=1', 'http://localhost:1/index.html?teleprompter=1#script=ab&voice=1', 'http://localhost:1/index.html#review=abc', 'http://localhost:1/index.html?freeze-caches=0', 'http://localhost:1/index.html#a?b')) { Emit @{ url = (Add-FreezeFlag $u) } }",
-    "$FreezeCaches = $false; Emit @{ args = @(Get-DriverArgs $lane) }",
-    "$FreezeCaches = $true; Emit @{ args = @(Get-DriverArgs $lane) }",
+    `$${flag} = $false; Emit @{ args = @(Get-DriverArgs $lane) }`,
+    `$${flag} = $true; Emit @{ args = @(Get-DriverArgs $lane) }`,
     "[Environment]::Exit(0)"
   ].join("\n"));
   return file;
 }
 
-function freezeChecks() {
-  console.log("\ncache freezing in driver.ps1 and run-tests.ps1:\n");
-  const all = powershell(freezeHarness()).records;
-  const [clean, thrown] = all.slice(0, 2);
-  eq("Test-FrozenWrites passes one check when no page exception is a write into a frozen value", [clean?.checks, clean?.failures, clean?.out], [1, 0, ["PASS no write into a frozen cache value threw"]]);
-  eq("and fails it, quoting each such exception and no other, when one is",
-    [thrown?.checks, thrown?.failures, thrown?.out], [1, 1, [
-      "FAIL a write into a frozen cache value threw",
-      "     exception: TypeError: Cannot assign to read only property 'id' of object '#<Object>'",
-      "     exception: TypeError: Cannot add property 3, object is not extensible"
-    ]]);
-  const r = all.slice(2);
-  eq("Add-FreezeFlag puts freeze-caches=1 in the query, after any query the page has and before any fragment, and leaves a page that names it alone",
-    r.slice(0, 6).map((x) => x.url), [
-      "http://localhost:1/index.html?freeze-caches=1",
-      "http://localhost:1/index.html?wizard=1&teleprompter=1&freeze-caches=1",
-      "http://localhost:1/index.html?teleprompter=1&freeze-caches=1#script=ab&voice=1",
-      "http://localhost:1/index.html?freeze-caches=1#review=abc",
-      "http://localhost:1/index.html?freeze-caches=0",
-      "http://localhost:1/index.html?freeze-caches=1#a?b"
-    ]);
-  const off = (r[6]?.args ?? []).flat(), on = (r[7]?.args ?? []).flat();
-  eq("with freezing off, run-tests.ps1 starts driver.ps1 as before", [off.includes("-FreezeCaches"), off.slice(-2)], [false, ["-RunId", "abc"]]);
-  eq("with it on, it adds -FreezeCaches once", [on.filter((a) => a === "-FreezeCaches").length, on.slice(0, -1)], [1, off]);
-  eq("run-tests.ps1 hands the lane's token to driver.ps1", off.slice(off.indexOf("-ResultToken"), off.indexOf("-ResultToken") + 2), ["-ResultToken", "tok"]);
+function driverArgs(flag) {
+  return powershell(driverArgsHarness(flag)).records.map((x) => (x.args ?? []).flat());
 }
 
-function guardHarness() {
-  const file = join(work, "guard.ps1");
-  writeFileSync(file, [
-    importParts(join(SKILL, "driver.ps1"), ["Add-GuardFlag", "Test-GuardedWrites"], []),
-    importParts(join(SKILL, "run-tests.ps1"), ["Get-DriverArgs"], []),
-    "function Out1($m) { $script:Out += [string]$m }",
-    "function Writes($lines) { $script:Console = @($lines); $script:Checks = 0; $script:Failures = 0; $script:Out = @(); Test-GuardedWrites; Emit @{ checks = $script:Checks; failures = $script:Failures; out = @($script:Out) } }",
-    "Writes @('log: fine', 'exception: TypeError: Cannot assign to read only property ''id'' of object ''#<Object>''')",
-    "Writes @('log: fine', 'error: DocumentWriteError: a write to title was refused', 'exception: DocumentWriteError: a write to length was refused', 'exception: ReferenceError: x is not defined')",
-    "$here = 'C:\\skill'; $Port = 100; $CdpPort = 200; $Headed = $false",
-    "$lane = [pscustomobject]@{ Index = 3; Tag = 'abc'; Token = 'tok'; File = [pscustomobject]@{ FullName = 'C:\\s\\x.txt' } }",
-    "foreach ($u in @('http://localhost:1/index.html', 'http://localhost:1/index.html?freeze-caches=1', 'http://localhost:1/index.html?teleprompter=1#script=ab&voice=1', 'http://localhost:1/index.html#review=abc', 'http://localhost:1/index.html?document-guard=0', 'http://localhost:1/index.html#a?b')) { Emit @{ url = (Add-GuardFlag $u) } }",
-    "$DocumentGuard = $false; Emit @{ args = @(Get-DriverArgs $lane) }",
-    "$DocumentGuard = $true; Emit @{ args = @(Get-DriverArgs $lane) }",
-    "[Environment]::Exit(0)"
-  ].join("\n"));
-  return file;
+async function switchChecks({ name, script, flag, run, lines, passLine, failLine, quoted }) {
+  console.log(`\n${name} in driver.mjs and run-tests.ps1:\n`);
+  const clean = await drive(["open", "expect true"], { args: [flag] });
+  eq("the driver adds one passing check when the page refused no write", [clean.out.includes(passLine), clean.result], [true, "RESULT: 2/2 checks passed"]);
+  const refused = await drive(["open", ...lines, "sleep 300", "expect true"], { args: [flag] });
+  eq("and fails it, quoting each such line and no other, when one did",
+    [refused.out.includes(failLine), refused.out.filter((l) => /^ {5}(exception|error|log): /.test(l)), refused.result],
+    [true, quoted, "RESULT: 1/2 checks passed - 1 FAILED"]);
+  const [off, on] = driverArgs(script);
+  eq(`with ${name} off, run-tests.ps1 starts driver.mjs without the switch`, [off[0], off.includes(flag), off.slice(-2)], ["\"C:\\skill\\driver.mjs\"", false, ["--run-id", "abc"]]);
+  eq(`with it on, it adds ${run} once`, [on.filter((a) => a === flag).length, on.slice(0, -1)], [1, off]);
+  eq("run-tests.ps1 hands the lane's token to driver.mjs", off.slice(off.indexOf("--result-token"), off.indexOf("--result-token") + 2), ["--result-token", "tok"]);
 }
 
-function guardChecks() {
-  console.log("\ndocument guard in driver.ps1 and run-tests.ps1:\n");
-  const all = powershell(guardHarness()).records;
-  const [clean, refused] = all.slice(0, 2);
-  eq("Test-GuardedWrites passes one check when no console line names a refused document write", [clean?.checks, clean?.failures, clean?.out], [1, 0, ["PASS no write into the guarded document was refused"]]);
-  eq("and fails it, quoting each such line, caught or not, and no other, when one does",
-    [refused?.checks, refused?.failures, refused?.out], [1, 1, [
-      "FAIL a write into the guarded document was refused",
-      "     error: DocumentWriteError: a write to title was refused",
-      "     exception: DocumentWriteError: a write to length was refused"
-    ]]);
-  const r = all.slice(2);
-  eq("Add-GuardFlag puts document-guard=1 in the query, after any query the page has and before any fragment, and leaves a page that names it alone",
-    r.slice(0, 6).map((x) => x.url), [
-      "http://localhost:1/index.html?document-guard=1",
-      "http://localhost:1/index.html?freeze-caches=1&document-guard=1",
-      "http://localhost:1/index.html?teleprompter=1&document-guard=1#script=ab&voice=1",
-      "http://localhost:1/index.html?document-guard=1#review=abc",
-      "http://localhost:1/index.html?document-guard=0",
-      "http://localhost:1/index.html?document-guard=1#a?b"
-    ]);
-  const off = (r[6]?.args ?? []).flat(), on = (r[7]?.args ?? []).flat();
-  eq("with the guard off, run-tests.ps1 starts driver.ps1 as before", off.includes("-DocumentGuard"), false);
-  eq("with it on, it adds -DocumentGuard once", [on.filter((a) => a === "-DocumentGuard").length, on.slice(0, -1)], [1, off]);
+async function freezeChecks() {
+  await switchChecks({
+    name: "cache freezing", script: "FreezeCaches", flag: "--freeze-caches", run: "--freeze-caches",
+    lines: [
+      "eval setTimeout(function () { 'use strict'; Object.freeze({ id: 1 }).id = 2; }), console.error('Cannot assign to read only property'), true",
+      "eval setTimeout(function () { throw new ReferenceError('x is not defined'); }), true"
+    ],
+    passLine: "PASS no write into a frozen cache value threw",
+    failLine: "FAIL a write into a frozen cache value threw",
+    quoted: ["     exception: TypeError: Cannot assign to read only property 'id' of object '#<Object>'"]
+  });
+}
+
+async function guardChecks() {
+  await switchChecks({
+    name: "the document guard", script: "DocumentGuard", flag: "--document-guard", run: "--document-guard",
+    lines: [
+      "eval console.error('DocumentWriteError: a write to title was refused'), console.log('fine'), true",
+      "eval setTimeout(function () { throw new ReferenceError('x is not defined'); }), true"
+    ],
+    passLine: "PASS no write into the guarded document was refused",
+    failLine: "FAIL a write into the guarded document was refused",
+    quoted: ["     error: DocumentWriteError: a write to title was refused"]
+  });
 }
 
 function laneSpec(name, lines, timedOut = false) {
@@ -611,55 +522,112 @@ function runnerChecks() {
   check("and prints no digest path", !/digest\.txt/.test(aborted.stdout ?? ""), aborted.stdout);
 }
 
-function edgeNameHarness() {
-  const file = join(work, "edge-names.ps1");
-  const temp = join(work, "edge-names-temp");
-  mkdirSync(temp, { recursive: true });
+const ATOMS = String.raw`
+Add-Type -Namespace T -Name Atom -MemberDefinition @'
+[DllImport("kernel32.dll", CharSet=CharSet.Unicode)] public static extern ushort GlobalAddAtomW(string name);
+[DllImport("kernel32.dll", CharSet=CharSet.Unicode)] public static extern ushort GlobalFindAtomW(string name);
+'@
+function Has($leaf) { [bool][T.Atom]::GlobalFindAtomW((Get-EdgeProfileName $leaf)) }
+function Add($leaf) { [bool][T.Atom]::GlobalAddAtomW((Get-EdgeProfileName $leaf)) }
+`;
+
+function atomScript(name, lines) {
+  const file = join(work, `atoms-${name}.ps1`);
   writeFileSync(file, [
-    importParts(join(SKILL, "driver.ps1"), ["Start-Edge"], []),
-    importParts(join(SKILL, "run-tests.ps1"), ["Clear-SplitpageEdge"], []),
+    importParts(join(SKILL, "run-tests.ps1"), ["Clear-SplitpageEdge", "Remove-RunProfiles"], []),
     `. '${join(SKILL, "edge-names.ps1").replace(/'/g, "''")}'`,
-    "foreach ($leaf in @('splitpage-edge-a1b2c3d4s07-11223344', 'splitpage-edge-zz-55667788', 'splitpage-edge-q-0a1b')) { Emit @{ name = (Get-EdgeProfileName $leaf) } }",
-    "Add-Type -Namespace T -Name Atom -MemberDefinition @'",
-    "[DllImport(\"kernel32.dll\", CharSet=CharSet.Unicode)] public static extern ushort GlobalAddAtomW(string name);",
-    "[DllImport(\"kernel32.dll\", CharSet=CharSet.Unicode)] public static extern ushort GlobalFindAtomW(string name);",
-    "'@",
-    "function Has($leaf) { [bool][T.Atom]::GlobalFindAtomW((Get-EdgeProfileName $leaf)) }",
-    "function Add($leaf) { [bool][T.Atom]::GlobalAddAtomW((Get-EdgeProfileName $leaf)) }",
-    "function Log($m) { $script:Line = \"[driver] $m\" }",
-    "function Find-Edge { 'msedge.exe' }",
-    "function Start-Process { [pscustomobject]@{ Id = 0 } }",
-    "function Get-CimInstance {}",
-    `$env:TEMP = '${temp.replace(/'/g, "''")}'`,
-    "$tag = [guid]::NewGuid().ToString('N').Substring(0, 8) + 's01'",
-    "$RunId = $tag; $CdpPort = 1; $Headed = $false",
-    // why: Windows refuses a few percent of names outright, so a refused one is swapped for another
-    "do { $script:EdgeProc = $null; Start-Edge; $own = Split-Path -Leaf $script:UserDataDir } until (Add $own)",
-    "$null = Add $own",
-    "do { $other = 'splitpage-edge-' + $tag.Replace('s01', 's02') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8) } until (Add $other)",
-    "$log = Join-Path $env:TEMP 'lane.err.txt'",
-    "Set-Content $log @($script:Line, ('[driver] edge profile=' + $other)) -Encoding ascii",
-    "Clear-SplitpageEdge $tag $log",
-    "Emit @{ own = (Has $own); other = (Has $other) }",
-    "Remove-EdgeProfileName $other",
-    "Emit @{ other = (Has $other) }",
+    ATOMS,
+    ...lines,
     "[Environment]::Exit(0)"
   ].join("\n"));
-  return file;
+  return powershell(file);
 }
 
-function edgeNameChecks() {
+const profileOf = (lines) => /profile=(splitpage-edge-\S+)/.exec(lines.join("\n"))?.[1];
+const newTag = () => Math.random().toString(16).slice(2, 10).padEnd(8, "0");
+
+async function killedDriver(tag) {
+  const log = [];
+  const child = spawn(process.execPath, [
+    DRIVER, "--script", scriptFile(["open", "sleep 120000"]), "--root", siteRoot(true),
+    "--port", String(await freePort()), "--cdp-port", String(await freePort()), "--run-id", tag
+  ], { windowsHide: true, env: driverEnv(), stdio: ["ignore", "pipe", "pipe"] });
+  children.push(child);
+  let out = "";
+  child.stdout.on("data", (d) => { out += d; });
+  child.stderr.on("data", (d) => { log.push(String(d)); });
+  const deadline = Date.now() + 60000;
+  while (!out.includes("at http")) {
+    if (Date.now() > deadline) throw new Error(`the driver never opened its page: ${log.join("")}`);
+    await new Promise((r) => setTimeout(r, 200));
+  }
+  const exited = new Promise((r) => child.once("exit", r));
+  child.kill();
+  await exited;
+  return log.join("").split(/\r?\n/).filter((l) => l !== "");
+}
+
+async function edgeNameChecks() {
   console.log("\nthe names test browsers leave in Windows' atom table:\n");
-  const run = powershell(edgeNameHarness());
-  const r = run.records;
-  eq("a profile folder gives the name Edge registers for it", r.slice(0, 3).map((x) => x.name), [
+  const names = atomScript("names", [
+    "foreach ($leaf in @('splitpage-edge-a1b2c3d4s07-11223344', 'splitpage-edge-zz-55667788', 'splitpage-edge-q-0a1b')) { Emit @{ name = (Get-EdgeProfileName $leaf) } }"
+  ]).records;
+  eq("a profile folder gives the name Edge registers for it", names.map((x) => x.name), [
     "MSEdge.splitpageedgea111223344.Default",
     "MSEdge.splitpageedgezz55667788.Default",
     "MSEdge.splitpageedgeq0a1b.Default"
   ]);
+
+  const tag = newTag() + "s01";
+  const ran = await drive(["open"], { args: ["--run-id", tag] });
+  const browser = ran.err.find((l) => l.includes("browser pid=")) ?? "";
+  const own = profileOf(ran.err) ?? "";
+  check("on Windows the driver starts Edge, headless, even with a Playwright Chromium present", /exe=.*\\msedge\.exe cdp=\d+ headless=true /.test(browser), browser);
+  check("and logs its profile folder, the run id and 8 hex digits", new RegExp(`^splitpage-edge-${tag}-[0-9a-f]{8}$`).test(own), own);
+  const after = atomScript("own", [`Emit @{ has = (Has '${own}') }`]).records[0];
+  eq("a driver that ends removes its profile's name and folder", [after?.has, existsSync(join(work, "driver-temp", own))], [false, false]);
+
+  // why: Windows refuses a few percent of names outright, so a refused one is swapped for another
+  const logFile = join(work, "lane.err.txt");
+  writeFileSync(logFile, ran.err.join("\n"), "ascii");
+  const run = atomScript("lane", [
+    "function Get-CimInstance {}",
+    `$tag = '${tag}'; $own = '${own}'; $log = '${logFile.replace(/'/g, "''")}'`,
+    "do { $other = 'splitpage-edge-' + $tag.Replace('s01', 's02') + '-' + [guid]::NewGuid().ToString('N').Substring(0, 8) } until (Add $other)",
+    "$registered = Add $own",
+    "$null = Add $own",
+    "Add-Content $log ('[driver] edge profile=' + $other) -Encoding ascii",
+    "Clear-SplitpageEdge $tag $log",
+    "Emit @{ registered = $registered; own = (Has $own); other = (Has $other) }",
+    "Remove-EdgeProfileName $other",
+    "Emit @{ other = (Has $other) }"
+  ]);
+  const r = run.records;
   check("a lane's clean-up removes the name of the browser its driver logged, however often it was registered, and no other",
-    r[3]?.own === false && r[3]?.other === true, run.out + run.err);
-  eq("a name is removed by its profile folder", r[4]?.other, false);
+    r[0]?.own === false && r[0]?.other === true, JSON.stringify(r) + run.out + run.err);
+  eq("a name is removed by its profile folder", r[1]?.other, false);
+
+  const killedRun = newTag();
+  const killedTag = killedRun + "s03";
+  const killedLog = await killedDriver(killedTag);
+  const killedFile = join(work, "killed.err.txt");
+  writeFileSync(killedFile, killedLog.join("\n"), "ascii");
+  const leaf = profileOf(killedLog) ?? "";
+  const swept = atomScript("killed", [
+    `$env:TEMP = '${join(work, "driver-temp").replace(/'/g, "''")}'; $leaf = '${leaf}'; $null = Add $leaf`,
+    "$folder = Join-Path $env:TEMP $leaf",
+    `$other = Join-Path $env:TEMP 'splitpage-edge-${newTag()}s01-0000ffff'; $null = New-Item -ItemType Directory -Force $other`,
+    "Emit @{ folder = (Test-Path $folder) }",
+    `Clear-SplitpageEdge '${killedTag}' '${killedFile.replace(/'/g, "''")}'`,
+    "$deadline = (Get-Date).AddSeconds(60)",
+    `do { $left = @(Get-CimInstance Win32_Process -Filter "Name='msedge.exe'" | Where-Object { $_.CommandLine -like "*splitpage-edge-${killedTag}-*" }); if ($left) { Start-Sleep -Seconds 1 } } while ($left -and (Get-Date) -lt $deadline)`,
+    `Remove-RunProfiles '${killedRun}'`,
+    "Emit @{ browsers = $left.Count; has = (Has $leaf); folder = (Test-Path $folder); other = (Test-Path $other) }"
+  ]);
+  const [before, cleared] = swept.records;
+  eq("after a driver is killed, the runner's clean-up leaves neither its browser, its profile's name nor its folder",
+    [leaf !== "", before?.folder, cleared?.browsers, cleared?.has, cleared?.folder], [true, true, 0, false, false]);
+  eq("and it leaves another run's profile folder alone", cleared?.other, true);
 }
 
 function defaultLaneChecks() {
@@ -685,12 +653,12 @@ function defaultLaneChecks() {
 
 try {
   defaultLaneChecks();
-  edgeNameChecks();
+  await edgeNameChecks();
   await serverChecks();
-  driverStateChecks();
-  imeChecks();
-  freezeChecks();
-  guardChecks();
+  await resultChecks();
+  await imeChecks();
+  await freezeChecks();
+  await guardChecks();
   runnerChecks();
   digestChecks();
   digestFlowChecks();

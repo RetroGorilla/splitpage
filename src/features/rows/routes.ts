@@ -1,7 +1,7 @@
 import { safeHref } from "../../core/document/text-policy.ts";
 import { closestTarget, idOf } from "../common/dom.ts";
 import { linkOpenedBy } from "../common/link-press.ts";
-import { jumpBehavior } from "../common/motion.ts";
+import { jumpBehavior, restartAnimation } from "../common/motion.ts";
 import { closeRowMenus, fitOpenRowMenu } from "./row-menu.ts";
 import { onFileConflictChoice } from "../common/dialog-focus.ts";
 
@@ -77,9 +77,7 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
     const row = rowIn(rowId);
     if (!row) { ports.gone(); return; }
     row.scrollIntoView({ behavior: jumpBehavior(realm), block: "center" });
-    row.classList.remove("just-merged");
-    void row.offsetWidth;
-    row.classList.add("just-merged");
+    restartAnimation(row, "just-merged");
   }
 
   function linkUnder(e: MouseEvent): Element | null {
@@ -95,14 +93,10 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
     ports.setDragging(rowId, movingIds);
     for (const id of movingIds) rowIn(id)?.classList.add("is-dragging");
     const data = (e as DragEvent).dataTransfer;
-    try {
-      if (data) {
-        data.effectAllowed = "move";
-        // why: plain text would be typed into a cell when the drag ends just before the release
-        data.setData(BEAT_DRAG_MIME, rowId);
-      }
-    } catch {
-      return;
+    if (data) {
+      data.effectAllowed = "move";
+      // why: plain text would be typed into a cell when the drag ends just before the release
+      data.setData(BEAT_DRAG_MIME, rowId);
     }
   }
 
@@ -120,14 +114,6 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
     if (closestTarget(realm, e, "#rundown:not(.is-min)")) { ports.stopScroll(); return; }
     const d = e as DragEvent;
     ports.scroll(d.clientX, d.clientY);
-  }
-
-  function dropEffect(e: DragEvent): void {
-    try {
-      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
-    } catch {
-      return;
-    }
   }
 
   mount.rows.addEventListener("dragstart", onDragStart);
@@ -202,7 +188,7 @@ export function mountRowRoutes(mount: RowRoutesMount): RowRoutes {
       const row = closestTarget(realm, e, ".row");
       if (!row || movingIds.includes(idOf(row))) return true;
       e.preventDefault();
-      dropEffect(e);
+      if (e.dataTransfer) e.dataTransfer.dropEffect = "move";
       ports.markDrop(row, e.clientY);
       return true;
     },

@@ -1,4 +1,4 @@
-import { cellLinkPopoverHtml, writerToolbarButtonsHtml } from "../common/editable-cell.ts";
+import { LINK_POPOVER_HTML, writerToolbarButtonsHtml } from "../common/editable-cell.ts";
 
 export function mountFlowTopbar(window: Window): { refresh: () => void; dispose: () => void } {
   const document = window.document;
@@ -49,7 +49,7 @@ export function mountFlowTopbar(window: Window): { refresh: () => void; dispose:
       tools.innerHTML = writerToolbarButtonsHtml();
       tools.querySelectorAll("button").forEach(button => button.classList.add("wr-fmt"));
       bar.prepend(tools);
-      tools.insertAdjacentHTML("beforeend", cellLinkPopoverHtml());
+      tools.insertAdjacentHTML("beforeend", LINK_POPOVER_HTML);
       if (stats) bar.append(stats);
     }
     if (title && mainTitle && title.parentElement !== mainTitle.parentElement) mainTitle.before(title);
