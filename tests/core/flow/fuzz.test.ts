@@ -10,7 +10,7 @@ import { beatOffsets, seededDocument } from "./operation-cases.ts";
 import {
   backspaceAt, beatPos, caretAt, comparePos, deleteForwardAt, enterAt, enterInHeading, flowOf, headingPos, insertBeats,
   joinWithPrevious, lineBreakAt, pasteText, replaceMatch, replaceRange,
-  selectionToOwnBeat, setMarkAcross, startParagraph, typeWithMarks
+  selectionToOwnBeat, setMarkAcross, typeWithMarks
 } from "../../../src/core/flow/flow.ts";
 import type { FlowDoc, FlowOutcome, FlowPorts, FlowPos, FlowRow } from "../../../src/core/flow/flow.ts";
 import { standaloneFlowCommand } from "../../../src/application/commands/flow.ts";
@@ -57,11 +57,11 @@ function content(value: unknown): unknown {
 
 const offsets = (row: FlowRow) => beatOffsets(row, cells);
 
-test("seeded flow: 240 documents × 14 operations preserve structure, outside text and real session undo", t => {
+test("seeded flow: 240 documents × 13 operations preserve structure, outside text and real session undo", t => {
   const started = performance.now();
   let cases = 0;
   for (let seed = 1; seed <= 240; seed++) {
-    for (let operation = 0; operation < 14; operation++) {
+    for (let operation = 0; operation < 13; operation++) {
       try {
         const { doc, pick, ports } = fixture(seed);
         const a = pick(doc.rows.length), b = a + pick(doc.rows.length - a);
@@ -76,13 +76,12 @@ test("seeded flow: 240 documents × 14 operations preserve structure, outside te
         const operations: ((current: FlowDoc) => FlowOutcome)[] = [
           current => replaceRange(current, range, [{ text: "Q\u200b", marks: {} }], ports),
           current => setMarkAcross(current, range, "i", ports),
-          current => startParagraph(current, pos, ports),
           current => enterAt(current, caretAt(pos), ports),
           current => lineBreakAt(current, range, ports),
           current => pasteText(current, range, ["First", "Second"], ports),
           current => selectionToOwnBeat(current, { anchor: pos, head: beatPos(first.id, cellLength(cells(first.audioText))) }, ports),
           current => joinWithPrevious(current, first.id, ports),
-          current => backspaceAt(current, beatPos(first.id, 0), ports, { tick: "delete" }),
+          current => backspaceAt(current, beatPos(first.id, 0), ports),
           current => deleteForwardAt(current, beatPos(first.id, cellLength(cells(first.audioText))), ports),
           current => replaceMatch(current, range, "Q", ports),
           current => insertBeats(current, pos, [{ id: "inserted", audioText: "New", visualText: "Visual" }], ports),
@@ -97,18 +96,18 @@ test("seeded flow: 240 documents × 14 operations preserve structure, outside te
         structural(next);
         if (result && "rows" in result) {
           const rows = new Map(result.rows.map(row => [row.id, row]));
-          if ([0, 1, 4, 5, 10, 13].includes(operation)) {
+          if ([0, 1, 3, 4, 9, 12].includes(operation)) {
             for (let i = 0; i < doc.rows.length; i++) {
               const old = doc.rows[i] as FlowRow;
               if (i < a || i > b) assert.equal(rows.get(old.id)?.audioText, old.audioText, "outside range and id");
             }
             if (rows.has(first.id)) assert.equal(projection(cells(rows.get(first.id)?.audioText)).slice(0, from), projection(cells(first.audioText)).slice(0, from));
-            if (rows.has(last.id) && ![4, 5].includes(operation)) assert.ok(projection(cells(rows.get(last.id)?.audioText)).endsWith(projection(cells(last.audioText)).slice(to)));
+            if (rows.has(last.id) && ![3, 4].includes(operation)) assert.ok(projection(cells(rows.get(last.id)?.audioText)).endsWith(projection(cells(last.audioText)).slice(to)));
           }
-          if ([0, 13].includes(operation)) {
+          if ([0, 12].includes(operation)) {
             const expected = referenceReplacement(doc, range, operation === 0 ? "Q" : "", ports);
             assert.deepEqual(observedFlowContent(next, doc, ports), expected, "independent replacement model");
-          } else if ([1, 10, 12].includes(operation)) {
+          } else if ([1, 9, 11].includes(operation)) {
             assert.deepEqual(next.rows.map(row => row.id), doc.rows.map(row => row.id));
           }
         }

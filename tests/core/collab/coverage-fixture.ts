@@ -245,12 +245,6 @@ export const flowOperationCoverage = [
     ["second Enter removes an empty separator", ["remove"]],
     ["non-beat/missing/no-op", []]
   ]],
-  ["startParagraph", "known", "split,segment-create,scalar", [
-    ["end flags an existing successor; start flags current beat; blank-before reanchors a heading", ["scalar"]],
-    ["new blank before or after", ["segment-create"]],
-    ["middle split", ["split"]],
-    ["derived scene anchor / empty/non-beat/missing guards", []]
-  ]],
   ["lineBreakAt", "known", "text-insert,text-delete,segment-create,remove,heading-remove,scalar", [
     ["collapsed inserts a line break with insertion attributes", ["text-insert"]],
     ["selection replaces observed characters", ["text-delete", "text-insert"]],
@@ -259,12 +253,11 @@ export const flowOperationCoverage = [
     ["selection changes surviving paragraph flags and heading anchors", ["scalar"]],
     ["non-beat/missing row", []]
   ]],
-  ["backspaceAt", "known", "text-delete,join,heading-remove,remove,scalar", [
+  ["backspaceAt", "known", "text-delete,heading-remove,remove,scalar", [
     ["heading start demotes its name or drops an empty header", ["heading-remove"]],
     ["blank current/previous beat removal", ["remove"]],
     ["paragraph flag clear or repair after removal and surviving heading anchor repairs", ["scalar"]],
-    ["tick join option", ["join"]],
-    ["tick delete option removes previous last character", ["text-delete"]],
+    ["at a tick removes the previous beat's last character", ["text-delete"]],
     ["scene boundary / previous visual / offset/first/missing guards", []]
   ]],
   ["deleteForwardAt", "known", "text-delete,remove,scalar", [

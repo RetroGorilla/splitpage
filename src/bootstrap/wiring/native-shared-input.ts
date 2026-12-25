@@ -2022,7 +2022,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
         }
       }
       applyWriterFlow({ anchor: at, head: at }, (doc, ports) => direction === -1
-        ? backspaceAt(doc, at, ports, { tick: "delete" })
+        ? backspaceAt(doc, at, ports)
         : deleteForwardAt(doc, at, ports));
       return;
     }
@@ -2348,7 +2348,7 @@ export function mountNativeSharedInput({ native, session, preparePictures, editA
     if (remove || !emptied && joinDirection(event, heading, true) === 1) {
       const at = headingPos(id, remove ? 0 : previousName.length);
       applyWriterFlow({ anchor: at, head: at }, (current, ports) =>
-        remove ? backspaceAt(current, at, ports, { tick: "delete" }) : deleteForwardAt(current, at, ports));
+        remove ? backspaceAt(current, at, ports) : deleteForwardAt(current, at, ports));
       return;
     }
     const target = { beat: id, cell: "name" } as const;

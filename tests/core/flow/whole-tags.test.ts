@@ -11,7 +11,7 @@ const tag = (name: string) => `<span class="tag-anchor" data-tag-cat="prop" data
 const script = (...texts: string[]): FlowDoc => ({ rows: texts.map((audioText, index) => ({ id: "r" + (index + 1), audioText, visualText: "" })), comments: [] });
 
 test("Backspace at the start of a beat removes the whole tag that ends the beat before it", () => {
-  const edit = edited(backspaceAt(script("Hold the " + tag("red mug"), "Then go."), beatPos("r2", 0), ports, { tick: "delete" }));
+  const edit = edited(backspaceAt(script("Hold the " + tag("red mug"), "Then go."), beatPos("r2", 0), ports));
   assert.deepEqual(edit.rows.map(row => row.audioText), ["Hold the ", "Then go."]);
   assert.deepEqual(edit.selection.head, beatPos("r1", 9));
 });

@@ -58,16 +58,15 @@ test("reference sequences: 60 varied headings retain six successive inserts, whi
   t.diagnostic("360 successive edits and reloads in " + (performance.now() - started).toFixed(0) + " ms; seeds 1..60");
 });
 
-test("reload stability: all 18 flow transformations retain complete documents through the real load path", async t => {
+test("reload stability: all 17 flow transformations retain complete documents through the real load path", async t => {
   const started = performance.now();
   const rt = createFlowLoadRuntime();
   const operations: Record<string, (doc: FlowDoc, range: FlowRange) => FlowOutcome> = {
     replaceRange: (doc, range) => flow.replaceRange(doc, range, [{ text: "Word", marks: { i: true } }], rt.ports),
     setMarkAcross: (doc, range) => flow.setMarkAcross(doc, range, "u", rt.ports),
-    startParagraph: doc => flow.startParagraph(doc, flow.beatPos("a", 2), rt.ports),
     enterAt: doc => flow.enterAt(doc, flow.caretAt(flow.beatPos("a", 2)), rt.ports),
     joinWithPrevious: doc => flow.joinWithPrevious(doc, "b", rt.ports),
-    backspaceAt: doc => flow.backspaceAt(doc, flow.beatPos("b", 0), rt.ports, { tick: "delete" }),
+    backspaceAt: doc => flow.backspaceAt(doc, flow.beatPos("b", 0), rt.ports),
     deleteForwardAt: doc => flow.deleteForwardAt(doc, flow.beatPos("a", 10), rt.ports),
     renameHeading: doc => {
       const name = [" Scene", "Scene ", "  Scene  ", "   ", "\t", "\u00a0", "S", "Room"][Number(doc.rows[0]?.["renameCase"] ?? 0)] as string;
@@ -89,7 +88,7 @@ test("reload stability: all 18 flow transformations retain complete documents th
       return flow.replaceRange(doc, flow.caretAt(flow.beatPos("a", 2)), result.cell, rt.ports);
     }
   };
-  assert.equal(Object.keys(operations).length, 18);
+  assert.equal(Object.keys(operations).length, 17);
   const readers = ["beatPos", "headingPos", "caretAt", "flowOf", "startsParagraph", "comparePos", "orderedRange", "isCollapsed", "withinOneBeat",
     "isPendingHeading", "logicalText", "findInFlow", "stepFrom"];
   assert.deepEqual(Object.keys(flow).filter(name => typeof flow[name as keyof typeof flow] === "function").sort(), Object.keys(operations).concat(readers, ["copyFlowRange", "pasteFlowRange"]).sort());
@@ -167,5 +166,5 @@ test("reload stability: all 18 flow transformations retain complete documents th
       }
     }
   });
-  t.diagnostic("168 operation reloads in " + (performance.now() - started).toFixed(0) + " ms; seeds 1..8");
+  t.diagnostic("160 operation reloads in " + (performance.now() - started).toFixed(0) + " ms; seeds 1..8");
 });

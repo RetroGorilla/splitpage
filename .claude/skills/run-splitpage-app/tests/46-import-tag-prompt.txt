@@ -6,12 +6,6 @@
 # remembered between imports, and declinable: a no leaves the text exactly as
 # it was pasted, including against the anchoring pass that would otherwise
 # get to it a moment later.
-#
-# The choices are built from IMPORT_SCANS (11-import.js), not written into
-# page.html, which is what lets a second kind of tag join the same question.
-# From outside the app's IIFE that list is not reachable, so what this can
-# check is the shape: a labelled group, one data-driven [data-import-scan]
-# box per kind, each with its own hint.
 
 open
 
@@ -22,7 +16,6 @@ sleep 200
 expect document.querySelectorAll('#import-scan-options [data-import-scan]').length == 1
 expect document.querySelector('#import-scan-options [data-import-scan="broll"]').checked
 expect document.getElementById('import-scan-title').textContent.indexOf('look for') !== -1
-# built from the registry, hint and all, rather than hand-written markup
 expect document.querySelectorAll('#import-scan-options .import-scan-hint').length == 1
 expect document.querySelector('#import-scan-options .import-scan-toggle').textContent.indexOf('B-roll') !== -1
 
