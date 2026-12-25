@@ -7,10 +7,8 @@ import { storedImageHtml } from "../../src/core/document/text-policy.ts";
 import { DEFAULT_WPM } from "../../src/core/document/timing.ts";
 import { isDocumentObject, migrateDocument, migrateRows } from "../../src/core/migrate.ts";
 import { T } from "./text/cells.ts";
-import { fakeMigration, jsonCopy, pngDataUrl } from "./migrate-ports.ts";
-
-type Doc = Record<string, unknown>;
-type Item = Record<string, unknown>;
+import { fakeMigration, jsonCopy, list, pngDataUrl, REF_A, REF_B } from "./migrate-ports.ts";
+import type { Doc, Item } from "./migrate-ports.ts";
 
 const MINTED_DOC_ID = "d" + "f".repeat(32);
 
@@ -154,10 +152,6 @@ test("#1049 review: a complete document with markup and matched b-roll never sca
   assert.deepEqual(doc.brollShots.map(b => b.id), ["bs1"]);
   assert.deepEqual(f.ids.minted, []);
 });
-
-function list(doc: Doc, key: string): Item[] {
-  return doc[key] as Item[];
-}
 
 function tagged(cat: string, name: string) {
   return T(name, { tag: "t:" + cat + ":" + name });
@@ -402,9 +396,6 @@ function cutAt(cap: number): string {
 function keptAt(cap: number): string {
   return "n".repeat(cap - 1);
 }
-
-const REF_A = { sha256: "a".repeat(64), width: 4, height: 4, mime: "image/png" };
-const REF_B = { sha256: "b".repeat(64), width: 4, height: 4, mime: "image/png" };
 
 function cappedDocument(f: ReturnType<typeof fakeMigration>, name: (cap: number) => string): Doc {
   return {

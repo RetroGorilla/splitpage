@@ -22,8 +22,8 @@ import { toHtml } from "../../../src/core/text/html.ts";
 import { holdsMedia } from "../../../src/core/text/runs.ts";
 import { maskTokens, newTokens } from "../../../src/test/golden-helpers.mjs";
 import type { ValidatedDocument } from "../../../src/core/document/validated.ts";
-import { migratedThenSet } from "../migrate-ports.ts";
-import { countingIds, jsonCopy, plainTextOf } from "./cells.ts";
+import { jsonCopy, migratedThenSet } from "../migrate-ports.ts";
+import { countingIds, plainTextOf } from "./cells.ts";
 import { storedDecoder } from "./stored.ts";
 
 type Row = { id: string; visualText: string; audioText: string };

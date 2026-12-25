@@ -71,7 +71,3 @@ export function plainTextOf(html: string | null | undefined): string {
     .replace(/&nbsp;/g, " ").replace(/&lt;/g, "<").replace(/&gt;/g, ">").replace(/&quot;/g, "\"").replace(/&amp;/g, "&")
     .trim();
 }
-
-export function jsonCopy<T>(v: T): T {
-  return JSON.parse(JSON.stringify(v)) as T;
-}

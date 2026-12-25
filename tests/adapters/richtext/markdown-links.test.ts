@@ -2,14 +2,10 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { toMarkdown } from "../../../src/core/text/projections.ts";
 import { adapterWith, fakePorts } from "./fakes.ts";
+import { seeded } from "../formats/fixtures/stacked-cells.mjs";
 
 const rt = adapterWith(fakePorts());
 const viaCell = (html: string): string => toMarkdown(rt.decode(html, { onMedia: () => undefined }));
-
-function seeded(seed: number): () => number {
-  let s = seed >>> 0;
-  return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; };
-}
 
 test("markdown: a link with no href writes its text alone, on both paths (#281)", () => {
   for (const [html, md] of [
@@ -61,7 +57,7 @@ function hreflessCase(r: () => number): { html: string; bare: string } {
 }
 
 test("markdown, seeded: a link with no href writes what its contents alone write, on both paths (#281)", () => {
-  const r = seeded(281);
+  const r = seeded(281).next;
   let hrefless = 0;
   for (let i = 0; i < 600; i++) {
     const { html, bare } = hreflessCase(r);

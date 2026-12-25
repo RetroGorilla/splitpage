@@ -1,24 +1,14 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createRichText } from "../../../src/adapters/richtext/richtext.ts";
-import { createImageIngestion } from "../../../src/core/document/media.ts";
-import { deepFreeze } from "../../../src/core/document/freeze.ts";
 import { backspaceAt, beatPos, deleteForwardAt } from "../../../src/core/flow/flow.ts";
-import type { FlowDoc, FlowEdit, FlowOutcome, FlowPorts } from "../../../src/core/flow/flow.ts";
+import type { FlowDoc, FlowPorts } from "../../../src/core/flow/flow.ts";
 import { wholeTags } from "../../../src/core/text/edits.ts";
-import { jsdomParser } from "../../adapters/richtext/jsdom.mjs";
-import { countingIds } from "../migrate-ports.ts";
+import { createFlowLoadRuntime, edited } from "./load.ts";
 
-const rich = createRichText({ DOMParser: jsdomParser(), images: createImageIngestion(() => null), ids: countingIds() });
-const cells = rich.createCellReader(deepFreeze, { media: true });
+const { cells } = createFlowLoadRuntime();
 const ports: FlowPorts = { cells, newId: () => "new", hasVisual: beat => !!beat.visualText };
 const tag = (name: string) => `<span class="tag-anchor" data-tag-cat="prop" data-tag-name="${name}" contenteditable="false">${name}</span>`;
 const script = (...texts: string[]): FlowDoc => ({ rows: texts.map((audioText, index) => ({ id: "r" + (index + 1), audioText, visualText: "" })), comments: [] });
-
-function edited(outcome: FlowOutcome): FlowEdit {
-  assert.ok(outcome && "rows" in outcome, "expected an edit, got " + JSON.stringify(outcome));
-  return outcome;
-}
 
 test("Backspace at the start of a beat removes the whole tag that ends the beat before it", () => {
   const edit = edited(backspaceAt(script("Hold the " + tag("red mug"), "Then go."), beatPos("r2", 0), ports, { tick: "delete" }));

@@ -1,8 +1,5 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { createRichText } from "../../../src/adapters/richtext/richtext.ts";
-import { createImageIngestion } from "../../../src/core/document/media.ts";
-import { deepFreeze } from "../../../src/core/document/freeze.ts";
 import { beatPos, deleteForwardAt, headingPos, joinWithPrevious, replaceRange } from "../../../src/core/flow/flow.ts";
 import { rowSlots } from "../../../src/core/document/gallery.ts";
 import type { FlowDoc, FlowPorts, FlowPos, FlowRange } from "../../../src/core/flow/flow.ts";
@@ -11,13 +8,12 @@ import type { Run } from "../../../src/core/text/runs.ts";
 import { standaloneFlowCommand } from "../../../src/application/commands/flow.ts";
 import { createUndo } from "../../../src/application/editing/undo/undo.ts";
 import { syncCommentAnchors } from "../../../src/core/text/anchors.ts";
-import { jsdomParser } from "../../adapters/richtext/jsdom.mjs";
-import { countingIds, migratedThenSet } from "../migrate-ports.ts";
+import { migratedThenSet } from "../migrate-ports.ts";
 import { harness, runConfined } from "../../application/session-fakes.ts";
 import { observedFlowContent, referenceReplacement } from "./reference.ts";
+import { createFlowLoadRuntime } from "./load.ts";
 
-const rich = createRichText({ DOMParser: jsdomParser(), images: createImageIngestion(() => null), ids: countingIds() });
-const cells = rich.createCellReader(deepFreeze, { media: true });
+const { cells } = createFlowLoadRuntime();
 function ports(): FlowPorts {
   let made = 0;
   return { cells, newId: () => "new" + ++made, hasVisual: row => !!row.visualText || !!row.imageRef };
