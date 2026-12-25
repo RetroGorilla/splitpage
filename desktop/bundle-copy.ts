@@ -147,7 +147,8 @@ function createBundleCopier(options: {
     } catch { return false; }
   }
 
-  async function renameOntoPlaceholder(part: string, target: string, signal: AbortSignal): Promise<"copied" | "taken" | "cancelled" | "failed"> {
+  async function ontoPlaceholder<T>(target: string, signal: AbortSignal,
+    step: (clear: () => Promise<void>) => Promise<T>): Promise<T | "taken" | "cancelled" | "failed"> {
     let out: NodeFsPromises.FileHandle;
     try { out = await openTarget(target); } catch (e) { return (e as NodeJS.ErrnoException).code === "EEXIST" ? "taken" : "failed"; }
     const key = placeKey(target);
@@ -159,6 +160,12 @@ function createBundleCopier(options: {
       const ours = made;
       const clear = async () => { if (await stillPlaceholder(target, ours)) { try { await unlinkFile(target); } catch { } } };
       if (!(await stillPlaceholder(target, ours))) return signal.aborted ? "cancelled" : "taken";
+      return await step(clear);
+    } finally { placeholders.delete(key); }
+  }
+
+  function renameOntoPlaceholder(part: string, target: string, signal: AbortSignal): Promise<"copied" | "taken" | "cancelled" | "failed"> {
+    return ontoPlaceholder(target, signal, async (clear) => {
       let renamed: "copied" | Blocked;
       try { renamed = await guarded(null, signal, async () => { await renameFile(part, target); return "copied" as const; }); } catch {
         await clear();
@@ -166,7 +173,7 @@ function createBundleCopier(options: {
       }
       if (renamed !== "copied") { await clear(); return "cancelled"; }
       return "copied";
-    } finally { placeholders.delete(key); }
+    });
   }
 
   async function publish(part: string, target: string, signal: AbortSignal, published: () => void): Promise<"copied" | "taken" | "cancelled" | "failed"> {
@@ -363,26 +370,16 @@ function createBundleCopier(options: {
     return removed === "removed" || removed === "gone" ? "moved" : removed === "changed" ? "changed" : "kept";
   }
 
-  async function moveOntoPlaceholder(source: string, target: string, signal: AbortSignal, grant: BundleMoveGrant):
+  function moveOntoPlaceholder(source: string, target: string, signal: AbortSignal, grant: BundleMoveGrant):
     Promise<"moved" | "taken" | "failed" | Blocked> {
-    let out: NodeFsPromises.FileHandle;
-    try { out = await openTarget(target); } catch (e) { return (e as NodeJS.ErrnoException).code === "EEXIST" ? "taken" : "failed"; }
-    const key = placeKey(target);
-    placeholders.add(key);
-    try {
-      let made: NodeFs.BigIntStats | null = null;
-      try { made = await out.stat({ bigint: true }); } catch { } finally { try { await out.close(); } catch { } }
-      if (!made) return "failed";
-      const ours = made;
-      const clear = async () => { if (await stillPlaceholder(target, ours)) { try { await unlinkFile(target); } catch { } } };
-      if (!(await stillPlaceholder(target, ours))) return signal.aborted ? "cancelled" : "taken";
+    return ontoPlaceholder(target, signal, async (clear) => {
       let moved: "moved" | Blocked;
       try {
         moved = await guarded({ source, grant }, signal, async () => { await moveFile(source, target); return "moved" as const; });
       } catch (e) { await clear(); return missingFile(e) ? "gone" : "failed"; }
       if (moved !== "moved") await clear();
       return moved;
-    } finally { placeholders.delete(key); }
+    });
   }
 
   async function moveIn(source: string, scriptPath: string, allow: RegExp, onProgress: BundleProgress, signal: AbortSignal,

@@ -332,6 +332,31 @@ test("a move that stops at any step before the delete leaves the original whole,
   }
 });
 
+test("a second move leaves the placeholder of a running one alone, so an empty original is never taken for it", async () => {
+  const s = scratch(0);
+  let release, entered, passed;
+  const held = new Promise((resolve) => { release = resolve; });
+  const renaming = new Promise((resolve) => { entered = resolve; });
+  const nextName = new Promise((resolve) => { passed = resolve; });
+  try {
+    const other = path.join(s.dir, "more", "take one.mp4");
+    fs.mkdirSync(path.dirname(other));
+    fs.writeFileSync(other, "");
+    const copier = createBundleCopier({
+      bundleFiles: { ...bundleFiles, numberedName: (base, n) => { if (n > 1) passed(); return bundleFiles.numberedName(base, n); } },
+      progressEveryMs: 0,
+      moveFile: async (from, to) => { entered(); await held; return fsp.rename(from, to); }
+    });
+    const first = move(copier, s.clip, s.script);
+    await renaming;
+    const second = move(copier, other, s.script);
+    await Promise.race([nextName, second]);
+    release();
+    assert.deepEqual([(await first).name, (await second).name], ["take one.mp4", "take one (2).mp4"]);
+    assert.equal(fs.readdirSync(s.folder).length, 2);
+  } finally { release(); s.done(); }
+});
+
 test("a move refuses a link, a folder, a blocked type and a file that is gone, before anything is written", async () => {
   const s = scratch();
   try {

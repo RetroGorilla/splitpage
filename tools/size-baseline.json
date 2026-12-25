@@ -6,7 +6,7 @@
 
     {"file":"collab-server/relay.ts","function":"startRelay","lines":576},
 
-    {"file":"desktop/bundle-copy.ts","function":"createBundleCopier","lines":441},
+    {"file":"desktop/bundle-copy.ts","function":"createBundleCopier","lines":438},
 
     {"file":"desktop/bundle-jobs.ts","function":"createBundleJobs","lines":425},
 
