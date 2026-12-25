@@ -196,7 +196,6 @@ export function createNativeEditorMedia({ native, session, run, refuse }: Native
     renameThumbnail: (id: string, name: string) => changePackaging({ kind: "renameThumbnail", id, name }),
     setThumbnailNote: (id: string, note: string) => changePackaging({ kind: "thumbnailNote", id, note }),
     setFavourite: (id: string, on: boolean) => changePackaging({ kind: "favourite", id, on }),
-    setLayerMarks: (id: string, person: string, marks: unknown) => changePackaging({ kind: "layerMarks", id, person, marks }),
     saveMarkup: (id: string, person: string, marks: unknown, note: string | null) =>
       changePackaging({ kind: "markup", id, person, ...(marks === null ? {} : { marks }), ...(note === null ? {} : { note }) }),
     addTitle: (text: string) => createPackaging({ kind: "addTitle", text }),

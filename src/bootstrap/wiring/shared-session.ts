@@ -191,10 +191,6 @@ export function bindNativeWriterPaint(root: HTMLElement): NativeWriterPaintBindi
   return activeBackend()?.bindWriterPaint?.(root);
 }
 
-function copyOf(doc: ValidatedDocument): Record<string, unknown> {
-  return JSON.parse(JSON.stringify(doc)) as Record<string, unknown>;
-}
-
 // why: the fault model of plan section 4: one guarded step never stops the rest, and the first error is reported first
 class Faults {
   readonly errors: unknown[] = [];
@@ -268,7 +264,7 @@ async function enterAvailableSession(ports: SharedSwitchPorts, releaseEntries: (
   const releaseCommands = holdSessionCommands(SHARED_SWITCHING);
   let kept: Record<string, unknown>, hydration: ValidatedDocument;
   try {
-    kept = copyOf(current);
+    kept = cloneState(current);
     hydration = ports.migrate({ ...kept, docId: ports.docId() });
   } catch (error) {
     faults.errors.push(error);
@@ -368,7 +364,7 @@ async function enter(ports: SharedSwitchPorts, faults: Faults, prepared: { reado
     if (failedDuringEntry) faults.attempt(() => {
       const snapshot = backend.failedEntry?.();
       if (!snapshot) return;
-      const landed = ports.migrate({ ...copyOf(snapshot), docId: ports.docId() });
+      const landed = ports.migrate({ ...cloneState(snapshot), docId: ports.docId() });
       collectReplacementErrors(faults.errors, () => adoptReplacement(landed, ports.standalone, false, "recover-shared-entry"));
       recovered = true;
       ports.left?.(true);
@@ -442,7 +438,7 @@ function leaveAvailableSession(ports: SharedSwitchPorts, preserveSelection: bool
     resumeIngress = now.backend.stopIngress?.();
     // why: the copy is taken after the bindings settled on restart, and admission stays closed until it has landed
     const current = now.backend.landing();
-    landed = ports.migrate({ ...(current ? copyOf(current) : now.kept), docId: fileDocId ?? ports.docId() });
+    landed = ports.migrate({ ...(current ? cloneState(current) : now.kept), docId: fileDocId ?? ports.docId() });
     if (explicitLeave) {
       // why: leaving erases the copy on this device, so edits the relay never confirmed are then only in this script
       unconfirmed = now.backend.unconfirmedEdits?.() ?? false;

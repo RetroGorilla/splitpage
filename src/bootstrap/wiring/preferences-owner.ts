@@ -17,6 +17,7 @@ import { createViewFlags } from "../../application/preferences/view-flags.ts";
 import type { ViewFlags } from "../../application/preferences/view-flags.ts";
 import { createPrompterState } from "../../application/prompter-state.ts";
 import type { PrompterState } from "../../application/prompter-state.ts";
+import { addListener } from "../../application/listeners.ts";
 
 export const PREF_EVENT = "splitpage:pref";
 
@@ -39,11 +40,7 @@ type PreferenceListener = (change: PreferenceChange, elsewhere: boolean) => void
 const changeListeners: PreferenceListener[] = [];
 
 export function onPreferenceChange(listener: PreferenceListener): () => void {
-  changeListeners.push(listener);
-  return function () {
-    const at = changeListeners.indexOf(listener);
-    if (at !== -1) changeListeners.splice(at, 1);
-  };
+  return addListener(changeListeners, listener);
 }
 
 let announcing = false;

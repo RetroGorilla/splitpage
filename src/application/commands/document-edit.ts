@@ -1,3 +1,4 @@
+import { cloneState } from "../../core/document/clone.ts";
 import type { DocumentShape } from "../../core/document/validated.ts";
 import { changeSet, combined } from "../session/change-set.ts";
 import type { CellChange, ChangeSet } from "../session/change-set.ts";
@@ -17,14 +18,10 @@ export type RewritePlanner = (doc: DocumentView) => readonly CellRewrite[];
 
 export type LiveEdit = (live: DocumentShape) => boolean;
 
-function copied<T>(value: T): T {
-  return value === undefined ? value : JSON.parse(JSON.stringify(value)) as T;
-}
-
 function scratch(doc: DocumentView, changes: ChangeSet): DocumentShape {
   const copy: Record<string, unknown> = Object.assign({}, doc);
-  changes.docFields.forEach(function (key) { copy[key] = copied(doc[key]); });
-  if (changes.cells.length || changes.rowsInserted.length || changes.rowsRemoved.length || changes.rowsMoved) copy["rows"] = copied(doc.rows);
+  changes.docFields.forEach(function (key) { copy[key] = cloneState(doc[key]); });
+  if (changes.cells.length || changes.rowsInserted.length || changes.rowsRemoved.length || changes.rowsMoved) copy["rows"] = cloneState(doc.rows);
   return copy as DocumentShape;
 }
 

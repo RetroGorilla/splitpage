@@ -82,12 +82,6 @@ export const ROW_FIELDS: readonly string[] = Object.freeze(["visualText", "image
 
 export const GALLERY_FIELDS: Readonly<Record<string, boolean>> = Object.freeze({ imageLinks: true, moreImages: true });
 
-export function missingStateFields(s: unknown, fields: readonly StateField[] = STATE_FIELDS): string[] {
-  return fields.filter(function (f) {
-    return f.def && (!s || !(f.key in (s as object)));
-  }).map(function (f) { return f.key; });
-}
-
 // why: a shared script begun in an older version keeps its old number, yet its words are stored exactly as typed;
 // without this a saved copy would be read as an old file and lose what stands in angle brackets
 export function sharedSchema(stored: number): number {
