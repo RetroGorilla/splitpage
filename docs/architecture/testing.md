@@ -607,9 +607,8 @@ into the review record, for example `Mutants caught: 4/6 (1 inconclusive)`.
 An inconclusive mutant is not evidence either way: make a test assert the
 behaviour, or record why it cannot. Each survivor needs
 either a new test or a recorded reason it was accepted. A change that cannot
-alter behavior (an *equivalent* mutant) is a valid reason. The example file
-has two: `href-blocks-data` and `href-allows-vbscript` remove a check that the
-final scheme test makes redundant.
+alter behavior (an *equivalent* mutant) is a valid reason, such as removing a
+check that a later allowlist makes redundant.
 
 ### Collaboration mutants in CI
 
