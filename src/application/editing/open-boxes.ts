@@ -19,6 +19,7 @@ export interface OpenBoxGroup {
   readonly open: () => boolean;
   readonly names: OpenBoxNames;
   readonly commit: () => void;
+  readonly blocksEntry?: () => boolean;
   readonly pending?: () => boolean;
   readonly pause?: () => void;
 }
@@ -34,6 +35,7 @@ export interface OpenBoxesPorts {
 export interface OpenBoxes {
   readonly add: (group: OpenBoxGroup) => () => void;
   readonly open: () => boolean;
+  readonly blocksEntry: () => boolean;
   readonly names: OpenBoxNames;
   readonly shown: () => boolean;
   readonly typed: () => void;
@@ -91,6 +93,7 @@ export function createOpenBoxes(ports: OpenBoxesPorts): OpenBoxes {
       return () => { groups.delete(group); };
     },
     open,
+    blocksEntry: () => [...groups].some(group => group.blocksEntry?.()),
     names: () => [...new Set([...groups].flatMap(group => group.open() ? group.names() : []))],
     shown: () => told,
     typed: () => {
