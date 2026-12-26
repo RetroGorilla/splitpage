@@ -517,7 +517,7 @@ test("synthetic beforeHandleMessage throw resets the connection, preserves multi
     senderDoc.getMap("fixture").set("queued-after-refusal", refusedValue);
     while (senderCloseReason === undefined) await once(events, "change", { signal: t.signal });
     assert.equal(senderCloseReason, "Reset Connection");
-    assert.equal(run.messages.includes("decoder-refused:beforeHandleMessage"), true);
+    await kit.until(() => run.messages.includes("decoder-refused:beforeHandleMessage") || undefined);
 
     assert.equal(siblingClosed, false);
     assert.equal(sibling.isAuthenticated, true);
