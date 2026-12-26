@@ -270,7 +270,13 @@ check("confinedPath refuses nested node_modules", confinedPath(here, "desktop/no
 check("confinedPath refuses the root itself", confinedPath(here, ".") === null);
 
 const pidFile = join(work, "grandchild.pid");
-const spinner = `require("fs").writeFileSync(${JSON.stringify(pidFile)}, String(process.pid)); for (;;) {}`;
+const spinner = `
+  const fs = require("node:fs");
+  const pidFile = ${JSON.stringify(pidFile)};
+  fs.writeFileSync(pidFile + ".tmp", String(process.pid));
+  fs.renameSync(pidFile + ".tmp", pidFile);
+  for (;;) {}
+`;
 const parentSrc = `const { spawn } = require("child_process"); spawn(process.execPath, ["-e", ${JSON.stringify(spinner)}], { stdio: "ignore" }); setInterval(() => {}, 1000);`;
 const parent = spawn(process.execPath, ["-e", parentSrc], { stdio: "ignore", detached: process.platform !== "win32" });
 const deadline = Date.now() + 10000;

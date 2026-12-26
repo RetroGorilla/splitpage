@@ -169,6 +169,11 @@ function disarmCancel() {
   btn.classList.remove("armed");
 }
 
+function scriptChanged() {
+  closeAnnotator();
+  (ports as GalleryPorts).notices.show("The annotations were not saved because the script changed.", "warn");
+}
+
 function done() {
   const pen = ink();
   pen.commitText();
@@ -187,8 +192,7 @@ function done() {
     if (ed !== mine) return;
     pen.setSaving(false);
     if (!(ports as GalleryPorts).ownership.stillOwns(ctx)) {
-      closeAnnotator();
-      (ports as GalleryPorts).notices.show("The annotations were not saved because the script changed.", "warn");
+      scriptChanged();
       return;
     }
     pen.paint();
@@ -312,6 +316,12 @@ export function startAnnotate(given: GalleryPorts): GalleryMount {
         text: s.text, ready: s.ready, at: ed.at, w: s.w, h: s.h } : null;
     }
   }; }, function (withdraw) { withdrawHook = withdraw; });
+  let lastRestore = given.collaboration.snapshot().restoredSequence;
+  const offRestore = given.collaboration.onChange(({ restoredSequence }) => {
+    const restored = restoredSequence !== null && restoredSequence !== lastRestore;
+    lastRestore = restoredSequence;
+    if (restored && mine?.isSaving()) scriptChanged();
+  });
   let disposed = false;
   return {
     openAnnotator: openAnnotator,
@@ -319,6 +329,7 @@ export function startAnnotate(given: GalleryPorts): GalleryMount {
     dispose: function () {
       if (disposed) return;
       disposed = true;
+      offRestore();
       closeAnnotator();
       if (m) {
         m.removeEventListener("click", onClick);

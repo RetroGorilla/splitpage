@@ -26,7 +26,7 @@ import type { PresenceCaretsPorts, PresenceViewPorts, SharedPopoverPorts } from 
 import type { FileCopyReads } from "../../src/application/collaboration/file-copy.ts";
 import { createPresenceState } from "../../src/application/collaboration/presence.ts";
 import type { PresenceClock, PresenceProfile } from "../../src/application/collaboration/presence.ts";
-import { createCollaborationState, IDLE_COLLABORATION_SNAPSHOT } from "../../src/application/collaboration/state.ts";
+import { createCollaborationState } from "../../src/application/collaboration/state.ts";
 import type { SharedScriptCatalogueStorage } from "../../src/application/collaboration/shared-script-catalogue.ts";
 import type { SharedScriptCatalogueEntry } from "../../shared/shared-script.ts";
 import { sharedScriptKey } from "../../shared/shared-script.ts";
@@ -75,8 +75,8 @@ export function recordListeners(targets: readonly EventTarget[], only?: Readonly
   return { added, removed };
 }
 
-export function fakeCollaboration(): Pick<CollaborationReads, "snapshot"> {
-  return { snapshot: () => IDLE_COLLABORATION_SNAPSHOT };
+export function fakeCollaboration(): CollaborationReads {
+  return createCollaborationState();
 }
 
 export function fakeOpenBoxes() {

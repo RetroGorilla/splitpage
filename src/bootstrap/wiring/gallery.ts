@@ -1,5 +1,6 @@
 import type { ActionDefinition } from "../../application/actions.ts";
 import { documentReader as portDocument } from "./ports/document.ts";
+import { collaboration } from "./ports/collaboration.ts";
 import { notices as portNotices } from "./ports/effects.ts";
 import { pictures as portPictures } from "./ports/pictures.ts";
 import { ownership as portOwnership } from "./ports/saving.ts";
@@ -44,6 +45,7 @@ export function mountGalleryFeature(): GalleryMount {
   return gallery.replace(() => {
     const ports: GalleryPorts = {
       document: portDocument,
+      collaboration,
       notices: portNotices,
       pictures: galleryPictures,
       ownership: portOwnership,
