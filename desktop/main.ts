@@ -814,7 +814,8 @@ let updateStatus: DesktopWireUpdateStatus = {
 
 let updateAsset: ReturnType<typeof pickUpdateAsset> = null;
 let updateAssets: Parameters<typeof pickUpdateAsset>[0] = [];
-let updateFile: string | null = null;
+let originalImage: Promise<UpdateRelease.VerifiedInstaller["image"]> | null = null;
+let updateFile: UpdateRelease.VerifiedInstaller | null = null;
 let updateDownloadPromise: Promise<DesktopIpcResult<"splitpage:update-download">> | null = null;
 const UPDATE_CHECK_TIMEOUT_MS = 30_000;
 const UPDATE_DOWNLOAD_IDLE_MS = 60_000;
@@ -841,6 +842,7 @@ function setDownloadState(patch: Partial<DesktopWireUpdateStatus["download"]>) {
 
 async function checkForUpdate() {
   if (SKIP_UPDATE_CHECK) return;
+  originalImage ??= runningAppImage(app.isPackaged, { env: process.env, execPath: process.execPath }, fsp).catch(() => null);
   const current = readAppVersion();
   const apiUrl = updateApiUrl();
   const timeout = new AbortController();
@@ -906,7 +908,7 @@ function downloadUpdate(): Promise<DesktopIpcResult<"splitpage:update-download">
   updateDownloadPromise = (async (): Promise<DesktopIpcResult<"splitpage:update-download">> => {
     const dir = updateDir();
     const running = await runningAppImage(app.isPackaged, { env: process.env, execPath: process.execPath }, fsp).catch(() => null);
-    const kept = await clearUpdates(dir, running, fsp);
+    const kept = await clearUpdates(dir, running?.target ?? null, fsp);
     const target = path.join(dir, kept === asset.name ? "new-" + asset.name : asset.name);
     await fsp.mkdir(dir, { recursive: true });
     if (path.dirname(path.resolve(target)) !== path.resolve(dir)) throw new Error("bad asset name");
@@ -973,7 +975,7 @@ function downloadUpdate(): Promise<DesktopIpcResult<"splitpage:update-download">
         throw new Error("the download does not match the checksum published for it");
       }
 
-      updateFile = target;
+      updateFile = { path: target, digest, image: await originalImage };
       setDownloadState({ state: "ready", error: null, verified: true });
       return { ok: true, state: "ready" };
     } finally {
@@ -997,17 +999,16 @@ function downloadUpdate(): Promise<DesktopIpcResult<"splitpage:update-download">
 }
 
 function startInstallerNow(event: { preventDefault: () => void }, handover: DesktopQuitHandover): DesktopIpcResult<"splitpage:update-install"> {
-  const installer = updateFile;
-  if (!installer) { handover.noInstaller(); return { ok: false, error: "not-downloaded" }; }
+  if (!updateFile) { handover.noInstaller(); return { ok: false, error: "not-downloaded" }; }
   const running = { env: process.env, execPath: process.execPath };
-  return installWhileQuitting(event, { app, shell, dialog, spawn, files: fsp, running, handover }, installer, process.platform);
+  return installWhileQuitting(event, { app, shell, dialog, spawn, files: fsp, running, handover }, updateFile, process.platform);
 }
 
 function runUpdateInstaller(): Promise<DesktopIpcResult<"splitpage:update-install">> {
   if (updateStatus.download.state !== "ready" || !updateFile) {
     return Promise.resolve({ ok: false, error: "not-downloaded" });
   }
-  if (!fs.existsSync(updateFile)) {
+  if (!fs.existsSync(updateFile.path)) {
     setDownloadState({ state: "idle", received: 0, error: null });
     updateFile = null;
     return Promise.resolve({ ok: false, error: "not-downloaded" });

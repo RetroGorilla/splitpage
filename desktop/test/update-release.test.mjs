@@ -39,6 +39,7 @@ const PAYLOAD = Buffer.from("test installer");
 const DIGEST = crypto.createHash("sha256").update(PAYLOAD).digest("hex");
 
 function updateFlow(body, platform = "win32", redirects = {}, options = {}) {
+  const installerName = options.installerName ?? "setup-x64.exe";
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-update-test-"));
   const main = fs.readFileSync(path.join(here, "..", "main.ts"), "utf8");
   const source = stripTypeScriptTypes(main.slice(main.indexOf("function readAppVersion()"), main.indexOf("const videoEmbed: typeof VideoEmbed")));
@@ -107,8 +108,8 @@ function updateFlow(body, platform = "win32", redirects = {}, options = {}) {
       if (redirects[url]) { url = redirects[url]; continue; }
       if (url === API && options.stallCheck) return untilAborted(init?.signal);
       if (url === API) return Response.json(body);
-      if (url.endsWith(body.assets[0].name) || url.startsWith(ASSET_HOST + "installer")) return installerResponse(init);
-      if (url.endsWith("SHA256SUMS.txt") || url.startsWith(ASSET_HOST + "sums")) return new Response((options.checksum ?? DIGEST) + "  " + body.assets[0].name + "\n");
+      if (url.endsWith(installerName) || url.startsWith(ASSET_HOST + "installer")) return installerResponse(init);
+      if (url.endsWith("SHA256SUMS.txt") || url.startsWith(ASSET_HOST + "sums")) return new Response((options.checksum ?? DIGEST) + "  " + installerName + "\n");
       throw new Error("unexpected fetch " + JSON.stringify(url));
     }
     throw new Error("too many redirects");
@@ -426,7 +427,7 @@ test("a cleared installer slot during quit never invokes a native installer", as
   for (const platform of ["win32", "darwin"]) {
     const flow = updateFlow(releaseBody(), platform);
     try {
-      vm.runInContext('updateFile = "installer"; updateStatus.download.state = "ready";', flow.context);
+      vm.runInContext('updateFile = { path: "installer" }; updateStatus.download.state = "ready";', flow.context);
       flow.context.fs = { ...fs, existsSync: () => true };
       const installing = flow.context.runUpdateInstaller();
       vm.runInContext("updateFile = null;", flow.context);
@@ -472,7 +473,7 @@ for (const [failure, options, message] of [
   ["read failure", { readError: true }, /injected read failure/],
   ["checksum mismatch", { checksum: HASH }, /does not match the checksum/]
 ]) test("a " + failure + " leaves the same-named running AppImage intact", async () => {
-  const flow = updateFlow(releaseBody(imageName), "linux", {}, options);
+  const flow = updateFlow(releaseBody(imageName), "linux", {}, { ...options, installerName: imageName });
   try {
     const { updates, image } = runningFromUpdates(flow, imageName);
     fs.chmodSync(image, 0o751);
@@ -489,7 +490,7 @@ for (const [failure, options, message] of [
 });
 
 test("a verified download with the running AppImage's name stays separate until installation", async () => {
-  const flow = updateFlow(releaseBody(imageName), "linux");
+  const flow = updateFlow(releaseBody(imageName), "linux", {}, { installerName: imageName });
   try {
     const { image, updates } = runningFromUpdates(flow, imageName);
     fs.chmodSync(image, 0o751);
@@ -498,7 +499,9 @@ test("a verified download with the running AppImage's name stays separate until 
     await flow.context.checkForUpdate();
     assert.equal((await flow.context.downloadUpdate()).ok, true);
     assert.equal(flow.context.status().download.verified, true);
-    const staged = vm.runInContext("updateFile", flow.context);
+    const { path: staged, image: original, digest } = vm.runInContext("updateFile", flow.context);
+    assert.equal(original.target, fs.realpathSync(image));
+    assert.equal(digest, DIGEST);
     assert.equal(path.dirname(staged), updates);
     assert.notEqual(staged, image);
     assert.deepEqual(fs.readFileSync(staged), PAYLOAD);
@@ -512,7 +515,7 @@ test("an installer macOS cannot open is reported before the app quits", async ()
   const flow = updateFlow(releaseBody(), "darwin");
   const steps = [];
   try {
-    vm.runInContext('updateFile = "Splitpage.AppImage"; updateStatus.download.state = "ready";', flow.context);
+    vm.runInContext('updateFile = { path: "Splitpage.AppImage" }; updateStatus.download.state = "ready";', flow.context);
     flow.context.fs = { ...fs, existsSync: () => true };
     flow.context.shell = { openPath: async () => "no application is set to open it" };
     flow.context.dialog = { showErrorBox: (title, detail) => steps.push(detail) };
@@ -548,6 +551,33 @@ test("an installer that cannot start answers could-not-run and raises nothing la
 
 test("a program that does start is left running and reported as started", () => {
   startDetached((_file, args, options) => spawn(process.execPath, ["-e", ""], options), "ignored");
+});
+
+test("Linux hands the installer the verified digest and the original AppImage identity at quit", async () => {
+  const installerName = "Splitpage-9.9.9.AppImage";
+  const body = releaseBody();
+  body.assets[0] = { ...asset(installerName, undefined, PAYLOAD.length), digest: "sha256:" + DIGEST };
+  const flow = updateFlow(body, "linux", {}, { installerName });
+  try {
+    const { image, updates } = runningFromUpdates(flow, "Splitpage.AppImage");
+    const original = fs.statSync(image, { bigint: true });
+    await flow.context.checkForUpdate();
+    assert.equal((await flow.context.downloadUpdate()).ok, true);
+    const download = path.join(updates, installerName);
+    fs.truncateSync(download);
+    fs.renameSync(image, path.join(flow.dir, "previous"));
+    fs.writeFileSync(image, "manual");
+    let handed;
+    flow.context.installWhileQuitting = (_event, _deps, update) => { handed = update; return { ok: true }; };
+    const installing = flow.context.runUpdateInstaller();
+    flow.finishQuit();
+    assert.equal((await installing).ok, true);
+    assert.equal(handed.path, download);
+    assert.equal(handed.digest, DIGEST);
+    assert.equal(handed.image.target, fs.realpathSync(image));
+    assert.equal(handed.image.stat.ino, original.ino);
+    assert.notEqual(handed.image.stat.ino, fs.statSync(image, { bigint: true }).ino);
+  } finally { flow.cleanup(); }
 });
 
 test("a valid repository release downloads and launches its verified installer after quit", async () => {

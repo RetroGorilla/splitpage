@@ -186,9 +186,11 @@ function openWhileQuitting(event: { preventDefault: () => void }, { app, shell, 
 
 const REPORT_WAIT_MS = 60000;
 
+type InstallerPipe = { on: (event: "data", listener: (chunk: unknown) => void) => unknown; destroy: () => void };
 type InstallerChild = {
   pid?: number | undefined;
-  stderr?: { on: (event: "data", listener: (chunk: unknown) => void) => unknown; destroy: () => void } | null;
+  stdout?: InstallerPipe | null;
+  stderr?: InstallerPipe | null;
   kill: (signal: "SIGKILL") => unknown;
   on: {
     (event: "error", listener: (error: Error) => void): unknown;
@@ -206,7 +208,7 @@ type InstallerStart = {
     showMessageBox: (options: { type: "error"; buttons: string[]; title: string; message: string; detail: string; signal: AbortSignal }) => Promise<unknown>;
   };
   handover: QuitHandover;
-  spawn: (file: string, args: readonly string[], options: { detached: boolean; stdio: "ignore" | ["ignore", "ignore", "pipe"]; windowsHide?: boolean }) => InstallerChild;
+  spawn: (file: string, args: readonly string[], options: { detached: boolean; stdio: "ignore" | ["ignore", "pipe", "pipe"]; windowsHide?: boolean }) => InstallerChild;
   files: AppImageFiles;
   running: RunningProgram;
 };
@@ -226,14 +228,29 @@ function reportThenQuit({ app, dialog, handover }: InstallerStart, message: stri
 }
 
 // why: another AppImage's variables are inherited by what it starts, so this program must be inside the mount they name
-async function runningAppImage(packaged: boolean, { env, execPath }: RunningProgram, files: AppImageFiles): Promise<string> {
+async function runningAppImage(packaged: boolean, { env, execPath }: RunningProgram, files: AppImageFiles) {
   const image = env.APPIMAGE, mount = env.APPDIR;
   const unusable = "Splitpage was not started from an AppImage that it can replace.";
   if (!packaged || !image || !mount || !path.isAbsolute(image) || !path.isAbsolute(mount)) throw new Error(unusable);
   const target = await files.realpath(image);
   const inside = path.relative(await files.realpath(mount), await files.realpath(execPath));
-  if (inside.split(path.sep)[0] === ".." || path.isAbsolute(inside) || !(await files.stat(target)).isFile()) throw new Error(unusable);
-  return target;
+  if (inside.split(path.sep)[0] === ".." || path.isAbsolute(inside)) throw new Error(unusable);
+  const stat = await files.stat(target, { bigint: true });
+  if (!stat.isFile()) throw new Error(unusable);
+  return { target, stat };
+}
+
+type AppImage = Awaited<ReturnType<typeof runningAppImage>>;
+export type VerifiedInstaller = { path: string; digest: string; image: AppImage | null };
+
+class UnsafeReplacement extends Error {}
+
+function checkDestination(original: AppImage | null, current: AppImage) {
+  if (!original || original.target !== current.target || original.stat.dev !== current.stat.dev
+    || original.stat.ino !== current.stat.ino || original.stat.size !== current.stat.size
+    || original.stat.mtimeNs !== current.stat.mtimeNs || original.stat.ctimeNs !== current.stat.ctimeNs) {
+    throw new UnsafeReplacement("The AppImage has changed. Open the installed copy to check for updates again.");
+  }
 }
 
 // why: an older version started the AppImage in the download folder, and clearing that must not remove it
@@ -254,19 +271,21 @@ const TOOL_END_WAIT_MS = 2000;
 const tooSlow = () => new Error("Copying it took too long.");
 
 // why: Electron's exit waits for a file call still stuck in Node's thread pool, so slow work runs in a program to kill
-function runTool({ spawn }: InstallerStart, file: string, args: readonly string[], limit: number): Promise<void> {
+function runTool({ spawn }: InstallerStart, file: string, args: readonly string[], limit: number): Promise<string> {
   return new Promise((resolve, reject) => {
     if (limit <= 0) return reject(tooSlow());
-    const child = spawn(file, args, { detached: false, stdio: ["ignore", "ignore", "pipe"] });
+    const child = spawn(file, args, { detached: false, stdio: ["ignore", "pipe", "pipe"] });
+    let output = "";
     let said = "";
     let late = false;
     let unkillable: ReturnType<typeof setTimeout> | undefined;
     const done = (error?: Error) => {
       clearTimeout(timer);
       clearTimeout(unkillable);
+      child.stdout?.destroy();
       child.stderr?.destroy();
       child.unref();
-      if (error) reject(error); else resolve();
+      if (error) reject(error); else resolve(output);
     };
     const timer = setTimeout(() => {
       late = true;
@@ -274,6 +293,7 @@ function runTool({ spawn }: InstallerStart, file: string, args: readonly string[
       // why: a program stuck on a dead drive may not end even when killed, and that must not hold the quit either
       unkillable = setTimeout(() => done(tooSlow()), TOOL_END_WAIT_MS);
     }, limit);
+    child.stdout?.on("data", (chunk) => { output = (output + String(chunk)).slice(0, 64); });
     child.stderr?.on("data", (chunk) => { said = (said + String(chunk)).slice(-500); });
     child.on("error", done);
     child.on("close", (code) => done(late ? tooSlow() : code === 0 ? undefined : new Error(said.trim() || file + " failed")));
@@ -281,22 +301,29 @@ function runTool({ spawn }: InstallerStart, file: string, args: readonly string[
 }
 
 // why: the running AppImage is mounted and is the user's working copy, so only a rename of a finished file touches it
-async function replaceAppImage(source: string, deps: InstallerStart): Promise<string> {
+async function replaceAppImage(update: VerifiedInstaller, deps: InstallerStart): Promise<string> {
   const { app, running, files } = deps;
   const deadline = Date.now() + REPLACE_WAIT_MS;
   const tool = (file: string, args: readonly string[]) => runTool(deps, file, args, deadline - Date.now());
   // why: the checks below run in this process, so a drive that has stopped answering is met by a program first
   if (running.env.APPIMAGE) await tool("/bin/sh", ["-c", 'test -e "$0" || :', running.env.APPIMAGE]);
-  const target = await runningAppImage(app.isPackaged, running, files);
-  const { mode } = await files.stat(target);
+  const current = await runningAppImage(app.isPackaged, running, files);
+  checkDestination(update.image, current);
+  const { target } = current;
+  const mode = Number(current.stat.mode);
   const ours = path.join(path.dirname(target), "." + path.basename(target) + ".update-");
   const temporary = ours + process.pid;
   try {
     // why: a logout during an earlier copy leaves a file as large as the update, under that process's number
     await tool("/bin/sh", ["-c", 'exec /bin/rm -f -- "$0"*', ours]).catch(() => {});
     // why: excl refuses a link or folder waiting at that name, so nothing is written through it
-    await tool("/bin/dd", ["if=" + source, "of=" + temporary, "bs=4M", "conv=excl,fsync", "status=none"]);
+    await tool("/bin/dd", ["if=" + update.path, "of=" + temporary, "bs=4M", "conv=excl,fsync", "status=none"]);
+    const digest = await tool("/bin/sha256sum", ["--zero", "--", temporary]).catch((error: Error) => {
+      throw new UnsafeReplacement("Could not verify the update. " + error.message);
+    });
+    if (digest !== update.digest) throw new UnsafeReplacement("The update does not match the release. Download it again.");
     await tool("/bin/chmod", [((mode & 0o777) | 0o100).toString(8), temporary]);
+    checkDestination(update.image, await runningAppImage(app.isPackaged, running, files));
     if (Date.now() >= deadline) throw tooSlow();
     // why: not timed, since quitting while a rename is still stuck would leave this process without its lock
     await files.rename(temporary, target);
@@ -316,8 +343,9 @@ function startAppImage({ spawn }: InstallerStart, image: string, args: readonly 
   }).catch((error: unknown) => (error as Error).message);
 }
 
-function installWhileQuitting(event: { preventDefault: () => void }, deps: InstallerStart, installer: string, platform: string):
+function installWhileQuitting(event: { preventDefault: () => void }, deps: InstallerStart, update: VerifiedInstaller, platform: string):
   { ok: true } | { ok: false; error: "could-not-run"; message: string } {
+  const installer = update.path;
   if (platform === "win32") {
     try {
       startDetached(deps.spawn, installer);
@@ -329,7 +357,7 @@ function installWhileQuitting(event: { preventDefault: () => void }, deps: Insta
     }
   } else if (platform === "linux") {
     event.preventDefault();
-    void replaceAppImage(installer, deps).then(async (image) => {
+    void replaceAppImage(update, deps).then(async (image) => {
       const passed = deps.handover.files();
       const failure = await startAppImage(deps, image, passed);
       if (failure) return reportThenQuit(deps, "Could not start the update", failure + "\n\nThe update is installed at:\n" + image);
@@ -337,6 +365,7 @@ function installWhileQuitting(event: { preventDefault: () => void }, deps: Insta
       // why: the new copy quits if it finds the lock taken, and the quit may be ignored until will-quit has returned
       setImmediate(() => { deps.app.releaseSingleInstanceLock(); deps.app.quit(); });
     }, async (error: unknown) => {
+      if (error instanceof UnsafeReplacement) return reportThenQuit(deps, "Could not install the update", error.message);
       // why: the user may move the download themselves, and an AppImage has to be executable to be started
       await runTool(deps, "/bin/chmod", ["755", installer], TOOL_END_WAIT_MS).catch(() => {});
       reportThenQuit(deps, "Could not install the update", "The new version could not be put in place: "

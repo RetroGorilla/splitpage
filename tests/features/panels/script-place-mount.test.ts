@@ -7,7 +7,7 @@ function setup() {
   const h = viewHarness();
   const frames = new Map<number, FrameRequestCallback>();
   let serial = 0;
-  h.window.requestAnimationFrame = (run) => { frames.set(++serial, run); return serial; };
+  h.window.requestAnimationFrame = (run: FrameRequestCallback) => { frames.set(++serial, run); return serial; };
   h.window.cancelAnimationFrame = (id) => { frames.delete(id); };
   Object.defineProperty(h.window, "scrollY", { value: 200 });
   h.window.scrollBy = h.log("scroll");
@@ -65,6 +65,28 @@ test("script place: a held place can be put back at once and names the beat it k
   h.shift();
   assert.equal(owner.putScriptPlace(), h.el("rows").firstElementChild);
   assert.deepEqual(h.calls, [{ name: "scroll", args: [0, 20] }]);
+  owner.dispose();
+  h.window.close();
+});
+
+test("script place: remeasure the line on each frame and fall back to the cell fraction without a line", () => {
+  const h = setup();
+  const owner = h.mount();
+  const el = h.el("rows").firstElementChild;
+  assert.ok(el);
+  let y: number | null = 15;
+  owner.holdScriptPlace({ el, y: 50, frac: 0.5, measureY: () => y });
+  assert.equal(owner.putScriptPlace(), el);
+  y = 55;
+  h.advance();
+  y = null;
+  h.shift();
+  h.advance();
+  assert.deepEqual(h.calls, [
+    { name: "scroll", args: [0, -35] },
+    { name: "scroll", args: [0, 5] },
+    { name: "scroll", args: [0, 20] }
+  ]);
   owner.dispose();
   h.window.close();
 });

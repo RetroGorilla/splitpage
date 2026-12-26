@@ -35,6 +35,11 @@ const everyPosition = [...groups.keys()];
 const added = [...groups, ["a group nobody has timed", () => {}]];
 for (const windows of [false, true]) {
   assert.deepEqual([...shardPositions(groups, null, windows)], everyPosition);
+  const hookFree = Array.from({ length: 7 }, (_, index) => [...shardPositions(groups, { index: index + 1, total: 7 }, windows, true)]);
+  for (const positions of hookFree) {
+    assert.ok(positions.some(i => groups[i][2]?.hookFree && (windows || !groups[i][2].windowsOnly)), "each hook-free shard needs a runnable group");
+  }
+  assert.deepEqual(hookFree.flat().sort((a, b) => a - b), everyPosition);
   for (const [list, total] of [[groups, smokeCount], [added, smokeCount], [groups, 2], [groups, 3], [groups, 7]]) {
     const shards = Array.from({ length: total }, (_, index) => [...shardPositions(list, { index: index + 1, total }, windows)]);
     assert.ok(shards.every((positions) => positions.length > 0));
@@ -42,6 +47,13 @@ for (const windows of [false, true]) {
   }
 }
 for (const bad of ["0/3", "4/3", "1", "", undefined]) assert.throws(() => parseShard(bad));
+const emptyShard = groups.length + 1;
+const emptySmoke = spawnSync(process.execPath, [
+  join(REPO, "desktop/test/smoke.mjs"), "--exe", "never-launched.exe", "--hook-free", "--shard", `${emptyShard}/${emptyShard}`
+], { encoding: "utf8" });
+assert.equal(emptySmoke.status, 1, emptySmoke.stdout + emptySmoke.stderr);
+assert.match(emptySmoke.stdout, /NOTHING RAN/);
+assert.doesNotMatch(emptySmoke.stdout, /ALL PASS/);
 assert.equal(smoke.if, "needs.changes.outputs.desktop == 'true' && needs.changes.outputs.tested != 'true'");
 assert.equal(changes.outputs.desktop, "${{ steps.classify.outputs.desktop }}");
 assert.equal(checks.steps.find((s) => s.run === "node tools/build-preload.mjs && node tools/check-preload.mjs").if, undefined);

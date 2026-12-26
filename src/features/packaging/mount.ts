@@ -10,7 +10,6 @@ import { createPackagingTitles } from "./titles.ts";
 import { element } from "./parts.ts";
 import type { PackagingContext, PackagingDrag } from "./parts.ts";
 import type { PackagingMount, PackagingPorts } from "./ports.ts";
-import type { Operations } from "../../application/session/operation.ts";
 import type { ImageRef } from "../../core/document/ports.ts";
 
 const FULL = "A script holds up to " + MAX_THUMBNAILS + " thumbnails. Remove one to add another.";
@@ -36,6 +35,7 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
   let drag: PackagingDrag | null = null;
   let drawn: { raw: unknown; duration: number } | null = null;
   let disposed = false;
+  let lastRestore = ports.collaboration.snapshot().restoredSequence;
   let arrivedUnseen = false;
   const requested = new Set<string>();
 
@@ -112,23 +112,33 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
     if (room <= 0) { notice(FULL); return; }
     const take = images.slice(0, room);
     const owner = ports.ownership.capture();
+    const restoredAt = lastRestore;
+    function canAdd(): boolean {
+      if (!ports.ownership.stillOwns(owner)) { notice(LATE); return false; }
+      if (lastRestore !== restoredAt) {
+        notice("The shared script was restored, so we stopped adding pictures.");
+        return false;
+      }
+      return true;
+    }
     let chain: Promise<boolean> = Promise.resolve(true);
     take.forEach(function (file) {
-      chain = chain.then(function (going) { return going && !disposed ? addOne(file, owner) : false; });
+      chain = chain.then(function (going) { return going && !disposed && canAdd() ? addOne(file, canAdd) : false; });
     });
     if (images.length > room) notice(FULL);
   }
 
-  async function addOne(file: File, owner: ReturnType<Operations["capture"]>): Promise<boolean> {
-    let dataUrl: string;
-    try { dataUrl = await ports.compress(file, 1280, 0.78); } catch { notice(UNREADABLE); return true; }
-    if (!ports.ownership.stillOwns(owner)) { notice(LATE); return false; }
+  async function addOne(file: File, canAdd: () => boolean): Promise<boolean> {
+    let dataUrl: string | null;
+    try { dataUrl = await ports.compress(file, 1280, 0.78); } catch { dataUrl = null; }
+    if (!canAdd()) return false;
+    if (dataUrl === null) { notice(UNREADABLE); return true; }
     const ref = ports.pictures.internDataUrl(dataUrl);
     if (!ref) { notice(UNREADABLE); return true; }
     let stored: ImageRef | null;
     try { stored = await ports.pictures.store(ref); } catch { stored = null; }
+    if (!canAdd()) return false;
     if (!stored) { notice(UNSTORED); return false; }
-    if (!ports.ownership.stillOwns(owner)) { notice(LATE); return false; }
     if ((packaging()?.thumbnails.length ?? 0) >= MAX_THUMBNAILS) { notice(FULL); return false; }
     return ports.writers.addThumbnail(stored, baseName(file.name));
   }
@@ -194,7 +204,11 @@ export function startPackaging(ports: PackagingPorts): PackagingMount {
     drawn = null;
     refresh();
   });
-  const offRestore = ports.collaboration.onChange(function () { markup?.checkRestore(); });
+  const offRestore = ports.collaboration.onChange(function (snapshot) {
+    // why: dismissing the restore banner clears its sequence but must not revive a pending batch.
+    if (!snapshot.active || snapshot.restoredSequence !== null) lastRestore = snapshot.restoredSequence;
+    markup?.checkRestore();
+  });
   const offArrived = ports.pictures.onArrived(showArrived);
   document.addEventListener("paste", onPaste);
 

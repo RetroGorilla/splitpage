@@ -143,6 +143,50 @@ test("a picture that finishes loading after the script changed is not added", as
   assert.deepEqual(s.f.notices.shown.map((n) => n.message), ["The picture finished loading after the script changed, so it was not added."]);
 });
 
+for (const stage of ["queued", "compressing", "failed compression", "storing"] as const) {
+  test(`a shared restore stops the whole picture batch (first file: ${stage})`, async (t) => {
+    const s = setup(t, null);
+    s.f.collaboration.enter();
+    const { compress, pictures } = s.f.ports;
+    const store = pictures.store;
+    t.mock.method(s.f.ports, "compress", async (...args: Parameters<typeof compress>) => {
+      const data = await compress(...args);
+      if (stage === "compressing" || stage === "failed compression") s.f.restore(7, null);
+      if (stage === "failed compression") throw new Error("decode failed");
+      return data;
+    });
+    t.mock.method(pictures, "store", async (...args: Parameters<typeof store>) => {
+      const stored = await store(...args);
+      if (stage === "storing") {
+        s.f.restore(7, null);
+        s.f.collaboration.dismissRestore();
+      }
+      return stored;
+    });
+    const input = s.q<HTMLInputElement>(".pk-file");
+    Object.defineProperty(input, "files", { configurable: true, value: [s.file("one.png"), s.file("two.png")] });
+    s.fire(input, "change");
+    if (stage === "queued") s.f.restore(7, null);
+    await settle();
+    assert.deepEqual(s.f.compressed.map((c) => c[0]), stage === "queued" ? [] : ["one.png"]);
+    assert.equal(s.f.pictures.persisted.length, stage === "storing" ? 1 : 0);
+    assert.deepEqual(s.f.written, []);
+    assert.equal(s.f.packaging(), undefined);
+    assert.deepEqual(s.f.notices.shown.map((n) => n.message), ["The shared script was restored, so we stopped adding pictures."]);
+  });
+}
+
+test("dismissing an earlier restore while a new picture is queued lets the new batch finish", async (t) => {
+  const s = setup(t, null);
+  s.f.collaboration.enter();
+  s.f.restore(7, null);
+  s.fire(s.q(".pk-board"), "drop", { dataTransfer: s.transfer([s.file("new.png")]) });
+  s.f.collaboration.dismissRestore();
+  await settle();
+  assert.deepEqual(s.f.packaging()?.thumbnails.map((thumb) => thumb.name), ["new"]);
+  assert.deepEqual(s.f.notices.shown, []);
+});
+
 test("a picture that could not be stored is not added, says so, and the rest of the batch stops", async (t) => {
   const s = setup(t, null);
   t.mock.method(s.f.ports.pictures, "store", () => Promise.resolve(null));
@@ -614,7 +658,7 @@ test("markup Done writes nothing once the document it was opened on is no longer
   assert.deepEqual(s.f.notices.shown.map((n) => n.message), ["The script was replaced while you were marking it up, so your marks weren’t saved."]);
 });
 
-function undownloaded(t: TestContext, shared = true) {
+function undownloaded(t: TestContext, shared = true, lookup?: Promise<string[]>) {
   win.document.body.replaceChildren();
   const f = fakePackagingPorts(win, sample());
   if (shared) f.collaboration.enter();
@@ -623,7 +667,7 @@ function undownloaded(t: TestContext, shared = true) {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const mounted = startPackaging({ ...f.ports, pictures: { ...f.ports.pictures,
     urlFor: (sha: string) => (arrived.has(sha) ? "blob:" + sha : null),
-    ensureBytes: (shas: readonly string[]) => Promise.resolve(shas.filter((sha) => !arrived.has(sha))),
+    ensureBytes: (shas: readonly string[]) => lookup ?? Promise.resolve(shas.filter((sha) => !arrived.has(sha))),
     onArrived: (listener: () => void) => { listeners.add(listener); return () => { listeners.delete(listener); }; } } });
   const host = win.document.createElement("section");
   win.document.body.append(host);
@@ -662,23 +706,51 @@ test("markup on a shared picture that is still downloading waits for it and then
   assert.equal(s.src(), null, "another picture's arrival is not this one");
   s.arrive();
   assert.equal(s.src(), "blob:" + "b".repeat(64));
-  assert.equal(s.note().readOnly, false);
   assert.equal(s.listeners.size, before, "the wait ends once the picture is here");
   t.mock.timers.tick(60_000);
   assert.equal(s.modal().hidden, false);
   assert.deepEqual(s.messages(), []);
+  assert.equal(s.note().readOnly, true, "the image could still fail to load");
+  s.q(".pk-markup .annotate-img").dispatchEvent(new win.Event("load"));
+  assert.equal(s.note().readOnly, false);
+  assert.equal(s.done().disabled, false);
 });
 
-test("markup gives up on a shared picture that never downloads", async (t) => {
-  const s = undownloaded(t);
+test("markup keeps the note read-only from a slow lookup until the download times out", async (t) => {
+  const lookup = Promise.withResolvers<string[]>();
+  const s = undownloaded(t, true, lookup.promise);
   const before = s.listeners.size;
   await s.open();
+  assert.equal(s.note().readOnly, true, "the initial lookup is still pending");
+  lookup.resolve([picture("b").sha256]);
+  await s.flush();
   t.mock.timers.tick(29_999);
   assert.equal(s.modal().hidden, false);
+  assert.equal(s.note().readOnly, true);
   t.mock.timers.tick(1);
   assert.equal(s.modal().hidden, true);
   assert.deepEqual(s.messages(), [UNAVAILABLE]);
   assert.equal(s.listeners.size, before);
+  assert.deepEqual(s.f.written, []);
+});
+
+test("markup protects the note when a local image fails and allows editing after a successful retry", async (t) => {
+  const s = setup(t);
+  s.tile("K1").querySelector<HTMLButtonElement>('[data-act="markup"]')?.click();
+  await settle();
+  const note = s.q<HTMLTextAreaElement>(".pk-markup-note");
+  assert.equal(note.readOnly, true);
+  s.fire(s.q(".pk-markup .annotate-img"), "error");
+  assert.equal(s.q(".pk-markup").hidden, true);
+  assert.equal(note.readOnly, true);
+  assert.deepEqual(s.f.written, []);
+  assert.equal(s.f.notices.shown[0]?.message, "This thumbnail’s picture couldn’t be opened for marking up.");
+  const reopened = await openMarkup(s, t, "K1");
+  assert.equal(reopened.value, "Wide shot");
+  assert.equal(reopened.readOnly, false);
+  typeInto(s, reopened, "Frame this closer");
+  s.q('.pk-markup [data-aact="done"]').click();
+  assert.equal(noteOf(s), "Frame this closer");
 });
 
 test("markup does not wait for a picture that nothing can download", async (t) => {
