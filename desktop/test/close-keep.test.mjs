@@ -212,7 +212,7 @@ test("a window close that a quit overtook stays off when that quit is called off
   assert.deepEqual([w.asked, w.closed, w.window.closeKeepingDrafts], [[], [], false]);
 });
 
-function quittingApp(install = () => {}) {
+function quittingApp(install = () => {}, dependencies = {}) {
   const app = new EventEmitter();
   app.releaseSingleInstanceLock = () => {};
   const state = { quits: 0, exited: false, stopped: 0, installs: 0, markedClean: 0 };
@@ -240,11 +240,52 @@ function quittingApp(install = () => {}) {
     startInstallerNow(event, handover) { state.installs++; return install(app, event, handover) ?? { ok: true }; },
     draftStore: () => ({ markCleanExit() { state.markedClean++; } }),
     prompterShare: () => null, voiceHelper: () => ({ stopAll() { state.stopped++; } }),
-    spawn(file, args, options) { waiters.push({ file, args, options }); return { on() {}, unref() {} }; }
+    spawn(file, args, options) { waiters.push({ file, args, options }); return { on() {}, unref() {} }; },
+    ...dependencies
   });
   closes.registerQuitHandlers();
   return { app, state, waiters, quitToInstall: closes.quitToInstall, onSecondInstance: closes.onSecondInstance };
 }
+
+function quittingWithUnsavedTab(...answers) {
+  const tab = { id: "dirty", windowId: "window", source: { kind: "blank" }, dirty: true };
+  const window = { tabIds: [tab.id], win: { isDestroyed: () => false } };
+  return quittingApp(undefined, {
+    tabs: new Map([[tab.id, tab]]), windowsById: new Map([[tab.windowId, window]]), liveWindows: () => [window],
+    tabHasFile: () => false, tabIsUnsaved: tab => tab.dirty,
+    consumeTestDialogAnswer: () => answers.shift(), draftsDiscardForUserDecision() {}
+  });
+}
+
+test("Stay cancels the install immediately and an ordinary quit leaves the installer alone", async () => {
+  const { app, state, quitToInstall } = quittingWithUnsavedTab("cancel", "confirm");
+  let cancelled = 0;
+  const { result } = heldTimers(() => quitToInstall(() => { cancelled++; }));
+  assert.deepEqual(await Promise.race([result, new Promise(resolve => setImmediate(resolve, "pending"))]),
+    { ok: false, error: "quit-cancelled" });
+  assert.deepEqual([cancelled, state.exited, state.installs], [1, false, 0]);
+
+  const quitting = new Promise(resolve => app.once("will-quit", resolve));
+  app.quit();
+  await quitting;
+  assert.deepEqual([cancelled, state.exited, state.installs], [1, true, 0]);
+});
+
+test("overlapping install requests settle together on Stay and an immediate retry installs once", async () => {
+  const { state, quitToInstall } = quittingWithUnsavedTab("cancel", "confirm");
+  let cancelled = 0;
+  const install = () => quitToInstall(() => { cancelled++; });
+  const { waits, result } = heldTimers(() => Promise.all([install(), install()]));
+  const cancellation = { ok: false, error: "quit-cancelled" };
+  assert.deepEqual(await Promise.race([result, new Promise(resolve => setImmediate(resolve, "pending"))]),
+    [cancellation, cancellation]);
+  assert.deepEqual([cancelled, state.exited, state.installs], [2, false, 0]);
+
+  const retry = install();
+  for (const timer of waits) timer.fire();
+  assert.deepEqual(await retry, { ok: true, quitting: true });
+  assert.deepEqual([cancelled, state.exited, state.installs], [2, true, 1]);
+});
 
 function heldTimers(run) {
   const real = globalThis.setTimeout;
