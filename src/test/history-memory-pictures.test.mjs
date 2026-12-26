@@ -13,6 +13,7 @@ import { createBlobStore, createIdbBlobBackend, createMemoryBlobBackend } from "
 import { inlineStateImages } from "../adapters/storage/02c-blobs.ts";
 import { createHistoryBackends } from "../adapters/storage/history-backends.ts";
 import { createHistoryOwner } from "../application/recovery/history.ts";
+import { warnOfImport } from "../features/settings/import-warnings.ts";
 import { createHistoryStore, projectHistoryBucket } from "../../shared/history-store.ts";
 import { createHistoryBackendProbe, createIdbHistoryTestBackend } from "../adapters/storage/history-backend-testing.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
@@ -171,11 +172,43 @@ test("versions imported while the picture storage would not open keep their pict
   assert.equal((await readAfterReload(t, "imported01")).visualImage, url);
   assert.equal((await readAfterReload(t, "older001", { older: true })).visualImage, url);
   assert.deepEqual([first.blobs.failed, again.blobs.failed], [[], []], "no picture is reported as lost");
+  assert.equal(again.blobs.stored, 1);
+  assert.equal(warnOfImport({ show() {} }, again), null);
 
   const later = openPage(t);
   const repeated = await later.owner.importHistoryBundle(exportedFile(picture));
   assert.deepEqual([repeated.added, repeated.older, repeated.skipped], [0, 0, 2]);
   assert.equal((await later.owner.listDocHistory(docId)).entries.length, 1);
+});
+
+for (const older of [false, true]) test(`a retry still warns about a missing picture in a skipped ${older ? "Older" : "document"} version`, async (t) => {
+  browserStorage(t);
+  const picture = padded(3000);
+  const file = exportedFile(picture);
+  if (older) file.docs = [];
+  else file.older = [];
+  const where = older ? { older: true, id: "older001" } : { docId, id: "imported01" };
+  const page = openPage(t, { picturesOpen: false, probe: createHistoryBackendProbe() });
+  await page.storage.controls.forceBackend("idb");
+  page.storage.controls.setCapOverride(1500);
+  const first = await page.owner.importHistoryBundle(file);
+  assert.deepEqual([first.added + first.older, first.blobs.failed], [1, [picture.sha256]]);
+  await page.close();
+
+  const blocked = openPage(t, { picturesOpen: false });
+  const retry = await blocked.owner.importHistoryBundle(file);
+  assert.deepEqual([retry.skipped, retry.blobs.stored, retry.blobs.failed], [1, 0, [picture.sha256]]);
+  assert.match(warnOfImport({ show() {} }, retry), /1 image .*could not be imported/);
+  await blocked.close();
+
+  const working = openPage(t);
+  const { stateJson } = await working.owner.getHistorySnapshot(where);
+  assert.deepEqual(await working.pictures.ensureBytes(refsIn(JSON.parse(stateJson))), [picture.sha256]);
+  const recovered = await working.owner.importHistoryBundle(file);
+  assert.deepEqual([recovered.skipped, recovered.blobs.stored, recovered.blobs.failed], [1, 1, []]);
+  assert.equal(warnOfImport({ show() {} }, recovered), null);
+  await working.close();
+  assert.equal((await readAfterReload(t, where.id, where)).imageRef.sha256, picture.sha256);
 });
 
 test("versions imported with working picture storage name their pictures", async (t) => {
@@ -365,6 +398,25 @@ test("after the Older retry a picture already stored inside a version is not rep
   assert.ok((await row("older001")).visualImage);
   assert.equal((await row("older002")).visualImage, undefined);
   assert.deepEqual(result.blobs.failed, [large.sha256]);
+});
+
+test("a mixed Older import reports the picture named by the stored version even when the bundle changed", async (t) => {
+  browserStorage(t);
+  const large = padded(3000), small = padded(300);
+  const page = openPage(t, { picturesOpen: false, probe: createHistoryBackendProbe() });
+  await page.storage.controls.forceBackend("idb");
+  page.storage.controls.setCapOverride(1500);
+  const file = exportedFile(large);
+  file.docs = [];
+  assert.deepEqual((await page.owner.importHistoryBundle(file)).blobs.failed, [large.sha256]);
+  await page.close();
+
+  const next = openPage(t, { picturesOpen: false });
+  const retry = await next.owner.importHistoryBundle(olderPair({ picture: small, text: "Changed" }, { picture: large, text: "New" }));
+  assert.deepEqual([retry.older, retry.skipped, retry.blobs.stored, retry.blobs.failed], [1, 1, 1, [large.sha256]]);
+  const read = async (id) => (await next.owner.getHistorySnapshot({ older: true, id })).stateJson;
+  assert.equal(await read("older001"), file.older[0].stateJson);
+  assert.equal(JSON.parse(await read("older002")).rows[0].visualImage, "data:image/png;base64," + file.blobs[large.sha256].b64);
 });
 
 test("versions already in history take no room from the pictures of the ones still to come", async (t) => {
