@@ -65,8 +65,7 @@ function createCloseQuit({
   let sessionWritesFrozen = false;
   let sessionEnding = false;
   const closeConfirmedWindows = new WeakSet<BrowserWindow>();
-  let installOnQuit = false;
-  let installQuitWatcher: ((value: DesktopWireInstall) => void) | null = null;
+  const installRequests: { resolve: (value: DesktopWireInstall) => void; onCancelled: () => void }[] = [];
   let installQuitWatchdog: ReturnType<typeof createQuitWatchdog> | null = null;
 
   const TEST_CLOSE_STAT_DELAY_MS = TEST_MODE ? Number(process.env.SPLITPAGE_TEST_CLOSE_STAT_DELAY_MS) || 0 : 0;
@@ -322,22 +321,26 @@ function createCloseQuit({
     if (w) requestCloseTabs(w.tabIds.filter((id) => id !== keptId), "Close tabs");
   }
 
+  function takeInstallRequests() {
+    installQuitWatchdog?.stop();
+    installQuitWatchdog = null;
+    return installRequests.splice(0);
+  }
+
+  function cancelInstall() {
+    for (const request of takeInstallRequests()) {
+      request.resolve({ ok: false, error: "quit-cancelled" });
+      request.onCancelled();
+    }
+  }
+
   function quitToInstall(onCancelled: () => void) {
-    installOnQuit = true;
     return new Promise<DesktopWireInstall>((resolve) => {
-      let settled = false;
-      const done = (value: DesktopWireInstall) => { if (!settled) { settled = true; resolve(value); } };
-      installQuitWatcher = done;
+      installRequests.push({ resolve, onCancelled });
+      if (installRequests.length > 1) return;
       app.quit();
-      if (installQuitWatchdog) installQuitWatchdog.stop();
-      installQuitWatchdog = createQuitWatchdog(3000, () => quitFiles.checking() || holdingForCopies || quitFiles.waiting(), () => {
-        installQuitWatchdog = null;
-        if (settled) return;
-        installOnQuit = false;
-        installQuitWatcher = null;
-        onCancelled();
-        done({ ok: false, error: "quit-cancelled" });
-      });
+      if (installRequests.length) installQuitWatchdog = createQuitWatchdog(3000,
+        () => quitFiles.checking() || holdingForCopies || quitFiles.waiting(), cancelInstall);
     });
   }
 
@@ -358,6 +361,7 @@ function createCloseQuit({
         copiesForced = false;
         quitConfirmed = false;
         sessionWritesFrozen = false;
+        cancelInstall();
       };
       const confirmQuit = (quitting: (string | undefined)[]) => {
         settleDraftsForClose(quitting, true, "quit-without-saving");
@@ -371,12 +375,12 @@ function createCloseQuit({
       }
 
       event.preventDefault();
-      const check = quitFiles.startCheck(() => !sessionEnding && !installOnQuit);
+      const check = quitFiles.startCheck(() => !sessionEnding && !installRequests.length);
       askBeforeClosing(allTabsInOrder, "Quit", parentOf, () => !sessionEnding && check.wanted()).then(({ answer, tabIds: quitting }) => {
         if (!check.end()) { copiesForced = false; return; }
-        if (installQuitWatchdog) installQuitWatchdog.restart();
         if (sessionEnding) return;
         if (answer !== "discard") { stayOpen(); return; }
+        installQuitWatchdog?.restart();
         confirmQuit(quitting);
         app.quit();
       });
@@ -388,15 +392,11 @@ function createCloseQuit({
 
     app.on("will-quit", (event) => {
       if (quitFiles.hold(event)) return;
-      quitFiles.relaunch(installOnQuit);
-      if (installOnQuit) {
-        installOnQuit = false;
+      const requests = takeInstallRequests();
+      quitFiles.relaunch(requests.length > 0);
+      if (requests.length) {
         const started = startInstallerNow(event, quitFiles.handover);
-        if (installQuitWatchdog) { installQuitWatchdog.stop(); installQuitWatchdog = null; }
-        if (installQuitWatcher) {
-          installQuitWatcher(started.ok ? { ok: true, quitting: true } : started);
-          installQuitWatcher = null;
-        }
+        for (const request of requests) request.resolve(started.ok ? { ok: true, quitting: true } : started);
       }
       cleanUpForQuit();
     });
