@@ -207,7 +207,7 @@ jobs:
           retention-days: 30
 
   tests:
-    name: Tests (${{ matrix.shard }}/18)
+    name: Tests (${{ matrix.shard }}/21)
     needs: changes
     if: needs.changes.outputs.root_due == 'true'
     runs-on: ${{ contains(github.event.pull_request.labels.*.name, 'ci-github') && 'ubuntu-latest' || vars.CI_RUNNER || 'ubuntu-latest' }}
@@ -217,16 +217,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11, 12, 13, 14, 15, 16, 17, 18, 19, 20, 21]
     steps:
       - uses: actions/checkout@v7
 
       - uses: ./.github/actions/root-test-setup
         with:
-          shard: ${{ matrix.shard }}/18
+          shard: ${{ matrix.shard }}/21
 
       - name: Unit, desktop and tool test shard
-        run: npm run test:all -- --shard "${{ matrix.shard }}/18"
+        run: npm run test:all -- --shard "${{ matrix.shard }}/21"
 
   gate:
     needs: [changes, checks, browser-suites, tests, desktop-smoke, relay-container-smoke]
@@ -320,7 +320,7 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           ROOT_TESTS: ${{ needs.changes.outputs.root_due }}
-          ROOT_SHARDS: '18'
+          ROOT_SHARDS: '21'
           SMOKE_DUE: ${{ needs.desktop-smoke.result != 'skipped' }}
           SMOKE_SHARDS: '4'
 
