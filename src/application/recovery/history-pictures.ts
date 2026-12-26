@@ -1,17 +1,43 @@
 import type { HistoryOwnerPorts, HistoryImportResult, HistoryResolvedBackend, HistorySnapshotRead } from "./history-ports.ts";
 import { sha256Bytes } from "../../core/document/ids.ts";
+import { decodeImageDataUrl } from "../../core/document/media.ts";
 import { normalizeDocId } from "../../../shared/doc-id-policy.ts";
 import { HISTORY_OLDER_KEY, HISTORY_PER_DOC, historyUtf8Length } from "../../../shared/history-policy.ts";
-import { imageDims, isSha256Hex, refsIn, sniffImageMime } from "../../../shared/blob-policy.ts";
+import { imageDims, isSha256Hex, normalizeImageRef, refsIn, sniffImageMime } from "../../../shared/blob-policy.ts";
 
 type HistoryPicturePorts = Pick<HistoryOwnerPorts, "pictures" | "inlinePictures" | "decodeBase64" | "logger" | "yield">;
 
 const HISTORY_BLOB_HINT_RE = /imageRef|imageValue|data-blob/;
 const HISTORY_BASE64_RE = /^(?:[A-Za-z0-9+/]{4})*(?:[A-Za-z0-9+/]{2}==|[A-Za-z0-9+/]{3}=)?$/;
 
-export function historyRefsInJson(stateJson: unknown): string[] {
+function hasInlineConflictPicture(comment: Record<string, unknown>) {
+  if (comment.kind !== "conflict" || comment.field !== "visualImage" || typeof comment.body !== "string") return false;
+  const ref = normalizeImageRef(comment.imageValue);
+  if (!ref) return false;
+  const url = /^<img src="([^"]+)" class="comment-img">$/.exec(comment.body)?.[1];
+  if (!url?.startsWith("data:" + ref.mime + ";base64,")) return false;
+  const decoded = decodeImageDataUrl(url)?.ref;
+  return decoded?.sha256 === ref.sha256 && decoded.mime === ref.mime && decoded.width === ref.width && decoded.height === ref.height;
+}
+
+function historyRefsInJson(stateJson: unknown, scope: "all" | "external"): string[] {
   if (typeof stateJson !== "string" || !HISTORY_BLOB_HINT_RE.test(stateJson)) return [];
-  try { return refsIn(JSON.parse(stateJson)) as string[]; } catch (e) { return []; }
+  let state;
+  try { state = JSON.parse(stateJson) as { comments?: (Record<string, unknown> | null)[] } | null; } catch (e) { return []; }
+  if (scope === "external" && Array.isArray(state?.comments)) {
+    // why: another occurrence of the same hash may still need the store, so exclude only this use on the parsed copy
+    for (const comment of state.comments) {
+      if (comment && hasInlineConflictPicture(comment)) delete comment.imageValue;
+    }
+  }
+  return refsIn(state);
+}
+
+export function historyExportRefs(stateJson: string | undefined, counted: Record<string, boolean>) {
+  // why: a stored copy can repair an earlier import on another device, even when this version also has it inline
+  const fresh = historyRefsInJson(stateJson, "all").filter(sha => !counted[sha]);
+  const required = new Set(fresh.length && stateJson?.includes("imageValue") ? historyRefsInJson(stateJson, "external") : fresh);
+  return { fresh, required };
 }
 
 export function historyImportKept(existing: readonly { atMs: number; id: string }[], fresh: readonly HistorySnapshotRead[]) {
@@ -50,7 +76,7 @@ export function createHistoryPictures(ports: HistoryPicturePorts) {
     function scan(list: unknown) {
       (Array.isArray(list) ? list : []).forEach(function (s) {
         if (!s || typeof s !== "object") return;
-        historyRefsInJson(s.stateJson).forEach(function (sha) { refs[sha] = true; });
+        historyRefsInJson(s.stateJson, "all").forEach(function (sha) { refs[sha] = true; });
       });
     }
     (Array.isArray(docs) ? docs : []).forEach(function (d) {
@@ -147,7 +173,7 @@ export function createHistoryPictures(ports: HistoryPicturePorts) {
       const key = bucket + "/" + version.meta.id;
       prepared.add(key);
       waiting -= pending?.get(key) || 0;
-      const refs = historyRefsInJson(version.stateJson);
+      const refs = historyRefsInJson(version.stateJson, "all");
       const held = { stateJson: version.stateJson, refs: refs };
       return keep(backend, held).then(function (failed) {
         refs.forEach(function (sha) { if (failed.indexOf(sha) === -1) taken.add(sha); });
@@ -161,7 +187,7 @@ export function createHistoryPictures(ports: HistoryPicturePorts) {
 
     function named(backend: HistoryResolvedBackend, written: { stateJson: string; failed: string[] }) {
       if (!backend.persistent || !written.failed.length) return;
-      historyRefsInJson(written.stateJson).forEach(function (sha) { if (written.failed.indexOf(sha) !== -1) onlyNamed.add(sha); });
+      historyRefsInJson(written.stateJson, "external").forEach(function (sha) { if (written.failed.indexOf(sha) !== -1) onlyNamed.add(sha); });
     }
 
     function checkStored(bucket: string, version: HistorySnapshotRead) {
@@ -174,11 +200,11 @@ export function createHistoryPictures(ports: HistoryPicturePorts) {
       for (const { bucket, version } of toCheck) {
         if (!unresolved.size) break;
         // why: the same id may already hold an inline picture, even when the bundle still names it by reference
-        const held = await backend.get(bucket, version.meta.id).catch(function (error) {
+        const refs = await backend.get(bucket, version.meta.id).then(held => historyRefsInJson(held?.stateJson, "external"), error => {
           ports.logger.warn("Import app data: could not check a stored version", error);
-          return version;
+          return historyRefsInJson(version.stateJson, "all");
         });
-        for (const sha of historyRefsInJson(held?.stateJson)) {
+        for (const sha of refs) {
           if (unresolved.delete(sha)) onlyNamed.add(sha);
         }
       }
