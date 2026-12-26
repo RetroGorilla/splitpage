@@ -1,4 +1,5 @@
 import assert from "node:assert/strict";
+import crypto from "node:crypto";
 import { test } from "node:test";
 import fs from "node:fs";
 import os from "node:os";
@@ -378,13 +379,15 @@ const TOOLS = {
     }
   },
   "/bin/dd": (args) => fs.copyFileSync(given(args, "if"), given(args, "of"), fs.constants.COPYFILE_EXCL),
+  "/bin/sha256sum": (args) => crypto.createHash("sha256").update(fs.readFileSync(args.at(-1))).digest("hex"),
   "/bin/chmod": ([mode, at]) => fs.chmodSync(at, parseInt(mode, 8)),
   "/bin/rm": ([, , at]) => fs.rmSync(at, { force: true })
 };
 
 function toolChild(run, args, { stuck = false } = {}) {
   const child = Object.assign(new EventEmitter(), {
-    pid: 2, stderr: Object.assign(new EventEmitter(), { destroy() {} }), signals: [], unref() {},
+    pid: 2, stdout: Object.assign(new EventEmitter(), { destroy() {} }),
+    stderr: Object.assign(new EventEmitter(), { destroy() {} }), signals: [], unref() {},
     kill(signal) {
       child.signals.push(signal);
       if (!stuck) setImmediate(() => child.emit("close", null));
@@ -394,7 +397,9 @@ function toolChild(run, args, { stuck = false } = {}) {
   setImmediate(() => {
     let done;
     try { done = run(args); } catch (error) { child.stderr.emit("data", error.message); child.emit("close", 1); return; }
-    if (done !== "running") child.emit("close", 0);
+    if (done === "running") return;
+    if (done) child.stdout.emit("data", done + "  file\0");
+    child.emit("close", 0);
   });
   return child;
 }
@@ -405,6 +410,11 @@ function startingInstaller(platform, { spawn: start, tools = {}, stuck, files = 
   const layout = platform === "linux" ? appImageLayout() : null;
   if (layout) arrange(layout);
   const downloaded = installer ?? layout?.download ?? "Splitpage.AppImage";
+  const update = {
+    path: downloaded,
+    digest: layout && fs.existsSync(downloaded) ? TOOLS["/bin/sha256sum"]([downloaded]) : null,
+    image: layout && { target: fs.realpathSync(layout.image), stat: fs.statSync(layout.image, { bigint: true }) }
+  };
   let child;
   const system = {
     spawn(file, args, options) {
@@ -433,7 +443,7 @@ function startingInstaller(platform, { spawn: start, tools = {}, stuck, files = 
   };
   const flow = quittingApp((app, event, handover) => {
     app.releaseSingleInstanceLock = () => { lock.held = false; calls.push(["release"]); };
-    return installWhileQuitting(event, { ...system, app, handover }, downloaded, platform);
+    return installWhileQuitting(event, { ...system, app, handover }, update, platform);
   });
   flow.app.isPackaged = true;
   flow.app.relaunch = (options) => relaunches.push(options);
@@ -582,6 +592,50 @@ test("a Linux update replaces the AppImage and starts it there, keeping the lock
   assert.equal(flow.boxes.length, 0);
 });
 
+for (const [what, change, tools] of [
+  ["the download was truncated", (layout) => fs.truncateSync(layout.download, 0)],
+  ["the download changed without changing size", (layout) => fs.writeFileSync(layout.download, "bad")],
+  ["the finished copy differs from the download", () => {}, { "/bin/dd": (args) => fs.writeFileSync(given(args, "of"), "bad") }]
+]) {
+  test("a Linux update keeps the working AppImage when " + what, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const flow = startingInstaller("linux", { tools });
+    change(flow.layout);
+    await flow.quitToInstall(() => {});
+    await flow.startedOrReported();
+    onlyTheImage(flow, "old");
+    assert.deepEqual(spawns(flow), []);
+    assert.match(flow.boxes[0].detail, /download.*again/i);
+    assert.doesNotMatch(flow.boxes[0].detail, /move it yourself/i);
+    assert.ok(!flow.ran.some(({ file }) => file === "/bin/chmod"));
+    flow.boxes[0].answer.resolve({ response: 0 });
+    await until(() => flow.state.exited);
+  });
+}
+
+for (const when of ["before installation", "during the copy", "in place"]) {
+  test("a Linux update preserves a manual AppImage upgrade made " + when, async (t) => {
+    t.mock.timers.enable({ apis: ["setTimeout"] });
+    const upgrade = () => {
+      if (when !== "in place") fs.renameSync(flow.layout.image, path.join(flow.layout.mount, "previous"));
+      fs.writeFileSync(flow.layout.image, "v10");
+      if (when === "in place") fs.utimesSync(flow.layout.image, 1, 1);
+    };
+    const flow = startingInstaller("linux", { tools: {
+      "/bin/dd": (args) => { TOOLS["/bin/dd"](args); if (when === "during the copy") upgrade(); }
+    } });
+    if (when !== "during the copy") upgrade();
+    await flow.quitToInstall(() => {});
+    await flow.startedOrReported();
+    onlyTheImage(flow, "v10");
+    assert.deepEqual(spawns(flow), []);
+    assert.match(flow.boxes[0].detail, /AppImage.*changed/i);
+    assert.doesNotMatch(flow.boxes[0].detail, /move it yourself/i);
+    flow.boxes[0].answer.resolve({ response: 0 });
+    await until(() => flow.state.exited);
+  });
+}
+
 test("a symlink to the AppImage survives, and the file it points to is replaced", async (t) => {
   let link;
   const flow = startingInstaller("linux", {
@@ -683,6 +737,28 @@ test("a copy that does not finish is killed at the limit, and nothing is renamed
   assert.match(flow.boxes[0].detail, /took too long/);
   onlyTheImage(flow, "old");
   assert.deepEqual(spawns(flow), []);
+  flow.boxes[0].answer.resolve({ response: 0 });
+  await until(() => flow.state.exited);
+});
+
+test("checking the finished AppImage gets only the time left after copying", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout", "Date"] });
+  const flow = startingInstaller("linux", { tools: {
+    "/bin/dd": (args) => { TOOLS["/bin/dd"](args); t.mock.timers.tick(90000); },
+    "/bin/sha256sum": () => "running"
+  } });
+  await flow.quitToInstall(() => {});
+  const check = () => flow.ran.find(({ file }) => file === "/bin/sha256sum");
+  await until(check);
+  t.mock.timers.tick(29999);
+  assert.deepEqual(check().child.signals, []);
+  t.mock.timers.tick(1);
+  assert.deepEqual(check().child.signals, ["SIGKILL"]);
+  await flow.startedOrReported();
+  onlyTheImage(flow, "old");
+  assert.deepEqual(spawns(flow), []);
+  assert.match(flow.boxes[0].detail, /took too long/);
+  assert.doesNotMatch(flow.boxes[0].detail, /move it yourself/i);
   flow.boxes[0].answer.resolve({ response: 0 });
   await until(() => flow.state.exited);
 });
@@ -822,7 +898,7 @@ const handover = { onSecondStart() {}, files: () => [], started() {}, noInstalle
 require(update).installWhileQuitting({ preventDefault() {} }, {
   app, dialog, handover, shell: {}, files: fs.promises, spawn: require("node:child_process").spawn,
   running: { env: { APPIMAGE: image, APPDIR: mount }, execPath }
-}, source, "linux");
+}, { path: source, image: { target: fs.realpathSync(image), stat: fs.statSync(image, { bigint: true }) } }, "linux");
 `;
 
 test("a process whose copy hangs still exits after the report", realTools, async () => {

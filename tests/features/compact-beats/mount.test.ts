@@ -6,7 +6,8 @@ import { createPreferences } from "../../../src/application/preferences/preferen
 import { compactBeatsActions } from "../../../src/features/compact-beats/actions.ts";
 import { createCompactBeats } from "../../../src/features/compact-beats/compact-beats.ts";
 import type { CompactBeatsMount } from "../../../src/features/compact-beats/compact-beats.ts";
-import type { CompactBeatsPorts, ScriptLine } from "../../../src/features/compact-beats/ports.ts";
+import type { CompactBeatsPorts } from "../../../src/features/compact-beats/ports.ts";
+import type { ScriptPlace } from "../../../src/features/common/keep-place.ts";
 import { fakePreferenceChanges, fakeScreen } from "../fakes.ts";
 
 const KEY = "splitpage-compact-beats";
@@ -24,7 +25,7 @@ function setup(stored: Record<string, string> = {}, working = true) {
       if (name) notices.emit({ name, value, elsewhere: false });
     }
   });
-  const held: { line: ScriptLine | null; compact: boolean }[] = [];
+  const held: { line: ScriptPlace | null; compact: boolean }[] = [];
   const slides: [boolean, boolean, number][] = [];
   const root = document.getElementById("root") as HTMLElement;
   const compact = (): boolean => root.classList.contains("is-compact-beats");
@@ -86,16 +87,31 @@ test("the place is held before the beats change height: at the caret when it is 
   let top = 300;
   cell.getBoundingClientRect = () => ({ top, bottom: top + 100, height: 100 } as DOMRect);
   owner.toggle();
-  assert.deepEqual(h.held, [{ line: null, compact: false }]);
+  assert.deepEqual([...h.held], [{ line: null, compact: false }]);
   const real = h.document.createRange.bind(h.document);
   h.document.createRange = () => Object.assign(real(), { getBoundingClientRect: () => ({ top: top + 40, bottom: top + 60, height: 20 } as DOMRect) });
   cell.focus();
   h.document.getSelection()?.collapse(cell.firstChild, 3);
   owner.toggle();
-  assert.deepEqual(h.held[1], { line: { el: cell, y: 350, frac: 0.5 }, compact: true });
+  const measureY = h.held[1]?.line?.measureY;
+  assert.ok(measureY);
+  assert.deepEqual(h.held[1], { line: { el: cell, y: 350, frac: 0.5, measureY }, compact: true });
+  assert.equal(measureY(), 350);
   top = 5000;
+  assert.equal(measureY(), 5050);
   owner.toggle();
   assert.equal(h.held[2]?.line, null);
+});
+
+test("a focused cell without a selection keeps its midpoint", () => {
+  const h = setup();
+  const owner = createCompactBeats(h.document, h.ports);
+  const cell = h.document.querySelector(".cell-editable") as HTMLElement;
+  cell.getBoundingClientRect = () => ({ top: 300, bottom: 400, height: 100 } as DOMRect);
+  cell.focus();
+  h.document.getSelection()?.removeAllRanges();
+  owner.toggle();
+  assert.deepEqual(h.held, [{ line: { el: cell, y: 350, frac: 0.5 }, compact: false }]);
 });
 
 test("disposal stops following the setting", () => {

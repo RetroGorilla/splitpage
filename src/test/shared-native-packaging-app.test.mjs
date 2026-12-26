@@ -135,6 +135,21 @@ test("a standalone thumbnail whose picture could not be stored is not added, and
   assert.equal(documentReader.current().packaging?.thumbnails?.length ?? 0, 0);
 });
 
+test("a co-writer typing during picture storage keeps the edit and the thumbnail on both copies", async t => {
+  await enter(t);
+  fakeImageDecoder(t);
+  t.mock.method(pictures, "isDurable", () => true);
+  const writing = Promise.withResolvers();
+  const persist = t.mock.method(pictures, "persist", () => writing.promise);
+  addFile("Harbour.png");
+  await until(() => persist.mock.calls.length > 0);
+  assert.equal(hook.nativePeer.type("r1", 0, "Peer ").kind, "written");
+  await until(() => hook.read().app.rows[0].audioText === "Peer Hello");
+  writing.resolve([]);
+  await until(() => both(p => p?.thumbnails[0]?.name).every(name => name === "Harbour"));
+  assert.deepEqual(Object.values(hook.read()).map(copy => copy.rows[0].audioText), ["Peer Hello", "Peer Hello"]);
+});
+
 test("a shared thumbnail whose picture could not be stored is not written to either copy", async t => {
   const show = await enter(t);
   fakeImageDecoder(t);
