@@ -2,14 +2,19 @@ import "./_legacy-solo.mjs";
 import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import { encodeSnapshotV2, snapshot } from "yjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
+import { sanitizeHtml } from "../bootstrap/richtext.ts";
 import { adoptReplacement, currentDocument, sharedRecoverySession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { getEditorName } from "../bootstrap/wiring/preferences-owner.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { leaveRunningSharedSession, nativeEditorRecords, nativePresenceCarets } from "../bootstrap/wiring/shared-session.ts";
 import { enterNativeShared, nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 import { nativeGalleryOf } from "../adapters/collab/native/values.ts";
+import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
+import { prepareNativeHistoryRestore } from "../adapters/collab/native/restore.ts";
+import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { pictures } from "../bootstrap/wiring/ports/pictures.ts";
 import { cellEditing } from "../bootstrap/wiring/editor-owners.ts";
 import { setBeatLength } from "../features/rows/read-time.ts";
@@ -329,6 +334,55 @@ function galleryAction(t, route) {
     openGalleryOverlay("r1", 0);
     find('[data-gact="retry-thumb"]').click();
   } };
+}
+
+for (const banner of ["dismissed", "visible"]) {
+  test(`a shared restore cancels the pending annotation with the banner ${banner} and permits a fresh one`, async t => {
+    const { row, act } = galleryAction(t, "annotation");
+    const { native, fixture } = await enterWithNative(t, [{ ...row, status: "todo" }]);
+    const collaboration = collaborationState();
+    collaboration.enter();
+    t.after(() => collaboration.leave());
+    const marker = encodeSnapshotV2(snapshot(native.ydoc));
+    const status = { kind: "beat", id: row.id, field: "status" };
+    assert.equal(native.commands.setField(status, "shot").kind, "written");
+    const beat = () => currentDocument().rows[0];
+    await until(() => beat().status === "shot");
+    const messages = [];
+    for (const method of ["show", "showAction"]) t.mock.method(notices, method, message => messages.push(message));
+    t.mock.method(pictures, "isDurable", () => true);
+    const pending = Promise.withResolvers(), fresh = Promise.withResolvers();
+    const persist = t.mock.method(pictures, "persist", () => pending.promise);
+    await act();
+    await until(() => persist.mock.callCount() === 1);
+    const { update } = prepareNativeHistoryRestore(native.encodeState(), marker);
+    assert.ok(update);
+    assert.equal(applyNativePeerUpdate(native, update), true);
+    native.clearUndoAfterRestore(() => collaboration.noteRestore(9));
+    await until(() => beat().status === "todo" && collaboration.snapshot().restoredSequence === 9);
+    if (banner === "dismissed") collaboration.dismissRestore();
+    pending.resolve([]);
+    await settle();
+    assert.equal(beat().imageAnnotation, undefined);
+    assert.equal(beat().imageRef.sha256, row.imageRef.sha256);
+    assert.equal(find("#annotate-modal").hidden, true);
+    assert.deepEqual(messages, ["The annotations were not saved because the script changed."]);
+    const peer = openNativeSession({ kind: "state", state: native.encodeState() }, { actor: "Peer", sanitize: sanitizeHtml });
+    t.after(peer.close);
+    assert.equal(peer.document().rows[0].imageAnnotation, undefined);
+    persist.mock.mockImplementation(() => fresh.promise);
+    await act();
+    await until(() => persist.mock.callCount() === 2);
+    assert.equal(peer.commands.setField(status, "shot").kind, "written");
+    assert.equal(applyNativePeerUpdate(native, peer.encodeState()), true);
+    await until(() => beat().status === "shot");
+    collaboration.setLocalPending(true);
+    fresh.resolve([]);
+    await until(() => beat().imageAnnotation?.marks.length === 1);
+    assert.equal(beat().status, "shot");
+    assert.equal(messages.at(-1), "Picture annotated");
+    assert.deepEqual(fixture.errors, []);
+  });
 }
 
 for (const route of ["annotation", "thumbnail"]) {
