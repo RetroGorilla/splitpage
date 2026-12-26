@@ -2,6 +2,7 @@ import type { UndoEntry } from "../../application/editing/undo/history.ts";
 import type { Undo } from "../../application/editing/undo/undo.ts";
 import type { ActionRegistry } from "../../application/actions.ts";
 import type { CellEditing } from "../../application/editing/cell-editing.ts";
+import type { CollaborationReads } from "../../application/collaboration/state.ts";
 import type { UndoControl, UndoHold } from "../../application/editing/undo-control.ts";
 import type { NoticePort } from "../../application/effects/ports.ts";
 import type { DesktopPresence } from "../../application/desktop-presence.ts";
@@ -24,6 +25,7 @@ interface GalleryPictureStore extends Pick<PictureStore, "intern"> {
 
 export interface GalleryPorts {
   readonly document: Pick<DocumentReader, "current" | "read" | "numbering">;
+  readonly collaboration: CollaborationReads;
   readonly notices: Pick<NoticePort, "show">;
   readonly pictures: GalleryPictureStore & Pick<PictureStore, "ensureBytes" | "urlFor">;
   readonly ownership: Operations;

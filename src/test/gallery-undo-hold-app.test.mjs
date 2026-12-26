@@ -1,4 +1,4 @@
-import { bootApp, closeApp, need } from "./_app-boot.mjs";
+import { bootApp, closeApp, need, until } from "./_app-boot.mjs";
 import { after } from "node:test";
 import test from "node:test";
 import assert from "node:assert/strict";
@@ -56,6 +56,52 @@ async function toastUndo() {
   need("#toast-host .toast:not(.is-leaving) .toast-action").click();
   await settled();
 }
+
+const files = [{ name: "brief.pdf", size: 34 }, { name: "shot.docx", size: 123 }];
+
+function attached() {
+  return migrateRows({ title: "Attachments", rows: [
+    { id: "r1", audioText: "Script", imageRef: picture(1), imageName: "red.jpg", imageLinks: files }
+  ] });
+}
+
+testOnBothEditors("removing the last picture leaves the files available and Undo restores the picture (#2838)", async t => {
+  openSoloDocument(attached());
+  await openGallery(t);
+  assert.equal(need("#gallery-summary").textContent, "1 picture · 2 files");
+  need('#gallery-modal [data-gact="remove"]').click();
+  await settled();
+  assert.equal(gallery().hidden, false);
+  assert.equal(need("#gallery-summary").textContent, "2 files");
+  assert.equal(gallery().querySelector('.scene-gallery-preview, [data-gact="pick"], [data-gact="remove"], [data-gact="cover"]'), null);
+  assert.deepEqual([...gallery().querySelectorAll('[data-gact="link"]')].map(link => link.textContent), files.map(file => file.name));
+  assert.ok(gallery().contains(document.activeElement));
+  await key("Backspace");
+  assert.deepEqual(currentDocument().rows[0].imageLinks, files);
+  await undo();
+  assert.equal(currentDocument().rows[0].imageName, "red.jpg");
+  assert.deepEqual(currentDocument().rows[0].imageLinks, files);
+  assert.ok(need('#gallery-modal [data-gact="remove"]'));
+});
+
+test("Delete after removing the last shared picture keeps both files until individually removed (#2838)", async t => {
+  adoptReplacement(attached());
+  assert.deepEqual(await hook.enter(), { ok: true });
+  t.after(() => { if (sharedSession()) assert.deepEqual(hook.leave(), { ok: true }); });
+  await openGallery(t);
+  need('#gallery-modal [data-gact="remove"]').click();
+  await until(() => Object.values(hook.read()).every(doc => !doc.rows[0].imageRef));
+  assert.ok(gallery().contains(document.activeElement));
+  await key("Delete");
+  for (const doc of Object.values(hook.read())) {
+    assert.ok(!doc.rows[0].imageRef);
+    assert.deepEqual(doc.rows[0].imageLinks, files);
+  }
+  await closeGallery();
+  need('#rows [data-action="gallery-link-remove"][data-key="f:brief.pdf:34"]').click();
+  await until(() => hook.read().peer.rows[0].imageLinks?.length === 1);
+  for (const doc of Object.values(hook.read())) assert.deepEqual(doc.rows[0].imageLinks, [files[1]]);
+});
 
 testOnBothEditors("Undo in the gallery takes back what was changed in it and nothing typed before", async t => {
   openSoloDocument(scripted());

@@ -459,9 +459,17 @@ function unitChecks() {
   const real = join(REPO, ".claude", "skills", "run-splitpage-app", "tests");
   const all = discoverSuites(real, null);
   check("the repository has browser suites to shard", all.length > 100, `${all.length} suites`);
+  const mixed = join(work, "mixed");
+  mkdirSync(mixed);
+  const ordered = ["1-A.txt", "1-b.txt", "10.txt", "1_B.txt", "1a.txt", "2.txt"];
+  for (const file of ordered.toReversed()) writeFileSync(join(mixed, file), "");
+  for (const index of [1, 2, 3]) {
+    deepEq(`shard ${index} uses locale-independent filename order`,
+      discoverSuites(mixed, null, { index, total: 3 }), [ordered[index - 1], ordered[index + 2]]);
+  }
   for (const total of [1, 2, 3, 4, 7]) {
     const shards = Array.from({ length: total }, (_, i) => discoverSuites(real, null, { index: i + 1, total }));
-    deepEq(`${total} shards hold every suite exactly once`, shards.flat().sort((a, b) => a.localeCompare(b)), all);
+    deepEq(`${total} shards hold every suite exactly once`, shards.flat().sort(), all);
     const sizes = shards.map((s) => s.length);
     check(`${total} shards differ by at most one suite`, Math.max(...sizes) - Math.min(...sizes) <= 1, sizes.join());
   }

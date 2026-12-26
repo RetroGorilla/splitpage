@@ -173,6 +173,25 @@ test("a shared desktop file goes from Locate to Open and returns to Locate when 
   owner.dispose();
 });
 
+test("opening more links for files alone keeps each desktop file available without a picture to remove (#2838)", async t => {
+  const links = ["brief.pdf", "shot.docx", "list.pdf", "script.docx"].map((name, size) => ({ name, size }));
+  const { owner, edits } = setup(true, {
+    active: () => true,
+    request: () => async () => ({ outcome: "ok", available: [true, false, false, true] })
+  }, links);
+  t.after(() => { closeGalleryOverlay(); owner.dispose(); });
+  openGalleryOverlay("r1", 0, true);
+  await settle();
+  assert.equal(document.getElementById("gallery-summary")?.textContent, "4 files");
+  assert.equal(document.activeElement?.id, "gallery-close");
+  assert.equal(document.querySelector('[data-gact="pick"], [data-gact="remove"], .scene-gallery-preview'), null);
+  const controls = (action: string) => Array.from(document.querySelectorAll('[data-gact="' + action + '"]'), el => el.getAttribute("data-key"));
+  assert.deepEqual(controls("media-open"), [videoLinkKey(links[0]), videoLinkKey(links[3])]);
+  assert.deepEqual(controls("media-locate"), links.map(videoLinkKey));
+  document.activeElement?.dispatchEvent(new window.KeyboardEvent("keydown", { key: "Delete", bubbles: true }));
+  assert.deepEqual(edits, []);
+});
+
 test("a shared file with only a name offers Locate and opens the confirmed file", async () => {
   const calls: unknown[] = [];
   let found = false;

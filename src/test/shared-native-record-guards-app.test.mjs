@@ -2,14 +2,19 @@ import "./_legacy-solo.mjs";
 import { legacyNativeState } from "./_legacy-native-state.mjs";
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
+import { encodeSnapshotV2, snapshot } from "yjs";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
+import { sanitizeHtml } from "../bootstrap/richtext.ts";
 import { adoptReplacement, currentDocument, sharedRecoverySession, sharedSession } from "../bootstrap/wiring/session-owner.ts";
 import { getEditorName } from "../bootstrap/wiring/preferences-owner.ts";
 import { notices } from "../bootstrap/wiring/ports/effects.ts";
 import { leaveRunningSharedSession, nativeEditorRecords, nativePresenceCarets } from "../bootstrap/wiring/shared-session.ts";
 import { enterNativeShared, nativeEntrySwitchFixture as entrySwitchFixture } from "../../tests/bootstrap/native-entry-switch-support.ts";
 import { nativeGalleryOf } from "../adapters/collab/native/values.ts";
+import { applyNativePeerUpdate } from "../adapters/collab/native/peer-update.ts";
+import { prepareNativeHistoryRestore } from "../adapters/collab/native/restore.ts";
+import { openNativeSession } from "../adapters/collab/native/session.ts";
 import { pictures } from "../bootstrap/wiring/ports/pictures.ts";
 import { cellEditing } from "../bootstrap/wiring/editor-owners.ts";
 import { setBeatLength } from "../features/rows/read-time.ts";
@@ -331,6 +336,55 @@ function galleryAction(t, route) {
   } };
 }
 
+for (const banner of ["dismissed", "visible"]) {
+  test(`a shared restore cancels the pending annotation with the banner ${banner} and permits a fresh one`, async t => {
+    const { row, act } = galleryAction(t, "annotation");
+    const { native, fixture } = await enterWithNative(t, [{ ...row, status: "todo" }]);
+    const collaboration = collaborationState();
+    collaboration.enter();
+    t.after(() => collaboration.leave());
+    const marker = encodeSnapshotV2(snapshot(native.ydoc));
+    const status = { kind: "beat", id: row.id, field: "status" };
+    assert.equal(native.commands.setField(status, "shot").kind, "written");
+    const beat = () => currentDocument().rows[0];
+    await until(() => beat().status === "shot");
+    const messages = [];
+    for (const method of ["show", "showAction"]) t.mock.method(notices, method, message => messages.push(message));
+    t.mock.method(pictures, "isDurable", () => true);
+    const pending = Promise.withResolvers(), fresh = Promise.withResolvers();
+    const persist = t.mock.method(pictures, "persist", () => pending.promise);
+    await act();
+    await until(() => persist.mock.callCount() === 1);
+    const { update } = prepareNativeHistoryRestore(native.encodeState(), marker);
+    assert.ok(update);
+    assert.equal(applyNativePeerUpdate(native, update), true);
+    native.clearUndoAfterRestore(() => collaboration.noteRestore(9));
+    await until(() => beat().status === "todo" && collaboration.snapshot().restoredSequence === 9);
+    if (banner === "dismissed") collaboration.dismissRestore();
+    pending.resolve([]);
+    await settle();
+    assert.equal(beat().imageAnnotation, undefined);
+    assert.equal(beat().imageRef.sha256, row.imageRef.sha256);
+    assert.equal(find("#annotate-modal").hidden, true);
+    assert.deepEqual(messages, ["The annotations were not saved because the script changed."]);
+    const peer = openNativeSession({ kind: "state", state: native.encodeState() }, { actor: "Peer", sanitize: sanitizeHtml });
+    t.after(peer.close);
+    assert.equal(peer.document().rows[0].imageAnnotation, undefined);
+    persist.mock.mockImplementation(() => fresh.promise);
+    await act();
+    await until(() => persist.mock.callCount() === 2);
+    assert.equal(peer.commands.setField(status, "shot").kind, "written");
+    assert.equal(applyNativePeerUpdate(native, peer.encodeState()), true);
+    await until(() => beat().status === "shot");
+    collaboration.setLocalPending(true);
+    fresh.resolve([]);
+    await until(() => beat().imageAnnotation?.marks.length === 1);
+    assert.equal(beat().status, "shot");
+    assert.equal(messages.at(-1), "Picture annotated");
+    assert.deepEqual(fixture.errors, []);
+  });
+}
+
 for (const route of ["annotation", "thumbnail"]) {
   for (const backend of ["failed", "memory-only"]) test(`native ${route} leaves no reference with a ${backend} store`, async t => {
     const { row, act } = galleryAction(t, route);
@@ -413,6 +467,52 @@ test("an asynchronous picture replacement refuses a slot changed by a peer while
   assert.equal(hook.read().app.rows[0].imageRef.sha256, ref("b").sha256);
   assert.equal(hook.read().peer.rows[0].imageRef.sha256, ref("b").sha256);
   assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
+});
+
+async function holdBeatPicture(t) {
+  const show = await enter(t);
+  fakeImageDecoder(t);
+  const stored = Promise.withResolvers();
+  t.after(() => stored.resolve([]));
+  t.mock.method(pictures, "isDurable", () => true);
+  const persist = t.mock.method(pictures, "persist", () => stored.promise);
+  return { show, stored, persist };
+}
+
+for (const gesture of ["paste", "drop", "replace"]) {
+  test(`a shared restore stops a pending beat picture ${gesture} even after dismissal`, async t => {
+    const { show, stored, persist } = await holdBeatPicture(t);
+    const before = hook.read();
+    if (gesture === "replace") void nativeEditorRecords().addPictures("r2", [file()], 0);
+    else assert.equal(transfer(gesture, gesture === "paste" ? cell("audioText") : visual(), [file()]).defaultPrevented, true);
+    await until(() => persist.mock.callCount() === 1);
+    collaborationState().noteRestore(7);
+    collaborationState().dismissRestore();
+    stored.resolve([]);
+    await settle();
+    assert.deepEqual(hook.read(), before);
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), [
+      ["The picture finished loading after the script changed, so it was not added.", "warn"]
+    ]);
+    assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
+  });
+}
+
+test("a fresh beat picture paste after restore survives dismissal and peer typing", async t => {
+  const { show, stored, persist } = await holdBeatPicture(t);
+  collaborationState().noteRestore(7);
+  assert.equal(transfer("paste", cell("audioText"), [file()]).defaultPrevented, true);
+  await until(() => persist.mock.callCount() === 1);
+  collaborationState().dismissRestore();
+  assert.equal(hook.nativePeer.type("r1", 0, "Peer ").kind, "written");
+  await until(() => hook.read().app.rows[0].audioText === "Peer Hello");
+  stored.resolve([]);
+  await until(() => rowSlots(hook.read().peer.rows[0]).length === 1);
+  for (const copy of Object.values(hook.read())) {
+    assert.equal(copy.rows[0].audioText, "Peer Hello");
+    assert.deepEqual(rowSlots(copy.rows[0]).map(slot => slot.name), ["picture.png"]);
+  }
+  assert.equal(show.mock.callCount(), 0);
 });
 
 test("two pastes of the same picture before publication add it once without a refusal notice", async t => {

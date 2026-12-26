@@ -597,7 +597,7 @@ async function importHistoryBundle(bundle: unknown) {
       const have: Record<string, boolean> = {};
       existing.forEach(function (m) { if (m && typeof m.id === "string") have[m.id] = true; });
       const fresh = entries.filter(function (e) {
-        if (have[e.meta.id]) { result.skipped++; return false; }
+        if (have[e.meta.id]) { imported.checkStored(docId, e); result.skipped++; return false; }
         return true;
       });
       const keep = historyImportKept(existing, fresh);
@@ -682,7 +682,7 @@ async function importHistoryBundle(bundle: unknown) {
         }
       }
     }
-    imported.report(result.blobs);
+    await imported.report(result.blobs, resolveHistoryBackend);
   } catch (e) {
     if (ports.logger) ports.logger.error(e);
     if (!result.code) result.code = "io";
