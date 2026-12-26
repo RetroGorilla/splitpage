@@ -33,10 +33,10 @@ function start(t, bridge) {
     desktop: { history: () => bridge, running: () => !!bridge }, storage: () => storage
   });
   t.after(async () => { await stop(); await storage.close(); });
-  return { owner, storage, clock };
+  return { owner, storage, clock, stop };
 }
 
-async function desktop(t) {
+async function desktop(t, maxBodyBytes) {
   const dir = await fsp.mkdtemp(path.join(os.tmpdir(), "splitpage-history-read-"));
   t.after(() => fsp.rm(dir, { recursive: true, force: true }));
   const locked = { file: null };
@@ -46,7 +46,7 @@ async function desktop(t) {
   });
   const launch = () => {
     const backend = createHistoryFsBackend({ dir, fs, fsp: busy, path, crypto, projectHistoryBucket });
-    const store = createHistoryStore({ backend, now: () => 1000, hashText: (text) => crypto.createHash("sha256").update(text).digest("hex") });
+    const store = createHistoryStore({ backend, maxBodyBytes, now: () => 1000, hashText: (text) => crypto.createHash("sha256").update(text).digest("hex") });
     const calls = { put: 0 };
     return start(t, {
       calls,
@@ -81,6 +81,26 @@ test("[desktop] a list read while the index is locked says so, and works again w
   for (let i = 0; i < 300 && await waiting(); i++) await new Promise((resolve) => setTimeout(resolve, 10));
   const next = await d.launch().owner.listDocHistory(docId);
   assert.deepEqual(next.entries.map((entry) => entry.label), ["Meanwhile", "Kept"], "the version held in the window reached the disk");
+});
+
+test("[desktop] an oversized version stays readable without blocking another script's retry after the index unlocks", async (t) => {
+  const d = await desktop(t, 1024);
+  const h = d.launch();
+  const large = { ...script("x".repeat(1200)), docId: "d" + "2".repeat(32) };
+  const oversized = h.owner.captureSnapshot("Oversized", large);
+  assert.equal((await oversized.done).code, "too-large");
+  d.locked.file = (file) => file.endsWith("index.json");
+  const pending = h.owner.captureSnapshot("Pending", script("During the lock"));
+  assert.equal((await pending.done).code, "io");
+  d.locked.file = null;
+  assert.equal((await h.owner.captureSnapshot("Next", script("After the lock")).done).stored, true);
+  const listed = await h.owner.listDocHistory(large.docId);
+  assert.deepEqual(listed.entries.map((entry) => entry.id), [oversized.id]);
+  const local = await h.owner.getHistorySnapshot({ docId: large.docId, id: oversized.id });
+  assert.deepEqual(JSON.parse(local.stateJson), large);
+  await h.stop();
+  const reopened = await d.launch().owner.getHistorySnapshot({ docId, id: pending.id });
+  assert.equal(reopened?.stateJson, JSON.stringify(script("During the lock")));
 });
 
 test("[desktop] one locked version is unreadable, and only a version that is gone answers null", async (t) => {
