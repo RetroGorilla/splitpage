@@ -3,6 +3,7 @@ import type { TestContext } from "node:test";
 import assert from "node:assert/strict";
 import { jsdomWindow } from "../editing/jsdom.mjs";
 import { fakePackagingPorts } from "../fakes.ts";
+import { MAX_MARKS } from "../../../src/core/document/gallery.ts";
 
 const win = jsdomWindow() as unknown as Window & typeof globalThis;
 const realm = globalThis as unknown as Record<string, unknown>;
@@ -28,7 +29,7 @@ win.HTMLCanvasElement.prototype.getContext = (function () {
 const { startPackaging } = await import("../../../src/features/packaging/mount.ts");
 
 const picture = (ch: string) => ({ sha256: ch.repeat(64), width: 1280, height: 720, mime: "image/jpeg" });
-const pen = (x: number) => ({ kind: "pen", color: "#e5383b", width: 0.01, points: [x, 0.1, 0.3, 0.3] });
+const pen = (x: number) => ({ kind: "pen" as const, color: "#e5383b", width: 0.01, points: [x, 0.1, 0.3, 0.3] });
 
 function sample(extra: Record<string, unknown> = {}) {
   return {
@@ -531,6 +532,94 @@ test("markup saves the person's marks as their own layer and never touches the p
   assert.deepEqual(saved?.imageRef, picture("b"), "the picture itself is unchanged");
   assert.deepEqual(Object.keys(saved?.layers ?? {}), ["ada"]);
   assert.equal(saved?.layers["ada"]?.by, "Ada");
+});
+
+test("an untouched layer follows incoming marks and erasures without making them local edits", async (t) => {
+  const s = setup(t);
+  const note = await openMarkup(s, t, "K2");
+  const clear = s.q<HTMLButtonElement>('.pk-markup [data-aact="clear"]');
+  typeInto(s, note, "Crop here");
+  s.f.ports.writers.saveMarkup("K2", "ADA", [pen(0.2)], null);
+  assert.equal(clear.disabled, false);
+  assert.equal(s.q<HTMLButtonElement>('.pk-markup [data-aact="undo"]').disabled, true);
+  s.f.ports.writers.saveMarkup("K2", "Ada", [], null);
+  assert.equal(clear.disabled, true);
+  s.q('.pk-markup [data-aact="done"]').click();
+  assert.deepEqual(s.f.written.at(-1), ["saveMarkup", "K2", "Ada", null, "Crop here"]);
+  assert.deepEqual(s.f.notices.shown, []);
+});
+
+test("a stroke in progress survives a peer edit, and a refused Done retries against the latest layer", async (t) => {
+  const s = setup(t);
+  const note = await openMarkup(s, t, "K2");
+  const box = s.q(".pk-markup .annotate-frame");
+  const done = s.q('.pk-markup [data-aact="done"]');
+  const save = s.f.ports.writers.saveMarkup;
+  save("K2", "Ada", [pen(0.2), pen(0.2), pen(0.5)], null);
+  pointer(box, "pointerdown", 10);
+  save("K2", "Ada", [pen(0.2), pen(0.2), pen(0.7)], null);
+  pointer(box, "pointerup", 60);
+  typeInto(s, note, "Keep me");
+  s.f.refuse(true);
+  done.click();
+  assert.equal(s.q(".pk-markup").hidden, false);
+  assert.equal(s.f.notices.shown.length, 0);
+  s.f.refuse(false);
+  save("K2", "Ada", [pen(0.2), pen(0.2), pen(0.8)], null);
+  done.click();
+  const thumb = s.f.packaging()?.thumbnails[1];
+  assert.equal(thumb?.note, "Keep me");
+  assert.deepEqual(thumb?.layers.ada?.marks, [pen(0.2), pen(0.2), pen(0.8),
+    { kind: "pen", color: "#e5383b", width: 0.008, points: [0.1, 0.1, 0.6, 0.6] }]);
+  assert.match(s.f.notices.shown.at(-1)?.message ?? "", /combined/);
+});
+
+test("Clear all removes the marks seen locally and leaves a co-writer's new stroke", async (t) => {
+  const s = setup(t);
+  const save = s.f.ports.writers.saveMarkup;
+  save("K2", "Ada", [pen(0.2)], null);
+  await openMarkup(s, t, "K2");
+  s.q('.pk-markup [data-aact="clear"]').click();
+  save("K2", "Ada", [pen(0.2), pen(0.7)], null);
+  s.q('.pk-markup [data-aact="done"]').click();
+  assert.deepEqual(s.f.packaging()?.thumbnails[1]?.layers.ada?.marks, [pen(0.7)]);
+});
+
+test("identical additions need no duplicate stroke or write", async (t) => {
+  const s = setup(t);
+  await openMarkup(s, t, "K2");
+  const box = s.q(".pk-markup .annotate-frame");
+  pointer(box, "pointerdown", 10);
+  pointer(box, "pointerup", 60);
+  s.f.ports.writers.saveMarkup("K2", "Ada", [{ kind: "pen", color: "#e5383b", width: 0.008, points: [0.1, 0.1, 0.6, 0.6] }], null);
+  s.q('.pk-markup [data-aact="done"]').click();
+  assert.equal(s.q(".pk-markup").hidden, true);
+  assert.equal(s.f.written.length, 1);
+});
+
+test("a text mark being typed survives a peer edit and an overfull layer never truncates either edit", async (t) => {
+  const s = setup(t);
+  await openMarkup(s, t, "K2");
+  s.q('.pk-markup [data-tool="text"]').click();
+  const box = s.q(".pk-markup .annotate-frame");
+  pointer(box, "pointerdown", 10);
+  pointer(box, "pointerup", 10);
+  typeInto(s, s.q<HTMLTextAreaElement>(".pk-markup .annotate-textbox"), "Keep me");
+  const full = Array.from({ length: MAX_MARKS }, () => pen(0.2));
+  const save = s.f.ports.writers.saveMarkup;
+  save("K2", "Ada", full, null);
+  const done = s.q('.pk-markup [data-aact="done"]');
+  done.click();
+  assert.equal(s.q(".pk-markup").hidden, false);
+  assert.equal(s.f.written.length, 1);
+  assert.match(s.f.notices.shown.at(-1)?.message ?? "", /limit/);
+  save("K2", "Ada", full.slice(1), null);
+  done.click();
+  const marks = s.f.packaging()?.thumbnails[1]?.layers.ada?.marks;
+  assert.deepEqual(marks?.slice(0, -1), full.slice(1));
+  const label = marks?.at(-1);
+  assert.ok(label?.kind === "text");
+  assert.equal(label.text, "Keep me");
 });
 
 test("markup opens on the person's own layer and Cancel with no edits just closes", async (t) => {
