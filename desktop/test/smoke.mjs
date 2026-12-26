@@ -58,7 +58,8 @@ export const GROUP_SECONDS = {
   "close check: a tab close backing off for a cancelled window close stops holding its copy (#507)": 5,
   "close check: tabs moved out during a window close's check stay as they were, and the saved layout follows them (#509, #531)": 5,
   "draft: renderer crash of a dirty file tab (F1F2-01)": 5,
-  "close check: a tab edited during a window close's copy wait is asked about again (#532)": 4,
+  "close check: a tab edited during a window close's copy wait is asked about again (#532)": 6,
+  "close check: a tab edited during a quit's copy wait is asked about again (#532)": 3.5,
   "draft: crash-recovery of an untitled document": 4,
   "open/boot/security": 4,
   "gallery: a dropped video is copied beside the script and opens from there after a restart (#259)": 4,
@@ -6989,7 +6990,8 @@ async function caseTabEditedDuringCloseCheck(target, fixturesDir, how) {
     app = await launchApp(target, {
       label: "tab-edited-during-check-" + how.replace(/\W+/g, "-"), userDataDir, fixtures: [aPath],
       dialogs: leave ? ["confirm", "confirm"] : ["confirm", "cancel"],
-      env: { SPLITPAGE_TEST_DRAFT_WRITE_DELAY_MS: "1100" }
+      // why: B must turn dirty before A's write ends. If A misses the flush deadline, #496 asks about A again.
+      env: { SPLITPAGE_TEST_DRAFT_WRITE_DELAY_MS: "2200", SPLITPAGE_TEST_DRAFT_FLUSH_BUDGET_MS: "6000" }
     });
     await waitForRows(app.cdp, 20000);
     held = await tabsHolding(app, [marker], 20000);
@@ -7013,8 +7015,10 @@ async function caseTabEditedDuringCloseCheck(target, fixturesDir, how) {
     const edited = answered ? await editLastCell(cdpB, markerB) : false;
     const dirtyB = edited ? await pollShellState(cdpB, (l) => l.windows.some((w) => w.tabs.some((t) => t.tabId === tabBId && t.dirty)), 3000).catch(() => null) : null;
     const took = Date.now() - started;
+    const copyLanded = !!readDraftDirs(userDataDir)[tabAId]?.current;
     record(tag + ": tab B gets an unsaved edit after the first question, while tab A's copy is still being written",
-      !!answered && !!dirtyB && took < 900, "answered=" + answered + " edited=" + edited + " took " + took + " ms");
+      !!answered && !!dirtyB && took < 900 && !copyLanded,
+      "answered=" + answered + " edited=" + edited + " took " + took + " ms, copyLanded=" + copyLanded);
 
     if (leave) {
       const exited = await waitForExit(app.proc, 30000);

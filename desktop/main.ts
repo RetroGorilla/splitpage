@@ -350,7 +350,9 @@ let lastFocusedWindowId: string | null = null;
 let firstTabCreated = false;
 let draftFlushReqId = 0;
 const pendingDraftFlushes: Map<number, (result: object) => void> = new Map();
-const DRAFT_FLUSH_BUDGET_MS = 1500;
+const testDraftFlushBudgetMs = TEST_MODE ? Number(process.env.SPLITPAGE_TEST_DRAFT_FLUSH_BUDGET_MS) : 0;
+const DRAFT_FLUSH_BUDGET_MS = Number.isFinite(testDraftFlushBudgetMs) && testDraftFlushBudgetMs > 0
+  ? testDraftFlushBudgetMs : 1500;
 const restoreNotice = createRestoreNotice({
   tabs,
   liveWindows,
