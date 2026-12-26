@@ -10,7 +10,7 @@ import os from "node:os";
 import path from "node:path";
 import { createRequire } from "node:module";
 import { createBlobStore, createIdbBlobBackend, createMemoryBlobBackend } from "../adapters/storage/blob-store.ts";
-import { inlineStateImages } from "../adapters/storage/02c-blobs.ts";
+import { bytesForSync, inlineStateImages } from "../adapters/storage/02c-blobs.ts";
 import { createHistoryBackends } from "../adapters/storage/history-backends.ts";
 import { createHistoryOwner } from "../application/recovery/history.ts";
 import { createHistoryStore, projectHistoryBucket } from "../../shared/history-store.ts";
@@ -147,6 +147,57 @@ function exportedFile(picture) {
     older: [version("older001", 400)],
     blobs: { [picture.sha256]: { mime: "image/png", b64: Buffer.from(picture.bytes).toString("base64") } }
   };
+}
+
+function conflictFile(picture, body, row = {}) {
+  const file = exportedFile(picture);
+  file.older = [];
+  file.docs[0].snapshots[0].stateJson = JSON.stringify({
+    docId, title: "Pilot", rows: [{ id: "r1", audioText: "One.", ...row }],
+    comments: [{ id: "c1", kind: "conflict", rowId: "r1", field: "visualImage", imageValue: picture.record, body }]
+  });
+  return file;
+}
+
+test("a conflict picture saved inside the version is available on import and export before opening it", async (t) => {
+  browserStorage(t);
+  const picture = padded(3000);
+  const file = conflictFile(picture, `<img class="comment-img" data-blob="${picture.sha256}">`);
+  const page = openPage(t, { picturesOpen: false });
+  const result = await page.owner.importHistoryBundle(file);
+  assert.equal(result.added, 1);
+  await page.close();
+
+  const next = openPage(t);
+  const out = await next.owner.exportHistoryAll();
+  const state = JSON.parse(out.docs[0].snapshots[0].stateJson);
+  assert.deepEqual(state.comments[0].imageValue, picture.record);
+  assert.ok(state.comments[0].body.includes(file.blobs[picture.sha256].b64));
+  assert.deepEqual(migrateRows(state).comments[0].imageValue, picture.record);
+  assert.deepEqual(bytesForSync(picture.sha256), picture.bytes);
+  assert.deepEqual([result.blobs.failed, out.missingBlobs], [[], []]);
+  assert.equal(result.blobs.stored, 1);
+});
+
+for (const reason of ["absent", "different", "also needed by a row"]) {
+  test(`a conflict picture is still reported on import and export when ${reason}`, async (t) => {
+    browserStorage(t);
+    const picture = padded(3000);
+    const shared = reason === "also needed by a row";
+    const bytes = shared ? picture.bytes : image("png", 14, 9).bytes;
+    const body = reason === "absent" ? "" : `<img src="data:image/png;base64,${Buffer.from(bytes).toString("base64")}" class="comment-img">`;
+    const file = conflictFile(picture, body, shared ? { imageRef: picture.record } : {});
+    const page = openPage(t, { picturesOpen: false, probe: createHistoryBackendProbe() });
+    await page.storage.controls.forceBackend("idb");
+    page.storage.controls.setCapOverride(shared ? 6000 : 1500);
+    const result = await page.owner.importHistoryBundle(file);
+    assert.equal(result.added, 1);
+    assert.deepEqual(result.blobs.failed, [picture.sha256]);
+    await page.close();
+    const out = await openPage(t).owner.exportHistoryAll();
+    assert.deepEqual(out.missingBlobs, [picture.sha256]);
+    assert.equal(out.docs[0].snapshots[0].stateJson, file.docs[0].snapshots[0].stateJson);
+  });
 }
 
 async function readAfterReload(t, id, where = { docId }) {

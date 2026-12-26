@@ -503,7 +503,7 @@ async function historyExportAttachBlobs(out: HistoryExportBundle, readFailed: (e
   const dropped: typeof all = [];
   for (let i = 0; i < all.length; i++) {
     const snap = (all[i] as typeof all[number]).snap;
-    const fresh = historyRefsInJson(snap.stateJson).filter(function (sha) { return !counted[sha]; });
+    const fresh = historyRefsInJson(snap.stateJson, "external").filter(function (sha) { return !counted[sha]; });
     const gone = (await Promise.all(fresh.map(function (sha) {
       return ensureBytes([sha], { strict: true }).catch(function (e: unknown) {
         if ((e as { code?: unknown } | null)?.code === "storage-unavailable") throw e;
