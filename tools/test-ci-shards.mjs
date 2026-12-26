@@ -50,7 +50,7 @@ assert.equal(browser.if, "needs.changes.outputs.app == 'true' && needs.changes.o
 assert.equal(browser.steps.filter(appOnly).length, 4);
 assert.equal(checks.steps.some(appOnly), false);
 assert.deepEqual(rootShards, Array.from({ length: shardCount }, (_, index) => index + 1));
-assert.equal(shardCount, 21);
+assert.equal(shardCount, 23);
 assert.equal(tests.name, `Tests (\${{ matrix.shard }}/${shardCount})`);
 assert.equal(tests.strategy["fail-fast"], false);
 assert.equal(tests.needs, "changes");
