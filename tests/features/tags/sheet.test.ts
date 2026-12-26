@@ -27,7 +27,7 @@ test("production views are the six workspace views, Overview first, and fit the 
   const { set } = views(h);
   const asWorkspace: readonly WorkspaceView[] = set.views;
   assert.deepEqual(asWorkspace.map(view => [view.id, view.label]),
-    [["overview", "Overview"], ["items", "Items"], ["prep", "Prep"], ["shoot", "Shoot"], ["people", "People"], ["packing", "Packing"]]);
+    [["overview", "Overview"], ["items", "Items"], ["packing", "Gear"], ["prep", "Prep"], ["shoot", "Shoot"], ["people", "People"]]);
   set.dispose();
 });
 
@@ -229,15 +229,18 @@ test("People groups by crew member then Unassigned and adds a person inline", ()
   set.dispose();
 });
 
-test("Packing splits gear into from-script and off-script and adds off-script gear", () => {
+test("Gear groups items by source, opens bulk tools and adds off-script gear", () => {
   const h = sheetFixture();
   const { set, byId } = views(h);
   const packing = byId("packing");
   packing.render(h.list, h.ctx);
-  assert.deepEqual([...h.list.querySelectorAll("tr.sgrp")].map(row => row.textContent), ["From script (1)", "Off-script packing (1)"]);
+  assert.deepEqual([...h.list.querySelectorAll("tr.sgrp")].map(row => row.textContent), ["From script (1)", "Off-script gear (1)"]);
   assert.deepEqual(rowKeys(h.list), ["gear drone", "gear tripod"]);
+  click(h.list.querySelector(".gear-tools"));
+  assert.deepEqual(h.calls.at(-1), ["gear-panel"]);
   click(h.list.querySelector('[data-add="start"]'));
   packing.render(h.list, h.ctx);
+  assert.equal(h.list.querySelector(".gear-tools"), null);
   const form = h.list.querySelector<HTMLFormElement>("form[data-add-form]");
   (form?.elements.namedItem("name") as HTMLInputElement).value = "Gaffer tape";
   form?.dispatchEvent(new (h.win as Window & typeof globalThis).Event("submit", { bubbles: true, cancelable: true }));

@@ -276,6 +276,7 @@
   .pk-rail { padding: var(--space-14) var(--space-16) var(--space-20); }
   .pk-grid { grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: var(--space-10); }
   .pk-head { flex-wrap: wrap; }
+  .pk .pk-title-input, .pk .pk-title-add .btn, .pk-head .btn, .pk .pk-switch { min-height: 44px; }
   .pk-card-small .pk-card-frame { width: 140px; }
   .pk-markup-body { flex-direction: column; }
   .pk-markup-side { width: auto; border-left: 0; border-top: 1px solid var(--border-strong); padding: var(--space-10) var(--space-12); }

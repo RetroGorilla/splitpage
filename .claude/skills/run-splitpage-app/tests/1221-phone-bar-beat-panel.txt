@@ -4,8 +4,12 @@ goto /index.html
 wait document.querySelector('#rows .row')
 eval window.scriptTab=()=>document.querySelector('#phone-bar [data-for="script"]');true
 expect scriptTab().getAttribute('aria-current') === 'page'
-click #phone-bar [data-panel="comments-panel"]
+click #phone-more
+wait document.getElementById('phone-views').matches(':popover-open')
+click #phone-views [data-panel="comments-panel"]
 wait !document.getElementById('comments-panel').hidden
+expect !document.getElementById('phone-views').matches(':popover-open')
+expect document.querySelector('#phone-views [data-panel="comments-panel"]').getAttribute('aria-current') === 'page'
 wait !document.getElementById('comments-panel').getAnimations().some(function(a){return a.transitionProperty==='transform';})
 click #comments-panel [data-sidekick-tab="beat"]
 wait !document.getElementById('beat-panel').hidden

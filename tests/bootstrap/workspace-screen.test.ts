@@ -50,7 +50,7 @@ function fixture(t: TestContext) {
   const rendered: string[] = [];
   const viewCalls: WorkspaceKind[] = [];
   const production = orderedViews([
-    view("packing", "Packing", [], rendered), view("people", "People", [], rendered), view("broll", "B-roll", ["shot-1"], rendered),
+    view("packing", "Gear", [], rendered), view("people", "People", [], rendered), view("broll", "B-roll", ["shot-1"], rendered),
     view("shoot", "Shoot", [], rendered), view("items", "Items", ["prop kettle"], rendered), view("prep", "Prep", [], rendered)
   ], PRODUCTION_VIEW_ORDER);
   const post = orderedViews([
@@ -141,7 +141,7 @@ function sheetScreen(t: TestContext, extra: readonly WorkspaceView[] = []) {
 test("the views come in the approved tab order, whatever order the features hand them over", (t) => {
   const f = fixture(t);
   f.screen.open("production");
-  assert.equal(f.tabs(), "Items|B-roll|Prep|Shoot|People|Packing");
+  assert.equal(f.tabs(), "Items|Gear|B-roll|Prep|Shoot|People");
   f.screen.open("post");
   assert.equal(f.tabs(), "All post|VFX & graphics|Music & SFX|Assets & paths");
   assert.deepEqual(orderedViews([view("extra", "Extra"), view("prep", "Prep"), view("items", "Items")], PRODUCTION_VIEW_ORDER).map((v) => v.id), ["items", "prep"]);
@@ -152,7 +152,7 @@ test("Production lands on Overview, first in the tabs, until another view is cho
   const tabs = () => [...host.querySelectorAll(".sheet-tab")].map((tab) => tab.firstChild?.textContent ?? "").join("|");
   const selected = () => host.querySelector('.sheet-tab[aria-selected="true"]')?.getAttribute("data-view-id");
   screen.open("production");
-  assert.equal(tabs(), "Overview|Items|B-roll|Prep|Shoot|People|Packing");
+  assert.equal(tabs(), "Overview|Items|Gear|B-roll|Prep|Shoot|People");
   assert.equal(selected(), "overview");
   assert.ok(host.querySelector(".tag-sheet-overview .ov-ledger"));
   assert.equal(host.querySelector<HTMLElement>(".sheet-search")?.hidden, true);

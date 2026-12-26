@@ -76,7 +76,8 @@ eval (function(){ document.getElementById('hf').style.height='800px'; return tru
 eval window.__at(390)
 sleep 300
 expect ['.flow-seg','#btn-write','#btn-sidekick'].every(function(q){ return window.__d().querySelector(q).getBoundingClientRect().width === 0; })
-expect Array.prototype.map.call(window.__d().querySelectorAll('#phone-bar .phone-tab-label'), function(l){ return l.textContent; }).join(',') == Script,Write,Production,Gear,B-roll,Comments
+expect Array.prototype.map.call(window.__d().querySelectorAll('#phone-bar .phone-tab-label'), function(l){ return l.textContent; }).join(',') == Script,Production,Post,Packaging,More
+expect Array.from(window.__d().querySelectorAll('#phone-views .phone-link-label'), l=>l.textContent).join(',') === 'Comments,Beat'
 expect window.__w().getComputedStyle(window.__d().getElementById('phone-bar')).display !== 'none'
 expect Array.prototype.every.call(window.__d().querySelectorAll('#phone-bar .phone-tab'), function(t){ return t.getBoundingClientRect().width > 40; })
 expect window.__d().documentElement.scrollWidth <= window.__d().documentElement.clientWidth

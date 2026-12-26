@@ -82,6 +82,7 @@ export interface TagSheetPorts {
   readonly production: Pick<ProductionIndexOwner, "entries">;
   readonly footage: Pick<TagPanelPorts["footage"], "entries">;
   readonly overview: TagSheetOverviewLinks;
+  readonly openGearPanel: () => void;
   readonly text: Pick<TextServices<HTMLElement>, "productionReaders" | "scriptCellOf">;
   readonly columns: TableColumnLayouts;
   readonly writers: TagSheetWriters;

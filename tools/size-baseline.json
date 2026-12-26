@@ -118,7 +118,7 @@
 
     {"file":"src/features/tags/sheet-inspector.ts","function":"createTagSheetInspector","lines":431},
 
-    {"file":"src/features/tags/sheet.ts","function":"createProductionSheetViews","lines":319},
+    {"file":"src/features/tags/sheet.ts","function":"createProductionSheetViews","lines":313},
 
     {"file":"src/features/tags/tag-field.ts","function":"openTagField","lines":317},
 

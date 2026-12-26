@@ -177,11 +177,13 @@ Three ways to tag (cheat sheet: **File ▸ Help ▸ Tagging reference**):
 
 ### Production and Inspector
 
-**Production** opens on **Overview**: what is still to prep in each category,
-what needs attention, and who has what. Six more tabs follow: **Items** (all tags),
-**B-roll** (`B-roll:` lines or **Add a shot** — group by beat, location or prop;
-mark **Filmed** or **Reshoot**), **Prep**, **Shoot** (by location), **People**
-(**Add person**), and **Packing** (**Add off-script gear**, printable sign-off).
+**Production** opens on **Overview**, which shows what still needs prep and
+who has what. **Items** lists all production tags. In **Gear**, add off-script
+gear or print a packing list for sign-off. Choose **Group gear or add in bulk**
+to group by beat or scene, or enter several items, one per line.
+**B-roll** lists shots from `B-roll:` lines and **Add a shot**. Group shots by
+beat, location or prop and mark them **Filmed** or **Reshoot**. The remaining
+tabs are **Prep**, **Shoot** (by location) and **People** (**Add person**).
 
 Click any item or shot in **Production** or **Post** to open its Inspector: set
 status (Needed → Sourcing → Have it → Returned), owner, notes or links, jump to
@@ -423,9 +425,11 @@ Standard file, find, zoom and desktop tab shortcuts apply
   <kbd>End</kbd> move between tabs, <kbd>Enter</kbd> opens one and
   <kbd>Delete</kbd> closes it. Right-click a tab for **Close** and **Close
   others**.
-- *Phones:* vertical beats; **File** and **Present** at top; **Script**,
-  **Write**, **Production**, **Gear**, **B-roll** and **Comments** at the
-  bottom. In **Write**, tap **Script** to go back. Tap tag hints; long-press
+- *Phones:* Beats stack vertically. **File** and **Present** are at the top.
+  Tap **Script** to return to the editor and tap it again to choose **Split**
+  or **Write**. **Production** includes **Gear** and **B-roll**. **Post** and
+  **Packaging** have their own tabs. Open **More** for **Comments** or **Beat**.
+  Tap tag hints and long-press
   items to multi-select. When you turn your phone, the beat you are editing stays
   on screen; if you had scrolled away from it, the beat at the top stays instead.
 - *App data:* **File ▸ Settings ▸ Data** (**Export app data…** / **Import app

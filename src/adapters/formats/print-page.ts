@@ -45,17 +45,24 @@ export function buildPrintPage(name: string, sections: readonly PrintSection[], 
 html { color: #${c.text}; background: white; font: 10pt/1.4 system-ui, sans-serif; }
 body { margin: 0; }
 main { max-width: 7.3in; margin: auto; }
-h1 { font-size: 22pt; margin: 0 0 8pt; }
-h2 { font-size: 16pt; margin: 0 0 8pt; }
+h1 { font-size: 22pt; margin: 0 0 4pt; }
+h2 { font-size: 16pt; margin: 0 0 6pt; }
+h1, h2 { text-wrap: balance; }
 h1, h2, h3, thead { break-after: avoid; }
 p { margin: 0 0 8pt; }
 section + section { break-before: page; }
 section, article, td, p { overflow-wrap: anywhere; }
-table { border-collapse: collapse; table-layout: fixed; width: 100%; }
+table { border-collapse: collapse; table-layout: fixed; width: 100%; font-variant-numeric: tabular-nums; }
 tr { break-inside: avoid; }
 thead { display: table-header-group; }
 th { text-align: start; color: #${c.dim}; font-size: 8pt; }
 th, td { vertical-align: top; padding: 8pt 5pt; border-bottom: 0.5pt solid #${c.border}; }
+thead tr:first-child th { padding-block: 5pt; background: #${c.surface2}; border-bottom: 1pt solid #${c.borderStrong}; }
+thead tr:first-child .visual-head { background: #${c.visualSoft}; }
+thead tr:first-child .audio-head { background: #${c.audioSoft}; }
+.script-table :is(th, td):nth-child(3) { border-left: 0.5pt solid #${c.border}; }
+.script-table :is(th, td):nth-child(4) { text-align: right; }
+.packing-table :is(th, td):nth-child(-n+2), .shot-table :is(th, td):first-child:not([colspan]) { text-align: center; padding-inline: 2pt; }
 img { display: block; max-width: 100%; max-height: 6in; width: auto; height: auto; object-fit: contain; break-inside: avoid; margin: 0 0 6pt; }
 a { color: #${c.visual}; text-decoration: underline; }
 .print-meta, .image-unavailable { color: #${c.faint}; }
@@ -85,8 +92,8 @@ a { color: #${c.visual}; text-decoration: underline; }
 .category-dot { display: inline-block; width: 0.6em; height: 0.6em; border-radius: 50%; margin-right: 0.4em; }
 .list-detail { font-size: 8pt; margin-top: 4pt; color: #${c.dim}; }
 .broll-label, .list-checkbox.checked { color: #${c.broll}; }
-.list-checkbox { display: inline-block; width: 10pt; height: 10pt; border: 0.8pt solid #${c.faint}; font: bold 9pt/9pt sans-serif; text-align: center; }
-.packing-key { display: flex; flex-wrap: wrap; gap: 8pt; font-size: 8pt; margin-bottom: 10pt; }
+.list-checkbox { display: inline-block; width: 12pt; height: 12pt; border: 0.8pt solid #${c.faint}; font: bold 9pt/10pt sans-serif; text-align: center; }
+.packing-key { display: flex; align-items: baseline; flex-wrap: wrap; gap: 8pt; font-size: 8pt; margin-bottom: 10pt; break-after: avoid; }
 .packing-key > span + span { border: 0.5pt solid #${c.faint}; padding: 1pt 3pt; }
 .packing-status { display: flex; gap: 1pt; margin: 3pt 0; }
 .packing-status > span { flex: 1; height: 5pt; border: 0.5pt solid #${c.faint}; }
@@ -96,7 +103,7 @@ a { color: #${c.visual}; text-decoration: underline; }
 .packing-signatures { break-inside: avoid; margin-top: 30pt; }
 .packing-signatures p { display: flex; gap: 8pt; align-items: baseline; margin-bottom: 18pt; }
 .signature-line { flex: 1; border-bottom: 0.75pt solid #${c.borderStrong}; }
-.list-group th { font-size: 10pt; color: #${c.text}; padding-top: 14pt; break-after: avoid; }
+.list-group th { font-size: 10pt; color: #${c.text}; padding-block: 12pt 4pt; border-bottom-color: #${c.borderStrong}; break-after: avoid; }
 .status-mark { display: inline-block; width: 6pt; height: 6pt; border: 0.75pt solid #${c.faint}; border-radius: 50%; margin-right: 4pt; }
 .status-mark.sourcing { overflow: hidden; }
 .status-mark.sourcing::before { content: ""; display: block; width: 50%; height: 100%; background: #${c.audio}; }

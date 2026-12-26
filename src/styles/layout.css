@@ -290,7 +290,8 @@ body[data-native-caret-unplaced=""] :is(#rows .cell-editable, .wr-flow-visual-te
     grid-template-columns: auto auto minmax(0, 1fr);
     column-gap: 0;
     margin: 0 -16px;
-    padding: 0 0 var(--space-20);
+    padding: 0 0 var(--space-16);
+    border-bottom-color: var(--border-strong);
   }
   .gutter { display: contents; }
   .row-num { font-size: calc(16px * var(--script-scale)); line-height: calc(20px * var(--script-scale)); }
@@ -321,16 +322,17 @@ body[data-native-caret-unplaced=""] :is(#rows .cell-editable, .wr-flow-visual-te
   .gutter .status-btn { margin: 0; height: 44px; font-size: 13px; }
   .row-meta { display: none; }
   .cell { padding: 0 var(--space-16); min-height: 0; }
-  .cell.visual-cell { grid-row: 2; grid-column: 1 / -1; padding-top: var(--space-6); }
-  .cell.audio-cell { grid-row: 3; grid-column: 1 / -1; padding-top: var(--space-16); }
+  .cell.visual-cell { grid-row: 2; grid-column: 1 / -1; padding-top: var(--space-2); }
+  .cell.audio-cell { grid-row: 3; grid-column: 1 / -1; padding-top: var(--space-14); }
   .cell::before {
     display: block;
-    margin-bottom: var(--space-4);
+    margin-bottom: var(--space-6);
+    padding-bottom: var(--space-4);
+    border-bottom: 2px solid currentColor;
     font-family: var(--font-body);
-    font-size: 12px;
+    font-size: 13px;
     line-height: 16px;
     font-weight: 600;
-    border-bottom: var(--space-2) solid currentColor;
   }
   .cell.visual-cell::before { content: "Visual"; color: var(--visual); }
   .cell.audio-cell::before { content: "Audio"; color: var(--audio); }

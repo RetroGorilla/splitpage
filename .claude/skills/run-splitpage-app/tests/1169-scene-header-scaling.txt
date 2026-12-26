@@ -216,6 +216,7 @@ expect setSize(28) === 28
 expect Math.abs(num(WH) - 28 * 1.25) < 0.05
 shot 1169-phone-writer-28
 click #phone-bar [data-for="script"]
+click #phone-modes [data-mode="split"]
 wait document.getElementById('writer').hidden
 eval localStorage.setItem('splitpage-script-scale', '1.5'); true
 goto /index.html

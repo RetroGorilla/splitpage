@@ -41,7 +41,8 @@ eval say()
 expect on().includes(first)
 
 # ===== Write =====
-click #phone-bar [data-for=btn-write]
+click #phone-bar [data-for=script]
+click #phone-modes [data-mode=write]
 wait !Q('#writer').hidden && Q('#writer-doc .wr-beat[data-id="b59"]')
 eval put('#writer-doc .wr-beat[data-id="b29"]',500)
 still Q('#writer-scroll').scrollTop
@@ -234,7 +235,8 @@ wait innerWidth===390
 still scrollY
 eval say()+' line '+Math.round(line().top)
 expect lineOn()
-click #phone-bar [data-for=btn-write]
+click #phone-bar [data-for=script]
+click #phone-modes [data-mode=write]
 wait !Q('#writer').hidden && Q('#writer-doc .wr-beat[data-id="b59"]')
 eval bare('#writer-doc .wr-beat[data-id="b29"]',1)
 still Q('#writer-scroll').scrollTop
@@ -284,7 +286,8 @@ wait innerWidth===390
 still scrollY
 eval say()
 expect on().includes('b29') && caretOn()
-click #phone-bar [data-for=btn-write]
+click #phone-bar [data-for=script]
+click #phone-modes [data-mode=write]
 wait !Q('#writer').hidden && Q('#writer-doc .wr-beat[data-id="b59"]')
 eval put('#writer-doc .wr-beat[data-id="b29"]',500)
 still Q('#writer-scroll').scrollTop

@@ -4,12 +4,13 @@
 #production-panel .production-view-picker summary {
   display: flex;
   align-items: center;
-  gap: 10px;
-  padding: 5px 8px;
+  gap: var(--space-10);
+  padding: var(--space-6) var(--space-10);
   border: 1px solid var(--border);
   border-radius: 5px;
   cursor: pointer;
-  font-size: 12px;
+  font-size: 13px;
+  font-weight: 500;
   list-style: none;
 }
 #production-panel .production-view-picker summary::-webkit-details-marker {
@@ -41,7 +42,7 @@
   padding: 7px 10px;
 }
 .production-outline {
-  font: 12px/1.45 var(--font-body);
+  font: 13px/1.45 var(--font-body);
   color: var(--text);
 }
 #production-list:has(.production-outline) {
@@ -75,18 +76,28 @@
   font-size: 11px;
 }
 .prep-overview {
-  padding: 0 0 10px;
+  padding: var(--space-12) 0 var(--space-8);
+  font-size: 12px;
+  flex-wrap: wrap;
   font-variant-numeric: tabular-nums;
 }
 .prep-tools {
   border-bottom: 1px solid var(--border);
-  padding: 0 0 10px;
+  padding: 0 0 var(--space-8);
+}
+.prep-tools > span {
+  font-size: 14px;
+  font-weight: 600;
+  color: var(--text);
 }
 .production-outline .prep-tools button {
   border: 1px solid var(--border);
-  padding: 4px 8px;
+  padding: var(--space-6) var(--space-10);
   border-radius: 4px;
-  font-size: 11px;
+  font-size: 12px;
+}
+.production-outline :is(.prep-tools button, .prep-scene-head, .prep-beat-title):hover {
+  background: var(--hover);
 }
 .prep-scene {
   border-bottom: 1px solid var(--border);
@@ -246,7 +257,6 @@
 .prep-beat.is-open {
   margin: 5px 0 7px;
   border: 1px solid var(--border-strong);
-  border-left: 2px solid var(--text-faint);
   border-radius: 7px;
 }
 .prep-beat.is-open > .prep-beat-head {

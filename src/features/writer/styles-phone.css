@@ -3,12 +3,11 @@
       .writer-top { padding: var(--space-8) var(--space-12); gap: var(--space-4) var(--space-10); flex-wrap: wrap; }
       .writer-stats { gap: var(--space-10); font-size: 12px; order: 5; flex: 1 1 100%; padding-left: 9px; }
       .writer-banners { padding: var(--space-8) var(--space-12) 0; }
-      .writer-scroll { padding: 18px var(--space-12) 60vh; }
+      .writer-scroll { padding: var(--space-20) var(--space-16) 60vh; scrollbar-gutter: auto; }
       .writer-bar {
-        gap: var(--space-8); padding: var(--space-8) var(--space-10);
-        flex-wrap: nowrap; overflow-x: auto; scrollbar-width: none;
+        gap: var(--space-6); padding: var(--space-6) var(--space-10);
+        flex-wrap: nowrap; overflow-x: auto; scrollbar-width: thin; overscroll-behavior-x: contain;
       }
-      .writer-bar::-webkit-scrollbar { display: none; }
       .writer-bar > * { flex: none; }
       .writer-bar button { padding: 9px var(--space-10); }
       .writer-bar input[type="range"] { width: 80px; }

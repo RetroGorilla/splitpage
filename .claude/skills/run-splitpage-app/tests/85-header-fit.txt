@@ -346,7 +346,9 @@ sleep 200
 expect Math.round(window.__d().getElementById('btn-command').getBoundingClientRect().width) == 44
 expect window.__d().getElementById('btn-command').getBoundingClientRect().right <= window.__d().documentElement.clientWidth
 expect Math.round(window.__d().getElementById('btn-file').getBoundingClientRect().width) == 44
-expect window.__d().querySelector('#btn-file .brand-mark').getBoundingClientRect().width === 0
+expect window.__d().querySelector('#btn-file .brand-mark').getBoundingClientRect().width === 22
+expect window.__d().querySelector('#btn-file .btn-phone-icon').getBoundingClientRect().width === 0
+expect window.__d().querySelector('#btn-file .btn-chevron').getBoundingClientRect().width === 10
 expect window.__d().documentElement.scrollWidth <= window.__d().documentElement.clientWidth
 
 eval window.__at(1440)
