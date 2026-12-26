@@ -1,6 +1,13 @@
+import type { NoticePort } from "../../application/effects/ports.ts";
+import type { DocumentReader } from "../../application/session/document-reader.ts";
+import type { OperationContext, Operations } from "../../application/session/operation.ts";
+import { rowSlots } from "../../core/document/gallery.ts";
 import { closestTarget, idOf } from "../common/dom.ts";
 
 export interface MediaRoutePorts {
+  readonly document: Pick<DocumentReader, "current">;
+  readonly ownership: Operations;
+  readonly notices: Pick<NoticePort, "show">;
   readonly choose: () => void;
   readonly addPicture: (rowId: string, file: File, slot: number | undefined) => void;
   readonly attachFile: (rowId: string, file: File) => void;
@@ -24,31 +31,49 @@ export interface MediaRoutes {
 
 type Realm = Window & typeof globalThis;
 
+interface Replacement {
+  readonly owner: OperationContext;
+  readonly slot: number;
+  readonly picture: string | undefined;
+}
+
 const PICKER = '[data-action="image-add"], [data-action="image-add-more"], [data-action="image-replace"]';
 
 export function mountMediaRoutes(mount: MediaRoutesMount): MediaRoutes {
   const ports = mount.ports;
   const realm = mount.window as Realm;
   const input = mount.fileInput;
-  let pendingRow: string | null = null;
-  let pendingSlot: number | undefined;
+  let pending: { rowId: string; replacement?: Replacement } | null = null;
   let open = true;
 
   function slotOf(el: Element): number {
     return Number(el.getAttribute("data-slot")) || 0;
   }
 
+  function pictureAt(rowId: string, slot: number): string | undefined {
+    const row = ports.document.current()?.rows.find(row => row.id === rowId);
+    return JSON.stringify(rowSlots(row)[slot]);
+  }
+
   function onChange(): void {
-    const files = input.files;
-    const file = files && files[0];
-    const rowId = pendingRow;
-    if (file && rowId) {
-      if (pendingSlot !== undefined || String(file.type || "").indexOf("image/") === 0) ports.addPicture(rowId, file, pendingSlot);
-      else ports.attachFile(rowId, file);
-    }
+    const file = input.files?.[0];
+    const target = pending;
+    pending = null;
     input.value = "";
-    pendingRow = null;
-    pendingSlot = undefined;
+    if (!file || !target?.rowId) return;
+    const { rowId, replacement } = target;
+    if (replacement) {
+      if (!ports.ownership.stillOwns(replacement.owner)) {
+        ports.notices.show("The script changed while you were choosing a picture. Nothing was replaced.", "warn");
+        return;
+      }
+      if (!replacement.picture || pictureAt(rowId, replacement.slot) !== replacement.picture) {
+        ports.notices.show("The gallery changed while you were choosing a picture. Nothing was replaced.", "warn");
+        return;
+      }
+    }
+    if (replacement || String(file.type || "").startsWith("image/")) ports.addPicture(rowId, file, replacement?.slot);
+    else ports.attachFile(rowId, file);
   }
 
   input.addEventListener("change", onChange);
@@ -58,9 +83,13 @@ export function mountMediaRoutes(mount: MediaRoutesMount): MediaRoutes {
       if (!open) return false;
       const add = closestTarget(realm, e, PICKER);
       if (add) {
-        pendingRow = idOf(add);
-        pendingSlot = add.getAttribute("data-action") === "image-replace" ? slotOf(add) : undefined;
-        input.accept = pendingSlot === undefined ? "" : "image/*";
+        const rowId = idOf(add);
+        pending = { rowId };
+        if (add.getAttribute("data-action") === "image-replace") {
+          const slot = slotOf(add);
+          pending.replacement = { owner: ports.ownership.capture(), slot, picture: pictureAt(rowId, slot) };
+        }
+        input.accept = pending.replacement ? "image/*" : "";
         ports.choose();
         return true;
       }
@@ -82,16 +111,14 @@ export function mountMediaRoutes(mount: MediaRoutesMount): MediaRoutes {
     },
     pick(rowId: string): void {
       if (!open) return;
-      pendingRow = rowId;
-      pendingSlot = undefined;
+      pending = { rowId };
       input.accept = "";
       ports.choose();
     },
     dispose(): void {
       if (!open) return;
       open = false;
-      pendingRow = null;
-      pendingSlot = undefined;
+      pending = null;
       input.removeEventListener("change", onChange);
     }
   };

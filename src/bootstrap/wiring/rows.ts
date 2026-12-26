@@ -136,6 +136,13 @@ export function handleImageFile(rowId: string, file: File, slot?: number): void 
   media.owner()?.addPicture(rowId, file, slot);
 }
 
+export const picturePicker = {
+  document: portDocument,
+  ownership: portOwnership,
+  notices: portNotices,
+  addPicture: handleImageFile
+};
+
 export function removeImage(rowId: string, slot?: number): void {
   media.owner()?.removePicture(rowId, slot);
 }
