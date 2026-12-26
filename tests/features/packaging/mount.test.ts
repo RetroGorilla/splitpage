@@ -143,6 +143,50 @@ test("a picture that finishes loading after the script changed is not added", as
   assert.deepEqual(s.f.notices.shown.map((n) => n.message), ["The picture finished loading after the script changed, so it was not added."]);
 });
 
+for (const stage of ["queued", "compressing", "failed compression", "storing"] as const) {
+  test(`a shared restore stops the whole picture batch (first file: ${stage})`, async (t) => {
+    const s = setup(t, null);
+    s.f.collaboration.enter();
+    const { compress, pictures } = s.f.ports;
+    const store = pictures.store;
+    t.mock.method(s.f.ports, "compress", async (...args: Parameters<typeof compress>) => {
+      const data = await compress(...args);
+      if (stage === "compressing" || stage === "failed compression") s.f.restore(7, null);
+      if (stage === "failed compression") throw new Error("decode failed");
+      return data;
+    });
+    t.mock.method(pictures, "store", async (...args: Parameters<typeof store>) => {
+      const stored = await store(...args);
+      if (stage === "storing") {
+        s.f.restore(7, null);
+        s.f.collaboration.dismissRestore();
+      }
+      return stored;
+    });
+    const input = s.q<HTMLInputElement>(".pk-file");
+    Object.defineProperty(input, "files", { configurable: true, value: [s.file("one.png"), s.file("two.png")] });
+    s.fire(input, "change");
+    if (stage === "queued") s.f.restore(7, null);
+    await settle();
+    assert.deepEqual(s.f.compressed.map((c) => c[0]), stage === "queued" ? [] : ["one.png"]);
+    assert.equal(s.f.pictures.persisted.length, stage === "storing" ? 1 : 0);
+    assert.deepEqual(s.f.written, []);
+    assert.equal(s.f.packaging(), undefined);
+    assert.deepEqual(s.f.notices.shown.map((n) => n.message), ["The shared script was restored, so we stopped adding pictures."]);
+  });
+}
+
+test("dismissing an earlier restore while a new picture is queued lets the new batch finish", async (t) => {
+  const s = setup(t, null);
+  s.f.collaboration.enter();
+  s.f.restore(7, null);
+  s.fire(s.q(".pk-board"), "drop", { dataTransfer: s.transfer([s.file("new.png")]) });
+  s.f.collaboration.dismissRestore();
+  await settle();
+  assert.deepEqual(s.f.packaging()?.thumbnails.map((thumb) => thumb.name), ["new"]);
+  assert.deepEqual(s.f.notices.shown, []);
+});
+
 test("a picture that could not be stored is not added, says so, and the rest of the batch stops", async (t) => {
   const s = setup(t, null);
   t.mock.method(s.f.ports.pictures, "store", () => Promise.resolve(null));
