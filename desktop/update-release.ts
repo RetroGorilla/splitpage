@@ -266,6 +266,14 @@ async function clearUpdates(dir: string, running: string | null, files: AppImage
   return kept;
 }
 
+async function prepareUpdateTarget(dir: string, asset: string, running: AppImage | null, files: AppImageFiles & Pick<typeof NodeFsPromises, "mkdir">) {
+  const kept = await clearUpdates(dir, running?.target ?? null, files);
+  const target = path.join(dir, kept === asset ? "new-" + asset : asset);
+  if (path.dirname(path.resolve(target)) !== path.resolve(dir)) throw new Error("bad asset name");
+  await files.mkdir(dir, { recursive: true });
+  return target;
+}
+
 const REPLACE_WAIT_MS = 120000;
 const TOOL_END_WAIT_MS = 2000;
 const tooSlow = () => new Error("Copying it took too long.");
@@ -377,7 +385,7 @@ function installWhileQuitting(event: { preventDefault: () => void }, deps: Insta
   return { ok: true };
 }
 
-export type { runningAppImage, clearUpdates, installWhileQuitting, openWhileQuitting, startDetached, DEFAULT_UPDATE_API, hasReleaseAssets, compareVersions, isAllowedDownloadHost, isAllowedDownloadHop, isAllowedReleaseUrl, pickUpdateAsset, findChecksumsAsset, checksumFor };
+export type { runningAppImage, prepareUpdateTarget, installWhileQuitting, openWhileQuitting, startDetached, DEFAULT_UPDATE_API, hasReleaseAssets, compareVersions, isAllowedDownloadHost, isAllowedDownloadHop, isAllowedReleaseUrl, pickUpdateAsset, findChecksumsAsset, checksumFor };
 
 module.exports = {
   DEFAULT_UPDATE_API,
@@ -393,5 +401,5 @@ module.exports = {
   openWhileQuitting,
   installWhileQuitting,
   runningAppImage,
-  clearUpdates
+  prepareUpdateTarget
 };

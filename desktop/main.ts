@@ -138,8 +138,8 @@ const {
   normalizeBounds, normalizeTabSource, normalizeSharedReference, createDesktopStateStore
 }: { DESKTOP_STATE_VERSION: typeof DesktopState.DESKTOP_STATE_VERSION; normalizeBounds: typeof DesktopState.normalizeBounds; normalizeTabSource: typeof DesktopState.normalizeTabSource; normalizeSharedReference: typeof DesktopState.normalizeSharedReference; createDesktopStateStore: typeof DesktopState.createDesktopStateStore } = require("./desktop-state.ts");
 const {
-  DEFAULT_UPDATE_API, hasReleaseAssets, compareVersions, isAllowedDownloadHost, isAllowedDownloadHop, isAllowedReleaseUrl, pickUpdateAsset, findChecksumsAsset, checksumFor, installWhileQuitting, runningAppImage, clearUpdates
-}: { DEFAULT_UPDATE_API: typeof UpdateRelease.DEFAULT_UPDATE_API; hasReleaseAssets: typeof UpdateRelease.hasReleaseAssets; compareVersions: typeof UpdateRelease.compareVersions; isAllowedDownloadHost: typeof UpdateRelease.isAllowedDownloadHost; isAllowedDownloadHop: typeof UpdateRelease.isAllowedDownloadHop; isAllowedReleaseUrl: typeof UpdateRelease.isAllowedReleaseUrl; pickUpdateAsset: typeof UpdateRelease.pickUpdateAsset; findChecksumsAsset: typeof UpdateRelease.findChecksumsAsset; checksumFor: typeof UpdateRelease.checksumFor; installWhileQuitting: typeof UpdateRelease.installWhileQuitting; runningAppImage: typeof UpdateRelease.runningAppImage; clearUpdates: typeof UpdateRelease.clearUpdates } = require("./update-release.ts");
+  DEFAULT_UPDATE_API, hasReleaseAssets, compareVersions, isAllowedDownloadHost, isAllowedDownloadHop, isAllowedReleaseUrl, pickUpdateAsset, findChecksumsAsset, checksumFor, installWhileQuitting, runningAppImage, prepareUpdateTarget
+}: { DEFAULT_UPDATE_API: typeof UpdateRelease.DEFAULT_UPDATE_API; hasReleaseAssets: typeof UpdateRelease.hasReleaseAssets; compareVersions: typeof UpdateRelease.compareVersions; isAllowedDownloadHost: typeof UpdateRelease.isAllowedDownloadHost; isAllowedDownloadHop: typeof UpdateRelease.isAllowedDownloadHop; isAllowedReleaseUrl: typeof UpdateRelease.isAllowedReleaseUrl; pickUpdateAsset: typeof UpdateRelease.pickUpdateAsset; findChecksumsAsset: typeof UpdateRelease.findChecksumsAsset; checksumFor: typeof UpdateRelease.checksumFor; installWhileQuitting: typeof UpdateRelease.installWhileQuitting; runningAppImage: typeof UpdateRelease.runningAppImage; prepareUpdateTarget: typeof UpdateRelease.prepareUpdateTarget } = require("./update-release.ts");
 const { createIpcSetup }: { createIpcSetup: typeof IpcSetup.createIpcSetup } = require("./ipc-setup.ts");
 const { createFileIpc }: { createFileIpc: typeof IpcFiles.createFileIpc } = require("./ipc-files.ts");
 const { createSavePicks }: { createSavePicks: typeof SavePicks.createSavePicks } = require("./save-picks.ts");
@@ -906,12 +906,8 @@ function downloadUpdate(): Promise<DesktopIpcResult<"splitpage:update-download">
 
   let partial: string | null = null;
   updateDownloadPromise = (async (): Promise<DesktopIpcResult<"splitpage:update-download">> => {
-    const dir = updateDir();
     const running = await runningAppImage(app.isPackaged, { env: process.env, execPath: process.execPath }, fsp).catch(() => null);
-    const kept = await clearUpdates(dir, running?.target ?? null, fsp);
-    const target = path.join(dir, kept === asset.name ? "new-" + asset.name : asset.name);
-    await fsp.mkdir(dir, { recursive: true });
-    if (path.dirname(path.resolve(target)) !== path.resolve(dir)) throw new Error("bad asset name");
+    const target = await prepareUpdateTarget(updateDir(), asset.name, running, fsp);
 
     updateFile = null;
     setDownloadState({ state: "downloading", received: 0, total: asset.size || 0, error: null });
