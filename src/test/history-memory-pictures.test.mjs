@@ -186,6 +186,29 @@ test("a conflict picture saved inside the version is available on import and exp
   assert.equal(result.blobs.stored, 1);
 });
 
+test("a failed retry read cannot use an incoming inline picture as proof the stored version has it", async t => {
+  browserStorage(t);
+  const picture = padded(3100);
+  const file = conflictFile(picture, "");
+  const first = openPage(t, { picturesOpen: false, probe: createHistoryBackendProbe() });
+  await first.storage.controls.forceBackend("idb");
+  first.storage.controls.setCapOverride(1500);
+  const initial = await first.owner.importHistoryBundle(file);
+  assert.deepEqual([initial.added, initial.blobs.failed], [1, [picture.sha256]]);
+  await first.close();
+
+  const retry = openPage(t, { picturesOpen: false });
+  const backend = await retry.storage.resolveHistoryBackend();
+  const read = t.mock.method(backend, "get", async () => { throw new Error("unavailable"); });
+  const incoming = conflictFile(picture, `<img src="data:image/png;base64,${file.blobs[picture.sha256].b64}" class="comment-img">`);
+  const again = await retry.owner.importHistoryBundle(incoming);
+  assert.equal(read.mock.callCount(), 1);
+  assert.deepEqual([again.skipped, again.blobs.stored, again.blobs.failed], [1, 0, [picture.sha256]]);
+  read.mock.restore();
+  const held = await retry.owner.getHistorySnapshot({ docId, id: "imported01" });
+  assert.equal(held.stateJson, file.docs[0].snapshots[0].stateJson);
+});
+
 for (const reason of ["absent", "different", "also needed by a row"]) {
   test(`a conflict picture is still reported on import and export when ${reason}`, async (t) => {
     browserStorage(t);

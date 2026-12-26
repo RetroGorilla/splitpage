@@ -193,11 +193,11 @@ export function createHistoryPictures(ports: HistoryPicturePorts) {
       for (const { bucket, version } of toCheck) {
         if (!unresolved.size) break;
         // why: the same id may already hold an inline picture, even when the bundle still names it by reference
-        const held = await backend.get(bucket, version.meta.id).catch(function (error) {
+        const refs = await backend.get(bucket, version.meta.id).then(held => historyRefsInJson(held?.stateJson, "external"), error => {
           ports.logger.warn("Import app data: could not check a stored version", error);
-          return version;
+          return historyRefsInJson(version.stateJson, "all");
         });
-        for (const sha of historyRefsInJson(held?.stateJson, "external")) {
+        for (const sha of refs) {
           if (unresolved.delete(sha)) onlyNamed.add(sha);
         }
       }
