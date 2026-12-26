@@ -33,10 +33,10 @@ function historyRefsInJson(stateJson: unknown, scope: "all" | "external"): strin
   return refsIn(state);
 }
 
-export function historyExportRefs(stateJson: string, counted: Record<string, boolean>) {
+export function historyExportRefs(stateJson: string | undefined, counted: Record<string, boolean>) {
   // why: a stored copy can repair an earlier import on another device, even when this version also has it inline
   const fresh = historyRefsInJson(stateJson, "all").filter(sha => !counted[sha]);
-  const required = new Set(fresh.length && stateJson.includes("imageValue") ? historyRefsInJson(stateJson, "external") : fresh);
+  const required = new Set(fresh.length && stateJson?.includes("imageValue") ? historyRefsInJson(stateJson, "external") : fresh);
   return { fresh, required };
 }
 
