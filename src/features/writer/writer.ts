@@ -146,7 +146,7 @@ export function updateWriterFormatState() {
   const range = flowWriter?.selection();
   const crossBeat = !!range && !withinOneBeat(range);
   // why: a query inside the bar walks only the bar, and each button changed below makes the next query walk again
-  const bar = document.querySelector(".writer-bar");
+  const bar = document.getElementById("writer")?.querySelector(".writer-bar");
   const comment = bar?.querySelector<HTMLButtonElement>('.wr-fmt[data-cmd="comment"]');
   if (comment) {
     const access = capability && capability.comment();

@@ -7,5 +7,7 @@ export function newTabShown(): boolean {
 }
 
 export function launcherShown(): boolean {
+  const launcher = document.getElementById("cmdk");
+  if (launcher) return launcher.matches(".cmdk-backdrop:not([hidden])");
   return document.querySelector(".cmdk-backdrop:not([hidden])") !== null;
 }
