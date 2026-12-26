@@ -254,13 +254,24 @@ function checkDestination(original: AppImage | null, current: AppImage) {
 }
 
 // why: an older version started the AppImage in the download folder, and clearing that must not remove it
-async function clearUpdates(dir: string, running: string | null, downloading: string, files: AppImageFiles): Promise<void> {
-  const inside = !!running && path.dirname(running) === await files.realpath(dir).catch(() => "");
-  const kept = inside && path.basename(running as string) !== downloading ? path.basename(running as string) : null;
-  if (!kept) return files.rm(dir, { recursive: true, force: true });
+async function clearUpdates(dir: string, running: string | null, files: AppImageFiles): Promise<string | null> {
+  if (!running || path.dirname(running) !== await files.realpath(dir).catch(() => "")) {
+    await files.rm(dir, { recursive: true, force: true });
+    return null;
+  }
+  const kept = path.basename(running);
   for (const name of await files.readdir(dir)) {
     if (name !== kept) await files.rm(path.join(dir, name), { recursive: true, force: true });
   }
+  return kept;
+}
+
+async function prepareUpdateTarget(dir: string, asset: string, running: AppImage | null, files: AppImageFiles & Pick<typeof NodeFsPromises, "mkdir">) {
+  const kept = await clearUpdates(dir, running?.target ?? null, files);
+  const target = path.join(dir, kept === asset ? "new-" + asset : asset);
+  if (path.dirname(path.resolve(target)) !== path.resolve(dir)) throw new Error("bad asset name");
+  await files.mkdir(dir, { recursive: true });
+  return target;
 }
 
 const REPLACE_WAIT_MS = 120000;
@@ -374,7 +385,7 @@ function installWhileQuitting(event: { preventDefault: () => void }, deps: Insta
   return { ok: true };
 }
 
-export type { runningAppImage, clearUpdates, installWhileQuitting, openWhileQuitting, startDetached, DEFAULT_UPDATE_API, hasReleaseAssets, compareVersions, isAllowedDownloadHost, isAllowedDownloadHop, isAllowedReleaseUrl, pickUpdateAsset, findChecksumsAsset, checksumFor };
+export type { runningAppImage, prepareUpdateTarget, installWhileQuitting, openWhileQuitting, startDetached, DEFAULT_UPDATE_API, hasReleaseAssets, compareVersions, isAllowedDownloadHost, isAllowedDownloadHop, isAllowedReleaseUrl, pickUpdateAsset, findChecksumsAsset, checksumFor };
 
 module.exports = {
   DEFAULT_UPDATE_API,
@@ -390,5 +401,5 @@ module.exports = {
   openWhileQuitting,
   installWhileQuitting,
   runningAppImage,
-  clearUpdates
+  prepareUpdateTarget
 };
