@@ -8,14 +8,16 @@ import { REPO } from "./source-scan.mjs";
 
 const readWorkflow = (name) => parse(readFileSync(join(REPO, `.github/workflows/${name}.yml`), "utf8"));
 const ci = readWorkflow("ci");
-const { checks, "browser-suites": browser } = ci.jobs;
+const { checks, lint, "browser-suites": browser } = ci.jobs;
 const steps = browser.steps;
 const appSteps = ["Build index.html and stamp sw.js", "sw.js is committed with the current VERSION stamp", "Select persistent Chromium cache", "Install Chromium", "Pick this runner's port block", "Browser suites 01 (core) and 52 (content security policy)", "Browser suites for save, typing, undo and export"];
 assert.equal(ci.jobs.changes.outputs.app, "${{ steps.classify.outputs.app }}");
 assert.equal(ci.jobs.changes.outputs.code, "${{ steps.classify.outputs.code }}");
 assert.equal(browser.if, "needs.changes.outputs.app == 'true' && needs.changes.outputs.tested != 'true'");
 assert.equal(checks.if, "needs.changes.outputs.code == 'true' && needs.changes.outputs.tested != 'true'");
-for (const job of [checks, browser]) {
+assert.equal(lint.if, checks.if);
+assert.deepEqual(lint.steps.slice(1, 3), checks.steps.slice(1, 3));
+for (const job of [checks, lint, browser]) {
   assert.equal(job.needs, "changes");
   assert.equal(job["continue-on-error"], undefined);
   for (const step of job.steps) assert.equal(step["continue-on-error"], undefined, step.name ?? step.uses);
@@ -27,7 +29,10 @@ for (const name of appSteps) {
 }
 assert.equal(steps.find((s) => s.name === "Upload the built app")?.if, "needs.changes.outputs.app == 'true' && github.event_name == 'push'");
 assert.equal(steps.find((s) => s.name === "Upload the suite logs")?.if, "failure()");
-const staticChecks = checks.steps.find((s) => s.name === "Lint, types and repository checks");
+const lintStep = lint.steps.find((s) => s.name === "Lint");
+assert.equal(lintStep.if, undefined);
+assert.equal(lintStep.run, "npm run lint -- --concurrency 2");
+const staticChecks = checks.steps.find((s) => s.name === "Types and repository checks");
 assert.equal(staticChecks.if, undefined);
 assert.equal(checks.steps.find((s) => s.uses?.startsWith("actions/checkout@")).with["fetch-depth"], 2);
 const cache = steps.find((s) => s.name === "Select persistent Chromium cache");
@@ -53,16 +58,21 @@ const gitPath = process.platform === "win32" ? spawnSync("git", ["--exec-path"],
 const bash = process.platform === "win32" ? resolve(gitPath, "../../../bin/bash.exe") : "bash";
 const work = mkdtempSync(join(tmpdir(), "splitpage-cache-check-"));
 try {
-  const lint = "run lint -- --concurrency 2";
-  const types = "run typecheck";
+  for (const status of [0, 1]) {
+    const fake = `npm() { echo "npm $*"; return ${status}; }\n`;
+    const run = spawnSync(bash, ["-e", "-c", fake + lintStep.run], { encoding: "utf8" });
+    assert.equal(run.status, status, run.stderr);
+    assert.equal(run.stdout.trim(), lintStep.run);
+  }
+  const types = "run typecheck -- --fresh";
   const gates = ["run check:deps", "run check:comments", "run check:size -- --base HEAD~1", "run check:mutants"];
-  for (const failures of [[], [lint], [types], [lint, types], ...gates.map((gate) => [gate]), [lint, types, gates[0]]]) {
+  for (const failures of [[], [types], ...gates.map((gate) => [gate]), [types, gates[0]]]) {
     const fake = 'npm() { echo "npm $*"; [[ "$FAILURES" != *"|$*|"* ]]; }\n';
     const env = { ...process.env, RUNNER_TEMP: work.replaceAll("\\", "/"), FAILURES: `|${failures.join("|")}|` };
     const run = spawnSync(bash, ["-e", "-c", fake + staticChecks.run], { env, encoding: "utf8" });
     assert.equal(run.status, failures.length ? 1 : 0, `failed ${failures}: ${run.stderr}`);
     const failedGate = gates.findIndex((gate) => failures.includes(gate));
-    const expected = [lint, types, ...gates.slice(0, failedGate < 0 ? gates.length : failedGate + 1)];
+    const expected = [...gates.slice(0, failedGate < 0 ? gates.length : failedGate + 1), types];
     assert.deepEqual(run.stdout.split(/\r?\n/).filter((line) => line.startsWith("npm ")), expected.map((command) => `npm ${command}`));
   }
   const smokeLibraries = ci.jobs["desktop-smoke"].steps.find((s) => s.name === "Xvfb and Chromium's shared libraries").run;

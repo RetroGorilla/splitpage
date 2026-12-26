@@ -76,7 +76,7 @@ jobs:
 
   checks:
     needs: changes
-    if: needs.changes.outputs.code == 'true' && needs.changes.outputs.tested != 'true'
+    if: &static-due needs.changes.outputs.code == 'true' && needs.changes.outputs.tested != 'true'
     runs-on: ${{ contains(github.event.pull_request.labels.*.name, 'ci-github') && 'ubuntu-latest' || vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 25
     steps:
@@ -84,7 +84,8 @@ jobs:
         with:
           fetch-depth: 2
 
-      - uses: actions/setup-node@v7
+      - &static-node
+        uses: actions/setup-node@v7
         with:
           node-version-file: .nvmrc
           cache: npm
@@ -93,29 +94,40 @@ jobs:
             desktop/package-lock.json
             collab-server/package-lock.json
 
-      - name: Install tooling
+      - &static-install
+        name: Install tooling
         run: npm ci && npm ci --prefix desktop && npm ci --prefix collab-server
 
       - name: Desktop browser scripts are generated from their checked sources
         run: node tools/build-preload.mjs && node tools/check-preload.mjs
 
-      - name: Lint, types and repository checks
+      - name: Types and repository checks
         run: |
-          npm run typecheck > "$RUNNER_TEMP/typecheck.log" 2>&1 &
+          npm run typecheck -- --fresh > "$RUNNER_TEMP/typecheck.log" 2>&1 &
           types=$!
-          (
+          checks_status=0
+          {
             npm run check:deps &&
             npm run check:comments &&
             npm run check:size -- --base HEAD~1 &&
             npm run check:mutants
-          ) > "$RUNNER_TEMP/checks.log" 2>&1 &
-          checks=$!
-          lint_status=0; npm run lint -- --concurrency 2 || lint_status=$?
+          } || checks_status=$?
           types_status=0; wait "$types" || types_status=$?
-          checks_status=0; wait "$checks" || checks_status=$?
-          cat "$RUNNER_TEMP/typecheck.log" "$RUNNER_TEMP/checks.log"
-          echo "lint exited $lint_status, typecheck exited $types_status, repository checks exited $checks_status"
-          [ "$lint_status" = 0 ] && [ "$types_status" = 0 ] && [ "$checks_status" = 0 ]
+          cat "$RUNNER_TEMP/typecheck.log"
+          echo "typecheck exited $types_status, repository checks exited $checks_status"
+          [ "$types_status" = 0 ] && [ "$checks_status" = 0 ]
+
+  lint:
+    needs: changes
+    if: *static-due
+    runs-on: ${{ contains(github.event.pull_request.labels.*.name, 'ci-github') && 'ubuntu-latest' || vars.CI_RUNNER || 'ubuntu-latest' }}
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - *static-node
+      - *static-install
+      - name: Lint
+        run: npm run lint -- --concurrency 2
 
   browser-suites:
     needs: changes
@@ -229,7 +241,7 @@ jobs:
         run: npm run test:all -- --shard "${{ matrix.shard }}/21"
 
   gate:
-    needs: [changes, checks, browser-suites, tests, desktop-smoke, relay-container-smoke]
+    needs: [changes, checks, lint, browser-suites, tests, desktop-smoke, relay-container-smoke]
     if: always()
     runs-on: ${{ contains(github.event.pull_request.labels.*.name, 'ci-github') && 'ubuntu-latest' || vars.CI_RUNNER || 'ubuntu-latest' }}
     timeout-minutes: 2
@@ -238,8 +250,9 @@ jobs:
     steps:
       - name: Every required job passed, or the change was prose only
         run: |
-          echo "changes=$CHANGES code=$CODE root_due=$ROOT_DUE tested=$TESTED desktop=$DESKTOP relay=$RELAY app=$APP checks=$CHECKS browser=$BROWSER tests=$TESTS smoke=$SMOKE relay_smoke=$RELAY_SMOKE"
+          echo "changes=$CHANGES code=$CODE root_due=$ROOT_DUE tested=$TESTED desktop=$DESKTOP relay=$RELAY app=$APP checks=$CHECKS lint=$LINT browser=$BROWSER tests=$TESTS smoke=$SMOKE relay_smoke=$RELAY_SMOKE"
           [ "$CHANGES" = success ] || exit 1
+          [ "$LINT" = "$CHECKS" ] || exit 1
           want_tests=skipped
           if [ "$ROOT_DUE" = true ]; then want_tests=success; fi
           [ "$TESTS" = "$want_tests" ] || exit 1
@@ -263,6 +276,7 @@ jobs:
           RELAY: ${{ needs.changes.outputs.relay }}
           APP: ${{ needs.changes.outputs.app }}
           CHECKS: ${{ needs.checks.result }}
+          LINT: ${{ needs.lint.result }}
           BROWSER: ${{ needs.browser-suites.result }}
           TESTS: ${{ needs.tests.result }}
           SMOKE: ${{ needs.desktop-smoke.result }}
@@ -325,13 +339,13 @@ jobs:
           SMOKE_SHARDS: '4'
 
       - name: Write the passed tree's marker
-        if: needs.checks.result == 'success' && (needs.browser-suites.result == 'success' || needs.browser-suites.result == 'skipped') && needs.tests.result == 'success' && (needs.desktop-smoke.result == 'success' || needs.desktop-smoke.result == 'skipped') && (needs.relay-container-smoke.result == 'success' || needs.relay-container-smoke.result == 'skipped') && needs.changes.outputs.tree != ''
+        if: needs.checks.result == 'success' && needs.lint.result == 'success' && (needs.browser-suites.result == 'success' || needs.browser-suites.result == 'skipped') && needs.tests.result == 'success' && (needs.desktop-smoke.result == 'success' || needs.desktop-smoke.result == 'skipped') && (needs.relay-container-smoke.result == 'success' || needs.relay-container-smoke.result == 'skipped') && needs.changes.outputs.tree != ''
         run: echo "$TREE" > "$RUNNER_TEMP/passed-tree.txt"
         env:
           TREE: ${{ needs.changes.outputs.tree }}
 
       - name: Upload the passed tree's marker
-        if: needs.checks.result == 'success' && (needs.browser-suites.result == 'success' || needs.browser-suites.result == 'skipped') && needs.tests.result == 'success' && (needs.desktop-smoke.result == 'success' || needs.desktop-smoke.result == 'skipped') && (needs.relay-container-smoke.result == 'success' || needs.relay-container-smoke.result == 'skipped') && needs.changes.outputs.tree != ''
+        if: needs.checks.result == 'success' && needs.lint.result == 'success' && (needs.browser-suites.result == 'success' || needs.browser-suites.result == 'skipped') && needs.tests.result == 'success' && (needs.desktop-smoke.result == 'success' || needs.desktop-smoke.result == 'skipped') && (needs.relay-container-smoke.result == 'success' || needs.relay-container-smoke.result == 'skipped') && needs.changes.outputs.tree != ''
         uses: actions/upload-artifact@v7
         with:
           name: ci-passed-tree-${{ needs.changes.outputs.tree }}
