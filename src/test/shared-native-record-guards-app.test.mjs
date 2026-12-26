@@ -469,6 +469,52 @@ test("an asynchronous picture replacement refuses a slot changed by a peer while
   assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
 });
 
+async function holdBeatPicture(t) {
+  const show = await enter(t);
+  fakeImageDecoder(t);
+  const stored = Promise.withResolvers();
+  t.after(() => stored.resolve([]));
+  t.mock.method(pictures, "isDurable", () => true);
+  const persist = t.mock.method(pictures, "persist", () => stored.promise);
+  return { show, stored, persist };
+}
+
+for (const gesture of ["paste", "drop", "replace"]) {
+  test(`a shared restore stops a pending beat picture ${gesture} even after dismissal`, async t => {
+    const { show, stored, persist } = await holdBeatPicture(t);
+    const before = hook.read();
+    if (gesture === "replace") void nativeEditorRecords().addPictures("r2", [file()], 0);
+    else assert.equal(transfer(gesture, gesture === "paste" ? cell("audioText") : visual(), [file()]).defaultPrevented, true);
+    await until(() => persist.mock.callCount() === 1);
+    collaborationState().noteRestore(7);
+    collaborationState().dismissRestore();
+    stored.resolve([]);
+    await settle();
+    assert.deepEqual(hook.read(), before);
+    assert.deepEqual(show.mock.calls.map(call => call.arguments), [
+      ["The picture finished loading after the script changed, so it was not added.", "warn"]
+    ]);
+    assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
+  });
+}
+
+test("a fresh beat picture paste after restore survives dismissal and peer typing", async t => {
+  const { show, stored, persist } = await holdBeatPicture(t);
+  collaborationState().noteRestore(7);
+  assert.equal(transfer("paste", cell("audioText"), [file()]).defaultPrevented, true);
+  await until(() => persist.mock.callCount() === 1);
+  collaborationState().dismissRestore();
+  assert.equal(hook.nativePeer.type("r1", 0, "Peer ").kind, "written");
+  await until(() => hook.read().app.rows[0].audioText === "Peer Hello");
+  stored.resolve([]);
+  await until(() => rowSlots(hook.read().peer.rows[0]).length === 1);
+  for (const copy of Object.values(hook.read())) {
+    assert.equal(copy.rows[0].audioText, "Peer Hello");
+    assert.deepEqual(rowSlots(copy.rows[0]).map(slot => slot.name), ["picture.png"]);
+  }
+  assert.equal(show.mock.callCount(), 0);
+});
+
 test("two pastes of the same picture before publication add it once without a refusal notice", async t => {
   const show = await enter(t);
   fakeImageDecoder(t);

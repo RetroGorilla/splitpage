@@ -120,6 +120,17 @@ try {
   same("an import through package.json", 0);
   put("package.json", '{ "type": "module", "imports": { "#alone": "./src/text.ts" } }\n');
   same("only package.json changed", 1);
+
+  put("src/by-name.ts", 'import "./alone.ts";\nimport "./text.ts";\nexport { alone } from "#alone";\n');
+  same("a barrel also imports both possible targets directly", 0);
+  put("package.json", '{ "type": "module", "imports": { "#alone": "./src/alone.ts" } }\n');
+  const rebound = same("the alias changes with both targets still reachable", 0);
+  check("only the barrel needs checking", rebound.out.includes("(1 of "), rebound.out);
+  put("src/consumer.ts", 'import { alone } from "./by-name.ts";\nexport const n: number = alone;\n');
+  same("a consumer expects the numeric target", 0);
+  put("package.json", '{ "type": "module", "imports": { "#alone": "./src/text.ts" } }\n');
+  same("rebinding the alias breaks the unchanged consumer", 1);
+  drop("src/consumer.ts");
   drop("src/by-name.ts");
   drop("src/text.ts");
   put("package.json", '{ "type": "module" }\n');
