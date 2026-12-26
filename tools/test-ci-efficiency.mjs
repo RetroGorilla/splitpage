@@ -60,9 +60,16 @@ const bash = process.platform === "win32" ? resolve(gitPath, "../../../bin/bash.
 const work = mkdtempSync(join(tmpdir(), "splitpage-cache-check-"));
 try {
   for (const [lint, types, expected] of [[0, 0, 0], [1, 0, 1], [0, 1, 1], [1, 1, 1]]) {
-    const fake = `npm() { case "$2" in lint) return ${lint} ;; typecheck) echo typecheck-output; return ${types} ;; *) return 9 ;; esac; }\n`;
+    const fake = `npm() {
+      case "$*" in
+        "run lint -- --concurrency 2") echo lint-output; return ${lint} ;;
+        "run typecheck") echo typecheck-output; return ${types} ;;
+        *) return 9 ;;
+      esac
+    }\n`;
     const run = spawnSync(bash, ["-e", "-c", fake + lintAndTypes], { env: { ...process.env, RUNNER_TEMP: work.replaceAll("\\", "/") }, encoding: "utf8" });
     assert.equal(run.status === 0, expected === 0, `lint ${lint}, typecheck ${types}: ${run.stderr}`);
+    assert.ok(run.stdout.includes("lint-output"));
     assert.ok(run.stdout.includes("typecheck-output"));
   }
   const smokeLibraries = ci.jobs["desktop-smoke"].steps.find((s) => s.name === "Xvfb and Chromium's shared libraries").run;

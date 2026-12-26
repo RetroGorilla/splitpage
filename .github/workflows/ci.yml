@@ -103,7 +103,7 @@ jobs:
         run: |
           npm run typecheck > "$RUNNER_TEMP/typecheck.log" 2>&1 &
           types=$!
-          lint_status=0; npm run lint || lint_status=$?
+          lint_status=0; npm run lint -- --concurrency 2 || lint_status=$?
           types_status=0; wait "$types" || types_status=$?
           cat "$RUNNER_TEMP/typecheck.log"
           echo "lint exited $lint_status, typecheck exited $types_status"
