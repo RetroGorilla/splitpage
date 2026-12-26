@@ -91,12 +91,13 @@ export function beatDropForReference() { return referenceDrop; }
 
 function clearDropMarkers() {
   if (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) referenceDrop = null;
-  document.querySelectorAll("#rows .row").forEach(function (r) {
+  const rows = document.getElementById("rows");
+  rows?.querySelectorAll(".row").forEach(function (r) {
     r.classList.remove("drop-before", "drop-after", "is-dragging");
     r.removeAttribute("draggable");
   });
-  document.querySelectorAll("#rows .section-drop-before").forEach(function (header) { header.classList.remove("section-drop-before"); });
-  document.querySelectorAll("#rows .visual-cell.drag-over").forEach(function (c) {
+  rows?.querySelectorAll(".section-drop-before").forEach(function (header) { header.classList.remove("section-drop-before"); });
+  rows?.querySelectorAll(".visual-cell.drag-over").forEach(function (c) {
     c.classList.remove("drag-over");
   });
   stopDragScroll();

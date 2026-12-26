@@ -47,6 +47,10 @@ function shownSceneHeader(doc: Document, id: string): HTMLElement | null {
   return doc.querySelector('#writer:not([hidden]) ' + selector) ?? doc.querySelector(selector);
 }
 
+function clearSceneDrop(area: Element): void {
+  area.querySelectorAll(".section-drop-before,.section-drop-after").forEach(el => el.classList.remove("section-drop-before", "section-drop-after"));
+}
+
 function showSceneHint(doc: Document, active: Element | null, text: string): void {
   doc.querySelectorAll<HTMLElement>(".section-hint").forEach(el => {
     const shown = !!active && el.closest(".section-header") === active;
@@ -122,7 +126,7 @@ export function mountSceneControls(window: Window, ports: SceneControlsPorts): {
   const reference = typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS ? watchSceneUi(life, doc, () => sceneDrop) : null;
   function clearDrop(): void {
     reference?.beat(null);
-    doc.querySelectorAll(".section-drop-before,.section-drop-after").forEach(el => el.classList.remove("section-drop-before", "section-drop-after"));
+    doc.querySelectorAll("#rows, #writer").forEach(clearSceneDrop);
   }
   function finishDrag(): void {
     dragging = null; dragPoint = null; sceneDrop = null;
