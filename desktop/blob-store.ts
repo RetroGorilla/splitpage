@@ -26,6 +26,7 @@ const MAX_BLOB_BYTES = 256 * 1024 * 1024;
 const MAX_IMAGE_BLOB_BYTES = 16 * 1024 * 1024;
 
 const MAX_MISSING_QUERY = 2000;
+const COMPARE_CHUNK = 1024 * 1024;
 
 const RENAME_RETRY_CODES = new Set<unknown>(["EPERM", "EACCES", "EBUSY"]);
 const RENAME_ATTEMPTS = 5;
@@ -179,6 +180,26 @@ function createBlobStore(opts: DesktopBlobStoreOptions) {
     return (await statSize(blobPath(sha))) >= 0;
   }
 
+  async function matchesFile(file: string, expected: Buffer) {
+    if (await statSize(file) !== expected.length) return false;
+    let fh = null;
+    try {
+      fh = await fsp.open(file, "r");
+      const chunk = Buffer.alloc(Math.min(COMPARE_CHUNK, expected.length + 1));
+      let offset = 0;
+      for (;;) {
+        const { bytesRead } = await fh.read(chunk, 0, chunk.length, null);
+        if (!bytesRead) return offset === expected.length;
+        if (!chunk.subarray(0, bytesRead).equals(expected.subarray(offset, offset + bytesRead))) return false;
+        offset += bytesRead;
+      }
+    } catch {
+      return false;
+    } finally {
+      if (fh) { try { await fh.close(); } catch { } }
+    }
+  }
+
   function put(sha: unknown, bytes: unknown): Promise<DesktopBlobPutResult> {
     if (!isSha256(sha)) return Promise.resolve({ ok: false, code: "BAD_SHA" });
     const buf = toBuf(bytes);
@@ -188,7 +209,7 @@ function createBlobStore(opts: DesktopBlobStoreOptions) {
     return withLock<DesktopBlobPutResult>(sha, async () => {
       ensureInit();
       const target = blobPath(sha);
-      if ((await statSize(target)) === buf.length) return { ok: true, stored: false };
+      if (await matchesFile(target, buf)) return { ok: true, stored: false };
       if (readOnly) return { ok: false, code: "READ_ONLY" };
       const shard = shardDir(sha);
       const tmp = path.join(shard, `.tmp-${crypto.randomBytes(6).toString("hex")}`);
@@ -209,7 +230,7 @@ function createBlobStore(opts: DesktopBlobStoreOptions) {
       } catch (err) {
         if (fh) { try { await fh.close(); } catch (_) { } }
         try { await fsp.unlink(tmp); } catch (_) { }
-        if ((await statSize(target)) === buf.length) return { ok: true, stored: false };
+        if (await matchesFile(target, buf)) return { ok: true, stored: false };
         const code = err && WRITE_ERROR_CODES.has((err as NodeJS.ErrnoException).code) ? (err as NodeJS.ErrnoException).code as string : "WRITE_FAILED";
         return { ok: false, code };
       }
