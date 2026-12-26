@@ -27,15 +27,9 @@ for (const name of appSteps) {
 }
 assert.equal(steps.find((s) => s.name === "Upload the built app")?.if, "needs.changes.outputs.app == 'true' && github.event_name == 'push'");
 assert.equal(steps.find((s) => s.name === "Upload the suite logs")?.if, "failure()");
-for (const name of ["Lint and types", "Layers and dependencies", "No new comments", "No growing files or functions"]) {
-  const step = checks.steps.find((s) => s.name === name);
-  assert.ok(step, name);
-  assert.equal(step.if, undefined, name);
-}
-assert.equal(checks.steps.find((s) => s.name === "No growing files or functions").run, "npm run check:size -- --base HEAD~1");
-assert.equal(checks.steps.find((s) => s.name === "Mutant entries match once").run, "npm run check:mutants");
+const staticChecks = checks.steps.find((s) => s.name === "Lint, types and repository checks");
+assert.equal(staticChecks.if, undefined);
 assert.equal(checks.steps.find((s) => s.uses?.startsWith("actions/checkout@")).with["fetch-depth"], 2);
-const lintAndTypes = checks.steps.find((s) => s.name === "Lint and types").run;
 const cache = steps.find((s) => s.name === "Select persistent Chromium cache");
 assert.equal(browser.env.PLAYWRIGHT_BROWSERS_PATH, undefined);
 if (existsSync(join(REPO, ".github/workflows/nightly.yml"))) {
@@ -59,11 +53,17 @@ const gitPath = process.platform === "win32" ? spawnSync("git", ["--exec-path"],
 const bash = process.platform === "win32" ? resolve(gitPath, "../../../bin/bash.exe") : "bash";
 const work = mkdtempSync(join(tmpdir(), "splitpage-cache-check-"));
 try {
-  for (const [lint, types, expected] of [[0, 0, 0], [1, 0, 1], [0, 1, 1], [1, 1, 1]]) {
-    const fake = `npm() { case "$2" in lint) return ${lint} ;; typecheck) echo typecheck-output; return ${types} ;; *) return 9 ;; esac; }\n`;
-    const run = spawnSync(bash, ["-e", "-c", fake + lintAndTypes], { env: { ...process.env, RUNNER_TEMP: work.replaceAll("\\", "/") }, encoding: "utf8" });
-    assert.equal(run.status === 0, expected === 0, `lint ${lint}, typecheck ${types}: ${run.stderr}`);
-    assert.ok(run.stdout.includes("typecheck-output"));
+  const lint = "run lint -- --concurrency 2";
+  const types = "run typecheck";
+  const gates = ["run check:deps", "run check:comments", "run check:size -- --base HEAD~1", "run check:mutants"];
+  for (const failures of [[], [lint], [types], [lint, types], ...gates.map((gate) => [gate]), [lint, types, gates[0]]]) {
+    const fake = 'npm() { echo "npm $*"; [[ "$FAILURES" != *"|$*|"* ]]; }\n';
+    const env = { ...process.env, RUNNER_TEMP: work.replaceAll("\\", "/"), FAILURES: `|${failures.join("|")}|` };
+    const run = spawnSync(bash, ["-e", "-c", fake + staticChecks.run], { env, encoding: "utf8" });
+    assert.equal(run.status, failures.length ? 1 : 0, `failed ${failures}: ${run.stderr}`);
+    const failedGate = gates.findIndex((gate) => failures.includes(gate));
+    const expected = [lint, types, ...gates.slice(0, failedGate < 0 ? gates.length : failedGate + 1)];
+    assert.deepEqual(run.stdout.split(/\r?\n/).filter((line) => line.startsWith("npm ")), expected.map((command) => `npm ${command}`));
   }
   const smokeLibraries = ci.jobs["desktop-smoke"].steps.find((s) => s.name === "Xvfb and Chromium's shared libraries").run;
   for (const [name, script] of [["browser suites", steps.find((s) => s.name === "Install Chromium").run], ["root tests", testSteps.find((s) => s.name === "Install Chromium").run], ["desktop smoke", smokeLibraries]]) {

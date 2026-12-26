@@ -99,27 +99,23 @@ jobs:
       - name: Desktop browser scripts are generated from their checked sources
         run: node tools/build-preload.mjs && node tools/check-preload.mjs
 
-      - name: Lint and types
+      - name: Lint, types and repository checks
         run: |
           npm run typecheck > "$RUNNER_TEMP/typecheck.log" 2>&1 &
           types=$!
-          lint_status=0; npm run lint || lint_status=$?
+          (
+            npm run check:deps &&
+            npm run check:comments &&
+            npm run check:size -- --base HEAD~1 &&
+            npm run check:mutants
+          ) > "$RUNNER_TEMP/checks.log" 2>&1 &
+          checks=$!
+          lint_status=0; npm run lint -- --concurrency 2 || lint_status=$?
           types_status=0; wait "$types" || types_status=$?
-          cat "$RUNNER_TEMP/typecheck.log"
-          echo "lint exited $lint_status, typecheck exited $types_status"
-          [ "$lint_status" = 0 ] && [ "$types_status" = 0 ]
-
-      - name: Layers and dependencies
-        run: npm run check:deps
-
-      - name: No new comments
-        run: npm run check:comments
-
-      - name: No growing files or functions
-        run: npm run check:size -- --base HEAD~1
-
-      - name: Mutant entries match once
-        run: npm run check:mutants
+          checks_status=0; wait "$checks" || checks_status=$?
+          cat "$RUNNER_TEMP/typecheck.log" "$RUNNER_TEMP/checks.log"
+          echo "lint exited $lint_status, typecheck exited $types_status, repository checks exited $checks_status"
+          [ "$lint_status" = 0 ] && [ "$types_status" = 0 ] && [ "$checks_status" = 0 ]
 
   browser-suites:
     needs: changes
