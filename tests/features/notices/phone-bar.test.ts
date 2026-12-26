@@ -150,7 +150,7 @@ test("phone bar: dispose removes the listener, disconnects the observer and leav
   const timers = heldTimers(h.window, 180);
   t.after(() => timers.dispose());
   const owner = mountPhoneBar({ window: h.window });
-  assert.deepEqual(h.entries.map((entry) => entry.key), ["phone-bar:click/B"]);
+  assert.deepEqual(h.entries.map((entry) => entry.key), ["phone-bar:click/B", "document:keydown/C"]);
   assert.ok(observed.includes(h.el("production-panel")));
   assert.ok(observed.includes(h.el("production-badge")));
   const tab = h.document.querySelector<HTMLElement>('.phone-tab[data-for="btn-production"]');

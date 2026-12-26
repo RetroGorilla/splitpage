@@ -22,6 +22,11 @@ expect document.documentElement.scrollWidth<=innerWidth
 # the command menu does not open over the writer, so its button is not offered
 expect !Q('#btn-command').checkVisibility()
 shot 2530-write-360
+click #phone-bar [data-for="script"]
+wait Q('#phone-modes').matches(':popover-open')
+key Escape
+wait !Q('#phone-modes').matches(':popover-open')
+expect !Q('#writer').hidden && lit()==='script'
 # the last line scrolls clear of the bar, and typing keeps the caret above it
 eval Q('#writer-scroll').scrollTo({top:1e6,behavior:'instant'});painted()
 expect box('#writer-doc .wr-beat[data-id="r13"]').bottom<=box('#phone-bar').top
@@ -140,6 +145,11 @@ wait usable('#phone-views [data-for="btn-comments"]')
 click #phone-views [data-for="btn-comments"]
 wait !Q('#comments-panel').hidden && lit()==='btn-comments'
 expect !Q('#phone-views').matches(':popover-open') && Q('#phone-more').getAttribute('aria-label')==='More, Comments'
+click #phone-more
+wait Q('#phone-views').matches(':popover-open')
+key Escape
+wait !Q('#phone-views').matches(':popover-open')
+expect !Q('#comments-panel').hidden && lit()==='btn-comments'
 click #phone-more
 click #phone-views [data-for="btn-sidekick"]
 wait !Q('#beat-panel').hidden && Q('#comments-panel').hidden && lit()==='btn-sidekick'

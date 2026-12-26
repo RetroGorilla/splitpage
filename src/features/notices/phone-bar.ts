@@ -134,6 +134,11 @@ export function mountPhoneBar({ window }: { window: Window }) {
     if (btn) btn.click();
   }
   life.listen(bar, "click", onClick);
+  life.listen(document, "keydown", event => {
+    if (event.key !== "Escape" || !bar.showPopover || !bar.querySelector(":popover-open")) return;
+    // why: the browser dismisses the popover after keydown, so the same Escape must not reach the view beneath it.
+    event.stopPropagation();
+  }, true);
 
   if (typeof MutationObserver === "function") {
     const observer = new MutationObserver(function () { if (life.active()) syncPhoneBar(); });
