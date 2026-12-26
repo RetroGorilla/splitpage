@@ -86,8 +86,14 @@ function comparable(text: string): string {
 
 export function lacksWords(pasted: string, plain: string): boolean {
   const lines = plain.replace(/<(?:https?|mailto):[^>\s]*>/gi, " ").split("\n").map(line => line.trimStart().replace(LIST_MARKER, ""));
-  const text = comparable(pasted), words = new Set(text.split(/\s+/)), joined = text.replace(/\s+/g, "");
-  return Array.from(new Set(comparable(lines.join("\n")).split(/\s+/))).some(word => !words.has(word) && !joined.includes(word));
+  const words = comparable(pasted).match(/\S+/g) ?? [];
+  const wanted = comparable(lines.join("\n")).match(/\S+/g) ?? [];
+  let at = 0;
+  for (const word of words) {
+    if (word === wanted[at]) at++;
+  }
+  // why: adjacent table cells can lose their separator, so compare the complete text before dropping formatting
+  return at < wanted.length && words.join("") !== wanted.join("");
 }
 
 // why: the plain text decides where beats split, so a formatted paste splits as the same words pasted plain do
