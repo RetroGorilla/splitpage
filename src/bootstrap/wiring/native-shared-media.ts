@@ -12,6 +12,7 @@ import type { DocumentRow } from "../../core/document/validated.ts";
 import { compressBeatPicture } from "../../adapters/images/image-compress.ts";
 import { offerGalleryUndo } from "../../features/gallery/overlay.ts";
 import { imageRefOf, inertBody } from "../richtext.ts";
+import { collaborationState } from "./collaboration-owner.ts";
 import { documentReader } from "./ports/document.ts";
 import { notices } from "./ports/effects.ts";
 import { pictures } from "./ports/pictures.ts";
@@ -142,11 +143,13 @@ export function createNativeEditorMedia({ native, session, run, refuse }: Native
     const shown = documentReader.current()?.rows.find(row => row.id === rowId);
     if (!shown) { refuse("missing", session(), true); return; }
     try {
+      const restoredThrough = collaborationState().restoredThrough();
       const prepared = await preparePictures(files, "", true);
       if (!prepared) return;
       const { refs, shas, unreadable } = prepared;
       const latest = documentReader.current()?.rows.find(row => row.id === rowId);
-      if (!session() || latest && slot !== undefined && !sameNativeValue(nativeGalleryOf(shown), nativeGalleryOf(latest))) {
+      if (!session() || collaborationState().restoredThrough() !== restoredThrough
+        || latest && slot !== undefined && !sameNativeValue(nativeGalleryOf(shown), nativeGalleryOf(latest))) {
         notices.show("The picture finished loading after the script changed, so it was not added.", "warn");
         return;
       }

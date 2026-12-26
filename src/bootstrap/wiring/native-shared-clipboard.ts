@@ -62,10 +62,12 @@ export function htmlWithEmojiText(html: string): string {
 }
 
 function losesPlainWords(html: string, plain: string, cell: readonly Run[]): boolean {
-  const words = projection(cell);
-  if (!lacksWords(words, plain)) return false;
-  const body = inertBody(html), alts = Array.from(body.querySelectorAll("img[alt]"), image => image.getAttribute("alt"));
-  return lacksWords([words, body.textContent, ...alts].join("\n"), plain);
+  if (!lacksWords(projection(cell), plain)) return false;
+  // why: the original can include Word review notes and picture descriptions, but repeats the cell's words
+  const body = inertBody(html);
+  body.querySelectorAll("style, script, template, noscript, title").forEach(node => node.remove());
+  body.querySelectorAll("img[alt]").forEach(image => image.replaceWith(" " + image.getAttribute("alt") + " "));
+  return lacksWords(body.textContent, plain);
 }
 
 function htmlWithoutImages(html: string): string {
