@@ -604,7 +604,7 @@ function paintAll(peer: ChangeSet | null, reason?: string, change?: ScreenChange
 
   const titleInput = document.getElementById("doc-title") as HTMLInputElement;
   titleInput.readOnly = !state.screen.edit;
-  const addBar = document.querySelector<HTMLElement>(".add-row-bar");
+  const addBar = rowsEl.parentElement?.querySelector<HTMLElement>(":scope > .add-row-bar");
   if (addBar) addBar.hidden = !state.screen.edit;
   if (document.activeElement !== titleInput || titleInput.readOnly) titleInput.value = title;
   const version = typeof doc.titleVersion === "string" ? doc.titleVersion : "";

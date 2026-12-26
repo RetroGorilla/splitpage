@@ -1235,7 +1235,7 @@ export function restoreConflictValue(commentId: string | null) {
 }
 
 export function captureReplyDrafts() {
-  document.querySelectorAll(".reply-composer").forEach(function (el) {
+  document.getElementById("comments-list")?.querySelectorAll(".reply-composer").forEach(function (el) {
     const id = el.getAttribute("data-for");
     const body = el.querySelector<HTMLElement>(".cell-editable");
     const name = el.querySelector<HTMLInputElement>(".reply-name-input");

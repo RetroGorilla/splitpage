@@ -19,7 +19,7 @@ function pageScroller(): Element {
 }
 
 export function chromeBottom(): number {
-  return document.querySelector(".topbar")?.getBoundingClientRect().bottom ?? 0;
+  return document.getElementById("root")?.querySelector(":scope > .topbar")?.getBoundingClientRect().bottom ?? 0;
 }
 
 function chromeBelow(viewBottom: number): number {
