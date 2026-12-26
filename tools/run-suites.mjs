@@ -171,7 +171,8 @@ export function discoverSuites(suiteDir, filter, shard = null) {
   if (!existsSync(suiteDir)) throw new ConfigError(`suite directory not found: ${suiteDir}`);
   const matched = readdirSync(suiteDir)
     .filter((f) => f.endsWith(".txt") && (!filter || filter.test(f)))
-    .sort((a, b) => a.localeCompare(b));
+    // why: nightly shards can run under different locales, so every worker must order the same filenames identically.
+    .sort();
   return shard ? matched.filter((_, i) => i % shard.total === shard.index - 1) : matched;
 }
 
