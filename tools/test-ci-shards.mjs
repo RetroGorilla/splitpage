@@ -50,7 +50,7 @@ assert.equal(browser.if, "needs.changes.outputs.app == 'true' && needs.changes.o
 assert.equal(browser.steps.filter(appOnly).length, 4);
 assert.equal(checks.steps.some(appOnly), false);
 assert.deepEqual(rootShards, Array.from({ length: shardCount }, (_, index) => index + 1));
-assert.equal(shardCount, 13);
+assert.equal(shardCount, 18);
 assert.equal(tests.name, `Tests (\${{ matrix.shard }}/${shardCount})`);
 assert.equal(tests.strategy["fail-fast"], false);
 assert.equal(tests.needs, "changes");
@@ -66,6 +66,7 @@ assert.ok(setup.some((s) => s.run === "git diff --exit-code -- sw.js"));
 const nightly = parse(readFileSync(join(REPO, ".github/workflows/nightly.yml"), "utf8"));
 const nightlyRoot = nightly.jobs["root-tests"];
 const nightlyCount = nightlyRoot.strategy.matrix.shard.length;
+assert.equal(nightlyCount, 10);
 assert.equal(nightlyRoot.if, undefined);
 assert.ok(assignShards(found, nightlyCount).every((files) => files.length > 0));
 assert.deepEqual(tests.steps.find((step) => step.uses === "./.github/actions/root-test-setup")?.with, {
