@@ -1,4 +1,4 @@
-import { annotateGallerySlot, fixedGalleryCover, galleryAtAddLimit, galleryItemKey, galleryLimitNotice, locatedVideoKey, moveGallerySlot, removeGallerySlot, rowSlots, setVideoThumbnail, slotOriginal, videoLinkKey, videoLinkLabel } from "../../core/document/gallery.ts";
+import { annotateGallerySlot, fixedGalleryCover, galleryAtAddLimit, galleryItemKey, galleryLimitNotice, isOtherFileLink, locatedVideoKey, moveGallerySlot, removeGallerySlot, rowSlots, setVideoThumbnail, slotOriginal, videoLinkKey, videoLinkLabel } from "../../core/document/gallery.ts";
 import { rowIndexOf } from "../../core/document/rows.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { cssAttr } from "../common/dom.ts";
@@ -55,6 +55,15 @@ function itemKey(slot: Slot): string {
 
 function modal() { return document.getElementById("gallery-modal") as HTMLElement; }
 
+function hasMedia(slot: Slot): boolean {
+  return !!(slot.ref || slot.dataUrl || slotPoster(slot));
+}
+
+function focusSelection() {
+  const target = modal().querySelector<HTMLElement>(".scene-gallery-grid-tile.is-selected") ?? document.getElementById("gallery-close");
+  target?.focus({ preventScroll: true });
+}
+
 function rowOf(rowId: string | null) {
   const idx = (ports as GalleryOverlayPorts).document.read(function (doc) { return rowIndexOf(doc, rowId); });
   return idx === -1 ? null : { row: ((ports as GalleryOverlayPorts).document.current() as OverlayDocument).rows[idx], index: idx };
@@ -80,8 +89,7 @@ export function openGalleryOverlay(rowId: string | null, slot?: number, videosOn
   hold?.release();
   hold = (ports as GalleryOverlayPorts).undo.hold();
   paint();
-  const picked = modal().querySelector<HTMLElement>(".scene-gallery-grid-tile.is-selected");
-  if (picked) picked.focus({ preventScroll: true });
+  focusSelection();
 }
 
 // why: under the gallery the script is covered, so Undo may only take back what was changed since it opened
@@ -120,10 +128,7 @@ export function refreshGalleryOverlay() {
     zoom.refresh();
     return;
   }
-  if (hadFocus && !modal().contains(document.activeElement)) {
-    const picked = modal().querySelector<HTMLElement>(".scene-gallery-grid-tile.is-selected");
-    if (picked) picked.focus({ preventScroll: true });
-  }
+  if (hadFocus && !modal().contains(document.activeElement)) focusSelection();
 }
 
 function shownAtOrBefore(shown: readonly number[], sel: number): number {
@@ -147,8 +152,15 @@ function paint(followSelection = false) {
   if ((view as GalleryView).sel >= slots.length) (view as GalleryView).sel = slots.length - 1;
   const n = slots.length;
   const pictures = slots.filter(function (s) { return (s.ref || s.dataUrl) && !slotPoster(s); }).length;
-  let videos = 0;
-  slots.forEach(function (s) { videos += s.links.length; });
+  let videos = 0, files = 0;
+  for (const slot of slots) for (const link of slot.links) {
+    if (isOtherFileLink(link)) files++;
+    else videos++;
+  }
+  const sel = active.sel;
+  const slot = slots[sel] as Slot;
+  const linksOnly = !hasMedia(slot);
+  if (n === 1 && linksOnly) active.videos = false;
 
   const beat = (ports as GalleryOverlayPorts).document.numbering().beats[(view as GalleryView).rowId]?.full ?? "";
   const limitNotice = galleryLimitNotice(beat, slots);
@@ -156,13 +168,12 @@ function paint(followSelection = false) {
   const summary = [];
   if (pictures) summary.push(plural(pictures, "picture"));
   if (videos) summary.push(plural(videos, "video"));
+  if (files) summary.push(plural(files, "file"));
   const summaryHtml = escapeHtml(summary.join(" · ")) +
-    ((view as GalleryView).videos ? ' — videos only <button type="button" class="scene-gallery-show-all" data-gact="all">Show all</button>' : '') +
+    (active.videos ? ' — ' + (files ? 'links' : 'videos') + ' only <button type="button" class="scene-gallery-show-all" data-gact="all">Show all</button>' : '') +
     (limitNotice ? '<span class="scene-gallery-limit">' + escapeHtml(limitNotice) + '</span>' : '');
   if (summaryHtml !== paintedSummary) (document.getElementById("gallery-summary") as HTMLElement).innerHTML = paintedSummary = summaryHtml;
 
-  const sel = (view as GalleryView).sel;
-  const slot = slots[sel] as Slot;
   active.selectedKey = active.slotKeys[sel];
   const poster = slotPoster(slot as Slot);
   const still = !!(slot.ref || slot.dataUrl);
@@ -205,7 +216,7 @@ function paint(followSelection = false) {
           : ' role="' + (group ? 'group' : 'img') + '" aria-label="' + escapeHtml(about) + '">') +
         inner +
       '</div>';
-  const preview =
+  const preview = linksOnly ? "" :
     '<div class="scene-gallery-preview">' +
       '<button type="button" class="scene-gallery-step" data-gact="prev" aria-label="Previous"' + (shown.length < 2 ? ' disabled' : '') + '>' +
         '<svg class="is-flipped" aria-hidden="true"><use href="#i-chevron"/></svg></button>' +
@@ -231,12 +242,13 @@ function paint(followSelection = false) {
       (slot.annotation ? 'Edit annotations' : 'Annotate') + '</button>' +
     (slot.annotation ? '<button type="button" class="btn-outline" data-gact="unannotate" title="Go back to the picture as it was">Remove annotations</button>' : '');
   const fixed = fixedGalleryCover(slots[0]);
+  const mediaButtons = linksOnly ? "" :
+    '<button type="button" class="btn-outline" data-gact="cover"' + (sel === 0 || fixed ? ' disabled' : '') + '>' + COVER_ICON + 'Make cover</button>' +
+    '<button type="button" class="scene-gallery-remove" data-gact="remove">Remove</button>';
   const buttons =
     (openLink && !sharedFile(openLink) ? openButtonHtml(openLink) : '') +
     (slot.links.some(link => sharedFile(link) && sharedMediaLink(link)) && (ports as GalleryOverlayPorts).sharedMedia.request()
-      ? '<button type="button" class="btn-outline" data-gact="media-folder">Choose media folder…</button>' : '') + retry + annotate +
-    '<button type="button" class="btn-outline" data-gact="cover"' + (sel === 0 || fixed ? ' disabled' : '') + '>' + COVER_ICON + 'Make cover</button>' +
-    '<button type="button" class="scene-gallery-remove" data-gact="remove">Remove</button>';
+      ? '<button type="button" class="btn-outline" data-gact="media-folder">Choose media folder…</button>' : '') + retry + annotate + mediaButtons;
   const hint = shown.filter(i => i || !fixed).length < 2 ? '' :
     '<p class="scene-gallery-hint"><svg aria-hidden="true"><use href="#i-grip"/></svg>Drag to reorder</p>';
   const actions = hint || buttons
@@ -246,10 +258,12 @@ function paint(followSelection = false) {
   let grid = '<ol class="scene-gallery-grid" aria-label="All pictures and videos">';
   shown.forEach(function (i, k) {
     const s = slots[i] as Slot;
+    if (n === 1 && linksOnly) return;
     const p = slotPoster(s);
+    const kind = p ? "Video " : s.ref || s.dataUrl ? "Picture " : "Links ";
     grid += '<li><button type="button" class="scene-gallery-grid-tile' + (i === sel ? ' is-selected' : '') + (p ? ' is-video' : '') +
       '" data-gact="pick" data-slot="' + i + '" draggable="' + !!(i || !fixed) + '"' +
-      ' aria-label="' + escapeHtml((p ? "Video " : "Picture ") + (i + 1) + (p ? ": " + videoLinkLabel(p) : (s as Slot).name ? ": " + (s as Slot).name : "")) + '"' +
+      ' aria-label="' + escapeHtml(kind + (i + 1) + (p ? ": " + videoLinkLabel(p) : s.name ? ": " + s.name : "")) + '"' +
       (i === sel ? ' aria-current="true"' : '') + '>' +
       (ports as GalleryOverlayPorts).render.slotPictureHtml(s) + (p ? (ports as GalleryOverlayPorts).render.badgeHtml(false) : '') + '<span class="scene-gallery-num">' + (i + 1) + '</span></button></li>';
     if (!(view as GalleryView).videos && n > 4 && k === 2) {
@@ -361,6 +375,7 @@ const PEN_ICON = '<svg aria-hidden="true"><use href="#i-pen"/></svg>';
 function openButtonHtml(l: VideoLink) {
   const title = l.href
     ? "Opens " + videoLinkLabel(l) + ((ports as GalleryOverlayPorts).desktop() ? " in your web browser" : " in a new tab")
+    : isOtherFileLink(l) ? "Opens " + l.name + " (desktop app)"
     : "Plays " + l.name + " in your computer’s video player (desktop app)";
   return '<button type="button" class="btn-outline" data-gact="open" data-key="' + escapeHtml(videoLinkKey(l)) +
     '" title="' + escapeHtml(title) + '">' + OPEN_ICON + (l.href ? "Open link" : "Open file") + '</button>';
@@ -498,15 +513,14 @@ function focusAfterToast(edited: { rowId: string; sel: number } | null) {
   }
   refreshGalleryOverlay();
   if (!view) return;
-  const target = zoom?.isOpen() ? zoom.element() : modal().querySelector<HTMLElement>(".scene-gallery-grid-tile.is-selected");
-  if (target) target.focus({ preventScroll: true });
+  if (zoom?.isOpen()) zoom.element().focus({ preventScroll: true });
+  else focusSelection();
 }
 
 function pick(i: number) {
   (view as GalleryView).sel = i;
   paint();
-  const picked = modal().querySelector<HTMLElement>(".scene-gallery-grid-tile.is-selected");
-  if (picked) picked.focus({ preventScroll: true });
+  focusSelection();
 }
 
 function step(by: number) {
@@ -540,7 +554,7 @@ function removeSelected() {
   const slots = rowSlots(rowOf(rowId)?.row);
   const at = slots.findIndex(slot => itemKey(slot) === selectedKey);
   const slot = slots[at];
-  if (!slot) { refreshGalleryOverlay(); return; }
+  if (!slot || !hasMedia(slot)) { refreshGalleryOverlay(); return; }
   const what = slotPoster(slot) ? "Video" : "Picture";
   if ((ports as GalleryOverlayPorts).cells.editGallery(rowId, what + " removed", function (row) { return removeGallerySlot(row, at); }).held) return;
   if (view) {
