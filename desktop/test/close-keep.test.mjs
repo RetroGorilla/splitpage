@@ -8,6 +8,7 @@ import { createRequire } from "node:module";
 import { EventEmitter } from "node:events";
 import { execFileSync, spawn } from "node:child_process";
 import { fileURLToPath } from "node:url";
+import { desktopHandoffHref, isDesktopHandoffArgument, readDesktopHandoff } from "../../shared/shared-script.ts";
 import { cleanUp, trySymlink, NO_SYMLINKS } from "./support.mjs";
 
 const require = createRequire(import.meta.url);
@@ -1098,6 +1099,34 @@ test("files opened before a Linux update is started are handed to it, and a late
   await until(() => flow.state.exited);
   assert.deepEqual(relaunchedWith(flow), [inDir("later.md")]);
   assert.deepEqual([flow.opened.length, flow.boxes.length], [0, 0]);
+});
+
+test("absolute file paths stay together while a Linux update starts", async () => {
+  const flow = startingInstaller("linux");
+  await flow.quitToInstall(() => {});
+  const files = inDir("first.md", "second.md");
+  openFromSecondStart(flow, ...files);
+  await until(() => flow.child());
+  flow.child().emit("spawn");
+  await until(() => flow.state.exited);
+  assert.deepEqual(spawns(flow)[0][1], files);
+  assert.deepEqual(relaunchedWith(flow), []);
+});
+
+test("a Linux update keeps separate link launches distinct and rejects two links in one launch", async () => {
+  const flow = startingInstaller("linux");
+  const link = script => desktopHandoffHref({ deployment: "relay", script });
+  await flow.quitToInstall(() => {});
+  openFromSecondStart(flow, link("first"), link("second"));
+  await until(() => flow.child());
+  flow.app.emit("second-instance", {}, ["splitpage", link("bad1"), "notes.md", link("bad2")], dir);
+  flow.child().emit("spawn");
+  await until(() => flow.state.exited);
+  const launches = [spawns(flow)[0][1], ...relaunchedWith(flow)];
+  assert.deepEqual(launches.map(args => readDesktopHandoff(args, "splitpage")).filter(Boolean), [
+    { deployment: "relay", script: "first" }, { deployment: "relay", script: "second" }
+  ]);
+  assert.deepEqual(launches.flat().filter(arg => !isDesktopHandoffArgument(arg)), inDir("notes.md"));
 });
 
 for (const platform of ["win32", "linux", "darwin"]) {

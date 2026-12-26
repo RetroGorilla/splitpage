@@ -1,3 +1,5 @@
+import { MAX_MARKS } from "../../core/document/gallery.ts";
+import type { Mark } from "../../core/document/gallery.ts";
 import { THUMBNAIL_NOTE_MAX, layerKey } from "../../core/document/packaging.ts";
 import type { PackagingThumbnail } from "../../core/document/packaging.ts";
 import { createMarkEditor, drawMarks } from "../common/mark-editor.ts";
@@ -5,6 +7,7 @@ import type { MarkEditor, MarkToolMemory } from "../common/mark-editor.ts";
 import type { OpenBoxGroup } from "../../application/editing/open-boxes.ts";
 import { boxName, showStored, startTyping, touched } from "../common/open-boxes.ts";
 import { loadMarkupPicture } from "./markup-picture.ts";
+import { combineMarks, sameMarks } from "./markup-layer.ts";
 import { markupWindow } from "./markup-window.ts";
 import { forgetNote, noteToSave, unwrittenNote } from "../common/same-box.ts";
 import { letterFor } from "./parts.ts";
@@ -26,6 +29,7 @@ interface MarkupSession {
   readonly owner: ReturnType<PackagingContext["ports"]["ownership"]["capture"]>;
   readonly restoredAt: number | null;
   readonly person: string;
+  baseMarks: readonly Mark[];
   armed: boolean;
   armTimer: ReturnType<typeof setTimeout> | null;
   stopPicture: (() => void) | null;
@@ -149,6 +153,14 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     if (!thumb) { lost(); return; }
     showLabels(thumb, index, person);
     showStored(note, thumb.note);
+    const latest = thumb.layers[layerKey(person)]?.marks ?? [];
+    if (!pointers.size && !ink.editingText() && !sameMarks(ed.baseMarks, latest) && !ink.changed()) {
+      const ready = ink.isReady();
+      ed.baseMarks = latest;
+      ink.open(latest);
+      if (ready) ink.ready();
+      else ink.paint();
+    }
     paintOthers();
   }
 
@@ -171,9 +183,10 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     const thumb = packaging && index >= 0 ? packaging.thumbnails[index] : undefined;
     if (ed || !thumb) return;
     const person = ports.person();
-    const mine = thumb.layers[layerKey(person)];
-    ed = { id, owner: ports.ownership.capture(), restoredAt: ports.collaboration.snapshot().restoredSequence, person, armed: false, armTimer: null, stopPicture: null, returnFocus: document.activeElement };
-    ink.open(mine ? mine.marks : []);
+    const baseMarks = thumb.layers[layerKey(person)]?.marks ?? [];
+    ed = { id, owner: ports.ownership.capture(), restoredAt: ports.collaboration.snapshot().restoredSequence, person,
+      baseMarks, armed: false, armTimer: null, stopPicture: null, returnFocus: document.activeElement };
+    ink.open(baseMarks);
     showLabels(thumb, index, person);
     note.defaultValue = note.value = thumb.note;
     forgetNote(note);
@@ -230,12 +243,23 @@ export function createPackagingMarkup(ctx: PackagingContext): PackagingMarkup {
     if (restoredSince(session)) { checkRestore(); return; }
     const thumb = thumbnail(session.id);
     if (!thumb) { lost(); return; }
-    const marks = ink.changed() ? ink.marks() : null;
+    const latest = thumb.layers[layerKey(session.person)]?.marks ?? [];
+    let marks = ink.changed() ? ink.marks() : null;
+    const stale = marks !== null && !sameMarks(session.baseMarks, latest);
+    if (marks && stale) {
+      marks = combineMarks(session.baseMarks, marks, latest);
+      if (marks.length > MAX_MARKS) {
+        ports.notices.show("A co-writer’s marks and yours exceed the " + MAX_MARKS + "-mark limit. Erase some marks and try again.", "warn");
+        return;
+      }
+      if (sameMarks(marks, latest)) marks = null;
+    }
     const typed = touched(note);
     const saved = typed ? noteToSave(note, thumb.note, THUMBNAIL_NOTE_MAX, ports.notices) : null;
     if (typed && !saved) return;
     const text = saved && saved.text !== thumb.note ? saved.text : null;
     if ((marks || text !== null) && !ports.writers.saveMarkup(session.id, session.person, marks, text)) return;
+    if (stale) ports.notices.show("A co-writer changed marks under the same name. Your changes were combined with theirs.", "warn");
     saved?.wrote();
     close();
   }

@@ -1,4 +1,6 @@
 import type { DocumentEntryAdmission } from "../../../application/transitions/ports.ts";
+import { wordsLeftNotice } from "../../../application/editing/open-boxes.ts";
+import { openBoxes } from "../save-owners.ts";
 import { sharedSession } from "../session-owner.ts";
 import { leaveRunningSharedSession } from "../shared-session.ts";
 import { desktopPort } from "../../../adapters/desktop/desktop-port.ts";
@@ -11,7 +13,10 @@ declare const SPLITPAGE_COLLAB_UI: boolean | undefined;
 
 export const documentEntry: DocumentEntryAdmission = { before: () => {
   const permission = entryCapabilities.documentEntry();
-  if (permission.allowed) writeOpenBoxes();
+  if (permission.allowed && !writeOpenBoxes() && openBoxes.blocksEntry()) {
+    notices.show(wordsLeftNotice(openBoxes.names()), "warn");
+    return { refused: "open-box" };
+  }
   if (permission.allowed && !sharedSession()) return null;
   const result = permission.allowed ? leaveRunningSharedSession(false) : { ok: false, reason: permission.reason } as const;
   if (result.ok) {
