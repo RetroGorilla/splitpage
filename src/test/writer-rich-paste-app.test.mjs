@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
+import { testOnBothEditors } from "./_m4-solo.mjs";
 import { openSolo, splitCell } from "./_solo-format4.mjs";
 import { select } from "./_shared-writer.mjs";
 import { migrateRows } from "../bootstrap/document-ports.ts";
@@ -162,6 +163,20 @@ function paste(target, plain, html, extra = {}, files = []) {
 function history(redo = false) {
   root().dispatchEvent(new window.KeyboardEvent("keydown", { bubbles: true, cancelable: true, key: "z", ctrlKey: true, shiftKey: redo }));
 }
+
+testOnBothEditors("replacing a selection keeps both copies of a line even if the HTML only has one", async t => {
+  adoptReplacement(migrateRows(source()));
+  writerControls().openWriter();
+  t.after(() => writerControls().closeWriter());
+  await settled();
+  select(point("r1", 1), point("r1", 5));
+  paste(root(), "Wait!\nWait!", "<b>Wait!</b>");
+  await settled();
+  assert.deepEqual(currentDocument().rows.map(row => row.audioText), ["aWait!", "Wait!f", "ghijkl", "Last"]);
+  history();
+  await settled();
+  assert.deepEqual(currentDocument().rows.map(row => row.audioText), ["abcdef", "ghijkl", "Last"]);
+});
 
 for (const [name, mode] of Object.entries(modes)) {
   const beats = () => mode.doc().rows.map(row => row.audioText);
@@ -472,6 +487,13 @@ for (const [name, mode] of Object.entries(modes)) {
 
   for (const [label, plain, html, expected] of [
     ["in one line", " Hi :wave: all", " Hi  <b>all</b>", ["abcdef Hi :wave: all"]],
+    ["before a longer word", "Do not notify the owner", "Do <b>notify</b> the owner", ["abcdefDo not notify the owner"]],
+    ["at the start", "I will go", "<b>will</b> go", ["abcdefI will go"]],
+    ["when repeated", "Very very cold", "<b>Very</b> cold", ["abcdefVery very cold"]],
+    ["when a script contains the missing word", "Do not go", "Do <script>not</script> <b>go</b>", ["abcdefDo not go"]],
+    ["when a line repeats", "Wait!\nWait!\nGo!", "<p><b>Wait!</b></p><p>Go!</p>", ["abcdefWait!", "Wait!", "Go!"]],
+    ["when rearranged", "Ready set go", "<b>Ready</b> go set", ["abcdefReady set go"]],
+    ["beside a picture", "Wait Wait here", '<b>Wait</b> <img alt="Boat" src="https://example.com/a.jpg">here', ["abcdefWait Wait here"]],
     ["in paragraphs", "One two\n\nThree four", "<p>One <b>two</b></p><p>Three</p>", ["abcdefOne two", "Three four"]]
   ]) test(`${name}: words only the plain text holds are kept ${label}`, async t => {
     await openWriter(t);
@@ -479,6 +501,15 @@ for (const [name, mode] of Object.entries(modes)) {
     paste(root(), plain, html);
     await settled();
     assert.deepEqual(beats(), [...expected, "ghijkl", "Last"]);
+    mode.synced();
+  });
+
+  test(`${name}: plain text fallback leaves Word review comments out of the script`, async t => {
+    await openWriter(t);
+    select(point("r1", 6));
+    paste(root(), "Reviewer note", word('<div style="mso-element:comment-list"><p class=MsoCommentText>Reviewer note</p></div>'));
+    await settled();
+    assert.deepEqual(beats(), ["abcdef", "ghijkl", "Last"]);
     mode.synced();
   });
 

@@ -94,21 +94,25 @@ export function fileKeys(program, repo, salt) {
   // why: TypeScript records the globals a script sets only once a checker exists
   program.getTypeChecker();
   const files = program.getSourceFiles();
+  const paths = new Map(files.map((sf) => [sf, relative(repo, sf.fileName).split("\\").join("/")]));
   const own = new Map();
   const imports = new Map();
   const everywhere = [];
   for (const sf of files) {
-    const path = relative(repo, sf.fileName).split("\\").join("/");
-    const text = digest(path, String(sf.impliedNodeFormat ?? ""), sf.text);
-    own.set(sf, text);
-    if (isInstalled(sf) || reachesEveryFile(sf)) everywhere.push(text);
+    const path = paths.get(sf);
+    const bindings = [];
     const targets = new Set();
     for (const specifier of [...(sf.imports ?? []), ...(sf.moduleAugmentations ?? []).filter(ts.isStringLiteral)]) {
       const found = program.getResolvedModuleFromModuleSpecifier(specifier, sf)?.resolvedModule?.resolvedFileName;
       const target = found && program.getSourceFile(found);
-      if (target) targets.add(target);
-      else everywhere.push(digest(path, specifier.text, found ?? "unresolved"));
+      if (target) {
+        targets.add(target);
+        bindings.push(specifier.text, paths.get(target));
+      } else everywhere.push(digest(path, specifier.text, found ?? "unresolved"));
     }
+    const key = digest(path, String(sf.impliedNodeFormat ?? ""), sf.text, ...bindings);
+    own.set(sf, key);
+    if (isInstalled(sf) || reachesEveryFile(sf)) everywhere.push(key);
     for (const reference of sf.referencedFiles) {
       const target = program.getSourceFile(resolve(dirname(sf.fileName), reference.fileName));
       if (target) targets.add(target);

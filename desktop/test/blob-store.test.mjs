@@ -153,6 +153,31 @@ test("a stored file that no longer matches its name: get deletes it and returns 
   assert.ok(fs.readFileSync(file).equals(bytes));
 });
 
+test("a failed put can reuse a matching blob published by another writer", async () => {
+  const dir = freshDir();
+  const bytes = png();
+  const h = sha(bytes);
+  const s = makeStore(dir, { testHooks: { beforeRename() {
+    fs.writeFileSync(s.pathFor(h), bytes);
+    throw Object.assign(new Error("another writer won"), { code: "EIO" });
+  } } });
+  assert.deepEqual(await s.put(h, bytes), { ok: true, stored: false });
+  assert.deepEqual(await s.get(h), bytes);
+});
+
+test("a put checks the last byte of a large blob before reusing it", async () => {
+  const s = makeStore(freshDir());
+  const bytes = png(1024 * 1024);
+  const h = sha(bytes);
+  await s.put(h, bytes);
+  const damaged = Buffer.from(bytes);
+  damaged[damaged.length - 1] ^= 1;
+  fs.writeFileSync(s.pathFor(h), damaged);
+  assert.deepEqual(await s.put(h, bytes), { ok: true, stored: true });
+  assert.deepEqual(await s.put(h, bytes), { ok: true, stored: false });
+  assert.deepEqual(await s.get(h), bytes);
+});
+
 test("a put that dies between fsync and rename leaves only a .tmp- file, which the next init sweeps", async () => {
   const dir = freshDir();
   let seen = null;

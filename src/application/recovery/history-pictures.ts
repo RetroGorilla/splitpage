@@ -2,7 +2,7 @@ import type { HistoryOwnerPorts, HistoryImportResult, HistoryResolvedBackend, Hi
 import { sha256Bytes } from "../../core/document/ids.ts";
 import { decodeImageDataUrl } from "../../core/document/media.ts";
 import { normalizeDocId } from "../../../shared/doc-id-policy.ts";
-import { HISTORY_PER_DOC, historyUtf8Length } from "../../../shared/history-policy.ts";
+import { HISTORY_OLDER_KEY, HISTORY_PER_DOC, historyUtf8Length } from "../../../shared/history-policy.ts";
 import { imageDims, isSha256Hex, normalizeImageRef, refsIn, sniffImageMime } from "../../../shared/blob-policy.ts";
 
 type HistoryPicturePorts = Pick<HistoryOwnerPorts, "pictures" | "inlinePictures" | "decodeBase64" | "logger" | "yield">;
@@ -146,6 +146,7 @@ export function createHistoryPictures(ports: HistoryPicturePorts) {
 
   function importing(docs: unknown, older: unknown, read: (list: unknown) => HistorySnapshotRead[]) {
     const onlyNamed = new Set<string>(), taken = new Set<string>(), prepared = new Set<string>();
+    const toCheck: { bucket: string; version: HistorySnapshotRead }[] = [];
     let pending: Map<string, number> | null = null;
     let waiting = 0, accepted = 0;
     let full = false;
@@ -182,13 +183,35 @@ export function createHistoryPictures(ports: HistoryPicturePorts) {
       historyRefsInJson(written.stateJson, "external").forEach(function (sha) { if (written.failed.indexOf(sha) !== -1) onlyNamed.add(sha); });
     }
 
+    function checkStored(bucket: string, version: HistorySnapshotRead) {
+      toCheck.push({ bucket, version });
+    }
+
+    async function checkReferences(backend: HistoryResolvedBackend, failed: string[]) {
+      if (!backend.persistent) return;
+      const unresolved = new Set(failed.filter(sha => !taken.has(sha) && !onlyNamed.has(sha)));
+      for (const { bucket, version } of toCheck) {
+        if (!unresolved.size) break;
+        // why: the same id may already hold an inline picture, even when the bundle still names it by reference
+        const held = await backend.get(bucket, version.meta.id).catch(function (error) {
+          ports.logger.warn("Import app data: could not check a stored version", error);
+          return version;
+        });
+        for (const sha of historyRefsInJson(held?.stateJson, "external")) {
+          if (unresolved.delete(sha)) onlyNamed.add(sha);
+        }
+      }
+    }
+
     return {
       bring: function (blobs: unknown) { return bring(blobs, docs, older); },
+      checkStored,
       put: function (backend: HistoryResolvedBackend, docId: string, version: HistorySnapshotRead) {
         return prepare(backend, docId, version).then(function (ready) {
           function write(stateJson: string, spare: boolean) {
             return backend.put(docId, version.meta, stateJson, spare ? { imported: true, spare: true } : { imported: true }).then(function (r) {
-              if (r && r.stored) named(backend, { stateJson: stateJson, failed: ready.failed });
+              if (r?.stored && r.duplicate) checkStored(docId, version);
+              else if (r?.stored) named(backend, { stateJson: stateJson, failed: ready.failed });
               return r;
             });
           }
@@ -204,7 +227,6 @@ export function createHistoryPictures(ports: HistoryPicturePorts) {
         const ready: Awaited<ReturnType<typeof prepare>>[] = [];
         const there = await backend.list(null).then(function (listed) { return new Set(listed.older.map(function (m) { return m.id; })); }, function () { return new Set<string>(); });
         for (const version of versions) {
-          // why: the store skips one it already holds, so it takes no room and loses no picture
           if (there.has(version.meta.id)) { ready.push({ stateJson: version.stateJson, inside: false, failed: [] }); continue; }
           const next = await prepare(backend, "_older", version);
           // why: Older goes in as one batch, so what it has accepted is not in the usage yet
@@ -212,18 +234,22 @@ export function createHistoryPictures(ports: HistoryPicturePorts) {
           ready.push(next);
         }
         let result = await backend.importOlder(versions.map(function (v, i) { return { meta: v.meta, stateJson: (ready[i] as typeof ready[number]).stateJson }; }));
-        let written = ready.map(function (r) { return { stateJson: r.stateJson, failed: r.failed }; });
-        if (!result.ok && noSpace(result.code) && ready.some(function (r) { return r.inside; })) {
-          const before = result.added, held = result.count || 0;
-          result = await backend.importOlder(versions);
-          result = { ...result, added: before + result.added };
-          written = ready.map(function (r, i) { return { stateJson: i < held ? r.stateJson : (versions[i] as HistorySnapshotRead).stateJson, failed: r.failed }; });
+        if (result.added === versions.length) {
+          ready.forEach(w => named(backend, w));
+        } else {
+          if (!result.ok && noSpace(result.code) && ready.some(function (r) { return r.inside; })) {
+            const before = result.added;
+            result = await backend.importOlder(versions);
+            result = { ...result, added: before + result.added };
+          }
+          // why: the batch counts cannot tell which ids were skipped or which bodies survived a retry
+          versions.forEach(version => checkStored(HISTORY_OLDER_KEY, version));
         }
-        if (result.ok || result.added) written.forEach(function (w) { named(backend, w); });
         return result;
       },
       // why: a picture the store did not take is lost only where a version that outlasts the page still just names it
-      report: function (blobs: HistoryImportResult["blobs"]) {
+      report: async function (blobs: HistoryImportResult["blobs"], resolve: () => Promise<HistoryResolvedBackend>) {
+        if (blobs.failed.length && toCheck.length) await checkReferences(await resolve(), blobs.failed);
         const lost = blobs.failed.filter(function (sha) { return onlyNamed.has(sha) && !taken.has(sha); });
         blobs.stored += blobs.failed.length - lost.length;
         blobs.failed = lost;
