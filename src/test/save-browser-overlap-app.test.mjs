@@ -3,7 +3,7 @@ import { after, test } from "node:test";
 import { bootApp, closeApp } from "./_app-boot.mjs";
 import { createHeldFileHandle } from "./_m4-matrix.mjs";
 import { testOnBothEditors, openSoloDocument, replaceNarration } from "./_m4-solo.mjs";
-import { lockFile } from "../adapters/files/file-lock.ts";
+import { fileLockName, lockFile } from "../adapters/files/file-lock.ts";
 import { checkFileConflict, writeToHandle } from "../adapters/files/file-target.ts";
 import { buildSplitpageFile } from "../adapters/formats/project-file.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
@@ -45,6 +45,23 @@ function open(doc, file) {
   confirmSavedNow();
 }
 
+const lockWaitMs = 3000;
+
+async function queued(file) {
+  const name = fileLockName(file.handle.name);
+  return (await navigator.locks.query()).pending.some(lock => lock.name === name);
+}
+
+async function saveWhileLocked(t, file, kind) {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const saving = requestSave({ kind });
+  await until(() => queued(file));
+  t.mock.timers.tick(lockWaitMs - 1);
+  assert.equal(await queued(file), true);
+  t.mock.timers.tick(1);
+  return saving;
+}
+
 testOnBothEditors("Save keeps unsaved words when another tab's file close exceeds the lock wait", async t => {
   const doc = script("Base.");
   const file = heldFile(t, "slow-tab.splitpage", doc);
@@ -54,7 +71,7 @@ testOnBothEditors("Save keeps unsaved words when another tab's file close exceed
   const other = writeToHandle(file.twin(), bytes(script("First tab.", doc.docId)));
   await file.arrivedAt("close");
   try {
-    assert.equal((await requestSave({ kind: "save" })).kind, "refused");
+    assert.equal((await saveWhileLocked(t, file, "save")).kind, "refused");
     assert.equal(unsavedChanges(), true);
     assert.equal(window.dispatchEvent(new window.Event("beforeunload", { cancelable: true })), false);
     assert.match(document.getElementById("toast-host").textContent, /another tab/i);
@@ -232,7 +249,7 @@ test("autosave quietly schedules another attempt when a tab holds the file lock"
   const release = await lockFile(file.handle);
   assert.equal(typeof release, "function");
   try {
-    assert.equal((await requestSave({ kind: "autosave" })).kind, "refused");
+    assert.equal((await saveWhileLocked(t, file, "autosave")).kind, "refused");
     assert.equal(policy.halted(), "");
     assert.equal(policy.pending(), true);
     assert.equal(unsavedChanges(), true);
@@ -241,6 +258,7 @@ test("autosave quietly schedules another attempt when a tab holds the file lock"
   } finally {
     release();
   }
+  t.mock.timers.tick(policy.timing.idle);
   await file.arrivedAt("close");
   file.releaseOp("close");
   await Promise.all(savesWriting().map(write => write.settled));
@@ -255,7 +273,7 @@ testOnBothEditors("a Save of a saved script that finds the file locked leaves it
   const release = await lockFile(file.handle);
   assert.equal(typeof release, "function");
   try {
-    assert.equal((await requestSave({ kind: "save" })).kind, "refused");
+    assert.equal((await saveWhileLocked(t, file, "save")).kind, "refused");
     assert.equal(unsavedChanges(), false);
   } finally {
     release();
@@ -279,7 +297,7 @@ testOnBothEditors("manual Save retries automatically when a different file has t
   const other = writeToHandle(otherFile.handle, bytes(script("Other file saved.")));
   await otherFile.arrivedAt("close");
   try {
-    assert.equal((await requestSave({ kind: "save" })).kind, "refused");
+    assert.equal((await saveWhileLocked(t, file, "save")).kind, "refused");
     assert.match(document.getElementById("toast-host").textContent, /Another tab is still saving a file named same-name\.splitpage/);
     assert.equal(unsavedChanges(), true);
     assert.equal(window.dispatchEvent(new window.Event("beforeunload", { cancelable: true })), false);
@@ -289,6 +307,7 @@ testOnBothEditors("manual Save retries automatically when a different file has t
     otherFile.releaseOp("close");
     await other;
   }
+  t.mock.timers.tick(policy.timing.idle);
   await file.arrivedAt("close");
   file.releaseOp("close");
   await Promise.all(savesWriting().map(write => write.settled));
@@ -301,7 +320,7 @@ const toasts = () => document.getElementById("toast-host");
 
 async function until(done, step = () => {}) {
   const started = process.hrtime.bigint();
-  while (!done()) {
+  while (!await done()) {
     assert.ok(process.hrtime.bigint() - started < 15_000_000_000n, "the app did not get there in time");
     step();
     await new Promise(resolve => setImmediate(resolve));
@@ -326,8 +345,12 @@ async function leaveWhileLocked(t) {
 }
 
 testOnBothEditors("a script left while another tab holds its file is still saved once the file is free", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const { file, release } = await leaveWhileLocked(t);
-  await new Promise(resolve => setTimeout(resolve, 3500));
+  await until(() => queued(file));
+  t.mock.timers.tick(lockWaitMs);
+  t.mock.timers.tick(500);
+  assert.equal(await queued(file), true);
   assert.equal(textOnDisk(file), "Base.");
   release();
   await until(() => textOnDisk(file) === "Last words.");
@@ -406,8 +429,12 @@ async function leaveWithAWriteHeld(t) {
 }
 
 testOnBothEditors("the last words of a left script are written once another holder lets go of its file", async t => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
   const { file, release } = await leaveWithAWriteHeld(t);
-  await new Promise(resolve => setTimeout(resolve, 6000));
+  await until(() => queued(file));
+  t.mock.timers.tick(lockWaitMs);
+  t.mock.timers.tick(lockWaitMs);
+  assert.equal(await queued(file), true);
   assert.equal(textOnDisk(file), "First words.");
   release();
   await until(() => textOnDisk(file) === "Last words.");

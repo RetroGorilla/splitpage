@@ -1,5 +1,5 @@
 import { bootApp, closeApp } from "./_app-boot.mjs";
-import { after, test } from "node:test";
+import { after, mock, test } from "node:test";
 import assert from "node:assert/strict";
 import { openSoloDocument, replay as undo, testOnBothEditors } from "./_m4-solo.mjs";
 import { sharedUndoRoute } from "../bootstrap/wiring/undo.ts";
@@ -7,7 +7,7 @@ import { currentDocument, noteDiskUpdate, noteReload, projectedSession } from ".
 import { menuItem } from "./_row-menu.mjs";
 import { settleBeforeCapture } from "../bootstrap/wiring/settle-document-input.ts";
 import { migrateRows } from "../bootstrap/document-ports.ts";
-import { SHOT_HIDE_GRACE_MS } from "../application/shot-hiding.ts";
+import { filmedClock } from "./_hide-filmed.mjs";
 import { cycleRowStatus, setBeatFilmed } from "../bootstrap/wiring/beat-status.ts";
 import { setHideShotBeats } from "../bootstrap/wiring/hide-shot.ts";
 import { archiveBeat, showArchive } from "../bootstrap/wiring/rows.ts";
@@ -23,7 +23,8 @@ const cell = id => document.querySelector(`#rows .cell-editable[data-id="${id}"]
 const shown = () => [...document.querySelectorAll("#rows > .row, #rows > .hidden-shot-strip")].map(el =>
   el.classList.contains("row") ? el.dataset.id : "[" + el.dataset.ids + "]").join(" ");
 const strips = () => [...document.querySelectorAll(".hidden-shot-label")].map(el => el.textContent);
-const settled = () => new Promise(done => { setTimeout(done, SHOT_HIDE_GRACE_MS + 200); });
+const settled = filmedClock(mock.timers);
+after(() => mock.timers.reset());
 
 function open(t, hide = true) {
   openSoloDocument(migrateRows({ title: "Filmed", paragraphsDecided: true, rows: [
