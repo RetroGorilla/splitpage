@@ -1,3 +1,10 @@
+export interface ScriptPlace {
+  readonly el: Element;
+  readonly y: number;
+  readonly frac: number;
+  readonly measureY?: () => number | null;
+}
+
 export interface Watched {
   readonly item: Element;
   readonly top: (item: Element) => number | null;

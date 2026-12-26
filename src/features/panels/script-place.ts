@@ -1,11 +1,5 @@
-import { scrollBackBy } from "../common/keep-place.ts";
+import { scrollBackBy, type ScriptPlace } from "../common/keep-place.ts";
 import { mountPhoneTurn } from "./phone-turn.ts";
-
-interface ScriptPlace {
-  readonly el: Element;
-  readonly y: number;
-  readonly frac: number;
-}
 
 export function mountScriptPlace(window: Window) {
   const document = window.document;
@@ -48,7 +42,10 @@ export function mountScriptPlace(window: Window) {
     const place = line ?? readPlace();
     if (!place) return;
     hold(() => {
-      if (place.el.isConnected) scrollTo(place.el, place.y, place.frac);
+      if (!place.el.isConnected) return false;
+      const y = place.measureY?.();
+      if (typeof y === "number") scrollBackBy(window, y - place.y);
+      else scrollTo(place.el, place.y, place.frac);
       return place.el.isConnected;
     });
     if (placeHold) placeHold.el = place.el;
