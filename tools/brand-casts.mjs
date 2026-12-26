@@ -92,15 +92,16 @@ export function brandForgeries(program, repo, files) {
     const sig = checker.getResolvedSignature(call);
     const decl = sig?.getDeclaration();
     if (!sig || !decl || fromLibraryFile(program, decl.getSourceFile())) return false;
-    const given = [...call.arguments];
-    if (ts.isPropertyAccessExpression(call.expression) || ts.isElementAccessExpression(call.expression)) given.push(call.expression.expression);
-    if (given.some((a) => suppliesBrand(typeOf(a)))) return false;
     const declared = checker.getSignatureFromDeclaration(decl);
-    if (!declared) return false;
+    if (!declared || sig === declared) return false;
     const predicate = checker.getTypePredicateOfSignature(sig);
     const declaredPredicate = checker.getTypePredicateOfSignature(declared);
-    if (predicate?.type && carriesBrand(predicate.type) && !(declaredPredicate?.type && carriesBrand(declaredPredicate.type))) return true;
-    return carriesBrand(sig.getReturnType()) && !carriesBrand(declared.getReturnType());
+    const introduced = (predicate?.type && carriesBrand(predicate.type) && !(declaredPredicate?.type && carriesBrand(declaredPredicate.type))) ||
+      (carriesBrand(sig.getReturnType()) && !carriesBrand(declared.getReturnType()));
+    if (!introduced) return false;
+    const given = [...call.arguments];
+    if (ts.isPropertyAccessExpression(call.expression) || ts.isElementAccessExpression(call.expression)) given.push(call.expression.expression);
+    return !given.some((a) => suppliesBrand(typeOf(a)));
   };
   const holdsVoid = (t, depth = 0) => {
     if (!t || depth > MAX_DEPTH) return false;
