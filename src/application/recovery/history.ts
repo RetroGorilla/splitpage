@@ -245,7 +245,7 @@ function retryPendingSnapshots() {
         if (i >= list.length) return null;
         const entry = list[i++] as HistoryPendingSnapshot;
         if (historyLocal[historyLocalKey(entry.docId, entry.meta.id)] !== entry) return next();
-        return historyStoreEntry(backend, entry).then(function (r) { return r.stored ? next() : null; });
+        return historyStoreEntry(backend, entry).then(r => r.stored || r.code === "too-large" ? next() : null);
       }
       return next();
     }).then(function () { historyChanged(); });
