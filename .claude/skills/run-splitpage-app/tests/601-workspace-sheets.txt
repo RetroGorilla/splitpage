@@ -352,6 +352,23 @@ click .broll-sheet-select[data-id="bs2"]
 wait !document.querySelector('.broll-sheet-bulk-filmed').disabled
 mouse click __mid(document.querySelector('.broll-sheet-bulk-filmed'))
 wait shot('bs2').status === 'shot'
+mouse click __mid(document.querySelector('.broll-sheet-bulk-filmed'))
+wait shot('bs2').status === 'unshot'
+focus .sheet-search input
+press kettle
+wait __shots() === 'bs3' && document.querySelector('.broll-sheet-bulk').textContent.startsWith('1 selected, 1 not shown')
+eval window.__hit = function (el) { var p = __mid(el); return el.contains(document.elementFromPoint(p.x, p.y)); }; true
+expect __hit(document.querySelector('.broll-sheet-bulk-filmed')) && __hit(document.querySelector('.broll-sheet-bulk-done'))
+viewport 568 320 mobile
+still
+expect __hit(document.querySelector('.broll-sheet-bulk-filmed')) && __hit(document.querySelector('.broll-sheet-bulk-done'))
+mouse click __mid(document.querySelector('.broll-sheet-bulk-filmed'))
+wait shot('bs2').status === 'shot'
+eval brow('bs3').querySelector('.broll-sheet-select').scrollIntoView({ block: 'center' }); true
+expect __hit(brow('bs3').querySelector('.broll-sheet-select'))
+mouse click __mid(document.querySelector('.broll-sheet-bulk-done'))
+wait !document.querySelector('.broll-sheet-bulk') && __tab() === 'broll'
+expect __hit(brow('bs3').querySelector('.broll-sheet-filmed'))
 viewport 1440 900
 click #btn-split
 wait !__ws() && __step() === 'split'

@@ -21,7 +21,9 @@ export function loadMarkupPicture(ports: Pick<PackagingPorts, "pictures" | "coll
   function show(url: string): void {
     img.onload = function () {
       img.onload = img.onerror = null;
-      if (live) into.loaded();
+      if (!live) return;
+      note.readOnly = false;
+      into.loaded();
     };
     img.onerror = function () {
       img.onload = img.onerror = null;
@@ -33,8 +35,6 @@ export function loadMarkupPicture(ports: Pick<PackagingPorts, "pictures" | "coll
   function awaitDownload(): void {
     const shared = ports.collaboration.snapshot();
     if (!shared.active || shared.refusal) { unavailable(); return; }
-    // why: Done cannot save until the picture is here, so words typed now would be lost if the wait gave up
-    note.readOnly = true;
     const timer = setTimeout(unavailable, DOWNLOAD_MS);
     const off = ports.pictures.onArrived(function () {
       const url = ports.pictures.urlFor(sha);
@@ -46,10 +46,11 @@ export function loadMarkupPicture(ports: Pick<PackagingPorts, "pictures" | "coll
       stopWaiting = () => {};
       clearTimeout(timer);
       off();
-      note.readOnly = false;
     };
   }
 
+  // why: Done cannot save until the image loads, and a timeout or image error closes the window.
+  note.readOnly = true;
   ports.pictures.ensureBytes([sha]).then(function () {
     if (!live) return;
     const url = ports.pictures.urlFor(sha);

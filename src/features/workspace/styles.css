@@ -295,6 +295,13 @@ body.ws-sheet .rd-block.is-filter { box-shadow: inset 0 0 0 2px var(--visual); }
   body.ws-sheet:has(#workspace .bulk-bar) #toast-host:has(> *) { top: var(--space-8); bottom: auto; }
 }
 
+@media (max-width: 760px) and (max-height: 480px) and (orientation: landscape) {
+  .sheet:has(.broll-sheet) { overflow-y: auto; }
+  .sheet:has(.broll-sheet-bulk) { scroll-padding-bottom: 48px; }
+  .sheet .sheet-split:has(.broll-sheet) { flex: 1 0 auto; }
+  .sheet > .bulk-bar:has(.broll-sheet-bulk) { position: sticky; bottom: 0; padding: 0; border: 0; }
+}
+
 @media (max-width: 700px) {
   .sheet .sheet-bar { padding: 0 12px 6px; }
   .sheet .sheet-tabs { flex-basis: 100%; }
