@@ -3,7 +3,7 @@ import { existsSync, mkdtempSync, mkdirSync, readdirSync, writeFileSync, copyFil
 import { join, dirname } from "node:path";
 import { tmpdir } from "node:os";
 import { REPO, listRepoFiles } from "./source-scan.mjs";
-import { discover, runTests, parseArgs, assignShards, unweightedFiles, nodeVersionWarning, unsupportedNodeError, testConcurrency, SETS } from "./run-tests.mjs";
+import { discover, runTests, parseArgs, assignShards, unweightedFiles, nodeVersionWarning, unsupportedNodeError, testConcurrency, SETS, POOL_PLACES } from "./run-tests.mjs";
 import { typecheck, CONFIGS } from "./typecheck.mjs";
 import { check, eq, finish, skipped, tempRepo } from "./checks.mjs";
 
@@ -227,6 +227,17 @@ check("shards cannot hide partial coverage behind --only", Boolean(parseArgs(["-
   eq("largest weights go to the lightest shard; missing weights use a default and stale entries are ignored", assignShards(sample, 2, { a: 8000, b: 7000, c: 3000, stale: 999999 }), [["a", "d"], ["b", "c"]]);
   const grouped = [{ group: { name: "parallel", runner: "node-test" }, files: ["a", "c"] }, { group, files: ["b", "d"] }];
   eq("parallel files share a group load and scripts add sequential time", assignShards(grouped, 2, { a: 10000, b: 9000, c: 8000, d: 7000 }), [["a", "d"], ["b", "c"]]);
+  const heavy = "tests/bootstrap/module-load.test.ts";
+  const others = Array.from({ length: 69 }, (_, i) => `z${String(i).padStart(2, "0")}`);
+  const crowded = [{ group: { name: "parallel", runner: "node-test" }, files: [heavy, ...others] }];
+  const shares = assignShards(crowded, 2, { [heavy]: 10000 });
+  eq("ten seconds of module loading count as fourteen seconds in the pool", shares.map((files) => [files.includes(heavy), files.length]), [[true, 29], [false, 41]]);
+  eq("every file counted as more than one place is a discovered test", Object.keys(POOL_PLACES).filter((file) => !all.includes(file)), []);
+  const print = "tests/adapters/formats/printed-layout.test.mjs";
+  const scene = "tests/adapters/formats/scene-printed-layout.test.mjs";
+  const printing = [{ group: grouped[0].group, files: [print, scene] }, { group, files: ["a", "b", "c"] }];
+  eq("Chromium setup counts once per shard outside the pool",
+    assignShards(printing, 2, { a: 19000, [print]: 6000, [scene]: 5000, b: 4000, c: 3000 }), [["a", "c"], ["b", print, scene]]);
   const pools = ["one", "two"].map((name) => ({ name, set: "unit", runner: "node-test", matches: (p) => p.startsWith(`${name}/`), requiredWhen: () => true }));
   const script = { name: "script", set: "tools", runner: "script", matches: (p) => p.startsWith("script/"), requiredWhen: () => true };
   const poolRun = (status) => {

@@ -50,7 +50,7 @@ assert.equal(browser.if, "needs.changes.outputs.app == 'true' && needs.changes.o
 assert.equal(browser.steps.filter(appOnly).length, 4);
 assert.equal(checks.steps.some(appOnly), false);
 assert.deepEqual(rootShards, Array.from({ length: shardCount }, (_, index) => index + 1));
-assert.equal(shardCount, 10);
+assert.equal(shardCount, 18);
 assert.equal(tests.name, `Tests (\${{ matrix.shard }}/${shardCount})`);
 assert.equal(tests.strategy["fail-fast"], false);
 assert.equal(tests.needs, "changes");
@@ -66,6 +66,7 @@ assert.ok(setup.some((s) => s.run === "git diff --exit-code -- sw.js"));
 const nightly = parse(readFileSync(join(REPO, ".github/workflows/nightly.yml"), "utf8"));
 const nightlyRoot = nightly.jobs["root-tests"];
 const nightlyCount = nightlyRoot.strategy.matrix.shard.length;
+assert.equal(nightlyCount, 10);
 assert.equal(nightlyRoot.if, undefined);
 assert.ok(assignShards(found, nightlyCount).every((files) => files.length > 0));
 assert.deepEqual(tests.steps.find((step) => step.uses === "./.github/actions/root-test-setup")?.with, {
@@ -315,11 +316,11 @@ if (bash) {
     { jobs: [...unsettled, smokeJobs[0].replace("success", "cancelled"), ...smokeJobs.slice(1)], smokeDue: true, pass: false, reads: 1, error: `Desktop smoke (1/${smokeCount}) must have exactly one successful job (found: cancelled)` },
     { jobs: unsettled, later: rootJobs, pass: true, reads: 2 },
     { jobs: [rootJobs[0], ...rootJobs.slice(2)], later: rootJobs, pass: true, reads: 2 },
-    { jobs: unsettled, pass: false, reads: 12, error: "Tests (2/10) must have exactly one successful job (found: pending)" },
+    { jobs: unsettled, pass: false, reads: 12, error: `Tests (2/${shardCount}) must have exactly one successful job (found: pending)` },
     { jobs: [...rootJobs.slice(1), rootJobs[0].replace("success", "failure")], later: rootJobs, pass: false, reads: 1 },
     {
       jobs: pendingFirstFailedSecond, later: rootJobs, pass: false, reads: 1,
-      error: "Tests (2/10) must have exactly one successful job (found: failure)"
+      error: `Tests (2/${shardCount}) must have exactly one successful job (found: failure)`
     },
     { jobs: rootJobs, pass: true },
     { jobs: [rootJobs[0].replace("\t1\tsuccess", "\t2\tsuccess"), ...rootJobs], pass: true },
@@ -334,7 +335,7 @@ if (bash) {
     { jobs: rootJobs, apiStatus: "1", laterStatus: "0", pass: true, reads: 2 },
     {
       jobs: rootJobs, apiStatus: "1", later: unsettled, laterStatus: "0", pass: false, reads: 12,
-      error: "Tests (2/10) must have exactly one successful job (found: pending)"
+      error: `Tests (2/${shardCount}) must have exactly one successful job (found: pending)`
     }
   ]) {
     const mock = 'gh() { echo MOCK_READ >&2; printf "%s\\n" "$MOCK_JOBS"; return "$MOCK_STATUS"; }\n' +

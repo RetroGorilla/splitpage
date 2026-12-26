@@ -91,6 +91,13 @@ lightest shard. Ties use file path and shard number. Missing files use a one
 second estimate; stale table entries are ignored. A shard runs the files of every
 `node --test` group in one pool, three at a time on CI's four cores, so the
 estimate for them is the larger of the longest file and a third of their total.
+A file listed in `POOL_PLACES` in `tools/run-tests.mjs` counts in that total as
+that many of the three: `module-load.test.ts` runs four child processes at once
+and counts as 1.4 places. With the shared compile cache, its shard's pool took
+5.8 to 7.8 seconds longer than a third of the summed pool file times. Divide
+three times that excess by the file's duration and add one to get 1.33 to 1.36
+places across three samples. Exclude sequential scripts from both times.
+The first printed PDF test on each shard adds 11 seconds for Chromium setup.
 Desktop and tool scripts run after the pool, one at a time, and count in full.
 An unsharded run keeps one `node --test` run per group.
 
@@ -108,6 +115,11 @@ time and the runner records each script's elapsed time. The generator refuses
 an incomplete run, averages repeated samples, and discards stale entries.
 Review the generated table and benchmark the resulting shard balance before
 committing it; timings vary with runner load.
+
+The weights average three runs with the compile cache and shorter app tests,
+[51866401958](https://github.com/RetroGorilla/splitpage/actions/runs/51866401958),
+[51868401749, attempt 1](https://github.com/RetroGorilla/splitpage/actions/runs/51868401749/attempts/1)
+and [51868417377](https://github.com/RetroGorilla/splitpage/actions/runs/51868417377).
 
 | Change | Run while working |
 | --- | --- |
@@ -512,8 +524,8 @@ full gate. A filter that matches nothing exits 2. It is for local feedback
 only. The pull request, push to `main` and nightly root matrices cover the full set.
 
 `--shard <index/total>` balances files using the recorded timing weights
-described above. PR CI and the nightly run both use `--shard 1/10` through
-`--shard 10/10`, and each covers every discovered root test. Full discovery, area coverage,
+described above. PR CI uses `--shard 1/18` through `18/18` and the nightly run
+`1/10` through `10/10`, and each covers every discovered root test. Full discovery, area coverage,
 orphan, overlap, required-group and golden-update guards still run in each
 shard. A group can have no files assigned to one shard, but a shard with no
 assigned files at all fails. Invalid shard coordinates and combining `--shard`
@@ -852,7 +864,7 @@ to `main` or a `hotfix/` branch. Its jobs call the scripts above and nothing els
 | `changes` | `tools/ci-changes.mjs`: does the diff touch anything but prose? On a push to `main`, `tools/ci-tested-tree.mjs`: did another run already pass this exact tree? ([ci.md](ci.md)) |
 | `checks` | Node from `.nvmrc`: the preload check, lint, typecheck, check:deps, check:comments, check:size and check:mutants, for non-prose changes requiring a fresh run |
 | `browser-suites` | For app-affecting changes requiring a fresh run: build, check the `sw.js` stamp, run browser suites 01 and 52, then 21 suites covering save, typing, undo, export, writer position and typing work on four lanes (the list and the reason for each are in [ci.md](ci.md)), and upload the built app |
-| `tests` | Ten root shards, `--shard 1/10` through `10/10`, on code-changing PRs and hotfix pushes. Every push to `main` runs them unless the merged PR already passed them on the exact pushed tree. |
+| `tests` | Eighteen root shards, `--shard 1/18` through `18/18`, on code-changing PRs and hotfix pushes. Every push to `main` runs them unless the merged PR already passed them on the exact pushed tree. |
 | `gate` | Checks expected job results and each required matrix leg before uploading the passed-tree marker. See [CI configuration](ci.md#githubworkflowsciyml). |
 | `desktop-smoke` | Electron dev-target smoke on `ubuntu-24.04` under Xvfb, on pull requests and pushes to `main` when `tools/ci-changes.mjs` reports `desktop=true`; four shards, `smoke.mjs --shard 1/4` through `4/4`, in parallel with the other jobs. Check groups are split by the seconds `GROUP_SECONDS` in `smoke.mjs` records, not by their order; each run prints a `TIME -` line per group to refresh them from |
 
