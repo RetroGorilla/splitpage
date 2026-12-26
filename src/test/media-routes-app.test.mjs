@@ -165,6 +165,18 @@ test("Replace puts the picked picture in the slot it was clicked on", async () =
   assert.notEqual(rowSlots(row("r2"))[0].ref.sha256, before, "the slot holds the picked picture");
 });
 
+test("Replace cannot follow an identical picture and beat ID into another script", async () => {
+  await open();
+  click(button("r2", "image-replace"));
+  await open();
+  const before = rowSlots(row("r2"));
+  const generation = liveSession().generation();
+  pick(new window.File(["other"], "other.png", { type: "image/png" }));
+  await settle();
+  assert.deepEqual(rowSlots(row("r2")), before);
+  assert.equal(liveSession().generation(), generation);
+});
+
 test("Remove on a scene's picture is one gallery command, and undo puts the picture back", async () => {
   await open();
   const ref = JSON.stringify(row("r2").imageRef);

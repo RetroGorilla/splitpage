@@ -2,6 +2,9 @@ import { test } from "node:test";
 import assert from "node:assert/strict";
 import { mountMediaRoutes } from "../../../src/features/media/routes.ts";
 import type { MediaRoutes } from "../../../src/features/media/routes.ts";
+import { migrateRows } from "../../../src/core/migrate.ts";
+import { fakeMigration } from "../../core/migrate-ports.ts";
+import { fakeDocument, fakeNotices, fakeOwnership } from "../fakes.ts";
 import { jsdomWindow } from "../editing/jsdom.mjs";
 
 type Realm = Window & typeof globalThis;
@@ -25,6 +28,12 @@ function page() {
 }
 
 function harness(p: ReturnType<typeof page>) {
+  const photos = ["a", "b", "c"].map(letter => ({
+    imageRef: { sha256: letter.repeat(64), width: 1, height: 1, mime: "image/png" }
+  }));
+  const row = { id: "r2", ...photos[0], moreImages: photos.slice(1) };
+  const reader = fakeDocument(migrateRows({ rows: [row] }, fakeMigration().ports));
+  const notices = fakeNotices();
   const state = { chosen: 0 };
   const calls: string[] = [];
   const counts = { added: 0, removed: 0 };
@@ -37,6 +46,9 @@ function harness(p: ReturnType<typeof page>) {
     window: p.win,
     fileInput: p.input,
     ports: {
+      document: reader.document,
+      notices: notices.notices,
+      ownership: fakeOwnership().ownership,
       choose: () => { state.chosen++; },
       addPicture: (rowId, file, slot) => { calls.push("add " + rowId + " " + file.name + " " + String(slot)); },
       attachFile: (rowId, file) => { calls.push("attach " + rowId + " " + file.name); },
@@ -45,7 +57,7 @@ function harness(p: ReturnType<typeof page>) {
       openLink: (rowId, slot, key) => { calls.push("open " + rowId + " " + String(slot) + " " + key); }
     }
   });
-  return { state, calls, counts, mount };
+  return { state, calls, counts, mount, reader, notices };
 }
 
 function routeClick(p: ReturnType<typeof page>, routes: MediaRoutes, target: Element): { picker: boolean; link: boolean; e: MouseEvent } {
@@ -88,6 +100,18 @@ test("Replace remembers its slot for the next file; Add more does not", () => {
   routeClick(p, routes, p.at('[data-action="image-add-more"]'));
   pick(p, "m.png");
   assert.deepEqual(h.calls, ["add r2 r.png 2", "add r2 m.png undefined"]);
+});
+
+test("a removed Replace target warns once and cannot turn into Add", () => {
+  const p = page();
+  const h = harness(p);
+  const routes = h.mount();
+  routeClick(p, routes, p.at('[data-action="image-replace"]'));
+  h.reader.edit(null);
+  pick(p, "late.png");
+  pick(p, "again.png");
+  assert.deepEqual(h.calls, []);
+  assert.deepEqual(h.notices.shown.map(item => item.kind), ["warn"]);
 });
 
 test("Attach and Add take any file: a picture is added, any other file is attached; Replace asks for a picture only", () => {
