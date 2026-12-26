@@ -107,8 +107,8 @@ function updateFlow(body, platform = "win32", redirects = {}, options = {}) {
       if (redirects[url]) { url = redirects[url]; continue; }
       if (url === API && options.stallCheck) return untilAborted(init?.signal);
       if (url === API) return Response.json(body);
-      if (url.endsWith("setup-x64.exe") || url.startsWith(ASSET_HOST + "installer")) return installerResponse(init);
-      if (url.endsWith("SHA256SUMS.txt") || url.startsWith(ASSET_HOST + "sums")) return new Response((options.checksum ?? DIGEST) + "  setup-x64.exe\n");
+      if (url.endsWith(body.assets[0].name) || url.startsWith(ASSET_HOST + "installer")) return installerResponse(init);
+      if (url.endsWith("SHA256SUMS.txt") || url.startsWith(ASSET_HOST + "sums")) return new Response((options.checksum ?? DIGEST) + "  " + body.assets[0].name + "\n");
       throw new Error("unexpected fetch " + JSON.stringify(url));
     }
     throw new Error("too many redirects");
@@ -150,11 +150,11 @@ function updateFlow(body, platform = "win32", redirects = {}, options = {}) {
     cleanup: () => fs.rmSync(dir, { recursive: true, force: true }) };
 }
 
-const releaseBody = () => ({
+const releaseBody = (name = "setup-x64.exe") => ({
   url: "https://api.github.com/repos/RetroGorilla/splitpage/releases/123",
   html_url: "https://github.com/RetroGorilla/splitpage/releases/tag/v9.9.9",
   tag_name: "v9.9.9", draft: false, prerelease: false,
-  assets: [{ ...asset("setup-x64.exe", undefined, PAYLOAD.length), digest: "sha256:" + DIGEST }, asset("SHA256SUMS.txt")]
+  assets: [{ ...asset(name, undefined, PAYLOAD.length), digest: "sha256:" + DIGEST }, asset("SHA256SUMS.txt")]
 });
 
 test("the default update API is the releases repository's latest release", () => {
@@ -466,14 +466,44 @@ for (const fails of [false, true]) {
   });
 }
 
-test("a download with the running AppImage's name makes a new file and does not write into it", async () => {
-  const flow = updateFlow(releaseBody());
+const imageName = "Splitpage.AppImage";
+
+for (const [failure, options, message] of [
+  ["read failure", { readError: true }, /injected read failure/],
+  ["checksum mismatch", { checksum: HASH }, /does not match the checksum/]
+]) test("a " + failure + " leaves the same-named running AppImage intact", async () => {
+  const flow = updateFlow(releaseBody(imageName), "linux", {}, options);
   try {
-    const { image } = runningFromUpdates(flow, "setup-x64.exe");
+    const { updates, image } = runningFromUpdates(flow, imageName);
+    fs.chmodSync(image, 0o751);
+    const mode = fs.statSync(image).mode;
+    await flow.context.checkForUpdate();
+    const result = await flow.context.downloadUpdate();
+    assert.equal(result.error, "download-failed");
+    assert.match(result.message, message);
+    assert.equal(fs.readFileSync(image, "utf8"), "old");
+    assert.equal(fs.statSync(image).mode, mode);
+    assert.deepEqual(fs.readdirSync(updates), [imageName]);
+    assert.equal((await flow.context.runUpdateInstaller()).error, "not-downloaded");
+  } finally { flow.cleanup(); }
+});
+
+test("a verified download with the running AppImage's name stays separate until installation", async () => {
+  const flow = updateFlow(releaseBody(imageName), "linux");
+  try {
+    const { image, updates } = runningFromUpdates(flow, imageName);
+    fs.chmodSync(image, 0o751);
+    const mode = fs.statSync(image).mode;
     fs.linkSync(image, path.join(flow.dir, "witness"));
     await flow.context.checkForUpdate();
     assert.equal((await flow.context.downloadUpdate()).ok, true);
-    assert.deepEqual(fs.readFileSync(image), PAYLOAD);
+    assert.equal(flow.context.status().download.verified, true);
+    const staged = vm.runInContext("updateFile", flow.context);
+    assert.equal(path.dirname(staged), updates);
+    assert.notEqual(staged, image);
+    assert.deepEqual(fs.readFileSync(staged), PAYLOAD);
+    assert.equal(fs.readFileSync(image, "utf8"), "old");
+    assert.equal(fs.statSync(image).mode, mode);
     assert.equal(fs.readFileSync(path.join(flow.dir, "witness"), "utf8"), "old");
   } finally { flow.cleanup(); }
 });

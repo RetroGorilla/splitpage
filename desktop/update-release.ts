@@ -237,13 +237,16 @@ async function runningAppImage(packaged: boolean, { env, execPath }: RunningProg
 }
 
 // why: an older version started the AppImage in the download folder, and clearing that must not remove it
-async function clearUpdates(dir: string, running: string | null, downloading: string, files: AppImageFiles): Promise<void> {
-  const inside = !!running && path.dirname(running) === await files.realpath(dir).catch(() => "");
-  const kept = inside && path.basename(running as string) !== downloading ? path.basename(running as string) : null;
-  if (!kept) return files.rm(dir, { recursive: true, force: true });
+async function clearUpdates(dir: string, running: string | null, files: AppImageFiles): Promise<string | null> {
+  if (!running || path.dirname(running) !== await files.realpath(dir).catch(() => "")) {
+    await files.rm(dir, { recursive: true, force: true });
+    return null;
+  }
+  const kept = path.basename(running);
   for (const name of await files.readdir(dir)) {
     if (name !== kept) await files.rm(path.join(dir, name), { recursive: true, force: true });
   }
+  return kept;
 }
 
 const REPLACE_WAIT_MS = 120000;

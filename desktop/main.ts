@@ -885,11 +885,6 @@ async function checkForUpdate() {
   }
 }
 
-async function clearUpdateDir(downloading: string) {
-  const running = await runningAppImage(app.isPackaged, { env: process.env, execPath: process.execPath }, fsp).catch(() => null);
-  await clearUpdates(updateDir(), running, downloading, fsp);
-}
-
 function downloadUpdate(): Promise<DesktopIpcResult<"splitpage:update-download">> {
   if (updateDownloadPromise) return updateDownloadPromise;
   if (updateStatus.download.state === "ready" && updateFile) {
@@ -907,10 +902,12 @@ function downloadUpdate(): Promise<DesktopIpcResult<"splitpage:update-download">
     idleTimer = setTimeout(() => stalled.abort(new Error("the download stopped receiving data")), UPDATE_DOWNLOAD_IDLE_MS);
   };
 
+  let partial: string | null = null;
   updateDownloadPromise = (async (): Promise<DesktopIpcResult<"splitpage:update-download">> => {
     const dir = updateDir();
-    const target = path.join(dir, asset.name);
-    await clearUpdateDir(asset.name);
+    const running = await runningAppImage(app.isPackaged, { env: process.env, execPath: process.execPath }, fsp).catch(() => null);
+    const kept = await clearUpdates(dir, running, fsp);
+    const target = path.join(dir, kept === asset.name ? "new-" + asset.name : asset.name);
     await fsp.mkdir(dir, { recursive: true });
     if (path.dirname(path.resolve(target)) !== path.resolve(dir)) throw new Error("bad asset name");
 
@@ -932,7 +929,8 @@ function downloadUpdate(): Promise<DesktopIpcResult<"splitpage:update-download">
       }
 
       const hash = crypto.createHash("sha256");
-      const handle = await fsp.open(target, "w");
+      const handle = await fsp.open(target, "wx");
+      partial = target;
       let received = 0;
       let lastReport = 0;
       try {
@@ -987,7 +985,7 @@ function downloadUpdate(): Promise<DesktopIpcResult<"splitpage:update-download">
   })().catch(async (err): Promise<DesktopIpcResult<"splitpage:update-download">> => {
     const message = ((stalled.signal.aborted ? stalled.signal.reason : err) as Error).message;
     updateFile = null;
-    await clearUpdateDir(asset.name).catch(() => {});
+    if (partial) await fsp.rm(partial, { force: true }).catch(() => {});
     setDownloadState({ state: "failed", error: message });
     return { ok: false, error: "download-failed", message };
   }).finally(() => {
