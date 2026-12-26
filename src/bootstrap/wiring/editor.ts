@@ -101,7 +101,7 @@ import {
   capturePastePlace,
   clearDropMarkers,
   focusRowField,
-  handleImageFile,
+  picturePicker,
   moveRow,
   removeImage,
   removeImageLink,
@@ -394,7 +394,7 @@ const mediaRoutes = owned<ReturnType<typeof mountMediaRoutes>>();
 
 const mediaRoutePorts: MediaRoutePorts = {
   choose: function () { (document.getElementById("file-input") as HTMLElement).click(); },
-  addPicture: handleImageFile,
+  ...picturePicker,
   attachFile: function (rowId, file) {
     if (!hasMediaFiles([file])) { showToast(notAttachableText([String(file.name || "")]), "warn"); return; }
     const cell = document.querySelector('#rows .cell-editable[data-id="' + cssAttr(rowId) + '"][data-field="visualText"]');

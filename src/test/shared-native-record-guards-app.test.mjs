@@ -398,6 +398,45 @@ test("a new picture for a full shared beat is refused on both copies with the be
   assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
 });
 
+async function startReplacement(t) {
+  const show = await enter(t, [], [{ id: "r1", visualText: "Look", imageRef: ref("a"), imageName: "red.png" }]);
+  const action = t.mock.method(notices, "showAction", () => {});
+  fakeImageDecoder(t);
+  t.mock.method(pictures, "isDurable", () => true);
+  t.mock.method(pictures, "persist", async () => []);
+  const input = find("#file-input");
+  const choose = t.mock.method(input, "click", () => {});
+  find('#rows [data-action="image-replace"]').click();
+  assert.equal(choose.mock.callCount(), 1);
+  return async () => {
+    Object.defineProperty(input, "files", { value: [file()], configurable: true });
+    input.dispatchEvent(new window.Event("change", { bubbles: true }));
+    await until(() => messages(show, action).length > 0);
+    return messages(show, action);
+  };
+}
+
+test("Replace leaves both pictures intact when a peer moves the cover while the chooser is open", async t => {
+  const pick = await startReplacement(t);
+  const moved = { imageRef: ref("b"), imageName: "green.png", moreImages: [{ imageRef: ref("a"), name: "red.png" }] };
+  assert.equal(hook.nativePeer.field({ kind: "gallery", id: "r1" }, moved).kind, "written");
+  await until(() => Object.values(hook.read()).every(copy => copy.rows[0].imageName === "green.png"));
+  const before = hook.read();
+  const result = await pick();
+  assert.deepEqual(hook.read(), before);
+  assert.deepEqual(result, ["The gallery changed while you were choosing a picture. Nothing was replaced."]);
+  assert.equal(hook.nativePeer.step("undo").kind, "unchanged");
+});
+
+test("Replace updates the selected picture on both copies when the cover is unchanged", async t => {
+  const pick = await startReplacement(t);
+  assert.deepEqual(await pick(), ["Picture replaced in beat A.1"]);
+  for (const copy of Object.values(hook.read())) {
+    assert.deepEqual(rowSlots(copy.rows[0]).map(slot => slot.name), ["picture.png"]);
+    assert.notEqual(copy.rows[0].imageRef.sha256, ref("a").sha256);
+  }
+});
+
 test("an asynchronous picture replacement refuses a slot changed by a peer while storing bytes", async t => {
   const show = await enter(t, [], [{ id: "r1", visualText: "Look", imageRef: ref("a") }]);
   fakeImageDecoder(t);
