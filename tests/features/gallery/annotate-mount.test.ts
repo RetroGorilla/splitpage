@@ -11,7 +11,7 @@ import { migrateRows } from "../../../src/core/migrate.ts";
 import { galleryActions } from "../../../src/features/gallery/actions.ts";
 import type { GalleryMount, GalleryPorts } from "../../../src/features/gallery/ports.ts";
 import { fakeMigration } from "../../core/migrate-ports.ts";
-import { fakeDocument, fakeNotices, fakeOwnership, fakePictures } from "../fakes.ts";
+import { fakeCollaboration, fakeDocument, fakeNotices, fakeOwnership, fakePictures } from "../fakes.ts";
 
 type AnnotateState = { tool: string; marks: Mark[]; undo: number; redo: number; text: Mark | null; ready: boolean };
 const win = jsdomWindow() as unknown as Window & typeof globalThis & {
@@ -83,6 +83,7 @@ function setup(t: TestContext, existingMarks = 0) {
   let accepted = true, held = false;
   const ports: GalleryPorts = {
     document: reader.document, notices: notices.notices,
+    collaboration: fakeCollaboration(),
     pictures: { ...store.pictures, store: picture => { void store.pictures.persist([picture.sha256]); return picture; } },
     ownership: ownership.ownership,
     cells: { editGallery: (rowId, message, edit) => {
