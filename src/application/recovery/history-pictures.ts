@@ -20,7 +20,7 @@ function hasInlineConflictPicture(comment: Record<string, unknown>) {
   return decoded?.sha256 === ref.sha256 && decoded.mime === ref.mime && decoded.width === ref.width && decoded.height === ref.height;
 }
 
-export function historyRefsInJson(stateJson: unknown, scope: "all" | "external"): string[] {
+function historyRefsInJson(stateJson: unknown, scope: "all" | "external"): string[] {
   if (typeof stateJson !== "string" || !HISTORY_BLOB_HINT_RE.test(stateJson)) return [];
   let state;
   try { state = JSON.parse(stateJson) as { comments?: (Record<string, unknown> | null)[] } | null; } catch (e) { return []; }
@@ -31,6 +31,13 @@ export function historyRefsInJson(stateJson: unknown, scope: "all" | "external")
     }
   }
   return refsIn(state);
+}
+
+export function historyExportRefs(stateJson: string, counted: Record<string, boolean>) {
+  // why: a stored copy can repair an earlier import on another device, even when this version also has it inline
+  const fresh = historyRefsInJson(stateJson, "all").filter(sha => !counted[sha]);
+  const required = new Set(fresh.length && stateJson.includes("imageValue") ? historyRefsInJson(stateJson, "external") : fresh);
+  return { fresh, required };
 }
 
 export function historyImportKept(existing: readonly { atMs: number; id: string }[], fresh: readonly HistorySnapshotRead[]) {

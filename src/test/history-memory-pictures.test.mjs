@@ -173,6 +173,11 @@ test("a conflict picture saved inside the version is available on import and exp
   const again = await retry.owner.importHistoryBundle(file);
   assert.deepEqual([again.skipped, again.blobs.stored, again.blobs.failed], [1, 1, []]);
   await retry.close();
+  const unavailable = openPage(t, { picturesOpen: false });
+  const inline = await unavailable.owner.exportHistoryAll();
+  assert.deepEqual(inline.missingBlobs, []);
+  assert.ok(inline.docs[0].snapshots[0].stateJson.includes(file.blobs[picture.sha256].b64));
+  await unavailable.close();
   const next = openPage(t);
   const out = await next.owner.exportHistoryAll();
   const state = JSON.parse(out.docs[0].snapshots[0].stateJson);
@@ -184,6 +189,36 @@ test("a conflict picture saved inside the version is available on import and exp
   assert.deepEqual(bytesForSync(picture.sha256), picture.bytes);
   assert.deepEqual([result.blobs.failed, out.missingBlobs], [[], []]);
   assert.equal(result.blobs.stored, 1);
+});
+
+test("exporting an inline conflict still carries stored bytes to repair a skipped version on another device", async t => {
+  browserStorage(t);
+  const picture = padded(3200);
+  const data = exportedFile(picture).blobs[picture.sha256];
+  const source = openPage(t);
+  const file = conflictFile(picture, `<img src="data:image/png;base64,${data.b64}" class="comment-img">`);
+  assert.equal((await source.owner.importHistoryBundle(file)).blobs.stored, 1);
+  await source.close();
+  const exporter = openPage(t);
+  const bundle = await exporter.owner.exportHistoryAll();
+  await exporter.close();
+
+  browserStorage(t);
+  const target = openPage(t, { picturesOpen: false, probe: createHistoryBackendProbe() });
+  await target.storage.controls.forceBackend("idb");
+  target.storage.controls.setCapOverride(1500);
+  const missing = conflictFile(picture, "");
+  assert.deepEqual((await target.owner.importHistoryBundle(missing)).blobs.failed, [picture.sha256]);
+  await target.close();
+  const retry = openPage(t);
+  const result = await retry.owner.importHistoryBundle(bundle);
+  assert.deepEqual([result.skipped, result.blobs.stored, result.blobs.failed], [1, 1, []]);
+  await retry.close();
+  const next = openPage(t);
+  const held = await next.owner.getHistorySnapshot({ docId, id: "imported01" });
+  assert.equal(held.stateJson, missing.docs[0].snapshots[0].stateJson);
+  assert.deepEqual(await next.pictures.ensureBytes([picture.sha256]), []);
+  assert.deepEqual(next.pictures.bytesFor(picture.sha256), picture.bytes);
 });
 
 test("a failed retry read cannot use an incoming inline picture as proof the stored version has it", async t => {

@@ -15,7 +15,7 @@ import { refsIn } from "../../../shared/blob-policy.ts";
 import { checksumText } from "../../../shared/text.ts";
 import { codedError } from "../../../shared/history-store.ts";
 import { historyReadIsTemporary } from "./history-read-errors.ts";
-import { createHistoryPictures, historyImportKept, historyRefsInJson } from "./history-pictures.ts";
+import { createHistoryPictures, historyExportRefs, historyImportKept } from "./history-pictures.ts";
 import { historyAddUnstored, historyBlobCost, historyFlattenForExport } from "./history-export.ts";
 import type { HistoryExportBundle, HistoryExportDoc, HistoryExportSnapshot, HistoryImageData } from "./history-export.ts";
 
@@ -503,20 +503,19 @@ async function historyExportAttachBlobs(out: HistoryExportBundle, readFailed: (e
   const dropped: typeof all = [];
   for (let i = 0; i < all.length; i++) {
     const snap = (all[i] as typeof all[number]).snap;
-    const fresh = historyRefsInJson(snap.stateJson, "external").filter(function (sha) { return !counted[sha]; });
-    const gone = (await Promise.all(fresh.map(function (sha) {
-      return ensureBytes([sha], { strict: true }).catch(function (e: unknown) {
-        if ((e as { code?: unknown } | null)?.code === "storage-unavailable") throw e;
-        readFailed(e);
-        return [sha];
-      });
-    }))).flat();
+    const { fresh, required } = historyExportRefs(snap.stateJson, counted);
+    const gone = (await Promise.all(fresh.map(sha => ensureBytes([sha], { strict: true }).catch((e: unknown) => {
+      if (!required.has(sha)) return [sha];
+      if ((e as { code?: unknown } | null)?.code === "storage-unavailable") throw e;
+      readFailed(e);
+      return [sha];
+    })))).flat();
     const add: Record<string, HistoryImageData> = {}, addMissing: string[] = [];
     let cost = historyUtf8Length(snap.stateJson);
     fresh.forEach(function (sha) {
       const url = gone.indexOf(sha) === -1 ? dataUrlForSync(sha) : null;
       const rec = url ? recordFor(sha) : null;
-      if (!url || !rec) { addMissing.push(sha); return; }
+      if (!url || !rec) { if (required.has(sha)) addMissing.push(sha); return; }
       add[sha] = { mime: rec.mime, b64: url.slice(url.indexOf(",") + 1) };
       cost += historyBlobCost(sha, add[sha] as HistoryImageData);
     });
