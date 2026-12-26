@@ -150,6 +150,38 @@ test("store: put-if-absent by id, and identical captures share one body file", a
   assert.equal((await store.usage()).totalBytes, historyUtf8Length(body("same")));
 });
 
+test("store: a restore backup repairs same-size damage for both snapshots after relaunch", async () => {
+  const dir = freshDir();
+  const { store, backend } = launch(dir);
+  const current = body("current");
+  await store.put(DOC_A, meta("old1", 1), body("earlier"));
+  await store.put(DOC_A, meta("cur1", 2), current);
+  fs.writeFileSync(bodyFile(backend, current), body("Current"));
+
+  const backup = meta("cur2", 3, { label: "Before restoring an earlier version" });
+  assert.equal((await store.put(DOC_A, backup, current)).stored, true);
+  const reopened = launch(dir).store;
+  assert.equal((await reopened.get(DOC_A, "cur2"))?.stateJson, current);
+  assert.equal((await reopened.get(DOC_A, "cur1"))?.stateJson, current);
+  assert.deepEqual(await ids(reopened, DOC_A), ["cur2", "cur1", "old1"]);
+});
+
+test("store: a failed replacement of a damaged same-size body leaves the backup uncommitted", async () => {
+  const f = faultyFsp();
+  const { store, backend } = launch(freshDir(), { backend: { fsp: f.fsp } });
+  const current = body("current");
+  await store.put(DOC_A, meta("cur1", 1), current);
+  const file = bodyFile(backend, current);
+  fs.writeFileSync(file, body("Current"));
+  const index = fs.readFileSync(backend.paths.index);
+  f.fault("rename", (p) => path.dirname(p) === path.dirname(file), "EIO");
+
+  assert.deepEqual(await store.put(DOC_A, meta("cur2", 2), current), { stored: false, code: "io" });
+  assert.deepEqual(fs.readFileSync(backend.paths.index), index);
+  assert.equal(fs.readFileSync(file, "utf8"), body("Current"));
+  assert.deepEqual(fs.readdirSync(path.dirname(file)), [sha(current)]);
+});
+
 test("store: trim to 50 — a trimmed body is on disk until the NEXT generation is durable", async () => {
   const { store, backend } = launch(freshDir());
   for (let i = 1; i <= 51; i++) await store.put(DOC_A, meta("s" + String(i).padStart(3, "0"), i), body("n" + i));
