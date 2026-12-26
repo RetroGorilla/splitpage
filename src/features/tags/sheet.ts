@@ -43,6 +43,24 @@ function emptyText(ctx: TagSheetRenderContext, noun: string, otherwise: string, 
   return ctx.scope ? scopeEmptyText(ctx.scope, noun) : ctx.query.trim() ? unmatched : otherwise;
 }
 
+function gearGroups(list: readonly PresentedProductionEntry[]): TagSheetGroup[] {
+  const fromScript = list.filter(item => !item.orphaned && item.mentions.length > 0);
+  const offScript = list.filter(item => item.orphaned || !item.mentions.length);
+  return [
+    ...(fromScript.length ? [{ label: "From script (" + fromScript.length + ")", items: fromScript }] : []),
+    ...(offScript.length ? [{ label: "Off-script gear (" + offScript.length + ")", items: offScript }] : [])
+  ];
+}
+
+function addGearTools(root: HTMLElement, life: ReturnType<typeof createViewLifetime>, open: () => void): void {
+  const tools = root.ownerDocument.createElement("button");
+  tools.type = "button";
+  tools.className = "sheet-button gear-tools";
+  tools.innerHTML = sheetIconHtml("i-sliders") + "Group gear or add in bulk";
+  life.listen(tools, "click", open);
+  root.prepend(tools);
+}
+
 export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSet {
   let lastCtx: TagSheetRenderContext | null = null;
   const lifetimes: ReturnType<typeof createViewLifetime>[] = [];
@@ -130,6 +148,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
         sheet.bind(root, ctx);
         const life = scoped(root);
         if (!life || !opts.add) return;
+        if (id === "packing" && !ctx.selectMode && !draft.adding()) addGearTools(root, life, ports.openGearPanel);
         draft.listen(life, root, docId, ctx.render, opts.add, id === "people" ? () => { ports.writers.dropNewPerson(); } : undefined);
       },
       hasItem: (key, scope) => scopedHas(opts.pool(), key, scope),
@@ -204,16 +223,9 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
     return sheetEntries(ports).filter(item => item.cat.id === "gear");
   }
 
-  const packing = tableView("packing", "Packing", {
+  const gear = tableView("packing", "Gear", {
     pool: gearItems,
-    groups: list => {
-      const fromScript = list.filter(item => !item.orphaned && item.mentions.length > 0);
-      const offScript = list.filter(item => item.orphaned || !item.mentions.length);
-      return [
-        ...(fromScript.length ? [{ label: "From script (" + fromScript.length + ")", items: fromScript }] : []),
-        ...(offScript.length ? [{ label: "Off-script packing (" + offScript.length + ")", items: offScript }] : [])
-      ];
-    },
+    groups: gearGroups,
     count: () => gearItems().length,
     empty: "No gear to pack yet.",
     noun: "gear",
@@ -351,7 +363,7 @@ export function createProductionSheetViews(ports: TagSheetPorts): TagSheetViewSe
   });
 
   return Object.freeze({
-    views: Object.freeze([overview, items, prep, shoot, people, packing]),
+    views: Object.freeze([overview, items, gear, prep, shoot, people]),
     boxes,
     dispose: () => {
       stopReplaced();

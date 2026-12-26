@@ -289,7 +289,7 @@ function pvShotList(title: string, doc: ExportDocument) {
   });
   return '<div class="pv-eyebrow">B-roll shot list</div><div class="pv-title">' + title + '</div>' +
     '<div class="pv-meta">' + escapeHtml((ports as FileMenuExportPorts).preview.shotSummary(doc)) + ' · by beat · ' + escapeHtml(exportFacts(doc).date) + '</div>' +
-    pvGrid(["Done", "Beat", "B-roll shot", "Location", "Props", "Flagged", "Notes"], rows.slice(0, 12), [6, 7, 30, 13, 16, 10, 18]) +
+    pvGrid(["Done", "Beat", "B-roll shot", "Location", "Props", "Flagged", "Notes"], rows.slice(0, 12), [8, 8, 26, 13, 15, 13, 17]) +
     pvFooter(title, "B-roll shot list");
 }
 

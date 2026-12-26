@@ -83,6 +83,7 @@ export function mountWorkspaceFeature(): WorkspaceScreen {
       sessions: { switching: () => sessionEntryRefusal() === SHARED_SWITCHING },
       production,
       footage: { entries: () => currentBrollRecords()?.brollEntries() ?? [] },
+      openGearPanel: () => { actions.invoke("panel-gear", "button"); },
       overview: {
         showView: (viewId) => { openWorkspace("production", viewId); },
         openItem: (id) => { openWorkspaceInspector(id); },

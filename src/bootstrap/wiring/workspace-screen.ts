@@ -57,7 +57,7 @@ export function resolveWorkspaceScope(
   };
 }
 
-export const PRODUCTION_VIEW_ORDER: readonly string[] = Object.freeze(["overview", "items", "broll", "prep", "shoot", "people", "packing"]);
+export const PRODUCTION_VIEW_ORDER: readonly string[] = Object.freeze(["overview", "items", "packing", "broll", "prep", "shoot", "people"]);
 export const POST_VIEW_ORDER: readonly string[] = Object.freeze(["all", "vfx", "sound", "assets"]);
 
 const POST_PRINT_CATEGORIES: readonly string[] = Object.freeze(["vfx", "sound"]);

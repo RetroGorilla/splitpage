@@ -85,7 +85,7 @@ const TAG_ROWS: readonly { readonly id: Exclude<OverviewRowId, "broll">; readonl
   { id: "prop", label: "Props", view: "items", viewLabel: "Items" },
   { id: "location", label: "Locations", view: "shoot", viewLabel: "Shoot" },
   { id: "cast", label: "Cast", view: "items", viewLabel: "Items" },
-  { id: "gear", label: "Gear", view: "packing", viewLabel: "Packing" }
+  { id: "gear", label: "Gear", view: "packing", viewLabel: "Gear" }
 ];
 
 function open(item: OverviewItemInput): boolean {
@@ -157,7 +157,7 @@ function gearAttention(items: readonly OverviewItemInput[], script: OverviewScri
     kind: "gear",
     title: missing.length === 1 ? first.name + " still needed for " + number : missing.length + " gear items still needed for " + number,
     detail: (missing.length > 1 ? nameList(missing.map(item => item.name)) + " · " : "") + "the next unfilmed beat",
-    view: "packing", viewLabel: "Packing"
+    view: "packing", viewLabel: "Gear"
   }];
 }
 

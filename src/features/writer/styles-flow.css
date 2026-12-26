@@ -85,6 +85,21 @@
     .wr-visual-note { width: 100px; }
   }
   @media (max-width: 760px) {
+    #writer-doc.is-flow { max-width: 100%; }
+    #writer-doc.is-flow .wr-beat::before { font-size: .67em; margin-right: .45em; color: var(--text-dim); }
+    .wr-visual-note { display: none; }
+    .writer-flow-bar .writer-format button {
+      min-width: 40px; height: 40px; border-color: transparent; background: transparent;
+    }
+    .writer-flow-bar .writer-format button:is(:active, .is-active, [aria-pressed="true"]) {
+      background: var(--surface-2); color: var(--text);
+    }
+    .writer-flow-bar .writer-bar { scroll-padding-left: 80px; }
+    .writer-flow-bar .writer-bar #wr-visual {
+      order: -1; position: sticky; left: 0; z-index: 1;
+      min-height: 40px; color: var(--visual); box-shadow: 3px 0 0 var(--surface);
+    }
+    .wr-flow-visual-text { font-size: 16px; }
     .writer-flow-open #btn-command { display: none; }
     .writer-flow-open.panel-open .writer { right: 0; }
     .writer-flow-open #comments-panel { width: auto; }

@@ -68,6 +68,7 @@ export function sheetFixture(options: { canPick?: boolean; picked?: string | nul
     sessions: document.sessions,
     production: createProductionIndex(migration.ports.readers, deepFreeze),
     footage: { entries: () => options.shots ?? [] },
+    openGearPanel: () => { calls.push(["gear-panel"]); },
     overview: {
       showView: id => { calls.push(["view", id]); },
       openItem: id => { calls.push(["open-item", id]); },

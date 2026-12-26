@@ -34,45 +34,61 @@ test("the Script tab gives up its current state to an open Beat panel and closes
     { currentWhileOpen: null, closed: true, current: "page" });
 });
 
-test("Write is a step of the phone bar: Script leaves it, a panel tab leaves it first, and a writer that stays open keeps its tab", { timeout: 5000 }, async t => {
+test("Script owns both modes, resumes Write from a panel and stays current if Write refuses to close", { timeout: 5000 }, async t => {
   const h = viewHarness();
   t.after(() => h.window.close());
   installDom(t, h.window);
   const owner = mountPhoneBar({ window: h.window });
   t.after(owner.dispose);
   const tab = (name: string): HTMLElement => {
-    const found = h.document.querySelector<HTMLElement>('.phone-tab[data-for="' + name + '"]');
+    const found = h.document.querySelector<HTMLElement>('#phone-bar [data-for="' + name + '"]');
     assert.ok(found, name);
     return found;
   };
-  const lit = (): (string | null)[] => [...h.document.querySelectorAll('.phone-tab[aria-current="page"]')].map(el => el.getAttribute("data-for"));
+  const lit = (): (string | null)[] => [...h.document.querySelectorAll('#phone-bar [aria-current="page"]')].map(el => el.getAttribute("data-for"));
   const writer = h.el("writer"), comments = h.el("comments-panel");
   let settles = true;
   const clicks: string[] = [];
+  t.mock.method(h.el("btn-write"), "click", () => { clicks.push("write"); writer.hidden = false; });
   t.mock.method(h.el("wr-close"), "click", () => { clicks.push("close"); if (settles) writer.hidden = true; });
-  t.mock.method(h.el("btn-gear"), "click", () => { clicks.push("gear"); });
+  t.mock.method(h.el("btn-sidekick"), "click", () => { clicks.push("beat"); h.el("beat-panel").hidden = false; });
+  t.mock.method(h.el("beat-panel-close"), "click", () => { h.el("beat-panel").hidden = true; });
   t.mock.method(h.el("btn-comments"), "click", () => { clicks.push("comments"); comments.hidden = !comments.hidden; });
   t.mock.method(h.el("comments-panel-close"), "click", () => { comments.hidden = true; });
 
-  writer.hidden = false;
+  const split = h.el("phone-modes").querySelector<HTMLElement>('[data-mode="split"]');
+  const write = h.el("phone-modes").querySelector<HTMLElement>('[data-mode="write"]');
+  assert.ok(split && write);
+  assert.equal(split.getAttribute("aria-pressed"), "true");
+  write.click();
   await Promise.resolve();
-  assert.deepEqual(lit(), ["btn-write"]);
+  assert.deepEqual(lit(), ["script"]);
+  assert.equal(write.getAttribute("aria-pressed"), "true");
   tab("script").click();
+  assert.equal(writer.hidden, false);
+  split.click();
   await Promise.resolve();
   assert.deepEqual([writer.hidden, lit()], [true, ["script"]]);
 
   writer.hidden = false;
   clicks.length = 0;
-  tab("btn-gear").click();
-  assert.deepEqual([clicks, h.document.activeElement === tab("btn-gear")], [["close", "gear"], true]);
+  tab("btn-sidekick").click();
+  assert.deepEqual([clicks, h.document.activeElement === h.el("phone-more")], [["close", "beat"], true]);
+  await Promise.resolve();
+  assert.equal(tab("script").hasAttribute("popovertarget"), false);
+  tab("script").click();
+  await Promise.resolve();
+  assert.deepEqual([clicks, writer.hidden, lit()], [["close", "beat", "write"], false, ["script"]]);
 
   writer.hidden = false;
   comments.hidden = false;
   await Promise.resolve();
   assert.deepEqual(lit(), ["btn-comments"]);
-  tab("btn-write").click();
+  assert.equal(h.el("phone-more").getAttribute("aria-label"), "More, Comments");
+  assert.equal(tab("btn-comments").parentElement, h.el("phone-views"));
+  tab("script").click();
   await Promise.resolve();
-  assert.deepEqual([writer.hidden, comments.hidden, lit()], [false, true, ["btn-write"]]);
+  assert.deepEqual([writer.hidden, comments.hidden, lit()], [false, true, ["script"]]);
   comments.hidden = false;
   clicks.length = 0;
   tab("btn-comments").click();
@@ -80,9 +96,43 @@ test("Write is a step of the phone bar: Script leaves it, a panel tab leaves it 
 
   settles = false;
   clicks.length = 0;
-  tab("btn-gear").click();
+  tab("btn-sidekick").click();
   await Promise.resolve();
-  assert.deepEqual([clicks, lit()], [["close"], ["btn-write"]]);
+  assert.deepEqual([clicks, lit()], [["close"], ["script"]]);
+});
+
+test("More and Comments both reflect the open comment count, including while another view is current", async t => {
+  const h = viewHarness();
+  t.after(() => h.window.close());
+  installDom(t, h.window);
+  const owner = mountPhoneBar({ window: h.window });
+  t.after(owner.dispose);
+  const more = h.el("phone-more");
+  const badge = h.el("comments-badge");
+  const counts = h.el("phone-bar").querySelectorAll<HTMLElement>('[data-badge="comments-badge"] .phone-tab-count');
+  assert.equal(counts.length, 2);
+  badge.hidden = false;
+  badge.textContent = "1";
+  await Promise.resolve();
+  assert.equal(more.getAttribute("aria-label"), "More, 1 open comment");
+  assert.ok([...counts].every(count => !count.hidden && count.textContent === "1"));
+  h.el("beat-panel").hidden = false;
+  badge.textContent = "99+";
+  await Promise.resolve();
+  assert.equal(more.getAttribute("aria-label"), "More, Beat, 99+ open comments");
+  assert.ok([...counts].every(count => !count.hidden && count.textContent === "99+"));
+  badge.hidden = true;
+  await Promise.resolve();
+  assert.equal(more.getAttribute("aria-label"), "More, Beat");
+  assert.ok([...counts].every(count => count.hidden));
+  h.el("beat-panel").hidden = true;
+  for (const panel of ["gear-panel", "broll-panel", "production-panel"]) {
+    h.el(panel).hidden = false;
+    await Promise.resolve();
+    assert.equal(more.hasAttribute("aria-label"), false);
+    assert.equal(h.el("phone-bar").querySelector('[aria-current]')?.getAttribute("data-for"), "btn-production");
+    h.el(panel).hidden = true;
+  }
 });
 
 test("phone bar: dispose removes the listener, disconnects the observer and leaves no timers", (t) => {
@@ -100,7 +150,7 @@ test("phone bar: dispose removes the listener, disconnects the observer and leav
   const timers = heldTimers(h.window, 180);
   t.after(() => timers.dispose());
   const owner = mountPhoneBar({ window: h.window });
-  assert.deepEqual(h.entries.map((entry) => entry.key), ["phone-bar:click/B"]);
+  assert.deepEqual(h.entries.map((entry) => entry.key), ["phone-bar:click/B", "document:keydown/C"]);
   assert.ok(observed.includes(h.el("production-panel")));
   assert.ok(observed.includes(h.el("production-badge")));
   const tab = h.document.querySelector<HTMLElement>('.phone-tab[data-for="btn-production"]');

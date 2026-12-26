@@ -66,13 +66,17 @@
     bottom: 0;
     z-index: 110;
     height: var(--phone-bar-height);
-    padding: 0 3px env(safe-area-inset-bottom);
+    padding: var(--space-6) var(--space-6) calc(var(--space-6) + env(safe-area-inset-bottom));
     border-top: 1px solid var(--border);
-    background: var(--surface);
+    background: var(--surface-2);
   }
-  .phone-tab[aria-current="page"] { color: var(--text); font-weight: 600; }
+  .phone-tab[aria-current="page"], #phone-more:has(+ #phone-views [aria-current]) {
+    color: var(--text); font-weight: 600;
+    background: var(--surface); box-shadow: 0 1px 2px var(--switch-shadow);
+  }
+  .phone-bar .phone-tab:is([data-for="btn-production"], [data-for="btn-packaging"]) { flex-grow: 1.15; }
   @media (max-width: 370px) {
-    .phone-tab { font-size: 10.5px; }
+    .phone-bar .phone-tab { font-size: 11px; }
   }
 }
 .help-layout {

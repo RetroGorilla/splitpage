@@ -384,13 +384,20 @@
 <input type="file" id="open-file-input" accept=".md,.splitpage,.html,.htm,.docx,.txt,.csv,text/html,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown,text/csv" hidden>
 <input type="file" id="import-app-data-input" accept="application/json,.json" hidden>
 
-<nav class="phone-bar" id="phone-bar" aria-label="Modes and panels">
-  <button type="button" class="phone-tab" data-for="script" aria-current="page"><span class="phone-tab-glyph"><svg class="phone-tab-icon" aria-hidden="true"><use href="#i-script"/></svg></span><span class="phone-tab-label">Script</span></button>
-  <button type="button" class="phone-tab" data-for="btn-write"><span class="phone-tab-glyph"><svg class="phone-tab-icon" aria-hidden="true"><use href="#i-pen"/></svg></span><span class="phone-tab-label">Write</span></button>
+<nav class="phone-bar" id="phone-bar" aria-label="Workspaces and panels">
+  <button type="button" class="phone-tab" data-for="script" aria-current="page" popovertarget="phone-modes"><span class="phone-tab-glyph"><svg class="phone-tab-icon" aria-hidden="true"><use href="#i-script"/></svg><svg class="phone-tab-icon phone-chevron" aria-hidden="true"><use href="#i-chevron-down"/></svg></span><span class="phone-tab-label">Script</span></button>
+  <div id="phone-modes" popover role="group" aria-label="Script view">
+    <button type="button" class="phone-link" data-mode="split" aria-pressed="true"><svg class="phone-tab-icon" aria-hidden="true"><use href="#i-panel"/></svg>Split<svg class="phone-tab-icon" aria-hidden="true"><use href="#i-check"/></svg></button>
+    <button type="button" class="phone-link" data-mode="write" aria-pressed="false"><svg class="phone-tab-icon" aria-hidden="true"><use href="#i-pen"/></svg>Write<svg class="phone-tab-icon" aria-hidden="true"><use href="#i-check"/></svg></button>
+  </div>
   <button type="button" class="phone-tab" data-for="btn-production" data-panel="workspace" data-badge="production-badge"><span class="phone-tab-glyph"><svg class="phone-tab-icon" aria-hidden="true"><use href="#i-tag"/></svg><span class="phone-tab-count" aria-hidden="true" hidden></span></span><span class="phone-tab-label">Production</span></button>
-  <button type="button" class="phone-tab" data-for="btn-gear" data-panel="gear-panel" data-badge="gear-badge"><span class="phone-tab-glyph"><svg class="phone-tab-icon" aria-hidden="true"><use href="#i-box"/></svg><span class="phone-tab-count" aria-hidden="true" hidden></span></span><span class="phone-tab-label">Gear</span></button>
-  <button type="button" class="phone-tab" data-for="btn-broll" data-panel="broll-panel" data-badge="broll-badge"><span class="phone-tab-glyph"><svg class="phone-tab-icon" aria-hidden="true"><use href="#i-camera"/></svg><span class="phone-tab-count" aria-hidden="true" hidden></span></span><span class="phone-tab-label">B-roll</span></button>
-  <button type="button" class="phone-tab" data-for="btn-comments" data-panel="comments-panel" data-badge="comments-badge"><span class="phone-tab-glyph"><svg class="phone-tab-icon" aria-hidden="true"><use href="#i-comment"/></svg><span class="phone-tab-count" aria-hidden="true" hidden></span></span><span class="phone-tab-label">Comments</span></button>
+  <button type="button" class="phone-tab" data-for="btn-post" data-panel="workspace" data-badge="post-badge"><span class="phone-tab-glyph"><svg class="phone-tab-icon" aria-hidden="true"><use href="#i-play"/></svg><span class="phone-tab-count" aria-hidden="true" hidden></span></span><span class="phone-tab-label">Post</span></button>
+  <button type="button" class="phone-tab" data-for="btn-packaging" data-panel="workspace"><span class="phone-tab-glyph"><svg class="phone-tab-icon" aria-hidden="true"><use href="#i-package"/></svg></span><span class="phone-tab-label">Packaging</span></button>
+  <button type="button" class="phone-tab" id="phone-more" popovertarget="phone-views" data-badge="comments-badge"><span class="phone-tab-glyph"><svg class="phone-tab-icon" aria-hidden="true"><use href="#i-more"/></svg><span class="phone-tab-count" aria-hidden="true" hidden></span></span><span class="phone-tab-label">More</span></button>
+  <div id="phone-views" popover role="group" aria-label="More views">
+    <button type="button" class="phone-link" data-for="btn-comments" data-panel="comments-panel" data-badge="comments-badge"><svg class="phone-tab-icon" aria-hidden="true"><use href="#i-comment"/></svg><span class="phone-link-label">Comments</span><span class="phone-tab-count" aria-hidden="true" hidden></span></button>
+    <button type="button" class="phone-link" data-for="btn-sidekick" data-panel="beat-panel"><svg class="phone-tab-icon" aria-hidden="true"><use href="#i-panel"/></svg><span class="phone-link-label">Beat</span></button>
+  </div>
 </nav>
 <div id="toast-host"></div>
 <div id="toast-status" class="toast-announcements" role="status" aria-atomic="false" aria-relevant="additions"></div>

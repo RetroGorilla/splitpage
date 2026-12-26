@@ -25,7 +25,7 @@ eval (function(){ window.__ws = function () { var w = document.getElementById('w
 expect __step() === 'split' && !__ws()
 click #btn-production
 wait __ws() && __step() === 'production'
-expect __tabs() === 'Overview|Items|B-roll|Prep|Shoot|People|Packing'
+expect __tabs() === 'Overview|Items|Gear|B-roll|Prep|Shoot|People'
 expect __tab() === 'overview'
 expect __full() && __rowsGone()
 expect document.getElementById('btn-production').getAttribute('aria-pressed') === 'true'
@@ -346,7 +346,27 @@ wait !W.on()
 viewport 375 812 mobile
 click #phone-bar [data-for="btn-production"]
 wait __ws()
+expect Array.from(document.querySelectorAll('#workspace .sheet-tab')).every(t=>{const r=t.getBoundingClientRect();return r.left>=0&&r.right<=innerWidth&&r.height>=44&&document.elementFromPoint(r.left+r.width/2,r.top+r.height/2)?.closest('.sheet-tab')===t})
+eval window.phoneTabs=()=>JSON.stringify(Array.from(document.querySelectorAll('#workspace .sheet-tab'),t=>[t.offsetLeft,t.offsetTop,t.offsetWidth]));window.phoneRows=()=>{const w=document.querySelector('#workspace .stbl-wrap');return w&&w.clientWidth>0&&w.scrollWidth===w.clientWidth&&Array.from(w.querySelectorAll('.srow')).every(r=>getComputedStyle(r).display==='grid')};true
+click #workspace .sheet-tab[data-view-id="overview"]
+eval window.overviewTabs=phoneTabs(); true
+click #workspace .sheet-tab[data-view-id="items"]
+expect phoneTabs()===overviewTabs && phoneRows()
+expect Array.from(document.querySelectorAll('#workspace .sheet-status')).every(b=>b.getBoundingClientRect().height>=44)
+expect __tabs() === 'Overview|Items|Gear|B-roll|Prep|Shoot|People'
+click #workspace .sheet-tab[data-view-id="packing"]
+wait __tab()==='packing' && phoneRows() && phoneTabs()===overviewTabs
+click #workspace .gear-tools
+wait __shown('gear-panel') && !__ws()
+expect document.querySelector('#phone-bar [aria-current]').dataset.for==='btn-production'
+expect document.querySelector('#gear-quickadd-input').checkVisibility() && document.querySelector('#gear-quickadd-save').checkVisibility()
+click #gear-modes [data-group="by-scene"]
+expect document.querySelector('#gear-modes [data-group="by-scene"]').getAttribute('aria-checked')==='true'
+click #phone-bar [data-for="btn-production"]
+wait __ws() && __tab()==='packing' && !__shown('gear-panel')
 click #workspace .sheet-tab[data-view-id="broll"]
+expect phoneTabs()===overviewTabs && phoneRows()
+expect parseFloat(getComputedStyle(document.querySelector('#workspace .broll-sheet-notes-input')).fontSize)>=16
 mouse click __mid(Array.from(document.querySelectorAll('.sheet-bar button')).find(b => b.textContent === 'Select'))
 click .broll-sheet-select[data-id="bs2"]
 wait !document.querySelector('.broll-sheet-bulk-filmed').disabled

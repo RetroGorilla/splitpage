@@ -47,7 +47,18 @@ expect Math.round(document.getElementById('btn-present').getBoundingClientRect()
 expect getComputedStyle(document.querySelector('.topbar .flow-seg')).display === 'none' && getComputedStyle(document.getElementById('btn-sidekick')).display === 'none'
 expect Math.round(document.getElementById('phone-bar').getBoundingClientRect().height) == 72
 expect Math.round(document.getElementById('phone-bar').getBoundingClientRect().bottom) == 812
-expect document.querySelectorAll('#phone-bar .phone-tab').length == 6
+expect document.querySelectorAll('#phone-bar .phone-tab').length == 5
+expect Array.from(document.querySelectorAll('#phone-bar .phone-tab'), t=>t.dataset.for||t.id).join(',') === 'script,btn-production,btn-post,btn-packaging,phone-more'
+click #phone-bar [data-for="script"]
+expect Array.from(document.querySelectorAll('#phone-modes button'),t=>t.dataset.mode).join(',') === 'split,write'
+expect Array.from(document.querySelectorAll('#phone-modes button')).every(t=>t.getBoundingClientRect().height>=44 && t.getBoundingClientRect().right<=innerWidth)
+expect document.querySelector('#phone-modes [aria-pressed="true"]').dataset.mode === 'split'
+click #phone-bar [data-for="script"]
+expect !document.querySelector('#phone-modes').matches(':popover-open')
+click #phone-more
+expect Array.from(document.querySelectorAll('#phone-views .phone-link')).map(t=>t.dataset.for).join(',') === 'btn-comments,btn-sidekick'
+expect Array.from(document.querySelectorAll('#phone-views .phone-link')).every(t=>t.getBoundingClientRect().height>=44 && t.getBoundingClientRect().right<=innerWidth)
+click #phone-more
 expect document.querySelector('#phone-bar [data-for="script"]').getAttribute('aria-current') == page
 # the counts are the header's badges, and every tab is a thumb wide with its
 # word in full
@@ -212,6 +223,7 @@ expect document.querySelector('#writer-doc .wr-beat').getBoundingClientRect().wi
 expect parseFloat(getComputedStyle(document.querySelector('#writer-doc .wr-beat')).fontSize) >= 16
 shot 05-mobile-writer
 click #phone-bar [data-for="script"]
+click #phone-modes [data-mode="split"]
 wait document.getElementById('writer').hidden
 
 # The desktop layout is not re-checked here: clearing device emulation and

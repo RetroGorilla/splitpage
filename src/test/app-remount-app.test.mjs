@@ -90,7 +90,7 @@ const RESOURCE_ROWS = {
   prompterControls: ["#pp-hide-controls click/B", "#pp-show-controls click/B"],
   presentNav: ["#pp-scroll-mode click/B", "window pointermove/B", "div.flow-seg click/C"],
   sceneControls: ["document pointerdown/C", "document pointercancel/B", "window blur/B", "document click/B", "document dragstart/C", "document dragover/C", "document drop/C", "document dragend/C", "document keydown/B"],
-  phoneBar: ["#phone-bar click/B"],
+  phoneBar: ["#phone-bar click/B", "document keydown/C"],
   commentBackdropFocus: ["#comment-modal mousedown/B"],
   commentListPress: ["#comments-list pointerdown/C", "window pointerup/C", "window pointercancel/C", "window blur/B"],
   rowsReferenceTestHook: ["document click/C", "document toggle/C"],
