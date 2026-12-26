@@ -72,6 +72,7 @@ export interface CollaborationState extends CollaborationReads {
   readonly setMergeTooLarge: (message: string) => void;
   readonly setConnectionProblem: (message: string) => void;
   readonly noteRestore: (beforeSequence: number, removed?: readonly OfflineClash[]) => void;
+  readonly restoredThrough: () => number;
   readonly dismissRestore: () => void;
   readonly setOfflineClashes: (clashes: readonly OfflineClash[]) => void;
   readonly dismissOfflineClashes: (answered?: boolean) => void;
@@ -341,6 +342,7 @@ export function createCollaborationState(): CollaborationState {
       if (current.active) update({ ...current, restoredSequence: beforeSequence });
       state.setOfflineClashes(removed);
     },
+    restoredThrough: () => restoredThrough,
     dismissRestore() {
       if (current.restoredSequence !== null) update({ ...current, restoredSequence: null });
     },
