@@ -101,7 +101,7 @@ export function createPostSheetViews(given: TagSheetPorts): TagSheetViewSet {
       form.querySelector<HTMLInputElement>('[name="name"]')?.focus();
       return false;
     };
-    boxes.push(addFormBoxes("the new item in Post", draft.form, add));
+    boxes.push(addFormBoxes("the new item in Post", draft.form, add, form => !!value(form, "path").trim()));
     const pool = (): PresentedProductionEntry[] => postItems().filter(spec.keep);
     const isAssets = spec.id === "assets";
     let shown: ReadonlySet<string> | null = null;

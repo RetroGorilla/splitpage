@@ -180,17 +180,27 @@ export function boxName(what: string, of: string | null | undefined, where: stri
   return what + (shown ? " “" + shown + "”" : "") + " in " + where;
 }
 
-export function addFormBoxes(name: string, form: () => HTMLFormElement | null | undefined, add: (form: HTMLFormElement) => boolean): OpenBoxGroup {
-  const named = (): HTMLFormElement | null => {
+export function addFormBoxes(name: string, form: () => HTMLFormElement | null | undefined, add: (form: HTMLFormElement) => boolean,
+  hasDetails?: (form: HTMLFormElement) => boolean): OpenBoxGroup {
+  const visible = (): HTMLFormElement | null => {
     const typed = form();
-    return typed && onScreen(typed) && typed.querySelector<HTMLInputElement>('input[name="name"]')?.value.trim() ? typed : null;
+    return typed && onScreen(typed) ? typed : null;
+  };
+  const named = (typed: HTMLFormElement) => !!typed.querySelector<HTMLInputElement>('input[name="name"]')?.value.trim();
+  const open = (): boolean => {
+    const typed = visible();
+    return !!typed && (named(typed) || !!hasDetails?.(typed));
   };
   return {
-    open: () => named() !== null,
-    names: () => named() ? [name] : [],
+    open,
+    names: () => open() ? [name] : [],
+    blocksEntry: () => {
+      const typed = visible();
+      return !!typed && !named(typed) && !!hasDetails?.(typed);
+    },
     commit: () => {
-      const typed = named();
-      if (!typed || !add(typed)) return;
+      const typed = visible();
+      if (!typed || !named(typed) || !add(typed)) return;
       for (const box of typed.querySelectorAll("input")) box.value = "";
     }
   };
