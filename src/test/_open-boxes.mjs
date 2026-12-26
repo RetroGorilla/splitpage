@@ -27,9 +27,28 @@ after(closeApp);
 after(() => { setSoloFormat4Enabled(null); });
 export const hook = window.__sharedTest;
 export const elsewhere = document.body.appendChild(document.createElement("button"));
-export const redrawn = () => new Promise(resolve => setTimeout(resolve, REFRESH_TIMING.idleMs + 20));
+let clock;
+export async function openWithClock(t, engine, doc) {
+  t.after(() => { clock?.reset(); clock = undefined; });
+  // why: shared entry waits for a real timer before handing the script to the editor.
+  const opened = await open(t, engine, doc);
+  clock = t.mock.timers;
+  clock.enable({ apis: ["setTimeout", "Date"], now: Date.now() });
+  return opened;
+}
+async function pause(ms) {
+  if (!clock) return new Promise(resolve => setTimeout(resolve, ms));
+  if (ms > 1) await new Promise(resolve => window.requestAnimationFrame(resolve));
+  // why: a single jump would start timers armed by an earlier callback at the end of the pause.
+  for (let i = 0; i < ms; i++) {
+    clock.tick(1);
+    await new Promise(resolve => setImmediate(resolve));
+  }
+  await new Promise(resolve => window.requestAnimationFrame(resolve));
+}
+export const redrawn = () => pause(REFRESH_TIMING.idleMs + 20);
 export const settle = async () => { for (let i = 0; i < 4; i++) await new Promise(resolve => setImmediate(resolve)); };
-export const until = (done, what) => poll(done, what, 800);
+export const until = (done, what) => poll(done, what, 800, pause);
 export const find = selector => document.querySelector(selector);
 export const need = selector => { const el = find(selector); assert.ok(el, selector); return el; };
 export const click = selector => need(selector).click();
@@ -206,7 +225,7 @@ export const FIELDS = [...NOTES, box("the packaging title"), box("the thumbnail 
     : text => hook.nativePeer.packaging({ kind: "renameThumbnail", id: "K1", name: text }),
   ...c
 }));
-export const nextTurn = async () => { await settle(); await new Promise(resolve => setTimeout(resolve, 5)); };
+export const nextTurn = async () => { await settle(); await pause(5); };
 export const content = () => JSON.stringify({ ...currentDocument(), rev: 0, lastEditedBy: "", lastEditedAt: "" });
 export async function saveNow(opened) {
   ctrlS();

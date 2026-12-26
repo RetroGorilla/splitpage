@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { ENGINES, NAMES, open, need, put, type, saveWith, ctrlS, saved, hook, elsewhere, settle, packaging, click, script, until, press, ADDS, names, redrawn, box, holds, SHARED, FIELDS, nextTurn, saveNow, shotOf, tagOf, production, peerSet, twins, HELD_PLACES, leaveRefused, ITEMS, scriptShot } from "./_open-boxes.mjs";
+import { ENGINES, NAMES, open, openWithClock, need, put, type, saveWith, ctrlS, saved, hook, elsewhere, settle, packaging, click, script, until, press, ADDS, names, redrawn, box, holds, SHARED, FIELDS, nextTurn, saveNow, shotOf, tagOf, production, peerSet, twins, HELD_PLACES, leaveRefused, ITEMS, scriptShot } from "./_open-boxes.mjs";
 import { rewireRunningApp } from "./_app-boot.mjs";
 import { restoreDesktop, useDesktopForTest } from "../adapters/desktop/desktop-port.ts";
 import { makeFakeDesktopBackend } from "../adapters/desktop/fake-desktop.ts";
@@ -30,7 +30,7 @@ test("when a co-writer makes two items with refused names one, Save keeps the fi
   const made = heldNames();
   made.productionTags.push({ id: "t_a", cat: "prop", name: "Alpha", owner: "", notes: "One", status: "have" },
     { id: "t_b", cat: "prop", name: "Beta", owner: "", notes: "Two", status: "have" });
-  const opened = await open(t, SHARED, made);
+  const opened = await openWithClock(t, SHARED, made);
   const offered = t.mock.method(notices, "showAction", () => {}), copied = t.mock.method(clipboard, "copyText", async () => true);
   const [place] = HELD_PLACES;
   await leaveRefused(place, { key: "prop alpha", typed: "Mug" });
@@ -104,7 +104,7 @@ const liveImages = () => [...document.querySelectorAll("img")].filter(img => img
 
 for (const engine of ENGINES) for (const c of PLAIN) {
   test(`angle brackets and markup typed in ${c.name} stay as typed on screen, in the file and after a reload, in ${engine.name}`, async t => {
-    const opened = await open(t, engine);
+    const opened = await openWithClock(t, engine);
     await c.show();
     put(need(c.box), 0, need(c.box).value.length);
     type(TYPED);
@@ -160,7 +160,7 @@ for (const engine of ENGINES) {
       packaging: { thumbnails: more(base.packaging.thumbnails).map(item => ({ ...item, note: ATTACK })), titles: [{ id: "T1", text: ATTACK }], pairs: [] },
       comments: [{ id: "c1", rowId: "r1", field: "audioText", anchorId: "c1", kind: "anchor", quotedText: ATTACK, author: ATTACK, assignee: ATTACK, body: "x",
         createdAt: "2026-10-01T10:00:00Z", resolved: true, resolvedBy: ATTACK, replies: [{ id: "c2", author: ATTACK, body: "y", createdAt: "2026-10-01T10:00:00Z" }] }] };
-    await open(t, engine, doc);
+    await openWithClock(t, engine, doc);
     const now = currentDocument();
     assert.deepEqual([now.title, now.sections[0].name, now.people[0].name, tagOf(now, "t_mug").notes, tagOf(now, "t_logo").path, shotOf(now).name, shotOf(now).audioRef,
       now.packaging.titles[0].text, now.packaging.thumbnails[0].note, now.comments[0].author, now.comments[0].quotedText, now.comments[0].assignee,

@@ -62,13 +62,13 @@ function stateDataText(html) {
 const sleep = ms => new Promise(resolve => setTimeout(resolve, ms));
 
 // why: a limit at or over the 2 s autosave pause lets autosave meet a wait that a broken immediate save should fail
-export async function until(check, what = check, ms = 1000) {
+export async function until(check, what = check, ms = 1000, pause = sleep) {
   const end = performance.now() + ms;
   for (;;) {
     const value = check();
     if (value) return value;
     if (performance.now() >= end) assert.fail("Timed out waiting for " + what);
-    await sleep(1);
+    await pause(1);
   }
 }
 
