@@ -1060,6 +1060,18 @@ test("files opened before a Linux update is started are handed to it, and a late
   assert.deepEqual([flow.opened.length, flow.boxes.length], [0, 0]);
 });
 
+test("absolute file paths stay together while a Linux update starts", async () => {
+  const flow = startingInstaller("linux");
+  await flow.quitToInstall(() => {});
+  const files = inDir("first.md", "second.md");
+  openFromSecondStart(flow, ...files);
+  await until(() => flow.child());
+  flow.child().emit("spawn");
+  await until(() => flow.state.exited);
+  assert.deepEqual(spawns(flow)[0][1], files);
+  assert.deepEqual(relaunchedWith(flow), []);
+});
+
 test("a Linux update keeps separate link launches distinct and rejects two links in one launch", async () => {
   const flow = startingInstaller("linux");
   const link = script => desktopHandoffHref({ deployment: "relay", script });
