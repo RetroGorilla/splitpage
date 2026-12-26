@@ -71,9 +71,9 @@ export const GROUP_SECONDS = {
 const OTHER_GROUP_SECONDS = 2.5;
 
 // why: longest first onto the lightest shard. Every shard computes the same split, so each group runs exactly once.
-export function shardPositions(groups, shard, windows) {
+export function shardPositions(groups, shard, windows, hookFree = false) {
   if (!shard) return new Set(groups.keys());
-  const seconds = groups.map(([name, , opts]) => (opts?.windowsOnly && !windows ? 0 : GROUP_SECONDS[name] ?? OTHER_GROUP_SECONDS));
+  const seconds = groups.map(([name, , opts]) => skipReason(opts, windows, hookFree) ? 0 : GROUP_SECONDS[name] ?? OTHER_GROUP_SECONDS);
   const load = new Array(shard.total).fill(0);
   const mine = new Set();
   for (const position of [...seconds.keys()].sort((a, b) => seconds[b] - seconds[a] || a - b)) {
@@ -7888,13 +7888,19 @@ export function smokeGroups(target, fixturesDir) {
   ];
 }
 
+function skipReason(opts, windows, hookFree) {
+  if (opts?.windowsOnly && !windows) return WINDOWS_ONLY + " — " + opts.windowsOnly;
+  if (hookFree && !opts?.hookFree) return HOOK_GROUP;
+  return null;
+}
+
 async function runTargetSuite(target, groupFilter, shard) {
   console.log(`\n==== target: ${target.name} (${target.exe})${target.hookFree ? " — hook-free groups only" : ""} ====`);
   if (target.variant) casePackageVariant(target);
   // why: main records paths through the native realpath, which expands 8.3 short names such as RUNNER~1.
   const fixturesDir = fs.realpathSync.native(fs.mkdtempSync(path.join(os.tmpdir(), "splitpage-smoke-fixtures-")));
   const groups = smokeGroups(target, fixturesDir);
-  const mine = shardPositions(groups, shard, IS_WINDOWS);
+  const mine = shardPositions(groups, shard, IS_WINDOWS, target.hookFree);
   hookFreeRun = !!target.hookFree;
   try {
     groups.forEach(([name]) => groupNames.add(name));
@@ -7903,14 +7909,10 @@ async function runTargetSuite(target, groupFilter, shard) {
       if (groupFilter && !name.toLowerCase().includes(groupFilter)) continue;
       if (!mine.has(position)) continue;
       groupsRun++;
-      if (opts && opts.windowsOnly && !IS_WINDOWS) {
+      const reason = skipReason(opts, IS_WINDOWS, target.hookFree);
+      if (reason) {
         groupsSkipped++;
-        skip(target.name + ": " + name + " (group)", WINDOWS_ONLY + " — " + opts.windowsOnly);
-        continue;
-      }
-      if (target.hookFree && !(opts && opts.hookFree)) {
-        groupsSkipped++;
-        skip(target.name + ": " + name + " (group)", HOOK_GROUP);
+        skip(target.name + ": " + name + " (group)", reason);
         continue;
       }
       groupsStarted++;
@@ -7993,7 +7995,7 @@ async function main() {
     console.log(`SKIPPED (${skippedLines.length}) — not run here, so not covered:`);
     skippedLines.forEach((l) => console.log("  - " + l));
     console.log("");
-  } else {
+  } else if (!groupFilter && !shard) {
     console.log("SKIPPED (0) — every check in this file ran.");
     console.log("");
   }
@@ -8015,6 +8017,10 @@ async function main() {
     (groupFilter ? ` — PARTIAL RUN, --only-group ${JSON.stringify(onlyGroup)}` : "") +
     (shard ? ` — SHARD ${shard.index}/${shard.total}, every shard is required` : "");
   if (passedChecks === totalChecks) {
+    if (!groupsStarted || !totalChecks) {
+      console.log(`NOTHING RAN - no desktop group recorded a check${groupNote}${skipNote}`);
+      process.exit(1);
+    }
     console.log(`ALL PASS - ${passedChecks}/${totalChecks} desktop checks${groupNote}${skipNote}`);
     process.exit(0);
   } else {
