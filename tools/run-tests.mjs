@@ -115,7 +115,7 @@ const WEIGHTS = JSON.parse(readFileSync(join(REPO, "tools", "test-weights.json")
 const DEFAULT_WEIGHT = 1000;
 // why: node --test runs one file fewer at once than the CI machine has cores, which is four.
 const POOL_WORKERS = 3;
-// why: module-load runs four children and took 1.32 to 1.39 pool places with the shared compile cache on CI.
+// why: module-load runs four children and took 1.33 to 1.36 pool places with the shared compile cache on CI.
 export const POOL_PLACES = { "tests/bootstrap/module-load.test.ts": 1.4 };
 
 export function assignShards(entries, total, weights = WEIGHTS) {

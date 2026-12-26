@@ -94,9 +94,9 @@ estimate for them is the larger of the longest file and a third of their total.
 A file listed in `POOL_PLACES` in `tools/run-tests.mjs` counts in that total as
 that many of the three: `module-load.test.ts` runs four child processes at once
 and counts as 1.4 places. With the shared compile cache, its shard's pool took
-5.6 to 8.5 seconds longer than a third of the summed pool file times. Divide
-three times that excess by the file's duration and add one to get 1.32 to 1.39
-places across four samples. Exclude sequential scripts from both times.
+5.8 to 7.8 seconds longer than a third of the summed pool file times. Divide
+three times that excess by the file's duration and add one to get 1.33 to 1.36
+places across three samples. Exclude sequential scripts from both times.
 The first printed PDF test on each shard adds 11 seconds for Chromium setup.
 Desktop and tool scripts run after the pool, one at a time, and count in full.
 An unsharded run keeps one `node --test` run per group.
@@ -116,9 +116,10 @@ an incomplete run, averages repeated samples, and discards stale entries.
 Review the generated table and benchmark the resulting shard balance before
 committing it; timings vary with runner load.
 
-The current weights average the three cached samples in
-[51852748531](https://github.com/RetroGorilla/splitpage/actions/runs/51852748531)
-and the cached run [51859858619](https://github.com/RetroGorilla/splitpage/actions/runs/51859858619).
+The weights average three runs with the compile cache and shorter app tests,
+[51866401958](https://github.com/RetroGorilla/splitpage/actions/runs/51866401958),
+[51868401749, attempt 1](https://github.com/RetroGorilla/splitpage/actions/runs/51868401749/attempts/1)
+and [51868417377](https://github.com/RetroGorilla/splitpage/actions/runs/51868417377).
 
 | Change | Run while working |
 | --- | --- |
