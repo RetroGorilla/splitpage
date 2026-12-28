@@ -250,7 +250,23 @@ test("gallery video: a link that failed is not asked for again this session, and
   owner.dispose();
 });
 
-const FIRST_FETCHED = { sha256: "1".padStart(64, "0"), width: 1, height: 1, mime: "image/png" };
+test("gallery video: a shared paste that got no thumbnail leaves the next click free to ask again", async () => {
+  let calls = 0;
+  const { edits, owner } = setup({
+    rows: [{ id: "r1", visualText: "", audioText: "", imageLinks: [{ href: DROPBOX, poster: true }] }],
+    thumbnail: () => Promise.resolve(++calls === 1 ? { ok: false, code: "NOT_FOUND" } : { ok: true, bytes: new Uint8Array([1, 2, 3]), mime: "image/jpeg" })
+  });
+  owner.thumbnailsAfterSharedPaste("r1");
+  await settle();
+  assert.deepEqual([calls, edits], [1, []]);
+  owner.thumbnailsOnBeatClick("r1");
+  await settle();
+  assert.equal(calls, 2);
+  assert.deepEqual(edits, [{ rowId: "r1", message: "Thumbnail added", changed: true }]);
+  owner.dispose();
+});
+
+const FIRST_FETCHED ={ sha256: "1".padStart(64, "0"), width: 1, height: 1, mime: "image/png" };
 const TIMED = LONELY + "&t=90";
 
 test("gallery video: a second link to the same video with a start time gets the thumbnail the first one has", async () => {

@@ -134,14 +134,19 @@ export function startGalleryVideo(ports: GalleryVideoPorts): GalleryVideoMount {
   const failedKeys = new Set<string>();
   const inFlightKeys = new Set<string>();
 
-  function thumbnailsOnBeatClick(rowId: string | null) {
+  function thumbnailsOnBeatClick(rowId: string | null) { fetchMissing(rowId, true); }
+
+  // why: a video still processing on its host can fail right after a paste, so a later click must ask again.
+  function thumbnailsAfterSharedPaste(rowId: string) { fetchMissing(rowId, false); }
+
+  function fetchMissing(rowId: string | null, clicked: boolean) {
     if (!rowId || !ports.thumbnailsAllowed() || (typeof navigator !== "undefined" && navigator.onLine === false)) return;
     const wanted: VideoLink[] = [];
     slotsWithThumbnailRoom(rowId).forEach(function (slot) {
       const poster = slotPoster(slot);
       if (!poster || !poster.href || slot.ref || slot.dataUrl || !thumbnailSource(poster.href)) return;
       const key = videoLinkKey(poster);
-      if (failedKeys.has(key) || inFlightKeys.has(rowId + "\n" + key)) return;
+      if ((clicked && failedKeys.has(key)) || inFlightKeys.has(rowId + "\n" + key)) return;
       inFlightKeys.add(rowId + "\n" + key);
       wanted.push(poster);
     });
@@ -151,7 +156,7 @@ export function startGalleryVideo(ports: GalleryVideoPorts): GalleryVideoMount {
       const key = videoLinkKey(link);
       fetchThumbnailRecord(link.href as string).then(function (rec) {
         inFlightKeys.delete(rowId + "\n" + key);
-        if (!rec) { failedKeys.add(key); return; }
+        if (!rec) { if (clicked) failedKeys.add(key); return; }
         if (!ports.ownership.stillOwns(ctx)) return;
         if (ports.cells.editGallery(rowId, "Thumbnail added", function (row) { return setVideoThumbnail(row, key, rec); }).changed) ports.viewer.refresh();
       });
@@ -174,6 +179,7 @@ export function startGalleryVideo(ports: GalleryVideoPorts): GalleryVideoMount {
     canFetchThumbnail: function (href) { return thumbnailSource(href) !== null; },
     fetchThumbnail: fetchThumbnailRecord,
     thumbnailsAfterPaste: thumbnailsAfterPaste,
+    thumbnailsAfterSharedPaste: thumbnailsAfterSharedPaste,
     thumbnailsOnBeatClick: thumbnailsOnBeatClick,
     offerAfterDrop: bundles.offerAfterDrop,
     createBundle: bundles.createBundle,
