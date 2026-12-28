@@ -166,6 +166,11 @@ export function thumbnailsAfterPaste(rowId: string | null, hrefs: readonly unkno
   video.owner()?.thumbnailsAfterPaste(rowId, hrefs, entry);
 }
 
+export function thumbnailsAfterNativePaste(rowId: string, hrefs: readonly unknown[]): void {
+  if (activeBackend()?.fillGallery) thumbnailsAfterPaste(rowId, hrefs, null);
+  else video.owner()?.thumbnailsAfterSharedPaste(rowId);
+}
+
 export function thumbnailsOnBeatClick(rowId: string | null): void {
   video.owner()?.thumbnailsOnBeatClick(rowId);
 }

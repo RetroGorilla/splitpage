@@ -134,6 +134,7 @@ export interface GalleryVideoPorts {
 
 export interface GalleryVideoMount extends Omit<GalleryVideo, "hostLabel">, Omit<VideoBundleMount, "dispose"> {
   readonly thumbnailsAfterPaste: (rowId: string | null, hrefs: readonly unknown[] | null | undefined, entry: unknown) => void;
+  readonly thumbnailsAfterSharedPaste: (rowId: string) => void;
   readonly thumbnailsOnBeatClick: (rowId: string | null) => void;
   readonly dispose: () => void;
 }
