@@ -577,10 +577,7 @@ const desktopState = createDesktopStateStore({
 const recents = createRecents({ store: desktopState, pathKey, fileIds, shared: COLLAB_UI && sharedScriptKey });
 const fileCopies = COLLAB_UI ? (() => {
   const { createSharedFileCopies }: { createSharedFileCopies: typeof CreateSharedFileCopies } = require("./shared-file-copy.ts");
-  return createSharedFileCopies(desktopState, fileIds, async absPath => {
-    await fileKeys.read(absPath);
-    return !!tabOnFile(absPath);
-  });
+  return createSharedFileCopies(desktopState, fileIds, async absPath => !!tabOnFile(absPath), fileKeys);
 })() : undefined;
 const shareSources = new WeakMap<Electron.WebContents, { id: string; record: SharedFileRecord; complete: boolean }>();
 const sharedRecoveryAttempts = new WeakMap<DesktopMainTab, object>();
@@ -1742,12 +1739,11 @@ function routeOpenPath(absPath: unknown, opts?: OpenPathOptions): OpenPathResult
   const copy = typeof absPath === "string" ? fileCopies?.forPath(absPath) : undefined;
   if (copy) return routeFileCopy(copy, opts);
   if (typeof absPath === "string" && fileCopies?.reserved(absPath)) return null;
-  let resolved;
-  try {
-    if (!fs.statSync(absPath).isFile()) return null;
-    resolved = path.resolve(absPath);
-  } catch { return null; }
-  fileKeys.reached(resolved);
+  const resolved = fileKeys.resolveFile(absPath);
+  if (!resolved) return null;
+  const linkedCopy = fileCopies?.forPath(resolved);
+  if (linkedCopy) return routeFileCopy(linkedCopy, opts);
+  if (fileCopies?.reserved(resolved)) return null;
 
   const existing = unreachableTabs.open(tabOnFile(resolved));
   if (existing) {
@@ -1902,12 +1898,11 @@ function routeLaunchFile(absPath: string, w = firstWindowRecord()) {
   const copy = fileCopies?.forPath(absPath);
   if (copy) { void routeFileCopy(copy); return; }
   if (fileCopies?.reserved(absPath)) return;
-  let resolved;
-  try {
-    if (!fs.statSync(absPath).isFile()) return;
-    resolved = path.resolve(absPath);
-  } catch { return; }
-  fileKeys.reached(resolved);
+  const resolved = fileKeys.resolveFile(absPath);
+  if (!resolved) return;
+  const linkedCopy = fileCopies?.forPath(resolved);
+  if (linkedCopy) { void routeFileCopy(linkedCopy); return; }
+  if (fileCopies?.reserved(resolved)) return;
 
   const existing = unreachableTabs.open(tabOnFile(resolved));
   if (existing) {
@@ -2643,6 +2638,8 @@ app.whenReady().then(async () => {
 
   if (!SKIP_UPDATE_CHECK) checkForUpdate();
 
+  // why: a file opened from here on is compared with each file copy's real name, which only the disk knows
+  await fileCopies?.readIdentities();
   restoreSessionAtLaunch(draftInit);
   finishLaunchRestore();
 

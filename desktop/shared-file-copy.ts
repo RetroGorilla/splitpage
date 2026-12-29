@@ -3,12 +3,12 @@
 import type * as NodeFsPromises from "node:fs/promises";
 import type * as NodePath from "node:path";
 import type { createDesktopStateStore } from "./desktop-state.ts";
-import type { DesktopFileService } from "./file-service.ts";
+import type { DesktopFileService, FileKeys } from "./file-service.ts";
 import type { SharedFileInfo, SharedFileRecord, SharedFileResult } from "../shared/shared-file-copy.d.ts";
 
 const fsp: typeof NodeFsPromises = require("node:fs/promises");
 const path: typeof NodePath = require("node:path");
-const { pathKey, fileFingerprint, writeFileEntry }: DesktopFileService = require("./file-service.ts");
+const { pathKey, createFileKeys, fileFingerprint, writeFileEntry }: DesktopFileService = require("./file-service.ts");
 
 type Store = Pick<ReturnType<typeof createDesktopStateStore>, "read" | "write">;
 type Registry = ReturnType<DesktopFileService["createFileRegistry"]>;
@@ -21,8 +21,9 @@ function scriptKey(record: SharedFileRecord): string {
   return record.deployment + "/" + record.script;
 }
 
-function createSharedFileCopies(store: Store, files: Registry, occupied: (absPath: string) => Promise<boolean>) {
-  const busyPaths = new Set<string>();
+function createSharedFileCopies(store: Store, files: Registry, occupied: (absPath: string) => Promise<boolean>,
+  fileKeys: Pick<FileKeys, "known" | "read"> = createFileKeys()) {
+  const busyKeys = new Map<string, readonly string[]>();
   const busyScripts = new Map<string, Promise<void>>();
   const conflicts = new Map<string, string | null>();
   const pendingFingerprints = new Map<string, string>();
@@ -33,9 +34,17 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
   const none = { kind: "file-copy", file: null } as const;
   const lookup = (name: string) => orphans.has(name) ? undefined
     : store.read().sharedFileCopies?.find(record => scriptKey(record) === name);
-  const forPath = (absPath: string) => store.read().sharedFileCopies?.find(record =>
-    !orphans.has(scriptKey(record)) && pathKey(record.absPath) === pathKey(absPath));
-  const reserved = (absPath: string) => busyPaths.has(pathKey(absPath)) || !!forPath(absPath);
+  const records = () => store.read().sharedFileCopies?.filter(record => !orphans.has(scriptKey(record))) ?? [];
+  const recordOn = (keys: readonly string[]) => records().find(record => fileKeys.known(record.absPath).some(key => keys.includes(key)));
+  const forPath = (absPath: string) => records().find(record => pathKey(record.absPath) === pathKey(absPath)) ??
+    recordOn(fileKeys.known(absPath));
+  const keysReserved = (keys: readonly string[]) => !!recordOn(keys) ||
+    [...busyKeys.values()].some(busy => busy.some(key => keys.includes(key)));
+  const reserved = (absPath: string) => keysReserved(fileKeys.known(absPath));
+
+  async function readIdentities(): Promise<void> {
+    await Promise.all(records().map(record => fileKeys.read(record.absPath)));
+  }
 
   async function fingerprint(absPath: string): Promise<string | null> {
     try { return fileFingerprint(await fsp.readFile(absPath)); }
@@ -52,6 +61,11 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
       return !!latest && await fingerprint(record.absPath) === (pendingFingerprints.get(scriptKey(latest)) ?? latest.fingerprint);
     }
     catch { return false; }
+  }
+
+  async function sameIdentity(absPath: string, keys: readonly string[]): Promise<boolean> {
+    const latest = await fileKeys.read(absPath);
+    return latest.length === keys.length && latest.every(key => keys.includes(key));
   }
 
   async function status(name: string): Promise<SharedFileResult> {
@@ -92,15 +106,13 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
     if (busyScripts.has(name) || (newFile ? docId === record.docId : docId !== record.docId)) return unavailable;
     let finish = () => {};
     busyScripts.set(name, new Promise<void>(resolve => { finish = resolve; }));
-    let writingKey: string | undefined;
     try {
       const absPath = newFile ? await pick() : record.absPath;
       if (!absPath || !path.isAbsolute(absPath)) return unavailable;
-      const key = pathKey(absPath);
-      if (newFile && reserved(absPath)) return unavailable;
-      writingKey = key;
-      busyPaths.add(key);
-      // why: asking also reads the path's real name, which a tab needs when it keeps this file after sharing ends
+      // why: another name can lead to the original, which a new copy or an export must never replace
+      const [keys] = await Promise.all([fileKeys.read(absPath), newFile && readIdentities()]);
+      if (newFile && keysReserved(keys)) return unavailable;
+      busyKeys.set(name, keys);
       const taken = await occupied(absPath);
       if (newFile && taken) return unavailable;
       const observed = await fingerprint(absPath);
@@ -120,10 +132,14 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
             if (!newFile) conflicts.set(name, before);
             throw newFile ? unavailable : changed;
           }
+          // why: a folder link can be pointed at the original after the check above, and only its real name shows that
+          if (newFile && !await sameIdentity(absPath, keys)) throw unavailable;
         });
         if (!newFile) pendingFingerprints.set(name, digest);
+        // why: the write replaces a link at this path with a file of its own, so its old target is another file now
+        await fileKeys.read(absPath);
         lastModified = result.lastModified;
-      }
+      } else if (newFile && !await sameIdentity(absPath, keys)) return unavailable;
       const readback = await fingerprint(absPath);
       if (readback !== digest) {
         if (!newFile) conflicts.set(name, readback);
@@ -148,13 +164,13 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
       return { kind: "file-copy-written", file: fileInfo(updated), id, lastModified };
     } catch (error) { return error === changed ? changed : unavailable; }
     finally {
-      if (writingKey) busyPaths.delete(writingKey);
+      busyKeys.delete(name);
       busyScripts.delete(name);
       finish();
     }
   }
 
-  return { lookup, forPath, reserved, matches, status, forget, releaseOrphan, write };
+  return { lookup, forPath, reserved, readIdentities, matches, status, forget, releaseOrphan, write };
 }
 
 export type { createSharedFileCopies };

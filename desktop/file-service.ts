@@ -97,6 +97,16 @@ function createFileKeys(platform: string = process.platform) {
     try { remember(absPath, fs.realpathSync.native(absPath)); } catch { }
   }
 
+  function resolveFile(absPath: unknown): string | null {
+    if (typeof absPath !== "string") return null;
+    try {
+      if (!fs.statSync(absPath).isFile()) return null;
+      const resolved = path.resolve(absPath);
+      reached(resolved);
+      return resolved;
+    } catch { return null; }
+  }
+
   async function read(absPath: string): Promise<string[]> {
     const given = path.resolve(absPath);
     const found = await diskPathInTime(given);
@@ -113,7 +123,7 @@ function createFileKeys(platform: string = process.platform) {
     return first.some((key) => second.includes(key));
   }
 
-  return { known, reached, read, same };
+  return { known, reached, resolveFile, read, same };
 }
 
 type FileKeys = ReturnType<typeof createFileKeys>;

@@ -60,7 +60,8 @@ test("a file reached through a folder link is known by its real path once that w
   const direct = path.join(real, "Doc.md"), through = path.join(linked, "Doc.md");
   fs.writeFileSync(direct, "x");
   const realKey = pathKey(fs.realpathSync.native(direct));
-  for (const learn of [(keys) => keys.reached(through), (keys) => keys.read(through)]) {
+  for (const learn of [(keys) => keys.reached(through), (keys) => keys.read(through),
+    (keys) => assert.equal(keys.resolveFile(through), through)]) {
     const keys = createFileKeys();
     assert.deepEqual(keys.known(through), [pathKey(through)]);
     await learn(keys);
@@ -69,6 +70,8 @@ test("a file reached through a folder link is known by its real path once that w
     assert.equal(await keys.same(direct, path.join(linked, "Else.md")), false);
   }
   const keys = createFileKeys();
+  assert.equal(keys.resolveFile(linked), null);
+  assert.equal(keys.resolveFile(path.join(linked, "Missing.md")), null);
   keys.reached(path.join(linked, "Missing.md"));
   assert.deepEqual(keys.known(path.join(linked, "Missing.md")), [pathKey(path.join(linked, "Missing.md"))]);
 });
