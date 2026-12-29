@@ -1,4 +1,4 @@
-import type { HistorySnapshotMeta, HistorySnapshotRead, HistorySnapshotReply, HistoryWriteResult } from "../../application/recovery/history-ports.ts";
+import type { HistoryExportSource, HistorySnapshotMeta, HistorySnapshotRead, HistorySnapshotReply, HistoryWriteResult } from "../../application/recovery/history-ports.ts";
 
 export interface HistoryFaultBackend {
   readonly failNext: (op: "put" | "commit", code: string, times?: number) => void;
@@ -51,7 +51,7 @@ export interface HistoryBackendAdapter {
   readonly touch: (docId: string, title: string) => Promise<unknown>;
   readonly importOlder: (entries: HistorySnapshotRead[]) => Promise<HistoryOlderImportResult>;
   readonly evict: (cap?: number) => Promise<unknown>;
-  readonly rawDocIds: () => Promise<string[] | null>;
+  readonly exportSource: () => Promise<HistoryExportSource | null>;
   readonly rawDoc: (bucket: string) => Promise<HistoryBackendDoc | null>;
   readonly rawList: (bucket: string) => Promise<HistorySnapshotMeta[]>;
 }

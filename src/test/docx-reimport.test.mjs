@@ -67,6 +67,27 @@ const table = (styleId, cells) => "<w:tbl><w:tblPr>" + (styleId ? '<w:tblStyle w
   cells.map((r) => "<w:tr>" + r.map(cell).join("") + "</w:tr>").join("") + "</w:tbl>";
 const foreignDocx = (body) => zipWrite([{ name: "word/document.xml", data: strBytes(W_DOC(body)) }]);
 
+test("Word rejects damaged script text even when the changed XML is well formed", async () => {
+  const bytes = foreignDocx(para("Take 1."));
+  const offset = Buffer.from(bytes).indexOf("Take 1.");
+  assert.ok(offset > 0);
+  bytes[offset + 5] ^= 1;
+  await assert.rejects(docxToRows(asFile(bytes)), /damaged-zip-entry/);
+});
+
+test("Word refuses a damaged picture instead of silently dropping it from the script", async () => {
+  const jpeg = jpegBytes(300, 200, 42);
+  loadTestDocument(migrateRows({
+    schema: 2, title: "Scene",
+    rows: [{ id: "r0", visualText: "Wide", audioText: "Hello", status: "todo", imageRef: pic(jpeg).rec }]
+  }));
+  const bytes = buildDocx(...liveWithAssets());
+  const offset = Buffer.from(bytes).indexOf(jpeg);
+  assert.ok(offset > 0);
+  bytes[offset + jpeg.length - 3] ^= 1;
+  await assert.rejects(docxToRows(asFile(bytes)), /damaged-zip-entry/);
+});
+
 test("Word import reads tracked insertions and wrapped runs in paragraph order", async () => {
   const paragraph = '<w:p><w:r><w:t xml:space="preserve">Before. </w:t></w:r>' +
     '<w:ins w:id="1"><w:r><w:rPr><w:b/></w:rPr><w:t>Inserted.</w:t></w:r></w:ins>' +
