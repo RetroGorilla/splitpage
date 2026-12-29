@@ -21,13 +21,13 @@ import { safeHref } from "../../core/document/text-policy.ts";
 import { cssAttr } from "../common/dom.ts";
 import { localFileLabel, LOCAL_FILE_BROWSER_GUIDANCE, slotPoster } from "../common/gallery.ts";
 import { withRowMotion } from "./row-motion.ts";
-import { paintTimes } from "./row-times.ts";
+import { cellsAffectTiming, createRowTimes, paintTimes } from "./row-times.ts";
 import { createRowsReconciler } from "./reconcile-rows.ts";
 import { compareRowsReference, type RowsReferenceDifference, type RowsReferenceInteractions } from "./rows-reference.ts";
 import { copyRenderWork, createRenderWork, sessionPaintReason } from "./render-work.ts";
 import { structuralRowsToInspect } from "./structural-rows.ts";
-import { gutterParts as buildGutter, replaceRowMeta, rowGutterHtml } from "./row-gutter.ts";
-import { childWithClass, createRowPatcher, PATCHED_PARTS, ROW_SIG, type RowParts, type SignedRow } from "./row-patch.ts";
+import { gutterParts as buildGutter, rowGutterHtml } from "./row-gutter.ts";
+import { createRowPatcher, PATCHED_PARTS, patchRowStamps, ROW_SIG, type RowParts, type SignedRow } from "./row-patch.ts";
 import type { GutterParts } from "./row-gutter.ts";
 import { escapeHtml } from "../../core/document/text-policy.ts";
 import { cueShortcut } from "../../core/text/cues.ts";
@@ -168,25 +168,12 @@ function gutterParts(row: Row): GutterParts {
 }
 
 function paintRowStamps(ids: readonly (string | null)[]): void {
-  const doc = ports.document.current(), rowsEl = document.getElementById("rows");
-  if (!doc || !rowsEl) return;
-  ids.forEach(function (id) {
-    const row = doc.rows.find(held => held.id === id);
-    const rowEl: SignedRow | null = rowsEl.querySelector(':scope > .row[data-id="' + cssAttr(id) + '"]');
-    const sig = rowEl?.[ROW_SIG];
-    if (!row || !rowEl || !sig) return;
-    const { meta, colour, stampExpires } = gutterParts(row);
-    if (sig.gutter.meta === meta) return;
-    replaceRowMeta(childWithClass(rowEl, "gutter"), meta);
-    rowEl[ROW_SIG] = { ...sig, gutter: { ...sig.gutter, meta, colour, stampExpires } };
-  });
+  patchRowStamps(document.getElementById("rows"), ports.document.current(), ids, gutterParts);
 }
 
-export function paintRowTimes() {
-  const rowsEl = document.getElementById("rows");
-  const doc = ports.document.current();
-  if (rowsEl && doc) paintTimes(rowsEl, doc, ports.text.productionReaders, document);
-}
+const rowTimes = createRowTimes(() => ({ doc: ports.document.current(), readers: ports.text.productionReaders, hidden: ports.view().writerOpen() }));
+
+export function paintRowTimes() { rowTimes.paintNow(); }
 
 const GALLERY_CELL_MAX = 4;
 const GALLERY_CAPTION_MAX = 3;
@@ -343,17 +330,17 @@ function newRowEl(row: Row): SignedRow {
 }
 
 export function renderRow(rowId: string | null): boolean {
-  return ports.editing.paint().whilePainting(function () { return paintOneRow(rowId, null); });
+  return ports.editing.paint().whilePainting(function () { return paintOneRow(rowId, null, true) !== "missing"; });
 }
 
-function paintOneRow(rowId: string | null, peer: ChangeSet | null): boolean {
+function paintOneRow(rowId: string | null, peer: ChangeSet | null, paintTimesNow: boolean): "missing" | "unchanged" | "patched" | "replaced" {
   const doc = ports.document.current();
-  if (!doc) return false;
+  if (!doc) return "missing";
   const idx = ports.document.read(function (held) { return rowIndexOf(held, rowId); });
   const rowsEl = document.getElementById("rows");
-  if (idx === -1 || !rowsEl) return false;
+  if (idx === -1 || !rowsEl) return "missing";
   const rowEl = rowsEl.querySelector(':scope > .row[data-id="' + cssAttr(rowId) + '"]');
-  if (!rowEl) return false;
+  if (!rowEl) return "missing";
   const shown = doc.rows[idx] as Row;
   const patch = rowPatcher.planRowPatch(rowEl, shown, peer !== null);
   const whole = patch ? null : newRowEl(shown);
@@ -370,10 +357,10 @@ function paintOneRow(rowId: string | null, peer: ChangeSet | null): boolean {
   if (heldCell && !heldCell.isConnected) placeEditorSelection(ports.editing.selection(), rowsEl);
   if (touched && rowId !== null && ports.deletes().armedId("row") === rowId) followArmedRow(rowsEl, peer);
   if (touched) {
-    paintRowTimes();
+    if (paintTimesNow) rowTimes.paintIfVisible();
     announcePainted("row");
   }
-  return true;
+  return !patch ? "replaced" : touched ? "patched" : "unchanged";
 }
 
 export function noteFieldPainted(cellEl: Element, field: string, row: Row): void {
@@ -615,7 +602,7 @@ function paintAll(peer: ChangeSet | null, reason?: string, change?: ScreenChange
     tag.title = version ? "Version " + version : "";
   }
   syncPageTitle();
-  paintRowTimes();
+  rowTimes.paintIfVisible();
   announcePainted("screen");
   ports.production.scan();
   const link = ports.editing.selection().heldLink();
@@ -750,10 +737,15 @@ function rowsTouched(cells: ChangeSet["cells"], skip: Readonly<Record<string, tr
   return ids;
 }
 
-function paintRows(ids: readonly (string | null)[], peer: ChangeSet | null): void {
-  let all = true;
-  ids.forEach(function (id) { if (!ports.editing.paint().whilePainting(function () { return paintOneRow(id, peer); })) all = false; });
+function paintRows(ids: readonly (string | null)[], peer: ChangeSet | null, timingChanged: boolean): void {
+  let all = true, needsTimes = timingChanged;
+  ids.forEach(function (id) {
+    const outcome = ports.editing.paint().whilePainting(function () { return paintOneRow(id, peer, false); });
+    if (outcome === "missing") all = false;
+    else if (outcome === "replaced") needsTimes = true;
+  });
   if (!all) paintScreen(null, typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS ? "missing row" : undefined);
+  else if (needsTimes || rowTimes.isStale()) rowTimes.paintIfVisible();
 }
 
 function paintsWhole(change: ScreenChange): boolean {
@@ -791,8 +783,8 @@ function paintSessionChange(change: ScreenChange): void {
     const stamped = rowsTouched(c.cells.filter(cell => cell.field === "updatedAt" || cell.field === "updatedBy"), null);
     if (stamped.length) ports.editing.paint().afterShown(() => { paintRowStamps(stamped); });
     if (left.length) {
-      const lifetime = activeRender;
-      ports.editing.paint().afterShown(function () { if (activeRender === lifetime) paintRows(left, peer); });
+      const lifetime = activeRender, timingChanged = cellsAffectTiming(c.cells.filter(cell => !ON_SCREEN_ALREADY[cell.field as string]));
+      ports.editing.paint().afterShown(function () { if (activeRender === lifetime) paintRows(left, peer, timingChanged); });
     }
     return;
   }
@@ -810,7 +802,7 @@ function paintSessionChange(change: ScreenChange): void {
     return;
   }
   const rows = rowsTouched(c.cells, null);
-  if (rows.length) paintRows(rows, peer);
+  if (rows.length) paintRows(rows, peer, cellsAffectTiming(c.cells));
   if (c.docFields.indexOf("productionTags") !== -1) announcePainted("tags");
 }
 
@@ -824,7 +816,7 @@ export function screenListeners(): ScreenListeners {
         paintScreen(null, (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) ? "stamp" : undefined);
     },
     refresh: function (jobs: ReadonlySet<string>) {
-      if (state.screen.drawn && jobs.has("production")) paintRowTimes();
+      if (state.screen.drawn && jobs.has("timing")) rowTimes.paintIfVisible();
     },
     hiding: function (elsewhere) {
       if (state.screen.drawn) paintScreen(elsewhere ? NO_CHANGES : null, (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) ? "hiding" : undefined);
@@ -1295,6 +1287,7 @@ export function startRowsRender(given: Ports, referenceInteractions?: () => Rows
       STALE_EVENTS.forEach(function (type) { window.removeEventListener(type, refuseOnStaleScreen, true); });
       if (state.redrawToast) state.redrawToast.dismiss();
       state = freshState();
+      rowTimes.reset();
       if (typeof SPLITPAGE_TEST_HOOKS === "undefined" || SPLITPAGE_TEST_HOOKS) testWork = null;
       document.body.classList.remove("is-stale-screen");
       markStaleParts(false);
