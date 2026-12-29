@@ -725,6 +725,26 @@ async function untilShown(w, window, tab) {
   }
 }
 
+for (const launch of [false, true]) {
+  test("an alias moved away from a shared copy opens the new script, launch " + launch, async w => {
+    const linked = linkTo(w);
+    const { window, tab } = await sharedFileTab(w);
+    await w.main.fileCopies.readIdentities();
+    assert.equal((await w.main.routeOpenPath(linked, { fromWindowId: window.id })).tabId, tab.id);
+    const target = path.join(w.userData, "new-target");
+    fs.mkdirSync(target);
+    fs.unlinkSync(path.dirname(linked));
+    fs.symlinkSync(target, path.dirname(linked), "junction");
+    fs.writeFileSync(linked, "{}");
+    if (launch) {
+      w.app.emit("second-instance", {}, ["electron", "app", linked], w.userData);
+      w.main.finishLaunchRestore();
+    } else await w.main.routeOpenPath(linked, { fromWindowId: window.id });
+    assert.equal(fileTabsFor(w, linked).length, 1);
+    assert.equal(w.main.fileCopies.forPath(linked), undefined);
+  }, true);
+}
+
 for (const recordedThroughLink of [false, true]) {
   test(`a shared script's file opens the shared script when ${recordedThroughLink ? "its record" : "the open"} goes through a folder link`, async (w) => {
     const linked = linkTo(w);

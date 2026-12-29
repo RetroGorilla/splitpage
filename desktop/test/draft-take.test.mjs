@@ -21,7 +21,7 @@ const T2 = "2".repeat(32);
 const T3 = "3".repeat(32);
 const TAB_IDS = [T1, T2, T3];
 
-function harness(t) {
+function harness(t, canAttachFile) {
   const dir = fs.mkdtempSync(path.join(os.tmpdir(), "draft-take-"));
   t.after(() => fs.rmSync(dir, { recursive: true, force: true }));
   const file = path.join(dir, "script.splitpage");
@@ -42,6 +42,7 @@ function harness(t) {
     release() {}
   };
   const { registerDocumentIpc } = createDocumentIpc({
+    canAttachFile,
     tabOf: event => event.tab, fileIds, recents: { note() {} }, windowsById: reg.windowsById, testMode: false,
     tabs: reg.tabs, pathToTabId: reg.pathToTabId, tabOnFile: reg.tabOnFile, fileKeys,
     unindexTabSource: reg.unindexTabSource, indexTabSource: reg.indexTabSource,
@@ -63,6 +64,16 @@ function harness(t) {
     done: (owner, outcome) => send(owner, "draft-restore-done", { outcome })
   };
 }
+
+test("draft take keeps the draft without reattaching a shared copy", async t => {
+  const h = harness(t, () => false);
+  const owner = h.tab(T1, { kind: "blank" });
+  const taken = await h.take(owner);
+  assert.equal(taken.stateJson, "{}");
+  assert.equal(taken.file, null);
+  assert.equal(taken.fileProblem, "open-elsewhere");
+  assert.equal(h.reg.pathToTabId.has(pathKey(h.file)), false);
+});
 
 test("a draft whose file another tab holds is handed back without the file and leaves the claim alone", async t => {
   const h = harness(t);

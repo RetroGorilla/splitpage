@@ -600,7 +600,8 @@ const { hadPriorSession, isRestoringSession, restoreSessionAtLaunch, registerAct
   claimRoutingKey, unreachableTabs, createTabWindow, createTab, activateTab, liveWindows, firstWindowRecord, payloadForSource,
   routeLaunchFile, argvFilesToOpen, persistShellState,
   restoreShared: COLLAB_UI,
-  canRestoreShared: source => COLLAB_UI && !!retainedSharedScript(source)
+  canRestoreShared: source => COLLAB_UI && !!retainedSharedScript(source),
+  reservedForCopy: absPath => !!fileCopies?.reserved(absPath)
 });
 
 function noteRecentDocumentAndPersist(absPath: unknown, title: string) {
@@ -1736,9 +1737,8 @@ function noticeFileBeingSaved(w: DesktopMainWindow, name: string, here: boolean)
 
 function routeOpenPath(absPath: unknown, opts?: OpenPathOptions): OpenPathResult | Promise<OpenPathResult> {
   const o = opts || {};
-  const copy = typeof absPath === "string" ? fileCopies?.forPath(absPath) : undefined;
+  const copy = typeof absPath === "string" ? fileCopies?.recorded(absPath) : undefined;
   if (copy) return routeFileCopy(copy, opts);
-  if (typeof absPath === "string" && fileCopies?.reserved(absPath)) return null;
   const resolved = fileKeys.resolveFile(absPath);
   if (!resolved) return null;
   const linkedCopy = fileCopies?.forPath(resolved);
@@ -1895,9 +1895,8 @@ function flushPendingPayload(tab: DesktopMainTab, opts?: { force: boolean }) {
 }
 
 function routeLaunchFile(absPath: string, w = firstWindowRecord()) {
-  const copy = fileCopies?.forPath(absPath);
+  const copy = fileCopies?.recorded(absPath);
   if (copy) { void routeFileCopy(copy); return; }
-  if (fileCopies?.reserved(absPath)) return;
   const resolved = fileKeys.resolveFile(absPath);
   if (!resolved) return;
   const linkedCopy = fileCopies?.forPath(resolved);
@@ -2506,7 +2505,7 @@ const { registerDocumentIpc } = createDocumentIpc({
   documentStateChanged: scheduleTabSuspension, contentShown,
   tabOf, tabs, pathToTabId, tabOnFile, fileKeys, fileIds, unindexTabSource, indexTabSource, recents, windowsById, applyWindowTitle,
   pushShellState, persistShellState, docClaims, testMode: TEST_MODE, flushPendingPayload, deliverPendingJoin, deliverMenuCommand, restoreNotice,
-  routeOpenPath, isFileCopy: absPath => !!fileCopies?.forPath(absPath), noticeRefusedFiles,
+  routeOpenPath, isFileCopy: absPath => !!fileCopies?.recorded(absPath), noticeRefusedFiles,
   draftStore: () => draftStore, draftFiniteNumber, draftBodyTooLarge, buildDraftHeader,
   pendingDraftFlushes, nativeReplicaForDevice, routeSharedRecent,
   ...(sharedMediaForDevice && { sharedMediaForDevice }),

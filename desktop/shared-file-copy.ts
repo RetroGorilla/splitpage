@@ -36,8 +36,8 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
     : store.read().sharedFileCopies?.find(record => scriptKey(record) === name);
   const records = () => store.read().sharedFileCopies?.filter(record => !orphans.has(scriptKey(record))) ?? [];
   const recordOn = (keys: readonly string[]) => records().find(record => fileKeys.known(record.absPath).some(key => keys.includes(key)));
-  const forPath = (absPath: string) => records().find(record => pathKey(record.absPath) === pathKey(absPath)) ??
-    recordOn(fileKeys.known(absPath));
+  const recorded = (absPath: string) => records().find(record => pathKey(record.absPath) === pathKey(absPath));
+  const forPath = (absPath: string) => recorded(absPath) ?? recordOn(fileKeys.known(absPath));
   const keysReserved = (keys: readonly string[]) => !!recordOn(keys) ||
     [...busyKeys.values()].some(busy => busy.some(key => keys.includes(key)));
   const reserved = (absPath: string) => keysReserved(fileKeys.known(absPath));
@@ -170,7 +170,7 @@ function createSharedFileCopies(store: Store, files: Registry, occupied: (absPat
     }
   }
 
-  return { lookup, forPath, reserved, readIdentities, matches, status, forget, releaseOrphan, write };
+  return { lookup, recorded, forPath, reserved, readIdentities, matches, status, forget, releaseOrphan, write };
 }
 
 export type { createSharedFileCopies };
