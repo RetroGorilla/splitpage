@@ -1279,10 +1279,10 @@ export async function docxToRows(file: { arrayBuffer: () => Promise<ArrayBuffer>
   flush();
 
   async function readPicture(target: string): Promise<ImageRef | null> {
+    const path = target.indexOf("/") === 0 ? target.slice(1) : "word/" + target;
+    const imgBytes = await zip.get(path);
+    if (!imgBytes) return null;
     try {
-      const path = target.indexOf("/") === 0 ? target.slice(1) : "word/" + target;
-      const imgBytes = await zip.get(path);
-      if (!imgBytes) return null;
       const mime = sniffImageMime(imgBytes);
       if (!mime) return null;
       const dims = imageDims(imgBytes);
